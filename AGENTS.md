@@ -27,8 +27,13 @@ src/
   app-shell/ start/ ribbon/ library/ panels/ editor/
   components/ui/        shadcn 风格基座组件
   i18n/                 zh-CN.json 为文案单一真源
+scripts/                开发工具链：verify.mjs 门禁；ref/extract-reference.mjs 参考提取
 design/ref/             参考软件的截图、界面树、提取产物（仅本地，已 gitignore）
 ```
+
+## 参考材料
+
+`pnpm ref:extract --app "<参考软件的 .app 路径>"` 只读其安装包，把界面功能树、符号库分类与符号清单（名称、默认尺寸、连接点数）、主题色、默认设置导出到 `design/ref/extracted/`。做界面还原、定符号默认尺寸、调吸附参数时先查这里的实测值。
 
 ## 浏览器联调桥
 
@@ -52,7 +57,7 @@ design/ref/             参考软件的截图、界面树、提取产物（仅�
 
 ### 阶段收尾与提交前
 
-- `pnpm verify` 一键全量：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --lib`、`pnpm typecheck`、`pnpm lint`、`pnpm test:unit`、绑定新鲜度。全绿才能提交。
+- `pnpm verify` 一键全量：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --lib`、`pnpm typecheck`、`pnpm lint`、`pnpm test:unit`、绑定与 Rust 定义一一对应且已提交。全绿才能提交。
 - 提交说明用中文，形如 `feat: …` / `fix: …` / `chore: …`；推送走 HTTPS（本机 SSH 对 GitHub 被拒）。
 
 ## 素材与版权

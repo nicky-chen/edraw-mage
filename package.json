@@ -17,6 +17,7 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\"",
     "bindings:gen": "cargo test --lib export_bindings",
+    "ref:extract": "node scripts/ref/extract-reference.mjs",
     "verify": "node scripts/verify.mjs",
     "tauri": "tauri"
   },
