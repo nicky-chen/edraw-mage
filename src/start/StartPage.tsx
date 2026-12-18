@@ -184,9 +184,7 @@ export function StartPage({ onNew, onOpenSettings }: { onNew: () => void; onOpen
               aria-label={t("start.search")}
               className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
             />
-            <Button className="h-8 px-4" onClick={onNew}>
-              {t("start.search")}
-            </Button>
+            <Button onClick={onNew}>{t("start.search")}</Button>
           </form>
           <div className="flex items-start justify-center gap-10 pb-7 pt-6">
             {CATEGORIES.map((id) => {
@@ -236,7 +234,7 @@ export function StartPage({ onNew, onOpenSettings }: { onNew: () => void; onOpen
                   <Icon name={CATEGORY_ICONS[category]} size={20} />
                   <span className="truncate">{t(`start.sub.${id}`)}</span>
                   {NEW_BADGE.has(id) && (
-                    <span className="ml-auto rounded-sm bg-icon-orange px-1 text-xs leading-4 text-white">
+                    <span className="ml-auto rounded-sm bg-badge px-1 text-xs leading-4 text-white">
                       {t("start.newBadge")}
                     </span>
                   )}

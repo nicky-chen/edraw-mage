@@ -1,0 +1,48 @@
+{
+  "_doc": "架构依赖白名单门禁。modules.<name>.allowed 列出该顶层模块允许 import 的其他顶层模块，不在列表即违规（同模块内部互引合法；未声明的模块不检查）。依据见 AGENTS.md「架构边界」：React 只是视图、后端调用只走 lib/ipc.ts、通用基座不得反向依赖业务模块。维护：pnpm architecture:check（全量检查，verify 会跑）。",
+  "root": "src",
+  "alias": {
+    "@": "src"
+  },
+  "ignoredPaths": ["src/lib/types/bindings"],
+  "modules": {
+    "(root)": {
+      "_doc": "src 根下散文件（App.tsx、main.tsx），允许引用一切",
+      "allowed": ["*"]
+    },
+    "app-shell": {
+      "allowed": ["components", "i18n", "lib"]
+    },
+    "components": {
+      "_doc": "通用基座（图标、UI 组件）：不得依赖任何业务模块",
+      "allowed": ["i18n", "lib"]
+    },
+    "editor": {
+      "allowed": ["components", "i18n", "lib", "library", "panels", "ribbon"]
+    },
+    "i18n": {
+      "allowed": []
+    },
+    "lib": {
+      "allowed": ["types"]
+    },
+    "library": {
+      "allowed": ["components", "i18n", "lib"]
+    },
+    "panels": {
+      "allowed": ["components", "i18n", "lib"]
+    },
+    "ribbon": {
+      "allowed": ["components", "i18n", "lib"]
+    },
+    "start": {
+      "allowed": ["components", "i18n", "lib"]
+    },
+    "test": {
+      "allowed": []
+    },
+    "types": {
+      "allowed": []
+    }
+  }
+}

@@ -1,0 +1,75 @@
+//! 表结构与版本管理。
+//!
+//! 版本号写在 SQLite 的 `user_version` 里。改表结构的规矩：
+//! - 已上线的版本：把 [`SCHEMA_VERSION`] 加一，并在 [`migrate`] 里补一段「从上一版升上来」的步骤；
+//! - 未上线阶段：直接改 [`SCHEMA`]（语句全部幂等），不升版。
+
+use rusqlite::Connection;
+
+use crate::error::{AppError, AppResult};
+
+/// 当前表结构版本。
+pub const SCHEMA_VERSION: i32 = 1;
+
+/// 全部建表语句，可重复执行。
+const SCHEMA: &str = "
+-- 文档：一份图示文件在库内的一行。时间戳为 Unix 毫秒。
+CREATE TABLE IF NOT EXISTS documents (
+    id          TEXT PRIMARY KEY,
+    title       TEXT NOT NULL,
+    active_page INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+
+-- 页面：按 position 排序；content 是页面内元素数组的 JSON（结构由引擎的 serde 契约定义）。
+CREATE TABLE IF NOT EXISTS pages (
+    id          TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    name        TEXT NOT NULL,
+    width       REAL NOT NULL,
+    height      REAL NOT NULL,
+    content     TEXT NOT NULL,
+    UNIQUE (document_id, position)
+);
+";
+
+pub(super) fn user_version(conn: &Connection) -> AppResult<i32> {
+    Ok(conn.query_row("PRAGMA user_version", [], |row| row.get(0))?)
+}
+
+pub(super) fn set_user_version(conn: &Connection, version: i32) -> AppResult<()> {
+    conn.execute_batch(&format!("PRAGMA user_version = {version};"))?;
+    Ok(())
+}
+
+/// 把连接上的库带到 [`SCHEMA_VERSION`]：先拒绝比应用更新的库，再幂等建表，最后逐版升级。
+pub fn migrate(conn: &Connection) -> AppResult<()> {
+    let version = user_version(conn)?;
+    if version > SCHEMA_VERSION {
+        return Err(AppError::Database(format!(
+            "库文件版本 {version} 比应用支持的 {SCHEMA_VERSION} 新，请先升级应用"
+        )));
+    }
+    conn.execute_batch(SCHEMA)?;
+    // 逐版升级：每段只负责「从上一版到这一版」，已到版本的库会跳过。
+    // 0 → 1：初始表结构已由上面的建表语句建好，这里只落版本号。
+    if version < 1 {
+        set_user_version(conn, 1)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_version_roundtrips() {
+        let conn = Connection::open_in_memory().expect("memory db");
+        assert_eq!(user_version(&conn).expect("version"), 0);
+        set_user_version(&conn, 7).expect("set");
+        assert_eq!(user_version(&conn).expect("version"), 7);
+    }
+}

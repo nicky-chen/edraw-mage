@@ -20,6 +20,8 @@ pub fn handle_doc_new(state: &mut EngineState, req: NewDocRequest) -> AppResult<
     }
     let title = req.title.unwrap_or_else(|| "未命名文档".to_string());
     let doc = Document::new(title, PageSize::A4_LANDSCAPE);
+    // 先落库再切换内存状态：写库失败时内存里不留半成品。
+    state.db.insert_document(&doc)?;
     let summary = summarize(&doc);
     state.doc = Some(doc);
     Ok(summary)
@@ -79,7 +81,7 @@ mod tests {
 
     #[test]
     fn new_document_creates_one_blank_page() {
-        let mut state = EngineState::default();
+        let mut state = EngineState::in_memory();
         let summary = handle_doc_new(&mut state, NewDocRequest::default()).expect("new doc");
         assert_eq!(summary.title, "未命名文档");
         assert_eq!(summary.page_count, 1);
@@ -93,7 +95,7 @@ mod tests {
 
     #[test]
     fn new_document_rejects_unknown_template() {
-        let mut state = EngineState::default();
+        let mut state = EngineState::in_memory();
         let req = NewDocRequest {
             template: Some("mindmap".to_string()),
             title: None,
@@ -105,14 +107,14 @@ mod tests {
 
     #[test]
     fn scene_requires_an_open_document() {
-        let state = EngineState::default();
+        let state = EngineState::in_memory();
         let err = handle_scene_get(&state).expect_err("no doc yet");
         assert_eq!(err.code(), "not_found");
     }
 
     #[test]
     fn scene_returns_page_size_and_render_items() {
-        let mut state = EngineState::default();
+        let mut state = EngineState::in_memory();
         handle_doc_new(&mut state, NewDocRequest::default()).expect("new doc");
         {
             let page = &mut state.doc.as_mut().expect("doc").pages[0];
@@ -131,5 +133,34 @@ mod tests {
         assert_eq!(scene.items[0].kind, RenderItemKind::Shape);
         assert_eq!((scene.items[0].x, scene.items[0].y), (40.0, 30.0));
         assert_eq!(scene.doc.page_count, 1);
+    }
+
+    #[test]
+    fn new_document_is_persisted_to_the_database() {
+        let mut state = EngineState::in_memory();
+        let summary = handle_doc_new(&mut state, NewDocRequest::default()).expect("new doc");
+
+        let stored = state
+            .db
+            .load_document(&summary.id)
+            .expect("load")
+            .expect("新建文档应已落库");
+        assert_eq!(stored, state.doc.expect("doc"));
+        assert_eq!(stored.title, "未命名文档");
+    }
+
+    #[test]
+    fn failed_persist_leaves_no_document_in_memory() {
+        let mut state = EngineState::in_memory();
+        // 拆掉表，逼落库失败。
+        state
+            .db
+            .conn()
+            .execute_batch("DROP TABLE pages; DROP TABLE documents;")
+            .expect("drop tables");
+
+        let err = handle_doc_new(&mut state, NewDocRequest::default()).expect_err("写库失败应报错");
+        assert_eq!(err.code(), "database");
+        assert!(state.doc.is_none(), "写库失败时内存里不得留下文档");
     }
 }

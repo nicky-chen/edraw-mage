@@ -1,0 +1,97 @@
+//! 数据库模块：本地 SQLite 持久化。
+//!
+//! 应用的落盘数据只有一个去处——应用数据目录下的 `edraw-mage.db`：文档与页面、
+//! 应用设置。引擎（`engine/`）不知道数据库的存在，这里负责把引擎类型（反）序列化进表里。
+//!
+//! ```text
+//! database/
+//! ├── mod.rs        Database 结构体 + 打开连接
+//! ├── schema.rs     表结构 + 版本迁移
+//! └── dao/          数据访问对象（写成 impl Database，按表分文件）
+//!     └── documents.rs
+//! ```
+//!
+//! 连接不做并发：`Database` 只在 `Mutex<EngineState>` 里被命令处理函数独占使用，
+//! 文档的内存状态与库内的行始终在同一把锁下保持一致。
+
+mod dao;
+mod schema;
+#[cfg(test)]
+mod tests;
+
+use std::{
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use rusqlite::Connection;
+
+use crate::error::{AppError, AppResult};
+
+/// 库文件名。完整路径由装配层决定：桌面版放在应用数据目录，
+/// 联调桥由 `--db <path>` 指定（不指定就用内存库）。
+pub const DB_FILE_NAME: &str = "edraw-mage.db";
+
+pub struct Database {
+    conn: Connection,
+}
+
+impl std::fmt::Debug for Database {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // 连接本身没有可读内容；报出库文件路径（内存库为 None）就够了。
+        f.debug_struct("Database")
+            .field("path", &self.conn.path())
+            .finish()
+    }
+}
+
+impl Database {
+    /// 测试里直接动连接（制造故障、核对行数）。
+    #[cfg(test)]
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    /// 打开（必要时创建）库文件并迁移到当前表结构。父目录不存在会一并创建。
+    pub fn open(path: impl AsRef<Path>) -> AppResult<Self> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                AppError::Io(format!("创建数据目录 {} 失败: {e}", parent.display()))
+            })?;
+        }
+        Self::init(Connection::open(path)?)
+    }
+
+    /// 内存库：单测用，联调桥没指定 `--db` 时也用它，进程退出即消失。
+    pub fn open_in_memory() -> AppResult<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> AppResult<Self> {
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;",
+        )?;
+        // WAL 让读写不互斥。它是库级持久属性；个别文件系统（网络盘）不支持，
+        // 失败只告警、不阻断启动。内存库没有日志模式可谈，跳过。
+        if conn.path().is_some() {
+            match conn.query_row("PRAGMA journal_mode = WAL;", [], |row| {
+                row.get::<_, String>(0)
+            }) {
+                Ok(mode) if mode.eq_ignore_ascii_case("wal") => {}
+                Ok(mode) => log::warn!("数据库 WAL 模式未生效（当前: {mode}），保持原日志模式"),
+                Err(e) => log::warn!("设置 WAL 日志模式失败: {e}"),
+            }
+        }
+        schema::migrate(&conn)?;
+        Ok(Self { conn })
+    }
+}
+
+/// 当前时间的 Unix 毫秒数，给时间戳列用。
+pub(crate) fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}

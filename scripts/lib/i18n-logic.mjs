@@ -7,7 +7,7 @@
  *   - 基准语言 zh；占位符格式 `[待翻译]:<zh 原文>`（sync 写入，integrity 拦截）；
  *   - 读写容错 BOM（历史文件曾带，读剥离、写不带）。
  */
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 export const BASE_LOCALE = "zh";
@@ -15,7 +15,7 @@ export const TARGET_LOCALES = ["en", "zh-TW"];
 export const PLACEHOLDER_PREFIX = "[待翻译]";
 
 /** CJK 字符类（基本区 + 扩展 A + 兼容区），与检测规则共用 */
-export const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 
 // ---------------------------------------------------------------------------
 // locale 文件读写与展平
@@ -33,10 +33,6 @@ export function readLocaleFile(path) {
 /** 以 2 空格缩进 + 末尾换行写回（与仓库 locale 文件现状对齐） */
 export function serializeLocaleJson(obj) {
   return `${JSON.stringify(obj, null, 2)}\n`;
-}
-
-export function writeLocaleFile(path, obj) {
-  writeFileSync(path, serializeLocaleJson(obj), "utf8");
 }
 
 /** 嵌套 locale → Map<点分路径, string 叶子值> */
@@ -201,7 +197,7 @@ export function listSourceFiles(rootDir, { ext = /\.(ts|tsx)$/, skip = [], cwd =
  * 剥离 // 行注释与 /* 块注释（保留字符串字面量里的 //，用轻量状态机：
  * 认定单双引号与反引号字符串，注释整体替换为等长空格以维持行号）。
  */
-export function stripComments(source) {
+function stripComments(source) {
   let out = "";
   let i = 0;
   let mode = "code"; // code | line | block | squote | dquote | template

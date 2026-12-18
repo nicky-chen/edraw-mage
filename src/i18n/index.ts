@@ -16,7 +16,7 @@ export const LANGUAGE_STORAGE_KEY = "language";
 const DEFAULT_LANGUAGE: Language = "zh";
 const HTML_LANG: Record<Language, string> = { "zh-TW": "zh-TW", zh: "zh-CN", en: "en" };
 
-export function isLanguage(value: unknown): value is Language {
+function isLanguage(value: unknown): value is Language {
   return typeof value === "string" && (LANGUAGES as readonly string[]).includes(value);
 }
 

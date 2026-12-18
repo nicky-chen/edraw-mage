@@ -285,5 +285,3 @@ export const customIcons = {
     </>
   ),
 } satisfies Record<string, IconDraw>;
-
-export type CustomIconName = keyof typeof customIcons;

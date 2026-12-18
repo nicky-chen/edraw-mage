@@ -19,6 +19,8 @@
     "bindings:gen": "cargo test --lib export_bindings",
     "ref:extract": "node scripts/ref/extract-reference.mjs",
     "i18n:sync": "node scripts/i18n-sync.mjs",
+    "architecture:check": "node scripts/architecture-check.mjs",
+    "knip": "knip",
     "verify": "node scripts/verify.mjs",
     "tauri": "tauri"
   },
@@ -49,6 +51,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.7.1",
     "jsdom": "^31.3.0",
+    "knip": "^6.56.2",
     "oxlint": "^1.98.0",
     "postcss": "^8.5.35",
     "prettier": "^3.10.3",

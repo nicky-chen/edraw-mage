@@ -133,7 +133,7 @@ mod tests {
     use super::*;
 
     fn fresh() -> SharedState {
-        std::sync::Mutex::new(EngineState::default())
+        std::sync::Mutex::new(EngineState::in_memory())
     }
 
     #[test]

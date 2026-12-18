@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 一期门禁总入口：按顺序执行，任一步失败即以非零码退出。
+// 门禁总入口：按顺序执行，任一步失败即以非零码退出。
 // 新增门禁时在 STEPS 里加一项，不要把命令散落在 AGENTS.md 以外的地方。
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -17,6 +17,9 @@ const STEPS = [
   ["typecheck", pnpm, ["typecheck"]],
   ["lint", pnpm, ["lint"]],
   ["unit", pnpm, ["test:unit"]],
+  // 二期门禁：模块依赖方向（architecture-policy.json 白名单）与闲置代码 / 依赖（零基线）
+  ["architecture", "node", ["scripts/architecture-check.mjs"]],
+  ["knip", pnpm, ["knip"]],
 ];
 
 function run(name, cmd, args) {

@@ -12,6 +12,16 @@ pub enum AppError {
     StateLock,
     #[error("数据格式错误: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("数据库错误: {0}")]
+    Database(String),
+    #[error("读写本地文件失败: {0}")]
+    Io(String),
+}
+
+impl From<rusqlite::Error> for AppError {
+    fn from(err: rusqlite::Error) -> Self {
+        Self::Database(err.to_string())
+    }
 }
 
 impl AppError {
@@ -22,6 +32,8 @@ impl AppError {
             Self::NotFound(_) => "not_found",
             Self::StateLock => "state_lock",
             Self::Json(_) => "json",
+            Self::Database(_) => "database",
+            Self::Io(_) => "io",
         }
     }
 }
@@ -36,3 +48,19 @@ impl Serialize for AppError {
 }
 
 pub type AppResult<T> = Result<T, AppError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sqlite_errors_map_to_the_database_code() {
+        let conn = rusqlite::Connection::open_in_memory().expect("memory db");
+        let err: AppError = conn
+            .execute("SELECT * FROM no_such_table", [])
+            .expect_err("no table")
+            .into();
+        assert_eq!(err.code(), "database");
+        assert!(err.to_string().contains("no_such_table"), "{err}");
+    }
+}

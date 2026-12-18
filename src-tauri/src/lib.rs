@@ -1,10 +1,12 @@
 //! edraw-mage 桌面端：装配 Tauri 应用，并提供浏览器联调桥入口。
 //!
-//! 引擎逻辑全在 `engine/`（纯 Rust，不依赖 tauri）。这里是装配层：托管引擎状态、
-//! 把命令挂到 Tauri IPC；浏览器联调桥（`ipc_bridge`）复用同一批命令处理函数。
+//! 引擎逻辑全在 `engine/`（纯 Rust，不依赖 tauri），持久化在 `database/`（本地 SQLite）。
+//! 这里是装配层：打开数据库、托管引擎状态、把命令挂到 Tauri IPC；
+//! 浏览器联调桥（`ipc_bridge`）复用同一批命令处理函数。
 
 mod bindings_export;
 mod commands;
+mod database;
 mod engine;
 mod error;
 mod ipc_bridge;
@@ -12,23 +14,39 @@ mod store;
 
 use std::{
     net::SocketAddr,
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
+use database::{Database, DB_FILE_NAME};
 use store::EngineState;
+use tauri::Manager;
 
-/// 把引擎状态与命令表装到 builder 上。桌面运行与集成测试共用这一份注册表，
+/// 把命令表装到 builder 上。桌面运行与集成测试共用这一份注册表，
 /// 所以测试里能调通的命令，就是前端实际能调通的命令。
-///
-/// 插件不在这里装：插件的 setup 会读写真实的应用数据目录，不该在 `cargo test` 里发生。
+/// 状态与插件不在这里装：它们在应用对象建好之后才轮得到（见 [`manage_engine`] 与 [`run`]）。
 fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    builder
-        .manage(Mutex::new(EngineState::default()))
-        .invoke_handler(tauri::generate_handler![
-            commands::app_info,
-            commands::doc::doc_new,
-            commands::doc::scene_get
-        ])
+    builder.invoke_handler(tauri::generate_handler![
+        commands::app_info,
+        commands::doc::doc_new,
+        commands::doc::scene_get
+    ])
+}
+
+/// 托管引擎状态。桌面版与测试都走这里：命令签名里的 `State<'_, SharedState>` 依赖的就是这次托管，
+/// 换一条路径就可能出现「测试里能调、桌面里调不通」。
+fn manage_engine<R: tauri::Runtime>(app: &impl tauri::Manager<R>, state: EngineState) {
+    // 重复托管会被 Tauri 静默忽略；装配层只该调一次，重复即编程错误。
+    assert!(
+        app.manage(Mutex::new(state)),
+        "引擎状态已被托管过"
+    );
+}
+
+/// 桌面版状态：库文件放在应用数据目录（`<应用数据目录>/edraw-mage.db`）。
+fn desktop_state(app: &tauri::AppHandle) -> Result<EngineState, Box<dyn std::error::Error>> {
+    let dir = app.path().app_data_dir()?;
+    Ok(EngineState::new(Database::open(dir.join(DB_FILE_NAME))?))
 }
 
 /// 完整的桌面应用 builder：插件 + 引擎。
@@ -36,52 +54,88 @@ fn build_app() -> tauri::Builder<tauri::Wry> {
     register_engine(
         tauri::Builder::default()
             .plugin(tauri_plugin_log::Builder::new().build())
-            .plugin(tauri_plugin_window_state::Builder::default().build())
-            .plugin(tauri_plugin_store::Builder::default().build()),
+            .plugin(tauri_plugin_window_state::Builder::default().build()),
     )
 }
 
 pub fn run() {
-    build_app()
-        .run(tauri::generate_context!())
-        .expect("failed to run edraw-mage");
+    let app = build_app()
+        .build(tauri::generate_context!())
+        .expect("failed to build edraw-mage");
+    // 先开库、再进事件循环：此刻窗口还没建，不可能有命令进来；开库失败在进事件循环前就能明确报错。
+    let state = desktop_state(app.handle()).expect("failed to open database");
+    manage_engine(&app, state);
+    app.run(|_, _| {}).expect("failed to run edraw-mage");
 }
 
-/// 从启动参数里找 `--webui [端口]`。没有该参数返回 `None`（走桌面模式）。
-pub fn webui_addr_from_args<I, S>(args: I) -> Option<SocketAddr>
+/// 启动模式，由命令行参数决定。
+#[derive(Debug, PartialEq, Eq)]
+pub enum Launch {
+    Desktop,
+    /// 浏览器联调桥：`--webui [port] [--db <path>]`。
+    /// 不带 `--db` 用内存库，每次启动都是干净现场（e2e 要的就是可重复）。
+    Webui {
+        addr: SocketAddr,
+        db_path: Option<PathBuf>,
+    },
+}
+
+/// 解析启动参数。
+pub fn launch_from_args<I, S>(args: I) -> Launch
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    let mut args = args.into_iter();
+    let mut launch = Launch::Desktop;
+    let mut args = args.into_iter().peekable();
     while let Some(arg) = args.next() {
         let arg = arg.as_ref();
-        if arg != "--webui" {
-            continue;
+        if arg == "--webui" {
+            // 端口可省略：紧跟着的是纯数字才当作端口，否则按默认端口算。
+            let mut port = ipc_bridge::DEFAULT_WEBUI_PORT;
+            if let Some(parsed) = args
+                .peek()
+                .and_then(|next| next.as_ref().parse::<u16>().ok())
+            {
+                port = parsed;
+                args.next();
+            }
+            launch = Launch::Webui {
+                addr: SocketAddr::from(([127, 0, 0, 1], port)),
+                db_path: None,
+            };
+        } else if arg == "--db" {
+            // 只对联调桥有意义：桌面模式一律用应用数据目录。
+            if let Launch::Webui { db_path, .. } = &mut launch {
+                *db_path = args.next().map(|path| PathBuf::from(path.as_ref()));
+            }
         }
-        // 端口可省略；紧跟着的不是数字就按默认端口算。
-        let port = match args.next() {
-            Some(next) => next
-                .as_ref()
-                .parse::<u16>()
-                .unwrap_or(ipc_bridge::DEFAULT_WEBUI_PORT),
-            None => ipc_bridge::DEFAULT_WEBUI_PORT,
-        };
-        return Some(SocketAddr::from(([127, 0, 0, 1], port)));
     }
-    None
+    launch
 }
 
-/// 浏览器联调桥入口（`edraw-mage --webui [port]`）：不起窗口，只起 HTTP 服务。
+/// 浏览器联调桥入口（`edraw-mage --webui [port] [--db <path>]`）：不起窗口，只起 HTTP 服务。
 /// 前端在普通浏览器里打开 `http://127.0.0.1:<port>`，经 `POST /ipc/:command` 驱动真实引擎。
-pub fn run_webui(addr: SocketAddr) -> std::io::Result<()> {
+pub fn run_webui(addr: SocketAddr, db_path: Option<PathBuf>) -> std::io::Result<()> {
+    let state = match db_path {
+        Some(path) => {
+            let db = Database::open(&path).map_err(std::io::Error::other)?;
+            println!("数据库: {}", path.display());
+            EngineState::new(db)
+        }
+        None => EngineState::in_memory(),
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let state = Arc::new(Mutex::new(EngineState::default()));
     runtime.block_on(async {
         println!("edraw-mage 联调桥已启动: http://{addr}");
-        ipc_bridge::serve(state, ipc_bridge::dist_dir(), addr.port()).await
+        ipc_bridge::serve(
+            Arc::new(Mutex::new(state)),
+            ipc_bridge::dist_dir(),
+            addr.port(),
+        )
+        .await
     })
 }
 
@@ -94,7 +148,7 @@ mod tests {
         ipc::{CallbackFn, InvokeBody},
         test::{self, MockRuntime},
         webview::InvokeRequest,
-        Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+        WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     };
 
     fn request(cmd: &str, body: Value) -> InvokeRequest {
@@ -110,8 +164,9 @@ mod tests {
     }
 
     /// 按真实注册表建应用，并挂一个 webview 窗口（IPC 请求必须落在窗口上）。
+    /// 状态用内存库：测试不碰真实的应用数据目录。
     fn app_with_webview() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
-        let app = register_engine(test::mock_builder())
+        let app = register_engine(test::mock_builder(), |_| Ok(EngineState::in_memory()))
             .build(test::mock_context(test::noop_assets()))
             .expect("build app");
         let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::App("index.html".into()))
@@ -160,33 +215,80 @@ mod tests {
 
     #[test]
     fn engine_state_is_managed_for_command_handlers() {
-        let app = register_engine(test::mock_builder())
+        let app = register_engine(test::mock_builder(), |_| Ok(EngineState::in_memory()))
             .build(test::mock_context(test::noop_assets()))
             .expect("build app");
-        // 命令签名里的 `State<'_, SharedState>` 依赖这里托管的状态；类型不对会在调用时 panic。
+        // 命令签名里的 `State<'_, SharedState>` 依赖 setup 里托管的状态；类型不对会在调用时 panic。
         let _state: tauri::State<'_, SharedState> = app.state();
     }
 
     #[test]
-    fn webui_flag_selects_bridge_mode() {
-        let addr = |args: &[&str]| webui_addr_from_args(args.iter().copied());
-        assert_eq!(addr(&["--webui"]), Some("127.0.0.1:20168".parse().unwrap()));
+    fn engine_and_database_sources_never_reference_tauri() {
+        // 架构边界的硬约束：引擎与持久化是纯 Rust，传输层（桌面 IPC / 联调桥）才能互换。
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).expect("read module dir") {
+                let path = entry.expect("dir entry").path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        for module in ["engine", "database"] {
+            let mut files = Vec::new();
+            walk(
+                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("src")
+                    .join(module),
+                &mut files,
+            );
+            assert!(!files.is_empty(), "{module}/ 下应有源码");
+            for file in files {
+                let source = std::fs::read_to_string(&file)
+                    .expect("read source")
+                    .to_ascii_lowercase();
+                assert!(
+                    !source.contains("tauri"),
+                    "{} 不得引用 tauri",
+                    file.display()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn launch_flags_select_bridge_mode_port_and_database() {
+        let launch = |args: &[&str]| launch_from_args(args.iter().copied());
+        let webui = |args: &[&str]| match launch(args) {
+            Launch::Webui { addr, db_path } => (addr, db_path),
+            Launch::Desktop => panic!("应进入联调桥模式: {args:?}"),
+        };
+        let default = "127.0.0.1:20168".parse().unwrap();
+
+        assert_eq!(webui(&["--webui"]), (default, None));
         assert_eq!(
-            addr(&["--webui", "24680"]),
-            Some("127.0.0.1:24680".parse().unwrap())
+            webui(&["--webui", "24680"]).0,
+            "127.0.0.1:24680".parse().unwrap()
         );
+        assert_eq!(webui(&["--webui", "--other"]).0, default);
         assert_eq!(
-            addr(&["--webui", "--other"]),
-            Some("127.0.0.1:20168".parse().unwrap())
+            webui(&["--webui", "--db", "/tmp/mage.db"]),
+            (default, Some(PathBuf::from("/tmp/mage.db")))
         );
-        assert_eq!(addr(&[]), None, "没有 --webui 就走桌面模式");
-        assert_eq!(addr(&["--webui-extra"]), None);
+        assert_eq!(launch(&[]), Launch::Desktop, "没有 --webui 就走桌面模式");
+        assert_eq!(launch(&["--webui-extra"]), Launch::Desktop);
+        assert_eq!(
+            launch(&["--db", "x.db"]),
+            Launch::Desktop,
+            "--db 单独出现不改变启动模式"
+        );
     }
 
     #[test]
     fn bridge_state_is_independent_of_tauri() {
         // 联调桥不经过 Tauri：同一份处理函数在裸状态上也能跑通。
-        let state: SharedState = Mutex::new(EngineState::default());
+        let state: SharedState = Mutex::new(EngineState::in_memory());
         ipc_bridge::call(&state, "doc_new", json!({ "req": {} })).expect("doc_new");
         let scene = ipc_bridge::call(&state, "scene_get", json!({})).expect("scene_get");
         assert_eq!(scene["doc"]["title"], "未命名文档");

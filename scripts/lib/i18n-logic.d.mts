@@ -7,12 +7,10 @@
 export const BASE_LOCALE: string;
 export const TARGET_LOCALES: string[];
 export const PLACEHOLDER_PREFIX: string;
-export const CJK_RE: RegExp;
 
 export function parseLocaleJson(raw: string): Record<string, unknown>;
 export function readLocaleFile(path: string): Record<string, unknown>;
 export function serializeLocaleJson(obj: Record<string, unknown>): string;
-export function writeLocaleFile(path: string, obj: Record<string, unknown>): void;
 export function flattenLocale(
   obj: Record<string, unknown>,
   prefix?: string,
@@ -37,8 +35,6 @@ export function listSourceFiles(
     cwd?: string;
   },
 ): string[];
-
-export function stripComments(source: string): string;
 
 export function collectUsedKeys(
   files: string[],

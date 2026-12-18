@@ -76,6 +76,7 @@ module.exports = {
         "chrome-title": "hsl(var(--chrome-title))",
         tertiary: "hsl(var(--tertiary))",
         disabled: "hsl(var(--disabled))",
+        badge: "hsl(var(--badge))",
         "scrollbar-thumb": "hsl(var(--scrollbar-thumb))",
         // 首页横幅渐变
         hero: {

@@ -22,6 +22,7 @@
 | `--accent` | `accent` | `#d9ecff` | 选中底色（列表项、图标按钮） |
 | `--border` | `border` | `#e1e1e1` | 分隔线、输入框与卡片边框 |
 | `--scrollbar-thumb` | `scrollbar-thumb` | `#d2d2d2` | 滚动条滑块 |
+| `--badge` | `badge` | `#f28b2b` | 首页「NEW」角标底色 |
 | `--hero-from/mid/to` | `hero-*` | `#4bc0fc` → `#3aa0fe` → `#4186ff` | 首页横幅横向渐变 |
 | `--icon-blue` | `icon-blue` | `#2b84f6` | 自绘图标主色 |
 | `--icon-blue-light` | `icon-blue-light` | `#cfe3ff` | 自绘图标浅色填充 |
@@ -33,17 +34,19 @@
 | `--canvas-grid` | `canvas-grid` | `#dcdcdc` | 网格线 |
 | `--canvas-selection` | `canvas-selection` | `#017fff` | 选中框与缩放手柄 |
 
-图标色只用于 `src/components/icons/` 里的 SVG，不得当作界面配色使用。
+图标色只用于 SVG 图形内容（`fill-icon-*` / `stroke-icon-*`；图标组件内部可用 `text-icon-ink` 设 `currentColor`），各处内联的 SVG 图形同样适用。界面的文字、背景、边框不得使用图标色——需要新配色时先在 `:root` 加语义令牌（如 `--badge`），再映射到 `tailwind.config.cjs`。
 
 ## 二、圆角按嵌套层级递减
 
 容器越深圆角越小，同层一致：
 
 - 首页横幅：左上角 `rounded-tl-lg`；
-- 弹窗 / 浮层最外层：`rounded-xl`；
-- 卡片 / 面板 / 首页主按钮：`rounded-lg`；
-- 卡片内嵌块 / 输入框 / 按钮 / 功能区按钮：`rounded-md`（实际 4px）；
-- chip / 圆点 / 色块：`rounded-sm` 或 `rounded-full`。
+- 弹窗 / 浮层最外层：`rounded-xl`（12px）；
+- 卡片 / 面板 / 首页主按钮：`rounded-lg`（8px）；
+- 卡片内嵌块 / 输入框 / 按钮 / 功能区按钮：`rounded-md`（6px）；
+- chip / 圆点 / 色块：`rounded-sm`（4px）或 `rounded-full`。
+
+刻度本体在 `tailwind.config.cjs` 的 `borderRadius`：sm 0.25rem / md 0.375rem / lg 0.5rem / xl 0.75rem；禁止 `rounded-[Npx]` 任意值圆角。
 
 **禁止**在深层容器使用比其父容器更大的圆角。
 
@@ -90,9 +93,9 @@
 
 | 区域 | 尺寸 |
 |---|---|
-| 边栏 | 宽 207，框架色；主按钮 166×41（左右边距 20） |
+| 边栏 | 宽 207，框架色；主按钮宽 166（左右边距约 20），走 `Button` 的 `lg` 档高 36（参考实测高 41，是否增设档位待视觉验收后定） |
 | 横幅 | 顶部距标题栏 55，高 216，右边距 25；搜索框 750×40 居中；分类圆形图标直径 50，选中项外环 60 |
-| 分类卡片 | 214×52，5 列，列距 30、行距 18；选中项 1.5px 品牌蓝边框 |
+| 分类卡片 | 214×52，5 列，列距 28（`gap-x-7`）、行距 16（`gap-y-4`）；选中项 1.5px 品牌蓝边框 |
 | 模板缩略图 | 216×136，1px 边框 |
 
 ## 八、功能区控件规格
@@ -104,6 +107,7 @@
 | 分组 | 左右内边距 8，组间 1px 竖分隔线；组名 12 号弱文字居中贴底；右下角对话框启动器 10×10 |
 | 选中 / 悬停 | 选中：`bg-accent` + 品牌蓝文字；悬停：`bg-secondary` |
 | 不可用 | 图标与文字用 `disabled` 色 |
+| 对话框 | 720×520（`w-dialog-w` / `h-dialog-h`），最外层 `rounded-xl`，唯一允许 `shadow-lg` 的界面层 |
 
 ## 九、回归锁
 
