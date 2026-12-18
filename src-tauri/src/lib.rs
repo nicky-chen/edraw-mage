@@ -37,10 +37,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
 /// 换一条路径就可能出现「测试里能调、桌面里调不通」。
 fn manage_engine<R: tauri::Runtime>(app: &impl tauri::Manager<R>, state: EngineState) {
     // 重复托管会被 Tauri 静默忽略；装配层只该调一次，重复即编程错误。
-    assert!(
-        app.manage(Mutex::new(state)),
-        "引擎状态已被托管过"
-    );
+    assert!(app.manage(Mutex::new(state)), "引擎状态已被托管过");
 }
 
 /// 桌面版状态：库文件放在应用数据目录（`<应用数据目录>/edraw-mage.db`）。
@@ -65,7 +62,8 @@ pub fn run() {
     // 先开库、再进事件循环：此刻窗口还没建，不可能有命令进来；开库失败在进事件循环前就能明确报错。
     let state = desktop_state(app.handle()).expect("failed to open database");
     manage_engine(&app, state);
-    app.run(|_, _| {}).expect("failed to run edraw-mage");
+    // `App::run` 不返回 Result：事件循环出错时由 Tauri 自己结束进程。
+    app.run(|_, _| {});
 }
 
 /// 启动模式，由命令行参数决定。
@@ -164,11 +162,12 @@ mod tests {
     }
 
     /// 按真实注册表建应用，并挂一个 webview 窗口（IPC 请求必须落在窗口上）。
-    /// 状态用内存库：测试不碰真实的应用数据目录。
+    /// 状态与桌面版走同一个托管函数，只换成内存库：测试不碰真实的应用数据目录。
     fn app_with_webview() -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
-        let app = register_engine(test::mock_builder(), |_| Ok(EngineState::in_memory()))
+        let app = register_engine(test::mock_builder())
             .build(test::mock_context(test::noop_assets()))
             .expect("build app");
+        manage_engine(&app, EngineState::in_memory());
         let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::App("index.html".into()))
             .build()
             .expect("build webview");
@@ -215,10 +214,11 @@ mod tests {
 
     #[test]
     fn engine_state_is_managed_for_command_handlers() {
-        let app = register_engine(test::mock_builder(), |_| Ok(EngineState::in_memory()))
+        let app = register_engine(test::mock_builder())
             .build(test::mock_context(test::noop_assets()))
             .expect("build app");
-        // 命令签名里的 `State<'_, SharedState>` 依赖 setup 里托管的状态；类型不对会在调用时 panic。
+        manage_engine(&app, EngineState::in_memory());
+        // 命令签名里的 `State<'_, SharedState>` 依赖这次托管；类型不对会在调用时 panic。
         let _state: tauri::State<'_, SharedState> = app.state();
     }
 
@@ -245,11 +245,16 @@ mod tests {
             );
             assert!(!files.is_empty(), "{module}/ 下应有源码");
             for file in files {
-                let source = std::fs::read_to_string(&file)
-                    .expect("read source")
-                    .to_ascii_lowercase();
+                let source = std::fs::read_to_string(&file).expect("read source");
+                // 只认代码级引用：路径（tauri::）、use、插件 crate。注释里提到框架名不算依赖。
+                let needles = [
+                    "tauri::",
+                    "use tauri",
+                    "extern crate tauri",
+                    "tauri_plugin_",
+                ];
                 assert!(
-                    !source.contains("tauri"),
+                    !needles.iter().any(|needle| source.contains(needle)),
                     "{} 不得引用 tauri",
                     file.display()
                 );

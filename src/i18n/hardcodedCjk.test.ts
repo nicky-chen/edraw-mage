@@ -9,12 +9,18 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { hardcodedCjkKey, listSourceFiles, scanHardcodedCjk } from "../../scripts/lib/i18n-logic.mjs";
+import {
+  hardcodedCjkKey,
+  listSourceFiles,
+  scanHardcodedCjk,
+} from "../../scripts/lib/i18n-logic.mjs";
 
 const files = listSourceFiles("src", { ext: /\.tsx$/, skip: ["locales", "test"] }).filter(
   (f) => !f.endsWith(".test.tsx"),
 );
-const findings = scanHardcodedCjk(files, (rel) => readFileSync(resolve(process.cwd(), rel), "utf8"));
+const findings = scanHardcodedCjk(files, (rel) =>
+  readFileSync(resolve(process.cwd(), rel), "utf8"),
+);
 
 describe("硬编码中文", () => {
   it("确实扫描到了组件源码（自检）", () => {

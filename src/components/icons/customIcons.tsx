@@ -153,9 +153,7 @@ export const customIcons = {
     </>
   ),
   /** 分组右下角的对话框启动器：带箭头的小框。 */
-  launcher: () => (
-    <path d="M13 5h6v6M19 5l-8 8M18 14v5H5V6h5" className="stroke-icon-gray" />
-  ),
+  launcher: () => <path d="M13 5h6v6M19 5l-8 8M18 14v5H5V6h5" className="stroke-icon-gray" />,
   /** 状态栏「页面」：两页纸。 */
   pages: () => (
     <>
@@ -201,7 +199,10 @@ export const customIcons = {
   ),
   catNetwork: () => (
     <>
-      <path d="M5 5l14 4M5 5l3 14M19 9l-11 10M5 5l3 14M19 9l-14-4M8 19l11-10M5 5l3 14" className={BOX} />
+      <path
+        d="M5 5l14 4M5 5l3 14M19 9l-11 10M5 5l3 14M19 9l-14-4M8 19l11-10M5 5l3 14"
+        className={BOX}
+      />
       {dot(5, 5, 2.2)}
       {dot(19, 9, 2.2, "fill-icon-blue-light")}
       {dot(8, 19, 2.2, "fill-icon-blue-light")}

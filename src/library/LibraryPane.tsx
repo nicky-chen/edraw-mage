@@ -70,7 +70,10 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
   };
 
   return (
-    <aside className="flex w-library shrink-0 flex-col bg-background" aria-label={t("library.title")}>
+    <aside
+      className="flex w-library shrink-0 flex-col bg-background"
+      aria-label={t("library.title")}
+    >
       <div className="pl-7 pr-3.5">
         <label className="mt-4 flex h-8 items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary focus-within:border-primary">
           <Icon name="search" size={14} />
@@ -83,7 +86,10 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
         </label>
         <div className="mt-3 flex h-6 items-center justify-between">
           <h2 className="text-sm font-medium text-foreground">{t("library.title")}</h2>
-          <button type="button" className="flex items-center gap-1 rounded-sm px-1 text-xs text-primary hover:underline">
+          <button
+            type="button"
+            className="flex items-center gap-1 rounded-sm px-1 text-xs text-primary hover:underline"
+          >
             <Icon name="import" size={14} />
             {t("library.importSymbol")}
           </button>

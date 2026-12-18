@@ -289,7 +289,9 @@ const lucideIcons = {
 } satisfies Record<string, LucideIcon>;
 
 const registry: Record<string, IconDef> = {
-  ...Object.fromEntries(Object.entries(lucideIcons).map(([name, icon]) => [name, { lucide: icon }])),
+  ...Object.fromEntries(
+    Object.entries(lucideIcons).map(([name, icon]) => [name, { lucide: icon }]),
+  ),
   ...Object.fromEntries(Object.entries(customIcons).map(([name, draw]) => [name, { draw }])),
 };
 

@@ -20,7 +20,11 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
     <Modal title={t("settings.title")} onClose={onClose} className="w-80">
       <div className="p-4">
         <h3 className="text-xs font-medium text-muted-foreground">{t("settings.language")}</h3>
-        <div role="radiogroup" aria-label={t("settings.language")} className="mt-2 flex flex-col gap-1">
+        <div
+          role="radiogroup"
+          aria-label={t("settings.language")}
+          className="mt-2 flex flex-col gap-1"
+        >
           {LANGUAGES.map((language) => {
             const selected = language === current;
             return (
@@ -33,13 +37,17 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
                 onClick={() => void changeLanguage(language)}
                 className={cn(
                   "flex h-8 items-center gap-2 rounded-md border px-3 text-left text-xs",
-                  selected ? "border-primary bg-accent text-primary" : "border-border text-foreground hover:bg-secondary",
+                  selected
+                    ? "border-primary bg-accent text-primary"
+                    : "border-border text-foreground hover:bg-secondary",
                 )}
               >
                 <span
                   className={cn(
                     "h-3 w-3 shrink-0 rounded-full border",
-                    selected ? "border-primary bg-primary" : "border-muted-foreground/50 bg-background",
+                    selected
+                      ? "border-primary bg-primary"
+                      : "border-muted-foreground/50 bg-background",
                   )}
                 />
                 {t(`settings.${LANGUAGE_NAME_KEY[language]}`)}

@@ -128,9 +128,9 @@ describe("设计基线 · 尺寸与间距", () => {
   it("尺寸、间距、字号、偏移不用任意值（实测值登记成 shellSizes 刻度）", () => {
     const utilities =
       "(?:h|w|min-h|min-w|max-h|max-w|size|gap|gap-x|gap-y|space-x|space-y|p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|basis|text|leading|tracking|translate-x|translate-y|top|left|right|bottom|inset|inset-x|inset-y)";
-    expect(violations(uiSources(), new RegExp(`(?<![\\w-])${utilities}-\\[[^\\]]+\\]`, "g"))).toEqual(
-      [],
-    );
+    expect(
+      violations(uiSources(), new RegExp(`(?<![\\w-])${utilities}-\\[[^\\]]+\\]`, "g")),
+    ).toEqual([]);
   });
 
   it("外壳实测尺寸：DESIGN.md、shellSizes 两处一致", () => {

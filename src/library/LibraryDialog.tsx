@@ -30,12 +30,17 @@ export function LibraryDialog({ open, onClose }: { open: boolean; onClose: () =>
   if (!open) return null;
 
   const name = (id: string) => t(`library.${id}`);
-  const visible = [category].filter((id) => name(id).toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = [category].filter((id) =>
+    name(id).toLowerCase().includes(query.trim().toLowerCase()),
+  );
 
   return (
     <Modal title={t("library.dialogTitle")} onClose={onClose} className="h-dialog-h w-dialog-w">
       <div className="flex min-h-0 flex-1">
-        <nav className="w-40 shrink-0 border-r border-border py-2" aria-label={t("library.dialogTitle")}>
+        <nav
+          className="w-40 shrink-0 border-r border-border py-2"
+          aria-label={t("library.dialogTitle")}
+        >
           {CATEGORIES.map((id) => (
             <button
               key={id}
@@ -73,7 +78,10 @@ export function LibraryDialog({ open, onClose }: { open: boolean; onClose: () =>
                       <Icon name="shapes" size={28} className="text-disabled" />
                     ) : (
                       PREVIEWS[id].map((kind) => (
-                        <SymbolGlyph key={kind} kind={kind as Parameters<typeof SymbolGlyph>[0]["kind"]} />
+                        <SymbolGlyph
+                          key={kind}
+                          kind={kind as Parameters<typeof SymbolGlyph>[0]["kind"]}
+                        />
                       ))
                     )}
                   </div>

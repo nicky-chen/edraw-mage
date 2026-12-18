@@ -6,7 +6,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { BASE_LOCALE, TARGET_LOCALES, flattenLocale, readLocaleFile } from "../../scripts/lib/i18n-logic.mjs";
+import {
+  BASE_LOCALE,
+  TARGET_LOCALES,
+  flattenLocale,
+  readLocaleFile,
+} from "../../scripts/lib/i18n-logic.mjs";
 
 const LOCALES = [BASE_LOCALE, ...TARGET_LOCALES] as const;
 
@@ -74,7 +79,7 @@ const flat = Object.fromEntries(
 ) as Record<(typeof LOCALES)[number], Map<string, string>>;
 
 describe("i18n key 覆盖", () => {
-  it("所有 t(\"字面量\") key 在 zh / zh-TW / en 都有词条", () => {
+  it('所有 t("字面量") key 在 zh / zh-TW / en 都有词条', () => {
     const keys = literalKeys();
     expect(keys.size).toBeGreaterThan(40);
 

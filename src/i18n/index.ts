@@ -37,14 +37,15 @@ export function resolveLanguage(stored: unknown, systemTag: string | undefined):
 function getInitialLanguage(): Language {
   let stored: unknown = null;
   try {
-    stored = typeof window === "undefined" ? null : window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    stored =
+      typeof window === "undefined" ? null : window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
   } catch {
     // localStorage 不可用（隐私模式等）时按系统语言走
   }
   const system =
     typeof navigator === "undefined"
       ? undefined
-      : navigator.languages?.[0] ?? navigator.language ?? undefined;
+      : (navigator.languages?.[0] ?? navigator.language ?? undefined);
   return resolveLanguage(stored, system);
 }
 

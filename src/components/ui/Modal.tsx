@@ -30,7 +30,10 @@ export function Modal({
   }, [onClose]);
 
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-foreground/30" onClick={onClose}>
+    <div
+      className="absolute inset-0 z-50 flex items-center justify-center bg-foreground/30"
+      onClick={onClose}
+    >
       <div
         role="dialog"
         aria-modal="true"

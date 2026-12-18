@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
-export type RailItemId = "template" | "symbols" | "text" | "image" | "icon" | "sticker" | "chart" | "component";
+export type RailItemId =
+  "template" | "symbols" | "text" | "image" | "icon" | "sticker" | "chart" | "component";
 
 const RAIL_ITEMS: readonly { id: RailItemId; icon: IconName }[] = [
   { id: "template", icon: "railTemplate" },
@@ -30,7 +31,10 @@ export function LeftRail({
 }) {
   const { t } = useTranslation();
   return (
-    <nav className="flex w-rail shrink-0 flex-col items-center border-r border-border bg-background" aria-label={t("rail.template")}>
+    <nav
+      className="flex w-rail shrink-0 flex-col items-center border-r border-border bg-background"
+      aria-label={t("rail.template")}
+    >
       <button
         type="button"
         title={collapsed ? t("rail.expand") : t("rail.collapse")}

@@ -162,7 +162,10 @@ function HomeTab() {
                 <Icon name="caretDown" size={8} className="text-tertiary" />
               </button>
             ))}
-            <GalleryScroller prev={t("ribbon.quickStyleGalleryPrev")} next={t("ribbon.quickStyleGalleryNext")} />
+            <GalleryScroller
+              prev={t("ribbon.quickStyleGalleryPrev")}
+              next={t("ribbon.quickStyleGalleryNext")}
+            />
           </div>
           <Row>
             <SmallButton icon="fill" label={b("fill")} menu />
@@ -252,7 +255,10 @@ function DesignTab() {
           {THEME_NODE_CLASSES.map((node, i) => (
             <ThemeThumb key={node} node={node} label={b("theme")} active={i === 0} />
           ))}
-          <GalleryScroller prev={t("ribbon.themeGalleryPrev")} next={t("ribbon.themeGalleryNext")} />
+          <GalleryScroller
+            prev={t("ribbon.themeGalleryPrev")}
+            next={t("ribbon.themeGalleryNext")}
+          />
         </div>
       </RibbonGroup>
       <RibbonGroup label={g("background")}>
@@ -361,7 +367,12 @@ function SymbolsTab() {
       <RibbonGroup label={g("library")}>
         <Stack>
           <BigButton icon="newLibrary" label={b("newLibrary")} compact iconSize={16} />
-          <BigButton icon="predefinedLibrary" label={b("predefinedLibrary")} compact iconSize={16} />
+          <BigButton
+            icon="predefinedLibrary"
+            label={b("predefinedLibrary")}
+            compact
+            iconSize={16}
+          />
         </Stack>
       </RibbonGroup>
       <RibbonGroup label={g("drawTools")}>

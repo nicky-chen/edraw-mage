@@ -30,15 +30,25 @@ export function TitleBar({
 }: TitleBarProps) {
   const { t } = useTranslation();
   return (
-    <header data-tauri-drag-region="" className="flex h-chrome-title shrink-0 items-end bg-chrome-title">
+    <header
+      data-tauri-drag-region=""
+      className="flex h-chrome-title shrink-0 items-end bg-chrome-title"
+    >
       <div data-tauri-drag-region="" className="w-traffic-lights shrink-0 self-stretch" />
-      <div data-tauri-drag-region="" title={versionTip} className="flex h-full shrink-0 items-center gap-1.5 pr-4">
+      <div
+        data-tauri-drag-region=""
+        title={versionTip}
+        className="flex h-full shrink-0 items-center gap-1.5 pr-4"
+      >
         <img src={mark} width={18} height={18} alt="" draggable={false} />
         <span className="text-sm font-semibold text-foreground">{t("app.name")}</span>
       </div>
 
       {docOpen && (
-        <div className="flex h-7 items-center rounded-t-md bg-background pr-1.5" data-active={editorActive}>
+        <div
+          className="flex h-7 items-center rounded-t-md bg-background pr-1.5"
+          data-active={editorActive}
+        >
           <button
             type="button"
             role="tab"

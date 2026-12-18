@@ -11,7 +11,8 @@ export function useAppVersionTip(): string | undefined {
     let cancelled = false;
     getAppInfo()
       .then((info) => {
-        if (!cancelled) setTip(t("app.version", { version: info.version, os: info.os, arch: info.arch }));
+        if (!cancelled)
+          setTip(t("app.version", { version: info.version, os: info.os, arch: info.arch }));
       })
       .catch((error: unknown) => {
         if (!cancelled) console.warn("[app] version info unavailable", error);

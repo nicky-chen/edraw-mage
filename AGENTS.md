@@ -5,29 +5,45 @@
 
 ## 架构边界（必须遵守）
 
-- **Rust 是大脑**：`src-tauri/src/engine/` 是纯 Rust 模块（不依赖 tauri），承载文档与页面模型、历史、几何、连接点、布线、吸附、文本排版、符号几何、主题、渲染列表、草稿读写。几何、排版、布线、吸附、选择结果只在 Rust 计算。
+- **Rust 是大脑**：`src-tauri/src/engine/` 是纯 Rust 模块（不依赖 tauri），承载文档与页面模型、历史、几何、连接点、布线、吸附、文本排版、符号几何、主题、渲染列表。几何、排版、布线、吸附、选择结果只在 Rust 计算。
+- **持久化只用本地 SQLite**：`src-tauri/src/database/`（`rusqlite`，bundled）是唯一落盘去处，同样不依赖 tauri。库文件是应用数据目录下的 `edraw-mage.db`，连接由 `EngineState` 独占持有——文档的内存状态与库内的行在同一把状态锁下保持一致。表结构版本写在 `PRAGMA user_version`（`schema.rs` 的 `SCHEMA_VERSION`）：未上线阶段直接改幂等建表语句；上线后升版，并在 `migrate` 里补「从上一版升上来」的步骤。读写写成 `impl Database`，按表放 `database/dao/`。单测与联调桥默认用内存库（`EngineState::in_memory()`），`cargo test` 不碰真实库文件。`engine/` 与 `database/` 不得引用 tauri（有测试断言）。
 - **React 是视图**：`src/` 只做三件事——按渲染项设置 DOM 属性；靠 DOM 识别点中了哪个元素或手柄（节点带 id，不做几何运算）；手势期间给元素组打 `translate` 做即时预览。
 - **命令处理函数只依赖引擎状态**（`store.rs` 的 `EngineState`），不碰 `AppHandle`。桌面 IPC 与浏览器联调桥（`ipc_bridge/`）共用同一处理函数；新增命令必须同时注册到 Tauri 的 `generate_handler!` 与 `ipc_bridge` 路由表，`cargo test` 里有注册断言防漏。
 - **类型契约用 ts-rs**：命令入参与返回类型标 `#[derive(ts_rs::TS)]` + `#[ts(export, export_to = "../../src/lib/types/bindings/<Name>.ts")]`（路径相对 `src-tauri/src/`）。改了类型跑 `pnpm bindings:gen` 并提交生成物（`pnpm verify` 校验生成物与 Rust 定义一一对应且已提交）。前端从 `@/lib/types/bindings/<Name>` 导入，禁止手写镜像类型。
 - **新增命令四处一起改**：`commands/` 里写 `handle_*` 处理函数与 `#[tauri::command]` 薄封装；`lib.rs` 的 `generate_handler!`；`ipc_bridge::routes`（参数名与命令形参名一致）；`src/lib/ipc.ts` 加带类型的包装函数。`COMMAND_NAMES` 同步，测试会按真实注册表把每个命令经 IPC 调一遍。
 - **视口（缩放 / 平移）是前端状态**，随手势事件带给 Rust。
+- **前端模块依赖走白名单**：`architecture-policy.json` 规定每个顶层模块能 import 谁（`pnpm architecture:check`，零基线）。`components` 是通用基座、不依赖业务模块；业务模块只向下依赖 `components` / `i18n` / `lib`。新增顶层模块先在策略里声明，`editor` 需要组合 `ribbon` / `library` / `panels` 时才放开对应依赖。
 - Node 脚本（`scripts/`）是开发工具链，不算引擎逻辑。
 
 ## 目录
 
 ```
 src-tauri/src/
-  engine/     纯 Rust 引擎：model geom shapes render dto（后续：ops history ports routing text snap stencil theme io）
+  engine/     纯 Rust 引擎：model geom shapes render dto（后续：ops history ports routing text snap stencil theme）
+  database/   本地 SQLite：mod.rs 打开连接；schema.rs 表结构与版本；dao/ 按表的读写
   commands/   Tauri 命令（薄封装）：doc_*，现有 app_info
   ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
+  lib.rs      装配层：开库、托管引擎状态、注册命令、解析启动参数
   error.rs store.rs bindings_export.rs
 src/
   lib/ipc.ts            唯一的后端调用入口：桌面走 Tauri invoke，浏览器走联调桥
   lib/types/bindings/   ts-rs 生成物（不要手改）
-  app-shell/ start/ ribbon/ library/ panels/ editor/
+  lib/designBaseline.test.ts   设计契约回归锁
+  app-shell/ 标题栏、设置对话框、版本提示
+  start/      首页
+  ribbon/     功能区：自研 Tab / Group / 各档按钮 / Gallery
+  library/    符号库面板与库目录对话框
+  panels/     右侧图标条与样式 / 指南面板
+  editor/     编辑器视图：左栏、画布（标尺、色带）、状态栏
   components/ui/        shadcn 风格基座组件
-  i18n/                 zh-CN.json 为文案单一真源
-scripts/                开发工具链：verify.mjs 门禁；ref/extract-reference.mjs 参考提取
+  components/icons/     自绘 SVG 图标与 Icon 组件
+  i18n/       index.ts 初始化与语言切换；locales/{zh,en,zh-TW}.json 语言包；门禁测试
+scripts/
+  verify.mjs            门禁总入口
+  architecture-check.mjs + lib/architecture-rules.mjs   模块依赖门禁（策略在根目录 architecture-policy.json）
+  i18n-sync.mjs + lib/i18n-logic.mjs                   语言包同步；判定规则与测试同源
+  ref/extract-reference.mjs                            参考提取
+根目录另有 DESIGN.md（设计契约）与 knip.json（闲置代码检查）。
 design/ref/             参考软件的截图、界面树、提取产物（仅本地，已 gitignore）
 ```
 
@@ -37,7 +53,10 @@ design/ref/             参考软件的截图、界面树、提取产物（仅�
 
 ## 浏览器联调桥
 
-`pnpm dev:webui`（先构建前端，再以 `--webui` 启动后端）在 `http://127.0.0.1:20168` 同时提供页面与 `POST /ipc/:command`，处理函数与桌面端相同。用途是 Playwright e2e 与不装桌面壳的调试；只监听本机，不是产品功能。
+`pnpm dev:webui`（先构建前端，再以 `--webui` 启动后端）在 `http://127.0.0.1:20168` 同时提供页面与 `POST /ipc/:command`，处理函数与桌面端相同。用途是不装桌面壳的调试，以及将来的 Playwright e2e；只监听本机，不是产品功能。
+
+- 数据库：不带 `--db` 时用内存库，每次启动都是干净现场（e2e 要的就是可重复）；要跨重启保留数据就指定库文件：`cargo run -p edraw-mage -- --webui [port] --db <path>`。
+- Playwright e2e 骨架已后置（后续再接），现阶段不要为它铺路；界面行为用 `vitest` + jsdom 的组件级测试覆盖。
 
 ## 开发验证规范（dev-verify，强制）
 
@@ -50,14 +69,17 @@ design/ref/             参考软件的截图、界面树、提取产物（仅�
 | 改动范围 | 必跑命令 |
 |---|---|
 | Rust（`src-tauri/src/**`） | `cargo check` + `cargo test --lib <相关模块>`，为新逻辑补测试 |
+| Rust 数据库（`src-tauri/src/database/**`） | `cargo test --lib database`（内存库）；涉及落库 / 迁移的改动再带 `--db` 起一次联调桥，用 sqlite3 实查库文件 |
 | Rust 类型契约（带 `#[ts(export)]`） | `pnpm bindings:gen` 并提交生成物 |
 | 前端（`src/**` 的 ts/tsx） | `pnpm typecheck` |
 | 前端有测试覆盖的模块 | `pnpm test:unit`（或 `vitest run <文件>` 定向） |
-| 样式 / 令牌 | `pnpm lint` + `pnpm test:unit`（设计契约回归锁） |
+| 文案 | `pnpm i18n:sync` + `pnpm test:unit`（五道 i18n 门禁在单测里） |
+| 样式 / 令牌 | `pnpm lint` + `pnpm test:unit`（`designBaseline` 回归锁） |
+| 模块结构 / 依赖增减 | `pnpm architecture:check` + `pnpm knip` |
 
 ### 阶段收尾与提交前
 
-- `pnpm verify` 一键全量：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --lib`、`pnpm typecheck`、`pnpm lint`、`pnpm test:unit`、绑定与 Rust 定义一一对应且已提交。全绿才能提交。
+- `pnpm verify` 一键全量：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --lib`、`pnpm typecheck`、`pnpm lint`、`pnpm test:unit`、`pnpm architecture:check`、`pnpm knip`、绑定与 Rust 定义一一对应且已提交。全绿才能提交。
 - 提交说明用中文，形如 `feat: …` / `fix: …` / `chore: …`；推送走 HTTPS（本机 SSH 对 GitHub 被拒）。
 
 ## 素材与版权
@@ -68,9 +90,10 @@ design/ref/             参考软件的截图、界面树、提取产物（仅�
 
 ## 界面与文案
 
-- 颜色、圆角、间距只走 `src/styles/index.css` 的 CSS 变量与 `tailwind.config.cjs` 映射，禁止任意值色值与任意值尺寸按钮。
-- 按钮只用 `Button` 的四个 size 档位（default / sm / lg / icon）。
-- 文案走 i18n（`src/i18n/zh-CN.json`），禁止在组件里硬编码中文；新文案先入表再用 `t()`。
+- 设计契约在 `DESIGN.md`，回归锁是 `src/lib/designBaseline.test.ts`。改契约的顺序：先改 `DESIGN.md`，再改令牌 / 组件，最后改锁。
+- 颜色、圆角、间距只走 `src/styles/index.css` 的 CSS 变量与 `tailwind.config.cjs` 映射，禁止任意值色值与任意值尺寸按钮；参考实测的尺寸登记到 `tailwind.config.cjs` 的 `shellSizes` 刻度，不在组件里写 `[Npx]`。图标色（`icon-*`）只用于 SVG 图形内容，不当界面配色——界面要新颜色就加语义令牌。
+- 按钮只用 `Button` 的四个 size 档位（default / sm / lg / icon），不在调用处用行内高度覆盖。
+- 文案走 i18n：`src/i18n/locales/zh.json` 是基准语言包（单一真源），`en.json` 与 `zh-TW.json` 由 `pnpm i18n:sync` 按基准结构补齐——新词条先写成 `[待翻译]:<zh 原文>` 占位，再人工翻译。禁止在组件里硬编码中文；新文案先入表再用 `t()`，动态键用模板前缀（`t(\`start.sub.${id}\`)`）。五道门禁（键覆盖、结构完整、无未引用词条、无硬编码中文、繁体用字）随 `pnpm test:unit` 运行，全部零基线。
 
 <!-- gromang:project-memory:start -->
 ## gromang 项目记忆纪律

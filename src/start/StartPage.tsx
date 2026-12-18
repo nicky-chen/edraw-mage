@@ -111,7 +111,14 @@ function TemplateThumb({ variant }: { variant: number }) {
       {variant === 4 && (
         <>
           {[0, 1, 2, 3].map((i) => (
-            <rect key={i} x={8 + i * 25} y="26" width="18" height="14" className={i === 2 ? accent : node} />
+            <rect
+              key={i}
+              x={8 + i * 25}
+              y="26"
+              width="18"
+              height="14"
+              className={i === 2 ? accent : node}
+            />
           ))}
           <path d="M26 33h7M51 33h7M76 33h7" className="stroke-icon-ink" />
           <rect x="14" y="8" width="72" height="8" className="fill-icon-blue" />
@@ -122,7 +129,13 @@ function TemplateThumb({ variant }: { variant: number }) {
 }
 
 /** 首页：边栏（新建 / 打开 / 导航 / 选项）+ 横幅搜索与分类 + 分类卡片 + 精选模板。 */
-export function StartPage({ onNew, onOpenSettings }: { onNew: () => void; onOpenSettings: () => void }) {
+export function StartPage({
+  onNew,
+  onOpenSettings,
+}: {
+  onNew: () => void;
+  onOpenSettings: () => void;
+}) {
   const { t } = useTranslation();
   const [category, setCategory] = useState<CategoryId>("flowchart");
   const [sub, setSub] = useState<string>("all");
@@ -130,7 +143,11 @@ export function StartPage({ onNew, onOpenSettings }: { onNew: () => void; onOpen
   return (
     <div className="flex min-h-0 flex-1" data-view="start">
       <aside className="flex w-start-sidebar shrink-0 flex-col bg-secondary px-5 pb-4 pt-4">
-        <Button size="lg" className="w-start-btn bg-foreground text-background hover:bg-foreground/90" onClick={onNew}>
+        <Button
+          size="lg"
+          className="w-start-btn bg-foreground text-background hover:bg-foreground/90"
+          onClick={onNew}
+        >
           <Icon name="plus" size={16} />
           {t("start.new")}
         </Button>
@@ -150,10 +167,16 @@ export function StartPage({ onNew, onOpenSettings }: { onNew: () => void; onOpen
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       "flex h-10 w-full items-center gap-2.5 rounded-r-md px-3 text-left text-xs",
-                      active ? "bg-background font-medium text-primary" : "text-foreground hover:bg-background/60",
+                      active
+                        ? "bg-background font-medium text-primary"
+                        : "text-foreground hover:bg-background/60",
                     )}
                   >
-                    <Icon name={icon} size={16} className={active ? "text-primary" : "text-muted-foreground"} />
+                    <Icon
+                      name={icon}
+                      size={16}
+                      className={active ? "text-primary" : "text-muted-foreground"}
+                    />
                     {t(`start.${id}`)}
                   </button>
                 );
@@ -176,7 +199,10 @@ export function StartPage({ onNew, onOpenSettings }: { onNew: () => void; onOpen
           className="relative mr-start-inset shrink-0 rounded-t-lg bg-gradient-to-r from-hero-from via-hero-mid to-hero-to pt-start-gap"
           aria-label={t("start.searchPlaceholder")}
         >
-          <form className="mx-auto flex h-10 w-hero-search items-center gap-2 rounded-md bg-background/90 pl-3 pr-1" role="search">
+          <form
+            className="mx-auto flex h-10 w-hero-search items-center gap-2 rounded-md bg-background/90 pl-3 pr-1"
+            role="search"
+          >
             <Icon name="search" size={16} className="text-muted-foreground" />
             <input
               type="search"
@@ -200,7 +226,9 @@ export function StartPage({ onNew, onOpenSettings }: { onNew: () => void; onOpen
                   <span
                     className={cn(
                       "flex items-center justify-center rounded-full bg-background",
-                      selected ? "h-cat-icon-active w-cat-icon-active ring-2 ring-background/60" : "h-cat-icon w-cat-icon",
+                      selected
+                        ? "h-cat-icon-active w-cat-icon-active ring-2 ring-background/60"
+                        : "h-cat-icon w-cat-icon",
                     )}
                   >
                     <Icon name={CATEGORY_ICONS[id]} size={26} />
@@ -216,7 +244,9 @@ export function StartPage({ onNew, onOpenSettings }: { onNew: () => void; onOpen
         </section>
 
         <div className="px-6 pb-8 pt-9">
-          <h2 className="text-base font-semibold text-foreground">{t(`start.category.${category}`)}</h2>
+          <h2 className="text-base font-semibold text-foreground">
+            {t(`start.category.${category}`)}
+          </h2>
           <div className="mt-4 grid grid-cols-5 gap-x-7 gap-y-4">
             {SUBCATEGORIES.map((id) => {
               const selected = id === sub;
@@ -244,8 +274,13 @@ export function StartPage({ onNew, onOpenSettings }: { onNew: () => void; onOpen
           </div>
 
           <div className="mt-10 flex items-center justify-between">
-            <h2 className="text-base font-semibold text-foreground">{t("start.featuredTemplates")}</h2>
-            <button type="button" className="flex items-center gap-1 text-xs text-foreground hover:text-primary">
+            <h2 className="text-base font-semibold text-foreground">
+              {t("start.featuredTemplates")}
+            </h2>
+            <button
+              type="button"
+              className="flex items-center gap-1 text-xs text-foreground hover:text-primary"
+            >
               <Icon name="template" size={14} />
               {t("start.personalTemplates")}
             </button>
@@ -256,7 +291,9 @@ export function StartPage({ onNew, onOpenSettings }: { onNew: () => void; onOpen
                 <span className="block h-thumb-h w-thumb overflow-hidden rounded-md border border-border bg-secondary transition-colors group-hover:border-primary/60">
                   <TemplateThumb variant={index} />
                 </span>
-                <span className="mt-2 block w-thumb truncate text-xs text-foreground">{t(`start.template.${id}`)}</span>
+                <span className="mt-2 block w-thumb truncate text-xs text-foreground">
+                  {t(`start.template.${id}`)}
+                </span>
               </button>
             ))}
           </div>

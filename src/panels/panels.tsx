@@ -5,14 +5,25 @@ import { Icon } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
 /** 右侧面板顶部的标签：两个等宽，选中项品牌蓝文字 + 2px 下划线。 */
-function PanelTab({ label, selected, onSelect }: { label: string; selected: boolean; onSelect: () => void }) {
+function PanelTab({
+  label,
+  selected,
+  onSelect,
+}: {
+  label: string;
+  selected: boolean;
+  onSelect: () => void;
+}) {
   return (
     <button
       type="button"
       role="tab"
       aria-selected={selected}
       onClick={onSelect}
-      className={cn("relative flex h-full flex-1 items-center justify-center text-xs", selected ? "font-medium text-primary" : "text-foreground")}
+      className={cn(
+        "relative flex h-full flex-1 items-center justify-center text-xs",
+        selected ? "font-medium text-primary" : "text-foreground",
+      )}
     >
       {label}
       {selected && <span className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-primary" />}
@@ -53,8 +64,16 @@ export function GuidePanel() {
   return (
     <div className="flex min-h-0 w-full flex-col">
       <div role="tablist" className="grid h-8 shrink-0 grid-cols-2">
-        <PanelTab label={t("panel.guide")} selected={tab === "guide"} onSelect={() => setTab("guide")} />
-        <PanelTab label={t("panel.shortcuts")} selected={tab === "shortcuts"} onSelect={() => setTab("shortcuts")} />
+        <PanelTab
+          label={t("panel.guide")}
+          selected={tab === "guide"}
+          onSelect={() => setTab("guide")}
+        />
+        <PanelTab
+          label={t("panel.shortcuts")}
+          selected={tab === "shortcuts"}
+          onSelect={() => setTab("shortcuts")}
+        />
       </div>
       <div className="px-4 pt-3">
         <SearchBox placeholder={t("panel.search")} />
@@ -106,7 +125,9 @@ export function StylePanel() {
         ))}
       </div>
       <div className="px-4 pt-3">
-        <p className="rounded-md bg-secondary px-3 py-2 text-xs text-muted-foreground">{t("panel.noSelection")}</p>
+        <p className="rounded-md bg-secondary px-3 py-2 text-xs text-muted-foreground">
+          {t("panel.noSelection")}
+        </p>
         {(["fill", "line", "shadow"] as const).map((id) => (
           <section key={id} className="mt-4">
             <h3 className="text-xs font-medium text-foreground">{t(`panel.${id}`)}</h3>
@@ -119,7 +140,10 @@ export function StylePanel() {
             ) : (
               <div className="mt-2 flex gap-1.5">
                 {[0, 1, 2].map((i) => (
-                  <span key={i} className="h-6 w-10 rounded-sm border border-border bg-background" />
+                  <span
+                    key={i}
+                    className="h-6 w-10 rounded-sm border border-border bg-background"
+                  />
                 ))}
               </div>
             )}

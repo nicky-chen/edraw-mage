@@ -17,15 +17,32 @@ function ColorStrip() {
   const { t } = useTranslation();
   return (
     <div className="flex h-colorstrip shrink-0 items-center border-t border-border bg-background">
-      <button type="button" aria-label={t("library.colorStrip")} title={t("library.colorStrip")} className="flex h-full w-ruler items-center justify-center text-tertiary hover:text-foreground">
+      <button
+        type="button"
+        aria-label={t("library.colorStrip")}
+        title={t("library.colorStrip")}
+        className="flex h-full w-ruler items-center justify-center text-tertiary hover:text-foreground"
+      >
         <Icon name="chevronRight" size={10} />
       </button>
       <div className="flex min-w-0 flex-1 items-center gap-px overflow-hidden px-0.5">
         {PALETTE.map((color) => (
-          <button key={color} type="button" aria-label={color} title={color} className="h-4 w-2 shrink-0" style={{ backgroundColor: color }} />
+          <button
+            key={color}
+            type="button"
+            aria-label={color}
+            title={color}
+            className="h-4 w-2 shrink-0"
+            style={{ backgroundColor: color }}
+          />
         ))}
       </div>
-      <button type="button" aria-label={t("library.colorStripSettings")} title={t("library.colorStripSettings")} className="flex h-full w-6 items-center justify-center text-foreground hover:text-primary">
+      <button
+        type="button"
+        aria-label={t("library.colorStripSettings")}
+        title={t("library.colorStripSettings")}
+        className="flex h-full w-6 items-center justify-center text-foreground hover:text-primary"
+      >
         <Icon name="settings" size={14} />
       </button>
     </div>
@@ -48,11 +65,31 @@ function HRuler({ width, origin, zoom }: { width: number; origin: number; zoom: 
       <rect width={width} height={21} className="fill-background" />
       {minor.map((v) => {
         const x = origin + v * zoom;
-        return <line key={`m${v}`} x1={x} x2={x} y1={12} y2={21} className="stroke-icon-gray" strokeWidth={0.5} />;
+        return (
+          <line
+            key={`m${v}`}
+            x1={x}
+            x2={x}
+            y1={12}
+            y2={21}
+            className="stroke-icon-gray"
+            strokeWidth={0.5}
+          />
+        );
       })}
       {major.map((v) => {
         const x = origin + v * zoom;
-        return <line key={`M${v}`} x1={x} x2={x} y1={8} y2={21} className="stroke-icon-gray" strokeWidth={0.5} />;
+        return (
+          <line
+            key={`M${v}`}
+            x1={x}
+            x2={x}
+            y1={8}
+            y2={21}
+            className="stroke-icon-gray"
+            strokeWidth={0.5}
+          />
+        );
       })}
       {labels.map((v) => (
         <text key={`l${v}`} x={origin + v * zoom + 3} y={10} fontSize={9} className="fill-tertiary">
@@ -70,11 +107,31 @@ function VRuler({ height, origin, zoom }: { height: number; origin: number; zoom
       <rect width={21} height={height} className="fill-background" />
       {minor.map((v) => {
         const y = origin + v * zoom;
-        return <line key={`m${v}`} x1={12} x2={21} y1={y} y2={y} className="stroke-icon-gray" strokeWidth={0.5} />;
+        return (
+          <line
+            key={`m${v}`}
+            x1={12}
+            x2={21}
+            y1={y}
+            y2={y}
+            className="stroke-icon-gray"
+            strokeWidth={0.5}
+          />
+        );
       })}
       {major.map((v) => {
         const y = origin + v * zoom;
-        return <line key={`M${v}`} x1={8} x2={21} y1={y} y2={y} className="stroke-icon-gray" strokeWidth={0.5} />;
+        return (
+          <line
+            key={`M${v}`}
+            x1={8}
+            x2={21}
+            y1={y}
+            y2={y}
+            className="stroke-icon-gray"
+            strokeWidth={0.5}
+          />
+        );
       })}
       {labels.map((v) => (
         <text key={`l${v}`} x={2} y={origin + v * zoom + 9} fontSize={9} className="fill-tertiary">
@@ -140,7 +197,10 @@ export function CanvasStage({ zoom, onZoomChange }: CanvasStageProps) {
           <div className="shrink-0 overflow-hidden border-b border-border">
             <HRuler width={size.width} origin={origin.x} zoom={zoom} />
           </div>
-          <div ref={viewportRef} className="relative min-h-0 flex-1 overflow-hidden bg-canvas-workspace">
+          <div
+            ref={viewportRef}
+            className="relative min-h-0 flex-1 overflow-hidden bg-canvas-workspace"
+          >
             <div
               className="absolute bg-canvas-paper shadow-md"
               style={{

@@ -65,14 +65,7 @@ export function BigButton({
 }
 
 /** 中按钮：20px 图标与标签并排（工具类分组）。 */
-export function MediumButton({
-  icon,
-  label,
-  menu,
-  disabled,
-  active,
-  onClick,
-}: RibbonButtonProps) {
+export function MediumButton({ icon, label, menu, disabled, active, onClick }: RibbonButtonProps) {
   return (
     <button
       type="button"
@@ -82,7 +75,10 @@ export function MediumButton({
       aria-haspopup={menu ? "menu" : undefined}
       disabled={disabled}
       onClick={onClick}
-      className={cn("flex h-7 items-center gap-1 rounded-md px-1.5 text-xs", stateClass(disabled, active))}
+      className={cn(
+        "flex h-7 items-center gap-1 rounded-md px-1.5 text-xs",
+        stateClass(disabled, active),
+      )}
     >
       <Icon name={icon} size={20} className={cn(disabled && "opacity-50")} />
       <span className="whitespace-nowrap">{label}</span>
@@ -157,7 +153,9 @@ export function RibbonGroup({
 }) {
   return (
     <div className="relative flex h-full shrink-0 flex-col border-l border-border px-2 first:border-l-0">
-      <div className={cn("flex min-h-0 flex-1 items-start gap-0.5 pt-1", className)}>{children}</div>
+      <div className={cn("flex min-h-0 flex-1 items-start gap-0.5 pt-1", className)}>
+        {children}
+      </div>
       <div className="flex h-5 items-center justify-center text-xs text-tertiary">{label}</div>
       {launcher && (
         <span className="absolute bottom-1 right-0.5 text-tertiary" aria-hidden="true">
@@ -172,10 +170,20 @@ export function RibbonGroup({
 export function GalleryScroller({ prev, next }: { prev: string; next: string }) {
   return (
     <span className="flex h-12 flex-col justify-center">
-      <button type="button" aria-label={prev} title={prev} className="flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary">
+      <button
+        type="button"
+        aria-label={prev}
+        title={prev}
+        className="flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary"
+      >
         <Icon name="caretUp" size={10} />
       </button>
-      <button type="button" aria-label={next} title={next} className="flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary">
+      <button
+        type="button"
+        aria-label={next}
+        title={next}
+        className="flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary"
+      >
         <Icon name="caretDown" size={10} />
       </button>
     </span>

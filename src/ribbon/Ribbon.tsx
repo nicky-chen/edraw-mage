@@ -4,12 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
-import {
-  ENTRY_TAB_IDS,
-  RIBBON_TAB_CONTENT,
-  RIBBON_TAB_IDS,
-  type RibbonTabId,
-} from "./RibbonTabs";
+import { ENTRY_TAB_IDS, RIBBON_TAB_CONTENT, RIBBON_TAB_IDS, type RibbonTabId } from "./RibbonTabs";
 
 export interface RibbonProps {
   activeTab: RibbonTabId;
@@ -18,7 +13,17 @@ export interface RibbonProps {
 }
 
 /** 快捷访问栏上的图标按钮（24×24 热区）。 */
-function QatButton({ icon, label, disabled, onClick }: { icon: IconName; label: string; disabled?: boolean; onClick?: () => void }) {
+function QatButton({
+  icon,
+  label,
+  disabled,
+  onClick,
+}: {
+  icon: IconName;
+  label: string;
+  disabled?: boolean;
+  onClick?: () => void;
+}) {
   return (
     <button
       type="button"
@@ -78,7 +83,9 @@ export function Ribbon({ activeTab, onTabChange, onBack }: RibbonProps) {
                 )}
               >
                 {label}
-                {selected && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary" />}
+                {selected && (
+                  <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary" />
+                )}
               </button>
             );
           })}
@@ -94,11 +101,17 @@ export function Ribbon({ activeTab, onTabChange, onBack }: RibbonProps) {
         </div>
 
         <div className="ml-auto flex items-center gap-0.5 pr-2">
-          <button type="button" className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background">
+          <button
+            type="button"
+            className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background"
+          >
             <Icon name="export" size={16} />
             {t("qat.export")}
           </button>
-          <button type="button" className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background">
+          <button
+            type="button"
+            className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background"
+          >
             <Icon name="share" size={16} />
             {t("qat.share")}
           </button>
@@ -114,7 +127,10 @@ export function Ribbon({ activeTab, onTabChange, onBack }: RibbonProps) {
       </div>
 
       {!collapsed && (
-        <div role="tabpanel" className="flex h-ribbon items-stretch overflow-x-auto border-b border-border bg-background">
+        <div
+          role="tabpanel"
+          className="flex h-ribbon items-stretch overflow-x-auto border-b border-border bg-background"
+        >
           {Content ? <Content /> : null}
         </div>
       )}

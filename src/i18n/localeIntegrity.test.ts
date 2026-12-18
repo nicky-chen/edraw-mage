@@ -40,10 +40,14 @@ describe("i18n locale 完整性", () => {
         if (!keys.has(key)) issues.push(`${locale} 缺少 ${key}`);
       }
       for (const key of keys) {
-        if (!baseKeys.has(key)) issues.push(`${locale} 多出 ${key}（zh 已删，跑 pnpm i18n:sync 清理）`);
+        if (!baseKeys.has(key))
+          issues.push(`${locale} 多出 ${key}（zh 已删，跑 pnpm i18n:sync 清理）`);
       }
     }
-    expect(issues.slice(0, MAX_ISSUES), `共 ${issues.length} 个 key 集差异\n${issues.join("\n")}`).toEqual([]);
+    expect(
+      issues.slice(0, MAX_ISSUES),
+      `共 ${issues.length} 个 key 集差异\n${issues.join("\n")}`,
+    ).toEqual([]);
   });
 
   it("叶子值必须是 string", () => {
@@ -67,10 +71,14 @@ describe("i18n locale 完整性", () => {
     const issues: string[] = [];
     for (const locale of LOCALES) {
       for (const [key, value] of flat[locale]) {
-        if (value.startsWith(PLACEHOLDER_PREFIX)) issues.push(`${locale} ${key} = ${value.slice(0, 60)}`);
+        if (value.startsWith(PLACEHOLDER_PREFIX))
+          issues.push(`${locale} ${key} = ${value.slice(0, 60)}`);
       }
     }
-    expect(issues.slice(0, MAX_ISSUES), `共 ${issues.length} 个未翻译占位\n${issues.join("\n")}`).toEqual([]);
+    expect(
+      issues.slice(0, MAX_ISSUES),
+      `共 ${issues.length} 个未翻译占位\n${issues.join("\n")}`,
+    ).toEqual([]);
   });
 
   it("每个 key 的 {{插值}} 变量三语一致", () => {
@@ -84,11 +92,16 @@ describe("i18n locale 完整性", () => {
         const missing = [...baseVars].filter((v) => !vars.has(v));
         const extra = [...vars].filter((v) => !baseVars.has(v));
         if (missing.length > 0 || extra.length > 0) {
-          issues.push(`${locale} ${key}: zh=${JSON.stringify([...baseVars])} ${locale}=${JSON.stringify([...vars])}`);
+          issues.push(
+            `${locale} ${key}: zh=${JSON.stringify([...baseVars])} ${locale}=${JSON.stringify([...vars])}`,
+          );
         }
       }
     }
-    expect(issues.slice(0, MAX_ISSUES), `共 ${issues.length} 个插值变量不匹配\n${issues.join("\n")}`).toEqual([]);
+    expect(
+      issues.slice(0, MAX_ISSUES),
+      `共 ${issues.length} 个插值变量不匹配\n${issues.join("\n")}`,
+    ).toEqual([]);
   });
 
   it("译文长度异常只告警（> zh 原文长度 ×4 + 80 视为疑似塞了注释）", () => {
@@ -101,7 +114,9 @@ describe("i18n locale 完整性", () => {
       }
     }
     if (warnings.length > 0) {
-      console.warn(`[i18n] ${warnings.length} 条译文异常超长（不拦截）：\n${warnings.slice(0, 20).join("\n")}`);
+      console.warn(
+        `[i18n] ${warnings.length} 条译文异常超长（不拦截）：\n${warnings.slice(0, 20).join("\n")}`,
+      );
     }
   });
 });

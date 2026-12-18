@@ -7,7 +7,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { BASE_LOCALE, collectUsedKeys, flattenLocale, listSourceFiles, readLocaleFile } from "../../scripts/lib/i18n-logic.mjs";
+import {
+  BASE_LOCALE,
+  collectUsedKeys,
+  flattenLocale,
+  listSourceFiles,
+  readLocaleFile,
+} from "../../scripts/lib/i18n-logic.mjs";
 
 const bundle = readLocaleFile(`src/i18n/locales/${BASE_LOCALE}.json`);
 const allKeys = new Set(flattenLocale(bundle).keys());
@@ -15,12 +21,17 @@ const allKeys = new Set(flattenLocale(bundle).keys());
 // 扫描范围与 keyCoverage 对齐：src 下 ts/tsx（含测试文件——测试里引用的 key 也算使用），
 // 排除语言包目录自身。
 const files = listSourceFiles("src", { ext: /\.(ts|tsx)$/, skip: ["locales"] });
-const used = collectUsedKeys(files, allKeys, (rel) => readFileSync(resolve(process.cwd(), rel), "utf8"));
+const used = collectUsedKeys(files, allKeys, (rel) =>
+  readFileSync(resolve(process.cwd(), rel), "utf8"),
+);
 
 describe("i18n 未引用词条", () => {
   it("基准语言包的每条词条都有引用", () => {
     const unused = [...allKeys].filter((key) => !used.has(key)).sort();
-    expect(unused, `${unused.length} 条词条没有任何引用（删掉，或改成 t() 引用）:\n${unused.join("\n")}`).toEqual([]);
+    expect(
+      unused,
+      `${unused.length} 条词条没有任何引用（删掉，或改成 t() 引用）:\n${unused.join("\n")}`,
+    ).toEqual([]);
   });
 
   it("动态 key 的前缀家族能被识别（自检，防止检测器失效后全量误报）", () => {

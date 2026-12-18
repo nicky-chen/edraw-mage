@@ -50,7 +50,13 @@ const DRAW: Record<SymbolKind, () => ReactNode> = {
   process: () => <rect x="3" y="3" width="18" height="10" className={OUTLINE} />,
   decision: () => <path d="M12 3 21 8l-9 5-9-5Z" className={OUTLINE} />,
   data: () => <path d="M7 3h14l-4 10H3Z" className={OUTLINE} />,
-  document: () => <path d="M5 3h11a3 3 0 0 1 3 3v10H8a3 3 0 0 1-3-3Z" className={OUTLINE} transform="translate(0 -3)" />,
+  document: () => (
+    <path
+      d="M5 3h11a3 3 0 0 1 3 3v10H8a3 3 0 0 1-3-3Z"
+      className={OUTLINE}
+      transform="translate(0 -3)"
+    />
+  ),
   predefined: () => (
     <>
       <rect x="3" y="3" width="18" height="10" className={OUTLINE} />
@@ -73,7 +79,14 @@ const DRAW: Record<SymbolKind, () => ReactNode> = {
 
 export function SymbolGlyph({ kind, className }: { kind: SymbolKind; className?: string }) {
   return (
-    <svg viewBox="0 0 24 16" width={40} height={28} className={className} strokeWidth={1} aria-hidden="true">
+    <svg
+      viewBox="0 0 24 16"
+      width={40}
+      height={28}
+      className={className}
+      strokeWidth={1}
+      aria-hidden="true"
+    >
       {DRAW[kind]()}
     </svg>
   );

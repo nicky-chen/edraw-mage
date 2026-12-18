@@ -107,7 +107,11 @@ export function StatusBar({
           <Icon name="caretDown" size={10} className="text-tertiary" />
         </button>
         <StatusButton label={t("status.pageNav")} icon="pageNav" />
-        <StatusButton label={t("status.fitWhole")} icon="fitWhole" onClick={() => onZoomChange(1)} />
+        <StatusButton
+          label={t("status.fitWhole")}
+          icon="fitWhole"
+          onClick={() => onZoomChange(1)}
+        />
       </div>
     </footer>
   );
