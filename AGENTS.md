@@ -19,7 +19,10 @@
 
 ```
 src-tauri/src/
-  engine/     纯 Rust 引擎：model geom shapes render dto（后续：ops history ports routing text snap stencil theme）
+  engine/     纯 Rust 引擎：model（文档模型）、geom/（几何·命中·手柄·缩放）、ops + history
+              （可逆变更集与撤销栈）、text/（换行与字体度量）、ports（连接点）、routing（布线）、
+              snap（吸附）、shapes（内置形状路径）、render（渲染项与 SVG）、dto（命令契约）；
+              后续：stencil theme
   database/   本地 SQLite：mod.rs 打开连接；schema.rs 表结构与版本；dao/ 按表的读写
   commands/   Tauri 命令（薄封装）：doc_*，现有 app_info
   ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
@@ -53,7 +56,7 @@ design/ref/             参考软件的截图、界面树、提取产物（仅�
 
 ## 浏览器联调桥
 
-`pnpm dev:webui`（先构建前端，再以 `--webui` 启动后端）在 `http://127.0.0.1:20168` 同时提供页面与 `POST /ipc/:command`，处理函数与桌面端相同。用途是不装桌面壳的调试，以及将来的 Playwright e2e；只监听本机，不是产品功能。
+`pnpm dev:webui`（先构建前端，再以 `--webui` 启动后端）在 `http://127.0.0.1:20178` 同时提供页面与 `POST /ipc/:command`，处理函数与桌面端相同。用途是不装桌面壳的调试，以及将来的 Playwright e2e；只监听本机，不是产品功能。
 
 - 数据库：不带 `--db` 时用内存库，每次启动都是干净现场（e2e 要的就是可重复）；要跨重启保留数据就指定库文件：`cargo run -p edraw-mage -- --webui [port] --db <path>`。
 - Playwright e2e 骨架已后置（后续再接），现阶段不要为它铺路；界面行为用 `vitest` + jsdom 的组件级测试覆盖。
@@ -103,11 +106,11 @@ design/ref/             参考软件的截图、界面树、提取产物（仅�
 - 跨会话经验（偏好/约定）优先 memory_recall/memory_store（gromang 全局记忆）
 
 ### 本项目已沉淀记忆（最近 5 条，全量用 memory_recall 带 project 查）
+- edraw-mage 引擎的文本度量用 ttf-parser 0.25 直接读系统字体文件（本机缓存已有，能离线编译）：扫描 /System/Library/Fonts 等目录按 family 匹配，回退链微软雅黑→苹方→Hiragino→…
+- edraw-mage 持久化统一走本地 SQLite（用户要求与 gromang 一致）：rusqlite 0.31 bundled，模块在 src-tauri/src/database/（mod.rs 开连接、schema.rs 表结构与…
+- edraw-mage 的 i18n 对齐 gromang：三语 zh（基准，src/i18n/locales/zh.json 为单一真源）/ en / zh-TW，pnpm i18n:sync 按基准补结构并写 [待翻译] 占位，五道门禁（…
+- 本机 cargo 从 static.crates.io 下载个别 crate 会反复超时（cargo fetch 可空等数分钟），新增依赖时优先选本机 ~/.cargo/registry 已缓存且 gromang 在用的版本（如 rusql…
 - edraw-mage 最终选型（2026-12-18 计划 v4 已获用户批准，取代此前『画布引擎走纯自研 TypeScript』的记录）：Rust 为主技术栈、做法对齐 gromang——引擎（文档/页面模型、历史、几何、连接点、布线、吸…
-- 参照项目 gromang 的技术栈与工程约定要点（2026-12-18 核对源码）：Tauri 2.8 单 crate（src-tauri，lib+bin，edition 2021，rust-toolchain.toml 固定 1.95 含…
-- edraw-mage 仓库级 git 作者已按用户要求设为 nicky-chen <cx52018761@hotmail.com>（全局配置仍是 清水 <chenxing@cai-inc.com>，只改了仓库级；SSH 对 GitHub 仍…
-- /Users/chenxing/Documents/work/edraw 四个参考仓库的关键事实：drawio 本机仓库含完整可读的 mxGraph 核心 src/main/webapp/mxgraph/src（115 文件，另有单文件 m…
-- 本机万兴图示 /Applications/万兴图示.app 是 v15.1.9 的 Qt 5.15 Widgets + QtitanRibbon + CEF 原生应用（强制浅色，无 qss/qml，功能区图标编译在二进制里，像素级样式需运行…
 
 （受管块：gromang 自动维护，手改会被覆盖）
 <!-- gromang:project-memory:end -->

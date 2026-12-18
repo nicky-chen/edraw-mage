@@ -76,8 +76,8 @@ pub fn call(state: &SharedState, command: &str, body: Value) -> AppResult<Value>
     handler(state, body)
 }
 
-/// 默认监听地址：127.0.0.1:20168。
-pub const DEFAULT_WEBUI_PORT: u16 = 20168;
+/// 默认监听端口。不用 20168——同机的其他开发工具占着它，沿用会导致联调桥起不来。
+pub const DEFAULT_WEBUI_PORT: u16 = 20178;
 
 /// 前端构建产物目录：仓库根的 `dist/`。
 pub fn dist_dir() -> PathBuf {

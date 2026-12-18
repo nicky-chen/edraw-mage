@@ -1,0 +1,354 @@
+//! 历史栈：撤销 / 重做。捕获语义对齐 excalidraw 的三档：
+//!
+//! - 立即入栈（[`History::commit`]）：普通命令——插入、删除、改属性；
+//! - 手势不入栈：拖动 / 缩放的过渡帧直接改文档，[`History::end_gesture`] 时整页 diff 落成一步；
+//! - 合并入栈（`commit` 带合并键）：连续小步修改（文本输入、颜色滑杆）并成一步撤销。
+
+use super::model::{Document, Element, Page};
+use super::ops::{self, ChangeSet};
+use crate::error::AppResult;
+
+/// 撤销栈上限（参考软件的默认设置：60 步）。
+pub const DEFAULT_HISTORY_LIMIT: usize = 60;
+
+#[derive(Debug, Clone)]
+struct Entry {
+    change: ChangeSet,
+    /// 连续合并键：同键的下一次提交会并入这一条。
+    merge_key: Option<String>,
+}
+
+/// 进行中的手势：开始时的整页元素快照。
+#[derive(Debug)]
+struct Gesture {
+    page_id: String,
+    before: Vec<Element>,
+}
+
+#[derive(Debug, Default)]
+pub struct History {
+    undo: Vec<Entry>,
+    redo: Vec<Entry>,
+    gesture: Option<Gesture>,
+    limit: usize,
+}
+
+impl History {
+    pub fn new() -> Self {
+        Self {
+            undo: Vec::new(),
+            redo: Vec::new(),
+            gesture: None,
+            limit: DEFAULT_HISTORY_LIMIT,
+        }
+    }
+
+    /// 调整撤销步数上限（0 表示不留历史）。
+    pub fn with_limit(mut self, limit: usize) -> Self {
+        self.limit = limit;
+        self.undo.truncate(limit);
+        self
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// 已入栈的步数（进行中的手势不算：它还没落成一步）。
+    pub fn depth(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// 立即入栈。带相同合并键的下一次提交会并入栈顶（不另开一步）。
+    pub fn commit(&mut self, change: ChangeSet, merge_key: Option<String>) {
+        if change.is_empty() {
+            return;
+        }
+        self.redo.clear();
+        self.gesture = None;
+        if let (Some(key), Some(top)) = (&merge_key, self.undo.last_mut()) {
+            if top.merge_key.as_deref() == Some(key.as_str()) {
+                top.change.merge(change);
+                return;
+            }
+        }
+        self.push(Entry { change, merge_key });
+    }
+
+    fn push(&mut self, entry: Entry) {
+        self.undo.push(entry);
+        while self.undo.len() > self.limit {
+            self.undo.remove(0);
+        }
+    }
+
+    /// 手势开始：整页快照。手势期间的过渡修改直接改文档、不入栈。
+    pub fn begin_gesture(&mut self, page: &Page) {
+        self.gesture = Some(Gesture {
+            page_id: page.id.clone(),
+            before: page.elements.clone(),
+        });
+    }
+
+    pub fn in_gesture(&self) -> bool {
+        self.gesture.is_some()
+    }
+
+    /// 手势结束：与快照 diff 出一步入栈。页面对不上（比如手势中页面被删）就丢弃。
+    pub fn end_gesture(&mut self, page_after: &Page) {
+        let Some(gesture) = self.gesture.take() else {
+            return;
+        };
+        if gesture.page_id != page_after.id {
+            return;
+        }
+        let change = ops::diff_elements(&gesture.page_id, &gesture.before, &page_after.elements);
+        if change.is_empty() {
+            return;
+        }
+        self.redo.clear();
+        self.push(Entry {
+            change,
+            merge_key: None,
+        });
+    }
+
+    /// 手势取消：调用方负责把文档改回去，这里只丢快照。
+    pub fn cancel_gesture(&mut self) {
+        self.gesture = None;
+    }
+
+    /// 撤销一步，返回被应用（已反转）的变更，命令层据此生成补丁；无可撤销返回 `None`。
+    /// 应用失败（文档与历史脱节）时把条目放回栈顶并报错，不吞掉现场。
+    pub fn undo(&mut self, doc: &mut Document) -> AppResult<Option<ChangeSet>> {
+        let Some(entry) = self.undo.pop() else {
+            return Ok(None);
+        };
+        let inverted = entry.change.invert();
+        if let Err(err) = inverted.apply(doc) {
+            self.undo.push(entry);
+            return Err(err);
+        }
+        // 重做回去时不再参与合并：合并键只对「连续的同类新修改」有意义
+        self.redo.push(Entry {
+            change: entry.change,
+            merge_key: None,
+        });
+        Ok(Some(inverted))
+    }
+
+    /// 重做一步，返回被应用的变更。
+    pub fn redo(&mut self, doc: &mut Document) -> AppResult<Option<ChangeSet>> {
+        let Some(entry) = self.redo.pop() else {
+            return Ok(None);
+        };
+        if let Err(err) = entry.change.apply(doc) {
+            self.redo.push(entry);
+            return Err(err);
+        }
+        let applied = entry.change.clone();
+        self.undo.push(Entry {
+            change: entry.change,
+            merge_key: None,
+        });
+        Ok(Some(applied))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::model::{Element, ElementBase, ShapeElement, ShapeKind};
+
+    /// 造文档：一页（id = p1），元素 id 依次为给定的名字。
+    fn doc_with(ids: &[&str]) -> Document {
+        let mut doc = Document::new("测试", crate::engine::model::PageSize::A4_LANDSCAPE);
+        let page = doc.pages.last_mut().expect("默认页");
+        page.id = "p1".to_string();
+        for (offset, id) in ids.iter().enumerate() {
+            page.elements.push(Element::Shape(ShapeElement {
+                base: ElementBase {
+                    id: id.to_string(),
+                    x: offset as f64 * 10.0,
+                    y: 0.0,
+                    width: 10.0,
+                    height: 10.0,
+                    rotation: 0.0,
+                    locked: false,
+                    flip_h: false,
+                    flip_v: false,
+                    group_id: None,
+                },
+                shape: ShapeKind::Rectangle,
+                style: Default::default(),
+                text: None,
+            }));
+        }
+        doc
+    }
+
+    fn page(doc: &mut Document) -> &mut Page {
+        doc.pages.first_mut().expect("页面")
+    }
+
+    /// 把 a 元素右移 dx 的更新提交进历史。
+    fn commit_move(history: &mut History, doc: &mut Document, dx: f64, key: Option<&str>) {
+        let current = doc.pages[0].elements.clone();
+        let updated: Vec<Element> = current
+            .iter()
+            .map(|element| {
+                let mut element = element.clone();
+                if element.base().id == "a" {
+                    let Element::Shape(shape) = &mut element else {
+                        unreachable!()
+                    };
+                    shape.base.x += dx;
+                }
+                element
+            })
+            .collect();
+        let change = ops::update_elements(&doc.pages[0], &updated).expect("变更");
+        change.apply(doc).expect("应用");
+        history.commit(change, key.map(str::to_string));
+    }
+
+    fn x_of(doc: &Document, id: &str) -> f64 {
+        doc.pages[0]
+            .elements
+            .iter()
+            .find(|element| element.base().id == id)
+            .expect("元素")
+            .base()
+            .x
+    }
+
+    #[test]
+    fn commit_undo_redo_roundtrip() {
+        let mut doc = doc_with(&["a"]);
+        let mut history = History::new();
+        assert!(!history.can_undo());
+        commit_move(&mut history, &mut doc, 10.0, None);
+        assert_eq!(x_of(&doc, "a"), 10.0);
+        assert!(history.can_undo() && !history.can_redo());
+
+        let undone = history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 0.0);
+        assert_eq!(undone.elements.len(), 1);
+        assert!(!history.can_undo() && history.can_redo());
+
+        let redone = history.redo(&mut doc).expect("重做").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 10.0);
+        assert_eq!(redone.elements.len(), 1);
+        assert!(history.can_undo() && !history.can_redo());
+    }
+
+    #[test]
+    fn same_merge_key_collapses_into_one_step() {
+        let mut doc = doc_with(&["a"]);
+        let mut history = History::new();
+        // 连续四次「输入」（同合并键）：一步撤销回起点
+        for dx in [10.0, 10.0, 10.0, 10.0] {
+            commit_move(&mut history, &mut doc, dx, Some("text:a"));
+        }
+        assert_eq!(history.depth(), 1);
+        assert_eq!(x_of(&doc, "a"), 40.0);
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 0.0);
+
+        // 键一换就切新步
+        commit_move(&mut history, &mut doc, 1.0, Some("text:a"));
+        assert_eq!(history.depth(), 1);
+        commit_move(&mut history, &mut doc, 1.0, Some("other"));
+        assert_eq!(history.depth(), 2);
+    }
+
+    #[test]
+    fn new_commit_clears_the_redo_stack() {
+        let mut doc = doc_with(&["a"]);
+        let mut history = History::new();
+        commit_move(&mut history, &mut doc, 10.0, None);
+        commit_move(&mut history, &mut doc, 10.0, None);
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert!(history.can_redo());
+        commit_move(&mut history, &mut doc, 1.0, None);
+        assert!(!history.can_redo(), "新修改应清空重做栈");
+        assert_eq!(x_of(&doc, "a"), 11.0);
+    }
+
+    #[test]
+    fn history_is_capped_by_the_limit() {
+        let mut doc = doc_with(&["a"]);
+        let mut history = History::new().with_limit(2);
+        for _ in 0..5 {
+            commit_move(&mut history, &mut doc, 10.0, None);
+        }
+        assert_eq!(history.depth(), 2);
+        // 只能退回 2 步：x 从 50 退到 30，再退到 10 之后到头
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 40.0);
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 30.0);
+        assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn gesture_collapses_into_one_step() {
+        let mut doc = doc_with(&["a", "b"]);
+        let mut history = History::new();
+        history.begin_gesture(&doc.pages[0].clone());
+        assert!(history.in_gesture());
+
+        // 手势期间直接改文档（过渡帧），不入栈
+        for dx in [1.0, 2.0, 3.0, 4.0] {
+            let Element::Shape(shape) = &mut page(&mut doc).elements[0] else {
+                unreachable!()
+            };
+            shape.base.x += dx;
+        }
+        assert_eq!(history.depth(), 0);
+
+        history.end_gesture(&doc.pages[0]);
+        assert_eq!(history.depth(), 1, "手势结束落成一步");
+        assert_eq!(x_of(&doc, "a"), 10.0);
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 0.0, "一次撤销回到手势起点");
+    }
+
+    #[test]
+    fn cancelling_a_gesture_records_nothing() {
+        let mut doc = doc_with(&["a"]);
+        let mut history = History::new();
+        history.begin_gesture(&doc.pages[0].clone());
+        let Element::Shape(shape) = &mut page(&mut doc).elements[0] else {
+            unreachable!()
+        };
+        shape.base.x += 5.0;
+        history.cancel_gesture();
+        // 取消：不落历史（调用方自己把文档改回去）
+        assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn commit_during_a_gesture_drops_the_gesture() {
+        let mut doc = doc_with(&["a"]);
+        let mut history = History::new();
+        history.begin_gesture(&doc.pages[0].clone());
+        commit_move(&mut history, &mut doc, 7.0, None);
+        assert!(!history.in_gesture());
+        assert_eq!(history.depth(), 1);
+        // 之后 end_gesture 是空操作
+        history.end_gesture(&doc.pages[0]);
+        assert_eq!(history.depth(), 1);
+    }
+
+    #[test]
+    fn empty_commits_are_ignored() {
+        let mut history = History::new();
+        history.commit(ChangeSet::default(), None);
+        assert!(!history.can_undo());
+    }
+}

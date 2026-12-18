@@ -7,4 +7,12 @@ export type ElementBase = { id: string, x: number, y: number, width: number, hei
 /**
  * 旋转角，单位度，绕元素中心顺时针。
  */
-rotation: number, locked: boolean, group_id: string | null, };
+rotation: number, locked: boolean, 
+/**
+ * 水平镜像（翻转）。文字不跟随镜像，保持可读。
+ */
+flip_h: boolean, 
+/**
+ * 垂直镜像。文字不跟随镜像。
+ */
+flip_v: boolean, group_id: string | null, };

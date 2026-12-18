@@ -1,13 +1,23 @@
 //! 渲染列表：把文档元素变成前端「只会照着画」的渲染项。
 //!
-//! 几何全部在这里算完（路径、变换、样式），前端只把渲染项设置到 SVG 节点上；
-//! 导出时也用同一份渲染项写 SVG，保证界面与导出一致。
+//! 几何全部在这里算完（路径、变换、文字行位置、箭头多边形），前端只把渲染项设置到
+//! SVG 节点上；导出也用同一份渲染项写 SVG（[`page_to_svg`]），保证界面与导出一致。
+//!
+//! 坐标约定：`path` / `marker_path` 与文字行都是「相对 (x, y) 的局部坐标」（未旋转）；
+//! 前端对整个渲染项套 `translate(x, y) rotate(角度, w/2, h/2)`，镜像再加 scale。
+//! 文字行不参与镜像——翻转图形时文字保持可读。
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::model::{DashStyle, Element};
-use super::shapes::shape_path;
+use super::geom::{element_center, Bounds, Point};
+use super::model::{
+    Arrowhead, DashStyle, Element, ElementBase, Endpoint, Page, TextAlign, TextProps, VAlign,
+};
+use super::ports;
+use super::routing::{self, Route};
+use super::shapes::{num, shape_path};
+use super::text::{layout_text, TextMeasurer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -18,7 +28,21 @@ pub enum RenderItemKind {
     Text,
 }
 
-/// 单个元素的渲染项。路径是元素局部坐标（原点在左上角），位置与旋转通过 x/y/rotation 表达。
+/// 一行文字：内容与位置（局部坐标），样式随行携带（同一元素可混排时无需拆项）。
+/// `y` 是这一行的垂直中心（前端用 `dominant-baseline: central`）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TextLine.ts")]
+pub struct TextLine {
+    pub content: String,
+    pub x: f64,
+    pub y: f64,
+    /// 行宽（已按字体度量算好，前端画选中背景等装饰用）。
+    pub width: f64,
+    pub style: super::model::TextStyle,
+}
+
+/// 单个元素的渲染项。路径与文字行是元素局部坐标（原点在左上角），
+/// 位置与旋转通过 x / y / rotation 表达。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/RenderItem.ts")]
 pub struct RenderItem {
@@ -29,41 +53,58 @@ pub struct RenderItem {
     pub width: f64,
     pub height: f64,
     pub rotation: f64,
+    /// 镜像（翻转）：只作用于图形路径与箭头，不作用于文字。
+    pub flip_h: bool,
+    pub flip_v: bool,
+    /// 图形轮廓 / 连线路径（局部坐标）。
     pub path: Option<String>,
+    /// 实心箭头等「填充绘制」的附加路径（局部坐标）。
+    pub marker_path: Option<String>,
     pub fill: Option<String>,
     pub stroke: String,
     pub stroke_width: f64,
     /// SVG `stroke-dasharray` 值；实线为 None。
     pub stroke_dasharray: Option<String>,
+    /// 文字行（图形内嵌文字、独立文本框、连接线标注）。
+    pub text: Vec<TextLine>,
 }
+
+/// 文本框内边距（pt）。
+pub const TEXT_PADDING: f64 = 4.0;
 
 /// 渲染整页（按绘制顺序）。
-pub fn render_page(page: &super::model::Page) -> Vec<RenderItem> {
-    page.elements.iter().map(render_element).collect()
+pub fn render_page(page: &Page, measurer: &dyn TextMeasurer) -> Vec<RenderItem> {
+    page.elements
+        .iter()
+        .map(|element| render_element(page, element, measurer))
+        .collect()
 }
 
-pub fn render_element(element: &Element) -> RenderItem {
+pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasurer) -> RenderItem {
     let base = element.base();
-    let (kind, path, fill, stroke, stroke_width, dash) = match element {
-        Element::Shape(s) => (
-            RenderItemKind::Shape,
-            Some(shape_path(s.shape, base.width, base.height)),
-            s.style.fill.color.clone(),
-            s.style.stroke.color.clone(),
-            s.style.stroke.width,
-            dasharray(s.style.stroke.dash),
-        ),
-        // 连接线与文本的完整几何在引擎核心阶段实现；这里先给出可画的占位。
-        Element::Connector(_) => (
-            RenderItemKind::Connector,
-            None,
-            None,
-            String::new(),
-            0.0,
-            None,
-        ),
-        Element::Text(_) => (RenderItemKind::Text, None, None, String::new(), 0.0, None),
-    };
+    match element {
+        Element::Shape(shape) => {
+            let mut item = base_item(base, RenderItemKind::Shape);
+            item.path = Some(shape_path(shape.shape, base.width, base.height));
+            item.fill = shape.style.fill.color.clone();
+            item.stroke = shape.style.stroke.color.clone();
+            item.stroke_width = shape.style.stroke.width;
+            item.stroke_dasharray = dasharray(shape.style.stroke.dash);
+            if let Some(text) = &shape.text {
+                item.text = text_lines(base.width, base.height, text, measurer);
+            }
+            item
+        }
+        Element::Text(text) => {
+            let mut item = base_item(base, RenderItemKind::Text);
+            item.text = text_lines(base.width, base.height, &text.text, measurer);
+            item
+        }
+        Element::Connector(connector) => render_connector(page, base, connector, measurer),
+    }
+}
+
+fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
     RenderItem {
         id: base.id.clone(),
         kind,
@@ -72,11 +113,343 @@ pub fn render_element(element: &Element) -> RenderItem {
         width: base.width,
         height: base.height,
         rotation: base.rotation,
-        path,
-        fill,
-        stroke,
-        stroke_width,
-        stroke_dasharray: dash,
+        flip_h: base.flip_h,
+        flip_v: base.flip_v,
+        path: None,
+        marker_path: None,
+        fill: None,
+        stroke: String::new(),
+        stroke_width: 0.0,
+        stroke_dasharray: None,
+        text: Vec::new(),
+    }
+}
+
+/// 在给定盒子里排文字（图形内嵌文字与独立文本框共用）：内边距 + 对齐 + 垂直对齐。
+fn text_lines(
+    box_width: f64,
+    box_height: f64,
+    text: &TextProps,
+    measurer: &dyn TextMeasurer,
+) -> Vec<TextLine> {
+    let inner_w = (box_width - 2.0 * TEXT_PADDING).max(0.0);
+    let inner_h = (box_height - 2.0 * TEXT_PADDING).max(0.0);
+    let laid = layout_text(measurer, &text.style, &text.content, inner_w);
+    let top = TEXT_PADDING
+        + match text.style.v_align {
+            VAlign::Top => 0.0,
+            VAlign::Middle => ((inner_h - laid.height) / 2.0).max(0.0),
+            VAlign::Bottom => (inner_h - laid.height).max(0.0),
+        };
+    laid.lines
+        .iter()
+        .zip(&laid.widths)
+        .enumerate()
+        .map(|(index, (line, width))| {
+            let x = TEXT_PADDING
+                + match text.style.align {
+                    TextAlign::Left => 0.0,
+                    TextAlign::Center => (inner_w - width) / 2.0,
+                    TextAlign::Right => inner_w - width,
+                };
+            TextLine {
+                content: line.clone(),
+                x,
+                y: top + laid.line_height * (index as f64 + 0.5),
+                width: *width,
+                style: text.style.clone(),
+            }
+        })
+        .collect()
+}
+
+/// 连接线：解析端点（钉在元素上会随几何变化）→ 布线 → 局部路径 + 箭头。
+fn render_connector(
+    page: &Page,
+    base: &ElementBase,
+    connector: &super::model::ConnectorElement,
+    measurer: &dyn TextMeasurer,
+) -> RenderItem {
+    let (start, end, start_dir, end_dir) = connector_ends(&page.elements, connector);
+    let route = routing::route(
+        connector.connector,
+        start,
+        start_dir,
+        end,
+        end_dir,
+        &connector.waypoints,
+    );
+    let bounds = route_bounds(&route);
+    let origin = Point::new(bounds.min_x, bounds.min_y);
+    let (line, marker) = route_paths(&route, origin, &connector.style);
+
+    let mut item = base_item(base, RenderItemKind::Connector);
+    // 连接线的位置与尺寸取路线的包围盒（模型里的 base 几何对连线只是占位）
+    item.x = origin.x;
+    item.y = origin.y;
+    item.width = bounds.width().max(1.0);
+    item.height = bounds.height().max(1.0);
+    item.rotation = 0.0;
+    item.path = (!line.is_empty()).then_some(line);
+    item.marker_path = marker;
+    item.stroke = connector.style.color.clone();
+    item.stroke_width = connector.style.width;
+    item.stroke_dasharray = dasharray(connector.style.dash);
+
+    if let Some(text) = &connector.text {
+        // 标注文字放在路线中点：以文字块自身尺寸为盒子，居中排
+        let laid = layout_text(
+            measurer,
+            &text.style,
+            &text.content,
+            bounds.width().max(1.0),
+        );
+        let block_w = laid.width + 2.0 * TEXT_PADDING;
+        let block_h = laid.height + 2.0 * TEXT_PADDING;
+        let center = bounds.center();
+        let block_x = center.x - block_w / 2.0 - origin.x;
+        let block_y = center.y - block_h / 2.0 - origin.y;
+        let mut lines = text_lines(block_w, block_h, text, measurer);
+        for line in &mut lines {
+            line.x += block_x;
+            line.y += block_y;
+        }
+        item.text = lines;
+    }
+    item
+}
+
+/// 解析连接线两端：坐标 + 出线方向（钉在元素上时为端口法向）。
+/// 元素不存在时退回另一端的中心，保证布线总有输入。
+fn connector_ends(
+    elements: &[Element],
+    connector: &super::model::ConnectorElement,
+) -> (Point, Point, Option<Point>, Option<Point>) {
+    let start_toward = endpoint_or_center(elements, &connector.end);
+    let end_toward = endpoint_or_center(elements, &connector.start);
+    let start =
+        ports::resolve_endpoint(elements, &connector.start, start_toward).unwrap_or(start_toward);
+    let end = ports::resolve_endpoint(elements, &connector.end, end_toward).unwrap_or(end_toward);
+    let start_dir = ports::endpoint_direction(elements, &connector.start, end);
+    let end_dir = ports::endpoint_direction(elements, &connector.end, start);
+    (start, end, start_dir, end_dir)
+}
+
+fn endpoint_or_center(elements: &[Element], endpoint: &Endpoint) -> Point {
+    match endpoint {
+        Endpoint::Free { point } => *point,
+        Endpoint::Port { element_id, .. } => elements
+            .iter()
+            .find(|element| element.base().id == *element_id)
+            .map(|element| element_center(element.base()))
+            .unwrap_or(Point::ZERO),
+    }
+}
+
+/// 路线（含曲线控制点）的包围盒。
+fn route_bounds(route: &Route) -> Bounds {
+    let points: Vec<Point> = match route {
+        Route::Polyline(points) => points.clone(),
+        Route::Cubic(segments) => segments
+            .iter()
+            .flat_map(|segment| segment.iter().copied())
+            .collect(),
+    };
+    Bounds::from_points(points).unwrap_or_else(|| Bounds::from_rect(0.0, 0.0, 0.0, 0.0))
+}
+
+/// 路线 → 描边路径与填充标记路径（箭头），全部减去原点转成局部坐标。
+fn route_paths(
+    route: &Route,
+    origin: Point,
+    style: &super::model::LineStyle,
+) -> (String, Option<String>) {
+    let mut line = String::new();
+    let mut marker = String::new();
+    let size = arrow_size(style.width);
+    match route {
+        Route::Polyline(points) => {
+            if points.len() == 1 {
+                // 两端重合的退化路线：仍产出单点路径，渲染项不缺位
+                let p = points[0].sub(origin);
+                line.push_str(&format!("M{} {}", num(p.x), num(p.y)));
+            }
+            if points.len() >= 2 {
+                for (index, point) in points.iter().enumerate() {
+                    let p = point.sub(origin);
+                    if index == 0 {
+                        line.push_str(&format!("M{} {}", num(p.x), num(p.y)));
+                    } else {
+                        line.push_str(&format!(" L{} {}", num(p.x), num(p.y)));
+                    }
+                }
+                let last = *points.last().expect("已检查长度");
+                let end_dir = direction(points[points.len() - 2], last);
+                let begin_dir = direction(points[1], points[0]);
+                append_arrows(
+                    &mut line,
+                    &mut marker,
+                    (style.begin_arrow, points[0].sub(origin), begin_dir),
+                    (style.end_arrow, last.sub(origin), end_dir),
+                    size,
+                );
+            }
+        }
+        Route::Cubic(segments) => {
+            if let [first, .., last] = segments.as_slice() {
+                let s = first[0].sub(origin);
+                line.push_str(&format!("M{} {}", num(s.x), num(s.y)));
+                for segment in segments {
+                    let c1 = segment[1].sub(origin);
+                    let c2 = segment[2].sub(origin);
+                    let e = segment[3].sub(origin);
+                    line.push_str(&format!(
+                        " C{} {} {} {} {} {}",
+                        num(c1.x),
+                        num(c1.y),
+                        num(c2.x),
+                        num(c2.y),
+                        num(e.x),
+                        num(e.y)
+                    ));
+                }
+                let begin_tip = first[0].sub(origin);
+                let begin_dir = direction(first[1], first[0]);
+                let end_tip = last[3].sub(origin);
+                let end_dir = direction(last[2], last[3]);
+                append_arrows(
+                    &mut line,
+                    &mut marker,
+                    (style.begin_arrow, begin_tip, begin_dir),
+                    (style.end_arrow, end_tip, end_dir),
+                    size,
+                );
+            }
+        }
+    }
+    let marker = (!marker.is_empty()).then_some(marker);
+    (line, marker)
+}
+
+/// 单位方向（a → b）；两点重合时退化为指向右。
+fn direction(a: Point, b: Point) -> Point {
+    let d = b.sub(a);
+    let length = d.length();
+    if length <= f64::EPSILON {
+        Point::new(1.0, 0.0)
+    } else {
+        d.scale(1.0 / length)
+    }
+}
+
+/// 箭头尺寸随线宽微调（pt）。
+fn arrow_size(stroke_width: f64) -> f64 {
+    (stroke_width * 3.0).clamp(6.0, 12.0)
+}
+
+/// 追加两端的箭头：实心的进 marker（填充绘制），开口的并入 line（描边绘制）。
+fn append_arrows(
+    line: &mut String,
+    marker: &mut String,
+    begin: (Arrowhead, Point, Point),
+    end: (Arrowhead, Point, Point),
+    size: f64,
+) {
+    for (kind, tip, dir) in [begin, end] {
+        match kind {
+            Arrowhead::None => {}
+            Arrowhead::Open => {
+                let perp = Point::new(-dir.y, dir.x);
+                let base = tip.sub(dir.scale(size));
+                let c1 = base.add(perp.scale(size * 0.4));
+                let c2 = base.sub(perp.scale(size * 0.4));
+                line.push_str(&format!(
+                    " M{} {} L{} {} M{} {} L{} {}",
+                    num(c1.x),
+                    num(c1.y),
+                    num(tip.x),
+                    num(tip.y),
+                    num(c2.x),
+                    num(c2.y),
+                    num(tip.x),
+                    num(tip.y)
+                ));
+            }
+            filled => {
+                marker.push_str(&filled_arrow(filled, tip, dir, size));
+                marker.push(' ');
+            }
+        }
+    }
+}
+
+/// 实心箭头多边形（局部坐标）：tip 在端点上，箭身沿线反方向伸展。
+fn filled_arrow(kind: Arrowhead, tip: Point, dir: Point, size: f64) -> String {
+    let perp = Point::new(-dir.y, dir.x);
+    let width = size * 0.8;
+    let polygon = |points: &[Point]| {
+        points
+            .iter()
+            .map(|p| format!("{} {}", num(p.x), num(p.y)))
+            .collect::<Vec<_>>()
+            .join(" L")
+    };
+    match kind {
+        Arrowhead::Triangle => {
+            let base = tip.sub(dir.scale(size));
+            format!(
+                "M{} Z",
+                polygon(&[
+                    tip,
+                    base.add(perp.scale(width / 2.0)),
+                    base.sub(perp.scale(width / 2.0))
+                ])
+            )
+        }
+        Arrowhead::Stealth => {
+            let base = tip.sub(dir.scale(size));
+            let notch = tip.sub(dir.scale(size * 0.55));
+            format!(
+                "M{} Z",
+                polygon(&[
+                    tip,
+                    base.add(perp.scale(width / 2.0)),
+                    notch,
+                    base.sub(perp.scale(width / 2.0)),
+                ])
+            )
+        }
+        Arrowhead::Diamond => {
+            let side = tip.sub(dir.scale(size / 2.0));
+            let tail = tip.sub(dir.scale(size));
+            format!(
+                "M{} Z",
+                polygon(&[
+                    tip,
+                    side.add(perp.scale(width / 2.0)),
+                    tail,
+                    side.sub(perp.scale(width / 2.0)),
+                ])
+            )
+        }
+        Arrowhead::Circle => {
+            let center = tip.sub(dir.scale(size / 2.0));
+            let r = size / 2.0;
+            format!(
+                "M{} {} A{} {} 0 1 1 {} {} A{} {} 0 1 1 {} {} Z",
+                num(center.x - r),
+                num(center.y),
+                num(r),
+                num(r),
+                num(center.x + r),
+                num(center.y),
+                num(r),
+                num(r),
+                num(center.x - r),
+                num(center.y)
+            )
+        }
+        Arrowhead::None | Arrowhead::Open => String::new(),
     }
 }
 
@@ -90,65 +463,351 @@ fn dasharray(dash: DashStyle) -> Option<String> {
     }
 }
 
+/// 把整页写成 SVG（与界面同一份渲染项）。
+/// 导出命令在后续路线图接入；在那之前只有测试在用。
+#[cfg_attr(not(test), expect(dead_code, reason = "导出命令接入后由命令层调用"))]
+pub fn page_to_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
+    let items = render_page(page, measurer);
+    let mut out = String::new();
+    out.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">\n",
+        num(page.size.width),
+        num(page.size.height),
+        num(page.size.width),
+        num(page.size.height)
+    ));
+    for item in &items {
+        if let Some(path) = &item.path {
+            out.push_str(&format!(
+                "<path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{}/>\n",
+                escape_xml(path),
+                item.fill.as_deref().unwrap_or("none"),
+                escape_xml(&item.stroke),
+                num(item.stroke_width),
+                dash_attr(item),
+            ));
+        }
+        if let Some(marker) = &item.marker_path {
+            out.push_str(&format!(
+                "<path d=\"{}\" fill=\"{}\" stroke=\"none\"/>\n",
+                escape_xml(marker),
+                escape_xml(&item.stroke)
+            ));
+        }
+        for line in &item.text {
+            out.push_str(&text_svg(line));
+        }
+    }
+    out.push_str("</svg>");
+    out
+}
+
+#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
+fn dash_attr(item: &RenderItem) -> String {
+    item.stroke_dasharray
+        .as_deref()
+        .map(|dash| format!(" stroke-dasharray=\"{dash}\""))
+        .unwrap_or_default()
+}
+
+#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
+fn text_svg(line: &TextLine) -> String {
+    let anchor = match line.style.align {
+        TextAlign::Left => "start",
+        TextAlign::Center => "middle",
+        TextAlign::Right => "end",
+    };
+    let mut attrs = format!(
+        "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\" text-anchor=\"{}\" dominant-baseline=\"central\"",
+        num(line.x),
+        num(line.y),
+        escape_xml(&line.style.font_family),
+        num(line.style.font_size),
+        escape_xml(&line.style.color),
+        anchor,
+    );
+    if line.style.bold {
+        attrs.push_str(" font-weight=\"bold\"");
+    }
+    if line.style.italic {
+        attrs.push_str(" font-style=\"italic\"");
+    }
+    if line.style.underline {
+        attrs.push_str(" text-decoration=\"underline\"");
+    }
+    format!("{attrs}>{}</text>\n", escape_xml(&line.content))
+}
+
+#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
+fn escape_xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::model::{Page, PageSize, ShapeElement, ShapeKind, Stroke};
+    use crate::engine::model::{
+        ConnectorElement, ConnectorKind, ElementBase, Endpoint, LineStyle, Page, PageSize, PortRef,
+        ShapeElement, ShapeKind, TextStyle,
+    };
+    use crate::engine::text::FakeMeasurer;
+
+    fn shape(id: &str, x: f64, y: f64, w: f64, h: f64) -> Element {
+        let mut element =
+            Element::Shape(ShapeElement::new(x, y, w, h, ShapeKind::RoundedRectangle));
+        if let Element::Shape(shape) = &mut element {
+            shape.base.id = id.to_string();
+        }
+        element
+    }
+
+    fn page_with(elements: Vec<Element>) -> Page {
+        let mut page = Page::new("页面-1", PageSize::A4_LANDSCAPE);
+        page.elements = elements;
+        page
+    }
+
+    fn centered_text(content: &str) -> TextProps {
+        TextProps {
+            content: content.to_string(),
+            style: TextStyle::default(),
+        }
+    }
+
+    fn assert_close(actual: f64, expected: f64) {
+        assert!((actual - expected).abs() < 1e-9, "{actual} ≠ {expected}");
+    }
 
     #[test]
     fn shape_renders_with_local_path_and_document_position() {
-        let mut shape = ShapeElement::new(100.0, 50.0, 120.0, 60.0, ShapeKind::Rectangle);
-        shape.base.rotation = 30.0;
-        let item = render_element(&Element::Shape(shape));
+        let element = shape("a", 100.0, 50.0, 120.0, 60.0);
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        let item = &items[0];
         assert_eq!(item.kind, RenderItemKind::Shape);
         assert_eq!(
             (item.x, item.y, item.width, item.height),
             (100.0, 50.0, 120.0, 60.0)
         );
-        assert_eq!(item.rotation, 30.0);
-        assert_eq!(item.path.as_deref(), Some("M0 0 H120 V60 H0 Z"));
+        assert_eq!(item.rotation, 0.0);
+        assert!(!item.flip_h && !item.flip_v);
+        assert!(item.path.as_deref().unwrap().starts_with("M16 0"));
         assert_eq!(item.fill.as_deref(), Some("#ffffff"));
         assert_eq!(item.stroke, "#191919");
         assert_eq!(item.stroke_width, 1.0);
+        assert!(item.text.is_empty());
+        assert!(item.marker_path.is_none());
     }
 
     #[test]
     fn dashed_stroke_maps_to_dasharray() {
-        let mut shape = ShapeElement::new(0.0, 0.0, 10.0, 10.0, ShapeKind::Ellipse);
-        shape.style.stroke = Stroke {
-            color: "#3498db".to_string(),
-            width: 2.0,
-            dash: DashStyle::Dash,
-        };
-        let item = render_element(&Element::Shape(shape));
-        assert_eq!(item.stroke, "#3498db");
-        assert_eq!(item.stroke_width, 2.0);
-        assert_eq!(item.stroke_dasharray.as_deref(), Some("4 3"));
+        let mut element = shape("a", 0.0, 0.0, 10.0, 10.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.style.stroke.dash = DashStyle::Dash;
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        assert_eq!(items[0].stroke_dasharray.as_deref(), Some("4 3"));
     }
 
     #[test]
     fn render_page_keeps_draw_order() {
-        let mut page = Page::new("页面-1", PageSize::A4_LANDSCAPE);
-        page.elements.push(Element::Shape(ShapeElement::new(
-            0.0,
-            0.0,
-            10.0,
-            10.0,
-            ShapeKind::Rectangle,
-        )));
-        page.elements.push(Element::Shape(ShapeElement::new(
-            20.0,
-            0.0,
-            10.0,
-            10.0,
-            ShapeKind::Ellipse,
-        )));
-        let items = render_page(&page);
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 10.0, 10.0),
+            shape("b", 20.0, 0.0, 10.0, 10.0),
+        ]);
+        let items = render_page(&page, &FakeMeasurer);
         assert_eq!(items.len(), 2);
-        assert_eq!(items[0].path.as_deref(), Some("M0 0 H10 V10 H0 Z"));
-        assert_eq!(
-            items[1].path.as_deref(),
-            Some("M5 0 A5 5 0 1 1 5 10 A5 5 0 1 1 5 0 Z")
+        assert_eq!(items[0].id, "a");
+        assert_eq!(items[1].id, "b");
+    }
+
+    #[test]
+    fn shape_text_is_aligned_inside_the_inner_box() {
+        let mut element = shape("a", 0.0, 0.0, 100.0, 50.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.text = Some(centered_text("流程图"));
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        let lines = &items[0].text;
+        assert_eq!(lines.len(), 1);
+        // 内边距 4：内宽 92；三字 30pt 居中 → x = 4 + 31 = 35；行高 12，垂直居中 y = 25
+        assert_close(lines[0].x, 35.0);
+        assert_close(lines[0].y, 25.0);
+        assert_close(lines[0].width, 30.0);
+        assert_eq!(lines[0].content, "流程图");
+    }
+
+    #[test]
+    fn shape_text_wraps_when_narrow() {
+        let mut element = shape("a", 0.0, 0.0, 20.0, 50.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.text = Some(centered_text("流程图"));
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        let lines = &items[0].text;
+        assert_eq!(lines.len(), 3, "内宽 12 只装得下一个字");
+        assert_eq!(lines[0].content, "流");
+        // 顶对齐（默认 Middle：内高 42，块高 36 → top = 4 + 3 = 7；首行中心 y = 13）
+        assert_close(lines[0].y, 13.0);
+    }
+
+    #[test]
+    fn standalone_text_element_renders_lines_only() {
+        let mut element = Element::Text(crate::engine::model::TextElement {
+            base: ElementBase::new(10.0, 20.0, 60.0, 20.0),
+            text: centered_text("abcdefg"),
+        });
+        if let Element::Text(text) = &mut element {
+            text.base.id = "t".to_string();
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        let item = &items[0];
+        assert_eq!(item.kind, RenderItemKind::Text);
+        assert!(item.path.is_none() && item.fill.is_none());
+        // 内宽 52，7 个半角字符 35pt，居中 → x = 4 + 8.5 = 12.5
+        assert_eq!(item.text.len(), 1);
+        assert_close(item.text[0].x, 12.5);
+        assert_close(item.text[0].y, 10.0);
+    }
+
+    fn connector_between(start: Endpoint, end: Endpoint) -> ConnectorElement {
+        ConnectorElement {
+            base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
+            connector: ConnectorKind::Straight,
+            start,
+            end,
+            waypoints: Vec::new(),
+            style: LineStyle::default(),
+            text: None,
+        }
+    }
+
+    fn port_endpoint(id: &str, index: u32) -> Endpoint {
+        Endpoint::Port {
+            element_id: id.to_string(),
+            port: PortRef::Index { index },
+        }
+    }
+
+    #[test]
+    fn connector_renders_between_the_two_shapes() {
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.base.id = "c".to_string();
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 50.0),
+            shape("b", 200.0, 0.0, 100.0, 50.0),
+            Element::Connector(connector),
+        ]);
+        let items = render_page(&page, &FakeMeasurer);
+        let item = items
+            .iter()
+            .find(|item| item.kind == RenderItemKind::Connector)
+            .expect("连接线渲染项");
+        // 起点 a 的右中 (100,25)，终点 b 的左中 (200,25)
+        assert_eq!((item.x, item.y), (100.0, 25.0));
+        assert_close(item.width, 100.0);
+        assert_eq!(item.path.as_deref(), Some("M0 0 L100 0"));
+        // 默认终点箭头是实心三角：tip 在局部 (100, 0)
+        let marker = item.marker_path.as_deref().expect("箭头");
+        assert!(marker.starts_with("M100 0 L"), "{marker}");
+    }
+
+    #[test]
+    fn open_arrowhead_joins_the_stroked_path() {
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.style.begin_arrow = Arrowhead::Open;
+        connector.style.end_arrow = Arrowhead::None;
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 50.0),
+            shape("b", 200.0, 0.0, 100.0, 50.0),
+            Element::Connector(connector),
+        ]);
+        let items = render_page(&page, &FakeMeasurer);
+        let item = items
+            .iter()
+            .find(|item| item.kind == RenderItemKind::Connector)
+            .expect("连接线渲染项");
+        assert!(item.marker_path.is_none());
+        // 开口箭头是主路径上的两段折线（起点在局部 (0,0)）
+        let path = item.path.as_deref().expect("路径");
+        assert!(path.contains(" M6 -2.4 L0 0"), "{path}");
+        assert!(path.contains(" M6 2.4 L0 0"), "{path}");
+    }
+
+    #[test]
+    fn connector_with_missing_element_still_renders() {
+        let mut connector = connector_between(
+            port_endpoint("ghost", 1),
+            Endpoint::Free {
+                point: Point::new(300.0, 100.0),
+            },
         );
+        connector.style.end_arrow = Arrowhead::None;
+        let page = page_with(vec![Element::Connector(connector)]);
+        let items = render_page(&page, &FakeMeasurer);
+        // 不 panic，路径存在（起点退化为原点）
+        let item = &items[0];
+        assert!(item.path.is_some());
+    }
+
+    #[test]
+    fn orthogonal_connector_renders_an_elbow() {
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 0));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.style.end_arrow = Arrowhead::None;
+        // b 放在 a 的右下方：a 右中 (100,25) 水平出线；b 上中 (150,150) 竖直到达 → 单拐 (150,25)
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 50.0),
+            shape("b", 100.0, 150.0, 100.0, 50.0),
+            Element::Connector(connector),
+        ]);
+        let items = render_page(&page, &FakeMeasurer);
+        let item = items
+            .iter()
+            .find(|item| item.kind == RenderItemKind::Connector)
+            .expect("连接线渲染项");
+        let path = item.path.as_deref().expect("路径");
+        // 局部坐标：起点 (100,25) → 拐点 (150,25) → 终点 (150,150)
+        assert_eq!(path, "M0 0 L50 0 L50 125");
+    }
+
+    #[test]
+    fn flip_flags_pass_through() {
+        let mut element = shape("a", 0.0, 0.0, 10.0, 10.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.base.flip_h = true;
+            shape.base.flip_v = true;
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        assert!(items[0].flip_h && items[0].flip_v);
+    }
+
+    #[test]
+    fn page_to_svg_writes_page_size_paths_and_text() {
+        let mut element = shape("a", 0.0, 0.0, 120.0, 60.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.text = Some(TextProps {
+                content: "流程&图".to_string(),
+                style: TextStyle::default(),
+            });
+        }
+        let page = page_with(vec![element]);
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        assert!(svg
+            .starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"842\" height=\"595\""));
+        assert!(svg.contains("viewBox=\"0 0 842 595\""));
+        assert!(svg.contains("d=\"M16 0"), "{svg}");
+        // 文字内容要做 XML 转义
+        assert!(svg.contains(">流程&amp;图</text>"), "{svg}");
+        assert!(svg.contains("font-family=\"Microsoft YaHei\""));
+        assert!(svg.ends_with("</svg>"));
     }
 }

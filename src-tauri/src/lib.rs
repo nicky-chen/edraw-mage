@@ -269,7 +269,7 @@ mod tests {
             Launch::Webui { addr, db_path } => (addr, db_path),
             Launch::Desktop => panic!("应进入联调桥模式: {args:?}"),
         };
-        let default = "127.0.0.1:20168".parse().unwrap();
+        let default = "127.0.0.1:20178".parse().unwrap();
 
         assert_eq!(webui(&["--webui"]), (default, None));
         assert_eq!(

@@ -1,0 +1,341 @@
+//! 按手柄缩放：单元素（含旋转）与多元素整体缩放。
+//!
+//! 约定：尺寸拖过对边时钳到最小尺寸 [`MIN_SIZE`]，不翻转——翻转是独立操作。
+//! 单元素缩放在「以固定手柄为原点、抵消元素旋转」的坐标系里计算，所以旋转元素拖起来
+//! 仍沿自己的边伸缩，固定点严格不动。
+
+use super::handles::Handle;
+use super::{element_center, rotate_point, rotate_vector, union_bounds, Point};
+use crate::engine::model::ElementBase;
+
+/// 缩放后的最小尺寸（pt）。
+pub const MIN_SIZE: f64 = 1.0;
+
+/// 等比缩放的倍率：取指针在「固定角 → 原对角」方向上的投影，让新矩形仍贴着这条对角线。
+/// 调用方保证 `width` / `height` 不小于 [`MIN_SIZE`]。
+fn fit_diagonal(pointer: Point, width: f64, height: f64, dir_x: f64, dir_y: f64) -> f64 {
+    let diagonal = Point::new(dir_x * width, dir_y * height);
+    let len2 = diagonal.dot(diagonal);
+    let scale = if len2 > 0.0 {
+        pointer.dot(diagonal) / len2
+    } else {
+        1.0
+    };
+    scale.max(MIN_SIZE / width).max(MIN_SIZE / height)
+}
+
+/// 单元素缩放：返回新的几何（只改 x / y / width / height，旋转不变）。
+/// `pointer` 是被拖手柄当前的文档坐标；固定不动的点是对角手柄的位置。
+pub fn resize_element(
+    base: &ElementBase,
+    handle: Handle,
+    pointer: Point,
+    keep_aspect: bool,
+) -> ElementBase {
+    let center = element_center(base);
+    let (dir_x, dir_y) = handle.drag_direction();
+    let fixed = handle.opposite().anchor();
+    let anchor = rotate_point(
+        Point::new(
+            base.x + fixed.x * base.width,
+            base.y + fixed.y * base.height,
+        ),
+        center,
+        base.rotation,
+    );
+    // 抵消旋转后，元素在以 anchor 为原点的坐标系里是轴对齐的
+    let p = rotate_point(pointer, anchor, -base.rotation).sub(anchor);
+
+    let (w, h) = (base.width.max(MIN_SIZE), base.height.max(MIN_SIZE));
+    let (mut new_w, mut new_h) = (w, h);
+    if let Some(dx) = dir_x {
+        new_w = (dx * p.x).max(MIN_SIZE);
+    }
+    if let Some(dy) = dir_y {
+        new_h = (dy * p.y).max(MIN_SIZE);
+    }
+    if keep_aspect {
+        match (dir_x, dir_y) {
+            (Some(dx), Some(dy)) => {
+                let scale = fit_diagonal(p, w, h, dx, dy);
+                new_w = w * scale;
+                new_h = h * scale;
+            }
+            (Some(_), None) => new_h = (h * new_w / w).max(MIN_SIZE),
+            (None, Some(_)) => new_w = (w * new_h / h).max(MIN_SIZE),
+            (None, None) => {}
+        }
+    }
+
+    // 新矩形在 anchor 坐标系里的中心，转回文档坐标
+    let local_center = Point::new((0.5 - fixed.x) * new_w, (0.5 - fixed.y) * new_h);
+    let new_center = anchor.add(rotate_vector(local_center, base.rotation));
+    ElementBase {
+        x: new_center.x - new_w / 2.0,
+        y: new_center.y - new_h / 2.0,
+        width: new_w,
+        height: new_h,
+        ..base.clone()
+    }
+}
+
+/// 多元素缩放：以选区包围盒为基准，整组相对固定角缩放（每个元素的中心与尺寸同比变化）。
+/// 返回与输入一一对应的新几何；空选区返回 `None`。
+pub fn resize_group(
+    bases: &[ElementBase],
+    handle: Handle,
+    pointer: Point,
+    keep_aspect: bool,
+) -> Option<Vec<ElementBase>> {
+    let bounds = union_bounds(bases)?;
+    let (dir_x, dir_y) = handle.drag_direction();
+    if dir_x.is_none() && dir_y.is_none() {
+        return Some(bases.to_vec());
+    }
+    let fixed = handle.opposite().anchor();
+    let anchor = Point::new(
+        bounds.min_x + fixed.x * bounds.width(),
+        bounds.min_y + fixed.y * bounds.height(),
+    );
+    let offset = pointer.sub(anchor);
+    let (bound_w, bound_h) = (bounds.width().max(MIN_SIZE), bounds.height().max(MIN_SIZE));
+    let mut sx = dir_x.map_or(1.0, |dx| (dx * offset.x).max(MIN_SIZE) / bound_w);
+    let mut sy = dir_y.map_or(1.0, |dy| (dy * offset.y).max(MIN_SIZE) / bound_h);
+    if keep_aspect {
+        match (dir_x, dir_y) {
+            (Some(dx), Some(dy)) => {
+                let scale = fit_diagonal(offset, bound_w, bound_h, dx, dy);
+                sx = scale;
+                sy = scale;
+            }
+            (Some(_), None) => sy = sx,
+            (None, Some(_)) => sx = sy,
+            (None, None) => {}
+        }
+    }
+
+    Some(
+        bases
+            .iter()
+            .map(|base| {
+                let center = element_center(base);
+                let new_center = Point::new(
+                    anchor.x + (center.x - anchor.x) * sx,
+                    anchor.y + (center.y - anchor.y) * sy,
+                );
+                let (new_w, new_h) = (
+                    (base.width * sx).max(MIN_SIZE),
+                    (base.height * sy).max(MIN_SIZE),
+                );
+                ElementBase {
+                    x: new_center.x - new_w / 2.0,
+                    y: new_center.y - new_h / 2.0,
+                    width: new_w,
+                    height: new_h,
+                    ..base.clone()
+                }
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base(x: f64, y: f64, w: f64, h: f64, rotation: f64) -> ElementBase {
+        ElementBase {
+            id: "e".to_string(),
+            x,
+            y,
+            width: w,
+            height: h,
+            rotation,
+            locked: false,
+            flip_h: false,
+            flip_v: false,
+            group_id: None,
+        }
+    }
+
+    /// 断言几何（x, y, w, h, rotation）。
+    fn assert_geom(base: &ElementBase, x: f64, y: f64, w: f64, h: f64, rotation: f64) {
+        for (name, actual, expected) in [
+            ("x", base.x, x),
+            ("y", base.y, y),
+            ("w", base.width, w),
+            ("h", base.height, h),
+            ("rot", base.rotation, rotation),
+        ] {
+            assert!(
+                (actual - expected).abs() < 1e-9,
+                "{name}: {actual} ≠ {expected}（{base:?}）"
+            );
+        }
+    }
+
+    #[test]
+    fn corner_drag_keeps_the_opposite_corner_fixed() {
+        let start = base(10.0, 10.0, 100.0, 50.0, 0.0);
+        // 东南角拖到 (150,80)：左上角不动
+        assert_geom(
+            &resize_element(&start, Handle::Se, Point::new(150.0, 80.0), false),
+            10.0,
+            10.0,
+            140.0,
+            70.0,
+            0.0,
+        );
+        // 西北角拖到 (30,25)：东南角 (110,60) 不动
+        assert_geom(
+            &resize_element(&start, Handle::Nw, Point::new(30.0, 25.0), false),
+            30.0,
+            25.0,
+            80.0,
+            35.0,
+            0.0,
+        );
+        // 西南角拖到 (20,90)：右上角 (110,10) 不动
+        assert_geom(
+            &resize_element(&start, Handle::Sw, Point::new(20.0, 90.0), false),
+            20.0,
+            10.0,
+            90.0,
+            80.0,
+            0.0,
+        );
+    }
+
+    #[test]
+    fn side_drag_changes_one_axis_only() {
+        let start = base(10.0, 10.0, 100.0, 50.0, 0.0);
+        assert_geom(
+            &resize_element(&start, Handle::E, Point::new(160.0, 999.0), false),
+            10.0,
+            10.0,
+            150.0,
+            50.0,
+            0.0,
+        );
+        // 上边中点往下拖：底边不动
+        assert_geom(
+            &resize_element(&start, Handle::N, Point::new(999.0, 40.0), false),
+            10.0,
+            40.0,
+            100.0,
+            20.0,
+            0.0,
+        );
+        // 左边中点往右拖过右边：钳到最小尺寸，原点落在右边缘
+        assert_geom(
+            &resize_element(&start, Handle::W, Point::new(500.0, 0.0), false),
+            109.0,
+            10.0,
+            MIN_SIZE,
+            50.0,
+            0.0,
+        );
+    }
+
+    #[test]
+    fn dragging_past_the_fixed_corner_clamps_instead_of_flipping() {
+        let start = base(10.0, 10.0, 100.0, 50.0, 0.0);
+        assert_geom(
+            &resize_element(&start, Handle::Se, Point::new(5.0, 5.0), false),
+            10.0,
+            10.0,
+            MIN_SIZE,
+            MIN_SIZE,
+            0.0,
+        );
+        assert_geom(
+            &resize_element(&start, Handle::Se, Point::new(5.0, 5.0), true),
+            10.0,
+            10.0,
+            2.0,
+            1.0,
+            0.0,
+        );
+    }
+
+    #[test]
+    fn keep_aspect_follows_the_diagonal() {
+        let start = base(0.0, 0.0, 100.0, 50.0, 0.0);
+        // 角手柄：指针 (200,150) 投影到对角线方向 → 2.2 倍
+        assert_geom(
+            &resize_element(&start, Handle::Se, Point::new(200.0, 150.0), true),
+            0.0,
+            0.0,
+            220.0,
+            110.0,
+            0.0,
+        );
+        // 边手柄：按被拖的轴等比。右边中点被拖时固定的是左边中点 (0,25)，
+        // 所以竖直方向以中线为轴对称生长：y = 25 - 150/2
+        assert_geom(
+            &resize_element(&start, Handle::E, Point::new(300.0, 0.0), true),
+            0.0,
+            -50.0,
+            300.0,
+            150.0,
+            0.0,
+        );
+        // 上边中点被拖时固定的是下边中点 (50,50)，水平方向以中线为轴对称生长：x = 50 - 200/2
+        assert_geom(
+            &resize_element(&start, Handle::N, Point::new(0.0, -50.0), true),
+            -50.0,
+            -50.0,
+            200.0,
+            100.0,
+            0.0,
+        );
+    }
+
+    #[test]
+    fn rotated_element_resizes_along_its_own_edges() {
+        // 100×50 绕中心 (60,35) 顺时针转 90°：元素自己的「右边」现在在下方，西边中点落在 (60,-15)
+        let start = base(10.0, 10.0, 100.0, 50.0, 90.0);
+        let resized = resize_element(&start, Handle::E, Point::new(60.0, 135.0), false);
+        // 沿元素自身的宽伸长 50：新矩形 (−15,35,150,50)，旋转 90° 后占 y∈[-15,135]
+        assert_geom(&resized, -15.0, 35.0, 150.0, 50.0, 90.0);
+        // 固定端（元素自己的左边中点，局部坐标 (0,25)）在文档坐标里仍是 (60,-15)
+        let fixed_end = super::super::to_document(&resized, Point::new(0.0, 25.0));
+        assert!(
+            (fixed_end.x - 60.0).abs() < 1e-9 && (fixed_end.y + 15.0).abs() < 1e-9,
+            "{fixed_end:?}"
+        );
+    }
+
+    #[test]
+    fn group_resize_scales_every_member_about_the_anchor() {
+        let items = [
+            base(0.0, 0.0, 10.0, 10.0, 0.0),
+            base(20.0, 20.0, 10.0, 10.0, 0.0),
+        ];
+        let resized =
+            resize_group(&items, Handle::Se, Point::new(60.0, 60.0), false).expect("group");
+        assert_eq!(resized.len(), 2);
+        assert_geom(&resized[0], 0.0, 0.0, 20.0, 20.0, 0.0);
+        assert_geom(&resized[1], 40.0, 40.0, 20.0, 20.0, 0.0);
+        // 旋转手柄不改变尺寸，原样返回
+        let same =
+            resize_group(&items, Handle::Rotate, Point::new(999.0, 999.0), false).expect("group");
+        assert_eq!(same.len(), 2);
+        assert_geom(&same[0], 0.0, 0.0, 10.0, 10.0, 0.0);
+    }
+
+    #[test]
+    fn group_resize_moves_rotated_members_by_their_center() {
+        // 竖条的包围盒 x∈[50,70]、y∈[-30,70]；整组放大两倍，固定角是包围盒左上角 (50,-30)，
+        // 所以东南角从 (70,70) 拖到 (90,170)
+        let items = [base(10.0, 10.0, 100.0, 20.0, 90.0)];
+        let resized =
+            resize_group(&items, Handle::Se, Point::new(90.0, 170.0), false).expect("group");
+        assert_geom(&resized[0], -30.0, 50.0, 200.0, 40.0, 90.0);
+    }
+
+    #[test]
+    fn group_resize_of_empty_selection_is_none() {
+        assert_eq!(resize_group(&[], Handle::Se, Point::ZERO, false), None);
+    }
+}

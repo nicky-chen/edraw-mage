@@ -44,7 +44,7 @@ pub fn handle_scene_get(state: &EngineState) -> AppResult<SceneDto> {
             width: page.size.width,
             height: page.size.height,
         },
-        items: render_page(page),
+        items: render_page(page, &state.fonts),
     })
 }
 

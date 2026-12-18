@@ -82,6 +82,12 @@ pub struct ElementBase {
     /// 旋转角，单位度，绕元素中心顺时针。
     pub rotation: f64,
     pub locked: bool,
+    /// 水平镜像（翻转）。文字不跟随镜像，保持可读。
+    #[serde(default)]
+    pub flip_h: bool,
+    /// 垂直镜像。文字不跟随镜像。
+    #[serde(default)]
+    pub flip_v: bool,
     pub group_id: Option<String>,
 }
 
@@ -98,6 +104,8 @@ impl ElementBase {
             height,
             rotation: 0.0,
             locked: false,
+            flip_h: false,
+            flip_v: false,
             group_id: None,
         }
     }
@@ -400,6 +408,27 @@ mod tests {
             serde_json::to_value(&text).expect("serialize")["type"],
             "text"
         );
+    }
+
+    #[test]
+    fn old_json_without_flip_fields_defaults_to_unflipped() {
+        let shape = Element::Shape(ShapeElement::new(
+            0.0,
+            0.0,
+            10.0,
+            10.0,
+            ShapeKind::Rectangle,
+        ));
+        let mut json = serde_json::to_value(&shape).expect("serialize");
+        let base = json
+            .get_mut("base")
+            .expect("base")
+            .as_object_mut()
+            .expect("object");
+        base.remove("flip_h");
+        base.remove("flip_v");
+        let back: Element = serde_json::from_value(json).expect("deserialize");
+        assert!(!back.base().flip_h && !back.base().flip_v);
     }
 
     #[test]

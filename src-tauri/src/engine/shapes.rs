@@ -63,7 +63,7 @@ pub fn diamond_path(w: f64, h: f64) -> String {
 }
 
 /// 数字格式化：最多保留 3 位小数并去掉尾零，保证路径字符串稳定（便于测试与 diff）。
-fn num(v: f64) -> String {
+pub(crate) fn num(v: f64) -> String {
     let s = format!("{v:.3}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" {
