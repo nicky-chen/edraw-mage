@@ -12,14 +12,15 @@
     "windows": [
       {
         "title": "edraw-mage",
-        "width": 980,
-        "height": 680,
-        "minWidth": 480,
-        "minHeight": 420
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1100,
+        "minHeight": 700,
+        "center": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data: blob:; font-src 'self' data:"
     }
   },
   "bundle": {

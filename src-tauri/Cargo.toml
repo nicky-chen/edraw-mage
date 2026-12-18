@@ -13,6 +13,25 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+log = "0.4"
+# Rust → TS 类型契约（生成物在 src/lib/types/bindings/，由 pnpm bindings:gen 导出）
+ts-rs = { version = "12", default-features = false, features = ["serde-compat", "serde-json-impl"] }
+# 浏览器联调桥（开发与 e2e 用）
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower-http = { version = "0.6", features = ["fs"] }
+tauri-plugin-window-state = "2"
+tauri-plugin-log = "2"
+tauri-plugin-store = "2"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
+
+[dev-dependencies]
+# 命令集成测试：用 mock 运行时按真实注册表建应用，逐个命令走一遍 IPC
+tauri = { version = "2", features = ["test"] }
+# 联调桥的 HTTP 层测试：不监听端口，直接向 router 发请求
+tower = { version = "0.5", features = ["util"] }

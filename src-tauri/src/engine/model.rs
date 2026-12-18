@@ -1,0 +1,429 @@
+//! 文档模型：唯一事实源。所有类型都进 ts-rs 契约——字段改名等于同时改文件格式与 IPC 契约。
+//!
+//! 默认值取自参考软件的默认设置：填充白 `#ffffff`、线条与文字 `#191919`、
+//! 线宽 1、字体「微软雅黑」10pt、连接线终点带箭头。
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use super::geom::Point;
+
+/// 页面尺寸，单位 pt。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/PageSize.ts")]
+pub struct PageSize {
+    pub width: f64,
+    pub height: f64,
+}
+
+impl PageSize {
+    /// 新建空白文档的默认页面：A4 横向。
+    pub const A4_LANDSCAPE: Self = Self {
+        width: 842.0,
+        height: 595.0,
+    };
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/Document.ts")]
+pub struct Document {
+    pub id: String,
+    pub title: String,
+    pub pages: Vec<Page>,
+    pub active_page: usize,
+}
+
+impl Document {
+    pub fn new(title: impl Into<String>, size: PageSize) -> Self {
+        Self {
+            id: new_id(),
+            title: title.into(),
+            pages: vec![Page::new("页面-1", size)],
+            active_page: 0,
+        }
+    }
+
+    pub fn active_page(&self) -> Option<&Page> {
+        self.pages.get(self.active_page)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/Page.ts")]
+pub struct Page {
+    pub id: String,
+    pub name: String,
+    pub size: PageSize,
+    /// 按绘制顺序（后画的在上）。
+    pub elements: Vec<Element>,
+}
+
+impl Page {
+    pub fn new(name: impl Into<String>, size: PageSize) -> Self {
+        Self {
+            id: new_id(),
+            name: name.into(),
+            size,
+            elements: Vec::new(),
+        }
+    }
+}
+
+/// 所有元素变体共有的几何与状态字段。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ElementBase.ts")]
+pub struct ElementBase {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// 旋转角，单位度，绕元素中心顺时针。
+    pub rotation: f64,
+    pub locked: bool,
+    pub group_id: Option<String>,
+}
+
+impl ElementBase {
+    // 目前只有测试在造元素；引擎核心阶段的操作层（插入图形）会成为正式调用方，
+    // 到时编译器会提示摘掉这条标注。
+    #[cfg_attr(not(test), expect(dead_code, reason = "操作层接入后由插入图形调用"))]
+    pub fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
+        Self {
+            id: new_id(),
+            x,
+            y,
+            width,
+            height,
+            rotation: 0.0,
+            locked: false,
+            group_id: None,
+        }
+    }
+}
+
+/// 页面上的元素。`type` 标签取值：`shape` / `connector` / `text`。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/Element.ts")]
+pub enum Element {
+    Shape(ShapeElement),
+    Connector(ConnectorElement),
+    Text(TextElement),
+}
+
+impl Element {
+    pub fn base(&self) -> &ElementBase {
+        match self {
+            Self::Shape(e) => &e.base,
+            Self::Connector(e) => &e.base,
+            Self::Text(e) => &e.base,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ShapeKind.ts")]
+pub enum ShapeKind {
+    Rectangle,
+    RoundedRectangle,
+    Ellipse,
+    Diamond,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ShapeElement.ts")]
+pub struct ShapeElement {
+    pub base: ElementBase,
+    pub shape: ShapeKind,
+    pub style: ShapeStyle,
+    pub text: Option<TextProps>,
+}
+
+impl ShapeElement {
+    #[cfg_attr(not(test), expect(dead_code, reason = "操作层接入后由插入图形调用"))]
+    pub fn new(x: f64, y: f64, width: f64, height: f64, shape: ShapeKind) -> Self {
+        Self {
+            base: ElementBase::new(x, y, width, height),
+            shape,
+            style: ShapeStyle::default(),
+            text: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ConnectorKind.ts")]
+pub enum ConnectorKind {
+    Straight,
+    Curved,
+    Orthogonal,
+}
+
+/// 连接线的端点：要么钉在某个图形的连接点上，要么是自由坐标点。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/Endpoint.ts")]
+pub enum Endpoint {
+    Free { point: Point },
+    Port { element_id: String, port: PortRef },
+}
+
+/// 连接点引用：自动选最近边、按序号，或图形内的归一化坐标（0–1）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/PortRef.ts")]
+pub enum PortRef {
+    Auto,
+    Index { index: u32 },
+    Ratio { point: Point },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ConnectorElement.ts")]
+pub struct ConnectorElement {
+    pub base: ElementBase,
+    pub connector: ConnectorKind,
+    pub start: Endpoint,
+    pub end: Endpoint,
+    /// 用户拖出来的拐点；自动布线时为空。
+    pub waypoints: Vec<Point>,
+    pub style: LineStyle,
+    pub text: Option<TextProps>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TextElement.ts")]
+pub struct TextElement {
+    pub base: ElementBase,
+    pub text: TextProps,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TextProps.ts")]
+pub struct TextProps {
+    pub content: String,
+    pub style: TextStyle,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TextStyle.ts")]
+pub struct TextStyle {
+    pub font_family: String,
+    pub font_size: f64,
+    pub color: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub align: TextAlign,
+    pub v_align: VAlign,
+}
+
+impl Default for TextStyle {
+    fn default() -> Self {
+        Self {
+            font_family: "Microsoft YaHei".to_string(),
+            font_size: 10.0,
+            color: "#191919".to_string(),
+            bold: false,
+            italic: false,
+            underline: false,
+            align: TextAlign::Center,
+            v_align: VAlign::Middle,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/TextAlign.ts")]
+pub enum TextAlign {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/VAlign.ts")]
+pub enum VAlign {
+    Top,
+    Middle,
+    Bottom,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ShapeStyle.ts")]
+pub struct ShapeStyle {
+    pub fill: Fill,
+    pub stroke: Stroke,
+}
+
+impl Default for ShapeStyle {
+    fn default() -> Self {
+        Self {
+            fill: Fill {
+                kind: FillKind::Solid,
+                color: Some("#ffffff".to_string()),
+            },
+            stroke: Stroke {
+                color: "#191919".to_string(),
+                width: 1.0,
+                dash: DashStyle::Solid,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/Fill.ts")]
+pub struct Fill {
+    pub kind: FillKind,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/FillKind.ts")]
+pub enum FillKind {
+    None,
+    Solid,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/Stroke.ts")]
+pub struct Stroke {
+    pub color: String,
+    pub width: f64,
+    pub dash: DashStyle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/DashStyle.ts")]
+pub enum DashStyle {
+    Solid,
+    Dash,
+    Dot,
+    DashDot,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/LineStyle.ts")]
+pub struct LineStyle {
+    pub color: String,
+    pub width: f64,
+    pub dash: DashStyle,
+    pub begin_arrow: Arrowhead,
+    pub end_arrow: Arrowhead,
+}
+
+impl Default for LineStyle {
+    fn default() -> Self {
+        Self {
+            color: "#191919".to_string(),
+            width: 1.0,
+            dash: DashStyle::Solid,
+            begin_arrow: Arrowhead::None,
+            end_arrow: Arrowhead::Triangle,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/Arrowhead.ts")]
+pub enum Arrowhead {
+    None,
+    Triangle,
+    Open,
+    Stealth,
+    Diamond,
+    Circle,
+}
+
+/// 32 位十六进制 id（无连字符），短且对 SVG 的 id 选择器友好。
+pub fn new_id() -> String {
+    Uuid::new_v4().simple().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_document_has_one_default_page() {
+        let doc = Document::new("未命名", PageSize::A4_LANDSCAPE);
+        assert_eq!(doc.title, "未命名");
+        assert_eq!(doc.pages.len(), 1);
+        assert_eq!(doc.active_page, 0);
+        let page = doc.active_page().expect("active page");
+        assert_eq!(page.name, "页面-1");
+        assert_eq!(page.size, PageSize::A4_LANDSCAPE);
+        assert!(page.elements.is_empty());
+    }
+
+    #[test]
+    fn ids_are_unique_and_hex() {
+        let a = new_id();
+        let b = new_id();
+        assert_ne!(a, b);
+        assert_eq!(a.len(), 32);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn element_json_uses_snake_case_type_tags() {
+        let shape = Element::Shape(ShapeElement::new(
+            0.0,
+            0.0,
+            100.0,
+            22.0,
+            ShapeKind::Rectangle,
+        ));
+        let json = serde_json::to_value(&shape).expect("serialize");
+        assert_eq!(json["type"], "shape");
+        assert_eq!(json["base"]["width"], 100.0);
+        assert_eq!(json["style"]["fill"]["color"], "#ffffff");
+
+        let text = Element::Text(TextElement {
+            base: ElementBase::new(0.0, 0.0, 120.0, 40.0),
+            text: TextProps {
+                content: "你好".to_string(),
+                style: TextStyle::default(),
+            },
+        });
+        assert_eq!(
+            serde_json::to_value(&text).expect("serialize")["type"],
+            "text"
+        );
+    }
+
+    #[test]
+    fn element_roundtrips_through_json() {
+        let connector = Element::Connector(ConnectorElement {
+            base: ElementBase::new(10.0, 20.0, 30.0, 40.0),
+            connector: ConnectorKind::Orthogonal,
+            start: Endpoint::Port {
+                element_id: "abc".to_string(),
+                port: PortRef::Ratio {
+                    point: Point { x: 0.5, y: 1.0 },
+                },
+            },
+            end: Endpoint::Free {
+                point: Point { x: 300.0, y: 400.0 },
+            },
+            waypoints: vec![Point { x: 150.0, y: 60.0 }],
+            style: LineStyle::default(),
+            text: None,
+        });
+        let json = serde_json::to_string(&connector).expect("serialize");
+        assert!(json.contains(r#""kind":"port""#), "{json}");
+        assert!(json.contains(r#""kind":"ratio""#), "{json}");
+        let back: Element = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, connector);
+    }
+}

@@ -1,0 +1,276 @@
+//! 浏览器联调桥：让同一套前端在普通浏览器里（开发调试、Playwright e2e）也能驱动真实的 Rust 引擎。
+//!
+//! 引擎在 Rust 后端，浏览器页面里没有它；这里用 axum 提供静态 `dist/` 与
+//! `POST /ipc/:command`，请求体就是 Tauri `invoke` 的参数对象，处理函数与桌面端完全相同。
+//! 只监听 127.0.0.1，不做鉴权——仅限开发与 e2e，不是产品功能。
+
+use std::{path::PathBuf, sync::Arc};
+
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::post,
+    Json, Router,
+};
+use serde::{de::DeserializeOwned, Serialize};
+use serde_json::{json, Value};
+use tower_http::services::ServeDir;
+
+use crate::{
+    commands,
+    error::{AppError, AppResult},
+    store::{EngineState, SharedState},
+};
+
+#[cfg(test)]
+use crate::commands::COMMAND_NAMES;
+
+/// 命令处理函数：拿状态锁、解析入参、调与桌面端相同的处理函数。
+type Handler = fn(&SharedState, Value) -> AppResult<Value>;
+
+/// 与 Tauri `invoke(cmd, args)` 同一约定：`body` 是「参数名 → 值」的对象，按参数名取出真正的入参。
+/// 参数名必须与 `#[tauri::command]` 函数的形参名一致；没有入参的命令传空串。
+fn bridge<Req: DeserializeOwned, Res: Serialize>(
+    state: &SharedState,
+    body: Value,
+    arg: &str,
+    handle: fn(&mut EngineState, Req) -> AppResult<Res>,
+) -> AppResult<Value> {
+    let raw = if arg.is_empty() {
+        Value::Null
+    } else {
+        body.get(arg).cloned().unwrap_or(Value::Null)
+    };
+    let req = serde_json::from_value(raw)
+        .map_err(|err| AppError::InvalidInput(format!("参数 {arg} 缺失或格式不正确: {err}")))?;
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    let res = handle(&mut guard, req)?;
+    Ok(serde_json::to_value(res)?)
+}
+
+/// 路由表：命令名 → 处理函数。必须覆盖 `COMMAND_NAMES` 的每一项（有测试断言）。
+pub fn routes() -> &'static [(&'static str, Handler)] {
+    &[
+        ("app_info", |_state, _body| {
+            let res = commands::handle_app_info()?;
+            serde_json::to_value(res).map_err(AppError::from)
+        }),
+        ("doc_new", |state, body| {
+            bridge(state, body, "req", commands::doc::handle_doc_new)
+        }),
+        ("scene_get", |state, body| {
+            bridge(state, body, "", |state, (): ()| {
+                commands::doc::handle_scene_get(state)
+            })
+        }),
+    ]
+}
+
+/// 同步分发：桌面端不走这里，测试与 axum handler 共用。
+pub fn call(state: &SharedState, command: &str, body: Value) -> AppResult<Value> {
+    let (_, handler) = routes()
+        .iter()
+        .find(|(name, _)| *name == command)
+        .ok_or_else(|| AppError::NotFound(format!("未知命令: {command}")))?;
+    handler(state, body)
+}
+
+/// 默认监听地址：127.0.0.1:20168。
+pub const DEFAULT_WEBUI_PORT: u16 = 20168;
+
+/// 前端构建产物目录：仓库根的 `dist/`。
+pub fn dist_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("dist")
+        .canonicalize()
+        .unwrap_or_else(|_| PathBuf::from("dist"))
+}
+
+/// 只有 IPC 路由的 router（不含静态文件），`serve` 与 HTTP 层测试共用。
+fn ipc_router(state: Arc<SharedState>) -> Router {
+    Router::new()
+        .route("/ipc/{command}", post(ipc))
+        .with_state(state)
+}
+
+/// 启动联调桥（阻塞直到进程结束）：`edraw-mage --webui [port]`。
+pub async fn serve(state: Arc<SharedState>, dist_dir: PathBuf, port: u16) -> std::io::Result<()> {
+    let app = ipc_router(state)
+        .fallback_service(ServeDir::new(dist_dir).append_index_html_on_directories(true));
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    axum::serve(listener, app).await
+}
+
+async fn ipc(
+    Path(command): Path<String>,
+    State(state): State<Arc<SharedState>>,
+    // 无请求体（如 scene_get）时为 None；有则必须是合法 JSON。
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, AppError> {
+    let body = body.map(|Json(body)| body).unwrap_or_else(|| json!({}));
+    // 引擎是同步代码且可能较重（布线、排版），放到阻塞线程池，避免卡住异步调度。
+    tokio::task::spawn_blocking(move || call(&state, &command, body))
+        .await
+        .map_err(|_| AppError::StateLock)?
+        .map(Json)
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let body = json!({ "code": self.code(), "message": self.to_string() });
+        let status = match self {
+            Self::NotFound(_) | Self::InvalidInput(_) => StatusCode::BAD_REQUEST,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        (status, Json(body)).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fresh() -> SharedState {
+        std::sync::Mutex::new(EngineState::default())
+    }
+
+    #[test]
+    fn bridge_routes_match_command_names() {
+        let route_names: std::collections::BTreeSet<&str> =
+            routes().iter().map(|(name, _)| *name).collect();
+        let command_names: std::collections::BTreeSet<&str> =
+            COMMAND_NAMES.iter().copied().collect();
+        assert_eq!(
+            route_names, command_names,
+            "联调桥路由表与 Tauri 命令列表不一致"
+        );
+    }
+
+    #[test]
+    fn unknown_command_is_rejected() {
+        let state = fresh();
+        let err = call(&state, "nope", json!({})).expect_err("unknown");
+        assert_eq!(err.code(), "not_found");
+    }
+
+    #[test]
+    fn scene_without_document_is_a_not_found_error() {
+        let state = fresh();
+        let err = call(&state, "scene_get", json!({})).expect_err("no doc");
+        assert_eq!(err.code(), "not_found");
+    }
+
+    #[test]
+    fn doc_new_then_scene_get_round_trips_through_json() {
+        let state = fresh();
+        let summary = call(
+            &state,
+            "doc_new",
+            json!({ "req": { "template": "blank", "title": "联调桥文档" } }),
+        )
+        .expect("doc_new");
+        assert_eq!(summary["title"], "联调桥文档");
+        assert_eq!(summary["page_count"], 1);
+
+        let scene = call(&state, "scene_get", json!({})).expect("scene_get");
+        assert_eq!(scene["page"]["name"], "页面-1");
+        assert_eq!(scene["page"]["width"], 842.0);
+        assert_eq!(scene["items"], json!([]));
+    }
+
+    #[test]
+    fn app_info_reports_version_over_bridge() {
+        let state = fresh();
+        let info = call(&state, "app_info", json!({})).expect("app_info");
+        assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn app_error_serializes_code_and_message() {
+        let err = AppError::InvalidInput("坏参数".to_string());
+        let v = serde_json::to_value(&err).expect("serialize");
+        assert_eq!(v["code"], "invalid_input");
+        assert_eq!(v["message"], "无效输入: 坏参数");
+    }
+
+    #[test]
+    fn missing_named_argument_is_an_input_error_and_leaves_state_untouched() {
+        // 与 Tauri 一致：入参必须挂在形参名 `req` 下；整个对象当入参不会被悄悄接受。
+        let state = fresh();
+        let err = call(&state, "doc_new", json!({ "title": "放错位置" })).expect_err("missing req");
+        assert_eq!(err.code(), "invalid_input");
+        assert!(state.lock().unwrap().doc.is_none());
+    }
+
+    fn app() -> Router {
+        ipc_router(Arc::new(fresh()))
+    }
+
+    /// 对真实 axum 路由发一次 HTTP 请求（不监听端口），返回状态码与 JSON 体。
+    /// 路由由调用方持有，多次请求之间共享同一份引擎状态。
+    async fn http(app: &Router, method: &str, uri: &str, body: &str) -> (StatusCode, Value) {
+        use tower::ServiceExt;
+
+        let response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, json)
+    }
+
+    #[tokio::test]
+    async fn http_round_trip_matches_desktop_ipc_shapes() {
+        let app = app();
+        let (status, summary) = http(
+            &app,
+            "POST",
+            "/ipc/doc_new",
+            r#"{ "req": { "template": "blank", "title": "联调桥文档" } }"#,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(summary["title"], "联调桥文档");
+
+        let (status, scene) = http(&app, "POST", "/ipc/scene_get", "{}").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(scene["page"]["name"], "页面-1");
+        assert_eq!(scene["items"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn http_errors_are_400_with_code_and_message() {
+        let app = app();
+        let (status, err) = http(&app, "POST", "/ipc/scene_get", "{}").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(err["code"], "not_found");
+
+        let (status, err) = http(&app, "POST", "/ipc/nope", "{}").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(err["code"], "not_found");
+    }
+
+    #[tokio::test]
+    async fn http_rejects_malformed_json_and_wrong_method() {
+        let app = app();
+        let (status, _) = http(&app, "POST", "/ipc/doc_new", "{ not json").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, _) = http(&app, "GET", "/ipc/app_info", "").await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    }
+}

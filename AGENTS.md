@@ -1,0 +1,84 @@
+# edraw-mage · 项目约定
+
+桌面图示编辑器：**Tauri 2 + Rust（引擎）+ React（视图）**，pnpm + Cargo workspace。界面与交互对标参考软件，基准材料在本地 `design/ref/`。
+任何改动动手前先读本文；设计层契约另见 `DESIGN.md`。
+
+## 架构边界（必须遵守）
+
+- **Rust 是大脑**：`src-tauri/src/engine/` 是纯 Rust 模块（不依赖 tauri），承载文档与页面模型、历史、几何、连接点、布线、吸附、文本排版、符号几何、主题、渲染列表、草稿读写。几何、排版、布线、吸附、选择结果只在 Rust 计算。
+- **React 是视图**：`src/` 只做三件事——按渲染项设置 DOM 属性；靠 DOM 识别点中了哪个元素或手柄（节点带 id，不做几何运算）；手势期间给元素组打 `translate` 做即时预览。
+- **命令处理函数只依赖引擎状态**（`store.rs` 的 `EngineState`），不碰 `AppHandle`。桌面 IPC 与浏览器联调桥（`ipc_bridge/`）共用同一处理函数；新增命令必须同时注册到 Tauri 的 `generate_handler!` 与 `ipc_bridge` 路由表，`cargo test` 里有注册断言防漏。
+- **类型契约用 ts-rs**：命令入参与返回类型标 `#[derive(ts_rs::TS)]` + `#[ts(export, export_to = "../../src/lib/types/bindings/<Name>.ts")]`（路径相对 `src-tauri/src/`）。改了类型跑 `pnpm bindings:gen` 并提交生成物（`pnpm verify` 校验生成物与 Rust 定义一一对应且已提交）。前端从 `@/lib/types/bindings/<Name>` 导入，禁止手写镜像类型。
+- **新增命令四处一起改**：`commands/` 里写 `handle_*` 处理函数与 `#[tauri::command]` 薄封装；`lib.rs` 的 `generate_handler!`；`ipc_bridge::routes`（参数名与命令形参名一致）；`src/lib/ipc.ts` 加带类型的包装函数。`COMMAND_NAMES` 同步，测试会按真实注册表把每个命令经 IPC 调一遍。
+- **视口（缩放 / 平移）是前端状态**，随手势事件带给 Rust。
+- Node 脚本（`scripts/`）是开发工具链，不算引擎逻辑。
+
+## 目录
+
+```
+src-tauri/src/
+  engine/     纯 Rust 引擎：model geom shapes render dto（后续：ops history ports routing text snap stencil theme io）
+  commands/   Tauri 命令（薄封装）：doc_*，现有 app_info
+  ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
+  error.rs store.rs bindings_export.rs
+src/
+  lib/ipc.ts            唯一的后端调用入口：桌面走 Tauri invoke，浏览器走联调桥
+  lib/types/bindings/   ts-rs 生成物（不要手改）
+  app-shell/ start/ ribbon/ library/ panels/ editor/
+  components/ui/        shadcn 风格基座组件
+  i18n/                 zh-CN.json 为文案单一真源
+design/ref/             参考软件的截图、界面树、提取产物（仅本地，已 gitignore）
+```
+
+## 浏览器联调桥
+
+`pnpm dev:webui`（先构建前端，再以 `--webui` 启动后端）在 `http://127.0.0.1:20168` 同时提供页面与 `POST /ipc/:command`，处理函数与桌面端相同。用途是 Playwright e2e 与不装桌面壳的调试；只监听本机，不是产品功能。
+
+## 开发验证规范（dev-verify，强制）
+
+- **改了就要测**：任何功能开发 / bug 修复 / 重构，完成后必须跑对应定向验证；仅编译通过不算完成自测。
+- **修 bug 必须带针对性回归测试**（不可单测的除外，需说明原因）。
+- 验证结果必须真实跑过并在回复中报告，不允许只陈述「应该没问题」。
+
+### 定向验证表
+
+| 改动范围 | 必跑命令 |
+|---|---|
+| Rust（`src-tauri/src/**`） | `cargo check` + `cargo test --lib <相关模块>`，为新逻辑补测试 |
+| Rust 类型契约（带 `#[ts(export)]`） | `pnpm bindings:gen` 并提交生成物 |
+| 前端（`src/**` 的 ts/tsx） | `pnpm typecheck` |
+| 前端有测试覆盖的模块 | `pnpm test:unit`（或 `vitest run <文件>` 定向） |
+| 样式 / 令牌 | `pnpm lint` + `pnpm test:unit`（设计契约回归锁） |
+
+### 阶段收尾与提交前
+
+- `pnpm verify` 一键全量：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --lib`、`pnpm typecheck`、`pnpm lint`、`pnpm test:unit`、绑定新鲜度。全绿才能提交。
+- 提交说明用中文，形如 `feat: …` / `fix: …` / `chore: …`；推送走 HTTPS（本机 SSH 对 GitHub 被拒）。
+
+## 素材与版权
+
+- 不把参考软件的符号 / 模板 / 图标 / 字体文件带进产品；`design/ref/` 仅作本地参考，不进仓库。
+- 代码、注释、文案、文档、脚本与提交说明里都不写参考软件的具体名称，统一称「参考软件」；脚本用参数接收它的安装路径，不写死在代码里。
+- 自绘符号 + 自有配色为主；可转换 drawio 开源符号库（Apache-2.0，不得用于 Atlassian 生态产品）。
+
+## 界面与文案
+
+- 颜色、圆角、间距只走 `src/styles/index.css` 的 CSS 变量与 `tailwind.config.cjs` 映射，禁止任意值色值与任意值尺寸按钮。
+- 按钮只用 `Button` 的四个 size 档位（default / sm / lg / icon）。
+- 文案走 i18n（`src/i18n/zh-CN.json`），禁止在组件里硬编码中文；新文案先入表再用 `t()`。
+
+<!-- gromang:project-memory:start -->
+## gromang 项目记忆纪律
+
+本项目检测到以下代码知识索引，按需取用（详细规则见各工具自己的块/技能）：
+-（本机未检测到任何索引工具——本块由 gromang 记忆体系维护）
+- 跨会话经验（偏好/约定）优先 memory_recall/memory_store（gromang 全局记忆）
+
+### 本项目已沉淀记忆（最近 5 条，全量用 memory_recall 带 project 查）
+- edraw-mage 最终选型（2026-12-18 计划 v4 已获用户批准，取代此前『画布引擎走纯自研 TypeScript』的记录）：Rust 为主技术栈、做法对齐 gromang——引擎（文档/页面模型、历史、几何、连接点、布线、吸…
+- 参照项目 gromang 的技术栈与工程约定要点（2026-12-18 核对源码）：Tauri 2.8 单 crate（src-tauri，lib+bin，edition 2021，rust-toolchain.toml 固定 1.95 含…
+- edraw-mage 仓库级 git 作者已按用户要求设为 nicky-chen <cx52018761@hotmail.com>（全局配置仍是 清水 <chenxing@cai-inc.com>，只改了仓库级；SSH 对 GitHub 仍…
+- /Users/chenxing/Documents/work/edraw 四个参考仓库的关键事实：drawio 本机仓库含完整可读的 mxGraph 核心 src/main/webapp/mxgraph/src（115 文件，另有单文件 m…
+
+（受管块：gromang 自动维护，手改会被覆盖）
+<!-- gromang:project-memory:end -->

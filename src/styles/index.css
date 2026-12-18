@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * 设计令牌：取色自参考软件的运行截图（design/ref/screens/）与其主题色配置。
+ * 变量值用 HSL 三元组，供 tailwind.config.cjs 以 hsl(var(--x)) 引用并支持透明度修饰符。
+ * 改令牌前先读 DESIGN.md。
+ */
+@layer base {
+  :root {
+    --background: 0 0% 100%; /* 功能区、面板 */
+    --foreground: 0 0% 10%; /* 主文字 #191919 */
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 10%;
+    --primary: 210 100% 50%; /* 品牌蓝 #017fff */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 222 37% 96%; /* 窗口框架色 #f2f4f9：标题栏 / 快捷栏 / 状态栏 */
+    --secondary-foreground: 0 0% 10%;
+    --muted: 0 0% 97%; /* #f9f9f9 */
+    --muted-foreground: 221 15% 37%; /* 次级文字 #515a6e */
+    --accent: 210 100% 93%; /* 选中底色 #d9ecff */
+    --accent-foreground: 211 100% 40%;
+    --destructive: 0 85% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 0 0% 88%; /* #e1e1e1 */
+    --input: 0 0% 88%;
+    --ring: 210 100% 50%;
+    --radius: 0.25rem;
+
+    /* 编辑器画布 */
+    --canvas-workspace: 250 18% 93%; /* 页面外的工作区 #ecebf1 */
+    --canvas-paper: 0 0% 100%; /* 页面 #ffffff */
+    --canvas-grid: 0 0% 86%; /* 网格 #dcdcdc */
+    --canvas-selection: 212 100% 50%; /* 选中框与手柄 */
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    overflow: hidden;
+  }
+
+  /* 桌面应用：界面文字默认不可选，输入框除外 */
+  button,
+  [role="tab"],
+  [role="menuitem"],
+  label {
+    user-select: none;
+  }
+
+  /* Tailwind v3 按钮默认 cursor:default：统一交互光标 */
+  button:not(:disabled),
+  [role="button"]:not(:disabled),
+  [role="tab"]:not([aria-disabled="true"]),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+}
