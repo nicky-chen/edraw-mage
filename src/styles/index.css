@@ -9,7 +9,7 @@
  */
 @layer base {
   :root {
-    --background: 0 0% 100%; /* 功能区、面板 */
+    --background: 0 0% 100%; /* 功能区、左栏、符号库、右侧面板、首页内容区 */
     --foreground: 0 0% 10%; /* 主文字 #191919 */
     --card: 0 0% 100%;
     --card-foreground: 0 0% 10%;
@@ -17,10 +17,13 @@
     --popover-foreground: 0 0% 10%;
     --primary: 210 100% 50%; /* 品牌蓝 #017fff */
     --primary-foreground: 0 0% 100%;
-    --secondary: 222 37% 96%; /* 窗口框架色 #f2f4f9：标题栏 / 快捷栏 / 状态栏 */
+    --secondary: 222 37% 96%; /* 框架色 #f2f4f9：快捷访问栏 / 状态栏 / 首页边栏 */
     --secondary-foreground: 0 0% 10%;
+    --chrome-title: 216 9% 88%; /* 标题栏 #e0e2e5，比框架色略深 */
     --muted: 0 0% 97%; /* #f9f9f9 */
     --muted-foreground: 221 15% 37%; /* 次级文字 #515a6e */
+    --tertiary: 0 0% 56%; /* 弱文字 #8f8f8f：功能区组名、标尺数字 */
+    --disabled: 0 0% 73%; /* 不可用状态的图标与文字 */
     --accent: 210 100% 93%; /* 选中底色 #d9ecff */
     --accent-foreground: 211 100% 40%;
     --destructive: 0 85% 55%;
@@ -29,6 +32,24 @@
     --input: 0 0% 88%;
     --ring: 210 100% 50%;
     --radius: 0.25rem;
+    --scrollbar-thumb: 0 0% 82%; /* 滚动条滑块 #d2d2d2 */
+
+    /* 首页横幅渐变：#4bc0fc → #3aa0fe → #4186ff */
+    --hero-from: 200 97% 64%;
+    --hero-mid: 209 99% 61%;
+    --hero-to: 218 100% 63%;
+
+    /* 自绘 SVG 图标专用色（见 src/components/icons） */
+    --icon-blue: 214 92% 57%;
+    --icon-blue-light: 215 100% 91%;
+    --icon-ink: 217 16% 29%;
+    --icon-yellow: 43 92% 62%;
+    --icon-orange: 29 88% 56%;
+    --icon-gray: 215 13% 74%;
+    --icon-green: 150 55% 45%;
+    --icon-teal: 178 60% 42%;
+    --icon-purple: 258 55% 60%;
+    --icon-red: 4 78% 56%;
 
     /* 编辑器画布 */
     --canvas-workspace: 250 18% 93%; /* 页面外的工作区 #ecebf1 */
@@ -46,6 +67,24 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
     overflow: hidden;
+    font-size: 12px; /* 界面默认字号：功能区、面板、状态栏都是 12 */
+  }
+
+  /* 桌面应用的滚动条：细、浅灰滑块、无箭头 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--scrollbar-thumb)) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--scrollbar-thumb));
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
   }
 
   /* 桌面应用：界面文字默认不可选，输入框除外 */

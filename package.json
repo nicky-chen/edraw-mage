@@ -18,6 +18,7 @@
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\"",
     "bindings:gen": "cargo test --lib export_bindings",
     "ref:extract": "node scripts/ref/extract-reference.mjs",
+    "i18n:sync": "node scripts/i18n-sync.mjs",
     "verify": "node scripts/verify.mjs",
     "tauri": "tauri"
   },

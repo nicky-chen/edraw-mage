@@ -1,0 +1,289 @@
+import type { ReactNode } from "react";
+
+/**
+ * 自绘双色图标：24×24 网格、1.8 描边，与线性图标同一套视觉规格。
+ * 只用 icon-* 令牌色；蓝色 + 浅蓝填充表达「绘图工具」，个别带黄色点缀。
+ * 每个图标是一个返回 SVG 子节点的函数，由 Icon 组件包进 <svg viewBox="0 0 24 24">。
+ */
+
+export type IconDraw = () => ReactNode;
+
+const BOX = "stroke-icon-blue";
+const INK = "stroke-icon-ink";
+
+function rect(x: number, y: number, w: number, h: number, cls: string, rx = 1.5) {
+  return <rect x={x} y={y} width={w} height={h} rx={rx} className={cls} />;
+}
+
+function dot(cx: number, cy: number, r: number, cls = "fill-icon-blue") {
+  return <circle cx={cx} cy={cy} r={r} className={cls} />;
+}
+
+export const customIcons = {
+  /** 选择工具：光标 + 右上角小十字。 */
+  select: () => (
+    <>
+      <path
+        d="M5 3.5 17 13l-5 .8 2.9 5.6-2.7 1.4-2.9-5.7L5 18.5Z"
+        className="fill-icon-blue-light stroke-icon-blue"
+      />
+      <path d="M17.5 3.5v3M16 5h3" className="stroke-icon-yellow" />
+    </>
+  ),
+  /** 形状工具：方形与圆形交叠。 */
+  shapes: () => (
+    <>
+      {rect(3.5, 4, 10.5, 10.5, `fill-icon-blue-light ${BOX}`)}
+      <circle cx="16" cy="15.5" r="4.8" className={`fill-white ${BOX}`} />
+    </>
+  ),
+  /** 文本工具：T 字。 */
+  textTool: () => <path d="M5 6.5v-2h14v2M12 4.5V20M9 20h6" className={INK} />,
+  /** 连接线：折线两端带连接点。 */
+  connector: () => (
+    <>
+      <path d="M5 18.5h6.5v-11H19" className={INK} />
+      {dot(5, 18.5, 1.8)}
+      {dot(19, 7.5, 1.8)}
+      {dot(11.5, 7.5, 1.5, "fill-icon-yellow")}
+    </>
+  ),
+  /** 填充：油漆桶 + 颜料滴。 */
+  fill: () => (
+    <>
+      <path
+        d="m12.5 5 6.5 6.5-7.2 7.2a2 2 0 0 1-2.8 0l-4.2-4.2a2 2 0 0 1 0-2.8Z"
+        className={`fill-icon-blue-light ${BOX}`}
+      />
+      <path d="m9.5 8 3-3" className={BOX} />
+      <path
+        d="M19.8 14.2s2 2.4 2 3.8a2 2 0 0 1-4 0c0-1.4 2-3.8 2-3.8Z"
+        className="fill-icon-yellow"
+      />
+    </>
+  ),
+  /** 线条：钢笔尖。 */
+  line: () => (
+    <>
+      <path
+        d="m5 19 1.2-4.2L16.6 4.4a1.5 1.5 0 0 1 2.1 0l.9.9a1.5 1.5 0 0 1 0 2.1L9.2 17.8Z"
+        className={`fill-icon-blue-light ${BOX}`}
+      />
+      <path d="m6.2 14.8 3 3" className={BOX} />
+    </>
+  ),
+  /** 阴影：带投影的方块。 */
+  shadow: () => (
+    <>
+      {rect(9, 9, 10.5, 10.5, "fill-icon-gray")}
+      {rect(4.5, 4.5, 10.5, 10.5, `fill-white ${BOX}`)}
+    </>
+  ),
+  /** 位置：十字定位 + 方块。 */
+  position: () => (
+    <>
+      <path d="M12 2.5v19M2.5 12h19" className={BOX} />
+      {rect(7.5, 7.5, 9, 9, `fill-icon-blue-light ${BOX}`)}
+    </>
+  ),
+  /** 组合：两个相连的方块。 */
+  group: () => (
+    <>
+      {rect(3.5, 3.5, 12, 9, `fill-white ${BOX}`)}
+      {rect(8.5, 11.5, 12, 9, `fill-icon-blue-light ${BOX}`)}
+    </>
+  ),
+  /** 翻转：以虚线为轴的镜像三角。 */
+  flip: () => (
+    <>
+      <path d="M12 3v18" className="stroke-icon-gray" strokeDasharray="2 2" />
+      <path d="M9.5 6 4 12l5.5 6Z" className={`fill-icon-blue-light ${BOX}`} />
+      <path d="M14.5 6 20 12l-5.5 6Z" className={`fill-white ${BOX}`} />
+    </>
+  ),
+  /** 对齐：左对齐线 + 两段长短条。 */
+  align: () => (
+    <>
+      <path d="M4 3.5v17" className={BOX} />
+      {rect(7, 6, 13, 4, `fill-icon-blue-light ${BOX}`)}
+      {rect(7, 14, 8, 4, `fill-icon-blue-light ${BOX}`)}
+    </>
+  ),
+  /** 大小：方块 + 对角箭头。 */
+  size: () => (
+    <>
+      {rect(7, 7, 10, 10, `fill-icon-blue-light ${BOX}`)}
+      <path d="M4 9V4h5M20 15v5h-5" className={INK} />
+    </>
+  ),
+  lock: () => (
+    <>
+      {rect(5, 10.5, 14, 9.5, `fill-icon-blue-light ${BOX}`, 2)}
+      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" className={BOX} />
+    </>
+  ),
+  rotate: () => (
+    <>
+      <path d="M19 12a7 7 0 1 1-2-4.9" className={BOX} />
+      <path d="M17.5 3v4.5H13" className={BOX} />
+      {rect(9.5, 9.5, 5, 5, "fill-icon-yellow", 1)}
+    </>
+  ),
+  /** 替换形状：方换圆 + 交换箭头。 */
+  replaceShape: () => (
+    <>
+      {rect(3.5, 3.5, 8, 8, `fill-white ${BOX}`)}
+      <circle cx="16.5" cy="16.5" r="4.2" className={`fill-icon-blue-light ${BOX}`} />
+      <path d="M13.5 6.5H20M17.8 4l2.5 2.5-2.5 2.5" className={BOX} />
+      <path d="M10.5 17.5H4M6.2 20 3.7 17.5 6.2 15" className={BOX} />
+    </>
+  ),
+  /** 右侧图标条的「样式」：叠层菱形。 */
+  stylePanel: () => (
+    <>
+      <path d="m12 4 8 4.5-8 4.5-8-4.5Z" className={`fill-icon-blue-light ${BOX}`} />
+      <path d="m4 13 8 4.5 8-4.5" className={BOX} />
+    </>
+  ),
+  /** 文档标签上的小图标。 */
+  doc: () => (
+    <>
+      <path d="M6.5 3h7.5l4 4v14h-11.5Z" className={`fill-icon-blue-light ${BOX}`} />
+      <path d="M9 11h6M9 14.5h6M9 18h4" className={BOX} />
+    </>
+  ),
+  /** 分组右下角的对话框启动器：带箭头的小框。 */
+  launcher: () => (
+    <path d="M13 5h6v6M19 5l-8 8M18 14v5H5V6h5" className="stroke-icon-gray" />
+  ),
+  /** 状态栏「页面」：两页纸。 */
+  pages: () => (
+    <>
+      <path d="M7 4h8l3 3v13H7Z" className={`fill-white ${INK}`} />
+      <path d="M4.5 7.5v13h9" className={INK} />
+    </>
+  ),
+
+  // ---- 首页分类图标（白色圆底上的蓝色图形） ----
+  catFeatured: () => (
+    <path
+      d="M12 3.5 14.3 9l5.7.6-4.3 3.9 1.2 5.6L12 16l-4.9 3.1 1.2-5.6L4 9.6 9.7 9Z"
+      className="fill-icon-blue"
+    />
+  ),
+  catFlowchart: () => (
+    <>
+      {rect(3, 9, 6, 6, "fill-icon-blue", 1)}
+      {rect(15, 3, 6, 6, `fill-icon-blue-light ${BOX}`, 1)}
+      {rect(15, 15, 6, 6, `fill-icon-blue-light ${BOX}`, 1)}
+      <path d="M9 12h3M12 6v12M12 6h3M12 18h3" className={BOX} />
+    </>
+  ),
+  catMindmap: () => (
+    <>
+      <path d="M12 12 5 5.5M12 12l7-6.5M12 12 5 18.5M12 12l7 6.5M12 12V3.5" className={BOX} />
+      {dot(12, 12, 3)}
+      {dot(5, 5.5, 2.2, "fill-icon-blue-light")}
+      {dot(19, 5.5, 2.2, "fill-icon-blue-light")}
+      {dot(5, 18.5, 2.2, "fill-icon-blue-light")}
+      {dot(19, 18.5, 2.2, "fill-icon-blue-light")}
+      {dot(12, 3.5, 2.2, "fill-icon-yellow")}
+    </>
+  ),
+  catOrg: () => (
+    <>
+      {rect(9.5, 3.5, 5, 4, "fill-icon-blue", 1)}
+      <path d="M12 7.5v4M5 15v-3.5h14V15" className={BOX} />
+      {rect(2.5, 15, 5, 4, `fill-icon-blue-light ${BOX}`, 1)}
+      {rect(9.5, 15, 5, 4, `fill-icon-blue-light ${BOX}`, 1)}
+      {rect(16.5, 15, 5, 4, `fill-icon-blue-light ${BOX}`, 1)}
+    </>
+  ),
+  catNetwork: () => (
+    <>
+      <path d="M5 5l14 4M5 5l3 14M19 9l-11 10M5 5l3 14M19 9l-14-4M8 19l11-10M5 5l3 14" className={BOX} />
+      {dot(5, 5, 2.2)}
+      {dot(19, 9, 2.2, "fill-icon-blue-light")}
+      {dot(8, 19, 2.2, "fill-icon-blue-light")}
+      {dot(13, 12.5, 2, "fill-icon-yellow")}
+    </>
+  ),
+  catFloorplan: () => (
+    <>
+      <path d="M3.5 11 12 4l8.5 7v8.5h-17Z" className={`fill-icon-blue-light ${BOX}`} />
+      <path d="M9.5 19.5v-6h5v6" className={BOX} />
+    </>
+  ),
+  catArchitecture: () => (
+    <>
+      {rect(3, 13, 7, 7, `fill-icon-blue-light ${BOX}`)}
+      {rect(14, 13, 7, 7, `fill-icon-blue-light ${BOX}`)}
+      {rect(8.5, 4, 7, 7, "fill-icon-blue")}
+    </>
+  ),
+  catCommon: () => (
+    <>
+      {rect(4, 4, 7, 7, "fill-icon-blue")}
+      {rect(13, 4, 7, 7, `fill-icon-blue-light ${BOX}`)}
+      {rect(4, 13, 7, 7, `fill-icon-blue-light ${BOX}`)}
+      {rect(13, 13, 7, 7, "fill-icon-blue")}
+    </>
+  ),
+  catChart: () => (
+    <>
+      {rect(4, 12, 4, 8, "fill-icon-blue-light")}
+      {rect(10, 6, 4, 14, "fill-icon-blue")}
+      {rect(16, 10, 4, 10, "fill-icon-yellow")}
+    </>
+  ),
+  catMore: () => (
+    <>
+      {rect(4, 4, 7, 7, `fill-white ${BOX}`)}
+      {rect(13, 4, 7, 7, `fill-white ${BOX}`)}
+      {rect(4, 13, 7, 7, `fill-white ${BOX}`)}
+      {rect(13, 13, 7, 7, `fill-white ${BOX}`)}
+    </>
+  ),
+
+  // ---- 布尔操作：用两个圆的交叠表达结果 ----
+  boolUnion: () => (
+    <>
+      <circle cx="9.5" cy="12" r="5.5" className={`fill-icon-blue-light ${BOX}`} />
+      <circle cx="14.5" cy="12" r="5.5" className={`fill-icon-blue-light ${BOX}`} />
+    </>
+  ),
+  boolCombine: () => (
+    <>
+      <circle cx="9.5" cy="12" r="5.5" className={`fill-icon-blue-light ${BOX}`} />
+      {rect(13, 6.5, 8, 11, `fill-icon-blue-light ${BOX}`)}
+    </>
+  ),
+  boolIntersect: () => (
+    <>
+      <circle cx="9.5" cy="12" r="5.5" className={`fill-white ${BOX}`} />
+      <circle cx="14.5" cy="12" r="5.5" className={`fill-white ${BOX}`} />
+      <path d="M12 7.2a5.5 5.5 0 0 1 0 9.6 5.5 5.5 0 0 1 0-9.6Z" className="fill-icon-blue" />
+    </>
+  ),
+  boolSubtract: () => (
+    <>
+      <circle cx="10" cy="12" r="6" className={`fill-icon-blue-light ${BOX}`} />
+      <circle cx="15.5" cy="12" r="5" className="fill-white" />
+    </>
+  ),
+  boolSplit: () => (
+    <>
+      <path d="M12 3v18" className="stroke-icon-gray" strokeDasharray="2 2" />
+      <circle cx="7" cy="12" r="4.2" className={`fill-icon-blue-light ${BOX}`} />
+      <circle cx="17" cy="12" r="4.2" className={`fill-icon-blue-light ${BOX}`} />
+    </>
+  ),
+  boolClip: () => (
+    <>
+      {rect(4, 4, 16, 16, `fill-icon-blue-light ${BOX}`, 2)}
+      <circle cx="15" cy="15" r="4.5" className="fill-white" />
+    </>
+  ),
+} satisfies Record<string, IconDraw>;
+
+export type CustomIconName = keyof typeof customIcons;

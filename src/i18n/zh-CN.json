@@ -1,8 +1,0 @@
-{
-  "app": {
-    "name": "edraw-mage",
-    "connecting": "正在连接本地引擎…",
-    "failed": "无法读取客户端信息",
-    "version": "v{{version}} · {{os}} / {{arch}}"
-  }
-}

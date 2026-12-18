@@ -1,35 +1,53 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
-import { getAppInfo } from "@/lib/ipc";
-import mark from "./mark.svg";
 
-// 占位首页：阶段 1 会替换为「首页 / 编辑器」外壳路由。
+import { SettingsDialog } from "@/app-shell/SettingsDialog";
+import { TitleBar } from "@/app-shell/TitleBar";
+import { useAppVersionTip } from "@/app-shell/useAppVersionTip";
+import { EditorView } from "@/editor/EditorView";
+import { StartPage } from "@/start/StartPage";
+
+type View = "start" | "editor";
+
+/**
+ * 应用外壳：标题栏常驻，下方在「首页」与「编辑器」之间切换。
+ * 文档打开后一直保留（返回首页不关闭），直到点文档标签上的关闭。
+ */
 export default function App() {
   const { t } = useTranslation();
-  const [status, setStatus] = useState<string | null>(null);
+  const [docOpen, setDocOpen] = useState(false);
+  const [view, setView] = useState<View>("start");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const versionTip = useAppVersionTip();
 
-  useEffect(() => {
-    getAppInfo()
-      .then((info) => {
-        setStatus(t("app.version", { version: info.version, os: info.os, arch: info.arch }));
-      })
-      .catch((error) => {
-        console.error(error);
-        setStatus(t("app.failed"));
-      });
-  }, [t]);
+  const openDoc = useCallback(() => {
+    setDocOpen(true);
+    setView("editor");
+  }, []);
+  const closeDoc = useCallback(() => {
+    setDocOpen(false);
+    setView("start");
+  }, []);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   return (
-    <main className="grid h-full place-content-center justify-items-center bg-secondary">
-      <img src={mark} width={88} height={88} alt="" />
-      <h1 className="mt-4 text-2xl font-semibold">{t("app.name")}</h1>
-      <p role="status" className="mt-2 min-h-6 text-sm text-muted-foreground">
-        {status ?? t("app.connecting")}
-      </p>
-      <Button className="mt-4" variant="outline">
-        {t("app.name")}
-      </Button>
-    </main>
+    <div className="relative flex h-full flex-col overflow-hidden bg-background">
+      <TitleBar
+        editorActive={view === "editor"}
+        docOpen={docOpen}
+        docTitle={t("doc.untitled")}
+        onShowDoc={() => setView("editor")}
+        onCloseDoc={closeDoc}
+        onNewDoc={openDoc}
+        versionTip={versionTip}
+      />
+      {docOpen && view === "editor" ? (
+        <EditorView onBack={() => setView("start")} onOpenSettings={openSettings} />
+      ) : (
+        <StartPage onNew={openDoc} onOpenSettings={openSettings} />
+      )}
+      <SettingsDialog open={settingsOpen} onClose={closeSettings} />
+    </div>
   );
 }
