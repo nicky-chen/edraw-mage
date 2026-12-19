@@ -7,7 +7,8 @@ use ts_rs::TS;
 use super::geom::handles::{Handle, SelectionGeometry};
 use super::geom::{Bounds, Point};
 use super::model::{
-    Arrowhead, ConnectorKind, DashStyle, Endpoint, Fill, ShapeKind, TextAlign, VAlign,
+    Arrowhead, ConnectorKind, DashStyle, Endpoint, Fill, ListStyle, Shadow, ShapeKind, TextAlign,
+    VAlign,
 };
 use super::ops::{Alignment, DistributeAxis, Reorder};
 use super::render::RenderItem;
@@ -42,6 +43,8 @@ pub struct PageSummary {
     pub index: u32,
     pub width: f64,
     pub height: f64,
+    /// 背景色（十六进制）；`None` 是纸面白。
+    pub background: Option<String>,
 }
 
 /// 场景快照 = 命令的统一返回值：每个编辑命令都返回它，前端照着画即可。
@@ -239,6 +242,15 @@ pub enum ArrangeAction {
     Distribute {
         axis: DistributeAxis,
     },
+    /// 替换形状：选中的形状换成给定的形状，位置与尺寸不变。
+    ReplaceShape {
+        shape: ShapeKind,
+    },
+    /// 设置大小：选中的形状 / 文本设为给定宽高（pt）；旋转过的元素保持中心不动。
+    SetSize {
+        width: f64,
+        height: f64,
+    },
 }
 
 /// `arrange` 入参。
@@ -291,6 +303,26 @@ pub struct StyleRequest {
     pub end_arrow: Option<Arrowhead>,
     /// 连接线线型（直线 / 曲线 / 直角）。
     pub connector_kind: Option<ConnectorKind>,
+    /// 阴影（只作用于形状）：去掉或设为给定值；`None` 不改。
+    pub shadow: Option<ShadowPatch>,
+    pub zoom: f64,
+}
+
+/// 阴影补丁：`None` 是外层「不改」，这里的 `none` 是「去掉阴影」。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ShadowPatch.ts")]
+pub enum ShadowPatch {
+    None,
+    Set(Shadow),
+}
+
+/// `style_copy` 入参：格式刷——把 `source` 的样式套到 `targets`。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/StyleCopyRequest.ts")]
+pub struct StyleCopyRequest {
+    pub source: String,
+    pub targets: Vec<String>,
     pub zoom: f64,
 }
 
@@ -306,6 +338,10 @@ pub struct TextStylePatch {
     pub underline: Option<bool>,
     pub align: Option<TextAlign>,
     pub v_align: Option<VAlign>,
+    /// 行距倍数（0.5–4）。
+    pub line_height: Option<f64>,
+    /// 列表样式。
+    pub list: Option<ListStyle>,
 }
 
 /// `text_style_set` 入参：对当前选择集里带文字的元素改文字样式。
@@ -345,6 +381,23 @@ pub enum PageAction {
     Delete {
         index: u32,
     },
+    /// 改当前页的尺寸（pt）。
+    Resize {
+        width: f64,
+        height: f64,
+    },
+    /// 改当前页的背景色；`None` 回到纸面白。
+    Background {
+        color: Option<String>,
+    },
+}
+
+/// `theme_apply` 入参：给当前页套用内置主题。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ThemeRequest.ts")]
+pub struct ThemeRequest {
+    pub theme: String,
+    pub zoom: f64,
 }
 
 /// `page` 入参。

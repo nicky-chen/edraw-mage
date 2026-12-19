@@ -46,6 +46,10 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::style::element_style_set,
         commands::style::text_commit,
         commands::style::text_style_set,
+        commands::style::style_copy,
+        commands::theme::theme_apply,
+        commands::theme::theme_catalog,
+        commands::theme::font_families,
         commands::edit::gesture_begin,
         commands::edit::gesture_update,
         commands::edit::gesture_end,
@@ -282,6 +286,16 @@ mod tests {
                 "page",
                 json!({ "req": { "action": { "kind": "switch", "index": 0 }, "zoom": 1.0 } }),
             ),
+            (
+                "style_copy",
+                json!({ "req": { "source": "", "targets": [], "zoom": 1.0 } }),
+            ),
+            (
+                "theme_apply",
+                json!({ "req": { "theme": "business", "zoom": 1.0 } }),
+            ),
+            ("theme_catalog", json!({})),
+            ("font_families", json!({})),
             // 草稿恢复在已有文档时被忽略（当前文档优先），只验证命令可达
             ("doc_restore", json!({})),
         ];
@@ -301,7 +315,10 @@ mod tests {
                     json!({ "req": { "shape": "rectangle", "x": 10.0, "y": 10.0, "width": 50.0, "height": 30.0, "zoom": 1.0 } }),
                 );
             }
-            if matches!(*name, "connected_shape_insert" | "text_commit") {
+            if matches!(
+                *name,
+                "connected_shape_insert" | "text_commit" | "style_copy"
+            ) {
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
                 let items = scene["items"].as_array().expect("渲染项");
                 let id = items.last().expect("元素")["id"].as_str().expect("元素 id");

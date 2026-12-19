@@ -108,6 +108,23 @@ impl SystemFonts {
             .cloned()
     }
 
+    /// 系统里可用的字体族名（去重，不区分大小写排序）。
+    pub fn families(&self) -> Vec<String> {
+        if self.index.borrow().is_none() {
+            let scanned = scan_fonts(&self.dirs);
+            *self.index.borrow_mut() = Some(scanned);
+        }
+        let guard = self.index.borrow();
+        let index = guard.as_ref().expect("上面刚建好");
+        let mut names: Vec<String> = index
+            .values()
+            .filter_map(|list| list.first().map(|font| font.family.clone()))
+            .collect();
+        names.sort_by_key(|name| name.to_lowercase());
+        names.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
+        names
+    }
+
     fn metrics_for(&self, requested: &str) -> LoadedFont {
         let key = requested.to_lowercase();
         if let Some(hit) = self.loaded.borrow().get(&key) {

@@ -24,7 +24,10 @@ import type { PickRequest } from "@/lib/types/bindings/PickRequest";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { SceneRequest } from "@/lib/types/bindings/SceneRequest";
 import type { SelectionSetRequest } from "@/lib/types/bindings/SelectionSetRequest";
+import type { StyleCopyRequest } from "@/lib/types/bindings/StyleCopyRequest";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
+import type { ThemeRequest } from "@/lib/types/bindings/ThemeRequest";
+import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import type { TextCommitRequest } from "@/lib/types/bindings/TextCommitRequest";
 import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
 import type { TextStyleRequest } from "@/lib/types/bindings/TextStyleRequest";
@@ -191,6 +194,26 @@ export function commitElementText(req: TextCommitRequest): Promise<SceneDto> {
 /** 页面操作：加页 / 切换 / 重命名 / 删除。 */
 export function pageAction(req: PageRequest): Promise<SceneDto> {
   return call<SceneDto>("page", { req });
+}
+
+/** 格式刷：把 `source` 的样式套到 `targets`。 */
+export function copyStyle(req: StyleCopyRequest): Promise<SceneDto> {
+  return call<SceneDto>("style_copy", { req });
+}
+
+/** 给当前页套用内置主题（按 id）。 */
+export function applyTheme(req: ThemeRequest): Promise<SceneDto> {
+  return call<SceneDto>("theme_apply", { req });
+}
+
+/** 内置主题目录（标识 + 配色）。 */
+export function themeCatalog(): Promise<ThemeSummary[]> {
+  return call<ThemeSummary[]>("theme_catalog");
+}
+
+/** 系统里可用的字体族名。 */
+export function fontFamilies(): Promise<string[]> {
+  return call<string[]>("font_families");
 }
 
 /** 草稿恢复：读回最近自动保存的文档；没有草稿返回 null。 */

@@ -8,9 +8,10 @@ use tauri::State;
 
 use crate::commands::{active_page, commit_autosave, commit_change, editor_of_mut, scene_snapshot};
 use crate::engine::dto::{
-    SceneDto, StyleRequest, TextCommitRequest, TextStylePatch, TextStyleRequest,
+    SceneDto, ShadowPatch, StyleCopyRequest, StyleRequest, TextCommitRequest, TextStylePatch,
+    TextStyleRequest,
 };
-use crate::engine::model::{Element, Stroke, TextProps, TextStyle};
+use crate::engine::model::{Element, Shadow, Stroke, TextProps, TextStyle};
 use crate::engine::ops;
 use crate::error::{AppError, AppResult};
 use crate::store::{EngineState, SharedState};
@@ -43,6 +44,17 @@ fn apply_style(element: &Element, req: &StyleRequest) -> Element {
             }
             if let Some(patch) = &req.stroke {
                 patch_stroke(&mut shape.style.stroke, patch);
+            }
+            match &req.shadow {
+                Some(ShadowPatch::None) => shape.style.shadow = None,
+                Some(ShadowPatch::Set(shadow)) => {
+                    shape.style.shadow = Some(Shadow {
+                        opacity: shadow.opacity.clamp(0.0, 1.0),
+                        blur: shadow.blur.max(0.0),
+                        ..shadow.clone()
+                    })
+                }
+                None => {}
             }
         }
         Element::Text(_) => {}
@@ -143,6 +155,68 @@ fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
     if let Some(v_align) = patch.v_align {
         style.v_align = v_align;
     }
+    if let Some(line_height) = patch.line_height {
+        style.line_height = line_height.clamp(0.5, 4.0);
+    }
+    if let Some(list) = patch.list {
+        style.list = list;
+    }
+}
+
+/// 格式刷：把 `source` 的样式套到 `targets`——形状套填充 / 线条 / 阴影与文字样式，连接线套
+/// 线型 / 箭头 / 线条与文字样式，文本框套文字样式；同类之间才套，几何一律不动。
+pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    {
+        let editor = editor_of_mut(state)?;
+        let page = active_page(editor)?.clone();
+        let source = page
+            .elements
+            .iter()
+            .find(|element| element.base().id == req.source)
+            .cloned()
+            .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.source)))?;
+        let updated: Vec<Element> = page
+            .elements
+            .iter()
+            .filter(|element| req.targets.contains(&element.base().id))
+            .map(|element| copy_style(element, &source))
+            .collect();
+        let change = ops::update_elements(&page, &updated)?;
+        commit_change(editor, change, None)?;
+    }
+    commit_autosave(state)?;
+    scene_snapshot(state, zoom)
+}
+
+fn copy_style(element: &Element, source: &Element) -> Element {
+    let mut element = element.clone();
+    match (&mut element, source) {
+        (Element::Shape(shape), Element::Shape(src)) => {
+            shape.style = src.style.clone();
+            match (&mut shape.text, &src.text) {
+                (Some(text), Some(src_text)) => text.style = src_text.style.clone(),
+                // 源图形带文字样式：目标还没有文字，先备好样式，之后输入就用它
+                (text @ None, Some(src_text)) => {
+                    *text = Some(TextProps {
+                        content: String::new(),
+                        style: src_text.style.clone(),
+                    })
+                }
+                _ => {}
+            }
+        }
+        (Element::Connector(connector), Element::Connector(src)) => {
+            connector.style = src.style.clone();
+            connector.connector = src.connector;
+            if let (Some(text), Some(src_text)) = (&mut connector.text, &src.text) {
+                text.style = src_text.style.clone();
+            }
+        }
+        (Element::Text(text), Element::Text(src)) => text.text.style = src.text.style.clone(),
+        _ => {}
+    }
+    element
 }
 
 /// 提交文字内容（双击编辑后）：图形 / 连接线没有文字时新建一份（沿用默认样式），
@@ -204,6 +278,7 @@ macro_rules! scene_command {
 scene_command!(element_style_set, handle_element_style_set, StyleRequest);
 scene_command!(text_style_set, handle_text_style_set, TextStyleRequest);
 scene_command!(text_commit, handle_text_commit, TextCommitRequest);
+scene_command!(style_copy, handle_style_copy, StyleCopyRequest);
 
 #[cfg(test)]
 mod tests {
@@ -277,6 +352,7 @@ mod tests {
                 begin_arrow: None,
                 end_arrow: None,
                 connector_kind: None,
+                shadow: None,
                 zoom: 1.0,
             },
         )
@@ -300,6 +376,7 @@ mod tests {
                 begin_arrow: None,
                 end_arrow: None,
                 connector_kind: None,
+                shadow: None,
                 zoom: 1.0,
             },
         )
@@ -317,6 +394,7 @@ mod tests {
                 begin_arrow: None,
                 end_arrow: None,
                 connector_kind: None,
+                shadow: None,
                 zoom: 1.0,
             },
         )
@@ -361,6 +439,7 @@ mod tests {
                 begin_arrow: Some(Arrowhead::Circle),
                 end_arrow: Some(Arrowhead::None),
                 connector_kind: Some(ConnectorKind::Curved),
+                shadow: None,
                 zoom: 1.0,
             },
         )
@@ -403,6 +482,8 @@ mod tests {
                     underline: None,
                     align: Some(TextAlign::Left),
                     v_align: None,
+                    line_height: None,
+                    list: None,
                 },
                 zoom: 1.0,
             },
@@ -453,5 +534,188 @@ mod tests {
         )
         .expect_err("不存在的元素");
         assert_eq!(err.code(), "not_found");
+    }
+
+    #[test]
+    fn shadow_is_set_clamped_and_removed() {
+        let mut state = state_with_shape();
+        let none = || StyleRequest {
+            fill: None,
+            stroke: None,
+            begin_arrow: None,
+            end_arrow: None,
+            connector_kind: None,
+            shadow: None,
+            zoom: 1.0,
+        };
+        let mut set = none();
+        set.shadow = Some(ShadowPatch::Set(Shadow {
+            opacity: 2.0,
+            blur: -1.0,
+            ..Shadow::default()
+        }));
+        let scene = handle_element_style_set(&mut state, set).expect("阴影");
+        let shadow = scene.items[0].shadow.as_ref().expect("有阴影");
+        assert_eq!(
+            (shadow.opacity, shadow.blur),
+            (1.0, 0.0),
+            "越界的值收进范围"
+        );
+
+        let mut clear = none();
+        clear.shadow = Some(ShadowPatch::None);
+        let scene = handle_element_style_set(&mut state, clear).expect("去阴影");
+        assert!(scene.items[0].shadow.is_none());
+
+        // 不给阴影字段的样式请求不动阴影；撤销一步回到「有阴影」
+        crate::commands::edit::handle_undo(
+            &mut state,
+            crate::engine::dto::SceneRequest { zoom: 1.0 },
+        )
+        .expect("撤销");
+        let mut fill_only = none();
+        fill_only.fill = Some(Fill {
+            kind: FillKind::Solid,
+            color: Some("#ff0000".to_string()),
+        });
+        let scene = handle_element_style_set(&mut state, fill_only).expect("只改填充");
+        assert!(scene.items[0].shadow.is_some());
+    }
+
+    #[test]
+    fn format_painter_copies_style_to_same_kind_targets() {
+        use crate::commands::edit::{handle_element_insert, handle_selection_set};
+        use crate::engine::dto::SelectionSetRequest;
+        let mut state = state_with_shape();
+        let source = snapshot_id(&state, 0);
+        let scene = handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Ellipse,
+                x: 300.0,
+                y: 100.0,
+                width: 100.0,
+                height: 50.0,
+                zoom: 1.0,
+            },
+        )
+        .expect("第二个图形");
+        let target = scene.items[1].id.clone();
+
+        // 源：红底、粗体字
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![source.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("选中源");
+        let mut red = StyleRequest {
+            fill: Some(Fill {
+                kind: FillKind::Solid,
+                color: Some("#ff0000".to_string()),
+            }),
+            stroke: None,
+            begin_arrow: None,
+            end_arrow: None,
+            connector_kind: None,
+            shadow: Some(ShadowPatch::Set(Shadow::default())),
+            zoom: 1.0,
+        };
+        handle_element_style_set(&mut state, red.clone()).expect("改源样式");
+        commit_text(&mut state, "源");
+        handle_text_style_set(
+            &mut state,
+            TextStyleRequest {
+                style: TextStylePatch {
+                    bold: Some(true),
+                    ..text_patch()
+                },
+                zoom: 1.0,
+            },
+        )
+        .expect("源加粗");
+
+        // 格式刷：源 → 目标（目标没有文字：预先带上源的字体样式，几何不动）
+        let scene = handle_style_copy(
+            &mut state,
+            StyleCopyRequest {
+                source: source.clone(),
+                targets: vec![target.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("格式刷");
+        assert_eq!(scene.items[1].fill.as_deref(), Some("#ff0000"));
+        assert!(scene.items[1].shadow.is_some());
+        assert_eq!((scene.items[1].x, scene.items[1].width), (300.0, 100.0));
+        let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
+        let Element::Shape(copied) = &page.elements[1] else {
+            panic!("应是图形")
+        };
+        let text = copied.text.as_ref().expect("预先备好文字样式");
+        assert!(text.content.is_empty() && text.style.bold);
+        assert_eq!(copied.shape, ShapeKind::Ellipse, "形状种类不跟着变");
+
+        // 不存在的源报 not_found
+        red.fill = None;
+        let err = handle_style_copy(
+            &mut state,
+            StyleCopyRequest {
+                source: "nope".to_string(),
+                targets: vec![target],
+                zoom: 1.0,
+            },
+        )
+        .expect_err("不存在的源");
+        assert_eq!(err.code(), "not_found");
+    }
+
+    #[test]
+    fn line_height_and_list_patch_the_text_style() {
+        let mut state = state_with_shape();
+        commit_text(&mut state, "一\n二");
+        let mut patch = text_patch();
+        patch.line_height = Some(9.0);
+        patch.list = Some(crate::engine::model::ListStyle::Decimal);
+        let scene = handle_text_style_set(
+            &mut state,
+            TextStyleRequest {
+                style: patch,
+                zoom: 1.0,
+            },
+        )
+        .expect("行距与列表");
+        assert_eq!(scene.items[0].text.len(), 2);
+        assert_eq!(scene.items[0].text[0].content, "1. 一");
+        assert_eq!(scene.items[0].text[1].content, "2. 二");
+        assert_eq!(
+            scene.items[0].text[0].style.line_height, 4.0,
+            "行距收进 0.5–4 倍"
+        );
+    }
+
+    /// 全部字段为「不改」的文字样式补丁。
+    fn text_patch() -> TextStylePatch {
+        TextStylePatch {
+            font_family: None,
+            font_size: None,
+            color: None,
+            bold: None,
+            italic: None,
+            underline: None,
+            align: None,
+            v_align: None,
+            line_height: None,
+            list: None,
+        }
+    }
+
+    fn snapshot_id(state: &EngineState, index: usize) -> String {
+        state.editor.as_ref().expect("编辑器").doc.pages[0].elements[index]
+            .base()
+            .id
+            .clone()
     }
 }

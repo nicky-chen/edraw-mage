@@ -16,6 +16,7 @@ struct PageRow {
     width: f64,
     height: f64,
     content: String,
+    background: Option<String>,
 }
 
 impl PageRow {
@@ -28,6 +29,7 @@ impl PageRow {
                 height: self.height,
             },
             elements: serde_json::from_str(&self.content)?,
+            background: self.background,
         })
     }
 }
@@ -40,8 +42,8 @@ fn insert_page(
 ) -> AppResult<()> {
     let content = serde_json::to_string(&page.elements)?;
     conn.execute(
-        "INSERT INTO pages (id, document_id, position, name, width, height, content)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO pages (id, document_id, position, name, width, height, content, background)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             page.id,
             document_id,
@@ -50,6 +52,7 @@ fn insert_page(
             page.size.width,
             page.size.height,
             content,
+            page.background,
         ],
     )?;
     Ok(())
@@ -129,7 +132,7 @@ impl Database {
             return Ok(None);
         };
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, width, height, content FROM pages
+            "SELECT id, name, width, height, content, background FROM pages
              WHERE document_id = ?1 ORDER BY position",
         )?;
         let rows = stmt
@@ -140,6 +143,7 @@ impl Database {
                     width: row.get(2)?,
                     height: row.get(3)?,
                     content: row.get(4)?,
+                    background: row.get(5)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;

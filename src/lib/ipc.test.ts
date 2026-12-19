@@ -9,10 +9,13 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock, isTauri: isTauriMoc
 
 import {
   IpcError,
+  applyTheme,
   arrangeElements,
   clipboardAction,
+  copyStyle,
   commitElementText,
   connectedShapeInsert,
+  fontFamilies,
   connectorInsert,
   getAppInfo,
   getScene,
@@ -23,6 +26,7 @@ import {
   selectAllElements,
   setElementStyle,
   setTextStyleOf,
+  themeCatalog,
 } from "@/lib/ipc";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 
@@ -148,6 +152,8 @@ describe("ipc · 桌面通道（Tauri）", () => {
       underline: null,
       align: null,
       v_align: null,
+      line_height: null,
+      list: null,
     };
     const styleRequest: StyleRequest = {
       fill: { kind: "solid", color: "#ffffff" },
@@ -155,6 +161,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
       begin_arrow: null,
       end_arrow: null,
       connector_kind: null,
+      shadow: null,
       zoom,
     };
 
@@ -173,6 +180,12 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await setTextStyleOf({ style: { ...emptyStyle, bold: true }, zoom });
     await commitElementText({ id: "a", content: "你好", zoom });
     await pageAction({ action: { kind: "switch", index: 1 }, zoom });
+    await pageAction({ action: { kind: "resize", width: 1000, height: 700 }, zoom });
+    await pageAction({ action: { kind: "background", color: "#fff8ef" }, zoom });
+    await copyStyle({ source: "a", targets: ["b"], zoom });
+    await applyTheme({ theme: "business", zoom });
+    await themeCatalog();
+    await fontFamilies();
     const restored = await restoreDocument();
 
     expect(restored).toBeNull();
@@ -190,6 +203,12 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["text_style_set", { req: { style: { ...emptyStyle, bold: true }, zoom } }],
       ["text_commit", { req: { id: "a", content: "你好", zoom } }],
       ["page", { req: { action: { kind: "switch", index: 1 }, zoom } }],
+      ["page", { req: { action: { kind: "resize", width: 1000, height: 700 }, zoom } }],
+      ["page", { req: { action: { kind: "background", color: "#fff8ef" }, zoom } }],
+      ["style_copy", { req: { source: "a", targets: ["b"], zoom } }],
+      ["theme_apply", { req: { theme: "business", zoom } }],
+      ["theme_catalog", undefined],
+      ["font_families", undefined],
       ["doc_restore", undefined],
     ]);
   });

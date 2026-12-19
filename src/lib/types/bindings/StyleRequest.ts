@@ -2,6 +2,7 @@
 import type { Arrowhead } from "./Arrowhead";
 import type { ConnectorKind } from "./ConnectorKind";
 import type { Fill } from "./Fill";
+import type { ShadowPatch } from "./ShadowPatch";
 import type { StrokePatch } from "./StrokePatch";
 
 /**
@@ -23,4 +24,8 @@ begin_arrow: Arrowhead | null, end_arrow: Arrowhead | null,
 /**
  * 连接线线型（直线 / 曲线 / 直角）。
  */
-connector_kind: ConnectorKind | null, zoom: number, };
+connector_kind: ConnectorKind | null, 
+/**
+ * 阴影（只作用于形状）：去掉或设为给定值；`None` 不改。
+ */
+shadow: ShadowPatch | null, zoom: number, };

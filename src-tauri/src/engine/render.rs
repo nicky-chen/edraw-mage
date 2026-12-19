@@ -12,8 +12,8 @@ use ts_rs::TS;
 
 use super::geom::{element_center, Bounds, Point};
 use super::model::{
-    Arrowhead, ConnectorElement, DashStyle, Element, ElementBase, Endpoint, Page, TextAlign,
-    TextProps, VAlign,
+    Arrowhead, ConnectorElement, DashStyle, Element, ElementBase, Endpoint, Page, Shadow,
+    TextAlign, TextProps, VAlign,
 };
 use super::ports;
 use super::routing::{self, Route};
@@ -68,6 +68,8 @@ pub struct RenderItem {
     pub stroke_dasharray: Option<String>,
     /// 线型：给界面标出「当前值」用（画法仍看 `stroke_dasharray`）。
     pub dash: DashStyle,
+    /// 外阴影（只有形状有）：界面照它画投影。
+    pub shadow: Option<Shadow>,
     /// 文字行（图形内嵌文字、独立文本框、连接线标注）。
     pub text: Vec<TextLine>,
     /// 连接线两端的文档坐标 `[起点, 终点]`（钉在图形上时随图形变化）；其他元素为空。
@@ -97,6 +99,7 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             item.stroke_width = shape.style.stroke.width;
             item.stroke_dasharray = dasharray(shape.style.stroke.dash);
             item.dash = shape.style.stroke.dash;
+            item.shadow = shape.style.shadow.clone();
             if let Some(text) = &shape.text {
                 item.text = text_lines(base.width, base.height, text, measurer);
             }
@@ -129,6 +132,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         stroke_width: 0.0,
         stroke_dasharray: None,
         dash: DashStyle::Solid,
+        shadow: None,
         text: Vec::new(),
         ends: Vec::new(),
     }
@@ -153,13 +157,17 @@ fn text_lines(
     laid.lines
         .iter()
         .zip(&laid.widths)
+        .zip(&laid.indents)
         .enumerate()
-        .map(|(index, (line, width))| {
+        .map(|(index, ((line, width), indent))| {
+            // 列表续行先让出符号的位置，再在这个更窄的区域里对齐
+            let room = inner_w - indent;
             let x = TEXT_PADDING
+                + indent
                 + match text.style.align {
                     TextAlign::Left => 0.0,
-                    TextAlign::Center => (inner_w - width) / 2.0,
-                    TextAlign::Right => inner_w - width,
+                    TextAlign::Center => (room - width) / 2.0,
+                    TextAlign::Right => room - width,
                 };
             TextLine {
                 content: line.clone(),
@@ -179,15 +187,8 @@ fn render_connector(
     connector: &super::model::ConnectorElement,
     measurer: &dyn TextMeasurer,
 ) -> RenderItem {
-    let (start, end, start_dir, end_dir) = connector_ends(&page.elements, connector);
-    let route = routing::route(
-        connector.connector,
-        start,
-        start_dir,
-        end,
-        end_dir,
-        &connector.waypoints,
-    );
+    let (start, end, _, _) = connector_ends(&page.elements, connector);
+    let route = route_of(page, connector);
     let bounds = route_bounds(&route);
     let origin = Point::new(bounds.min_x, bounds.min_y);
     let (line, marker) = route_paths(&route, origin, &connector.style);
@@ -230,6 +231,42 @@ fn render_connector(
     item
 }
 
+/// 连接线的布线：端点解析 + 绕开两端所在元素的呈现外接框（直角线用；自由端不带框）。
+pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Route {
+    let (start, end, start_dir, end_dir) = connector_ends(&page.elements, connector);
+    routing::route_around_boxes(
+        connector.connector,
+        routing::RouteEnd {
+            point: start,
+            dir: start_dir,
+            obstacle: endpoint_box(page, &connector.start),
+        },
+        routing::RouteEnd {
+            point: end,
+            dir: end_dir,
+            obstacle: endpoint_box(page, &connector.end),
+        },
+        &connector.waypoints,
+    )
+}
+
+/// 端点所在形状 / 文本的呈现外接框（随旋转）；自由端、钉在连接线上、元素不存在时为 `None`。
+fn endpoint_box(page: &Page, endpoint: &Endpoint) -> Option<Bounds> {
+    let Endpoint::Port { element_id, .. } = endpoint else {
+        return None;
+    };
+    let element = page
+        .elements
+        .iter()
+        .find(|element| element.base().id == *element_id)?;
+    match element {
+        Element::Shape(_) | Element::Text(_) => {
+            Bounds::from_points(crate::engine::geom::element_corners(element.base()))
+        }
+        Element::Connector(_) => None,
+    }
+}
+
 /// 解析连接线两端：坐标 + 出线方向（钉在元素上时为端口法向）。
 /// 元素不存在时退回另一端的中心，保证布线总有输入。
 pub(crate) fn connector_ends(
@@ -249,15 +286,7 @@ pub(crate) fn connector_ends(
 /// 连接线的路线包围盒（文档坐标）。模型里连线的 base 只是占位：选中框、框选、吸附
 /// 都按它算，与 [`render_connector`] 用的几何同源。
 pub fn connector_bounds(page: &Page, connector: &ConnectorElement) -> Bounds {
-    let (start, end, start_dir, end_dir) = connector_ends(&page.elements, connector);
-    route_bounds(&routing::route(
-        connector.connector,
-        start,
-        start_dir,
-        end,
-        end_dir,
-        &connector.waypoints,
-    ))
+    route_bounds(&route_of(page, connector))
 }
 
 /// 元素的呈现几何：形状 / 文本就是 base；连接线取路线包围盒（不旋转、不翻转）。

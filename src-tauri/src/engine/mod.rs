@@ -26,3 +26,5 @@ pub mod shapes;
 pub mod snap;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod text;
+#[cfg_attr(not(test), allow(dead_code))]
+pub mod theme;

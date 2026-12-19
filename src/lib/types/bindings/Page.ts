@@ -6,4 +6,8 @@ export type Page = { id: string, name: string, size: PageSize,
 /**
  * 按绘制顺序（后画的在上）。
  */
-elements: Array<Element>, };
+elements: Array<Element>, 
+/**
+ * 页面背景色（十六进制）；`None` 是纸面白。
+ */
+background: string | null, };

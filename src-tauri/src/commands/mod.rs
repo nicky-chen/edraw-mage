@@ -5,6 +5,7 @@ pub mod arrange;
 pub mod doc;
 pub mod edit;
 pub mod style;
+pub mod theme;
 
 use std::collections::HashSet;
 
@@ -52,6 +53,10 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "text_commit",
     "page",
     "doc_restore",
+    "style_copy",
+    "theme_apply",
+    "theme_catalog",
+    "font_families",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。
@@ -238,6 +243,7 @@ fn page_summary(page: &Page, index: usize) -> crate::engine::dto::PageSummary {
         index: index as u32,
         width: page.size.width,
         height: page.size.height,
+        background: page.background.clone(),
     }
 }
 

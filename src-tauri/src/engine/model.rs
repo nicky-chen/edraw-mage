@@ -53,6 +53,9 @@ pub struct Page {
     pub size: PageSize,
     /// 按绘制顺序（后画的在上）。
     pub elements: Vec<Element>,
+    /// 页面背景色（十六进制）；`None` 是纸面白。
+    #[serde(default)]
+    pub background: Option<String>,
 }
 
 impl Page {
@@ -62,6 +65,7 @@ impl Page {
             name: name.into(),
             size,
             elements: Vec::new(),
+            background: None,
         }
     }
 }
@@ -226,6 +230,12 @@ pub struct TextStyle {
     pub underline: bool,
     pub align: TextAlign,
     pub v_align: VAlign,
+    /// 行距倍数（1 = 单倍）。旧文档没有这个字段时按单倍。
+    #[serde(default = "default_line_height")]
+    pub line_height: f64,
+    /// 列表样式（项目符号 / 编号）。
+    #[serde(default)]
+    pub list: ListStyle,
 }
 
 impl Default for TextStyle {
@@ -239,6 +249,8 @@ impl Default for TextStyle {
             underline: false,
             align: TextAlign::Center,
             v_align: VAlign::Middle,
+            line_height: 1.0,
+            list: ListStyle::None,
         }
     }
 }
@@ -266,6 +278,9 @@ pub enum VAlign {
 pub struct ShapeStyle {
     pub fill: Fill,
     pub stroke: Stroke,
+    /// 外阴影；旧文档没有这个字段时按无阴影。
+    #[serde(default)]
+    pub shadow: Option<Shadow>,
 }
 
 impl Default for ShapeStyle {
@@ -280,8 +295,47 @@ impl Default for ShapeStyle {
                 width: 1.0,
                 dash: DashStyle::Solid,
             },
+            shadow: None,
         }
     }
+}
+
+/// 外阴影：颜色、不透明度（0–1）、模糊半径与偏移（pt）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/Shadow.ts")]
+pub struct Shadow {
+    pub color: String,
+    pub opacity: f64,
+    pub blur: f64,
+    pub offset_x: f64,
+    pub offset_y: f64,
+}
+
+impl Default for Shadow {
+    fn default() -> Self {
+        Self {
+            color: "#000000".to_string(),
+            opacity: 0.3,
+            blur: 6.0,
+            offset_x: 3.0,
+            offset_y: 3.0,
+        }
+    }
+}
+
+/// 列表样式：整段文字统一，按换行分段；编号按段落序号。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ListStyle.ts")]
+pub enum ListStyle {
+    #[default]
+    None,
+    Bullet,
+    Decimal,
+}
+
+fn default_line_height() -> f64 {
+    1.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

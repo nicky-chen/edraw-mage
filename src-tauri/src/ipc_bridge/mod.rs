@@ -114,6 +114,21 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("text_commit", |state, body| {
             bridge(state, body, "req", commands::style::handle_text_commit)
         }),
+        ("style_copy", |state, body| {
+            bridge(state, body, "req", commands::style::handle_style_copy)
+        }),
+        ("theme_apply", |state, body| {
+            bridge(state, body, "req", commands::theme::handle_theme_apply)
+        }),
+        ("theme_catalog", |_state, _body| {
+            let res = commands::theme::handle_theme_catalog();
+            serde_json::to_value(res).map_err(AppError::from)
+        }),
+        ("font_families", |state, _body| {
+            let state = state.lock().map_err(|_| AppError::StateLock)?;
+            let res = commands::theme::handle_font_families(&state)?;
+            serde_json::to_value(res).map_err(AppError::from)
+        }),
         ("element_insert", |state, body| {
             bridge(state, body, "req", commands::edit::handle_element_insert)
         }),

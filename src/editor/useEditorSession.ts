@@ -27,6 +27,8 @@ import {
   pageAction,
   pickAt,
   redoScene,
+  applyTheme as applyThemeRequest,
+  copyStyle as copyStyleRequest,
   restoreDocument,
   selectAllElements,
   setElementStyle,
@@ -148,6 +150,16 @@ export function useEditorSession() {
     }
   }, []);
 
+  const copyStyle = useCallback(
+    (source: string, targets: string[], zoom: number) =>
+      apply(() => copyStyleRequest({ source, targets, zoom })),
+    [apply],
+  );
+  const applyTheme = useCallback(
+    (theme: string, zoom: number) => apply(() => applyThemeRequest({ theme, zoom })),
+    [apply],
+  );
+
   /** 最近一次已应用到场景的手势点（文档坐标）；不在手势中为 null。
    *  画布的拖动预览靠它算「指针领先已应用位置多少」。 */
   const appliedPoint = useRef<{ x: number; y: number } | null>(null);
@@ -234,6 +246,8 @@ export function useEditorSession() {
     insertConnector,
     quickAdd,
     page,
+    copyStyle,
+    applyTheme,
     restore,
   };
 }

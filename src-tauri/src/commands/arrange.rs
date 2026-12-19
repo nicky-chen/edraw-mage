@@ -16,10 +16,10 @@ use crate::engine::dto::{
     ArrangeAction, ArrangeRequest, ClipboardAction, ClipboardRequest, ConnectedInsertRequest,
     ConnectorInsertRequest, PageAction, PageRequest, SceneDto, SceneRequest,
 };
-use crate::engine::geom::{rotate_vector, to_document, union_bounds, Point};
+use crate::engine::geom::{element_center, rotate_vector, to_document, union_bounds, Point};
 use crate::engine::model::{
     new_id, ConnectorElement, ConnectorKind, Element, ElementBase, Endpoint, LineStyle, Page,
-    PortRef, ShapeElement,
+    PageSize, PortRef, ShapeElement,
 };
 use crate::engine::ops;
 use crate::engine::ports;
@@ -169,6 +169,45 @@ fn plan_arrange(
             ops::align_to_bounds(page, &movable_ids, alignment, bounds)?
         }
         ArrangeAction::Distribute { axis } => ops::distribute_elements(page, &movable_ids, axis)?,
+        ArrangeAction::ReplaceShape { shape } => {
+            let replaced: Vec<Element> = movable
+                .iter()
+                .map(|element| {
+                    let mut element = element.clone();
+                    if let Element::Shape(target) = &mut element {
+                        target.shape = shape;
+                    }
+                    element
+                })
+                .collect();
+            ops::update_elements(page, &replaced)?
+        }
+        ArrangeAction::SetSize { width, height } => {
+            let (width, height) = (width.max(1.0), height.max(1.0));
+            let resized: Vec<Element> = movable
+                .iter()
+                .map(|element| {
+                    let mut element = element.clone();
+                    let base = match &mut element {
+                        Element::Shape(shape) => Some(&mut shape.base),
+                        Element::Text(text) => Some(&mut text.base),
+                        Element::Connector(_) => None,
+                    };
+                    if let Some(base) = base {
+                        // 没旋转的保持左上角不动；旋转过的保持中心不动（左上角会跳）
+                        if base.rotation % 360.0 != 0.0 {
+                            let center = element_center(base);
+                            base.x = center.x - width / 2.0;
+                            base.y = center.y - height / 2.0;
+                        }
+                        base.width = width;
+                        base.height = height;
+                    }
+                    element
+                })
+                .collect();
+            ops::update_elements(page, &resized)?
+        }
     };
     let merge_key = matches!(action, ArrangeAction::Nudge { .. }).then(|| "nudge".to_string());
     Ok((change, merge_key))
@@ -259,6 +298,27 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
         match req.action {
+            PageAction::Resize { width, height } => {
+                if !(50.0..=20_000.0).contains(&width) || !(50.0..=20_000.0).contains(&height) {
+                    return Err(AppError::InvalidInput(
+                        "页面尺寸需在 50–20000 pt 之间".to_string(),
+                    ));
+                }
+                let page_id = active_page(editor)?.id.clone();
+                let size = PageSize { width, height };
+                commit_change(
+                    editor,
+                    ops::set_page_size(&editor.doc, &page_id, size)?,
+                    None,
+                )?;
+            }
+            PageAction::Background { color } => {
+                let after = Page {
+                    background: color,
+                    ..active_page(editor)?.clone()
+                };
+                commit_change(editor, ops::update_page(&editor.doc, after)?, None)?;
+            }
             PageAction::Add => {
                 let size = active_page(editor)?.size;
                 let index = editor.doc.active_page + 1;
@@ -1043,5 +1103,98 @@ mod tests {
             Element::Connector(connector) => connector.clone(),
             _ => panic!("下标 {index} 应是连接线"),
         }
+    }
+
+    #[test]
+    fn replace_shape_and_set_size_follow_the_geometry_rules() {
+        let mut state = state_with_rects(1);
+        arrange(
+            &mut state,
+            ArrangeAction::ReplaceShape {
+                shape: ShapeKind::Ellipse,
+            },
+        );
+        assert!(matches!(
+            &state.editor.as_ref().expect("编辑器").doc.pages[0].elements[0],
+            Element::Shape(shape) if shape.shape == ShapeKind::Ellipse
+        ));
+        // 没旋转：左上角不动
+        let before = snapshot(&state)[0].clone();
+        arrange(
+            &mut state,
+            ArrangeAction::SetSize {
+                width: 200.0,
+                height: 30.0,
+            },
+        );
+        let after = snapshot(&state)[0].clone();
+        assert_xy(&after, before.x, before.y);
+        assert_eq!((after.width, after.height), (200.0, 30.0));
+
+        // 旋转过的元素：中心不动、角度不变
+        arrange(&mut state, ArrangeAction::Rotate { degrees: 90.0 });
+        let center_of =
+            |base: &ElementBase| (base.x + base.width / 2.0, base.y + base.height / 2.0);
+        let rotated = snapshot(&state)[0].clone();
+        let center = center_of(&rotated);
+        arrange(
+            &mut state,
+            ArrangeAction::SetSize {
+                width: 80.0,
+                height: 50.0,
+            },
+        );
+        let resized = snapshot(&state)[0].clone();
+        let resized_center = center_of(&resized);
+        assert!(
+            (resized_center.0 - center.0).abs() < 1e-9
+                && (resized_center.1 - center.1).abs() < 1e-9
+        );
+        assert_eq!(resized.rotation, rotated.rotation);
+        assert_eq!((resized.width, resized.height), (80.0, 50.0));
+    }
+
+    #[test]
+    fn page_resize_and_background_persist_through_the_database() {
+        let mut state = state_with_rects(1);
+        let scene = page(
+            &mut state,
+            PageAction::Resize {
+                width: 1000.0,
+                height: 700.0,
+            },
+        );
+        assert_eq!((scene.page.width, scene.page.height), (1000.0, 700.0));
+        let scene = page(
+            &mut state,
+            PageAction::Background {
+                color: Some("#fff8ef".to_string()),
+            },
+        );
+        assert_eq!(scene.page.background.as_deref(), Some("#fff8ef"));
+
+        // 尺寸不合理被拒绝
+        let err = handle_page(
+            &mut state,
+            PageRequest {
+                action: PageAction::Resize {
+                    width: 1.0,
+                    height: 1.0,
+                },
+                zoom: 1.0,
+            },
+        )
+        .expect_err("尺寸过小");
+        assert!(matches!(err, AppError::InvalidInput(_)));
+
+        // 落库再读回：尺寸与背景都在
+        let id = state.editor.as_ref().expect("编辑器").doc.id.clone();
+        crate::commands::commit_autosave(&mut state).expect("落库");
+        let stored = state.db.load_document(&id).expect("读库").expect("在库");
+        assert_eq!(stored.pages[0].size.width, 1000.0);
+        assert_eq!(stored.pages[0].background.as_deref(), Some("#fff8ef"));
+
+        let scene = page(&mut state, PageAction::Background { color: None });
+        assert!(scene.page.background.is_none(), "None 回到纸面白");
     }
 }

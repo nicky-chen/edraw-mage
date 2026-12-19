@@ -3,4 +3,4 @@
 /**
  * 页面操作（`page`）。
  */
-export type PageAction = { "kind": "add" } | { "kind": "switch", index: number, } | { "kind": "rename", index: number, name: string, } | { "kind": "delete", index: number, };
+export type PageAction = { "kind": "add" } | { "kind": "switch", index: number, } | { "kind": "rename", index: number, name: string, } | { "kind": "delete", index: number, } | { "kind": "resize", width: number, height: number, } | { "kind": "background", color: string | null, };

@@ -1,0 +1,124 @@
+//! 主题与字体命令：给当前页套用内置主题、列出内置主题、列出系统字体族。
+//! 都不碰 `AppHandle`；桌面 IPC 与联调桥共用。
+
+use tauri::State;
+
+use crate::commands::{commit_autosave, commit_change, editor_of_mut, scene_snapshot};
+use crate::engine::dto::{SceneDto, ThemeRequest};
+use crate::engine::theme::{self, ThemeSummary};
+use crate::error::{AppError, AppResult};
+use crate::store::{EngineState, SharedState};
+
+/// 给当前页套用内置主题（可撤销）：形状填充按先后轮换取色，描边 / 文字 / 连接线换成主题色。
+pub fn handle_theme_apply(state: &mut EngineState, req: ThemeRequest) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    {
+        let editor = editor_of_mut(state)?;
+        let theme = theme::find(&req.theme)
+            .ok_or_else(|| AppError::InvalidInput(format!("没有名为 {} 的主题", req.theme)))?;
+        let page = editor
+            .doc
+            .pages
+            .get(editor.doc.active_page)
+            .ok_or_else(|| AppError::NotFound("当前页不存在".to_string()))?
+            .clone();
+        commit_change(editor, theme::apply(&page, theme), None)?;
+    }
+    commit_autosave(state)?;
+    scene_snapshot(state, zoom)
+}
+
+/// 内置主题目录（标识 + 配色）。
+pub fn handle_theme_catalog() -> Vec<ThemeSummary> {
+    theme::catalog()
+}
+
+/// 系统里可用的字体族名（排序、去重）。
+pub fn handle_font_families(state: &EngineState) -> AppResult<Vec<String>> {
+    Ok(state.fonts.families())
+}
+
+#[tauri::command]
+pub fn theme_apply(state: State<'_, SharedState>, req: ThemeRequest) -> AppResult<SceneDto> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_theme_apply(&mut guard, req)
+}
+
+#[tauri::command]
+pub fn theme_catalog() -> AppResult<Vec<ThemeSummary>> {
+    Ok(handle_theme_catalog())
+}
+
+#[tauri::command]
+pub fn font_families(state: State<'_, SharedState>) -> AppResult<Vec<String>> {
+    let guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_font_families(&guard)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::doc::handle_doc_new;
+    use crate::commands::edit::handle_element_insert;
+    use crate::engine::dto::{InsertShapeRequest, NewDocRequest, SceneRequest};
+
+    fn state_with_rect() -> EngineState {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: crate::engine::model::ShapeKind::Rectangle,
+                x: 10.0,
+                y: 10.0,
+                width: 60.0,
+                height: 40.0,
+                zoom: 1.0,
+            },
+        )
+        .expect("插入");
+        state
+    }
+
+    #[test]
+    fn theme_recolors_the_page_and_is_undoable() {
+        let mut state = state_with_rect();
+        let scene = handle_theme_apply(
+            &mut state,
+            ThemeRequest {
+                theme: "violet".to_string(),
+                zoom: 1.0,
+            },
+        )
+        .expect("套用主题");
+        assert_eq!(scene.items[0].fill.as_deref(), Some("#f8f4fd"));
+        crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        let scene = crate::commands::doc::handle_scene_get(&state, SceneRequest { zoom: 1.0 })
+            .expect("读场景");
+        assert_eq!(
+            scene.items[0].fill.as_deref(),
+            Some("#ffffff"),
+            "撤销回到原色"
+        );
+    }
+
+    #[test]
+    fn unknown_theme_is_an_input_error() {
+        let mut state = state_with_rect();
+        assert!(handle_theme_apply(
+            &mut state,
+            ThemeRequest {
+                theme: "nope".to_string(),
+                zoom: 1.0
+            }
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn catalog_and_font_families_are_available() {
+        assert_eq!(handle_theme_catalog().len(), theme::THEMES.len());
+        let state = EngineState::in_memory();
+        assert!(!handle_font_families(&state).expect("字体").is_empty());
+    }
+}

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -208,11 +209,17 @@ const QUICK_ADD_RADIUS = 9;
 const HOVER_MARGIN = QUICK_ADD_GAP + QUICK_ADD_RADIUS + 4;
 /** 渲染项的呈现外接框（文档坐标）：旋转过的元素按旋转后的占位算，「+」与悬浮带跟着视觉走。 */
 function presentedBox(item: RenderItem) {
-  if (item.rotation % 360 === 0) return { x: item.x, y: item.y, width: item.width, height: item.height };
+  if (item.rotation % 360 === 0)
+    return { x: item.x, y: item.y, width: item.width, height: item.height };
   const theta = (item.rotation * Math.PI) / 180;
   const width = Math.abs(item.width * Math.cos(theta)) + Math.abs(item.height * Math.sin(theta));
   const height = Math.abs(item.width * Math.sin(theta)) + Math.abs(item.height * Math.cos(theta));
-  return { x: item.x + item.width / 2 - width / 2, y: item.y + item.height / 2 - height / 2, width, height };
+  return {
+    x: item.x + item.width / 2 - width / 2,
+    y: item.y + item.height / 2 - height / 2,
+    width,
+    height,
+  };
 }
 
 /** 胶点 ✕ 的半臂长（屏幕 px）。 */
@@ -651,15 +658,18 @@ export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }:
   const previewIds = useRef<string[]>([]);
   const pointerDoc = useRef<{ x: number; y: number } | null>(null);
 
-  const clearPreview = () => {
+  /** 会话里「已应用手势点」的读取函数（身份稳定），预览相关回调靠它保持引用稳定。 */
+  const appliedGesturePoint = session.appliedGesturePoint;
+
+  const clearPreview = useCallback(() => {
     previewIds.current = [];
     pointerDoc.current = null;
     for (const node of svgRef.current?.querySelectorAll<SVGGElement>("g[data-element-id]") ?? [])
       node.style.removeProperty("transform");
-  };
+  }, []);
 
-  const paintPreview = () => {
-    const applied = session.appliedGesturePoint();
+  const paintPreview = useCallback(() => {
+    const applied = appliedGesturePoint();
     const pointer = pointerDoc.current;
     const dx = applied && pointer ? pointer.x - applied.x : 0;
     const dy = applied && pointer ? pointer.y - applied.y : 0;
@@ -670,7 +680,7 @@ export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }:
         dx === 0 && dy === 0 ? "none" : `translate(${dx}px, ${dy}px)`,
       );
     }
-  };
+  }, [appliedGesturePoint]);
 
   /** 手势收尾；无论成败都清掉拖动预览。 */
   const finish = (x: number, y: number, shift: boolean) =>
@@ -678,6 +688,20 @@ export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }:
       if (session.appliedGesturePoint() === null) clearPreview();
     });
   const scene = session.scene;
+
+  // 场景更新：手势仍在进行就按「指针 − 已应用位置」重画预览；手势已结束就清掉
+  useLayoutEffect(() => {
+    if (previewIds.current.length === 0) return;
+    if (appliedGesturePoint() === null) {
+      clearPreview();
+      return;
+    }
+    // 被拖的元素没了（删除 / 撤销）：不再给它打预览
+    previewIds.current = previewIds.current.filter((id) =>
+      scene?.items.some((item) => item.id === id),
+    );
+    paintPreview();
+  }, [scene, appliedGesturePoint, clearPreview, paintPreview]);
 
   useLayoutEffect(() => {
     const el = viewportRef.current;
@@ -738,13 +762,18 @@ export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }:
   // 指针事件挂在视口容器上而不是页面 SVG 上：页面外的灰色工作区同样能清空选择、拉出框选
   /** 拾取之后开手势。拾取与开手势都要等引擎往返，点得快时松开会先到：那就一开完立刻按
    *  松开点收掉，不让手势悬在引擎里（悬着的手势会被之后迟到的收尾拿旧快照盖掉其间的修改）。 */
-  const beginAfterPick = async (kind: GestureKind, point: { x: number; y: number }) => {
+  const beginAfterPick = async (
+    kind: GestureKind,
+    point: { x: number; y: number },
+    selection: string[],
+  ) => {
     await session.begin(kind, point.x, point.y, zoom);
+    if (kind.kind === "move") previewIds.current = selection;
     const released = takeEarlyRelease();
     drag.current = { kind: released ? "idle" : "gesture" };
     if (released) {
       const end = toDoc(released);
-      await session.done(end.x, end.y, zoom, released.shift);
+      await finish(end.x, end.y, released.shift);
     }
   };
 
@@ -869,12 +898,13 @@ export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }:
           elementId === selectedConnector?.id
             ? { kind: "bend", connector: elementId, index: null }
             : { kind: "move" };
+        if (kind.kind === "move") previewIds.current = scene.selection?.ids ?? [];
         await session.begin(kind, point.x, point.y, zoom);
       } else {
         // 先拾取（选中它），成功后再开拖
         drag.current = { kind: "starting" };
-        await session.pick(point.x, point.y, zoom, event.shiftKey);
-        await beginAfterPick({ kind: "move" }, point);
+        const picked = await session.pick(point.x, point.y, zoom, event.shiftKey);
+        await beginAfterPick({ kind: "move" }, point, picked?.selection?.ids ?? []);
       }
       return;
     }
@@ -882,7 +912,11 @@ export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }:
     pressTarget.current = target;
     drag.current = { kind: "starting" };
     const picked = await session.pick(point.x, point.y, zoom, event.shiftKey);
-    await beginAfterPick({ kind: picked?.selection ? "move" : "marquee" }, point);
+    await beginAfterPick(
+      { kind: picked?.selection ? "move" : "marquee" },
+      point,
+      picked?.selection?.ids ?? [],
+    );
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -907,7 +941,7 @@ export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }:
       (scene?.selection?.ids.length ?? 0) > 1
         ? press
         : null;
-    void session.done(point.x, point.y, zoom, event.shiftKey).then(() => {
+    void finish(point.x, point.y, event.shiftKey).then(() => {
       if (clicked) void session.select([clicked.id], zoom);
       if (tool !== "select") onToolChange("select");
     });
@@ -941,6 +975,8 @@ export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }:
       return;
     }
     const point = toDoc(event);
+    pointerDoc.current = point;
+    paintPreview();
     session.move(point.x, point.y, zoom, event.shiftKey);
   };
 

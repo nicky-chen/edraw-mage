@@ -50,6 +50,8 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [tool, setTool] = useState<Tool>("select");
+  /** 格式刷：已吸取样式的源元素；null 表示没在格式刷状态。 */
+  const [formatBrush, setFormatBrush] = useState<string | null>(null);
 
   const scene = session.scene;
 
@@ -93,6 +95,7 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
         void session.arrange({ kind: "nudge", dx: nudge[0] * step, dy: nudge[1] * step }, zoom);
       } else if (event.key === "Escape") {
         setTool("select");
+        setFormatBrush(null);
         void session.selectNone(zoom);
       }
     };
@@ -117,6 +120,15 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     [insert, zoom],
   );
 
+  // 格式刷：吸取样式后，选中一变就把样式套到新选中的元素上，用完即收
+  const selectionKey = scene?.selection?.ids.join(",") ?? "";
+  useEffect(() => {
+    if (!formatBrush || !selectionKey) return;
+    const targets = selectionKey.split(",").filter((id) => id !== formatBrush);
+    if (targets.length === 0) return;
+    void session.copyStyle(formatBrush, targets, zoom).then(() => setFormatBrush(null));
+  }, [selectionKey, formatBrush, session, zoom]);
+
   // 功能区与面板能做的动作：它们只认 lib 里的契约，不反向依赖编辑器
   const actions: EditorActions = {
     scene,
@@ -133,6 +145,15 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       void session.insertTextBox(x, y, TEXT_BOX.width, TEXT_BOX.height, zoom);
     },
     addPage: () => void session.page({ kind: "add" }, zoom),
+    page: (action) => void session.page(action, zoom),
+    copyStyle: (source, targets) => void session.copyStyle(source, targets, zoom),
+    applyTheme: (theme) => void session.applyTheme(theme, zoom),
+    formatBrush,
+    armFormatBrush: () => {
+      const [only] = scene?.selection?.ids ?? [];
+      if (only) setFormatBrush(only);
+    },
+    cancelFormatBrush: () => setFormatBrush(null),
   };
 
   const pages = scene?.pages ?? [];

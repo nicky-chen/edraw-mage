@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
+import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
@@ -33,6 +34,17 @@ export interface EditorActions {
   insertText: () => void;
   /** 插入空白页（插到当前页之后并切过去）。 */
   addPage: () => void;
+  /** 对当前页做页面设置（尺寸 / 背景色）。 */
+  page: (action: PageAction) => void;
+  /** 格式刷：把 `source` 的样式套到 `targets`。 */
+  copyStyle: (source: string, targets: string[]) => void;
+  /** 给当前页套用内置主题（按 id）。 */
+  applyTheme: (theme: string) => void;
+  /** 格式刷：已吸取样式的源元素；null 表示没在格式刷状态。 */
+  formatBrush: string | null;
+  /** 吸取当前唯一选中元素的样式，进入格式刷状态。 */
+  armFormatBrush: () => void;
+  cancelFormatBrush: () => void;
 }
 
 const noop = () => undefined;
@@ -48,6 +60,12 @@ const EMPTY_ACTIONS: EditorActions = {
   setTextStyle: noop,
   insertText: noop,
   addPage: noop,
+  page: noop,
+  copyStyle: noop,
+  applyTheme: noop,
+  formatBrush: null,
+  armFormatBrush: noop,
+  cancelFormatBrush: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);
@@ -65,6 +83,7 @@ export function styleChange(patch: Partial<StyleChange>): StyleChange {
     begin_arrow: null,
     end_arrow: null,
     connector_kind: null,
+    shadow: null,
     ...patch,
   };
 }
@@ -89,5 +108,7 @@ export function textStylePatch(patch: Partial<TextStylePatch>): TextStylePatch {
     underline: patch.underline ?? null,
     align: patch.align ?? null,
     v_align: patch.v_align ?? null,
+    line_height: patch.line_height ?? null,
+    list: patch.list ?? null,
   };
 }

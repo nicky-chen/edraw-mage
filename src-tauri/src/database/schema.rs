@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS pages (
     width       REAL NOT NULL,
     height      REAL NOT NULL,
     content     TEXT NOT NULL,
+    background  TEXT,
     UNIQUE (document_id, position)
 );
 ";
@@ -44,6 +45,20 @@ pub(super) fn set_user_version(conn: &Connection, version: i32) -> AppResult<()>
     Ok(())
 }
 
+/// 给已有的表补一列（已有就跳过）。未上线阶段新增的列靠它对旧的开发库文件生效。
+fn ensure_column(conn: &Connection, table: &str, column: &str, decl: &str) -> AppResult<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let exists = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .any(|name| name == column);
+    drop(stmt);
+    if !exists {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl};"))?;
+    }
+    Ok(())
+}
+
 /// 把连接上的库带到 [`SCHEMA_VERSION`]：先拒绝比应用更新的库，再幂等建表，最后逐版升级。
 pub fn migrate(conn: &Connection) -> AppResult<()> {
     let version = user_version(conn)?;
@@ -53,6 +68,7 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
         )));
     }
     conn.execute_batch(SCHEMA)?;
+    ensure_column(conn, "pages", "background", "TEXT")?;
     // 逐版升级：每段只负责「从上一版到这一版」，已到版本的库会跳过。
     // 0 → 1：初始表结构已由上面的建表语句建好，这里只落版本号。
     if version < 1 {

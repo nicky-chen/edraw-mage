@@ -6,13 +6,15 @@
 //! 显式换行永远生效。装不下的超宽单元独占一行（文本框自动撑开是上层的事）。
 
 use super::TextMeasurer;
-use crate::engine::model::TextStyle;
+use crate::engine::model::{ListStyle, TextStyle};
 
 /// 排好的文本块：行文本、行宽、行高与总尺寸。
 #[derive(Debug, Clone, PartialEq)]
 pub struct LaidOutText {
     pub lines: Vec<String>,
     pub widths: Vec<f64>,
+    /// 每一行左侧的缩进（列表续行与正文起点对齐）；普通文本全为 0。
+    pub indents: Vec<f64>,
     pub line_height: f64,
     /// 最宽一行的宽度（悬挂标点可能超出 `max_width`）。
     pub width: f64,
@@ -155,21 +157,58 @@ pub fn layout_text(
     text: &str,
     max_width: f64,
 ) -> LaidOutText {
-    let line_height = measurer.line_height(font);
+    // 排版行高 = 字体行高 × 行距倍数（0.5–4 倍之间）
+    let line_height = measurer.line_height(font) * font.line_height.clamp(0.5, 4.0);
     let mut lines: Vec<String> = Vec::new();
-    for paragraph in text.split('\n') {
-        let units = tokenize(measurer, font, paragraph);
-        wrap_paragraph(measurer, font, &units, max_width, &mut lines);
+    let mut indents: Vec<f64> = Vec::new();
+    for (number, paragraph) in text.split('\n').enumerate() {
+        // 列表：每段首行带符号（占一段缩进），续行从正文起点排
+        let marker = match font.list {
+            ListStyle::None => None,
+            ListStyle::Bullet => Some("• ".to_string()),
+            ListStyle::Decimal => Some(format!("{}. ", number + 1)),
+        };
+        let mut wrapped = Vec::new();
+        match &marker {
+            None => {
+                let units = tokenize(measurer, font, paragraph);
+                wrap_paragraph(measurer, font, &units, max_width, &mut wrapped);
+                indents.extend(std::iter::repeat_n(0.0, wrapped.len()));
+            }
+            Some(marker) => {
+                let marker_width = measurer.measure(font, marker);
+                let units = tokenize(measurer, font, paragraph.trim_start());
+                wrap_paragraph(
+                    measurer,
+                    font,
+                    &units,
+                    (max_width - marker_width).max(0.0),
+                    &mut wrapped,
+                );
+                if let Some(first) = wrapped.first_mut() {
+                    *first = format!("{marker}{first}");
+                }
+                for index in 0..wrapped.len() {
+                    indents.push(if index == 0 { 0.0 } else { marker_width });
+                }
+            }
+        }
+        lines.extend(wrapped);
     }
     let widths: Vec<f64> = lines
         .iter()
         .map(|line| measurer.measure(font, line))
         .collect();
-    let width = widths.iter().cloned().fold(0.0, f64::max);
+    let width = widths
+        .iter()
+        .zip(&indents)
+        .map(|(line_width, indent)| line_width + indent)
+        .fold(0.0, f64::max);
     let height = lines.len() as f64 * line_height;
     LaidOutText {
         lines,
         widths,
+        indents,
         line_height,
         width,
         height,
@@ -179,7 +218,7 @@ pub fn layout_text(
 #[cfg(test)]
 mod tests {
     // 从父模块的再导出路径取（与未来 render 的用法一致），保证再导出不是死代码
-    use crate::engine::model::TextStyle;
+    use crate::engine::model::{ListStyle, TextStyle};
     use crate::engine::text::{layout_text, FakeMeasurer, LaidOutText};
 
     /// 默认 10pt：半角 5pt、全角 10pt。
@@ -274,5 +313,51 @@ mod tests {
     fn non_positive_width_degrades_to_one_unit_per_line() {
         let laid = layout("ab cd", 0.0);
         assert_eq!(laid.lines, ["ab", "cd"]);
+    }
+
+    #[test]
+    fn line_height_multiplies_the_font_line_height() {
+        let font = TextStyle {
+            font_family: "test".to_string(),
+            font_size: 10.0,
+            line_height: 1.5,
+            ..TextStyle::default()
+        };
+        let laid = layout_text(&FakeMeasurer, &font, "a\nb", 100.0);
+        assert_eq!(laid.line_height, 18.0);
+        assert_eq!(laid.height, 36.0);
+        assert_eq!(laid.indents, [0.0, 0.0]);
+    }
+
+    #[test]
+    fn lists_mark_first_lines_and_indent_continuations() {
+        let bullet = TextStyle {
+            font_family: "test".to_string(),
+            font_size: 10.0,
+            list: ListStyle::Bullet,
+            ..TextStyle::default()
+        };
+        // 「• 」宽 15pt；第二段在去掉符号后的宽度里折行，续行缩进到正文起点
+        let laid = layout_text(&FakeMeasurer, &bullet, "one\ntwo three four", 60.0);
+        assert_eq!(laid.lines, ["• one", "• two three", "four"]);
+        assert_eq!(laid.indents, [0.0, 0.0, 15.0]);
+        // 总宽按「缩进 + 行宽」算
+        assert_eq!(laid.width, 60.0);
+
+        let decimal = TextStyle {
+            list: ListStyle::Decimal,
+            ..bullet.clone()
+        };
+        let laid = layout_text(&FakeMeasurer, &decimal, "a\nb\nc", 100.0);
+        assert_eq!(laid.lines, ["1. a", "2. b", "3. c"]);
+        // 关掉列表就是普通文本
+        let plain = TextStyle {
+            list: ListStyle::None,
+            ..decimal
+        };
+        assert_eq!(
+            layout_text(&FakeMeasurer, &plain, "a\nb", 100.0).lines,
+            ["a", "b"]
+        );
     }
 }

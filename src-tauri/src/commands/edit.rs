@@ -523,15 +523,7 @@ fn connector_of_mut<'a>(editor: &'a mut Editor, id: &str) -> Option<&'a mut Conn
 
 /// 在按下处新增拐点时应插进拐点数组的位置：按它沿路线的先后，落在已有拐点之间。
 fn waypoint_insert_position(page: &Page, connector: &ConnectorElement, point: Point) -> usize {
-    let (start, end, start_dir, end_dir) = render::connector_ends(&page.elements, connector);
-    let route = routing::route(
-        connector.connector,
-        start,
-        start_dir,
-        end,
-        end_dir,
-        &connector.waypoints,
-    );
+    let route = render::route_of(page, connector);
     let flat = routing::flatten(&route, CONNECTOR_HIT_SAMPLES);
     let nearest = |to: Point| {
         flat.iter()
@@ -779,16 +771,7 @@ pub(crate) fn hit_element(page: &Page, element: &Element, point: Point, zoom: f6
         }
         Element::Text(_) => hit_rect(base, point, pick_tolerance(1.0, zoom)),
         Element::Connector(connector) => {
-            let (start, end, start_dir, end_dir) =
-                render::connector_ends(&page.elements, connector);
-            let route = routing::route(
-                connector.connector,
-                start,
-                start_dir,
-                end,
-                end_dir,
-                &connector.waypoints,
-            );
+            let route = render::route_of(page, connector);
             let points = routing::flatten(&route, CONNECTOR_HIT_SAMPLES);
             // 连接线比图形难点中：容差多给两个点
             hit_polyline(

@@ -2,6 +2,7 @@
 import type { DashStyle } from "./DashStyle";
 import type { Point } from "./Point";
 import type { RenderItemKind } from "./RenderItemKind";
+import type { Shadow } from "./Shadow";
 import type { TextLine } from "./TextLine";
 
 /**
@@ -29,6 +30,10 @@ stroke_dasharray: string | null,
  * 线型：给界面标出「当前值」用（画法仍看 `stroke_dasharray`）。
  */
 dash: DashStyle, 
+/**
+ * 外阴影（只有形状有）：界面照它画投影。
+ */
+shadow: Shadow | null, 
 /**
  * 文字行（图形内嵌文字、独立文本框、连接线标注）。
  */

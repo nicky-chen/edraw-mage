@@ -911,6 +911,31 @@ describe("编辑会话接线", () => {
     );
   });
 
+  it("拖动即时预览：场景回来前元素组先按指针领先量位移，回来后校正，收尾后清掉", async () => {
+    const { container } = await openEditorWith({ selection: selectionOfRect });
+    const group = canvasNodes(container).item as SVGGElement;
+    const viewport = container.querySelector("[data-canvas-viewport]");
+    if (!viewport) throw new Error("画布视口没有渲染出来");
+
+    fireEvent.pointerDown(group, {
+      button: 0,
+      buttons: 1,
+      clientX: 150,
+      clientY: 125,
+      pointerId: 7,
+    });
+    // 开拖的场景还没回来，指针已经走了 +40：先按领先量位移
+    fireEvent.pointerMove(viewport, { buttons: 1, clientX: 190, clientY: 125, pointerId: 7 });
+    expect(group.style.transform).toBe("translate(40px)");
+    // 手势帧的场景回来（已应用点追上指针）：预览校正为无位移
+    await waitFor(() => expect(mocks.updateGesture).toHaveBeenCalled());
+    await waitFor(() => expect(group.style.transform).toBe("none"));
+
+    fireEvent.pointerUp(viewport, { button: 0, clientX: 190, clientY: 125, pointerId: 7 });
+    await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
+    await waitFor(() => expect(group.style.transform).toBe(""));
+  });
+
   it("悬浮图形出现四向「+」，点一下快速添加相连图形；从胶点按下即拉连接线", async () => {
     mocks.newDocument.mockImplementation(() =>
       Promise.resolve(
