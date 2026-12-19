@@ -184,7 +184,39 @@
     "themeGalleryPrev": "Previous themes",
     "themeGalleryNext": "Next themes",
     "quickStyleGalleryPrev": "Previous quick styles",
-    "quickStyleGalleryNext": "Next quick styles"
+    "quickStyleGalleryNext": "Next quick styles",
+    "menu": {
+      "toFront": "Bring to Front",
+      "forward": "Bring Forward",
+      "backward": "Send Backward",
+      "toBack": "Send to Back",
+      "group": "Group",
+      "ungroup": "Ungroup",
+      "flipHorizontal": "Flip Horizontal",
+      "flipVertical": "Flip Vertical",
+      "alignLeft": "Align Left",
+      "alignCenterH": "Align Center",
+      "alignRight": "Align Right",
+      "alignTop": "Align Top",
+      "alignMiddle": "Align Middle",
+      "alignBottom": "Align Bottom",
+      "distributeH": "Distribute Horizontally",
+      "distributeV": "Distribute Vertically",
+      "lock": "Lock",
+      "unlock": "Unlock",
+      "rotateRight": "Rotate Right 90°",
+      "rotateLeft": "Rotate Left 90°",
+      "noFill": "No Fill",
+      "fillColor": "Fill Color",
+      "noLine": "No Line",
+      "lineColor": "Line Color",
+      "lineWidth": "Line Width",
+      "lineDash": "Line Style",
+      "dashSolid": "Solid",
+      "dashDashed": "Dashed",
+      "dashDotted": "Dotted",
+      "dashDashDot": "Dash Dot"
+    }
   },
   "rail": {
     "collapse": "Collapse sidebar",
@@ -255,6 +287,46 @@
       "copy": "⌘ C",
       "paste": "⌘ V",
       "selectAll": "⌘ A"
+    },
+    "text": "Text",
+    "fontSize": "Font Size",
+    "fontIncrease": "Increase Font Size",
+    "fontDecrease": "Decrease Font Size",
+    "bold": "Bold",
+    "italic": "Italic",
+    "underline": "Underline",
+    "connector": "Connector",
+    "startArrow": "Start Arrow",
+    "endArrow": "End Arrow",
+    "pageComingSoon": "Page settings are coming soon.",
+    "themeComingSoon": "Themes are coming soon.",
+    "option": {
+      "noFill": "No Fill",
+      "solidFill": "Solid",
+      "noLine": "No Line",
+      "line": "Line",
+      "dashSolid": "Solid",
+      "dashDashed": "Dashed",
+      "dashDotted": "Dotted",
+      "dashDashDot": "Dash Dot",
+      "align": {
+        "left": "Left",
+        "center": "Center",
+        "right": "Right"
+      },
+      "connectorKind": {
+        "straight": "Straight",
+        "curved": "Curved",
+        "orthogonal": "Orthogonal"
+      },
+      "arrow": {
+        "none": "None",
+        "triangle": "Triangle",
+        "open": "Open",
+        "stealth": "Stealth",
+        "diamond": "Diamond",
+        "circle": "Circle"
+      }
     }
   },
   "status": {
@@ -268,7 +340,9 @@
     "zoomIn": "Zoom in",
     "pageNav": "Page navigator",
     "fitWhole": "Fit page",
-    "slideshow": "Slideshow"
+    "slideshow": "Slideshow",
+    "deletePage": "Delete page",
+    "switchPage": "Switch to this page"
   },
   "start": {
     "new": "New",
@@ -322,5 +396,8 @@
     "languageZh": "简体中文",
     "languageZhTW": "繁體中文",
     "languageEn": "English"
+  },
+  "editor": {
+    "textEditor": "Text editing"
   }
 }

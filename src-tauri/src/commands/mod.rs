@@ -1,12 +1,25 @@
 //! Tauri 命令：对引擎处理函数的薄封装。命令本身只做两件事——取状态锁、调处理函数；
 //! 任何业务逻辑都写在 `handle_*` 里，让浏览器联调桥（`ipc_bridge`）能复用同一份实现。
 
+pub mod arrange;
 pub mod doc;
+pub mod edit;
+pub mod style;
+
+use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::error::AppResult;
+use crate::engine::dto::{DocSummary, SceneDto, SelectionBox};
+use crate::engine::geom::handles::selection_geometry;
+use crate::engine::geom::Bounds;
+use crate::engine::model::{Element, Page, ShapeKind};
+use crate::engine::ops::ChangeSet;
+use crate::engine::ports;
+use crate::engine::render::{presented_base, render_page};
+use crate::error::{AppError, AppResult};
+use crate::store::{Editor, EngineState, Gesture};
 
 /// 全部 Tauri 命令名（不含路径前缀），只给测试做交叉核对用：
 /// `ipc_bridge` 的测试断言每个命令都有同名路由；`lib.rs` 的集成测试按真实注册表
@@ -14,7 +27,219 @@ use crate::error::AppResult;
 ///
 /// 新增命令时三处一起改：这里、`lib.rs` 的 `generate_handler!`、`ipc_bridge::routes`。
 #[cfg(test)]
-pub(crate) const COMMAND_NAMES: &[&str] = &["app_info", "doc_new", "scene_get"];
+pub(crate) const COMMAND_NAMES: &[&str] = &[
+    "app_info",
+    "doc_new",
+    "scene_get",
+    "element_insert",
+    "selection_set",
+    "selection_pick",
+    "selection_marquee",
+    "element_delete",
+    "gesture_begin",
+    "gesture_update",
+    "gesture_end",
+    "undo",
+    "redo",
+    "text_insert",
+    "connector_insert",
+    "connected_shape_insert",
+    "selection_all",
+    "arrange",
+    "clipboard",
+    "element_style_set",
+    "text_style_set",
+    "text_commit",
+    "page",
+    "doc_restore",
+];
+
+/// 取出打开文档的编辑会话（没有文档时报 `not_found`）。
+pub(crate) fn editor_of_mut(state: &mut EngineState) -> AppResult<&mut Editor> {
+    state
+        .editor
+        .as_mut()
+        .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))
+}
+
+/// 当前活动页。
+pub(crate) fn active_page(editor: &Editor) -> AppResult<&Page> {
+    editor
+        .doc
+        .pages
+        .get(editor.doc.active_page)
+        .ok_or_else(|| AppError::NotFound("当前页不存在".to_string()))
+}
+
+/// 当前活动页的可变引用。
+pub(crate) fn active_page_mut(editor: &mut Editor) -> AppResult<&mut Page> {
+    editor
+        .doc
+        .pages
+        .get_mut(editor.doc.active_page)
+        .ok_or_else(|| AppError::NotFound("当前页不存在".to_string()))
+}
+
+/// 把一次修改应用到文档并入撤销栈（空修改直接忽略）。
+/// 非手势的修改到来时先放弃悬着的手势（见 [`edit::abandon_gesture`]）。
+pub(crate) fn commit_change(
+    editor: &mut Editor,
+    change: ChangeSet,
+    merge_key: Option<String>,
+) -> AppResult<()> {
+    edit::abandon_gesture(editor);
+    if change.is_empty() {
+        return Ok(());
+    }
+    change.apply(&mut editor.doc)?;
+    editor.history.commit(change, merge_key);
+    Ok(())
+}
+
+/// 提交后自动保存：整份文档落库（页面整组替换），保存成功清掉脏标记。
+pub(crate) fn commit_autosave(state: &mut EngineState) -> AppResult<()> {
+    let editor = state
+        .editor
+        .as_mut()
+        .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
+    editor.dirty = true;
+    let doc = &editor.doc;
+    state.db.save_document(doc)?;
+    editor.dirty = false;
+    Ok(())
+}
+
+/// 把选择集扩展成整组：选中组里任何一个成员等于选中整组。结果按页面顺序（绘制顺序），
+/// 没有成组的元素原样保留。
+pub(crate) fn expand_groups(page: &Page, ids: &[String]) -> Vec<String> {
+    let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let groups: HashSet<&str> = page
+        .elements
+        .iter()
+        .filter(|element| wanted.contains(element.base().id.as_str()))
+        .filter_map(|element| element.base().group_id.as_deref())
+        .collect();
+    page.elements
+        .iter()
+        .filter(|element| {
+            let base = element.base();
+            wanted.contains(base.id.as_str())
+                || base
+                    .group_id
+                    .as_deref()
+                    .is_some_and(|group| groups.contains(group))
+        })
+        .map(|element| element.base().id.clone())
+        .collect()
+}
+
+/// 唯一选中元素的胶点（形状四边中点 / 文本框四边中点）或拐点（连接线）。
+fn focus_decorations(
+    page: &Page,
+    selection: &[String],
+) -> (
+    Vec<crate::engine::geom::Point>,
+    Vec<crate::engine::geom::Point>,
+) {
+    let [only] = selection else {
+        return (Vec::new(), Vec::new());
+    };
+    let Some(element) = page
+        .elements
+        .iter()
+        .find(|element| element.base().id == *only)
+    else {
+        return (Vec::new(), Vec::new());
+    };
+    match element {
+        Element::Shape(shape) => (ports::glue_points(element.base(), shape.shape), Vec::new()),
+        Element::Text(_) => (
+            ports::glue_points(element.base(), ShapeKind::Rectangle),
+            Vec::new(),
+        ),
+        Element::Connector(connector) => (Vec::new(), connector.waypoints.clone()),
+    }
+}
+
+/// 场景快照：所有编辑命令的统一返回值。前端拿它整页重画（渲染项按元素 id 做 key，
+/// DOM 更新交给 React diff）。
+pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneDto> {
+    let editor = state
+        .editor
+        .as_ref()
+        .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
+    let page = active_page(editor)?;
+    let items = render_page(page, &state.fonts);
+
+    let selection = if editor.selection.is_empty() {
+        None
+    } else {
+        let bases: Vec<_> = page
+            .elements
+            .iter()
+            .filter(|element| editor.selection.contains(&element.base().id))
+            .map(|element| presented_base(page, element))
+            .collect();
+        let geometry = selection_geometry(&bases, zoom)
+            .ok_or_else(|| AppError::InvalidInput("空选区不应有选中框".to_string()))?;
+        Some(SelectionBox {
+            ids: editor.selection.clone(),
+            geometry,
+        })
+    };
+    let marquee = match &editor.gesture {
+        Some(Gesture::Marquee { start, current }) => {
+            Some(Bounds::from_points([*start, *current]).expect("两个点总能构成包围盒"))
+        }
+        _ => None,
+    };
+    // 连接线手势期间：吸附目标元素的胶点（前端画 ✕ 标记）优先于选中元素的装饰
+    let (mut glue_points, waypoints) = focus_decorations(page, &editor.selection);
+    if matches!(
+        editor.gesture,
+        Some(Gesture::Connect { .. } | Gesture::Endpoint { .. })
+    ) {
+        glue_points = editor.snap_glue.clone();
+    }
+
+    let pages = editor
+        .doc
+        .pages
+        .iter()
+        .enumerate()
+        .map(|(index, page)| page_summary(page, index))
+        .collect();
+
+    Ok(SceneDto {
+        doc: DocSummary {
+            id: editor.doc.id.clone(),
+            title: editor.doc.title.clone(),
+            page_count: editor.doc.pages.len() as u32,
+            active_page: editor.doc.active_page as u32,
+            can_undo: editor.history.can_undo(),
+            can_redo: editor.history.can_redo(),
+            dirty: editor.dirty,
+        },
+        page: page_summary(page, editor.doc.active_page),
+        items,
+        selection,
+        marquee,
+        guides: editor.guides.clone(),
+        pages,
+        glue_points,
+        waypoints,
+    })
+}
+
+fn page_summary(page: &Page, index: usize) -> crate::engine::dto::PageSummary {
+    crate::engine::dto::PageSummary {
+        id: page.id.clone(),
+        name: page.name.clone(),
+        index: index as u32,
+        width: page.size.width,
+        height: page.size.height,
+    }
+}
 
 /// `app_info` 返回：客户端版本与平台。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

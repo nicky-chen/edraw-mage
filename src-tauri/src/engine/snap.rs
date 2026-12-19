@@ -8,17 +8,23 @@
 //! 每根轴独立取「修正量最小」的候选；两轴修正量都为 0 时不产生参考线。
 //! 静止元素集合由调用方给（不含正在移动的元素自己）。
 
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
 use crate::engine::geom::{Bounds, Point};
 
 /// 吸附参考线：画在画布上帮用户确认对齐位置。
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/GuideLine.ts")]
 pub struct GuideLine {
     /// 轴：`X` 表示竖线（x = at），`Y` 表示横线（y = at）。
     pub axis: Axis,
     pub at: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "../../src/lib/types/bindings/SnapAxis.ts")]
 pub enum Axis {
     X,
     Y,

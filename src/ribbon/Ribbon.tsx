@@ -10,6 +10,10 @@ export interface RibbonProps {
   activeTab: RibbonTabId;
   onTabChange: (tab: RibbonTabId) => void;
   onBack: () => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 /** 快捷访问栏上的图标按钮（24×24 热区）。 */
@@ -42,7 +46,15 @@ function QatButton({
  * 功能区：快捷访问栏（返回 / 文件 / 撤销重做 / 保存 + 选项卡 + 搜索 + 右侧入口）
  * 与下方的选项卡内容。静态外壳阶段只切换选项卡，按钮不触发动作。
  */
-export function Ribbon({ activeTab, onTabChange, onBack }: RibbonProps) {
+export function Ribbon({
+  activeTab,
+  onTabChange,
+  onBack,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+}: RibbonProps) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
   const Content = RIBBON_TAB_CONTENT[activeTab];
@@ -59,8 +71,8 @@ export function Ribbon({ activeTab, onTabChange, onBack }: RibbonProps) {
           {t("qat.file")}
         </button>
         <span className="mx-1 h-4 w-px bg-border" />
-        <QatButton icon="undo" label={t("qat.undo")} disabled />
-        <QatButton icon="redo" label={t("qat.redo")} disabled />
+        <QatButton icon="undo" label={t("qat.undo")} disabled={!canUndo} onClick={onUndo} />
+        <QatButton icon="redo" label={t("qat.redo")} disabled={!canRedo} onClick={onRedo} />
         <span className="mx-1 h-4 w-px bg-border" />
         <QatButton icon="save" label={t("qat.save")} />
         <QatButton icon="caretDown" label={t("qat.moreSaveOptions")} />

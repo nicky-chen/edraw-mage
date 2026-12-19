@@ -107,7 +107,7 @@
 | 分组 | 左右内边距 8，组间 1px 竖分隔线；组名 12 号弱文字居中贴底；右下角对话框启动器 10×10 |
 | 选中 / 悬停 | 选中：`bg-accent` + 品牌蓝文字；悬停：`bg-secondary` |
 | 不可用 | 图标与文字用 `disabled` 色 |
-| 对话框 | 720×520（`w-dialog-w` / `h-dialog-h`），最外层 `rounded-xl`，唯一允许 `shadow-lg` 的界面层 |
+| 对话框 | 720×520（`w-dialog-w` / `h-dialog-h`），最外层 `rounded-xl`；允许 `shadow-lg` 的界面层只有对话框、功能区下拉菜单浮层（`ribbon/RibbonMenu.tsx`，fixed 定位）与编辑器的错误提示横幅（`editor/ErrorBanner.tsx`） |
 
 ## 九、回归锁
 

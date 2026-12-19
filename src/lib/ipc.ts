@@ -9,9 +9,25 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import type { AppInfo } from "@/lib/types/bindings/AppInfo";
-import type { DocSummary } from "@/lib/types/bindings/DocSummary";
+import type { ArrangeRequest } from "@/lib/types/bindings/ArrangeRequest";
+import type { ClipboardRequest } from "@/lib/types/bindings/ClipboardRequest";
+import type { ConnectedInsertRequest } from "@/lib/types/bindings/ConnectedInsertRequest";
+import type { ConnectorInsertRequest } from "@/lib/types/bindings/ConnectorInsertRequest";
+import type { DeleteRequest } from "@/lib/types/bindings/DeleteRequest";
+import type { GestureBeginRequest } from "@/lib/types/bindings/GestureBeginRequest";
+import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
+import type { InsertShapeRequest } from "@/lib/types/bindings/InsertShapeRequest";
+import type { MarqueeRequest } from "@/lib/types/bindings/MarqueeRequest";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
+import type { PageRequest } from "@/lib/types/bindings/PageRequest";
+import type { PickRequest } from "@/lib/types/bindings/PickRequest";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import type { SceneRequest } from "@/lib/types/bindings/SceneRequest";
+import type { SelectionSetRequest } from "@/lib/types/bindings/SelectionSetRequest";
+import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
+import type { TextCommitRequest } from "@/lib/types/bindings/TextCommitRequest";
+import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
+import type { TextStyleRequest } from "@/lib/types/bindings/TextStyleRequest";
 
 /** 后端错误。`code` 对应 Rust `AppError::code()`，`message` 可直接展示。 */
 export class IpcError extends Error {
@@ -65,14 +81,119 @@ export function getAppInfo(): Promise<AppInfo> {
   return call<AppInfo>("app_info");
 }
 
-/** 新建文档，暂只支持空白模板（A4 横向）。 */
+/** 新建文档（暂只支持空白模板），返回初始场景。 */
 export function newDocument(
   req: NewDocRequest = { template: null, title: null },
-): Promise<DocSummary> {
-  return call<DocSummary>("doc_new", { req });
+): Promise<SceneDto> {
+  return call<SceneDto>("doc_new", { req });
 }
 
-/** 当前页全量场景：文档摘要、页面信息、渲染项。只在打开文档或切页时调用。 */
-export function getScene(): Promise<SceneDto> {
-  return call<SceneDto>("scene_get");
+/** 拉取当前场景（打开文档、切页、缩放变化后取选中框手柄的最新位置）。 */
+export function getScene(zoom: number): Promise<SceneDto> {
+  return call<SceneDto>("scene_get", { req: { zoom } satisfies SceneRequest });
+}
+
+/** 在页面坐标插入一个基础图形（插入后自动选中）。 */
+export function insertShape(req: InsertShapeRequest): Promise<SceneDto> {
+  return call<SceneDto>("element_insert", { req });
+}
+
+/** 直接设置选择集（ids 必须都存在）。 */
+export function setSelection(req: SelectionSetRequest): Promise<SceneDto> {
+  return call<SceneDto>("selection_set", { req });
+}
+
+/** 指针拾取：命中点下的最上层元素；`additive` 为 Shift 加选。 */
+export function pickAt(req: PickRequest): Promise<SceneDto> {
+  return call<SceneDto>("selection_pick", { req });
+}
+
+/** 框选：给定矩形按「碰触」或「完全包含」批量选择。 */
+export function marqueeSelect(req: MarqueeRequest): Promise<SceneDto> {
+  return call<SceneDto>("selection_marquee", { req });
+}
+
+/** 删除当前选择集。 */
+export function deleteSelection(req: DeleteRequest): Promise<SceneDto> {
+  return call<SceneDto>("element_delete", { req });
+}
+
+/** 手势开始（移动 / 缩放 / 旋转 / 框选）。 */
+export function beginGesture(req: GestureBeginRequest): Promise<SceneDto> {
+  return call<SceneDto>("gesture_begin", { req });
+}
+
+/** 手势进行中（前端保证同一时刻最多一个在途请求，最新指针位置胜出）。 */
+export function updateGesture(req: GesturePoint): Promise<SceneDto> {
+  return call<SceneDto>("gesture_update", { req });
+}
+
+/** 手势结束：落位并生成一条撤销记录。 */
+export function endGesture(req: GesturePoint): Promise<SceneDto> {
+  return call<SceneDto>("gesture_end", { req });
+}
+
+/** 撤销一步。 */
+export function undoScene(zoom: number): Promise<SceneDto> {
+  return call<SceneDto>("undo", { req: { zoom } satisfies SceneRequest });
+}
+
+/** 重做一步。 */
+export function redoScene(zoom: number): Promise<SceneDto> {
+  return call<SceneDto>("redo", { req: { zoom } satisfies SceneRequest });
+}
+
+/** 插入文本框（空内容，插入后自动选中；双击开始输入）。 */
+export function insertText(req: TextInsertRequest): Promise<SceneDto> {
+  return call<SceneDto>("text_insert", { req });
+}
+
+/** 按两端坐标插入连接线；端点落在元素上时后端钉到最近的胶点。 */
+export function connectorInsert(req: ConnectorInsertRequest): Promise<SceneDto> {
+  return call<SceneDto>("connector_insert", { req });
+}
+
+/** 「+」快速添加：在来源图形的某个胶点外侧插入相连的新图形。 */
+export function connectedShapeInsert(req: ConnectedInsertRequest): Promise<SceneDto> {
+  return call<SceneDto>("connected_shape_insert", { req });
+}
+
+/** 全选当前页的未锁定元素（成组的按整组选）。 */
+export function selectAllElements(zoom: number): Promise<SceneDto> {
+  return call<SceneDto>("selection_all", { req: { zoom } satisfies SceneRequest });
+}
+
+/** 排列类操作（微调 / 层级 / 翻转 / 旋转 / 锁定 / 组合 / 对齐分布），作用于当前选择集。 */
+export function arrangeElements(req: ArrangeRequest): Promise<SceneDto> {
+  return call<SceneDto>("arrange", { req });
+}
+
+/** 复制 / 剪切 / 粘贴 / 再制。 */
+export function clipboardAction(req: ClipboardRequest): Promise<SceneDto> {
+  return call<SceneDto>("clipboard", { req });
+}
+
+/** 对当前选择集改样式（只改给出的字段）。 */
+export function setElementStyle(req: StyleRequest): Promise<SceneDto> {
+  return call<SceneDto>("element_style_set", { req });
+}
+
+/** 对当前选择集里带文字的元素改文字样式。 */
+export function setTextStyleOf(req: TextStyleRequest): Promise<SceneDto> {
+  return call<SceneDto>("text_style_set", { req });
+}
+
+/** 提交某个元素的文字内容（双击编辑后）。 */
+export function commitElementText(req: TextCommitRequest): Promise<SceneDto> {
+  return call<SceneDto>("text_commit", { req });
+}
+
+/** 页面操作：加页 / 切换 / 重命名 / 删除。 */
+export function pageAction(req: PageRequest): Promise<SceneDto> {
+  return call<SceneDto>("page", { req });
+}
+
+/** 草稿恢复：读回最近自动保存的文档；没有草稿返回 null。 */
+export function restoreDocument(): Promise<SceneDto | null> {
+  return call<SceneDto | null>("doc_restore");
 }

@@ -189,6 +189,41 @@ fn curved_segments(
         .collect()
 }
 
+/// 把路线摊平成折线（贝塞尔按 `samples` 段采样）。命中判定与箭头定位都用它。
+pub fn flatten(route: &Route, samples: usize) -> Vec<Point> {
+    let samples = samples.max(2);
+    match route {
+        Route::Polyline(points) => points.clone(),
+        Route::Cubic(segments) => {
+            let mut out = Vec::new();
+            for segment in segments {
+                let [start, c1, c2, end] = *segment;
+                for i in 0..samples {
+                    let t = i as f64 / (samples - 1) as f64;
+                    out.push(cubic_point(start, c1, c2, end, t));
+                }
+            }
+            if let Some(last) = segments.last() {
+                out.push(last[3]);
+            }
+            out
+        }
+    }
+}
+
+/// 三次贝塞尔在参数 t 处的点。
+fn cubic_point(p0: Point, p1: Point, p2: Point, p3: Point, t: f64) -> Point {
+    let inv = 1.0 - t;
+    let a = inv * inv * inv;
+    let b = 3.0 * inv * inv * t;
+    let c = 3.0 * inv * t * t;
+    let d = t * t * t;
+    Point::new(
+        a * p0.x + b * p1.x + c * p2.x + d * p3.x,
+        a * p0.y + b * p1.y + c * p2.y + d * p3.y,
+    )
+}
+
 /// 清理折线：去掉重合点，合并同轴的连续共线点。
 fn cleanup_polyline(points: Vec<Point>) -> Vec<Point> {
     let mut deduped: Vec<Point> = Vec::with_capacity(points.len());

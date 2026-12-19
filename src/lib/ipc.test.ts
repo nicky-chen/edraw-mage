@@ -7,7 +7,24 @@ const { invokeMock, isTauriMock } = vi.hoisted(() => ({
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock, isTauri: isTauriMock }));
 
-import { IpcError, getAppInfo, getScene, newDocument } from "@/lib/ipc";
+import {
+  IpcError,
+  arrangeElements,
+  clipboardAction,
+  commitElementText,
+  connectedShapeInsert,
+  connectorInsert,
+  getAppInfo,
+  getScene,
+  insertText,
+  newDocument,
+  pageAction,
+  restoreDocument,
+  selectAllElements,
+  setElementStyle,
+  setTextStyleOf,
+} from "@/lib/ipc";
+import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 
 /** 替身 fetch：只实现 ipc.ts 用到的 ok / status / json。 */
 function stubFetch(ok: boolean, status: number, payload: unknown) {
@@ -31,10 +48,10 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
   });
 
   it("按 Tauri invoke 的参数约定 POST /ipc/:command", async () => {
-    const fetchMock = stubFetch(true, 200, { title: "联调", page_count: 1 });
-    const summary = await newDocument({ template: "blank", title: "联调" });
+    const fetchMock = stubFetch(true, 200, { doc: { title: "联调" }, items: [] });
+    const scene = await newDocument({ template: "blank", title: "联调" });
 
-    expect(summary.title).toBe("联调");
+    expect(scene.doc.title).toBe("联调");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/ipc/doc_new");
@@ -54,7 +71,7 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
   it("后端错误转成带 code 的 IpcError", async () => {
     stubFetch(false, 400, { code: "not_found", message: "未找到: 尚未打开文档" });
 
-    await expect(getScene()).rejects.toMatchObject({
+    await expect(getScene(1)).rejects.toMatchObject({
       name: "IpcError",
       code: "not_found",
       message: "未找到: 尚未打开文档",
@@ -63,7 +80,7 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
 
   it("没有错误体的非 2xx 响应归为 unknown", async () => {
     stubFetch(false, 500, null);
-    await expect(getScene()).rejects.toMatchObject({ code: "unknown", message: "HTTP 500" });
+    await expect(getScene(1)).rejects.toMatchObject({ code: "unknown", message: "HTTP 500" });
   });
 
   it("联调桥没启动（fetch 直接失败）也是 IpcError", async () => {
@@ -116,5 +133,64 @@ describe("ipc · 桌面通道（Tauri）", () => {
   it("非结构化错误归为 unknown", async () => {
     invokeMock.mockRejectedValue("boom");
     await expect(getAppInfo()).rejects.toMatchObject({ code: "unknown", message: "boom" });
+  });
+
+  it("排列 / 剪贴板 / 样式 / 文字 / 页面 / 草稿恢复：命令名与入参名同 Rust 侧一一对应", async () => {
+    invokeMock.mockResolvedValue(null);
+    const zoom = 1;
+    const stroke = { color: "#191919", width: 2, dash: null };
+    const emptyStyle = {
+      font_family: null,
+      font_size: null,
+      color: null,
+      bold: null,
+      italic: null,
+      underline: null,
+      align: null,
+      v_align: null,
+    };
+    const styleRequest: StyleRequest = {
+      fill: { kind: "solid", color: "#ffffff" },
+      stroke,
+      begin_arrow: null,
+      end_arrow: null,
+      connector_kind: null,
+      zoom,
+    };
+
+    await insertText({ x: 1, y: 2, width: 3, height: 4, zoom });
+    await connectorInsert({
+      start: { x: 1, y: 2 },
+      end: { x: 3, y: 4 },
+      connector: "straight",
+      zoom,
+    });
+    await connectedShapeInsert({ source: "a", port: 1, shape: "ellipse", zoom });
+    await selectAllElements(zoom);
+    await arrangeElements({ action: { kind: "nudge", dx: 1, dy: 0 }, zoom });
+    await clipboardAction({ action: "copy", zoom });
+    await setElementStyle(styleRequest);
+    await setTextStyleOf({ style: { ...emptyStyle, bold: true }, zoom });
+    await commitElementText({ id: "a", content: "你好", zoom });
+    await pageAction({ action: { kind: "switch", index: 1 }, zoom });
+    const restored = await restoreDocument();
+
+    expect(restored).toBeNull();
+    expect(invokeMock.mock.calls).toEqual([
+      ["text_insert", { req: { x: 1, y: 2, width: 3, height: 4, zoom } }],
+      [
+        "connector_insert",
+        { req: { start: { x: 1, y: 2 }, end: { x: 3, y: 4 }, connector: "straight", zoom } },
+      ],
+      ["connected_shape_insert", { req: { source: "a", port: 1, shape: "ellipse", zoom } }],
+      ["selection_all", { req: { zoom } }],
+      ["arrange", { req: { action: { kind: "nudge", dx: 1, dy: 0 }, zoom } }],
+      ["clipboard", { req: { action: "copy", zoom } }],
+      ["element_style_set", { req: styleRequest }],
+      ["text_style_set", { req: { style: { ...emptyStyle, bold: true }, zoom } }],
+      ["text_commit", { req: { id: "a", content: "你好", zoom } }],
+      ["page", { req: { action: { kind: "switch", index: 1 }, zoom } }],
+      ["doc_restore", undefined],
+    ]);
   });
 });

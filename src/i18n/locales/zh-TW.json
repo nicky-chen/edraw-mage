@@ -184,7 +184,39 @@
     "themeGalleryPrev": "上一組主題",
     "themeGalleryNext": "下一組主題",
     "quickStyleGalleryPrev": "上一組快速樣式",
-    "quickStyleGalleryNext": "下一組快速樣式"
+    "quickStyleGalleryNext": "下一組快速樣式",
+    "menu": {
+      "toFront": "置於頂層",
+      "forward": "上移一層",
+      "backward": "下移一層",
+      "toBack": "置於底層",
+      "group": "群組",
+      "ungroup": "取消群組",
+      "flipHorizontal": "水平翻轉",
+      "flipVertical": "垂直翻轉",
+      "alignLeft": "靠左對齊",
+      "alignCenterH": "水平置中",
+      "alignRight": "靠右對齊",
+      "alignTop": "頂端對齊",
+      "alignMiddle": "垂直置中",
+      "alignBottom": "底端對齊",
+      "distributeH": "橫向等距分佈",
+      "distributeV": "縱向等距分佈",
+      "lock": "鎖定",
+      "unlock": "解除鎖定",
+      "rotateRight": "向右旋轉 90°",
+      "rotateLeft": "向左旋轉 90°",
+      "noFill": "無填充",
+      "fillColor": "填充顏色",
+      "noLine": "無線條",
+      "lineColor": "線條顏色",
+      "lineWidth": "線寬",
+      "lineDash": "線型",
+      "dashSolid": "實線",
+      "dashDashed": "虛線",
+      "dashDotted": "點線",
+      "dashDashDot": "點劃線"
+    }
   },
   "rail": {
     "collapse": "收合側邊欄",
@@ -255,6 +287,46 @@
       "copy": "⌘ C",
       "paste": "⌘ V",
       "selectAll": "⌘ A"
+    },
+    "text": "文字",
+    "fontSize": "字號",
+    "fontIncrease": "增大字號",
+    "fontDecrease": "減小字號",
+    "bold": "粗體",
+    "italic": "斜體",
+    "underline": "底線",
+    "connector": "連接線",
+    "startArrow": "起點箭頭",
+    "endArrow": "終點箭頭",
+    "pageComingSoon": "頁面設定即將推出。",
+    "themeComingSoon": "主題即將推出。",
+    "option": {
+      "noFill": "無填充",
+      "solidFill": "純色",
+      "noLine": "無線條",
+      "line": "線條",
+      "dashSolid": "實線",
+      "dashDashed": "虛線",
+      "dashDotted": "點線",
+      "dashDashDot": "點劃線",
+      "align": {
+        "left": "靠左",
+        "center": "置中",
+        "right": "靠右"
+      },
+      "connectorKind": {
+        "straight": "直線",
+        "curved": "曲線",
+        "orthogonal": "直角"
+      },
+      "arrow": {
+        "none": "無",
+        "triangle": "三角",
+        "open": "開口",
+        "stealth": "隱形式",
+        "diamond": "菱形",
+        "circle": "圓形"
+      }
     }
   },
   "status": {
@@ -268,7 +340,9 @@
     "zoomIn": "放大",
     "pageNav": "頁面導覽",
     "fitWhole": "整頁",
-    "slideshow": "投影片放映"
+    "slideshow": "投影片放映",
+    "deletePage": "刪除頁面",
+    "switchPage": "切換到此頁"
   },
   "start": {
     "new": "新增",
@@ -322,5 +396,8 @@
     "languageZh": "简体中文",
     "languageZhTW": "繁體中文",
     "languageEn": "English"
+  },
+  "editor": {
+    "textEditor": "文字編輯"
   }
 }

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
 import { Button } from "@/components/ui/button";
-import { BASIC_SHAPES, FLOWCHART_SHAPES, SymbolGlyph } from "./symbolGlyphs";
+import { BASIC_SHAPES, FLOWCHART_SHAPES, SymbolGlyph, type SymbolKind } from "./symbolGlyphs";
 
 type SectionId = "myLib" | "basicShapes" | "flowchart";
 
@@ -34,7 +34,13 @@ function Section({
   );
 }
 
-function SymbolGrid({ kinds }: { kinds: readonly string[] }) {
+function SymbolGrid({
+  kinds,
+  onInsert,
+}: {
+  kinds: readonly SymbolKind[];
+  onInsert: (kind: SymbolKind) => void;
+}) {
   return (
     <div className="grid grid-cols-4 gap-0.5 px-0.5 pb-2">
       {kinds.map((kind) => (
@@ -42,9 +48,11 @@ function SymbolGrid({ kinds }: { kinds: readonly string[] }) {
           key={kind}
           type="button"
           aria-label={kind}
+          title={kind}
+          onClick={() => onInsert(kind)}
           className="flex h-8 items-center justify-center rounded-sm hover:bg-accent"
         >
-          <SymbolGlyph kind={kind as Parameters<typeof SymbolGlyph>[0]["kind"]} />
+          <SymbolGlyph kind={kind} />
         </button>
       ))}
     </div>
@@ -55,7 +63,14 @@ function SymbolGrid({ kinds }: { kinds: readonly string[] }) {
  * 符号库面板：搜索、标题行、带边框的分区卡片（我的库 / 基本形状 / 流程图）、底部「更多符号」。
  * 静态外壳阶段只展示占位符号，拖入画布的接线在画布交互阶段。
  */
-export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
+export function LibraryPane({
+  onOpenDialog,
+  onInsertSymbol,
+}: {
+  onOpenDialog: () => void;
+  /** 点击符号：插入对应图形到页面中心（拖入画布的接线后续接）。 */
+  onInsertSymbol: (kind: SymbolKind) => void;
+}) {
   const { t } = useTranslation();
   const [sections, setSections] = useState<Record<SectionId, boolean>>({
     myLib: true,
@@ -129,14 +144,14 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
           open={sections.basicShapes}
           onToggle={() => toggle("basicShapes")}
         >
-          <SymbolGrid kinds={BASIC_SHAPES} />
+          <SymbolGrid kinds={BASIC_SHAPES} onInsert={onInsertSymbol} />
         </Section>
         <Section
           title={t("library.flowchart")}
           open={sections.flowchart}
           onToggle={() => toggle("flowchart")}
         >
-          <SymbolGrid kinds={FLOWCHART_SHAPES} />
+          <SymbolGrid kinds={FLOWCHART_SHAPES} onInsert={onInsertSymbol} />
         </Section>
       </div>
 

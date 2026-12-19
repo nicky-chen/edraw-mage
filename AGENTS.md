@@ -12,7 +12,9 @@
 - **类型契约用 ts-rs**：命令入参与返回类型标 `#[derive(ts_rs::TS)]` + `#[ts(export, export_to = "../../src/lib/types/bindings/<Name>.ts")]`（路径相对 `src-tauri/src/`）。改了类型跑 `pnpm bindings:gen` 并提交生成物（`pnpm verify` 校验生成物与 Rust 定义一一对应且已提交）。前端从 `@/lib/types/bindings/<Name>` 导入，禁止手写镜像类型。
 - **新增命令四处一起改**：`commands/` 里写 `handle_*` 处理函数与 `#[tauri::command]` 薄封装；`lib.rs` 的 `generate_handler!`；`ipc_bridge::routes`（参数名与命令形参名一致）；`src/lib/ipc.ts` 加带类型的包装函数。`COMMAND_NAMES` 同步，测试会按真实注册表把每个命令经 IPC 调一遍。
 - **视口（缩放 / 平移）是前端状态**，随手势事件带给 Rust。
-- **前端模块依赖走白名单**：`architecture-policy.json` 规定每个顶层模块能 import 谁（`pnpm architecture:check`，零基线）。`components` 是通用基座、不依赖业务模块；业务模块只向下依赖 `components` / `i18n` / `lib`。新增顶层模块先在策略里声明，`editor` 需要组合 `ribbon` / `library` / `panels` 时才放开对应依赖。
+- **手势协议**：`gesture_begin / update / end` 三段式；非手势的修改一律经 `commands::commit_change`（撤销 / 重做、页面操作同样先调 `abandon_gesture`）——它会先放弃悬着的手势，迟到的收尾就不会拿旧快照盖掉其间的修改。不要绕开它直接改页面。
+- **画布指针事件的两条经验**：按下时视口捕获了指针，随后的 click / dblclick 目标是视口本身，识别元素要靠按下时的目标；拾取与开手势要等引擎往返，松开可能先到，开完手势必须立刻收尾（`CanvasStage` 的 `beginAfterPick`）。画布交互改动后要起联调桥在真实浏览器里冒烟，jsdom 测不出这两类问题。
+- **前端模块依赖走白名单**：`architecture-policy.json` 规定每个顶层模块能 import 谁（`pnpm architecture:check`，零基线）。`components` 是通用基座、不依赖业务模块；业务模块只向下依赖 `components` / `i18n` / `lib`。功能区与面板要驱动编辑器时，经 `lib/editorActions.ts` 的上下文拿动作（编辑器视图在顶层 Provide），不 import `editor`。新增顶层模块先在策略里声明，`editor` 需要组合 `ribbon` / `library` / `panels` 时才放开对应依赖。
 - Node 脚本（`scripts/`）是开发工具链，不算引擎逻辑。
 
 ## 目录
@@ -24,20 +26,24 @@ src-tauri/src/
               snap（吸附）、shapes（内置形状路径）、render（渲染项与 SVG）、dto（命令契约）；
               后续：stencil theme
   database/   本地 SQLite：mod.rs 打开连接；schema.rs 表结构与版本；dao/ 按表的读写
-  commands/   Tauri 命令（薄封装）：doc_*，现有 app_info
+  commands/   Tauri 命令（薄封装）：doc.rs（文档 / 场景 / 撤销重做 / 草稿恢复）、edit.rs（选中 / 删除 / 手势 /
+              文字插入）、arrange.rs（全选 / 排列 / 剪贴板 / 页面 / 连接线插入）、style.rs（样式 / 文字样式 /
+              文字提交）、mod.rs（命令名清单与共用辅助），现有 app_info
   ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
   lib.rs      装配层：开库、托管引擎状态、注册命令、解析启动参数
   error.rs store.rs bindings_export.rs
 src/
   lib/ipc.ts            唯一的后端调用入口：桌面走 Tauri invoke，浏览器走联调桥
+  lib/editorActions.ts  功能区 / 面板驱动编辑器的动作上下文（ribbon、panels 不 import editor）
+  lib/documentColors.json   界面用的文档色板（填充 / 线条 / 文字色、快速样式）；ts/tsx 里不写色值
   lib/types/bindings/   ts-rs 生成物（不要手改）
   lib/designBaseline.test.ts   设计契约回归锁
   app-shell/ 标题栏、设置对话框、版本提示
   start/      首页
-  ribbon/     功能区：自研 Tab / Group / 各档按钮 / Gallery
+  ribbon/     功能区：自研 Tab / Group / 各档按钮 / Gallery / RibbonMenu 下拉浮层
   library/    符号库面板与库目录对话框
   panels/     右侧图标条与样式 / 指南面板
-  editor/     编辑器视图：左栏、画布（标尺、色带）、状态栏
+  editor/     编辑器视图：左栏、画布（标尺、色带、手势）、useEditorSession（会话 hook）、状态栏（页面标签）
   components/ui/        shadcn 风格基座组件
   components/icons/     自绘 SVG 图标与 Icon 组件
   i18n/       index.ts 初始化与语言切换；locales/{zh,en,zh-TW}.json 语言包；门禁测试
@@ -106,11 +112,11 @@ design/ref/             参考软件的截图、界面树、提取产物（仅�
 - 跨会话经验（偏好/约定）优先 memory_recall/memory_store（gromang 全局记忆）
 
 ### 本项目已沉淀记忆（最近 5 条，全量用 memory_recall 带 project 查）
+- edraw-mage 里 `pnpm build` 是 tauri 桌面打包（很慢并产出 dmg），只重建前端用 `pnpm exec vite build`；联调桥按请求读 dist，前端改完不必重启，改了 Rust 才需要重启 `pnp…
+- edraw-mage 引擎约定：非手势的文档修改一律经 commands::commit_change，撤销/重做/页面操作先调 abandon_gesture——放弃悬着的手势，防止迟到的 gesture_end 用开拖时的旧快照覆盖其间…
 - edraw-mage 引擎的文本度量用 ttf-parser 0.25 直接读系统字体文件（本机缓存已有，能离线编译）：扫描 /System/Library/Fonts 等目录按 family 匹配，回退链微软雅黑→苹方→Hiragino→…
 - edraw-mage 持久化统一走本地 SQLite（用户要求与 gromang 一致）：rusqlite 0.31 bundled，模块在 src-tauri/src/database/（mod.rs 开连接、schema.rs 表结构与…
 - edraw-mage 的 i18n 对齐 gromang：三语 zh（基准，src/i18n/locales/zh.json 为单一真源）/ en / zh-TW，pnpm i18n:sync 按基准补结构并写 [待翻译] 占位，五道门禁（…
-- 本机 cargo 从 static.crates.io 下载个别 crate 会反复超时（cargo fetch 可空等数分钟），新增依赖时优先选本机 ~/.cargo/registry 已缓存且 gromang 在用的版本（如 rusql…
-- edraw-mage 最终选型（2026-12-18 计划 v4 已获用户批准，取代此前『画布引擎走纯自研 TypeScript』的记录）：Rust 为主技术栈、做法对齐 gromang——引擎（文档/页面模型、历史、几何、连接点、布线、吸…
 
 （受管块：gromang 自动维护，手改会被覆盖）
 <!-- gromang:project-memory:end -->

@@ -59,10 +59,90 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("doc_new", |state, body| {
             bridge(state, body, "req", commands::doc::handle_doc_new)
         }),
-        ("scene_get", |state, body| {
-            bridge(state, body, "", |state, (): ()| {
-                commands::doc::handle_scene_get(state)
+        ("doc_restore", |state, body| {
+            bridge(state, body, "", |state, ()| {
+                commands::doc::handle_doc_restore(state)
             })
+        }),
+        ("scene_get", |state, body| {
+            bridge(state, body, "req", |state, req| {
+                commands::doc::handle_scene_get(state, req)
+            })
+        }),
+        ("text_insert", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_text_insert)
+        }),
+        ("connector_insert", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::arrange::handle_connector_insert,
+            )
+        }),
+        ("connected_shape_insert", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::arrange::handle_connected_shape_insert,
+            )
+        }),
+        ("selection_all", |state, body| {
+            bridge(state, body, "req", commands::arrange::handle_selection_all)
+        }),
+        ("arrange", |state, body| {
+            bridge(state, body, "req", commands::arrange::handle_arrange)
+        }),
+        ("clipboard", |state, body| {
+            bridge(state, body, "req", commands::arrange::handle_clipboard)
+        }),
+        ("page", |state, body| {
+            bridge(state, body, "req", commands::arrange::handle_page)
+        }),
+        ("element_style_set", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::style::handle_element_style_set,
+            )
+        }),
+        ("text_style_set", |state, body| {
+            bridge(state, body, "req", commands::style::handle_text_style_set)
+        }),
+        ("text_commit", |state, body| {
+            bridge(state, body, "req", commands::style::handle_text_commit)
+        }),
+        ("element_insert", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_element_insert)
+        }),
+        ("selection_set", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_selection_set)
+        }),
+        ("selection_pick", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_selection_pick)
+        }),
+        ("selection_marquee", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_selection_marquee)
+        }),
+        ("element_delete", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_element_delete)
+        }),
+        ("gesture_begin", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_gesture_begin)
+        }),
+        ("gesture_update", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_gesture_update)
+        }),
+        ("gesture_end", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_gesture_end)
+        }),
+        ("undo", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_undo)
+        }),
+        ("redo", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_redo)
         }),
     ]
 }
@@ -158,7 +238,7 @@ mod tests {
     #[test]
     fn scene_without_document_is_a_not_found_error() {
         let state = fresh();
-        let err = call(&state, "scene_get", json!({})).expect_err("no doc");
+        let err = call(&state, "scene_get", json!({ "req": { "zoom": 1.0 } })).expect_err("no doc");
         assert_eq!(err.code(), "not_found");
     }
 
@@ -171,10 +251,11 @@ mod tests {
             json!({ "req": { "template": "blank", "title": "联调桥文档" } }),
         )
         .expect("doc_new");
-        assert_eq!(summary["title"], "联调桥文档");
-        assert_eq!(summary["page_count"], 1);
+        assert_eq!(summary["doc"]["title"], "联调桥文档");
+        assert_eq!(summary["doc"]["page_count"], 1);
 
-        let scene = call(&state, "scene_get", json!({})).expect("scene_get");
+        let scene =
+            call(&state, "scene_get", json!({ "req": { "zoom": 1.0 } })).expect("scene_get");
         assert_eq!(scene["page"]["name"], "页面-1");
         assert_eq!(scene["page"]["width"], 842.0);
         assert_eq!(scene["items"], json!([]));
@@ -201,7 +282,7 @@ mod tests {
         let state = fresh();
         let err = call(&state, "doc_new", json!({ "title": "放错位置" })).expect_err("missing req");
         assert_eq!(err.code(), "invalid_input");
-        assert!(state.lock().unwrap().doc.is_none());
+        assert!(state.lock().unwrap().editor.is_none());
     }
 
     fn app() -> Router {
@@ -244,9 +325,15 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(summary["title"], "联调桥文档");
+        assert_eq!(summary["doc"]["title"], "联调桥文档");
 
-        let (status, scene) = http(&app, "POST", "/ipc/scene_get", "{}").await;
+        let (status, scene) = http(
+            &app,
+            "POST",
+            "/ipc/scene_get",
+            r#"{ "req": { "zoom": 1.0 } }"#,
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(scene["page"]["name"], "页面-1");
         assert_eq!(scene["items"], json!([]));
@@ -255,7 +342,13 @@ mod tests {
     #[tokio::test]
     async fn http_errors_are_400_with_code_and_message() {
         let app = app();
-        let (status, err) = http(&app, "POST", "/ipc/scene_get", "{}").await;
+        let (status, err) = http(
+            &app,
+            "POST",
+            "/ipc/scene_get",
+            r#"{ "req": { "zoom": 1.0 } }"#,
+        )
+        .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(err["code"], "not_found");
 

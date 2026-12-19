@@ -72,11 +72,50 @@ impl Database {
         Ok(())
     }
 
+    /// 全量落库文档当前状态（自动保存用）：更新文档行，页面整组替换。
+    /// 页面通常很小（几十个元素），整组替换换来实现简单与绝对一致。
+    pub fn save_document(&mut self, doc: &Document) -> AppResult<()> {
+        let tx = self.conn.transaction()?;
+        let touched = tx.execute(
+            "UPDATE documents SET title = ?2, active_page = ?3, updated_at = ?4 WHERE id = ?1",
+            params![
+                doc.id,
+                doc.title,
+                doc.active_page as i64,
+                crate::database::now_ms()
+            ],
+        )?;
+        if touched == 0 {
+            return Err(crate::error::AppError::NotFound(format!(
+                "文档 {} 不存在",
+                doc.id
+            )));
+        }
+        tx.execute("DELETE FROM pages WHERE document_id = ?1", params![doc.id])?;
+        for (position, page) in doc.pages.iter().enumerate() {
+            insert_page(&tx, &doc.id, position, page)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 最近修改的文档（草稿恢复用）：按 `updated_at` 取最新一份；库是空的返回 `None`。
+    pub fn load_latest_document(&self) -> AppResult<Option<Document>> {
+        let Some(id) = self
+            .conn
+            .query_row(
+                "SELECT id FROM documents ORDER BY updated_at DESC, created_at DESC LIMIT 1",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        self.load_document(&id)
+    }
+
     /// 按 id 读回完整文档；不存在返回 `None`。
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "草稿恢复（doc_open）接入后由命令层调用")
-    )]
     pub fn load_document(&self, id: &str) -> AppResult<Option<Document>> {
         let Some((title, active_page)) = self
             .conn

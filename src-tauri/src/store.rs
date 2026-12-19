@@ -1,13 +1,89 @@
 use std::sync::Mutex;
 
 use crate::database::Database;
-use crate::engine::model::Document;
+use crate::engine::geom::handles::Handle;
+use crate::engine::geom::{Bounds, Point};
+use crate::engine::history::History;
+use crate::engine::model::{Document, Element, ElementBase};
+use crate::engine::snap::GuideLine;
 use crate::engine::text::SystemFonts;
+
+/// 打开文档的编辑会话：文档 + 撤销历史 + 选择集 + 剪贴板 + 进行中的手势。
+#[derive(Debug)]
+pub struct Editor {
+    pub doc: Document,
+    pub history: History,
+    /// 选中的元素 id（按选中顺序，命令层的操作对象）。
+    pub selection: Vec<String>,
+    /// 有未落库的修改（自动保存后清零）。
+    pub dirty: bool,
+    /// 应用内剪贴板：复制 / 剪切下来的元素快照，粘贴时整体偏移。
+    pub clipboard: Vec<Element>,
+    /// 自上次复制以来粘贴的次数：每粘一次偏移多一格，复制 / 剪切后归零。
+    pub paste_count: usize,
+    /// 进行中的手势（拖动 / 缩放 / 旋转 / 框选 / 连接线）。
+    pub gesture: Option<Gesture>,
+    /// 吸附命中的参考线（手势帧里更新，手势结束清空）。
+    pub guides: Vec<GuideLine>,
+    /// 连接线手势当前的吸附目标元素的胶点（手势帧里更新，手势结束清空）。
+    pub snap_glue: Vec<Point>,
+}
+
+impl Editor {
+    pub fn new(doc: Document) -> Self {
+        Self {
+            doc,
+            history: History::new(),
+            selection: Vec::new(),
+            dirty: false,
+            clipboard: Vec::new(),
+            paste_count: 0,
+            gesture: None,
+            guides: Vec::new(),
+            snap_glue: Vec::new(),
+        }
+    }
+}
+
+/// 进行中的手势。手势开始时快照参与元素的原始状态，更新帧按原始值 + 当前指针重算
+///（不是累加增量，指针乱序到达也不会漂移）。
+#[derive(Debug, Clone)]
+pub enum Gesture {
+    /// 拖动选中元素（锚点 = 指针起点；吸附只算平移修正）。
+    /// `bounds` 是参与元素的呈现包围盒（吸附按它算，连接线取路线包围盒）。
+    Move {
+        anchor: Point,
+        originals: Vec<Element>,
+        bounds: Bounds,
+    },
+    /// 按手柄缩放（单元素沿自身边伸缩，多元素整组缩放）；只作用于形状与文本。
+    /// `grab_offset` 是按下时指针相对「手柄对应的选区角 / 边中点」的偏移：手柄画在选区
+    /// 外侧，缩放按「指针 − 偏移」贴回，按住手柄不动就不会改动尺寸。
+    Resize {
+        handle: Handle,
+        originals: Vec<ElementBase>,
+        grab_offset: Point,
+    },
+    /// 绕选区中心旋转（Shift = 15° 步进）。
+    Rotate {
+        center: Point,
+        originals: Vec<Element>,
+        start_angle: f64,
+    },
+    /// 框选（start = 固定角，current = 当前指针）。
+    Marquee { start: Point, current: Point },
+    /// 新拉一条连接线：手势开始时就把它插进页面（`id`），起点固定，终点跟指针。
+    Connect { id: String },
+    /// 拖已有连接线的一端（`start_side` 为真是起点端），另一端不动。
+    Endpoint { id: String, start_side: bool },
+    /// 拖连接线的拐点：`index` 指向拐点数组（新增的拐点在手势开始时已插入）。
+    Bend { id: String, index: usize },
+}
 
 /// 编辑器后端的全部可变状态。命令处理函数只拿得到它、不碰 `AppHandle`，
 /// 这样桌面 IPC 与浏览器联调桥才能共用同一份处理函数。
 pub struct EngineState {
-    pub doc: Option<Document>,
+    pub editor: Option<Editor>,
     pub db: Database,
     /// 文本排版的系统字体度量。构造便宜（不扫盘），首个度量请求才建索引。
     pub fonts: SystemFonts,
@@ -16,13 +92,13 @@ pub struct EngineState {
 impl EngineState {
     pub fn new(db: Database) -> Self {
         Self {
-            doc: None,
+            editor: None,
             db,
             fonts: SystemFonts::new(),
         }
     }
 
-    /// 内存库版：单测用；联调桥没指定 `--db` 时也用它，每次启动都是干净现场。
+    /// 内存库版：单测用，联调桥没指定 `--db` 时也用它，每次启动都是干净现场。
     pub fn in_memory() -> Self {
         Self::new(Database::open_in_memory().expect("SQLite 内存库不应打开失败"))
     }

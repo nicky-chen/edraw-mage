@@ -1,8 +1,22 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
+import type { Endpoint } from "@/lib/types/bindings/Endpoint";
+import type { GestureKind } from "@/lib/types/bindings/GestureKind";
+import type { Handle } from "@/lib/types/bindings/Handle";
+import type { Point } from "@/lib/types/bindings/Point";
+import type { RenderItem } from "@/lib/types/bindings/RenderItem";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import type { Tool } from "@/lib/editorActions";
 import { PAGE, RULER, fitZoom, pageOrigin, rulerTicks } from "./layout";
+import type { EditorSession } from "./useEditorSession";
 
 /** 取色色带：色块 8×16，间距 1。色值是内容数据（调色板），不走界面令牌。 */
 const HUES = [0, 15, 30, 45, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
@@ -142,7 +156,7 @@ function VRuler({ height, origin, zoom }: { height: number; origin: number; zoom
   );
 }
 
-/** 模拟滚动条滑块（静态外壳阶段不滚动）。 */
+/** 模拟滚动条滑块（画布不滚动，页面始终居中）。 */
 function ScrollThumb({ vertical }: { vertical?: boolean }) {
   return (
     <div className={vertical ? "absolute inset-y-0 right-0 w-scrollbar" : "h-scrollbar w-full"}>
@@ -157,15 +171,513 @@ function ScrollThumb({ vertical }: { vertical?: boolean }) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// 场景渲染：几何全部由 Rust 算好（渲染项），这里只把字段设置到 SVG 节点上
+// ---------------------------------------------------------------------------
+
+/** 图形路径的变换（含镜像）；文字行不镜像，保持可读。 */
+function itemTransform(item: RenderItem, withFlip: boolean): string {
+  let transform = `translate(${item.x} ${item.y})`;
+  if (item.rotation !== 0) {
+    transform += ` rotate(${item.rotation} ${item.width / 2} ${item.height / 2})`;
+  }
+  if (withFlip) {
+    if (item.flip_h) transform += ` translate(${item.width} 0) scale(-1 1)`;
+    if (item.flip_v) transform += ` translate(0 ${item.height}) scale(1 -1)`;
+  }
+  return transform;
+}
+
+function textAnchorOf(
+  align: RenderItem["text"][number]["style"]["align"],
+): "start" | "middle" | "end" {
+  switch (align) {
+    case "left":
+      return "start";
+    case "center":
+      return "middle";
+    case "right":
+      return "end";
+  }
+}
+
+/** 悬浮「+」离图形边的间距、半径与十字半长（屏幕 px，随缩放换算成文档单位）。 */
+const QUICK_ADD_GAP = 18;
+const QUICK_ADD_RADIUS = 9;
+/** 悬浮图形外围的「+」活动带：外接框向外扩这么宽（屏幕 px）之内指针仍算悬浮着。 */
+const HOVER_MARGIN = QUICK_ADD_GAP + QUICK_ADD_RADIUS + 4;
+/** 渲染项的呈现外接框（文档坐标）：旋转过的元素按旋转后的占位算，「+」与悬浮带跟着视觉走。 */
+function presentedBox(item: RenderItem) {
+  if (item.rotation % 360 === 0) return { x: item.x, y: item.y, width: item.width, height: item.height };
+  const theta = (item.rotation * Math.PI) / 180;
+  const width = Math.abs(item.width * Math.cos(theta)) + Math.abs(item.height * Math.sin(theta));
+  const height = Math.abs(item.width * Math.sin(theta)) + Math.abs(item.height * Math.cos(theta));
+  return { x: item.x + item.width / 2 - width / 2, y: item.y + item.height / 2 - height / 2, width, height };
+}
+
+/** 胶点 ✕ 的半臂长（屏幕 px）。 */
+const GLUE_MARK = 3.5;
+/** 连接线端点手柄 / 拐点手柄的半径（屏幕 px）。 */
+const ENDPOINT_RADIUS = 5;
+const WAYPOINT_RADIUS = 4;
+/** 连接线的命中区宽度（屏幕 px）：线本身很细，垫一条透明宽线才好点中。 */
+const CONNECTOR_HIT_WIDTH = 12;
+/** 「文本」工具与双击空白放进页面的文本框尺寸（pt）。 */
+const TEXT_BOX = { width: 160, height: 40 };
+/** 按下到松开不超过这么多屏幕像素算「点了一下」（没拖动）。 */
+const CLICK_SLOP = 4;
+
+/** 单个元素的渲染节点。`data-element-id` 是前端识别点中元素的唯一依据。
+ *  `hideText`：双击编辑期间文字由 HTML 覆盖层显示，这里的文字行先藏起来。 */
+function ItemNode({ item, zoom, hideText }: { item: RenderItem; zoom: number; hideText: boolean }) {
+  const shapeTransform = itemTransform(item, true);
+  const textTransform = itemTransform(item, false);
+  return (
+    <g data-element-id={item.id}>
+      {/* 连接线很细：垫一条透明的宽线放大命中区；文本框同理垫一块透明底 */}
+      {item.path && item.kind === "connector" && (
+        <path
+          d={item.path}
+          transform={shapeTransform}
+          fill="none"
+          stroke="transparent"
+          strokeWidth={CONNECTOR_HIT_WIDTH / zoom}
+        />
+      )}
+      {item.kind === "text" && (
+        <rect
+          x={0}
+          y={0}
+          width={item.width}
+          height={item.height}
+          transform={textTransform}
+          fill="transparent"
+        />
+      )}
+      {item.path && (
+        <path
+          d={item.path}
+          transform={shapeTransform}
+          fill={item.fill ?? "none"}
+          stroke={item.stroke}
+          strokeWidth={item.stroke_width}
+          strokeDasharray={item.stroke_dasharray ?? undefined}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      )}
+      {item.marker_path && (
+        <path d={item.marker_path} transform={shapeTransform} fill={item.stroke} stroke="none" />
+      )}
+      {!hideText &&
+        item.text.map((line, index) => (
+          <text
+            key={index}
+            x={line.x}
+            y={line.y}
+            transform={textTransform}
+            fontFamily={line.style.font_family}
+            fontSize={line.style.font_size}
+            fill={line.style.color}
+            fontWeight={line.style.bold ? "bold" : undefined}
+            fontStyle={line.style.italic ? "italic" : undefined}
+            textDecoration={line.style.underline ? "underline" : undefined}
+            textAnchor={textAnchorOf(line.style.align)}
+            dominantBaseline="central"
+          >
+            {line.content}
+          </text>
+        ))}
+    </g>
+  );
+}
+
+/** 手柄光标：方向按手柄在选区矩形上的边来定。 */
+const HANDLE_CURSOR: Record<Handle, string> = {
+  n: "cursor-ns-resize",
+  s: "cursor-ns-resize",
+  e: "cursor-ew-resize",
+  w: "cursor-ew-resize",
+  nw: "cursor-nwse-resize",
+  se: "cursor-nwse-resize",
+  ne: "cursor-nesw-resize",
+  sw: "cursor-nesw-resize",
+  rotate: "cursor-grab",
+};
+
+/** 选中框：虚线随元素旋转、8 个缩放手柄 + 旋转手柄（位置与屏幕恒定尺寸都来自 Rust）。 */
+function SelectionOverlay({ scene, zoom }: { scene: SceneDto; zoom: number }) {
+  const selection = scene.selection;
+  if (!selection) return null;
+  const { geometry } = selection;
+  const handleSize = 8 / zoom;
+  const points = geometry.corners.map((p) => `${p.x},${p.y}`).join(" ");
+  return (
+    <g data-selection aria-hidden="true">
+      <polygon
+        points={points}
+        fill="none"
+        className="stroke-primary"
+        strokeWidth={1 / zoom}
+        strokeDasharray={`${5 / zoom} ${3 / zoom}`}
+      />
+      {geometry.handles.map((handle) => (
+        <rect
+          key={handle.handle}
+          data-handle={handle.handle}
+          x={handle.x - handleSize / 2}
+          y={handle.y - handleSize / 2}
+          width={handleSize}
+          height={handleSize}
+          className={`fill-background stroke-primary ${HANDLE_CURSOR[handle.handle]}`}
+          strokeWidth={1 / zoom}
+        />
+      ))}
+      <circle
+        data-handle="rotate"
+        cx={geometry.rotate_handle.x}
+        cy={geometry.rotate_handle.y}
+        r={5 / zoom}
+        className="fill-background stroke-primary"
+        strokeWidth={1 / zoom}
+      />
+    </g>
+  );
+}
+
+/** 胶点标记（✕）：从胶点按下即拉连接线。外圈透明的圆放大命中区。 */
+function GlueMarkers({ points, zoom }: { points: Point[]; zoom: number }) {
+  const arm = GLUE_MARK / zoom;
+  return (
+    <g aria-hidden="true">
+      {points.map((point, index) => (
+        <g key={index} data-glue={index} className="cursor-crosshair">
+          <line
+            x1={point.x - arm}
+            y1={point.y - arm}
+            x2={point.x + arm}
+            y2={point.y + arm}
+            className="stroke-primary"
+            strokeWidth={1.5 / zoom}
+          />
+          <line
+            x1={point.x - arm}
+            y1={point.y + arm}
+            x2={point.x + arm}
+            y2={point.y - arm}
+            className="stroke-primary"
+            strokeWidth={1.5 / zoom}
+          />
+          <circle cx={point.x} cy={point.y} r={10 / zoom} fill="transparent" />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+/** 连接线的端点手柄（拖 = 改接别的图形或拉成自由端）与拐点手柄（拖 = 改线形）。 */
+function ConnectorHandles({
+  item,
+  waypoints,
+  zoom,
+}: {
+  item: RenderItem;
+  waypoints: Point[];
+  zoom: number;
+}) {
+  return (
+    <g aria-hidden="true">
+      {item.ends.map((end, index) => (
+        <circle
+          key={`end${index}`}
+          data-endpoint={index}
+          cx={end.x}
+          cy={end.y}
+          r={ENDPOINT_RADIUS / zoom}
+          className="fill-background stroke-primary"
+          strokeWidth={1.5 / zoom}
+        />
+      ))}
+      {waypoints.map((point, index) => (
+        <circle
+          key={`way${index}`}
+          data-waypoint={index}
+          cx={point.x}
+          cy={point.y}
+          r={WAYPOINT_RADIUS / zoom}
+          className="fill-primary stroke-background"
+          strokeWidth={1 / zoom}
+        />
+      ))}
+    </g>
+  );
+}
+
+/** 悬浮「+」：贴着图形四边中点外侧，点一下在该方向放一个相连的新图形。 */
+function QuickAdd({ item, zoom }: { item: RenderItem; zoom: number }) {
+  const gap = QUICK_ADD_GAP / zoom;
+  const radius = QUICK_ADD_RADIUS / zoom;
+  const arm = 4 / zoom;
+  const box = presentedBox(item);
+  const right = box.x + box.width;
+  const bottom = box.y + box.height;
+  const midX = box.x + box.width / 2;
+  const midY = box.y + box.height / 2;
+  // 顺序 = 胶点序号：0 上、1 右、2 下、3 左
+  const spots: Array<[number, number]> = [
+    [midX, item.y - gap],
+    [right + gap, midY],
+    [midX, bottom + gap],
+    [item.x - gap, midY],
+  ];
+  return (
+    <g aria-hidden="true">
+      {spots.map(([x, y], port) => (
+        <g key={port} data-quick-add={port} data-for={item.id} className="cursor-pointer">
+          <circle
+            cx={x}
+            cy={y}
+            r={radius}
+            className="fill-background stroke-muted-foreground/60"
+            strokeWidth={1 / zoom}
+          />
+          <line
+            x1={x - arm}
+            y1={y}
+            x2={x + arm}
+            y2={y}
+            className="stroke-foreground"
+            strokeWidth={1.2 / zoom}
+          />
+          <line
+            x1={x}
+            y1={y - arm}
+            x2={x}
+            y2={y + arm}
+            className="stroke-foreground"
+            strokeWidth={1.2 / zoom}
+          />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+/** 吸附参考线与框选橡皮筋。 */
+function Overlays({ scene, zoom }: { scene: SceneDto; zoom: number }) {
+  return (
+    <g aria-hidden="true">
+      {scene.guides.map((guide, index) =>
+        guide.axis === "x" ? (
+          <line
+            key={index}
+            x1={guide.at}
+            y1={0}
+            x2={guide.at}
+            y2={scene.page.height}
+            className="stroke-primary"
+            strokeWidth={1 / zoom}
+          />
+        ) : (
+          <line
+            key={index}
+            x1={0}
+            y1={guide.at}
+            x2={scene.page.width}
+            y2={guide.at}
+            className="stroke-primary"
+            strokeWidth={1 / zoom}
+          />
+        ),
+      )}
+      {scene.marquee && (
+        <rect
+          x={scene.marquee.min_x}
+          y={scene.marquee.min_y}
+          width={scene.marquee.max_x - scene.marquee.min_x}
+          height={scene.marquee.max_y - scene.marquee.min_y}
+          className="fill-primary/10 stroke-primary"
+          strokeWidth={1 / zoom}
+          strokeDasharray={`${4 / zoom} ${3 / zoom}`}
+        />
+      )}
+    </g>
+  );
+}
+
+/** 读 contenteditable 的文字：按渲染后的换行取（textContent 不带 `<div>` / `<br>` 的换行）。 */
+function readText(element: HTMLElement): string {
+  return element.innerText ?? element.textContent ?? "";
+}
+
+/** 文字编辑覆盖层：原位原字号显示，失焦 / Esc / Cmd+Enter 提交。几何仍由 Rust 排版，
+ *  提交后以渲染项为准。 */
+function TextEditor({
+  item,
+  zoom,
+  left,
+  top,
+  onCommit,
+}: {
+  item: RenderItem;
+  zoom: number;
+  left: number;
+  top: number;
+  onCommit: (content: string) => void;
+}) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement>(null);
+  const style = item.text[0]?.style;
+  // 进入编辑那一刻的文字：只在挂载时写进输入框一次，之后的场景刷新不该重写正在输入的内容
+  const initialText = useRef(item.text.map((line) => line.content).join("\n"));
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    element.textContent = initialText.current;
+    element.focus();
+    // 全选：直接打字就覆盖原内容
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, []);
+
+  const commit = () => onCommit(ref.current ? readText(ref.current) : "");
+  const justify =
+    style?.v_align === "top" ? "flex-start" : style?.v_align === "bottom" ? "flex-end" : "center";
+
+  return (
+    <div
+      ref={ref}
+      role="textbox"
+      aria-label={t("editor.textEditor")}
+      aria-multiline="true"
+      contentEditable
+      suppressContentEditableWarning
+      onBlur={commit}
+      onPointerDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        // 按键归输入框：不冒泡到全局快捷键
+        event.stopPropagation();
+        if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) {
+          event.preventDefault();
+          commit();
+        }
+      }}
+      className="absolute flex min-w-0 flex-col overflow-hidden whitespace-pre-wrap break-words outline-none ring-1 ring-primary"
+      style={{
+        left,
+        top,
+        width: item.width * zoom,
+        height: item.height * zoom,
+        justifyContent: justify,
+        fontFamily: style?.font_family,
+        fontSize: `${(style?.font_size ?? 10) * zoom}px`,
+        lineHeight: 1.2,
+        color: style?.color,
+        fontWeight: style?.bold ? "bold" : undefined,
+        fontStyle: style?.italic ? "italic" : undefined,
+        textDecoration: style?.underline ? "underline" : undefined,
+        textAlign: style?.align ?? "center",
+      }}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 指针交互：DOM 识别目标（data-element-id / data-handle / data-glue …），坐标换算后转发给命令层
+// ---------------------------------------------------------------------------
+
+type Drag =
+  | { kind: "idle" }
+  | { kind: "gesture" }
+  /** 先拾取再开拖：点在未选中元素上时，要先让选择生效才能拖它。 */
+  | { kind: "starting" };
+
+/** 指针捕获：拖出画布后仍能收到移动与抬起。指针已失效时捕获会抛错，不能让它挡住手势开始。 */
+function capturePointer(target: HTMLDivElement, pointerId: number) {
+  try {
+    target.setPointerCapture(pointerId);
+  } catch {
+    // 捕获不到就只靠画布内的抬起；在画布外松开由「无按键的移动」兜底结束手势
+  }
+}
+
+/** 指针目标（或其祖先）所属的元素 id。 */
+const elementIdAt = (target: EventTarget | null) =>
+  target instanceof Element
+    ? (target.closest("[data-element-id]")?.getAttribute("data-element-id") ?? null)
+    : null;
+
+/** 目标（或其祖先）上某个 data-* 标记的值；没有返回 null。 */
+const dataAttr = (target: Element, name: string) =>
+  target.closest(`[${name}]`)?.getAttribute(name) ?? null;
+
 export interface CanvasStageProps {
   zoom: number;
   onZoomChange: (zoom: number) => void;
+  session: EditorSession;
+  tool: Tool;
+  onToolChange: (tool: Tool) => void;
 }
 
-/** 画布：标尺 + 工作区 + 居中的空白页 + 滚动条 + 取色色带。静态外壳阶段不响应指针。 */
-export function CanvasStage({ zoom, onZoomChange }: CanvasStageProps) {
+/** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带。 */
+export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }: CanvasStageProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
+  /** 悬浮中的图形：给它显示四向「+」。 */
+  const [hovered, setHovered] = useState<string | null>(null);
+  /** 正在双击编辑文字的元素。 */
+  const [editingId, setEditingId] = useState<string | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const drag = useRef<Drag>({ kind: "idle" });
+  /** 最近一次按下落在元素 / 空白画布上的目标：双击靠它识别元素（见 `onDoubleClick`）。 */
+  const pressTarget = useRef<EventTarget | null>(null);
+  /** 按在已选中元素上的那一按：松开时没拖动就把多选收窄为它（见 `onPointerUp`）。 */
+  const pressInSelection = useRef<{ id: string; x: number; y: number } | null>(null);
+  /** 拾取 + 开拖还没完成就到了的松开：开拖一完成立刻按它收尾（见 `onPointerDown`）。 */
+  type EarlyRelease = { clientX: number; clientY: number; shift: boolean };
+  const releasedEarly = useRef<EarlyRelease | null>(null);
+  /** 取走早到的松开（取过即清）。经函数读，免得被同一流程里的赋值收窄成 null。 */
+  const takeEarlyRelease = () => {
+    const release = releasedEarly.current;
+    releasedEarly.current = null;
+    return release;
+  };
+  /** 拖动即时预览：引擎的场景要等一次往返，先给被拖的元素组按「指针领先量」打 translate，
+   *  场景回来后再校正。只做位移，几何仍全在 Rust。 */
+  const previewIds = useRef<string[]>([]);
+  const pointerDoc = useRef<{ x: number; y: number } | null>(null);
+
+  const clearPreview = () => {
+    previewIds.current = [];
+    pointerDoc.current = null;
+    for (const node of svgRef.current?.querySelectorAll<SVGGElement>("g[data-element-id]") ?? [])
+      node.style.removeProperty("transform");
+  };
+
+  const paintPreview = () => {
+    const applied = session.appliedGesturePoint();
+    const pointer = pointerDoc.current;
+    const dx = applied && pointer ? pointer.x - applied.x : 0;
+    const dy = applied && pointer ? pointer.y - applied.y : 0;
+    for (const id of previewIds.current) {
+      const node = svgRef.current?.querySelector<SVGGElement>(`g[data-element-id="${id}"]`);
+      node?.style.setProperty(
+        "transform",
+        dx === 0 && dy === 0 ? "none" : `translate(${dx}px, ${dy}px)`,
+      );
+    }
+  };
+
+  /** 手势收尾；无论成败都清掉拖动预览。 */
+  const finish = (x: number, y: number, shift: boolean) =>
+    session.done(x, y, zoom, shift).finally(() => {
+      if (session.appliedGesturePoint() === null) clearPreview();
+    });
+  const scene = session.scene;
 
   useLayoutEffect(() => {
     const el = viewportRef.current;
@@ -185,7 +697,286 @@ export function CanvasStage({ zoom, onZoomChange }: CanvasStageProps) {
     onZoomChange(fitZoom(size.width, size.height));
   }, [size, onZoomChange]);
 
+  // 缩放变化后重取场景：选中框手柄的位置按屏幕像素恒定，跟缩放相关。
+  const loadScene = session.loadScene;
+  const zoomed = useRef(zoom);
+  useEffect(() => {
+    const first = zoomed.current === zoom;
+    zoomed.current = zoom;
+    if (first || !scene) return;
+    loadScene(zoom);
+  }, [zoom, scene, loadScene]);
+
   const origin = pageOrigin(size.width, size.height, zoom);
+
+  /** 指针事件 → 文档坐标（页面左上角为原点；页面外的灰色工作区给出负坐标或超页坐标）。 */
+  const toDoc = (event: { clientX: number; clientY: number }) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0 };
+    return { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom };
+  };
+
+  const hoveredItem = scene?.items.find((item) => item.id === hovered);
+  const editedItem = scene?.items.find((item) => item.id === editingId);
+  // 被编辑的元素没了（删除 / 撤销）：编辑态自然结束
+  const editing = editedItem ? editingId : null;
+  const focusId = scene?.selection?.ids.length === 1 ? scene.selection.ids[0] : null;
+  const selectedConnector =
+    focusId !== null
+      ? scene?.items.find((item) => item.id === focusId && item.kind === "connector")
+      : undefined;
+
+  /** 工具态「连接线」的起点：压在图形 / 文本上就钉到它的自动端口，否则是自由点。 */
+  const freeStart = (target: EventTarget | null, point: Point): Endpoint => {
+    const id = elementIdAt(target);
+    const kind = id ? scene?.items.find((item) => item.id === id)?.kind : undefined;
+    return id && (kind === "shape" || kind === "text")
+      ? { kind: "port", element_id: id, port: { kind: "auto" } }
+      : { kind: "free", point };
+  };
+
+  // 指针事件挂在视口容器上而不是页面 SVG 上：页面外的灰色工作区同样能清空选择、拉出框选
+  /** 拾取之后开手势。拾取与开手势都要等引擎往返，点得快时松开会先到：那就一开完立刻按
+   *  松开点收掉，不让手势悬在引擎里（悬着的手势会被之后迟到的收尾拿旧快照盖掉其间的修改）。 */
+  const beginAfterPick = async (kind: GestureKind, point: { x: number; y: number }) => {
+    await session.begin(kind, point.x, point.y, zoom);
+    const released = takeEarlyRelease();
+    drag.current = { kind: released ? "idle" : "gesture" };
+    if (released) {
+      const end = toDoc(released);
+      await session.done(end.x, end.y, zoom, released.shift);
+    }
+  };
+
+  const onPointerDown = async (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !scene) return;
+    const target = event.target as Element;
+    const point = toDoc(event);
+    setHovered(null);
+    pressTarget.current = null;
+    pressInSelection.current = null;
+
+    // 悬浮「+」：快速添加相连图形（不是手势）
+    const quickAdd = target.closest("[data-quick-add]");
+    if (quickAdd) {
+      const source = quickAdd.getAttribute("data-for");
+      if (source) {
+        void session.quickAdd(
+          source,
+          Number(quickAdd.getAttribute("data-quick-add")),
+          "rounded_rectangle",
+          zoom,
+        );
+      }
+      return;
+    }
+
+    capturePointer(event.currentTarget, event.pointerId);
+
+    // 连接线端点手柄：改接 / 拉成自由端
+    const endpoint = dataAttr(target, "data-endpoint");
+    if (endpoint !== null && selectedConnector) {
+      drag.current = { kind: "gesture" };
+      await session.begin(
+        {
+          kind: "endpoint",
+          connector: selectedConnector.id,
+          start_side: endpoint === "0",
+        },
+        point.x,
+        point.y,
+        zoom,
+      );
+      return;
+    }
+    // 拐点手柄：拖动改线形
+    const waypoint = dataAttr(target, "data-waypoint");
+    if (waypoint !== null && selectedConnector) {
+      drag.current = { kind: "gesture" };
+      await session.begin(
+        { kind: "bend", connector: selectedConnector.id, index: Number(waypoint) },
+        point.x,
+        point.y,
+        zoom,
+      );
+      return;
+    }
+
+    // 工具态：点一下放文本框 / 拖一条连接线，用完回到选择工具
+    if (tool === "text") {
+      onToolChange("select");
+      const next = await session.insertTextBox(
+        point.x - TEXT_BOX.width / 2,
+        point.y - TEXT_BOX.height / 2,
+        TEXT_BOX.width,
+        TEXT_BOX.height,
+        zoom,
+      );
+      setEditingId(next?.selection?.ids[0] ?? null);
+      return;
+    }
+    if (tool === "connector") {
+      drag.current = { kind: "gesture" };
+      await session.begin(
+        { kind: "connect", start: freeStart(target, point) },
+        point.x,
+        point.y,
+        zoom,
+      );
+      return;
+    }
+
+    // 选中元素的胶点：从这里拉连接线
+    const glue = dataAttr(target, "data-glue");
+    if (glue !== null && focusId) {
+      drag.current = { kind: "gesture" };
+      await session.begin(
+        {
+          kind: "connect",
+          start: {
+            kind: "port",
+            element_id: focusId,
+            port: { kind: "index", index: Number(glue) },
+          },
+        },
+        point.x,
+        point.y,
+        zoom,
+      );
+      return;
+    }
+
+    // 手柄优先：命中即开始缩放 / 旋转手势
+    const handleAttr = dataAttr(target, "data-handle");
+    if (handleAttr) {
+      const kind: GestureKind =
+        handleAttr === "rotate"
+          ? { kind: "rotate" }
+          : { kind: "resize", handle: handleAttr as Handle };
+      drag.current = { kind: "gesture" };
+      await session.begin(kind, point.x, point.y, zoom);
+      return;
+    }
+    const elementId = elementIdAt(target);
+    if (elementId) {
+      pressTarget.current = target;
+      const selected = scene.selection?.ids.includes(elementId) ?? false;
+      if (selected) {
+        drag.current = { kind: "gesture" };
+        pressInSelection.current = { id: elementId, x: event.clientX, y: event.clientY };
+        // 已选中的连接线：按在线身上 = 在这里加一个拐点
+        const kind: GestureKind =
+          elementId === selectedConnector?.id
+            ? { kind: "bend", connector: elementId, index: null }
+            : { kind: "move" };
+        await session.begin(kind, point.x, point.y, zoom);
+      } else {
+        // 先拾取（选中它），成功后再开拖
+        drag.current = { kind: "starting" };
+        await session.pick(point.x, point.y, zoom, event.shiftKey);
+        await beginAfterPick({ kind: "move" }, point);
+      }
+      return;
+    }
+    // 空白处：清空选择（Shift 不清），然后框选；引擎按容差命中了东西（细线等）就按移动处理
+    pressTarget.current = target;
+    drag.current = { kind: "starting" };
+    const picked = await session.pick(point.x, point.y, zoom, event.shiftKey);
+    await beginAfterPick({ kind: picked?.selection ? "move" : "marquee" }, point);
+  };
+
+  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current.kind === "starting") {
+      releasedEarly.current = {
+        clientX: event.clientX,
+        clientY: event.clientY,
+        shift: event.shiftKey,
+      };
+      return;
+    }
+    if (drag.current.kind !== "gesture") return;
+    drag.current = { kind: "idle" };
+    const point = toDoc(event);
+    const press = pressInSelection.current;
+    pressInSelection.current = null;
+    // 多选里按住其中一个、没拖动就松开 = 点了它一下：选择收窄为它（拖动了是整体移动，选择不变）
+    const clicked =
+      press !== null &&
+      !event.shiftKey &&
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) < CLICK_SLOP &&
+      (scene?.selection?.ids.length ?? 0) > 1
+        ? press
+        : null;
+    void session.done(point.x, point.y, zoom, event.shiftKey).then(() => {
+      if (clicked) void session.select([clicked.id], zoom);
+      if (tool !== "select") onToolChange("select");
+    });
+  };
+
+  /** 悬浮态的收起：指针离开悬浮图形外围的「+」活动带才收起。「+」画在元素组之外，
+   *  只看 pointerover 的话，指针往「+」移动的路上（间隙、「+」本身）悬浮态就没了。 */
+  const trackHover = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (editing || hovered === null) return;
+    const item = scene?.items.find((candidate) => candidate.id === hovered);
+    if (!item) return;
+    const box = presentedBox(item);
+    const point = toDoc(event);
+    const margin = HOVER_MARGIN / zoom;
+    const inside =
+      point.x >= box.x - margin &&
+      point.x <= box.x + box.width + margin &&
+      point.y >= box.y - margin &&
+      point.y <= box.y + box.height + margin;
+    if (!inside) setHovered(null);
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current.kind !== "gesture") {
+      trackHover(event);
+      return;
+    }
+    // 抬起没送到这里（捕获失败后在画布外松开）：无按键的移动视同抬起，手势不悬空
+    if (event.buttons === 0) {
+      onPointerUp(event);
+      return;
+    }
+    const point = toDoc(event);
+    session.move(point.x, point.y, zoom, event.shiftKey);
+  };
+
+  /** 悬浮在图形上：显示四向「+」。手势与文字编辑期间不显示。 */
+  /** 悬浮到图形上：显示四向「+」。只负责进入；收起见 `trackHover` 与离开画布。 */
+  const onPointerOver = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current.kind !== "idle" || editing) return;
+    const id = elementIdAt(event.target);
+    if (id) setHovered((current) => (current === id ? current : id));
+  };
+
+  /** 双击：图形 / 文本 / 连接线 → 编辑文字；空白处 → 放一个文本框并直接输入。
+   *  按下时视口捕获了指针，随后的 click / dblclick 目标是视口容器本身而不是图形，
+   *  所以不信任 `event.target`，按最近一次按下的目标识别；编辑中或工具态下的双击不处理。 */
+  const onDoubleClick = async (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!scene || editing || tool !== "select") return;
+    const id = elementIdAt(pressTarget.current);
+    if (id) {
+      setEditingId(id);
+      return;
+    }
+    const point = toDoc(event);
+    const next = await session.insertTextBox(
+      point.x - TEXT_BOX.width / 2,
+      point.y - TEXT_BOX.height / 2,
+      TEXT_BOX.width,
+      TEXT_BOX.height,
+      zoom,
+    );
+    setEditingId(next?.selection?.ids[0] ?? null);
+  };
+
+  // 连接线 / 文本工具：光标提示当前是「画线」还是「放文本」
+  const canvasCursor =
+    tool === "connector" ? "cursor-crosshair" : tool === "text" ? "cursor-text" : "";
+
   return (
     <div className="flex min-w-0 flex-1 flex-col border-l border-border bg-background">
       <div className="flex min-h-0 flex-1">
@@ -199,17 +990,55 @@ export function CanvasStage({ zoom, onZoomChange }: CanvasStageProps) {
           </div>
           <div
             ref={viewportRef}
-            className="relative min-h-0 flex-1 overflow-hidden bg-canvas-workspace"
+            data-canvas-viewport
+            className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas-workspace ${canvasCursor}`}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onPointerOver={onPointerOver}
+            onPointerLeave={() => setHovered(null)}
+            onDoubleClick={onDoubleClick}
           >
-            <div
+            <svg
+              ref={svgRef}
+              width={PAGE.width * zoom}
+              height={PAGE.height * zoom}
+              viewBox={`0 0 ${PAGE.width} ${PAGE.height}`}
               className="absolute bg-canvas-paper shadow-md"
-              style={{
-                left: origin.x,
-                top: origin.y,
-                width: PAGE.width * zoom,
-                height: PAGE.height * zoom,
-              }}
-            />
+              style={{ left: origin.x, top: origin.y }}
+              data-canvas="page"
+            >
+              {scene?.items.map((item) => (
+                <ItemNode key={item.id} item={item} zoom={zoom} hideText={item.id === editing} />
+              ))}
+              {scene && hoveredItem?.kind === "shape" && !editing && (
+                <QuickAdd item={hoveredItem} zoom={zoom} />
+              )}
+              {scene && <SelectionOverlay scene={scene} zoom={zoom} />}
+              {scene && <GlueMarkers points={scene.glue_points} zoom={zoom} />}
+              {scene && selectedConnector && (
+                <ConnectorHandles
+                  item={selectedConnector}
+                  waypoints={scene.waypoints}
+                  zoom={zoom}
+                />
+              )}
+              {scene && <Overlays scene={scene} zoom={zoom} />}
+            </svg>
+            {editedItem && (
+              <TextEditor
+                key={editedItem.id}
+                item={editedItem}
+                zoom={zoom}
+                left={origin.x + editedItem.x * zoom}
+                top={origin.y + editedItem.y * zoom}
+                onCommit={(content) => {
+                  void session.commitText(editedItem.id, content, zoom);
+                  setEditingId(null);
+                }}
+              />
+            )}
             <ScrollThumb vertical />
           </div>
         </div>

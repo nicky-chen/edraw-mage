@@ -12,7 +12,8 @@ use ts_rs::TS;
 
 use super::geom::{element_center, Bounds, Point};
 use super::model::{
-    Arrowhead, DashStyle, Element, ElementBase, Endpoint, Page, TextAlign, TextProps, VAlign,
+    Arrowhead, ConnectorElement, DashStyle, Element, ElementBase, Endpoint, Page, TextAlign,
+    TextProps, VAlign,
 };
 use super::ports;
 use super::routing::{self, Route};
@@ -65,8 +66,13 @@ pub struct RenderItem {
     pub stroke_width: f64,
     /// SVG `stroke-dasharray` 值；实线为 None。
     pub stroke_dasharray: Option<String>,
+    /// 线型：给界面标出「当前值」用（画法仍看 `stroke_dasharray`）。
+    pub dash: DashStyle,
     /// 文字行（图形内嵌文字、独立文本框、连接线标注）。
     pub text: Vec<TextLine>,
+    /// 连接线两端的文档坐标 `[起点, 终点]`（钉在图形上时随图形变化）；其他元素为空。
+    /// 前端照着画端点手柄。
+    pub ends: Vec<Point>,
 }
 
 /// 文本框内边距（pt）。
@@ -90,6 +96,7 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             item.stroke = shape.style.stroke.color.clone();
             item.stroke_width = shape.style.stroke.width;
             item.stroke_dasharray = dasharray(shape.style.stroke.dash);
+            item.dash = shape.style.stroke.dash;
             if let Some(text) = &shape.text {
                 item.text = text_lines(base.width, base.height, text, measurer);
             }
@@ -121,7 +128,9 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         stroke: String::new(),
         stroke_width: 0.0,
         stroke_dasharray: None,
+        dash: DashStyle::Solid,
         text: Vec::new(),
+        ends: Vec::new(),
     }
 }
 
@@ -195,6 +204,8 @@ fn render_connector(
     item.stroke = connector.style.color.clone();
     item.stroke_width = connector.style.width;
     item.stroke_dasharray = dasharray(connector.style.dash);
+    item.dash = connector.style.dash;
+    item.ends = vec![start, end];
 
     if let Some(text) = &connector.text {
         // 标注文字放在路线中点：以文字块自身尺寸为盒子，居中排
@@ -221,7 +232,7 @@ fn render_connector(
 
 /// 解析连接线两端：坐标 + 出线方向（钉在元素上时为端口法向）。
 /// 元素不存在时退回另一端的中心，保证布线总有输入。
-fn connector_ends(
+pub(crate) fn connector_ends(
     elements: &[Element],
     connector: &super::model::ConnectorElement,
 ) -> (Point, Point, Option<Point>, Option<Point>) {
@@ -233,6 +244,39 @@ fn connector_ends(
     let start_dir = ports::endpoint_direction(elements, &connector.start, end);
     let end_dir = ports::endpoint_direction(elements, &connector.end, start);
     (start, end, start_dir, end_dir)
+}
+
+/// 连接线的路线包围盒（文档坐标）。模型里连线的 base 只是占位：选中框、框选、吸附
+/// 都按它算，与 [`render_connector`] 用的几何同源。
+pub fn connector_bounds(page: &Page, connector: &ConnectorElement) -> Bounds {
+    let (start, end, start_dir, end_dir) = connector_ends(&page.elements, connector);
+    route_bounds(&routing::route(
+        connector.connector,
+        start,
+        start_dir,
+        end,
+        end_dir,
+        &connector.waypoints,
+    ))
+}
+
+/// 元素的呈现几何：形状 / 文本就是 base；连接线取路线包围盒（不旋转、不翻转）。
+/// 位置 / 尺寸类的判定一律用它，而不是 `base()`。
+pub fn presented_base(page: &Page, element: &Element) -> ElementBase {
+    let Element::Connector(connector) = element else {
+        return element.base().clone();
+    };
+    let bounds = connector_bounds(page, connector);
+    ElementBase {
+        x: bounds.min_x,
+        y: bounds.min_y,
+        width: bounds.width().max(1.0),
+        height: bounds.height().max(1.0),
+        rotation: 0.0,
+        flip_h: false,
+        flip_v: false,
+        ..element.base().clone()
+    }
 }
 
 fn endpoint_or_center(elements: &[Element], endpoint: &Endpoint) -> Point {
@@ -296,7 +340,8 @@ fn route_paths(
             }
         }
         Route::Cubic(segments) => {
-            if let [first, .., last] = segments.as_slice() {
+            // 单段曲线（两个图形直连）是最常见的情况，不能漏画
+            if let Some(first) = segments.first() {
                 let s = first[0].sub(origin);
                 line.push_str(&format!("M{} {}", num(s.x), num(s.y)));
                 for segment in segments {
@@ -313,6 +358,7 @@ fn route_paths(
                         num(e.y)
                     ));
                 }
+                let last = segments.last().expect("上面已确认非空");
                 let begin_tip = first[0].sub(origin);
                 let begin_dir = direction(first[1], first[0]);
                 let end_tip = last[3].sub(origin);
@@ -717,6 +763,50 @@ mod tests {
         // 默认终点箭头是实心三角：tip 在局部 (100, 0)
         let marker = item.marker_path.as_deref().expect("箭头");
         assert!(marker.starts_with("M100 0 L"), "{marker}");
+    }
+
+    #[test]
+    fn presented_base_follows_the_route_for_connectors() {
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        // 模型里的 base 只是占位
+        connector.base = ElementBase::new(999.0, 999.0, 1.0, 1.0);
+        connector.base.id = "c".to_string();
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 50.0),
+            shape("b", 200.0, 0.0, 100.0, 50.0),
+            Element::Connector(connector),
+        ]);
+        let line = presented_base(&page, &page.elements[2]);
+        // 路线从 (100,25) 到 (200,25)：高度退化成最小 1
+        assert_eq!((line.x, line.y, line.width), (100.0, 25.0, 100.0));
+        assert_close(line.height, 1.0);
+        assert_eq!(line.rotation, 0.0);
+        assert_eq!(line.id, "c");
+        // 形状原样返回 base
+        let rect = presented_base(&page, &page.elements[0]);
+        assert_eq!(
+            (rect.x, rect.y, rect.width, rect.height),
+            (0.0, 0.0, 100.0, 50.0)
+        );
+    }
+
+    #[test]
+    fn single_segment_curve_renders_its_cubic() {
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.connector = ConnectorKind::Curved;
+        connector.base.id = "c".to_string();
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 50.0),
+            shape("b", 200.0, 0.0, 100.0, 50.0),
+            Element::Connector(connector),
+        ]);
+        let item = render_page(&page, &FakeMeasurer)
+            .into_iter()
+            .find(|item| item.kind == RenderItemKind::Connector)
+            .expect("连接线渲染项");
+        // 一段三次贝塞尔：控制点在段长的 1/3 与 2/3 处
+        assert_eq!(item.path.as_deref(), Some("M0 0 C33.333 0 66.667 0 100 0"));
+        assert!(item.marker_path.is_some(), "默认终点箭头还在");
     }
 
     #[test]

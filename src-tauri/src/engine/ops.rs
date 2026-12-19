@@ -5,9 +5,13 @@
 //!   z 序调整（= 换位置）全走同一条路径，逆操作就是对调前后；
 //! - 手势结束时的 diff（[`diff_elements`]）也产出 ChangeSet，撤销粒度与普通命令一致。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::engine::model::{Document, Element, ElementBase, Page, PageSize};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::engine::geom::{element_center, normalize_degrees, rotate_point, Point};
+use crate::engine::model::{new_id, Document, Element, ElementBase, Endpoint, Page, PageSize};
 use crate::error::{AppError, AppResult};
 
 /// 单个元素的前后快照。`before` / `after` 为 `None` 表示删除 / 插入。
@@ -334,7 +338,9 @@ pub fn delete_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
 }
 
 /// z 序调整方向。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/Reorder.ts")]
 pub enum Reorder {
     /// 置顶。
     ToFront,
@@ -473,7 +479,9 @@ pub fn set_page_size(doc: &Document, page_id: &str, size: PageSize) -> AppResult
 }
 
 /// 对齐方向：对齐到选择集共同包围盒的某条边或中线。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/Alignment.ts")]
 pub enum Alignment {
     Left,
     Center,
@@ -498,6 +506,23 @@ pub fn align_elements(page: &Page, ids: &[&str], alignment: Alignment) -> AppRes
             .collect::<Vec<_>>(),
     )
     .ok_or_else(|| AppError::InvalidInput("对齐需要至少选中一个元素".to_string()))?;
+    align_to_bounds(page, ids, alignment, bounds)
+}
+
+/// 把 `ids` 里的元素对齐到给定的目标包围盒（比如含锁定元素的整份选择集的包围盒）：
+/// 锁定的元素参与「对齐到哪」，但不移动。按旋转后的包围盒计算位移。
+pub fn align_to_bounds(
+    page: &Page,
+    ids: &[&str],
+    alignment: Alignment,
+    bounds: super::geom::Bounds,
+) -> AppResult<ChangeSet> {
+    let selected = collect_selected(page, ids)?;
+    if selected.is_empty() {
+        return Err(AppError::InvalidInput(
+            "对齐需要至少选中一个元素".to_string(),
+        ));
+    }
     let updated: Vec<Element> = selected
         .iter()
         .map(|(element, base)| {
@@ -510,14 +535,16 @@ pub fn align_elements(page: &Page, ids: &[&str], alignment: Alignment) -> AppRes
                 Alignment::Middle => (0.0, bounds.center().y - element_bounds.center().y),
                 Alignment::Bottom => (0.0, bounds.max_y - element_bounds.max_y),
             };
-            move_element(element, dx, dy)
+            translate_element(element, dx, dy)
         })
         .collect();
     update_elements(page, &updated)
 }
 
 /// 等距分布的轴。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/DistributeAxis.ts")]
 pub enum DistributeAxis {
     Horizontal,
     Vertical,
@@ -566,7 +593,7 @@ pub fn distribute_elements(
         .map(|(element, base)| {
             let (current, _) = along(base, axis);
             let delta = cursor - current;
-            let moved = move_element(
+            let moved = translate_element(
                 element,
                 match axis {
                     DistributeAxis::Horizontal => delta,
@@ -584,17 +611,158 @@ pub fn distribute_elements(
     update_elements(page, &updated)
 }
 
-/// 把元素平移（深拷贝后改 base.x/y）。
-fn move_element(element: &Element, dx: f64, dy: f64) -> Element {
+/// 平移元素（深拷贝）。形状 / 文本只动 base；连接线连自由端点和拐点一起动
+///（钉在图形上的端点不动，仍跟着那个图形）。
+pub fn translate_element(element: &Element, dx: f64, dy: f64) -> Element {
+    let delta = Point::new(dx, dy);
     let mut moved = element.clone();
-    let base = match &mut moved {
-        Element::Shape(shape) => &mut shape.base,
-        Element::Connector(connector) => &mut connector.base,
-        Element::Text(text) => &mut text.base,
-    };
-    base.x += dx;
-    base.y += dy;
+    match &mut moved {
+        Element::Shape(shape) => shape.base.translate(dx, dy),
+        Element::Text(text) => text.base.translate(dx, dy),
+        Element::Connector(connector) => {
+            connector.base.translate(dx, dy);
+            translate_connector_points(connector, |point| point.add(delta));
+        }
+    }
     moved
+}
+
+/// 绕 `center` 旋转元素（深拷贝）。形状 / 文本改 base 的位置与角度；连接线的角度不呈现，
+/// 直接旋转它的自由端点与拐点。
+pub fn rotate_element(element: &Element, center: Point, degrees: f64) -> Element {
+    let mut rotated = element.clone();
+    match &mut rotated {
+        Element::Shape(shape) => rotate_base(&mut shape.base, center, degrees),
+        Element::Text(text) => rotate_base(&mut text.base, center, degrees),
+        Element::Connector(connector) => {
+            translate_connector_points(connector, |point| rotate_point(point, center, degrees));
+        }
+    }
+    rotated
+}
+
+/// 对连接线的自由端点与拐点逐个施加 `map`。
+fn translate_connector_points(
+    connector: &mut crate::engine::model::ConnectorElement,
+    map: impl Fn(Point) -> Point,
+) {
+    for endpoint in [&mut connector.start, &mut connector.end] {
+        if let Endpoint::Free { point } = endpoint {
+            *point = map(*point);
+        }
+    }
+    for waypoint in &mut connector.waypoints {
+        *waypoint = map(*waypoint);
+    }
+}
+
+/// 旋转元素的 base：中心绕 `center` 转，角度累加后归一到 [0, 360)。
+fn rotate_base(base: &mut ElementBase, center: Point, degrees: f64) {
+    let middle = rotate_point(element_center(base), center, degrees);
+    base.x = middle.x - base.width / 2.0;
+    base.y = middle.y - base.height / 2.0;
+    base.rotation = normalize_degrees(base.rotation + degrees);
+}
+
+/// 组合：给一组元素打上同一个组 id（已有的组被并入新组）。至少两个元素。
+pub fn group_elements(page: &Page, ids: &[&str], group_id: &str) -> AppResult<ChangeSet> {
+    if ids.len() < 2 {
+        return Err(AppError::InvalidInput(
+            "组合需要至少选中两个元素".to_string(),
+        ));
+    }
+    let updated: Vec<Element> = collect_selected(page, ids)?
+        .into_iter()
+        .map(|(element, _)| {
+            let mut element = element.clone();
+            set_group(&mut element, Some(group_id.to_string()));
+            element
+        })
+        .collect();
+    update_elements(page, &updated)
+}
+
+/// 解组：选中元素所在的组整体解散（连同没选中的同组成员）。选中的元素都没有成组时报错。
+pub fn ungroup_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
+    let groups: HashSet<&str> = collect_selected(page, ids)?
+        .iter()
+        .filter_map(|(element, _)| element.base().group_id.as_deref())
+        .collect();
+    if groups.is_empty() {
+        return Err(AppError::InvalidInput(
+            "选中的元素没有组合，无法解组".to_string(),
+        ));
+    }
+    let updated: Vec<Element> = page
+        .elements
+        .iter()
+        .filter(|element| {
+            element
+                .base()
+                .group_id
+                .as_deref()
+                .is_some_and(|group| groups.contains(group))
+        })
+        .cloned()
+        .map(|element| {
+            let mut element = element;
+            set_group(&mut element, None);
+            element
+        })
+        .collect();
+    update_elements(page, &updated)
+}
+
+/// 改元素的组归属。
+pub fn set_group(element: &mut Element, group_id: Option<String>) {
+    match element {
+        Element::Shape(shape) => shape.base.group_id = group_id,
+        Element::Connector(connector) => connector.base.group_id = group_id,
+        Element::Text(text) => text.base.group_id = group_id,
+    }
+}
+
+/// 复制一组元素：深拷贝、换新 id、整体偏移。组内关系保留（整组换成新的组 id）；
+/// 集合内部的连接线端点重新钉到副本上，指向集合外元素的端点保持原样。
+pub fn clone_elements(elements: &[Element], dx: f64, dy: f64) -> Vec<Element> {
+    let id_of: HashMap<&str, String> = elements
+        .iter()
+        .map(|element| (element.base().id.as_str(), new_id()))
+        .collect();
+    let group_of: HashMap<&str, String> = elements
+        .iter()
+        .filter_map(|element| element.base().group_id.as_deref())
+        .map(|group| (group, new_id()))
+        .collect();
+    elements
+        .iter()
+        .map(|element| {
+            let mut copy = translate_element(element, dx, dy);
+            let base = match &mut copy {
+                Element::Shape(shape) => &mut shape.base,
+                Element::Connector(connector) => {
+                    for endpoint in [&mut connector.start, &mut connector.end] {
+                        if let Endpoint::Port { element_id, .. } = endpoint {
+                            if let Some(new_target) = id_of.get(element_id.as_str()) {
+                                *element_id = new_target.clone();
+                            }
+                        }
+                    }
+                    &mut connector.base
+                }
+                Element::Text(text) => &mut text.base,
+            };
+            base.id = id_of[element.base().id.as_str()].clone();
+            if let Some(new_group) = base
+                .group_id
+                .as_deref()
+                .and_then(|group| group_of.get(group))
+            {
+                base.group_id = Some(new_group.clone());
+            }
+            copy
+        })
+        .collect()
 }
 
 /// 选中元素（带几何），按传入顺序。
@@ -617,7 +785,9 @@ fn collect_selected<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::model::{Document, ShapeElement, ShapeKind};
+    use crate::engine::model::{
+        ConnectorElement, ConnectorKind, Document, PortRef, ShapeElement, ShapeKind,
+    };
 
     /// 造一个带 3 个矩形（a、b、c，按此顺序）的文档。
     fn doc_with(elements: &[&str]) -> (Document, String) {
@@ -1072,5 +1242,167 @@ mod tests {
         change.page_id = Some("nope".to_string());
         let err = change.apply(&mut doc).expect_err("应报错");
         assert_eq!(err.code(), "not_found");
+    }
+
+    /// 造一条连接线：起点钉在 `from` 上，终点自由，带一个拐点。
+    fn connector(id: &str, from: &str, end: Point, waypoint: Point) -> Element {
+        Element::Connector(ConnectorElement {
+            base: ElementBase {
+                id: id.to_string(),
+                ..ElementBase::new(0.0, 0.0, 1.0, 1.0)
+            },
+            connector: ConnectorKind::Orthogonal,
+            start: Endpoint::Port {
+                element_id: from.to_string(),
+                port: PortRef::Index { index: 1 },
+            },
+            end: Endpoint::Free { point: end },
+            waypoints: vec![waypoint],
+            style: Default::default(),
+            text: None,
+        })
+    }
+
+    fn as_connector(element: &Element) -> &ConnectorElement {
+        let Element::Connector(connector) = element else {
+            panic!("应是连接线")
+        };
+        connector
+    }
+
+    /// 按容差比较点（旋转带浮点误差）。
+    fn assert_point(actual: Point, x: f64, y: f64) {
+        assert!(
+            (actual.x - x).abs() < 1e-9 && (actual.y - y).abs() < 1e-9,
+            "{actual:?} ≠ ({x}, {y})"
+        );
+    }
+
+    fn groups_of(doc: &Document) -> Vec<Option<&str>> {
+        doc.pages[0]
+            .elements
+            .iter()
+            .map(|element| element.base().group_id.as_deref())
+            .collect()
+    }
+
+    #[test]
+    fn translate_element_moves_connector_points_but_not_glued_ends() {
+        let line = connector("l", "a", Point::new(200.0, 50.0), Point::new(100.0, 20.0));
+        let translated = translate_element(&line, 10.0, 5.0);
+        let moved = as_connector(&translated);
+        assert_eq!((moved.base.x, moved.base.y), (10.0, 5.0));
+        assert_eq!(
+            moved.start,
+            as_connector(&line).start,
+            "钉在图形上的端点不动"
+        );
+        assert_eq!(
+            moved.end,
+            Endpoint::Free {
+                point: Point::new(210.0, 55.0)
+            }
+        );
+        assert_eq!(moved.waypoints, [Point::new(110.0, 25.0)]);
+        // 形状只动 base
+        let shape = Element::Shape(ShapeElement::new(
+            1.0,
+            2.0,
+            10.0,
+            10.0,
+            ShapeKind::Rectangle,
+        ));
+        assert_eq!(translate_element(&shape, 3.0, 4.0).base().x, 4.0);
+    }
+
+    #[test]
+    fn rotate_element_rotates_bases_and_connector_points() {
+        let shape = Element::Shape(ShapeElement::new(
+            0.0,
+            0.0,
+            10.0,
+            10.0,
+            ShapeKind::Rectangle,
+        ));
+        let rotated = rotate_element(&shape, Point::ZERO, 90.0);
+        // 中心 (5,5) 顺时针转 90° 落到 (-5,5)：新位置 (-10,0)，角度 90
+        assert_eq!((rotated.base().x, rotated.base().y), (-10.0, 0.0));
+        assert_eq!(rotated.base().rotation, 90.0);
+
+        let line = connector("l", "a", Point::new(200.0, 0.0), Point::new(100.0, 0.0));
+        let rotated_line = rotate_element(&line, Point::ZERO, 90.0);
+        let rotated = as_connector(&rotated_line);
+        let Endpoint::Free { point } = rotated.end else {
+            panic!("终点应是自由端")
+        };
+        assert_point(point, 0.0, 200.0);
+        assert_point(rotated.waypoints[0], 0.0, 100.0);
+    }
+
+    #[test]
+    fn group_and_ungroup_roundtrip() {
+        let (mut doc, _) = doc_with(&["a", "b", "c"]);
+        let change = group_elements(&doc.pages[0], &["b", "c"], "g1").expect("组合");
+        change.apply(&mut doc).expect("应用");
+        assert_eq!(groups_of(&doc), [None, Some("g1"), Some("g1")]);
+
+        // 再把 a、b 组成新组：b 从 g1 并入 g2，c 留在 g1
+        let change = group_elements(&doc.pages[0], &["a", "b"], "g2").expect("组合");
+        change.apply(&mut doc).expect("应用");
+        assert_eq!(groups_of(&doc), [Some("g2"), Some("g2"), Some("g1")]);
+
+        // 解组只选了 a：同组的 b 一起解散，c 不受影响
+        let change = ungroup_elements(&doc.pages[0], &["a"]).expect("解组");
+        change.apply(&mut doc).expect("应用");
+        assert_eq!(groups_of(&doc), [None, None, Some("g1")]);
+
+        let err = group_elements(&doc.pages[0], &["a"], "g9").expect_err("一个元素不能组合");
+        assert_eq!(err.code(), "invalid_input");
+        let err = ungroup_elements(&doc.pages[0], &["a"]).expect_err("没成组不能解组");
+        assert_eq!(err.code(), "invalid_input");
+    }
+
+    #[test]
+    fn clone_elements_renews_ids_and_rewires_internal_endpoints() {
+        let (doc, _) = doc_with(&["a", "b"]);
+        let mut grouped = doc.pages[0].elements[0].clone();
+        set_group(&mut grouped, Some("g".to_string()));
+        let mut grouped_too = doc.pages[0].elements[1].clone();
+        set_group(&mut grouped_too, Some("g".to_string()));
+        let elements = vec![
+            grouped,
+            grouped_too,
+            connector("in", "a", Point::new(50.0, 5.0), Point::new(20.0, 20.0)),
+            connector("out", "outside", Point::new(5.0, 5.0), Point::new(1.0, 1.0)),
+        ];
+
+        let copies = clone_elements(&elements, 20.0, 30.0);
+        let old_ids: Vec<&str> = elements
+            .iter()
+            .map(|element| element.base().id.as_str())
+            .collect();
+        for copy in &copies {
+            assert!(!old_ids.contains(&copy.base().id.as_str()), "副本要有新 id");
+        }
+        // 整体偏移
+        assert_eq!((copies[0].base().x, copies[0].base().y), (20.0, 30.0));
+        let internal_copy = as_connector(&copies[2]);
+        assert_eq!(internal_copy.waypoints, [Point::new(40.0, 50.0)]);
+        // 组内关系保留，但换成新的组 id
+        let groups: Vec<_> = copies[..2]
+            .iter()
+            .map(|element| element.base().group_id.clone())
+            .collect();
+        assert_eq!(groups[0], groups[1]);
+        assert_ne!(groups[0].as_deref(), Some("g"));
+        // 集合内的连接线端点重新钉到副本上；指向集合外的保持原样
+        assert!(matches!(
+            &internal_copy.start,
+            Endpoint::Port { element_id, .. } if *element_id == copies[0].base().id
+        ));
+        assert!(matches!(
+            &as_connector(&copies[3]).start,
+            Endpoint::Port { element_id, .. } if element_id == "outside"
+        ));
     }
 }

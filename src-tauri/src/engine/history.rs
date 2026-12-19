@@ -98,23 +98,25 @@ impl History {
         self.gesture.is_some()
     }
 
-    /// 手势结束：与快照 diff 出一步入栈。页面对不上（比如手势中页面被删）就丢弃。
-    pub fn end_gesture(&mut self, page_after: &Page) {
+    /// 手势结束：与快照 diff 出一步入栈，返回是否落成了一步（原地按下不动、或拖回起点
+    /// 都不算修改）。页面对不上（比如手势中页面被删）就丢弃。
+    pub fn end_gesture(&mut self, page_after: &Page) -> bool {
         let Some(gesture) = self.gesture.take() else {
-            return;
+            return false;
         };
         if gesture.page_id != page_after.id {
-            return;
+            return false;
         }
         let change = ops::diff_elements(&gesture.page_id, &gesture.before, &page_after.elements);
         if change.is_empty() {
-            return;
+            return false;
         }
         self.redo.clear();
         self.push(Entry {
             change,
             merge_key: None,
         });
+        true
     }
 
     /// 手势取消：调用方负责把文档改回去，这里只丢快照。

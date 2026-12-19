@@ -196,9 +196,11 @@ describe("设计基线 · 尺寸与间距", () => {
 });
 
 describe("设计基线 · 海拔", () => {
-  it("阴影只出现在弹窗与画布页面", () => {
+  it("阴影只出现在弹窗、下拉浮层、错误提示与画布页面", () => {
     const allowed: Record<string, RegExp> = {
       "src/components/ui/Modal.tsx": /^shadow-lg$/,
+      "src/editor/ErrorBanner.tsx": /^shadow-lg$/,
+      "src/ribbon/RibbonMenu.tsx": /^shadow-lg$/,
       "src/editor/CanvasStage.tsx": /^shadow-md$/,
     };
     const used = uiSources().flatMap(([file, source]) =>

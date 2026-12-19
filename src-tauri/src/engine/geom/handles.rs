@@ -124,6 +124,19 @@ pub struct SelectionGeometry {
     pub rotate_handle: Point,
 }
 
+impl SelectionGeometry {
+    /// 缩放手柄对应的选区矩形上的点（文档坐标，随选区旋转）：角手柄是角，边手柄是边中点。
+    /// 手柄画在它的外侧，所以缩放要按「指针 − 抓取偏移」贴回这个点，而不是贴到指针本身。
+    pub fn anchor_of(&self, handle: Handle) -> Point {
+        let anchor = handle.anchor();
+        // 选区矩形是平行四边形：点 = 左上 + ax·(右上 − 左上) + ay·(左下 − 左上)
+        let [top_left, top_right, _, bottom_left] = self.corners;
+        top_left
+            .add(top_right.sub(top_left).scale(anchor.x))
+            .add(bottom_left.sub(top_left).scale(anchor.y))
+    }
+}
+
 /// 未旋转的矩形（文档坐标）。
 struct Rect {
     x: f64,
@@ -371,6 +384,21 @@ mod tests {
         assert_eq!(g.handles.len(), 8);
         assert_point(g.corners[0], 40.0, -40.0);
         assert_point(g.corners[2], 210.0, 210.0);
+    }
+
+    #[test]
+    fn anchor_of_is_the_point_on_the_selection_rect() {
+        let g = selection_geometry(&[base(10.0, 10.0, 100.0, 50.0, 0.0)], 1.0).expect("geometry");
+        // 角手柄的锚点就是选区的角（手柄画在它外 8），边手柄是边中点
+        assert_point(g.anchor_of(Handle::Se), 110.0, 60.0);
+        assert_point(g.anchor_of(Handle::Nw), 10.0, 10.0);
+        assert_point(g.anchor_of(Handle::N), 60.0, 10.0);
+        assert_point(g.anchor_of(Handle::W), 10.0, 35.0);
+        // 旋转 90° 的元素：锚点跟着转——原右下角 (110,60) 绕中心 (60,35) 落到左下角 (35,85)
+        let rotated =
+            selection_geometry(&[base(10.0, 10.0, 100.0, 50.0, 90.0)], 1.0).expect("geometry");
+        assert_point(rotated.anchor_of(Handle::Se), 35.0, 85.0);
+        assert_point(rotated.anchor_of(Handle::E), 60.0, 85.0);
     }
 
     #[test]

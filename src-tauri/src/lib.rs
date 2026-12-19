@@ -29,7 +29,28 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
     builder.invoke_handler(tauri::generate_handler![
         commands::app_info,
         commands::doc::doc_new,
-        commands::doc::scene_get
+        commands::doc::doc_restore,
+        commands::doc::scene_get,
+        commands::arrange::arrange,
+        commands::arrange::clipboard,
+        commands::arrange::connected_shape_insert,
+        commands::arrange::connector_insert,
+        commands::arrange::page,
+        commands::arrange::selection_all,
+        commands::edit::element_insert,
+        commands::edit::selection_set,
+        commands::edit::selection_pick,
+        commands::edit::selection_marquee,
+        commands::edit::element_delete,
+        commands::edit::text_insert,
+        commands::style::element_style_set,
+        commands::style::text_commit,
+        commands::style::text_style_set,
+        commands::edit::gesture_begin,
+        commands::edit::gesture_update,
+        commands::edit::gesture_end,
+        commands::edit::undo,
+        commands::edit::redo,
     ])
 }
 
@@ -184,13 +205,120 @@ mod tests {
     #[test]
     fn every_command_is_reachable_through_tauri_ipc() {
         let (_app, webview) = app_with_webview();
-        // 同一份入参发给所有命令：用不到参数的命令会忽略它。
-        let body = json!({ "req": { "template": "blank", "title": "桌面文档" } });
+        // 每个命令用各自的入参（形状见 engine::dto 的 TS 契约）
+        let bodies: &[(&str, Value)] = &[
+            ("app_info", json!({})),
+            (
+                "doc_new",
+                json!({ "req": { "template": "blank", "title": "桌面文档" } }),
+            ),
+            ("scene_get", json!({ "req": { "zoom": 1.0 } })),
+            (
+                "element_insert",
+                json!({ "req": { "shape": "rectangle", "x": 10.0, "y": 10.0, "width": 50.0, "height": 30.0, "zoom": 1.0 } }),
+            ),
+            (
+                "selection_set",
+                json!({ "req": { "ids": [], "zoom": 1.0 } }),
+            ),
+            (
+                "selection_pick",
+                json!({ "req": { "x": 20.0, "y": 20.0, "zoom": 1.0, "additive": false } }),
+            ),
+            (
+                "selection_marquee",
+                json!({ "req": { "x": 0.0, "y": 0.0, "width": 100.0, "height": 100.0, "contains": false, "zoom": 1.0 } }),
+            ),
+            ("element_delete", json!({ "req": { "zoom": 1.0 } })),
+            (
+                "gesture_begin",
+                json!({ "req": { "kind": { "kind": "move" }, "x": 20.0, "y": 20.0, "zoom": 1.0 } }),
+            ),
+            (
+                "gesture_update",
+                json!({ "req": { "x": 40.0, "y": 20.0, "zoom": 1.0, "shift": false } }),
+            ),
+            (
+                "gesture_end",
+                json!({ "req": { "x": 40.0, "y": 20.0, "zoom": 1.0, "shift": false } }),
+            ),
+            ("undo", json!({ "req": { "zoom": 1.0 } })),
+            ("redo", json!({ "req": { "zoom": 1.0 } })),
+            (
+                "text_insert",
+                json!({ "req": { "x": 10.0, "y": 10.0, "width": 120.0, "height": 40.0, "zoom": 1.0 } }),
+            ),
+            (
+                "connector_insert",
+                json!({ "req": { "start": { "x": 10.0, "y": 10.0 }, "end": { "x": 90.0, "y": 50.0 }, "connector": "straight", "zoom": 1.0 } }),
+            ),
+            // 上一步插入了文本框：从它往外快速添加一个相连图形
+            (
+                "connected_shape_insert",
+                json!({ "req": { "source": "", "port": 1, "shape": "ellipse", "zoom": 1.0 } }),
+            ),
+            ("selection_all", json!({ "req": { "zoom": 1.0 } })),
+            (
+                "arrange",
+                json!({ "req": { "action": { "kind": "nudge", "dx": 1.0, "dy": 0.0 }, "zoom": 1.0 } }),
+            ),
+            (
+                "clipboard",
+                json!({ "req": { "action": "copy", "zoom": 1.0 } }),
+            ),
+            (
+                "element_style_set",
+                json!({ "req": { "fill": { "kind": "none", "color": null }, "stroke": { "color": "#191919", "width": 1.0, "dash": "solid" }, "begin_arrow": null, "end_arrow": null, "connector_kind": null, "zoom": 1.0 } }),
+            ),
+            (
+                "text_style_set",
+                json!({ "req": { "style": { "font_family": null, "font_size": 12.0, "color": null, "bold": true, "italic": null, "underline": null, "align": null, "v_align": null }, "zoom": 1.0 } }),
+            ),
+            (
+                "text_commit",
+                json!({ "req": { "id": "", "content": "桌面文本", "zoom": 1.0 } }),
+            ),
+            (
+                "page",
+                json!({ "req": { "action": { "kind": "switch", "index": 0 }, "zoom": 1.0 } }),
+            ),
+            // 草稿恢复在已有文档时被忽略（当前文档优先），只验证命令可达
+            ("doc_restore", json!({})),
+        ];
         for name in commands::COMMAND_NAMES {
-            let res = test::get_ipc_response(&webview, request(name, body.clone()));
+            let mut body = bodies
+                .iter()
+                .find(|(registered, _)| registered == name)
+                .unwrap_or_else(|| panic!("命令 {name} 没有测试入参"))
+                .1
+                .clone();
+            // 作用于「某个元素」的两条命令：取当前页第一个元素（element_insert 插入的矩形）
+            if *name == "connected_shape_insert" {
+                // 前面的 element_delete 把矩形删掉了：补一个图形当来源
+                invoke(
+                    &webview,
+                    "element_insert",
+                    json!({ "req": { "shape": "rectangle", "x": 10.0, "y": 10.0, "width": 50.0, "height": 30.0, "zoom": 1.0 } }),
+                );
+            }
+            if matches!(*name, "connected_shape_insert" | "text_commit") {
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                let items = scene["items"].as_array().expect("渲染项");
+                let id = items.last().expect("元素")["id"].as_str().expect("元素 id");
+                body["req"]["source"] = json!(id);
+                body["req"]["id"] = json!(id);
+            }
+            let res = test::get_ipc_response(&webview, request(name, body));
             assert!(res.is_ok(), "命令 {name} 未注册或调用失败: {res:?}");
         }
-        let scene = invoke(&webview, "scene_get", json!({}));
+        // 逆向：测试入参覆盖每个注册命令
+        for (registered, _) in bodies {
+            assert!(
+                commands::COMMAND_NAMES.contains(registered),
+                "入参表里的 {registered} 不在注册表中"
+            );
+        }
+        let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
         assert_eq!(scene["doc"]["title"], "桌面文档");
         assert_eq!(scene["page"]["width"], 842.0);
     }
@@ -206,8 +334,11 @@ mod tests {
     #[test]
     fn command_errors_reach_the_frontend_as_code_and_message() {
         let (_app, webview) = app_with_webview();
-        let err = test::get_ipc_response(&webview, request("scene_get", json!({})))
-            .expect_err("no document yet");
+        let err = test::get_ipc_response(
+            &webview,
+            request("scene_get", json!({ "req": { "zoom": 1.0 } })),
+        )
+        .expect_err("no document yet");
         assert_eq!(err["code"], "not_found");
         assert!(err["message"].as_str().unwrap().contains("尚未打开文档"));
     }
@@ -295,7 +426,8 @@ mod tests {
         // 联调桥不经过 Tauri：同一份处理函数在裸状态上也能跑通。
         let state: SharedState = Mutex::new(EngineState::in_memory());
         ipc_bridge::call(&state, "doc_new", json!({ "req": {} })).expect("doc_new");
-        let scene = ipc_bridge::call(&state, "scene_get", json!({})).expect("scene_get");
+        let scene = ipc_bridge::call(&state, "scene_get", json!({ "req": { "zoom": 1.0 } }))
+            .expect("scene_get");
         assert_eq!(scene["doc"]["title"], "未命名文档");
     }
 }

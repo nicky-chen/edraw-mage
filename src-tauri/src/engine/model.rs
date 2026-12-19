@@ -43,10 +43,6 @@ impl Document {
             active_page: 0,
         }
     }
-
-    pub fn active_page(&self) -> Option<&Page> {
-        self.pages.get(self.active_page)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -92,9 +88,12 @@ pub struct ElementBase {
 }
 
 impl ElementBase {
-    // 目前只有测试在造元素；引擎核心阶段的操作层（插入图形）会成为正式调用方，
-    // 到时编译器会提示摘掉这条标注。
-    #[cfg_attr(not(test), expect(dead_code, reason = "操作层接入后由插入图形调用"))]
+    /// 原地平移。
+    pub fn translate(&mut self, dx: f64, dy: f64) {
+        self.x += dx;
+        self.y += dy;
+    }
+
     pub fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
         Self {
             id: new_id(),
@@ -151,7 +150,6 @@ pub struct ShapeElement {
 }
 
 impl ShapeElement {
-    #[cfg_attr(not(test), expect(dead_code, reason = "操作层接入后由插入图形调用"))]
     pub fn new(x: f64, y: f64, width: f64, height: f64, shape: ShapeKind) -> Self {
         Self {
             base: ElementBase::new(x, y, width, height),
@@ -368,7 +366,7 @@ mod tests {
         assert_eq!(doc.title, "未命名");
         assert_eq!(doc.pages.len(), 1);
         assert_eq!(doc.active_page, 0);
-        let page = doc.active_page().expect("active page");
+        let page = doc.pages.get(doc.active_page).expect("active page");
         assert_eq!(page.name, "页面-1");
         assert_eq!(page.size, PageSize::A4_LANDSCAPE);
         assert!(page.elements.is_empty());

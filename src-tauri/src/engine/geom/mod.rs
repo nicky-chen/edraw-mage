@@ -67,6 +67,11 @@ pub fn deg_to_rad(degrees: f64) -> f64 {
     degrees * std::f64::consts::PI / 180.0
 }
 
+/// 弧度 → 度。
+pub fn rad_to_deg(radians: f64) -> f64 {
+    radians * 180.0 / std::f64::consts::PI
+}
+
 /// 把角度归一化到 [0, 360)。模型约定旋转始终存归一化后的值，避免 0 与 360 被当成两种状态。
 pub fn normalize_degrees(degrees: f64) -> f64 {
     let r = degrees % 360.0;

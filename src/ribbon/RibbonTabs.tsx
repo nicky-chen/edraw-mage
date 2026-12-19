@@ -1,7 +1,13 @@
 import type { ComponentType, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { Alignment } from "@/lib/types/bindings/Alignment";
+import type { DashStyle } from "@/lib/types/bindings/DashStyle";
+import type { DistributeAxis } from "@/lib/types/bindings/DistributeAxis";
+import type { Reorder } from "@/lib/types/bindings/Reorder";
 import { Icon, type IconName } from "@/components/icons/Icon";
+import documentColors from "@/lib/documentColors.json";
+import { strokePatch, styleChange, textStylePatch, useEditorActions } from "@/lib/editorActions";
 import { cn } from "@/lib/utils";
 
 import {
@@ -12,6 +18,20 @@ import {
   RibbonGroup,
   SmallButton,
 } from "./RibbonControls";
+import { RibbonMenu, RibbonMenuChoices, RibbonMenuHeading, RibbonMenuSwatches } from "./RibbonMenu";
+
+/** 线宽档位（pt）与线型档位：菜单里的可选项。 */
+const LINE_WIDTHS = [1, 2, 3, 4];
+const LINE_DASHES: Array<{ value: DashStyle; id: string }> = [
+  { value: "solid", id: "dashSolid" },
+  { value: "dash", id: "dashDashed" },
+  { value: "dot", id: "dashDotted" },
+  { value: "dash_dot", id: "dashDashDot" },
+];
+/** 字号加减的步长（pt）。 */
+const FONT_STEP = 2;
+/** 方向键外的旋转档位：功能区按钮一次转 90°。 */
+const QUARTER_TURN = 90;
 
 export type RibbonTabId =
   | "home"
@@ -94,30 +114,99 @@ function ThemeThumb({ node, label, active }: { node: string; label: string; acti
 
 function HomeTab() {
   const { t } = useTranslation();
+  const actions = useEditorActions();
+  const { scene, tool } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
+  const m = (id: string) => t(`ribbon.menu.${id}`);
+  const selection = scene?.selection;
+  const hasSelection = (selection?.ids.length ?? 0) > 0;
+  // 样式按钮反映「第一个选中元素」的现状（线条 / 文字）
+  const focus = selection ? scene?.items.find((item) => item.id === selection.ids[0]) : undefined;
+  const textStyle = focus?.text[0]?.style;
+  const fontSize = textStyle?.font_size ?? 10;
+  const style = (patch: Parameters<typeof styleChange>[0]) => actions.setStyle(styleChange(patch));
   return (
     <>
       <RibbonGroup>
         <BigButton icon="painter" label={b("formatPainter")} tall />
         <div className="flex gap-0.5 pt-1.5">
-          <SmallButton icon="cut" label={b("cut")} iconOnly />
-          <SmallButton icon="copy" label={b("copy")} iconOnly />
-          <SmallButton icon="paste" label={b("paste")} iconOnly menu />
+          <SmallButton
+            icon="cut"
+            label={b("cut")}
+            iconOnly
+            disabled={!hasSelection}
+            onClick={() => actions.clipboard("cut")}
+          />
+          <SmallButton
+            icon="copy"
+            label={b("copy")}
+            iconOnly
+            disabled={!hasSelection}
+            onClick={() => actions.clipboard("copy")}
+          />
+          <SmallButton
+            icon="paste"
+            label={b("paste")}
+            iconOnly
+            menu
+            onClick={() => actions.clipboard("paste")}
+          />
         </div>
       </RibbonGroup>
       <RibbonGroup label={g("font")} launcher>
         <Stack>
           <Row>
-            <ComboBox value="Microsoft YaHei" wide />
-            <ComboBox value="10" />
-            <SmallButton icon="fontUp" label={b("fontIncrease")} iconOnly />
-            <SmallButton icon="fontDown" label={b("fontDecrease")} iconOnly />
+            <ComboBox value={textStyle?.font_family ?? "Microsoft YaHei"} wide />
+            <ComboBox value={String(fontSize)} />
+            <SmallButton
+              icon="fontUp"
+              label={b("fontIncrease")}
+              iconOnly
+              disabled={!hasSelection}
+              onClick={() =>
+                actions.setTextStyle(textStylePatch({ font_size: fontSize + FONT_STEP }))
+              }
+            />
+            <SmallButton
+              icon="fontDown"
+              label={b("fontDecrease")}
+              iconOnly
+              disabled={!hasSelection || fontSize <= FONT_STEP}
+              onClick={() =>
+                actions.setTextStyle(
+                  textStylePatch({ font_size: Math.max(FONT_STEP, fontSize - FONT_STEP) }),
+                )
+              }
+            />
           </Row>
           <Row>
-            <SmallButton icon="bold" label={b("bold")} iconOnly />
-            <SmallButton icon="italic" label={b("italic")} iconOnly />
-            <SmallButton icon="underline" label={b("underline")} iconOnly />
+            <SmallButton
+              icon="bold"
+              label={b("bold")}
+              iconOnly
+              active={textStyle?.bold}
+              disabled={!hasSelection}
+              onClick={() => actions.setTextStyle(textStylePatch({ bold: !textStyle?.bold }))}
+            />
+            <SmallButton
+              icon="italic"
+              label={b("italic")}
+              iconOnly
+              active={textStyle?.italic}
+              disabled={!hasSelection}
+              onClick={() => actions.setTextStyle(textStylePatch({ italic: !textStyle?.italic }))}
+            />
+            <SmallButton
+              icon="underline"
+              label={b("underline")}
+              iconOnly
+              active={textStyle?.underline}
+              disabled={!hasSelection}
+              onClick={() =>
+                actions.setTextStyle(textStylePatch({ underline: !textStyle?.underline }))
+              }
+            />
             <SmallButton icon="superscript" label={b("superscript")} iconOnly menu />
             <SmallButton icon="subscript" label={b("subscript")} iconOnly menu />
             <SmallButton icon="lineSpacing" label={b("lineSpacing")} iconOnly menu />
@@ -131,25 +220,54 @@ function HomeTab() {
       <RibbonGroup label={g("tools")}>
         <Stack>
           <Row>
-            <MediumButton icon="select" label={b("select")} menu active />
+            <MediumButton
+              icon="select"
+              label={b("select")}
+              menu
+              active={tool === "select"}
+              onClick={() => actions.setTool("select")}
+            />
             <MediumButton icon="shapes" label={b("shapes")} menu />
           </Row>
           <Row>
-            <MediumButton icon="textTool" label={b("text")} menu />
-            <MediumButton icon="connector" label={b("connector")} menu />
+            <MediumButton
+              icon="textTool"
+              label={b("text")}
+              menu
+              active={tool === "text"}
+              onClick={() => actions.setTool(tool === "text" ? "select" : "text")}
+            />
+            <MediumButton
+              icon="connector"
+              label={b("connector")}
+              menu
+              active={tool === "connector"}
+              onClick={() => actions.setTool(tool === "connector" ? "select" : "connector")}
+            />
           </Row>
         </Stack>
       </RibbonGroup>
       <RibbonGroup label={g("styles")}>
         <Stack>
           <div className="flex items-start gap-0.5">
-            {QUICK_STYLES.map((cls) => (
+            {QUICK_STYLES.map((cls, index) => (
               <button
                 key={cls}
                 type="button"
-                aria-label={t("ribbon.quickStyle")}
+                aria-label={`${t("ribbon.quickStyle")} ${index + 1}`}
                 title={t("ribbon.quickStyle")}
-                className="flex h-12 w-7 flex-col items-center rounded-md pt-0.5 hover:bg-secondary"
+                disabled={!hasSelection}
+                onClick={() => {
+                  // 外观（Tailwind 类）与文档色值一一对应：色值是文档数据，见 documentColors
+                  const preset = documentColors.quickStyles[index];
+                  if (preset) {
+                    style({
+                      fill: { kind: "solid", color: preset.fill },
+                      stroke: strokePatch({ color: preset.stroke }),
+                    });
+                  }
+                }}
+                className="flex h-12 w-7 flex-col items-center rounded-md pt-0.5 hover:bg-secondary disabled:hover:bg-transparent"
               >
                 <span
                   className={cn(
@@ -168,30 +286,169 @@ function HomeTab() {
             />
           </div>
           <Row>
-            <SmallButton icon="fill" label={b("fill")} menu />
-            <SmallButton icon="line" label={b("line")} menu />
-            <SmallButton icon="shadow" label={b("shadow")} menu />
+            <RibbonMenu
+              icon="fill"
+              label={b("fill")}
+              disabled={!hasSelection}
+              items={[
+                {
+                  label: m("noFill"),
+                  onPick: () => style({ fill: { kind: "none", color: null } }),
+                },
+              ]}
+            >
+              <RibbonMenuHeading>{m("fillColor")}</RibbonMenuHeading>
+              <RibbonMenuSwatches
+                colors={documentColors.palette}
+                onPick={(color) => style({ fill: { kind: "solid", color } })}
+              />
+            </RibbonMenu>
+            <RibbonMenu
+              icon="line"
+              label={b("line")}
+              disabled={!hasSelection}
+              items={[
+                {
+                  label: m("noLine"),
+                  onPick: () => style({ stroke: strokePatch({ width: 0 }) }),
+                },
+              ]}
+            >
+              <RibbonMenuHeading>{m("lineColor")}</RibbonMenuHeading>
+              <RibbonMenuSwatches
+                colors={documentColors.palette}
+                onPick={(color) =>
+                  // 原本没有线（线宽 0）时取色要顺手把线找回来
+                  style({
+                    stroke: strokePatch({
+                      color,
+                      width: focus?.stroke_width || LINE_WIDTHS[0],
+                    }),
+                  })
+                }
+              />
+              <RibbonMenuHeading>{m("lineWidth")}</RibbonMenuHeading>
+              <RibbonMenuChoices
+                options={LINE_WIDTHS.map((value) => ({ value, label: `${value}pt` }))}
+                value={focus?.stroke_width}
+                onPick={(width) => style({ stroke: strokePatch({ width }) })}
+              />
+              <RibbonMenuHeading>{m("lineDash")}</RibbonMenuHeading>
+              <RibbonMenuChoices
+                options={LINE_DASHES.map((dash) => ({ value: dash.value, label: m(dash.id) }))}
+                value={focus?.dash}
+                onPick={(dash) => style({ stroke: strokePatch({ dash }) })}
+              />
+            </RibbonMenu>
+            <SmallButton icon="shadow" label={b("shadow")} menu disabled />
           </Row>
         </Stack>
       </RibbonGroup>
       <RibbonGroup label={g("arrange")} launcher>
         <Stack>
           <Row>
-            <SmallButton icon="position" label={b("position")} menu />
-            <SmallButton icon="group" label={b("group")} menu />
-            <SmallButton icon="flip" label={b("flip")} menu />
+            <RibbonMenu
+              icon="position"
+              label={b("position")}
+              disabled={!hasSelection}
+              items={(
+                [
+                  ["to_front", "toFront"],
+                  ["forward", "forward"],
+                  ["backward", "backward"],
+                  ["to_back", "toBack"],
+                ] as Array<[Reorder, string]>
+              ).map(([order, id]) => ({
+                label: m(id),
+                onPick: () => actions.arrange({ kind: "reorder", order }),
+              }))}
+            />
+            <RibbonMenu
+              icon="group"
+              label={b("group")}
+              disabled={!hasSelection}
+              items={[
+                { label: m("group"), onPick: () => actions.arrange({ kind: "group" }) },
+                { label: m("ungroup"), onPick: () => actions.arrange({ kind: "ungroup" }) },
+              ]}
+            />
+            <RibbonMenu
+              icon="flip"
+              label={b("flip")}
+              disabled={!hasSelection}
+              items={[
+                {
+                  label: m("flipHorizontal"),
+                  onPick: () => actions.arrange({ kind: "flip", horizontal: true }),
+                },
+                {
+                  label: m("flipVertical"),
+                  onPick: () => actions.arrange({ kind: "flip", horizontal: false }),
+                },
+              ]}
+            />
           </Row>
           <Row>
-            <SmallButton icon="align" label={b("align")} menu />
-            <SmallButton icon="size" label={b("size")} menu />
-            <SmallButton icon="lock" label={b("lock")} menu />
+            <RibbonMenu
+              icon="align"
+              label={b("align")}
+              disabled={!hasSelection}
+              items={[
+                ...(
+                  [
+                    ["left", "alignLeft"],
+                    ["center", "alignCenterH"],
+                    ["right", "alignRight"],
+                    ["top", "alignTop"],
+                    ["middle", "alignMiddle"],
+                    ["bottom", "alignBottom"],
+                  ] as Array<[Alignment, string]>
+                ).map(([alignment, id]) => ({
+                  label: m(id),
+                  onPick: () => actions.arrange({ kind: "align", alignment }),
+                })),
+                ...(
+                  [
+                    ["horizontal", "distributeH"],
+                    ["vertical", "distributeV"],
+                  ] as Array<[DistributeAxis, string]>
+                ).map(([axis, id]) => ({
+                  label: m(id),
+                  onPick: () => actions.arrange({ kind: "distribute", axis }),
+                })),
+              ]}
+            />
+            <SmallButton icon="size" label={b("size")} menu disabled />
+            <RibbonMenu
+              icon="lock"
+              label={b("lock")}
+              disabled={!hasSelection}
+              items={[
+                { label: m("lock"), onPick: () => actions.arrange({ kind: "lock" }) },
+                { label: m("unlock"), onPick: () => actions.arrange({ kind: "unlock" }) },
+              ]}
+            />
           </Row>
         </Stack>
       </RibbonGroup>
       <RibbonGroup label={g("replace")}>
         <Stack>
-          <SmallButton icon="rotate" label={b("rotate")} menu />
-          <SmallButton icon="replaceShape" label={b("replaceShape")} menu />
+          <RibbonMenu
+            icon="rotate"
+            label={b("rotate")}
+            disabled={!hasSelection}
+            items={[
+              {
+                label: m("rotateRight"),
+                onPick: () => actions.arrange({ kind: "rotate", degrees: QUARTER_TURN }),
+              },
+              {
+                label: m("rotateLeft"),
+                onPick: () => actions.arrange({ kind: "rotate", degrees: -QUARTER_TURN }),
+              },
+            ]}
+          />
+          <SmallButton icon="replaceShape" label={b("replaceShape")} menu disabled />
         </Stack>
       </RibbonGroup>
     </>
@@ -200,12 +457,13 @@ function HomeTab() {
 
 function InsertTab() {
   const { t } = useTranslation();
+  const actions = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   return (
     <>
       <RibbonGroup label={g("page")}>
-        <BigButton icon="page" label={b("blankPage")} />
+        <BigButton icon="page" label={b("blankPage")} onClick={actions.addPage} />
       </RibbonGroup>
       <RibbonGroup label={g("table")}>
         <BigButton icon="table" label={b("table")} menu />
@@ -223,7 +481,7 @@ function InsertTab() {
         <BigButton icon="shapePart" label={b("shapePart")} />
       </RibbonGroup>
       <RibbonGroup label={g("text")}>
-        <BigButton icon="vectorText" label={b("vectorText")} />
+        <BigButton icon="vectorText" label={b("vectorText")} onClick={actions.insertText} />
         <BigButton icon="verticalText" label={b("verticalText")} />
         <BigButton icon="formula" label={b("formula")} />
         <BigButton icon="symbolFont" label={b("symbolFont")} />

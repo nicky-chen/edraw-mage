@@ -4,7 +4,14 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::geom::handles::{Handle, SelectionGeometry};
+use super::geom::{Bounds, Point};
+use super::model::{
+    Arrowhead, ConnectorKind, DashStyle, Endpoint, Fill, ShapeKind, TextAlign, VAlign,
+};
+use super::ops::{Alignment, DistributeAxis, Reorder};
 use super::render::RenderItem;
+use super::snap::GuideLine;
 
 /// `doc_new` 入参。`template` 暂只支持 `blank`（空白 A4 横向）。
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, TS)]
@@ -37,11 +44,340 @@ pub struct PageSummary {
     pub height: f64,
 }
 
-/// `scene_get` 返回：当前页全量渲染项。只在打开文档 / 切页时调用，之后走增量补丁。
+/// 场景快照 = 命令的统一返回值：每个编辑命令都返回它，前端照着画即可。
+/// 内容是当前页全量渲染项、选择框、手势期间的橡皮筋与参考线。
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/SceneDto.ts")]
 pub struct SceneDto {
     pub doc: DocSummary,
     pub page: PageSummary,
     pub items: Vec<RenderItem>,
+    /// 当前选择集的选中框（单元素随元素旋转，多元素取包围盒）。空选区为 `None`。
+    pub selection: Option<SelectionBox>,
+    /// 框选拉出的橡皮筋矩形（文档坐标）；非框选手势为 `None`。
+    pub marquee: Option<Bounds>,
+    /// 吸附命中的参考线（拖动期间）。
+    pub guides: Vec<GuideLine>,
+    /// 全部页面（状态栏的页面标签）。
+    pub pages: Vec<PageSummary>,
+    /// 唯一选中的元素的四向胶点（文档坐标）；前端画 ✕ 标记、从胶点拉连接线。
+    pub glue_points: Vec<Point>,
+    /// 唯一选中的连接线的拐点（文档坐标）；前端画拐点手柄。
+    pub waypoints: Vec<Point>,
+}
+
+/// 选择集的可视化：几何给前端画虚线框与手柄，`ids` 标明作用对象。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/SelectionBox.ts")]
+pub struct SelectionBox {
+    pub ids: Vec<String>,
+    pub geometry: SelectionGeometry,
+}
+
+/// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/InsertShapeRequest.ts"
+)]
+pub struct InsertShapeRequest {
+    pub shape: ShapeKind,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// 视口缩放（选中框手柄间距按屏幕像素保持恒定）。
+    pub zoom: f64,
+}
+
+/// 指针拾取入参：命中最上层元素；`additive` = Shift 加选（再点一次取消）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/PickRequest.ts")]
+pub struct PickRequest {
+    pub x: f64,
+    pub y: f64,
+    pub zoom: f64,
+    pub additive: bool,
+}
+
+/// 框选入参。`mode` 决定「完全包住」还是「碰到即选」。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/MarqueeRequest.ts")]
+pub struct MarqueeRequest {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    #[serde(default)]
+    pub contains: bool,
+    /// 视口缩放。
+    pub zoom: f64,
+}
+
+/// 手势种类（`gesture_begin`）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/GestureKind.ts")]
+pub enum GestureKind {
+    Move,
+    Resize {
+        handle: Handle,
+    },
+    Rotate,
+    Marquee,
+    /// 新拉一条连接线：`start` 固定（胶点或自由点），终点跟指针。
+    Connect {
+        start: Endpoint,
+    },
+    /// 拖已有连接线的一端（`start_side` 为真是起点端），另一端不动。
+    Endpoint {
+        connector: String,
+        #[serde(default)]
+        start_side: bool,
+    },
+    /// 拖连接线的拐点：`index` 为空表示在按下处新增一个拐点。
+    Bend {
+        connector: String,
+        index: Option<u32>,
+    },
+}
+
+/// `gesture_begin` 入参。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/GestureBeginRequest.ts"
+)]
+pub struct GestureBeginRequest {
+    pub kind: GestureKind,
+    pub x: f64,
+    pub y: f64,
+    pub zoom: f64,
+}
+
+/// `gesture_update` / `gesture_end` 入参。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/GesturePoint.ts")]
+pub struct GesturePoint {
+    pub x: f64,
+    pub y: f64,
+    pub zoom: f64,
+    #[serde(default)]
+    pub shift: bool,
+}
+
+/// `scene_get` / `undo` / `redo` 的入参：视口缩放（选中框手柄的间距按屏幕像素保持恒定）。
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/SceneRequest.ts")]
+pub struct SceneRequest {
+    pub zoom: f64,
+}
+
+/// `selection_set` 入参。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/SelectionSetRequest.ts"
+)]
+pub struct SelectionSetRequest {
+    pub ids: Vec<String>,
+    pub zoom: f64,
+}
+
+/// `element_delete` 入参。
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/DeleteRequest.ts")]
+pub struct DeleteRequest {
+    pub zoom: f64,
+}
+
+/// `text_insert` 入参：插入一个文本框（内容随后双击编辑）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/TextInsertRequest.ts"
+)]
+pub struct TextInsertRequest {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub zoom: f64,
+}
+
+/// 排列类操作（`arrange`）：对当前选择集的一次性修改，每种各落一步撤销（微调连续合并）。
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ArrangeAction.ts")]
+pub enum ArrangeAction {
+    /// 方向键微调（文档单位）。
+    Nudge {
+        dx: f64,
+        dy: f64,
+    },
+    /// 调整层级。
+    Reorder {
+        order: Reorder,
+    },
+    /// 翻转：`horizontal` 为真左右翻，否则上下翻。
+    Flip {
+        horizontal: bool,
+    },
+    /// 绕选区中心旋转给定角度（度，顺时针为正）。
+    Rotate {
+        degrees: f64,
+    },
+    Lock,
+    Unlock,
+    Group,
+    Ungroup,
+    /// 对齐到选择集包围盒。
+    Align {
+        alignment: Alignment,
+    },
+    /// 等距分布。
+    Distribute {
+        axis: DistributeAxis,
+    },
+}
+
+/// `arrange` 入参。
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ArrangeRequest.ts")]
+pub struct ArrangeRequest {
+    pub action: ArrangeAction,
+    pub zoom: f64,
+}
+
+/// 剪贴板动作（`clipboard`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ClipboardAction.ts")]
+pub enum ClipboardAction {
+    Copy,
+    Cut,
+    Paste,
+    /// 再制：原位复制一份并错开（复制 + 粘贴并成一步）。
+    Duplicate,
+}
+
+/// `clipboard` 入参。
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ClipboardRequest.ts")]
+pub struct ClipboardRequest {
+    pub action: ClipboardAction,
+    pub zoom: f64,
+}
+
+/// 线条的字段级补丁：只改给出的字段。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/StrokePatch.ts")]
+pub struct StrokePatch {
+    pub color: Option<String>,
+    pub width: Option<f64>,
+    pub dash: Option<DashStyle>,
+}
+
+/// `element_style_set` 入参：对当前选择集改样式；为 `None` 的项不改。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/StyleRequest.ts")]
+pub struct StyleRequest {
+    /// 填充（只作用于形状）。
+    pub fill: Option<Fill>,
+    /// 线条：形状描边与连接线线型共用颜色 / 线宽 / 虚线。
+    pub stroke: Option<StrokePatch>,
+    /// 连接线两端的箭头。
+    pub begin_arrow: Option<Arrowhead>,
+    pub end_arrow: Option<Arrowhead>,
+    /// 连接线线型（直线 / 曲线 / 直角）。
+    pub connector_kind: Option<ConnectorKind>,
+    pub zoom: f64,
+}
+
+/// 文字样式的字段级补丁。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TextStylePatch.ts")]
+pub struct TextStylePatch {
+    pub font_family: Option<String>,
+    pub font_size: Option<f64>,
+    pub color: Option<String>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub align: Option<TextAlign>,
+    pub v_align: Option<VAlign>,
+}
+
+/// `text_style_set` 入参：对当前选择集里带文字的元素改文字样式。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TextStyleRequest.ts")]
+pub struct TextStyleRequest {
+    pub style: TextStylePatch,
+    pub zoom: f64,
+}
+
+/// `text_commit` 入参：提交某个元素的文字内容（双击编辑后）。空内容 = 清掉文字。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/TextCommitRequest.ts"
+)]
+pub struct TextCommitRequest {
+    pub id: String,
+    pub content: String,
+    pub zoom: f64,
+}
+
+/// 页面操作（`page`）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/PageAction.ts")]
+pub enum PageAction {
+    /// 在当前页之后插入新页并切过去。
+    Add,
+    Switch {
+        index: u32,
+    },
+    Rename {
+        index: u32,
+        name: String,
+    },
+    Delete {
+        index: u32,
+    },
+}
+
+/// `page` 入参。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/PageRequest.ts")]
+pub struct PageRequest {
+    pub action: PageAction,
+    pub zoom: f64,
+}
+
+/// `connector_insert` 入参：按两端坐标插入连接线；端点落在元素上时钉到最近的胶点。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/ConnectorInsertRequest.ts"
+)]
+pub struct ConnectorInsertRequest {
+    pub start: Point,
+    pub end: Point,
+    pub connector: ConnectorKind,
+    pub zoom: f64,
+}
+
+/// `connected_shape_insert` 入参：在 `source` 第 `port` 个胶点的外侧插入一个相连的新图形，
+/// 并从该胶点连到新图形。悬浮「+」快速添加用。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/ConnectedInsertRequest.ts"
+)]
+pub struct ConnectedInsertRequest {
+    pub source: String,
+    pub port: u32,
+    pub shape: ShapeKind,
+    pub zoom: f64,
 }

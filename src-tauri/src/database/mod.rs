@@ -46,12 +46,6 @@ impl std::fmt::Debug for Database {
 }
 
 impl Database {
-    /// 测试里直接动连接（制造故障、核对行数）。
-    #[cfg(test)]
-    pub(crate) fn conn(&self) -> &Connection {
-        &self.conn
-    }
-
     /// 打开（必要时创建）库文件并迁移到当前表结构。父目录不存在会一并创建。
     pub fn open(path: impl AsRef<Path>) -> AppResult<Self> {
         let path = path.as_ref();
