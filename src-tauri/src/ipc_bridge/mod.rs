@@ -168,6 +168,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("gesture_end", |state, body| {
             bridge(state, body, "req", commands::edit::handle_gesture_end)
         }),
+        ("gesture_cancel", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_gesture_cancel)
+        }),
         ("undo", |state, body| {
             bridge(state, body, "req", commands::edit::handle_undo)
         }),

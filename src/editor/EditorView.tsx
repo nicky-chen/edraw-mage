@@ -174,6 +174,10 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
         event.preventDefault();
         if (event.shiftKey) void session.redo(zoom);
         else void session.undo(zoom);
+      } else if (mod && key === "y") {
+        // Windows 习惯的重做键（与 Ctrl / Cmd + Shift + Z 等价）
+        event.preventDefault();
+        void session.redo(zoom);
       } else if (mod && key === "a") {
         event.preventDefault();
         void session.selectAll(zoom);
@@ -197,6 +201,11 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       } else if (event.key === "Escape") {
         setTool("select");
         setFormatBrush(null);
+        // 拖动中按 Esc：取消这次拖动（文档回到拖动之前），选择集保留
+        if (session.inGesture()) {
+          void session.cancel(zoom);
+          return;
+        }
         void session.selectNone(zoom);
       }
     };

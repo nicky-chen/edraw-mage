@@ -178,7 +178,7 @@ impl SystemFonts {
                     });
                     fonts
                         .iter()
-                        .filter_map(|font| parse_face(font))
+                        .filter_map(parse_face)
                         .find_map(|fallback| glyph_advance(&fallback, c))
                         .unwrap_or_else(|| guess_em(c) * units_per_em)
                 }

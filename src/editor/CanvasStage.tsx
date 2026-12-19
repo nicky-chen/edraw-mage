@@ -333,7 +333,8 @@ const CONNECTOR_HIT_WIDTH = 12;
 /** 「文本」工具与双击空白放进页面的文本框尺寸（pt）。 */
 const TEXT_BOX = { width: 160, height: 40 };
 /** 按下到松开不超过这么多屏幕像素算「点了一下」（没拖动）。 */
-const CLICK_SLOP = 4;
+/** 拖动阈值（屏幕像素）：指针挪出这么多才算拖，否则按下再松开只是点击（手抖、双击的第二下不算拖）。 */
+const DRAG_THRESHOLD = 4;
 
 /** 单个元素的渲染节点。`data-element-id` 是前端识别点中元素的唯一依据。
  *  `hideText`：双击编辑期间文字由 HTML 覆盖层显示，这里的文字行先藏起来。 */
@@ -858,8 +859,34 @@ type Drag =
   | { kind: "gesture" }
   /** 平移视口（空格 / 中键拖拽）：不发手势，只改前端的平移偏移。 */
   | { kind: "pan" }
-  /** 先拾取再开拖：点在未选中元素上时，要先让选择生效才能拖它。 */
-  | { kind: "starting" };
+  /** 等引擎往返（拾取、开手势）期间：这时的松开先记下，往返一完成立刻按它收尾。 */
+  | { kind: "starting" }
+  /** 按下了还没拖起来：指针挪过拖动阈值才真正开手势，原地按下再松开只是一次点击。 */
+  | {
+      kind: "pending";
+      gesture: GestureKind;
+      /** 按下点（文档坐标）：手势从这里开始，阈值内的那几像素不算位移。 */
+      press: Point;
+      clientX: number;
+      clientY: number;
+      /** 拖起来之后要打位移预览的元素。 */
+      selection: string[];
+    };
+
+type PendingDrag = Extract<Drag, { kind: "pending" }>;
+
+/** 指针位置（屏幕坐标 + 修饰键）：等引擎往返的异步流程里不再碰 React 事件，先抄下来。 */
+type PointerSample = { clientX: number; clientY: number; shift: boolean };
+
+const sampleOf = (event: ReactPointerEvent<HTMLDivElement>): PointerSample => ({
+  clientX: event.clientX,
+  clientY: event.clientY,
+  shift: event.shiftKey,
+});
+
+/** 加选键：按住它点选是往选择集里加 / 从里面减，而不是换成点中的那个。 */
+const additivePick = (event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) =>
+  event.shiftKey || event.metaKey || event.ctrlKey;
 
 /** 指针捕获：拖出画布后仍能收到移动与抬起。指针已失效时捕获会抛错，不能让它挡住手势开始。 */
 function capturePointer(target: HTMLDivElement, pointerId: number) {
@@ -929,8 +956,12 @@ export function CanvasStage({
   const panDrag = useRef<{ x: number; y: number; pan: Pan } | null>(null);
   /** 最近一次按下落在元素 / 空白画布上的目标：双击靠它识别元素（见 `onDoubleClick`）。 */
   const pressTarget = useRef<EventTarget | null>(null);
-  /** 按在已选中元素上的那一按：松开时没拖动就把多选收窄为它（见 `onPointerUp`）。 */
+  /** 按在已选中元素上的那一按：松开时没拖动就把多选收窄为它（见 `releaseClick`）。 */
   const pressInSelection = useRef<{ id: string; x: number; y: number } | null>(null);
+  /** 最近一次按下的序号：等引擎往返的路上被新的按下 / 窗口失焦打断，旧流程就作废。 */
+  const pressSeq = useRef(0);
+  /** 最后已知的指针位置（文档坐标）：拖动被窗口失焦打断时按它收尾。 */
+  const lastPointer = useRef({ x: 0, y: 0, shift: false });
   /** 拾取 + 开拖还没完成就到了的松开：开拖一完成立刻按它收尾（见 `onPointerDown`）。 */
   type EarlyRelease = { clientX: number; clientY: number; shift: boolean };
   const releasedEarly = useRef<EarlyRelease | null>(null);
@@ -945,8 +976,8 @@ export function CanvasStage({
   const previewIds = useRef<string[]>([]);
   const pointerDoc = useRef<{ x: number; y: number } | null>(null);
 
-  /** 会话里「已应用手势点」的读取函数（身份稳定），预览相关回调靠它保持引用稳定。 */
-  const appliedGesturePoint = session.appliedGesturePoint;
+  // 会话里身份稳定的两个函数（预览与收尾的回调靠它们保持引用稳定）
+  const { done: gestureDone, appliedGesturePoint } = session;
 
   const clearPreview = useCallback(() => {
     previewIds.current = [];
@@ -970,19 +1001,24 @@ export function CanvasStage({
   }, [appliedGesturePoint]);
 
   /** 手势收尾；无论成败都清掉拖动预览。 */
-  const finish = (x: number, y: number, shift: boolean) =>
-    session.done(x, y, zoom, shift).finally(() => {
-      if (session.appliedGesturePoint() === null) clearPreview();
-    });
+  const finish = useCallback(
+    (x: number, y: number, shift: boolean) =>
+      gestureDone(x, y, zoom, shift).finally(() => {
+        if (appliedGesturePoint() === null) clearPreview();
+      }),
+    [gestureDone, appliedGesturePoint, zoom, clearPreview],
+  );
   const scene = session.scene;
 
-  // 场景更新：手势仍在进行就按「指针 − 已应用位置」重画预览；手势已结束就清掉
+  // 场景更新：手势已不在进行中（收尾，或 Esc 在指针流程之外取消）就复位拖动状态、清掉预览，
+  // 之后的移动 / 抬起不再往引擎送手势帧；仍在进行就按「指针 − 已应用位置」重画预览
   useLayoutEffect(() => {
-    if (previewIds.current.length === 0) return;
     if (appliedGesturePoint() === null) {
+      if (drag.current.kind === "gesture") drag.current = { kind: "idle" };
       clearPreview();
       return;
     }
+    if (previewIds.current.length === 0) return;
     // 被拖的元素没了（删除 / 撤销）：不再给它打预览
     previewIds.current = previewIds.current.filter((id) =>
       scene?.items.some((item) => item.id === id),
@@ -1047,6 +1083,30 @@ export function CanvasStage({
     return () => el.removeEventListener("wheel", onWheel);
   }, [zoom, pan, onZoomAt, onPanChange]);
 
+  // 拖动途中窗口失焦 / 页面被切到后台（Cmd+Tab、切桌面）：抬起事件再也等不到。按最后已知的
+  // 指针位置把手势收掉，免得它悬在引擎里、拖动预览的位移留在元素上；还没拖起来的按下作废。
+  useEffect(() => {
+    const interrupt = () => {
+      const current = drag.current;
+      drag.current = { kind: "idle" };
+      pressSeq.current += 1;
+      releasedEarly.current = null;
+      pressInSelection.current = null;
+      if (current.kind !== "gesture") return;
+      const last = lastPointer.current;
+      void finish(last.x, last.y, last.shift);
+    };
+    const hidden = () => {
+      if (document.hidden) interrupt();
+    };
+    window.addEventListener("blur", interrupt);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("blur", interrupt);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, [finish]);
+
   // 缩放变化后重取场景：选中框手柄的位置按屏幕像素恒定，跟缩放相关。
   const loadScene = session.loadScene;
   const zoomed = useRef(zoom);
@@ -1095,21 +1155,24 @@ export function CanvasStage({
   };
 
   // 指针事件挂在视口容器上而不是页面 SVG 上：页面外的灰色工作区同样能清空选择、拉出框选
-  /** 拾取之后开手势。拾取与开手势都要等引擎往返，点得快时松开会先到：那就一开完立刻按
-   *  松开点收掉，不让手势悬在引擎里（悬着的手势会被之后迟到的收尾拿旧快照盖掉其间的修改）。 */
-  const beginAfterPick = async (
-    kind: GestureKind,
-    point: { x: number; y: number },
-    selection: string[],
-  ) => {
-    await session.begin(kind, point.x, point.y, zoom);
-    if (kind.kind === "move") previewIds.current = selection;
+  /** 待拖的按下真的拖起来了：开手势。开手势也要等引擎往返，点得快时松开会先到——
+   *  那就一开完立刻按松开点收掉，不让手势悬在引擎里（悬着的手势会被之后迟到的收尾拿旧快照
+   *  盖掉其间的修改）。 */
+  const startGesture = async (pending: PendingDrag, current: PointerSample) => {
+    drag.current = { kind: "starting" };
+    // 先登记要预览的元素：`begin` 一调用「已应用点」就有了，跨过阈值的那一下立刻画得出位移
+    if (pending.gesture.kind === "move") previewIds.current = pending.selection;
+    await session.begin(pending.gesture, pending.press.x, pending.press.y, zoom);
     const released = takeEarlyRelease();
     drag.current = { kind: released ? "idle" : "gesture" };
+    const point = toDoc(released ?? current);
+    pointerDoc.current = point;
     if (released) {
-      const end = toDoc(released);
-      await finish(end.x, end.y, released.shift);
+      await finish(point.x, point.y, released.shift);
+      return;
     }
+    paintPreview();
+    session.move(point.x, point.y, zoom, current.shift);
   };
 
   const onPointerDown = async (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1122,12 +1185,38 @@ export function CanvasStage({
       setPanning(true);
       return;
     }
-    if (event.button !== 0 || !scene) return;
+    if (!scene) return;
     const target = event.target as Element;
     const point = toDoc(event);
+    if (event.button === 2) {
+      // 右键：选中指针下的元素（已在选择集里就不动——多选的右键菜单作用于整个选择集）
+      const id = elementIdAt(target);
+      if (id && !(scene.selection?.ids ?? []).includes(id)) {
+        void session.pick(point.x, point.y, zoom, false);
+      }
+      return;
+    }
+    if (event.button !== 0) return;
+    const additive = additivePick(event);
+    const sample = sampleOf(event);
     setHovered(null);
-    pressTarget.current = null;
+    // 最近一次按下的目标：双击靠它识别元素与手柄（见 `onDoubleClick`）
+    pressTarget.current = target;
     pressInSelection.current = null;
+    lastPointer.current = { x: point.x, y: point.y, shift: sample.shift };
+    const seq = ++pressSeq.current;
+    const pending = (gesture: GestureKind, selection: string[] = []) => {
+      drag.current = { kind: "pending", gesture, press: point, selection, ...sample };
+    };
+    /** 等引擎往返回来：被新的按下 / 窗口失焦打断，或者这期间已经松开——这次按下只是点了一下。 */
+    const waitOver = () => {
+      if (pressSeq.current !== seq) return true;
+      if (takeEarlyRelease()) {
+        drag.current = { kind: "idle" };
+        return true;
+      }
+      return false;
+    };
 
     // 悬浮「+」：快速添加相连图形（不是手势）
     const quickAdd = target.closest("[data-quick-add]");
@@ -1149,29 +1238,17 @@ export function CanvasStage({
     // 连接线端点手柄：改接 / 拉成自由端
     const endpoint = dataAttr(target, "data-endpoint");
     if (endpoint !== null && selectedConnector) {
-      drag.current = { kind: "gesture" };
-      await session.begin(
-        {
-          kind: "endpoint",
-          connector: selectedConnector.id,
-          start_side: endpoint === "0",
-        },
-        point.x,
-        point.y,
-        zoom,
-      );
+      pending({
+        kind: "endpoint",
+        connector: selectedConnector.id,
+        start_side: endpoint === "0",
+      });
       return;
     }
     // 拐点手柄：拖动改线形
     const waypoint = dataAttr(target, "data-waypoint");
     if (waypoint !== null && selectedConnector) {
-      drag.current = { kind: "gesture" };
-      await session.begin(
-        { kind: "bend", connector: selectedConnector.id, index: Number(waypoint) },
-        point.x,
-        point.y,
-        zoom,
-      );
+      pending({ kind: "bend", connector: selectedConnector.id, index: Number(waypoint) });
       return;
     }
 
@@ -1189,13 +1266,7 @@ export function CanvasStage({
       return;
     }
     if (tool === "connector") {
-      drag.current = { kind: "gesture" };
-      await session.begin(
-        { kind: "connect", start: freeStart(target, point) },
-        point.x,
-        point.y,
-        zoom,
-      );
+      pending({ kind: "connect", start: freeStart(target, point) });
       return;
     }
 
@@ -1204,65 +1275,64 @@ export function CanvasStage({
     // 极速连接：悬浮着的图形的胶点也能直接拉线（不必先选中它）
     const glueSource = dataAttr(target, "data-for") ?? focusId;
     if (glue !== null && glueSource) {
-      drag.current = { kind: "gesture" };
-      await session.begin(
-        {
-          kind: "connect",
-          start: {
-            kind: "port",
-            element_id: glueSource,
-            port: { kind: "index", index: Number(glue) },
-          },
+      pending({
+        kind: "connect",
+        start: {
+          kind: "port",
+          element_id: glueSource,
+          port: { kind: "index", index: Number(glue) },
         },
-        point.x,
-        point.y,
-        zoom,
-      );
+      });
       return;
     }
 
-    // 手柄优先：命中即开始缩放 / 旋转手势
+    // 手柄优先：拖起来就开始缩放 / 旋转手势
     const handleAttr = dataAttr(target, "data-handle");
     if (handleAttr) {
       const kind: GestureKind =
         handleAttr === "rotate"
           ? { kind: "rotate" }
           : { kind: "resize", handle: handleAttr as Handle };
-      drag.current = { kind: "gesture" };
-      await session.begin(kind, point.x, point.y, zoom);
+      pending(kind);
       return;
     }
     const elementId = elementIdAt(target);
     if (elementId) {
-      pressTarget.current = target;
       const selected = scene.selection?.ids.includes(elementId) ?? false;
       if (selected) {
-        drag.current = { kind: "gesture" };
-        pressInSelection.current = { id: elementId, x: event.clientX, y: event.clientY };
-        // 已选中的连接线：按在线身上 = 在这里加一个拐点
+        pressInSelection.current = { id: elementId, x: sample.clientX, y: sample.clientY };
+        // 已选中的连接线：按在线身上，拖起来就在这里加一个拐点
         const kind: GestureKind =
           elementId === selectedConnector?.id
             ? { kind: "bend", connector: elementId, index: null }
             : { kind: "move" };
-        if (kind.kind === "move") previewIds.current = scene.selection?.ids ?? [];
-        await session.begin(kind, point.x, point.y, zoom);
+        pending(kind, kind.kind === "move" ? (scene.selection?.ids ?? []) : []);
       } else {
-        // 先拾取（选中它），成功后再开拖
+        // 先拾取（选中它）；拖起来再开拖
         drag.current = { kind: "starting" };
-        const picked = await session.pick(point.x, point.y, zoom, event.shiftKey);
-        await beginAfterPick({ kind: "move" }, point, picked?.selection?.ids ?? []);
+        const picked = await session.pick(point.x, point.y, zoom, additive);
+        if (waitOver()) return;
+        drag.current = {
+          kind: "pending",
+          gesture: { kind: "move" },
+          press: point,
+          selection: picked?.selection?.ids ?? [],
+          ...sample,
+        };
       }
       return;
     }
-    // 空白处：清空选择（Shift 不清），然后框选；引擎按容差命中了东西（细线等）就按移动处理
-    pressTarget.current = target;
+    // 空白处：清空选择（按着加选键不清），拖起来再框选；引擎按容差命中了东西（细线等）就按移动处理
     drag.current = { kind: "starting" };
-    const picked = await session.pick(point.x, point.y, zoom, event.shiftKey);
-    await beginAfterPick(
-      { kind: picked?.selection ? "move" : "marquee" },
-      point,
-      picked?.selection?.ids ?? [],
-    );
+    const picked = await session.pick(point.x, point.y, zoom, additive);
+    if (waitOver()) return;
+    drag.current = {
+      kind: "pending",
+      gesture: { kind: picked?.selection ? "move" : "marquee" },
+      press: point,
+      selection: picked?.selection?.ids ?? [],
+      ...sample,
+    };
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1273,30 +1343,43 @@ export function CanvasStage({
       return;
     }
     if (drag.current.kind === "starting") {
-      releasedEarly.current = {
-        clientX: event.clientX,
-        clientY: event.clientY,
-        shift: event.shiftKey,
-      };
+      releasedEarly.current = sampleOf(event);
       return;
     }
-    if (drag.current.kind !== "gesture") return;
+    const current = drag.current;
     drag.current = { kind: "idle" };
+    if (current.kind === "pending") {
+      releaseClick(current, event);
+      return;
+    }
+    if (current.kind !== "gesture") return;
+    pressInSelection.current = null;
     const point = toDoc(event);
+    lastPointer.current = { x: point.x, y: point.y, shift: event.shiftKey };
+    void finish(point.x, point.y, event.shiftKey).then(() => {
+      if (tool !== "select") onToolChange("select");
+    });
+  };
+
+  /** 待拖的按下原地松开：只是一次点击，没拖动。按住加选键点已选中的元素 = 把它（所在的组）
+   *  移出选择集；多选里点其中一个 = 选择收窄为它。空白处和未选中的元素在按下时已经选好了。 */
+  const releaseClick = (pending: PendingDrag, event: ReactPointerEvent<HTMLDivElement>) => {
     const press = pressInSelection.current;
     pressInSelection.current = null;
-    // 多选里按住其中一个、没拖动就松开 = 点了它一下：选择收窄为它（拖动了是整体移动，选择不变）
+    if (tool !== "select") onToolChange("select");
+    if (pending.gesture.kind !== "move" && pending.gesture.kind !== "marquee") return;
+    if (press === null) return;
+    const point = toDoc(event);
+    if (additivePick(event)) {
+      void session.pick(point.x, point.y, zoom, true);
+      return;
+    }
     const clicked =
-      press !== null &&
-      !event.shiftKey &&
-      Math.hypot(event.clientX - press.x, event.clientY - press.y) < CLICK_SLOP &&
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_THRESHOLD &&
       (scene?.selection?.ids.length ?? 0) > 1
         ? press
         : null;
-    void finish(point.x, point.y, event.shiftKey).then(() => {
-      if (clicked) void session.select([clicked.id], zoom);
-      if (tool !== "select") onToolChange("select");
-    });
+    if (clicked) void session.select([clicked.id], zoom);
   };
 
   /** 悬浮态的收起：指针离开悬浮图形外围的「+」活动带才收起。「+」画在元素组之外，
@@ -1332,6 +1415,27 @@ export function CanvasStage({
       }
       return;
     }
+    if (drag.current.kind === "pending") {
+      const pending = drag.current;
+      // 抬起没送到这里（捕获失败后在画布外松开）：无按键的移动视同抬起
+      if (event.buttons === 0) {
+        onPointerUp(event);
+        return;
+      }
+      // 没挪出拖动阈值：还是「按着没拖」，不开手势（双击、手抖都不会挪动元素）
+      if (
+        Math.hypot(event.clientX - pending.clientX, event.clientY - pending.clientY) <
+        DRAG_THRESHOLD
+      )
+        return;
+      const point = toDoc(event);
+      lastPointer.current = { x: point.x, y: point.y, shift: event.shiftKey };
+      pointerDoc.current = point;
+      void startGesture(pending, sampleOf(event));
+      // 开拖的场景还没回来：先按「指针领先按下点多少」给元素组打位移
+      paintPreview();
+      return;
+    }
     if (drag.current.kind !== "gesture") {
       trackHover(event);
       return;
@@ -1342,6 +1446,7 @@ export function CanvasStage({
       return;
     }
     const point = toDoc(event);
+    lastPointer.current = { x: point.x, y: point.y, shift: event.shiftKey };
     pointerDoc.current = point;
     paintPreview();
     session.move(point.x, point.y, zoom, event.shiftKey);
@@ -1363,7 +1468,17 @@ export function CanvasStage({
    *  所以不信任 `event.target`，按最近一次按下的目标识别；编辑中或工具态下的双击不处理。 */
   const onDoubleClick = async (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!scene || editing || tool !== "select") return;
-    const id = elementIdAt(pressTarget.current);
+    const target = pressTarget.current;
+    // 按在手柄 / 胶点 / 「+」 / 端点 / 拐点上：那是在操作选区与连线（连点两下多半是手快），
+    // 不是双击编辑文字，更不能当成点了空白去放文本框
+    if (
+      target instanceof Element &&
+      target.closest(
+        "[data-handle], [data-glue], [data-quick-add], [data-endpoint], [data-waypoint]",
+      )
+    )
+      return;
+    const id = elementIdAt(target);
     if (id) {
       setEditingId(id);
       return;
@@ -1420,6 +1535,8 @@ export function CanvasStage({
               onPointerOver={onPointerOver}
               onPointerLeave={() => setHovered(null)}
               onDoubleClick={onDoubleClick}
+              // 右键归画布（选中指针下的元素），不弹网页的默认菜单
+              onContextMenu={(event) => event.preventDefault()}
             >
               <svg
                 ref={svgRef}

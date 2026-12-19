@@ -2,7 +2,8 @@
 //!
 //! - 立即入栈（[`History::commit`]）：普通命令——插入、删除、改属性；
 //! - 手势不入栈：拖动 / 缩放的过渡帧直接改文档，[`History::end_gesture`] 时整页 diff 落成一步；
-//! - 合并入栈（`commit` 带合并键）：连续小步修改（文本输入、颜色滑杆）并成一步撤销。
+//! - 合并入栈（`commit` 带合并键）：连续小步修改（方向键微调）并成一步撤销——同键、
+//!   同一页、同一选择集，且两次之间不超过 [`MERGE_WINDOW_MS`]；隔了一会儿再按就是新的一步。
 
 use super::model::{Document, Element, Page};
 use super::ops::{self, ChangeSet};
@@ -10,12 +11,16 @@ use crate::error::AppResult;
 
 /// 撤销栈上限（参考软件的默认设置：60 步）。
 pub const DEFAULT_HISTORY_LIMIT: usize = 60;
+/// 连续小步修改并成一步撤销的时间窗（毫秒）：两次修改隔得比这久，就算新的一步。
+pub const MERGE_WINDOW_MS: u128 = 1000;
 
 #[derive(Debug, Clone)]
 struct Entry {
     change: ChangeSet,
-    /// 连续合并键：同键的下一次提交会并入这一条。
+    /// 连续合并键：同键的下一次提交（时间窗内）会并入这一条。
     merge_key: Option<String>,
+    /// 最近一次并入的时间戳（毫秒）：时间窗从这时算起。
+    merged_at: u128,
 }
 
 /// 进行中的手势：开始时的整页元素快照。
@@ -31,6 +36,15 @@ pub struct History {
     redo: Vec<Entry>,
     gesture: Option<Gesture>,
     limit: usize,
+    /// 时钟（毫秒；合并时间窗用）。`None` 用系统时间，测试可以注入。
+    clock: Option<fn() -> u128>,
+}
+
+fn system_millis() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|passed| passed.as_millis())
+        .unwrap_or(0)
 }
 
 impl History {
@@ -40,7 +54,18 @@ impl History {
             redo: Vec::new(),
             gesture: None,
             limit: DEFAULT_HISTORY_LIMIT,
+            clock: None,
         }
+    }
+
+    /// 指定时钟（测试注入，决定合并时间窗怎么走）。
+    pub fn with_clock(mut self, clock: fn() -> u128) -> Self {
+        self.clock = Some(clock);
+        self
+    }
+
+    fn now(&self) -> u128 {
+        (self.clock.unwrap_or(system_millis))()
     }
 
     /// 调整撤销步数上限（0 表示不留历史）。
@@ -63,20 +88,31 @@ impl History {
         self.undo.len()
     }
 
-    /// 立即入栈。带相同合并键的下一次提交会并入栈顶（不另开一步）。
+    /// 立即入栈。带相同合并键的下一次提交，只要还在时间窗内、且能并进栈顶那一步
+    /// （同一页的元素修改），就并入栈顶不另开一步；并不进去（换了页、换了选择集、隔太久）
+    /// 就另立一步——修改绝不能丢。什么都没变的修改不入栈。
     pub fn commit(&mut self, change: ChangeSet, merge_key: Option<String>) {
-        if change.is_empty() {
+        if change.is_empty() || change.is_noop() {
             return;
         }
         self.redo.clear();
         self.gesture = None;
+        let now = self.now();
         if let (Some(key), Some(top)) = (&merge_key, self.undo.last_mut()) {
-            if top.merge_key.as_deref() == Some(key.as_str()) {
-                top.change.merge(change);
+            let within_window = now.saturating_sub(top.merged_at) <= MERGE_WINDOW_MS;
+            if within_window
+                && top.merge_key.as_deref() == Some(key.as_str())
+                && top.change.merge(change)
+            {
+                top.merged_at = now;
                 return;
             }
         }
-        self.push(Entry { change, merge_key });
+        self.push(Entry {
+            change,
+            merge_key,
+            merged_at: now,
+        });
     }
 
     fn push(&mut self, entry: Entry) {
@@ -119,9 +155,22 @@ impl History {
         true
     }
 
-    /// 手势取消：调用方负责把文档改回去，这里只丢快照。
+    /// 手势取消：丢掉快照（调用方自己负责把文档改回去）。没有进行中的手势就什么都不做。
     pub fn cancel_gesture(&mut self) {
         self.gesture = None;
+    }
+
+    /// 手势取消：把开始时的快照放回文档，这一步不入撤销栈。返回是否真的还原了
+    /// （没有进行中的手势、或那一页已经不在了就什么都不做）。
+    pub fn restore_gesture(&mut self, doc: &mut Document) -> bool {
+        let Some(gesture) = self.gesture.take() else {
+            return false;
+        };
+        let Some(page) = doc.pages.iter_mut().find(|page| page.id == gesture.page_id) else {
+            return false;
+        };
+        page.elements = gesture.before;
+        true
     }
 
     /// 撤销一步，返回被应用（已反转）的变更，命令层据此生成补丁；无可撤销返回 `None`。
@@ -332,6 +381,27 @@ mod tests {
         shape.base.x += 5.0;
         history.cancel_gesture();
         // 取消：不落历史（调用方自己把文档改回去）
+        assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn restore_puts_the_snapshot_back_and_records_nothing() {
+        let mut history = History::new();
+        let mut doc = doc_with(&["a", "b"]);
+        history.begin_gesture(&doc.pages[0]);
+        // 手势帧：把 a 挪走、再插一个 c
+        let Element::Shape(shape) = &mut page(&mut doc).elements[0] else {
+            unreachable!()
+        };
+        shape.base.x = 99.0;
+        let extra = page(&mut doc).elements[1].clone();
+        page(&mut doc).elements.push(extra);
+        assert!(history.restore_gesture(&mut doc));
+        assert_eq!(page(&mut doc).elements.len(), 2);
+        assert_eq!(x_of(&doc, "a"), 0.0);
+        // 快照已取走：没有手势在进行，也不入撤销栈
+        assert!(!history.in_gesture());
+        assert!(!history.restore_gesture(&mut doc));
         assert!(!history.can_undo());
     }
 

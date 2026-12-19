@@ -23,6 +23,8 @@ pub struct Editor {
     pub paste_count: usize,
     /// 进行中的手势（拖动 / 缩放 / 旋转 / 框选 / 连接线）。
     pub gesture: Option<Gesture>,
+    /// 手势开始前的选择集与脏标记：取消手势（拖动中按 Esc）时一并还原。
+    pub gesture_before: Option<(Vec<String>, bool)>,
     /// 吸附命中的参考线（手势帧里更新，手势结束清空）。
     pub guides: Vec<GuideLine>,
     /// 连接线手势当前的吸附目标元素的胶点（手势帧里更新，手势结束清空）。
@@ -39,6 +41,7 @@ impl Editor {
             clipboard: Vec::new(),
             paste_count: 0,
             gesture: None,
+            gesture_before: None,
             guides: Vec::new(),
             snap_glue: Vec::new(),
         }

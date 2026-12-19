@@ -57,6 +57,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::edit::gesture_begin,
         commands::edit::gesture_update,
         commands::edit::gesture_end,
+        commands::edit::gesture_cancel,
         commands::edit::undo,
         commands::edit::redo,
     ])
@@ -322,6 +323,7 @@ mod tests {
                 "gesture_end",
                 json!({ "req": { "x": 40.0, "y": 20.0, "zoom": 1.0, "shift": false } }),
             ),
+            ("gesture_cancel", json!({ "req": { "zoom": 1.0 } })),
             ("undo", json!({ "req": { "zoom": 1.0 } })),
             ("redo", json!({ "req": { "zoom": 1.0 } })),
             (

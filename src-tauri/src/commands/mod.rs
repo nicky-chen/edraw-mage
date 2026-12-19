@@ -42,6 +42,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "gesture_begin",
     "gesture_update",
     "gesture_end",
+    "gesture_cancel",
     "undo",
     "redo",
     "text_insert",

@@ -52,6 +52,16 @@ impl ChangeSet {
         self.pages.is_empty() && self.elements.is_empty()
     }
 
+    /// 什么都没变的修改：每个元素 / 页面的前后快照都相同（比如把样式又设成原来的值）。
+    /// 这样的修改不入撤销栈——撤销一步却看不出任何变化，只会让人以为撤销坏了。
+    pub fn is_noop(&self) -> bool {
+        self.elements.iter().all(|change| {
+            change.before == change.after && change.before_index == change.after_index
+        }) && self.pages.iter().all(|change| {
+            change.before == change.after && change.before_index == change.after_index
+        })
+    }
+
     /// 逆操作：对调前后快照与位置。`invert` 后的 ChangeSet 应用即回滚。
     pub fn invert(&self) -> ChangeSet {
         let swap = |before: Option<usize>, after: Option<usize>| (after, before);
@@ -99,12 +109,13 @@ impl ChangeSet {
     }
 
     /// 并入后续修改（连续小步合并成一步撤销）：同一元素 / 页面取「更早的 before、
-    /// 更晚的 after」；后出现的新元素追加。页面归属不同时不合并（调用方保证同源）。
-    pub fn merge(&mut self, later: ChangeSet) {
+    /// 更晚的 after」；后出现的新元素追加。两次修改不属于同一页时并不到一起，返回 `false`，
+    /// 调用方得把后者另立一步（不能丢）。
+    pub fn merge(&mut self, later: ChangeSet) -> bool {
         if self.page_id.is_none() {
             self.page_id = later.page_id.clone();
         } else if self.page_id != later.page_id {
-            return;
+            return false;
         }
         let mut elements: HashMap<String, ElementChange> = self
             .elements
@@ -141,6 +152,7 @@ impl ChangeSet {
             }
         }
         self.pages = pages.into_values().collect();
+        true
     }
 }
 
@@ -799,8 +811,10 @@ pub fn set_group(element: &mut Element, group_id: Option<String>) {
 }
 
 /// 复制一组元素：深拷贝、换新 id、整体偏移。组内关系保留（整组换成新的组 id）；
-/// 集合内部的连接线端点重新钉到副本上，指向集合外元素的端点保持原样。
-pub fn clone_elements(elements: &[Element], dx: f64, dy: f64) -> Vec<Element> {
+/// 集合内部的连接线端点重新钉到副本上。指向集合外元素的端点降级成自由端：落在它原来
+/// 在 `page` 上解析出来的位置、再随副本偏移——副本不会回头连到原件（或别的页上凑巧同 id
+/// 的元素）上，粘到别处也不会跟着原件跑。`page` 是这些元素当前所在的页。
+pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Vec<Element> {
     let id_of: HashMap<&str, String> = elements
         .iter()
         .map(|element| (element.base().id.as_str(), new_id()))
@@ -810,6 +824,7 @@ pub fn clone_elements(elements: &[Element], dx: f64, dy: f64) -> Vec<Element> {
         .filter_map(|element| element.base().group_id.as_deref())
         .map(|group| (group, new_id()))
         .collect();
+    let offset = Point::new(dx, dy);
     elements
         .iter()
         .map(|element| {
@@ -817,10 +832,22 @@ pub fn clone_elements(elements: &[Element], dx: f64, dy: f64) -> Vec<Element> {
             let base = match &mut copy {
                 Element::Shape(shape) => &mut shape.base,
                 Element::Connector(connector) => {
-                    for endpoint in [&mut connector.start, &mut connector.end] {
-                        if let Endpoint::Port { element_id, .. } = endpoint {
-                            if let Some(new_target) = id_of.get(element_id.as_str()) {
-                                *element_id = new_target.clone();
+                    if let Element::Connector(original) = element {
+                        let (start, end, _, _) =
+                            crate::engine::render::connector_ends(&page.elements, original);
+                        for (endpoint, resolved) in [&mut connector.start, &mut connector.end]
+                            .into_iter()
+                            .zip([start, end])
+                        {
+                            if let Endpoint::Port { element_id, .. } = endpoint {
+                                match id_of.get(element_id.as_str()) {
+                                    Some(new_target) => *element_id = new_target.clone(),
+                                    None => {
+                                        *endpoint = Endpoint::Free {
+                                            point: resolved.add(offset),
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1442,7 +1469,8 @@ mod tests {
 
     #[test]
     fn clone_elements_renews_ids_and_rewires_internal_endpoints() {
-        let (doc, _) = doc_with(&["a", "b"]);
+        // outside 是页面上同在 (0,0) 的 10×10 矩形：它的 1 号胶点（右边中点）在 (10, 5)
+        let (doc, _) = doc_with(&["a", "b", "outside"]);
         let mut grouped = doc.pages[0].elements[0].clone();
         set_group(&mut grouped, Some("g".to_string()));
         let mut grouped_too = doc.pages[0].elements[1].clone();
@@ -1454,7 +1482,7 @@ mod tests {
             connector("out", "outside", Point::new(5.0, 5.0), Point::new(1.0, 1.0)),
         ];
 
-        let copies = clone_elements(&elements, 20.0, 30.0);
+        let copies = clone_elements(&doc.pages[0], &elements, 20.0, 30.0);
         let old_ids: Vec<&str> = elements
             .iter()
             .map(|element| element.base().id.as_str())
@@ -1473,14 +1501,32 @@ mod tests {
             .collect();
         assert_eq!(groups[0], groups[1]);
         assert_ne!(groups[0].as_deref(), Some("g"));
-        // 集合内的连接线端点重新钉到副本上；指向集合外的保持原样
+        // 集合内的连接线端点重新钉到副本上
         assert!(matches!(
             &internal_copy.start,
             Endpoint::Port { element_id, .. } if *element_id == copies[0].base().id
         ));
-        assert!(matches!(
-            &as_connector(&copies[3]).start,
-            Endpoint::Port { element_id, .. } if element_id == "outside"
-        ));
+        // 指向集合外元素的端点降级成自由端：落在原来解析出来的位置、随副本偏移
+        let Endpoint::Free { point } = &as_connector(&copies[3]).start else {
+            panic!("集合外的端点应是自由端")
+        };
+        assert_point(*point, 30.0, 35.0);
+    }
+
+    #[test]
+    fn cloning_detaches_endpoints_from_elements_outside_the_set() {
+        let (mut doc, _) = doc_with(&["a", "b"]);
+        // a → b 之间的连接线只复制 b 那一半的选择集时：副本的起点不能再钉在 a 上
+        let line = connector("l", "a", Point::new(200.0, 0.0), Point::new(100.0, 0.0));
+        doc.pages[0].elements.push(line.clone());
+        let only_line = vec![line];
+        let copies = clone_elements(&doc.pages[0], &only_line, 10.0, 0.0);
+        let copy = as_connector(&copies[0]);
+        let Endpoint::Free { point } = copy.start else {
+            panic!("集合外的端点应是自由端")
+        };
+        // a 的第 1 号胶点（右边中点）在 (10, 5)，再偏移 10
+        assert_point(point, 20.0, 5.0);
+        assert_point(copy.waypoints[0], 110.0, 0.0);
     }
 }

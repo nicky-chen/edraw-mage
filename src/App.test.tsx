@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mocks, sceneWithRect, selectionOfRect, symbolGroups } = vi.hoisted(() => {
@@ -141,6 +141,7 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups } = vi.hoisted(() =>
       beginGesture: vi.fn(scene),
       updateGesture: vi.fn(scene),
       endGesture: vi.fn(scene),
+      cancelGesture: vi.fn(scene),
       undoScene: vi.fn(scene),
       redoScene: vi.fn(scene),
       restoreDocument: vi.fn<typeof RestoreDocument>().mockResolvedValue(null),
@@ -364,6 +365,7 @@ describe("编辑会话接线", () => {
     "beginGesture",
     "updateGesture",
     "endGesture",
+    "cancelGesture",
     "undoScene",
     "redoScene",
     "insertText",
@@ -395,6 +397,34 @@ describe("编辑会话接线", () => {
     const svg = container.querySelector("svg[data-canvas='page']");
     if (!item || !svg) throw new Error("场景还没有渲染出来");
     return { item, svg };
+  }
+
+  function viewportOf(container: HTMLElement) {
+    const viewport = container.querySelector("[data-canvas-viewport]");
+    if (!viewport) throw new Error("画布视口没有渲染出来");
+    return viewport;
+  }
+
+  /** 返回场景的命令替身给出的场景类型。 */
+  type MockScene = Awaited<ReturnType<typeof mocks.beginGesture>>;
+
+  /** 等已发出的命令替身的回调跑完（拾取返回后画布才进入「按下了、还没拖」的状态）。 */
+  const settle = () => act(async () => {});
+
+  /** 按下 → 移动 → 抬起（都发在视口上；按下可以指定落在别的节点上）。 */
+  function pointer(
+    viewport: Element,
+    step: "down" | "move" | "up",
+    target: Element | undefined,
+    clientX: number,
+    clientY: number,
+    extra: Record<string, unknown> = {},
+  ) {
+    const base = { clientX, clientY, pointerId: 7, ...extra };
+    const node = target ?? viewport;
+    if (step === "down") fireEvent.pointerDown(node, { button: 0, buttons: 1, ...base });
+    else if (step === "move") fireEvent.pointerMove(node, { buttons: 1, ...base });
+    else fireEvent.pointerUp(node, { button: 0, ...base });
   }
 
   /** 撤销后的场景：重做可用。 */
@@ -690,22 +720,32 @@ describe("编辑会话接线", () => {
     expect(document.querySelector("[data-quick-add]")).toBeNull();
     const glues = document.querySelectorAll("[data-canvas='glue'][data-for='e1']");
     expect(glues.length).toBe(2);
-    fireEvent.pointerDown(glues[1], { button: 0, clientX: 220, clientY: 140, pointerId: 9 });
-    expect(mocks.beginGesture).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        kind: expect.objectContaining({
-          kind: "connect",
-          start: { kind: "port", element_id: "e1", port: { kind: "index", index: 1 } },
-        }),
-      }),
-    );
-    fireEvent.pointerUp(document.querySelector("[data-canvas-viewport]") as Element, {
+    const viewport = viewportOf(document.body);
+    fireEvent.pointerDown(glues[1], {
       button: 0,
+      buttons: 1,
       clientX: 220,
       clientY: 140,
       pointerId: 9,
     });
-    await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
+    // 按在胶点上还没拖：不开手势
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+    fireEvent.pointerMove(viewport, { buttons: 1, clientX: 260, clientY: 140, pointerId: 9 });
+    await waitFor(() =>
+      expect(mocks.beginGesture).toHaveBeenLastCalledWith({
+        kind: {
+          kind: "connect",
+          start: { kind: "port", element_id: "e1", port: { kind: "index", index: 1 } },
+        },
+        x: 220,
+        y: 140,
+        zoom: 1,
+      }),
+    );
+    fireEvent.pointerUp(viewport, { button: 0, clientX: 260, clientY: 140, pointerId: 9 });
+    await waitFor(() =>
+      expect(mocks.endGesture).toHaveBeenLastCalledWith({ x: 260, y: 140, zoom: 1, shift: false }),
+    );
   });
 
   it("视图选项卡：页面设置——适应到绘图、自动扩展、方向与页面大小；普通 / 背景视图", async () => {
@@ -1221,36 +1261,25 @@ describe("编辑会话接线", () => {
     expect(detail).toHaveAttribute("stroke", "#191919");
   });
 
-  it("指针手势：点在未选中元素上 → 先拾取再开拖，移动与抬起转成手势命令", async () => {
+  it("指针手势：点在未选中元素上 → 先拾取；拖过阈值才从按下点开拖，移动与抬起转成手势命令", async () => {
     const { container } = await openEditor();
     const { item, svg } = canvasNodes(container);
+    const viewport = viewportOf(container);
 
-    fireEvent.pointerDown(item, { button: 0, buttons: 1, clientX: 50, clientY: 60, pointerId: 7 });
-    await waitFor(() => {
-      expect(mocks.pickAt).toHaveBeenCalledWith({ x: 50, y: 60, zoom: 1, additive: false });
-      expect(mocks.beginGesture).toHaveBeenCalledWith({
-        kind: { kind: "move" },
-        x: 50,
-        y: 60,
-        zoom: 1,
-      });
-    });
-
-    fireEvent.pointerMove(svg, { buttons: 1, clientX: 90, clientY: 60, pointerId: 7 });
+    pointer(viewport, "down", item, 50, 60);
     await waitFor(() =>
-      expect(mocks.updateGesture).toHaveBeenCalledWith({ x: 90, y: 60, zoom: 1, shift: false }),
+      expect(mocks.pickAt).toHaveBeenCalledWith({ x: 50, y: 60, zoom: 1, additive: false }),
     );
+    await settle();
+    // 只按下没拖：不开手势
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
 
-    fireEvent.pointerUp(svg, { clientX: 90, clientY: 60, pointerId: 7 });
-    await waitFor(() =>
-      expect(mocks.endGesture).toHaveBeenCalledWith({ x: 90, y: 60, zoom: 1, shift: false }),
-    );
-  });
+    // 挪了 2px：没过拖动阈值，仍不开手势（手抖不算拖）
+    pointer(viewport, "move", svg, 52, 60);
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
 
-  it("抬起丢失：之后无按键的移动结束手势，不让手势悬空", async () => {
-    const { container } = await openEditor();
-    const { item, svg } = canvasNodes(container);
-    fireEvent.pointerDown(item, { button: 0, buttons: 1, clientX: 50, clientY: 60, pointerId: 7 });
+    pointer(viewport, "move", svg, 90, 60);
+    // 手势从按下点开始：阈值内的那几像素不算位移
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenCalledWith({
         kind: { kind: "move" },
@@ -1259,55 +1288,89 @@ describe("编辑会话接线", () => {
         zoom: 1,
       }),
     );
+    await waitFor(() =>
+      expect(mocks.updateGesture).toHaveBeenLastCalledWith({ x: 90, y: 60, zoom: 1, shift: false }),
+    );
 
-    fireEvent.pointerMove(svg, { buttons: 0, clientX: 90, clientY: 60, pointerId: 7 });
+    pointer(viewport, "up", svg, 90, 60);
     await waitFor(() =>
       expect(mocks.endGesture).toHaveBeenCalledWith({ x: 90, y: 60, zoom: 1, shift: false }),
     );
-    expect(mocks.updateGesture).not.toHaveBeenCalled();
   });
 
-  it("空白处按下：先清空选择，再开始框选；页面外的灰色工作区同样能起手势", async () => {
-    const { container } = await openEditor();
-    const viewport = container.querySelector("[data-canvas-viewport]");
-    if (!viewport) throw new Error("画布视口没有渲染出来");
+  it("原地按下再松开只是一次点击：不开手势、不发手势帧（双击的第二下不会挪动元素）", async () => {
+    const { container } = await openEditorWith({ selection: selectionOfRect });
+    const { item } = canvasNodes(container);
+    const viewport = viewportOf(container);
 
-    fireEvent.pointerDown(viewport, {
-      button: 0,
-      buttons: 1,
-      clientX: 5,
-      clientY: 5,
-      pointerId: 7,
-    });
-    await waitFor(() => {
-      expect(mocks.pickAt).toHaveBeenCalledWith({ x: 5, y: 5, zoom: 1, additive: false });
+    pointer(viewport, "down", item, 150, 125);
+    pointer(viewport, "move", undefined, 153, 125);
+    pointer(viewport, "up", undefined, 153, 125);
+    await settle();
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+    expect(mocks.updateGesture).not.toHaveBeenCalled();
+    expect(mocks.endGesture).not.toHaveBeenCalled();
+  });
+  it("抬起丢失：之后无按键的移动结束手势，不让手势悬空", async () => {
+    const { container } = await openEditor();
+    const { item, svg } = canvasNodes(container);
+    const viewport = viewportOf(container);
+    pointer(viewport, "down", item, 50, 60);
+    await waitFor(() => expect(mocks.pickAt).toHaveBeenCalled());
+    await settle();
+    pointer(viewport, "move", svg, 90, 60);
+    await waitFor(() => expect(mocks.updateGesture).toHaveBeenCalled());
+
+    // 抬起没送到（捕获失败后在画布外松开）：之后一次无按键的移动视同抬起
+    fireEvent.pointerMove(svg, { buttons: 0, clientX: 120, clientY: 60, pointerId: 7 });
+    await waitFor(() =>
+      expect(mocks.endGesture).toHaveBeenCalledWith({ x: 120, y: 60, zoom: 1, shift: false }),
+    );
+  });
+  it("空白处按下：先清空选择；拖过阈值才开始框选，页面外的灰色工作区同样能起手势", async () => {
+    const { container } = await openEditor();
+    const viewport = viewportOf(container);
+
+    pointer(viewport, "down", undefined, 5, 5);
+    await waitFor(() =>
+      expect(mocks.pickAt).toHaveBeenCalledWith({ x: 5, y: 5, zoom: 1, additive: false }),
+    );
+    await settle();
+    // 只是点了一下空白：选择清空了，不开框选
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+
+    pointer(viewport, "move", undefined, 45, 55);
+    await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenCalledWith({
         kind: { kind: "marquee" },
         x: 5,
         y: 5,
         zoom: 1,
-      });
-    });
+      }),
+    );
+    pointer(viewport, "up", undefined, 45, 55);
+    await waitFor(() =>
+      expect(mocks.endGesture).toHaveBeenCalledWith({ x: 45, y: 55, zoom: 1, shift: false }),
+    );
   });
-
-  it("已选中时：点元素直接开移动手势，拖手柄直接开缩放 / 旋转手势，都不经过拾取", async () => {
-    // 每条命令都回带选区的场景：开拖后选中框不消失，手柄节点一直在
+  it("已选中时：拖元素直接开移动手势，拖手柄直接开缩放 / 旋转手势，都不经过拾取", async () => {
+    // 每条命令都回带选区的场景：手势前后选中框都不消失，手柄节点一直在
     const selected = () => Promise.resolve(sceneWithRect({ selection: selectionOfRect }));
     mocks.newDocument.mockImplementation(selected);
     mocks.beginGesture.mockImplementation(selected);
+    mocks.updateGesture.mockImplementation(selected);
+    mocks.endGesture.mockImplementation(selected);
     const { container } = await openEditor();
     const { item } = canvasNodes(container);
+    const viewport = viewportOf(container);
     const seHandle = container.querySelector('[data-handle="se"]');
     const rotateHandle = container.querySelector('[data-handle="rotate"]');
     if (!seHandle || !rotateHandle) throw new Error("手柄还没有渲染出来");
 
-    fireEvent.pointerDown(item, {
-      button: 0,
-      buttons: 1,
-      clientX: 130,
-      clientY: 130,
-      pointerId: 7,
-    });
+    // 点元素：按下不开手势，拖过阈值直接从按下点开移动手势
+    pointer(viewport, "down", item, 130, 130);
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+    pointer(viewport, "move", undefined, 134, 130);
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenCalledWith({
         kind: { kind: "move" },
@@ -1316,33 +1379,27 @@ describe("编辑会话接线", () => {
         zoom: 1,
       }),
     );
+    pointer(viewport, "up", undefined, 134, 130);
+    await waitFor(() => expect(mocks.endGesture).toHaveBeenCalledTimes(1));
 
-    fireEvent.pointerDown(seHandle, {
-      button: 0,
-      buttons: 1,
-      clientX: 220,
-      clientY: 180,
-      pointerId: 7,
-    });
+    // 手势种类是 ts-rs 的内部标签枚举：{ kind: { kind: "resize", handle } }
+    pointer(viewport, "down", seHandle, 220, 180);
+    pointer(viewport, "move", undefined, 230, 190);
     await waitFor(() =>
-      // 手势种类是 ts-rs 的内部标签枚举：{ kind: { kind: "resize", handle } }
-      expect(mocks.beginGesture).toHaveBeenCalledWith({
+      expect(mocks.beginGesture).toHaveBeenLastCalledWith({
         kind: { kind: "resize", handle: "se" },
         x: 220,
         y: 180,
         zoom: 1,
       }),
     );
+    pointer(viewport, "up", undefined, 230, 190);
+    await waitFor(() => expect(mocks.endGesture).toHaveBeenCalledTimes(2));
 
-    fireEvent.pointerDown(rotateHandle, {
-      button: 0,
-      buttons: 1,
-      clientX: 160,
-      clientY: 95,
-      pointerId: 7,
-    });
+    pointer(viewport, "down", rotateHandle, 160, 95);
+    pointer(viewport, "move", undefined, 170, 95);
     await waitFor(() =>
-      expect(mocks.beginGesture).toHaveBeenCalledWith({
+      expect(mocks.beginGesture).toHaveBeenLastCalledWith({
         kind: { kind: "rotate" },
         x: 160,
         y: 95,
@@ -1352,7 +1409,6 @@ describe("编辑会话接线", () => {
 
     expect(mocks.pickAt).not.toHaveBeenCalled();
   });
-
   it("快捷键：全选、Esc 取消选择、方向键微调、剪贴板、组合 / 解组", async () => {
     await openEditor();
 
@@ -1828,82 +1884,130 @@ describe("编辑会话接线", () => {
       selection: { ...selectionOfRect, ids: ["e1", "e2"] },
       items: [sceneWithRect().items[0], { ...sceneWithRect().items[0], id: "e2", x: 300 }],
     });
-    const viewport = container.querySelector("[data-canvas-viewport]");
+    const viewport = viewportOf(container);
     const second = container.querySelector('[data-element-id="e2"]');
-    if (!viewport || !second) throw new Error("画布视口或第二个元素没有渲染出来");
+    if (!second) throw new Error("第二个元素没有渲染出来");
 
     // 点一下 e2：按下、原地松开
-    fireEvent.pointerDown(second, {
-      button: 0,
-      buttons: 1,
-      clientX: 360,
-      clientY: 140,
-      pointerId: 7,
-    });
-    fireEvent.pointerUp(viewport, { button: 0, clientX: 360, clientY: 140, pointerId: 7 });
+    pointer(viewport, "down", second, 360, 140);
+    pointer(viewport, "up", undefined, 360, 140);
     await waitFor(() =>
       expect(mocks.setSelection).toHaveBeenLastCalledWith({ ids: ["e2"], zoom: 1 }),
     );
 
     // 拖动 e2：整体移动，选择不变
     mocks.setSelection.mockClear();
-    fireEvent.pointerDown(second, {
-      button: 0,
-      buttons: 1,
-      clientX: 360,
-      clientY: 140,
-      pointerId: 7,
-    });
-    fireEvent.pointerMove(viewport, { buttons: 1, clientX: 400, clientY: 140, pointerId: 7 });
-    fireEvent.pointerUp(viewport, { button: 0, clientX: 400, clientY: 140, pointerId: 7 });
+    pointer(viewport, "down", second, 360, 140);
+    pointer(viewport, "move", undefined, 400, 140);
+    await waitFor(() =>
+      expect(mocks.updateGesture).toHaveBeenLastCalledWith({
+        x: 400,
+        y: 140,
+        zoom: 1,
+        shift: false,
+      }),
+    );
+    pointer(viewport, "up", undefined, 400, 140);
     await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
-    expect(mocks.updateGesture).toHaveBeenLastCalledWith({ x: 400, y: 140, zoom: 1, shift: false });
     expect(mocks.setSelection).not.toHaveBeenCalled();
   });
 
-  it("点得快：松开赶在「拾取 + 开拖」完成之前，手势开完立刻按松开点收尾", async () => {
+  it("按住加选键点已选中的元素：把它移出选择集（不收窄、不开拖）", async () => {
+    const { container } = await openEditorWith({
+      selection: { ...selectionOfRect, ids: ["e1", "e2"] },
+      items: [sceneWithRect().items[0], { ...sceneWithRect().items[0], id: "e2", x: 300 }],
+    });
+    const { item } = canvasNodes(container);
+    const viewport = viewportOf(container);
+
+    pointer(viewport, "down", item, 160, 140, { shiftKey: true });
+    pointer(viewport, "up", undefined, 160, 140, { shiftKey: true });
+    await waitFor(() =>
+      expect(mocks.pickAt).toHaveBeenCalledWith({ x: 160, y: 140, zoom: 1, additive: true }),
+    );
+    expect(mocks.setSelection).not.toHaveBeenCalled();
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+  });
+
+  it("按住 Cmd / Ctrl 点未选中的元素是加选，不换掉已有的选择集", async () => {
     const { container } = await openEditor();
     const { item } = canvasNodes(container);
-    const viewport = container.querySelector("[data-canvas-viewport]");
-    if (!viewport) throw new Error("画布视口没有渲染出来");
+    const viewport = viewportOf(container);
 
-    fireEvent.pointerDown(item, {
-      button: 0,
-      buttons: 1,
-      clientX: 160,
-      clientY: 140,
-      pointerId: 7,
+    pointer(viewport, "down", item, 160, 140, { metaKey: true });
+    await waitFor(() =>
+      expect(mocks.pickAt).toHaveBeenCalledWith({ x: 160, y: 140, zoom: 1, additive: true }),
+    );
+    pointer(viewport, "up", undefined, 160, 140, { metaKey: true });
+    pointer(viewport, "down", item, 160, 140, { ctrlKey: true });
+    await waitFor(() =>
+      expect(mocks.pickAt).toHaveBeenLastCalledWith({ x: 160, y: 140, zoom: 1, additive: true }),
+    );
+    pointer(viewport, "up", undefined, 160, 140, { ctrlKey: true });
+    pointer(viewport, "down", item, 160, 140, { shiftKey: true });
+    await waitFor(() =>
+      expect(mocks.pickAt).toHaveBeenLastCalledWith({ x: 160, y: 140, zoom: 1, additive: true }),
+    );
+  });
+  it("点得快：松开赶在拾取完成之前——只是点选，不开手势", async () => {
+    const { container } = await openEditor();
+    const { item } = canvasNodes(container);
+    const viewport = viewportOf(container);
+
+    pointer(viewport, "down", item, 160, 140);
+    // 拾取还没返回，松开就到了
+    pointer(viewport, "up", undefined, 160, 140);
+    await waitFor(() => expect(mocks.pickAt).toHaveBeenCalled());
+    await settle();
+    await settle();
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+    expect(mocks.endGesture).not.toHaveBeenCalled();
+  });
+
+  it("拖过阈值后、开拖还没返回就松开：开拖一完成立刻按松开点收尾", async () => {
+    let finishBegin!: (scene: MockScene) => void;
+    mocks.beginGesture.mockImplementation(
+      () => new Promise<MockScene>((resolve) => (finishBegin = resolve)),
+    );
+    const { container } = await openEditor();
+    const { item } = canvasNodes(container);
+    const viewport = viewportOf(container);
+
+    pointer(viewport, "down", item, 160, 140);
+    await waitFor(() => expect(mocks.pickAt).toHaveBeenCalled());
+    await settle();
+    pointer(viewport, "move", undefined, 200, 140);
+    await waitFor(() => expect(mocks.beginGesture).toHaveBeenCalled());
+    // 开拖还没返回，松开就到了
+    pointer(viewport, "up", undefined, 200, 140);
+    expect(mocks.endGesture).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishBegin(sceneWithRect());
     });
-    // 拾取与开拖还没返回，松开就到了
-    fireEvent.pointerUp(viewport, { button: 0, clientX: 160, clientY: 140, pointerId: 7 });
-    await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(mocks.endGesture).toHaveBeenCalledWith({ x: 200, y: 140, zoom: 1, shift: false }),
+    );
     // 先开拖后收尾：手势不会悬在引擎里
-    expect(mocks.endGesture).toHaveBeenCalledWith({ x: 160, y: 140, zoom: 1, shift: false });
     expect(mocks.endGesture.mock.invocationCallOrder[0]).toBeGreaterThan(
       mocks.beginGesture.mock.invocationCallOrder[0],
     );
   });
-
-  it("空白处点得快：松开赶在「清空选择 + 开框选」完成之前，框选开完立刻收尾", async () => {
+  it("空白处点得快：松开赶在清空选择完成之前——只是点了一下空白，不开框选", async () => {
     const { container } = await openEditor();
     const { svg } = canvasNodes(container);
-    const viewport = container.querySelector("[data-canvas-viewport]");
-    if (!viewport) throw new Error("画布视口没有渲染出来");
+    const viewport = viewportOf(container);
 
-    fireEvent.pointerDown(svg, { button: 0, buttons: 1, clientX: 40, clientY: 40, pointerId: 7 });
-    fireEvent.pointerUp(viewport, { button: 0, clientX: 40, clientY: 40, pointerId: 7 });
-    await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
-    expect(mocks.beginGesture).toHaveBeenCalledWith({
-      kind: { kind: "marquee" },
-      x: 40,
-      y: 40,
-      zoom: 1,
-    });
-    expect(mocks.endGesture.mock.invocationCallOrder[0]).toBeGreaterThan(
-      mocks.beginGesture.mock.invocationCallOrder[0],
+    pointer(viewport, "down", svg, 40, 40);
+    pointer(viewport, "up", undefined, 40, 40);
+    await waitFor(() =>
+      expect(mocks.pickAt).toHaveBeenCalledWith({ x: 40, y: 40, zoom: 1, additive: false }),
     );
+    await settle();
+    await settle();
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+    expect(mocks.endGesture).not.toHaveBeenCalled();
   });
-
   it("拖动即时预览：场景回来前元素组先按指针领先量位移，回来后校正，收尾后清掉", async () => {
     const { container } = await openEditorWith({ selection: selectionOfRect });
     const group = canvasNodes(container).item as SVGGElement;
@@ -1969,13 +2073,10 @@ describe("编辑会话接线", () => {
 
     const glue = container.querySelector('[data-glue="1"]');
     if (!glue) throw new Error("胶点标记没有渲染出来");
-    fireEvent.pointerDown(glue, {
-      button: 0,
-      buttons: 1,
-      clientX: 220,
-      clientY: 140,
-      pointerId: 7,
-    });
+    // 从胶点拖出去：手势从胶点所在的位置开始
+    pointer(viewport, "down", glue, 220, 140);
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+    pointer(viewport, "move", undefined, 260, 140);
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenCalledWith({
         kind: {
@@ -1989,13 +2090,15 @@ describe("编辑会话接线", () => {
     );
   });
 
-  it("连接线工具：在空白处按下开始拉线，松手后回到选择工具", async () => {
+  it("连接线工具：在空白处拖出去开始拉线，松手后回到选择工具", async () => {
     const { container } = await openEditor();
     const connector = screen.getByRole("button", { name: "连接线" });
     fireEvent.click(connector);
     const { svg } = canvasNodes(container);
+    const viewport = viewportOf(container);
 
-    fireEvent.pointerDown(svg, { button: 0, buttons: 1, clientX: 20, clientY: 30, pointerId: 7 });
+    pointer(viewport, "down", svg, 20, 30);
+    pointer(viewport, "move", undefined, 80, 30);
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenCalledWith({
         kind: { kind: "connect", start: { kind: "free", point: { x: 20, y: 30 } } },
@@ -2004,8 +2107,203 @@ describe("编辑会话接线", () => {
         zoom: 1,
       }),
     );
-    fireEvent.pointerUp(svg, { clientX: 20, clientY: 30, pointerId: 7 });
+    pointer(viewport, "up", undefined, 80, 30);
+    await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
     await waitFor(() => expect(connector).toHaveAttribute("aria-pressed", "false"));
+  });
+
+  it("连接线工具下只点一下不拖：不放连接线，同样回到选择工具", async () => {
+    const { container } = await openEditor();
+    const connector = screen.getByRole("button", { name: "连接线" });
+    fireEvent.click(connector);
+    const { svg } = canvasNodes(container);
+    const viewport = viewportOf(container);
+
+    pointer(viewport, "down", svg, 20, 30);
+    pointer(viewport, "up", undefined, 20, 30);
+    await settle();
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+    expect(connector).toHaveAttribute("aria-pressed", "false");
+  });
+  it("双击缩放手柄 / 旋转手柄 / 胶点 / 「+」：不进入文字编辑，也不往空白处放文本框", async () => {
+    mocks.gluePointsOf.mockImplementation(() =>
+      Promise.resolve([
+        { x: 160, y: 100 },
+        { x: 220, y: 140 },
+      ]),
+    );
+    const { container } = await openEditorWith({
+      selection: selectionOfRect,
+      glue_points: [{ x: 220, y: 140 }],
+    });
+    const { item } = canvasNodes(container);
+    const viewport = viewportOf(container);
+    fireEvent.pointerOver(item, { clientX: 160, clientY: 110 });
+    const plus = await waitFor(() => {
+      const node = container.querySelector('[data-quick-add="1"]');
+      expect(node).not.toBeNull();
+      return node as Element;
+    });
+    // 「+」排第一个：任何一次按下都会收起悬浮态，它就跟着卸载了
+    const controls: Array<[Element | null, number, number]> = [
+      [plus, 240, 140],
+      [container.querySelector('[data-handle="se"]'), 220, 180],
+      [container.querySelector('[data-handle="rotate"]'), 160, 95],
+      [container.querySelector('[data-glue="0"]'), 220, 140],
+    ];
+    if (!controls.every(([node]) => node)) throw new Error("手柄 / 胶点 / 「+」 没有全部渲染出来");
+    for (const [node, x, y] of controls) {
+      pointer(viewport, "down", node as Element, x, y);
+      pointer(viewport, "up", undefined, x, y);
+      fireEvent.doubleClick(viewport, { clientX: x, clientY: y });
+    }
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+    expect(mocks.insertText).not.toHaveBeenCalled();
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+  });
+
+  it("双击连接线的端点 / 拐点手柄不进入文字编辑；双击线身照旧编辑文字", async () => {
+    const rect = sceneWithRect().items[0];
+    const connector = {
+      ...rect,
+      id: "c1",
+      kind: "connector",
+      x: 100,
+      y: 100,
+      width: 0,
+      height: 100,
+      path: "M100 100 V200",
+      ends: [
+        { x: 100, y: 100 },
+        { x: 100, y: 200 },
+      ],
+    };
+    const { container } = await openEditorWith({
+      items: [connector],
+      selection: { ...selectionOfRect, ids: ["c1"] },
+      waypoints: [{ x: 100, y: 150 }],
+    });
+    const viewport = viewportOf(container);
+    const end = container.querySelector('[data-endpoint="1"]') as Element;
+    const waypoint = container.querySelector('[data-waypoint="0"]') as Element;
+    if (!end || !waypoint) throw new Error("连接线手柄没有渲染出来");
+
+    for (const [node, x, y] of [
+      [end, 100, 200],
+      [waypoint, 100, 150],
+    ] as Array<[Element, number, number]>) {
+      pointer(viewport, "down", node, x, y);
+      pointer(viewport, "up", undefined, x, y);
+      fireEvent.doubleClick(viewport, { clientX: x, clientY: y });
+    }
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+    expect(mocks.insertText).not.toHaveBeenCalled();
+
+    // 双击线身：编辑这条连接线的文字
+    pointer(
+      viewport,
+      "down",
+      container.querySelector('[data-element-id="c1"]') as Element,
+      100,
+      130,
+    );
+    pointer(viewport, "up", undefined, 100, 130);
+    fireEvent.doubleClick(viewport, { clientX: 100, clientY: 130 });
+    expect(screen.getByRole("textbox", { name: "文字编辑" })).toBeInTheDocument();
+  });
+
+  it("拖动中按 Esc：取消手势（文档回到拖动前），选择集保留，迟到的抬起不再收尾", async () => {
+    const { container } = await openEditorWith({ selection: selectionOfRect });
+    const group = canvasNodes(container).item as SVGGElement;
+    const viewport = viewportOf(container);
+
+    pointer(viewport, "down", group, 150, 125);
+    pointer(viewport, "move", undefined, 190, 125);
+    expect(group.style.transform).toBe("translate(40px)");
+    await waitFor(() => expect(mocks.beginGesture).toHaveBeenCalled());
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(mocks.cancelGesture).toHaveBeenCalledWith(1));
+    expect(mocks.endGesture).not.toHaveBeenCalled();
+    expect(mocks.setSelection).not.toHaveBeenCalled();
+    await waitFor(() => expect(group.style.transform).toBe(""));
+
+    // 按钮还按着、之后再松开：手势已经取消，不再发收尾
+    pointer(viewport, "up", undefined, 190, 125);
+    await settle();
+    expect(mocks.endGesture).not.toHaveBeenCalled();
+    // 不在手势中：再按 Esc 才是取消选择
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(mocks.cancelGesture).toHaveBeenCalledTimes(1);
+    expect(mocks.setSelection).toHaveBeenCalledWith({ ids: [], zoom: 1 });
+  });
+
+  it("拖动中窗口失焦：按最后已知的指针位置把手势收掉，不留预览残影", async () => {
+    const { container } = await openEditorWith({ selection: selectionOfRect });
+    const group = canvasNodes(container).item as SVGGElement;
+    const viewport = viewportOf(container);
+
+    pointer(viewport, "down", group, 150, 125);
+    pointer(viewport, "move", undefined, 190, 125);
+    await waitFor(() => expect(mocks.beginGesture).toHaveBeenCalled());
+    pointer(viewport, "move", undefined, 210, 125);
+    // 抬起事件再也等不到（Cmd+Tab、切桌面）
+    fireEvent.blur(window);
+    await waitFor(() =>
+      expect(mocks.endGesture).toHaveBeenCalledWith({ x: 210, y: 125, zoom: 1, shift: false }),
+    );
+    await waitFor(() => expect(group.style.transform).toBe(""));
+  });
+
+  it("手势结束后才回来的手势帧作废：不会把「拖动中」的状态和预览位移带回来", async () => {
+    const { container } = await openEditorWith({ selection: selectionOfRect });
+    // 手势帧的往返一直挂着，直到用例自己放它回来
+    let finishFrame!: (scene: MockScene) => void;
+    mocks.updateGesture.mockImplementation(
+      () => new Promise<MockScene>((resolve) => (finishFrame = resolve)),
+    );
+    const group = canvasNodes(container).item as SVGGElement;
+    const viewport = viewportOf(container);
+
+    pointer(viewport, "down", group, 150, 125);
+    pointer(viewport, "move", undefined, 190, 125);
+    expect(group.style.transform).toBe("translate(40px)");
+    await waitFor(() => expect(mocks.updateGesture).toHaveBeenCalled());
+    expect(group.style.transform).toBe("translate(40px)");
+    pointer(viewport, "up", undefined, 190, 125);
+    await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
+
+    // 迟到的手势帧现在才回来
+    await act(async () => {
+      finishFrame(sceneWithRect({ selection: selectionOfRect }));
+    });
+    await settle();
+    await waitFor(() => expect(group.style.transform).toBe(""));
+    // 也不算「还在手势中」：Esc 走的是取消选择
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(mocks.cancelGesture).not.toHaveBeenCalled();
+    expect(mocks.setSelection).toHaveBeenCalledWith({ ids: [], zoom: 1 });
+  });
+
+  it("右键：不弹网页默认菜单；指针下的元素不在选择集里就先选中它，不开手势", async () => {
+    const { container } = await openEditor();
+    const { item } = canvasNodes(container);
+    const viewport = viewportOf(container);
+
+    expect(fireEvent.contextMenu(viewport, { clientX: 160, clientY: 140 })).toBe(false);
+    fireEvent.pointerDown(item, { button: 2, clientX: 160, clientY: 140, pointerId: 7 });
+    await waitFor(() =>
+      expect(mocks.pickAt).toHaveBeenCalledWith({ x: 160, y: 140, zoom: 1, additive: false }),
+    );
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl+Y 重做", async () => {
+    mocks.undoScene.mockImplementation(sceneAfterUndo);
+    await openEditor();
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "y", ctrlKey: true });
+    expect(mocks.redoScene).toHaveBeenCalledWith(1);
   });
 
   it("「矢量文本」与「空白页」按钮", async () => {

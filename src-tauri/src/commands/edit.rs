@@ -228,16 +228,19 @@ pub fn handle_element_delete(state: &mut EngineState, req: DeleteRequest) -> App
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?.clone();
         // 锁定的元素删不掉（防误删），先解锁
-        let ids: Vec<&str> = page
+        let ids: Vec<String> = page
             .elements
             .iter()
             .filter(|element| {
                 editor.selection.contains(&element.base().id) && !element.base().locked
             })
-            .map(|element| element.base().id.as_str())
+            .map(|element| element.base().id.clone())
             .collect();
         if !ids.is_empty() {
-            commit_change(editor, ops::delete_elements(&page, &ids)?, None)?;
+            // 钉在它们上面的连接线跟着删（图形没了，连接线留着就是一条悬空的线）
+            let ids = with_attached_connectors(&page, &ids);
+            let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+            commit_change(editor, ops::delete_elements(&page, &refs)?, None)?;
         }
         editor.selection.clear();
     }
@@ -313,10 +316,14 @@ pub fn handle_gesture_begin(
                     _ => None,
                 }
             }
-            GestureKind::Marquee => Some(Gesture::Marquee {
-                start: point,
-                current: point,
-            }),
+            GestureKind::Marquee => {
+                // 框选不入历史，但取消时同样回到开始前的选择集
+                editor.gesture_before = Some((editor.selection.clone(), editor.dirty));
+                Some(Gesture::Marquee {
+                    start: point,
+                    current: point,
+                })
+            }
             GestureKind::Connect { start } => {
                 let page = active_page(editor)?;
                 if let Endpoint::Port { element_id, .. } = &start {
@@ -429,7 +436,51 @@ pub(crate) fn finish_gesture(editor: &mut Editor) -> bool {
     let recorded = editor.history.end_gesture(page);
     // 原地按下不动、或拖回起点：文档没变，不脏也不必落库
     editor.dirty = recorded;
+    editor.gesture_before = None;
     recorded
+}
+
+/// 删除这一组元素时要一起带走的连接线：任一端钉在它们上面的、没锁定的连接线。
+/// 返回的列表包含原来那组 id，后面跟着这些连接线（按页面顺序）。
+pub(crate) fn with_attached_connectors(page: &Page, ids: &[String]) -> Vec<String> {
+    let attached = |element: &Element| {
+        match element {
+        Element::Connector(connector) => {
+            !connector.base.locked
+                && !ids.contains(&connector.base.id)
+                && [&connector.start, &connector.end].iter().any(|endpoint| {
+                    matches!(endpoint, Endpoint::Port { element_id, .. } if ids.contains(element_id))
+                })
+        }
+        _ => false,
+    }
+    };
+    let mut all: Vec<String> = ids.to_vec();
+    all.extend(
+        page.elements
+            .iter()
+            .filter(|element| attached(element))
+            .map(|element| element.base().id.clone()),
+    );
+    all
+}
+
+/// 取消进行中的手势（拖动中按 Esc）：文档回到手势开始时的样子，选择集与脏标记一并还原，
+/// 这一步不入撤销栈。没有手势在进行时什么都不做。
+pub fn handle_gesture_cancel(state: &mut EngineState, req: SceneRequest) -> AppResult<SceneDto> {
+    {
+        let editor = editor_of_mut(state)?;
+        if editor.gesture.take().is_some() {
+            editor.history.restore_gesture(&mut editor.doc);
+            if let Some((selection, dirty)) = editor.gesture_before.take() {
+                editor.selection = selection;
+                editor.dirty = dirty;
+            }
+        }
+        editor.guides.clear();
+        editor.snap_glue.clear();
+    }
+    scene_snapshot(state, req.zoom)
 }
 
 /// 放弃悬着的手势。前端没送来 `gesture_end`（松开早到、窗口失焦、中途出错）时，手势会带着
@@ -449,25 +500,70 @@ pub(crate) fn abandon_gesture(editor: &mut Editor) {
 }
 
 pub fn handle_undo(state: &mut EngineState, req: SceneRequest) -> AppResult<SceneDto> {
-    {
+    let modified = {
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
-        editor.history.undo(&mut editor.doc)?;
-        after_structural_change(editor);
+        let applied = editor.history.undo(&mut editor.doc)?;
+        after_history_step(editor, applied);
+        applied.is_some()
+    };
+    // 没有可撤销的那一步：文档没变，不必落库
+    if modified {
+        commit_autosave(state)?;
     }
-    commit_autosave(state)?;
     scene_snapshot(state, req.zoom)
 }
 
 pub fn handle_redo(state: &mut EngineState, req: SceneRequest) -> AppResult<SceneDto> {
-    {
+    let modified = {
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
-        editor.history.redo(&mut editor.doc)?;
-        after_structural_change(editor);
+        let applied = editor.history.redo(&mut editor.doc)?;
+        after_history_step(editor, applied);
+        applied.is_some()
+    };
+    if modified {
+        commit_autosave(state)?;
     }
-    commit_autosave(state)?;
     scene_snapshot(state, req.zoom)
+}
+
+/// 撤销 / 重做之后：回到发生修改的那一页（页内元素的修改，或页面本身的增删），选择集换成
+/// 这次改动之后还在页上的那些元素——用户看得出这一步撤销了什么。无可撤销时只收敛现场。
+fn after_history_step(editor: &mut Editor, applied: Option<ChangeSet>) {
+    after_structural_change(editor);
+    let Some(change) = applied else {
+        return;
+    };
+    let structural = change
+        .pages
+        .iter()
+        .any(|page| page.before.is_none() || page.after.is_none());
+    let target = change.page_id.clone().or_else(|| {
+        structural
+            .then(|| change.pages.first().map(|page| page.id.clone()))
+            .flatten()
+    });
+    if let Some(index) =
+        target.and_then(|id| editor.doc.pages.iter().position(|page| page.id == id))
+    {
+        editor.doc.active_page = index;
+    }
+    let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
+        return;
+    };
+    if change.page_id.is_some() {
+        let existing: Vec<String> = change
+            .elements
+            .iter()
+            .filter(|element| element.after.is_some())
+            .filter(|element| page.elements.iter().any(|e| e.base().id == element.id))
+            .map(|element| element.id.clone())
+            .collect();
+        editor.selection = crate::commands::expand_groups(page, &existing);
+    } else {
+        editor.selection.clear();
+    }
 }
 
 /// 撤销 / 重做 / 页面操作之后：活动页下标收回有效范围，选择集收敛到当前页仍存在的元素。
@@ -488,6 +584,7 @@ pub(crate) fn after_structural_change(editor: &mut Editor) {
     editor.guides.clear();
     editor.snap_glue.clear();
     editor.gesture = None;
+    editor.gesture_before = None;
 }
 
 // ---------------------------------------------------------------------------
@@ -503,6 +600,8 @@ fn begin_history_gesture(editor: &mut Editor) -> AppResult<()> {
         .get(editor.doc.active_page)
         .ok_or_else(|| AppError::NotFound("当前页不存在".to_string()))?;
     editor.history.begin_gesture(page);
+    // Esc 取消时要还原的现场
+    editor.gesture_before = Some((editor.selection.clone(), editor.dirty));
     Ok(())
 }
 
@@ -926,6 +1025,12 @@ pub fn gesture_end(state: State<'_, SharedState>, req: GesturePoint) -> AppResul
 }
 
 #[tauri::command]
+pub fn gesture_cancel(state: State<'_, SharedState>, req: SceneRequest) -> AppResult<SceneDto> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_gesture_cancel(&mut guard, req)
+}
+
+#[tauri::command]
 pub fn undo(state: State<'_, SharedState>, req: SceneRequest) -> AppResult<SceneDto> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     handle_undo(&mut guard, req)
@@ -969,6 +1074,148 @@ mod tests {
 
     fn selection_ids(state: &EngineState) -> Vec<String> {
         state.editor.as_ref().expect("编辑器").selection.clone()
+    }
+
+    fn at(x: f64, y: f64) -> GesturePoint {
+        GesturePoint {
+            x,
+            y,
+            zoom: 1.0,
+            shift: false,
+        }
+    }
+
+    fn select_only(state: &mut EngineState, id: &str) {
+        handle_selection_set(
+            state,
+            SelectionSetRequest {
+                ids: vec![id.to_string()],
+                zoom: 1.0,
+            },
+        )
+        .expect("选中");
+    }
+
+    #[test]
+    fn cancelling_a_move_gesture_restores_the_page_and_records_nothing() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        let id = only_element(&state).base().id.clone();
+        select_only(&mut state, &id);
+        let depth = state.editor.as_ref().expect("编辑器").history.depth();
+        handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Move,
+                x: 120.0,
+                y: 110.0,
+                zoom: 1.0,
+            },
+        )
+        .expect("开拖");
+        handle_gesture_update(&mut state, at(170.0, 140.0)).expect("手势帧");
+        assert_eq!(only_element(&state).base().x, 150.0, "手势帧已经挪了");
+        let scene = handle_gesture_cancel(&mut state, SceneRequest { zoom: 1.0 }).expect("取消");
+        assert_eq!(scene.items[0].x, 100.0, "回到手势开始前的位置");
+        let editor = state.editor.as_ref().expect("编辑器");
+        assert_eq!(editor.history.depth(), depth, "取消不入撤销栈");
+        assert_eq!(editor.selection, vec![id.clone()], "选择集不变");
+        assert!(!editor.dirty, "文档没变，不脏");
+        // 取消之后迟到的收尾无事可做，不会把页面改回去
+        handle_gesture_end(&mut state, at(170.0, 140.0)).expect("迟到的收尾");
+        assert_eq!(only_element(&state).base().x, 100.0);
+    }
+
+    #[test]
+    fn cancelling_a_new_connector_drops_it_and_restores_the_selection() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        let id = only_element(&state).base().id.clone();
+        select_only(&mut state, &id);
+        let depth = state.editor.as_ref().expect("编辑器").history.depth();
+        handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Connect {
+                    start: Endpoint::Port {
+                        element_id: id.clone(),
+                        port: crate::engine::model::PortRef::Auto,
+                    },
+                },
+                x: 150.0,
+                y: 100.0,
+                zoom: 1.0,
+            },
+        )
+        .expect("拉线");
+        let dragging = scene_snapshot(&state, 1.0).expect("场景");
+        assert_eq!(dragging.items.len(), 2, "拉线时页面里有这条临时连接线");
+        assert_eq!(selection_ids(&state).len(), 1);
+        let scene = handle_gesture_cancel(&mut state, SceneRequest { zoom: 1.0 }).expect("取消");
+        assert_eq!(scene.items.len(), 1, "取消后临时连接线没了");
+        let editor = state.editor.as_ref().expect("编辑器");
+        assert_eq!(editor.selection, vec![id.clone()], "选择集回到拉线之前");
+        assert_eq!(editor.history.depth(), depth, "不入撤销栈");
+    }
+
+    #[test]
+    fn deleting_a_shape_takes_its_connectors_along_and_undo_brings_them_back() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        for x in [100.0, 300.0] {
+            handle_element_insert(
+                &mut state,
+                InsertShapeRequest {
+                    shape: crate::engine::model::ShapeKind::Rectangle,
+                    x,
+                    y: 100.0,
+                    width: 100.0,
+                    height: 50.0,
+                    zoom: 1.0,
+                    stencil: None,
+                    within: None,
+                },
+            )
+            .expect("插入");
+        }
+        crate::commands::arrange::handle_connector_insert(
+            &mut state,
+            crate::engine::dto::ConnectorInsertRequest {
+                start: Point::new(200.0, 125.0),
+                end: Point::new(300.0, 125.0),
+                connector: crate::engine::model::ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
+        assert_eq!(page.elements.len(), 3);
+
+        // 删第一个矩形：钉在它上面的连接线跟着删，另一个矩形留着
+        select_only(&mut state, &page.elements[0].base().id.clone());
+        handle_element_delete(&mut state, DeleteRequest { zoom: 1.0 }).expect("删除");
+        let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
+        assert_eq!(page.elements.len(), 1);
+        assert!(matches!(page.elements[0], Element::Shape(_)));
+
+        // 一次撤销：矩形和连接线一起回来，连接线还钉在两个矩形上
+        let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(scene.items.len(), 3);
+        let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
+        let Element::Connector(line) = &page.elements[2] else {
+            panic!("第三个元素应是连接线")
+        };
+        assert!(matches!(line.start, Endpoint::Port { .. }));
+        assert!(matches!(line.end, Endpoint::Port { .. }));
+    }
+
+    #[test]
+    fn cancelling_without_a_gesture_changes_nothing() {
+        let mut state = EngineState::in_memory();
+        let before = doc_with_rect(&mut state);
+        let scene = handle_gesture_cancel(&mut state, SceneRequest { zoom: 1.0 }).expect("取消");
+        assert_eq!(scene.items.len(), before.items.len());
+        assert_eq!(only_element(&state).base().x, 100.0);
     }
 
     fn assert_base(element: &Element, x: f64, y: f64, w: f64, h: f64, rotation: f64) {

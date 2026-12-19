@@ -142,6 +142,11 @@ export function endGesture(req: GesturePoint): Promise<SceneDto> {
   return call<SceneDto>("gesture_end", { req });
 }
 
+/** 手势取消（拖动中按 Esc）：文档回到手势开始时的样子，不入撤销栈。 */
+export function cancelGesture(zoom: number): Promise<SceneDto> {
+  return call<SceneDto>("gesture_cancel", { req: { zoom } satisfies SceneRequest });
+}
+
 /** 撤销一步。 */
 export function undoScene(zoom: number): Promise<SceneDto> {
   return call<SceneDto>("undo", { req: { zoom } satisfies SceneRequest });

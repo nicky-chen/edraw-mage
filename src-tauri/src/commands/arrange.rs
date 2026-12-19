@@ -8,6 +8,7 @@ use tauri::State;
 
 use crate::commands::edit::{
     abandon_gesture, after_structural_change, connection_target, movable_selected,
+    with_attached_connectors,
 };
 use crate::commands::{
     active_page, commit_autosave, commit_change, editor_of_mut, expand_groups, scene_snapshot,
@@ -55,8 +56,13 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?.clone();
+        let locking = matches!(req.action, ArrangeAction::Lock);
         let (change, merge_key) = plan_arrange(editor, &page, req.action)?;
         commit_change(editor, change, merge_key)?;
+        // 锁定之后选择集收起：锁定的东西不再参与拖动 / 排列，点一下它才重新选中（用来解锁）
+        if locking {
+            editor.selection.clear();
+        }
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
@@ -156,8 +162,28 @@ fn plan_arrange(
                 .collect();
             ops::update_elements(page, &updated)?
         }
-        ArrangeAction::Group => ops::group_elements(page, &all_ids, &new_id())?,
-        ArrangeAction::Ungroup => ops::ungroup_elements(page, &all_ids)?,
+        // 组合 / 解组对不上当前选择集（不足两个可组的元素、选中的都没成组）就什么都不做：
+        // 这是按钮可点但无事发生的情形，不该弹错误
+        ArrangeAction::Group => {
+            // 锁定的元素不进组
+            if movable_ids.len() < 2 {
+                ops::ChangeSet::default()
+            } else {
+                ops::group_elements(page, &movable_ids, &new_id())?
+            }
+        }
+        ArrangeAction::Ungroup => {
+            let grouped = all_ids.iter().any(|id| {
+                page.elements
+                    .iter()
+                    .any(|element| element.base().id == *id && element.base().group_id.is_some())
+            });
+            if grouped {
+                ops::ungroup_elements(page, &all_ids)?
+            } else {
+                ops::ChangeSet::default()
+            }
+        }
         ArrangeAction::Align { alignment } => {
             // 对齐到整份选择集的包围盒（锁定的元素参与「对齐到哪」，但不移动）
             let targets: Vec<ElementBase> = page
@@ -221,7 +247,16 @@ fn plan_arrange(
             ops::update_elements(page, &resized)?
         }
     };
-    let merge_key = matches!(action, ArrangeAction::Nudge { .. }).then(|| "nudge".to_string());
+    // 连续微调并成一步撤销：合并键带上页面与选择集——换页或换选择集之后的微调是另一步，
+    // 不能并到不相关的那一步里（并不进去还会把修改丢掉）
+    let merge_key = match (&action, &change.page_id) {
+        (ArrangeAction::Nudge { .. }, Some(page_id)) => {
+            let mut ids: Vec<&str> = movable_ids.clone();
+            ids.sort_unstable();
+            Some(format!("nudge:{page_id}:{}", ids.join(",")))
+        }
+        _ => None,
+    };
     Ok((change, merge_key))
 }
 
@@ -232,13 +267,8 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
         let page = active_page(editor)?.clone();
         match req.action {
             ClipboardAction::Copy => {
-                // 锁定的元素也可以复制
-                let copied: Vec<Element> = page
-                    .elements
-                    .iter()
-                    .filter(|element| editor.selection.contains(&element.base().id))
-                    .cloned()
-                    .collect();
+                // 锁定的元素不复制：锁定的意思是「别动它」，多选里带着它复制时只带走没锁的
+                let copied = movable_selected(&page, editor);
                 if !copied.is_empty() {
                     editor.clipboard = copied;
                     editor.paste_count = 0;
@@ -254,8 +284,16 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
                 if ids.is_empty() {
                     false
                 } else {
+                    // 钉在它们上面的连接线一起剪走（留着就是悬空的线）
+                    let ids = with_attached_connectors(&page, &ids);
                     let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-                    editor.clipboard = movable;
+                    let cut: Vec<Element> = page
+                        .elements
+                        .iter()
+                        .filter(|element| refs.contains(&element.base().id.as_str()))
+                        .cloned()
+                        .collect();
+                    editor.clipboard = cut;
                     editor.paste_count = 0;
                     commit_change(editor, ops::delete_elements(&page, &refs)?, None)?;
                     editor.selection.clear();
@@ -268,7 +306,7 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
                 } else {
                     editor.paste_count += 1;
                     let offset = PASTE_OFFSET * editor.paste_count as f64;
-                    let copies = ops::clone_elements(&editor.clipboard, offset, offset);
+                    let copies = ops::clone_elements(&page, &editor.clipboard, offset, offset);
                     let ids: Vec<String> = copies
                         .iter()
                         .map(|element| element.base().id.clone())
@@ -283,7 +321,7 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
                 if originals.is_empty() {
                     false
                 } else {
-                    let copies = ops::clone_elements(&originals, PASTE_OFFSET, PASTE_OFFSET);
+                    let copies = ops::clone_elements(&page, &originals, PASTE_OFFSET, PASTE_OFFSET);
                     let ids: Vec<String> = copies
                         .iter()
                         .map(|element| element.base().id.clone())
@@ -628,10 +666,6 @@ mod tests {
         handle_arrange(state, ArrangeRequest { action, zoom: 1.0 }).expect("排列")
     }
 
-    fn arrange_err(state: &mut EngineState, action: ArrangeAction) -> AppError {
-        handle_arrange(state, ArrangeRequest { action, zoom: 1.0 }).expect_err("应报错")
-    }
-
     fn clipboard(state: &mut EngineState, action: ClipboardAction) -> SceneDto {
         handle_clipboard(state, ClipboardRequest { action, zoom: 1.0 }).expect("剪贴板")
     }
@@ -721,12 +755,41 @@ mod tests {
         assert!(snapshot(&state)[1].flip_h);
         arrange(&mut state, ArrangeAction::Flip { horizontal: true });
         assert!(!snapshot(&state)[1].flip_h, "再翻一次翻回来");
-        // 锁定后既不能翻转，解锁要能作用在已锁定的选中元素上
+        // 锁定后既不能翻转；锁定会收起选择集，重新点选它才能解锁
         arrange(&mut state, ArrangeAction::Lock);
+        assert!(state.editor.as_ref().expect("编辑器").selection.is_empty());
         arrange(&mut state, ArrangeAction::Flip { horizontal: true });
         assert!(!snapshot(&state)[1].flip_h);
+        select(&mut state, &[1]);
         arrange(&mut state, ArrangeAction::Unlock);
         assert!(!snapshot(&state)[1].locked);
+    }
+
+    #[test]
+    fn locked_elements_are_not_grouped_or_copied() {
+        let mut state = state_with_rects(3);
+        select(&mut state, &[1]);
+        arrange(&mut state, ArrangeAction::Lock);
+        // 一个锁定的 + 一个没锁定的：不足两个可组的元素，什么都不发生（也不报错）
+        select(&mut state, &[0, 1]);
+        arrange(&mut state, ArrangeAction::Group);
+        assert!(snapshot(&state).iter().all(|item| item.group_id.is_none()));
+
+        // 两个没锁定的 + 一个锁定的：只有没锁定的进组
+        select(&mut state, &[0, 1, 2]);
+        arrange(&mut state, ArrangeAction::Group);
+        let groups = snapshot(&state);
+        assert_eq!(groups[0].group_id, groups[2].group_id);
+        assert!(groups[1].group_id.is_none(), "锁定的不进组");
+
+        // 复制不带锁定的：剪贴板里只有没锁定的两个
+        clipboard(&mut state, ClipboardAction::Copy);
+        let editor = state.editor.as_ref().expect("编辑器");
+        assert_eq!(editor.clipboard.len(), 2);
+        assert!(editor
+            .clipboard
+            .iter()
+            .all(|element| !element.base().locked));
     }
 
     #[test]
@@ -750,14 +813,15 @@ mod tests {
         .expect("拾取");
         assert_eq!(scene.selection.expect("选中").ids.len(), 2);
 
+        // 只选了一个元素组合、选中的元素没成组就解组：什么都不发生，也不报错
         select(&mut state, &[2]);
+        let depth = state.editor.as_ref().expect("编辑器").history.depth();
+        arrange(&mut state, ArrangeAction::Group);
+        arrange(&mut state, ArrangeAction::Ungroup);
+        assert!(snapshot(&state)[2].group_id.is_none());
         assert_eq!(
-            arrange_err(&mut state, ArrangeAction::Group).code(),
-            "invalid_input"
-        );
-        assert_eq!(
-            arrange_err(&mut state, ArrangeAction::Ungroup).code(),
-            "invalid_input"
+            state.editor.as_ref().expect("编辑器").history.depth(),
+            depth
         );
 
         select(&mut state, &[0]);
@@ -846,6 +910,70 @@ mod tests {
         handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         assert_eq!(page_len(&state), 3);
+    }
+
+    #[test]
+    fn pasting_a_connector_alone_does_not_reconnect_it_to_the_original_shapes() {
+        let mut state = state_with_rects(2);
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(30.0, 30.0),
+                end: Point::new(80.0, 30.0),
+                connector: ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        // 只复制那条连接线：粘贴出来的副本两头都是自由端，落在原来的位置上（再错开），
+        // 不会钉回原来那两个图形、叠在原件上
+        select(&mut state, &[2]);
+        clipboard(&mut state, ClipboardAction::Copy);
+        clipboard(&mut state, ClipboardAction::Paste);
+        let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
+        let Element::Connector(copy) = &page.elements[3] else {
+            panic!("第四个元素应是粘贴出来的连接线")
+        };
+        assert!(
+            matches!(copy.start, Endpoint::Free { .. }),
+            "{:?}",
+            copy.start
+        );
+        assert!(matches!(copy.end, Endpoint::Free { .. }), "{:?}", copy.end);
+        let Endpoint::Free { point: start } = copy.start else {
+            unreachable!()
+        };
+        // 原线起点钉在第一个矩形的右边中点 (50, 30)，副本错开 20
+        assert_xy(&ElementBase::new(start.x, start.y, 0.0, 0.0), 70.0, 50.0);
+    }
+
+    #[test]
+    fn cutting_a_shape_takes_its_connectors_along() {
+        let mut state = state_with_rects(2);
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(30.0, 30.0),
+                end: Point::new(80.0, 30.0),
+                connector: ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        select(&mut state, &[0]);
+        clipboard(&mut state, ClipboardAction::Cut);
+        assert_eq!(page_len(&state), 1, "图形和钉在它上面的连接线一起剪走");
+        // 粘贴回来：连接线的一头钉在粘贴出来的图形上，另一头（原页面上的另一个图形）降级为自由端
+        clipboard(&mut state, ClipboardAction::Paste);
+        let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
+        let Element::Connector(line) = &page.elements[2] else {
+            panic!("第三个元素应是连接线")
+        };
+        assert!(matches!(
+            line.start,
+            Endpoint::Port { ref element_id, .. } if *element_id == page.elements[1].base().id
+        ));
+        assert!(matches!(line.end, Endpoint::Free { .. }));
     }
 
     #[test]

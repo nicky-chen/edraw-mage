@@ -17,6 +17,7 @@ import {
   applyTheme as applyThemeRequest,
   arrangeElements,
   beginGesture,
+  cancelGesture,
   clipboardAction,
   commitElementText,
   connectedShapeInsert,
@@ -217,9 +218,13 @@ export function useEditorSession() {
   /** 最近一次已应用到场景的手势点（文档坐标）；不在手势中为 null。
    *  画布的拖动预览靠它算「指针领先已应用位置多少」。 */
   const appliedPoint = useRef<{ x: number; y: number } | null>(null);
+  /** 手势代号：每开始 / 结束 / 取消一次加一。迟到的手势帧（结束之后才回来）按它认出来丢掉，
+   *  不然会把「已不在手势中」的状态改回去，拖动预览的位移就留在元素上了。 */
+  const gestureEpoch = useRef(0);
 
   const begin = useCallback(
     async (kind: GestureKind, x: number, y: number, zoom: number) => {
+      gestureEpoch.current += 1;
       // 开始时的场景就对应按下点
       appliedPoint.current = { x, y };
       await apply(() => beginGesture({ kind, x, y, zoom }));
@@ -232,12 +237,15 @@ export function useEditorSession() {
     queued.current = { x, y, zoom, shift };
     if (busy.current) return;
     busy.current = true;
+    const epoch = gestureEpoch.current;
     const pump = async () => {
       while (queued.current) {
         const point = queued.current;
         queued.current = null;
         try {
           const next = await updateGesture({ ...point });
+          // 等这一帧的时候手势已经结束 / 取消：它是迟到的，场景和状态都以收尾那次为准
+          if (gestureEpoch.current !== epoch) break;
           appliedPoint.current = { x: point.x, y: point.y };
           setScene(next);
         } catch (err) {
@@ -253,16 +261,35 @@ export function useEditorSession() {
 
   const done = useCallback(
     async (x: number, y: number, zoom: number, shift: boolean) => {
+      gestureEpoch.current += 1;
       appliedPoint.current = null;
+      // 排队的帧不用再发：收尾这一下带着最终位置
+      queued.current = null;
       await apply(() => endGesture({ x, y, zoom, shift }));
     },
     [apply],
   );
 
+  /** 取消进行中的手势（拖动中按 Esc）：文档回到手势开始时的样子，不入撤销栈。 */
+  const cancel = useCallback(
+    async (zoom: number) => {
+      gestureEpoch.current += 1;
+      appliedPoint.current = null;
+      queued.current = null;
+      await apply(() => cancelGesture(zoom));
+    },
+    [apply],
+  );
+
+  /** 是否正在手势中（已开始、还没结束或取消）。 */
+  const inGesture = useCallback(() => appliedPoint.current !== null, []);
+
   const close = useCallback(() => {
     setScene(null);
     setError(null);
     queued.current = null;
+    gestureEpoch.current += 1;
+    appliedPoint.current = null;
   }, []);
 
   /** 收起错误横幅（下一次命令失败会重新报错）。 */
@@ -286,7 +313,9 @@ export function useEditorSession() {
     begin,
     move,
     appliedGesturePoint,
+    inGesture,
     done,
+    cancel,
     close,
     clearError,
     selectAll,
