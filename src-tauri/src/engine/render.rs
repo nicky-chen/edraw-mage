@@ -90,6 +90,10 @@ pub struct RenderItem {
     pub end_arrow: Option<Arrowhead>,
     /// 文字行（图形内嵌文字、独立文本框、连接线标注）。
     pub text: Vec<TextLine>,
+    /// 元素的原始文字（没排版前的内容，换行符只有用户敲的）。编辑框用它当初始内容——
+    /// `text` 是排版后的视觉行，拿它拼回去会把折行写成真实换行。没有文字为 `None`。
+    #[serde(default)]
+    pub raw_text: Option<String>,
     /// 连接线两端的文档坐标 `[起点, 终点]`（钉在图形上时随图形变化）；其他元素为空。
     /// 前端照着画端点手柄。
     pub ends: Vec<Point>,
@@ -131,6 +135,7 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
                 Some(shape.shape)
             };
             item.stencil = shape.stencil.clone();
+            item.raw_text = shape.text.as_ref().map(|text| text.content.clone());
             // 空文字（设了文字样式但还没输入）不排行；文字排在形状的文字区里
             if let Some(text) = shape.text.as_ref().filter(|text| !text.content.is_empty()) {
                 let (x, y, width, height) =
@@ -147,6 +152,7 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
         Element::Text(text) => {
             let mut item = base_item(base, RenderItemKind::Text);
             item.text = text_lines(base.width, base.height, &text.text, measurer);
+            item.raw_text = Some(text.text.content.clone());
             item
         }
         Element::Connector(connector) => render_connector(page, base, connector, measurer),
@@ -179,6 +185,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         begin_arrow: None,
         end_arrow: None,
         text: Vec::new(),
+        raw_text: None,
         ends: Vec::new(),
     }
 }
@@ -239,6 +246,14 @@ fn text_lines(
         .collect()
 }
 
+/// 文本框装下全部文字需要的高度（pt）：按给定宽度排版后的行高总和 + 上下内边距。
+/// 至少是一行（空内容也是一行）。与 [`text_lines`] 用同一个排版，提交文字后按它定高度。
+pub(crate) fn text_block_height(measurer: &dyn TextMeasurer, text: &TextProps, width: f64) -> f64 {
+    let (style, _) = super::text::script_adjusted(&text.style);
+    let inner_w = (width - 2.0 * TEXT_PADDING).max(0.0);
+    layout_text(measurer, &style, &text.content, inner_w).height + 2.0 * TEXT_PADDING
+}
+
 /// 连接线：解析端点（钉在元素上会随几何变化）→ 布线 → 局部路径 + 箭头。
 fn render_connector(
     page: &Page,
@@ -270,6 +285,7 @@ fn render_connector(
     item.end_arrow = Some(connector.style.end_arrow);
     item.ends = vec![start, end];
 
+    item.raw_text = connector.text.as_ref().map(|text| text.content.clone());
     if let Some(text) = &connector.text {
         // 标注文字放在路线中点：以文字块自身尺寸为盒子，居中排
         let laid = layout_text(

@@ -741,6 +741,7 @@ dependencies = [
  "tower-http",
  "ts-rs",
  "ttf-parser",
+ "unicode-segmentation",
  "uuid",
 ]
 

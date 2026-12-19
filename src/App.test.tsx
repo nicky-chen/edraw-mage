@@ -1647,6 +1647,133 @@ describe("编辑会话接线", () => {
     expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
   });
 
+  /** 进入文字编辑：在 (160, 140) 双击 e1，返回输入框。 */
+  async function openTextEditor(): Promise<HTMLElement> {
+    const { container } = await openEditor();
+    const { item } = canvasNodes(container);
+    const viewport = container.querySelector("[data-canvas-viewport]");
+    if (!viewport) throw new Error("画布视口没有渲染出来");
+    fireEvent.pointerDown(item, {
+      button: 0,
+      buttons: 1,
+      clientX: 160,
+      clientY: 140,
+      pointerId: 7,
+    });
+    fireEvent.pointerUp(viewport, { button: 0, clientX: 160, clientY: 140, pointerId: 7 });
+    fireEvent.doubleClick(viewport, { clientX: 160, clientY: 140 });
+    return screen.getByRole("textbox", { name: "文字编辑" });
+  }
+
+  it("进入文字编辑时拿的是原始文字：排版折出来的行不会被拼成带换行的内容", async () => {
+    const style = { ...sceneWithRect().text_defaults, line_height: 1.5 };
+    const base = sceneWithRect();
+    const wrapped = {
+      ...base.items[0],
+      raw_text: "这是一行较长的文字",
+      text: [
+        {
+          content: "这是一行较长",
+          x: 104,
+          y: 140,
+          width: 112,
+          baseline_shift: 0,
+          highlight: null,
+          style,
+        },
+        { content: "的文字", x: 104, y: 158, width: 50, baseline_shift: 0, highlight: null, style },
+      ],
+    };
+    mocks.newDocument.mockImplementation(() =>
+      Promise.resolve(sceneWithRect({ items: [wrapped] })),
+    );
+    mocks.getScene.mockImplementation(() => Promise.resolve(sceneWithRect({ items: [wrapped] })));
+    mocks.pickAt.mockImplementation(() => Promise.resolve(sceneWithRect({ items: [wrapped] })));
+    const editor = await openTextEditor();
+    // 不改直接退出：提交上去的必须是原文（没有折行换成的 \n）
+    expect(editor.textContent).toBe("这是一行较长的文字");
+    // 编辑框只把元素高度当最小值、行距按排版的真实行高：10pt × 1.2 × 1.5
+    expect(editor).toHaveStyle({ minHeight: "80px", lineHeight: "18px" });
+    fireEvent.blur(editor);
+    expect(mocks.commitElementText).toHaveBeenCalledWith({
+      id: "e1",
+      content: "这是一行较长的文字",
+      zoom: 1,
+    });
+  });
+
+  it("没有原始文字的旧场景退回用排版行拼内容", async () => {
+    const style = sceneWithRect().text_defaults;
+    const base = sceneWithRect();
+    const wrapped = {
+      ...base.items[0],
+      text: [
+        { content: "上", x: 104, y: 140, width: 10, baseline_shift: 0, highlight: null, style },
+        { content: "下", x: 104, y: 152, width: 10, baseline_shift: 0, highlight: null, style },
+      ],
+    };
+    mocks.newDocument.mockImplementation(() =>
+      Promise.resolve(sceneWithRect({ items: [wrapped] })),
+    );
+    mocks.getScene.mockImplementation(() => Promise.resolve(sceneWithRect({ items: [wrapped] })));
+    mocks.pickAt.mockImplementation(() => Promise.resolve(sceneWithRect({ items: [wrapped] })));
+    const editor = await openTextEditor();
+    expect(editor.textContent).toBe("上\n下");
+  });
+
+  it("输入法组字期间失焦、按 Esc 都不提交半截内容", async () => {
+    const editor = await openTextEditor();
+    editor.textContent = "ni";
+    fireEvent.compositionStart(editor);
+    fireEvent.blur(editor);
+    fireEvent.keyDown(editor, { key: "Escape" });
+    fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
+    expect(mocks.commitElementText).not.toHaveBeenCalled();
+    expect(editor).toBeInTheDocument();
+
+    // 组字结束（候选上屏）后失焦照常提交
+    editor.textContent = "你好";
+    fireEvent.compositionEnd(editor);
+    fireEvent.blur(editor);
+    expect(mocks.commitElementText).toHaveBeenCalledWith({ id: "e1", content: "你好", zoom: 1 });
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+  });
+
+  it("组字期间的按键事件即使没报 isComposing（ keyCode 229）也不提交", async () => {
+    const editor = await openTextEditor();
+    fireEvent.keyDown(editor, { key: "Enter", keyCode: 229 });
+    expect(mocks.commitElementText).not.toHaveBeenCalled();
+    // 普通回车交给输入框换行，不提交
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(mocks.commitElementText).not.toHaveBeenCalled();
+    expect(editor).toBeInTheDocument();
+  });
+
+  it("Tab 键留在编辑器里，不交出去触发失焦提交", async () => {
+    const editor = await openTextEditor();
+    const notCanceled = fireEvent.keyDown(editor, { key: "Tab" });
+    expect(notCanceled).toBe(false);
+    expect(mocks.commitElementText).not.toHaveBeenCalled();
+    expect(editor).toBeInTheDocument();
+  });
+
+  it("粘贴只收纯文本：富文本标记与不换行空格不混进内容", async () => {
+    const editor = await openTextEditor();
+    const original = document.execCommand;
+    const execCommand = vi.fn();
+    document.execCommand = execCommand;
+    try {
+      fireEvent.paste(editor, {
+        clipboardData: {
+          getData: (type: string) => (type === "text/plain" ? "粘贴的文字" : "<b>粘贴的文字</b>"),
+        },
+      });
+      expect(execCommand).toHaveBeenCalledWith("insertText", false, "粘贴的文字");
+    } finally {
+      document.execCommand = original;
+    }
+  });
+
   it("「文本」工具：点一下画布放一个文本框并进入编辑；工具用完回到选择", async () => {
     // 插入后新文本框处于选中态：编辑器靠「唯一选中的元素」挂出输入框
     mocks.insertText.mockImplementation(() =>

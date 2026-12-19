@@ -1,9 +1,14 @@
 //! 换行与行盒布局：贪心逐单元折行 + 中西文禁则。
 //!
-//! 断行单元有两类：拉丁词（可打印 ASCII 连成的整体，内部不可断）和 CJK / 全角
-//! 单字符（单元之间可断）。禁则（kinsoku）：行首不出现收尾标点（挂到上一行尾，
-//! 即悬挂标点），行尾不出现开头标点（带下来当下一行行首）。折行处的词尾空格丢弃；
-//! 显式换行永远生效。装不下的超宽单元独占一行（文本框自动撑开是上层的事）。
+//! 断行单元有三类：拉丁词（可打印 ASCII 连成的整体，内部不可断）、CJK / 全角单字符、
+//! 整体成一个单元的字素群（带附加符号的字母、零宽连接的表情序列——组合符号不会落单
+//! 到行首）。禁则（kinsoku）：行首不出现收尾标点（挂到上一行尾，即悬挂标点），行尾
+//! 不出现开头标点（带下来当下一行行首）；全角标点各自成单元，半角标点粘在拉丁词里，
+//! 单独出现时才参与禁则。折行处的词尾空格丢弃；显式换行永远生效。整行都放不下的
+//! 拉丁词另起一行后按字符拆开（与编辑框的 `overflow-wrap: break-word` 一致）；其余
+//! 装不下的超宽单元独占一行。
+
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::TextMeasurer;
 use crate::engine::model::{ListStyle, TextStyle};
@@ -22,7 +27,7 @@ pub struct LaidOutText {
 }
 
 /// 单个断行单元。
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Unit {
     text: String,
     width: f64,
@@ -41,9 +46,20 @@ enum Kind {
     Opening,
 }
 
-/// 禁则字符表（全角 / CJK 标点；ASCII 标点已粘在词里，不参与禁则）。
+impl Unit {
+    /// 可丢弃的空白单元（空格 / 制表符）：折行处不留到新行行首。
+    fn is_space(&self) -> bool {
+        self.kind == Kind::Normal && self.text.chars().all(char::is_whitespace)
+    }
+}
+
+/// 禁则字符表（全角 / CJK 标点）。
 const CLOSING: &str = "，。、；：？！）】》〉」』…—·％‰°";
 const OPENING: &str = "（【《〈「『‘“";
+/// 半角收尾 / 开头标点：跟在拉丁字母后面时粘在词里；单独出现（前后是汉字或空白）才参与禁则。
+/// 引号开合两可，不列。
+const ASCII_CLOSING: &str = ",.;:!?)]}";
+const ASCII_OPENING: &str = "([{";
 
 fn classify(c: char) -> Kind {
     if CLOSING.contains(c) {
@@ -55,42 +71,106 @@ fn classify(c: char) -> Kind {
     }
 }
 
+/// 单独出现的半角标点的类别：整段都是收尾 / 开头标点才参与禁则，混着字母的照旧是普通的词。
+fn word_kind(word: &str) -> Kind {
+    if word.chars().all(|c| ASCII_CLOSING.contains(c)) {
+        Kind::Closing
+    } else if word.chars().all(|c| ASCII_OPENING.contains(c)) {
+        Kind::Opening
+    } else {
+        Kind::Word
+    }
+}
+
+fn make_unit(measurer: &dyn TextMeasurer, font: &TextStyle, text: &str, kind: Kind) -> Unit {
+    Unit {
+        width: measurer.measure(font, text),
+        text: text.to_string(),
+        kind,
+    }
+}
+
 /// 把一段（不含换行符的）文本切成断行单元。
 fn tokenize(measurer: &dyn TextMeasurer, font: &TextStyle, text: &str) -> Vec<Unit> {
     let mut units: Vec<Unit> = Vec::new();
     let mut word = String::new();
-    let flush_word = |word: &mut String, units: &mut Vec<Unit>| {
-        if !word.is_empty() {
-            units.push(Unit {
-                width: measurer.measure(font, word),
-                text: std::mem::take(word),
-                kind: Kind::Word,
-            });
-        }
-    };
-    for c in text.chars() {
-        if c.is_ascii() && !c.is_ascii_whitespace() {
-            word.push(c);
-        } else {
-            flush_word(&mut word, &mut units);
+    for cluster in text.graphemes(true) {
+        // 只有单个 ASCII 字符才粘进拉丁词；多字符的字素群（é、👨‍👩‍👧）整体成一个单元
+        if cluster.len() == 1 {
+            let c = cluster.as_bytes()[0] as char;
             if c.is_ascii_whitespace() {
+                flush_word(measurer, font, &mut word, &mut units);
                 // 空格 / 制表符按一个可丢弃单元处理（折行时随 trim 消失）
-                units.push(Unit {
-                    width: measurer.measure(font, " "),
-                    text: c.to_string(),
-                    kind: Kind::Normal,
-                });
+                units.push(make_unit(measurer, font, cluster, Kind::Normal));
             } else {
-                units.push(Unit {
-                    width: measurer.measure(font, &c.to_string()),
-                    text: c.to_string(),
-                    kind: classify(c),
-                });
+                word.push(c);
             }
+            continue;
+        }
+        flush_word(measurer, font, &mut word, &mut units);
+        // 空白（不换行空格、全角空格）按一个空格的宽度计
+        if cluster.chars().all(char::is_whitespace) {
+            units.push(make_unit(measurer, font, " ", Kind::Normal));
+            // 宽度按空格算，文字还是它自己
+            units.last_mut().expect("刚推入").text = cluster.to_string();
+        } else {
+            let mut chars = cluster.chars();
+            let kind = match (chars.next(), chars.next()) {
+                (Some(c), None) => classify(c),
+                _ => Kind::Normal,
+            };
+            units.push(make_unit(measurer, font, cluster, kind));
         }
     }
-    flush_word(&mut word, &mut units);
+    flush_word(measurer, font, &mut word, &mut units);
     units
+}
+
+fn flush_word(
+    measurer: &dyn TextMeasurer,
+    font: &TextStyle,
+    word: &mut String,
+    units: &mut Vec<Unit>,
+) {
+    if word.is_empty() {
+        return;
+    }
+    let kind = word_kind(word);
+    units.push(make_unit(measurer, font, word, kind));
+    word.clear();
+}
+
+/// 把放不下的拉丁词拆出不超过 `available` 的最长前缀，返回（前缀, 前缀宽度）。
+/// 至少取一个字符，保证有进展。
+fn split_word<'a>(
+    measurer: &dyn TextMeasurer,
+    font: &TextStyle,
+    text: &'a str,
+    available: f64,
+) -> (&'a str, f64) {
+    let mut width = 0.0;
+    let mut end = 0;
+    for (offset, c) in text.char_indices() {
+        let char_width = measurer.measure(font, &text[offset..offset + c.len_utf8()]);
+        if offset > 0 && width + char_width > available {
+            break;
+        }
+        width += char_width;
+        end = offset + c.len_utf8();
+    }
+    (&text[..end], width)
+}
+
+/// 消费掉当前单元：拆开的词先耗完剩余部分，再前进单元表。
+fn advance(rest: &mut Option<Unit>, index: &mut usize) {
+    if rest.take().is_none() {
+        *index += 1;
+    }
+}
+
+/// 当前行的文字（单元顺次拼接）。
+fn line_text(line: &[Unit]) -> String {
+    line.iter().map(|unit| unit.text.as_str()).collect()
 }
 
 /// 对一段的单元做贪心折行，产出若干行（行尾空白已去掉）。
@@ -101,51 +181,76 @@ fn wrap_paragraph(
     max_width: f64,
     lines: &mut Vec<String>,
 ) {
-    let mut line = String::new();
+    let mut line: Vec<Unit> = Vec::new();
     let mut line_width = 0.0;
     let mut index = 0;
-    while index < units.len() {
-        let unit = &units[index];
-        if line_width + unit.width <= max_width || line.is_empty() {
-            // 空行至少收一个单元：超宽的词独占一行
-            line.push_str(&unit.text);
-            line_width += unit.width;
-            index += 1;
-            continue;
-        }
-        // 放不下：折行。
-        // ① 行首禁则：连续的收尾标点悬挂在当前行尾
-        let mut hung = String::new();
-        while index < units.len() && units[index].kind == Kind::Closing {
-            hung.push_str(&units[index].text);
-            index += 1;
-        }
-        // ② 行尾禁则：当前行末尾的开头标点带下去当下一行行首
-        let mut carried = String::new();
-        while line
-            .chars()
-            .last()
-            .is_some_and(|c| classify(c) == Kind::Opening)
-        {
-            let c = line.pop().expect("刚检查过非空");
-            carried.insert(0, c);
-        }
-        line.push_str(&hung);
-        lines.push(line.trim_end().to_string());
-        line = carried;
-        line_width = measurer.measure(font, &line);
-        // 折行处的空格直接丢弃：不留到新行行首，更不能单独占一行
-        while index < units.len()
-            && line.is_empty()
-            && units[index].text.chars().all(char::is_whitespace)
-        {
-            index += 1;
+    // 超宽拉丁词按字符拆开后还没排的剩余部分
+    let mut rest: Option<Unit> = None;
+    while let Some(unit) = rest.clone().or_else(|| units.get(index).cloned()) {
+        let oversized = unit.kind == Kind::Word && unit.width > max_width && max_width > 0.0;
+        if line_width + unit.width <= max_width {
+            line.push(unit);
+            line_width += line.last().expect("刚推入").width;
+            advance(&mut rest, &mut index);
+        } else if oversized && !line.is_empty() {
+            // 整行都放不下的词：先另起一行（编辑框的 overflow-wrap: break-word 也是先换行再拆）
+            lines.push(line_text(&line).trim_end().to_string());
+            line.clear();
+            line_width = 0.0;
+        } else if line.is_empty() {
+            if oversized {
+                // 空行也放不下：拆出放得下的一段，原单元换成拆出来的剩余部分，下一行接着排
+                let (prefix, prefix_width) = split_word(measurer, font, &unit.text, max_width);
+                lines.push(prefix.to_string());
+                advance(&mut rest, &mut index);
+                // 最后一段拆完就没有剩余了（别留一个空单元，末尾会多出一行空行）
+                let remainder = &unit.text[prefix.len()..];
+                rest = (!remainder.is_empty()).then(|| Unit {
+                    text: remainder.to_string(),
+                    width: unit.width - prefix_width,
+                    kind: Kind::Word,
+                });
+            } else {
+                // 空行至少收一个单元：超宽的汉字（可用宽度非正时是任何单元）独占一行
+                line_width = unit.width;
+                line.push(unit);
+                advance(&mut rest, &mut index);
+            }
+        } else {
+            // 放不下：折行。
+            // ① 行首禁则：连续的收尾标点悬挂在当前行尾
+            let mut hung = String::new();
+            while let Some(next) = rest.clone().or_else(|| units.get(index).cloned()) {
+                if next.kind != Kind::Closing {
+                    break;
+                }
+                hung.push_str(&next.text);
+                advance(&mut rest, &mut index);
+            }
+            // ② 行尾禁则：当前行末尾的开头标点带下去当下一行行首
+            let mut carried: Vec<Unit> = Vec::new();
+            while line.last().is_some_and(|last| last.kind == Kind::Opening) {
+                carried.insert(0, line.pop().expect("刚检查过非空"));
+            }
+            let mut text = line_text(&line);
+            text.push_str(&hung);
+            lines.push(text.trim_end().to_string());
+            // 行尾空白去掉后，宽度按留下的内容重算（开头标点已带走）
+            line = carried;
+            line_width = line.iter().map(|unit| unit.width).sum();
+            // 折行处的空格直接丢弃：不留到新行行首，更不能单独占一行
+            while let Some(next) = rest.clone().or_else(|| units.get(index).cloned()) {
+                if !line.is_empty() || !next.is_space() {
+                    break;
+                }
+                advance(&mut rest, &mut index);
+            }
         }
     }
     // 段落没有单元（空段落照给一行），或者末行有内容才推：悬挂标点吃光单元时
     // 循环里已经把内容全部落行，这里不能再多推一个空行
     if units.is_empty() || !line.is_empty() {
-        lines.push(line.trim_end().to_string());
+        lines.push(line_text(&line).trim_end().to_string());
     }
 }
 
@@ -290,13 +395,69 @@ mod tests {
     }
 
     #[test]
-    fn oversized_word_occupies_its_own_line() {
+    fn oversized_word_is_broken_by_character() {
+        // 整行都放不下的词按字符拆开，不再撑破文本框
         let laid = layout("abcdefghij", 30.0);
-        assert_eq!(laid.lines, ["abcdefghij"]);
-        assert_eq!(laid.width, 50.0);
-        // 前面的行照常折行，超宽词独占
+        assert_eq!(laid.lines, ["abcdef", "ghij"]);
+        assert_eq!(laid.widths, [30.0, 20.0]);
+        assert_eq!(laid.width, 30.0);
+        // 前面有内容时先另起一行再拆；拆出来的尾巴 (20) 加空格加 yes 放不下，yes 另起一行
         let mixed = layout("no abcdefghij yes", 30.0);
-        assert_eq!(mixed.lines, ["no", "abcdefghij", "yes"]);
+        assert_eq!(mixed.lines, ["no", "abcdef", "ghij", "yes"]);
+        // 拆出来的尾巴后面接得下别的词
+        let tail = layout("no abcdefghij a", 30.0);
+        assert_eq!(tail.lines, ["no", "abcdef", "ghij a"]);
+        // 刚好放得下的词不拆
+        let exact = layout("abcdef", 30.0);
+        assert_eq!(exact.lines, ["abcdef"]);
+        // 可用宽度不足一个字符：每行至少一个，不会卡死
+        let narrow = layout("abcd", 0.5);
+        assert_eq!(narrow.lines, ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn oversized_word_keeps_trailing_spaces_dropped() {
+        // 拆开的尾巴后面跟着空格，再跟一个放不下的词：折行处的空格丢掉，不留到行首
+        let laid = layout("abcdefghij  yes", 30.0);
+        assert_eq!(laid.lines, ["abcdef", "ghij", "yes"]);
+        assert_eq!(laid.widths, [30.0, 20.0, 15.0]);
+        // 尾巴后面放得下的词照常接上
+        let joined = layout("abcdefghij x", 30.0);
+        assert_eq!(joined.lines, ["abcdef", "ghij x"]);
+    }
+
+    #[test]
+    fn half_width_punctuation_follows_kinsoku() {
+        // 半角收尾标点跟在汉字后面：不能落到行首，悬挂到上一行尾
+        let laid = layout("一二三,四", 30.0);
+        assert_eq!(laid.lines, ["一二三,", "四"]);
+        let bang = layout("一二三!?", 30.0);
+        assert_eq!(bang.lines, ["一二三!?"]);
+        // 半角开头标点不能留在行尾
+        let opening = layout("一二(三四", 30.0);
+        assert_eq!(opening.lines, ["一二", "(三四"]);
+        // 粘在拉丁词里的标点照旧跟着词走
+        let word = layout("ab (cd) ef", 25.0);
+        assert_eq!(word.lines, ["ab", "(cd)", "ef"]);
+        // 句末标点粘着词：正好放得下时留在行内，放不下时整个词换行
+        let plain = layout("ab cd, e", 25.0);
+        assert_eq!(plain.lines, ["ab", "cd, e"]);
+        let tight = layout("ab cd, ef", 25.0);
+        assert_eq!(tight.lines, ["ab", "cd,", "ef"]);
+    }
+
+    #[test]
+    fn grapheme_clusters_are_never_split() {
+        // 带附加符号的字母是一个单元：折行不会把附加符号甩到下一行行首
+        let marks = layout("ab\u{301}c\u{301}", 15.0);
+        assert_eq!(marks.lines, ["a", "b\u{301}", "c\u{301}"]);
+        // 零宽连接的表情序列整体占一行
+        let family = "👨\u{200D}👩\u{200D}👧";
+        let emoji = layout(&format!("x{family}x"), 20.0);
+        assert_eq!(emoji.lines, ["x", family, "x"]);
+        assert_eq!(emoji.width, 50.0);
+        // 连着的普通汉字照旧一字一个单元
+        assert_eq!(layout("流程图", 20.0).lines, ["流程", "图"]);
     }
 
     #[test]

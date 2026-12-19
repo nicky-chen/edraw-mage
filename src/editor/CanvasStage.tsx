@@ -15,6 +15,7 @@ import type { GestureKind } from "@/lib/types/bindings/GestureKind";
 import type { Handle } from "@/lib/types/bindings/Handle";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
+import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { Tool, ViewSettings } from "@/lib/editorActions";
 import {
@@ -732,6 +733,12 @@ function readText(element: HTMLElement): string {
   return element.innerText ?? element.textContent ?? "";
 }
 
+/** 一行文字的行高（pt）：字体行高 × 用户设的行距倍数，与 Rust 排版用的同一个算法。 */
+function lineHeightOf(style: TextStyle | undefined): number {
+  if (!style) return 12;
+  return style.font_size * 1.2 * Math.min(4, Math.max(0.5, style.line_height));
+}
+
 /** 文字编辑覆盖层：原位原字号显示，失焦 / Esc / Cmd+Enter 提交。几何仍由 Rust 排版，
  *  提交后以渲染项为准。 */
 function TextEditor({
@@ -751,8 +758,11 @@ function TextEditor({
   const ref = useRef<HTMLDivElement>(null);
   const style = item.text[0]?.style;
   const shift = item.text[0]?.baseline_shift;
-  // 进入编辑那一刻的文字：只在挂载时写进输入框一次，之后的场景刷新不该重写正在输入的内容
-  const initialText = useRef(item.text.map((line) => line.content).join("\n"));
+  // 进入编辑那一刻的文字：只在挂载时写进输入框一次，之后的场景刷新不该重写正在输入的内容。
+  // 用原始文字，不用排版后的行——折行是排版推出来的，拿行拼回去会把折行写成真实换行
+  const initialText = useRef(item.raw_text ?? item.text.map((line) => line.content).join("\n"));
+  /** 输入法正在组字（候选窗开着）。 */
+  const [composing, setComposing] = useState(false);
 
   useLayoutEffect(() => {
     const element = ref.current;
@@ -770,6 +780,9 @@ function TextEditor({
   const commit = () => onCommit(ref.current ? readText(ref.current) : "");
   const justify =
     style?.v_align === "top" ? "flex-start" : style?.v_align === "bottom" ? "flex-end" : "center";
+  // 编辑框高过元素框时从元素框的顶边往下长（长出来的部分也看得见）；
+  // 元素是底对齐时改成从底边往上长，文字位置才和提交后一致
+  const growUpward = style?.v_align === "bottom";
 
   return (
     <div
@@ -779,26 +792,48 @@ function TextEditor({
       aria-multiline="true"
       contentEditable
       suppressContentEditableWarning
-      onBlur={commit}
+      onBlur={() => {
+        // 输入法还在组字：失焦交给输入法处理，别把半截拼音提交上去
+        if (!composing) commit();
+      }}
       onPointerDown={(event) => event.stopPropagation()}
+      onCompositionStart={() => setComposing(true)}
+      onCompositionEnd={() => setComposing(false)}
       onKeyDown={(event) => {
         // 按键归输入框：不冒泡到全局快捷键
         event.stopPropagation();
+        // 输入法组字期间的按键是给候选窗的（Esc 取候选、回车上屏），不是给编辑器的
+        if (composing || event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) {
           event.preventDefault();
           commit();
+        } else if (event.key === "Tab") {
+          // Tab 不交出去：交出去焦点会离开编辑器、触发失焦提交
+          event.preventDefault();
         }
       }}
-      className="absolute flex min-w-0 flex-col overflow-hidden whitespace-pre-wrap break-words outline-none ring-1 ring-primary"
+      onPaste={(event) => {
+        // 只收纯文本：富文本的样式与不换行空格不该混进内容
+        const plain = event.clipboardData.getData("text/plain");
+        if (!plain) return;
+        event.preventDefault();
+        document.execCommand("insertText", false, plain);
+      }}
+      className="absolute flex min-w-0 flex-col overflow-visible whitespace-pre-wrap break-words outline-none ring-1 ring-primary"
       style={{
         left,
-        top,
+        // 底对齐的元素：编辑框底边钉在元素框底边，往上长；其余钉顶边往下长。
+        // `100%` 是画布容器的 高度，不必另外量
+        top: growUpward ? undefined : top,
+        bottom: growUpward ? `calc(100% - ${top + item.height * zoom}px)` : undefined,
         width: item.width * zoom,
-        height: item.height * zoom,
+        // 高度只当最小值：内容超出元素框时编辑框跟着长，打字时看得见后面几行
+        minHeight: item.height * zoom,
         justifyContent: justify,
         fontFamily: style?.font_family,
         fontSize: `${(style?.font_size ?? 10) * zoom}px`,
-        lineHeight: 1.2,
+        // 行距用排版的真实行高（字体行高 × 用户设的行距倍数），编辑时和提交后一致
+        lineHeight: `${lineHeightOf(style) * zoom}px`,
         color: style?.color,
         fontWeight: style?.bold ? "bold" : undefined,
         fontStyle: style?.italic ? "italic" : undefined,

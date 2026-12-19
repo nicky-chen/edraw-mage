@@ -4,6 +4,8 @@
 //! 序号」；请求的 family 找不到时走回退链（模型默认的微软雅黑在非 Windows 机器上不存在）。
 //! 索引在首个度量请求时建立、只建一次；「找不到」的 family 也会被记住，不会反复重扫。
 //! 完全没有可用字体时退化为估算度量（半角 0.5 em、全角 1 em），排版不会崩。
+//! 主字体缺字形（选了 Arial 却输入汉字、表情符号）时逐字走回退链找有这个字的字体，
+//! 与浏览器的逐字回退一致；回退链也没有的按字符类别估宽。
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -43,13 +45,11 @@ struct IndexedFont {
     collection_index: u32,
 }
 
-/// 已加载的字体文件（含度量所需的兜底值）。`data` 为空表示「这个 family 找不到」。
+/// 已加载的字体文件。`data` 为空表示「这个 family 找不到」。
 #[derive(Debug, Clone, Default)]
 struct LoadedFont {
     data: Vec<u8>,
     collection_index: u32,
-    /// 字符查不到字形时用的步进（空格的字宽，再兜底半个 em）。
-    fallback_advance: u16,
 }
 
 /// 系统字体度量。构造便宜（不扫盘）；首个度量请求才建索引、读文件。
@@ -148,13 +148,7 @@ impl TextMeasurer for SystemFonts {
             return estimate(font, text);
         };
         let units_per_em = face.units_per_em().max(1) as f64;
-        let mut units = 0.0;
-        for c in text.chars() {
-            units += face
-                .glyph_index(c)
-                .and_then(|glyph| face.glyph_hor_advance(glyph))
-                .unwrap_or(metrics.fallback_advance) as f64;
-        }
+        let units = self.advance_units(&face, units_per_em, text);
         let width = units / units_per_em * font.font_size;
         // 没做粗体字重匹配：按经验加宽一点，避免粗体换行过松
         if font.bold {
@@ -162,6 +156,73 @@ impl TextMeasurer for SystemFonts {
         } else {
             width
         }
+    }
+}
+
+impl SystemFonts {
+    /// 一段文字的步进总和（字体单位）。主字体缺的字形去回退链里找，都没有的按类别估。
+    fn advance_units(&self, face: &ttf_parser::Face<'_>, units_per_em: f64, text: &str) -> f64 {
+        // 回退链的字体只在实际遇到缺字形时才加载一次
+        let mut fallbacks: Option<Vec<LoadedFont>> = None;
+        let mut units = 0.0;
+        for c in text.chars() {
+            let advance = match glyph_advance(face, c) {
+                Some(advance) => advance,
+                None => {
+                    let fonts = fallbacks.get_or_insert_with(|| {
+                        FAMILY_FALLBACKS
+                            .iter()
+                            .map(|family| self.metrics_for(family))
+                            .filter(|font| !font.data.is_empty())
+                            .collect()
+                    });
+                    fonts
+                        .iter()
+                        .filter_map(|font| parse_face(font))
+                        .find_map(|fallback| glyph_advance(&fallback, c))
+                        .unwrap_or_else(|| guess_em(c) * units_per_em)
+                }
+            };
+            units += advance;
+        }
+        units
+    }
+}
+
+/// 字体里某个字符的水平步进（字体单位）；没有这个字形返回 `None`。
+fn glyph_advance(face: &ttf_parser::Face<'_>, c: char) -> Option<f64> {
+    face.glyph_index(c)
+        .and_then(|glyph| face.glyph_hor_advance(glyph))
+        .map(f64::from)
+}
+
+/// 主字体和回退链都没有这个字形时的宽度（em）。浏览器渲染时会逐字回退：全角字仍按
+/// 1 em，表情符号由系统表情字体出（比字号略宽），零宽字符不占位，其余按半角估。
+fn guess_em(c: char) -> f64 {
+    match c as u32 {
+        // 组合符号、变体选择符、零宽字符
+        0x0300..=0x036F
+        | 0x1AB0..=0x1AFF
+        | 0x1DC0..=0x1DFF
+        | 0x200B..=0x200F
+        | 0x20D0..=0x20F0
+        | 0xFE00..=0xFE0F
+        | 0xFE20..=0xFE2F => 0.0,
+        // 表情符号
+        0x1F000..=0x1FAFF => 1.25,
+        // 谚文字母、CJK 部首与标点、假名、汉字（含扩展区与兼容区）、彝文、全角形
+        0x1100..=0x115F
+        | 0x2E80..=0xA4CF
+        | 0xAC00..=0xD7A3
+        | 0xF900..=0xFAFF
+        | 0xFE10..=0xFE19
+        | 0xFE30..=0xFE6F
+        | 0xFF00..=0xFF60
+        | 0xFFE0..=0xFFE6
+        | 0x20000..=0x3FFFD
+        // 符号区（箭头、杂项符号、装饰符号）：字体里有的话多是 1 em 宽
+        | 0x2000..=0x2BFF => 1.0,
+        _ => 0.5,
     }
 }
 
@@ -188,19 +249,13 @@ fn parse_face(metrics: &LoadedFont) -> Option<ttf_parser::Face<'_>> {
     ttf_parser::Face::parse(&metrics.data, metrics.collection_index).ok()
 }
 
-/// 读取并解析一个字体文件，取度量所需的兜底步进。
+/// 读取一个字体文件；解析不了（损坏、不是字体）的跳过。
 fn load_font(indexed: &IndexedFont) -> Option<LoadedFont> {
     let data = std::fs::read(&indexed.path).ok()?;
-    let face = ttf_parser::Face::parse(&data, indexed.collection_index).ok()?;
-    let upem = face.units_per_em();
-    let fallback_advance = face
-        .glyph_index(' ')
-        .and_then(|glyph| face.glyph_hor_advance(glyph))
-        .unwrap_or(upem / 2);
+    ttf_parser::Face::parse(&data, indexed.collection_index).ok()?;
     Some(LoadedFont {
         data,
         collection_index: indexed.collection_index,
-        fallback_advance,
     })
 }
 
@@ -303,6 +358,31 @@ mod tests {
         // 模型默认字体（微软雅黑）在本机不存在 → 回退到带 CJK 的字体
         let width = measurer.measure(&font("Microsoft YaHei", 12.0), "流程图");
         assert!(width > 30.0, "三个全角 ≈ 36pt，实际 {width}");
+    }
+
+    #[test]
+    fn missing_glyphs_fall_back_to_a_font_that_has_them() {
+        if !macos() {
+            return;
+        }
+        let measurer = SystemFonts::new();
+        // Arial 没有汉字：浏览器逐字回退到中文字体、按 1 em 排；不能按空格宽度算
+        let cjk = measurer.measure(&font("Arial", 10.0), "流程");
+        assert!((cjk - 20.0).abs() < 2.0, "两个全角字 ≈ 20pt，实际 {cjk}");
+        // Arial 自己有的字母照旧按它自己的步进
+        let latin = measurer.measure(&font("Arial", 10.0), "ii");
+        assert!(latin > 0.0 && latin < cjk, "窄字母应比全角字窄：{latin}");
+        // 回退链里也没有的表情符号：按表情字体的宽度估（比字号略宽），不是空格宽
+        let emoji = measurer.measure(&font("Arial", 10.0), "😀");
+        assert!(
+            (10.0..=13.0).contains(&emoji),
+            "表情 ≈ 1.25 em，实际 {emoji}"
+        );
+        // 零宽连接符不占位
+        assert_eq!(measurer.measure(&font("Arial", 10.0), "\u{200D}"), 0.0);
+        assert_eq!(guess_em('\u{200D}'), 0.0);
+        assert_eq!(guess_em('流'), 1.0);
+        assert_eq!(guess_em('a'), 0.5);
     }
 
     #[test]

@@ -25,8 +25,9 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tower-http = { version = "0.6", features = ["fs"] }
 # 本地数据库：SQLite（bundled = 自带源码编译，不依赖系统库）。文档、页面与应用设置都存这里
 rusqlite = { version = "0.31", features = ["bundled"] }
-# 文本排版：读系统字体文件的度量（水平步进），不做栅格化
+# 文本排版：读系统字体文件的度量（水平步进），不做栅格化；按字素群切断行单元
 ttf-parser = "0.25"
+unicode-segmentation = "1.12"
 tauri-plugin-window-state = "2"
 tauri-plugin-log = "2"
 

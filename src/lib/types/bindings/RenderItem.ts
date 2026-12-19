@@ -63,6 +63,11 @@ begin_arrow: Arrowhead | null, end_arrow: Arrowhead | null,
  */
 text: Array<TextLine>, 
 /**
+ * 元素的原始文字（没排版前的内容，换行符只有用户敲的）。编辑框用它当初始内容——
+ * `text` 是排版后的视觉行，拿它拼回去会把折行写成真实换行。没有文字为 `None`。
+ */
+raw_text: string | null, 
+/**
  * 连接线两端的文档坐标 `[起点, 终点]`（钉在图形上时随图形变化）；其他元素为空。
  * 前端照着画端点手柄。
  */

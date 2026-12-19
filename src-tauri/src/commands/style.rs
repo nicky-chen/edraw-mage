@@ -11,10 +11,10 @@ use crate::engine::dto::{
     SceneDto, ShadowPatch, StyleCopyRequest, StyleRequest, TextCommitRequest, TextStylePatch,
     TextStyleRequest,
 };
-use crate::engine::model::{Element, Shadow, Stroke, TextProps, TextStyle};
+use crate::engine::model::{Element, Shadow, Stroke, TextElement, TextProps, TextStyle, VAlign};
 use crate::engine::ops;
 use crate::error::{AppError, AppResult};
-use crate::store::{EngineState, SharedState};
+use crate::store::{Editor, EngineState, SharedState};
 
 /// 对当前选择集改样式：形状吃填充与描边，连接线吃线条 / 箭头 / 线型，文本框不受影响。
 pub fn handle_element_style_set(state: &mut EngineState, req: StyleRequest) -> AppResult<SceneDto> {
@@ -245,30 +245,92 @@ fn copy_style(element: &Element, source: &Element) -> Element {
     element
 }
 
-/// 提交文字内容（双击编辑后）：图形 / 连接线没有文字时新建一份（沿用默认样式），
-/// 清空内容则删掉文字；文本框的文本永远在，只换内容。
+/// 提交文字内容（双击编辑后）。内容原样保存：编辑框里看到的空格、空行都算内容，
+/// 只有结尾那个「回车之后没接着输入」留下的换行不算（浏览器把它读成结尾的 `\n`）。
+///
+/// - 图形 / 连接线：没有文字时新建一份（沿用默认样式），清空则删掉文字；
+/// - 文本框：清空就是删掉它；高度跟着内容走——顶对齐往下长、底对齐往上长、居中的两边一起长。
 pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
-    {
-        let editor = editor_of_mut(state)?;
-        let page = active_page(editor)?.clone();
-        let element = page
+    let content = req.content.strip_suffix('\n').unwrap_or(&req.content);
+    let empty = content.trim().is_empty();
+    let find = |editor: &Editor| -> AppResult<Element> {
+        active_page(editor)?
             .elements
             .iter()
             .find(|element| element.base().id == req.id)
-            .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.id)))?;
-        let mut updated = element.clone();
-        let content = req.content.trim();
-        match &mut updated {
-            Element::Shape(shape) => set_text(&mut shape.text, content),
-            Element::Connector(connector) => set_text(&mut connector.text, content),
-            Element::Text(text) => text.text.content = content.to_string(),
+            .cloned()
+            .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.id)))
+    };
+    // 文本框按内容定高度：先量出新高度（只读），和内容一起提交
+    let fitted = {
+        let editor = state
+            .editor
+            .as_ref()
+            .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
+        match find(editor)? {
+            Element::Text(text) if !empty => {
+                let mut props = text.text.clone();
+                props.content = content.to_string();
+                Some(crate::engine::render::text_block_height(
+                    &state.fonts,
+                    &props,
+                    text.base.width,
+                ))
+            }
+            _ => None,
         }
-        let change = ops::update_elements(&page, &[updated])?;
+    };
+    {
+        let editor = editor_of_mut(state)?;
+        let page = active_page(editor)?.clone();
+        let element = find(editor)?;
+        let change = if empty {
+            match &element {
+                // 空的文本框没有意义：点进去没输入就退出，把它收走，选择集里也不再有它
+                Element::Text(_) => {
+                    editor.selection.retain(|id| *id != req.id);
+                    ops::delete_elements(&page, &[req.id.as_str()])?
+                }
+                _ => {
+                    let mut updated = element;
+                    match &mut updated {
+                        Element::Shape(shape) => set_text(&mut shape.text, ""),
+                        Element::Connector(connector) => set_text(&mut connector.text, ""),
+                        Element::Text(_) => unreachable!("文本框在上面已经删掉"),
+                    }
+                    ops::update_elements(&page, &[updated])?
+                }
+            }
+        } else {
+            let mut updated = element;
+            match &mut updated {
+                Element::Shape(shape) => set_text(&mut shape.text, content),
+                Element::Connector(connector) => set_text(&mut connector.text, content),
+                Element::Text(text) => {
+                    text.text.content = content.to_string();
+                    if let Some(height) = fitted {
+                        grow_to_height(text, height);
+                    }
+                }
+            }
+            ops::update_elements(&page, &[updated])?
+        };
         commit_change(editor, change, None)?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
+}
+
+/// 把文本框的高度改成 `height`：顶对齐时顶边不动，底对齐时底边不动，居中的中线不动。
+fn grow_to_height(text: &mut TextElement, height: f64) {
+    let grown = height - text.base.height;
+    text.base.height = height;
+    match text.text.style.v_align {
+        VAlign::Top => {}
+        VAlign::Middle => text.base.y -= grown / 2.0,
+        VAlign::Bottom => text.base.y -= grown,
+    }
 }
 
 fn set_text(text: &mut Option<TextProps>, content: &str) {
@@ -497,7 +559,9 @@ mod tests {
         let mut state = state_with_shape();
         let scene = commit_text(&mut state, "  开始  ");
         assert_eq!(scene.items[0].text.len(), 1);
-        assert_eq!(scene.items[0].text[0].content, "开始", "去掉首尾空白");
+        // 内容原样保存（行首的空格是用户敲的）；行尾空白不参与排版
+        assert_eq!(scene.items[0].text[0].content, "  开始");
+        assert_eq!(scene.items[0].raw_text.as_deref(), Some("  开始  "));
 
         // 改文字样式：加粗、左对齐
         let scene = handle_text_style_set(
@@ -548,13 +612,10 @@ mod tests {
         .expect("文本框");
         let scene = commit_text(&mut state, "你好\n世界");
         assert_eq!(scene.items[0].text.len(), 2);
-        // 文本框清空后元素还在（内容为空行），不会被删
-        let scene = commit_text(&mut state, "");
-        assert_eq!(scene.items.len(), 1);
-        assert!(scene.items[0]
-            .text
-            .iter()
-            .all(|line| line.content.is_empty()));
+        // 文本框清空 = 删掉它：点进去没输入就退出，不留一个空框
+        let scene = commit_text(&mut state, "   ");
+        assert!(scene.items.is_empty());
+        assert!(state.editor.as_ref().expect("编辑器").selection.is_empty());
 
         let err = handle_text_commit(
             &mut state,
@@ -566,6 +627,137 @@ mod tests {
         )
         .expect_err("不存在的元素");
         assert_eq!(err.code(), "not_found");
+    }
+
+    /// 插一个文本框（200×40，在 (100, 100)），返回它的 id。
+    fn insert_text_box(state: &mut EngineState) -> String {
+        crate::commands::edit::handle_text_insert(
+            state,
+            TextInsertRequest {
+                x: 100.0,
+                y: 100.0,
+                width: 200.0,
+                height: 40.0,
+                zoom: 1.0,
+            },
+        )
+        .expect("文本框");
+        state.editor.as_ref().expect("编辑器").doc.pages[0].elements[0]
+            .base()
+            .id
+            .clone()
+    }
+
+    fn commit_id(state: &mut EngineState, id: &str, content: &str) -> SceneDto {
+        handle_text_commit(
+            state,
+            TextCommitRequest {
+                id: id.to_string(),
+                content: content.to_string(),
+                zoom: 1.0,
+            },
+        )
+        .expect("提交文字")
+    }
+
+    #[test]
+    fn text_commit_without_edits_leaves_the_content_intact() {
+        // 双击进入编辑、什么都没改就退出：内容一个字都不能变。编辑框拿的是原始文字，
+        // 折行只是排版结果，不能被写成真实换行
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let id = insert_text_box(&mut state);
+        let original = "这是一个放在矩形里的比较长的句子用来测试折行";
+        let scene = commit_id(&mut state, &id, original);
+        let item = &scene.items[0];
+        assert!(item.text.len() > 1, "装不下要折行：{:?}", item.text);
+        let lines = item.text.len();
+        // 模拟编辑框「不改直接退出」：把它显示的原始文字再提交一遍（结尾带回车留下的换行）
+        let again = commit_id(
+            &mut state,
+            &id,
+            &format!("{}\n", item.raw_text.clone().unwrap()),
+        );
+        let item = &again.items[0];
+        assert_eq!(item.raw_text.as_deref(), Some(original));
+        assert_eq!(item.text.len(), lines);
+        // 折出来的行拼起来（去掉折行）就是原文：没有多出换行
+        assert_eq!(
+            item.text
+                .iter()
+                .map(|line| line.content.as_str())
+                .collect::<String>(),
+            original
+        );
+    }
+
+    #[test]
+    fn text_box_height_follows_its_content() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let id = insert_text_box(&mut state);
+        // 三行（默认 10pt：行高 12）装进 40pt 高的框：撑到 3×12 + 上下内边距 8
+        let scene = commit_id(&mut state, &id, "a\nb\nc");
+        let item = &scene.items[0];
+        assert!((item.height - 44.0).abs() < 1e-9, "高度 {}", item.height);
+        // 默认垂直居中：中线不动，两边一起长
+        assert!((item.y - 98.0).abs() < 1e-9, "顶边 {}", item.y);
+        // 删到一行：缩回去
+        let scene = commit_id(&mut state, &id, "a");
+        let item = &scene.items[0];
+        assert!((item.height - 20.0).abs() < 1e-9, "高度 {}", item.height);
+        assert!((item.y + item.height / 2.0 - 120.0).abs() < 1e-9);
+        // 顶对齐：顶边不动
+        crate::commands::style::handle_text_style_set(
+            &mut state,
+            TextStyleRequest {
+                style: TextStylePatch {
+                    v_align: Some(VAlign::Top),
+                    ..empty_patch()
+                },
+                zoom: 1.0,
+            },
+        )
+        .expect("文字样式");
+        let scene = commit_id(&mut state, &id, "a\nb\nc");
+        let item = &scene.items[0];
+        // 顶边是上一步缩回一行时的位置：顶对齐后它不再动
+        assert!((item.y - 110.0).abs() < 1e-9, "顶边 {}", item.y);
+        assert!((item.height - 44.0).abs() < 1e-9, "高度 {}", item.height);
+        // 底对齐：底边不动
+        crate::commands::style::handle_text_style_set(
+            &mut state,
+            TextStyleRequest {
+                style: TextStylePatch {
+                    v_align: Some(VAlign::Bottom),
+                    ..empty_patch()
+                },
+                zoom: 1.0,
+            },
+        )
+        .expect("文字样式");
+        let before = scene.items[0].y + scene.items[0].height;
+        let scene = commit_id(&mut state, &id, "a\nb");
+        let item = &scene.items[0];
+        assert!((item.y + item.height - before).abs() < 1e-9);
+        assert!((item.height - 32.0).abs() < 1e-9);
+    }
+
+    fn empty_patch() -> TextStylePatch {
+        TextStylePatch {
+            font_family: None,
+            font_size: None,
+            color: None,
+            bold: None,
+            italic: None,
+            underline: None,
+            align: None,
+            v_align: None,
+            line_height: None,
+            list: None,
+            script: None,
+            highlight: None,
+        }
     }
 
     #[test]
