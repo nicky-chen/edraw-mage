@@ -5,6 +5,7 @@ import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
+import type { StencilImportReport } from "@/lib/types/bindings/StencilImportReport";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
@@ -90,6 +91,11 @@ export interface EditorActions {
   symbols: SymbolGroup[];
   /** 插入一个符号（目录里的标识：内置形状名，或 `包/符号`）：放到可视区正中的空位上（引擎负责级联错开）。 */
   insertSymbol: (id: string) => void;
+  /**
+   * 导入一个符号包（文件的 JSON 文本）：引擎校验、存进符号包目录、登进符号库，面板与「形状」菜单
+   * 随即有它。成功返回导入结果；包有问题时抛出，消息可直接展示。
+   */
+  importSymbolPack: (json: string) => Promise<StencilImportReport>;
   /** 符号库面板里显示的分类（标识）。 */
   libraryCategories: string[];
   setLibraryCategories: (categories: string[]) => void;
@@ -142,6 +148,7 @@ const EMPTY_ACTIONS: EditorActions = {
   applyTheme: noop,
   symbols: [],
   insertSymbol: noop,
+  importSymbolPack: () => Promise.reject(new Error("没有打开的编辑器")),
   libraryCategories: [],
   setLibraryCategories: noop,
   fonts: [],

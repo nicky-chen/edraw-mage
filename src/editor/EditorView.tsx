@@ -291,6 +291,15 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     },
     [symbols],
   );
+  /** 导入符号包：成功后把它加进面板（之前在目录对话框里移出去过的也重新加进来）。 */
+  const importSymbolPack = useCallback(
+    async (json: string) => {
+      const report = await session.importStencilPack(json);
+      changeLibraryCategories([...new Set([...libraryCategories, `pack/${report.id}`])]);
+      return report;
+    },
+    [session, libraryCategories, changeLibraryCategories],
+  );
 
   // 首次拿到视口尺寸时按整页适配；用户之后调整缩放不再被覆盖。
   const fitted = useRef(false);
@@ -389,6 +398,7 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     fitWidth,
     symbols,
     insertSymbol,
+    importSymbolPack,
     libraryCategories,
     setLibraryCategories: changeLibraryCategories,
     formatBrush,

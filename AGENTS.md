@@ -34,7 +34,7 @@ src-tauri/src/
   commands/   Tauri 命令（薄封装）：doc.rs（文档 / 场景 / 撤销重做 / 草稿恢复 / 页面预览）、edit.rs（选中 /
               删除 / 手势 / 文字插入 / 胶点）、arrange.rs（全选 / 排列 / 替换形状 / 剪贴板 / 页面（自动扩展、
               适应到绘图）/ 连接线插入）、style.rs（样式 / 文字样式（含上标下标、高光）/ 文字提交 / 格式刷）、
-              theme.rs（主题目录 / 套用 / 字体）、symbols.rs（符号目录），
+              theme.rs（主题目录 / 套用 / 字体）、symbols.rs（符号目录 / 导入符号包），
               mod.rs（命令名清单与共用辅助），现有 app_info
   ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
   lib.rs      装配层：开库、装载符号包、托管引擎状态、注册命令、解析启动参数（--webui / --stencils / --check-stencils）
@@ -87,8 +87,9 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
   - 输入是 drawio 发布包里的 `js/stencils.min.js`：一个自解压档案（base64 → 原始 deflate → 差分编码的 XML 树），不是明文 XML；解码逻辑在 `scripts/lib/stencil-pack.mjs`。路径一律走参数，不写死。
   - 转换只取几何：轮廓、细节线、默认尺寸、是否等比。文字、图片、颜色不取——配色由本产品的主题决定。带倾角的圆弧在转换时展平成折线，所以包里的圆弧都不带倾角，宽高分别缩放不会歪。
   - `--check-stencils` 用引擎自己的装载器（`engine/stencil.rs`）校验格式版本、标识唯一、默认尺寸与路径合法性，并把每个符号按默认尺寸展开一遍。转换脚本改了格式就同步改装载器与 `SCHEMA_VERSION`。
-- 转换产物沿用 drawio 的许可：Apache-2.0，且不得用于 Atlassian 生态——这条说明随包写进 `source.license` / `source.notice`，分发时不要删。产物默认放 `design/stencils/`，不随仓库提交；哪些包随产品分发、面向用户的「导入符号」入口，另行决定。
+- 转换产物沿用 drawio 的许可：Apache-2.0，且不得用于 Atlassian 生态——这条说明随包写进 `source.license` / `source.notice`，分发时不要删。产物默认放 `design/stencils/`，不随仓库提交；哪些包随产品分发，另行决定。
 - 运行时装载已接通（见「架构边界」的「符号包在运行时装载」）：桌面端启动时读应用数据目录下的 `stencils/*.json`，目录不存在就什么都不装；联调桥 `pnpm dev:webui` 默认带 `--stencils design/stencils`。符号库面板按「加入了的分类」显示，目录里新出现的包默认加入（面板记的是「加入了的」和「见过的」两份列表，只有用户移出去的才一直藏着）。文档里引用了没装载的符号时，图形照内置替身画、内容不丢。
+- 导入符号包（`stencil_import`，入参 `StencilImportRequest { json }`）：面板的「导入符号」选一个符号包文件，内容原样交给引擎——校验 → 存进 `EngineState.stencils_dir`（文件名是包标识 `<id>.json`，先写临时文件再改名，写一半失败不会留下坏包）→ 登进全局库；同标识的包替换。先落盘再登记，任何一步失败都不留痕迹，原因随 `invalid_input` / `io` 回给界面。没配目录（联调桥不带 `--stencils`）时只在本次运行有效，返回 `persisted: false`。它只认本产品的符号包 JSON，不认其他软件的格式。
 
 ## 浏览器联调桥
 
@@ -145,11 +146,11 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - 跨会话经验（偏好/约定）优先 memory_recall/memory_store（gromang 全局记忆）
 
 ### 本项目已沉淀记忆（最近 5 条，全量用 memory_recall 带 project 查）
+- edraw-mage 直角连接线避障（`routing::route_around_boxes`，只在没有用户拐点时启用）：两端所在元素的外接框照绕（出线方向与另一端相反时不再穿过自己的图形），途中障碍取其他图形 / 文字的呈现外接框、包含…
+- edraw-mage 视口平移与页面长大的约定：平移是前端状态（CanvasStage 的 pan），页面在视口里居中、页外四周各留 PAN_OVERSCROLL 可滚，`pagePlacement` 算原点、`zoomedPan` 以指针…
+- edraw-mage 在真实浏览器里冒烟的工具经验（内置浏览器 + node_repl）：每次 js 调用都是新内核，先 bootstrap 再按 id `tabs.get`；内置浏览器不支持系统文件选择框，选文件用 DataTransfe…
+- edraw-mage 的符号几何只有一个入口 `Geometry`（内置 ShapeKind 或符号包符号）：轮廓 / 细节线 / 文字区 / 命中 / 连接点一律经 `Geometry::of(&ShapeElement)`，不要按 Sh…
 - edraw-mage 里 `pnpm build` 是 tauri 桌面打包（很慢并产出 dmg），只重建前端用 `pnpm exec vite build`；联调桥按请求读 dist，前端改完不必重启，改了 Rust 才需要重启 `pnp…
-- edraw-mage 引擎约定：非手势的文档修改一律经 commands::commit_change，撤销/重做/页面操作先调 abandon_gesture——放弃悬着的手势，防止迟到的 gesture_end 用开拖时的旧快照覆盖其间…
-- edraw-mage 引擎的文本度量用 ttf-parser 0.25 直接读系统字体文件（本机缓存已有，能离线编译）：扫描 /System/Library/Fonts 等目录按 family 匹配，回退链微软雅黑→苹方→Hiragino→…
-- edraw-mage 持久化统一走本地 SQLite（用户要求与 gromang 一致）：rusqlite 0.31 bundled，模块在 src-tauri/src/database/（mod.rs 开连接、schema.rs 表结构与…
-- edraw-mage 的 i18n 对齐 gromang：三语 zh（基准，src/i18n/locales/zh.json 为单一真源）/ en / zh-TW，pnpm i18n:sync 按基准补结构并写 [待翻译] 占位，五道门禁（…
 
 （受管块：gromang 自动维护，手改会被覆盖）
 <!-- gromang:project-memory:end -->

@@ -190,6 +190,9 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups } = vi.hoisted(() =>
       applyTheme: vi.fn(scene),
       themeCatalog: vi.fn<() => Promise<ThemeSummary[]>>(() => Promise.resolve([])),
       symbolCatalog: vi.fn<() => Promise<SymbolGroup[]>>(() => Promise.resolve(symbolGroups)),
+      stencilImport: vi.fn<(req: StencilImportRequest) => Promise<StencilImportReport>>(() =>
+        Promise.reject(new Error("这条用例没有配置导入替身")),
+      ),
       fontFamilies: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
     },
   };
@@ -211,6 +214,8 @@ import type { restoreDocument as RestoreDocument } from "@/lib/ipc";
 import type { insertShape as InsertShape } from "@/lib/ipc";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
+import type { StencilImportReport } from "@/lib/types/bindings/StencilImportReport";
+import type { StencilImportRequest } from "@/lib/types/bindings/StencilImportRequest";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import { PAGE, PAN_OVERSCROLL, fitZoom } from "./editor/layout";
@@ -401,6 +406,8 @@ describe("编辑会话接线", () => {
   beforeEach(async () => {
     await changeLanguage("zh");
     window.localStorage.setItem("language", "zh");
+    // 符号库面板显示哪些分类是记在本地的：每条用例都从「没记过」开始，不互相串
+    window.localStorage.removeItem("library.categories");
     for (const fn of Object.values(mocks)) fn.mockReset();
     mocks.getAppInfo.mockImplementation(() =>
       Promise.resolve({ version: "0.1.0", os: "macos", arch: "aarch64" }),
@@ -1006,6 +1013,80 @@ describe("编辑会话接线", () => {
     const pane = await screen.findByRole("complementary", { name: "符号" });
     await within(pane).findByRole("button", { name: "矩形" });
     expect(within(pane).queryByText("流程图")).not.toBeInTheDocument();
+  });
+
+  it("导入符号：选一个符号包文件后交给引擎，装进来的包立刻进面板并记下", async () => {
+    const imported: SymbolGroup = {
+      category: "pack/imported",
+      name: "导入的包",
+      symbols: [
+        {
+          id: "imported/box",
+          name: "方框",
+          width: 80,
+          height: 60,
+          path: "M0 0 H80 V60 H0 Z",
+          details: "",
+          filled: true,
+        },
+      ],
+    };
+    mocks.stencilImport.mockImplementation(async () => {
+      // 导入成功后符号目录里多了这一组
+      mocks.symbolCatalog.mockImplementation(() => Promise.resolve([...symbolGroups, imported]));
+      return { id: "imported", name: "导入的包", stencils: 1, persisted: true };
+    });
+
+    const { container } = await openEditor();
+    const pane = () => screen.getByRole("complementary", { name: "符号" });
+    await within(pane()).findByRole("button", { name: "矩形" });
+    expect(within(pane()).queryByText("导入的包")).not.toBeInTheDocument();
+
+    // 标题行与「我的库」里的两个「导入符号」都是打开文件选择框
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("符号库面板应有选文件的输入框");
+    const openPicker = vi.spyOn(input, "click").mockImplementation(() => undefined);
+    const importButtons = within(pane()).getAllByRole("button", { name: "导入符号" });
+    expect(importButtons).toHaveLength(2);
+    for (const button of importButtons) fireEvent.click(button);
+    expect(openPicker).toHaveBeenCalledTimes(2);
+
+    // 选了一个文件：内容原样交给引擎
+    const file = new File(['{"schema":1}'], "pack.json", { type: "application/json" });
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(await within(pane()).findByText("导入的包")).toBeInTheDocument();
+    expect(within(pane()).getByRole("button", { name: "方框" })).toBeInTheDocument();
+    expect(mocks.stencilImport).toHaveBeenCalledWith({ json: '{"schema":1}' });
+    expect(within(pane()).getByRole("status")).toHaveTextContent("已导入「导入的包」：1 个符号");
+    // 记成加入了的分类：下次打开还在
+    expect(JSON.parse(window.localStorage.getItem("library.categories") ?? "null")).toMatchObject({
+      added: ["basic", "flowchart", "pack/imported"],
+    });
+  });
+
+  it("导入符号：包有问题时报出原因，面板不变；取消选择什么都不做", async () => {
+    mocks.stencilImport.mockRejectedValue(new Error("无效输入: 符号包不是合法的 JSON 或结构不对"));
+    const { container } = await openEditor();
+    const pane = screen.getByRole("complementary", { name: "符号" });
+    await within(pane).findByRole("button", { name: "矩形" });
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("符号库面板应有选文件的输入框");
+
+    // 选了文件又取消：浏览器回传空列表
+    fireEvent.change(input, { target: { files: [] } });
+    expect(mocks.stencilImport).not.toHaveBeenCalled();
+
+    fireEvent.change(input, {
+      target: { files: [new File(["not json"], "bad.json", { type: "application/json" })] },
+    });
+    expect(await within(pane).findByRole("alert")).toHaveTextContent(
+      "符号包导入失败：无效输入: 符号包不是合法的 JSON 或结构不对",
+    );
+    expect(within(pane).getByRole("button", { name: "矩形" })).toBeInTheDocument();
+    expect(within(pane).queryByText("导入的包")).not.toBeInTheDocument();
+    // 失败的提示留着，可以手动关掉
+    fireEvent.click(within(pane).getByRole("button", { name: "关闭" }));
+    expect(within(pane).queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("功能区「形状」下拉插入所选符号；「替换形状」换掉当前图形", async () => {

@@ -265,7 +265,10 @@
       "flowchart": "流程圖",
       "callout": "標註",
       "frame": "標題欄與容器"
-    }
+    },
+    "importDone": "已匯入「{{name}}」：{{count}} 個符號",
+    "importFailed": "符號包匯入失敗：{{reason}}",
+    "importRunOnly": "（未設定符號包目錄，只在本次執行有效）"
   },
   "panel": {
     "collapse": "收合面板",

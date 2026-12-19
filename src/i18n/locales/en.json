@@ -265,7 +265,10 @@
       "flowchart": "Flowchart",
       "callout": "Callouts",
       "frame": "Frames"
-    }
+    },
+    "importDone": "Imported “{{name}}”: {{count}} symbols",
+    "importFailed": "Couldn’t import the symbol pack: {{reason}}",
+    "importRunOnly": "(no symbol pack folder is set, so it only lasts for this session)"
   },
   "panel": {
     "collapse": "Collapse panel",

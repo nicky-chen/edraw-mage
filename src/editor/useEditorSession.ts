@@ -39,6 +39,7 @@ import {
   setElementStyle,
   setSelection,
   setTextStyleOf,
+  stencilImport,
   symbolCatalog,
   themeCatalog,
   undoScene,
@@ -162,6 +163,15 @@ export function useEditorSession() {
   );
   /** 某个元素的胶点（「极速连接」：悬浮到图形上就能拉线）。失败时当作没有胶点。 */
   const glueOf = useCallback((id: string) => gluePointsOf({ id }).catch(() => []), []);
+  /**
+   * 导入符号包（文件的 JSON 文本）。成功后重取符号目录，符号库面板与「形状」菜单随即有它；
+   * 失败原样抛出（消息可直接展示），由调用方处理。
+   */
+  const importStencilPack = useCallback(async (json: string) => {
+    const report = await stencilImport({ json });
+    setSymbols(await symbolCatalog());
+    return report;
+  }, []);
   /** 悬浮「+」快速添加：在来源图形的某个胶点外侧放一个相连的新图形。 */
   const quickAdd = useCallback(
     (source: string, port: number, shape: ShapeKind, zoom: number) =>
@@ -290,6 +300,7 @@ export function useEditorSession() {
     insertConnector,
     quickAdd,
     glueOf,
+    importStencilPack,
     page,
     copyStyle,
     themes,

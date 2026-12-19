@@ -21,6 +21,7 @@ pub fn symbol_catalog() -> AppResult<Vec<SymbolGroup>> {
 
 /// 导入一个符号包：按引擎的定义校验 → 存进符号包目录（配了的话）→ 登进全局库。
 /// 同一标识的包装过就替换。先落盘再登记：写不进去就什么都不改。
+/// 落盘先写临时文件再改名：写一半失败不会留下一个坏包顶掉同标识的好包。
 pub fn handle_stencil_import(
     state: &mut EngineState,
     req: StencilImportRequest,
@@ -32,8 +33,14 @@ pub fn handle_stencil_import(
         std::fs::create_dir_all(dir)
             .map_err(|error| AppError::Io(format!("符号包目录建不出来：{error}")))?;
         let path = dir.join(format!("{}.json", pack.source.id));
+        let staging = dir.join(format!("{}.json.tmp", pack.source.id));
         let json = serde_json::to_string_pretty(&pack)?;
-        std::fs::write(&path, json).map_err(|error| AppError::Io(format!("{path:?}：{error}")))?;
+        std::fs::write(&staging, json)
+            .map_err(|error| AppError::Io(format!("{}：{error}", staging.display())))?;
+        if let Err(error) = std::fs::rename(&staging, &path) {
+            std::fs::remove_file(&staging).ok();
+            return Err(AppError::Io(format!("{}：{error}", path.display())));
+        }
         persisted = true;
     }
     let stencils = crate::engine::stencil::register(pack.clone())
@@ -238,10 +245,19 @@ mod tests {
         }
     }
 
-    fn pack_json(id: &str) -> String {
+    const BOX_STENCIL: &str = r#"{"id":"box","name":"方框","width":80.0,"height":60.0,"aspect":"variable","outline":"M0 0 H1 V1 H0 Z","details":"","filled":true}"#;
+    const DOT_STENCIL: &str = r#"{"id":"dot","name":"点","width":10.0,"height":10.0,"aspect":"fixed","outline":"M0 0 H1 V1 H0 Z","details":"","filled":true}"#;
+
+    /** 一个合法的符号包 JSON：来源标识是 `id`，里面放 `stencils` 这几个符号。 */
+    fn pack_json(id: &str, stencils: &[&str]) -> String {
         format!(
-            r#"{{"schema":1,"source":{{"id":"{id}","name":"导入的包","license":"","notice":""}},"stencils":[{{"id":"box","name":"方框","width":80.0,"height":60.0,"aspect":"variable","outline":"M0 0 H1 V1 H0 Z","details":"","filled":true}}]}}"#
+            r#"{{"schema":1,"source":{{"id":"{id}","name":"导入的包","license":"","notice":""}},"stencils":[{}]}}"#,
+            stencils.join(",")
         )
+    }
+
+    fn one_pack(id: &str) -> String {
+        pack_json(id, &[BOX_STENCIL])
     }
 
     #[test]
@@ -253,7 +269,7 @@ mod tests {
         let report = handle_stencil_import(
             &mut state,
             StencilImportRequest {
-                json: pack_json("stored_pack"),
+                json: one_pack("stored_pack"),
             },
         )
         .expect("导入");
@@ -287,7 +303,7 @@ mod tests {
         let report = handle_stencil_import(
             &mut state,
             StencilImportRequest {
-                json: pack_json("run_only"),
+                json: one_pack("run_only"),
             },
         )
         .expect("导入");
@@ -302,14 +318,12 @@ mod tests {
         handle_stencil_import(
             &mut state,
             StencilImportRequest {
-                json: pack_json("twice"),
+                json: one_pack("twice"),
             },
         )
         .expect("第一次导入");
-        let twice = pack_json("twice").replace(
-            r#""id":"box""#,
-            r#""id":"box"},{"id":"dot","name":"点","width":10.0,"height":10.0,"aspect":"fixed","outline":"M0 0 H1 V1 H0 Z","details":"","filled":true}"#,
-        );
+        // 同一标识再导一次（这次两个符号）：替换前一份
+        let twice = pack_json("twice", &[BOX_STENCIL, DOT_STENCIL]);
         let report = handle_stencil_import(&mut state, StencilImportRequest { json: twice })
             .expect("第二次导入");
         assert_eq!(report.stencils, 2);
@@ -336,11 +350,16 @@ mod tests {
         let broken = [
             "不是 JSON".to_string(),
             // 格式版本不对
-            pack_json("bad_schema").replace(r#""schema":1"#, r#""schema":99"#),
+            pack_json("bad_schema", &[BOX_STENCIL]).replace(r#""schema":1"#, r#""schema":99"#),
             // 来源标识不合法
-            pack_json("Bad-Id"),
+            one_pack("Bad-Id"),
             // 没有轮廓
-            pack_json("no_outline").replace("M0 0 H1 V1 H0 Z", ""),
+            pack_json(
+                "no_outline",
+                &[
+                    r#"{"id":"box","name":"方框","width":80.0,"height":60.0,"aspect":"variable","outline":"","details":"","filled":true}"#,
+                ],
+            ),
         ];
         for json in broken {
             let error = handle_stencil_import(&mut state, StencilImportRequest { json })
@@ -354,5 +373,28 @@ mod tests {
                 "拒收的包不该登记：{id}"
             );
         }
+    }
+
+    #[test]
+    fn a_pack_that_cannot_be_saved_is_not_registered_either() {
+        // 符号包目录建不出来：它的上级是个文件
+        let dir = TempDir::new("unwritable");
+        std::fs::create_dir_all(dir.path()).expect("临时目录");
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, b"not a directory").expect("造一个挡路的文件");
+        let mut state =
+            crate::store::EngineState::in_memory().with_stencils_dir(blocker.join("stencils"));
+        let error = handle_stencil_import(
+            &mut state,
+            StencilImportRequest {
+                json: one_pack("unsaved"),
+            },
+        )
+        .expect_err("存不进去应报错");
+        assert_eq!(error.code(), "io", "{error}");
+        assert!(
+            crate::engine::stencil::lookup("unsaved/box").is_none(),
+            "存不进去就不登记"
+        );
     }
 }

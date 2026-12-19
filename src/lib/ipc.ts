@@ -29,6 +29,8 @@ import type { SceneRequest } from "@/lib/types/bindings/SceneRequest";
 import type { SelectionSetRequest } from "@/lib/types/bindings/SelectionSetRequest";
 import type { StyleCopyRequest } from "@/lib/types/bindings/StyleCopyRequest";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
+import type { StencilImportReport } from "@/lib/types/bindings/StencilImportReport";
+import type { StencilImportRequest } from "@/lib/types/bindings/StencilImportRequest";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { ThemeRequest } from "@/lib/types/bindings/ThemeRequest";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
@@ -230,9 +232,14 @@ export function gluePointsOf(req: ElementIdRequest): Promise<Point[]> {
   return call<Point[]>("glue_points_get", { req });
 }
 
-/** 内置符号目录（按分类分组，带缩略图路径）。 */
+/** 符号目录（按分类分组，带缩略图路径）：内置符号在前，已装载的符号包各一组排在后面。 */
 export function symbolCatalog(): Promise<SymbolGroup[]> {
   return call<SymbolGroup[]>("symbol_catalog");
+}
+
+/** 导入一个符号包（文件的 JSON 文本）：引擎校验、存进符号包目录、登进符号库；同标识的包替换。 */
+export function stencilImport(req: StencilImportRequest): Promise<StencilImportReport> {
+  return call<StencilImportReport>("stencil_import", { req });
 }
 
 /** 草稿恢复：读回最近自动保存的文档；没有草稿返回 null。 */

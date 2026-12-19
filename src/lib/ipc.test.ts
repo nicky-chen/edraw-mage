@@ -28,6 +28,7 @@ import {
   selectAllElements,
   setElementStyle,
   setTextStyleOf,
+  stencilImport,
   symbolCatalog,
   themeCatalog,
 } from "@/lib/ipc";
@@ -142,7 +143,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await expect(getAppInfo()).rejects.toMatchObject({ code: "unknown", message: "boom" });
   });
 
-  it("排列 / 剪贴板 / 样式 / 文字 / 页面 / 草稿恢复：命令名与入参名同 Rust 侧一一对应", async () => {
+  it("排列 / 剪贴板 / 样式 / 文字 / 页面 / 符号 / 草稿恢复：命令名与入参名同 Rust 侧一一对应", async () => {
     invokeMock.mockResolvedValue(null);
     const zoom = 1;
     const stroke = { color: "#191919", width: 2, dash: null };
@@ -194,6 +195,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await fontFamilies();
     await symbolCatalog();
     await pagesRender();
+    await stencilImport({ json: '{"schema":1}' });
     const restored = await restoreDocument();
 
     expect(restored).toBeNull();
@@ -220,6 +222,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["font_families", undefined],
       ["symbol_catalog", undefined],
       ["pages_render", undefined],
+      ["stencil_import", { req: { json: '{"schema":1}' } }],
       ["doc_restore", undefined],
     ]);
   });
