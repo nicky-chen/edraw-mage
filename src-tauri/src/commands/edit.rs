@@ -23,7 +23,9 @@ use crate::engine::geom::hit::{
     hit_polyline, hit_rect, hit_shape, pick_tolerance, selection_contains, selection_touches,
 };
 use crate::engine::geom::resize::{resize_element, resize_group};
-use crate::engine::geom::{element_bounds, rad_to_deg, union_bounds, Bounds, Point};
+use crate::engine::geom::{
+    cascade_offset, element_bounds, rad_to_deg, union_bounds, Bounds, Point,
+};
 use crate::engine::model::{
     ConnectorElement, ConnectorKind, Element, ElementBase, Endpoint, FillKind, LineStyle, Page,
     PortRef, ShapeElement, ShapeKind, TextElement, TextProps,
@@ -47,7 +49,13 @@ const CONNECTOR_HIT_SAMPLES: usize = 12;
 const CONNECT_SNAP_SCREEN: f64 = 10.0;
 /// 新拉的连接线短于这个长度（pt）视为误操作，抬手即丢弃。
 const MIN_CONNECTOR_LENGTH: f64 = 4.0;
+/// 级联偏移：落点与已有元素挨着时在周围找空位的网格步长（pt）、最多往外找的圈数、与已有元素留的间距。
+const CASCADE_STEP: f64 = 20.0;
+const CASCADE_RINGS: usize = 60;
+const CASCADE_GAP: f64 = 8.0;
 
+/// 插入图形。落点与页面上已有元素挨着就自动挪到附近的空位（级联偏移）：从符号库连续点同一个符号，
+/// 新图形在落点周围一格一格排开，不会摞在一起。请求里带了可视区（`within`）就只在可视区里找空位。
 pub fn handle_element_insert(
     state: &mut EngineState,
     req: InsertShapeRequest,
@@ -55,8 +63,26 @@ pub fn handle_element_insert(
     let zoom = req.zoom;
     {
         let editor = editor_of_mut(state)?;
+        let page = active_page(editor)?;
+        let obstacles: Vec<Bounds> = page
+            .elements
+            .iter()
+            .map(|element| element_bounds(&render::presented_base(page, element)))
+            .collect();
+        let offset = cascade_offset(
+            Bounds::from_rect(req.x, req.y, req.width, req.height),
+            &obstacles,
+            CASCADE_STEP,
+            CASCADE_GAP,
+            CASCADE_RINGS,
+            req.within,
+        );
         let element = Element::Shape(ShapeElement::new(
-            req.x, req.y, req.width, req.height, req.shape,
+            req.x + offset.x,
+            req.y + offset.y,
+            req.width,
+            req.height,
+            req.shape,
         ));
         let id = element.base().id.clone();
         let change = ops::insert_elements(active_page(editor)?, &[element]);
@@ -884,6 +910,7 @@ mod tests {
                 width: 100.0,
                 height: 50.0,
                 zoom: 1.0,
+                within: None,
             },
         )
         .expect("插入")
@@ -929,23 +956,120 @@ mod tests {
     }
 
     #[test]
-    fn pick_takes_the_topmost_element() {
+    fn inserting_on_top_of_existing_elements_cascades_to_a_free_spot() {
         let mut state = EngineState::in_memory();
         handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
-        // 两个重叠矩形：下面的 (0,0,100,100)、上面的 (20,20,100,100)
-        for (x, y) in [(0.0, 0.0), (20.0, 20.0)] {
-            handle_element_insert(
-                &mut state,
+        let insert_at = |state: &mut EngineState, x: f64, y: f64| {
+            let scene = handle_element_insert(
+                state,
                 InsertShapeRequest {
-                    shape: crate::engine::model::ShapeKind::Rectangle,
+                    shape: ShapeKind::Rectangle,
                     x,
                     y,
                     width: 100.0,
-                    height: 100.0,
+                    height: 50.0,
                     zoom: 1.0,
+                    within: None,
                 },
             )
             .expect("插入");
+            let selected = scene.selection.expect("插入后选中").ids[0].clone();
+            scene
+                .items
+                .iter()
+                .find(|item| item.id == selected)
+                .cloned()
+                .expect("渲染项")
+        };
+        // 同一个落点连着插三个：后面两个挪到附近最近的空位（先下、再上），彼此之间留着空隙
+        let first = insert_at(&mut state, 200.0, 200.0);
+        let second = insert_at(&mut state, 200.0, 200.0);
+        let third = insert_at(&mut state, 200.0, 200.0);
+        assert_eq!((first.x, first.y), (200.0, 200.0));
+        assert_eq!((second.x, second.y), (200.0, 260.0));
+        assert_eq!((third.x, third.y), (200.0, 140.0));
+        // 落点离已有元素足够远：原样放下
+        let apart = insert_at(&mut state, 500.0, 200.0);
+        assert_eq!((apart.x, apart.y), (500.0, 200.0));
+        // 只差一点点也算挨着（要留 8pt 间距）：往下挪一格就够
+        let near = insert_at(&mut state, 500.0, 300.0 - 50.0 + 4.0);
+        assert_eq!((near.x, near.y), (500.0, 274.0));
+    }
+
+    #[test]
+    fn inserting_keeps_new_shapes_inside_the_visible_area() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        // 可视区 340×170：100×50 的图形正好排得下 3×3
+        let view = Bounds::from_rect(0.0, 0.0, 340.0, 170.0);
+        let mut placed = Vec::new();
+        for _ in 0..10 {
+            let scene = handle_element_insert(
+                &mut state,
+                InsertShapeRequest {
+                    shape: ShapeKind::Rectangle,
+                    x: 120.0,
+                    y: 60.0,
+                    width: 100.0,
+                    height: 50.0,
+                    zoom: 1.0,
+                    within: Some(view),
+                },
+            )
+            .expect("插入");
+            let selected = scene.selection.expect("插入后选中").ids[0].clone();
+            let item = scene
+                .items
+                .iter()
+                .find(|item| item.id == selected)
+                .cloned()
+                .expect("渲染项");
+            assert!(
+                view.contains(Bounds::from_rect(item.x, item.y, item.width, item.height)),
+                "新图形 {item:?} 跑出了可视区"
+            );
+            placed.push((item.x, item.y));
+        }
+        // 原位、下、上、右、左，再四个角；可视区塞满之后摞回原位
+        assert_eq!(
+            placed,
+            vec![
+                (120.0, 60.0),
+                (120.0, 120.0),
+                (120.0, 0.0),
+                (240.0, 60.0),
+                (0.0, 60.0),
+                (240.0, 120.0),
+                (240.0, 0.0),
+                (0.0, 120.0),
+                (0.0, 0.0),
+                (120.0, 60.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn pick_takes_the_topmost_element() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        // 两个重叠矩形：下面的 (0,0,100,100)、上面的 (20,20,100,100)。
+        // 直接放进页面——插入命令会自动把重叠的落点挪开（见 cascade 测试）
+        let stacked: Vec<Element> = [(0.0, 0.0), (20.0, 20.0)]
+            .into_iter()
+            .map(|(x, y)| {
+                Element::Shape(ShapeElement::new(
+                    x,
+                    y,
+                    100.0,
+                    100.0,
+                    crate::engine::model::ShapeKind::Rectangle,
+                ))
+            })
+            .collect();
+        {
+            let editor = editor_of_mut(&mut state).expect("编辑器");
+            let change = ops::insert_elements(active_page(editor).expect("页面"), &stacked);
+            commit_change(editor, change, None).expect("叠放");
         }
         let top_id = state.editor.as_ref().unwrap().doc.pages[0].elements[1]
             .base()
@@ -1027,6 +1151,7 @@ mod tests {
                     width: 100.0,
                     height: 100.0,
                     zoom: 1.0,
+                    within: None,
                 },
             )
             .expect("插入");
@@ -1133,6 +1258,7 @@ mod tests {
                     width: 100.0,
                     height: 50.0,
                     zoom: 1.0,
+                    within: None,
                 },
             )
             .expect("插入");

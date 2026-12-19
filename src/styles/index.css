@@ -88,6 +88,14 @@
     background: transparent;
   }
 
+  /* 功能区画廊（快速样式、主题）：靠两侧箭头滚动，不显示滚动条 */
+  .gallery-track {
+    scrollbar-width: none;
+  }
+  .gallery-track::-webkit-scrollbar {
+    display: none;
+  }
+
   /* 桌面应用：界面文字默认不可选，输入框除外 */
   button,
   [role="tab"],

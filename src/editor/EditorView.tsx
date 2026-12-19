@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Ribbon } from "@/ribbon/Ribbon";
 import { ENTRY_TAB_IDS, type RibbonTabId } from "@/ribbon/RibbonTabs";
@@ -8,10 +8,12 @@ import { RightRail, type PanelId } from "@/panels/RightRail";
 import { GuidePanel, StylePanel } from "@/panels/panels";
 
 import { EditorActionsContext, type EditorActions, type Tool } from "@/lib/editorActions";
+import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
+import type { SymbolCategory } from "@/lib/types/bindings/SymbolCategory";
 
 import { CanvasStage } from "./CanvasStage";
 import { ErrorBanner } from "./ErrorBanner";
-import { insertParamsFor } from "./insertMap";
+import { PAGE, fitZoom, insertArea } from "./layout";
 import { LeftRail, type RailItemId } from "./LeftRail";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
@@ -30,6 +32,21 @@ const NUDGE_STEP = 1;
 const NUDGE_BIG_STEP = 10;
 /** 「文本」工具放进页面的文本框尺寸（pt）。 */
 const TEXT_BOX = { width: 160, height: 40 };
+
+/** 符号库面板显示哪些分类：记在本地（null = 没设过，显示全部分类）。 */
+const LIBRARY_CATEGORIES_KEY = "library.categories";
+function readLibraryCategories(): SymbolCategory[] | null {
+  try {
+    const stored: unknown = JSON.parse(
+      window.localStorage.getItem(LIBRARY_CATEGORIES_KEY) ?? "null",
+    );
+    return Array.isArray(stored)
+      ? (stored.filter((id) => typeof id === "string") as SymbolCategory[])
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 const ARROW_NUDGES: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
@@ -50,10 +67,25 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [tool, setTool] = useState<Tool>("select");
+  /** 画布视口（工作区）的尺寸：整页适配按它算。 */
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
   /** 格式刷：已吸取样式的源元素；null 表示没在格式刷状态。 */
   const [formatBrush, setFormatBrush] = useState<string | null>(null);
+  /** 最近套用过的主题，连同它所在的文档与页面（给画廊 / 主题面板标出「当前」）。 */
+  const [appliedTheme, setAppliedTheme] = useState<{
+    theme: string;
+    doc: string;
+    page: string;
+  } | null>(null);
 
   const scene = session.scene;
+  const docId = scene?.doc.id;
+  const pageId = scene?.page.id;
+  // 换了文档或换了页，之前套的主题就不算当前页的了
+  const theme =
+    appliedTheme && appliedTheme.doc === docId && appliedTheme.page === pageId
+      ? appliedTheme.theme
+      : null;
 
   // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合（输入框里不拦截）
   useEffect(() => {
@@ -112,12 +144,58 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
   );
   const closeLibrary = useCallback(() => setLibraryOpen(false), []);
   const insert = session.insert;
+  const symbols = session.symbols;
+  /** 插入符号：按符号的默认尺寸放到「页面 ∩ 可视区」的正中；与已有元素挨着时引擎只在那个范围里找空位。 */
   const insertSymbol = useCallback(
-    (kind: Parameters<typeof insertParamsFor>[0]) => {
-      const params = insertParamsFor(kind, zoom);
-      void insert(params.x, params.y, params.width, params.height, params.shape, params.zoom);
+    (id: ShapeKind) => {
+      const symbol = symbols.flatMap((group) => group.symbols).find((item) => item.id === id);
+      const width = symbol?.width ?? 120;
+      const height = symbol?.height ?? 80;
+      const page = scene?.page ?? PAGE;
+      // 画布还没量出尺寸（或缩放非法）就退回页面中心，不限范围
+      const within =
+        viewport.width > 0 && viewport.height > 0 && zoom > 0
+          ? insertArea(viewport.width, viewport.height, zoom, page, width, height)
+          : null;
+      const center = within
+        ? { x: (within.min_x + within.max_x) / 2, y: (within.min_y + within.max_y) / 2 }
+        : { x: page.width / 2, y: page.height / 2 };
+      void insert(
+        Math.round(center.x - width / 2),
+        Math.round(center.y - height / 2),
+        width,
+        height,
+        id,
+        zoom,
+        within,
+      );
     },
-    [insert, zoom],
+    [insert, symbols, scene, viewport, zoom],
+  );
+
+  // 符号库面板显示的分类：改了就记到本地，下次打开还在
+  const [libraryCategories, setLibraryCategories] = useState<SymbolCategory[] | null>(
+    readLibraryCategories,
+  );
+  const changeLibraryCategories = useCallback((next: SymbolCategory[]) => {
+    setLibraryCategories(next);
+    window.localStorage.setItem(LIBRARY_CATEGORIES_KEY, JSON.stringify(next));
+  }, []);
+
+  // 页面尺寸以场景为准；场景还没到时用默认的 A4 横向垫底
+  const pageSize = scene?.page ?? PAGE;
+
+  // 首次拿到视口尺寸时按整页适配；用户之后调整缩放不再被覆盖。
+  const fitted = useRef(false);
+  useEffect(() => {
+    if (fitted.current || viewport.width === 0) return;
+    fitted.current = true;
+    setZoom(fitZoom(viewport.width, viewport.height, pageSize));
+  }, [viewport, pageSize]);
+
+  const fitPage = useCallback(
+    () => setZoom(fitZoom(viewport.width, viewport.height, pageSize)),
+    [viewport, pageSize],
   );
 
   // 格式刷：吸取样式后，选中一变就把样式套到新选中的元素上，用完即收
@@ -147,7 +225,18 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     addPage: () => void session.page({ kind: "add" }, zoom),
     page: (action) => void session.page(action, zoom),
     copyStyle: (source, targets) => void session.copyStyle(source, targets, zoom),
-    applyTheme: (theme) => void session.applyTheme(theme, zoom),
+    themes: session.themes,
+    theme,
+    applyTheme: (id) =>
+      void session.applyTheme(id, zoom).then((next) => {
+        if (next) setAppliedTheme({ theme: id, doc: next.doc.id, page: next.page.id });
+      }),
+    fonts: session.fonts,
+    loadFonts: session.loadFonts,
+    symbols,
+    insertSymbol,
+    libraryCategories: libraryCategories ?? symbols.map((group) => group.category),
+    setLibraryCategories: changeLibraryCategories,
     formatBrush,
     armFormatBrush: () => {
       const [only] = scene?.selection?.ids ?? [];
@@ -181,12 +270,10 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
             }}
             onToggleCollapse={() => setSidebarOpen((open) => !open)}
           />
-          {sidebarOpen && (
-            <LibraryPane onOpenDialog={() => setLibraryOpen(true)} onInsertSymbol={insertSymbol} />
-          )}
+          {sidebarOpen && <LibraryPane onOpenDialog={() => setLibraryOpen(true)} />}
           <CanvasStage
             zoom={zoom}
-            onZoomChange={setZoom}
+            onViewportChange={setViewport}
             session={session}
             tool={tool}
             onToolChange={setTool}
@@ -208,6 +295,7 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
           onPageSwitch={(index) => void session.page({ kind: "switch", index }, zoom)}
           onPageRename={(index, name) => void session.page({ kind: "rename", index, name }, zoom)}
           onPageDelete={(index) => void session.page({ kind: "delete", index }, zoom)}
+          onFitPage={fitPage}
         />
         <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
         {session.error && <ErrorBanner message={session.error} onClose={session.clearError} />}

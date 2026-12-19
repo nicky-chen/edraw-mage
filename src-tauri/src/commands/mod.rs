@@ -5,6 +5,7 @@ pub mod arrange;
 pub mod doc;
 pub mod edit;
 pub mod style;
+pub mod symbols;
 pub mod theme;
 
 use std::collections::HashSet;
@@ -57,6 +58,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "theme_apply",
     "theme_catalog",
     "font_families",
+    "symbol_catalog",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。
@@ -233,6 +235,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         pages,
         glue_points,
         waypoints,
+        text_defaults: crate::engine::model::TextStyle::default(),
     })
 }
 

@@ -4,7 +4,9 @@
     "version": "v{{version}} · {{os}} / {{arch}}"
   },
   "common": {
-    "close": "Close"
+    "close": "Close",
+    "width": "Width",
+    "height": "Height"
   },
   "doc": {
     "untitled": "Untitled document",
@@ -215,7 +217,8 @@
       "dashSolid": "Solid",
       "dashDashed": "Dashed",
       "dashDotted": "Dotted",
-      "dashDashDot": "Dash Dot"
+      "dashDashDot": "Dash Dot",
+      "customSize": "Custom size"
     }
   },
   "rail": {
@@ -239,8 +242,6 @@
     "myLib": "My libraries",
     "emptyHint": "Drop shapes here, or",
     "importSymbol": "Import symbols",
-    "basicShapes": "Basic shapes",
-    "flowchart": "Flowchart",
     "mindmap": "Mind map",
     "org": "Org chart",
     "network": "Network",
@@ -252,7 +253,15 @@
     "addLibrary": "Add to library",
     "added": "Added",
     "colorStrip": "Quick colors",
-    "colorStripSettings": "Color strip settings"
+    "colorStripSettings": "Color strip settings",
+    "comingSoon": "Coming in a later version",
+    "cat": {
+      "basic": "Basic shapes",
+      "arrow": "Arrows",
+      "flowchart": "Flowchart",
+      "callout": "Callouts",
+      "frame": "Frames"
+    }
   },
   "panel": {
     "collapse": "Collapse panel",
@@ -298,8 +307,6 @@
     "connector": "Connector",
     "startArrow": "Start Arrow",
     "endArrow": "End Arrow",
-    "pageComingSoon": "Page settings are coming soon.",
-    "themeComingSoon": "Themes are coming soon.",
     "option": {
       "noFill": "No Fill",
       "solidFill": "Solid",
@@ -327,7 +334,22 @@
         "diamond": "Diamond",
         "circle": "Circle"
       }
-    }
+    },
+    "fontFamily": "Font",
+    "fontColor": "Font color",
+    "lineHeight": "Line spacing",
+    "list": "List",
+    "listNone": "None",
+    "bullet": "Bullets",
+    "decimal": "Numbering",
+    "pageSize": "Page size",
+    "orientation": "Orientation",
+    "landscape": "Landscape",
+    "portrait": "Portrait",
+    "pageCustom": "Custom size",
+    "background": "Background",
+    "backgroundNone": "No background",
+    "themeHint": "Click to apply the theme to the current page: shapes, lines, text and connectors are recolored, while layout and content stay unchanged."
   },
   "status": {
     "pages": "Pages",
@@ -399,5 +421,102 @@
   },
   "editor": {
     "textEditor": "Text editing"
+  },
+  "shadow": {
+    "none": "No shadow",
+    "outer": "Outer shadow",
+    "bottomLeft": "Bottom-left shadow",
+    "topRight": "Top-right shadow",
+    "topLeft": "Top-left shadow",
+    "large": "Large shadow"
+  },
+  "theme": {
+    "default": "Default",
+    "business": "Business blue",
+    "fresh": "Fresh green",
+    "warm": "Warm orange",
+    "violet": "Violet",
+    "sunset": "Sunset red",
+    "grayscale": "Grayscale",
+    "night": "Night"
+  },
+  "shape": {
+    "rectangle": "Rectangle",
+    "square": "Square",
+    "rounded_rectangle": "Rounded rectangle",
+    "ellipse": "Ellipse",
+    "circle": "Circle",
+    "diamond": "Diamond",
+    "parallelogram": "Parallelogram",
+    "parallelogram_vertical": "Vertical parallelogram",
+    "trapezoid": "Trapezoid",
+    "triangle": "Triangle",
+    "triangle_down": "Inverted triangle",
+    "right_triangle": "Right triangle",
+    "pentagon": "Pentagon",
+    "hexagon": "Hexagon",
+    "heptagon": "Heptagon",
+    "octagon": "Octagon",
+    "cross": "Cross",
+    "star4": "Four-point star",
+    "star5": "Five-point star",
+    "star6": "Six-point star",
+    "cloud": "Cloud",
+    "cylinder": "Cylinder",
+    "semicircle": "Semicircle",
+    "sector": "Sector",
+    "chamfered_rectangle": "Chamfered rectangle",
+    "note": "Note",
+    "drop": "Drop",
+    "shield": "Shield",
+    "flag": "Flag",
+    "arrow_right": "Right arrow",
+    "arrow_left": "Left arrow",
+    "arrow_up": "Up arrow",
+    "arrow_down": "Down arrow",
+    "double_arrow": "Double arrow",
+    "double_arrow_vertical": "Vertical double arrow",
+    "chevron_right": "Right chevron",
+    "chevron_left": "Left chevron",
+    "chevron_up": "Up chevron",
+    "chevron_down": "Down chevron",
+    "notched_arrow": "Notched arrow",
+    "striped_arrow": "Striped arrow",
+    "bent_arrow": "Bent arrow",
+    "quad_arrow": "Quad arrow",
+    "process": "Process",
+    "decision": "Decision",
+    "terminator": "Terminator",
+    "data": "Data",
+    "document": "Document",
+    "multi_document": "Multi-document",
+    "predefined_process": "Predefined process",
+    "manual_input": "Manual input",
+    "stored_data": "Stored data",
+    "display": "Display",
+    "manual_operation": "Manual operation",
+    "connector": "Connector",
+    "off_page_connector": "Off-page connector",
+    "delay": "Delay",
+    "merge": "Merge",
+    "or": "Or",
+    "summing_junction": "Summing junction",
+    "collate": "Collate",
+    "card": "Card",
+    "punched_tape": "Punched tape",
+    "loop_limit": "Loop limit",
+    "sort": "Sort",
+    "callout_rectangle": "Rectangular callout",
+    "callout_rounded": "Rounded callout",
+    "callout_ellipse": "Ellipse callout",
+    "callout_wedge": "Wedge callout",
+    "bracket_left": "Left bracket",
+    "bracket_right": "Right bracket",
+    "brace_left": "Left brace",
+    "brace_right": "Right brace",
+    "title_block": "Title block",
+    "container": "Container",
+    "list_block": "List",
+    "grid": "Grid"
   }
 }

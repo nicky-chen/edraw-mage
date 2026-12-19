@@ -1,12 +1,30 @@
 {
   "_doc": "文档内容用的颜色（图形填充、线条、快速样式）。这是文档数据而不是界面配色：不走 Tailwind 令牌，默认值与主题色取自 DESIGN.md。界面颜色一律走令牌，不从这里取。",
   "quickStyles": [
-    { "fill": "#ffffff", "stroke": "#191919" },
-    { "fill": "#eef1f6", "stroke": "#515a6e" },
-    { "fill": "#d9ecff", "stroke": "#017fff" },
-    { "fill": "#8fc7ff", "stroke": "#0a6ed1" },
-    { "fill": "#4892ff", "stroke": "#0b5ed7" },
-    { "fill": "#017fff", "stroke": "#0b5ed7" }
+    {
+      "fill": "#ffffff",
+      "stroke": "#191919"
+    },
+    {
+      "fill": "#eef1f6",
+      "stroke": "#515a6e"
+    },
+    {
+      "fill": "#d9ecff",
+      "stroke": "#017fff"
+    },
+    {
+      "fill": "#8fc7ff",
+      "stroke": "#0a6ed1"
+    },
+    {
+      "fill": "#4892ff",
+      "stroke": "#0b5ed7"
+    },
+    {
+      "fill": "#017fff",
+      "stroke": "#0b5ed7"
+    }
   ],
   "palette": [
     "#ffffff",
@@ -29,5 +47,42 @@
     "#c0392b",
     "#9b59b6",
     "#34495e"
-  ]
+  ],
+  "shadow": {
+    "_doc": "预置外阴影：偏移（pt）与模糊半径；颜色与不透明度各预置共用。与引擎的默认阴影一致。",
+    "color": "#000000",
+    "opacity": 0.3,
+    "presets": [
+      {
+        "id": "outer",
+        "x": 3,
+        "y": 3,
+        "blur": 6
+      },
+      {
+        "id": "bottomLeft",
+        "x": -3,
+        "y": 3,
+        "blur": 6
+      },
+      {
+        "id": "topRight",
+        "x": 3,
+        "y": -3,
+        "blur": 6
+      },
+      {
+        "id": "topLeft",
+        "x": -3,
+        "y": -3,
+        "blur": 6
+      },
+      {
+        "id": "large",
+        "x": 6,
+        "y": 6,
+        "blur": 18
+      }
+    ]
+  }
 }

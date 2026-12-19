@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
+import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { ConnectorInsertRequest } from "@/lib/types/bindings/ConnectorInsertRequest";
 import type { GestureKind } from "@/lib/types/bindings/GestureKind";
@@ -8,8 +9,10 @@ import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
+import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
+import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import {
   arrangeElements,
   beginGesture,
@@ -19,6 +22,7 @@ import {
   connectorInsert,
   deleteSelection,
   endGesture,
+  fontFamilies,
   getScene,
   insertShape,
   insertText,
@@ -34,6 +38,8 @@ import {
   setElementStyle,
   setSelection,
   setTextStyleOf,
+  symbolCatalog,
+  themeCatalog,
   undoScene,
   updateGesture,
 } from "@/lib/ipc";
@@ -45,6 +51,28 @@ import { IpcError } from "@/lib/ipc";
 export function useEditorSession() {
   const [scene, setScene] = useState<SceneDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [themes, setThemes] = useState<ThemeSummary[]>([]);
+  const [symbols, setSymbols] = useState<SymbolGroup[]>([]);
+  const [fonts, setFonts] = useState<string[]>([]);
+  const fontsLoaded = useRef(false);
+
+  // 主题与符号目录是静态数据：会话建立时各取一次。取不到只是画廊 / 符号库空着，不打扰编辑。
+  useEffect(() => {
+    let alive = true;
+    themeCatalog()
+      .then((catalog: ThemeSummary[]) => {
+        if (alive) setThemes(catalog);
+      })
+      .catch(() => undefined);
+    symbolCatalog()
+      .then((catalog: SymbolGroup[]) => {
+        if (alive) setSymbols(catalog);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   // 手势期间的在途控制：单在途请求 + 最新坐标胜出
   const busy = useRef(false);
   const queued = useRef<{ x: number; y: number; zoom: number; shift: boolean } | null>(null);
@@ -64,15 +92,18 @@ export function useEditorSession() {
 
   const createDoc = useCallback((req?: NewDocRequest) => apply(() => newDocument(req)), [apply]);
   const loadScene = useCallback((zoom: number) => apply(() => getScene(zoom)), [apply]);
+  /** 插入图形。`within` 是当前可视区（页面坐标）：引擎找空位时不出它的范围；null 表示不限。 */
   const insert = useCallback(
     (
       x: number,
       y: number,
       width: number,
       height: number,
-      shape: "rectangle" | "rounded_rectangle" | "ellipse" | "diamond",
+      shape: ShapeKind,
       zoom: number,
-    ) => apply(() => insertShape({ x, y, width, height, shape, zoom })),
+      within: Bounds | null = null,
+    ) =>
+      apply(() => insertShape({ x, y, width, height, shape, zoom, within })),
     [apply],
   );
   const select = useCallback(
@@ -159,6 +190,16 @@ export function useEditorSession() {
     (theme: string, zoom: number) => apply(() => applyThemeRequest({ theme, zoom })),
     [apply],
   );
+  /** 取系统字体族（扫字体目录有点慢）：第一次打开字体列表时才取，之后复用。 */
+  const loadFonts = useCallback(() => {
+    if (fontsLoaded.current) return;
+    fontFamilies()
+      .then((families: string[]) => {
+        fontsLoaded.current = true;
+        setFonts(families);
+      })
+      .catch((err: unknown) => setError(err instanceof IpcError ? err.message : String(err)));
+  }, []);
 
   /** 最近一次已应用到场景的手势点（文档坐标）；不在手势中为 null。
    *  画布的拖动预览靠它算「指针领先已应用位置多少」。 */
@@ -247,7 +288,11 @@ export function useEditorSession() {
     quickAdd,
     page,
     copyStyle,
+    themes,
+    symbols,
     applyTheme,
+    fonts,
+    loadFonts,
     restore,
   };
 }

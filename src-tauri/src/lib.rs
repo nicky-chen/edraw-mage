@@ -50,6 +50,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::theme::theme_apply,
         commands::theme::theme_catalog,
         commands::theme::font_families,
+        commands::symbols::symbol_catalog,
         commands::edit::gesture_begin,
         commands::edit::gesture_update,
         commands::edit::gesture_end,
@@ -296,6 +297,7 @@ mod tests {
             ),
             ("theme_catalog", json!({})),
             ("font_families", json!({})),
+            ("symbol_catalog", json!({})),
             // 草稿恢复在已有文档时被忽略（当前文档优先），只验证命令可达
             ("doc_restore", json!({})),
         ];

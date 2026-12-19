@@ -5,6 +5,7 @@ const shellSizes = {
   ribbon: "100px",
   "ribbon-tall": "76px",
   "combo-wide": "150px",
+  "gallery": "248px",
   "search-box": "365px",
   "dialog-w": "720px",
   "dialog-h": "520px",

@@ -2,37 +2,53 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
+import { SymbolThumb } from "@/components/SymbolThumb";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
+import { useEditorActions } from "@/lib/editorActions";
+import type { SymbolCategory } from "@/lib/types/bindings/SymbolCategory";
 import { cn } from "@/lib/utils";
 
-import { BASIC_SHAPES, FLOWCHART_SHAPES, SymbolGlyph } from "./symbolGlyphs";
-
-/** 对话框里的符号库分类。前两类有占位符号，其余只有条目（符号库在后续阶段接入）。 */
-const CATEGORIES = ["basicShapes", "flowchart", "mindmap", "org", "network", "software"] as const;
-type Category = (typeof CATEGORIES)[number];
-
-const PREVIEWS: Record<Category, readonly string[]> = {
-  basicShapes: BASIC_SHAPES.slice(0, 6),
-  flowchart: FLOWCHART_SHAPES.slice(0, 6),
-  mindmap: [],
-  org: [],
-  network: [],
-  software: [],
+/** 后续版本再接入的符号库分类：现在只有入口，没有符号。标识对应词条 `library.<id>`。 */
+const ROADMAP_CATEGORIES = ["mindmap", "org", "network", "software"] as const;
+type RoadmapCategory = (typeof ROADMAP_CATEGORIES)[number];
+const ROADMAP_KEYS: Record<RoadmapCategory, string> = {
+  mindmap: "library.mindmap",
+  org: "library.org",
+  network: "library.network",
+  software: "library.software",
 };
 
-/** 符号库目录对话框：左侧分类，右侧该分类下的库，可加入「我的库」。 */
+/** 分类卡片上预览几个符号。 */
+const PREVIEW_COUNT = 6;
+
+/**
+ * 符号库目录对话框：左侧分类，右侧该分类的卡片（符号预览 + 加入符号库 / 移出）。
+ * 「加入」的分类出现在左侧的符号库面板里；选择记在本地，下次打开还在。
+ */
 export function LibraryDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
-  const [category, setCategory] = useState<Category>("basicShapes");
-  const [added, setAdded] = useState<Set<string>>(() => new Set(["basicShapes"]));
+  const { symbols, libraryCategories, setLibraryCategories } = useEditorActions();
+  const [category, setCategory] = useState<SymbolCategory | RoadmapCategory>("basic");
   const [query, setQuery] = useState("");
   if (!open) return null;
 
-  const name = (id: string) => t(`library.${id}`);
-  const visible = [category].filter((id) =>
-    name(id).toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  const isRoadmap = (id: SymbolCategory | RoadmapCategory): id is RoadmapCategory =>
+    (ROADMAP_CATEGORIES as readonly string[]).includes(id);
+  const name = (id: SymbolCategory | RoadmapCategory) =>
+    isRoadmap(id) ? t(ROADMAP_KEYS[id]) : t(`library.cat.${id}`);
+  const ids: Array<SymbolCategory | RoadmapCategory> = [
+    ...symbols.map((group) => group.category),
+    ...ROADMAP_CATEGORIES,
+  ];
+  const needle = query.trim().toLowerCase();
+  const visible = ids.filter((id) => !needle || name(id).toLowerCase().includes(needle));
+  const toggle = (id: SymbolCategory) =>
+    setLibraryCategories(
+      libraryCategories.includes(id)
+        ? libraryCategories.filter((item) => item !== id)
+        : [...libraryCategories, id],
+    );
 
   return (
     <Modal title={t("library.dialogTitle")} onClose={onClose} className="h-dialog-h w-dialog-w">
@@ -41,7 +57,7 @@ export function LibraryDialog({ open, onClose }: { open: boolean; onClose: () =>
           className="w-40 shrink-0 border-r border-border py-2"
           aria-label={t("library.dialogTitle")}
         >
-          {CATEGORIES.map((id) => (
+          {ids.map((id) => (
             <button
               key={id}
               type="button"
@@ -70,19 +86,20 @@ export function LibraryDialog({ open, onClose }: { open: boolean; onClose: () =>
           </label>
           <div className="mt-3 grid grid-cols-2 gap-3 overflow-y-auto">
             {visible.map((id) => {
-              const isAdded = added.has(id);
+              // 内置分类能加入符号库；后续版本的分类只有入口
+              const builtIn: SymbolCategory | null = isRoadmap(id) ? null : id;
+              const isAdded = builtIn !== null && libraryCategories.includes(builtIn);
+              const preview =
+                symbols
+                  .find((group) => group.category === builtIn)
+                  ?.symbols.slice(0, PREVIEW_COUNT) ?? [];
               return (
                 <div key={id} className="flex flex-col rounded-lg border border-border p-3">
                   <div className="flex h-16 items-center justify-center gap-1 rounded-md bg-secondary">
-                    {PREVIEWS[id].length === 0 ? (
+                    {preview.length === 0 ? (
                       <Icon name="shapes" size={28} className="text-disabled" />
                     ) : (
-                      PREVIEWS[id].map((kind) => (
-                        <SymbolGlyph
-                          key={kind}
-                          kind={kind as Parameters<typeof SymbolGlyph>[0]["kind"]}
-                        />
-                      ))
+                      preview.map((symbol) => <SymbolThumb key={symbol.id} symbol={symbol} />)
                     )}
                   </div>
                   <div className="mt-2 flex items-center justify-between">
@@ -90,14 +107,9 @@ export function LibraryDialog({ open, onClose }: { open: boolean; onClose: () =>
                     <Button
                       size="sm"
                       variant={isAdded ? "secondary" : "default"}
-                      onClick={() =>
-                        setAdded((prev) => {
-                          const next = new Set(prev);
-                          if (isAdded) next.delete(id);
-                          else next.add(id);
-                          return next;
-                        })
-                      }
+                      disabled={builtIn === null}
+                      title={builtIn === null ? t("library.comingSoon") : undefined}
+                      onClick={() => builtIn && toggle(builtIn)}
                     >
                       {isAdded ? t("library.added") : t("library.addLibrary")}
                     </Button>

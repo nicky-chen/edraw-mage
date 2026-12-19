@@ -118,15 +118,35 @@ pub fn handle_text_style_set(
     scene_snapshot(state, zoom)
 }
 
-/// 没有文字的元素返回 `None`（不参与更新）。
+/// 给元素改文字样式。图形还没有文字时也记下这次改动：挂一段空文字带上改过的样式，
+/// 之后在图形里输入的文字就用它（字体、字号不必等输了字再调）。连接线没有标注、
+/// 或别的没有文字的情况返回 `None`（不参与更新）。
 fn apply_text_style(element: &Element, patch: &TextStylePatch) -> Option<Element> {
     let mut element = element.clone();
-    let style = match &mut element {
-        Element::Shape(shape) => shape.text.as_mut().map(|text| &mut text.style),
-        Element::Connector(connector) => connector.text.as_mut().map(|text| &mut text.style),
-        Element::Text(text) => Some(&mut text.text.style),
-    }?;
-    patch_text_style(style, patch);
+    match &mut element {
+        Element::Shape(shape) => {
+            let mut style = shape
+                .text
+                .as_ref()
+                .map(|text| text.style.clone())
+                .unwrap_or_default();
+            patch_text_style(&mut style, patch);
+            match shape.text.as_mut() {
+                Some(text) => text.style = style,
+                None => {
+                    shape.text = Some(crate::engine::model::TextProps {
+                        content: String::new(),
+                        style,
+                    })
+                }
+            }
+        }
+        Element::Connector(connector) => {
+            let style = connector.text.as_mut().map(|text| &mut text.style)?;
+            patch_text_style(style, patch);
+        }
+        Element::Text(text) => patch_text_style(&mut text.text.style, patch),
+    }
     Some(element)
 }
 
@@ -303,6 +323,7 @@ mod tests {
                 width: 100.0,
                 height: 50.0,
                 zoom: 1.0,
+                within: None,
             },
         )
         .expect("插入");
@@ -414,6 +435,7 @@ mod tests {
                 width: 100.0,
                 height: 50.0,
                 zoom: 1.0,
+                within: None,
             },
         )
         .expect("插入");
@@ -597,6 +619,7 @@ mod tests {
                 width: 100.0,
                 height: 50.0,
                 zoom: 1.0,
+                within: None,
             },
         )
         .expect("第二个图形");
@@ -670,6 +693,29 @@ mod tests {
         )
         .expect_err("不存在的源");
         assert_eq!(err.code(), "not_found");
+    }
+
+    #[test]
+    fn text_style_on_a_shape_without_text_is_kept_for_later_input() {
+        let mut state = state_with_shape();
+        let mut patch = text_patch();
+        patch.font_size = Some(18.0);
+        patch.bold = Some(true);
+        let scene = handle_text_style_set(
+            &mut state,
+            TextStyleRequest {
+                style: patch,
+                zoom: 1.0,
+            },
+        )
+        .expect("给没文字的图形设文字样式");
+        // 画布上没有多出任何文字行
+        assert!(scene.items[0].text.is_empty());
+        // 之后输入的文字用刚才设的样式
+        let scene = commit_text(&mut state, "标题");
+        assert_eq!(scene.items[0].text[0].style.font_size, 18.0);
+        assert!(scene.items[0].text[0].style.bold);
+        assert_eq!(scene.items[0].text[0].content, "标题");
     }
 
     #[test]

@@ -2,13 +2,26 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
+import { ShadowChoices } from "@/components/ShadowChoices";
+import { ThemePreview } from "@/components/ThemePreview";
+import { NumberField } from "@/components/ui/NumberField";
 import documentColors from "@/lib/documentColors.json";
-import { strokePatch, styleChange, textStylePatch, useEditorActions } from "@/lib/editorActions";
+import {
+  strokePatch,
+  styleChange,
+  textStylePatch,
+  useEditorActions,
+  type EditorActions,
+} from "@/lib/editorActions";
+import type { PageAction } from "@/lib/types/bindings/PageAction";
+import { matchPreset, PAGE_PRESETS, presetSize, type Orientation } from "@/lib/pageSizes";
 import type { Arrowhead } from "@/lib/types/bindings/Arrowhead";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { DashStyle } from "@/lib/types/bindings/DashStyle";
+import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { TextAlign } from "@/lib/types/bindings/TextAlign";
+import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import { cn } from "@/lib/utils";
 
 /** 右侧面板顶部的标签：两个等宽，选中项品牌蓝文字 + 2px 下划线。 */
@@ -79,6 +92,10 @@ const ALIGNS: Array<{ value: TextAlign; id: string }> = [
 ];
 /** 字号加减的步长（pt）。 */
 const FONT_STEP = 2;
+/** 行距倍数档位。 */
+const LINE_HEIGHTS = [1, 1.15, 1.5, 2, 3];
+/** 页面宽高上限（pt），与引擎一致。 */
+const MAX_PAGE_SIZE = 20_000;
 
 /** 面板里的分区：小标题 + 控件。 */
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -221,197 +238,398 @@ export function GuidePanel() {
   );
 }
 
-/** 样式面板：三个标签（样式 / 页面 / 主题），样式页对当前选中元素改填充、线条、文字，
- *  连接线再多出线型与箭头。没选中元素时给出提示。 */
+/** 样式面板：三个标签——样式（对当前选中元素改填充、线条、阴影、文字；连接线再多出线型与箭头）、
+ *  页面（尺寸 / 方向 / 背景色）、主题（把内置主题一键套到当前页）。 */
 export function StylePanel() {
   const { t } = useTranslation();
-  const { scene, setStyle, setTextStyle } = useEditorActions();
+  const { scene, themes, theme, applyTheme, fonts, loadFonts, page, setStyle, setTextStyle } =
+    useEditorActions();
   const [tab, setTab] = useState<"style" | "page" | "theme">("style");
   const tabs = ["style", "page", "theme"] as const;
-  const m = (id: string) => t(`panel.option.${id}`);
   const selection = scene?.selection;
-  const focus: RenderItem | undefined = selection
-    ? scene?.items.find((item) => item.id === selection.ids[0])
-    : undefined;
+  const focus = selection ? scene?.items.find((item) => item.id === selection.ids[0]) : undefined;
 
-  const chrome = (
-    <div role="tablist" className="grid h-8 shrink-0 grid-cols-3">
-      {tabs.map((id) => (
-        <PanelTab
-          key={id}
-          label={t(`panel.${id}`)}
-          selected={id === tab}
-          onSelect={() => setTab(id)}
-        />
-      ))}
-    </div>
-  );
-  if (!focus) {
-    return (
-      <div className="flex min-h-0 w-full flex-col">
-        {chrome}
-        <div className="px-4 pt-3">
-          <p className="rounded-md bg-secondary px-3 py-2 text-xs text-muted-foreground">
-            {t("panel.noSelection")}
-          </p>
-        </div>
-      </div>
+  let body: ReactNode;
+  if (tab === "page") {
+    body = scene ? <PageSettings page={scene.page} onChange={page} /> : null;
+  } else if (tab === "theme") {
+    body = <ThemeList themes={themes} active={theme} onPick={applyTheme} />;
+  } else if (focus) {
+    body = (
+      <ElementStyle
+        focus={focus}
+        fonts={fonts}
+        setStyle={setStyle}
+        setTextStyle={setTextStyle}
+        onOpenFonts={loadFonts}
+      />
+    );
+  } else {
+    body = (
+      <p className="rounded-md bg-secondary px-3 py-2 text-xs text-muted-foreground">
+        {t("panel.noSelection")}
+      </p>
     );
   }
 
+  return (
+    <div className="flex min-h-0 w-full flex-col">
+      <div role="tablist" className="grid h-8 shrink-0 grid-cols-3">
+        {tabs.map((id) => (
+          <PanelTab
+            key={id}
+            label={t(`panel.${id}`)}
+            selected={id === tab}
+            onSelect={() => setTab(id)}
+          />
+        ))}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3">{body}</div>
+    </div>
+  );
+}
+
+/** 样式标签：对第一个选中元素改填充、线条、阴影、文字；连接线再多出线型与箭头。 */
+function ElementStyle({
+  focus,
+  fonts,
+  setStyle,
+  setTextStyle,
+  onOpenFonts,
+}: {
+  focus: RenderItem;
+  fonts: string[];
+  setStyle: EditorActions["setStyle"];
+  setTextStyle: EditorActions["setTextStyle"];
+  onOpenFonts: () => void;
+}) {
+  const { t } = useTranslation();
+  const m = (id: string) => t(`panel.option.${id}`);
   const style = (patch: Parameters<typeof styleChange>[0]) => setStyle(styleChange(patch));
   const text = (patch: Parameters<typeof textStylePatch>[0]) => setTextStyle(textStylePatch(patch));
   const textStyle = focus.text[0]?.style;
   const fontSize = textStyle?.font_size ?? 10;
+  const fontFamily = textStyle?.font_family ?? "";
   const isShape = focus.kind === "shape";
   const isConnector = focus.kind === "connector";
   // 文本框与图形里的文字才需要文字样式；连接线标注在加上文字后也能调
   const hasText = focus.text.length > 0;
+  const listOptions = [
+    { value: "none" as const, label: t("panel.listNone") },
+    { value: "bullet" as const, label: t("panel.bullet") },
+    { value: "decimal" as const, label: t("panel.decimal") },
+  ];
 
   return (
-    <div className="flex min-h-0 w-full flex-col">
-      {chrome}
-      {tab === "style" && (
-        <div className="px-4 pt-3">
-          {isShape && (
-            <Section title={t("panel.fill")}>
-              <Choices
-                value={focus.fill === null ? "none" : "solid"}
-                onPick={(kind) =>
-                  // 切到「纯色」先给默认的白色（文档调色板的第一格）
-                  style({
-                    fill:
-                      kind === "none"
-                        ? { kind: "none", color: null }
-                        : { kind: "solid", color: documentColors.palette[0] },
-                  })
-                }
-                options={[
-                  { value: "none", label: m("noFill") },
-                  { value: "solid", label: m("solidFill") },
-                ]}
-              />
-              {focus.fill !== null && (
-                <Swatches onPick={(color) => style({ fill: { kind: "solid", color } })} />
-              )}
-            </Section>
+    <>
+      {isShape && (
+        <Section title={t("panel.fill")}>
+          <Choices
+            value={focus.fill === null ? "none" : "solid"}
+            onPick={(kind) =>
+              // 切到「纯色」先给默认的白色（文档调色板的第一格）
+              style({
+                fill:
+                  kind === "none"
+                    ? { kind: "none", color: null }
+                    : { kind: "solid", color: documentColors.palette[0] },
+              })
+            }
+            options={[
+              { value: "none", label: m("noFill") },
+              { value: "solid", label: m("solidFill") },
+            ]}
+          />
+          {focus.fill !== null && (
+            <Swatches onPick={(color) => style({ fill: { kind: "solid", color } })} />
           )}
-          <Section title={t("panel.line")}>
-            <Choices
-              value={focus.stroke_width === 0 ? "none" : "line"}
-              onPick={(kind) =>
-                style({ stroke: strokePatch({ width: kind === "none" ? 0 : LINE_WIDTHS[0] }) })
-              }
-              options={[
-                { value: "none", label: m("noLine") },
-                { value: "line", label: m("line") },
-              ]}
-            />
-            {focus.stroke_width > 0 && (
-              <>
-                <Swatches onPick={(color) => style({ stroke: strokePatch({ color }) })} />
-                <div className="mt-2">
-                  <Choices
-                    options={LINE_WIDTHS.map((value) => ({ value, label: `${value}pt` }))}
-                    value={focus.stroke_width}
-                    onPick={(width) => style({ stroke: strokePatch({ width }) })}
-                  />
-                </div>
-                <div className="mt-2">
-                  <Choices
-                    options={LINE_DASHES.map((dash) => ({ value: dash.value, label: m(dash.id) }))}
-                    value={focus.dash}
-                    onPick={(dash) => style({ stroke: strokePatch({ dash }) })}
-                  />
-                </div>
-              </>
+        </Section>
+      )}
+      <Section title={t("panel.line")}>
+        <Choices
+          value={focus.stroke_width === 0 ? "none" : "line"}
+          onPick={(kind) =>
+            style({ stroke: strokePatch({ width: kind === "none" ? 0 : LINE_WIDTHS[0] }) })
+          }
+          options={[
+            { value: "none", label: m("noLine") },
+            { value: "line", label: m("line") },
+          ]}
+        />
+        {focus.stroke_width > 0 && (
+          <>
+            <Swatches onPick={(color) => style({ stroke: strokePatch({ color }) })} />
+            <div className="mt-2">
+              <Choices
+                options={LINE_WIDTHS.map((value) => ({ value, label: `${value}pt` }))}
+                value={focus.stroke_width}
+                onPick={(width) => style({ stroke: strokePatch({ width }) })}
+              />
+            </div>
+            <div className="mt-2">
+              <Choices
+                options={LINE_DASHES.map((dash) => ({ value: dash.value, label: m(dash.id) }))}
+                value={focus.dash}
+                onPick={(dash) => style({ stroke: strokePatch({ dash }) })}
+              />
+            </div>
+          </>
+        )}
+      </Section>
+      {isShape && (
+        <Section title={t("panel.shadow")}>
+          <ShadowChoices value={focus.shadow} onPick={(shadow) => style({ shadow })} />
+        </Section>
+      )}
+      {hasText && (
+        <Section title={t("panel.text")}>
+          <div className="text-xs text-tertiary">{t("panel.fontFamily")}</div>
+          <select
+            aria-label={t("panel.fontFamily")}
+            value={fontFamily}
+            // 系统字体列表第一次展开时才取
+            onPointerDown={onOpenFonts}
+            onFocus={onOpenFonts}
+            onChange={(event) => text({ font_family: event.target.value })}
+            className="mt-1 h-6 w-full rounded-sm border border-border bg-background px-1.5 text-xs text-foreground outline-none focus:border-primary"
+          >
+            {/* 当前字体不在系统字体列表里（系统没装）也要有一项，免得下拉显示空白 */}
+            {fontFamily && !fonts.includes(fontFamily) && (
+              <option value={fontFamily}>{fontFamily}</option>
             )}
-          </Section>
-          {hasText && (
-            <Section title={t("panel.text")}>
-              <div className="flex items-center gap-1">
-                <span className="text-xs text-foreground">{t("panel.fontSize")}</span>
-                <button
-                  type="button"
-                  aria-label={t("panel.fontDecrease")}
-                  onClick={() => text({ font_size: Math.max(FONT_STEP, fontSize - FONT_STEP) })}
-                  className="h-5 w-5 rounded-sm border border-border text-xs hover:border-primary"
-                >
-                  −
-                </button>
-                <span className="w-6 text-center text-xs">{fontSize}</span>
-                <button
-                  type="button"
-                  aria-label={t("panel.fontIncrease")}
-                  onClick={() => text({ font_size: fontSize + FONT_STEP })}
-                  className="h-5 w-5 rounded-sm border border-border text-xs hover:border-primary"
-                >
-                  +
-                </button>
-              </div>
-              <Swatches onPick={(color) => text({ color })} />
-              <div className="mt-2 flex gap-1">
-                <Toggle
-                  label={t("panel.bold")}
-                  active={!!textStyle?.bold}
-                  onToggle={() => text({ bold: !textStyle?.bold })}
-                />
-                <Toggle
-                  label={t("panel.italic")}
-                  active={!!textStyle?.italic}
-                  onToggle={() => text({ italic: !textStyle?.italic })}
-                />
-                <Toggle
-                  label={t("panel.underline")}
-                  active={!!textStyle?.underline}
-                  onToggle={() => text({ underline: !textStyle?.underline })}
-                />
-              </div>
-              <div className="mt-2">
-                <Choices
-                  options={ALIGNS.map((align) => ({
-                    value: align.value,
-                    label: m(`align.${align.id}`),
-                  }))}
-                  value={textStyle?.align}
-                  onPick={(align) => text({ align })}
-                />
-              </div>
-            </Section>
-          )}
-          {isConnector && (
-            <Section title={t("panel.connector")}>
-              <Choices
-                options={CONNECTOR_KINDS.map((kind) => ({
-                  value: kind.value,
-                  label: m(`connectorKind.${kind.id}`),
-                }))}
-                value={undefined}
-                onPick={(connector_kind) => style({ connector_kind })}
-              />
-              <div className="mt-2 text-xs text-tertiary">{t("panel.startArrow")}</div>
-              <Choices
-                options={ARROWS.map((a) => ({ value: a.value, label: m(`arrow.${a.id}`) }))}
-                value={undefined}
-                onPick={(begin_arrow) => style({ begin_arrow })}
-              />
-              <div className="mt-2 text-xs text-tertiary">{t("panel.endArrow")}</div>
-              <Choices
-                options={ARROWS.map((a) => ({ value: a.value, label: m(`arrow.${a.id}`) }))}
-                value={undefined}
-                onPick={(end_arrow) => style({ end_arrow })}
-              />
-            </Section>
-          )}
-        </div>
+            {fonts.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <div className="mt-2 flex items-center gap-1">
+            <span className="text-xs text-foreground">{t("panel.fontSize")}</span>
+            <button
+              type="button"
+              aria-label={t("panel.fontDecrease")}
+              onClick={() => text({ font_size: Math.max(FONT_STEP, fontSize - FONT_STEP) })}
+              className="h-5 w-5 rounded-sm border border-border text-xs hover:border-primary"
+            >
+              −
+            </button>
+            <span className="w-6 text-center text-xs">{fontSize}</span>
+            <button
+              type="button"
+              aria-label={t("panel.fontIncrease")}
+              onClick={() => text({ font_size: fontSize + FONT_STEP })}
+              className="h-5 w-5 rounded-sm border border-border text-xs hover:border-primary"
+            >
+              +
+            </button>
+          </div>
+          <div className="mt-2 text-xs text-tertiary">{t("panel.fontColor")}</div>
+          <Swatches onPick={(color) => text({ color })} />
+          <div className="mt-2 flex gap-1">
+            <Toggle
+              label={t("panel.bold")}
+              active={!!textStyle?.bold}
+              onToggle={() => text({ bold: !textStyle?.bold })}
+            />
+            <Toggle
+              label={t("panel.italic")}
+              active={!!textStyle?.italic}
+              onToggle={() => text({ italic: !textStyle?.italic })}
+            />
+            <Toggle
+              label={t("panel.underline")}
+              active={!!textStyle?.underline}
+              onToggle={() => text({ underline: !textStyle?.underline })}
+            />
+          </div>
+          <div className="mt-2">
+            <Choices
+              options={ALIGNS.map((align) => ({
+                value: align.value,
+                label: m(`align.${align.id}`),
+              }))}
+              value={textStyle?.align}
+              onPick={(align) => text({ align })}
+            />
+          </div>
+          <div className="mt-2 text-xs text-tertiary">{t("panel.lineHeight")}</div>
+          <Choices
+            options={LINE_HEIGHTS.map((value) => ({ value, label: String(value) }))}
+            value={textStyle?.line_height}
+            onPick={(line_height) => text({ line_height })}
+          />
+          <div className="mt-2 text-xs text-tertiary">{t("panel.list")}</div>
+          <Choices
+            options={listOptions}
+            value={textStyle?.list}
+            onPick={(list) => text({ list })}
+          />
+        </Section>
       )}
-      {tab !== "style" && (
-        <div className="px-4 pt-3">
-          <p className="rounded-md bg-secondary px-3 py-2 text-xs text-muted-foreground">
-            {tab === "page" ? t("panel.pageComingSoon") : t("panel.themeComingSoon")}
-          </p>
-        </div>
+      {isConnector && (
+        <Section title={t("panel.connector")}>
+          <Choices
+            options={CONNECTOR_KINDS.map((kind) => ({
+              value: kind.value,
+              label: m(`connectorKind.${kind.id}`),
+            }))}
+            value={focus.connector_kind ?? undefined}
+            onPick={(connector_kind) => style({ connector_kind })}
+          />
+          <div className="mt-2 text-xs text-tertiary">{t("panel.startArrow")}</div>
+          <Choices
+            options={ARROWS.map((a) => ({ value: a.value, label: m(`arrow.${a.id}`) }))}
+            value={focus.begin_arrow ?? undefined}
+            onPick={(begin_arrow) => style({ begin_arrow })}
+          />
+          <div className="mt-2 text-xs text-tertiary">{t("panel.endArrow")}</div>
+          <Choices
+            options={ARROWS.map((a) => ({ value: a.value, label: m(`arrow.${a.id}`) }))}
+            value={focus.end_arrow ?? undefined}
+            onPick={(end_arrow) => style({ end_arrow })}
+          />
+        </Section>
       )}
-    </div>
+    </>
+  );
+}
+
+/** 页面标签：纸型 + 方向、精确宽高、背景色。 */
+function PageSettings({
+  page,
+  onChange,
+}: {
+  page: PageSummary;
+  onChange: (action: PageAction) => void;
+}) {
+  const { t } = useTranslation();
+  const preset = matchPreset(page.width, page.height);
+  // 对不上纸型的自定义尺寸：方向按长边在哪侧算
+  const orientation: Orientation =
+    preset?.orientation ?? (page.width >= page.height ? "landscape" : "portrait");
+  const resize = (width: number, height: number) => onChange({ kind: "resize", width, height });
+
+  return (
+    <>
+      <Section title={t("panel.pageSize")}>
+        <Choices
+          options={PAGE_PRESETS.map(({ id }) => ({ value: id, label: id }))}
+          value={preset?.id}
+          onPick={(id) => {
+            const size = presetSize(id, orientation);
+            resize(size.width, size.height);
+          }}
+        />
+      </Section>
+      <Section title={t("panel.orientation")}>
+        <Choices
+          options={[
+            { value: "landscape", label: t("panel.landscape") },
+            { value: "portrait", label: t("panel.portrait") },
+          ]}
+          value={orientation}
+          onPick={(next) => {
+            if (preset) {
+              const size = presetSize(preset.id, next);
+              resize(size.width, size.height);
+            } else if (next !== orientation) {
+              resize(page.height, page.width);
+            }
+          }}
+        />
+      </Section>
+      <Section title={t("panel.pageCustom")}>
+        <div className="flex flex-col gap-1">
+          <NumberField
+            label={t("common.width")}
+            value={Math.round(page.width)}
+            min={50}
+            max={MAX_PAGE_SIZE}
+            onCommit={(width) => resize(width, page.height)}
+          />
+          <NumberField
+            label={t("common.height")}
+            value={Math.round(page.height)}
+            min={50}
+            max={MAX_PAGE_SIZE}
+            onCommit={(height) => resize(page.width, height)}
+          />
+        </div>
+      </Section>
+      <Section title={t("panel.background")}>
+        <div role="group" className="grid grid-cols-10 gap-1">
+          <button
+            type="button"
+            title={t("panel.backgroundNone")}
+            aria-label={t("panel.backgroundNone")}
+            aria-pressed={page.background === null}
+            onClick={() => onChange({ kind: "background", color: null })}
+            className={cn(
+              "h-5 w-5 rounded-sm border bg-background hover:ring-1 hover:ring-primary",
+              page.background === null && "border-primary",
+            )}
+          >
+            <span className="mx-auto block h-px w-3 rotate-45 bg-foreground" />
+          </button>
+          {documentColors.palette.map((color) => (
+            <button
+              key={color}
+              type="button"
+              title={color}
+              aria-label={color}
+              aria-pressed={page.background === color}
+              onClick={() => onChange({ kind: "background", color })}
+              className={cn(
+                "h-5 w-5 rounded-sm border border-border hover:ring-1 hover:ring-primary",
+                page.background === color && "border-primary",
+              )}
+            >
+              <span className="block h-full w-full rounded-sm" style={{ backgroundColor: color }} />
+            </button>
+          ))}
+        </div>
+      </Section>
+    </>
+  );
+}
+
+/** 主题标签：内置主题两列排开，点一下套到当前页；当前套用的那个高亮。 */
+function ThemeList({
+  themes,
+  active,
+  onPick,
+}: {
+  themes: ThemeSummary[];
+  active: string | null;
+  onPick: (theme: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <p className="text-xs text-muted-foreground">{t("panel.themeHint")}</p>
+      <div role="list" className="mt-3 grid grid-cols-2 gap-2">
+        {themes.map((item) => {
+          const label = t(`theme.${item.id}`);
+          const selected = item.id === active;
+          return (
+            <div role="listitem" key={item.id}>
+              <button
+                type="button"
+                title={label}
+                aria-pressed={selected}
+                onClick={() => onPick(item.id)}
+                className={cn(
+                  "flex w-full flex-col items-center gap-1 rounded-md border p-2 hover:border-primary",
+                  selected ? "border-primary bg-accent" : "border-border",
+                )}
+              >
+                <ThemePreview theme={item} size="lg" />
+                <span className="text-xs text-foreground">{label}</span>
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
@@ -119,23 +119,6 @@ export function SmallButton({
   );
 }
 
-/** 模拟下拉框：只读的白色边框盒子（静态外壳阶段不展开）。 */
-export function ComboBox({ value, wide = false }: { value: string; wide?: boolean }) {
-  return (
-    <button
-      type="button"
-      aria-haspopup="listbox"
-      className={cn(
-        "flex h-6 items-center justify-between gap-2 rounded-sm border border-border bg-background px-2 text-xs text-foreground hover:border-muted-foreground/40",
-        wide ? "w-combo-wide" : "w-14",
-      )}
-    >
-      <span className="truncate">{value}</span>
-      <Icon name="caretDown" size={10} className="shrink-0 text-tertiary" />
-    </button>
-  );
-}
-
 /**
  * 分组：左右内边距 8，组间 1px 竖线，组名居中贴底，右下角可带对话框启动器。
  * `label` 为空时仍保留底部行高，让相邻分组的组名对齐。
@@ -166,26 +149,51 @@ export function RibbonGroup({
   );
 }
 
-/** 竖排的上下滚动按钮（画廊右侧）。 */
-export function GalleryScroller({ prev, next }: { prev: string; next: string }) {
+/**
+ * 画廊：固定可视宽度的缩略图条（快速样式、主题），放不下的横向滚动；
+ * 右侧上下箭头各滚一格（一格 = 第一个缩略图的宽度）。
+ */
+export function Gallery({
+  prev,
+  next,
+  children,
+}: {
+  prev: string;
+  next: string;
+  children: ReactNode;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const scroll = (direction: number) => {
+    const track = trackRef.current;
+    const first = track?.firstElementChild;
+    if (!track || !first) return;
+    track.scrollBy({ left: direction * (first.clientWidth + 2), behavior: "smooth" });
+  };
   return (
-    <span className="flex h-12 flex-col justify-center">
-      <button
-        type="button"
-        aria-label={prev}
-        title={prev}
-        className="flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary"
-      >
-        <Icon name="caretUp" size={10} />
-      </button>
-      <button
-        type="button"
-        aria-label={next}
-        title={next}
-        className="flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary"
-      >
-        <Icon name="caretDown" size={10} />
-      </button>
-    </span>
+    <div className="flex items-start gap-0.5">
+      <div ref={trackRef} className="gallery-track flex w-gallery shrink-0 gap-0.5 overflow-x-auto">
+        {children}
+      </div>
+      <span className="flex h-12 shrink-0 flex-col justify-center">
+        <button
+          type="button"
+          aria-label={prev}
+          title={prev}
+          onClick={() => scroll(-1)}
+          className="flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary"
+        >
+          <Icon name="caretUp" size={10} />
+        </button>
+        <button
+          type="button"
+          aria-label={next}
+          title={next}
+          onClick={() => scroll(1)}
+          className="flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary"
+        >
+          <Icon name="caretDown" size={10} />
+        </button>
+      </span>
+    </div>
   );
 }

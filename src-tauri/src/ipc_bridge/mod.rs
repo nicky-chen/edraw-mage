@@ -129,6 +129,10 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             let res = commands::theme::handle_font_families(&state)?;
             serde_json::to_value(res).map_err(AppError::from)
         }),
+        ("symbol_catalog", |_state, _body| {
+            let res = commands::symbols::handle_symbol_catalog();
+            serde_json::to_value(res).map_err(AppError::from)
+        }),
         ("element_insert", |state, body| {
             bridge(state, body, "req", commands::edit::handle_element_insert)
         }),

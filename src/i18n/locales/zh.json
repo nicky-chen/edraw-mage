@@ -4,7 +4,9 @@
     "version": "v{{version}} · {{os}} / {{arch}}"
   },
   "common": {
-    "close": "关闭"
+    "close": "关闭",
+    "width": "宽度",
+    "height": "高度"
   },
   "doc": {
     "untitled": "未命名文档",
@@ -215,7 +217,8 @@
       "dashSolid": "实线",
       "dashDashed": "虚线",
       "dashDotted": "点线",
-      "dashDashDot": "点划线"
+      "dashDashDot": "点划线",
+      "customSize": "自定义字号"
     }
   },
   "rail": {
@@ -239,8 +242,6 @@
     "myLib": "我的库",
     "emptyHint": "拖拽图形到此处或者",
     "importSymbol": "导入符号",
-    "basicShapes": "基本形状",
-    "flowchart": "流程图",
     "mindmap": "思维导图",
     "org": "组织结构图",
     "network": "网络图",
@@ -252,7 +253,15 @@
     "addLibrary": "添加到符号库",
     "added": "已添加",
     "colorStrip": "快速取色",
-    "colorStripSettings": "色带设置"
+    "colorStripSettings": "色带设置",
+    "comingSoon": "后续版本提供",
+    "cat": {
+      "basic": "基本形状",
+      "arrow": "箭头",
+      "flowchart": "流程图",
+      "callout": "标注",
+      "frame": "标题栏与容器"
+    }
   },
   "panel": {
     "collapse": "收起面板",
@@ -298,8 +307,6 @@
     "connector": "连接线",
     "startArrow": "起点箭头",
     "endArrow": "终点箭头",
-    "pageComingSoon": "页面设置即将推出。",
-    "themeComingSoon": "主题即将推出。",
     "option": {
       "noFill": "无填充",
       "solidFill": "纯色",
@@ -327,7 +334,22 @@
         "diamond": "菱形",
         "circle": "圆形"
       }
-    }
+    },
+    "fontFamily": "字体",
+    "fontColor": "字体颜色",
+    "lineHeight": "行距",
+    "list": "列表",
+    "listNone": "无",
+    "bullet": "项目符号",
+    "decimal": "编号",
+    "pageSize": "页面大小",
+    "orientation": "方向",
+    "landscape": "横向",
+    "portrait": "纵向",
+    "pageCustom": "自定义尺寸",
+    "background": "背景色",
+    "backgroundNone": "无背景色",
+    "themeHint": "点一下把主题套到当前页：图形、线条、文字与连接线统一换色，布局与内容不变。"
   },
   "status": {
     "pages": "页面",
@@ -399,5 +421,102 @@
   },
   "editor": {
     "textEditor": "文字编辑"
+  },
+  "shadow": {
+    "none": "无阴影",
+    "outer": "右下阴影",
+    "bottomLeft": "左下阴影",
+    "topRight": "右上阴影",
+    "topLeft": "左上阴影",
+    "large": "大阴影"
+  },
+  "theme": {
+    "default": "默认",
+    "business": "商务蓝",
+    "fresh": "清新绿",
+    "warm": "暖橙",
+    "violet": "紫罗兰",
+    "sunset": "日落红",
+    "grayscale": "灰阶",
+    "night": "暗夜"
+  },
+  "shape": {
+    "rectangle": "矩形",
+    "square": "正方形",
+    "rounded_rectangle": "圆角矩形",
+    "ellipse": "椭圆",
+    "circle": "圆形",
+    "diamond": "菱形",
+    "parallelogram": "平行四边形",
+    "parallelogram_vertical": "纵向平行四边形",
+    "trapezoid": "梯形",
+    "triangle": "三角形",
+    "triangle_down": "倒三角",
+    "right_triangle": "直角三角形",
+    "pentagon": "五边形",
+    "hexagon": "六边形",
+    "heptagon": "七边形",
+    "octagon": "八边形",
+    "cross": "十字形",
+    "star4": "四角星",
+    "star5": "五角星",
+    "star6": "六角星",
+    "cloud": "云形",
+    "cylinder": "圆柱",
+    "semicircle": "半圆",
+    "sector": "扇形",
+    "chamfered_rectangle": "切角矩形",
+    "note": "便签",
+    "drop": "水滴",
+    "shield": "盾形",
+    "flag": "旗帜",
+    "arrow_right": "右箭头",
+    "arrow_left": "左箭头",
+    "arrow_up": "上箭头",
+    "arrow_down": "下箭头",
+    "double_arrow": "双向箭头",
+    "double_arrow_vertical": "纵向双向箭头",
+    "chevron_right": "右山形箭头",
+    "chevron_left": "左山形箭头",
+    "chevron_up": "上山形箭头",
+    "chevron_down": "下山形箭头",
+    "notched_arrow": "缺口箭头",
+    "striped_arrow": "条纹箭头",
+    "bent_arrow": "折角箭头",
+    "quad_arrow": "四向箭头",
+    "process": "流程",
+    "decision": "判断",
+    "terminator": "起止",
+    "data": "数据",
+    "document": "文档",
+    "multi_document": "多文档",
+    "predefined_process": "预定义流程",
+    "manual_input": "手动输入",
+    "stored_data": "存储数据",
+    "display": "显示",
+    "manual_operation": "手动操作",
+    "connector": "连接点",
+    "off_page_connector": "页外连接",
+    "delay": "延迟",
+    "merge": "合并",
+    "or": "或",
+    "summing_junction": "汇总连接",
+    "collate": "整理",
+    "card": "卡片",
+    "punched_tape": "穿孔纸带",
+    "loop_limit": "循环界限",
+    "sort": "排序",
+    "callout_rectangle": "矩形标注",
+    "callout_rounded": "圆角标注",
+    "callout_ellipse": "椭圆标注",
+    "callout_wedge": "楔形标注",
+    "bracket_left": "左方括号",
+    "bracket_right": "右方括号",
+    "brace_left": "左大括号",
+    "brace_right": "右大括号",
+    "title_block": "标题栏",
+    "container": "容器",
+    "list_block": "列表",
+    "grid": "网格"
   }
 }

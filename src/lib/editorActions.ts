@@ -5,8 +5,12 @@ import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
+import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
+import type { SymbolCategory } from "@/lib/types/bindings/SymbolCategory";
+import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
+import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 
 /** 样式请求去掉视口缩放：缩放是编辑器的状态，由它在转发时补上。 */
 export type StyleChange = Omit<StyleRequest, "zoom">;
@@ -38,8 +42,22 @@ export interface EditorActions {
   page: (action: PageAction) => void;
   /** 格式刷：把 `source` 的样式套到 `targets`。 */
   copyStyle: (source: string, targets: string[]) => void;
+  /** 内置主题目录（会话建立时取一次，顺序即界面上的展示顺序）。 */
+  themes: ThemeSummary[];
+  /** 当前页最近套用的主题；null 表示没套过，或套过之后换了文档 / 页面。 */
+  theme: string | null;
   /** 给当前页套用内置主题（按 id）。 */
   applyTheme: (theme: string) => void;
+  /** 内置符号目录（会话建立时取一次）：符号库面板、替换形状菜单照它画缩略图。 */
+  symbols: SymbolGroup[];
+  /** 插入一个内置符号：放到页面中心的空位上（引擎负责级联错开）。 */
+  insertSymbol: (id: ShapeKind) => void;
+  /** 符号库面板里显示的分类。 */
+  libraryCategories: SymbolCategory[];
+  setLibraryCategories: (categories: SymbolCategory[]) => void;
+  /** 系统字体族；第一次打开字体列表时才取，取到之前是空数组。 */
+  fonts: string[];
+  loadFonts: () => void;
   /** 格式刷：已吸取样式的源元素；null 表示没在格式刷状态。 */
   formatBrush: string | null;
   /** 吸取当前唯一选中元素的样式，进入格式刷状态。 */
@@ -62,7 +80,15 @@ const EMPTY_ACTIONS: EditorActions = {
   addPage: noop,
   page: noop,
   copyStyle: noop,
+  themes: [],
+  theme: null,
   applyTheme: noop,
+  symbols: [],
+  insertSymbol: noop,
+  libraryCategories: [],
+  setLibraryCategories: noop,
+  fonts: [],
+  loadFonts: noop,
   formatBrush: null,
   armFormatBrush: noop,
   cancelFormatBrush: noop,

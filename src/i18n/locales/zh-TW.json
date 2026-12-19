@@ -4,7 +4,9 @@
     "version": "v{{version}} · {{os}} / {{arch}}"
   },
   "common": {
-    "close": "關閉"
+    "close": "關閉",
+    "width": "寬度",
+    "height": "高度"
   },
   "doc": {
     "untitled": "未命名檔案",
@@ -215,7 +217,8 @@
       "dashSolid": "實線",
       "dashDashed": "虛線",
       "dashDotted": "點線",
-      "dashDashDot": "點劃線"
+      "dashDashDot": "點劃線",
+      "customSize": "自訂字型大小"
     }
   },
   "rail": {
@@ -239,8 +242,6 @@
     "myLib": "我的符號庫",
     "emptyHint": "拖曳圖形到此處，或者",
     "importSymbol": "匯入符號",
-    "basicShapes": "基本圖形",
-    "flowchart": "流程圖",
     "mindmap": "心智圖",
     "org": "組織架構圖",
     "network": "網路圖",
@@ -252,7 +253,15 @@
     "addLibrary": "新增至符號庫",
     "added": "已新增",
     "colorStrip": "快速取色",
-    "colorStripSettings": "色帶設定"
+    "colorStripSettings": "色帶設定",
+    "comingSoon": "後續版本提供",
+    "cat": {
+      "basic": "基本形狀",
+      "arrow": "箭頭",
+      "flowchart": "流程圖",
+      "callout": "標註",
+      "frame": "標題欄與容器"
+    }
   },
   "panel": {
     "collapse": "收合面板",
@@ -298,8 +307,6 @@
     "connector": "連接線",
     "startArrow": "起點箭頭",
     "endArrow": "終點箭頭",
-    "pageComingSoon": "頁面設定即將推出。",
-    "themeComingSoon": "主題即將推出。",
     "option": {
       "noFill": "無填充",
       "solidFill": "純色",
@@ -327,7 +334,22 @@
         "diamond": "菱形",
         "circle": "圓形"
       }
-    }
+    },
+    "fontFamily": "字型",
+    "fontColor": "字型色彩",
+    "lineHeight": "行距",
+    "list": "清單",
+    "listNone": "無",
+    "bullet": "項目符號",
+    "decimal": "編號",
+    "pageSize": "頁面大小",
+    "orientation": "方向",
+    "landscape": "橫向",
+    "portrait": "縱向",
+    "pageCustom": "自訂尺寸",
+    "background": "背景色彩",
+    "backgroundNone": "無背景色彩",
+    "themeHint": "點一下把主題套到目前頁面：圖形、線條、文字與連接線統一換色，版面與內容不變。"
   },
   "status": {
     "pages": "頁面",
@@ -399,5 +421,102 @@
   },
   "editor": {
     "textEditor": "文字編輯"
+  },
+  "shadow": {
+    "none": "無陰影",
+    "outer": "右下陰影",
+    "bottomLeft": "左下陰影",
+    "topRight": "右上陰影",
+    "topLeft": "左上陰影",
+    "large": "大陰影"
+  },
+  "theme": {
+    "default": "預設",
+    "business": "商務藍",
+    "fresh": "清新綠",
+    "warm": "暖橙",
+    "violet": "紫羅蘭",
+    "sunset": "日落紅",
+    "grayscale": "灰階",
+    "night": "暗夜"
+  },
+  "shape": {
+    "rectangle": "矩形",
+    "square": "正方形",
+    "rounded_rectangle": "圓角矩形",
+    "ellipse": "橢圓",
+    "circle": "圓形",
+    "diamond": "菱形",
+    "parallelogram": "平行四邊形",
+    "parallelogram_vertical": "縱向平行四邊形",
+    "trapezoid": "梯形",
+    "triangle": "三角形",
+    "triangle_down": "倒三角",
+    "right_triangle": "直角三角形",
+    "pentagon": "五邊形",
+    "hexagon": "六邊形",
+    "heptagon": "七邊形",
+    "octagon": "八邊形",
+    "cross": "十字形",
+    "star4": "四角星",
+    "star5": "五角星",
+    "star6": "六角星",
+    "cloud": "雲形",
+    "cylinder": "圓柱",
+    "semicircle": "半圓",
+    "sector": "扇形",
+    "chamfered_rectangle": "切角矩形",
+    "note": "便條",
+    "drop": "水滴",
+    "shield": "盾形",
+    "flag": "旗幟",
+    "arrow_right": "右箭頭",
+    "arrow_left": "左箭頭",
+    "arrow_up": "上箭頭",
+    "arrow_down": "下箭頭",
+    "double_arrow": "雙向箭頭",
+    "double_arrow_vertical": "縱向雙向箭頭",
+    "chevron_right": "右山形箭頭",
+    "chevron_left": "左山形箭頭",
+    "chevron_up": "上山形箭頭",
+    "chevron_down": "下山形箭頭",
+    "notched_arrow": "缺口箭頭",
+    "striped_arrow": "條紋箭頭",
+    "bent_arrow": "折角箭頭",
+    "quad_arrow": "四向箭頭",
+    "process": "流程",
+    "decision": "判斷",
+    "terminator": "起止",
+    "data": "資料",
+    "document": "文件",
+    "multi_document": "多文件",
+    "predefined_process": "預定義流程",
+    "manual_input": "手動輸入",
+    "stored_data": "儲存資料",
+    "display": "顯示",
+    "manual_operation": "手動操作",
+    "connector": "連接點",
+    "off_page_connector": "頁外連接",
+    "delay": "延遲",
+    "merge": "合併",
+    "or": "或",
+    "summing_junction": "彙總連接",
+    "collate": "整理",
+    "card": "卡片",
+    "punched_tape": "穿孔紙帶",
+    "loop_limit": "迴圈界限",
+    "sort": "排序",
+    "callout_rectangle": "矩形標註",
+    "callout_rounded": "圓角標註",
+    "callout_ellipse": "橢圓標註",
+    "callout_wedge": "楔形標註",
+    "bracket_left": "左方括號",
+    "bracket_right": "右方括號",
+    "brace_left": "左大括號",
+    "brace_right": "右大括號",
+    "title_block": "標題欄",
+    "container": "容器",
+    "list_block": "清單",
+    "grid": "網格"
   }
 }

@@ -119,6 +119,8 @@ impl SystemFonts {
         let mut names: Vec<String> = index
             .values()
             .filter_map(|list| list.first().map(|font| font.family.clone()))
+            // 系统私有的隐藏字体族以「.」开头（回退字形表之类），不该出现在字体列表里
+            .filter(|name| is_user_facing_family(name))
             .collect();
         names.sort_by_key(|name| name.to_lowercase());
         names.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
@@ -253,6 +255,11 @@ fn family_name(face: &ttf_parser::Face) -> Option<String> {
     None
 }
 
+/// 字体族是否该出现在字体列表里：系统私有的隐藏字体族以「.」开头（回退字形表之类），不列。
+fn is_user_facing_family(name: &str) -> bool {
+    !name.starts_with('.')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,5 +344,13 @@ mod tests {
     fn reexport_is_the_same_type() {
         // 确认再导出路径与本地类型一致（防止两套类型并存）
         let _: &ReexportedSystemFonts = &SystemFonts::new();
+    }
+
+    #[test]
+    fn hidden_system_families_are_left_out_of_the_list() {
+        assert!(is_user_facing_family("Helvetica"));
+        assert!(is_user_facing_family("PingFang SC"));
+        // 系统私有的回退字形表不列给用户
+        assert!(!is_user_facing_family(".cjk symbols fallback sc thin"));
     }
 }

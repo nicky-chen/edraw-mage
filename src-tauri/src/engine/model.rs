@@ -134,15 +134,7 @@ impl Element {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, export_to = "../../src/lib/types/bindings/ShapeKind.ts")]
-pub enum ShapeKind {
-    Rectangle,
-    RoundedRectangle,
-    Ellipse,
-    Diamond,
-}
+pub use super::shapes::ShapeKind;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/ShapeElement.ts")]
@@ -154,11 +146,19 @@ pub struct ShapeElement {
 }
 
 impl ShapeElement {
+    /// 新建图形：默认样式（白底、深灰线）；括号这类线形符号默认不填充。
     pub fn new(x: f64, y: f64, width: f64, height: f64, shape: ShapeKind) -> Self {
+        let mut style = ShapeStyle::default();
+        if !shape.def().filled {
+            style.fill = Fill {
+                kind: FillKind::None,
+                color: None,
+            };
+        }
         Self {
             base: ElementBase::new(x, y, width, height),
             shape,
-            style: ShapeStyle::default(),
+            style,
             text: None,
         }
     }

@@ -8,7 +8,7 @@ use super::geom::handles::{Handle, SelectionGeometry};
 use super::geom::{Bounds, Point};
 use super::model::{
     Arrowhead, ConnectorKind, DashStyle, Endpoint, Fill, ListStyle, Shadow, ShapeKind, TextAlign,
-    VAlign,
+    TextStyle, VAlign,
 };
 use super::ops::{Alignment, DistributeAxis, Reorder};
 use super::render::RenderItem;
@@ -67,6 +67,8 @@ pub struct SceneDto {
     pub glue_points: Vec<Point>,
     /// 唯一选中的连接线的拐点（文档坐标）；前端画拐点手柄。
     pub waypoints: Vec<Point>,
+    /// 新文字的默认样式：选中元素还没有文字时，功能区的字体 / 字号按它显示。
+    pub text_defaults: TextStyle,
 }
 
 /// 选择集的可视化：几何给前端画虚线框与手柄，`ids` 标明作用对象。
@@ -91,6 +93,10 @@ pub struct InsertShapeRequest {
     pub height: f64,
     /// 视口缩放（选中框手柄间距按屏幕像素保持恒定）。
     pub zoom: f64,
+    /// 当前可视区（页面坐标）。给了它，落点与已有元素重叠时就只在可视区里找空位，
+    /// 新图形一定出现在用户看得见的地方；不给就不受限制。
+    #[serde(default)]
+    pub within: Option<Bounds>,
 }
 
 /// 指针拾取入参：命中最上层元素；`additive` = Shift 加选（再点一次取消）。

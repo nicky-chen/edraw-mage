@@ -16,7 +16,7 @@ import type { Point } from "@/lib/types/bindings/Point";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { Tool } from "@/lib/editorActions";
-import { PAGE, RULER, fitZoom, pageOrigin, rulerTicks } from "./layout";
+import { PAGE, RULER, pageOrigin, rulerTicks, type PageSize } from "./layout";
 import type { EditorSession } from "./useEditorSession";
 
 /** 取色色带：色块 8×16，间距 1。色值是内容数据（调色板），不走界面令牌。 */
@@ -178,7 +178,12 @@ function ScrollThumb({ vertical }: { vertical?: boolean }) {
 
 /** 图形路径的变换（含镜像）；文字行不镜像，保持可读。 */
 function itemTransform(item: RenderItem, withFlip: boolean): string {
-  let transform = `translate(${item.x} ${item.y})`;
+  return `translate(${item.x} ${item.y})${itemLocalTransform(item, withFlip)}`;
+}
+
+/** 元素框内的变换：绕中心旋转 + 镜像，不含位移。 */
+function itemLocalTransform(item: RenderItem, withFlip: boolean): string {
+  let transform = "";
   if (item.rotation !== 0) {
     transform += ` rotate(${item.rotation} ${item.width / 2} ${item.height / 2})`;
   }
@@ -200,6 +205,33 @@ function textAnchorOf(
     case "right":
       return "end";
   }
+}
+
+/** 元素阴影滤镜的 id（同一页里每个带阴影的元素一个滤镜，定义在页面 `<defs>` 里）。 */
+const shadowFilterId = (id: string) => `canvas-shadow-${id}`;
+
+/** 元素外阴影的 SVG 滤镜：偏移按文档坐标，模糊半径是高斯标准差的两倍（与 CSS 的 blur 一致）。 */
+function ShadowFilter({ item }: { item: RenderItem }) {
+  const shadow = item.shadow;
+  if (!shadow) return null;
+  return (
+    <filter
+      id={shadowFilterId(item.id)}
+      // 滤镜区域默认只比图形大一成，大阴影会被裁掉：按图形包围盒放宽
+      x="-100%"
+      y="-100%"
+      width="300%"
+      height="300%"
+    >
+      <feDropShadow
+        dx={shadow.offset_x}
+        dy={shadow.offset_y}
+        stdDeviation={shadow.blur / 2}
+        floodColor={shadow.color}
+        floodOpacity={shadow.opacity}
+      />
+    </filter>
+  );
 }
 
 /** 悬浮「+」离图形边的间距、半径与十字半长（屏幕 px，随缩放换算成文档单位）。 */
@@ -239,6 +271,15 @@ const CLICK_SLOP = 4;
 function ItemNode({ item, zoom, hideText }: { item: RenderItem; zoom: number; hideText: boolean }) {
   const shapeTransform = itemTransform(item, true);
   const textTransform = itemTransform(item, false);
+  const pathProps = {
+    d: item.path ?? undefined,
+    fill: item.fill ?? "none",
+    stroke: item.stroke,
+    strokeWidth: item.stroke_width,
+    strokeDasharray: item.stroke_dasharray ?? undefined,
+    strokeLinejoin: "round" as const,
+    strokeLinecap: "round" as const,
+  };
   return (
     <g data-element-id={item.id}>
       {/* 连接线很细：垫一条透明的宽线放大命中区；文本框同理垫一块透明底 */}
@@ -261,11 +302,19 @@ function ItemNode({ item, zoom, hideText }: { item: RenderItem; zoom: number; hi
           fill="transparent"
         />
       )}
-      {item.path && (
+      {item.path && item.shadow && (
+        // 带阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图形旋转
+        <g transform={`translate(${item.x} ${item.y})`} filter={`url(#${shadowFilterId(item.id)})`}>
+          <path {...pathProps} transform={itemLocalTransform(item, true)} />
+        </g>
+      )}
+      {item.path && !item.shadow && <path {...pathProps} transform={shapeTransform} />}
+      {/* 形状的细节线（分隔线、折角）：只描边，跟随图形的位移、旋转与镜像 */}
+      {item.detail_path && (
         <path
-          d={item.path}
+          d={item.detail_path}
           transform={shapeTransform}
-          fill={item.fill ?? "none"}
+          fill="none"
           stroke={item.stroke}
           strokeWidth={item.stroke_width}
           strokeDasharray={item.stroke_dasharray ?? undefined}
@@ -623,15 +672,23 @@ const dataAttr = (target: Element, name: string) =>
   target.closest(`[${name}]`)?.getAttribute(name) ?? null;
 
 export interface CanvasStageProps {
+  /** 缩放是编辑器的状态（视口归前端管），画布只读。 */
   zoom: number;
-  onZoomChange: (zoom: number) => void;
+  /** 视口（工作区）尺寸变了：整页适配要靠它算缩放。 */
+  onViewportChange: (size: { width: number; height: number }) => void;
   session: EditorSession;
   tool: Tool;
   onToolChange: (tool: Tool) => void;
 }
 
 /** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带。 */
-export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }: CanvasStageProps) {
+export function CanvasStage({
+  zoom,
+  onViewportChange,
+  session,
+  tool,
+  onToolChange,
+}: CanvasStageProps) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   /** 悬浮中的图形：给它显示四向「+」。 */
   const [hovered, setHovered] = useState<string | null>(null);
@@ -706,20 +763,16 @@ export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }:
   useLayoutEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
-    const update = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    const update = () => {
+      const next = { width: el.clientWidth, height: el.clientHeight };
+      setSize(next);
+      onViewportChange(next);
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
-
-  // 首次拿到视口尺寸时按整页适配；用户之后调整缩放不再被覆盖。
-  const fitted = useRef(false);
-  useEffect(() => {
-    if (fitted.current || size.width === 0) return;
-    fitted.current = true;
-    onZoomChange(fitZoom(size.width, size.height));
-  }, [size, onZoomChange]);
+  }, [onViewportChange]);
 
   // 缩放变化后重取场景：选中框手柄的位置按屏幕像素恒定，跟缩放相关。
   const loadScene = session.loadScene;
@@ -731,7 +784,9 @@ export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }:
     loadScene(zoom);
   }, [zoom, scene, loadScene]);
 
-  const origin = pageOrigin(size.width, size.height, zoom);
+  // 页面尺寸以场景为准（页面可以改大小）；场景还没到时用默认的 A4 横向垫底
+  const page: PageSize = scene?.page ?? PAGE;
+  const origin = pageOrigin(size.width, size.height, zoom, page);
 
   /** 指针事件 → 文档坐标（页面左上角为原点；页面外的灰色工作区给出负坐标或超页坐标）。 */
   const toDoc = (event: { clientX: number; clientY: number }) => {
@@ -1038,13 +1093,23 @@ export function CanvasStage({ zoom, onZoomChange, session, tool, onToolChange }:
           >
             <svg
               ref={svgRef}
-              width={PAGE.width * zoom}
-              height={PAGE.height * zoom}
-              viewBox={`0 0 ${PAGE.width} ${PAGE.height}`}
+              width={page.width * zoom}
+              height={page.height * zoom}
+              viewBox={`0 0 ${page.width} ${page.height}`}
               className="absolute bg-canvas-paper shadow-md"
-              style={{ left: origin.x, top: origin.y }}
+              style={{
+                left: origin.x,
+                top: origin.y,
+                // 页面背景色是文档数据；没设（null）就是纸面白
+                backgroundColor: scene?.page.background ?? undefined,
+              }}
               data-canvas="page"
             >
+              <defs>
+                {scene?.items.map((item) => (
+                  <ShadowFilter key={item.id} item={item} />
+                ))}
+              </defs>
               {scene?.items.map((item) => (
                 <ItemNode key={item.id} item={item} zoom={zoom} hideText={item.id === editing} />
               ))}

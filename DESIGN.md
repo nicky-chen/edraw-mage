@@ -107,6 +107,8 @@
 | 分组 | 左右内边距 8，组间 1px 竖分隔线；组名 12 号弱文字居中贴底；右下角对话框启动器 10×10 |
 | 选中 / 悬停 | 选中：`bg-accent` + 品牌蓝文字；悬停：`bg-secondary` |
 | 不可用 | 图标与文字用 `disabled` 色 |
+| 画廊 | 可视宽 240（`w-gallery`，约五个缩略图），其余横向滚动；右侧上下箭头各滚一格，不显示滚动条 |
+| 下拉框 | 高 24、字号 12、1px 边框；窄的（字号）宽 56（`w-14`），宽的（字体）宽 150（`w-combo-wide`）；点开是 `listbox` 浮层 |
 | 对话框 | 720×520（`w-dialog-w` / `h-dialog-h`），最外层 `rounded-xl`；允许 `shadow-lg` 的界面层只有对话框、功能区下拉菜单浮层（`ribbon/RibbonMenu.tsx`，fixed 定位）与编辑器的错误提示横幅（`editor/ErrorBanner.tsx`） |
 
 ## 九、回归锁

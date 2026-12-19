@@ -131,9 +131,12 @@ export function StatusBar({
   onPageSwitch,
   onPageRename,
   onPageDelete,
+  onFitPage,
 }: {
   zoom: number;
   onZoomChange: (zoom: number) => void;
+  /** 整页适配：按当前页面尺寸与视口大小算缩放。 */
+  onFitPage: () => void;
   shapeCount?: number;
   /** 全部页面（按顺序）。 */
   pages: PageSummary[];
@@ -219,11 +222,7 @@ export function StatusBar({
           <Icon name="caretDown" size={10} className="text-tertiary" />
         </button>
         <StatusButton label={t("status.pageNav")} icon="pageNav" />
-        <StatusButton
-          label={t("status.fitWhole")}
-          icon="fitWhole"
-          onClick={() => onZoomChange(1)}
-        />
+        <StatusButton label={t("status.fitWhole")} icon="fitWhole" onClick={onFitPage} />
       </div>
     </footer>
   );

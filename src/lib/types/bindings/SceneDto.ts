@@ -6,6 +6,7 @@ import type { PageSummary } from "./PageSummary";
 import type { Point } from "./Point";
 import type { RenderItem } from "./RenderItem";
 import type { SelectionBox } from "./SelectionBox";
+import type { TextStyle } from "./TextStyle";
 
 /**
  * 场景快照 = 命令的统一返回值：每个编辑命令都返回它，前端照着画即可。
@@ -35,4 +36,8 @@ glue_points: Array<Point>,
 /**
  * 唯一选中的连接线的拐点（文档坐标）；前端画拐点手柄。
  */
-waypoints: Array<Point>, };
+waypoints: Array<Point>, 
+/**
+ * 新文字的默认样式：选中元素还没有文字时，功能区的字体 / 字号按它显示。
+ */
+text_defaults: TextStyle, };

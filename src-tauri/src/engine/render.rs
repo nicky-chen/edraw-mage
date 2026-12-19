@@ -12,8 +12,8 @@ use ts_rs::TS;
 
 use super::geom::{element_center, Bounds, Point};
 use super::model::{
-    Arrowhead, ConnectorElement, DashStyle, Element, ElementBase, Endpoint, Page, Shadow,
-    TextAlign, TextProps, VAlign,
+    Arrowhead, ConnectorElement, ConnectorKind, DashStyle, Element, ElementBase, Endpoint, Page,
+    Shadow, ShapeKind, TextAlign, TextProps, VAlign,
 };
 use super::ports;
 use super::routing::{self, Route};
@@ -61,6 +61,8 @@ pub struct RenderItem {
     pub path: Option<String>,
     /// 实心箭头等「填充绘制」的附加路径（局部坐标）。
     pub marker_path: Option<String>,
+    /// 形状的细节线（局部坐标）：只描边、不填充——分隔线、折角、符号内部的线条。
+    pub detail_path: Option<String>,
     pub fill: Option<String>,
     pub stroke: String,
     pub stroke_width: f64,
@@ -70,6 +72,13 @@ pub struct RenderItem {
     pub dash: DashStyle,
     /// 外阴影（只有形状有）：界面照它画投影。
     pub shadow: Option<Shadow>,
+    /// 形状种类（只有形状有）：给界面标出「替换形状」的当前值用，画法仍看 `path`。
+    pub shape: Option<ShapeKind>,
+    /// 连接线的线型（只有连接线有）：给界面标出当前值用。
+    pub connector_kind: Option<ConnectorKind>,
+    /// 两端的箭头（只有连接线有）：给界面标出当前值用，画法仍看 `marker_path`。
+    pub begin_arrow: Option<Arrowhead>,
+    pub end_arrow: Option<Arrowhead>,
     /// 文字行（图形内嵌文字、独立文本框、连接线标注）。
     pub text: Vec<TextLine>,
     /// 连接线两端的文档坐标 `[起点, 终点]`（钉在图形上时随图形变化）；其他元素为空。
@@ -94,14 +103,26 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
         Element::Shape(shape) => {
             let mut item = base_item(base, RenderItemKind::Shape);
             item.path = Some(shape_path(shape.shape, base.width, base.height));
+            let details =
+                crate::engine::shapes::shape_details(shape.shape, base.width, base.height);
+            item.detail_path = (!details.is_empty()).then_some(details);
             item.fill = shape.style.fill.color.clone();
             item.stroke = shape.style.stroke.color.clone();
             item.stroke_width = shape.style.stroke.width;
             item.stroke_dasharray = dasharray(shape.style.stroke.dash);
             item.dash = shape.style.stroke.dash;
             item.shadow = shape.style.shadow.clone();
-            if let Some(text) = &shape.text {
-                item.text = text_lines(base.width, base.height, text, measurer);
+            item.shape = Some(shape.shape);
+            // 空文字（设了文字样式但还没输入）不排行；文字排在形状的文字区里
+            if let Some(text) = shape.text.as_ref().filter(|text| !text.content.is_empty()) {
+                let (x, y, width, height) =
+                    crate::engine::shapes::text_rect(shape.shape, base.width, base.height);
+                let mut lines = text_lines(width, height, text, measurer);
+                for line in &mut lines {
+                    line.x += x;
+                    line.y += y;
+                }
+                item.text = lines;
             }
             item
         }
@@ -127,12 +148,17 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         flip_v: base.flip_v,
         path: None,
         marker_path: None,
+        detail_path: None,
         fill: None,
         stroke: String::new(),
         stroke_width: 0.0,
         stroke_dasharray: None,
         dash: DashStyle::Solid,
         shadow: None,
+        shape: None,
+        connector_kind: None,
+        begin_arrow: None,
+        end_arrow: None,
         text: Vec::new(),
         ends: Vec::new(),
     }
@@ -206,6 +232,9 @@ fn render_connector(
     item.stroke_width = connector.style.width;
     item.stroke_dasharray = dasharray(connector.style.dash);
     item.dash = connector.style.dash;
+    item.connector_kind = Some(connector.connector);
+    item.begin_arrow = Some(connector.style.begin_arrow);
+    item.end_arrow = Some(connector.style.end_arrow);
     item.ends = vec![start, end];
 
     if let Some(text) = &connector.text {
@@ -538,39 +567,155 @@ fn dasharray(dash: DashStyle) -> Option<String> {
     }
 }
 
-/// 把整页写成 SVG（与界面同一份渲染项）。
+/// 外阴影的 SVG 滤镜：模糊半径是高斯标准差的两倍（与 CSS 的 `blur` 一致，界面同理）。
+/// 滤镜区域默认只比图形大一成，大阴影会被裁掉：按图形包围盒放宽。
+#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
+fn shadow_filter(id: usize, shadow: &Shadow) -> String {
+    format!(
+        "<filter id=\"shadow-{id}\" x=\"-100%\" y=\"-100%\" width=\"300%\" height=\"300%\">\
+         <feDropShadow dx=\"{}\" dy=\"{}\" stdDeviation=\"{}\" flood-color=\"{}\" flood-opacity=\"{}\"/></filter>",
+        num(shadow.offset_x),
+        num(shadow.offset_y),
+        num(shadow.blur / 2.0),
+        escape_xml(&shadow.color),
+        num(shadow.opacity),
+    )
+}
+
+/// 渲染项元素框内的变换串：绕中心旋转 + 镜像，不含位移。
+#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
+fn item_local_transform(item: &RenderItem, with_flip: bool) -> String {
+    let mut transform = String::new();
+    if item.rotation != 0.0 {
+        transform.push_str(&format!(
+            "rotate({} {} {})",
+            num(item.rotation),
+            num(item.width / 2.0),
+            num(item.height / 2.0)
+        ));
+    }
+    if with_flip {
+        if item.flip_h {
+            transform.push_str(&format!(
+                "{}translate({} 0) scale(-1 1)",
+                if transform.is_empty() { "" } else { " " },
+                num(item.width)
+            ));
+        }
+        if item.flip_v {
+            transform.push_str(&format!(
+                "{}translate(0 {}) scale(1 -1)",
+                if transform.is_empty() { "" } else { " " },
+                num(item.height)
+            ));
+        }
+    }
+    transform
+}
+
+/// 渲染项的变换串：位移 + 元素框内的变换。文字行不镜像（翻转图形时文字保持可读），与界面画法一致。
+#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
+fn item_transform(item: &RenderItem, with_flip: bool) -> String {
+    let local = item_local_transform(item, with_flip);
+    let head = format!("translate({} {})", num(item.x), num(item.y));
+    if local.is_empty() {
+        head
+    } else {
+        format!("{head} {local}")
+    }
+}
+
+/// 把整页写成 SVG（与界面同一份渲染项：位置、旋转、镜像、阴影、页面背景都带上）。
 /// 导出命令在后续路线图接入；在那之前只有测试在用。
 #[cfg_attr(not(test), expect(dead_code, reason = "导出命令接入后由命令层调用"))]
 pub fn page_to_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
     let items = render_page(page, measurer);
-    let mut out = String::new();
-    out.push_str(&format!(
+    let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">\n",
         num(page.size.width),
         num(page.size.height),
         num(page.size.width),
         num(page.size.height)
-    ));
+    );
+    if let Some(background) = &page.background {
+        out.push_str(&format!(
+            "<rect width=\"{}\" height=\"{}\" fill=\"{}\"/>\n",
+            num(page.size.width),
+            num(page.size.height),
+            escape_xml(background)
+        ));
+    }
+    let shadows: Vec<&RenderItem> = items.iter().filter(|item| item.shadow.is_some()).collect();
+    if !shadows.is_empty() {
+        out.push_str("<defs>");
+        for (index, item) in shadows.iter().enumerate() {
+            out.push_str(&shadow_filter(
+                index,
+                item.shadow.as_ref().expect("筛过：有阴影"),
+            ));
+        }
+        out.push_str("</defs>\n");
+    }
     for item in &items {
+        let shadow_index = shadows
+            .iter()
+            .position(|shadowed| shadowed.id == item.id)
+            .filter(|_| item.shadow.is_some());
+        let local = item_local_transform(item, true);
+        let shape_transform = match shadow_index {
+            // 带阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图形旋转
+            Some(index) => {
+                out.push_str(&format!(
+                    "<g transform=\"translate({} {})\" filter=\"url(#shadow-{index})\">",
+                    num(item.x),
+                    num(item.y)
+                ));
+                local.clone()
+            }
+            // 不带阴影：位移直接写在路径上
+            None => item_transform(item, true),
+        };
         if let Some(path) = &item.path {
             out.push_str(&format!(
-                "<path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{}/>\n",
+                "<path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{} transform=\"{}\"/>\n",
                 escape_xml(path),
                 item.fill.as_deref().unwrap_or("none"),
                 escape_xml(&item.stroke),
                 num(item.stroke_width),
                 dash_attr(item),
+                shape_transform,
             ));
         }
         if let Some(marker) = &item.marker_path {
             out.push_str(&format!(
-                "<path d=\"{}\" fill=\"{}\" stroke=\"none\"/>\n",
+                "<path d=\"{}\" fill=\"{}\" stroke=\"none\" transform=\"{}\"/>\n",
                 escape_xml(marker),
-                escape_xml(&item.stroke)
+                escape_xml(&item.stroke),
+                shape_transform,
             ));
         }
-        for line in &item.text {
-            out.push_str(&text_svg(line));
+        if let Some(details) = &item.detail_path {
+            out.push_str(&format!(
+                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{} transform=\"{}\"/>\n",
+                escape_xml(details),
+                escape_xml(&item.stroke),
+                num(item.stroke_width),
+                dash_attr(item),
+                shape_transform,
+            ));
+        }
+        if shadow_index.is_some() {
+            out.push_str("</g>\n");
+        }
+        if !item.text.is_empty() {
+            out.push_str(&format!(
+                "<g transform=\"{}\">",
+                item_transform(item, false)
+            ));
+            for line in &item.text {
+                out.push_str(&text_svg(line));
+            }
+            out.push_str("</g>\n");
         }
     }
     out.push_str("</svg>");
@@ -626,7 +771,7 @@ mod tests {
     use super::*;
     use crate::engine::model::{
         ConnectorElement, ConnectorKind, ElementBase, Endpoint, LineStyle, Page, PageSize, PortRef,
-        ShapeElement, ShapeKind, TextStyle,
+        ShapeElement, ShapeKind, TextElement, TextStyle,
     };
     use crate::engine::text::FakeMeasurer;
 
@@ -910,6 +1055,56 @@ mod tests {
     }
 
     #[test]
+    fn detail_lines_ride_along_in_render_items_and_export() {
+        let mut element = shape("a", 10.0, 20.0, 100.0, 140.0);
+        if let Element::Shape(inner) = &mut element {
+            inner.shape = ShapeKind::Cylinder;
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        // 圆柱：顶面椭圆的下半圈是细节线；矩形这类没有细节线的形状是 None
+        let details = items[0].detail_path.as_deref().expect("圆柱有细节线");
+        assert!(
+            details.starts_with("M0 20 A50 20 0 0 0 100 20"),
+            "{details}"
+        );
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        assert!(
+            svg.contains(&format!(
+                "<path d=\"{details}\" fill=\"none\" stroke=\"#191919\""
+            )),
+            "导出里也要带上细节线：{svg}"
+        );
+        let plain = page_with(vec![shape("b", 0.0, 0.0, 100.0, 50.0)]);
+        assert_eq!(render_page(&plain, &FakeMeasurer)[0].detail_path, None);
+    }
+
+    #[test]
+    fn text_of_pointed_shapes_stays_inside_the_text_area() {
+        // 菱形：文字区是四边各收 1/4 的矩形，再留内边距 4
+        let mut element = shape("a", 0.0, 0.0, 120.0, 80.0);
+        if let Element::Shape(inner) = &mut element {
+            inner.shape = ShapeKind::Diamond;
+            inner.text = Some(centered_text("流程图"));
+        }
+        let page = page_with(vec![element]);
+        let lines = &render_page(&page, &FakeMeasurer)[0].text;
+        // 文字区 (30,20,60,40)：内宽 52、内高 32 → 三字 30pt 居中 x = 30 + 4 + 11 = 45，y = 20 + 20
+        assert_close(lines[0].x, 45.0);
+        assert_close(lines[0].y, 40.0);
+        // 向右的箭头：文字只在箭杆（上 1/4 到下 3/4）里垂直居中
+        let mut element = shape("b", 0.0, 0.0, 120.0, 60.0);
+        if let Element::Shape(inner) = &mut element {
+            inner.shape = ShapeKind::ArrowRight;
+            inner.text = Some(centered_text("流程图"));
+        }
+        let page = page_with(vec![element]);
+        let lines = &render_page(&page, &FakeMeasurer)[0].text;
+        assert_close(lines[0].y, 30.0);
+        assert_close(lines[0].x, 6.0 + 4.0 + (66.0 - 8.0 - 30.0) / 2.0);
+    }
+
+    #[test]
     fn page_to_svg_writes_page_size_paths_and_text() {
         let mut element = shape("a", 0.0, 0.0, 120.0, 60.0);
         if let Element::Shape(shape) = &mut element {
@@ -928,5 +1123,116 @@ mod tests {
         assert!(svg.contains(">流程&amp;图</text>"), "{svg}");
         assert!(svg.contains("font-family=\"Microsoft YaHei\""));
         assert!(svg.ends_with("</svg>"));
+    }
+
+    #[test]
+    fn exported_svg_carries_position_rotation_flip_and_background() {
+        let mut element = shape("a", 100.0, 50.0, 120.0, 60.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.base.rotation = 90.0;
+            shape.base.flip_h = true;
+            shape.text = Some(centered_text("标题"));
+        }
+        let mut page = page_with(vec![element]);
+        page.background = Some("#fff8ef".to_string());
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        // 页面背景铺在最底下
+        assert!(svg.contains("<rect width=\"842\" height=\"595\" fill=\"#fff8ef\"/>"));
+        // 路径带位移、旋转与镜像；文字带位移与旋转但不镜像
+        assert!(
+            svg.contains(
+                "transform=\"translate(100 50) rotate(90 60 30) translate(120 0) scale(-1 1)\""
+            ),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("<g transform=\"translate(100 50) rotate(90 60 30)\">"),
+            "{svg}"
+        );
+        assert!(!svg.contains("scale(-1 1)\">"), "文字不镜像：{svg}");
+    }
+
+    #[test]
+    fn exported_svg_draws_shadows_with_filters() {
+        let mut element = shape("a", 10.0, 20.0, 120.0, 60.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.base.rotation = 45.0;
+            shape.style.shadow = Some(Shadow::default());
+        }
+        let page = page_with(vec![element, shape("b", 0.0, 0.0, 20.0, 20.0)]);
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        // 滤镜定义在 defs 里：模糊是高斯标准差（默认阴影模糊半径 6 → 标准差 3）
+        assert!(
+            svg.contains("<defs><filter id=\"shadow-0\" x=\"-100%\" y=\"-100%\""),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("<feDropShadow dx=\"3\" dy=\"3\" stdDeviation=\"3\" flood-color=\"#000000\" flood-opacity=\"0.3\"/>"),
+            "{svg}"
+        );
+        // 带阴影的元素：外层组只平移并挂滤镜，旋转留给里面的路径（投影方向不随图形旋转）
+        assert!(
+            svg.contains("<g transform=\"translate(10 20)\" filter=\"url(#shadow-0)\"><path"),
+            "{svg}"
+        );
+        assert!(svg.contains("transform=\"rotate(45 60 30)\""), "{svg}");
+        // 没有阴影的元素照旧把位移写在路径上，且不引用滤镜
+        assert!(svg.contains("transform=\"translate(0 0)\""), "{svg}");
+        assert_eq!(
+            svg.matches("<filter id=").count(),
+            1,
+            "只给带阴影的元素定义滤镜：{svg}"
+        );
+    }
+
+    #[test]
+    fn render_items_expose_style_identity_for_the_ui() {
+        let mut shape_element = shape("a", 0.0, 0.0, 10.0, 10.0);
+        if let Element::Shape(inner) = &mut shape_element {
+            inner.shape = ShapeKind::Diamond;
+        }
+        let mut connector = ConnectorElement {
+            base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
+            connector: ConnectorKind::Orthogonal,
+            start: Endpoint::Free {
+                point: Point::new(0.0, 0.0),
+            },
+            end: Endpoint::Free {
+                point: Point::new(50.0, 50.0),
+            },
+            waypoints: Vec::new(),
+            style: LineStyle {
+                begin_arrow: Arrowhead::Diamond,
+                end_arrow: Arrowhead::Stealth,
+                ..LineStyle::default()
+            },
+            text: None,
+        };
+        connector.base.id = "c".to_string();
+        let page = page_with(vec![
+            shape_element,
+            Element::Connector(connector),
+            Element::Text(TextElement {
+                base: ElementBase::new(0.0, 0.0, 100.0, 20.0),
+                text: centered_text("x"),
+            }),
+        ]);
+        let items = render_page(&page, &FakeMeasurer);
+        assert_eq!(items[0].shape, Some(ShapeKind::Diamond));
+        assert_eq!(items[0].connector_kind, None);
+        assert_eq!(
+            (
+                items[1].connector_kind,
+                items[1].begin_arrow,
+                items[1].end_arrow
+            ),
+            (
+                Some(ConnectorKind::Orthogonal),
+                Some(Arrowhead::Diamond),
+                Some(Arrowhead::Stealth)
+            )
+        );
+        assert_eq!(items[1].shape, None);
+        assert_eq!((items[2].shape, items[2].connector_kind), (None, None));
     }
 }

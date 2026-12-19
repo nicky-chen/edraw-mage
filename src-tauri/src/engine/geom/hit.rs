@@ -3,7 +3,7 @@
 //! 所有判定都带容差（文档单位）：命令层按「描边半宽 + 屏幕像素余量 ÷ 缩放」算好后传进来，
 //! 这样缩放画布后点选手感不变。图形的判定一律在元素局部坐标系里做（已抵消旋转）。
 
-use super::{element_bounds, element_corners, to_local, Bounds, Point};
+use super::{element_bounds, element_corners, flip_local, to_local, Bounds, Point};
 use crate::engine::model::{ElementBase, ShapeKind};
 
 /// 点选余量（屏幕 px）：描边之外再放宽这么多，细线和小图形才好点中。
@@ -192,6 +192,35 @@ pub fn shape_signed_distance(
                 dist
             }
         }
+        // 其余形状的轮廓是任意路径：按展平后的多边形算
+        _ => polygon_signed_distance(
+            &crate::engine::shapes::outline_points(shape, width, height),
+            local,
+        ),
+    }
+}
+
+/// 点到一组多边形（每个首尾闭合，按奇偶规则判断内外）的有符号距离：轮廓内部为负。
+pub fn polygon_signed_distance(polygons: &[Vec<Point>], point: Point) -> f64 {
+    let inside = polygons
+        .iter()
+        .filter(|polygon| point_in_polygon(point, polygon))
+        .count()
+        % 2
+        == 1;
+    let mut distance = f64::MAX;
+    for polygon in polygons {
+        for index in 0..polygon.len() {
+            distance = distance.min(distance_to_polyline(
+                point,
+                &[polygon[index], polygon[(index + 1) % polygon.len()]],
+            ));
+        }
+    }
+    if inside {
+        -distance
+    } else {
+        distance
     }
 }
 
@@ -206,12 +235,13 @@ pub fn hit_shape(
     filled: bool,
     tolerance: f64,
 ) -> bool {
+    // 镜像只翻转图形路径：先还原到路径所在的坐标系再判
     let distance = shape_signed_distance(
         shape,
         base.width,
         base.height,
         radius,
-        to_local(base, point),
+        flip_local(base, to_local(base, point)),
     );
     if filled {
         distance <= tolerance
@@ -562,5 +592,81 @@ mod tests {
         // 放大 4 倍：屏幕 4px 的余量只有 1 个文档单位
         assert_close(pick_tolerance(2.0, 4.0), 2.0);
         assert_close(pick_tolerance(2.0, 0.0), 5.0);
+    }
+
+    #[test]
+    fn arbitrary_outlines_hit_inside_and_respect_mirroring() {
+        let mut callout = base(0.0, 0.0, 140.0, 100.0, 0.0);
+        // 标注气泡的尾巴在左下：尾巴尖附近算命中，右下对称的位置不算
+        assert!(hit_shape(
+            &callout,
+            ShapeKind::CalloutRectangle,
+            0.0,
+            Point::new(17.0, 92.0),
+            true,
+            0.5
+        ));
+        assert!(!hit_shape(
+            &callout,
+            ShapeKind::CalloutRectangle,
+            0.0,
+            Point::new(123.0, 92.0),
+            true,
+            0.5
+        ));
+        // 水平镜像后尾巴挪到右下
+        callout.flip_h = true;
+        assert!(!hit_shape(
+            &callout,
+            ShapeKind::CalloutRectangle,
+            0.0,
+            Point::new(17.0, 92.0),
+            true,
+            0.5
+        ));
+        assert!(hit_shape(
+            &callout,
+            ShapeKind::CalloutRectangle,
+            0.0,
+            Point::new(123.0, 92.0),
+            true,
+            0.5
+        ));
+        // 线形符号（方括号）默认不填充：只有贴着线才命中，中间能点穿
+        let bracket = base(0.0, 0.0, 30.0, 100.0, 0.0);
+        assert!(!hit_shape(
+            &bracket,
+            ShapeKind::BracketLeft,
+            0.0,
+            Point::new(15.0, 50.0),
+            false,
+            3.0
+        ));
+        assert!(hit_shape(
+            &bracket,
+            ShapeKind::BracketLeft,
+            0.0,
+            Point::new(1.0, 50.0),
+            false,
+            3.0
+        ));
+        // 自交的多边形（蝴蝶结）按奇偶规则：上下两个三角形算内部，左右缺口不算
+        let bow = base(0.0, 0.0, 80.0, 100.0, 0.0);
+        assert!(!hit_shape(
+            &bow,
+            ShapeKind::Collate,
+            0.0,
+            Point::new(5.0, 50.0),
+            true,
+            0.01
+        ));
+        assert!(hit_shape(
+            &bow,
+            ShapeKind::Collate,
+            0.0,
+            Point::new(20.0, 10.0),
+            true,
+            0.01
+        ));
     }
 }

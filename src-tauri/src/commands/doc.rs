@@ -117,6 +117,7 @@ mod tests {
             width: 100.0,
             height: 50.0,
             zoom: 1.0,
+            within: None,
         };
         let scene =
             crate::commands::edit::handle_element_insert(&mut state, insert).expect("insert");

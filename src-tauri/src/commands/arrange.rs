@@ -549,6 +549,7 @@ mod tests {
                     width: 40.0,
                     height: 40.0,
                     zoom: 1.0,
+                    within: None,
                 },
             )
             .expect("插入");
@@ -864,6 +865,7 @@ mod tests {
                 width: 40.0,
                 height: 40.0,
                 zoom: 1.0,
+                within: None,
             },
         )
         .expect("第二页插入");

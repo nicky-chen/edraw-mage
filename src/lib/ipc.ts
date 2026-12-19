@@ -26,6 +26,7 @@ import type { SceneRequest } from "@/lib/types/bindings/SceneRequest";
 import type { SelectionSetRequest } from "@/lib/types/bindings/SelectionSetRequest";
 import type { StyleCopyRequest } from "@/lib/types/bindings/StyleCopyRequest";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
+import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { ThemeRequest } from "@/lib/types/bindings/ThemeRequest";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import type { TextCommitRequest } from "@/lib/types/bindings/TextCommitRequest";
@@ -214,6 +215,11 @@ export function themeCatalog(): Promise<ThemeSummary[]> {
 /** 系统里可用的字体族名。 */
 export function fontFamilies(): Promise<string[]> {
   return call<string[]>("font_families");
+}
+
+/** 内置符号目录（按分类分组，带缩略图路径）。 */
+export function symbolCatalog(): Promise<SymbolGroup[]> {
+  return call<SymbolGroup[]>("symbol_catalog");
 }
 
 /** 草稿恢复：读回最近自动保存的文档；没有草稿返回 null。 */

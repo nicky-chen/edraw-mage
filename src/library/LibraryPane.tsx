@@ -1,11 +1,14 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
+import { SymbolThumb } from "@/components/SymbolThumb";
 import { Button } from "@/components/ui/button";
-import { BASIC_SHAPES, FLOWCHART_SHAPES, SymbolGlyph, type SymbolKind } from "./symbolGlyphs";
+import { useEditorActions } from "@/lib/editorActions";
+import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 
-type SectionId = "myLib" | "basicShapes" | "flowchart";
+/** 「我的库」分区的标识（不是符号分类）。 */
+const MY_LIB = "myLib";
 
 function Section({
   title,
@@ -35,54 +38,71 @@ function Section({
 }
 
 function SymbolGrid({
-  kinds,
+  symbols,
   onInsert,
 }: {
-  kinds: readonly SymbolKind[];
-  onInsert: (kind: SymbolKind) => void;
+  symbols: readonly SymbolSummary[];
+  onInsert: (symbol: SymbolSummary) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="grid grid-cols-4 gap-0.5 px-0.5 pb-2">
-      {kinds.map((kind) => (
-        <button
-          key={kind}
-          type="button"
-          aria-label={kind}
-          title={kind}
-          onClick={() => onInsert(kind)}
-          className="flex h-8 items-center justify-center rounded-sm hover:bg-accent"
-        >
-          <SymbolGlyph kind={kind} />
-        </button>
-      ))}
+      {symbols.map((symbol) => {
+        const label = t(`shape.${symbol.id}`);
+        return (
+          <button
+            key={symbol.id}
+            type="button"
+            aria-label={label}
+            title={label}
+            onClick={() => onInsert(symbol)}
+            className="flex h-8 items-center justify-center rounded-sm hover:bg-accent"
+          >
+            <SymbolThumb symbol={symbol} />
+          </button>
+        );
+      })}
     </div>
   );
 }
 
 /**
- * 符号库面板：搜索、标题行、带边框的分区卡片（我的库 / 基本形状 / 流程图）、底部「更多符号」。
- * 静态外壳阶段只展示占位符号，拖入画布的接线在画布交互阶段。
+ * 符号库面板：搜索、标题行、带边框的分区卡片（我的库 + 各符号分类）、底部「更多符号」。
+ * 符号与缩略图来自引擎的符号目录；显示哪些分类由符号库目录对话框决定。
+ * 点一个符号：按默认尺寸插到页面中心的空位上。
  */
-export function LibraryPane({
-  onOpenDialog,
-  onInsertSymbol,
-}: {
-  onOpenDialog: () => void;
-  /** 点击符号：插入对应图形到页面中心（拖入画布的接线后续接）。 */
-  onInsertSymbol: (kind: SymbolKind) => void;
-}) {
+export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
   const { t } = useTranslation();
-  const [sections, setSections] = useState<Record<SectionId, boolean>>({
-    myLib: true,
-    basicShapes: true,
-    flowchart: true,
-  });
-  const allOpen = Object.values(sections).every(Boolean);
-  const toggle = (id: SectionId) => setSections((s) => ({ ...s, [id]: !s[id] }));
-  const toggleAll = () => {
-    const next = !allOpen;
-    setSections({ myLib: next, basicShapes: next, flowchart: next });
-  };
+  const { symbols, libraryCategories, insertSymbol } = useEditorActions();
+  const [query, setQuery] = useState("");
+  /** 收起了的分区（分类标识或「我的库」）。搜索时一律展开。 */
+  const [collapsed, setCollapsed] = useState<readonly string[]>([]);
+
+  const needle = query.trim().toLowerCase();
+  const searching = needle !== "";
+  const groups = useMemo(
+    () =>
+      symbols
+        .filter((group) => libraryCategories.includes(group.category))
+        .map((group) => ({
+          category: group.category,
+          symbols: searching
+            ? group.symbols.filter((symbol) =>
+                t(`shape.${symbol.id}`).toLowerCase().includes(needle),
+              )
+            : group.symbols,
+        }))
+        .filter((group) => group.symbols.length > 0),
+    [symbols, libraryCategories, searching, needle, t],
+  );
+  // 「我的库」只在没搜索时出现
+  const shown = [...(searching ? [] : [MY_LIB]), ...groups.map((group) => group.category)];
+  const allOpen = shown.every((id) => !collapsed.includes(id));
+  const toggle = (id: string) =>
+    setCollapsed((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  const toggleAll = () => setCollapsed(allOpen ? shown : []);
 
   return (
     <aside
@@ -94,6 +114,8 @@ export function LibraryPane({
           <Icon name="search" size={14} />
           <input
             type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
             placeholder={t("library.search")}
             aria-label={t("library.search")}
             className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
@@ -119,11 +141,12 @@ export function LibraryPane({
             onClick={toggleAll}
             className="flex items-center gap-1 rounded-sm px-1 text-xs text-foreground hover:bg-secondary"
           >
-            <Icon name="caretUp" size={10} className="text-tertiary" />
+            <Icon name={allOpen ? "caretUp" : "caretDown"} size={10} className="text-tertiary" />
             {allOpen ? t("library.collapseAll") : t("library.expandAll")}
           </button>
           <button
             type="button"
+            onClick={onOpenDialog}
             className="flex items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:bg-secondary"
           >
             <Icon name="manage" size={14} />
@@ -131,28 +154,35 @@ export function LibraryPane({
           </button>
         </div>
 
-        <Section title={t("library.myLib")} open={sections.myLib} onToggle={() => toggle("myLib")}>
-          <div className="flex h-24 flex-col items-center justify-center border-y border-border text-xs text-muted-foreground">
-            <span>{t("library.emptyHint")}</span>
-            <button type="button" className="mt-1 text-primary hover:underline">
-              {t("library.importSymbol")}
-            </button>
-          </div>
-        </Section>
-        <Section
-          title={t("library.basicShapes")}
-          open={sections.basicShapes}
-          onToggle={() => toggle("basicShapes")}
-        >
-          <SymbolGrid kinds={BASIC_SHAPES} onInsert={onInsertSymbol} />
-        </Section>
-        <Section
-          title={t("library.flowchart")}
-          open={sections.flowchart}
-          onToggle={() => toggle("flowchart")}
-        >
-          <SymbolGrid kinds={FLOWCHART_SHAPES} onInsert={onInsertSymbol} />
-        </Section>
+        {!searching && (
+          <Section
+            title={t("library.myLib")}
+            open={!collapsed.includes(MY_LIB)}
+            onToggle={() => toggle(MY_LIB)}
+          >
+            <div className="flex h-24 flex-col items-center justify-center border-y border-border text-xs text-muted-foreground">
+              <span>{t("library.emptyHint")}</span>
+              <button type="button" className="mt-1 text-primary hover:underline">
+                {t("library.importSymbol")}
+              </button>
+            </div>
+          </Section>
+        )}
+        {groups.map((group) => (
+          <Section
+            key={group.category}
+            title={t(`library.cat.${group.category}`)}
+            open={!collapsed.includes(group.category)}
+            onToggle={() => toggle(group.category)}
+          >
+            <SymbolGrid symbols={group.symbols} onInsert={(symbol) => insertSymbol(symbol.id)} />
+          </Section>
+        ))}
+        {groups.length === 0 && (
+          <p className="px-1 py-6 text-center text-xs text-muted-foreground">
+            {t("library.noResults")}
+          </p>
+        )}
       </div>
 
       <div className="py-3 pl-7 pr-3.5">

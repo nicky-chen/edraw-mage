@@ -235,6 +235,60 @@ pub fn element_bounds(base: &ElementBase) -> Bounds {
     Bounds::from_points(element_corners(base)).expect("四个角总能构成包围盒")
 }
 
+/// 级联偏移：`wanted` 与已有元素的包围盒（`obstacles`）重叠时，在原落点周围按 `step` 的网格找空位，
+/// 离原落点越近越优先（先右后左、先上后下，一圈一圈往外），与任何元素都留 `gap` 的间距。
+/// 从符号库连续插入同一个符号时靠它错开，不会一个个摞在一起。
+/// 给了 `within`（当前可视区）就只认落在可视区里的空位——新图形一定出现在用户看得见的地方；
+/// 找遍 `rings` 圈都没有空位（或可视区已经塞满）就返回零向量，摞在原落点上（新图形在最上层且处于选中态）。
+pub fn cascade_offset(
+    wanted: Bounds,
+    obstacles: &[Bounds],
+    step: f64,
+    gap: f64,
+    rings: usize,
+    within: Option<Bounds>,
+) -> Point {
+    let clearance = wanted.expand(gap);
+    let free = |offset: Point| {
+        !obstacles
+            .iter()
+            .any(|obstacle| obstacle.intersects(clearance.translate(offset)))
+    };
+    // 图形本身比可视区还大时放哪儿都露不全，就不再受可视区限制
+    let area =
+        within.filter(|area| wanted.width() <= area.width() && wanted.height() <= area.height());
+    let visible = |offset: Point| area.is_none_or(|area| area.contains(wanted.translate(offset)));
+    for ring in 0..=rings {
+        let mut cells = ring_cells(ring);
+        // 等距的格子定个固定次序：右下优先（顺着流程图往下走的习惯），再右上、左下、左上
+        cells.sort_by_key(|(i, j)| {
+            let quadrant = (usize::from(*i < 0)) * 2 + usize::from(*j < 0);
+            (i * i + j * j, quadrant, -i.abs(), j.abs())
+        });
+        for (i, j) in cells {
+            let offset = Point::new(i as f64 * step, j as f64 * step);
+            if free(offset) && visible(offset) {
+                return offset;
+            }
+        }
+    }
+    Point::ZERO
+}
+
+/// 以原点为中心、边长 `2 * ring + 1` 的那一圈格子坐标（`ring = 0` 只有原点），顺序是从左上角顺时针绕一圈。
+fn ring_cells(ring: usize) -> Vec<(i32, i32)> {
+    let ring = ring as i32;
+    let mut cells = Vec::with_capacity(ring.max(1) as usize * 8);
+    for i in -ring..=ring {
+        for j in -ring..=ring {
+            if i.abs() == ring || j.abs() == ring {
+                cells.push((i, j));
+            }
+        }
+    }
+    cells
+}
+
 /// 多个元素的包围盒并集；空集合返回 `None`。
 pub fn union_bounds(bases: &[ElementBase]) -> Option<Bounds> {
     bases.iter().map(element_bounds).reduce(Bounds::union)
@@ -243,6 +297,24 @@ pub fn union_bounds(bases: &[ElementBase]) -> Option<Bounds> {
 /// 文档坐标 → 元素局部坐标（原点在元素左上角，已抵消旋转）。
 pub fn to_local(base: &ElementBase, point: Point) -> Point {
     rotate_point(point, element_center(base), -base.rotation).sub(Point::new(base.x, base.y))
+}
+
+/// 按元素的镜像标记翻转局部坐标（水平翻转：x → 宽 − x；垂直翻转同理）。
+/// 镜像只作用于图形路径：命中判定要把「路径所在的坐标系」里的点还原回模型坐标，
+/// 连接点则相反——在模型坐标里算好再翻到路径那一侧。两次调用回到原值。
+pub fn flip_local(base: &ElementBase, local: Point) -> Point {
+    Point::new(
+        if base.flip_h {
+            base.width - local.x
+        } else {
+            local.x
+        },
+        if base.flip_v {
+            base.height - local.y
+        } else {
+            local.y
+        },
+    )
 }
 
 /// 元素局部坐标 → 文档坐标。`to_local` 的逆变换。
@@ -421,6 +493,83 @@ mod tests {
         // 局部坐标系里元素就是 (0,0)-(w,h) 的矩形
         let center = element_center(&b);
         assert_point(to_local(&b, center), 20.0, 10.0);
+    }
+
+    #[test]
+    fn cascade_picks_the_nearest_free_slot_around_the_drop_point() {
+        let shape = Bounds::from_rect(200.0, 200.0, 100.0, 50.0);
+        // 周围没有别的元素：原样放下
+        assert_point(cascade_offset(shape, &[], 20.0, 8.0, 60, None), 0.0, 0.0);
+        // 在同一个落点连着放：每次挪到离落点最近的空位。100×50 的图形上下隔 60pt、左右隔 120pt
+        // 才留足 8pt 间距，所以先上下、再左右（右优先于左），然后往外一层
+        let mut placed: Vec<Bounds> = Vec::new();
+        let mut offsets = Vec::new();
+        for _ in 0..7 {
+            let offset = cascade_offset(shape, &placed, 20.0, 8.0, 60, None);
+            offsets.push((offset.x, offset.y));
+            placed.push(shape.translate(offset));
+        }
+        assert_eq!(
+            offsets,
+            vec![
+                (0.0, 0.0),
+                (0.0, 60.0),
+                (0.0, -60.0),
+                (120.0, 0.0),
+                (0.0, 120.0),
+                (0.0, -120.0),
+                (-120.0, 0.0)
+            ]
+        );
+        // 找的圈数不够（只看原位，而原位已被占）：摞在原落点上
+        let centre = Bounds::from_rect(200.0, 200.0, 100.0, 50.0);
+        assert_point(
+            cascade_offset(shape, &[centre], 20.0, 8.0, 0, None),
+            0.0,
+            0.0,
+        );
+    }
+
+    #[test]
+    fn cascade_stays_inside_the_visible_area_and_stacks_when_it_is_full() {
+        let shape = Bounds::from_rect(120.0, 60.0, 100.0, 50.0);
+        let view = Bounds::from_rect(0.0, 0.0, 340.0, 170.0);
+        // 可视区里正好排得下 3×3：原位、下、上、右、左，再四个角；塞满之后摞回原位，不往可视区外面跑
+        let mut placed: Vec<Bounds> = Vec::new();
+        let mut offsets = Vec::new();
+        for _ in 0..11 {
+            let offset = cascade_offset(shape, &placed, 20.0, 8.0, 60, Some(view));
+            assert!(
+                view.contains(shape.translate(offset)),
+                "挪到 {offset:?} 就出了可视区"
+            );
+            offsets.push((offset.x, offset.y));
+            placed.push(shape.translate(offset));
+        }
+        assert_eq!(
+            offsets,
+            vec![
+                (0.0, 0.0),
+                (0.0, 60.0),
+                (0.0, -60.0),
+                (120.0, 0.0),
+                (-120.0, 0.0),
+                (120.0, 60.0),
+                (120.0, -60.0),
+                (-120.0, 60.0),
+                (-120.0, -60.0),
+                (0.0, 0.0),
+                (0.0, 0.0)
+            ]
+        );
+        // 图形比可视区还大：不再受可视区限制，照常找空位
+        let tiny = Bounds::from_rect(0.0, 0.0, 80.0, 40.0);
+        let centre = Bounds::from_rect(120.0, 60.0, 100.0, 50.0);
+        assert_point(
+            cascade_offset(shape, &[centre], 20.0, 8.0, 60, Some(tiny)),
+            0.0,
+            60.0,
+        );
     }
 
     #[test]

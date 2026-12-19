@@ -23,6 +23,7 @@ import {
   newDocument,
   pageAction,
   restoreDocument,
+  symbolCatalog,
   selectAllElements,
   setElementStyle,
   setTextStyleOf,
@@ -186,6 +187,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await applyTheme({ theme: "business", zoom });
     await themeCatalog();
     await fontFamilies();
+    await symbolCatalog();
     const restored = await restoreDocument();
 
     expect(restored).toBeNull();
@@ -209,6 +211,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["theme_apply", { req: { theme: "business", zoom } }],
       ["theme_catalog", undefined],
       ["font_families", undefined],
+      ["symbol_catalog", undefined],
       ["doc_restore", undefined],
     ]);
   });

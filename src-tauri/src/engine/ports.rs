@@ -7,30 +7,51 @@
 //!
 //! 全部在元素局部坐标算好再转回文档坐标，旋转自然正确。
 
-use crate::engine::geom::{element_center, to_document, to_local, Point};
+use crate::engine::geom::{element_center, flip_local, to_document, to_local, Point};
 use crate::engine::model::{Element, ElementBase, Endpoint, Page, PortRef, ShapeKind};
+use crate::engine::shapes::outline_hit;
 
 /// 内置形状的固定端口数（四边中点）。符号库接进来后按符号声明的端口数扩展。
 pub const DEFAULT_PORT_COUNT: u32 = 4;
 
-/// 第 index 个固定端口（元素局部坐标）。超界返回 `None`。
-/// 0=上中，1=右中，2=下中，3=左中（顺时针）。
+/// 四个固定端口的方向：0=上，1=右，2=下，3=左（顺时针）。
+const PORT_DIRECTIONS: [Point; 4] = [
+    Point::new(0.0, -1.0),
+    Point::new(1.0, 0.0),
+    Point::new(0.0, 1.0),
+    Point::new(-1.0, 0.0),
+];
+
+/// 第 index 个固定端口（元素局部坐标，模型坐标——没算镜像）。超界返回 `None`。
+/// 矩形类的四种基本形状是四边中点；其他形状是从中心朝四个方向打到轮廓上的点，
+/// 这样胶点始终落在图形的边上（三角形的上胶点在尖角、箭头的在箭杆边上）。
 pub fn fixed_port(shape: ShapeKind, width: f64, height: f64, index: u32) -> Option<Point> {
-    let _ = shape; // 四种内置形状的端口位置一致；符号几何接入后按符号定义
-    match index {
-        0 => Some(Point::new(width / 2.0, 0.0)),
-        1 => Some(Point::new(width, height / 2.0)),
-        2 => Some(Point::new(width / 2.0, height)),
-        3 => Some(Point::new(0.0, height / 2.0)),
-        _ => None,
+    let direction = PORT_DIRECTIONS.get(index as usize)?;
+    match shape {
+        ShapeKind::Rectangle
+        | ShapeKind::RoundedRectangle
+        | ShapeKind::Ellipse
+        | ShapeKind::Diamond => Some(match index {
+            0 => Point::new(width / 2.0, 0.0),
+            1 => Point::new(width, height / 2.0),
+            2 => Point::new(width / 2.0, height),
+            _ => Point::new(0.0, height / 2.0),
+        }),
+        _ => Some(outline_hit(
+            shape,
+            width,
+            height,
+            Point::new(width / 2.0, height / 2.0),
+            *direction,
+        )),
     }
 }
 
-/// 元素的全部固定端口（文档坐标，随旋转）。拖连接线时前端画胶点标记用。
+/// 元素的全部固定端口（文档坐标，随旋转与镜像）。拖连接线时前端画胶点标记用。
 pub fn glue_points(base: &ElementBase, shape: ShapeKind) -> Vec<Point> {
     (0..DEFAULT_PORT_COUNT)
         .filter_map(|index| fixed_port(shape, base.width, base.height, index))
-        .map(|local| to_document(base, local))
+        .map(|local| to_document(base, flip_local(base, local)))
         .collect()
 }
 
@@ -40,16 +61,24 @@ pub fn perimeter_point(base: &ElementBase, shape: ShapeKind, direction: Point) -
     let center = element_center(base);
     // 方向向量转到元素坐标系（抵消旋转）；射线求交在「中心为原点」的坐标系里做
     let local_dir = crate::engine::geom::rotate_vector(direction.sub(center), -base.rotation);
+    let (half_w, half_h) = (base.width / 2.0, base.height / 2.0);
     let hit_centered = match shape {
-        ShapeKind::Rectangle | ShapeKind::RoundedRectangle => {
-            ray_box(local_dir, base.width / 2.0, base.height / 2.0)
-        }
-        ShapeKind::Ellipse => ray_ellipse(local_dir, base.width / 2.0, base.height / 2.0),
-        ShapeKind::Diamond => ray_diamond(local_dir, base.width / 2.0, base.height / 2.0),
+        ShapeKind::Rectangle | ShapeKind::RoundedRectangle => ray_box(local_dir, half_w, half_h),
+        ShapeKind::Ellipse => ray_ellipse(local_dir, half_w, half_h),
+        ShapeKind::Diamond => ray_diamond(local_dir, half_w, half_h),
+        // 其他形状的轮廓是任意路径：从中心沿方向打到展平后的轮廓上
+        _ => outline_hit(
+            shape,
+            base.width,
+            base.height,
+            Point::new(half_w, half_h),
+            local_dir,
+        )
+        .sub(Point::new(half_w, half_h)),
     };
-    // 中心系 → 左上角系，再转回文档坐标
-    let local = hit_centered.add(Point::new(base.width / 2.0, base.height / 2.0));
-    to_document(base, local)
+    // 中心系 → 左上角系（模型坐标）；镜像的图形路径画在另一侧，点要跟着翻过去；再转回文档坐标
+    let local = hit_centered.add(Point::new(half_w, half_h));
+    to_document(base, flip_local(base, local))
 }
 
 /// 射线与以原点为中心的矩形（半宽 hx、半高 hy）的交点。方向为零向量时退化为上边中点。
@@ -107,7 +136,7 @@ pub fn resolve_endpoint(elements: &[Element], endpoint: &Endpoint, toward: Point
         }
         PortRef::Index { index } => {
             let shape = shape.unwrap_or(ShapeKind::Rectangle);
-            fixed_port(shape, base.width, base.height, *index)?
+            flip_local(base, fixed_port(shape, base.width, base.height, *index)?)
         }
         PortRef::Ratio { point } => Point::new(point.x * base.width, point.y * base.height),
     };
@@ -138,7 +167,7 @@ pub fn endpoint_direction(
         PortRef::Auto => perimeter_point(base, shape, toward),
         PortRef::Index { index } => {
             let local = fixed_port(shape, base.width, base.height, *index)?;
-            to_document(base, local)
+            to_document(base, flip_local(base, local))
         }
         PortRef::Ratio { point } => to_document(
             base,
@@ -443,5 +472,50 @@ mod tests {
         )]);
         assert!(find_element(&page, "a").is_some());
         assert!(find_element(&page, "b").is_none());
+    }
+
+    #[test]
+    fn ports_of_arbitrary_outlines_land_on_the_outline() {
+        let base_of = |id: &str, w: f64, h: f64, kind: ShapeKind| {
+            let element = shape_element(id, 0.0, 0.0, w, h, 0.0, kind);
+            element.base().clone()
+        };
+        // 三角形：上胶点在尖角，左右胶点在两条斜边的中点
+        let triangle = base_of("t", 120.0, 80.0, ShapeKind::Triangle);
+        let points = glue_points(&triangle, ShapeKind::Triangle);
+        assert_point(points[0], 60.0, 0.0);
+        assert_point(points[1], 90.0, 40.0);
+        assert_point(points[2], 60.0, 80.0);
+        assert_point(points[3], 30.0, 40.0);
+        // 向右的箭头：上胶点在箭杆上边，右胶点在箭头尖，左胶点在箭杆尾
+        let arrow = base_of("a", 120.0, 60.0, ShapeKind::ArrowRight);
+        let points = glue_points(&arrow, ShapeKind::ArrowRight);
+        assert_point(points[0], 60.0, 15.0);
+        assert_point(points[1], 120.0, 30.0);
+        assert_point(points[2], 60.0, 45.0);
+        assert_point(points[3], 0.0, 30.0);
+        // 水平镜像后箭头朝左：尖端胶点挪到左边，上下两个胶点跟着翻过去
+        let mut left_arrow = arrow.clone();
+        left_arrow.flip_h = true;
+        let points = glue_points(&left_arrow, ShapeKind::ArrowRight);
+        assert_point(points[0], 60.0, 15.0);
+        assert_point(points[1], 0.0, 30.0);
+        assert_point(points[3], 120.0, 30.0);
+        // 镜像时端口的下标不变、位置跟着图形翻过去：1 号（原本在右）落到左边
+        let mut flipped_triangle = triangle.clone();
+        flipped_triangle.flip_h = true;
+        let points = glue_points(&flipped_triangle, ShapeKind::Triangle);
+        assert_point(points[1], 30.0, 40.0);
+        assert_point(points[3], 90.0, 40.0);
+        // 朝任意方向的周界投影也落在轮廓上：从中心偏右上方打过去，落在箭杆上边
+        let toward = element_center(&arrow).add(Point::new(10.0, -40.0));
+        let hit = perimeter_point(&arrow, ShapeKind::ArrowRight, toward);
+        assert_point(hit, 63.75, 15.0);
+        // 元素转了 90°：返回的是文档坐标——局部的 (56.25, 15) 绕中心 (60, 30) 转到 (75, 26.25)
+        let mut rotated = arrow.clone();
+        rotated.rotation = 90.0;
+        let toward = element_center(&rotated).add(Point::new(40.0, -10.0));
+        let hit = perimeter_point(&rotated, ShapeKind::ArrowRight, toward);
+        assert_point(hit, 75.0, 26.25);
     }
 }
