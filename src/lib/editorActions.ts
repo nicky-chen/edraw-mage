@@ -1,0 +1,93 @@
+import { createContext, useContext } from "react";
+
+import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
+import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
+import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
+import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
+
+/** 样式请求去掉视口缩放：缩放是编辑器的状态，由它在转发时补上。 */
+export type StyleChange = Omit<StyleRequest, "zoom">;
+
+/** 画布工具：选择（默认）/ 文本（点一下放一个文本框）/ 连接线（拖一条线）。 */
+export type Tool = "select" | "text" | "connector";
+
+/**
+ * 功能区与面板能对编辑器做的动作。契约放在 lib：ribbon / panels 只依赖它，
+ * 实现由 editor 模块在渲染时提供（架构策略里 ribbon、panels 不能反向依赖 editor）。
+ */
+export interface EditorActions {
+  /** 当前场景；没打开文档时为 null。 */
+  scene: SceneDto | null;
+  tool: Tool;
+  setTool: (tool: Tool) => void;
+  /** 对当前选择集做排列类操作。 */
+  arrange: (action: ArrangeAction) => void;
+  clipboard: (action: ClipboardAction) => void;
+  /** 对当前选择集改样式（为 null 的字段不改）。 */
+  setStyle: (req: StyleChange) => void;
+  /** 对当前选择集里带文字的元素改文字样式。 */
+  setTextStyle: (patch: TextStylePatch) => void;
+  /** 在页面中心插入一个文本框。 */
+  insertText: () => void;
+  /** 插入空白页（插到当前页之后并切过去）。 */
+  addPage: () => void;
+}
+
+const noop = () => undefined;
+
+/** 没有编辑器时的占位（单独渲染功能区 / 面板时用）：所有动作都是空操作。 */
+const EMPTY_ACTIONS: EditorActions = {
+  scene: null,
+  tool: "select",
+  setTool: noop,
+  arrange: noop,
+  clipboard: noop,
+  setStyle: noop,
+  setTextStyle: noop,
+  insertText: noop,
+  addPage: noop,
+};
+
+export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);
+
+/** 取当前编辑器动作。 */
+export function useEditorActions(): EditorActions {
+  return useContext(EditorActionsContext);
+}
+
+/** 把零散的样式改动补齐成完整请求（没给的字段为 null = 不改）。 */
+export function styleChange(patch: Partial<StyleChange>): StyleChange {
+  return {
+    fill: null,
+    stroke: null,
+    begin_arrow: null,
+    end_arrow: null,
+    connector_kind: null,
+    ...patch,
+  };
+}
+
+/** 线条的字段级补丁：没给的字段为 null（不改）。 */
+export function strokePatch(patch: Partial<StrokePatch>): StrokePatch {
+  return {
+    color: patch.color ?? null,
+    width: patch.width ?? null,
+    dash: patch.dash ?? null,
+  };
+}
+
+/** 文字样式的字段级补丁：没给的字段为 null（不改）。 */
+export function textStylePatch(patch: Partial<TextStylePatch>): TextStylePatch {
+  return {
+    font_family: patch.font_family ?? null,
+    font_size: patch.font_size ?? null,
+    color: patch.color ?? null,
+    bold: patch.bold ?? null,
+    italic: patch.italic ?? null,
+    underline: patch.underline ?? null,
+    align: patch.align ?? null,
+    v_align: patch.v_align ?? null,
+  };
+}

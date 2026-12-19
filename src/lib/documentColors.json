@@ -1,0 +1,33 @@
+{
+  "_doc": "文档内容用的颜色（图形填充、线条、快速样式）。这是文档数据而不是界面配色：不走 Tailwind 令牌，默认值与主题色取自 DESIGN.md。界面颜色一律走令牌，不从这里取。",
+  "quickStyles": [
+    { "fill": "#ffffff", "stroke": "#191919" },
+    { "fill": "#eef1f6", "stroke": "#515a6e" },
+    { "fill": "#d9ecff", "stroke": "#017fff" },
+    { "fill": "#8fc7ff", "stroke": "#0a6ed1" },
+    { "fill": "#4892ff", "stroke": "#0b5ed7" },
+    { "fill": "#017fff", "stroke": "#0b5ed7" }
+  ],
+  "palette": [
+    "#ffffff",
+    "#191919",
+    "#515a6e",
+    "#8c95a6",
+    "#e1e1e1",
+    "#d9ecff",
+    "#8fc7ff",
+    "#4892ff",
+    "#017fff",
+    "#0b5ed7",
+    "#3498db",
+    "#1abc9c",
+    "#2ecc71",
+    "#f1c40f",
+    "#f5a623",
+    "#e67e22",
+    "#e74c3c",
+    "#c0392b",
+    "#9b59b6",
+    "#34495e"
+  ]
+}

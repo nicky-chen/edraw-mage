@@ -1,0 +1,241 @@
+import { useCallback, useRef, useState } from "react";
+
+import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
+import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
+import type { ConnectorInsertRequest } from "@/lib/types/bindings/ConnectorInsertRequest";
+import type { GestureKind } from "@/lib/types/bindings/GestureKind";
+import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
+import type { PageAction } from "@/lib/types/bindings/PageAction";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
+import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
+import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
+import {
+  arrangeElements,
+  beginGesture,
+  clipboardAction,
+  commitElementText,
+  connectedShapeInsert,
+  connectorInsert,
+  deleteSelection,
+  endGesture,
+  getScene,
+  insertShape,
+  insertText,
+  marqueeSelect,
+  newDocument,
+  pageAction,
+  pickAt,
+  redoScene,
+  restoreDocument,
+  selectAllElements,
+  setElementStyle,
+  setSelection,
+  setTextStyleOf,
+  undoScene,
+  updateGesture,
+} from "@/lib/ipc";
+
+import { IpcError } from "@/lib/ipc";
+
+/** 一个已打开文档的前端会话：场景状态 + 全部编辑命令的入口。
+ *  每个命令返回新场景并替换状态；错误进 `error`（后端消息已本地化，可直接展示）。 */
+export function useEditorSession() {
+  const [scene, setScene] = useState<SceneDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // 手势期间的在途控制：单在途请求 + 最新坐标胜出
+  const busy = useRef(false);
+  const queued = useRef<{ x: number; y: number; zoom: number; shift: boolean } | null>(null);
+
+  /** 执行命令并替换场景；失败进 `error` 并返回 null。 */
+  const apply = useCallback(async (action: () => Promise<SceneDto>) => {
+    try {
+      const next = await action();
+      setScene(next);
+      setError(null);
+      return next;
+    } catch (err) {
+      setError(err instanceof IpcError ? err.message : String(err));
+      return null;
+    }
+  }, []);
+
+  const createDoc = useCallback((req?: NewDocRequest) => apply(() => newDocument(req)), [apply]);
+  const loadScene = useCallback((zoom: number) => apply(() => getScene(zoom)), [apply]);
+  const insert = useCallback(
+    (
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+      shape: "rectangle" | "rounded_rectangle" | "ellipse" | "diamond",
+      zoom: number,
+    ) => apply(() => insertShape({ x, y, width, height, shape, zoom })),
+    [apply],
+  );
+  const select = useCallback(
+    (ids: string[], zoom: number) => apply(() => setSelection({ ids, zoom })),
+    [apply],
+  );
+  /** 指针拾取：返回新场景（没点中任何元素时 selection 为空）。 */
+  const pick = useCallback(
+    (x: number, y: number, zoom: number, additive: boolean) =>
+      apply(() => pickAt({ x, y, zoom, additive })),
+    [apply],
+  );
+  const marquee = useCallback(
+    (x: number, y: number, width: number, height: number, contains: boolean, zoom: number) =>
+      apply(() => marqueeSelect({ x, y, width, height, contains, zoom })),
+    [apply],
+  );
+  const remove = useCallback((zoom: number) => apply(() => deleteSelection({ zoom })), [apply]);
+  const undo = useCallback((zoom: number) => apply(() => undoScene(zoom)), [apply]);
+  const redo = useCallback((zoom: number) => apply(() => redoScene(zoom)), [apply]);
+  const selectAll = useCallback((zoom: number) => apply(() => selectAllElements(zoom)), [apply]);
+  /** 取消选择（空选择集）。 */
+  const selectNone = useCallback((zoom: number) => select([], zoom), [select]);
+  const arrange = useCallback(
+    (action: ArrangeAction, zoom: number) => apply(() => arrangeElements({ action, zoom })),
+    [apply],
+  );
+  const clipboard = useCallback(
+    (action: ClipboardAction, zoom: number) => apply(() => clipboardAction({ action, zoom })),
+    [apply],
+  );
+  const setStyle = useCallback(
+    (req: Omit<StyleRequest, "zoom">, zoom: number) =>
+      apply(() => setElementStyle({ ...req, zoom })),
+    [apply],
+  );
+  const setTextStyle = useCallback(
+    (patch: TextStylePatch, zoom: number) => apply(() => setTextStyleOf({ style: patch, zoom })),
+    [apply],
+  );
+  /** 提交文字内容；返回提交后的场景（双击编辑收尾时要用它把光标状态收回去）。 */
+  const commitText = useCallback(
+    (id: string, content: string, zoom: number) =>
+      apply(() => commitElementText({ id, content, zoom })),
+    [apply],
+  );
+  const insertTextBox = useCallback(
+    (x: number, y: number, width: number, height: number, zoom: number) =>
+      apply(() => insertText({ x, y, width, height, zoom })),
+    [apply],
+  );
+  const insertConnector = useCallback(
+    (req: ConnectorInsertRequest) => apply(() => connectorInsert(req)),
+    [apply],
+  );
+  /** 悬浮「+」快速添加：在来源图形的某个胶点外侧放一个相连的新图形。 */
+  const quickAdd = useCallback(
+    (source: string, port: number, shape: ShapeKind, zoom: number) =>
+      apply(() => connectedShapeInsert({ source, port, shape, zoom })),
+    [apply],
+  );
+  const page = useCallback(
+    (action: PageAction, zoom: number) => apply(() => pageAction({ action, zoom })),
+    [apply],
+  );
+  /** 启动时读回上次自动保存的文档；有草稿才替换场景。 */
+  const restore = useCallback(async () => {
+    try {
+      const scene = await restoreDocument();
+      if (scene) setScene(scene);
+      return scene;
+    } catch (err) {
+      setError(err instanceof IpcError ? err.message : String(err));
+      return null;
+    }
+  }, []);
+
+  /** 最近一次已应用到场景的手势点（文档坐标）；不在手势中为 null。
+   *  画布的拖动预览靠它算「指针领先已应用位置多少」。 */
+  const appliedPoint = useRef<{ x: number; y: number } | null>(null);
+
+  const begin = useCallback(
+    async (kind: GestureKind, x: number, y: number, zoom: number) => {
+      // 开始时的场景就对应按下点
+      appliedPoint.current = { x, y };
+      await apply(() => beginGesture({ kind, x, y, zoom }));
+    },
+    [apply],
+  );
+
+  /** 手势帧：合并高频移动为「单在途请求、最新坐标胜出」。 */
+  const move = useCallback((x: number, y: number, zoom: number, shift: boolean) => {
+    queued.current = { x, y, zoom, shift };
+    if (busy.current) return;
+    busy.current = true;
+    const pump = async () => {
+      while (queued.current) {
+        const point = queued.current;
+        queued.current = null;
+        try {
+          const next = await updateGesture({ ...point });
+          appliedPoint.current = { x: point.x, y: point.y };
+          setScene(next);
+        } catch (err) {
+          setError(err instanceof IpcError ? err.message : String(err));
+          queued.current = null;
+          break;
+        }
+      }
+      busy.current = false;
+    };
+    void pump();
+  }, []);
+
+  const done = useCallback(
+    async (x: number, y: number, zoom: number, shift: boolean) => {
+      appliedPoint.current = null;
+      await apply(() => endGesture({ x, y, zoom, shift }));
+    },
+    [apply],
+  );
+
+  const close = useCallback(() => {
+    setScene(null);
+    setError(null);
+    queued.current = null;
+  }, []);
+
+  /** 收起错误横幅（下一次命令失败会重新报错）。 */
+  const clearError = useCallback(() => setError(null), []);
+
+  /** 当前手势已应用到场景的点；不在手势中为 null。 */
+  const appliedGesturePoint = useCallback(() => appliedPoint.current, []);
+
+  return {
+    scene,
+    error,
+    createDoc,
+    loadScene,
+    insert,
+    select,
+    pick,
+    marquee,
+    remove,
+    undo,
+    redo,
+    begin,
+    move,
+    appliedGesturePoint,
+    done,
+    close,
+    clearError,
+    selectAll,
+    selectNone,
+    arrange,
+    clipboard,
+    setStyle,
+    setTextStyle,
+    commitText,
+    insertTextBox,
+    insertConnector,
+    quickAdd,
+    page,
+    restore,
+  };
+}
+
+export type EditorSession = ReturnType<typeof useEditorSession>;
