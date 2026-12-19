@@ -23,6 +23,8 @@ use crate::engine::model::{
 };
 use crate::engine::ops;
 use crate::engine::ports;
+use crate::engine::shapes::Geometry;
+use crate::engine::stencil;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, SharedState};
 
@@ -169,13 +171,23 @@ fn plan_arrange(
             ops::align_to_bounds(page, &movable_ids, alignment, bounds)?
         }
         ArrangeAction::Distribute { axis } => ops::distribute_elements(page, &movable_ids, axis)?,
-        ArrangeAction::ReplaceShape { shape } => {
+        ArrangeAction::ReplaceShape {
+            ref shape,
+            ref stencil,
+        } => {
+            // 换成符号包里的符号：先确认它装载着，免得换出一个画不出来的图形
+            if let Some(key) = stencil {
+                if stencil::lookup(key).is_none() {
+                    return Err(AppError::NotFound(format!("符号 {key} 没有装载")));
+                }
+            }
             let replaced: Vec<Element> = movable
                 .iter()
                 .map(|element| {
                     let mut element = element.clone();
                     if let Element::Shape(target) = &mut element {
-                        target.shape = shape;
+                        target.shape = *shape;
+                        target.stencil = stencil.clone();
                     }
                     element
                 })
@@ -319,6 +331,20 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
                 };
                 commit_change(editor, ops::update_page(&editor.doc, after)?, None)?;
             }
+            PageAction::SetAutoExpand { enabled } => {
+                let page_id = active_page(editor)?.id.clone();
+                commit_change(
+                    editor,
+                    ops::set_page_auto_expand(&editor.doc, &page_id, enabled)?,
+                    None,
+                )?;
+            }
+            PageAction::FitToDrawing => {
+                let after = ops::fit_page_to_content(active_page(editor)?).ok_or_else(|| {
+                    AppError::InvalidInput("页面上还没有图形，没有可适应的内容".to_string())
+                })?;
+                commit_change(editor, ops::update_page(&editor.doc, after)?, None)?;
+            }
             PageAction::Add => {
                 let size = active_page(editor)?.size;
                 let index = editor.doc.active_page + 1;
@@ -435,8 +461,13 @@ pub fn handle_connected_shape_insert(
         let port = req.port % ports::DEFAULT_PORT_COUNT;
         let glue = to_document(
             &source.base,
-            ports::fixed_port(source.shape, source.base.width, source.base.height, port)
-                .expect("内置形状的四个胶点总在"),
+            ports::fixed_port(
+                Geometry::of(source),
+                source.base.width,
+                source.base.height,
+                port,
+            )
+            .expect("内置形状的四个胶点总在"),
         );
         // 胶点朝外的法向（随来源旋转）
         let outward = match port {
@@ -549,6 +580,7 @@ mod tests {
                     width: 40.0,
                     height: 40.0,
                     zoom: 1.0,
+                    stencil: None,
                     within: None,
                 },
             )
@@ -865,6 +897,7 @@ mod tests {
                 width: 40.0,
                 height: 40.0,
                 zoom: 1.0,
+                stencil: None,
                 within: None,
             },
         )
@@ -1114,6 +1147,7 @@ mod tests {
             &mut state,
             ArrangeAction::ReplaceShape {
                 shape: ShapeKind::Ellipse,
+                stencil: None,
             },
         );
         assert!(matches!(
@@ -1154,6 +1188,98 @@ mod tests {
         );
         assert_eq!(resized.rotation, rotated.rotation);
         assert_eq!((resized.width, resized.height), (80.0, 50.0));
+    }
+
+    /// 插入一个矩形到给定位置（直接走引擎的插入命令）。
+    fn insert_rect(state: &mut EngineState, x: f64, y: f64, width: f64, height: f64) {
+        handle_element_insert(
+            state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x,
+                y,
+                width,
+                height,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+            },
+        )
+        .expect("插入");
+    }
+
+    #[test]
+    fn fit_to_drawing_resizes_the_page_around_the_content() {
+        let mut state = state_with_rects(0);
+        insert_rect(&mut state, 300.0, 200.0, 100.0, 50.0);
+        insert_rect(&mut state, 500.0, 400.0, 80.0, 60.0);
+        // 内容 (300,200)-(580,460)：页面缩到 320×300，内容挪到左上角（留边距 20）
+        let scene = page(&mut state, PageAction::FitToDrawing);
+        assert_eq!((scene.page.width, scene.page.height), (320.0, 300.0));
+        let first = &scene.items[0];
+        let second = &scene.items[1];
+        assert_eq!((first.x, first.y), (20.0, 20.0));
+        assert_eq!((second.x, second.y), (220.0, 220.0));
+        // 撤销：页面与内容一起回去
+        let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!((scene.page.width, scene.page.height), (842.0, 595.0));
+        assert_eq!((scene.items[0].x, scene.items[0].y), (300.0, 200.0));
+
+        // 空页没有可适应的内容
+        let mut empty = state_with_rects(0);
+        let err = handle_page(
+            &mut empty,
+            PageRequest {
+                action: PageAction::FitToDrawing,
+                zoom: 1.0,
+            },
+        )
+        .expect_err("空页");
+        assert!(matches!(err, AppError::InvalidInput(_)));
+    }
+
+    #[test]
+    fn auto_expand_grows_the_page_only_when_it_is_on() {
+        // 默认关闭：内容伸出页面，页面不变
+        let mut state = state_with_rects(0);
+        insert_rect(&mut state, 800.0, 560.0, 100.0, 60.0);
+        let size = state.editor.as_ref().expect("编辑器").doc.pages[0].size;
+        assert_eq!((size.width, size.height), (842.0, 595.0));
+
+        page(&mut state, PageAction::SetAutoExpand { enabled: true });
+        assert!(
+            page(&mut state, PageAction::Switch { index: 0 })
+                .page
+                .auto_expand
+        );
+        // 再往右下伸出：页面撑到内容外 20pt，内容不动
+        insert_rect(&mut state, 900.0, 700.0, 100.0, 60.0);
+        let doc = &state.editor.as_ref().expect("编辑器").doc;
+        assert_eq!(
+            (doc.pages[0].size.width, doc.pages[0].size.height),
+            (1020.0, 780.0)
+        );
+        assert_eq!(doc.pages[0].elements[0].base().x, 800.0, "内容不挪位");
+        // 往左上伸出：页面原点固定，只能把内容整体挪回页面里
+        insert_rect(&mut state, -50.0, 10.0, 40.0, 40.0);
+        let doc = &state.editor.as_ref().expect("编辑器").doc;
+        assert_eq!(doc.pages[0].elements[2].base().x, 20.0);
+        assert_eq!(
+            doc.pages[0].elements[0].base().x,
+            870.0,
+            "原有内容跟着右移 70"
+        );
+        assert_eq!(doc.pages[0].size.width, 1090.0);
+        // 撤销这一步：内容位置与页面尺寸一起回去
+        let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!((scene.page.width, scene.page.height), (1020.0, 780.0));
+        assert_eq!(scene.items.len(), 2);
+        assert_eq!(scene.items[0].x, 800.0);
+        // 关掉以后不再扩展
+        page(&mut state, PageAction::SetAutoExpand { enabled: false });
+        insert_rect(&mut state, 5000.0, 5000.0, 40.0, 40.0);
+        let doc = &state.editor.as_ref().expect("编辑器").doc;
+        assert_eq!(doc.pages[0].size.width, 1020.0);
     }
 
     #[test]

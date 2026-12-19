@@ -211,6 +211,10 @@
       "noFill": "无填充",
       "fillColor": "填充颜色",
       "noLine": "无线条",
+      "noHighlight": "无高光",
+      "highlightColor": "高光颜色",
+      "orientationLandscape": "横向",
+      "orientationPortrait": "纵向",
       "lineColor": "线条颜色",
       "lineWidth": "线宽",
       "lineDash": "线型",
@@ -337,6 +341,10 @@
     },
     "fontFamily": "字体",
     "fontColor": "字体颜色",
+    "superscript": "上标",
+    "subscript": "下标",
+    "highlight": "文本高光",
+    "noHighlight": "取消高光",
     "lineHeight": "行距",
     "list": "列表",
     "listNone": "无",
@@ -420,7 +428,21 @@
     "languageEn": "English"
   },
   "editor": {
-    "textEditor": "文字编辑"
+    "textEditor": "文字编辑",
+    "scrollVertical": "垂直滚动条",
+    "scrollHorizontal": "水平滚动条",
+    "slideshow": {
+      "title": "幻灯片演示",
+      "prev": "上一页",
+      "next": "下一页",
+      "exit": "退出演示",
+      "loading": "正在准备演示…",
+      "empty": "没有可演示的页面",
+      "customTitle": "自定义幻灯片",
+      "customHint": "勾选要演示的页面，按页面顺序播放。",
+      "start": "开始演示",
+      "cancel": "取消"
+    }
   },
   "shadow": {
     "none": "无阴影",

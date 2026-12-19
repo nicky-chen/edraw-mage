@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
+import { ZOOM_LIMITS, zoomIn, zoomOut } from "./layout";
 import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 
 function StatusButton({
@@ -28,9 +29,6 @@ function StatusButton({
     </button>
   );
 }
-
-const MIN_ZOOM = 0.1;
-const MAX_ZOOM = 4;
 
 /** 页面标签：单击切换，双击重命名（回车 / 失焦提交，Esc 取消），多于一页时可删除。 */
 function PageTab({
@@ -195,12 +193,12 @@ export function StatusBar({
           <StatusButton
             label={t("status.zoomOut")}
             icon="zoomOut"
-            onClick={() => onZoomChange(Math.max(MIN_ZOOM, zoom - 0.1))}
+            onClick={() => onZoomChange(zoomOut(zoom))}
           />
           <input
             type="range"
-            min={MIN_ZOOM * 100}
-            max={MAX_ZOOM * 100}
+            min={ZOOM_LIMITS.min * 100}
+            max={ZOOM_LIMITS.max * 100}
             value={percent}
             aria-label={t("status.zoom")}
             onChange={(event) => onZoomChange(Number(event.target.value) / 100)}
@@ -209,7 +207,7 @@ export function StatusBar({
           <StatusButton
             label={t("status.zoomIn")}
             icon="zoomIn"
-            onClick={() => onZoomChange(Math.min(MAX_ZOOM, zoom + 0.1))}
+            onClick={() => onZoomChange(zoomIn(zoom))}
           />
         </div>
         <button

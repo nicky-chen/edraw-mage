@@ -181,6 +181,12 @@ fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
     if let Some(list) = patch.list {
         style.list = list;
     }
+    if let Some(script) = patch.script {
+        style.script = script;
+    }
+    if let Some(highlight) = &patch.highlight {
+        style.highlight = highlight.color.clone();
+    }
 }
 
 /// 格式刷：把 `source` 的样式套到 `targets`——形状套填充 / 线条 / 阴影与文字样式，连接线套
@@ -323,6 +329,7 @@ mod tests {
                 width: 100.0,
                 height: 50.0,
                 zoom: 1.0,
+                stencil: None,
                 within: None,
             },
         )
@@ -435,6 +442,7 @@ mod tests {
                 width: 100.0,
                 height: 50.0,
                 zoom: 1.0,
+                stencil: None,
                 within: None,
             },
         )
@@ -506,6 +514,8 @@ mod tests {
                     v_align: None,
                     line_height: None,
                     list: None,
+                    script: None,
+                    highlight: None,
                 },
                 zoom: 1.0,
             },
@@ -619,6 +629,7 @@ mod tests {
                 width: 100.0,
                 height: 50.0,
                 zoom: 1.0,
+                stencil: None,
                 within: None,
             },
         )
@@ -742,6 +753,57 @@ mod tests {
         );
     }
 
+    #[test]
+    fn script_and_highlight_patch_the_text_style() {
+        let mut state = state_with_shape();
+        commit_text(&mut state, "H2O");
+        let mut patch = text_patch();
+        patch.script = Some(crate::engine::model::Script::Subscript);
+        patch.highlight = Some(crate::engine::dto::HighlightPatch {
+            color: Some("#ffff00".to_string()),
+        });
+        let scene = handle_text_style_set(
+            &mut state,
+            TextStyleRequest {
+                style: patch,
+                zoom: 1.0,
+            },
+        )
+        .expect("下标与高光");
+        let line = &scene.items[0].text[0];
+        assert_eq!(line.style.script, crate::engine::model::Script::Subscript);
+        assert_eq!(line.style.highlight.as_deref(), Some("#ffff00"));
+        assert!(line.highlight.is_some(), "渲染项带色块");
+        let close = |actual: f64, expected: f64| assert!((actual - expected).abs() < 1e-9);
+        close(line.baseline_shift, -2.0);
+        // 再点一下取消高光（颜色为空）；上标 / 下标互斥：后设的覆盖先设的
+        let mut patch = text_patch();
+        patch.highlight = Some(crate::engine::dto::HighlightPatch { color: None });
+        patch.script = Some(crate::engine::model::Script::Superscript);
+        let scene = handle_text_style_set(
+            &mut state,
+            TextStyleRequest {
+                style: patch,
+                zoom: 1.0,
+            },
+        )
+        .expect("取消高光");
+        let line = &scene.items[0].text[0];
+        assert_eq!(line.style.highlight, None);
+        assert_eq!(line.highlight, None);
+        assert_eq!(line.style.script, crate::engine::model::Script::Superscript);
+        close(line.baseline_shift, 3.3);
+        // 撤销一步回到「下标 + 高光」
+        let scene = crate::commands::edit::handle_undo(
+            &mut state,
+            crate::engine::dto::SceneRequest { zoom: 1.0 },
+        )
+        .expect("撤销");
+        let line = &scene.items[0].text[0];
+        assert_eq!(line.style.highlight.as_deref(), Some("#ffff00"));
+        assert_eq!(line.style.script, crate::engine::model::Script::Subscript);
+    }
+
     /// 全部字段为「不改」的文字样式补丁。
     fn text_patch() -> TextStylePatch {
         TextStylePatch {
@@ -755,6 +817,8 @@ mod tests {
             v_align: None,
             line_height: None,
             list: None,
+            script: None,
+            highlight: None,
         }
     }
 

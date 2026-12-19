@@ -14,13 +14,16 @@ import type { ClipboardRequest } from "@/lib/types/bindings/ClipboardRequest";
 import type { ConnectedInsertRequest } from "@/lib/types/bindings/ConnectedInsertRequest";
 import type { ConnectorInsertRequest } from "@/lib/types/bindings/ConnectorInsertRequest";
 import type { DeleteRequest } from "@/lib/types/bindings/DeleteRequest";
+import type { ElementIdRequest } from "@/lib/types/bindings/ElementIdRequest";
 import type { GestureBeginRequest } from "@/lib/types/bindings/GestureBeginRequest";
 import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
 import type { InsertShapeRequest } from "@/lib/types/bindings/InsertShapeRequest";
 import type { MarqueeRequest } from "@/lib/types/bindings/MarqueeRequest";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
+import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { PageRequest } from "@/lib/types/bindings/PageRequest";
 import type { PickRequest } from "@/lib/types/bindings/PickRequest";
+import type { Point } from "@/lib/types/bindings/Point";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { SceneRequest } from "@/lib/types/bindings/SceneRequest";
 import type { SelectionSetRequest } from "@/lib/types/bindings/SelectionSetRequest";
@@ -215,6 +218,16 @@ export function themeCatalog(): Promise<ThemeSummary[]> {
 /** 系统里可用的字体族名。 */
 export function fontFamilies(): Promise<string[]> {
   return call<string[]>("font_families");
+}
+
+/** 全部页面的渲染结果（幻灯片演示 / 页面预览）：只读，不切页。 */
+export function pagesRender(): Promise<PagePreview[]> {
+  return call<PagePreview[]>("pages_render");
+}
+
+/** 某个元素的胶点（文档坐标）：「极速连接」时悬浮到图形上直接拉线用。 */
+export function gluePointsOf(req: ElementIdRequest): Promise<Point[]> {
+  return call<Point[]>("glue_points_get", { req });
 }
 
 /** 内置符号目录（按分类分组，带缩略图路径）。 */

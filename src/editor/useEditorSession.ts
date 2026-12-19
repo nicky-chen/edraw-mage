@@ -14,16 +14,19 @@ import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import {
+  applyTheme as applyThemeRequest,
   arrangeElements,
   beginGesture,
   clipboardAction,
   commitElementText,
   connectedShapeInsert,
   connectorInsert,
+  copyStyle as copyStyleRequest,
   deleteSelection,
   endGesture,
   fontFamilies,
   getScene,
+  gluePointsOf,
   insertShape,
   insertText,
   marqueeSelect,
@@ -31,8 +34,6 @@ import {
   pageAction,
   pickAt,
   redoScene,
-  applyTheme as applyThemeRequest,
-  copyStyle as copyStyleRequest,
   restoreDocument,
   selectAllElements,
   setElementStyle,
@@ -102,8 +103,8 @@ export function useEditorSession() {
       shape: ShapeKind,
       zoom: number,
       within: Bounds | null = null,
-    ) =>
-      apply(() => insertShape({ x, y, width, height, shape, zoom, within })),
+      stencil: string | null = null,
+    ) => apply(() => insertShape({ x, y, width, height, shape, zoom, within, stencil })),
     [apply],
   );
   const select = useCallback(
@@ -159,6 +160,8 @@ export function useEditorSession() {
     (req: ConnectorInsertRequest) => apply(() => connectorInsert(req)),
     [apply],
   );
+  /** 某个元素的胶点（「极速连接」：悬浮到图形上就能拉线）。失败时当作没有胶点。 */
+  const glueOf = useCallback((id: string) => gluePointsOf({ id }).catch(() => []), []);
   /** 悬浮「+」快速添加：在来源图形的某个胶点外侧放一个相连的新图形。 */
   const quickAdd = useCallback(
     (source: string, port: number, shape: ShapeKind, zoom: number) =>
@@ -286,6 +289,7 @@ export function useEditorSession() {
     insertTextBox,
     insertConnector,
     quickAdd,
+    glueOf,
     page,
     copyStyle,
     themes,

@@ -16,10 +16,11 @@ use ts_rs::TS;
 use crate::engine::dto::{DocSummary, SceneDto, SelectionBox};
 use crate::engine::geom::handles::selection_geometry;
 use crate::engine::geom::Bounds;
-use crate::engine::model::{Element, Page, ShapeKind};
-use crate::engine::ops::ChangeSet;
+use crate::engine::model::{Document, Element, Page, ShapeKind};
+use crate::engine::ops::{self, apply_elements, ChangeSet, PageChange};
 use crate::engine::ports;
 use crate::engine::render::{presented_base, render_page};
+use crate::engine::shapes::Geometry;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, Gesture};
 
@@ -53,12 +54,15 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "text_style_set",
     "text_commit",
     "page",
+    "glue_points_get",
     "doc_restore",
     "style_copy",
     "theme_apply",
     "theme_catalog",
     "font_families",
     "symbol_catalog",
+    "stencil_import",
+    "pages_render",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。
@@ -91,16 +95,42 @@ pub(crate) fn active_page_mut(editor: &mut Editor) -> AppResult<&mut Page> {
 /// 非手势的修改到来时先放弃悬着的手势（见 [`edit::abandon_gesture`]）。
 pub(crate) fn commit_change(
     editor: &mut Editor,
-    change: ChangeSet,
+    mut change: ChangeSet,
     merge_key: Option<String>,
 ) -> AppResult<()> {
     edit::abandon_gesture(editor);
     if change.is_empty() {
         return Ok(());
     }
+    auto_expand(&editor.doc, &mut change);
     change.apply(&mut editor.doc)?;
     editor.history.commit(change, merge_key);
     Ok(())
+}
+
+/// 自动扩展：这次修改所在的页面开了「自动扩展」、且修改后内容伸出了页面时，把页面撑大并
+/// 把内容挪回页面里。并进同一步修改——撤销这一步，页面尺寸和内容位置一起回去。
+fn auto_expand(doc: &Document, change: &mut ChangeSet) {
+    let Some(page_id) = change.page_id.clone() else {
+        return;
+    };
+    let Some(index) = doc.pages.iter().position(|page| page.id == page_id) else {
+        return;
+    };
+    let mut after = doc.pages[index].clone();
+    apply_elements(&mut after.elements, &change.elements);
+    let Some(expanded) = ops::expand_page_to_content(&after) else {
+        return;
+    };
+    // 页面快照里已经是修改后的内容（必要时还整体挪了位），逐元素的修改不再重放一遍
+    change.elements.clear();
+    change.pages.push(PageChange {
+        id: page_id,
+        before: Some(doc.pages[index].clone()),
+        after: Some(expanded),
+        before_index: Some(index),
+        after_index: Some(index),
+    });
 }
 
 /// 提交后自动保存：整份文档落库（页面整组替换），保存成功清掉脏标记。
@@ -159,7 +189,10 @@ fn focus_decorations(
         return (Vec::new(), Vec::new());
     };
     match element {
-        Element::Shape(shape) => (ports::glue_points(element.base(), shape.shape), Vec::new()),
+        Element::Shape(shape) => (
+            ports::glue_points(element.base(), Geometry::of(shape)),
+            Vec::new(),
+        ),
         Element::Text(_) => (
             ports::glue_points(element.base(), ShapeKind::Rectangle),
             Vec::new(),
@@ -236,6 +269,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         glue_points,
         waypoints,
         text_defaults: crate::engine::model::TextStyle::default(),
+        content_bounds: ops::content_bounds(page),
     })
 }
 
@@ -247,6 +281,7 @@ fn page_summary(page: &Page, index: usize) -> crate::engine::dto::PageSummary {
         width: page.size.width,
         height: page.size.height,
         background: page.background.clone(),
+        auto_expand: page.auto_expand,
     }
 }
 

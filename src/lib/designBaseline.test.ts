@@ -202,6 +202,8 @@ describe("设计基线 · 海拔", () => {
       "src/editor/ErrorBanner.tsx": /^shadow-lg$/,
       "src/ribbon/RibbonMenu.tsx": /^shadow-lg$/,
       "src/editor/CanvasStage.tsx": /^shadow-md$/,
+      // 幻灯片演示里放大的那一页也是「画布上的页面」
+      "src/editor/Slideshow.tsx": /^shadow-md$/,
     };
     const used = uiSources().flatMap(([file, source]) =>
       [...source.matchAll(/(?<![\w-])(shadow-[a-z0-9]+)(?![\w-])/g)]

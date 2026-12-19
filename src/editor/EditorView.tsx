@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Ribbon } from "@/ribbon/Ribbon";
 import { ENTRY_TAB_IDS, type RibbonTabId } from "@/ribbon/RibbonTabs";
@@ -7,16 +7,35 @@ import { LibraryPane } from "@/library/LibraryPane";
 import { RightRail, type PanelId } from "@/panels/RightRail";
 import { GuidePanel, StylePanel } from "@/panels/panels";
 
-import { EditorActionsContext, type EditorActions, type Tool } from "@/lib/editorActions";
-import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
-import type { SymbolCategory } from "@/lib/types/bindings/SymbolCategory";
+import {
+  DEFAULT_VIEW,
+  EditorActionsContext,
+  PERSISTED_VIEW,
+  type EditorActions,
+  type Tool,
+  type ViewSettings,
+} from "@/lib/editorActions";
 
 import { CanvasStage } from "./CanvasStage";
 import { ErrorBanner } from "./ErrorBanner";
-import { PAGE, fitZoom, insertArea } from "./layout";
+import { CustomSlideshow, Slideshow, type SlideshowState } from "./Slideshow";
+import {
+  PAGE,
+  clampZoom,
+  fitWidthZoom,
+  fitZoom,
+  insertArea,
+  pagePlacement,
+  zoomIn as zoomInStep,
+  zoomOut as zoomOutStep,
+  zoomedPan,
+  type Pan,
+  type ViewportPoint,
+} from "./layout";
 import { LeftRail, type RailItemId } from "./LeftRail";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
+import { splitSymbolId } from "@/lib/symbolNames";
 
 export interface EditorViewProps {
   /** 文档会话（场景状态与全部编辑命令）。 */
@@ -33,19 +52,62 @@ const NUDGE_BIG_STEP = 10;
 /** 「文本」工具放进页面的文本框尺寸（pt）。 */
 const TEXT_BOX = { width: 160, height: 40 };
 
-/** 符号库面板显示哪些分类：记在本地（null = 没设过，显示全部分类）。 */
-const LIBRARY_CATEGORIES_KEY = "library.categories";
-function readLibraryCategories(): SymbolCategory[] | null {
+/**
+ * 符号库面板记住的分类：`added` 是加入了的，`seen` 是上次记的时候目录里的全部分类。
+ * 目录里出现没见过的分类（新装进来的符号包）默认加入，不用再去目录对话框里找；
+ * 移出去过的分类（见过但没加入）一直藏着。
+ */
+interface LibraryMemory {
+  added: string[];
+  seen: string[];
+}
+
+/** 记分类列表的旧格式只有加入了的分类；那时目录里只有这五个内置分类。 */
+const LEGACY_SEEN_CATEGORIES = ["basic", "arrow", "flowchart", "callout", "frame"];
+
+const LIBRARY_MEMORY_KEY = "library.categories";
+function readLibraryMemory(): LibraryMemory | null {
   try {
-    const stored: unknown = JSON.parse(
-      window.localStorage.getItem(LIBRARY_CATEGORIES_KEY) ?? "null",
-    );
-    return Array.isArray(stored)
-      ? (stored.filter((id) => typeof id === "string") as SymbolCategory[])
-      : null;
+    const stored: unknown = JSON.parse(window.localStorage.getItem(LIBRARY_MEMORY_KEY) ?? "null");
+    const strings = (value: unknown): string[] =>
+      Array.isArray(value) ? (value.filter((id) => typeof id === "string") as string[]) : [];
+    // 旧格式：只有加入了的分类的数组，没记过的都当见过
+    if (Array.isArray(stored)) {
+      const added = strings(stored);
+      return { added, seen: [...new Set([...added, ...LEGACY_SEEN_CATEGORIES])] };
+    }
+    if (typeof stored !== "object" || stored === null) return null;
+    const record = stored as Record<string, unknown>;
+    return { added: strings(record.added), seen: strings(record.seen) };
   } catch {
     return null;
   }
+}
+
+/** 符号库面板显示的分类：没记过显示全部；记过的显示加入了的 + 目录里新出现的。 */
+function visibleLibraryCategories(
+  memory: LibraryMemory | null,
+  categories: readonly string[],
+): string[] {
+  if (!memory) return [...categories];
+  return categories.filter((id) => !memory.seen.includes(id) || memory.added.includes(id));
+}
+
+/** 画布显示开关（视图选项卡的「显示」组）：记在本地，下次打开还是这样。 */
+const VIEW_KEY = "editor.view";
+function readViewSettings(): ViewSettings {
+  const view = { ...DEFAULT_VIEW };
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(VIEW_KEY) ?? "null");
+    if (typeof stored !== "object" || stored === null) return view;
+    const record = stored as Record<string, unknown>;
+    for (const key of PERSISTED_VIEW) {
+      if (typeof record[key] === "boolean") view[key] = record[key];
+    }
+  } catch {
+    // 存坏了就按默认值
+  }
+  return view;
 }
 
 const ARROW_NUDGES: Record<string, [number, number]> = {
@@ -66,11 +128,16 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
   const [panel, setPanel] = useState<PanelId | null>("guide");
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
+  /** 平移偏移（px，相对页面居中的位置）：滚轮、空格 / 中键拖拽、拖滚动条都会改它。 */
+  const [pan, setPan] = useState<Pan>({ x: 0, y: 0 });
   const [tool, setTool] = useState<Tool>("select");
   /** 画布视口（工作区）的尺寸：整页适配按它算。 */
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   /** 格式刷：已吸取样式的源元素；null 表示没在格式刷状态。 */
   const [formatBrush, setFormatBrush] = useState<string | null>(null);
+  /** 正在进行的幻灯片演示（要播放的页面下标）；null 表示没在演示。 */
+  const [slideshow, setSlideshow] = useState<SlideshowState | null>(null);
+  const [customSlideshow, setCustomSlideshow] = useState(false);
   /** 最近套用过的主题，连同它所在的文档与页面（给画廊 / 主题面板标出「当前」）。 */
   const [appliedTheme, setAppliedTheme] = useState<{
     theme: string;
@@ -90,6 +157,8 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
   // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合（输入框里不拦截）
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // 幻灯片演示期间按键归演示（翻页 / 退出），编辑器的快捷键一律不响应
+      if (slideshow) return;
       // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, [contenteditable]")) {
@@ -133,7 +202,7 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [session, zoom]);
+  }, [session, zoom, slideshow]);
 
   const changeTab = useCallback(
     (id: RibbonTabId) => {
@@ -146,44 +215,82 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
   const insert = session.insert;
   const symbols = session.symbols;
   /** 插入符号：按符号的默认尺寸放到「页面 ∩ 可视区」的正中；与已有元素挨着时引擎只在那个范围里找空位。 */
-  const insertSymbol = useCallback(
-    (id: ShapeKind) => {
-      const symbol = symbols.flatMap((group) => group.symbols).find((item) => item.id === id);
-      const width = symbol?.width ?? 120;
-      const height = symbol?.height ?? 80;
-      const page = scene?.page ?? PAGE;
+  const pageSize = scene?.page ?? PAGE;
+  /** 页面此刻在视口里的位置（含平移）：可视范围、缩放锚点都按它算。 */
+  const placement = pagePlacement(viewport.width, viewport.height, zoom, pageSize, pan);
+
+  /** 在「页面 ∩ 可视区」的正中放一个给定尺寸的东西：返回它的左上角与找空位的范围。 */
+  const placeAtVisibleCenter = useCallback(
+    (width: number, height: number) => {
       // 画布还没量出尺寸（或缩放非法）就退回页面中心，不限范围
       const within =
         viewport.width > 0 && viewport.height > 0 && zoom > 0
-          ? insertArea(viewport.width, viewport.height, zoom, page, width, height)
+          ? insertArea(
+              viewport.width,
+              viewport.height,
+              zoom,
+              pageSize,
+              width,
+              height,
+              placement.origin,
+            )
           : null;
       const center = within
         ? { x: (within.min_x + within.max_x) / 2, y: (within.min_y + within.max_y) / 2 }
-        : { x: page.width / 2, y: page.height / 2 };
-      void insert(
-        Math.round(center.x - width / 2),
-        Math.round(center.y - height / 2),
-        width,
-        height,
-        id,
-        zoom,
+        : { x: pageSize.width / 2, y: pageSize.height / 2 };
+      return {
         within,
-      );
+        x: Math.round(center.x - width / 2),
+        y: Math.round(center.y - height / 2),
+      };
     },
-    [insert, symbols, scene, viewport, zoom],
+    [viewport.width, viewport.height, zoom, pageSize, placement.origin],
   );
 
-  // 符号库面板显示的分类：改了就记到本地，下次打开还在
-  const [libraryCategories, setLibraryCategories] = useState<SymbolCategory[] | null>(
-    readLibraryCategories,
+  const insertSymbol = useCallback(
+    (id: string) => {
+      const symbol = symbols.flatMap((group) => group.symbols).find((item) => item.id === id);
+      const width = symbol?.width ?? 120;
+      const height = symbol?.height ?? 80;
+      const spot = placeAtVisibleCenter(width, height);
+      // `包/符号` 是符号包里的符号；其余是内置形状
+      const { shape, stencil } = splitSymbolId(id);
+      void insert(spot.x, spot.y, width, height, shape, zoom, spot.within, stencil);
+    },
+    [insert, symbols, zoom, placeAtVisibleCenter],
   );
-  const changeLibraryCategories = useCallback((next: SymbolCategory[]) => {
-    setLibraryCategories(next);
-    window.localStorage.setItem(LIBRARY_CATEGORIES_KEY, JSON.stringify(next));
-  }, []);
 
-  // 页面尺寸以场景为准；场景还没到时用默认的 A4 横向垫底
-  const pageSize = scene?.page ?? PAGE;
+  // 画布显示开关：改了就记到本地，下次打开还是这样
+  const [view, setViewState] = useState<ViewSettings>(readViewSettings);
+  useEffect(() => {
+    window.localStorage.setItem(
+      VIEW_KEY,
+      JSON.stringify(Object.fromEntries(PERSISTED_VIEW.map((key) => [key, view[key]]))),
+    );
+  }, [view]);
+  const setView = useCallback(
+    (patch: Partial<ViewSettings>) => setViewState((current) => ({ ...current, ...patch })),
+    [],
+  );
+
+  // 符号库面板显示的分类：改了就记到本地，下次打开还在；新装的符号包默认加进来
+  const [libraryMemory, setLibraryMemory] = useState<LibraryMemory | null>(readLibraryMemory);
+  const libraryCategories = useMemo(
+    () =>
+      visibleLibraryCategories(
+        libraryMemory,
+        symbols.map((group) => group.category),
+      ),
+    [libraryMemory, symbols],
+  );
+  const changeLibraryCategories = useCallback(
+    (next: string[]) => {
+      const memory = { added: next, seen: symbols.map((group) => group.category) };
+      setLibraryMemory(memory);
+      window.localStorage.setItem(LIBRARY_MEMORY_KEY, JSON.stringify(memory));
+    },
+    [symbols],
+  );
 
   // 首次拿到视口尺寸时按整页适配；用户之后调整缩放不再被覆盖。
   const fitted = useRef(false);
@@ -193,10 +300,25 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     setZoom(fitZoom(viewport.width, viewport.height, pageSize));
   }, [viewport, pageSize]);
 
-  const fitPage = useCallback(
-    () => setZoom(fitZoom(viewport.width, viewport.height, pageSize)),
-    [viewport, pageSize],
+  /** 缩放到 `next`，保持 `anchor`（视口 px）处的文档点不动。 */
+  const zoomAt = useCallback(
+    (next: number, anchor: ViewportPoint) => {
+      const target = clampZoom(next);
+      if (target === zoom) return;
+      setPan(zoomedPan(viewport.width, viewport.height, zoom, target, pageSize, pan, anchor));
+      setZoom(target);
+    },
+    [viewport.width, viewport.height, zoom, pageSize, pan],
   );
+  /** 整页 / 页宽适配后页面回到居中。 */
+  const fitPage = useCallback(() => {
+    setPan({ x: 0, y: 0 });
+    setZoom(fitZoom(viewport.width, viewport.height, pageSize));
+  }, [viewport, pageSize]);
+  const fitWidth = useCallback(() => {
+    setPan({ x: 0, y: 0 });
+    setZoom(fitWidthZoom(viewport.width, viewport.height, pageSize));
+  }, [viewport, pageSize]);
 
   // 格式刷：吸取样式后，选中一变就把样式套到新选中的元素上，用完即收
   const selectionKey = scene?.selection?.ids.join(",") ?? "";
@@ -207,6 +329,28 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     void session.copyStyle(formatBrush, targets, zoom).then(() => setFormatBrush(null));
   }, [selectionKey, formatBrush, session, zoom]);
 
+  // 缩放一律先限制到范围内：功能区、状态栏、快捷入口都走这里，以视口中心为锚点
+  const changeZoom = useCallback(
+    (next: number) => zoomAt(next, { x: viewport.width / 2, y: viewport.height / 2 }),
+    [zoomAt, viewport.width, viewport.height],
+  );
+  const zoomOut = useCallback(() => changeZoom(zoomOutStep(zoom)), [changeZoom, zoom]);
+  const zoomIn = useCallback(() => changeZoom(zoomInStep(zoom)), [changeZoom, zoom]);
+
+  const pages = scene?.pages ?? [];
+  const activePage = scene?.doc.active_page ?? 0;
+  const present = useCallback(
+    (mode: "first" | "current" | "preview") => {
+      const all = (scene?.pages ?? []).map((page) => page.index);
+      if (mode === "first") setSlideshow({ pages: all });
+      else if (mode === "preview")
+        setSlideshow({ pages: all.filter((index) => index === activePage) });
+      // 从当前页开始：一路放到最后一页
+      else setSlideshow({ pages: all.filter((index) => index >= activePage) });
+    },
+    [scene, activePage],
+  );
+
   // 功能区与面板能做的动作：它们只认 lib 里的契约，不反向依赖编辑器
   const actions: EditorActions = {
     scene,
@@ -216,11 +360,10 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     clipboard: (action) => void session.clipboard(action, zoom),
     setStyle: (req) => void session.setStyle(req, zoom),
     setTextStyle: (patch) => void session.setTextStyle(patch, zoom),
+    // 「文本」按钮：文本框放到可视区正中（平移、放大后也在看得见的地方）
     insertText: () => {
-      const page = scene?.page;
-      const x = page ? (page.width - TEXT_BOX.width) / 2 : 0;
-      const y = page ? (page.height - TEXT_BOX.height) / 2 : 0;
-      void session.insertTextBox(x, y, TEXT_BOX.width, TEXT_BOX.height, zoom);
+      const spot = placeAtVisibleCenter(TEXT_BOX.width, TEXT_BOX.height);
+      void session.insertTextBox(spot.x, spot.y, TEXT_BOX.width, TEXT_BOX.height, zoom);
     },
     addPage: () => void session.page({ kind: "add" }, zoom),
     page: (action) => void session.page(action, zoom),
@@ -233,9 +376,20 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       }),
     fonts: session.fonts,
     loadFonts: session.loadFonts,
+    view,
+    setView,
+    openPanel: setPanel,
+    present,
+    openCustomSlideshow: () => setCustomSlideshow(true),
+    zoom,
+    setZoom: changeZoom,
+    zoomOut,
+    zoomIn,
+    fitPage,
+    fitWidth,
     symbols,
     insertSymbol,
-    libraryCategories: libraryCategories ?? symbols.map((group) => group.category),
+    libraryCategories,
     setLibraryCategories: changeLibraryCategories,
     formatBrush,
     armFormatBrush: () => {
@@ -244,9 +398,6 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     },
     cancelFormatBrush: () => setFormatBrush(null),
   };
-
-  const pages = scene?.pages ?? [];
-  const activePage = scene?.doc.active_page ?? 0;
 
   return (
     <EditorActionsContext.Provider value={actions}>
@@ -273,10 +424,14 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
           {sidebarOpen && <LibraryPane onOpenDialog={() => setLibraryOpen(true)} />}
           <CanvasStage
             zoom={zoom}
+            pan={pan}
+            onPanChange={setPan}
+            onZoomAt={zoomAt}
             onViewportChange={setViewport}
             session={session}
             tool={tool}
             onToolChange={setTool}
+            view={view}
           />
           <RightRail active={panel} onSelect={setPanel} />
           {panel && (
@@ -287,7 +442,7 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
         </div>
         <StatusBar
           zoom={zoom}
-          onZoomChange={setZoom}
+          onZoomChange={changeZoom}
           shapeCount={scene?.items.length ?? 0}
           pages={pages}
           activePage={activePage}
@@ -298,6 +453,17 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
           onFitPage={fitPage}
         />
         <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
+        {customSlideshow && (
+          <CustomSlideshow
+            pages={pages}
+            onStart={(list) => {
+              setCustomSlideshow(false);
+              setSlideshow({ pages: list });
+            }}
+            onClose={() => setCustomSlideshow(false)}
+          />
+        )}
+        {slideshow && <Slideshow pages={slideshow.pages} onClose={() => setSlideshow(null)} />}
         {session.error && <ErrorBanner message={session.error} onClose={session.clearError} />}
       </div>
     </EditorActionsContext.Provider>

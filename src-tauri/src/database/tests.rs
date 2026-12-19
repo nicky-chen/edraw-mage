@@ -20,6 +20,8 @@ fn sample_doc() -> Document {
             height: 1080.0,
         },
     ));
+    // 第二页开着「自动扩展」：这个标记也要原样落库、读回
+    doc.pages[1].auto_expand = true;
     doc.active_page = 1;
     doc
 }

@@ -56,6 +56,9 @@ pub struct Page {
     /// 页面背景色（十六进制）；`None` 是纸面白。
     #[serde(default)]
     pub background: Option<String>,
+    /// 自动扩展：内容伸出页面时把页面撑大（只变大）。旧文档没有这个字段时按关闭。
+    #[serde(default)]
+    pub auto_expand: bool,
 }
 
 impl Page {
@@ -66,6 +69,7 @@ impl Page {
             size,
             elements: Vec::new(),
             background: None,
+            auto_expand: false,
         }
     }
 }
@@ -143,6 +147,10 @@ pub struct ShapeElement {
     pub shape: ShapeKind,
     pub style: ShapeStyle,
     pub text: Option<TextProps>,
+    /// 引用的符号包符号（`包/符号`）。有值时轮廓 / 细节线 / 文字区取自符号包，`shape` 只是
+    /// 符号包没装载时的替身（照它画，内容不丢）。
+    #[serde(default)]
+    pub stencil: Option<String>,
 }
 
 impl ShapeElement {
@@ -160,7 +168,30 @@ impl ShapeElement {
             shape,
             style,
             text: None,
+            stencil: None,
         }
+    }
+
+    /// 新建符号包里的符号：`filled` 取符号自己的声明；符号包装不到时按矩形画。
+    pub fn from_stencil(
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        key: impl Into<String>,
+        filled: bool,
+    ) -> Self {
+        let mut shape = Self::new(x, y, width, height, ShapeKind::Rectangle);
+        shape.stencil = Some(key.into());
+        shape.style.fill = if filled {
+            ShapeStyle::default().fill
+        } else {
+            Fill {
+                kind: FillKind::None,
+                color: None,
+            }
+        };
+        shape
     }
 }
 
@@ -236,6 +267,12 @@ pub struct TextStyle {
     /// 列表样式（项目符号 / 编号）。
     #[serde(default)]
     pub list: ListStyle,
+    /// 上标 / 下标：整段文字统一（文字没有行内样式），字号缩小并把基线抬升 / 下沉。
+    #[serde(default)]
+    pub script: Script,
+    /// 文字高光色（十六进制），铺在文字行的下面；`None` 是没有高光。
+    #[serde(default)]
+    pub highlight: Option<String>,
 }
 
 impl Default for TextStyle {
@@ -251,8 +288,21 @@ impl Default for TextStyle {
             v_align: VAlign::Middle,
             line_height: 1.0,
             list: ListStyle::None,
+            script: Script::None,
+            highlight: None,
         }
     }
+}
+
+/// 上标 / 下标。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/Script.ts")]
+pub enum Script {
+    #[default]
+    None,
+    Superscript,
+    Subscript,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -481,6 +531,17 @@ mod tests {
         base.remove("flip_v");
         let back: Element = serde_json::from_value(json).expect("deserialize");
         assert!(!back.base().flip_h && !back.base().flip_v);
+    }
+
+    #[test]
+    fn old_json_without_script_and_highlight_defaults_to_plain_text() {
+        let mut json = serde_json::to_value(TextStyle::default()).expect("serialize");
+        let object = json.as_object_mut().expect("object");
+        object.remove("script");
+        object.remove("highlight");
+        let back: TextStyle = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(back.script, Script::None);
+        assert_eq!(back.highlight, None);
     }
 
     #[test]

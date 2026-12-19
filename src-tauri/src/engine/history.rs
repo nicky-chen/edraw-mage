@@ -188,6 +188,7 @@ mod tests {
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
                 text: None,
+                stencil: None,
             }));
         }
         doc

@@ -14,4 +14,8 @@ zoom: number,
  * 当前可视区（页面坐标）。给了它，落点与已有元素重叠时就只在可视区里找空位，
  * 新图形一定出现在用户看得见的地方；不给就不受限制。
  */
-within: Bounds | null, };
+within: Bounds | null, 
+/**
+ * 插入符号包里的符号时给 `包/符号`；内置形状为 `None`。
+ */
+stencil: string | null, };

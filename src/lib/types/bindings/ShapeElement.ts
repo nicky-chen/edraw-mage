@@ -4,4 +4,9 @@ import type { ShapeKind } from "./ShapeKind";
 import type { ShapeStyle } from "./ShapeStyle";
 import type { TextProps } from "./TextProps";
 
-export type ShapeElement = { base: ElementBase, shape: ShapeKind, style: ShapeStyle, text: TextProps | null, };
+export type ShapeElement = { base: ElementBase, shape: ShapeKind, style: ShapeStyle, text: TextProps | null, 
+/**
+ * 引用的符号包符号（`包/符号`）。有值时轮廓 / 细节线 / 文字区取自符号包，`shape` 只是
+ * 符号包没装载时的替身（照它画，内容不丢）。
+ */
+stencil: string | null, };

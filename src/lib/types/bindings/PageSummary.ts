@@ -4,4 +4,8 @@ export type PageSummary = { id: string, name: string, index: number, width: numb
 /**
  * 背景色（十六进制）；`None` 是纸面白。
  */
-background: string | null, };
+background: string | null, 
+/**
+ * 自动扩展：内容伸出页面时把页面撑大。
+ */
+auto_expand: boolean, };

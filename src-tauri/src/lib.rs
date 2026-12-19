@@ -51,6 +51,9 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::theme::theme_catalog,
         commands::theme::font_families,
         commands::symbols::symbol_catalog,
+        commands::symbols::stencil_import,
+        commands::edit::glue_points_get,
+        commands::doc::pages_render,
         commands::edit::gesture_begin,
         commands::edit::gesture_update,
         commands::edit::gesture_end,
@@ -66,10 +69,12 @@ fn manage_engine<R: tauri::Runtime>(app: &impl tauri::Manager<R>, state: EngineS
     assert!(app.manage(Mutex::new(state)), "引擎状态已被托管过");
 }
 
-/// 桌面版状态：库文件放在应用数据目录（`<应用数据目录>/edraw-mage.db`）。
+/// 桌面版状态：库文件放在应用数据目录（`<应用数据目录>/edraw-mage.db`），
+/// 导入的符号包落在它下面的 `stencils/`（启动时也从这里装载）。
 fn desktop_state(app: &tauri::AppHandle) -> Result<EngineState, Box<dyn std::error::Error>> {
     let dir = app.path().app_data_dir()?;
-    Ok(EngineState::new(Database::open(dir.join(DB_FILE_NAME))?))
+    Ok(EngineState::new(Database::open(dir.join(DB_FILE_NAME))?)
+        .with_stencils_dir(dir.join("stencils")))
 }
 
 /// 完整的桌面应用 builder：插件 + 引擎。
@@ -85,6 +90,10 @@ pub fn run() {
     let app = build_app()
         .build(tauri::generate_context!())
         .expect("failed to build edraw-mage");
+    // 符号包：应用数据目录下 stencils/ 里的每个 *.json 装进符号库。坏掉的包跳过并在日志里报出来。
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        report_stencils(&engine::stencil::load_dir(&data_dir.join("stencils")));
+    }
     // 先开库、再进事件循环：此刻窗口还没建，不可能有命令进来；开库失败在进事件循环前就能明确报错。
     let state = desktop_state(app.handle()).expect("failed to open database");
     manage_engine(&app, state);
@@ -96,11 +105,17 @@ pub fn run() {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Launch {
     Desktop,
-    /// 浏览器联调桥：`--webui [port] [--db <path>]`。
-    /// 不带 `--db` 用内存库，每次启动都是干净现场（e2e 要的就是可重复）。
+    /// 浏览器联调桥：`--webui [port] [--db <path>] [--stencils <dir>]`。
+    /// 不带 `--db` 用内存库，每次启动都是干净现场（e2e 要的就是可重复）；
+    /// `--stencils` 指定符号包目录（桌面端固定用应用数据目录下的 `stencils/`）。
     Webui {
         addr: SocketAddr,
         db_path: Option<PathBuf>,
+        stencils: Option<PathBuf>,
+    },
+    /// 校验符号包：`--check-stencils <包.json>…`（开发工具链用，不起窗口）。
+    CheckStencils {
+        paths: Vec<PathBuf>,
     },
 }
 
@@ -127,20 +142,73 @@ where
             launch = Launch::Webui {
                 addr: SocketAddr::from(([127, 0, 0, 1], port)),
                 db_path: None,
+                stencils: None,
             };
         } else if arg == "--db" {
             // 只对联调桥有意义：桌面模式一律用应用数据目录。
             if let Launch::Webui { db_path, .. } = &mut launch {
                 *db_path = args.next().map(|path| PathBuf::from(path.as_ref()));
             }
+        } else if arg == "--stencils" {
+            // 只对联调桥有意义：桌面端固定读应用数据目录下的 stencils/。
+            if let Launch::Webui { stencils, .. } = &mut launch {
+                *stencils = args.next().map(|path| PathBuf::from(path.as_ref()));
+            }
+        } else if arg == "--check-stencils" {
+            // 后面一直到下一个参数开关为止都是符号包的路径。
+            let mut paths = Vec::new();
+            while let Some(next) = args.peek().filter(|next| !next.as_ref().starts_with("--")) {
+                paths.push(PathBuf::from(next.as_ref()));
+                args.next();
+            }
+            launch = Launch::CheckStencils { paths };
         }
     }
     launch
 }
 
+/// 校验符号包入口（`edraw-mage --check-stencils <包.json>…`）：读入、按引擎的定义校验，
+/// 并把每个符号按默认尺寸展开一遍路径。不起窗口、不开库，给转换脚本产出的包把关。
+/// 返回第一个出错的包与原因。
+pub fn run_check_stencils(paths: &[PathBuf]) -> Result<(), String> {
+    for path in paths {
+        let report = |error: String| format!("{}: {error}", path.display());
+        let json = std::fs::read_to_string(path).map_err(|error| report(error.to_string()))?;
+        let pack = engine::stencil::StencilPack::parse(&json)
+            .map_err(|error| report(error.to_string()))?;
+        for stencil in &pack.stencils {
+            let (outline, _) = stencil.paths(stencil.width, stencil.height);
+            if outline.is_empty() {
+                return Err(report(format!("符号「{}」展开后没有轮廓", stencil.id)));
+            }
+        }
+        println!(
+            "{}: {} 个符号，校验通过",
+            path.display(),
+            pack.stencils.len()
+        );
+    }
+    Ok(())
+}
+
 /// 浏览器联调桥入口（`edraw-mage --webui [port] [--db <path>]`）：不起窗口，只起 HTTP 服务。
 /// 前端在普通浏览器里打开 `http://127.0.0.1:<port>`，经 `POST /ipc/:command` 驱动真实引擎。
-pub fn run_webui(addr: SocketAddr, db_path: Option<PathBuf>) -> std::io::Result<()> {
+/// 把符号包装载结果打到日志：总数一行，坏掉的包每个一行。
+fn report_stencils(report: &engine::stencil::LoadReport) {
+    println!("符号包：{} 个包、{} 个符号", report.packs, report.stencils);
+    for error in &report.errors {
+        eprintln!("符号包装载失败：{error}");
+    }
+}
+
+pub fn run_webui(
+    addr: SocketAddr,
+    db_path: Option<PathBuf>,
+    stencils: Option<PathBuf>,
+) -> std::io::Result<()> {
+    if let Some(dir) = &stencils {
+        report_stencils(&engine::stencil::load_dir(dir));
+    }
     let state = match db_path {
         Some(path) => {
             let db = Database::open(&path).map_err(std::io::Error::other)?;
@@ -149,15 +217,22 @@ pub fn run_webui(addr: SocketAddr, db_path: Option<PathBuf>) -> std::io::Result<
         }
         None => EngineState::in_memory(),
     };
+    // 导入的包写回 `--stencils` 指定的目录（下次启动还在）；没指定就只在本次运行里有效
+    let state = match stencils {
+        Some(dir) => state.with_stencils_dir(dir),
+        None => state,
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
+        // 先监听再报「已启动」：端口被占时不能先说启动了、再报失败
+        let listener = ipc_bridge::bind(addr.port()).await?;
         println!("edraw-mage 联调桥已启动: http://{addr}");
         ipc_bridge::serve(
+            listener,
             Arc::new(Mutex::new(state)),
             ipc_bridge::dist_dir(),
-            addr.port(),
         )
         .await
     })
@@ -296,8 +371,14 @@ mod tests {
                 json!({ "req": { "theme": "business", "zoom": 1.0 } }),
             ),
             ("theme_catalog", json!({})),
+            ("glue_points_get", json!({ "req": { "id": "a" } })),
             ("font_families", json!({})),
             ("symbol_catalog", json!({})),
+            (
+                "stencil_import",
+                json!({ "req": { "json": r#"{"schema":1,"source":{"id":"ipc_smoke","name":"联调桥冒烟","license":"","notice":""},"stencils":[{"id":"box","name":"方框","width":80.0,"height":60.0,"aspect":"variable","outline":"M0 0 H1 V1 H0 Z","details":"","filled":true}]}"# } }),
+            ),
+            ("pages_render", json!({})),
             // 草稿恢复在已有文档时被忽略（当前文档优先），只验证命令可达
             ("doc_restore", json!({})),
         ];
@@ -319,7 +400,7 @@ mod tests {
             }
             if matches!(
                 *name,
-                "connected_shape_insert" | "text_commit" | "style_copy"
+                "connected_shape_insert" | "text_commit" | "style_copy" | "glue_points_get"
             ) {
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
                 let items = scene["items"].as_array().expect("渲染项");
@@ -416,8 +497,10 @@ mod tests {
     fn launch_flags_select_bridge_mode_port_and_database() {
         let launch = |args: &[&str]| launch_from_args(args.iter().copied());
         let webui = |args: &[&str]| match launch(args) {
-            Launch::Webui { addr, db_path } => (addr, db_path),
-            Launch::Desktop => panic!("应进入联调桥模式: {args:?}"),
+            Launch::Webui { addr, db_path, .. } => (addr, db_path),
+            Launch::Desktop | Launch::CheckStencils { .. } => {
+                panic!("应进入联调桥模式: {args:?}")
+            }
         };
         let default = "127.0.0.1:20178".parse().unwrap();
 
@@ -439,6 +522,88 @@ mod tests {
             "--db 单独出现不改变启动模式"
         );
     }
+
+    #[test]
+    fn launch_flag_collects_stencil_pack_paths() {
+        let packs = |args: &[&str]| match launch_from_args(args.iter().copied()) {
+            Launch::CheckStencils { paths } => paths,
+            other => panic!("应进入符号包校验模式: {other:?}"),
+        };
+        assert_eq!(
+            packs(&["--check-stencils", "a.json", "dir/b.json"]),
+            vec![PathBuf::from("a.json"), PathBuf::from("dir/b.json")]
+        );
+        // 到下一个参数开关为止；一个都没给也算这个模式（由入口提示用法）
+        assert_eq!(
+            packs(&["--check-stencils", "a.json", "--db", "x.db"]),
+            vec![PathBuf::from("a.json")]
+        );
+        assert!(packs(&["--check-stencils"]).is_empty());
+        // 后出现的模式开关说了算
+        assert!(matches!(
+            launch_from_args(["--check-stencils", "a.json", "--webui"]),
+            Launch::Webui { .. }
+        ));
+    }
+
+    #[test]
+    fn launch_flag_takes_the_stencil_dir_for_the_bridge() {
+        let launch = launch_from_args(["--webui", "20999", "--stencils", "design/stencils"]);
+        let Launch::Webui {
+            addr,
+            db_path,
+            stencils,
+        } = launch
+        else {
+            panic!("应是联调桥：{launch:?}");
+        };
+        assert_eq!(addr.port(), 20999);
+        assert_eq!(db_path, None);
+        assert_eq!(
+            stencils.as_deref(),
+            Some(std::path::Path::new("design/stencils"))
+        );
+    }
+
+    #[test]
+    fn checking_stencil_packs_reports_the_first_problem() {
+        let dir = std::env::temp_dir().join(format!("edraw-check-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("建临时目录");
+        let good = dir.join("good.json");
+        let bad = dir.join("bad.json");
+        let missing = dir.join("missing.json");
+        std::fs::write(&good, VALID_PACK).expect("写符号包");
+        std::fs::write(&bad, VALID_PACK.replace("\"schema\": 1", "\"schema\": 2"))
+            .expect("写符号包");
+        let cleanup = |dir: &std::path::Path| std::fs::remove_dir_all(dir).ok();
+
+        // 合法的包逐个过；轮到有问题的包就带着文件名报错，后面的不再看
+        assert_eq!(run_check_stencils(std::slice::from_ref(&good)), Ok(()));
+        let error = run_check_stencils(&[good.clone(), bad.clone(), missing.clone()])
+            .expect_err("版本不对的包应被拒收");
+        assert!(
+            error.starts_with(&format!("{}: ", bad.display())),
+            "{error}"
+        );
+        assert!(error.contains("格式版本"), "{error}");
+        let error =
+            run_check_stencils(std::slice::from_ref(&missing)).expect_err("读不到文件应报错");
+        assert!(
+            error.starts_with(&format!("{}: ", missing.display())),
+            "{error}"
+        );
+        cleanup(&dir);
+    }
+
+    /// 一个最小的合法符号包（转换脚本产出的格式）。
+    const VALID_PACK: &str = r#"{
+  "schema": 1,
+  "generator": "test",
+  "source": { "id": "flowchart", "name": "flowchart.xml", "license": "Apache-2.0" },
+  "stencils": [
+    {"id":"flowchart_process","name":"Process","width":98,"height":60,"aspect":"variable","outline":"M 0 0 L 1 0 L 1 1 L 0 1 Z","details":"","filled":true}
+  ]
+}"#;
 
     #[test]
     fn bridge_state_is_independent_of_tauri() {

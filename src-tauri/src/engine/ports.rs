@@ -9,7 +9,7 @@
 
 use crate::engine::geom::{element_center, flip_local, to_document, to_local, Point};
 use crate::engine::model::{Element, ElementBase, Endpoint, Page, PortRef, ShapeKind};
-use crate::engine::shapes::outline_hit;
+use crate::engine::shapes::{outline_hit, Geometry};
 
 /// 内置形状的固定端口数（四边中点）。符号库接进来后按符号声明的端口数扩展。
 pub const DEFAULT_PORT_COUNT: u32 = 4;
@@ -25,20 +25,28 @@ const PORT_DIRECTIONS: [Point; 4] = [
 /// 第 index 个固定端口（元素局部坐标，模型坐标——没算镜像）。超界返回 `None`。
 /// 矩形类的四种基本形状是四边中点；其他形状是从中心朝四个方向打到轮廓上的点，
 /// 这样胶点始终落在图形的边上（三角形的上胶点在尖角、箭头的在箭杆边上）。
-pub fn fixed_port(shape: ShapeKind, width: f64, height: f64, index: u32) -> Option<Point> {
+pub fn fixed_port(
+    geometry: impl Into<crate::engine::shapes::Geometry>,
+    width: f64,
+    height: f64,
+    index: u32,
+) -> Option<Point> {
     let direction = PORT_DIRECTIONS.get(index as usize)?;
-    match shape {
-        ShapeKind::Rectangle
-        | ShapeKind::RoundedRectangle
-        | ShapeKind::Ellipse
-        | ShapeKind::Diamond => Some(match index {
+    let geometry = geometry.into();
+    match geometry.builtin() {
+        Some(
+            ShapeKind::Rectangle
+            | ShapeKind::RoundedRectangle
+            | ShapeKind::Ellipse
+            | ShapeKind::Diamond,
+        ) => Some(match index {
             0 => Point::new(width / 2.0, 0.0),
             1 => Point::new(width, height / 2.0),
             2 => Point::new(width / 2.0, height),
             _ => Point::new(0.0, height / 2.0),
         }),
         _ => Some(outline_hit(
-            shape,
+            geometry,
             width,
             height,
             Point::new(width / 2.0, height / 2.0),
@@ -48,27 +56,38 @@ pub fn fixed_port(shape: ShapeKind, width: f64, height: f64, index: u32) -> Opti
 }
 
 /// 元素的全部固定端口（文档坐标，随旋转与镜像）。拖连接线时前端画胶点标记用。
-pub fn glue_points(base: &ElementBase, shape: ShapeKind) -> Vec<Point> {
+pub fn glue_points(
+    base: &ElementBase,
+    geometry: impl Into<crate::engine::shapes::Geometry>,
+) -> Vec<Point> {
+    let geometry = geometry.into();
     (0..DEFAULT_PORT_COUNT)
-        .filter_map(|index| fixed_port(shape, base.width, base.height, index))
+        .filter_map(|index| fixed_port(geometry.clone(), base.width, base.height, index))
         .map(|local| to_document(base, flip_local(base, local)))
         .collect()
 }
 
 /// 沿「元素中心 → direction」的射线与形状周界的交点（文档坐标）。
 /// 圆角矩形按矩形处理（圆角只差几个像素，不值得专门求交）。
-pub fn perimeter_point(base: &ElementBase, shape: ShapeKind, direction: Point) -> Point {
+pub fn perimeter_point(
+    base: &ElementBase,
+    geometry: impl Into<crate::engine::shapes::Geometry>,
+    direction: Point,
+) -> Point {
+    let geometry = geometry.into();
     let center = element_center(base);
     // 方向向量转到元素坐标系（抵消旋转）；射线求交在「中心为原点」的坐标系里做
     let local_dir = crate::engine::geom::rotate_vector(direction.sub(center), -base.rotation);
     let (half_w, half_h) = (base.width / 2.0, base.height / 2.0);
-    let hit_centered = match shape {
-        ShapeKind::Rectangle | ShapeKind::RoundedRectangle => ray_box(local_dir, half_w, half_h),
-        ShapeKind::Ellipse => ray_ellipse(local_dir, half_w, half_h),
-        ShapeKind::Diamond => ray_diamond(local_dir, half_w, half_h),
-        // 其他形状的轮廓是任意路径：从中心沿方向打到展平后的轮廓上
+    let hit_centered = match geometry.builtin() {
+        Some(ShapeKind::Rectangle | ShapeKind::RoundedRectangle) => {
+            ray_box(local_dir, half_w, half_h)
+        }
+        Some(ShapeKind::Ellipse) => ray_ellipse(local_dir, half_w, half_h),
+        Some(ShapeKind::Diamond) => ray_diamond(local_dir, half_w, half_h),
+        // 其他形状（含符号包里的符号）的轮廓是任意路径：从中心沿方向打到展平后的轮廓上
         _ => outline_hit(
-            shape,
+            geometry,
             base.width,
             base.height,
             Point::new(half_w, half_h),
@@ -126,16 +145,12 @@ pub fn resolve_endpoint(elements: &[Element], endpoint: &Endpoint, toward: Point
         .find(|element| element.base().id == *element_id)?;
     let base = element.base();
     let shape = match element {
-        Element::Shape(shape) => Some(shape.shape),
-        _ => None,
+        Element::Shape(shape) => Geometry::of(shape),
+        _ => Geometry::Builtin(ShapeKind::Rectangle),
     };
     let local = match port {
-        PortRef::Auto => {
-            let shape = shape.unwrap_or(ShapeKind::Rectangle);
-            to_local(base, perimeter_point(base, shape, toward))
-        }
+        PortRef::Auto => to_local(base, perimeter_point(base, shape, toward)),
         PortRef::Index { index } => {
-            let shape = shape.unwrap_or(ShapeKind::Rectangle);
             flip_local(base, fixed_port(shape, base.width, base.height, *index)?)
         }
         PortRef::Ratio { point } => Point::new(point.x * base.width, point.y * base.height),
@@ -159,10 +174,9 @@ pub fn endpoint_direction(
     let base = element.base();
     let center = element_center(base);
     let shape = match element {
-        Element::Shape(shape) => Some(shape.shape),
-        _ => None,
+        Element::Shape(shape) => Geometry::of(shape),
+        _ => Geometry::Builtin(ShapeKind::Rectangle),
     };
-    let shape = shape.unwrap_or(ShapeKind::Rectangle);
     let hit = match port {
         PortRef::Auto => perimeter_point(base, shape, toward),
         PortRef::Index { index } => {
@@ -217,6 +231,7 @@ mod tests {
             shape: kind,
             style: Default::default(),
             text: None,
+            stencil: None,
         })
     }
 

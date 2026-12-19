@@ -129,9 +129,20 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             let res = commands::theme::handle_font_families(&state)?;
             serde_json::to_value(res).map_err(AppError::from)
         }),
+        ("pages_render", |state, _body| {
+            let state = state.lock().map_err(|_| AppError::StateLock)?;
+            let res = commands::doc::handle_pages_render(&state)?;
+            serde_json::to_value(res).map_err(AppError::from)
+        }),
+        ("glue_points_get", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_glue_points)
+        }),
         ("symbol_catalog", |_state, _body| {
             let res = commands::symbols::handle_symbol_catalog();
             serde_json::to_value(res).map_err(AppError::from)
+        }),
+        ("stencil_import", |state, body| {
+            bridge(state, body, "req", commands::symbols::handle_stencil_import)
         }),
         ("element_insert", |state, body| {
             bridge(state, body, "req", commands::edit::handle_element_insert)
@@ -194,11 +205,19 @@ fn ipc_router(state: Arc<SharedState>) -> Router {
         .with_state(state)
 }
 
-/// 启动联调桥（阻塞直到进程结束）：`edraw-mage --webui [port]`。
-pub async fn serve(state: Arc<SharedState>, dist_dir: PathBuf, port: u16) -> std::io::Result<()> {
+/// 在本机回环地址上监听。单独一步：端口被占时在这里就报错，调用方等它成功了再报「已启动」。
+pub async fn bind(port: u16) -> std::io::Result<tokio::net::TcpListener> {
+    tokio::net::TcpListener::bind(("127.0.0.1", port)).await
+}
+
+/// 启动联调桥（阻塞直到进程结束）：`edraw-mage --webui [port]`，监听由 [`bind`] 建好。
+pub async fn serve(
+    listener: tokio::net::TcpListener,
+    state: Arc<SharedState>,
+    dist_dir: PathBuf,
+) -> std::io::Result<()> {
     let app = ipc_router(state)
         .fallback_service(ServeDir::new(dist_dir).append_index_html_on_directories(true));
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     axum::serve(listener, app).await
 }
 

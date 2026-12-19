@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS pages (
     height      REAL NOT NULL,
     content     TEXT NOT NULL,
     background  TEXT,
+    auto_expand INTEGER NOT NULL DEFAULT 0,
     UNIQUE (document_id, position)
 );
 ";
@@ -69,6 +70,7 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
     }
     conn.execute_batch(SCHEMA)?;
     ensure_column(conn, "pages", "background", "TEXT")?;
+    ensure_column(conn, "pages", "auto_expand", "INTEGER NOT NULL DEFAULT 0")?;
     // 逐版升级：每段只负责「从上一版到这一版」，已到版本的库会跳过。
     // 0 → 1：初始表结构已由上面的建表语句建好，这里只落版本号。
     if version < 1 {

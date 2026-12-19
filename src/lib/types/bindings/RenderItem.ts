@@ -43,8 +43,13 @@ dash: DashStyle,
 shadow: Shadow | null, 
 /**
  * 形状种类（只有形状有）：给界面标出「替换形状」的当前值用，画法仍看 `path`。
+ * 符号包里的符号不给（它的标识在 `stencil` 里）。
  */
 shape: ShapeKind | null, 
+/**
+ * 引用的符号包符号（`包/符号`，只有形状有）：同样给「替换形状」标当前值用。
+ */
+stencil: string | null, 
 /**
  * 连接线的线型（只有连接线有）：给界面标出当前值用。
  */

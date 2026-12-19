@@ -74,6 +74,7 @@ mod tests {
                 width: 60.0,
                 height: 40.0,
                 zoom: 1.0,
+                stencil: None,
                 within: None,
             },
         )

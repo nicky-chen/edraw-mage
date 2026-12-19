@@ -163,16 +163,19 @@ pub fn diamond_corners(width: f64, height: f64) -> [Point; 4] {
 
 /// 图形轮廓到局部坐标点的有符号距离：内部为负、外部为正。`radius` 只对圆角矩形有意义。
 pub fn shape_signed_distance(
-    shape: ShapeKind,
+    geometry: impl Into<crate::engine::shapes::Geometry>,
     width: f64,
     height: f64,
     radius: f64,
     local: Point,
 ) -> f64 {
-    match shape {
-        ShapeKind::Rectangle => rounded_rect_sdf(local.x, local.y, width, height, 0.0),
-        ShapeKind::RoundedRectangle => rounded_rect_sdf(local.x, local.y, width, height, radius),
-        ShapeKind::Ellipse => {
+    let geometry = geometry.into();
+    match geometry.builtin() {
+        Some(ShapeKind::Rectangle) => rounded_rect_sdf(local.x, local.y, width, height, 0.0),
+        Some(ShapeKind::RoundedRectangle) => {
+            rounded_rect_sdf(local.x, local.y, width, height, radius)
+        }
+        Some(ShapeKind::Ellipse) => {
             let (rx, ry) = (width / 2.0, height / 2.0);
             let dx = (local.x - rx) / rx;
             let dy = (local.y - ry) / ry;
@@ -183,7 +186,7 @@ pub fn shape_signed_distance(
                 dist
             }
         }
-        ShapeKind::Diamond => {
+        Some(ShapeKind::Diamond) => {
             let corners = diamond_corners(width, height);
             let dist = distance_to_polyline(local, &corners);
             if point_in_polygon(local, &corners) {
@@ -192,9 +195,9 @@ pub fn shape_signed_distance(
                 dist
             }
         }
-        // 其余形状的轮廓是任意路径：按展平后的多边形算
+        // 其余形状（含符号包里的符号）的轮廓是任意路径：按展平后的多边形算
         _ => polygon_signed_distance(
-            &crate::engine::shapes::outline_points(shape, width, height),
+            &crate::engine::shapes::outline_points(geometry, width, height),
             local,
         ),
     }
@@ -229,7 +232,7 @@ pub fn polygon_signed_distance(polygons: &[Vec<Point>], point: Point) -> f64 {
 /// - 空心：只有落在轮廓两侧 `tolerance` 的带内才命中——空心图形中间要能点穿到下层。
 pub fn hit_shape(
     base: &ElementBase,
-    shape: ShapeKind,
+    geometry: impl Into<crate::engine::shapes::Geometry>,
     radius: f64,
     point: Point,
     filled: bool,
@@ -237,7 +240,7 @@ pub fn hit_shape(
 ) -> bool {
     // 镜像只翻转图形路径：先还原到路径所在的坐标系再判
     let distance = shape_signed_distance(
-        shape,
+        geometry.into(),
         base.width,
         base.height,
         radius,

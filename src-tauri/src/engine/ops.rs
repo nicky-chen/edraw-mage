@@ -10,7 +10,9 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::engine::geom::{element_center, normalize_degrees, rotate_point, Point};
+use crate::engine::geom::{
+    element_bounds, element_center, normalize_degrees, rotate_point, Bounds, Point,
+};
 use crate::engine::model::{new_id, Document, Element, ElementBase, Endpoint, Page, PageSize};
 use crate::error::{AppError, AppResult};
 
@@ -171,7 +173,7 @@ fn apply_pages(doc: &mut Document, changes: &[PageChange]) -> AppResult<()> {
 }
 
 /// 先按 id 移除列出的元素，再按 `after_index` 升序插回（无下标的追加到末尾）。
-fn apply_elements(elements: &mut Vec<Element>, changes: &[ElementChange]) {
+pub(crate) fn apply_elements(elements: &mut Vec<Element>, changes: &[ElementChange]) {
     if changes.is_empty() {
         return;
     }
@@ -463,6 +465,80 @@ pub fn rename_page(doc: &Document, page_id: &str, name: &str) -> AppResult<Chang
     let page = page_of(doc, page_id)?;
     let after = Page {
         name: name.to_string(),
+        ..page.clone()
+    };
+    update_page(doc, after)
+}
+
+/// 「页面适应到绘图」与「自动扩展」在内容四周留出的边距（pt）。
+pub const CONTENT_MARGIN: f64 = 20.0;
+
+/// 页面上全部内容的呈现外接框（连接线按路线算）；空页返回 `None`。
+pub fn content_bounds(page: &Page) -> Option<Bounds> {
+    page.elements.iter().fold(None, |bounds, element| {
+        let next = element_bounds(&crate::engine::render::presented_base(page, element));
+        Some(match bounds {
+            Some(current) => current.union(next),
+            None => next,
+        })
+    })
+}
+
+/// 页面适应到绘图：页面缩放到刚好装下全部内容（四周留 [`CONTENT_MARGIN`]），内容平移到
+/// 页面的左上角。空页返回 `None`。
+pub fn fit_page_to_content(page: &Page) -> Option<Page> {
+    let content = content_bounds(page)?;
+    let mut after = page.clone();
+    after.elements = translate_page_elements(
+        page,
+        CONTENT_MARGIN - content.min_x,
+        CONTENT_MARGIN - content.min_y,
+    );
+    after.size = PageSize {
+        width: (content.width() + 2.0 * CONTENT_MARGIN).max(100.0).round(),
+        height: (content.height() + 2.0 * CONTENT_MARGIN).max(100.0).round(),
+    };
+    Some(after)
+}
+
+/// 自动扩展：页面开了「自动扩展」时，内容伸出页面就把页面撑大（只变大）。页面原点固定在
+/// 左上角，往左 / 往上伸出的部分只能靠把内容整体挪回页面里来容纳。不需要扩展返回 `None`。
+pub fn expand_page_to_content(page: &Page) -> Option<Page> {
+    if !page.auto_expand {
+        return None;
+    }
+    let content = content_bounds(page)?;
+    let shift_x = (CONTENT_MARGIN - content.min_x).max(0.0);
+    let shift_y = (CONTENT_MARGIN - content.min_y).max(0.0);
+    let width = (content.max_x + shift_x + CONTENT_MARGIN).max(page.size.width);
+    let height = (content.max_y + shift_y + CONTENT_MARGIN).max(page.size.height);
+    let grew = width > page.size.width || height > page.size.height;
+    if shift_x == 0.0 && shift_y == 0.0 && !grew {
+        return None;
+    }
+    let mut after = page.clone();
+    if shift_x > 0.0 || shift_y > 0.0 {
+        after.elements = translate_page_elements(page, shift_x, shift_y);
+    }
+    after.size = PageSize {
+        width: width.ceil(),
+        height: height.ceil(),
+    };
+    Some(after)
+}
+
+fn translate_page_elements(page: &Page, dx: f64, dy: f64) -> Vec<Element> {
+    page.elements
+        .iter()
+        .map(|element| translate_element(element, dx, dy))
+        .collect()
+}
+
+/// 开关页面的「自动扩展」。
+pub fn set_page_auto_expand(doc: &Document, page_id: &str, enabled: bool) -> AppResult<ChangeSet> {
+    let page = page_of(doc, page_id)?;
+    let after = Page {
+        auto_expand: enabled,
         ..page.clone()
     };
     update_page(doc, after)
@@ -811,6 +887,7 @@ mod tests {
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
                 text: None,
+                stencil: None,
             }));
         }
         (doc, "p1".to_string())
@@ -1098,6 +1175,7 @@ mod tests {
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
                 text: None,
+                stencil: None,
             }));
         }
         (doc, "p1".to_string())

@@ -166,11 +166,17 @@ function Toggle({
   );
 }
 
-/** 色板：圆角色块。 */
-function Swatches({ onPick }: { onPick: (color: string) => void }) {
+/** 色板：圆角色块。默认是文档色板；高光这类另有预置色的传自己的色表。 */
+function Swatches({
+  onPick,
+  colors = documentColors.palette,
+}: {
+  onPick: (color: string) => void;
+  colors?: string[];
+}) {
   return (
     <div role="group" className="mt-2 grid grid-cols-10 gap-1">
-      {documentColors.palette.map((color) => (
+      {colors.map((color) => (
         <button
           key={color}
           type="button"
@@ -441,7 +447,37 @@ function ElementStyle({
               active={!!textStyle?.underline}
               onToggle={() => text({ underline: !textStyle?.underline })}
             />
+            <Toggle
+              label={t("panel.superscript")}
+              active={textStyle?.script === "superscript"}
+              onToggle={() =>
+                text({ script: textStyle?.script === "superscript" ? "none" : "superscript" })
+              }
+            />
+            <Toggle
+              label={t("panel.subscript")}
+              active={textStyle?.script === "subscript"}
+              onToggle={() =>
+                text({ script: textStyle?.script === "subscript" ? "none" : "subscript" })
+              }
+            />
           </div>
+          <div className="mt-2 flex items-center justify-between">
+            <span className="text-xs text-tertiary">{t("panel.highlight")}</span>
+            {!!textStyle?.highlight && (
+              <button
+                type="button"
+                onClick={() => text({ highlight: { color: null } })}
+                className="text-xs text-primary hover:underline"
+              >
+                {t("panel.noHighlight")}
+              </button>
+            )}
+          </div>
+          <Swatches
+            colors={documentColors.highlight.presets}
+            onPick={(color) => text({ highlight: { color } })}
+          />
           <div className="mt-2">
             <Choices
               options={ALIGNS.map((align) => ({

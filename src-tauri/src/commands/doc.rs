@@ -6,8 +6,9 @@
 use tauri::State;
 
 use crate::commands::scene_snapshot;
-use crate::engine::dto::{NewDocRequest, SceneDto, SceneRequest};
+use crate::engine::dto::{NewDocRequest, PagePreview, SceneDto, SceneRequest};
 use crate::engine::model::{Document, PageSize};
+use crate::engine::render::render_page;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, SharedState};
 
@@ -30,6 +31,34 @@ pub fn handle_scene_get(state: &EngineState, req: SceneRequest) -> AppResult<Sce
     scene_snapshot(state, req.zoom)
 }
 
+/// 全部页面的渲染项（幻灯片演示 / 页面预览用）：不切页、不进历史。
+pub fn handle_pages_render(state: &EngineState) -> AppResult<Vec<PagePreview>> {
+    let editor = state
+        .editor
+        .as_ref()
+        .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
+    Ok(editor
+        .doc
+        .pages
+        .iter()
+        .enumerate()
+        .map(|(index, page)| PagePreview {
+            index: index as u32,
+            id: page.id.clone(),
+            name: page.name.clone(),
+            width: page.size.width,
+            height: page.size.height,
+            background: page.background.clone(),
+            items: render_page(page, &state.fonts),
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub fn pages_render(state: State<'_, SharedState>) -> AppResult<Vec<PagePreview>> {
+    let guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_pages_render(&guard)
+}
 /// 草稿恢复：启动时读回最近自动保存的文档并打开它。没有草稿返回 `None`；
 /// 恢复失败不该挡住启动，前端照常进首页。
 pub fn handle_doc_restore(state: &mut EngineState) -> AppResult<Option<SceneDto>> {
@@ -65,8 +94,54 @@ pub fn doc_restore(state: State<'_, SharedState>) -> AppResult<Option<SceneDto>>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::dto::InsertShapeRequest;
+    use crate::engine::dto::{InsertShapeRequest, PageAction, PageRequest};
     use crate::engine::model::ShapeKind;
+
+    #[test]
+    fn pages_render_previews_every_page_without_switching() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("new doc");
+        crate::commands::edit::handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x: 10.0,
+                y: 10.0,
+                width: 40.0,
+                height: 30.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+            },
+        )
+        .expect("insert");
+        crate::commands::arrange::handle_page(
+            &mut state,
+            PageRequest {
+                action: PageAction::Add,
+                zoom: 1.0,
+            },
+        )
+        .expect("add page");
+        let previews = handle_pages_render(&state).expect("render pages");
+        assert_eq!(previews.len(), 2);
+        assert_eq!((previews[0].index, previews[0].items.len()), (0, 1));
+        assert_eq!(
+            previews[0].items[0].kind,
+            crate::engine::render::RenderItemKind::Shape
+        );
+        assert_eq!(
+            (
+                previews[1].index,
+                previews[1].items.len(),
+                previews[1].name.as_str()
+            ),
+            (1, 0, "页面-2")
+        );
+        // 只读：当前页与历史都不动
+        let editor = state.editor.as_ref().expect("editor");
+        assert_eq!(editor.doc.active_page, 1);
+    }
 
     #[test]
     fn new_document_creates_one_blank_page() {
@@ -117,6 +192,7 @@ mod tests {
             width: 100.0,
             height: 50.0,
             zoom: 1.0,
+            stencil: None,
             within: None,
         };
         let scene =

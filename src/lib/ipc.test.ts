@@ -8,25 +8,27 @@ const { invokeMock, isTauriMock } = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock, isTauri: isTauriMock }));
 
 import {
-  IpcError,
   applyTheme,
   arrangeElements,
   clipboardAction,
-  copyStyle,
   commitElementText,
   connectedShapeInsert,
-  fontFamilies,
   connectorInsert,
+  copyStyle,
+  fontFamilies,
   getAppInfo,
   getScene,
+  gluePointsOf,
   insertText,
+  IpcError,
   newDocument,
   pageAction,
+  pagesRender,
   restoreDocument,
-  symbolCatalog,
   selectAllElements,
   setElementStyle,
   setTextStyleOf,
+  symbolCatalog,
   themeCatalog,
 } from "@/lib/ipc";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
@@ -155,6 +157,8 @@ describe("ipc · 桌面通道（Tauri）", () => {
       v_align: null,
       line_height: null,
       list: null,
+      script: null,
+      highlight: null,
     };
     const styleRequest: StyleRequest = {
       fill: { kind: "solid", color: "#ffffff" },
@@ -179,6 +183,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await clipboardAction({ action: "copy", zoom });
     await setElementStyle(styleRequest);
     await setTextStyleOf({ style: { ...emptyStyle, bold: true }, zoom });
+    await gluePointsOf({ id: "a" });
     await commitElementText({ id: "a", content: "你好", zoom });
     await pageAction({ action: { kind: "switch", index: 1 }, zoom });
     await pageAction({ action: { kind: "resize", width: 1000, height: 700 }, zoom });
@@ -188,6 +193,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await themeCatalog();
     await fontFamilies();
     await symbolCatalog();
+    await pagesRender();
     const restored = await restoreDocument();
 
     expect(restored).toBeNull();
@@ -203,6 +209,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["clipboard", { req: { action: "copy", zoom } }],
       ["element_style_set", { req: styleRequest }],
       ["text_style_set", { req: { style: { ...emptyStyle, bold: true }, zoom } }],
+      ["glue_points_get", { req: { id: "a" } }],
       ["text_commit", { req: { id: "a", content: "你好", zoom } }],
       ["page", { req: { action: { kind: "switch", index: 1 }, zoom } }],
       ["page", { req: { action: { kind: "resize", width: 1000, height: 700 }, zoom } }],
@@ -212,6 +219,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["theme_catalog", undefined],
       ["font_families", undefined],
       ["symbol_catalog", undefined],
+      ["pages_render", undefined],
       ["doc_restore", undefined],
     ]);
   });

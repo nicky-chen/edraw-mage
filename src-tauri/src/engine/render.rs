@@ -17,7 +17,7 @@ use super::model::{
 };
 use super::ports;
 use super::routing::{self, Route};
-use super::shapes::{num, shape_path};
+use super::shapes::{num, shape_path, Geometry};
 use super::text::{layout_text, TextMeasurer};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -39,6 +39,12 @@ pub struct TextLine {
     pub y: f64,
     /// 行宽（已按字体度量算好，前端画选中背景等装饰用）。
     pub width: f64,
+    /// 基线位移（pt，向上为正）：上标 / 下标用，普通文字为 0；前端照它设 `dy`。
+    #[serde(default)]
+    pub baseline_shift: f64,
+    /// 高光色块（局部坐标）：铺在这一行文字的下面；没有高光为 `None`。
+    #[serde(default)]
+    pub highlight: Option<Bounds>,
     pub style: super::model::TextStyle,
 }
 
@@ -73,7 +79,10 @@ pub struct RenderItem {
     /// 外阴影（只有形状有）：界面照它画投影。
     pub shadow: Option<Shadow>,
     /// 形状种类（只有形状有）：给界面标出「替换形状」的当前值用，画法仍看 `path`。
+    /// 符号包里的符号不给（它的标识在 `stencil` 里）。
     pub shape: Option<ShapeKind>,
+    /// 引用的符号包符号（`包/符号`，只有形状有）：同样给「替换形状」标当前值用。
+    pub stencil: Option<String>,
     /// 连接线的线型（只有连接线有）：给界面标出当前值用。
     pub connector_kind: Option<ConnectorKind>,
     /// 两端的箭头（只有连接线有）：给界面标出当前值用，画法仍看 `marker_path`。
@@ -88,6 +97,8 @@ pub struct RenderItem {
 
 /// 文本框内边距（pt）。
 pub const TEXT_PADDING: f64 = 4.0;
+/// 高光色块比文字行左右各宽出这么多（pt）。
+pub const HIGHLIGHT_PAD: f64 = 1.0;
 
 /// 渲染整页（按绘制顺序）。
 pub fn render_page(page: &Page, measurer: &dyn TextMeasurer) -> Vec<RenderItem> {
@@ -102,9 +113,10 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
     match element {
         Element::Shape(shape) => {
             let mut item = base_item(base, RenderItemKind::Shape);
-            item.path = Some(shape_path(shape.shape, base.width, base.height));
+            // 轮廓 / 细节线 / 文字区取自元素的几何来源：内置符号，或它引用的符号包符号
+            item.path = Some(shape_path(Geometry::of(shape), base.width, base.height));
             let details =
-                crate::engine::shapes::shape_details(shape.shape, base.width, base.height);
+                crate::engine::shapes::shape_details(Geometry::of(shape), base.width, base.height);
             item.detail_path = (!details.is_empty()).then_some(details);
             item.fill = shape.style.fill.color.clone();
             item.stroke = shape.style.stroke.color.clone();
@@ -112,11 +124,17 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             item.stroke_dasharray = dasharray(shape.style.stroke.dash);
             item.dash = shape.style.stroke.dash;
             item.shadow = shape.style.shadow.clone();
-            item.shape = Some(shape.shape);
+            // 符号包里的符号不在内置形状里：当前值靠 `stencil` 标
+            item.shape = if shape.stencil.is_some() {
+                None
+            } else {
+                Some(shape.shape)
+            };
+            item.stencil = shape.stencil.clone();
             // 空文字（设了文字样式但还没输入）不排行；文字排在形状的文字区里
             if let Some(text) = shape.text.as_ref().filter(|text| !text.content.is_empty()) {
                 let (x, y, width, height) =
-                    crate::engine::shapes::text_rect(shape.shape, base.width, base.height);
+                    crate::engine::shapes::text_rect(Geometry::of(shape), base.width, base.height);
                 let mut lines = text_lines(width, height, text, measurer);
                 for line in &mut lines {
                     line.x += x;
@@ -156,6 +174,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         dash: DashStyle::Solid,
         shadow: None,
         shape: None,
+        stencil: None,
         connector_kind: None,
         begin_arrow: None,
         end_arrow: None,
@@ -173,7 +192,9 @@ fn text_lines(
 ) -> Vec<TextLine> {
     let inner_w = (box_width - 2.0 * TEXT_PADDING).max(0.0);
     let inner_h = (box_height - 2.0 * TEXT_PADDING).max(0.0);
-    let laid = layout_text(measurer, &text.style, &text.content, inner_w);
+    // 上下标：字号缩小、基线抬升 / 下沉；排版与渲染项都用缩小后的样式
+    let (style, shift) = super::text::script_adjusted(&text.style);
+    let laid = layout_text(measurer, &style, &text.content, inner_w);
     let top = TEXT_PADDING
         + match text.style.v_align {
             VAlign::Top => 0.0,
@@ -190,17 +211,29 @@ fn text_lines(
             let room = inner_w - indent;
             let x = TEXT_PADDING
                 + indent
-                + match text.style.align {
+                + match style.align {
                     TextAlign::Left => 0.0,
                     TextAlign::Center => (room - width) / 2.0,
                     TextAlign::Right => room - width,
                 };
+            let y = top + laid.line_height * (index as f64 + 0.5);
             TextLine {
                 content: line.clone(),
                 x,
-                y: top + laid.line_height * (index as f64 + 0.5),
+                y,
                 width: *width,
-                style: text.style.clone(),
+                baseline_shift: shift,
+                highlight: text.style.highlight.as_ref().map(|_| {
+                    // 色块跟着基线走：抬升 / 下沉多少，色块就挪多少
+                    let half = laid.line_height / 2.0;
+                    Bounds {
+                        min_x: x - HIGHLIGHT_PAD,
+                        min_y: y - shift - half,
+                        max_x: x + width + HIGHLIGHT_PAD,
+                        max_y: y - shift + half,
+                    }
+                }),
+                style: style.clone(),
             }
         })
         .collect()
@@ -260,7 +293,7 @@ fn render_connector(
     item
 }
 
-/// 连接线的布线：端点解析 + 绕开两端所在元素的呈现外接框（直角线用；自由端不带框）。
+/// 连接线的布线：端点解析 + 绕开两端所在元素与途中障碍的呈现外接框（直角线用；自由端不带框）。
 pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Route {
     let (start, end, start_dir, end_dir) = connector_ends(&page.elements, connector);
     routing::route_around_boxes(
@@ -276,7 +309,30 @@ pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Ro
             obstacle: endpoint_box(page, &connector.end),
         },
         &connector.waypoints,
+        &routing_obstacles(page, connector),
     )
+}
+
+/// 直角布线要绕开的途中障碍：页面上除两端元素以外的图形与文本的呈现外接框（连接线不算）。
+fn routing_obstacles(page: &Page, connector: &ConnectorElement) -> Vec<Bounds> {
+    let is_attached = |element_id: &str| {
+        [&connector.start, &connector.end].iter().any(|endpoint| {
+            matches!(endpoint, Endpoint::Port { element_id: id, .. } if id == element_id)
+        })
+    };
+    page.elements
+        .iter()
+        .filter_map(|element| {
+            match element {
+                Element::Shape(_) | Element::Text(_) => {}
+                Element::Connector(_) => return None,
+            }
+            if is_attached(element.base().id.as_str()) {
+                return None;
+            }
+            Bounds::from_points(crate::engine::geom::element_corners(element.base()))
+        })
+        .collect()
 }
 
 /// 端点所在形状 / 文本的呈现外接框（随旋转）；自由端、钉在连接线上、元素不存在时为 `None`。
@@ -755,7 +811,23 @@ fn text_svg(line: &TextLine) -> String {
     if line.style.underline {
         attrs.push_str(" text-decoration=\"underline\"");
     }
-    format!("{attrs}>{}</text>\n", escape_xml(&line.content))
+    // SVG 的 dy 向下为正，与 `baseline_shift` 相反
+    if line.baseline_shift != 0.0 {
+        attrs.push_str(&format!(" dy=\"{}\"", num(-line.baseline_shift)));
+    }
+    let mut out = String::new();
+    if let Some(rect) = &line.highlight {
+        out.push_str(&format!(
+            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>\n",
+            num(rect.min_x),
+            num(rect.min_y),
+            num(rect.width()),
+            num(rect.height()),
+            escape_xml(line.style.highlight.as_deref().unwrap_or("none")),
+        ));
+    }
+    out.push_str(&format!("{attrs}>{}</text>\n", escape_xml(&line.content)));
+    out
 }
 
 #[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
@@ -771,7 +843,7 @@ mod tests {
     use super::*;
     use crate::engine::model::{
         ConnectorElement, ConnectorKind, ElementBase, Endpoint, LineStyle, Page, PageSize, PortRef,
-        ShapeElement, ShapeKind, TextElement, TextStyle,
+        Script, ShapeElement, ShapeKind, TextElement, TextStyle,
     };
     use crate::engine::text::FakeMeasurer;
 
@@ -1042,6 +1114,108 @@ mod tests {
         assert_eq!(path, "M0 0 L50 0 L50 125");
     }
 
+    fn polyline_of(page: &Page, index: usize) -> Vec<Point> {
+        let Element::Connector(connector) = &page.elements[index] else {
+            panic!("应是连接线");
+        };
+        match route_of(page, connector) {
+            Route::Polyline(points) => points,
+            Route::Cubic(_) => panic!("直角线应是折线"),
+        }
+    }
+
+    #[test]
+    fn orthogonal_connector_routes_around_a_shape_in_between() {
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.base.id = "c".to_string();
+        // a → b 之间隔着 c（两头一样远，取先直走再拐的那条）：直角线从 c 下方绕过去，离它的边 8pt
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 60.0),
+            shape("b", 260.0, 0.0, 100.0, 60.0),
+            shape("mid", 140.0, -10.0, 80.0, 80.0),
+            Element::Connector(connector),
+        ]);
+        let points = polyline_of(&page, 3);
+        let got: Vec<(f64, f64)> = points.iter().map(|p| (p.x, p.y)).collect();
+        assert_eq!(
+            got,
+            vec![
+                (100.0, 30.0),
+                (132.0, 30.0),
+                (132.0, 78.0),
+                (228.0, 78.0),
+                (228.0, 30.0),
+                (260.0, 30.0)
+            ]
+        );
+        // 选中框（呈现几何）跟着路线走：底边到了 c 下方
+        let bounds = presented_base(&page, &page.elements[3]);
+        assert_close(bounds.y, 30.0);
+        assert_close(bounds.height, 48.0);
+    }
+
+    #[test]
+    fn text_elements_are_obstacles_too() {
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.base.id = "c".to_string();
+        let mut note = Element::Text(crate::engine::model::TextElement {
+            base: ElementBase::new(150.0, -10.0, 60.0, 80.0),
+            text: centered_text("注"),
+        });
+        if let Element::Text(inner) = &mut note {
+            inner.base.id = "note".to_string();
+        }
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 60.0),
+            shape("b", 260.0, 0.0, 100.0, 60.0),
+            note,
+            Element::Connector(connector),
+        ]);
+        let points = polyline_of(&page, 3);
+        // 文本框 (150,-10)-(210,70)（外扩 8 后 142..218 × -18..78）：路线贴着它的上边或下边绕
+        assert!(
+            points.iter().any(|p| p.y == -18.0) || points.iter().any(|p| p.y == 78.0),
+            "{points:?}"
+        );
+        assert!(points.len() >= 4 && points.len() <= 6, "{points:?}");
+        let blocked = Bounds::from_rect(150.0, -10.0, 60.0, 80.0).expand(7.0);
+        for segment in points.windows(2) {
+            let (a, b) = (segment[0], segment[1]);
+            let penetrates = if (a.y - b.y).abs() < 1e-6 {
+                a.y > blocked.min_y
+                    && a.y < blocked.max_y
+                    && a.x.max(b.x) > blocked.min_x
+                    && a.x.min(b.x) < blocked.max_x
+            } else {
+                a.x > blocked.min_x
+                    && a.x < blocked.max_x
+                    && a.y.max(b.y) > blocked.min_y
+                    && a.y.min(b.y) < blocked.max_y
+            };
+            assert!(!penetrates, "线段 {a:?}→{b:?} 穿过了文本框 {blocked:?}");
+        }
+    }
+
+    #[test]
+    fn shapes_on_a_container_connect_straight_across_it() {
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.base.id = "c".to_string();
+        // 两个图形都在一块大底板上：底板是背景，不绕
+        let page = page_with(vec![
+            shape("bg", -200.0, -150.0, 900.0, 400.0),
+            shape("a", 0.0, 0.0, 100.0, 60.0),
+            shape("b", 260.0, 0.0, 100.0, 60.0),
+            Element::Connector(connector),
+        ]);
+        let points = polyline_of(&page, 3);
+        assert_eq!(points.len(), 2, "{points:?}");
+        assert_eq!((points[0].x, points[0].y), (100.0, 30.0));
+        assert_eq!((points[1].x, points[1].y), (260.0, 30.0));
+    }
+
     #[test]
     fn flip_flags_pass_through() {
         let mut element = shape("a", 0.0, 0.0, 10.0, 10.0);
@@ -1102,6 +1276,78 @@ mod tests {
         let lines = &render_page(&page, &FakeMeasurer)[0].text;
         assert_close(lines[0].y, 30.0);
         assert_close(lines[0].x, 6.0 + 4.0 + (66.0 - 8.0 - 30.0) / 2.0);
+    }
+
+    fn shape_with_text(content: &str, style: TextStyle) -> Page {
+        let mut element = shape("a", 0.0, 0.0, 120.0, 60.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.text = Some(TextProps {
+                content: content.to_string(),
+                style,
+            });
+        }
+        page_with(vec![element])
+    }
+
+    #[test]
+    fn superscript_and_subscript_shrink_the_text_and_shift_the_baseline() {
+        let style = TextStyle {
+            script: Script::Superscript,
+            ..TextStyle::default()
+        };
+        let lines = &render_page(&shape_with_text("x2", style), &FakeMeasurer)[0].text;
+        // 字号缩到 60%，基线抬升原字号的 33%；位移记在行上，样式里只剩缩小后的字号
+        assert_close(lines[0].style.font_size, 6.0);
+        assert_close(lines[0].baseline_shift, 3.3);
+        // 宽度按缩小后的字号量：2 个半角 × 0.5 × 6
+        assert_close(lines[0].width, 6.0);
+        assert_eq!(lines[0].highlight, None);
+
+        let style = TextStyle {
+            script: Script::Subscript,
+            ..TextStyle::default()
+        };
+        let lines = &render_page(&shape_with_text("x2", style), &FakeMeasurer)[0].text;
+        assert_close(lines[0].style.font_size, 6.0);
+        assert_close(lines[0].baseline_shift, -2.0);
+        // 普通文字：原字号、不位移
+        let lines =
+            &render_page(&shape_with_text("x2", TextStyle::default()), &FakeMeasurer)[0].text;
+        assert_close(lines[0].style.font_size, 10.0);
+        assert_close(lines[0].baseline_shift, 0.0);
+    }
+
+    #[test]
+    fn highlight_lays_a_coloured_block_under_every_line() {
+        let style = TextStyle {
+            highlight: Some("#ffff00".to_string()),
+            ..TextStyle::default()
+        };
+        let page = shape_with_text("一\n二", style);
+        let lines = &render_page(&page, &FakeMeasurer)[0].text;
+        assert_eq!(lines.len(), 2);
+        for line in lines {
+            let rect = line.highlight.expect("高光色块");
+            // 行高 12：色块上下各到行盒的边，左右比文字各宽 1
+            assert_close(rect.min_y, line.y - 6.0);
+            assert_close(rect.max_y, line.y + 6.0);
+            assert_close(rect.min_x, line.x - 1.0);
+            assert_close(rect.max_x, line.x + line.width + 1.0);
+        }
+        assert_ne!(lines[0].highlight, lines[1].highlight, "两行各有一块");
+        // 导出：色块在文字前面（垫在下面）
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        let rect_at = svg.find("<rect x=\"").expect("色块");
+        let text_at = svg.find("<text ").expect("文字");
+        assert!(rect_at < text_at, "{svg}");
+        assert!(svg.contains("fill=\"#ffff00\"/>"), "{svg}");
+        // 上下标的导出带 dy（向下为正，所以取反）
+        let style = TextStyle {
+            script: Script::Superscript,
+            ..TextStyle::default()
+        };
+        let svg = page_to_svg(&shape_with_text("x", style), &FakeMeasurer);
+        assert!(svg.contains(" dy=\"-3.3\""), "{svg}");
     }
 
     #[test]

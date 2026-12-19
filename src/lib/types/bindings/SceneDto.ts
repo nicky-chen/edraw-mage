@@ -40,4 +40,8 @@ waypoints: Array<Point>,
 /**
  * 新文字的默认样式：选中元素还没有文字时，功能区的字体 / 字号按它显示。
  */
-text_defaults: TextStyle, };
+text_defaults: TextStyle, 
+/**
+ * 页面上全部内容的呈现外接框（文档坐标）；空页为 `None`。视图选项卡的「分页符」按它画。
+ */
+content_bounds: Bounds | null, };

@@ -6,7 +6,7 @@ import { SymbolThumb } from "@/components/SymbolThumb";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
 import { useEditorActions } from "@/lib/editorActions";
-import type { SymbolCategory } from "@/lib/types/bindings/SymbolCategory";
+import { categoryName } from "@/lib/symbolNames";
 import { cn } from "@/lib/utils";
 
 /** 后续版本再接入的符号库分类：现在只有入口，没有符号。标识对应词条 `library.<id>`。 */
@@ -29,21 +29,23 @@ const PREVIEW_COUNT = 6;
 export function LibraryDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const { symbols, libraryCategories, setLibraryCategories } = useEditorActions();
-  const [category, setCategory] = useState<SymbolCategory | RoadmapCategory>("basic");
+  const [category, setCategory] = useState<string>("basic");
   const [query, setQuery] = useState("");
   if (!open) return null;
 
-  const isRoadmap = (id: SymbolCategory | RoadmapCategory): id is RoadmapCategory =>
+  const isRoadmap = (id: string): id is RoadmapCategory =>
     (ROADMAP_CATEGORIES as readonly string[]).includes(id);
-  const name = (id: SymbolCategory | RoadmapCategory) =>
-    isRoadmap(id) ? t(ROADMAP_KEYS[id]) : t(`library.cat.${id}`);
-  const ids: Array<SymbolCategory | RoadmapCategory> = [
-    ...symbols.map((group) => group.category),
-    ...ROADMAP_CATEGORIES,
-  ];
+  const name = (id: string) =>
+    isRoadmap(id)
+      ? t(ROADMAP_KEYS[id])
+      : categoryName(
+          t,
+          symbols.find((group) => group.category === id) ?? { category: id, name: "" },
+        );
   const needle = query.trim().toLowerCase();
+  const ids: string[] = [...symbols.map((group) => group.category), ...ROADMAP_CATEGORIES];
   const visible = ids.filter((id) => !needle || name(id).toLowerCase().includes(needle));
-  const toggle = (id: SymbolCategory) =>
+  const toggle = (id: string) =>
     setLibraryCategories(
       libraryCategories.includes(id)
         ? libraryCategories.filter((item) => item !== id)
@@ -87,7 +89,7 @@ export function LibraryDialog({ open, onClose }: { open: boolean; onClose: () =>
           <div className="mt-3 grid grid-cols-2 gap-3 overflow-y-auto">
             {visible.map((id) => {
               // 内置分类能加入符号库；后续版本的分类只有入口
-              const builtIn: SymbolCategory | null = isRoadmap(id) ? null : id;
+              const builtIn: string | null = isRoadmap(id) ? null : id;
               const isAdded = builtIn !== null && libraryCategories.includes(builtIn);
               const preview =
                 symbols

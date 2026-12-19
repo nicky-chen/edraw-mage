@@ -12,6 +12,8 @@ import { ThemePreview } from "@/components/ThemePreview";
 import { NumberField } from "@/components/ui/NumberField";
 import documentColors from "@/lib/documentColors.json";
 import { strokePatch, styleChange, textStylePatch, useEditorActions } from "@/lib/editorActions";
+import { PAGE_PRESETS, matchPreset, presetSize } from "@/lib/pageSizes";
+import { splitSymbolId } from "@/lib/symbolNames";
 import { cn } from "@/lib/utils";
 
 import { BigButton, Gallery, MediumButton, RibbonGroup, SmallButton } from "./RibbonControls";
@@ -293,9 +295,35 @@ function HomeTab() {
                 actions.setTextStyle(textStylePatch({ underline: !textStyle?.underline }))
               }
             />
-            {/* 上标 / 下标 / 文本高光要作用于文字中的一段，当前文字是整段统一样式 */}
-            <SmallButton icon="superscript" label={b("superscript")} iconOnly disabled />
-            <SmallButton icon="subscript" label={b("subscript")} iconOnly disabled />
+            {/* 上标 / 下标 / 文本高光作用于选中元素的整段文字（文字没有行内样式） */}
+            <SmallButton
+              icon="superscript"
+              label={b("superscript")}
+              iconOnly
+              active={textStyle?.script === "superscript"}
+              disabled={!hasSelection}
+              onClick={() =>
+                actions.setTextStyle(
+                  textStylePatch({
+                    script: textStyle?.script === "superscript" ? "none" : "superscript",
+                  }),
+                )
+              }
+            />
+            <SmallButton
+              icon="subscript"
+              label={b("subscript")}
+              iconOnly
+              active={textStyle?.script === "subscript"}
+              disabled={!hasSelection}
+              onClick={() =>
+                actions.setTextStyle(
+                  textStylePatch({
+                    script: textStyle?.script === "subscript" ? "none" : "subscript",
+                  }),
+                )
+              }
+            />
             <RibbonMenu
               icon="lineSpacing"
               label={b("lineSpacing")}
@@ -324,7 +352,25 @@ function HomeTab() {
               active={textStyle?.list === "decimal"}
               onClick={() => text({ list: textStyle?.list === "decimal" ? "none" : "decimal" })}
             />
-            <SmallButton icon="highlight" label={b("highlight")} iconOnly disabled />
+            <RibbonMenu
+              icon="highlight"
+              label={b("highlight")}
+              iconOnly
+              disabled={!hasSelection}
+              items={[
+                {
+                  label: m("noHighlight"),
+                  active: !textStyle?.highlight,
+                  onPick: () => text({ highlight: { color: null } }),
+                },
+              ]}
+            >
+              <RibbonMenuHeading>{m("highlightColor")}</RibbonMenuHeading>
+              <RibbonMenuSwatches
+                colors={documentColors.highlight.presets}
+                onPick={(color) => text({ highlight: { color } })}
+              />
+            </RibbonMenu>
             <RibbonMenu icon="fontColor" label={b("fontColor")} iconOnly disabled={!hasSelection}>
               <RibbonMenuSwatches
                 colors={documentColors.palette}
@@ -602,9 +648,10 @@ function HomeTab() {
             label={b("replaceShape")}
             disabled={!hasSelection || !isShape}
           >
+            {/* 当前值：符号包里的符号按 `包/符号` 标，内置形状按形状名标 */}
             <SymbolPicker
-              value={focus?.shape}
-              onPick={(shape) => actions.arrange({ kind: "replace_shape", shape })}
+              value={focus?.stencil ?? focus?.shape}
+              onPick={(id) => actions.arrange({ kind: "replace_shape", ...splitSymbolId(id) })}
             />
           </RibbonMenu>
         </Stack>
@@ -717,12 +764,24 @@ function DesignTab() {
   );
 }
 
-function CheckItem({ label, checked, icon }: { label: string; checked: boolean; icon?: IconName }) {
+/** 「显示」组里的开关项。`onToggle` 为空的是还没接线的开关：照常展示，点了不响应。 */
+function CheckItem({
+  label,
+  checked,
+  icon,
+  onToggle,
+}: {
+  label: string;
+  checked: boolean;
+  icon?: IconName;
+  onToggle?: () => void;
+}) {
   return (
     <button
       type="button"
       role="checkbox"
       aria-checked={checked}
+      onClick={onToggle}
       className="flex h-6 items-center gap-1.5 rounded-md px-1.5 text-xs text-foreground hover:bg-secondary"
     >
       <span
@@ -743,47 +802,159 @@ function CheckItem({ label, checked, icon }: { label: string; checked: boolean; 
 
 function ViewTab() {
   const { t } = useTranslation();
+  const {
+    scene,
+    view,
+    setView,
+    openPanel,
+    zoomOut,
+    fitPage,
+    fitWidth,
+    page,
+    present,
+    openCustomSlideshow,
+  } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
+  const m = (id: string) => t(`ribbon.menu.${id}`);
+  const current = scene?.page;
+  const landscape = !current || current.width >= current.height;
+  /** 换方向：宽高对调，保持较长的一边横过来 / 竖起来。 */
+  const setOrientation = (nextLandscape: boolean) => {
+    if (!current || nextLandscape === landscape) return;
+    const long = Math.max(current.width, current.height);
+    const short = Math.min(current.width, current.height);
+    page({
+      kind: "resize",
+      width: nextLandscape ? long : short,
+      height: nextLandscape ? short : long,
+    });
+  };
   return (
     <>
       <RibbonGroup label={g("slideshow")} launcher>
-        <BigButton icon="slideshowFirst" label={b("slideshowFromFirst")} />
-        <BigButton icon="slideshowCurrent" label={b("slideshowFromCurrent")} />
-        <BigButton icon="slideshowCustom" label={b("slideshowCustom")} />
+        <BigButton
+          icon="slideshowFirst"
+          label={b("slideshowFromFirst")}
+          onClick={() => present("first")}
+        />
+        <BigButton
+          icon="slideshowCurrent"
+          label={b("slideshowFromCurrent")}
+          onClick={() => present("current")}
+        />
+        <BigButton
+          icon="slideshowCustom"
+          label={b("slideshowCustom")}
+          onClick={openCustomSlideshow}
+        />
       </RibbonGroup>
       <RibbonGroup label={g("view")}>
-        <BigButton icon="normalView" label={b("normalView")} active />
-        <BigButton icon="backgroundView" label={b("backgroundView")} />
+        <BigButton
+          icon="normalView"
+          label={b("normalView")}
+          active={!view.background}
+          onClick={() => setView({ background: false })}
+        />
+        {/* 背景视图：淡化页面内容，并打开可以改页面背景的样式面板 */}
+        <BigButton
+          icon="backgroundView"
+          label={b("backgroundView")}
+          active={view.background}
+          onClick={() => {
+            setView({ background: true });
+            openPanel("style");
+          }}
+        />
       </RibbonGroup>
       <RibbonGroup label={g("display")} launcher>
         <div className="grid grid-cols-3 content-start gap-x-3 gap-y-1">
-          <CheckItem label={b("showRuler")} checked />
-          <CheckItem label={b("pageBreak")} checked />
-          <CheckItem label={b("guides")} checked />
-          <CheckItem label={b("margins")} checked />
-          <CheckItem label={b("gridlines")} checked={false} icon="gridBorder" />
-          <CheckItem label={b("autoExpand")} checked />
-          <CheckItem label={b("actionButton")} checked />
-          <CheckItem label={b("quickLink")} checked />
+          <CheckItem
+            label={b("showRuler")}
+            checked={view.ruler}
+            onToggle={() => setView({ ruler: !view.ruler })}
+          />
+          <CheckItem
+            label={b("pageBreak")}
+            checked={view.pageBreak}
+            onToggle={() => setView({ pageBreak: !view.pageBreak })}
+          />
+          <CheckItem
+            label={b("guides")}
+            checked={view.guides}
+            onToggle={() => setView({ guides: !view.guides })}
+          />
+          <CheckItem
+            label={b("margins")}
+            checked={view.margins}
+            onToggle={() => setView({ margins: !view.margins })}
+          />
+          <CheckItem
+            label={b("gridlines")}
+            checked={view.grid}
+            icon="gridBorder"
+            onToggle={() => setView({ grid: !view.grid })}
+          />
+          {/* 自动扩展是页面属性（跟着文档走），不是显示开关 */}
+          <CheckItem
+            label={b("autoExpand")}
+            checked={!!current?.auto_expand}
+            onToggle={() => page({ kind: "set_auto_expand", enabled: !current?.auto_expand })}
+          />
+          <CheckItem
+            label={b("actionButton")}
+            checked={view.actionButton}
+            onToggle={() => setView({ actionButton: !view.actionButton })}
+          />
+          <CheckItem
+            label={b("quickLink")}
+            checked={view.quickLink}
+            onToggle={() => setView({ quickLink: !view.quickLink })}
+          />
         </div>
       </RibbonGroup>
       <RibbonGroup label={g("zoom")}>
         <Stack>
           <Row>
-            <SmallButton icon="zoomOut" label={b("zoomOut")} menu />
-            <SmallButton icon="pagePreview" label={b("pagePreview")} />
+            <SmallButton icon="zoomOut" label={b("zoomOut")} onClick={zoomOut} />
+            <SmallButton
+              icon="pagePreview"
+              label={b("pagePreview")}
+              onClick={() => present("preview")}
+            />
           </Row>
           <Row>
-            <SmallButton icon="fitWidth" label={b("fitWidth")} />
-            <SmallButton icon="fitPage" label={b("fitPage")} />
+            <SmallButton icon="fitWidth" label={b("fitWidth")} onClick={fitWidth} />
+            <SmallButton icon="fitPage" label={b("fitPage")} onClick={fitPage} />
           </Row>
         </Stack>
       </RibbonGroup>
       <RibbonGroup label={g("pageSetup")}>
-        <BigButton icon="fitToDrawing" label={b("fitToDrawing")} />
-        <BigButton icon="orientation" label={b("orientation")} />
-        <BigButton icon="pageSize" label={b("pageSize")} />
+        <BigButton
+          icon="fitToDrawing"
+          label={b("fitToDrawing")}
+          onClick={() => page({ kind: "fit_to_drawing" })}
+        />
+        <RibbonMenu icon="orientation" label={b("orientation")}>
+          <RibbonMenuChoices
+            options={[
+              { value: "landscape", label: m("orientationLandscape") },
+              { value: "portrait", label: m("orientationPortrait") },
+            ]}
+            value={landscape ? "landscape" : "portrait"}
+            onPick={(next) => setOrientation(next === "landscape")}
+          />
+        </RibbonMenu>
+        <RibbonMenu icon="pageSize" label={b("pageSize")}>
+          <RibbonMenuList
+            options={PAGE_PRESETS.map((preset) => ({ value: preset.id, label: preset.id }))}
+            value={current ? matchPreset(current.width, current.height)?.id : undefined}
+            onPick={(id) => {
+              if (current)
+                page({ kind: "resize", ...presetSize(id, landscape ? "landscape" : "portrait") });
+            }}
+          />
+        </RibbonMenu>
       </RibbonGroup>
     </>
   );

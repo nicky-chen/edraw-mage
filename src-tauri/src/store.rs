@@ -87,6 +87,9 @@ pub struct EngineState {
     pub db: Database,
     /// 文本排版的系统字体度量。构造便宜（不扫盘），首个度量请求才建索引。
     pub fonts: SystemFonts,
+    /// 导入进来的符号包落到这个目录，下次启动时装载（桌面端是应用数据目录下的 `stencils/`）；
+    /// `None` 表示没配目录，导入的包只在本次运行里有效。
+    pub stencils_dir: Option<std::path::PathBuf>,
 }
 
 impl EngineState {
@@ -95,7 +98,14 @@ impl EngineState {
             editor: None,
             db,
             fonts: SystemFonts::new(),
+            stencils_dir: None,
         }
+    }
+
+    /// 指定导入的符号包落在哪个目录。
+    pub fn with_stencils_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.stencils_dir = Some(dir.into());
+        self
     }
 
     /// 内存库版：单测用，联调桥没指定 `--db` 时也用它，每次启动都是干净现场。

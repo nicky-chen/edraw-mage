@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mocks, sceneWithRect, selectionOfRect } = vi.hoisted(() => {
+const { mocks, sceneWithRect, selectionOfRect, symbolGroups } = vi.hoisted(() => {
   /** 文档摘要替身：默认已可撤销、不可重做。 */
   const docSummary = (overrides: Record<string, unknown> = {}) => ({
     id: "d1",
@@ -16,7 +16,15 @@ const { mocks, sceneWithRect, selectionOfRect } = vi.hoisted(() => {
   /** 场景替身：一页 A4 横向 + 一个 120×80 的矩形；`overrides` 覆盖顶层字段。 */
   const sceneWithRect = (overrides: Record<string, unknown> = {}) => ({
     doc: docSummary(),
-    page: { id: "p1", name: "页面-1", index: 0, width: 842, height: 595, background: null },
+    page: {
+      id: "p1",
+      name: "页面-1",
+      index: 0,
+      width: 842,
+      height: 595,
+      background: null,
+      auto_expand: false,
+    },
     items: [
       {
         id: "e1",
@@ -60,9 +68,12 @@ const { mocks, sceneWithRect, selectionOfRect } = vi.hoisted(() => {
       v_align: "middle",
       line_height: 1,
       list: "none",
+      script: "none",
+      highlight: null,
     },
     glue_points: [],
     waypoints: [],
+    content_bounds: { min_x: 100, min_y: 100, max_x: 220, max_y: 180 },
     ...overrides,
   });
   /** 选择集替身：选中 e1，只画东南角手柄 (220,180) 与旋转手柄。 */
@@ -91,10 +102,11 @@ const { mocks, sceneWithRect, selectionOfRect } = vi.hoisted(() => {
     path: string,
     details = "",
     filled = true,
-  ) => ({ id, width, height, path, details, filled });
+  ) => ({ id, name: "", width, height, path, details, filled });
   const symbolGroups: SymbolGroup[] = [
     {
       category: "basic",
+      name: "",
       symbols: [
         symbol("rectangle", 120, 80, "M0 0 H120 V80 H0 Z"),
         symbol("rounded_rectangle", 160, 100, "M16 0 H144 A16 16 0 0 1 160 16 Z"),
@@ -109,6 +121,7 @@ const { mocks, sceneWithRect, selectionOfRect } = vi.hoisted(() => {
     },
     {
       category: "flowchart",
+      name: "",
       symbols: [symbol("decision", 140, 80, "M70 0 L140 40 L70 80 L0 40 Z")],
     },
   ];
@@ -141,6 +154,38 @@ const { mocks, sceneWithRect, selectionOfRect } = vi.hoisted(() => {
       setTextStyleOf: vi.fn(scene),
       commitElementText: vi.fn(scene),
       pageAction: vi.fn(scene),
+      gluePointsOf: vi.fn(() => Promise.resolve<{ x: number; y: number }[]>([])),
+      pagesRender: vi.fn(() =>
+        Promise.resolve([
+          {
+            index: 0,
+            id: "p1",
+            name: "页面-1",
+            width: 842,
+            height: 595,
+            background: null,
+            items: [],
+          },
+          {
+            index: 1,
+            id: "p2",
+            name: "页面-2",
+            width: 842,
+            height: 595,
+            background: null,
+            items: [],
+          },
+          {
+            index: 2,
+            id: "p3",
+            name: "页面-3",
+            width: 842,
+            height: 595,
+            background: null,
+            items: [],
+          },
+        ]),
+      ),
       copyStyle: vi.fn(scene),
       applyTheme: vi.fn(scene),
       themeCatalog: vi.fn<() => Promise<ThemeSummary[]>>(() => Promise.resolve([])),
@@ -168,9 +213,25 @@ import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
-import { PAGE, fitZoom } from "./editor/layout";
+import { PAGE, PAN_OVERSCROLL, fitZoom } from "./editor/layout";
 import App from "./App";
 import { changeLanguage } from "./i18n";
+
+/** 文字样式补丁里各字段都是「不改」。 */
+const emptyTextPatch = {
+  font_family: null,
+  font_size: null,
+  color: null,
+  bold: null,
+  italic: null,
+  underline: null,
+  align: null,
+  v_align: null,
+  line_height: null,
+  list: null,
+  script: null,
+  highlight: null,
+};
 
 /** 组件级冒烟：在 jsdom 里把外壳渲染出来并走一遍主流程，保证组件树不在运行时崩掉。 */
 describe("应用外壳", () => {
@@ -435,7 +496,117 @@ describe("编辑会话接线", () => {
       zoom: 1,
       // jsdom 没有布局、画布量不出尺寸：不限找空位的范围
       within: null,
+      stencil: null,
     });
+  });
+
+  it("符号包：装进来的符号进符号库与形状菜单，插入 / 替换带上符号引用", async () => {
+    const pack: SymbolGroup[] = [
+      {
+        category: "basic",
+        name: "",
+        symbols: [
+          {
+            id: "rectangle",
+            name: "",
+            width: 120,
+            height: 80,
+            path: "M0 0 H120 V80 H0 Z",
+            details: "",
+            filled: true,
+          },
+        ],
+      },
+      {
+        // 符号包：分类名是包名，符号标识是 `包/符号`、名字取自包里
+        category: "pack/demo",
+        name: "演示符号",
+        symbols: [
+          {
+            id: "demo/hex",
+            name: "六边形",
+            width: 100,
+            height: 80,
+            path: "M0 40 L25 0 L75 0 L100 40 L75 80 L25 80 Z",
+            details: "",
+            filled: true,
+          },
+        ],
+      },
+    ];
+    mocks.symbolCatalog.mockImplementation(() => Promise.resolve(pack));
+    await openEditorWith({ selection: selectionOfRect });
+
+    const pane = screen.getByRole("complementary", { name: "符号" });
+    expect(within(pane).getByText("演示符号")).toBeInTheDocument();
+    fireEvent.click(within(pane).getByRole("button", { name: "六边形" }));
+    expect(mocks.insertShape).toHaveBeenLastCalledWith({
+      // 符号包里的符号：形状给替身矩形，引用靠 `包/符号`
+      shape: "rectangle",
+      stencil: "demo/hex",
+      x: 371,
+      y: 258,
+      width: 100,
+      height: 80,
+      zoom: 1,
+      within: null,
+    });
+    // 搜索按包里写的名字
+    fireEvent.change(within(pane).getByRole("searchbox", { name: "搜索符号" }), {
+      target: { value: "六边" },
+    });
+    expect(within(pane).getByRole("button", { name: "六边形" })).toBeInTheDocument();
+    expect(within(pane).queryByRole("button", { name: "矩形" })).not.toBeInTheDocument();
+
+    // 功能区「形状」菜单：符号包自成一段，组名是包名
+    fireEvent.click(screen.getByRole("button", { name: "形状" }));
+    const shapeMenu = await screen.findByRole("menu", { name: "形状" });
+    expect(within(shapeMenu).getByRole("group", { name: "演示符号" })).toBeInTheDocument();
+    fireEvent.click(within(shapeMenu).getByRole("button", { name: "六边形" }));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    // 替换形状换成符号包里的符号
+    fireEvent.click(screen.getByRole("button", { name: "替换形状" }));
+    const replaceMenu = await screen.findByRole("menu", { name: "替换形状" });
+    fireEvent.click(within(replaceMenu).getByRole("button", { name: "六边形" }));
+    expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
+      action: { kind: "replace_shape", shape: "rectangle", stencil: "demo/hex" },
+      zoom: 1,
+    });
+  });
+
+  it("替换形状菜单：选中的是符号包里的符号时，标出它在包里的那一格", async () => {
+    const catalog: SymbolGroup[] = [
+      {
+        category: "pack/demo",
+        name: "演示符号",
+        symbols: [
+          {
+            id: "demo/hex",
+            name: "六边形",
+            width: 100,
+            height: 80,
+            path: "M0 40 L25 0 L75 0 L100 40 L75 80 L25 80 Z",
+            details: "",
+            filled: true,
+          },
+        ],
+      },
+    ];
+    mocks.symbolCatalog.mockImplementation(() => Promise.resolve(catalog));
+    // 选中一个符号包里的图形：渲染项带 `stencil`，不带内置形状名
+    const [rect] = sceneWithRect().items;
+    await openEditorWith({
+      selection: selectionOfRect,
+      items: [{ ...rect, shape: null, stencil: "demo/hex" }],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "替换形状" }));
+    const menu = await screen.findByRole("menu", { name: "替换形状" });
+    expect(within(menu).getByRole("button", { name: "六边形" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("符号库面板：画布量出尺寸后，符号插到可视区正中，并带上可视区范围", async () => {
@@ -449,8 +620,7 @@ describe("编辑会话接线", () => {
       fireEvent.click(within(pane).getByRole("button", { name: "矩形" }));
       // 替身按零参函数推断入参，这里按真实命令的入参类型取最近一次调用
       const lastCall = mocks.insertShape.mock.lastCall as
-        | Parameters<typeof InsertShape>
-        | undefined;
+        Parameters<typeof InsertShape> | undefined;
       const request = lastCall?.[0];
       expect(request).toBeDefined();
       const visible = request?.within;
@@ -467,6 +637,259 @@ describe("编辑会话接线", () => {
       expect(visible!.max_y).toBeGreaterThan(request!.y + request!.height);
       // 缩放跟着视口整页适配
       expect(request!.zoom).toBe(fitZoom(1000, 700, PAGE));
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
+  });
+
+  it("视图选项卡：页边距 / 分页符 / 动作按钮 / 极速连接的开关作用到画布", async () => {
+    window.localStorage.removeItem("editor.view");
+    // 内容伸到了页面的左、上、右三边之外：分页符应画出左、上、右与两个上角共五块邻接「页」
+    await openEditorWith({
+      content_bounds: { min_x: -120, min_y: -80, max_x: 900, max_y: 180 },
+    });
+    expect(document.querySelectorAll("[data-canvas='page-break']")).toHaveLength(5);
+    expect(document.querySelector("[data-canvas='margins']")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "分页符" }));
+    expect(document.querySelectorAll("[data-canvas='page-break']")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("checkbox", { name: "页边距" }));
+    expect(document.querySelector("[data-canvas='margins']")).toBeNull();
+    // 记在本地
+    expect(JSON.parse(window.localStorage.getItem("editor.view") ?? "{}")).toMatchObject({
+      pageBreak: false,
+      margins: false,
+    });
+    window.localStorage.removeItem("editor.view");
+
+    // 极速连接：悬浮到没选中的图形上就显示它的胶点，从胶点按下直接拉线
+    mocks.gluePointsOf.mockImplementation(() =>
+      Promise.resolve([
+        { x: 160, y: 100 },
+        { x: 220, y: 140 },
+      ]),
+    );
+    const shape = document.querySelector("g[data-element-id='e1']")?.firstElementChild as Element;
+    fireEvent.pointerOver(shape, { clientX: 160, y: 110 });
+    await waitFor(() =>
+      expect(document.querySelectorAll("[data-canvas='glue'][data-for='e1']")).toHaveLength(2),
+    );
+
+    // 动作按钮：关掉后悬浮图形不再出「+」（胶点还在）
+    expect(document.querySelector("[data-quick-add]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "动作按钮" }));
+    expect(document.querySelector("[data-quick-add]")).toBeNull();
+    const glues = document.querySelectorAll("[data-canvas='glue'][data-for='e1']");
+    expect(glues.length).toBe(2);
+    fireEvent.pointerDown(glues[1], { button: 0, clientX: 220, clientY: 140, pointerId: 9 });
+    expect(mocks.beginGesture).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: expect.objectContaining({
+          kind: "connect",
+          start: { kind: "port", element_id: "e1", port: { kind: "index", index: 1 } },
+        }),
+      }),
+    );
+    fireEvent.pointerUp(document.querySelector("[data-canvas-viewport]") as Element, {
+      button: 0,
+      clientX: 220,
+      clientY: 140,
+      pointerId: 9,
+    });
+    await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
+  });
+
+  it("视图选项卡：页面设置——适应到绘图、自动扩展、方向与页面大小；普通 / 背景视图", async () => {
+    await openEditorWith();
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "页面适应到绘图" }));
+    expect(mocks.pageAction).toHaveBeenLastCalledWith({
+      action: { kind: "fit_to_drawing" },
+      zoom: 1,
+    });
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "自动扩展" }));
+    expect(mocks.pageAction).toHaveBeenLastCalledWith({
+      action: { kind: "set_auto_expand", enabled: true },
+      zoom: 1,
+    });
+
+    // 方向：A4 横向 → 纵向（宽高对调）
+    fireEvent.click(screen.getByRole("button", { name: "方向" }));
+    fireEvent.click(await screen.findByRole("button", { name: "纵向" }));
+    expect(mocks.pageAction).toHaveBeenLastCalledWith({
+      action: { kind: "resize", width: 595, height: 842 },
+      zoom: 1,
+    });
+    // 页面大小：保持横向，换成 A5
+    fireEvent.click(screen.getByRole("button", { name: "页面大小" }));
+    fireEvent.click(await screen.findByRole("option", { name: "A5" }));
+    expect(mocks.pageAction).toHaveBeenLastCalledWith({
+      action: { kind: "resize", width: 595, height: 420 },
+      zoom: 1,
+    });
+
+    // 背景视图：页面内容淡化、样式面板打开；普通视图还原
+    const normal = screen.getByRole("button", { name: "普通视图" });
+    const background = screen.getByRole("button", { name: "背景视图" });
+    expect(normal).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(background);
+    expect(background).toHaveAttribute("aria-pressed", "true");
+    expect(normal).toHaveAttribute("aria-pressed", "false");
+    expect(document.querySelector("[data-canvas='content']")).toHaveClass("opacity-20");
+    expect(screen.getByRole("button", { name: "样式" })).toHaveAttribute("aria-pressed", "true");
+    // 背景视图是临时状态，不记到本地
+    expect(window.localStorage.getItem("editor.view") ?? "").not.toContain("background");
+    fireEvent.click(normal);
+    expect(document.querySelector("[data-canvas='content']")).not.toHaveClass("opacity-20");
+  });
+
+  it("幻灯片：从首页 / 从当前页 / 自定义选择页面；页面预览只放当前页", async () => {
+    const page = (index: number) => ({
+      id: `p${index + 1}`,
+      name: `页面-${index + 1}`,
+      index,
+      width: 842,
+      height: 595,
+      background: null,
+      auto_expand: false,
+    });
+    await openEditorWith({
+      pages: [page(0), page(1), page(2)],
+      doc: {
+        id: "d1",
+        title: "未命名文档",
+        page_count: 3,
+        active_page: 1,
+        can_undo: true,
+        can_redo: false,
+        dirty: false,
+      },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+
+    // 从首页开始：三页都放，第一页在最前
+    fireEvent.click(screen.getByRole("button", { name: "从首页开始" }));
+    await screen.findByText("1 / 3");
+    expect(
+      within(screen.getByRole("dialog", { name: "幻灯片演示" })).getByText("页面-1"),
+    ).toBeInTheDocument();
+    expect(document.querySelector("[data-canvas='slide']")).not.toBeNull();
+    // 方向键翻页；演示期间编辑器的快捷键不响应（方向键原本是微调）
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    await screen.findByText("2 / 3");
+    expect(mocks.arrangeElements).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: "PageUp" });
+    await screen.findByText("1 / 3");
+    // 退出后编辑器照常
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByText("1 / 3")).not.toBeInTheDocument());
+    expect(mocks.setSelection).not.toHaveBeenCalled();
+
+    // 从当前页开始：当前是第二页，放到最后一页
+    fireEvent.click(screen.getByRole("button", { name: "从当前页开始" }));
+    await screen.findByText("1 / 2");
+    expect(
+      within(screen.getByRole("dialog", { name: "幻灯片演示" })).getByText("页面-2"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "退出演示" }));
+    await waitFor(() => expect(screen.queryByText("1 / 2")).not.toBeInTheDocument());
+
+    // 页面预览：只放当前页
+    fireEvent.click(screen.getByRole("button", { name: "页面预览" }));
+    await screen.findByText("1 / 1");
+    expect(
+      within(screen.getByRole("dialog", { name: "幻灯片演示" })).getByText("页面-2"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "退出演示" }));
+    await waitFor(() => expect(screen.queryByText("1 / 1")).not.toBeInTheDocument());
+
+    // 自定义幻灯片：去掉第一页，从第二页放起
+    fireEvent.click(screen.getByRole("button", { name: "自定义幻灯片" }));
+    const dialog = await screen.findByRole("dialog", { name: "自定义幻灯片" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "页面-1" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "开始演示" }));
+    await screen.findByText("1 / 2");
+    expect(
+      within(screen.getByRole("dialog", { name: "幻灯片演示" })).getByText("页面-2"),
+    ).toBeInTheDocument();
+  });
+
+  it("视口平移：滚轮平移、空格 / 中键拖拽、拖滚动条；整页适配回到居中", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
+    try {
+      await openEditor();
+      const viewport = document.querySelector("[data-canvas-viewport]") as HTMLElement;
+      const page = document.querySelector("[data-canvas='page']") as SVGSVGElement;
+      // 整页适配后缩放 95.8%：页面 806.6×570，横向居中
+      const homeX = (1000 - 842 * fitZoom(1000, 700, PAGE)) / 2;
+      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(65, 3));
+
+      // Ctrl + 滚轮围绕指针位置缩放：指针底下的文档点不动（页面不再居中）
+      const zoomBefore = parseFloat(page.getAttribute("width") ?? "0") / 842;
+      const anchorDoc = (y: number) => (y - 65) / zoomBefore;
+      fireEvent.wheel(viewport, { deltaY: -100, ctrlKey: true, clientX: 400, clientY: 200 });
+      const zoomAfter = parseFloat(page.getAttribute("width") ?? "0") / 842;
+      expect(zoomAfter).toBeGreaterThan(zoomBefore);
+      expect(parseFloat(page.style.top) + anchorDoc(200) * zoomAfter).toBeCloseTo(200, 3);
+      expect(parseFloat(page.style.left)).toBeLessThan(homeX);
+      expect(mocks.beginGesture).not.toHaveBeenCalled();
+
+      // 整页适配：缩放回去、页面回到居中
+      fireEvent.click(screen.getByRole("button", { name: "整页" }));
+      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(65, 3));
+      expect(parseFloat(page.style.left)).toBeCloseTo(homeX, 3);
+
+      // 滚轮往下滚 120px：页面跟着往上走
+      fireEvent.wheel(viewport, { deltaY: 120 });
+      expect(parseFloat(page.style.top)).toBeCloseTo(65 + 120, 3);
+      expect(mocks.beginGesture).not.toHaveBeenCalled();
+
+      // 空格 + 拖拽：指针往右、往上走，页面跟着走
+      fireEvent.keyDown(window, { key: " " });
+      fireEvent.pointerDown(viewport, { button: 0, clientX: 100, clientY: 100, pointerId: 3 });
+      fireEvent.pointerMove(viewport, {
+        button: 0,
+        buttons: 1,
+        clientX: 150,
+        clientY: 40,
+        pointerId: 3,
+      });
+      fireEvent.pointerUp(viewport, { button: 0, clientX: 150, clientY: 40, pointerId: 3 });
+      fireEvent.keyUp(window, { key: " " });
+      expect(parseFloat(page.style.left)).toBeCloseTo(homeX + 50, 3);
+      expect(parseFloat(page.style.top)).toBeCloseTo(65 + 120 - 60, 3);
+      expect(mocks.beginGesture).not.toHaveBeenCalled();
+
+      // 中键拖拽同理
+      fireEvent.pointerDown(viewport, { button: 1, clientX: 0, clientY: 0, pointerId: 4 });
+      fireEvent.pointerMove(viewport, {
+        button: 1,
+        buttons: 4,
+        clientX: 30,
+        clientY: 0,
+        pointerId: 4,
+      });
+      fireEvent.pointerUp(viewport, { button: 1, clientX: 30, clientY: 0, pointerId: 4 });
+      expect(parseFloat(page.style.left)).toBeCloseTo(homeX + 80, 3);
+
+      // 拖滚动条：把竖向滚动条拖到底，页面滚到最上面（最多再露出一段工作区）
+      const bar = screen.getByRole("scrollbar", { name: "垂直滚动条" });
+      expect(bar).toHaveAttribute("aria-orientation", "vertical");
+      fireEvent.pointerDown(bar, { button: 0, clientY: 600, pointerId: 5 });
+      fireEvent.pointerMove(bar, { buttons: 1, clientY: 640, pointerId: 5 });
+      fireEvent.pointerUp(bar, { clientY: 640, pointerId: 5 });
+      expect(parseFloat(page.style.top)).toBeCloseTo(65 + PAN_OVERSCROLL, 3);
+      expect(bar).toHaveAttribute("aria-valuenow", "100");
+
+      // 整页适配：平移也归零
+      fireEvent.click(screen.getByRole("button", { name: "整页" }));
+      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(65, 3));
+      expect(parseFloat(page.style.left)).toBeCloseTo(homeX, 3);
     } finally {
       width.mockRestore();
       height.mockRestore();
@@ -514,9 +937,75 @@ describe("编辑会话接线", () => {
     const pane = screen.getByRole("complementary", { name: "符号" });
     expect(within(pane).queryByText("流程图")).not.toBeInTheDocument();
     expect(within(pane).getByText("基本形状")).toBeInTheDocument();
-    expect(JSON.parse(window.localStorage.getItem("library.categories") ?? "[]")).toEqual([
-      "basic",
-    ]);
+    // 记下加入了的分类，和这时目录里的全部分类（之后目录里新出现的分类默认加入）
+    expect(JSON.parse(window.localStorage.getItem("library.categories") ?? "null")).toEqual({
+      added: ["basic"],
+      seen: ["basic", "flowchart"],
+    });
+  });
+
+  it("新装的符号包默认进面板：记过的分类列表不挡它，移出去过的才一直藏着", async () => {
+    const pack = (id: string, name: string): SymbolGroup => ({
+      category: `pack/${id}`,
+      name,
+      symbols: [
+        {
+          id: `${id}/hex`,
+          name: "六边形",
+          width: 100,
+          height: 80,
+          path: "M0 40 L25 0 L75 0 L100 40 L75 80 L25 80 Z",
+          details: "",
+          filled: true,
+        },
+      ],
+    });
+    const catalog = [...symbolGroups, pack("one", "符号包一"), pack("two", "符号包二")];
+    mocks.symbolCatalog.mockImplementation(() => Promise.resolve(catalog));
+    // 上次记的时候目录里只有内置分类，「流程图」被移出去了
+    window.localStorage.setItem(
+      "library.categories",
+      JSON.stringify({ added: ["basic"], seen: ["basic", "flowchart"] }),
+    );
+
+    const first = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    const pane = await screen.findByRole("complementary", { name: "符号" });
+    await within(pane).findByText("符号包一");
+    expect(within(pane).getByText("基本形状")).toBeInTheDocument();
+    expect(within(pane).queryByText("流程图")).not.toBeInTheDocument();
+    expect(within(pane).getByText("符号包二")).toBeInTheDocument();
+
+    // 把「符号包一」移出去；对话框里它和「符号包二」都是「已添加」
+    fireEvent.click(within(pane).getByRole("button", { name: "管理" }));
+    const dialog = await screen.findByRole("dialog", { name: "符号库" });
+    const card = within(dialog)
+      .getByText("符号包一", { selector: "span" })
+      .closest("div.rounded-lg");
+    fireEvent.click(within(card as HTMLElement).getByRole("button", { name: "已添加" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(within(pane).queryByText("符号包一")).not.toBeInTheDocument();
+    expect(within(pane).getByText("符号包二")).toBeInTheDocument();
+
+    // 下次打开：移出去的藏着，没动过的还在
+    first.unmount();
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    const reopened = await screen.findByRole("complementary", { name: "符号" });
+    await within(reopened).findByText("符号包二");
+    expect(within(reopened).queryByText("符号包一")).not.toBeInTheDocument();
+    expect(within(reopened).queryByText("流程图")).not.toBeInTheDocument();
+  });
+
+  it("符号库分类的旧记录（只有加入了的分类的数组）照样认：没记过的内置分类算见过", async () => {
+    window.localStorage.setItem("library.categories", JSON.stringify(["basic"]));
+    mocks.symbolCatalog.mockImplementation(() => Promise.resolve(symbolGroups));
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    const pane = await screen.findByRole("complementary", { name: "符号" });
+    await within(pane).findByRole("button", { name: "矩形" });
+    expect(within(pane).queryByText("流程图")).not.toBeInTheDocument();
   });
 
   it("功能区「形状」下拉插入所选符号；「替换形状」换掉当前图形", async () => {
@@ -534,6 +1023,7 @@ describe("编辑会话接线", () => {
       height: 140,
       zoom: 1,
       within: null,
+      stencil: null,
     });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
@@ -546,9 +1036,98 @@ describe("编辑会话接线", () => {
     );
     fireEvent.click(within(replaceMenu).getByRole("button", { name: "判断" }));
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
-      action: { kind: "replace_shape", shape: "decision" },
+      action: { kind: "replace_shape", shape: "decision", stencil: null },
       zoom: 1,
     });
+  });
+
+  it("视图选项卡：标尺 / 参考线 / 网格线的开关作用到画布，并记在本地", async () => {
+    window.localStorage.removeItem("editor.view");
+    try {
+      const first = await openEditorWith({
+        guides: [
+          { axis: "x", at: 160 },
+          { axis: "y", at: 140 },
+        ],
+      });
+      const canvas = (container: HTMLElement) => ({
+        rulers: (["ruler-v", "ruler-h"] as const).map(
+          (name) => container.querySelector(`[data-canvas='${name}']`) !== null,
+        ),
+        guides: container.querySelector("[data-canvas='guides']") !== null,
+        grid: container.querySelector("[data-canvas='grid']") !== null,
+      });
+      // 默认：标尺与参考线开着，网格线关着
+      expect(canvas(first.container)).toEqual({
+        rulers: [true, true],
+        guides: true,
+        grid: false,
+      });
+
+      fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+      const toggle = (name: string) => fireEvent.click(screen.getByRole("checkbox", { name }));
+      expect(screen.getByRole("checkbox", { name: "标尺" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      expect(screen.getByRole("checkbox", { name: "网格线" })).toHaveAttribute(
+        "aria-checked",
+        "false",
+      );
+      toggle("标尺");
+      toggle("参考线");
+      toggle("网格线");
+      expect(canvas(first.container)).toEqual({
+        rulers: [false, false],
+        guides: false,
+        grid: true,
+      });
+      // 开着网格线时，网格铺满整页、间距与标尺细刻度一致
+      const grid = first.container.querySelector("[data-canvas='grid']");
+      expect(grid).toHaveAttribute("width", "842");
+      expect(grid).toHaveAttribute("height", "595");
+      expect(first.container.querySelector("pattern")).toHaveAttribute("width", "10");
+      expect(JSON.parse(window.localStorage.getItem("editor.view") ?? "{}")).toMatchObject({
+        ruler: false,
+        guides: false,
+        grid: true,
+      });
+
+      // 关掉文档再打开：开关还是上次的样子
+      first.unmount();
+      const again = await openEditor();
+      const reopened = canvas(again.container);
+      expect(reopened).toEqual({ rulers: [false, false], guides: false, grid: true });
+    } finally {
+      window.localStorage.removeItem("editor.view");
+    }
+  });
+
+  it("视图选项卡：缩小按比例走一步；页宽 / 整页按视口适配", async () => {
+    // jsdom 没有布局：把画布的尺寸报成 1000×700
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
+    try {
+      await openEditor();
+      const percent = () => screen.getByRole("button", { name: "缩放" });
+      // 打开时整页适配：min((1000−150)/842, (700−130)/595) → 96%
+      await waitFor(() => expect(percent()).toHaveTextContent(/^96%/));
+
+      fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+      fireEvent.click(screen.getByRole("button", { name: "页宽" }));
+      // 只按宽度适配：(1000−150)/842 → 101%
+      await waitFor(() => expect(percent()).toHaveTextContent(/^101%/));
+      // 功能区与状态栏各有一个「缩小」；这里点功能区那个（在文档顺序里靠前）
+      fireEvent.click(screen.getAllByRole("button", { name: "缩小" })[0]);
+      // 1.0095 ÷ 1.2 → 84%
+      await waitFor(() => expect(percent()).toHaveTextContent(/^84%/));
+      // 「整页」也是功能区、状态栏各一个
+      fireEvent.click(screen.getAllByRole("button", { name: "整页" })[0]);
+      await waitFor(() => expect(percent()).toHaveTextContent(/^96%/));
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
   });
 
   it("画布照渲染项画细节线（只描边、不填充）", async () => {
@@ -869,6 +1448,8 @@ describe("编辑会话接线", () => {
         v_align: null,
         line_height: null,
         list: null,
+        script: null,
+        highlight: null,
       },
       zoom: 1,
     });
@@ -885,6 +1466,8 @@ describe("编辑会话接线", () => {
         v_align: null,
         line_height: null,
         list: null,
+        script: null,
+        highlight: null,
       },
       zoom: 1,
     });
@@ -1222,9 +1805,10 @@ describe("编辑会话接线", () => {
     fireEvent.click(screen.getByRole("tab", { name: "插入" }));
 
     fireEvent.click(screen.getByRole("button", { name: "矢量文本" }));
+    // 画布量不出尺寸：文本框落在页面中心；落点取整
     expect(mocks.insertText).toHaveBeenCalledWith({
       x: 341,
-      y: 277.5,
+      y: 278,
       width: 160,
       height: 40,
       zoom: 1,
@@ -1257,6 +1841,8 @@ describe("编辑会话接线", () => {
       v_align: "middle" as const,
       line_height: 1,
       list: "none" as const,
+      script: "none" as const,
+      highlight: null,
     };
     mocks.newDocument.mockImplementation(() =>
       Promise.resolve(
@@ -1265,7 +1851,17 @@ describe("编辑会话接线", () => {
           items: [
             {
               ...base.items[0],
-              text: [{ content: "开始", x: 60, y: 40, width: 20, style: textStyle }],
+              text: [
+                {
+                  content: "开始",
+                  x: 60,
+                  y: 40,
+                  width: 20,
+                  baseline_shift: 0,
+                  highlight: null,
+                  style: textStyle,
+                },
+              ],
             },
           ],
         }),
@@ -1299,7 +1895,23 @@ describe("编辑会话接线", () => {
         v_align: null,
         line_height: null,
         list: null,
+        script: null,
+        highlight: null,
       },
+      zoom: 1,
+    });
+
+    // 上标 / 下标：作用于选中元素的整段文字
+    fireEvent.click(screen.getAllByRole("button", { name: "下标" }).at(-1) as HTMLElement);
+    expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith({
+      style: { ...emptyTextPatch, script: "subscript" },
+      zoom: 1,
+    });
+    // 高光：点色块取色；没设高光时不显示「取消高光」
+    expect(screen.queryByRole("button", { name: "取消高光" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "#ffff00" }).at(-1) as HTMLElement);
+    expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith({
+      style: { ...emptyTextPatch, highlight: { color: "#ffff00" } },
       zoom: 1,
     });
   });
@@ -1372,6 +1984,8 @@ describe("编辑会话接线", () => {
         v_align: null,
         line_height: null,
         list: null,
+        script: null,
+        highlight: null,
       },
       zoom: 1,
     });
@@ -1437,11 +2051,85 @@ describe("编辑会话接线", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("上标、下标与文本高光要富文本分段：暂不可用", async () => {
-    await openEditorWith({ selection: selectionOfRect });
+  it("上标 / 下标 / 文本高光：作用于选中元素的整段文字，没选中时不可用", async () => {
+    const empty = await openEditorWith({ selection: null });
     expect(screen.getByRole("button", { name: "上标" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "下标" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "文本高光颜色" })).toBeDisabled();
+    empty.unmount();
+
+    await openEditorWith({ selection: selectionOfRect });
+    const sup = screen.getByRole("button", { name: "上标" });
+    expect(sup).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(sup);
+    expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith({
+      style: { ...emptyTextPatch, script: "superscript" },
+      zoom: 1,
+    });
+    // 命令回的场景里已是上标 + 高光：按钮高亮，画布画出高光色块并把文字抬起来
+    const base = sceneWithRect();
+    const style = {
+      font_family: "Microsoft YaHei",
+      font_size: 6,
+      color: "#191919",
+      bold: false,
+      italic: false,
+      underline: false,
+      align: "center" as const,
+      v_align: "middle" as const,
+      line_height: 1,
+      list: "none" as const,
+      script: "superscript" as const,
+      highlight: "#ffff00",
+    };
+    mocks.setTextStyleOf.mockImplementation(() =>
+      Promise.resolve(
+        sceneWithRect({
+          selection: selectionOfRect,
+          items: [
+            {
+              ...base.items[0],
+              text: [
+                {
+                  content: "x2",
+                  x: 58,
+                  y: 33.7,
+                  width: 6,
+                  baseline_shift: 3.3,
+                  highlight: { min_x: 57, min_y: 27.7, max_x: 65, max_y: 39.7 },
+                  style,
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "文本高光颜色" }));
+    fireEvent.click(await screen.findByRole("button", { name: "#ffff00" }));
+    expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith({
+      style: { ...emptyTextPatch, highlight: { color: "#ffff00" } },
+      zoom: 1,
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "上标" })).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(document.querySelector("[data-text-highlight]")).toHaveAttribute("fill", "#ffff00");
+    const raised = document.querySelector("g[data-element-id='e1'] text");
+    expect(raised).toHaveAttribute("dy", "-3.3");
+    expect(raised).toHaveAttribute("font-size", "6");
+    // 再点一下上标取消；「无高光」取消高光
+    fireEvent.click(screen.getByRole("button", { name: "上标" }));
+    expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith({
+      style: { ...emptyTextPatch, script: "none" },
+      zoom: 1,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "文本高光颜色" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "无高光" }));
+    expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith({
+      style: { ...emptyTextPatch, highlight: { color: null } },
+      zoom: 1,
+    });
   });
 
   it("阴影菜单：预置与无阴影；画布按阴影画滤镜", async () => {

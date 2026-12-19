@@ -24,6 +24,7 @@ pub mod routing;
 pub mod shapes;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod snap;
+pub mod stencil;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod text;
 #[cfg_attr(not(test), allow(dead_code))]

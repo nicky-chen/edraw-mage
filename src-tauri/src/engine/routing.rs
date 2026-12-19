@@ -6,10 +6,11 @@
 //!
 //! 端点坐标与出线方向由 `ports` 解析；这里只做纯几何。
 //!
-//! 直角折线知道两端所在元素的外接框（[`route_around_boxes`]）：出线方向与另一端相反时
-//! 绕开自己的图形，而不是穿过去。做法是在「两端出线点 + 障碍各边」构成的稀疏网格上
-//! 找总代价（长度 + 拐弯代价）最小的路；两头都在框里、找不到路时退回普通的肘形折线。
-//! 途经其他元素的规避（任意障碍）不在这里，留待后续。
+//! 直角折线知道两端所在元素的外接框与途中的其他图形（[`route_around_boxes`]）：出线方向与
+//! 另一端相反时绕开自己的图形，而不是穿过去；两个图形之间隔着别的图形时绕过去。
+//! 做法是在「两端出线点 + 障碍各边」构成的稀疏网格上找总代价（长度 + 拐弯代价）最小的路；
+//! 找不到路时退回普通的肘形折线。两端落在同一个障碍里（图形放在容器 / 大底板上）时，
+//! 那个障碍是这次的背景，不绕。
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -81,23 +82,34 @@ pub struct RouteEnd {
     pub obstacle: Option<Bounds>,
 }
 
-/// 知道两端所在元素的直角布线：没有用户拐点、且至少有一端带框时先绕开两个框；其余情况同 [`route`]。
+/// 知道两端所在元素的直角布线：没有用户拐点时先绕开两端所在的元素与途中的障碍
+/// （`obstacles`：页面上其他图形 / 文本的呈现外接框，不含两端元素）；找不到路、
+/// 或带用户拐点时同 [`route`]。
 pub fn route_around_boxes(
     kind: ConnectorKind,
     start: RouteEnd,
     end: RouteEnd,
     waypoints: &[Point],
+    obstacles: &[Bounds],
 ) -> Route {
-    if matches!(kind, ConnectorKind::Orthogonal)
-        && waypoints.is_empty()
-        && (start.obstacle.is_some() || end.obstacle.is_some())
-    {
-        let boxes: Vec<Bounds> = [start.obstacle, end.obstacle]
+    if matches!(kind, ConnectorKind::Orthogonal) && waypoints.is_empty() {
+        let own: Vec<Bounds> = [start.obstacle, end.obstacle]
             .into_iter()
             .flatten()
             .collect();
-        if let Some(points) = route_around(start.point, start.dir, end.point, end.dir, &boxes) {
-            return Route::Polyline(cleanup_polyline(once(start.point).chain(points).collect()));
+        // 两端落在同一个框里：那个框是这次的背景（容器 / 底板），不绕
+        let others: Vec<Bounds> = obstacles
+            .iter()
+            .copied()
+            .filter(|box_| !box_.contains_point(start.point) && !box_.contains_point(end.point))
+            .collect();
+        if !own.is_empty() || !others.is_empty() {
+            if let Some(points) =
+                route_around(start.point, start.dir, end.point, end.dir, &own, &others)
+            {
+                let points: Vec<Point> = once(start.point).chain(points).collect();
+                return Route::Polyline(cleanup_polyline(points));
+            }
         }
     }
     route(kind, start.point, start.dir, end.point, end.dir, waypoints)
@@ -110,6 +122,11 @@ const EXIT_STUB: f64 = 10.0;
 const TURN_COST: f64 = 20.0;
 /// 网格在两端出线方向上再往外延伸的距离：保证「先出线再拐弯」的那一步有处可落。
 const OUTER_REACH: f64 = 40.0;
+/// 一次布线最多纳入这么多途中障碍：网格的行数与列数都随障碍边数增长，规模是平方级的。
+const MAX_OBSTACLES: usize = 24;
+/// 途中障碍离「两端包围盒」超过这个距离（pt）就不再纳入：合理的路线用不着绕到那么外面。
+const CORRIDOR_REACH: f64 = 48.0;
+const EPS: f64 = 1e-6;
 
 /// 四个轴向：右、左、下、上。
 const DIRS: [Point; 4] = [
@@ -158,7 +175,8 @@ fn axis_dir(dir: Point) -> Point {
     }
 }
 
-/// 绕开 `boxes` 的直角折线：返回 `from` 之后（含）到 `to`（含）的点；找不到路返回 `None`。
+/// 绕开 `own`（两端所在元素的外接框）与 `others`（途中的障碍）的直角折线：返回 `from`
+/// 之后（含）到 `to`（含）的点；找不到路返回 `None`。
 /// 先按「从 `from` 沿出线方向离开、沿 `to` 的出线方向进入」找；这样找不到（比如出线方向上
 /// 紧贴着别的框）再放宽对进出方向的约束，只保证不穿框。
 fn route_around(
@@ -166,20 +184,44 @@ fn route_around(
     from_dir: Option<Point>,
     to: Point,
     to_dir: Option<Point>,
-    boxes: &[Bounds],
+    own: &[Bounds],
+    others: &[Bounds],
 ) -> Option<Vec<Point>> {
-    if boxes.is_empty() {
+    if own.is_empty() && others.is_empty() {
         return None;
     }
-    let obstacles: Vec<Bounds> = boxes
+    // 途中的障碍只留「两端包围盒附近」的那些，太多时按离两端中点的远近取最近的一批
+    let mut near: Vec<Bounds> = Vec::new();
+    if !others.is_empty() {
+        let corridor = Bounds::from_points([from, to])?.expand(CORRIDOR_REACH + BOX_MARGIN);
+        let middle = from.lerp(to, 0.5);
+        let mut candidates: Vec<(f64, Bounds)> = others
+            .iter()
+            .filter(|box_| box_.intersects(corridor))
+            .map(|box_| (box_.center().dist(middle), *box_))
+            .collect();
+        candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        near = candidates
+            .into_iter()
+            .take(MAX_OBSTACLES)
+            .map(|(_, box_)| box_)
+            .collect();
+    }
+    let inflate = |b: &Bounds| Bounds {
+        min_x: b.min_x - BOX_MARGIN,
+        min_y: b.min_y - BOX_MARGIN,
+        max_x: b.max_x + BOX_MARGIN,
+        max_y: b.max_y + BOX_MARGIN,
+    };
+    let obstacles: Vec<Bounds> = own
         .iter()
-        .map(|b| Bounds {
-            min_x: b.min_x - BOX_MARGIN,
-            min_y: b.min_y - BOX_MARGIN,
-            max_x: b.max_x + BOX_MARGIN,
-            max_y: b.max_y + BOX_MARGIN,
-        })
+        .map(inflate)
+        .chain(near.iter().map(inflate))
         .collect();
+    // 没有东西要绕：交给普通的肘形折线
+    if obstacles.is_empty() {
+        return None;
+    }
     let inside =
         |p: Point, b: &Bounds| p.x > b.min_x && p.x < b.max_x && p.y > b.min_y && p.y < b.max_y;
     // 轴对齐线段是否伸进障碍内部（只在边上擦过不算）
@@ -190,38 +232,57 @@ fn route_around(
             a.x > o.min_x && a.x < o.max_x && a.y.max(b.y) > o.min_y && a.y.min(b.y) < o.max_y
         }
     };
-    // 出线点：沿出线方向离开所有障碍，再走一小段
+    // 出线点：沿出线方向一路越过挡在路上的所有障碍（含自己所在的框），再走一小段
     let exit = |p: Point, dir: Option<Point>| {
         let Some(dir) = dir else {
             return (p, None);
         };
-        let dir = snap_dir(dir, p, boxes);
-        let mut distance = 0.0_f64;
-        for o in &obstacles {
-            if !inside(p, o) {
+        let dir = snap_dir(dir, p, own);
+        // `point` 所在（含贴着边）的障碍沿出线方向还剩多远；不在里面的不算
+        let ahead = |point: Point, o: &Bounds| -> Option<f64> {
+            if point.x < o.min_x - EPS
+                || point.x > o.max_x + EPS
+                || point.y < o.min_y - EPS
+                || point.y > o.max_y + EPS
+            {
+                return None;
+            }
+            Some(if dir.x > 0.0 {
+                o.max_x - point.x
+            } else if dir.x < 0.0 {
+                point.x - o.min_x
+            } else if dir.y > 0.0 {
+                o.max_y - point.y
+            } else {
+                point.y - o.min_y
+            })
+        };
+        let mut current = p;
+        // 逐个越过：先走出自己所在的框与压在端点上的障碍，再看「先走的一小段」会不会
+        // 落进紧挨着的障碍里（落进去就接着越过它）
+        for _ in 0..2 * obstacles.len() + 2 {
+            let distance = obstacles
+                .iter()
+                .filter_map(|o| ahead(current, o))
+                .filter(|along| *along > EPS)
+                .fold(0.0_f64, f64::max);
+            if distance > 0.0 {
+                current = Point::new(current.x + dir.x * distance, current.y + dir.y * distance);
                 continue;
             }
-            let face = if dir.x > 0.0 {
-                o.max_x
-            } else if dir.x < 0.0 {
-                o.min_x
-            } else if dir.y > 0.0 {
-                o.max_y
-            } else {
-                o.min_y
-            };
-            let along = if dir.x != 0.0 {
-                (face - p.x) * dir.x
-            } else {
-                (face - p.y) * dir.y
-            };
-            distance = distance.max(along);
+            let step = Point::new(current.x + dir.x * EXIT_STUB, current.y + dir.y * EXIT_STUB);
+            let blocked = obstacles
+                .iter()
+                .filter(|o| inside(step, o))
+                .filter_map(|o| ahead(step, o))
+                .fold(0.0_f64, f64::max);
+            if blocked <= 0.0 {
+                break;
+            }
+            current = Point::new(step.x + dir.x * blocked, step.y + dir.y * blocked);
         }
         (
-            Point::new(
-                p.x + dir.x * (distance + EXIT_STUB),
-                p.y + dir.y * (distance + EXIT_STUB),
-            ),
+            Point::new(current.x + dir.x * EXIT_STUB, current.y + dir.y * EXIT_STUB),
             Some(dir),
         )
     };
@@ -611,6 +672,18 @@ mod tests {
         start_box: Option<Bounds>,
         end_box: Option<Bounds>,
     ) -> Vec<Point> {
+        around(start, start_dir, end, end_dir, start_box, end_box, &[])
+    }
+
+    fn around(
+        start: Point,
+        start_dir: Option<Point>,
+        end: Point,
+        end_dir: Option<Point>,
+        start_box: Option<Bounds>,
+        end_box: Option<Bounds>,
+        obstacles: &[Bounds],
+    ) -> Vec<Point> {
         polyline(route_around_boxes(
             ConnectorKind::Orthogonal,
             RouteEnd {
@@ -624,7 +697,184 @@ mod tests {
                 obstacle: end_box,
             },
             &[],
+            obstacles,
         ))
+    }
+
+    /// 线段的每一截都离 `area` 至少 `margin`（没从边上擦过去）。
+    fn assert_clear_with_margin(points: &[Point], area: Bounds, margin: f64) {
+        assert_clear_of(points, area.expand(margin - 1.0));
+    }
+
+    #[test]
+    fn orthogonal_goes_around_a_shape_between_the_ends() {
+        let a = box_(0.0, 0.0, 100.0, 60.0);
+        let b = box_(260.0, 0.0, 100.0, 60.0);
+        // 中间的图形比两端都高：只能从它上面或下面绕（两头一样远，取先直走再拐的那条）
+        let middle = box_(140.0, -10.0, 80.0, 80.0);
+        let points = around(
+            point(100.0, 30.0),
+            Some(RIGHT),
+            point(260.0, 30.0),
+            Some(LEFT),
+            Some(a),
+            Some(b),
+            &[middle],
+        );
+        assert_points(
+            &points,
+            &[
+                (100.0, 30.0),
+                (132.0, 30.0),
+                (132.0, 78.0),
+                (228.0, 78.0),
+                (228.0, 30.0),
+                (260.0, 30.0),
+            ],
+        );
+        assert_clear_with_margin(&points, middle, 7.0);
+        assert_clear_of(&points, a);
+        assert_clear_of(&points, b);
+        // 中间的图形偏上：从下面绕更近
+        let low = box_(140.0, -60.0, 80.0, 80.0);
+        let points = around(
+            point(100.0, 30.0),
+            Some(RIGHT),
+            point(260.0, 30.0),
+            Some(LEFT),
+            Some(a),
+            Some(b),
+            &[low],
+        );
+        assert_clear_with_margin(&points, low, 7.0);
+        assert!(points.iter().all(|p| p.y >= 20.0), "{points:?}");
+    }
+
+    #[test]
+    fn a_shape_containing_both_ends_is_background_not_an_obstacle() {
+        let a = box_(0.0, 0.0, 120.0, 80.0);
+        let b = box_(300.0, 0.0, 120.0, 80.0);
+        // 两个图形都放在一块大底板（容器）上：连接线直接横穿底板，不绕到它外面去
+        let container = box_(-200.0, -150.0, 900.0, 400.0);
+        let points = around(
+            point(120.0, 40.0),
+            Some(RIGHT),
+            point(300.0, 40.0),
+            Some(LEFT),
+            Some(a),
+            Some(b),
+            &[container],
+        );
+        assert_points(&points, &[(120.0, 40.0), (300.0, 40.0)]);
+    }
+
+    #[test]
+    fn free_ends_go_around_the_shape_in_between() {
+        let middle = box_(140.0, -10.0, 80.0, 80.0);
+        let points = around(
+            point(0.0, 30.0),
+            None,
+            point(300.0, 30.0),
+            None,
+            None,
+            None,
+            &[middle],
+        );
+        assert_eq!(points[0], point(0.0, 30.0));
+        assert_eq!(*points.last().unwrap(), point(300.0, 30.0));
+        assert_clear_with_margin(&points, middle, 7.0);
+        assert!(points.len() <= 4, "{points:?}");
+    }
+
+    #[test]
+    fn obstacles_away_from_the_ends_change_nothing() {
+        // 途中的障碍离两端很远：路线同没有障碍时一样（还是普通的肘形折线）
+        let points = around(
+            point(0.0, 0.0),
+            None,
+            point(100.0, 60.0),
+            None,
+            None,
+            None,
+            &[box_(500.0, 500.0, 80.0, 80.0)],
+        );
+        assert_points(&points, &[(0.0, 0.0), (100.0, 0.0), (100.0, 60.0)]);
+        // 带用户拐点：听用户的，不绕
+        let a = box_(0.0, 0.0, 120.0, 80.0);
+        let points = polyline(route_around_boxes(
+            ConnectorKind::Orthogonal,
+            RouteEnd {
+                point: point(120.0, 40.0),
+                dir: Some(RIGHT),
+                obstacle: Some(a),
+            },
+            RouteEnd {
+                point: point(300.0, 120.0),
+                dir: Some(LEFT),
+                obstacle: None,
+            },
+            &[point(210.0, 120.0)],
+            &[box_(150.0, 0.0, 80.0, 80.0)],
+        ));
+        // 路线照常经过用户拖的拐点，横穿那个障碍
+        assert!(points.contains(&point(210.0, 120.0)), "{points:?}");
+    }
+
+    #[test]
+    fn a_crowded_corridor_still_routes_and_crosses_at_most_the_ignored_ones() {
+        // 走廊里塞了远超上限的障碍：照样出一条路线（纳入最近的那些），不卡死、不越界
+        let mut obstacles = Vec::new();
+        for row in 0..12 {
+            for col in 0..10 {
+                obstacles.push(box_(
+                    60.0 + col as f64 * 24.0,
+                    -80.0 + row as f64 * 16.0,
+                    12.0,
+                    8.0,
+                ));
+            }
+        }
+        let points = around(
+            point(40.0, 0.0),
+            None,
+            point(320.0, 0.0),
+            None,
+            None,
+            None,
+            &obstacles,
+        );
+        assert_eq!(points[0], point(40.0, 0.0));
+        assert_eq!(*points.last().unwrap(), point(320.0, 0.0));
+        // 相邻点都是轴对齐的
+        for segment in points.windows(2) {
+            assert!(
+                (segment[0].x - segment[1].x).abs() < 1e-6
+                    || (segment[0].y - segment[1].y).abs() < 1e-6,
+                "{points:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_obstacle_right_in_front_of_the_exit_is_turned_around() {
+        // 出线方向上紧贴着一堵墙：出线点先停在墙前面，再从墙上方绕过去
+        let a = box_(0.0, 0.0, 100.0, 60.0);
+        let wall = box_(130.0, -20.0, 30.0, 100.0);
+        let points = around(
+            point(100.0, 30.0),
+            Some(RIGHT),
+            point(300.0, 30.0),
+            None,
+            Some(a),
+            None,
+            &[wall],
+        );
+        assert_eq!(points[0], point(100.0, 30.0));
+        // 第一个拐点停在墙前面
+        assert!(points[1].x <= 122.0 && points[1].y == 30.0, "{points:?}");
+        assert_eq!(*points.last().unwrap(), point(300.0, 30.0));
+        assert_clear_with_margin(&points, wall, 7.0);
+        assert!(points.len() <= 5, "{points:?}");
     }
 
     #[test]
@@ -717,6 +967,7 @@ mod tests {
                 obstacle: None,
             },
             &[point(60.0, 20.0)],
+            &[],
         ));
         assert!(points.contains(&point(60.0, 20.0)));
     }

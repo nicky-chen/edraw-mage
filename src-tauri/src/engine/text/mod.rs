@@ -12,7 +12,30 @@ pub use wrap::layout_text;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub use wrap::LaidOutText;
 
-use crate::engine::model::TextStyle;
+use crate::engine::model::{Script, TextStyle};
+
+/// 上下标文字的字号缩到原来的这么多（与常用字体脚本字形的大小相当）。
+pub const SCRIPT_SCALE: f64 = 0.6;
+/// 上标基线抬升、下标基线下沉的距离（相对原字号）。
+pub const SUPERSCRIPT_RAISE: f64 = 0.33;
+pub const SUBSCRIPT_LOWER: f64 = 0.2;
+
+/// 上下标文字的排版样式：返回（缩小字号后的样式, 基线位移）。位移向上为正，普通文字为 0。
+pub fn script_adjusted(style: &TextStyle) -> (TextStyle, f64) {
+    match style.script {
+        Script::None => (style.clone(), 0.0),
+        Script::Superscript => {
+            let mut smaller = style.clone();
+            smaller.font_size *= SCRIPT_SCALE;
+            (smaller, style.font_size * SUPERSCRIPT_RAISE)
+        }
+        Script::Subscript => {
+            let mut smaller = style.clone();
+            smaller.font_size *= SCRIPT_SCALE;
+            (smaller, -style.font_size * SUBSCRIPT_LOWER)
+        }
+    }
+}
 
 /// 字体度量。实现方负责缓存；只被排版调用，不做 IO 假设。
 pub trait TextMeasurer {

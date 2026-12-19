@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "tauri dev",
     "dev:renderer": "vite",
-    "dev:webui": "pnpm build:renderer && cargo run -p edraw-mage -- --webui",
+    "dev:webui": "pnpm build:renderer && cargo run -p edraw-mage -- --webui --stencils design/stencils",
     "build": "tauri build",
     "build:renderer": "pnpm typecheck && vite build",
     "typecheck": "tsc --noEmit",
@@ -18,6 +18,7 @@
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\"",
     "bindings:gen": "cargo test --lib export_bindings",
     "ref:extract": "node scripts/ref/extract-reference.mjs",
+    "stencils:convert": "node scripts/convert-drawio-stencils.mjs",
     "i18n:sync": "node scripts/i18n-sync.mjs",
     "architecture:check": "node scripts/architecture-check.mjs",
     "knip": "knip",

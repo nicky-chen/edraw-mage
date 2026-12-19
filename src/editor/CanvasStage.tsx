@@ -1,10 +1,11 @@
 import {
+  type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -15,8 +16,18 @@ import type { Handle } from "@/lib/types/bindings/Handle";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
-import type { Tool } from "@/lib/editorActions";
-import { PAGE, RULER, pageOrigin, rulerTicks, type PageSize } from "./layout";
+import type { Tool, ViewSettings } from "@/lib/editorActions";
+import {
+  PAGE,
+  PAGE_MARGIN,
+  RULER,
+  pageOrigin,
+  pagePlacement,
+  rulerTicks,
+  type PageSize,
+  type Pan,
+  type ViewportPoint,
+} from "./layout";
 import type { EditorSession } from "./useEditorSession";
 
 /** 取色色带：色块 8×16，间距 1。色值是内容数据（调色板），不走界面令牌。 */
@@ -157,16 +168,73 @@ function VRuler({ height, origin, zoom }: { height: number; origin: number; zoom
   );
 }
 
-/** 模拟滚动条滑块（画布不滚动，页面始终居中）。 */
-function ScrollThumb({ vertical }: { vertical?: boolean }) {
+/** 滚动条滑块的最短长度（px）：能滚的范围再大，滑块也要好点中。 */
+const MIN_SCROLL_THUMB = 24;
+
+interface ScrollbarProps {
+  vertical?: boolean;
+  /** 轨道长度（px）。 */
+  track: number;
+  /** 视口里看得见的长度（px）：决定滑块有多长。 */
+  visible: number;
+  /** 一共能滚动的距离（px）。 */
+  range: number;
+  /** 当前滚到的位置（0 = 最靠上 / 左，1 = 最靠下 / 右）。 */
+  fraction: number;
+  label: string;
+  onChange: (fraction: number) => void;
+}
+
+/** 画布的滚动条：滑块长度 = 看得见的部分占「可滚动总长度」的比例；拖滑块、点轨道都平移画布。 */
+function Scrollbar({ vertical, track, visible, range, fraction, label, onChange }: ScrollbarProps) {
+  /** 抓取点离滑块开头的距离（px）；没在拖为 null。 */
+  const grab = useRef<number | null>(null);
+  const thumb = Math.max(MIN_SCROLL_THUMB, (track * visible) / Math.max(1, visible + range));
+  const travel = Math.max(1, track - thumb);
+  const start = travel * fraction;
+  const positionOf = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return vertical ? event.clientY - rect.top : event.clientX - rect.left;
+  };
+  const seek = (startPosition: number) =>
+    onChange(Math.min(1, Math.max(0, startPosition / travel)));
   return (
-    <div className={vertical ? "absolute inset-y-0 right-0 w-scrollbar" : "h-scrollbar w-full"}>
-      <div
+    <div
+      role="scrollbar"
+      aria-label={label}
+      aria-orientation={vertical ? "vertical" : "horizontal"}
+      aria-valuenow={Math.round(fraction * 100)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      data-scrollbar={vertical ? "vertical" : "horizontal"}
+      className={vertical ? "relative w-scrollbar shrink-0" : "relative h-scrollbar w-full"}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        capturePointer(event.currentTarget, event.pointerId);
+        const position = positionOf(event);
+        // 点在滑块上：记住抓取点，拖动时保持相对位置；点在轨道上：先把滑块中心挪过去
+        const onThumb = position >= start && position <= start + thumb;
+        if (!onThumb) seek(position - thumb / 2);
+        grab.current = onThumb ? position - start : thumb / 2;
+      }}
+      onPointerMove={(event) => {
+        if (grab.current === null) return;
+        seek(positionOf(event) - grab.current);
+      }}
+      onPointerUp={() => {
+        grab.current = null;
+      }}
+      onPointerCancel={() => {
+        grab.current = null;
+      }}
+    >
+      <span
         className={
           vertical
-            ? "absolute left-1/2 top-8 h-1/3 w-1.5 -translate-x-1/2 rounded-full bg-scrollbar-thumb"
-            : "absolute left-1/2 top-1/2 h-1.5 w-1/4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-scrollbar-thumb"
+            ? "absolute left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-scrollbar-thumb"
+            : "absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-scrollbar-thumb"
         }
+        style={vertical ? { top: start, height: thumb } : { left: start, width: thumb }}
       />
     </div>
   );
@@ -211,7 +279,7 @@ function textAnchorOf(
 const shadowFilterId = (id: string) => `canvas-shadow-${id}`;
 
 /** 元素外阴影的 SVG 滤镜：偏移按文档坐标，模糊半径是高斯标准差的两倍（与 CSS 的 blur 一致）。 */
-function ShadowFilter({ item }: { item: RenderItem }) {
+export function ShadowFilter({ item }: { item: RenderItem }) {
   const shadow = item.shadow;
   if (!shadow) return null;
   return (
@@ -268,7 +336,15 @@ const CLICK_SLOP = 4;
 
 /** 单个元素的渲染节点。`data-element-id` 是前端识别点中元素的唯一依据。
  *  `hideText`：双击编辑期间文字由 HTML 覆盖层显示，这里的文字行先藏起来。 */
-function ItemNode({ item, zoom, hideText }: { item: RenderItem; zoom: number; hideText: boolean }) {
+export function ItemNode({
+  item,
+  zoom,
+  hideText,
+}: {
+  item: RenderItem;
+  zoom: number;
+  hideText: boolean;
+}) {
   const shapeTransform = itemTransform(item, true);
   const textTransform = itemTransform(item, false);
   const pathProps = {
@@ -327,22 +403,37 @@ function ItemNode({ item, zoom, hideText }: { item: RenderItem; zoom: number; hi
       )}
       {!hideText &&
         item.text.map((line, index) => (
-          <text
-            key={index}
-            x={line.x}
-            y={line.y}
-            transform={textTransform}
-            fontFamily={line.style.font_family}
-            fontSize={line.style.font_size}
-            fill={line.style.color}
-            fontWeight={line.style.bold ? "bold" : undefined}
-            fontStyle={line.style.italic ? "italic" : undefined}
-            textDecoration={line.style.underline ? "underline" : undefined}
-            textAnchor={textAnchorOf(line.style.align)}
-            dominantBaseline="central"
-          >
-            {line.content}
-          </text>
+          <g key={index}>
+            {/* 高光色块：垫在文字下面，跟着文字的位移与对齐 */}
+            {line.highlight && (
+              <rect
+                data-text-highlight
+                x={line.highlight.min_x}
+                y={line.highlight.min_y}
+                width={line.highlight.max_x - line.highlight.min_x}
+                height={line.highlight.max_y - line.highlight.min_y}
+                fill={line.style.highlight ?? "none"}
+                transform={textTransform}
+              />
+            )}
+            <text
+              x={line.x}
+              y={line.y}
+              // 上标 / 下标：基线位移向上为正，SVG 的 dy 向下为正
+              dy={line.baseline_shift !== 0 ? -line.baseline_shift : undefined}
+              transform={textTransform}
+              fontFamily={line.style.font_family}
+              fontSize={line.style.font_size}
+              fill={line.style.color}
+              fontWeight={line.style.bold ? "bold" : undefined}
+              fontStyle={line.style.italic ? "italic" : undefined}
+              textDecoration={line.style.underline ? "underline" : undefined}
+              textAnchor={textAnchorOf(line.style.align)}
+              dominantBaseline="central"
+            >
+              {line.content}
+            </text>
+          </g>
         ))}
     </g>
   );
@@ -401,13 +492,20 @@ function SelectionOverlay({ scene, zoom }: { scene: SceneDto; zoom: number }) {
   );
 }
 
-/** 胶点标记（✕）：从胶点按下即拉连接线。外圈透明的圆放大命中区。 */
-function GlueMarkers({ points, zoom }: { points: Point[]; zoom: number }) {
+/** 胶点标记（✕）：从胶点按下即拉连接线。外圈透明的圆放大命中区。
+ *  `owner` 是胶点所属的元素：极速连接时悬浮着的图形也画胶点，按下要知道从谁拉线。 */
+function GlueMarkers({ points, zoom, owner }: { points: Point[]; zoom: number; owner?: string }) {
   const arm = GLUE_MARK / zoom;
   return (
     <g aria-hidden="true">
       {points.map((point, index) => (
-        <g key={index} data-glue={index} className="cursor-crosshair">
+        <g
+          key={index}
+          data-glue={index}
+          data-for={owner}
+          data-canvas="glue"
+          className="cursor-crosshair"
+        >
           <line
             x1={point.x - arm}
             y1={point.y - arm}
@@ -519,32 +617,100 @@ function QuickAdd({ item, zoom }: { item: RenderItem; zoom: number }) {
   );
 }
 
-/** 吸附参考线与框选橡皮筋。 */
-function Overlays({ scene, zoom }: { scene: SceneDto; zoom: number }) {
+/** 页边距线与分页符（视图选项卡「显示」组的开关）。分页符：内容伸出页面时，把邻接的「页」
+ *  （与页面同尺寸的格子）用虚线框画出来，让人看得出哪些内容印不到这一页上。 */
+function PageGuides({
+  scene,
+  page,
+  zoom,
+  margins,
+  pageBreak,
+}: {
+  scene: SceneDto;
+  page: PageSize;
+  zoom: number;
+  margins: boolean;
+  pageBreak: boolean;
+}) {
+  const content = pageBreak ? scene.content_bounds : null;
+  const tiles: Array<[number, number]> = [];
+  if (content) {
+    const fromX = Math.floor(content.min_x / page.width);
+    const toX = Math.floor(content.max_x / page.width);
+    const fromY = Math.floor(content.min_y / page.height);
+    const toY = Math.floor(content.max_y / page.height);
+    if (fromX < 0 || toX > 0 || fromY < 0 || toY > 0) {
+      for (let i = fromX; i <= toX; i++) {
+        for (let j = fromY; j <= toY; j++) {
+          if (i !== 0 || j !== 0) tiles.push([i, j]);
+        }
+      }
+    }
+  }
+  const dash = `${4 / zoom} ${3 / zoom}`;
   return (
     <g aria-hidden="true">
-      {scene.guides.map((guide, index) =>
-        guide.axis === "x" ? (
-          <line
-            key={index}
-            x1={guide.at}
-            y1={0}
-            x2={guide.at}
-            y2={scene.page.height}
-            className="stroke-primary"
-            strokeWidth={1 / zoom}
-          />
-        ) : (
-          <line
-            key={index}
-            x1={0}
-            y1={guide.at}
-            x2={scene.page.width}
-            y2={guide.at}
-            className="stroke-primary"
-            strokeWidth={1 / zoom}
-          />
-        ),
+      {margins && (
+        <rect
+          data-canvas="margins"
+          x={PAGE_MARGIN}
+          y={PAGE_MARGIN}
+          width={page.width - 2 * PAGE_MARGIN}
+          height={page.height - 2 * PAGE_MARGIN}
+          fill="none"
+          className="stroke-canvas-grid"
+          strokeWidth={1 / zoom}
+          strokeDasharray={dash}
+        />
+      )}
+      {tiles.map(([i, j]) => (
+        <rect
+          key={`${i}:${j}`}
+          data-canvas="page-break"
+          x={i * page.width}
+          y={j * page.height}
+          width={page.width}
+          height={page.height}
+          fill="none"
+          className="stroke-canvas-grid"
+          strokeWidth={1 / zoom}
+          strokeDasharray={dash}
+        />
+      ))}
+    </g>
+  );
+}
+
+/** 吸附参考线与框选橡皮筋。参考线可以关掉（视图选项卡的「显示」组）。 */
+function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guides: boolean }) {
+  return (
+    <g aria-hidden="true">
+      {guides && scene.guides.length > 0 && (
+        <g data-canvas="guides">
+          {scene.guides.map((guide, index) =>
+            guide.axis === "x" ? (
+              <line
+                key={index}
+                x1={guide.at}
+                y1={0}
+                x2={guide.at}
+                y2={scene.page.height}
+                className="stroke-primary"
+                strokeWidth={1 / zoom}
+              />
+            ) : (
+              <line
+                key={index}
+                x1={0}
+                y1={guide.at}
+                x2={scene.page.width}
+                y2={guide.at}
+                className="stroke-primary"
+                strokeWidth={1 / zoom}
+              />
+            ),
+          )}
+        </g>
       )}
       {scene.marquee && (
         <rect
@@ -584,6 +750,7 @@ function TextEditor({
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const style = item.text[0]?.style;
+  const shift = item.text[0]?.baseline_shift;
   // 进入编辑那一刻的文字：只在挂载时写进输入框一次，之后的场景刷新不该重写正在输入的内容
   const initialText = useRef(item.text.map((line) => line.content).join("\n"));
 
@@ -637,6 +804,11 @@ function TextEditor({
         fontStyle: style?.italic ? "italic" : undefined,
         textDecoration: style?.underline ? "underline" : undefined,
         textAlign: style?.align ?? "center",
+        // 上下标：渲染项里的字号已是缩小后的，这里只补上基线位移；高光在编辑期间先铺满整个文字框
+        transform: (shift ?? 0) !== 0 ? `translateY(${-(shift ?? 0) * zoom}px)` : undefined,
+        backgroundColor: style?.highlight ?? undefined,
+        boxDecorationBreak: "clone",
+        WebkitBoxDecorationBreak: "clone",
       }}
     />
   );
@@ -649,6 +821,8 @@ function TextEditor({
 type Drag =
   | { kind: "idle" }
   | { kind: "gesture" }
+  /** 平移视口（空格 / 中键拖拽）：不发手势，只改前端的平移偏移。 */
+  | { kind: "pan" }
   /** 先拾取再开拖：点在未选中元素上时，要先让选择生效才能拖它。 */
   | { kind: "starting" };
 
@@ -674,6 +848,13 @@ const dataAttr = (target: Element, name: string) =>
 export interface CanvasStageProps {
   /** 缩放是编辑器的状态（视口归前端管），画布只读。 */
   zoom: number;
+  /** 平移偏移（px，相对页面居中）：滚轮、空格 / 中键拖拽、滚动条经 `onPanChange` 改它。 */
+  pan: Pan;
+  onPanChange: (pan: Pan) => void;
+  /** 围绕视口里的某个点缩放（滚轮 / 触控板捏合）：保持那个点底下的文档内容不动。 */
+  onZoomAt: (zoom: number, anchor: ViewportPoint) => void;
+  /** 显示开关：标尺、吸附参考线、网格线。 */
+  view: ViewSettings;
   /** 视口（工作区）尺寸变了：整页适配要靠它算缩放。 */
   onViewportChange: (size: { width: number; height: number }) => void;
   session: EditorSession;
@@ -684,19 +865,33 @@ export interface CanvasStageProps {
 /** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带。 */
 export function CanvasStage({
   zoom,
+  pan,
+  onPanChange,
+  onZoomAt,
+  view,
   onViewportChange,
   session,
   tool,
   onToolChange,
 }: CanvasStageProps) {
+  const { t } = useTranslation();
   const [size, setSize] = useState({ width: 0, height: 0 });
   /** 悬浮中的图形：给它显示四向「+」。 */
   const [hovered, setHovered] = useState<string | null>(null);
   /** 正在双击编辑文字的元素。 */
   const [editingId, setEditingId] = useState<string | null>(null);
+  /** 悬浮着的图形的胶点（极速连接）：只在它还是悬浮元素时显示。 */
+  const [hoverGlue, setHoverGlue] = useState<{ id: string; points: Point[] } | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  /** 网格线图案的 id：同一文档里可能同时挂着不止一个画布（比如测试），要各自唯一。 */
+  const gridId = useId();
   const drag = useRef<Drag>({ kind: "idle" });
+  /** 按住空格：拖画布 = 平移视口。 */
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [panning, setPanning] = useState(false);
+  /** 平移拖拽起点：按下时的指针位置与当时的平移偏移。 */
+  const panDrag = useRef<{ x: number; y: number; pan: Pan } | null>(null);
   /** 最近一次按下落在元素 / 空白画布上的目标：双击靠它识别元素（见 `onDoubleClick`）。 */
   const pressTarget = useRef<EventTarget | null>(null);
   /** 按在已选中元素上的那一按：松开时没拖动就把多选收窄为它（见 `onPointerUp`）。 */
@@ -774,6 +969,49 @@ export function CanvasStage({
     return () => observer.disconnect();
   }, [onViewportChange]);
 
+  // 空格键按住 / 松开：输入控件里的按键不算；窗口失焦时视同松开，免得空格态卡住
+  useEffect(() => {
+    const typing = (event: KeyboardEvent) =>
+      event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]");
+    const down = (event: KeyboardEvent) => {
+      if (event.key === " " && !typing(event)) setSpaceHeld(true);
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.key === " ") setSpaceHeld(false);
+    };
+    const reset = () => setSpaceHeld(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", reset);
+    };
+  }, []);
+
+  // 滚轮 / 触控板：普通滚动平移画布；带 Ctrl / Cmd（触控板捏合）时围绕指针位置缩放。
+  // React 的 onWheel 是被动监听、拦不住浏览器自己的缩放，所以挂原生的监听。
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        const rect = el.getBoundingClientRect();
+        onZoomAt(zoom * Math.exp(-event.deltaY * unit * 0.002), {
+          x: event.clientX - rect.left,
+          y: event.clientY - rect.top,
+        });
+        return;
+      }
+      onPanChange({ x: pan.x - event.deltaX * unit, y: pan.y - event.deltaY * unit });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoom, pan, onZoomAt, onPanChange]);
+
   // 缩放变化后重取场景：选中框手柄的位置按屏幕像素恒定，跟缩放相关。
   const loadScene = session.loadScene;
   const zoomed = useRef(zoom);
@@ -786,7 +1024,14 @@ export function CanvasStage({
 
   // 页面尺寸以场景为准（页面可以改大小）；场景还没到时用默认的 A4 横向垫底
   const page: PageSize = scene?.page ?? PAGE;
-  const origin = pageOrigin(size.width, size.height, zoom, page);
+  // 页面左上角：居中位置减去平移偏移（限制在能滚到的范围内）；标尺、文字编辑层、滚动条都按它算
+  const home = pageOrigin(size.width, size.height, zoom, page);
+  const { origin, reach } = pagePlacement(size.width, size.height, zoom, page, pan);
+  /** 滚动条的位置（0–1）→ 平移偏移：偏移 = 可滚范围的一半 − 位置 × 可滚范围。 */
+  const panFor = (axis: "x" | "y", fraction: number) => ({
+    ...pan,
+    [axis]: reach[axis] - fraction * 2 * reach[axis],
+  });
 
   /** 指针事件 → 文档坐标（页面左上角为原点；页面外的灰色工作区给出负坐标或超页坐标）。 */
   const toDoc = (event: { clientX: number; clientY: number }) => {
@@ -833,6 +1078,15 @@ export function CanvasStage({
   };
 
   const onPointerDown = async (event: ReactPointerEvent<HTMLDivElement>) => {
+    // 平移视口：按住空格拖、或按鼠标中键拖（优先于一切画布手势）
+    if (event.button === 1 || (event.button === 0 && spaceHeld)) {
+      event.preventDefault();
+      capturePointer(event.currentTarget, event.pointerId);
+      panDrag.current = { x: event.clientX, y: event.clientY, pan };
+      drag.current = { kind: "pan" };
+      setPanning(true);
+      return;
+    }
     if (event.button !== 0 || !scene) return;
     const target = event.target as Element;
     const point = toDoc(event);
@@ -912,14 +1166,16 @@ export function CanvasStage({
 
     // 选中元素的胶点：从这里拉连接线
     const glue = dataAttr(target, "data-glue");
-    if (glue !== null && focusId) {
+    // 极速连接：悬浮着的图形的胶点也能直接拉线（不必先选中它）
+    const glueSource = dataAttr(target, "data-for") ?? focusId;
+    if (glue !== null && glueSource) {
       drag.current = { kind: "gesture" };
       await session.begin(
         {
           kind: "connect",
           start: {
             kind: "port",
-            element_id: focusId,
+            element_id: glueSource,
             port: { kind: "index", index: Number(glue) },
           },
         },
@@ -975,6 +1231,12 @@ export function CanvasStage({
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current.kind === "pan") {
+      drag.current = { kind: "idle" };
+      panDrag.current = null;
+      setPanning(false);
+      return;
+    }
     if (drag.current.kind === "starting") {
       releasedEarly.current = {
         clientX: event.clientX,
@@ -1020,6 +1282,21 @@ export function CanvasStage({
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    // 平移拖拽：指针往右下走多少，页面就跟着挪多少（只做位移，不经引擎）
+    if (drag.current.kind === "pan") {
+      if (event.buttons === 0) {
+        onPointerUp(event);
+        return;
+      }
+      const start = panDrag.current;
+      if (start) {
+        onPanChange({
+          x: start.pan.x - (event.clientX - start.x),
+          y: start.pan.y - (event.clientY - start.y),
+        });
+      }
+      return;
+    }
     if (drag.current.kind !== "gesture") {
       trackHover(event);
       return;
@@ -1040,7 +1317,10 @@ export function CanvasStage({
   const onPointerOver = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (drag.current.kind !== "idle" || editing) return;
     const id = elementIdAt(event.target);
-    if (id) setHovered((current) => (current === id ? current : id));
+    if (!id || id === hovered) return;
+    setHovered(id);
+    // 顺手取它的胶点：开着「极速连接」时悬浮就能拉线
+    void session.glueOf(id).then((points) => setHoverGlue({ id, points }));
   };
 
   /** 双击：图形 / 文本 / 连接线 → 编辑文字；空白处 → 放一个文本框并直接输入。
@@ -1065,87 +1345,174 @@ export function CanvasStage({
   };
 
   // 连接线 / 文本工具：光标提示当前是「画线」还是「放文本」
-  const canvasCursor =
-    tool === "connector" ? "cursor-crosshair" : tool === "text" ? "cursor-text" : "";
+  const canvasCursor = panning
+    ? "cursor-grabbing"
+    : spaceHeld
+      ? "cursor-grab"
+      : tool === "connector"
+        ? "cursor-crosshair"
+        : tool === "text"
+          ? "cursor-text"
+          : "";
 
   return (
     <div className="flex min-w-0 flex-1 flex-col border-l border-border bg-background">
       <div className="flex min-h-0 flex-1">
-        <div className="flex w-ruler shrink-0 flex-col border-r border-border">
-          <div className="h-ruler shrink-0 border-b border-border" />
-          <VRuler height={size.height} origin={origin.y} zoom={zoom} />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="shrink-0 overflow-hidden border-b border-border">
-            <HRuler width={size.width} origin={origin.x} zoom={zoom} />
-          </div>
+        {view.ruler && (
           <div
-            ref={viewportRef}
-            data-canvas-viewport
-            className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas-workspace ${canvasCursor}`}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            onPointerOver={onPointerOver}
-            onPointerLeave={() => setHovered(null)}
-            onDoubleClick={onDoubleClick}
+            data-canvas="ruler-v"
+            className="flex w-ruler shrink-0 flex-col border-r border-border"
           >
-            <svg
-              ref={svgRef}
-              width={page.width * zoom}
-              height={page.height * zoom}
-              viewBox={`0 0 ${page.width} ${page.height}`}
-              className="absolute bg-canvas-paper shadow-md"
-              style={{
-                left: origin.x,
-                top: origin.y,
-                // 页面背景色是文档数据；没设（null）就是纸面白
-                backgroundColor: scene?.page.background ?? undefined,
-              }}
-              data-canvas="page"
+            <div className="h-ruler shrink-0 border-b border-border" />
+            <VRuler height={size.height} origin={origin.y} zoom={zoom} />
+          </div>
+        )}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {view.ruler && (
+            <div data-canvas="ruler-h" className="shrink-0 overflow-hidden border-b border-border">
+              <HRuler width={size.width} origin={origin.x} zoom={zoom} />
+            </div>
+          )}
+          <div className="flex min-h-0 flex-1">
+            <div
+              ref={viewportRef}
+              data-canvas-viewport
+              className={`relative min-w-0 flex-1 touch-none overflow-hidden bg-canvas-workspace ${canvasCursor}`}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+              onPointerOver={onPointerOver}
+              onPointerLeave={() => setHovered(null)}
+              onDoubleClick={onDoubleClick}
             >
-              <defs>
-                {scene?.items.map((item) => (
-                  <ShadowFilter key={item.id} item={item} />
-                ))}
-              </defs>
-              {scene?.items.map((item) => (
-                <ItemNode key={item.id} item={item} zoom={zoom} hideText={item.id === editing} />
-              ))}
-              {scene && hoveredItem?.kind === "shape" && !editing && (
-                <QuickAdd item={hoveredItem} zoom={zoom} />
-              )}
-              {scene && <SelectionOverlay scene={scene} zoom={zoom} />}
-              {scene && <GlueMarkers points={scene.glue_points} zoom={zoom} />}
-              {scene && selectedConnector && (
-                <ConnectorHandles
-                  item={selectedConnector}
-                  waypoints={scene.waypoints}
+              <svg
+                ref={svgRef}
+                width={page.width * zoom}
+                height={page.height * zoom}
+                viewBox={`0 0 ${page.width} ${page.height}`}
+                className="absolute bg-canvas-paper shadow-md"
+                style={{
+                  left: origin.x,
+                  top: origin.y,
+                  // 页面背景色是文档数据；没设（null）就是纸面白
+                  backgroundColor: scene?.page.background ?? undefined,
+                }}
+                data-canvas="page"
+              >
+                <defs>
+                  {scene?.items.map((item) => (
+                    <ShadowFilter key={item.id} item={item} />
+                  ))}
+                  {view.grid && (
+                    <pattern
+                      id={gridId}
+                      width={RULER.minor}
+                      height={RULER.minor}
+                      patternUnits="userSpaceOnUse"
+                    >
+                      <path
+                        d={`M${RULER.minor} 0L0 0 0 ${RULER.minor}`}
+                        fill="none"
+                        className="stroke-canvas-grid"
+                        strokeWidth={1 / zoom}
+                      />
+                    </pattern>
+                  )}
+                </defs>
+                {view.grid && (
+                  <rect
+                    data-canvas="grid"
+                    width={page.width}
+                    height={page.height}
+                    fill={`url(#${gridId})`}
+                  />
+                )}
+                {/* 背景视图：淡化页面内容，只看页面背景 */}
+                <g data-canvas="content" className={view.background ? "opacity-20" : undefined}>
+                  {scene?.items.map((item) => (
+                    <ItemNode
+                      key={item.id}
+                      item={item}
+                      zoom={zoom}
+                      hideText={item.id === editing}
+                    />
+                  ))}
+                </g>
+                {view.actionButton && scene && hoveredItem?.kind === "shape" && !editing && (
+                  <QuickAdd item={hoveredItem} zoom={zoom} />
+                )}
+                {scene && (
+                  <PageGuides
+                    scene={scene}
+                    page={page}
+                    zoom={zoom}
+                    margins={view.margins}
+                    pageBreak={view.pageBreak}
+                  />
+                )}
+                {scene && <SelectionOverlay scene={scene} zoom={zoom} />}
+                {scene && (
+                  <GlueMarkers
+                    points={scene.glue_points}
+                    zoom={zoom}
+                    owner={focusId ?? undefined}
+                  />
+                )}
+                {view.quickLink &&
+                  hoverGlue?.id === hovered &&
+                  hovered !== focusId &&
+                  hoverGlue.points.length > 0 && (
+                    <GlueMarkers
+                      points={hoverGlue.points}
+                      zoom={zoom}
+                      owner={hovered ?? undefined}
+                    />
+                  )}
+                {scene && selectedConnector && (
+                  <ConnectorHandles
+                    item={selectedConnector}
+                    waypoints={scene.waypoints}
+                    zoom={zoom}
+                  />
+                )}
+                {scene && <Overlays scene={scene} zoom={zoom} guides={view.guides} />}
+              </svg>
+              {editedItem && (
+                <TextEditor
+                  key={editedItem.id}
+                  item={editedItem}
                   zoom={zoom}
+                  left={origin.x + editedItem.x * zoom}
+                  top={origin.y + editedItem.y * zoom}
+                  onCommit={(content) => {
+                    void session.commitText(editedItem.id, content, zoom);
+                    setEditingId(null);
+                  }}
                 />
               )}
-              {scene && <Overlays scene={scene} zoom={zoom} />}
-            </svg>
-            {editedItem && (
-              <TextEditor
-                key={editedItem.id}
-                item={editedItem}
-                zoom={zoom}
-                left={origin.x + editedItem.x * zoom}
-                top={origin.y + editedItem.y * zoom}
-                onCommit={(content) => {
-                  void session.commitText(editedItem.id, content, zoom);
-                  setEditingId(null);
-                }}
-              />
-            )}
-            <ScrollThumb vertical />
+            </div>
+            <Scrollbar
+              vertical
+              track={size.height}
+              visible={size.height}
+              range={2 * reach.y}
+              fraction={(reach.y - (home.y - origin.y)) / (2 * reach.y)}
+              label={t("editor.scrollVertical")}
+              onChange={(fraction) => onPanChange(panFor("y", fraction))}
+            />
           </div>
         </div>
       </div>
-      <div className="relative shrink-0 border-t border-border bg-background">
-        <ScrollThumb />
+      <div className="shrink-0 border-t border-border bg-background">
+        <Scrollbar
+          track={size.width}
+          visible={size.width}
+          range={2 * reach.x}
+          fraction={(reach.x - (home.x - origin.x)) / (2 * reach.x)}
+          label={t("editor.scrollHorizontal")}
+          onChange={(fraction) => onPanChange(panFor("x", fraction))}
+        />
       </div>
       <ColorStrip />
     </div>

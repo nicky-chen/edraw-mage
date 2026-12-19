@@ -11,60 +11,91 @@
 - **命令处理函数只依赖引擎状态**（`store.rs` 的 `EngineState`），不碰 `AppHandle`。桌面 IPC 与浏览器联调桥（`ipc_bridge/`）共用同一处理函数；新增命令必须同时注册到 Tauri 的 `generate_handler!` 与 `ipc_bridge` 路由表，`cargo test` 里有注册断言防漏。
 - **类型契约用 ts-rs**：命令入参与返回类型标 `#[derive(ts_rs::TS)]` + `#[ts(export, export_to = "../../src/lib/types/bindings/<Name>.ts")]`（路径相对 `src-tauri/src/`）。改了类型跑 `pnpm bindings:gen` 并提交生成物（`pnpm verify` 校验生成物与 Rust 定义一一对应且已提交）。前端从 `@/lib/types/bindings/<Name>` 导入，禁止手写镜像类型。
 - **新增命令四处一起改**：`commands/` 里写 `handle_*` 处理函数与 `#[tauri::command]` 薄封装；`lib.rs` 的 `generate_handler!`；`ipc_bridge::routes`（参数名与命令形参名一致）；`src/lib/ipc.ts` 加带类型的包装函数。`COMMAND_NAMES` 同步，测试会按真实注册表把每个命令经 IPC 调一遍。
-- **视口（缩放 / 平移）是前端状态**，随手势事件带给 Rust。
+- **视口（缩放 / 平移）是前端状态**，随手势事件带给 Rust。原点、可平移范围与以指针为锚的缩放都在 `src/editor/layout.ts`（`pagePlacement` / `zoomedPan`）：页面在视口里居中，页外四周各留 `PAN_OVERSCROLL` 可滚；滚轮平移、Ctrl / Cmd + 滚轮在指针处缩放、空格或中键拖拽、滚动条拖动都只改同一份 `pan`。
+- **直角折线绕开途中的图形**（`routing::route_around_boxes`，只在没有用户拐点时启用）：两端所在元素的外接框照绕（出线方向与另一端相反时不再穿过自己的图形）；途中的障碍取其他图形 / 文字的呈现外接框，其中包含任一端点的框算背景（图形放在容器 / 大底板上）、不绕。只在两端包围盒周围 `CORRIDOR_REACH` 内取至多 `MAX_OBSTACLES` 个障碍，在「出线点 + 障碍各边」的稀疏网格上按「长度 + 拐弯代价」找路，找不到退回普通肘形折线。
+- **页面可以随内容长大**：页面的「自动扩展」开关（`Page.auto_expand`，落库）打开时，经 `commit_change` 的修改应用完就按内容外扩页面（四周留 `CONTENT_MARGIN`），折成一步整页变更与这次修改同入撤销栈；「适应到绘图」（`PageAction::FitToDrawing`）把页面缩到内容外接框。内容范围由 `ops::content_bounds` 算，随场景的 `content_bounds` 下发。
+- **幻灯片演示不动文档**：`pages_render` 让 Rust 只读地渲染任意一页（`PagePreview`），演示与自定义放映只拿它来画，不切页、不进历史。
 - **手势协议**：`gesture_begin / update / end` 三段式；非手势的修改一律经 `commands::commit_change`（撤销 / 重做、页面操作同样先调 `abandon_gesture`）——它会先放弃悬着的手势，迟到的收尾就不会拿旧快照盖掉其间的修改。不要绕开它直接改页面。
 - **画布指针事件的两条经验**：按下时视口捕获了指针，随后的 click / dblclick 目标是视口本身，识别元素要靠按下时的目标；拾取与开手势要等引擎往返，松开可能先到，开完手势必须立刻收尾（`CanvasStage` 的 `beginAfterPick`）。画布交互改动后要起联调桥在真实浏览器里冒烟，jsdom 测不出这两类问题。
 - **前端模块依赖走白名单**：`architecture-policy.json` 规定每个顶层模块能 import 谁（`pnpm architecture:check`，零基线）。`components` 是通用基座、不依赖业务模块；业务模块只向下依赖 `components` / `i18n` / `lib`。功能区与面板要驱动编辑器时，经 `lib/editorActions.ts` 的上下文拿动作（编辑器视图在顶层 Provide），不 import `editor`。新增顶层模块先在策略里声明，`editor` 需要组合 `ribbon` / `library` / `panels` 时才放开对应依赖。
 - Node 脚本（`scripts/`）是开发工具链，不算引擎逻辑。
+- **形状只有一个来源**：内置符号全在 `engine/shapes/`——`mod.rs` 的 `symbol_table!` 登记分类、默认尺寸、轮廓路径、细节线与文字区；轮廓一律是 SVG 路径（`path.rs` 负责解析 / 展平 / 镜像 / 缩放），命中判定、周界、连接点都从它推导。新增形状：先加表项，再 `pnpm i18n:sync` 补三语的 `shape.<id>`。外部符号包（`engine/stencil.rs`）是 drawio 符号库的转换产物：路径写在单位框里，装载时校验、按尺寸展开。两者的几何入口是同一个 `Geometry`（内置 `ShapeKind` 或符号包符号）：轮廓、细节线、文字区、命中、连接点一律经它取，不要按 `ShapeKind` 另开分支。
+- **符号包在运行时装载**：启动时把符号包目录里的 `*.json` 登进进程级的 `StencilLibrary`（桌面端读应用数据目录下的 `stencils/`，联调桥用 `--stencils` 指定；坏包跳过并在日志里报出来）。符号是应用级素材、不是文档状态，文档里的图形只用 `包/符号` 引用它（`ShapeElement.stencil`）；包没装载时图形退回 `shape` 字段里的内置替身，内容不丢。符号目录在五个内置分类之后追加已装载的包：组标识 `pack/<包标识>`、组名是包名，符号标识 `包/符号`、名字取自包里（内置分类与符号的名字留空，界面按标识翻译）。插入与替换形状的入参都是 `shape` + `stencil` 两个字段（`lib/symbolNames.ts` 的 `splitSymbolId` 负责拆）。
 
 ## 目录
 
 ```
 src-tauri/src/
   engine/     纯 Rust 引擎：model（文档模型）、geom/（几何·命中·手柄·缩放）、ops + history
-              （可逆变更集与撤销栈）、text/（换行与字体度量）、ports（连接点）、routing（布线）、
-              snap（吸附）、shapes（内置形状路径）、render（渲染项与 SVG）、dto（命令契约）；
-              后续：stencil theme
+              （可逆变更集与撤销栈）、text/（换行与字体度量）、ports（连接点）、routing（布线，含绕障）、
+              snap（吸附）、shapes/（内置符号表 + 路径解析 + Geometry）、stencil（外部符号包：校验、展开、
+              进程级符号库）、theme（主题），render（渲染项与 SVG）、dto（命令契约）
   database/   本地 SQLite：mod.rs 打开连接；schema.rs 表结构与版本；dao/ 按表的读写
-  commands/   Tauri 命令（薄封装）：doc.rs（文档 / 场景 / 撤销重做 / 草稿恢复）、edit.rs（选中 / 删除 / 手势 /
-              文字插入）、arrange.rs（全选 / 排列 / 剪贴板 / 页面 / 连接线插入）、style.rs（样式 / 文字样式 /
-              文字提交）、mod.rs（命令名清单与共用辅助），现有 app_info
+  commands/   Tauri 命令（薄封装）：doc.rs（文档 / 场景 / 撤销重做 / 草稿恢复 / 页面预览）、edit.rs（选中 /
+              删除 / 手势 / 文字插入 / 胶点）、arrange.rs（全选 / 排列 / 替换形状 / 剪贴板 / 页面（自动扩展、
+              适应到绘图）/ 连接线插入）、style.rs（样式 / 文字样式（含上标下标、高光）/ 文字提交 / 格式刷）、
+              theme.rs（主题目录 / 套用 / 字体）、symbols.rs（符号目录），
+              mod.rs（命令名清单与共用辅助），现有 app_info
   ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
-  lib.rs      装配层：开库、托管引擎状态、注册命令、解析启动参数
+  lib.rs      装配层：开库、装载符号包、托管引擎状态、注册命令、解析启动参数（--webui / --stencils / --check-stencils）
   error.rs store.rs bindings_export.rs
 src/
   lib/ipc.ts            唯一的后端调用入口：桌面走 Tauri invoke，浏览器走联调桥
   lib/editorActions.ts  功能区 / 面板驱动编辑器的动作上下文（ribbon、panels 不 import editor）
-  lib/documentColors.json   界面用的文档色板（填充 / 线条 / 文字色、快速样式）；ts/tsx 里不写色值
+  lib/symbolNames.ts    符号标识 → 插入 / 替换入参；符号与分类的显示名
+  lib/documentColors.json   界面用的文档色板（填充 / 线条 / 文字色、文字高光、阴影、快速样式）；ts/tsx 里不写色值
+  lib/pageSizes.ts      页面纸型与方向
+  lib/shadowPresets.ts  阴影预设
   lib/types/bindings/   ts-rs 生成物（不要手改）
   lib/designBaseline.test.ts   设计契约回归锁
   app-shell/ 标题栏、设置对话框、版本提示
   start/      首页
-  ribbon/     功能区：自研 Tab / Group / 各档按钮 / Gallery / RibbonMenu 下拉浮层
+  ribbon/     功能区：自研 Tab / Group / 各档按钮 / Gallery / RibbonMenu 下拉浮层、符号选择器
   library/    符号库面板与库目录对话框
-  panels/     右侧图标条与样式 / 指南面板
-  editor/     编辑器视图：左栏、画布（标尺、色带、手势）、useEditorSession（会话 hook）、状态栏（页面标签）
+  panels/     右侧图标条与样式 / 页面 / 主题 / 指南面板
+  editor/     编辑器视图：左栏、画布（标尺、色带、手势、页面边距 / 分页符、滚动条与平移）、
+              useEditorSession（会话 hook）、状态栏（页面标签）、Slideshow（幻灯片演示 / 自定义放映）
   components/ui/        shadcn 风格基座组件
   components/icons/     自绘 SVG 图标与 Icon 组件
+  components/            SymbolThumb（符号缩略图）、ThemePreview、ShadowChoices
   i18n/       index.ts 初始化与语言切换；locales/{zh,en,zh-TW}.json 语言包；门禁测试
 scripts/
   verify.mjs            门禁总入口
   architecture-check.mjs + lib/architecture-rules.mjs   模块依赖门禁（策略在根目录 architecture-policy.json）
   i18n-sync.mjs + lib/i18n-logic.mjs                   语言包同步；判定规则与测试同源
+  convert-drawio-stencils.mjs + lib/stencil-pack.mjs   drawio 符号库 → 符号包（解码、取几何、单位框路径）
   ref/extract-reference.mjs                            参考提取
 根目录另有 DESIGN.md（设计契约）与 knip.json（闲置代码检查）。
 design/ref/             参考软件的截图、界面树、提取产物（仅本地，已 gitignore）
+design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore；见「符号库与 drawio 转换」）
 ```
 
 ## 参考材料
 
 `pnpm ref:extract --app "<参考软件的 .app 路径>"` 只读其安装包，把界面功能树、符号库分类与符号清单（名称、默认尺寸、连接点数）、主题色、默认设置导出到 `design/ref/extracted/`。做界面还原、定符号默认尺寸、调吸附参数时先查这里的实测值。
 
+## 符号库与 drawio 转换
+
+- 内置符号全部自绘，共 77 种、五个分类（基本形状 / 箭头 / 流程图 / 标注 / 标题栏与容器），登记在 `engine/shapes/mod.rs`；符号库面板、功能区「形状 / 替换形状」菜单、缩略图都读引擎的符号目录（`symbol_catalog` 命令）。
+- drawio 的内置符号库可以转成本产品的符号包：
+
+  ```sh
+  pnpm stencils:convert --input "<drawio 目录>/js/stencils.min.js" --out design/stencils [--only er,flowchart]
+  cargo run -p edraw-mage -- --check-stencils design/stencils/flowchart.json
+  ```
+
+  - 输入是 drawio 发布包里的 `js/stencils.min.js`：一个自解压档案（base64 → 原始 deflate → 差分编码的 XML 树），不是明文 XML；解码逻辑在 `scripts/lib/stencil-pack.mjs`。路径一律走参数，不写死。
+  - 转换只取几何：轮廓、细节线、默认尺寸、是否等比。文字、图片、颜色不取——配色由本产品的主题决定。带倾角的圆弧在转换时展平成折线，所以包里的圆弧都不带倾角，宽高分别缩放不会歪。
+  - `--check-stencils` 用引擎自己的装载器（`engine/stencil.rs`）校验格式版本、标识唯一、默认尺寸与路径合法性，并把每个符号按默认尺寸展开一遍。转换脚本改了格式就同步改装载器与 `SCHEMA_VERSION`。
+- 转换产物沿用 drawio 的许可：Apache-2.0，且不得用于 Atlassian 生态——这条说明随包写进 `source.license` / `source.notice`，分发时不要删。产物默认放 `design/stencils/`，不随仓库提交；哪些包随产品分发、面向用户的「导入符号」入口，另行决定。
+- 运行时装载已接通（见「架构边界」的「符号包在运行时装载」）：桌面端启动时读应用数据目录下的 `stencils/*.json`，目录不存在就什么都不装；联调桥 `pnpm dev:webui` 默认带 `--stencils design/stencils`。符号库面板按「加入了的分类」显示，目录里新出现的包默认加入（面板记的是「加入了的」和「见过的」两份列表，只有用户移出去的才一直藏着）。文档里引用了没装载的符号时，图形照内置替身画、内容不丢。
+
 ## 浏览器联调桥
 
-`pnpm dev:webui`（先构建前端，再以 `--webui` 启动后端）在 `http://127.0.0.1:20178` 同时提供页面与 `POST /ipc/:command`，处理函数与桌面端相同。用途是不装桌面壳的调试，以及将来的 Playwright e2e；只监听本机，不是产品功能。
+`pnpm dev:webui`（先构建前端，再以 `--webui --stencils design/stencils` 启动后端）在 `http://127.0.0.1:20178` 同时提供页面与 `POST /ipc/:command`，处理函数与桌面端相同。用途是不装桌面壳的调试，以及将来的 Playwright e2e；只监听本机，不是产品功能。
 
-- 数据库：不带 `--db` 时用内存库，每次启动都是干净现场（e2e 要的就是可重复）；要跨重启保留数据就指定库文件：`cargo run -p edraw-mage -- --webui [port] --db <path>`。
+- 数据库：不带 `--db` 时用内存库，每次启动都是干净现场（e2e 要的就是可重复）；要跨重启保留数据就指定库文件：`cargo run -p edraw-mage -- --webui [port] --stencils design/stencils --db <path>`。
+- 前端改完只要 `pnpm exec vite build`（联调桥按请求读 `dist/`，再刷新页面）；改了 Rust 才要重启联调桥。`pnpm build` 是桌面打包，不要拿它重建前端。
 - Playwright e2e 骨架已后置（后续再接），现阶段不要为它铺路；界面行为用 `vitest` + jsdom 的组件级测试覆盖。
 
 ## 开发验证规范（dev-verify，强制）
@@ -85,6 +116,8 @@ design/ref/             参考软件的截图、界面树、提取产物（仅�
 | 文案 | `pnpm i18n:sync` + `pnpm test:unit`（五道 i18n 门禁在单测里） |
 | 样式 / 令牌 | `pnpm lint` + `pnpm test:unit`（`designBaseline` 回归锁） |
 | 模块结构 / 依赖增减 | `pnpm architecture:check` + `pnpm knip` |
+| 符号包 / 转换脚本 | `pnpm exec vitest run scripts/lib/stencil-pack.test.mjs` + `cargo test --lib stencil`；转出来的包用 `--check-stencils` 过一遍；动了装载或渲染再起联调桥（带 `--stencils`）在真实浏览器里走一遍插入 / 点选 / 替换 / 撤销 |
+| 画布交互 / 视口 / 手势 | 起联调桥在真实浏览器里冒烟（jsdom 没有布局、也测不出指针捕获与「松开先到」）；符号引用这类要落库的内容，再带 `--db` 重启一次确认能恢复 |
 
 ### 阶段收尾与提交前
 
@@ -95,7 +128,7 @@ design/ref/             参考软件的截图、界面树、提取产物（仅�
 
 - 不把参考软件的符号 / 模板 / 图标 / 字体文件带进产品；`design/ref/` 仅作本地参考，不进仓库。
 - 代码、注释、文案、文档、脚本与提交说明里都不写参考软件的具体名称，统一称「参考软件」；脚本用参数接收它的安装路径，不写死在代码里。
-- 自绘符号 + 自有配色为主；可转换 drawio 开源符号库（Apache-2.0，不得用于 Atlassian 生态产品）。
+- 自绘符号 + 自有配色为主；可转换 drawio 开源符号库（Apache-2.0，不得用于 Atlassian 生态产品），做法与许可见「符号库与 drawio 转换」。
 
 ## 界面与文案
 

@@ -7,4 +7,8 @@ import type { ShapeKind } from "./ShapeKind";
 /**
  * 排列类操作（`arrange`）：对当前选择集的一次性修改，每种各落一步撤销（微调连续合并）。
  */
-export type ArrangeAction = { "kind": "nudge", dx: number, dy: number, } | { "kind": "reorder", order: Reorder, } | { "kind": "flip", horizontal: boolean, } | { "kind": "rotate", degrees: number, } | { "kind": "lock" } | { "kind": "unlock" } | { "kind": "group" } | { "kind": "ungroup" } | { "kind": "align", alignment: Alignment, } | { "kind": "distribute", axis: DistributeAxis, } | { "kind": "replace_shape", shape: ShapeKind, } | { "kind": "set_size", width: number, height: number, };
+export type ArrangeAction = { "kind": "nudge", dx: number, dy: number, } | { "kind": "reorder", order: Reorder, } | { "kind": "flip", horizontal: boolean, } | { "kind": "rotate", degrees: number, } | { "kind": "lock" } | { "kind": "unlock" } | { "kind": "group" } | { "kind": "ungroup" } | { "kind": "align", alignment: Alignment, } | { "kind": "distribute", axis: DistributeAxis, } | { "kind": "replace_shape", shape: ShapeKind, 
+/**
+ * 换成符号包里的符号时给 `包/符号`；内置形状为 `None`。
+ */
+stencil: string | null, } | { "kind": "set_size", width: number, height: number, };

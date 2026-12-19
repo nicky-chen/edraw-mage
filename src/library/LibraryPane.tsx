@@ -5,6 +5,7 @@ import { Icon } from "@/components/icons/Icon";
 import { SymbolThumb } from "@/components/SymbolThumb";
 import { Button } from "@/components/ui/button";
 import { useEditorActions } from "@/lib/editorActions";
+import { categoryName, symbolName } from "@/lib/symbolNames";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 
 /** 「我的库」分区的标识（不是符号分类）。 */
@@ -48,7 +49,7 @@ function SymbolGrid({
   return (
     <div className="grid grid-cols-4 gap-0.5 px-0.5 pb-2">
       {symbols.map((symbol) => {
-        const label = t(`shape.${symbol.id}`);
+        const label = symbolName(t, symbol);
         return (
           <button
             key={symbol.id}
@@ -86,10 +87,9 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
         .filter((group) => libraryCategories.includes(group.category))
         .map((group) => ({
           category: group.category,
+          name: group.name,
           symbols: searching
-            ? group.symbols.filter((symbol) =>
-                t(`shape.${symbol.id}`).toLowerCase().includes(needle),
-              )
+            ? group.symbols.filter((symbol) => symbolName(t, symbol).toLowerCase().includes(needle))
             : group.symbols,
         }))
         .filter((group) => group.symbols.length > 0),
@@ -171,7 +171,7 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
         {groups.map((group) => (
           <Section
             key={group.category}
-            title={t(`library.cat.${group.category}`)}
+            title={categoryName(t, group)}
             open={!collapsed.includes(group.category)}
             onToggle={() => toggle(group.category)}
           >

@@ -218,7 +218,11 @@
       "dashDashed": "Dashed",
       "dashDotted": "Dotted",
       "dashDashDot": "Dash Dot",
-      "customSize": "Custom size"
+      "customSize": "Custom size",
+      "noHighlight": "No Highlight",
+      "highlightColor": "Highlight Color",
+      "orientationLandscape": "Landscape",
+      "orientationPortrait": "Portrait"
     }
   },
   "rail": {
@@ -349,7 +353,11 @@
     "pageCustom": "Custom size",
     "background": "Background",
     "backgroundNone": "No background",
-    "themeHint": "Click to apply the theme to the current page: shapes, lines, text and connectors are recolored, while layout and content stay unchanged."
+    "themeHint": "Click to apply the theme to the current page: shapes, lines, text and connectors are recolored, while layout and content stay unchanged.",
+    "superscript": "Superscript",
+    "subscript": "Subscript",
+    "highlight": "Text Highlight",
+    "noHighlight": "Remove Highlight"
   },
   "status": {
     "pages": "Pages",
@@ -420,7 +428,21 @@
     "languageEn": "English"
   },
   "editor": {
-    "textEditor": "Text editing"
+    "textEditor": "Text editing",
+    "scrollVertical": "Vertical scrollbar",
+    "scrollHorizontal": "Horizontal scrollbar",
+    "slideshow": {
+      "title": "Slideshow",
+      "prev": "Previous",
+      "next": "Next",
+      "exit": "Exit slideshow",
+      "loading": "Preparing the slideshow…",
+      "empty": "No pages to present",
+      "customTitle": "Custom slideshow",
+      "customHint": "Pick the pages to present; they play in page order.",
+      "start": "Start",
+      "cancel": "Cancel"
+    }
   },
   "shadow": {
     "none": "No shadow",

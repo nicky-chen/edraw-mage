@@ -15,8 +15,9 @@ use crate::commands::{
     scene_snapshot,
 };
 use crate::engine::dto::{
-    DeleteRequest, GestureBeginRequest, GestureKind, GesturePoint, InsertShapeRequest,
-    MarqueeRequest, PickRequest, SceneDto, SceneRequest, SelectionSetRequest, TextInsertRequest,
+    DeleteRequest, ElementIdRequest, GestureBeginRequest, GestureKind, GesturePoint,
+    InsertShapeRequest, MarqueeRequest, PickRequest, SceneDto, SceneRequest, SelectionSetRequest,
+    TextInsertRequest,
 };
 use crate::engine::geom::handles::selection_geometry;
 use crate::engine::geom::hit::{
@@ -34,7 +35,7 @@ use crate::engine::ops;
 use crate::engine::ports;
 use crate::engine::render;
 use crate::engine::routing;
-use crate::engine::shapes::DEFAULT_CORNER_RADIUS;
+use crate::engine::shapes::{Geometry, DEFAULT_CORNER_RADIUS};
 use crate::engine::snap;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, Gesture, SharedState};
@@ -77,13 +78,29 @@ pub fn handle_element_insert(
             CASCADE_RINGS,
             req.within,
         );
-        let element = Element::Shape(ShapeElement::new(
-            req.x + offset.x,
-            req.y + offset.y,
-            req.width,
-            req.height,
-            req.shape,
-        ));
+        // 符号包里的符号：先确认装载着，再按符号自己的声明建图形
+        let shape = match &req.stencil {
+            Some(key) => {
+                let stencil = crate::engine::stencil::lookup(key)
+                    .ok_or_else(|| AppError::NotFound(format!("符号 {key} 没有装载")))?;
+                ShapeElement::from_stencil(
+                    req.x + offset.x,
+                    req.y + offset.y,
+                    req.width,
+                    req.height,
+                    key,
+                    stencil.filled,
+                )
+            }
+            None => ShapeElement::new(
+                req.x + offset.x,
+                req.y + offset.y,
+                req.width,
+                req.height,
+                req.shape,
+            ),
+        };
+        let element = Element::Shape(shape);
         let id = element.base().id.clone();
         let change = ops::insert_elements(active_page(editor)?, &[element]);
         commit_change(editor, change, None)?;
@@ -587,8 +604,8 @@ pub(crate) fn connection_target(
     };
     let base = element.base();
     let shape = match element {
-        Element::Shape(shape) => shape.shape,
-        _ => ShapeKind::Rectangle,
+        Element::Shape(shape) => Geometry::of(shape),
+        _ => Geometry::Builtin(ShapeKind::Rectangle),
     };
     let glue = ports::glue_points(base, shape);
     let tolerance = CONNECT_SNAP_SCREEN / zoom.max(f64::MIN_POSITIVE);
@@ -788,7 +805,7 @@ pub(crate) fn hit_element(page: &Page, element: &Element, point: Point, zoom: f6
                 && matches!(shape.style.fill.kind, FillKind::Solid);
             hit_shape(
                 base,
-                shape.shape,
+                Geometry::of(shape),
                 DEFAULT_CORNER_RADIUS,
                 point,
                 filled,
@@ -835,6 +852,35 @@ pub fn selection_set(
 ) -> AppResult<SceneDto> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     handle_selection_set(&mut guard, req)
+}
+
+/// 某个元素的胶点（文档坐标）：形状四边中点 / 文本框四边中点；连接线没有胶点。
+/// 元素不在当前页时报 `not_found`。
+pub fn handle_glue_points(state: &mut EngineState, req: ElementIdRequest) -> AppResult<Vec<Point>> {
+    let editor = state
+        .editor
+        .as_ref()
+        .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
+    let page = active_page(editor)?;
+    let element = page
+        .elements
+        .iter()
+        .find(|element| element.base().id == req.id)
+        .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.id)))?;
+    Ok(match element {
+        Element::Shape(shape) => ports::glue_points(element.base(), Geometry::of(shape)),
+        Element::Text(_) => ports::glue_points(element.base(), ShapeKind::Rectangle),
+        Element::Connector(_) => Vec::new(),
+    })
+}
+
+#[tauri::command]
+pub fn glue_points_get(
+    state: State<'_, SharedState>,
+    req: ElementIdRequest,
+) -> AppResult<Vec<Point>> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_glue_points(&mut guard, req)
 }
 
 #[tauri::command]
@@ -910,6 +956,7 @@ mod tests {
                 width: 100.0,
                 height: 50.0,
                 zoom: 1.0,
+                stencil: None,
                 within: None,
             },
         )
@@ -969,6 +1016,7 @@ mod tests {
                     width: 100.0,
                     height: 50.0,
                     zoom: 1.0,
+                    stencil: None,
                     within: None,
                 },
             )
@@ -1013,6 +1061,7 @@ mod tests {
                     width: 100.0,
                     height: 50.0,
                     zoom: 1.0,
+                    stencil: None,
                     within: Some(view),
                 },
             )
@@ -1151,6 +1200,7 @@ mod tests {
                     width: 100.0,
                     height: 100.0,
                     zoom: 1.0,
+                    stencil: None,
                     within: None,
                 },
             )
@@ -1258,6 +1308,7 @@ mod tests {
                     width: 100.0,
                     height: 50.0,
                     zoom: 1.0,
+                    stencil: None,
                     within: None,
                 },
             )

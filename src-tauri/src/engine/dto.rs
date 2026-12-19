@@ -7,8 +7,8 @@ use ts_rs::TS;
 use super::geom::handles::{Handle, SelectionGeometry};
 use super::geom::{Bounds, Point};
 use super::model::{
-    Arrowhead, ConnectorKind, DashStyle, Endpoint, Fill, ListStyle, Shadow, ShapeKind, TextAlign,
-    TextStyle, VAlign,
+    Arrowhead, ConnectorKind, DashStyle, Endpoint, Fill, ListStyle, Script, Shadow, ShapeKind,
+    TextAlign, TextStyle, VAlign,
 };
 use super::ops::{Alignment, DistributeAxis, Reorder};
 use super::render::RenderItem;
@@ -45,6 +45,8 @@ pub struct PageSummary {
     pub height: f64,
     /// 背景色（十六进制）；`None` 是纸面白。
     pub background: Option<String>,
+    /// 自动扩展：内容伸出页面时把页面撑大。
+    pub auto_expand: bool,
 }
 
 /// 场景快照 = 命令的统一返回值：每个编辑命令都返回它，前端照着画即可。
@@ -69,6 +71,9 @@ pub struct SceneDto {
     pub waypoints: Vec<Point>,
     /// 新文字的默认样式：选中元素还没有文字时，功能区的字体 / 字号按它显示。
     pub text_defaults: TextStyle,
+    /// 页面上全部内容的呈现外接框（文档坐标）；空页为 `None`。视图选项卡的「分页符」按它画。
+    #[serde(default)]
+    pub content_bounds: Option<Bounds>,
 }
 
 /// 选择集的可视化：几何给前端画虚线框与手柄，`ids` 标明作用对象。
@@ -97,6 +102,9 @@ pub struct InsertShapeRequest {
     /// 新图形一定出现在用户看得见的地方；不给就不受限制。
     #[serde(default)]
     pub within: Option<Bounds>,
+    /// 插入符号包里的符号时给 `包/符号`；内置形状为 `None`。
+    #[serde(default)]
+    pub stencil: Option<String>,
 }
 
 /// 指针拾取入参：命中最上层元素；`additive` = Shift 加选（再点一次取消）。
@@ -215,7 +223,7 @@ pub struct TextInsertRequest {
 }
 
 /// 排列类操作（`arrange`）：对当前选择集的一次性修改，每种各落一步撤销（微调连续合并）。
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/ArrangeAction.ts")]
 pub enum ArrangeAction {
@@ -251,6 +259,9 @@ pub enum ArrangeAction {
     /// 替换形状：选中的形状换成给定的形状，位置与尺寸不变。
     ReplaceShape {
         shape: ShapeKind,
+        /// 换成符号包里的符号时给 `包/符号`；内置形状为 `None`。
+        #[serde(default)]
+        stencil: Option<String>,
     },
     /// 设置大小：选中的形状 / 文本设为给定宽高（pt）；旋转过的元素保持中心不动。
     SetSize {
@@ -260,7 +271,7 @@ pub enum ArrangeAction {
 }
 
 /// `arrange` 入参。
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/ArrangeRequest.ts")]
 pub struct ArrangeRequest {
     pub action: ArrangeAction,
@@ -348,6 +359,17 @@ pub struct TextStylePatch {
     pub line_height: Option<f64>,
     /// 列表样式。
     pub list: Option<ListStyle>,
+    /// 上标 / 下标。
+    pub script: Option<Script>,
+    /// 文字高光：给颜色 = 设高光，颜色为空 = 取消高光。
+    pub highlight: Option<HighlightPatch>,
+}
+
+/// 高光的改动（包一层才能区分「不改」与 `highlight: null` 的取消高光）。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/HighlightPatch.ts")]
+pub struct HighlightPatch {
+    pub color: Option<String>,
 }
 
 /// `text_style_set` 入参：对当前选择集里带文字的元素改文字样式。
@@ -396,6 +418,12 @@ pub enum PageAction {
     Background {
         color: Option<String>,
     },
+    /// 开关当前页的「自动扩展」：内容伸出页面时把页面撑大。
+    SetAutoExpand {
+        enabled: bool,
+    },
+    /// 页面适应到绘图：当前页缩放到刚好装下全部内容，内容挪到页面左上角。
+    FitToDrawing,
 }
 
 /// `theme_apply` 入参：给当前页套用内置主题。
@@ -404,6 +432,54 @@ pub enum PageAction {
 pub struct ThemeRequest {
     pub theme: String,
     pub zoom: f64,
+}
+
+/// 某一页的渲染结果（幻灯片演示 / 页面预览用）：不动文档状态、不切页，只读地渲染每一页。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/PagePreview.ts")]
+pub struct PagePreview {
+    pub index: u32,
+    pub id: String,
+    pub name: String,
+    pub width: f64,
+    pub height: f64,
+    /// 背景色（十六进制）；`None` 是纸面白。
+    pub background: Option<String>,
+    pub items: Vec<RenderItem>,
+}
+
+/// `glue_points_get` 入参：取某个元素的胶点（「极速连接」：悬浮到图形上就能直接拉线）。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ElementIdRequest.ts")]
+pub struct ElementIdRequest {
+    pub id: String,
+}
+
+/// `stencil_import` 入参：符号包文件的 JSON 文本（界面从文件选择框读进来）。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/StencilImportRequest.ts"
+)]
+pub struct StencilImportRequest {
+    pub json: String,
+}
+
+/// 导入符号包的结果。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/StencilImportReport.ts"
+)]
+pub struct StencilImportReport {
+    /// 包标识：符号目录里这一组的标识是 `pack/<id>`。
+    pub id: String,
+    /// 包名（符号库面板里分区的标题）。
+    pub name: String,
+    /// 装进去的符号数。
+    pub stencils: usize,
+    /// 有没有落盘：没配符号包目录时只在本次运行里有效，重启就没了。
+    pub persisted: bool,
 }
 
 /// `page` 入参。
