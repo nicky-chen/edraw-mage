@@ -19,13 +19,15 @@ use crate::engine::dto::{
     InsertShapeRequest, MarqueeRequest, PickRequest, SceneDto, SceneRequest, SelectionSetRequest,
     TextInsertRequest,
 };
-use crate::engine::geom::handles::selection_geometry;
+use crate::engine::geom::handles::{selection_geometry, Handle};
 use crate::engine::geom::hit::{
-    hit_polyline, hit_rect, hit_shape, pick_tolerance, selection_contains, selection_touches,
+    closest_point_on_polyline, hit_polyline, hit_rect, hit_shape, pick_tolerance,
+    selection_contains, selection_touches,
 };
-use crate::engine::geom::resize::{resize_element, resize_group};
+use crate::engine::geom::resize::{group_scale, resize_element};
 use crate::engine::geom::{
-    cascade_offset, element_bounds, rad_to_deg, union_bounds, Bounds, Point,
+    cascade_offset, element_bounds, element_center, rad_to_deg, rotate_point, union_bounds, Bounds,
+    Point,
 };
 use crate::engine::model::{
     ConnectorElement, ConnectorKind, Element, ElementBase, Endpoint, FillKind, LineStyle, Page,
@@ -35,7 +37,7 @@ use crate::engine::ops;
 use crate::engine::ports;
 use crate::engine::render;
 use crate::engine::routing;
-use crate::engine::shapes::{Geometry, DEFAULT_CORNER_RADIUS};
+use crate::engine::shapes::Geometry;
 use crate::engine::snap;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, Gesture, SharedState};
@@ -50,6 +52,10 @@ const CONNECTOR_HIT_SAMPLES: usize = 12;
 const CONNECT_SNAP_SCREEN: f64 = 10.0;
 /// 新拉的连接线短于这个长度（pt）视为误操作，抬手即丢弃。
 const MIN_CONNECTOR_LENGTH: f64 = 4.0;
+/// 拖拐点时与两端 / 别的拐点对齐的容差（屏幕像素）。
+const WAYPOINT_SNAP_SCREEN: f64 = 6.0;
+/// 拐点离去掉它之后的路线不到这么远（pt）就算「拖回了线上」，收掉它。
+const WAYPOINT_MERGE: f64 = 3.0;
 /// 级联偏移：落点与已有元素挨着时在周围找空位的网格步长（pt）、最多往外找的圈数、与已有元素留的间距。
 const CASCADE_STEP: f64 = 20.0;
 const CASCADE_RINGS: usize = 60;
@@ -161,8 +167,13 @@ pub fn handle_selection_pick(state: &mut EngineState, req: PickRequest) -> AppRe
             .map(|element| element.base().id.clone());
         match hit_id {
             Some(id) => {
-                // 组里的成员等于整组：点一个成员就是选整组
-                let members = expand_groups(&page, std::slice::from_ref(&id));
+                // 组里的成员等于整组：点一个成员就是选整组。选区已经在这个组里面时再点一个
+                // 成员，就是进到组里只选那个成员——二次点击进组
+                let members = if selection_inside_the_group_of(&page, &editor.selection, &id) {
+                    vec![id.clone()]
+                } else {
+                    expand_groups(&page, std::slice::from_ref(&id))
+                };
                 if req.additive {
                     if editor.selection.contains(&id) {
                         editor
@@ -189,6 +200,23 @@ pub fn handle_selection_pick(state: &mut EngineState, req: PickRequest) -> AppRe
     scene_snapshot(state, req.zoom)
 }
 
+/// 选区是不是已经落在 `id` 所在的组里面：`id` 属于某个组，且当前选中的（非空）全是这个组的成员。
+fn selection_inside_the_group_of(page: &Page, selection: &[String], id: &str) -> bool {
+    let group_of = |element_id: &str| {
+        page.elements
+            .iter()
+            .find(|element| element.base().id == element_id)
+            .and_then(|element| element.base().group_id.clone())
+    };
+    let Some(group) = group_of(id) else {
+        return false;
+    };
+    !selection.is_empty()
+        && selection
+            .iter()
+            .all(|selected| group_of(selected).is_some_and(|other| other == group))
+}
+
 pub fn handle_selection_marquee(
     state: &mut EngineState,
     req: MarqueeRequest,
@@ -205,7 +233,8 @@ pub fn handle_selection_marquee(
     scene_snapshot(state, req.zoom)
 }
 
-/// 框选结果：碰到 / 包住选区的未锁定元素，再扩展成整组（按页面顺序）。
+/// 框选结果：碰到 / 包住选区的未锁定元素，再扩展成整组（按页面顺序）。把框选矩形整个
+/// 包住的元素（容器、大底板）不算——在它里面框选是在选里面的东西，不是选它自己。
 fn marquee_selection(page: &Page, rect: Bounds, contains: bool) -> Vec<String> {
     let test = if contains {
         selection_contains
@@ -216,7 +245,11 @@ fn marquee_selection(page: &Page, rect: Bounds, contains: bool) -> Vec<String> {
         .elements
         .iter()
         .filter(|element| {
-            !element.base().locked && test(&render::presented_base(page, element), rect)
+            if element.base().locked {
+                return false;
+            }
+            let base = render::presented_base(page, element);
+            test(&base, rect) && !element_bounds(&base).contains(rect)
         })
         .map(|element| element.base().id.clone())
         .collect();
@@ -258,43 +291,50 @@ pub fn handle_gesture_begin(
         let gesture = match req.kind {
             GestureKind::Move => {
                 let page = active_page(editor)?.clone();
-                let originals = movable_selected(&page, editor);
-                let bounds = union_bounds(&presented(&page, &originals));
-                match bounds {
-                    Some(bounds) if !originals.is_empty() => {
-                        begin_history_gesture(editor)?;
-                        Some(Gesture::Move {
-                            anchor: point,
-                            originals,
-                            bounds,
-                        })
-                    }
-                    _ => None,
+                let copy = req.copy.unwrap_or(false);
+                // 两头都钉在元素上的连接线不算可动：只选了它就没有手势，也不留撤销记录
+                let originals = movable_for_a_drag(&page, editor);
+                if originals.is_empty() && !copy {
+                    None
+                } else {
+                    begin_history_gesture(editor)?;
+                    // 拖动复制：选中的原地留一份副本（钉在元素上的连接线也复制，并改钉到
+                    // 副本上），之后拖的是副本
+                    let originals = if copy {
+                        duplicate_in_place(editor, &page, &movable_selected(&page, editor))?
+                    } else {
+                        originals
+                    };
+                    let bounds = union_bounds(&presented(active_page(editor)?, &originals));
+                    bounds.map(|bounds| Gesture::Move {
+                        anchor: point,
+                        originals,
+                        bounds,
+                    })
                 }
             }
             GestureKind::Resize { handle } => {
                 let page = active_page(editor)?.clone();
-                // 连接线不按手柄缩放（拖端点改长短），只取形状与文本
-                let originals: Vec<ElementBase> = movable_selected(&page, editor)
-                    .into_iter()
-                    .filter_map(|element| match element {
-                        Element::Shape(shape) => Some(shape.base),
-                        Element::Text(text) => Some(text.base),
-                        Element::Connector(_) => None,
-                    })
-                    .collect();
-                if originals.is_empty() {
+                // 选了多个时整组缩放：形状与文本改几何，连接线的自由端点与拐点跟着映射走；
+                // 只选了连接线（没有形状 / 文本）就没有可拖的缩放手柄
+                let originals = movable_selected(&page, editor);
+                let resizable = originals
+                    .iter()
+                    .any(|element| !matches!(element, Element::Connector(_)));
+                if !resizable {
                     None
                 } else {
                     // 手柄画在选区外侧：记下指针相对「手柄对应的选区角 / 边中点」的偏移，
                     // 缩放时扣掉——按住手柄不动就不会把角贴到指针而改动尺寸
-                    let grab_offset = selection_geometry(&selected_bases(&page, editor), req.zoom)
+                    let frame = selected_bases(&page, editor);
+                    let grab_offset = selection_geometry(&frame, req.zoom)
                         .map(|geometry| point.sub(geometry.anchor_of(handle)))
                         .unwrap_or(Point::ZERO);
                     begin_history_gesture(editor)?;
                     Some(Gesture::Resize {
                         handle,
                         originals,
+                        frame,
                         grab_offset,
                     })
                 }
@@ -370,25 +410,39 @@ pub fn handle_gesture_begin(
                 if element.base.locked {
                     return Err(AppError::InvalidInput("连接线已锁定".to_string()));
                 }
-                let index = match index {
+                let (index, fresh, grab_offset) = match index {
                     Some(index) => {
                         let index = index as usize;
-                        if index >= element.waypoints.len() {
+                        let Some(waypoint) = element.waypoints.get(index) else {
                             return Err(AppError::NotFound(format!("拐点 {index} 不存在")));
-                        }
-                        index
+                        };
+                        (index, false, point.sub(*waypoint))
                     }
-                    None => waypoint_insert_position(&page, &element, point),
+                    None => {
+                        // 按在线段上：新拐点落在按下点到路线的最近点上（拾取容差内按下难免偏离
+                        // 线条，照按下点插会让路线凭空多一个小折角），落在已有拐点之间时插在它们中间
+                        let flat = routing::flatten(
+                            &render::route_of(&page, &element),
+                            CONNECTOR_HIT_SAMPLES,
+                        );
+                        let on_route = closest_point_on_polyline(point, &flat).unwrap_or(point);
+                        let index = waypoint_insert_position(&element, &flat, on_route);
+                        (index, true, point.sub(on_route))
+                    }
                 };
                 begin_history_gesture(editor)?;
-                let element = connector_of_mut(editor, &connector).expect("上面已确认存在");
-                if index >= element.waypoints.len() {
-                    element.waypoints.insert(index, point);
+                // 按在已有的拐点上：直接拽它，不再多插一个
+                if fresh {
+                    connector_of_mut(editor, &connector)
+                        .expect("上面已确认存在")
+                        .waypoints
+                        .insert(index, point.sub(grab_offset));
                 }
                 editor.selection = vec![connector.clone()];
                 Some(Gesture::Bend {
                     id: connector,
                     index,
+                    grab_offset,
                 })
             }
         };
@@ -400,7 +454,12 @@ pub fn handle_gesture_begin(
 pub fn handle_gesture_update(state: &mut EngineState, req: GesturePoint) -> AppResult<SceneDto> {
     {
         let editor = editor_of_mut(state)?;
-        apply_gesture_point(editor, Point::new(req.x, req.y), req.zoom, req.shift);
+        apply_gesture_point(
+            editor,
+            Point::new(req.x, req.y),
+            req.zoom,
+            Modifiers::of(&req),
+        );
     }
     scene_snapshot(state, req.zoom)
 }
@@ -408,7 +467,12 @@ pub fn handle_gesture_update(state: &mut EngineState, req: GesturePoint) -> AppR
 pub fn handle_gesture_end(state: &mut EngineState, req: GesturePoint) -> AppResult<SceneDto> {
     let modified = {
         let editor = editor_of_mut(state)?;
-        apply_gesture_point(editor, Point::new(req.x, req.y), req.zoom, req.shift);
+        apply_gesture_point(
+            editor,
+            Point::new(req.x, req.y),
+            req.zoom,
+            Modifiers::of(&req),
+        );
         let gesture = editor.gesture.take();
         editor.guides.clear();
         editor.snap_glue.clear();
@@ -417,6 +481,15 @@ pub fn handle_gesture_end(state: &mut EngineState, req: GesturePoint) -> AppResu
             Some(Gesture::Marquee { .. }) | None => false,
             Some(Gesture::Connect { ref id, .. }) => {
                 drop_degenerate_connector(editor, id);
+                finish_gesture(editor)
+            }
+            Some(Gesture::Endpoint { ref id, .. }) => {
+                // 把端点拖到和另一端重合（比如吸回同一个胶点）：这条线没了意义，收掉
+                drop_degenerate_connector(editor, id);
+                finish_gesture(editor)
+            }
+            Some(Gesture::Bend { ref id, index, .. }) => {
+                drop_redundant_waypoint(editor, id, index);
                 finish_gesture(editor)
             }
             Some(_) => finish_gesture(editor),
@@ -504,8 +577,9 @@ pub fn handle_undo(state: &mut EngineState, req: SceneRequest) -> AppResult<Scen
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
         let applied = editor.history.undo(&mut editor.doc)?;
+        let modified = applied.is_some();
         after_history_step(editor, applied);
-        applied.is_some()
+        modified
     };
     // 没有可撤销的那一步：文档没变，不必落库
     if modified {
@@ -519,8 +593,9 @@ pub fn handle_redo(state: &mut EngineState, req: SceneRequest) -> AppResult<Scen
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
         let applied = editor.history.redo(&mut editor.doc)?;
+        let modified = applied.is_some();
         after_history_step(editor, applied);
-        applied.is_some()
+        modified
     };
     if modified {
         commit_autosave(state)?;
@@ -530,7 +605,7 @@ pub fn handle_redo(state: &mut EngineState, req: SceneRequest) -> AppResult<Scen
 
 /// 撤销 / 重做之后：回到发生修改的那一页（页内元素的修改，或页面本身的增删），选择集换成
 /// 这次改动之后还在页上的那些元素——用户看得出这一步撤销了什么。无可撤销时只收敛现场。
-fn after_history_step(editor: &mut Editor, applied: Option<ChangeSet>) {
+fn after_history_step(editor: &mut Editor, applied: Option<ops::ChangeSet>) {
     after_structural_change(editor);
     let Some(change) = applied else {
         return;
@@ -623,6 +698,42 @@ pub(crate) fn movable_selected(page: &Page, editor: &Editor) -> Vec<Element> {
         .collect()
 }
 
+/// 两头都钉在元素上的连接线：走向由两端的元素决定，拖它没有意义。
+pub(crate) fn pinned_on_both_ends(connector: &ConnectorElement) -> bool {
+    matches!(connector.start, Endpoint::Port { .. })
+        && matches!(connector.end, Endpoint::Port { .. })
+}
+
+/// 能跟着拖动的选中元素：[`movable_selected`] 去掉两头都钉在元素上的连接线。
+fn movable_for_a_drag(page: &Page, editor: &Editor) -> Vec<Element> {
+    movable_selected(page, editor)
+        .into_iter()
+        .filter(|element| match element {
+            Element::Connector(connector) => !pinned_on_both_ends(connector),
+            _ => true,
+        })
+        .collect()
+}
+
+/// 拖动复制的起点：把 `originals` 原地复制一份放进页面、改成选中这些副本，返回副本。
+/// 要先让历史栈快照过复制前的页面，撤销一次才回到复制之前。
+fn duplicate_in_place(
+    editor: &mut Editor,
+    page: &Page,
+    originals: &[Element],
+) -> AppResult<Vec<Element>> {
+    let copies = ops::clone_elements(page, originals, 0.0, 0.0);
+    editor.selection = copies
+        .iter()
+        .map(|element| element.base().id.clone())
+        .collect();
+    active_page_mut(editor)?
+        .elements
+        .extend(copies.iter().cloned());
+    editor.dirty = true;
+    Ok(copies)
+}
+
 /// 一组元素在给定页面上的呈现几何。
 fn presented(page: &Page, elements: &[Element]) -> Vec<ElementBase> {
     elements
@@ -663,25 +774,18 @@ fn connector_of_mut<'a>(editor: &'a mut Editor, id: &str) -> Option<&'a mut Conn
     Some(connector)
 }
 
-/// 在按下处新增拐点时应插进拐点数组的位置：按它沿路线的先后，落在已有拐点之间。
-fn waypoint_insert_position(page: &Page, connector: &ConnectorElement, point: Point) -> usize {
-    let route = render::route_of(page, connector);
-    let flat = routing::flatten(&route, CONNECTOR_HIT_SAMPLES);
-    let nearest = |to: Point| {
-        flat.iter()
-            .enumerate()
-            .min_by(|(_, a), (_, b)| {
-                a.dist(to)
-                    .partial_cmp(&b.dist(to))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .map_or(0, |(index, _)| index)
+/// 在连接线上按下处新增拐点时它该排在第几位：按 `point`（已落在路线上）沿摊平路线 `flat`
+/// 的弧长位置，数出排在它前面的拐点。
+fn waypoint_insert_position(connector: &ConnectorElement, flat: &[Point], point: Point) -> usize {
+    let Some(at) = routing::polyline_arc_position(flat, point) else {
+        return 0;
     };
-    let at = nearest(point);
     connector
         .waypoints
         .iter()
-        .filter(|waypoint| nearest(**waypoint) < at)
+        .filter(|waypoint| {
+            routing::polyline_arc_position(flat, **waypoint).is_some_and(|position| position < at)
+        })
         .count()
 }
 
@@ -731,6 +835,73 @@ pub(crate) fn connection_target(
     )
 }
 
+/// 拖拐点时的吸附：和两端、别的拐点对齐（横平竖直的线才好看），容差按屏幕像素给。
+fn snap_waypoint(editor: &Editor, id: &str, index: usize, point: Point, zoom: f64) -> Point {
+    let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
+        return point;
+    };
+    let Ok(connector) = connector_element(page, id) else {
+        return point;
+    };
+    let (start, end, _, _) = render::connector_ends(&page.elements, connector);
+    let tolerance = WAYPOINT_SNAP_SCREEN / zoom.max(f64::MIN_POSITIVE);
+    let others: Vec<Point> = [start, end]
+        .into_iter()
+        .chain(
+            connector
+                .waypoints
+                .iter()
+                .enumerate()
+                .filter(|(other, _)| *other != index)
+                .map(|(_, waypoint)| *waypoint),
+        )
+        .collect();
+    let snap = |value: f64, pick: fn(Point) -> f64| {
+        others
+            .iter()
+            .map(|other| pick(*other))
+            .filter(|candidate| (candidate - value).abs() <= tolerance)
+            .min_by(|a, b| {
+                (a - value)
+                    .abs()
+                    .partial_cmp(&(b - value).abs())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    };
+    Point::new(
+        snap(point.x, |p| p.x).unwrap_or(point.x),
+        snap(point.y, |p| p.y).unwrap_or(point.y),
+    )
+}
+
+/// 拐点被拖回线上（去掉它之后路线照样从它旁边过）：把它收掉——线形没变，不多留一个手柄。
+fn drop_redundant_waypoint(editor: &mut Editor, id: &str, index: usize) -> bool {
+    let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
+        return false;
+    };
+    let Some(Element::Connector(connector)) =
+        page.elements.iter().find(|element| element.base().id == id)
+    else {
+        return false;
+    };
+    let Some(waypoint) = connector.waypoints.get(index).copied() else {
+        return false;
+    };
+    let mut without = connector.clone();
+    without.waypoints.remove(index);
+    let flat = routing::flatten(&render::route_of(page, &without), CONNECTOR_HIT_SAMPLES);
+    let on_line = crate::engine::geom::hit::distance_to_polyline(waypoint, &flat) <= WAYPOINT_MERGE;
+    if !on_line {
+        return false;
+    }
+    let Some(connector) = connector_of_mut(editor, id) else {
+        return false;
+    };
+    connector.waypoints.remove(index);
+    editor.dirty = true;
+    true
+}
+
 /// 新拉的连接线两端几乎重合（原地按抬起、或从胶点拉出去又吸回同一个胶点）：
 /// 当作误操作，直接从页面上拿掉。
 fn drop_degenerate_connector(editor: &mut Editor, id: &str) {
@@ -754,8 +925,32 @@ fn drop_degenerate_connector(editor: &mut Editor, id: &str) {
     }
 }
 
+/// 手势帧带的状态：Shift（锁轴 / 等比 / 加选 / 15° 步进）、Alt（中心缩放；临时不吸附）、
+/// 吸附开关（关着就不吸）。
+#[derive(Debug, Clone, Copy)]
+struct Modifiers {
+    shift: bool,
+    alt: bool,
+    snapping: bool,
+}
+
+impl Modifiers {
+    fn of(req: &GesturePoint) -> Self {
+        Self {
+            shift: req.shift,
+            alt: req.alt.unwrap_or(false),
+            snapping: req.snap.unwrap_or(true),
+        }
+    }
+
+    /// 这一帧做不做吸附：开关开着、也没按 Alt 才吸。
+    fn snap_allowed(&self) -> bool {
+        self.snapping && !self.alt
+    }
+}
+
 /// 按指针位置重算手势的当前帧（update / end 共用）。
-fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, shift: bool) {
+fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: Modifiers) {
     let Some(gesture) = editor.gesture.clone() else {
         return;
     };
@@ -765,10 +960,24 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, shift: bool
             originals,
             bounds,
         } => {
-            let delta = point.sub(anchor);
+            let mut delta = point.sub(anchor);
+            // Shift 锁轴：只走分量大的那个方向
+            if modifiers.shift {
+                delta = if delta.x.abs() >= delta.y.abs() {
+                    Point::new(delta.x, 0.0)
+                } else {
+                    Point::new(0.0, delta.y)
+                };
+            }
+            // 吸附关着（参考线开关关了或按着 Alt）：指针在哪元素就在哪，不出参考线
             let tolerance = SNAP_TOLERANCE_SCREEN / zoom.max(f64::MIN_POSITIVE);
             let stationary = stationary_bounds(editor, &originals);
-            let snap_result = snap::snap_move(bounds.translate(delta), &stationary, tolerance);
+            let snap_result = snap::snap_move_if(
+                Some(modifiers.snap_allowed()),
+                bounds.translate(delta),
+                &stationary,
+                tolerance,
+            );
             let final_delta = delta.add(snap_result.delta);
             for original in &originals {
                 store_element(
@@ -781,27 +990,119 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, shift: bool
         }
         Gesture::Resize {
             handle,
-            originals,
+            ref originals,
+            ref frame,
             grab_offset,
         } => {
             let corner = point.sub(grab_offset);
-            let resized = match &originals[..] {
-                [single] => {
-                    let mut updated = resize_element(single, handle, corner, shift);
-                    updated.id = single.id.clone();
-                    vec![updated]
-                }
-                many => resize_group(many, handle, corner, shift).unwrap_or_default(),
+            // 缩放吸附：只吸被拖的边 / 角，让它落到其他元素的边、中线或页面参考线上。单个元素按
+            // 它自己的矩形吸（随旋转），多个按选区框吸；吸附关着、按着 Alt 或等比缩放时不吸
+            let snap_result = {
+                let snap_basis: &[ElementBase] = match originals.as_slice() {
+                    [single] => std::slice::from_ref(single.base()),
+                    _ => frame.as_slice(),
+                };
+                let page_bounds = editor
+                    .doc
+                    .pages
+                    .get(editor.doc.active_page)
+                    .map(|page| Bounds::from_rect(0.0, 0.0, page.size.width, page.size.height));
+                let stationary = stationary_bounds(editor, originals);
+                snap::snap_resize(
+                    Some(modifiers.snap_allowed()),
+                    snap::ResizeSnapInput {
+                        originals: snap_basis,
+                        handle,
+                        pointer: corner,
+                        keep_aspect: modifiers.shift,
+                        stationary: &stationary,
+                        page: page_bounds,
+                        threshold: SNAP_TOLERANCE_SCREEN / zoom.max(f64::MIN_POSITIVE),
+                    },
+                )
             };
-            for (original, updated) in originals.iter().zip(resized) {
-                if let Some(base) = base_of_mut(editor, &original.id) {
-                    base.x = updated.x;
-                    base.y = updated.y;
-                    base.width = updated.width;
-                    base.height = updated.height;
+            let corner = corner.add(snap_result.delta);
+            match originals.as_slice() {
+                // 单个形状 / 文本：在它自己的坐标系里伸缩（旋转过的也沿自身的边）
+                [single] => {
+                    let before = single.base().clone();
+                    let corner = if modifiers.alt {
+                        centred_corner(
+                            opposite_corner(&before, handle),
+                            element_center(&before),
+                            corner,
+                        )
+                    } else {
+                        corner
+                    };
+                    let mut updated = resize_element(&before, handle, corner, modifiers.shift);
+                    if modifiers.alt {
+                        // 中心缩放：不动的点从对角换成中心
+                        let back = element_center(&before).sub(element_center(&updated));
+                        updated.x += back.x;
+                        updated.y += back.y;
+                    }
+                    if let Some(base) = base_of_mut(editor, &before.id) {
+                        *base = updated;
+                    }
+                }
+                many => {
+                    let members: Vec<ElementBase> =
+                        many.iter().map(|element| element.base().clone()).collect();
+                    let frame_bounds = union_bounds(frame);
+                    // 中心缩放：以选区框的中心为固定点，被拖的边跟住指针、对边镜像
+                    let corner = match (modifiers.alt, frame_bounds) {
+                        (true, Some(bounds)) => {
+                            let fixed = handle.opposite().anchor();
+                            centred_corner(
+                                Point::new(
+                                    bounds.min_x + fixed.x * bounds.width(),
+                                    bounds.min_y + fixed.y * bounds.height(),
+                                ),
+                                bounds.center(),
+                                corner,
+                            )
+                        }
+                        _ => corner,
+                    };
+                    let Some(mut scale) =
+                        group_scale(&members, frame, handle, corner, modifiers.shift)
+                    else {
+                        return;
+                    };
+                    if modifiers.alt {
+                        if let Some(center) = frame_bounds.map(|bounds| bounds.center()) {
+                            scale = scale.about_center(center);
+                        }
+                    }
+                    for original in many {
+                        match original {
+                            Element::Shape(_) | Element::Text(_) => {
+                                let updated = scale.apply_base(original.base());
+                                if let Some(base) = base_of_mut(editor, original.base().id.as_str())
+                                {
+                                    *base = updated;
+                                }
+                            }
+                            Element::Connector(connector) => {
+                                // 钉在元素上的端点由元素决定；自由端点与拐点跟着同一套映射走
+                                let id = connector.base.id.as_str();
+                                if let Some(target) = connector_of_mut(editor, id) {
+                                    for end in [&mut target.start, &mut target.end] {
+                                        if let Endpoint::Free { point } = end {
+                                            *point = scale.apply(*point);
+                                        }
+                                    }
+                                    for waypoint in &mut target.waypoints {
+                                        *waypoint = scale.apply(*waypoint);
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            editor.guides.clear();
+            editor.guides = snap_result.guides;
             editor.dirty = true;
         }
         Gesture::Rotate {
@@ -810,7 +1111,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, shift: bool
             start_angle,
         } => {
             let mut angle = angle_of(point, center) - start_angle;
-            if shift {
+            if modifiers.shift {
                 angle = (angle / ROTATE_STEP).round() * ROTATE_STEP;
             }
             for original in &originals {
@@ -822,7 +1123,17 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, shift: bool
         Gesture::Marquee { start, .. } => {
             let rect = Bounds::from_points([start, point]).expect("两个点总能构成包围盒");
             if let Some(page) = editor.doc.pages.get(editor.doc.active_page) {
-                let selection = marquee_selection(page, rect, false);
+                let mut selection = marquee_selection(page, rect, false);
+                // 按住 Shift 框选是加选：手势开始前选中的留着，框到的添上去
+                if modifiers.shift {
+                    if let Some((before, _)) = &editor.gesture_before {
+                        for id in before {
+                            if !selection.contains(id) {
+                                selection.push(id.clone());
+                            }
+                        }
+                    }
+                }
                 editor.selection = selection;
             }
             if let Some(Gesture::Marquee { current, .. }) = &mut editor.gesture {
@@ -851,11 +1162,16 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, shift: bool
             editor.snap_glue = glue;
             editor.dirty = true;
         }
-        Gesture::Bend { id, index } => {
+        Gesture::Bend {
+            id,
+            index,
+            grab_offset,
+        } => {
+            let snapped = snap_waypoint(editor, &id, index, point.sub(grab_offset), zoom);
             if let Some(waypoint) = connector_of_mut(editor, &id)
                 .and_then(|connector| connector.waypoints.get_mut(index))
             {
-                *waypoint = point;
+                *waypoint = snapped;
             }
             editor.dirty = true;
         }
@@ -889,6 +1205,26 @@ fn base_of_mut<'a>(editor: &'a mut Editor, id: &str) -> Option<&'a mut ElementBa
         })
 }
 
+/// 中心缩放（按住 Alt）的等效指针位置：以固定点 `fixed`（对角 / 对边）为基准，把指针离原中心
+/// `center` 的位移翻倍——被拖的边 / 角跟住指针、对边照着镜像，尺寸的变化是指针位移的两倍。
+/// `resize_element` / `group_scale` 拿它当指针去算尺寸，调用方再把结果挪回原中心。
+fn centred_corner(fixed: Point, center: Point, corner: Point) -> Point {
+    fixed.add(corner.sub(center).scale(2.0))
+}
+
+/// 手柄的对角 / 对边在文档坐标里的位置（随元素旋转）。
+fn opposite_corner(base: &ElementBase, handle: Handle) -> Point {
+    let fixed = handle.opposite().anchor();
+    rotate_point(
+        Point::new(
+            base.x + fixed.x * base.width,
+            base.y + fixed.y * base.height,
+        ),
+        element_center(base),
+        base.rotation,
+    )
+}
+
 /// 指针相对中心的角度（度；屏幕坐标顺时针为正）。
 fn angle_of(point: Point, center: Point) -> f64 {
     let vector = point.sub(center);
@@ -902,10 +1238,11 @@ pub(crate) fn hit_element(page: &Page, element: &Element, point: Point, zoom: f6
         Element::Shape(shape) => {
             let filled = shape.style.fill.color.is_some()
                 && matches!(shape.style.fill.kind, FillKind::Solid);
+            // 圆角半径以几何为准（`Geometry::corner_radius`），这个实参不再参与判定
             hit_shape(
                 base,
                 Geometry::of(shape),
-                DEFAULT_CORNER_RADIUS,
+                0.0,
                 point,
                 filled,
                 pick_tolerance(shape.style.stroke.width, zoom),
@@ -915,11 +1252,12 @@ pub(crate) fn hit_element(page: &Page, element: &Element, point: Point, zoom: f6
         Element::Connector(connector) => {
             let route = render::route_of(page, connector);
             let points = routing::flatten(&route, CONNECTOR_HIT_SAMPLES);
-            // 连接线比图形难点中：容差多给两个点
+            // 连接线比图形难点中：容差多给两个屏幕像素（随缩放换算成文档单位）
+            let screen = if zoom > 0.0 { zoom } else { 1.0 };
             hit_polyline(
                 point,
                 &points,
-                pick_tolerance(connector.style.width, zoom) + 2.0,
+                pick_tolerance(connector.style.width, zoom) + 2.0 / screen,
             )
         }
     }
@@ -1082,6 +1420,8 @@ mod tests {
             y,
             zoom: 1.0,
             shift: false,
+            alt: None,
+            snap: None,
         }
     }
 
@@ -1110,6 +1450,7 @@ mod tests {
                 x: 120.0,
                 y: 110.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("开拖");
@@ -1145,6 +1486,7 @@ mod tests {
                 x: 150.0,
                 y: 100.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("拉线");
@@ -1156,6 +1498,307 @@ mod tests {
         let editor = state.editor.as_ref().expect("编辑器");
         assert_eq!(editor.selection, vec![id.clone()], "选择集回到拉线之前");
         assert_eq!(editor.history.depth(), depth, "不入撤销栈");
+    }
+
+    /// 两个矩形（左上角在 (100,100) 与 (300,100)，各 100×50）中间一条直线连接线；返回连接线的 id。
+    fn doc_with_a_line(state: &mut EngineState) -> String {
+        handle_doc_new(state, NewDocRequest::default()).expect("新建");
+        for x in [100.0, 300.0] {
+            handle_element_insert(
+                state,
+                InsertShapeRequest {
+                    shape: crate::engine::model::ShapeKind::Rectangle,
+                    x,
+                    y: 100.0,
+                    width: 100.0,
+                    height: 50.0,
+                    zoom: 1.0,
+                    stencil: None,
+                    within: None,
+                },
+            )
+            .expect("插入");
+        }
+        crate::commands::arrange::handle_connector_insert(
+            state,
+            crate::engine::dto::ConnectorInsertRequest {
+                start: Point::new(200.0, 125.0),
+                end: Point::new(300.0, 125.0),
+                connector: crate::engine::model::ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        state.editor.as_ref().expect("编辑器").doc.pages[0].elements[2]
+            .base()
+            .id
+            .clone()
+    }
+
+    fn set_waypoints(state: &mut EngineState, id: &str, waypoints: &[(f64, f64)]) {
+        let page = &mut state.editor.as_mut().expect("编辑器").doc.pages[0];
+        let Some(Element::Connector(connector)) = page
+            .elements
+            .iter_mut()
+            .find(|element| element.base().id == id)
+        else {
+            panic!("连接线 {id}");
+        };
+        connector.waypoints = waypoints.iter().map(|(x, y)| Point::new(*x, *y)).collect();
+    }
+
+    fn waypoints_of(state: &EngineState, id: &str) -> Vec<(f64, f64)> {
+        let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
+        let Some(Element::Connector(connector)) =
+            page.elements.iter().find(|element| element.base().id == id)
+        else {
+            panic!("连接线 {id}");
+        };
+        connector.waypoints.iter().map(|p| (p.x, p.y)).collect()
+    }
+
+    fn begin(state: &mut EngineState, kind: GestureKind, x: f64, y: f64) {
+        handle_gesture_begin(
+            state,
+            GestureBeginRequest {
+                kind,
+                x,
+                y,
+                zoom: 1.0,
+                copy: None,
+            },
+        )
+        .expect("开手势");
+    }
+
+    #[test]
+    fn dragging_an_existing_waypoint_moves_it_instead_of_adding_one() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        set_waypoints(&mut state, &id, &[(250.0, 175.0)]);
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: Some(0),
+            },
+            250.0,
+            175.0,
+        );
+        // 按下那一刻线形不变：没有多出拐点
+        assert_eq!(waypoints_of(&state, &id), vec![(250.0, 175.0)]);
+        handle_gesture_update(&mut state, at(260.0, 195.0)).expect("手势帧");
+        assert_eq!(waypoints_of(&state, &id), vec![(260.0, 195.0)]);
+        handle_gesture_end(&mut state, at(260.0, 195.0)).expect("收尾");
+        assert_eq!(waypoints_of(&state, &id), vec![(260.0, 195.0)]);
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(waypoints_of(&state, &id), vec![(250.0, 175.0)]);
+    }
+
+    #[test]
+    fn pressing_a_segment_adds_a_waypoint_that_follows_the_pointer() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: None,
+            },
+            250.0,
+            125.0,
+        );
+        // 按下处在线上：拐点就写在按下处
+        assert_eq!(waypoints_of(&state, &id), vec![(250.0, 125.0)]);
+        handle_gesture_update(&mut state, at(250.0, 175.0)).expect("手势帧");
+        assert_eq!(waypoints_of(&state, &id), vec![(250.0, 175.0)]);
+        handle_gesture_end(&mut state, at(250.0, 175.0)).expect("收尾");
+        assert_eq!(waypoints_of(&state, &id), vec![(250.0, 175.0)]);
+    }
+
+    #[test]
+    fn pressing_next_to_the_line_starts_the_new_waypoint_on_the_line() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        // 线条下方 7pt 处按下（拾取容差 8 像素内、拐点吸附容差 6 像素外）：
+        // 拐点落在线上的投影点，路线没有多出折角
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: None,
+            },
+            250.0,
+            132.0,
+        );
+        assert_eq!(waypoints_of(&state, &id), vec![(250.0, 125.0)]);
+        // 拐点按指针的位移走：挪 2pt 就从投影点挪 2pt，不跳到指针上
+        handle_gesture_update(&mut state, at(252.0, 139.0)).expect("手势帧");
+        assert_eq!(waypoints_of(&state, &id), vec![(252.0, 132.0)]);
+        handle_gesture_end(&mut state, at(252.0, 139.0)).expect("收尾");
+        assert_eq!(waypoints_of(&state, &id), vec![(252.0, 132.0)]);
+    }
+
+    #[test]
+    fn a_new_waypoint_pressed_next_to_the_line_and_released_there_changes_nothing() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: None,
+            },
+            250.0,
+            131.0,
+        );
+        handle_gesture_end(&mut state, at(250.0, 131.0)).expect("没拖开");
+        assert!(
+            waypoints_of(&state, &id).is_empty(),
+            "拐点还在原线段上，收掉"
+        );
+        assert!(
+            !state.editor.as_ref().expect("编辑器").dirty,
+            "原地按下松开不算改动"
+        );
+    }
+
+    #[test]
+    fn pressing_between_two_waypoints_inserts_a_third_between_them() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        // 路线从两个矩形下方绕过去：起点 → (230,200) → (270,200) → 终点。
+        // 按在中段的前半截上（离左边那个拐点的顶点更近）：也要插在两个拐点之间
+        set_waypoints(&mut state, &id, &[(230.0, 200.0), (270.0, 200.0)]);
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: None,
+            },
+            240.0,
+            200.0,
+        );
+        assert_eq!(
+            waypoints_of(&state, &id),
+            vec![(230.0, 200.0), (240.0, 200.0), (270.0, 200.0)]
+        );
+        handle_gesture_update(&mut state, at(250.0, 230.0)).expect("手势帧");
+        assert_eq!(
+            waypoints_of(&state, &id),
+            vec![(230.0, 200.0), (250.0, 230.0), (270.0, 200.0)]
+        );
+    }
+
+    #[test]
+    fn a_waypoint_dragged_back_onto_the_line_is_removed() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        set_waypoints(&mut state, &id, &[(250.0, 175.0)]);
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: Some(0),
+            },
+            250.0,
+            175.0,
+        );
+        handle_gesture_end(&mut state, at(250.0, 126.0)).expect("拖回线上");
+        assert!(
+            waypoints_of(&state, &id).is_empty(),
+            "线形没变，不多留一个拐点"
+        );
+    }
+
+    #[test]
+    fn a_new_waypoint_left_on_the_line_is_removed_too() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: None,
+            },
+            250.0,
+            125.0,
+        );
+        handle_gesture_end(&mut state, at(252.0, 125.0)).expect("没拖开");
+        assert!(waypoints_of(&state, &id).is_empty());
+    }
+
+    #[test]
+    fn waypoints_snap_to_the_ends_with_a_screen_pixel_tolerance() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: None,
+            },
+            250.0,
+            125.0,
+        );
+        // 离起点 4pt（容差 6 屏幕像素）：吸到 x = 200
+        handle_gesture_update(&mut state, at(204.0, 170.0)).expect("手势帧");
+        assert_eq!(waypoints_of(&state, &id), vec![(200.0, 170.0)]);
+        // 放大到 200%：同样的 4pt 是 8 屏幕像素，超出容差，不再吸
+        handle_gesture_update(
+            &mut state,
+            GesturePoint {
+                x: 204.0,
+                y: 170.0,
+                zoom: 2.0,
+                ..at(0.0, 0.0)
+            },
+        )
+        .expect("手势帧");
+        assert_eq!(waypoints_of(&state, &id), vec![(204.0, 170.0)]);
+    }
+
+    #[test]
+    fn dropping_an_endpoint_onto_the_other_end_removes_the_connector() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        begin(
+            &mut state,
+            GestureKind::Endpoint {
+                connector: id.clone(),
+                start_side: false,
+            },
+            300.0,
+            125.0,
+        );
+        handle_gesture_end(&mut state, at(200.0, 125.0)).expect("落到另一端上");
+        let editor = state.editor.as_ref().expect("编辑器");
+        assert_eq!(
+            editor.doc.pages[0].elements.len(),
+            2,
+            "两头重合的连接线被收掉，两个矩形还在"
+        );
+        assert!(editor.selection.is_empty());
+    }
+
+    #[test]
+    fn an_endpoint_dropped_elsewhere_keeps_the_connector() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        begin(
+            &mut state,
+            GestureKind::Endpoint {
+                connector: id.clone(),
+                start_side: false,
+            },
+            300.0,
+            125.0,
+        );
+        // 拖到空白处：成了自由端，线还在
+        handle_gesture_end(&mut state, at(420.0, 160.0)).expect("松手");
+        let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
+        assert_eq!(page.elements.len(), 3);
+        assert!(page.elements.iter().any(|element| element.base().id == id));
     }
 
     #[test]
@@ -1188,11 +1831,19 @@ mod tests {
             },
         )
         .expect("连接线");
-        let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
-        assert_eq!(page.elements.len(), 3);
+        let first_id = state.editor.as_ref().expect("编辑器").doc.pages[0].elements[0]
+            .base()
+            .id
+            .clone();
+        assert_eq!(
+            state.editor.as_ref().expect("编辑器").doc.pages[0]
+                .elements
+                .len(),
+            3
+        );
 
         // 删第一个矩形：钉在它上面的连接线跟着删，另一个矩形留着
-        select_only(&mut state, &page.elements[0].base().id.clone());
+        select_only(&mut state, &first_id);
         handle_element_delete(&mut state, DeleteRequest { zoom: 1.0 }).expect("删除");
         let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
         assert_eq!(page.elements.len(), 1);
@@ -1207,6 +1858,52 @@ mod tests {
         };
         assert!(matches!(line.start, Endpoint::Port { .. }));
         assert!(matches!(line.end, Endpoint::Port { .. }));
+    }
+
+    #[test]
+    fn undo_restores_the_selection_and_redo_restores_it_too() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        doc_with_rect(&mut state);
+        let id = only_element(&state).base().id.clone();
+        select_only(&mut state, &id);
+        // 删除会清空选择集；撤销之后选中的是恢复出来的那个元素
+        handle_element_delete(&mut state, DeleteRequest { zoom: 1.0 }).expect("删除");
+        assert!(selection_ids(&state).is_empty());
+        let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(scene.selection.expect("选中").ids, vec![id.clone()]);
+        let scene = handle_redo(&mut state, SceneRequest { zoom: 1.0 }).expect("重做");
+        assert!(scene.selection.is_none(), "重做的是删除：没有留下来的元素");
+    }
+
+    #[test]
+    fn undo_jumps_to_the_page_where_the_change_happened() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        doc_with_rect(&mut state);
+        let id = only_element(&state).base().id.clone();
+        crate::commands::arrange::handle_page(
+            &mut state,
+            crate::engine::dto::PageRequest {
+                action: crate::engine::dto::PageAction::Add,
+                zoom: 1.0,
+            },
+        )
+        .expect("加页");
+        assert_eq!(state.editor.as_ref().expect("编辑器").doc.active_page, 1);
+        // 撤销「加页」：那一页没了，活动页收敛到剩下的页
+        let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(scene.doc.page_count, 1);
+        assert_eq!(scene.doc.active_page, 0);
+        // 再撤销「插入矩形」
+        let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert!(scene.items.is_empty());
+        let scene = handle_redo(&mut state, SceneRequest { zoom: 1.0 }).expect("重做");
+        assert_eq!(scene.selection.expect("选中").ids, vec![id]);
+        // 重做「加页」：像刚加页时一样停在加出来的那一页
+        let scene = handle_redo(&mut state, SceneRequest { zoom: 1.0 }).expect("重做");
+        assert_eq!(scene.doc.page_count, 2);
+        assert_eq!(scene.doc.active_page, 1);
     }
 
     #[test]
@@ -1496,6 +2193,7 @@ mod tests {
                 x: 150.0,
                 y: 125.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("开始");
@@ -1506,6 +2204,8 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 shift: false,
+                alt: None,
+                snap: None,
             },
         )
         .expect("移动");
@@ -1525,6 +2225,8 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 shift: false,
+                alt: None,
+                snap: None,
             },
         )
         .expect("结束");
@@ -1581,6 +2283,7 @@ mod tests {
                 x: 200.0,
                 y: 25.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("开始");
@@ -1592,6 +2295,8 @@ mod tests {
                 y: 25.0,
                 zoom: 1.0,
                 shift: false,
+                alt: None,
+                snap: None,
             },
         )
         .expect("移动");
@@ -1624,6 +2329,7 @@ mod tests {
                 x: 208.0,
                 y: 158.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("开始");
@@ -1634,6 +2340,8 @@ mod tests {
                 y: 208.0,
                 zoom: 1.0,
                 shift: false,
+                alt: None,
+                snap: None,
             },
         )
         .expect("缩放");
@@ -1644,6 +2352,8 @@ mod tests {
                 y: 208.0,
                 zoom: 1.0,
                 shift: false,
+                alt: None,
+                snap: None,
             },
         )
         .expect("结束");
@@ -1663,6 +2373,8 @@ mod tests {
             y: 158.0,
             zoom: 1.0,
             shift: false,
+            alt: None,
+            snap: None,
         };
         let scene = handle_gesture_begin(
             &mut state,
@@ -1671,6 +2383,7 @@ mod tests {
                 x: press.x,
                 y: press.y,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("开始");
@@ -1701,6 +2414,7 @@ mod tests {
                 x: 200.0,
                 y: 125.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("开始");
@@ -1711,6 +2425,8 @@ mod tests {
                 y: 175.0,
                 zoom: 1.0,
                 shift: true,
+                alt: None,
+                snap: None,
             },
         )
         .expect("旋转");
@@ -1728,6 +2444,7 @@ mod tests {
                 x: 200.0,
                 y: 125.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("开始");
@@ -1738,6 +2455,8 @@ mod tests {
                 y: 135.0,
                 zoom: 1.0,
                 shift: false,
+                alt: None,
+                snap: None,
             },
         )
         .expect("旋转");
@@ -1761,6 +2480,7 @@ mod tests {
                 x: 50.0,
                 y: 50.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("开始");
@@ -1771,6 +2491,8 @@ mod tests {
                 y: 300.0,
                 zoom: 1.0,
                 shift: false,
+                alt: None,
+                snap: None,
             },
         )
         .expect("拉框");
@@ -1787,6 +2509,8 @@ mod tests {
                 y: 300.0,
                 zoom: 1.0,
                 shift: false,
+                alt: None,
+                snap: None,
             },
         )
         .expect("结束");
@@ -1833,6 +2557,7 @@ mod tests {
                 x: 150.0,
                 y: 125.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("开始");
@@ -1843,6 +2568,8 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 shift: false,
+                alt: None,
+                snap: None,
             },
         )
         .expect("结束");
@@ -1865,6 +2592,7 @@ mod tests {
                 x: 150.0,
                 y: 125.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("开始");
@@ -1883,6 +2611,8 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 shift: false,
+                alt: None,
+                snap: None,
             },
         )
         .expect("迟到的收尾");
@@ -1903,6 +2633,7 @@ mod tests {
                 x: 150.0,
                 y: 125.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("开始");
@@ -1913,6 +2644,7 @@ mod tests {
                 x: 150.0,
                 y: 125.0,
                 zoom: 1.0,
+                copy: None,
             },
         )
         .expect("再次开始");
@@ -1933,9 +2665,628 @@ mod tests {
                 y: 999.0,
                 zoom: 1.0,
                 shift: false,
+                alt: None,
+                snap: None,
             },
         )
         .expect("忽略");
         assert!((only_element(&state).base().x - 100.0).abs() < 1e-9);
+    }
+
+    fn page(state: &EngineState) -> &Page {
+        &state.editor.as_ref().expect("编辑器").doc.pages[0]
+    }
+
+    fn page_mut(state: &mut EngineState) -> &mut Page {
+        &mut state.editor.as_mut().expect("编辑器").doc.pages[0]
+    }
+
+    /// 直接往页面上放一个矩形（不经插入命令，不会被级联偏移挪走）。
+    fn put_rect(state: &mut EngineState, x: f64, y: f64, w: f64, h: f64) -> String {
+        let element = Element::Shape(ShapeElement::new(
+            x,
+            y,
+            w,
+            h,
+            crate::engine::model::ShapeKind::Rectangle,
+        ));
+        let id = element.base().id.clone();
+        page_mut(state).elements.push(element);
+        id
+    }
+
+    /// 两端都是自由点的直线。
+    fn free_line(state: &mut EngineState, start: (f64, f64), end: (f64, f64)) -> String {
+        crate::commands::arrange::handle_connector_insert(
+            state,
+            crate::engine::dto::ConnectorInsertRequest {
+                start: Point::new(start.0, start.1),
+                end: Point::new(end.0, end.1),
+                connector: crate::engine::model::ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        page(state)
+            .elements
+            .last()
+            .expect("连接线")
+            .base()
+            .id
+            .clone()
+    }
+
+    fn geometry_of(state: &EngineState, id: &str) -> (f64, f64, f64, f64) {
+        let base = page(state)
+            .elements
+            .iter()
+            .find(|element| element.base().id == id)
+            .expect("元素")
+            .base();
+        (base.x, base.y, base.width, base.height)
+    }
+
+    fn assert_geometry(state: &EngineState, id: &str, x: f64, y: f64, w: f64, h: f64) {
+        let actual = geometry_of(state, id);
+        assert!(
+            (actual.0 - x).abs() < 1e-6
+                && (actual.1 - y).abs() < 1e-6
+                && (actual.2 - w).abs() < 1e-6
+                && (actual.3 - h).abs() < 1e-6,
+            "{actual:?} ≠ ({x}, {y}, {w}, {h})"
+        );
+    }
+
+    fn with_modifiers(
+        x: f64,
+        y: f64,
+        shift: bool,
+        alt: Option<bool>,
+        snap: Option<bool>,
+    ) -> GesturePoint {
+        GesturePoint {
+            x,
+            y,
+            zoom: 1.0,
+            shift,
+            alt,
+            snap,
+        }
+    }
+
+    /// 自由端连接线的（起点, 终点, 拐点）。
+    fn free_points_of(state: &EngineState, id: &str) -> (Point, Point, Vec<Point>) {
+        let free = |endpoint: &Endpoint| match endpoint {
+            Endpoint::Free { point } => *point,
+            other => panic!("应是自由端：{other:?}"),
+        };
+        match page(state)
+            .elements
+            .iter()
+            .find(|element| element.base().id == id)
+            .expect("元素")
+        {
+            Element::Connector(connector) => (
+                free(&connector.start),
+                free(&connector.end),
+                connector.waypoints.clone(),
+            ),
+            other => panic!("应是连接线：{other:?}"),
+        }
+    }
+
+    fn sorted_selection(state: &EngineState) -> Vec<String> {
+        let mut ids = selection_ids(state);
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn resizing_a_shape_with_a_connector_selected_does_not_jump_at_the_first_frame() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let shape = put_rect(&mut state, 100.0, 100.0, 100.0, 50.0);
+        let line = free_line(&mut state, (100.0, 200.0), (200.0, 200.0));
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![shape.clone(), line.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("选中");
+        // 选区框是 (100,100)..(200,201)：按在它的东南手柄上，还没拖
+        begin(
+            &mut state,
+            GestureKind::Resize { handle: Handle::Se },
+            200.0,
+            201.0,
+        );
+        handle_gesture_update(&mut state, at(200.0, 201.0)).expect("手势帧");
+        assert_geometry(&state, &shape, 100.0, 100.0, 100.0, 50.0);
+    }
+
+    #[test]
+    fn resizing_a_selection_takes_free_endpoints_and_waypoints_along() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let shape = put_rect(&mut state, 100.0, 100.0, 100.0, 50.0);
+        let line = free_line(&mut state, (100.0, 200.0), (200.0, 200.0));
+        set_waypoints(&mut state, &line, &[(150.0, 240.0)]);
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![shape.clone(), line.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("选中");
+        // 选区框是 (100,100)..(200,240)：东南角拖到 (300,380)，整组放大一倍
+        begin(
+            &mut state,
+            GestureKind::Resize { handle: Handle::Se },
+            200.0,
+            240.0,
+        );
+        handle_gesture_end(&mut state, at(300.0, 380.0)).expect("收尾");
+        assert_geometry(&state, &shape, 100.0, 100.0, 200.0, 100.0);
+        let (start, end, waypoints) = free_points_of(&state, &line);
+        assert_eq!((start.x, start.y), (100.0, 300.0));
+        assert_eq!((end.x, end.y), (300.0, 300.0));
+        assert_eq!(waypoints, vec![Point::new(200.0, 380.0)]);
+    }
+
+    #[test]
+    fn a_rotated_shape_in_a_multi_selection_makes_the_resize_uniform() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let tilted = put_rect(&mut state, 100.0, 100.0, 100.0, 50.0);
+        let plain = put_rect(&mut state, 300.0, 100.0, 100.0, 100.0);
+        if let Some(Element::Shape(shape)) = page_mut(&mut state)
+            .elements
+            .iter_mut()
+            .find(|element| element.base().id == tilted)
+        {
+            shape.base.rotation = 45.0;
+        }
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![tilted.clone(), plain.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("选中");
+        // 选区框 x∈[96.97,400]、y∈[71.97,200]：东南角拖到一个「横 ×2、纵 ×1」的位置。
+        // 有旋转过的元素就整组等比：正方形缩放后还是正方形，长条的宽高比也不变
+        let left = 150.0 - 75.0 * std::f64::consts::SQRT_2 / 2.0;
+        begin(
+            &mut state,
+            GestureKind::Resize { handle: Handle::Se },
+            400.0,
+            200.0,
+        );
+        handle_gesture_end(&mut state, at(800.0 - left, 200.0)).expect("收尾");
+        let (_, _, w, h) = geometry_of(&state, &plain);
+        assert!((w - h).abs() < 1e-6, "正方形被拉成了 {w}×{h}");
+        let (_, _, w, h) = geometry_of(&state, &tilted);
+        assert!((w / h - 2.0).abs() < 1e-6, "长条的宽高比变了：{w}×{h}");
+        let rotation = page(&state)
+            .elements
+            .iter()
+            .find(|element| element.base().id == tilted)
+            .expect("元素")
+            .base()
+            .rotation;
+        assert!((rotation - 45.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn alt_resizes_from_the_center_instead_of_the_opposite_corner() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        let id = only_element(&state).base().id.clone();
+        select_only(&mut state, &id);
+        begin(
+            &mut state,
+            GestureKind::Resize { handle: Handle::Se },
+            200.0,
+            150.0,
+        );
+        // 东南角拖到 (250,175)：按住 Alt，中心 (150,125) 不动，被拖的角跟住指针、对角镜像
+        // （角挪了 (50,25)，两对边各挪这么多：宽 100 → 200、高 50 → 100）
+        handle_gesture_update(
+            &mut state,
+            with_modifiers(250.0, 175.0, false, Some(true), None),
+        )
+        .expect("手势帧");
+        assert_geometry(&state, &id, 50.0, 75.0, 200.0, 100.0);
+        // 松开 Alt：回到对角固定
+        handle_gesture_update(&mut state, with_modifiers(250.0, 175.0, false, None, None))
+            .expect("手势帧");
+        assert_geometry(&state, &id, 100.0, 100.0, 150.0, 75.0);
+    }
+
+    #[test]
+    fn alt_resizing_a_side_handle_keeps_the_edge_under_the_pointer() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        let id = only_element(&state).base().id.clone();
+        select_only(&mut state, &id);
+        // 右边的手柄在 (200,125)：向右拖 30，按住 Alt——右边到 230、左边镜像到 70
+        begin(
+            &mut state,
+            GestureKind::Resize { handle: Handle::E },
+            200.0,
+            125.0,
+        );
+        handle_gesture_update(
+            &mut state,
+            with_modifiers(230.0, 125.0, false, Some(true), None),
+        )
+        .expect("手势帧");
+        assert_geometry(&state, &id, 70.0, 100.0, 160.0, 50.0);
+    }
+
+    #[test]
+    fn alt_resizing_a_rotated_shape_grows_symmetrically() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        let id = only_element(&state).base().id.clone();
+        // 矩形 (100,100,100,50) 绕中心转 90°：屏幕上占 (125,75,50,100)
+        match &mut page_mut(&mut state).elements[0] {
+            Element::Shape(shape) => shape.base.rotation = 90.0,
+            _ => unreachable!("doc_with_rect 放的是矩形"),
+        }
+        select_only(&mut state, &id);
+        // 它自己的「右边」手柄转到了屏幕下方 (150,175)：按住 Alt 向下拖 20
+        begin(
+            &mut state,
+            GestureKind::Resize { handle: Handle::E },
+            150.0,
+            175.0,
+        );
+        handle_gesture_update(
+            &mut state,
+            with_modifiers(150.0, 195.0, false, Some(true), None),
+        )
+        .expect("手势帧");
+        // 自身宽度 100 → 140（上下各长 20），高度与中心不变
+        assert_geometry(&state, &id, 80.0, 100.0, 140.0, 50.0);
+    }
+
+    #[test]
+    fn shift_locks_a_move_to_the_dominant_axis() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        let id = only_element(&state).base().id.clone();
+        select_only(&mut state, &id);
+        begin(&mut state, GestureKind::Move, 120.0, 110.0);
+        // 位移 (50,30)：横着走
+        handle_gesture_update(&mut state, with_modifiers(170.0, 140.0, true, None, None))
+            .expect("手势帧");
+        assert_geometry(&state, &id, 150.0, 100.0, 100.0, 50.0);
+        // 位移 (30,50)：竖着走
+        handle_gesture_update(&mut state, with_modifiers(130.0, 160.0, true, None, None))
+            .expect("手势帧");
+        assert_geometry(&state, &id, 100.0, 150.0, 100.0, 50.0);
+        // 不按 Shift：自由拖
+        handle_gesture_update(&mut state, with_modifiers(170.0, 140.0, false, None, None))
+            .expect("手势帧");
+        assert_geometry(&state, &id, 150.0, 130.0, 100.0, 50.0);
+    }
+
+    #[test]
+    fn snapping_is_skipped_when_switched_off_or_alt_is_held() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        // 静止矩形 (0,0,100,50)；拖动的矩形 (150,0,100,50)
+        put_rect(&mut state, 0.0, 0.0, 100.0, 50.0);
+        let moving = put_rect(&mut state, 150.0, 0.0, 100.0, 50.0);
+        select_only(&mut state, &moving);
+        begin(&mut state, GestureKind::Move, 200.0, 25.0);
+        // 拖到 x = 106（差 6 < 容差 8）：默认吸附——中心线对到静止矩形的右边，矩形落在 x = 50
+        handle_gesture_update(&mut state, at(106.0, 25.0)).expect("手势帧");
+        assert_geometry(&state, &moving, 50.0, 0.0, 100.0, 50.0);
+        // 按住 Alt：临时不吸——矩形停在指针带到的位置（150 − 94 = 56）
+        handle_gesture_update(
+            &mut state,
+            with_modifiers(106.0, 25.0, false, Some(true), None),
+        )
+        .expect("手势帧");
+        assert_geometry(&state, &moving, 56.0, 0.0, 100.0, 50.0);
+        assert!(
+            state.editor.as_ref().expect("编辑器").guides.is_empty(),
+            "不吸附时也不出参考线"
+        );
+        // 吸附开关关着
+        handle_gesture_update(
+            &mut state,
+            with_modifiers(106.0, 25.0, false, None, Some(false)),
+        )
+        .expect("手势帧");
+        assert_geometry(&state, &moving, 56.0, 0.0, 100.0, 50.0);
+        // 开关开着
+        handle_gesture_update(
+            &mut state,
+            with_modifiers(106.0, 25.0, false, None, Some(true)),
+        )
+        .expect("手势帧");
+        assert_geometry(&state, &moving, 50.0, 0.0, 100.0, 50.0);
+    }
+
+    #[test]
+    fn shift_marquee_adds_to_the_selection_instead_of_replacing_it() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let first = put_rect(&mut state, 0.0, 0.0, 100.0, 50.0);
+        let second = put_rect(&mut state, 300.0, 0.0, 100.0, 50.0);
+        put_rect(&mut state, 600.0, 0.0, 100.0, 50.0);
+        select_only(&mut state, &first);
+        // 按住 Shift 框住第二个：原来选中的第一个留着
+        begin(&mut state, GestureKind::Marquee, 280.0, -20.0);
+        handle_gesture_update(&mut state, with_modifiers(420.0, 70.0, true, None, None))
+            .expect("手势帧");
+        let mut expected = vec![first.clone(), second.clone()];
+        expected.sort();
+        assert_eq!(sorted_selection(&state), expected);
+        // 不按 Shift：换成框到的
+        begin(&mut state, GestureKind::Marquee, 280.0, -20.0);
+        handle_gesture_update(&mut state, at(420.0, 70.0)).expect("手势帧");
+        assert_eq!(sorted_selection(&state), vec![second]);
+    }
+
+    #[test]
+    fn a_marquee_inside_a_container_selects_its_contents_not_the_container() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let container = put_rect(&mut state, 0.0, 0.0, 800.0, 600.0);
+        let inner = put_rect(&mut state, 100.0, 100.0, 50.0, 50.0);
+        let marquee = |state: &mut EngineState, x: f64, y: f64, w: f64, h: f64| {
+            handle_selection_marquee(
+                state,
+                MarqueeRequest {
+                    x,
+                    y,
+                    width: w,
+                    height: h,
+                    contains: false,
+                    zoom: 1.0,
+                },
+            )
+            .expect("框选");
+            sorted_selection(state)
+        };
+        // 在容器里面框：只选到里面的小矩形，容器自己不算
+        assert_eq!(
+            marquee(&mut state, 90.0, 90.0, 70.0, 70.0),
+            vec![inner.clone()]
+        );
+        // 框比容器还大：容器也选上
+        assert_eq!(marquee(&mut state, -10.0, -10.0, 820.0, 620.0), {
+            let mut both = vec![container, inner];
+            both.sort();
+            both
+        });
+    }
+
+    #[test]
+    fn connector_hit_tolerance_stays_constant_on_screen() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let line = free_line(&mut state, (100.0, 100.0), (300.0, 100.0));
+        let page = page(&state).clone();
+        let connector = page
+            .elements
+            .iter()
+            .find(|element| element.base().id == line)
+            .expect("连接线");
+        let near = Point::new(200.0, 103.0);
+        // 线下方 3pt：100% 时在容差内
+        assert!(hit_element(&page, connector, near, 1.0));
+        // 放大到 400%：同样的 3pt 是 12 屏幕像素，超出容差
+        assert!(!hit_element(&page, connector, near, 4.0));
+    }
+
+    #[test]
+    fn a_connector_pinned_on_both_ends_is_not_draggable() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        select_only(&mut state, &id);
+        let depth = state.editor.as_ref().expect("编辑器").history.depth();
+        begin(&mut state, GestureKind::Move, 250.0, 125.0);
+        assert!(
+            state.editor.as_ref().expect("编辑器").gesture.is_none(),
+            "两头都钉住的连接线不开拖动手势"
+        );
+        handle_gesture_end(&mut state, at(260.0, 135.0)).expect("收尾");
+        assert_eq!(
+            state.editor.as_ref().expect("编辑器").history.depth(),
+            depth
+        );
+    }
+
+    #[test]
+    fn dragging_with_copy_leaves_the_original_and_moves_the_duplicate() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        let id = only_element(&state).base().id.clone();
+        select_only(&mut state, &id);
+        handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Move,
+                x: 120.0,
+                y: 110.0,
+                zoom: 1.0,
+                copy: Some(true),
+            },
+        )
+        .expect("拖出副本");
+        handle_gesture_end(&mut state, at(170.0, 150.0)).expect("收尾");
+        // 原件留在原地，副本被拖走并成为选中项
+        assert_eq!(page(&state).elements.len(), 2);
+        assert_geometry(&state, &id, 100.0, 100.0, 100.0, 50.0);
+        let copy_id = page(&state).elements[1].base().id.clone();
+        assert_ne!(copy_id, id);
+        assert_geometry(&state, &copy_id, 150.0, 140.0, 100.0, 50.0);
+        assert_eq!(sorted_selection(&state), vec![copy_id.clone()]);
+        // 撤销一次：副本消失，选择集里不留已经不存在的元素
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(page(&state).elements.len(), 1);
+        assert!(!selection_ids(&state).contains(&copy_id));
+    }
+
+    #[test]
+    fn copying_a_selection_reconnects_its_connectors_to_the_copies() {
+        let mut state = EngineState::in_memory();
+        let line = doc_with_a_line(&mut state);
+        let all: Vec<String> = page(&state)
+            .elements
+            .iter()
+            .map(|element| element.base().id.clone())
+            .collect();
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: all.clone(),
+                zoom: 1.0,
+            },
+        )
+        .expect("选中");
+        handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Move,
+                x: 150.0,
+                y: 125.0,
+                zoom: 1.0,
+                copy: Some(true),
+            },
+        )
+        .expect("拖出副本");
+        handle_gesture_end(&mut state, at(250.0, 225.0)).expect("收尾");
+        // 原件原地不动；副本按原来的顺序接在后面（两个图形、连接线），整体挪了 (100,100)，
+        // 连接线的副本钉在图形的副本上
+        let elements = &page(&state).elements;
+        assert_eq!(elements.len(), 6);
+        let ids: Vec<String> = elements
+            .iter()
+            .map(|element| element.base().id.clone())
+            .collect();
+        assert_eq!(ids[2], line, "原来的连接线还在");
+        assert_geometry(&state, &ids[0], 100.0, 100.0, 100.0, 50.0);
+        assert_geometry(&state, &ids[3], 200.0, 200.0, 100.0, 50.0);
+        assert_geometry(&state, &ids[4], 400.0, 200.0, 100.0, 50.0);
+        let mut copies = ids[3..6].to_vec();
+        copies.sort();
+        assert_eq!(sorted_selection(&state), copies, "选中的是副本");
+        let Some(Element::Connector(copy_line)) = page(&state).elements.get(5) else {
+            panic!("第六个元素应是连接线的副本");
+        };
+        match (&copy_line.start, &copy_line.end) {
+            (
+                Endpoint::Port {
+                    element_id: start, ..
+                },
+                Endpoint::Port {
+                    element_id: end, ..
+                },
+            ) => {
+                assert_eq!(
+                    (start.as_str(), end.as_str()),
+                    (ids[3].as_str(), ids[4].as_str())
+                );
+            }
+            other => panic!("副本的两端应钉在副本上：{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_second_click_on_a_group_member_goes_into_the_group() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let a = put_rect(&mut state, 100.0, 100.0, 100.0, 50.0);
+        let b = put_rect(&mut state, 300.0, 100.0, 100.0, 50.0);
+        let other = put_rect(&mut state, 600.0, 100.0, 100.0, 50.0);
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![a.clone(), b.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("选中");
+        crate::commands::arrange::handle_arrange(
+            &mut state,
+            crate::engine::dto::ArrangeRequest {
+                action: crate::engine::dto::ArrangeAction::Group,
+                zoom: 1.0,
+            },
+        )
+        .expect("组合");
+        let click = |state: &mut EngineState, x: f64, y: f64| {
+            handle_selection_pick(
+                state,
+                PickRequest {
+                    x,
+                    y,
+                    zoom: 1.0,
+                    additive: false,
+                },
+            )
+            .expect("拾取");
+            sorted_selection(state)
+        };
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: Vec::new(),
+                zoom: 1.0,
+            },
+        )
+        .expect("清空选择");
+        let mut whole = vec![a.clone(), b.clone()];
+        whole.sort();
+        // 选区为空时点到成员：选整组
+        assert_eq!(click(&mut state, 150.0, 125.0), whole);
+        // 已在组里再点一次成员：进到组里，只选点到的那个
+        assert_eq!(click(&mut state, 150.0, 125.0), vec![a.clone()]);
+        // 进到组里之后点另一个成员：还是只选点到的那个，不会被弹回整组
+        assert_eq!(click(&mut state, 350.0, 125.0), vec![b]);
+        // 选区落在组外时再点成员：回到选整组
+        assert_eq!(click(&mut state, 650.0, 125.0), vec![other]);
+        assert_eq!(click(&mut state, 150.0, 125.0), whole);
+    }
+
+    #[test]
+    fn resizing_snaps_the_dragged_edge_and_can_be_switched_off() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        put_rect(&mut state, 300.0, 100.0, 100.0, 50.0);
+        let id = put_rect(&mut state, 100.0, 100.0, 100.0, 50.0);
+        select_only(&mut state, &id);
+        begin(
+            &mut state,
+            GestureKind::Resize { handle: Handle::E },
+            200.0,
+            125.0,
+        );
+        // 右边手柄拖到 x = 293（离静止矩形的左边 300 差 7 < 容差 8）：吸到 300，出参考线
+        let scene = handle_gesture_update(&mut state, at(293.0, 125.0)).expect("手势帧");
+        assert_geometry(&state, &id, 100.0, 100.0, 200.0, 50.0);
+        assert!(!scene.guides.is_empty(), "吸附时出参考线");
+        // 参考线开关关着：停在指针的位置，不出参考线
+        let scene = handle_gesture_update(
+            &mut state,
+            with_modifiers(293.0, 125.0, false, None, Some(false)),
+        )
+        .expect("手势帧");
+        assert_geometry(&state, &id, 100.0, 100.0, 193.0, 50.0);
+        assert!(scene.guides.is_empty());
+        // 等比缩放（Shift）不做对齐吸附：宽跟到指针（193），高按比例长到 96.5、上下对称
+        handle_gesture_update(&mut state, with_modifiers(293.0, 125.0, true, None, None))
+            .expect("手势帧");
+        assert_geometry(&state, &id, 100.0, 76.75, 193.0, 96.5);
     }
 }

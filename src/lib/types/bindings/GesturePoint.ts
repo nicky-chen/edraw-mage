@@ -3,4 +3,16 @@
 /**
  * `gesture_update` / `gesture_end` 入参。
  */
-export type GesturePoint = { x: number, y: number, zoom: number, shift: boolean, };
+export type GesturePoint = { x: number, y: number, zoom: number, 
+/**
+ * 移动时锁住轴向（只走横 / 竖）；旋转时按 15° 步进。
+ */
+shift: boolean, 
+/**
+ * 拖手柄时以元素中心为锚点缩放（两端一起伸缩）；移动时临时关闭吸附。
+ */
+alt?: boolean, 
+/**
+ * 这一帧要不要吸附：关掉了参考线显示、或按住修饰键临时关闭吸附时为假；不传就是吸附。
+ */
+snap?: boolean, };

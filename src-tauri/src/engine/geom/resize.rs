@@ -79,18 +79,74 @@ pub fn resize_element(
     }
 }
 
-/// 多元素缩放：以选区包围盒为基准，整组相对固定角缩放（每个元素的中心与尺寸同比变化）。
-/// 返回与输入一一对应的新几何；空选区返回 `None`。
-pub fn resize_group(
-    bases: &[ElementBase],
+/// 一组元素缩放用的映射：固定点 `anchor` 不动，其余点相对它在横 / 纵方向分别乘 `sx` / `sy`。
+/// 形状与文本按它改中心与尺寸；连接线的自由端点与拐点按它改坐标，和图形一起缩放。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GroupScale {
+    pub anchor: Point,
+    pub sx: f64,
+    pub sy: f64,
+}
+
+impl GroupScale {
+    /// 映射一个文档坐标的点。
+    pub fn apply(&self, point: Point) -> Point {
+        Point::new(
+            self.anchor.x + (point.x - self.anchor.x) * self.sx,
+            self.anchor.y + (point.y - self.anchor.y) * self.sy,
+        )
+    }
+
+    /// 元素跟着映射走：中心与尺寸同比变化，旋转与镜像不变。
+    pub fn apply_base(&self, base: &ElementBase) -> ElementBase {
+        let center = self.apply(element_center(base));
+        let (new_w, new_h) = (
+            (base.width * self.sx).max(MIN_SIZE),
+            (base.height * self.sy).max(MIN_SIZE),
+        );
+        ElementBase {
+            x: center.x - new_w / 2.0,
+            y: center.y - new_h / 2.0,
+            width: new_w,
+            height: new_h,
+            ..base.clone()
+        }
+    }
+
+    /// 同一套倍率换成以 `center` 为固定点（Alt 中心缩放：选区中心不动，四边一起伸缩）。
+    pub fn about_center(self, center: Point) -> Self {
+        Self {
+            anchor: center,
+            ..self
+        }
+    }
+}
+
+/// 角度是 180° 的整数倍时元素的边仍与坐标轴平行：横竖可以分别缩放。
+fn axis_aligned(rotation: f64) -> bool {
+    let turn = rotation.rem_euclid(180.0);
+    !(1e-9..=180.0 - 1e-9).contains(&turn)
+}
+
+/// 多元素缩放的映射。`frame` 是选区框的来源（选区里全部元素的呈现几何：手柄就画在它们的
+/// 外包上），整组相对固定角缩放——基准和手柄是同一个框，一上手才不会跳。`members` 是跟着
+/// 走的元素：其中有旋转过的（不是 180° 的整数倍）就只做等比缩放，横竖倍率不同会让它
+/// 变形、跳动。没有可拖的方向返回恒等映射；`frame` 为空返回 `None`。
+pub fn group_scale(
+    members: &[ElementBase],
+    frame: &[ElementBase],
     handle: Handle,
     pointer: Point,
     keep_aspect: bool,
-) -> Option<Vec<ElementBase>> {
-    let bounds = union_bounds(bases)?;
+) -> Option<GroupScale> {
+    let bounds = union_bounds(frame)?;
     let (dir_x, dir_y) = handle.drag_direction();
     if dir_x.is_none() && dir_y.is_none() {
-        return Some(bases.to_vec());
+        return Some(GroupScale {
+            anchor: bounds.center(),
+            sx: 1.0,
+            sy: 1.0,
+        });
     }
     let fixed = handle.opposite().anchor();
     let anchor = Point::new(
@@ -101,7 +157,8 @@ pub fn resize_group(
     let (bound_w, bound_h) = (bounds.width().max(MIN_SIZE), bounds.height().max(MIN_SIZE));
     let mut sx = dir_x.map_or(1.0, |dx| (dx * offset.x).max(MIN_SIZE) / bound_w);
     let mut sy = dir_y.map_or(1.0, |dy| (dy * offset.y).max(MIN_SIZE) / bound_h);
-    if keep_aspect {
+    let rotated = members.iter().any(|base| !axis_aligned(base.rotation));
+    if keep_aspect || rotated {
         match (dir_x, dir_y) {
             (Some(dx), Some(dy)) => {
                 let scale = fit_diagonal(offset, bound_w, bound_h, dx, dy);
@@ -113,30 +170,19 @@ pub fn resize_group(
             (None, None) => {}
         }
     }
+    Some(GroupScale { anchor, sx, sy })
+}
 
-    Some(
-        bases
-            .iter()
-            .map(|base| {
-                let center = element_center(base);
-                let new_center = Point::new(
-                    anchor.x + (center.x - anchor.x) * sx,
-                    anchor.y + (center.y - anchor.y) * sy,
-                );
-                let (new_w, new_h) = (
-                    (base.width * sx).max(MIN_SIZE),
-                    (base.height * sy).max(MIN_SIZE),
-                );
-                ElementBase {
-                    x: new_center.x - new_w / 2.0,
-                    y: new_center.y - new_h / 2.0,
-                    width: new_w,
-                    height: new_h,
-                    ..base.clone()
-                }
-            })
-            .collect(),
-    )
+/// 多元素缩放：选区框与跟着走的元素是同一批时用它（每个元素的中心与尺寸同比变化）。
+/// 返回与输入一一对应的新几何；空选区返回 `None`。
+pub fn resize_group(
+    bases: &[ElementBase],
+    handle: Handle,
+    pointer: Point,
+    keep_aspect: bool,
+) -> Option<Vec<ElementBase>> {
+    let scale = group_scale(bases, bases, handle, pointer, keep_aspect)?;
+    Some(bases.iter().map(|base| scale.apply_base(base)).collect())
 }
 
 #[cfg(test)]
@@ -337,5 +383,93 @@ mod tests {
     #[test]
     fn group_resize_of_empty_selection_is_none() {
         assert_eq!(resize_group(&[], Handle::Se, Point::ZERO, false), None);
+    }
+
+    #[test]
+    fn a_rotated_member_makes_the_whole_group_scale_uniformly() {
+        // 100×100 的方块转 45° 后占 (179.29,−20.71)..(320.71,120.71)；和不旋转的 (0,0,100,100) 取并集
+        let items = [
+            base(0.0, 0.0, 100.0, 100.0, 0.0),
+            base(200.0, 0.0, 100.0, 100.0, 45.0),
+        ];
+        let reach = 100.0 * std::f64::consts::SQRT_2 / 2.0;
+        let (top, right) = (50.0 - reach, 250.0 + reach);
+        // 东南角拖到一个横竖倍率不等的位置（横 ×2、纵 ×1）
+        let pointer = Point::new(2.0 * right, 2.0 * 50.0 - top);
+        let scale = group_scale(&items, &items, Handle::Se, pointer, false).expect("scale");
+        assert!(
+            (scale.sx - scale.sy).abs() < 1e-9,
+            "有旋转元素时只能等比：{scale:?}"
+        );
+        let rotated = scale.apply_base(&items[1]);
+        assert_geom(
+            &rotated,
+            rotated.x,
+            rotated.y,
+            rotated.width,
+            rotated.width,
+            45.0,
+        );
+        // 没有旋转元素时同一个位置就是横竖分别缩放
+        let free = group_scale(&items[..1], &items, Handle::Se, pointer, false).expect("scale");
+        assert!(
+            (free.sx - 2.0).abs() < 1e-9 && (free.sy - 1.0).abs() < 1e-9,
+            "{free:?}"
+        );
+    }
+
+    #[test]
+    fn group_scale_takes_the_frame_the_handles_are_drawn_on() {
+        // 选区是一个图形 (0,0,100,50) 加一条从它下面绕过的连接线（路线范围 (0,50,200,100)）：
+        // 手柄画在两者的外包 (0,0,200,150) 上
+        let shape = base(0.0, 0.0, 100.0, 50.0, 0.0);
+        let route = base(0.0, 50.0, 200.0, 100.0, 0.0);
+        let frame = [shape.clone(), route];
+        let members = [shape.clone()];
+        // 按在东南手柄上还没拖：恒等映射，不会一上手就把图形撑大
+        let still = group_scale(
+            &members,
+            &frame,
+            Handle::Se,
+            Point::new(200.0, 150.0),
+            false,
+        )
+        .expect("scale");
+        assert_eq!(
+            still,
+            GroupScale {
+                anchor: Point::new(0.0, 0.0),
+                sx: 1.0,
+                sy: 1.0
+            }
+        );
+        // 只按图形算框的话，同一个指针位置会把图形拉宽一倍、撑高三倍（跳变）
+        let jumped = group_scale(
+            &members,
+            &members,
+            Handle::Se,
+            Point::new(200.0, 150.0),
+            false,
+        )
+        .expect("scale");
+        assert!(
+            (jumped.sx - 2.0).abs() < 1e-9 && (jumped.sy - 3.0).abs() < 1e-9,
+            "{jumped:?}"
+        );
+    }
+
+    #[test]
+    fn group_scale_maps_points_and_can_be_re_anchored_at_the_center() {
+        let scale = GroupScale {
+            anchor: Point::new(10.0, 20.0),
+            sx: 2.0,
+            sy: 0.5,
+        };
+        let mapped = scale.apply(Point::new(30.0, 40.0));
+        assert!((mapped.x - 50.0).abs() < 1e-9 && (mapped.y - 30.0).abs() < 1e-9);
+        // 以 (30,40) 为中心：这个点自己不动
+        let centered = scale.about_center(Point::new(30.0, 40.0));
+        let fixed = centered.apply(Point::new(30.0, 40.0));
+        assert!((fixed.x - 30.0).abs() < 1e-9 && (fixed.y - 40.0).abs() < 1e-9);
     }
 }

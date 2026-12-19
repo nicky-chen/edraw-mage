@@ -59,6 +59,7 @@ impl History {
     }
 
     /// 指定时钟（测试注入，决定合并时间窗怎么走）。
+    #[cfg(test)]
     pub fn with_clock(mut self, clock: fn() -> u128) -> Self {
         self.clock = Some(clock);
         self
@@ -91,7 +92,7 @@ impl History {
     /// 立即入栈。带相同合并键的下一次提交，只要还在时间窗内、且能并进栈顶那一步
     /// （同一页的元素修改），就并入栈顶不另开一步；并不进去（换了页、换了选择集、隔太久）
     /// 就另立一步——修改绝不能丢。什么都没变的修改不入栈。
-    pub fn commit(&mut self, change: ChangeSet, merge_key: Option<String>) {
+    pub fn commit(&mut self, mut change: ChangeSet, merge_key: Option<String>) {
         if change.is_empty() || change.is_noop() {
             return;
         }
@@ -100,12 +101,15 @@ impl History {
         let now = self.now();
         if let (Some(key), Some(top)) = (&merge_key, self.undo.last_mut()) {
             let within_window = now.saturating_sub(top.merged_at) <= MERGE_WINDOW_MS;
-            if within_window
-                && top.merge_key.as_deref() == Some(key.as_str())
-                && top.change.merge(change)
-            {
-                top.merged_at = now;
-                return;
+            if within_window && top.merge_key.as_deref() == Some(key.as_str()) {
+                match top.change.merge(change) {
+                    Ok(()) => {
+                        top.merged_at = now;
+                        return;
+                    }
+                    // 并不进去（换了页）：把修改拿回来，另立一步
+                    Err(given_back) => change = given_back,
+                }
             }
         }
         self.push(Entry {
@@ -151,6 +155,7 @@ impl History {
         self.push(Entry {
             change,
             merge_key: None,
+            merged_at: self.now(),
         });
         true
     }
@@ -188,6 +193,7 @@ impl History {
         self.redo.push(Entry {
             change: entry.change,
             merge_key: None,
+            merged_at: self.now(),
         });
         Ok(Some(inverted))
     }
@@ -205,6 +211,7 @@ impl History {
         self.undo.push(Entry {
             change: entry.change,
             merge_key: None,
+            merged_at: self.now(),
         });
         Ok(Some(applied))
     }
@@ -266,6 +273,10 @@ mod tests {
         let change = ops::update_elements(&doc.pages[0], &updated).expect("变更");
         change.apply(doc).expect("应用");
         history.commit(change, key.map(str::to_string));
+    }
+
+    fn page_x(doc: &Document, index: usize) -> f64 {
+        doc.pages[index].elements[0].base().x
     }
 
     fn x_of(doc: &Document, id: &str) -> f64 {
@@ -423,5 +434,68 @@ mod tests {
         let mut history = History::new();
         history.commit(ChangeSet::default(), None);
         assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn noop_commits_are_ignored() {
+        // 把元素「改成」原样：有变更记录，却什么都没变。撤销一步看不出变化，不该入栈
+        let mut history = History::new();
+        let doc = doc_with(&["a"]);
+        let same =
+            ops::update_elements(&doc.pages[0], &[doc.pages[0].elements[0].clone()]).expect("变更");
+        assert!(!same.is_empty() && same.is_noop());
+        history.commit(same, None);
+        assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn merging_stops_at_the_time_window() {
+        // 时钟由这条用例拨：合并只发生在很短的一串连续操作之间，隔了一会儿再按就是新的一步
+        static TICK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        fn tick() -> u128 {
+            u128::from(TICK.load(std::sync::atomic::Ordering::Relaxed))
+        }
+        TICK.store(0, std::sync::atomic::Ordering::Relaxed);
+        let mut history = History::new().with_clock(tick);
+        let mut doc = doc_with(&["a"]);
+        commit_move(&mut history, &mut doc, 1.0, Some("nudge"));
+        TICK.store(500, std::sync::atomic::Ordering::Relaxed);
+        commit_move(&mut history, &mut doc, 1.0, Some("nudge"));
+        assert_eq!(history.depth(), 1, "半秒之后的第二次微调并进同一步");
+        // 距上一次并入 1.1 秒：出了时间窗
+        TICK.store(1600, std::sync::atomic::Ordering::Relaxed);
+        commit_move(&mut history, &mut doc, 1.0, Some("nudge"));
+        assert_eq!(history.depth(), 2, "隔久了另立一步");
+        // 换了合并键：立刻另立一步
+        commit_move(&mut history, &mut doc, 1.0, Some("other"));
+        assert_eq!(history.depth(), 3);
+    }
+
+    #[test]
+    fn merging_never_drops_a_change_from_another_page() {
+        // 第一页上微调过（栈顶带着合并键），切到第二页再微调：两步分开，第二步不能被并丢
+        let mut history = History::new();
+        let mut doc = doc_with(&["a"]);
+        doc.pages.push(Page {
+            id: "p2".to_string(),
+            ..doc.pages[0].clone()
+        });
+        commit_move(&mut history, &mut doc, 1.0, Some("nudge"));
+        let moved = {
+            let mut element = doc.pages[1].elements[0].clone();
+            let Element::Shape(shape) = &mut element else {
+                unreachable!()
+            };
+            shape.base.x += 30.0;
+            element
+        };
+        let change = ops::update_elements(&doc.pages[1], &[moved]).expect("变更");
+        change.apply(&mut doc).expect("应用");
+        history.commit(change, Some("nudge".to_string()));
+        assert_eq!(history.depth(), 2, "不同页的修改并不到一起，也不丢");
+        // 撤销先退第二页的那一步
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 1.0, "第一页的还在");
+        assert_eq!(page_x(&doc, 1), 0.0, "第二页的退回去了");
     }
 }

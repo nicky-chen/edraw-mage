@@ -212,20 +212,39 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
     let page = active_page(editor)?;
     let items = render_page(page, &state.fonts);
 
-    let selection = if editor.selection.is_empty() {
+    // 选择集里只有当前页上有的元素才算数：别的页的 id（切页时没收干净的现场）画不出选中框，
+    // 也不能让它把每一条命令都带失败
+    let selected: Vec<_> = page
+        .elements
+        .iter()
+        .filter(|element| editor.selection.contains(&element.base().id))
+        .collect();
+    let selection = if selected.is_empty() {
         None
     } else {
-        let bases: Vec<_> = page
-            .elements
+        let bases: Vec<_> = selected
             .iter()
-            .filter(|element| editor.selection.contains(&element.base().id))
             .map(|element| presented_base(page, element))
             .collect();
         let geometry = selection_geometry(&bases, zoom)
             .ok_or_else(|| AppError::InvalidInput("空选区不应有选中框".to_string()))?;
+        // 锁定的元素不能缩放，只选了连接线也没有可拖的缩放手柄（连接线只在选区里还有
+        // 形状 / 文本时跟着一起缩放）：这样的选区不画手柄
+        let resizable = selected.iter().any(|element| {
+            !element.base().locked
+                && matches!(
+                    element,
+                    crate::engine::model::Element::Shape(_)
+                        | crate::engine::model::Element::Text(_)
+                )
+        });
         Some(SelectionBox {
-            ids: editor.selection.clone(),
+            ids: selected
+                .iter()
+                .map(|element| element.base().id.clone())
+                .collect(),
             geometry,
+            resizable,
         })
     };
     let marquee = match &editor.gesture {

@@ -5,6 +5,7 @@ import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { ConnectorInsertRequest } from "@/lib/types/bindings/ConnectorInsertRequest";
 import type { GestureKind } from "@/lib/types/bindings/GestureKind";
+import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
@@ -49,6 +50,36 @@ import {
 
 import { IpcError } from "@/lib/ipc";
 
+/**
+ * 手势帧随指针带给引擎的修饰状态。
+ * - `shift`：移动锁主轴；拖手柄等比；旋转按步进；框选加选。
+ * - `alt`：拖手柄以中心为锚缩放；移动 / 端点 / 拐点临时关闭吸附。
+ * - `snap`：吸附开关（视图选项卡）开着为 true；关着时帧里带 `snap: false`。
+ */
+export interface GestureModifiers {
+  shift: boolean;
+  alt: boolean;
+  snap: boolean;
+}
+
+/**
+ * 这一帧的移动是否不受约束（没锁轴，也不会吸附）。只有不受约束的帧，元素的位置才恰好跟着指针走，
+ * 画布才敢按「指针领先已应用位置多少」抢先打拖动预览；锁轴 / 吸附的落点只有引擎算得出。
+ */
+export const unconstrained = (mods: GestureModifiers) => !mods.shift && (mods.alt || !mods.snap);
+
+/** 手势帧的请求体：修饰键为默认值时省略字段（引擎把缺省当作「没按」「照常吸附」）。 */
+function gestureFrame(x: number, y: number, zoom: number, mods: GestureModifiers): GesturePoint {
+  return {
+    x,
+    y,
+    zoom,
+    shift: mods.shift,
+    ...(mods.alt ? { alt: true } : {}),
+    ...(mods.snap ? {} : { snap: false }),
+  };
+}
+
 /** 一个已打开文档的前端会话：场景状态 + 全部编辑命令的入口。
  *  每个命令返回新场景并替换状态；错误进 `error`（后端消息已本地化，可直接展示）。 */
 export function useEditorSession() {
@@ -78,7 +109,12 @@ export function useEditorSession() {
   }, []);
   // 手势期间的在途控制：单在途请求 + 最新坐标胜出
   const busy = useRef(false);
-  const queued = useRef<{ x: number; y: number; zoom: number; shift: boolean } | null>(null);
+  const queued = useRef<{
+    x: number;
+    y: number;
+    zoom: number;
+    mods: GestureModifiers;
+  } | null>(null);
 
   /** 执行命令并替换场景；失败进 `error` 并返回 null。 */
   const apply = useCallback(async (action: () => Promise<SceneDto>) => {
@@ -215,26 +251,30 @@ export function useEditorSession() {
       .catch((err: unknown) => setError(err instanceof IpcError ? err.message : String(err)));
   }, []);
 
-  /** 最近一次已应用到场景的手势点（文档坐标）；不在手势中为 null。
-   *  画布的拖动预览靠它算「指针领先已应用位置多少」。 */
-  const appliedPoint = useRef<{ x: number; y: number } | null>(null);
+  /** 最近一次已应用到场景的手势帧：文档坐标 + 这一帧是否不受约束；不在手势中为 null。
+   *  画布的拖动预览靠它算「指针领先已应用位置多少」；`free` 说明那一帧的位置是「跟着指针走」的，
+   *  锁轴 / 吸附过的帧不是自由拖动的起点，不能接着按领先量往上推。 */
+  const appliedPoint = useRef<{ x: number; y: number; free: boolean } | null>(null);
   /** 手势代号：每开始 / 结束 / 取消一次加一。迟到的手势帧（结束之后才回来）按它认出来丢掉，
    *  不然会把「已不在手势中」的状态改回去，拖动预览的位移就留在元素上了。 */
   const gestureEpoch = useRef(0);
 
+  /** 开手势。`copy`：按住 Ctrl / Cmd 在元素上拖动——引擎原地复制所选，被拖的是副本。返回开拖后的场景。 */
   const begin = useCallback(
-    async (kind: GestureKind, x: number, y: number, zoom: number) => {
+    async (kind: GestureKind, x: number, y: number, zoom: number, copy = false) => {
       gestureEpoch.current += 1;
-      // 开始时的场景就对应按下点
-      appliedPoint.current = { x, y };
-      await apply(() => beginGesture({ kind, x, y, zoom }));
+      // 开始时的场景就对应按下点（还没有位移，谈不上约束）
+      appliedPoint.current = { x, y, free: true };
+      return apply(() =>
+        beginGesture(copy ? { kind, x, y, zoom, copy: true } : { kind, x, y, zoom }),
+      );
     },
     [apply],
   );
 
   /** 手势帧：合并高频移动为「单在途请求、最新坐标胜出」。 */
-  const move = useCallback((x: number, y: number, zoom: number, shift: boolean) => {
-    queued.current = { x, y, zoom, shift };
+  const move = useCallback((x: number, y: number, zoom: number, mods: GestureModifiers) => {
+    queued.current = { x, y, zoom, mods };
     if (busy.current) return;
     busy.current = true;
     const epoch = gestureEpoch.current;
@@ -243,10 +283,10 @@ export function useEditorSession() {
         const point = queued.current;
         queued.current = null;
         try {
-          const next = await updateGesture({ ...point });
+          const next = await updateGesture(gestureFrame(point.x, point.y, point.zoom, point.mods));
           // 等这一帧的时候手势已经结束 / 取消：它是迟到的，场景和状态都以收尾那次为准
           if (gestureEpoch.current !== epoch) break;
-          appliedPoint.current = { x: point.x, y: point.y };
+          appliedPoint.current = { x: point.x, y: point.y, free: unconstrained(point.mods) };
           setScene(next);
         } catch (err) {
           setError(err instanceof IpcError ? err.message : String(err));
@@ -259,13 +299,14 @@ export function useEditorSession() {
     void pump();
   }, []);
 
+  /** 手势收尾：带着松开那一刻的修饰键把最终位置落下去，生成一条撤销记录。 */
   const done = useCallback(
-    async (x: number, y: number, zoom: number, shift: boolean) => {
+    async (x: number, y: number, zoom: number, mods: GestureModifiers) => {
       gestureEpoch.current += 1;
       appliedPoint.current = null;
       // 排队的帧不用再发：收尾这一下带着最终位置
       queued.current = null;
-      await apply(() => endGesture({ x, y, zoom, shift }));
+      await apply(() => endGesture(gestureFrame(x, y, zoom, mods)));
     },
     [apply],
   );
@@ -295,7 +336,7 @@ export function useEditorSession() {
   /** 收起错误横幅（下一次命令失败会重新报错）。 */
   const clearError = useCallback(() => setError(null), []);
 
-  /** 当前手势已应用到场景的点；不在手势中为 null。 */
+  /** 当前手势已应用到场景的那一帧；不在手势中为 null。 */
   const appliedGesturePoint = useCallback(() => appliedPoint.current, []);
 
   return {

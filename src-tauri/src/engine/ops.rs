@@ -109,13 +109,13 @@ impl ChangeSet {
     }
 
     /// 并入后续修改（连续小步合并成一步撤销）：同一元素 / 页面取「更早的 before、
-    /// 更晚的 after」；后出现的新元素追加。两次修改不属于同一页时并不到一起，返回 `false`，
-    /// 调用方得把后者另立一步（不能丢）。
-    pub fn merge(&mut self, later: ChangeSet) -> bool {
+    /// 更晚的 after」；后出现的新元素追加。两次修改不属于同一页时并不到一起：把 `later`
+    /// 原样还给调用方（`Err`），调用方得把它另立一步（不能丢）。
+    pub fn merge(&mut self, later: ChangeSet) -> Result<(), ChangeSet> {
         if self.page_id.is_none() {
             self.page_id = later.page_id.clone();
         } else if self.page_id != later.page_id {
-            return false;
+            return Err(later);
         }
         let mut elements: HashMap<String, ElementChange> = self
             .elements
@@ -152,7 +152,7 @@ impl ChangeSet {
             }
         }
         self.pages = pages.into_values().collect();
-        true
+        Ok(())
     }
 }
 
@@ -366,50 +366,219 @@ pub enum Reorder {
     Backward,
 }
 
-/// 调整一组元素的 z 序：选择集内部的相对顺序保持不变。产出的是「整页新顺序」的 diff。
+/// 调整一组元素的 z 序：选择集内部的相对顺序保持不变。组合按整组算一个单元——成员一起移动、
+/// 保持彼此的相对顺序，跨过的是「别的组合或独立元素」这个整体，而不是单个成员；成员在 z 序里
+/// 本来不挨着的组合，整组落到最高成员（向上 / 置顶）或最低成员（向下 / 置底）原来的位置，
+/// 中间的无关元素被挤到组外，不会被夹进组内。没选中的元素之间相对顺序不变。
+/// 产出的是「整页新顺序」的 diff。
 pub fn reorder_elements(page: &Page, ids: &[&str], order: Reorder) -> AppResult<ChangeSet> {
     for id in ids {
         if !page.elements.iter().any(|element| element.base().id == *id) {
             return Err(AppError::NotFound(format!("元素 {id} 不存在")));
         }
     }
-    let selected = |id: &str| ids.contains(&id);
+    let selected_ids: HashSet<&str> = ids.iter().copied().collect();
+    let blocks = z_blocks(page);
+    let selected: Vec<bool> = blocks
+        .iter()
+        .map(|block| {
+            block
+                .members
+                .iter()
+                .any(|&index| selected_ids.contains(page.elements[index].base().id.as_str()))
+        })
+        .collect();
+    let (upward, to_end) = match order {
+        Reorder::ToFront => (true, true),
+        Reorder::ToBack => (false, true),
+        Reorder::Forward => (true, false),
+        Reorder::Backward => (false, false),
+    };
+    let mut sequence = block_order(&blocks, upward);
+    if to_end {
+        // 置顶 / 置底：选中的块整体挪到序列的一端，块与块之间保持先后
+        let (rest, moved): (Vec<usize>, Vec<usize>) =
+            sequence.into_iter().partition(|&block| !selected[block]);
+        sequence = if upward {
+            rest.into_iter().chain(moved).collect()
+        } else {
+            moved.into_iter().chain(rest).collect()
+        };
+    } else if upward {
+        sequence = shift_up(&sequence, &selected);
+    } else {
+        sequence = shift_down(&sequence, &selected);
+    }
+    let items = place_blocks(
+        page.elements.as_slice(),
+        &blocks,
+        &sequence,
+        &in_selected_blocks(page, &blocks, &selected),
+        upward,
+    );
+    Ok(diff_elements(&page.id, &page.elements, &items))
+}
 
-    let mut items = page.elements.clone();
-    match order {
-        Reorder::ToFront => {
-            // 摘出选中（保持相对顺序），放到最上
-            let (mut rest, mut moved): (Vec<_>, Vec<_>) = items
-                .drain(..)
-                .partition(|element| !selected(&element.base().id));
-            rest.append(&mut moved);
-            items = rest;
-        }
-        Reorder::ToBack => {
-            let (mut moved, mut rest): (Vec<_>, Vec<_>) = items
-                .drain(..)
-                .partition(|element| selected(&element.base().id));
-            moved.append(&mut rest);
-            items = moved;
-        }
-        Reorder::Forward => {
-            // 自顶向下扫：选中元素与其正上方的未选中元素换位
-            for i in (0..items.len().saturating_sub(1)).rev() {
-                if selected(&items[i].base().id) && !selected(&items[i + 1].base().id) {
-                    items.swap(i, i + 1);
-                }
-            }
-        }
-        Reorder::Backward => {
-            // 自底向上扫：选中元素与其正下方的未选中元素换位
-            for i in 1..items.len() {
-                if selected(&items[i].base().id) && !selected(&items[i - 1].base().id) {
-                    items.swap(i, i - 1);
-                }
+/// 每个元素是否属于选中的块（给 [`place_blocks`] 用）。
+fn in_selected_blocks(page: &Page, blocks: &[ZBlock], selected: &[bool]) -> Vec<bool> {
+    let mut flags: Vec<bool> = vec![false; page.elements.len()];
+    for (block, is_selected) in blocks.iter().zip(selected) {
+        if *is_selected {
+            for &index in &block.members {
+                flags[index] = true;
             }
         }
     }
-    Ok(diff_elements(&page.id, &page.elements, &items))
+    flags
+}
+
+/// z 序里的「块」：一个组合的全部成员，或一个没成组的元素。调整层级以块为单位。
+struct ZBlock {
+    /// 成员在原页面里的下标（升序，即原来的相对顺序）。
+    members: Vec<usize>,
+}
+
+/// 把页面拆成 z 序块：同一组的成员同属一块（哪怕在 z 序里被别的元素隔开），没成组的元素自成一块。
+fn z_blocks(page: &Page) -> Vec<ZBlock> {
+    let mut slot_of: HashMap<(&str, bool), usize> = HashMap::new();
+    let mut blocks: Vec<ZBlock> = Vec::new();
+    for (index, element) in page.elements.iter().enumerate() {
+        let base = element.base();
+        // 组按组 id 认，独立元素按自己的 id 认（第二项区分两者，重名也不会撞）
+        let grouped = base.group_id.is_some();
+        let key = (
+            base.group_id.as_deref().unwrap_or(base.id.as_str()),
+            grouped,
+        );
+        let slot = *slot_of.entry(key).or_insert_with(|| {
+            blocks.push(ZBlock {
+                members: Vec::new(),
+            });
+            blocks.len() - 1
+        });
+        blocks[slot].members.push(index);
+    }
+    blocks
+}
+
+/// 块的先后次序（下 → 上）。向上的操作以每块的最高成员定位、向下的以最低成员定位：
+/// 成员散开的组合整组算在那一层。
+fn block_order(blocks: &[ZBlock], upward: bool) -> Vec<usize> {
+    let anchor = |block: &ZBlock| {
+        if upward {
+            block.members[block.members.len() - 1]
+        } else {
+            block.members[0]
+        }
+    };
+    let mut order: Vec<usize> = (0..blocks.len()).collect();
+    order.sort_by_key(|&block| anchor(&blocks[block]));
+    order
+}
+
+/// 上移一层：自顶向下，每个选中的块上移一格，但不越过上方同样是选中的块——
+/// 相邻的选中块整体一起挪，不会互相换位。
+fn shift_up(sequence: &[usize], selected: &[bool]) -> Vec<usize> {
+    let len = sequence.len();
+    let mut slots: Vec<Option<usize>> = vec![None; len];
+    let mut bound = len - 1;
+    for position in (0..len).rev() {
+        let block = sequence[position];
+        if selected[block] {
+            let target = position.max(position.saturating_add(1).min(bound));
+            slots[target] = Some(block);
+            bound = target.saturating_sub(1);
+        }
+    }
+    fill_slots(slots, sequence, selected)
+}
+
+/// 下移一层：自底向上，每个选中的块下移一格，但不越过下方同样是选中的块。
+fn shift_down(sequence: &[usize], selected: &[bool]) -> Vec<usize> {
+    let len = sequence.len();
+    let mut slots: Vec<Option<usize>> = vec![None; len];
+    let mut bound = 0;
+    for (position, &block) in sequence.iter().enumerate() {
+        if selected[block] {
+            let target = position.min(position.saturating_sub(1).max(bound));
+            slots[target] = Some(block);
+            bound = target + 1;
+        }
+    }
+    fill_slots(slots, sequence, selected)
+}
+
+/// 把没选中的块按原先后次序填进空位。
+fn fill_slots(slots: Vec<Option<usize>>, sequence: &[usize], selected: &[bool]) -> Vec<usize> {
+    let mut rest = sequence.iter().copied().filter(|&block| !selected[block]);
+    slots
+        .into_iter()
+        .map(|slot| slot.unwrap_or_else(|| rest.next().expect("空位正好留给没选中的块")))
+        .collect()
+}
+
+/// 按块的新次序还原整页顺序。没选中的元素留在原地（彼此相对顺序不变）；选中的块整块放到
+/// 它下方那块（向上）的上面、或上方那块（向下）的下面——那一块是组合时放在它最高 / 最低成员的
+/// 外侧，也就是整组跨过整个组合。`sequence` 自下而上；`selected_element` 标出属于选中块的元素。
+fn place_blocks(
+    elements: &[Element],
+    blocks: &[ZBlock],
+    sequence: &[usize],
+    selected_element: &[bool],
+    upward: bool,
+) -> Vec<Element> {
+    // 没选中的元素只被选中的块「挤开」：下标为 index 的元素前面有 `before[index]` 个没选中的元素，
+    // 它在结果里的位置 = before[index] + 此刻已经插在它前面的选中成员数。向上是自下而上插的，
+    // 插进去的成员全在它前面；向下是自上而下插的，插进去的成员全在它后面、不占它的位置
+    let mut before: Vec<usize> = Vec::with_capacity(elements.len());
+    let mut kept = 0;
+    for is_selected in selected_element {
+        before.push(kept);
+        if !is_selected {
+            kept += 1;
+        }
+    }
+    let mut out: Vec<Element> = elements
+        .iter()
+        .zip(selected_element)
+        .filter(|(_, is_selected)| !**is_selected)
+        .map(|(element, _)| element.clone())
+        .collect();
+    let mut inserted = 0;
+    // 下一个选中块插在结果的下标 cursor 后面（向上）或前面（向下）；`None` 是序列的一端
+    let mut cursor: Option<usize> = None;
+    let visit: Vec<&usize> = if upward {
+        sequence.iter().collect()
+    } else {
+        sequence.iter().rev().collect()
+    };
+    for &block in visit {
+        let members = &blocks[block].members;
+        if !selected_element[members[0]] {
+            let edge = if upward {
+                members[members.len() - 1]
+            } else {
+                members[0]
+            };
+            cursor = Some(before[edge] + if upward { inserted } else { 0 });
+        } else if upward {
+            let at = cursor.map_or(0, |cursor| cursor + 1);
+            for (offset, &index) in members.iter().enumerate() {
+                out.insert(at + offset, elements[index].clone());
+            }
+            cursor = Some(at + members.len() - 1);
+            inserted += members.len();
+        } else {
+            let mut at = cursor.unwrap_or(out.len());
+            for &index in members {
+                out.insert(at, elements[index].clone());
+                at += 1;
+            }
+            cursor = Some(at - members.len());
+            inserted += members.len();
+        }
+    }
+    out
 }
 
 /// 新增页面（插到给定下标，缺省追加到末尾）。
@@ -579,54 +748,116 @@ pub enum Alignment {
     Bottom,
 }
 
-/// 把一组元素对齐到它们共同包围盒的目标线。按旋转后的包围盒计算位移（平移 base.x/y）。
-pub fn align_elements(page: &Page, ids: &[&str], alignment: Alignment) -> AppResult<ChangeSet> {
-    let selected = collect_selected(page, ids)?;
-    if selected.is_empty() {
-        return Err(AppError::InvalidInput(
-            "对齐需要至少选中一个元素".to_string(),
-        ));
+/// 排列的「单元」：没成组的元素自成一个；成组的元素整组一个——外接框取全体成员的，整组一起动。
+/// 对齐、分布都按单元进行，组合内部的布局不会被排乱。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArrangeUnit {
+    /// 单元里的成员（页面顺序）。
+    pub ids: Vec<String>,
+    /// 成员呈现外接框的并集（旋转后的包围盒；连接线按路线）。
+    pub bounds: Bounds,
+}
+
+/// 把 `ids` 归并成排列单元，按单元第一个成员在页面上的先后排列。同一个组的成员归到同一个单元：
+/// 命令层传进来的选择集已经扩成整组，所以一个组合就是一个单元；只给部分成员时单元就只含这几个
+///（比如锁定的成员被命令层滤掉之后）。`ids` 里有页面上没有的元素报 `not_found`。
+pub fn arrange_units(page: &Page, ids: &[&str]) -> AppResult<Vec<ArrangeUnit>> {
+    let on_page: HashSet<&str> = page
+        .elements
+        .iter()
+        .map(|element| element.base().id.as_str())
+        .collect();
+    for id in ids {
+        if !on_page.contains(id) {
+            return Err(AppError::NotFound(format!("元素 {id} 不存在")));
+        }
     }
-    let bounds = super::geom::union_bounds(
-        &selected
-            .iter()
-            .map(|(_, base)| (**base).clone())
-            .collect::<Vec<_>>(),
-    )
-    .ok_or_else(|| AppError::InvalidInput("对齐需要至少选中一个元素".to_string()))?;
+    let wanted: HashSet<&str> = ids.iter().copied().collect();
+    let mut slot_of: HashMap<(&str, bool), usize> = HashMap::new();
+    let mut units: Vec<ArrangeUnit> = Vec::new();
+    for element in &page.elements {
+        let base = element.base();
+        if !wanted.contains(base.id.as_str()) {
+            continue;
+        }
+        let grouped = base.group_id.is_some();
+        // 组按组 id 认，独立元素按自己的 id 认（第二项区分两者，重名也不会撞）
+        let key = (
+            base.group_id.as_deref().unwrap_or(base.id.as_str()),
+            grouped,
+        );
+        let bounds = element_bounds(&crate::engine::render::presented_base(page, element));
+        let slot = *slot_of.entry(key).or_insert_with(|| {
+            units.push(ArrangeUnit {
+                ids: Vec::new(),
+                bounds,
+            });
+            units.len() - 1
+        });
+        let unit = &mut units[slot];
+        if !unit.ids.is_empty() {
+            unit.bounds = unit.bounds.union(bounds);
+        }
+        unit.ids.push(base.id.clone());
+    }
+    Ok(units)
+}
+
+/// 把一组元素对齐到它们共同包围盒的目标线。组合按整组算一个单元（见 [`arrange_units`]），
+/// 成员一起平移；按呈现几何（旋转后的包围盒、连接线的路线）算位移。
+pub fn align_elements(page: &Page, ids: &[&str], alignment: Alignment) -> AppResult<ChangeSet> {
+    let bounds = arrange_units(page, ids)?
+        .into_iter()
+        .map(|unit| unit.bounds)
+        .reduce(Bounds::union)
+        .ok_or_else(|| AppError::InvalidInput("对齐需要至少选中一个元素".to_string()))?;
     align_to_bounds(page, ids, alignment, bounds)
 }
 
 /// 把 `ids` 里的元素对齐到给定的目标包围盒（比如含锁定元素的整份选择集的包围盒）：
-/// 锁定的元素参与「对齐到哪」，但不移动。按旋转后的包围盒计算位移。
+/// 锁定的元素参与「对齐到哪」，但不移动（命令层只把可动的元素传进来）。每个排列单元按自己的
+/// 外接框算位移，单元里的成员一起平移——组合内部的布局保持不变。
 pub fn align_to_bounds(
     page: &Page,
     ids: &[&str],
     alignment: Alignment,
     bounds: super::geom::Bounds,
 ) -> AppResult<ChangeSet> {
-    let selected = collect_selected(page, ids)?;
-    if selected.is_empty() {
+    let units = arrange_units(page, ids)?;
+    if units.is_empty() {
         return Err(AppError::InvalidInput(
             "对齐需要至少选中一个元素".to_string(),
         ));
     }
-    let updated: Vec<Element> = selected
-        .iter()
-        .map(|(element, base)| {
-            let element_bounds = super::geom::element_bounds(base);
-            let (dx, dy) = match alignment {
-                Alignment::Left => (bounds.min_x - element_bounds.min_x, 0.0),
-                Alignment::Center => (bounds.center().x - element_bounds.center().x, 0.0),
-                Alignment::Right => (bounds.max_x - element_bounds.max_x, 0.0),
-                Alignment::Top => (0.0, bounds.min_y - element_bounds.min_y),
-                Alignment::Middle => (0.0, bounds.center().y - element_bounds.center().y),
-                Alignment::Bottom => (0.0, bounds.max_y - element_bounds.max_y),
-            };
-            translate_element(element, dx, dy)
-        })
-        .collect();
+    let mut updated = Vec::new();
+    for unit in &units {
+        let (dx, dy) = alignment_delta(alignment, unit.bounds, bounds);
+        if dx == 0.0 && dy == 0.0 {
+            continue;
+        }
+        for id in &unit.ids {
+            if let Some(element) = page
+                .elements
+                .iter()
+                .find(|element| element.base().id == *id)
+            {
+                updated.push(translate_element(element, dx, dy));
+            }
+        }
+    }
     update_elements(page, &updated)
+}
+
+/// 让 `from` 的指定边 / 中线落到 `to` 的同一条线上所需的平移。
+fn alignment_delta(alignment: Alignment, from: Bounds, to: Bounds) -> (f64, f64) {
+    match alignment {
+        Alignment::Left => (to.min_x - from.min_x, 0.0),
+        Alignment::Center => (to.center().x - from.center().x, 0.0),
+        Alignment::Right => (to.max_x - from.max_x, 0.0),
+        Alignment::Top => (0.0, to.min_y - from.min_y),
+        Alignment::Middle => (0.0, to.center().y - from.center().y),
+        Alignment::Bottom => (0.0, to.max_y - from.max_y),
+    }
 }
 
 /// 等距分布的轴。
@@ -638,64 +869,71 @@ pub enum DistributeAxis {
     Vertical,
 }
 
-/// 等距分布：按当前包围盒排序，两端不动，中间元素按「等间隙」铺开。
-/// 至少需要三个元素（两个没有「中间」可言）。
+/// 等距分布：把选择集归并成排列单元（组合算一个，见 [`arrange_units`]），按当前外接框排序，
+/// 两端不动，中间单元按「等间隙」铺开，单元里的成员一起平移。
+/// 总空间不足、间隙算出来是负的（元素本来就在重叠）时改成「中心点等距」：两端的中心不动，
+/// 中间单元的中心均匀排开。至少需要三个单元（两个没有「中间」可言）。
 pub fn distribute_elements(
     page: &Page,
     ids: &[&str],
     axis: DistributeAxis,
 ) -> AppResult<ChangeSet> {
-    let selected = collect_selected(page, ids)?;
-    if selected.len() < 3 {
+    let units = arrange_units(page, ids)?;
+    if units.len() < 3 {
         return Err(AppError::InvalidInput(
-            "等距分布需要至少选中三个元素".to_string(),
+            "等距分布需要至少选中三个元素（组合算一个）".to_string(),
         ));
     }
-    let axis_bounds = |base: &ElementBase| super::geom::element_bounds(base);
-    let along = |base: &ElementBase, axis: DistributeAxis| match axis {
-        DistributeAxis::Horizontal => (axis_bounds(base).min_x, axis_bounds(base).width()),
-        DistributeAxis::Vertical => (axis_bounds(base).min_y, axis_bounds(base).height()),
+    let along = |bounds: Bounds| match axis {
+        DistributeAxis::Horizontal => (bounds.min_x, bounds.width(), bounds.center().x),
+        DistributeAxis::Vertical => (bounds.min_y, bounds.height(), bounds.center().y),
     };
-    let mut sorted = selected.clone();
-    sorted.sort_by(|(_, a), (_, b)| {
-        let (start_a, _) = along(a, axis);
-        let (start_b, _) = along(b, axis);
-        start_a
-            .partial_cmp(&start_b)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-
-    let first = axis_bounds(sorted.first().expect("非空").1);
-    let last = axis_bounds(sorted.last().expect("非空").1);
-    let (span_start, span_end) = match axis {
-        DistributeAxis::Horizontal => (first.min_x, last.max_x),
-        DistributeAxis::Vertical => (first.min_y, last.max_y),
-    };
-    let span = span_end - span_start;
-    let total_size: f64 = sorted.iter().map(|(_, base)| along(base, axis).1).sum();
-    let gaps = (span - total_size) / (sorted.len() - 1) as f64;
-
-    let mut cursor = span_start;
-    let updated: Vec<Element> = sorted
+    // （单元下标, 起点, 占的长度, 中心），按起点自小到大
+    let mut sorted: Vec<(usize, f64, f64, f64)> = units
         .iter()
-        .map(|(element, base)| {
-            let (current, _) = along(base, axis);
-            let delta = cursor - current;
-            let moved = translate_element(
-                element,
-                match axis {
-                    DistributeAxis::Horizontal => delta,
-                    DistributeAxis::Vertical => 0.0,
-                },
-                match axis {
-                    DistributeAxis::Horizontal => 0.0,
-                    DistributeAxis::Vertical => delta,
-                },
-            );
-            cursor += along(base, axis).1 + gaps;
-            moved
+        .enumerate()
+        .map(|(index, unit)| {
+            let (start, extent, center) = along(unit.bounds);
+            (index, start, extent, center)
         })
         .collect();
+    sorted.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+
+    let count = sorted.len();
+    let (first, last) = (&sorted[0], &sorted[count - 1]);
+    let span = (last.1 + last.2) - first.1;
+    let total: f64 = sorted.iter().map(|entry| entry.2).sum();
+    let gap = (span - total) / (count - 1) as f64;
+
+    let mut cursor = first.1;
+    let mut updated = Vec::new();
+    for (position, &(unit, start, extent, center)) in sorted.iter().enumerate() {
+        let delta = if position == 0 || position + 1 == count {
+            // 两端不动（不算浮点误差，免得给两端的元素记一笔看不见的修改）
+            0.0
+        } else if gap >= 0.0 {
+            cursor - start
+        } else {
+            first.3 + (last.3 - first.3) * position as f64 / (count - 1) as f64 - center
+        };
+        cursor += extent + gap;
+        let (dx, dy) = match axis {
+            DistributeAxis::Horizontal => (delta, 0.0),
+            DistributeAxis::Vertical => (0.0, delta),
+        };
+        if dx == 0.0 && dy == 0.0 {
+            continue;
+        }
+        for id in &units[unit].ids {
+            if let Some(element) = page
+                .elements
+                .iter()
+                .find(|element| element.base().id == *id)
+            {
+                updated.push(translate_element(element, dx, dy));
+            }
+        }
+    }
     update_elements(page, &updated)
 }
 
@@ -752,22 +990,41 @@ fn rotate_base(base: &mut ElementBase, center: Point, degrees: f64) {
     base.rotation = normalize_degrees(base.rotation + degrees);
 }
 
-/// 组合：给一组元素打上同一个组 id（已有的组被并入新组）。至少两个元素。
+/// 组合：给一组元素打上同一个组 id（已有的组被并入新组），同时把成员在 z 序里聚拢——整块
+/// 落到最高成员原来的位置，中间的无关元素被挤到组外（建组之后成员就是挨在一起的，
+/// 之后的层级操作按 [`reorder_elements`] 整组走）。至少两个元素。
 pub fn group_elements(page: &Page, ids: &[&str], group_id: &str) -> AppResult<ChangeSet> {
     if ids.len() < 2 {
         return Err(AppError::InvalidInput(
             "组合需要至少选中两个元素".to_string(),
         ));
     }
-    let updated: Vec<Element> = collect_selected(page, ids)?
-        .into_iter()
-        .map(|(element, _)| {
+    collect_selected(page, ids)?;
+    let selected: HashSet<&str> = ids.iter().copied().collect();
+    let tagged: Vec<Element> = page
+        .elements
+        .iter()
+        .map(|element| {
             let mut element = element.clone();
-            set_group(&mut element, Some(group_id.to_string()));
+            if selected.contains(element.base().id.as_str()) {
+                set_group(&mut element, Some(group_id.to_string()));
+            }
             element
         })
         .collect();
-    update_elements(page, &updated)
+    let in_group = |element: &Element| element.base().group_id.as_deref() == Some(group_id);
+    let gathered = match tagged.iter().rposition(in_group) {
+        // 成员按原有的相对顺序整块挪过来：最后一个成员占住最高成员原来的位置
+        Some(top) => {
+            let (mut others, members): (Vec<Element>, Vec<Element>) =
+                tagged.into_iter().partition(|element| !in_group(element));
+            let at = (top + 1).saturating_sub(members.len());
+            others.splice(at..at, members);
+            others
+        }
+        None => tagged,
+    };
+    Ok(diff_elements(&page.id, &page.elements, &gathered))
 }
 
 /// 解组：选中元素所在的组整体解散（连同没选中的同组成员）。选中的元素都没有成组时报错。
@@ -1039,6 +1296,160 @@ mod tests {
         );
     }
 
+    /// 给页面上的元素打组 id：`groups` 里每一项是一组的成员。
+    fn group_members(doc: &mut Document, groups: &[&[&str]]) {
+        for members in groups {
+            for id in members.iter() {
+                let element = doc.pages[0]
+                    .elements
+                    .iter_mut()
+                    .find(|element| element.base().id == *id)
+                    .expect("元素");
+                set_group(element, Some(format!("group-{}", members[0])));
+            }
+        }
+    }
+
+    /// 应用一次 z 序调整（在副本上），返回调整后的页面顺序（下 → 上）。
+    fn reordered(doc: &Document, ids: &[&str], order: Reorder) -> Vec<String> {
+        let page = page_of(doc, "p1").expect("页面");
+        let mut after = doc.clone();
+        reorder_elements(page, ids, order)
+            .expect("变更")
+            .apply(&mut after)
+            .expect("应用");
+        page_of(&after, "p1")
+            .expect("页面")
+            .elements
+            .iter()
+            .map(|element| element.base().id.clone())
+            .collect()
+    }
+
+    #[test]
+    fn forward_and_backward_step_over_a_whole_group() {
+        // 选中的独立元素上方是一个两成员的组合：上移一层要越过整个组合，不能挤进两个成员之间
+        let (mut doc, _) = doc_with(&["s", "h1", "h2"]);
+        group_members(&mut doc, &[&["h1", "h2"]]);
+        assert_eq!(reordered(&doc, &["s"], Reorder::Forward), ["h1", "h2", "s"]);
+        // 组合整组下移一层：落到独立元素 s 的下面，成员保持相对顺序
+        assert_eq!(
+            reordered(&doc, &["h1", "h2"], Reorder::Backward),
+            ["h1", "h2", "s"]
+        );
+    }
+
+    #[test]
+    fn forward_gathers_a_scattered_group_at_its_topmost_member() {
+        // 成员在 z 序里被 x、y 隔开：整组落到最高成员 g2 原来的位置（再上移一层、越过 z），
+        // 中间的无关元素被挤到组下面，不会被夹进组内
+        let (mut doc, _) = doc_with(&["g1", "x", "y", "g2", "z"]);
+        group_members(&mut doc, &[&["g1", "g2"]]);
+        assert_eq!(
+            reordered(&doc, &["g1", "g2"], Reorder::Forward),
+            ["x", "y", "z", "g1", "g2"]
+        );
+        // 只选到一个成员也是整组一起动
+        assert_eq!(
+            reordered(&doc, &["g2"], Reorder::Forward),
+            ["x", "y", "z", "g1", "g2"]
+        );
+        // 上面已经没有东西：只把成员聚拢到最高成员的位置
+        let (mut doc, _) = doc_with(&["g1", "x", "y", "g2"]);
+        group_members(&mut doc, &[&["g1", "g2"]]);
+        assert_eq!(
+            reordered(&doc, &["g1", "g2"], Reorder::Forward),
+            ["x", "y", "g1", "g2"]
+        );
+    }
+
+    #[test]
+    fn backward_gathers_a_scattered_group_at_its_bottommost_member() {
+        // 整组下移一层越过 z：成员落到最低成员 g2 原来的位置，中间的无关元素留在组上面
+        let (mut doc, _) = doc_with(&["z", "g2", "y", "x", "g1"]);
+        group_members(&mut doc, &[&["g1", "g2"]]);
+        assert_eq!(
+            reordered(&doc, &["g1", "g2"], Reorder::Backward),
+            ["g2", "g1", "z", "y", "x"]
+        );
+        // 下面已经没有东西：只把成员聚拢到最低成员的位置
+        let (mut doc, _) = doc_with(&["g2", "y", "x", "g1"]);
+        group_members(&mut doc, &[&["g1", "g2"]]);
+        assert_eq!(
+            reordered(&doc, &["g1"], Reorder::Backward),
+            ["g2", "g1", "y", "x"]
+        );
+    }
+
+    #[test]
+    fn to_front_and_to_back_carry_every_member_of_a_group() {
+        // 只传了一个成员：置顶 / 置底也是整组一起走，成员相对顺序不变
+        let (mut doc, _) = doc_with(&["g1", "x", "g2"]);
+        group_members(&mut doc, &[&["g1", "g2"]]);
+        assert_eq!(
+            reordered(&doc, &["g1"], Reorder::ToFront),
+            ["x", "g1", "g2"]
+        );
+        assert_eq!(reordered(&doc, &["g1"], Reorder::ToBack), ["g1", "g2", "x"]);
+    }
+
+    #[test]
+    fn two_selected_groups_step_over_each_other_as_whole_blocks() {
+        // 两个组合的成员在 z 序里交错：上移一层后 g 整组越过 h，两个组各自聚拢、互不掺杂
+        let (mut doc, _) = doc_with(&["g1", "h1", "g2", "h2"]);
+        group_members(&mut doc, &[&["g1", "g2"], &["h1", "h2"]]);
+        assert_eq!(
+            reordered(&doc, &["g1", "g2"], Reorder::Forward),
+            ["h1", "h2", "g1", "g2"]
+        );
+        assert_eq!(
+            reordered(&doc, &["h1", "h2"], Reorder::Backward),
+            ["h1", "h2", "g1", "g2"]
+        );
+    }
+
+    #[test]
+    fn reordering_keeps_unselected_elements_in_order_and_undoes_cleanly() {
+        // 选中的 s 夹在散开的组合 H 的两个成员之间：组合按「最高成员所在的那一层」算，
+        // s 上移一层只越过 x；没选中的元素之间相对顺序不变
+        let (mut doc, page_id) = doc_with(&["h1", "s", "x", "h2"]);
+        group_members(&mut doc, &[&["h1", "h2"]]);
+        let page = page_of(&doc, &page_id).expect("页面");
+        let change = reorder_elements(page, &["s"], Reorder::Forward).expect("变更");
+        change.apply(&mut doc).expect("应用");
+        assert_eq!(
+            ids(page_of(&doc, &page_id).expect("页面")),
+            ["h1", "x", "s", "h2"]
+        );
+        change.invert().apply(&mut doc).expect("回滚");
+        assert_eq!(
+            ids(page_of(&doc, &page_id).expect("页面")),
+            ["h1", "s", "x", "h2"]
+        );
+    }
+
+    #[test]
+    fn reorder_handles_a_selection_split_in_two_runs() {
+        // 选中的 e0、e3 中间隔着没选中的 e1、e2：两段选中各归各位，结果与逐个换位的做法一致
+        let (doc, _) = doc_with(&["e0", "e1", "e2", "e3"]);
+        assert_eq!(
+            reordered(&doc, &["e0", "e3"], Reorder::Backward),
+            ["e0", "e1", "e3", "e2"]
+        );
+        assert_eq!(
+            reordered(&doc, &["e0", "e3"], Reorder::Forward),
+            ["e1", "e0", "e2", "e3"]
+        );
+        assert_eq!(
+            reordered(&doc, &["e0", "e3"], Reorder::ToBack),
+            ["e0", "e3", "e1", "e2"]
+        );
+        assert_eq!(
+            reordered(&doc, &["e0", "e3"], Reorder::ToFront),
+            ["e1", "e2", "e0", "e3"]
+        );
+    }
+
     #[test]
     fn diff_detects_insert_update_delete_and_reorder() {
         let (doc, page_id) = doc_with(&["a", "b", "c"]);
@@ -1104,7 +1515,7 @@ mod tests {
             update_elements(page, &[move_element(&doc2, "a", 20.0)]).expect("变更")
         };
         let mut merged = step1;
-        merged.merge(step2);
+        merged.merge(step2).expect("同一页的两步并得起来");
         assert_eq!(merged.elements.len(), 1);
         assert_eq!(
             merged.elements[0].before.as_ref().expect("前像").base().x,
@@ -1329,6 +1740,285 @@ mod tests {
         let err = distribute_elements(page, &["a", "b"], DistributeAxis::Horizontal)
             .expect_err("两个元素没有中间可言");
         assert_eq!(err.code(), "invalid_input");
+    }
+
+    /// 造一组任意尺寸的矩形（页面顺序同传入顺序）。
+    fn doc_sized(elements: &[(&str, f64, f64, f64, f64)]) -> (Document, String) {
+        let mut doc = Document::new("测试", PageSize::A4_LANDSCAPE);
+        let page = doc.pages.last_mut().expect("默认页");
+        page.id = "p1".to_string();
+        for (id, x, y, width, height) in elements {
+            page.elements.push(Element::Shape(ShapeElement {
+                base: ElementBase {
+                    id: id.to_string(),
+                    x: *x,
+                    y: *y,
+                    width: *width,
+                    height: *height,
+                    rotation: 0.0,
+                    locked: false,
+                    flip_h: false,
+                    flip_v: false,
+                    group_id: None,
+                },
+                shape: ShapeKind::Rectangle,
+                style: Default::default(),
+                text: None,
+                stencil: None,
+            }));
+        }
+        (doc, "p1".to_string())
+    }
+
+    /// 两头都自由的直连接线：base 只是占位，几何全在端点上。
+    fn free_connector(id: &str, start: Point, end: Point) -> Element {
+        Element::Connector(ConnectorElement {
+            base: ElementBase {
+                id: id.to_string(),
+                ..ElementBase::new(0.0, 0.0, 1.0, 1.0)
+            },
+            connector: ConnectorKind::Straight,
+            start: Endpoint::Free { point: start },
+            end: Endpoint::Free { point: end },
+            waypoints: Vec::new(),
+            style: Default::default(),
+            text: None,
+        })
+    }
+
+    fn set_locked(doc: &mut Document, id: &str, locked: bool) {
+        let element = doc.pages[0]
+            .elements
+            .iter_mut()
+            .find(|element| element.base().id == id)
+            .expect("元素");
+        match element {
+            Element::Shape(shape) => shape.base.locked = locked,
+            Element::Connector(connector) => connector.base.locked = locked,
+            Element::Text(text) => text.base.locked = locked,
+        }
+    }
+
+    fn connector_endpoints(doc: &Document, id: &str) -> (Point, Point) {
+        let Element::Connector(connector) = doc.pages[0]
+            .elements
+            .iter()
+            .find(|element| element.base().id == id)
+            .expect("连接线")
+        else {
+            panic!("应是连接线")
+        };
+        let (Endpoint::Free { point: start }, Endpoint::Free { point: end }) =
+            (&connector.start, &connector.end)
+        else {
+            panic!("两头都应是自由端")
+        };
+        (*start, *end)
+    }
+
+    fn assert_point_tuple(points: (Point, Point), start: (f64, f64), end: (f64, f64)) {
+        assert_point(points.0, start.0, start.1);
+        assert_point(points.1, end.0, end.1);
+    }
+
+    #[test]
+    fn align_of_a_single_group_changes_nothing() {
+        // 只选了一个组合：它的外接框就是对齐目标，整组原地不动——而不是让成员互相压到一起
+        let (mut doc, _) = doc_at(&[("a", 0.0, 0.0), ("b", 50.0, 10.0)]);
+        group_members(&mut doc, &[&["a", "b"]]);
+        let page = doc.pages.first().expect("页面");
+        for alignment in [
+            Alignment::Left,
+            Alignment::Center,
+            Alignment::Right,
+            Alignment::Top,
+            Alignment::Middle,
+            Alignment::Bottom,
+        ] {
+            let change = align_elements(page, &["a", "b"], alignment).expect("变更");
+            assert!(change.is_empty(), "{alignment:?}: {change:?}");
+        }
+    }
+
+    #[test]
+    fn align_moves_a_group_as_one_unit() {
+        // a、b 成组（组的外接框 x ∈ [0,60]），c 在右边：对齐左边时组已经贴着目标线，整组不动
+        let (mut doc, page_id) = doc_at(&[("a", 0.0, 0.0), ("b", 50.0, 10.0), ("c", 120.0, 30.0)]);
+        group_members(&mut doc, &[&["a", "b"]]);
+        let page = page_of(&doc, &page_id).expect("页面");
+        let change = align_elements(page, &["a", "b", "c"], Alignment::Left).expect("变更");
+        change.apply(&mut doc).expect("应用");
+        assert_eq!(
+            (x_of(&doc, "a"), x_of(&doc, "b"), x_of(&doc, "c")),
+            (0.0, 50.0, 0.0),
+            "成员之间的布局保持原样"
+        );
+
+        // 组整体离目标线差 10：整组平移 10，成员相对位置不变
+        let (mut doc, page_id) = doc_at(&[("a", 10.0, 0.0), ("b", 60.0, 10.0), ("c", 0.0, 30.0)]);
+        group_members(&mut doc, &[&["a", "b"]]);
+        let page = page_of(&doc, &page_id).expect("页面");
+        let change = align_elements(page, &["a", "b", "c"], Alignment::Left).expect("变更");
+        change.apply(&mut doc).expect("应用");
+        assert_eq!(
+            (x_of(&doc, "a"), x_of(&doc, "b"), x_of(&doc, "c")),
+            (0.0, 50.0, 0.0)
+        );
+        assert_eq!(
+            (y_of(&doc, "a"), y_of(&doc, "b"), y_of(&doc, "c")),
+            (0.0, 10.0, 30.0),
+            "左对齐不动 y"
+        );
+        change.invert().apply(&mut doc).expect("回滚");
+        assert_eq!(
+            (x_of(&doc, "a"), x_of(&doc, "b"), x_of(&doc, "c")),
+            (10.0, 60.0, 0.0)
+        );
+
+        // 居中：组的外接框 [0,60] 中心 30，选择集 [0,110] 中心 55 → 整组右移 25
+        let (mut doc, page_id) = doc_at(&[("a", 0.0, 0.0), ("b", 50.0, 10.0), ("c", 100.0, 30.0)]);
+        group_members(&mut doc, &[&["a", "b"]]);
+        let page = page_of(&doc, &page_id).expect("页面");
+        let change = align_elements(page, &["a", "b", "c"], Alignment::Center).expect("变更");
+        change.apply(&mut doc).expect("应用");
+        assert_eq!(
+            (x_of(&doc, "a"), x_of(&doc, "b"), x_of(&doc, "c")),
+            (25.0, 75.0, 50.0)
+        );
+    }
+
+    #[test]
+    fn align_leaves_locked_members_of_a_group_in_place() {
+        // 组里 b 锁定：只传可动的 a，a 按自己的外接框对齐，b 原地不动
+        let (mut doc, page_id) = doc_at(&[("a", 0.0, 0.0), ("b", 50.0, 10.0), ("c", 120.0, 30.0)]);
+        group_members(&mut doc, &[&["a", "b"]]);
+        set_locked(&mut doc, "b", true);
+        let page = page_of(&doc, &page_id).expect("页面");
+        let change = align_to_bounds(
+            page,
+            &["a", "c"],
+            Alignment::Right,
+            Bounds::from_rect(-50.0, -50.0, 250.0, 150.0),
+        )
+        .expect("变更");
+        change.apply(&mut doc).expect("应用");
+        assert_eq!((x_of(&doc, "a"), x_of(&doc, "c")), (190.0, 190.0));
+        assert_eq!(
+            (x_of(&doc, "b"), y_of(&doc, "b")),
+            (50.0, 10.0),
+            "锁定的成员不动"
+        );
+    }
+
+    #[test]
+    fn align_and_distribute_measure_connectors_by_their_route() {
+        // 两头都自由的连接线：base 只是 (0,0,1,1) 的占位，外接框要按路线算，否则对齐时纹丝不动
+        let (mut doc, page_id) = doc_with(&[]);
+        doc.pages[0].elements.push(free_connector(
+            "l",
+            Point::new(100.0, 100.0),
+            Point::new(200.0, 150.0),
+        ));
+        let page = page_of(&doc, &page_id).expect("页面");
+        let bounds = Bounds::from_rect(0.0, 0.0, 400.0, 400.0);
+        let change = align_to_bounds(page, &["l"], Alignment::Left, bounds).expect("变更");
+        change.apply(&mut doc).expect("应用");
+        assert_point_tuple(connector_endpoints(&doc, "l"), (0.0, 100.0), (100.0, 150.0));
+
+        let page = page_of(&doc, &page_id).expect("页面");
+        let change = align_to_bounds(page, &["l"], Alignment::Top, bounds).expect("变更");
+        change.apply(&mut doc).expect("应用");
+        assert_point_tuple(connector_endpoints(&doc, "l"), (0.0, 0.0), (100.0, 50.0));
+    }
+
+    #[test]
+    fn distribute_spaces_groups_as_single_units() {
+        // a、b 成组（占 x ∈ [10,100]），c、d 各自独立：三个单元，跨度 10..240、总长 170，两个间隙各 30
+        let (mut doc, page_id) = doc_at(&[
+            ("a", 10.0, 0.0),
+            ("b", 60.0, 0.0),
+            ("c", 110.0, 0.0),
+            ("d", 200.0, 0.0),
+        ]);
+        group_members(&mut doc, &[&["a", "b"]]);
+        let page = page_of(&doc, &page_id).expect("页面");
+        let change = distribute_elements(page, &["a", "b", "c", "d"], DistributeAxis::Horizontal)
+            .expect("变更");
+        change.apply(&mut doc).expect("应用");
+        assert_eq!(
+            (x_of(&doc, "a"), x_of(&doc, "b")),
+            (10.0, 60.0),
+            "组内布局不变"
+        );
+        assert_eq!((x_of(&doc, "c"), x_of(&doc, "d")), (130.0, 200.0));
+    }
+
+    #[test]
+    fn distribute_counts_a_group_as_one_unit() {
+        // 三个元素里两个成组：只有两个单元，没有「中间」可言
+        let (mut doc, _) = doc_at(&[("a", 0.0, 0.0), ("b", 100.0, 10.0), ("c", 40.0, 30.0)]);
+        group_members(&mut doc, &[&["a", "b"]]);
+        let page = doc.pages.first().expect("页面");
+        let err = distribute_elements(page, &["a", "b", "c"], DistributeAxis::Horizontal)
+            .expect_err("两个单元没有中间可言");
+        assert_eq!(err.code(), "invalid_input");
+    }
+
+    #[test]
+    fn distribute_moves_every_member_of_a_group_by_the_same_delta() {
+        // 中间的单元是一个组合：整组挪到等间隙的位置，成员之间的错位原样保留
+        let (mut doc, page_id) = doc_at(&[
+            ("a", 0.0, 0.0),
+            ("b", 30.0, 20.0),
+            ("c", 200.0, 0.0),
+            ("d", 400.0, 0.0),
+        ]);
+        group_members(&mut doc, &[&["b", "c"]]);
+        let page = page_of(&doc, &page_id).expect("页面");
+        let change = distribute_elements(page, &["a", "b", "c", "d"], DistributeAxis::Horizontal)
+            .expect("变更");
+        change.apply(&mut doc).expect("应用");
+        // 单元：a [0,10]、组 [30,210]、d [400,410]：跨度 410、总长 200，两个间隙各 105
+        // 组从 30 挪到 115（+85）
+        assert_eq!((x_of(&doc, "a"), x_of(&doc, "d")), (0.0, 400.0), "两端不动");
+        assert_eq!((x_of(&doc, "b"), x_of(&doc, "c")), (115.0, 285.0));
+        assert_eq!((y_of(&doc, "b"), y_of(&doc, "c")), (20.0, 0.0));
+        change.invert().apply(&mut doc).expect("回滚");
+        assert_eq!((x_of(&doc, "b"), x_of(&doc, "c")), (30.0, 200.0));
+    }
+
+    #[test]
+    fn distribute_falls_back_to_even_centers_when_the_space_is_insufficient() {
+        // a 宽 40（0..40），c（45..55）、b（46..56）挤在右边：总长 60 超过跨度 56，等间隙是负的。
+        // 这时不按「负间隙」铺，改成中心点等距：a 中心 20、b 中心 51，c 的中心落在两者正中 35.5
+        let (mut doc, page_id) = doc_sized(&[
+            ("a", 0.0, 0.0, 40.0, 10.0),
+            ("c", 45.0, 20.0, 10.0, 10.0),
+            ("b", 46.0, 40.0, 10.0, 10.0),
+        ]);
+        let page = page_of(&doc, &page_id).expect("页面");
+        let change =
+            distribute_elements(page, &["a", "b", "c"], DistributeAxis::Horizontal).expect("变更");
+        change.apply(&mut doc).expect("应用");
+        assert_eq!((x_of(&doc, "a"), x_of(&doc, "b")), (0.0, 46.0), "两端不动");
+        assert!((x_of(&doc, "c") - 30.5).abs() < 1e-9, "{}", x_of(&doc, "c"));
+        assert_eq!(y_of(&doc, "c"), 20.0, "横向分布不动 y");
+        change.invert().apply(&mut doc).expect("回滚");
+        assert!((x_of(&doc, "c") - 45.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn distribute_keeps_equal_gaps_as_long_as_they_are_not_negative() {
+        // 刚好装得下（间隙 0）仍按等间隙铺：三个 10 宽的元素首尾相接
+        let (mut doc, page_id) = doc_at(&[("a", 0.0, 0.0), ("b", 5.0, 0.0), ("c", 20.0, 0.0)]);
+        let page = page_of(&doc, &page_id).expect("页面");
+        let change =
+            distribute_elements(page, &["a", "b", "c"], DistributeAxis::Horizontal).expect("变更");
+        change.apply(&mut doc).expect("应用");
+        assert_eq!(
+            (x_of(&doc, "a"), x_of(&doc, "b"), x_of(&doc, "c")),
+            (0.0, 10.0, 20.0)
+        );
     }
 
     #[test]

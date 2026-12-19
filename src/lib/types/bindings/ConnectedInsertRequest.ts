@@ -2,7 +2,11 @@
 import type { ShapeKind } from "./ShapeKind";
 
 /**
- * `connected_shape_insert` 入参：在 `source` 第 `port` 个胶点的外侧插入一个相连的新图形，
- * 并从该胶点连到新图形。悬浮「+」快速添加用。
+ * `connected_shape_insert` 入参：在 `source` 第 `port` 条边的外侧插入一个相连的新图形，并从来源
+ * 朝这条边的端口连到新图形。悬浮「+」快速添加用。
  */
-export type ConnectedInsertRequest = { source: string, port: number, shape: ShapeKind, zoom: number, };
+export type ConnectedInsertRequest = { source: string, 
+/**
+ * 「+」所在的边：0=上，1=右，2=下，3=左——按图形画出来的样子数（镜像、旋转都已算进去）。
+ */
+port: number, shape: ShapeKind, zoom: number, };

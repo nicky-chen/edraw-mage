@@ -299,24 +299,6 @@ pub fn to_local(base: &ElementBase, point: Point) -> Point {
     rotate_point(point, element_center(base), -base.rotation).sub(Point::new(base.x, base.y))
 }
 
-/// 按元素的镜像标记翻转局部坐标（水平翻转：x → 宽 − x；垂直翻转同理）。
-/// 镜像只作用于图形路径：命中判定要把「路径所在的坐标系」里的点还原回模型坐标，
-/// 连接点则相反——在模型坐标里算好再翻到路径那一侧。两次调用回到原值。
-pub fn flip_local(base: &ElementBase, local: Point) -> Point {
-    Point::new(
-        if base.flip_h {
-            base.width - local.x
-        } else {
-            local.x
-        },
-        if base.flip_v {
-            base.height - local.y
-        } else {
-            local.y
-        },
-    )
-}
-
 /// 元素局部坐标 → 文档坐标。`to_local` 的逆变换。
 pub fn to_document(base: &ElementBase, point: Point) -> Point {
     rotate_point(

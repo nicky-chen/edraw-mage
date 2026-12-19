@@ -378,7 +378,7 @@ mod tests {
             ("symbol_catalog", json!({})),
             (
                 "stencil_import",
-                json!({ "req": { "json": r#"{"schema":1,"source":{"id":"ipc_smoke","name":"联调桥冒烟","license":"","notice":""},"stencils":[{"id":"box","name":"方框","width":80.0,"height":60.0,"aspect":"variable","outline":"M0 0 H1 V1 H0 Z","details":"","filled":true}]}"# } }),
+                json!({ "req": { "json": r#"{"schema":2,"source":{"id":"ipc_smoke","name":"联调桥冒烟","license":"","notice":""},"stencils":[{"id":"box","name":"方框","width":80.0,"height":60.0,"aspect":"variable","outline":"M0 0 H1 V1 H0 Z","details":"","filled":true}]}"# } }),
             ),
             ("pages_render", json!({})),
             // 草稿恢复在已有文档时被忽略（当前文档优先），只验证命令可达
@@ -575,7 +575,7 @@ mod tests {
         let bad = dir.join("bad.json");
         let missing = dir.join("missing.json");
         std::fs::write(&good, VALID_PACK).expect("写符号包");
-        std::fs::write(&bad, VALID_PACK.replace("\"schema\": 1", "\"schema\": 2"))
+        std::fs::write(&bad, VALID_PACK.replace("\"schema\": 2", "\"schema\": 99"))
             .expect("写符号包");
         let cleanup = |dir: &std::path::Path| std::fs::remove_dir_all(dir).ok();
 
@@ -599,7 +599,7 @@ mod tests {
 
     /// 一个最小的合法符号包（转换脚本产出的格式）。
     const VALID_PACK: &str = r#"{
-  "schema": 1,
+  "schema": 2,
   "generator": "test",
   "source": { "id": "flowchart", "name": "flowchart.xml", "license": "Apache-2.0" },
   "stencils": [

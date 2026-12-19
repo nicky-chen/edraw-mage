@@ -82,6 +82,8 @@ pub struct SceneDto {
 pub struct SelectionBox {
     pub ids: Vec<String>,
     pub geometry: SelectionGeometry,
+    /// 选区能不能拖手柄缩放：选中有锁定的元素、或只有连接线时为假（前端不画缩放手柄）。
+    pub resizable: bool,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -170,6 +172,10 @@ pub struct GestureBeginRequest {
     pub x: f64,
     pub y: f64,
     pub zoom: f64,
+    /// 拖动复制：按住 Ctrl / Cmd 在元素上拖动时为真——把选中的元素原地复制一份，拖的是副本。
+    #[serde(default)]
+    #[ts(optional)]
+    pub copy: Option<bool>,
 }
 
 /// `gesture_update` / `gesture_end` 入参。
@@ -179,8 +185,17 @@ pub struct GesturePoint {
     pub x: f64,
     pub y: f64,
     pub zoom: f64,
+    /// 移动时锁住轴向（只走横 / 竖）；旋转时按 15° 步进。
     #[serde(default)]
     pub shift: bool,
+    /// 拖手柄时以元素中心为锚点缩放（两端一起伸缩）；移动时临时关闭吸附。
+    #[serde(default)]
+    #[ts(optional)]
+    pub alt: Option<bool>,
+    /// 这一帧要不要吸附：关掉了参考线显示、或按住修饰键临时关闭吸附时为假；不传就是吸附。
+    #[serde(default)]
+    #[ts(optional)]
+    pub snap: Option<bool>,
 }
 
 /// `scene_get` / `undo` / `redo` 的入参：视口缩放（选中框手柄的间距按屏幕像素保持恒定）。
@@ -503,8 +518,8 @@ pub struct ConnectorInsertRequest {
     pub zoom: f64,
 }
 
-/// `connected_shape_insert` 入参：在 `source` 第 `port` 个胶点的外侧插入一个相连的新图形，
-/// 并从该胶点连到新图形。悬浮「+」快速添加用。
+/// `connected_shape_insert` 入参：在 `source` 第 `port` 条边的外侧插入一个相连的新图形，并从来源
+/// 朝这条边的端口连到新图形。悬浮「+」快速添加用。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(
     export,
@@ -512,6 +527,7 @@ pub struct ConnectorInsertRequest {
 )]
 pub struct ConnectedInsertRequest {
     pub source: String,
+    /// 「+」所在的边：0=上，1=右，2=下，3=左——按图形画出来的样子数（镜像、旋转都已算进去）。
     pub port: u32,
     pub shape: ShapeKind,
     pub zoom: f64,

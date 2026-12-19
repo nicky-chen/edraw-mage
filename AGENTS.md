@@ -12,14 +12,15 @@
 - **类型契约用 ts-rs**：命令入参与返回类型标 `#[derive(ts_rs::TS)]` + `#[ts(export, export_to = "../../src/lib/types/bindings/<Name>.ts")]`（路径相对 `src-tauri/src/`）。改了类型跑 `pnpm bindings:gen` 并提交生成物（`pnpm verify` 校验生成物与 Rust 定义一一对应且已提交）。前端从 `@/lib/types/bindings/<Name>` 导入，禁止手写镜像类型。
 - **新增命令四处一起改**：`commands/` 里写 `handle_*` 处理函数与 `#[tauri::command]` 薄封装；`lib.rs` 的 `generate_handler!`；`ipc_bridge::routes`（参数名与命令形参名一致）；`src/lib/ipc.ts` 加带类型的包装函数。`COMMAND_NAMES` 同步，测试会按真实注册表把每个命令经 IPC 调一遍。
 - **视口（缩放 / 平移）是前端状态**，随手势事件带给 Rust。原点、可平移范围与以指针为锚的缩放都在 `src/editor/layout.ts`（`pagePlacement` / `zoomedPan`）：页面在视口里居中，页外四周各留 `PAN_OVERSCROLL` 可滚；滚轮平移、Ctrl / Cmd + 滚轮在指针处缩放、空格或中键拖拽、滚动条拖动都只改同一份 `pan`。
-- **直角折线绕开途中的图形**（`routing::route_around_boxes`，只在没有用户拐点时启用）：两端所在元素的外接框照绕（出线方向与另一端相反时不再穿过自己的图形）；途中的障碍取其他图形 / 文字的呈现外接框，其中包含任一端点的框算背景（图形放在容器 / 大底板上）、不绕。只在两端包围盒周围 `CORRIDOR_REACH` 内取至多 `MAX_OBSTACLES` 个障碍，在「出线点 + 障碍各边」的稀疏网格上按「长度 + 拐弯代价」找路，找不到退回普通肘形折线。
+- **连接点只有一个来源**（`engine/ports.rs`）：`PortRef::Index { index }` 是第 index 个固定端口——内置形状与没声明连接点的符号是四边中点（上、右、下、左），符号包里声明了连接点的符号是第 index 个声明点、端口数取声明数（`ports::port_count`），胶点、端点解析、出线方向都从同一张表取。周界投影（`PortRef::Auto`）是从元素中心朝另一端打到画出来的轮廓上；镜像与旋转都在解析里算好。按方向找端口（快速添加的「+」所在边）用 `ports::port_facing`：镜像过的元素第 i 个端口未必还在第 i 边，声明点的顺序也未必是上右下左，不要拿边的下标直接当端口下标。
+- **直角折线绕开途中的图形**（`routing::route_around_boxes`）：两端所在元素的外接框照绕（出线方向与另一端相反时不再穿过自己的图形）；途中的障碍取其他图形 / 文字的呈现外接框，其中包含任一端点的框算背景（图形放在容器 / 大底板上）、不绕。只在两端包围盒周围 `CORRIDOR_REACH` 内取至多 `MAX_OBSTACLES` 个障碍，在「出线点 + 障碍各边」的稀疏网格上按「长度 + 拐弯代价」找路；标准净空挤不下（障碍紧贴端口）就逐级缩小净空再试，找不到退回普通肘形折线。带用户拐点时按段处理：头一段从起点所在的框沿出线方向出来、最后一段逆着终点端口的朝向进到终点所在的框（这两段照样绕开途中的障碍），中间的段是用户定的路。自动端口的位置与出线方向都朝着路线上的下一点（相邻拐点，没有就是另一端）。两头钉在同一个元素上的直角线走自环（`routing::self_loop`），不横穿元素。连接线标注放在路线的弧长中点（`routing::polyline_midpoint`），竖直段上放到线的右侧。
 - **页面可以随内容长大**：页面的「自动扩展」开关（`Page.auto_expand`，落库）打开时，经 `commit_change` 的修改应用完就按内容外扩页面（四周留 `CONTENT_MARGIN`），折成一步整页变更与这次修改同入撤销栈；「适应到绘图」（`PageAction::FitToDrawing`）把页面缩到内容外接框。内容范围由 `ops::content_bounds` 算，随场景的 `content_bounds` 下发。
 - **幻灯片演示不动文档**：`pages_render` 让 Rust 只读地渲染任意一页（`PagePreview`），演示与自定义放映只拿它来画，不切页、不进历史。
-- **手势协议**：`gesture_begin / update / end` 三段式；非手势的修改一律经 `commands::commit_change`（撤销 / 重做、页面操作同样先调 `abandon_gesture`）——它会先放弃悬着的手势，迟到的收尾就不会拿旧快照盖掉其间的修改。不要绕开它直接改页面。
+- **手势协议**：`gesture_begin / update / end` 三段式，外加 `gesture_cancel`（拖动中按 Esc：页面回到手势开始前的样子、不入撤销栈）。状态位由前端随手势带上来：`GestureBeginRequest.copy`（按住 Ctrl / Cmd 拖动 = 选中的原地留一份副本，拖的是副本）；`GesturePoint.shift`（移动锁主轴、缩放等比、旋转 15° 步进、框选加选）、`alt`（缩放以中心为锚：被拖的边 / 角跟住指针、对边镜像，尺寸变化是指针位移的两倍；其余手势临时不吸附）、`snap`（吸附开关，`false` 不吸）。拖拐点：`Bend { index: None }` 新增一个拐点（落在按下点到路线的最近点上，按弧长位置决定排在第几个），`Some(i)` 直接拖第 i 个拐点；拐点按「指针 − 抓取偏移」走，贴着线条起拖不跳；拐点被拖回线上（去掉它路线不变）就收掉。两头都钉在元素上的连接线不开拖动手势。按手柄缩放以选区框为基准（全部选中元素的呈现框，手柄就画在上面）：单个形状 / 文本沿自身的边伸缩，选了多个时整组缩放（`geom::resize::GroupScale`），连接线的自由端点与拐点跟着同一映射走，选区里有旋转过的元素就整组等比。框选不选把框整个包住的元素（容器 / 大底板）。点选时组里的成员等于整组；选区已经在这个组里时再点一个成员就只选它（二次点击进组）。非手势的修改一律经 `commands::commit_change`（撤销 / 重做、页面操作同样先调 `abandon_gesture`）——它会先放弃悬着的手势，迟到的收尾就不会拿旧快照盖掉其间的修改。不要绕开它直接改页面。
 - **画布指针事件的两条经验**：按下时视口捕获了指针，随后的 click / dblclick 目标是视口本身，识别元素要靠按下时的目标；拾取与开手势要等引擎往返，松开可能先到，开完手势必须立刻收尾（`CanvasStage` 的 `beginAfterPick`）。画布交互改动后要起联调桥在真实浏览器里冒烟，jsdom 测不出这两类问题。
 - **前端模块依赖走白名单**：`architecture-policy.json` 规定每个顶层模块能 import 谁（`pnpm architecture:check`，零基线）。`components` 是通用基座、不依赖业务模块；业务模块只向下依赖 `components` / `i18n` / `lib`。功能区与面板要驱动编辑器时，经 `lib/editorActions.ts` 的上下文拿动作（编辑器视图在顶层 Provide），不 import `editor`。新增顶层模块先在策略里声明，`editor` 需要组合 `ribbon` / `library` / `panels` 时才放开对应依赖。
 - Node 脚本（`scripts/`）是开发工具链，不算引擎逻辑。
-- **形状只有一个来源**：内置符号全在 `engine/shapes/`——`mod.rs` 的 `symbol_table!` 登记分类、默认尺寸、轮廓路径、细节线与文字区；轮廓一律是 SVG 路径（`path.rs` 负责解析 / 展平 / 镜像 / 缩放），命中判定、周界、连接点都从它推导。新增形状：先加表项，再 `pnpm i18n:sync` 补三语的 `shape.<id>`。外部符号包（`engine/stencil.rs`）是 drawio 符号库的转换产物：路径写在单位框里，装载时校验、按尺寸展开。两者的几何入口是同一个 `Geometry`（内置 `ShapeKind` 或符号包符号）：轮廓、细节线、文字区、命中、连接点一律经它取，不要按 `ShapeKind` 另开分支。
+- **形状只有一个来源**：内置符号全在 `engine/shapes/`——`mod.rs` 的 `symbol_table!` 登记分类、默认尺寸、轮廓路径、细节线与文字区；轮廓一律是 SVG 路径（`path.rs` 负责解析 / 展平 / 镜像 / 缩放），命中判定、周界、连接点都从它推导。新增形状：先加表项，再 `pnpm i18n:sync` 补三语的 `shape.<id>`。外部符号包（`engine/stencil.rs`）是 drawio 符号库的转换产物：路径写在单位框里，装载时校验、按尺寸展开；轮廓可以由多个环组成（nonzero 填充），圆角矩形按实际尺寸算圆角，符号可以声明连接点。两者的几何入口是同一个 `Geometry`（内置 `ShapeKind` 或符号包符号，符号包符号连同它声明的连接点）：轮廓、细节线、文字区、命中、连接点一律经它取，不要按 `ShapeKind` 另开分支。镜像经 `Geometry::flipped` 得到的视图算（坐标是图形实际画出来的位置）：轮廓、细节线、文字区、命中、连接点都从视图取，不对称的符号翻转后它们才跟着翻到同一侧，不要自己拿 `flip_h` / `flip_v` 翻坐标。圆角半径按短边成比例（`Geometry::corner_radius`，画轮廓、命中、周界用同一个值）；等比符号塞进不等比的框时图形居中缩小，文字区与连接点的回退以视觉框（`Geometry::visual_box`）为准。
 - **符号包在运行时装载**：启动时把符号包目录里的 `*.json` 登进进程级的 `StencilLibrary`（桌面端读应用数据目录下的 `stencils/`，联调桥用 `--stencils` 指定；坏包跳过并在日志里报出来）。符号是应用级素材、不是文档状态，文档里的图形只用 `包/符号` 引用它（`ShapeElement.stencil`）；包没装载时图形退回 `shape` 字段里的内置替身，内容不丢。符号目录在五个内置分类之后追加已装载的包：组标识 `pack/<包标识>`、组名是包名，符号标识 `包/符号`、名字取自包里（内置分类与符号的名字留空，界面按标识翻译）。插入与替换形状的入参都是 `shape` + `stencil` 两个字段（`lib/symbolNames.ts` 的 `splitSymbolId` 负责拆）。
 
 ## 目录
@@ -80,12 +81,17 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - drawio 的内置符号库可以转成本产品的符号包：
 
   ```sh
-  pnpm stencils:convert --input "<drawio 目录>/js/stencils.min.js" --out design/stencils [--only er,flowchart]
+  pnpm stencils:convert --input "<drawio 目录>/js/stencils.min.js" --out design/stencils [--only flowchart]
   cargo run -p edraw-mage -- --check-stencils design/stencils/flowchart.json
   ```
 
   - 输入是 drawio 发布包里的 `js/stencils.min.js`：一个自解压档案（base64 → 原始 deflate → 差分编码的 XML 树），不是明文 XML；解码逻辑在 `scripts/lib/stencil-pack.mjs`。路径一律走参数，不写死。
-  - 转换只取几何：轮廓、细节线、默认尺寸、是否等比。文字、图片、颜色不取——配色由本产品的主题决定。带倾角的圆弧在转换时展平成折线，所以包里的圆弧都不带倾角，宽高分别缩放不会歪。
+  - 转换只取几何：轮廓、细节线、默认尺寸、是否等比、连接点声明。文字、图片、颜色不取——配色由本产品的主题决定。带倾角的圆弧在转换时展平成折线，所以包里的圆弧都不带倾角，宽高分别缩放不会歪。
+  - 包格式是版本 2（`schema: 2`）：装载器只认这一版，版本不符会把读到的与引擎认的版本号一起报出来，旧包用转换脚本重转即可。
+    - 轮廓是「主落笔」的全部段：一个符号的轮廓常由同一次落笔里的多个闭合环组成，环绕方向原样保留，填充规则写在符号的 `fill` 里（`nonzero`：与外环反向的嵌套环是孔、同向的环叠在一起是并集）。与轮廓不相交的其它填充落笔也并入轮廓（整体一个填充色），嵌在轮廓里或与轮廓交叠的留在细节线。细节线按段保留、只描边，开放的段不闭合。
+    - 圆角矩形写成 `R x y w h arcsize` 图元：框是单位框坐标，圆角在展开时按实际尺寸算（半径 = 短边 × arcsize%，与内置圆角矩形走同一个函数），宽高分别缩放后圆角还是圆的。
+    - `<connections>` 转成符号的 `connections`（单位框比例坐标、周界投影标记、名称；`dx` / `dy` 是不随元素大小缩放的绝对偏移，为 0 不写）。声明的连接点随符号走：`Geometry::of` 把它们带在几何上，`declared_port_points(w, h)` 取换算到元素坐标的点。
+    - 源符号没写 `w` / `h` 按 100×100 算；`include-shape`（只认同一个符号集里的引用）、`rounded="1"` 折线、`close` 之后不接 `move` 的续画都按源实现的规则求值（内置符号库里前两种没有实例）。
   - `--check-stencils` 用引擎自己的装载器（`engine/stencil.rs`）校验格式版本、标识唯一、默认尺寸与路径合法性，并把每个符号按默认尺寸展开一遍。转换脚本改了格式就同步改装载器与 `SCHEMA_VERSION`。
 - 转换产物沿用 drawio 的许可：Apache-2.0，且不得用于 Atlassian 生态——这条说明随包写进 `source.license` / `source.notice`，分发时不要删。产物默认放 `design/stencils/`，不随仓库提交；哪些包随产品分发，另行决定。
 - 运行时装载已接通（见「架构边界」的「符号包在运行时装载」）：桌面端启动时读应用数据目录下的 `stencils/*.json`，目录不存在就什么都不装；联调桥 `pnpm dev:webui` 默认带 `--stencils design/stencils`。符号库面板按「加入了的分类」显示，目录里新出现的包默认加入（面板记的是「加入了的」和「见过的」两份列表，只有用户移出去的才一直藏着）。文档里引用了没装载的符号时，图形照内置替身画、内容不丢。

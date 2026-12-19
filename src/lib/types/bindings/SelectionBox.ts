@@ -4,4 +4,8 @@ import type { SelectionGeometry } from "./SelectionGeometry";
 /**
  * 选择集的可视化：几何给前端画虚线框与手柄，`ids` 标明作用对象。
  */
-export type SelectionBox = { ids: Array<string>, geometry: SelectionGeometry, };
+export type SelectionBox = { ids: Array<string>, geometry: SelectionGeometry, 
+/**
+ * 选区能不能拖手柄缩放：选中有锁定的元素、或只有连接线时为假（前端不画缩放手柄）。
+ */
+resizable: boolean, };

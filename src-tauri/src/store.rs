@@ -59,12 +59,16 @@ pub enum Gesture {
         originals: Vec<Element>,
         bounds: Bounds,
     },
-    /// 按手柄缩放（单元素沿自身边伸缩，多元素整组缩放）；只作用于形状与文本。
+    /// 按手柄缩放：单个形状 / 文本沿自身的边伸缩（旋转过的也是），选了多个时整组按选区框缩放。
+    /// `originals` 是跟着走的未锁定元素（形状、文本，以及有自由端点 / 拐点的连接线）；
+    /// `frame` 是选区里全部元素的呈现几何——手柄就画在它们的外包上，缩放的基准和它是
+    /// 同一个框才不会一上手就跳。
     /// `grab_offset` 是按下时指针相对「手柄对应的选区角 / 边中点」的偏移：手柄画在选区
     /// 外侧，缩放按「指针 − 偏移」贴回，按住手柄不动就不会改动尺寸。
     Resize {
         handle: Handle,
-        originals: Vec<ElementBase>,
+        originals: Vec<Element>,
+        frame: Vec<ElementBase>,
         grab_offset: Point,
     },
     /// 绕选区中心旋转（Shift = 15° 步进）。
@@ -80,7 +84,13 @@ pub enum Gesture {
     /// 拖已有连接线的一端（`start_side` 为真是起点端），另一端不动。
     Endpoint { id: String, start_side: bool },
     /// 拖连接线的拐点：`index` 指向拐点数组（新增的拐点在手势开始时已插入）。
-    Bend { id: String, index: usize },
+    /// `grab_offset` 是按下时指针相对拐点的偏移：拐点按「指针 − 偏移」走，在线条旁边起拖
+    /// （拾取容差内）拐点从线上的投影点起跟手，不先跳到指针上。
+    Bend {
+        id: String,
+        index: usize,
+        grab_offset: Point,
+    },
 }
 
 /// 编辑器后端的全部可变状态。命令处理函数只拿得到它、不碰 `AppHandle`，

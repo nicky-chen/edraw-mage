@@ -2,8 +2,10 @@
 //!
 //! 坐标是元素局部坐标：左上角为原点，宽 `w` 高 `h`；元素的位置与旋转由渲染项的
 //! transform 负责，路径本身不含位移。轮廓一律写成 SVG 路径（单一事实来源）：渲染直接用
-//! 路径串，命中判定与周界求交靠 [`path::flatten`] 把它展平成多边形；左右 / 上下的镜像
-//! 变体靠改写命令得到。全部是自绘的基础图形与标准符号，不取自任何产品。
+//! 路径串，命中判定、周界求交、连接点、文字区靠 [`path::flatten_subpaths`] 把它展平成
+//! 带闭合标记的折线再推导（入口见 [`Geometry`]：没翻转的用它的方法与 [`outline_hit`] /
+//! [`text_rect`]，带翻转标记的用 [`Geometry::flipped`] 得到的 [`Flipped`] 视图）；
+//! 左右 / 上下的镜像变体靠改写命令得到。全部是自绘的基础图形与标准符号，不取自任何产品。
 
 pub mod path;
 
@@ -12,12 +14,18 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::geom::Point;
+use super::geom::hit::winding_number;
+use super::geom::{Bounds, Point};
 use super::model::ShapeElement;
-use super::stencil::StencilDef;
+use super::stencil::{StencilDef, StencilPort};
 
-/// 圆角矩形默认圆角半径（pt），与参考软件的默认矩形一致。
+pub use path::Subpath;
+
+/// 圆角矩形在默认尺寸（160×100）下的圆角半径（pt），与参考软件默认的圆角矩形一致。
+/// 它只是默认尺寸下的值：任意尺寸下的半径按短边成比例，用 [`Geometry::corner_radius`] 取。
 pub const DEFAULT_CORNER_RADIUS: f64 = 16.0;
+/// 圆角半径占短边的比例：默认矩形高 100、半径 16。
+pub const CORNER_RADIUS_RATIO: f64 = DEFAULT_CORNER_RADIUS / 100.0;
 
 /// 内置形状（符号）。顺序即下标：[`ShapeKind::def`] 靠它查表。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -137,7 +145,9 @@ impl SymbolCategory {
 #[derive(Debug, Clone)]
 pub enum Geometry {
     Builtin(ShapeKind),
-    Stencil(Arc<StencilDef>),
+    /// 符号包里的符号，连同它在包里声明的连接点（单位框；没声明是空表）。连接点跟着符号走，
+    /// 取轮廓与取连接点是同一次查库，端口解析不用再按 `包/符号` 回查。
+    Stencil(Arc<StencilDef>, Arc<[StencilPort]>),
 }
 
 impl From<ShapeKind> for Geometry {
@@ -147,17 +157,22 @@ impl From<ShapeKind> for Geometry {
 }
 
 impl From<Arc<StencilDef>> for Geometry {
+    /// 没带连接点声明的符号（测试与装载器内部用）；元素上的符号走 [`Geometry::of`]。
     fn from(stencil: Arc<StencilDef>) -> Self {
-        Self::Stencil(stencil)
+        Self::Stencil(stencil, Arc::from(Vec::new()))
     }
 }
 
 impl Geometry {
-    /// 元素的几何来源：元素引用的符号包符号（已装载）优先；装载不到时退回内置的 `shape`
-    /// （按替身画，内容不丢）。没引用符号包的元素就是它自己的 `shape`。
+    /// 元素的几何来源：元素引用的符号包符号（已装载）优先，连同它声明的连接点；装载不到时
+    /// 退回内置的 `shape`（按替身画，内容不丢）。没引用符号包的元素就是它自己的 `shape`。
     pub fn of(shape: &ShapeElement) -> Self {
-        match shape.stencil.as_deref().and_then(super::stencil::lookup) {
-            Some(stencil) => Self::Stencil(stencil),
+        match shape
+            .stencil
+            .as_deref()
+            .and_then(super::stencil::lookup_with_ports)
+        {
+            Some((stencil, ports)) => Self::Stencil(stencil, ports),
             None => Self::Builtin(shape.shape),
         }
     }
@@ -165,8 +180,179 @@ impl Geometry {
     pub(crate) fn builtin(&self) -> Option<ShapeKind> {
         match self {
             Self::Builtin(kind) => Some(*kind),
-            Self::Stencil(_) => None,
+            Self::Stencil(_, _) => None,
         }
+    }
+
+    /// 符号包里声明的连接点（单位框）；内置形状和没声明的符号是空表。
+    pub fn declared_ports(&self) -> &[StencilPort] {
+        match self {
+            Self::Builtin(_) => &[],
+            Self::Stencil(_, ports) => ports,
+        }
+    }
+
+    /// 声明的连接点换算到元素局部坐标（左上角为原点，没算镜像与旋转）；没声明返回空表。
+    pub fn declared_port_points(&self, width: f64, height: f64) -> Vec<Point> {
+        match self {
+            Self::Builtin(_) => Vec::new(),
+            Self::Stencil(stencil, ports) => stencil
+                .port_points(ports, width, height)
+                .into_iter()
+                .map(|port| port.point)
+                .collect(),
+        }
+    }
+
+    /// 圆角半径（pt）：圆角矩形按短边成比例（不超过短边的一半，小图形不会糊成胶囊、
+    /// 大图形不会方得像直角）；终止框本来就是胶囊，取短边的一半；其余形状没有圆角，为 0。
+    /// 命中、周界投影、画轮廓都用它，三处才对得上。
+    pub fn corner_radius(&self, width: f64, height: f64) -> f64 {
+        let short = width.min(height);
+        if !short.is_finite() || short <= 0.0 {
+            return 0.0;
+        }
+        match self.builtin() {
+            Some(ShapeKind::RoundedRectangle) => (short * CORNER_RADIUS_RATIO).min(short / 2.0),
+            Some(ShapeKind::Terminator) => short / 2.0,
+            _ => 0.0,
+        }
+    }
+
+    /// 视觉框：图形在元素框里实际占的那块（元素局部坐标的 x、y、宽、高）。
+    ///
+    /// 大多数符号铺满元素框，视觉框就是元素框；等比（固定宽高比）的符号被放进不等比的框时
+    /// 按比例缩小后居中，视觉框是居中的那一块；星形、正多边形、云形这类画不满框的符号，
+    /// 视觉框是画出来的轮廓与细节线的外接框。文字区、连接点的回退、命中都以它为准，
+    /// 文字与连接点才不会跑到图形外面。宽高不是有限的正数时（画不出图形）按元素框算。
+    pub fn visual_box(&self, width: f64, height: f64) -> (f64, f64, f64, f64) {
+        visual_box_of(
+            &outline_subpaths(self.clone(), width, height),
+            &detail_subpaths(self.clone(), width, height),
+            width,
+            height,
+        )
+    }
+
+    /// 按元素的翻转标记镜像之后的几何视图（[`Flipped`]）：坐标是图形实际画出来的位置
+    /// （元素局部坐标）。轮廓、细节线、文字区、命中、连接点一律从它取，镜像了轮廓，
+    /// 其余各项跟着一起镜像——不对称的符号翻转后文字区与连接点才不会留在原来那一侧。
+    pub fn flipped(&self, flip_h: bool, flip_v: bool) -> Flipped {
+        Flipped {
+            geometry: self.clone(),
+            flip_h,
+            flip_v,
+        }
+    }
+}
+
+/// 图形按翻转标记镜像之后的几何视图，由 [`Geometry::flipped`] 得到。坐标一律是「显示坐标」：
+/// 元素局部坐标里图形实际画出来的位置（界面画路径时套的镜像变换已经算进去）。
+///
+/// 方法都收元素宽高。内部在路径坐标里推导（路径串就是那样写的），再把结果镜像过来，
+/// 所以各项与画出来的轮廓严格一致。
+#[derive(Debug, Clone)]
+pub struct Flipped {
+    geometry: Geometry,
+    flip_h: bool,
+    flip_v: bool,
+}
+
+impl Flipped {
+    /// 没翻转的几何来源。
+    pub fn geometry(&self) -> &Geometry {
+        &self.geometry
+    }
+
+    /// 路径坐标 → 显示坐标；它是对合，显示坐标 → 路径坐标也用它。
+    pub fn map(&self, width: f64, height: f64, point: Point) -> Point {
+        Point::new(
+            if self.flip_h {
+                width - point.x
+            } else {
+                point.x
+            },
+            if self.flip_v {
+                height - point.y
+            } else {
+                point.y
+            },
+        )
+    }
+
+    /// 方向向量的镜像（长度不变）。
+    fn map_vector(&self, vector: Point) -> Point {
+        Point::new(
+            if self.flip_h { -vector.x } else { vector.x },
+            if self.flip_v { -vector.y } else { vector.y },
+        )
+    }
+
+    /// 元素框的一段区间（x 或 y）：镜像后挪到另一侧。
+    fn map_span(&self, size: f64, flipped: bool, start: f64, length: f64) -> (f64, f64) {
+        if flipped {
+            (size - start - length, length)
+        } else {
+            (start, length)
+        }
+    }
+
+    /// 视觉框（显示坐标）：图形实际占的那块，翻转后挪到镜像过去的那一侧。
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "选区框 / 手柄改按视觉框画时由 geom::handles 接入")
+    )]
+    pub fn visual_box(&self, width: f64, height: f64) -> (f64, f64, f64, f64) {
+        let (x, y, w, h) = self.geometry.visual_box(width, height);
+        let (x, w) = self.map_span(width, self.flip_h, x, w);
+        let (y, h) = self.map_span(height, self.flip_v, y, h);
+        (x, y, w, h)
+    }
+
+    /// 文字区（显示坐标的矩形 x、y、宽、高）：落在翻转之后的图形里；文字本身不镜像，
+    /// 所以这里给的是排版用的框，不是镜像过的行。
+    pub fn text_rect(&self, width: f64, height: f64) -> (f64, f64, f64, f64) {
+        let (x, y, w, h) = text_rect(self.geometry.clone(), width, height);
+        let (x, w) = self.map_span(width, self.flip_h, x, w);
+        let (y, h) = self.map_span(height, self.flip_v, y, h);
+        (x, y, w, h)
+    }
+
+    /// 圆角半径：镜像不改变它。
+    pub fn corner_radius(&self, width: f64, height: f64) -> f64 {
+        self.geometry.corner_radius(width, height)
+    }
+
+    /// 显示坐标的点 `local` 到图形的有符号距离（内部为负、外部为正；细节线也算可命中的笔画）。
+    pub fn signed_distance(&self, width: f64, height: f64, local: Point) -> f64 {
+        super::geom::hit::shape_signed_distance(
+            self.geometry.clone(),
+            width,
+            height,
+            self.geometry.corner_radius(width, height),
+            self.map(width, height, local),
+        )
+    }
+
+    /// 从显示坐标的 `origin` 沿 `direction` 的射线与画出来的轮廓的交点（显示坐标）；
+    /// 打不到时的回退同 [`outline_hit`]。`direction` 为零向量按向上处理。
+    pub fn outline_hit(&self, width: f64, height: f64, origin: Point, direction: Point) -> Point {
+        let direction = if direction == Point::ZERO {
+            Point::new(0.0, -1.0)
+        } else {
+            direction
+        };
+        self.map(
+            width,
+            height,
+            outline_hit(
+                self.geometry.clone(),
+                width,
+                height,
+                self.map(width, height, origin),
+                self.map_vector(direction),
+            ),
+        )
     }
 }
 
@@ -220,7 +406,7 @@ macro_rules! symbol_table {
 symbol_table! {
     Rectangle => (Basic, 120.0, 80.0, rect_path, no_details, [0.0, 0.0, 0.0, 0.0], true),
     Square => (Basic, 100.0, 100.0, rect_path, no_details, [0.0, 0.0, 0.0, 0.0], true),
-    RoundedRectangle => (Basic, 160.0, 100.0, |w, h| round_rect_path(w, h, DEFAULT_CORNER_RADIUS), no_details, [0.0, 0.0, 0.0, 0.0], true),
+    RoundedRectangle => (Basic, 160.0, 100.0, rounded_rect_path, no_details, [0.0, 0.0, 0.0, 0.0], true),
     Ellipse => (Basic, 120.0, 80.0, ellipse_path, no_details, [0.1, 0.12, 0.1, 0.12], true),
     Circle => (Basic, 120.0, 120.0, ellipse_path, no_details, [0.15, 0.15, 0.15, 0.15], true),
     Diamond => (Basic, 140.0, 90.0, diamond_path, no_details, [0.25, 0.25, 0.25, 0.25], true),
@@ -265,7 +451,7 @@ symbol_table! {
 
     Process => (Flowchart, 120.0, 60.0, rect_path, no_details, [0.0, 0.0, 0.0, 0.0], true),
     Decision => (Flowchart, 140.0, 80.0, diamond_path, no_details, [0.25, 0.25, 0.25, 0.25], true),
-    Terminator => (Flowchart, 140.0, 50.0, |w, h| round_rect_path(w, h, h / 2.0), no_details, [0.2, 0.0, 0.2, 0.0], true),
+    Terminator => (Flowchart, 140.0, 50.0, terminator_path, no_details, [0.2, 0.0, 0.2, 0.0], true),
     Data => (Flowchart, 140.0, 70.0, |w, h| rel(w, h, &[(0.2, 0.0), (1.0, 0.0), (0.8, 1.0), (0.0, 1.0)]), no_details, [0.2, 0.05, 0.2, 0.05], true),
     Document => (Flowchart, 130.0, 80.0, |w, h| format!("M0 0 H{} V{} C{} {} {} {} 0 {} Z", num(w), num(0.8 * h), num(0.67 * w), num(0.65 * h), num(0.33 * w), num(0.95 * h), num(0.8 * h)), no_details, [0.0, 0.0, 0.0, 0.2], true),
     MultiDocument => (Flowchart, 130.0, 80.0, |w, h| format!("M{} {} H{} V{} C{} {} {} {} {} {} Z", num(0.15 * w), num(0.2 * h), num(w), num(0.84 * h), num(0.72 * w), num(0.71 * h), num(0.43 * w), num(0.95 * h), num(0.15 * w), num(0.84 * h)), |w, h| format!("M0 0 H{} V{} M{} {} H{} V{}", num(0.85 * w), num(0.2 * h), num(0.075 * w), num(0.1 * h), num(0.925 * w), num(0.2 * h)), [0.15, 0.25, 0.0, 0.2], true),
@@ -460,7 +646,7 @@ impl ShapeKind {
 pub fn shape_path(geometry: impl Into<Geometry>, w: f64, h: f64) -> String {
     match geometry.into() {
         Geometry::Builtin(kind) => (kind.def().outline)(w, h),
-        Geometry::Stencil(stencil) => stencil.paths(w, h).0,
+        Geometry::Stencil(stencil, _) => stencil.paths(w, h).0,
     }
 }
 
@@ -468,7 +654,7 @@ pub fn shape_path(geometry: impl Into<Geometry>, w: f64, h: f64) -> String {
 pub fn shape_details(geometry: impl Into<Geometry>, w: f64, h: f64) -> String {
     match geometry.into() {
         Geometry::Builtin(kind) => (kind.def().details)(w, h),
-        Geometry::Stencil(stencil) => stencil.paths(w, h).1,
+        Geometry::Stencil(stencil, _) => stencil.paths(w, h).1,
     }
 }
 
@@ -832,6 +1018,24 @@ pub fn rect_path(w: f64, h: f64) -> String {
     format!("M0 0 H{} V{} H0 Z", num(w), num(h))
 }
 
+/// 圆角矩形的轮廓：半径按短边成比例（[`Geometry::corner_radius`]），描边、命中、周界投影同一个半径。
+fn rounded_rect_path(w: f64, h: f64) -> String {
+    round_rect_path(
+        w,
+        h,
+        Geometry::from(ShapeKind::RoundedRectangle).corner_radius(w, h),
+    )
+}
+
+/// 终止框（流程图里的起止）：两头半圆的胶囊。
+fn terminator_path(w: f64, h: f64) -> String {
+    round_rect_path(
+        w,
+        h,
+        Geometry::from(ShapeKind::Terminator).corner_radius(w, h),
+    )
+}
+
 pub fn round_rect_path(w: f64, h: f64, radius: f64) -> String {
     // 半径最多到短边的一半，否则四个角会重叠、路径自交。
     let r = radius.min(w / 2.0).min(h / 2.0).max(0.0);
@@ -890,13 +1094,240 @@ pub(crate) fn num(v: f64) -> String {
 // 几何：轮廓展平、周界与文字区
 // ---------------------------------------------------------------------------
 
-/// 把路径展平成多边形（每个子路径一个，首尾隐式相连）。命中判定与周界求交用它。
+/// 把路径展平成多边形（每个子路径一个，首尾隐式相连）。老入口：不分闭合与开放，
+/// 要区分（命中、连接点不该把开放路径的首尾连起来）用 [`outline_subpaths`]。
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "兼容入口：引擎内部已改用 outline_subpaths")
+)]
 pub fn outline_points(geometry: impl Into<Geometry>, width: f64, height: f64) -> Vec<Vec<Point>> {
     path::flatten(&path::parse(&shape_path(geometry, width, height)))
 }
 
-/// 从 `origin`（元素局部坐标）沿 `direction` 方向的射线与轮廓的交点（局部坐标）。
-/// 射线没有打到轮廓（起点在轮廓外）时取轮廓上离起点最近的点；方向为零向量按向上处理。
+/// 画出来的轮廓：每个子路径一条折线，带「是否以 `Z` 闭合」（元素局部坐标，没算镜像）。
+/// 闭合的子路径首尾相连，开放的只描边。
+pub fn outline_subpaths(geometry: impl Into<Geometry>, width: f64, height: f64) -> Vec<Subpath> {
+    path::flatten_subpaths(&path::parse(&shape_path(geometry, width, height)))
+}
+
+/// 画出来的细节线（分隔线、折角、符号内部的线条），同 [`outline_subpaths`]。
+pub fn detail_subpaths(geometry: impl Into<Geometry>, width: f64, height: f64) -> Vec<Subpath> {
+    path::flatten_subpaths(&path::parse(&shape_details(geometry, width, height)))
+}
+
+/// 图形实际占的框：轮廓与细节线的顶点的外接框；一个点都没有（宽高非法、画不出东西）
+/// 时按元素框算，元素框自己也不成框（宽高不是有限的非负数）时给空框。
+fn visual_box_of(
+    outline: &[Subpath],
+    details: &[Subpath],
+    width: f64,
+    height: f64,
+) -> (f64, f64, f64, f64) {
+    let points = strokes_points(outline, details);
+    let (x, y, w, h) = Bounds::from_points(points)
+        .map(|bounds| (bounds.min_x, bounds.min_y, bounds.width(), bounds.height()))
+        .unwrap_or((0.0, 0.0, width, height));
+    // 元素框自己也不成框（宽高不是有限的非负数）：给空框，拿它当钳制范围才不会 panic
+    if w.is_finite() && h.is_finite() && w >= 0.0 && h >= 0.0 {
+        (x, y, w, h)
+    } else {
+        (0.0, 0.0, 0.0, 0.0)
+    }
+}
+
+/// 画出来的顶点（轮廓与细节线），去掉非有限数。
+fn strokes_points<'a>(
+    outline: &'a [Subpath],
+    details: &'a [Subpath],
+) -> impl Iterator<Item = Point> + 'a {
+    outline
+        .iter()
+        .chain(details)
+        .flat_map(|subpath| subpath.points.iter().copied())
+        .filter(|point| point.x.is_finite() && point.y.is_finite())
+}
+
+/// 画出来的线段：轮廓与细节线都算（细节线是看得见的笔画，空心符号的可见笔画常常只有它）。
+fn strokes<'a>(
+    outline: &'a [Subpath],
+    details: &'a [Subpath],
+) -> impl Iterator<Item = (Point, Point)> + 'a {
+    outline
+        .iter()
+        .chain(details)
+        .flat_map(|subpath| subpath.segments())
+}
+
+/// 点是否落在图形的填充范围内（SVG 默认的 nonzero 规则）：各子路径的环绕数之和不为零。
+/// 开放的子路径按首尾相连算（SVG 填充就是这样处理的）。自相交、多个子路径互相套叠的
+/// 轮廓不能按奇偶规则判——套叠的同向子路径在 nonzero 下没有洞。
+pub fn fill_contains(outline: &[Subpath], point: Point) -> bool {
+    outline
+        .iter()
+        .filter(|subpath| subpath.points.len() >= 3)
+        .map(|subpath| winding_number(point, &subpath.points))
+        .sum::<i32>()
+        != 0
+}
+
+/// 填充范围的重心（按有向面积加权）；面积抵消成零（比如画了一个 8 字）时返回 `None`。
+fn fill_centroid(outline: &[Subpath]) -> Option<Point> {
+    let (mut area, mut sum_x, mut sum_y) = (0.0, 0.0, 0.0);
+    for subpath in outline {
+        for (a, b) in subpath.segments() {
+            let cross = a.x * b.y - b.x * a.y;
+            area += cross;
+            sum_x += (a.x + b.x) * cross;
+            sum_y += (a.y + b.y) * cross;
+        }
+    }
+    if area.abs() <= f64::EPSILON {
+        return None;
+    }
+    Some(Point::new(sum_x / (3.0 * area), sum_y / (3.0 * area)))
+}
+
+/// 严格在图形内部：在填充范围内，而且离画出来的线有一段距离（不在轮廓上）。
+fn strictly_inside(outline: &[Subpath], details: &[Subpath], point: Point, margin: f64) -> bool {
+    fill_contains(outline, point)
+        && strokes(outline, details)
+            .map(|(a, b)| {
+                point.dist(crate::engine::geom::hit::closest_point_on_segment(
+                    point, a, b,
+                ))
+            })
+            .fold(f64::MAX, f64::min)
+            > margin
+}
+
+/// 射线 `origin + t · unit` 与画出来的线段的交点，按离起点的距离 `t` 升序、去重；
+/// 只留 `t > eps` 的（起点自己落在线上不算）。
+fn ray_crossings(outline: &[Subpath], origin: Point, unit: Point, eps: f64) -> Vec<f64> {
+    let mut crossings: Vec<f64> = Vec::new();
+    for (from, to) in outline.iter().flat_map(|subpath| subpath.segments()) {
+        // 射线 origin + t·unit 与线段 from + u·(to − from) 的交点：解二元一次方程组
+        let segment = to.sub(from);
+        let denominator = unit.cross(segment);
+        if denominator.abs() <= 1e-12 {
+            continue;
+        }
+        let offset = from.sub(origin);
+        let t = offset.cross(segment) / denominator;
+        let u = offset.cross(unit) / denominator;
+        // u 留一点余量：射线正好穿过顶点时两段各报一次，后面按 t 去重
+        if t > eps && (-1e-9..=1.0 + 1e-9).contains(&u) {
+            crossings.push(t);
+        }
+    }
+    crossings.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    // 去掉同一个交点的重复报告（顶点处）
+    let mut unique: Vec<f64> = Vec::new();
+    for t in crossings {
+        if unique.last().is_none_or(|last| t - last > eps) {
+            unique.push(t);
+        }
+    }
+    unique
+}
+
+/// 射线与轴对齐框的交点：起点在框里取离开框的那一点，在框外取进入框的那一点；
+/// 射线背对着框（或擦不着）返回 `None`。
+fn frame_ray_hit(
+    frame: (f64, f64, f64, f64),
+    origin: Point,
+    unit: Point,
+    eps: f64,
+) -> Option<Point> {
+    let (x, y, width, height) = frame;
+    let mut enter = f64::NEG_INFINITY;
+    let mut exit = f64::INFINITY;
+    for (origin_at, size, direction) in [
+        (origin.x - x, width, unit.x),
+        (origin.y - y, height, unit.y),
+    ] {
+        if direction.abs() <= 1e-12 {
+            if origin_at < -eps || origin_at > size + eps {
+                return None;
+            }
+            continue;
+        }
+        let (near, far) = if direction > 0.0 {
+            (-origin_at / direction, (size - origin_at) / direction)
+        } else {
+            ((size - origin_at) / direction, -origin_at / direction)
+        };
+        enter = enter.max(near);
+        exit = exit.min(far);
+    }
+    let t = if enter > eps { enter } else { exit };
+    (t > eps).then(|| origin.add(unit.scale(t)))
+}
+
+/// 射线打不到轮廓时的回退。`frame` 是图形的视觉框、`element` 是元素框（都是 x、y、宽、高），
+/// `eps` 是长度容差。
+///
+/// 1. 换一个确实在图形内部的点（框中心不行就用填充范围的重心）沿同方向再打一次，让连接点
+///    落在图形上——折线箭头的框中心在图形外面、文本框的线只画在下沿，都是这样。
+/// 2. 还是不行：落在视觉框沿这条射线的边上——缺口朝外的那一侧没有轮廓可落。
+/// 3. 射线背对着视觉框（或视觉框在这个方向上没有长度）：落在视觉框上离起点最近的点。
+///
+/// 1–3 只给元素框里的起点用（胶点、自动端口都从框中心出发）；回退一律落在视觉框上，
+/// 不用整个元素框——等比符号在元素框里只占居中一块时，回退点才不会悬在图形外面。
+/// 起点在元素框外（外来的射线没打到图形）：取轮廓上离起点最近的点；连轮廓都没有就夹到框边上。
+fn perimeter_fallback(
+    outline: &[Subpath],
+    details: &[Subpath],
+    frame: (f64, f64, f64, f64),
+    element: (f64, f64, f64, f64),
+    origin: Point,
+    unit: Point,
+    eps: f64,
+) -> Point {
+    let (x, y, width, height) = frame;
+    let clamp_to_frame =
+        |point: Point| Point::new(point.x.clamp(x, x + width), point.y.clamp(y, y + height));
+    let (ex, ey, ew, eh) = element;
+    let inside_element = origin.x >= ex - eps
+        && origin.x <= ex + ew + eps
+        && origin.y >= ey - eps
+        && origin.y <= ey + eh + eps;
+    if inside_element {
+        let center = Point::new(x + width / 2.0, y + height / 2.0);
+        let anchor = if strictly_inside(outline, details, center, eps) {
+            Some(center)
+        } else {
+            fill_centroid(outline)
+                .filter(|centroid| strictly_inside(outline, details, *centroid, eps))
+        };
+        if let Some(anchor) = anchor {
+            if let Some(t) = ray_crossings(outline, anchor, unit, eps).first() {
+                return anchor.add(unit.scale(*t));
+            }
+        }
+        if let Some(point) = frame_ray_hit(frame, origin, unit, eps) {
+            return point;
+        }
+        return clamp_to_frame(origin);
+    }
+    // 轮廓上离起点最近的点（落在这一笔上，不只是取最近的顶点）
+    let mut nearest: Option<(Point, f64)> = None;
+    for (a, b) in strokes(outline, details) {
+        let candidate = crate::engine::geom::hit::closest_point_on_segment(origin, a, b);
+        let distance = origin.dist(candidate);
+        if nearest.is_none_or(|(_, best)| distance < best) {
+            nearest = Some((candidate, distance));
+        }
+    }
+    nearest.map_or_else(|| clamp_to_frame(origin), |(point, _)| point)
+}
+
+/// 从 `origin`（元素局部坐标，没算镜像）沿 `direction` 方向找轮廓上的点（同一坐标系）。
+///
+/// 射线与轮廓有交点时：起点在图形里（含正好落在轮廓上、朝里打）取最近的交点（出点）；
+/// 起点在图形外取最远的交点——朝这个方向来的连接线先碰到的是最外侧的边，比如 V 形符号
+/// 从缺口一侧打过去，应落在尖角上而不是缺口的顶点上。打不到轮廓时的回退见
+/// [`perimeter_fallback`]。方向为零向量按向上处理。要按翻转后的图形算，用
+/// [`Geometry::flipped`] 得到的视图上的 [`Flipped::outline_hit`]。
 pub fn outline_hit(
     geometry: impl Into<Geometry>,
     width: f64,
@@ -910,65 +1341,79 @@ pub fn outline_hit(
     } else {
         direction
     };
-    let mut nearest: Option<Point> = None;
-    let mut nearest_distance = f64::MAX;
-    for polygon in outline_points(geometry.clone(), width, height) {
-        for index in 0..polygon.len() {
-            let from = polygon[index];
-            let to = polygon[(index + 1) % polygon.len()];
-            // 射线 origin + t·direction 与线段 from + u·(to − from) 的交点：解二元一次方程组
-            let segment = to.sub(from);
-            let denominator = direction.cross(segment);
-            if denominator.abs() <= 1e-12 {
-                continue;
-            }
-            let offset = from.sub(origin);
-            let t = offset.cross(segment) / denominator;
-            let u = offset.cross(direction) / denominator;
-            if t >= 0.0 && (0.0..=1.0).contains(&u) && t < nearest_distance {
-                nearest_distance = t;
-                nearest = Some(origin.add(direction.scale(t)));
-            }
-        }
+    let length = direction.length();
+    let unit = if length > 0.0 && length.is_finite() {
+        direction.scale(1.0 / length)
+    } else {
+        Point::new(0.0, -1.0)
+    };
+    let outline = outline_subpaths(geometry.clone(), width, height);
+    let eps = 1e-6
+        * strokes_points(&outline, &[])
+            .map(|point| point.x.abs().max(point.y.abs()))
+            .fold(0.0, f64::max)
+            .max(width.abs().max(height.abs()))
+            .max(1.0);
+    // 打得到轮廓是绝大多数情况：不必再展平细节线、算视觉框
+    let crossings = ray_crossings(&outline, origin, unit, eps);
+    if let (Some(first), Some(last)) = (crossings.first(), crossings.last()) {
+        let inside = fill_contains(&outline, origin.add(unit.scale(eps)));
+        return origin.add(unit.scale(if inside { *first } else { *last }));
     }
-    match nearest {
-        Some(point) => point,
-        None => closest_vertex(geometry, width, height, origin),
+    let details = detail_subpaths(geometry, width, height);
+    let frame = visual_box_of(&outline, &details, width, height);
+    perimeter_fallback(
+        &outline,
+        &details,
+        frame,
+        (0.0, 0.0, width, height),
+        origin,
+        unit,
+        eps,
+    )
+}
+
+/// 画出来的线段到点的有符号距离（内部为负、外部为正）：距离量到轮廓与细节线的所有线段，
+/// 内外按填充范围（nonzero）判。空心符号点在细节线附近也算命中。
+pub(crate) fn outline_signed_distance(
+    outline: &[Subpath],
+    details: &[Subpath],
+    point: Point,
+) -> f64 {
+    let mut distance = f64::MAX;
+    for (a, b) in strokes(outline, details) {
+        distance = distance.min(
+            point.dist(crate::engine::geom::hit::closest_point_on_segment(
+                point, a, b,
+            )),
+        );
+    }
+    if fill_contains(outline, point) {
+        -distance
+    } else {
+        distance
     }
 }
 
-/// 轮廓上离 `point` 最近的顶点（局部坐标）。
-fn closest_vertex(geometry: Geometry, width: f64, height: f64, point: Point) -> Point {
-    let mut best = Point::new(width / 2.0, 0.0);
-    let mut best_distance = f64::MAX;
-    for vertex in outline_points(geometry, width, height)
-        .into_iter()
-        .flatten()
-    {
-        let distance = vertex.dist(point);
-        if distance < best_distance {
-            best_distance = distance;
-            best = vertex;
-        }
-    }
-    best
-}
-
-/// 文字区（元素局部坐标的矩形 x、y、宽、高）：元素框按形状的文字区内缩后的区域，不含内边距
-/// （排版时再留）。
+/// 文字区（元素局部坐标的矩形 x、y、宽、高，没算镜像）：图形的视觉框按形状的文字区内缩
+/// 比例收进来的区域，不含内边距（排版时再留）。等比的符号被放进不等比的框时，文字区
+/// 跟着图形缩到居中的那一块里，不会跑到图形外面。翻转后的文字区用
+/// [`Geometry::flipped`] 得到的视图上的 [`Flipped::text_rect`]。
 pub fn text_rect(geometry: impl Into<Geometry>, width: f64, height: f64) -> (f64, f64, f64, f64) {
     let geometry = geometry.into();
     // 符号包里的符号不知道哪里留得住文字：四周各让出一成
-    let [left, top, right, bottom] = match geometry {
-        Geometry::Builtin(kind) => kind.def().text_inset,
-        Geometry::Stencil(_) => [0.1, 0.1, 0.1, 0.1],
+    let [left, top, right, bottom] = match geometry.builtin() {
+        Some(kind) => kind.def().text_inset,
+        None => [0.1, 0.1, 0.1, 0.1],
     };
-    let (x, y) = (left * width, top * height);
+    let (x, y, box_width, box_height) = geometry.visual_box(width, height);
+    let inset_x = left * box_width;
+    let inset_y = top * box_height;
     (
-        x,
-        y,
-        (width - right * width - x).max(0.0),
-        (height - bottom * height - y).max(0.0),
+        x + inset_x,
+        y + inset_y,
+        (box_width - right * box_width - inset_x).max(0.0),
+        (box_height - bottom * box_height - inset_y).max(0.0),
     )
 }
 
@@ -1182,10 +1627,11 @@ mod tests {
         // 起点在轮廓外但射线打得到：交点照样落在轮廓上（这里打在左边那条斜边上）
         let outside = hit(Point::new(-50.0, -50.0), Point::new(1.0, 1.0));
         assert!((outside.x - outside.y).abs() < 1e-9, "{outside:?}");
-        // 背对着轮廓打（永远打不到）：取轮廓上最近的顶点
+        // 背对着轮廓打（永远打不到）：取轮廓上离起点最近的点——落在左边那条斜边上（垂足），
+        // 比最近的顶点（尖角，距离 120.8）更近
         let away = hit(Point::new(-50.0, -50.0), Point::new(-1.0, -1.0));
         assert!(
-            (away.x - 60.0).abs() < 0.5 && (away.y - 0.0).abs() < 0.5,
+            (away.x - 44.4).abs() < 1e-6 && (away.y - 20.8).abs() < 1e-6,
             "{away:?}"
         );
     }
@@ -1219,5 +1665,652 @@ mod tests {
         assert!(!ShapeKind::BracketLeft.def().filled);
         assert!(!ShapeKind::BraceRight.def().filled);
         assert!(ShapeKind::Rectangle.def().filled);
+    }
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    fn assert_point(actual: Point, x: f64, y: f64) {
+        assert!(
+            close(actual.x, x) && close(actual.y, y),
+            "{actual:?} ≠ ({x}, {y})"
+        );
+    }
+
+    fn assert_box(actual: (f64, f64, f64, f64), x: f64, y: f64, w: f64, h: f64) {
+        assert!(
+            close(actual.0, x) && close(actual.1, y) && close(actual.2, w) && close(actual.3, h),
+            "{actual:?} ≠ ({x}, {y}, {w}, {h})"
+        );
+    }
+
+    /// 等比的符号包符号（蝴蝶结：默认 80×100，路径写在单位框里；放进别的框时等比缩放后居中）。
+    fn bow_tie() -> Geometry {
+        Geometry::from(std::sync::Arc::new(super::StencilDef {
+            id: "bow".to_string(),
+            name: "bow".to_string(),
+            width: 80.0,
+            height: 100.0,
+            aspect: super::super::stencil::PackAspect::Fixed,
+            outline: "M0 0 L1 0 L0.5 0.5 L1 1 L0 1 L0.5 0.5 Z".to_string(),
+            details: String::new(),
+            filled: true,
+        }))
+    }
+
+    #[test]
+    fn corner_radius_scales_with_the_short_side() {
+        let rounded = Geometry::from(ShapeKind::RoundedRectangle);
+        // 默认尺寸下还是 16（与参考软件默认的圆角矩形一致）；放大一倍跟着放大，缩小跟着缩小
+        assert_eq!(rounded.corner_radius(160.0, 100.0), 16.0);
+        assert_eq!(rounded.corner_radius(320.0, 200.0), 32.0);
+        assert_eq!(rounded.corner_radius(80.0, 50.0), 8.0);
+        // 只随短边变：拉长长边不改半径
+        assert_eq!(rounded.corner_radius(1600.0, 100.0), 16.0);
+        assert_eq!(rounded.corner_radius(100.0, 1600.0), 16.0);
+        assert_eq!(rounded.corner_radius(30.0, 10.0), 1.6);
+        // 终止框是胶囊：短边的一半（比例小于一半时自然不会超过它）；其余形状没有圆角
+        assert_eq!(
+            Geometry::from(ShapeKind::Terminator).corner_radius(140.0, 50.0),
+            25.0
+        );
+        assert_eq!(
+            Geometry::from(ShapeKind::Terminator).corner_radius(30.0, 90.0),
+            15.0
+        );
+        assert_eq!(
+            Geometry::from(ShapeKind::Rectangle).corner_radius(140.0, 50.0),
+            0.0
+        );
+        assert_eq!(bow_tie().corner_radius(140.0, 50.0), 0.0);
+        // 轮廓用的是同一个半径（描边、命中、周界投影才对得上）
+        assert!(shape_path(ShapeKind::RoundedRectangle, 160.0, 100.0).starts_with("M16 0"));
+        assert!(shape_path(ShapeKind::RoundedRectangle, 320.0, 200.0).starts_with("M32 0"));
+        assert!(shape_path(ShapeKind::RoundedRectangle, 80.0, 50.0).starts_with("M8 0"));
+        let terminator = shape_path(ShapeKind::Terminator, 140.0, 50.0);
+        assert!(terminator.starts_with("M25 0"), "{terminator}");
+    }
+
+    #[test]
+    fn visual_box_is_where_the_figure_is_drawn() {
+        // 铺满元素框的符号：视觉框就是元素框
+        assert_box(
+            Geometry::from(ShapeKind::Rectangle).visual_box(120.0, 60.0),
+            0.0,
+            0.0,
+            120.0,
+            60.0,
+        );
+        assert_box(
+            Geometry::from(ShapeKind::ArrowRight).visual_box(120.0, 60.0),
+            0.0,
+            0.0,
+            120.0,
+            60.0,
+        );
+        // 星形按短边画、居中：塞进 300×100 的元素只占居中的那一块（宽不超过 100）
+        let star = Geometry::from(ShapeKind::Star5).visual_box(300.0, 100.0);
+        assert!((star.0 - (150.0 - star.2 / 2.0)).abs() < 1e-6, "{star:?}");
+        assert!(star.2 < 100.0 && star.3 < 100.0, "{star:?}");
+        assert!(star.0 > 100.0 && star.0 + star.2 < 200.0, "{star:?}");
+        // 等比的符号包符号：塞进不等比的框时按比例缩小后居中，视觉框是居中的那一块
+        assert_box(bow_tie().visual_box(80.0, 100.0), 0.0, 0.0, 80.0, 100.0);
+        assert_box(bow_tie().visual_box(300.0, 100.0), 110.0, 0.0, 80.0, 100.0);
+        assert_box(bow_tie().visual_box(80.0, 300.0), 0.0, 100.0, 80.0, 100.0);
+        assert_box(bow_tie().visual_box(160.0, 200.0), 0.0, 0.0, 160.0, 200.0);
+        // 翻转后视觉框挪到镜像过去的那一侧（上下各留 100 时上下翻转互换）
+        assert_box(
+            bow_tie().flipped(false, true).visual_box(80.0, 300.0),
+            0.0,
+            100.0,
+            80.0,
+            100.0,
+        );
+        assert_box(
+            bow_tie().flipped(false, false).visual_box(80.0, 300.0),
+            0.0,
+            100.0,
+            80.0,
+            100.0,
+        );
+        let flag = Geometry::from(ShapeKind::Flag);
+        let (x, y, w, h) = flag.visual_box(120.0, 90.0);
+        assert_box(
+            flag.flipped(false, true).visual_box(120.0, 90.0),
+            x,
+            90.0 - y - h,
+            w,
+            h,
+        );
+    }
+
+    #[test]
+    fn text_rect_stays_inside_the_figure() {
+        // 星形放进 300×100 的元素：文字区跟着缩到图形里（按元素框算会宽出 150）
+        let star = Geometry::from(ShapeKind::Star5);
+        let (x, y, w, h) = star.visual_box(300.0, 100.0);
+        let text = text_rect(star.clone(), 300.0, 100.0);
+        assert!(
+            text.0 >= x && text.0 + text.2 <= x + w,
+            "{text:?} 不在 {x:?} 里"
+        );
+        assert!(
+            text.1 >= y && text.1 + text.3 <= y + h,
+            "{text:?} 不在 y={y} h={h} 里"
+        );
+        // 等比的符号包符号：文字区在居中的那一块里，各让一成
+        assert_box(text_rect(bow_tie(), 300.0, 100.0), 118.0, 10.0, 64.0, 80.0);
+        // 铺满元素框的符号照旧
+        assert_box(
+            text_rect(Geometry::from(ShapeKind::Diamond), 120.0, 80.0),
+            30.0,
+            20.0,
+            60.0,
+            40.0,
+        );
+    }
+
+    #[test]
+    fn text_rect_follows_flips() {
+        // 向右的箭头水平翻转后箭杆在右边：文字区挪到右边的箭杆里（文字本身不镜像，给的是排版框）
+        let arrow = Geometry::from(ShapeKind::ArrowRight);
+        assert_box(
+            arrow.flipped(false, false).text_rect(120.0, 60.0),
+            6.0,
+            15.0,
+            66.0,
+            30.0,
+        );
+        assert_box(
+            arrow.flipped(true, false).text_rect(120.0, 60.0),
+            48.0,
+            15.0,
+            66.0,
+            30.0,
+        );
+        assert_box(
+            arrow.flipped(true, true).text_rect(120.0, 60.0),
+            48.0,
+            15.0,
+            66.0,
+            30.0,
+        );
+        // 尾巴在下的标注气泡上下翻转后尾巴到上面：文字区挪到下半
+        let callout = Geometry::from(ShapeKind::CalloutRectangle);
+        assert_box(
+            callout.flipped(false, false).text_rect(140.0, 100.0),
+            7.0,
+            5.0,
+            126.0,
+            63.0,
+        );
+        assert_box(
+            callout.flipped(false, true).text_rect(140.0, 100.0),
+            7.0,
+            32.0,
+            126.0,
+            63.0,
+        );
+        // 斜边的平行四边形：只在一侧让位，翻转后换到另一侧
+        // 左右对称让位的符号（数据）：翻转后文字区不变
+        assert_box(
+            Geometry::from(ShapeKind::Data)
+                .flipped(true, false)
+                .text_rect(140.0, 70.0),
+            28.0,
+            3.5,
+            84.0,
+            63.0,
+        );
+        // 只在左边让位的手动输入：翻转后换到右边让位（斜边到了右下）
+        let manual = Geometry::from(ShapeKind::ManualInput);
+        assert_box(
+            manual.flipped(false, false).text_rect(130.0, 70.0),
+            13.0,
+            10.5,
+            110.5,
+            56.0,
+        );
+        assert_box(
+            manual.flipped(true, false).text_rect(130.0, 70.0),
+            6.5,
+            10.5,
+            110.5,
+            56.0,
+        );
+    }
+
+    #[test]
+    fn outline_of_open_symbols_is_not_closed() {
+        // 括号、大括号是线形符号：路径不闭合，末点不回到起点
+        for kind in [
+            ShapeKind::BracketLeft,
+            ShapeKind::BracketRight,
+            ShapeKind::BraceLeft,
+            ShapeKind::BraceRight,
+        ] {
+            let subpaths = outline_subpaths(kind, 60.0, 100.0);
+            assert_eq!(subpaths.len(), 1, "{kind:?}");
+            assert!(!subpaths[0].closed, "{kind:?} 的路径不该被当成闭合的");
+        }
+        // 左括号只有三条线：上横、竖、下横
+        let segments: Vec<(Point, Point)> = outline_subpaths(ShapeKind::BracketLeft, 30.0, 100.0)
+            [0]
+        .segments()
+        .collect();
+        assert_eq!(segments.len(), 3);
+        assert_eq!(
+            segments[2],
+            (Point::new(0.0, 100.0), Point::new(30.0, 100.0))
+        );
+        // 闭合的符号带回到起点的那一条
+        let diamond: Vec<(Point, Point)> = outline_subpaths(ShapeKind::Diamond, 100.0, 50.0)[0]
+            .segments()
+            .collect();
+        assert_eq!(diamond.len(), 4);
+        assert_eq!(diamond[3], (Point::new(0.0, 25.0), Point::new(50.0, 0.0)));
+        // 老入口照旧把每个子路径当多边形（首尾隐式相连）
+        assert_eq!(outline_points(ShapeKind::BracketLeft, 30.0, 100.0).len(), 1);
+    }
+
+    #[test]
+    fn outline_hit_falls_back_onto_the_drawn_figure_not_the_element_box() {
+        // 等比的蝴蝶结塞进 300×100：图形只占居中的 110–190，框中心正好是蝴蝶结的腰（在轮廓上）。
+        // 朝右、朝左都没有轮廓可打：回退落在图形实际占的框的边上（190 / 110），而不是元素框的边（300 / 0），
+        // 也不是腰本身（旧实现取离起点最近的顶点，左右两个胶点都落在中心、互相重合）
+        let center = Point::new(150.0, 50.0);
+        assert_point(
+            outline_hit(bow_tie(), 300.0, 100.0, center, Point::new(1.0, 0.0)),
+            190.0,
+            50.0,
+        );
+        assert_point(
+            outline_hit(bow_tie(), 300.0, 100.0, center, Point::new(-1.0, 0.0)),
+            110.0,
+            50.0,
+        );
+        assert_point(
+            outline_hit(bow_tie(), 300.0, 100.0, center, Point::new(0.0, -1.0)),
+            150.0,
+            0.0,
+        );
+        assert_point(
+            outline_hit(bow_tie(), 300.0, 100.0, center, Point::new(0.0, 1.0)),
+            150.0,
+            100.0,
+        );
+        // 零向量按向上处理，同样落在图形上
+        assert_point(
+            outline_hit(bow_tie(), 300.0, 100.0, center, Point::ZERO),
+            150.0,
+            0.0,
+        );
+    }
+
+    #[test]
+    fn outline_hit_picks_the_outermost_edge_when_the_center_is_outside() {
+        // V 形：框中心在缺口里。朝右打，射线先擦过缺口的顶点 (60,30)、再碰到尖角 (100,30)：
+        // 朝这个方向来的连接线先碰到的是尖角
+        let chevron = ShapeKind::ChevronRight;
+        let center = Point::new(50.0, 30.0);
+        assert_point(
+            outline_hit(chevron, 100.0, 60.0, center, Point::new(1.0, 0.0)),
+            100.0,
+            30.0,
+        );
+        assert_point(
+            outline_hit(chevron, 100.0, 60.0, center, Point::new(-1.0, 0.0)),
+            0.0,
+            30.0,
+        );
+        assert_point(
+            outline_hit(chevron, 100.0, 60.0, center, Point::new(0.0, -1.0)),
+            50.0,
+            5.0,
+        );
+        assert_point(
+            outline_hit(chevron, 100.0, 60.0, center, Point::new(0.0, 1.0)),
+            50.0,
+            55.0,
+        );
+        // 斜着打到缺口顶点上（正好穿过顶点）：不算打到轮廓，继续往后找
+        let hit = outline_hit(chevron, 100.0, 60.0, center, Point::new(1.0, 0.0));
+        assert_point(hit, 100.0, 30.0);
+        // 直角三角形：框中心落在斜边上。朝里打从斜边对面的边出去；朝外打换图形内部的重心沿同方向再打，
+        // 落在斜边上
+        let right_triangle = ShapeKind::RightTriangle;
+        let center = Point::new(60.0, 50.0);
+        assert_point(
+            outline_hit(right_triangle, 120.0, 100.0, center, Point::new(0.0, 1.0)),
+            60.0,
+            100.0,
+        );
+        assert_point(
+            outline_hit(right_triangle, 120.0, 100.0, center, Point::new(-1.0, 0.0)),
+            0.0,
+            50.0,
+        );
+        let up = outline_hit(right_triangle, 120.0, 100.0, center, Point::new(0.0, -1.0));
+        assert_point(up, 40.0, 100.0 / 3.0);
+        let right = outline_hit(right_triangle, 120.0, 100.0, center, Point::new(1.0, 0.0));
+        assert_point(right, 80.0, 200.0 / 3.0);
+        // 折线箭头：框中心在图形外面的空当里。朝上先穿过箭头下缘再进图形，取最外侧的边（箭头上沿）；
+        // 朝下完全没有轮廓，从重心沿同方向打，落在箭杆底边
+        let bent = ShapeKind::BentArrow;
+        let center = Point::new(40.0, 40.0);
+        assert_point(
+            outline_hit(bent, 80.0, 80.0, center, Point::new(0.0, -1.0)),
+            40.0,
+            5.0,
+        );
+        let down = outline_hit(bent, 80.0, 80.0, center, Point::new(0.0, 1.0));
+        assert_point(down, down.x, 80.0);
+        assert!(down.x > 0.0 && down.x < 30.0, "{down:?}");
+        // 起点在框外、射线打不到框：取轮廓上离起点最近的点
+        let away = outline_hit(
+            ShapeKind::Triangle,
+            120.0,
+            80.0,
+            Point::new(-50.0, -50.0),
+            Point::new(-1.0, -1.0),
+        );
+        assert_point(away, 44.4, 20.8);
+    }
+
+    #[test]
+    fn outline_hit_treats_open_paths_as_open() {
+        // 左括号：朝右那条射线从两条横臂之间穿出去，没有线可打——不会把「末点回到起点」那条
+        // 并不存在的竖线当成交点去量距离；回退落在视觉框的右边
+        let bracket = ShapeKind::BracketLeft;
+        let center = Point::new(15.0, 50.0);
+        let right = outline_hit(bracket, 30.0, 100.0, center, Point::new(1.0, 0.0));
+        assert_point(right, 30.0, 50.0);
+        // 它离画出来的三条线都不近：这条回退是「框上的点」，不是「线上的点」
+        let outline = outline_subpaths(bracket, 30.0, 100.0);
+        let mut nearest = f64::MAX;
+        for (a, b) in outline[0].segments() {
+            nearest = nearest.min(
+                right.dist(crate::engine::geom::hit::closest_point_on_segment(
+                    right, a, b,
+                )),
+            );
+        }
+        assert!(nearest > 20.0, "{nearest}");
+        // 其余三个方向都落在画出来的线上
+        assert_point(
+            outline_hit(bracket, 30.0, 100.0, center, Point::new(0.0, -1.0)),
+            15.0,
+            0.0,
+        );
+        assert_point(
+            outline_hit(bracket, 30.0, 100.0, center, Point::new(0.0, 1.0)),
+            15.0,
+            100.0,
+        );
+        assert_point(
+            outline_hit(bracket, 30.0, 100.0, center, Point::new(-1.0, 0.0)),
+            0.0,
+            50.0,
+        );
+    }
+
+    #[test]
+    fn every_builtin_symbol_gets_four_distinct_ports_on_its_figure() {
+        for def in ALL {
+            // 默认尺寸、拉扁拉长、缩小到很小：尺寸怎么变，四个胶点都分开落在图形上
+            for (w, h) in [
+                (def.width, def.height),
+                (def.width * 3.0, def.height * 0.5),
+                (def.width * 0.4, def.height * 4.0),
+                (12.0, 12.0),
+            ] {
+                let center = Point::new(w / 2.0, h / 2.0);
+                let ports: Vec<Point> = PORT_DIRECTIONS_FOR_TEST
+                    .iter()
+                    .map(|dir| outline_hit(def.kind, w, h, center, *dir))
+                    .collect();
+                let outline = outline_subpaths(def.kind, w, h);
+                let frame = Geometry::from(def.kind).visual_box(w, h);
+                for (index, port) in ports.iter().enumerate() {
+                    // 胶点要么在线上，要么在视觉框的边上（缺口朝外的那一侧没有线可落）
+                    let on_stroke = outline.iter().any(|subpath| {
+                        subpath.segments().any(|(a, b)| {
+                            port.dist(crate::engine::geom::hit::closest_point_on_segment(
+                                *port, a, b,
+                            )) < 1e-5
+                        })
+                    });
+                    let on_frame = close(port.x, frame.0)
+                        || close(port.x, frame.0 + frame.2)
+                        || close(port.y, frame.1)
+                        || close(port.y, frame.1 + frame.3);
+                    assert!(
+                        on_stroke || on_frame,
+                        "{} @ {w}×{h} 的 {index} 号胶点 {port:?} 既不在轮廓上也不在视觉框 {frame:?} 边上",
+                        def.kind.id()
+                    );
+                    for (other_index, other) in ports.iter().enumerate().skip(index + 1) {
+                        assert!(
+                            port.dist(*other) > 1e-6,
+                            "{} @ {w}×{h} 的 {index} 号与 {other_index} 号胶点重合在 {port:?}",
+                            def.kind.id()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    const PORT_DIRECTIONS_FOR_TEST: [Point; 4] = [
+        Point::new(0.0, -1.0),
+        Point::new(1.0, 0.0),
+        Point::new(0.0, 1.0),
+        Point::new(-1.0, 0.0),
+    ];
+
+    #[test]
+    fn degenerate_sizes_never_panic() {
+        // 宽高退化成 0、为负、不是数：各项推导都不 panic；尺寸有限的那些情况结果也是有限的
+        use crate::engine::geom::hit::hit_shape;
+        use crate::engine::model::ElementBase;
+        let directions = [
+            Point::new(0.0, -1.0),
+            Point::new(1.0, 0.0),
+            Point::new(0.0, 1.0),
+            Point::new(-1.0, 0.0),
+            Point::new(3.0, 7.0),
+        ];
+        for def in ALL {
+            for (width, height) in [
+                (0.0f64, 0.0f64),
+                (0.0, 40.0),
+                (-120.0, -60.0),
+                (120.0, -60.0),
+                (f64::NAN, 50.0),
+                (f64::INFINITY, 50.0),
+                (1.0, 1.0),
+            ] {
+                let geometry = Geometry::from(def.kind);
+                let finite_expected = width.is_finite() && height.is_finite();
+                for (flip_h, flip_v) in [(false, false), (true, false), (false, true), (true, true)]
+                {
+                    let view = geometry.flipped(flip_h, flip_v);
+                    let check = |what: &str, point: Point| {
+                        assert!(
+                            !finite_expected || (point.x.is_finite() && point.y.is_finite()),
+                            "{:?} @ {width}×{height} 的{what}给出 {point:?}",
+                            def.kind
+                        );
+                    };
+                    let _ = view.corner_radius(width, height);
+                    for (x, y, w, h) in [
+                        view.visual_box(width, height),
+                        view.text_rect(width, height),
+                    ] {
+                        check("视觉框 / 文字区", Point::new(x, y));
+                        check("视觉框 / 文字区", Point::new(w, h));
+                    }
+                    let center = Point::new(width / 2.0, height / 2.0);
+                    for direction in directions {
+                        check("连接点", view.outline_hit(width, height, center, direction));
+                        check(
+                            "外来射线的落点",
+                            view.outline_hit(
+                                width,
+                                height,
+                                center.add(direction.scale(50.0)),
+                                direction,
+                            ),
+                        );
+                    }
+                    let base = ElementBase {
+                        id: "d".to_string(),
+                        x: 0.0,
+                        y: 0.0,
+                        width,
+                        height,
+                        rotation: 0.0,
+                        locked: false,
+                        flip_h,
+                        flip_v,
+                        group_id: None,
+                    };
+                    for filled in [true, false] {
+                        for direction in directions {
+                            hit_shape(
+                                &base,
+                                geometry.clone(),
+                                0.0,
+                                center.add(direction),
+                                filled,
+                                3.0,
+                            );
+                        }
+                        hit_shape(
+                            &base,
+                            geometry.clone(),
+                            0.0,
+                            Point::new(f64::NAN, 1.0),
+                            filled,
+                            3.0,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn flipped_view_mirrors_every_derivation() {
+        // 不对称的符号：翻转视图里沿「显示坐标的方向」打到的点，等于在没翻转的几何上沿
+        // 镜像过去的方向打、再把结果镜像回来（轮廓翻过去，周界上的点跟着翻过去）
+        for kind in [
+            ShapeKind::ArrowRight,
+            ShapeKind::ChevronRight,
+            ShapeKind::CalloutRectangle,
+            ShapeKind::Data,
+            ShapeKind::ManualInput,
+            ShapeKind::BentArrow,
+            ShapeKind::Note,
+        ] {
+            let (w, h) = (kind.def().width, kind.def().height);
+            let geometry = Geometry::from(kind);
+            let center = Point::new(w / 2.0, h / 2.0);
+            for direction in [
+                Point::new(1.0, 0.0),
+                Point::new(0.0, -1.0),
+                Point::new(10.0, -40.0),
+                Point::new(-7.0, 3.0),
+                Point::new(1.0, 1.0),
+            ] {
+                // 朝右打到翻转后的图形（箭头朝左）上：落在显示坐标右边的箭杆尾部，不是镜像前右边的尖角
+                if kind == ShapeKind::ArrowRight && direction == Point::new(1.0, 0.0) {
+                    assert_point(
+                        geometry
+                            .flipped(true, false)
+                            .outline_hit(w, h, center, direction),
+                        120.0,
+                        30.0,
+                    );
+                    assert_point(
+                        geometry.flipped(true, false).outline_hit(
+                            w,
+                            h,
+                            center,
+                            Point::new(-1.0, 0.0),
+                        ),
+                        0.0,
+                        30.0,
+                    );
+                }
+                let mirrored = |view: &Flipped| {
+                    let in_path = view.map(w, h, center);
+                    let path_direction = Point::new(
+                        if view.flip_h {
+                            -direction.x
+                        } else {
+                            direction.x
+                        },
+                        if view.flip_v {
+                            -direction.y
+                        } else {
+                            direction.y
+                        },
+                    );
+                    view.map(
+                        w,
+                        h,
+                        outline_hit(view.geometry().clone(), w, h, in_path, path_direction),
+                    )
+                };
+                assert_eq!(
+                    geometry
+                        .flipped(true, false)
+                        .outline_hit(w, h, center, direction),
+                    mirrored(&geometry.flipped(true, false))
+                );
+                assert_eq!(
+                    geometry
+                        .flipped(false, true)
+                        .outline_hit(w, h, center, direction),
+                    mirrored(&geometry.flipped(false, true))
+                );
+                assert_eq!(
+                    geometry
+                        .flipped(true, true)
+                        .outline_hit(w, h, center, direction),
+                    mirrored(&geometry.flipped(true, true))
+                );
+                // 不翻转的视图就是原样
+                assert_eq!(
+                    geometry
+                        .flipped(false, false)
+                        .outline_hit(w, h, center, direction),
+                    outline_hit(geometry.clone(), w, h, center, direction)
+                );
+            }
+            // 零向量在视图里同样按「显示坐标的向上」处理：上下翻转后它在路径坐标里是向下，
+            // 打到的点翻回显示坐标还是图形的上边
+            let up = outline_hit(geometry.clone(), w, h, center, Point::new(0.0, -1.0));
+            let down = outline_hit(geometry.clone(), w, h, center, Point::new(0.0, 1.0));
+            assert_eq!(
+                geometry
+                    .flipped(true, false)
+                    .outline_hit(w, h, center, Point::ZERO),
+                Point::new(w - up.x, up.y)
+            );
+            assert_eq!(
+                geometry
+                    .flipped(false, true)
+                    .outline_hit(w, h, center, Point::ZERO),
+                Point::new(down.x, h - down.y)
+            );
+            assert_eq!(
+                geometry
+                    .flipped(true, true)
+                    .outline_hit(w, h, center, Point::ZERO),
+                Point::new(w - down.x, h - down.y)
+            );
+        }
     }
 }

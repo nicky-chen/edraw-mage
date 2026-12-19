@@ -82,9 +82,11 @@ pub struct RouteEnd {
     pub obstacle: Option<Bounds>,
 }
 
-/// 知道两端所在元素的直角布线：没有用户拐点时先绕开两端所在的元素与途中的障碍
-/// （`obstacles`：页面上其他图形 / 文本的呈现外接框，不含两端元素）；找不到路、
-/// 或带用户拐点时同 [`route`]。
+/// 知道两端所在元素的直角布线：先绕开两端所在的元素与途中的障碍（`obstacles`：页面上其他
+/// 图形 / 文本的呈现外接框，不含两端元素），找不到路再同 [`route`]。
+///
+/// 带用户拐点时按段处理：头一段从起点所在的框里按出线方向出来，最后一段按出线方向进到终点
+/// 所在的框里（这两段照样绕开途中的障碍）；中间的段是用户定的路，直接走肘形折线。
 pub fn route_around_boxes(
     kind: ConnectorKind,
     start: RouteEnd,
@@ -92,18 +94,18 @@ pub fn route_around_boxes(
     waypoints: &[Point],
     obstacles: &[Bounds],
 ) -> Route {
-    if matches!(kind, ConnectorKind::Orthogonal) && waypoints.is_empty() {
-        let own: Vec<Bounds> = [start.obstacle, end.obstacle]
-            .into_iter()
-            .flatten()
-            .collect();
-        // 两端落在同一个框里：那个框是这次的背景（容器 / 底板），不绕
-        let others: Vec<Bounds> = obstacles
-            .iter()
-            .copied()
-            .filter(|box_| !box_.contains_point(start.point) && !box_.contains_point(end.point))
-            .collect();
-        if !own.is_empty() || !others.is_empty() {
+    if !matches!(kind, ConnectorKind::Orthogonal) {
+        return route(kind, start.point, start.dir, end.point, end.dir, waypoints);
+    }
+    // 两端落在同一个框里：那个框是这次的背景（容器 / 底板），不绕
+    let others: Vec<Bounds> = obstacles
+        .iter()
+        .copied()
+        .filter(|box_| !box_.contains_point(start.point) && !box_.contains_point(end.point))
+        .collect();
+    if waypoints.is_empty() {
+        let own = [start.obstacle, end.obstacle];
+        if own.iter().any(Option::is_some) || !others.is_empty() {
             if let Some(points) =
                 route_around(start.point, start.dir, end.point, end.dir, &own, &others)
             {
@@ -111,13 +113,54 @@ pub fn route_around_boxes(
                 return Route::Polyline(cleanup_polyline(points));
             }
         }
+        return route(kind, start.point, start.dir, end.point, end.dir, waypoints);
     }
-    route(kind, start.point, start.dir, end.point, end.dir, waypoints)
+    // 带拐点：逐段接起来
+    let mut points = vec![start.point];
+    let mut current = RouteEnd {
+        dir: start.dir,
+        obstacle: start.obstacle,
+        ..start
+    };
+    let targets = waypoints
+        .iter()
+        .copied()
+        .map(|waypoint| RouteEnd {
+            point: waypoint,
+            dir: None,
+            obstacle: None,
+        })
+        .chain(once(end));
+    for (index, target) in targets.enumerate() {
+        let last = index == waypoints.len();
+        let own = [current.obstacle, target.obstacle];
+        // 头一段与最后一段绕开途中的障碍；中间的段听用户的
+        let avoid_others = index == 0 || last;
+        let leg = if avoid_others && (own.iter().any(Option::is_some) || !others.is_empty()) {
+            route_around(
+                current.point,
+                current.dir,
+                target.point,
+                target.dir,
+                &own,
+                if avoid_others { &others } else { &[] },
+            )
+        } else {
+            None
+        }
+        .unwrap_or_else(|| {
+            orthogonal_segments(current.point, current.dir, target.point, target.dir, &[])
+        });
+        points.extend(leg);
+        current = target;
+    }
+    Route::Polyline(cleanup_polyline(points))
 }
 
-/// 两端元素外接框的外扩边距，以及出线后先走的一小段（pt）。
+/// 两端元素外接框的外扩边距，以及出线后先走的一小段（pt）。小段不短于最长的箭头
+/// （线宽 4pt 时 12pt），箭头才不会叠在第一个拐角上。
 const BOX_MARGIN: f64 = 8.0;
-const EXIT_STUB: f64 = 10.0;
+const EXIT_STUB: f64 = 12.0;
 /// 每拐一个弯的附加代价（相当于多走这么多 pt）：长度相近时取拐弯少的路。
 const TURN_COST: f64 = 20.0;
 /// 网格在两端出线方向上再往外延伸的距离：保证「先出线再拐弯」的那一步有处可落。
@@ -175,19 +218,21 @@ fn axis_dir(dir: Point) -> Point {
     }
 }
 
-/// 绕开 `own`（两端所在元素的外接框）与 `others`（途中的障碍）的直角折线：返回 `from`
-/// 之后（含）到 `to`（含）的点；找不到路返回 `None`。
+/// 绕开 `own`（起点、终点所在元素的外接框，自由端为 `None`）与 `others`（途中的障碍）的
+/// 直角折线：返回 `from` 之后（含）到 `to`（含）的点；找不到路返回 `None`。
+///
 /// 先按「从 `from` 沿出线方向离开、沿 `to` 的出线方向进入」找；这样找不到（比如出线方向上
-/// 紧贴着别的框）再放宽对进出方向的约束，只保证不穿框。
+/// 紧贴着别的框）再放宽对进出方向的约束，只保证不穿框。两端挨得很近、标准净空下挤不下时，
+/// 逐级缩小净空再试——线贴得紧一点，也强于从图形上穿过去。
 fn route_around(
     from: Point,
     from_dir: Option<Point>,
     to: Point,
     to_dir: Option<Point>,
-    own: &[Bounds],
+    own: &[Option<Bounds>; 2],
     others: &[Bounds],
 ) -> Option<Vec<Point>> {
-    if own.is_empty() && others.is_empty() {
+    if own.iter().all(Option::is_none) && others.is_empty() {
         return None;
     }
     // 途中的障碍只留「两端包围盒附近」的那些，太多时按离两端中点的远近取最近的一批
@@ -207,14 +252,40 @@ fn route_around(
             .map(|(_, box_)| box_)
             .collect();
     }
+    for clearance in [BOX_MARGIN, 2.0, 0.0] {
+        if let Some(points) =
+            route_with_clearance(from, from_dir, to, to_dir, own, &near, clearance)
+        {
+            return Some(points);
+        }
+    }
+    None
+}
+
+fn route_with_clearance(
+    from: Point,
+    from_dir: Option<Point>,
+    to: Point,
+    to_dir: Option<Point>,
+    own: &[Option<Bounds>; 2],
+    near: &[Bounds],
+    clearance: f64,
+) -> Option<Vec<Point>> {
     let inflate = |b: &Bounds| Bounds {
-        min_x: b.min_x - BOX_MARGIN,
-        min_y: b.min_y - BOX_MARGIN,
-        max_x: b.max_x + BOX_MARGIN,
-        max_y: b.max_y + BOX_MARGIN,
+        min_x: b.min_x - clearance,
+        min_y: b.min_y - clearance,
+        max_x: b.max_x + clearance,
+        max_y: b.max_y + clearance,
+    };
+    let same = |a: &Bounds, b: &Bounds| {
+        (a.min_x - b.min_x).abs() < EPS
+            && (a.min_y - b.min_y).abs() < EPS
+            && (a.max_x - b.max_x).abs() < EPS
+            && (a.max_y - b.max_y).abs() < EPS
     };
     let obstacles: Vec<Bounds> = own
         .iter()
+        .flatten()
         .map(inflate)
         .chain(near.iter().map(inflate))
         .collect();
@@ -232,62 +303,88 @@ fn route_around(
             a.x > o.min_x && a.x < o.max_x && a.y.max(b.y) > o.min_y && a.y.min(b.y) < o.max_y
         }
     };
-    // 出线点：沿出线方向一路越过挡在路上的所有障碍（含自己所在的框），再走一小段
-    let exit = |p: Point, dir: Option<Point>| {
+    // `point` 落在 `o` 的范围里（含贴着边）时，沿 `dir` 还有多远到它的边；不在里面返回 `None`
+    let within = |point: Point, o: &Bounds, dir: Point| -> Option<f64> {
+        if point.x < o.min_x - EPS
+            || point.x > o.max_x + EPS
+            || point.y < o.min_y - EPS
+            || point.y > o.max_y + EPS
+        {
+            return None;
+        }
+        Some(if dir.x > 0.0 {
+            o.max_x - point.x
+        } else if dir.x < 0.0 {
+            point.x - o.min_x
+        } else if dir.y > 0.0 {
+            o.max_y - point.y
+        } else {
+            point.y - o.min_y
+        })
+    };
+    // 出线点：先沿出线方向走出自己所在的框，再走一小段；那一小段停在挡在前面的障碍前面
+    // （不越过它），对面就是另一端的框时只走到两框中间——两头在这里碰头，挨得再近也是
+    // 一条直线，不会越过对方再折回来。
+    let exit = |p: Point, dir: Option<Point>, mine: Option<Bounds>, theirs: Option<Bounds>| {
         let Some(dir) = dir else {
             return (p, None);
         };
-        let dir = snap_dir(dir, p, own);
-        // `point` 所在（含贴着边）的障碍沿出线方向还剩多远；不在里面的不算
-        let ahead = |point: Point, o: &Bounds| -> Option<f64> {
-            if point.x < o.min_x - EPS
-                || point.x > o.max_x + EPS
-                || point.y < o.min_y - EPS
-                || point.y > o.max_y + EPS
-            {
-                return None;
-            }
-            Some(if dir.x > 0.0 {
-                o.max_x - point.x
-            } else if dir.x < 0.0 {
-                point.x - o.min_x
-            } else if dir.y > 0.0 {
-                o.max_y - point.y
-            } else {
-                point.y - o.min_y
-            })
-        };
+        let mine = mine.as_ref().map(inflate);
+        let facing = mine.iter().copied().collect::<Vec<_>>();
+        let dir = snap_dir(dir, p, &facing);
         let mut current = p;
-        // 逐个越过：先走出自己所在的框与压在端点上的障碍，再看「先走的一小段」会不会
-        // 落进紧挨着的障碍里（落进去就接着越过它）
-        for _ in 0..2 * obstacles.len() + 2 {
-            let distance = obstacles
+        for _ in 0..4 {
+            let distance = mine
                 .iter()
-                .filter_map(|o| ahead(current, o))
-                .filter(|along| *along > EPS)
+                .filter_map(|o| within(current, o, dir))
                 .fold(0.0_f64, f64::max);
-            if distance > 0.0 {
-                current = Point::new(current.x + dir.x * distance, current.y + dir.y * distance);
-                continue;
-            }
-            let step = Point::new(current.x + dir.x * EXIT_STUB, current.y + dir.y * EXIT_STUB);
-            let blocked = obstacles
-                .iter()
-                .filter(|o| inside(step, o))
-                .filter_map(|o| ahead(step, o))
-                .fold(0.0_f64, f64::max);
-            if blocked <= 0.0 {
+            if distance <= EPS {
                 break;
             }
-            current = Point::new(step.x + dir.x * blocked, step.y + dir.y * blocked);
+            current = Point::new(current.x + dir.x * distance, current.y + dir.y * distance);
         }
+        // 沿出线方向到各个障碍的近边的距离（只在出线这条线上、且还在前方的才算）
+        let horizontal = dir.x != 0.0;
+        let (along, across) = if horizontal {
+            (current.x, current.y)
+        } else {
+            (current.y, current.x)
+        };
+        let sign = if horizontal { dir.x } else { dir.y };
+        let mut room = f64::INFINITY;
+        let mut room_theirs = f64::INFINITY;
+        for o in &obstacles {
+            if mine.is_some_and(|b| same(&b, o)) {
+                continue;
+            }
+            let (near_edge, far_edge, low, high) = if horizontal {
+                (o.min_x, o.max_x, o.min_y, o.max_y)
+            } else {
+                (o.min_y, o.max_y, o.min_x, o.max_x)
+            };
+            if across < low - EPS || across > high + EPS {
+                continue;
+            }
+            let boundary = if sign > 0.0 { near_edge } else { far_edge };
+            // 已经走过了的障碍不算
+            let distance = (boundary - along) * sign;
+            if distance < -EPS {
+                continue;
+            }
+            let distance = distance.max(0.0);
+            room = room.min(distance);
+            if theirs.is_some_and(|b| same(&inflate(&b), o)) {
+                room_theirs = room_theirs.min(distance);
+            }
+        }
+        let stub = EXIT_STUB.min(room).min(room_theirs / 2.0).max(0.0);
         (
-            Point::new(current.x + dir.x * EXIT_STUB, current.y + dir.y * EXIT_STUB),
+            Point::new(current.x + dir.x * stub, current.y + dir.y * stub),
             Some(dir),
         )
     };
-    let (p0, d0) = exit(from, from_dir);
-    let (q0, d1) = exit(to, to_dir);
+    let (p0, d0) = exit(from, from_dir, own[0], own[1]);
+    let (q0, d1) = exit(to, to_dir, own[1], own[0]);
     if p0.dist(q0) <= 1e-6 {
         return Some(vec![to]);
     }
@@ -393,6 +490,92 @@ fn route_around(
         Some(path)
     };
     search(true).or_else(|| search(false))
+}
+
+/// 自环：两端钉在同一个元素上的直角连接线。从起点沿出线方向走出去 [`SELF_LOOP_REACH`]，
+/// 绕到终点的出线方向上再回来——不从这个元素中间穿过去。
+pub fn self_loop(
+    start: Point,
+    start_dir: Point,
+    end: Point,
+    end_dir: Point,
+    bounds: Bounds,
+) -> Vec<Point> {
+    /// 自环伸出去的距离（pt）。
+    const SELF_LOOP_REACH: f64 = 30.0;
+    let a = axis_dir(start_dir);
+    let b = axis_dir(end_dir);
+    let p1 = start.add(a.scale(SELF_LOOP_REACH));
+    let p2 = end.add(b.scale(SELF_LOOP_REACH));
+    let mut points = vec![start];
+    if a.dot(b) > 0.5 {
+        // 同一侧：U 形
+        points.push(p1);
+        points.push(Point::new(p1.x, p2.y));
+    } else if a.dot(b).abs() < 0.5 {
+        // 相邻的两边：拐一个角
+        points.push(p1);
+        // 先沿起点的出线方向走到终点那条边的延长线上，再折向终点
+        let corner = if a.x != 0.0 {
+            Point::new(p1.x, p2.y)
+        } else {
+            Point::new(p2.x, p1.y)
+        };
+        points.push(corner);
+        points.push(p2);
+    } else {
+        // 相对的两边：从元素的上方绕过去
+        let above = bounds.min_y - SELF_LOOP_REACH;
+        points.push(p1);
+        points.push(Point::new(p1.x, above));
+        points.push(Point::new(p2.x, above));
+        points.push(p2);
+    }
+    points.push(end);
+    cleanup_polyline(points)
+}
+
+/// 折线按弧长的中点，以及它所在的那一段是不是竖着的。
+pub fn polyline_midpoint(points: &[Point]) -> Option<(Point, bool)> {
+    let total: f64 = points.windows(2).map(|s| s[0].dist(s[1])).sum();
+    if total <= EPS {
+        return points.first().map(|p| (*p, false));
+    }
+    let mut walked = 0.0;
+    for segment in points.windows(2) {
+        let (a, b) = (segment[0], segment[1]);
+        let length = a.dist(b);
+        if walked + length >= total / 2.0 {
+            let t = ((total / 2.0 - walked) / length).clamp(0.0, 1.0);
+            return Some((a.lerp(b, t), (b.x - a.x).abs() < (b.y - a.y).abs()));
+        }
+        walked += length;
+    }
+    points.last().map(|p| (*p, false))
+}
+
+/// `point` 在折线上最近点的弧长位置（从折线起点量起）：按线段投影算，落在长线段中间也算数，
+/// 不会被「最近的顶点是哪一头」带偏。没有线段返回 `None`。
+pub fn polyline_arc_position(points: &[Point], point: Point) -> Option<f64> {
+    let mut walked = 0.0;
+    let mut best: Option<(f64, f64)> = None;
+    for segment in points.windows(2) {
+        let (a, b) = (segment[0], segment[1]);
+        let length = a.dist(b);
+        let span = b.sub(a);
+        let along = if length > f64::EPSILON {
+            point.sub(a).dot(span) / (length * length)
+        } else {
+            0.0
+        }
+        .clamp(0.0, 1.0);
+        let distance = a.lerp(b, along).dist(point);
+        if best.is_none_or(|(closest, _)| distance < closest) {
+            best = Some((distance, walked + along * length));
+        }
+        walked += length;
+    }
+    best.map(|(_, position)| position)
 }
 
 /// 让 `f64` 能进二叉堆的包装（只比大小）。
@@ -816,8 +999,14 @@ mod tests {
             &[point(210.0, 120.0)],
             &[box_(150.0, 0.0, 80.0, 80.0)],
         ));
-        // 路线照常经过用户拖的拐点，横穿那个障碍
-        assert!(points.contains(&point(210.0, 120.0)), "{points:?}");
+        // 路线照常经过用户拖的拐点（与相邻段共线时不必单列成顶点，落在线上即可）；
+        // 头一段照样绕开挡在出线方向上的障碍（不再横穿它）
+        let waypoint = point(210.0, 120.0);
+        assert!(
+            crate::engine::geom::hit::distance_to_polyline(waypoint, &points) <= 1e-6,
+            "{points:?}"
+        );
+        assert_clear_of(&points, box_(150.0, 0.0, 80.0, 80.0));
     }
 
     #[test]
@@ -1194,5 +1383,199 @@ mod tests {
         assert!(points.len() <= 2, "{points:?}");
         // 所有点重合，清理后只剩一个
         assert!(points.len() == 1, "{points:?}");
+    }
+
+    #[test]
+    fn waypoint_legs_leave_and_enter_along_the_port_directions() {
+        // 两个用户拐点：头一段从起点所在的框沿出线方向走到第一个拐点，中间一段听用户的，
+        // 最后一段逆着终点端口的朝向进到终点所在的框里
+        let a = box_(0.0, 0.0, 100.0, 60.0);
+        let b = box_(300.0, 200.0, 100.0, 60.0);
+        let points = polyline(route_around_boxes(
+            ConnectorKind::Orthogonal,
+            RouteEnd {
+                point: point(100.0, 30.0),
+                dir: Some(RIGHT),
+                obstacle: Some(a),
+            },
+            RouteEnd {
+                point: point(300.0, 230.0),
+                dir: Some(LEFT),
+                obstacle: Some(b),
+            },
+            &[point(150.0, 30.0), point(150.0, 230.0)],
+            &[],
+        ));
+        assert_points(
+            &points,
+            &[(100.0, 30.0), (150.0, 30.0), (150.0, 230.0), (300.0, 230.0)],
+        );
+        assert_clear_of(&points, a);
+        assert_clear_of(&points, b);
+    }
+
+    #[test]
+    fn a_single_waypoint_still_splits_the_route_into_legs() {
+        // 只有一个拐点时也要走「头一段 + 最后一段」，不能把拐点跳过去
+        let a = box_(0.0, 0.0, 100.0, 60.0);
+        let b = box_(300.0, 200.0, 100.0, 60.0);
+        let points = polyline(route_around_boxes(
+            ConnectorKind::Orthogonal,
+            RouteEnd {
+                point: point(100.0, 30.0),
+                dir: Some(RIGHT),
+                obstacle: Some(a),
+            },
+            RouteEnd {
+                point: point(300.0, 230.0),
+                dir: Some(LEFT),
+                obstacle: Some(b),
+            },
+            &[point(150.0, 30.0)],
+            &[],
+        ));
+        assert_clear_of(&points, a);
+        assert_clear_of(&points, b);
+        for waypoint in [point(150.0, 30.0), point(300.0, 230.0)] {
+            assert!(
+                crate::engine::geom::hit::distance_to_polyline(waypoint, &points) <= 1e-6,
+                "{points:?} 没有经过 {waypoint:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_wall_ten_points_from_the_port_is_routed_around() {
+        // 出线方向上 10pt 处横着一堵墙（比起点所在的框上下都长）：常规的 8pt 净空挤不下，
+        // 就贴得紧一点从墙外面绕过去，而不是从墙上穿过去
+        let a = box_(0.0, 0.0, 100.0, 60.0);
+        let wall = box_(110.0, -20.0, 30.0, 100.0);
+        let points = around(
+            point(100.0, 30.0),
+            Some(RIGHT),
+            point(300.0, 30.0),
+            Some(LEFT),
+            Some(a),
+            None,
+            &[wall],
+        );
+        assert_clear_of(&points, wall);
+        assert_clear_of(&points, a);
+    }
+
+    #[test]
+    fn self_loop_on_the_same_side_is_a_u_outside_the_shape() {
+        let bounds = box_(0.0, 0.0, 100.0, 60.0);
+        let points = self_loop(point(100.0, 30.0), RIGHT, point(100.0, 50.0), RIGHT, bounds);
+        assert_points(
+            &points,
+            &[(100.0, 30.0), (130.0, 30.0), (130.0, 50.0), (100.0, 50.0)],
+        );
+        assert_clear_of(&points, bounds);
+    }
+
+    #[test]
+    fn self_loop_on_adjacent_sides_takes_the_outer_corner() {
+        let bounds = box_(0.0, 0.0, 100.0, 60.0);
+        let points = self_loop(point(100.0, 30.0), RIGHT, point(50.0, 60.0), DOWN, bounds);
+        assert_points(
+            &points,
+            &[
+                (100.0, 30.0),
+                (130.0, 30.0),
+                (130.0, 90.0),
+                (50.0, 90.0),
+                (50.0, 60.0),
+            ],
+        );
+        assert_clear_of(&points, bounds);
+    }
+
+    #[test]
+    fn self_loop_on_opposite_sides_goes_over_the_top() {
+        // 两端在相对的两条边上：从元素的上方绕过去，不横穿元素
+        let bounds = box_(0.0, 0.0, 100.0, 60.0);
+        let points = self_loop(point(100.0, 30.0), RIGHT, point(0.0, 30.0), LEFT, bounds);
+        assert_points(
+            &points,
+            &[
+                (100.0, 30.0),
+                (130.0, 30.0),
+                (130.0, -30.0),
+                (-30.0, -30.0),
+                (-30.0, 30.0),
+                (0.0, 30.0),
+            ],
+        );
+        assert_clear_of(&points, bounds);
+    }
+
+    #[test]
+    fn polyline_midpoint_walks_half_the_arc_length() {
+        // 单段：几何中点，所在的那一段是横的
+        assert_eq!(
+            polyline_midpoint(&[point(0.0, 0.0), point(10.0, 0.0)]),
+            Some((point(5.0, 0.0), false))
+        );
+        // 多段：按弧长走到一半，落在竖着的那一段中间
+        assert_eq!(
+            polyline_midpoint(&[
+                point(0.0, 0.0),
+                point(10.0, 0.0),
+                point(10.0, 10.0),
+                point(20.0, 10.0),
+            ]),
+            Some((point(10.0, 5.0), true))
+        );
+        // 中点恰好落在拐点上：算在前一段上（这里是横的）
+        assert_eq!(
+            polyline_midpoint(&[point(0.0, 0.0), point(10.0, 0.0), point(10.0, 10.0)]),
+            Some((point(10.0, 0.0), false))
+        );
+        // 退化：一个点、没有点
+        assert_eq!(
+            polyline_midpoint(&[point(3.0, 4.0)]),
+            Some((point(3.0, 4.0), false))
+        );
+        assert_eq!(polyline_midpoint(&[]), None);
+    }
+
+    #[test]
+    fn arc_position_projects_onto_segments_not_vertices() {
+        let polyline = [
+            point(0.0, 0.0),
+            point(30.0, 0.0),
+            point(30.0, 75.0),
+            point(70.0, 75.0),
+        ];
+        // 长线段的前半截：离这一段起点的顶点更近，但位置在线段里头
+        assert_eq!(
+            polyline_arc_position(&polyline, point(40.0, 75.0)),
+            Some(115.0)
+        );
+        assert_eq!(
+            polyline_arc_position(&polyline, point(50.0, 60.0)),
+            Some(125.0)
+        );
+        // 顶点上
+        assert_eq!(
+            polyline_arc_position(&polyline, point(30.0, 75.0)),
+            Some(105.0)
+        );
+        // 折线之前 / 之后：夹到两端
+        assert_eq!(
+            polyline_arc_position(&polyline, point(-5.0, 0.0)),
+            Some(0.0)
+        );
+        assert_eq!(
+            polyline_arc_position(&polyline, point(90.0, 80.0)),
+            Some(145.0)
+        );
+        // 没有线段
+        assert_eq!(
+            polyline_arc_position(&[point(1.0, 1.0)], point(0.0, 0.0)),
+            None
+        );
+        assert_eq!(polyline_arc_position(&[], point(0.0, 0.0)), None);
     }
 }

@@ -20,6 +20,8 @@ export type Tool = "select" | "text" | "connector";
 /** 画布的显示开关（视图选项卡的「显示」组）。 */
 export interface ViewSettings {
   ruler: boolean;
+  /** 参考线：吸附命中时画出的对齐线。这个开关同时管吸不吸附——关掉后拖动不再吸附
+   *  （手势帧带 `snap: false`），按住 Alt 可以临时不吸。 */
   guides: boolean;
   grid: boolean;
   /** 分页符：内容伸出页面时，把邻接的「页」用虚线框画出来。 */

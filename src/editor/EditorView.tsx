@@ -117,6 +117,10 @@ const ARROW_NUDGES: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 };
 
+/** 回车会「激活」的控件（按钮、链接、各角色控件）：回车落在它们上归激活，不当成进入文字编辑。 */
+const ACTIVATABLE =
+  "button, a, [role='button'], [role='menuitem'], [role='tab'], [role='checkbox'], [role='radio'], [role='option'], [role='slider'], [role='scrollbar'], [role='combobox']";
+
 /**
  * 编辑器视图：功能区 + （左侧图标栏 / 符号库 / 画布 / 右侧图标条 / 右侧面板）+ 状态栏。
  * 几何与文档状态全在 Rust；这里只持有视口缩放、工具与界面开合，命令经 session 转发。
@@ -131,6 +135,8 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
   /** 平移偏移（px，相对页面居中的位置）：滚轮、空格 / 中键拖拽、拖滚动条都会改它。 */
   const [pan, setPan] = useState<Pan>({ x: 0, y: 0 });
   const [tool, setTool] = useState<Tool>("select");
+  /** 正在编辑文字的元素；null 表示没在编辑。双击与回车 / F2 进入，提交 / Esc 退出。 */
+  const [editingId, setEditingId] = useState<string | null>(null);
   /** 画布视口（工作区）的尺寸：整页适配按它算。 */
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   /** 格式刷：已吸取样式的源元素；null 表示没在格式刷状态。 */
@@ -154,7 +160,7 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       ? appliedTheme.theme
       : null;
 
-  // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合（输入框里不拦截）
+  // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合、回车 / F2 进入文字编辑（输入框里不拦截）
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // 幻灯片演示期间按键归演示（翻页 / 退出），编辑器的快捷键一律不响应
@@ -167,6 +173,9 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       const nudge = !mod && ARROW_NUDGES[event.key];
+      // 回车 / F2 进入文字编辑的对象：唯一选中的那个元素（图形 / 文字 / 连接线都能带文字）
+      const selected = session.scene?.selection?.ids;
+      const editTarget = selected?.length === 1 ? selected[0] : null;
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         void session.remove(zoom);
@@ -198,6 +207,13 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
         event.preventDefault();
         const step = event.shiftKey ? NUDGE_BIG_STEP : NUDGE_STEP;
         void session.arrange({ kind: "nudge", dx: nudge[0] * step, dy: nudge[1] * step }, zoom);
+      } else if ((event.key === "Enter" || event.key === "F2") && !mod && editTarget) {
+        // 回车落在按钮 / 链接等控件上是「激活它」，不抢；F2 没有默认动作，哪里按都算。
+        // 默认动作一并拦下：这一下回车不能被刚聚焦的输入框当成换行
+        if (event.key === "Enter" && target instanceof Element && target.closest(ACTIVATABLE))
+          return;
+        event.preventDefault();
+        setEditingId(editTarget);
       } else if (event.key === "Escape") {
         setTool("select");
         setFormatBrush(null);
@@ -447,6 +463,8 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
             onPanChange={setPan}
             onZoomAt={zoomAt}
             onViewportChange={setViewport}
+            editingId={editingId}
+            onEditingChange={setEditingId}
             session={session}
             tool={tool}
             onToolChange={setTool}

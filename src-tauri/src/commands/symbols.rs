@@ -251,7 +251,7 @@ mod tests {
     /** 一个合法的符号包 JSON：来源标识是 `id`，里面放 `stencils` 这几个符号。 */
     fn pack_json(id: &str, stencils: &[&str]) -> String {
         format!(
-            r#"{{"schema":1,"source":{{"id":"{id}","name":"导入的包","license":"","notice":""}},"stencils":[{}]}}"#,
+            r#"{{"schema":2,"source":{{"id":"{id}","name":"导入的包","license":"","notice":""}},"stencils":[{}]}}"#,
             stencils.join(",")
         )
     }
@@ -350,7 +350,7 @@ mod tests {
         let broken = [
             "不是 JSON".to_string(),
             // 格式版本不对
-            pack_json("bad_schema", &[BOX_STENCIL]).replace(r#""schema":1"#, r#""schema":99"#),
+            pack_json("bad_schema", &[BOX_STENCIL]).replace(r#""schema":2"#, r#""schema":99"#),
             // 来源标识不合法
             one_pack("Bad-Id"),
             // 没有轮廓

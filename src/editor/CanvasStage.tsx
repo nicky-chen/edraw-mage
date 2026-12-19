@@ -29,7 +29,7 @@ import {
   type Pan,
   type ViewportPoint,
 } from "./layout";
-import type { EditorSession } from "./useEditorSession";
+import { unconstrained, type EditorSession, type GestureModifiers } from "./useEditorSession";
 
 /** 取色色带：色块 8×16，间距 1。色值是内容数据（调色板），不走界面令牌。 */
 const HUES = [0, 15, 30, 45, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
@@ -337,15 +337,18 @@ const TEXT_BOX = { width: 160, height: 40 };
 const DRAG_THRESHOLD = 4;
 
 /** 单个元素的渲染节点。`data-element-id` 是前端识别点中元素的唯一依据。
- *  `hideText`：双击编辑期间文字由 HTML 覆盖层显示，这里的文字行先藏起来。 */
+ *  `hideText`：双击编辑期间文字由 HTML 覆盖层显示，这里的文字行先藏起来。
+ *  `hitInterior`：在节点内部垫一块透明的命中区（已选中且无填充的图形用）——外观不变，但能从图形内部按下、拖动。 */
 export function ItemNode({
   item,
   zoom,
   hideText,
+  hitInterior = false,
 }: {
   item: RenderItem;
   zoom: number;
   hideText: boolean;
+  hitInterior?: boolean;
 }) {
   const shapeTransform = itemTransform(item, true);
   const textTransform = itemTransform(item, false);
@@ -360,6 +363,18 @@ export function ItemNode({
   };
   return (
     <g data-element-id={item.id}>
+      {/* 已选中且无填充的图形：轮廓以内垫一块透明命中区。没填充时内部点不中（引擎也只认描边），
+          从图形里面就拖不动它；这块不描边、全透明，除了能点中什么都没画出来 */}
+      {hitInterior && item.path && (
+        <path
+          data-hit="interior"
+          d={item.path}
+          transform={shapeTransform}
+          fill="transparent"
+          stroke="none"
+          pointerEvents="all"
+        />
+      )}
       {/* 连接线很细：垫一条透明的宽线放大命中区；文本框同理垫一块透明底 */}
       {item.path && item.kind === "connector" && (
         <path
@@ -441,20 +456,39 @@ export function ItemNode({
   );
 }
 
-/** 手柄光标：方向按手柄在选区矩形上的边来定。 */
-const HANDLE_CURSOR: Record<Handle, string> = {
-  n: "cursor-ns-resize",
-  s: "cursor-ns-resize",
-  e: "cursor-ew-resize",
-  w: "cursor-ew-resize",
-  nw: "cursor-nwse-resize",
-  se: "cursor-nwse-resize",
-  ne: "cursor-nesw-resize",
-  sw: "cursor-nesw-resize",
-  rotate: "cursor-grab",
+type ResizeHandle = Exclude<Handle, "rotate">;
+
+/** 缩放手柄在未旋转的选区上的拖动方向（度；屏幕坐标，顺时针为正）：
+ *  东西向 0°、西北—东南 45°、南北向 90°、东北—西南 135°。 */
+const RESIZE_DIRECTION: Record<ResizeHandle, number> = {
+  e: 0,
+  w: 0,
+  nw: 45,
+  se: 45,
+  n: 90,
+  s: 90,
+  ne: 135,
+  sw: 135,
 };
 
-/** 选中框：虚线随元素旋转、8 个缩放手柄 + 旋转手柄（位置与屏幕恒定尺寸都来自 Rust）。 */
+/** 方向归到最近的 45° 之后的光标：横、左上—右下、竖、右上—左下。方向是一条线，180° 一循环。 */
+const DIRECTION_CURSORS = [
+  "cursor-ew-resize",
+  "cursor-nwse-resize",
+  "cursor-ns-resize",
+  "cursor-nesw-resize",
+];
+
+/** 手柄光标：按手柄的实际朝向取最近的 45°——选区转了多少度，手柄的拖动方向跟着转。 */
+function handleCursor(handle: Handle, rotation: number): string {
+  // 旋转手柄单独画、不在这张表里；真传进来也不给它定光标（维持现状）
+  if (handle === "rotate") return "";
+  const degrees = (((RESIZE_DIRECTION[handle] + rotation) % 180) + 180) % 180;
+  return DIRECTION_CURSORS[Math.round(degrees / 45) % 4];
+}
+
+/** 选中框：虚线随元素旋转、8 个缩放手柄 + 旋转手柄（位置与屏幕恒定尺寸都来自 Rust）。
+ *  选区不可缩放（`resizable` 为假：选中有锁定的元素、或只有连接线）时不画缩放手柄。 */
 function SelectionOverlay({ scene, zoom }: { scene: SceneDto; zoom: number }) {
   const selection = scene.selection;
   if (!selection) return null;
@@ -470,18 +504,19 @@ function SelectionOverlay({ scene, zoom }: { scene: SceneDto; zoom: number }) {
         strokeWidth={1 / zoom}
         strokeDasharray={`${5 / zoom} ${3 / zoom}`}
       />
-      {geometry.handles.map((handle) => (
-        <rect
-          key={handle.handle}
-          data-handle={handle.handle}
-          x={handle.x - handleSize / 2}
-          y={handle.y - handleSize / 2}
-          width={handleSize}
-          height={handleSize}
-          className={`fill-background stroke-primary ${HANDLE_CURSOR[handle.handle]}`}
-          strokeWidth={1 / zoom}
-        />
-      ))}
+      {selection.resizable !== false &&
+        geometry.handles.map((handle) => (
+          <rect
+            key={handle.handle}
+            data-handle={handle.handle}
+            x={handle.x - handleSize / 2}
+            y={handle.y - handleSize / 2}
+            width={handleSize}
+            height={handleSize}
+            className={`fill-background stroke-primary ${handleCursor(handle.handle, geometry.rotation)}`}
+            strokeWidth={1 / zoom}
+          />
+        ))}
       <circle
         data-handle="rotate"
         cx={geometry.rotate_handle.x}
@@ -569,23 +604,31 @@ function ConnectorHandles({
   );
 }
 
-/** 悬浮「+」：贴着图形四边中点外侧，点一下在该方向放一个相连的新图形。 */
+/** 悬浮「+」：贴着图形四边中点外侧，点一下在该方向放一个相连的新图形。
+ *  位置随图形旋转（与引擎的胶点、快速添加的落点同一个转法）：图形转了 90°，原来看着在上边的「+」就在右边。 */
 function QuickAdd({ item, zoom }: { item: RenderItem; zoom: number }) {
   const gap = QUICK_ADD_GAP / zoom;
   const radius = QUICK_ADD_RADIUS / zoom;
   const arm = 4 / zoom;
-  const box = presentedBox(item);
-  const right = box.x + box.width;
-  const bottom = box.y + box.height;
-  const midX = box.x + box.width / 2;
-  const midY = box.y + box.height / 2;
-  // 顺序 = 胶点序号：0 上、1 右、2 下、3 左
-  const spots: Array<[number, number]> = [
-    [midX, item.y - gap],
-    [right + gap, midY],
-    [midX, bottom + gap],
-    [item.x - gap, midY],
+  // 顺序 = 胶点序号：0 上、1 右、2 下、3 左。先在元素框里写出「边中点往外 gap」，再绕中心转
+  const half = { x: item.width / 2, y: item.height / 2 };
+  const local: Array<[number, number]> = [
+    [half.x, -gap],
+    [item.width + gap, half.y],
+    [half.x, item.height + gap],
+    [-gap, half.y],
   ];
+  const theta = (item.rotation * Math.PI) / 180;
+  const cos = Math.cos(theta);
+  const sin = Math.sin(theta);
+  const spots = local.map(([lx, ly]) => {
+    const dx = lx - half.x;
+    const dy = ly - half.y;
+    return [item.x + half.x + dx * cos - dy * sin, item.y + half.y + dx * sin + dy * cos] as [
+      number,
+      number,
+    ];
+  });
   return (
     <g aria-hidden="true">
       {spots.map(([x, y], port) => (
@@ -865,6 +908,8 @@ type Drag =
   | {
       kind: "pending";
       gesture: GestureKind;
+      /** 拖出副本：按下时按着 Ctrl / Cmd（在元素上按下才算），开拖时带给引擎。 */
+      copy: boolean;
       /** 按下点（文档坐标）：手势从这里开始，阈值内的那几像素不算位移。 */
       press: Point;
       clientX: number;
@@ -876,17 +921,37 @@ type Drag =
 type PendingDrag = Extract<Drag, { kind: "pending" }>;
 
 /** 指针位置（屏幕坐标 + 修饰键）：等引擎往返的异步流程里不再碰 React 事件，先抄下来。 */
-type PointerSample = { clientX: number; clientY: number; shift: boolean };
+type PointerSample = { clientX: number; clientY: number; shift: boolean; alt: boolean };
 
 const sampleOf = (event: ReactPointerEvent<HTMLDivElement>): PointerSample => ({
   clientX: event.clientX,
   clientY: event.clientY,
   shift: event.shiftKey,
+  alt: event.altKey,
 });
 
 /** 加选键：按住它点选是往选择集里加 / 从里面减，而不是换成点中的那个。 */
 const additivePick = (event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) =>
   event.shiftKey || event.metaKey || event.ctrlKey;
+
+/** 拖出副本的修饰键：Ctrl 或 Cmd。与加选键是同一组——按着它点一下仍是加选 / 减选，拖起来才是拖出副本。 */
+const duplicatePick = (event: { ctrlKey: boolean; metaKey: boolean }) =>
+  event.ctrlKey || event.metaKey;
+
+/** 拖到视口边缘自动平移：指针进了离边缘这么宽的带（px）就开始平移，贴到边缘时最快。 */
+const AUTO_PAN_EDGE = 28;
+/** 自动平移的最快速度（px / 秒），按指针扎进边缘带的深度取 0–1 的比例。 */
+const AUTO_PAN_MAX_SPEED = 600;
+
+/** 自动平移的循环状态：进行中时记着指针的屏幕位置、手势帧的修饰键与上一帧的时刻。 */
+interface AutoPanState {
+  clientX: number;
+  clientY: number;
+  mods: GestureModifiers;
+  /** 上一帧的时刻；循环刚起来的第一帧还没有，只记时刻不平移。 */
+  last: number | null;
+  raf: number;
+}
 
 /** 指针捕获：拖出画布后仍能收到移动与抬起。指针已失效时捕获会抛错，不能让它挡住手势开始。 */
 function capturePointer(target: HTMLDivElement, pointerId: number) {
@@ -915,10 +980,13 @@ export interface CanvasStageProps {
   onPanChange: (pan: Pan) => void;
   /** 围绕视口里的某个点缩放（滚轮 / 触控板捏合）：保持那个点底下的文档内容不动。 */
   onZoomAt: (zoom: number, anchor: ViewportPoint) => void;
-  /** 显示开关：标尺、吸附参考线、网格线。 */
+  /** 显示开关：标尺、吸附参考线、网格线、吸附。 */
   view: ViewSettings;
   /** 视口（工作区）尺寸变了：整页适配要靠它算缩放。 */
   onViewportChange: (size: { width: number; height: number }) => void;
+  /** 正在编辑文字的元素；null 表示没在编辑。双击与回车 / F2 都从这里进。 */
+  editingId: string | null;
+  onEditingChange: (id: string | null) => void;
   session: EditorSession;
   tool: Tool;
   onToolChange: (tool: Tool) => void;
@@ -932,16 +1000,18 @@ export function CanvasStage({
   onZoomAt,
   view,
   onViewportChange,
+  editingId,
+  onEditingChange,
   session,
   tool,
   onToolChange,
 }: CanvasStageProps) {
   const { t } = useTranslation();
+  // 「参考线」的开关同时管吸附：关着时拖动不吸附
+  const snap = view.guides;
   const [size, setSize] = useState({ width: 0, height: 0 });
   /** 悬浮中的图形：给它显示四向「+」。 */
   const [hovered, setHovered] = useState<string | null>(null);
-  /** 正在双击编辑文字的元素。 */
-  const [editingId, setEditingId] = useState<string | null>(null);
   /** 悬浮着的图形的胶点（极速连接）：只在它还是悬浮元素时显示。 */
   const [hoverGlue, setHoverGlue] = useState<{ id: string; points: Point[] } | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -960,21 +1030,42 @@ export function CanvasStage({
   const pressInSelection = useRef<{ id: string; x: number; y: number } | null>(null);
   /** 最近一次按下的序号：等引擎往返的路上被新的按下 / 窗口失焦打断，旧流程就作废。 */
   const pressSeq = useRef(0);
-  /** 最后已知的指针位置（文档坐标）：拖动被窗口失焦打断时按它收尾。 */
-  const lastPointer = useRef({ x: 0, y: 0, shift: false });
+  /** 最后已知的指针位置（文档坐标 + 修饰键）：拖动被窗口失焦打断时按它收尾。 */
+  const lastPointer = useRef<{ x: number; y: number; mods: GestureModifiers }>({
+    x: 0,
+    y: 0,
+    mods: { shift: false, alt: false, snap: true },
+  });
   /** 拾取 + 开拖还没完成就到了的松开：开拖一完成立刻按它收尾（见 `onPointerDown`）。 */
-  type EarlyRelease = { clientX: number; clientY: number; shift: boolean };
-  const releasedEarly = useRef<EarlyRelease | null>(null);
+  const releasedEarly = useRef<PointerSample | null>(null);
   /** 取走早到的松开（取过即清）。经函数读，免得被同一流程里的赋值收窄成 null。 */
   const takeEarlyRelease = () => {
     const release = releasedEarly.current;
     releasedEarly.current = null;
     return release;
   };
-  /** 拖动即时预览：引擎的场景要等一次往返，先给被拖的元素组按「指针领先量」打 translate，
-   *  场景回来后再校正。只做位移，几何仍全在 Rust。 */
+  /** 拖动即时预览：引擎的场景要等一次往返，先给被拖的元素组打 translate，场景回来后再校正。
+   *  只做位移，几何仍全在 Rust。只有不受约束的帧敢抢先（见 `paintPreview`）。 */
   const previewIds = useRef<string[]>([]);
   const pointerDoc = useRef<{ x: number; y: number } | null>(null);
+  /** 最近一次指针采样能不能打预览（它的修饰键 + 吸附开关）。 */
+  const previewable = useRef(false);
+  /** 拖到视口边缘的自动平移：循环进行中时非空。 */
+  const autoPan = useRef<AutoPanState | null>(null);
+  /** 最新的平移偏移：自动平移在动画帧里连续改它，等不及每次都从属性读回来。 */
+  const panRef = useRef(pan);
+  /** 自动平移每帧调用的闭包：动画帧在渲染之间到来，提交后换成最新一份（缩放、页面与视口尺寸都用当下的值）。 */
+  const autoPanTickRef = useRef<(now: number) => void>(() => undefined);
+  useLayoutEffect(() => {
+    panRef.current = pan;
+  });
+
+  /** 指针采样 → 手势帧的修饰状态：事件里的 Shift / Alt，加上吸附开关。 */
+  const modsOf = (sample: PointerSample): GestureModifiers => ({
+    shift: sample.shift,
+    alt: sample.alt,
+    snap,
+  });
 
   // 会话里身份稳定的两个函数（预览与收尾的回调靠它们保持引用稳定）
   const { done: gestureDone, appliedGesturePoint } = session;
@@ -982,39 +1073,53 @@ export function CanvasStage({
   const clearPreview = useCallback(() => {
     previewIds.current = [];
     pointerDoc.current = null;
+    previewable.current = false;
     for (const node of svgRef.current?.querySelectorAll<SVGGElement>("g[data-element-id]") ?? [])
       node.style.removeProperty("transform");
   }, []);
 
+  /** 重画拖动预览：采样与最近应用的帧都不受约束，才按「指针领先已应用位置多少」给元素组位移，
+   *  否则归零、只跟引擎帧——锁轴 / 吸附之后的落点本地推不出来，抢先画只会把元素带到引擎不会给的位置。 */
   const paintPreview = useCallback(() => {
     const applied = appliedGesturePoint();
     const pointer = pointerDoc.current;
-    const dx = applied && pointer ? pointer.x - applied.x : 0;
-    const dy = applied && pointer ? pointer.y - applied.y : 0;
+    const lead =
+      applied?.free && previewable.current && pointer
+        ? { x: pointer.x - applied.x, y: pointer.y - applied.y }
+        : { x: 0, y: 0 };
     for (const id of previewIds.current) {
       const node = svgRef.current?.querySelector<SVGGElement>(`g[data-element-id="${id}"]`);
       node?.style.setProperty(
         "transform",
-        dx === 0 && dy === 0 ? "none" : `translate(${dx}px, ${dy}px)`,
+        lead.x === 0 && lead.y === 0 ? "none" : `translate(${lead.x}px, ${lead.y}px)`,
       );
     }
   }, [appliedGesturePoint]);
 
+  /** 停掉边缘自动平移（没在跑就什么都不做）。 */
+  const stopAutoPan = useCallback(() => {
+    const state = autoPan.current;
+    if (!state) return;
+    autoPan.current = null;
+    cancelAnimationFrame(state.raf);
+  }, []);
+
   /** 手势收尾；无论成败都清掉拖动预览。 */
   const finish = useCallback(
-    (x: number, y: number, shift: boolean) =>
-      gestureDone(x, y, zoom, shift).finally(() => {
+    (point: Point, mods: GestureModifiers) =>
+      gestureDone(point.x, point.y, zoom, mods).finally(() => {
         if (appliedGesturePoint() === null) clearPreview();
       }),
     [gestureDone, appliedGesturePoint, zoom, clearPreview],
   );
   const scene = session.scene;
 
-  // 场景更新：手势已不在进行中（收尾，或 Esc 在指针流程之外取消）就复位拖动状态、清掉预览，
-  // 之后的移动 / 抬起不再往引擎送手势帧；仍在进行就按「指针 − 已应用位置」重画预览
+  // 场景更新：手势已不在进行中（收尾，或 Esc 在指针流程之外取消）就复位拖动状态、停掉边缘自动平移、
+  // 清掉预览，之后的移动 / 抬起不再往引擎送手势帧；仍在进行就按「指针 − 已应用位置」重画预览
   useLayoutEffect(() => {
     if (appliedGesturePoint() === null) {
       if (drag.current.kind === "gesture") drag.current = { kind: "idle" };
+      stopAutoPan();
       clearPreview();
       return;
     }
@@ -1024,7 +1129,7 @@ export function CanvasStage({
       scene?.items.some((item) => item.id === id),
     );
     paintPreview();
-  }, [scene, appliedGesturePoint, clearPreview, paintPreview]);
+  }, [scene, appliedGesturePoint, clearPreview, paintPreview, stopAutoPan]);
 
   useLayoutEffect(() => {
     const el = viewportRef.current;
@@ -1092,9 +1197,10 @@ export function CanvasStage({
       pressSeq.current += 1;
       releasedEarly.current = null;
       pressInSelection.current = null;
+      stopAutoPan();
       if (current.kind !== "gesture") return;
       const last = lastPointer.current;
-      void finish(last.x, last.y, last.shift);
+      void finish({ x: last.x, y: last.y }, last.mods);
     };
     const hidden = () => {
       if (document.hidden) interrupt();
@@ -1104,8 +1210,9 @@ export function CanvasStage({
     return () => {
       window.removeEventListener("blur", interrupt);
       document.removeEventListener("visibilitychange", hidden);
+      stopAutoPan();
     };
-  }, [finish]);
+  }, [finish, stopAutoPan]);
 
   // 缩放变化后重取场景：选中框手柄的位置按屏幕像素恒定，跟缩放相关。
   const loadScene = session.loadScene;
@@ -1139,6 +1246,10 @@ export function CanvasStage({
   const editedItem = scene?.items.find((item) => item.id === editingId);
   // 被编辑的元素没了（删除 / 撤销）：编辑态自然结束
   const editing = editedItem ? editingId : null;
+  const selectedIds = new Set(scene?.selection?.ids ?? []);
+  /** 已选中且无填充的图形：内部垫透明命中区，从图形里面也能拖动（没填充时内部点不中）。 */
+  const hollowSelected = (item: RenderItem) =>
+    item.kind === "shape" && item.fill === null && selectedIds.has(item.id);
   const focusId = scene?.selection?.ids.length === 1 ? scene.selection.ids[0] : null;
   const selectedConnector =
     focusId !== null
@@ -1160,19 +1271,114 @@ export function CanvasStage({
    *  盖掉其间的修改）。 */
   const startGesture = async (pending: PendingDrag, current: PointerSample) => {
     drag.current = { kind: "starting" };
+    // 拖出副本：按下时按着 Ctrl / Cmd 在元素上。拖的是引擎新复制的元素，原元素不动——
+    // 开拖的场景回来前谁也不打位移，回来后预览跟着被选中的副本走
+    const copy = pending.copy && pending.gesture.kind === "move";
     // 先登记要预览的元素：`begin` 一调用「已应用点」就有了，跨过阈值的那一下立刻画得出位移
-    if (pending.gesture.kind === "move") previewIds.current = pending.selection;
-    await session.begin(pending.gesture, pending.press.x, pending.press.y, zoom);
+    if (pending.gesture.kind === "move" && !copy) previewIds.current = pending.selection;
+    const begun = await session.begin(
+      pending.gesture,
+      pending.press.x,
+      pending.press.y,
+      zoom,
+      copy,
+    );
+    if (copy) previewIds.current = begun?.selection?.ids ?? [];
     const released = takeEarlyRelease();
     drag.current = { kind: released ? "idle" : "gesture" };
-    const point = toDoc(released ?? current);
+    const sample = released ?? current;
+    const mods = modsOf(sample);
+    const point = toDoc(sample);
     pointerDoc.current = point;
+    previewable.current = unconstrained(mods);
     if (released) {
-      await finish(point.x, point.y, released.shift);
+      await finish(point, mods);
       return;
     }
     paintPreview();
-    session.move(point.x, point.y, zoom, current.shift);
+    session.move(point.x, point.y, zoom, mods);
+  };
+
+  /** 自动平移的一帧：按指针扎进边缘带的深度平移视口（越靠边越快），再按指针在页面上的新坐标
+   *  补一帧手势——页面在指针底下挪走了，指针不动元素也跟着走。 */
+  const autoPanTick = (now: number) => {
+    const state = autoPan.current;
+    const rect = viewportRef.current?.getBoundingClientRect();
+    // 手势已经不在了（松手 / 取消 / 失焦之后场景才回来）：循环到此为止
+    if (!state || !rect || appliedGesturePoint() === null) return stopAutoPan();
+    // 上一帧到现在的时间；循环刚起来的第一帧只记时刻。卡顿之后的长间隔截断，免得一帧跳太远
+    const elapsed = state.last === null ? 0 : Math.min(64, Math.max(0, now - state.last)) / 1000;
+    state.last = now;
+    const speed = AUTO_PAN_MAX_SPEED * elapsed;
+    /** 这条轴上滚动的像素：`low` 侧的边缘带往回滚（负），`high` 侧的往前滚（正）。 */
+    const drive = (client: number, low: number, high: number) => {
+      const depth = (into: number) => Math.min(1, Math.max(0, into / AUTO_PAN_EDGE));
+      return (
+        depth(client - (high - AUTO_PAN_EDGE)) * speed - depth(low + AUTO_PAN_EDGE - client) * speed
+      );
+    };
+    const dx = drive(state.clientX, rect.left, rect.right);
+    const dy = drive(state.clientY, rect.top, rect.bottom);
+    if (dx === 0 && dy === 0) return;
+    const place = (offset: Pan) => pagePlacement(size.width, size.height, zoom, page, offset);
+    const before = place(panRef.current);
+    const after = place({ x: panRef.current.x + dx, y: panRef.current.y + dy });
+    // 滚到头了（页面外的工作区已经全让出来）：停
+    if (after.origin.x === before.origin.x && after.origin.y === before.origin.y)
+      return stopAutoPan();
+    const next = { x: after.home.x - after.origin.x, y: after.home.y - after.origin.y };
+    panRef.current = next;
+    onPanChange(next);
+    const point = {
+      x: (state.clientX - rect.left - after.origin.x) / zoom,
+      y: (state.clientY - rect.top - after.origin.y) / zoom,
+    };
+    lastPointer.current = { x: point.x, y: point.y, mods: state.mods };
+    pointerDoc.current = point;
+    paintPreview();
+    session.move(point.x, point.y, zoom, state.mods);
+  };
+  useLayoutEffect(() => {
+    autoPanTickRef.current = autoPanTick;
+  });
+
+  /** 自动平移的循环：每帧走一步，直到状态被 `stopAutoPan` 清掉。
+   *  回调认得出自己属于哪一轮：停掉之后又开了新一轮，旧轮回调即使迟到也不再走（免得两个循环叠加着滚）。 */
+  const runAutoPan = useCallback(() => {
+    const state = autoPan.current;
+    if (!state) return;
+    const frame = (now: number) => {
+      if (autoPan.current !== state) return;
+      autoPanTickRef.current(now);
+      if (autoPan.current === state) state.raf = requestAnimationFrame(frame);
+    };
+    state.raf = requestAnimationFrame(frame);
+  }, []);
+
+  /** 手势进行中：指针进到视口边缘带就开始自动平移（指针停着也持续滚），离开边缘带就停。 */
+  const trackAutoPan = (sample: PointerSample) => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    const inside =
+      !!rect &&
+      (sample.clientX < rect.left + AUTO_PAN_EDGE ||
+        sample.clientX > rect.right - AUTO_PAN_EDGE ||
+        sample.clientY < rect.top + AUTO_PAN_EDGE ||
+        sample.clientY > rect.bottom - AUTO_PAN_EDGE);
+    if (!inside) return stopAutoPan();
+    if (autoPan.current) {
+      autoPan.current.clientX = sample.clientX;
+      autoPan.current.clientY = sample.clientY;
+      autoPan.current.mods = modsOf(sample);
+    } else {
+      autoPan.current = {
+        clientX: sample.clientX,
+        clientY: sample.clientY,
+        mods: modsOf(sample),
+        last: null,
+        raf: 0,
+      };
+      runAutoPan();
+    }
   };
 
   const onPointerDown = async (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1182,6 +1388,7 @@ export function CanvasStage({
       capturePointer(event.currentTarget, event.pointerId);
       panDrag.current = { x: event.clientX, y: event.clientY, pan };
       drag.current = { kind: "pan" };
+      stopAutoPan();
       setPanning(true);
       return;
     }
@@ -1197,16 +1404,18 @@ export function CanvasStage({
       return;
     }
     if (event.button !== 0) return;
+    // 新的按下接管指针流程：上一次手势若还留着边缘自动平移，一并停掉
+    stopAutoPan();
     const additive = additivePick(event);
     const sample = sampleOf(event);
     setHovered(null);
     // 最近一次按下的目标：双击靠它识别元素与手柄（见 `onDoubleClick`）
     pressTarget.current = target;
     pressInSelection.current = null;
-    lastPointer.current = { x: point.x, y: point.y, shift: sample.shift };
+    lastPointer.current = { x: point.x, y: point.y, mods: modsOf(sample) };
     const seq = ++pressSeq.current;
-    const pending = (gesture: GestureKind, selection: string[] = []) => {
-      drag.current = { kind: "pending", gesture, press: point, selection, ...sample };
+    const pending = (gesture: GestureKind, selection: string[] = [], copy = false) => {
+      drag.current = { kind: "pending", gesture, copy, press: point, selection, ...sample };
     };
     /** 等引擎往返回来：被新的按下 / 窗口失焦打断，或者这期间已经松开——这次按下只是点了一下。 */
     const waitOver = () => {
@@ -1262,7 +1471,7 @@ export function CanvasStage({
         TEXT_BOX.height,
         zoom,
       );
-      setEditingId(next?.selection?.ids[0] ?? null);
+      onEditingChange(next?.selection?.ids[0] ?? null);
       return;
     }
     if (tool === "connector") {
@@ -1306,7 +1515,12 @@ export function CanvasStage({
           elementId === selectedConnector?.id
             ? { kind: "bend", connector: elementId, index: null }
             : { kind: "move" };
-        pending(kind, kind.kind === "move" ? (scene.selection?.ids ?? []) : []);
+        // 按住 Ctrl / Cmd 在元素上拖 = 拖出副本（只对移动手势有意义）
+        pending(
+          kind,
+          kind.kind === "move" ? (scene.selection?.ids ?? []) : [],
+          duplicatePick(event),
+        );
       } else {
         // 先拾取（选中它）；拖起来再开拖
         drag.current = { kind: "starting" };
@@ -1315,6 +1529,7 @@ export function CanvasStage({
         drag.current = {
           kind: "pending",
           gesture: { kind: "move" },
+          copy: duplicatePick(event),
           press: point,
           selection: picked?.selection?.ids ?? [],
           ...sample,
@@ -1329,6 +1544,7 @@ export function CanvasStage({
     drag.current = {
       kind: "pending",
       gesture: { kind: picked?.selection ? "move" : "marquee" },
+      copy: false,
       press: point,
       selection: picked?.selection?.ids ?? [],
       ...sample,
@@ -1336,6 +1552,8 @@ export function CanvasStage({
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    // 手势要收了（下面各条路径都是）：边缘自动平移立刻停
+    stopAutoPan();
     if (drag.current.kind === "pan") {
       drag.current = { kind: "idle" };
       panDrag.current = null;
@@ -1355,8 +1573,9 @@ export function CanvasStage({
     if (current.kind !== "gesture") return;
     pressInSelection.current = null;
     const point = toDoc(event);
-    lastPointer.current = { x: point.x, y: point.y, shift: event.shiftKey };
-    void finish(point.x, point.y, event.shiftKey).then(() => {
+    const mods = modsOf(sampleOf(event));
+    lastPointer.current = { x: point.x, y: point.y, mods };
+    void finish(point, mods).then(() => {
       if (tool !== "select") onToolChange("select");
     });
   };
@@ -1429,10 +1648,13 @@ export function CanvasStage({
       )
         return;
       const point = toDoc(event);
-      lastPointer.current = { x: point.x, y: point.y, shift: event.shiftKey };
+      const sample = sampleOf(event);
+      const mods = modsOf(sample);
+      lastPointer.current = { x: point.x, y: point.y, mods };
       pointerDoc.current = point;
-      void startGesture(pending, sampleOf(event));
-      // 开拖的场景还没回来：先按「指针领先按下点多少」给元素组打位移
+      previewable.current = unconstrained(mods);
+      void startGesture(pending, sample);
+      // 开拖的场景还没回来：这一帧不受约束的话，先按「指针领先按下点多少」给元素组打位移
       paintPreview();
       return;
     }
@@ -1446,10 +1668,15 @@ export function CanvasStage({
       return;
     }
     const point = toDoc(event);
-    lastPointer.current = { x: point.x, y: point.y, shift: event.shiftKey };
+    const sample = sampleOf(event);
+    const mods = modsOf(sample);
+    lastPointer.current = { x: point.x, y: point.y, mods };
     pointerDoc.current = point;
+    previewable.current = unconstrained(mods);
     paintPreview();
-    session.move(point.x, point.y, zoom, event.shiftKey);
+    session.move(point.x, point.y, zoom, mods);
+    // 指针扎进视口边缘带：自动平移接管，之后的手势帧由它按新的页面坐标补发
+    trackAutoPan(sample);
   };
 
   /** 悬浮在图形上：显示四向「+」。手势与文字编辑期间不显示。 */
@@ -1480,7 +1707,7 @@ export function CanvasStage({
       return;
     const id = elementIdAt(target);
     if (id) {
-      setEditingId(id);
+      onEditingChange(id);
       return;
     }
     const point = toDoc(event);
@@ -1491,7 +1718,7 @@ export function CanvasStage({
       TEXT_BOX.height,
       zoom,
     );
-    setEditingId(next?.selection?.ids[0] ?? null);
+    onEditingChange(next?.selection?.ids[0] ?? null);
   };
 
   // 连接线 / 文本工具：光标提示当前是「画线」还是「放文本」
@@ -1588,6 +1815,7 @@ export function CanvasStage({
                       item={item}
                       zoom={zoom}
                       hideText={item.id === editing}
+                      hitInterior={hollowSelected(item)}
                     />
                   ))}
                 </g>
@@ -1639,7 +1867,7 @@ export function CanvasStage({
                   top={origin.y + editedItem.y * zoom}
                   onCommit={(content) => {
                     void session.commitText(editedItem.id, content, zoom);
-                    setEditingId(null);
+                    onEditingChange(null);
                   }}
                 />
               )}

@@ -103,6 +103,12 @@ pub struct RenderItem {
 pub const TEXT_PADDING: f64 = 4.0;
 /// 高光色块比文字行左右各宽出这么多（pt）。
 pub const HIGHLIGHT_PAD: f64 = 1.0;
+/// 连接线标注的换行宽度下限（pt）：竖线自身的宽度是 0，不能按它折行。
+const LABEL_MIN_WIDTH: f64 = 120.0;
+/// 连接线标注在竖着的线段上时离线这么远（pt），放在线的右侧。
+const LABEL_SIDE_GAP: f64 = 6.0;
+/// 连接线的路线按弧长取中点时的采样数（曲线）。
+const CONNECTOR_LABEL_SAMPLES: usize = 24;
 
 /// 渲染整页（按绘制顺序）。
 pub fn render_page(page: &Page, measurer: &dyn TextMeasurer) -> Vec<RenderItem> {
@@ -125,7 +131,7 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             item.fill = shape.style.fill.color.clone();
             item.stroke = shape.style.stroke.color.clone();
             item.stroke_width = shape.style.stroke.width;
-            item.stroke_dasharray = dasharray(shape.style.stroke.dash);
+            item.stroke_dasharray = dasharray(shape.style.stroke.dash, shape.style.stroke.width);
             item.dash = shape.style.stroke.dash;
             item.shadow = shape.style.shadow.clone();
             // 符号包里的符号不在内置形状里：当前值靠 `stencil` 标
@@ -138,8 +144,10 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             item.raw_text = shape.text.as_ref().map(|text| text.content.clone());
             // 空文字（设了文字样式但还没输入）不排行；文字排在形状的文字区里
             if let Some(text) = shape.text.as_ref().filter(|text| !text.content.is_empty()) {
-                let (x, y, width, height) =
-                    crate::engine::shapes::text_rect(Geometry::of(shape), base.width, base.height);
+                // 文字区跟着翻转：路径是镜像画的，不对称的形状翻过去后文字区还在它自己的那一侧
+                let (x, y, width, height) = Geometry::of(shape)
+                    .flipped(base.flip_h, base.flip_v)
+                    .text_rect(base.width, base.height);
                 let mut lines = text_lines(width, height, text, measurer);
                 for line in &mut lines {
                     line.x += x;
@@ -278,7 +286,7 @@ fn render_connector(
     item.marker_path = marker;
     item.stroke = connector.style.color.clone();
     item.stroke_width = connector.style.width;
-    item.stroke_dasharray = dasharray(connector.style.dash);
+    item.stroke_dasharray = dasharray(connector.style.dash, connector.style.width);
     item.dash = connector.style.dash;
     item.connector_kind = Some(connector.connector);
     item.begin_arrow = Some(connector.style.begin_arrow);
@@ -286,18 +294,30 @@ fn render_connector(
     item.ends = vec![start, end];
 
     item.raw_text = connector.text.as_ref().map(|text| text.content.clone());
-    if let Some(text) = &connector.text {
-        // 标注文字放在路线中点：以文字块自身尺寸为盒子，居中排
+    if let Some(text) = connector
+        .text
+        .as_ref()
+        .filter(|text| !text.content.is_empty())
+    {
+        // 标注放在路线的正中间（按弧长，折线拐了弯也在线上）。横着的线段上文字居中压在线上；
+        // 竖着的线段上放到线的右侧，免得线从字中间穿过去
+        let flat = routing::flatten(&route, CONNECTOR_LABEL_SAMPLES);
+        let (center, vertical) =
+            routing::polyline_midpoint(&flat).unwrap_or_else(|| (bounds.center(), false));
         let laid = layout_text(
             measurer,
             &text.style,
             &text.content,
-            bounds.width().max(1.0),
+            bounds.width().max(LABEL_MIN_WIDTH),
         );
         let block_w = laid.width + 2.0 * TEXT_PADDING;
         let block_h = laid.height + 2.0 * TEXT_PADDING;
-        let center = bounds.center();
-        let block_x = center.x - block_w / 2.0 - origin.x;
+        let side = if vertical {
+            LABEL_SIDE_GAP + block_w / 2.0
+        } else {
+            0.0
+        };
+        let block_x = center.x - block_w / 2.0 + side - origin.x;
         let block_y = center.y - block_h / 2.0 - origin.y;
         let mut lines = text_lines(block_w, block_h, text, measurer);
         for line in &mut lines {
@@ -312,6 +332,21 @@ fn render_connector(
 /// 连接线的布线：端点解析 + 绕开两端所在元素与途中障碍的呈现外接框（直角线用；自由端不带框）。
 pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Route {
     let (start, end, start_dir, end_dir) = connector_ends(&page.elements, connector);
+    // 自环：两头钉在同一个元素上，从外面绕一圈，不从这个元素中间穿过去
+    let same_element = matches!(
+        (&connector.start, &connector.end),
+        (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) if a == b
+    );
+    if same_element
+        && connector.connector == ConnectorKind::Orthogonal
+        && connector.waypoints.is_empty()
+    {
+        if let (Some(a), Some(b), Some(bounds)) =
+            (start_dir, end_dir, endpoint_box(page, &connector.start))
+        {
+            return routing::Route::Polyline(routing::self_loop(start, a, end, b, bounds));
+        }
+    }
     routing::route_around_boxes(
         connector.connector,
         routing::RouteEnd {
@@ -369,18 +404,28 @@ fn endpoint_box(page: &Page, endpoint: &Endpoint) -> Option<Bounds> {
 }
 
 /// 解析连接线两端：坐标 + 出线方向（钉在元素上时为端口法向）。
-/// 元素不存在时退回另一端的中心，保证布线总有输入。
+/// 元素不存在时退回另一端的中心，保证布线总有输入。自动端口的位置与出线方向都朝着
+/// 路线上的下一点（有拐点就是相邻的拐点，否则是另一端）——两边各算各的，出线方向
+/// 才不会和端口所在的那条边对不上。
 pub(crate) fn connector_ends(
     elements: &[Element],
     connector: &super::model::ConnectorElement,
 ) -> (Point, Point, Option<Point>, Option<Point>) {
-    let start_toward = endpoint_or_center(elements, &connector.end);
-    let end_toward = endpoint_or_center(elements, &connector.start);
+    let start_toward = connector
+        .waypoints
+        .first()
+        .copied()
+        .unwrap_or_else(|| endpoint_or_center(elements, &connector.end));
+    let end_toward = connector
+        .waypoints
+        .last()
+        .copied()
+        .unwrap_or_else(|| endpoint_or_center(elements, &connector.start));
     let start =
         ports::resolve_endpoint(elements, &connector.start, start_toward).unwrap_or(start_toward);
     let end = ports::resolve_endpoint(elements, &connector.end, end_toward).unwrap_or(end_toward);
-    let start_dir = ports::endpoint_direction(elements, &connector.start, end);
-    let end_dir = ports::endpoint_direction(elements, &connector.end, start);
+    let start_dir = ports::endpoint_direction(elements, &connector.start, start_toward);
+    let end_dir = ports::endpoint_direction(elements, &connector.end, end_toward);
     (start, end, start_dir, end_dir)
 }
 
@@ -629,13 +674,26 @@ fn filled_arrow(kind: Arrowhead, tip: Point, dir: Point, size: f64) -> String {
     }
 }
 
-/// 虚线样式 → SVG `stroke-dasharray`（单位跟随线宽缩放）。
-fn dasharray(dash: DashStyle) -> Option<String> {
+/// 虚线样式 → SVG `stroke-dasharray`：段长与间隔都是线宽的倍数，线加粗时虚线跟着变大
+/// （不然粗线上的虚线会被描成近似实线）。线宽非法（≤ 0 或非有限）按 1 算。
+fn dasharray(dash: DashStyle, stroke_width: f64) -> Option<String> {
+    let unit = if stroke_width.is_finite() && stroke_width > 0.0 {
+        stroke_width
+    } else {
+        1.0
+    };
+    let pattern = |lengths: &[f64]| -> String {
+        lengths
+            .iter()
+            .map(|length| num(length * unit))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     match dash {
         DashStyle::Solid => None,
-        DashStyle::Dash => Some("4 3".to_string()),
-        DashStyle::Dot => Some("1 3".to_string()),
-        DashStyle::DashDot => Some("4 3 1 3".to_string()),
+        DashStyle::Dash => Some(pattern(&[4.0, 3.0])),
+        DashStyle::Dot => Some(pattern(&[1.0, 3.0])),
+        DashStyle::DashDot => Some(pattern(&[4.0, 3.0, 1.0, 3.0])),
     }
 }
 
@@ -902,7 +960,7 @@ mod tests {
         );
         assert_eq!(item.rotation, 0.0);
         assert!(!item.flip_h && !item.flip_v);
-        assert!(item.path.as_deref().unwrap().starts_with("M16 0"));
+        assert!(item.path.as_deref().unwrap().starts_with("M9.6 0"));
         assert_eq!(item.fill.as_deref(), Some("#ffffff"));
         assert_eq!(item.stroke, "#191919");
         assert_eq!(item.stroke_width, 1.0);
@@ -919,6 +977,36 @@ mod tests {
         let page = page_with(vec![element]);
         let items = render_page(&page, &FakeMeasurer);
         assert_eq!(items[0].stroke_dasharray.as_deref(), Some("4 3"));
+    }
+
+    #[test]
+    fn dashes_grow_with_the_stroke_width() {
+        // 线宽 2.5 的虚线：段长与间隔都是线宽的倍数
+        let mut element = shape("a", 0.0, 0.0, 10.0, 10.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.style.stroke.dash = DashStyle::DashDot;
+            shape.style.stroke.width = 2.5;
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        assert_eq!(items[0].stroke_dasharray.as_deref(), Some("10 7.5 2.5 7.5"));
+        // 连接线同理；线宽非法时按 1 算
+        let mut connector = connector_between(
+            Endpoint::Free {
+                point: Point::new(0.0, 0.0),
+            },
+            Endpoint::Free {
+                point: Point::new(50.0, 0.0),
+            },
+        );
+        connector.style.dash = DashStyle::Dot;
+        connector.style.width = 3.0;
+        let items = render_page(
+            &page_with(vec![Element::Connector(connector)]),
+            &FakeMeasurer,
+        );
+        assert_eq!(items[0].stroke_dasharray.as_deref(), Some("3 9"));
+        assert_eq!(dasharray(DashStyle::Dot, 0.0).as_deref(), Some("1 3"));
     }
 
     #[test]
@@ -948,6 +1036,24 @@ mod tests {
         assert_close(lines[0].y, 25.0);
         assert_close(lines[0].width, 30.0);
         assert_eq!(lines[0].content, "流程图");
+    }
+
+    #[test]
+    fn shape_text_follows_the_flip_into_the_mirror_image() {
+        // 便签的文字区给右下的折角让位（右、下内缩）。水平翻转后折角在左上，文字区挪到左侧内缩；
+        // 旧实现不认镜像，文字还排在翻转之前的那一侧、压在折角上
+        let mut element = shape("a", 0.0, 0.0, 200.0, 100.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.shape = ShapeKind::Note;
+            shape.base.flip_h = true;
+            shape.text = Some(centered_text("流程图"));
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        let lines = &items[0].text;
+        assert_eq!(lines.len(), 1);
+        // 文字区 x = 0.1 × 200 = 20、宽 180；内边距 4：内宽 172；三字 30pt 居中 → x = 20 + 4 + 71
+        assert_close(lines[0].x, 95.0);
     }
 
     #[test]
@@ -1049,6 +1155,114 @@ mod tests {
         assert_eq!(
             (rect.x, rect.y, rect.width, rect.height),
             (0.0, 0.0, 100.0, 50.0)
+        );
+    }
+
+    fn connector_of(page: &Page) -> &ConnectorElement {
+        match page.elements.last().expect("页面里有元素") {
+            Element::Connector(connector) => connector,
+            _ => panic!("最后一个元素应是连接线"),
+        }
+    }
+
+    #[test]
+    fn label_on_a_vertical_line_is_one_line_to_the_right_of_it() {
+        // 上下两个图形之间的竖直连接线：标注排成一行（不按线的宽度 0 去折行），放在线的右侧，
+        // 不让线从字中间穿过去
+        let mut connector = connector_between(port_endpoint("a", 2), port_endpoint("b", 0));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.text = Some(centered_text("是的"));
+        let page = page_with(vec![
+            shape("a", 100.0, 0.0, 100.0, 60.0),
+            shape("b", 100.0, 200.0, 100.0, 60.0),
+            Element::Connector(connector),
+        ]);
+        let item = &render_page(&page, &FakeMeasurer)[2];
+        assert_eq!(item.text.len(), 1, "{:?}", item.text);
+        let line = &item.text[0];
+        // 竖线在 x = 150：文字整体在它右边，垂直方向居中在线段的中点
+        assert!(item.x + line.x > 150.0 + LABEL_SIDE_GAP, "{item:?}");
+        assert_close(item.y + line.y, 130.0);
+    }
+
+    #[test]
+    fn label_on_a_horizontal_line_is_centred_on_it() {
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.text = Some(centered_text("关联"));
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 50.0),
+            shape("b", 200.0, 0.0, 100.0, 50.0),
+            Element::Connector(connector),
+        ]);
+        let item = &render_page(&page, &FakeMeasurer)[2];
+        assert_eq!(item.text.len(), 1, "{:?}", item.text);
+        let line = &item.text[0];
+        // 文字的中心落在路线的中点 (150, 25) 上
+        assert_close(item.x + line.x + line.width / 2.0, 150.0);
+        assert_close(item.y + line.y, 25.0);
+    }
+
+    #[test]
+    fn auto_port_position_and_direction_face_the_adjacent_waypoint() {
+        // 起点是自动端口：有拐点时，端口落在朝向第一个拐点的那条边上，出线方向也是那条边的外法向
+        // （另一端在正下方，但线先去右边的拐点：不能端口在右边、出线方向却朝下）
+        let mut connector = connector_between(
+            Endpoint::Port {
+                element_id: "a".to_string(),
+                port: PortRef::Auto,
+            },
+            Endpoint::Free {
+                point: Point::new(50.0, 300.0),
+            },
+        );
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.waypoints = vec![Point::new(300.0, 50.0)];
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 100.0),
+            Element::Connector(connector),
+        ]);
+        let (start, end, start_dir, end_dir) = connector_ends(&page.elements, connector_of(&page));
+        assert_eq!((start.x, start.y), (100.0, 50.0));
+        assert_eq!((end.x, end.y), (50.0, 300.0));
+        let dir = start_dir.expect("钉在元素上的端点有出线方向");
+        assert!(dir.x > 0.999 && dir.y.abs() < 1e-6, "{dir:?}");
+        // 自由端没有出线方向
+        assert_eq!(end_dir, None);
+    }
+
+    #[test]
+    fn a_self_loop_routes_around_the_outside_of_its_shape() {
+        // 两头钉在同一个图形的左右端口上：从图形上方绕一圈，不横穿图形
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("a", 3));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.base.id = "c".to_string();
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 50.0),
+            Element::Connector(connector),
+        ]);
+        let routing::Route::Polyline(points) = route_of(&page, connector_of(&page)) else {
+            panic!("自环应是折线");
+        };
+        let actual: Vec<(f64, f64)> = points.iter().map(|p| (p.x, p.y)).collect();
+        assert_eq!(
+            actual,
+            vec![
+                (100.0, 25.0),
+                (130.0, 25.0),
+                (130.0, -30.0),
+                (-30.0, -30.0),
+                (-30.0, 25.0),
+                (0.0, 25.0),
+            ]
+        );
+        let item = &render_page(&page, &FakeMeasurer)[1];
+        // 选中框跟着路线走：包住自环伸到图形上方的那一圈（路线的纵向范围是 -30..25）
+        assert_eq!((item.x, item.y), (-30.0, -30.0));
+        assert_close(item.width, 160.0);
+        assert_close(item.height, 55.0);
+        assert_eq!(
+            item.ends,
+            vec![Point::new(100.0, 25.0), Point::new(0.0, 25.0)]
         );
     }
 
@@ -1380,7 +1594,7 @@ mod tests {
         assert!(svg
             .starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"842\" height=\"595\""));
         assert!(svg.contains("viewBox=\"0 0 842 595\""));
-        assert!(svg.contains("d=\"M16 0"), "{svg}");
+        assert!(svg.contains("d=\"M9.6 0"), "{svg}");
         // 文字内容要做 XML 转义
         assert!(svg.contains(">流程&amp;图</text>"), "{svg}");
         assert!(svg.contains("font-family=\"Microsoft YaHei\""));

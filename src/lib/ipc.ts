@@ -127,17 +127,24 @@ export function deleteSelection(req: DeleteRequest): Promise<SceneDto> {
   return call<SceneDto>("element_delete", { req });
 }
 
-/** 手势开始（移动 / 缩放 / 旋转 / 框选）。 */
+/**
+ * 手势开始（移动 / 缩放 / 旋转 / 框选 / 拉线 / 端点 / 拐点）。
+ * `copy: true` = 拖出副本：按住 Ctrl / Cmd 在元素上拖动，引擎原地复制所选，被拖的是副本。
+ */
 export function beginGesture(req: GestureBeginRequest): Promise<SceneDto> {
   return call<SceneDto>("gesture_begin", { req });
 }
 
-/** 手势进行中（前端保证同一时刻最多一个在途请求，最新指针位置胜出）。 */
+/**
+ * 手势进行中（前端保证同一时刻最多一个在途请求，最新指针位置胜出）。
+ * 帧里的修饰状态：`shift` 锁轴 / 等比 / 步进 / 加选，`alt` 中心缩放或临时关吸附，
+ * `snap: false` 关吸附——省略的字段按「没按修饰键、照常吸附」处理。
+ */
 export function updateGesture(req: GesturePoint): Promise<SceneDto> {
   return call<SceneDto>("gesture_update", { req });
 }
 
-/** 手势结束：落位并生成一条撤销记录。 */
+/** 手势结束：按这一帧（含修饰键）落位并生成一条撤销记录。 */
 export function endGesture(req: GesturePoint): Promise<SceneDto> {
   return call<SceneDto>("gesture_end", { req });
 }
