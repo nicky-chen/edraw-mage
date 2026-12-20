@@ -39,19 +39,22 @@ describe("ColorMenu", () => {
     clearRecentColors();
   });
 
-  it("分区顺序固定：主题颜色 / 标准颜色 / 最近使用颜色 / 无颜色 / 更多颜色…", () => {
+  it("分区顺序固定：最近使用颜色 / 主题颜色 / 标准颜色 / 更多颜色 / 取色器 / 无颜色", () => {
     pushRecentColor("#123456");
     const first = renderMenu({ allowNone: true });
-    expect(sections(first.container)).toEqual(["主题颜色", "标准颜色", "最近使用颜色"]);
+    expect(sections(first.container)).toEqual(["最近使用颜色", "主题颜色", "标准颜色"]);
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "无颜色",
       "更多颜色…",
+      "取色器",
+      "无颜色",
     ]);
-    // 没用过颜色就没有「最近使用颜色」分区
+    // 空历史用默认色填满十格，不写进最近记录
     clearRecentColors();
     first.unmount();
     const noRecent = renderMenu({ allowNone: true });
-    expect(sections(noRecent.container)).toEqual(["主题颜色", "标准颜色"]);
+    expect(sections(noRecent.container)).toEqual(["最近使用颜色","主题颜色","标准颜色"]);
+    expect(within(screen.getByRole("group",{name:"最近使用颜色"})).getAllByRole("button")).toHaveLength(10);
+    expect(recentColors()).toEqual([]);
   });
 
   it("标出当前值；与主题颜色重复的色在标准颜色里不重复列", () => {
@@ -66,7 +69,7 @@ describe("ColorMenu", () => {
     );
     expect(screen.getAllByRole("button", { name: "#191919" })).toHaveLength(1);
     // 色块画的就是它自己的颜色
-    const swatch = screen.getByRole("button", { name: "#00ff00" }).firstElementChild;
+    const swatch = screen.getByRole("button", { name: "#00ff00" });
     expect(swatch).toHaveStyle({ backgroundColor: "#00ff00" });
   });
 
@@ -78,7 +81,7 @@ describe("ColorMenu", () => {
     first.unmount();
     // 再开一次菜单：最近使用里有它，无障碍名称带上分区名，与标准颜色里的同名色块分得开
     const again = renderMenu();
-    expect(sections(again.container)).toEqual(["主题颜色", "标准颜色", "最近使用颜色"]);
+    expect(sections(again.container)).toEqual(["最近使用颜色", "主题颜色", "标准颜色"]);
     const recent = within(
       again.container.querySelector('[role="group"][aria-label="最近使用颜色"]') as HTMLElement,
     );
@@ -124,7 +127,7 @@ describe("ColorMenu", () => {
       <ColorMenu value={null} onChange={vi.fn()} onMore={vi.fn()} allowNone />,
     );
     const names = sections(view.container);
-    expect(names[0]).toBe("主题颜色");
+    expect(names[1]).toBe("主题颜色");
     const theme = within(
       view.container.querySelector('[role="group"][aria-label="主题颜色"]') as HTMLElement,
     );
@@ -137,7 +140,7 @@ describe("ColorMenu", () => {
       const listed = [...standard.querySelectorAll("button")].map((button) => button.title);
       expect(listed.filter((color) => documentColors.palette.includes(color))).toEqual([]);
     }
-    expect(names.includes("最近使用颜色")).toBe(false);
+    expect(names[0]).toBe("最近使用颜色");
   });
 });
 

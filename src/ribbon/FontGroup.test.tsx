@@ -428,7 +428,7 @@ describe("功能区「字体和段落」分组", () => {
     const first = renderHome(sceneOf([itemOf({ text_style: { ...TEXT_DEFAULTS, color: "#e74c3c" } })]));
     const lastPatch = first.lastPatch;
     expect(button("字体颜色").querySelector("span[aria-hidden]")).toHaveStyle({ backgroundColor: "#e74c3c" });
-    fireEvent.click(button("字体颜色"));
+    fireEvent.click(button("字体颜色：更多选项"));
     const menu = screen.getByRole("menu", { name: "字体颜色" });
     expect(within(menu).getByRole("group", { name: "主题颜色" })).toBeInTheDocument();
     // 字体颜色没有「无颜色」
@@ -441,7 +441,7 @@ describe("功能区「字体和段落」分组", () => {
     // 用过的色进最近使用；色条跟着变
     first.unmount();
     const next = renderHome(sceneOf([itemOf({ text_style: { ...TEXT_DEFAULTS, color: "#c0392b" } })]));
-    fireEvent.click(button("字体颜色"));
+    fireEvent.click(button("字体颜色：更多选项"));
     const recent = within(screen.getByRole("menu")).getByRole("group", { name: "最近使用颜色" });
     expect(within(recent).getByRole("button", { name: "最近使用颜色 #c0392b" })).toBeInTheDocument();
     next.unmount();
@@ -449,7 +449,7 @@ describe("功能区「字体和段落」分组", () => {
 
   it("字体颜色：「更多颜色…」收起菜单打开取色器，确定后回传并记进最近使用", () => {
     const { lastPatch } = renderHome(sceneOf([itemOf()]));
-    fireEvent.click(button("字体颜色"));
+    fireEvent.click(button("字体颜色：更多选项"));
     fireEvent.click(screen.getByRole("menuitem", { name: "更多颜色…" }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     const dialog = screen.getByRole("dialog", { name: "更多颜色" });
@@ -462,7 +462,7 @@ describe("功能区「字体和段落」分组", () => {
     expect(lastPatch()).toEqual(expect.objectContaining({ color: "#1a2b3c" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    fireEvent.click(button("字体颜色"));
+    fireEvent.click(button("字体颜色：更多选项"));
     const recent = within(screen.getByRole("menu")).getByRole("group", { name: "最近使用颜色" });
     expect(within(recent).getByRole("button", { name: "最近使用颜色 #1a2b3c" })).toBeInTheDocument();
   });
@@ -470,7 +470,7 @@ describe("功能区「字体和段落」分组", () => {
   it("文本高光颜色：按钮底色是当前高光色；主题颜色是柔和的荧光色系，标准颜色是原来的纯色；「无高光」取消", () => {
     const { lastPatch } = renderHome(sceneOf([itemOf({ text_style: { ...TEXT_DEFAULTS, highlight: "#fff2a8" } })]));
     expect(button("文本高光颜色")).toHaveStyle({ backgroundColor: "#fff2a8" });
-    fireEvent.click(button("文本高光颜色"));
+    fireEvent.click(button("文本高光颜色：更多选项"));
     const menu = screen.getByRole("menu", { name: "文本高光颜色" });
     const theme = within(menu).getByRole("group", { name: "主题颜色" });
     for (const color of documentColors.highlight.theme) {
@@ -490,7 +490,7 @@ describe("功能区「字体和段落」分组", () => {
   it("文本高光颜色：没有高光时「无高光」高亮，点它取消", () => {
     const { lastPatch } = renderHome(sceneOf([itemOf()]));
     expect(button("文本高光颜色")).not.toHaveStyle({ backgroundColor: "#fff2a8" });
-    fireEvent.click(button("文本高光颜色"));
+    fireEvent.click(button("文本高光颜色：更多选项"));
     const none = screen.getByRole("menuitem", { name: "无高光" });
     expect(none).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(none);

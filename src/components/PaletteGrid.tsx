@@ -19,12 +19,25 @@ const defaultColors = [
   ),
 ];
 
+/** 八列主题色左侧补两列中性色，避免十列网格让同一色系逐行错位。 */
+export function paletteThemeRows(colors: readonly string[]) {
+  const rows = themeColorRows(colors);
+  if (rows.length !== 40) return rows;
+  return Array.from({ length: 5 }, (_, i) => [
+    defaultColors[10 * (i + 2)],
+    defaultColors[10 * (i + 2) + 1],
+    ...rows.slice(i * 8, i * 8 + 8),
+  ]).flat();
+}
+
 function Chips({
   label,
   colors,
   value,
   onPick,
+  named = false,
 }: {
+  named?: boolean;
   label: string;
   colors: readonly string[];
   value: string | null;
@@ -36,9 +49,10 @@ function Chips({
         <button
           key={index}
           type="button"
-          aria-label={color}
+          aria-label={named ? label + " " + color : color}
           title={color}
           aria-pressed={color === value}
+          data-palette-chip
           className={cn(
             "h-palette-chip w-palette-chip hover:z-10 hover:ring-2 hover:ring-primary focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-primary",
             color === value
@@ -60,7 +74,9 @@ export function PaletteGrid({
   onColor,
   onMore,
   children,
+  textPalette,
 }: {
+  textPalette?: { standard: readonly string[]; more: string };
   themeColors: readonly string[];
   current: string | null;
   disabled?: boolean;
@@ -71,7 +87,7 @@ export function PaletteGrid({
   const { t } = useTranslation();
   const [recent, setRecent] = useState(recentColors);
   const history = Array.from(new Set([...recent, ...palette.recent])).slice(0, 10);
-  const theme = themeColorRows(themeColors);
+  const theme = textPalette ? themeColors : paletteThemeRows(themeColors);
   const pick = (color: string) => {
     if (disabled) return;
     if (color) setRecent(pushRecentColor(color));
@@ -81,33 +97,77 @@ export function PaletteGrid({
     window as Window & { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }
   ).EyeDropper;
   return (
-    <fieldset disabled={disabled} className="min-w-0 space-y-3 pt-2.5 disabled:opacity-50">
+    <fieldset
+      disabled={disabled}
+      onKeyDown={(event) => {
+        if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+        const buttons = Array.from(
+          event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-palette-chip]"),
+        );
+        const index = buttons.indexOf(event.target as HTMLButtonElement);
+        if (index === -1) return;
+        let next: HTMLButtonElement | undefined;
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          next = buttons[index + (event.key === "ArrowLeft" ? -1 : 1)];
+        } else {
+          const rows = Array.from(event.currentTarget.querySelectorAll('[role="group"]')).flatMap(
+            (group) => {
+              const chips = Array.from(
+                group.querySelectorAll<HTMLButtonElement>("[data-palette-chip]"),
+              );
+              return Array.from({ length: Math.ceil(chips.length / 10) }, (_, i) =>
+                chips.slice(i * 10, i * 10 + 10),
+              );
+            },
+          );
+          const row = rows.findIndex((items) => items.includes(buttons[index]));
+          const target = rows[row + (event.key === "ArrowUp" ? -1 : 1)];
+          if (target) next = target[Math.min(target.length - 1, rows[row].indexOf(buttons[index]))];
+        }
+        if (!next) return;
+        event.preventDefault();
+        event.stopPropagation();
+        next.focus();
+      }}
+      className="min-w-0 space-y-3 pt-2.5 disabled:opacity-50"
+    >
       <div>
         <p className="mb-2 px-2.5">{t("color.recentColors")}</p>
-        <Chips label={t("color.recentColors")} colors={history} value={null} onPick={pick} />
-      </div>
-      <Chips
-        label={t("color.sample")}
-        colors={
-          theme.length ? defaultColors.slice(0, Math.max(10, 70 - theme.length)) : defaultColors
-        }
-        value={current}
-        onPick={pick}
-      />
-      {theme.length > 0 && (
-        <div className="!mt-0">
-          <Chips label={t("color.themeColors")} colors={theme} value={current} onPick={pick} />
-        </div>
-      )}
-      <div>
-        <p className="mb-2 px-2.5">{t("color.standardColors")}</p>
         <Chips
-          label={t("color.standardColors")}
-          colors={palette.standard}
-          value={current}
+          named={!!textPalette}
+          label={t("color.recentColors")}
+          colors={history}
+          value={null}
           onPick={pick}
         />
       </div>
+      {!textPalette && (
+        <Chips
+          label={t("color.sample")}
+          colors={
+            theme.length ? defaultColors.slice(0, Math.max(10, 70 - theme.length)) : defaultColors
+          }
+          value={current}
+          onPick={pick}
+        />
+      )}
+      {theme.length > 0 && (
+        <div className={textPalette ? undefined : "!mt-0"}>
+          {textPalette && <p className="mb-2 px-2.5">{t("color.themeColors")}</p>}
+          <Chips label={t("color.themeColors")} colors={theme} value={current} onPick={pick} />
+        </div>
+      )}
+      {(!textPalette || textPalette.standard.length > 0) && (
+        <div>
+          <p className="mb-2 px-2.5">{t("color.standardColors")}</p>
+          <Chips
+            label={t("color.standardColors")}
+            colors={textPalette?.standard ?? palette.standard}
+            value={current}
+            onPick={pick}
+          />
+        </div>
+      )}
       <div>
         <button
           role="menuitem"
@@ -117,7 +177,7 @@ export function PaletteGrid({
             onMore();
           }}
         >
-          {t("color.pickerTitle")}
+          {textPalette?.more ?? t("color.pickerTitle")}
           <span
             className="h-4 w-5"
             style={{ background: "linear-gradient(125deg," + palette.standard.join(",") + ")" }}

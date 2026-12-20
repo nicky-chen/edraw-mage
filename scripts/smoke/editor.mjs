@@ -311,6 +311,41 @@ try {
       assert(await button("字体").evaluate((el) => el === document.activeElement));
       assert.equal((await call("scene_get", { zoom: 1 })).history.undo.length, 1);
       console.log("字号输入、小数预设、字体键盘导航与撤销通过");
+      async function editStyle(target, action = "element_style_set") {
+        const reply = p.waitForResponse((r) => r.url().endsWith("/" + action));
+        await target.click();
+        assert.equal((await reply).status(), 200);
+        return (await call("scene_get", { zoom: 1 })).items[0];
+      }
+      const revertStyle = () => editStyle(button("撤销"), "undo");
+      for (const [label,group,color,key] of [
+        ["字体颜色","标准颜色","#0070c0","color"],
+        ["文本高光颜色","标准颜色","#ffff00","highlight"]
+      ]) {
+        await button(label+"：更多选项").click();
+        const colors=p.getByRole("menu",{name:label,exact:true});
+        assert.equal((await colors.boundingBox()).width,248);
+        await snap("font-"+key);
+        const themeGrid = colors.getByRole("group",{name:"主题颜色"}).getByRole("button");
+        if (key==="color") {
+          assert.equal(await themeGrid.count(),50);
+          await themeGrid.nth(2).focus();
+          await p.keyboard.press("ArrowDown");
+          assert(await themeGrid.nth(12).evaluate(el=>el===document.activeElement));
+        } else {
+          await themeGrid.nth(0).focus();
+          await p.keyboard.press("ArrowDown");
+          assert(await colors.getByRole("group",{name:group}).getByRole("button").first().evaluate(el=>el===document.activeElement));
+        }
+        const chip=colors.getByRole("group",{name:group}).getByRole("button",{name:color,exact:true});
+        assert.equal((await editStyle(chip,"text_style_set")).text_style[key],color);
+        await colors.waitFor({state:"detached"});
+        await revertStyle();
+        assert.equal((await editStyle(button(label),"text_style_set")).text_style[key],color);
+        assert(!(await colors.isVisible()));
+        await revertStyle();
+      }
+      console.log("字体颜色与高光选色、主按钮重用与撤销通过");
       const flip = await arrangement("翻转");
       assert.equal((await flip.boundingBox()).width, 196);
       assert.equal((await flip.boundingBox()).height, 90);
@@ -413,13 +448,6 @@ try {
         assert.equal(await menu.locator("fieldset button[title^='#']").count(), 90);
         return menu;
       };
-      async function editStyle(target, action = "element_style_set") {
-        const reply = p.waitForResponse((r) => r.url().endsWith("/" + action));
-        await target.click();
-        assert.equal((await reply).status(), 200);
-        return (await call("scene_get", { zoom: 1 })).items[0];
-      }
-      const revertStyle = () => editStyle(button("撤销"), "undo");
       const orig = (await call("scene_get", { zoom: 1 })).items[0];
       const expandStyles = button("更多快速样式");
       const libraryMenu = p.getByRole("menu",{ name:"更多快速样式" });

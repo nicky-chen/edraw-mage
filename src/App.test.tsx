@@ -2826,7 +2826,7 @@ describe("编辑会话接线", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "字体颜色" }));
+    fireEvent.click(screen.getByRole("button", { name: "字体颜色：更多选项" }));
     fireEvent.click(await screen.findByRole("button", { name: "#c0392b" }));
     expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith(
       expect.objectContaining({ style: expect.objectContaining({ color: "#c0392b" }) }),
@@ -2889,7 +2889,7 @@ describe("编辑会话接线", () => {
         }),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "文本高光颜色" }));
+    fireEvent.click(screen.getByRole("button", { name: "文本高光颜色：更多选项" }));
     fireEvent.click(await screen.findByRole("button", { name: "#ffff00" }));
     expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith({
       style: { ...emptyTextPatch, highlight: { color: "#ffff00" } },
@@ -2908,7 +2908,7 @@ describe("编辑会话接线", () => {
       style: { ...emptyTextPatch, script: "none" },
       zoom: 1,
     });
-    fireEvent.click(screen.getByRole("button", { name: "文本高光颜色" }));
+    fireEvent.click(screen.getByRole("button", { name: "文本高光颜色：更多选项" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "无高光" }));
     expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith({
       style: { ...emptyTextPatch, highlight: { color: null } },

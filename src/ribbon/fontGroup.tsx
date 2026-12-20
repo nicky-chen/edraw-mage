@@ -1,3 +1,5 @@
+import documentColors from "@/lib/documentColors.json";
+import { paletteThemeRows } from "@/components/PaletteGrid";
 import { useRef, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -825,42 +827,21 @@ export function ListStyleSplitButton({
 
 type ColorLook = "bar" | "swatch";
 
-/**
- * 颜色按钮的触发器：图标 + 下拉箭头；`bar` 在按钮底部画当前色条（字体颜色），`swatch` 拿当前色做底色（高光）。
- * 图标走 `RibbonMenu` 透传下来的 `icon`。
- */
 function ColorBarTrigger({
-  label,
-  disabled,
-  open,
-  toggle,
-  icon = "fontColor",
-  value,
-  look,
-}: RibbonMenuTriggerProps & { value: string | null; look: ColorLook }) {
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      aria-haspopup="menu"
-      aria-expanded={open}
-      disabled={disabled}
-      onClick={toggle}
-      style={{ backgroundColor: look === "swatch" ? (value ?? undefined) : undefined }}
-      className={cn("relative", ICON_BUTTON, buttonState(disabled, open))}
-    >
-      <Icon name={icon} size={16} className={cn(disabled && "opacity-50")} />
-      {look === "bar" && (
-        <span
-          aria-hidden="true"
-          className="absolute inset-x-1.5 bottom-0.5 h-0.5 rounded-full"
-          style={{ backgroundColor: value ?? undefined }}
-        />
-      )}
-      <Icon name="caretDown" size={10} className="text-tertiary" />
+  label, disabled, open, toggle, value, look, onMain
+}: RibbonMenuTriggerProps & { value: string | null; look: ColorLook; onMain:()=>void; }) {
+  const {t}=useTranslation();
+  const arrow=t("ribbon.moreOptions",{label});
+  return <span className={cn("flex h-6 w-8 items-center rounded-sm hover:bg-menu-hover", open && "bg-menu-hover")}>
+    <button type="button" title={label} aria-label={label} disabled={disabled} onClick={onMain}
+      style={{backgroundColor:look==="swatch"?value??undefined:undefined}}
+      className="relative flex h-6 w-5 shrink-0 items-center justify-center rounded-sm text-sm font-semibold hover:bg-border disabled:text-disabled">
+      {look==="swatch"?"ab":<>A<span aria-hidden="true" className="absolute inset-x-0.5 bottom-0.5 h-0.5 rounded-full" style={{backgroundColor:value??undefined}}/></>}
     </button>
-  );
+    <button type="button" aria-label={arrow} title={arrow} aria-haspopup="menu" aria-expanded={open} disabled={disabled}
+      className="flex h-6 w-3 items-center justify-center rounded-sm text-tertiary hover:bg-border disabled:text-disabled"
+      onClick={toggle}><Icon name="caretDown" size={10}/></button>
+  </span>;
 }
 
 /** 浮层里的取色菜单：选完收起；「更多颜色…」收起菜单，再交给外面打开取色器对话框。 */
@@ -887,7 +868,6 @@ function ColorMenuInMenu({ onMore, ...props }: ColorMenuProps) {
  */
 export function ColorMenuButton({
   label,
-  icon,
   look,
   value,
   disabled,
@@ -899,7 +879,6 @@ export function ColorMenuButton({
 }: {
   /** 按钮与菜单的名称。 */
   label: string;
-  icon: IconName;
   /** 当前色画在哪：`bar` 按钮底部的色条，`swatch` 拿当前色做按钮底色。 */
   look: ColorLook;
   /** 当前颜色；`null` 是没设。 */
@@ -918,21 +897,31 @@ export function ColorMenuButton({
 }) {
   const { t } = useTranslation();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [last,setLast]=useState<string|null|undefined>();
+  const {scene,themeColors:scheme}=useEditorActions();
+  const defaults=look==="swatch"?documentColors.highlight.presets[0]:scene?.text_defaults?.color??documentColors.palette[1];
+  const paint=last===undefined ? value??defaults : last;
+  const choose=(color:string|null)=>{
+    if(disabled)return;
+    setLast(color);
+    onChange(color);
+  };
   return (
     <>
       <RibbonMenu
         label={label}
-        icon={icon}
+        pinTitle={label}
+        popupClassName="!w-gallery py-1 text-menu"
         disabled={disabled}
         trigger={ColorBarTrigger}
-        triggerProps={{ value, look }}
+        triggerProps={{ value:look==="bar"?paint:last===undefined?value:last, look, onMain:()=>choose(paint) }}
       >
         <ColorMenuInMenu
           value={value}
-          onChange={onChange}
+          onChange={choose}
           allowNone={allowNone}
           noneLabel={noneLabel}
-          themeColors={themeColors}
+          themeColors={themeColors??(scheme?.length?paletteThemeRows(scheme):undefined)}
           standardColors={standardColors}
           onMore={() => setPickerOpen(true)}
         />
@@ -943,7 +932,7 @@ export function ColorMenuButton({
           value={value}
           onConfirm={(color) => {
             setPickerOpen(false);
-            onChange(color);
+            choose(color);
           }}
           onClose={() => setPickerOpen(false)}
         />

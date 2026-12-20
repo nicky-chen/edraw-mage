@@ -202,7 +202,6 @@ function HomeTab() {
             {/* 高光：柔和的荧光色系做主题颜色，原来的纯色做标准颜色；按钮底色是当前高光色 */}
             <ColorMenuButton
               label={b("highlight")}
-              icon="highlight"
               look="swatch"
               value={textStyle?.highlight ?? null}
               allowNone
@@ -214,7 +213,6 @@ function HomeTab() {
             />
             <ColorMenuButton
               label={b("fontColor")}
-              icon="fontColor"
               look="bar"
               value={textStyle?.color ?? null}
               disabled={!hasSelection}
