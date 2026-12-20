@@ -1,3 +1,4 @@
+import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
 import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -38,6 +39,7 @@ import {
   fontFamilies,
   getScene,
   gluePointsOf,
+  insertTemplate,
   insertShape,
   insertText,
   marqueeSelect,
@@ -551,6 +553,7 @@ export function useEditorSession() {
     setTextStyle,
     commitText,
     insertTextBox,
+    placeTemplate: (req:TemplateInsertRequest)=>apply(()=>insertTemplate(req)),
     insertTable,
     insertConnector,
     quickAdd,

@@ -134,19 +134,26 @@ pub fn handle_mermaid_insert(
             "Mermaid 代码里没有可绘制的内容".to_string(),
         ));
     }
+    insert_diagram(state, &diagram.elements, req.at, zoom)
+}
+
+/// 将已经分配新标识的整组元素平移到落点，连线和图形放在同一层，一步撤销。
+pub(super) fn insert_diagram(
+    state: &mut EngineState,
+    source: &[Element],
+    at: Option<Point>,
+    zoom: f64,
+) -> AppResult<SceneDto> {
     let editor = editor_of_mut(state)?;
     let page = active_page(editor)?.clone();
     // 落点：`at` 给了就把图的中心放过去；没给放当前页中心
-    let target = req
-        .at
-        .unwrap_or_else(|| Point::new(page.size.width / 2.0, page.size.height / 2.0));
-    let center = elements_center(&diagram.elements)
-        .ok_or_else(|| AppError::InvalidInput("Mermaid 代码里没有可绘制的内容".to_string()))?;
+    let target = at.unwrap_or_else(|| Point::new(page.size.width / 2.0, page.size.height / 2.0));
+    let center = elements_center(source)
+        .ok_or_else(|| AppError::InvalidInput("没有可绘制的内容".to_string()))?;
     if !crate::engine::layers::is_usable(&page, page.active_layer.as_deref()) {
         return Err(AppError::InvalidInput("当前图层不可编辑".into()));
     }
-    let elements: Vec<Element> = diagram
-        .elements
+    let elements: Vec<Element> = source
         .iter()
         .map(|element| {
             let mut moved =

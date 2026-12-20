@@ -12,6 +12,7 @@
 
 mod architecture;
 mod chart;
+pub(crate) use chart::data_chart;
 mod common;
 mod dsl;
 mod flowchart;

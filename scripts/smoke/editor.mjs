@@ -35,6 +35,99 @@ try {
       await button("新建").click();
       const paper = p.locator("[data-canvas=page]");
       await paper.waitFor();
+      const rail = p.getByRole("navigation", { name: "左侧工具栏" });
+      const pane = async (name) => {
+        await rail.getByRole("button", { name, exact: true }).click();
+        const side = p.getByRole("complementary", { name, exact: true });
+        await side.waitFor();
+        return side;
+      };
+      const figures = paper.locator("g[data-element-id]");
+      const undoInsert = async () => {
+        await figures.first().waitFor();
+        const s = await call("scene_get", { zoom: 1 });
+        assert.equal(s.history.undo.length, 1);
+        await button("撤销").click();
+        await figures.first().waitFor({ state: "detached" });
+        return s;
+      };
+      async function drop(source) {
+        await source.scrollIntoViewIfNeeded();
+        const box = await source.boundingBox();
+        await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await p.mouse.down();
+        await p.mouse.move(610, 410, { steps: 12 });
+        await p.mouse.move(620, 412);
+        await p.mouse.up();
+      }
+      const templates = await pane("模板");
+      await templates.getByRole("searchbox").fill("订单");
+      await templates.getByRole("button", { name: "订单处理流程" }).click();
+      const diagram = await undoInsert();
+      assert(diagram.items.some((i) => i.kind === "connector"));
+      assert(diagram.items.some((i) => i.kind === "shape"));
+      const charts = await pane("图表");
+      await charts.getByRole("textbox").fill("1 0 3 6");
+      await drop(charts.getByRole("button", { name: "折线图", exact: true }));
+      assert((await undoInsert()).items.length > 8);
+      await charts.getByRole("textbox").fill("-1 0");
+      assert(await charts.getByRole("button", { name: "柱状图", exact: true }).isDisabled());
+      await charts.getByRole("textbox").fill("12 16 5");
+      await charts.getByRole("button", { name: "柱状图", exact: true }).click();
+      assert((await undoInsert()).items.length > 6);
+      await snap("chart-panel");
+      assert.equal(await (await pane("模板")).getByRole("searchbox").inputValue(), "订单");
+      const icons = await pane("图标");
+      await icons.getByRole("searchbox").fill("邮件");
+      assert.equal(await icons.getByRole("button").count(), 1);
+      await drop(icons.getByRole("button", { name: "邮件" }));
+      assert.equal((await undoInsert()).items[0].kind, "image");
+      const stickers = await pane("贴纸");
+      await snap("sticker-panel");
+      await stickers.getByRole("button", { name: "爱心" }).click();
+      await figures.first().waitFor();
+      const images = await pane("图片");
+      await images.getByRole("button", { name: "图片 1" }).click();
+      await figures.nth(1).waitFor();
+      await button("撤销").click();
+      await figures.nth(1).waitFor({ state: "detached" });
+      await undoInsert();
+      const input = p.waitForEvent("filechooser");
+      await images.getByRole("button", { name: "本地图片" }).click();
+      await (
+        await input
+      ).setFiles({
+        name: "dot.svg",
+        mimeType: "image/svg+xml",
+        buffer: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><circle cx="36" cy="36" r="28"/></svg>',
+        ),
+      });
+      assert.equal((await undoInsert()).items[0].kind, "image");
+      const components = await pane("组件");
+      await drop(components.getByRole("button", { name: /3 × 3/ }));
+      assert.equal((await undoInsert()).items.length, 9);
+      const textStyles = await pane("文字");
+      await drop(textStyles.locator("[data-text-preset]").first());
+      await p.locator("[data-canvas-viewport] [contenteditable=true]").waitFor();
+      await p.keyboard.insertText("Label");
+      const savedText=p.waitForResponse(r=>r.url().endsWith("/text_commit"));
+      await p.keyboard.press("Escape");
+      await savedText;
+      assert.equal((await call("scene_get",{zoom:1})).items[0].raw_text,"Label");
+      const undoText=p.waitForResponse(r=>r.url().endsWith("/undo"));
+      await button("撤销").click();
+      await undoText;
+      assert.equal((await undoInsert()).items[0].kind,"text");
+      await p.setViewportSize({ width: 1100, height: 520 });
+      await rail.getByRole("button", { name: "组件" }).click();
+      await rail.getByRole("button", { name: "收起侧栏" }).click();
+      assert.equal(await components.count(), 0);
+      await rail.getByRole("button", { name: "展开侧栏" }).click();
+      await components.waitFor();
+      await p.setViewportSize({ width: 1454, height: 902 });
+      await rail.getByRole("button", { name: "符号" }).click();
+      console.log("素材分栏插入、切换、搜索、拖放、撤销通过");
       const open = async (name) => {
         await button(name + "更多选项").click();
         const menu = p.getByRole("menu", { name, exact: true });

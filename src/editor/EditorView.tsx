@@ -107,7 +107,8 @@ import {
   writeRulerUnit,
   type RulerUnit,
 } from "./layout";
-import { AVAILABLE_RAILS, LeftRail, type RailItemId } from "./LeftRail";
+import { MaterialPane } from "@/library/MaterialPane";
+import { LeftRail, type RailItemId } from "./LeftRail";
 import { PrintSheet } from "./PrintSheet";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
@@ -353,6 +354,7 @@ export function EditorView({
   const [layoutOpen,setLayoutOpen]=useState(false);
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [materialMemory]=useState(()=>new Map<string,{query:string;offset:number;category:string;values:string}>());
   const [railActive, setRailActive] = useState<RailItemId>("symbols");
   /** 「存为符号」对话框开没开（符号库面板的按钮与画布右键菜单都经 `saveSelectionAsSymbol` 打开它）。 */
   const [saveSymbolOpen, setSaveSymbolOpen] = useState(false);
@@ -1139,11 +1141,12 @@ export function EditorView({
       void session.insertTextBox(spot.x, spot.y, TEXT_BOX.width, TEXT_BOX.height, zoom, textDefaults);
     },
     // 「文字」面板的预置样式：样式随插入一起落下（一步撤销），插完直接进入输入
-    insertStyledText: (style, size) => {
+    insertStyledText: (style, size, at) => {
       const spot = placeAtVisibleCenter(size.width, size.height);
       insertTextRequest({
-        x: spot.x,
-        y: spot.y,
+        x: at ? at.x-size.width/2:spot.x,
+        y: at ? at.y-size.height/2:spot.y,
+        ...textDefaults,
         width: size.width,
         height: size.height,
         zoom,
@@ -1297,7 +1300,7 @@ export function EditorView({
     openWatermark: () => setDecorationDialog("watermark"),
     openMermaid: () => setMermaidOpen(true),
     // 插入表格：默认每列 90pt、每行 36pt，放到可视区正中；表头底色跟着当前主题
-    insertTable: (rows, cols, header) => {
+    insertTable: (rows, cols, header, at) => {
       const { width, height } = tableSize(rows, cols);
       const spot = placeAtVisibleCenter(width, height);
       void session.insertTable(
@@ -1305,8 +1308,8 @@ export function EditorView({
           rows,
           cols,
           header,
-          x: spot.x,
-          y: spot.y,
+          x: at?at.x-width/2:spot.x,
+          y: at?at.y-height/2:spot.y,
           width,
           height,
           theme: themeId,
@@ -1325,6 +1328,11 @@ export function EditorView({
     openNoteDialog: () => setNoteDialogOpen(true),
     openLayout:()=>setLayoutOpen(true),
     textDefaults, setTextDefaults,
+    openMaterials:(pane)=>{setRailActive(pane);setSidebarOpen(true);},
+    insertTemplate:(template,at,values)=>{
+      const {x,y}=placeAtVisibleCenter(0,0);
+      void session.placeTemplate({template,at:at??{x,y},zoom,values});
+    },
   };
 
   /** 链接 / 注释对话框：正常视图与专注模式都要能开（画布右键菜单在两种视图里都在）。 */
@@ -1433,8 +1441,6 @@ export function EditorView({
             active={railActive}
             collapsed={!sidebarOpen}
             onSelect={(id) => {
-              // 没做的分栏点不动（左栏里已经禁用，这里再挡一道）：高亮留在当前分栏
-              if (!AVAILABLE_RAILS.includes(id)) return;
               setRailActive(id);
               setSidebarOpen(true);
             }}
@@ -1444,9 +1450,9 @@ export function EditorView({
           {sidebarOpen &&
             (railActive === "text" ? (
               <TextPane />
-            ) : (
+            ) : railActive==="symbols"? (
               <LibraryPane onOpenDialog={() => setLibraryOpen(true)} />
-            ))}
+            ):<MaterialPane key={railActive} pane={railActive} memory={materialMemory}/>)}
           {stage}
           {ai.task?<AiWorkspace key={ai.task} zoom={zoom}/>:<RightRail active={panel} resume={lastPanel} onSelect={changePanel} />}
           {layersOpen && (

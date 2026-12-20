@@ -81,9 +81,9 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 12、设计 2、视图 0、符号 16、高级 6", () => {
+  it("禁用项的数量：插入 10、设计 2、视图 0、符号 16、高级 6", () => {
     const expected: Record<string, number> = {
-      insert: 12,
+      insert: 10,
       design: 2,
       view: 0,
       symbols: 16,
@@ -155,9 +155,13 @@ describe("插入选项卡", () => {
     expect(actions.insertSymbol).toHaveBeenCalledWith("container");
   });
 
-  it("模板禁用且没有假箭头；插图里图表、时间线、地图禁用（表格、Mermaid绘图与图片可用）", () => {
-    renderTab("insert");
-    for (const name of ["模板", "图表", "时间线", "地图"]) {
+  it("模板、图表接到素材栏，时间线和地图仍禁用", () => {
+    const {actions}=renderTab("insert");
+    for(const [name,id] of [["模板","template"],["图表","chart"]] as const){
+      fireEvent.click(screen.getByRole("button",{name}));
+      expect(actions.openMaterials).toHaveBeenLastCalledWith(id);
+    }
+    for (const name of ["时间线", "地图"]) {
       const button = screen.getByRole("button", { name });
       expect(button, name).toBeDisabled();
       expect(button, name).not.toHaveAttribute("aria-haspopup");

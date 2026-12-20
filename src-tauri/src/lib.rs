@@ -69,6 +69,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::slideshow::slideshow_save,
         commands::slideshow::slideshow_remove,
         commands::templates::template_catalog,
+        commands::templates::template_insert,
         commands::templates::doc_new_from_template,
         commands::image::image_insert,
         commands::image::image_replace,
@@ -501,6 +502,10 @@ mod tests {
             ("doc_list", json!({})),
             ("doc_open", json!({ "req": { "id": "", "zoom": 1.0 } })),
             ("doc_close", json!({ "req": { "id": "", "zoom": 1.0 } })),
+            (
+                "template_insert",
+                json!({"req":{"template":"chart_line","at":{"x":410.0,"y":300.0},"values":[4,9,1],"zoom":1.0}}),
+            ),
             // 内置模板：目录带缩略图；从模板新建会把当前文档换成模板的内容
             ("template_catalog", json!({ "req": { "zoom": 1.0 } })),
             (

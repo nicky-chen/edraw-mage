@@ -272,6 +272,14 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             let res = commands::text_find::handle_doc_stats(&state)?;
             serde_json::to_value(res).map_err(AppError::from)
         }),
+        ("template_insert", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::templates::handle_template_insert,
+            )
+        }),
         ("template_catalog", |state, body| {
             bridge(state, body, "req", |state, req| {
                 commands::templates::handle_template_catalog(state, req)
@@ -453,11 +461,15 @@ pub const DEFAULT_WEBUI_PORT: u16 = 20178;
 
 /// 前端构建产物目录：仓库根的 `dist/`。
 pub fn dist_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("dist")
-        .canonicalize()
-        .unwrap_or_else(|_| PathBuf::from("dist"))
+    // 多个联调实例可分别锁定自己的前端构建，避免旧引擎加载其他版本的请求。
+    let dir = std::env::var_os("EDRAW_WEBUI_DIST")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("dist")
+        });
+    dir.canonicalize().unwrap_or(dir)
 }
 
 /// 只有 IPC 路由的 router（不含静态文件），`serve` 与 HTTP 层测试共用。

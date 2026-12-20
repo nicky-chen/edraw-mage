@@ -1,3 +1,4 @@
+import {draggableMaterial} from "./materialDrag";
 import { useTranslation } from "react-i18next";
 
 import documentColors from "@/lib/documentColors.json";
@@ -124,6 +125,7 @@ export function TextPane() {
             key={preset.id}
             type="button"
             data-text-preset={preset.id}
+            {...draggableMaterial(at=>insertStyledText(preset.style,preset.box,at))}
             onClick={() => insertStyledText(preset.style, preset.box)}
             className="flex min-h-10 items-center border-b border-border py-1.5 text-left text-foreground last:border-b-0 hover:bg-accent"
           >

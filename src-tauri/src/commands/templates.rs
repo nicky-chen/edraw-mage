@@ -64,6 +64,47 @@ pub fn doc_new_from_template(
     handle_doc_new_from_template(&mut guard, req)
 }
 
+#[derive(serde::Deserialize, ts_rs::TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/TemplateInsertRequest.ts"
+)]
+pub struct TemplateInsertRequest {
+    pub template: String,
+    pub at: crate::engine::geom::Point,
+    pub zoom: f64,
+    #[serde(default)]
+    #[ts(optional)]
+    pub values: Option<Vec<f64>>,
+}
+
+pub fn handle_template_insert(
+    state: &mut EngineState,
+    req: TemplateInsertRequest,
+) -> AppResult<SceneDto> {
+    use crate::engine::templates::{data_chart, document_of};
+    let page = match req.values {
+        Some(values) if matches!(req.template.as_str(), "chart_line" | "chart_bar") => {
+            data_chart(&values, req.template == "chart_line")
+                .ok_or_else(|| AppError::InvalidInput("无效的图表数据".into()))?
+        }
+        Some(_) => return Err(AppError::InvalidInput("该模板不支持数列".into())),
+        None => document_of(&req.template)
+            .and_then(|doc| doc.pages.into_iter().next())
+            .ok_or_else(|| AppError::NotFound(req.template.clone()))?,
+    };
+    super::mermaid::insert_diagram(state, &page.elements, Some(req.at), req.zoom)
+}
+
+#[tauri::command]
+pub fn template_insert(
+    state: State<'_, SharedState>,
+    req: TemplateInsertRequest,
+) -> AppResult<SceneDto> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_template_insert(&mut guard, req)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

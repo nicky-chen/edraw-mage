@@ -105,6 +105,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "text_replace",
     "doc_stats",
     "template_catalog",
+    "template_insert",
     "doc_new_from_template",
     "undo_to",
     "redo_to",

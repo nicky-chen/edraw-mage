@@ -1,3 +1,4 @@
+import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
 import type {ProjectRequest} from "@/lib/types/bindings/ProjectRequest";
 import type {ProjectReply} from "@/lib/types/bindings/ProjectReply";
 import type {LayoutPlan} from "@/lib/types/bindings/LayoutPlan";
@@ -345,6 +346,10 @@ export function themeCatalog(): Promise<ThemeSummary[]> {
 }
 
 /** 内置模板目录（分类 → 子分类 → 模板，带缩略图 SVG 片段）。`zoom` 是缩略图的显示比例，引擎按它定线与文字的粗细。 */
+export function insertTemplate(req:TemplateInsertRequest):Promise<SceneDto>{
+  return call<SceneDto>("template_insert",{req});
+}
+
 export function templateCatalog(req: TemplateCatalogRequest): Promise<TemplateCatalog> {
   return call<TemplateCatalog>("template_catalog", { req });
 }

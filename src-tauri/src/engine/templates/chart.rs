@@ -263,3 +263,59 @@ pub(super) fn chart_gantt() -> Sketch {
     b.text(today - 20.0, 20.0, 40.0, 16.0, t("今天").bold());
     b
 }
+
+/// 数据图用现有图形、文字和直线，插入后各项仍然可编辑。
+pub(crate) fn data_chart(values: &[f64], line: bool) -> Option<crate::engine::model::Page> {
+    if !(2..=12).contains(&values.len())
+        || values
+            .iter()
+            .any(|v| !v.is_finite() || !(0.0..=1e9).contains(v))
+    {
+        return None;
+    }
+    let max = values.iter().copied().fold(0.0, f64::max);
+    if max == 0.0 {
+        return None;
+    }
+    let mut b = Sketch::landscape(THEME);
+    let step = 600.0 / values.len() as f64;
+    b.line(0., 0., 600., 0., 1.5, Paint::Deep);
+    b.line(0., 0., 0., -315., 1.5, Paint::Deep);
+    let points: Vec<_> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| ((i as f64 + 0.5) * step, -(v / max) * 280.))
+        .collect();
+    if line {
+        for pair in points.windows(2) {
+            b.line(
+                pair[0].0,
+                pair[0].1,
+                pair[1].0,
+                pair[1].1,
+                2.5,
+                Paint::Strong,
+            );
+        }
+    }
+    for (i, &(x, y)) in points.iter().enumerate() {
+        if line {
+            b.put(n(Circle, "").sized(10., 10.).deep(), x, y);
+        } else if y < 0. {
+            b.put_at(
+                n(Rectangle, "").sized(step * 0.6, -y).paint(Paint::Accent),
+                x - step * 0.3,
+                y,
+            );
+        }
+        b.text(
+            x - step / 2.,
+            y - 26.,
+            step,
+            20.,
+            t(values[i].to_string()).bold(),
+        );
+        b.text(x - step / 2., 5., step, 20., t((i + 1).to_string()));
+    }
+    Some(b.finish())
+}

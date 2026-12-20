@@ -225,12 +225,11 @@ describe("设计基线 · 左栏禁用态与库目录对话框", () => {
   const rail = read("src/editor/LeftRail.tsx");
   const dialog = read("src/library/LibraryDialog.tsx");
 
-  it("还没做的分栏是禁用的：提示「暂未提供」，不做占位面板", () => {
-    // 做出来的分栏在 EditorView 里接了面板；没做的只能是 disabled + 提示，不能渲染成可点的按钮
-    expect(designDoc).toContain("还没做的分栏做成禁用");
-    expect(rail).toContain("available: false");
-    expect(rail).toContain("disabled={!available}");
-    expect(rail).toContain('t("rail.notAvailable")');
+  it("八个内容分栏均已接入，短窗允许滚动",()=>{
+    expect(designDoc).toContain("八个内容分栏");
+    expect(rail.match(/icon: "rail/g)).toHaveLength(8);
+    expect(rail).toContain("overflow-y-auto");
+    expect(rail).not.toContain("available: false");
   });
 
   it("库目录对话框是延迟生效的：勾选记在本地，底部 取消 / 确定", () => {

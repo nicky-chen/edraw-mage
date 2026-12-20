@@ -288,11 +288,10 @@ function InsertTab() {
         </RibbonMenu>
       </RibbonGroup>
       <RibbonGroup label={g("illustration")}>
-        {/* 模板：没有可跳转的模板库——禁用，也不带下拉箭头 */}
-        <PlannedButton icon="template" label={b("template")} />
+        <BigButton icon="template" label={b("template")} onClick={()=>actions.openMaterials("template")}/>
         {/* 图片：选一个本地文件（PNG / JPG / GIF / WebP / SVG）插到可视区正中 */}
         <BigButton icon="image" label={b("image")} onClick={() => actions.insertImage()} />
-        <PlannedButton icon="chart" label={b("chart")} />
+        <BigButton icon="chart" label={b("chart")} onClick={()=>actions.openMaterials("chart")}/>
         <PlannedButton icon="timeline" label={b("timeline")} />
         <PlannedButton icon="map" label={b("map")} />
         <BigButton icon="mermaid" label={b("codeDiagram")} onClick={actions.openMermaid} />

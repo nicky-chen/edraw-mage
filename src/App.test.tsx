@@ -4055,17 +4055,17 @@ describe("左栏与符号库", () => {
     mocks.symbolCatalog.mockImplementation(() => Promise.resolve(symbolGroups));
   });
 
-  it("左栏：没做的分栏禁用并提示「暂未提供」，点了高亮不移动；底部齿轮打开「选项」", async () => {
+  it("左栏：切换素材分栏并回到符号；底部齿轮打开「选项」", async () => {
     await openEditor();
     const rail = screen.getByRole("navigation", { name: "左侧工具栏" });
     for (const name of ["模板", "图片", "图标", "贴纸", "图表", "组件"]) {
       const item = within(rail).getByRole("button", { name });
-      expect(item).toBeDisabled();
-      expect(item).toHaveAttribute("title", "暂未提供");
-      expect(item).toHaveAttribute("aria-pressed", "false");
+      expect(item).toBeEnabled();
       fireEvent.click(item);
+      expect(item).toHaveAttribute("aria-pressed","true");
+      expect(screen.getByRole("complementary",{name})).toBeInTheDocument();
     }
-    // 高亮留在「符号」，侧栏内容也还是符号库
+    fireEvent.click(within(rail).getByRole("button",{name:"符号"}));
     expect(within(rail).getByRole("button", { name: "符号" })).toHaveAttribute(
       "aria-pressed",
       "true",

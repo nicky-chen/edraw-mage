@@ -1,3 +1,4 @@
+import {materialDrop} from "@/library/materialDrag";
 import { AiContext } from "@/components/LocalAi";
 import {
   type MouseEvent as ReactMouseEvent,
@@ -2796,7 +2797,7 @@ export function CanvasStage({
                   event.dataTransfer.dropEffect = "copy";
                   return;
                 }
-                if (!isSymbolDrag(event)) return;
+                if (!materialDrop(event) && !isSymbolDrag(event)) return;
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "copy";
               }}
@@ -2812,6 +2813,12 @@ export function CanvasStage({
                       dropPoint(event.clientX, event.clientY),
                     );
                   }
+                  return;
+                }
+                const insertMaterial=materialDrop(event);
+                if(insertMaterial){
+                  event.preventDefault();
+                  insertMaterial(toDoc(event));
                   return;
                 }
                 const payload = readSymbolDrop(event);

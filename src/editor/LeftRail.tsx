@@ -6,28 +6,17 @@ import { cn } from "@/lib/utils";
 export type RailItemId =
   "template" | "symbols" | "text" | "image" | "icon" | "sticker" | "chart" | "component";
 
-/**
- * 左栏的八个分栏。`available` 为假的是还没做的：按钮禁用、提示「暂未提供」，高亮不移动——
- * 界面上不留「看着可点、点了没反应」的东西。等对应的面板做出来再把这里改成真，
- * 并在 `EditorView` 里接上它的面板。
- */
-const RAIL_ITEMS: readonly { id: RailItemId; icon: IconName; available: boolean }[] = [
-  { id: "template", icon: "railTemplate", available: false },
-  { id: "symbols", icon: "railSymbols", available: true },
-  { id: "text", icon: "railText", available: true },
-  { id: "image", icon: "railImage", available: false },
-  { id: "icon", icon: "railIcon", available: false },
-  { id: "sticker", icon: "railSticker", available: false },
-  { id: "chart", icon: "railChart", available: false },
-  { id: "component", icon: "railComponent", available: false },
+const RAIL_ITEMS: readonly { id: RailItemId; icon: IconName }[] = [
+  { id: "template", icon: "railTemplate" },
+  { id: "symbols", icon: "railSymbols" },
+  { id: "text", icon: "railText" },
+  { id: "image", icon: "railImage" },
+  { id: "icon", icon: "railIcon" },
+  { id: "sticker", icon: "railSticker" },
+  { id: "chart", icon: "railChart" },
+  { id: "component", icon: "railComponent" },
 ];
 
-/** 已经做出来的分栏（`EditorView` 只接受在这些里面切换）。 */
-export const AVAILABLE_RAILS: readonly RailItemId[] = RAIL_ITEMS.filter(
-  (item) => item.available,
-).map((item) => item.id);
-
-/** 左侧竖排图标栏：收起按钮 + 八个内容入口（没做的禁用）+ 底部的「选项」。 */
 export function LeftRail({
   active,
   collapsed,
@@ -58,30 +47,24 @@ export function LeftRail({
       >
         <Icon name={collapsed ? "chevronsRight" : "chevronsLeft"} size={14} />
       </button>
-      <div className="mt-2 flex flex-col gap-4">
-        {RAIL_ITEMS.map(({ id, icon, available }) => {
-          const selected = available && id === active;
+      <div className="mt-2 flex min-h-0 w-full flex-col items-center gap-4 overflow-y-auto">
+        {RAIL_ITEMS.map(({ id, icon }) => {
+          const selected = id === active;
           const label = t(`rail.${id}`);
           return (
             <button
               key={id}
               type="button"
-              disabled={!available}
-              title={available ? label : t("rail.notAvailable")}
+              title={label}
               aria-label={label}
               aria-pressed={selected}
               onClick={() => onSelect(id)}
               className={cn(
-                "flex h-rail-item w-8 flex-col items-center justify-center gap-0.5 rounded-md text-xs leading-4",
+                "flex h-rail-item w-8 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md text-xs leading-4",
                 selected ? "bg-accent text-primary" : "text-foreground hover:bg-secondary",
-                !available && "text-disabled hover:bg-transparent",
               )}
             >
-              <Icon
-                name={icon}
-                size={20}
-                className={cn(!available && "text-disabled", selected && "text-primary")}
-              />
+              <Icon name={icon} size={20} className={cn(selected && "text-primary")} />
               <span>{label}</span>
             </button>
           );
@@ -92,7 +75,7 @@ export function LeftRail({
         title={t("tabs.options")}
         aria-label={t("tabs.options")}
         onClick={onOpenSettings}
-        className="mb-2 mt-auto flex h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-secondary"
+        className="mb-2 mt-auto flex shrink-0 h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-secondary"
       >
         <Icon name="settings" size={16} />
       </button>
