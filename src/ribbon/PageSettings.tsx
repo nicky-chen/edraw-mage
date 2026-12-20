@@ -1,5 +1,5 @@
-import { JUMP_STYLES } from "@/lib/sheetFormats";
-import { useState } from "react";
+import { JUMP_STYLES, SHEET_FORMATS, formatLabel, sheetCode, sheetFor } from "@/lib/sheetFormats";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -14,8 +14,6 @@ import { cn } from "@/lib/utils";
 import {
   BigButtonTrigger,
   RibbonMenu,
-  RibbonMenuChoices,
-  RibbonMenuList,
   RibbonMenuRadioItem,
   RibbonMenuSeparator,
   useCloseRibbonMenu,
@@ -76,15 +74,69 @@ function OrientationMenu() {
   };
   return (
     <RibbonMenu icon="orientation" label={t("ribbon.orientation")} trigger={BigButtonTrigger}>
-      <RibbonMenuChoices
-        options={[
-          { value: "landscape", label: m("orientationLandscape") },
-          { value: "portrait", label: m("orientationPortrait") },
-        ]}
-        value={orientation}
+      <DirectionChoices
+        direction={orientation}
         onPick={setOrientation}
+        portrait={m("orientationPortrait")}
+        landscape={m("orientationLandscape")}
       />
     </RibbonMenu>
+  );
+}
+
+function DirectionChoices({
+  direction,
+  onPick,
+  portrait,
+  landscape,
+}: {
+  direction: Orientation;
+  onPick: (direction: Orientation) => void;
+  portrait: string;
+  landscape: string;
+}) {
+  const close = useCloseRibbonMenu();
+  return (
+    <div role="group">
+      {(["portrait", "landscape"] as const).map((id) => {
+        const selected = id === direction;
+        return (
+          <button
+            type="button"
+            key={id}
+            data-autofocus={selected ? "" : undefined}
+            aria-pressed={selected}
+            onClick={() => {
+              close();
+              onPick(id);
+            }}
+            className={cn(
+              "flex h-9 w-full items-center gap-3 rounded-sm px-3 text-menu hover:bg-menu-hover",
+              selected && "bg-menu-hover",
+            )}
+          >
+            <svg
+              aria-hidden="true"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
+              {id === "portrait" ? (
+                <rect x="5" y="2" width="14" height="20" rx="1" />
+              ) : (
+                <rect x="2" y="5" width="20" height="14" rx="1" />
+              )}
+              <path d="M8 10h8m-8 4h6" />
+            </svg>
+            {id === "portrait" ? portrait : landscape}
+            {selected && <Icon name="check" size={14} className="ml-auto text-primary" />}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -110,6 +162,7 @@ function CustomSizeForm({
       <NumberField
         label={t("common.width")}
         autoFocus
+        suffix="pt"
         value={draft.width}
         min={PAGE_SIZE_LIMITS.min}
         max={PAGE_SIZE_LIMITS.max}
@@ -117,6 +170,7 @@ function CustomSizeForm({
       />
       <NumberField
         label={t("common.height")}
+        suffix="pt"
         value={draft.height}
         min={PAGE_SIZE_LIMITS.min}
         max={PAGE_SIZE_LIMITS.max}
@@ -148,7 +202,24 @@ function PageSizeMenu() {
   const { t } = useTranslation();
   const { scene, page } = useEditorActions();
   const current = scene?.page;
-  const matched = current ? matchPreset(current.width, current.height) : null;
+  const matched = current && sheetFor(current.width, current.height, current.setup?.paper);
+  function resize(width: number, height: number, paper: string | null) {
+    if (!current) return;
+    // 旧文档的标准纸型能由宽高唯一识别。其余情况记录纸型，避免同尺寸选项丢失。
+    if (!current.setup && (sheetFor(width, height)?.id ?? null) === paper) {
+      page({ kind: "resize", width, height });
+      return;
+    }
+    page({
+      kind: "setup",
+      width,
+      height,
+      all: false,
+      auto_expand: current.auto_expand,
+      line_jump: current.line_jump ?? null,
+      setup: { scale: current.setup?.scale ?? 1, rule: current.setup?.rule ?? "later", paper },
+    });
+  }
   /** 下拉里正在填自定义尺寸。 */
   const [editing, setEditing] = useState(false);
   // 换页 / 换尺寸后，自定义面板填的已经不是现状：回到纸型列表
@@ -160,38 +231,164 @@ function PageSizeMenu() {
   }
   const orientation = current ? orientationOf(current.width, current.height) : "portrait";
   return (
-    <RibbonMenu onOpen={() => setEditing(false)} icon="pageSize" label={t("ribbon.pageSize")} trigger={BigButtonTrigger}>
+    <RibbonMenu
+      onOpen={() => setEditing(false)}
+      popupClassName="!w-rotate-popup px-1 py-1"
+      icon="pageSize"
+      label={t("ribbon.pageSize")}
+      trigger={BigButtonTrigger}
+    >
       {editing && current ? (
         <CustomSizeForm
           width={current.width}
           height={current.height}
-          onApply={(width, height) => page({ kind: "resize", width, height })}
+          onApply={(width, height) => resize(width, height, null)}
         />
       ) : (
         <>
-          <RibbonMenuList
-            options={PAGE_PRESETS.map((preset) => ({ value: preset.id, label: preset.id }))}
-            value={matched?.id}
-            onPick={(id) => page({ kind: "resize", ...presetSize(id, orientation) })}
+          <SheetList
+            selected={matched?.id}
+            onPick={(sheet) => {
+              if (matched?.id === sheet.id) return;
+              const code = sheetCode(sheet.id);
+              const horizontal =
+                sheet.unit === "px" ? sheet.x > sheet.y : orientation === "landscape";
+              const size = PAGE_PRESETS.some((item) => item.id === code)
+                ? presetSize(code, orientation)
+                : horizontal
+                  ? { width: sheet.height, height: sheet.width }
+                  : sheet;
+              resize(size.width, size.height, sheet.id);
+            }}
           />
           <RibbonMenuSeparator />
           <button
             type="button"
-            aria-current={matched === null ? "true" : undefined}
+            aria-current={!matched ? "true" : undefined}
             onClick={() => setEditing(true)}
             className={cn(
-              "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left hover:bg-accent hover:text-primary",
-              matched === null && "bg-accent text-primary",
+              "flex h-tool-row w-full items-center gap-2 rounded-sm px-3 text-menu hover:bg-menu-hover",
+              !matched && "bg-menu-hover",
             )}
           >
             <span className="flex w-4 shrink-0 items-center justify-center text-tertiary">
-              <Icon name="unit" size={16} />
+              <Icon name="pageSettings" size={16} />
             </span>
             {t("ribbon.pageSizeCustom")}
           </button>
         </>
       )}
     </RibbonMenu>
+  );
+}
+
+function SheetList({
+  selected,
+  onPick,
+}: {
+  selected?: string;
+  onPick: (sheet: (typeof SHEET_FORMATS)[number]) => void;
+}) {
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  const typed = useRef({ prefix: "", at: 0 });
+  return (
+    <div
+      role="listbox"
+      aria-label={t("ribbon.pageSize")}
+      className="max-h-72 overflow-y-auto overscroll-contain"
+      onKeyDown={(event) => {
+        if (event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return;
+        const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+        const at = buttons.indexOf(event.target as HTMLButtonElement);
+        if (at < 0) return;
+        let index = -1;
+        if (event.key === "PageUp" || event.key === "PageDown") {
+          const step = Math.max(
+            1,
+            Math.floor(event.currentTarget.clientHeight / (buttons[at]?.offsetHeight || 1)) - 1,
+          );
+          index = Math.min(
+            buttons.length - 1,
+            Math.max(0, at + (event.key === "PageUp" ? -step : step)),
+          );
+        } else if (event.key.length === 1 && event.key !== " ") {
+          const now = Date.now();
+          const next = event.key.toLowerCase();
+          let prefix = (now - typed.current.at < 800 ? typed.current.prefix : "") + next;
+          const find = (text: string) =>
+            buttons.findIndex((btn) =>
+              btn.getAttribute("aria-label")?.toLowerCase().startsWith(text),
+            );
+          index = find(prefix);
+          if (index < 0) {
+            prefix = next;
+            index = find(next);
+          }
+          typed.current = { prefix, at: now };
+        } else return;
+        event.preventDefault();
+        event.stopPropagation();
+        buttons[index]?.focus();
+      }}
+    >
+      {SHEET_FORMATS.map((sheet) => {
+        const full = formatLabel(t, sheet);
+        const code = sheetCode(sheet.id);
+        const label = sheet.unit === "px" ? full.split(",")[0] : sheet.name ? code : full;
+        const active = selected === sheet.id;
+        return (
+          <button
+            type="button"
+            key={sheet.id}
+            role="option"
+            title={full}
+            aria-label={label}
+            data-autofocus={active ? "" : undefined}
+            aria-selected={active}
+            onClick={() => {
+              close();
+              onPick(sheet);
+            }}
+            className={cn(
+              "flex h-8 w-full items-center gap-1 rounded-sm px-2 text-left text-menu hover:bg-menu-hover focus-visible:bg-menu-hover focus-visible:outline-none",
+              active && "bg-menu-hover",
+            )}
+          >
+            <span className="w-4 shrink-0">
+              {active && <Icon name="check" size={14} className="text-primary" />}
+            </span>
+            <span className="truncate">{full}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const jumpPaths: Record<LineJumpStyle, string> = {
+  arc: "M1 12h8a5 5 0 0 1 10 0h8",
+  gap: "M1 12h8m10 0h8",
+  square: "M1 12h8V6h10v6h8",
+  two_side: "M1 12h8l5-6 5 6h8",
+  three_side: "M1 12h8l3-6h4l3 6h8",
+  dot: "M1 12h26",
+};
+function JumpPreview({ style }: { style: LineJumpStyle | null }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="28"
+      height="22"
+      viewBox="0 0 28 22"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      <path d="M14 2v18" className="text-tertiary" />
+      <path d={style ? jumpPaths[style] : jumpPaths.dot} />
+      {style === "dot" && <circle cx="14" cy="12" r="3" fill="currentColor" />}
+    </svg>
   );
 }
 
@@ -202,14 +399,29 @@ function LineJumpMenu() {
   const current = scene?.page.line_jump ?? null;
   const options: Array<{ value: LineJumpStyle | null; label: string }> = [
     { value: null, label: t("ribbon.lineJump.none") },
-    ...JUMP_STYLES.map(value => ({ value, label: t(`ribbon.lineJump.${value}`) })),
+    ...JUMP_STYLES.map((value) => ({ value, label: t(`ribbon.lineJump.${value}`) })),
   ];
   return (
-    <RibbonMenu icon="jumper" label={t("ribbon.jumper")} trigger={BigButtonTrigger}>
+    <RibbonMenu
+      popupClassName="min-w-40"
+      icon="jumper"
+      label={t("ribbon.jumper")}
+      trigger={BigButtonTrigger}
+    >
       {options.map((option) => (
         <RibbonMenuRadioItem
           key={option.label}
           label={option.label}
+          iconNode={
+            <>
+              <span className="w-3 shrink-0">
+                {current === option.value && (
+                  <Icon name="check" size={12} className="text-primary" />
+                )}
+              </span>
+              <JumpPreview style={option.value} />
+            </>
+          }
           checked={current === option.value}
           onPick={() => page({ kind: "set_line_jump", style: option.value })}
         />

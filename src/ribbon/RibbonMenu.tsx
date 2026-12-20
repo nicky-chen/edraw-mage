@@ -545,44 +545,6 @@ export function RibbonMenuHeading({ children }: { children: ReactNode }) {
   return <div className="px-2 pb-0.5 pt-1.5 text-tertiary">{children}</div>;
 }
 
-/** 菜单里的一排选项（线宽 / 线型 / 箭头）：当前值高亮。 */
-export function RibbonMenuChoices<T extends string | number>({
-  options,
-  value,
-  onPick,
-}: {
-  options: Array<{ value: T; label: string }>;
-  value: T | undefined;
-  onPick: (value: T) => void;
-}) {
-  const close = useContext(CloseMenu);
-  return (
-    <div role="group" className="flex flex-wrap gap-1 px-2 py-1">
-      {options.map((option) => (
-        <button
-          key={String(option.value)}
-          type="button"
-          title={option.label}
-          aria-label={option.label}
-          aria-pressed={option.value === value}
-          onClick={() => {
-            onPick(option.value);
-            close();
-          }}
-          className={cn(
-            "rounded-sm border px-1.5 py-0.5",
-            option.value === value
-              ? "border-primary bg-accent text-primary"
-              : "border-border hover:border-primary",
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** 菜单里的长列表（字体、字号）：可滚动，当前值高亮。 */
 export function RibbonMenuList<T extends string | number>({
   options,

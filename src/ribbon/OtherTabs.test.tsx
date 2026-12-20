@@ -416,26 +416,11 @@ describe("设计选项卡", () => {
     fireEvent.click(screen.getByRole("button", { name: "页面大小" }));
     const menu = await screen.findByRole("menu", { name: "页面大小" });
     const options = within(menu).getAllByRole("option");
-    expect(options).toHaveLength(17);
-    expect(options.map((option) => option.textContent)).toEqual([
-      "A0",
-      "A1",
-      "A2",
-      "A3",
-      "A4",
-      "A5",
-      "A6",
-      "B0",
-      "B1",
-      "B2",
-      "B3",
-      "B4",
-      "B5",
-      "B6",
-      "Letter",
-      "Legal",
-      "Tabloid",
-    ]);
+    expect(options.length).toBeGreaterThan(65);
+    expect(options.map((option) => option.getAttribute("aria-label"))).toEqual(expect.arrayContaining([
+      "A0","A1","A2","A3","A4","A5","A6","B0","B1","B2","B3","B4","B5","B6","Letter","Legal","Tabloid","Letter Small","横版海报",
+    ]));
+    expect(within(menu).getByRole("option", { name: "A4" })).toHaveFocus();
     expect(within(menu).getByRole("option", { name: "A4" })).toHaveAttribute(
       "aria-selected",
       "true",

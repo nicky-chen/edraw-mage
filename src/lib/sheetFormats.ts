@@ -118,3 +118,8 @@ export function sheetFor(width: number, height: number, id?: string | null) {
     Math.abs(sheet.height - Math.max(width, height)) <= 2;
   return SHEET_FORMATS.find((sheet) => sheet.id === id && fits(sheet)) ?? SHEET_FORMATS.find(fits);
 }
+
+/** 选项里的短代号沿用旧名称，实际纸型由同一份预设目录提供。 */
+export function sheetCode(id: string) {
+  return id.replace(/^ISO (A[012])$/, "$1").replace(/^(B[0-6]) \(JIS\)$/, "$1");
+}
