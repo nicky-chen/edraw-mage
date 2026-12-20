@@ -211,6 +211,13 @@ impl History {
         self.gesture.is_some()
     }
 
+    /// 进行中的手势开始时的元素快照（只读）：收尾时判断「哪个点是这次手势新加的」用。
+    pub(crate) fn gesture_snapshot(&self) -> Option<&[Element]> {
+        self.gesture
+            .as_ref()
+            .map(|gesture| gesture.before.as_slice())
+    }
+
     /// 手势结束：与快照 diff 出一步入栈，返回是否落成了一步（原地按下不动、或拖回起点
     /// 都不算修改）。页面对不上（比如手势中页面被删）就丢弃。
     pub fn end_gesture(&mut self, page_after: &Page) -> bool {
@@ -358,6 +365,7 @@ mod tests {
                 style: Default::default(),
                 text: None,
                 stencil: None,
+                ports: Vec::new(),
             }));
         }
         doc

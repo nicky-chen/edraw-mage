@@ -31,15 +31,14 @@ use crate::engine::geom::{
 };
 use crate::engine::layers;
 use crate::engine::model::{
-    Arrowhead, ConnectorElement, Element, ElementBase, Endpoint, FillKind, Page, PortRef,
-    ShapeElement, ShapeKind, TextElement, TextProps,
+    Arrowhead, ConnectorElement, ConnectorKind, Element, ElementBase, Endpoint, FillKind, Page,
+    PortRef, ShapeElement, ShapeKind, TextElement, TextProps,
 };
 use crate::engine::ops;
-use crate::engine::ports;
-use crate::engine::render;
-use crate::engine::routing;
+use crate::engine::ports::{self, PortTable};
 use crate::engine::shapes::Geometry;
 use crate::engine::snap;
+use crate::engine::{freehand, render, routing};
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, Gesture, SharedState};
 
@@ -463,6 +462,7 @@ pub fn handle_gesture_begin(
                 connector,
                 plain,
                 avoid,
+                freehand,
             } => {
                 let page = active_page(editor)?;
                 if let Endpoint::Port { element_id, .. } = &start {
@@ -472,22 +472,28 @@ pub fn handle_gesture_begin(
                 }
                 // 线条工具：两端不带箭头的直线
                 let plain = plain.unwrap_or(false);
-                // 线型取应用设置的「默认连接线」
+                // 线型：工具里选的就按它；「自由曲线」开关（或默认连接线是它）时画自由曲线
                 let mut style = connector_defaults.line_style();
                 if plain {
                     style.begin_arrow = Arrowhead::None;
                     style.end_arrow = Arrowhead::None;
                 }
+                let kind = connector.unwrap_or(if freehand.unwrap_or(false) {
+                    ConnectorKind::Freehand
+                } else {
+                    connector_defaults.kind
+                });
                 let target = layers::target_layer(page);
                 let mut element = Element::Connector(ConnectorElement {
                     base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
-                    connector: connector.unwrap_or(connector_defaults.kind),
+                    connector: kind,
                     start: start.clone(),
                     end: Endpoint::Free { point },
                     waypoints: Vec::new(),
                     style,
                     text: None,
                     avoid: avoid.unwrap_or(true),
+                    samples: Vec::new(),
                 });
                 // 新连接线进当前层
                 layers::set_layer(&mut element, target);
@@ -527,10 +533,11 @@ pub fn handle_gesture_begin(
                 let (index, fresh, grab_offset) = match index {
                     Some(index) => {
                         let index = index as usize;
-                        let Some(waypoint) = element.waypoints.get(index) else {
+                        // 自由曲线作用在采样点上，其余线型作用在拐点上
+                        let Some(target) = bend_points(&element).get(index).copied() else {
                             return Err(AppError::NotFound(format!("拐点 {index} 不存在")));
                         };
-                        (index, false, point.sub(*waypoint))
+                        (index, false, point.sub(target))
                     }
                     None => {
                         // 按在线段上：新拐点落在按下点到路线的最近点上（拾取容差内按下难免偏离
@@ -547,9 +554,7 @@ pub fn handle_gesture_begin(
                 begin_history_gesture(editor)?;
                 // 按在已有的拐点上：直接拽它，不再多插一个
                 if fresh {
-                    connector_of_mut(editor, &connector)
-                        .expect("上面已确认存在")
-                        .waypoints
+                    bend_points_mut(connector_of_mut(editor, &connector).expect("上面已确认存在"))
                         .insert(index, point.sub(grab_offset));
                 }
                 editor.selection = vec![connector.clone()];
@@ -557,6 +562,32 @@ pub fn handle_gesture_begin(
                     id: connector,
                     index,
                     grab_offset,
+                })
+            }
+            GestureKind::Port { element, index } => {
+                // 连接点工具：拖动图形上的一个自定义连接点
+                let page = active_page(editor)?;
+                let Some(Element::Shape(shape)) = ports::find_element(page, &element) else {
+                    return Err(AppError::NotFound(format!("图形 {element} 不存在")));
+                };
+                if shape.base.locked {
+                    return Err(AppError::InvalidInput(
+                        "图形已锁定，不能改它的连接点".to_string(),
+                    ));
+                }
+                let index = index as usize;
+                let Some(port) = shape.ports.get(index) else {
+                    return Err(AppError::NotFound(format!("连接点 {index} 不存在")));
+                };
+                let at = ports::custom_port_points(&shape.base, std::slice::from_ref(port))
+                    .into_iter()
+                    .next()
+                    .unwrap_or(point);
+                begin_history_gesture(editor)?;
+                Some(Gesture::Port {
+                    id: element,
+                    index,
+                    grab_offset: point.sub(at),
                 })
             }
         };
@@ -595,7 +626,7 @@ pub fn handle_gesture_end(state: &mut EngineState, req: GesturePoint) -> AppResu
             // 框选：选择即结果，不入历史；没起手势更是无事发生
             Some(Gesture::Marquee { .. }) | None => false,
             Some(Gesture::Connect { ref id, .. }) => {
-                drop_degenerate_connector(editor, id);
+                settle_new_connector(editor, id);
                 finish_gesture(editor)
             }
             Some(Gesture::Endpoint { ref id, .. }) => {
@@ -607,6 +638,7 @@ pub fn handle_gesture_end(state: &mut EngineState, req: GesturePoint) -> AppResu
                 drop_redundant_waypoint(editor, id, index);
                 finish_gesture(editor)
             }
+            // 连接点跟着指针落位：整页 diff 就是一步撤销
             Some(_) => finish_gesture(editor),
         }
     };
@@ -614,6 +646,28 @@ pub fn handle_gesture_end(state: &mut EngineState, req: GesturePoint) -> AppResu
         commit_autosave(state)?;
     }
     scene_snapshot(state, req.zoom)
+}
+
+/// 新拉的连接线收尾：两头几乎重合、又没画出采样点的丢掉（误操作）；自由曲线去掉紧挨终点的
+/// 尾部采样点（终点吸附到了胶点上时指针多半差着几pt，留着会折出一个小钩）。
+fn settle_new_connector(editor: &mut Editor, id: &str) {
+    drop_degenerate_connector(editor, id);
+    let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
+        return;
+    };
+    let Some(Element::Connector(connector)) =
+        page.elements.iter().find(|element| element.base().id == id)
+    else {
+        return;
+    };
+    if connector.connector != ConnectorKind::Freehand || connector.samples.is_empty() {
+        return;
+    }
+    let (_, end, _, _) = render::connector_ends(&page.elements, connector);
+    let Some(connector) = connector_of_mut(editor, id) else {
+        return;
+    };
+    freehand::trim_tail(&mut connector.samples, end);
 }
 
 /// 手势收尾：整页 diff 落成一步撤销；返回文档是否真的变了。
@@ -682,8 +736,8 @@ pub(crate) fn abandon_gesture(editor: &mut Editor) {
     };
     editor.guides.clear();
     editor.snap_glue.clear();
-    if let Gesture::Connect { id, .. } = gesture {
-        drop_degenerate_connector(editor, &id);
+    if let Gesture::Connect { ref id, .. } = gesture {
+        settle_new_connector(editor, id);
     }
     finish_gesture(editor);
 }
@@ -841,14 +895,35 @@ pub(crate) fn pinned_on_both_ends(connector: &ConnectorElement) -> bool {
 }
 
 /// 能跟着拖动的选中元素：[`movable_selected`] 去掉两头都钉在元素上的连接线。
+/// 自由曲线例外：两头都钉着也能拖，拖的是它的采样点（整条线形跟着平移，两端留在端口上）。
 fn movable_for_a_drag(page: &Page, editor: &Editor) -> Vec<Element> {
     movable_selected(page, editor)
         .into_iter()
         .filter(|element| match element {
-            Element::Connector(connector) => !pinned_on_both_ends(connector),
+            Element::Connector(connector) => {
+                connector.connector == ConnectorKind::Freehand || !pinned_on_both_ends(connector)
+            }
             _ => true,
         })
         .collect()
+}
+
+/// 连接线上「拖拐点」手势作用的那一列点：自由曲线是采样点，其余线型是拐点。
+fn bend_points(connector: &ConnectorElement) -> &[Point] {
+    if connector.connector == ConnectorKind::Freehand {
+        &connector.samples
+    } else {
+        &connector.waypoints
+    }
+}
+
+/// [`bend_points`] 的可变版本。
+fn bend_points_mut(connector: &mut ConnectorElement) -> &mut Vec<Point> {
+    if connector.connector == ConnectorKind::Freehand {
+        &mut connector.samples
+    } else {
+        &mut connector.waypoints
+    }
 }
 
 /// 拖动复制的起点：把 `originals` 原地复制一份放进页面、改成选中这些副本，返回副本。
@@ -918,8 +993,7 @@ fn waypoint_insert_position(connector: &ConnectorElement, flat: &[Point], point:
     let Some(at) = routing::polyline_arc_position(flat, point) else {
         return 0;
     };
-    connector
-        .waypoints
+    bend_points(connector)
         .iter()
         .filter(|waypoint| {
             routing::polyline_arc_position(flat, **waypoint).is_some_and(|position| position < at)
@@ -929,6 +1003,7 @@ fn waypoint_insert_position(connector: &ConnectorElement, flat: &[Point], point:
 
 /// 拖连接线端点时的落点：指针下的形状 / 文本优先钉到最近的胶点（容差内），否则钉到该
 /// 元素的自动端口（最近周界点）；什么都没压到就是自由点。同时返回目标元素的胶点。
+/// 胶点取自元素的固定端口表：自定义连接点也在里面，同样能吸。
 pub(crate) fn connection_target(
     page: &Page,
     dragging: &str,
@@ -948,11 +1023,11 @@ pub(crate) fn connection_target(
         return (Endpoint::Free { point }, Vec::new());
     };
     let base = element.base();
-    let shape = match element {
-        Element::Shape(shape) => Geometry::of(shape),
-        _ => Geometry::Builtin(ShapeKind::Rectangle),
+    let table = match element {
+        Element::Shape(shape) => PortTable::of(shape),
+        _ => PortTable::from(ShapeKind::Rectangle),
     };
-    let glue = ports::glue_points(base, shape);
+    let glue = ports::glue_points(base, table);
     let tolerance = CONNECT_SNAP_SCREEN / zoom.max(f64::MIN_POSITIVE);
     let nearest = glue
         .iter()
@@ -978,6 +1053,7 @@ pub(crate) fn connection_target(
 }
 
 /// 拖拐点时的吸附：和两端、别的拐点对齐（横平竖直的线才好看），容差按屏幕像素给。
+/// 自由曲线的采样点不吸附：手绘的点排得很密，吸到相邻点的横竖上会把线拧歪。
 fn snap_waypoint(editor: &Editor, id: &str, index: usize, point: Point, zoom: f64) -> Point {
     let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
         return point;
@@ -985,6 +1061,9 @@ fn snap_waypoint(editor: &Editor, id: &str, index: usize, point: Point, zoom: f6
     let Ok(connector) = connector_element(page, id) else {
         return point;
     };
+    if connector.connector == ConnectorKind::Freehand {
+        return point;
+    }
     let (start, end, _, _) = render::connector_ends(&page.elements, connector);
     let tolerance = WAYPOINT_SNAP_SCREEN / zoom.max(f64::MIN_POSITIVE);
     let others: Vec<Point> = [start, end]
@@ -1017,6 +1096,9 @@ fn snap_waypoint(editor: &Editor, id: &str, index: usize, point: Point, zoom: f6
 }
 
 /// 拐点被拖回线上（去掉它之后路线照样从它旁边过）：把它收掉——线形没变，不多留一个手柄。
+///
+/// 自由曲线的采样点排得密，去掉一个曲线只差一点点，不能照这个规矩收（手柄点一下就没了）：
+/// 只有这次手势新加、松手时还留在原路线上的那个采样点才收掉（按在线上没拖开，线形不用变）。
 fn drop_redundant_waypoint(editor: &mut Editor, id: &str, index: usize) -> bool {
     let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
         return false;
@@ -1026,26 +1108,61 @@ fn drop_redundant_waypoint(editor: &mut Editor, id: &str, index: usize) -> bool 
     else {
         return false;
     };
-    let Some(waypoint) = connector.waypoints.get(index).copied() else {
-        return false;
+    let redundant = if connector.connector == ConnectorKind::Freehand {
+        fresh_sample_left_on_the_curve(editor.history.gesture_snapshot(), connector, index)
+    } else {
+        let Some(waypoint) = connector.waypoints.get(index).copied() else {
+            return false;
+        };
+        let mut without = connector.clone();
+        without.waypoints.remove(index);
+        let flat = routing::flatten(&render::route_of(page, &without), CONNECTOR_HIT_SAMPLES);
+        crate::engine::geom::hit::distance_to_polyline(waypoint, &flat) <= WAYPOINT_MERGE
     };
-    let mut without = connector.clone();
-    without.waypoints.remove(index);
-    let flat = routing::flatten(&render::route_of(page, &without), CONNECTOR_HIT_SAMPLES);
-    let on_line = crate::engine::geom::hit::distance_to_polyline(waypoint, &flat) <= WAYPOINT_MERGE;
-    if !on_line {
+    if !redundant {
         return false;
     }
     let Some(connector) = connector_of_mut(editor, id) else {
         return false;
     };
-    connector.waypoints.remove(index);
+    bend_points_mut(connector).remove(index);
     editor.dirty = true;
     true
 }
 
+/// 自由曲线上第 `index` 个采样点是不是「这次手势新加的、还留在原路线上」：手势开始前的快照
+/// 里它不存在（快照比现在少一个采样点），当前位置离原来的路线不到 1pt。
+fn fresh_sample_left_on_the_curve(
+    before: Option<&[Element]>,
+    connector: &ConnectorElement,
+    index: usize,
+) -> bool {
+    let Some(before) = before else {
+        return false;
+    };
+    let Some(Element::Connector(original)) = before
+        .iter()
+        .find(|element| element.base().id == connector.base.id)
+    else {
+        return false;
+    };
+    if original.connector != ConnectorKind::Freehand
+        || original.samples.len() + 1 != connector.samples.len()
+    {
+        return false;
+    }
+    let Some(sample) = connector.samples.get(index).copied() else {
+        return false;
+    };
+    let (start, end, _, _) = render::connector_ends(before, original);
+    let route = routing::Route::Cubic(freehand::segments(start, end, &original.samples));
+    let flat = routing::flatten(&route, CONNECTOR_HIT_SAMPLES);
+    crate::engine::geom::hit::distance_to_polyline(sample, &flat) <= 1.0
+}
+
 /// 新拉的连接线两端几乎重合（原地按抬起、或从胶点拉出去又吸回同一个胶点）：
-/// 当作误操作，直接从页面上拿掉。
+/// 当作误操作，直接从页面上拿掉。自由曲线画出了采样点就是一笔（可能绕了一圈回到
+/// 起点旁），只看两头会把它当成误操作：没有采样点才丢。
 fn drop_degenerate_connector(editor: &mut Editor, id: &str) {
     let Some(page) = editor.doc.pages.get_mut(editor.doc.active_page) else {
         return;
@@ -1057,7 +1174,7 @@ fn drop_degenerate_connector(editor: &mut Editor, id: &str) {
         .is_some_and(|index| match &page.elements[index] {
             Element::Connector(connector) => {
                 let (start, end, _, _) = render::connector_ends(&page.elements, connector);
-                start.dist(end) < MIN_CONNECTOR_LENGTH
+                connector.samples.is_empty() && start.dist(end) < MIN_CONNECTOR_LENGTH
             }
             _ => false,
         });
@@ -1227,7 +1344,8 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                                 }
                             }
                             Element::Connector(connector) => {
-                                // 钉在元素上的端点由元素决定；自由端点与拐点跟着同一套映射走
+                                // 钉在元素上的端点由元素决定；自由端点、拐点与自由曲线的采样点
+                                // 跟着同一套映射走
                                 let id = connector.base.id.as_str();
                                 if let Some(target) = connector_of_mut(editor, id) {
                                     for end in [&mut target.start, &mut target.end] {
@@ -1237,6 +1355,9 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                                     }
                                     for waypoint in &mut target.waypoints {
                                         *waypoint = scale.apply(*waypoint);
+                                    }
+                                    for sample in &mut target.samples {
+                                        *sample = scale.apply(*sample);
                                     }
                                 }
                             }
@@ -1297,11 +1418,18 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 Some(page) => connection_target(page, id, point, zoom),
                 None => return,
             };
+            let freehand_stroke = matches!(gesture, Gesture::Connect { .. })
+                .then(|| freehand_anchor(editor, id))
+                .flatten();
             if let Some(connector) = connector_of_mut(editor, id) {
                 if start_side {
                     connector.start = endpoint;
                 } else {
                     connector.end = endpoint;
+                }
+                // 自由曲线：指针经过的位置按最小间距记成采样点（记的是指针，不是吸附后的终点）
+                if let Some(from) = freehand_stroke {
+                    freehand::push_sample(&mut connector.samples, from, point);
                 }
             }
             editor.snap_glue = glue;
@@ -1313,14 +1441,61 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
             grab_offset,
         } => {
             let snapped = snap_waypoint(editor, &id, index, point.sub(grab_offset), zoom);
-            if let Some(waypoint) = connector_of_mut(editor, &id)
-                .and_then(|connector| connector.waypoints.get_mut(index))
+            if let Some(target) = connector_of_mut(editor, &id)
+                .and_then(|connector| bend_points_mut(connector).get_mut(index))
             {
-                *waypoint = snapped;
+                *target = snapped;
+            }
+            editor.dirty = true;
+        }
+        Gesture::Port {
+            id,
+            index,
+            grab_offset,
+        } => {
+            // 连接点按「指针 − 抓取偏移」走，夹在图形的框里
+            let page = editor.doc.pages.get(editor.doc.active_page);
+            let ratio = page
+                .and_then(|page| ports::find_element(page, &id))
+                .map(|element| element.base())
+                .map(|base| ports::ratio_of(base, point.sub(grab_offset)));
+            if let (Some(ratio), Some(Element::Shape(shape))) = (
+                ratio,
+                page_mut_of(editor).and_then(|page| {
+                    page.elements
+                        .iter_mut()
+                        .find(|element| element.base().id == id)
+                }),
+            ) {
+                if let Some(port) = shape.ports.get_mut(index) {
+                    port.x = ratio.x;
+                    port.y = ratio.y;
+                }
             }
             editor.dirty = true;
         }
     }
+}
+
+/// 当前页的可变引用（手势帧里按 id 改元素用）。
+fn page_mut_of(editor: &mut Editor) -> Option<&mut Page> {
+    editor.doc.pages.get_mut(editor.doc.active_page)
+}
+
+/// 自由曲线的手势该从哪里量采样间距：上一个采样点；还没有就是起点此刻解析出来的位置。
+/// 不是自由曲线的连接线返回 `None`（不采样）。
+fn freehand_anchor(editor: &Editor, id: &str) -> Option<Point> {
+    let page = editor.doc.pages.get(editor.doc.active_page)?;
+    let Some(Element::Connector(connector)) = ports::find_element(page, id) else {
+        return None;
+    };
+    (connector.connector == ConnectorKind::Freehand).then(|| {
+        connector
+            .samples
+            .last()
+            .copied()
+            .unwrap_or_else(|| render::connector_ends(&page.elements, connector).0)
+    })
 }
 
 /// 未选中、未锁定元素的呈现包围盒（吸附的静止参照）。
@@ -1444,7 +1619,8 @@ pub fn selection_set(
     handle_selection_set(&mut guard, req)
 }
 
-/// 某个元素的胶点（文档坐标）：形状四边中点 / 文本框四边中点；连接线没有胶点。
+/// 某个元素的胶点（文档坐标）：形状是它的固定端口表（四边中点 / 符号包声明点，加自定义连接点），
+/// 文本框是四边中点；连接线没有胶点。第 i 个就是 `PortRef::Index { index: i }`。
 /// 元素不在当前页时报 `not_found`。
 pub fn handle_glue_points(state: &mut EngineState, req: ElementIdRequest) -> AppResult<Vec<Point>> {
     let editor = state
@@ -1458,7 +1634,7 @@ pub fn handle_glue_points(state: &mut EngineState, req: ElementIdRequest) -> App
         .find(|element| element.base().id == req.id)
         .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.id)))?;
     Ok(match element {
-        Element::Shape(shape) => ports::glue_points(element.base(), Geometry::of(shape)),
+        Element::Shape(shape) => ports::glue_points(element.base(), PortTable::of(shape)),
         Element::Text(_) => ports::glue_points(element.base(), ShapeKind::Rectangle),
         Element::Connector(_) => Vec::new(),
         Element::Image(_) => ports::glue_points(element.base(), ShapeKind::Rectangle),
@@ -1642,6 +1818,7 @@ mod tests {
                     connector: None,
                     plain: None,
                     avoid: None,
+                    freehand: None,
                 },
                 x: 150.0,
                 y: 100.0,
@@ -3665,6 +3842,7 @@ mod tests {
                     connector,
                     plain: Some(plain),
                     avoid,
+                    freehand: None,
                 },
                 x: start.0,
                 y: start.1,
@@ -3958,5 +4136,475 @@ mod tests {
         )
         .expect("框选");
         assert_eq!(scene.selection.expect("选中").ids, vec![c]);
+    }
+
+    // ---- 自由曲线连接线 ----
+
+    fn connector_element_of(state: &EngineState, id: &str) -> ConnectorElement {
+        match page(state)
+            .elements
+            .iter()
+            .find(|element| element.base().id == id)
+            .expect("连接线")
+        {
+            Element::Connector(connector) => connector.clone(),
+            _ => panic!("应是连接线"),
+        }
+    }
+
+    fn samples_of(state: &EngineState, id: &str) -> Vec<(f64, f64)> {
+        connector_element_of(state, id)
+            .samples
+            .iter()
+            .map(|p| (p.x, p.y))
+            .collect()
+    }
+
+    /// 采样点与期望的一一对应（允许 1e-6 的舍入：线上的投影点带浮点误差）。
+    fn assert_samples(state: &EngineState, id: &str, expected: &[(f64, f64)]) {
+        let actual = samples_of(state, id);
+        let close = actual.len() == expected.len()
+            && actual
+                .iter()
+                .zip(expected)
+                .all(|(a, e)| (a.0 - e.0).abs() < 1e-6 && (a.1 - e.1).abs() < 1e-6);
+        assert!(close, "{actual:?} ≠ {expected:?}");
+    }
+
+    fn xy(point: &Point) -> (f64, f64) {
+        (point.x, point.y)
+    }
+
+    fn connect_freehand(x: f64, y: f64) -> GestureKind {
+        GestureKind::Connect {
+            start: Endpoint::Free {
+                point: Point::new(x, y),
+            },
+            connector: None,
+            plain: None,
+            avoid: None,
+            freehand: Some(true),
+        }
+    }
+
+    /// 画一笔自由曲线：`path` 的第一点是起点，中间的点各是一帧，最后一点松手；返回连接线 id。
+    fn freehand_stroke(state: &mut EngineState, path: &[(f64, f64)]) -> String {
+        let (x, y) = path[0];
+        begin(state, connect_freehand(x, y), x, y);
+        for (x, y) in &path[1..path.len() - 1] {
+            handle_gesture_update(state, at(*x, *y)).expect("手势帧");
+        }
+        let (x, y) = path[path.len() - 1];
+        handle_gesture_end(state, at(x, y)).expect("收尾");
+        page(state).elements.last().expect("新线").base().id.clone()
+    }
+
+    fn undo_step(state: &mut EngineState) {
+        handle_undo(state, SceneRequest { zoom: 1.0 }).expect("撤销");
+    }
+
+    fn redo_step(state: &mut EngineState) {
+        handle_redo(state, SceneRequest { zoom: 1.0 }).expect("重做");
+    }
+
+    #[test]
+    fn a_freehand_stroke_records_samples_and_finishes_as_a_smooth_curve() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        begin(&mut state, connect_freehand(100.0, 100.0), 100.0, 100.0);
+        let id = page(&state)
+            .elements
+            .last()
+            .expect("新线")
+            .base()
+            .id
+            .clone();
+        let line = connector_element_of(&state, &id);
+        assert_eq!(line.connector, ConnectorKind::Freehand);
+        assert!(line.samples.is_empty(), "一上手还没有采样点");
+        for (x, y) in [
+            (110.0, 100.0),
+            (114.0, 100.0),
+            (114.0, 108.0),
+            (114.0, 110.0),
+        ] {
+            handle_gesture_update(&mut state, at(x, y)).expect("手势帧");
+        }
+        let scene = handle_gesture_end(&mut state, at(124.0, 120.0)).expect("收尾");
+        // 指针离开上一个采样点满一个间距（4pt）才记一个；离终点不到一个间距的尾采样点去掉
+        let drawn = vec![(110.0, 100.0), (114.0, 100.0), (114.0, 108.0)];
+        assert_eq!(samples_of(&state, &id), drawn);
+        assert_eq!(
+            scene.selection.as_ref().expect("选中").ids,
+            vec![id.clone()]
+        );
+        // 选中的自由曲线：场景里的手柄就是采样点
+        let handles: Vec<(f64, f64)> = scene.waypoints.iter().map(xy).collect();
+        assert_eq!(handles, drawn);
+        // 渲染项是贝塞尔链，曲线经过每个采样点、到得了两头
+        let item = scene
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .expect("渲染项");
+        assert_eq!(item.connector_kind, Some(ConnectorKind::Freehand));
+        assert!(item.path.as_deref().is_some_and(|path| path.contains(" C")));
+        let line = connector_element_of(&state, &id);
+        let routing::Route::Cubic(segments) = render::route_of(page(&state), &line) else {
+            panic!("自由曲线是贝塞尔链")
+        };
+        assert_eq!(segments.len(), 4, "n 个采样点 n + 1 段");
+        for (segment, sample) in segments.iter().zip(&line.samples) {
+            assert_eq!(segment[3], *sample);
+        }
+        assert_eq!(xy(&segments[0][0]), (100.0, 100.0));
+        assert_eq!(xy(&segments[3][3]), (124.0, 120.0));
+        // 一笔是一步撤销
+        undo_step(&mut state);
+        assert!(page(&state).elements.is_empty(), "撤销收掉这一笔");
+        redo_step(&mut state);
+        assert_eq!(samples_of(&state, &id), drawn);
+    }
+
+    #[test]
+    fn a_freehand_stroke_is_dropped_only_when_it_drew_nothing() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        // 原地按一下就松手：两头几乎重合、又没有采样点，当作误操作
+        begin(&mut state, connect_freehand(100.0, 100.0), 100.0, 100.0);
+        handle_gesture_end(&mut state, at(101.0, 101.0)).expect("收尾");
+        assert!(page(&state).elements.is_empty());
+        assert!(
+            !state.editor.as_ref().expect("编辑器").dirty,
+            "没画出线来不算改动"
+        );
+        // 画了一圈回到起点旁：两头几乎重合，但画出了采样点，是一条线
+        let id = freehand_stroke(
+            &mut state,
+            &[
+                (100.0, 100.0),
+                (130.0, 100.0),
+                (130.0, 130.0),
+                (102.0, 102.0),
+            ],
+        );
+        assert_eq!(page(&state).elements.len(), 1);
+        assert_eq!(
+            samples_of(&state, &id),
+            vec![(130.0, 100.0), (130.0, 130.0)]
+        );
+    }
+
+    #[test]
+    fn samples_of_a_freehand_curve_drag_like_waypoints() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let id = freehand_stroke(
+            &mut state,
+            &[
+                (100.0, 100.0),
+                (120.0, 100.0),
+                (140.0, 100.0),
+                (140.0, 120.0),
+                (160.0, 120.0),
+            ],
+        );
+        let drawn = vec![(120.0, 100.0), (140.0, 100.0), (140.0, 120.0)];
+        assert_eq!(samples_of(&state, &id), drawn);
+        // 拖已有的采样点：按在它旁边 1pt 处起拖不跳，按「指针 − 抓取偏移」走
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: Some(1),
+            },
+            141.0,
+            101.0,
+        );
+        assert_eq!(samples_of(&state, &id), drawn, "按下那一刻不动");
+        handle_gesture_end(&mut state, at(151.0, 111.0)).expect("收尾");
+        assert_eq!(
+            samples_of(&state, &id),
+            vec![(120.0, 100.0), (150.0, 110.0), (140.0, 120.0)]
+        );
+        undo_step(&mut state);
+        assert_eq!(samples_of(&state, &id), drawn);
+        // 按在线身上没拖开：按下时先落一个采样点，松手时它还在原路线上——收掉，不算改动
+        let depth = state.editor.as_ref().expect("编辑器").history.depth();
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: None,
+            },
+            110.0,
+            100.0,
+        );
+        // 新采样点落在按下处（线上的投影点，带浮点误差），按弧长位置排在最前面
+        assert_samples(
+            &state,
+            &id,
+            &[
+                (110.0, 100.0),
+                (120.0, 100.0),
+                (140.0, 100.0),
+                (140.0, 120.0),
+            ],
+        );
+        handle_gesture_end(&mut state, at(110.0, 100.0)).expect("收尾");
+        assert_eq!(samples_of(&state, &id), drawn);
+        assert_eq!(
+            state.editor.as_ref().expect("编辑器").history.depth(),
+            depth,
+            "没拖开不入撤销栈"
+        );
+        // 新采样点拖开又拖回线上：同样收掉
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: None,
+            },
+            110.0,
+            100.0,
+        );
+        handle_gesture_update(&mut state, at(110.0, 60.0)).expect("手势帧");
+        handle_gesture_end(&mut state, at(110.0, 100.0)).expect("收尾");
+        assert_eq!(samples_of(&state, &id), drawn);
+        assert_eq!(
+            state.editor.as_ref().expect("编辑器").history.depth(),
+            depth
+        );
+        // 拖开：线跟着手走，采样点留着（不吸附、不因为离曲线近就收掉）
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: None,
+            },
+            110.0,
+            100.0,
+        );
+        handle_gesture_end(&mut state, at(110.0, 60.0)).expect("收尾");
+        assert_samples(
+            &state,
+            &id,
+            &[
+                (110.0, 60.0),
+                (120.0, 100.0),
+                (140.0, 100.0),
+                (140.0, 120.0),
+            ],
+        );
+        assert_eq!(
+            state.editor.as_ref().expect("编辑器").history.depth(),
+            depth + 1
+        );
+    }
+
+    #[test]
+    fn moving_a_freehand_curve_takes_its_samples_and_ends_along() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let id = freehand_stroke(
+            &mut state,
+            &[
+                (100.0, 100.0),
+                (120.0, 100.0),
+                (120.0, 120.0),
+                (140.0, 120.0),
+            ],
+        );
+        begin(&mut state, GestureKind::Move, 110.0, 100.0);
+        handle_gesture_end(
+            &mut state,
+            with_modifiers(150.0, 130.0, false, None, Some(false)),
+        )
+        .expect("收尾");
+        let free = |endpoint: &Endpoint| match endpoint {
+            Endpoint::Free { point } => xy(point),
+            other => panic!("应是自由端：{other:?}"),
+        };
+        let line = connector_element_of(&state, &id);
+        assert_eq!(free(&line.start), (140.0, 130.0));
+        assert_eq!(free(&line.end), (180.0, 150.0));
+        assert_eq!(
+            samples_of(&state, &id),
+            vec![(160.0, 130.0), (160.0, 150.0)]
+        );
+        undo_step(&mut state);
+        let line = connector_element_of(&state, &id);
+        assert_eq!(free(&line.start), (100.0, 100.0));
+        assert_eq!(
+            samples_of(&state, &id),
+            vec![(120.0, 100.0), (120.0, 120.0)]
+        );
+    }
+
+    #[test]
+    fn a_freehand_curve_pinned_on_both_ends_moves_only_its_samples() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let a = put_rect(&mut state, 100.0, 100.0, 100.0, 100.0);
+        let b = put_rect(&mut state, 400.0, 100.0, 100.0, 100.0);
+        let pinned = |element: &str, index: u32| Endpoint::Port {
+            element_id: element.to_string(),
+            port: PortRef::Index { index },
+        };
+        let connector = ConnectorElement {
+            base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
+            connector: ConnectorKind::Freehand,
+            start: pinned(&a, 1),
+            end: pinned(&b, 3),
+            waypoints: Vec::new(),
+            style: Default::default(),
+            text: None,
+            samples: vec![
+                Point::new(250.0, 150.0),
+                Point::new(300.0, 220.0),
+                Point::new(350.0, 150.0),
+            ],
+            avoid: true,
+        };
+        let id = connector.base.id.clone();
+        page_mut(&mut state)
+            .elements
+            .push(Element::Connector(connector));
+        select_only(&mut state, &id);
+        // 两头都钉在元素上的连接线，别的线型没有可拖的东西；自由曲线的线身照拖——挪的是采样点
+        begin(&mut state, GestureKind::Move, 300.0, 220.0);
+        handle_gesture_end(
+            &mut state,
+            with_modifiers(310.0, 225.0, false, None, Some(false)),
+        )
+        .expect("收尾");
+        let line = connector_element_of(&state, &id);
+        assert_eq!(line.start, pinned(&a, 1));
+        assert_eq!(line.end, pinned(&b, 3));
+        assert_eq!(
+            samples_of(&state, &id),
+            vec![(260.0, 155.0), (310.0, 225.0), (360.0, 155.0)]
+        );
+        let (start, end, _, _) = render::connector_ends(&page(&state).elements, &line);
+        assert_eq!(xy(&start), (200.0, 150.0));
+        assert_eq!(xy(&end), (400.0, 150.0));
+    }
+
+    #[test]
+    fn resizing_a_selection_takes_freehand_samples_along() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let shape = put_rect(&mut state, 100.0, 100.0, 100.0, 50.0);
+        let line = freehand_stroke(
+            &mut state,
+            &[
+                (100.0, 200.0),
+                (130.0, 240.0),
+                (160.0, 200.0),
+                (200.0, 260.0),
+            ],
+        );
+        assert_eq!(
+            samples_of(&state, &line),
+            vec![(130.0, 240.0), (160.0, 200.0)]
+        );
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![shape.clone(), line.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("选中");
+        // 选区框是 (100,100)..(200,260)：东南角拖到 (300,420)，整组放大一倍
+        begin(
+            &mut state,
+            GestureKind::Resize { handle: Handle::Se },
+            200.0,
+            260.0,
+        );
+        handle_gesture_end(&mut state, at(300.0, 420.0)).expect("收尾");
+        assert_geometry(&state, &shape, 100.0, 100.0, 200.0, 100.0);
+        let (start, end, waypoints) = free_points_of(&state, &line);
+        assert_eq!(xy(&start), (100.0, 300.0));
+        assert_eq!(xy(&end), (300.0, 420.0));
+        assert!(waypoints.is_empty(), "自由曲线没有拐点");
+        assert_eq!(
+            samples_of(&state, &line),
+            vec![(160.0, 380.0), (220.0, 300.0)]
+        );
+    }
+
+    #[test]
+    fn a_freehand_stroke_ending_on_a_shape_snaps_to_its_glue_point() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let rect = put_rect(&mut state, 100.0, 100.0, 200.0, 100.0);
+        begin(&mut state, connect_freehand(200.0, 400.0), 200.0, 400.0);
+        let id = page(&state)
+            .elements
+            .last()
+            .expect("新线")
+            .base()
+            .id
+            .clone();
+        for (x, y) in [(200.0, 300.0), (201.0, 210.0)] {
+            handle_gesture_update(&mut state, at(x, y)).expect("手势帧");
+        }
+        let scene = handle_gesture_update(&mut state, at(200.0, 202.0)).expect("手势帧");
+        assert_eq!(scene.glue_points.len(), 4, "拖到矩形跟前：显示它的胶点");
+        handle_gesture_end(&mut state, at(200.0, 202.0)).expect("收尾");
+        let line = connector_element_of(&state, &id);
+        assert_eq!(
+            line.end,
+            Endpoint::Port {
+                element_id: rect.clone(),
+                port: PortRef::Index { index: 2 },
+            },
+            "吸到下边中点"
+        );
+        // 紧挨终点的尾采样点去掉（指针停在胶点下方 2pt，留着会折出一个小钩）
+        assert_eq!(
+            samples_of(&state, &id),
+            vec![(200.0, 300.0), (201.0, 210.0)]
+        );
+        let (start, end, _, _) = render::connector_ends(&page(&state).elements, &line);
+        assert_eq!(xy(&start), (200.0, 400.0));
+        assert_eq!(xy(&end), (200.0, 200.0));
+    }
+
+    #[test]
+    fn dragging_an_end_of_a_freehand_curve_does_not_add_samples() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let id = freehand_stroke(
+            &mut state,
+            &[
+                (100.0, 100.0),
+                (120.0, 100.0),
+                (120.0, 120.0),
+                (140.0, 120.0),
+            ],
+        );
+        begin(
+            &mut state,
+            GestureKind::Endpoint {
+                connector: id.clone(),
+                start_side: false,
+            },
+            140.0,
+            120.0,
+        );
+        handle_gesture_end(&mut state, at(180.0, 160.0)).expect("收尾");
+        let line = connector_element_of(&state, &id);
+        let Endpoint::Free { point: end } = &line.end else {
+            panic!("拖到空白处：仍是自由端：{:?}", line.end)
+        };
+        assert_eq!(xy(end), (180.0, 160.0));
+        assert_eq!(
+            samples_of(&state, &id),
+            vec![(120.0, 100.0), (120.0, 120.0)],
+            "拖端点不记采样点"
+        );
     }
 }

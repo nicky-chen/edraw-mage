@@ -86,7 +86,7 @@ describe("五个选项卡不留空壳", () => {
       insert: 15,
       design: 9,
       view: 0,
-      symbols: 17,
+      symbols: 16,
       advanced: 6,
     };
     for (const tab of OTHER_TABS) {
@@ -527,7 +527,16 @@ describe("符号选项卡", () => {
     expect(actions.setTool).toHaveBeenCalledWith("text");
   });
 
-  it("钢笔 / 铅笔 / 锚点、布尔操作六项、连接点工具、符号数据、创建智能形状、保存符号禁用", () => {
+  it("连接点工具切换到连接点工具", () => {
+    const { actions } = renderTab("symbols");
+    const port = screen.getByRole("button", { name: "连接点工具" });
+    expect(port).toHaveAttribute("aria-pressed", "false");
+    expect(port).toBeEnabled();
+    fireEvent.click(port);
+    expect(actions.setTool).toHaveBeenCalledWith("ports");
+  });
+
+  it("钢笔 / 铅笔 / 锚点、布尔操作六项、符号数据、创建智能形状、保存符号禁用", () => {
     renderTab("symbols");
     for (const name of [
       "钢笔工具",
@@ -542,7 +551,6 @@ describe("符号选项卡", () => {
       "拆分",
       "相交",
       "剪除底层",
-      "连接点工具",
       "符号数据",
       "创建智能形状",
       "保存符号",

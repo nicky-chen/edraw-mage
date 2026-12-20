@@ -33,7 +33,6 @@ use crate::engine::model::{
 use crate::engine::ops;
 use crate::engine::ports;
 use crate::engine::render;
-use crate::engine::shapes::Geometry;
 use crate::engine::stencil;
 use crate::engine::text::TextMeasurer;
 use crate::error::{AppError, AppResult};
@@ -782,6 +781,7 @@ pub fn handle_connector_insert(
             style: connector_defaults,
             text: None,
             avoid: true,
+            samples: Vec::new(),
         });
         // 新连接线进当前层
         layers::assign_target(&page, &mut element);
@@ -810,7 +810,8 @@ pub fn handle_connected_shape_insert(
                 req.source
             )));
         };
-        let geometry = Geometry::of(source);
+        // 来源的固定端口表（几何来源 + 自定义连接点）：端口与胶点都从它取
+        let table = ports::PortTable::of(source);
         // 「+」所在的边是按图形画出来的样子数的：朝外方向就是这个方向随来源旋转
         let side = req.port % ports::DEFAULT_PORT_COUNT;
         let outward = match side {
@@ -821,9 +822,9 @@ pub fn handle_connected_shape_insert(
         };
         let normal = rotate_vector(outward, source.base.rotation);
         // 来源上的端口：朝这条边最对得上的那个固定端口（内置形状就是这条边自己的胶点；镜像过的
-        // 元素按翻转之后的端口算，声明了连接点的符号包符号取最朝向这一侧的声明点）
-        let port = ports::port_facing(&source.base, geometry.clone(), normal).unwrap_or(side);
-        let glue = ports::glue_points(&source.base, geometry)
+        // 元素按翻转之后的端口算，声明了连接点或加了自定义连接点的取最朝向这一侧的那个）
+        let port = ports::port_facing(&source.base, table.clone(), normal).unwrap_or(side);
+        let glue = ports::glue_points(&source.base, table)
             .get(port as usize)
             .copied()
             .unwrap_or_else(|| element_center(&source.base));
@@ -861,6 +862,7 @@ pub fn handle_connected_shape_insert(
             style: LineStyle::default(),
             text: None,
             avoid: true,
+            samples: Vec::new(),
         };
         // 新图形和这条连接线都进当前层
         let mut new = [Element::Shape(shape), Element::Connector(connector)];
@@ -2093,6 +2095,7 @@ mod tests {
                         connector: None,
                         plain: None,
                         avoid: None,
+                        freehand: None,
                     },
                     x,
                     y,

@@ -215,6 +215,24 @@ pub struct ShapeElement {
     /// 符号包没装载时的替身（照它画，内容不丢）。
     #[serde(default)]
     pub stencil: Option<String>,
+    /// 自定义连接点（连接点工具加在图形上的）：单位框的比例坐标。排在内置 / 声明点之后，
+    /// `PortRef::Index` 的下标从它们后面数起（见 `ports::PortTable`）。旧文档没有这个字段。
+    /// （ts-rs 的 `#[ts(optional)]` 只能用在 `Option` 字段上，列表在 TS 侧是必填数组；
+    /// 引擎下发的数据总带着它。）
+    #[serde(default)]
+    pub ports: Vec<CustomPort>,
+}
+
+/// 自定义连接点：落在元素单位框里的比例坐标（0–1，随元素的尺寸、旋转与镜像），可以带名称。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/CustomPort.ts")]
+pub struct CustomPort {
+    pub x: f64,
+    pub y: f64,
+    /// 名称；没有为 `None`。
+    #[serde(default)]
+    #[ts(optional)]
+    pub name: Option<String>,
 }
 
 impl ShapeElement {
@@ -230,6 +248,7 @@ impl ShapeElement {
             style,
             text: None,
             stencil: None,
+            ports: Vec::new(),
         }
     }
 
@@ -260,6 +279,8 @@ pub enum ConnectorKind {
     Straight,
     Curved,
     Orthogonal,
+    /// 自由曲线：经过指针拖动经过的采样点（`ConnectorElement::samples`），以平滑曲线连起来。
+    Freehand,
 }
 
 /// 连接线的端点：要么钉在某个图形的连接点上，要么是自由坐标点。
@@ -295,6 +316,10 @@ pub struct ConnectorElement {
     /// 自动避障：直角线绕开途中的图形与文字。旧文档没有这个字段时按开着算（一直是这样）。
     #[serde(default = "default_true")]
     pub avoid: bool,
+    /// 自由曲线（`ConnectorKind::Freehand`）的采样点：指针拖动经过的位置（文档坐标，按经过的
+    /// 顺序），两端之间；其他线型为空。旧文档没有这个字段（`ports` 同理，TS 侧是必填数组）。
+    #[serde(default)]
+    pub samples: Vec<Point>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -1263,6 +1288,7 @@ mod tests {
             style: LineStyle::default(),
             text: None,
             avoid: true,
+            samples: Vec::new(),
         });
         let json = serde_json::to_string(&connector).expect("serialize");
         assert!(json.contains(r#""kind":"port""#), "{json}");
@@ -1319,6 +1345,7 @@ mod tests {
             style: LineStyle::default(),
             text: None,
             avoid: false,
+            samples: Vec::new(),
         };
         let json = serde_json::to_value(&connector).expect("serialize");
         assert_eq!(json["avoid"], false);
@@ -1460,6 +1487,7 @@ mod tests {
                     style: LineStyle::default(),
                     text: None,
                     avoid: true,
+                    samples: Vec::new(),
                 }),
             ],
             ..Page::new("页面-1", PageSize::A4_LANDSCAPE)

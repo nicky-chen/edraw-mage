@@ -10,6 +10,7 @@ import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
 import type { NewFromTemplateRequest } from "@/lib/types/bindings/NewFromTemplateRequest";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
+import type { PortsAction } from "@/lib/types/bindings/PortsAction";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
@@ -40,6 +41,7 @@ import {
   newDocFromTemplate,
   pageAction,
   pickAt,
+  portsEdit,
   redoScene,
   redoToScene,
   restoreDocument,
@@ -265,6 +267,11 @@ export function useEditorSession() {
   );
   const page = useCallback(
     (action: PageAction, zoom: number) => apply(() => pageAction({ action, zoom })),
+    [apply],
+  );
+  /** 连接点工具的修改（加 / 移动 / 删除 / 重置），每种各是一步撤销。 */
+  const editPorts = useCallback(
+    (action: PortsAction, zoom: number) => apply(() => portsEdit({ action, zoom })),
     [apply],
   );
   /** 启动时读回上次自动保存的文档；有草稿才替换场景。 */
@@ -517,6 +524,7 @@ export function useEditorSession() {
     glueOf,
     importStencilPack,
     page,
+    editPorts,
     copyStyle,
     themes,
     symbols,

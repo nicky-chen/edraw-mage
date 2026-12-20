@@ -110,6 +110,13 @@ pub enum Gesture {
         index: usize,
         grab_offset: Point,
     },
+    /// 拖动图形上第 `index` 个自定义连接点（连接点工具）：`id` 是图形。`grab_offset` 同拐点，
+    /// 连接点按「指针 − 偏移」走，按在标记的边上起拖不跳。
+    Port {
+        id: String,
+        index: usize,
+        grab_offset: Point,
+    },
 }
 
 /// 编辑器后端的全部可变状态。命令处理函数只拿得到它、不碰 `AppHandle`，

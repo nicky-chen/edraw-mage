@@ -309,7 +309,7 @@ describe("功能区 · 工具分组", () => {
     expect(actions.setTextProps).toHaveBeenCalledWith({ wrap: false });
   });
 
-  it("连接线▾：直角连接线 / 曲线 / 直线；自由曲线与连接点工具暂不可用", async () => {
+  it("连接线▾：直角连接线 / 曲线 / 直线，自由曲线是开关、连接点工具是工具切换", async () => {
     const actions = mount(<ToolsGroup />);
     expect(screen.getByRole("button", { name: "连接线" }).querySelector("svg path")).not.toBeNull();
 
@@ -318,19 +318,15 @@ describe("功能区 · 工具分组", () => {
       .getAllByRole("menuitem")
       .map((entry) => entry.textContent);
     expect(names).toEqual(["直角连接线", "曲线", "直线", "自由曲线", "连接点工具"]);
-    expect(within(menu).getByRole("menuitem", { name: "自由曲线" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    expect(within(menu).getByRole("menuitem", { name: "自由曲线" })).toHaveAttribute(
-      "title",
-      "即将推出",
-    );
-    expect(within(menu).getByRole("menuitem", { name: "连接点工具" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    // 自由曲线：当前关着，点一下打开（同一份开关状态）
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "自由曲线" }));
+    expect(actions.setFreehandConnector).toHaveBeenCalledWith(true);
+    // 连接点工具：点一下切到该工具
+    menu = await openMenu("连接线");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "连接点工具" }));
+    expect(actions.setTool).toHaveBeenCalledWith("ports");
 
+    menu = await openMenu("连接线");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "曲线" }));
     expect(actions.setConnectorKind).toHaveBeenCalledWith("curved");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();

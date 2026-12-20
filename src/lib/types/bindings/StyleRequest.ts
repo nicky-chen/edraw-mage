@@ -22,7 +22,8 @@ stroke: StrokePatch | null,
  */
 begin_arrow: Arrowhead | null, end_arrow: Arrowhead | null, 
 /**
- * 连接线线型（直线 / 曲线 / 直角）。
+ * 连接线线型（直线 / 曲线 / 直角 / 自由曲线）。改成自由曲线按现有路线采样，
+ * 从自由曲线改出去重新布线。
  */
 connector_kind: ConnectorKind | null, 
 /**

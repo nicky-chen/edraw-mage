@@ -356,6 +356,8 @@ export function EditorView({
   /** 平移偏移（px，相对页面居中的位置）：滚轮、空格 / 中键拖拽、拖滚动条都会改它。 */
   const [pan, setPan] = useState<Pan>(rememberedView?.pan ?? { x: 0, y: 0 });
   const [tool, setTool] = useState<Tool>("select");
+  /** 连接线工具接下来画的是不是自由曲线（「开始」选项卡的「自由曲线」开关；会话内状态，不落库）。 */
+  const [freehandConnector, setFreehandConnectorState] = useState(false);
   /** 正在编辑文字的元素；null 表示没在编辑。双击与回车 / F2 进入，提交 / Esc 退出。 */
   const [editingId, setEditingId] = useState<string | null>(null);
   /** 画布视口（工作区）的尺寸：整页适配按它算。 */
@@ -1161,6 +1163,11 @@ export function EditorView({
     layers: scene?.page.layers ?? [],
     currentLayer: scene?.page.active_layer ?? null,
     layerAction,
+    // 自由曲线连接线：开关只改「接下来画的是不是自由曲线」，不落库
+    freehandConnector,
+    setFreehandConnector: setFreehandConnectorState,
+    // 连接点工具的修改（画布的加 / 删 / 拖与样式面板的「重置连接点」都走它）
+    editPorts: (action) => void session.editPorts(action, zoom),
   };
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
@@ -1177,6 +1184,7 @@ export function EditorView({
         session={session}
         tool={tool}
         onToolChange={setTool}
+        freehandConnector={freehandConnector}
         view={view}
         onOpenSettings={onOpenSettings}
         onSymbolDrop={(payload, point) => {

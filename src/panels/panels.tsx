@@ -103,6 +103,7 @@ function SearchBox({
   );
 }
 
+
 /** 面板里的分区：小标题 + 控件。 */
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -357,11 +358,42 @@ function FillTab() {
   );
 }
 
-/** 线条页签：无线条 / 线条 → 颜色 → 粗细 → 线型 → 透明度（选择集里有连接线时多出两端的箭头）。 */
+/** 线条页签：无线条 / 线条 → 颜色 → 粗细 → 线型 → 透明度（选择集里有连接线时多出两端的箭头）。
+ *  选中的图形有自定义连接点时多出「连接点」分区（一键重置）。 */
 function LineTab() {
+  const { t } = useTranslation();
+  const { scene, editPorts } = useEditorActions();
   const { sel, caps, patchStroke, setArrow, themeColors, fallbackWidth, fallbackLineColor } =
     usePanelStyle();
   const focus = sel.focus;
+  const portCount =
+    focus?.kind === "shape"
+      ? (scene?.custom_ports ?? []).filter((dot) => dot.element === focus.id).length
+      : 0;
+  const { setStyle } = useEditorActions();
+  const kindSection =
+    focus?.kind === "connector" ? (
+      <Section title={t("panel.lineKind")}>
+        <div role="radiogroup" aria-label={t("panel.lineKind")} className="flex flex-col items-start gap-0.5">
+          {(["straight", "curved", "orthogonal", "freehand"] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              aria-pressed={focus.connector_kind === kind}
+              onClick={() => setStyle(styleChange({ connector_kind: kind }))}
+              className={cn(
+                "h-6 w-full rounded-sm px-2 text-left text-xs",
+                focus.connector_kind === kind
+                  ? "bg-accent text-primary"
+                  : "text-foreground hover:bg-secondary",
+              )}
+            >
+              {t(`ribbon.tools.${kind}`)}
+            </button>
+          ))}
+        </div>
+      </Section>
+    ) : null;
   const arrows =
     sel.connectorCount === 0
       ? undefined
@@ -369,17 +401,31 @@ function LineTab() {
         ? { begin: focus.begin_arrow, end: focus.end_arrow }
         : null;
   return (
-    <LineEditor
-      value={caps.line ? strokeOf(focus) : null}
+    <>
+      <LineEditor
+        value={caps.line ? strokeOf(focus) : null}
       fallbackColor={fallbackLineColor}
       fallbackWidth={fallbackWidth}
       themeColors={themeColors}
       standardColors={STANDARD_COLORS}
       disabled={!caps.line}
       arrows={arrows}
-      onChange={patchStroke}
-      onArrowChange={setArrow}
-    />
+        onChange={patchStroke}
+        onArrowChange={setArrow}
+      />
+      {kindSection}
+      {portCount > 0 && focus && (
+        <Section title={t("ports.section")}>
+          <button
+            type="button"
+            onClick={() => editPorts({ kind: "reset", id: focus.id })}
+            className="h-7 w-full rounded-sm border border-border text-xs text-foreground hover:border-primary"
+          >
+            {t("ports.reset")}
+          </button>
+        </Section>
+      )}
+    </>
   );
 }
 

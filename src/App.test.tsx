@@ -326,6 +326,8 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       layerReorder: vi.fn(scene),
       layerSet: vi.fn(scene),
       layerMoveElements: vi.fn(scene),
+      // 连接点工具（ports_edit）：加 / 移 / 删 / 重置自定义连接点
+      portsEdit: vi.fn(scene),
     },
   };
 });
@@ -8022,5 +8024,244 @@ describe("图层", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(mocks.setSelection).toHaveBeenCalledTimes(1);
     expect(within(again).getByRole("listitem", { name: "默认图层" })).toBeInTheDocument();
+  });
+});
+
+// ---- 自由曲线连接线与连接点工具 ----
+describe("自由曲线连接线与连接点工具", () => {
+  /** 返回场景的命令（与「编辑会话接线」同一范围，另加 portsEdit）。 */
+  const SCENE_COMMANDS = [
+    "getScene",
+    "insertShape",
+    "setSelection",
+    "pickAt",
+    "marqueeSelect",
+    "deleteSelection",
+    "beginGesture",
+    "updateGesture",
+    "endGesture",
+    "cancelGesture",
+    "undoScene",
+    "redoScene",
+    "insertText",
+    "connectorInsert",
+    "connectedShapeInsert",
+    "selectAllElements",
+    "arrangeElements",
+    "clipboardAction",
+    "setElementStyle",
+    "setTextStyleOf",
+    "commitElementText",
+    "pageAction",
+    "portsEdit",
+  ] as const;
+
+  /** 以给定场景打开编辑器：新建与其后的每条命令都回这份场景。 */
+  async function openEditorWith(overrides: Record<string, unknown> = {}) {
+    const scene = () => Promise.resolve(sceneWithRect(overrides));
+    mocks.newDocument.mockImplementation(scene);
+    for (const name of SCENE_COMMANDS) {
+      mocks[name].mockImplementation(scene);
+    }
+    const view = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+    return view;
+  }
+
+  function viewportOf(container: HTMLElement) {
+    const viewport = container.querySelector("[data-canvas-viewport]");
+    if (!viewport) throw new Error("画布视口没有渲染出来");
+    return viewport;
+  }
+
+  /** 按下 → 移动 → 抬起（都发在视口上；按下可以指定落在别的节点上）。 */
+  function pointer(
+    viewport: Element,
+    step: "down" | "move" | "up",
+    target: Element | undefined,
+    clientX: number,
+    clientY: number,
+    extra: Record<string, unknown> = {},
+  ) {
+    const base = { clientX, clientY, pointerId: 7, ...extra };
+    const node = target ?? viewport;
+    if (step === "down") fireEvent.pointerDown(node, { button: 0, buttons: 1, ...base });
+    else if (step === "move") fireEvent.pointerMove(node, { buttons: 1, ...base });
+    else fireEvent.pointerUp(node, { button: 0, ...base });
+  }
+
+  /** 已发出的命令替身的回调跑完（手势开起来 / 编辑端口落位）。 */
+  const settle = () => act(async () => {});
+
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+    window.localStorage.removeItem("library.categories");
+    window.localStorage.removeItem("editor.view");
+    window.localStorage.removeItem("editor.panel");
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    mocks.getAppInfo.mockImplementation(() =>
+      Promise.resolve({ version: "0.1.0", os: "macos", arch: "aarch64" }),
+    );
+    mocks.newDocument.mockImplementation(() => Promise.resolve(sceneWithRect()));
+    for (const name of SCENE_COMMANDS) {
+      mocks[name].mockImplementation(() => Promise.resolve(sceneWithRect()));
+    }
+  });
+
+  it("「自由曲线」开关：打开后拉出来的连接线带 freehand 标记", async () => {
+    const { container } = await openEditorWith();
+    // 开关在「开始」选项卡的工具组里，与「连接线」同一行
+    const freehand = screen.getByRole("button", { name: "自由曲线" });
+    expect(freehand).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(freehand);
+    expect(freehand).toHaveAttribute("aria-pressed", "true");
+    // 拖一笔：连接线手势带着 freehand: true
+    const viewport = viewportOf(container);
+    pointer(viewport, "down", undefined, 200, 200);
+    pointer(viewport, "move", undefined, 260, 200);
+    await waitFor(() =>
+      expect(mocks.beginGesture).toHaveBeenLastCalledWith({
+        kind: {
+          kind: "connect",
+          start: { kind: "free", point: { x: 200, y: 200 } },
+          freehand: true,
+        },
+        x: 200,
+        y: 200,
+        zoom: 1,
+      }),
+    );
+    pointer(viewport, "up", undefined, 260, 200);
+    await settle();
+    // 拖完回选择工具；开关还开着（再拖一笔仍是自由曲线）
+    expect(mocks.endGesture).toHaveBeenLastCalledWith({
+      x: 260,
+      y: 200,
+      zoom: 1,
+      shift: false,
+    });
+    expect(freehand).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("连接点工具：提示与标记；点图形加连接点、Alt 点标记删除、拖标记开手势", async () => {
+    const { container } = await openEditorWith({
+      custom_ports: [{ element: "e1", index: 0, x: 130, y: 100 }],
+    });
+    // 「符号」选项卡里的「连接点工具」是切换按钮
+    fireEvent.click(screen.getByRole("tab", { name: "符号" }));
+    const portTool = screen.getByRole("button", { name: "连接点工具" });
+    expect(portTool).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(portTool);
+    expect(portTool).toHaveAttribute("aria-pressed", "true");
+    // 工具激活：画布有提示条，页面上每个自定义连接点都画标记
+    expect(
+      screen.getByText("在图形上点击添加连接点，拖动标记移动，按住 Alt 点击删除；按 Esc 退出"),
+    ).toBeInTheDocument();
+    const viewport = viewportOf(container);
+    const markers = () => container.querySelectorAll("[data-canvas='ports'] [data-port]");
+    expect(markers()).toHaveLength(1);
+    // 点在图形上：在按下处加一个连接点（一次按下一步撤销）
+    const item = container.querySelector('[data-element-id="e1"]');
+    if (!item) throw new Error("场景还没有渲染出来");
+    pointer(viewport, "down", item, 150, 120);
+    await waitFor(() =>
+      expect(mocks.portsEdit).toHaveBeenLastCalledWith({
+        action: { kind: "add", id: "e1", point: { x: 150, y: 120 } },
+        zoom: 1,
+      }),
+    );
+    // 工具不退：再点一下图形还能加
+    pointer(viewport, "down", item, 160, 130);
+    await waitFor(() => expect(mocks.portsEdit).toHaveBeenCalledTimes(2));
+    // Alt + 点标记：删除这个连接点
+    pointer(viewport, "down", markers()[0], 130, 100, { altKey: true });
+    await waitFor(() =>
+      expect(mocks.portsEdit).toHaveBeenLastCalledWith({
+        action: { kind: "remove", id: "e1", index: 0 },
+        zoom: 1,
+      }),
+    );
+    // 拖标记：开 Port 手势（按下那一刻不动，挪出阈值才开）
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+    pointer(viewport, "down", markers()[0], 130, 100);
+    pointer(viewport, "move", undefined, 140, 110);
+    await waitFor(() =>
+      expect(mocks.beginGesture).toHaveBeenLastCalledWith({
+        kind: { kind: "port", element: "e1", index: 0 },
+        x: 130,
+        y: 100,
+        zoom: 1,
+      }),
+    );
+    // 松手收尾，工具仍开着
+    pointer(viewport, "up", undefined, 140, 110);
+    await settle();
+    expect(portTool).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("样式面板：连接线的线型菜单里有「自由曲线」", async () => {
+    // 选中一条曲线连接线：线型菜单出现第四个选项
+    const connector = {
+      id: "c1",
+      kind: "connector",
+      x: 240,
+      y: 130,
+      width: 100,
+      height: 0,
+      rotation: 0,
+      flip_h: false,
+      flip_v: false,
+      path: "M0 0 C33 0 67 0 100 0",
+      marker_path: null,
+      fill: null,
+      stroke: "#191919",
+      stroke_width: 1,
+      stroke_dasharray: null,
+      dash: "solid",
+      shadow: null,
+      detail_path: null,
+      shape: null,
+      connector_kind: "curved",
+      begin_arrow: null,
+      end_arrow: null,
+      text: [],
+      ends: [],
+    };
+    const selectionOfLine = { ids: ["c1"], geometry: selectionOfRect.geometry, resizable: false };
+    await openEditorWith({
+      items: [sceneWithRect().items[0], connector],
+      selection: selectionOfLine,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "样式" }));
+    // 线型分区在「线条」页签里；面板里的「自由曲线」排在功能区的开关之后
+    fireEvent.click(screen.getByRole("tab", { name: "线条" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "自由曲线" }).at(-1) as HTMLElement);
+    expect(mocks.setElementStyle).toHaveBeenLastCalledWith({
+      fill: null,
+      stroke: null,
+      begin_arrow: null,
+      end_arrow: null,
+      connector_kind: "freehand",
+      shadow: null,
+      zoom: 1,
+    });
+  });
+
+  it("样式面板：选中带自定义连接点的图形，能一键重置", async () => {
+    await openEditorWith({
+      selection: selectionOfRect,
+      custom_ports: [{ element: "e1", index: 0, x: 130, y: 100 }],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "样式" }));
+    // 连接点分区在「线条」页签里
+    fireEvent.click(screen.getByRole("tab", { name: "线条" }));
+    // 没有自定义连接点时不出现这个分区（上面那条连接线的用例里就没有）
+    fireEvent.click(screen.getByRole("button", { name: "重置连接点" }));
+    expect(mocks.portsEdit).toHaveBeenLastCalledWith({
+      action: { kind: "reset", id: "e1" },
+      zoom: 1,
+    });
   });
 });

@@ -22,6 +22,7 @@ import { solidFill } from "@/lib/styleOptions";
 import { isSymbolDrag, readSymbolDrop, type SymbolDragPayload } from "@/library/symbolDrag";
 import { insertShape, pickAt } from "@/lib/ipc";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
+import type { CustomPortDot } from "@/lib/types/bindings/CustomPortDot";
 import {
   formatShortcutField,
   formatToggle,
@@ -64,6 +65,7 @@ import { buildCanvasMenu, buildElementMenu, type Translate } from "./contextMenu
 import { useModifier } from "./shortcuts";
 import { ImageNode } from "./ImageNode";
 import { useNativeImageDrop } from "./useNativeImageDrop";
+import { portPressDecision } from "./portTool";
 import { unconstrained, type EditorSession, type GestureModifiers } from "./useEditorSession";
 
 /** 取色色带的作用范围：点色块时改什么。 */
@@ -506,6 +508,10 @@ const GLUE_MARK = 3.5;
 /** 连接线端点手柄 / 拐点手柄的半径（屏幕 px）。 */
 const ENDPOINT_RADIUS = 5;
 const WAYPOINT_RADIUS = 4;
+/** 自由曲线采样点手柄的半径（屏幕 px）：采样点排得密，画小一号。 */
+const SAMPLE_RADIUS = 2.5;
+/** 连接点标记的半径（屏幕 px）。 */
+const PORT_MARK_RADIUS = 4;
 /** 连接线的命中区宽度（屏幕 px）：线本身很细，垫一条透明宽线才好点中。 */
 const CONNECTOR_HIT_WIDTH = 12;
 /** 「文本」工具单击（与双击空白）时放进页面的文本框尺寸（pt）；拖出多大就是多大。 */
@@ -793,7 +799,8 @@ function GlueMarkers({ points, zoom, owner }: { points: Point[]; zoom: number; o
   );
 }
 
-/** 连接线的端点手柄（拖 = 改接别的图形或拉成自由端）与拐点手柄（拖 = 改线形）。 */
+/** 连接线的端点手柄（拖 = 改接别的图形或拉成自由端）与拐点手柄（拖 = 改线形）。
+ *  自由曲线的「拐点」是采样点：比普通拐点密，手柄画小一号。 */
 function ConnectorHandles({
   item,
   waypoints,
@@ -803,6 +810,7 @@ function ConnectorHandles({
   waypoints: Point[];
   zoom: number;
 }) {
+  const sample = item.connector_kind === "freehand";
   return (
     <g aria-hidden="true">
       {item.ends.map((end, index) => (
@@ -822,10 +830,37 @@ function ConnectorHandles({
           data-waypoint={index}
           cx={point.x}
           cy={point.y}
-          r={WAYPOINT_RADIUS / zoom}
+          r={(sample ? SAMPLE_RADIUS : WAYPOINT_RADIUS) / zoom}
           className="fill-primary stroke-background"
           strokeWidth={1 / zoom}
         />
+      ))}
+    </g>
+  );
+}
+
+/** 连接点工具画的自定义连接点标记：文档坐标直接来自场景（`scene.custom_ports`）。
+ *  `data-port` 是它在所属图形里的序号（拖动 / Alt 删除都靠它识别）。 */
+function PortMarkers({ dots, zoom }: { dots: CustomPortDot[]; zoom: number }) {
+  const radius = PORT_MARK_RADIUS / zoom;
+  return (
+    <g data-canvas="ports" aria-hidden="true">
+      {dots.map((dot) => (
+        <g
+          key={`${dot.element}:${dot.index}`}
+          data-port={dot.index}
+          data-port-element={dot.element}
+          className="cursor-crosshair"
+        >
+          <circle
+            cx={dot.x}
+            cy={dot.y}
+            r={radius}
+            className="fill-background stroke-primary"
+            strokeWidth={1.5 / zoom}
+          />
+          <circle cx={dot.x} cy={dot.y} r={9 / zoom} fill="transparent" />
+        </g>
       ))}
     </g>
   );
@@ -1298,6 +1333,13 @@ const elementIdAt = (target: EventTarget | null) =>
     ? (target.closest("[data-element-id]")?.getAttribute("data-element-id") ?? null)
     : null;
 
+/** 指针目标是不是某个自定义连接点的标记：是的话返回它在图形里的序号。 */
+const dataPortIndex = (target: EventTarget | null) => {
+  if (!(target instanceof Element)) return null;
+  const raw = dataAttr(target, "data-port");
+  return raw === null ? null : Number(raw);
+};
+
 /** 目标（或其祖先）上某个 data-* 标记的值；没有返回 null。 */
 const dataAttr = (target: Element, name: string) =>
   target.closest(`[${name}]`)?.getAttribute(name) ?? null;
@@ -1351,6 +1393,8 @@ export interface CanvasStageProps {
   session: EditorSession;
   tool: Tool;
   onToolChange: (tool: Tool) => void;
+  /** 连接线工具接下来画的是不是自由曲线（「开始」选项卡的「自由曲线」开关）。 */
+  freehandConnector: boolean;
   /** 从符号库拖了一个符号、在视口里松开：给出拖动载荷与松开处的页面坐标。不走手势协议，是一次性的插入。 */
   onSymbolDrop?: (payload: SymbolDragPayload, point: Point) => void;
   /** 「形状」工具当前画的东西；`line` 是线条工具（两头没有箭头的直线）。 */
@@ -1382,6 +1426,7 @@ export function CanvasStage({
   session,
   tool,
   onToolChange,
+  freehandConnector,
   onSymbolDrop,
   drawTool,
   connectorKind,
@@ -1744,6 +1789,8 @@ export function CanvasStage({
     start,
     ...(connectorKind !== "orthogonal" ? { connector: connectorKind } : {}),
     ...(!avoidObstacles ? { avoid: false } : {}),
+    // 「自由曲线」开关开着：这一笔画的是自由曲线（引擎采样指针轨迹）
+    ...(freehandConnector ? { freehand: true } : {}),
   });
   /** 线条工具的手势：两头没有箭头的直线，不钉到图形上。 */
   const lineGesture = (point: Point): GestureKind => ({
@@ -2089,6 +2136,31 @@ export function CanvasStage({
       drag.current = { kind: "drawing", tool: "text", press: point, ...sample };
       return;
     }
+    // 连接点工具：压在标记上拖动（Alt 是删除）；压在图形上就在按下处加一个连接点；
+    // 文本框 / 连接线 / 空白处不动——工具是「开着用」的，点空白不退出（Esc 退出）
+    if (tool === "ports") {
+      const id = elementIdAt(target);
+      const decision = portPressDecision(
+        {
+          portElement: dataAttr(target, "data-port-element"),
+          portIndex: dataPortIndex(target),
+          elementId: id,
+          itemKind: id ? scene?.items.find((item) => item.id === id)?.kind : undefined,
+        },
+        event.altKey,
+      );
+      if (decision?.kind === "remove") {
+        void session.editPorts(
+          { kind: "remove", id: decision.element, index: decision.index },
+          zoom,
+        );
+      } else if (decision?.kind === "add") {
+        void session.editPorts({ kind: "add", id: decision.element, point }, zoom);
+      } else if (decision?.kind === "drag") {
+        pending({ kind: "port", element: decision.element, index: decision.index });
+      }
+      return;
+    }
 
     // 选中元素的胶点：从这里拉连接线
     const glue = dataAttr(target, "data-glue");
@@ -2120,10 +2192,13 @@ export function CanvasStage({
       const selected = scene.selection?.ids.includes(elementId) ?? false;
       if (selected) {
         pressInSelection.current = { id: elementId, x: sample.clientX, y: sample.clientY };
-        // 已选中的连接线：按在线身上，拖起来就在这里加一个拐点
+        // 已选中的连接线：按在线身上——自由曲线拖动整条线（两端留在端口上，挪的是采样点），
+        // 其余线型在这里加一个拐点
         const kind: GestureKind =
           elementId === selectedConnector?.id
-            ? { kind: "bend", connector: elementId, index: null }
+            ? selectedConnector.connector_kind === "freehand"
+              ? { kind: "move" }
+              : { kind: "bend", connector: elementId, index: null }
             : { kind: "move" };
         // 按住 Ctrl / Cmd 在元素上拖 = 拖出副本（只对移动手势有意义）
         pending(
@@ -2219,7 +2294,9 @@ export function CanvasStage({
     const mods = modsOf(sampleOf(event));
     lastPointer.current = { x: point.x, y: point.y, mods };
     void finish(point, mods).then(() => {
-      if (tool !== "select" && !repeatTool) onToolChange("select");
+      if (tool !== "select" && tool !== "ports" && !repeatTool) onToolChange("select");
+      // 连接点工具用完不退（还要继续加 / 删）；其余工具画一下就回选择
+      if (tool !== "select" && tool !== "ports") onToolChange("select");
     });
   };
 
@@ -2228,7 +2305,9 @@ export function CanvasStage({
   const releaseClick = (pending: PendingDrag, event: ReactPointerEvent<HTMLDivElement>) => {
     const press = pressInSelection.current;
     pressInSelection.current = null;
-    if (tool !== "select" && !repeatTool) onToolChange("select");
+    if (tool !== "select" && tool !== "ports" && !repeatTool) onToolChange("select");
+    // 连接点工具用完不退（还要继续加 / 删）；其余工具点一下就回选择
+    if (tool !== "select" && tool !== "ports") onToolChange("select");
     if (pending.gesture.kind !== "move" && pending.gesture.kind !== "marquee") return;
     if (press === null) return;
     const point = toDoc(event);
@@ -2457,7 +2536,7 @@ export function CanvasStage({
       ? "cursor-grab"
       : formatBrush !== null
         ? "cursor-copy"
-        : tool === "connector" || tool === "draw"
+        : tool === "connector" || tool === "draw" || tool === "ports"
           ? "cursor-crosshair"
           : tool === "text"
             ? "cursor-text"
@@ -2621,9 +2700,11 @@ export function CanvasStage({
                     />
                   ))}
                 </g>
-                {view.actionButton && scene && hoveredItem?.kind === "shape" && !editing && (
-                  <QuickAdd item={hoveredItem} zoom={zoom} />
-                )}
+                {view.actionButton &&
+                  tool !== "ports" &&
+                  scene &&
+                  hoveredItem?.kind === "shape" &&
+                  !editing && <QuickAdd item={hoveredItem} zoom={zoom} />}
                 {scene && (
                   <PageGuides
                     scene={scene}
@@ -2634,7 +2715,9 @@ export function CanvasStage({
                   />
                 )}
                 {scene && <SelectionOverlay scene={scene} zoom={zoom} />}
-                {scene && (
+                {scene && tool === "ports" && <PortMarkers dots={scene.custom_ports} zoom={zoom} />}
+                {/* 连接点工具只管连接点：选中图形的胶点与悬浮「+」都收起来，免得点错 */}
+                {scene && tool !== "ports" && (
                   <GlueMarkers
                     points={scene.glue_points}
                     zoom={zoom}
@@ -2642,6 +2725,7 @@ export function CanvasStage({
                   />
                 )}
                 {view.quickLink &&
+                  tool !== "ports" &&
                   hoverGlue?.id === hovered &&
                   hovered !== focusId &&
                   hoverGlue.points.length > 0 && (
@@ -2661,6 +2745,14 @@ export function CanvasStage({
                 {scene && <Overlays scene={scene} zoom={zoom} guides={view.guides} />}
                 {rubber && <DrawPreview band={rubber} zoom={zoom} />}
               </svg>
+              {tool === "ports" && (
+                <p
+                  data-canvas="ports-hint"
+                  className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-md border border-border bg-background px-2 py-1 text-xs text-tertiary shadow-md"
+                >
+                  {t("ports.hint")}
+                </p>
+              )}
               {editedItem && (
                 <TextEditor
                   key={editedItem.id}

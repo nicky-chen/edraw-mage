@@ -1,21 +1,26 @@
-//! 连接点：固定端口、周界投影、端点解析。
+//! 连接点：固定端口表、周界投影、端点解析。
 //!
 //! 端点（[`Endpoint`]）钉在元素上时，坐标要随元素几何实时解析：
-//! - `PortRef::Index`：第 n 个固定端口——内置形状是四边中点（顺时针，0=上）；符号包里声明了
-//!   连接点的符号是第 n 个声明点（端口数取声明数）；
+//! - `PortRef::Index`：固定端口表（[`PortTable`]）里的第 n 个。表只有一个来源：几何来源自带的
+//!   端口在前——内置形状是四边中点（顺时针，0=上），符号包里声明了连接点的符号是第 n 个声明点；
+//!   元素自己的自定义连接点（连接点工具加的）排在它们后面；
 //! - `PortRef::Ratio`：元素局部坐标 0–1 的比例点（随旋转；元素镜像时挪到镜像过去的那一侧）；
 //! - `PortRef::Auto`：朝另一端方向在周界上的投影（跟手，参考 mxPerimeter）。
+//!
+//! 胶点（[`glue_points`]）、端点解析、出线方向、按方向找端口（[`port_facing`]）都从同一张表取。
 //!
 //! 全部在元素局部坐标算好再转回文档坐标，旋转自然正确。镜像经 [`Geometry::flipped`] 的视图
 //! 一并算进去：轮廓翻到哪一侧，胶点与周界投影就跟到哪一侧——不对称的符号翻转后，
 //! 朝右的连接线落在翻转之后图形的右边，而不是镜像之前的那一边。
 
-use crate::engine::geom::{element_center, rotate_vector, to_document, Point};
-use crate::engine::model::{Element, ElementBase, Endpoint, Page, PortRef, ShapeKind};
+use crate::engine::geom::{element_center, rotate_vector, to_document, to_local, Point};
+use crate::engine::model::{
+    CustomPort, Element, ElementBase, Endpoint, Page, PortRef, ShapeElement, ShapeKind,
+};
 use crate::engine::shapes::{Flipped, Geometry};
 
 /// 内置形状（以及没声明连接点的符号）的固定端口数：四边中点。符号包里声明了连接点的符号
-/// 取声明数，见 [`port_count`]。
+/// 取声明数，自定义连接点再排在后面，见 [`port_count`]。
 pub const DEFAULT_PORT_COUNT: u32 = 4;
 
 /// 四个固定端口的方向：0=上，1=右，2=下，3=左（顺时针）。
@@ -26,28 +31,105 @@ const PORT_DIRECTIONS: [Point; 4] = [
     Point::new(-1.0, 0.0),
 ];
 
-/// 固定端口数（[`PortRef::Index`] 的合法下标个数）：符号包里声明了连接点的符号取声明数，
-/// 其余形状是四边中点（[`DEFAULT_PORT_COUNT`]）。
-pub fn port_count(geometry: &Geometry) -> usize {
-    match geometry {
-        Geometry::Stencil(_, ports) if !ports.is_empty() => ports.len(),
-        _ => DEFAULT_PORT_COUNT as usize,
+/// 判为重合的距离。
+const EPS: f64 = 1e-6;
+/// 自定义连接点离元素框的边不到这么远（pt）就算点在边上：存到边上，出线按边上的端口算。
+const EDGE_SNAP: f64 = 1.0;
+
+/// 元素的固定端口表：`PortRef::Index { index }` 按它数。几何来源自带的端口在内置形状上是
+/// 四边中点、在符号包符号上是声明点；元素上的自定义连接点排在它们后面。胶点、端点解析、
+/// 出线方向、按方向找端口都从这张表取——连接点只有这一个来源。
+///
+/// 由 `ShapeKind` / `Geometry` 转来的表不带自定义连接点（文本框这类没有自定义连接点的元素、
+/// 只认几何来源的调用）；图形一律用 [`PortTable::of`]，自定义连接点才不会漏。
+#[derive(Debug, Clone)]
+pub struct PortTable {
+    geometry: Geometry,
+    custom: Vec<CustomPort>,
+}
+
+impl From<ShapeKind> for PortTable {
+    fn from(kind: ShapeKind) -> Self {
+        Self::of_geometry(Geometry::Builtin(kind))
     }
 }
 
-/// 第 index 个固定端口（元素局部坐标，模型坐标——没算镜像）。超界返回 `None`。
-/// 符号包里声明了连接点的符号：第 index 个声明点（带周界投影标记的落在轮廓上）。
-/// 矩形类的四种基本形状是四边中点；其他形状是从中心朝四个方向打到轮廓上的点，
-/// 这样胶点始终落在图形的边上（三角形的上胶点在尖角、箭头的在箭杆边上）。
-/// 同一个符号的四个胶点互不重合：框的中心恰好在轮廓上（直角三角形、蝴蝶结）或在图形外
-/// （V 形、折线箭头）时，从图形内部的重心沿同方向再打一次，实在没有轮廓可落就落在视觉框的边上。
+impl From<Geometry> for PortTable {
+    /// 不带自定义连接点的表；元素上的端口走 [`PortTable::of`]。
+    fn from(geometry: Geometry) -> Self {
+        Self::of_geometry(geometry)
+    }
+}
+
+impl From<&Geometry> for PortTable {
+    fn from(geometry: &Geometry) -> Self {
+        Self::of_geometry(geometry.clone())
+    }
+}
+
+impl PortTable {
+    /// 元素的端口表：它引用的几何来源（内置形状，或装载着的符号包符号连同声明点）加上它的自定义连接点。
+    pub fn of(shape: &ShapeElement) -> Self {
+        Self {
+            geometry: Geometry::of(shape),
+            custom: shape.ports.clone(),
+        }
+    }
+
+    fn of_geometry(geometry: Geometry) -> Self {
+        Self {
+            geometry,
+            custom: Vec::new(),
+        }
+    }
+
+    /// 几何来源自带的端口数（不含自定义连接点）：符号包里声明了连接点的符号取声明数，
+    /// 其余形状是四边中点（[`DEFAULT_PORT_COUNT`]）。自定义连接点的下标从它后面数起。
+    pub fn base_count(&self) -> usize {
+        match &self.geometry {
+            Geometry::Stencil(_, ports) if !ports.is_empty() => ports.len(),
+            _ => DEFAULT_PORT_COUNT as usize,
+        }
+    }
+
+    /// 元素上的自定义连接点（第 i 个就是表里的第 `base_count() + i` 个）。
+    pub fn custom(&self) -> &[CustomPort] {
+        &self.custom
+    }
+}
+
+/// 固定端口表里一共有多少端口（[`PortRef::Index`] 的合法下标个数）：几何来源自带的加上
+/// 元素的自定义连接点。
+pub fn port_count(table: impl Into<PortTable>) -> usize {
+    let table = table.into();
+    table.base_count() + table.custom().len()
+}
+
+/// 固定端口表里的第 index 个（元素局部坐标，模型坐标——没算镜像）。超界返回 `None`。
+/// 几何来源自带的端口：符号包里声明了连接点的符号是第 index 个声明点（带周界投影标记的
+/// 落在轮廓上）；矩形类的四种基本形状是四边中点；其他形状是从中心朝四个方向打到轮廓上的点，
+/// 这样胶点始终落在图形的边上（三角形的上胶点在尖角、箭头的在箭杆边上）。同一个符号的四个
+/// 胶点互不重合：框的中心恰好在轮廓上（直角三角形、蝴蝶结）或在图形外（V 形、折线箭头）时，
+/// 从图形内部的重心沿同方向再打一次，实在没有轮廓可落就落在视觉框的边上。
+/// 自定义连接点排在它们后面：比例坐标乘元素宽高。
 pub fn fixed_port(
-    geometry: impl Into<crate::engine::shapes::Geometry>,
+    table: impl Into<PortTable>,
     width: f64,
     height: f64,
     index: u32,
 ) -> Option<Point> {
-    let geometry = geometry.into();
+    let table = table.into();
+    if let Some(at) = (index as usize).checked_sub(table.base_count()) {
+        return table
+            .custom()
+            .get(at)
+            .map(|port| Point::new(port.x * width, port.y * height));
+    }
+    builtin_port(&table.geometry, width, height, index)
+}
+
+/// 几何来源自带的第 index 个端口（元素局部坐标，模型坐标）。
+fn builtin_port(geometry: &Geometry, width: f64, height: f64, index: u32) -> Option<Point> {
     if !geometry.declared_ports().is_empty() {
         return geometry
             .declared_port_points(width, height)
@@ -68,7 +150,7 @@ pub fn fixed_port(
             _ => Point::new(0.0, height / 2.0),
         }),
         _ => Some(crate::engine::shapes::outline_hit(
-            geometry,
+            geometry.clone(),
             width,
             height,
             Point::new(width / 2.0, height / 2.0),
@@ -77,31 +159,87 @@ pub fn fixed_port(
     }
 }
 
-/// 按翻转之后的图形取固定端口（元素局部坐标，也就是图形实际画出来的位置）。
-fn port_of(view: &Flipped, width: f64, height: f64, index: u32) -> Option<Point> {
-    fixed_port(view.geometry().clone(), width, height, index)
-        .map(|point| view.map(width, height, point))
+/// 按翻转之后的图形取固定端口表里的第 index 个（元素局部坐标，也就是图形实际画出来的位置）。
+fn port_of(
+    view: &Flipped,
+    custom: &[CustomPort],
+    width: f64,
+    height: f64,
+    index: u32,
+) -> Option<Point> {
+    // 自定义连接点同比例点：按镜像之前的元素框记，图形翻过去，点跟着挪到镜像过去的那一侧
+    let model = match (index as usize).checked_sub(base_count(view.geometry())) {
+        Some(at) => custom
+            .get(at)
+            .map(|port| Point::new(port.x * width, port.y * height))?,
+        None => builtin_port(view.geometry(), width, height, index)?,
+    };
+    Some(view.map(width, height, model))
+}
+
+/// 几何来源自带的端口数。
+fn base_count(geometry: &Geometry) -> usize {
+    PortTable::of_geometry(geometry.clone()).base_count()
 }
 
 /// 元素的全部固定端口（文档坐标，随旋转与镜像；第 i 个就是 `PortRef::Index { index: i }`）。
-/// 内置形状顺序固定为上、右、下、左；声明了连接点的符号包符号按声明顺序。拖连接线时前端画胶点标记用。
-pub fn glue_points(
-    base: &ElementBase,
-    geometry: impl Into<crate::engine::shapes::Geometry>,
-) -> Vec<Point> {
-    let view = geometry.into().flipped(base.flip_h, base.flip_v);
-    (0..port_count(view.geometry()) as u32)
-        .filter_map(|index| port_of(&view, base.width, base.height, index))
+/// 内置形状顺序固定为上、右、下、左；声明了连接点的符号包符号按声明顺序；元素的自定义连接点
+/// 排在它们后面。拖连接线时前端画胶点标记用。
+pub fn glue_points(base: &ElementBase, table: impl Into<PortTable>) -> Vec<Point> {
+    let table = table.into();
+    let view = table.geometry.clone().flipped(base.flip_h, base.flip_v);
+    (0..port_count(table.clone()) as u32)
+        .filter_map(|index| port_of(&view, table.custom(), base.width, base.height, index))
         .map(|local| to_document(base, local))
         .collect()
 }
 
-/// 固定端口里朝 `direction`（文档坐标的方向向量）最对得上的那一个：端口相对元素中心的方向与它
+/// 元素上自定义连接点的文档坐标（第 i 个就是表里的第 `base_count() + i` 个）：连接点工具画标记用。
+pub fn custom_port_points(base: &ElementBase, ports: &[CustomPort]) -> Vec<Point> {
+    let view = flip_view(base);
+    ports
+        .iter()
+        .map(|port| {
+            to_document(
+                base,
+                view.map(
+                    base.width,
+                    base.height,
+                    Point::new(port.x * base.width, port.y * base.height),
+                ),
+            )
+        })
+        .collect()
+}
+
+/// 页面坐标 → 元素单位框的比例坐标（自定义连接点的存法）：抵消旋转，比例按镜像之前的元素框记
+/// （图形翻过去，点跟着挪到镜像过去的那一侧）。夹在 0–1 之内；离元素框的边不到 1pt 就贴到边上
+/// （连接点多半点在边上：贴上去，出线才按边上的端口算）。
+pub fn ratio_of(base: &ElementBase, point: Point) -> Point {
+    let model = flip_view(base).map(base.width, base.height, to_local(base, point));
+    let axis = |value: f64, size: f64| {
+        if value <= EDGE_SNAP {
+            0.0
+        } else if size.is_nan() || size <= 0.0 || size - value <= EDGE_SNAP {
+            1.0
+        } else {
+            (value / size).clamp(0.0, 1.0)
+        }
+    };
+    Point::new(axis(model.x, base.width), axis(model.y, base.height))
+}
+
+/// 只带翻转标记的视图：`map` 把显示坐标换回模型坐标（镜像之前的位置）。
+fn flip_view(base: &ElementBase) -> Flipped {
+    Geometry::Builtin(ShapeKind::Rectangle).flipped(base.flip_h, base.flip_v)
+}
+
+/// 固定端口表里朝 `direction`（文档坐标的方向向量）最对得上的那一个：端口相对元素中心的方向与它
 /// 夹角最小。声明了连接点的符号未必按「上右下左」排，镜像过的元素第 i 个端口也未必还在第 i 边，
 /// 快速添加这类「按方向找端口」的地方用它。元素没有朝外的端口（或方向为零）返回 `None`。
 pub fn port_facing(
     base: &ElementBase,
-    geometry: impl Into<crate::engine::shapes::Geometry>,
+    table: impl Into<PortTable>,
     direction: Point,
 ) -> Option<u32> {
     let length = direction.length();
@@ -110,9 +248,8 @@ pub fn port_facing(
     }
     let toward = direction.scale(1.0 / length);
     let center = element_center(base);
-    let geometry = geometry.into();
     let mut best: Option<(f64, u32)> = None;
-    for (index, glue) in glue_points(base, geometry.clone()).into_iter().enumerate() {
+    for (index, glue) in glue_points(base, table).into_iter().enumerate() {
         let outward = glue.sub(center);
         let reach = outward.length();
         if reach <= f64::EPSILON {
@@ -130,7 +267,7 @@ pub fn port_facing(
 /// 圆角矩形落在圆弧上（不按直角矩形算，朝四角方向的连接线不会悬在圆角外面）。
 pub fn perimeter_point(
     base: &ElementBase,
-    geometry: impl Into<crate::engine::shapes::Geometry>,
+    geometry: impl Into<Geometry>,
     direction: Point,
 ) -> Point {
     let view = geometry.into().flipped(base.flip_h, base.flip_v);
@@ -270,30 +407,26 @@ fn ray_diamond(dir: Point, half_w: f64, half_h: f64) -> Point {
     Point::new(dir.x / denom, dir.y / denom)
 }
 
-/// 解析端点当前的文档坐标。
-/// - `toward`：另一端的位置，`Auto` 端口朝它投影；
-/// - 元素（或声明的端口）找不到时返回 `None`，由布线层沿用上次位置。
-pub fn resolve_endpoint(elements: &[Element], endpoint: &Endpoint, toward: Point) -> Option<Point> {
-    let Endpoint::Port { element_id, port } = endpoint else {
-        return match endpoint {
-            Endpoint::Free { point } => Some(*point),
-            _ => unreachable!("上面已匹配"),
-        };
-    };
-    let element = elements
-        .iter()
-        .find(|element| element.base().id == *element_id)?;
+/// 元素的端口表：图形带着它的自定义连接点；文本框、连接线按矩形算（没有自定义连接点）。
+fn table_of(element: &Element) -> PortTable {
+    match element {
+        Element::Shape(shape) => PortTable::of(shape),
+        _ => PortTable::from(ShapeKind::Rectangle),
+    }
+}
+
+/// 钉在元素上的端点当前的文档坐标；下标超界返回 `None`。`toward` 是路线上的下一点，
+/// `Auto` 端口朝它投影。
+fn port_position(element: &Element, port: &PortRef, toward: Point) -> Option<Point> {
     let base = element.base();
-    let shape = match element {
-        Element::Shape(shape) => Geometry::of(shape),
-        _ => Geometry::Builtin(ShapeKind::Rectangle),
-    };
-    let view = shape.flipped(base.flip_h, base.flip_v);
+    let table = table_of(element);
+    let view = table.geometry.clone().flipped(base.flip_h, base.flip_v);
     Some(match port {
-        PortRef::Auto => perimeter_point(base, view.geometry().clone(), toward),
-        PortRef::Index { index } => {
-            to_document(base, port_of(&view, base.width, base.height, *index)?)
-        }
+        PortRef::Auto => perimeter_point(base, table.geometry.clone(), toward),
+        PortRef::Index { index } => to_document(
+            base,
+            port_of(&view, table.custom(), base.width, base.height, *index)?,
+        ),
         // 比例点是按镜像之前的元素框记的：图形翻过去，点跟着挪到镜像过去的那一侧
         PortRef::Ratio { point } => to_document(
             base,
@@ -306,8 +439,28 @@ pub fn resolve_endpoint(elements: &[Element], endpoint: &Endpoint, toward: Point
     })
 }
 
+/// 解析端点当前的文档坐标。
+/// - `toward`：路线上的下一点（另一端或相邻的拐点），`Auto` 端口朝它投影；
+/// - 元素（或表里的这个端口）找不到时返回 `None`，由布线层沿用上次位置。
+pub fn resolve_endpoint(elements: &[Element], endpoint: &Endpoint, toward: Point) -> Option<Point> {
+    let Endpoint::Port { element_id, port } = endpoint else {
+        return match endpoint {
+            Endpoint::Free { point } => Some(*point),
+            _ => unreachable!("上面已匹配"),
+        };
+    };
+    let element = elements
+        .iter()
+        .find(|element| element.base().id == *element_id)?;
+    port_position(element, port, toward)
+}
+
 /// 解析端点离开元素的方向（单位向量），布线用它决定出线方向。
-/// 固定端口与比例点用法线方向（朝外）；`Auto` 用投影射线方向。找不到元素返回 `None`。
+/// - 几何来源自带的固定端口用法线方向（朝外）；`Auto` 用投影射线方向；
+/// - 自定义连接点与比例点是图形里的点，没有法线：朝路线上的下一点出线（见
+///   [`point_exit_direction`]）。
+///
+/// 找不到元素返回 `None`。
 pub fn endpoint_direction(
     elements: &[Element],
     endpoint: &Endpoint,
@@ -320,33 +473,52 @@ pub fn endpoint_direction(
         .iter()
         .find(|element| element.base().id == *element_id)?;
     let base = element.base();
-    let center = element_center(base);
-    let shape = match element {
-        Element::Shape(shape) => Geometry::of(shape),
-        _ => Geometry::Builtin(ShapeKind::Rectangle),
-    };
-    let view = shape.flipped(base.flip_h, base.flip_v);
-    let hit = match port {
-        PortRef::Auto => perimeter_point(base, view.geometry().clone(), toward),
-        PortRef::Index { index } => {
-            to_document(base, port_of(&view, base.width, base.height, *index)?)
+    let hit = port_position(element, port, toward)?;
+    match port {
+        PortRef::Ratio { .. } => Some(point_exit_direction(base, hit, toward)),
+        PortRef::Index { index } if (*index as usize) >= table_of(element).base_count() => {
+            Some(point_exit_direction(base, hit, toward))
         }
-        // 比例点是按镜像之前的元素框记的：图形翻过去，点跟着挪到镜像过去的那一侧
-        PortRef::Ratio { point } => to_document(
-            base,
-            view.map(
-                base.width,
-                base.height,
-                Point::new(point.x * base.width, point.y * base.height),
-            ),
-        ),
-    };
-    let direction = hit.sub(center);
+        _ => Some(outward(element_center(base), hit)),
+    }
+}
+
+/// 图形里的点（自定义连接点、比例点）的出线方向：朝路线上的下一点 `toward`——线从这一点直接
+/// 走向它要去的地方。点落在元素框的边上、下一点却在框后面时（照直走会穿进自己的图形）改用
+/// 朝外的法线方向（同固定端口）；`toward` 与端口重合时也一样。
+fn point_exit_direction(base: &ElementBase, port: Point, toward: Point) -> Point {
+    let to_next = toward.sub(port);
+    let local = to_local(base, port);
+    let on_edge = |value: f64, size: f64| value.abs() <= EPS || (value - size).abs() <= EPS;
+    if on_edge(local.x, base.width) || on_edge(local.y, base.height) {
+        let next_local = to_local(base, toward);
+        let span = next_local.sub(local);
+        let length = span.length();
+        if length <= f64::EPSILON {
+            return outward(element_center(base), port);
+        }
+        // 照直走一小步：落回了框里，说明下一点在这条边的背后
+        let step = local.add(span.scale(1e-3 / length));
+        if step.x > 0.0 && step.x < base.width && step.y > 0.0 && step.y < base.height {
+            return outward(element_center(base), port);
+        }
+    }
+    let length = to_next.length();
+    if length <= f64::EPSILON {
+        return outward(element_center(base), port);
+    }
+    to_next.scale(1.0 / length)
+}
+
+/// 朝外的法线方向（元素中心 → 端口）；点恰好在中心上时朝上。
+fn outward(center: Point, point: Point) -> Point {
+    let direction = point.sub(center);
     let length = direction.length();
     if length <= f64::EPSILON {
-        return Some(Point::new(0.0, -1.0));
+        Point::new(0.0, -1.0)
+    } else {
+        direction.scale(1.0 / length)
     }
-    Some(direction.scale(1.0 / length))
 }
 
 /// 页面辅助：按 id 找元素（命令层与测试用）。
@@ -387,6 +559,7 @@ mod tests {
             style: Default::default(),
             text: None,
             stencil: None,
+            ports: Vec::new(),
         })
     }
 
@@ -1030,12 +1203,11 @@ mod tests {
             160.0,
             148.0,
         );
-        // 出线方向跟着变：离开图形中心朝右下
-        assert_point(
-            endpoint_direction(&elements, &ratio(0.25, 0.5), Point::new(0.0, 0.0)).unwrap(),
-            1.0,
-            0.0,
-        );
+        // 出线方向朝路线上的下一点（与自定义连接点同一条规则）：点在 (190,130)，朝 (0,0) 去
+        let toward = Point::new(0.0, 0.0);
+        let direction = endpoint_direction(&elements, &ratio(0.25, 0.5), toward).unwrap();
+        let reach = toward.sub(Point::new(190.0, 130.0)).length();
+        assert_point(direction, -190.0 / reach, -130.0 / reach);
         // 没翻转时不变：仍在镜像之前的元素框上
         let plain = vec![shape_element(
             "r",
@@ -1090,8 +1262,8 @@ mod tests {
         let geometry = declared_box();
         // 端口数取声明数：第五个声明点也是合法下标
         assert_eq!(port_count(&geometry), 5);
-        assert_eq!(port_count(&bow_tie()), 4, "没声明连接点的符号仍是四边中点");
-        assert_eq!(port_count(&Geometry::from(ShapeKind::Rectangle)), 4);
+        assert_eq!(port_count(bow_tie()), 4, "没声明连接点的符号仍是四边中点");
+        assert_eq!(port_count(Geometry::from(ShapeKind::Rectangle)), 4);
 
         let base = element_base(100.0, 100.0, 200.0, 100.0, 0.0);
         let points = glue_points(&base, geometry.clone());
@@ -1149,6 +1321,276 @@ mod tests {
         assert_eq!(
             port_facing(&base, declared_box(), Point::new(1.0, 1.0)),
             Some(2)
+        );
+    }
+
+    // ---- 自定义连接点 ----
+
+    /// 带两个自定义连接点的矩形：元素框 (100,100) 200×100，自定义点 (0.25, 0) 与 (1, 0.3)。
+    fn shape_with_custom_ports(rotation: f64, flip_h: bool, flip_v: bool) -> Element {
+        let mut element = shape_element(
+            "r",
+            100.0,
+            100.0,
+            200.0,
+            100.0,
+            rotation,
+            ShapeKind::Rectangle,
+        );
+        if let Element::Shape(shape) = &mut element {
+            shape.base.flip_h = flip_h;
+            shape.base.flip_v = flip_v;
+            shape.ports = vec![
+                CustomPort {
+                    x: 0.25,
+                    y: 0.0,
+                    name: None,
+                },
+                CustomPort {
+                    x: 1.0,
+                    y: 0.3,
+                    name: Some("出".to_string()),
+                },
+            ];
+        }
+        element
+    }
+
+    fn index_port(element: &str, index: u32) -> Endpoint {
+        Endpoint::Port {
+            element_id: element.to_string(),
+            port: PortRef::Index { index },
+        }
+    }
+
+    /// 单位方向：`from` → `to`。
+    fn heading(from: Point, to: Point) -> Point {
+        let span = to.sub(from);
+        span.scale(1.0 / span.length())
+    }
+
+    #[test]
+    fn custom_ports_follow_the_geometry_ports_in_the_table() {
+        let element = shape_with_custom_ports(0.0, false, false);
+        let Element::Shape(shape) = &element else {
+            panic!("应是图形")
+        };
+        let table = PortTable::of(shape);
+        assert_eq!(table.base_count(), 4, "矩形没有声明点：四边中点");
+        assert_eq!(table.custom().len(), 2);
+        assert_eq!(port_count(PortTable::of(shape)), 6);
+        // 自定义连接点是表里的第 4、5 个（局部坐标）；第 6 个不存在
+        assert_point(
+            fixed_port(PortTable::of(shape), 200.0, 100.0, 4).expect("第 4 个"),
+            50.0,
+            0.0,
+        );
+        assert_point(
+            fixed_port(PortTable::of(shape), 200.0, 100.0, 5).expect("第 5 个"),
+            200.0,
+            30.0,
+        );
+        assert!(fixed_port(PortTable::of(shape), 200.0, 100.0, 6).is_none());
+        // 不带自定义连接点的表照旧是四个
+        assert_eq!(port_count(ShapeKind::Rectangle), 4);
+        let glue = glue_points(&shape.base, PortTable::of(shape));
+        assert_eq!(glue.len(), 6);
+        assert_point(glue[4], 150.0, 100.0);
+        assert_point(glue[5], 300.0, 130.0);
+        // 端点按同一个下标解析到同一个位置
+        let elements = vec![element];
+        assert_point(
+            resolve_endpoint(&elements, &index_port("r", 5), Point::ZERO).expect("解析"),
+            300.0,
+            130.0,
+        );
+    }
+
+    #[test]
+    fn custom_ports_mirror_and_rotate_with_the_shape() {
+        // 水平翻转：比例点是按镜像之前的框记的，(0.25, 0) 挪到 0.75 处 → (250,100)；
+        // (1, 0.3) 挪到左边 → (100,130)
+        let element = shape_with_custom_ports(0.0, true, false);
+        let Element::Shape(shape) = &element else {
+            panic!("应是图形")
+        };
+        let glue = glue_points(&shape.base, PortTable::of(shape));
+        assert_point(glue[4], 250.0, 100.0);
+        assert_point(glue[5], 100.0, 130.0);
+        // 镜像之上再顺时针转 90°（绕中心 (200,150)）：(250,100) → (250,200)，(100,130) → (220,50)
+        let element = shape_with_custom_ports(90.0, true, false);
+        let Element::Shape(shape) = &element else {
+            panic!("应是图形")
+        };
+        let glue = glue_points(&shape.base, PortTable::of(shape));
+        assert_point(glue[4], 250.0, 200.0);
+        assert_point(glue[5], 220.0, 50.0);
+        // 画标记用的文档坐标、胶点、端点解析是同一个位置
+        let dots = custom_port_points(&shape.base, &shape.ports);
+        let elements = vec![element];
+        for (index, dot) in dots.into_iter().enumerate() {
+            let resolved =
+                resolve_endpoint(&elements, &index_port("r", index as u32 + 4), Point::ZERO)
+                    .expect("解析");
+            assert_point(resolved, dot.x, dot.y);
+            assert_point(glue[index + 4], dot.x, dot.y);
+        }
+    }
+
+    #[test]
+    fn ratio_of_is_the_inverse_of_custom_port_points() {
+        // 页面坐标 → 比例坐标：旋转、镜像都抵消掉，存回去的仍是原来的比例
+        for (rotation, flip_h, flip_v) in
+            [(0.0, false, false), (30.0, true, false), (90.0, true, true)]
+        {
+            let element = shape_with_custom_ports(rotation, flip_h, flip_v);
+            let Element::Shape(shape) = &element else {
+                panic!("应是图形")
+            };
+            for (index, at) in custom_port_points(&shape.base, &shape.ports)
+                .into_iter()
+                .enumerate()
+            {
+                let ratio = ratio_of(&shape.base, at);
+                assert!(
+                    (ratio.x - shape.ports[index].x).abs() < 1e-9
+                        && (ratio.y - shape.ports[index].y).abs() < 1e-9,
+                    "{rotation}° {flip_h}/{flip_v}：{at:?} → {ratio:?}，应是 {:?}",
+                    shape.ports[index]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ratio_of_snaps_to_the_edges_and_stays_inside_the_box() {
+        let base = element_base(100.0, 100.0, 200.0, 100.0, 0.0);
+        let ratio = ratio_of(&base, Point::new(140.0, 100.6));
+        assert_eq!((ratio.x, ratio.y), (0.2, 0.0), "离上边不到 1pt：贴到边上");
+        let ratio = ratio_of(&base, Point::new(299.5, 150.0));
+        assert_eq!((ratio.x, ratio.y), (1.0, 0.5), "离右边不到 1pt：贴到边上");
+        // 框外的点夹回框里
+        let ratio = ratio_of(&base, Point::new(900.0, -50.0));
+        assert_eq!((ratio.x, ratio.y), (1.0, 0.0));
+        let ratio = ratio_of(&base, Point::new(50.0, 300.0));
+        assert_eq!((ratio.x, ratio.y), (0.0, 1.0));
+        // 框里的点按比例记
+        let ratio = ratio_of(&base, Point::new(190.0, 180.0));
+        assert!((ratio.x - 0.45).abs() < 1e-9 && (ratio.y - 0.8).abs() < 1e-9);
+    }
+
+    #[test]
+    fn custom_ports_exit_toward_the_next_route_point() {
+        let elements = vec![shape_with_custom_ports(0.0, false, false)];
+        // 右边上的自定义连接点 (300,130)：下一点在右下方，线就直接朝它去
+        let right = Point::new(300.0, 130.0);
+        let next = Point::new(400.0, 200.0);
+        let exit = endpoint_direction(&elements, &index_port("r", 5), next).expect("出线方向");
+        assert_point(exit, heading(right, next).x, heading(right, next).y);
+        // 下一点在这条边的背后（照直走会穿进自己的图形）：改用朝外的法线（元素中心 → 端口）
+        let out = heading(Point::new(200.0, 150.0), right);
+        let exit = endpoint_direction(&elements, &index_port("r", 5), Point::new(50.0, 130.0))
+            .expect("出线方向");
+        assert_point(exit, out.x, out.y);
+        // 上边上的 (150,100)：朝上去是朝下一点；朝下（框后面）是朝上的法线
+        let top = Point::new(150.0, 100.0);
+        let up = heading(top, Point::new(170.0, 40.0));
+        let exit = endpoint_direction(&elements, &index_port("r", 4), Point::new(170.0, 40.0))
+            .expect("出线方向");
+        assert_point(exit, up.x, up.y);
+        let out = heading(Point::new(200.0, 150.0), top);
+        let exit = endpoint_direction(&elements, &index_port("r", 4), Point::new(160.0, 140.0))
+            .expect("出线方向");
+        assert_point(exit, out.x, out.y);
+    }
+
+    #[test]
+    fn a_port_in_the_middle_of_the_shape_exits_toward_the_next_point() {
+        let mut element = shape_with_custom_ports(0.0, false, false);
+        if let Element::Shape(shape) = &mut element {
+            shape.ports.push(CustomPort {
+                x: 0.5,
+                y: 0.5,
+                name: None,
+            });
+        }
+        let elements = vec![element];
+        // 正中的点 (200,150) 恰好是元素中心：「离开中心」是零向量，出线只能朝下一点
+        let exit = endpoint_direction(&elements, &index_port("r", 6), Point::new(260.0, 150.0))
+            .expect("出线方向");
+        assert_point(exit, 1.0, 0.0);
+        // 下一点与它重合：没有方向可朝，退回朝上
+        let exit = endpoint_direction(&elements, &index_port("r", 6), Point::new(200.0, 150.0))
+            .expect("出线方向");
+        assert_point(exit, 0.0, -1.0);
+    }
+
+    #[test]
+    fn a_ratio_point_and_a_custom_port_at_the_same_place_behave_the_same() {
+        // 删掉自定义连接点时，钉在它上面的端点改成同位置的比例点：位置、出线方向都要一样，
+        // 连接线才不会跳
+        let ratio_port = |x: f64, y: f64| Endpoint::Port {
+            element_id: "r".to_string(),
+            port: PortRef::Ratio {
+                point: Point::new(x, y),
+            },
+        };
+        let nexts = [
+            Point::new(400.0, 200.0),
+            Point::new(50.0, 130.0),
+            Point::new(170.0, 40.0),
+            Point::new(60.0, 400.0),
+        ];
+        for (rotation, flip_h, flip_v) in [(0.0, false, false), (35.0, true, false)] {
+            let elements = vec![shape_with_custom_ports(rotation, flip_h, flip_v)];
+            for (custom, x, y) in [(4u32, 0.25, 0.0), (5, 1.0, 0.3)] {
+                for next in nexts {
+                    let as_custom = resolve_endpoint(&elements, &index_port("r", custom), next);
+                    let as_ratio = resolve_endpoint(&elements, &ratio_port(x, y), next);
+                    assert_point(
+                        as_custom.expect("位置"),
+                        as_ratio.expect("位置").x,
+                        as_ratio.expect("位置").y,
+                    );
+                    let as_custom = endpoint_direction(&elements, &index_port("r", custom), next)
+                        .expect("出线方向");
+                    let as_ratio =
+                        endpoint_direction(&elements, &ratio_port(x, y), next).expect("出线方向");
+                    assert_point(as_custom, as_ratio.x, as_ratio.y);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn port_facing_sees_custom_ports() {
+        let element = shape_with_custom_ports(0.0, false, false);
+        let Element::Shape(shape) = &element else {
+            panic!("应是图形")
+        };
+        // 正右方：右边中点最对得上
+        assert_eq!(
+            port_facing(&shape.base, PortTable::of(shape), Point::new(1.0, 0.0)),
+            Some(1)
+        );
+        // 右上方向：右上的自定义连接点 (300,130) 比上边中点、右边中点都对得准
+        assert_eq!(
+            port_facing(&shape.base, PortTable::of(shape), Point::new(2.0, -1.0)),
+            Some(5)
+        );
+        // 左上：左上的自定义连接点 (150,100)
+        assert_eq!(
+            port_facing(&shape.base, PortTable::of(shape), Point::new(-1.0, -2.0)),
+            Some(4)
+        );
+        // 镜像之后下标不变（还是那两个自定义连接点），位置挪到镜像过去的那一侧
+        let element = shape_with_custom_ports(0.0, true, false);
+        let Element::Shape(shape) = &element else {
+            panic!("应是图形")
+        };
+        assert_eq!(
+            port_facing(&shape.base, PortTable::of(shape), Point::new(1.0, -2.0)),
+            Some(4)
         );
     }
 }

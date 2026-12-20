@@ -259,6 +259,18 @@ export const customIcons = {
       {rect(13, 6.5, 8, 11, `fill-icon-blue-light ${BOX}`)}
     </>
   ),
+  /** 自由曲线：随手画的一条波浪线，两端带连接点。 */
+  freehand: () => (
+    <>
+      <path
+        d="M4.5 16.5c2.4-7 5.6-9.6 7.5-6.5 1.9 3.1 5.1 0.5 7.5-6"
+        className={INK}
+        strokeLinecap="round"
+      />
+      {dot(4.5, 16.5, 1.8)}
+      {dot(19.5, 4, 1.8)}
+    </>
+  ),
   boolIntersect: () => (
     <>
       <circle cx="9.5" cy="12" r="5.5" className={`fill-white ${BOX}`} />

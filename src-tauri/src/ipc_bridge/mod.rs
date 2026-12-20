@@ -317,6 +317,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("layer_remove", |state, body| {
             bridge(state, body, "req", commands::layers::handle_layer_remove)
         }),
+        ("ports_edit", |state, body| {
+            bridge(state, body, "req", commands::ports::handle_ports_edit)
+        }),
     ]
 }
 

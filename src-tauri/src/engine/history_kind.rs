@@ -564,6 +564,7 @@ mod tests {
             style: Default::default(),
             text: None,
             avoid: true,
+            samples: Vec::new(),
         };
         element.base.id = id.to_string();
         Element::Connector(element)

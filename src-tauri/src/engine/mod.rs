@@ -13,6 +13,7 @@
 pub mod geom;
 
 pub mod dto;
+pub mod freehand;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod history;
 pub mod history_kind;

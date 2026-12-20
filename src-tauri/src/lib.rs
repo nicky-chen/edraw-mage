@@ -89,6 +89,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::layers::layer_rename,
         commands::layers::layer_reorder,
         commands::layers::layer_remove,
+        commands::ports::ports_edit,
     ])
 }
 
@@ -513,6 +514,11 @@ mod tests {
                 json!({ "req": { "id": "", "order": "down", "zoom": 1.0 } }),
             ),
             ("layer_remove", json!({ "req": { "id": "", "zoom": 1.0 } })),
+            // 连接点工具：重置页面上第一个图形的自定义连接点（模板里的图形没有，空修改）
+            (
+                "ports_edit",
+                json!({ "req": { "action": { "kind": "reset", "id": "" }, "zoom": 1.0 } }),
+            ),
         ];
         // 第一份文档（「桌面文档」）与多文档那一步新建的第二份，`doc_open` / `doc_close` 要按 id 点名
         let mut first_doc_id = String::new();
@@ -626,6 +632,19 @@ mod tests {
             }
             if matches!(*name, "layer_rename" | "layer_reorder" | "layer_remove") {
                 body["req"]["id"] = json!(layer_id);
+            }
+            if *name == "ports_edit" {
+                // 连接点工具只管图形：取当前页第一个图形
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                let id = scene["items"]
+                    .as_array()
+                    .expect("渲染项")
+                    .iter()
+                    .find(|item| item["kind"] == "shape")
+                    .expect("页面上有图形")["id"]
+                    .as_str()
+                    .expect("元素 id");
+                body["req"]["action"]["id"] = json!(id);
             }
             let res = test::get_ipc_response(&webview, request(name, body));
             assert!(res.is_ok(), "命令 {name} 未注册或调用失败: {res:?}");

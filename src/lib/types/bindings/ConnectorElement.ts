@@ -14,4 +14,9 @@ waypoints: Array<Point>, style: LineStyle, text: TextProps | null,
 /**
  * 自动避障：直角线绕开途中的图形与文字。旧文档没有这个字段时按开着算（一直是这样）。
  */
-avoid: boolean, };
+avoid: boolean, 
+/**
+ * 自由曲线（`ConnectorKind::Freehand`）的采样点：指针拖动经过的位置（文档坐标，按经过的
+ * 顺序），两端之间；其他线型为空。旧文档没有这个字段（`ports` 同理，TS 侧是必填数组）。
+ */
+samples: Array<Point>, };

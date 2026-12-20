@@ -49,6 +49,7 @@ import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import type { QuickStyleRequest } from "@/lib/types/bindings/QuickStyleRequest";
 import type { PickedImage } from "@/lib/types/bindings/PickedImage";
 import type { Point } from "@/lib/types/bindings/Point";
+import type { PortsEditRequest } from "@/lib/types/bindings/PortsEditRequest";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { SceneRequest } from "@/lib/types/bindings/SceneRequest";
 import type { TextFindRequest } from "@/lib/types/bindings/TextFindRequest";
@@ -450,4 +451,9 @@ export function layerSet(req: LayerSetRequest): Promise<SceneDto> {
 /** 把元素移到某一层（落在新层的最上面）；不给 `ids` 就是当前选择集。 */
 export function layerMoveElements(req: LayerMoveElementsRequest): Promise<SceneDto> {
   return call<SceneDto>("layer_move_elements", { req });
+}
+
+/** 连接点工具：给图形加 / 移动 / 删除自定义连接点、重置连接点。每种各是一步撤销。 */
+export function portsEdit(req: PortsEditRequest): Promise<SceneDto> {
+  return call<SceneDto>("ports_edit", { req });
 }

@@ -396,7 +396,8 @@
       "ok": "OK",
       "cancel": "Cancel"
     },
-    "layers": "Layers"
+    "layers": "Layers",
+    "freehand": "Freehand"
   },
   "rail": {
     "collapse": "Collapse sidebar",
@@ -479,6 +480,7 @@
     "howToSwimlane": "Swimlane (cross-functional) diagram",
     "fill": "Fill",
     "line": "Line",
+    "lineKind": "Line type",
     "shadow": "Shadow",
     "shortcut": {
       "undo": "Undo",
@@ -517,7 +519,8 @@
       "connectorKind": {
         "straight": "Straight",
         "curved": "Curved",
-        "orthogonal": "Orthogonal"
+        "orthogonal": "Orthogonal",
+        "freehand": "Freehand"
       }
     },
     "guideSteps": {
@@ -1063,5 +1066,10 @@
     "notUsable": "A hidden or locked layer can’t be the current layer. Show and unlock it first",
     "renameLabel": "Layer name",
     "current": "Current layer: {{name}}. New elements go into it"
+  },
+  "ports": {
+    "section": "Connection points",
+    "reset": "Reset connection points",
+    "hint": "Click a shape to add a connection point, drag a marker to move it, Alt-click to delete; press Esc to exit"
   }
 }

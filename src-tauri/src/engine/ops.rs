@@ -1383,6 +1383,8 @@ pub fn match_geometry(
 /// 平移元素（深拷贝）。形状 / 文本只动 base；连接线连自由端点和拐点一起动
 /// 平移元素（深拷贝）。形状 / 文本 / 图片只动 base；连接线连自由端点和拐点一起动
 ///（钉在图形上的端点不动，仍跟着那个图形）。
+/// 平移元素（深拷贝）。形状 / 文本只动 base；连接线连自由端点、拐点和自由曲线的采样点
+/// 一起动（钉在图形上的端点不动，仍跟着那个图形）。
 pub fn translate_element(element: &Element, dx: f64, dy: f64) -> Element {
     let delta = Point::new(dx, dy);
     let mut moved = element.clone();
@@ -1399,7 +1401,7 @@ pub fn translate_element(element: &Element, dx: f64, dy: f64) -> Element {
 }
 
 /// 绕 `center` 旋转元素（深拷贝）。形状 / 文本改 base 的位置与角度；连接线的角度不呈现，
-/// 直接旋转它的自由端点与拐点。
+/// 直接旋转它的自由端点、拐点与自由曲线的采样点。
 pub fn rotate_element(element: &Element, center: Point, degrees: f64) -> Element {
     let mut rotated = element.clone();
     match &mut rotated {
@@ -1413,7 +1415,7 @@ pub fn rotate_element(element: &Element, center: Point, degrees: f64) -> Element
     rotated
 }
 
-/// 对连接线的自由端点与拐点逐个施加 `map`。
+/// 对连接线的自由端点、拐点与自由曲线的采样点逐个施加 `map`。
 fn translate_connector_points(
     connector: &mut crate::engine::model::ConnectorElement,
     map: impl Fn(Point) -> Point,
@@ -1425,6 +1427,9 @@ fn translate_connector_points(
     }
     for waypoint in &mut connector.waypoints {
         *waypoint = map(*waypoint);
+    }
+    for sample in &mut connector.samples {
+        *sample = map(*sample);
     }
 }
 
@@ -1630,6 +1635,7 @@ mod tests {
                 style: Default::default(),
                 text: None,
                 stencil: None,
+                ports: Vec::new(),
             }));
         }
         (doc, "p1".to_string())
@@ -2073,6 +2079,7 @@ mod tests {
                 style: Default::default(),
                 text: None,
                 stencil: None,
+                ports: Vec::new(),
             }));
         }
         (doc, "p1".to_string())
@@ -2225,6 +2232,7 @@ mod tests {
                 style: Default::default(),
                 text: None,
                 stencil: None,
+                ports: Vec::new(),
             }));
         }
         (doc, "p1".to_string())
@@ -2244,6 +2252,7 @@ mod tests {
             style: Default::default(),
             text: None,
             avoid: true,
+            samples: Vec::new(),
         })
     }
 
@@ -2518,6 +2527,7 @@ mod tests {
             style: Default::default(),
             text: None,
             avoid: true,
+            samples: Vec::new(),
         })
     }
 

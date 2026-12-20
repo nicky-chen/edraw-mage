@@ -71,6 +71,8 @@ pub fn route(
         ConnectorKind::Curved => {
             Route::Cubic(curved_segments(start, start_dir, end, end_dir, waypoints))
         }
+        // 自由曲线的采样点不在入参里，这里只连两端；带采样点的路线见 `render::route_of`
+        ConnectorKind::Freehand => Route::Cubic(super::freehand::segments(start, end, &[])),
     }
 }
 

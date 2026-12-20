@@ -732,7 +732,13 @@ function SymbolsTab() {
           active={tool === "text"}
           onClick={() => setTool("text")}
         />
-        <PlannedButton icon="portTool" label={b("portTool")} />
+        {/* 连接点工具：给图形加 / 拖 / 删自定义连接点（开着用，Esc 或再点一下退出） */}
+        <BigButton
+          icon="portTool"
+          label={b("portTool")}
+          active={tool === "ports"}
+          onClick={() => setTool(tool === "ports" ? "select" : "ports")}
+        />
         <PlannedButton icon="symbolData" label={b("symbolData")} />
         <PlannedButton icon="smartShape" label={b("smartShape")} />
       </RibbonGroup>

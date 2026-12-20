@@ -91,6 +91,22 @@ pub struct SceneDto {
     #[serde(default)]
     #[ts(optional)]
     pub history: Option<HistorySummary>,
+    /// 页面上全部图形的自定义连接点（文档坐标）：连接点工具激活时画布照它画标记。
+    /// 反序列化缺省为空（ts-rs 的 `optional` 只认 `Option`，TS 侧是必填数组）。
+    #[serde(default)]
+    pub custom_ports: Vec<CustomPortDot>,
+}
+
+/// 画布上的一个自定义连接点：属于哪个图形的第几个自定义连接点。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/CustomPortDot.ts")]
+pub struct CustomPortDot {
+    /// 图形 id。
+    pub element: String,
+    /// 第几个自定义连接点（从 0 数）；在固定端口表里是第 `base_count + index` 个。
+    pub index: u32,
+    pub x: f64,
+    pub y: f64,
 }
 
 /// 选择集的可视化：几何给前端画虚线框与手柄，`ids` 标明作用对象。
@@ -204,6 +220,11 @@ pub enum GestureKind {
         #[serde(default)]
         #[ts(optional)]
         avoid: Option<bool>,
+        /// 自由曲线：为真时这条连接线按自由曲线画（采样指针经过的位置，连成平滑曲线）。
+        /// 不给或为假按应用设置的「默认连接线」线型。旧调用不带这个字段。
+        #[serde(default)]
+        #[ts(optional)]
+        freehand: Option<bool>,
     },
     /// 拖已有连接线的一端（`start_side` 为真是起点端），另一端不动。
     Endpoint {
@@ -212,9 +233,15 @@ pub enum GestureKind {
         start_side: bool,
     },
     /// 拖连接线的拐点：`index` 为空表示在按下处新增一个拐点。
+    /// 连接线是自由曲线时作用在采样点上（`index` 为空同样表示新增一个）。
     Bend {
         connector: String,
         index: Option<u32>,
+    },
+    /// 拖动图形上第 `index` 个自定义连接点（连接点工具）：它跟着指针走。
+    Port {
+        element: String,
+        index: u32,
     },
 }
 
@@ -451,7 +478,8 @@ pub struct StyleRequest {
     /// 连接线两端的箭头。
     pub begin_arrow: Option<Arrowhead>,
     pub end_arrow: Option<Arrowhead>,
-    /// 连接线线型（直线 / 曲线 / 直角）。
+    /// 连接线线型（直线 / 曲线 / 直角 / 自由曲线）。改成自由曲线按现有路线采样，
+    /// 从自由曲线改出去重新布线。
     pub connector_kind: Option<ConnectorKind>,
     /// 连接线的自动避障：直角线绕开途中的图形与文字（只作用于连接线）。`None` 不改。
     #[serde(default)]
@@ -789,6 +817,36 @@ pub struct ConnectedInsertRequest {
     /// 「+」所在的边：0=上，1=右，2=下，3=左——按图形画出来的样子数（镜像、旋转都已算进去）。
     pub port: u32,
     pub shape: ShapeKind,
+    pub zoom: f64,
+}
+
+// ---- 连接点工具（自定义连接点） ----
+
+/// 连接点工具对某个图形的自定义连接点做的一次修改（`ports_edit`）。每种各是一步撤销。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/PortsAction.ts")]
+pub enum PortsAction {
+    /// 在图形里加一个连接点，落在页面坐标 `point` 上（引擎换算成比例坐标，夹在图形的框里）。
+    Add { id: String, point: Point },
+    /// 把第 `index` 个自定义连接点挪到页面坐标 `point`。
+    Move {
+        id: String,
+        index: u32,
+        point: Point,
+    },
+    /// 删掉第 `index` 个自定义连接点。钉在它上面的连接线不跳到别的点上：那一端留在原地，
+    /// 改成按比例坐标记（仍跟着图形走）；钉在后面的自定义连接点上的连接线跟着改下标。
+    Remove { id: String, index: u32 },
+    /// 重置连接点：清空这个图形的全部自定义连接点（钉在它们上面的连接线同样留在原地）。
+    Reset { id: String },
+}
+
+/// `ports_edit` 入参。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/PortsEditRequest.ts")]
+pub struct PortsEditRequest {
+    pub action: PortsAction,
     pub zoom: f64,
 }
 

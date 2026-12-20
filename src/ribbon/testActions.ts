@@ -177,6 +177,7 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     view: DEFAULT_VIEW,
     zoom: 1,
     formatBrush: null,
+    freehandConnector: false,
     pageStats: vi.fn(() => Promise.resolve([])),
     // 样式面板的页签、上次使用的填充 / 线条 / 阴影、主题配色与快速样式（引擎随主题下发）、锁定纵横比
     styleTab: "fill",
@@ -249,6 +250,8 @@ const ACTION_NAMES: Record<string, true> = {
   replaceImage: true,
   openLayers: true,
   layerAction: true,
+  setFreehandConnector: true,
+  editPorts: true,
 };
 
 /** 替身里全部函数的调用次数之和：点了一个控件，它没长就是没接任何动作。 */

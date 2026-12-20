@@ -396,7 +396,8 @@
       "ok": "确定",
       "cancel": "取消"
     },
-    "layers": "图层"
+    "layers": "图层",
+    "freehand": "自由曲线"
   },
   "rail": {
     "collapse": "收起侧栏",
@@ -479,6 +480,7 @@
     "howToSwimlane": "泳道图（跨职能流程图）",
     "fill": "填充",
     "line": "线条",
+    "lineKind": "线型",
     "shadow": "阴影",
     "shortcut": {
       "undo": "撤销",
@@ -517,7 +519,8 @@
       "connectorKind": {
         "straight": "直线",
         "curved": "曲线",
-        "orthogonal": "直角"
+        "orthogonal": "直角",
+        "freehand": "自由曲线"
       }
     },
     "guideSteps": {
@@ -1063,5 +1066,10 @@
     "notUsable": "隐藏或锁定的图层不能设为当前层：先让它可见并解锁",
     "renameLabel": "图层名称",
     "current": "当前层：{{name}}。新插入的元素进这一层"
+  },
+  "ports": {
+    "section": "连接点",
+    "reset": "重置连接点",
+    "hint": "在图形上点击添加连接点，拖动标记移动，按住 Alt 点击删除；按 Esc 退出"
   }
 }

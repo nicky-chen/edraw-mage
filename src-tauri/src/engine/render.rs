@@ -560,6 +560,10 @@ fn render_connector(
 /// 连接线关了自动避障（[`ConnectorElement::avoid`]）就只是普通的肘形折线。
 pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Route {
     let (start, end, start_dir, end_dir) = connector_ends(&page.elements, connector);
+    // 自由曲线：经过采样点的平滑曲线，不布线也不避障（当作关闭）
+    if connector.connector == ConnectorKind::Freehand {
+        return Route::Cubic(super::freehand::segments(start, end, &connector.samples));
+    }
     // 自环：两头钉在同一个元素上，从外面绕一圈，不从这个元素中间穿过去
     let same_element = matches!(
         (&connector.start, &connector.end),
@@ -650,19 +654,22 @@ fn endpoint_box(page: &Page, endpoint: &Endpoint) -> Option<Bounds> {
 
 /// 解析连接线两端：坐标 + 出线方向（钉在元素上时为端口法向）。
 /// 元素不存在时退回另一端的中心，保证布线总有输入。自动端口的位置与出线方向都朝着
-/// 路线上的下一点（有拐点就是相邻的拐点，否则是另一端）——两边各算各的，出线方向
-/// 才不会和端口所在的那条边对不上。
+/// 路线上的下一点（有拐点就是相邻的拐点，否则是另一端；自由曲线是相邻的采样点）——
+/// 两边各算各的，出线方向才不会和端口所在的那条边对不上。
 pub(crate) fn connector_ends(
     elements: &[Element],
     connector: &super::model::ConnectorElement,
 ) -> (Point, Point, Option<Point>, Option<Point>) {
-    let start_toward = connector
-        .waypoints
+    let path: &[Point] = if connector.connector == ConnectorKind::Freehand {
+        &connector.samples
+    } else {
+        &connector.waypoints
+    };
+    let start_toward = path
         .first()
         .copied()
         .unwrap_or_else(|| endpoint_or_center(elements, &connector.end));
-    let end_toward = connector
-        .waypoints
+    let end_toward = path
         .last()
         .copied()
         .unwrap_or_else(|| endpoint_or_center(elements, &connector.start));
@@ -1431,6 +1438,7 @@ mod tests {
             style: LineStyle::default(),
             text: None,
             avoid: true,
+            samples: Vec::new(),
         }
     }
 
@@ -2134,6 +2142,7 @@ mod tests {
             },
             text: None,
             avoid: true,
+            samples: Vec::new(),
         };
         connector.base.id = "c".to_string();
         let page = page_with(vec![
@@ -2217,6 +2226,7 @@ mod tests {
             style: LineStyle::default(),
             text: None,
             avoid: true,
+            samples: Vec::new(),
         };
         connector.base.id = "c".to_string();
         let text_box = TextElement {
@@ -2771,5 +2781,114 @@ mod tests {
             svg.contains("<image href=\"asset:a1\" width=\"10\" height=\"10\" preserveAspectRatio=\"none\" transform=\"translate(20 30)\"/>"),
             "{svg}"
         );
+    }
+
+    // ---- 自由曲线连接线 ----
+
+    fn free_endpoint(x: f64, y: f64) -> Endpoint {
+        Endpoint::Free {
+            point: Point::new(x, y),
+        }
+    }
+
+    #[test]
+    fn a_freehand_connector_renders_a_curve_through_its_samples() {
+        let mut connector =
+            connector_between(free_endpoint(100.0, 200.0), free_endpoint(300.0, 200.0));
+        connector.connector = ConnectorKind::Freehand;
+        connector.base.id = "c".to_string();
+        connector.samples = vec![Point::new(160.0, 100.0), Point::new(240.0, 100.0)];
+        let page = page_with(vec![Element::Connector(connector)]);
+        let connector = connector_of(&page);
+        // 起点 → 两个采样点 → 终点：三段贝塞尔首尾相接，曲线经过每个采样点
+        let Route::Cubic(segments) = route_of(&page, connector) else {
+            panic!("自由曲线是贝塞尔链")
+        };
+        assert_eq!(segments.len(), 3);
+        assert_eq!(segments[0][0], Point::new(100.0, 200.0));
+        assert_eq!(segments[0][3], Point::new(160.0, 100.0));
+        assert_eq!(segments[1][0], Point::new(160.0, 100.0));
+        assert_eq!(segments[1][3], Point::new(240.0, 100.0));
+        assert_eq!(segments[2][3], Point::new(300.0, 200.0));
+        // 自由端没有出线方向；两头是自动端口时朝着相邻的采样点
+        let (_, _, start_dir, end_dir) = connector_ends(&page.elements, connector);
+        assert!(start_dir.is_none() && end_dir.is_none());
+        let mut auto = connector.clone();
+        auto.start = Endpoint::Port {
+            element_id: "a".to_string(),
+            port: PortRef::Auto,
+        };
+        let page = page_with(vec![
+            shape("a", 0.0, 175.0, 100.0, 50.0),
+            Element::Connector(auto),
+        ]);
+        let (start, _, start_dir, _) = connector_ends(&page.elements, connector_of(&page));
+        // 起点落在矩形周界朝第一个采样点 (160,100) 的方向上：中心 (50,200) 朝它打上去，
+        // 落在上边 (77.5,175)；出线方向也是它
+        assert_point(start, 77.5, 175.0);
+        let toward = Point::new(160.0, 100.0).sub(Point::new(50.0, 200.0));
+        let start_dir = start_dir.expect("自动端口有出线方向");
+        assert_close(start_dir.x * toward.y - start_dir.y * toward.x, 0.0);
+        assert!(start_dir.x > 0.0);
+        // 渲染项：路径是贝塞尔命令，包围盒包住拱起的曲线
+        let item = &render_page(&page, &FakeMeasurer)[1];
+        assert_eq!(item.connector_kind, Some(ConnectorKind::Freehand));
+        let path = item.path.as_deref().expect("路径");
+        assert!(path.starts_with('M') && path.contains(" C"), "{path}");
+        assert!(!path.contains('L'), "自由曲线不用直线命令：{path}");
+        assert!(item.y <= 100.0 && item.y + item.height >= 200.0, "{item:?}");
+        assert!(item.marker_path.is_some(), "箭头照画");
+    }
+
+    /// 近似相等（渲染项的坐标带舍入）。
+    fn assert_point(actual: Point, x: f64, y: f64) {
+        assert!(
+            (actual.x - x).abs() < 1e-6 && (actual.y - y).abs() < 1e-6,
+            "{actual:?} ≠ ({x}, {y})"
+        );
+    }
+
+    #[test]
+    fn a_freehand_connector_without_samples_is_a_plain_curve() {
+        // 只是切到了自由曲线、还没画出采样点：两端一连
+        let mut connector =
+            connector_between(free_endpoint(100.0, 200.0), free_endpoint(300.0, 200.0));
+        connector.connector = ConnectorKind::Freehand;
+        connector.base.id = "c".to_string();
+        let page = page_with(vec![Element::Connector(connector)]);
+        let item = &render_page(&page, &FakeMeasurer)[0];
+        assert_eq!(item.path.as_deref(), Some("M0 0 C66.667 0 133.333 0 200 0"));
+    }
+
+    #[test]
+    fn label_of_a_freehand_connector_sits_on_the_curve() {
+        // 标注放在曲线的弧长中点：曲线拱到 y = 100 附近，标注跟着上去，不留在两端的连线 (y = 200) 上
+        let mut connector =
+            connector_between(free_endpoint(100.0, 200.0), free_endpoint(300.0, 200.0));
+        connector.connector = ConnectorKind::Freehand;
+        connector.base.id = "c".to_string();
+        connector.samples = vec![Point::new(160.0, 100.0), Point::new(240.0, 100.0)];
+        connector.text = Some(centered_text("关联"));
+        let page = page_with(vec![Element::Connector(connector)]);
+        let item = &render_page(&page, &FakeMeasurer)[0];
+        let line = &item.text[0];
+        // 曲线左右对称：弧长中点在 x = 200 附近（摊平成折线有舍入），y 拱顶附近
+        assert!(
+            (item.x + line.x + line.width / 2.0 - 200.0).abs() < 0.5,
+            "{item:?} {:?}",
+            (item.x, item.y, line.x, line.y, line.width)
+        );
+        assert!(item.y + line.y < 130.0, "{item:?}");
+        // 文字中心到曲线不到一个字高：确实压在线上
+        let Route::Cubic(segments) = route_of(&page, connector_of(&page)) else {
+            panic!("自由曲线是贝塞尔链")
+        };
+        let flat = routing::flatten(&Route::Cubic(segments), 400);
+        let center = Point::new(item.x + line.x + line.width / 2.0, item.y + line.y);
+        let nearest = flat
+            .windows(2)
+            .map(|segment| crate::engine::geom::hit::distance_to_polyline(center, segment))
+            .fold(f64::INFINITY, f64::min);
+        assert!(nearest < 1.0, "{nearest}");
     }
 }

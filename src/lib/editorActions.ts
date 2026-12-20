@@ -11,6 +11,7 @@ import type { LayerSummary } from "@/lib/types/bindings/LayerSummary";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { PageStats } from "@/lib/types/bindings/PageStats";
+import type { PortsAction } from "@/lib/types/bindings/PortsAction";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
@@ -27,8 +28,9 @@ import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 /** 样式请求去掉视口缩放：缩放是编辑器的状态，由它在转发时补上。 */
 export type StyleChange = Omit<StyleRequest, "zoom">;
 
-/** 画布工具：选择（默认）/ 绘图（「形状」工具：拖出矩形、椭圆或画一条线）/ 文本（点一下或拖出一个文本框）/ 连接线（拖一条线）。 */
-export type Tool = "select" | "draw" | "text" | "connector";
+/** 画布工具：选择（默认）/ 绘图（「形状」工具：拖出矩形、椭圆或画一条线）/ 文本（点一下或拖出一个文本框）/
+ *  连接线（拖一条线，可以是自由曲线）/ 连接点（给图形加 / 拖 / 删自定义连接点）。 */
+export type Tool = "select" | "draw" | "text" | "connector" | "ports";
 
 /** 「形状」工具当前画的东西；`line` 是线条工具（用不带箭头的直线承载）。 */
 export type DrawTool = "rectangle" | "ellipse" | "line";
@@ -325,6 +327,11 @@ export interface EditorActions {
    * 每个操作是一步撤销，成功返回新场景；失败时抛出，消息可直接展示。
    */
   layerAction: (action: LayerAction) => Promise<SceneDto | null>;
+  /** 连接线工具接下来画的是不是自由曲线：「开始」选项卡的「自由曲线」开关，会话内状态（不落库）。 */
+  freehandConnector: boolean;
+  setFreehandConnector: (on: boolean) => void;
+  /** 连接点工具的修改（加 / 移动 / 删除 / 重置），每种各是一步撤销。 */
+  editPorts: (action: PortsAction) => void;
 }
 
 const noop = () => undefined;
@@ -424,6 +431,9 @@ const EMPTY_ACTIONS: EditorActions = {
   layers: [],
   currentLayer: null,
   layerAction: () => Promise.reject(new Error("没有打开的编辑器")),
+  freehandConnector: false,
+  setFreehandConnector: noop,
+  editPorts: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

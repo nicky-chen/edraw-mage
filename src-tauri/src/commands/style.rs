@@ -19,8 +19,8 @@ use crate::engine::dto::{
 use crate::engine::geom::{rotate_vector, Point};
 use crate::engine::history_kind::HistoryKind;
 use crate::engine::model::{
-    AutoFit, Element, Fill, FillKind, LineStyle, Shadow, ShapeElement, Stroke, TextElement,
-    TextProps, TextStyle, VAlign,
+    AutoFit, Element, Fill, FillKind, LineStyle, Page, Shadow, ShapeElement, Stroke,
+    TextElement, TextProps, TextStyle, VAlign,
 };
 use crate::engine::ops;
 use crate::engine::render;
@@ -100,7 +100,7 @@ pub fn handle_element_style_set(state: &mut EngineState, req: StyleRequest) -> A
             .iter()
             .filter(|element| editor.selection.contains(&element.base().id))
             .map(|element| {
-                let mut element = apply_style(element, &req);
+                let mut element = apply_style(element, &req, &page);
                 if let Some(patch) = &text_patch {
                     if let Some(restyled) =
                         apply_text_style(&element, patch, &text_defaults, None, None)
@@ -128,7 +128,8 @@ fn normalize_fill(mut fill: Fill) -> Fill {
     fill
 }
 
-fn apply_style(element: &Element, req: &StyleRequest) -> Element {
+/// 给选中的元素套样式补丁。`page` 是它所在的页：换连接线线型时按现有路线重新采样 / 布线要用。
+fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
     let mut element = element.clone();
     match &mut element {
         Element::Shape(shape) => {
@@ -180,8 +181,9 @@ fn apply_style(element: &Element, req: &StyleRequest) -> Element {
             if let Some(patch) = &req.stroke {
                 patch_line(&mut connector.style, patch);
             }
+            // 线型互转：改成自由曲线按现有路线采样，从自由曲线改出去重新布线
             if let Some(kind) = req.connector_kind {
-                connector.connector = kind;
+                crate::engine::freehand::change_kind(page, connector, kind);
             }
             if let Some(arrow) = req.begin_arrow {
                 connector.style.begin_arrow = arrow;
@@ -726,6 +728,7 @@ mod tests {
     use crate::engine::dto::{
         InsertShapeRequest, NewDocRequest, SceneRequest, StrokePatch, TextInsertRequest,
     };
+
     use crate::engine::model::{
         Arrowhead, ConnectorKind, DashStyle, Fill, FillKind, ListFormat, ListStyle, ShapeKind,
         TextAlign,
@@ -2380,6 +2383,190 @@ mod tests {
         );
     }
 
+    // ---- 线型互转（自由曲线） ----
+
+    fn set_kind(state: &mut EngineState, kind: ConnectorKind) -> SceneDto {
+        handle_element_style_set(
+            state,
+            StyleRequest {
+                fill: None,
+                stroke: None,
+                begin_arrow: None,
+                end_arrow: None,
+                connector_kind: Some(kind),
+                shadow: None,
+                avoid: None,
+                text_color: None,
+                zoom: 1.0,
+            },
+        )
+        .expect("线型")
+    }
+
+    fn line_of(state: &EngineState, id: &str) -> crate::engine::model::ConnectorElement {
+        match state.editor.as_ref().expect("编辑器").doc.pages[0]
+            .elements
+            .iter()
+            .find(|element| element.base().id == id)
+            .expect("连接线")
+        {
+            Element::Connector(connector) => connector.clone(),
+            _ => panic!("应是连接线"),
+        }
+    }
+
+    /// 两个矩形（左上角在 (100,100) 与 (300,100)，各 100×50）中间一条连接线，两端钉在
+    /// 第一个矩形的 `start_port` 口与第二个矩形的 `end_port` 口上；返回状态与连接线 id（已选中）。
+    fn state_with_line(
+        kind: ConnectorKind,
+        start_port: u32,
+        end_port: u32,
+    ) -> (EngineState, String) {
+        let mut state = state_with_shape();
+        let first = state.editor.as_ref().expect("编辑器").doc.pages[0].elements[0]
+            .base()
+            .id
+            .clone();
+        handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x: 300.0,
+                y: 100.0,
+                width: 100.0,
+                height: 50.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: None,
+                square: None,
+            },
+        )
+        .expect("插入");
+        let second = state.editor.as_ref().expect("编辑器").doc.pages[0].elements[1]
+            .base()
+            .id
+            .clone();
+        let pinned = |element: String, index: u32| crate::engine::model::Endpoint::Port {
+            element_id: element,
+            port: crate::engine::model::PortRef::Index { index },
+        };
+        let connector = crate::engine::model::ConnectorElement {
+            base: crate::engine::model::ElementBase::new(0.0, 0.0, 0.0, 0.0),
+            connector: kind,
+            start: pinned(first, start_port),
+            end: pinned(second, end_port),
+            waypoints: Vec::new(),
+            style: Default::default(),
+            text: None,
+            samples: Vec::new(),
+            avoid: true,
+        };
+        let id = connector.base.id.clone();
+        state.editor.as_mut().expect("编辑器").doc.pages[0]
+            .elements
+            .push(Element::Connector(connector));
+        state.editor.as_mut().expect("编辑器").selection = vec![id.clone()];
+        (state, id)
+    }
+
+    fn route_of(state: &EngineState, id: &str) -> crate::engine::routing::Route {
+        let page = state.editor.as_ref().expect("编辑器").doc.pages[0].clone();
+        crate::engine::render::route_of(&page, &line_of(state, id))
+    }
+
+    /// 每个采样点到 `flat`（摊平的原路线）都不超过 `tolerance`。
+    fn assert_samples_on(
+        samples: &[crate::engine::geom::Point],
+        flat: &[crate::engine::geom::Point],
+        tolerance: f64,
+    ) {
+        for sample in samples {
+            let distance = crate::engine::geom::hit::distance_to_polyline(*sample, flat);
+            assert!(distance <= tolerance, "{sample:?} 离原路线 {distance}");
+        }
+    }
+
+    #[test]
+    fn changing_to_freehand_samples_the_current_route_and_back() {
+        // 直角线：右中口 → 左中口，两个拐点 (230,200)、(270,200)：路线从两个矩形下方绕过去
+        let (mut state, id) = state_with_line(ConnectorKind::Orthogonal, 1, 3);
+        if let Element::Connector(connector) =
+            &mut state.editor.as_mut().expect("编辑器").doc.pages[0].elements[2]
+        {
+            connector.waypoints = vec![
+                crate::engine::geom::Point::new(230.0, 200.0),
+                crate::engine::geom::Point::new(270.0, 200.0),
+            ];
+        }
+        let flat = crate::engine::routing::flatten(&route_of(&state, &id), 200);
+        assert!(flat.len() > 2, "原路线是折线：{flat:?}");
+
+        let scene = set_kind(&mut state, ConnectorKind::Freehand);
+        let line = line_of(&state, &id);
+        assert_eq!(line.connector, ConnectorKind::Freehand);
+        // 拐点清掉，采样点落在原来的路线上
+        assert!(line.waypoints.is_empty(), "{:?}", line.waypoints);
+        assert!(line.samples.len() > 20, "{:?}", line.samples);
+        assert_samples_on(&line.samples, &flat, 1e-6);
+        let item = scene
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .expect("渲染项");
+        assert_eq!(item.connector_kind, Some(ConnectorKind::Freehand));
+        assert!(item.path.as_deref().is_some_and(|path| path.contains(" C")));
+
+        // 撤销：回到直角线，拐点还在；重做又是自由曲线
+        crate::commands::edit::handle_undo(
+            &mut state,
+            crate::engine::dto::SceneRequest { zoom: 1.0 },
+        )
+        .expect("撤销");
+        let line = line_of(&state, &id);
+        assert_eq!(line.connector, ConnectorKind::Orthogonal);
+        assert_eq!(line.waypoints.len(), 2);
+        assert!(line.samples.is_empty());
+        crate::commands::edit::handle_redo(
+            &mut state,
+            crate::engine::dto::SceneRequest { zoom: 1.0 },
+        )
+        .expect("重做");
+        let line = line_of(&state, &id);
+        assert_eq!(line.connector, ConnectorKind::Freehand);
+        assert!(line.samples.len() > 20);
+
+        // 改回直角：采样点清掉，按两端重新布线（两个矩形左右相对：一条直线）
+        set_kind(&mut state, ConnectorKind::Orthogonal);
+        let line = line_of(&state, &id);
+        assert_eq!(line.connector, ConnectorKind::Orthogonal);
+        assert!(line.samples.is_empty() && line.waypoints.is_empty());
+        let crate::engine::routing::Route::Polyline(points) = route_of(&state, &id) else {
+            panic!("直角线是折线")
+        };
+        assert_eq!(points.len(), 2, "{points:?}");
+    }
+
+    #[test]
+    fn a_straight_line_becomes_a_freehand_curve_without_samples() {
+        let (mut state, id) = state_with_line(ConnectorKind::Straight, 1, 3);
+        set_kind(&mut state, ConnectorKind::Freehand);
+        let line = line_of(&state, &id);
+        // 两端的连线就是这条路线：不用采样点
+        assert!(line.samples.is_empty(), "{:?}", line.samples);
+        let crate::engine::routing::Route::Cubic(segments) = route_of(&state, &id) else {
+            panic!("自由曲线是贝塞尔链")
+        };
+        assert_eq!(segments.len(), 1);
+        // 再设一次自由曲线：线型没变，什么都不动，也不入撤销栈
+        let depth = state.editor.as_ref().expect("编辑器").history.depth();
+        set_kind(&mut state, ConnectorKind::Freehand);
+        assert_eq!(
+            state.editor.as_ref().expect("编辑器").history.depth(),
+            depth
+        );
+    }
+
     #[test]
     fn a_shape_grows_for_its_text_only_with_resize_shape() {
         let mut state = state_with_shape();
@@ -2593,5 +2780,28 @@ mod tests {
         assert!(scene.items[2].text[0].style.italic);
         assert_eq!(scene.items[2].text[0].style.color, "#0000ff");
         assert_eq!(scene.items[2].stroke.as_str(), "#ff0000");
+    }
+
+    #[test]
+    fn a_curved_line_converted_to_freehand_keeps_its_bend() {
+        // 曲线：两个矩形的上中口之间拱起一道
+        let (mut state, id) = state_with_line(ConnectorKind::Curved, 0, 0);
+        let flat = crate::engine::routing::flatten(&route_of(&state, &id), 2000);
+        assert!(
+            flat.iter().any(|point| point.y < 80.0),
+            "曲线拱到矩形上边（y = 100）之上：{flat:?}"
+        );
+        set_kind(&mut state, ConnectorKind::Freehand);
+        let line = line_of(&state, &id);
+        assert!(line.samples.len() > 10, "{:?}", line.samples);
+        assert_samples_on(&line.samples, &flat, 0.05);
+        // 改成直线：采样点清掉，两端一连
+        set_kind(&mut state, ConnectorKind::Straight);
+        let line = line_of(&state, &id);
+        assert!(line.samples.is_empty());
+        let crate::engine::routing::Route::Polyline(points) = route_of(&state, &id) else {
+            panic!("直线是折线")
+        };
+        assert_eq!(points.len(), 2, "{points:?}");
     }
 }

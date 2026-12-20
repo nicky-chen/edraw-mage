@@ -572,6 +572,7 @@ mod tests {
             style: crate::engine::model::LineStyle::default(),
             text: None,
             avoid: true,
+            samples: Vec::new(),
         }));
         page
     }

@@ -31,7 +31,7 @@ const LANGUAGE_NAME_KEY: Record<Language, string> = {
   en: "languageEn",
 };
 
-const CONNECTOR_KINDS: ConnectorKind[] = ["straight", "curved", "orthogonal"];
+const CONNECTOR_KINDS: ConnectorKind[] = ["straight", "curved", "orthogonal", "freehand"];
 const ARROWS: Arrowhead[] = ["none", "triangle", "open", "stealth", "diamond", "circle"];
 const DASHES: Array<{ value: DashStyle; id: string }> = [
   { value: "solid", id: "dashSolid" },

@@ -240,6 +240,7 @@ export function ToolsGroup() {
   const { t } = useTranslation();
   const actions = useEditorActions();
   const { scene, tool, drawTool, connectorKind, repeatTool, avoidObstacles, nestedPick } = actions;
+  const { freehandConnector, setFreehandConnector } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
   const soon = t("ribbon.comingSoon");
   const more = (name: string) => t("ribbon.moreOptionsNamed", { name });
@@ -399,18 +400,16 @@ export function ToolsGroup() {
             ))}
             <RibbonMenuIconItem
               label={t("ribbon.tools.freehand")}
-              title={soon}
-              disabled
               iconNode={<Glyph name="freehand" />}
-              onPick={() => undefined}
+              active={freehandConnector}
+              onPick={() => setFreehandConnector(!freehandConnector)}
             />
             <RibbonMenuSeparator />
             <RibbonMenuIconItem
               label={b("portTool")}
-              title={soon}
-              disabled
+              active={tool === "ports"}
               icon="portTool"
-              onPick={() => undefined}
+              onPick={() => actions.setTool(tool === "ports" ? "select" : "ports")}
             />
             <RibbonMenuSeparator />
             <RibbonMenuCheckItem
@@ -424,6 +423,16 @@ export function ToolsGroup() {
               onPick={() => setAvoid(!avoidChecked)}
             />
           </RibbonMenu>
+          {/* 自由曲线：连接线工具的开关——开着时接下来画的都是自由曲线（随手画的一道曲线） */}
+          <CellButton
+            icon="freehand"
+            label={t("ribbon.tools.freehand")}
+            active={freehandConnector}
+            onClick={() => {
+              setFreehandConnector(!freehandConnector);
+              actions.setTool("connector");
+            }}
+          />
         </div>
       </div>
     </RibbonGroup>

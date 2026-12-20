@@ -7,6 +7,7 @@ pub mod edit;
 pub mod history;
 pub mod image;
 pub mod layers;
+pub mod ports;
 pub mod settings;
 pub mod style;
 pub mod symbols;
@@ -19,15 +20,14 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::engine::dto::{DocSummary, LayerSummary, SceneDto, SelectionBox};
+use crate::engine::dto::{CustomPortDot, DocSummary, LayerSummary, SceneDto, SelectionBox};
 use crate::engine::geom::handles::selection_geometry;
 use crate::engine::geom::Bounds;
 use crate::engine::history_kind::{history_count, HistoryKind};
 use crate::engine::model::{Document, Element, Page, ShapeKind};
 use crate::engine::ops::{self, apply_elements, ChangeSet, PageChange};
-use crate::engine::ports;
+use crate::engine::ports as port_geometry;
 use crate::engine::render::{presented_base, render_page};
-use crate::engine::shapes::Geometry;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, Gesture};
 
@@ -100,6 +100,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "layer_rename",
     "layer_reorder",
     "layer_remove",
+    "ports_edit",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。
@@ -253,16 +254,24 @@ fn focus_decorations(
     };
     match element {
         Element::Shape(shape) => (
-            ports::glue_points(element.base(), Geometry::of(shape)),
+            port_geometry::glue_points(element.base(), port_geometry::PortTable::of(shape)),
             Vec::new(),
         ),
         Element::Text(_) => (
-            ports::glue_points(element.base(), ShapeKind::Rectangle),
+            port_geometry::glue_points(element.base(), ShapeKind::Rectangle),
             Vec::new(),
         ),
-        Element::Connector(connector) => (Vec::new(), connector.waypoints.clone()),
+        // 自由曲线的「拐点」是采样点：手柄画在采样点上，拖着改线形
+        Element::Connector(connector) => (
+            Vec::new(),
+            if connector.connector == crate::engine::model::ConnectorKind::Freehand {
+                connector.samples.clone()
+            } else {
+                connector.waypoints.clone()
+            },
+        ),
         Element::Image(_) => (
-            ports::glue_points(element.base(), ShapeKind::Rectangle),
+            port_geometry::glue_points(element.base(), ShapeKind::Rectangle),
             Vec::new(),
         ),
     }
@@ -369,7 +378,31 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         content_bounds: ops::content_bounds(page),
         // 撤销 / 重做下拉要的步骤清单：只是历史条目上的种类与数量，不碰快照
         history: Some(editor.history.summary()),
+        // 页面上全部图形的自定义连接点：连接点工具照它画标记
+        custom_ports: custom_port_dots(page),
     })
+}
+
+/// 页面上全部图形的自定义连接点（文档坐标），按页面顺序；连接点工具照它画标记。
+fn custom_port_dots(page: &Page) -> Vec<CustomPortDot> {
+    page.elements
+        .iter()
+        .filter_map(|element| match element {
+            Element::Shape(shape) => Some(shape),
+            _ => None,
+        })
+        .flat_map(|shape| {
+            port_geometry::custom_port_points(&shape.base, &shape.ports)
+                .into_iter()
+                .enumerate()
+                .map(move |(index, at)| CustomPortDot {
+                    element: shape.base.id.clone(),
+                    index: index as u32,
+                    x: at.x,
+                    y: at.y,
+                })
+        })
+        .collect()
 }
 
 fn page_summary(page: &Page, index: usize) -> crate::engine::dto::PageSummary {

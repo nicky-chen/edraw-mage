@@ -1133,6 +1133,7 @@ mod tests {
             style: Default::default(),
             text: None,
             avoid: true,
+            samples: Vec::new(),
         });
         let route = |page: &Page| {
             let Element::Connector(connector) = &page.elements[2] else {
