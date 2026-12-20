@@ -37,7 +37,9 @@ pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResul
             doc.pages.len()
         ))
     })?;
-    Ok(export::page_svg(page, &state.fonts, req.transparent).into_bytes())
+    let mut context = super::field_context(state, doc)?;
+    context.index = index;
+    Ok(export::page_svg_at(page, &state.fonts, req.transparent, context).into_bytes())
 }
 
 /// 整份文档写成矢量 PDF（每一页对应 PDF 的一页）。只读。
@@ -45,7 +47,13 @@ pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResul
 pub fn handle_export_pdf(state: &EngineState) -> AppResult<Vec<u8>> {
     let doc = open_document(state)?;
     let images = embedded_images(state, doc);
-    Ok(export::document_pdf_with_images(doc, &state.fonts, &images))
+    Ok(export::write_pdf_at(
+        doc,
+        &state.fonts,
+        true,
+        &images,
+        super::field_context(state, doc)?,
+    ))
 }
 
 /// 文档里图片元素引用的资源 → 可嵌入 PDF 的图片（同一资源只解一次；取不到或格式不认的跳过）。

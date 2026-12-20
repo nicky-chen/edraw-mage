@@ -33,7 +33,6 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::commands::doc::background_image_ref;
-use crate::engine::decoration;
 use crate::engine::dto::{CustomPortDot, DocSummary, LayerSummary, SceneDto, SelectionBox};
 use crate::engine::geom::handles::{selection_geometry, Handle};
 use crate::engine::geom::Bounds;
@@ -336,6 +335,30 @@ fn focus_decorations(
     }
 }
 
+/// 只有需要文档时间的日期字段才读库，一批页面共用同一时间点。
+pub(super) fn field_context(
+    state: &EngineState,
+    doc: &Document,
+) -> AppResult<crate::engine::page_fields::FieldContext> {
+    use crate::engine::page_fields::{FieldContext, PageDateSource};
+    let mut ctx = FieldContext {
+        count: doc.pages.len(),
+        index: doc.active_page,
+        ..FieldContext::default()
+    };
+    if doc.pages.iter().any(|p| {
+        matches!(
+            p.fields.as_ref().and_then(|f| f.date),
+            Some(PageDateSource::Created | PageDateSource::Edited)
+        )
+    }) {
+        let (created, edited) = state.db.document_times(&doc.id)?;
+        ctx.created = created.max(0) as u64 / 1000;
+        ctx.edited = edited.max(0) as u64 / 1000;
+    }
+    Ok(ctx)
+}
+
 /// 场景快照：所有编辑命令的统一返回值。前端拿它整页重画（渲染项按元素 id 做 key，
 /// DOM 更新交给 React diff）。
 pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneDto> {
@@ -449,12 +472,13 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         glue_points = editor.snap_glue.clone();
     }
 
+    let context = field_context(state, &editor.doc)?;
     let pages = editor
         .doc
         .pages
         .iter()
         .enumerate()
-        .map(|(index, page)| page_summary(page, index, &state.fonts))
+        .map(|(index, page)| page_summary(page, index, &state.fonts, context))
         .collect();
 
     Ok(SceneDto {
@@ -470,7 +494,11 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
             // 文档记住的当前主题：主题画廊照它标出「当前」，撤销套用时跟着回去
             theme: editor.doc.theme.clone(),
         },
-        page: page_summary(page, editor.doc.active_page, &state.fonts),
+        page: page_summary(page, editor.doc.active_page, &state.fonts, context),
+        date_labels: page
+            .fields
+            .as_ref()
+            .and_then(|fields| fields.date.map(|source| context.date_labels(Some(source)))),
         items,
         selection,
         marquee,
@@ -521,7 +549,9 @@ fn page_summary(
     page: &Page,
     index: usize,
     measurer: &dyn TextMeasurer,
+    mut context: crate::engine::page_fields::FieldContext,
 ) -> crate::engine::dto::PageSummary {
+    context.index = index;
     crate::engine::dto::PageSummary {
         id: page.id.clone(),
         name: page.name.clone(),
@@ -537,7 +567,8 @@ fn page_summary(
         // 页面装饰：属性给界面回显，渲染项给画页面的地方照着画
         frame: page.frame.clone(),
         watermark: page.watermark.clone(),
-        decorations: decoration::page_decorations(page, measurer),
+        fields: page.fields.clone(),
+        decorations: context.decorations(page, measurer),
         background_image: background_image_ref(page),
     }
 }

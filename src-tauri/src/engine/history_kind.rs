@@ -106,6 +106,7 @@ history_kinds! {
     PageRename => "page.rename",
     PageResize => "page.resize",
  PageSetup => "page.setup",
+    PageFields => "page.fields",
     PageBackground => "page.background",
     PageAutoExpand => "page.auto_expand",
     /// 页面适应到绘图（页面尺寸与内容位置一起动）。

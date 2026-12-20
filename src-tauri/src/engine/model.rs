@@ -145,6 +145,9 @@ pub struct Page {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub setup: Option<PageSetup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fields: Option<super::page_fields::PageFields>,
 }
 
 impl Page {
@@ -161,6 +164,7 @@ impl Page {
             active_layer: None,
             line_jump: None,
             setup: None,
+            fields: None,
             frame: None,
             watermark: None,
             background_image: None,

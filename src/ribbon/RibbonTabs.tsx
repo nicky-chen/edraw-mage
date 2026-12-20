@@ -1,3 +1,4 @@
+import { PageFieldMenu } from "./PageFieldMenu";
 import { PageSetupDialog } from "./PageSetupDialog";
 import { ProjectContext } from "@/components/Projects";
 import { TextSettingsDialog } from "./TextSettingsDialog";
@@ -320,8 +321,8 @@ function InsertTab() {
         >
           <SymbolCharGrid onPick={actions.insertSymbolChar} />
         </RibbonMenu>
-        <PlannedButton icon="insertNumber" label={b("pageNumber")} />
-        <PlannedButton icon="insertDate" label={b("date")} />
+        <PageFieldMenu kind="number" />
+        <PageFieldMenu kind="date" />
       </RibbonGroup>
       <RibbonGroup label={g("other")}>
         <BigButton

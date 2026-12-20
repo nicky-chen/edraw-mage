@@ -22,10 +22,11 @@ use miniz_oxide::deflate::compress_to_vec_zlib;
 use pdf_writer::types::{LineCapStyle, LineJoinStyle, PaintType, TilingType};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, TextStr};
 
-use super::decoration::{self, Decoration};
+use super::decoration::Decoration;
 use super::geom::{Bounds, Point};
 use super::model::{Document, LineCap, Page, Shadow};
-use super::render::{page_to_svg, render_page, RenderItem, TextLine};
+use super::page_fields::FieldContext;
+use super::render::{page_to_svg_at, render_page, RenderItem, TextLine};
 use super::shapes::path::{self, PathCmd};
 use super::text::{FontMetrics, GlyphOutline, OutlineCmd, TextMeasurer};
 
@@ -55,14 +56,18 @@ const MATRIX_PRECISION: f64 = 1_000_000.0;
 
 /// 整页写成可以独立打开的 SVG 文件（UTF-8）。`transparent` 为真去掉页面底色
 /// （「透明背景」的图片就是照它栅格化的）；否则没有背景色的页面铺纸面白。
+#[cfg(test)]
 pub fn page_svg(page: &Page, measurer: &dyn TextMeasurer, transparent: bool) -> String {
-    let mut out = String::from(XML_DECLARATION);
-    out.push_str(&page_svg_body(page, measurer, transparent));
-    out
+    page_svg_at(page, measurer, transparent, FieldContext::default())
 }
 
 /// `<svg>…</svg>`（不带 XML 声明）：渲染器的整页 SVG，底色按 `transparent` 处理。
-fn page_svg_body(page: &Page, measurer: &dyn TextMeasurer, transparent: bool) -> String {
+pub fn page_svg_at(
+    page: &Page,
+    measurer: &dyn TextMeasurer,
+    transparent: bool,
+    context: FieldContext,
+) -> String {
     let wanted = match (transparent, page.background.as_deref()) {
         (true, _) => None,
         (false, Some(color)) => Some(color.to_string()),
@@ -72,7 +77,9 @@ fn page_svg_body(page: &Page, measurer: &dyn TextMeasurer, transparent: bool) ->
     let mut paper = page.clone();
     paper.background = wanted;
     // 渲染器已按底色、背景图、装饰、元素顺序绘制整页。
-    page_to_svg(&paper, measurer)
+    let mut out = String::from(XML_DECLARATION);
+    out.push_str(&page_to_svg_at(&paper, measurer, context));
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -742,7 +749,7 @@ impl<'a> PagePainter<'a> {
         }
     }
 
-    fn page(&mut self, page: &Page, measurer: &dyn TextMeasurer) {
+    fn page(&mut self, page: &Page, measurer: &dyn TextMeasurer, context: FieldContext) {
         let (width, height) = paper_size(page);
         self.content.save_state();
         self.content
@@ -758,7 +765,7 @@ impl<'a> PagePainter<'a> {
             parse_color(paper),
         );
         self.page_background(page);
-        for decoration in decoration::page_decorations(page, measurer) {
+        for decoration in context.decorations(page, measurer) {
             self.paint_decoration(&decoration, measurer);
         }
         for item in render_page(page, measurer) {
@@ -1290,6 +1297,15 @@ fn write_pdf(
     compress: bool,
     raster: &HashMap<String, EmbeddedImage>,
 ) -> Vec<u8> {
+    write_pdf_at(doc, measurer, compress, raster, FieldContext::default())
+}
+pub fn write_pdf_at(
+    doc: &Document,
+    measurer: &dyn TextMeasurer,
+    compress: bool,
+    raster: &HashMap<String, EmbeddedImage>,
+    context: FieldContext,
+) -> Vec<u8> {
     let mut pdf = Pdf::with_settings(Settings { pretty: false });
     // 对象号从这里顺次发
     let mut alloc = Ref::new(1);
@@ -1312,9 +1328,18 @@ fn write_pdf(
     let painted: Vec<PaintedPage> = doc
         .pages
         .iter()
-        .map(|page| {
+        .enumerate()
+        .map(|(index, page)| {
             let mut painter = PagePainter::new(&mut shared, &mut alloc, raster);
-            painter.page(page, measurer);
+            painter.page(
+                page,
+                measurer,
+                FieldContext {
+                    index,
+                    count: doc.pages.len(),
+                    ..context
+                },
+            );
             painter.finish()
         })
         .collect();

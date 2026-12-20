@@ -160,12 +160,13 @@ pub fn handle_pages_render(state: &EngineState) -> AppResult<Vec<PagePreview>> {
         .editor
         .as_ref()
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
+    let context = super::field_context(state, &editor.doc)?;
     Ok(editor
         .doc
         .pages
         .iter()
         .enumerate()
-        .map(|(index, page)| page_preview(state, index, page))
+        .map(|(index, page)| page_preview(state, index, page, context))
         .collect())
 }
 
@@ -173,7 +174,9 @@ pub(super) fn page_preview(
     state: &EngineState,
     index: usize,
     page: &crate::engine::model::Page,
+    mut context: crate::engine::page_fields::FieldContext,
 ) -> PagePreview {
+    context.index = index;
     PagePreview {
         index: index as u32,
         id: page.id.clone(),
@@ -184,7 +187,7 @@ pub(super) fn page_preview(
         // 页面装饰（水印 → 边框 → 标题）：演示层照着画，背景之后、元素之前
         frame: page.frame.clone(),
         watermark: page.watermark.clone(),
-        decorations: crate::engine::decoration::page_decorations(page, &state.fonts),
+        decorations: context.decorations(page, &state.fonts),
         items: render_page(page, &state.fonts),
         background_image: background_image_ref(page),
     }

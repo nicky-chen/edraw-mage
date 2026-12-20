@@ -30,6 +30,7 @@ pub mod mermaid;
 pub mod model;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod ops;
+pub mod page_fields;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod ports;
 pub mod protection;

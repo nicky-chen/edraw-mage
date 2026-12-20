@@ -731,18 +731,32 @@ pub fn today() -> String {
     let Ok(passed) = SystemTime::now().duration_since(UNIX_EPOCH) else {
         return String::new();
     };
-    let secs = passed.as_secs();
+    let [year, month, day, ..] = local_parts(passed.as_secs());
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+pub(super) fn local_parts(secs: u64) -> [i32; 6] {
     #[cfg(any(unix, windows))]
     let local = local_date_from(secs);
     #[cfg(not(any(unix, windows)))]
-    let local: Option<(i32, u32, u32)> = None;
-    let (year, month, day) = local.unwrap_or_else(|| civil_from_days((secs / 86_400) as i64));
-    format!("{year:04}-{month:02}-{day:02}")
+    let local: Option<[i32; 6]> = None;
+    local.unwrap_or_else(|| {
+        let days = (secs / 86_400) as i64;
+        let (year, month, day) = civil_from_days(days);
+        [
+            year,
+            month as i32,
+            day as i32,
+            ((days + 4) % 7) as i32,
+            ((secs / 3600) % 24) as i32,
+            ((secs / 60) % 60) as i32,
+        ]
+    })
 }
 
 /// Unix 秒数对应的本地年月日（问操作系统的 C 库；失败返回 `None`）。
 #[cfg(any(unix, windows))]
-fn local_date_from(secs: u64) -> Option<(i32, u32, u32)> {
+fn local_date_from(secs: u64) -> Option<[i32; 6]> {
     #[cfg(unix)]
     // SAFETY: `tm` 是一块按 `libc::tm` 大小清零的合法内存；`localtime_r` 只写这一块、不保存
     // 指针，也不动全局状态（带 `_r` 的可重入版本），什么时候调都行。
@@ -768,10 +782,15 @@ fn local_date_from(secs: u64) -> Option<(i32, u32, u32)> {
 
 /// `struct tm` 里的年月日（它的年份从 1900 数起、月份从 0 数起）。
 #[cfg(any(unix, windows))]
-fn civil_of(tm: &libc::tm) -> (i32, u32, u32) {
-    let month = u32::try_from(tm.tm_mon + 1).unwrap_or(1);
-    let day = u32::try_from(tm.tm_mday).unwrap_or(1);
-    (tm.tm_year + 1900, month, day)
+fn civil_of(tm: &libc::tm) -> [i32; 6] {
+    [
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_wday,
+        tm.tm_hour,
+        tm.tm_min,
+    ]
 }
 
 /// Unix 纪元起第 `days` 天（UTC）是哪一年哪一月哪一日。闰年按公历规则算。

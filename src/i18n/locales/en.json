@@ -1369,7 +1369,8 @@
       "fit": "Fit page to drawing",
       "duplicate": "Duplicate page",
       "move": "Move page",
-      "setup": "Page setup"
+      "setup": "Page setup",
+      "fields": "Set page numbers and dates"
     }
   },
   "image": {
@@ -1661,5 +1662,28 @@
     "h": "Horizontal timelines",
     "v": "Vertical timelines",
     "library": "Also open the timeline library"
+  },
+  "fields": {
+    "number": "Page number format",
+    "align": "Page number position",
+    "none": "None",
+    "label": "Page 1",
+    "left": "Left",
+    "center": "Center",
+    "right": "Right",
+    "removeNumber": "Remove page numbers",
+    "removeDate": "Remove date",
+    "date": "Type",
+    "created": "Creation date",
+    "current": "Current date",
+    "edited": "Last edited date",
+    "format": "Format",
+    "position": "Position",
+    "top_left": "Top left",
+    "top_center": "Top center",
+    "top_right": "Top right",
+    "bottom_left": "Bottom left",
+    "bottom_center": "Bottom center",
+    "bottom_right": "Bottom right"
   }
 }

@@ -70,7 +70,7 @@ export function RibbonBranch({
       if (document.activeElement !== trigger.current) return;
       const popup = ref.current;
       (
-        popup?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:not(:disabled)') ??
+        popup?.querySelector<HTMLButtonElement>('button:is([aria-pressed="true"],[aria-checked="true"]):not(:disabled)') ??
         popup?.querySelector<HTMLButtonElement>("button:not(:disabled)")
       )?.focus();
     });

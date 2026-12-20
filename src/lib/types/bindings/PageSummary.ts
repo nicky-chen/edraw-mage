@@ -3,6 +3,7 @@ import type { BackgroundImageRef } from "./BackgroundImageRef";
 import type { Decoration } from "./Decoration";
 import type { LayerSummary } from "./LayerSummary";
 import type { LineJumpStyle } from "./LineJumpStyle";
+import type { PageFields } from "./PageFields";
 import type { PageFrame } from "./PageFrame";
 import type { PageSetup } from "./PageSetup";
 import type { Watermark } from "./Watermark";
@@ -43,4 +44,4 @@ decorations: Array<Decoration>,
 /**
  * 背景图；`None` 是没有。旧场景没有这个字段时按没有算。
  */
-background_image?: BackgroundImageRef, setup?: PageSetup, };
+background_image?: BackgroundImageRef, setup?: PageSetup, fields?: PageFields, };

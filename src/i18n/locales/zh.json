@@ -1369,7 +1369,8 @@
       "fit": "适应到绘图",
       "duplicate": "复制页面",
       "move": "移动页面",
-      "setup": "页面设置"
+      "setup": "页面设置",
+      "fields": "设置页码和日期"
     }
   },
   "image": {
@@ -1661,5 +1662,28 @@
     "h": "水平时间线",
     "v": "垂直时间线",
     "library": "同时打开时间线相关图库"
+  },
+  "fields": {
+    "number": "页码样式",
+    "align": "页码位置",
+    "none": "无",
+    "label": "页 1",
+    "left": "左",
+    "center": "居中",
+    "right": "右",
+    "removeNumber": "删除页码",
+    "removeDate": "删除日期",
+    "date": "类型",
+    "created": "创建日期",
+    "current": "当前日期",
+    "edited": "最近编辑日期",
+    "format": "样式",
+    "position": "位置",
+    "top_left": "左上",
+    "top_center": "顶部居中",
+    "top_right": "右上",
+    "bottom_left": "左下",
+    "bottom_center": "底部居中",
+    "bottom_right": "右下"
   }
 }

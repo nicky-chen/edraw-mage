@@ -85,9 +85,9 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 9、设计 0、视图 0、符号 15、高级 4", () => {
+  it("禁用项的数量：插入 7、设计 0、视图 0、符号 15、高级 4", () => {
     const expected: Record<string, number> = {
-      insert: 9,
+      insert: 7,
       design: 0,
       view: 0,
       symbols: 15,
@@ -237,13 +237,23 @@ describe("插入选项卡", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
-  it("竖排文本 / 公式 / 页码 / 日期与「其他」四项禁用（二维码已接线）", () => {
+  it("未插入日期时只开放类型，选中创建日期后保留页码设置", async () => {
+    const scene = testScene();
+    const fields = {number:"total", align:"center",date:null,format:0,position:"top_right"} as const;
+    scene.page.fields = fields;
+    const {actions} = renderTab("insert",{scene});
+    fireEvent.click(screen.getByRole("button",{name:"日期"}));
+    for (const name of ["样式","位置","删除日期"]) expect(isDisabled(screen.getByRole("menuitem",{name}))).toBe(true);
+    fireEvent.mouseEnter(screen.getByRole("menuitem",{name:"类型"}));
+    fireEvent.click(await screen.findByRole("menuitemradio",{name:"创建日期"}));
+    expect(actions.page).toHaveBeenCalledWith({kind:"set_page_fields",fields:{...fields,date:"created"}});
+  });
+
+  it("竖排文本 / 公式与「其他」四项禁用（二维码已接线）", () => {
     renderTab("insert");
     for (const name of [
       "竖排文本",
       "公式",
-      "页码",
-      "日期",
       "超链接",
       "附件",
       "注释",

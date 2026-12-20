@@ -1369,7 +1369,8 @@
       "fit": "頁面符合繪圖",
       "duplicate": "複製頁面",
       "move": "移動頁面",
-      "setup": "頁面設定"
+      "setup": "頁面設定",
+      "fields": "設定頁碼和日期"
     }
   },
   "image": {
@@ -1661,5 +1662,28 @@
     "h": "水平時間線",
     "v": "垂直時間線",
     "library": "同時開啟時間線相關圖庫"
+  },
+  "fields": {
+    "number": "頁碼樣式",
+    "align": "頁碼位置",
+    "none": "無",
+    "label": "頁 1",
+    "left": "左",
+    "center": "置中",
+    "right": "右",
+    "removeNumber": "刪除頁碼",
+    "removeDate": "刪除日期",
+    "date": "類型",
+    "created": "建立日期",
+    "current": "目前日期",
+    "edited": "最近編輯日期",
+    "format": "樣式",
+    "position": "位置",
+    "top_left": "左上",
+    "top_center": "頂部置中",
+    "top_right": "右上",
+    "bottom_left": "左下",
+    "bottom_center": "底部置中",
+    "bottom_right": "右下"
   }
 }

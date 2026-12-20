@@ -32,6 +32,83 @@ try {
       await p.locator('[data-canvas="page"]').first().waitFor();
       await click("tab", "插入");
       await snap("insert1454");
+      const fieldText = p.locator("[data-canvas=page] [data-decoration=title] text");
+      const sub = async (name) => {
+        await control("menuitem", name).hover();
+        const group = control("group", name);
+        await group.waitFor();
+        return group.getByRole("menuitemradio");
+      };
+      await press("页码");
+      assert(await control("menuitem", "页码位置").isDisabled());
+      assert(await control("menuitem", "删除页码").isDisabled());
+      const nums = await sub("页码样式");
+      assert.deepEqual(await nums.allTextContents(), ["无", "1", "1/1", "页 1", "~1~"]);
+      await snap("number82");
+      await nums.nth(2).click();
+      await fieldText.filter({ hasText: "1/1" }).waitFor();
+      await press("空白页");
+      await fieldText.filter({ hasText: "2/2" }).waitFor();
+      await press("页码");
+      const aligns = await sub("页码位置");
+      assert.equal(await aligns.count(), 3);
+      await aligns.last().click();
+      await press("日期");
+      assert(await control("menuitem", "样式").isDisabled());
+      const types = await sub("类型");
+      assert.equal(await types.count(), 4);
+      await types.nth(1).click();
+      await fieldText.nth(1).waitFor();
+      await press("日期");
+      const formats = await sub("样式");
+      assert.equal(await formats.count(), 18);
+      await snap("date82");
+      await formats.nth(14).click();
+      await fieldText.filter({ hasText: "星期" }).waitFor();
+      await press("日期");
+      const positions = await sub("位置");
+      assert.equal(await positions.count(), 6);
+      await positions.last().click();
+      await press("日期");
+      await control("menuitem", "位置").focus();
+      await p.keyboard.press("ArrowRight");
+      await control("menuitemradio", "右下").and(p.locator(":focus")).waitFor();
+      await p.keyboard.press("Escape");
+      await control("group", "位置").waitFor({ state: "hidden" });
+      await control("menu", "日期").waitFor();
+      await p.keyboard.press("Escape");
+      await control("menu", "日期").waitFor({ state: "hidden" });
+      const pages = await call("pages_render");
+      assert.equal(pages[0].decorations[0].lines[0].content, "1/2");
+      const [num, date] = pages[1].decorations[0].lines;
+      assert(date.y < num.y && Math.abs(num.x + num.width - date.x - date.width) < 0.01);
+      assert((await call("export_svg", { page: 0 })).toString().includes("1/2"));
+      await snap("fields82");
+      await press("日期");
+      await click("menuitem", "删除日期");
+      await fieldText.nth(1).waitFor({ state: "hidden" });
+      await press("页码");
+      await click("menuitem", "删除页码");
+      await fieldText.first().waitFor({ state: "hidden" });
+      await press("撤销");
+      await fieldText.filter({ hasText: "2/2" }).waitFor();
+      await press("撤销");
+      await fieldText.filter({ hasText: "星期" }).waitFor();
+      const title = (await scene()).doc.title;
+      await p.reload();
+      await click("tab", title);
+      await fieldText.filter({ hasText: "星期" }).waitFor();
+      await click("tab", "插入");
+      assert.equal((await scene()).page.fields.position, "bottom_right");
+      console.log("动态页码、18 项日期格式、位置避让、层级键盘、重启回读、预览及导出通过");
+      await press("空白页更多选项");
+      await click("menuitem", "空白页");
+      await fieldText.filter({ hasText: "3/3" }).waitFor();
+      await p.reload();
+      await click("tab", title);
+      await fieldText.filter({ hasText: "3/3" }).waitFor();
+      await click("tab", "插入");
+      const beforeInsert = (await scene()).history.undo.length;
       const undo = async () => {
         await press("撤销");
         await p
@@ -41,7 +118,8 @@ try {
       };
       await press("空白页更多选项");
       await snap("page81");
-      assert.equal((await scene()).pages.length, 1);
+      assert.equal((await scene()).pages.length, 3);
+      assert(await control("menuitem", "复制本页").isEnabled());
       await click("menuitem", "空白页");
       await undo();
       await press("图片更多选项");
@@ -89,7 +167,7 @@ try {
       await dialog.waitFor({ state: "hidden" });
       await control("button", "撤销").and(p.locator(":enabled")).waitFor();
       await p.locator("[data-pane=chart]").waitFor();
-      assert.equal((await scene()).history.undo.length, 1);
+      assert.equal((await scene()).history.undo.length, beforeInsert + 1);
       await undo();
       await press("时间线");
       await options.first().waitFor();
@@ -104,7 +182,7 @@ try {
       await click("menuitem", "复制本页");
       await control("button", "重做").and(p.locator(":disabled")).waitFor();
       const copy = await scene();
-      assert.equal(copy.pages.length, 2);
+      assert.equal(copy.pages.length, 4);
       assert.equal(copy.items.length, placed.items.length);
       await undo();
       await p.setViewportSize({ width: 1100, height: 740 });
@@ -118,13 +196,19 @@ try {
         .getByRole("combobox")
         .and(p.locator(":has(option[value=timeline]:checked)"))
         .waitFor();
-      assert.equal((await scene()).history.undo.length, 2);
+      assert.equal((await scene()).history.undo.length, beforeInsert + 2);
       console.log(
         "插入分体菜单、复制本页、图表、11 种时间线、取消、快捷键、图库定位及一步撤销通过",
       );
     } finally {
       await browser.close();
     }
+  });
+  await withBridge(db, async (call) => {
+    const restored = await call("doc_restore", { zoom: 1 });
+    assert.equal(restored.page.fields.position, "bottom_right");
+    assert.equal(restored.page.fields.format, 14);
+    assert.equal(restored.pages[0].decorations[0].lines[0].content, "1/3");
   });
 } finally {
   rmSync(dir, { recursive: true, force: true });

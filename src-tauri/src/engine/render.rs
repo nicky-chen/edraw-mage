@@ -1425,7 +1425,15 @@ fn item_transform(item: &RenderItem, with_flip: bool) -> String {
 
 /// 把整页写成 SVG（与界面同一份渲染项：位置、旋转、镜像、阴影、页面背景都带上）。
 /// 「导出为 SVG」与模板缩略图走它；导出文件的外壳（XML 声明、透明背景）见 `engine::export`。
+#[cfg(test)]
 pub fn page_to_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
+    page_to_svg_at(page, measurer, Default::default())
+}
+pub(super) fn page_to_svg_at(
+    page: &Page,
+    measurer: &dyn TextMeasurer,
+    context: super::page_fields::FieldContext,
+) -> String {
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">\n",
         num(page.size.width),
@@ -1433,7 +1441,7 @@ pub fn page_to_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
         num(page.size.width),
         num(page.size.height)
     );
-    out.push_str(&page_svg_fragment(page, measurer));
+    out.push_str(&page_svg_fragment_at(page, measurer, context));
     out.push_str("</svg>");
     out
 }
@@ -1479,6 +1487,13 @@ fn background_image_svg(image: &super::model::BackgroundImage, page: &Page) -> S
 }
 
 pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
+    page_svg_fragment_at(page, measurer, Default::default())
+}
+pub(super) fn page_svg_fragment_at(
+    page: &Page,
+    measurer: &dyn TextMeasurer,
+    context: super::page_fields::FieldContext,
+) -> String {
     let items = render_page(page, measurer);
     let mut out = String::new();
     if let Some(background) = &page.background {
@@ -1495,7 +1510,7 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
     }
     // 页面装饰（水印 → 边框与标题）：背景之上、元素之下
     out.push_str(&super::decoration::decorations_svg(
-        &super::decoration::page_decorations(page, measurer),
+        &context.decorations(page, measurer),
     ));
     let shadows: Vec<&RenderItem> = items.iter().filter(|item| item.shadow.is_some()).collect();
     let gradients: Vec<&RenderItem> = items

@@ -393,6 +393,7 @@ const ALL_KINDS = {
   "page.move": true,
   "page.rename": true,
   "page.setup": true,
+  "page.fields": true,
   "page.resize": true,
   "page.background": true,
   "page.auto_expand": true,

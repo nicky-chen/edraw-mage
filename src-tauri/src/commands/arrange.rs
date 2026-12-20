@@ -133,7 +133,12 @@ pub fn handle_layout_preview(
         page = grown;
     }
     Ok(LayoutPreview {
-        page: super::doc::page_preview(state, editor.doc.active_page, &page),
+        page: super::doc::page_preview(
+            state,
+            editor.doc.active_page,
+            &page,
+            super::field_context(state, &editor.doc)?,
+        ),
         count,
     })
 }
@@ -796,6 +801,25 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
         match req.action {
+            PageAction::SetPageFields { fields } => {
+                if fields.format >= 18 {
+                    return Err(AppError::InvalidInput("未知日期格式".into()));
+                }
+                let fields = (fields.number.is_some() || fields.date.is_some()).then_some(fields);
+                let mut changes = ops::ChangeSet::default();
+                for page in &editor.doc.pages {
+                    if page.fields != fields {
+                        let after = Page {
+                            fields: fields.clone(),
+                            ..page.clone()
+                        };
+                        changes
+                            .pages
+                            .extend(ops::update_page(&editor.doc, after)?.pages);
+                    }
+                }
+                commit_change_as(editor, changes, None, HistoryKind::PageFields)?;
+            }
             PageAction::Setup {
                 width,
                 height,
@@ -865,7 +889,8 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
                 // 新页面用「选项」里的默认页面尺寸（不跟着当前页走）
                 let size = page_defaults.page_size();
                 let index = editor.doc.active_page + 1;
-                let page = Page::new(next_page_name(&editor.doc), size);
+                let mut page = Page::new(next_page_name(&editor.doc), size);
+                page.fields = active_page(editor)?.fields.clone();
                 commit_change(
                     editor,
                     ops::insert_page(&editor.doc, page, Some(index)),
@@ -4061,6 +4086,60 @@ mod tests {
         let horizontal = insert(state, Point::new(0.0, 50.0), Point::new(200.0, 50.0));
         let vertical = insert(state, Point::new(100.0, 0.0), Point::new(100.0, 200.0));
         (horizontal, vertical)
+    }
+
+    #[test]
+    fn page_fields_follow_the_document_and_survive_undo_and_export() {
+        use crate::engine::decoration::Decoration;
+        use crate::engine::dto::PageSummary;
+        use crate::engine::model::TextAlign;
+        use crate::engine::page_fields::{
+            PageDatePosition, PageDateSource, PageFields, PageNumberStyle,
+        };
+        let mut state = state_with_rects(0);
+        let initial = page(&mut state, PageAction::Add);
+        let fields = PageFields {
+            number: Some(PageNumberStyle::Total),
+            align: TextAlign::Center,
+            date: Some(PageDateSource::Created),
+            position: PageDatePosition::BottomCenter,
+            format: 2,
+        };
+        let apply = |fields| PageAction::SetPageFields { fields };
+        let scene = page(&mut state, apply(fields.clone()));
+        let labels = scene.date_labels.unwrap();
+        assert_eq!(labels.len(), 18);
+        fn check(p: &PageSummary, number: &str, date: &str) {
+            let Decoration::Title { lines } = &p.decorations[0] else {
+                panic!("missing fields")
+            };
+            assert_eq!(lines[0].content, number);
+            assert_eq!(lines[1].content, date);
+            assert!(lines[0].y > lines[1].y);
+        }
+        check(&scene.pages[0], "1/2", &labels[2]);
+        check(&scene.pages[1], "2/2", &labels[2]);
+        let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.pages, initial.pages);
+        handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        let added = page(&mut state, PageAction::Add);
+        check(&added.page, "3/3", &labels[2]);
+        let moved = page(&mut state, PageAction::Move { index: 2, to: 0 });
+        assert_eq!(moved.page.id, added.page.id);
+        check(&moved.page, "1/3", &labels[2]);
+        let svg = super::super::export::handle_export_svg(&state, Default::default()).unwrap();
+        assert!(String::from_utf8(svg).unwrap().contains("1/3"));
+        assert!(handle_page(
+            &mut state,
+            PageRequest {
+                zoom: 1.,
+                action: apply(PageFields {
+                    format: 18,
+                    ..fields
+                })
+            }
+        )
+        .is_err());
     }
 
     #[test]

@@ -88,6 +88,9 @@ pub struct PageSummary {
     #[serde(default)]
     #[ts(optional)]
     pub setup: Option<super::model::PageSetup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fields: Option<super::page_fields::PageFields>,
 }
 
 /// 页面背景图（下发用）：资源引用与摆放方式；宽高是原始显示尺寸（pt）。
@@ -150,6 +153,9 @@ pub struct SceneDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub connector_defaults: Option<DefaultConnectorSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub date_labels: Option<Vec<String>>,
 }
 
 /// 画布上的一个自定义连接点：属于哪个图形的第几个自定义连接点。
@@ -780,6 +786,9 @@ pub enum PageAction {
     /// 设置当前页的背景图；`None` 是去掉。
     SetBackgroundImage {
         image: Option<BackgroundImage>,
+    },
+    SetPageFields {
+        fields: super::page_fields::PageFields,
     },
     Setup {
         width: f64,
