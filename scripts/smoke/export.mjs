@@ -62,6 +62,29 @@ try {
       assert.equal((await call("redo", { zoom: 1 })).page.background_image.fit, fit);
       await call("undo", { zoom: 1 });
     }
+    // 8pt 图块覆盖整页超过 4096 次。相邻单元图案重复，禁止退化成拉伸。
+    await call("doc_new", {});
+    for (const data_url of [
+      "data:image/gif;base64,R0lGODdhCAAIAIEAAP///wAAAAAAAAAAACwAAAAACAAIAAAIGwADCAwAoCCAgQQNIjR4cCDDhQodRhT4UGLBgAA7",
+      "data:image/webp;base64,UklGRi4AAABXRUJQVlA4ICIAAACQAQCdASoIAAgAAAAAJaQAAp1HI1AA/v//xR1//78gAAAA",
+      "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/2wBDAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wgARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAL/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAGQf//EABUQAQEAAAAAAAAAAAAAAAAAAAAI/9oACAEBAAEFAoYf/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFxAAAwEAAAAAAAAAAAAAAAAAAAeGxv/aAAgBAQAGPwJoxOuP/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyEH/9oADAMBAAIAAwAAABAD/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPxB//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPxB//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA3/9k=",
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAGElEQVR4nGNkQAL///+Hs5mQJZDB4JQAADL4Aw1i3UAYAAAAAElFTkSuQmCC",
+      "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPjxyZWN0IHdpZHRoPSI0IiBoZWlnaHQ9IjgiLz48L3N2Zz4=",
+    ]) {
+      const asset = await call("asset_upload", { data_url });
+      await call("page", {
+        zoom: 1,
+        action: {
+          kind: "set_background_image",
+          image: { asset_id: asset.id, fit: "tile", width: 8, height: 8 },
+        },
+      });
+      const pdf = await call("export_pdf");
+      assert(pdf.includes("/PatternType"), data_url.slice(0, 20));
+      const p = pixels(pdf);
+      for (const x of [1, 9, 241, 505])
+        assert(p[x] < 75 && p[x + 4] > 185, [data_url.slice(0, 18), x, p[x], p[x + 4]].join(" "));
+    }
     await call("doc_new", {});
     await call("page", {
       zoom: 1,
