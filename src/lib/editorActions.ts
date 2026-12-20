@@ -39,7 +39,8 @@ export type StyleChange = Omit<StyleRequest, "zoom">;
 export type Tool = "select" | "lasso" | "draw" | "text" | "connector" | "ports";
 
 /** 「形状」工具当前画的东西；`line` 是线条工具（用不带箭头的直线承载）。 */
-export type DrawTool = "rectangle" | "ellipse" | "line" | "bezier";
+export type DrawingShape = "rectangle" | "ellipse" | "rounded_rectangle" | "pentagon" | "star5" | "quarter_arc" | "spiral";
+export type DrawTool = DrawingShape | "line" | "bezier" | "pencil";
 
 /** 元素种类（「按类型选择」用）：与渲染项的 `kind` 同一组取值。 */
 export type ElementKind = ElementKindTag;

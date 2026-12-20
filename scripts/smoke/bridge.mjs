@@ -3,14 +3,14 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 import { createInterface } from "node:readline";
 
-export async function withBridge(db, check) {
+export async function withBridge(db, check, stencils) {
   const server = createServer().listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address();
   await new Promise((resolve) => server.close(resolve));
   const proc = spawn(
     process.env.EM_BIN || "target/debug/edraw-mage",
-    ["--webui", String(port), "--db", db],
+    ["--webui", String(port), "--db", db, ...(stencils ? ["--stencils", stencils] : [])],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
   const timeout = setTimeout(() => proc.kill(), 60000);

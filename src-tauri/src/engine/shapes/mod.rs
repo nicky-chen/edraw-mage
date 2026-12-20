@@ -109,6 +109,8 @@ pub enum ShapeKind {
     Container,
     ListBlock,
     Grid,
+    QuarterArc,
+    Spiral,
 }
 
 /// 符号分类：符号库面板按它分组，界面按 `library.cat.<id>` 取名。
@@ -485,6 +487,8 @@ symbol_table! {
     Container => (Frame, 300.0, 200.0, rect_path, |w, h| format!("M0 {} H{}", num(0.15 * h), num(w)), [0.0, 0.15, 0.0, 0.0], true),
     ListBlock => (Frame, 200.0, 150.0, rect_path, |w, h| format!("M0 {} H{} M0 {} H{} M0 {} H{}", num(0.25 * h), num(w), num(0.5 * h), num(w), num(0.75 * h), num(w)), [0.0, 0.1, 0.0, 0.0], true),
     Grid => (Frame, 180.0, 120.0, rect_path, |w, h| format!("M{} 0 V{} M{} 0 V{} M0 {} H{} M0 {} H{}", num(w / 3.0), num(h), num(2.0 * w / 3.0), num(h), num(h / 3.0), num(w), num(2.0 * h / 3.0), num(w)), [0.0, 0.0, 0.0, 0.0], true),
+    QuarterArc => (Basic, 120.0, 120.0, quarter_arc_path, no_details, [0.0, 0.0, 0.0, 0.0], false),
+    Spiral => (Basic, 120.0, 120.0, spiral_path, no_details, [0.0, 0.0, 0.0, 0.0], false),
 }
 
 #[cfg(test)]
@@ -638,6 +642,8 @@ impl ShapeKind {
             ShapeKind::Container => "container",
             ShapeKind::ListBlock => "list_block",
             ShapeKind::Grid => "grid",
+            ShapeKind::QuarterArc => "quarter_arc",
+            ShapeKind::Spiral => "spiral",
         }
     }
 }
@@ -661,6 +667,46 @@ pub fn shape_details(geometry: impl Into<Geometry>, w: f64, h: f64) -> String {
 /// 没有细节线。
 fn no_details(_: f64, _: f64) -> String {
     String::new()
+}
+
+fn quarter_arc_path(w: f64, h: f64) -> String {
+    let k = 1.0 - 4.0 * (2.0_f64.sqrt() - 1.0) / 3.0;
+    format!(
+        "M0 {} C0 {} {} 0 {} 0",
+        num(h),
+        num(k * h),
+        num(k * w),
+        num(w)
+    )
+}
+
+/// 阿基米德螺旋，按八分之一圈分段，将两端切向量转成三次贝塞尔控制点。
+fn spiral_path(w: f64, h: f64) -> String {
+    use std::f64::consts::FRAC_PI_4;
+    let step = FRAC_PI_4;
+    let scale = 1.0 / (20.0 * step);
+    let point = |i: usize, offset: f64| {
+        let angle = i as f64 * step;
+        let (s, c) = angle.sin_cos();
+        let t = offset * step / 3.0;
+        let x = angle * c + t * (c - angle * s);
+        let y = angle * s + t * (s + angle * c);
+        format!(
+            "{} {}",
+            num(w * 0.5 * (1.0 + scale * x)),
+            num(h * 0.5 * (1.0 + scale * y))
+        )
+    };
+    let mut d = format!("M{}", point(0, 0.0));
+    for i in 0..20 {
+        d.push_str(&format!(
+            " C{} {} {}",
+            point(i, 1.0),
+            point(i + 1, -1.0),
+            point(i + 1, 0.0)
+        ));
+    }
+    d
 }
 
 /// 把相对坐标（0–1，分别乘宽高）的点连成闭合多边形。
@@ -1662,6 +1708,12 @@ mod tests {
 
     #[test]
     fn line_symbols_are_unfilled_by_default() {
+        for kind in [ShapeKind::QuarterArc, ShapeKind::Spiral] {
+            let path = shape_path(kind, 120.0, 90.0);
+            assert!(!kind.def().filled);
+            assert!(!path.contains('Z'));
+            assert!(path.contains('C'));
+        }
         assert!(!ShapeKind::BracketLeft.def().filled);
         assert!(!ShapeKind::BraceRight.def().filled);
         assert!(ShapeKind::Rectangle.def().filled);

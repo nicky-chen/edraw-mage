@@ -1,3 +1,4 @@
+import { canSaveSymbol } from "@/lib/selectionCaps";
 import { DesignDefaults } from "./DesignDefaults";
 import {AiContext,AI_TASKS} from "@/components/LocalAi";
 import {Bot,Workflow,ImagePlus,ScanSearch,BookOpen,Scissors,Eraser,WandSparkles,TextCursor,ScanText} from "lucide-react";
@@ -44,7 +45,7 @@ import {
   WatermarkButton,
 } from "./designGroup";
 import { TableInsertDialog, TablePicker } from "./TablePicker";
-import { ClipboardGroup, ToolsGroup } from "./homeTools";
+import { ClipboardGroup, ToolsGroup, DrawingGlyph, symbolTools } from "./homeTools";
 import { SymbolPicker } from "./SymbolPicker";
 import { StyleGroup } from "./styleGroup";
 import { ThemeSchemeMenu } from "./ThemeSchemeMenu";
@@ -732,7 +733,7 @@ function ViewTab() {
 
 function SymbolsTab() {
   const { t } = useTranslation();
-  const { tool, setTool, openLibraryDialog } = useEditorActions();
+  const { tool, setTool, openLibraryDialog, setDrawTool, drawTool, saveSelectionAsSymbol, scene } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   return (
@@ -743,81 +744,95 @@ function SymbolsTab() {
           <PlannedButton
             icon="newLibrary"
             label={b("newLibrary")}
-            variant="compact"
+            variant="small"
             iconSize={16}
           />
           {/* 预定义库 = 符号库目录对话框 */}
-          <BigButton
+          <SmallButton
             icon="predefinedLibrary"
             label={b("predefinedLibrary")}
-            compact
-            iconSize={16}
             onClick={openLibraryDialog}
           />
         </Stack>
       </RibbonGroup>
       <RibbonGroup label={g("drawTools")}>
         {/* 选择是切换按钮：按下态 = 当前就是选择工具 */}
-        <BigButton
+        <BigButton iconSize={20}
           icon="select"
           label={b("select")}
           active={tool === "select"}
           onClick={() => setTool("select")}
         />
-        {/* 钢笔 / 铅笔 / 锚点：引擎没有路径编辑 */}
-        <PlannedButton icon="penTool" label={b("penTool")} />
-        <PlannedButton icon="pencil" label={b("pencil")} />
-        <PlannedButton icon="moveAnchor" label={b("moveAnchor")} />
-        <PlannedButton icon="addAnchor" label={b("addAnchor")} />
-        <PlannedButton icon="deleteAnchor" label={b("deleteAnchor")} />
-        <PlannedButton icon="convertAnchor" label={b("convertAnchor")} />
+        {/* 钢笔 / 锚点需要可编辑路径 */}
+        <PlannedButton iconSize={20} icon="penTool" label={b("penTool")} />
+        <BigButton iconSize={20} icon="pencil" label={b("pencil")}
+          active={tool === "draw" && drawTool === "pencil"} onClick={() => setDrawTool("pencil")} />
+        <PlannedButton iconSize={20} icon="moveAnchor" label={b("moveAnchor")} />
+        <PlannedButton iconSize={20} icon="addAnchor" label={b("addAnchor")} />
+        <PlannedButton iconSize={20} icon="deleteAnchor" label={b("deleteAnchor")} />
+        <PlannedButton iconSize={20} icon="convertAnchor" label={b("convertAnchor")} />
+        <div className="ml-2 grid grid-cols-4 gap-x-1" data-symbol-tools="">
+          {symbolTools.map(name => {
+            const label = t(name === "line" ? "ribbon.tools.line" : "shape." + name);
+            const selected = tool === "draw" && drawTool === name;
+            return (
+              <button type="button" key={name} title={label} aria-label={label}
+                aria-pressed={selected} onClick={() => setDrawTool(name)}
+                className={cn("flex h-7 w-8 items-center justify-center rounded-sm hover:bg-menu-hover", selected && "bg-accent")}>
+                <DrawingGlyph name={name} size={20} />
+              </button>
+            );
+          })}
+        </div>
       </RibbonGroup>
       <RibbonGroup label={g("boolean")}>
         {/* 布尔操作：引擎没有路径布尔运算 */}
         <div className="grid grid-cols-3 content-start gap-0.5">
-          <PlannedButton icon="boolUnion" label={b("boolUnion")} variant="compact" iconSize={18} />
+          <PlannedButton icon="boolUnion" label={b("boolUnion")} variant="small" iconSize={18} />
           <PlannedButton
             icon="boolCombine"
             label={b("boolCombine")}
-            variant="compact"
+            variant="small"
             iconSize={18}
           />
-          <PlannedButton icon="boolClip" label={b("boolClipTop")} variant="compact" iconSize={18} />
-          <PlannedButton icon="boolSplit" label={b("boolSplit")} variant="compact" iconSize={18} />
+          <PlannedButton icon="boolClip" label={b("boolClipTop")} variant="small" iconSize={18} />
+          <PlannedButton icon="boolSplit" label={b("boolSplit")} variant="small" iconSize={18} />
           <PlannedButton
             icon="boolIntersect"
             label={b("boolIntersect")}
-            variant="compact"
+            variant="small"
             iconSize={18}
           />
           <PlannedButton
             icon="boolSubtract"
             label={b("boolClipBottom")}
-            variant="compact"
+            variant="small"
             iconSize={18}
           />
         </div>
       </RibbonGroup>
       <RibbonGroup label={g("symbolEdit")}>
         {/* 文本工具与「开始」里的「文本」同一个工具 */}
-        <BigButton
+        <BigButton iconSize={20}
           icon="textTool"
           label={b("textTool")}
           active={tool === "text"}
           onClick={() => setTool("text")}
         />
         {/* 连接点工具：给图形加 / 拖 / 删自定义连接点（开着用，Esc 或再点一下退出） */}
-        <BigButton
+        <BigButton iconSize={20}
           icon="portTool"
           label={b("portTool")}
           active={tool === "ports"}
           onClick={() => setTool(tool === "ports" ? "select" : "ports")}
         />
-        <PlannedButton icon="symbolData" label={b("symbolData")} />
-        <PlannedButton icon="smartShape" label={b("smartShape")} />
+        <PlannedButton iconSize={20} icon="symbolData" label={b("symbolData")} />
+        <PlannedButton iconSize={20} icon="smartShape" label={b("smartShape")} />
       </RibbonGroup>
       <RibbonGroup label={g("save")}>
-        <PlannedButton icon="saveSymbol" label={b("saveSymbol")} />
+        <BigButton iconSize={20} icon="saveSymbol" label={b("saveSymbol")}
+          disabled={!canSaveSymbol(scene)} onClick={saveSelectionAsSymbol}
+          description={t("library.saveSymbolHint")} />
       </RibbonGroup>
     </>
   );

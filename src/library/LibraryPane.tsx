@@ -1,3 +1,4 @@
+import { canSaveSymbol } from "@/lib/selectionCaps";
 import { AiContext } from "@/components/LocalAi";
 import {
   useContext,
@@ -158,10 +159,7 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
     );
 
   /** 「存为符号」只在恰好选中一个图形时可用（连接线、文本框、组合都存不了，引擎也会拒收）。 */
-  const selected = scene?.selection?.ids ?? [];
-  const only =
-    selected.length === 1 ? scene?.items.find((item) => item.id === selected[0]) : undefined;
-  const canSave = only?.kind === "shape";
+  const canSave = canSaveSymbol(scene);
 
   const manageItems: MenuItem[] = [
     { id: "add", label: t("library.menuAdd"), icon: "plus", onSelect: onOpenDialog },

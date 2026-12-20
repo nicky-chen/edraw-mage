@@ -54,6 +54,12 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
   };
 }
 
+/** 符号库只接受单个图形的轮廓。 */
+export function canSaveSymbol(scene: SceneDto | null) {
+  const ids = scene?.selection?.ids;
+  return !!scene && ids?.length === 1 && scene.items.some(item => item.id === ids[0] && item.kind === "shape");
+}
+
 /** 样式类按钮的可用条件（审计报告 2.1 的矩阵）。 */
 export interface StyleCaps {
   /** 填充：选择集里有图形或文本框才可用（连接线没有填充面）。 */

@@ -130,8 +130,8 @@
   background-color: transparent;
 }
 
-/* 开始页只改变命令图标，色板、菜单和样式缩略图保留内容色。 */
-[data-ribbon-tab="home"] button:not(.ribbon-popup button) > svg.text-icon-ink,
+/* 只改变命令图标，色板、菜单和样式缩略图保留内容色。 */
+:is([data-ribbon-tab="symbols"],[data-ribbon-tab="advanced"],[data-ribbon-tab="home"]) button:not(.ribbon-popup button) > svg.text-icon-ink,
 [data-ribbon-tab="home"] [data-split] button > span > svg.text-icon-ink {
   --icon-blue: var(--foreground);
   --icon-blue-light: var(--background);
@@ -159,6 +159,22 @@
   [data-ribbon-tab="home"] .arrange-actions { @apply gap-x-2; }
   [data-ribbon-tab="home"] .arrange-actions > div > button > svg:first-child { @apply h-5 w-5; }
 }
+
+/* 符号、高级两页的两排命令和单行大按钮共用基线。 */
+:is([data-ribbon-tab="symbols"], [data-ribbon-tab="advanced"]) > div {
+  @apply my-2 h-auto px-2.5;
+}
+:is([data-ribbon-tab="symbols"], [data-ribbon-tab="advanced"]) > div > div:first-child {
+  @apply gap-x-1.5 pt-0;
+}
+:is([data-ribbon-tab="symbols"], [data-ribbon-tab="advanced"]) button.h-14 {
+  @apply gap-2 px-1.5;
+}
+[data-ribbon-tab="advanced"] button.h-14 > svg:first-child {
+  @apply h-5 w-5;
+}
+[data-ribbon-tab="symbols"] button.h-6 { @apply h-8; }
+[data-ribbon-tab="symbols"] button[aria-pressed="true"] { @apply bg-menu-hover text-foreground; }
 
 .arrange-grid svg {
   @apply h-5 w-5;

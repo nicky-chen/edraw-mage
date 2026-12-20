@@ -1089,7 +1089,9 @@
     "title_block": "標題欄",
     "container": "容器",
     "list_block": "清單",
-    "grid": "網格"
+    "grid": "網格",
+    "quarter_arc": "弧線",
+    "spiral": "螺旋線"
   },
   "color": {
     "themeColors": "主題色彩",

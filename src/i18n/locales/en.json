@@ -1089,7 +1089,9 @@
     "title_block": "Title block",
     "container": "Container",
     "list_block": "List",
-    "grid": "Grid"
+    "grid": "Grid",
+    "quarter_arc": "Arc",
+    "spiral": "Spiral"
   },
   "color": {
     "themeColors": "Theme Colors",

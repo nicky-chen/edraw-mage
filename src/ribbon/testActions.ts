@@ -262,6 +262,8 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
 /** `EditorActions` 里全部函数字段的名字：没在 `makeActions` 里给值的都补成 `vi.fn`。 */
 const ACTION_NAMES: Record<string, true> = {
   setTool: true,
+  setDrawTool: true,
+  saveSelectionAsSymbol: true,
   arrange: true,
   clipboard: true,
   setStyle: true,

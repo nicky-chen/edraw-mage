@@ -81,12 +81,12 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 10、设计 0、视图 0、符号 16、高级 6", () => {
+  it("禁用项的数量：插入 10、设计 0、视图 0、符号 15、高级 6", () => {
     const expected: Record<string, number> = {
       insert: 10,
       design: 0,
       view: 0,
-      symbols: 16,
+      symbols: 15,
       advanced: 6,
     };
     for (const tab of OTHER_TABS) {
@@ -104,7 +104,7 @@ describe("五个选项卡不留空壳", () => {
         `禁用的「${nameOf(control)}」不该带下拉箭头`,
       ).toBe(false);
       // 超链接 / 注释是真按钮：只是没选中元素时禁用，提示不是「即将推出」
-      if (tab === "insert" && ["超链接", "注释"].includes(nameOf(control))) {
+      if ((tab === "insert" && ["超链接", "注释"].includes(nameOf(control))) || (tab === "symbols" && nameOf(control) === "保存符号")) {
         expect(control.parentElement?.getAttribute("title")).not.toBe("即将推出");
         continue;
       }
@@ -684,11 +684,26 @@ describe("符号选项卡", () => {
     expect(actions.setTool).toHaveBeenCalledWith("ports");
   });
 
-  it("钢笔 / 铅笔 / 锚点、布尔操作六项、符号数据、创建智能形状、保存符号禁用", () => {
+  it("两排工具依次能选择对应形状，铅笔独立于连接线", () => {
+    const { actions } = renderTab("symbols");
+    const tools = screen.getByRole("tabpanel").querySelectorAll<HTMLButtonElement>("[data-symbol-tools] button");
+    expect(Array.from(tools, nameOf)).toEqual(["矩形", "五边形", "五角星", "线条工具", "圆角矩形", "椭圆", "弧线", "螺旋线"]);
+    for (const node of tools) fireEvent.click(node);
+    fireEvent.click(screen.getByRole("button", { name: "铅笔工具" }));
+    expect(vi.mocked(actions.setDrawTool).mock.calls.flat()).toEqual(["rectangle","pentagon","star5","line","rounded_rectangle","ellipse","quarter_arc","spiral","pencil"]);
+  });
+
+  it("单选图形从符号页存到我的库", () => {
+    const scene = testScene({ selection: { ids: ["e1"] } });
+    const { actions } = renderTab("symbols", { scene });
+    fireEvent.click(screen.getByRole("button", { name: "保存符号" }));
+    expect(actions.saveSelectionAsSymbol).toHaveBeenCalledOnce();
+  });
+
+  it("空选区钢笔 / 锚点、布尔操作六项、符号数据、创建智能形状、保存符号禁用", () => {
     renderTab("symbols");
     for (const name of [
       "钢笔工具",
-      "铅笔工具",
       "移动锚点",
       "添加锚点",
       "删除锚点",

@@ -1,4 +1,4 @@
-import {canReorder} from "@/lib/selectionCaps";
+import {canReorder, canSaveSymbol} from "@/lib/selectionCaps";
 import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
 import type { Alignment } from "@/lib/types/bindings/Alignment";
@@ -372,7 +372,7 @@ export function buildElementMenu({
       id: "add-to-library",
       label: t("menu.addToLibrary"),
       icon: "newLibrary",
-      disabled: false,
+      disabled: !canSaveSymbol(scene),
       onPick: actions.saveSelectionAsSymbol,
     },
     // 唯一选中的是符号包里的符号：能直接跳到它所在的库

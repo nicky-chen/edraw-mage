@@ -301,6 +301,54 @@ try {
         h.y,
       );
       await clearDrawing();
+      {
+        await p.getByRole("tab", { name: "符号", exact: true }).click();
+        const tools = p.locator("[data-symbol-tools] button");
+        assert.equal(await tools.count(), 8);
+        assert(await button("保存符号").isDisabled());
+        await snap("symbol-tools");
+        await button("铅笔工具").click();
+        const stroke = (await draw(540, 360, 165, 60)).items[0];
+        assert.equal(stroke.connector_kind, "freehand");
+        assert.equal(stroke.begin_arrow, "none");
+        assert.equal(stroke.end_arrow, "none");
+        await clearDrawing();
+        for (const [index, kind] of ["rectangle","pentagon","star5","line","rounded_rectangle","ellipse","quarter_arc","spiral"].entries()) {
+          await tools.nth(index).click();
+          if (kind === "line") {
+            const straight = (await draw(545, 355, 140, 95)).items[0];
+            assert.equal(straight.connector_kind, "straight");
+            assert(await button("保存符号").isDisabled());
+          } else {
+            await p.mouse.move(730, 456);
+            await p.mouse.down();
+            await p.mouse.move(550, 350, { steps: 6 });
+            const tag = kind === "rectangle" ? "rect" : kind === "ellipse" ? "ellipse" : "path";
+            await p.locator("[data-canvas=draw-preview] " + tag).waitFor();
+            await p.mouse.up();
+            await figures.first().waitFor();
+            const item = (await call("scene_get", { zoom: 1 })).items[0];
+            assert.equal(item.shape, kind);
+            if (kind === "spiral") {
+              await button("保存符号").click();
+              const dialog = p.getByRole("dialog", { name: "存为符号" });
+              await dialog.getByRole("textbox").fill("曲线样例");
+              const saved = p.waitForResponse(r => r.url().endsWith("/symbol_save"));
+              await dialog.getByRole("button", { name: "确定" }).click();
+              assert.equal((await (await saved).json()).persisted, true);
+              await dialog.waitFor({ state: "detached" });
+            }
+          }
+          await clearDrawing();
+        }
+        await rail.getByRole("button", { name: "符号" }).click();
+        await button("曲线样例").click();
+        await figures.first().waitFor();
+        assert((await call("scene_get", { zoom: 1 })).items[0].stencil);
+        await clearDrawing();
+        await p.getByRole("tab", { name: "开始", exact: true }).click();
+        console.log("铅笔、八种绘图工具、保存符号与重新插入通过");
+      }
       await button("选择").click();
       const textMenu = await open("文本");
       await textMenu.getByText("自动换行").click();
@@ -1044,7 +1092,7 @@ try {
     } finally {
       await browser.close();
     }
-  });
+  }, join(dir, "stencils"));
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

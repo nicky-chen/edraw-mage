@@ -1,3 +1,4 @@
+import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 import {materialDrop} from "@/library/materialDrag";
 import { AiContext } from "@/components/LocalAi";
 import {
@@ -34,6 +35,7 @@ import {
   textStylePatch,
   useEditorActions,
   type DrawTool,
+  type DrawingShape,
   type Tool,
   type ViewSettings,
 } from "@/lib/editorActions";
@@ -1394,6 +1396,8 @@ type Drag =
   | {
       kind: "drawing";
       tool: "draw" | "text";
+      shape?: DrawingShape;
+      symbol?: SymbolSummary;
       press: Point;
       clientX: number;
       clientY: number;
@@ -1423,7 +1427,8 @@ interface RubberBand {
   y: number;
   width: number;
   height: number;
-  kind: "rectangle" | "ellipse" | "text";
+  kind: DrawingShape | "text";
+  symbol?: SymbolSummary;
 }
 
 /** 绘图 / 文本工具的橡皮筋：矩形 / 椭圆 / 文本框的虚线轮廓。只是预览，几何以引擎落的为准。 */
@@ -1436,7 +1441,14 @@ function DrawPreview({ band, zoom }: { band: RubberBand; zoom: number }) {
   };
   return (
     <g data-canvas="draw-preview" aria-hidden="true">
-      {kind === "ellipse" ? (
+      {band.symbol ? (
+        <svg x={band.x} y={band.y} width={band.width} height={band.height}
+          viewBox={"0 0 " + band.symbol.width + " " + band.symbol.height}
+          preserveAspectRatio={kind === "star5" ? "xMidYMid meet" : "none"} overflow="visible">
+          <path d={band.symbol.path} className={band.symbol.filled ? stroke.className : "fill-none stroke-primary"}
+            strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+        </svg>
+      ) : kind === "ellipse" ? (
         <ellipse
           cx={band.x + band.width / 2}
           cy={band.y + band.height / 2}
@@ -1966,7 +1978,8 @@ export function CanvasStage({
   const lineGesture = (point: Point): GestureKind => ({
     kind: "connect",
     start: { kind: "free", point },
-    connector: drawTool==="bezier"?"bezier":"straight",
+    connector: drawTool === "bezier" ? "bezier" : "straight",
+    ...(drawTool === "pencil" ? { freehand: true } : {}),
     plain: true,
     ...(!avoidObstacles ? { avoid: false } : {}),
   });
@@ -1981,6 +1994,7 @@ export function CanvasStage({
   /** 用绘图工具落一个图形：`exact` 让引擎就按给定矩形落、不找空位。会话的插入没有这两个开关，
    *  同样是直接发命令再重取场景。 */
   const drawShape = async (
+    shape: DrawingShape,
     x: number,
     y: number,
     width: number,
@@ -1989,7 +2003,7 @@ export function CanvasStage({
   ) => {
     try {
       await insertShape({
-        shape: drawTool === "ellipse" ? "ellipse" : "rectangle",
+        shape,
         x,
         y,
         width,
@@ -2033,10 +2047,13 @@ export function CanvasStage({
       onEditingChange(next?.selection?.ids[0] ?? null);
       return;
     }
+    const shape = drawing.shape ?? "rectangle";
     if (!dragged) {
       // 单击：按参考软件的默认尺寸落在点击处（中心对准点击的位置）
-      const { width, height } = DRAW_DEFAULTS[drawTool === "ellipse" ? "ellipse" : "rectangle"];
+      const { width, height } = shape === "ellipse" || shape === "rectangle"
+        ? DRAW_DEFAULTS[shape] : drawing.symbol ?? DRAW_DEFAULTS.ellipse;
       await drawShape(
+        shape,
         drawing.press.x - width / 2,
         drawing.press.y - height / 2,
         width,
@@ -2046,7 +2063,7 @@ export function CanvasStage({
       return;
     }
     // 拖出来的矩形：按下点 + 到当前指针的有向距离交给引擎；等比（Shift）的归一也在引擎里做
-    await drawShape(drawing.press.x, drawing.press.y, dx, dy, event.shiftKey);
+    await drawShape(shape, drawing.press.x, drawing.press.y, dx, dy, event.shiftKey);
   };
 
   /** 松开处的页面坐标：与指针事件同一个换算（页面在视口里的位置取页面 SVG 的框）。 */
@@ -2310,8 +2327,10 @@ export function CanvasStage({
 
     // 工具态：绘图 / 文本工具按下后拖出橡皮筋预览，松手落下去（不等引擎往返）；
     // 连接线与线条工具拖一条线。开着「重复当前工具」时画完不回选择工具
-    if (tool === "draw" && drawTool !== "line" && drawTool !== "bezier") {
-      drag.current = { kind: "drawing", tool: "draw", press: point, ...sample };
+    if (tool === "draw" && drawTool !== "line" && drawTool !== "bezier" && drawTool !== "pencil") {
+      const symbol = drawTool === "rectangle" || drawTool === "ellipse" ? undefined :
+        actions.symbols.find(group => group.category === "basic")?.symbols.find(item => item.id === drawTool);
+      drag.current = { kind: "drawing", tool: "draw", shape: drawTool, symbol, press: point, ...sample };
       return;
     }
     if (tool === "draw" || tool === "connector") {
@@ -2572,7 +2591,8 @@ export function CanvasStage({
         y: Math.min(drawing.press.y, point.y),
         width: Math.abs(point.x - drawing.press.x),
         height: Math.abs(point.y - drawing.press.y),
-        kind: drawing.tool === "text" ? "text" : drawTool === "ellipse" ? "ellipse" : "rectangle",
+        kind: drawing.tool === "text" ? "text" : drawing.shape ?? "rectangle",
+        symbol: drawing.symbol,
       });
       return;
     }

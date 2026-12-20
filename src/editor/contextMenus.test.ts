@@ -330,7 +330,11 @@ describe("buildElementMenu · 出项", () => {
     const saveSelectionAsSymbol = vi.fn();
     const openLibraryDialog = vi.fn();
     const builtin = elementMenu([rect], { ids: ["a"] }, { actions: { saveSelectionAsSymbol } });
-    expect(idsOf(builtin)).toContain("add-to-library");
+    expect(byId(builtin, "add-to-library")).toMatchObject({ disabled: false });
+    for (const items of [[item("t", "text")], [rect, item("b", "shape")]]) {
+      const entries = elementMenu(items, { ids: items.map(entry => entry.id) }, { actions: { saveSelectionAsSymbol } });
+      expect(byId(entries, "add-to-library")).toMatchObject({ disabled: true });
+    }
     expect(idsOf(builtin)).not.toContain("open-library");
 
     const stencil = item("s", "shape", { stencil: "pack/demo/gear" });

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
-import { styleChange, useEditorActions, type DrawTool } from "@/lib/editorActions";
+import { styleChange, useEditorActions, type DrawingShape } from "@/lib/editorActions";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import { cn } from "@/lib/utils";
@@ -119,12 +119,49 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
 }
 
 /** 绘图工具的小图形（下拉项与主体按钮共用）。 */
-const DRAW_GLYPHS: Record<DrawTool, GlyphName> = {
-  rectangle: "rectangle",
-  ellipse: "ellipse",
-  line: "line",
-  bezier: "bezier",
-};
+export const symbolTools = [
+  "rectangle",
+  "pentagon",
+  "star5",
+  "line",
+  "rounded_rectangle",
+  "ellipse",
+  "quarter_arc",
+  "spiral",
+] as const;
+
+export function DrawingGlyph({
+  name,
+  size = 18,
+}: {
+  name: DrawingShape | "line" | "bezier" | "pencil";
+  size?: number;
+}) {
+  const { symbols } = useEditorActions();
+  if (name === "pencil") return <Icon name="pencil" size={size} />;
+  if (name === "line" || name === "bezier" || name === "rectangle" || name === "ellipse")
+    return <Glyph name={name} size={size} />;
+  const item = symbols
+    .find((group) => group.category === "basic")
+    ?.symbols.find((entry) => entry.id === name);
+  if (!item) return <Shapes size={size} />;
+  return (
+    <svg
+      aria-hidden
+      width={size}
+      height={size}
+      viewBox={"0 0 " + item.width + " " + item.height}
+      className="overflow-visible fill-none stroke-icon-ink p-0.5"
+    >
+      <path
+        d={item.path}
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
 
 /** 剪贴板四宫格里的一格：上排剪切与格式刷，下排复制与粘贴。 */
 function CellButton({
@@ -363,7 +400,7 @@ export function ToolsGroup() {
               onMain: () => actions.setDrawTool(drawTool),
               active: tool === "draw",
               arrowLabel: more(shapesLabel),
-              iconNode: <Glyph name={DRAW_GLYPHS[drawTool]} size={20} />,
+              iconNode: <DrawingGlyph name={drawTool} size={20} />,
             }}
           >
             {(["rectangle", "ellipse", "line", "bezier"] as const).map((name) => (
