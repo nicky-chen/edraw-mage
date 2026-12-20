@@ -563,6 +563,22 @@
       "line_height": "行间距",
       "sizes": "可选字号",
       "faces": "可选风格"
+    },
+    "gridSettings": {
+      "open": "打开网格和页边距设置",
+      "grid": "网格设置",
+      "show": "显示背景网格线",
+      "auto": "根据标尺自动计算",
+      "horizontal": "网格水平间距",
+      "columns": "网格水平细分",
+      "vertical": "网格垂直间距",
+      "rows": "网格垂直细分",
+      "margins": "页边距设置",
+      "visible": "显示页边距",
+      "left": "页边距（左）",
+      "right": "页边距（右）",
+      "top": "页边距（上）",
+      "bottom": "页边距（下）"
     }
   },
   "rail": {

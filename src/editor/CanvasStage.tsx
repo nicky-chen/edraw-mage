@@ -48,9 +48,9 @@ import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { imageFilesOf, isFileDrag, isImageFile, type ImagePick } from "@/lib/imageAssets";
 import {
-  GRID_SIZE,
+  gridSpacing,
   PAGE,
-  PAGE_MARGIN,
+  marginGuide,
   RULER_UNITS,
   fromRulerUnit,
   pageOrigin,
@@ -1088,12 +1088,14 @@ function PageGuides({
   page,
   zoom,
   margins,
+  gridNumbers,
   pageBreak,
 }: {
   scene: SceneDto;
   page: PageSize;
   zoom: number;
   margins: boolean;
+  gridNumbers: ViewSettings["gridNumbers"];
   pageBreak: boolean;
 }) {
   const content = pageBreak ? scene.content_bounds : null;
@@ -1119,10 +1121,7 @@ function PageGuides({
          * 里页面内侧一圈都是连续的浅色细线，不是虚线——虚线留给分页符。 */
         <rect
           data-canvas="margins"
-          x={PAGE_MARGIN}
-          y={PAGE_MARGIN}
-          width={page.width - 2 * PAGE_MARGIN}
-          height={page.height - 2 * PAGE_MARGIN}
+          {...marginGuide(page, gridNumbers)}
           fill="none"
           className="stroke-canvas-grid"
           strokeWidth={1 / zoom}
@@ -1760,6 +1759,8 @@ export function CanvasStage({
     [gestureDone, appliedGesturePoint, zoom, clearPreview],
   );
   const scene = session.scene;
+  const scale = Math.max(1, scene?.page.setup?.scale ?? 1);
+  const step = gridSpacing(view, rulerUnit, zoom, scale);
 
   // 场景更新：手势已不在进行中（收尾，或 Esc 在指针流程之外取消）就复位拖动状态、停掉边缘自动平移、
   // 清掉预览，之后的移动 / 抬起不再往引擎送手势帧；仍在进行就按「指针 − 已应用位置」重画预览
@@ -2802,13 +2803,13 @@ export function CanvasStage({
                 returnFocusTo={unitButton}
               />
             )}
-            <VRuler height={size.height} origin={origin.y} zoom={zoom / Math.max(1, scene?.page.setup?.scale ?? 1)} unit={rulerUnit} />
+            <VRuler height={size.height} origin={origin.y} zoom={zoom / scale} unit={rulerUnit} />
           </div>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           {view.ruler && (
             <div data-canvas="ruler-h" className="shrink-0 overflow-hidden border-b border-border">
-              <HRuler width={size.width} origin={origin.x} zoom={zoom / Math.max(1, scene?.page.setup?.scale ?? 1)} unit={rulerUnit} />
+              <HRuler width={size.width} origin={origin.x} zoom={zoom / scale} unit={rulerUnit} />
             </div>
           )}
           <div className="flex min-h-0 flex-1">
@@ -2892,12 +2893,12 @@ export function CanvasStage({
                   {view.grid && (
                     <pattern
                       id={gridId}
-                      width={GRID_SIZE}
-                      height={GRID_SIZE}
+                      width={step.x}
+                      height={step.y}
                       patternUnits="userSpaceOnUse"
                     >
                       <path
-                        d={`M${GRID_SIZE} 0L0 0 0 ${GRID_SIZE}`}
+                        d={`M${step.x} 0L0 0 0 ${step.y}`}
                         fill="none"
                         className="stroke-canvas-grid"
                         strokeWidth={1 / zoom}
@@ -2949,6 +2950,7 @@ export function CanvasStage({
                     page={page}
                     zoom={zoom}
                     margins={view.margins}
+                    gridNumbers={view.gridNumbers}
                     pageBreak={view.pageBreak}
                   />
                 )}

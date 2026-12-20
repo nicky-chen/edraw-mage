@@ -1499,7 +1499,9 @@ describe("编辑会话接线", () => {
       const grid = first.container.querySelector("[data-canvas='grid']");
       expect(grid).toHaveAttribute("width", "842");
       expect(grid).toHaveAttribute("height", "595");
-      expect(first.container.querySelector("pattern")).toHaveAttribute("width", "10");
+      const pitch = Number(first.container.querySelector("pattern")?.getAttribute("width"));
+      expect(pitch).toBeGreaterThan(0);
+      expect(first.container.querySelector("pattern")).toHaveAttribute("height", String(pitch));
       expect(JSON.parse(window.localStorage.getItem("editor.view") ?? "{}")).toMatchObject({
         ruler: false,
         guides: false,
@@ -8574,37 +8576,38 @@ describe("自定义放映方案与显示小项", () => {
     );
   });
 
-  it("「网格和页边距」：点一下与页边距一起把网格线打开，再点一下一起关；页边距线是细实线", async () => {
+  it("快捷设置即时生效，角标设置只在确认后写入视图，隐藏页边距保留原始值", async () => {
     await openEditor();
     fireEvent.click(screen.getByRole("tab", { name: "视图" }));
-    // 默认（网格线关、页边距开）：页边距画着不带虚线属性的矩形
-    const marginLine = document.querySelector("[data-canvas='margins']");
-    expect(marginLine).not.toBeNull();
-    expect(marginLine).not.toHaveAttribute("stroke-dasharray");
-
-    const toggle = screen.getByRole("button", { name: "网格和页边距" });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(toggle);
-    expect(screen.getByRole("checkbox", { name: "网格线" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    expect(screen.getByRole("checkbox", { name: "页边距" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-
-    fireEvent.click(toggle);
-    expect(screen.getByRole("checkbox", { name: "网格线" })).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
-    expect(screen.getByRole("checkbox", { name: "页边距" })).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
-    expect(document.querySelector("[data-canvas='margins']")).toBeNull();
+    const line = () => document.querySelector("[data-canvas='margins']");
+    expect(line()).not.toHaveAttribute("stroke-dasharray");
+    const button = (name: string) => screen.getByRole("button", {name});
+    fireEvent.click(button("网格和页边距"));
+    const popup = within(screen.getByRole("menu", {name: "网格和页边距"}));
+    fireEvent.click(popup.getByLabelText("显示背景网格线"));
+    fireEvent.click(popup.getByLabelText("根据标尺自动计算"));
+    fireEvent.click(popup.getByRole("button", {name:"增加 网格水平间距"}));
+    const pattern = document.querySelector("[data-canvas='page'] pattern");
+    expect(Number(pattern?.getAttribute("width"))).toBeCloseTo(72 / 2.54);
+    expect(Number(pattern?.getAttribute("height"))).toBeCloseTo(36 / 2.54);
+    fireEvent.click(popup.getByLabelText("显示页边距"));
+    expect(line()).toBeNull();
+    expect(popup.getByLabelText("页边距（左）")).toHaveValue("0.00");
+    fireEvent.click(button("网格和页边距"));
+    for (const action of ["取消", "确定"]) {
+      fireEvent.click(button("打开网格和页边距设置"));
+      const dialog = within(screen.getByRole("dialog", {name:"网格和页边距"}));
+      fireEvent.click(dialog.getByLabelText("显示页边距"));
+      expect(dialog.getByLabelText("页边距（左）")).toHaveValue("10.00");
+      fireEvent.click(dialog.getByRole("button", {name:"增加 页边距（左）"}));
+      expect(line()).toBeNull();
+      fireEvent.click(dialog.getByRole("button", {name: action}));
+      if (action === "取消") expect(line()).toBeNull();
+    }
+    expect(Number(line()?.getAttribute("x"))).toBeCloseTo(11 * 72 / 25.4);
+    expect(JSON.parse(localStorage.getItem("editor.view")!)).toMatchObject({
+      grid: true, gridAuto: false, margins: true, gridNumbers: {left:11, right:10, horizontal:2}
+    });
   });
 });
 

@@ -563,6 +563,22 @@
       "line_height": "行間距",
       "sizes": "可選字號",
       "faces": "可選樣式"
+    },
+    "gridSettings": {
+      "open": "開啟網格和頁邊距設定",
+      "grid": "網格設定",
+      "show": "顯示背景網格線",
+      "auto": "根據標尺自動計算",
+      "horizontal": "網格水平間距",
+      "columns": "網格水平細分",
+      "vertical": "網格垂直間距",
+      "rows": "網格垂直細分",
+      "margins": "頁邊距設定",
+      "visible": "顯示頁邊距",
+      "left": "頁邊距（左）",
+      "right": "頁邊距（右）",
+      "top": "頁邊距（上）",
+      "bottom": "頁邊距（下）"
     }
   },
   "rail": {

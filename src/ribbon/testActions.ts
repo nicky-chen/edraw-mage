@@ -333,6 +333,7 @@ const ACTION_NAMES: Record<string, true> = {
   openLayout:true,
   insertTemplate:true,
   openMaterials:true,
+  openGridSetup: true,
   saveStyleDefault: true,
 };
 

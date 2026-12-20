@@ -1,3 +1,6 @@
+import { DEFAULT_VIEW } from "@/lib/editorActions";
+import { readGridNumbers } from "@/lib/gridSettings";
+import { gridSpacing, marginGuide } from "./layout";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -338,5 +341,18 @@ describe("layout · 页面导航器", () => {
     const center = pagePlacement(1000, 700, zoom, PAGE, pan).origin;
     expect((1000 / 2 - center.x) / zoom).toBeCloseTo(point.x, 6);
     expect((700 / 2 - center.y) / zoom).toBeCloseTo(point.y, 6);
+  });
+});
+
+describe("画布视图中的网格和边距", () => {
+  it("自动间距与缩放及比例尺下的标尺细刻度对齐", () => {
+    const step = gridSpacing(DEFAULT_VIEW, "mm", 2, 50);
+    expect(step.x).toBeCloseTo(rulerScale("mm", 2 / 50).minor * 72 / 25.4 / 50);
+    expect(step.x).toBe(step.y);
+  });
+  it("损坏的本机偏好不会产生零细分或负尺寸", () => {
+    const values = readGridNumbers({ columns: 0, rows: "broken", top: -1, bottom: 99999, left: NaN });
+    expect(values).toMatchObject({ columns: 1, rows: 2, top: 0, bottom: 1000, left: 10 });
+    expect(marginGuide({width: 20, height: 50}, values)).toMatchObject({width:0, height:0});
   });
 });

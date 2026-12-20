@@ -1,3 +1,5 @@
+import { readGridNumbers } from "@/lib/gridSettings";
+import { GridSetupDialog } from "@/ribbon/GridSetup";
 import {LayoutDialog} from "./LayoutDialog";
 import { AiContext,AiWorkspace } from "@/components/LocalAi";
 import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -278,6 +280,7 @@ function readViewSettings(): ViewSettings {
     const stored: unknown = JSON.parse(window.localStorage.getItem(VIEW_KEY) ?? "null");
     if (typeof stored !== "object" || stored === null) return view;
     const record = stored as Record<string, unknown>;
+    view.gridNumbers = readGridNumbers(record.gridNumbers);
     for (const key of PERSISTED_VIEW) {
       if (typeof record[key] === "boolean") view[key] = record[key];
     }
@@ -420,6 +423,7 @@ export function EditorView({
   );
   /** 正在进行的幻灯片演示（要播放的页面下标）；null 表示没在演示。 */
   const [slideshow, setSlideshow] = useState<SlideshowState | null>(null);
+  const [gridSetup, setGridSetup] = useState(false);
   const [customSlideshow, setCustomSlideshow] = useState(false);
   /** 专注模式：只留画布，功能区、左右栏、面板、状态栏都不画；Esc 或 ⌃⌘F 退出。 */
   const [focusMode, setFocusMode] = useState(false);
@@ -752,7 +756,10 @@ export function EditorView({
   useEffect(() => {
     window.localStorage.setItem(
       VIEW_KEY,
-      JSON.stringify(Object.fromEntries(PERSISTED_VIEW.map((key) => [key, view[key]]))),
+      JSON.stringify({
+        ...Object.fromEntries(PERSISTED_VIEW.map((key) => [key, view[key]])),
+        gridNumbers: view.gridNumbers,
+      }),
     );
   }, [view]);
   const setView = useCallback(
@@ -1163,6 +1170,7 @@ export function EditorView({
     fonts: session.fonts,
     loadFonts: session.loadFonts,
     fontsLoading: session.fontsLoading,
+    openGridSetup: () => setGridSetup(true),
     view,
     setView,
     openPanel: changePanel,
@@ -1552,6 +1560,7 @@ export function EditorView({
             onClose={() => setQrOpen(false)}
           />
         )}
+        {gridSetup && <GridSetupDialog onClose={() => setGridSetup(false)} />}
         {customSlideshow && (
           <CustomSlideshow
             pages={pages}

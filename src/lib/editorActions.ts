@@ -1,3 +1,4 @@
+import { GRID_DEFAULTS } from "./gridSettings";
 import type { StyleDefaultRequest } from "@/lib/types/bindings/StyleDefaultRequest";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
 import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
@@ -118,6 +119,8 @@ export interface ViewSettings {
   quickLink: boolean;
   /** 背景视图：淡化页面内容，只看页面背景（临时的，不记到本地）。 */
   background: boolean;
+  gridAuto: boolean;
+  gridNumbers: typeof GRID_DEFAULTS;
 }
 
 /** 显示开关的默认值：除网格线外都开着（与参考软件的默认一致）。 */
@@ -131,6 +134,8 @@ export const DEFAULT_VIEW: ViewSettings = {
   actionButton: true,
   quickLink: true,
   background: false,
+  gridAuto: true,
+  gridNumbers: GRID_DEFAULTS,
 };
 
 /** 记到本地的显示开关；背景视图是临时状态，不记。 */
@@ -143,6 +148,7 @@ export const PERSISTED_VIEW = [
   "margins",
   "actionButton",
   "quickLink",
+  "gridAuto",
 ] as const satisfies readonly (keyof ViewSettings)[];
 
 /**
@@ -395,6 +401,7 @@ export interface EditorActions {
   setTextDefaults?: (next: Pick<TextInsertRequest, "wrap" | "auto_fit">) => void;
   saveStyleDefault: (request: StyleDefaultRequest) => Promise<boolean>;
   fontsLoading: boolean;
+  openGridSetup: () => void;
 }
 
 const noop = () => undefined;
@@ -520,6 +527,7 @@ const EMPTY_ACTIONS: EditorActions = {
   setTextDefaults: noop,
   saveStyleDefault: async () => false,
   fontsLoading: false,
+  openGridSetup: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

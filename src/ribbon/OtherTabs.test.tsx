@@ -614,31 +614,19 @@ describe("视图选项卡", () => {
     expect(actions.openLayers).toHaveBeenCalledTimes(1);
   });
 
-  it("「网格和页边距」按下态 = 两条线都开；点一下一起开 / 一起关，图标只在网格线关着时显示", () => {
-    // 默认：网格线关、页边距开 → 没按下；点了把它们都打开
-    const off = renderTab("view");
-    const button = screen.getByRole("button", { name: "网格和页边距" });
-    expect(button).toHaveAttribute("aria-pressed", "false");
-    expect(button.querySelector("svg")).not.toBeNull();
-    fireEvent.click(button);
-    expect(off.actions.setView).toHaveBeenLastCalledWith({ grid: true, margins: true });
-    off.unmount();
-
-    // 都开着 → 按下；点了一起关；图标位空着（名字不跳）
-    const on = renderTab("view", { view: { ...makeActions().view, grid: true } });
-    const pressed = screen.getByRole("button", { name: "网格和页边距" });
-    expect(pressed).toHaveAttribute("aria-pressed", "true");
-    expect(pressed.querySelector("svg")).toBeNull();
-    fireEvent.click(pressed);
-    expect(on.actions.setView).toHaveBeenLastCalledWith({ grid: false, margins: false });
-    on.unmount();
-
-    // 只开了一条（网格开、页边距关）→ 没按下；点一下补齐
-    const mixed = renderTab("view", {
-      view: { ...makeActions().view, grid: true, margins: false },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "网格和页边距" }));
-    expect(mixed.actions.setView).toHaveBeenLastCalledWith({ grid: true, margins: true });
+  it("网格和页边距主按钮直接展开设置，角标打开有确认步骤的对话框", () => {
+    const { actions } = renderTab("view");
+    const trigger = screen.getByRole("button", { name: "网格和页边距" });
+    fireEvent.click(trigger);
+    expect(actions.setView).not.toHaveBeenCalled();
+    const popup = within(screen.getByRole("menu", { name: "网格和页边距" }));
+    expect(popup.getByLabelText("根据标尺自动计算")).toBeDisabled();
+    expect(popup.getByLabelText("页边距（左）")).toHaveValue("10.00");
+    fireEvent.click(popup.getByLabelText("显示背景网格线"));
+    expect(actions.setView).toHaveBeenCalledWith({grid: true});
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "打开网格和页边距设置" }));
+    expect(actions.openGridSetup).toHaveBeenCalledOnce();
   });
 
   it("幻灯片方案下拉：保存过方案才出现，选一套直接放映；页面全删光的不出现", async () => {

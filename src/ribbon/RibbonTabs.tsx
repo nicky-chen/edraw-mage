@@ -15,7 +15,8 @@ import { textStylePatch, useEditorActions, type RibbonTabId } from "@/lib/editor
 import { ZOOM_PRESETS, zoomOfPreset, zoomPresetOf } from "@/lib/zoomPresets";
 import { cn } from "@/lib/utils";
 
-import { toggleGridAndMargins, toggleSolidBackground } from "./commandSearch";
+import { GridMenu } from "./GridSetup";
+import { toggleSolidBackground } from "./commandSearch";
 import { PageSetupButtons } from "./PageSettings";
 import { PlannedButton } from "./PlannedButton";
 import { BigButton, RibbonGroup, SmallButton } from "./RibbonControls";
@@ -516,45 +517,6 @@ function CheckItem({
   );
 }
 
-/**
- * 「网格和页边距」开关（「显示」组最左边）：按下态 = 网格线与页边距都开着，点一下两条线
- * 一起开 / 一起关，与右边的「网格线」「页边距」两个勾选项是同一份状态。
- * 图标在上、名字在下，与旁边三行勾选项等高。图标只在网格线关着时显示：图标位常驻，
- * 网格线开着时那里留空、名字不会跳上去。
- */
-function GridMarginButton({
-  grid,
-  margins,
-  onToggle,
-}: {
-  grid: boolean;
-  margins: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useTranslation();
-  const label = t("ribbon.view.gridAndMargins");
-  const on = grid && margins;
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      aria-pressed={on}
-      onClick={onToggle}
-      className={cn(
-        "mr-2 flex h-20 min-w-12 flex-col items-center justify-between rounded-md px-1 pb-0.5 pt-1 text-xs leading-4",
-        on ? "bg-accent text-primary hover:bg-accent" : "text-foreground hover:bg-secondary",
-      )}
-    >
-      {/* 图标位常驻：按钮里只有这一个 svg，网格线开着时它不画 */}
-      <span className="flex h-8 items-center justify-center">
-        {!grid && <Icon name="gridAndMargin" size={32} />}
-      </span>
-      <span className="whitespace-nowrap">{label}</span>
-    </button>
-  );
-}
-
 function ViewTab() {
   const { t } = useTranslation();
   const actions = useEditorActions();
@@ -638,13 +600,12 @@ function ViewTab() {
         {/* 图层：打开非模态的图层浮窗（显示 / 锁定每一层、挪顺序、把选中的元素归到某一层），画布照常可用 */}
         <BigButton icon="layers" label={b("layers")} onClick={openLayers} />
       </RibbonGroup>
-      <RibbonGroup label={g("display")} launcher>
-        {/* 网格和页边距：一个开关管两条线（图标只在网格线关着时显示），与右边的勾选项联动 */}
-        <GridMarginButton
-          grid={view.grid}
-          margins={view.margins}
-          onToggle={() => toggleGridAndMargins(actions)}
-        />
+      <RibbonGroup label={g("display")} launcher={{
+        label: b("gridSettings.open"),
+        dialog: true,
+        onClick: actions.openGridSetup,
+      }}>
+        <GridMenu />
         <div className="grid grid-cols-4 content-start gap-x-3 gap-y-1">
           <CheckItem
             label={b("showRuler")}

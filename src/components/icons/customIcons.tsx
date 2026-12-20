@@ -325,13 +325,9 @@ export const customIcons = {
   ),
 
   // ---- 视图 ----
-  /** 网格和页边距：一张页面，里面是内缩的页边距线（灰）与网格（蓝）。 */
   gridAndMargin: () => (
-    <>
-      {rect(4.5, 2.5, 15, 19, `fill-white ${INK}`)}
-      {rect(8, 6, 8, 12, "stroke-icon-gray")}
-      <path d="M10.7 6v12M13.3 6v12M8 10h8M8 14h8" className={BOX} />
-    </>
+    <path stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round"
+      d="M4 2.5h11l5 5v14H4zM15 3v5h5M10 8v9m4-9v9M7.5 11h9m-9 4h9" />
   ),
   // ---- 画布角标：元素超链接 / 注释 ----
   /** 超链接角标：两个相扣的链环 + 中间的连线。 */

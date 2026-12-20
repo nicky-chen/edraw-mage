@@ -1,3 +1,4 @@
+import type { ViewSettings } from "@/lib/editorActions";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 
 /** 页面尺寸（pt）。 */
@@ -9,12 +10,6 @@ export interface PageSize {
 /** 默认页面尺寸（pt）：A4 横向，与 Rust 引擎的 `PageSize::A4_LANDSCAPE` 一致。
  *  实际尺寸以场景里的 `page` 为准（页面可以改大小），这里只在场景还没到时垫底。 */
 export const PAGE: PageSize = { width: 842, height: 595 };
-
-/** 页边距（pt）：视图选项卡的「页边距」在页面四边内缩这么多画线。取参考软件的默认值。 */
-export const PAGE_MARGIN = 37.7953;
-
-/** 网格线间距（pt）：固定在文档坐标里，不随缩放变疏密。 */
-export const GRID_SIZE = 10;
 
 // ---- 标尺：单位与自适应刻度 ----
 
@@ -72,6 +67,29 @@ export function rulerScale(unit: RulerUnit, zoom: number): RulerScale {
       .filter((step) => step * UNIT_PT[unit] * zoom >= RULER_MIN_MINOR_PX * (1 - 1e-9))
       .at(-1) ?? major;
   return { minor, major, label };
+}
+
+/** 显示用的网格周期。自动跟随标尺，手动按横纵两组间距和细分绘制。 */
+export function gridSpacing(view: ViewSettings, unit: RulerUnit, zoom: number, scale: number) {
+  if (view.gridAuto) {
+    const step = rulerScale(unit, zoom / scale).minor * UNIT_PT[unit] / scale;
+    return { x: step, y: step };
+  }
+  const { horizontal, vertical, rows, columns } = view.gridNumbers;
+  return {
+    x: horizontal * UNIT_PT.cm / columns / scale,
+    y: vertical * UNIT_PT.cm / rows / scale,
+  };
+}
+
+/** 仅用于显示的四边参考线。纸面很小时不生成负尺寸矩形。 */
+export function marginGuide(page: PageSize, values: ViewSettings["gridNumbers"]) {
+  return {
+    x: values.left * UNIT_PT.mm,
+    y: values.top * UNIT_PT.mm,
+    width: Math.max(0, page.width - (values.left + values.right) * UNIT_PT.mm),
+    height: Math.max(0, page.height - (values.top + values.bottom) * UNIT_PT.mm),
+  };
 }
 
 /** 标尺上的数字：去掉浮点噪声（步长 0.1 的第 3 格是 0.30000000000000004），最多留 4 位小数。 */

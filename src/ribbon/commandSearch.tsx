@@ -57,15 +57,6 @@ export function toggleSolidBackground(actions: EditorActions) {
   actions.page({ kind: "background", color: current ? null : DEFAULT_BACKGROUND });
 }
 
-/**
- * 「网格和页边距」开关（视图「显示」组）：网格线与页边距都开着就一起关，
- * 否则——只开了一条或都没开——一起开。与「网格线」「页边距」两个勾选项是同一份状态。
- */
-export function toggleGridAndMargins(actions: EditorActions) {
-  const on = !(actions.view.grid && actions.view.margins);
-  actions.setView({ grid: on, margins: on });
-}
-
 /** 视图「显示」组里的开关：入口名的文案键后缀 → 显示设置里的字段名。 */
 const VIEW_SWITCHES = [
   ["showRuler", "ruler"],
@@ -268,7 +259,7 @@ const COMMANDS: CommandEntry[] = [
     tab: "view",
     groupKey: "ribbon.groups.display",
     labelKey: "ribbon.view.gridAndMargins",
-    run: ({ actions }) => toggleGridAndMargins(actions),
+    run: ({ actions }) => actions.openGridSetup(),
   },
   ...VIEW_SWITCHES.map<CommandEntry>(([label, setting]) => ({
     id: `view.${label}`,
