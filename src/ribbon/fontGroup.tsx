@@ -1,4 +1,4 @@
-import { useFontFilter } from "./useFontFilter";
+import { pageFontOptions, useFontFilter } from "./useFontFilter";
 import { Button } from "@/components/ui/button";
 import type { KeyboardEvent } from "react";
 import documentColors from "@/lib/documentColors.json";
@@ -354,7 +354,7 @@ function SizeTrigger({
         disabled={disabled}
         type="text"
         inputMode="decimal"
-        className="h-full min-w-0 flex-1 bg-transparent pl-2 outline-none"
+        className="h-full min-w-0 flex-1 bg-transparent pl-1.5 text-center tabular-nums outline-none"
         value={draft ?? String(size)}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => setDraft(e.target.value)}
@@ -369,7 +369,7 @@ function SizeTrigger({
             discard.current = false;
             if (e.key === "Enter") commit();
             else setDraft(null);
-          } else if (e.key === "ArrowDown" && !open) {
+          } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !open) {
             e.preventDefault();
             toggle();
           }
@@ -398,7 +398,12 @@ function SizeList({ size, pick }: SizeProps) {
     ? FONT_SIZES
     : [...FONT_SIZES, size].sort((a, b) => a - b);
   return (
-    <div role="listbox" aria-label={t("ribbon.fontSize")} className="h-full overflow-y-auto">
+    <div
+      role="listbox"
+      aria-label={t("ribbon.fontSize")}
+      className="h-full overflow-y-auto overscroll-contain"
+      onKeyDown={pageFontOptions}
+    >
       {sizes.map((n) => (
         <button
           type="button"
@@ -552,7 +557,7 @@ function FontSearchList({
         aria-busy={fontsLoading}
         role="listbox"
         aria-label={t("ribbon.fontName")}
-        className="mt-1 min-h-0 flex-1 overflow-y-auto py-0.5"
+        className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain py-0.5"
       >
         {recent.length > 0 && (
           <FontSection title={t("ribbon.font.recent")} names={recent} value={value} onPick={pick} />

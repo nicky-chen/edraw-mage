@@ -291,6 +291,12 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       const trigger = rootRef.current?.getBoundingClientRect();
       if (!trigger) return;
       const location = pinned ? moved.current : null;
+      // 普通下拉不能为了显示整份列表盖住触发器，短窗保留锚点，内容在内部滚动。
+      const below = window.innerHeight - POPUP_MARGIN - trigger.bottom - 2;
+      const above = trigger.top - POPUP_MARGIN - 2;
+      const upwards = !location && above > below && popup.scrollHeight > below;
+      const available = location ? window.innerHeight - POPUP_MARGIN * 2 : upwards ? above : below;
+      popup.style.maxHeight = Math.max(0, available) + "px";
       const { width, height } = popup.getBoundingClientRect();
       const fit = (at: number, extent: number, limit: number) =>
         Math.max(POPUP_MARGIN, Math.min(at, limit - extent - POPUP_MARGIN));
@@ -300,17 +306,25 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
           width,
           window.innerWidth,
         ) + "px";
-      popup.style.top = fit(location?.y ?? trigger.bottom + 2, height, window.innerHeight) + "px";
+      const y = upwards ? trigger.top - height - 2 : trigger.bottom + 2;
+      popup.style.top = fit(location?.y ?? y, height, window.innerHeight) + "px";
     };
-    keepInside();
+    const resize = () => {
+      keepInside();
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && popup.contains(focused) && !focused.closest("[data-cascade]")) {
+        focused.scrollIntoView?.({ block:"nearest", inline:"nearest" });
+      }
+    };
+    resize();
     const observer = new ResizeObserver(keepInside);
     observer.observe(popup);
     if (rootRef.current) observer.observe(rootRef.current);
-    window.addEventListener("resize", keepInside);
+    window.addEventListener("resize", resize);
     window.addEventListener("scroll", keepInside, true);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", keepInside);
+      window.removeEventListener("resize", resize);
       window.removeEventListener("scroll", keepInside, true);
     };
   }, [isOpen, align, pinned]);

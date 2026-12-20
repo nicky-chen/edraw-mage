@@ -248,6 +248,22 @@ describe("功能区「字体和段落」分组", () => {
     expect(pressed().map((cell) => cell.getAttribute("aria-label"))).toEqual(["中间左对齐"]);
   });
 
+  it("字号从输入框向上展开，翻页只移动焦点，退出不改文字", () => {
+    const {setTextStyle}=renderHome(sceneOf([itemOf()]));
+    fireEvent.keyDown(screen.getByRole("textbox",{name:"自定义字号"}),{key:"ArrowUp"});
+    const list=screen.getByRole("listbox",{name:"字号"});
+    const active=within(list).getByRole("option",{name:"10"});
+    expect(active).toHaveFocus();
+    fireEvent.keyDown(active,{key:"PageDown"});
+    const next=within(list).getByRole("option",{name:"10.5"});
+    expect(next).toHaveFocus();
+    fireEvent.keyDown(next,{key:"PageUp"});
+    expect(active).toHaveFocus();
+    fireEvent.keyDown(active,{key:"Escape"});
+    expect(button("字号")).toHaveFocus();
+    expect(setTextStyle).not.toHaveBeenCalled();
+  });
+
   it("旧文档与最近使用里的小写字体使用系统拼写，搜索返回后可清空", () => {
     pushRecentFont("arial");
     pushRecentFont("ARIAL");

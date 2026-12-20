@@ -5,6 +5,23 @@ import { cn } from "@/lib/utils";
 
 const rowSelector = 'button[role="option"], button[role="menuitemradio"]';
 
+/** 字体和字号按可见行数翻页，保留一行上下文。 */
+export function pageFontOptions(e: KeyboardEvent<HTMLDivElement>) {
+  if (e.key === "PageUp" || e.key === "PageDown") {
+    const rows = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(rowSelector));
+    const at = rows.indexOf(e.target as HTMLButtonElement);
+    if (at === -1) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const page = Math.max(
+      1,
+      Math.floor(e.currentTarget.clientHeight / (rows[at]?.offsetHeight || 1)) - 1,
+    );
+    rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === "PageUp" ? -page : page)))]?.focus();
+    return;
+  }
+}
+
 /** 开始页和设计页共用键盘导航，不改各自的应用方式。 */
 export function useFontFilter() {
   const { t } = useTranslation();
@@ -24,21 +41,7 @@ export function useFontFilter() {
       input.current?.focus();
       return;
     }
-    if (e.key === "PageUp" || e.key === "PageDown") {
-      const rows = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(rowSelector));
-      const at = rows.indexOf(e.target as HTMLButtonElement);
-      if (at === -1) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const page = Math.max(
-        1,
-        Math.floor(e.currentTarget.clientHeight / (rows[at]?.offsetHeight || 1)) - 1,
-      );
-      rows[
-        Math.max(0, Math.min(rows.length - 1, at + (e.key === "PageUp" ? -page : page)))
-      ]?.focus();
-      return;
-    }
+    if (e.key === "PageUp" || e.key === "PageDown") return pageFontOptions(e);
     if (e.key === "Backspace" || (e.key.length === 1 && e.key !== " ")) {
       e.preventDefault();
       e.stopPropagation();

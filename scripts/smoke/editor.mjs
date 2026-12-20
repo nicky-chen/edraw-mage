@@ -288,7 +288,10 @@ try {
         const box = await menu.boundingBox();
         console.log(name, box);
         assert.equal(box.width, 248);
-        assert.equal(box.height,Math.min(name==="线条"?505:410,p.viewportSize().height-16));
+        const trigger = await button(name + "：更多选项").boundingBox();
+        assert(box.y>=trigger.y+trigger.height);
+        assert.equal(box.height,Math.min(name==="线条"?505:410,p.viewportSize().height-8-box.y));
+        assert.equal(await menu.evaluate(el=>el.scrollHeight),name==="线条"?505:410);
         for (const name of ["最近使用颜色", "标准颜色"])
           assert.equal(await menu.getByRole("group", { name }).getByRole("button").count(), 10);
         assert.equal(await menu.locator("fieldset button[title^='#']").count(), 90);
@@ -585,7 +588,36 @@ try {
       await p.keyboard.press("Escape");
       assert(await button("字体").evaluate((el) => el === document.activeElement));
       assert.equal((await call("scene_get", { zoom: 1 })).history.undo.length, 1);
-      console.log("字号输入、小数预设、字体键盘导航与撤销通过");
+      {
+        await p.setViewportSize({width:1100,height:440});
+        const checkAnchor=async(trigger,popup)=>{
+          const a=await trigger.boundingBox();
+          const m=await popup.boundingBox();
+          assert(m.y >= a.y+a.height && m.y+m.height<=432, JSON.stringify([a,m]));
+        };
+        await button("字体").click();
+        await checkAnchor(button("字体"),family);
+        await snap("short-font");
+        await button("字号").click();
+        await family.waitFor({state:"detached"});
+        await checkAnchor(button("字号"),sizes);
+        await p.keyboard.press("PageDown");
+        const activeSize = () => p.locator(":focus").textContent();
+        assert(Number(await activeSize())>20);
+        await p.keyboard.press("PageUp");
+        assert.equal(await activeSize(),"10.5");
+        await p.keyboard.press("End");
+        assert.equal(await activeSize(),"72");
+        await snap("short-sizes");
+        await button("字号").click();
+        await sizes.waitFor({state:"detached"});
+        await fontField.press("ArrowUp");
+        await sizes.waitFor();
+        await p.keyboard.press("Escape");
+        assert(await button("字号").evaluate(el=>el===document.activeElement));
+        await p.setViewportSize({width:1454,height:902});
+      }
+      console.log("字号输入、小数预设、字体键盘导航、短窗下拉和直接换菜单通过");
       {
         const openSettings = button("文本设置");
         const dialog = p.getByRole("dialog",{name:"文本设置"});
@@ -1082,6 +1114,8 @@ try {
       await p.getByRole("tab",{name:"开始",exact:true}).click();
       await p.setViewportSize({ width: 1100, height: 540 });
       const line = await paletteMenu("线条");
+      const lineBounds=await line.boundingBox();
+      assert(lineBounds.y>=110 && lineBounds.y+lineBounds.height<=532);
       const branch = (name) => line.getByRole("menuitem", { name, exact: true });
       await branch("粗细").focus();
       await p.keyboard.press("Enter");
