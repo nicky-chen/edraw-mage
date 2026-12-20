@@ -289,7 +289,9 @@
       "alignBottomLeft": "底端左對齊",
       "alignBottomCenter": "底端置中",
       "alignBottomRight": "底端右對齊",
-      "listNone": "無"
+      "listNone": "無",
+      "spacingFactor": "行距倍數",
+      "spacingPreview": "行距預覽"
     },
     "shapeStats": "圖形統計",
     "zoomPresets": "縮放預設",

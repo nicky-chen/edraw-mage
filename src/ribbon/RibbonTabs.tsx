@@ -88,7 +88,7 @@ function HomeTab() {
   // 文字的当前值：字体 / 字号取第一个选中元素的（它自己的文字样式，设了样式还没输入文字也给，
   // 都没有就显示新文字的默认值）；开关类按钮要对全部选中元素都成立才亮（混合态不亮），
   // 对齐方式要全部一致才标当前格
-  const { style: textStyle, fontFamily, fontSize, every, align, vAlign, text } = useTextFormat();
+  const { style: textStyle, fontFamily, fontSize, every, align, vAlign, lineHeight, text } = useTextFormat();
   return (
     <>
       <ClipboardGroup />
@@ -193,7 +193,7 @@ function HomeTab() {
             {/* 文本在路径上：还没做（参考软件里也是禁用占位） */}
             <PlaceholderButton label={b("textOnPath")} icon={<TextOnPathGlyph />} />
             <LineSpacingMenu
-              value={textStyle?.line_height}
+              value={lineHeight}
               disabled={!hasSelection}
               onPick={(line_height) => text({ line_height })}
             />

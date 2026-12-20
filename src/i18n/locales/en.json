@@ -289,7 +289,9 @@
       "alignBottomLeft": "Align Bottom Left",
       "alignBottomCenter": "Align Bottom Center",
       "alignBottomRight": "Align Bottom Right",
-      "listNone": "None"
+      "listNone": "None",
+      "spacingFactor": "Line spacing multiplier",
+      "spacingPreview": "Line spacing preview"
     },
     "shapeStats": "Shape statistics",
     "zoomPresets": "Zoom presets",

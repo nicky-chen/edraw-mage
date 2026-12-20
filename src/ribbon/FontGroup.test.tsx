@@ -254,7 +254,7 @@ describe("功能区「字体和段落」分组", () => {
     ]);
   });
 
-  it("行间距：竖排六档，当前值高亮；「行间距选项…」是禁用占位并带提示", () => {
+  it("行间距：竖排六档，当前值高亮；行间距选项可用", () => {
     const { lastPatch } = renderHome(sceneOf([itemOf({ text_style: { ...TEXT_DEFAULTS, line_height: 1.15 } })]));
     fireEvent.click(button("行间距"));
     const list = screen.getByRole("group", { name: "行间距" });
@@ -270,11 +270,23 @@ describe("功能区「字体和段落」分组", () => {
     expect(within(list).getByRole("button", { name: "2.5" })).toHaveAttribute("aria-pressed", "false");
 
     const options = screen.getByRole("menuitem", { name: "行间距选项…" });
-    expect(options).toBeDisabled();
-    expect(options.closest("[title]")).toHaveAttribute("title", "行间距选项… · 即将推出");
+    expect(options).toBeEnabled();
 
     fireEvent.click(within(list).getByRole("button", { name: "2.5" }));
     expect(lastPatch()).toEqual(expect.objectContaining({ line_height: 2.5 }));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("行间距自定义只在确认后提交一次",()=>{
+    const {lastPatch}=renderHome(sceneOf([itemOf()]));
+    fireEvent.click(button("行间距"));
+    fireEvent.click(screen.getByRole("menuitem",{name:"行间距选项…"}));
+    const field=screen.getByRole("spinbutton",{name:"行距倍数"});
+    fireEvent.change(field,{target:{value:"4.1"}});
+    expect(button("确定")).toBeDisabled();
+    fireEvent.change(field,{target:{value:"1.35"}});
+    fireEvent.click(button("确定"));
+    expect(lastPatch()).toEqual(expect.objectContaining({line_height:1.35}));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
@@ -296,13 +308,13 @@ describe("功能区「字体和段落」分组", () => {
       "false",
     ]);
     // 每一项用标记的前三项做预览
-    expect(within(bullets).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+    expect(within(bullets).getAllByRole("menuitem").map((item) => item.getAttribute("aria-label"))).toEqual([
       "• • • 列表文字",
       "◦ ◦ ◦ 列表文字",
       "▪ ▪ ▪ 列表文字",
     ]);
     const numbers = within(menu).getByRole("group", { name: "编号" });
-    expect(within(numbers).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+    expect(within(numbers).getAllByRole("menuitem").map((item) => item.getAttribute("aria-label"))).toEqual([
       "1. 2. 3. 列表文字",
       "1) 2) 3) 列表文字",
       "① ② ③ 列表文字",

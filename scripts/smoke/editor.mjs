@@ -370,6 +370,7 @@ try {
       assert.equal((await family.boundingBox()).width, 246);
       assert.equal((await family.boundingBox()).height, 526);
       await family.getByRole("option").first().waitFor();
+      assert((await family.getByRole("option").first().boundingBox()).width>180);
       await snap("font-names");
       await searchFonts.press("ArrowDown");
       assert(
@@ -416,6 +417,54 @@ try {
         await revertStyle();
       }
       console.log("字体颜色与高光选色、主按钮重用与撤销通过");
+      {
+        await button("文本对齐").click();
+        const textGrid=p.getByRole("group",{name:"文本对齐"});
+        const topLeft=textGrid.getByRole("menuitem",{name:"左上对齐"});
+        await topLeft.focus();
+        await p.keyboard.press("ArrowDown");
+        await p.keyboard.press("ArrowRight");
+        const middle=textGrid.getByRole("menuitem",{name:"居中",exact:true});
+        assert(await middle.evaluate(el=>el===document.activeElement));
+        await snap("text-align");
+        assert.equal((await editStyle(topLeft,"text_style_set")).text_style.v_align,"top");
+        await revertStyle();
+        await button("行间距").click();
+        await snap("text-spacing");
+        const customHeight=p.getByRole("menuitem",{name:"行间距选项…"});
+        await customHeight.click();
+        const factor=p.getByRole("spinbutton",{name:"行距倍数"});
+        await factor.fill("1.38");
+        await factor.press("Escape");
+        await customHeight.waitFor();
+        assert.equal((await call("scene_get",{zoom:1})).history.undo.length,1);
+        await customHeight.click();
+        await factor.fill("1.75");
+        await snap("text-spacing-detail");
+        const newSpacing=p.waitForResponse(r=>r.url().endsWith("/text_style_set"));
+        await factor.press("Enter");
+        await newSpacing;
+        const spacedText=await call("scene_get",{zoom:1});
+        assert.equal(spacedText.items[0].text_style.line_height,1.75);
+        assert.equal(spacedText.history.undo.length,2);
+        await revertStyle();
+        await button("项目符号或编号选项").click();
+        const lists=p.getByRole("menu",{name:"项目符号或编号选项"});
+        const choices=lists.getByRole("menuitem");
+        assert.equal(await choices.count(),10);
+        const cells=await choices.evaluateAll(items=>items.map(item=>{const {x,y,width}=item.getBoundingClientRect();return {x,y,width}}));
+        assert(cells[1].width>65);
+        assert.equal(cells[1].y,cells[3].y);
+        assert.equal(cells[1].x,cells[4].x);
+        assert(cells[4].y<cells[7].y);
+        await choices.nth(1).focus();
+        await p.keyboard.press("ArrowDown");
+        assert(await choices.nth(4).evaluate(el=>el===document.activeElement));
+        await snap("text-numbering");
+        assert.equal((await editStyle(choices.last(),"text_style_set")).text_style.list_format,"cjk");
+        await revertStyle();
+        console.log("文本对齐方向键、自定义行距取消与提交、编号与撤销通过");
+      }
       const flip = await arrangement("翻转");
       assert.equal((await flip.boundingBox()).width, 196);
       assert.equal((await flip.boundingBox()).height, 90);

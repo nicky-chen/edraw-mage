@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/button";
+import type { KeyboardEvent } from "react";
 import documentColors from "@/lib/documentColors.json";
 import { paletteThemeRows } from "@/components/PaletteGrid";
 import { useRef, useState, type ReactElement } from "react";
@@ -46,6 +48,7 @@ export interface TextFormat {
   /** 全部选中元素一致的对齐方式；不一致（或没选中）为 undefined——对齐宫格里就不标当前格。 */
   align: TextAlign | undefined;
   vAlign: VAlign | undefined;
+  lineHeight: number | undefined;
   /** 发文字样式补丁。 */
   text: (patch: Partial<TextStylePatch>) => void;
 }
@@ -60,6 +63,11 @@ export function useTextFormat(): TextFormat {
     style !== undefined && everyTextStyle(styles, (item) => item[key] === style[key]);
   return {
     style,
+    lineHeight:
+      styles.length &&
+      styles.every((item) => (item?.line_height ?? 1) === (style?.line_height ?? 1))
+        ? (style?.line_height ?? 1)
+        : undefined,
     fontFamily: style?.font_family ?? scene?.text_defaults.font_family ?? "",
     fontSize: style?.font_size ?? scene?.text_defaults.font_size ?? 10,
     every: (predicate) => everyTextStyle(styles, predicate),
@@ -118,25 +126,17 @@ export function TextOnPathGlyph() {
   );
 }
 
-/** 下拉里的占位项：禁用 + 「即将推出」提示。 */
-function ComingSoonItem({ label }: { label: string }) {
-  const { t } = useTranslation();
-  return (
-    <div
-      title={`${label} · ${t("ribbon.comingSoon")}`}
-      className="mx-1 mt-1 border-t border-border pt-1"
-    >
-      <button
-        type="button"
-        role="menuitem"
-        disabled
-        aria-label={label}
-        className="pointer-events-none flex h-6 w-full cursor-not-allowed items-center rounded-sm px-2 text-xs text-disabled"
-      >
-        {label}
-      </button>
-    </div>
-  );
+/** 宫格里的方向键按行列移动，边缘保留焦点；Home / End 交给菜单。 */
+function moveGridFocus(event: KeyboardEvent<HTMLDivElement>) {
+  const delta = { ArrowDown: 3, ArrowUp: -3, ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  if (!delta) return;
+  const cells = Array.from(event.currentTarget.querySelectorAll("button"));
+  const index = cells.indexOf(document.activeElement as HTMLButtonElement);
+  if (index < 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (Math.abs(delta) === 1 && Math.floor(index / 3) !== Math.floor((index + delta) / 3)) return;
+  cells[index + delta]?.focus();
 }
 
 // ---------------------------------------------------------------------------
@@ -241,7 +241,12 @@ function AlignGrid({
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
   return (
-    <div role="group" aria-label={t("ribbon.textAlign")} className="grid grid-cols-3 gap-0.5 p-1">
+    <div
+      role="group"
+      aria-label={t("ribbon.textAlign")}
+      onKeyDown={moveGridFocus}
+      className="grid grid-cols-3 gap-1 p-0.5"
+    >
       {ALIGN_GRID.map(([column, row, id]) => {
         const name = t(`ribbon.font.${id}`);
         const active = column === align && row === vAlign;
@@ -249,6 +254,7 @@ function AlignGrid({
           <button
             key={id}
             type="button"
+            data-autofocus={active ? "" : undefined}
             role="menuitem"
             title={name}
             aria-label={name}
@@ -258,11 +264,11 @@ function AlignGrid({
               onPick(column, row);
             }}
             className={cn(
-              "flex h-6 w-6 items-center justify-center rounded-sm text-foreground hover:bg-accent hover:text-primary",
+              "flex size-9 items-center justify-center rounded-sm text-foreground hover:bg-menu-hover focus-visible:bg-menu-hover",
               active && "bg-accent text-primary",
             )}
           >
-            <AlignGlyph align={column} vAlign={row} />
+            <AlignGlyph align={column} vAlign={row} size={20} />
           </button>
         );
       })}
@@ -620,33 +626,120 @@ function LineSpacingOptions({
 }) {
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
+  const [custom, setCustom] = useState(false);
+  const [draft, setDraft] = useState(String(value ?? 1));
+  const factor = Number(draft);
+  const valid = Number.isFinite(factor) && factor >= 0.5 && factor <= 4;
+  const options = useRef<HTMLButtonElement>(null);
+  const back = () => {
+    setCustom(false);
+    requestAnimationFrame(() => options.current?.focus());
+  };
+  const apply = (amount: number) => {
+    close();
+    onPick(amount);
+  };
+  const extra = t("ribbon.menu.lineSpacingOptions");
+  if (custom)
+    return (
+      <form
+        className="flex w-48 flex-col gap-3 px-2 py-1 text-menu"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid) apply(factor);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            back();
+          }
+        }}
+      >
+        <label className="flex items-center justify-between gap-2">
+          {t("ribbon.font.spacingFactor")}
+          <input
+            autoFocus
+            type="number"
+            className="h-7 w-20 shrink-0 rounded-sm border border-border bg-background px-2 outline-none focus:border-primary invalid:border-destructive"
+            min={0.5}
+            max={4}
+            step="any"
+            required
+            value={draft}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setDraft(e.currentTarget.value)}
+          />
+        </label>
+        <div
+          role="img"
+          aria-label={t("ribbon.font.spacingPreview")}
+          className="flex h-32 flex-col justify-center rounded-md border border-border px-3"
+        >
+          {[1, 2, 3].map((i) => (
+            <span
+              key={i}
+              className="truncate text-xs"
+              style={{ lineHeight: String(valid ? factor : (value ?? 1)) }}
+            >
+              {t("ribbon.font.listPreview")}
+            </span>
+          ))}
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="secondary" type="button" onClick={back}>
+            {t("ribbon.dialog.cancel")}
+          </Button>
+          <Button size="sm" type="submit" disabled={!valid}>
+            {t("ribbon.dialog.ok")}
+          </Button>
+        </div>
+      </form>
+    );
   return (
-    <>
-      <div role="group" aria-label={t("ribbon.lineSpacing")} className="py-0.5">
+    <div className="min-w-40 text-menu">
+      <div role="group" aria-label={t("ribbon.lineSpacing")}>
         {LINE_HEIGHTS.map((height) => (
           <button
             key={height}
             type="button"
+            data-autofocus={height === value ? "" : undefined}
             aria-pressed={height === value}
-            onClick={() => {
-              close();
-              onPick(height);
-            }}
+            onClick={() => apply(height)}
             className={cn(
-              "block w-full rounded-sm px-2 py-0.5 text-left text-foreground hover:bg-accent hover:text-primary",
-              height === value && "bg-accent text-primary",
+              "flex h-tool-row w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-menu-hover focus-visible:bg-menu-hover",
+              height === value && "text-primary",
             )}
           >
+            <span className="w-4">{height === value && <Icon name="check" size={14} />}</span>
             {height}
+            <svg className="ml-auto text-tertiary" aria-hidden width="42" height="26">
+              {[-1, 0, 1].map((row) => (
+                <path
+                  key={row}
+                  d={"M2 " + (13 + row * height * 3.5) + "h36"}
+                  stroke="currentColor"
+                />
+              ))}
+            </svg>
           </button>
         ))}
       </div>
-      <ComingSoonItem label={t("ribbon.menu.lineSpacingOptions")} />
-    </>
+      <div role="separator" className="my-1 border-t border-border" />
+      <button
+        type="button"
+        ref={options}
+        role="menuitem"
+        className="flex h-tool-row w-full items-center rounded-sm px-2 hover:bg-menu-hover focus-visible:bg-menu-hover"
+        onClick={() => setCustom(true)}
+      >
+        {extra}
+      </button>
+    </div>
   );
 }
 
-/** 「行间距」下拉：竖排档位（每项是一个开关按钮，当前值按下），「行间距选项…」是占位。 */
+/** 「行间距」下拉：预设直接套用，选项在确认后应用一次。 */
 export function LineSpacingMenu({
   value,
   disabled,
@@ -734,8 +827,8 @@ function ListStyleMenuContent({
       active && "bg-accent text-primary",
     );
   const section = (kind: "bullet" | "decimal", title: string) => (
-    <div role="group" aria-label={title}>
-      <div className="px-2 pb-0.5 pt-1.5 text-tertiary">{title}</div>
+    <div role="group" aria-label={title} className="grid grid-cols-3 gap-1">
+      <div className="col-span-3 flex h-tool-row items-center px-1 font-medium">{title}</div>
       {FORMATS.filter((entry) => entry.kind === kind).map((entry) => {
         const active = current === entry.id;
         return (
@@ -744,21 +837,37 @@ function ListStyleMenuContent({
             type="button"
             role="menuitem"
             aria-pressed={active}
+            data-autofocus={active ? "" : undefined}
+            aria-label={listPreviewText(entry.sample, preview)}
+            title={listPreviewText(entry.sample, preview)}
             style={{ fontFamily: `"${fontFamily}"` }}
             onClick={() => {
               close();
               onPick({ list: entry.kind, list_format: entry.id });
             }}
-            className={itemClass(active)}
+            className={cn(
+              "flex h-16 flex-col justify-center gap-2 rounded-md border px-2 text-xs hover:bg-menu-hover focus-visible:bg-menu-hover",
+              active ? "border-primary bg-accent text-primary" : "border-border",
+            )}
           >
-            {listPreviewText(entry.sample, preview)}
+            {entry.sample.map((sample, i) => (
+              <span key={i} aria-hidden className="flex h-2 w-full items-center gap-1 leading-none">
+                {sample}
+                <span
+                  className={cn(
+                    "h-0.5 rounded-full bg-current opacity-40",
+                    i === 2 ? "w-1/2" : "flex-1",
+                  )}
+                />
+              </span>
+            ))}
           </button>
         );
       })}
     </div>
   );
   return (
-    <div className="w-48 py-0.5">
+    <div className="w-60 px-1 pb-1 text-menu">
       <button
         type="button"
         role="menuitem"
@@ -771,8 +880,24 @@ function ListStyleMenuContent({
       >
         {t("ribbon.font.listNone")}
       </button>
-      {section("bullet", t("ribbon.bullets"))}
-      {section("decimal", t("ribbon.numbering"))}
+      <div
+        onKeyDown={(event) => {
+          // 首行往上交给菜单，可回到「无」。
+          const index = Array.from(event.currentTarget.querySelectorAll("button")).indexOf(
+            document.activeElement as HTMLButtonElement,
+          );
+          if (index < 3 && event.key === "ArrowUp") {
+            event.preventDefault();
+            event.stopPropagation();
+            (event.currentTarget.previousElementSibling as HTMLButtonElement)?.focus();
+            return;
+          }
+          moveGridFocus(event);
+        }}
+      >
+        {section("bullet", t("ribbon.bullets"))}
+        {section("decimal", t("ribbon.numbering"))}
+      </div>
     </div>
   );
 }
@@ -828,20 +953,59 @@ export function ListStyleSplitButton({
 type ColorLook = "bar" | "swatch";
 
 function ColorBarTrigger({
-  label, disabled, open, toggle, value, look, onMain
-}: RibbonMenuTriggerProps & { value: string | null; look: ColorLook; onMain:()=>void; }) {
-  const {t}=useTranslation();
-  const arrow=t("ribbon.moreOptions",{label});
-  return <span className={cn("flex h-6 w-8 items-center rounded-sm hover:bg-menu-hover", open && "bg-menu-hover")}>
-    <button type="button" title={label} aria-label={label} disabled={disabled} onClick={onMain}
-      style={{backgroundColor:look==="swatch"?value??undefined:undefined}}
-      className="relative flex h-6 w-5 shrink-0 items-center justify-center rounded-sm text-sm font-semibold hover:bg-border disabled:text-disabled">
-      {look==="swatch"?"ab":<>A<span aria-hidden="true" className="absolute inset-x-0.5 bottom-0.5 h-0.5 rounded-full" style={{backgroundColor:value??undefined}}/></>}
-    </button>
-    <button type="button" aria-label={arrow} title={arrow} aria-haspopup="menu" aria-expanded={open} disabled={disabled}
-      className="flex h-6 w-3 items-center justify-center rounded-sm text-tertiary hover:bg-border disabled:text-disabled"
-      onClick={toggle}><Icon name="caretDown" size={10}/></button>
-  </span>;
+  label,
+  disabled,
+  open,
+  toggle,
+  value,
+  look,
+  onMain,
+}: RibbonMenuTriggerProps & { value: string | null; look: ColorLook; onMain: () => void }) {
+  const { t } = useTranslation();
+  const arrow = t("ribbon.moreOptions", { label });
+  return (
+    <span
+      className={cn(
+        "flex h-6 w-8 items-center rounded-sm hover:bg-menu-hover",
+        open && "bg-menu-hover",
+      )}
+    >
+      <button
+        type="button"
+        title={label}
+        aria-label={label}
+        disabled={disabled}
+        onClick={onMain}
+        style={{ backgroundColor: look === "swatch" ? (value ?? undefined) : undefined }}
+        className="relative flex h-6 w-5 shrink-0 items-center justify-center rounded-sm text-sm font-semibold hover:bg-border disabled:text-disabled"
+      >
+        {look === "swatch" ? (
+          "ab"
+        ) : (
+          <>
+            A
+            <span
+              aria-hidden="true"
+              className="absolute inset-x-0.5 bottom-0.5 h-0.5 rounded-full"
+              style={{ backgroundColor: value ?? undefined }}
+            />
+          </>
+        )}
+      </button>
+      <button
+        type="button"
+        aria-label={arrow}
+        title={arrow}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        className="flex h-6 w-3 items-center justify-center rounded-sm text-tertiary hover:bg-border disabled:text-disabled"
+        onClick={toggle}
+      >
+        <Icon name="caretDown" size={10} />
+      </button>
+    </span>
+  );
 }
 
 /** 浮层里的取色菜单：选完收起；「更多颜色…」收起菜单，再交给外面打开取色器对话框。 */
@@ -897,12 +1061,15 @@ export function ColorMenuButton({
 }) {
   const { t } = useTranslation();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [last,setLast]=useState<string|null|undefined>();
-  const {scene,themeColors:scheme}=useEditorActions();
-  const defaults=look==="swatch"?documentColors.highlight.presets[0]:scene?.text_defaults?.color??documentColors.palette[1];
-  const paint=last===undefined ? value??defaults : last;
-  const choose=(color:string|null)=>{
-    if(disabled)return;
+  const [last, setLast] = useState<string | null | undefined>();
+  const { scene, themeColors: scheme } = useEditorActions();
+  const defaults =
+    look === "swatch"
+      ? documentColors.highlight.presets[0]
+      : (scene?.text_defaults?.color ?? documentColors.palette[1]);
+  const paint = last === undefined ? (value ?? defaults) : last;
+  const choose = (color: string | null) => {
+    if (disabled) return;
     setLast(color);
     onChange(color);
   };
@@ -914,14 +1081,18 @@ export function ColorMenuButton({
         popupClassName="!w-gallery py-1 text-menu"
         disabled={disabled}
         trigger={ColorBarTrigger}
-        triggerProps={{ value:look==="bar"?paint:last===undefined?value:last, look, onMain:()=>choose(paint) }}
+        triggerProps={{
+          value: look === "bar" ? paint : last === undefined ? value : last,
+          look,
+          onMain: () => choose(paint),
+        }}
       >
         <ColorMenuInMenu
           value={value}
           onChange={choose}
           allowNone={allowNone}
           noneLabel={noneLabel}
-          themeColors={themeColors??(scheme?.length?paletteThemeRows(scheme):undefined)}
+          themeColors={themeColors ?? (scheme?.length ? paletteThemeRows(scheme) : undefined)}
           standardColors={standardColors}
           onMore={() => setPickerOpen(true)}
         />
