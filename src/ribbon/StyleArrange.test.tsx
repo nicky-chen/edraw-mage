@@ -869,11 +869,11 @@ describe("快速样式画廊", () => {
     expect(pressed()).toHaveLength(0);
   });
 
-  it("预设多于一屏才有滚动箭头：一次滚一格，两头到头就置灰", () => {
+  it("预设多于一屏才有滚动箭头：一次滚一组，两头到头就置灰", () => {
     setup([shape()]);
     const track = button("快速样式 1").parentElement as HTMLElement;
-    Object.defineProperty(track, "scrollWidth", { configurable: true, get: () => 420 });
-    Object.defineProperty(track, "clientWidth", { configurable: true, get: () => 271 });
+    Object.defineProperty(track, "scrollWidth", { configurable: true, get: () => 1080 });
+    Object.defineProperty(track, "clientWidth", { configurable: true, get: () => 280 });
     Object.defineProperty(track, "scrollLeft", { configurable: true, writable: true, value: 0 });
     const original = HTMLElement.prototype.scrollBy;
     HTMLElement.prototype.scrollBy = function mock(this: HTMLElement, options: ScrollToOptions) {
@@ -883,12 +883,12 @@ describe("快速样式画廊", () => {
     try {
       expect(button("上一组快速样式")).toBeDisabled();
       fireEvent.click(button("下一组快速样式"));
-      // 一格 = 缩略块 31 + 间隔 9
-      expect(track.scrollLeft).toBe(40);
+      // 一屏 = 7 × (32 + 8)
+      expect(track.scrollLeft).toBe(280);
       expect(button("上一组快速样式")).toBeEnabled();
       expect(button("下一组快速样式")).toBeEnabled();
       // 滚到底
-      track.scrollLeft = 149;
+      track.scrollLeft = 800;
       fireEvent.scroll(track);
       expect(button("下一组快速样式")).toBeDisabled();
     } finally {

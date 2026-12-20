@@ -673,6 +673,42 @@ try {
       const item = paper.locator("g[data-element-id]").first();
       await item.waitFor();
       const orig = (await call("scene_get", { zoom: 1 })).items[0];
+      {
+        const gallery = p.locator(".gallery-track").first();
+        const turn = async (label, offset) => {
+          await button(label).click();
+          await p.waitForFunction(x => Math.abs(document.querySelector(".gallery-track").scrollLeft - x) < 1, offset);
+        };
+        for (const width of [1100,1280,1320,1360,1400,1420,1454]) {
+          await p.setViewportSize({width,height:800});
+          const count = width < 1280 ? 3 : Math.min(7,4+Math.floor((width-1280)/40));
+          const visible = await gallery.evaluate(el => {
+            const box = el.getBoundingClientRect();
+            return Array.from(el.children, child => child.getBoundingClientRect())
+              .filter(r => r.right > box.left && r.left < box.right)
+              .map(r => r.left >= box.left + 3 && r.right <= box.right - 3);
+          });
+          assert.deepEqual(visible,Array(count).fill(true), "缩略块和选中框要完整可见 " + width);
+          if (width === 1280 || width === 1454) {
+            await gallery.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+              el.scrollLeft = 0;
+              requestAnimationFrame(() => resolve());
+            }))));
+            const span = count*40;
+            for (let x=span; x<27*40; x+=span) {
+              await turn("下一组快速样式", Math.min(x,(27-count)*40));
+              if (x >= (27-count)*40) break;
+            }
+            assert(await button("下一组快速样式").isDisabled());
+            for(let x=(27-2*count)*40;;x-=span){
+              await turn("上一组快速样式",Math.max(0,x));
+              if(x<=0) break;
+            }
+            assert(await button("上一组快速样式").isDisabled());
+          }
+        }
+        await p.setViewportSize({width:1454,height:902});
+      }
       const expandStyles = button("更多快速样式");
       const libraryMenu = p.getByRole("menu",{ name:"更多快速样式" });
       await expandStyles.click();

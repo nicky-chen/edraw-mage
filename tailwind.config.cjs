@@ -30,6 +30,10 @@ const shellSizes = {
   "font-list": "526px",
   "font-sizes": "462px",
   "gallery": "248px",
+  "quick-three": "112px",
+  "quick-four": "152px",
+  "quick-five": "192px",
+  "quick-six": "232px",
   "quick-gallery": "272px",
   "quick-thumb": "32px",
   "search-box": "365px",
@@ -66,7 +70,7 @@ module.exports = {
   theme: {
     extend: {
       spacing: { "quick-gap": "8px" },
-      screens: { expanded: "1420px" },
+      screens: { styles5: "1320px", styles6: "1360px", styles7: "1400px", expanded: "1420px" },
       colors: {
         "menu-hover": "hsl(var(--menu-hover))",
         background: "hsl(var(--background))",

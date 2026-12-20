@@ -162,6 +162,10 @@ describe("设计基线 · 尺寸与间距", () => {
       "dialog-w": 720,
       "dialog-h": 520,
       gallery: 248,
+      "quick-three": 112,
+      "quick-four": 152,
+      "quick-five": 192,
+      "quick-six": 232,
       "quick-gallery": 272,
       "quick-thumb": 32,
       "color-indicator": 3,
@@ -197,7 +201,7 @@ describe("设计基线 · 尺寸与间距", () => {
       "粘贴为列表 312×152",
       "可视宽 248",
       "缩略块 32×32",
-      "一屏 7 块、可视宽 272",
+      "一屏最多 7 块、可视宽 272",
       "样式面板三个（填充 / 线条 / 阴影）",
     ]) {
       expect(designDoc).toContain(phrase);

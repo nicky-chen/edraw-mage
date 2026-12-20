@@ -24,8 +24,7 @@ import { FillMenu, LineMenu, ShadowMenu } from "./styleMenus";
 
 /** 快速样式画廊一屏放得下的缩略块数（可视宽 272 = 7 块 × 32 + 6 个间隔 × 8）。 */
 const QUICK_STYLE_VISIBLE = 7;
-/** 缩略块连间隔的宽度：滚动箭头一次走这么多。 */
-const THUMB_STEP = 40;
+
 
 /** 滚动箭头的状态：两头都没得滚时整个不可用。 */
 interface ScrollState {
@@ -154,7 +153,7 @@ function QuickStyleThumb({
         </>
       ) : (
         <>
-          <rect x={0.5} y={0.5} width={30} height={30} rx={1.5} {...common} />
+          <rect x={0.5} y={0.5} width={30} height={30} rx={3} {...common} />
           <text x={15.5} y={19.5} textAnchor="middle" fontSize={11} fill={preset.text}>
             Abc
           </text>
@@ -341,7 +340,7 @@ function QuickStyleGallery({ presets, kind, current, disabled, onPick }: Gallery
   const gradientId = useId();
   const trackRef = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState<ScrollState>(NO_SCROLL);
-  // 预设比一屏多才滚得动：这个从数据就能知道，不用量
+  // 首次测量前按最大宽度估计，之后以轨道真实溢出为准。
   const overflow = presets.length > QUICK_STYLE_VISIBLE;
   const [seen, setSeen] = useState(presets);
   // 预设换了（选择集从图形换成连接线…）：轨道回到开头
@@ -358,38 +357,36 @@ function QuickStyleGallery({ presets, kind, current, disabled, onPick }: Gallery
     setScroll({
       overflow: track.clientWidth > 0 ? max > 0 : overflow,
       atStart: track.scrollLeft <= 1,
-      atEnd: track.scrollLeft >= max - 1,
+      atEnd: track.clientWidth > 0 && track.scrollLeft >= max - 1,
     });
   }, [overflow]);
 
   useEffect(() => {
     const track = trackRef.current;
-    if (!track || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(track);
-    return () => observer.disconnect();
-  }, [measure]);
-
-  useEffect(() => {
-    const track = trackRef.current;
     if (!track) return;
     const selected = current && track.children[presets.indexOf(current)];
-    if (!(selected instanceof HTMLElement)) {
-      track.scrollLeft = 0;
-      return;
-    }
-    const left = selected.getBoundingClientRect().left - track.getBoundingClientRect().left;
-    if (left < 4) track.scrollLeft += left - 4;
-    else if (left + selected.offsetWidth + 4 > track.clientWidth)
-      track.scrollLeft += left + selected.offsetWidth + 4 - track.clientWidth;
-  }, [current, presets]);
+    if (!selected) track.scrollLeft = 0;
+    const reveal = () => {
+      if (selected instanceof HTMLElement) {
+        const left = selected.getBoundingClientRect().left - track.getBoundingClientRect().left;
+        if (left < 4) track.scrollLeft += left - 4;
+        else if (left + selected.offsetWidth + 4 > track.clientWidth)
+          track.scrollLeft += left + selected.offsetWidth + 4 - track.clientWidth;
+      }
+      measure();
+    };
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [current, presets, measure]);
 
   const step = (direction: number) => {
     const track = trackRef.current;
     if (!track) return;
-    // jsdom 没有 scrollBy
-    track.scrollBy?.({ left: direction * THUMB_STEP, behavior: "smooth" });
-    measure();
+    // 两侧内边距的总和恰好等于格间距，一屏宽就是整组的步长。
+    track.scrollBy?.({ left: direction * track.clientWidth, behavior: "smooth" });
   };
   const name = t("ribbon.quickStyle");
   const hint = t("ribbon.hint.quickStyle");
@@ -397,11 +394,11 @@ function QuickStyleGallery({ presets, kind, current, disabled, onPick }: Gallery
     "flex h-palette-chip w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary disabled:text-disabled disabled:hover:bg-transparent";
 
   return (
-    <div className="mt-1.5 flex h-14 shrink-0 items-center gap-1 rounded-md border border-border px-0.5 expanded:pl-2">
+    <div className="mt-1 flex h-14 shrink-0 items-center rounded-md border border-border pr-0.5 pl-1">
       <div
         ref={trackRef}
         onScroll={measure}
-        className="gallery-track -mx-1 box-content flex w-24 px-1 shrink-0 expanded:w-quick-gallery scroll-smooth gap-quick-gap overflow-x-auto py-1"
+        className="gallery-track box-content flex w-quick-three shrink-0 snap-x snap-mandatory scroll-px-1 gap-quick-gap overflow-x-auto p-1 xl:w-quick-four styles5:w-quick-five styles6:w-quick-six styles7:w-quick-gallery"
       >
         {presets.map((preset, index) => {
           const active = preset.id === current?.id;
@@ -415,7 +412,7 @@ function QuickStyleGallery({ presets, kind, current, disabled, onPick }: Gallery
               disabled={disabled}
               onClick={() => onPick(preset)}
               className={cn(
-                "flex h-quick-thumb w-quick-thumb shrink-0 items-center justify-center rounded-sm disabled:opacity-50",
+                "flex h-quick-thumb w-quick-thumb shrink-0 snap-start items-center justify-center rounded-sm disabled:opacity-50",
                 active ? "ring-2 ring-primary ring-offset-1" : "hover:ring-1 hover:ring-primary",
               )}
             >
