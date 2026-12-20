@@ -6766,7 +6766,10 @@ describe("右键菜单与状态栏", () => {
     fireEvent.click(screen.getByRole("button", { name: "缩放" }));
     const menu = await screen.findByRole("menu", { name: "缩放菜单" });
     const presets = within(menu).getAllByRole("menuitemcheckbox");
+    // 档位与功能区「缩放」下拉共用一张表（含 10% / 25%）
     expect(presets.map((row) => row.textContent)).toEqual([
+      "10%",
+      "25%",
       "50%",
       "75%",
       "100%",

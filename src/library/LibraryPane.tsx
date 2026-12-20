@@ -342,7 +342,7 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
           left={menu.left}
           top={menu.top}
           onClose={() => setMenu(null)}
-          returnFocusTo={() => menuTrigger.current}
+          returnFocusTo={menuTrigger}
         />
       )}
       {doomed && (

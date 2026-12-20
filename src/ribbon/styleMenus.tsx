@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ShadowChoices } from "@/components/ShadowChoices";
+import type { IconName } from "@/components/icons/Icon";
 import {
   ChoiceGroup,
   FillEditor,
@@ -35,12 +36,11 @@ import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
 import { cn } from "@/lib/utils";
 
-import { SplitMenuButton } from "./RibbonControls";
 import {
   RibbonMenu,
   useCloseRibbonMenu,
   type RibbonMenuEntry,
-  type RibbonMenuTriggerProps,
+  SplitTrigger,
 } from "./RibbonMenu";
 
 /**
@@ -389,38 +389,6 @@ const lineIndicator = (sel: SelectionCaps) =>
 
 // ---- 弹层骨架 ----
 
-interface SplitExtra {
-  onMain: () => void;
-  active?: boolean;
-  indicator?: string | null;
-}
-
-function SplitTrigger({
-  label,
-  disabled,
-  open,
-  toggle,
-  icon,
-  description,
-  onMain,
-  active,
-  indicator,
-}: RibbonMenuTriggerProps & SplitExtra) {
-  return (
-    <SplitMenuButton
-      icon={icon ?? "caretDown"}
-      label={label}
-      description={description}
-      disabled={disabled}
-      active={active}
-      expanded={open}
-      onMain={onMain}
-      onToggle={toggle}
-      indicator={indicator}
-    />
-  );
-}
-
 /** 带分离按钮触发器的下拉：主体直接套用上次使用的值，箭头开弹层。 */
 export function SplitMenu({
   label,
@@ -434,7 +402,7 @@ export function SplitMenu({
   children,
 }: {
   label: string;
-  icon: Parameters<typeof SplitMenuButton>[0]["icon"];
+  icon: IconName;
   description: string;
   disabled?: boolean;
   active?: boolean;
@@ -444,6 +412,7 @@ export function SplitMenu({
   items?: RibbonMenuEntry[];
   children?: ReactNode;
 }) {
+  const { t } = useTranslation();
   return (
     <RibbonMenu
       label={label}
@@ -452,7 +421,14 @@ export function SplitMenu({
       description={description}
       items={items}
       trigger={SplitTrigger}
-      triggerProps={{ onMain, active, indicator }}
+      triggerProps={{
+        size: "compact",
+        framed: true,
+        arrowLabel: t("ribbon.moreOptions", { label }),
+        onMain,
+        active,
+        indicator,
+      }}
     >
       {children}
     </RibbonMenu>

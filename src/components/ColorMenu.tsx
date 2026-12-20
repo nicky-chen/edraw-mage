@@ -4,6 +4,8 @@ import documentColors from "@/lib/documentColors.json";
 import { normalizeColor, pushRecentColor, recentColors } from "@/lib/recentColors";
 import { cn } from "@/lib/utils";
 
+import { ColorSwatch, SwatchGrid } from "./SwatchGrid";
+
 export interface ColorMenuProps {
   /** 当前值（十六进制）；`null` 是没设颜色（「无颜色」项高亮）。 */
   value: string | null;
@@ -48,28 +50,21 @@ function ColorSection({
   return (
     <div role="group" aria-label={title}>
       <div className="px-2 pb-0.5 pt-1.5 text-tertiary">{title}</div>
-      <div className="grid grid-cols-10 gap-1 px-2 py-1">
-        {colors.map((color) => {
-          const name = named ? `${title} ${color}` : color;
-          return (
-            <button
-              key={name}
-              type="button"
-              title={name}
-              aria-label={name}
-              aria-pressed={current !== null && current === normalizeColor(color)}
-              onClick={() => onPick(color)}
-              className={cn(
-                "h-4 w-4 rounded-sm border border-border hover:ring-1 hover:ring-primary",
-                current !== null &&
-                  current === normalizeColor(color) &&
-                  "ring-1 ring-primary hover:ring-primary",
-              )}
-            >
-              <span className="block h-full w-full rounded-sm" style={{ backgroundColor: color }} />
-            </button>
-          );
-        })}
+      <div className="px-2 py-1">
+        <SwatchGrid columns={10} count={colors.length}>
+          {colors.map((color) => {
+            const name = named ? `${title} ${color}` : color;
+            return (
+              <ColorSwatch
+                key={name}
+                color={color}
+                name={name}
+                active={current !== null && current === normalizeColor(color)}
+                onPick={onPick}
+              />
+            );
+          })}
+        </SwatchGrid>
       </div>
     </div>
   );

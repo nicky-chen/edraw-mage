@@ -15,6 +15,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
+import { ColorSwatch, SwatchGrid } from "@/components/SwatchGrid";
 import { cn } from "@/lib/utils";
 
 import { BigButton, MediumButton, SmallButton } from "./RibbonControls";
@@ -635,26 +636,20 @@ export function RibbonMenuSwatchGrid({
 }) {
   const close = useContext(CloseMenu);
   return (
-    <div role="group" className="grid grid-cols-10 gap-1 px-2 py-1">
-      {colors.map((color) => (
-        <button
-          key={color}
-          type="button"
-          title={color}
-          aria-label={color}
-          aria-pressed={color === value}
-          onClick={() => {
-            onPick(color);
-            close();
-          }}
-          className={cn(
-            "h-4 w-4 rounded-sm border hover:ring-1 hover:ring-primary",
-            color === value ? "border-primary" : "border-border",
-          )}
-        >
-          <span className="block h-full w-full rounded-sm" style={{ backgroundColor: color }} />
-        </button>
-      ))}
+    <div role="group" className="px-2 py-1">
+      <SwatchGrid columns={10} count={colors.length}>
+        {colors.map((color) => (
+          <ColorSwatch
+            key={color}
+            color={color}
+            active={color === value}
+            onPick={(picked) => {
+              onPick(picked);
+              close();
+            }}
+          />
+        ))}
+      </SwatchGrid>
     </div>
   );
 }
@@ -876,8 +871,9 @@ export function RibbonMenuSearch({
   );
 }
 
-/** 分体按钮的尺寸：`medium` 20px 图标 + 文字（工具组），`small` 只有 16px 图标，`large` 图标在上、文字在下（高 36，四宫格里占一格）。 */
-type SplitTriggerSize = "small" | "medium" | "large";
+/** 分体按钮的尺寸：`icon` 只有 24px 图标（快捷访问栏的撤销 / 重做）、`compact` 16px 图标 + 文字（样式），
+ *  `small` 只有 16px 图标，`medium` 20px 图标 + 文字（工具组），`large` 图标在上、文字在下（高 36）。 */
+type SplitTriggerSize = "icon" | "compact" | "small" | "medium" | "large";
 
 /** 分体按钮触发器的入参：菜单状态（`RibbonMenu` 给）+ 主体动作。 */
 export interface SplitTriggerProps extends RibbonMenuTriggerProps {
@@ -888,40 +884,76 @@ export interface SplitTriggerProps extends RibbonMenuTriggerProps {
   active?: boolean;
   /** 主体的无障碍名称；不给就是 `label`。 */
   "aria-label"?: string;
+  /** 主体的名称（与 `aria-label` 分开时用：历史按钮的主体是「撤销」、箭头是「撤销历史」）。 */
+  mainLabel?: string;
+  /** 主体单独禁用（箭头还可以点开看历史）。 */
+  mainDisabled?: boolean;
+  /** 箭头单独禁用（历史按钮：没有可列的步骤时只禁箭头）；`disabled` 仍然管两半。 */
+  arrowDisabled?: boolean;
   /** 箭头的无障碍名称（「更多选项」这类文案）；不给就是 `label`。 */
   arrowLabel?: string;
   /** 自绘图标（图标表里没有的）；给了就不用 `icon`。 */
   iconNode?: ReactNode;
+  /** 图标下方的色条（样式分离按钮）：undefined 不画、null 画「无颜色」。 */
+  indicator?: string | null;
+  /** 一句说明（悬浮提示「名称：说明」）。 */
+  description?: string;
+  /** 外面套一圈描边（悬停 / 打开时显示）——样式分离按钮用它把自己与相邻控件分开。 */
+  framed?: boolean;
 }
 
 const SPLIT_SIZES: Record<
   SplitTriggerSize,
-  { frame: string; icon: number; body: string; arrow: string }
+  { frame: string; icon: number; body: string; arrow: string; label: boolean }
 > = {
-  small: {
+  icon: { frame: "h-6", icon: 16, body: "w-6 justify-center px-0", arrow: "w-4", label: false },
+  compact: {
     frame: "h-6",
     icon: 16,
-    body: "w-7 justify-center px-0",
-    arrow: "w-4",
+    body: "gap-1 pl-1.5 pr-1",
+    arrow: "w-5",
+    label: true,
   },
-  medium: {
-    frame: "h-7",
-    icon: 20,
-    body: "gap-1 px-1.5",
-    arrow: "w-4",
-  },
+  small: { frame: "h-6", icon: 16, body: "w-7 justify-center px-0", arrow: "w-4", label: false },
+  medium: { frame: "h-7", icon: 20, body: "gap-1 px-1.5", arrow: "w-4", label: true },
   large: {
     frame: "h-9",
     icon: 20,
     body: "flex-1 flex-col justify-center gap-0 px-1.5",
     arrow: "w-4",
+    label: true,
   },
 };
 
+/** 分离按钮图标下方的色条：有颜色是一根实色条，「无颜色」是一根带斜线的空条。 */
+function ColorBar({ color }: { color?: string }) {
+  if (!color) {
+    return (
+      <svg viewBox="0 0 16 3" width={16} height={3} aria-hidden="true">
+        <rect
+          x="0.5"
+          y="0.5"
+          width="15"
+          height="2"
+          className="fill-background stroke-muted-foreground"
+        />
+        <path d="M2 2.5 4 0.5" className="stroke-muted-foreground" strokeWidth="1" />
+      </svg>
+    );
+  }
+  return (
+    <span
+      data-color-bar
+      className="block h-0.5 w-4 rounded-sm border border-border"
+      style={{ backgroundColor: color }}
+    />
+  );
+}
+
 /**
- * 分体按钮：主体执行当前动作（用当前工具、粘贴），右侧的箭头点开下拉。
+ * 分体按钮：主体执行当前动作（用当前工具、粘贴、套用上次使用的样式、撤销一步），右侧的箭头点开下拉。
  * 直接当 `RibbonMenu` 的 `trigger` 用（`open` / `toggle` 由它给）：箭头带 `aria-haspopup="menu"`，
- * 主体不带；主体用 `aria-pressed` 表示「当前就是它」。
+ * 主体不带；主体用 `aria-pressed` 表示「当前就是它」。所有分体按钮（工具、样式、撤销历史）都是这一个实现。
  */
 export function SplitTrigger({
   label,
@@ -933,105 +965,74 @@ export function SplitTrigger({
   onMain,
   size = "medium",
   active = false,
+  mainLabel,
+  mainDisabled,
+  arrowDisabled,
   arrowLabel,
+  indicator,
+  description,
+  framed = false,
   ...rest
 }: SplitTriggerProps) {
+  const { t } = useTranslation();
   const spec = SPLIT_SIZES[size];
-  const mainLabel = rest["aria-label"] ?? label;
+  const bodyLabel = mainLabel ?? rest["aria-label"] ?? label;
+  const arrow = arrowLabel ?? (size === "compact" ? t("ribbon.moreOptions", { label }) : label);
+  const title = description ? `${bodyLabel}：${description}` : bodyLabel;
   const triggerState = (on: boolean) =>
     on ? "bg-accent text-primary hover:bg-accent" : "text-foreground hover:bg-secondary";
   return (
-    <span className={cn("inline-flex items-stretch", spec.frame, disabled && "text-disabled")}>
+    <span
+      data-open={open}
+      className={cn(
+        "inline-flex items-stretch",
+        spec.frame,
+        framed &&
+          "rounded-md border border-transparent hover:border-border data-[open=true]:border-border",
+        disabled && "text-disabled",
+      )}
+    >
       <button
         type="button"
-        title={mainLabel}
-        aria-label={mainLabel}
+        title={title}
+        aria-label={bodyLabel}
         aria-pressed={active}
-        disabled={disabled}
+        disabled={disabled || mainDisabled}
         onClick={onMain}
         className={cn(
           "flex items-center rounded-l-md text-xs",
+          framed && "rounded-l-md",
           spec.body,
-          disabled ? "text-disabled" : triggerState(active),
+          disabled || mainDisabled ? "text-disabled" : triggerState(active),
         )}
       >
-        {iconNode ??
-          (icon && <Icon name={icon} size={spec.icon} className={cn(disabled && "opacity-50")} />)}
-        {size !== "small" && <span className="whitespace-nowrap">{label}</span>}
+        {indicator === undefined ? (
+          iconNode ??
+          (icon && <Icon name={icon} size={spec.icon} className={cn(disabled && "opacity-50")} />)
+        ) : (
+          <span className="flex h-4 w-4 flex-col items-center justify-center gap-px">
+            <Icon name={icon ?? "caretDown"} size={14} className={cn(disabled && "opacity-50")} />
+            <ColorBar color={indicator ?? undefined} />
+          </span>
+        )}
+        {spec.label && <span className="whitespace-nowrap">{label}</span>}
       </button>
+      {framed && <span className="my-1 w-px bg-border" aria-hidden="true" />}
       <button
         type="button"
-        title={arrowLabel ?? label}
-        aria-label={arrowLabel ?? label}
+        title={description ? `${arrow}：${description}` : arrow}
+        aria-label={arrow}
         aria-haspopup="menu"
         aria-expanded={open}
-        disabled={disabled}
+        disabled={disabled || arrowDisabled}
         onClick={toggle}
         className={cn(
           "flex items-center justify-center rounded-r-md text-xs",
           spec.arrow,
-          disabled ? "text-disabled" : triggerState(open),
+          disabled || arrowDisabled ? "text-disabled" : triggerState(open),
         )}
       >
         <Icon name="caretDown" size={10} className={cn(!open && !disabled && "text-tertiary")} />
-      </button>
-    </span>
-  );
-}
-
-/** 分体按钮（撤销 / 重做历史）的触发器额外入参。 */
-interface HistorySplitExtra {
-  /** 主体的图标（公共入参里的 `icon` 是默认触发器的，这里另起名字）。 */
-  actionIcon: IconName;
-  /** 主体的名称（图标提示与无障碍名称）。 */
-  actionLabel: string;
-  /** 主体禁用（没有可撤销 / 可重做的那一步）。 */
-  actionDisabled?: boolean;
-  /** 点主体：撤销 / 重做一步。 */
-  onAction?: () => void;
-}
-
-/**
- * 分体按钮的两个按钮：左边主体做一步，右边箭头点开浮层（`toggle` / `open` 来自浮层）。
- * 箭头带 `aria-haspopup`，主体不带——最小化功能区时点主体算「执行了动作」，面板随之收回。
- */
-function HistorySplitButtons({
-  label,
-  disabled,
-  open,
-  toggle,
-  actionIcon,
-  actionLabel,
-  actionDisabled,
-  onAction,
-}: RibbonMenuTriggerProps & HistorySplitExtra) {
-  return (
-    <span className="flex items-center">
-      <button
-        type="button"
-        title={actionLabel}
-        aria-label={actionLabel}
-        disabled={actionDisabled}
-        onClick={onAction}
-        className="flex h-6 w-6 items-center justify-center rounded-l-sm text-foreground hover:bg-background disabled:text-disabled"
-      >
-        <Icon name={actionIcon} size={16} />
-      </button>
-      <button
-        type="button"
-        title={label}
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={disabled}
-        onClick={toggle}
-        className={cn(
-          "flex h-6 w-4 items-center justify-center rounded-r-sm text-foreground hover:bg-background",
-          open && "bg-background",
-          disabled && "text-disabled hover:bg-transparent",
-        )}
-      >
-        <Icon name="caretDown" size={10} />
       </button>
     </span>
   );
@@ -1068,9 +1069,16 @@ export function HistorySplitTrigger({
   return (
     <RibbonMenu
       label={menuLabel}
-      disabled={menuDisabled}
-      trigger={HistorySplitButtons}
-      triggerProps={{ actionIcon: icon, actionLabel: label, actionDisabled: disabled, onAction }}
+      icon={icon}
+      trigger={SplitTrigger}
+      triggerProps={{
+        size: "icon",
+        mainLabel: label,
+        mainDisabled: disabled,
+        arrowDisabled: menuDisabled,
+        arrowLabel: menuLabel,
+        onMain: onAction ?? (() => undefined),
+      }}
     >
       {children}
     </RibbonMenu>

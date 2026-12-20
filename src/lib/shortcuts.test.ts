@@ -84,7 +84,7 @@ describe("按键写法", () => {
   it("字母大写、功能键保留编号、方向键是箭头", () => {
     expect(formatKey("a", true)).toBe("A");
     expect(formatKey("f2", true)).toBe("F2");
-    expect(formatKey("delete", true)).toBe("Delete");
+    expect(formatKey("delete", true)).toBe("⌦");
     expect(formatKey("escape", false)).toBe("Esc");
     expect(formatKey("space", false)).toBe("Space");
     expect(formatKey("pageup", false)).toBe("PageUp");

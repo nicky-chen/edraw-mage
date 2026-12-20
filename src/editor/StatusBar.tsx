@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/ContextMenu";
 import { useEditorActions } from "@/lib/editorActions";
 import type { PageSummary } from "@/lib/types/bindings/PageSummary";
+import { ZOOM_PRESETS, zoomOfPreset } from "@/lib/zoomPresets";
 
 import { buildPageMenu } from "./contextMenus";
 import { ZOOM_LIMITS, zoomIn, zoomOut } from "./layout";
@@ -211,9 +212,6 @@ function PageTab({
 function DropMark() {
   return <span data-page-drop="" aria-hidden="true" className="h-full w-0.5 shrink-0 bg-primary" />;
 }
-
-/** 缩放比例下拉里的档位（1 = 100%）。 */
-const ZOOM_PRESETS = [0.5, 0.75, 1, 1.5, 2, 4] as const;
 
 /** 页面标签栏：标签多了横向可滚（溢出时两端出滚动箭头）；在标签上水平拖动排序。 */
 function PageTabs({
@@ -486,12 +484,13 @@ export function StatusBar({
     item("page-add", t("status.addPage"), onPageAdd, "plus"),
   ];
   const zoomItems: ContextMenuEntry[] = [
-    ...ZOOM_PRESETS.map((value) =>
+    // 档位与功能区「缩放」下拉共用一张表（`lib/zoomPresets`）
+    ...ZOOM_PRESETS.map((preset) =>
       checkbox(
-        `zoom-${value}`,
-        `${Math.round(value * 100)}%`,
-        Math.round(value * 100) === percent,
-        () => onZoomChange(value),
+        `zoom-${preset}`,
+        `${preset}%`,
+        preset === percent,
+        () => onZoomChange(zoomOfPreset(preset)),
       ),
     ),
     menuSeparator,

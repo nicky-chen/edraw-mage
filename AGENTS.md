@@ -43,7 +43,7 @@
 - **样式只有一个入口**（`element_style_set`，`commands/style.rs` 的 `handle_element_style_set`）：补丁里为 `None` 的字段不改；形状吃填充 / 描边 / 阴影，文本框吃文字后面的底与边框（`TextElement.style: TextBoxStyle`，线宽 0 就是没有边框），连接线吃线条 / 箭头 / 线型 / 自动避障；`text_color` 让快速样式把填充、线条、文字色并成一步撤销。透明度（`Fill.opacity`、`Stroke.opacity`、`LineStyle.opacity`）与线性渐变（`FillKind::Gradient`：起始色是 `Fill.color`，终止色与角度在 `Fill.gradient`）都在模型里；色值进命令层先过 `theme::validate_color`，不透明度夹回 0–1。渲染项随之下发 `fill_opacity` / `gradient` / `stroke_opacity`——界面回显一律读渲染项（`lib/styleOptions.ts` 的 `fillOf` / `strokeOf`），不要拿请求反推。
 - **文字块属性不在样式补丁里**：自动换行（`TextProps.wrap`，关了排版宽度无限、每段一行，见 `render.rs` 的 `wrap_width`）与「文本框大小随文字走」（`auto_fit: AutoFit::ResizeShape`）是文字块的属性，经 `TextStyleRequest.wrap / auto_fit` 下发（`handle_text_style_set`），改了就按新排版重新定高（`commands/style.rs` 的 `fit_to_text`：文本框的高度跟着文字块，图形只在装不下时长高）。缺省按元素类型分：图形里的文字与连接线标注不随文字变（`TextProps::new`），文本框一直是高度跟内容走（`TextProps::for_text_box`；旧文本框没有这个字段时由 `TextElement` 的自定义反序列化补上）。
 - **按钮置不置灰只从 `lib/selectionCaps.ts` 算**：`selectionCaps`（选择集里有什么，多选回显取最后选入的）、`styleCaps`、`arrangeCaps`、`quickStyleKind` 只做计数与分类，不做几何；功能区、右键菜单、右侧面板都靠它们。排列的每种操作是 `ArrangeAction` 的一个变体（以 `engine/dto.rs` 为准）：对齐 / 分布带 `target`（选区包围盒或整页，对齐到页面单选也能用）、`DistributeBasis`（不给 = 等间隙）、`SetSize`（`keep_ratio` 以宽度为基准，前端「锁定纵横比」的开关记在本地）/ `SetPosition` / `SetRotation` / `MakeSame`（向最后选中的那个看齐）。只选了锁定元素、组里有锁定的成员、分布不足三个单元时是空变更——按钮可点但无事发生，不报错、不入撤销栈，前端不要为此弹提示。
-- **取值控件与选项表只有一份**：功能区弹层与右侧样式面板共用 `components/StyleControls.tsx`（`FillEditor` / `LineEditor` …），线宽 / 线型 / 箭头档位、透明度与色值的换算、渐变的默认角度都在 `lib/styleOptions.ts`——改档位只改这里；`ribbon/styleMenus.tsx` 的 `SplitMenu`（主体与箭头的分离按钮是 `RibbonControls.tsx` 的 `SplitMenuButton`）只管「当前选择集是什么、改完记成上次使用的值、底部的『…选项』打开面板」。分离按钮的主体一键套用「上次使用的值」（`LastUsedStyle`）：`EditorView` 记在本地，读回时经 `parseLastUsedStyle` 逐项校验，存坏了的那一项按没用过算、退回当前主题的默认值（`lastUsedOrTheme`）。
+- **取值控件与选项表只有一份**：功能区弹层与右侧样式面板共用 `components/StyleControls.tsx`（`FillEditor` / `LineEditor` …），线宽 / 线型 / 箭头档位、透明度与色值的换算、渐变的默认角度都在 `lib/styleOptions.ts`——改档位只改这里；`ribbon/styleMenus.tsx` 的 `SplitMenu`（主体与箭头的分离按钮统一是 `ribbon/RibbonMenu.tsx` 的 `SplitTrigger`，工具组与撤销 / 重做历史用的也是它）只管「当前选择集是什么、改完记成上次使用的值、底部的『…选项』打开面板」。分离按钮的主体一键套用「上次使用的值」（`LastUsedStyle`）：`EditorView` 记在本地，读回时经 `parseLastUsedStyle` 逐项校验，存坏了的那一项按没用过算、退回当前主题的默认值（`lastUsedOrTheme`）。
 - **快速样式与「主题颜色」是主题派生的**：`engine/theme.rs` 的 `quick_styles`（图形 / 连接线 / 文本框三类）与 `theme_colors`（每个基准色 5 档亮暗变体，`THEME_COLOR_VARIANTS`）经 `quick_style_catalog` / `theme_catalog` 下发，全部取自主题的配色，套了主题画廊就跟着换；前端按当前主题取（`EditorView` 里 `themeId` 一变就重取），没套过主题按 `default`，当前套的是哪一套由 `lib/styleOptions.ts` 的 `matchQuickStyle` 比对渲染项得出。主题颜色的列数与亮暗算法在前端有一份镜像（`styleOptions.ts` 的 `THEME_COLOR_VARIANTS` / `shadeColor`），改引擎的 `tint_shade` 要同步它。「当前主题」只是 `EditorView` 的前端状态（按文档与页面 id 记），不落库。
 - **格式刷是前端状态**：`style_copy` 只管把源的样式套到给定目标上；「吸取 → 选区一变就套用 → 用完即收」的流程在 `EditorView`（`EditorActions` 的 `formatBrush` / `formatBrushLocked`），双击锁定后连着套到后面选中的元素上，Esc 或源元素没了自动退出。同类元素整套套用、类型不同只套对得上号的部分（`commands/style.rs` 的 `copy_style_across`），几何一律不动。
 
@@ -235,13 +235,16 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - 文案走 i18n：`src/i18n/locales/zh.json` 是基准语言包（单一真源），`en.json` 与 `zh-TW.json` 由 `pnpm i18n:sync` 按基准结构补齐——新词条先写成 `[待翻译]:<zh 原文>` 占位，再人工翻译。禁止在组件里硬编码中文；新文案先入表再用 `t()`，动态键用模板前缀（`t(\`start.sub.${id}\`)`）。五道门禁（键覆盖、结构完整、无未引用词条、无硬编码中文、繁体用字）随 `pnpm test:unit` 运行，全部零基线。
 
 <!-- gromang:project-memory:start -->
+
 ## gromang 项目记忆纪律
 
 本项目检测到以下代码知识索引，按需取用（详细规则见各工具自己的块/技能）：
 -（本机未检测到任何索引工具——本块由 gromang 记忆体系维护）
+
 - 跨会话经验（偏好/约定）优先 memory_recall/memory_store（gromang 全局记忆）
 
 ### 本项目已沉淀记忆（最近 5 条，全量用 memory_recall 带 project 查）
+
 - edraw-mage 对照参考实现做审计时的导航：/Users/chenxing/Documents/work/edraw/drawio 是新版 mxgraph 命名空间包——单元素缩放/旋转在 mxgraph/src/handler/mx…
 - edraw-mage 的对照审计参考实现在 /Users/chenxing/Documents/work/edraw/（excalidraw、drawio、drawnix、next-ai-draw-io）：drawio 的撤销 / 重做实现…
 - edraw-mage 直角连接线避障（`routing::route_around_boxes`，只在没有用户拐点时启用）：两端所在元素的外接框照绕（出线方向与另一端相反时不再穿过自己的图形），途中障碍取其他图形 / 文字的呈现外接框、包含…

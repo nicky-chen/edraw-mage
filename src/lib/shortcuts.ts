@@ -6,6 +6,8 @@
  * 出现其实没接的按键；反过来新接了快捷键要在这里补一行。
  */
 
+import { keyLabel } from "@/lib/shortcutFormat";
+
 /** 一条快捷键：`id` 对应词条 `panel.shortcut.<id>`，`combo` 是按键组合。 */
 export interface Shortcut {
   id: string;
@@ -75,44 +77,13 @@ export function groupShortcuts(shortcuts: readonly Shortcut[]): ShortcutRow[] {
   return rows;
 }
 
-/** 两个平台写法相同的键名。 */
-const COMMON_KEYS: Record<string, string> = {
-  escape: "Esc",
-  space: "Space",
-  tab: "Tab",
-  pageup: "PageUp",
-  pagedown: "PageDown",
-  home: "Home",
-  end: "End",
-  delete: "Delete",
-  insert: "Insert",
+/** 修饰键在操作指南里的符号 / 文字（普通键交给共用机制 `keyLabel`）。 */
+const MODIFIERS: Record<string, [string, string]> = {
+  mod: ["⌘", "Ctrl"],
+  shift: ["⇧", "Shift"],
+  alt: ["⌥", "Alt"],
 };
-/** macOS 的符号写法。 */
-const MAC_KEYS: Record<string, string> = {
-  ...COMMON_KEYS,
-  mod: "⌘",
-  shift: "⇧",
-  alt: "⌥",
-  arrowup: "↑",
-  arrowdown: "↓",
-  arrowleft: "←",
-  arrowright: "→",
-  enter: "↵",
-  backspace: "⌫",
-};
-/** 其余平台的文字写法。 */
-const TEXT_KEYS: Record<string, string> = {
-  ...COMMON_KEYS,
-  mod: "Ctrl",
-  shift: "Shift",
-  alt: "Alt",
-  arrowup: "Up",
-  arrowdown: "Down",
-  arrowleft: "Left",
-  arrowright: "Right",
-  enter: "Enter",
-  backspace: "Backspace",
-};
+
 /** 修饰键的书写顺序：Windows / Linux 习惯 Ctrl 在前，macOS 的习惯是 ⇧ ⌥ ⌘（离字母键越近越靠右）。 */
 const MODIFIER_ORDER = { mac: ["shift", "alt", "mod"], text: ["mod", "alt", "shift"] };
 
@@ -129,11 +100,11 @@ export function isMacPlatform(nav: PlatformInfo = navigator): boolean {
   return /Mac|iPhone|iPad/i.test(nav.userAgent);
 }
 
-/** 一个键在给定平台上的写法。 */
+/** 一个键在给定平台上的写法：普通键交给共用机制；操作指南在 macOS 写箭头、其余平台写英文方向。 */
 export function formatKey(token: string, isMac: boolean): string {
-  const table = isMac ? MAC_KEYS : TEXT_KEYS;
-  if (Object.hasOwn(table, token)) return table[token];
-  return token.length === 1 ? token.toUpperCase() : token.replace(/^f(\d+)$/, "F$1").toUpperCase();
+  const modifier = MODIFIERS[token];
+  if (modifier) return isMac ? modifier[0] : modifier[1];
+  return keyLabel(token, isMac, isMac);
 }
 
 /**

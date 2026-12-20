@@ -18,7 +18,7 @@ const key = (key: string, extra: Partial<Parameters<typeof matchesShortcut>[0]> 
 describe("shortcuts · 提示文案", () => {
   it("macOS 用符号连写，其他平台用加号", () => {
     expect(shortcutLabel("undo", "⌘")).toBe("⌘Z");
-    expect(shortcutLabel("redo", "⌘")).toBe("⌘⇧Z");
+    expect(shortcutLabel("redo", "⌘")).toBe("⇧⌘Z");
     expect(shortcutLabel("delete", "⌘")).toBe("⌫");
     expect(shortcutLabel("present", "⌘")).toBe("⇧F5");
     expect(shortcutLabel("focusMode", "⌘")).toBe("⌃⌘F");

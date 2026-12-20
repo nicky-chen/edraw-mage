@@ -1,3 +1,4 @@
+import { formatSpec, matchesSpec, type ShortcutKeyState } from "@/lib/shortcutFormat";
 import type { LastUsedStyle } from "@/lib/editorActions";
 import documentColors from "@/lib/documentColors.json";
 import { SHADOW_PRESETS, shadowPresetPatch } from "@/lib/shadowPresets";
@@ -338,50 +339,18 @@ export const SHORTCUTS = {
 
 export type ShortcutId = keyof typeof SHORTCUTS;
 
-interface ShortcutDef {
-  key: string;
-  mod?: boolean;
-  shift?: boolean;
-}
-
-/** 同一张表的宽松视图：每项都带可选的 `mod` / `shift`（按标识取的时候用）。 */
-const SHORTCUT_DEFS: Record<ShortcutId, ShortcutDef> = SHORTCUTS;
-
-/** 一次按键的修饰键与主键（键盘事件的子集，方便测试）。 */
-export interface ShortcutEvent {
-  key: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  shiftKey: boolean;
-  altKey: boolean;
-}
+/** 一次按键的修饰键与主键（与共用机制里的判据同形）。 */
+export type ShortcutEvent = ShortcutKeyState & { altKey: boolean };
 
 /** 这次按键是不是 `id` 对应的快捷键（修饰键必须正好一致：多按了 Shift 就不是它）。 */
 export function matchesShortcut(event: ShortcutEvent, id: ShortcutId): boolean {
-  const shortcut = SHORTCUT_DEFS[id];
-  const mod = event.metaKey || event.ctrlKey;
-  if (mod !== !!shortcut.mod || event.shiftKey !== !!shortcut.shift) return false;
-  return event.key.toLowerCase() === shortcut.key.toLowerCase();
+  // 这张表没有 `ctrl`（⌃）项，平台只影响 ⌃ 的语义，按 macOS 传即可
+  return matchesSpec(event, SHORTCUTS[id], true);
 }
 
-/** 快捷键的显示文字：Mac 用符号（⇧⌘]），其余平台写 Ctrl / Shift。 */
+/** 快捷键的提示文字（机制与编辑器快捷键共用：Mac 用符号，其余平台写 Ctrl / Shift）。 */
 export function shortcutLabel(id: ShortcutId, mac: boolean): string {
-  const shortcut = SHORTCUT_DEFS[id];
-  const arrow: Record<string, string> = {
-    ArrowLeft: "←",
-    ArrowUp: "↑",
-    ArrowRight: "→",
-    ArrowDown: "↓",
-  };
-  const key = arrow[shortcut.key];
-  if (mac) return `${shortcut.shift ? "⇧" : ""}${shortcut.mod ? "⌘" : ""}${key ?? shortcut.key}`;
-  return [
-    shortcut.mod ? "Ctrl" : "",
-    shortcut.shift ? "Shift" : "",
-    key ?? shortcut.key.toUpperCase(),
-  ]
-    .filter(Boolean)
-    .join("+");
+  return formatSpec(SHORTCUTS[id], mac);
 }
 
 /** 任何对象。 */

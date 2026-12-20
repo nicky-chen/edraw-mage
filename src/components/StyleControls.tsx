@@ -36,6 +36,8 @@ import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
 import type { TileStyle } from "@/lib/types/bindings/TileStyle";
 import { cn } from "@/lib/utils";
 
+import { ColorSwatch, SwatchGrid, swatchButtonClass } from "./SwatchGrid";
+
 /**
  * 样式的共用控件：分区色板、选项组、填充类型、还没做的项、滑杆 + 百分比步进。
  * 功能区弹层与右侧面板都从这里取，不互相依赖（架构策略里 ribbon 与 panels 互不 import）。
@@ -49,38 +51,6 @@ const TILE_DEFAULT_FOREGROUND = documentColors.fillTiles.foreground;
 
 const sameColor = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase();
-
-const swatchClass = (active: boolean) =>
-  cn(
-    "rounded-sm border bg-background p-0",
-    active
-      ? "border-primary ring-1 ring-primary"
-      : "border-border hover:ring-1 hover:ring-primary",
-  );
-
-/** 色块网格：列数随色板变（运行时才知道），所以写在行内 style 里；`count` 个格子按行填。 */
-function ColorGrid({
-  columns,
-  count,
-  children,
-}: {
-  columns: number;
-  count: number;
-  children: ReactNode;
-}) {
-  const rows = Math.max(1, Math.ceil(count / Math.max(columns, 1)));
-  return (
-    <div
-      className="grid gap-1"
-      style={{
-        gridTemplateColumns: `repeat(${Math.max(columns, 1)}, minmax(0, 1fr))`,
-        gridTemplateRows: `repeat(${rows}, auto)`,
-      }}
-    >
-      {children}
-    </div>
-  );
-}
 
 /** 「无颜色」格：白底 + 一道斜线。 */
 function NoneSwatch({
@@ -106,8 +76,7 @@ function NoneSwatch({
       onClick={onClick}
       className={cn(
         "flex items-center justify-center",
-        compact ? "h-4 w-4" : "h-5 w-5",
-        swatchClass(active),
+        swatchButtonClass(active, compact ? "sm" : "md"),
       )}
     >
       <svg viewBox="0 0 16 16" className="h-full w-full" aria-hidden="true">
@@ -153,26 +122,19 @@ export function StyleColorSwatches({
   const after = useAfterPick();
   const current = value ?? null;
   const themeRows = themeColorRows(themeColors);
-  const swatch = (color: string) => {
-    const active = sameColor(color, current);
-    return (
-      <button
-        key={color}
-        type="button"
-        title={color}
-        aria-label={color}
-        aria-pressed={active}
-        disabled={disabled}
-        onClick={() => {
-          onPick(color);
-          after();
-        }}
-        className={cn(compact ? "h-4 w-4" : "h-5 w-5", swatchClass(active))}
-      >
-        <span className="block h-full w-full rounded-sm" style={{ backgroundColor: color }} />
-      </button>
-    );
-  };
+  const swatch = (color: string) => (
+    <ColorSwatch
+      key={color}
+      color={color}
+      active={sameColor(color, current)}
+      disabled={disabled}
+      size={compact ? "sm" : "md"}
+      onPick={(picked) => {
+        onPick(picked);
+        after();
+      }}
+    />
+  );
   return (
     <div
       className={cn(
@@ -182,7 +144,7 @@ export function StyleColorSwatches({
       )}
     >
       {noneLabel && (
-        <ColorGrid columns={1} count={1}>
+        <SwatchGrid columns={1} count={1}>
           <NoneSwatch
             label={noneLabel}
             active={noneActive}
@@ -193,20 +155,20 @@ export function StyleColorSwatches({
               after();
             }}
           />
-        </ColorGrid>
+        </SwatchGrid>
       )}
       {themeRows.length > 0 && (
         <div role="group" aria-label={t("ribbon.style.themeColors")}>
-          <ColorGrid columns={themeColorColumns(themeColors)} count={themeRows.length}>
+          <SwatchGrid columns={themeColorColumns(themeColors)} count={themeRows.length}>
             {themeRows.map(swatch)}
-          </ColorGrid>
+          </SwatchGrid>
         </div>
       )}
       {standardColors.length > 0 && (
         <div role="group" aria-label={t("ribbon.style.standardColors")}>
-          <ColorGrid columns={STANDARD_COLOR_COLUMNS} count={standardColors.length}>
+          <SwatchGrid columns={STANDARD_COLOR_COLUMNS} count={standardColors.length}>
             {standardColors.map(swatch)}
-          </ColorGrid>
+          </SwatchGrid>
         </div>
       )}
     </div>
