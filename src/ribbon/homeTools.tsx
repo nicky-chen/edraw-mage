@@ -132,13 +132,13 @@ function CellButton({
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       className={cn(
-        "flex h-9 w-full flex-col items-center justify-center rounded-md px-1.5 text-xs leading-4",
+        "flex h-6 w-7 items-center justify-center rounded-md",
         disabled ? "text-disabled" : "text-foreground hover:bg-secondary",
         active && "bg-accent text-primary hover:bg-accent",
       )}
     >
-      <Icon name={icon} size={20} className={cn(disabled && "opacity-50")} />
-      <span className="whitespace-nowrap">{label}</span>
+      <Icon name={icon} size={17} className={cn(disabled && "opacity-50")} />
+
     </button>
   );
 }
@@ -159,13 +159,14 @@ export function ClipboardGroup() {
   const canPaste = scene?.doc?.can_paste !== false;
   return (
     <RibbonGroup label={t("ribbon.groups.clipboard")}>
-      <div className="grid grid-cols-2 grid-rows-2 gap-0.5">
+      <div className="grid grid-flow-col grid-rows-2 gap-x-0 gap-y-2">
         <RibbonMenu
           label={paste}
           disabled={!canPaste}
           trigger={SplitTrigger}
           triggerProps={{
-            size: "large",
+            size: "icon",
+            iconNode: <Icon name="paste" size={17} />,
             onMain: () => actions.clipboard("paste"),
             arrowLabel: t("ribbon.moreOptionsNamed", { name: paste }),
           }}
@@ -272,7 +273,7 @@ export function ToolsGroup() {
 
   return (
     <RibbonGroup label={t("ribbon.groups.tools")}>
-      <div className="flex flex-col gap-0.5">
+      <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-0.5">
           <RibbonMenu
             label={selectLabel}
@@ -378,7 +379,7 @@ export function ToolsGroup() {
               onMain: () => actions.setConnectorKind(connectorKind),
               active: tool === "connector",
               arrowLabel: more(connectorLabel),
-              iconNode: connectorGlyph(connectorKind, 20),
+              iconNode: freehandConnector ? <Glyph name="freehand" size={20}/> : connectorGlyph(connectorKind, 20),
             }}
           >
             {(["orthogonal", "curved", "straight"] as const).map((kind) => (
@@ -394,15 +395,15 @@ export function ToolsGroup() {
                     <Glyph name={kind} />
                   )
                 }
-                active={tool === "connector" && connectorKind === kind}
-                onPick={() => actions.setConnectorKind(kind)}
+                active={tool === "connector" && !freehandConnector && connectorKind === kind}
+                onPick={() => {setFreehandConnector(false);actions.setConnectorKind(kind);}}
               />
             ))}
             <RibbonMenuIconItem
               label={t("ribbon.tools.freehand")}
               iconNode={<Glyph name="freehand" />}
               active={freehandConnector}
-              onPick={() => setFreehandConnector(!freehandConnector)}
+              onPick={() => {setFreehandConnector(!freehandConnector); actions.setTool("connector");}}
             />
             <RibbonMenuSeparator />
             <RibbonMenuIconItem
@@ -423,16 +424,6 @@ export function ToolsGroup() {
               onPick={() => setAvoid(!avoidChecked)}
             />
           </RibbonMenu>
-          {/* 自由曲线：连接线工具的开关——开着时接下来画的都是自由曲线（随手画的一道曲线） */}
-          <CellButton
-            icon="freehand"
-            label={t("ribbon.tools.freehand")}
-            active={freehandConnector}
-            onClick={() => {
-              setFreehandConnector(!freehandConnector);
-              actions.setTool("connector");
-            }}
-          />
         </div>
       </div>
     </RibbonGroup>

@@ -345,7 +345,7 @@ export function ArrangeGroup() {
 
   return (
     <RibbonGroup label={t("ribbon.groups.arrange")}>
-      <div className="grid auto-cols-fr grid-flow-col grid-cols-4 grid-rows-2 gap-0.5">
+      <div className="arrange-actions grid grid-flow-row grid-rows-2 gap-x-0.5 gap-y-1.5">
         <RibbonMenu
           icon="position"
           label={b("position")}

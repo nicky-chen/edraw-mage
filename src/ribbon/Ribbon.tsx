@@ -247,7 +247,7 @@ export function Ribbon({
 
   return (
     <div ref={rootRef} className="shrink-0" onClick={onActionClick}>
-      <div className="flex h-8 items-center bg-secondary">
+      <div className="flex h-8 items-center whitespace-nowrap bg-secondary">
         <QatButton icon="back" label={t("qat.back")} onClick={afterAction(onBack)} />
         <RibbonMenu label={t("qat.file")} trigger={FileTrigger}>
           <FileMenu onOpenSettings={onOpenSettings} onBack={onBack} />
@@ -280,7 +280,7 @@ export function Ribbon({
           <QatButton icon="caretDown" label={t("qat.moreSaveOptions")} disabled />
         </PlannedControl>
 
-        <div role="tablist" aria-label={t("qat.tabs")} className="ml-4 flex h-full items-stretch">
+        <div role="tablist" aria-label={t("qat.tabs")} className="ml-2 flex h-full shrink-0 items-stretch">
           {RIBBON_TAB_IDS.map((id) => {
             const label = t(`tabs.${id}`);
             const selected = id === activeTab;
@@ -304,7 +304,7 @@ export function Ribbon({
                     clickTab(id);
                   }}
                   className={cn(
-                    "relative flex h-full items-center px-3 text-xs text-foreground hover:text-primary",
+                    "relative flex h-full items-center gap-0.5 px-2 xl:px-3 text-xs text-foreground hover:text-primary",
                     selected && "font-medium text-primary",
                     disabledTab && "text-disabled hover:text-disabled",
                   )}
@@ -314,7 +314,7 @@ export function Ribbon({
                     // 角标是装饰：不进选项卡的无障碍名称（否则读成「AIHOT」）
                     <span
                       aria-hidden="true"
-                      className="absolute right-0 top-0.5 rounded-sm bg-badge px-1 text-xs leading-4 text-white"
+                      className="mt-0.5 self-start rounded-sm bg-badge px-1 text-xs leading-3 text-white"
                     >
                       {t("tabs.aiBadge")}
                     </span>
@@ -328,7 +328,7 @@ export function Ribbon({
           })}
         </div>
 
-        <div className="ml-3">
+        <div className="ml-3 min-w-14 max-w-search-box flex-1">
           <CommandSearch
             onNavigate={navigateFromSearch}
             context={{
@@ -339,7 +339,7 @@ export function Ribbon({
           />
         </div>
 
-        <div className="ml-auto flex items-center gap-0.5 pr-2">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5 pl-2 pr-2">
           {/* 导出：图片 / PDF / SVG / 打印的下拉 */}
           <ExportMenuButton />
           <PlannedControl>

@@ -33,7 +33,7 @@ export function SymbolGrid({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={cn("grid gap-0.5 px-0.5 pb-2", GRID_COLUMNS[columns])}
+      className={cn("grid gap-x-2 gap-y-2 pb-2 pt-1", GRID_COLUMNS[columns])}
     >
       {symbols.map((symbol) => {
         const label = symbolName(t, symbol);
@@ -52,9 +52,9 @@ export function SymbolGrid({
               })
             }
             onContextMenu={(event: MouseEvent<HTMLButtonElement>) => onContextMenu?.(symbol, event)}
-            className="flex h-8 items-center justify-center rounded-sm hover:bg-accent"
+            className="flex h-10 min-w-0 items-center justify-center rounded-sm bg-secondary/60 hover:bg-accent"
           >
-            <SymbolThumb symbol={symbol} />
+            <SymbolThumb symbol={symbol} width={34} height={26} className="max-w-full" />
           </button>
         );
       })}

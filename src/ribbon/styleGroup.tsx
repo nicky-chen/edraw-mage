@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -113,13 +113,8 @@ function QuickStyleThumb({
         </>
       ) : (
         <>
-          <rect x={5.5} y={7.5} width={20} height={16} rx={2.5} {...common} />
-          <path
-            d="M11.5 15.5h8"
-            stroke={preset.text}
-            strokeWidth={1.8}
-            strokeLinecap="round"
-          />
+          <rect x={1} y={1} width={29} height={29} rx={3} {...common} />
+          <text x={15.5} y={19.5} textAnchor="middle" fontSize={11} fill={preset.text}>Abc</text>
         </>
       )}
     </svg>
@@ -163,11 +158,20 @@ function QuickStyleGallery({
     if (!track) return;
     const max = track.scrollWidth - track.clientWidth;
     setScroll({
-      overflow,
+      overflow: track.clientWidth > 0 ? max > 0 : overflow,
       atStart: track.scrollLeft <= 1,
       atEnd: track.scrollLeft >= max - 1,
     });
   }, [overflow]);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || typeof ResizeObserver === "undefined") return;
+    track.scrollLeft = 0;
+    const observer = new ResizeObserver(measure);
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [measure, presets]);
 
   const step = (direction: number) => {
     const track = trackRef.current;
@@ -186,7 +190,7 @@ function QuickStyleGallery({
       <div
         ref={trackRef}
         onScroll={measure}
-        className="gallery-track flex w-quick-gallery shrink-0 scroll-smooth gap-1 overflow-x-auto"
+        className="gallery-track flex w-24 shrink-0 expanded:w-quick-gallery scroll-smooth gap-1 overflow-x-auto"
       >
         {presets.map((preset, index) => {
           const active = preset.id === current?.id;
@@ -216,7 +220,7 @@ function QuickStyleGallery({
           type="button"
           title={t("ribbon.quickStyleGalleryPrev")}
           aria-label={t("ribbon.quickStyleGalleryPrev")}
-          disabled={disabled || !overflow || scroll.atStart}
+          disabled={disabled || !(scroll.overflow || overflow) || scroll.atStart}
           onClick={() => step(-1)}
           className={arrow}
         >
@@ -226,7 +230,7 @@ function QuickStyleGallery({
           type="button"
           title={t("ribbon.quickStyleGalleryNext")}
           aria-label={t("ribbon.quickStyleGalleryNext")}
-          disabled={disabled || !overflow || scroll.atEnd}
+          disabled={disabled || !(scroll.overflow || overflow) || scroll.atEnd}
           onClick={() => step(1)}
           className={arrow}
         >

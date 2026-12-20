@@ -163,6 +163,8 @@ function HomeTab() {
             />
             {/* 开关类按钮：全部选中元素都开着才亮；点一下取反（混合态按一下全开，再按全关）。
                 上标 / 下标 / 删除线作用于选中元素的整段文字（文字没有行内样式） */}
+          </Row>
+          <Row>
             <SmallButton
               icon="bold"
               label={b("bold")}
@@ -221,8 +223,6 @@ function HomeTab() {
             />
             {/* 文本在路径上：还没做（参考软件里也是禁用占位） */}
             <PlaceholderButton label={b("textOnPath")} icon={<TextOnPathGlyph />} />
-          </Row>
-          <Row>
             <LineSpacingMenu
               value={textStyle?.line_height}
               disabled={!hasSelection}
@@ -466,14 +466,14 @@ function DesignTab() {
             );
           })}
         </Gallery>
-      </RibbonGroup>
-      <RibbonGroup label={g("background")}>
         {/* 颜色：当前主题的配色方案（没选主题时禁用）；连接线 / 文本两档本轮还没建模型——禁用并带提示 */}
         <Stack className="mr-1">
           <ThemeSchemeMenu />
           <PlannedButton variant="small" icon="connectorStyle" label={b("connectorStyle")} />
           <PlannedButton variant="small" icon="textStyle" label={b("textStyle")} />
         </Stack>
+      </RibbonGroup>
+      <RibbonGroup label={g("background")}>
         {/* 网格背景是显示开关：按下态 = 当前开着网格线 */}
         <GridBackgroundButton />
         {/* 纯色背景是切换按钮：按下态 = 当前页有背景色 */}

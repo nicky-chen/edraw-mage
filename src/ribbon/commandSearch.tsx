@@ -394,7 +394,7 @@ function SearchTrigger({
 }: RibbonMenuTriggerProps & SearchTriggerExtra) {
   const { t } = useTranslation();
   return (
-    <div className="flex h-6 w-search-box items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary">
+    <div className="flex h-6 w-full items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary">
       <Icon name="search" size={14} />
       <input
         type="search"

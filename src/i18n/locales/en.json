@@ -671,6 +671,7 @@
     "scrollTabsRight": "Scroll page tabs right"
   },
   "start": {
+    "settingsShortcut": "Home settings",
     "new": "New",
     "open": "Open",
     "home": "Home",

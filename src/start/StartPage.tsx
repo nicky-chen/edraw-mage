@@ -190,11 +190,11 @@ function Card({
     <button
       type="button"
       {...button}
-      className={cn("group text-left", unavailable && "cursor-not-allowed", className)}
+      className={cn("group min-w-0 rounded-lg border border-transparent bg-secondary p-1.5 text-left transition-colors hover:border-primary/60 focus-visible:border-primary", unavailable && "cursor-not-allowed", className)}
     >
       <span
         className={cn(
-          "flex h-thumb-h w-thumb items-center justify-center overflow-hidden rounded-md border border-border bg-secondary p-2 transition-colors group-hover:border-primary/60",
+          "flex h-thumb-h w-full items-center justify-center overflow-hidden rounded-md border border-transparent bg-background p-1 transition-colors group-hover:border-primary/60",
           unavailable && "group-hover:border-border",
           boxClassName,
         )}
@@ -203,7 +203,7 @@ function Card({
       </span>
       <span
         className={cn(
-          "mt-2 block w-thumb truncate text-xs",
+          "mt-2 block w-full truncate px-0.5 pb-1 text-xs",
           unavailable ? "text-muted-foreground" : "text-foreground",
         )}
       >
@@ -436,7 +436,7 @@ export function StartPage({
           className="w-start-btn bg-foreground text-background hover:bg-foreground/90"
           onClick={onNew}
         >
-          <Icon name="plus" size={16} />
+          <span className="flex h-4 w-4 items-center justify-center rounded-sm bg-background text-foreground"><Icon name="plus" size={14} /></span>
           {t("start.new")}
         </Button>
         {/* 打开：库里的文档（开着的、收起的都在），由外壳的对话框去列；导入暂不可用 */}
@@ -497,8 +497,14 @@ export function StartPage({
       </aside>
 
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-background">
+        <div className="mr-start-inset flex h-start-gap shrink-0 items-center justify-end gap-2">
+          <button type="button" aria-label={t("start.settingsShortcut")} title={t("start.settingsShortcut")} onClick={onOpenSettings}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
+            <Icon name="options" size={16} />
+          </button>
+        </div>
         <section
-          className="relative mr-start-inset shrink-0 rounded-t-lg bg-gradient-to-r from-hero-from via-hero-mid to-hero-to pt-start-gap"
+          className="relative mr-start-inset h-hero shrink-0 rounded-t-lg bg-gradient-to-r from-hero-from via-hero-mid to-hero-to pt-8"
           aria-label={t("start.searchPlaceholder")}
         >
           <form
@@ -523,7 +529,7 @@ export function StartPage({
             />
             <Button type="submit">{t("start.search")}</Button>
           </form>
-          <div className="flex items-start justify-center gap-10 pb-7 pt-6">
+          <div className="flex items-start justify-center gap-4 px-3 pt-7 xl:gap-8">
             {visibleCategories.map((id) => {
               const selected = id === activeCategory;
               const name = categoryName(t, id);
@@ -533,7 +539,7 @@ export function StartPage({
                   type="button"
                   aria-pressed={selected}
                   onClick={() => pickCategory(id)}
-                  className="relative flex flex-col items-center gap-2 text-white"
+                  className="relative flex min-w-0 flex-col items-center gap-2 text-white"
                 >
                   <span
                     className={cn(
@@ -545,9 +551,9 @@ export function StartPage({
                   >
                     <Icon name={categoryIcon(id)} size={26} />
                   </span>
-                  <span className="text-xs drop-shadow">{name}</span>
+                  <span className="w-full truncate text-center text-xs drop-shadow">{name}</span>
                   {selected && (
-                    <span className="absolute -bottom-9 left-1/2 h-4 w-4 -translate-x-1/2 rotate-45 bg-background" />
+                    <span className="absolute -bottom-10 left-1/2 h-4 w-4 -translate-x-1/2 rotate-45 bg-background" />
                   )}
                 </button>
               );
@@ -591,7 +597,7 @@ export function StartPage({
                 {t("start.searchResults")}
               </h2>
               {results.length > 0 ? (
-                <div className="mt-4 grid grid-cols-5 gap-x-7 gap-y-4">
+                <div className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
                   {results.map((item) => (
                     <TemplateCard
                       key={item.id}
@@ -633,7 +639,7 @@ export function StartPage({
             <>
               <h2 className="text-base font-semibold text-foreground">{activeCategoryName}</h2>
               {subs.length > 0 && (
-                <div className="mt-4 grid grid-cols-5 gap-x-7 gap-y-4">
+                <div className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
                   {subs.map((item) => {
                     const selected = item.id === currentSub?.id;
                     return (
@@ -676,7 +682,7 @@ export function StartPage({
                 </button>
               </div>
               {withEnds || templates.length > 0 ? (
-                <div className="mt-4 grid grid-cols-5 gap-x-7 gap-y-4">
+                <div className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
                   {withEnds && (
                     <Card
                       label={t("start.blankDrawing")}

@@ -112,3 +112,13 @@
     cursor: pointer;
   }
 }
+
+/* 排列区窄窗保留图标、提示和菜单，避免重复标签挤掉最后一组。 */
+.arrange-actions {
+  grid-template-columns: repeat(4, max-content);
+}
+@media (max-width: 1279px) {
+  .arrange-actions button > span.whitespace-nowrap {
+    display: none;
+  }
+}

@@ -1,0 +1,155 @@
+// pnpm build:renderer && cargo build && node scripts/smoke/editor.mjs
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { withBridge } from "./bridge.mjs";
+const dir = mkdtempSync(join(tmpdir(), "em-editor-"));
+try {
+  await withBridge(join(dir, "test.db"), async (call, url) => {
+    const browser = await chromium.launch({
+      channel: process.env.EM_BROWSER ?? "chrome",
+      headless: true,
+    });
+    try {
+      const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
+      p.setDefaultTimeout(4000);
+      const errors = [];
+      p.on("pageerror", (error) => errors.push(error.message));
+      const button = (name) => p.getByRole("button", { name, exact: true }).first();
+      const snap = async (name) => {
+        if (process.env.EM_SHOTS)
+          await p.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
+      };
+      await p.goto(url);
+      await button("订单处理流程").waitFor();
+      const hero = await p.locator("[data-view=start] main section").first().boundingBox();
+      const form = await p.getByRole("search").boundingBox();
+      console.log("首页", hero, form);
+      assert.equal(hero.y, 91);
+      assert.equal(hero.height, 216);
+      assert.equal(form.y, 123);
+      assert.equal(hero.x + hero.width, 1429);
+      await snap("home");
+      await button("新建").click();
+      const paper = p.locator("[data-canvas=page]");
+      await paper.waitFor();
+      await button("矩形").click();
+      const item = paper.locator("g[data-element-id]").first();
+      await item.waitFor();
+      for (const [width, height] of [
+        [1100, 700],
+        [1280, 800],
+        [1440, 900],
+        [1454, 902],
+      ]) {
+        await p.setViewportSize({ width, height });
+        const dims = await p
+          .getByRole("tabpanel")
+          .first()
+          .evaluate((el) => [
+            el.clientWidth,
+            el.scrollWidth,
+            ...Array.from(el.children, (c) => c.clientWidth),
+          ]);
+        console.log(width, dims);
+        await snap("editor" + width);
+        assert.equal(dims[0], dims[1], "开始区应完整显示");
+        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+        for (const tab of await p
+          .getByRole("tablist")
+          .filter({ has: p.getByRole("tab", { name: "开始", exact: true }) })
+          .getByRole("tab")
+          .all()) {
+          assert(await tab.evaluate((el) => getComputedStyle(el).whiteSpace === "nowrap"));
+        }
+      }
+      await p.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            ),
+          ),
+      );
+      await p.waitForFunction(
+        () => document.querySelector("[data-canvas-viewport]").clientWidth > 700,
+      );
+      const start = await item.boundingBox();
+      const before = (await call("scene_get", { zoom: 1 })).items[0].x;
+      const x = start.x + start.width / 2,
+        y = start.y + start.height / 2;
+      const end = p.waitForResponse((r) => r.url().endsWith("/gesture_end"));
+      await p.mouse.move(x, y);
+      await p.mouse.down();
+      await p.mouse.move(x + 92, y + 42, { steps: 8 });
+      await p.mouse.up();
+      await p.waitForFunction(
+        (x) =>
+          document.querySelector("[data-canvas=page] g[data-element-id]").getBoundingClientRect()
+            .x >
+          x + 70,
+        start.x,
+      );
+      await end;
+      await button("撤销").click();
+      assert.equal((await call("scene_get", { zoom: 1 })).items[0].x, before);
+      await p.waitForFunction(
+        (x) =>
+          Math.abs(
+            document.querySelector("[data-canvas=page] g[data-element-id]").getBoundingClientRect()
+              .x - x,
+          ) < 2,
+        start.x,
+      );
+      await p.getByRole("tab", { name: "设计", exact: true }).click();
+      await button("背景图片").click();
+      const choices = p.getByRole("menu").locator("button");
+      assert.deepEqual(await choices.allTextContents(), [
+        "选择图片…",
+        "拉伸铺满",
+        "平铺",
+        "居中",
+        "移除背景图",
+      ]);
+      assert.deepEqual(
+        await choices.evaluateAll((nodes) =>
+          nodes.map((b) => b.disabled || b.getAttribute("aria-disabled") === "true"),
+        ),
+        [false, true, true, true, true],
+      );
+      await p.keyboard.press("Escape");
+      assert(await button("背景图片").evaluate((el) => el === document.activeElement));
+      await button("背景图片").click();
+      const choose = p.waitForEvent("filechooser");
+      await choices.first().click();
+      await (
+        await choose
+      ).setFiles({
+        name: "background.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      });
+      const bg = paper.locator("[data-page-background]");
+      await bg.waitFor();
+      await button("背景图片").click();
+      assert.equal(await choices.filter({ visible: true }).count(), 5);
+      await choices.nth(2).click();
+      await bg.locator("pattern image").waitFor({ state: "attached" });
+      await button("背景图片").click();
+      await choices.last().click();
+      await bg.waitFor({ state: "detached" });
+      await snap("design");
+      assert.deepEqual(errors, []);
+      console.log("浏览器验证通过");
+    } finally {
+      await browser.close();
+    }
+  });
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

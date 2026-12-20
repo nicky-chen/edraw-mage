@@ -198,7 +198,7 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
       className="flex w-library shrink-0 flex-col bg-background"
       aria-label={t("library.title")}
     >
-      <div className="pl-7 pr-3.5">
+      <div className="px-4">
         <label className="mt-4 flex h-8 items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary focus-within:border-primary">
           <Icon name="search" size={14} />
           <input
@@ -253,7 +253,7 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
         )}
       </div>
 
-      <div className="ml-3 mr-0.5 mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto rounded-md border border-border pl-4 pr-3">
+      <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-border px-4">
         <div className="flex h-8 items-center justify-between">
           <button
             type="button"
@@ -329,7 +329,7 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
         )}
       </div>
 
-      <div className="py-3 pl-7 pr-3.5">
+      <div className="py-3 px-4">
         <Button className="w-full" onClick={onOpenDialog}>
           {t("library.more")}
         </Button>

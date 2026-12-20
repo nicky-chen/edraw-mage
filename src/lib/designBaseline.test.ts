@@ -10,7 +10,7 @@ import { listSourceFiles } from "../../scripts/lib/i18n-logic.mjs";
 
 const read = (rel: string) => readFileSync(resolve(process.cwd(), rel), "utf8");
 
-const designDoc = read("DESIGN.md");
+const designDoc = read("DESIGN.md").replace(/ +\|/g, " |");
 const tailwind = read("tailwind.config.cjs");
 const tokens = read("src/styles/index.css");
 
@@ -69,7 +69,7 @@ describe("设计基线 · 按钮尺寸", () => {
     expect(Object.keys(sizes).sort()).toEqual(["default", "icon", "lg", "sm"]);
     expect(sizes.default).toMatch(/^h-8 px-4 py-0$/);
     expect(sizes.sm).toBe("h-7 rounded-md px-3 text-xs");
-    expect(sizes.lg).toBe("h-9 rounded-md px-6");
+    expect(sizes.lg).toBe("h-10 rounded-md px-6");
     expect(sizes.icon).toBe("h-8 w-8");
   });
 
@@ -140,8 +140,8 @@ describe("设计基线 · 尺寸与间距", () => {
     expect(shellSizes).toMatchObject({
       "chrome-title": 36,
       ribbon: 100,
-      rail: 44,
-      library: 226,
+      rail: 56,
+      library: 216,
       ruler: 21,
       scrollbar: 15,
       colorstrip: 16,
@@ -169,8 +169,8 @@ describe("设计基线 · 尺寸与间距", () => {
     for (const phrase of [
       "| 标题栏 | 高 36",
       "| 功能区内容 | 高 100",
-      "宽 44，白底",
-      "| 符号库面板 | 宽 226",
+      "宽 56，白底",
+      "| 符号库面板 | 宽 216",
       "| 标尺 | 厚 21",
       "| 滚动条 | 15",
       "| 取色色带 | 高 16",
@@ -193,6 +193,25 @@ describe("设计基线 · 尺寸与间距", () => {
     ]) {
       expect(designDoc).toContain(phrase);
     }
+  });
+
+  it("首页间距有正确的映射，背景和装饰按引擎语义绘制", () => {
+    const home = read("src/start/StartPage.tsx");
+    expect(tailwind).toMatch(/margin:\s*\{\s*"start-inset"/);
+    for (const name of ["h-start-gap", "h-hero", "mr-start-inset", "pt-8"])
+      expect(home).toContain(name);
+    expect(designDoc).toContain("背景图片（下拉）");
+    expect(designDoc).toContain("导出图片");
+    const menu = read("src/ribbon/designGroup.tsx");
+    expect(menu).toMatch(/BACKGROUND_FITS = \["stretch", "tile", "center"\]/);
+    expect(menu).toMatch(
+      /backgroundImage\.pick[\s\S]+BACKGROUND_FITS\.map[\s\S]+disabled=\{!current\}[\s\S]+backgroundImage\.remove[\s\S]+disabled=\{!current\}/,
+    );
+    const background = read("src/editor/PageBackground.tsx");
+    expect(background).toContain("<pattern");
+    expect(background).toContain("<image");
+    for (const name of ["CanvasStage", "MermaidDialog", "Decorations"])
+      expect(read("src/editor/" + name + ".tsx")).toContain('textAnchor="start"');
   });
 
   it("shellSizes 同时登记为宽度与高度刻度", () => {

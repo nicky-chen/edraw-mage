@@ -199,6 +199,8 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - **整体 mock `@/lib/ipc` 的测试要补 `docList`**：多文档启动时外壳会取文档列表（`App.tsx` 启动时 `refreshDocs`），只 mock 用到的几个函数会让 `docList is not a function` 直接把整棵界面带崩；`App.test.tsx` / `EditorShortcuts.test.tsx` 都补了这一项。
 - **新增模板子分类要补图标**：首页模板目录的图标按 `engine/templates/registry.rs` 解析（`src/start/subcategoryIcons.test.tsx`），新子分类要在 `src/start/subcategoryIcons.ts` 登记一张图，漏了测试会拦下。
 
+- 背景图、图片导出与浏览器冒烟运行 `pnpm smoke`（Chrome、sqlite3、Poppler 和 librsvg），临时库实测 `asset_upload`、`page.set_background_image`、撤销重做、SVG 和 PDF 像素。
+
 ### 定向验证表
 
 | 改动范围                                                          | 必跑命令                                                                                                                                                                                                                                                                                                      |

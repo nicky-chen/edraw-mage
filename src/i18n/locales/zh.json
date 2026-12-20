@@ -671,6 +671,7 @@
     "scrollTabsRight": "向右滚动页面标签"
   },
   "start": {
+    "settingsShortcut": "首页设置",
     "new": "新建",
     "open": "打开",
     "home": "首页",

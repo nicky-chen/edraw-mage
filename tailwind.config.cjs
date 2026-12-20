@@ -19,8 +19,8 @@ const shellSizes = {
   "cat-icon-active": "60px",
   "cat-card-h": "52px",
   "thumb-h": "136px",
-  rail: "44px",
-  library: "226px",
+  rail: "56px",
+  library: "216px",
   ruler: "21px",
   scrollbar: "15px",
   "colorstrip": "16px",
@@ -41,6 +41,7 @@ module.exports = {
   darkMode: ["selector", ".dark"],
   theme: {
     extend: {
+      screens: { expanded: "1340px" },
       colors: {
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
@@ -116,7 +117,9 @@ module.exports = {
         xl: "0.75rem",
       },
       // 外壳实测尺寸（见 DESIGN.md 第六、七节）：同时登记为宽度与高度刻度，避免任意值
+      margin: {"start-inset":shellSizes["start-inset"]},
       width: shellSizes,
+      maxWidth: { "search-box": shellSizes["search-box"] },
       height: shellSizes,
       fontFamily: {
         // 图形内文字用微软雅黑 10pt；macOS 上回落到苹方

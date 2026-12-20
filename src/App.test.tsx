@@ -8217,11 +8217,11 @@ describe("自由曲线连接线与连接点工具", () => {
 
   it("「自由曲线」开关：打开后拉出来的连接线带 freehand 标记", async () => {
     const { container } = await openEditorWith();
-    // 开关在「开始」选项卡的工具组里，与「连接线」同一行
-    const freehand = screen.getByRole("button", { name: "自由曲线" });
-    expect(freehand).toHaveAttribute("aria-pressed", "false");
+    const menu=screen.getByRole("button",{name:"连接线更多选项"});
+    fireEvent.click(menu);
+    const freehand=await screen.findByRole("menuitem",{name:"自由曲线"});
+    expect(freehand).not.toHaveAttribute("aria-current");
     fireEvent.click(freehand);
-    expect(freehand).toHaveAttribute("aria-pressed", "true");
     // 拖一笔：连接线手势带着 freehand: true
     const viewport = viewportOf(container);
     pointer(viewport, "down", undefined, 200, 200);
@@ -8247,7 +8247,8 @@ describe("自由曲线连接线与连接点工具", () => {
       zoom: 1,
       shift: false,
     });
-    expect(freehand).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(menu);
+    expect(await screen.findByRole("menuitem",{name:"自由曲线"})).toHaveAttribute("aria-current","true");
   });
 
   it("连接点工具：提示与标记；点图形加连接点、Alt 点标记删除、拖标记开手势", async () => {

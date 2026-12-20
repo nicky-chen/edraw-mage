@@ -3,7 +3,7 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-// 按钮尺寸是唯一合法档位（DESIGN.md）：default h-8 / sm h-7 / lg h-9 / icon h-8
+// 按钮尺寸是唯一合法档位（DESIGN.md）：default h-8 / sm h-7 / lg h-10 / icon h-8
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
   {
@@ -20,7 +20,7 @@ const buttonVariants = cva(
       size: {
         default: "h-8 px-4 py-0",
         sm: "h-7 rounded-md px-3 text-xs",
-        lg: "h-9 rounded-md px-6",
+        lg: "h-10 rounded-md px-6",
         icon: "h-8 w-8",
       },
     },
