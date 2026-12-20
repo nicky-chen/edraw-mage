@@ -4,6 +4,7 @@
 pub mod arrange;
 pub mod doc;
 pub mod edit;
+pub mod export;
 pub mod history;
 pub mod image;
 pub mod layers;
@@ -105,6 +106,9 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "layer_reorder",
     "layer_remove",
     "ports_edit",
+    "export_svg",
+    "export_pdf",
+    "file_save",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。

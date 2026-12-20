@@ -2,6 +2,8 @@
 //
 // 桌面端（Tauri 壳）走 IPC；普通浏览器里走联调桥——`pnpm dev:webui` 在同源提供页面与
 // `POST /ipc/:command`。两条通道的入参、返回值、错误格式完全一致，业务代码不必区分。
+// 例外是导出文件的命令（`export_svg` / `export_pdf`）：回的是原始字节而不是 JSON
+// （桌面端是 `tauri::ipc::Response`，联调桥是 `application/octet-stream` 的响应体）。
 //
 // 新增命令：Rust 侧写好命令与联调桥路由后，在这里加一个带类型的包装函数；
 // 类型一律从 `@/lib/types/bindings` 导入（ts-rs 生成），不要手写。
@@ -71,6 +73,9 @@ import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import type { TextCommitRequest } from "@/lib/types/bindings/TextCommitRequest";
 import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
 import type { TextStyleRequest } from "@/lib/types/bindings/TextStyleRequest";
+import type { ExportSvgRequest } from "@/lib/types/bindings/ExportSvgRequest";
+import type { FileSaveRequest } from "@/lib/types/bindings/FileSaveRequest";
+import type { FileSaveResult } from "@/lib/types/bindings/FileSaveResult";
 
 /** 后端错误。`code` 对应 Rust `AppError::code()`，`message` 可直接展示。 */
 export class IpcError extends Error {
@@ -456,4 +461,72 @@ export function layerMoveElements(req: LayerMoveElementsRequest): Promise<SceneD
 /** 连接点工具：给图形加 / 移动 / 删除自定义连接点、重置连接点。每种各是一步撤销。 */
 export function portsEdit(req: PortsEditRequest): Promise<SceneDto> {
   return call<SceneDto>("ports_edit", { req });
+}
+
+// ---------------------------------------------------------------------------
+// 导出与另存为
+// ---------------------------------------------------------------------------
+
+/** 把后端回的字节归一成 `Uint8Array`：`invoke` 回 ArrayBuffer 或字节数组，联调桥回响应体字节。 */
+function toBytes(raw: unknown): Uint8Array {
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (ArrayBuffer.isView(raw)) {
+    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  if (Array.isArray(raw) && raw.every((value) => typeof value === "number")) {
+    return Uint8Array.from(raw);
+  }
+  throw new IpcError("unknown", "后端返回的不是字节数据");
+}
+
+/**
+ * 联调桥通道的原始字节命令：成功时整个响应体就是文件内容，出错时仍是 JSON 的 `{ code, message }`。
+ */
+async function callBinaryBridge(
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<Uint8Array> {
+  const response = await fetch(`/ipc/${encodeURIComponent(command)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(args ?? {}),
+  });
+  if (!response.ok) {
+    const payload: unknown = await response.json().catch(() => null);
+    throw toIpcError(payload ?? new Error(`HTTP ${response.status}`));
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+/** 返回原始字节的命令（导出文件）：桌面端回 `tauri::ipc::Response`，联调桥回 octet-stream 响应体。 */
+async function callBinary(command: string, args?: Record<string, unknown>): Promise<Uint8Array> {
+  try {
+    return isTauri()
+      ? toBytes(await invoke<unknown>(command, args))
+      : await callBinaryBridge(command, args);
+  } catch (error) {
+    throw toIpcError(error);
+  }
+}
+
+/**
+ * 把一页写成可独立打开的 SVG 文件（UTF-8 字节）。`transparent` 去掉页面底色（透明背景的图片照它
+ * 栅格化）；`page` 指定第几页（从 0 起），不给是当前页。只读，不动文档。
+ */
+export function exportSvg(req: ExportSvgRequest = { transparent: false }): Promise<Uint8Array> {
+  return callBinary("export_svg", { req });
+}
+
+/** 把整份文档写成矢量 PDF（每页对应 PDF 的一页）。只读，不动文档。 */
+export function exportPdf(): Promise<Uint8Array> {
+  return callBinary("export_pdf");
+}
+
+/**
+ * 保存文件。桌面端弹系统「另存为」再写盘；入参给了 `path` 就不开对话框、直接写（多页导出的
+ * 后续文件走它）。浏览器联调桥没有对话框：给了 `path` 才写盘，否则回「未保存」，界面改走下载。
+ */
+export function fileSave(req: FileSaveRequest): Promise<FileSaveResult> {
+  return call<FileSaveResult>("file_save", { req });
 }

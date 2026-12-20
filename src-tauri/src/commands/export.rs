@@ -1,0 +1,440 @@
+//! 导出命令：`export_svg`（当前页的 SVG 文件内容）/ `export_pdf`（整份文档的矢量 PDF）/
+//! `file_save`（另存为对话框 + 写文件）。
+//!
+//! 前两个是只读的导出：`handle_*` 只拿引擎状态，桌面 IPC 与联调桥调用同一份实现，返回原始字节
+//! （不走 JSON：SVG 是文本流、PDF 是二进制，塞进 JSON 数组体积要翻几倍）。
+//! `file_save` 是纯界面能力，不碰引擎状态：另存为对话框只在桌面端的命令薄封装里开（rfd），
+//! 联调桥下不开对话框、直接回「未保存」，界面改走浏览器下载。入参给了 `path` 时两边都不开对话框、
+//! 直接写盘（脚本化用；多页图片的后续文件也走它，不逐页弹框）。
+
+use std::path::{Path, PathBuf};
+
+use tauri::State;
+
+use crate::engine::dto::{ExportSvgRequest, FileSaveRequest, FileSaveResult};
+use crate::engine::export;
+use crate::error::{AppError, AppResult};
+use crate::store::{EngineState, SharedState};
+
+fn open_document(state: &EngineState) -> AppResult<&crate::engine::model::Document> {
+    state
+        .editor
+        .as_ref()
+        .map(|editor| &editor.doc)
+        .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))
+}
+
+/// 一页写成 SVG 文件（UTF-8 字节）：`req.page` 指定哪一页，不给是当前页。只读：不动文档、不进撤销栈。
+pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResult<Vec<u8>> {
+    let doc = open_document(state)?;
+    let index = req.page.map_or(doc.active_page, |page| page as usize);
+    let page = doc.pages.get(index).ok_or_else(|| {
+        AppError::InvalidInput(format!(
+            "第 {} 页不存在（文档共 {} 页）",
+            index + 1,
+            doc.pages.len()
+        ))
+    })?;
+    Ok(export::page_svg(page, &state.fonts, req.transparent).into_bytes())
+}
+
+/// 整份文档写成矢量 PDF（每一页对应 PDF 的一页）。只读。
+pub fn handle_export_pdf(state: &EngineState) -> AppResult<Vec<u8>> {
+    let doc = open_document(state)?;
+    Ok(export::document_pdf(doc, &state.fonts))
+}
+
+/// 联调桥下的 `file_save`：没有对话框。给了 `path` 就直接写盘，否则回「未保存」。
+pub fn handle_file_save_without_dialog(req: FileSaveRequest) -> AppResult<FileSaveResult> {
+    let FileSaveRequest {
+        extension,
+        data,
+        path,
+        ..
+    } = req;
+    save_to(path.map(PathBuf::from), &extension, &data)
+}
+
+/// 桌面端的「另存为」：弹系统对话框选位置，再把字节写进去。`parent` 让对话框贴在主窗口上
+/// （模态 sheet）；测试与脚本不给它，对话框独立出现。用户取消返回 `saved: false`。
+///
+/// 对话框在 rfd 的后台线程上跑，这里 `.await` 不占着调用线程。
+pub async fn save_with_dialog<R: tauri::Runtime>(
+    parent: Option<&tauri::WebviewWindow<R>>,
+    req: FileSaveRequest,
+) -> AppResult<FileSaveResult> {
+    let FileSaveRequest {
+        file_name,
+        extension,
+        filter_name,
+        data,
+        path,
+    } = req;
+    let chosen = match path {
+        Some(path) => Some(PathBuf::from(path)),
+        None => {
+            let mut dialog = rfd::AsyncFileDialog::new()
+                .set_title(&filter_name)
+                .set_file_name(&file_name)
+                .add_filter(&filter_name, &[extension.as_str()]);
+            if let Some(window) = parent {
+                dialog = dialog.set_parent(window);
+            }
+            // 取消时是 None
+            dialog
+                .save_file()
+                .await
+                .map(|file| file.path().to_path_buf())
+        }
+    };
+    save_to(chosen, &extension, &data)
+}
+
+/// 写盘的唯一入口。`path` 是落点（对话框选定的，或入参里给的）；`None` 表示没有落点
+/// （对话框被取消、联调桥不开对话框）：什么都不写，回「未保存」。
+fn save_to(path: Option<PathBuf>, extension: &str, data: &[u8]) -> AppResult<FileSaveResult> {
+    match path {
+        Some(path) => write_file(&path, extension, data),
+        None => Ok(FileSaveResult {
+            saved: false,
+            path: None,
+        }),
+    }
+}
+
+/// 把字节写进 `path`，必要时补上扩展名。先写同目录的临时文件再改名：写一半失败不会留下坏文件，
+/// 也不会把原来那个同名文件毁掉。
+fn write_file(path: &Path, extension: &str, data: &[u8]) -> AppResult<FileSaveResult> {
+    if path.as_os_str().is_empty() {
+        return Err(AppError::InvalidInput("保存路径为空".to_string()));
+    }
+    let path = with_extension(path, extension);
+    let io = |err: std::io::Error| AppError::Io(format!("{}: {err}", path.display()));
+    let temp = path.with_extension(format!("{}.part", uuid::Uuid::new_v4().simple()));
+    std::fs::write(&temp, data).map_err(io)?;
+    if let Err(err) = std::fs::rename(&temp, &path) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(io(err));
+    }
+    Ok(FileSaveResult {
+        saved: true,
+        path: Some(path.display().to_string()),
+    })
+}
+
+/// 对话框里的文件名可能被用户删掉了扩展名：末尾不是这个扩展名就补上（已有的不重复加）。
+fn with_extension(path: &Path, extension: &str) -> PathBuf {
+    if extension.is_empty() {
+        return path.to_path_buf();
+    }
+    let wanted = format!(".{extension}");
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    if name.to_lowercase().ends_with(&wanted.to_lowercase()) {
+        path.to_path_buf()
+    } else {
+        PathBuf::from(format!("{}{wanted}", path.display()))
+    }
+}
+
+#[tauri::command]
+pub fn export_svg(
+    state: State<'_, SharedState>,
+    req: ExportSvgRequest,
+) -> AppResult<tauri::ipc::Response> {
+    let guard = state.lock().map_err(|_| AppError::StateLock)?;
+    Ok(tauri::ipc::Response::new(handle_export_svg(&guard, req)?))
+}
+
+#[tauri::command]
+pub fn export_pdf(state: State<'_, SharedState>) -> AppResult<tauri::ipc::Response> {
+    let guard = state.lock().map_err(|_| AppError::StateLock)?;
+    Ok(tauri::ipc::Response::new(handle_export_pdf(&guard)?))
+}
+
+/// `window` 是发出调用的那个窗口：另存为对话框以它为父窗口。
+#[tauri::command]
+pub async fn file_save<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    req: FileSaveRequest,
+) -> AppResult<FileSaveResult> {
+    save_with_dialog(Some(&window), req).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::doc::handle_doc_new;
+    use crate::engine::dto::{InsertShapeRequest, NewDocRequest, TextCommitRequest};
+    use crate::engine::model::ShapeKind;
+
+    /// 新建文档并插入一个带中文文字的矩形。
+    fn state_with_content() -> EngineState {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let scene = crate::commands::edit::handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x: 10.0,
+                y: 10.0,
+                width: 120.0,
+                height: 60.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: None,
+                square: None,
+            },
+        )
+        .expect("插入");
+        let id = scene.selection.expect("插入后选中").ids[0].clone();
+        crate::commands::style::handle_text_commit(
+            &mut state,
+            TextCommitRequest {
+                id,
+                content: "导出测试".to_string(),
+                zoom: 1.0,
+            },
+        )
+        .expect("写文字");
+        state
+    }
+
+    #[test]
+    fn exporting_needs_an_open_document() {
+        let state = EngineState::in_memory();
+        let svg = handle_export_svg(&state, ExportSvgRequest::default());
+        assert_eq!(svg.expect_err("没有文档").code(), "not_found");
+        assert_eq!(
+            handle_export_pdf(&state).expect_err("没有文档").code(),
+            "not_found"
+        );
+    }
+
+    #[test]
+    fn export_svg_returns_the_current_page_as_a_standalone_file() {
+        let state = state_with_content();
+        let svg = handle_export_svg(&state, ExportSvgRequest::default()).expect("svg");
+        let svg = String::from_utf8(svg).expect("UTF-8");
+        assert!(
+            svg.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns="),
+            "{svg}"
+        );
+        assert!(svg.ends_with("</svg>"));
+        assert!(
+            svg.contains("<rect width=\"842\" height=\"595\" fill=\"#ffffff\"/>"),
+            "不透明时铺纸面白：{svg}"
+        );
+        // 透明背景：没有底色
+        let transparent = handle_export_svg(
+            &state,
+            ExportSvgRequest {
+                transparent: true,
+                ..ExportSvgRequest::default()
+            },
+        )
+        .expect("svg");
+        let transparent = String::from_utf8(transparent).expect("UTF-8");
+        assert!(
+            !transparent.contains("<rect width=\"842\""),
+            "{transparent}"
+        );
+    }
+
+    #[test]
+    fn export_pdf_covers_every_page() {
+        let mut state = state_with_content();
+        crate::commands::arrange::handle_page(
+            &mut state,
+            crate::engine::dto::PageRequest {
+                action: crate::engine::dto::PageAction::Add,
+                zoom: 1.0,
+            },
+        )
+        .expect("加页");
+        let pdf = handle_export_pdf(&state).expect("pdf");
+        assert!(pdf.starts_with(b"%PDF-"), "PDF 文件头");
+        // 两页各一个页面对象
+        let text = String::from_utf8_lossy(&pdf).into_owned();
+        let pages = text.matches("/Type/Page/").count();
+        assert_eq!(pages, 2, "{text}");
+        // 只读：当前页、文档都不动
+        let editor = state.editor.as_ref().expect("editor");
+        assert_eq!(editor.doc.active_page, 1);
+        assert_eq!(editor.doc.pages.len(), 2);
+    }
+
+    #[test]
+    fn export_svg_can_take_any_page_without_switching_to_it() {
+        let mut state = state_with_content();
+        crate::commands::arrange::handle_page(
+            &mut state,
+            crate::engine::dto::PageRequest {
+                action: crate::engine::dto::PageAction::Add,
+                zoom: 1.0,
+            },
+        )
+        .expect("加页");
+        // 不指定页：当前页（刚加的空白页）
+        let current = handle_export_svg(&state, ExportSvgRequest::default()).expect("svg");
+        assert!(!String::from_utf8_lossy(&current).contains("导出测试"));
+        // 指定第一页：带文字的那页，当前页不变
+        let first = handle_export_svg(
+            &state,
+            ExportSvgRequest {
+                transparent: false,
+                page: Some(0),
+            },
+        )
+        .expect("svg");
+        assert!(String::from_utf8_lossy(&first).contains("导出测试"));
+        assert_eq!(state.editor.as_ref().expect("editor").doc.active_page, 1);
+        // 没有那一页：invalid_input，带上页数
+        let err = handle_export_svg(
+            &state,
+            ExportSvgRequest {
+                transparent: false,
+                page: Some(5),
+            },
+        )
+        .expect_err("越界");
+        assert_eq!(err.code(), "invalid_input");
+    }
+
+    /// 临时目录里的一个空目录，用例之间互不干扰；返回它的路径。
+    fn scratch_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("edraw-export-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("建临时目录");
+        dir
+    }
+
+    #[test]
+    fn file_save_without_a_dialog_writes_to_the_given_path_and_adds_the_extension() {
+        let dir = scratch_dir();
+        let target = dir.join("导出测试");
+        let result = handle_file_save_without_dialog(FileSaveRequest {
+            file_name: "导出测试".to_string(),
+            extension: "pdf".to_string(),
+            filter_name: "PDF 文件".to_string(),
+            data: b"%PDF-1.7".to_vec(),
+            path: Some(target.display().to_string()),
+        })
+        .expect("写盘");
+        assert!(result.saved);
+        let written = dir.join("导出测试.pdf");
+        assert_eq!(
+            result.path.as_deref(),
+            Some(written.display().to_string().as_str())
+        );
+        assert_eq!(std::fs::read(&written).expect("读回"), b"%PDF-1.7");
+        // 已经带着扩展名的不重复加
+        let again = handle_file_save_without_dialog(FileSaveRequest {
+            path: Some(written.display().to_string()),
+            data: b"second".to_vec(),
+            ..FileSaveRequest {
+                file_name: String::new(),
+                extension: "pdf".to_string(),
+                filter_name: String::new(),
+                data: Vec::new(),
+                path: None,
+            }
+        })
+        .expect("写盘");
+        assert_eq!(
+            again.path.as_deref(),
+            Some(written.display().to_string().as_str())
+        );
+        assert_eq!(std::fs::read(&written).expect("读回"), b"second");
+        // 不留临时文件
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("列目录")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(leftovers, vec!["导出测试.pdf".to_string()]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn file_save_without_a_path_reports_that_nothing_was_saved() {
+        let result = handle_file_save_without_dialog(FileSaveRequest {
+            file_name: "x".to_string(),
+            extension: "png".to_string(),
+            filter_name: "PNG".to_string(),
+            data: Vec::new(),
+            path: None,
+        })
+        .expect("不报错");
+        assert_eq!(
+            result,
+            FileSaveResult {
+                saved: false,
+                path: None
+            }
+        );
+    }
+
+    #[test]
+    fn a_cancelled_dialog_saves_nothing() {
+        // 对话框被取消时落点是 None：什么都不写（更不能在当前目录悄悄留下文件）
+        let result = save_to(None, "png", &[1, 3, 3, 7]).expect("取消不是错误");
+        assert_eq!(
+            result,
+            FileSaveResult {
+                saved: false,
+                path: None
+            }
+        );
+        assert!(!Path::new(".png").exists());
+    }
+
+    #[test]
+    fn an_empty_path_is_rejected_instead_of_writing_into_the_working_directory() {
+        let err = save_to(Some(PathBuf::new()), "png", &[]).expect_err("空路径");
+        assert_eq!(err.code(), "invalid_input");
+        assert!(!Path::new(".png").exists());
+    }
+
+    #[test]
+    fn file_save_reports_io_errors_instead_of_panicking() {
+        let dir = scratch_dir();
+        // 父目录是个文件：写不进去
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, b"not a directory").expect("造一个挡路的文件");
+        let err = handle_file_save_without_dialog(FileSaveRequest {
+            file_name: "x".to_string(),
+            extension: "png".to_string(),
+            filter_name: "PNG".to_string(),
+            data: Vec::new(),
+            path: Some(blocker.join("out.png").display().to_string()),
+        })
+        .expect_err("写不进去");
+        assert_eq!(err.code(), "io");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn extensions_are_added_case_insensitively() {
+        assert_eq!(
+            with_extension(Path::new("/tmp/a.PNG"), "png")
+                .display()
+                .to_string(),
+            "/tmp/a.PNG"
+        );
+        assert_eq!(
+            with_extension(Path::new("/tmp/a"), "png")
+                .display()
+                .to_string(),
+            "/tmp/a.png"
+        );
+        assert_eq!(
+            with_extension(Path::new("/tmp/a.pdf"), "png")
+                .display()
+                .to_string(),
+            "/tmp/a.pdf.png"
+        );
+    }
+}

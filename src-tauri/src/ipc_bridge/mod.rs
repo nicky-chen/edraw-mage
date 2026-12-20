@@ -320,6 +320,34 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("ports_edit", |state, body| {
             bridge(state, body, "req", commands::ports::handle_ports_edit)
         }),
+        // 另存为：联调桥没有系统对话框，界面走浏览器下载；这里只在入参给了 `path` 时直接写盘
+        ("file_save", |state, body| {
+            bridge(state, body, "req", |_state, req| {
+                commands::export::handle_file_save_without_dialog(req)
+            })
+        }),
+    ]
+}
+
+/// 返回原始字节的命令处理函数（导出文件）：拿状态锁、解析入参、调与桌面端相同的处理函数。
+type BinaryHandler = fn(&SharedState, Value) -> AppResult<Vec<u8>>;
+
+/// 返回原始字节的命令路由表：回 `application/octet-stream`，不走 JSON（SVG 是文本流、PDF 是二进制，
+/// 塞进 JSON 数组体积要翻几倍）。与 [`routes`] 合起来必须覆盖 `COMMAND_NAMES` 的每一项（有测试断言）。
+pub fn binary_routes() -> &'static [(&'static str, BinaryHandler)] {
+    &[
+        ("export_svg", |state, body| {
+            let req = body.get("req").cloned().unwrap_or(Value::Null);
+            let req = serde_json::from_value(req).map_err(|err| {
+                AppError::InvalidInput(format!("参数 req 缺失或格式不正确: {err}"))
+            })?;
+            let guard = state.lock().map_err(|_| AppError::StateLock)?;
+            commands::export::handle_export_svg(&guard, req)
+        }),
+        ("export_pdf", |state, _body| {
+            let guard = state.lock().map_err(|_| AppError::StateLock)?;
+            commands::export::handle_export_pdf(&guard)
+        }),
     ]
 }
 
@@ -330,6 +358,14 @@ pub fn call(state: &SharedState, command: &str, body: Value) -> AppResult<Value>
         .find(|(name, _)| *name == command)
         .ok_or_else(|| AppError::NotFound(format!("未知命令: {command}")))?;
     handler(state, body)
+}
+
+/// 同步分发返回原始字节的命令（见 [`binary_routes`]）；不是这类命令返回 `None`。
+pub fn call_binary(state: &SharedState, command: &str, body: Value) -> AppResult<Option<Vec<u8>>> {
+    match binary_routes().iter().find(|(name, _)| *name == command) {
+        Some((_, handler)) => handler(state, body).map(Some),
+        None => Ok(None),
+    }
 }
 
 /// 默认监听端口。不用 20168——同机的其他开发工具占着它，沿用会导致联调桥起不来。
@@ -367,18 +403,37 @@ pub async fn serve(
     axum::serve(listener, app).await
 }
 
+/// 一次 IPC 的应答：JSON，或者导出文件的原始字节。
+enum Reply {
+    Json(Value),
+    Bytes(Vec<u8>),
+}
+
 async fn ipc(
     Path(command): Path<String>,
     State(state): State<Arc<SharedState>>,
     // 无请求体（如 scene_get）时为 None；有则必须是合法 JSON。
     body: Option<Json<Value>>,
-) -> Result<Json<Value>, AppError> {
+) -> Response {
     let body = body.map(|Json(body)| body).unwrap_or_else(|| json!({}));
     // 引擎是同步代码且可能较重（布线、排版），放到阻塞线程池，避免卡住异步调度。
-    tokio::task::spawn_blocking(move || call(&state, &command, body))
-        .await
-        .map_err(|_| AppError::StateLock)?
-        .map(Json)
+    let reply = tokio::task::spawn_blocking(move || {
+        call_binary(&state, &command, body.clone()).and_then(|bytes| match bytes {
+            Some(bytes) => Ok(Reply::Bytes(bytes)),
+            None => call(&state, &command, body).map(Reply::Json),
+        })
+    })
+    .await
+    .unwrap_or_else(|_| Err(AppError::StateLock));
+    match reply {
+        Ok(Reply::Json(json)) => Json(json).into_response(),
+        Ok(Reply::Bytes(bytes)) => (
+            [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+            bytes,
+        )
+            .into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 
 impl IntoResponse for AppError {
@@ -402,14 +457,80 @@ mod tests {
 
     #[test]
     fn bridge_routes_match_command_names() {
-        let route_names: std::collections::BTreeSet<&str> =
-            routes().iter().map(|(name, _)| *name).collect();
+        let route_names: std::collections::BTreeSet<&str> = routes()
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(binary_routes().iter().map(|(name, _)| *name))
+            .collect();
         let command_names: std::collections::BTreeSet<&str> =
             COMMAND_NAMES.iter().copied().collect();
         assert_eq!(
             route_names, command_names,
-            "联调桥路由表与 Tauri 命令列表不一致"
+            "联调桥路由表（JSON + 原始字节）与 Tauri 命令列表不一致"
         );
+        // 两张表各管一类，不该有命令同时出现在两边
+        for (name, _) in binary_routes() {
+            assert!(
+                routes().iter().all(|(json, _)| json != name),
+                "{name} 同时在两张路由表里"
+            );
+        }
+    }
+
+    #[test]
+    fn export_commands_answer_with_raw_bytes_over_the_bridge() {
+        let state = fresh();
+        let svg = call_binary(&state, "export_svg", json!({ "req": {} })).expect_err("没有文档");
+        assert_eq!(svg.code(), "not_found");
+        call(&state, "doc_new", json!({ "req": { "title": "联调导出" } })).expect("doc_new");
+        let svg = call_binary(&state, "export_svg", json!({ "req": {} }))
+            .expect("export_svg")
+            .expect("原始字节");
+        let svg = String::from_utf8(svg).expect("SVG 是 UTF-8 文本");
+        assert!(
+            svg.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns="),
+            "{svg}"
+        );
+        let pdf = call_binary(&state, "export_pdf", json!({}))
+            .expect("export_pdf")
+            .expect("原始字节");
+        assert!(pdf.starts_with(b"%PDF-"));
+        // JSON 那张表里没有它们；别的命令也不走字节通道
+        assert!(call(&state, "export_pdf", json!({})).is_err());
+        assert!(call_binary(&state, "scene_get", json!({}))
+            .expect("不出错")
+            .is_none());
+    }
+
+    #[test]
+    fn file_save_on_the_bridge_only_writes_when_a_path_is_given() {
+        let target =
+            std::env::temp_dir().join(format!("edraw-bridge-save-{}", uuid::Uuid::new_v4()));
+        let state = fresh();
+        let skipped = call(
+            &state,
+            "file_save",
+            json!({ "req": {
+            "file_name": "x", "extension": "txt", "filter_name": "文本", "data": [1, 2, 3]
+        } }),
+        )
+        .expect("不开对话框也不报错");
+        assert_eq!(skipped, json!({ "saved": false, "path": null }));
+        let written = call(
+            &state,
+            "file_save",
+            json!({ "req": {
+            "file_name": "x", "extension": "txt", "filter_name": "文本", "data": [1, 2, 3],
+            "path": target.display().to_string()
+        } }),
+        )
+        .expect("写盘");
+        assert_eq!(written["saved"], true);
+        assert_eq!(
+            std::fs::read(format!("{}.txt", target.display())).expect("读回"),
+            vec![1, 2, 3]
+        );
+        std::fs::remove_file(format!("{}.txt", target.display())).ok();
     }
 
     #[test]
@@ -657,5 +778,84 @@ mod tests {
         .expect_err("unsupported");
         assert_eq!(err.code(), "invalid_input");
         assert!(err.to_string().contains("本地文件"), "{err}");
+    }
+
+    /// 对真实 axum 路由发一次 HTTP 请求，返回状态码、`content-type` 与原始响应体。
+    async fn http_raw(
+        app: &Router,
+        uri: &str,
+        body: &str,
+    ) -> (StatusCode, Option<String>, Vec<u8>) {
+        use tower::ServiceExt;
+
+        let response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body")
+            .to_vec();
+        (status, content_type, bytes)
+    }
+
+    #[tokio::test]
+    async fn http_serves_export_files_as_octet_stream() {
+        let app = app();
+        // 没开文档：导出报 not_found，仍是 JSON 的错误体
+        let (status, content_type, bytes) =
+            http_raw(&app, "/ipc/export_svg", r#"{ "req": {} }"#).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(content_type.as_deref(), Some("application/json"));
+        let err: Value = serde_json::from_slice(&bytes).expect("JSON 错误体");
+        assert_eq!(err["code"], "not_found");
+
+        http(
+            &app,
+            "POST",
+            "/ipc/doc_new",
+            r#"{ "req": { "template": "blank", "title": "联调导出" } }"#,
+        )
+        .await;
+
+        let (status, content_type, bytes) = http_raw(
+            &app,
+            "/ipc/export_svg",
+            r#"{ "req": { "transparent": true } }"#,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type.as_deref(), Some("application/octet-stream"));
+        let svg = String::from_utf8(bytes).expect("SVG 文本");
+        assert!(
+            svg.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"),
+            "{svg}"
+        );
+        assert!(svg.ends_with("</svg>"));
+
+        let (status, content_type, bytes) = http_raw(&app, "/ipc/export_pdf", "{}").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type.as_deref(), Some("application/octet-stream"));
+        assert!(bytes.starts_with(b"%PDF-"));
+
+        // 入参格式不对照旧是 JSON 的 400
+        let (status, content_type, _) =
+            http_raw(&app, "/ipc/export_svg", r#"{ "req": "opaque" }"#).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(content_type.as_deref(), Some("application/json"));
     }
 }

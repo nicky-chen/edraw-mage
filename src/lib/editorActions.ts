@@ -24,6 +24,7 @@ import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
 import type { Fill } from "@/lib/types/bindings/Fill";
 import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
+import type { ExportKind, ImageExportOptions } from "@/lib/export";
 
 /** 样式请求去掉视口缩放：缩放是编辑器的状态，由它在转发时补上。 */
 export type StyleChange = Omit<StyleRequest, "zoom">;
@@ -332,6 +333,21 @@ export interface EditorActions {
   setFreehandConnector: (on: boolean) => void;
   /** 连接点工具的修改（加 / 移动 / 删除 / 重置），每种各是一步撤销。 */
   editPorts: (action: PortsAction) => void;
+  /**
+   * 导出：`image` 打开「导出为图片」的选项浮层；`pdf` / `svg` 直接走保存流程
+   * （桌面端弹「另存为」，浏览器下载）。
+   */
+  openExport: (kind: ExportKind) => void;
+  /**
+   * 按选项导出图片（范围 / 清晰度 / 透明背景），`onProgress` 报进度（已完成的页数、总页数）。
+   * 返回保存的文件数；0 是用户取消。失败时抛出，消息可直接展示。
+   */
+  exportImage: (
+    options: ImageExportOptions,
+    onProgress?: (done: number, total: number) => void,
+  ) => Promise<number>;
+  /** 打印：每页一张纸，纸张尺寸跟随页面尺寸。 */
+  print: () => void;
 }
 
 const noop = () => undefined;
@@ -434,6 +450,9 @@ const EMPTY_ACTIONS: EditorActions = {
   freehandConnector: false,
   setFreehandConnector: noop,
   editPorts: noop,
+  openExport: noop,
+  exportImage: () => Promise.reject(new Error("没有打开的编辑器")),
+  print: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

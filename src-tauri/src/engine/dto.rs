@@ -1420,6 +1420,45 @@ pub struct LayerMoveElementsRequest {
     pub zoom: f64,
 }
 
+/// `export_svg` 入参：把一页写成 SVG 文件（不给 `page` 是当前页）。
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ExportSvgRequest.ts")]
+pub struct ExportSvgRequest {
+    /// 去掉页面底色（「透明背景」的图片就是照它栅格化的）。
+    #[serde(default)]
+    pub transparent: bool,
+    /// 导出哪一页（从 0 起）；不给是当前页。「全部页」的图片逐页取它，不用来回切页。
+    #[serde(default)]
+    #[ts(optional)]
+    pub page: Option<u32>,
+}
+
+/// `file_save` 入参：另存为对话框 + 写文件。桌面端才有对话框；浏览器联调桥下界面走下载、不调它。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/FileSaveRequest.ts")]
+pub struct FileSaveRequest {
+    /// 对话框里预填的文件名；没带扩展名的话保存时补上。
+    pub file_name: String,
+    /// 扩展名（不带点，如 `png`）。
+    pub extension: String,
+    /// 文件类型过滤器的名字（如「PNG 图片」）：界面按当前语言给。
+    pub filter_name: String,
+    /// 要写进文件的字节。
+    pub data: Vec<u8>,
+    /// 直接写到这个路径、不开对话框（脚本化用；多页图片的后续文件也走它，不再逐页弹框）。
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+/// `file_save` 返回：有没有真的写盘、写到了哪。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/FileSaveResult.ts")]
+pub struct FileSaveResult {
+    pub saved: bool,
+    /// 文件的完整路径；用户取消时为 `None`。
+    pub path: Option<String>,
+}
+
 #[cfg(test)]
 mod app_settings_tests {
     use super::*;

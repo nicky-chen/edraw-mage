@@ -1,0 +1,414 @@
+// 导出（图片 / PDF / SVG）的界面侧流程：桌面与浏览器两条通道的分流都在这个文件。
+//
+// - 文件内容由后端出：PDF、SVG 是现成的字节。PNG 后端没有光栅化能力，逐页取 SVG，在 webview 里
+//   画到 canvas 再编码——文字用的是系统字体，与引擎排版度量的是同一套。
+// - 保存：桌面端（Tauri 壳）经 `fileSave` 弹系统「另存为」再写盘；多页时只有第一个文件弹框，
+//   其余的挨着它写进同一目录。浏览器联调桥没有系统对话框，走 Blob + `<a download>` 下载。
+//
+// 这个模块不进 i18n（架构策略里 lib 不依赖 i18n）：给用户看的文案——没标题时的文件名、
+// 「另存为」里的文件类型名、出错提示——由调用方按当前语言传进来。
+
+import { isTauri } from "@tauri-apps/api/core";
+
+import { exportPdf, exportSvg, fileSave } from "@/lib/ipc";
+
+/** 导出的三种格式。 */
+export type ExportKind = "image" | "pdf" | "svg";
+
+/** 导出图片的选项。 */
+export interface ImageExportOptions {
+  /** 范围：当前页，或全部页（多页时每页一个文件）。 */
+  scope: "current" | "all";
+  /** 清晰度：页面上 1pt 画成几个像素。 */
+  scale: 1 | 2 | 3;
+  /** 透明背景：去掉页面底色。 */
+  transparent: boolean;
+}
+
+/** 图片导出的默认选项。 */
+export const DEFAULT_IMAGE_OPTIONS: Readonly<ImageExportOptions> = {
+  scope: "current",
+  scale: 2,
+  transparent: false,
+};
+
+/** 图片导出的清晰度档位（顺序即界面上的顺序）。 */
+export const IMAGE_SCALES = [1, 2, 3] as const;
+
+/** 界面这边会出的失败；`code` 对应语言包 `export.error.<code>`。后端的错误照旧是 `IpcError`。 */
+export type ExportErrorCode = "rasterize" | "encode" | "write";
+
+export class ExportError extends Error {
+  readonly code: ExportErrorCode;
+
+  constructor(code: ExportErrorCode) {
+    super(code);
+    this.name = "ExportError";
+    this.code = code;
+  }
+}
+
+/** 导出失败的提示文案：界面这边的失败按 `export.error.<code>` 翻译，其余的 message 可直接展示。 */
+export function exportErrorMessage(error: unknown, translate: (key: string) => string): string {
+  if (error instanceof ExportError) return translate(`export.error.${error.code}`);
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** 导出时要用的界面文案（调用方按当前语言给）。 */
+export interface ExportLabels {
+  /** 文档没有标题时用的文件名。 */
+  untitled: string;
+  /** 某种扩展名在「另存为」对话框里的文件类型名（如「PNG 图片」）。 */
+  filterName: (extension: string) => string;
+}
+
+// ---------------------------------------------------------------------------
+// 文件名
+// ---------------------------------------------------------------------------
+
+/** 文件名里不能出现的字符：路径分隔符与 Windows 保留的几个符号（取三家系统的交集），外加控制字符
+ *  （`\p{Cc}`：C0 与 C1 控制字符，不写字面转义，免得被「正则里出现控制字符」的检查拦下）。 */
+const ILLEGAL_NAME = /[\\/:*?"<>|\p{Cc}]/gu;
+/** 文件名主体的长度上限（字符）：汉字一个字占三个字节，常见的文件系统上限是 255 字节。 */
+const STEM_MAX = 80;
+
+/** 文档标题 → 文件名主体：非法字符换成下划线，收掉首尾的空白与点（点开头是隐藏文件），空了用 `fallback`。 */
+export function fileStem(title: string, fallback: string): string {
+  const stem = title
+    .normalize("NFC")
+    .replace(ILLEGAL_NAME, "_")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+|\.+$/g, "")
+    .trim()
+    .slice(0, STEM_MAX)
+    .trim();
+  return stem === "" ? fallback.trim() || "export" : stem;
+}
+
+/** 多页导出的文件名主体：单页就是标题，多页在后面加序号（`标题-1`、`标题-2`…）。 */
+function stemOf(title: string, labels: ExportLabels, number: number | null): string {
+  const stem = fileStem(title, labels.untitled);
+  return number === null ? stem : `${stem}-${number}`;
+}
+
+// ---------------------------------------------------------------------------
+// 图片：SVG → PNG
+// ---------------------------------------------------------------------------
+
+/** canvas 的尺寸上限：一边不超过 16384 像素、总面积不超过 6700 万像素（再大浏览器直接画不出来）。 */
+const MAX_CANVAS_SIDE = 16384;
+const MAX_CANVAS_PIXELS = 67_108_864;
+/** SVG 以 `image/svg+xml` 的 Blob 交给 `<img>`：同源、不引外部资源，画到 canvas 上不会污染它。 */
+const SVG_MIME = "image/svg+xml;charset=utf-8";
+
+/** 一页的页面尺寸（pt）。 */
+export interface PageSize {
+  width: number;
+  height: number;
+}
+
+function parseSvg(source: string): XMLDocument {
+  const doc = new DOMParser().parseFromString(source, "image/svg+xml");
+  const root = doc.documentElement;
+  // 解析失败时各家给的不一样：根是 <parsererror>，或者里面夹一个
+  if (
+    !root ||
+    root.nodeName.toLowerCase() !== "svg" ||
+    doc.getElementsByTagName("parsererror").length > 0
+  ) {
+    throw new ExportError("rasterize");
+  }
+  return doc;
+}
+
+/** SVG 根元素上的页面尺寸：先看 `width` / `height`（引擎写的是不带单位的 pt），没有再看 `viewBox`。 */
+export function svgPageSize(svg: string): PageSize {
+  const root = parseSvg(svg).documentElement;
+  const length = (name: "width" | "height"): number => {
+    const raw = root.getAttribute(name);
+    const value = raw === null ? NaN : Number.parseFloat(raw);
+    return Number.isFinite(value) && value > 0 ? value : NaN;
+  };
+  let width = length("width");
+  let height = length("height");
+  if (!(width > 0 && height > 0)) {
+    const [x, y, w, h] = (root.getAttribute("viewBox") ?? "").split(/[\s,]+/).map(Number);
+    if ([x, y, w, h].every((value) => Number.isFinite(value))) {
+      width = w;
+      height = h;
+    }
+  }
+  if (!(width > 0 && height > 0)) throw new ExportError("rasterize");
+  return { width, height };
+}
+
+/**
+ * 按清晰度算出图片的像素尺寸；超出 canvas 上限的大页面把倍数降下来（保持长宽比），
+ * 宁可没那么清楚，也不让导出整个失败。
+ */
+export function pixelSize(page: PageSize, scale: number): { width: number; height: number } {
+  const factor = Math.min(
+    scale,
+    MAX_CANVAS_SIDE / page.width,
+    MAX_CANVAS_SIDE / page.height,
+    Math.sqrt(MAX_CANVAS_PIXELS / (page.width * page.height)),
+  );
+  // 长的那一边取整，短的一边按比例跟着算：长宽比不因为取整而歪掉
+  const long = Math.max(page.width, page.height);
+  const short = Math.min(page.width, page.height);
+  const along = Math.max(1, Math.round(long * factor));
+  const across = Math.max(1, Math.round((along * short) / long));
+  return page.width >= page.height
+    ? { width: along, height: across }
+    : { width: across, height: along };
+}
+
+/** 把 SVG 根元素的 `width` / `height` 换成像素尺寸（`viewBox` 不动）。 */
+export function svgAtPixelSize(svg: string, size: { width: number; height: number }): string {
+  const root = parseSvg(svg).documentElement;
+  root.setAttribute("width", String(size.width));
+  root.setAttribute("height", String(size.height));
+  return new XMLSerializer().serializeToString(root.ownerDocument);
+}
+
+function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new ExportError("rasterize"));
+    image.src = url;
+  });
+}
+
+function blobBytes(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(new ExportError("encode"));
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
+function canvasToPng(canvas: HTMLCanvasElement): Promise<Uint8Array<ArrayBuffer>> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new ExportError("encode"));
+        return;
+      }
+      blobBytes(blob).then(resolve, reject);
+    }, "image/png");
+  });
+}
+
+/**
+ * 把一页的 SVG 画成 PNG。`<img>` 按改过的 `width` / `height` 解码，1:1 画到同样大的 canvas 上——
+ * 放大导出时矢量图形由浏览器按目标分辨率重新光栅化，线条与文字照样清晰。
+ */
+export async function rasterizePage(svg: string, scale: number): Promise<Uint8Array<ArrayBuffer>> {
+  const size = pixelSize(svgPageSize(svg), scale);
+  const source = svgAtPixelSize(svg, size);
+  const url = URL.createObjectURL(new Blob([source], { type: SVG_MIME }));
+  try {
+    const image = await loadImage(url);
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new ExportError("rasterize");
+    context.drawImage(image, 0, 0, size.width, size.height);
+    return await canvasToPng(canvas);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 保存：桌面另存为 / 浏览器下载
+// ---------------------------------------------------------------------------
+
+/** 一个待保存的导出文件（本模块内部流转，不对外）。 */
+interface ExportFile {
+  /** 不带扩展名的文件名。 */
+  stem: string;
+  extension: string;
+  /** 多页导出时的页序号（从 1 起）；单文件没有。桌面端靠它给后续文件续编号。 */
+  number: number | null;
+  data: Uint8Array<ArrayBuffer>;
+}
+
+/** 导出文件的落点：第一个文件定位置（桌面端弹「另存为」），之后的文件挨着它放。 */
+export interface FileSink {
+  /** 写第一个文件。返回 false 表示用户取消。 */
+  open: (file: ExportFile) => Promise<boolean>;
+  /** 写后续文件：桌面端直接落盘，浏览器触发下载。 */
+  write: (file: ExportFile) => Promise<void>;
+}
+
+/** 浏览器连续触发下载之间隔一小会儿：挨得太紧有的浏览器会把后面的当成弹窗拦掉。 */
+const DOWNLOAD_GAP_MS = 300;
+/** 下载触发之后过一会儿再收回 Blob 地址：马上收回会让还没开始的下载拿不到内容。 */
+const REVOKE_DELAY_MS = 10_000;
+
+const MIME_TYPES: Record<string, string> = {
+  png: "image/png",
+  pdf: "application/pdf",
+  svg: "image/svg+xml;charset=utf-8",
+};
+
+function download(file: ExportFile): void {
+  const url = URL.createObjectURL(
+    new Blob([file.data], { type: MIME_TYPES[file.extension] ?? "application/octet-stream" }),
+  );
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${file.stem}.${file.extension}`;
+  anchor.rel = "noopener";
+  anchor.hidden = true;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
+}
+
+const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+/** 用户保存下来的第一个文件的路径拆开：目录、主体（去掉了扩展名）与这一份的页序号。 */
+interface PathTemplate {
+  directory: string;
+  stem: string;
+  extension: string;
+  number: number | null;
+}
+
+function splitPath(path: string, file: ExportFile): PathTemplate {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
+  const name = path.slice(cut);
+  const suffix = `.${file.extension}`;
+  const stem = name.toLowerCase().endsWith(suffix.toLowerCase())
+    ? name.slice(0, -suffix.length)
+    : name;
+  return { directory: path.slice(0, cut), stem, extension: file.extension, number: file.number };
+}
+
+/**
+ * 后续文件挨着第一个放。用户保留了默认名（`标题-1`）就把序号换成这一页的；改了名字
+ * （`报告`）就在新名字后面续编号（`报告-2`、`报告-3`）。
+ */
+export function siblingPath(template: PathTemplate, number: number): string {
+  const first = template.number === null ? "" : `-${template.number}`;
+  const base =
+    first !== "" && template.stem.endsWith(first)
+      ? template.stem.slice(0, -first.length)
+      : template.stem;
+  return `${template.directory}${base}-${number}.${template.extension}`;
+}
+
+/** 按运行环境给出文件的落点：桌面端另存为，浏览器下载。 */
+export function createFileSink(labels: ExportLabels): FileSink {
+  if (!isTauri()) {
+    return {
+      open: async (file) => {
+        download(file);
+        return true;
+      },
+      write: async (file) => {
+        await delay(DOWNLOAD_GAP_MS);
+        download(file);
+      },
+    };
+  }
+  let template: PathTemplate | null = null;
+  const request = (file: ExportFile, path: string | null) => ({
+    file_name: `${file.stem}.${file.extension}`,
+    extension: file.extension,
+    filter_name: labels.filterName(file.extension),
+    data: Array.from(file.data),
+    path,
+  });
+  return {
+    open: async (file) => {
+      const result = await fileSave(request(file, null));
+      if (!result.saved || !result.path) return false;
+      template = splitPath(result.path, file);
+      return true;
+    },
+    write: async (file) => {
+      // 第一个文件没落盘就不会走到这里；真没有落点就再问一次，不悄悄丢掉这一页
+      const path = template ? siblingPath(template, file.number ?? 0) : null;
+      const result = await fileSave(request(file, path));
+      if (!result.saved) throw new ExportError("write");
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 三个导出流程
+// ---------------------------------------------------------------------------
+
+/** 导出要用的文档信息与文案。 */
+export interface ExportContext {
+  title: string;
+  pageCount: number;
+  labels: ExportLabels;
+}
+
+/**
+ * 导出 PNG 图片。逐页取 SVG、栅格化；第一个文件先问用户存到哪（桌面端弹「另存为」），
+ * 取消了就不再往下做。返回保存了几个文件（0 = 用户取消）。
+ * `onProgress` 每保存完一页调一次（已完成的页数、总页数）。
+ */
+export async function exportImages(
+  options: ImageExportOptions,
+  context: ExportContext,
+  onProgress?: (done: number, total: number) => void,
+): Promise<number> {
+  const total = options.scope === "all" ? Math.max(1, context.pageCount) : 1;
+  const numbered = total > 1;
+  const sink = createFileSink(context.labels);
+  for (let index = 0; index < total; index += 1) {
+    // 「全部页」逐页指定；「当前页」不指定（引擎取它自己的当前页）
+    const svg = await exportSvg(
+      options.scope === "all"
+        ? { transparent: options.transparent, page: index }
+        : { transparent: options.transparent },
+    );
+    const data = await rasterizePage(new TextDecoder().decode(svg), options.scale);
+    const file: ExportFile = {
+      stem: stemOf(context.title, context.labels, numbered ? index + 1 : null),
+      extension: "png",
+      number: numbered ? index + 1 : null,
+      data,
+    };
+    if (index === 0) {
+      if (!(await sink.open(file))) return 0;
+    } else {
+      await sink.write(file);
+    }
+    onProgress?.(index + 1, total);
+  }
+  return total;
+}
+
+/** 导出整份文档为矢量 PDF（每页对应 PDF 的一页）。返回是否保存（false = 用户取消）。 */
+export async function exportPdfFile(context: ExportContext): Promise<boolean> {
+  const file: ExportFile = {
+    stem: stemOf(context.title, context.labels, null),
+    extension: "pdf",
+    number: null,
+    data: (await exportPdf()).slice(),
+  };
+  return createFileSink(context.labels).open(file);
+}
+
+/** 导出当前页为 SVG 文件（可独立打开）。返回是否保存（false = 用户取消）。 */
+export async function exportSvgFile(context: ExportContext): Promise<boolean> {
+  const file: ExportFile = {
+    stem: stemOf(context.title, context.labels, null),
+    extension: "svg",
+    number: null,
+    data: (await exportSvg({ transparent: false })).slice(),
+  };
+  return createFileSink(context.labels).open(file);
+}

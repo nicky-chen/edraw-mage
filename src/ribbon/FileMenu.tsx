@@ -13,8 +13,8 @@ const ROW_ICON = 16;
 /**
  * 「文件」弹层的内容（浮层本身是功能区的下拉菜单）：
  * 新建（展开出「空白绘图 / 从模板…」）· 打开 · 导入｜保存 · 另存为 · 导出为图片 · 导出为PDF ·
- * 导出为更多格式 · 打印｜分享 · 发布｜关闭文档 · 选项。
- * 现在接得通的只有新建、打开、关闭文档、选项；其余是路线图功能，一律禁用并带统一提示。
+ * 导出为更多格式（展开出「SVG」）· 打印｜分享 · 发布｜关闭文档 · 选项。
+ * 接得通的：新建、打开、导出与打印、关闭文档、选项；其余是路线图功能，一律禁用并带统一提示。
  */
 export function FileMenu({
   onOpenSettings,
@@ -26,9 +26,11 @@ export function FileMenu({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const { newDocument, closeDocument, openDocument } = useEditorActions();
+  const { newDocument, closeDocument, openDocument, openExport, print } = useEditorActions();
   /** 「新建」的子菜单是否展开。 */
   const [newOpen, setNewOpen] = useState(false);
+  /** 「导出为更多格式」的子菜单是否展开（现阶段只有 SVG 一种）。 */
+  const [moreOpen, setMoreOpen] = useState(false);
   const m = (id: string) => t(`qat.fileMenu.${id}`);
   const rowIcon = (name: Parameters<typeof Icon>[0]["name"]) => (
     <Icon name={name} size={ROW_ICON} />
@@ -66,10 +68,35 @@ export function FileMenu({
       <RibbonMenuSeparator />
       <RibbonMenuRow icon={rowIcon("save")} label={m("save")} disabled />
       <RibbonMenuRow icon={rowIcon("save")} label={m("saveAs")} disabled />
-      <RibbonMenuRow icon={rowIcon("image")} label={m("exportImage")} disabled />
-      <RibbonMenuRow icon={<PdfIcon />} label={m("exportPdf")} disabled />
-      <RibbonMenuRow icon={rowIcon("export")} label={m("exportMore")} disabled />
-      <RibbonMenuRow icon={<PrintIcon />} label={m("print")} disabled />
+      <RibbonMenuRow
+        icon={rowIcon("image")}
+        label={m("exportImage")}
+        onPick={() => openExport("image")}
+      />
+      <RibbonMenuRow icon={<PdfIcon />} label={m("exportPdf")} onPick={() => openExport("pdf")} />
+      <button
+        type="button"
+        role="menuitem"
+        aria-haspopup="menu"
+        aria-expanded={moreOpen}
+        onClick={() => setMoreOpen((open) => !open)}
+        onMouseEnter={() => setMoreOpen(true)}
+        className="flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-foreground hover:bg-accent hover:text-primary"
+      >
+        {rowIcon("export")}
+        <span className="flex-1 whitespace-nowrap">{m("exportMore")}</span>
+        <Icon name="chevronRight" size={14} className="text-tertiary" />
+      </button>
+      {moreOpen && (
+        <div role="group" aria-label={m("exportMore")} className="ml-3 border-l border-border pl-1">
+          <RibbonMenuRow
+            icon={rowIcon("export")}
+            label={t("export.svg")}
+            onPick={() => openExport("svg")}
+          />
+        </div>
+      )}
+      <RibbonMenuRow icon={<PrintIcon />} label={m("print")} onPick={print} />
       <RibbonMenuSeparator />
       <RibbonMenuRow icon={rowIcon("share")} label={m("share")} disabled />
       <RibbonMenuRow icon={rowIcon("send")} label={m("publish")} disabled />

@@ -21,6 +21,9 @@ import {
   connectorInsert,
   copyStyle,
   docStats,
+  exportPdf,
+  exportSvg,
+  fileSave,
   fontFamilies,
   getAppInfo,
   getScene,
@@ -533,5 +536,107 @@ describe("ipc · 图片", () => {
       "/ipc/asset_get",
       "/ipc/image_pick_file",
     ]);
+  });
+});
+
+describe("ipc · 导出文件（原始字节）与另存为", () => {
+  beforeEach(() => {
+    isTauriMock.mockReturnValue(false);
+    invokeMock.mockReset();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** 替身 fetch：成功时响应体是原始字节；失败时是 JSON 错误体。 */
+  function stubByteFetch(ok: boolean, status: number, body: Uint8Array | Record<string, unknown>) {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok,
+      status,
+      json: async () => body,
+      // jsdom 的 TextEncoder 造的视图与测试文件的 Uint8Array 不同源，instanceof 不可靠
+      arrayBuffer: async () =>
+        ArrayBuffer.isView(body)
+          ? (body as Uint8Array).buffer
+          : new ArrayBuffer(0),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("联调桥：export_svg / export_pdf 的整个响应体就是文件字节，入参挂在 req 下", async () => {
+    const svg = new TextEncoder().encode(
+      '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>',
+    );
+    const pdf = Uint8Array.from([37, 80, 68, 70, 45, 49, 46, 55, 0, 255]);
+    let fetchMock = stubByteFetch(true, 200, svg);
+    const svgBytes = await exportSvg({ transparent: true, page: 2 });
+    expect(Array.from(svgBytes)).toEqual(Array.from(svg));
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/ipc/export_svg");
+    expect(sentBody(fetchMock)).toEqual({ req: { transparent: true, page: 2 } });
+
+    // 不带入参：当前页、不透明
+    fetchMock = stubByteFetch(true, 200, svg);
+    await exportSvg();
+    expect(sentBody(fetchMock)).toEqual({ req: { transparent: false } });
+
+    fetchMock = stubByteFetch(true, 200, pdf);
+    const pdfBytes = await exportPdf();
+    expect(Array.from(pdfBytes)).toEqual(Array.from(pdf));
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/ipc/export_pdf");
+    expect(sentBody(fetchMock)).toEqual({});
+  });
+
+  it("联调桥：导出出错仍是 JSON 的 { code, message }", async () => {
+    stubByteFetch(false, 400, { code: "not_found", message: "未找到: 尚未打开文档" });
+    const error = await exportPdf().catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(IpcError);
+    expect((error as IpcError).code).toBe("not_found");
+    expect((error as IpcError).message).toBe("未找到: 尚未打开文档");
+  });
+
+  it("桌面端：invoke 回的字节归一成 Uint8Array（ArrayBuffer / 字节数组 / 带偏移的视图）", async () => {
+    isTauriMock.mockReturnValue(true);
+    const bytes = [1, 2, 3, 4, 250];
+    invokeMock.mockResolvedValueOnce(new Uint8Array(bytes).buffer);
+    expect(Array.from(await exportPdf())).toEqual(bytes);
+    expect(invokeMock).toHaveBeenLastCalledWith("export_pdf", undefined);
+
+    invokeMock.mockResolvedValueOnce(bytes);
+    expect(Array.from(await exportSvg())).toEqual(bytes);
+    expect(invokeMock).toHaveBeenLastCalledWith("export_svg", {
+      req: { transparent: false },
+    });
+
+    // 视图可能从缓冲区中间开始：只取它覆盖的那一段
+    const padded = new Uint8Array(8);
+    padded.set(bytes, 2);
+    invokeMock.mockResolvedValueOnce(padded.subarray(2, 2 + bytes.length));
+    expect(Array.from(await exportPdf())).toEqual(bytes);
+
+    invokeMock.mockResolvedValueOnce("not bytes");
+    await expect(exportPdf()).rejects.toBeInstanceOf(IpcError);
+  });
+
+  it("file_save：入参挂在 req 下（字节是数字数组），返回 saved / path", async () => {
+    isTauriMock.mockReturnValue(true);
+    invokeMock.mockResolvedValue({ saved: true, path: "/tmp/导出.pdf" });
+    const result = await fileSave({
+      file_name: "导出.pdf",
+      extension: "pdf",
+      filter_name: "PDF 文件",
+      data: [1, 2, 3],
+      path: null,
+    });
+    expect(result).toEqual({ saved: true, path: "/tmp/导出.pdf" });
+    expect(invokeMock).toHaveBeenCalledWith("file_save", {
+      req: {
+        file_name: "导出.pdf",
+        extension: "pdf",
+        filter_name: "PDF 文件",
+        data: [1, 2, 3],
+        path: null,
+      },
+    });
   });
 });

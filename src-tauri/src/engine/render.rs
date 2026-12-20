@@ -1013,8 +1013,7 @@ fn item_transform(item: &RenderItem, with_flip: bool) -> String {
 }
 
 /// 把整页写成 SVG（与界面同一份渲染项：位置、旋转、镜像、阴影、页面背景都带上）。
-/// 导出命令在后续路线图接入；在那之前只有测试在用。
-#[cfg_attr(not(test), expect(dead_code, reason = "导出命令接入后由命令层调用"))]
+/// 「导出为 SVG」与模板缩略图走它；导出文件的外壳（XML 声明、透明背景）见 `engine::export`。
 pub fn page_to_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">\n",
@@ -1107,12 +1106,13 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
         }
         if let Some(path) = &item.path {
             out.push_str(&format!(
-                "<path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{}{} transform=\"{}\"/>\n",
+                "<path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{}{}{} transform=\"{}\"/>\n",
                 escape_xml(path),
                 escape_xml(&fill),
                 escape_xml(&item.stroke),
                 num(item.stroke_width),
                 paint,
+                round_joins(item.stroke_width),
                 dash_attr(item),
                 shape_transform,
             ));
@@ -1142,11 +1142,12 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
         }
         if let Some(details) = &item.detail_path {
             out.push_str(&format!(
-                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}{} transform=\"{}\"/>\n",
+                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}{}{} transform=\"{}\"/>\n",
                 escape_xml(details),
                 escape_xml(&item.stroke),
                 num(item.stroke_width),
                 paint,
+                round_joins(item.stroke_width),
                 dash_attr(item),
                 shape_transform,
             ));
@@ -1199,6 +1200,16 @@ fn dash_attr(item: &RenderItem) -> String {
         .as_deref()
         .map(|dash| format!(" stroke-dasharray=\"{dash}\""))
         .unwrap_or_default()
+}
+
+/// 描边的线帽与转角：圆角，与画布上渲染项的画法一致（SVG 的默认值是平头 / 尖角）。
+/// 线宽为 0 时描边本来就看不见，不写。
+fn round_joins(stroke_width: f64) -> &'static str {
+    if stroke_width > 0.0 {
+        " stroke-linejoin=\"round\" stroke-linecap=\"round\""
+    } else {
+        ""
+    }
 }
 
 fn text_svg(line: &TextLine) -> String {
@@ -2062,6 +2073,13 @@ mod tests {
         // 文字内容要做 XML 转义
         assert!(svg.contains(">流程&amp;图</text>"), "{svg}");
         assert!(svg.contains("font-family=\"Microsoft YaHei\""));
+        // 描边的线帽与转角是圆角：与画布上的画法一致（导出的图片就是照这份 SVG 栅格化的）
+        assert!(
+            svg.contains(
+                " stroke-width=\"1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" transform="
+            ),
+            "{svg}"
+        );
         assert!(svg.ends_with("</svg>"));
     }
 

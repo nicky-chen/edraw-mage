@@ -7,6 +7,7 @@ import type { HistorySummary } from "@/lib/types/bindings/HistorySummary";
 import { cn } from "@/lib/utils";
 
 import { CommandSearch } from "./commandSearch";
+import { ExportMenuButton } from "./ExportMenu";
 import { FileMenu } from "./FileMenu";
 import { HistoryList } from "./HistoryMenu";
 import { PlannedControl } from "./PlannedButton";
@@ -339,9 +340,8 @@ export function Ribbon({
         </div>
 
         <div className="ml-auto flex items-center gap-0.5 pr-2">
-          <PlannedControl>
-            <QatTextButton icon="export" label={t("qat.export")} disabled />
-          </PlannedControl>
+          {/* 导出：图片 / PDF / SVG / 打印的下拉 */}
+          <ExportMenuButton />
           <PlannedControl>
             <QatTextButton icon="share" label={t("qat.share")} disabled />
           </PlannedControl>

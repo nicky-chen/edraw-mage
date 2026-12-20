@@ -154,8 +154,8 @@ describe("功能区顶部 · 「文件」弹层", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
-  it("路线图项一律禁用并带统一提示，顺序照参考软件；「打开」已经接通、不在其中", async () => {
-    renderRibbon();
+  it("路线图项一律禁用并带统一提示，顺序照参考软件；导出与打印接得通", async () => {
+    const view = renderRibbon();
     fireEvent.click(screen.getByRole("button", { name: "文件" }));
     const menu = await screen.findByRole("menu", { name: "文件" });
     const items = within(menu)
@@ -176,21 +176,36 @@ describe("功能区顶部 · 「文件」弹层", () => {
       "关闭文档",
       "选项",
     ]);
-    for (const name of [
-      "导入",
-      "保存",
-      "另存为",
-      "导出为图片",
-      "导出为PDF",
-      "导出为更多格式",
-      "打印",
-      "分享",
-      "发布",
-    ]) {
+    // 「打开」已经接通（多文档的「打开」对话框），不在禁用清单里
+    for (const name of ["导入", "保存", "另存为", "分享", "发布"]) {
       const item = within(menu).getByRole("menuitem", { name });
       expect(item, name).toBeDisabled();
       expect(item.parentElement?.getAttribute("title"), name).toBe("即将推出");
     }
+    // 导出与打印：直接调动作（图片先出选项浮层，那一步在编辑器里）
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "导出为图片" }));
+    expect(view.actions.openExport).toHaveBeenCalledWith("image");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const again = await screen.findByRole("menu", { name: "文件" });
+    fireEvent.click(within(again).getByRole("menuitem", { name: "导出为PDF" }));
+    expect(view.actions.openExport).toHaveBeenCalledWith("pdf");
+
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const third = await screen.findByRole("menu", { name: "文件" });
+    fireEvent.click(within(third).getByRole("menuitem", { name: "打印" }));
+    expect(view.actions.print).toHaveBeenCalledTimes(1);
+
+    // 「导出为更多格式」展开子菜单，里面现阶段只有 SVG
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const fourth = await screen.findByRole("menu", { name: "文件" });
+    const more = within(fourth).getByRole("menuitem", { name: "导出为更多格式" });
+    expect(more).toHaveAttribute("aria-haspopup", "menu");
+    fireEvent.click(more);
+    const formats = await within(fourth).findByRole("group", { name: "导出为更多格式" });
+    fireEvent.click(within(formats).getByRole("menuitem", { name: "SVG" }));
+    expect(view.actions.openExport).toHaveBeenCalledWith("svg");
     expect(within(menu).getByRole("menuitem", { name: "打开" })).toBeEnabled();
   });
 
@@ -203,8 +218,7 @@ describe("功能区顶部 · 「文件」弹层", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "文件" }));
     const menu = await screen.findByRole("menu", { name: "文件" });
-    expect(within(menu).getByRole("menuitem", { name: "打开" })).toBeDisabled();
-  });
+    expect(within(menu).getByRole("menuitem", { name: "打开" })).toBeDisabled();  });
 
   it("没给打开设置的回调时「选项」是禁用的，不假装能点", async () => {
     const actions = makeActions();
@@ -227,13 +241,27 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
     expect(view.onOpenSettings).toHaveBeenCalledTimes(1);
   });
 
-  it("导出 / 分享 / 发送 / 外观与快捷栏的保存、更多保存选项：禁用并带统一提示", () => {
-    renderRibbon();
-    for (const name of ["导出", "分享", "发送", "外观", "保存", "更多保存选项"]) {
+  it("右上「导出」是下拉：图片 / PDF / SVG / 打印都接到动作；分享 / 发送 / 外观与快捷栏的保存、更多保存选项仍禁用", async () => {
+    const view = renderRibbon();
+    for (const name of ["分享", "发送", "外观", "保存", "更多保存选项"]) {
       const button = screen.getByRole("button", { name });
       expect(button, name).toBeDisabled();
       expect(button.parentElement?.getAttribute("title"), name).toBe("即将推出");
     }
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    const menu = await screen.findByRole("menu", { name: "导出" });
+    const items = within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+    expect(items).toEqual(["导出为图片", "导出为PDF", "SVG", "打印"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "导出为图片" }));
+    expect(view.actions.openExport).toHaveBeenCalledWith("image");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    const again = await screen.findByRole("menu", { name: "导出" });
+    fireEvent.click(within(again).getByRole("menuitem", { name: "SVG" }));
+    expect(view.actions.openExport).toHaveBeenCalledWith("svg");
   });
 
   it("撤销 / 重做与返回首页照常", () => {

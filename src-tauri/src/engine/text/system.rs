@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::TextMeasurer;
+use super::{FontMetrics, GlyphOutline, OutlineCmd, TextMeasurer};
+use crate::engine::geom::Point;
 use crate::engine::model::TextStyle;
 
 /// 请求的 family 不存在时的回退链（顺序即优先级）。
@@ -171,6 +172,39 @@ impl TextMeasurer for SystemFonts {
             width
         }
     }
+
+    fn font_metrics(&self, font: &TextStyle) -> Option<FontMetrics> {
+        let metrics = self.metrics_for(&font.font_family);
+        parse_face(&metrics).map(|face| font_metrics_of(&face))
+    }
+
+    fn glyph_outline(&self, font: &TextStyle, ch: char) -> Option<GlyphOutline> {
+        // 主字体有这个字就用它的；缺字（选了 Arial 却输入汉字）走与度量同一条回退链
+        for metrics in self.fonts_for(font) {
+            let Some(face) = parse_face(&metrics) else {
+                continue;
+            };
+            if let Some(glyph) = face.glyph_index(ch) {
+                return Some(outline_of(&face, glyph));
+            }
+        }
+        None
+    }
+}
+
+impl SystemFonts {
+    /// 请求的字体，后面跟着回退链里实际装了的字体（找不到的 family 是空数据，被滤掉）。
+    fn fonts_for(&self, font: &TextStyle) -> Vec<LoadedFont> {
+        std::iter::once(self.metrics_for(&font.font_family))
+            .chain(
+                FAMILY_FALLBACKS
+                    .iter()
+                    .map(|family| self.metrics_for(family))
+                    .filter(|font| !font.data.is_empty()),
+            )
+            .filter(|font| !font.data.is_empty())
+            .collect()
+    }
 }
 
 impl SystemFonts {
@@ -261,6 +295,67 @@ fn parse_face(metrics: &LoadedFont) -> Option<ttf_parser::Face<'_>> {
         return None;
     }
     ttf_parser::Face::parse(&metrics.data, metrics.collection_index).ok()
+}
+
+/// 字体的竖直度量（字体单位）：基线取 hhea / OS / 2 的上下延伸，下划线与删除线取字体声明的。
+fn font_metrics_of(face: &ttf_parser::Face<'_>) -> FontMetrics {
+    let line = |metrics: Option<ttf_parser::LineMetrics>| {
+        metrics.map(|line| (f64::from(line.position), f64::from(line.thickness)))
+    };
+    FontMetrics {
+        units_per_em: face.units_per_em().max(1) as f64,
+        ascender: f64::from(face.ascender()),
+        descender: f64::from(face.descender()),
+        underline: line(face.underline_metrics()),
+        strikeout: line(face.strikeout_metrics()),
+    }
+}
+
+/// 字形的轮廓与步进（字体单位）。空白这类没有轮廓的字给空路径，步进照给。
+fn outline_of(face: &ttf_parser::Face<'_>, glyph: ttf_parser::GlyphId) -> GlyphOutline {
+    let mut sink = OutlineSink { cmds: Vec::new() };
+    face.outline_glyph(glyph, &mut sink);
+    GlyphOutline {
+        cmds: sink.cmds,
+        advance: face.glyph_hor_advance(glyph).map(f64::from).unwrap_or(0.0),
+        units_per_em: face.units_per_em().max(1) as f64,
+    }
+}
+
+/// 把 ttf-parser 的轮廓回调记成指令列表。
+struct OutlineSink {
+    cmds: Vec<OutlineCmd>,
+}
+
+impl ttf_parser::OutlineBuilder for OutlineSink {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.cmds
+            .push(OutlineCmd::Move(Point::new(f64::from(x), f64::from(y))));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.cmds
+            .push(OutlineCmd::Line(Point::new(f64::from(x), f64::from(y))));
+    }
+
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.cmds.push(OutlineCmd::Quad(
+            Point::new(f64::from(x1), f64::from(y1)),
+            Point::new(f64::from(x), f64::from(y)),
+        ));
+    }
+
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        self.cmds.push(OutlineCmd::Cubic(
+            Point::new(f64::from(x1), f64::from(y1)),
+            Point::new(f64::from(x2), f64::from(y2)),
+            Point::new(f64::from(x), f64::from(y)),
+        ));
+    }
+
+    fn close(&mut self) {
+        self.cmds.push(OutlineCmd::Close);
+    }
 }
 
 /// 读取一个字体文件；解析不了（损坏、不是字体）的跳过。
@@ -446,5 +541,77 @@ mod tests {
         assert!(is_user_facing_family("PingFang SC"));
         // 系统私有的回退字形表不列给用户
         assert!(!is_user_facing_family(".cjk symbols fallback sc thin"));
+    }
+
+    #[test]
+    fn glyph_outlines_follow_the_same_fallback_chain_as_the_widths() {
+        if !macos() {
+            return;
+        }
+        let measurer = SystemFonts::new();
+        // 苹方自己的汉字：有轮廓（TrueType 字形由二次 / 三次曲线组成），步进 = 1 em
+        let outline = measurer
+            .glyph_outline(&font("PingFang SC", 10.0), '流')
+            .expect("苹方有「流」");
+        assert!(
+            outline
+                .cmds
+                .iter()
+                .any(|cmd| matches!(cmd, OutlineCmd::Quad(..) | OutlineCmd::Cubic(..))),
+            "字形里应有曲线：{:?}",
+            outline.cmds
+        );
+        assert!(matches!(outline.cmds.first(), Some(OutlineCmd::Move(_))));
+        assert!((outline.advance - outline.units_per_em).abs() < 1.0);
+        // 步进与度量同源：「流程」的总宽 = 各自的步进 × 字号 / units-per-em
+        let width = measurer.measure(&font("PingFang SC", 20.0), "流程");
+        let mut steps = 0.0;
+        for ch in "流程".chars() {
+            let glyph = measurer
+                .glyph_outline(&font("PingFang SC", 20.0), ch)
+                .expect("有字形");
+            steps += glyph.advance * 20.0 / glyph.units_per_em;
+        }
+        assert!((width - steps).abs() < 1e-9, "{width} ≠ {steps}");
+        // 空格没有轮廓，但照样占一个步进
+        let space = measurer
+            .glyph_outline(&font("PingFang SC", 10.0), ' ')
+            .expect("空格有字形");
+        assert!(space.cmds.is_empty());
+        assert!(space.advance > 0.0);
+        // Arial 没有汉字：轮廓取自回退链里的中文字体，不是 `None`
+        assert!(measurer
+            .glyph_outline(&font("Arial", 10.0), '流')
+            .is_some_and(|outline| !outline.cmds.is_empty()));
+        // 回退链里也没有的字符（未分配的码位）才是 `None`
+        assert!(measurer
+            .glyph_outline(&font("Arial", 10.0), '\u{0378}')
+            .is_none());
+    }
+
+    #[test]
+    fn font_metrics_carry_the_baseline_and_text_decoration_lines() {
+        if !macos() {
+            return;
+        }
+        let measurer = SystemFonts::new();
+        let metrics = measurer
+            .font_metrics(&font("PingFang SC", 10.0))
+            .expect("系统字体的度量");
+        assert!(metrics.units_per_em > 0.0);
+        assert!(metrics.ascender > 0.0 && metrics.descender < 0.0);
+        // 上下延伸加起来不小于一个 em：基线位置的换算靠它
+        assert!(metrics.ascender - metrics.descender >= metrics.units_per_em);
+        // 字体给了这两条线的度量时，位置的方向要对（y 向上：下划线在基线下、删除线在基线上）
+        if let Some((position, _)) = metrics.underline {
+            assert!(position < 0.0, "{metrics:?}");
+        }
+        if let Some((position, _)) = metrics.strikeout {
+            assert!(position > 0.0, "{metrics:?}");
+        }
+        // 估算度量（一个字体都找不到）没有竖直度量，也出不了字形：导出方按估宽跳过
+        let none = SystemFonts::with_dirs(vec![PathBuf::from("/nonexistent-font-dir")]);
+        assert_eq!(none.font_metrics(&font("Anything", 10.0)), None);
+        assert_eq!(none.glyph_outline(&font("Anything", 10.0), '流'), None);
     }
 }

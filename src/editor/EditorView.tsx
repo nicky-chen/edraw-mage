@@ -2,8 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDialog";
+import { ExportImageDialog } from "@/ribbon/ExportMenu";
 import { Ribbon } from "@/ribbon/Ribbon";
 import { docStats, textFind, textReplace } from "@/lib/ipc";
+import {
+  exportErrorMessage,
+  exportImages,
+  exportPdfFile,
+  exportSvgFile,
+  type ExportContext,
+  type ImageExportOptions,
+} from "@/lib/export";
 import { LibraryDialog } from "@/library/LibraryDialog";
 import { LibraryPane } from "@/library/LibraryPane";
 import { SaveSymbolDialog } from "@/library/SaveSymbolDialog";
@@ -81,6 +90,7 @@ import {
   type DocView,
 } from "./layout";
 import { AVAILABLE_RAILS, LeftRail, type RailItemId } from "./LeftRail";
+import { PrintSheet } from "./PrintSheet";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
 import { isMacPlatform, matchesShortcut as matchesEditorShortcut } from "./shortcuts";
@@ -403,6 +413,10 @@ export function EditorView({
   const [findOpen, setFindOpen] = useState(false);
   /** 图层对话框为哪份文档开着（null 是关着）：它跟的是这份文档，换了文档自己就收起来。 */
   const [layersDoc, setLayersDoc] = useState<string | null>(null);
+  /** 「导出为图片」的选项浮层是否打开。 */
+  const [exportImageOpen, setExportImageOpen] = useState(false);
+  /** 打印视图是否挂着（`PrintSheet` 自己取页面、开打印对话框、完了收掉）。 */
+  const [printing, setPrinting] = useState(false);
 
   const scene = session.scene;
   const docId = scene?.doc.id;
@@ -998,6 +1012,15 @@ export function EditorView({
   );
 
   // 功能区与面板能做的动作：它们只认 lib 里的契约，不反向依赖编辑器
+  /** 导出用的文档信息与文案（文件名、「另存为」里的文件类型名按当前语言给）。 */
+  const exportContext = (): ExportContext => ({
+    title: scene?.doc.title ?? "",
+    pageCount: scene?.doc.page_count ?? 1,
+    labels: {
+      untitled: t("doc.untitled"),
+      filterName: (extension) => t(`export.filter.${extension}`),
+    },
+  });
   const actions: EditorActions = {
     scene,
     tool,
@@ -1169,6 +1192,22 @@ export function EditorView({
     setFreehandConnector: setFreehandConnectorState,
     // 连接点工具的修改（画布的加 / 删 / 拖与样式面板的「重置连接点」都走它）
     editPorts: (action) => void session.editPorts(action, zoom),
+    // 导出与打印：选项浮层挂在这里，流程在 lib/export（桌面另存为 / 浏览器下载的分流也在那）
+    openExport: (kind) => {
+      if (kind === "image") {
+        setExportImageOpen(true);
+        return;
+      }
+      const flow = kind === "pdf" ? exportPdfFile : exportSvgFile;
+      flow(exportContext())
+        .then(() => undefined)
+        .catch((error: unknown) => setActionError(exportErrorMessage(error, (key) => t(key))));
+    },
+    exportImage: (
+      options: ImageExportOptions,
+      onProgress?: (done: number, total: number) => void,
+    ) => exportImages(options, exportContext(), onProgress),
+    print: () => setPrinting(true),
   };
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
@@ -1348,6 +1387,19 @@ export function EditorView({
           />
         )}
         {slideshow && <Slideshow pages={slideshow.pages} onClose={() => setSlideshow(null)} />}
+        {exportImageOpen && (
+          <ExportImageDialog
+            pageCount={scene?.doc.page_count ?? 1}
+            onExport={(options, onProgress) => actions.exportImage(options, onProgress)}
+            onClose={() => setExportImageOpen(false)}
+          />
+        )}
+        {printing && (
+          <PrintSheet
+            onClose={() => setPrinting(false)}
+            onError={(message) => setActionError(message)}
+          />
+        )}
         {session.error && <ErrorBanner message={session.error} onClose={session.clearError} />}
         {!session.error && actionError && (
           <ErrorBanner message={actionError} onClose={() => setActionError(null)} />

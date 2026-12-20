@@ -90,6 +90,9 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::layers::layer_reorder,
         commands::layers::layer_remove,
         commands::ports::ports_edit,
+        commands::export::export_svg,
+        commands::export::export_pdf,
+        commands::export::file_save,
     ])
 }
 
@@ -275,7 +278,7 @@ mod tests {
     use serde_json::{json, Value};
     use store::SharedState;
     use tauri::{
-        ipc::{CallbackFn, InvokeBody},
+        ipc::{CallbackFn, InvokeBody, InvokeResponseBody},
         test::{self, MockRuntime},
         webview::InvokeRequest,
         WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -321,6 +324,9 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let (_app, webview) = app_with_webview();
         // 每个命令用各自的入参（形状见 engine::dto 的 TS 契约）
+        // `file_save` 的落点：临时目录里的一个文件（给了 `path` 就不开对话框）
+        let export_target =
+            std::env::temp_dir().join(format!("edraw-file-save-{}", uuid::Uuid::new_v4()));
         let bodies: &[(&str, Value)] = &[
             ("app_info", json!({})),
             (
@@ -519,6 +525,19 @@ mod tests {
                 "ports_edit",
                 json!({ "req": { "action": { "kind": "reset", "id": "" }, "zoom": 1.0 } }),
             ),
+            // 导出：返回原始字节（不走 JSON）；`file_save` 给了 `path` 就不开对话框，直接写临时文件
+            ("export_svg", json!({ "req": {} })),
+            ("export_pdf", json!({})),
+            (
+                "file_save",
+                json!({ "req": {
+                    "file_name": "桌面导出",
+                    "extension": "txt",
+                    "filter_name": "文本文件",
+                    "data": "桌面导出".as_bytes(),
+                    "path": export_target.display().to_string()
+                } }),
+            ),
         ];
         // 第一份文档（「桌面文档」）与多文档那一步新建的第二份，`doc_open` / `doc_close` 要按 id 点名
         let mut first_doc_id = String::new();
@@ -648,6 +667,35 @@ mod tests {
             }
             let res = test::get_ipc_response(&webview, request(name, body));
             assert!(res.is_ok(), "命令 {name} 未注册或调用失败: {res:?}");
+            // 导出命令回的是原始字节（不走 JSON）：SVG 文件、PDF 文件
+            match *name {
+                "export_svg" | "export_pdf" => {
+                    let InvokeResponseBody::Raw(bytes) = res.expect("上面已断言成功") else {
+                        panic!("{name} 应返回原始字节");
+                    };
+                    if *name == "export_svg" {
+                        assert!(bytes.starts_with(b"<?xml version="), "{:?}", &bytes[..40]);
+                        assert!(bytes.ends_with(b"</svg>"));
+                    } else {
+                        assert!(bytes.starts_with(b"%PDF-"));
+                    }
+                }
+                "file_save" => {
+                    let InvokeResponseBody::Json(json) = res.expect("上面已断言成功") else {
+                        panic!("file_save 返回 JSON");
+                    };
+                    let saved: Value = serde_json::from_str(&json).expect("解析");
+                    assert_eq!(saved["saved"], true);
+                    assert_eq!(saved["path"], format!("{}.txt", export_target.display()));
+                    let written = format!("{}.txt", export_target.display());
+                    assert_eq!(
+                        std::fs::read(&written).expect("写盘了"),
+                        "桌面导出".as_bytes()
+                    );
+                    std::fs::remove_file(&written).ok();
+                }
+                _ => {}
+            }
             if *name == "doc_new" {
                 // 新建文档的标题透传；趁后面的命令还没改现场时验
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
@@ -675,6 +723,7 @@ mod tests {
         }
         let _ = std::fs::remove_file(&image_path);
         // 最后一条命令从内置模板新建：场景已经换成模板的内容（标题取模板名、A4 纵向、页面有东西）
+        // 最后一条改现场的命令从内置模板新建：导出命令只读，场景还是模板的内容（标题取模板名、A4 纵向、页面有东西）
         let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
         assert_eq!(scene["doc"]["title"], "订单处理流程");
         assert_eq!(scene["page"]["width"], 595.0);
