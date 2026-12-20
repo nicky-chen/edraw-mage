@@ -154,8 +154,8 @@ describe("符号库面板 ·「我的库」", () => {
       saveSelectionAsSymbol,
     });
     expect(screen.getByRole("button", { name: "存为符号" })).toBeDisabled();
-    // 还没存过符号：「我的库」给一句不承诺拖拽的引导，引导里带「导入符号」的入口
-    expect(screen.getByText("选中画布上的图形后点「存为符号」，或者")).toBeInTheDocument();
+    // 还没存过符号：「我的库」提示从画布拖入，引导里带「导入符号」的入口
+    expect(screen.getByText("拖拽图形到此处或者")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "AI 生成符号" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "导入符号" })).toBeEnabled();
     unmount();

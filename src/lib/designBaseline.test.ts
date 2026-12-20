@@ -276,6 +276,9 @@ describe("设计基线 · 左栏禁用态与库目录对话框", () => {
     expect(designDoc).toContain("八个内容分栏");
     expect(rail.match(/icon: "rail/g)).toHaveLength(8);
     expect(rail).toContain("overflow-y-auto");
+    expect(rail).toContain('name={icon} size={20}');
+    const drawings = read("src/components/icons/customIcons.tsx");
+    expect(drawings.match(/^  rail\w+: /gm)).toHaveLength(8);
     expect(rail).not.toContain("available: false");
   });
 

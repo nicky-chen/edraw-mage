@@ -93,9 +93,8 @@ export function DropdownMenu({
         }}
         className="flex items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:bg-secondary"
       >
-        <Icon name={icon} size={14} />
+        <Icon name={icon} size={16} className="text-current" />
         {label}
-        <Icon name="caretDown" size={10} className="text-tertiary" />
       </button>
       {anchor && (
         <MenuPopup

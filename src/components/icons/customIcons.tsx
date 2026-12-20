@@ -110,7 +110,39 @@ export const customIcons = {
       <path d="M3 15.5H21V21H3z" />
     </g>
   ),
-  railText: () => <path d="M3.5 3.5h17v17h-17zM8 9V8h8v1M12 8v8M10 16h4" stroke="currentColor" />,
+  railTemplate: () => (
+    <path stroke="currentColor" strokeWidth="2.3" d="M3.5 3.5h17v17h-17zM13 4 7 20m4-10h9" />
+  ),
+  railSymbols: () => (
+    <g stroke="currentColor" strokeWidth="2.2">
+      <path d="M8 9a6.5 6.5 0 1 1 7 7" />
+      <rect x="3" y="9" width="12" height="12" rx="2" />
+    </g>
+  ),
+  railText: () => <path d="M3.5 3.5h17v17h-17zM8 10V8h8v2M12 8v8M10 16h4" stroke="currentColor" strokeWidth="2.3" />,
+  railImage: () => (
+    <g stroke="currentColor" strokeWidth="2.2">
+      <rect x="3" y="3.5" width="18" height="17" rx="2" />
+      <path d="M3 10q7-1 13 10m-3-4q3-4 8-4" />
+      <circle cx="15.5" cy="8.5" r="1.6" fill="currentColor" stroke="none" />
+    </g>
+  ),
+  railIcon: () => (
+    <g stroke="currentColor" strokeWidth="2.2">
+      <rect x="3" y="3.5" width="18" height="17" rx="2" />
+      <path d="m12 7 5 3.5-2 6H9l-2-6z" />
+    </g>
+  ),
+  railSticker: () => (
+    <g stroke="currentColor" strokeWidth="2.2">
+      <path d="M12 21a9 9 0 1 1 9-9l-9 9Zm0 0a7 7 0 0 1 9-9M8 14l1.2 1" />
+      <path d="M8.5 9.5h.1M14 9.5h.1" strokeWidth="3" />
+    </g>
+  ),
+  railChart: () => <path stroke="currentColor" strokeWidth="2.3" d="M3 3v18h18M7 13l4-5 4 4 6-6" />,
+  railComponent: () => (
+    <path stroke="currentColor" strokeWidth="2.1" d="M3 7h5a3.5 3.5 0 1 1 6 0h3v4a3.5 3.5 0 1 1 0 6v4H3v-4a3 3 0 1 0 0-6z" />
+  ),
   /** 空心指针，尖端与热点对齐。 */
   select: () => <path d="M3 3l18 6-8.6 3.4L9 21z" className={INK} />,
   /** 形状工具：方形与圆形交叠。 */

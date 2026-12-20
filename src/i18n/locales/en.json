@@ -654,7 +654,7 @@
     "expandAll": "Expand all",
     "manage": "Manage",
     "myLib": "My libraries",
-    "emptyHint": "Select a shape on the canvas and click “Save as symbol”, or",
+    "emptyHint": "Drag a shape here or",
     "importSymbol": "Import symbols",
     "noResults": "No matching libraries",
     "more": "More symbols",

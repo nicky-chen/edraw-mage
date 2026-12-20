@@ -410,7 +410,7 @@ export function useEditorSession() {
       gestureEpoch.current += 1;
       appliedPoint.current = null;
       queued.current = null;
-      await apply(() => cancelGesture(zoom));
+      return apply(() => cancelGesture(zoom));
     },
     [apply],
   );

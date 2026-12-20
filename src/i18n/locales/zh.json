@@ -654,7 +654,7 @@
     "expandAll": "展开全部",
     "manage": "管理",
     "myLib": "我的库",
-    "emptyHint": "选中画布上的图形后点「存为符号」，或者",
+    "emptyHint": "拖拽图形到此处或者",
     "importSymbol": "导入符号",
     "importDone": "已导入「{{name}}」：{{count}} 个符号",
     "importFailed": "符号包导入失败：{{reason}}",

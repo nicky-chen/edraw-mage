@@ -350,6 +350,56 @@ try {
             await figures.first().waitFor();
             const item = (await call("scene_get", { zoom: 1 })).items[0];
             assert.equal(item.shape, kind);
+            if (kind === "rectangle") {
+              const target = p.locator("[data-symbol-target]");
+              const box = await target.boundingBox();
+              const dialog = p.getByRole("dialog", { name: "存为符号" });
+              const before = await call("scene_get", { zoom: 1 });
+              for (const save of [false, true]) {
+                await p.mouse.move(640, 402);
+                await p.mouse.down();
+                await p.mouse.move(box.x + 44, box.y + 54, { steps: 12 });
+                await p.locator('[data-receiving="true"]').waitFor();
+                await snap("save-drop");
+                await p.mouse.up();
+                await dialog.waitFor();
+                const after = await call("scene_get", { zoom: 1 });
+                assert.deepEqual(after.items, before.items);
+                assert.deepEqual(after.history, before.history);
+                assert.deepEqual(after.selection, before.selection);
+                if (save) {
+                  await dialog.getByRole("textbox").fill("拖入方框");
+                  await dialog.getByRole("button", { name: "确定" }).click();
+                  await button("拖入方框").waitFor();
+                } else {
+                  await dialog.getByRole("button", { name: "取消" }).click();
+                }
+                await dialog.waitFor({ state: "detached" });
+                assert.equal(await target.getAttribute("data-receiving"), null);
+              }
+              // 暂缓返回开拖结果，确保松手比响应先到，且库中已有一项。
+              let resume;
+              const barrier = new Promise(resolve => { resume = resolve; });
+              await p.route("**/gesture_begin", async route => {
+                const response = await route.fetch();
+                await barrier;
+                await route.fulfill({ response });
+              }, { times: 1 });
+              const started = p.waitForRequest(r => r.url().endsWith("/gesture_begin"));
+              await p.mouse.move(640, 402);
+              await p.mouse.down();
+              await p.mouse.move(587, 401);
+              await started;
+              await p.mouse.move(box.x + 44, box.y + 18);
+              await p.mouse.up();
+              resume();
+              await dialog.waitFor();
+              await dialog.getByRole("button", { name: "取消" }).click();
+              const restored = await call("scene_get", { zoom: 1 });
+              assert.deepEqual(restored.items, before.items);
+              assert.deepEqual(restored.history, before.history);
+              console.log("从画布拖入我的库，原位置、选择、历史保留及取消、保存、提前松手通过");
+            }
             if (kind === "spiral") {
               await button("保存符号").click();
               const dialog = p.getByRole("dialog", { name: "存为符号" });

@@ -70,7 +70,7 @@ export function LeftRail({
                   selected ? "bg-accent" : "group-hover:bg-secondary",
                 )}
               >
-                <Icon name={icon} size={19} strokeWidth={2.2} className="text-current" />
+                <Icon name={icon} size={20} className="text-current" />
               </span>
               <span>{label}</span>
             </button>
@@ -84,7 +84,7 @@ export function LeftRail({
         onClick={onOpenSettings}
         className="mb-2 mt-auto flex shrink-0 h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-secondary"
       >
-        <Icon name="settings" size={16} />
+        <Icon name="settings" size={20} strokeWidth={2.4} className="text-current" />
       </button>
     </nav>
   );

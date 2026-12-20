@@ -1,3 +1,4 @@
+import { canSaveSymbol } from "@/lib/selectionCaps";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 import {materialDrop} from "@/library/materialDrag";
 import { AiContext } from "@/components/LocalAi";
@@ -1396,7 +1397,7 @@ function textBoxPlacement(item: RenderItem, zoom: number, origin: ViewportPoint)
 
 type Drag =
   | { kind: "idle" }
-  | { kind: "gesture" }
+  | { kind: "gesture"; moving: boolean; originPan: Point }
   /** 平移视口（空格 / 中键拖拽）：不发手势，只改前端的平移偏移。 */
   | { kind: "pan" }
   /** 绘图 / 文本工具按下了：拖出橡皮筋预览（纯视图，不等引擎往返），松手才落图形 / 文本框。
@@ -1472,13 +1473,14 @@ function DrawPreview({ band, zoom }: { band: RubberBand; zoom: number }) {
 }
 
 /** 指针位置（屏幕坐标 + 修饰键）：等引擎往返的异步流程里不再碰 React 事件，先抄下来。 */
-type PointerSample = { clientX: number; clientY: number; shift: boolean; alt: boolean };
+type PointerSample = { clientX: number; clientY: number; shift: boolean; alt: boolean; canceled?: boolean };
 
 const sampleOf = (event: ReactPointerEvent<HTMLDivElement>): PointerSample => ({
   clientX: event.clientX,
   clientY: event.clientY,
   shift: event.shiftKey,
   alt: event.altKey,
+  canceled: event.type === "pointercancel",
 });
 
 /** 加选键：按住它点选是往选择集里加 / 从里面减，而不是换成点中的那个。 */
@@ -1695,6 +1697,16 @@ export function CanvasStage({
   /** 拖动即时预览：引擎的场景要等一次往返，先给被拖的元素组打 translate，场景回来后再校正。
    *  只做位移，几何仍全在 Rust。只有不受约束的帧敢抢先（见 `paintPreview`）。 */
   const previewIds = useRef<string[]>([]);
+  // 视口捕获指针后 event.target 一直是视口，实际落点要重新命中 DOM。
+  const libraryTarget = useRef<HTMLElement | null>(null);
+  const markLibrary = useCallback((target: HTMLElement | null) => {
+    if (libraryTarget.current === target) return;
+    libraryTarget.current?.removeAttribute("data-receiving");
+    if (target) target.dataset.receiving = "true";
+    libraryTarget.current = target;
+  }, []);
+  const libraryAt = ({ clientX, clientY }: PointerSample) =>
+    document.elementFromPoint?.(clientX, clientY)?.closest<HTMLElement>("[data-symbol-target]") ?? null;
   const pointerDoc = useRef<{ x: number; y: number } | null>(null);
   /** 最近一次指针采样能不能打预览（它的修饰键 + 吸附开关）。 */
   const previewable = useRef(false);
@@ -1716,15 +1728,16 @@ export function CanvasStage({
   });
 
   // 会话里身份稳定的两个函数（预览与收尾的回调靠它们保持引用稳定）
-  const { done: gestureDone, appliedGesturePoint } = session;
+  const { done: gestureDone, appliedGesturePoint, cancel: cancelMovement } = session;
 
   const clearPreview = useCallback(() => {
+    markLibrary(null);
     previewIds.current = [];
     pointerDoc.current = null;
     previewable.current = false;
     for (const node of svgRef.current?.querySelectorAll<SVGGElement>("g[data-element-id]") ?? [])
       node.style.removeProperty("transform");
-  }, []);
+  }, [markLibrary]);
 
   /** 重画拖动预览：采样与最近应用的帧都不受约束，才按「指针领先已应用位置多少」给元素组位移，
    *  否则归零、只跟引擎帧——锁轴 / 吸附之后的落点本地推不出来，抢先画只会把元素带到引擎不会给的位置。 */
@@ -1849,7 +1862,17 @@ export function CanvasStage({
       pressInSelection.current = null;
       setRubber(null);
       stopAutoPan();
+      if (current.kind === "starting" && appliedGesturePoint()) {
+        void cancelMovement(zoom);
+        return;
+      }
       if (current.kind !== "gesture") return;
+      if (libraryTarget.current) {
+        onPanChange(current.originPan);
+        markLibrary(null);
+        void cancelMovement(zoom);
+        return;
+      }
       const last = lastPointer.current;
       void finish({ x: last.x, y: last.y }, last.mods);
     };
@@ -1863,7 +1886,7 @@ export function CanvasStage({
       document.removeEventListener("visibilitychange", hidden);
       stopAutoPan();
     };
-  }, [finish, stopAutoPan]);
+  }, [finish, stopAutoPan, cancelMovement, markLibrary, zoom, onPanChange, appliedGesturePoint]);
 
   /** 画到一半作废：橡皮筋收掉，松手时不再落图形 / 文本框。 */
   const cancelDrawing = useCallback(() => {
@@ -2111,10 +2134,23 @@ export function CanvasStage({
   useNativeImageDrop(onNativeImageDrop);
 
   // 指针事件挂在视口容器上而不是页面 SVG 上：页面外的灰色工作区同样能清空选择、拉出框选
+  /** 拖入库时先还原文档，再用原选择集保存轮廓。 */
+  const dropInLibrary = async (originPan: Point, seq: number, canceled = false) => {
+    markLibrary(null);
+    stopAutoPan();
+    pressInSelection.current = null;
+    onPanChange(originPan);
+    const restored = await session.cancel(zoom);
+    if (!canceled && seq === pressSeq.current && canSaveSymbol(restored)) actions.saveSelectionAsSymbol();
+  };
+
   /** 待拖的按下真的拖起来了：开手势。开手势也要等引擎往返，点得快时松开会先到——
    *  那就一开完立刻按松开点收掉，不让手势悬在引擎里（悬着的手势会被之后迟到的收尾拿旧快照
    *  盖掉其间的修改）。 */
   const startGesture = async (pending: PendingDrag, current: PointerSample) => {
+    const seq = pressSeq.current;
+    const moving = pending.gesture.kind === "move";
+    const originPan = panRef.current;
     drag.current = { kind: "starting" };
     // 拖出副本：按下时按着 Ctrl / Cmd 在元素上。拖的是引擎新复制的元素，原元素不动——
     // 开拖的场景回来前谁也不打位移，回来后预览跟着被选中的副本走
@@ -2128,9 +2164,24 @@ export function CanvasStage({
       zoom,
       copy,
     );
+    if (pressSeq.current !== seq) return;
+    if (!begun || !session.inGesture()) {
+      drag.current = { kind: "idle" };
+      takeEarlyRelease();
+      clearPreview();
+      return;
+    }
     if (copy) previewIds.current = begun?.selection?.ids ?? [];
     const released = takeEarlyRelease();
-    drag.current = { kind: released ? "idle" : "gesture" };
+    drag.current = released ? { kind: "idle" } : { kind: "gesture", moving, originPan };
+    if (moving) {
+      const target = libraryAt(released ?? current);
+      if (target) {
+        if (released) await dropInLibrary(originPan, seq, released.canceled);
+        else if (canSaveSymbol(begun)) markLibrary(target);
+        return;
+      }
+    }
     const sample = released ?? current;
     const mods = modsOf(sample);
     const point = toDoc(sample);
@@ -2506,6 +2557,11 @@ export function CanvasStage({
       return;
     }
     if (current.kind !== "gesture") return;
+    if (current.moving && libraryAt(sampleOf(event))) {
+      void dropInLibrary(current.originPan, pressSeq.current, event.type === "pointercancel");
+      return;
+    }
+    markLibrary(null);
     pressInSelection.current = null;
     const point = toDoc(event);
     const mods = modsOf(sampleOf(event));
@@ -2639,8 +2695,16 @@ export function CanvasStage({
       onPointerUp(event);
       return;
     }
-    const point = toDoc(event);
     const sample = sampleOf(event);
+    if (drag.current.moving) {
+      const target = libraryAt(sample);
+      markLibrary(target && canSaveSymbol(scene) ? target : null);
+      if (target) {
+        stopAutoPan();
+        return;
+      }
+    }
+    const point = toDoc(event);
     const mods = modsOf(sample);
     lastPointer.current = { x: point.x, y: point.y, mods };
     pointerDoc.current = point;

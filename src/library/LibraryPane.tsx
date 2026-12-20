@@ -31,6 +31,7 @@ function Section({
   open,
   onToggle,
   actions,
+  symbolTarget,
   children,
 }: {
   title: string;
@@ -40,10 +41,14 @@ function Section({
   onToggle: () => void;
   /** 标题行右侧的附加控件（「我的库」的「存为符号」）。 */
   actions?: ReactNode;
+  symbolTarget?: boolean;
   children: ReactNode;
 }) {
   return (
-    <section>
+    <section
+      data-symbol-target={symbolTarget || undefined}
+      className="rounded-md data-[receiving=true]:bg-accent data-[receiving=true]:ring-1 data-[receiving=true]:ring-inset data-[receiving=true]:ring-primary"
+    >
       <div className="flex h-8 items-center">
         <button
           type="button"
@@ -51,7 +56,7 @@ function Section({
           onClick={onToggle}
           className="flex h-6 min-w-0 flex-1 items-center gap-1 rounded-sm px-1 text-xs font-medium text-foreground hover:bg-secondary"
         >
-          <Icon name={open ? "caretUp" : "caretDown"} size={10} className="text-tertiary" />
+          <Icon name="menuTriangle" size={10} className={open ? "text-tertiary" : "-rotate-90 text-tertiary"} />
           <span className="truncate">{title}</span>
           <span className="sr-only">{count}</span>
         </button>
@@ -208,7 +213,7 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
     >
       <div className="px-4">
         <label className="mt-4 flex h-8 items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary focus-within:border-primary">
-          <Icon name="search" size={14} />
+          <Icon name="search" size={16} className="text-tertiary" />
           <input
             type="search"
             value={query}
@@ -269,14 +274,15 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
             onClick={() => setCollapsed(allOpen ? shown : [])}
             className="flex items-center gap-1 rounded-sm px-1 text-xs text-foreground hover:bg-secondary"
           >
-            <Icon name={allOpen ? "caretUp" : "caretDown"} size={10} className="text-tertiary" />
+            <Icon name={allOpen ? "chevronsUp" : "chevronsDown"} size={14} className="text-current" />
             {allOpen ? t("library.collapseAll") : t("library.expandAll")}
           </button>
-          <DropdownMenu label={t("library.manage")} icon="manage" items={manageItems} />
+          <DropdownMenu label={t("library.manage")} icon="settings" items={manageItems} />
         </div>
 
         {showMine && (
           <Section
+            symbolTarget
             title={t("library.myLib")}
             count={mine?.symbols.length ?? 0}
             open={!collapsed.includes(MY_LIBRARY_CATEGORY)}

@@ -4449,7 +4449,7 @@ describe("左栏与符号库", () => {
     const section = within(pane()).getByText("我的库").closest("section") as HTMLElement;
     // 计数在分区头右侧；空态的引导不见了
     expect(section.querySelector("button[aria-expanded]")).toHaveTextContent(/我的库\s*1/);
-    expect(within(section).queryByText(/选中画布上的图形后点/)).not.toBeInTheDocument();
+    expect(within(section).queryByText(/拖拽图形到此处/)).not.toBeInTheDocument();
     fireEvent.click(within(section).getByRole("button", { name: "我的方框" }));
     expect(mocks.insertShape).toHaveBeenLastCalledWith({
       shape: "rectangle",
@@ -4470,11 +4470,11 @@ describe("左栏与符号库", () => {
     expect(rows[0]).toBeChecked();
   });
 
-  it("「我的库」空态不承诺拖拽；「存为符号」只在恰好选中一个图形时可用，点了打开命名对话框", async () => {
+  it("「我的库」空态提示拖拽；「存为符号」只在恰好选中一个图形时可用，点了打开命名对话框", async () => {
     const nothing = await openEditor();
     const section = within(pane()).getByText("我的库").closest("section") as HTMLElement;
-    expect(within(section).getByText(/选中画布上的图形后点「存为符号」/)).toBeInTheDocument();
-    expect(within(pane()).queryByText(/拖拽图形到此处/)).not.toBeInTheDocument();
+    expect(within(section).getByText(/拖拽图形到此处/)).toBeInTheDocument();
+    expect(section).toHaveAttribute("data-symbol-target", "true");
     const save = within(section).getByRole("button", { name: "存为符号" });
     expect(save).toBeDisabled();
     expect(save).toHaveAttribute("title", "选中画布上的一个图形后可以存为符号");
