@@ -76,6 +76,8 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::text_find::text_find,
         commands::text_find::text_replace,
         commands::text_find::doc_stats,
+        commands::history::undo_to,
+        commands::history::redo_to,
     ])
 }
 
@@ -459,6 +461,9 @@ mod tests {
                 "doc_new_from_template",
                 json!({ "req": { "template": "order", "zoom": 1.0 } }),
             ),
+            // 历史下拉的多步跳转：从模板新建的文档还没有历史，跳转无事发生（只验证命令可达）
+            ("undo_to", json!({ "req": { "steps": 1, "zoom": 1.0 } })),
+            ("redo_to", json!({ "req": { "steps": 1, "zoom": 1.0 } })),
         ];
         // 第一份文档（「桌面文档」）与多文档那一步新建的第二份，`doc_open` / `doc_close` 要按 id 点名
         let mut first_doc_id = String::new();

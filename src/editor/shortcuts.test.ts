@@ -28,7 +28,7 @@ describe("shortcuts · 提示文案", () => {
     expect(shortcutLabel("redo", "Ctrl")).toBe("Ctrl+Shift+Z");
     expect(shortcutLabel("delete", "Ctrl")).toBe("Backspace");
     expect(shortcutLabel("present", "Ctrl")).toBe("Shift+F5");
-    expect(shortcutLabel("focusMode", "Ctrl")).toBe("Ctrl+F");
+    expect(shortcutLabel("focusMode", "Ctrl")).toBe("Ctrl+Shift+F");
     expect(shortcutLabel("editText", "Ctrl")).toBe("Enter");
   });
 });
@@ -52,13 +52,16 @@ describe("shortcuts · 按键匹配", () => {
     expect(matchesShortcut(key("F2"), "editTextAlt", true)).toBe(true);
   });
 
-  it("专注模式 ⌃⌘F：Mac 上 Ctrl 与 ⌘ 一起按才算；其他平台 Ctrl+F", () => {
+  it("专注模式 ⌃⌘F：Mac 上 Ctrl 与 ⌘ 一起按才算；其他平台 Ctrl+Shift+F（Ctrl+F 留给查找）", () => {
     expect(matchesShortcut(key("f", { ctrlKey: true, metaKey: true }), "focusMode", true)).toBe(
       true,
     );
     expect(matchesShortcut(key("f", { metaKey: true }), "focusMode", true)).toBe(false);
     expect(matchesShortcut(key("f", { ctrlKey: true }), "focusMode", true)).toBe(false);
-    expect(matchesShortcut(key("f", { ctrlKey: true }), "focusMode", false)).toBe(true);
+    expect(matchesShortcut(key("f", { ctrlKey: true, shiftKey: true }), "focusMode", false)).toBe(
+      true,
+    );
+    expect(matchesShortcut(key("f", { ctrlKey: true }), "focusMode", false)).toBe(false);
     expect(matchesShortcut(key("f", { shiftKey: true }), "present", true)).toBe(false);
     expect(matchesShortcut(key("F5", { shiftKey: true }), "present", true)).toBe(true);
   });

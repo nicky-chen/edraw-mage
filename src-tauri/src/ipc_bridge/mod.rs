@@ -264,6 +264,12 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 commands::templates::handle_doc_new_from_template,
             )
         }),
+        ("undo_to", |state, body| {
+            bridge(state, body, "req", commands::history::handle_undo_to)
+        }),
+        ("redo_to", |state, body| {
+            bridge(state, body, "req", commands::history::handle_redo_to)
+        }),
     ]
 }
 

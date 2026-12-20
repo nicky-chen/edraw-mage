@@ -583,6 +583,12 @@ function ViewTab() {
             checked={view.guides}
             onToggle={() => setView({ guides: !view.guides })}
           />
+          {/* 参考线只管画不画对齐线，粘附管吸不吸附：各管各的 */}
+          <CheckItem
+            label={b("snap")}
+            checked={view.snap}
+            onToggle={() => setView({ snap: !view.snap })}
+          />
           <CheckItem
             label={b("margins")}
             checked={view.margins}

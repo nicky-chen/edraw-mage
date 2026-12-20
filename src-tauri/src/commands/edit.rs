@@ -355,6 +355,10 @@ pub fn handle_gesture_begin(
 ) -> AppResult<SceneDto> {
     // 新拉的连接线取应用设置的「默认连接线」（线型、终点箭头、线宽、虚线）
     let connector_defaults = state.settings.connector.clone();
+    // 历史栈给这一步记下种类：手势 diff 出来只是「元素变了 / 多了几个」，是拖动还是拖动复制
+    // 只有这里知道（见 `commands::history::gesture_history_kind`）。下面按种类分支时 `req`
+    // 会被拆开，所以先算好。
+    let history_kind = super::history::gesture_history_kind(&req);
     {
         let editor = editor_of_mut(state)?;
         let point = Point::new(req.x, req.y);
@@ -532,6 +536,7 @@ pub fn handle_gesture_begin(
             }
         };
         editor.gesture = gesture;
+        editor.history.set_gesture_kind(history_kind);
     }
     scene_snapshot(state, req.zoom)
 }
@@ -690,7 +695,8 @@ pub fn handle_redo(state: &mut EngineState, req: SceneRequest) -> AppResult<Scen
 
 /// 撤销 / 重做之后：回到发生修改的那一页（页内元素的修改，或页面本身的增删），选择集换成
 /// 这次改动之后还在页上的那些元素——用户看得出这一步撤销了什么。无可撤销时只收敛现场。
-fn after_history_step(editor: &mut Editor, applied: Option<ops::ChangeSet>) {
+/// 一次跳过多步（`commands::history`）收尾时同样走这里。
+pub(crate) fn after_history_step(editor: &mut Editor, applied: Option<ops::ChangeSet>) {
     after_structural_change(editor);
     let Some(change) = applied else {
         return;

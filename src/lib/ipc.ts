@@ -26,6 +26,7 @@ import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
 import type { ElementIdRequest } from "@/lib/types/bindings/ElementIdRequest";
 import type { GestureBeginRequest } from "@/lib/types/bindings/GestureBeginRequest";
 import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
+import type { HistoryJumpRequest } from "@/lib/types/bindings/HistoryJumpRequest";
 import type { InsertShapeRequest } from "@/lib/types/bindings/InsertShapeRequest";
 import type { MarqueeRequest } from "@/lib/types/bindings/MarqueeRequest";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
@@ -210,6 +211,19 @@ export function redoScene(zoom: number): Promise<SceneDto> {
   return call<SceneDto>("redo", { req: { zoom } satisfies SceneRequest });
 }
 
+/**
+ * 一次撤销多步（撤销下拉里点某一行）：退掉的步骤原样进重做栈，之后能一步步重做回去，也能再一次跳回来。
+ * 比可撤销的步数多就到头为止；没有可撤销的时不报错、文档不动。
+ */
+export function undoToScene(req: HistoryJumpRequest): Promise<SceneDto> {
+  return call<SceneDto>("undo_to", { req });
+}
+
+/** 一次重做多步（重做下拉里点某一行）；与 `undoToScene` 对称。 */
+export function redoToScene(req: HistoryJumpRequest): Promise<SceneDto> {
+  return call<SceneDto>("redo_to", { req });
+}
+
 /** 插入文本框（空内容，插入后自动选中；双击开始输入）。`style` 给了就带上这份预置的样式。 */
 export function insertText(req: TextInsertRequest): Promise<SceneDto> {
   return call<SceneDto>("text_insert", { req });
@@ -333,7 +347,7 @@ export function symbolRemove(req: SymbolRemoveRequest): Promise<void> {
   return call<void>("symbol_remove", { req });
 }
 
-/** 草稿恢复：读回最近自动保存的文档；没有草稿返回 null。 */
+/** 启动恢复：读回标签条上最后打开的那一份文档；没有开着（收起时留着）的文档返回 null。 */
 export function restoreDocument(): Promise<SceneDto | null> {
   return call<SceneDto | null>("doc_restore");
 }

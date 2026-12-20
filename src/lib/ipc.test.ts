@@ -31,6 +31,7 @@ import {
   pageAction,
   pagesRender,
   quickStyleCatalog,
+  redoToScene,
   restoreDocument,
   selectAllElements,
   selectByKind,
@@ -44,6 +45,7 @@ import {
   textReplace,
   templateCatalog,
   themeCatalog,
+  undoToScene,
 } from "@/lib/ipc";
 import type { AppSettings } from "@/lib/types/bindings/AppSettings";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
@@ -189,6 +191,23 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
     const scene = { doc: { title: "模板" }, items: [] };
     stubFetch(true, 200, scene);
     await expect(newDocFromTemplate({ template: "weekly", zoom: 1 })).resolves.toEqual(scene);
+  });
+
+  it("历史多步跳转：POST /ipc/undo_to 与 /ipc/redo_to，入参挂在形参 req 下", async () => {
+    const scene = { doc: { title: "联调" }, items: [], history: { undo: [], redo: [], limit: 60 } };
+    const fetchMock = stubFetch(true, 200, scene);
+
+    await expect(undoToScene({ steps: 3, zoom: 1 })).resolves.toEqual(scene);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/ipc/undo_to");
+    expect(JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body))).toEqual({
+      req: { steps: 3, zoom: 1 },
+    });
+
+    await expect(redoToScene({ steps: 1, zoom: 0.5 })).resolves.toEqual(scene);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/ipc/redo_to");
+    expect(JSON.parse(String((fetchMock.mock.calls[1] as [string, RequestInit])[1].body))).toEqual({
+      req: { steps: 1, zoom: 0.5 },
+    });
   });
 });
 
@@ -434,6 +453,18 @@ describe("ipc · 桌面通道（Tauri）", () => {
     expect(invokeMock.mock.calls).toEqual([
       ["template_catalog", { req: { zoom: 0.2286 } }],
       ["doc_new_from_template", { req: { template: "weekly", zoom: 1 } }],
+    ]);
+  });
+
+  it("历史多步跳转：命令名 undo_to / redo_to 与入参名 req、steps、zoom 同 Rust 侧一一对应", async () => {
+    invokeMock.mockResolvedValue({ items: [] });
+
+    await undoToScene({ steps: 2, zoom: 1 });
+    await redoToScene({ steps: 5, zoom: 2 });
+
+    expect(invokeMock.mock.calls).toEqual([
+      ["undo_to", { req: { steps: 2, zoom: 1 } }],
+      ["redo_to", { req: { steps: 5, zoom: 2 } }],
     ]);
   });
 });

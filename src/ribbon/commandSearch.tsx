@@ -62,6 +62,7 @@ const VIEW_SWITCHES = [
   ["showRuler", "ruler"],
   ["pageBreak", "pageBreak"],
   ["guides", "guides"],
+  ["snap", "snap"],
   ["margins", "margins"],
   ["gridlines", "grid"],
   ["actionButton", "actionButton"],

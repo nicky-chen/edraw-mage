@@ -89,8 +89,8 @@ export interface EditorViewProps {
   /** 打开「选项」设置对话框。 */
   onOpenSettings: () => void;
   /**
-   * 新建空白文档（「文件」弹层的「新建 · 空白绘图」）。不给就沿用会话自己的新建
-   * （多文档标签做好后由外壳换成带确认的那一个）。
+   * 新建空白文档（「文件」弹层的「新建 · 空白绘图」）。不给就沿用会话自己的新建；
+   * 外壳给了就用外壳的（它要把新文档排进标签条）。
    */
   onNewDoc?: () => void;
   /**
@@ -531,6 +531,10 @@ export function EditorView({
           (style) => style[formatField],
         );
         void session.setTextStyle(formatToggle(formatField, !on), zoom);
+      } else if (matchesEditorShortcut(event, "focusMode", mac)) {
+        // ⌃⌘F（其他平台 Ctrl+Shift+F）切换专注模式：排在查找前面，⌃⌘F 不能把查找也打开
+        event.preventDefault();
+        setFocusMode((on) => !on);
       } else if (mod && key === "f") {
         // 浏览器默认把它当「查找」，必须拦下
         event.preventDefault();
@@ -561,11 +565,6 @@ export function EditorView({
         // 拖动中按 Esc：取消这次拖动（文档回到拖动之前），选择集保留
         if (session.inGesture()) {
           void session.cancel(zoom);
-          return;
-        }
-        // 专注模式里按 Esc：先退出专注模式，选择集不动
-        if (focusMode) {
-          setFocusMode(false);
           return;
         }
         // 专注模式里按 Esc：先退出专注模式，选择集不动
@@ -651,8 +650,8 @@ export function EditorView({
       const symbol = symbolOf(stencil ?? shape);
       const width = symbol?.width ?? 120;
       const height = symbol?.height ?? 80;
-      // 落点是用户定的：不限定找空位的范围（`within` 为 null）。等插入请求能声明「按原位放、不级联错开」
-      // 之后，在这里带上它——现在落点压着已有元素时引擎仍会把新图形挪到旁边的空位。
+      // 落点是用户定的：不限定找空位的范围（`within` 为 null）；落点压着已有元素时引擎仍会把新图形
+      // 挪到旁边的空位（与从符号库点选插入一致——「落点即原位、不级联错开」只给绘图工具用）。
       void insert(
         Math.round(x - width / 2),
         Math.round(y - height / 2),
@@ -957,23 +956,6 @@ export function EditorView({
       });
   };
 
-  // ⌃⌘F（其他平台 Ctrl+F）切换专注模式：与上面那条键盘处理分开挂（那条里 Ctrl / Cmd + F 是查找）
-  useEffect(() => {
-    if (slideshow) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (document.querySelector("[data-context-menu]")) return;
-      const target = event.target;
-      if (target instanceof Element && target.closest("input, textarea, [contenteditable]")) return;
-      const mac = isMacPlatform();
-      if (matchesEditorShortcut(event, "focusMode", mac)) {
-        event.preventDefault();
-        setFocusMode((on) => !on);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [slideshow]);
-
   // 功能区与面板能做的动作：它们只认 lib 里的契约，不反向依赖编辑器
   const actions: EditorActions = {
     scene,
@@ -1207,6 +1189,9 @@ export function EditorView({
           onUndo={() => void session.undo(zoom)}
           onRedo={() => void session.redo(zoom)}
           onOpenSettings={onOpenSettings}
+          history={scene?.history ?? null}
+          onUndoTo={(steps) => void session.undoTo(steps, zoom)}
+          onRedoTo={(steps) => void session.redoTo(steps, zoom)}
         />
         <div className="flex min-h-0 flex-1">
           <LeftRail

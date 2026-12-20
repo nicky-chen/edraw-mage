@@ -15,7 +15,8 @@ use crate::commands::edit::{
     pinned_on_both_ends, with_attached_connectors,
 };
 use crate::commands::{
-    active_page, commit_autosave, commit_change, editor_of_mut, expand_groups, scene_snapshot,
+    active_page, commit_autosave, commit_change, commit_change_as, commit_change_with,
+    editor_of_mut, expand_groups, scene_snapshot,
 };
 use crate::engine::dto::{
     ArrangeAction, ArrangeRequest, ArrangeTarget, ClipboardAction, ClipboardImportRequest,
@@ -23,6 +24,7 @@ use crate::engine::dto::{
     PageRequest, SceneDto, SceneRequest, SelectionKindRequest,
 };
 use crate::engine::geom::{element_center, rotate_vector, union_bounds, Bounds, Point};
+use crate::engine::history_kind::HistoryKind;
 use crate::engine::model::{
     new_id, ConnectorElement, ConnectorKind, Element, ElementBase, Endpoint, LineStyle, Page,
     PageSize, PortRef, ShapeElement, TextElement, TextProps, TextStyle,
@@ -91,8 +93,10 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         let page = active_page(editor)?.clone();
         // 锁定之后选择集保留：功能区要据此显示「解除锁定」。锁定的东西不参与拖动 / 缩放 / 排列
         // （各命令只动未锁定的元素），选中框也不画缩放手柄
+        // 对齐 / 分布与移动同形（都只改位置）：历史的种类得由命令给
+        let kind = super::history::arrange_history_kind(&req.action);
         let (change, merge_key) = plan_arrange(editor, &page, req.action)?;
-        commit_change(editor, change, merge_key)?;
+        commit_change_with(editor, change, merge_key, kind)?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
@@ -425,7 +429,13 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
                         .collect();
                     editor.clipboard = cut;
                     editor.paste_count = 0;
-                    commit_change(editor, ops::delete_elements(&page, &refs)?, None)?;
+                    // 剪切 / 粘贴 / 再制落下来的与删除 / 插入同形：种类由命令给
+                    commit_change_as(
+                        editor,
+                        ops::delete_elements(&page, &refs)?,
+                        None,
+                        HistoryKind::Cut,
+                    )?;
                     editor.selection.clear();
                     true
                 }
@@ -444,7 +454,12 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
                     // 再制的内容同时进剪贴板：随后的「粘贴」接着往下错开
                     editor.clipboard = originals;
                     editor.paste_count = 1;
-                    commit_change(editor, ops::insert_elements(&page, &copies), None)?;
+                    commit_change_as(
+                        editor,
+                        ops::insert_elements(&page, &copies),
+                        None,
+                        HistoryKind::Duplicate,
+                    )?;
                     editor.selection = ids;
                     true
                 }
@@ -480,7 +495,14 @@ fn paste_clipboard(editor: &mut Editor, at: Option<Point>) -> AppResult<bool> {
         .iter()
         .map(|element| element.base().id.clone())
         .collect();
-    commit_change(editor, ops::insert_elements(&page, &copies), None)?;
+    // 剪切 / 粘贴 / 再制落下来的与删除 / 插入同形：种类由命令给（「粘贴到此处」与系统剪贴板的
+    // 导入也走这里，同样算粘贴）
+    commit_change_as(
+        editor,
+        ops::insert_elements(&page, &copies),
+        None,
+        HistoryKind::Paste,
+    )?;
     editor.selection = ids;
     Ok(true)
 }
@@ -657,10 +679,12 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
                 // 副本的名字取下一个不重名的默认页名；插到源页之后并切过去
                 let source = editor.doc.pages[index].clone();
                 let name = next_page_name(&editor.doc);
-                commit_change(
+                // 副本落下来的与加页同形：复制页面的种类由命令给
+                commit_change_as(
                     editor,
                     ops::duplicate_page(&editor.doc, &source, &name, index + 1),
                     None,
+                    HistoryKind::PageDuplicate,
                 )?;
                 editor.doc.active_page = index + 1;
                 after_structural_change(editor);

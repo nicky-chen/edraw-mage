@@ -175,6 +175,7 @@
     "showRuler": "Ruler",
     "pageBreak": "Page breaks",
     "guides": "Guides",
+    "snap": "Snap & glue",
     "margins": "Margins",
     "gridlines": "Gridlines",
     "actionButton": "Action buttons",
@@ -974,5 +975,62 @@
     "openFailed": "This document couldn’t be opened. Try again or pick another one.",
     "noMatch": "No documents with a title containing “{{query}}”",
     "empty": "There are no documents yet."
+  },
+  "history": {
+    "undoOptions": "Undo history",
+    "redoOptions": "Redo history",
+    "elementCount": "{{count}} elements",
+    "older": "{{count}} more steps",
+    "insert": "Insert",
+    "delete": "Delete",
+    "cut": "Cut",
+    "paste": "Paste",
+    "duplicate": "Duplicate",
+    "move": "Move",
+    "resize": "Resize",
+    "rotate": "Rotate",
+    "edit": "Edit",
+    "style": {
+      "fill": "Set fill",
+      "stroke": "Set line",
+      "shadow": "Set shadow",
+      "set": "Change style",
+      "copy": "Format painter"
+    },
+    "text": {
+      "edit": "Edit text",
+      "style": "Format text",
+      "replace": "Replace text"
+    },
+    "arrange": {
+      "align": "Align",
+      "distribute": "Distribute",
+      "group": "Group",
+      "ungroup": "Ungroup",
+      "flip": "Flip",
+      "reorder": "Reorder",
+      "lock": "Lock",
+      "unlock": "Unlock",
+      "replace_shape": "Replace shape"
+    },
+    "connector": {
+      "insert": "Insert connector",
+      "endpoint": "Reconnect end",
+      "waypoint": "Adjust bend"
+    },
+    "theme": {
+      "apply": "Apply theme"
+    },
+    "page": {
+      "add": "Add page",
+      "delete": "Delete page",
+      "rename": "Rename page",
+      "resize": "Resize page",
+      "background": "Set page background",
+      "auto_expand": "Set auto expand",
+      "fit": "Fit page to drawing",
+      "duplicate": "Duplicate page",
+      "move": "Move page"
+    }
   }
 }

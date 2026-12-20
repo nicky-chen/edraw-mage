@@ -236,6 +236,9 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       cancelGesture: vi.fn(scene),
       undoScene: vi.fn(scene),
       redoScene: vi.fn(scene),
+      // 历史下拉的多步跳转（撤销 / 重做到某一步）
+      undoToScene: vi.fn(scene),
+      redoToScene: vi.fn(scene),
       restoreDocument: vi.fn<typeof RestoreDocument>().mockResolvedValue(null),
       // 多文档：文档列表 / 切到一份 / 收起一份。默认替身是「库里只有当前这一份」的最简情形，
       // 多文档的用例（文件末尾那一块）会换成按引擎语义记账的替身
@@ -6863,6 +6866,8 @@ describe("右键菜单与状态栏", () => {
       // ⌃⌘F：进，再按一次出
       fireEvent.keyDown(window, { key: "f", ctrlKey: true, metaKey: true });
       await waitFor(() => expect(document.querySelector("[data-focus-mode]")).not.toBeNull());
+      // 同一个按键不能把「查找和替换」也打开（⌘F 才是查找）
+      expect(screen.queryByRole("dialog", { name: "查找和替换" })).toBeNull();
       fireEvent.keyDown(window, { key: "f", ctrlKey: true, metaKey: true });
       await waitFor(() => expect(document.querySelector("[data-focus-mode]")).toBeNull());
     } finally {
@@ -7409,5 +7414,152 @@ describe("多文档标签条", () => {
     const dialog = await screen.findByRole("dialog", { name: "打开" });
     const row = within(dialog).getByRole("button", { name: /未命名文档/ });
     expect(within(row).getByText("已打开")).toBeInTheDocument();
+  });
+});
+
+// ---- 撤销 / 重做带历史下拉 ----
+describe("撤销 / 重做历史下拉", () => {
+  /** 撤销栈：最近的在前（编辑文字、移动三个、设置填充、插入）。 */
+  const UNDO = [
+    { kind: "text.edit", count: 1 },
+    { kind: "move", count: 3 },
+    { kind: "style.fill", count: 1 },
+    { kind: "insert", count: 1 },
+  ];
+  /** 重做栈：下一步在前（删除两个、旋转）。 */
+  const REDO = [
+    { kind: "delete", count: 2 },
+    { kind: "rotate", count: 1 },
+  ];
+  const history = (undo: unknown[] = UNDO, redo: unknown[] = REDO) => ({ undo, redo, limit: 60 });
+
+  /** 带历史摘要的场景（默认可撤销也可重做）；`overrides` 再盖顶层字段（换文档标题、改可用状态）。 */
+  const sceneWithHistory = (summary: unknown, overrides: Record<string, unknown> = {}) =>
+    sceneWithRect({
+      history: summary,
+      doc: { ...sceneWithRect().doc, can_redo: true, ...overrides },
+    });
+
+  /** 新建与其后的撤销 / 重做命令都回这份带历史的场景，打开编辑器。 */
+  async function openEditorWithHistory(summary: unknown = history(), overrides = {}) {
+    const scene = () => Promise.resolve(sceneWithHistory(summary, overrides));
+    mocks.newDocument.mockImplementation(scene);
+    for (const name of ["undoScene", "redoScene", "undoToScene", "redoToScene"] as const) {
+      mocks[name].mockImplementation(scene);
+    }
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await screen.findByRole("tab", { name: "开始" });
+  }
+
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    mocks.getAppInfo.mockImplementation(() =>
+      Promise.resolve({ version: "0.1.0", os: "macos", arch: "aarch64" }),
+    );
+    mocks.restoreDocument.mockResolvedValue(null);
+    mocks.themeCatalog.mockResolvedValue([]);
+    mocks.symbolCatalog.mockResolvedValue([]);
+  });
+
+  it("撤销 / 重做是分体按钮：主体点一下是一步，箭头点开历史（最近的在最上面）", async () => {
+    await openEditorWithHistory();
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    expect(mocks.undoScene).toHaveBeenCalledTimes(1);
+    expect(mocks.undoScene).toHaveBeenCalledWith(1);
+    expect(mocks.undoToScene).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "撤销历史" }));
+    const undoMenu = await screen.findByRole("menu", { name: "撤销历史" });
+    expect(
+      within(undoMenu)
+        .getAllByRole("menuitem")
+        .map((row) => row.textContent),
+    ).toEqual(["编辑文字", "移动 3 个元素", "设置填充", "插入"]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "重做历史" }));
+    const redoMenu = await screen.findByRole("menu", { name: "重做历史" });
+    expect(
+      within(redoMenu)
+        .getAllByRole("menuitem")
+        .map((row) => row.textContent),
+    ).toEqual(["删除 2 个元素", "旋转"]);
+  });
+
+  it("点撤销历史的第 N 行：一次撤销到那一步（undo_to 跳 N 步），场景换成返回值", async () => {
+    await openEditorWithHistory();
+    mocks.undoToScene.mockImplementation(() =>
+      Promise.resolve(sceneWithHistory(history(), { title: "退回之后" })),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "撤销历史" }));
+    const menu = await screen.findByRole("menu", { name: "撤销历史" });
+    fireEvent.click(within(menu).getAllByRole("menuitem")[2]);
+
+    expect(mocks.undoToScene).toHaveBeenCalledTimes(1);
+    expect(mocks.undoToScene).toHaveBeenCalledWith({ steps: 3, zoom: expect.any(Number) });
+    expect(mocks.undoScene).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("tab", { name: /退回之后/ })).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("点重做历史的第 N 行：一次重做到那一步（redo_to）", async () => {
+    await openEditorWithHistory();
+    fireEvent.click(screen.getByRole("button", { name: "重做历史" }));
+    const menu = await screen.findByRole("menu", { name: "重做历史" });
+    fireEvent.click(within(menu).getAllByRole("menuitem")[1]);
+    expect(mocks.redoToScene).toHaveBeenCalledTimes(1);
+    expect(mocks.redoToScene).toHaveBeenCalledWith({ steps: 2, zoom: expect.any(Number) });
+    expect(mocks.redoScene).not.toHaveBeenCalled();
+    expect(mocks.undoToScene).not.toHaveBeenCalled();
+  });
+
+  it("快捷键不变：Cmd+Z / Cmd+Shift+Z / Ctrl+Y 仍是一步，不碰多步跳转", async () => {
+    await openEditorWithHistory();
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    expect(mocks.undoScene).toHaveBeenCalledWith(1);
+    fireEvent.keyDown(window, { key: "z", metaKey: true, shiftKey: true });
+    expect(mocks.redoScene).toHaveBeenCalledWith(1);
+    fireEvent.keyDown(window, { key: "y", ctrlKey: true });
+    expect(mocks.redoScene).toHaveBeenCalledTimes(2);
+    expect(mocks.undoToScene).not.toHaveBeenCalled();
+    expect(mocks.redoToScene).not.toHaveBeenCalled();
+  });
+
+  it("哪一侧没有步骤，哪一侧的箭头就禁用（主体随 can_undo / can_redo）", async () => {
+    // 撤销栈空、重做栈有两步：撤销的主体与箭头都禁用，重做都可用
+    await openEditorWithHistory(history([], REDO), { can_undo: false, can_redo: true });
+    expect(screen.getByRole("button", { name: "撤销" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "撤销历史" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "重做" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "重做历史" })).toBeEnabled();
+  });
+
+  it("两边的栈都空：箭头与主体都禁用", async () => {
+    await openEditorWithHistory(history([], []), { can_undo: false, can_redo: false });
+    for (const name of ["撤销", "重做", "撤销历史", "重做历史"]) {
+      expect(screen.getByRole("button", { name }), name).toBeDisabled();
+    }
+  });
+
+  it("场景里没有历史摘要（旧后端）：主体照常可用，箭头禁用", async () => {
+    await openEditorWithHistory(null);
+    expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "撤销历史" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "重做历史" })).toBeDisabled();
+  });
+
+  it("跳转命令出错：原因进错误横幅，可以关掉", async () => {
+    await openEditorWithHistory();
+    mocks.undoToScene.mockRejectedValue(new IpcError("not_found", "未找到: 尚未打开文档"));
+    fireEvent.click(screen.getByRole("button", { name: "撤销历史" }));
+    const menu = await screen.findByRole("menu", { name: "撤销历史" });
+    fireEvent.click(within(menu).getAllByRole("menuitem")[0]);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("未找到: 尚未打开文档");
   });
 });

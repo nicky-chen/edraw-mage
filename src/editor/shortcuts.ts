@@ -12,7 +12,8 @@ export interface ShortcutSpec {
   /** 带主修饰键：macOS 上是 ⌘，其他平台是 Ctrl。 */
   mod?: boolean;
   shift?: boolean;
-  /** 再加一个 Ctrl（macOS 上是 ⌃）：专注模式的 ⌃⌘F。其他平台的主修饰键本来就是 Ctrl，不必再按。 */
+  /** 再多按一个键：macOS 上是 ⌃（专注模式 ⌃⌘F）；其他平台的主修饰键本来就是 Ctrl，改认 Shift
+   *  （Ctrl+Shift+F——Ctrl+F 留给查找）。 */
   ctrl?: boolean;
 }
 
@@ -49,8 +50,9 @@ export function matchesShortcut(event: KeyState, id: ShortcutId, mac: boolean): 
   const spec: ShortcutSpec = SHORTCUTS[id];
   if (event.key.toLowerCase() !== spec.key.toLowerCase()) return false;
   if (Boolean(spec.mod) !== (event.metaKey || event.ctrlKey)) return false;
-  if (Boolean(spec.shift) !== event.shiftKey) return false;
-  // ⌃⌘F：Mac 上 Ctrl 与 ⌘ 要一起按着；其他平台主修饰键就是 Ctrl
+  // Shift：表里写了 shift 的，或其他平台上的 ctrl（Ctrl+Shift+F）
+  if ((Boolean(spec.shift) || Boolean(spec.ctrl && !mac)) !== event.shiftKey) return false;
+  // ⌃⌘F：Mac 上 Ctrl 与 ⌘ 要一起按着
   if (spec.ctrl && mac && !(event.ctrlKey && event.metaKey)) return false;
   return true;
 }
@@ -66,7 +68,7 @@ export function shortcutLabel(id: ShortcutId, mod: Modifier): string {
   const parts = [
     spec.ctrl && mac ? "⌃" : null,
     spec.mod ? mod : null,
-    spec.shift ? (mac ? "⇧" : "Shift") : null,
+    spec.shift || (spec.ctrl && !mac) ? (mac ? "⇧" : "Shift") : null,
   ].filter(Boolean);
   return parts.join(mac ? "" : "+") + (parts.length > 0 && !mac ? "+" : "") + shown;
 }

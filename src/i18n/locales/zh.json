@@ -175,6 +175,7 @@
     "showRuler": "标尺",
     "pageBreak": "分页符",
     "guides": "参考线",
+    "snap": "粘附",
     "margins": "页边距",
     "gridlines": "网格线",
     "actionButton": "动作按钮",
@@ -974,5 +975,62 @@
     "openFailed": "这份文档打不开，请重试或改选别的。",
     "noMatch": "没有标题包含「{{query}}」的文档",
     "empty": "库里还没有文档。"
+  },
+  "history": {
+    "undoOptions": "撤销历史",
+    "redoOptions": "重做历史",
+    "elementCount": "{{count}} 个元素",
+    "older": "更早的 {{count}} 步",
+    "insert": "插入",
+    "delete": "删除",
+    "cut": "剪切",
+    "paste": "粘贴",
+    "duplicate": "再制",
+    "move": "移动",
+    "resize": "调整大小",
+    "rotate": "旋转",
+    "edit": "修改",
+    "style": {
+      "fill": "设置填充",
+      "stroke": "设置线条",
+      "shadow": "设置阴影",
+      "set": "更改样式",
+      "copy": "格式刷"
+    },
+    "text": {
+      "edit": "编辑文字",
+      "style": "设置文字格式",
+      "replace": "替换文字"
+    },
+    "arrange": {
+      "align": "对齐",
+      "distribute": "分布",
+      "group": "组合",
+      "ungroup": "取消组合",
+      "flip": "翻转",
+      "reorder": "调整层级",
+      "lock": "锁定",
+      "unlock": "解锁",
+      "replace_shape": "替换形状"
+    },
+    "connector": {
+      "insert": "插入连接线",
+      "endpoint": "改接端点",
+      "waypoint": "调整拐点"
+    },
+    "theme": {
+      "apply": "套用主题"
+    },
+    "page": {
+      "add": "新建页面",
+      "delete": "删除页面",
+      "rename": "重命名页面",
+      "resize": "调整页面大小",
+      "background": "设置页面背景",
+      "auto_expand": "设置自动扩展",
+      "fit": "适应到绘图",
+      "duplicate": "复制页面",
+      "move": "移动页面"
+    }
   }
 }

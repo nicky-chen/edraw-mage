@@ -157,8 +157,8 @@ pub fn pages_render(state: State<'_, SharedState>) -> AppResult<Vec<PagePreview>
     let guard = state.lock().map_err(|_| AppError::StateLock)?;
     handle_pages_render(&guard)
 }
-/// 草稿恢复：启动时读回最近自动保存的文档并打开它。没有草稿返回 `None`；
-/// 恢复失败不该挡住启动，前端照常进首页。
+/// 启动恢复：读回标签条上最后打开的那一份文档并打开它（修改都已自动落库，没有单独的「草稿」）。
+/// 没有开着的文档返回 `None`；恢复失败不该挡住启动，前端照常进首页。
 pub fn handle_doc_restore(state: &mut EngineState) -> AppResult<Option<SceneDto>> {
     // 已经开着文档就原样返回：前端只该在启动时调一次，重复调用不能把现场换掉
     if state.editor.is_some() {

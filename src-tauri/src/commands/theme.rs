@@ -3,8 +3,9 @@
 
 use tauri::State;
 
-use crate::commands::{commit_autosave, commit_change, editor_of_mut, scene_snapshot};
+use crate::commands::{commit_autosave, commit_change_as, editor_of_mut, scene_snapshot};
 use crate::engine::dto::{QuickStyleCatalog, QuickStyleRequest, SceneDto, ThemeRequest};
+use crate::engine::history_kind::HistoryKind;
 use crate::engine::theme::{self, ThemeSummary};
 use crate::error::{AppError, AppResult};
 use crate::store::{EngineState, SharedState};
@@ -22,7 +23,13 @@ pub fn handle_theme_apply(state: &mut EngineState, req: ThemeRequest) -> AppResu
             .get(editor.doc.active_page)
             .ok_or_else(|| AppError::NotFound("当前页不存在".to_string()))?
             .clone();
-        commit_change(editor, theme::apply(&page, theme), None)?;
+        // 套主题与改样式同形（整页的填充、线条、文字色一起换）：种类由命令给
+        commit_change_as(
+            editor,
+            theme::apply(&page, theme),
+            None,
+            HistoryKind::ThemeApply,
+        )?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)

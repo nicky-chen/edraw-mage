@@ -41,6 +41,7 @@ import {
   pageAction,
   pickAt,
   redoScene,
+  redoToScene,
   restoreDocument,
   selectAllElements,
   setElementStyle,
@@ -50,6 +51,7 @@ import {
   symbolCatalog,
   themeCatalog,
   undoScene,
+  undoToScene,
   updateGesture,
   docClose,
   docList,
@@ -199,6 +201,16 @@ export function useEditorSession() {
   const remove = useCallback((zoom: number) => apply(() => deleteSelection({ zoom })), [apply]);
   const undo = useCallback((zoom: number) => apply(() => undoScene(zoom)), [apply]);
   const redo = useCallback((zoom: number) => apply(() => redoScene(zoom)), [apply]);
+  /** 一次撤销 `steps` 步（撤销下拉里点某一行）：与 `undo` 走同一条场景状态与错误提示。 */
+  const undoTo = useCallback(
+    (steps: number, zoom: number) => apply(() => undoToScene({ steps, zoom })),
+    [apply],
+  );
+  /** 一次重做 `steps` 步（重做下拉里点某一行）。 */
+  const redoTo = useCallback(
+    (steps: number, zoom: number) => apply(() => redoToScene({ steps, zoom })),
+    [apply],
+  );
   const selectAll = useCallback((zoom: number) => apply(() => selectAllElements(zoom)), [apply]);
   /** 取消选择（空选择集）。 */
   const selectNone = useCallback((zoom: number) => select([], zoom), [select]);
@@ -517,6 +529,8 @@ export function useEditorSession() {
     closeDoc,
     refreshDocs,
     adoptScene,
+    undoTo,
+    redoTo,
   };
 }
 

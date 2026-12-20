@@ -4,7 +4,13 @@
 //! - 手势不入栈：拖动 / 缩放的过渡帧直接改文档，[`History::end_gesture`] 时整页 diff 落成一步；
 //! - 合并入栈（`commit` 带合并键）：连续小步修改（方向键微调）并成一步撤销——同键、
 //!   同一页、同一选择集，且两次之间不超过 [`MERGE_WINDOW_MS`]；隔了一会儿再按就是新的一步。
+//!
+//! 每一步还记着「做了什么」（种类）与「涉及了几个元素」（[`history_kind`]）：历史下拉按
+//! [`History::summary`] 出行，[`History::undo_to`] / [`History::redo_to`] 一次跳过多步。
+//! 连续的同种操作照旧各自一步，合并规则不因为种类而变。
 
+use super::dto::{HistoryEntry, HistorySummary};
+use super::history_kind::{history_count, HistoryKind};
 use super::model::{Document, Element, Page};
 use super::ops::{self, ChangeSet};
 use crate::error::AppResult;
@@ -21,6 +27,21 @@ struct Entry {
     merge_key: Option<String>,
     /// 最近一次并入的时间戳（毫秒）：时间窗从这时算起。
     merged_at: u128,
+    /// 这一步做了什么、涉及几个元素：入栈时算好记下，历史下拉只读这两个字段（不碰快照）。
+    kind: HistoryKind,
+    count: u32,
+}
+
+impl Entry {
+    /// 搬到另一条栈上用的同一条目：重做回去之后不再参与合并（合并键只对「连续的同类新修改」
+    /// 有意义），种类与数量原样带着走。
+    fn carry(self, now: u128) -> Self {
+        Self {
+            merge_key: None,
+            merged_at: now,
+            ..self
+        }
+    }
 }
 
 /// 进行中的手势：开始时的整页元素快照。
@@ -28,6 +49,9 @@ struct Entry {
 struct Gesture {
     page_id: String,
     before: Vec<Element>,
+    /// 手势的种类（拖动 / 缩放 / 旋转……）：命令层在手势开始后记下，结束时那一步按它归类；
+    /// 没记就按整页 diff 的内容判定。
+    kind: Option<HistoryKind>,
 }
 
 #[derive(Debug, Default)]
@@ -102,13 +126,36 @@ impl History {
         self.undo.len()
     }
 
-    /// 立即入栈。带相同合并键的下一次提交，只要还在时间窗内、且能并进栈顶那一步
-    /// （同一页的元素修改），就并入栈顶不另开一步；并不进去（换了页、换了选择集、隔太久）
-    /// 就另立一步——修改绝不能丢。什么都没变的修改不入栈。
-    pub fn commit(&mut self, mut change: ChangeSet, merge_key: Option<String>) {
+    /// 立即入栈，种类与数量按变更内容判定。带相同合并键的下一次提交，只要还在时间窗内、
+    /// 且能并进栈顶那一步（同一页的元素修改），就并入栈顶不另开一步；并不进去（换了页、
+    /// 换了选择集、隔太久）就另立一步——修改绝不能丢。什么都没变的修改不入栈。
+    pub fn commit(&mut self, change: ChangeSet, merge_key: Option<String>) {
+        self.commit_with(change, merge_key, None);
+    }
+
+    /// 立即入栈，种类与数量由调用方给：变更内容看不出语义的时候用（粘贴与插入同形），
+    /// 或者内容马上要被折成整页快照、事后判不出来的时候用（页面自动扩展）。
+    pub fn commit_as(
+        &mut self,
+        change: ChangeSet,
+        merge_key: Option<String>,
+        kind: HistoryKind,
+        count: u32,
+    ) {
+        self.commit_with(change, merge_key, Some((kind, count)));
+    }
+
+    fn commit_with(
+        &mut self,
+        mut change: ChangeSet,
+        merge_key: Option<String>,
+        label: Option<(HistoryKind, u32)>,
+    ) {
         if change.is_empty() || change.is_noop() {
             return;
         }
+        let (kind, count) =
+            label.unwrap_or_else(|| (HistoryKind::of(&change), history_count(&change)));
         self.redo.clear();
         self.gesture = None;
         let now = self.now();
@@ -118,6 +165,8 @@ impl History {
                 match top.change.merge(change) {
                     Ok(()) => {
                         top.merged_at = now;
+                        // 并进来的是同一选择集的又一次微调：数量取两次里大的那个
+                        top.count = top.count.max(count);
                         return;
                     }
                     // 并不进去（换了页）：把修改拿回来，另立一步
@@ -129,6 +178,8 @@ impl History {
             change,
             merge_key,
             merged_at: now,
+            kind,
+            count,
         });
     }
 
@@ -144,7 +195,16 @@ impl History {
         self.gesture = Some(Gesture {
             page_id: page.id.clone(),
             before: page.elements.clone(),
+            kind: None,
         });
+    }
+
+    /// 给进行中的手势记下种类（手势开始之后、结束之前）：手势结束落成的那一步按它归类。
+    /// 手势 diff 出来的是「多了几个元素」时，是插入还是拖动复制只有命令层知道。没有手势就什么都不做。
+    pub fn set_gesture_kind(&mut self, kind: HistoryKind) {
+        if let Some(gesture) = &mut self.gesture {
+            gesture.kind = Some(kind);
+        }
     }
 
     pub fn in_gesture(&self) -> bool {
@@ -165,7 +225,10 @@ impl History {
             return false;
         }
         self.redo.clear();
+        let count = history_count(&change);
         self.push(Entry {
+            kind: gesture.kind.unwrap_or_else(|| HistoryKind::of(&change)),
+            count,
             change,
             merge_key: None,
             merged_at: self.now(),
@@ -203,11 +266,7 @@ impl History {
             return Err(err);
         }
         // 重做回去时不再参与合并：合并键只对「连续的同类新修改」有意义
-        self.redo.push(Entry {
-            change: entry.change,
-            merge_key: None,
-            merged_at: self.now(),
-        });
+        self.redo.push(entry.carry(self.now()));
         Ok(Some(inverted))
     }
 
@@ -221,12 +280,52 @@ impl History {
             return Err(err);
         }
         let applied = entry.change.clone();
-        self.undo.push(Entry {
-            change: entry.change,
-            merge_key: None,
-            merged_at: self.now(),
-        });
+        self.undo.push(entry.carry(self.now()));
         Ok(Some(applied))
+    }
+
+    /// 一次撤销至多 `steps` 步（历史下拉里点某一行）：逐步出栈、逐条搬去重做栈，先后次序
+    /// 原样保留——之后既能一步一步重做回去，也能再一次跳回来，中间的步骤一条不丢。
+    /// 返回最后应用的那一步（也就是最早被撤销的那一步），命令层按它收敛选择集；没有可撤销
+    /// 的就是 `None`。中途应用失败立刻停下并报错：已经撤销的那几步留在重做栈里，失败的那一条
+    /// 放回撤销栈（见 [`History::undo`]），现场不丢。
+    pub fn undo_to(&mut self, doc: &mut Document, steps: usize) -> AppResult<Option<ChangeSet>> {
+        let mut last = None;
+        for _ in 0..steps {
+            match self.undo(doc)? {
+                Some(applied) => last = Some(applied),
+                None => break,
+            }
+        }
+        Ok(last)
+    }
+
+    /// 一次重做至多 `steps` 步（历史下拉里点某一行）：与 [`History::undo_to`] 对称，返回最后
+    /// 应用（最远的那一步）的变更；没有可重做的就是 `None`。
+    pub fn redo_to(&mut self, doc: &mut Document, steps: usize) -> AppResult<Option<ChangeSet>> {
+        let mut last = None;
+        for _ in 0..steps {
+            match self.redo(doc)? {
+                Some(applied) => last = Some(applied),
+                None => break,
+            }
+        }
+        Ok(last)
+    }
+
+    /// 历史摘要（随每次场景下发）：每一步的种类与数量。`undo` 从最近到最早，`redo` 从下一步
+    /// 到最远，`limit` 是撤销步数上限。只是把条目上记好的两个小字段依次抄一遍——与历史长度
+    /// 成正比，不碰快照、不序列化页面。
+    pub fn summary(&self) -> HistorySummary {
+        let row = |entry: &Entry| HistoryEntry {
+            kind: entry.kind,
+            count: entry.count,
+        };
+        HistorySummary {
+            undo: self.undo.iter().rev().map(row).collect(),
+            redo: self.redo.iter().rev().map(row).collect(),
+            limit: self.limit as u32,
+        }
     }
 }
 
@@ -543,5 +642,296 @@ mod tests {
         history.undo(&mut doc).expect("撤销").expect("一步");
         assert_eq!(x_of(&doc, "a"), 1.0, "第一页的还在");
         assert_eq!(page_x(&doc, 1), 0.0, "第二页的退回去了");
+    }
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+    use crate::engine::model::{AutoFit, Element, ElementBase, ShapeElement, ShapeKind};
+
+    /// 一页（id = p1）上一个矩形 a、一个文本框 t 的文档。
+    fn doc_with_two() -> Document {
+        let mut doc = Document::new("测试", crate::engine::model::PageSize::A4_LANDSCAPE);
+        let page = doc.pages.last_mut().expect("默认页");
+        page.id = "p1".to_string();
+        let mut shape = ShapeElement::new(0.0, 0.0, 10.0, 10.0, ShapeKind::Rectangle);
+        shape.base.id = "a".to_string();
+        let mut text = crate::engine::model::TextElement {
+            base: ElementBase::new(100.0, 0.0, 80.0, 20.0),
+            style: Default::default(),
+            text: crate::engine::model::TextProps {
+                content: "开始".to_string(),
+                style: Default::default(),
+                auto_fit: AutoFit::None,
+                wrap: true,
+            },
+        };
+        text.base.id = "t".to_string();
+        page.elements = vec![Element::Shape(shape), Element::Text(text)];
+        doc
+    }
+
+    fn page(doc: &mut Document) -> &mut Page {
+        doc.pages.first_mut().expect("页面")
+    }
+
+    fn page_of(doc: &Document) -> &Page {
+        doc.pages.first().expect("页面")
+    }
+
+    /// 插入一个新矩形（依次叫 n1、n2…），落一步历史。
+    fn insert(history: &mut History, doc: &mut Document, id: &str) {
+        let mut element = ShapeElement::new(200.0, 200.0, 10.0, 10.0, ShapeKind::Rectangle);
+        element.base.id = id.to_string();
+        let change = ops::insert_elements(page(doc), &[Element::Shape(element)]);
+        change.apply(doc).expect("应用");
+        history.commit(change, None);
+    }
+
+    /// 把 a 右移 dx，落一步历史（`key` 是合并键）。
+    fn r#move(history: &mut History, doc: &mut Document, dx: f64, key: Option<&str>) {
+        let mut moved = page_of(doc).elements[0].clone();
+        if let Element::Shape(shape) = &mut moved {
+            shape.base.x += dx;
+        }
+        let change = ops::update_elements(page(doc), &[moved]).expect("变更");
+        change.apply(doc).expect("应用");
+        history.commit(change, key.map(str::to_string));
+    }
+
+    fn kinds(summary: &HistorySummary) -> (Vec<HistoryKind>, Vec<HistoryKind>) {
+        (
+            summary.undo.iter().map(|row| row.kind).collect(),
+            summary.redo.iter().map(|row| row.kind).collect(),
+        )
+    }
+
+    #[test]
+    fn summary_lists_undo_newest_first_and_redo_next_first() {
+        let mut doc = doc_with_two();
+        let mut history = History::new();
+        let (undo, redo) = kinds(&history.summary());
+        assert!(undo.is_empty() && redo.is_empty(), "空历史");
+
+        insert(&mut history, &mut doc, "n1");
+        r#move(&mut history, &mut doc, 10.0, None);
+        let deleted = ops::delete_elements(page_of(&doc), &["t"]).expect("删除");
+        deleted.apply(&mut doc).expect("应用");
+        history.commit(deleted, None);
+
+        // 撤销栈：最近的（删除）在最上面，最早（插入）在最下面
+        let summary = history.summary();
+        let (undo, redo) = kinds(&summary);
+        assert_eq!(
+            undo,
+            vec![HistoryKind::Delete, HistoryKind::Move, HistoryKind::Insert]
+        );
+        assert!(redo.is_empty());
+        let counts: Vec<u32> = summary.undo.iter().map(|row| row.count).collect();
+        assert_eq!(counts, vec![1, 1, 1]);
+        assert_eq!(summary.limit, DEFAULT_HISTORY_LIMIT as u32);
+
+        // 撤销两步：这两步按「下一步在前」进重做栈
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        let (undo, redo) = kinds(&history.summary());
+        assert_eq!(undo, vec![HistoryKind::Insert]);
+        assert_eq!(
+            redo,
+            vec![HistoryKind::Move, HistoryKind::Delete],
+            "先撤销的那一步后重做，排在后面"
+        );
+
+        // 重做一步：回到撤销栈顶，种类不变
+        history.redo(&mut doc).expect("重做").expect("一步");
+        let (undo, redo) = kinds(&history.summary());
+        assert_eq!(undo, vec![HistoryKind::Move, HistoryKind::Insert]);
+        assert_eq!(redo, vec![HistoryKind::Delete]);
+    }
+
+    #[test]
+    fn consecutive_steps_of_the_same_kind_stay_separate() {
+        let mut doc = doc_with_two();
+        let mut history = History::new();
+        for dx in [1.0, 2.0, 3.0] {
+            r#move(&mut history, &mut doc, dx, None);
+        }
+        assert_eq!(
+            kinds(&history.summary()).0,
+            vec![HistoryKind::Move, HistoryKind::Move, HistoryKind::Move]
+        );
+    }
+
+    #[test]
+    fn merged_nudges_are_a_single_row_with_the_element_count() {
+        let mut doc = doc_with_two();
+        let mut history = History::new();
+        for dx in [1.0, 1.0, 1.0] {
+            r#move(&mut history, &mut doc, dx, Some("nudge"));
+        }
+        let summary = history.summary();
+        assert_eq!(summary.undo.len(), 1, "连续微调并成一步，列表里只有一行");
+        assert_eq!(summary.undo[0].count, 1);
+        assert_eq!(summary.undo[0].kind, HistoryKind::Move);
+    }
+
+    #[test]
+    fn an_explicit_kind_wins_over_what_the_content_looks_like() {
+        let mut doc = doc_with_two();
+        let mut history = History::new();
+        let mut element = ShapeElement::new(0.0, 50.0, 10.0, 10.0, ShapeKind::Rectangle);
+        element.base.id = "n1".to_string();
+        let change = ops::insert_elements(page_of(&doc), &[Element::Shape(element)]);
+        change.apply(&mut doc).expect("应用");
+        // 粘贴落下来的与插入同形：调用方说是粘贴就是粘贴
+        history.commit_as(change, None, HistoryKind::Paste, 1);
+        assert_eq!(kinds(&history.summary()).0, vec![HistoryKind::Paste]);
+    }
+
+    #[test]
+    fn a_gesture_step_is_labelled_from_the_gesture_not_the_diff() {
+        let mut doc = doc_with_two();
+        let mut history = History::new();
+        // 拖动复制：diff 出来只是「多了两个元素」，没有标注的话会被当成插入
+        history.begin_gesture(page_of(&doc));
+        history.set_gesture_kind(HistoryKind::Duplicate);
+        let copies = page_of(&doc).elements.clone();
+        page(&mut doc).elements.extend(copies);
+        assert!(history.end_gesture(page_of(&doc)));
+        let summary = history.summary();
+        assert_eq!(kinds(&summary).0, vec![HistoryKind::Duplicate]);
+        assert_eq!(summary.undo[0].count, 2);
+
+        // 没标注的手势：按 diff 的内容判定
+        history.begin_gesture(page_of(&doc));
+        r#move(&mut history, &mut doc, 5.0, None);
+        assert!(!history.in_gesture(), "提交会放弃手势，那次移动自己是一步");
+        history.begin_gesture(page_of(&doc));
+        if let Element::Shape(shape) = &mut page(&mut doc).elements[0] {
+            shape.base.x += 7.0;
+        }
+        assert!(history.end_gesture(page_of(&doc)));
+        let summary = history.summary();
+        assert_eq!(
+            kinds(&summary).0,
+            vec![HistoryKind::Move, HistoryKind::Move, HistoryKind::Duplicate]
+        );
+    }
+
+    #[test]
+    fn jumping_back_and_forth_restores_the_stacks_exactly() {
+        let mut doc = doc_with_two();
+        let mut history = History::new();
+        insert(&mut history, &mut doc, "n1");
+        r#move(&mut history, &mut doc, 10.0, None);
+        insert(&mut history, &mut doc, "n2");
+        let deleted = ops::delete_elements(page_of(&doc), &["t"]).expect("删除");
+        deleted.apply(&mut doc).expect("应用");
+        history.commit(deleted, None);
+        let before = doc.clone();
+        let before_summary = history.summary();
+        assert_eq!(before_summary.undo.len(), 4);
+
+        // 一次撤销三步：回到「只插入过 n1」的现场；三条步骤原样进了重做栈
+        let applied = history
+            .undo_to(&mut doc, 3)
+            .expect("撤销")
+            .expect("有可撤销的");
+        assert_eq!(
+            applied.elements.len(),
+            1,
+            "返回的是最后（最早）撤销的那一步：删除 t"
+        );
+        assert!(
+            page_of(&doc)
+                .elements
+                .iter()
+                .any(|element| element.base().id == "t"),
+            "t 回来了"
+        );
+        assert!(!page_of(&doc)
+            .elements
+            .iter()
+            .any(|element| element.base().id == "n2"));
+        assert_eq!(page_of(&doc).elements[0].base().x, 0.0, "移动退回去了");
+        let (undo, redo) = kinds(&history.summary());
+        assert_eq!(undo, vec![HistoryKind::Insert]);
+        assert_eq!(
+            redo,
+            // 最晚撤销的（移动）最先重做，排在最前
+            vec![HistoryKind::Move, HistoryKind::Insert, HistoryKind::Delete]
+        );
+
+        // 一次重做三步：文档与两个栈都回到跳转前
+        history
+            .redo_to(&mut doc, 3)
+            .expect("重做")
+            .expect("有可重做的");
+        assert_eq!(doc, before, "场景与跳转前一致");
+        assert_eq!(
+            history.summary(),
+            before_summary,
+            "撤销栈原样回来，重做栈清空"
+        );
+
+        // 再一次跳过去、一步一步走回来：也回到同一处
+        history.undo_to(&mut doc, 3).expect("撤销").expect("一步");
+        for _ in 0..3 {
+            history.redo(&mut doc).expect("重做").expect("一步");
+        }
+        assert_eq!(doc, before);
+        assert_eq!(history.summary(), before_summary);
+    }
+
+    #[test]
+    fn jumping_past_the_end_stops_there_and_is_harmless() {
+        let mut doc = doc_with_two();
+        let start = doc.clone();
+        let mut history = History::new();
+        insert(&mut history, &mut doc, "n1");
+        // 比栈里的步数多：到头为止
+        assert!(history.undo_to(&mut doc, 100).expect("撤销").is_some());
+        assert_eq!(doc, start);
+        assert!(!history.can_undo());
+        assert_eq!(history.summary().undo.len(), 0);
+        assert_eq!(history.summary().redo.len(), 1);
+        // 没有可跳的：什么都不做，也不报错
+        assert!(history.undo_to(&mut doc, 5).expect("撤销").is_none());
+        assert!(
+            history.undo_to(&mut doc, 0).expect("撤销").is_none(),
+            "零步是空操作"
+        );
+        assert_eq!(doc, start);
+        // 零步不消耗重做栈
+        assert_eq!(history.summary().redo.len(), 1);
+        // 重做过头同理
+        assert!(history.redo_to(&mut doc, 100).expect("重做").is_some());
+        assert!(page_of(&doc)
+            .elements
+            .iter()
+            .any(|element| element.base().id == "n1"));
+        assert!(history.redo_to(&mut doc, 1).expect("重做").is_none());
+    }
+
+    #[test]
+    fn summary_reports_the_limit_in_force() {
+        let mut doc = doc_with_two();
+        let mut history = History::new();
+        assert_eq!(history.summary().limit, DEFAULT_HISTORY_LIMIT as u32);
+        history.set_limit(7);
+        assert_eq!(history.summary().limit, 7);
+        // 撤销层数降到比已有的步数少：摘要只剩留得下的那几步
+        let mut limited = History::new().with_limit(2);
+        for id in ["n1", "n2", "n3"] {
+            insert(&mut limited, &mut doc, id);
+        }
+        let summary = limited.summary();
+        assert_eq!(summary.limit, 2);
+        assert_eq!(
+            summary.undo.len(),
+            2,
+            "最旧的那一步按上限淘汰，摘要里也没有它"
+        );
     }
 }

@@ -3,12 +3,14 @@ import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { useEditorActions, type RibbonTabId } from "@/lib/editorActions";
+import type { HistorySummary } from "@/lib/types/bindings/HistorySummary";
 import { cn } from "@/lib/utils";
 
 import { CommandSearch } from "./commandSearch";
 import { FileMenu } from "./FileMenu";
+import { HistoryList } from "./HistoryMenu";
 import { PlannedControl } from "./PlannedButton";
-import { RibbonMenu, type RibbonMenuTriggerProps } from "./RibbonMenu";
+import { HistorySplitTrigger, RibbonMenu, type RibbonMenuTriggerProps } from "./RibbonMenu";
 import { DISABLED_TAB_IDS, RIBBON_TAB_CONTENT, RIBBON_TAB_IDS, type RibbonTab } from "./RibbonTabs";
 
 export interface RibbonProps {
@@ -21,6 +23,12 @@ export interface RibbonProps {
   onRedo?: () => void;
   /** 打开「选项」设置对话框（右上齿轮与「文件」弹层）。 */
   onOpenSettings?: () => void;
+  /** 撤销 / 重做历史摘要（场景里带来的）：撤销 / 重做的箭头按它列步骤；没给就没有下拉。 */
+  history?: HistorySummary | null;
+  /** 一次撤销多步（撤销下拉里点某一行）：`steps` 是要退的步数，退掉的步骤原样进重做栈。 */
+  onUndoTo?: (steps: number) => void;
+  /** 一次重做多步（重做下拉里点某一行）。 */
+  onRedoTo?: (steps: number) => void;
 }
 
 /** 快捷访问栏上的图标按钮（24×24 热区）。 */
@@ -131,6 +139,9 @@ export function Ribbon({
   onUndo,
   onRedo,
   onOpenSettings,
+  history,
+  onUndoTo,
+  onRedoTo,
 }: RibbonProps) {
   const { t } = useTranslation();
   const actions = useEditorActions();
@@ -208,6 +219,30 @@ export function Ribbon({
     setPoppedOut(false);
     action?.();
   };
+  /** 撤销 / 重做：主体做一步，箭头点开历史下拉（点某一行 = 一次跳到那一步）。没有可列的步骤时箭头禁用。 */
+  const historyControls = (
+    side: "undo" | "redo",
+    label: string,
+    menuLabel: string,
+    icon: IconName,
+    enabled: boolean | undefined,
+    step: (() => void) | undefined,
+    jump: ((steps: number) => void) | undefined,
+  ) => {
+    const entries = side === "undo" ? history?.undo : history?.redo;
+    return (
+      <HistorySplitTrigger
+        label={label}
+        menuLabel={menuLabel}
+        icon={icon}
+        disabled={!enabled}
+        menuDisabled={!entries?.length}
+        onAction={afterAction(step)}
+      >
+        <HistoryList entries={entries} onJump={(steps) => afterAction(() => jump?.(steps))()} />
+      </HistorySplitTrigger>
+    );
+  };
 
   return (
     <div ref={rootRef} className="shrink-0" onClick={onActionClick}>
@@ -217,18 +252,24 @@ export function Ribbon({
           <FileMenu onOpenSettings={onOpenSettings} onBack={onBack} />
         </RibbonMenu>
         <span className="mx-1 h-4 w-px bg-border" />
-        <QatButton
-          icon="undo"
-          label={t("qat.undo")}
-          disabled={!canUndo}
-          onClick={afterAction(onUndo)}
-        />
-        <QatButton
-          icon="redo"
-          label={t("qat.redo")}
-          disabled={!canRedo}
-          onClick={afterAction(onRedo)}
-        />
+        {historyControls(
+          "undo",
+          t("qat.undo"),
+          t("history.undoOptions"),
+          "undo",
+          canUndo,
+          onUndo,
+          onUndoTo,
+        )}
+        {historyControls(
+          "redo",
+          t("qat.redo"),
+          t("history.redoOptions"),
+          "redo",
+          canRedo,
+          onRedo,
+          onRedoTo,
+        )}
         <span className="mx-1 h-4 w-px bg-border" />
         {/* 保存属路线图：禁用并带统一提示，不留看着能点的空壳 */}
         <PlannedControl>

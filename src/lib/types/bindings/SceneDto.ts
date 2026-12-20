@@ -2,6 +2,7 @@
 import type { Bounds } from "./Bounds";
 import type { DocSummary } from "./DocSummary";
 import type { GuideLine } from "./GuideLine";
+import type { HistorySummary } from "./HistorySummary";
 import type { PageSummary } from "./PageSummary";
 import type { Point } from "./Point";
 import type { RenderItem } from "./RenderItem";
@@ -44,4 +45,9 @@ text_defaults: TextStyle,
 /**
  * 页面上全部内容的呈现外接框（文档坐标）；空页为 `None`。视图选项卡的「分页符」按它画。
  */
-content_bounds: Bounds | null, };
+content_bounds: Bounds | null, 
+/**
+ * 撤销 / 重做历史摘要（每一步的种类与数量），快捷访问栏的撤销 / 重做下拉按它列步骤。
+ * 打开着文档时总有；缺这一字段（旧后端）按「没有历史」处理。
+ */
+history?: HistorySummary, };

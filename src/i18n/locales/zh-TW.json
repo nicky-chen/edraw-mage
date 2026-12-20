@@ -175,6 +175,7 @@
     "showRuler": "尺規",
     "pageBreak": "分頁符號",
     "guides": "參考線",
+    "snap": "貼齊",
     "margins": "頁邊距",
     "gridlines": "格線",
     "actionButton": "動作按鈕",
@@ -974,5 +975,62 @@
     "openFailed": "這份檔案打不開，請重試或改選別份。",
     "noMatch": "沒有標題包含「{{query}}」的檔案",
     "empty": "檔案庫裡還沒有檔案。"
+  },
+  "history": {
+    "undoOptions": "復原歷程",
+    "redoOptions": "重做歷程",
+    "elementCount": "{{count}} 個元素",
+    "older": "更早的 {{count}} 步",
+    "insert": "插入",
+    "delete": "刪除",
+    "cut": "剪下",
+    "paste": "貼上",
+    "duplicate": "再製",
+    "move": "移動",
+    "resize": "調整大小",
+    "rotate": "旋轉",
+    "edit": "修改",
+    "style": {
+      "fill": "設定填滿",
+      "stroke": "設定線條",
+      "shadow": "設定陰影",
+      "set": "變更樣式",
+      "copy": "複製格式"
+    },
+    "text": {
+      "edit": "編輯文字",
+      "style": "設定文字格式",
+      "replace": "取代文字"
+    },
+    "arrange": {
+      "align": "對齊",
+      "distribute": "分佈",
+      "group": "群組",
+      "ungroup": "取消群組",
+      "flip": "翻轉",
+      "reorder": "調整圖層",
+      "lock": "鎖定",
+      "unlock": "解除鎖定",
+      "replace_shape": "取代圖形"
+    },
+    "connector": {
+      "insert": "插入連接線",
+      "endpoint": "改接端點",
+      "waypoint": "調整拐點"
+    },
+    "theme": {
+      "apply": "套用主題"
+    },
+    "page": {
+      "add": "新增頁面",
+      "delete": "刪除頁面",
+      "rename": "重新命名頁面",
+      "resize": "調整頁面大小",
+      "background": "設定頁面背景",
+      "auto_expand": "設定自動延伸",
+      "fit": "頁面符合繪圖",
+      "duplicate": "複製頁面",
+      "move": "移動頁面"
+    }
   }
 }

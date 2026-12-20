@@ -5,10 +5,11 @@
 
 use tauri::State;
 
-use crate::commands::{commit_autosave, commit_change, scene_snapshot};
+use crate::commands::{commit_autosave, commit_change_as, scene_snapshot};
 use crate::engine::dto::{
     PageStats, ReplaceScope, SceneDto, TextFindRequest, TextHit, TextReplaceRequest,
 };
+use crate::engine::history_kind::HistoryKind;
 use crate::engine::model::{Document, Element, Page, TextElement, TextProps, VAlign};
 use crate::engine::ops::{self, ChangeSet, PageChange};
 use crate::engine::render::text_block_height;
@@ -314,7 +315,8 @@ pub fn handle_text_replace(
                 replace_everywhere(fonts, &editor.doc, &query, &req.replacement, opts)
             }
         };
-        commit_change(editor, change, None)?;
+        // 「全部替换」用整页快照，判出来只是编辑文字：这里是查找和替换里的替换
+        commit_change_as(editor, change, None, HistoryKind::TextReplace)?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)

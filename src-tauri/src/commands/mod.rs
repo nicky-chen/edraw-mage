@@ -4,6 +4,7 @@
 pub mod arrange;
 pub mod doc;
 pub mod edit;
+pub mod history;
 pub mod settings;
 pub mod style;
 pub mod symbols;
@@ -19,6 +20,7 @@ use ts_rs::TS;
 use crate::engine::dto::{DocSummary, SceneDto, SelectionBox};
 use crate::engine::geom::handles::selection_geometry;
 use crate::engine::geom::Bounds;
+use crate::engine::history_kind::{history_count, HistoryKind};
 use crate::engine::model::{Document, Element, Page, ShapeKind};
 use crate::engine::ops::{self, apply_elements, ChangeSet, PageChange};
 use crate::engine::ports;
@@ -31,7 +33,7 @@ use crate::store::{Editor, EngineState, Gesture};
 /// `ipc_bridge` 的测试断言每个命令都有同名路由；`lib.rs` 的集成测试按真实注册表
 /// 把每个命令经 IPC 调一遍。
 ///
-/// 新增命令时三处一起改：这里、`lib.rs` 的 `generate_handler!`、`ipc_bridge::routes`。
+/// 新增命令时四处一起改：这里、`lib.rs` 的 `generate_handler!`、`ipc_bridge::routes`、`src/lib/ipc.ts`。
 #[cfg(test)]
 pub(crate) const COMMAND_NAMES: &[&str] = &[
     "app_info",
@@ -83,6 +85,8 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "doc_stats",
     "template_catalog",
     "doc_new_from_template",
+    "undo_to",
+    "redo_to",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。
@@ -111,20 +115,46 @@ pub(crate) fn active_page_mut(editor: &mut Editor) -> AppResult<&mut Page> {
         .ok_or_else(|| AppError::NotFound("当前页不存在".to_string()))
 }
 
-/// 把一次修改应用到文档并入撤销栈（空修改直接忽略）。
-/// 非手势的修改到来时先放弃悬着的手势（见 [`edit::abandon_gesture`]）。
+/// 把一次修改应用到文档并入撤销栈（空修改直接忽略）。非手势的修改到来时先放弃悬着的手势
+/// （见 [`edit::abandon_gesture`]）。
+///
+/// 历史步骤的「种类」与「数量」也在这里统一打上：每一步做了什么（移动、设置填充、组合……）
+/// 由变更内容判定（[`HistoryKind::of`]），调用点不用各写一遍。内容看不出语义的少数命令改走
+/// [`commit_change_with`] 自己给种类（粘贴与插入同形、对齐与移动同形……）。
 pub(crate) fn commit_change(
+    editor: &mut Editor,
+    change: ChangeSet,
+    merge_key: Option<String>,
+) -> AppResult<()> {
+    commit_change_with(editor, change, merge_key, None)
+}
+
+/// 同 [`commit_change`]，种类由调用方给（内容判不出语义时用）；数量仍按变更里涉及的元素算。
+pub(crate) fn commit_change_as(
+    editor: &mut Editor,
+    change: ChangeSet,
+    merge_key: Option<String>,
+    kind: HistoryKind,
+) -> AppResult<()> {
+    commit_change_with(editor, change, merge_key, Some(kind))
+}
+
+pub(crate) fn commit_change_with(
     editor: &mut Editor,
     mut change: ChangeSet,
     merge_key: Option<String>,
+    kind: Option<HistoryKind>,
 ) -> AppResult<()> {
     edit::abandon_gesture(editor);
     if change.is_empty() {
         return Ok(());
     }
+    // 种类与数量在自动扩展把变更折成整页快照之前算：折过之后就只剩「整页都变了」
+    let kind = kind.unwrap_or_else(|| HistoryKind::of(&change));
+    let count = history_count(&change);
     auto_expand(&editor.doc, &mut change);
     change.apply(&mut editor.doc)?;
-    editor.history.commit(change, merge_key);
+    editor.history.commit_as(change, merge_key, kind, count);
     Ok(())
 }
 
@@ -316,6 +346,8 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         // 新文字的默认样式取应用设置（「选项」里的默认文字）
         text_defaults: state.settings.text.text_style(),
         content_bounds: ops::content_bounds(page),
+        // 撤销 / 重做下拉要的步骤清单：只是历史条目上的种类与数量，不碰快照
+        history: Some(editor.history.summary()),
     })
 }
 

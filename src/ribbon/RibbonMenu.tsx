@@ -978,3 +978,101 @@ export function SplitTrigger({
     </span>
   );
 }
+
+/** 分体按钮（撤销 / 重做历史）的触发器额外入参。 */
+interface HistorySplitExtra {
+  /** 主体的图标（公共入参里的 `icon` 是默认触发器的，这里另起名字）。 */
+  actionIcon: IconName;
+  /** 主体的名称（图标提示与无障碍名称）。 */
+  actionLabel: string;
+  /** 主体禁用（没有可撤销 / 可重做的那一步）。 */
+  actionDisabled?: boolean;
+  /** 点主体：撤销 / 重做一步。 */
+  onAction?: () => void;
+}
+
+/**
+ * 分体按钮的两个按钮：左边主体做一步，右边箭头点开浮层（`toggle` / `open` 来自浮层）。
+ * 箭头带 `aria-haspopup`，主体不带——最小化功能区时点主体算「执行了动作」，面板随之收回。
+ */
+function HistorySplitButtons({
+  label,
+  disabled,
+  open,
+  toggle,
+  actionIcon,
+  actionLabel,
+  actionDisabled,
+  onAction,
+}: RibbonMenuTriggerProps & HistorySplitExtra) {
+  return (
+    <span className="flex items-center">
+      <button
+        type="button"
+        title={actionLabel}
+        aria-label={actionLabel}
+        disabled={actionDisabled}
+        onClick={onAction}
+        className="flex h-6 w-6 items-center justify-center rounded-l-sm text-foreground hover:bg-background disabled:text-disabled"
+      >
+        <Icon name={actionIcon} size={16} />
+      </button>
+      <button
+        type="button"
+        title={label}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={toggle}
+        className={cn(
+          "flex h-6 w-4 items-center justify-center rounded-r-sm text-foreground hover:bg-background",
+          open && "bg-background",
+          disabled && "text-disabled hover:bg-transparent",
+        )}
+      >
+        <Icon name="caretDown" size={10} />
+      </button>
+    </span>
+  );
+}
+
+/**
+ * 分体按钮（快捷访问栏的撤销 / 重做）：主体是 24×24 的图标按钮（与相邻的快捷栏图标按钮同规格），
+ * 执行一步；右侧 16 宽的箭头点开历史下拉——浮层与功能区下拉菜单是同一套（点外面 / Esc / 选中后收起），
+ * 左缘对齐主体。`menuDisabled` 是箭头的禁用态（没有可列的步骤）。
+ */
+export function HistorySplitTrigger({
+  label,
+  menuLabel,
+  icon,
+  disabled,
+  menuDisabled,
+  onAction,
+  children,
+}: {
+  /** 主体的名称（「撤销」「重做」）。 */
+  label: string;
+  /** 箭头与浮层的无障碍名称（「撤销历史」）。 */
+  menuLabel: string;
+  icon: IconName;
+  /** 主体禁用。 */
+  disabled?: boolean;
+  /** 箭头禁用：没有可列出的步骤。 */
+  menuDisabled?: boolean;
+  /** 点主体：撤销 / 重做一步（与快捷键相同）。 */
+  onAction?: () => void;
+  /** 浮层内容（历史列表）。 */
+  children?: ReactNode;
+}) {
+  return (
+    <RibbonMenu
+      label={menuLabel}
+      disabled={menuDisabled}
+      trigger={HistorySplitButtons}
+      triggerProps={{ actionIcon: icon, actionLabel: label, actionDisabled: disabled, onAction }}
+    >
+      {children}
+    </RibbonMenu>
+  );
+}

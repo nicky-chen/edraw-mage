@@ -6,6 +6,7 @@ use ts_rs::TS;
 
 use super::geom::handles::{Handle, SelectionGeometry};
 use super::geom::{Bounds, Point};
+use super::history_kind::HistoryKind;
 use super::model::{
     Arrowhead, AutoFit, ConnectorKind, DashStyle, Element, Endpoint, Fill, ListFormat, ListStyle,
     Script, Shadow, ShapeKind, Stroke, TextAlign, TextStyle, VAlign,
@@ -77,6 +78,11 @@ pub struct SceneDto {
     /// 页面上全部内容的呈现外接框（文档坐标）；空页为 `None`。视图选项卡的「分页符」按它画。
     #[serde(default)]
     pub content_bounds: Option<Bounds>,
+    /// 撤销 / 重做历史摘要（每一步的种类与数量），快捷访问栏的撤销 / 重做下拉按它列步骤。
+    /// 打开着文档时总有；缺这一字段（旧后端）按「没有历史」处理。
+    #[serde(default)]
+    #[ts(optional)]
+    pub history: Option<HistorySummary>,
 }
 
 /// 选择集的可视化：几何给前端画虚线框与手柄，`ids` 标明作用对象。
@@ -1163,6 +1169,42 @@ fn is_hex_color(color: &str) -> bool {
         Some(digits) => digits.len() == 6 && digits.chars().all(|c| c.is_ascii_hexdigit()),
         None => false,
     }
+}
+
+// ---- 撤销 / 重做历史 ----
+
+/// 历史下拉里的一步：做了什么（种类键，界面按 `history.<键>` 翻译）与涉及了几个元素。
+/// 页面自身的增删改不涉及元素，数量是 0。
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/HistoryEntry.ts")]
+pub struct HistoryEntry {
+    pub kind: HistoryKind,
+    pub count: u32,
+}
+
+/// 撤销栈摘要（随场景下发）：只给每一步的种类与数量，不带快照。
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/HistorySummary.ts")]
+pub struct HistorySummary {
+    /// 可撤销的步骤，从最近到最早。
+    pub undo: Vec<HistoryEntry>,
+    /// 可重做的步骤，从下一步到最远。
+    pub redo: Vec<HistoryEntry>,
+    /// 撤销步数上限（「选项」里的撤销层数）。
+    pub limit: u32,
+}
+
+/// `undo_to` / `redo_to` 入参：一次撤销 / 重做多步（历史下拉里点某一行）。
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/HistoryJumpRequest.ts"
+)]
+pub struct HistoryJumpRequest {
+    /// 跳几步（至少 1）。比栈里有的步数多就到头为止；没有可跳的步骤时什么都不做，不报错。
+    pub steps: u32,
+    /// 视口缩放（选中框手柄间距按屏幕像素保持恒定）。
+    pub zoom: f64,
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ pub mod geom;
 pub mod dto;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod history;
+pub mod history_kind;
 pub mod model;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod ops;

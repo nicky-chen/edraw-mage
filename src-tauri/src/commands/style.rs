@@ -9,12 +9,15 @@
 
 use tauri::State;
 
-use crate::commands::{active_page, commit_autosave, commit_change, editor_of_mut, scene_snapshot};
+use crate::commands::{
+    active_page, commit_autosave, commit_change, commit_change_as, editor_of_mut, scene_snapshot,
+};
 use crate::engine::dto::{
     SceneDto, ShadowPatch, StyleCopyRequest, StyleRequest, TextCommitRequest, TextStylePatch,
     TextStyleRequest,
 };
 use crate::engine::geom::{rotate_vector, Point};
+use crate::engine::history_kind::HistoryKind;
 use crate::engine::model::{
     AutoFit, Element, Fill, FillKind, LineStyle, Shadow, ShapeElement, Stroke, TextElement,
     TextProps, TextStyle, VAlign,
@@ -455,7 +458,8 @@ pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppR
             .map(|element| copy_style(element, &source))
             .collect();
         let change = ops::update_elements(&page, &updated)?;
-        commit_change(editor, change, None)?;
+        // 格式刷与改样式同形（填充、线条、文字格式一起换）：种类由命令给
+        commit_change_as(editor, change, None, HistoryKind::StyleCopy)?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
