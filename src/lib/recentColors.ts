@@ -17,12 +17,24 @@ export function recentColors(): string[] {
   return list.read();
 }
 
+/** 同一窗口内的色板可同时固定，更新后同步到所有打开的色板。 */
+const listeners = new Set<(colors: string[]) => void>();
+export function subscribeRecentColors(onChange: (colors: string[]) => void) {
+  listeners.add(onChange);
+  return () => {
+    listeners.delete(onChange);
+  };
+}
+
 /** 记下刚用过的颜色，返回记录后的最近使用列表。 */
 export function pushRecentColor(color: string): string[] {
-  return list.push(normalizeColor(color));
+  const colors = list.push(normalizeColor(color));
+  listeners.forEach((update) => update(colors));
+  return colors;
 }
 
 /** 测试或重置时清空最近使用颜色。 */
 export function clearRecentColors(): void {
   list.clear();
+  listeners.forEach((update) => update([]));
 }

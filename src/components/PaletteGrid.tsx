@@ -1,8 +1,13 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Pipette } from "lucide-react";
 import documentColors from "@/lib/documentColors.json";
-import { pushRecentColor, recentColors } from "@/lib/recentColors";
+import {
+  pushRecentColor,
+  recentColors,
+  subscribeRecentColors,
+  normalizeColor,
+} from "@/lib/recentColors";
 import { shadeColor, themeColorRows } from "@/lib/styleOptions";
 import { cn } from "@/lib/utils";
 
@@ -86,11 +91,16 @@ export function PaletteGrid({
 }) {
   const { t } = useTranslation();
   const [recent, setRecent] = useState(recentColors);
-  const history = Array.from(new Set([...recent, ...palette.recent])).slice(0, 10);
+  useEffect(() => subscribeRecentColors(setRecent), []);
+  const history = Array.from(new Set([...recent, ...palette.recent].map(normalizeColor))).slice(
+    0,
+    10,
+  );
   const theme = textPalette ? themeColors : paletteThemeRows(themeColors);
+  const selected = current ? normalizeColor(current) : null;
   const pick = (color: string) => {
     if (disabled) return;
-    if (color) setRecent(pushRecentColor(color));
+    if (color) pushRecentColor(color);
     onColor(color);
   };
   const Dropper = (
@@ -147,14 +157,14 @@ export function PaletteGrid({
           colors={
             theme.length ? defaultColors.slice(0, Math.max(10, 70 - theme.length)) : defaultColors
           }
-          value={current}
+          value={selected}
           onPick={pick}
         />
       )}
       {theme.length > 0 && (
         <div className={textPalette ? undefined : "!mt-0"}>
           {textPalette && <p className="mb-2 px-2.5">{t("color.themeColors")}</p>}
-          <Chips label={t("color.themeColors")} colors={theme} value={current} onPick={pick} />
+          <Chips label={t("color.themeColors")} colors={theme} value={selected} onPick={pick} />
         </div>
       )}
       {(!textPalette || textPalette.standard.length > 0) && (
@@ -163,7 +173,7 @@ export function PaletteGrid({
           <Chips
             label={t("color.standardColors")}
             colors={textPalette?.standard ?? palette.standard}
-            value={current}
+            value={selected}
             onPick={pick}
           />
         </div>

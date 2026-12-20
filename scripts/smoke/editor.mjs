@@ -636,6 +636,52 @@ try {
       await p.mouse.up();
       assert.equal((await fill.boundingBox()).x, initialBox.x - 100);
       assert.equal((await fill.boundingBox()).y, initialBox.y + 50);
+      {
+        const tab = name=>p.getByRole("tab",{name,exact:true}).click();
+        const fixed=await fill.boundingBox();
+        assert.equal(await p.evaluate(()=>window.getSelection()?.toString()),"");
+        await tab("设计");
+        assert(await fill.isVisible());
+        assert.deepEqual(await fill.boundingBox(),fixed);
+        await snap("pin-design");
+        await button("最小化功能区").click();
+        assert(await fill.isVisible());
+        assert.equal(await p.getByRole("tabpanel").count(),0);
+        await button("展开功能区").click();
+        await tab("开始");
+        const pinnedLine=await paletteMenu("线条");
+        await pinnedLine.getByRole("button",{name:"固定菜单"}).click();
+        const isInFront=async(a,b)=>Number(await a.evaluate(el=>getComputedStyle(el).zIndex))>Number(await b.evaluate(el=>getComputedStyle(el).zIndex));
+        assert(await isInFront(pinnedLine,fill));
+        await fill.click({position:{x:12,y:15}});
+        assert(await isInFront(fill,pinnedLine));
+        await snap("pin-overlap");
+        const red=fill.getByRole("group",{name:"标准颜色"}).getByRole("button",{name:"#c00000",exact:true});
+        assert.equal((await editStyle(red)).fill,"#c00000");
+        assert.equal(await pinnedLine.getByRole("group",{name:"最近使用颜色"}).getByRole("button").first().getAttribute("title"),"#c00000");
+        await revertStyle();
+        await pinnedLine.getByRole("button",{name:"取消固定"}).click();
+        await pinnedLine.waitFor({state:"detached"});
+        await tab("视图");
+        assert(await fill.isVisible());
+        await fill.getByText("更多颜色",{exact:true}).click();
+        const picker=p.getByRole("dialog",{name:"更多颜色"});
+        await picker.waitFor();
+        await picker.getByRole("button",{name:"取消"}).click();
+        await p.setViewportSize({width:1100,height:440});
+        await p.waitForFunction(()=>{
+          const box=document.querySelector("[data-pinned]")?.getBoundingClientRect();
+          return box && box.right<=window.innerWidth-8 && box.bottom<=window.innerHeight-8;
+        });
+        const resized=await fill.boundingBox();
+        assert(resized.x+resized.width<=1092 && resized.y+resized.height<=432);
+        await p.setViewportSize({width:1454,height:902});
+        await p.waitForFunction(initial=>{
+          const box=document.querySelector("[data-pinned]")?.getBoundingClientRect();
+          return box && box.x===initial.x && box.y===initial.y;
+        },fixed,{timeout:2000});
+        assert.deepEqual(await fill.boundingBox(),fixed);
+      }
       const standard = fill.getByRole("group", { name: "标准颜色" });
       const blue = standard.getByRole("button", { name: "#0070c0" });
       assert.equal((await editStyle(blue)).fill, "#0070c0");
@@ -643,6 +689,7 @@ try {
       assert(await fill.isVisible());
       await button("取消固定").click();
       await fill.waitFor({ state: "detached" });
+      await p.getByRole("tab",{name:"开始",exact:true}).click();
       await p.setViewportSize({ width: 1100, height: 540 });
       const line = await paletteMenu("线条");
       const branch = (name) => line.getByRole("menuitem", { name, exact: true });

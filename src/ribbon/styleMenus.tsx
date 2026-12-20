@@ -1,6 +1,5 @@
 import { StylePalette } from "./StylePalette";
 import { ColorPickerDialog } from "@/components/ColorPickerDialog";
-import { pushRecentColor } from "@/lib/recentColors";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -506,7 +505,6 @@ function PaletteTool({ kind }: { kind: "fill" | "line" }) {
           value={current ?? null}
           onClose={() => setMore(false)}
           onConfirm={(color) => {
-            pushRecentColor(color);
             onColor(color);
             setMore(false);
           }}

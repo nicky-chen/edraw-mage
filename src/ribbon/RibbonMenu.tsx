@@ -1,10 +1,15 @@
+import { createPortal } from "react-dom";
+import type { RibbonTabId } from "@/lib/editorActions";
 import { Pin, PinOff } from "lucide-react";
 import {
+  Fragment,
   createContext,
   useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
+  useId,
+  type RefObject,
   useRef,
   useState,
   type ComponentType,
@@ -111,6 +116,16 @@ function ButtonTrigger({
   );
 }
 
+/** 将已固定菜单的 DOM 放在选项卡外，保留所属页的动作和选择上下文。 */
+export const PinnedMenus = createContext<{
+  host: RefObject<HTMLDivElement>;
+  tab: RibbonTabId;
+  shown: boolean;
+  order: readonly string[];
+  activate: (id: string, tab: RibbonTabId) => void;
+  release: (id: string) => void;
+} | null>(null);
+
 /**
  * 功能区下拉菜单：触发器（小按钮或自定义组件）点开是浮层。浮层用 fixed 定位——功能区选项卡面板
  * 为了横向滚动开了 overflow，绝对定位的浮层会被裁掉。点外面 / Esc / 选中一项后收起；
@@ -168,6 +183,11 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
   const { t } = useTranslation();
   const [pinned, setPinned] = useState(false);
+  const pins = useContext(PinnedMenus);
+  const id = useId();
+  const release = pins?.release;
+  const activate = pins?.activate;
+  const tab = pins?.tab;
   const moved = useRef<{ x: number; y: number } | null>(null);
   const dragOrigin = useRef<{ dx: number; dy: number } | null>(null);
   const [internalOpen, setInternalOpen] = useState(false);
@@ -192,6 +212,16 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     },
     [open],
   );
+  useLayoutEffect(() => {
+    if (!pinned || !isOpen || !tab || !activate || !release) return;
+    activate(id, tab);
+    return () => release(id);
+  }, [id, tab, pinned, isOpen, activate, release]);
+
+  useLayoutEffect(() => {
+    if (pins?.shown === false && isOpen && !pinned) changeOpen(false);
+  }, [pins?.shown, isOpen, pinned, changeOpen]);
+
   /** 收起；`refocus` 为真时把焦点还给触发器（Esc）。 */
   const close = useCallback(
     (refocus: boolean) => {
@@ -237,7 +267,12 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (pinned && !rootRef.current?.contains(event.target as Node)) return;
+      if (
+        pinned &&
+        !rootRef.current?.contains(event.target as Node) &&
+        !popupRef.current?.contains(event.target as Node)
+      )
+        return;
       // 菜单打开时 Esc 只关菜单：不再冒泡到 window 上的编辑器快捷键（那会连选中一起清掉）
       event.stopPropagation();
       close(true);
@@ -279,7 +314,12 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       const { width, height } = popup.getBoundingClientRect();
       const fit = (at: number, extent: number, limit: number) =>
         Math.max(POPUP_MARGIN, Math.min(at, limit - extent - POPUP_MARGIN));
-      popup.style.left = fit(moved.current?.x ?? (align === "end" ? trigger.right - width : trigger.left), width, window.innerWidth) + "px";
+      popup.style.left =
+        fit(
+          moved.current?.x ?? (align === "end" ? trigger.right - width : trigger.left),
+          width,
+          window.innerWidth,
+        ) + "px";
       popup.style.top =
         fit(moved.current?.y ?? trigger.bottom + 2, height, window.innerHeight) + "px";
     };
@@ -294,7 +334,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       window.removeEventListener("resize", keepInside);
       window.removeEventListener("scroll", keepInside, true);
     };
-  }, [isOpen, positioned, align]);
+  }, [isOpen, positioned, align, pinned]);
 
   const pick = (onPick: () => void) => {
     if (!pinned) changeOpen(false);
@@ -334,6 +374,143 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     entries[next]?.focus();
   };
 
+  const bringForward = () => {
+    if (pinned && pins) pins.activate(id, pins.tab);
+  };
+  const Body = pinned ? "fieldset" : Fragment;
+  const popup = isOpen && anchor && (
+    <div
+      ref={popupRef}
+      data-pinned={pinned || undefined}
+      onPointerDownCapture={bringForward}
+      onFocusCapture={bringForward}
+      role="menu"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+      style={{
+        position: "fixed",
+        zIndex: pinned && pins ? 20 + Math.max(0, pins.order.indexOf(id)) : 35,
+        left: anchor.left,
+        top: anchor.top,
+        maxHeight: "calc(100vh - " + POPUP_MARGIN * 2 + "px)",
+        maxWidth: "calc(100vw - " + POPUP_MARGIN * 2 + "px)",
+      }}
+      className={cn(
+        "ribbon-popup z-20 w-max min-w-32 overflow-auto overscroll-contain rounded-md bg-background px-1.5 py-2 text-xs text-foreground shadow-md ring-1 ring-border/40",
+        popupClassName,
+      )}
+    >
+      {pinTitle && (
+        <div
+          className={cn(
+            "mb-1 flex h-tool-row shrink-0 select-none items-center justify-between border-b border-border px-2 text-menu font-semibold",
+            pinned && "cursor-move",
+          )}
+          onPointerDown={(e) => {
+            if (!pinned || e.button !== 0 || (e.target as Element).closest("button")) return;
+            e.preventDefault();
+            const box = popupRef.current!.getBoundingClientRect();
+            dragOrigin.current = { dx: e.clientX - box.left, dy: e.clientY - box.top };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const delta = dragOrigin.current,
+              popup = popupRef.current;
+            if (!popup || !delta || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            const x = Math.max(
+              POPUP_MARGIN,
+              Math.min(e.clientX - delta.dx, window.innerWidth - popup.offsetWidth - POPUP_MARGIN),
+            );
+            const y = Math.max(
+              POPUP_MARGIN,
+              Math.min(
+                e.clientY - delta.dy,
+                window.innerHeight - popup.offsetHeight - POPUP_MARGIN,
+              ),
+            );
+            moved.current = { x, y };
+            popup.style.left = x + "px";
+            popup.style.top = y + "px";
+          }}
+          onLostPointerCapture={() => {
+            dragOrigin.current = null;
+          }}
+        >
+          {pinTitle}
+          <button
+            type="button"
+            title={t(pinned ? "color.unpin" : "color.pin")}
+            data-pin-control=""
+            aria-pressed={pinned}
+            className="rounded-sm p-1 hover:bg-menu-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border"
+            onClick={() => {
+              if (pinned) {
+                moved.current = null;
+                close(true);
+              } else {
+                const box = popupRef.current!.getBoundingClientRect();
+                moved.current = { x: box.left, y: box.top };
+                setPinned(true);
+              }
+            }}
+          >
+            {pinned ? (
+              <PinOff size={14} />
+            ) : (
+              <Pin size={14} fill="currentColor" className="rotate-45" />
+            )}
+          </button>
+        </div>
+      )}
+      <Body {...(pinned ? { className: "contents", disabled } : {})}>
+        {items?.map((item, index) =>
+          isSeparator(item) ? (
+            <div key={`separator-${index}`} role="separator" className="my-1 h-px bg-border" />
+          ) : (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              aria-current={item.active ? "true" : undefined}
+              aria-checked={item.checked}
+              disabled={item.disabled}
+              onClick={() => pick(item.onPick)}
+              className={cn(
+                "flex h-tool-row w-full items-center gap-1.5 rounded-sm px-3 text-left text-menu hover:bg-menu-hover focus-visible:bg-menu-hover disabled:text-disabled disabled:hover:bg-transparent",
+                item.active && "bg-menu-hover",
+              )}
+            >
+              {item.iconNode ? (
+                <span
+                  className={cn(
+                    "flex h-4 w-4 shrink-0 items-center justify-center",
+                    item.disabled && "opacity-40",
+                  )}
+                >
+                  {item.iconNode}
+                </span>
+              ) : item.checked !== undefined ? (
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                  {item.checked && <Icon name="check" size={12} strokeWidth={3} />}
+                </span>
+              ) : item.icon ? (
+                <Icon name={item.icon} size={16} />
+              ) : null}
+              <span className="flex-1 whitespace-nowrap">{item.label}</span>
+              {item.shortcut && <span className="ml-4 text-tertiary">{item.shortcut}</span>}
+            </button>
+          ),
+        )}
+        <CloseMenu.Provider
+          value={() => {
+            if (!pinned) changeOpen(false);
+          }}
+        >
+          {children}
+        </CloseMenu.Provider>
+      </Body>
+    </div>
+  );
   // 调用处的 triggerProps 已按 `trigger` 的入参校验过；这里按公共入参渲染，额外入参原样透传
   const Trigger = (trigger ?? ButtonTrigger) as ComponentType<RibbonMenuTriggerProps>;
   return (
@@ -365,130 +542,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
         description={description}
         {...(triggerProps as object)}
       />
-      {isOpen && anchor && (
-        <div
-          ref={popupRef}
-          role="menu"
-          aria-label={label}
-          onKeyDown={onKeyDown}
-          style={{
-            position: "fixed",
-            left: anchor.left,
-            top: anchor.top,
-            maxHeight: "calc(100vh - " + POPUP_MARGIN * 2 + "px)",
-            maxWidth: "calc(100vw - " + POPUP_MARGIN * 2 + "px)",
-          }}
-          className={cn(
-            "ribbon-popup z-20 w-max min-w-32 overflow-auto overscroll-contain rounded-md bg-background px-1.5 py-2 text-xs text-foreground shadow-md ring-1 ring-border/40",
-            popupClassName,
-          )}
-        >
-          {pinTitle && (
-            <div
-              className={cn(
-                "mb-1 flex h-tool-row shrink-0 items-center justify-between border-b border-border px-2 text-menu font-semibold",
-                pinned && "cursor-move",
-              )}
-              onPointerDown={(e) => {
-                if (!pinned || e.button !== 0 || (e.target as Element).closest("button")) return;
-                const box = popupRef.current!.getBoundingClientRect();
-                dragOrigin.current = { dx: e.clientX - box.left, dy: e.clientY - box.top };
-                e.currentTarget.setPointerCapture(e.pointerId);
-              }}
-              onPointerMove={(e) => {
-                const delta = dragOrigin.current,
-                  popup = popupRef.current;
-                if (!popup || !delta || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                const x = Math.max(
-                  POPUP_MARGIN,
-                  Math.min(
-                    e.clientX - delta.dx,
-                    window.innerWidth - popup.offsetWidth - POPUP_MARGIN,
-                  ),
-                );
-                const y = Math.max(
-                  POPUP_MARGIN,
-                  Math.min(
-                    e.clientY - delta.dy,
-                    window.innerHeight - popup.offsetHeight - POPUP_MARGIN,
-                  ),
-                );
-                moved.current = { x, y };
-                popup.style.left = x + "px";
-                popup.style.top = y + "px";
-              }}
-              onLostPointerCapture={() => {
-                dragOrigin.current = null;
-              }}
-            >
-              {pinTitle}
-              <button
-                type="button"
-                title={t(pinned ? "color.unpin" : "color.pin")}
-                aria-pressed={pinned}
-                className="rounded-sm p-1 hover:bg-menu-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border"
-                onClick={() => {
-                  if (pinned) {
-                    moved.current = null;
-                    close(true);
-                  } else setPinned(true);
-                }}
-              >
-                {pinned ? (
-                  <PinOff size={14} />
-                ) : (
-                  <Pin size={14} fill="currentColor" className="rotate-45" />
-                )}
-              </button>
-            </div>
-          )}
-          {items?.map((item, index) =>
-            isSeparator(item) ? (
-              <div key={`separator-${index}`} role="separator" className="my-1 h-px bg-border" />
-            ) : (
-              <button
-                key={item.label}
-                type="button"
-                role="menuitem"
-                aria-current={item.active ? "true" : undefined}
-                aria-checked={item.checked}
-                disabled={item.disabled}
-                onClick={() => pick(item.onPick)}
-                className={cn(
-                  "flex h-tool-row w-full items-center gap-1.5 rounded-sm px-3 text-left text-menu hover:bg-menu-hover focus-visible:bg-menu-hover disabled:text-disabled disabled:hover:bg-transparent",
-                  item.active && "bg-menu-hover",
-                )}
-              >
-                {item.iconNode ? (
-                  <span
-                    className={cn(
-                      "flex h-4 w-4 shrink-0 items-center justify-center",
-                      item.disabled && "opacity-40",
-                    )}
-                  >
-                    {item.iconNode}
-                  </span>
-                ) : item.checked !== undefined ? (
-                  <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-                    {item.checked && <Icon name="check" size={12} strokeWidth={3} />}
-                  </span>
-                ) : item.icon ? (
-                  <Icon name={item.icon} size={16} />
-                ) : null}
-                <span className="flex-1 whitespace-nowrap">{item.label}</span>
-                {item.shortcut && <span className="ml-4 text-tertiary">{item.shortcut}</span>}
-              </button>
-            ),
-          )}
-          <CloseMenu.Provider
-            value={() => {
-              if (!pinned) changeOpen(false);
-            }}
-          >
-            {children}
-          </CloseMenu.Provider>
-        </div>
-      )}
+      {pinned && pins?.host.current && popup ? createPortal(popup, pins.host.current) : popup}
     </div>
   );
 }
