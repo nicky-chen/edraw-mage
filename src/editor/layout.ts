@@ -112,15 +112,15 @@ export function clampZoom(zoom: number): number {
   return Math.min(ZOOM_LIMITS.max, Math.max(ZOOM_LIMITS.min, zoom));
 }
 
-/** 功能区 / 状态栏「缩小」「放大」一步的倍率：按比例走，在哪个档位上手感都一样。 */
-const ZOOM_STEP = 1.2;
+/** 按状态栏显示的整数百分比增减，不影响滚轮的连续缩放。 */
+const ZOOM_STEP_PERCENT = 5;
 
 export function zoomOut(zoom: number): number {
-  return clampZoom(zoom / ZOOM_STEP);
+  return clampZoom((Math.round(zoom * 100) - ZOOM_STEP_PERCENT) / 100);
 }
 
 export function zoomIn(zoom: number): number {
-  return clampZoom(zoom * ZOOM_STEP);
+  return clampZoom((Math.round(zoom * 100) + ZOOM_STEP_PERCENT) / 100);
 }
 
 /** 让整页带留白放进视口的缩放。 */

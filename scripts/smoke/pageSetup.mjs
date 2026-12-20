@@ -97,8 +97,27 @@ try {
       const prior = await scene();
       await press("缩放预设");
       await control("menu", "缩放预设").waitFor();
+      const zoomPopup = control("menu", "缩放预设");
+      assert.deepEqual(await zoomPopup.getByRole("option").allTextContents(),
+        ["400%", "200%", "150%", "125%", "100%", "75%", "50%", "25%"]);
       await snap("view-presets");
+      await click("option", "125%");
+      const slider = control("slider", "缩放");
+      assert.equal(await slider.inputValue(), "125");
+      await press("缩放");
+      assert.equal(await control("menuitemcheckbox", "125%").getAttribute("aria-checked"), "true");
       await p.keyboard.press("Escape");
+      await press("放大");
+      assert.equal(await slider.inputValue(), "130");
+      await press("缩放预设");
+      assert.equal(await zoomPopup.getByRole("option", { selected: true }).count(), 0);
+      await p.keyboard.press("Escape");
+      await press("缩小");
+      assert.equal(await slider.inputValue(), "125");
+      await press("缩放");
+      await click("menuitemcheckbox", "100%");
+      assert.equal(await slider.inputValue(), "100");
+      console.log("八档显示比例、125% 双入口回显、单步加减及非预设态通过");
       await press("页面预览");
       await preview.waitFor();
       assert.equal((await preview.boundingBox()).height, 170);

@@ -1,8 +1,8 @@
 /**
  * 缩放预设（%）：功能区「缩放」下拉与状态栏的缩放菜单共用同一张表。
- * 两端与 `editor/layout.ts` 的缩放范围（10%–400%）对齐。
+ * 显示比例菜单最小为 25%，滑杆可以继续缩至 10%。
  */
-export const ZOOM_PRESETS = [10, 25, 50, 75, 100, 150, 200, 400] as const;
+export const ZOOM_PRESETS = [400, 200, 150, 125, 100, 75, 50, 25] as const;
 
 /** 缩放预设对应的倍率（1 = 100%）。 */
 export const zoomOfPreset = (percent: number) => percent / 100;

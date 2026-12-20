@@ -3,14 +3,13 @@ import { describe, expect, it } from "vitest";
 import { ZOOM_PRESETS, zoomOfPreset, zoomPresetOf } from "./zoomPresets";
 
 describe("缩放预设", () => {
-  it("档位是 10 / 25 / 50 / 75 / 100 / 150 / 200 / 400%，升序排列", () => {
-    expect([...ZOOM_PRESETS]).toEqual([10, 25, 50, 75, 100, 150, 200, 400]);
-    // 升序：下拉里从小到大排
-    expect([...ZOOM_PRESETS]).toEqual([...ZOOM_PRESETS].sort((a, b) => a - b));
+  it("显示比例的八个档位按降序排列", () => {
+    expect([...ZOOM_PRESETS]).toEqual([400, 200, 150, 125, 100, 75, 50, 25]);
+    expect(zoomPresetOf(0.1)).toBeNull();
   });
 
-  it("预设换成倍率：两端正好是缩放范围的 10% 与 400%", () => {
-    expect(zoomOfPreset(10)).toBe(0.1);
+  it("预设换成倍率", () => {
+    expect(zoomOfPreset(125)).toBe(1.25);
     expect(zoomOfPreset(100)).toBe(1);
     expect(zoomOfPreset(400)).toBe(4);
   });
@@ -26,6 +25,6 @@ describe("缩放预设", () => {
 
   it("四舍五入到整数百分比后相同的缩放算同一档", () => {
     expect(zoomPresetOf(1.5000001)).toBe(150);
-    expect(zoomPresetOf(0.0999999)).toBe(10);
+    expect(zoomPresetOf(1.249999)).toBe(125);
   });
 });

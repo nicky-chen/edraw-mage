@@ -593,7 +593,7 @@ describe("视图选项卡", () => {
       within(menu)
         .getAllByRole("option")
         .map((option) => option.textContent),
-    ).toEqual(["10%", "25%", "50%", "75%", "100%", "150%", "200%", "400%"]);
+    ).toEqual(["400%", "200%", "150%", "125%", "100%", "75%", "50%", "25%"]);
     expect(within(menu).getByRole("option", { name: "100%" })).toHaveAttribute(
       "aria-selected",
       "true",

@@ -105,9 +105,11 @@ describe("缩放", () => {
     expect(clampZoom(Number.POSITIVE_INFINITY)).toBe(1);
   });
 
-  it("缩小 / 放大按比例走一步（÷1.2 / ×1.2），到边界就停", () => {
-    expect(zoomOut(1)).toBeCloseTo(1 / 1.2, 12);
-    expect(zoomIn(1)).toBeCloseTo(1.2, 12);
+  it("加减各走五个百分点，到边界就停", () => {
+    expect(zoomOut(4)).toBe(3.95);
+    expect(zoomIn(1.25)).toBe(1.3);
+    expect(zoomIn(1.3)).toBe(1.35);
+    expect(zoomOut(1.0095)).toBe(0.96);
     // 走一步再走回来还是原值（在哪个档位上手感都一样）
     expect(zoomIn(zoomOut(0.37))).toBeCloseTo(0.37, 12);
     expect(zoomOut(0.1)).toBe(0.1);

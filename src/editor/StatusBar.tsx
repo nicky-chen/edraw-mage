@@ -636,7 +636,7 @@ export function StatusBar({
           className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-menu font-medium tabular-nums text-foreground hover:bg-background"
         >
           {percent}%
-          <Icon name="caretDown" size={10} className="text-tertiary" />
+          <Icon name="menuTriangle" size={10} className="text-tertiary" />
         </button>
         {zoomMenu.anchor && (
           <ContextMenu

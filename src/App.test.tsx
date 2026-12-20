@@ -1539,8 +1539,8 @@ describe("编辑会话接线", () => {
       await waitFor(() => expect(percent()).toHaveTextContent(/^101%/));
       // 状态栏仍有单步缩小，功能区打开预设菜单
       fireEvent.click(screen.getAllByRole("button", { name: "缩小" })[0]);
-      // 1.0095 ÷ 1.2 → 84%
-      await waitFor(() => expect(percent()).toHaveTextContent(/^84%/));
+      // 101% 减五个百分点 → 96%
+      await waitFor(() => expect(percent()).toHaveTextContent(/^96%/));
       // 「整页」也是功能区、状态栏各一个
       fireEvent.click(screen.getAllByRole("button", { name: "整页" })[0]);
       await waitFor(() => expect(percent()).toHaveTextContent(/^96%/));
@@ -6806,16 +6806,16 @@ describe("右键菜单与状态栏", () => {
     fireEvent.click(screen.getByRole("button", { name: "缩放" }));
     const menu = await screen.findByRole("menu", { name: "缩放菜单" });
     const presets = within(menu).getAllByRole("menuitemcheckbox");
-    // 档位与功能区「缩放」下拉共用一张表（含 10% / 25%）
+    // 档位与功能区「缩放」下拉共用一张表（含 125%）
     expect(presets.map((row) => row.textContent)).toEqual([
-      "10%",
-      "25%",
-      "50%",
-      "75%",
-      "100%",
-      "150%",
-      "200%",
       "400%",
+      "200%",
+      "150%",
+      "125%",
+      "100%",
+      "75%",
+      "50%",
+      "25%",
     ]);
     expect(within(menu).getByRole("menuitemcheckbox", { name: "100%" })).toHaveAttribute(
       "aria-checked",
