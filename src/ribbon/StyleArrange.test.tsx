@@ -728,23 +728,15 @@ describe("线条弹层", () => {
 });
 
 describe("阴影弹层", () => {
-  it("无阴影 + 五个外阴影预置；当前预置高亮；种类可切换（保留参数）；「阴影选项…」", () => {
+  it("无阴影 + 三组各五个预置；当前预置高亮；种类可切换（保留参数）；「阴影选项…」", () => {
     const actions = setup([shape({ shadow: LARGE })]);
     fireEvent.click(button("阴影：更多选项"));
-    const labels = within(menu("阴影"))
-      .getAllByRole("button")
-      .map((node) => node.getAttribute("aria-label"));
-    expect(labels).toEqual([
-      "无阴影",
-      "右下阴影",
-      "左下阴影",
-      "右上阴影",
-      "左上阴影",
-      "大阴影",
-      "外阴影",
-      "内阴影",
-      "透视阴影",
-    ]);
+    const directions=["右下阴影","左下阴影","右上阴影","左上阴影","大阴影"];
+    const labels = within(menu("阴影")).getAllByRole("button")
+      .map(node=>node.getAttribute("aria-label")??node.title);
+    expect(labels).toEqual(["固定菜单","无阴影","外阴影",...directions,
+      "内阴影",...directions.map(d=>"内阴影 · "+d),
+      "透视阴影",...directions.map(d=>"透视阴影 · "+d)]);
     expect(button("大阴影")).toHaveAttribute("aria-pressed", "true");
     expect(button("外阴影")).toHaveAttribute("aria-pressed", "true");
 
@@ -776,6 +768,17 @@ describe("阴影弹层", () => {
     fireEvent.click(button("阴影：更多选项"));
     fireEvent.click(menuItem("阴影选项…"));
     expect(actions.openStyleTab).toHaveBeenCalledWith("shadow");
+  });
+
+  it("图片与形状按同一规则比较，套用内阴影与透视预设时带上种类", () => {
+    const actions=setup(duo({kind:"image",shadow:LARGE??undefined}));
+    fireEvent.click(button("阴影：更多选项"));
+    expect(button("大阴影")).toHaveAttribute("aria-pressed","false");
+    for(const [label,kind] of [["内阴影","inner"],["透视阴影","perspective"]]) {
+      fireEvent.click(button(label+" · 左上阴影"));
+      expect(actions.setStyle).toHaveBeenLastCalledWith(expect.objectContaining({shadow:{...shadowPresetPatch("topLeft"),shadow_kind:kind}}));
+      fireEvent.click(button("阴影：更多选项"));
+    }
   });
 
   it("多选时图形的阴影不一致：预置都不高亮（种类都是向外投影，种类项高亮）", () => {

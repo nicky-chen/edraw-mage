@@ -5,16 +5,16 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ShadowChoices } from "@/components/ShadowChoices";
+import { ShadowGallery } from "@/components/ShadowChoices";
 import type { IconName } from "@/components/icons/Icon";
-import { ChoiceGroup, PickFeedback } from "@/components/StyleControls";
+import { PickFeedback } from "@/components/StyleControls";
 import {
   strokePatch,
   styleChange,
   useEditorActions,
   type EditorActions,
 } from "@/lib/editorActions";
-import { sameShadowKind, shadowKindOf, withShadowKind } from "@/lib/shadowKinds";
+import { selectedShadow } from "@/lib/shadowKinds";
 import { selectionCaps, styleCaps, type SelectionCaps, type StyleCaps } from "@/lib/selectionCaps";
 import {
   LINE_WIDTHS,
@@ -26,10 +26,8 @@ import {
   lastUsedOrTheme,
   mergeStroke,
   strokeOf,
-  toOpacityPercent,
 } from "@/lib/styleOptions";
 import type { Fill } from "@/lib/types/bindings/Fill";
-import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
 import { cn } from "@/lib/utils";
@@ -308,12 +306,6 @@ export function DistributeIcon({
 
 // ---- 选择集与样式动作 ----
 
-/** 阴影是否一致（多选回显用）：种类、颜色、不透明度、模糊、偏移任一不同就不高亮。 */
-const shadowKey = (item: RenderItem | null) =>
-  item?.shadow
-    ? `${item.shadow.shadow_kind ?? "outer"}|${item.shadow.color}|${toOpacityPercent(item.shadow.opacity)}|${item.shadow.blur}|${item.shadow.offset_x}|${item.shadow.offset_y}`
-    : "";
-
 /** 当前选择集与改样式的动作：回显取选择集末尾的元素，每次改动都记成「上次使用的值」。 */
 export interface StyleSelection {
   sel: SelectionCaps;
@@ -322,8 +314,6 @@ export interface StyleSelection {
   fill: Fill;
   /** 回显对象当前的线条（四个字段都有值）。 */
   stroke: StrokePatch;
-  /** 多选时图形的阴影不一致：预置不高亮。 */
-  shadowMixed: boolean;
   setFill: (fill: Fill) => void;
   /** 整套线条下发（分离按钮的主体一键套用）。 */
   setStroke: (stroke: StrokePatch) => void;
@@ -341,9 +331,6 @@ function useStyleSelection(): StyleSelection {
     caps: styleCaps(sel),
     fill: fillOf(sel.focus) ?? NO_FILL,
     stroke,
-    shadowMixed: sel.items.some(
-      (item) => item.kind === "shape" && shadowKey(item) !== shadowKey(sel.focus),
-    ),
     setFill: (fill) => {
       actions.setStyle(styleChange({ fill }));
       actions.rememberLastUsed({ fill });
@@ -531,39 +518,20 @@ function PaletteTool({ kind }: { kind: "fill" | "line" }) {
 
 export function ShadowMenu() {
   const { t } = useTranslation();
-  const { sel, caps, shadowMixed, setShadow } = useStyleSelection();
+  const { sel, caps, setShadow } = useStyleSelection();
   const actions = useEditorActions();
-  // 换种类时保留颜色 / 不透明度 / 模糊 / 偏移；多选种类不一致时不高亮
-  const kindMixed = sel.items.some(
-    (item) => item.kind === "shape" && !sameShadowKind(item.shadow, sel.focus?.shadow ?? null),
-  );
+  const {shadow,mixed,kindMixed} = selectedShadow(sel);
   return (
     <SplitMenu
       icon="shadow"
+      pinTitle={t("ribbon.shadow")}
       label={t("ribbon.shadow")}
       description={t("ribbon.hint.shadow")}
       disabled={!caps.shadow}
       onMain={() => setShadow(defaultLastUsed(actions).shadow)}
     >
-      <PopupBody>
-        <ShadowChoices
-          value={sel.focus?.shadow}
-          mixed={shadowMixed}
-          onPick={setShadow}
-          className="px-0"
-        />
-      </PopupBody>
-      <PopupBody>
-        <ChoiceGroup
-          label={t("panel.shadowKind")}
-          choices={[
-            { value: "outer", label: t("ribbon.style.shadowOn") },
-            { value: "inner", label: t("ribbon.style.shadowInner") },
-            { value: "perspective", label: t("ribbon.style.shadowPerspective") },
-          ]}
-          value={kindMixed ? null : shadowKindOf(sel.focus?.shadow)}
-          onPick={(kind) => setShadow(withShadowKind(sel.focus?.shadow ?? null, kind))}
-        />
+      <PopupBody className="px-1">
+        <ShadowGallery value={shadow} mixed={mixed} kindMixed={kindMixed} onPick={setShadow} disabled={!caps.shadow}/>
       </PopupBody>
       <PopupSeparator />
       <OptionsMenuItem

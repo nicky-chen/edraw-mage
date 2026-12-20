@@ -1,3 +1,4 @@
+import { PropertyColor, PropertyPercent } from "@/components/PropertyFields";
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -8,8 +9,6 @@ import {
   FillEditor,
   LineEditor,
   ShadowKindChoices,
-  SliderField,
-  StyleColorSwatches,
 } from "@/components/StyleControls";
 import { NumberField } from "@/components/ui/NumberField";
 import {
@@ -21,6 +20,7 @@ import {
 } from "@/lib/editorActions";
 import { useImageAsset } from "@/lib/imageSources";
 import {
+  selectedShadow,
   offsetToPolar,
   polarToOffset,
   shadowKindOf,
@@ -448,17 +448,6 @@ const SHADOW_OFFSET_MAX = 200;
 const SHADOW_DISTANCE_MAX = 200;
 const SHADOW_ANGLE_MAX = 359;
 
-/** 阴影是否一致（多选回显用）：种类、颜色、不透明度、模糊、偏移任一不同就不高亮预置。 */
-const sameShadow = (a: Shadow | null, b: Shadow | null) =>
-  a === null || b === null
-    ? a === b
-    : (a.shadow_kind ?? "outer") === (b.shadow_kind ?? "outer") &&
-      a.color.toLowerCase() === b.color.toLowerCase() &&
-      Math.abs(a.opacity - b.opacity) < 1e-6 &&
-      Math.abs(a.blur - b.blur) < 1e-6 &&
-      Math.abs(a.offset_x - b.offset_x) < 1e-6 &&
-      Math.abs(a.offset_y - b.offset_y) < 1e-6;
-
 /** 第一个阴影预置（右下阴影）的五个值：没有阴影时自定义从它起步。 */
 const FIRST_PRESET: Shadow = (() => {
   const first = shadowPresetPatch(SHADOW_PRESETS[0].id);
@@ -473,11 +462,9 @@ const FIRST_PRESET: Shadow = (() => {
  */
 function ShadowTab() {
   const { t } = useTranslation();
-  const { sel, caps, setShadow } = usePanelStyle();
-  const focus = sel.focus;
-  const shadow = focus?.shadow ?? null;
+  const { sel, caps, setShadow,themeColors } = usePanelStyle();
+  const {focus,shadow,mixed,kindMixed} = selectedShadow(sel);
   const off = !caps.shadow;
-  const mixed = sel.items.some((item) => item.kind === "shape" && !sameShadow(item.shadow, shadow));
   const kind = shadowKindOf(shadow);
   // 没有阴影时在「右下阴影」的基础上改：动任何一个自定义项都会得到一个阴影
   const base: Shadow = shadow ?? FIRST_PRESET;
@@ -497,19 +484,10 @@ function ShadowTab() {
       </Section>
       <Section title={t("panel.customShadow")}>
         <div className={cn("flex flex-col gap-3", off && "pointer-events-none opacity-60")}>
-          <StyleColorSwatches
-            themeColors={[]}
-            standardColors={STANDARD_COLORS}
-            value={shadow?.color ?? null}
-            disabled={off}
-            onPick={(color) => edit({ color })}
-          />
-          <SliderField
-            label={t("ribbon.style.transparency")}
-            value={toTransparency(base.opacity)}
-            disabled={off}
-            onCommit={(percent) => edit({ opacity: toOpacity(percent) })}
-          />
+          <fieldset disabled={off} key={focus?.id} className="min-w-0 px-1">
+          <PropertyColor color={base.color} themeColors={themeColors} onPick={color=>edit({color})}/>
+          <PropertyPercent label={t("ribbon.style.transparency")} value={toTransparency(base.opacity)} onCommit={percent=>edit({opacity:toOpacity(percent)})}/>
+          </fieldset>
           <div className="flex flex-col gap-1.5">
             <NumberField
               label={t("panel.blur")}
@@ -568,7 +546,7 @@ function ShadowTab() {
       </Section>
       <Section title={t("panel.shadowKind")}>
         <ShadowKindChoices
-          value={kind}
+          value={kindMixed ? null : kind}
           disabled={off}
           onPick={(next) => setShadow(withShadowKind(shadow, next))}
         />

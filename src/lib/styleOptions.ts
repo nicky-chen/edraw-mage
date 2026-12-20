@@ -122,7 +122,7 @@ export const toTransparency = (opacity: number) => Math.round((1 - opacity) * 10
 export const toOpacity = (transparency: number) => 1 - transparency / 100;
 
 /** 把不透明度写成 0–100 的整数百分比（不透明度）。 */
-export const toOpacityPercent = (opacity: number) => Math.round(opacity * 100);
+const toOpacityPercent = (opacity: number) => Math.round(opacity * 100);
 
 /** 无填充 / 无线条的请求体。 */
 export const NO_FILL: Fill = { kind: "none", color: null, opacity: 1, gradient: null };

@@ -1,3 +1,4 @@
+import type { SelectionCaps } from "./selectionCaps";
 import documentColors from "@/lib/documentColors.json";
 import { SHADOW_PRESETS } from "@/lib/shadowPresets";
 import type { Shadow } from "@/lib/types/bindings/Shadow";
@@ -39,14 +40,43 @@ export function withShadowKind(shadow: Shadow | null, kind: ShadowKind): ShadowP
 }
 
 /** 偏移 → 距离（pt）与角度（度）：0° 朝右、90° 朝下（屏幕坐标，顺时针为正），与界面一致。 */
-export function offsetToPolar(offsetX: number, offsetY: number): { distance: number; angle: number } {
+export function offsetToPolar(
+  offsetX: number,
+  offsetY: number,
+): { distance: number; angle: number } {
   const distance = Math.hypot(offsetX, offsetY);
   const angle = (Math.atan2(offsetY, offsetX) * 180) / Math.PI;
   return { distance, angle: (angle + 360) % 360 };
 }
 
 /** 距离与角度 → 偏移：角度按屏幕坐标顺时针为正。 */
-export function polarToOffset(distance: number, angle: number): { offset_x: number; offset_y: number } {
+export function polarToOffset(
+  distance: number,
+  angle: number,
+): { offset_x: number; offset_y: number } {
   const radians = (angle * Math.PI) / 180;
   return { offset_x: distance * Math.cos(radians), offset_y: distance * Math.sin(radians) };
+}
+
+/** 阴影是否一致（多选回显用）：种类、颜色、不透明度、模糊、偏移任一不同就不高亮预置。 */
+export const sameShadow = (a: Shadow | null, b: Shadow | null) =>
+  a === null || b === null
+    ? a === b
+    : (a.shadow_kind ?? "outer") === (b.shadow_kind ?? "outer") &&
+      a.color.toLowerCase() === b.color.toLowerCase() &&
+      Math.abs(a.opacity - b.opacity) < 1e-6 &&
+      Math.abs(a.blur - b.blur) < 1e-6 &&
+      Math.abs(a.offset_x - b.offset_x) < 1e-6 &&
+      Math.abs(a.offset_y - b.offset_y) < 1e-6;
+
+export function selectedShadow(sel: SelectionCaps) {
+  const targets = sel.items.filter((item) => item.kind === "shape" || item.kind === "image");
+  const focus = targets.at(-1);
+  const shadow = focus?.shadow ?? null;
+  return {
+    shadow,
+    focus,
+    mixed: targets.some((item) => !sameShadow(item.shadow ?? null, shadow)),
+    kindMixed: targets.some((item) => !sameShadowKind(item.shadow ?? null, shadow)),
+  };
 }

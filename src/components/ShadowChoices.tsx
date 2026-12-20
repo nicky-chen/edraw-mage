@@ -1,3 +1,6 @@
+import { sameShadow, shadowKindOf, withShadowKind } from "@/lib/shadowKinds";
+import { useId } from "react";
+import type { ShadowKind } from "@/lib/types/bindings/ShadowKind";
 import { useTranslation } from "react-i18next";
 
 import { useAfterPick } from "@/components/StyleControls";
@@ -10,19 +13,6 @@ import {
 import type { Shadow } from "@/lib/types/bindings/Shadow";
 import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
 import { cn } from "@/lib/utils";
-
-/** 两个阴影是否一样（数值留一点浮点余量；种类也要一样——预置都是向外投影）。 */
-function sameShadow(a: Shadow, b: Shadow): boolean {
-  const near = (x: number, y: number) => Math.abs(x - y) < 1e-6;
-  return (
-    a.color.toLowerCase() === b.color.toLowerCase() &&
-    (a.shadow_kind ?? "outer") === (b.shadow_kind ?? "outer") &&
-    near(a.opacity, b.opacity) &&
-    near(a.blur, b.blur) &&
-    near(a.offset_x, b.offset_x) &&
-    near(a.offset_y, b.offset_y)
-  );
-}
 
 /**
  * 一个阴影预置的小预览：线框方块 + 往对应方向错开的投影。偏移画成 1.2 倍（不封顶），
@@ -83,10 +73,7 @@ export function ShadowChoices({
   const preset = mixed ? null : shadowPresetIdOf(value);
   const whole = preset && preset !== "none" ? shadowPresetPatch(preset) : null;
   const matches =
-    preset === "none" ||
-    (whole?.kind === "set" &&
-      value != null &&
-      sameShadow(whole, value as typeof whole));
+    preset === "none" || (whole?.kind === "set" && value != null && sameShadow(whole, value));
   const current = matches && preset ? preset : "";
   return (
     <div
@@ -125,5 +112,153 @@ export function ShadowChoices({
         );
       })}
     </div>
+  );
+}
+
+function CastPreview({
+  kind,
+  preset,
+}: {
+  kind: ShadowKind;
+  preset: (typeof SHADOW_PRESETS)[number];
+}) {
+  const id = useId();
+  const x = Math.sign(preset.x) * Math.min(6, Math.abs(preset.x));
+  const y = Math.sign(preset.y) * Math.min(6, Math.abs(preset.y));
+  const inner = kind === "inner";
+  return (
+    <svg viewBox="0 0 40 40" width={38} height={38} aria-hidden="true">
+      <defs>
+        <filter id={id} x="-100%" y="-100%" width="300%" height="300%">
+          <feGaussianBlur stdDeviation={preset.blur / 5} />
+        </filter>
+        <clipPath id={id + "clip"}>
+          <rect x="9" y="9" width="22" height="22" rx="1" />
+        </clipPath>
+      </defs>
+      {inner && <rect x="9" y="9" width="22" height="22" className="fill-background" />}
+      <g clipPath={inner ? "url(#" + id + "clip)" : undefined}>
+        <g filter={"url(#" + id + ")"} opacity={inner ? 0.52 : 0.36} className="fill-foreground">
+          {kind === "perspective" ? (
+            <path
+              d={"M9 31H31L" + (31 + x * 2) + " " + (y < 0 ? 18 : 37) + "H" + (9 + x * 2) + "Z"}
+            />
+          ) : (
+            <rect
+              x={9 + x}
+              y={9 + y}
+              width="22"
+              height="22"
+              rx="1"
+              strokeWidth={inner ? 4 : 0}
+              className={inner ? "fill-none stroke-foreground" : "fill-foreground"}
+            />
+          )}
+        </g>
+      </g>
+      <rect
+        x="9"
+        y="9"
+        width="22"
+        height="22"
+        rx="1"
+        className={cn("stroke-tertiary", inner ? "fill-none" : "fill-background")}
+      />
+    </svg>
+  );
+}
+
+export function ShadowGallery({
+  value,
+  mixed,
+  kindMixed,
+  onPick,
+  disabled,
+}: {
+  value: Shadow | null;
+  mixed: boolean;
+  kindMixed: boolean;
+  disabled: boolean;
+  onPick: (patch: ShadowPatch) => void;
+}) {
+  const { t } = useTranslation();
+  const after = useAfterPick();
+  const apply = (patch: ShadowPatch) => {
+    onPick(patch);
+    after();
+  };
+  const kinds = [
+    ["outer", t("ribbon.style.shadowOn")],
+    ["inner", t("ribbon.style.shadowInner")],
+    ["perspective", t("ribbon.style.shadowPerspective")],
+  ] as const;
+  return (
+    <fieldset disabled={disabled} className="space-y-1 disabled:opacity-50">
+      <button
+        type="button"
+        aria-label={t("shadow.none")}
+        aria-pressed={!value && !mixed}
+        className="flex h-7 w-full items-center gap-2 rounded-sm px-1 hover:bg-menu-hover aria-pressed:bg-accent"
+        onClick={() => apply({ kind: "none" })}
+      >
+        <svg
+          width="18"
+          height="16"
+          aria-hidden="true"
+          className="border border-border bg-background"
+        >
+          <path d="M0 14L16 0" className="stroke-destructive" />
+        </svg>
+        {t("shadow.none")}
+      </button>
+      {kinds.map(([kind, label]) => (
+        <div key={kind} role="group" aria-label={label}>
+          <button
+            type="button"
+            className="flex h-7 w-full items-center rounded-sm px-1 hover:bg-menu-hover aria-pressed:text-primary"
+            aria-label={label}
+            aria-pressed={!kindMixed && !!value && shadowKindOf(value) === kind}
+            onClick={() => apply(withShadowKind(value, kind))}
+          >
+            {label}
+          </button>
+          <div
+            className="grid grid-cols-5 gap-1"
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              event.stopPropagation();
+              const items = Array.from(event.currentTarget.querySelectorAll("button"));
+              const index = items.indexOf(event.target as HTMLButtonElement);
+              items[
+                (index + (event.key === "ArrowLeft" ? -1 : 1) + items.length) % items.length
+              ]?.focus();
+            }}
+          >
+            {SHADOW_PRESETS.map((preset) => {
+              const patch = shadowPresetPatch(preset.id);
+              if (patch.kind !== "set") return null;
+              const next = kind === "outer" ? patch : { ...patch, shadow_kind: kind };
+              const selected = !mixed && sameShadow(value, next);
+              const name = (kind === "outer" ? "" : label + " · ") + t("shadow." + preset.id);
+              return (
+                <button
+                  type="button"
+                  key={preset.id}
+                  aria-label={name}
+                  aria-pressed={selected}
+                  title={name}
+                  data-autofocus={selected ? "" : undefined}
+                  className="flex h-10 items-center justify-center rounded-sm hover:bg-menu-hover aria-pressed:bg-accent aria-pressed:ring-1 aria-pressed:ring-primary"
+                  onClick={() => apply(next)}
+                >
+                  <CastPreview kind={kind} preset={preset} />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </fieldset>
   );
 }

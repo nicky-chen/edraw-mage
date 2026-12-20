@@ -364,7 +364,7 @@ export function ShadowKindChoices({
   onPick,
   disabled = false,
 }: {
-  value: ShadowKind;
+  value: ShadowKind | null;
   onPick: (kind: ShadowKind) => void;
   disabled?: boolean;
 }) {
