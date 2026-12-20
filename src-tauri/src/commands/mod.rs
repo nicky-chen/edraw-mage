@@ -5,11 +5,13 @@ pub mod arrange;
 pub mod doc;
 pub mod edit;
 pub mod export;
+pub mod fill_tiles;
 pub mod history;
 pub mod image;
 pub mod layers;
 pub mod ports;
 pub mod settings;
+pub mod slideshow;
 pub mod style;
 pub mod symbols;
 pub mod templates;
@@ -87,6 +89,9 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "symbol_save",
     "symbol_remove",
     "pages_render",
+    "slideshow_list",
+    "slideshow_save",
+    "slideshow_remove",
     "text_find",
     "text_replace",
     "doc_stats",
@@ -109,6 +114,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "export_svg",
     "export_pdf",
     "file_save",
+    "fill_tile_catalog",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。
@@ -177,6 +183,24 @@ pub(crate) fn commit_change_with(
     auto_expand(&editor.doc, &mut change);
     change.apply(&mut editor.doc)?;
     editor.history.commit_as(change, merge_key, kind, count);
+    Ok(())
+}
+
+/// 与 [`commit_change`] 相同，另外连带一步文档级修改——文档记住的主题（套用主题时用）：
+/// 页面颜色与文档记的主题合成一步撤销。页面上什么都没变（空页套主题）时只要主题变了也入栈。
+pub(crate) fn commit_change_with_theme(
+    editor: &mut Editor,
+    mut change: ChangeSet,
+    theme: crate::engine::history::ThemeChange,
+) -> AppResult<()> {
+    edit::abandon_gesture(editor);
+    if !(change.is_empty() || change.is_noop()) {
+        auto_expand(&editor.doc, &mut change);
+        change.apply(&mut editor.doc)?;
+    }
+    editor
+        .history
+        .commit_with_theme(&mut editor.doc, change, None, Some(theme));
     Ok(())
 }
 
@@ -411,6 +435,8 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
             can_redo: editor.history.can_redo(),
             dirty: editor.dirty,
             can_paste: !editor.clipboard.is_empty(),
+            // 文档记住的当前主题：主题画廊照它标出「当前」，撤销套用时跟着回去
+            theme: editor.doc.theme.clone(),
         },
         page: page_summary(page, editor.doc.active_page),
         items,
@@ -427,6 +453,8 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         history: Some(editor.history.summary()),
         // 页面上全部图形的自定义连接点：连接点工具照它画标记
         custom_ports: custom_port_dots(page),
+        // 自定义放映方案随场景下发：页面增删之后，方案里的页面下标总是当下有效的
+        slideshows: crate::engine::slideshow::summaries(&editor.doc, &editor.slideshows),
     })
 }
 

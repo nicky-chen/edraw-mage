@@ -191,5 +191,7 @@ pub fn document_of(id: &str) -> Option<Document> {
         title: template.name.to_string(),
         pages: vec![page],
         active_page: 0,
+        // 模板不声明用的是哪套主题：文档先不记，用户在画廊里套用后才记
+        theme: None,
     })
 }

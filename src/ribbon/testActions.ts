@@ -98,6 +98,24 @@ const TEST_THEMES: ThemeSummary[] = [
     text: ink,
     connector: ink,
     colors: [],
+    schemes: [
+      {
+        id: "light",
+        fills: [documentColors.palette[5]],
+        line: ink,
+        text: ink,
+        connector: ink,
+        colors: [],
+      },
+      {
+        id: "dark",
+        fills: [documentColors.palette[1]],
+        line: documentColors.palette[0],
+        text: documentColors.palette[0],
+        connector: documentColors.palette[0],
+        colors: [],
+      },
+    ],
   },
   {
     id: "violet",
@@ -106,6 +124,24 @@ const TEST_THEMES: ThemeSummary[] = [
     text: ink,
     connector: documentColors.palette[2],
     colors: [],
+    schemes: [
+      {
+        id: "light",
+        fills: [documentColors.palette[18]],
+        line: documentColors.palette[2],
+        text: ink,
+        connector: documentColors.palette[2],
+        colors: [],
+      },
+      {
+        id: "dark",
+        fills: [documentColors.palette[1]],
+        line: documentColors.palette[0],
+        text: documentColors.palette[0],
+        connector: documentColors.palette[0],
+        colors: [],
+      },
+    ],
   },
   {
     id: "warm",
@@ -114,6 +150,24 @@ const TEST_THEMES: ThemeSummary[] = [
     text: ink,
     connector: documentColors.palette[15],
     colors: [],
+    schemes: [
+      {
+        id: "light",
+        fills: [documentColors.palette[13]],
+        line: documentColors.palette[15],
+        text: ink,
+        connector: documentColors.palette[15],
+        colors: [],
+      },
+      {
+        id: "dark",
+        fills: [documentColors.palette[1]],
+        line: documentColors.palette[0],
+        text: documentColors.palette[0],
+        connector: documentColors.palette[0],
+        colors: [],
+      },
+    ],
   },
 ];
 
@@ -170,6 +224,7 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     tool: "select",
     themes: TEST_THEMES,
     theme: "business",
+    themeScheme: 0,
     symbols: TEST_SYMBOLS,
     importSymbolPack: vi.fn(),
     libraryCategories: [],
@@ -179,6 +234,8 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     formatBrush: null,
     freehandConnector: false,
     pageStats: vi.fn(() => Promise.resolve([])),
+    // 自定义放映方案：默认一份都没有（视图选项卡的下拉不出现）
+    slideshows: [],
     // 样式面板的页签、上次使用的填充 / 线条 / 阴影、主题配色与快速样式（引擎随主题下发）、锁定纵横比
     styleTab: "fill",
     lastUsed: { fill: null, stroke: null, shadow: null },
@@ -219,6 +276,7 @@ const ACTION_NAMES: Record<string, true> = {
   openPanel: true,
   present: true,
   openCustomSlideshow: true,
+  presentSlideshow: true,
   setZoom: true,
   zoomOut: true,
   zoomIn: true,

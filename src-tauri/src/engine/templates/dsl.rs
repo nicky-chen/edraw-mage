@@ -446,7 +446,7 @@ impl Sketch {
     /// 主题的色档不够多时取最深的一档。
     fn color_of(&self, paint: Paint) -> String {
         let level = match paint {
-            Paint::Default => return theme::THEMES[0].fills[0].to_string(),
+            Paint::Default => return theme::THEMES[0].default_scheme().fills[0].to_string(),
             Paint::Tint => 0,
             Paint::Soft => 1,
             Paint::Accent => 2,
@@ -454,7 +454,8 @@ impl Sketch {
             Paint::Deep => 4,
             Paint::None => return String::new(),
         };
-        let fills = self.theme.fills;
+        // 模板用的是主题的默认方案（第一组配色）
+        let fills = self.theme.default_scheme().fills;
         fills[level.min(fills.len() - 1)].to_string()
     }
 
@@ -475,7 +476,7 @@ impl Sketch {
         style.color = if background.is_dark() {
             self.color_of(Paint::Default)
         } else {
-            self.theme.text.to_string()
+            self.theme.default_scheme().text.to_string()
         };
         style
     }
@@ -551,19 +552,21 @@ impl Sketch {
                 color: None,
                 opacity: 1.0,
                 gradient: None,
+                tile: None,
             },
             paint => Fill {
                 kind: FillKind::Solid,
                 color: Some(self.color_of(paint)),
                 opacity: 1.0,
                 gradient: None,
+                tile: None,
             },
         };
         shape.style.stroke = Stroke {
             color: spec
                 .stroke
                 .map(|paint| self.color_of(paint))
-                .unwrap_or_else(|| self.theme.line.to_string()),
+                .unwrap_or_else(|| self.theme.default_scheme().line.to_string()),
             width: if spec.stroke == Some(Paint::None) {
                 0.0
             } else {
@@ -698,7 +701,7 @@ impl Sketch {
             },
             waypoints: Vec::new(),
             style: LineStyle {
-                color: self.theme.connector.to_string(),
+                color: self.theme.default_scheme().connector.to_string(),
                 width: line.width,
                 dash: if line.dashed {
                     DashStyle::Dash

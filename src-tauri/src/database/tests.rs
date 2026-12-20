@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use super::{schema, AssetRecord, Database, DB_FILE_NAME, SOURCE_BLANK};
 use crate::engine::model::{
-    DefaultLayer, Document, Element, ElementBase, ImageElement, Layer, LineJumpStyle, Page,
-    PageSize, ShapeElement, ShapeKind,
+    AppliedTheme, DefaultLayer, Document, Element, ElementBase, ImageElement, Layer, LineJumpStyle,
+    Page, PageSize, ShapeElement, ShapeKind,
 };
 
 fn sample_doc() -> Document {
@@ -668,4 +668,170 @@ fn pages_from_before_line_jump_read_back_as_no_style() {
     assert_eq!(back, doc);
 
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+}
+
+#[test]
+fn an_older_database_without_theme_columns_opens_and_records_themes() {
+    // 主题落库之前建的库：documents 表有标签条的几列，但没有 theme / theme_scheme
+    let path = temp_db_path();
+    std::fs::create_dir_all(path.parent().expect("data dir")).expect("mkdir");
+    {
+        let conn = rusqlite::Connection::open(&path).expect("old db");
+        conn.execute_batch(
+            "CREATE TABLE documents (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, active_page INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+                open INTEGER NOT NULL DEFAULT 1, opened_at INTEGER NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'blank');
+             CREATE TABLE pages (
+                id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL, name TEXT NOT NULL, width REAL NOT NULL, height REAL NOT NULL,
+                content TEXT NOT NULL);
+             INSERT INTO documents VALUES ('old', '旧文档', 0, 1, 1, 1, 1, 'blank');
+             INSERT INTO pages VALUES ('p1', 'old', 0, '页面-1', 842.0, 595.0, '[]');
+             PRAGMA user_version = 1;",
+        )
+        .expect("old schema");
+    }
+
+    // 打开时补上两列；旧文档读出来是「没套过主题」
+    let mut db = Database::open(&path).expect("upgrade");
+    let old = db.load_document("old").expect("load").expect("旧文档");
+    assert_eq!(old.theme, None);
+    let columns: Vec<String> = db
+        .conn
+        .prepare("PRAGMA table_info(documents)")
+        .expect("columns")
+        .query_map([], |row| row.get::<_, String>(1))
+        .expect("columns")
+        .filter_map(Result::ok)
+        .collect();
+    assert!(columns.contains(&"theme".to_string()), "补上 theme 列");
+    assert!(
+        columns.contains(&"theme_scheme".to_string()),
+        "补上 theme_scheme 列"
+    );
+
+    // 旧文档套上主题并保存：重新打开库文件还在
+    let mut doc = old;
+    doc.theme = Some(AppliedTheme {
+        id: "rose".to_string(),
+        scheme: 1,
+    });
+    db.save_document(&doc).expect("save");
+    drop(db);
+    let db = Database::open(&path).expect("reopen");
+    let theme = db
+        .load_document("old")
+        .expect("load")
+        .expect("旧文档")
+        .theme
+        .expect("重开后主题还在");
+    assert_eq!((theme.id.as_str(), theme.scheme), ("rose", 1));
+
+    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+}
+
+#[test]
+fn a_broken_theme_row_reads_as_no_theme_or_the_first_scheme() {
+    // 库里的行被写坏了：主题标识是空串按没套过算；方案下标是负数或超出 u32 按第 0 组算，不让文档打不开
+    let mut db = Database::open_in_memory().expect("memory db");
+    let doc = sample_doc();
+    db.insert_document(&doc, SOURCE_BLANK).expect("insert");
+    for (theme, scheme, expected) in [
+        ("", 3_i64, None),
+        ("warm", -1_i64, Some(("warm", 0_u32))),
+        ("warm", 5_000_000_000_i64, Some(("warm", 0))),
+    ] {
+        db.conn
+            .execute(
+                "UPDATE documents SET theme = ?2, theme_scheme = ?3 WHERE id = ?1",
+                params![doc.id, theme, scheme],
+            )
+            .expect("corrupt theme");
+        let loaded = db.load_document(&doc.id).expect("load").expect("document");
+        assert_eq!(
+            loaded.theme.map(|theme| (theme.id, theme.scheme)),
+            expected.map(|(id, scheme)| (id.to_string(), scheme)),
+            "theme={theme:?} scheme={scheme}"
+        );
+    }
+}
+
+// ---- 阴影与填充的种类扩展：落库往返 ----
+
+#[test]
+fn pattern_fills_and_every_shadow_kind_roundtrip_through_the_database() {
+    use crate::engine::model::{Fill, Shadow, ShadowKind, TileStyle};
+    // 页面以 JSON 落库：新字段（填充的 tile、阴影的 shadow_kind）原样写出去、原样读回来。
+    // 表结构不用动（没有新表、新列）。
+    let mut db = Database::open_in_memory().expect("memory db");
+    let mut doc = sample_doc();
+    let mut patterned = ShapeElement::new(40.0, 120.0, 120.0, 60.0, ShapeKind::Rectangle);
+    patterned.style.fill = Fill::pattern(TileStyle::Brick, "#191919", "#fff8ef");
+    patterned.style.shadow = Some(Shadow {
+        shadow_kind: ShadowKind::Inner,
+        blur: 5.0,
+        ..Shadow::default()
+    });
+    doc.pages[0].elements.push(Element::Shape(patterned));
+    let mut textured = ShapeElement::new(40.0, 200.0, 120.0, 60.0, ShapeKind::Ellipse);
+    textured.style.fill = Fill::texture(TileStyle::Weave, "#515a6e", "#f4f4f4");
+    textured.style.shadow = Some(Shadow {
+        shadow_kind: ShadowKind::Perspective,
+        ..Shadow::default()
+    });
+    doc.pages[0].elements.push(Element::Shape(textured));
+    db.insert_document(&doc, SOURCE_BLANK).expect("insert");
+    assert_eq!(
+        schema::user_version(&db.conn).expect("version"),
+        schema::SCHEMA_VERSION
+    );
+
+    let back = db.load_document(&doc.id).expect("load").expect("document");
+    assert_eq!(back, doc, "图案 / 纹理与阴影的种类都要原样读回");
+
+    // 旧版本写下的行：没有 shadow_kind 与 tile 两个字段，照样读得进来——阴影是向外投影，
+    // 缺了单元数据的图案填充还在（渲染时退回前景色的单色，内容不丢）
+    let mut legacy = serde_json::to_value(&doc.pages[0].elements).expect("serialize");
+    for index in [1usize, 2] {
+        let shape = &mut legacy.as_array_mut().expect("array")[index];
+        shape["style"]["shadow"]
+            .as_object_mut()
+            .expect("shadow")
+            .remove("shadow_kind");
+        shape["style"]["fill"]
+            .as_object_mut()
+            .expect("fill")
+            .remove("tile");
+    }
+    db.conn
+        .execute(
+            "UPDATE pages SET content = ?1 WHERE document_id = ?2 AND position = 0",
+            params![legacy.to_string(), doc.id],
+        )
+        .expect("rewrite as legacy");
+    let back = db.load_document(&doc.id).expect("load").expect("document");
+    let shapes: Vec<&ShapeElement> = back.pages[0]
+        .elements
+        .iter()
+        .filter_map(|element| match element {
+            Element::Shape(shape) => Some(shape),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shapes.len(), 3);
+    for shape in &shapes[1..] {
+        assert_eq!(
+            shape.style.shadow.as_ref().map(|shadow| shadow.shadow_kind),
+            Some(ShadowKind::Outer),
+            "旧版本的阴影都是向外投影"
+        );
+        assert!(shape.style.fill.tile.is_none());
+    }
+    assert_eq!(
+        shapes[1].style.fill.kind,
+        crate::engine::model::FillKind::Pattern
+    );
+    assert_eq!(shapes[1].style.fill.color.as_deref(), Some("#191919"));
 }

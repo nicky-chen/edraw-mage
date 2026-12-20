@@ -320,7 +320,7 @@
       "fillGradient": "Gradient fill",
       "fillMonoGradient": "Monochromatic gradient",
       "fillPattern": "Pattern fill",
-      "fillTexture": "Picture or texture fill",
+      "fillTexture": "Texture fill",
       "color": "Color",
       "themeColors": "Theme colors",
       "standardColors": "Standard colors",
@@ -341,7 +341,31 @@
       "arrowSize": "Arrow size",
       "shadowOn": "Outer shadow",
       "shadowInner": "Inner shadow",
-      "shadowPerspective": "Perspective shadow"
+      "shadowPerspective": "Perspective shadow",
+      "effects": {
+        "foreground": "Foreground",
+        "background": "Background",
+        "patternStyle": "Pattern",
+        "textureStyle": "Texture",
+        "tile": {
+          "diagonal": "Diagonal lines",
+          "reverse_diagonal": "Reverse diagonal",
+          "cross_hatch": "Cross-hatch",
+          "horizontal": "Horizontal lines",
+          "vertical": "Vertical lines",
+          "grid": "Grid",
+          "dots": "Dots",
+          "brick": "Brick",
+          "weave": "Weave",
+          "basket": "Basket weave",
+          "linen": "Linen",
+          "grain": "Grain",
+          "wave": "Waves",
+          "honeycomb": "Honeycomb",
+          "scales": "Scales",
+          "zigzag": "Zigzag"
+        }
+      }
     },
     "arrange": {
       "size": "Size",
@@ -428,6 +452,10 @@
       "none": "None",
       "arc": "Arc",
       "gap": "Gap"
+    },
+    "view": {
+      "gridAndMargins": "Grid & Margins",
+      "slideshowPlans": "Slideshow plans"
     }
   },
   "rail": {
@@ -584,7 +612,10 @@
     "customShadow": "Custom",
     "blur": "Blur",
     "offsetX": "X offset",
-    "offsetY": "Y offset"
+    "offsetY": "Y offset",
+    "shadowKind": "Shadow kind",
+    "shadowDistance": "Distance",
+    "shadowAngle": "Angle"
   },
   "status": {
     "pages": "Pages",
@@ -767,7 +798,20 @@
       "intervalSeconds": "{{seconds}} s",
       "escHint": "Press Esc to exit the slideshow",
       "endTitle": "The end",
-      "endHint": "Press once more to exit the slideshow"
+      "endHint": "Press once more to exit the slideshow",
+      "plans": {
+        "listLabel": "Slideshow plans",
+        "new": "New",
+        "emptyList": "No saved plans yet",
+        "play": "Play",
+        "rename": "Rename",
+        "delete": "Delete",
+        "name": "Name",
+        "save": "Save",
+        "nameRequired": "Plan name cannot be empty",
+        "noPages": "A plan needs at least one page",
+        "defaultName": "Custom show {{n}}"
+      }
     },
     "navigator": "Page navigator"
   },
@@ -787,7 +831,20 @@
     "violet": "Violet",
     "sunset": "Sunset red",
     "grayscale": "Grayscale",
-    "night": "Night"
+    "night": "Night",
+    "ocean": "Ocean teal",
+    "rose": "Rose pink",
+    "earth": "Earth brown",
+    "golden": "Golden yellow",
+    "denim": "Denim blue",
+    "candy": "Candy",
+    "scheme": {
+      "light": "Light",
+      "dark": "Dark",
+      "night": "Night",
+      "dawn": "Dawn"
+    },
+    "pickFirst": "Pick a theme first"
   },
   "shape": {
     "rectangle": "Rectangle",

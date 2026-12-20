@@ -1,6 +1,7 @@
-//! 主题：一组配色（填充序列、线条色、文字色、连接线色、主题颜色）。套用时给整页元素重新上色，
-//! 几何与文字内容不动：形状的填充按它在页面里的先后轮换取色，原本没有填充的形状保持
-//! 无填充；描边、文字、连接线各用主题的对应颜色。
+//! 主题：一套主题（[`Theme`]）是若干组配色方案（[`Scheme`]），每组是一套配色——填充序列、线条色、
+//! 文字色、连接线色、主题颜色。套用时给整页元素按所选方案重新上色，几何与文字内容不动：形状的填充
+//! 按它在页面里的先后轮换取色，原本没有填充的形状保持无填充；描边、文字、连接线各用方案的对应颜色。
+//! 套用后文档记住主题与方案（[`AppliedTheme`]），撤销时连同页面颜色一起回去。
 //!
 //! 颜色的公共工具也在这里：色值解析 / 校验（[`parse_color`]）与亮暗变体（[`tint_shade`]）——
 //! 文档里的颜色一律是 `#rrggbb`（或带透明通道的 `#aarrggbb`），由界面下发的色值在命令层校验。
@@ -9,30 +10,51 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use super::dto::{QuickStyle, QuickStyleCatalog};
-use super::model::{Arrowhead, DashStyle, Element, Fill, FillKind, Page, Stroke};
+use super::model::{AppliedTheme, Arrowhead, DashStyle, Element, Fill, FillKind, Page, Stroke};
 use super::ops::ChangeSet;
 use crate::error::{AppError, AppResult};
 
 /// 主题颜色里每个基准色带的亮暗变体：向白 60%、向白 30%、原色、向黑 30%、向黑 45%。
 pub const THEME_COLOR_VARIANTS: [f64; 5] = [0.6, 0.3, 0.0, -0.3, -0.45];
 
-/// 给界面用的主题摘要：标识与配色（画色板预览）。
+/// 给界面用的一组配色方案：标识与配色（画预览色带、「颜色」菜单按它列出）。
+/// 名称不在数据里：界面按 `id` 走 i18n（`theme.scheme.<id>`）。
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[ts(export, export_to = "../../src/lib/types/bindings/ThemeSummary.ts")]
-pub struct ThemeSummary {
+#[ts(export, export_to = "../../src/lib/types/bindings/ThemeScheme.ts")]
+pub struct ThemeScheme {
+    /// 方案标识（一套主题内唯一）。
     pub id: String,
+    /// 形状填充的取色序列（按形状先后轮换）。
     pub fills: Vec<String>,
     pub line: String,
     pub text: String,
     pub connector: String,
-    /// 色板「主题颜色」区的颜色：按基准色分组、每组 5 个（亮 60% / 亮 30% / 原色 / 暗 30% / 暗 45%），
+    /// 「主题颜色」区的颜色：按基准色分组、每组 5 个（亮 60% / 亮 30% / 原色 / 暗 30% / 暗 45%），
     /// 第一个基准色是主题主色。组数 = `colors.len() / 5`。
     pub colors: Vec<String>,
 }
 
-/// 一个内置主题。名称不在数据里：界面按 `id` 走 i18n。
+/// 给界面用的主题摘要：标识、全部配色方案，外加默认方案（第一组）的配色。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ThemeSummary.ts")]
+pub struct ThemeSummary {
+    pub id: String,
+    /// 以下是默认方案（`schemes` 的第一组）的配色：画廊小图、只认一套配色的调用处照它画。
+    pub fills: Vec<String>,
+    pub line: String,
+    pub text: String,
+    pub connector: String,
+    /// 「主题颜色」区的颜色：按基准色分组、每组 5 个（亮 60% / 亮 30% / 原色 / 暗 30% / 暗 45%），
+    /// 第一个基准色是主题主色。组数 = `colors.len() / 5`。
+    pub colors: Vec<String>,
+    /// 全部配色方案，顺序即界面上的顺序；第一组是默认方案。
+    pub schemes: Vec<ThemeScheme>,
+}
+
+/// 一组配色方案。名称不在数据里：界面按 `id` 走 i18n。
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Theme {
+pub struct Scheme {
+    /// 方案标识（一套主题内唯一；界面翻译键 `theme.scheme.<id>`）。
     pub id: &'static str,
     /// 形状填充的取色序列（浅 → 深，按形状先后轮换）。
     pub fills: &'static [&'static str],
@@ -44,86 +66,378 @@ pub struct Theme {
     pub accents: &'static [&'static str],
 }
 
-/// 内置主题。第一项是默认配色（与 `ShapeStyle::default` 一致）。
+/// 一个内置主题：若干组配色方案。名称不在数据里：界面按 `id` 走 i18n。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Theme {
+    pub id: &'static str,
+    /// 配色方案，第一组是默认方案（至少两组：一组亮、一组暗，或另一种配色）。
+    pub schemes: &'static [Scheme],
+}
+
+impl Theme {
+    /// 默认方案（第一组）。
+    pub fn default_scheme(&self) -> &'static Scheme {
+        &self.schemes[0]
+    }
+
+    /// 第 `index` 组方案；越界返回 `None`。
+    pub fn scheme(&self, index: u32) -> Option<&'static Scheme> {
+        self.schemes.get(index as usize)
+    }
+}
+
+/// 内置主题。第一项是默认配色（与 `ShapeStyle::default` 一致）。每套至少两组方案，全部自拟。
 pub const THEMES: &[Theme] = &[
     Theme {
         id: "default",
-        fills: &["#ffffff"],
-        line: "#191919",
-        text: "#191919",
-        connector: "#191919",
-        accents: &[
-            "#017fff", "#4892ff", "#1abc9c", "#2ecc71", "#f5a623", "#e74c3c", "#9b59b6", "#515a6e",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#ffffff"],
+                line: "#191919",
+                text: "#191919",
+                connector: "#191919",
+                accents: &[
+                    "#017fff", "#4892ff", "#1abc9c", "#2ecc71", "#f5a623", "#e74c3c", "#9b59b6",
+                    "#515a6e",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#2f343b", "#373d46", "#414852", "#4c5460", "#596372"],
+                line: "#dde2e8",
+                text: "#f3f5f8",
+                connector: "#a7b0bc",
+                accents: &[
+                    "#3a8ae2", "#5ea4ea", "#3cc4a6", "#4ecf7e", "#d49a3c", "#e06a5c", "#a884d8",
+                    "#c2c9d3",
+                ],
+            },
         ],
     },
     Theme {
         id: "business",
-        fills: &["#e8f1fd", "#d9ecff", "#8fc7ff", "#4892ff", "#0b5ed7"],
-        line: "#0b5ed7",
-        text: "#1f2d3d",
-        connector: "#4892ff",
-        accents: &[
-            "#0b5ed7", "#4892ff", "#1f2d3d", "#27ae60", "#f39c12", "#c0392b",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#e8f1fd", "#d9ecff", "#8fc7ff", "#4892ff", "#0b5ed7"],
+                line: "#0b5ed7",
+                text: "#1f2d3d",
+                connector: "#4892ff",
+                accents: &[
+                    "#0b5ed7", "#4892ff", "#1f2d3d", "#27ae60", "#f39c12", "#c0392b",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#16243a", "#1c3050", "#264168", "#33578f", "#4270b8"],
+                line: "#a9c8f2",
+                text: "#eaf2fd",
+                connector: "#7fabde",
+                accents: &[
+                    "#3f7ed8", "#6ea0ea", "#a9c8f2", "#45b585", "#cf9838", "#e0685c",
+                ],
+            },
         ],
     },
     Theme {
         id: "fresh",
-        fills: &["#f2fbf4", "#e3f6e8", "#a8e6b8", "#4cc27a", "#2a9d5c"],
-        line: "#2a9d5c",
-        text: "#1f3b2a",
-        connector: "#4cc27a",
-        accents: &[
-            "#2a9d5c", "#4cc27a", "#1f3b2a", "#0b5ed7", "#f39c12", "#c0392b",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#f2fbf4", "#e3f6e8", "#a8e6b8", "#4cc27a", "#2a9d5c"],
+                line: "#2a9d5c",
+                text: "#1f3b2a",
+                connector: "#4cc27a",
+                accents: &[
+                    "#2a9d5c", "#4cc27a", "#1f3b2a", "#0b5ed7", "#f39c12", "#c0392b",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#14291d", "#1a3627", "#224834", "#2d5d42", "#3a7653"],
+                line: "#a6dcc0",
+                text: "#e9f7ee",
+                connector: "#6cc493",
+                accents: &[
+                    "#3fae74", "#5ec891", "#a6dcc0", "#4a9fe0", "#cf9838", "#e0685c",
+                ],
+            },
         ],
     },
     Theme {
         id: "warm",
-        fills: &["#fff8ef", "#fff0dd", "#ffd1a8", "#ff9f55", "#e67e22"],
-        line: "#d35400",
-        text: "#4a2b12",
-        connector: "#ff9f55",
-        accents: &[
-            "#e67e22", "#ff9f55", "#d35400", "#4a2b12", "#2a9d5c", "#0b5ed7",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#fff8ef", "#fff0dd", "#ffd1a8", "#ff9f55", "#e67e22"],
+                line: "#d35400",
+                text: "#4a2b12",
+                connector: "#ff9f55",
+                accents: &[
+                    "#e67e22", "#ff9f55", "#d35400", "#4a2b12", "#2a9d5c", "#0b5ed7",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#2a1c12", "#34241a", "#423024", "#54402f", "#6a523d"],
+                line: "#f0d2b8",
+                text: "#fdf3ea",
+                connector: "#e0a878",
+                accents: &[
+                    "#da8438", "#e8a462", "#f0d2b8", "#4a9fe0", "#cf6a4c", "#5bb58a",
+                ],
+            },
         ],
     },
     Theme {
         id: "violet",
-        fills: &["#f8f4fd", "#efe7fb", "#d3bdf3", "#a97ae0", "#7d4fbf"],
-        line: "#6c3fb5",
-        text: "#2e1f45",
-        connector: "#a97ae0",
-        accents: &[
-            "#7d4fbf", "#a97ae0", "#6c3fb5", "#2e1f45", "#e74c8e", "#2a9d5c",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#f8f4fd", "#efe7fb", "#d3bdf3", "#a97ae0", "#7d4fbf"],
+                line: "#6c3fb5",
+                text: "#2e1f45",
+                connector: "#a97ae0",
+                accents: &[
+                    "#7d4fbf", "#a97ae0", "#6c3fb5", "#2e1f45", "#e74c8e", "#2a9d5c",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#1d1630", "#251d40", "#302655", "#3e326e", "#50428c"],
+                line: "#d3bdf3",
+                text: "#f4effc",
+                connector: "#b495e8",
+                accents: &[
+                    "#7d5bc4", "#a084dc", "#d3bdf3", "#4a9fe0", "#c75c8c", "#4fbf8f",
+                ],
+            },
         ],
     },
     Theme {
         id: "sunset",
-        fills: &["#fef3f1", "#fde8e4", "#f9b7ae", "#ef7a6b", "#c0392b"],
-        line: "#a93226",
-        text: "#3d1a15",
-        connector: "#ef7a6b",
-        accents: &[
-            "#c0392b", "#ef7a6b", "#a93226", "#3d1a15", "#f39c12", "#2a9d5c",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#fef3f1", "#fde8e4", "#f9b7ae", "#ef7a6b", "#c0392b"],
+                line: "#a93226",
+                text: "#3d1a15",
+                connector: "#ef7a6b",
+                accents: &[
+                    "#c0392b", "#ef7a6b", "#a93226", "#3d1a15", "#f39c12", "#2a9d5c",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#2c1614", "#381d1a", "#472722", "#5a342c", "#704438"],
+                line: "#f0bcb2",
+                text: "#fdefeb",
+                connector: "#e5907f",
+                accents: &[
+                    "#dc6254", "#ea8a7e", "#f0bcb2", "#4a9fe0", "#d4953a", "#c75c8c",
+                ],
+            },
         ],
     },
     Theme {
         id: "grayscale",
-        fills: &["#fafafa", "#f4f4f4", "#dcdcdc", "#a6a6a6", "#6e6e6e"],
-        line: "#444444",
-        text: "#222222",
-        connector: "#8c8c8c",
-        accents: &[
-            "#515a6e", "#6e6e6e", "#a6a6a6", "#222222", "#8c8c8c", "#dcdcdc",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#fafafa", "#f4f4f4", "#dcdcdc", "#a6a6a6", "#6e6e6e"],
+                line: "#444444",
+                text: "#222222",
+                connector: "#8c8c8c",
+                accents: &[
+                    "#515a6e", "#6e6e6e", "#a6a6a6", "#222222", "#8c8c8c", "#dcdcdc",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#262626", "#2f2f2f", "#3a3a3a", "#474747", "#565656"],
+                line: "#dcdcdc",
+                text: "#f2f2f2",
+                connector: "#a0a0a0",
+                accents: &[
+                    "#7f8592", "#9ca2ae", "#dcdcdc", "#9aa0aa", "#8c8c8c", "#f2f2f2",
+                ],
+            },
         ],
     },
     Theme {
         id: "night",
-        fills: &["#262e38", "#2b3440", "#34495e", "#3f5870", "#4a6785"],
-        line: "#c9d4e0",
-        text: "#f2f6fa",
-        connector: "#9fb3c8",
-        accents: &[
-            "#4a6785", "#3f5870", "#9fb3c8", "#6f9bb8", "#c9855e", "#262e38",
+        schemes: &[
+            Scheme {
+                id: "night",
+                fills: &["#262e38", "#2b3440", "#34495e", "#3f5870", "#4a6785"],
+                line: "#c9d4e0",
+                text: "#f2f6fa",
+                connector: "#9fb3c8",
+                accents: &[
+                    "#4a6785", "#3f5870", "#9fb3c8", "#6f9bb8", "#c9855e", "#262e38",
+                ],
+            },
+            Scheme {
+                id: "dawn",
+                fills: &["#eef2f7", "#dde6ef", "#b5c6d8", "#7f9cb8", "#557596"],
+                line: "#3f5870",
+                text: "#1f2d3d",
+                connector: "#7f9cb8",
+                accents: &[
+                    "#557596", "#7f9cb8", "#3f5870", "#6f9bb8", "#c9855e", "#262e38",
+                ],
+            },
+        ],
+    },
+    Theme {
+        id: "ocean",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#eefafa", "#d9f3f3", "#9adfe0", "#45b8bd", "#1f8a93"],
+                line: "#1b7f88",
+                text: "#14343a",
+                connector: "#45b8bd",
+                accents: &[
+                    "#1f8a93", "#45b8bd", "#14343a", "#0b5ed7", "#f39c12", "#c0392b",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#10262b", "#15343b", "#1c4750", "#255f6a", "#307c88"],
+                line: "#a6dde2",
+                text: "#e9f7f8",
+                connector: "#6cc5cc",
+                accents: &[
+                    "#3aaab4", "#5cc3cc", "#a6dde2", "#4a9fe0", "#cf9838", "#e0685c",
+                ],
+            },
+        ],
+    },
+    Theme {
+        id: "rose",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#fdf2f6", "#fbe3ec", "#f5aec8", "#ec6f9d", "#d4437a"],
+                line: "#b83062",
+                text: "#46182b",
+                connector: "#ec6f9d",
+                accents: &[
+                    "#d4437a", "#ec6f9d", "#b83062", "#7d4fbf", "#f39c12", "#2a9d5c",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#2e111c", "#3a1826", "#4a2234", "#5e3048", "#763f5e"],
+                line: "#f0b8c6",
+                text: "#fdecef",
+                connector: "#e5889a",
+                accents: &[
+                    "#c9536c", "#df7f92", "#f0b8c6", "#4a9fe0", "#cf9838", "#8a66cf",
+                ],
+            },
+        ],
+    },
+    Theme {
+        id: "earth",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#faf5ee", "#f3e9d8", "#dcc29a", "#bd9256", "#8f6234"],
+                line: "#7a5228",
+                text: "#3a2612",
+                connector: "#bd9256",
+                accents: &[
+                    "#8f6234", "#bd9256", "#7a5228", "#c0392b", "#1f8a93", "#2a9d5c",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#26221a", "#302b20", "#3d372a", "#4c4534", "#5e5642"],
+                line: "#e0d5be",
+                text: "#faf6ec",
+                connector: "#c2b48e",
+                accents: &[
+                    "#b89a4e", "#cdb47a", "#e0d5be", "#5aa0c8", "#c8744a", "#6fae5c",
+                ],
+            },
+        ],
+    },
+    Theme {
+        id: "golden",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#fffbef", "#fff4d1", "#ffe699", "#f7c948", "#d99a1a"],
+                line: "#a9760f",
+                text: "#44300a",
+                connector: "#e0a81e",
+                accents: &[
+                    "#d99a1a", "#f7c948", "#a9760f", "#2a9d5c", "#c0392b", "#0b5ed7",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#2a2210", "#352c16", "#433a1e", "#544a26", "#675d30"],
+                line: "#f0dfa8",
+                text: "#fdf9ea",
+                connector: "#dcc26a",
+                accents: &[
+                    "#c99c30", "#dcb452", "#f0dfa8", "#4a9fe0", "#cf7a4c", "#5bb58a",
+                ],
+            },
+        ],
+    },
+    Theme {
+        id: "denim",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#f1f4fc", "#e2e8f8", "#b3c2ea", "#7389d1", "#4256a8"],
+                line: "#34468f",
+                text: "#1c2445",
+                connector: "#7389d1",
+                accents: &[
+                    "#4256a8", "#7389d1", "#34468f", "#e74c8e", "#f39c12", "#2a9d5c",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#171a38", "#1e224a", "#282e5e", "#343b76", "#424b92"],
+                line: "#c3caee",
+                text: "#eef0fc",
+                connector: "#9aa5e0",
+                accents: &[
+                    "#5a6cd4", "#8590e4", "#c3caee", "#4fbf8f", "#d08a3c", "#e0688c",
+                ],
+            },
+        ],
+    },
+    Theme {
+        id: "candy",
+        schemes: &[
+            Scheme {
+                id: "light",
+                fills: &["#fff5fb", "#ffe8f0", "#ffc2d9", "#ff8fb8", "#e8448c"],
+                line: "#c9367a",
+                text: "#4a1a33",
+                connector: "#ff8fb8",
+                accents: &[
+                    "#e8448c", "#ff8fb8", "#c9367a", "#4aa8e0", "#f5a623", "#8bc34a",
+                ],
+            },
+            Scheme {
+                id: "dark",
+                fills: &["#2a1238", "#351a48", "#43255c", "#543372", "#6a448e"],
+                line: "#e3bdf5",
+                text: "#faeefc",
+                connector: "#cf8fe8",
+                accents: &[
+                    "#9848c4", "#bb74dc", "#e3bdf5", "#4ec3d9", "#d8923c", "#e85a8c",
+                ],
+            },
         ],
     },
 ];
@@ -133,9 +447,28 @@ pub fn find(id: &str) -> Option<&'static Theme> {
     THEMES.iter().find(|theme| theme.id == id)
 }
 
+/// 套用主题时用哪一组方案，连同它的下标。请求里给了方案就用它（越界报 `invalid_input`）；没给时，
+/// 文档当前记的正好是这套主题就沿用它的方案（下标越界退回默认方案），否则用默认方案。
+pub fn resolve_scheme(
+    theme: &'static Theme,
+    current: Option<&AppliedTheme>,
+    requested: Option<u32>,
+) -> AppResult<(&'static Scheme, u32)> {
+    let index = requested.unwrap_or_else(|| match current {
+        Some(applied) if applied.id == theme.id => {
+            theme.scheme(applied.scheme).map_or(0, |_| applied.scheme)
+        }
+        _ => 0,
+    });
+    let scheme = theme.scheme(index).ok_or_else(|| {
+        AppError::InvalidInput(format!("主题 {} 没有下标为 {index} 的配色方案", theme.id))
+    })?;
+    Ok((scheme, index))
+}
+
 /// 主题颜色：每个基准色一组，组内按 [`THEME_COLOR_VARIANTS`] 由亮到暗。
-pub fn theme_colors(theme: &Theme) -> Vec<String> {
-    theme
+pub fn theme_colors(scheme: &Scheme) -> Vec<String> {
+    scheme
         .accents
         .iter()
         .flat_map(|base| {
@@ -146,17 +479,33 @@ pub fn theme_colors(theme: &Theme) -> Vec<String> {
         .collect()
 }
 
-/// 全部内置主题的摘要（顺序即界面上的展示顺序）。
+/// 一组方案的摘要（配色照方案原样给界面）。
+fn scheme_summary(scheme: &Scheme) -> ThemeScheme {
+    ThemeScheme {
+        id: scheme.id.to_string(),
+        fills: scheme.fills.iter().map(|color| color.to_string()).collect(),
+        line: scheme.line.to_string(),
+        text: scheme.text.to_string(),
+        connector: scheme.connector.to_string(),
+        colors: theme_colors(scheme),
+    }
+}
+
+/// 全部内置主题的摘要（顺序即界面上的展示顺序）。主题摘要顶上的配色是默认方案的，`schemes` 列出全部方案。
 pub fn catalog() -> Vec<ThemeSummary> {
     THEMES
         .iter()
-        .map(|theme| ThemeSummary {
-            id: theme.id.to_string(),
-            fills: theme.fills.iter().map(|color| color.to_string()).collect(),
-            line: theme.line.to_string(),
-            text: theme.text.to_string(),
-            connector: theme.connector.to_string(),
-            colors: theme_colors(theme),
+        .map(|theme| {
+            let first = scheme_summary(theme.default_scheme());
+            ThemeSummary {
+                schemes: theme.schemes.iter().map(scheme_summary).collect(),
+                id: theme.id.to_string(),
+                fills: first.fills,
+                line: first.line,
+                text: first.text,
+                connector: first.connector,
+                colors: first.colors,
+            }
         })
         .collect()
 }
@@ -200,7 +549,7 @@ pub fn tint_shade(color: &str, amount: f64) -> Option<String> {
 ///
 /// 保护清单里锁了「主题」的元素不重新着色（照原样留在变更集里，撤销时不受影响），也不占形状的
 /// 取色序号——其余形状的取色顺序与它不在时一样。
-pub fn apply(page: &Page, theme: &Theme) -> ChangeSet {
+pub fn apply(page: &Page, theme: &Scheme) -> ChangeSet {
     let mut shape_index = 0usize;
     let updated: Vec<Element> = page
         .elements
@@ -212,10 +561,21 @@ pub fn apply(page: &Page, theme: &Theme) -> ChangeSet {
             }
             match &mut element {
                 super::model::Element::Shape(shape) => {
-                    // 单色填充换成主题的填充色（透明度不变）；渐变与无填充的图形不动
-                    if shape.style.fill.kind == FillKind::Solid {
-                        shape.style.fill.color =
-                            Some(theme.fills[shape_index % theme.fills.len()].to_string());
+                    // 单色填充换成主题的填充色（透明度不变）；渐变与无填充的图形不动。
+                    // 图案 / 纹理：前景换成主题的线条色、背景换成主题最浅的填充色（样式不动，
+                    // 深浅搭配才看得清）；阴影（连种类）不动
+                    match shape.style.fill.kind {
+                        FillKind::Solid => {
+                            shape.style.fill.color =
+                                Some(theme.fills[shape_index % theme.fills.len()].to_string());
+                        }
+                        FillKind::Pattern | FillKind::Texture => {
+                            shape.style.fill.color = Some(theme.line.to_string());
+                            if let Some(tile) = &mut shape.style.fill.tile {
+                                tile.background = theme.fills[0].to_string();
+                            }
+                        }
+                        _ => {}
                     }
                     shape_index += 1;
                     shape.style.stroke.color = theme.line.to_string();
@@ -278,12 +638,12 @@ fn variant(color: &str, amount: f64) -> String {
     tint_shade(color, amount).unwrap_or_else(|| color.to_string())
 }
 
-/// 一个主题的快速样式：按「图形 / 连接线 / 文本框」三类各给一套预设，全部从主题的配色派生，
-/// 所以套了主题之后画廊跟着换。样式族：轮廓、浅底、主色实底、灰阶、渐变、强调色。
-pub fn quick_styles(theme: &Theme) -> QuickStyleCatalog {
+/// 一组配色方案的快速样式：按「图形 / 连接线 / 文本框」三类各给一套预设，全部从方案的配色派生，
+/// 所以换了主题或方案之后画廊跟着换。样式族：轮廓、浅底、主色实底、灰阶、渐变、强调色。
+pub fn quick_styles(scheme: &Scheme) -> QuickStyleCatalog {
     // 灰阶两档与白：各主题共用
     let (gray_light, gray_mid, gray_dark, white) = ("#f4f4f4", "#a6a6a6", "#515a6e", "#ffffff");
-    let accent = |index: usize| theme.accents[index % theme.accents.len()];
+    let accent = |index: usize| scheme.accents[index % scheme.accents.len()];
     let main = accent(0);
     let main_lighter = variant(main, 0.82);
     let main_light = variant(main, 0.6);
@@ -297,12 +657,12 @@ pub fn quick_styles(theme: &Theme) -> QuickStyleCatalog {
         let (r, g, b, _) = parse_color(hex).expect("主题文字色是合法色值");
         i32::from(r) + i32::from(g) + i32::from(b)
     };
-    let (ink_on_light, ink_on_dark) = if text_luma(theme.text) < 384 {
-        (theme.text, white)
+    let (ink_on_light, ink_on_dark) = if text_luma(scheme.text) < 384 {
+        (scheme.text, white)
     } else {
-        ("#1f2d3d", theme.text)
+        ("#1f2d3d", scheme.text)
     };
-    let text = theme.text;
+    let text = scheme.text;
     let shape = vec![
         quick_style(
             "outline",
@@ -391,7 +751,7 @@ pub fn quick_styles(theme: &Theme) -> QuickStyleCatalog {
     ];
 
     let end_triangle = Some((Arrowhead::None, Arrowhead::Triangle));
-    let line = theme.connector;
+    let line = scheme.connector;
     let connector = vec![
         quick_style(
             "thin",
@@ -452,7 +812,7 @@ pub fn quick_styles(theme: &Theme) -> QuickStyleCatalog {
         quick_style(
             "dark",
             Fill::none(),
-            ink(theme.line, 1.0, DashStyle::Solid),
+            ink(scheme.line, 1.0, DashStyle::Solid),
             text,
             Some((Arrowhead::None, Arrowhead::Stealth)),
         ),
@@ -601,34 +961,223 @@ mod tests {
     }
 
     #[test]
-    fn theme_colors_are_grouped_by_base_color_from_light_to_dark() {
+    fn every_theme_has_at_least_two_schemes_with_valid_unique_colors() {
+        // 任务约定：内置主题补到 12–16 套，每套至少两组方案（一组亮、一组暗或另一种配色）
+        assert!((12..=16).contains(&THEMES.len()), "{} 套主题", THEMES.len());
         let catalog = catalog();
-        for (summary, theme) in catalog.iter().zip(THEMES) {
-            // 每个基准色一组、每组 5 档：亮 60% / 亮 30% / 原色 / 暗 30% / 暗 45%
-            assert_eq!(
-                summary.colors.len(),
-                theme.accents.len() * THEME_COLOR_VARIANTS.len(),
-                "{}",
+        let mut theme_ids = std::collections::HashSet::new();
+        for theme in THEMES {
+            assert!(theme_ids.insert(theme.id), "主题标识重复: {}", theme.id);
+            assert!(
+                theme.schemes.len() >= 2,
+                "{} 只有 {} 组方案",
+                theme.id,
+                theme.schemes.len()
+            );
+            let mut scheme_ids = std::collections::HashSet::new();
+            let default = theme.default_scheme();
+            for scheme in theme.schemes {
+                assert!(
+                    scheme_ids.insert(scheme.id),
+                    "{} 的方案标识重复: {}",
+                    theme.id,
+                    scheme.id
+                );
+                assert!(!scheme.fills.is_empty(), "{} 的填充序列是空的", theme.id);
+                assert!(!default.fills.is_empty(), "{} 的默认方案没有填充", theme.id);
+                for color in scheme
+                    .fills
+                    .iter()
+                    .copied()
+                    .chain([scheme.line, scheme.text, scheme.connector])
+                    .chain(scheme.accents.iter().copied())
+                {
+                    // 小写、不带透明通道的 #rrggbb：文档里的颜色一律是这个写法
+                    assert!(
+                        parse_color(color).is_some() && color == color.to_lowercase(),
+                        "{} 的 {} 里有不合法的色值 {color}",
+                        theme.id,
+                        scheme.id
+                    );
+                }
+                // 主题颜色至少一个基准色（第一个是主色，快速样式也从这里取）
+                assert!(
+                    !scheme.accents.is_empty(),
+                    "{} 的 {} 没有主题颜色",
+                    theme.id,
+                    scheme.id
+                );
+            }
+            // 目录把方案按顺序带出来，顶上的配色就是默认方案的
+            let summary = catalog
+                .iter()
+                .find(|summary| summary.id == theme.id)
+                .expect("目录里有每套主题");
+            let first = scheme_summary(theme.default_scheme());
+            assert_eq!(summary.schemes.len(), theme.schemes.len());
+            assert_eq!(summary.schemes[0], first);
+            assert_eq!(summary.fills, first.fills);
+            assert_eq!(summary.line, first.line);
+            assert_eq!(summary.text, first.text);
+            assert_eq!(summary.connector, first.connector);
+            assert_eq!(summary.colors, first.colors);
+        }
+    }
+
+    #[test]
+    fn every_theme_and_scheme_has_a_name_in_the_base_locale() {
+        // 主题与方案的名字走词条 `theme.<id>` / `theme.scheme.<id>`：加一套主题、一组方案都要补词条。
+        // 这里对着基准语言包查一遍，免得界面上露出原始键。
+        let zh: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/i18n/locales/zh.json"))
+                .expect("zh.json 是合法 JSON");
+        let names = &zh["theme"];
+        let mut scheme_ids = std::collections::HashSet::new();
+        for theme in THEMES {
+            assert!(
+                names[theme.id].is_string(),
+                "zh.json 缺词条 theme.{}",
                 theme.id
             );
-            for (group, base) in theme.accents.iter().enumerate() {
-                let shades = &summary.colors[group * 5..group * 5 + 5];
-                assert_eq!(shades[2], *base, "{} 的第 {group} 组原色", theme.id);
-                // 同一组里由亮到暗：红色通道… 不一定单调（彩色），按亮度（max 通道 + min 通道）看
-                let luma = |hex: &str| {
-                    let (r, g, b, _) = parse_color(hex).expect("合法色值");
-                    r as u16 + g as u16 + b as u16
-                };
-                assert!(
-                    luma(&shades[0]) >= luma(&shades[1])
-                        && luma(&shades[1]) >= luma(&shades[2])
-                        && luma(&shades[2]) >= luma(&shades[3])
-                        && luma(&shades[3]) >= luma(&shades[4]),
-                    "{} 的第 {group} 组不是由亮到暗: {shades:?}",
-                    theme.id
+            for scheme in theme.schemes {
+                scheme_ids.insert(scheme.id);
+            }
+        }
+        for id in scheme_ids {
+            assert!(
+                names["scheme"][id].is_string(),
+                "zh.json 缺词条 theme.scheme.{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_second_scheme_of_a_theme_is_a_different_palette() {
+        for theme in THEMES {
+            let (first, second) = (theme.default_scheme(), theme.scheme(1).expect("第二组方案"));
+            assert_ne!(first.fills, second.fills, "{} 的两组方案填充相同", theme.id);
+            assert_ne!(first.line, second.line, "{} 的两组方案线条色相同", theme.id);
+            assert_ne!(first.text, second.text, "{} 的两组方案文字色相同", theme.id);
+        }
+        assert!(
+            find("business").unwrap().scheme(99).is_none(),
+            "越界没有方案"
+        );
+    }
+
+    #[test]
+    fn resolve_scheme_follows_the_request_then_the_document_then_the_default() {
+        let business = find("business").unwrap();
+        let applied = |id: &str, scheme: u32| {
+            Some(AppliedTheme {
+                id: id.to_string(),
+                scheme,
+            })
+        };
+        // 没给方案、文档没记主题：默认方案
+        assert_eq!(resolve_scheme(business, None, None).unwrap().1, 0);
+        // 没给方案、文档记的是同一套主题：沿用文档记的方案
+        assert_eq!(
+            resolve_scheme(business, applied("business", 1).as_ref(), None)
+                .unwrap()
+                .1,
+            1
+        );
+        // 没给方案、文档记的是别的主题：换过去用默认方案
+        assert_eq!(
+            resolve_scheme(business, applied("warm", 1).as_ref(), None)
+                .unwrap()
+                .1,
+            0
+        );
+        // 文档记的方案下标已经越界（主题后来少了方案）：退回默认方案
+        assert_eq!(
+            resolve_scheme(business, applied("business", 9).as_ref(), None)
+                .unwrap()
+                .1,
+            0
+        );
+        // 请求里给了方案：以请求为准
+        let (scheme, index) = resolve_scheme(business, None, Some(1)).unwrap();
+        assert_eq!((scheme.id, index), ("dark", 1));
+        // 请求的方案越界：输入错误
+        let err = resolve_scheme(business, None, Some(7)).expect_err("越界");
+        assert_eq!(err.code(), "invalid_input");
+    }
+
+    #[test]
+    fn two_schemes_of_one_theme_apply_different_colors() {
+        let apply_with = |scheme: &Scheme| {
+            let page = page_with_shapes();
+            let mut doc = crate::engine::model::Document::new(
+                "测试",
+                crate::engine::model::PageSize::A4_LANDSCAPE,
+            );
+            doc.pages = vec![page.clone()];
+            apply(&page, scheme).apply(&mut doc).expect("套用主题");
+            let Element::Connector(connector) = &doc.pages[0].elements[3] else {
+                panic!("不是连接线");
+            };
+            (
+                shape_at(&doc.pages[0], 0).style.fill.color.clone(),
+                shape_at(&doc.pages[0], 0).style.stroke.color.clone(),
+                connector.style.color.clone(),
+            )
+        };
+        let business = find("business").unwrap();
+        let light = apply_with(business.default_scheme());
+        let dark = apply_with(business.scheme(1).unwrap());
+        // 同一套主题的两个方案：填充、描边、连接线各不相同
+        assert_eq!(light.0.as_deref(), Some("#e8f1fd"));
+        assert_eq!(dark.0.as_deref(), Some("#16243a"));
+        assert_ne!(light.1, dark.1);
+        assert_ne!(light.2, dark.2);
+        assert_eq!(dark.1, "#a9c8f2");
+        assert_eq!(dark.2, "#7fabde");
+    }
+
+    #[test]
+    fn theme_colors_are_grouped_by_base_color_from_light_to_dark() {
+        let catalog = catalog();
+        for (theme, summary) in THEMES.iter().zip(&catalog) {
+            assert_eq!(
+                summary.colors.len(),
+                theme.default_scheme().accents.len() * THEME_COLOR_VARIANTS.len()
+            );
+            for scheme in theme.schemes {
+                let colors = theme_colors(scheme);
+                // 每个基准色一组、每组 5 档：亮 60% / 亮 30% / 原色 / 暗 30% / 暗 45%
+                assert_eq!(
+                    colors.len(),
+                    scheme.accents.len() * THEME_COLOR_VARIANTS.len(),
+                    "{} {}",
+                    theme.id,
+                    scheme.id
                 );
-                for shade in shades {
-                    assert!(shade.starts_with('#') && shade.len() == 7, "{shade}");
+                for (group, base) in scheme.accents.iter().enumerate() {
+                    let shades = &colors[group * 5..group * 5 + 5];
+                    assert_eq!(
+                        shades[2], *base,
+                        "{} {} 的第 {group} 组原色",
+                        theme.id, scheme.id
+                    );
+                    // 同一组里由亮到暗：红色通道… 不一定单调（彩色），按亮度（max 通道 + min 通道）看
+                    let luma = |hex: &str| {
+                        let (r, g, b, _) = parse_color(hex).expect("合法色值");
+                        r as u16 + g as u16 + b as u16
+                    };
+                    assert!(
+                        luma(&shades[0]) >= luma(&shades[1])
+                            && luma(&shades[1]) >= luma(&shades[2])
+                            && luma(&shades[2]) >= luma(&shades[3])
+                            && luma(&shades[3]) >= luma(&shades[4]),
+                        "{} {} 的第 {group} 组不是由亮到暗: {shades:?}",
+                        theme.id,
+                        scheme.id
+                    );
+                    for shade in shades {
+                        assert!(shade.starts_with('#') && shade.len() == 7, "{shade}");
+                    }
                 }
             }
         }
@@ -686,7 +1235,7 @@ mod tests {
             panic!("应是形状");
         };
         first.style.fill.opacity = 0.4;
-        let change = apply(&page, find("business").unwrap());
+        let change = apply(&page, find("business").unwrap().default_scheme());
         let mut doc = crate::engine::model::Document::new(
             "测试",
             crate::engine::model::PageSize::A4_LANDSCAPE,
@@ -703,17 +1252,18 @@ mod tests {
 
     #[test]
     fn quick_styles_follow_the_theme_and_cover_three_kinds() {
-        for theme in THEMES {
-            let catalog = quick_styles(theme);
+        for scheme in THEMES.iter().flat_map(|theme| theme.schemes) {
+            let name = scheme.id;
+            let catalog = quick_styles(scheme);
             for (kind, presets) in [
                 ("图形", &catalog.shape),
                 ("连接线", &catalog.connector),
                 ("文本框", &catalog.text),
             ] {
-                assert!(presets.len() >= 8, "{} 的{kind}类不足 8 套", theme.id);
+                assert!(presets.len() >= 8, "{} 的{kind}类不足 8 套", name);
                 let mut ids = std::collections::HashSet::new();
                 for preset in presets {
-                    assert!(ids.insert(&preset.id), "{} 的{kind}类标识重复", theme.id);
+                    assert!(ids.insert(&preset.id), "{} 的{kind}类标识重复", name);
                     if let Some(color) = preset.fill.flat_color() {
                         assert!(parse_color(color).is_some(), "{}", preset.id);
                     }
@@ -738,7 +1288,7 @@ mod tests {
                     assert!(
                         (fill_luma - luma(&preset.text)).abs() >= 300,
                         "{} 的{}类 {}：文字 {:?} 与底色 {fill:?} 太接近",
-                        theme.id,
+                        name,
                         kind,
                         preset.id,
                         preset.text
@@ -747,7 +1297,7 @@ mod tests {
             }
             // 连接线类只管线条：没有填充面，箭头成对给出
             for preset in &catalog.connector {
-                assert_eq!(preset.fill.kind, FillKind::None, "{}", theme.id);
+                assert_eq!(preset.fill.kind, FillKind::None, "{}", name);
                 assert!(preset.begin_arrow.is_some() && preset.end_arrow.is_some());
                 assert!(preset.stroke.width > 0.0);
             }
@@ -760,12 +1310,12 @@ mod tests {
                 .map(|preset| preset.id.as_str())
                 .collect();
             for family in ["outline", "solid", "gray_light", "gradient"] {
-                assert!(shape_ids.contains(&family), "{} 缺 {family}", theme.id);
+                assert!(shape_ids.contains(&family), "{} 缺 {family}", name);
             }
         }
         // 套主题后跟着换：两个主题的同一套预设颜色不同
-        let business = quick_styles(find("business").unwrap());
-        let warm = quick_styles(find("warm").unwrap());
+        let business = quick_styles(find("business").unwrap().default_scheme());
+        let warm = quick_styles(find("warm").unwrap().default_scheme());
         let solid_of = |catalog: &QuickStyleCatalog| {
             catalog
                 .shape
@@ -778,6 +1328,9 @@ mod tests {
         };
         assert_eq!(solid_of(&business).as_deref(), Some("#0b5ed7"));
         assert_eq!(solid_of(&warm).as_deref(), Some("#e67e22"));
+        // 同一套主题的两组方案各有自己的快速样式
+        let dark = quick_styles(find("business").unwrap().scheme(1).unwrap());
+        assert_eq!(solid_of(&dark).as_deref(), Some("#3f7ed8"));
         // 渐变预设的起始色就是平铺色
         let gradient = business
             .shape
@@ -793,7 +1346,7 @@ mod tests {
     fn applying_a_theme_recolors_in_draw_order_and_keeps_no_fill() {
         let page = page_with_shapes();
         let theme = find("business").unwrap();
-        let change = apply(&page, theme);
+        let change = apply(&page, theme.default_scheme());
         let mut doc = crate::engine::model::Document::new(
             "测试",
             crate::engine::model::PageSize::A4_LANDSCAPE,
@@ -831,7 +1384,7 @@ mod tests {
             )));
         }
         let theme = find("warm").unwrap();
-        let change = apply(&page, theme);
+        let change = apply(&page, theme.default_scheme());
         let mut doc = crate::engine::model::Document::new(
             "测试",
             crate::engine::model::PageSize::A4_LANDSCAPE,
@@ -847,6 +1400,95 @@ mod tests {
         assert_eq!(
             shape_at(page, 8).style.fill.color.as_deref(),
             Some("#ffd1a8")
+        );
+    }
+
+    // ---- 图案 / 纹理填充与三种阴影在套主题时的去向 ----
+
+    #[test]
+    fn applying_a_theme_recolors_pattern_and_texture_fills_and_keeps_their_style_and_shadows() {
+        use crate::engine::model::{Fill, Shadow, ShadowKind, TileStyle};
+        let mut page = Page::new("页面-1", crate::engine::model::PageSize::A4_LANDSCAPE);
+        let pattern = Shadow {
+            shadow_kind: ShadowKind::Inner,
+            ..Shadow::default()
+        };
+        let texture = Shadow {
+            shadow_kind: ShadowKind::Perspective,
+            blur: 12.0,
+            ..Shadow::default()
+        };
+        for (index, (fill, shadow)) in [
+            (
+                Fill::pattern(TileStyle::Brick, "#ff0000", "#00ff00"),
+                Some(pattern.clone()),
+            ),
+            (
+                Fill::texture(TileStyle::Weave, "#ff0000", "#00ff00"),
+                Some(texture.clone()),
+            ),
+            (
+                Fill::pattern(TileStyle::Dots, "#ff0000", "#00ff00"),
+                Some(Shadow::default()),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut shape =
+                ShapeElement::new(10.0 * index as f64, 0.0, 40.0, 30.0, ShapeKind::Rectangle);
+            shape.style.fill = fill;
+            shape.style.shadow = shadow;
+            page.elements.push(Element::Shape(shape));
+        }
+        let theme = find("business").unwrap().default_scheme();
+        let change = apply(&page, theme);
+        let mut doc = crate::engine::model::Document::new(
+            "测试",
+            crate::engine::model::PageSize::A4_LANDSCAPE,
+        );
+        doc.pages = vec![page.clone()];
+        change.apply(&mut doc).expect("套用主题");
+        let page = &doc.pages[0];
+        for index in 0..3 {
+            let fill = &shape_at(page, index).style.fill;
+            // 前景换成主题的线条色，背景换成主题最浅的填充色；样式与种类不动
+            assert_eq!(
+                fill.color.as_deref(),
+                Some("#0b5ed7"),
+                "第 {index} 个的前景"
+            );
+            assert_eq!(
+                fill.tile.as_ref().map(|tile| tile.background.as_str()),
+                Some("#e8f1fd"),
+                "第 {index} 个的背景"
+            );
+            assert!(fill.tile.is_some());
+        }
+        assert_eq!(
+            (
+                shape_at(page, 0).style.fill.kind,
+                shape_at(page, 0).style.fill.tile_style(),
+            ),
+            (FillKind::Pattern, Some(TileStyle::Brick))
+        );
+        assert_eq!(
+            (
+                shape_at(page, 1).style.fill.kind,
+                shape_at(page, 1).style.fill.tile_style(),
+            ),
+            (FillKind::Texture, Some(TileStyle::Weave))
+        );
+        // 阴影连种类带参数都不动
+        assert_eq!(shape_at(page, 0).style.shadow, Some(pattern));
+        assert_eq!(shape_at(page, 1).style.shadow, Some(texture));
+        assert_eq!(
+            shape_at(page, 2)
+                .style
+                .shadow
+                .as_ref()
+                .map(|shadow| shadow.shadow_kind),
+            Some(ShadowKind::Outer)
         );
     }
 }

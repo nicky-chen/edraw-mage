@@ -44,6 +44,9 @@ import {
   selectAllElements,
   selectByKind,
   setElementStyle,
+  slideshowList,
+  slideshowRemove,
+  slideshowSave,
   setTextStyleOf,
   stencilImport,
   symbolCatalog,
@@ -638,5 +641,23 @@ describe("ipc · 导出文件（原始字节）与另存为", () => {
         path: null,
       },
     });
+  });
+  it("自定义放映方案：命令名与入参名同 Rust 侧一一对应", async () => {
+    // 这条走桌面通道：显式开 Tauri（外层 describe 的 beforeEach 默认关）
+    isTauriMock.mockReturnValue(true);
+    invokeMock.mockResolvedValue(null);
+
+    await slideshowList();
+    // id 是可选字段：不带就是新建；带了原样透传
+    await slideshowSave({ name: "汇报", pages: [0, 1, 0], zoom: 1 });
+    await slideshowSave({ id: "s1", name: "汇报", pages: [0], zoom: 2 });
+    await slideshowRemove({ id: "s1", zoom: 1 });
+
+    expect(invokeMock.mock.calls).toEqual([
+      ["slideshow_list", undefined],
+      ["slideshow_save", { req: { name: "汇报", pages: [0, 1, 0], zoom: 1 } }],
+      ["slideshow_save", { req: { id: "s1", name: "汇报", pages: [0], zoom: 2 } }],
+      ["slideshow_remove", { req: { id: "s1", zoom: 1 } }],
+    ]);
   });
 });

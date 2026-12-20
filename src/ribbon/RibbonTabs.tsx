@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Icon, type IconName } from "@/components/icons/Icon";
+import { Icon } from "@/components/icons/Icon";
 import { ThemePreview } from "@/components/ThemePreview";
 import { NumberField } from "@/components/ui/NumberField";
 import documentColors from "@/lib/documentColors.json";
@@ -9,7 +9,7 @@ import { textStylePatch, useEditorActions, type RibbonTabId } from "@/lib/editor
 import { ZOOM_PRESETS, zoomOfPreset, zoomPresetOf } from "@/lib/zoomPresets";
 import { cn } from "@/lib/utils";
 
-import { nextThemeId, toggleSolidBackground } from "./commandSearch";
+import { nextThemeId, toggleGridAndMargins, toggleSolidBackground } from "./commandSearch";
 import { PageSetupButtons } from "./PageSettings";
 import { PlannedButton } from "./PlannedButton";
 import { BigButton, Gallery, RibbonGroup, SmallButton } from "./RibbonControls";
@@ -18,6 +18,7 @@ import {
   RibbonCombo,
   RibbonMenu,
   RibbonMenuHeading,
+  RibbonMenuIconItem,
   RibbonMenuList,
   RibbonMenuSwatchGrid,
   useCloseRibbonMenu,
@@ -37,6 +38,7 @@ import { ArrangeGroup } from "./arrangeGroup";
 import { ClipboardGroup, ToolsGroup } from "./homeTools";
 import { SymbolPicker } from "./SymbolPicker";
 import { StyleGroup } from "./styleGroup";
+import { ThemeSchemeMenu } from "./ThemeSchemeMenu";
 
 /** 字号加减的步长（pt）。 */
 const FONT_STEP = 2;
@@ -430,9 +432,9 @@ function DesignTab() {
         </Gallery>
       </RibbonGroup>
       <RibbonGroup label={g("background")}>
-        {/* 颜色 / 连接线 / 文本：主题只有一套配色，没有方案可选——禁用并带提示 */}
+        {/* 颜色：当前主题的配色方案（没选主题时禁用）；连接线 / 文本两档本轮还没建模型——禁用并带提示 */}
         <Stack className="mr-1">
-          <PlannedButton variant="small" icon="color" label={b("color")} />
+          <ThemeSchemeMenu />
           <PlannedButton variant="small" icon="connectorStyle" label={b("connectorStyle")} />
           <PlannedButton variant="small" icon="textStyle" label={b("textStyle")} />
         </Stack>
@@ -478,12 +480,10 @@ function DesignTab() {
 function CheckItem({
   label,
   checked,
-  icon,
   onToggle,
 }: {
   label: string;
   checked: boolean;
-  icon?: IconName;
   onToggle: () => void;
 }) {
   return (
@@ -504,7 +504,45 @@ function CheckItem({
       >
         {checked && <Icon name="check" size={10} strokeWidth={3} />}
       </span>
-      {!checked && icon && <Icon name={icon} size={16} />}
+      <span className="whitespace-nowrap">{label}</span>
+    </button>
+  );
+}
+
+/**
+ * 「网格和页边距」开关（「显示」组最左边）：按下态 = 网格线与页边距都开着，点一下两条线
+ * 一起开 / 一起关，与右边的「网格线」「页边距」两个勾选项是同一份状态。
+ * 图标在上、名字在下，与旁边三行勾选项等高。图标只在网格线关着时显示：图标位常驻，
+ * 网格线开着时那里留空、名字不会跳上去。
+ */
+function GridMarginButton({
+  grid,
+  margins,
+  onToggle,
+}: {
+  grid: boolean;
+  margins: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const label = t("ribbon.view.gridAndMargins");
+  const on = grid && margins;
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={on}
+      onClick={onToggle}
+      className={cn(
+        "mr-2 flex h-20 min-w-12 flex-col items-center justify-between rounded-md px-1 pb-0.5 pt-1 text-xs leading-4",
+        on ? "bg-accent text-primary hover:bg-accent" : "text-foreground hover:bg-secondary",
+      )}
+    >
+      {/* 图标位常驻：按钮里只有这一个 svg，网格线开着时它不画 */}
+      <span className="flex h-8 items-center justify-center">
+        {!grid && <Icon name="gridAndMargin" size={32} />}
+      </span>
       <span className="whitespace-nowrap">{label}</span>
     </button>
   );
@@ -512,6 +550,7 @@ function CheckItem({
 
 function ViewTab() {
   const { t } = useTranslation();
+  const actions = useEditorActions();
   const {
     scene,
     view,
@@ -528,10 +567,14 @@ function ViewTab() {
     pageNav,
     setPageNav,
     openLayers,
+    slideshows,
+    presentSlideshow,
   } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   const current = scene?.page;
+  // 能直接放映的方案：至少还有一页在。页面全删光的方案只留在对话框里（等用户删），不出现在下拉里
+  const playable = slideshows.filter((plan) => plan.pages.length > 0);
   return (
     <>
       <RibbonGroup label={g("slideshow")} launcher>
@@ -545,6 +588,23 @@ function ViewTab() {
           label={b("slideshowFromCurrent")}
           onClick={() => present("current")}
         />
+        {/* 保存过的自定义放映方案：有才出现这个下拉，选一套直接放映；一套都没存过时不出现 */}
+        {playable.length > 0 && (
+          <RibbonMenu
+            icon="pagePreview"
+            label={t("ribbon.view.slideshowPlans")}
+            trigger={BigButtonTrigger}
+          >
+            {playable.map((plan) => (
+              <RibbonMenuIconItem
+                key={plan.id}
+                label={plan.name}
+                icon="slideshow"
+                onPick={() => presentSlideshow(plan.pages)}
+              />
+            ))}
+          </RibbonMenu>
+        )}
         <BigButton
           icon="slideshowCustom"
           label={b("slideshowCustom")}
@@ -572,6 +632,12 @@ function ViewTab() {
         <BigButton icon="layers" label={b("layers")} onClick={openLayers} />
       </RibbonGroup>
       <RibbonGroup label={g("display")} launcher>
+        {/* 网格和页边距：一个开关管两条线（图标只在网格线关着时显示），与右边的勾选项联动 */}
+        <GridMarginButton
+          grid={view.grid}
+          margins={view.margins}
+          onToggle={() => toggleGridAndMargins(actions)}
+        />
         <div className="grid grid-cols-3 content-start gap-x-3 gap-y-1">
           <CheckItem
             label={b("showRuler")}
@@ -602,7 +668,6 @@ function ViewTab() {
           <CheckItem
             label={b("gridlines")}
             checked={view.grid}
-            icon="gridBorder"
             onToggle={() => setView({ grid: !view.grid })}
           />
           {/* 自动扩展是页面属性（跟着文档走），不是显示开关 */}

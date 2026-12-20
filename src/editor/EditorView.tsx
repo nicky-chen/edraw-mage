@@ -44,6 +44,7 @@ import {
 } from "@/lib/editorActions";
 import { selectionCaps } from "@/lib/selectionCaps";
 import { matchesShortcut, parseLastUsedStyle, type ShortcutId } from "@/lib/styleOptions";
+import { activeScheme } from "@/lib/themeScheme";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import {
@@ -71,9 +72,10 @@ import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { TextHit } from "@/lib/types/bindings/TextHit";
 import { CanvasStage } from "./CanvasStage";
 import { useImageActions } from "./imageActions";
+import { CustomSlideshow } from "./CustomSlideshow";
 import { ErrorBanner } from "./ErrorBanner";
 import { PageNavigator } from "./PageNavigator";
-import { CustomSlideshow, Slideshow, type SlideshowState } from "./Slideshow";
+import { Slideshow, type SlideshowState } from "./Slideshow";
 import {
   PAGE,
   clampZoom,
@@ -403,12 +405,6 @@ export function EditorView({
   const [focusMode, setFocusMode] = useState(false);
   /** 页面导航器（画布右下角的小窗）开着没有。 */
   const [pageNav, setPageNav] = useState(false);
-  /** 最近套用过的主题，连同它所在的文档与页面（给画廊 / 主题面板标出「当前」）。 */
-  const [appliedTheme, setAppliedTheme] = useState<{
-    theme: string;
-    doc: string;
-    page: string;
-  } | null>(null);
   /** 「查找和替换」对话框是否打开（高级选项卡 / Cmd / Ctrl + F）。 */
   const [findOpen, setFindOpen] = useState(false);
   /** 图层对话框为哪份文档开着（null 是关着）：它跟的是这份文档，换了文档自己就收起来。 */
@@ -419,26 +415,32 @@ export function EditorView({
   const [printing, setPrinting] = useState(false);
 
   const scene = session.scene;
+  /** 当前文档的 id：图层浮窗与「当前主题」都按它认文档。 */
   const docId = scene?.doc.id;
-  const pageId = scene?.page.id;
-  // 换了文档或换了页，之前套的主题就不算当前页的了
-  const theme =
-    appliedTheme && appliedTheme.doc === docId && appliedTheme.page === pageId
-      ? appliedTheme.theme
+  // 文档记住的当前主题（主题标识 + 配色方案，随文档落库）：画廊 /「颜色」菜单照它标出「当前」，
+  // 撤销套用时跟着回去。文档记的主题不在目录里（旧库 / 已删的主题）当作没套过。
+  const themeRecord =
+    scene?.doc.theme && session.themes.some((item) => item.id === scene.doc.theme?.id)
+      ? scene.doc.theme
       : null;
+  const theme = themeRecord?.id ?? null;
 
-  // 当前主题的配色（主题颜色色板、填充 / 线条的默认值）与快速样式目录：换主题就换一套
+  // 当前主题的配色（主题颜色色板、填充 / 线条的默认值）与快速样式目录：换主题或换方案就换一套
   const themeId = theme ?? DEFAULT_THEME;
+  const themeScheme = themeRecord?.scheme ?? 0;
   const { themes } = session;
   const themeSummary = useMemo(
     () => themes.find((item) => item.id === themeId) ?? themes[0],
     [themes, themeId],
   );
-  const themeColors = useMemo(() => themeSummary?.colors ?? [], [themeSummary]);
+  const themeColors = useMemo(
+    () => activeScheme(themeSummary, themeScheme)?.colors ?? [],
+    [themeSummary, themeScheme],
+  );
   const [quickStyles, setQuickStyles] = useState<QuickStyleCatalog | null>(null);
   useEffect(() => {
     let cancelled = false;
-    quickStyleCatalog({ theme: themeId })
+    quickStyleCatalog({ theme: themeId, scheme: themeScheme })
       .then((catalog) => {
         if (!cancelled && catalog) setQuickStyles(catalog);
       })
@@ -446,7 +448,7 @@ export function EditorView({
     return () => {
       cancelled = true;
     };
-  }, [themeId]);
+  }, [themeId, themeScheme]);
 
   // 上次使用的填充 / 线条 / 阴影、锁定纵横比：改了就记到本地，下次打开还在
   const [lastUsed, setLastUsed] = useState<LastUsedStyle>(readLastUsed);
@@ -1079,10 +1081,8 @@ export function EditorView({
     copyStyle: (source, targets) => void session.copyStyle(source, targets, zoom),
     themes: session.themes,
     theme,
-    applyTheme: (id) =>
-      void session.applyTheme(id, zoom).then((next) => {
-        if (next) setAppliedTheme({ theme: id, doc: next.doc.id, page: next.page.id });
-      }),
+    themeScheme,
+    applyTheme: (id, scheme) => void session.applyTheme(id, zoom, scheme),
     fonts: session.fonts,
     loadFonts: session.loadFonts,
     view,
@@ -1093,8 +1093,8 @@ export function EditorView({
     lastUsed,
     rememberLastUsed,
     themeColors,
-    themeFills: themeSummary?.fills ?? [],
-    themeLine: themeSummary?.line ?? "",
+    themeFills: activeScheme(themeSummary, themeScheme)?.fills ?? [],
+    themeLine: activeScheme(themeSummary, themeScheme)?.line ?? "",
     quickStyles,
     keepRatio,
     setKeepRatio: setKeepRatioState,
@@ -1208,6 +1208,9 @@ export function EditorView({
       onProgress?: (done: number, total: number) => void,
     ) => exportImages(options, exportContext(), onProgress),
     print: () => setPrinting(true),
+    // 自定义放映方案随场景下发（旧场景没有这一项时按没有方案算）；按方案放映就是按它的页面下标放
+    slideshows: scene?.slideshows ?? [],
+    presentSlideshow: (pages) => setSlideshow({ pages }),
   };
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
@@ -1379,6 +1382,16 @@ export function EditorView({
         {customSlideshow && (
           <CustomSlideshow
             pages={pages}
+            plans={actions.slideshows}
+            onSave={(plan) =>
+              session.saveSlideshow({
+                id: plan.id ?? undefined,
+                name: plan.name,
+                pages: plan.pages,
+                zoom,
+              })
+            }
+            onRemove={(id) => session.removeSlideshow({ id, zoom })}
             onStart={(list) => {
               setCustomSlideshow(false);
               setSlideshow({ pages: list });

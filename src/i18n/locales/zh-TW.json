@@ -320,7 +320,7 @@
       "fillGradient": "漸層填滿",
       "fillMonoGradient": "單色漸層填滿",
       "fillPattern": "圖案填滿",
-      "fillTexture": "圖片或紋理填滿",
+      "fillTexture": "紋理填滿",
       "color": "顏色",
       "themeColors": "主題顏色",
       "standardColors": "標準顏色",
@@ -341,7 +341,31 @@
       "arrowSize": "箭頭大小",
       "shadowOn": "外陰影",
       "shadowInner": "內陰影",
-      "shadowPerspective": "透視陰影"
+      "shadowPerspective": "透視陰影",
+      "effects": {
+        "foreground": "前景色",
+        "background": "背景色",
+        "patternStyle": "圖案樣式",
+        "textureStyle": "紋理樣式",
+        "tile": {
+          "diagonal": "斜線",
+          "reverse_diagonal": "反斜線",
+          "cross_hatch": "交叉線",
+          "horizontal": "橫線",
+          "vertical": "垂直線",
+          "grid": "方格",
+          "dots": "點陣",
+          "brick": "磚紋",
+          "weave": "編織",
+          "basket": "籃織",
+          "linen": "亞麻",
+          "grain": "顆粒",
+          "wave": "波浪",
+          "honeycomb": "蜂巢",
+          "scales": "鱗片",
+          "zigzag": "鋸齒"
+        }
+      }
     },
     "arrange": {
       "size": "大小",
@@ -428,6 +452,10 @@
       "none": "無",
       "arc": "弧形跨線",
       "gap": "斷口跨線"
+    },
+    "view": {
+      "gridAndMargins": "網格和頁邊距",
+      "slideshowPlans": "放映方案"
     }
   },
   "rail": {
@@ -584,7 +612,10 @@
     "customShadow": "自訂",
     "blur": "模糊",
     "offsetX": "X 位移",
-    "offsetY": "Y 位移"
+    "offsetY": "Y 位移",
+    "shadowKind": "陰影種類",
+    "shadowDistance": "距離",
+    "shadowAngle": "角度"
   },
   "status": {
     "pages": "頁面",
@@ -767,7 +798,20 @@
       "intervalSeconds": "{{seconds}} 秒",
       "escHint": "按 Esc 結束播放",
       "endTitle": "結束",
-      "endHint": "再按一次結束播放"
+      "endHint": "再按一次結束播放",
+      "plans": {
+        "listLabel": "放映方案",
+        "new": "新建",
+        "emptyList": "還沒有儲存過方案",
+        "play": "放映",
+        "rename": "重新命名",
+        "delete": "刪除",
+        "name": "名稱",
+        "save": "儲存",
+        "nameRequired": "方案名稱不能為空",
+        "noPages": "方案至少要有一頁",
+        "defaultName": "自訂放映 {{n}}"
+      }
     },
     "navigator": "頁面導覽"
   },
@@ -787,7 +831,20 @@
     "violet": "紫羅蘭",
     "sunset": "日落紅",
     "grayscale": "灰階",
-    "night": "暗夜"
+    "night": "暗夜",
+    "ocean": "海洋青",
+    "rose": "玫瑰粉",
+    "earth": "大地棕",
+    "golden": "金秋黃",
+    "denim": "靛藍",
+    "candy": "糖果",
+    "scheme": {
+      "light": "淺色",
+      "dark": "深色",
+      "night": "夜色",
+      "dawn": "晨曦"
+    },
+    "pickFirst": "先選一個主題"
   },
   "shape": {
     "rectangle": "矩形",

@@ -11,11 +11,29 @@ use serde::{Deserialize, Serialize};
 
 use crate::database::{now_ms, Database};
 use crate::engine::dto::DocumentMeta;
-use crate::engine::model::{DefaultLayer, Document, Layer, LineJumpStyle, Page, PageSize};
+use crate::engine::model::{
+    AppliedTheme, DefaultLayer, Document, Layer, LineJumpStyle, Page, PageSize,
+};
 use crate::error::{AppError, AppResult};
 
 /// 空白文档的来源标识（`documents.source`）：从「新建」来的文档都是它。
 pub const SOURCE_BLANK: &str = "blank";
+
+/// 文档记住的主题落成两列的值：主题标识（没套过主题是 NULL）与配色方案下标。
+fn theme_columns(doc: &Document) -> (Option<String>, i64) {
+    doc.theme.as_ref().map_or((None, 0), |theme| {
+        (Some(theme.id.clone()), i64::from(theme.scheme))
+    })
+}
+
+/// 从两列读回文档记住的主题：标识是 NULL（或空串）就是没套过；方案下标读坏了按第 0 组算。
+fn theme_from_columns(id: Option<String>, scheme: i64) -> Option<AppliedTheme> {
+    let id = id.filter(|id| !id.is_empty())?;
+    Some(AppliedTheme {
+        id,
+        scheme: u32::try_from(scheme).unwrap_or(0),
+    })
+}
 
 fn missing(id: &str) -> AppError {
     AppError::NotFound(format!("文档 {id} 不存在"))
@@ -135,11 +153,22 @@ impl Database {
     pub fn insert_document(&mut self, doc: &Document, source: &str) -> AppResult<()> {
         let now = now_ms();
         let opened_at = self.next_opened_at()?;
+        let (theme, theme_scheme) = theme_columns(doc);
         let tx = self.conn.transaction()?;
         tx.execute(
-            "INSERT INTO documents (id, title, active_page, created_at, updated_at, open, opened_at, source)
-             VALUES (?1, ?2, ?3, ?4, ?4, 1, ?6, ?5)",
-            params![doc.id, doc.title, doc.active_page as i64, now, source, opened_at],
+            "INSERT INTO documents (id, title, active_page, created_at, updated_at, open, opened_at, source,
+                                    theme, theme_scheme)
+             VALUES (?1, ?2, ?3, ?4, ?4, 1, ?6, ?5, ?7, ?8)",
+            params![
+                doc.id,
+                doc.title,
+                doc.active_page as i64,
+                now,
+                source,
+                opened_at,
+                theme,
+                theme_scheme
+            ],
         )?;
         for (position, page) in doc.pages.iter().enumerate() {
             insert_page(&tx, &doc.id, position, page)?;
@@ -148,13 +177,23 @@ impl Database {
         Ok(())
     }
 
-    /// 全量落库文档当前状态（自动保存用）：更新文档行，页面整组替换。
+    /// 全量落库文档当前状态（自动保存用）：更新文档行（含记住的主题），页面整组替换。
     /// 页面通常很小（几十个元素），整组替换换来实现简单与绝对一致。
     pub fn save_document(&mut self, doc: &Document) -> AppResult<()> {
+        let (theme, theme_scheme) = theme_columns(doc);
         let tx = self.conn.transaction()?;
         let touched = tx.execute(
-            "UPDATE documents SET title = ?2, active_page = ?3, updated_at = ?4 WHERE id = ?1",
-            params![doc.id, doc.title, doc.active_page as i64, now_ms()],
+            "UPDATE documents
+             SET title = ?2, active_page = ?3, updated_at = ?4, theme = ?5, theme_scheme = ?6
+             WHERE id = ?1",
+            params![
+                doc.id,
+                doc.title,
+                doc.active_page as i64,
+                now_ms(),
+                theme,
+                theme_scheme
+            ],
         )?;
         if touched == 0 {
             return Err(missing(&doc.id));
@@ -241,33 +280,48 @@ impl Database {
     }
 
     /// 一份新建的空白文档是不是还一笔没画（哪一页上都没有元素）：这样的文档关标签时
-    /// 直接删掉，不给库里留一串空文档。从模板建的文档有名字、有内容，永远不算。
+    /// 直接删掉，不给库里留一串空文档。从模板建的文档有名字、有内容，永远算；
+    /// 存过自定义放映方案的也不算（方案会随文档一起被删掉）。
     pub fn blank_document_is_untouched(&self, id: &str) -> AppResult<bool> {
         let row = self
             .conn
             .query_row(
                 "SELECT d.source,
                         (SELECT COUNT(*) FROM pages p
-                          WHERE p.document_id = d.id AND p.content != '[]')
+                          WHERE p.document_id = d.id AND p.content != '[]'),
+                        (SELECT COUNT(*) FROM slideshows s WHERE s.document_id = d.id)
                  FROM documents d WHERE d.id = ?1",
                 params![id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
             )
             .optional()?;
-        let Some((source, drawn)) = row else {
+        let Some((source, drawn, plans)) = row else {
             return Err(missing(id));
         };
-        Ok(source == SOURCE_BLANK && drawn == 0)
+        Ok(source == SOURCE_BLANK && drawn == 0 && plans == 0)
     }
 
     /// 按 id 读回完整文档；不存在返回 `None`。
     pub fn load_document(&self, id: &str) -> AppResult<Option<Document>> {
-        let Some((title, active_page)) = self
+        let Some((title, active_page, theme, theme_scheme)) = self
             .conn
             .query_row(
-                "SELECT title, active_page FROM documents WHERE id = ?1",
+                "SELECT title, active_page, theme, theme_scheme FROM documents WHERE id = ?1",
                 params![id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, i64>(3)?,
+                    ))
+                },
             )
             .optional()?
         else {
@@ -303,6 +357,7 @@ impl Database {
             title,
             pages,
             active_page: active_page as usize,
+            theme: theme_from_columns(theme, theme_scheme),
         }))
     }
 }

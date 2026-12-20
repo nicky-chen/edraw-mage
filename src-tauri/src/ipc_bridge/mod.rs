@@ -167,6 +167,27 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             let res = commands::doc::handle_pages_render(&state)?;
             serde_json::to_value(res).map_err(AppError::from)
         }),
+        ("slideshow_list", |state, _body| {
+            let state = state.lock().map_err(|_| AppError::StateLock)?;
+            let res = commands::slideshow::handle_slideshow_list(&state)?;
+            serde_json::to_value(res).map_err(AppError::from)
+        }),
+        ("slideshow_save", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::slideshow::handle_slideshow_save,
+            )
+        }),
+        ("slideshow_remove", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::slideshow::handle_slideshow_remove,
+            )
+        }),
         ("glue_points_get", |state, body| {
             bridge(state, body, "req", commands::edit::handle_glue_points)
         }),
@@ -325,6 +346,11 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             bridge(state, body, "req", |_state, req| {
                 commands::export::handle_file_save_without_dialog(req)
             })
+        }),
+        // 图案 / 纹理的样式目录：只读、不碰引擎状态
+        ("fill_tile_catalog", |_state, _body| {
+            let res = commands::fill_tiles::handle_fill_tile_catalog();
+            serde_json::to_value(res).map_err(AppError::from)
         }),
     ]
 }

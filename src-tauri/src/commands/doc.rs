@@ -20,7 +20,15 @@ use crate::store::{Editor, EngineState, SharedState};
 /// 一份文档的编辑会话：历史按「选项」里的撤销层数。每次切到一份文档都是新会话——
 /// 撤销栈只属于当前这次编辑，不跟文档落库。
 pub(crate) fn new_editor(state: &EngineState, doc: Document) -> Editor {
-    Editor::new(doc).with_history_limit(state.settings.history_limit as usize)
+    // 自定义放映方案随文档走（文档级设置，不进撤销栈）。读不出来先按「没有方案」走并在日志里
+    // 报出来，不挡着打开文档。
+    let slideshows = state.db.load_slideshows(&doc.id).unwrap_or_else(|err| {
+        log::warn!("读取自定义放映方案失败: {err}");
+        Vec::new()
+    });
+    Editor::new(doc)
+        .with_history_limit(state.settings.history_limit as usize)
+        .with_slideshows(slideshows)
 }
 
 /// 找不到的文档统一报 `not_found`。

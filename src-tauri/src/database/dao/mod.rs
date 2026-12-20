@@ -7,3 +7,4 @@ pub(super) mod documents;
 mod settings;
 
 pub(crate) use assets::AssetRecord;
+pub(super) mod slideshows;

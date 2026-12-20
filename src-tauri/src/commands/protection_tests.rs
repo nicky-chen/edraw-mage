@@ -1581,6 +1581,7 @@ fn protected_style_ignores_style_text_style_quick_style_and_the_format_brush() {
         &mut state,
         ThemeRequest {
             theme: "violet".to_string(),
+            scheme: None,
             zoom: 1.0,
         },
     )
@@ -1698,6 +1699,7 @@ fn protected_theme_keeps_its_colors_and_does_not_take_a_color_slot() {
         &mut state,
         ThemeRequest {
             theme: "violet".to_string(),
+            scheme: None,
             zoom: 1.0,
         },
     )
@@ -1721,6 +1723,7 @@ fn protected_theme_keeps_its_colors_and_does_not_take_a_color_slot() {
         &mut plain,
         ThemeRequest {
             theme: "violet".to_string(),
+            scheme: None,
             zoom: 1.0,
         },
     )

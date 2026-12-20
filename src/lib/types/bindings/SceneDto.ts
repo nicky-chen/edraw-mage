@@ -8,6 +8,7 @@ import type { PageSummary } from "./PageSummary";
 import type { Point } from "./Point";
 import type { RenderItem } from "./RenderItem";
 import type { SelectionBox } from "./SelectionBox";
+import type { SlideshowSummary } from "./SlideshowSummary";
 import type { TextStyle } from "./TextStyle";
 
 /**
@@ -56,4 +57,9 @@ history?: HistorySummary,
  * 页面上全部图形的自定义连接点（文档坐标）：连接点工具激活时画布照它画标记。
  * 反序列化缺省为空（ts-rs 的 `optional` 只认 `Option`，TS 侧是必填数组）。
  */
-custom_ports: Array<CustomPortDot>, };
+custom_ports: Array<CustomPortDot>, 
+/**
+ * 当前文档的自定义放映方案（视图 → 幻灯片），按保存先后。方案是文档级设置，不进撤销栈；
+ * 随场景一起下发，页面增删之后下标总是当下有效的。旧场景没有这一项时按「没有方案」算。
+ */
+slideshows: Array<SlideshowSummary>, };

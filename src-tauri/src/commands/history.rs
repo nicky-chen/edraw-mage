@@ -231,6 +231,7 @@ mod tests {
             color: None,
             gradient: None,
             opacity: 1.0,
+            tile: None,
         }
     }
 
@@ -382,6 +383,7 @@ mod tests {
                     color: Some("#00ff00".to_string()),
                     gradient: None,
                     opacity: 1.0,
+                    tile: None,
                 }),
                 Some(stroke(Some("#0000ff"))),
             ),
@@ -567,6 +569,7 @@ mod tests {
             &mut state,
             ThemeRequest {
                 theme: "violet".to_string(),
+                scheme: None,
                 zoom: 1.0,
             },
         )

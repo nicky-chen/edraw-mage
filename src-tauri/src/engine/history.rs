@@ -11,7 +11,7 @@
 
 use super::dto::{HistoryEntry, HistorySummary};
 use super::history_kind::{history_count, HistoryKind};
-use super::model::{Document, Element, Page};
+use super::model::{AppliedTheme, Document, Element, Page};
 use super::ops::{self, ChangeSet};
 use crate::error::AppResult;
 
@@ -20,6 +20,15 @@ pub const DEFAULT_HISTORY_LIMIT: usize = 60;
 /// 连续小步修改并成一步撤销的时间窗（毫秒）：两次修改隔得比这久，就算新的一步。
 pub const MERGE_WINDOW_MS: u128 = 1000;
 
+/// 文档级的前后快照：文档记住的主题（[`Document::theme`]）。它不在 [`ChangeSet`] 里
+/// （那是页面与元素的修改），而是随同一步修改一起入栈：套用主题时页面颜色与文档记的主题
+/// 合成一步，撤销 / 重做一起回去。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThemeChange {
+    pub before: Option<AppliedTheme>,
+    pub after: Option<AppliedTheme>,
+}
+
 #[derive(Debug, Clone)]
 struct Entry {
     change: ChangeSet,
@@ -27,6 +36,8 @@ struct Entry {
     merge_key: Option<String>,
     /// 最近一次并入的时间戳（毫秒）：时间窗从这时算起。
     merged_at: u128,
+    /// 这一步连带的文档级修改（文档记住的主题）；一般的修改没有。
+    theme: Option<ThemeChange>,
     /// 这一步做了什么、涉及几个元素：入栈时算好记下，历史下拉只读这两个字段（不碰快照）。
     kind: HistoryKind,
     count: u32,
@@ -130,7 +141,7 @@ impl History {
     /// 且能并进栈顶那一步（同一页的元素修改），就并入栈顶不另开一步；并不进去（换了页、
     /// 换了选择集、隔太久）就另立一步——修改绝不能丢。什么都没变的修改不入栈。
     pub fn commit(&mut self, change: ChangeSet, merge_key: Option<String>) {
-        self.commit_with(change, merge_key, None);
+        self.commit_with(change, merge_key, None, None);
     }
 
     /// 立即入栈，种类与数量由调用方给：变更内容看不出语义的时候用（粘贴与插入同形），
@@ -142,7 +153,35 @@ impl History {
         kind: HistoryKind,
         count: u32,
     ) {
-        self.commit_with(change, merge_key, Some((kind, count)));
+        self.commit_with(change, merge_key, Some((kind, count)), None);
+    }
+
+    /// 立即入栈，并连带一步文档级修改（文档记住的主题）：`after` 直接写进文档，撤销 / 重做时
+    /// 由历史换回去——主题的落点只有历史这一处，调用方不会忘了写。页面上什么都没变时（空页
+    /// 套主题）只要主题变了也算一步，两边都没变不入栈。带主题的修改不参与合并，总是另立一步。
+    pub fn commit_with_theme(
+        &mut self,
+        doc: &mut Document,
+        change: ChangeSet,
+        merge_key: Option<String>,
+        theme: Option<ThemeChange>,
+    ) {
+        let theme_changed = theme
+            .as_ref()
+            .is_some_and(|theme| theme.before != theme.after);
+        if (change.is_empty() || change.is_noop()) && !theme_changed {
+            return;
+        }
+        if let Some(theme) = &theme {
+            doc.theme = theme.after.clone();
+        }
+        let count = history_count(&change);
+        self.commit_with(
+            change,
+            merge_key,
+            Some((HistoryKind::ThemeApply, count)),
+            theme,
+        );
     }
 
     fn commit_with(
@@ -150,8 +189,12 @@ impl History {
         mut change: ChangeSet,
         merge_key: Option<String>,
         label: Option<(HistoryKind, u32)>,
+        theme: Option<ThemeChange>,
     ) {
-        if change.is_empty() || change.is_noop() {
+        let theme_changed = theme
+            .as_ref()
+            .is_some_and(|theme| theme.before != theme.after);
+        if (change.is_empty() || change.is_noop()) && !theme_changed {
             return;
         }
         let (kind, count) =
@@ -159,18 +202,20 @@ impl History {
         self.redo.clear();
         self.gesture = None;
         let now = self.now();
-        if let (Some(key), Some(top)) = (&merge_key, self.undo.last_mut()) {
-            let within_window = now.saturating_sub(top.merged_at) <= MERGE_WINDOW_MS;
-            if within_window && top.merge_key.as_deref() == Some(key.as_str()) {
-                match top.change.merge(change) {
-                    Ok(()) => {
-                        top.merged_at = now;
-                        // 并进来的是同一选择集的又一次微调：数量取两次里大的那个
-                        top.count = top.count.max(count);
-                        return;
+        if theme.is_none() {
+            if let (Some(key), Some(top)) = (&merge_key, self.undo.last_mut()) {
+                let within_window = now.saturating_sub(top.merged_at) <= MERGE_WINDOW_MS;
+                if within_window && top.merge_key.as_deref() == Some(key.as_str()) {
+                    match top.change.merge(change) {
+                        Ok(()) => {
+                            top.merged_at = now;
+                            // 并进来的是同一选择集的又一次微调：数量取两次里的那个大的
+                            top.count = top.count.max(count);
+                            return;
+                        }
+                        // 并不进去（换了页）：把修改拿回来，另立一步
+                        Err(given_back) => change = given_back,
                     }
-                    // 并不进去（换了页）：把修改拿回来，另立一步
-                    Err(given_back) => change = given_back,
                 }
             }
         }
@@ -180,6 +225,7 @@ impl History {
             merged_at: now,
             kind,
             count,
+            theme,
         });
     }
 
@@ -239,6 +285,7 @@ impl History {
             change,
             merge_key: None,
             merged_at: self.now(),
+            theme: None,
         });
         true
     }
@@ -272,6 +319,10 @@ impl History {
             self.undo.push(entry);
             return Err(err);
         }
+        // 这一步连带改过文档记住的主题：跟着回去（重做时再换回来）
+        if let Some(theme) = &entry.theme {
+            doc.theme = theme.before.clone();
+        }
         // 重做回去时不再参与合并：合并键只对「连续的同类新修改」有意义
         self.redo.push(entry.carry(self.now()));
         Ok(Some(inverted))
@@ -285,6 +336,9 @@ impl History {
         if let Err(err) = entry.change.apply(doc) {
             self.redo.push(entry);
             return Err(err);
+        }
+        if let Some(theme) = &entry.theme {
+            doc.theme = theme.after.clone();
         }
         let applied = entry.change.clone();
         self.undo.push(entry.carry(self.now()));
@@ -652,6 +706,75 @@ mod tests {
         history.undo(&mut doc).expect("撤销").expect("一步");
         assert_eq!(x_of(&doc, "a"), 1.0, "第一页的还在");
         assert_eq!(page_x(&doc, 1), 0.0, "第二页的退回去了");
+    }
+
+    #[test]
+    fn a_theme_change_rides_with_its_step_through_undo_and_redo() {
+        let mut doc = doc_with(&["a"]);
+        let mut history = History::new();
+        let theme = |id: &str, scheme: u32| {
+            Some(AppliedTheme {
+                id: id.to_string(),
+                scheme,
+            })
+        };
+        // 空页套主题：页面元素没变，只有文档记的主题变了——也算一步
+        history.commit_with_theme(
+            &mut doc,
+            ChangeSet::default(),
+            None,
+            Some(ThemeChange {
+                before: None,
+                after: theme("business", 1),
+            }),
+        );
+        assert_eq!(doc.theme, theme("business", 1), "提交时主题写进文档");
+        assert_eq!(history.depth(), 1);
+        // 主题没变、页面也没变：不入栈
+        history.commit_with_theme(
+            &mut doc,
+            ChangeSet::default(),
+            None,
+            Some(ThemeChange {
+                before: theme("business", 1),
+                after: theme("business", 1),
+            }),
+        );
+        assert_eq!(history.depth(), 1);
+
+        // 带元素修改的一步：移动与换主题合成一步
+        let mut moved = doc.pages[0].elements[0].clone();
+        let Element::Shape(shape) = &mut moved else {
+            unreachable!()
+        };
+        shape.base.x += 10.0;
+        let change = ops::update_elements(&doc.pages[0], &[moved]).expect("变更");
+        change.apply(&mut doc).expect("应用");
+        history.commit_with_theme(
+            &mut doc,
+            change,
+            None,
+            Some(ThemeChange {
+                before: theme("business", 1),
+                after: theme("warm", 0),
+            }),
+        );
+        assert_eq!(history.depth(), 2);
+        assert_eq!(doc.theme, theme("warm", 0));
+
+        // 撤销：位置与主题一起回去
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 0.0);
+        assert_eq!(doc.theme, theme("business", 1));
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(doc.theme, None);
+        assert!(!history.can_undo());
+        // 重做：两步都回来
+        history.redo(&mut doc).expect("重做").expect("一步");
+        assert_eq!(doc.theme, theme("business", 1));
+        history.redo(&mut doc).expect("重做").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 10.0);
+        assert_eq!(doc.theme, theme("warm", 0));
     }
 }
 

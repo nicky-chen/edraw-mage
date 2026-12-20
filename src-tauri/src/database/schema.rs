@@ -16,16 +16,19 @@ const SCHEMA: &str = "
 -- 文档：一份图示文件在库内的一行。时间戳为 Unix 毫秒。
 -- open / opened_at：文档是不是开着（在标签条上）、什么时候打开的（标签条的顺序）；
 -- source：文档从哪来——`blank` 是新建的空白文档，其余是内置模板的标识（关标签时用来判断
--- 一份空白的文档要不要直接删掉）。
+-- 一份空白的文档要不要直接删掉）；
+-- theme / theme_scheme：文档记住的当前主题——内置主题的标识与配色方案的下标（没套过主题是 NULL）。
 CREATE TABLE IF NOT EXISTS documents (
-    id          TEXT PRIMARY KEY,
-    title       TEXT NOT NULL,
-    active_page INTEGER NOT NULL DEFAULT 0,
-    created_at  INTEGER NOT NULL,
-    updated_at  INTEGER NOT NULL,
-    open        INTEGER NOT NULL DEFAULT 1,
-    opened_at   INTEGER NOT NULL DEFAULT 0,
-    source      TEXT NOT NULL DEFAULT 'blank'
+    id            TEXT PRIMARY KEY,
+    title         TEXT NOT NULL,
+    active_page   INTEGER NOT NULL DEFAULT 0,
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    open          INTEGER NOT NULL DEFAULT 1,
+    opened_at     INTEGER NOT NULL DEFAULT 0,
+    source        TEXT NOT NULL DEFAULT 'blank',
+    theme         TEXT,
+    theme_scheme  INTEGER NOT NULL DEFAULT 0
 );
 
 -- 页面：按 position 排序；content 是页面内元素数组的 JSON（结构由引擎的 serde 契约定义）；
@@ -44,6 +47,18 @@ CREATE TABLE IF NOT EXISTS pages (
     auto_expand INTEGER NOT NULL DEFAULT 0,
     layers      TEXT,
     line_jump   TEXT,
+    UNIQUE (document_id, position)
+);
+
+-- 自定义放映方案（视图 → 幻灯片）：每套一行，按 position 排序（保存的先后）。
+-- pages 是页面 id 数组的 JSON（按播放顺序，可重复；结构由引擎的 serde 契约定义）——记的是页面 id
+-- 不是下标，页面删了、挪了顺序方案都不用改。方案是文档级设置，不进撤销栈；文档删掉时随外键一并删掉。
+CREATE TABLE IF NOT EXISTS slideshows (
+    id          TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    name        TEXT NOT NULL,
+    pages       TEXT NOT NULL,
     UNIQUE (document_id, position)
 );
 
@@ -105,6 +120,14 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
     ensure_column(conn, "documents", "opened_at", "INTEGER NOT NULL DEFAULT 0")?;
     ensure_column(conn, "documents", "source", "TEXT NOT NULL DEFAULT 'blank'")?;
     ensure_column(conn, "pages", "layers", "TEXT")?;
+    // 文档记住的当前主题：主题标识（没套过是 NULL）与配色方案下标
+    ensure_column(conn, "documents", "theme", "TEXT")?;
+    ensure_column(
+        conn,
+        "documents",
+        "theme_scheme",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
     // 逐版升级：每段只负责「从上一版到这一版」，已到版本的库会跳过。
     // 0 → 1：初始表结构已由上面的建表语句建好，这里只落版本号。
     if version < 1 {

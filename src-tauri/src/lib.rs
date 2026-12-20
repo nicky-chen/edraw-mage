@@ -65,6 +65,9 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::symbols::symbol_remove,
         commands::edit::glue_points_get,
         commands::doc::pages_render,
+        commands::slideshow::slideshow_list,
+        commands::slideshow::slideshow_save,
+        commands::slideshow::slideshow_remove,
         commands::templates::template_catalog,
         commands::templates::doc_new_from_template,
         commands::image::image_insert,
@@ -93,6 +96,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::export::export_svg,
         commands::export::export_pdf,
         commands::export::file_save,
+        commands::fill_tiles::fill_tile_catalog,
     ])
 }
 
@@ -456,6 +460,16 @@ mod tests {
                 json!({ "req": { "symbol": format!("{}/{}", engine::stencil::MY_LIBRARY_ID, engine::stencil::symbol_id("桌面符号")) } }),
             ),
             ("pages_render", json!({})),
+            // 自定义放映方案：列出来、存一套（新建）、按它的标识删掉（文档级设置，不入撤销栈）
+            ("slideshow_list", json!({})),
+            (
+                "slideshow_save",
+                json!({ "req": { "name": "桌面放映", "pages": [0, 0], "zoom": 1.0 } }),
+            ),
+            (
+                "slideshow_remove",
+                json!({ "req": { "id": "", "zoom": 1.0 } }),
+            ),
             // 查找：此刻页面上已有带文字的元素（text_commit 写进去的）；空查找内容返回空结果
             (
                 "text_find",
@@ -538,6 +552,8 @@ mod tests {
                     "path": export_target.display().to_string()
                 } }),
             ),
+            // 图案 / 纹理的样式目录：只读，无入参
+            ("fill_tile_catalog", json!({})),
         ];
         // 第一份文档（「桌面文档」）与多文档那一步新建的第二份，`doc_open` / `doc_close` 要按 id 点名
         let mut first_doc_id = String::new();
@@ -585,6 +601,19 @@ mod tests {
             if *name == "doc_close" {
                 // 关的是没占住编辑器的那一份：现场不动
                 body["req"]["id"] = json!(second_doc_id);
+            }
+            if *name == "slideshow_list" {
+                // 这一步排在存方案之前：当前文档还没有方案
+                assert_eq!(invoke(&webview, "slideshow_list", json!({})), json!([]));
+            }
+            if *name == "slideshow_remove" {
+                // 上一步存的那一套：按场景里带下来的标识点名
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                let plans = scene["slideshows"].as_array().expect("方案列表");
+                assert_eq!(plans.len(), 1);
+                assert_eq!(plans[0]["name"], "桌面放映");
+                assert_eq!(plans[0]["pages"], json!([0, 0]));
+                body["req"]["id"] = plans[0]["id"].clone();
             }
             // 作用于「某个元素」的两条命令：取当前页第一个元素（element_insert 插入的矩形）
             if *name == "connected_shape_insert" {
@@ -713,6 +742,12 @@ mod tests {
                 assert_eq!(layers[1]["active"], true);
                 layer_id = layers[1]["id"].as_str().expect("图层 id").to_string();
             }
+            if *name == "slideshow_remove" {
+                // 删完：场景与 slideshow_list 里都不再有方案
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                assert_eq!(scene["slideshows"], json!([]));
+                assert_eq!(invoke(&webview, "slideshow_list", json!({})), json!([]));
+            }
         }
         // 逆向：测试入参覆盖每个注册命令
         for (registered, _) in bodies {
@@ -722,7 +757,6 @@ mod tests {
             );
         }
         let _ = std::fs::remove_file(&image_path);
-        // 最后一条命令从内置模板新建：场景已经换成模板的内容（标题取模板名、A4 纵向、页面有东西）
         // 最后一条改现场的命令从内置模板新建：导出命令只读，场景还是模板的内容（标题取模板名、A4 纵向、页面有东西）
         let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
         assert_eq!(scene["doc"]["title"], "订单处理流程");

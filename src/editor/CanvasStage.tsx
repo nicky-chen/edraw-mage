@@ -437,10 +437,62 @@ function textAnchorOf(
 /** 元素阴影滤镜的 id（同一页里每个带阴影的元素一个滤镜，定义在页面 `<defs>` 里）。 */
 const shadowFilterId = (id: string) => `canvas-shadow-${id}`;
 
-/** 元素外阴影的 SVG 滤镜：偏移按文档坐标，模糊半径是高斯标准差的两倍（与 CSS 的 blur 一致）。 */
+/** 元素图案 / 纹理填充的 id 与透视阴影淡出渐变的 id（同样定义在页面 `<defs>` 里）。 */
+const patternIdOf = (id: string) => `canvas-pattern-${id}`;
+const fadeIdOf = (id: string) => `canvas-fade-${id}`;
+
+/**
+ * 元素阴影的 SVG 滤镜，按种类三块（与引擎导出 `shadow_filter` 同一份结构，改那边要同步改这里）：
+ * - 向外投影：一步 `feDropShadow`，滤镜区域按图形包围盒放宽（大阴影不被裁）。
+ * - 内阴影：图形剪影模糊、朝偏移方向挪开，再用原图形减出贴内侧的一圈，染阴影色裁回去。
+ * - 透视阴影：只做模糊（压扁与错开在副本的变换上）；区域按绝对坐标给，很扁的剪影按
+ *   百分比会被裁掉。
+ */
 export function ShadowFilter({ item }: { item: RenderItem }) {
   const shadow = item.shadow;
   if (!shadow) return null;
+  const kind = shadow.shadow_kind ?? "outer";
+  if (kind === "inner") {
+    return (
+      <filter id={shadowFilterId(item.id)} x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur in="SourceAlpha" stdDeviation={shadow.blur / 2} result="blur" />
+        <feOffset in="blur" dx={shadow.offset_x} dy={shadow.offset_y} result="shift" />
+        <feComposite
+          in="SourceAlpha"
+          in2="shift"
+          operator="arithmetic"
+          k1={0}
+          k2={1}
+          k3={-1}
+          k4={0}
+          result="rim"
+        />
+        <feFlood floodColor={shadow.color} floodOpacity={shadow.opacity} result="ink" />
+        <feComposite in="ink" in2="rim" operator="in" result="shade" />
+        <feComposite in="shade" in2="SourceGraphic" operator="over" />
+      </filter>
+    );
+  }
+  if (kind === "perspective") {
+    // 算不出副本时（不该发生）退回一个足够大的区域，模糊至少不会被裁光
+    const region = item.perspective?.region;
+    const x = region?.min_x ?? -100;
+    const y = region?.min_y ?? -100;
+    const width = region ? region.max_x - region.min_x : item.width + 200;
+    const height = region ? region.max_y - region.min_y : item.height + 200;
+    return (
+      <filter
+        id={shadowFilterId(item.id)}
+        filterUnits="userSpaceOnUse"
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+      >
+        <feGaussianBlur stdDeviation={shadow.blur / 2} />
+      </filter>
+    );
+  }
   return (
     <filter
       id={shadowFilterId(item.id)}
@@ -480,6 +532,79 @@ function GradientDef({ item }: { item: RenderItem }) {
       <stop offset="0" stopColor={item.fill} />
       <stop offset="1" stopColor={gradient.to} />
     </linearGradient>
+  );
+}
+
+/** 图案 / 纹理填充的 SVG 定义（与引擎导出 `pattern_def` 同一份结构）：背景色铺一块矩形，
+ *  前景的描边按线宽归并成几条路径、填充并成一条。单元是 `userSpaceOnUse`，跟着图形走。 */
+function PatternDef({ item }: { item: RenderItem }) {
+  const paint = item.pattern;
+  if (!paint) return null;
+  const fills: string[] = [];
+  const strokes: Array<{ width: number; paths: string[] }> = [];
+  for (const shape of paint.shapes) {
+    if (shape.stroke === null) {
+      fills.push(shape.d);
+    } else {
+      const group = strokes.find((candidate) => candidate.width === shape.stroke);
+      if (group) group.paths.push(shape.d);
+      else strokes.push({ width: shape.stroke, paths: [shape.d] });
+    }
+  }
+  return (
+    <pattern
+      id={patternIdOf(item.id)}
+      patternUnits="userSpaceOnUse"
+      width={paint.width}
+      height={paint.height}
+    >
+      <rect width={paint.width} height={paint.height} fill={paint.background} />
+      {fills.length > 0 && <path d={fills.join("")} fill={paint.foreground} />}
+      {strokes.map((group) => (
+        <path
+          key={group.width}
+          d={group.paths.join("")}
+          fill="none"
+          stroke={paint.foreground}
+          strokeWidth={group.width}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ))}
+    </pattern>
+  );
+}
+
+/** 透视阴影副本的淡出渐变：贴着图形的一端是阴影色（带不透明度），伸得远的一端透明
+ *  （端点在副本自己的坐标系里，引擎算好）。 */
+function FadeDef({ item }: { item: RenderItem }) {
+  const perspective = item.perspective;
+  const shadow = item.shadow;
+  if (!perspective || !shadow) return null;
+  return (
+    <linearGradient
+      id={fadeIdOf(item.id)}
+      gradientUnits="userSpaceOnUse"
+      x1={perspective.x1}
+      y1={perspective.y1}
+      x2={perspective.x2}
+      y2={perspective.y2}
+    >
+      <stop offset="0" stopColor={shadow.color} stopOpacity={shadow.opacity} />
+      <stop offset="1" stopColor={shadow.color} stopOpacity={0} />
+    </linearGradient>
+  );
+}
+
+/** 元素在页面 `<defs>` 里要的定义（阴影滤镜、渐变、淡出、图案）：画布与幻灯片演示共用一份。 */
+export function ItemDefs({ item }: { item: RenderItem }) {
+  return (
+    <>
+      <ShadowFilter item={item} />
+      <GradientDef item={item} />
+      <FadeDef item={item} />
+      <PatternDef item={item} />
+    </>
   );
 }
 
@@ -547,9 +672,13 @@ export function ItemNode({
 }) {
   const shapeTransform = itemTransform(item, true);
   const textTransform = itemTransform(item, false);
-  // 填充：单色是色值，渐变指向 <defs> 里的定义；填充 / 线条的透明度不是 1 时才写属性
-  const fillPaint =
-    item.gradient && item.fill !== null ? `url(#${gradientIdOf(item.id)})` : (item.fill ?? "none");
+  // 填充：单色是色值，渐变 / 图案指向 <defs> 里的定义（图案时 `fill` 是背景色，整块引用单元）；
+  // 填充 / 线条的透明度不是 1 时才写属性
+  const fillPaint = item.pattern
+    ? `url(#${patternIdOf(item.id)})`
+    : item.gradient && item.fill !== null
+      ? `url(#${gradientIdOf(item.id)})`
+      : (item.fill ?? "none");
   const fillOpacity = item.fill_opacity !== 1 ? item.fill_opacity : undefined;
   const strokeOpacity = item.stroke_opacity !== 1 ? item.stroke_opacity : undefined;
   const pathProps = {
@@ -616,13 +745,33 @@ export function ItemNode({
         />
       )}
       {item.kind === "text" && <rect data-text-box {...boxProps} />}
-      {item.path && item.shadow && (
-        // 带阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图形旋转
+      {item.path && item.perspective && item.shadow && (
+        // 透视阴影的副本垫在图形下面：外层组只平移并挂模糊滤镜，里面一层套压扁、错开的矩阵；
+        // 剪影用淡出渐变填、描（描边一并算进剪影）。与引擎导出是同一份结构
+        <g transform={`translate(${item.x} ${item.y})`} filter={`url(#${shadowFilterId(item.id)})`}>
+          <g transform={`matrix(${item.perspective.matrix})`}>
+            <path
+              d={item.path}
+              fill={`url(#${fadeIdOf(item.id)})`}
+              stroke={`url(#${fadeIdOf(item.id)})`}
+              strokeWidth={item.stroke_width}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              transform={itemLocalTransform(item, true)}
+            />
+          </g>
+        </g>
+      )}
+      {item.path && item.shadow && !item.perspective && (
+        // 向外投影 / 内阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图形旋转
         <g transform={`translate(${item.x} ${item.y})`} filter={`url(#${shadowFilterId(item.id)})`}>
           <path {...pathProps} transform={itemLocalTransform(item, true)} />
         </g>
       )}
-      {item.path && !item.shadow && <path {...pathProps} transform={shapeTransform} />}
+      {item.path && (!item.shadow || item.perspective) && (
+        // 没有阴影，或阴影已经画在透视副本上：图形自己照常画（位移写在路径上）
+        <path {...pathProps} transform={shapeTransform} />
+      )}
       {/* 形状的细节线（分隔线、折角）：只描边，跟随图形的位移、旋转与镜像 */}
       {item.detail_path && (
         <path
@@ -962,6 +1111,8 @@ function PageGuides({
   return (
     <g aria-hidden="true">
       {margins && (
+        /* 页边距线是细实线：参考软件的截图（design/ref/screens/15-fit-page.jpg 与 11-tab-view.jpg）
+         * 里页面内侧一圈都是连续的浅色细线，不是虚线——虚线留给分页符。 */
         <rect
           data-canvas="margins"
           x={PAGE_MARGIN}
@@ -971,7 +1122,6 @@ function PageGuides({
           fill="none"
           className="stroke-canvas-grid"
           strokeWidth={1 / zoom}
-          strokeDasharray={dash}
         />
       )}
       {tiles.map(([i, j]) => (
@@ -2668,10 +2818,7 @@ export function CanvasStage({
               >
                 <defs>
                   {scene?.items.map((item) => (
-                    <ShadowFilter key={item.id} item={item} />
-                  ))}
-                  {scene?.items.map((item) => (
-                    <GradientDef key={`gradient-${item.id}`} item={item} />
+                    <ItemDefs key={item.id} item={item} />
                   ))}
                   {view.grid && (
                     <pattern

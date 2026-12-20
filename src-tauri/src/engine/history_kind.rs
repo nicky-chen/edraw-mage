@@ -582,6 +582,7 @@ mod tests {
             title: "测试".to_string(),
             pages,
             active_page: 0,
+            theme: None,
         }
     }
 
@@ -771,6 +772,7 @@ mod tests {
             color: None,
             gradient: None,
             opacity: 1.0,
+            tile: None,
         };
         let set = |fill: Option<Fill>, stroke: Option<&str>| {
             update(&page, &["a"], move |element| {
@@ -992,6 +994,7 @@ mod tests {
                 color: Some("#fff8ef".to_string()),
                 opacity: 1.0,
                 gradient: None,
+                tile: None,
             }
         });
         assert_eq!(HistoryKind::of(&filled), StyleFill);

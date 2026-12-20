@@ -7,6 +7,7 @@ use crate::engine::geom::{Bounds, Point};
 use crate::engine::history::History;
 use crate::engine::layers;
 use crate::engine::model::{Document, Element, ElementBase};
+use crate::engine::slideshow::Slideshow;
 use crate::engine::snap::GuideLine;
 use crate::engine::text::SystemFonts;
 
@@ -31,6 +32,9 @@ pub struct Editor {
     pub guides: Vec<GuideLine>,
     /// 连接线手势当前的吸附目标元素的胶点（手势帧里更新，手势结束清空）。
     pub snap_glue: Vec<Point>,
+    /// 当前文档的自定义放映方案（文档级设置）：随文档落库，不进撤销栈。打开文档时装进来，
+    /// `slideshow_save` / `slideshow_remove` 改它并立刻落库。
+    pub slideshows: Vec<Slideshow>,
 }
 
 impl Editor {
@@ -51,7 +55,14 @@ impl Editor {
             gesture_before: None,
             guides: Vec::new(),
             snap_glue: Vec::new(),
+            slideshows: Vec::new(),
         }
+    }
+
+    /// 带上文档保存过的自定义放映方案（新文档没有）。
+    pub fn with_slideshows(mut self, plans: Vec<Slideshow>) -> Self {
+        self.slideshows = plans;
+        self
     }
 
     /// 撤销栈最多留多少步（「选项」里的撤销层数）：在设置改了之前打开的文档也按打开时的值走，

@@ -297,4 +297,14 @@ export const customIcons = {
       <circle cx="15" cy="15" r="4.5" className="fill-white" />
     </>
   ),
+
+  // ---- 视图 ----
+  /** 网格和页边距：一张页面，里面是内缩的页边距线（灰）与网格（蓝）。 */
+  gridAndMargin: () => (
+    <>
+      {rect(4.5, 2.5, 15, 19, `fill-white ${INK}`)}
+      {rect(8, 6, 8, 12, "stroke-icon-gray")}
+      <path d="M10.7 6v12M13.3 6v12M8 10h8M8 14h8" className={BOX} />
+    </>
+  ),
 } satisfies Record<string, IconDraw>;

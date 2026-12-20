@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mocks } = vi.hoisted(() => ({
@@ -15,8 +15,7 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: mocks.getCurrentWin
 
 import { changeLanguage } from "@/i18n";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
-import type { PageSummary } from "@/lib/types/bindings/PageSummary";
-import { CustomSlideshow, Slideshow } from "./Slideshow";
+import { Slideshow } from "./Slideshow";
 
 /** 三页空的预览页（下标 0–2）。 */
 const previews: PagePreview[] = [0, 1, 2].map((index) => ({
@@ -27,17 +26,6 @@ const previews: PagePreview[] = [0, 1, 2].map((index) => ({
   height: 595,
   background: null,
   items: [],
-}));
-
-const summaries: PageSummary[] = previews.map((page) => ({
-  id: page.id,
-  name: page.name,
-  index: page.index,
-  width: page.width,
-  height: page.height,
-  background: null,
-  auto_expand: false,
-  layers: [],
 }));
 
 /** 桌面窗口替身：进演示前不是全屏。 */
@@ -358,70 +346,5 @@ describe("幻灯片演示", () => {
     expect(screen.getByText("没有可演示的页面")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled();
     view.unmount();
-  });
-});
-
-describe("自定义幻灯片", () => {
-  const onClose = vi.fn();
-
-  beforeEach(async () => {
-    await changeLanguage("zh");
-    onClose.mockReset();
-  });
-
-  it("默认全选、按页面顺序；去掉一页后从剩下的页面放起", () => {
-    const onStart = vi.fn();
-    render(<CustomSlideshow pages={summaries} onStart={onStart} onClose={onClose} />);
-    const dialog = screen.getByRole("dialog", { name: "自定义幻灯片" });
-    for (const name of ["页面-1", "页面-2", "页面-3"]) {
-      expect(within(dialog).getByRole("checkbox", { name })).toBeChecked();
-    }
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: "页面-1" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "开始演示" }));
-    expect(onStart).toHaveBeenCalledWith([1, 2]);
-  });
-
-  it("上移 / 下移调整顺序，按调整后的顺序（不再强制按页面顺序）播放", () => {
-    const onStart = vi.fn();
-    render(<CustomSlideshow pages={summaries} onStart={onStart} onClose={onClose} />);
-    const dialog = screen.getByRole("dialog", { name: "自定义幻灯片" });
-
-    // 第一行的「上移」与最后一行的「下移」不可用
-    expect(within(dialog).getByRole("button", { name: "上移 页面-1" })).toBeDisabled();
-    expect(within(dialog).getByRole("button", { name: "下移 页面-3" })).toBeDisabled();
-
-    // 页面-3 上移两次到最上面；页面-1 下移一次
-    fireEvent.click(within(dialog).getByRole("button", { name: "上移 页面-3" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "上移 页面-3" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "下移 页面-1" }));
-    expect(within(dialog).getByRole("button", { name: "上移 页面-3" })).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: "页面-2" }));
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "开始演示" }));
-    expect(onStart).toHaveBeenCalledWith([2, 0]);
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it("全选 / 全不选；一个都没勾时不能开始", () => {
-    const onStart = vi.fn();
-    render(<CustomSlideshow pages={summaries} onStart={onStart} onClose={onClose} />);
-    const dialog = screen.getByRole("dialog", { name: "自定义幻灯片" });
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "全不选" }));
-    expect(within(dialog).getByRole("button", { name: "开始演示" })).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "开始演示" }));
-    expect(onStart).not.toHaveBeenCalled();
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "全选" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "开始演示" }));
-    expect(onStart).toHaveBeenCalledWith([0, 1, 2]);
-  });
-
-  it("取消不播放", () => {
-    const onStart = vi.fn();
-    render(<CustomSlideshow pages={summaries} onStart={onStart} onClose={onClose} />);
-    fireEvent.click(screen.getByRole("button", { name: "取消" }));
-    expect(onStart).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

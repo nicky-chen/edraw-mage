@@ -39,6 +39,10 @@ pub struct DocSummary {
     /// 剪贴板里有没有东西（右键菜单的「粘贴」据此决定可用还是置灰）。
     #[serde(default)]
     pub can_paste: bool,
+    /// 文档记住的当前主题（主题标识 + 配色方案下标）：主题画廊照它标出「当前」；没套过主题是 `None`。
+    #[serde(default)]
+    #[ts(optional)]
+    pub theme: Option<super::model::AppliedTheme>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -100,6 +104,10 @@ pub struct SceneDto {
     /// 反序列化缺省为空（ts-rs 的 `optional` 只认 `Option`，TS 侧是必填数组）。
     #[serde(default)]
     pub custom_ports: Vec<CustomPortDot>,
+    /// 当前文档的自定义放映方案（视图 → 幻灯片），按保存先后。方案是文档级设置，不进撤销栈；
+    /// 随场景一起下发，页面增删之后下标总是当下有效的。旧场景没有这一项时按「没有方案」算。
+    #[serde(default)]
+    pub slideshows: Vec<SlideshowSummary>,
 }
 
 /// 画布上的一个自定义连接点：属于哪个图形的第几个自定义连接点。
@@ -649,12 +657,16 @@ pub enum PageAction {
     },
 }
 
-/// `theme_apply` 入参：给当前页套用内置主题。
+/// `theme_apply` 入参：给当前页套用内置主题的某一组配色方案。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/ThemeRequest.ts")]
 pub struct ThemeRequest {
     pub theme: String,
     pub zoom: f64,
+    /// 配色方案的下标（第一组是 0）。不给时沿用文档当前记的方案，换了主题就用第 0 组。
+    #[serde(default)]
+    #[ts(optional)]
+    pub scheme: Option<u32>,
 }
 
 /// 某一页的渲染结果（幻灯片演示 / 页面预览用）：不动文档状态、不切页，只读地渲染每一页。
@@ -1650,6 +1662,10 @@ mod app_settings_tests {
 )]
 pub struct QuickStyleRequest {
     pub theme: Option<String>,
+    /// 配色方案的下标（第一组是 0）；不给就是第 0 组。
+    #[serde(default)]
+    #[ts(optional)]
+    pub scheme: Option<u32>,
 }
 
 /// 一套快速样式：填充、线条、文字色的组合。连接线类只管线条（没有填充面）并带两端的箭头；
@@ -1733,4 +1749,63 @@ pub struct ClipboardImportRequest {
     #[serde(default)]
     pub within: Option<Bounds>,
     pub zoom: f64,
+}
+
+// ---- 自定义放映方案 ----
+
+/// 一套自定义放映方案（下发用）：名字 + 此刻要播放的页面下标，按播放顺序（同一页可以重复）。
+/// 方案里存的是页面 id，这里是按当前页面顺序换算过的：已经删掉的页面不在其中。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/SlideshowSummary.ts")]
+pub struct SlideshowSummary {
+    pub id: String,
+    pub name: String,
+    pub pages: Vec<u32>,
+}
+
+/// `slideshow_save` 入参：新建或更新一套方案。`id` 没给是新建（追加到列表末尾）；
+/// 给了就改那一套的名字与页面（重命名、改顺序都走这里）。`pages` 是页面下标，按播放顺序，
+/// 越界的下标拒收；一页都没给也拒收。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/SlideshowSaveRequest.ts"
+)]
+pub struct SlideshowSaveRequest {
+    #[serde(default)]
+    #[ts(optional)]
+    pub id: Option<String>,
+    pub name: String,
+    pub pages: Vec<u32>,
+    /// 保存后下发的场景按这个缩放画选中框（与其它编辑命令一致）。
+    pub zoom: f64,
+}
+
+/// `slideshow_remove` 入参：按 id 删掉一套方案。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/SlideshowRemoveRequest.ts"
+)]
+pub struct SlideshowRemoveRequest {
+    pub id: String,
+    /// 删除后下发的场景按这个缩放画选中框。
+    pub zoom: f64,
+}
+
+// ---- fill tiles ----
+
+/// 一种图案 / 纹理样式的平铺单元（`fill_tile_catalog` 返回）：给界面画样式网格的预览。
+/// 颜色不带：预览用界面当前的前景 / 背景色，文档里的填充另有一份带颜色的（渲染项的 `pattern`）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TileSummary.ts")]
+pub struct TileSummary {
+    /// 属于图案还是纹理。
+    pub kind: super::model::FillKind,
+    pub style: super::model::TileStyle,
+    /// 单元的大小（pt）。
+    pub width: f64,
+    pub height: f64,
+    /// 单元里的图形（单元坐标，只用前景色）。
+    pub shapes: Vec<super::fill_tiles::TileShape>,
 }

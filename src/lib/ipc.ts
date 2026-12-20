@@ -54,6 +54,9 @@ import type { Point } from "@/lib/types/bindings/Point";
 import type { PortsEditRequest } from "@/lib/types/bindings/PortsEditRequest";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { SceneRequest } from "@/lib/types/bindings/SceneRequest";
+import type { SlideshowRemoveRequest } from "@/lib/types/bindings/SlideshowRemoveRequest";
+import type { SlideshowSaveRequest } from "@/lib/types/bindings/SlideshowSaveRequest";
+import type { SlideshowSummary } from "@/lib/types/bindings/SlideshowSummary";
 import type { TextFindRequest } from "@/lib/types/bindings/TextFindRequest";
 import type { TextHit } from "@/lib/types/bindings/TextHit";
 import type { TextReplaceRequest } from "@/lib/types/bindings/TextReplaceRequest";
@@ -76,6 +79,7 @@ import type { TextStyleRequest } from "@/lib/types/bindings/TextStyleRequest";
 import type { ExportSvgRequest } from "@/lib/types/bindings/ExportSvgRequest";
 import type { FileSaveRequest } from "@/lib/types/bindings/FileSaveRequest";
 import type { FileSaveResult } from "@/lib/types/bindings/FileSaveResult";
+import type { TileSummary } from "@/lib/types/bindings/TileSummary";
 
 /** 后端错误。`code` 对应 Rust `AppError::code()`，`message` 可直接展示。 */
 export class IpcError extends Error {
@@ -370,12 +374,18 @@ export function restoreDocument(): Promise<SceneDto | null> {
   return call<SceneDto | null>("doc_restore");
 }
 
-/** 全部文档的元信息：开着的那几个按打开先后排在前面（标签条），其余跟在后面（「打开」对话框）。 */
+/**
+ * 全部文档的元信息：开着的那几个按打开先后排在前面（标签条），其余跟在后面（「打开」对话框）。
+ * @public 文档标签的 IPC 包装先随基线提供，界面接入前还没有调用方（knip 认 @public）。
+ */
 export function docList(): Promise<DocumentMeta[]> {
   return call<DocumentMeta[]>("doc_list");
 }
 
-/** 切到（或重新打开）一个文档：返回切过去之后的场景与最新的文档列表。 */
+/**
+ * 切到（或重新打开）一个文档：返回切过去之后的场景与最新的文档列表。
+ * @public 同上：界面接入后由标签条 / 「打开」对话框调用。
+ */
 export function docOpen(req: DocOpenRequest): Promise<DocOpenResult> {
   return call<DocOpenResult>("doc_open", { req });
 }
@@ -383,6 +393,7 @@ export function docOpen(req: DocOpenRequest): Promise<DocOpenResult> {
 /**
  * 收起一个文档的标签：返回最新的文档列表，以及关的是当前文档时接棒的那一份的场景
  * （关完一个都不剩、或关的不是当前文档时为 null）。
+ * @public 同上：界面接入后由标签条调用。
  */
 export function docClose(req: DocCloseRequest): Promise<DocCloseResult> {
   return call<DocCloseResult>("doc_close", { req });
@@ -529,4 +540,28 @@ export function exportPdf(): Promise<Uint8Array> {
  */
 export function fileSave(req: FileSaveRequest): Promise<FileSaveResult> {
   return call<FileSaveResult>("file_save", { req });
+}
+
+/** 当前文档保存过的自定义放映方案（名字 + 此刻要播放的页面下标，按播放顺序）；只读。 */
+export function slideshowList(): Promise<SlideshowSummary[]> {
+  return call<SlideshowSummary[]>("slideshow_list");
+}
+
+/**
+ * 保存一套自定义放映方案：`id` 没给是新建，给了就改那一套（重命名、改顺序都走这里）。
+ * 方案是文档级设置，不进撤销栈。返回保存后的场景（`slideshows` 是最新的方案列表）；
+ * 名字是空白、一页都没选、页面下标越界时后端拒收。
+ */
+export function slideshowSave(req: SlideshowSaveRequest): Promise<SceneDto> {
+  return call<SceneDto>("slideshow_save", { req });
+}
+
+/** 删除一套自定义放映方案；返回删除后的场景。 */
+export function slideshowRemove(req: SlideshowRemoveRequest): Promise<SceneDto> {
+  return call<SceneDto>("slideshow_remove", { req });
+}
+
+/** 图案 / 纹理的样式目录（十六种样式的平铺单元，给界面画样式网格的预览；只读）。 */
+export function fillTileCatalog(): Promise<TileSummary[]> {
+  return call<TileSummary[]>("fill_tile_catalog");
 }

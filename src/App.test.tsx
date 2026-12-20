@@ -326,8 +326,34 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       layerReorder: vi.fn(scene),
       layerSet: vi.fn(scene),
       layerMoveElements: vi.fn(scene),
+      slideshowList: vi.fn(() => Promise.resolve([])),
+      slideshowSave: vi.fn(scene),
+      slideshowRemove: vi.fn(scene),
       // 连接点工具（ports_edit）：加 / 移 / 删 / 重置自定义连接点
       portsEdit: vi.fn(scene),
+      // 图案 / 纹理的样式目录：十六种样式各给一个占位单元（图案八种、纹理八种）
+      fillTileCatalog: vi.fn(() =>
+        Promise.resolve([
+          ...["diagonal", "reverse_diagonal", "cross_hatch", "horizontal", "vertical", "grid", "dots", "brick"].map(
+            (style) => ({
+              kind: "pattern",
+              style,
+              width: 8,
+              height: 8,
+              shapes: [{ d: "M0 0L8 8", stroke: 1 }],
+            }),
+          ),
+          ...["weave", "basket", "linen", "grain", "wave", "honeycomb", "scales", "zigzag"].map(
+            (style) => ({
+              kind: "texture",
+              style,
+              width: 16,
+              height: 16,
+              shapes: [{ d: "M0 8H16", stroke: 1 }],
+            }),
+          ),
+        ]),
+      ),
     },
   };
 });
@@ -507,7 +533,8 @@ describe("应用外壳", () => {
     expect(screen.getByRole("tab", { name: "填充" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "线条" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "阴影" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "单色填充" })).toBeDisabled();
+    // 面板的填充类型是四分段按钮（功能区弹层才是单选列表）
+    expect(screen.getByRole("button", { name: "单色填充" })).toBeDisabled();
     expect(screen.queryByRole("heading", { name: "如何制作流程图？" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "样式" }));
@@ -2955,6 +2982,7 @@ describe("编辑会话接线", () => {
         text: "#191919",
         connector: "#191919",
         colors: [],
+        schemes: [],
       },
       {
         id: "business",
@@ -2963,12 +2991,19 @@ describe("编辑会话接线", () => {
         text: "#1f2d3d",
         connector: "#4892ff",
         colors: [],
+        schemes: [],
       },
     ];
     mocks.themeCatalog.mockImplementation(() => Promise.resolve(themes));
-    mocks.applyTheme.mockImplementation(() =>
-      Promise.resolve(sceneWithRect({ page: { ...sceneWithRect().page, background: "#f4f8ff" } })),
-    );
+    // 套用哪套主题，场景摘要里就记哪套（高亮读文档摘要；替身按零参函数推断入参，按真实入参改写）
+    const echo = ((req: { theme: string }) =>
+      Promise.resolve(
+        sceneWithRect({
+          doc: { ...sceneWithRect().doc, theme: { id: req.theme, scheme: 0 } },
+          page: { ...sceneWithRect().page, background: "#f4f8ff" },
+        }),
+      )) as unknown as Parameters<typeof mocks.applyTheme.mockImplementation>[0];
+    mocks.applyTheme.mockImplementation(echo);
     await openEditor();
     await waitFor(() => expect(mocks.themeCatalog).toHaveBeenCalled());
 
@@ -5271,7 +5306,7 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
 
   it("快速样式目录按当前主题取；画廊画出目录里的预设，点一下一并下发填充、线条与文字色", async () => {
     await openEditor(selected());
-    await waitFor(() => expect(mocks.quickStyleCatalog).toHaveBeenCalledWith({ theme: "default" }));
+    await waitFor(() => expect(mocks.quickStyleCatalog).toHaveBeenCalledWith({ theme: "default", scheme: 0 }));
     expect(screen.getByRole("button", { name: "快速样式 1" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "快速样式 2" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "快速样式 3" })).not.toBeInTheDocument();
@@ -5299,6 +5334,7 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
       text: "#1f2d3d",
       connector: "#4892ff",
       colors: ["#9dbfef", "#548ee3", "#0b5ed7", "#084297", "#063476"],
+      schemes: [],
     };
     mocks.themeCatalog.mockImplementation(() =>
       Promise.resolve([
@@ -5309,12 +5345,17 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
           text: "#191919",
           connector: "#191919",
           colors: [],
+          schemes: [],
         },
         theme,
       ]),
     );
-    // 套用主题后场景照旧带着选择集
-    mocks.applyTheme.mockImplementation(() => Promise.resolve(selected()));
+    // 套用主题后场景照旧带着选择集，摘要里记下这次的主题（替身按零参函数推断入参，按真实入参改写）
+    const echo = ((req: { theme: string }) =>
+      Promise.resolve(
+        selected({ doc: { ...selected().doc, theme: { id: req.theme, scheme: 0 } } }),
+      )) as unknown as Parameters<typeof mocks.applyTheme.mockImplementation>[0];
+    mocks.applyTheme.mockImplementation(echo);
     await openEditor(selected());
     await waitFor(() => expect(mocks.themeCatalog).toHaveBeenCalled());
     // 没套过主题：按默认主题取，弹层里没有主题颜色可画
@@ -5325,7 +5366,7 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
     fireEvent.click(screen.getByRole("tab", { name: "设计" }));
     fireEvent.click(within(screen.getByRole("tabpanel")).getByRole("button", { name: "商务蓝" }));
     await waitFor(() =>
-      expect(mocks.quickStyleCatalog).toHaveBeenLastCalledWith({ theme: "business" }),
+      expect(mocks.quickStyleCatalog).toHaveBeenLastCalledWith({ theme: "business", scheme: 0 }),
     );
     fireEvent.click(screen.getByRole("tab", { name: "开始" }));
     fireEvent.click(screen.getByRole("button", { name: "填充：更多选项" }));
@@ -8368,5 +8409,524 @@ describe("跳线样式", () => {
     expect(unit).toBeDisabled();
     // 提示挂在外层 span 上（禁用按钮自己的 title 在 WebKit 里不一定显示）
     expect(unit.parentElement).toHaveAttribute("title", "即将推出");
+  });
+});
+
+// ---- 自定义放映方案与「显示」小项 ----
+// 自定义幻灯片的保存（编辑器整条链路）、功能区方案下拉，与「网格和页边距」开关、页边距线样式。
+// 对话框内部的交互在 src/editor/CustomSlideshow.test.tsx，功能区下拉的按下态在 OtherTabs.test.tsx。
+describe("自定义放映方案与显示小项", () => {
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+    // 显示开关从默认值起（网格线关、页边距开）
+    window.localStorage.removeItem("editor.view");
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    mocks.newDocument.mockImplementation(() => Promise.resolve(sceneWithRect()));
+    // 保存 / 删除方案回一份没有方案的场景（旧场景替身）
+    mocks.slideshowSave.mockImplementation(() => Promise.resolve(sceneWithRect()));
+    mocks.slideshowRemove.mockImplementation(() => Promise.resolve(sceneWithRect()));
+  });
+
+  /** 以给定场景打开编辑器：新建与其后的每条命令都回这份场景。 */
+  async function openEditor(overrides: Record<string, unknown> = {}) {
+    const scene = () => Promise.resolve(sceneWithRect(overrides));
+    mocks.newDocument.mockImplementation(scene);
+    const view = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+    return view;
+  }
+
+  it("自定义幻灯片：没保存过方案时功能区没有下拉；对话框里「保存」写库（新方案没有标识）", async () => {
+    await openEditor();
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    expect(screen.queryByRole("button", { name: "放映方案" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "自定义幻灯片" }));
+    const dialog = await screen.findByRole("dialog", { name: "自定义幻灯片" });
+    expect(within(dialog).getByText("还没有保存过方案")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "名称" })).toHaveValue("自定义放映 1");
+    // 没改动时「保存」不可用；改个名字再保存
+    expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "名称" }), {
+      target: { value: "汇报" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(mocks.slideshowSave).toHaveBeenCalledTimes(1));
+    expect(mocks.slideshowSave).toHaveBeenCalledWith({
+      id: undefined,
+      name: "汇报",
+      pages: [0],
+      zoom: 1,
+    });
+    // 保存本身不关对话框
+    expect(dialog).toBeInTheDocument();
+  });
+
+  it("功能区方案下拉：场景带着方案时出现，选一套按它的页面顺序放映", async () => {
+    await openEditor({ slideshows: [{ id: "s1", name: "汇报", pages: [2, 0] }] });
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "放映方案" }));
+    const menu = await screen.findByRole("menu", { name: "放映方案" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "汇报" }));
+
+    // 按方案里的页面放映：页面-3、页面-1（预览页替身有三页）
+    const deck = await screen.findByRole("dialog", { name: "幻灯片演示" });
+    await within(deck).findByText("页面-3");
+    expect(within(deck).getByText("1 / 2")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "幻灯片演示" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("「网格和页边距」：点一下与页边距一起把网格线打开，再点一下一起关；页边距线是细实线", async () => {
+    await openEditor();
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    // 默认（网格线关、页边距开）：页边距画着不带虚线属性的矩形
+    const marginLine = document.querySelector("[data-canvas='margins']");
+    expect(marginLine).not.toBeNull();
+    expect(marginLine).not.toHaveAttribute("stroke-dasharray");
+
+    const toggle = screen.getByRole("button", { name: "网格和页边距" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    expect(screen.getByRole("checkbox", { name: "网格线" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("checkbox", { name: "页边距" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole("checkbox", { name: "网格线" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(screen.getByRole("checkbox", { name: "页边距" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(document.querySelector("[data-canvas='margins']")).toBeNull();
+  });
+});
+
+// ---- 主题方案 ----
+
+describe("主题方案：文档记主题、「颜色」菜单选方案", () => {
+  /** 主题目录替身：默认 + 商务蓝，商务蓝带浅 / 深两组方案（色值按真实写法）。 */
+  const themesWithSchemes = [
+    {
+      id: "default",
+      fills: ["#ffffff"],
+      line: "#191919",
+      text: "#191919",
+      connector: "#191919",
+      colors: [],
+      schemes: [
+        {
+          id: "light",
+          fills: ["#ffffff"],
+          line: "#191919",
+          text: "#191919",
+          connector: "#191919",
+          colors: [],
+          schemes: [],
+        },
+        {
+          id: "dark",
+          fills: ["#2f343b"],
+          line: "#dde2e8",
+          text: "#f3f5f8",
+          connector: "#a7b0bc",
+          colors: [],
+          schemes: [],
+        },
+      ],
+    },
+    {
+      id: "business",
+      fills: ["#e8f1fd", "#d9ecff", "#8fc7ff", "#4892ff", "#0b5ed7"],
+      line: "#0b5ed7",
+      text: "#1f2d3d",
+      connector: "#4892ff",
+      colors: [],
+      schemes: [
+        {
+          id: "light",
+          fills: ["#e8f1fd", "#d9ecff", "#8fc7ff", "#4892ff", "#0b5ed7"],
+          line: "#0b5ed7",
+          text: "#1f2d3d",
+          connector: "#4892ff",
+          colors: [],
+          schemes: [],
+        },
+        {
+          id: "dark",
+          fills: ["#16243a", "#1c3050", "#264168", "#33578f", "#4270b8"],
+          line: "#a9c8f2",
+          text: "#eaf2fd",
+          connector: "#7fabde",
+          colors: [],
+          schemes: [],
+        },
+      ],
+    },
+  ];
+
+  /** 打开编辑器并切到设计选项卡，等主题画廊画出来；`docTheme` 写进文档摘要（文档记住的主题）。 */
+  async function openEditor(docTheme?: { id: string; scheme: number }) {
+    mocks.newDocument.mockImplementation(() =>
+      Promise.resolve(
+        sceneWithRect(docTheme ? { doc: { ...sceneWithRect().doc, theme: docTheme } } : {}),
+      ),
+    );
+    const view = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("tab", { name: "设计" }));
+    await screen.findByRole("button", { name: "商务蓝" });
+    return view;
+  }
+
+  /** 最近一次套用主题的入参（替身按零参函数推断入参，这里按真实命令的入参取）。 */
+  const lastThemeRequest = () =>
+    (
+      mocks.applyTheme.mock.lastCall as
+        [{ theme: string; scheme?: number; zoom: number }] | undefined
+    )?.[0];
+
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+    window.localStorage.removeItem("library.categories");
+    window.localStorage.removeItem("editor.view");
+    window.localStorage.removeItem("editor.panel");
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    mocks.getAppInfo.mockImplementation(() =>
+      Promise.resolve({ version: "0.1.0", os: "macos", arch: "aarch64" }),
+    );
+    mocks.themeCatalog.mockImplementation(() => Promise.resolve(themesWithSchemes));
+  });
+
+  it("套用主题后文档摘要带出主题，画廊高亮跟着换；不写会话内存", async () => {
+    await openEditor();
+    // 套用哪套主题，摘要里就记哪套（页面颜色也换掉）。替身按零参函数推断入参，按真实命令的入参改写
+    const echo = ((req: { theme: string }) =>
+      Promise.resolve(
+        sceneWithRect({
+          doc: { ...sceneWithRect().doc, theme: { id: req.theme, scheme: 0 } },
+          items: [{ ...sceneWithRect().items[0], fill: "#e8f1fd" }],
+        }),
+      )) as unknown as Parameters<typeof mocks.applyTheme.mockImplementation>[0];
+    mocks.applyTheme.mockImplementation(echo);
+    const ribbon = within(screen.getByRole("tabpanel"));
+    const card = ribbon.getByRole("button", { name: "商务蓝" });
+    expect(card).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(card);
+    // 画廊套用不带方案：交给引擎沿用文档当前方案（zoom 随视口，不在这里断言）
+    expect(lastThemeRequest()).toMatchObject({ theme: "business" });
+    expect(lastThemeRequest()?.scheme).toBeUndefined();
+    await waitFor(() => expect(card).toHaveAttribute("aria-pressed", "true"));
+    expect(ribbon.getByRole("button", { name: "默认" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("文档摘要里带着主题：打开就在画廊上高亮（重开文档不丢）", async () => {
+    await openEditor({ id: "business", scheme: 1 });
+    await waitFor(() => expect(mocks.themeCatalog).toHaveBeenCalled());
+    const ribbon = within(screen.getByRole("tabpanel"));
+    expect(ribbon.getByRole("button", { name: "商务蓝" })).toHaveAttribute("aria-pressed", "true");
+    expect(ribbon.getByRole("button", { name: "默认" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("「颜色」菜单列出当前主题的方案，当前方案高亮，选了就带方案套用", async () => {
+    mocks.applyTheme.mockImplementation(() => Promise.resolve(sceneWithRect()));
+    await openEditor({ id: "business", scheme: 0 });
+    const color = within(screen.getByRole("tabpanel")).getByRole("button", { name: "颜色" });
+    expect(color).toBeEnabled();
+    fireEvent.click(color);
+    const menu = await screen.findByRole("menu", { name: "颜色" });
+    expect(within(menu).getByText("商务蓝")).toBeInTheDocument();
+    const light = within(menu).getByRole("menuitem", { name: "浅色" });
+    const dark = within(menu).getByRole("menuitem", { name: "深色" });
+    expect(light).toHaveAttribute("aria-current", "true");
+    expect(dark).not.toHaveAttribute("aria-current");
+    fireEvent.click(dark);
+    expect(lastThemeRequest()).toMatchObject({ theme: "business", scheme: 1 });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("文档没记主题时「颜色」禁用并提示；目录没方案时同样不可用", async () => {
+    await openEditor();
+    const color = within(screen.getByRole("tabpanel")).getByRole("button", { name: "颜色" });
+    expect(color).toBeDisabled();
+    expect(color).not.toHaveAttribute("aria-haspopup");
+    expect(color.parentElement?.getAttribute("title")).toBe("先选一个主题");
+  });
+
+  it("一键美化沿用：套当前主题的下一套（不带方案，引擎按文档当前方案取）", async () => {
+    mocks.applyTheme.mockImplementation(() => Promise.resolve(sceneWithRect()));
+    await openEditor({ id: "business", scheme: 1 });
+    fireEvent.click(within(screen.getByRole("tabpanel")).getByRole("button", { name: "一键美化" }));
+    expect(lastThemeRequest()).toMatchObject({ theme: "default" });
+    expect(lastThemeRequest()?.scheme).toBeUndefined();
+  });
+});
+
+// ---- 阴影与填充的种类扩展（内阴影 / 透视阴影、图案 / 纹理填充） ----
+describe("阴影与填充的种类扩展：内阴影 / 透视阴影、图案 / 纹理", () => {
+  /** 选中那个矩形的场景（可以在它上面再覆盖顶层字段）。 */
+  const selected = (overrides: Record<string, unknown> = {}) =>
+    sceneWithRect({ selection: selectionOfRect, ...overrides });
+
+  /** 打开编辑器后可能用到的场景类命令（每条都回同一份场景）。 */
+  const SCENE_COMMANDS = [
+    "getScene",
+    "setSelection",
+    "pickAt",
+    "marqueeSelect",
+    "deleteSelection",
+    "beginGesture",
+    "updateGesture",
+    "endGesture",
+    "cancelGesture",
+    "undoScene",
+    "redoScene",
+    "insertText",
+    "connectorInsert",
+    "connectedShapeInsert",
+    "selectAllElements",
+    "arrangeElements",
+    "clipboardAction",
+    "setElementStyle",
+    "setTextStyleOf",
+    "commitElementText",
+    "pageAction",
+  ] as const;
+
+  /** 新建文档并等场景到位（撤销按钮可用）。 */
+  async function openEditorWith(overrides: Record<string, unknown> = {}) {
+    const scene = () => Promise.resolve(sceneWithRect(overrides));
+    mocks.newDocument.mockImplementation(scene);
+    for (const name of SCENE_COMMANDS) {
+      (mocks[name] as unknown as typeof mocks.newDocument).mockImplementation(scene);
+    }
+    const view = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+    return view;
+  }
+
+  /** 场景里的矩形节点与页面 SVG。 */
+  function canvasNodes(container: HTMLElement) {
+    const item = container.querySelector('[data-element-id="e1"]');
+    const svg = container.querySelector("svg[data-canvas='page']");
+    if (!item || !svg) throw new Error("场景还没有渲染出来");
+    return { item, svg };
+  }
+
+  /** 图案填充的渲染项片段（单元数据由引擎算好下发）。 */
+  const brickPattern = {
+    kind: "pattern",
+    style: "brick",
+    foreground: "#191919",
+    background: "#fff8ef",
+    width: 16,
+    height: 8,
+    shapes: [
+      { d: "M0 0H16V8H0Z", stroke: null },
+      { d: "M0 8H16", stroke: 1 },
+    ],
+  };
+
+  /** 透视阴影的副本（矩阵、淡出端点与滤镜区域由引擎算好下发）。 */
+  const perspectiveShadow = {
+    matrix: "1 0 -0.36 0.45 27 36.5",
+    x1: 0,
+    y1: 80,
+    x2: 40,
+    y2: 80,
+    region: { min_x: -10, min_y: 60, max_x: 60, max_y: 120 },
+  };
+
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+    window.localStorage.removeItem("editor.panel");
+    window.localStorage.removeItem("editor.view");
+    window.localStorage.removeItem("editor.style.lastUsed");
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    mocks.quickStyleCatalog.mockImplementation(() => Promise.resolve(quickStyles));
+    // 图案 / 纹理的样式目录：图案八种、纹理八种
+    mocks.fillTileCatalog.mockImplementation(() =>
+      Promise.resolve([
+        ...["diagonal", "reverse_diagonal", "cross_hatch", "horizontal", "vertical", "grid", "dots", "brick"].map(
+          (style) => ({
+            kind: "pattern",
+            style,
+            width: 8,
+            height: 8,
+            shapes: [{ d: "M0 0L8 8", stroke: 1 }],
+          }),
+        ),
+        ...["weave", "basket", "linen", "grain", "wave", "honeycomb", "scales", "zigzag"].map(
+          (style) => ({
+            kind: "texture",
+            style,
+            width: 16,
+            height: 16,
+            shapes: [{ d: "M0 8H16", stroke: 1 }],
+          }),
+        ),
+      ]),
+    );
+  });
+
+  it("画布：内阴影画成内侧暗边、透视阴影垫一块压扁错开的剪影 + 淡出渐变、图案填充引用 <pattern>", async () => {
+    const base = sceneWithRect();
+    const items = [
+      {
+        ...base.items[0],
+        fill: "#fff8ef",
+        pattern: brickPattern,
+        shadow: { color: "#000000", opacity: 0.4, blur: 8, offset_x: 3, offset_y: 3, shadow_kind: "inner" },
+      },
+      {
+        ...base.items[0],
+        id: "e2",
+        x: 300,
+        shadow: { color: "#000000", opacity: 0.3, blur: 6, offset_x: 3, offset_y: 3, shadow_kind: "perspective" },
+        perspective: perspectiveShadow,
+      },
+    ];
+    const { container } = await openEditorWith({ items, selection: selectionOfRect });
+    const { item, svg } = canvasNodes(container);
+
+    // 内阴影：内侧暗边的复合原语，没有向外投影那一步
+    const inner = svg.querySelector("filter[id='canvas-shadow-e1']");
+    expect(inner).not.toBeNull();
+    expect(inner?.querySelector("feDropShadow")).toBeNull();
+    expect(inner?.querySelector("feGaussianBlur")).toHaveAttribute("in", "SourceAlpha");
+    expect(inner?.querySelector("feComposite[k3='-1']")).not.toBeNull();
+    expect(inner?.querySelector("feFlood")).toHaveAttribute("flood-color", "#000000");
+
+    // 图案：defs 里的单元（背景色矩形 + 前景色路径 / 描边），图形引用它
+    const tile = svg.querySelector("pattern[id='canvas-pattern-e1']");
+    expect(tile).not.toBeNull();
+    expect(tile?.querySelector("rect")).toHaveAttribute("fill", "#fff8ef");
+    expect(tile?.querySelector("path[fill='#191919']")).not.toBeNull();
+    expect(tile?.querySelector("path[stroke='#191919']")).toHaveAttribute("stroke-width", "1");
+    expect(item.querySelector("g[filter] path")).toHaveAttribute("fill", "url(#canvas-pattern-e1)");
+
+    // 透视阴影：滤镜只做模糊、区域按绝对坐标给；副本套压扁错开的矩阵、用淡出渐变填描
+    const cast = svg.querySelector("filter[id='canvas-shadow-e2']");
+    expect(cast).toHaveAttribute("filterUnits", "userSpaceOnUse");
+    expect(cast).toHaveAttribute("x", "-10");
+    expect(cast).toHaveAttribute("height", "60");
+    expect(cast?.querySelector("feGaussianBlur")).toHaveAttribute("stdDeviation", "3");
+    const fade = svg.querySelector("linearGradient[id='canvas-fade-e2']");
+    expect(fade).not.toBeNull();
+    expect(fade?.querySelectorAll("stop")[0]).toHaveAttribute("stop-opacity", "0.3");
+    expect(fade?.querySelectorAll("stop")[1]).toHaveAttribute("stop-opacity", "0");
+    const e2 = container.querySelector('[data-element-id="e2"]');
+    const copy = e2?.querySelector(
+      "g[filter='url(#canvas-shadow-e2)'] > g[transform='matrix(1 0 -0.36 0.45 27 36.5)']",
+    );
+    expect(copy).not.toBeNull();
+    expect(copy?.querySelector("path")).toHaveAttribute("fill", "url(#canvas-fade-e2)");
+    expect(copy?.querySelector("path")).toHaveAttribute("stroke", "url(#canvas-fade-e2)");
+    // 图形本身不再包一层滤镜（滤镜用在副本上）：直接挂在元素组下面
+    expect(e2?.querySelector(":scope > path")).not.toBeNull();
+  });
+
+  it("功能区阴影菜单：内阴影 / 透视阴影可点，换种类保留参数", async () => {
+    await openEditorWith(selected());
+    fireEvent.click(screen.getByRole("button", { name: "阴影：更多选项" }));
+    fireEvent.click(within(await screen.findByRole("menu", { name: "阴影" })).getByRole("button", { name: "内阴影" }));
+    expect(mocks.setElementStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        shadow: {
+          kind: "set",
+          color: "#000000",
+          opacity: 0.3,
+          blur: 6,
+          offset_x: 3,
+          offset_y: 3,
+          shadow_kind: "inner",
+        },
+      }),
+    );
+
+    // 再开菜单换成透视阴影：仍是同一套参数
+    fireEvent.click(screen.getByRole("button", { name: "阴影：更多选项" }));
+    fireEvent.click(within(await screen.findByRole("menu", { name: "阴影" })).getByRole("button", { name: "透视阴影" }));
+    expect(mocks.setElementStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        shadow: expect.objectContaining({ kind: "set", shadow_kind: "perspective" }),
+      }),
+    );
+  });
+
+  it("样式面板：填充四分段 + 图案样式网格、阴影种类切换与距离 / 角度参数", async () => {
+    const base = sceneWithRect();
+    const items = [
+      {
+        ...base.items[0],
+        fill: "#fff8ef",
+        pattern: brickPattern,
+        shadow: { color: "#000000", opacity: 0.4, blur: 8, offset_x: 3, offset_y: 3, shadow_kind: "inner" },
+      },
+    ];
+    const { unmount } = await openEditorWith({ items, selection: selectionOfRect });
+    fireEvent.click(screen.getByRole("button", { name: "样式" }));
+    // 填充页签：四分段（单色 / 渐变 / 图案 / 纹理），当前是图案
+    const kinds = screen.getByRole("group", { name: "填充类型" });
+    expect(within(kinds).getAllByRole("button")).toHaveLength(4);
+    expect(within(kinds).getByRole("button", { name: "图案填充" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // 图案样式网格：列出八种图案，点了换样式的请求体对
+    const grid = await screen.findByRole("radiogroup", { name: "图案样式" });
+    expect(within(grid).getAllByRole("radio")).toHaveLength(8);
+    expect(within(grid).getByRole("radio", { name: "砖纹" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(grid).getByRole("radio", { name: "斜线" }));
+    expect(mocks.setElementStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fill: expect.objectContaining({
+          kind: "pattern",
+          color: "#191919",
+          tile: { style: "diagonal", background: "#fff8ef" },
+        }),
+      }),
+    );
+
+    // 阴影页签：当前是内阴影，参数是距离 + 角度（不是 X / Y 偏移）
+    fireEvent.click(screen.getByRole("tab", { name: "阴影" }));
+    expect(screen.getByRole("radiogroup", { name: "阴影种类" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "内阴影" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("textbox", { name: "距离" })).toHaveValue("4.24");
+    expect(screen.getByRole("textbox", { name: "角度" })).toHaveValue("45");
+    expect(screen.queryByRole("textbox", { name: "X 偏移" })).toBeNull();
+    // 换成透视阴影：只改种类，颜色 / 模糊 / 偏移都留着
+    fireEvent.click(screen.getByRole("radio", { name: "透视阴影" }));
+    expect(mocks.setElementStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        shadow: {
+          kind: "set",
+          color: "#000000",
+          opacity: 0.4,
+          blur: 8,
+          offset_x: 3,
+          offset_y: 3,
+          shadow_kind: "perspective",
+        },
+      }),
+    );
+    unmount();
   });
 });

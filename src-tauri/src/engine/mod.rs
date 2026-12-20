@@ -14,6 +14,7 @@ pub mod geom;
 
 pub mod dto;
 pub mod export;
+pub mod fill_tiles;
 pub mod freehand;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod history;
@@ -31,6 +32,7 @@ pub mod render;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod routing;
 pub mod shapes;
+pub mod slideshow;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod snap;
 pub mod stencil;

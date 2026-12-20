@@ -3,4 +3,8 @@
 /**
  * `quick_style_catalog` 入参：给哪个主题的快速样式；`None` 或没给时是默认主题。
  */
-export type QuickStyleRequest = { theme: string | null, };
+export type QuickStyleRequest = { theme: string | null, 
+/**
+ * 配色方案的下标（第一组是 0）；不给就是第 0 组。
+ */
+scheme?: number, };

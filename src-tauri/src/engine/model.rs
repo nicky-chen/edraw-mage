@@ -37,6 +37,18 @@ impl PageSize {
     };
 }
 
+/// 文档记住的当前主题：主题标识 + 配色方案下标。套用主题时记下（与页面颜色同一步入撤销栈，
+/// 撤销时跟着回去），随文档落库——重新打开后画廊照它标出「当前主题」。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/AppliedTheme.ts")]
+pub struct AppliedTheme {
+    /// 内置主题的标识（`engine::theme::THEMES` 里的 `id`）。
+    pub id: String,
+    /// 配色方案的下标（第一组是 0）。
+    #[serde(default)]
+    pub scheme: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/Document.ts")]
 pub struct Document {
@@ -44,6 +56,10 @@ pub struct Document {
     pub title: String,
     pub pages: Vec<Page>,
     pub active_page: usize,
+    /// 最近套用的主题；没套过（旧文档）是 `None`。
+    #[serde(default)]
+    #[ts(optional)]
+    pub theme: Option<AppliedTheme>,
 }
 
 impl Document {
@@ -53,6 +69,7 @@ impl Document {
             title: title.into(),
             pages: vec![Page::new("页面-1", size)],
             active_page: 0,
+            theme: None,
         }
     }
 }
@@ -567,7 +584,7 @@ pub enum VAlign {
 pub struct ShapeStyle {
     pub fill: Fill,
     pub stroke: Stroke,
-    /// 外阴影；旧文档没有这个字段时按无阴影。
+    /// 阴影（向外投影 / 内阴影 / 透视阴影，见 [`ShadowKind`]）；旧文档没有这个字段时按无阴影。
     #[serde(default)]
     pub shadow: Option<Shadow>,
 }
@@ -587,7 +604,7 @@ impl Default for ShapeStyle {
     }
 }
 
-/// 外阴影：颜色、不透明度（0–1）、模糊半径与偏移（pt）。
+/// 阴影：颜色、不透明度（0–1）、模糊半径与偏移（pt）；种类见 [`ShadowKind`]。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/Shadow.ts")]
 pub struct Shadow {
@@ -596,6 +613,11 @@ pub struct Shadow {
     pub blur: f64,
     pub offset_x: f64,
     pub offset_y: f64,
+    /// 阴影的种类。旧文档没有这个字段时是向外投影（从前只有这一种）。
+    /// 字段名没叫 `kind`：阴影补丁 `ShadowPatch` 拿 `kind` 当「去掉 / 设为」的标签，重名会撞。
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub shadow_kind: ShadowKind,
 }
 
 impl Default for Shadow {
@@ -606,8 +628,23 @@ impl Default for Shadow {
             blur: 6.0,
             offset_x: 3.0,
             offset_y: 3.0,
+            shadow_kind: ShadowKind::Outer,
         }
     }
+}
+
+/// 阴影的种类。偏移、模糊、颜色、不透明度四种参数各个种类共用。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ShadowKind.ts")]
+pub enum ShadowKind {
+    /// 向外投影：图形的剪影偏移、模糊后垫在图形下面。
+    #[default]
+    Outer,
+    /// 内阴影：图形内侧贴边的一圈暗边，出现在偏移方向的反侧。
+    Inner,
+    /// 透视阴影：图形的剪影压扁、朝偏移方向错开，越远越淡，垫在图形下面。
+    Perspective,
 }
 
 /// 列表样式：整段文字统一，按换行分段；编号按段落序号。
@@ -819,6 +856,11 @@ pub struct Fill {
     /// 旧文档没有这个字段时为 `None`。
     #[serde(default)]
     pub gradient: Option<LinearGradientFill>,
+    /// 图案 / 纹理的样式与背景色；只有 `kind` 是 `pattern` / `texture` 时有意义（前景色就是 `color`）。
+    /// 旧文档没有这个字段时为 `None`。
+    #[serde(default)]
+    #[ts(optional)]
+    pub tile: Option<TileFill>,
 }
 
 impl Fill {
@@ -829,6 +871,7 @@ impl Fill {
             color: None,
             opacity: 1.0,
             gradient: None,
+            tile: None,
         }
     }
 
@@ -839,6 +882,7 @@ impl Fill {
             color: Some(color.into()),
             opacity: 1.0,
             gradient: None,
+            tile: None,
         }
     }
 
@@ -852,15 +896,75 @@ impl Fill {
                 to: to.into(),
                 angle,
             }),
+            tile: None,
         }
     }
 
-    /// 填充在界面上呈现的那个颜色（渐变取起始色）；无填充为 `None`。
+    /// 图案填充（不透明）：`style` 的平铺单元用前景色 `foreground` 画在背景色 `background` 上。
+    /// 产品代码里的填充都来自界面请求（`commands::style::normalize_fill` 补齐单元数据）与文档反序列化，
+    /// 这两个构造是给测试拼字面量用的。
+    #[cfg(test)]
+    pub fn pattern(
+        style: TileStyle,
+        foreground: impl Into<String>,
+        background: impl Into<String>,
+    ) -> Self {
+        Self::tiled(FillKind::Pattern, style, foreground, background)
+    }
+
+    /// 纹理填充（不透明）：与图案同一种画法，单元更大更复杂（编织、颗粒……）。
+    #[cfg(test)]
+    pub fn texture(
+        style: TileStyle,
+        foreground: impl Into<String>,
+        background: impl Into<String>,
+    ) -> Self {
+        Self::tiled(FillKind::Texture, style, foreground, background)
+    }
+
+    #[cfg(test)]
+    fn tiled(
+        kind: FillKind,
+        style: TileStyle,
+        foreground: impl Into<String>,
+        background: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind,
+            color: Some(foreground.into()),
+            opacity: 1.0,
+            gradient: None,
+            tile: Some(TileFill {
+                style: TileStyle::effective(kind, style),
+                background: background.into(),
+            }),
+        }
+    }
+
+    /// 填充在界面上呈现的那个颜色（渐变取起始色，图案 / 纹理取前景色）；无填充为 `None`。
     pub fn flat_color(&self) -> Option<&str> {
         match self.kind {
             FillKind::None => None,
-            FillKind::Solid | FillKind::Gradient => self.color.as_deref(),
+            FillKind::Solid | FillKind::Gradient | FillKind::Pattern | FillKind::Texture => {
+                self.color.as_deref()
+            }
         }
+    }
+
+    /// 是不是图案 / 纹理填充。
+    pub fn is_tiled(&self) -> bool {
+        matches!(self.kind, FillKind::Pattern | FillKind::Texture)
+    }
+
+    /// 图案 / 纹理实际使用的样式：不是图案 / 纹理、或缺了数据时为 `None`。样式与种类对不上族
+    /// （纹理填充给了图案的样式）时按种类的默认样式。
+    pub fn tile_style(&self) -> Option<TileStyle> {
+        if !self.is_tiled() {
+            return None;
+        }
+        self.tile
+            .as_ref()
+            .map(|tile| TileStyle::effective(self.kind, tile.style))
     }
 }
 
@@ -872,6 +976,102 @@ pub enum FillKind {
     Solid,
     /// 线性渐变：起始色是 [`Fill::color`]，终止色与角度在 [`Fill::gradient`]。
     Gradient,
+    /// 图案：前景色（[`Fill::color`]）画成的小单元在背景色上平铺，样式与背景色在 [`Fill::tile`]。
+    Pattern,
+    /// 纹理：与图案同一种画法，单元更大更复杂。
+    Texture,
+}
+
+/// 图案 / 纹理填充的数据：样式与背景色；前景色是 [`Fill::color`]。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TileFill.ts")]
+pub struct TileFill {
+    pub style: TileStyle,
+    /// 背景色（十六进制）。
+    pub background: String,
+}
+
+/// 图案 / 纹理的样式。前一半是图案（细线、点之类的小单元），后一半是纹理（编织、颗粒之类的复杂单元）；
+/// 单元的画法在 `engine::fill_tiles`，两边靠 [`TileStyle::family`] 对应到填充的种类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/TileStyle.ts")]
+pub enum TileStyle {
+    // ---- 图案 ----
+    /// 斜线。
+    Diagonal,
+    /// 反斜线。
+    ReverseDiagonal,
+    /// 交叉线。
+    CrossHatch,
+    /// 横线。
+    Horizontal,
+    /// 竖线。
+    Vertical,
+    /// 方格。
+    Grid,
+    /// 点阵。
+    Dots,
+    /// 砖纹。
+    Brick,
+    // ---- 纹理 ----
+    /// 编织。
+    Weave,
+    /// 席纹。
+    Basket,
+    /// 亚麻。
+    Linen,
+    /// 颗粒。
+    Grain,
+    /// 波浪。
+    Wave,
+    /// 蜂巢。
+    Honeycomb,
+    /// 鳞纹。
+    Scales,
+    /// 锯齿。
+    Zigzag,
+}
+
+impl TileStyle {
+    /// 这个样式属于哪一类填充：图案还是纹理。
+    pub fn family(self) -> FillKind {
+        match self {
+            Self::Diagonal
+            | Self::ReverseDiagonal
+            | Self::CrossHatch
+            | Self::Horizontal
+            | Self::Vertical
+            | Self::Grid
+            | Self::Dots
+            | Self::Brick => FillKind::Pattern,
+            Self::Weave
+            | Self::Basket
+            | Self::Linen
+            | Self::Grain
+            | Self::Wave
+            | Self::Honeycomb
+            | Self::Scales
+            | Self::Zigzag => FillKind::Texture,
+        }
+    }
+
+    /// 某一类填充的默认样式。
+    pub fn default_for(kind: FillKind) -> Self {
+        match kind {
+            FillKind::Texture => Self::Weave,
+            _ => Self::Diagonal,
+        }
+    }
+
+    /// 实际用来画的样式：对得上种类就用它，没给或对不上（纹理填充给了图案的样式）按种类的默认样式。
+    pub fn effective(kind: FillKind, style: Self) -> Self {
+        if style.family() == kind {
+            style
+        } else {
+            Self::default_for(kind)
+        }
+    }
 }
 
 /// 线性渐变的终止色与角度。角度单位是度、顺时针：0 = 自左向右，90 = 自上而下。
@@ -1175,7 +1375,8 @@ mod tests {
                 gradient: Some(LinearGradientFill {
                     to: "#000000".to_string(),
                     angle: 0.0
-                })
+                }),
+                tile: None,
             }
         );
         // 单色与无填充没有渐变数据
@@ -1736,5 +1937,203 @@ mod tests {
         let page: Page = serde_json::from_value(back).expect("deserialize");
         assert_eq!(page.line_jump, None, "旧页面没有 line_jump 字段：按不画算");
         assert_eq!(Page::new("新页面", PageSize::A4_LANDSCAPE).line_jump, None);
+    }
+
+    #[test]
+    fn old_document_json_without_theme_reads_as_no_theme() {
+        // 旧文档没有 theme 字段：读进来是「没套过主题」
+        let json = serde_json::to_value(Document::new("旧文档", PageSize::A4_LANDSCAPE))
+            .expect("serialize");
+        let back: Document =
+            serde_json::from_value(without_fields(json, &["theme"])).expect("旧文档要能读");
+        assert_eq!(back.theme, None);
+        // 带主题的文档往返不丢：主题标识与方案下标都在
+        let mut doc = Document::new("新文档", PageSize::A4_LANDSCAPE);
+        doc.theme = Some(AppliedTheme {
+            id: "business".to_string(),
+            scheme: 1,
+        });
+        let back: Document = serde_json::from_str(&serde_json::to_string(&doc).expect("serialize"))
+            .expect("deserialize");
+        assert_eq!(
+            back.theme
+                .as_ref()
+                .map(|theme| (theme.id.as_str(), theme.scheme)),
+            Some(("business", 1))
+        );
+        // 主题记录里缺方案下标（旧数据）：按第 0 组
+        let theme: AppliedTheme = serde_json::from_str(r#"{"id":"warm"}"#).expect("缺 scheme");
+        assert_eq!(theme.scheme, 0);
+    }
+
+    // ---- 阴影与填充的种类扩展（内阴影 / 透视阴影、图案 / 纹理填充）----
+
+    #[test]
+    fn old_json_without_the_shadow_kind_reads_as_an_outer_shadow() {
+        // 旧文档的阴影没有 shadow_kind 字段：读进来是向外投影
+        let old = serde_json::json!({
+            "color": "#000000", "opacity": 0.3, "blur": 6.0, "offset_x": 3.0, "offset_y": 3.0
+        });
+        let back: Shadow = serde_json::from_value(old).expect("deserialize shadow");
+        assert_eq!(back, Shadow::default());
+        assert_eq!(back.shadow_kind, ShadowKind::Outer);
+        // 新种类原样写出去、再原样读回来
+        for kind in [ShadowKind::Inner, ShadowKind::Perspective] {
+            let shadow = Shadow {
+                shadow_kind: kind,
+                ..Shadow::default()
+            };
+            let json = serde_json::to_value(&shadow).expect("serialize");
+            assert_eq!(
+                json["shadow_kind"],
+                serde_json::to_value(kind).expect("kind")
+            );
+            let back: Shadow = serde_json::from_value(json).expect("deserialize");
+            assert_eq!(back, shadow);
+        }
+        for (kind, name) in [
+            (ShadowKind::Outer, "outer"),
+            (ShadowKind::Inner, "inner"),
+            (ShadowKind::Perspective, "perspective"),
+        ] {
+            assert_eq!(serde_json::to_value(kind).expect("kind"), name);
+        }
+    }
+
+    #[test]
+    fn shadow_patch_keeps_its_own_tag_next_to_the_shadow_kind() {
+        // 阴影补丁拿 `kind` 当「去掉 / 设为」的标签，阴影自己的种类叫 `shadow_kind`：写出去不重名
+        use super::super::dto::ShadowPatch;
+        let set = ShadowPatch::Set(Shadow {
+            shadow_kind: ShadowKind::Inner,
+            ..Shadow::default()
+        });
+        let json = serde_json::to_string(&set).expect("serialize");
+        assert!(json.contains(r#""kind":"set""#), "{json}");
+        assert!(json.contains(r#""shadow_kind":"inner""#), "{json}");
+        assert_eq!(
+            json.matches(r#""kind":"#).count(),
+            1,
+            "只有一个 kind：{json}"
+        );
+        let back: ShadowPatch = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, set);
+        // 不带种类的旧请求：设为的就是向外投影
+        let old: ShadowPatch = serde_json::from_str(
+            r##"{"kind":"set","color":"#000000","opacity":0.3,"blur":6.0,"offset_x":3.0,"offset_y":3.0}"##,
+        )
+        .expect("deserialize");
+        assert_eq!(
+            old,
+            ShadowPatch::Set(Shadow {
+                shadow_kind: ShadowKind::Outer,
+                ..Shadow::default()
+            })
+        );
+        let ShadowPatch::Set(old_shadow) = old else {
+            panic!("应是设为");
+        };
+        assert_eq!(old_shadow.shadow_kind, ShadowKind::Outer);
+    }
+
+    #[test]
+    fn pattern_and_texture_fills_roundtrip_and_old_fills_have_no_tile() {
+        // 旧文档的填充没有 tile 字段：无填充 / 单色 / 渐变照常读得进来，单元数据是空的
+        for (kind, json) in [
+            (
+                FillKind::None,
+                serde_json::json!({ "kind": "none", "color": null, "opacity": 1.0, "gradient": null }),
+            ),
+            (
+                FillKind::Solid,
+                serde_json::json!({ "kind": "solid", "color": "#ffffff", "opacity": 1.0, "gradient": null }),
+            ),
+            (
+                FillKind::Gradient,
+                serde_json::json!({ "kind": "gradient", "color": "#ffffff", "opacity": 1.0,
+                    "gradient": { "to": "#000000", "angle": 0.0 } }),
+            ),
+        ] {
+            let back: Fill = serde_json::from_value(json.clone()).expect("deserialize");
+            assert_eq!(back.kind, kind);
+            assert!(back.tile.is_none(), "{}", json["kind"]);
+            assert!(!back.is_tiled());
+        }
+        let pattern = Fill::pattern(TileStyle::Brick, "#191919", "#ffffff");
+        let json = serde_json::to_value(&pattern).expect("serialize");
+        assert_eq!(json["kind"], "pattern");
+        assert_eq!(json["color"], "#191919", "前景色仍在 color 上");
+        assert_eq!(json["tile"]["style"], "brick");
+        assert_eq!(json["tile"]["background"], "#ffffff");
+        assert_eq!(json["gradient"], serde_json::Value::Null);
+        let back: Fill = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(back, pattern);
+        assert_eq!(back.tile_style(), Some(TileStyle::Brick));
+        assert_eq!(back.flat_color(), Some("#191919"));
+
+        let texture = Fill::texture(TileStyle::Weave, "#515a6e", "#f4f4f4");
+        let json = serde_json::to_value(&texture).expect("serialize");
+        assert_eq!(json["kind"], "texture");
+        assert_eq!(json["tile"]["style"], "weave");
+        assert_eq!(
+            serde_json::from_value::<Fill>(json).expect("deserialize"),
+            texture
+        );
+        assert_eq!(texture.tile_style(), Some(TileStyle::Weave));
+
+        // 单色 / 渐变 / 无填充不带单元数据
+        for plain in [
+            Fill::none(),
+            Fill::solid("#ffffff"),
+            Fill::gradient("#ffffff", "#0b5ed7", 90.0),
+        ] {
+            assert_eq!(plain.tile, None);
+            assert_eq!(plain.tile_style(), None);
+        }
+    }
+
+    #[test]
+    fn a_tile_style_outside_the_fill_family_falls_back_to_the_family_default() {
+        assert_eq!(TileStyle::Brick.family(), FillKind::Pattern);
+        assert_eq!(TileStyle::Honeycomb.family(), FillKind::Texture);
+        assert_eq!(
+            TileStyle::default_for(FillKind::Pattern),
+            TileStyle::Diagonal
+        );
+        assert_eq!(TileStyle::default_for(FillKind::Texture), TileStyle::Weave);
+        // 对得上族的样式照用
+        assert_eq!(
+            TileStyle::effective(FillKind::Pattern, TileStyle::Dots),
+            TileStyle::Dots
+        );
+        assert_eq!(
+            TileStyle::effective(FillKind::Texture, TileStyle::Grain),
+            TileStyle::Grain
+        );
+        // 对不上族：按种类的默认样式（构造函数就把这事办了）
+        assert_eq!(
+            TileStyle::effective(FillKind::Texture, TileStyle::Dots),
+            TileStyle::Weave
+        );
+        assert_eq!(
+            TileStyle::effective(FillKind::Pattern, TileStyle::Grain),
+            TileStyle::Diagonal
+        );
+        let mixed = Fill::pattern(TileStyle::Grain, "#191919", "#ffffff");
+        assert_eq!(mixed.tile_style(), Some(TileStyle::Diagonal));
+        // 手写的文档里样式与种类对不上：渲染按种类的默认样式
+        let hand_written: Fill = serde_json::from_value(serde_json::json!({
+            "kind": "texture", "color": "#191919", "opacity": 1.0,
+            "gradient": null, "tile": { "style": "brick", "background": "#ffffff" }
+        }))
+        .expect("deserialize");
+        assert_eq!(hand_written.tile_style(), Some(TileStyle::Weave));
+        // 图案 / 纹理缺了单元数据：没有可画的样式（渲染退回单色）
+        let missing: Fill = serde_json::from_value(serde_json::json!({
+            "kind": "pattern", "color": "#191919", "opacity": 1.0, "gradient": null
+        }))
+        .expect("deserialize");
+        assert!(missing.is_tiled());
+        assert_eq!(missing.tile_style(), None);
     }
 }

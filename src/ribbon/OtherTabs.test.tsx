@@ -84,7 +84,7 @@ describe("五个选项卡不留空壳", () => {
   it("禁用项的数量：插入 15、设计 8、视图 0、符号 16、高级 6", () => {
     const expected: Record<string, number> = {
       insert: 15,
-      design: 8,
+      design: 7,
       view: 0,
       symbols: 16,
       advanced: 6,
@@ -382,10 +382,43 @@ describe("设计选项卡", () => {
     expect(actions.page).toHaveBeenLastCalledWith({ kind: "resize", width: 842, height: 50 });
   });
 
-  it("颜色 / 连接线 / 文本、网格背景、背景图片、边框和标题、水印、单位禁用", () => {
+  it("连接线 / 文本、网格背景、背景图片、边框和标题、水印、单位禁用", () => {
+    renderTab("design");
+    for (const name of ["连接线", "文本", "网格背景", "背景图片", "边框和标题", "水印", "单位"]) {
+      expect(screen.getByRole("button", { name }), name).toBeDisabled();
+    }
+  });
+
+  it("颜色：列出当前主题的配色方案，当前方案高亮，选了带方案套用", async () => {
+    const { actions } = renderTab("design");
+    const trigger = screen.getByRole("button", { name: "颜色" });
+    expect(trigger).toBeEnabled();
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu", { name: "颜色" });
+    // 小标题是当前主题的名字
+    expect(within(menu).getByText("商务蓝")).toBeInTheDocument();
+    const light = within(menu).getByRole("menuitem", { name: "浅色" });
+    const dark = within(menu).getByRole("menuitem", { name: "深色" });
+    // 替身里当前是第 0 组（浅色）
+    expect(light).toHaveAttribute("aria-current", "true");
+    expect(dark).not.toHaveAttribute("aria-current");
+    fireEvent.click(dark);
+    expect(actions.applyTheme).toHaveBeenLastCalledWith("business", 1);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("颜色：文档还没记主题时禁用并提示「先选一个主题」，不带下拉箭头", () => {
+    renderTab("design", { theme: null, themeScheme: 0 });
+    const color = screen.getByRole("button", { name: "颜色" });
+    expect(color).toBeDisabled();
+    expect(color).not.toHaveAttribute("aria-haspopup");
+    expect(color.parentElement?.getAttribute("title")).toBe("先选一个主题");
+  });
+
+  it("连接线 / 文本、网格背景、背景图片、边框和标题、水印、跳线样式、单位禁用", () => {
     renderTab("design");
     for (const name of [
-      "颜色",
       "连接线",
       "文本",
       "网格背景",
@@ -481,6 +514,54 @@ describe("视图选项卡", () => {
     const { actions } = renderTab("view");
     fireEvent.click(screen.getByRole("button", { name: "图层" }));
     expect(actions.openLayers).toHaveBeenCalledTimes(1);
+  });
+
+  it("「网格和页边距」按下态 = 两条线都开；点一下一起开 / 一起关，图标只在网格线关着时显示", () => {
+    // 默认：网格线关、页边距开 → 没按下；点了把它们都打开
+    const off = renderTab("view");
+    const button = screen.getByRole("button", { name: "网格和页边距" });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(button.querySelector("svg")).not.toBeNull();
+    fireEvent.click(button);
+    expect(off.actions.setView).toHaveBeenLastCalledWith({ grid: true, margins: true });
+    off.unmount();
+
+    // 都开着 → 按下；点了一起关；图标位空着（名字不跳）
+    const on = renderTab("view", { view: { ...makeActions().view, grid: true } });
+    const pressed = screen.getByRole("button", { name: "网格和页边距" });
+    expect(pressed).toHaveAttribute("aria-pressed", "true");
+    expect(pressed.querySelector("svg")).toBeNull();
+    fireEvent.click(pressed);
+    expect(on.actions.setView).toHaveBeenLastCalledWith({ grid: false, margins: false });
+    on.unmount();
+
+    // 只开了一条（网格开、页边距关）→ 没按下；点一下补齐
+    const mixed = renderTab("view", {
+      view: { ...makeActions().view, grid: true, margins: false },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "网格和页边距" }));
+    expect(mixed.actions.setView).toHaveBeenLastCalledWith({ grid: true, margins: true });
+  });
+
+  it("幻灯片方案下拉：保存过方案才出现，选一套直接放映；页面全删光的不出现", async () => {
+    const none = renderTab("view");
+    expect(screen.queryByRole("button", { name: "放映方案" })).not.toBeInTheDocument();
+    none.unmount();
+
+    const { actions } = renderTab("view", {
+      slideshows: [
+        { id: "s1", name: "汇报", pages: [2, 0] },
+        { id: "s2", name: "空的", pages: [] },
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "放映方案" }));
+    const menu = await screen.findByRole("menu", { name: "放映方案" });
+    expect(within(menu).getByRole("menuitem", { name: "汇报" })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: "空的" })).not.toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "汇报" }));
+    expect(actions.presentSlideshow).toHaveBeenCalledWith([2, 0]);
+    // 单独的「放映方案」入口与「自定义幻灯片」都还在
+    expect(screen.getByRole("button", { name: "自定义幻灯片" })).toBeInTheDocument();
   });
 
   it("视图里的页面设置与设计共用：方向、页面大小都是大按钮下拉", () => {

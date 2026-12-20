@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -34,6 +34,10 @@ function DialogTitleBar({ title, onClose }: Pick<DialogProps, "title" | "onClose
  * 相对于最近的定位祖先铺满（App 根节点是 relative，所以默认覆盖整个窗口）。
  */
 export function Modal({ title, onClose, children, className }: DialogProps) {
+  // 稳定的回调 ref：只在挂载那一刻把焦点落到对话框上。内联函数 ref 每次渲染都会被拆掉重挂，
+  // 对话框一重渲染就把焦点从里面的输入框抢回来（自定义幻灯片的「重命名」要聚焦名称框）。
+  const focusOnMount = useCallback((node: HTMLElement | null) => node?.focus(), []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -52,7 +56,7 @@ export function Modal({ title, onClose, children, className }: DialogProps) {
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        ref={(node) => node?.focus()}
+        ref={focusOnMount}
         onClick={(event) => event.stopPropagation()}
         className={cn("flex flex-col rounded-xl bg-background shadow-lg outline-none", className)}
       >

@@ -13,6 +13,8 @@ import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { PortsAction } from "@/lib/types/bindings/PortsAction";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
+import type { SlideshowRemoveRequest } from "@/lib/types/bindings/SlideshowRemoveRequest";
+import type { SlideshowSaveRequest } from "@/lib/types/bindings/SlideshowSaveRequest";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
@@ -49,6 +51,8 @@ import {
   setElementStyle,
   setSelection,
   setTextStyleOf,
+  slideshowRemove,
+  slideshowSave,
   stencilImport,
   symbolCatalog,
   themeCatalog,
@@ -292,7 +296,8 @@ export function useEditorSession() {
     [apply],
   );
   const applyTheme = useCallback(
-    (theme: string, zoom: number) => apply(() => applyThemeRequest({ theme, zoom })),
+    (theme: string, zoom: number, scheme?: number) =>
+      apply(() => applyThemeRequest({ theme, zoom, scheme })),
     [apply],
   );
   /** 取系统字体族（扫字体目录有点慢）：第一次打开字体列表时才取，之后复用。 */
@@ -304,6 +309,24 @@ export function useEditorSession() {
         setFonts(families);
       })
       .catch((err: unknown) => setError(err instanceof IpcError ? err.message : String(err)));
+  }, []);
+
+  /**
+   * 保存一套自定义放映方案（文档级设置，不进撤销栈）。成功返回保存后的方案列表并替换场景；
+   * 失败原样抛出（消息可直接展示）——对话框要就地提示原因，不走错误横幅。
+   */
+  const saveSlideshow = useCallback(async (req: SlideshowSaveRequest) => {
+    const next = await slideshowSave(req);
+    setScene(next);
+    setError(null);
+    return next.slideshows ?? [];
+  }, []);
+  /** 删除一套自定义放映方案并替换场景；失败同样原样抛出。 */
+  const removeSlideshow = useCallback(async (req: SlideshowRemoveRequest) => {
+    const next = await slideshowRemove(req);
+    setScene(next);
+    setError(null);
+    return next.slideshows ?? [];
   }, []);
 
   /** 最近一次已应用到场景的手势帧：文档坐标 + 这一帧是否不受约束；不在手势中为 null。
@@ -539,6 +562,8 @@ export function useEditorSession() {
     adoptScene,
     undoTo,
     redoTo,
+    saveSlideshow,
+    removeSlideshow,
   };
 }
 

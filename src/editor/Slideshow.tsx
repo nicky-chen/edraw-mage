@@ -4,14 +4,11 @@ import { useTranslation } from "react-i18next";
 import { isTauri } from "@tauri-apps/api/core";
 
 import { Icon } from "@/components/icons/Icon";
-import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/Modal";
 import { pagesRender } from "@/lib/ipc";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
-import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 import { cn } from "@/lib/utils";
 
-import { ItemNode, ShadowFilter } from "./CanvasStage";
+import { ItemDefs, ItemNode } from "./CanvasStage";
 
 /** 演示时页面四周留出的屏幕像素。 */
 const SLIDE_PADDING = 48;
@@ -282,7 +279,7 @@ export function Slideshow({ pages, onClose }: { pages: number[]; onClose: () => 
           >
             <defs>
               {current.items.map((item) => (
-                <ShadowFilter key={item.id} item={item} />
+                <ItemDefs key={item.id} item={item} />
               ))}
             </defs>
             {current.items.map((item) => (
@@ -381,111 +378,5 @@ export function Slideshow({ pages, onClose }: { pages: number[]; onClose: () => 
         </div>
       )}
     </div>
-  );
-}
-
-/**
- * 自定义幻灯片：勾选要演示的页面，并可调整顺序——列表从上到下就是播放顺序（默认按页面顺序、全选），
- * 播放的是其中勾选的页面。
- */
-export function CustomSlideshow({
-  pages,
-  onStart,
-  onClose,
-}: {
-  pages: PageSummary[];
-  onStart: (pages: number[]) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  /** 列表的顺序（页面下标，从上到下）。 */
-  const [order, setOrder] = useState<number[]>(() => pages.map((page) => page.index));
-  const [picked, setPicked] = useState<number[]>(() => pages.map((page) => page.index));
-  const nameOf = new Map(pages.map((page) => [page.index, page.name]));
-
-  const toggle = (index: number) =>
-    setPicked((current) =>
-      current.includes(index) ? current.filter((value) => value !== index) : [...current, index],
-    );
-  const move = (index: number, offset: -1 | 1) =>
-    setOrder((current) => {
-      const from = current.indexOf(index);
-      const to = from + offset;
-      if (from < 0 || to < 0 || to >= current.length) return current;
-      const next = [...current];
-      next.splice(from, 1);
-      next.splice(to, 0, index);
-      return next;
-    });
-  // 播放顺序：列表里勾选的页面，从上到下（不另外排序）
-  const deck = order.filter((index) => picked.includes(index));
-
-  return (
-    <Modal title={t("editor.slideshow.customTitle")} onClose={onClose} className="w-80">
-      <p className="px-4 pt-3 text-xs text-tertiary">{t("editor.slideshow.customHint")}</p>
-      <div className="flex items-center justify-end gap-3 px-4 pt-2 text-xs">
-        <button
-          type="button"
-          className="text-primary hover:underline"
-          onClick={() => setPicked(pages.map((page) => page.index))}
-        >
-          {t("editor.slideshow.selectAll")}
-        </button>
-        <button
-          type="button"
-          className="text-primary hover:underline"
-          onClick={() => setPicked([])}
-        >
-          {t("editor.slideshow.selectNone")}
-        </button>
-      </div>
-      <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto px-4 py-2">
-        {order.map((index, position) => {
-          const name = nameOf.get(index) ?? String(index);
-          const rowClass =
-            "h-5 w-5 rounded-sm border border-border text-xs text-foreground hover:border-primary disabled:opacity-40";
-          return (
-            <li key={index} className="flex items-center gap-2 text-sm text-foreground">
-              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={picked.includes(index)}
-                  onChange={() => toggle(index)}
-                />
-                <span className="truncate">{name}</span>
-              </label>
-              <button
-                type="button"
-                aria-label={`${t("editor.slideshow.moveUp")} ${name}`}
-                title={t("editor.slideshow.moveUp")}
-                disabled={position === 0}
-                onClick={() => move(index, -1)}
-                className={rowClass}
-              >
-                <Icon name="caretUp" size={12} />
-              </button>
-              <button
-                type="button"
-                aria-label={`${t("editor.slideshow.moveDown")} ${name}`}
-                title={t("editor.slideshow.moveDown")}
-                disabled={position === order.length - 1}
-                onClick={() => move(index, 1)}
-                className={rowClass}
-              >
-                <Icon name="caretDown" size={12} />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      <div className="flex justify-end gap-2 border-t border-border px-4 py-3">
-        <Button size="lg" variant="outline" onClick={onClose}>
-          {t("editor.slideshow.cancel")}
-        </Button>
-        <Button size="lg" disabled={deck.length === 0} onClick={() => onStart(deck)}>
-          {t("editor.slideshow.start")}
-        </Button>
-      </div>
-    </Modal>
   );
 }

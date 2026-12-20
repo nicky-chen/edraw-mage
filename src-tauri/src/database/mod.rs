@@ -10,6 +10,7 @@
 //! └── dao/          数据访问对象（写成 impl Database，按表分文件）
 //!     ├── assets.rs
 //!     ├── documents.rs
+//!     ├── slideshows.rs
 //!     └── settings.rs
 //! ```
 //!

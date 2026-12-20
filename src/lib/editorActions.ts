@@ -18,6 +18,7 @@ import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
 import type { StencilImportReport } from "@/lib/types/bindings/StencilImportReport";
 import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
+import type { SlideshowSummary } from "@/lib/types/bindings/SlideshowSummary";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
@@ -189,8 +190,9 @@ export interface EditorActions {
   themes: ThemeSummary[];
   /** 当前页最近套用的主题，连同它所在的文档与页面（给画廊 / 主题面板标出「当前」）。 */
   theme: string | null;
-  /** 给当前页套用内置主题（按 id）。 */
-  applyTheme: (theme: string) => void;
+  /** 给当前页套用内置主题（按 id）。`scheme` 是配色方案下标：不给就沿用文档当前记的方案
+   *  （换了主题用第 0 组）——「颜色」菜单选方案时带下标，画廊与「一键美化」不带。 */
+  applyTheme: (theme: string, scheme?: number) => void;
   /** 内置符号目录（会话建立时取一次）：符号库面板、替换形状菜单照它画缩略图。 */
   symbols: SymbolGroup[];
   /** 插入一个符号（目录里的标识：内置形状名，或 `包/符号`）：放到可视区正中的空位上（引擎负责级联错开）。 */
@@ -242,7 +244,7 @@ export interface EditorActions {
   setKeepRatio: (value: boolean) => void;
   /** 幻灯片演示：从首页开始 / 从当前页开始（放到最后一页）/ 只预览当前页。 */
   present: (mode: "first" | "current" | "preview") => void;
-  /** 自定义幻灯片：打开「勾选要演示的页面」对话框。 */
+  /** 自定义幻灯片：打开「自定义放映方案」对话框（管理保存过的方案，也可以临时勾选页面直接放映）。 */
   openCustomSlideshow: () => void;
   /** 当前缩放（1 = 100%），限制在 10%–400%。 */
   zoom: number;
@@ -348,6 +350,13 @@ export interface EditorActions {
   ) => Promise<number>;
   /** 打印：每页一张纸，纸张尺寸跟随页面尺寸。 */
   print: () => void;
+  /** 当前文档保存过的自定义放映方案（标识、名字、此刻要播放的页面下标），按保存先后；
+   *  随场景下发，没有方案时是空数组。 */
+  slideshows: SlideshowSummary[];
+  /** 按一套保存过的方案放映（`pages` 是方案里要播放的页面下标，按顺序）。 */
+  presentSlideshow: (pages: number[]) => void;
+  /** 文档记住的当前配色方案下标（`theme` 为 null 时无意义，按 0 算）。 */
+  themeScheme: number;
 }
 
 const noop = () => undefined;
@@ -453,6 +462,9 @@ const EMPTY_ACTIONS: EditorActions = {
   openExport: noop,
   exportImage: () => Promise.reject(new Error("没有打开的编辑器")),
   print: noop,
+  slideshows: [],
+  presentSlideshow: noop,
+  themeScheme: 0,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);
