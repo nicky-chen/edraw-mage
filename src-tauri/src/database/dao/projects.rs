@@ -1,7 +1,11 @@
 use super::{assets, documents, slideshows};
 use crate::{
     database::{now_ms, AssetRecord, Database},
-    engine::{file_format::Project, image, model::new_id},
+    engine::{
+        file_format::{self, Project},
+        image,
+        model::{new_id, Document},
+    },
     error::{AppError, AppResult},
 };
 use rusqlite::{params, OptionalExtension};
@@ -53,6 +57,30 @@ impl Database {
         tx.commit()?;
         Ok(())
     }
+    /// 恢复同一数据库内的自动保存。资源按引用共享，避免把整套图片装进内存。
+    pub fn recover_document(&mut self, id: &str, name: &str) -> AppResult<Document> {
+        let mut doc = self
+            .load_document(id)?
+            .ok_or_else(|| AppError::NotFound("没有可恢复的文档".into()))?;
+        let mut shows = self.load_slideshows(id)?;
+        doc.title = name.into();
+        file_format::reidentify(&mut doc, &mut shows);
+        let order = self.next_opened_at()?;
+        let tx = self.conn.transaction()?;
+        for asset in file_format::references(&doc) {
+            if !tx
+                .prepare_cached("SELECT 1 FROM assets WHERE id=?1")?
+                .exists([asset])?
+            {
+                return Err(AppError::NotFound("缺少文档资源".into()));
+            }
+        }
+        documents::insert_rows(&tx, &doc, "import", order)?;
+        slideshows::insert_plans(&tx, &doc.id, &shows)?;
+        tx.commit()?;
+        Ok(doc)
+    }
+
     pub fn restore_linked(&mut self, id: &str) -> AppResult<()> {
         let bytes = self
             .project_snapshot(id)?
@@ -197,4 +225,23 @@ fn restore_linked_project_recovers_background_and_slide_sequence() {
     assert_eq!(db.load_document(&id).unwrap().unwrap(), project.doc);
     assert_eq!(db.load_slideshows(&id).unwrap(), project.shows);
     assert_eq!(db.load_asset(&image).unwrap().unwrap().data, data);
+    let copy = db.recover_document(&id, "copy").unwrap();
+    assert_ne!(copy.id, id);
+    assert_eq!(copy.title, "copy");
+    assert_ne!(copy.pages[0].id, project.doc.pages[0].id);
+    assert_eq!(
+        copy.pages[0].background_image,
+        project.doc.pages[0].background_image
+    );
+    assert!(db.project_path(&copy.id).unwrap().is_none());
+    assert_eq!(
+        db.project_path(&id).unwrap().as_deref(),
+        Some("example.emage")
+    );
+    let shows = db.load_slideshows(&copy.id).unwrap();
+    assert_ne!(shows[0].id, project.shows[0].id);
+    assert_eq!(shows[0].pages, vec![copy.pages[0].id.clone(); 2]);
+    assert_eq!(db.load_document(&id).unwrap().unwrap(), project.doc);
+    assert!(db.recover_document("missing", "copy").is_err());
+    assert_eq!(db.list_documents().unwrap().len(), 2);
 }

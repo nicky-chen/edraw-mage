@@ -1521,6 +1521,8 @@
     "notice": "Project file",
     "tooLarge": "Project files must be at most 50 MB.",
     "readError": "Could not read the project.",
-    "warnings": "Some items use fallback geometry or simplified styles."
+    "warnings": "Some items use fallback geometry or simplified styles.",
+    "recoverHint": "Select a document to open its latest local autosave as a copy. The original and its linked file stay unchanged.",
+    "recovered": "Recovered - {{title}}"
   }
 }

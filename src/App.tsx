@@ -47,7 +47,7 @@ export default function App() {
    * 新建的文档在场景到之前就占住编辑器，这时用一次性的 key；场景到了不换，编辑器不白白重挂一遍。
    */
   const [editorKey, setEditorKey] = useState("editor");
-  const [openDialogOpen, setOpenDialogOpen] = useState(false);
+  const [openDialogOpen, setOpenDialogOpen] = useState<boolean | "recover">(false);
   /**
    * 每份文档自己的视口（缩放、平移）：切走再切回来照旧。只在事件回调里读写，变了不用重渲染。
    * 编辑器要带哪一份进来由 `mountedView` 给（切换的那一刻从这里取出来放进状态，不在渲染里读 ref）。
@@ -188,7 +188,7 @@ export default function App() {
     setMountedView(undefined);
     setEditorKey(next.doc.id);
     setView("editor");
-  });
+  }, () => setOpenDialogOpen("recover"));
   const finishClose = useCallback(
     async (id: string) => {
       navSeq.current += 1;
@@ -372,7 +372,8 @@ export default function App() {
             if (scene) void session.loadScene(docViews.current[scene.doc.id]?.zoom ?? 1);
           }} />
           <OpenDialog
-            open={openDialogOpen}
+            open={!!openDialogOpen}
+            recovery={openDialogOpen === "recover"}
             onClose={closeOpenDialog}
             onOpen={showDoc}
             onNew={() => {

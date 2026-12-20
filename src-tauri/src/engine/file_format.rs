@@ -208,30 +208,8 @@ impl Project {
     }
     /// 导入永远新建副本。层、组、端点、图片和自定义放映引用随之迁移。
     pub fn remap(&mut self, resources: &HashMap<String, String>) -> AppResult<()> {
-        self.doc.id = new_id();
-        let mut pages = HashMap::new();
         for page in &mut self.doc.pages {
-            let id = new_id();
-            pages.insert(std::mem::replace(&mut page.id, id.clone()), id);
-            let mut mapping = HashMap::new();
-            for layer in &mut page.layers {
-                let id = new_id();
-                mapping.insert(std::mem::replace(&mut layer.id, id.clone()), id);
-            }
-            page.active_layer = page
-                .active_layer
-                .as_ref()
-                .and_then(|key| mapping.get(key))
-                .cloned();
-            page.elements = ops::clone_elements(page, &page.elements, 0., 0.);
             for element in &mut page.elements {
-                let layer = element
-                    .base()
-                    .layer_id
-                    .as_ref()
-                    .and_then(|key| mapping.get(key))
-                    .cloned();
-                layers::set_layer(element, layer);
                 if let Element::Image(i) = element {
                     let (format, size) =
                         image::image_bytes(self.assets.get(&i.asset_id).ok_or_else(bad)?)?;
@@ -244,17 +222,48 @@ impl Project {
             if let Some(bg) = &mut page.background_image {
                 bg.asset_id = resources.get(&bg.asset_id).ok_or_else(bad)?.clone();
             }
-            layers::normalize(page);
         }
-        for show in &mut self.shows {
-            show.id = new_id();
-            show.pages = show
-                .pages
-                .iter()
-                .filter_map(|p| pages.get(p).cloned())
-                .collect();
-        }
+        reidentify(&mut self.doc, &mut self.shows);
         Ok(())
+    }
+}
+
+/// 复制文档时重编对象、图层、页面和放映标识。库内副本可直接沿用资源引用。
+pub fn reidentify(doc: &mut Document, shows: &mut [Slideshow]) {
+    doc.id = new_id();
+    let mut pages = HashMap::new();
+    for page in &mut doc.pages {
+        let id = new_id();
+        pages.insert(std::mem::replace(&mut page.id, id.clone()), id);
+        let mut mapping = HashMap::new();
+        for layer in &mut page.layers {
+            let id = new_id();
+            mapping.insert(std::mem::replace(&mut layer.id, id.clone()), id);
+        }
+        page.active_layer = page
+            .active_layer
+            .as_ref()
+            .and_then(|key| mapping.get(key))
+            .cloned();
+        page.elements = ops::clone_elements(page, &page.elements, 0., 0.);
+        for element in &mut page.elements {
+            let layer = element
+                .base()
+                .layer_id
+                .as_ref()
+                .and_then(|key| mapping.get(key))
+                .cloned();
+            layers::set_layer(element, layer);
+        }
+        layers::normalize(page);
+    }
+    for show in shows {
+        show.id = new_id();
+        show.pages = show
+            .pages
+            .iter()
+            .filter_map(|p| pages.get(p).cloned())
+            .collect();
     }
 }
 #[cfg(test)]

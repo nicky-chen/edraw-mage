@@ -12,6 +12,7 @@ type Projects = {
   save: (saveAs?: boolean) => void;
   pick: (copy: boolean) => void;
   manage: (templates: boolean) => void;
+  recover: () => void;
   adopt: (reply: ProjectReply) => void;
 };
 export const ProjectContext = createContext<Projects | null>(null);
@@ -31,15 +32,23 @@ async function saveProject(id: string, saveAs: boolean) {
   if (result.kind === "file") download(result.data, result.title);
   return result.kind !== "cancelled";
 }
-export function useProjectFiles(scene: SceneDto | null, open: (s: SceneDto) => void) {
+export function useProjectFiles(
+  scene: SceneDto | null,
+  open: (s: SceneDto) => void,
+  recover: () => void,
+) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [manager, setManager] = useState<"templates" | "versions" | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [pending, setPending] = useState<{ id: string; title: string; proceed: () => void } | null>(
     null,
   );
-  const report = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []);
+  const report = useCallback(
+    (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
+    [],
+  );
   const adopt = (reply: ProjectReply) => {
     if (reply.kind !== "opened") return;
     setManager(null);
@@ -56,19 +65,22 @@ export function useProjectFiles(scene: SceneDto | null, open: (s: SceneDto) => v
     if (!copy && isTauri()) void project({ kind: "open" }).then(adopt).catch(report);
     else input.current?.click();
   };
-  const beforeClose = useCallback(async (id: string, title: string, proceed: () => void) => {
-    if (!isTauri()) {
-      proceed();
-      return;
-    }
-    try {
-      const reply = await project({ kind: "status", id });
-      if (reply.kind === "changed" && reply.changed) setPending({ id, title, proceed });
-      else proceed();
-    } catch (e) {
-      report(e);
-    }
-  }, [report]);
+  const beforeClose = useCallback(
+    async (id: string, title: string, proceed: () => void) => {
+      if (!isTauri()) {
+        proceed();
+        return;
+      }
+      try {
+        const reply = await project({ kind: "status", id });
+        if (reply.kind === "changed" && reply.changed) setPending({ id, title, proceed });
+        else proceed();
+      } catch (e) {
+        report(e);
+      }
+    },
+    [report],
+  );
   async function decide(write: boolean) {
     if (!pending) return;
     try {
@@ -83,6 +95,7 @@ export function useProjectFiles(scene: SceneDto | null, open: (s: SceneDto) => v
   }
   const files: Projects = {
     adopt,
+    recover,
     save,
     pick,
     manage: (templates) => setManager(templates ? "templates" : "versions"),
@@ -118,10 +131,13 @@ export function useProjectFiles(scene: SceneDto | null, open: (s: SceneDto) => v
           <Modal
             title={t(manager === "templates" ? "start.personalTemplates" : "project.versions")}
             className="h-dialog-h w-dialog-w"
-            onClose={() => setManager(null)}
+            onClose={() => {
+              if (!restoring) setManager(null);
+            }}
           >
             <div className="min-h-0 flex-1 overflow-auto p-4">
               <Records
+                onRestoring={setRestoring}
                 owner={manager === "templates" ? null : scene.doc.id}
                 title={scene.doc.title}
               />
@@ -154,16 +170,26 @@ export function useProjectFiles(scene: SceneDto | null, open: (s: SceneDto) => v
   };
 }
 
-export function Records({ owner = null, title }: { owner?: string | null; title?: string }) {
+export function Records({
+  owner = null,
+  title,
+  onRestoring,
+}: {
+  owner?: string | null;
+  title?: string;
+  onRestoring?: (busy: boolean) => void;
+}) {
   const { t, i18n } = useTranslation();
   const files = useContext(ProjectContext);
+  const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [name, setName] = useState(title ?? "");
   const [rename, setRename] = useState("");
   const [remove, setRemove] = useState("");
   const [error, setError] = useState("");
+  const available = !!files;
   useEffect(() => {
-    if (!files) return;
+    if (!available) return;
     let active = true;
     void project({ kind: "list", owner })
       .then((r) => {
@@ -175,24 +201,41 @@ export function Records({ owner = null, title }: { owner?: string | null; title?
     return () => {
       active = false;
     };
-  }, [owner, files]);
+  }, [owner, available]);
+  async function restore(id: string) {
+    if (busy || !files) return;
+    setBusy(true);
+    onRestoring?.(true);
+    try {
+      files.adopt(await project({ kind: "restore", id }));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+      onRestoring?.(false);
+    }
+  }
   async function commit(removeId?: string) {
+    if (busy) return;
+    setBusy(true);
     try {
       if (removeId) await project({ kind: "delete", id: removeId });
       else if (rename) await project({ kind: "rename", id: rename, name });
       else await project({ kind: "store", owner, name });
-      const result = await project({kind:"list",owner});
-      if(result.kind==="records") setRows(result.rows);
+      const result = await project({ kind: "list", owner });
+      if (result.kind === "records") setRows(result.rows);
       setRename("");
       setRemove("");
       setError("");
       setName(title ?? "");
     } catch (e) {
       setError(String(e));
+    } finally {
+      setBusy(false);
     }
   }
   return (
-    <div className="flex flex-col gap-3 p-3">
+    <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3 p-3">
       {(title !== undefined || rename) && (
         <form
           className="flex gap-2"
@@ -239,11 +282,7 @@ export function Records({ owner = null, title }: { owner?: string | null; title?
             type="button"
             className="min-w-0 flex-1 truncate text-left text-sm hover:text-primary"
             title={t("project.copy")}
-            onClick={() =>
-              void project({ kind: "restore", id })
-                .then((r) => files?.adopt(r))
-                .catch((e) => setError(String(e)))
-            }
+            onClick={() => void restore(id)}
           >
             {label}
             <span className="ml-3 text-xs text-muted-foreground">
@@ -281,6 +320,6 @@ export function Records({ owner = null, title }: { owner?: string | null; title?
           {error}
         </p>
       )}
-    </div>
+    </fieldset>
   );
 }

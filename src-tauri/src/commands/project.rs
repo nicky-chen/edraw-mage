@@ -29,6 +29,7 @@ pub enum ProjectRequest {
     Rename { id: String, name: String },
     Delete { id: String },
     Restore { id: String },
+    Recover { id: String, name: String },
 }
 #[derive(Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -87,15 +88,23 @@ pub(super) fn adopt(
     state: &mut EngineState,
     mut project: Project,
     path: Option<&str>,
+    warnings: Vec<String>,
+) -> AppResult<ProjectReply> {
+    state.db.import_project(&mut project, path)?;
+    open_document(state, project.doc, warnings)
+}
+
+fn open_document(
+    state: &mut EngineState,
+    document: crate::engine::model::Document,
     mut warnings: Vec<String>,
 ) -> AppResult<ProjectReply> {
     warnings.extend(
-        file_format::symbols(&project.doc)
+        file_format::symbols(&document)
             .into_iter()
             .filter(|key| stencil::lookup(key).is_none()),
     );
-    state.db.import_project(&mut project, path)?;
-    state.editor = Some(doc::new_editor(state, project.doc));
+    state.editor = Some(doc::new_editor(state, document));
     Ok(ProjectReply::Opened {
         scene: Box::new(scene_snapshot(state, 1.)?),
         warnings,
@@ -154,6 +163,10 @@ pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult
         Delete { id } => {
             state.db.change_record(&id, None)?;
             ProjectReply::Done
+        }
+        Recover { id, name } => {
+            let copy = state.db.recover_document(&id, check_name(&name)?)?;
+            open_document(state, copy, vec![])?
         }
         Restore { id } => {
             let bytes = state.db.project_record(&id)?;

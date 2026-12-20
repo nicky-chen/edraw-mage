@@ -122,8 +122,8 @@ describe("「打开」对话框", () => {
     ).toEqual([
       `请假流程2${modified(NOW)}`,
       `架构图1${modified(NOW - 86_400_000)}`,
-      `周报3${modified(NOW)}已打开`,
-      `订单流程1${modified(NOW)}已打开`,
+      `周报已打开3${modified(NOW)}`,
+      `订单流程已打开1${modified(NOW)}`,
     ]);
     // 列头：标题 / 页数 / 修改时间
     for (const label of ["标题", "页数", "修改时间"]) {
@@ -164,7 +164,7 @@ describe("「打开」对话框", () => {
     fireEvent.change(search, { target: { value: "流程" } });
     expect(rows(root).map((row) => row.textContent)).toEqual([
       `请假流程2${modified(NOW)}`,
-      `订单流程1${modified(NOW)}已打开`,
+      `订单流程已打开1${modified(NOW)}`,
     ]);
 
     fireEvent.change(search, { target: { value: "不存在的" } });

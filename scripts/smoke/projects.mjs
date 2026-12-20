@@ -37,6 +37,34 @@ try {
       const copy = await call("scene_get", { zoom: 1 });
       assert.notEqual(copy.doc.id, before.doc.id);
       assert.equal(copy.items.length, before.items.length);
+      const advanced = p.getByRole("tab", { name: "高级", exact: true });
+      await advanced.click();
+      await b("历史版本").click();
+      const versions = p.getByRole("dialog", { name: "本地版本" });
+      await versions.getByRole("textbox", { name: "名称" }).fill("改动前");
+      await versions.getByRole("button", {name:"保存当前版本"}).click();
+      await versions.getByTitle("打开为新副本").waitFor();
+      await p.keyboard.press("Escape");
+      await versions.waitFor({state:"detached"});
+      await b("文件恢复").click();
+      const recovery = p.getByRole("dialog", { name: "文件恢复" });
+      const search = recovery.getByRole("searchbox");
+      await search.fill("不存在的文档");
+      await recovery.getByRole("status").filter({hasText:"不存在的文档"}).waitFor();
+      await search.fill(copy.doc.title);
+      const copies = recovery.getByTitle(copy.doc.title, { exact: true });
+      await copies.last().waitFor();
+      if (process.env.EM_SHOTS) await p.screenshot({ path: join(process.env.EM_SHOTS, "recover.png") });
+      await copies.last().click();
+      await recovery.waitFor({state:"detached"});
+      const recovered = await call("scene_get", {zoom:1});
+      assert.notEqual(recovered.doc.id, copy.doc.id);
+      assert.match(recovered.doc.title, /^已恢复/);
+      assert.equal(recovered.items.length, copy.items.length);
+      assert.notEqual(recovered.items[0].id, copy.items[0].id);
+      assert.equal(recovered.history.undo.length, 0);
+      assert.equal((await call("project", {kind:"list",owner:copy.doc.id})).rows[0][1],"改动前");
+      assert.equal((await call("project", {kind:"list",owner:recovered.doc.id})).rows.length,0);
       await b("文件").click();
       await p.getByRole("menuitem", { name: "另存为个人模板" }).click();
       await b("另存为个人模板").click();
@@ -67,11 +95,20 @@ try {
       execFileSync("sqlite3", [db, "SELECT count(*) FROM assets"], { encoding: "utf8" }).trim(),
       "1",
     );
+    const local = await project({kind:"recover", id, name:"重启恢复"});
+    assert.equal(local.scene.pages.length, 2);
+    assert.notEqual(local.scene.doc.id, id);
     const docs = await call("doc_list");
+    await assert.rejects(project({kind:"recover", id:"missing", name:"失败"}));
+    assert.equal((await call("scene_get",{zoom:1})).doc.id,local.scene.doc.id);
     await assert.rejects(project({ kind: "import", data: saved.data.slice(0, 88) }));
     assert.equal((await call("doc_list")).length, docs.length);
   });
   await withBridge(db, async (call) => {
+    const restored = await call("doc_restore", {zoom:1});
+    assert.equal(restored.doc.title, "重启恢复");
+    assert.equal(restored.pages.length, 2);
+    assert.equal(execFileSync("sqlite3", [db, "SELECT count(*) FROM assets"], {encoding:"utf8"}).trim(), "1");
     const p = (req) => call("project", req);
     const { rows } = await p({ kind: "list", owner: null });
     assert.equal(rows.length, 1);
@@ -82,7 +119,7 @@ try {
     await p({ kind: "delete", id });
     assert.equal((await p({ kind: "list", owner: null })).rows.length, 0);
   });
-  console.log("工程下载、重新导入、多页、背景去重、损坏文件和模板跨重启通过");
+  console.log("历史版本、自动保存恢复、工程下载、重新导入、多页、背景去重、损坏文件和模板跨重启通过");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

@@ -1,3 +1,4 @@
+import { ProjectContext } from "@/components/Projects";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,14 +22,17 @@ function renderTab(tab: RibbonTabId, overrides: Record<string, unknown> = {}) {
   const actions = makeActions(overrides);
   const Content = RIBBON_TAB_CONTENT[tab];
   if (!Content) throw new Error(`选项卡 ${tab} 没有功能区内容`);
+  const files = { manage: vi.fn(), recover: vi.fn(), save: vi.fn(), adopt: vi.fn(), pick: vi.fn() };
   const view = render(
+    <ProjectContext.Provider value={files}>
     <EditorActionsContext.Provider value={actions}>
       <div role="tabpanel">
         <Content />
       </div>
-    </EditorActionsContext.Provider>,
+    </EditorActionsContext.Provider>
+    </ProjectContext.Provider>,
   );
-  return { actions, ...view };
+  return { actions, files, ...view };
 }
 
 type Control = HTMLButtonElement | HTMLElement;
@@ -65,11 +69,11 @@ describe("五个选项卡不留空壳", () => {
     expect(names.length).toBeGreaterThan(0);
     for (let index = 0; index < names.length; index += 1) {
       // 每个控件都从干净的渲染点起：前一个控件打开的浮层不能影响后一个
-      const { actions, unmount } = renderTab(tab);
+      const { actions, files, unmount } = renderTab(tab);
       const before = callCount(actions);
       const scrolledBefore = vi.mocked(Element.prototype.scrollBy).mock.calls.length;
       fireEvent.click(enabledControls()[index]);
-      const acted = callCount(actions) > before;
+      const acted = callCount(actions) > before || files.manage.mock.calls.length > 0 || files.recover.mock.calls.length > 0;
       const openedMenu = screen.queryAllByRole("menu").length > 0;
       // 主题画廊两端的箭头是滚画廊（维持现状），不算空壳
       const scrolled = vi.mocked(Element.prototype.scrollBy).mock.calls.length > scrolledBefore;
@@ -81,13 +85,13 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 10、设计 0、视图 0、符号 15、高级 6", () => {
+  it("禁用项的数量：插入 10、设计 0、视图 0、符号 15、高级 4", () => {
     const expected: Record<string, number> = {
       insert: 10,
       design: 0,
       view: 0,
       symbols: 15,
-      advanced: 6,
+      advanced: 4,
     };
     for (const tab of OTHER_TABS) {
       const view = renderTab(tab);
@@ -752,9 +756,17 @@ describe("高级选项卡", () => {
     ]);
   });
 
-  it("历史版本 / 文件恢复 / 文件加密 / 拼写检查 / 形状数据 / 截取屏幕禁用", () => {
+  it("历史版本管理当前文档的快照，文件恢复单独打开自动保存列表", () => {
+    const { files } = renderTab("advanced");
+    fireEvent.click(screen.getByRole("button", { name: "历史版本" }));
+    expect(files.manage).toHaveBeenCalledWith(false);
+    fireEvent.click(screen.getByRole("button", { name: "文件恢复" }));
+    expect(files.recover).toHaveBeenCalledOnce();
+  });
+
+  it("文件加密 / 拼写检查 / 形状数据 / 截取屏幕禁用", () => {
     renderTab("advanced");
-    for (const name of ["历史版本", "文件恢复", "文件加密", "拼写检查", "形状数据", "截取屏幕"]) {
+    for (const name of ["文件加密", "拼写检查", "形状数据", "截取屏幕"]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
     }
   });

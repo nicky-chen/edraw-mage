@@ -1,3 +1,4 @@
+import { ProjectContext } from "@/components/Projects";
 import { canSaveSymbol } from "@/lib/selectionCaps";
 import { DesignDefaults } from "./DesignDefaults";
 import {AiContext,AI_TASKS} from "@/components/LocalAi";
@@ -841,14 +842,14 @@ function SymbolsTab() {
 function AdvancedTab() {
   const { t } = useTranslation();
   const { openFindReplace } = useEditorActions();
+  const files = useContext(ProjectContext);
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   return (
     <>
-      {/* 历史版本 / 文件恢复 / 文件加密都依赖云文档、多文档或另存为 */}
       <RibbonGroup label={g("file")}>
-        <PlannedButton icon="historyVersions" label={b("historyVersions")} />
-        <PlannedButton icon="fileRecovery" label={b("fileRecovery")} />
+        <BigButton icon="historyVersions" label={b("historyVersions")} disabled={!files} onClick={() => files?.manage(false)} />
+        <BigButton icon="fileRecovery" label={b("fileRecovery")} disabled={!files} onClick={files?.recover} />
         <PlannedButton icon="fileEncrypt" label={b("fileEncrypt")} />
       </RibbonGroup>
       <RibbonGroup label={g("proofread")}>
