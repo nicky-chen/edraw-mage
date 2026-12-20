@@ -25,6 +25,32 @@ fn sample_doc() -> Document {
     ));
     // 第二页开着「自动扩展」：这个标记也要原样落库、读回
     doc.pages[1].auto_expand = true;
+    // 第二页带边框和标题与水印（页面装饰）：同样整份落库、读回
+    doc.pages[1].frame = Some(crate::engine::decoration::PageFrame {
+        border: Some(crate::engine::decoration::FrameBorder {
+            sides: crate::engine::decoration::FrameSides::TopBottom,
+            color: "#123456".to_string(),
+            width: 1.5,
+            dash: crate::engine::model::DashStyle::Dash,
+            inset: 9.0,
+        }),
+        title: Some(crate::engine::decoration::FrameTitle {
+            text: "流程说明".to_string(),
+            position: crate::engine::decoration::TitlePosition::BottomRight,
+            font_size: 12.0,
+            color: "#515a6e".to_string(),
+            date: Some(crate::engine::decoration::FrameDate::Today),
+            author: "张三".to_string(),
+        }),
+    });
+    doc.pages[1].watermark = Some(crate::engine::decoration::Watermark {
+        text: "草稿".to_string(),
+        color: "#8c95a6".to_string(),
+        opacity: 15.0,
+        font_size: 48.0,
+        rotation: -45.0,
+        layout: crate::engine::decoration::WatermarkLayout::Tile,
+    });
     doc.active_page = 1;
     doc
 }
@@ -75,6 +101,25 @@ fn document_roundtrips_with_pages_and_elements() {
 
     let back = db.load_document(&doc.id).expect("load").expect("document");
     assert_eq!(back, doc, "标题、页面顺序、活动页与元素都要原样读回");
+}
+
+#[test]
+fn a_damaged_decoration_column_still_opens_the_page() {
+    // 页面装饰列的内容损坏：按没有算（记一条日志），页面上的元素内容照常读回
+    let mut db = Database::open_in_memory().expect("memory db");
+    let doc = sample_doc();
+    db.insert_document(&doc, SOURCE_BLANK).expect("insert");
+    let page_id = doc.pages[1].id.clone();
+    db.conn
+        .execute(
+            "UPDATE pages SET frame = ?2, watermark = ?2 WHERE id = ?1",
+            params![page_id, "not json"],
+        )
+        .expect("写坏值");
+    let back = db.load_document(&doc.id).expect("load").expect("document");
+    assert_eq!(back.pages[1].frame, None);
+    assert_eq!(back.pages[1].watermark, None);
+    assert_eq!(back.pages[0].elements.len(), 1, "元素内容不受影响");
 }
 
 #[test]

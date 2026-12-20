@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS pages (
     auto_expand INTEGER NOT NULL DEFAULT 0,
     layers      TEXT,
     line_jump   TEXT,
+    frame       TEXT,
+    watermark   TEXT,
     UNIQUE (document_id, position)
 );
 
@@ -115,6 +117,9 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
     ensure_column(conn, "pages", "background", "TEXT")?;
     ensure_column(conn, "pages", "auto_expand", "INTEGER NOT NULL DEFAULT 0")?;
     ensure_column(conn, "pages", "line_jump", "TEXT")?;
+    // 页面装饰（边框和标题 / 水印）：整份设置的 JSON，结构与引擎的 serde 契约一致
+    ensure_column(conn, "pages", "frame", "TEXT")?;
+    ensure_column(conn, "pages", "watermark", "TEXT")?;
     // 多文档标签：已有的开发库里原先的文档都当作「开着」
     ensure_column(conn, "documents", "open", "INTEGER NOT NULL DEFAULT 1")?;
     ensure_column(conn, "documents", "opened_at", "INTEGER NOT NULL DEFAULT 0")?;

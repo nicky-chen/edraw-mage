@@ -9,6 +9,7 @@ import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import { cn } from "@/lib/utils";
 
 import { ItemDefs, ItemNode } from "./CanvasStage";
+import { PageDecorations } from "./Decorations";
 
 /** 演示时页面四周留出的屏幕像素。 */
 const SLIDE_PADDING = 48;
@@ -282,6 +283,8 @@ export function Slideshow({ pages, onClose }: { pages: number[]; onClose: () => 
                 <ItemDefs key={item.id} item={item} />
               ))}
             </defs>
+            {/* 页面装饰（水印 → 边框与标题）：背景之后、元素之前 */}
+            <PageDecorations decorations={current.decorations ?? []} />
             {current.items.map((item) => (
               <ItemNode key={item.id} item={item} zoom={zoom} hideText={false} />
             ))}

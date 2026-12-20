@@ -25,6 +25,7 @@ const previews: PagePreview[] = [0, 1, 2].map((index) => ({
   width: 842,
   height: 595,
   background: null,
+  decorations: [],
   items: [],
 }));
 

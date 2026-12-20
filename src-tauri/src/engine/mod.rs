@@ -12,6 +12,7 @@
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod geom;
 
+pub mod decoration;
 pub mod dto;
 pub mod export;
 pub mod fill_tiles;

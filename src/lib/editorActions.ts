@@ -357,6 +357,10 @@ export interface EditorActions {
   presentSlideshow: (pages: number[]) => void;
   /** 文档记住的当前配色方案下标（`theme` 为 null 时无意义，按 0 算）。 */
   themeScheme: number;
+  /** 打开「边框和标题选项」对话框（当前页的边框与标题；改动即时生效、整段算一步撤销）。 */
+  openFrameTitle: () => void;
+  /** 打开「自定义水印」对话框（当前页的文字水印；改动即时生效、整段算一步撤销）。 */
+  openWatermark: () => void;
 }
 
 const noop = () => undefined;
@@ -465,6 +469,8 @@ const EMPTY_ACTIONS: EditorActions = {
   slideshows: [],
   presentSlideshow: noop,
   themeScheme: 0,
+  openFrameTitle: noop,
+  openWatermark: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

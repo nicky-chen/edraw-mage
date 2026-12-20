@@ -90,6 +90,20 @@ struct PageRow {
     layers: Option<String>,
     /// 库里存的样式名（`arc` / `gap`）；读不出名字的按没有样式。
     line_jump: Option<LineJumpStyle>,
+    frame: Option<String>,
+    watermark: Option<String>,
+}
+
+/// 列里的 JSON（边框和标题 / 水印）：`None`（列是空）与坏 JSON（内容损坏）都按没有算，
+/// 坏 JSON 记一条日志——页面上的元素内容还在，不能因为装饰读不了整页打不开。
+fn json_column<T: serde::de::DeserializeOwned>(column: Option<String>, what: &str) -> Option<T> {
+    let text = column?;
+    serde_json::from_str(&text)
+        .map_err(|err| {
+            log::warn!("页面列 {what} 的内容损坏，按没有算: {err}");
+            err
+        })
+        .ok()
 }
 
 impl PageRow {
@@ -115,6 +129,8 @@ impl PageRow {
             default_layer,
             active_layer,
             line_jump: self.line_jump,
+            frame: json_column(self.frame, "frame"),
+            watermark: json_column(self.watermark, "watermark"),
         })
     }
 }
@@ -128,8 +144,8 @@ fn insert_page(
     let content = serde_json::to_string(&page.elements)?;
     conn.execute(
         "INSERT INTO pages (id, document_id, position, name, width, height, content, background,
-         auto_expand, layers, line_jump)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+         auto_expand, layers, line_jump, frame, watermark)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             page.id,
             document_id,
@@ -142,6 +158,11 @@ fn insert_page(
             page.auto_expand,
             layers_column(page)?,
             page.line_jump.map(LineJumpStyle::as_str),
+            page.frame.as_ref().map(serde_json::to_string).transpose()?,
+            page.watermark
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
         ],
     )?;
     Ok(())
@@ -328,7 +349,7 @@ impl Database {
             return Ok(None);
         };
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, width, height, content, background, auto_expand, layers, line_jump FROM pages
+            "SELECT id, name, width, height, content, background, auto_expand, layers, line_jump, frame, watermark FROM pages
              WHERE document_id = ?1 ORDER BY position",
         )?;
         let rows = stmt
@@ -345,6 +366,8 @@ impl Database {
                     line_jump: row
                         .get::<_, Option<String>>(8)?
                         .and_then(|name| LineJumpStyle::parse(&name)),
+                    frame: row.get(9)?,
+                    watermark: row.get(10)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;

@@ -32,6 +32,8 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 # 文本排版：读系统字体文件的度量（水平步进），不做栅格化；按字素群切断行单元
 ttf-parser = "0.25"
 unicode-segmentation = "1.12"
+# 页面装饰：水印 / 边框标题里的日期按本地时区取（平台的 localtime 接口）
+libc = "0.2"
 tauri-plugin-window-state = "2"
 tauri-plugin-log = "2"
 

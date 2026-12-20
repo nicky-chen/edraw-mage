@@ -105,6 +105,13 @@ pub struct Page {
     #[serde(default)]
     #[ts(optional)]
     pub line_jump: Option<LineJumpStyle>,
+    /// 边框和标题（页面装饰，见 `engine/decoration.rs`）；`None` 是没有。
+    /// 旧文档没有这个字段时按没有算。
+    #[serde(default)]
+    pub frame: Option<super::decoration::PageFrame>,
+    /// 文字水印（页面装饰）；`None` 是没有。旧文档没有这个字段时按没有算。
+    #[serde(default)]
+    pub watermark: Option<super::decoration::Watermark>,
 }
 
 impl Page {
@@ -120,6 +127,8 @@ impl Page {
             default_layer: DefaultLayer::default(),
             active_layer: None,
             line_jump: None,
+            frame: None,
+            watermark: None,
         }
     }
 }

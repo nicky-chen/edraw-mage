@@ -229,6 +229,46 @@ impl History {
         });
     }
 
+    /// 会话式提交（对话框里「改动即时生效、整段算一步撤销」）：与 [`History::commit`] 的合并
+    /// 提交一样并入栈顶，但不看时间窗——只要栈顶还是同一个键的会话步，隔多久都接着并。
+    /// 与 `commit` 一样只管入栈：修改须由调用方先应用到文档。
+    /// 整段结束由调用方收尾：确定就留着（成为普通的一步撤销），取消 / Esc 就撤销这一步。
+    pub fn commit_session(&mut self, change: ChangeSet, merge_key: String) {
+        if change.is_empty() || change.is_noop() {
+            return;
+        }
+        self.redo.clear();
+        self.gesture = None;
+        let now = self.now();
+        let (kind, count) = (HistoryKind::of(&change), history_count(&change));
+        let mut pending = Some(change);
+        if let Some(top) = self.undo.last_mut() {
+            if top.merge_key.as_deref() == Some(merge_key.as_str()) {
+                if let Some(change) = pending.take() {
+                    match top.change.merge(change) {
+                        Ok(()) => {
+                            top.merged_at = now;
+                            // 会话里连着改：数量取几次里的那个大的（与普通合并提交一致）
+                            top.count = top.count.max(count);
+                        }
+                        // 并不进去（不该发生：会话期间是模态的，换不了页）：另立一步，修改不能丢
+                        Err(given_back) => pending = Some(given_back),
+                    }
+                }
+            }
+        }
+        if let Some(change) = pending {
+            self.push(Entry {
+                change,
+                merge_key: Some(merge_key),
+                merged_at: now,
+                kind,
+                count,
+                theme: None,
+            });
+        }
+    }
+
     fn push(&mut self, entry: Entry) {
         self.undo.push(entry);
         while self.undo.len() > self.limit {
@@ -775,6 +815,68 @@ mod tests {
         history.redo(&mut doc).expect("重做").expect("一步");
         assert_eq!(x_of(&doc, "a"), 10.0);
         assert_eq!(doc.theme, theme("warm", 0));
+    }
+
+    #[test]
+    fn session_commits_merge_into_one_step_no_matter_how_long_between_them() {
+        // 时钟拨得远远超出合并时间窗：会话提交照样并（对话框里改一阵才点下一下很正常）
+        static TICK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        fn tick() -> u128 {
+            u128::from(TICK.load(std::sync::atomic::Ordering::Relaxed))
+        }
+        fn mock_clock(_base: u64) -> fn() -> u128 {
+            tick
+        }
+        TICK.store(0, std::sync::atomic::Ordering::Relaxed);
+        let mut history = History::new().with_clock(mock_clock(0));
+        let mut doc = doc_with(&["a"]);
+        commit_session_move(&mut history, &mut doc, 5.0);
+        // 时钟走了很久（超过合并时间窗），普通合并提交会另立一步，会话提交不
+        TICK.store(99_000, std::sync::atomic::Ordering::Relaxed);
+        commit_session_move(&mut history, &mut doc, 7.0);
+        commit_session_move(&mut history, &mut doc, 9.0);
+        assert_eq!(history.depth(), 1, "对话框里的三次调整并成一步");
+        assert_eq!(x_of(&doc, "a"), 21.0);
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 0.0, "一步退回打开前的样子");
+
+        // 会话结束后的普通修改不并进去：另立一步
+        commit_session_move(&mut history, &mut doc, 4.0);
+        commit_move(&mut history, &mut doc, 1.0, Some("nudge"));
+        assert_eq!(history.depth(), 2);
+    }
+
+    #[test]
+    fn a_new_session_key_starts_its_own_step() {
+        let mut history = History::new();
+        let mut doc = doc_with(&["a"]);
+        commit_session_move(&mut history, &mut doc, 5.0);
+        // 另一个对话框（别的键）：不并进上一个会话
+        let change = {
+            let mut element = doc.pages[0].elements[0].clone();
+            if let Element::Shape(shape) = &mut element {
+                shape.base.y += 3.0;
+            }
+            element
+        };
+        let change = ops::update_elements(&doc.pages[0], &[change]).expect("变更");
+        change.apply(&mut doc).expect("应用");
+        history.commit_session(change, "page.watermark".to_string());
+        assert_eq!(history.depth(), 2);
+    }
+
+    /// 会话式提交一次移动（复用 `commit_move` 的形状，键固定）。
+    fn commit_session_move(history: &mut History, doc: &mut Document, dx: f64) {
+        let change = {
+            let mut element = doc.pages[0].elements[0].clone();
+            if let Element::Shape(shape) = &mut element {
+                shape.base.x += dx;
+            }
+            element
+        };
+        let change = ops::update_elements(&doc.pages[0], &[change]).expect("变更");
+        change.apply(doc).expect("应用");
+        history.commit_session(change, "page.frame".to_string());
     }
 }
 

@@ -456,6 +456,27 @@
     "view": {
       "gridAndMargins": "Grid & Margins",
       "slideshowPlans": "Slideshow plans"
+    },
+    "frameMenu": {
+      "none": "No Border and Title",
+      "options": "Border and Title Options…",
+      "presets": {
+        "bottomRight": "Bottom border · title at bottom right",
+        "bottomCenter": "Full border · title centered at bottom",
+        "topCenter": "Full border · title centered at top",
+        "dateAuthor": "Full border · date and author"
+      }
+    },
+    "watermarkMenu": {
+      "none": "No Watermark",
+      "options": "Custom Watermark…",
+      "presets": {
+        "draft": "Draft",
+        "copy": "Copy",
+        "internal": "Internal",
+        "sample": "Sample",
+        "confidential": "Do Not Distribute"
+      }
     }
   },
   "rail": {
@@ -813,7 +834,59 @@
         "defaultName": "Custom show {{n}}"
       }
     },
-    "navigator": "Page navigator"
+    "navigator": "Page navigator",
+    "frameTitleDialog": {
+      "title": "Border and Title",
+      "borderSection": "Border",
+      "showBorder": "Show border",
+      "sides": "Sides",
+      "sidesAll": "All four",
+      "sidesTopBottom": "Top and bottom",
+      "sidesTop": "Top only",
+      "sidesBottom": "Bottom only",
+      "dash": "Line style",
+      "dashSolid": "Solid",
+      "dashDashed": "Dashed",
+      "dashDotted": "Dotted",
+      "width": "Width",
+      "inset": "Page margin",
+      "lineColor": "Line color",
+      "titleSection": "Title",
+      "showTitle": "Show title",
+      "text": "Title text",
+      "textPlaceholder": "Enter a title",
+      "position": "Position",
+      "positionBottomLeft": "Bottom left",
+      "positionBottomCenter": "Bottom center",
+      "positionBottomRight": "Bottom right",
+      "positionTopCenter": "Top center",
+      "fontSize": "Font size",
+      "textColor": "Text color",
+      "showDate": "Show date",
+      "dateMode": "Date",
+      "dateToday": "Today's date",
+      "dateFixed": "Fixed text",
+      "dateText": "Date text",
+      "dateTextPlaceholder": "Enter a date",
+      "showAuthor": "Show author",
+      "author": "Author",
+      "authorPlaceholder": "Enter an author",
+      "hint": "Changes apply immediately; Cancel or Esc restores the original."
+    },
+    "watermarkDialog": {
+      "title": "Custom Watermark",
+      "textSection": "Watermark",
+      "text": "Watermark text",
+      "textPlaceholder": "Enter watermark text",
+      "color": "Text color",
+      "opacity": "Opacity",
+      "fontSize": "Font size",
+      "rotation": "Rotation",
+      "layout": "Layout",
+      "layoutTile": "Tiled",
+      "layoutCenter": "Centered",
+      "hint": "Changes apply immediately; Cancel or Esc restores the original."
+    }
   },
   "shadow": {
     "none": "No shadow",

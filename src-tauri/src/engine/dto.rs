@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::decoration::{Decoration, PageFrame, Watermark};
 use super::geom::handles::{Handle, SelectionGeometry};
 use super::geom::{Bounds, Point};
 use super::history_kind::HistoryKind;
@@ -68,6 +69,17 @@ pub struct PageSummary {
     #[serde(default)]
     #[ts(optional)]
     pub line_jump: Option<LineJumpStyle>,
+    /// 边框和标题；`None` 是没有。旧场景没有这个字段时按没有算。
+    #[serde(default)]
+    #[ts(optional)]
+    pub frame: Option<PageFrame>,
+    /// 文字水印；`None` 是没有。旧场景没有这个字段时按没有算。
+    #[serde(default)]
+    #[ts(optional)]
+    pub watermark: Option<Watermark>,
+    /// 页面装饰（水印 → 边框 → 标题），画页面的地方都要画：背景之后、元素之前。
+    #[serde(default)]
+    pub decorations: Vec<Decoration>,
 }
 
 /// 场景快照 = 命令的统一返回值：每个编辑命令都返回它，前端照着画即可。
@@ -655,6 +667,22 @@ pub enum PageAction {
     SetLineJump {
         style: Option<LineJumpStyle>,
     },
+    /// 设置当前页的「边框和标题」；`None` 是没有（下拉里的「无边框和标题」）。
+    /// `session` 是「边框和标题选项」对话框的会话标识：同一个会话里的连续调整并成一步撤销
+    ///（不看时间窗），对话框取消 / Esc 由前端再撤销这一步收掉；缺省按普通提交。
+    SetFrame {
+        frame: Option<PageFrame>,
+        #[serde(default)]
+        #[ts(optional)]
+        session: Option<String>,
+    },
+    /// 设置当前页的文字水印；`None` 是没有。`session` 的语义同 [`PageAction::SetFrame`]。
+    SetWatermark {
+        watermark: Option<Watermark>,
+        #[serde(default)]
+        #[ts(optional)]
+        session: Option<String>,
+    },
 }
 
 /// `theme_apply` 入参：给当前页套用内置主题的某一组配色方案。
@@ -680,6 +708,17 @@ pub struct PagePreview {
     pub height: f64,
     /// 背景色（十六进制）；`None` 是纸面白。
     pub background: Option<String>,
+    /// 边框和标题；`None` 是没有。旧数据没有这个字段时按没有算。
+    #[serde(default)]
+    #[ts(optional)]
+    pub frame: Option<PageFrame>,
+    /// 文字水印；`None` 是没有。旧数据没有这个字段时按没有算。
+    #[serde(default)]
+    #[ts(optional)]
+    pub watermark: Option<Watermark>,
+    /// 页面装饰（水印 → 边框 → 标题），画在背景之后、元素之前。旧数据没有这个字段时按空算。
+    #[serde(default)]
+    pub decorations: Vec<Decoration>,
     pub items: Vec<RenderItem>,
 }
 

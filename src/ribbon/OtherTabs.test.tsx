@@ -81,10 +81,10 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 15、设计 8、视图 0、符号 16、高级 6", () => {
+  it("禁用项的数量：插入 15、设计 4、视图 0、符号 16、高级 6", () => {
     const expected: Record<string, number> = {
       insert: 15,
-      design: 7,
+      design: 4,
       view: 0,
       symbols: 16,
       advanced: 6,
@@ -382,13 +382,6 @@ describe("设计选项卡", () => {
     expect(actions.page).toHaveBeenLastCalledWith({ kind: "resize", width: 842, height: 50 });
   });
 
-  it("连接线 / 文本、网格背景、背景图片、边框和标题、水印、单位禁用", () => {
-    renderTab("design");
-    for (const name of ["连接线", "文本", "网格背景", "背景图片", "边框和标题", "水印", "单位"]) {
-      expect(screen.getByRole("button", { name }), name).toBeDisabled();
-    }
-  });
-
   it("颜色：列出当前主题的配色方案，当前方案高亮，选了带方案套用", async () => {
     const { actions } = renderTab("design");
     const trigger = screen.getByRole("button", { name: "颜色" });
@@ -416,17 +409,9 @@ describe("设计选项卡", () => {
     expect(color.parentElement?.getAttribute("title")).toBe("先选一个主题");
   });
 
-  it("连接线 / 文本、网格背景、背景图片、边框和标题、水印、跳线样式、单位禁用", () => {
+  it("连接线 / 文本、背景图片、单位禁用（其余都已接线）", () => {
     renderTab("design");
-    for (const name of [
-      "连接线",
-      "文本",
-      "网格背景",
-      "背景图片",
-      "边框和标题",
-      "水印",
-      "单位",
-    ]) {
+    for (const name of ["连接线", "文本", "背景图片", "单位"]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
     }
   });

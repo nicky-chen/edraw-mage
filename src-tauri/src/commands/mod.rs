@@ -26,6 +26,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::engine::decoration;
 use crate::engine::dto::{CustomPortDot, DocSummary, LayerSummary, SceneDto, SelectionBox};
 use crate::engine::geom::handles::{selection_geometry, Handle};
 use crate::engine::geom::Bounds;
@@ -35,6 +36,7 @@ use crate::engine::ops::{self, apply_elements, ChangeSet, PageChange};
 use crate::engine::ports as port_geometry;
 use crate::engine::protection::{unit_allows, ProtectionAspect};
 use crate::engine::render::{presented_base, render_page};
+use crate::engine::text::TextMeasurer;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, Gesture};
 
@@ -422,7 +424,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         .pages
         .iter()
         .enumerate()
-        .map(|(index, page)| page_summary(page, index))
+        .map(|(index, page)| page_summary(page, index, &state.fonts))
         .collect();
 
     Ok(SceneDto {
@@ -438,7 +440,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
             // 文档记住的当前主题：主题画廊照它标出「当前」，撤销套用时跟着回去
             theme: editor.doc.theme.clone(),
         },
-        page: page_summary(page, editor.doc.active_page),
+        page: page_summary(page, editor.doc.active_page, &state.fonts),
         items,
         selection,
         marquee,
@@ -480,7 +482,11 @@ fn custom_port_dots(page: &Page) -> Vec<CustomPortDot> {
         .collect()
 }
 
-fn page_summary(page: &Page, index: usize) -> crate::engine::dto::PageSummary {
+fn page_summary(
+    page: &Page,
+    index: usize,
+    measurer: &dyn TextMeasurer,
+) -> crate::engine::dto::PageSummary {
     crate::engine::dto::PageSummary {
         id: page.id.clone(),
         name: page.name.clone(),
@@ -492,6 +498,10 @@ fn page_summary(page: &Page, index: usize) -> crate::engine::dto::PageSummary {
         layers: LayerSummary::of_page(page),
         active_layer: page.active_layer.clone(),
         line_jump: page.line_jump,
+        // 页面装饰：属性给界面回显，渲染项给画页面的地方照着画
+        frame: page.frame.clone(),
+        watermark: page.watermark.clone(),
+        decorations: decoration::page_decorations(page, measurer),
     }
 }
 

@@ -3,7 +3,9 @@ import type { DefaultLayer } from "./DefaultLayer";
 import type { Element } from "./Element";
 import type { Layer } from "./Layer";
 import type { LineJumpStyle } from "./LineJumpStyle";
+import type { PageFrame } from "./PageFrame";
 import type { PageSize } from "./PageSize";
+import type { Watermark } from "./Watermark";
 
 export type Page = { id: string, name: string, size: PageSize, 
 /**
@@ -36,4 +38,13 @@ active_layer?: string,
  * 跳线样式：自动布线的直角连接线与别的连接线交叉处画「跨线」记号（见 `engine::line_jump`）；
  * `None` 不画。旧文档没有这个字段时按不画。
  */
-line_jump?: LineJumpStyle, };
+line_jump?: LineJumpStyle, 
+/**
+ * 边框和标题（页面装饰，见 `engine/decoration.rs`）；`None` 是没有。
+ * 旧文档没有这个字段时按没有算。
+ */
+frame: PageFrame | null, 
+/**
+ * 文字水印（页面装饰）；`None` 是没有。旧文档没有这个字段时按没有算。
+ */
+watermark: Watermark | null, };

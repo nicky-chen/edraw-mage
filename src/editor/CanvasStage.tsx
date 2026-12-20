@@ -62,6 +62,7 @@ import {
   type ViewportPoint,
 } from "./layout";
 import { buildCanvasMenu, buildElementMenu, type Translate } from "./contextMenus";
+import { PageDecorations } from "./Decorations";
 import { useModifier } from "./shortcuts";
 import { ImageNode } from "./ImageNode";
 import { useNativeImageDrop } from "./useNativeImageDrop";
@@ -2844,6 +2845,8 @@ export function CanvasStage({
                     fill={`url(#${gridId})`}
                   />
                 )}
+                {/* 页面装饰（水印 → 边框与标题）：背景与网格之上、元素之下；不是元素，不响应指针 */}
+                {scene && <PageDecorations decorations={scene.page.decorations ?? []} />}
                 {/* 背景视图：淡化页面内容，只看页面背景 */}
                 <g data-canvas="content" className={view.background ? "opacity-20" : undefined}>
                   {scene?.items.map((item) => (

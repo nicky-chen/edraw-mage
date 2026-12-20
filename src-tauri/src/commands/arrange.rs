@@ -866,6 +866,33 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
                 };
                 commit_change(editor, ops::update_page(&editor.doc, after)?, None)?;
             }
+            PageAction::SetFrame { frame, session } => {
+                // 引擎侧收一遍：界面送来的越界值、画不出东西的组合在这里定形
+                let frame = frame.and_then(|frame| frame.sanitized());
+                let after = Page {
+                    frame,
+                    ..active_page(editor)?.clone()
+                };
+                commit_page_decoration(
+                    editor,
+                    ops::update_page(&editor.doc, after)?,
+                    session.as_deref(),
+                    SESSION_KEY_FRAME,
+                )?;
+            }
+            PageAction::SetWatermark { watermark, session } => {
+                let watermark = watermark.and_then(|watermark| watermark.sanitized());
+                let after = Page {
+                    watermark,
+                    ..active_page(editor)?.clone()
+                };
+                commit_page_decoration(
+                    editor,
+                    ops::update_page(&editor.doc, after)?,
+                    session.as_deref(),
+                    SESSION_KEY_WATERMARK,
+                )?;
+            }
         }
     }
     commit_autosave(state)?;
@@ -879,6 +906,34 @@ fn page_index(len: usize, index: u32) -> AppResult<usize> {
         return Err(AppError::NotFound(format!("页面 {index} 不存在")));
     }
     Ok(index)
+}
+
+/// 「边框和标题选项」对话框的会话键：对话框里连续的调整并入同一步撤销。
+const SESSION_KEY_FRAME: &str = "page.frame";
+/// 「自定义水印」对话框的会话键。
+const SESSION_KEY_WATERMARK: &str = "page.watermark";
+
+/// 页面装饰的提交：普通提交（下拉里选预置，没有会话标识）或会话式（对话框里连续调整——
+/// 并入同一步撤销、不看时间窗；取消 / Esc 由前端撤销这一步收掉）。会话键带上每次打开的
+/// 会话标识：两次打开对话框的调整不并成一步。
+fn commit_page_decoration(
+    editor: &mut Editor,
+    change: ops::ChangeSet,
+    session: Option<&str>,
+    key: &str,
+) -> AppResult<()> {
+    match session {
+        Some(session) => {
+            crate::commands::edit::abandon_gesture(editor);
+            // 与 commit_change 同一条路：先应用到文档，再入撤销栈（commit_session 只入栈）
+            change.apply(&mut editor.doc)?;
+            editor
+                .history
+                .commit_session(change, format!("{key}:{session}"));
+            Ok(())
+        }
+        None => commit_change(editor, change, None),
+    }
 }
 
 /// 下一个不重名的默认页名（「页面-N」）。
@@ -1070,6 +1125,9 @@ mod tests {
     use crate::commands::edit::{
         handle_element_insert, handle_gesture_begin, handle_redo, handle_selection_pick,
         handle_undo,
+    };
+    use crate::engine::decoration::{
+        FrameDate, FrameSides, PageFrame, TitlePosition, Watermark, WatermarkLayout,
     };
     use crate::engine::dto::ConnectorInsertRequest;
     use crate::engine::dto::{
@@ -3896,6 +3954,227 @@ mod tests {
         assert_eq!(
             scene.selection.as_ref().expect("选中").ids,
             std::slice::from_ref(&vertical)
+        );
+    }
+
+    // ---- 页面装饰（边框和标题 / 水印） ----
+
+    /// 一份「四边框 + 右下角标题（带当天日期）」的边框和标题。
+    fn sample_frame(text: &str) -> PageFrame {
+        PageFrame {
+            border: Some(crate::engine::decoration::FrameBorder {
+                sides: FrameSides::All,
+                color: "#8c95a6".to_string(),
+                width: 1.5,
+                dash: crate::engine::model::DashStyle::Solid,
+                inset: 12.0,
+            }),
+            title: Some(crate::engine::decoration::FrameTitle {
+                text: text.to_string(),
+                position: TitlePosition::BottomRight,
+                font_size: 12.0,
+                color: "#515a6e".to_string(),
+                date: Some(FrameDate::Today),
+                author: String::new(),
+            }),
+        }
+    }
+
+    #[test]
+    fn set_frame_is_undoable_appears_in_scene_and_previews_and_persists() {
+        let mut state = state_with_rects(1);
+        assert!(page(&mut state, PageAction::Add)
+            .page
+            .decorations
+            .is_empty());
+
+        let scene = page(
+            &mut state,
+            PageAction::SetFrame {
+                frame: Some(sample_frame("流程说明")),
+                session: None,
+            },
+        );
+        // 场景里带着原始值（按钮按下态、对话框回显）与算好的装饰
+        let frame = scene.page.frame.as_ref().expect("边框和标题");
+        assert_eq!(frame.title.as_ref().expect("标题").text, "流程说明");
+        assert_eq!(scene.page.decorations.len(), 2, "边框 + 标题");
+        assert!(matches!(
+            scene.page.decorations[0],
+            crate::engine::decoration::Decoration::Frame { .. }
+        ));
+        // 演示层（PagePreview）也带上装饰
+        let previews = crate::commands::doc::handle_pages_render(&state).expect("预览");
+        assert_eq!(previews[1].decorations.len(), 2);
+        assert_eq!(previews[1].frame, scene.page.frame);
+
+        // 撤销一步回到没有边框和标题；重做回来
+        let undone = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert!(undone.page.frame.is_none());
+        assert!(undone.page.decorations.is_empty());
+        let redone = handle_redo(&mut state, SceneRequest { zoom: 1.0 }).expect("重做");
+        assert!(redone.page.frame.is_some());
+
+        // 落库再读回：整份边框和标题都在
+        let stored = state
+            .db
+            .load_document(&state.editor.as_ref().expect("编辑器").doc.id)
+            .expect("读库")
+            .expect("文档");
+        assert_eq!(stored.pages[1].frame, redone.page.frame);
+
+        // 「无边框和标题」清掉，撤销也能回去
+        let cleared = page(
+            &mut state,
+            PageAction::SetFrame {
+                frame: None,
+                session: None,
+            },
+        );
+        assert!(cleared.page.frame.is_none());
+        let restored = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert!(restored.page.frame.is_some());
+    }
+
+    #[test]
+    fn blank_frame_parts_are_sanitized_away() {
+        let mut state = state_with_rects(0);
+        // 只有边框：留下；边框线宽非法也会收进范围
+        let scene = page(
+            &mut state,
+            PageAction::SetFrame {
+                frame: Some(PageFrame {
+                    border: Some(crate::engine::decoration::FrameBorder {
+                        width: 999.0,
+                        ..Default::default()
+                    }),
+                    title: None,
+                }),
+                session: None,
+            },
+        );
+        let frame = scene.page.frame.expect("有边框");
+        assert_eq!(frame.title, None);
+        assert_eq!(frame.border.expect("边框").width, 100.0);
+
+        // 标题什么都没有（无文字 / 日期 / 作者）：标题被清掉，边框留着
+        let scene = page(
+            &mut state,
+            PageAction::SetFrame {
+                frame: Some(PageFrame::default()),
+                session: None,
+            },
+        );
+        let frame = scene.page.frame.expect("边框还在");
+        assert_eq!(frame.title, None, "画不出来的标题被清掉");
+        // 边框和标题两项都画不出来：整份按没有算
+        let scene = page(
+            &mut state,
+            PageAction::SetFrame {
+                frame: Some(PageFrame {
+                    border: None,
+                    title: Some(Default::default()),
+                }),
+                session: None,
+            },
+        );
+        assert!(scene.page.frame.is_none());
+    }
+
+    #[test]
+    fn session_commits_from_the_dialog_merge_into_one_undo_step() {
+        let mut state = state_with_rects(0);
+        let depth_before = history_depth(&state);
+        // 对话框里的三次调整（session: true）并成一步
+        let scene = page(
+            &mut state,
+            PageAction::SetFrame {
+                frame: Some(sample_frame("A")),
+                session: Some("dialog-1".to_string()),
+            },
+        );
+        assert!(
+            scene.page.frame.is_some(),
+            "会话提交也要落到文档上（先应用、再入撤销栈）"
+        );
+        assert_eq!(scene.page.decorations.len(), 2, "场景里已经有装饰");
+        page(
+            &mut state,
+            PageAction::SetFrame {
+                frame: Some(sample_frame("B")),
+                session: Some("dialog-1".to_string()),
+            },
+        );
+        page(
+            &mut state,
+            PageAction::SetFrame {
+                frame: None,
+                session: Some("dialog-1".to_string()),
+            },
+        );
+        assert_eq!(history_depth(&state), depth_before + 1, "整段算一步");
+        // 取消 = 撤销这一步：回到打开前的样子（没有边框和标题）
+        let cancelled = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert!(cancelled.page.frame.is_none());
+        assert_eq!(history_depth(&state), depth_before);
+    }
+
+    #[test]
+    fn set_watermark_is_undoable_tiles_the_scene_and_persists() {
+        let mut state = state_with_rects(0);
+        let scene = page(
+            &mut state,
+            PageAction::SetWatermark {
+                watermark: Some(Watermark {
+                    text: "机密".to_string(),
+                    opacity: 20.0,
+                    layout: WatermarkLayout::Center,
+                    ..Default::default()
+                }),
+                session: None,
+            },
+        );
+        assert_eq!(scene.page.watermark.as_ref().expect("水印").text, "机密");
+        // 居中一个：装饰里是一个锚点的水印
+        assert_eq!(scene.page.decorations.len(), 1);
+        assert!(matches!(
+            scene.page.decorations[0],
+            crate::engine::decoration::Decoration::Watermark { .. }
+        ));
+        // 撤销清掉
+        let undone = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert!(undone.page.watermark.is_none());
+        // 空白文字的水印等于没有
+        let blank = page(
+            &mut state,
+            PageAction::SetWatermark {
+                watermark: Some(Watermark {
+                    text: "   ".to_string(),
+                    ..Default::default()
+                }),
+                session: None,
+            },
+        );
+        assert!(blank.page.watermark.is_none());
+        // 落库读回：平铺的还在
+        page(
+            &mut state,
+            PageAction::SetWatermark {
+                watermark: Some(Watermark {
+                    text: "副本".to_string(),
+                    ..Default::default()
+                }),
+                session: None,
+            },
+        );
+        let stored = state
+            .db
+            .load_document(&state.editor.as_ref().expect("编辑器").doc.id)
+            .expect("读库")
+            .expect("文档");
+        assert_eq!(
+            stored.pages[0].watermark.as_ref().expect("水印").text,
+            "副本"
         );
     }
 }

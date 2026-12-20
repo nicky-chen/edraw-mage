@@ -74,6 +74,8 @@ import { CanvasStage } from "./CanvasStage";
 import { useImageActions } from "./imageActions";
 import { CustomSlideshow } from "./CustomSlideshow";
 import { ErrorBanner } from "./ErrorBanner";
+import { FrameTitleDialog } from "./FrameTitleDialog";
+import { WatermarkDialog } from "./WatermarkDialog";
 import { PageNavigator } from "./PageNavigator";
 import { Slideshow, type SlideshowState } from "./Slideshow";
 import {
@@ -413,6 +415,8 @@ export function EditorView({
   const [exportImageOpen, setExportImageOpen] = useState(false);
   /** 打印视图是否挂着（`PrintSheet` 自己取页面、开打印对话框、完了收掉）。 */
   const [printing, setPrinting] = useState(false);
+  /** 页面装饰的对话框：边框和标题 / 水印（设计选项卡「背景」组）。 */
+  const [decorationDialog, setDecorationDialog] = useState<"frame" | "watermark" | null>(null);
 
   const scene = session.scene;
   /** 当前文档的 id：图层浮窗与「当前主题」都按它认文档。 */
@@ -493,7 +497,7 @@ export function EditorView({
     const onKey = (event: KeyboardEvent) => {
       // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
-      if (slideshow || findOpen || selectByKindOpen || pasteSpecial) return;
+      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
       if (document.querySelector("[data-context-menu]")) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
@@ -615,7 +619,7 @@ export function EditorView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [session, zoom, slideshow, findOpen, selectByKindOpen, pasteSpecial, focusMode, present]);
+  }, [session, zoom, slideshow, findOpen, selectByKindOpen, pasteSpecial, decorationDialog, focusMode, present]);
   const closeLibrary = useCallback(() => setLibraryOpen(false), []);
   const closeFind = useCallback(() => setFindOpen(false), []);
   const closeLayers = useCallback(() => setLayersDoc(null), []);
@@ -1211,6 +1215,9 @@ export function EditorView({
     // 自定义放映方案随场景下发（旧场景没有这一项时按没有方案算）；按方案放映就是按它的页面下标放
     slideshows: scene?.slideshows ?? [],
     presentSlideshow: (pages) => setSlideshow({ pages }),
+    // 页面装饰的两个对话框（设计 → 背景）：改动即时生效，整段算一步撤销
+    openFrameTitle: () => setDecorationDialog("frame"),
+    openWatermark: () => setDecorationDialog("watermark"),
   };
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
@@ -1249,6 +1256,7 @@ export function EditorView({
           page={pageSize}
           pan={pan}
           items={scene.items}
+          decorations={scene.page.decorations ?? []}
           onPanChange={setPan}
         />
       )}
@@ -1397,6 +1405,33 @@ export function EditorView({
               setSlideshow({ pages: list });
             }}
             onClose={() => setCustomSlideshow(false)}
+          />
+        )}
+        {decorationDialog === "frame" && scene && (
+          <FrameTitleDialog
+            frame={scene.page.frame ?? null}
+            pageName={scene.page.name}
+            // 同一次打开的调整带同一个会话标识：引擎把它们并成一步撤销
+            onApply={(frame, sessionId) =>
+              session.page({ kind: "set_frame", frame, session: sessionId }, zoom).then(
+                () => undefined,
+              )
+            }
+            onCancelStep={() => session.undo(zoom).then(() => undefined)}
+            onClose={() => setDecorationDialog(null)}
+          />
+        )}
+        {decorationDialog === "watermark" && scene && (
+          <WatermarkDialog
+            watermark={scene.page.watermark ?? null}
+            defaultText={t("ribbon.watermarkMenu.presets.draft")}
+            onApply={(watermark, sessionId) =>
+              session.page({ kind: "set_watermark", watermark, session: sessionId }, zoom).then(
+                () => undefined,
+              )
+            }
+            onCancelStep={() => session.undo(zoom).then(() => undefined)}
+            onClose={() => setDecorationDialog(null)}
           />
         )}
         {slideshow && <Slideshow pages={slideshow.pages} onClose={() => setSlideshow(null)} />}

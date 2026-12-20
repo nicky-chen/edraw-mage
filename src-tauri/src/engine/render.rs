@@ -1156,7 +1156,7 @@ fn filled_arrow(kind: Arrowhead, tip: Point, dir: Point, size: f64) -> String {
 
 /// 虚线样式 → SVG `stroke-dasharray`：段长与间隔都是线宽的倍数，线加粗时虚线跟着变大
 /// （不然粗线上的虚线会被描成近似实线）。线宽非法（≤ 0 或非有限）按 1 算。
-fn dasharray(dash: DashStyle, stroke_width: f64) -> Option<String> {
+pub(crate) fn dasharray(dash: DashStyle, stroke_width: f64) -> Option<String> {
     let unit = if stroke_width.is_finite() && stroke_width > 0.0 {
         stroke_width
     } else {
@@ -1379,6 +1379,10 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
             escape_xml(background)
         ));
     }
+    // 页面装饰（水印 → 边框与标题）：背景之上、元素之下
+    out.push_str(&super::decoration::decorations_svg(
+        &super::decoration::page_decorations(page, measurer),
+    ));
     let shadows: Vec<&RenderItem> = items.iter().filter(|item| item.shadow.is_some()).collect();
     let gradients: Vec<&RenderItem> = items
         .iter()
@@ -3798,5 +3802,37 @@ mod tests {
         let item = &render_page(&page_with(vec![element]), &FakeMeasurer)[0];
         assert_eq!(item.fill.as_deref(), Some("#ffffff"));
         assert!(item.pattern.is_none());
+    }
+
+    #[test]
+    fn exported_svg_fragment_draws_page_decorations_between_background_and_items() {
+        // 页面装饰（水印 → 边框与标题）画在背景之后、元素之前：导出 / 模板缩略图与界面同一份
+        let mut page = page_with(vec![shape("a", 10.0, 10.0, 40.0, 30.0)]);
+        page.background = Some("#fff8ef".to_string());
+        page.watermark = Some(crate::engine::decoration::Watermark {
+            text: "草稿".to_string(),
+            ..Default::default()
+        });
+        page.frame = Some(crate::engine::decoration::PageFrame {
+            border: Some(crate::engine::decoration::FrameBorder::default()),
+            title: Some(crate::engine::decoration::FrameTitle {
+                text: "标题".to_string(),
+                ..Default::default()
+            }),
+        });
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        let background = svg.find("fill=\"#fff8ef\"").expect("背景");
+        let watermark = svg.find("<g opacity=\"0.15\">").expect("水印");
+        let frame = svg.find("M12 12 H830 V583 H12 Z").expect("边框");
+        let title = svg.find(">标题</text>").expect("标题");
+        let item_path = render_page(&page, &FakeMeasurer)[0]
+            .path
+            .clone()
+            .expect("元素路径");
+        let item = svg.find(item_path.as_str()).expect("元素");
+        assert!(
+            background < watermark && watermark < frame && frame < title && title < item,
+            "顺序应为 背景 → 水印 → 边框 → 标题 → 元素: {svg}"
+        );
     }
 }

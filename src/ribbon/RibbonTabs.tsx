@@ -35,6 +35,7 @@ import {
 } from "./fontGroup";
 import { ShapeStatsMenu } from "./ShapeStatsMenu";
 import { ArrangeGroup } from "./arrangeGroup";
+import { BorderTitleButton, GridBackgroundButton, WatermarkButton } from "./designGroup";
 import { ClipboardGroup, ToolsGroup } from "./homeTools";
 import { SymbolPicker } from "./SymbolPicker";
 import { StyleGroup } from "./styleGroup";
@@ -438,8 +439,8 @@ function DesignTab() {
           <PlannedButton variant="small" icon="connectorStyle" label={b("connectorStyle")} />
           <PlannedButton variant="small" icon="textStyle" label={b("textStyle")} />
         </Stack>
-        {/* 页面背景只有纯色一种：网格背景 / 背景图片 / 边框和标题 / 水印做不了 */}
-        <PlannedButton icon="bgGrid" label={b("bgGrid")} />
+        {/* 网格背景是显示开关：按下态 = 当前开着网格线 */}
+        <GridBackgroundButton />
         {/* 纯色背景是切换按钮：按下态 = 当前页有背景色 */}
         <BigButton
           icon="bgSolid"
@@ -465,9 +466,11 @@ function DesignTab() {
             onPick={(color) => page({ kind: "background", color })}
           />
         </RibbonMenu>
+        {/* 背景图片要图片元素（另一条线在做） */}
         <PlannedButton icon="bgImage" label={b("bgImage")} />
-        <PlannedButton icon="borderTitle" label={b("borderTitle")} />
-        <PlannedButton icon="watermark" label={b("watermark")} />
+        {/* 边框和标题 / 水印是页面属性：切换 + 下拉（预置与选项对话框） */}
+        <BorderTitleButton />
+        <WatermarkButton />
       </RibbonGroup>
       <RibbonGroup label={g("pageSetup")} launcher>
         <PageSetupButtons autoExpand extras />

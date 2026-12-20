@@ -456,6 +456,27 @@
     "view": {
       "gridAndMargins": "网格和页边距",
       "slideshowPlans": "放映方案"
+    },
+    "frameMenu": {
+      "none": "无边框和标题",
+      "options": "边框和标题选项…",
+      "presets": {
+        "bottomRight": "下边框 · 右下角标题",
+        "bottomCenter": "四边框 · 底部居中标题",
+        "topCenter": "四边框 · 顶部居中标题",
+        "dateAuthor": "四边框 · 日期与作者"
+      }
+    },
+    "watermarkMenu": {
+      "none": "无水印",
+      "options": "自定义水印…",
+      "presets": {
+        "draft": "草稿",
+        "copy": "副本",
+        "internal": "内部资料",
+        "sample": "样例",
+        "confidential": "请勿外传"
+      }
     }
   },
   "rail": {
@@ -813,7 +834,59 @@
         "defaultName": "自定义放映 {{n}}"
       }
     },
-    "navigator": "页面导航器"
+    "navigator": "页面导航器",
+    "frameTitleDialog": {
+      "title": "边框和标题",
+      "borderSection": "边框",
+      "showBorder": "显示边框",
+      "sides": "边框线",
+      "sidesAll": "四边",
+      "sidesTopBottom": "上下两边",
+      "sidesTop": "仅上边",
+      "sidesBottom": "仅下边",
+      "dash": "线型",
+      "dashSolid": "实线",
+      "dashDashed": "虚线",
+      "dashDotted": "点线",
+      "width": "线宽",
+      "inset": "距页边",
+      "lineColor": "线色",
+      "titleSection": "标题",
+      "showTitle": "显示标题",
+      "text": "标题文字",
+      "textPlaceholder": "输入标题",
+      "position": "位置",
+      "positionBottomLeft": "底左",
+      "positionBottomCenter": "底中",
+      "positionBottomRight": "底右",
+      "positionTopCenter": "顶中",
+      "fontSize": "字号",
+      "textColor": "字色",
+      "showDate": "显示日期",
+      "dateMode": "日期",
+      "dateToday": "当天日期",
+      "dateFixed": "固定文字",
+      "dateText": "日期文字",
+      "dateTextPlaceholder": "输入日期",
+      "showAuthor": "显示作者",
+      "author": "作者",
+      "authorPlaceholder": "输入作者",
+      "hint": "改动即时生效；取消或按 Esc 恢复原样。"
+    },
+    "watermarkDialog": {
+      "title": "自定义水印",
+      "textSection": "水印",
+      "text": "水印文字",
+      "textPlaceholder": "输入水印文字",
+      "color": "字色",
+      "opacity": "不透明度",
+      "fontSize": "字号",
+      "rotation": "旋转角",
+      "layout": "排布",
+      "layoutTile": "平铺",
+      "layoutCenter": "居中",
+      "hint": "改动即时生效；取消或按 Esc 恢复原样。"
+    }
   },
   "shadow": {
     "none": "无阴影",
