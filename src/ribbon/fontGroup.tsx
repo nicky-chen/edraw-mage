@@ -959,7 +959,7 @@ function ColorBarTrigger({
         title={label}
         aria-label={label}
         disabled={disabled}
-        onClick={onMain}
+        onClick={() => { if (open) toggle(); onMain(); }}
         style={{ backgroundColor: look === "swatch" ? (value ?? undefined) : undefined }}
         className="relative flex h-6 w-5 shrink-0 items-center justify-center rounded-sm text-sm font-semibold hover:bg-border disabled:text-disabled"
       >

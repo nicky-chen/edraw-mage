@@ -62,6 +62,20 @@ try {
       await press("日期");
       const formats = await sub("样式");
       assert.equal(await formats.count(), 18);
+      assert(
+        await formats
+          .last()
+          .evaluate((el) => el.getBoundingClientRect().bottom <= window.innerHeight - 8),
+      );
+      assert(
+        await formats
+          .last()
+          .evaluate(
+            (el) =>
+              el.closest("[data-cascade]").scrollHeight ===
+              el.closest("[data-cascade]").clientHeight,
+          ),
+      );
       await snap("date82");
       await formats.nth(14).click();
       await fieldText.filter({ hasText: "星期" }).waitFor();
@@ -120,7 +134,9 @@ try {
       await snap("page81");
       assert.equal((await scene()).pages.length, 3);
       assert(await control("menuitem", "复制本页").isEnabled());
-      await click("menuitem", "空白页");
+      await press("空白页");
+      await control("menu", "空白页").waitFor({ state: "hidden" });
+      await fieldText.filter({ hasText: "4/4" }).waitFor();
       await undo();
       await press("图片更多选项");
       await click("menuitem", "图片库");

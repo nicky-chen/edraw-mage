@@ -47,7 +47,10 @@ function NoteTrigger({
           title={label}
           aria-label={label}
           className="flex h-full w-5 items-center justify-center hover:bg-border"
-          onClick={insert}
+          onClick={() => {
+            if (open) toggle();
+            insert();
+          }}
         >
           <Glyph size={18} />
         </button>

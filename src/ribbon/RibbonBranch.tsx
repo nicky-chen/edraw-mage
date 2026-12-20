@@ -142,7 +142,7 @@ export function RibbonBranch({
           role="group"
           aria-label={label}
           data-cascade=""
-          style={{ maxHeight: "min(20rem, calc(100vh - 16px))", maxWidth: "calc(100vw - 16px)" }}
+          style={{ maxHeight: "calc(100vh - 16px)", maxWidth: "calc(100vw - 16px)" }}
           className={cn(
             "fixed z-30 overflow-auto overscroll-contain rounded-md bg-background shadow-md ring-1 ring-border/40",
             popupClass,

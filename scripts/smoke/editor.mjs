@@ -216,6 +216,21 @@ try {
         await p.keyboard.press("Escape");
         assert(await button(name + "更多选项").evaluate((el) => el === document.activeElement));
       }
+      {
+        await button("形状").focus();
+        await p.keyboard.press("ArrowUp");
+        const shapes=p.getByRole("menu",{name:"形状",exact:true});
+        await shapes.getByRole("menuitemcheckbox").and(p.locator(":focus")).waitFor();
+        const rows=shapes.getByRole("menuitem",{exact:true});
+        await rows.nth(1).hover();
+        await p.keyboard.press("ArrowDown");
+        assert(await rows.nth(2).evaluate(el=>el===document.activeElement));
+        await p.keyboard.press("Escape");
+        assert(await button("形状更多选项").evaluate(el=>el===document.activeElement));
+        await p.keyboard.press("ArrowDown");
+        await shapes.waitFor();
+        await p.keyboard.press("Escape");
+      }
       const connector = await open("连接线");
       await connector.getByText("曲线连接线", { exact: true }).click();
       await open("连接线");
@@ -574,6 +589,8 @@ try {
         assert.equal((await editStyle(chip,"text_style_set")).text_style[key],color);
         await colors.waitFor({state:"detached"});
         await revertStyle();
+        await button(label+"：更多选项").click();
+        await colors.waitFor();
         assert.equal((await editStyle(button(label),"text_style_set")).text_style[key],color);
         assert(!(await colors.isVisible()));
         await revertStyle();

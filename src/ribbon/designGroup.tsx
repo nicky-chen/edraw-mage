@@ -54,7 +54,7 @@ export function BigSplitTrigger({
   return (
     <span className={cn("design-split inline-flex h-design-action flex-col items-stretch rounded-md hover:bg-menu-hover", (active || open) && "bg-menu-hover", disabled && "text-disabled")}>
       <button type="button" aria-label={label} title={label} disabled={disabled}
-        aria-pressed={active} onClick={onMain}
+        aria-pressed={active} onClick={() => { if (open) toggle(); onMain(); }}
         className="flex flex-1 flex-col items-center gap-2 px-2 pt-1.5 text-xs leading-4">
         <Icon name={icon} size={20} className={cn(disabled && "opacity-50")} />
         <span className="whitespace-nowrap">{label}</span>

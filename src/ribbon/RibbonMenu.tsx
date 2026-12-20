@@ -182,6 +182,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   const activate = pins?.activate;
   const tab = pins?.tab;
   const moved = useRef<{ x: number; y: number } | null>(null);
+  const fromEnd = useRef(false);
   const dragOrigin = useRef<{ dx: number; dy: number } | null>(null);
   const isOpen = anchor !== null;
   if (pins?.shown === false && isOpen && !pinned) setAnchor(null);
@@ -192,6 +193,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     setPinned(false);
     moved.current = null;
     dragOrigin.current = null;
+    fromEnd.current = false;
   }, []);
   useLayoutEffect(() => {
     if (!pinned || !isOpen || !tab || !activate || !release) return;
@@ -265,7 +267,12 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     // 正在画布上编辑文字时不动焦点：编辑框一失焦就把文字提交、退出编辑，
     // 这时从「字体符号」里挑的字符就插不进正在编辑的那段文字了
     if (document.activeElement?.closest("[data-canvas-viewport] [contenteditable='true']")) return;
+    const last = fromEnd.current
+      ? Array.from(popup.querySelectorAll<HTMLElement>(NAVIGABLE)).at(-1)
+      : null;
+    fromEnd.current = false;
     const target =
+      last ??
       popup.querySelector<HTMLElement>("[data-autofocus]") ??
       popup.querySelector<HTMLElement>(
         'button:is([role="menuitemradio"][aria-checked="true"],[aria-current="true"],[data-palette-chip][aria-pressed="true"]):not(:disabled):not([aria-disabled="true"])',
@@ -355,6 +362,22 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       ref={popupRef}
       data-pinned={pinned || undefined}
       onPointerDownCapture={bringForward}
+      onMouseMove={(event) => {
+        // 菜单项跟着鼠标走，随后按回车或方向键从这一行接续。输入框和色板保留自己的导航。
+        if (event.buttons || !(event.target instanceof Element)) return;
+        const row = event.target.closest<HTMLButtonElement>('button[role^="menuitem"]');
+        const current = document.activeElement;
+        if (
+          !row ||
+          row === current ||
+          row.disabled ||
+          row.getAttribute("aria-disabled") === "true" ||
+          !current?.matches('button[role^="menuitem"]') ||
+          !event.currentTarget.contains(current)
+        )
+          return;
+        row.focus({ preventScroll: true });
+      }}
       onFocusCapture={bringForward}
       role="menu"
       aria-label={label}
@@ -494,14 +517,29 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
           isOpen ||
           disabled ||
           !(e.target instanceof HTMLElement) ||
-          !e.target.closest('[aria-haspopup="menu"],[aria-haspopup="listbox"]')
+          e.ctrlKey ||
+          e.metaKey ||
+          e.shiftKey
         )
           return;
-        if (e.key === "ArrowDown" || (e.altKey && e.key === "ArrowUp")) {
-          e.preventDefault();
-          e.stopPropagation();
-          toggle();
-        }
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        const target = e.target.closest("button");
+        const arrow = e.currentTarget.querySelector<HTMLButtonElement>(
+          'button[aria-haspopup="menu"],button[aria-haspopup="listbox"]',
+        );
+        if (
+          !target ||
+          !arrow ||
+          target.parentElement !== arrow.parentElement ||
+          arrow.disabled ||
+          target.disabled ||
+          target.getAttribute("aria-disabled") === "true"
+        )
+          return;
+        e.preventDefault();
+        e.stopPropagation();
+        fromEnd.current = e.key === "ArrowUp" && !e.altKey;
+        toggle();
       }}
     >
       <Trigger
@@ -601,7 +639,15 @@ export function BigButtonTrigger({
   keepFocus = false,
 }: RibbonMenuTriggerProps & BigButtonTriggerExtra) {
   const button = (
-    <BigButton icon={icon} label={label} menu disabled={disabled} active={open} expanded={open} onClick={toggle} />
+    <BigButton
+      icon={icon}
+      label={label}
+      menu
+      disabled={disabled}
+      active={open}
+      expanded={open}
+      onClick={toggle}
+    />
   );
   return keepFocus ? (
     // 按下时的默认行为是把焦点挪到按钮上（编辑框随之失焦提交）：拦下它，点击照常

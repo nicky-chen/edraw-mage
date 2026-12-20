@@ -153,6 +153,12 @@
   background-color: hsl(var(--menu-hover));
 }
 [data-split]:hover > span[aria-hidden] { background-color: hsl(var(--border)); }
+[data-split]:hover > button:enabled { @apply bg-menu-hover; }
+[data-split] > button[aria-haspopup]:enabled:hover,
+[data-ribbon-tab="home"] [data-split] > button[aria-haspopup]:enabled:hover { @apply bg-border; }
+.design-split:hover > button[aria-haspopup]:enabled { @apply border-t border-border; }
+.design-split:hover > button[aria-haspopup]:enabled:hover { @apply bg-border; }
+.ribbon-popup:has(> button[role^="menuitem"]:focus-visible) > button[role^="menuitem"]:not(:focus-visible) { background-color:transparent; }
 [data-ribbon-tab="home"] .style-tools [data-color-bar] { @apply h-color-indicator rounded-none; }
 [data-ribbon-tab="home"] .arrange-actions [data-split] button[aria-pressed] > svg:first-child { @apply h-5 w-5; }
 [data-ribbon-tab="home"] .arrange-actions [data-split] button[aria-haspopup] { @apply w-4; }
