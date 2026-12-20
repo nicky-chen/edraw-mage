@@ -259,6 +259,15 @@ pub fn reidentify(doc: &mut Document, shows: &mut [Slideshow]) {
     }
     for show in shows {
         show.id = new_id();
+        if let Some(regions) = &mut show.regions {
+            *regions = show
+                .pages
+                .iter()
+                .enumerate()
+                .filter(|(_, id)| pages.contains_key(*id))
+                .map(|(i, _)| regions.get(i).copied().flatten())
+                .collect();
+        }
         show.pages = show
             .pages
             .iter()
@@ -284,6 +293,7 @@ mod tests {
             doc,
             assets: BTreeMap::new(),
             shows: vec![Slideshow {
+                regions: None,
                 id: new_id(),
                 name: "A".into(),
                 pages: vec![page.clone(), page],

@@ -488,7 +488,8 @@
     },
     "view": {
       "gridAndMargins": "网格和页边距",
-      "slideshowPlans": "放映方案"
+      "slideshowPlans": "放映方案",
+      "showSlides": "打开幻灯片面板"
     },
     "frameMenu": {
       "none": "无边框和标题",
@@ -784,7 +785,8 @@
     "offsetY": "Y 偏移",
     "shadowKind": "阴影种类",
     "shadowDistance": "距离",
-    "shadowAngle": "角度"
+    "shadowAngle": "角度",
+    "slides": "幻灯片"
   },
   "status": {
     "pages": "页面",
@@ -1611,5 +1613,22 @@
     "video": "竖版视频封面",
     "wide": "PPT 宽屏 16:9",
     "standard": "PPT 标准 4:3"
+  },
+  "slides": {
+    "aspect": "纵横比",
+    "manual": "手动创建幻灯片",
+    "auto": "自动创建幻灯片",
+    "autoHint": "按页面顺序追加整页幻灯片",
+    "manualHint": "框选任意区域创建幻灯片",
+    "empty": "添加一个幻灯片以创建演示文稿。",
+    "play": "播放幻灯片",
+    "ppt": "导出PPT",
+    "pptHint": "导出为图片型 PowerPoint 演示文稿",
+    "exporting": "正在导出幻灯片…",
+    "moveUp": "上移幻灯片",
+    "moveDown": "下移幻灯片",
+    "remove": "删除幻灯片",
+    "preview": "第 {{number}} 张 · {{name}}",
+    "cancel": "取消框选"
   }
 }

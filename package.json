@@ -22,7 +22,7 @@
     "i18n:sync": "node scripts/i18n-sync.mjs",
     "architecture:check": "node scripts/architecture-check.mjs",
     "knip": "knip",
-    "smoke": "pnpm build:renderer && cargo build && node scripts/smoke/documents.mjs && node scripts/smoke/export.mjs && node scripts/smoke/editor.mjs && node scripts/smoke/ai.mjs && node scripts/smoke/projects.mjs",
+    "smoke": "pnpm build:renderer && cargo build && node scripts/smoke/documents.mjs && node scripts/smoke/export.mjs && node scripts/smoke/editor.mjs && node scripts/smoke/ai.mjs && node scripts/smoke/projects.mjs && node scripts/smoke/pageSetup.mjs && node scripts/smoke/slides.mjs",
     "verify": "node scripts/verify.mjs",
     "tauri": "tauri"
   },
@@ -38,6 +38,7 @@
     "clsx": "^2.1.1",
     "i18next": "^27.2.13",
     "lucide-react": "^1.94.0",
+    "pptxgenjs": "4.0.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-i18next": "^18.0.3",

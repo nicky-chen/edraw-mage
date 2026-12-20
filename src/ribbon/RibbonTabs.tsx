@@ -559,7 +559,10 @@ function ViewTab() {
   const playable = slideshows.filter((plan) => plan.pages.length > 0);
   return (
     <>
-      <RibbonGroup label={g("slideshow")} launcher>
+      <RibbonGroup label={g("slideshow")} launcher={{
+        label: b("view.showSlides"),
+        onClick: () => actions.openPanel("slides"),
+      }}>
         <BigButton
           icon="viewFirst"
           label={b("slideshowFromFirst")}

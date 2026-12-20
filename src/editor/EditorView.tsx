@@ -1,3 +1,4 @@
+import { SlidesPanel } from "./SlidesPanel";
 import { PagePreviewStrip } from "./PagePreviewStrip";
 import { readGridNumbers } from "@/lib/gridSettings";
 import { GridSetupDialog } from "@/ribbon/GridSetup";
@@ -304,7 +305,7 @@ function persistPanel(id: PanelId) {
 function readLastPanel(): PanelId {
   try {
     const stored = window.localStorage.getItem(PANEL_MEMORY_KEY);
-    return stored === "style" ? "style" : "guide";
+    return stored === "style" || stored === "slides" ? stored : "guide";
   } catch {
     return "guide";
   }
@@ -1177,7 +1178,10 @@ export function EditorView({
     togglePagePreview: () => setPagePreview((shown) => !shown),
     view,
     setView,
-    openPanel: changePanel,
+    openPanel: (id) => {
+      if (id && ai.task) ai.open(null);
+      changePanel(id);
+    },
     styleTab,
     openStyleTab,
     lastUsed,
@@ -1303,7 +1307,7 @@ export function EditorView({
     rulerUnit,
     setRulerUnit,
     // 自定义放映方案随场景下发（旧场景没有这一项时按没有方案算）；按方案放映就是按它的页面下标放
-    slideshows: scene?.slideshows ?? [],
+    slideshows: scene?.slideshows?.filter((plan) => !plan.regions) ?? [],
     presentSlideshow: (pages) => setSlideshow({ pages }),
     // 页面装饰的两个对话框（设计 → 背景）：改动即时生效，整段算一步撤销
     openFrameTitle: () => setDecorationDialog("frame"),
@@ -1437,7 +1441,7 @@ export function EditorView({
           {stage}
           <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
           {metaDialogs}
-          {slideshow && <Slideshow pages={slideshow.pages} onClose={() => setSlideshow(null)} />}
+          {slideshow && <Slideshow {...slideshow} onClose={() => setSlideshow(null)} />}
           {session.error && <ErrorBanner message={session.error} onClose={session.clearError} />}
         </div>
       </EditorActionsContext.Provider>
@@ -1489,7 +1493,10 @@ export function EditorView({
           )}
           {!ai.task && panel && (
             <aside className={panel==="guide"?"flex w-right-panel shrink-0 flex-col border-l border-border bg-background":"flex w-style-panel shrink-0 flex-col border-l border-border bg-background"}>
-              {panel === "guide" ? (
+              {panel === "slides" && scene ? (
+                <SlidesPanel scene={scene} zoom={zoom} save={session.saveSlideshow}
+                  remove={session.removeSlideshow} play={setSlideshow} />
+              ) : panel === "guide" ? (
                 <GuidePanel />
               ) : (
                 <StylePanel tab={styleTab} onTabChange={setStyleTab} />
@@ -1616,7 +1623,7 @@ export function EditorView({
             onClose={() => setDecorationDialog(null)}
           />
         )}
-        {slideshow && <Slideshow pages={slideshow.pages} onClose={() => setSlideshow(null)} />}
+        {slideshow && <Slideshow {...slideshow} onClose={() => setSlideshow(null)} />}
         {exportImageOpen && (
           <ExportImageDialog
             pageCount={scene?.doc.page_count ?? 1}

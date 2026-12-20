@@ -36,12 +36,13 @@ pub fn handle_slideshow_save(
 ) -> AppResult<SceneDto> {
     let editor = state.editor.as_mut().ok_or_else(no_document)?;
     let mut next = editor.slideshows.clone();
-    slideshow::save(
+    slideshow::save_with_regions(
         &mut next,
         req.id.as_deref(),
         &req.name,
         &editor.doc,
         &req.pages,
+        req.regions,
     )?;
     state.db.save_slideshows(&editor.doc.id, &next)?;
     editor.slideshows = next;
@@ -114,6 +115,7 @@ mod tests {
 
     fn request(id: Option<&str>, name: &str, pages: &[u32]) -> SlideshowSaveRequest {
         SlideshowSaveRequest {
+            regions: None,
             id: id.map(str::to_string),
             name: name.to_string(),
             pages: pages.to_vec(),

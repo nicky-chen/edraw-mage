@@ -3,16 +3,17 @@ import { useTranslation } from "react-i18next";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
-/** 右侧面板的两种内容。 */
-export type PanelId = "style" | "guide";
+/** 右侧面板。 */
+export type PanelId = "style" | "guide" | "slides";
 
 const ITEMS: readonly { id: PanelId; icon: IconName }[] = [
   { id: "style", icon: "stylePanel" },
+  { id: "slides", icon: "viewFirst" },
   { id: "guide", icon: "guide" },
 ];
 
 /**
- * 右侧图标条：顶部的收起 / 展开按钮 + 样式 / 操作指南两个入口。
+ * 右侧图标条：顶部的收起 / 展开按钮 + 样式 / 幻灯片 / 操作指南三个入口。
  * 再次点击当前面板的入口（或顶部的收起按钮）即收起面板；收起状态下点顶部按钮展开 `resume`
  * （编辑器记住的上次的面板），不固定回到哪一个。
  */

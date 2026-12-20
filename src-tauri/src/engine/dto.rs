@@ -1979,14 +1979,29 @@ pub struct ClipboardImportRequest {
 
 // ---- 自定义放映方案 ----
 
+/// 手动截取的幻灯片。输入为从 (x,y) 开始的有向框，返回为正宽高的纸面区域（pt）。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/SlideRegion.ts")]
+pub struct SlideRegion {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub wide: bool,
+}
+
 /// 一套自定义放映方案（下发用）：名字 + 此刻要播放的页面下标，按播放顺序（同一页可以重复）。
 /// 方案里存的是页面 id，这里是按当前页面顺序换算过的：已经删掉的页面不在其中。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/SlideshowSummary.ts")]
 pub struct SlideshowSummary {
     pub id: String,
     pub name: String,
     pub pages: Vec<u32>,
+    /// 侧栏放映序列与页面一一对应，空项表示整页。旧版普通方案无此字段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub regions: Option<Vec<Option<SlideRegion>>>,
 }
 
 /// `slideshow_save` 入参：新建或更新一套方案。`id` 没给是新建（追加到列表末尾）；
@@ -2005,6 +2020,10 @@ pub struct SlideshowSaveRequest {
     pub pages: Vec<u32>,
     /// 保存后下发的场景按这个缩放画选中框（与其它编辑命令一致）。
     pub zoom: f64,
+    /// 侧栏放映序列与页面一一对应，空项表示整页。旧版普通方案无此字段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub regions: Option<Vec<Option<SlideRegion>>>,
 }
 
 /// `slideshow_remove` 入参：按 id 删掉一套方案。

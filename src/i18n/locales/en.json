@@ -488,7 +488,8 @@
     },
     "view": {
       "gridAndMargins": "Grid & Margins",
-      "slideshowPlans": "Slideshow plans"
+      "slideshowPlans": "Slideshow plans",
+      "showSlides": "Open slides pane"
     },
     "frameMenu": {
       "none": "No Border and Title",
@@ -784,7 +785,8 @@
     "offsetY": "Y offset",
     "shadowKind": "Shadow kind",
     "shadowDistance": "Distance",
-    "shadowAngle": "Angle"
+    "shadowAngle": "Angle",
+    "slides": "Slides"
   },
   "status": {
     "pages": "Pages",
@@ -1611,5 +1613,22 @@
     "video": "Vertical video cover",
     "wide": "PPT widescreen 16:9",
     "standard": "PPT standard 4:3"
+  },
+  "slides": {
+    "aspect": "Aspect ratio",
+    "manual": "Draw a slide",
+    "auto": "Auto-create slides",
+    "autoHint": "Append one slide for each page",
+    "manualHint": "Drag across the page to create a slide",
+    "empty": "Add a slide to create a presentation.",
+    "play": "Play slides",
+    "ppt": "Export PPT",
+    "pptHint": "Export a PowerPoint presentation with one image per slide",
+    "exporting": "Exporting slides…",
+    "moveUp": "Move slide up",
+    "moveDown": "Move slide down",
+    "remove": "Delete slide",
+    "preview": "Slide {{number}} · {{name}}",
+    "cancel": "Cancel selection"
   }
 }

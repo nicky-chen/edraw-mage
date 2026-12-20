@@ -488,7 +488,8 @@
     },
     "view": {
       "gridAndMargins": "網格和頁邊距",
-      "slideshowPlans": "放映方案"
+      "slideshowPlans": "放映方案",
+      "showSlides": "開啟投影片面板"
     },
     "frameMenu": {
       "none": "無邊框和標題",
@@ -784,7 +785,8 @@
     "offsetY": "Y 位移",
     "shadowKind": "陰影種類",
     "shadowDistance": "距離",
-    "shadowAngle": "角度"
+    "shadowAngle": "角度",
+    "slides": "投影片"
   },
   "status": {
     "pages": "頁面",
@@ -1611,5 +1613,22 @@
     "video": "直式影片封面",
     "wide": "PPT 寬螢幕 16:9",
     "standard": "PPT 標準 4:3"
+  },
+  "slides": {
+    "aspect": "縱橫比",
+    "manual": "手動建立投影片",
+    "auto": "自動建立投影片",
+    "autoHint": "按頁面順序加入整頁投影片",
+    "manualHint": "框選任意區域建立投影片",
+    "empty": "加入一張投影片以建立簡報。",
+    "play": "播放投影片",
+    "ppt": "匯出PPT",
+    "pptHint": "匯出為圖片型 PowerPoint 簡報",
+    "exporting": "正在匯出投影片…",
+    "moveUp": "上移投影片",
+    "moveDown": "下移投影片",
+    "remove": "刪除投影片",
+    "preview": "第 {{number}} 張 · {{name}}",
+    "cancel": "取消框選"
   }
 }

@@ -2,7 +2,7 @@
 //!
 //! 方案是文档级设置，不跟页面内容一起走（页面在 `pages` 表，每次修改后整份文档落库）：
 //! 方案改了才写，整组替换这份文档的方案——一个事务里先删后插，写一半失败整体回滚。
-//! `pages` 列是页面 id 数组的 JSON（按播放顺序，可重复），结构由引擎
+//! `pages` 列兼容旧的页面 id 数组，侧栏序列另带等长的可选区域列表，结构由引擎
 //! （`engine::slideshow::Slideshow`）的 serde 契约定义。
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -22,12 +22,27 @@ struct Row {
     pages: String,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+enum StoredPages {
+    Plain(Vec<String>),
+    Slides {
+        pages: Vec<String>,
+        regions: Vec<Option<crate::engine::dto::SlideRegion>>,
+    },
+}
+
 impl Row {
     fn into_plan(self) -> AppResult<Slideshow> {
+        let (pages, regions) = match serde_json::from_str(&self.pages)? {
+            StoredPages::Plain(ids) => (ids, None),
+            StoredPages::Slides { pages, regions } => (pages, Some(regions)),
+        };
         Ok(Slideshow {
             id: self.id,
             name: self.name,
-            pages: serde_json::from_str(&self.pages)?,
+            pages,
+            regions,
         })
     }
 }
@@ -65,7 +80,13 @@ pub(super) fn insert_plans(
                 document_id,
                 position as i64,
                 plan.name,
-                serde_json::to_string(&plan.pages)?,
+                match &plan.regions {
+                    None => serde_json::to_string(&plan.pages)?,
+                    Some(regions) => serde_json::to_string(&StoredPages::Slides {
+                        pages: plan.pages.clone(),
+                        regions: regions.clone()
+                    })?,
+                },
             ])?;
         }
     }
@@ -114,6 +135,7 @@ mod tests {
 
     fn plan(id: &str, name: &str, pages: &[&str]) -> Slideshow {
         Slideshow {
+            regions: None,
             id: id.to_string(),
             name: name.to_string(),
             pages: pages.iter().map(|page| page.to_string()).collect(),

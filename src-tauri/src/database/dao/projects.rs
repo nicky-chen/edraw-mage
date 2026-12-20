@@ -210,6 +210,16 @@ fn restore_linked_project_recovers_background_and_slide_sequence() {
         doc,
         assets: [(image.clone(), data.clone())].into(),
         shows: vec![Slideshow {
+            regions: Some(vec![
+                None,
+                Some(crate::engine::dto::SlideRegion {
+                    x: 10.,
+                    y: 5.,
+                    width: 150.,
+                    height: 100.,
+                    wide: false,
+                }),
+            ]),
             id: new_id(),
             name: "sequence".into(),
             pages: vec![page.clone(), page],
@@ -241,6 +251,7 @@ fn restore_linked_project_recovers_background_and_slide_sequence() {
     let shows = db.load_slideshows(&copy.id).unwrap();
     assert_ne!(shows[0].id, project.shows[0].id);
     assert_eq!(shows[0].pages, vec![copy.pages[0].id.clone(); 2]);
+    assert_eq!(shows[0].regions, project.shows[0].regions);
     assert_eq!(db.load_document(&id).unwrap().unwrap(), project.doc);
     assert!(db.recover_document("missing", "copy").is_err());
     assert_eq!(db.list_documents().unwrap().len(), 2);

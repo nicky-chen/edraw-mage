@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::dto::SlideshowSummary;
+use super::dto::{SlideRegion, SlideshowSummary};
 use super::model::{new_id, Document};
 use crate::error::{AppError, AppResult};
 
@@ -20,12 +20,89 @@ use crate::error::{AppError, AppResult};
 pub const NAME_MAX_CHARS: usize = 60;
 
 /// 一套自定义放映方案（引擎与库里的形态）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Slideshow {
     pub id: String,
     pub name: String,
     /// 要播放的页面 id，按播放顺序；同一页可以出现多次。
     pub pages: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regions: Option<Vec<Option<SlideRegion>>>,
+}
+
+/// 按拖拽方向把区域约束在纸内，以按下点为锚点保持比例。
+fn region_on_page(r: SlideRegion, page: &super::model::Page) -> Option<SlideRegion> {
+    if ![r.x, r.y, r.width, r.height].iter().all(|n| n.is_finite()) {
+        return None;
+    }
+    let ratio = if r.wide { 16. / 9. } else { 3. / 2. };
+    let x = r.x.clamp(0., page.size.width);
+    let y = r.y.clamp(0., page.size.height);
+    let dx = (x + r.width).clamp(0., page.size.width) - x;
+    let dy = (y + r.height).clamp(0., page.size.height) - y;
+    let width = dx.abs().min(dy.abs() * ratio);
+    let height = width / ratio;
+    if height < 2.0 {
+        return None;
+    }
+    Some(SlideRegion {
+        x: if dx < 0. { x - width } else { x },
+        y: if dy < 0. { y - height } else { y },
+        width,
+        height,
+        wide: r.wide,
+    })
+}
+
+pub fn save_with_regions(
+    plans: &mut Vec<Slideshow>,
+    id: Option<&str>,
+    name: &str,
+    doc: &Document,
+    pages: &[u32],
+    regions: Option<Vec<Option<SlideRegion>>>,
+) -> AppResult<String> {
+    if let Some(entries) = regions.as_ref() {
+        if entries.len() != pages.len() {
+            return Err(AppError::InvalidInput("区域数与播放页数不一致".into()));
+        }
+        if plans
+            .iter()
+            .any(|p| p.regions.is_some() && Some(p.id.as_str()) != id)
+        {
+            return Err(AppError::InvalidInput("侧栏已有放映序列".into()));
+        }
+    }
+    if let Some(key) = id {
+        let plan = &plans[position_of(plans, key)?];
+        if plan.regions.is_some() != regions.is_some() {
+            return Err(AppError::InvalidInput("放映方案类型不匹配".into()));
+        }
+    }
+    let normalized = regions
+        .map(|entries| {
+            entries
+                .into_iter()
+                .zip(pages)
+                .map(|(entry, &index)| {
+                    entry
+                        .map(|region| {
+                            doc.pages
+                                .get(index as usize)
+                                .and_then(|page| region_on_page(region, page))
+                                .ok_or_else(|| {
+                                    AppError::InvalidInput("请选择纸面内的有效区域".into())
+                                })
+                        })
+                        .transpose()
+                })
+                .collect::<AppResult<Vec<_>>>()
+        })
+        .transpose()?;
+    let saved = save(plans, id, name, doc, pages)?;
+    let at = position_of(plans, &saved)?;
+    plans[at].regions = normalized;
+    Ok(saved)
 }
 
 /// 校验并整理方案名字：去掉首尾空白。全是空白、或超过 [`NAME_MAX_CHARS`] 个字符报 `invalid_input`。
@@ -103,6 +180,7 @@ pub fn save(
         let id = new_id();
         plans.push(Slideshow {
             id: id.clone(),
+            regions: None,
             name,
             pages,
         });
@@ -129,6 +207,22 @@ pub fn summaries(doc: &Document, plans: &[Slideshow]) -> Vec<SlideshowSummary> {
             id: plan.id.clone(),
             name: plan.name.clone(),
             pages: page_indices(doc, plan),
+            regions: plan.regions.as_ref().map(|regions| {
+                plan.pages
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, id)| {
+                        let page = doc.pages.iter().find(|p| &p.id == id)?;
+                        Some(
+                            regions
+                                .get(i)
+                                .copied()
+                                .flatten()
+                                .and_then(|r| region_on_page(r, page)),
+                        )
+                    })
+                    .collect()
+            }),
         })
         .collect()
 }
@@ -313,9 +407,62 @@ mod tests {
     }
 
     #[test]
+    fn regions_follow_occurrences_after_page_move_removal_and_reverse_drag() {
+        let mut doc = doc();
+        let mut plans = vec![];
+        let input = SlideRegion {
+            x: 200.,
+            y: 150.,
+            width: -160.,
+            height: -120.,
+            wide: true,
+        };
+        let id = save_with_regions(
+            &mut plans,
+            None,
+            "A",
+            &doc,
+            &[0, 1, 0],
+            Some(vec![Some(input), None, None]),
+        )
+        .unwrap();
+        let first = SlideRegion {
+            x: 40.,
+            y: 60.,
+            width: 160.,
+            height: 90.,
+            wide: true,
+        };
+        assert_eq!(plans[0].regions, Some(vec![Some(first), None, None]));
+        let original = plans.clone();
+        for bad in [
+            vec![],
+            vec![Some(SlideRegion { width: 0., ..input })],
+            vec![Some(SlideRegion {
+                y: f64::NAN,
+                ..input
+            })],
+        ] {
+            assert!(save_with_regions(&mut plans, Some(&id), "B", &doc, &[0], Some(bad)).is_err());
+            assert_eq!(plans, original);
+        }
+        assert!(save_with_regions(&mut plans, None, "B", &doc, &[0], Some(vec![None])).is_err());
+        let removed = doc.pages.remove(1);
+        doc.pages.reverse();
+        let visible = summaries(&doc, &plans);
+        assert_eq!(visible[0].pages, [1, 1]);
+        assert_eq!(visible[0].regions, Some(vec![Some(first), None]));
+        doc.pages.push(removed);
+        let restored = summaries(&doc, &plans);
+        assert_eq!(restored[0].pages, [1, 2, 1]);
+        assert_eq!(restored[0].regions, original[0].regions);
+    }
+
+    #[test]
     fn a_plan_round_trips_through_json() {
         // 库里页面 id 数组按 JSON 存：序列化形态就是落盘形态
         let plan = Slideshow {
+            regions: None,
             id: "s1".to_string(),
             name: "汇报".to_string(),
             pages: vec!["p1".to_string(), "p3".to_string()],

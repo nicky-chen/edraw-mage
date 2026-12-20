@@ -1,3 +1,4 @@
+import type { SlideRegion } from "@/lib/types/bindings/SlideRegion";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "@/components/icons/Icon";
@@ -10,7 +11,7 @@ import { PageBackground } from "./PageBackground";
 import { PageDecorations } from "./Decorations";
 
 /** 引擎按页只读取图，当前页沿用实时场景，不在每一帧手势里重取整本文档。 */
-function usePagePreviews(scene: SceneDto) {
+export function usePagePreviews(scene: SceneDto) {
   const [pages, setPages] = useState<Map<string, PagePreview> | null>(null);
   const [failed, setFailed] = useState(false);
   const manifest =
@@ -44,17 +45,18 @@ function usePagePreviews(scene: SceneDto) {
 }
 
 /** 每个预览独占 SVG 定义的标识，避免与画布或演示窗口的渐变和阴影冲突。 */
-function PreviewPaper({ page }: { page: PagePreview }) {
+export function PreviewPaper({ page, region }: { page: PagePreview; region?: SlideRegion | null }) {
+  const box = region ?? { x: 0, y: 0, width: page.width, height: page.height };
   const prefix = useId();
   const items = page.items.map((item) => ({ ...item, id: prefix + item.id }));
   return (
     <svg
       aria-hidden="true"
-      viewBox={`0 0 ${page.width} ${page.height}`}
+      viewBox={[box.x, box.y, box.width, box.height].join(" ")}
       className="pointer-events-none max-h-full max-w-full bg-canvas-paper"
       style={{
         backgroundColor: page.background ?? undefined,
-        aspectRatio: page.width / page.height,
+        aspectRatio: box.width / box.height,
       }}
     >
       <defs>

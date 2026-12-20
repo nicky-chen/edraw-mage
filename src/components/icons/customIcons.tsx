@@ -325,7 +325,7 @@ export const customIcons = {
   ),
 
   // ---- 视图 ----
-  viewFirst: () => <path d="M1 3h22M3 3v14h18V3M12 17v5m-4 0h8M10 7l5 3-5 3z" />,
+  viewFirst: () => <path stroke="currentColor" d="M1 3h22M3 3v14h18V3M12 17v5m-4 0h8M10 7l5 3-5 3z" />,
   viewCurrent: () => <><circle cx="12" cy="12" r="10" /><path d="M10 8l6 4-6 4z" /></>,
   viewCustom: () => <path d="M1 3h22M3 3v14h10M21 3v6M12 17v5m-4 0h8M10 7l5 3-5 3zM15 16l6-6 2 2-6 6-3 1z" />,
   viewNormal: () => <path d="M4 2h11l5 5v15H4zM15 2v5h5M8 18v-6m4 6v-4m4 4V9" />,

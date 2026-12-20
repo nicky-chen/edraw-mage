@@ -1,3 +1,4 @@
+import type { SlideRegion } from "@/lib/types/bindings/SlideRegion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -30,6 +31,7 @@ const DEFAULT_INTERVAL = 3;
 /** 一次演示：`pages` 是要播放的页面下标（按给出的顺序）。 */
 export interface SlideshowState {
   pages: number[];
+  regions?: (SlideRegion | null)[];
 }
 
 /**
@@ -67,7 +69,7 @@ async function enterFullscreen(root: HTMLElement | null): Promise<(() => void) |
  * 「按 Esc 退出」。可以开自动播放（到最后一页停下）。最后一页再往后翻出现「结束」提示，
  * 再按一次退出。
  */
-export function Slideshow({ pages, onClose }: { pages: number[]; onClose: () => void }) {
+export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClose: () => void }) {
   const { t } = useTranslation();
   const [previews, setPreviews] = useState<PagePreview[] | null>(null);
   const [step, setStep] = useState(0);
@@ -149,7 +151,12 @@ export function Slideshow({ pages, onClose }: { pages: number[]; onClose: () => 
     };
   }, []);
 
-  const deck = previews ? pages.flatMap((index) => previews[index] ?? []) : [];
+  const deck = previews
+    ? pages.flatMap((index, i) => {
+        const page = previews[index];
+        return page ? [{ page, region: regions?.[i] }] : [];
+      })
+    : [];
   const last = deck.length - 1;
 
   /** 往后翻：最后一页再往后是「结束」，「结束」再按一次就退出。 */
@@ -234,13 +241,39 @@ export function Slideshow({ pages, onClose }: { pages: number[]; onClose: () => 
     return () => window.clearTimeout(timer);
   }, [autoplay, interval, step, last, ended]);
 
-  const current = ended ? undefined : deck[Math.min(step, Math.max(0, deck.length - 1))];
+  const slide = ended ? undefined : deck[Math.min(step, Math.max(0, deck.length - 1))];
+  const current = slide?.page;
+  const box = slide?.region ?? {
+    x: 0,
+    y: 0,
+    width: current?.width ?? 1,
+    height: current?.height ?? 1,
+  };
+  const viewBox = [box.x, box.y, box.width, box.height].join(" ");
+  const previous = useRef<{ id: string; box: string } | null>(null);
+  const transition = useRef<SVGAnimateElement>(null);
+  useLayoutEffect(() => {
+    const old = previous.current;
+    const animation = transition.current;
+    previous.current = current ? { id: current.id, box: viewBox } : null;
+    if (
+      !animation ||
+      !current ||
+      old?.id !== current.id ||
+      old.box === viewBox ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    animation.setAttribute("from", old.box);
+    animation.setAttribute("to", viewBox);
+    animation.beginElement?.();
+  }, [current, viewBox]);
   const zoom = current
     ? Math.max(
         0.01,
         Math.min(
-          (size.width - 2 * SLIDE_PADDING) / current.width,
-          (size.height - 2 * SLIDE_PADDING) / current.height,
+          (size.width - 2 * SLIDE_PADDING) / box.width,
+          (size.height - 2 * SLIDE_PADDING) / box.height,
         ),
       )
     : 1;
@@ -273,12 +306,19 @@ export function Slideshow({ pages, onClose }: { pages: number[]; onClose: () => 
         {current && (
           <svg
             data-canvas="slide"
-            width={current.width * zoom}
-            height={current.height * zoom}
-            viewBox={`0 0 ${current.width} ${current.height}`}
+            width={box.width * zoom}
+            height={box.height * zoom}
+            viewBox={viewBox}
             className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-canvas-paper shadow-md"
             style={{ backgroundColor: current.background ?? undefined }}
           >
+            <animate
+              key={step}
+              ref={transition}
+              attributeName="viewBox"
+              begin="indefinite"
+              dur="0.32s"
+            />
             <defs>
               {current.items.map((item) => (
                 <ItemDefs key={item.id} item={item} />

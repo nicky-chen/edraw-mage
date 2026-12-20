@@ -277,6 +277,7 @@ const REVOKE_DELAY_MS = 10_000;
 
 const MIME_TYPES: Record<string, string> = {
   png: "image/png",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   pdf: "application/pdf",
   svg: "image/svg+xml;charset=utf-8",
 };
