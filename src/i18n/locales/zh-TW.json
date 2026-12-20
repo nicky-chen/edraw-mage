@@ -1427,13 +1427,32 @@
     "filter": {
       "png": "PNG 圖片",
       "pdf": "PDF 檔案",
-      "svg": "SVG"
+      "svg": "SVG",
+      "html": "離線網頁",
+      "docx": "Word 文件",
+      "xlsx": "Excel 活頁簿",
+      "pptx": "PowerPoint 簡報"
     },
     "error": {
       "rasterize": "圖片產生失敗",
       "encode": "圖片編碼失敗",
-      "write": "檔案沒有儲存成功"
-    }
+      "write": "檔案沒有儲存成功",
+      "packageLimit": "檔案過大，請減少頁數或圖片後重試。"
+    },
+    "docx": "Word",
+    "xlsx": "Excel",
+    "pptx": "PPT",
+    "html": "HTML",
+    "detail": {
+      "docx": "每個繪圖頁作為一張圖片，分頁放入 Word。",
+      "xlsx": "每頁產生一個工作表，包含整頁圖片和可編輯的圖形編號、文字。",
+      "pptx": "每頁產生一張 16∶9 投影片，整頁繪圖作為一張圖片。",
+      "html": "所有頁面、圖片和頁面導覽儲存為一個檔案，可離線瀏覽和列印。"
+    },
+    "packTitle": "匯出為 {{format}}",
+    "packProgress": "正在處理第 {{index}} 頁，共 {{count}} 頁",
+    "columnNumber": "圖形編號",
+    "columnText": "文字"
   },
   "mermaid": {
     "title": "Mermaid 繪圖",

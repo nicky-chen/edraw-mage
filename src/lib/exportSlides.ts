@@ -24,6 +24,8 @@ export async function exportSlides(
   wide: boolean,
   title: string,
   labels: ExportLabels,
+  signal?: AbortSignal,
+  progress?: (index: number) => void,
 ) {
   const { default: PptxGenJS } = await import("pptxgenjs");
   const ppt = new PptxGenJS();
@@ -33,6 +35,8 @@ export async function exportSlides(
   ppt.layout = "slides";
   ppt.title = title;
   for (const [i, page] of plan.pages.entries()) {
+    signal?.throwIfAborted();
+    progress?.(i + 1);
     const svg = await inlineAssetImages(
       new TextDecoder().decode(await exportSvg({ page, transparent: false })),
     );
@@ -52,8 +56,10 @@ export async function exportSlides(
     const bytes = await rasterizePage(new XMLSerializer().serializeToString(sheet), 1);
     ppt.addSlide().addImage({ data: await imageData(bytes), x: 0, y: 0, w: width, h: height });
   }
+  signal?.throwIfAborted();
   const buffer = await ppt.write({ outputType: "arraybuffer", compression: true });
   if (!(buffer instanceof ArrayBuffer)) throw new Error(labels.filterName("pptx"));
+  signal?.throwIfAborted();
   return createFileSink(labels).open({
     stem: fileStem(title, labels.untitled),
     extension: "pptx",

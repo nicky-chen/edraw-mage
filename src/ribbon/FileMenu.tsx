@@ -1,3 +1,5 @@
+import { MORE_FORMATS } from "@/lib/export";
+import { FormatIcon } from "./ExportMenu";
 import {
   FolderOpen,
   SquarePlus,
@@ -113,11 +115,14 @@ export function FileMenu({
       />
       <RibbonMenuRow icon={<PdfIcon />} label={m("exportPdf")} onPick={() => openExport("pdf")} />
       <RibbonBranch {...branch("exportMore")} icon={<FileOutput size={16} />}>
-        <RibbonMenuRow
-          icon={<FileOutput size={16} />}
-          label={t("export.svg")}
-          onPick={() => openExport("svg")}
-        />
+        {MORE_FORMATS.map((format) => (
+          <RibbonMenuRow
+            key={format}
+            icon={<FormatIcon format={format} />}
+            label={t(`export.${format}`)}
+            onPick={() => openExport(format)}
+          />
+        ))}
       </RibbonBranch>
       <RibbonMenuRow icon={<PrintIcon />} label={m("print")} onPick={print} />
       <RibbonMenuSeparator />

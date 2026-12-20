@@ -12,8 +12,10 @@ import { isTauri } from "@tauri-apps/api/core";
 
 import { assetGet, exportPdf, exportSvg, fileSave } from "@/lib/ipc";
 
-/** 导出的三种格式。 */
-export type ExportKind = "image" | "pdf" | "svg";
+/** 文件菜单和快捷导出共用顺序。 */
+export const MORE_FORMATS = ["docx", "xlsx", "pptx", "svg", "html"] as const;
+export type BookKind = Exclude<(typeof MORE_FORMATS)[number], "svg">;
+export type ExportKind = "image" | "pdf" | "svg" | BookKind;
 
 /** 导出图片的选项。 */
 export interface ImageExportOptions {
@@ -36,7 +38,7 @@ export const DEFAULT_IMAGE_OPTIONS: Readonly<ImageExportOptions> = {
 export const IMAGE_SCALES = [1, 2, 3] as const;
 
 /** 界面这边会出的失败；`code` 对应语言包 `export.error.<code>`。后端的错误照旧是 `IpcError`。 */
-export type ExportErrorCode = "rasterize" | "encode" | "write";
+export type ExportErrorCode = "rasterize" | "encode" | "write" | "packageLimit";
 
 export class ExportError extends Error {
   readonly code: ExportErrorCode;
@@ -276,6 +278,9 @@ const DOWNLOAD_GAP_MS = 300;
 const REVOKE_DELAY_MS = 10_000;
 
 const MIME_TYPES: Record<string, string> = {
+  html: "text/html;charset=utf-8",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   png: "image/png",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   pdf: "application/pdf",

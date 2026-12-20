@@ -1427,13 +1427,32 @@
     "filter": {
       "png": "PNG image",
       "pdf": "PDF document",
-      "svg": "SVG"
+      "svg": "SVG",
+      "html": "Offline web page",
+      "docx": "Word document",
+      "xlsx": "Excel workbook",
+      "pptx": "PowerPoint presentation"
     },
     "error": {
       "rasterize": "Failed to render the image",
       "encode": "Failed to encode the image",
-      "write": "The file was not saved"
-    }
+      "write": "The file was not saved",
+      "packageLimit": "File too large. Reduce the number of pages or images and try again."
+    },
+    "docx": "Word",
+    "xlsx": "Excel",
+    "pptx": "PPT",
+    "html": "HTML",
+    "detail": {
+      "docx": "Each drawing page becomes a picture on its own Word page.",
+      "xlsx": "Each sheet contains a page image and editable shape numbers and text.",
+      "pptx": "Each drawing page becomes a picture on a separate 16∶9 slide.",
+      "html": "Save all pages, images and navigation in a single file for offline viewing and printing."
+    },
+    "packTitle": "Export to {{format}}",
+    "packProgress": "Processing page {{index}} of {{count}}",
+    "columnNumber": "Shape number",
+    "columnText": "Text"
   },
   "mermaid": {
     "title": "Mermaid diagram",

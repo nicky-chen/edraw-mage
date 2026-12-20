@@ -196,13 +196,14 @@ describe("功能区顶部 · 「文件」弹层", () => {
     fireEvent.click(within(third).getByRole("menuitem", { name: "打印" }));
     expect(view.actions.print).toHaveBeenCalledTimes(1);
 
-    // 「导出为更多格式」展开子菜单，里面现阶段只有 SVG
+    // 「导出为更多格式」展开子菜单，与右上导出菜单使用同一格式顺序
     fireEvent.click(screen.getByRole("button", { name: "文件" }));
     const fourth = await screen.findByRole("menu", { name: "文件" });
     const more = within(fourth).getByRole("menuitem", { name: "导出为更多格式" });
     expect(more).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.click(more);
     const formats = await within(fourth).findByRole("group", { name: "导出为更多格式" });
+    expect(within(formats).getAllByRole("menuitem").map(row=>row.textContent)).toEqual(["Word","Excel","PPT","SVG","HTML"]);
     fireEvent.click(within(formats).getByRole("menuitem", { name: "SVG" }));
     expect(view.actions.openExport).toHaveBeenCalledWith("svg");
     expect(within(menu).getByRole("menuitem", { name: "打开" })).toBeEnabled();
@@ -270,7 +271,7 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
     const items = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.textContent);
-    expect(items).toEqual(["导出为图片", "导出为PDF", "SVG", "打印"]);
+    expect(items).toEqual(["导出为图片", "导出为PDF", "Word","Excel","PPT","SVG","HTML", "打印"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "导出为图片" }));
     expect(view.actions.openExport).toHaveBeenCalledWith("image");
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());

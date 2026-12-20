@@ -1,0 +1,129 @@
+import JSZip from "jszip";
+import type { PagePreview } from "./types/bindings/PagePreview";
+
+const pkg = "http://schemas.openxmlformats.org/package/2006";
+const office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const drawing = "http://schemas.openxmlformats.org/drawingml/2006";
+const spreadsheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const mime = "application/vnd.openxmlformats-officedocument.";
+const xml = (s: string) =>
+  s
+    .replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const rels = (kind: string, targets: string[]) =>
+  `<Relationships xmlns="${pkg}/relationships">${targets.map((target, i) => `<Relationship Id="rId${i + 1}" Type="${office}/${kind}" Target="${target}"/>`).join("")}</Relationships>`;
+const override = (part: string, type: string) =>
+  `<Override PartName="/${part}" ContentType="${mime}${type}+xml"/>`;
+
+function sheetName(name: string, used: Set<string>) {
+  const base =
+    name
+      .replace(/[\\/?*[\]:\p{Cc}]/gu, " ")
+      .trim()
+      .replace(/^'+|'+$/g, "") || "Sheet";
+  for (let i = 1; ; i++) {
+    const suffix = i === 1 ? "" : " (" + i + ")";
+    const trial = base.slice(0, 31 - suffix.length).replace(/[\ud800-\udbff']+$/u, "") + suffix;
+    if (!used.has(trial.toLowerCase())) {
+      used.add(trial.toLowerCase());
+      return xml(trial);
+    }
+  }
+}
+
+// 只负责 OOXML 封装。整页图像来自同一个 SVG 渲染器，Excel 的表格来自只读渲染列表。
+export function officePackage(kind: "docx" | "xlsx", headers: string[]) {
+  const word = kind === "docx";
+  const zip = new JSZip();
+  const root = word ? "word/document.xml" : "xl/workbook.xml";
+  const used = new Set(["history"]);
+  const sections: string[] = [];
+  const targets: string[] = [];
+  const types = [
+    override(root, word ? "wordprocessingml.document.main" : "spreadsheetml.sheet.main"),
+  ];
+  const add = (
+    name: string,
+    png: Uint8Array,
+    width: number,
+    height: number,
+    page?: PagePreview,
+  ) => {
+    const n = sections.length + 1;
+    const id = "rId" + n;
+    const file = "media/page" + n + ".png";
+    zip.file((word ? "word/" : "xl/") + file, png);
+    // OOXML 的图像尺寸用 EMU。固定纸型内等比缩放，预留 Word 段落行尾空间。
+    const scale = Math.min((word ? 720 : 960) / width, (word ? 476 : 720) / height);
+    const extent = `cx="${Math.max(1, Math.round(width * scale * 12700))}" cy="${Math.max(1, Math.round(height * scale * 12700))}"`;
+    const art = `<a:xfrm><a:off x="0" y="0"/><a:ext ${extent}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`;
+    const label = xml(name);
+    if (word) {
+      targets.push(file);
+      sections.push(`<w:p><w:pPr>${n > 1 ? "<w:pageBreakBefore/>" : ""}<w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr>
+        <w:r><w:drawing><wp:inline><wp:extent ${extent}/><wp:docPr id="${n}" name="Page ${n}" descr="${label}"/>
+        <a:graphic><a:graphicData uri="${drawing}/picture"><pic:pic>
+        <pic:nvPicPr><pic:cNvPr id="${n}" name="${label}"/><pic:cNvPicPr/></pic:nvPicPr>
+        <pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+        <pic:spPr>${art}</pic:spPr></pic:pic></a:graphicData></a:graphic>
+        </wp:inline></w:drawing></w:r></w:p>`);
+      return;
+    }
+    const sheet = "worksheets/sheet" + n + ".xml";
+    const image = "drawings/drawing" + n + ".xml";
+    targets.push(sheet);
+    types.push(
+      override("xl/" + sheet, "spreadsheetml.worksheet"),
+      override("xl/" + image, "drawing"),
+    );
+    sections.push(`<sheet name="${sheetName(name, used)}" sheetId="${n}" r:id="${id}"/>`);
+    // 始终按字符串写入用户文本，开头的等号不会变成公式。
+    const values = [
+      headers,
+      ...(page?.items ?? []).map((item) => [String(item.shape_number ?? ""), item.raw_text ?? ""]),
+    ];
+    const rows = values
+      .map(
+        (row, i) =>
+          `<row r="${i + 1}">${row.map((value, j) => `<c r="${j ? "B" : "A"}${i + 1}" t="inlineStr"><is><t xml:space="preserve">${xml(value.slice(0, 32767))}</t></is></c>`).join("")}</row>`,
+      )
+      .join("");
+    zip.file(
+      "xl/" + sheet,
+      `<worksheet xmlns="${spreadsheet}" xmlns:r="${office}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="1" width="18" customWidth="1"/><col min="2" max="2" width="42" customWidth="1"/></cols><sheetData>${rows}</sheetData><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>`,
+    );
+    zip.file("xl/worksheets/_rels/sheet" + n + ".xml.rels", rels("drawing", ["../" + image]));
+    zip.file("xl/drawings/_rels/drawing" + n + ".xml.rels", rels("image", ["../" + file]));
+    zip.file(
+      "xl/" + image,
+      `<xdr:wsDr xmlns:xdr="${drawing}/spreadsheetDrawing" xmlns:a="${drawing}/main" xmlns:r="${office}">
+      <xdr:oneCellAnchor><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext ${extent}/>
+      <xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="Page ${n}" descr="${label}"/><xdr:cNvPicPr/></xdr:nvPicPr>
+      <xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>
+      <xdr:spPr>${art}</xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`,
+    );
+  };
+  const finish = async () => {
+    zip.file("_rels/.rels", rels("officeDocument", [root]));
+    zip.file(
+      "[Content_Types].xml",
+      `<Types xmlns="${pkg}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>${types.join("")}</Types>`,
+    );
+    zip.file(
+      word ? "word/_rels/document.xml.rels" : "xl/_rels/workbook.xml.rels",
+      rels(word ? "image" : "worksheet", targets),
+    );
+    zip.file(
+      root,
+      word
+        ? `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="${drawing}/wordprocessingDrawing" xmlns:a="${drawing}/main" xmlns:pic="${drawing}/picture" xmlns:r="${office}">
+      <w:body>${sections.join("")}<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>`
+        : `<workbook xmlns="${spreadsheet}" xmlns:r="${office}"><sheets>${sections.join("")}</sheets></workbook>`,
+    );
+    return new Uint8Array(await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" }));
+  };
+  return { add, finish };
+}

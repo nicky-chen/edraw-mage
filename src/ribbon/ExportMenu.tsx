@@ -1,4 +1,16 @@
-import { useId, useState, type ReactNode } from "react";
+import { MORE_FORMATS, type BookKind, type ExportContext } from "@/lib/export";
+import { exportBook } from "@/lib/exportBook";
+import type { PageSummary } from "@/lib/types/bindings/PageSummary";
+import {
+  FileImage,
+  FileText,
+  FileSpreadsheet,
+  Presentation,
+  FileOutput,
+  Globe,
+} from "lucide-react";
+import { PdfIcon, PrintIcon } from "./fileMenuIcons";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -14,6 +26,19 @@ import { useEditorActions } from "@/lib/editorActions";
 import { cn } from "@/lib/utils";
 
 import { RibbonMenu, type RibbonMenuTriggerProps } from "./RibbonMenu";
+
+const exportGlyphs = {
+  docx: FileText,
+  xlsx: FileSpreadsheet,
+  pptx: Presentation,
+  html: Globe,
+  svg: FileOutput,
+};
+
+export function FormatIcon({ format }: { format: (typeof MORE_FORMATS)[number] }) {
+  const Glyph = exportGlyphs[format];
+  return <Glyph size={16} strokeWidth={1.5} aria-hidden />;
+}
 
 /** 右上「导出」下拉的触发器：与快捷访问栏的文字按钮同一外观，带一个下拉箭头。 */
 function ExportTrigger({ label, open, toggle }: RibbonMenuTriggerProps) {
@@ -37,7 +62,7 @@ function ExportTrigger({ label, open, toggle }: RibbonMenuTriggerProps) {
 }
 
 /**
- * 右上角的「导出」下拉：导出为图片（先出选项浮层）/ 导出为PDF / SVG / 打印。
+ * 右上角的「导出」下拉：图片、PDF、多页文档和打印。
  * 与「文件」弹层里同一组入口是同一套动作，走的都是 `EditorActions`。
  */
 export function ExportMenuButton() {
@@ -47,11 +72,26 @@ export function ExportMenuButton() {
     <RibbonMenu
       label={t("qat.export")}
       trigger={ExportTrigger}
+      popupClassName="min-w-file-popup"
       items={[
-        { label: t("qat.fileMenu.exportImage"), onPick: () => openExport("image") },
-        { label: t("qat.fileMenu.exportPdf"), onPick: () => openExport("pdf") },
-        { label: t("export.svg"), onPick: () => openExport("svg") },
-        { label: t("qat.fileMenu.print"), onPick: print },
+        {
+          label: t("qat.fileMenu.exportImage"),
+          iconNode: <FileImage size={16} strokeWidth={1.5} />,
+          onPick: () => openExport("image"),
+        },
+        {
+          label: t("qat.fileMenu.exportPdf"),
+          iconNode: <PdfIcon />,
+          onPick: () => openExport("pdf"),
+        },
+        { separator: true },
+        ...MORE_FORMATS.map((format) => ({
+          label: t(`export.${format}`),
+          iconNode: <FormatIcon format={format} />,
+          onPick: () => openExport(format),
+        })),
+        { separator: true },
+        { label: t("qat.fileMenu.print"), iconNode: <PrintIcon />, onPick: print },
       ]}
     />
   );
@@ -247,6 +287,82 @@ export function ExportImageDialog({
           </Button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+export function BookDialog({
+  kind,
+  context,
+  pages,
+  onClose,
+}: {
+  kind: BookKind;
+  context: ExportContext;
+  pages: PageSummary[];
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [index, setIndex] = useState(0);
+  const [error, setError] = useState("");
+  const task = useRef<AbortController | null>(null);
+  useEffect(() => () => task.current?.abort(), []);
+  const close = () => {
+    task.current?.abort();
+    onClose();
+  };
+  const save = async () => {
+    if (task.current) return;
+    const control = new AbortController();
+    task.current = control;
+    setIndex(1);
+    setError("");
+    try {
+      const saved = await exportBook(
+        kind,
+        context,
+        pages,
+        [t("export.columnNumber"), t("export.columnText")],
+        control.signal,
+        setIndex,
+      );
+      if (saved && !control.signal.aborted) close();
+    } catch (e) {
+      if (!control.signal.aborted) setError(exportErrorMessage(e, (k) => t(k)));
+    } finally {
+      task.current = null;
+      if (!control.signal.aborted) setIndex(0);
+    }
+  };
+  return (
+    <Modal
+      centeredTitle
+      title={t("export.packTitle", { format: t(`export.${kind}`) })}
+      className="w-96 max-w-full"
+      onClose={close}
+    >
+      <div className="flex flex-col gap-4 px-6 pb-5 pt-2 text-menu">
+        <p>{t(`export.detail.${kind}`)}</p>
+        {index > 0 && (
+          <div role="status">
+            {t("export.packProgress", { index, count: pages.length })}
+            <progress className="block w-full accent-primary" value={index} max={pages.length} />
+          </div>
+        )}
+        {error && (
+          <div role="alert" className="text-destructive">
+            {error}
+          </div>
+        )}
+        <div className="flex justify-end gap-3">
+          <Button variant="secondary" size="sm" onClick={close}>
+            {t("common.cancel")}
+          </Button>
+          <Button size="sm" disabled={index > 0} onClick={() => void save()}>
+            {t("export.confirm")}
+          </Button>
+        </div>
+      </div>
     </Modal>
   );
 }

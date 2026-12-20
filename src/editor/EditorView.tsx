@@ -12,7 +12,7 @@ import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "r
 import { useTranslation } from "react-i18next";
 
 import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDialog";
-import { ExportImageDialog } from "@/ribbon/ExportMenu";
+import { BookDialog, ExportImageDialog } from "@/ribbon/ExportMenu";
 import { Ribbon } from "@/ribbon/Ribbon";
 import { docStats, mermaidInsert, mermaidParse, textFind, textReplace } from "@/lib/ipc";
 import {
@@ -20,6 +20,7 @@ import {
   exportImages,
   exportPdfFile,
   exportSvgFile,
+  type BookKind,
   type ExportContext,
   type ImageExportOptions,
 } from "@/lib/export";
@@ -449,6 +450,7 @@ export function EditorView({
   /** 图层对话框为哪份文档开着（null 是关着）：它跟的是这份文档，换了文档自己就收起来。 */
   const [layersDoc, setLayersDoc] = useState<string | null>(null);
   /** 「导出为图片」的选项浮层是否打开。 */
+  const [book,setBook]=useState<BookKind|null>(null);
   const [exportImageOpen, setExportImageOpen] = useState(false);
   /** 打印视图是否挂着（`PrintSheet` 自己取页面、开打印对话框、完了收掉）。 */
   const [printing, setPrinting] = useState(false);
@@ -1311,6 +1313,10 @@ export function EditorView({
         setExportImageOpen(true);
         return;
       }
+      if (kind !== "pdf" && kind !== "svg") {
+        setBook(kind);
+        return;
+      }
       const flow = kind === "pdf" ? exportPdfFile : exportSvgFile;
       flow(exportContext())
         .then(() => undefined)
@@ -1688,6 +1694,9 @@ export function EditorView({
           />
         )}
         {slideshow && <Slideshow {...slideshow} onClose={() => setSlideshow(null)} />}
+        {book && scene && (
+          <BookDialog kind={book} pages={scene.pages} context={exportContext()} onClose={()=>setBook(null)}/>
+        )}
         {exportImageOpen && (
           <ExportImageDialog
             pageCount={scene?.doc.page_count ?? 1}
