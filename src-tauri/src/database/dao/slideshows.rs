@@ -49,6 +49,28 @@ fn rows_of(conn: &Connection, document_id: &str) -> AppResult<Vec<Row>> {
     Ok(rows)
 }
 
+pub(super) fn insert_plans(
+    conn: &Connection,
+    document_id: &str,
+    plans: &[Slideshow],
+) -> AppResult<()> {
+    {
+        let mut stmt = conn.prepare(
+            "INSERT INTO slideshows (id, document_id, position, name, pages)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?;
+        for (position, plan) in plans.iter().enumerate() {
+            stmt.execute(params![
+                plan.id,
+                document_id,
+                position as i64,
+                plan.name,
+                serde_json::to_string(&plan.pages)?,
+            ])?;
+        }
+    }
+    Ok(())
+}
 impl Database {
     /// 读出一份文档的全部方案（按保存先后）。这份文档一套都没存过——包括方案这个功能
     /// 出现之前存下的旧文档——就是空列表。
@@ -78,21 +100,7 @@ impl Database {
             "DELETE FROM slideshows WHERE document_id = ?1",
             params![document_id],
         )?;
-        {
-            let mut stmt = tx.prepare(
-                "INSERT INTO slideshows (id, document_id, position, name, pages)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-            )?;
-            for (position, plan) in plans.iter().enumerate() {
-                stmt.execute(params![
-                    plan.id,
-                    document_id,
-                    position as i64,
-                    plan.name,
-                    serde_json::to_string(&plan.pages)?,
-                ])?;
-            }
-        }
+        insert_plans(&tx, document_id, plans)?;
         tx.commit()?;
         Ok(())
     }

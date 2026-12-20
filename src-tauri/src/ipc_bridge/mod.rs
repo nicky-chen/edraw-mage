@@ -321,6 +321,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             commands::element_meta::handle_link_open(req)?;
             serde_json::to_value(()).map_err(AppError::from)
         }),
+        ("project", |state, body| {
+            bridge(state, body, "req", commands::project::handle_project)
+        }),
         ("layout_preview", |state, body| {
             bridge(state, body, "req", commands::arrange::handle_layout_preview)
         }),
@@ -461,6 +464,8 @@ pub fn dist_dir() -> PathBuf {
 fn ipc_router(state: Arc<SharedState>) -> Router {
     Router::new()
         .route("/ipc/{command}", post(ipc))
+        // 50 MiB 工程的 Base64 包装；更细的单项限制在解码前检查。
+        .layer(axum::extract::DefaultBodyLimit::max(68 * 1024 * 1024))
         .with_state(state)
 }
 

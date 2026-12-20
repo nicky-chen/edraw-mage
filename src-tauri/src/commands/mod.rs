@@ -13,6 +13,7 @@ pub mod image;
 pub mod layers;
 pub mod mermaid;
 pub mod ports;
+pub mod project;
 pub mod qrcode;
 pub mod settings;
 pub mod slideshow;
@@ -124,6 +125,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "export_pdf",
     "file_save",
     "fill_tile_catalog",
+    "project",
     "layout_preview",
     "local_ai",
     "mermaid_parse",

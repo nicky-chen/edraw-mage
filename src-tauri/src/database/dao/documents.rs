@@ -48,10 +48,66 @@ fn is_new_blank(doc: &Document) -> bool {
     doc.theme.is_none() && *page == expected
 }
 
+pub(super) fn insert_rows(
+    tx: &Connection,
+    doc: &Document,
+    source: &str,
+    opened_at: i64,
+) -> AppResult<()> {
+    let now = now_ms();
+
+    let (theme, theme_scheme) = theme_columns(doc);
+
+    tx.execute(
+            "INSERT INTO documents (id, title, active_page, created_at, updated_at, open, opened_at, source,
+                                    theme, theme_scheme, edited)
+             VALUES (?1, ?2, ?3, ?4, ?4, 1, ?6, ?5, ?7, ?8, ?9)",
+            params![
+                doc.id,
+                doc.title,
+                doc.active_page as i64,
+                now,
+                source,
+                opened_at,
+                theme,
+                theme_scheme,
+                !is_new_blank(doc)
+            ],
+        )?;
+    for (position, page) in doc.pages.iter().enumerate() {
+        insert_page(tx, &doc.id, position, page)?;
+    }
+    Ok(())
+}
+pub(super) fn replace_pages(tx: &Connection, doc: &Document) -> AppResult<()> {
+    let (theme, theme_scheme) = theme_columns(doc);
+
+    let touched = tx.execute(
+            "UPDATE documents
+             SET edited = 1, title = ?2, active_page = ?3, updated_at = ?4, theme = ?5, theme_scheme = ?6
+             WHERE id = ?1",
+            params![
+                doc.id,
+                doc.title,
+                doc.active_page as i64,
+                now_ms(),
+                theme,
+                theme_scheme
+            ],
+        )?;
+    if touched == 0 {
+        return Err(missing(&doc.id));
+    }
+    tx.execute("DELETE FROM pages WHERE document_id = ?1", params![doc.id])?;
+    for (position, page) in doc.pages.iter().enumerate() {
+        insert_page(tx, &doc.id, position, page)?;
+    }
+    Ok(())
+}
 impl Database {
     /// 下一个「打开时间」：标签条按它排先后。同一毫秒里连开几份也得分得出先后，
     /// 所以至少比库里已有的最大值大 1（旧库的行是 0，不会比真实时间戳大）。
-    fn next_opened_at(&self) -> AppResult<i64> {
+    pub(super) fn next_opened_at(&self) -> AppResult<i64> {
         let latest = self.conn.query_row(
             "SELECT IFNULL(MAX(opened_at), 0) FROM documents",
             [],
@@ -187,29 +243,9 @@ impl Database {
     /// 新建文档落库：文档行 + 按顺序的页面行，一个事务写完（任一行失败整体回滚）。
     /// `source` 是文档的来处（[`SOURCE_BLANK`] 或内置模板的标识）；新文档都算开着。
     pub fn insert_document(&mut self, doc: &Document, source: &str) -> AppResult<()> {
-        let now = now_ms();
         let opened_at = self.next_opened_at()?;
-        let (theme, theme_scheme) = theme_columns(doc);
         let tx = self.conn.transaction()?;
-        tx.execute(
-            "INSERT INTO documents (id, title, active_page, created_at, updated_at, open, opened_at, source,
-                                    theme, theme_scheme, edited)
-             VALUES (?1, ?2, ?3, ?4, ?4, 1, ?6, ?5, ?7, ?8, ?9)",
-            params![
-                doc.id,
-                doc.title,
-                doc.active_page as i64,
-                now,
-                source,
-                opened_at,
-                theme,
-                theme_scheme,
-                !is_new_blank(doc)
-            ],
-        )?;
-        for (position, page) in doc.pages.iter().enumerate() {
-            insert_page(&tx, &doc.id, position, page)?;
-        }
+        insert_rows(&tx, doc, source, opened_at)?;
         tx.commit()?;
         Ok(())
     }
@@ -217,28 +253,8 @@ impl Database {
     /// 全量落库文档当前状态（自动保存用）：更新文档行（含记住的主题），页面整组替换。
     /// 页面通常很小（几十个元素），整组替换换来实现简单与绝对一致。
     pub fn save_document(&mut self, doc: &Document) -> AppResult<()> {
-        let (theme, theme_scheme) = theme_columns(doc);
         let tx = self.conn.transaction()?;
-        let touched = tx.execute(
-            "UPDATE documents
-             SET edited = 1, title = ?2, active_page = ?3, updated_at = ?4, theme = ?5, theme_scheme = ?6
-             WHERE id = ?1",
-            params![
-                doc.id,
-                doc.title,
-                doc.active_page as i64,
-                now_ms(),
-                theme,
-                theme_scheme
-            ],
-        )?;
-        if touched == 0 {
-            return Err(missing(&doc.id));
-        }
-        tx.execute("DELETE FROM pages WHERE document_id = ?1", params![doc.id])?;
-        for (position, page) in doc.pages.iter().enumerate() {
-            insert_page(&tx, &doc.id, position, page)?;
-        }
+        replace_pages(&tx, doc)?;
         tx.commit()?;
         Ok(())
     }

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import {ProjectContext} from "@/components/Projects";
+import { useContext,useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -26,6 +27,7 @@ export function FileMenu({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
+  const files=useContext(ProjectContext);
   const { newDocument, closeDocument, openDocument, openExport, print } = useEditorActions();
   /** 「新建」的子菜单是否展开。 */
   const [newOpen, setNewOpen] = useState(false);
@@ -64,10 +66,14 @@ export function FileMenu({
         disabled={!openDocument}
         onPick={openDocument ?? undefined}
       />
-      <RibbonMenuRow icon={rowIcon("import")} label={m("import")} disabled />
+      <RibbonMenuRow icon={rowIcon("import")} label={m("import")} disabled={!files} onPick={()=>files?.pick(true)} />
       <RibbonMenuSeparator />
-      <RibbonMenuRow icon={rowIcon("save")} label={m("save")} disabled />
-      <RibbonMenuRow icon={rowIcon("save")} label={m("saveAs")} disabled />
+      <RibbonMenuRow icon={rowIcon("save")} label={m("save")} disabled={!files} onPick={()=>files?.save()} />
+      <RibbonMenuRow icon={rowIcon("save")} label={m("saveAs")} disabled={!files} onPick={()=>files?.save(true)} />
+      {files&&<>
+      <RibbonMenuRow icon={rowIcon("template")} label={t("project.template")} onPick={()=>files.manage(true)} />
+      <RibbonMenuRow icon={rowIcon("save")} label={t("project.versions")} onPick={()=>files.manage(false)} />
+      </>}
       <RibbonMenuRow
         icon={rowIcon("image")}
         label={m("exportImage")}

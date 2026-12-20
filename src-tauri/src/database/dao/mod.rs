@@ -5,6 +5,7 @@
 mod ai;
 mod assets;
 pub(super) mod documents;
+mod projects;
 mod settings;
 
 pub(crate) use assets::AssetRecord;

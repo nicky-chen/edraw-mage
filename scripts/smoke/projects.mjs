@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { withBridge } from "./bridge.mjs";
+const dir = mkdtempSync(join(tmpdir(), "em-files-"));
+const db = join(dir, "test.db");
+try {
+  await withBridge(db, async (call, url) => {
+    const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+    try {
+      const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
+      p.setDefaultTimeout(5000);
+      const b = (name) => p.getByRole("button", { name, exact: true }).first();
+      await p.goto(url);
+      await b("订单处理流程").click();
+      await p.locator("[data-canvas=page] g[data-element-id]").first().waitFor();
+      const before = await call("scene_get", { zoom: 1 });
+      const save = p.waitForEvent("download");
+      await b("保存").click();
+      const dl = await save;
+      assert(dl.suggestedFilename().endsWith(".emage"));
+      const data = readFileSync(await dl.path());
+      assert.equal(data.toString("ascii", 0, 2), "PK");
+      await b("文件").click();
+      const chooser = p.waitForEvent("filechooser");
+      await p.getByRole("menuitem", { name: "导入", exact: true }).click();
+      await (
+        await chooser
+      ).setFiles({ name: "test.emage", mimeType: "application/octet-stream", buffer: data });
+      await p.waitForFunction(
+        (id) => !document.querySelector('[data-element-id="' + id + '"]'),
+        before.items[0].id,
+      );
+      const copy = await call("scene_get", { zoom: 1 });
+      assert.notEqual(copy.doc.id, before.doc.id);
+      assert.equal(copy.items.length, before.items.length);
+      await b("文件").click();
+      await p.getByRole("menuitem", { name: "另存为个人模板" }).click();
+      await b("另存为个人模板").click();
+      await p.getByRole("dialog").getByTitle("打开为新副本").first().waitFor();
+    } finally {
+      await browser.close();
+    }
+    const project = (req) => call("project", req);
+    const scene = await call("doc_new", {});
+    const id = scene.doc.id;
+    const data_url =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const asset = await call("asset_upload", { data_url });
+    await call("page", {
+      action: {
+        kind: "set_background_image",
+        image: { asset_id: asset.id, fit: "tile", width: 5, height: 6 },
+      },
+      zoom: 1,
+    });
+    await call("page", { action: { kind: "add" }, zoom: 1 });
+    await project({ kind: "store", owner: id, name: "v1" });
+    const saved = await project({ kind: "export", id });
+    const imported = await project({ kind: "import", data: saved.data });
+    assert.equal(imported.scene.pages.length, 2);
+    assert.notEqual(imported.scene.doc.id, id);
+    assert.equal(
+      execFileSync("sqlite3", [db, "SELECT count(*) FROM assets"], { encoding: "utf8" }).trim(),
+      "1",
+    );
+    const docs = await call("doc_list");
+    await assert.rejects(project({ kind: "import", data: saved.data.slice(0, 88) }));
+    assert.equal((await call("doc_list")).length, docs.length);
+  });
+  await withBridge(db, async (call) => {
+    const p = (req) => call("project", req);
+    const { rows } = await p({ kind: "list", owner: null });
+    assert.equal(rows.length, 1);
+    const id = rows[0][0];
+    await p({ kind: "rename", id, name: "renamed" });
+    assert.equal((await p({ kind: "list", owner: null })).rows[0][1], "renamed");
+    assert((await p({ kind: "restore", id })).scene.items.length > 0);
+    await p({ kind: "delete", id });
+    assert.equal((await p({ kind: "list", owner: null })).rows.length, 0);
+  });
+  console.log("工程下载、重新导入、多页、背景去重、损坏文件和模板跨重启通过");
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

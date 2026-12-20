@@ -486,7 +486,7 @@ describe("首页", () => {
     expect(screen.getByRole("button", { name: "ok" })).toBeInTheDocument();
   });
 
-  it("左侧导航：「导入」不可用并提示「即将推出」；「打开」交给外壳；示例滚到精选模板区；帮助中心交给外壳", async () => {
+  it("左侧导航：「导入」可用；「打开」交给外壳；示例滚到精选模板区；帮助中心交给外壳", async () => {
     renderPage();
     await loaded();
     // 边栏的「打开」是可用的：点一下把「打开」对话框交给外壳去开
@@ -494,10 +494,10 @@ describe("首页", () => {
     expect(open).not.toHaveAttribute("aria-disabled");
     fireEvent.click(open);
     expect(callbacks.onOpen).toHaveBeenCalledTimes(1);
-    // 导入在后续版本提供：不可用，悬停说明来由，点了什么都不发生
+    // 导入与新建文档相互独立。
     const item = screen.getByRole("button", { name: "导入" });
-    expect(item).toHaveAttribute("aria-disabled", "true");
-    expect(item).toHaveAttribute("title", "即将推出");
+    expect(item).not.toHaveAttribute("aria-disabled");
+    expect(item).toBeEnabled();
     fireEvent.click(item);
     expect(callbacks.onNew).not.toHaveBeenCalled();
     expect(callbacks.onHelpCenter).not.toHaveBeenCalled();

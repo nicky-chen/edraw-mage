@@ -1,3 +1,4 @@
+import { ProjectContext, useProjectFiles } from "@/components/Projects";
 import { AiContext } from "@/components/LocalAi";
 import type { AiTask } from "@/lib/types/bindings/AiTask";
 import { MermaidPreview } from "@/editor/MermaidDialog";
@@ -177,7 +178,18 @@ export default function App() {
    * 收起一个标签。关的是当前文档时引擎切到相邻的那一份：有接棒的，编辑器里就地换过去；
    * 一个都不剩就回首页。关的不是当前文档时现场不动。
    */
-  const closeTab = useCallback(
+  const { files, beforeClose, dialogs } = useProjectFiles(scene, (next) => {
+    navSeq.current++;
+    session.adoptScene(next);
+    void session.refreshDocs();
+    setOpenDialogOpen(false);
+    setAiTask(null);
+    setCurrentId(next.doc.id);
+    setMountedView(undefined);
+    setEditorKey(next.doc.id);
+    setView("editor");
+  });
+  const finishClose = useCallback(
     async (id: string) => {
       navSeq.current += 1;
       const inEditor = view === "editor" && currentId === id;
@@ -201,6 +213,16 @@ export default function App() {
     [view, currentId, session],
   );
 
+  const closeTab = useCallback(
+    (id: string) =>
+      beforeClose(
+        id,
+        orderedTabs.find((doc) => doc.id === id)?.title ?? "",
+        () => void finishClose(id),
+      ),
+    [orderedTabs, beforeClose, finishClose],
+  );
+  const saveProject = files.save;
   /** 编辑器回报视口：记在当前文档名下（只写 ref，不重渲染）。 */
   const rememberView = useCallback(
     (next: DocView) => {
@@ -223,6 +245,11 @@ export default function App() {
       ) {
         return;
       }
+      if (event.key.toLowerCase() === "s" && view === "editor" && currentId) {
+        event.preventDefault();
+        saveProject(event.shiftKey);
+        return;
+      }
       if (event.key === "w" || event.key === "W") {
         if (!currentId) return;
         event.preventDefault();
@@ -240,7 +267,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [currentId, orderedTabs, closeTab, showDoc]);
+  }, [currentId, orderedTabs, closeTab, showDoc, view, saveProject]);
 
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
@@ -284,73 +311,76 @@ export default function App() {
   const closeOpenDialog = useCallback(() => setOpenDialogOpen(false), []);
 
   return (
-    <AiContext.Provider
-      value={{
-        task: aiTask,
-        open: setAiTask,
-        initial: aiRequest?.initial,
-        preview: previewAi,
-        onApply: (next, created) => {
-          session.adoptScene(next);
-          void session.refreshDocs();
-          if (created) {
-            navSeq.current++;
-            setCurrentId(next.doc.id);
-            setMountedView(undefined);
-            setEditorKey(next.doc.id);
-            setView("editor");
-            setAiTask(null);
-          }
-        },
-      }}
-    >
-      <div className="relative flex h-full flex-col overflow-hidden bg-background">
-        <TitleBar
-          docs={orderedTabs}
-          currentId={currentId}
-          homeActive={view === "start"}
-          onShowHome={goHome}
-          onShowDoc={(id) => void showDoc(id)}
-          onCloseDoc={(id) => void closeTab(id)}
-          onNewDoc={newDoc}
-          onMoveDoc={moveTab}
-          versionTip={versionTip}
-        />
-        {view === "editor" ? (
-          <EditorView
-            key={editorKey}
-            session={session}
-            onBack={goHome}
-            onOpenSettings={openSettings}
-            showPanel={panelRequest}
+    <ProjectContext.Provider value={files}>
+      <AiContext.Provider
+        value={{
+          task: aiTask,
+          open: setAiTask,
+          initial: aiRequest?.initial,
+          preview: previewAi,
+          onApply: (next, created) => {
+            session.adoptScene(next);
+            void session.refreshDocs();
+            if (created) {
+              navSeq.current++;
+              setCurrentId(next.doc.id);
+              setMountedView(undefined);
+              setEditorKey(next.doc.id);
+              setView("editor");
+              setAiTask(null);
+            }
+          },
+        }}
+      >
+        <div className="relative flex h-full flex-col overflow-hidden bg-background">
+          <TitleBar
+            docs={orderedTabs}
+            currentId={currentId}
+            homeActive={view === "start"}
+            onShowHome={goHome}
+            onShowDoc={(id) => void showDoc(id)}
+            onCloseDoc={(id) => void closeTab(id)}
             onNewDoc={newDoc}
-            onCloseDoc={() => {
-              if (currentId) void closeTab(currentId);
+            onMoveDoc={moveTab}
+            versionTip={versionTip}
+          />
+          {view === "editor" ? (
+            <EditorView
+              key={editorKey}
+              session={session}
+              onBack={goHome}
+              onOpenSettings={openSettings}
+              showPanel={panelRequest}
+              onNewDoc={newDoc}
+              onCloseDoc={() => {
+                if (currentId) void closeTab(currentId);
+              }}
+              onOpenDialog={openOpenDialog}
+              rememberedView={mountedView}
+              onViewChange={rememberView}
+            />
+          ) : (
+            <StartPage
+              onNew={newDoc}
+              onOpenSettings={openSettings}
+              onOpenTemplate={openFromTemplate}
+              onHelpCenter={openHelpCenter}
+              onOpen={openOpenDialog}
+            />
+          )}
+          <SettingsDialog open={settingsOpen} onClose={closeSettings} />
+          <OpenDialog
+            open={openDialogOpen}
+            onClose={closeOpenDialog}
+            onOpen={showDoc}
+            onNew={() => {
+              setOpenDialogOpen(false);
+              newDoc();
             }}
-            onOpenDialog={openOpenDialog}
-            rememberedView={mountedView}
-            onViewChange={rememberView}
           />
-        ) : (
-          <StartPage
-            onNew={newDoc}
-            onOpenSettings={openSettings}
-            onOpenTemplate={openFromTemplate}
-            onHelpCenter={openHelpCenter}
-            onOpen={openOpenDialog}
-          />
-        )}
-        <SettingsDialog open={settingsOpen} onClose={closeSettings} />
-        <OpenDialog
-          open={openDialogOpen}
-          onClose={closeOpenDialog}
-          onOpen={showDoc}
-          onNew={() => {
-            setOpenDialogOpen(false);
-            newDoc();
-          }}
-        />
-      </div>
-    </AiContext.Provider>
+          {dialogs}
+        </div>
+      </AiContext.Provider>
+    </ProjectContext.Provider>
   );
 }

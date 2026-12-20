@@ -1,3 +1,5 @@
+import type {ProjectRequest} from "@/lib/types/bindings/ProjectRequest";
+import type {ProjectReply} from "@/lib/types/bindings/ProjectReply";
 import type {LayoutPlan} from "@/lib/types/bindings/LayoutPlan";
 import type {LayoutPreview} from "@/lib/types/bindings/LayoutPreview";
 import type { AiReply } from "@/lib/types/bindings/AiReply";
@@ -630,4 +632,8 @@ export function localAi(req: AiRequest) {
 
 export function layoutPreview(req:LayoutPlan){
  return call<LayoutPreview>("layout_preview",{req});
+}
+
+export function project(req:ProjectRequest){
+ return call<ProjectReply>("project",{req});
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import {ProjectContext} from "@/components/Projects";
+import { useContext,useEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
@@ -85,6 +86,10 @@ function QatTextButton({
 }
 
 /** 「文件」按钮：点开是文件弹层（功能区下拉菜单）。 */
+function SaveOptionsTrigger({label,open,toggle}: RibbonMenuTriggerProps) {
+  return <button type="button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} className={cn("flex h-6 w-4 items-center justify-center rounded-sm hover:bg-background",open && "bg-background")}><Icon name="caretDown" size={12}/></button>
+}
+
 function FileTrigger({ open, toggle }: RibbonMenuTriggerProps) {
   const { t } = useTranslation();
   return (
@@ -145,6 +150,7 @@ export function Ribbon({
   onRedoTo,
 }: RibbonProps) {
   const { t } = useTranslation();
+  const files=useContext(ProjectContext);
   const actions = useEditorActions();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   /** 最小化时的「临时展开」：面板露出来，但不改变最小化状态。 */
@@ -272,13 +278,18 @@ export function Ribbon({
           onRedoTo,
         )}
         <span className="mx-1 h-4 w-px bg-border" />
-        {/* 保存属路线图：禁用并带统一提示，不留看着能点的空壳 */}
+        {files?<><QatButton icon="save" label={t("qat.save")} onClick={()=>files.save()}/>
+          <RibbonMenu label={t("qat.moreSaveOptions")} trigger={SaveOptionsTrigger} items={[
+            {label:t("qat.fileMenu.saveAs"),onPick:()=>files.save(true)},
+            {label:t("project.template"),onPick:()=>files.manage(true)},
+            {label:t("project.versions"),onPick:()=>files.manage(false)},
+          ]}/></>:<>
         <PlannedControl>
           <QatButton icon="save" label={t("qat.save")} disabled />
         </PlannedControl>
         <PlannedControl>
           <QatButton icon="caretDown" label={t("qat.moreSaveOptions")} disabled />
-        </PlannedControl>
+        </PlannedControl></>}
 
         <div role="tablist" aria-label={t("qat.tabs")} className="ml-2 flex h-full shrink-0 items-stretch">
           {RIBBON_TAB_IDS.map((id) => {

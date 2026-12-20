@@ -135,7 +135,7 @@ fn save_to(path: Option<PathBuf>, extension: &str, data: &[u8]) -> AppResult<Fil
 
 /// 把字节写进 `path`，必要时补上扩展名。先写同目录的临时文件再改名：写一半失败不会留下坏文件，
 /// 也不会把原来那个同名文件毁掉。
-fn write_file(path: &Path, extension: &str, data: &[u8]) -> AppResult<FileSaveResult> {
+pub(super) fn write_file(path: &Path, extension: &str, data: &[u8]) -> AppResult<FileSaveResult> {
     if path.as_os_str().is_empty() {
         return Err(AppError::InvalidInput("保存路径为空".to_string()));
     }
@@ -154,7 +154,7 @@ fn write_file(path: &Path, extension: &str, data: &[u8]) -> AppResult<FileSaveRe
 }
 
 /// 对话框里的文件名可能被用户删掉了扩展名：末尾不是这个扩展名就补上（已有的不重复加）。
-fn with_extension(path: &Path, extension: &str) -> PathBuf {
+pub(super) fn with_extension(path: &Path, extension: &str) -> PathBuf {
     if extension.is_empty() {
         return path.to_path_buf();
     }

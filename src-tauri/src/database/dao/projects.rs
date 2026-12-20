@@ -1,0 +1,200 @@
+use super::{assets, documents, slideshows};
+use crate::{
+    database::{now_ms, AssetRecord, Database},
+    engine::{file_format::Project, image, model::new_id},
+    error::{AppError, AppResult},
+};
+use rusqlite::{params, OptionalExtension};
+use std::collections::HashMap;
+
+impl Database {
+    /// 资源去重、引用重映射、文档及方案共用事务。失败时不产生可见的半份副本。
+    pub fn import_project(&mut self, project: &mut Project, path: Option<&str>) -> AppResult<()> {
+        let order = self.next_opened_at()?;
+        let tx = self.conn.transaction()?;
+        let mut map = HashMap::new();
+        for (id, bytes) in &project.assets {
+            let existing = tx
+                .query_row(
+                    "SELECT id FROM assets WHERE data=?1 LIMIT 1",
+                    [bytes],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?;
+            let target = if let Some(id) = existing {
+                id
+            } else {
+                let (format, size) = image::image_bytes(bytes)?;
+                let record = AssetRecord {
+                    id: new_id(),
+                    data: bytes.clone(),
+                    mime: format.mime.into(),
+                    width: size.width,
+                    height: size.height,
+                };
+                assets::insert_asset(&tx, &record)?;
+                record.id
+            };
+            map.insert(id.clone(), target);
+        }
+        project.remap(&map)?;
+        project.assets = std::mem::take(&mut project.assets)
+            .into_iter()
+            .map(|(old, data)| (map[&old].clone(), data))
+            .collect();
+        documents::insert_rows(&tx, &project.doc, "import", order)?;
+        slideshows::insert_plans(&tx, &project.doc.id, &project.shows)?;
+        if let Some(path) = path {
+            tx.execute(
+                "INSERT INTO project_paths(document_id,path,snapshot) VALUES(?1,?2,?3)",
+                params![project.doc.id, path, project.encode()?],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn restore_linked(&mut self, id: &str) -> AppResult<()> {
+        let bytes = self
+            .project_snapshot(id)?
+            .ok_or_else(|| AppError::NotFound(id.into()))?;
+        let archive = Project::decode(&bytes)?;
+        if archive.doc.id != id {
+            return Err(AppError::InvalidInput("版本与文档不匹配".into()));
+        }
+        let tx = self.conn.transaction()?;
+        for (asset_id, data) in archive.assets {
+            let (format, size) = image::image_bytes(&data)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO assets(id,mime,data,width,height) VALUES(?1,?2,?3,?4,?5)",
+                params![asset_id, format.mime, data, size.width, size.height],
+            )?;
+        }
+        documents::replace_pages(&tx, &archive.doc)?;
+        tx.execute("DELETE FROM slideshows WHERE document_id=?1", [id])?;
+        slideshows::insert_plans(&tx, id, &archive.shows)?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn project_store(&self, owner: Option<&str>, name: &str, bytes: &[u8]) -> AppResult<()> {
+        self.conn.execute(
+            "INSERT INTO project_records(id,name,owner,created_at,data) VALUES(?1,?2,?3,?4,?5)",
+            params![new_id(), name, owner, now_ms(), bytes],
+        )?;
+        Ok(())
+    }
+    pub fn project_list(&self, owner: Option<&str>) -> AppResult<Vec<(String, String, i64)>> {
+        let mut query=self.conn.prepare("SELECT id,name,created_at FROM project_records WHERE owner IS ?1 ORDER BY created_at DESC,rowid DESC")?;
+        let rows = query
+            .query_map([owner], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+    pub fn project_record(&self, id: &str) -> AppResult<Vec<u8>> {
+        Ok(self
+            .conn
+            .query_row("SELECT data FROM project_records WHERE id=?1", [id], |r| {
+                r.get(0)
+            })?)
+    }
+    pub fn change_record(&self, id: &str, name: Option<&str>) -> AppResult<()> {
+        let count = if let Some(name) = name {
+            self.conn.execute(
+                "UPDATE project_records SET name=?2 WHERE id=?1",
+                params![id, name],
+            )?
+        } else {
+            self.conn
+                .execute("DELETE FROM project_records WHERE id=?1", [id])?
+        };
+        if count == 0 {
+            return Err(AppError::NotFound("记录已删除".into()));
+        }
+        Ok(())
+    }
+    pub fn project_path(&self, id: &str) -> AppResult<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT path FROM project_paths WHERE document_id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+    pub fn linked_document(&self, path: &str) -> AppResult<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT document_id FROM project_paths WHERE path=?1",
+                [path],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+    pub fn link_project(&mut self, id: &str, path: &str, bytes: &[u8]) -> AppResult<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO project_paths(document_id,path,snapshot) VALUES(?1,?2,?3)",
+            params![id, path, bytes],
+        )?;
+        tx.execute("UPDATE documents SET edited=1 WHERE id=?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn project_snapshot(&self, id: &str) -> AppResult<Option<Vec<u8>>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT snapshot FROM project_paths WHERE document_id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+}
+
+#[test]
+fn restore_linked_project_recovers_background_and_slide_sequence() {
+    use crate::engine::{
+        model::{BackgroundImage, Document, PageSize},
+        slideshow::Slideshow,
+    };
+    let mut db = Database::open_in_memory().unwrap();
+    let mut doc = Document::new(
+        "snapshot",
+        PageSize {
+            width: 842.,
+            height: 595.,
+        },
+    );
+    let image = new_id();
+    let data = br#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="16"></svg>"#.to_vec();
+    let id = doc.id.clone();
+    db.insert_document(&doc, "blank").unwrap();
+    doc.pages[0].background_image = Some(BackgroundImage {
+        asset_id: image.clone(),
+        fit: Default::default(),
+        width: 64.,
+        height: 16.,
+    });
+    let page = doc.pages[0].id.clone();
+    let project = Project {
+        doc,
+        assets: [(image.clone(), data.clone())].into(),
+        shows: vec![Slideshow {
+            id: new_id(),
+            name: "sequence".into(),
+            pages: vec![page.clone(), page],
+        }],
+    };
+    db.link_project(&id, "example.emage", &project.encode().unwrap())
+        .unwrap();
+    assert_eq!(
+        db.linked_document("example.emage").unwrap(),
+        Some(id.clone())
+    );
+    db.restore_linked(&id).unwrap();
+    assert_eq!(db.load_document(&id).unwrap().unwrap(), project.doc);
+    assert_eq!(db.load_slideshows(&id).unwrap(), project.shows);
+    assert_eq!(db.load_asset(&image).unwrap().unwrap().data, data);
+}

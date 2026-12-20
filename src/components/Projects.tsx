@@ -1,0 +1,286 @@
+import { createContext, useContext, useState, useRef, useEffect, useCallback } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { useTranslation } from "react-i18next";
+import { project } from "@/lib/ipc";
+import type { ProjectReply } from "@/lib/types/bindings/ProjectReply";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import { Modal } from "./ui/Modal";
+import { Button } from "./ui/button";
+
+type Row = Extract<ProjectReply, { kind: "records" }>["rows"][number];
+type Projects = {
+  save: (saveAs?: boolean) => void;
+  pick: (copy: boolean) => void;
+  manage: (templates: boolean) => void;
+  adopt: (reply: ProjectReply) => void;
+};
+export const ProjectContext = createContext<Projects | null>(null);
+function download(data: string, title: string) {
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = title.replace(/[/\\:]/g, "_") + ".emage";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+async function saveProject(id: string, saveAs: boolean) {
+  const result = await project(
+    isTauri() ? { kind: "save", id, save_as: saveAs } : { kind: "export", id },
+  );
+  if (result.kind === "file") download(result.data, result.title);
+  return result.kind !== "cancelled";
+}
+export function useProjectFiles(scene: SceneDto | null, open: (s: SceneDto) => void) {
+  const { t } = useTranslation();
+  const input = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState("");
+  const [manager, setManager] = useState<"templates" | "versions" | null>(null);
+  const [pending, setPending] = useState<{ id: string; title: string; proceed: () => void } | null>(
+    null,
+  );
+  const report = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []);
+  const adopt = (reply: ProjectReply) => {
+    if (reply.kind !== "opened") return;
+    setManager(null);
+    open(reply.scene);
+    if (reply.warnings.length) setError(t("project.warnings") + reply.warnings.join(", "));
+  };
+  const save = useCallback(
+    (saveAs = false) => {
+      if (scene) void saveProject(scene.doc.id, saveAs).catch(report);
+    },
+    [scene, report],
+  );
+  const pick = (copy: boolean) => {
+    if (!copy && isTauri()) void project({ kind: "open" }).then(adopt).catch(report);
+    else input.current?.click();
+  };
+  const beforeClose = useCallback(async (id: string, title: string, proceed: () => void) => {
+    if (!isTauri()) {
+      proceed();
+      return;
+    }
+    try {
+      const reply = await project({ kind: "status", id });
+      if (reply.kind === "changed" && reply.changed) setPending({ id, title, proceed });
+      else proceed();
+    } catch (e) {
+      report(e);
+    }
+  }, [report]);
+  async function decide(write: boolean) {
+    if (!pending) return;
+    try {
+      if (write) {
+        if (!(await saveProject(pending.id, false))) return;
+      } else await project({ kind: "discard", id: pending.id });
+      pending.proceed();
+      setPending(null);
+    } catch (e) {
+      report(e);
+    }
+  }
+  const files: Projects = {
+    adopt,
+    save,
+    pick,
+    manage: (templates) => setManager(templates ? "templates" : "versions"),
+  };
+  return {
+    files,
+    beforeClose,
+    dialogs: (
+      <>
+        <input
+          hidden
+          type="file"
+          ref={input}
+          accept=".emage"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            if (file.size > 50 * 1024 * 1024) {
+              setError(t("project.tooLarge"));
+              return;
+            }
+            const reader = new FileReader();
+            reader.onload = () =>
+              void project({ kind: "import", data: String(reader.result).split(",")[1] ?? "" })
+                .then(adopt)
+                .catch(report);
+            reader.onerror = () => setError(t("project.readError"));
+            reader.readAsDataURL(file);
+          }}
+        />
+        {manager && scene && (
+          <Modal
+            title={t(manager === "templates" ? "start.personalTemplates" : "project.versions")}
+            className="h-dialog-h w-dialog-w"
+            onClose={() => setManager(null)}
+          >
+            <div className="min-h-0 flex-1 overflow-auto p-4">
+              <Records
+                owner={manager === "templates" ? null : scene.doc.id}
+                title={scene.doc.title}
+              />
+            </div>
+          </Modal>
+        )}
+        {pending && (
+          <Modal title={pending.title} onClose={() => setPending(null)} className="w-96">
+            <p className="p-5 text-sm">{t("project.unsaved")}</p>
+            <div className="flex justify-end gap-2 p-4">
+              <Button variant="outline" onClick={() => setPending(null)}>
+                {t("common.cancel")}
+              </Button>
+              <Button variant="outline" onClick={() => void decide(false)}>
+                {t("project.discard")}
+              </Button>
+              <Button onClick={() => void decide(true)}>{t("qat.save")}</Button>
+            </div>
+          </Modal>
+        )}
+        {error && (
+          <Modal title={t("project.notice")} className="w-96" onClose={() => setError("")}>
+            <p role="alert" className="max-h-72 overflow-auto break-words p-5 text-sm">
+              {error}
+            </p>
+          </Modal>
+        )}
+      </>
+    ),
+  };
+}
+
+export function Records({ owner = null, title }: { owner?: string | null; title?: string }) {
+  const { t, i18n } = useTranslation();
+  const files = useContext(ProjectContext);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [name, setName] = useState(title ?? "");
+  const [rename, setRename] = useState("");
+  const [remove, setRemove] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!files) return;
+    let active = true;
+    void project({ kind: "list", owner })
+      .then((r) => {
+        if (active && r.kind === "records") setRows(r.rows);
+      })
+      .catch((e) => {
+        if (active) setError(String(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [owner, files]);
+  async function commit(removeId?: string) {
+    try {
+      if (removeId) await project({ kind: "delete", id: removeId });
+      else if (rename) await project({ kind: "rename", id: rename, name });
+      else await project({ kind: "store", owner, name });
+      const result = await project({kind:"list",owner});
+      if(result.kind==="records") setRows(result.rows);
+      setRename("");
+      setRemove("");
+      setError("");
+      setName(title ?? "");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+  return (
+    <div className="flex flex-col gap-3 p-3">
+      {(title !== undefined || rename) && (
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void commit();
+          }}
+        >
+          <input
+            className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-sm"
+            aria-label={t("project.name")}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={100}
+          />
+          {rename && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setRename("");
+                setName(title ?? "");
+              }}
+            >
+              {t("common.cancel")}
+            </Button>
+          )}
+          <Button disabled={!name.trim()} type="submit">
+            {t(rename ? "common.confirm" : owner ? "project.snapshot" : "project.template")}
+          </Button>
+        </form>
+      )}
+      {!rows.length && (
+        <p className="p-4 text-center text-xs text-muted-foreground">
+          {t(owner ? "project.noVersions" : "start.noPersonalTemplates")}
+        </p>
+      )}
+      {rows.map(([id, label, time]) => (
+        <div
+          key={id}
+          className="flex items-center gap-2 rounded-lg border border-border px-4 py-3 text-xs"
+        >
+          <button
+            type="button"
+            className="min-w-0 flex-1 truncate text-left text-sm hover:text-primary"
+            title={t("project.copy")}
+            onClick={() =>
+              void project({ kind: "restore", id })
+                .then((r) => files?.adopt(r))
+                .catch((e) => setError(String(e)))
+            }
+          >
+            {label}
+            <span className="ml-3 text-xs text-muted-foreground">
+              {new Date(time).toLocaleString(i18n.language)}
+            </span>
+          </button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setRename(id);
+              setName(label);
+            }}
+          >
+            {t("project.rename")}
+          </Button>
+          {remove === id ? (
+            <>
+              <Button size="sm" variant="outline" onClick={() => setRemove("")}>
+                {t("common.cancel")}
+              </Button>
+              <Button size="sm" variant="destructive" onClick={() => void commit(id)}>
+                {t("common.confirm")}
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant="ghost" onClick={() => setRemove(id)}>
+              {t("common.delete")}
+            </Button>
+          )}
+        </div>
+      ))}
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

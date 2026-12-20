@@ -1413,5 +1413,21 @@
       "grid": "网格",
       "circle": "圆形"
     }
+  },
+  "project": {
+    "open": "打开工程文件…",
+    "name": "名称",
+    "template": "另存为个人模板",
+    "versions": "本地版本",
+    "snapshot": "保存当前版本",
+    "noVersions": "暂无已保存的版本",
+    "copy": "打开为新副本",
+    "rename": "重命名",
+    "unsaved": "改动尚未写入工程文件。放弃将恢复上次保存的版本。",
+    "discard": "放弃改动",
+    "notice": "工程文件",
+    "tooLarge": "工程文件不能超过 50 MB。",
+    "readError": "读取工程文件失败。",
+    "warnings": "部分内容使用替代图形或简化样式。"
   }
 }

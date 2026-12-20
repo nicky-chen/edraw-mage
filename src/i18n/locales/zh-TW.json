@@ -1413,5 +1413,21 @@
       "grid": "網格",
       "circle": "圓形"
     }
+  },
+  "project": {
+    "open": "開啟工程檔案…",
+    "name": "名稱",
+    "template": "另存為個人範本",
+    "versions": "本機版本",
+    "snapshot": "儲存目前版本",
+    "noVersions": "尚無已儲存的版本",
+    "copy": "開啟為新副本",
+    "rename": "重新命名",
+    "unsaved": "變更尚未寫入工程檔案。放棄將還原上次儲存的版本。",
+    "discard": "放棄變更",
+    "notice": "工程檔案",
+    "tooLarge": "工程檔案不能超過 50 MB。",
+    "readError": "讀取工程檔案失敗。",
+    "warnings": "部分內容使用替代圖形或簡化樣式。"
   }
 }

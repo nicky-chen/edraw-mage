@@ -1,3 +1,4 @@
+import {ProjectContext,Records} from "@/components/Projects";
 import {AiContext,AiWorkspace} from "@/components/LocalAi";
 import {Sparkles,Ellipsis} from "lucide-react";
 import {
@@ -48,7 +49,7 @@ const NEW_BADGE = new Set<string>(["creative"]);
 const NAV_GROUPS: readonly (readonly { id: NavId; icon: IconName; disabled?: boolean }[])[] = [
   [
     { id: "home", icon: "home" },
-    { id: "import", icon: "import", disabled: true },
+    { id: "import", icon: "import" },
   ],
   [
     { id: "examples", icon: "template" },
@@ -285,6 +286,7 @@ export function StartPage({
   onOpen,
 }: StartPageProps) {
   const { t } = useTranslation();
+  const files=useContext(ProjectContext);
   const ai=useContext(AiContext);
   const { catalog, failed, retry } = useTemplateCatalog();
   const [category, setCategory] = useState(DEFAULT_CATEGORY);
@@ -426,9 +428,10 @@ export function StartPage({
     setPersonal(false);
     clearSearch();
   };
-  /** 左侧导航：「首页」回到默认视图，「示例」滚到精选模板区，「帮助中心」交给外壳；「导入」暂不可用。 */
+  /** 左侧导航：「首页」回到默认视图，「示例」滚到精选模板区，「帮助中心」交给外壳；「导入」打开工程副本。 */
   const onNav = (id: NavId) => {
-    if (id === "home") resetView();
+    if(id==="import") files?.pick(true);
+    else if (id === "home") resetView();
     else if (id === "examples") showExamples();
     else if (id === "helpCenter") onHelpCenter();
   };
@@ -444,7 +447,7 @@ export function StartPage({
           <span className="flex h-4 w-4 items-center justify-center rounded-sm bg-background text-foreground"><Icon name="plus" size={14} /></span>
           {t("start.new")}
         </Button>
-        {/* 打开：库里的文档（开着的、收起的都在），由外壳的对话框去列；导入暂不可用 */}
+        {/* 打开：库里的文档（开着的、收起的都在），由外壳的对话框去列和工程文件 */}
         <Button
           size="lg"
           variant="outline"
@@ -644,7 +647,7 @@ export function StartPage({
                 </h2>
               </div>
               <div className="mt-6 rounded-md border border-border">
-                <EmptyState icon="template" text={t("start.noPersonalTemplates")} />
+                <Records/>
               </div>
             </>
           ) : (

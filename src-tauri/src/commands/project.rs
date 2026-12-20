@@ -1,0 +1,251 @@
+//! 工程归档与个人模板。选择路径是桌面壳的职责，联调桥只接受内存中的数据。
+use crate::{
+    commands::{doc, scene_snapshot},
+    engine::{
+        dto::{DocOpenRequest, SceneDto},
+        file_format::{self, Project, LIMIT},
+        stencil,
+    },
+    error::{AppError, AppResult},
+    store::{EngineState, SharedState},
+};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use ts_rs::TS;
+
+#[derive(Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ProjectRequest.ts")]
+pub enum ProjectRequest {
+    Export { id: String },
+    Import { data: String },
+    Open,
+    Save { id: String, save_as: bool },
+    Status { id: String },
+    Discard { id: String },
+    Store { owner: Option<String>, name: String },
+    List { owner: Option<String> },
+    Rename { id: String, name: String },
+    Delete { id: String },
+    Restore { id: String },
+}
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ProjectReply.ts")]
+pub enum ProjectReply {
+    File {
+        data: String,
+        title: String,
+    },
+    Opened {
+        scene: Box<SceneDto>,
+        warnings: Vec<String>,
+    },
+    Changed {
+        changed: bool,
+    },
+    Records {
+        rows: Vec<(String, String, f64)>,
+    },
+    Done,
+    Cancelled,
+}
+fn missing() -> AppError {
+    AppError::NotFound("找不到文档或资源".into())
+}
+fn capture(state: &EngineState, id: &str) -> AppResult<Project> {
+    let doc = state.db.load_document(id)?.ok_or_else(missing)?;
+    let shows = state.db.load_slideshows(id)?;
+    let mut assets = BTreeMap::new();
+    let mut remaining = LIMIT;
+    for key in file_format::references(&doc) {
+        let asset = state.db.load_asset(&key)?.ok_or_else(missing)?;
+        remaining = remaining
+            .checked_sub(asset.data.len())
+            .ok_or_else(|| AppError::InvalidInput("工程资源超过 50 MB".into()))?;
+        assets.insert(key, asset.data);
+    }
+    Ok(Project { doc, assets, shows })
+}
+fn open_copy(state: &mut EngineState, bytes: &[u8], path: Option<&str>) -> AppResult<ProjectReply> {
+    if let Some(id) = path
+        .map(|p| state.db.linked_document(p))
+        .transpose()?
+        .flatten()
+    {
+        let result = doc::handle_doc_open(state, DocOpenRequest { id, zoom: 1. })?;
+        return Ok(ProjectReply::Opened {
+            scene: Box::new(result.scene),
+            warnings: vec![],
+        });
+    }
+    let project = Project::decode(bytes)?;
+    adopt(state, project, path, vec![])
+}
+pub(super) fn adopt(
+    state: &mut EngineState,
+    mut project: Project,
+    path: Option<&str>,
+    mut warnings: Vec<String>,
+) -> AppResult<ProjectReply> {
+    warnings.extend(
+        file_format::symbols(&project.doc)
+            .into_iter()
+            .filter(|key| stencil::lookup(key).is_none()),
+    );
+    state.db.import_project(&mut project, path)?;
+    state.editor = Some(doc::new_editor(state, project.doc));
+    Ok(ProjectReply::Opened {
+        scene: Box::new(scene_snapshot(state, 1.)?),
+        warnings,
+    })
+}
+fn check_name(name: &str) -> AppResult<&str> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(AppError::InvalidInput("名称需为 1 到 100 个字符".into()));
+    }
+    Ok(name)
+}
+pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult<ProjectReply> {
+    use ProjectRequest::*;
+    Ok(match req {
+        Export { id } => {
+            let project = capture(state, &id)?;
+            ProjectReply::File {
+                data: STANDARD.encode(project.encode()?),
+                title: project.doc.title,
+            }
+        }
+        Import { data } => {
+            if data.len() > LIMIT.div_ceil(3) * 4 {
+                return Err(AppError::InvalidInput("工程文件超过 50 MB".into()));
+            }
+            let bytes = STANDARD
+                .decode(data)
+                .map_err(|_| AppError::InvalidInput("工程文件编码无效".into()))?;
+            open_copy(state, &bytes, None)?
+        }
+        Store { owner, name } => {
+            let id = &state.editor.as_ref().ok_or_else(missing)?.doc.id;
+            if owner.as_ref().is_some_and(|o| o != id) {
+                return Err(missing());
+            }
+            state.db.project_store(
+                owner.as_deref(),
+                check_name(&name)?,
+                &capture(state, id)?.encode()?,
+            )?;
+            ProjectReply::Done
+        }
+        List { owner } => ProjectReply::Records {
+            rows: state
+                .db
+                .project_list(owner.as_deref())?
+                .into_iter()
+                .map(|(id, name, time)| (id, name, time as f64))
+                .collect(),
+        },
+        Rename { id, name } => {
+            state.db.change_record(&id, Some(check_name(&name)?))?;
+            ProjectReply::Done
+        }
+        Delete { id } => {
+            state.db.change_record(&id, None)?;
+            ProjectReply::Done
+        }
+        Restore { id } => {
+            let bytes = state.db.project_record(&id)?;
+            open_copy(state, &bytes, None)?
+        }
+        Status { id } => {
+            let changed = if let Some(bytes) = state.db.project_snapshot(&id)? {
+                let old = Project::decode(&bytes)?;
+                let current = capture(state, &id)?;
+                old.doc != current.doc || old.shows != current.shows
+            } else {
+                false
+            };
+            ProjectReply::Changed { changed }
+        }
+        Discard { id } => {
+            state.db.restore_linked(&id)?;
+            if state.editor.as_ref().is_some_and(|e| e.doc.id == id) {
+                let doc = state.db.load_document(&id)?.ok_or_else(missing)?;
+                state.editor = Some(doc::new_editor(state, doc));
+            }
+            ProjectReply::Done
+        }
+        Open | Save { .. } => ProjectReply::Cancelled,
+    })
+}
+
+#[tauri::command]
+pub async fn project(
+    state: tauri::State<'_, SharedState>,
+    req: ProjectRequest,
+) -> AppResult<ProjectReply> {
+    use ProjectRequest::*;
+    let lock = || state.lock().map_err(|_| AppError::StateLock);
+    match req {
+        Open => {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .add_filter("emage", &["emage"])
+                .pick_file()
+                .await
+            else {
+                return Ok(ProjectReply::Cancelled);
+            };
+            let path = file.path();
+            let error = |e: std::io::Error| AppError::Io(e.to_string());
+            if path.metadata().map_err(error)?.len() > LIMIT as u64 {
+                return Err(AppError::InvalidInput("工程文件超过 50 MB".into()));
+            }
+            let bytes = std::fs::read(path).map_err(error)?;
+            open_copy(&mut *lock()?, &bytes, Some(&path.to_string_lossy()))
+        }
+        Save { id, save_as } => {
+            let (document, path) = {
+                let guard = lock()?;
+                (capture(&guard, &id)?, guard.db.project_path(&id)?)
+            };
+            let path = if let Some(path) = path.filter(|_| !save_as) {
+                std::path::PathBuf::from(path)
+            } else {
+                let name = format!(
+                    "{}.emage",
+                    document.doc.title.replace(['/', '\\', ':'], "_")
+                );
+                let Some(file) = rfd::AsyncFileDialog::new()
+                    .add_filter("emage", &["emage"])
+                    .set_file_name(&name)
+                    .save_file()
+                    .await
+                else {
+                    return Ok(ProjectReply::Cancelled);
+                };
+                file.path().to_path_buf()
+            };
+            let bytes = document.encode()?;
+            let mut guard = lock()?;
+            let path = super::export::with_extension(&path, "emage");
+            if guard
+                .db
+                .linked_document(&path.to_string_lossy())?
+                .is_some_and(|other| other != id)
+            {
+                return Err(AppError::InvalidInput("此路径已关联另一份文档".into()));
+            }
+            if guard.db.load_document(&id)?.is_none() {
+                return Err(missing());
+            }
+            super::export::write_file(&path, "emage", &bytes)?;
+            guard
+                .db
+                .link_project(&id, &path.to_string_lossy(), &bytes)?;
+            Ok(ProjectReply::Done)
+        }
+        other => handle_project(&mut *lock()?, other),
+    }
+}

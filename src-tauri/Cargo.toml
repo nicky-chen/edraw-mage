@@ -11,6 +11,7 @@ name = "edraw_mage_lib"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+zip = {version="4.6", default-features=false, features=["deflate"]}
 reqwest = { version = "0.13",default-features=false,features=["json","multipart"] }
 image = { version = "=0.25.10", default-features = false, features = ["png", "webp", "gif"] }
 resvg = { version = "0.45.1", default-features = false, features = ["text", "system-fonts", "raster-images"] }

@@ -1,4 +1,6 @@
+import {ProjectContext} from "@/components/Projects";
 import {
+  useContext,
   useCallback,
   useEffect,
   useId,
@@ -55,6 +57,7 @@ function OpenDialogBody({
   onNew,
 }: Pick<OpenDialogProps, "onClose" | "onOpen" | "onNew">) {
   const { t, i18n } = useTranslation();
+  const files=useContext(ProjectContext);
   const searchId = useId();
   /** 库里的全部文档；null 表示还没读回来。 */
   const [docs, setDocs] = useState<DocumentMeta[] | null>(null);
@@ -195,10 +198,10 @@ function OpenDialogBody({
 
   return (
     <Modal title={t("openDialog.title")} onClose={onClose} className="h-dialog-h w-dialog-w">
-      <div className="shrink-0 border-b border-border px-4 py-3">
+      <div className="flex gap-3 shrink-0 border-b border-border px-4 py-3">
         <label
           htmlFor={searchId}
-          className="flex h-8 items-center gap-1.5 rounded-sm border border-border px-2 text-tertiary focus-within:border-primary"
+          className="flex flex-1 h-8 items-center gap-1.5 rounded-sm border border-border px-2 text-tertiary focus-within:border-primary"
         >
           <Icon name="search" size={14} />
           <input
@@ -212,6 +215,7 @@ function OpenDialogBody({
             className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
           />
         </label>
+        {files&&<Button variant="outline" onClick={()=>files.pick(false)}>{t("project.open")}</Button>}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {openFailed && (

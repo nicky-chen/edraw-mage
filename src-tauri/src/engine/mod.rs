@@ -15,6 +15,7 @@ pub mod geom;
 pub mod decoration;
 pub mod dto;
 pub mod export;
+pub mod file_format;
 pub mod fill_tiles;
 pub mod freehand;
 #[cfg_attr(not(test), allow(dead_code))]

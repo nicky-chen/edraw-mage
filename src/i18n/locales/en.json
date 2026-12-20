@@ -1413,5 +1413,21 @@
       "grid": "Grid",
       "circle": "Circle"
     }
+  },
+  "project": {
+    "open": "Open project…",
+    "name": "Name",
+    "template": "Save as personal template",
+    "versions": "Local versions",
+    "snapshot": "Save this version",
+    "noVersions": "No saved versions",
+    "copy": "Open a copy",
+    "rename": "Rename",
+    "unsaved": "Changes have not been written to the project file. Discarding restores the last saved version.",
+    "discard": "Discard changes",
+    "notice": "Project file",
+    "tooLarge": "Project files must be at most 50 MB.",
+    "readError": "Could not read the project.",
+    "warnings": "Some items use fallback geometry or simplified styles."
   }
 }
