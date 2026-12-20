@@ -36,9 +36,24 @@ use crate::engine::theme::validate_color;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, SharedState};
 
-/// 文字块属性改了之后要不要重新定高：换行开关与「文本框大小随文字走」都影响文字块的高度。
-fn refits_text(wrap: Option<bool>, auto_fit: Option<AutoFit>) -> bool {
-    wrap.is_some() || auto_fit.is_some()
+/// 排版输入发生变化时重新计算高度。着色、高光、装饰等操作不改文字框尺寸。
+fn refits_text(req: &TextStyleRequest) -> bool {
+    let style = &req.style;
+    req.wrap.is_some()
+        || req.auto_fit.is_some()
+        || style.font_size.is_some()
+        || style.font_family.is_some()
+        || style.line_height.is_some()
+        || style.script.is_some()
+        || style.bold.is_some()
+        || style.italic.is_some()
+        || style.list.is_some()
+        || style.list_format.is_some()
+}
+
+fn allows_auto_height(element: &Element) -> bool {
+    let base = element.base();
+    !base.protects(ProtectionAspect::Height) && !base.protects(ProtectionAspect::Aspect)
 }
 
 /// 校验样式请求里的色值：填充（单色或渐变的两色）、线条、阴影、文字色。
@@ -398,14 +413,14 @@ pub fn handle_text_style_set(
             })
             .collect()
     };
-    if refits_text(req.wrap, req.auto_fit) {
+    if refits_text(&req) {
         fit_to_text(&state.fonts, &mut updated);
     }
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
         let change = ops::update_elements(page, &updated)?;
-        commit_change(editor, change, None)?;
+        commit_change_as(editor, change, None, HistoryKind::TextStyle)?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
@@ -485,6 +500,9 @@ fn apply_text_style(
 /// - 图形：只在文字装不下时长高，同样的锚点；装得下不动。
 fn fit_to_text(measurer: &dyn TextMeasurer, updated: &mut [Element]) {
     for element in updated {
+        if !allows_auto_height(element) {
+            continue;
+        }
         match element {
             // 图片没有文字，尺寸不跟着文字走
             Element::Image(_) => {}
@@ -595,15 +613,15 @@ pub(crate) fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
 
 /// 格式刷：把 `source` 的样式套到 `targets`——形状套填充（含透明度 / 渐变）/ 线条 / 阴影与文字样式，
 /// 连接线套线型 / 箭头 / 线条与文字样式，文本框套底 / 边框与文字样式；类型不同时套对得上号的
-/// 部分（见 [`copy_style`]），几何一律不动。
+/// 部分（见 [`copy_style`]），自动适应的目标按排版调整高度。
 ///
 /// 保护清单：锁了「样式」的目标不吃；一次刷多个时锁了「组合样式」的目标不吃、锁了「组合填充」
 /// 的目标只把填充还原回去（见模块头）。
 pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
-    {
+    let mut updated: Vec<Element> = {
         let editor = editor_of_mut(state)?;
-        let page = active_page(editor)?.clone();
+        let page = active_page(editor)?;
         let source = page
             .elements
             .iter()
@@ -616,20 +634,23 @@ pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppR
                 .filter(|element| req.targets.contains(&element.base().id))
                 .count(),
         );
-        let updated: Vec<Element> = page
-            .elements
+        page.elements
             .iter()
             .filter(|element| req.targets.contains(&element.base().id))
             .filter(|element| !style_blocked(element.base(), many))
-            .map(|element| {
+            .filter_map(|element| {
                 let mut styled = copy_style(element, &source);
                 if fill_blocked(element.base(), many) {
                     restore_fill(&mut styled, element);
                 }
-                styled
+                (styled != *element).then_some(styled)
             })
-            .collect();
-        let change = ops::update_elements(&page, &updated)?;
+            .collect()
+    };
+    fit_to_text(&state.fonts, &mut updated);
+    {
+        let editor = editor_of_mut(state)?;
+        let change = ops::update_elements(active_page(editor)?, &updated)?;
         // 格式刷与改样式同形（填充、线条、文字格式一起换）：种类由命令给
         commit_change_as(editor, change, None, HistoryKind::StyleCopy)?;
     }
@@ -645,7 +666,7 @@ pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppR
 fn copy_style_across(element: &mut Element, source: &Element) {
     match (element, source) {
         (Element::Connector(connector), Element::Shape(src)) => {
-            connector.style = stroke_to_line(&src.style.stroke);
+            connector.style = stroke_to_line(&src.style.stroke, &connector.style);
             if let (Some(text), Some(src_text)) = (&mut connector.text, &src.text) {
                 text.style = src_text.style.clone();
             }
@@ -672,14 +693,14 @@ fn copy_style_across(element: &mut Element, source: &Element) {
 }
 
 /// 图形的描边 → 连接线的线条（箭头不变）。
-fn stroke_to_line(stroke: &Stroke) -> LineStyle {
+fn stroke_to_line(stroke: &Stroke, current: &LineStyle) -> LineStyle {
     LineStyle {
         color: stroke.color.clone(),
         width: stroke.width,
         dash: stroke.dash,
         opacity: stroke.opacity,
         line_cap: stroke.line_cap,
-        ..LineStyle::default()
+        ..current.clone()
     }
 }
 
@@ -769,6 +790,7 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
             .as_ref()
             .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
         match find(editor)? {
+            item if !allows_auto_height(&item) => None,
             Element::Text(text) if !empty && text.text.auto_fit == AutoFit::ResizeShape => {
                 let mut props = text.text.clone();
                 props.content = content.to_string();
@@ -1209,10 +1231,10 @@ mod tests {
                 style: None,
             },
         )
-        .expect("文本框");
-        state.editor.as_ref().expect("编辑器").doc.pages[0].elements[0]
-            .base()
-            .id
+        .expect("文本框")
+        .selection
+        .expect("新文本框已选中")
+        .ids[0]
             .clone()
     }
 
@@ -1260,11 +1282,67 @@ mod tests {
     }
 
     #[test]
+    fn copying_text_format_refits_the_target_and_undo_restores_it() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let source = insert_text_box(&mut state);
+        commit_id(&mut state, &source, "source");
+        let mut patch = empty_patch();
+        patch.line_height = Some(2.0);
+        set_text_style(&mut state, patch);
+        let target = insert_text_box(&mut state);
+        let before = commit_id(&mut state, &target, "a\nb");
+        let after = handle_style_copy(
+            &mut state,
+            StyleCopyRequest {
+                source,
+                targets: vec![target],
+                zoom: 1.0,
+            },
+        )
+        .unwrap();
+        assert!(after.items[1].height > before.items[1].height);
+        let undo =
+            crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+        assert_eq!(undo.items[1].height, before.items[1].height);
+    }
+
+    #[test]
+    fn paragraph_and_font_changes_refit_with_one_undo() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let id = insert_text_box(&mut state);
+        let before = commit_id(&mut state, &id, "a\nb");
+        let first = &before.items[0];
+        assert_eq!(first.text[0].style.font_size, 10.5);
+        let mut patch = empty_patch();
+        patch.line_height = Some(1.75);
+        let after = set_text_style(&mut state, patch);
+        let item = &after.items[0];
+        assert!((item.height - (first.height - 8.0) * 1.75 - 8.0).abs() < 1e-8);
+        assert!((item.y + item.height / 2.0 - 120.0).abs() < 1e-8);
+        let undo =
+            crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.items[0].height, first.height);
+        assert_eq!(undo.items[0].text[0].style.line_height, 1.0);
+        let mut patch = empty_patch();
+        patch.font_size = Some(21.);
+        let large = set_text_style(&mut state, patch);
+        assert!(large.items[0].height > first.height);
+        handle_text_style_set(&mut state, text_props(None, Some(AutoFit::None))).unwrap();
+        let mut patch = empty_patch();
+        patch.font_size = Some(9.);
+        let fixed = set_text_style(&mut state, patch);
+        assert_eq!(large.items[0].height, fixed.items[0].height);
+    }
+
+    #[test]
     fn text_box_height_follows_its_content() {
         let mut state = EngineState::in_memory();
+        state.settings.text.font_size = 10.0; // 固定度量，验证每行高度与锚点
         handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
         let id = insert_text_box(&mut state);
-        // 三行（默认 10pt：行高 12）装进 40pt 高的框：撑到 3×12 + 上下内边距 8
+        // 三行（10pt：行高 12）装进 40pt 高的框：撑到 3×12 + 上下内边距 8
         let scene = commit_id(&mut state, &id, "a\nb\nc");
         let item = &scene.items[0];
         assert!((item.height - 44.0).abs() < 1e-9, "高度 {}", item.height);
@@ -1783,6 +1861,7 @@ mod tests {
     #[test]
     fn script_and_highlight_patch_the_text_style() {
         let mut state = state_with_shape();
+        state.settings.text.font_size = 10.0; // 固定每行 12pt
         commit_text(&mut state, "H2O");
         let mut patch = text_patch();
         patch.script = Some(crate::engine::model::Script::Subscript);
@@ -2665,6 +2744,7 @@ mod tests {
     #[test]
     fn auto_fit_off_keeps_the_box_height_and_turning_it_back_on_fits_at_once() {
         let mut state = EngineState::in_memory();
+        state.settings.text.font_size = 10.0; // 固定度量，验证每行高度与锚点
         handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
         let id = insert_text_box(&mut state);
         // 新文本框默认「根据文字调整文本框大小」
@@ -2879,7 +2959,8 @@ mod tests {
     #[test]
     fn a_shape_grows_for_its_text_only_with_resize_shape() {
         let mut state = state_with_shape();
-        // 图形的文字默认不调整图形大小：文字装不下也不长
+        state.settings.text.font_size = 10.0; // 固定每行 12pt
+                                              // 图形的文字默认不调整图形大小：文字装不下也不长
         let scene = commit_text(&mut state, "a\nb\nc\nd\ne\nf");
         assert_eq!(scene.items[0].auto_fit, AutoFit::None);
         assert_eq!(geometry_at(&state, 0), (100.0, 100.0, 100.0, 50.0));
@@ -2980,6 +3061,17 @@ mod tests {
         .expect("连接线");
         let line = scene.items[1].id.clone();
         commit_id(&mut state, &line, "标注");
+        let mut custom = style_with(None);
+        custom.end_arrow = Some(Arrowhead::Diamond);
+        custom.stroke = Some(StrokePatch {
+            color: None,
+            width: None,
+            dash: None,
+            opacity: None,
+            line_cap: None,
+            arrow_scale: Some(2.0),
+        });
+        style(&mut state, custom);
         let brush = |state: &mut EngineState, targets: &[String]| {
             handle_style_copy(
                 state,
@@ -2999,7 +3091,8 @@ mod tests {
             ("#ff0000", 3.0, DashStyle::Dash)
         );
         assert_eq!(item.connector_kind, Some(ConnectorKind::Straight));
-        assert_eq!(item.end_arrow, Some(Arrowhead::Triangle));
+        assert_eq!(item.end_arrow, Some(Arrowhead::Diamond));
+        assert_eq!(item.arrow_scale, Some(2.0));
         assert!(item.text[0].style.bold);
 
         // 目标二：新图形（椭圆）。连接线 → 图形：线条

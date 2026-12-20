@@ -115,6 +115,15 @@ try {
       await p.keyboard.press("Escape");
       await savedText;
       assert.equal((await call("scene_get", { zoom: 1 })).items[0].raw_text, "Label");
+      {
+        const original=(await call("scene_get",{zoom:1})).items[0];
+        await button("行间距").click();
+        const row=p.getByRole("group",{name:"行间距"}).getByRole("button",{name:"2.5",exact:true});
+        const taller=await editStyle(row,"text_style_set");
+        assert(taller.height>original.height);
+        assert.equal(taller.text_style.line_height,2.5);
+        assert.equal((await editStyle(button("撤销"),"undo")).height,original.height);
+      }
       const undoText = p.waitForResponse((r) => r.url().endsWith("/undo"));
       await button("撤销").click();
       await undoText;
@@ -336,6 +345,7 @@ try {
       await pickedShape;
       const fontField = p.getByRole("textbox", { name: "自定义字号" });
       const initialFont = await fontField.inputValue();
+      assert.equal(initialFont,"10.5");
       await fontField.fill("19.75");
       await fontField.press("Escape");
       assert.equal(await fontField.inputValue(), initialFont);

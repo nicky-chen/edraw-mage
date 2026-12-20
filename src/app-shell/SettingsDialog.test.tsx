@@ -222,7 +222,7 @@ describe("「选项」对话框", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "恢复默认" }));
     expect(within(dialog).getByRole("textbox", { name: "撤销层数" })).toHaveValue("60");
     fireEvent.click(within(dialog).getByRole("tab", { name: "默认文本" }));
-    expect(within(dialog).getByRole("textbox", { name: "字号" })).toHaveValue("10");
+    expect(within(dialog).getByRole("textbox", { name: "字号" })).toHaveValue("10.5");
     fireEvent.click(within(dialog).getByRole("tab", { name: "默认页面" }));
     expect(within(dialog).getByRole("radio", { name: "A4" })).toHaveAttribute(
       "aria-checked",

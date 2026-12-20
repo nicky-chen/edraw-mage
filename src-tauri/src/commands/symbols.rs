@@ -1020,8 +1020,7 @@ mod tests {
             (TextAlign::Left, VAlign::Middle)
         );
         assert_eq!(
-            style.font_family,
-            TextStyle::default().font_family,
+            style.font_family, state.settings.text.font_family,
             "没给的字段是默认值"
         );
 
@@ -1070,7 +1069,7 @@ mod tests {
         )
         .expect("文本框");
         assert_eq!(scene.items.len(), 1);
-        assert_eq!(text_style_of(&state, 0), TextStyle::default());
+        assert_eq!(text_style_of(&state, 0), state.settings.text.text_style());
         let legacy: TextInsertRequest =
             serde_json::from_str(r#"{"x":1.0,"y":2.0,"width":3.0,"height":4.0,"zoom":1.0}"#)
                 .expect("旧请求");

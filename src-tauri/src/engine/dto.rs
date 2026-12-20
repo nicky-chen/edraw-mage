@@ -1174,8 +1174,8 @@ impl Default for DefaultTextSettings {
     fn default() -> Self {
         let style = TextStyle::default();
         Self {
-            font_family: style.font_family,
-            font_size: style.font_size,
+            font_family: "Microsoft YaHei UI".to_string(),
+            font_size: 10.5,
             color: style.color,
             bold: style.bold,
             italic: style.italic,
@@ -1643,9 +1643,16 @@ mod app_settings_tests {
 
     #[test]
     fn defaults_match_the_hard_coded_initial_values() {
-        // 设置的默认值取自模型里写死的初始值：没改过设置时，新建出来的东西与从前一模一样
+        // 新建用当前字体设置；模板与旧数据保留模型原有的缺省样式。
         let settings = AppSettings::default();
-        assert_eq!(settings.text.text_style(), TextStyle::default());
+        assert_eq!(
+            settings.text.text_style(),
+            TextStyle {
+                font_family: "Microsoft YaHei UI".into(),
+                font_size: 10.5,
+                ..TextStyle::default()
+            }
+        );
         assert_eq!(settings.connector.line_style(), LineStyle::default());
         assert_eq!(settings.connector.kind, ConnectorKind::Orthogonal);
         assert_eq!(settings.page.page_size(), PageSize::A4_LANDSCAPE);
