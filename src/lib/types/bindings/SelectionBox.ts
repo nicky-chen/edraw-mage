@@ -16,4 +16,9 @@ all_locked: boolean,
 /**
  * 选区里有成组的元素（「取消组合」可用）。
  */
-grouped: boolean, };
+grouped: boolean, 
+/**
+ * 选区能不能旋转（前端照它决定画不画旋转手柄）：选区里的元素全部锁定、或全部被保护清单
+ * 锁了旋转时为假。
+ */
+rotatable: boolean, };

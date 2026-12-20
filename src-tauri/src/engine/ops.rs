@@ -15,6 +15,7 @@ use crate::engine::geom::{
 };
 use crate::engine::layers;
 use crate::engine::model::{new_id, Document, Element, ElementBase, Endpoint, Page, PageSize};
+use crate::engine::protection::{locked_ends, unit_allows, ProtectionAspect};
 use crate::error::{AppError, AppResult};
 
 /// 单个元素的前后快照。`before` / `after` 为 `None` 表示删除 / 插入。
@@ -962,8 +963,9 @@ pub fn align_elements(page: &Page, ids: &[&str], alignment: Alignment) -> AppRes
 }
 
 /// 把 `ids` 里的元素对齐到给定的目标包围盒（比如含锁定元素的整份选择集的包围盒）：
-/// 锁定的元素参与「对齐到哪」，但不移动（命令层只把可动的元素传进来）。每个排列单元按自己的
-/// 外接框算位移，单元里的成员一起平移——组合内部的布局保持不变。
+/// 锁定的元素参与「对齐到哪」，但不移动（命令层只把可动的元素传进来；水平位置或垂直位置
+/// 被保护清单锁住的元素同理，命令层按对齐的方向滤过）。每个排列单元按自己的外接框算位移，
+/// 单元里的成员一起平移——组合内部的布局保持不变。
 pub fn align_to_bounds(
     page: &Page,
     ids: &[&str],
@@ -988,7 +990,7 @@ pub fn align_to_bounds(
                 .iter()
                 .find(|element| element.base().id == *id)
             {
-                updated.push(translate_element(element, dx, dy));
+                updated.push(move_element(element, dx, dy));
             }
         }
     }
@@ -1041,7 +1043,8 @@ pub enum SameWhat {
 /// 等距分布（单元之间等间隙）：把选择集归并成排列单元（组合算一个，见 [`arrange_units`]），按当前
 /// 外接框排序，两端不动，中间单元按「等间隙」铺开，单元里的成员一起平移。
 /// 总空间不足、间隙算出来是负的（元素本来就在重叠）时改成「中心点等距」：两端的中心不动，
-/// 中间单元的中心均匀排开。至少需要三个单元（两个没有「中间」可言）。
+/// 中间单元的中心均匀排开。至少需要三个单元（两个没有「中间」可言）。位置被保护清单锁住的
+/// 元素由命令层按分布的轴滤掉。
 pub fn distribute_elements(
     page: &Page,
     ids: &[&str],
@@ -1182,7 +1185,7 @@ pub fn distribute_with(
                 .iter()
                 .find(|element| element.base().id == *id)
             {
-                updated.push(translate_element(element, dx, dy));
+                updated.push(move_element(element, dx, dy));
             }
         }
     }
@@ -1219,6 +1222,10 @@ fn apply_size(base: &mut ElementBase, new_w: f64, new_h: f64) -> bool {
 /// - 都没给：不动。
 ///
 /// 锚点见 [`apply_size`]。返回有没有改。
+///
+/// 遵守元素的保护清单（见 `engine::protection`）：锁了宽 / 高，那一维保持原样、另一维照常；
+/// 只给了锁着的那一维时什么都不动（另一维是它带出来的比例）；锁了纵横比等同于 `keep_ratio`；
+/// 纵横比锁着而某一维也锁着时不动，返回假。
 pub fn set_element_size(
     base: &mut ElementBase,
     width: Option<f64>,
@@ -1230,6 +1237,20 @@ pub fn set_element_size(
     } else {
         1.0
     };
+    let (lock_w, lock_h) = (
+        base.protects(ProtectionAspect::Width),
+        base.protects(ProtectionAspect::Height),
+    );
+    let keep_ratio = keep_ratio || base.protects(ProtectionAspect::Aspect);
+    if (lock_w && lock_h) || (keep_ratio && (lock_w || lock_h)) {
+        return false;
+    }
+    // 只给了锁着的那一维：什么都不动（另一维是它带出来的比例，不该跟着变）
+    if (width.is_some() && height.is_none() && lock_w)
+        || (height.is_some() && width.is_none() && lock_h)
+    {
+        return false;
+    }
     let (new_w, new_h) = match (width, height) {
         (Some(w), Some(_)) if keep_ratio => (w, w / ratio),
         (Some(w), Some(h)) => (w, h),
@@ -1237,11 +1258,15 @@ pub fn set_element_size(
         (None, Some(h)) => (h * ratio, h),
         (None, None) => return false,
     };
+    let (new_w, new_h) = (
+        if lock_w { base.width } else { new_w },
+        if lock_h { base.height } else { new_h },
+    );
     apply_size(base, new_w, new_h)
 }
 
-/// 设置大小：`ids` 里的形状 / 文本按 [`set_element_size`] 改宽高（连接线跳过）。尺寸怎么算
-/// 见那里的规则；两个维度都没给时空变更。
+/// 设置大小：`ids` 里的形状 / 文本按 [`set_element_size`] 改宽高（连接线跳过）。尺寸怎么算、
+/// 保护清单怎么拦见那里的规则；两个维度都没给时空变更。
 pub fn resize_elements(
     page: &Page,
     ids: &[&str],
@@ -1280,6 +1305,9 @@ pub fn resize_elements(
 
 /// 设置位置：把 `ids` 里元素的呈现包围盒的左上角挪到页面坐标 `(x, y)`；没给的维度不动
 /// （整体平移，成员的相对位置不变）。`ids` 在页面上没有元素时空变更。
+///
+/// 遵守保护清单（整组操作的口径）：水平 / 垂直位置被锁的单元在那一维不动（位移按全部 `ids`
+/// 的包围盒算，见上）。
 pub fn position_elements(page: &Page, ids: &[&str], x: Option<f64>, y: Option<f64>) -> ChangeSet {
     if x.is_none() && y.is_none() {
         return ChangeSet::default();
@@ -1298,17 +1326,36 @@ pub fn position_elements(page: &Page, ids: &[&str], x: Option<f64>, y: Option<f6
     if dx == 0.0 && dy == 0.0 {
         return ChangeSet::default();
     }
-    let moved: Vec<Element> = page
+    let selected: Vec<Element> = page
         .elements
         .iter()
         .filter(|element| ids.contains(&element.base().id.as_str()))
-        .map(|element| translate_element(element, dx, dy))
+        .cloned()
+        .collect();
+    let moved: Vec<Element> = selected
+        .iter()
+        .enumerate()
+        .filter_map(|(index, element)| {
+            let step = Point::new(
+                if unit_allows(&selected, index, ProtectionAspect::X) {
+                    dx
+                } else {
+                    0.0
+                },
+                if unit_allows(&selected, index, ProtectionAspect::Y) {
+                    dy
+                } else {
+                    0.0
+                },
+            );
+            (step.x != 0.0 || step.y != 0.0).then(|| move_element(element, step.x, step.y))
+        })
         .collect();
     update_elements(page, &moved).unwrap_or_default()
 }
 
 /// 设置旋转：`ids` 里的形状 / 文本转到绝对角度 `degrees`（各元素绕自身中心，位置不变）；
-/// 连接线的角度不呈现，跳过。
+/// 连接线的角度不呈现，跳过。保护清单里锁了旋转的元素也跳过。
 pub fn rotate_elements_to(page: &Page, ids: &[&str], degrees: f64) -> AppResult<ChangeSet> {
     if !degrees.is_finite() {
         return Err(AppError::InvalidInput("角度必须是有限数字".to_string()));
@@ -1326,6 +1373,9 @@ pub fn rotate_elements_to(page: &Page, ids: &[&str], degrees: f64) -> AppResult<
             Element::Image(image) => Some(&mut image.base),
         };
         if let Some(base) = base {
+            if base.protects(ProtectionAspect::Rotation) {
+                continue;
+            }
             base.rotation = normalize_degrees(degrees);
             updated.push(element);
         }
@@ -1335,6 +1385,8 @@ pub fn rotate_elements_to(page: &Page, ids: &[&str], degrees: f64) -> AppResult<
 
 /// 调整为一样：`ids` 里的形状 / 文本向 `reference` 看齐——宽高（或只宽、只高）或角度。
 /// 等宽 / 等高只改那一个维度，另一个不变。`reference` 是连接线（没有宽高角度可言）时空变更。
+/// 遵守各元素的保护清单：尺寸按 [`set_element_size`] 的口径（锁了的维度不动、锁了纵横比按比例），
+/// 锁了旋转的元素角度不动。
 pub fn match_geometry(
     page: &Page,
     ids: &[&str],
@@ -1364,10 +1416,21 @@ pub fn match_geometry(
         };
         if let Some(base) = base {
             let changed = match what {
-                SameWhat::Size => apply_size(base, reference.width, reference.height),
-                SameWhat::Width => apply_size(base, reference.width, base.height),
-                SameWhat::Height => apply_size(base, base.width, reference.height),
+                SameWhat::Size => {
+                    set_element_size(base, Some(reference.width), Some(reference.height), false)
+                }
+                SameWhat::Width => {
+                    let height = base.height;
+                    set_element_size(base, Some(reference.width), Some(height), false)
+                }
+                SameWhat::Height => {
+                    let width = base.width;
+                    set_element_size(base, Some(width), Some(reference.height), false)
+                }
                 SameWhat::Angle => {
+                    if base.protects(ProtectionAspect::Rotation) {
+                        continue;
+                    }
                     base.rotation = reference.rotation;
                     true
                 }
@@ -1384,8 +1447,19 @@ pub fn match_geometry(
 /// 平移元素（深拷贝）。形状 / 文本 / 图片只动 base；连接线连自由端点和拐点一起动
 ///（钉在图形上的端点不动，仍跟着那个图形）。
 /// 平移元素（深拷贝）。形状 / 文本只动 base；连接线连自由端点、拐点和自由曲线的采样点
-/// 一起动（钉在图形上的端点不动，仍跟着那个图形）。
+/// 一起动（钉在图形上的端点不动，仍跟着那个图形）。（保护清单不影响它：由调用方先筛掉不该动的元素）
 pub fn translate_element(element: &Element, dx: f64, dy: f64) -> Element {
+    translate_by(element, dx, dy, false)
+}
+
+/// 挪动元素（深拷贝；拖动、微调、对齐、分布、设置位置用）：与 [`translate_element`] 一样，
+/// 只是连接线上被「锁定起点 / 终点」保护的自由端点留在原处，拐点与另一端照常跟着走
+/// （见 `engine::protection`）。
+pub fn move_element(element: &Element, dx: f64, dy: f64) -> Element {
+    translate_by(element, dx, dy, true)
+}
+
+fn translate_by(element: &Element, dx: f64, dy: f64, keep_locked_ends: bool) -> Element {
     let delta = Point::new(dx, dy);
     let mut moved = element.clone();
     match &mut moved {
@@ -1393,7 +1467,7 @@ pub fn translate_element(element: &Element, dx: f64, dy: f64) -> Element {
         Element::Text(text) => text.base.translate(dx, dy),
         Element::Connector(connector) => {
             connector.base.translate(dx, dy);
-            translate_connector_points(connector, |point| point.add(delta));
+            map_connector_points(connector, keep_locked_ends, |point| point.add(delta));
         }
         Element::Image(image) => image.base.translate(dx, dy),
     }
@@ -1408,21 +1482,31 @@ pub fn rotate_element(element: &Element, center: Point, degrees: f64) -> Element
         Element::Shape(shape) => rotate_base(&mut shape.base, center, degrees),
         Element::Text(text) => rotate_base(&mut text.base, center, degrees),
         Element::Connector(connector) => {
-            translate_connector_points(connector, |point| rotate_point(point, center, degrees));
+            map_connector_points(connector, true, |point| {
+                rotate_point(point, center, degrees)
+            });
         }
         Element::Image(image) => rotate_base(&mut image.base, center, degrees),
     }
     rotated
 }
 
-/// 对连接线的自由端点、拐点与自由曲线的采样点逐个施加 `map`。
-fn translate_connector_points(
+/// 对连接线的自由端点与拐点逐个施加 `map`。`keep_locked_ends` 为真时，被「锁定起点 / 终点」
+/// 保护的自由端点不动。
+fn map_connector_points(
     connector: &mut crate::engine::model::ConnectorElement,
+    keep_locked_ends: bool,
     map: impl Fn(Point) -> Point,
 ) {
-    for endpoint in [&mut connector.start, &mut connector.end] {
+    let locked = locked_ends(connector);
+    for (endpoint, locked) in [&mut connector.start, &mut connector.end]
+        .into_iter()
+        .zip(locked)
+    {
         if let Endpoint::Free { point } = endpoint {
-            *point = map(*point);
+            if !(keep_locked_ends && locked) {
+                *point = map(*point);
+            }
         }
     }
     for waypoint in &mut connector.waypoints {
@@ -1630,6 +1714,7 @@ mod tests {
                     flip_v: false,
                     group_id: None,
                     layer_id: None,
+                    protection: Default::default(),
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -2074,6 +2159,7 @@ mod tests {
                     flip_v: false,
                     group_id: None,
                     layer_id: None,
+                    protection: Default::default(),
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -2227,6 +2313,7 @@ mod tests {
                     flip_v: false,
                     group_id: None,
                     layer_id: None,
+                    protection: Default::default(),
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),

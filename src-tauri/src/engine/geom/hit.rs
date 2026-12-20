@@ -287,6 +287,35 @@ pub fn hit_polyline(point: Point, points: &[Point], tolerance: f64) -> bool {
     distance_to_polyline(point, points) <= tolerance
 }
 
+/// 「阻止边缘拾取」的边缘带宽度（文档单位）：描边两侧各这么宽的一圈不算「内部」。取与点选
+/// 容差（[`pick_tolerance`]）同一个量——描边半宽 + 4 屏幕像素 ÷ 缩放：平时它让描边外侧这么宽
+/// 也算点中，开了这项之后描边内侧同样宽的一圈反而不算，点在描边上不再选得中，要往里再点。
+/// 缩放画布时它跟着变，手感和点选容差一致。
+pub fn edge_band(stroke_width: f64, zoom: f64) -> f64 {
+    pick_tolerance(stroke_width, zoom)
+}
+
+/// 「阻止边缘拾取」的图形点选：点要落在图形内部、并且离画出来的线（轮廓与细节线）比 `band`
+/// 远才算命中（有符号距离 ≤ −`band`）。镜像与 [`hit_shape`] 一样经 [`Geometry::flipped`] 算。
+pub fn hit_shape_interior(
+    base: &ElementBase,
+    geometry: impl Into<Geometry>,
+    point: Point,
+    band: f64,
+) -> bool {
+    geometry
+        .into()
+        .flipped(base.flip_h, base.flip_v)
+        .signed_distance(base.width, base.height, to_local(base, point))
+        <= -band
+}
+
+/// 「阻止边缘拾取」的文本框点选：点要落在外框以内、并且离四条边比 `band` 远才算命中。
+pub fn hit_rect_interior(base: &ElementBase, point: Point, band: f64) -> bool {
+    let local = to_local(base, point);
+    rounded_rect_sdf(local.x, local.y, base.width, base.height, 0.0) <= -band
+}
+
 /// 框选（完全包含）：元素旋转后的四个角全部落在选框内。
 pub fn selection_contains(base: &ElementBase, selection: Bounds) -> bool {
     element_corners(base)
@@ -316,6 +345,7 @@ mod tests {
             flip_v: false,
             group_id: None,
             layer_id: None,
+            protection: Default::default(),
         }
     }
 
@@ -1076,5 +1106,75 @@ mod tests {
             true,
             0.01
         ));
+    }
+
+    #[test]
+    fn interior_hit_excludes_the_band_along_the_stroke() {
+        let rect = base(0.0, 0.0, 100.0, 50.0, 0.0);
+        // 边缘带 = 描边半宽 + 4 屏幕像素 ÷ 缩放
+        let band = edge_band(1.0, 1.0);
+        assert_close(band, 4.5);
+        assert_close(edge_band(1.0, 2.0), 2.5);
+        assert_close(edge_band(3.0, 1.0), 5.5);
+        // 中心命中
+        assert!(hit_shape_interior(
+            &rect,
+            ShapeKind::Rectangle,
+            Point::new(50.0, 25.0),
+            band
+        ));
+        // 贴着描边的一圈不命中：描边外 1pt、描边上、描边内 4pt
+        for point in [(99.0, 25.0), (100.0, 25.0), (96.0, 25.0), (50.0, 3.0)] {
+            assert!(
+                !hit_shape_interior(
+                    &rect,
+                    ShapeKind::Rectangle,
+                    Point::new(point.0, point.1),
+                    band
+                ),
+                "{point:?} 在边缘带里"
+            );
+            // 对照：普通点选下这些都命中
+            assert!(hit_shape(
+                &rect,
+                ShapeKind::Rectangle,
+                0.0,
+                Point::new(point.0, point.1),
+                true,
+                band
+            ));
+        }
+        // 离描边比带宽才命中
+        assert!(hit_shape_interior(
+            &rect,
+            ShapeKind::Rectangle,
+            Point::new(95.0, 25.0),
+            band
+        ));
+        assert!(hit_shape_interior(
+            &rect,
+            ShapeKind::Rectangle,
+            Point::new(50.0, 5.0),
+            band
+        ));
+        // 旋转过的图形照样在局部坐标里判
+        let turned = base(0.0, 0.0, 100.0, 50.0, 90.0);
+        assert!(hit_shape_interior(
+            &turned,
+            ShapeKind::Rectangle,
+            Point::new(50.0, 25.0),
+            band
+        ));
+        assert!(!hit_shape_interior(
+            &turned,
+            ShapeKind::Rectangle,
+            Point::new(50.0, -22.0),
+            band
+        ));
+        // 文本框：同一个带宽
+        assert!(hit_rect_interior(&rect, Point::new(50.0, 25.0), band));
+        assert!(!hit_rect_interior(&rect, Point::new(96.0, 25.0), band));
+        assert!(!hit_rect_interior(&rect, Point::new(103.0, 25.0), band));
+        assert!(hit_rect_interior(&rect, Point::new(95.0, 25.0), band));
     }
 }

@@ -5,6 +5,11 @@
 //! 样式补丁只改给出的字段（`None` = 不改），作用对象是当前选择集；锁定只拦「拖得动」的
 //! 几何修改，样式与文字照常可改。形状吃填充（含渐变、透明度）、描边与阴影，文本框吃文字
 //! 后面的底与边框（同一套填充 / 线条），连接线吃线条 / 箭头 / 线型。
+//!
+//! 保护清单（见 `engine::protection`）：锁了「样式」的元素，样式 / 文字样式 / 快速样式 / 格式刷
+//! 都不生效；锁了「编辑文本」的元素文字样式与文字提交不生效。一次作用到多个元素时（多选、
+//! 整组、格式刷一次刷多个）锁了「组合样式」的元素不生效、锁了「组合填充」的元素只有填充不生效；
+//! 只选中它自己时照常。被保护的元素静默跳过，其余的照常改。
 //! 界面下发的色值一律先校验（`#rrggbb` / `#aarrggbb`），不合法报 `invalid_input`。
 
 use tauri::State;
@@ -19,10 +24,11 @@ use crate::engine::dto::{
 use crate::engine::geom::{rotate_vector, Point};
 use crate::engine::history_kind::HistoryKind;
 use crate::engine::model::{
-    AutoFit, Element, Fill, FillKind, LineStyle, Page, Shadow, ShapeElement, Stroke,
-    TextElement, TextProps, TextStyle, VAlign,
+    AutoFit, Element, Fill, FillKind, LineStyle, Page, Shadow, ShapeElement, Stroke, TextElement,
+    TextProps, TextStyle, VAlign,
 };
 use crate::engine::ops;
+use crate::engine::protection::ProtectionAspect;
 use crate::engine::render;
 use crate::engine::shapes::Geometry;
 use crate::engine::text::TextMeasurer;
@@ -69,6 +75,34 @@ fn validate_style_request(req: &StyleRequest) -> AppResult<()> {
     Ok(())
 }
 
+/// 这次样式命令是不是「一次作用到多个元素」（多选、整组、格式刷一次刷多个）：保护清单的
+/// 「组合样式 / 组合填充」只在这种情况下拦（只选中它自己时照常）。`count` 是作用对象的个数。
+fn applies_to_many(count: usize) -> bool {
+    count > 1
+}
+
+/// 元素的样式命令被保护清单拦下：锁了「样式」；或者这是一次多选的套用而它锁了「组合样式」。
+fn style_blocked(base: &crate::engine::model::ElementBase, many: bool) -> bool {
+    base.protects(ProtectionAspect::Style) || (many && base.protection.group_style)
+}
+
+/// 多选套用时元素只拦填充的那一项（「组合填充」）。
+fn fill_blocked(base: &crate::engine::model::ElementBase, many: bool) -> bool {
+    many && base.protection.group_fill
+}
+
+/// 把 `target` 的填充换回 `original` 的（图形的填充、文本框的底；连接线没有填充）：格式刷整套
+/// 套用之后，「组合填充」保护的元素把填充还原回去。
+fn restore_fill(target: &mut Element, original: &Element) {
+    match (target, original) {
+        (Element::Shape(shape), Element::Shape(source)) => {
+            shape.style.fill = source.style.fill.clone()
+        }
+        (Element::Text(text), Element::Text(source)) => text.style.fill = source.style.fill.clone(),
+        _ => {}
+    }
+}
+
 /// 对当前选择集改样式：形状吃填充 / 描边 / 阴影，文本框吃文字后面的底与边框，连接线吃线条 /
 /// 箭头 / 线型（以及自动避障开关）；给了 `text_color` 时连文字色一起改（快速样式一步到位）。
 pub fn handle_element_style_set(state: &mut EngineState, req: StyleRequest) -> AppResult<SceneDto> {
@@ -95,17 +129,36 @@ pub fn handle_element_style_set(state: &mut EngineState, req: StyleRequest) -> A
             strike: None,
             list_format: None,
         });
+        let many = applies_to_many(
+            page.elements
+                .iter()
+                .filter(|element| editor.selection.contains(&element.base().id))
+                .count(),
+        );
         let updated: Vec<Element> = page
             .elements
             .iter()
             .filter(|element| editor.selection.contains(&element.base().id))
+            .filter(|element| !style_blocked(element.base(), many))
             .map(|element| {
-                let mut element = apply_style(element, &req, &page);
+                // 「组合填充」：多选套用时填充这一项不生效（线条、阴影、文字照常）
+                let request = if fill_blocked(element.base(), many) {
+                    StyleRequest {
+                        fill: None,
+                        ..req.clone()
+                    }
+                } else {
+                    req.clone()
+                };
+                let mut element = apply_style(element, &request, &page);
+                // 文字色与文字样式命令同一条路：「阻止编辑文本」的元素不吃
                 if let Some(patch) = &text_patch {
-                    if let Some(restyled) =
-                        apply_text_style(&element, patch, &text_defaults, None, None)
-                    {
-                        element = restyled;
+                    if !element.base().protects(ProtectionAspect::Text) {
+                        if let Some(restyled) =
+                            apply_text_style(&element, patch, &text_defaults, None, None)
+                        {
+                            element = restyled;
+                        }
                     }
                 }
                 element
@@ -232,6 +285,9 @@ fn patch_stroke(stroke: &mut Stroke, patch: &crate::engine::dto::StrokePatch) {
 
 /// 对当前选择集里带文字的元素改文字样式与文字块属性（图形里的文字、连接线标注、文本框）。
 /// 改了自动换行或「文本框大小随文字走」的，随文字走的元素接着按新排版重新定高。
+///
+/// 保护清单：锁了「样式」或「编辑文本」的元素不生效；一次作用到多个元素时锁了「组合样式」的
+/// 元素不生效（见模块头）。
 pub fn handle_text_style_set(
     state: &mut EngineState,
     req: TextStyleRequest,
@@ -257,9 +313,19 @@ pub fn handle_text_style_set(
     let mut updated: Vec<Element> = {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
+        let many = applies_to_many(
+            page.elements
+                .iter()
+                .filter(|element| editor.selection.contains(&element.base().id))
+                .count(),
+        );
         page.elements
             .iter()
             .filter(|element| editor.selection.contains(&element.base().id))
+            .filter(|element| {
+                !style_blocked(element.base(), many)
+                    && !element.base().protects(ProtectionAspect::Text)
+            })
             .filter_map(|element| {
                 apply_text_style(element, &req.style, &text_defaults, req.wrap, req.auto_fit)
             })
@@ -463,6 +529,9 @@ pub(crate) fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
 /// 格式刷：把 `source` 的样式套到 `targets`——形状套填充（含透明度 / 渐变）/ 线条 / 阴影与文字样式，
 /// 连接线套线型 / 箭头 / 线条与文字样式，文本框套底 / 边框与文字样式；类型不同时套对得上号的
 /// 部分（见 [`copy_style`]），几何一律不动。
+///
+/// 保护清单：锁了「样式」的目标不吃；一次刷多个时锁了「组合样式」的目标不吃、锁了「组合填充」
+/// 的目标只把填充还原回去（见模块头）。
 pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     {
@@ -474,11 +543,24 @@ pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppR
             .find(|element| element.base().id == req.source)
             .cloned()
             .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.source)))?;
+        let many = applies_to_many(
+            page.elements
+                .iter()
+                .filter(|element| req.targets.contains(&element.base().id))
+                .count(),
+        );
         let updated: Vec<Element> = page
             .elements
             .iter()
             .filter(|element| req.targets.contains(&element.base().id))
-            .map(|element| copy_style(element, &source))
+            .filter(|element| !style_blocked(element.base(), many))
+            .map(|element| {
+                let mut styled = copy_style(element, &source);
+                if fill_blocked(element.base(), many) {
+                    restore_fill(&mut styled, element);
+                }
+                styled
+            })
             .collect();
         let change = ops::update_elements(&page, &updated)?;
         // 格式刷与改样式同形（填充、线条、文字格式一起换）：种类由命令给
@@ -596,6 +678,20 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
             .cloned()
             .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.id)))
     };
+    // 保护清单的「阻止编辑文本」：文字提交不生效（界面不会让它进入编辑，这里是给程序调用的兜底）
+    if state
+        .editor
+        .as_ref()
+        .and_then(|editor| active_page(editor).ok())
+        .and_then(|page| {
+            page.elements
+                .iter()
+                .find(|element| element.base().id == req.id)
+        })
+        .is_some_and(|element| element.base().protects(ProtectionAspect::Text))
+    {
+        return scene_snapshot(state, zoom);
+    }
     // 按内容定高：先量出新高度（只读），和内容一起提交
     let fitted = {
         let editor = state
@@ -626,7 +722,15 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
         let element = find(editor)?;
         let change = if empty {
             match &element {
-                // 空的文本框没有意义：点进去没输入就退出，把它收走，选择集里也不再有它
+                // 空的文本框没有意义：点进去没输入就退出，把它收走，选择集里也不再有它。
+                // 删不掉的（锁定、保护清单的「阻止删除」）留着一个空文本框
+                Element::Text(text) if text.base.protects(ProtectionAspect::Delete) => {
+                    let mut updated = element;
+                    if let Element::Text(text) = &mut updated {
+                        text.text.content = String::new();
+                    }
+                    ops::update_elements(&page, &[updated])?
+                }
                 Element::Text(_) => {
                     editor.selection.retain(|id| *id != req.id);
                     ops::delete_elements(&page, &[req.id.as_str()])?

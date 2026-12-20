@@ -252,7 +252,6 @@
       "distributeByRight": "by right edges",
       "distributeByBottom": "by bottom edges",
       "moreAlign": "More alignment options…",
-      "protectList": "Protection list…",
       "fillOptions": "Fill options…",
       "lineOptions": "Line options…",
       "shadowOptions": "Shadow options…",
@@ -397,7 +396,34 @@
       "cancel": "Cancel"
     },
     "layers": "Layers",
-    "freehand": "Freehand"
+    "freehand": "Freehand",
+    "protection": {
+      "title": "Protection List",
+      "sizeSection": "Size & Position:",
+      "connectorSection": "Connector:",
+      "editSection": "Editing:",
+      "pickSection": "Selection & Deletion:",
+      "styleSection": "Style & Theme:",
+      "width": "Lock width",
+      "height": "Lock height",
+      "aspect": "Lock aspect ratio",
+      "x": "Lock horizontal position",
+      "y": "Lock vertical position",
+      "rotation": "Lock rotation",
+      "start": "Lock start point",
+      "end": "Lock end point",
+      "text": "Prevent text editing",
+      "ungroup": "Prevent ungrouping",
+      "select": "Prevent selecting",
+      "delete": "Prevent deleting",
+      "edge_pick": "Prevent edge picking",
+      "connect": "Prevent connecting",
+      "style": "Lock style",
+      "group_style": "Lock group style",
+      "group_fill": "Lock group fill",
+      "theme": "Lock theme",
+      "clearAll": "Clear all protection"
+    }
   },
   "rail": {
     "collapse": "Collapse sidebar",

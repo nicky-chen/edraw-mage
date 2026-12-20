@@ -6,6 +6,7 @@ import type { ConnectorKind } from "./ConnectorKind";
 import type { DashStyle } from "./DashStyle";
 import type { LinearGradient } from "./LinearGradient";
 import type { Point } from "./Point";
+import type { Protection } from "./Protection";
 import type { RenderItemKind } from "./RenderItemKind";
 import type { Shadow } from "./Shadow";
 import type { ShapeKind } from "./ShapeKind";
@@ -131,4 +132,9 @@ auto_fit?: AutoFit,
  * 经 `asset_get` 取回字节，之后按这个 id 复用。渲染项里只带引用，手势帧就不必反复传图片数据。
  * 旧数据没有这个字段时按 `None`。
  */
-href?: string, };
+href?: string, 
+/**
+ * 保护清单（「锁定」下拉里逐项的保护；`locked` 是它上面的一把全锁）：给界面回显保护清单、
+ * 决定哪些控件置灰用。一项都没开时不出现，旧场景没有这个字段时按全不保护。
+ */
+protection?: Protection, };

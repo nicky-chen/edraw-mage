@@ -13,6 +13,7 @@ use super::model::{
     Page, Script, Shadow, ShapeKind, Stroke, TextAlign, TextStyle, VAlign,
 };
 use super::ops::{Alignment, DistributeAxis, DistributeBasis, Reorder, SameWhat};
+use super::protection::ProtectionAspect;
 use super::render::RenderItem;
 use super::snap::GuideLine;
 
@@ -123,6 +124,10 @@ pub struct SelectionBox {
     /// 选区里有成组的元素（「取消组合」可用）。
     #[serde(default)]
     pub grouped: bool,
+    /// 选区能不能旋转（前端照它决定画不画旋转手柄）：选区里的元素全部锁定、或全部被保护清单
+    /// 锁了旋转时为假。
+    #[serde(default)]
+    pub rotatable: bool,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -407,6 +412,18 @@ pub enum ArrangeAction {
     MakeSame {
         what: SameWhat,
     },
+    /// 设置保护清单的一项（见 `engine::protection`）：`aspect` 是哪一项，`on` 是开还是关。
+    /// 作用于当前选择集里的全部元素（对某类元素没有意义的项——连接线上的「锁定宽度」之类——
+    /// 照样记上，只是不起作用），一步撤销。不给 `on` 时按「全开才关，否则开」切换：选区里
+    /// 全部元素都开着就关，有一部分没开（含混合态）就开。
+    SetProtection {
+        aspect: ProtectionAspect,
+        #[serde(default)]
+        #[ts(optional)]
+        on: Option<bool>,
+    },
+    /// 取消所有保护：清掉选择集里全部元素的保护清单（`locked` 不动）。
+    ClearProtection,
 }
 
 /// 排列的参照物：选择集的包围盒，或整页。

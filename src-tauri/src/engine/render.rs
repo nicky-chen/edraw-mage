@@ -17,6 +17,7 @@ use super::model::{
     Fill, FillKind, Page, Shadow, Stroke, TextAlign, TextProps, TextStyle, VAlign,
 };
 use super::ports;
+use super::protection::Protection;
 use super::routing::{self, Route};
 use super::shapes::ShapeKind;
 use super::shapes::{num, shape_path, Geometry};
@@ -161,6 +162,10 @@ pub struct RenderItem {
     #[serde(default)]
     #[ts(optional)]
     pub href: Option<String>,
+    /// 保护清单（「锁定」下拉里逐项的保护；`locked` 是它上面的一把全锁）：给界面回显保护清单、
+    /// 决定哪些控件置灰用。一项都没开时不出现，旧场景没有这个字段时按全不保护。
+    #[serde(default, skip_serializing_if = "Protection::is_empty")]
+    pub protection: Protection,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -333,6 +338,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         auto_fit: AutoFit::None,
         text_box: Bounds::from_rect(0.0, 0.0, base.width, base.height),
         href: None,
+        protection: base.protection,
     }
 }
 
@@ -2890,5 +2896,30 @@ mod tests {
             .map(|segment| crate::engine::geom::hit::distance_to_polyline(center, segment))
             .fold(f64::INFINITY, f64::min);
         assert!(nearest < 1.0, "{nearest}");
+    }
+
+    #[test]
+    fn render_items_carry_the_protection_list() {
+        use crate::engine::protection::ProtectionAspect;
+        let mut element = shape("a", 0.0, 0.0, 100.0, 50.0);
+        // 没设保护的元素：渲染项里不带这个字段（场景数据与从前一字不差）
+        let items = render_page(&page_with(vec![element.clone()]), &FakeMeasurer);
+        assert!(items[0].protection.is_empty());
+        let json = serde_json::to_value(&items[0]).expect("serialize");
+        assert!(json.get("protection").is_none(), "{json}");
+        if let Element::Shape(shape) = &mut element {
+            shape.base.protection.width = true;
+            shape.base.protection.connect = true;
+        }
+        let items = render_page(&page_with(vec![element]), &FakeMeasurer);
+        assert!(items[0].protection.has(ProtectionAspect::Width));
+        assert!(items[0].protection.has(ProtectionAspect::Connect));
+        assert!(!items[0].protection.has(ProtectionAspect::Height));
+        assert!(!items[0].locked, "保护清单不是锁定");
+        // 旧场景数据没有这个字段：读回来按全不保护
+        let mut json = serde_json::to_value(&items[0]).expect("serialize");
+        json.as_object_mut().expect("object").remove("protection");
+        let back: RenderItem = serde_json::from_value(json).expect("deserialize");
+        assert!(back.protection.is_empty());
     }
 }

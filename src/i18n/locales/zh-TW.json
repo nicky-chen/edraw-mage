@@ -252,7 +252,6 @@
       "distributeByRight": "以右邊線為基準",
       "distributeByBottom": "以下邊線為基準",
       "moreAlign": "更多對齊方式…",
-      "protectList": "保護清單…",
       "fillOptions": "填滿選項…",
       "lineOptions": "線條選項…",
       "shadowOptions": "陰影選項…",
@@ -397,7 +396,34 @@
       "cancel": "取消"
     },
     "layers": "圖層",
-    "freehand": "自由曲線"
+    "freehand": "自由曲線",
+    "protection": {
+      "title": "保護清單",
+      "sizeSection": "尺寸與位置：",
+      "connectorSection": "連接線：",
+      "editSection": "編輯：",
+      "pickSection": "選取與刪除：",
+      "styleSection": "樣式與主題：",
+      "width": "鎖定寬度",
+      "height": "鎖定高度",
+      "aspect": "鎖定長寬比",
+      "x": "鎖定水平位置",
+      "y": "鎖定垂直位置",
+      "rotation": "鎖定旋轉",
+      "start": "鎖定起點",
+      "end": "鎖定終點",
+      "text": "阻止編輯文字",
+      "ungroup": "阻止取消群組",
+      "select": "阻止選取",
+      "delete": "阻止刪除",
+      "edge_pick": "阻止邊緣選取",
+      "connect": "阻止連接",
+      "style": "鎖定樣式",
+      "group_style": "鎖定群組樣式",
+      "group_fill": "鎖定群組填滿",
+      "theme": "鎖定主題",
+      "clearAll": "取消所有保護"
+    }
   },
   "rail": {
     "collapse": "收合側邊欄",

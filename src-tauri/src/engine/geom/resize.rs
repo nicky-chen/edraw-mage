@@ -7,6 +7,7 @@
 use super::handles::Handle;
 use super::{element_center, rotate_point, rotate_vector, union_bounds, Point};
 use crate::engine::model::ElementBase;
+use crate::engine::protection::ProtectionAspect;
 
 /// 缩放后的最小尺寸（pt）。
 pub const MIN_SIZE: f64 = 1.0;
@@ -26,6 +27,10 @@ fn fit_diagonal(pointer: Point, width: f64, height: f64, dir_x: f64, dir_y: f64)
 
 /// 单元素缩放：返回新的几何（只改 x / y / width / height，旋转不变）。
 /// `pointer` 是被拖手柄当前的文档坐标；固定不动的点是对角手柄的位置。
+///
+/// 遵守元素的保护清单（见 `engine::protection`）：锁了宽 / 高，那一维不跟着指针走、另一维照常；
+/// 锁了纵横比等同于一直按着 Shift（`keep_aspect`）；纵横比锁着而某一维也锁着时，另一维要保持
+/// 比例只能一起不动，原样返回。
 pub fn resize_element(
     base: &ElementBase,
     handle: Handle,
@@ -47,11 +52,19 @@ pub fn resize_element(
     let p = rotate_point(pointer, anchor, -base.rotation).sub(anchor);
 
     let (w, h) = (base.width.max(MIN_SIZE), base.height.max(MIN_SIZE));
+    let (lock_w, lock_h) = (
+        base.protects(ProtectionAspect::Width),
+        base.protects(ProtectionAspect::Height),
+    );
+    let keep_aspect = keep_aspect || base.protects(ProtectionAspect::Aspect);
+    if (lock_w && lock_h) || (keep_aspect && (lock_w || lock_h)) {
+        return base.clone();
+    }
     let (mut new_w, mut new_h) = (w, h);
-    if let Some(dx) = dir_x {
+    if let (Some(dx), false) = (dir_x, lock_w) {
         new_w = (dx * p.x).max(MIN_SIZE);
     }
-    if let Some(dy) = dir_y {
+    if let (Some(dy), false) = (dir_y, lock_h) {
         new_h = (dy * p.y).max(MIN_SIZE);
     }
     if keep_aspect {
@@ -132,6 +145,10 @@ fn axis_aligned(rotation: f64) -> bool {
 /// 外包上），整组相对固定角缩放——基准和手柄是同一个框，一上手才不会跳。`members` 是跟着
 /// 走的元素：其中有旋转过的（不是 180° 的整数倍）就只做等比缩放，横竖倍率不同会让它
 /// 变形、跳动。没有可拖的方向返回恒等映射；`frame` 为空返回 `None`。
+///
+/// 遵守保护清单（整组操作的口径，见 `engine::protection`）：`members` 里任一元素锁了宽 / 高，
+/// 整组在这一维不动（倍率 1）；任一锁了纵横比，整组只能等比；纵横比锁着而某一维也锁着时
+/// 整组都不动，返回恒等映射。连接线没有尺寸，调用方不把它放进 `members`。
 pub fn group_scale(
     members: &[ElementBase],
     frame: &[ElementBase],
@@ -155,10 +172,38 @@ pub fn group_scale(
     );
     let offset = pointer.sub(anchor);
     let (bound_w, bound_h) = (bounds.width().max(MIN_SIZE), bounds.height().max(MIN_SIZE));
-    let mut sx = dir_x.map_or(1.0, |dx| (dx * offset.x).max(MIN_SIZE) / bound_w);
-    let mut sy = dir_y.map_or(1.0, |dy| (dy * offset.y).max(MIN_SIZE) / bound_h);
     let rotated = members.iter().any(|base| !axis_aligned(base.rotation));
-    if keep_aspect || rotated {
+    let (lock_w, lock_h) = (
+        members
+            .iter()
+            .any(|base| base.protects(ProtectionAspect::Width)),
+        members
+            .iter()
+            .any(|base| base.protects(ProtectionAspect::Height)),
+    );
+    let keep_aspect = keep_aspect
+        || rotated
+        || members
+            .iter()
+            .any(|base| base.protects(ProtectionAspect::Aspect));
+    if (lock_w && lock_h) || (keep_aspect && (lock_w || lock_h)) {
+        return Some(GroupScale {
+            anchor,
+            sx: 1.0,
+            sy: 1.0,
+        });
+    }
+    let mut sx = if lock_w {
+        1.0
+    } else {
+        dir_x.map_or(1.0, |dx| (dx * offset.x).max(MIN_SIZE) / bound_w)
+    };
+    let mut sy = if lock_h {
+        1.0
+    } else {
+        dir_y.map_or(1.0, |dy| (dy * offset.y).max(MIN_SIZE) / bound_h)
+    };
+    if keep_aspect {
         match (dir_x, dir_y) {
             (Some(dx), Some(dy)) => {
                 let scale = fit_diagonal(offset, bound_w, bound_h, dx, dy);
@@ -202,6 +247,7 @@ mod tests {
             flip_v: false,
             group_id: None,
             layer_id: None,
+            protection: Default::default(),
         }
     }
 
@@ -472,5 +518,176 @@ mod tests {
         let centered = scale.about_center(Point::new(30.0, 40.0));
         let fixed = centered.apply(Point::new(30.0, 40.0));
         assert!((fixed.x - 30.0).abs() < 1e-9 && (fixed.y - 40.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn locked_width_or_height_keeps_that_dimension_and_frees_the_other() {
+        let mut start = base(10.0, 10.0, 100.0, 50.0, 0.0);
+        start.protection.width = true;
+        // 拖东边中点：宽度锁着，什么都不动
+        assert_geom(
+            &resize_element(&start, Handle::E, Point::new(200.0, 35.0), false),
+            10.0,
+            10.0,
+            100.0,
+            50.0,
+            0.0,
+        );
+        // 拖下边中点：高照常改
+        assert_geom(
+            &resize_element(&start, Handle::S, Point::new(60.0, 110.0), false),
+            10.0,
+            10.0,
+            100.0,
+            100.0,
+            0.0,
+        );
+        // 拖东南角：只有高跟着指针，对角（西北角）照旧不动
+        assert_geom(
+            &resize_element(&start, Handle::Se, Point::new(200.0, 110.0), false),
+            10.0,
+            10.0,
+            100.0,
+            100.0,
+            0.0,
+        );
+        // 锁高：拖东边中点宽照常改、拖南边中点不动
+        let mut start = base(10.0, 10.0, 100.0, 50.0, 0.0);
+        start.protection.height = true;
+        assert_geom(
+            &resize_element(&start, Handle::E, Point::new(200.0, 35.0), false),
+            10.0,
+            10.0,
+            190.0,
+            50.0,
+            0.0,
+        );
+        assert_geom(
+            &resize_element(&start, Handle::S, Point::new(60.0, 110.0), false),
+            10.0,
+            10.0,
+            100.0,
+            50.0,
+            0.0,
+        );
+        // 宽高都锁：拖哪儿都不动
+        start.protection.width = true;
+        assert_eq!(
+            resize_element(&start, Handle::Se, Point::new(300.0, 300.0), false),
+            start
+        );
+        // 锁定的元素等同于全锁
+        let mut locked = base(10.0, 10.0, 100.0, 50.0, 0.0);
+        locked.locked = true;
+        assert_eq!(
+            resize_element(&locked, Handle::Se, Point::new(300.0, 300.0), false),
+            locked
+        );
+    }
+
+    #[test]
+    fn locked_aspect_ratio_scales_proportionally_like_holding_shift() {
+        let mut start = base(10.0, 10.0, 100.0, 50.0, 0.0);
+        start.protection.aspect = true;
+        // 拖东边中点把宽拉到 200：高按原来的比例跟着到 100（中线不动）
+        assert_geom(
+            &resize_element(&start, Handle::E, Point::new(210.0, 35.0), false),
+            10.0,
+            -15.0,
+            200.0,
+            100.0,
+            0.0,
+        );
+        // 与显式按住 Shift 的结果一模一样
+        let shifted = {
+            let mut plain = base(10.0, 10.0, 100.0, 50.0, 0.0);
+            plain.protection.aspect = false;
+            resize_element(&plain, Handle::E, Point::new(210.0, 35.0), true)
+        };
+        let locked = resize_element(&start, Handle::E, Point::new(210.0, 35.0), false);
+        assert_eq!(
+            (shifted.x, shifted.y, shifted.width, shifted.height),
+            (locked.x, locked.y, locked.width, locked.height)
+        );
+        // 纵横比锁着、宽也锁着：高要保持比例只能一起不动
+        start.protection.width = true;
+        assert_eq!(
+            resize_element(&start, Handle::S, Point::new(60.0, 110.0), false),
+            start
+        );
+        // 只剩纵横比锁着时还能等比缩放
+        start.protection.width = false;
+        assert!(resize_element(&start, Handle::S, Point::new(60.0, 110.0), false) != start);
+    }
+
+    #[test]
+    fn group_scale_honours_the_protection_of_any_member() {
+        let mut a = base(0.0, 0.0, 100.0, 100.0, 0.0);
+        let mut b = base(100.0, 0.0, 100.0, 100.0, 0.0);
+        let members = [a.clone(), b.clone()];
+        // 没有保护：拖东南角到 (400, 300)，整组横向 2 倍、纵向 3 倍
+        let free = group_scale(
+            &members,
+            &members,
+            Handle::Se,
+            Point::new(400.0, 300.0),
+            false,
+        )
+        .expect("scale");
+        assert!(
+            (free.sx - 2.0).abs() < 1e-9 && (free.sy - 3.0).abs() < 1e-9,
+            "{free:?}"
+        );
+
+        // b 锁了宽：整组横向不动，纵向照常
+        b.protection.width = true;
+        let members = [a.clone(), b.clone()];
+        let scale = group_scale(
+            &members,
+            &members,
+            Handle::Se,
+            Point::new(400.0, 300.0),
+            false,
+        )
+        .expect("scale");
+        assert!(
+            (scale.sx - 1.0).abs() < 1e-9 && (scale.sy - 3.0).abs() < 1e-9,
+            "{scale:?}"
+        );
+
+        // a 锁了纵横比：整组只能等比（取对角线方向的投影）
+        a.protection.aspect = true;
+        let members = [a.clone(), b.clone()];
+        let scale = group_scale(
+            &members,
+            &members,
+            Handle::Se,
+            Point::new(400.0, 300.0),
+            false,
+        )
+        .expect("scale");
+        // 纵横比锁着而 b 的宽也锁着：整组都不动
+        assert_eq!(
+            scale,
+            GroupScale {
+                anchor: Point::new(0.0, 0.0),
+                sx: 1.0,
+                sy: 1.0
+            }
+        );
+        b.protection.width = false;
+        let members = [a.clone(), b.clone()];
+        let scale = group_scale(
+            &members,
+            &members,
+            Handle::Se,
+            Point::new(400.0, 300.0),
+            false,
+        )
+        .expect("scale");
+        assert!(
+            (scale.sx - scale.sy).abs() < 1e-9 && scale.sx > 1.0,
+            "{scale:?}"
+        );
     }
 }

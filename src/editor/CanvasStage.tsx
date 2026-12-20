@@ -721,7 +721,9 @@ function handleCursor(handle: Handle, rotation: number): string {
 }
 
 /** 选中框：虚线随元素旋转、8 个缩放手柄 + 旋转手柄（位置与屏幕恒定尺寸都来自 Rust）。
- *  选区不可缩放（`resizable` 为假：选中有锁定的元素、或只有连接线）时不画缩放手柄。 */
+ *  选区不可缩放（`resizable` 为假：选中有锁定的元素、或只有连接线）时不画缩放手柄；
+ *  不可旋转（`rotatable` 为假：全部锁定、或没有一个单元转得了——组里任一成员锁了旋转整组都算）
+ *  时不画旋转手柄。 */
 function SelectionOverlay({ scene, zoom }: { scene: SceneDto; zoom: number }) {
   const selection = scene.selection;
   if (!selection) return null;
@@ -750,14 +752,16 @@ function SelectionOverlay({ scene, zoom }: { scene: SceneDto; zoom: number }) {
             strokeWidth={1 / zoom}
           />
         ))}
-      <circle
-        data-handle="rotate"
-        cx={geometry.rotate_handle.x}
-        cy={geometry.rotate_handle.y}
-        r={5 / zoom}
-        className="fill-background stroke-primary"
-        strokeWidth={1 / zoom}
-      />
+      {selection.rotatable !== false && (
+        <circle
+          data-handle="rotate"
+          cx={geometry.rotate_handle.x}
+          cy={geometry.rotate_handle.y}
+          r={5 / zoom}
+          className="fill-background stroke-primary"
+          strokeWidth={1 / zoom}
+        />
+      )}
     </g>
   );
 }
@@ -2462,9 +2466,14 @@ export function CanvasStage({
       return;
     const id = elementIdAt(target);
     if (id) {
+      const item = scene.items.find((candidate) => candidate.id === id);
       // 图片没有文字：双击是换一张图（位置、尺寸、边框与阴影都不动）
-      if (scene.items.find((item) => item.id === id)?.kind === "image") replaceImage(id);
-      else onEditingChange(id);
+      if (item?.kind === "image") {
+        replaceImage(id);
+        return;
+      }
+      // 保护清单：锁了「编辑文本」的元素进不了文字编辑；「阻止选中」的对拾取而言等同于隐藏
+      if (!item?.protection?.text && !item?.protection?.select) onEditingChange(id);
       return;
     }
     const point = toDoc(event);
@@ -2704,6 +2713,10 @@ export function CanvasStage({
                   tool !== "ports" &&
                   scene &&
                   hoveredItem?.kind === "shape" &&
+                  scene &&
+                  hoveredItem?.kind === "shape" &&
+                  // 「阻止连接」的图形不显示「+」：不能从它拉出相连的新图形
+                  !hoveredItem.protection?.connect &&
                   !editing && <QuickAdd item={hoveredItem} zoom={zoom} />}
                 {scene && (
                   <PageGuides

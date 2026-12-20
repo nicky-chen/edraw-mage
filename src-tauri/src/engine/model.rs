@@ -8,6 +8,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::geom::Point;
+use super::protection::Protection;
 
 /// `bool` 字段的缺省值「真」：旧文档没有这个字段时按开着算。
 fn default_true() -> bool {
@@ -154,6 +155,11 @@ pub struct ElementBase {
     #[serde(default)]
     #[ts(optional)]
     pub layer_id: Option<String>,
+    /// 保护清单（「锁定」下拉里逐项的保护）：哪一方面不能被改，见 `engine::protection`。
+    /// 旧文档没有这个字段时全不保护；一项都没开时不写出去（`locked` 是它上面的一把全锁）。
+    /// `default` + `skip_serializing_if` 让它在 TS 契约里是可选字段（`protection?: Protection`）。
+    #[serde(default, skip_serializing_if = "Protection::is_empty")]
+    pub protection: Protection,
 }
 
 impl ElementBase {
@@ -176,6 +182,7 @@ impl ElementBase {
             flip_v: false,
             group_id: None,
             layer_id: None,
+            protection: Protection::default(),
         }
     }
 }
@@ -1573,5 +1580,101 @@ mod tests {
             serde_json::from_value(serde_json::to_value(&back).expect("serialize"))
                 .expect("deserialize");
         assert_eq!(again, back);
+    }
+
+    #[test]
+    fn old_json_without_protection_defaults_to_unprotected_and_empty_is_not_written() {
+        // 没设保护的元素：写出去的 JSON 里没有 protection（与加这个字段之前的文档一字不差）
+        let element = Element::Shape(ShapeElement::new(
+            0.0,
+            0.0,
+            100.0,
+            50.0,
+            ShapeKind::Rectangle,
+        ));
+        let json = serde_json::to_value(&element).expect("serialize");
+        assert!(json["base"].get("protection").is_none(), "{json}");
+        // 模拟保护清单出现之前存下的旧文档：base 里没有这个字段
+        let mut old = json.clone();
+        old["base"]
+            .as_object_mut()
+            .expect("base 是对象")
+            .remove("protection");
+        let back: Element = serde_json::from_value(old).expect("旧文档读得回来");
+        assert_eq!(back.base().protection, Protection::default());
+        assert!(back.base().protection.is_empty(), "旧文档默认全不保护");
+        for aspect in crate::engine::protection::ProtectionAspect::ALL {
+            assert!(!back.base().protects(aspect));
+        }
+        // 逐项缺省：只写了一部分的保护对象读进来，没写的按关
+        let partial: Protection =
+            serde_json::from_value(serde_json::json!({ "width": true })).expect("缺字段按关");
+        assert!(partial.width && !partial.is_empty());
+        assert!(!partial.height && !partial.theme);
+    }
+
+    #[test]
+    fn protection_roundtrips_through_json_on_every_kind() {
+        let everything = Protection {
+            width: true,
+            height: true,
+            aspect: true,
+            x: true,
+            y: true,
+            rotation: true,
+            start: true,
+            end: true,
+            ungroup: true,
+            text: true,
+            select: true,
+            delete: true,
+            connect: true,
+            style: true,
+            group_style: true,
+            group_fill: true,
+            theme: true,
+            edge_pick: true,
+        };
+        for element in [
+            Element::Shape(ShapeElement::new(
+                0.0,
+                0.0,
+                100.0,
+                50.0,
+                ShapeKind::Rectangle,
+            )),
+            Element::Text(TextElement {
+                base: ElementBase::new(0.0, 0.0, 120.0, 40.0),
+                text: TextProps::new("你好", TextStyle::default()),
+                style: TextBoxStyle::default(),
+            }),
+            Element::Connector(ConnectorElement {
+                base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
+                connector: ConnectorKind::Straight,
+                start: Endpoint::Free { point: Point::ZERO },
+                end: Endpoint::Free {
+                    point: Point::new(10.0, 0.0),
+                },
+                waypoints: Vec::new(),
+                style: LineStyle::default(),
+                text: None,
+                avoid: true,
+                samples: Vec::new(),
+            }),
+        ] {
+            let mut element = element;
+            match &mut element {
+                Element::Shape(shape) => shape.base.protection = everything,
+                Element::Text(text) => text.base.protection = everything,
+                Element::Connector(connector) => connector.base.protection = everything,
+                Element::Image(image) => image.base.protection = everything,
+            }
+            let json = serde_json::to_value(&element).expect("serialize");
+            assert_eq!(json["base"]["protection"]["edge_pick"], true);
+            assert_eq!(json["base"]["protection"]["group_fill"], true);
+            let back: Element = serde_json::from_value(json).expect("deserialize");
+            assert_eq!(back.base().protection, everything);
+            assert_eq!(back, element);
+        }
     }
 }

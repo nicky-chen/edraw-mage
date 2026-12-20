@@ -438,6 +438,7 @@ mod tests {
             flip_v: false,
             group_id: None,
             layer_id: None,
+            protection: Default::default(),
         }
     }
 

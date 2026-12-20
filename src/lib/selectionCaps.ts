@@ -1,3 +1,4 @@
+import type { ProtectionAspect } from "@/lib/types/bindings/ProtectionAspect";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 
@@ -138,4 +139,44 @@ export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
     locked: any && caps.allLocked,
     replaceShape: caps.shapeCount > 0 && !caps.hasGroup && movable,
   };
+}
+
+/** 复选框的三态：关 / 开 / 半选（选区里一部分开、一部分关）。 */
+export type CheckState = boolean | "mixed";
+
+/**
+ * 保护清单在当前选择集上的回显（「锁定」下拉的复选框用）：每一项取选区里全部元素的最大值——
+ * 全开是开，一部分开是半选，全关是关。元素没带 `protection`（旧场景数据）按全不保护算。
+ */
+export function protectionState(items: RenderItem[]): Record<ProtectionAspect, CheckState> {
+  const of = (aspect: ProtectionAspect): CheckState => {
+    const on = items.filter((item) => item.protection?.[aspect] === true).length;
+    if (on === 0) return false;
+    return on === items.length ? true : "mixed";
+  };
+  return {
+    width: of("width"),
+    height: of("height"),
+    aspect: of("aspect"),
+    x: of("x"),
+    y: of("y"),
+    rotation: of("rotation"),
+    start: of("start"),
+    end: of("end"),
+    ungroup: of("ungroup"),
+    text: of("text"),
+    select: of("select"),
+    delete: of("delete"),
+    connect: of("connect"),
+    style: of("style"),
+    group_style: of("group_style"),
+    group_fill: of("group_fill"),
+    theme: of("theme"),
+    edge_pick: of("edge_pick"),
+  };
+}
+
+/** 选区里有没有任何一个元素开着任何一项保护（「取消所有保护」据此决定可不可点）。 */
+export function someProtection(items: RenderItem[]): boolean {
+  return items.some((item) => item.protection != null && Object.values(item.protection).some(Boolean));
 }

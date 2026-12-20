@@ -2175,6 +2175,7 @@ mod tests {
                         flip_v,
                         group_id: None,
                         layer_id: None,
+                        protection: Default::default(),
                     };
                     for filled in [true, false] {
                         for direction in directions {

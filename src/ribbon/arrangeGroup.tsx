@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 
 import { RibbonGroup } from "./RibbonControls";
 import { RibbonMenu, menuSeparator, useCloseRibbonMenu } from "./RibbonMenu";
+import { ProtectionList } from "./protectionList";
 import { SymbolPicker } from "./SymbolPicker";
 import {
   DistributeIcon,
@@ -492,7 +493,12 @@ export function ArrangeGroup() {
             menuSeparator(),
           ]}
         >
-          <ComingSoon label={m("protectList")} kind="item" />
+          {/* 保护清单：勾选即调排列命令（浮层不收），混合态半选；作用于选区里的全部元素（锁定的也算） */}
+          <ProtectionList
+            items={sel.items}
+            onToggle={(aspect, on) => arrange({ kind: "set_protection", aspect, on })}
+            onClear={() => arrange({ kind: "clear_protection" })}
+          />
         </SplitMenu>
         <RibbonMenu
           icon="replaceShape"

@@ -197,6 +197,9 @@ pub fn tint_shade(color: &str, amount: f64) -> Option<String> {
 }
 
 /// 给整页套用主题，返回变更集（没有任何变化时为空变更）。
+///
+/// 保护清单里锁了「主题」的元素不重新着色（照原样留在变更集里，撤销时不受影响），也不占形状的
+/// 取色序号——其余形状的取色顺序与它不在时一样。
 pub fn apply(page: &Page, theme: &Theme) -> ChangeSet {
     let mut shape_index = 0usize;
     let updated: Vec<Element> = page
@@ -204,6 +207,9 @@ pub fn apply(page: &Page, theme: &Theme) -> ChangeSet {
         .iter()
         .map(|element| {
             let mut element = element.clone();
+            if element.base().protection.theme {
+                return element;
+            }
             match &mut element {
                 super::model::Element::Shape(shape) => {
                     // 单色填充换成主题的填充色（透明度不变）；渐变与无填充的图形不动

@@ -130,6 +130,7 @@ fn fit_text_height(measurer: &dyn TextMeasurer, text: &mut TextElement) {
 
 /// 替换元素文字里的匹配，返回改过的元素；没有匹配返回 `None`。
 /// `only` 给出起始字符时只认这一处（当前命中）。
+/// 保护清单里「阻止编辑文本」的元素不替换（查找照样找得到它）。
 fn replace_element(
     measurer: &dyn TextMeasurer,
     element: &Element,
@@ -138,6 +139,12 @@ fn replace_element(
     opts: Options,
     only: Option<usize>,
 ) -> Option<Element> {
+    if element
+        .base()
+        .protects(crate::engine::protection::ProtectionAspect::Text)
+    {
+        return None;
+    }
     let chars: Vec<char> = text_of(element)?.content.chars().collect();
     let matches = find_matches(&chars, query, opts);
     let matches = match only {
@@ -304,6 +311,15 @@ pub fn handle_text_replace(
                     .iter()
                     .find(|element| element.base().id == element_id)
                     .expect("上面按它找到的页");
+                // 「阻止编辑文本」的元素：这一处替换不了，说明原因（整页 / 全部替换是静默跳过它）
+                if element
+                    .base()
+                    .protects(crate::engine::protection::ProtectionAspect::Text)
+                {
+                    return Err(AppError::InvalidInput(
+                        "这段文字设置了「阻止编辑文本」，不能替换".to_string(),
+                    ));
+                }
                 let updated = replace_element(
                     fonts,
                     element,

@@ -252,7 +252,6 @@
       "distributeByRight": "以右边线为基准",
       "distributeByBottom": "以下边线为基准",
       "moreAlign": "更多对齐方式…",
-      "protectList": "保护清单…",
       "fillOptions": "填充选项…",
       "lineOptions": "线条选项…",
       "shadowOptions": "阴影选项…",
@@ -397,7 +396,34 @@
       "cancel": "取消"
     },
     "layers": "图层",
-    "freehand": "自由曲线"
+    "freehand": "自由曲线",
+    "protection": {
+      "title": "保护清单",
+      "sizeSection": "尺寸与位置：",
+      "connectorSection": "连接线：",
+      "editSection": "编辑：",
+      "pickSection": "选取与删除：",
+      "styleSection": "样式与主题：",
+      "width": "锁定宽度",
+      "height": "锁定高度",
+      "aspect": "锁定纵横比",
+      "x": "锁定水平位置",
+      "y": "锁定垂直位置",
+      "rotation": "锁定旋转",
+      "start": "锁定起点",
+      "end": "锁定终点",
+      "text": "阻止编辑文本",
+      "ungroup": "阻止取消组合",
+      "select": "阻止选中",
+      "delete": "阻止删除",
+      "edge_pick": "阻止边缘拾取",
+      "connect": "阻止连接",
+      "style": "锁定样式",
+      "group_style": "锁定组合样式",
+      "group_fill": "锁定组合填充",
+      "theme": "锁定主题",
+      "clearAll": "取消所有保护"
+    }
   },
   "rail": {
     "collapse": "收起侧栏",

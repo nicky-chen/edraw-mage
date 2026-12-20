@@ -21,8 +21,8 @@ use crate::engine::dto::{
 };
 use crate::engine::geom::handles::{selection_geometry, Handle};
 use crate::engine::geom::hit::{
-    closest_point_on_polyline, hit_polyline, hit_rect, hit_shape, pick_tolerance,
-    selection_contains, selection_touches,
+    closest_point_on_polyline, edge_band, hit_polyline, hit_rect, hit_rect_interior, hit_shape,
+    hit_shape_interior, pick_tolerance, selection_contains, selection_touches,
 };
 use crate::engine::geom::resize::{group_scale, resize_element};
 use crate::engine::geom::{
@@ -36,6 +36,7 @@ use crate::engine::model::{
 };
 use crate::engine::ops;
 use crate::engine::ports::{self, PortTable};
+use crate::engine::protection::{locked_ends, unit_allows, ProtectionAspect};
 use crate::engine::shapes::Geometry;
 use crate::engine::snap;
 use crate::engine::{freehand, render, routing};
@@ -316,6 +317,7 @@ pub fn handle_selection_marquee(
 
 /// 框选结果：碰到 / 包住选区的未锁定元素，再扩展成整组（按页面顺序）；嵌套选择模式下不扩组。
 /// 把框选矩形整个包住的元素（容器、大底板）不算——在它里面框选是在选里面的东西，不是选它自己。
+/// 保护清单里「阻止选中」的元素框不进（对拾取而言等同于隐藏）。
 fn marquee_selection(page: &Page, rect: Bounds, contains: bool, nested: bool) -> Vec<String> {
     let test = if contains {
         selection_contains
@@ -326,8 +328,11 @@ fn marquee_selection(page: &Page, rect: Bounds, contains: bool, nested: bool) ->
         .elements
         .iter()
         .filter(|element| {
-            // 藏着的、锁定的（自己锁了，或在锁定的层里）框不到
-            if layers::is_locked(page, element) || layers::is_hidden(page, element) {
+            // 藏着的、锁定的（自己锁了，或在锁定的层里）、「阻止选中」的框不到
+            if layers::is_locked(page, element)
+                || layers::is_hidden(page, element)
+                || element.base().protection.select
+            {
                 return false;
             }
             let base = render::presented_base(page, element);
@@ -347,11 +352,14 @@ pub fn handle_element_delete(state: &mut EngineState, req: DeleteRequest) -> App
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?.clone();
         // 锁定的元素删不掉（防误删），先解锁（在锁定的层里就解锁图层）
+        // 锁定的元素删不掉（防误删），先解锁；保护清单里「阻止删除」的元素跳过（其余的照删）
         let ids: Vec<String> = page
             .elements
             .iter()
             .filter(|element| {
-                editor.selection.contains(&element.base().id) && !layers::is_locked(&page, element)
+                editor.selection.contains(&element.base().id)
+                    && !layers::is_locked(&page, element)
+                    && !element.base().protects(ProtectionAspect::Delete)
             })
             .map(|element| element.base().id.clone())
             .collect();
@@ -433,9 +441,17 @@ pub fn handle_gesture_begin(
             }
             GestureKind::Rotate => {
                 let page = active_page(editor)?.clone();
-                let originals = movable_selected(&page, editor);
+                let movable = movable_selected(&page, editor);
+                // 保护清单：旋转被锁的单元不跟着转（整组操作的口径），一个都转不了就没有手势；
+                // 旋转中心照旧按全部可动元素的包围盒算
+                let originals: Vec<Element> = movable
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| unit_allows(&movable, *index, ProtectionAspect::Rotation))
+                    .map(|(_, element)| element.clone())
+                    .collect();
                 let center =
-                    union_bounds(&presented(&page, &originals)).map(|bounds| bounds.center());
+                    union_bounds(&presented(&page, &movable)).map(|bounds| bounds.center());
                 match center {
                     Some(center) if !originals.is_empty() => {
                         begin_history_gesture(editor)?;
@@ -466,8 +482,17 @@ pub fn handle_gesture_begin(
             } => {
                 let page = active_page(editor)?;
                 if let Endpoint::Port { element_id, .. } = &start {
-                    if ports::find_element(page, element_id).is_none() {
-                        return Err(AppError::NotFound(format!("元素 {element_id} 不存在")));
+                    match ports::find_element(page, element_id) {
+                        None => {
+                            return Err(AppError::NotFound(format!("元素 {element_id} 不存在")));
+                        }
+                        // 保护清单的「阻止连接」：不能从它身上拉出新连接线——没有手势
+                        // （它的胶点本来就不显示）
+                        Some(source) if source.base().protection.connect => {
+                            editor.gesture = None;
+                            return scene_snapshot(state, req.zoom);
+                        }
+                        Some(_) => {}
                     }
                 }
                 // 线条工具：两端不带箭头的直线
@@ -515,12 +540,18 @@ pub fn handle_gesture_begin(
                 {
                     return Err(AppError::InvalidInput("连接线已锁定".to_string()));
                 }
-                begin_history_gesture(editor)?;
-                editor.selection = vec![connector.clone()];
-                Some(Gesture::Endpoint {
-                    id: connector,
-                    start_side,
-                })
+                // 保护清单：「锁定起点 / 终点」的那一端不能拖走、不能重新接——没有手势
+                // （`locked_ends` 是 [起点, 终点]）
+                if locked_ends(element)[usize::from(!start_side)] {
+                    None
+                } else {
+                    begin_history_gesture(editor)?;
+                    editor.selection = vec![connector.clone()];
+                    Some(Gesture::Endpoint {
+                        id: connector,
+                        start_side,
+                    })
+                }
             }
             GestureKind::Bend { connector, index } => {
                 let page = active_page(editor)?.clone();
@@ -682,14 +713,16 @@ pub(crate) fn finish_gesture(editor: &mut Editor) -> bool {
     recorded
 }
 
-/// 删除这一组元素时要一起带走的连接线：任一端钉在它们上面的、没锁定的连接线。
-/// 返回的列表包含原来那组 id，后面跟着这些连接线（按页面顺序）。
+/// 删除这一组元素时要一起带走的连接线：任一端钉在它们上面的、没锁定的连接线
+/// （保护清单里「阻止删除」的连接线也不带走）。返回的列表包含原来那组 id，后面跟着这些
+/// 连接线（按页面顺序）。
 pub(crate) fn with_attached_connectors(page: &Page, ids: &[String]) -> Vec<String> {
     let attached = |element: &Element| {
         match element {
             Element::Connector(connector) => {
-                // 锁定的连接线（自己锁了，或在锁定的层里）不跟着走
+                // 锁定的（自己锁了，或在锁定的层里）与被「阻止删除」的连接线不跟着走
                 !layers::is_locked(page, element)
+                    && !connector.base.protects(ProtectionAspect::Delete)
                 && !ids.contains(&connector.base.id)
                 && [&connector.start, &connector.end].iter().any(|endpoint| {
                     matches!(endpoint, Endpoint::Port { element_id, .. } if ids.contains(element_id))
@@ -1011,13 +1044,16 @@ pub(crate) fn connection_target(
     zoom: f64,
 ) -> (Endpoint, Vec<Point>) {
     let target = page.elements.iter().rev().find(|element| {
+        // 「阻止连接」的元素不接新线：端点拖过去不吸它（已有的连接线照常）。这里只看几何，
+        // 不看「阻止选中 / 边缘拾取」——那两项管的是选中，不是连线
         element.base().id != dragging
+            && !layers::is_hidden(page, element)
+            && !element.base().protection.connect
             && matches!(
                 element,
                 Element::Shape(_) | Element::Text(_) | Element::Image(_)
             )
-            && !layers::is_hidden(page, element)
-            && hit_element(page, element, point, zoom)
+            && hit_element_geometry(page, element, point, zoom)
     });
     let Some(element) = target else {
         return (Endpoint::Free { point }, Vec::new());
@@ -1172,9 +1208,12 @@ fn drop_degenerate_connector(editor: &mut Editor, id: &str) {
         .iter()
         .position(|element| element.base().id == id)
         .is_some_and(|index| match &page.elements[index] {
+            // 「阻止删除」的连接线不收走（新拉的临时连接线没有保护，照旧收）
             Element::Connector(connector) => {
-                let (start, end, _, _) = render::connector_ends(&page.elements, connector);
-                connector.samples.is_empty() && start.dist(end) < MIN_CONNECTOR_LENGTH
+                !connector.base.protects(ProtectionAspect::Delete) && {
+                    let (start, end, _, _) = render::connector_ends(&page.elements, connector);
+                    connector.samples.is_empty() && start.dist(end) < MIN_CONNECTOR_LENGTH
+                }
             }
             _ => false,
         });
@@ -1228,6 +1267,23 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                     Point::new(0.0, delta.y)
                 };
             }
+            // 保护清单：水平 / 垂直位置被锁的单元（自己锁了，或同组任一成员锁了）在那一维不动。
+            // 参与的元素全都两维都锁着：怎么拖都不会动，不吸附、不出参考线
+            let allows = |aspect| {
+                originals
+                    .iter()
+                    .enumerate()
+                    .any(|(index, _)| unit_allows(&originals, index, aspect))
+            };
+            let (free_x, free_y) = (allows(ProtectionAspect::X), allows(ProtectionAspect::Y));
+            if !free_x && !free_y {
+                editor.guides.clear();
+                return;
+            }
+            delta = Point::new(
+                if free_x { delta.x } else { 0.0 },
+                if free_y { delta.y } else { 0.0 },
+            );
             // 吸附关着（参考线开关关了或按着 Alt）：指针在哪元素就在哪，不出参考线
             let tolerance = SNAP_TOLERANCE_SCREEN / zoom.max(f64::MIN_POSITIVE);
             let stationary = stationary_bounds(editor, &originals);
@@ -1238,11 +1294,21 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 tolerance,
             );
             let final_delta = delta.add(snap_result.delta);
-            for original in &originals {
-                store_element(
-                    editor,
-                    ops::translate_element(original, final_delta.x, final_delta.y),
+            for (index, original) in originals.iter().enumerate() {
+                // 吸附修正按整个选区算，各单元只吃自己没被锁的那一分量
+                let step = Point::new(
+                    if unit_allows(&originals, index, ProtectionAspect::X) {
+                        final_delta.x
+                    } else {
+                        0.0
+                    },
+                    if unit_allows(&originals, index, ProtectionAspect::Y) {
+                        final_delta.y
+                    } else {
+                        0.0
+                    },
                 );
+                store_element(editor, ops::move_element(original, step.x, step.y));
             }
             editor.guides = snap_result.guides;
             editor.dirty = true;
@@ -1306,8 +1372,13 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                     }
                 }
                 many => {
-                    let members: Vec<ElementBase> =
-                        many.iter().map(|element| element.base().clone()).collect();
+                    // 保护清单的宽 / 高 / 纵横比锁只对形状 / 文本有意义（连接线没有尺寸）：
+                    // 决定整组哪一维能动时只看它们
+                    let members: Vec<ElementBase> = many
+                        .iter()
+                        .filter(|element| !matches!(element, Element::Connector(_)))
+                        .map(|element| element.base().clone())
+                        .collect();
                     let frame_bounds = union_bounds(frame);
                     // 中心缩放：以选区框的中心为固定点，被拖的边跟住指针、对边镜像
                     let corner = match (modifiers.alt, frame_bounds) {
@@ -1345,11 +1416,14 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                             }
                             Element::Connector(connector) => {
                                 // 钉在元素上的端点由元素决定；自由端点、拐点与自由曲线的采样点
-                                // 跟着同一套映射走
+                                // 跟着同一套映射走（「锁定起点 / 终点」保护的端点留在原处）
                                 let id = connector.base.id.as_str();
                                 if let Some(target) = connector_of_mut(editor, id) {
-                                    for end in [&mut target.start, &mut target.end] {
-                                        if let Endpoint::Free { point } = end {
+                                    let stuck = locked_ends(target);
+                                    for (end, stuck) in
+                                        [&mut target.start, &mut target.end].into_iter().zip(stuck)
+                                    {
+                                        if let (Endpoint::Free { point }, false) = (end, stuck) {
                                             *point = scale.apply(*point);
                                         }
                                     }
@@ -1555,8 +1629,9 @@ fn angle_of(point: Point, center: Point) -> f64 {
     rad_to_deg(vector.y.atan2(vector.x))
 }
 
-/// 元素命中（拾取用）：按元素类型分流；连接线摊平成折线后按容差判定。
-pub(crate) fn hit_element(page: &Page, element: &Element, point: Point, zoom: f64) -> bool {
+/// 元素命中（只看几何，不看保护清单）：按元素类型分流；连接线摊平成折线后按容差判定。
+/// 找连接线的落点这类「不是在选它」的场合用；画布点选走 [`hit_element`]。
+fn hit_element_geometry(page: &Page, element: &Element, point: Point, zoom: f64) -> bool {
     let base = element.base();
     match element {
         Element::Shape(shape) => {
@@ -1577,17 +1652,63 @@ pub(crate) fn hit_element(page: &Page, element: &Element, point: Point, zoom: f6
         Element::Image(image) => {
             hit_rect(base, point, pick_tolerance(image.style.stroke.width, zoom))
         }
-        Element::Connector(connector) => {
-            let route = render::route_of(page, connector);
-            let points = routing::flatten(&route, CONNECTOR_HIT_SAMPLES);
-            // 连接线比图形难点中：容差多给两个屏幕像素（随缩放换算成文档单位）
-            let screen = if zoom > 0.0 { zoom } else { 1.0 };
-            hit_polyline(
-                point,
-                &points,
-                pick_tolerance(connector.style.width, zoom) + 2.0 / screen,
-            )
+        Element::Connector(connector) => hit_connector(page, connector, point, zoom),
+    }
+}
+
+/// 连接线的命中：摊平成折线后按容差判定。
+fn hit_connector(page: &Page, connector: &ConnectorElement, point: Point, zoom: f64) -> bool {
+    let route = render::route_of(page, connector);
+    let points = routing::flatten(&route, CONNECTOR_HIT_SAMPLES);
+    // 连接线比图形难点中：容差多给两个屏幕像素（随缩放换算成文档单位）
+    let screen = if zoom > 0.0 { zoom } else { 1.0 };
+    hit_polyline(
+        point,
+        &points,
+        pick_tolerance(connector.style.width, zoom) + 2.0 / screen,
+    )
+}
+
+/// 元素命中（画布点选用）：在 [`hit_element_geometry`] 之上再看保护清单——
+/// - 「阻止选中」的元素点不到（对拾取而言等同于隐藏；锁定不算，锁定的元素照旧点得到，
+///   才能选中它去解除锁定）；
+/// - 「阻止边缘拾取」的实心图形与文本框只有点在内部才选得中：贴着描边、宽 [`edge_band`] 的
+///   边缘带不算。空心图形与连接线本来就只能点线，照旧。
+pub(crate) fn hit_element(page: &Page, element: &Element, point: Point, zoom: f64) -> bool {
+    if element.base().protection.select {
+        return false;
+    }
+    if !element.base().protection.edge_pick {
+        return hit_element_geometry(page, element, point, zoom);
+    }
+    let base = element.base();
+    match element {
+        Element::Shape(shape) => {
+            let filled = shape.style.fill.color.is_some()
+                && matches!(shape.style.fill.kind, FillKind::Solid);
+            // 空心图形只能点线，没有「内部」可收：照旧
+            if filled {
+                hit_shape_interior(
+                    base,
+                    Geometry::of(shape),
+                    point,
+                    edge_band(shape.style.stroke.width, zoom),
+                )
+            } else {
+                hit_shape(
+                    base,
+                    Geometry::of(shape),
+                    0.0,
+                    point,
+                    filled,
+                    pick_tolerance(shape.style.stroke.width, zoom),
+                )
+            }
         }
+        Element::Text(_) => hit_rect_interior(base, point, edge_band(1.0, zoom)),
+        Element::Connector(connector) => hit_connector(page, connector, point, zoom),
+        // 图片没有「描边内侧」可言：整个矩形都算命中，照几何判定
+        Element::Image(_) => hit_element_geometry(page, element, point, zoom),
     }
 }
 
@@ -1621,7 +1742,7 @@ pub fn selection_set(
 
 /// 某个元素的胶点（文档坐标）：形状是它的固定端口表（四边中点 / 符号包声明点，加自定义连接点），
 /// 文本框是四边中点；连接线没有胶点。第 i 个就是 `PortRef::Index { index: i }`。
-/// 元素不在当前页时报 `not_found`。
+/// 元素不在当前页时报 `not_found`；保护清单里「阻止连接」的元素返回空表。
 pub fn handle_glue_points(state: &mut EngineState, req: ElementIdRequest) -> AppResult<Vec<Point>> {
     let editor = state
         .editor
@@ -1633,6 +1754,10 @@ pub fn handle_glue_points(state: &mut EngineState, req: ElementIdRequest) -> App
         .iter()
         .find(|element| element.base().id == req.id)
         .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.id)))?;
+    // 「阻止连接」的元素不显示胶点：不能从它身上拉出新连接线
+    if element.base().protection.connect {
+        return Ok(Vec::new());
+    }
     Ok(match element {
         Element::Shape(shape) => ports::glue_points(element.base(), PortTable::of(shape)),
         Element::Text(_) => ports::glue_points(element.base(), ShapeKind::Rectangle),

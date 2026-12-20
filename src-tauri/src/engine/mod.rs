@@ -24,6 +24,7 @@ pub mod model;
 pub mod ops;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod ports;
+pub mod protection;
 pub mod render;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod routing;

@@ -1012,10 +1012,11 @@ export function EditorView({
     // 「粘贴到此处」：剪贴板内容的中心落到右键的位置上，不逐次错位
     pasteAt: (at) => void runThenRefresh(() => clipboardRequest({ action: "paste", zoom, at })),
     remove: () => void session.remove(zoom),
-    // 进入文字编辑：编辑唯一选中的元素
+    // 进入文字编辑：编辑唯一选中的元素（保护清单里「阻止编辑文本」的进不去）
     editText: () => {
       const [only] = scene?.selection?.ids ?? [];
-      if (only) setEditingId(only);
+      const item = only ? scene?.items.find((candidate) => candidate.id === only) : undefined;
+      if (only && !item?.protection?.text) setEditingId(only);
     },
     undo: () => void session.undo(zoom),
     redo: () => void session.redo(zoom),

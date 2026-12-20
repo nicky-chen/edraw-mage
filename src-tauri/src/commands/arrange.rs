@@ -7,6 +7,13 @@
 //! 对齐、分布、层级调整把组合当一个单元：外接框取全体成员的，整组一起动。
 //! 层级调整与取消组合遇到组里有锁定成员时整组不动（锁定的元素不跟着走）。
 //! 对齐可以相对页面（单选也能用）；只选了锁定元素时排列操作是空变更、不报错。
+//!
+//! 保护清单（「锁定」下拉里逐项的保护，见 `engine::protection`）：锁定之下每个元素还可以单独保护
+//! 某几个方面。命令遇到被保护的元素一律静默跳过（与锁定元素的处理一致）——只作用在未保护的那
+//! 一部分上，全部被保护时是空变更、不报错、不入撤销栈。整组操作的口径：平移 / 对齐 / 分布 / 旋转
+//! 按排列单元算，单元里任一成员的某一方面被保护，整个单元在这一方面不动（`units_allowing`）；
+//! 取消组合看整个组（任一成员开着就不行）；删除、剪切只跳过被保护的那个元素。
+//! `SetProtection` / `ClearProtection` 设置与清掉保护清单，走 `commit_change`、一步撤销。
 
 use tauri::State;
 
@@ -32,7 +39,9 @@ use crate::engine::model::{
 };
 use crate::engine::ops;
 use crate::engine::ports;
+use crate::engine::protection::{base_mut, unit_allows, Protection, ProtectionAspect};
 use crate::engine::render;
+use crate::engine::shapes::Geometry;
 use crate::engine::stencil;
 use crate::engine::text::TextMeasurer;
 use crate::error::{AppError, AppResult};
@@ -48,7 +57,8 @@ const QUICK_ADD_GAP: f64 = 40.0;
 /// 40pt 撑不到一个按钮，新图形要再让开，才不会正好压在「+」上。
 const QUICK_ADD_CLEAR_SCREEN: f64 = 40.0;
 
-/// 全选当前页的未锁定元素（成组的按整组选）；藏着的层里的不算。
+/// 全选当前页的未锁定元素（成组的按整组选）；藏着的层里的不算；「阻止选中」的也跳过——
+/// 它对拾取而言等同于隐藏，全选不该把点不到的东西选中（程序设置的选择集 `selection_set` 不受此限）。
 pub fn handle_selection_all(state: &mut EngineState, req: SceneRequest) -> AppResult<SceneDto> {
     {
         let editor = editor_of_mut(state)?;
@@ -57,7 +67,9 @@ pub fn handle_selection_all(state: &mut EngineState, req: SceneRequest) -> AppRe
             .elements
             .iter()
             .filter(|element| {
-                !layers::is_locked(page, element) && !layers::is_hidden(page, element)
+                !layers::is_locked(page, element)
+                    && !layers::is_hidden(page, element)
+                    && !element.base().protection.select
             })
             .map(|element| element.base().id.clone())
             .collect();
@@ -67,7 +79,8 @@ pub fn handle_selection_all(state: &mut EngineState, req: SceneRequest) -> AppRe
     scene_snapshot(state, req.zoom)
 }
 
-/// 「按类型选择」：选中当前页上指定种类的未锁定元素（成组的按整组选）。一种都没给就什么都不选。
+/// 「按类型选择」：选中当前页上指定种类的未锁定元素（成组的按整组选）；「阻止选中」的元素跳过
+/// （同「全选」）。一种都没给就什么都不选。
 pub fn handle_selection_by_kind(
     state: &mut EngineState,
     req: SelectionKindRequest,
@@ -79,7 +92,9 @@ pub fn handle_selection_by_kind(
             .elements
             .iter()
             .filter(|element| {
-                !element.base().locked && req.kinds.contains(&ElementKindTag::of(element))
+                !element.base().locked
+                    && !element.base().protection.select
+                    && req.kinds.contains(&ElementKindTag::of(element))
             })
             .map(|element| element.base().id.clone())
             .collect();
@@ -130,6 +145,25 @@ fn whole_units<'a>(page: &Page, ids: &[&'a str]) -> Vec<&'a str> {
         .collect()
 }
 
+/// `elements` 里在某一方面还能动的元素（整组操作的口径，见 [`unit_allows`]）：自己被保护、或同组
+/// 任一成员被保护的，整个单元都不算。返回它们的 id（页面顺序）。
+fn units_allowing(elements: &[Element], aspect: ProtectionAspect) -> Vec<&str> {
+    elements
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| unit_allows(elements, *index, aspect))
+        .map(|(_, element)| element.base().id.as_str())
+        .collect()
+}
+
+/// 组里任一成员的保护清单开着这一项（锁定不算：锁定的成员由 `whole_units` 把关）。
+fn group_protected(page: &Page, group: &str, aspect: ProtectionAspect) -> bool {
+    page.elements
+        .iter()
+        .filter(|element| element.base().group_id.as_deref() == Some(group))
+        .any(|element| element.base().protection.has(aspect))
+}
+
 /// 算出排列操作的变更；第二个返回值是撤销合并键（连续微调并成一步）。
 fn plan_arrange(
     editor: &Editor,
@@ -159,14 +193,30 @@ fn plan_arrange(
     let change = match action {
         ArrangeAction::Nudge { dx, dy } => {
             // 没有可动元素时静默忽略：方向键在空选区上不该弹错误。两头都钉在元素上的
-            // 连接线不算可动（走向由两端的元素决定）：只选了它时微调什么都不发生
+            // 连接线不算可动（走向由两端的元素决定）：只选了它时微调什么都不发生。
+            // 保护清单：水平 / 垂直位置被锁的单元在那一维不动（另一维照常）
             let nudged: Vec<Element> = movable
                 .iter()
-                .filter(|element| match element {
+                .enumerate()
+                .filter(|(_, element)| match element {
                     Element::Connector(connector) => !pinned_on_both_ends(connector),
                     _ => true,
                 })
-                .map(|element| ops::translate_element(element, dx, dy))
+                .filter_map(|(index, element)| {
+                    let (dx, dy) = (
+                        if unit_allows(&movable, index, ProtectionAspect::X) {
+                            dx
+                        } else {
+                            0.0
+                        },
+                        if unit_allows(&movable, index, ProtectionAspect::Y) {
+                            dy
+                        } else {
+                            0.0
+                        },
+                    );
+                    (dx != 0.0 || dy != 0.0).then(|| ops::move_element(element, dx, dy))
+                })
                 .collect();
             ops::update_elements(page, &nudged)?
         }
@@ -199,6 +249,7 @@ fn plan_arrange(
             ops::update_elements(page, &flipped)?
         }
         ArrangeAction::Rotate { degrees } => {
+            // 保护清单：旋转被锁的单元不跟着转（整组操作的口径）；旋转中心照旧按全部可动元素的包围盒算
             let center = union_bounds(
                 &movable
                     .iter()
@@ -209,7 +260,9 @@ fn plan_arrange(
             let rotated: Vec<Element> = match center {
                 Some(center) => movable
                     .iter()
-                    .map(|element| ops::rotate_element(element, center, degrees))
+                    .enumerate()
+                    .filter(|(index, _)| unit_allows(&movable, *index, ProtectionAspect::Rotation))
+                    .map(|(_, element)| ops::rotate_element(element, center, degrees))
                     .collect(),
                 None => Vec::new(),
             };
@@ -247,13 +300,20 @@ fn plan_arrange(
                 ops::group_elements(page, &movable_ids, &new_id())?
             }
         }
-        // 取消组合：选中的组里只要有一个锁定的成员就整组不动；选中的都没成组就什么都不做
+        // 取消组合：选中的组里只要有一个锁定的成员就整组不动；选中的都没成组就什么都不做。
+        // 保护清单的「阻止取消组合」同理：组里任一成员开着，这个组就不能取消组合
         ArrangeAction::Ungroup => {
             let ungroupable = whole_units(page, &movable_ids)
                 .into_iter()
                 .filter(|id| {
                     page.elements.iter().any(|element| {
-                        element.base().id == *id && element.base().group_id.is_some()
+                        element.base().id == *id
+                            && element.base().group_id.is_some()
+                            && !group_protected(
+                                page,
+                                element.base().group_id.as_deref().expect("上面确认成组"),
+                                ProtectionAspect::Ungroup,
+                            )
                     })
                 })
                 .collect::<Vec<_>>();
@@ -264,8 +324,21 @@ fn plan_arrange(
             }
         }
         ArrangeAction::Align { alignment, target } => {
-            // 只选了锁定元素：没有可动的东西，是空变更（不报「至少选中一个元素」）
-            if movable_ids.is_empty() {
+            // 保护清单：水平 / 垂直位置被锁的单元不跟着这一次对齐（按对齐的方向算），但照旧参与
+            // 「对齐到哪」。只选了锁定元素、或能动的全被保护：没有可动的东西，是空变更（不报
+            // 「至少选中一个元素」）
+            let moving = units_allowing(
+                &movable,
+                match alignment {
+                    ops::Alignment::Left | ops::Alignment::Center | ops::Alignment::Right => {
+                        ProtectionAspect::X
+                    }
+                    ops::Alignment::Top | ops::Alignment::Middle | ops::Alignment::Bottom => {
+                        ProtectionAspect::Y
+                    }
+                },
+            );
+            if moving.is_empty() {
                 ops::ChangeSet::default()
             } else {
                 // 相对选区：对齐到整份选择集的包围盒（锁定的元素参与「对齐到哪」，但不移动）；
@@ -289,7 +362,7 @@ fn plan_arrange(
                         page.size.height,
                     ),
                 };
-                ops::align_to_bounds(page, &movable_ids, alignment, bounds)?
+                ops::align_to_bounds(page, &moving, alignment, bounds)?
             }
         }
         ArrangeAction::Distribute {
@@ -297,8 +370,16 @@ fn plan_arrange(
             basis,
             target,
         } => {
+            // 保护清单：位置沿这条轴被锁的单元不跟着分布（留在原处，也不占「中间」的名额）。
             // 不足三个单元（组合算一个）就没有「中间」可言：按钮可点但无事发生，不弹错误、不入撤销栈
-            if ops::arrange_units(page, &movable_ids)?.len() < 3 {
+            let moving = units_allowing(
+                &movable,
+                match axis {
+                    crate::engine::ops::DistributeAxis::Horizontal => ProtectionAspect::X,
+                    crate::engine::ops::DistributeAxis::Vertical => ProtectionAspect::Y,
+                },
+            );
+            if ops::arrange_units(page, &moving)?.len() < 3 {
                 ops::ChangeSet::default()
             } else {
                 // 相对页面分布：沿轴在页面范围里铺开（两端贴页面两边）
@@ -306,7 +387,7 @@ fn plan_arrange(
                     crate::engine::ops::DistributeAxis::Horizontal => (0.0, page.size.width),
                     crate::engine::ops::DistributeAxis::Vertical => (0.0, page.size.height),
                 });
-                ops::distribute_with(page, &movable_ids, axis, basis, span)?
+                ops::distribute_with(page, &moving, axis, basis, span)?
             }
         }
         ArrangeAction::ReplaceShape {
@@ -384,6 +465,47 @@ fn plan_arrange(
                 None => ops::ChangeSet::default(),
             }
         }
+        // 保护清单作用于选区里的全部元素（锁定的也算：全部锁定时清单照样可看可改）。不给 `on`
+        // 时按「全开才关，否则开」切换：全部元素都开着就关，有一部分没开（含混合态）就开。
+        // 没有选中元素、或改完和原来一样时是空变更，不入撤销栈。
+        ArrangeAction::SetProtection { aspect, on } => {
+            let selected: Vec<Element> = page
+                .elements
+                .iter()
+                .filter(|element| all_ids.contains(&element.base().id.as_str()))
+                .cloned()
+                .collect();
+            let on = on.unwrap_or(
+                !selected
+                    .iter()
+                    .all(|element| element.base().protection.has(aspect)),
+            );
+            let updated: Vec<Element> = selected
+                .into_iter()
+                .map(|mut element| {
+                    base_mut(&mut element).protection.set(aspect, on);
+                    element
+                })
+                .collect();
+            ops::update_elements(page, &updated)?
+        }
+        // 取消所有保护：清掉选区里全部元素的保护清单（`locked` 不动）。一项都没开的元素不进修改
+        ArrangeAction::ClearProtection => {
+            let updated: Vec<Element> = page
+                .elements
+                .iter()
+                .filter(|element| {
+                    all_ids.contains(&element.base().id.as_str())
+                        && !element.base().protection.is_empty()
+                })
+                .cloned()
+                .map(|mut element| {
+                    base_mut(&mut element).protection = Protection::default();
+                    element
+                })
+                .collect();
+            ops::update_elements(page, &updated)?
+        }
     };
     // 连续微调并成一步撤销：合并键带上页面与选择集——换页或换选择集之后的微调是另一步，
     // 不能并到不相关的那一步里（并不进去还会把修改丢掉）
@@ -426,7 +548,11 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
                 false
             }
             ClipboardAction::Cut => {
-                let movable = movable_selected(&page, editor);
+                // 「阻止删除」的元素剪不走（剪切也是删除）：只剪其余的
+                let movable: Vec<Element> = movable_selected(&page, editor)
+                    .into_iter()
+                    .filter(|element| !element.base().protects(ProtectionAspect::Delete))
+                    .collect();
                 let ids: Vec<String> = movable
                     .iter()
                     .map(|element| element.base().id.clone())
@@ -810,6 +936,13 @@ pub fn handle_connected_shape_insert(
                 req.source
             )));
         };
+        // 「阻止连接」：不能从它身上拉出新连接线（界面上不显示它的「+」，这里是给程序调用的兜底）
+        if source.base.protection.connect {
+            return Err(AppError::InvalidInput(
+                "这个图形设置了「阻止连接」，不能从它拉出连接线".to_string(),
+            ));
+        }
+        let _geometry = Geometry::of(source);
         // 来源的固定端口表（几何来源 + 自定义连接点）：端口与胶点都从它取
         let table = ports::PortTable::of(source);
         // 「+」所在的边是按图形画出来的样子数的：朝外方向就是这个方向随来源旋转

@@ -912,7 +912,7 @@ describe("排列 · 组合 / 锁定", () => {
     expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "ungroup" });
   });
 
-  it("锁定：主体在锁定 / 解除锁定之间切换并高亮；「保护清单…」置灰", () => {
+  it("锁定：主体在锁定 / 解除锁定之间切换并高亮；下拉里带保护清单（详见 ProtectionList 测试）", () => {
     const actions = setup([shape()]);
     expect(button("锁定")).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(button("锁定"));
@@ -920,9 +920,13 @@ describe("排列 · 组合 / 锁定", () => {
     fireEvent.click(button("锁定：更多选项"));
     expect(menuItem("锁定")).toBeEnabled();
     expect(menuItem("解除锁定")).toBeDisabled();
-    expect(menuItem("保护清单…")).toHaveAttribute("aria-disabled", "true");
-    expect(menuItem("保护清单…")).toHaveAttribute("title", "保护清单…（即将推出）");
-    expect(menuItem("保护清单…")).toHaveTextContent("保护清单…");
+    // 保护清单就在这个下拉里：没带文字的图形不出现「阻止编辑文本」，也没选连接线就没有起点 / 终点
+    const lockMenu = menu("锁定");
+    expect(
+      within(lockMenu).getByRole("menuitemcheckbox", { name: "锁定宽度" }),
+    ).toHaveAttribute("aria-checked", "false");
+    expect(within(lockMenu).queryByRole("menuitemcheckbox", { name: "锁定起点" })).not.toBeInTheDocument();
+    expect(within(lockMenu).queryByRole("menuitemcheckbox", { name: "阻止编辑文本" })).not.toBeInTheDocument();
   });
 
   it("已锁定：主区是「解除锁定」并高亮；弹层里「解除锁定」可点", () => {
