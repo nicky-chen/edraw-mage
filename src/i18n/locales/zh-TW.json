@@ -1241,7 +1241,18 @@
     "chart_pie": "年度預算占比圓餅圖",
     "chart_line": "網站訪問量趨勢圖",
     "chart_gantt": "專案進度甘特圖",
-    "chart_compare": "產品銷量對比圖"
+    "chart_compare": "產品銷量對比圖",
+    "timeline_h_arrow": "箭頭時間線",
+    "timeline_h_step": "分段時間線",
+    "timeline_h_dot": "水平節點時間線",
+    "timeline_h_pin": "水平標註時間線",
+    "timeline_h_icon": "水平圖示時間線",
+    "timeline_h_photo": "水平圖片時間線",
+    "timeline_h_range": "日期區間時間線",
+    "timeline_v_dot": "垂直節點時間線",
+    "timeline_v_pin": "垂直標註時間線",
+    "timeline_v_icon": "垂直圖示時間線",
+    "timeline_v_photo": "垂直圖片時間線"
   },
   "menu": {
     "element": "圖形選單",
@@ -1630,5 +1641,25 @@
     "remove": "刪除投影片",
     "preview": "第 {{number}} 張 · {{name}}",
     "cancel": "取消框選"
+  },
+  "insertMenu": {
+    "duplicate": "複製本頁",
+    "images": "圖片庫",
+    "chart": "圖示圖表",
+    "echarts": "Apache ECharts圖表",
+    "preview": "圖表預覽",
+    "chartType": "圖表類型",
+    "pie": "圓餅圖",
+    "ring": "環圈圖",
+    "area": "區域圖",
+    "values": "圖表資料",
+    "svg": "插入 SVG 圖片",
+    "failed": "無法產生圖表"
+  },
+  "timeline": {
+    "title": "插入時間線",
+    "h": "水平時間線",
+    "v": "垂直時間線",
+    "library": "同時開啟時間線相關圖庫"
   }
 }

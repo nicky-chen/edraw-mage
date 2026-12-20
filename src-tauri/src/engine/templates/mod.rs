@@ -20,6 +20,7 @@ mod mindmap;
 mod network;
 mod org;
 mod registry;
+mod timeline;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;

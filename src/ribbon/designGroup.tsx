@@ -45,7 +45,7 @@ export function BigSplitTrigger({
 }: RibbonMenuTriggerProps & {
   icon: IconName;
   /** 主体此刻是否生效（当前页有这个页面属性）。 */
-  active: boolean;
+  active?: boolean;
   /** 点主体：切换开 / 关。 */
   onMain: () => void;
   /** 箭头的无障碍名称（「…的更多选项」）。 */

@@ -22,7 +22,7 @@
     "i18n:sync": "node scripts/i18n-sync.mjs",
     "architecture:check": "node scripts/architecture-check.mjs",
     "knip": "knip",
-    "smoke": "pnpm build:renderer && cargo build && node scripts/smoke/documents.mjs && node scripts/smoke/export.mjs && node scripts/smoke/editor.mjs && node scripts/smoke/ai.mjs && node scripts/smoke/projects.mjs && node scripts/smoke/pageSetup.mjs && node scripts/smoke/slides.mjs",
+    "smoke": "pnpm build:renderer && cargo build && node scripts/smoke/documents.mjs && node scripts/smoke/export.mjs && node scripts/smoke/editor.mjs && node scripts/smoke/ai.mjs && node scripts/smoke/projects.mjs && node scripts/smoke/pageSetup.mjs && node scripts/smoke/slides.mjs && node scripts/smoke/insert.mjs",
     "verify": "node scripts/verify.mjs",
     "tauri": "tauri"
   },
@@ -36,6 +36,7 @@
     "@tauri-apps/api": "^2.10.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "echarts": "6.0.0",
     "i18next": "^27.2.13",
     "lucide-react": "^1.94.0",
     "pptxgenjs": "4.0.1",

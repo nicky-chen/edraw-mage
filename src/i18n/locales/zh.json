@@ -1241,7 +1241,18 @@
     "chart_pie": "年度预算占比饼图",
     "chart_line": "网站访问量趋势图",
     "chart_gantt": "项目进度甘特图",
-    "chart_compare": "产品销量对比图"
+    "chart_compare": "产品销量对比图",
+    "timeline_h_arrow": "箭头时间线",
+    "timeline_h_step": "分段时间线",
+    "timeline_h_dot": "水平节点时间线",
+    "timeline_h_pin": "水平标注时间线",
+    "timeline_h_icon": "水平图标时间线",
+    "timeline_h_photo": "水平图片时间线",
+    "timeline_h_range": "日期区间时间线",
+    "timeline_v_dot": "垂直节点时间线",
+    "timeline_v_pin": "垂直标注时间线",
+    "timeline_v_icon": "垂直图标时间线",
+    "timeline_v_photo": "垂直图片时间线"
   },
   "menu": {
     "element": "图形菜单",
@@ -1630,5 +1641,25 @@
     "remove": "删除幻灯片",
     "preview": "第 {{number}} 张 · {{name}}",
     "cancel": "取消框选"
+  },
+  "insertMenu": {
+    "duplicate": "复制本页",
+    "images": "图片库",
+    "chart": "图示图表",
+    "echarts": "Apache ECharts图表",
+    "preview": "图表预览",
+    "chartType": "图表类型",
+    "pie": "饼图",
+    "ring": "环形图",
+    "area": "面积图",
+    "values": "图表数据",
+    "svg": "插入 SVG 图片",
+    "failed": "无法生成图表"
+  },
+  "timeline": {
+    "title": "插入时间线",
+    "h": "水平时间线",
+    "v": "垂直时间线",
+    "library": "同时打开时间线相关图库"
   }
 }

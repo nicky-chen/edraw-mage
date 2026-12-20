@@ -1,3 +1,5 @@
+import { EChartForm } from "./EChartForm";
+import { timelineTemplates } from "@/lib/timeline";
 import { useState, useRef, useLayoutEffect, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useEditorActions } from "@/lib/editorActions";
@@ -187,7 +189,8 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
   const [categories, setCategories] = useState<TemplateCategory[]>();
   const [error, setError] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
-  const catalog = pane === "template" || pane === "chart";
+  const echarts = pane === "chart" && view.category === "echarts";
+  const catalog = pane === "template" || (pane === "chart" && !echarts);
   useEffect(() => {
     if (!catalog) return;
     let active = true;
@@ -211,8 +214,10 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
   const matches = (s: string) => s.toLocaleLowerCase().includes(query);
   const templates = new Map<string, TemplateSummary>();
   for (const c of categories ?? []) {
-    if (view.category && c.id !== view.category) continue;
-    for (const item of c.subcategories[0]?.templates ?? []) {
+    const timeline = view.category === "timeline";
+    if (!timeline && view.category && c.id !== view.category) continue;
+    const list = timeline ? timelineTemplates([c]) : c.subcategories[0]?.templates ?? [];
+    for (const item of list) {
       if (pane === "chart" && !item.id.startsWith("chart_")) continue;
       if (matches(t(`template.${item.id}`))) templates.set(item.id, item);
     }
@@ -229,14 +234,19 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
       className="flex w-library shrink-0 flex-col gap-3 bg-background px-3 pt-4 text-xs text-foreground"
     >
       <h2 className="pl-1 text-sm font-medium">{name}</h2>
-      <input
+      {pane === "chart" && <select aria-label={t("insertMenu.chartType")} className="h-7 shrink-0 rounded-sm border border-border bg-background"
+        value={view.category} onChange={e => setView({...view,category:e.target.value,offset:0})}>
+        <option value="">{t("insertMenu.chart")}</option>
+        <option value="echarts">{t("insertMenu.echarts")}</option>
+      </select>}
+      {!echarts && <input
         className="h-8 shrink-0 rounded-md bg-secondary px-2 outline-none focus:ring-1 focus:ring-primary"
         type="search"
         aria-label={t("rail.searchMaterial", { name })}
         placeholder={t("rail.searchMaterial", { name })}
         value={view.query}
         onChange={(e) => setView({ ...view, query: e.target.value, offset: 0 })}
-      />
+      />}
       {pane === "template" && (
         <select
           className="h-7 shrink-0 rounded-sm border border-border bg-background"
@@ -245,6 +255,7 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
           onChange={(e) => setView({ ...view, category: e.target.value, offset: 0 })}
         >
           <option value="">{t("rail.all")}</option>
+          <option value="timeline">{t("ribbon.timeline")}</option>
           {categories?.map((c) => (
             <option key={c.id} value={c.id}>
               {t(`start.category.${c.id}`)}
@@ -257,7 +268,8 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
         onScroll={(e) => memory.set(pane, { ...view, offset: e.currentTarget.scrollTop })}
         className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-3"
       >
-        {pane === "chart" && (
+        {echarts && <EChartForm values={view.values} change={(values) => setView({...view,values})}/>}
+        {pane === "chart" && !echarts && (
           <DataChart values={view.values} change={(values) => setView({ ...view, values })} />
         )}
         {catalog &&

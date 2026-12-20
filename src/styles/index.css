@@ -197,6 +197,18 @@
   @apply h-2 w-2 rounded-full border-2 border-solid border-primary bg-background;
 }
 
+[data-ribbon-tab="insert"] > div { @apply my-1.5 h-auto px-2; }
+[data-ribbon-tab="insert"] > div:first-child { @apply pl-0.5 pr-2; }
+[data-ribbon-tab="insert"] > div:nth-child(3) { @apply pr-3; }
+[data-ribbon-tab="insert"] :is([data-big-command], .design-split button) > svg:first-child { @apply text-foreground; }
+[data-ribbon-tab="insert"] .design-split button:last-child > svg { @apply -mt-0.5; }
+[data-ribbon-tab="insert"] [data-big-command] > svg:last-child { @apply mb-0.5; }
+@media (max-width: 1110px) {
+  [data-ribbon-tab="insert"] > div:nth-child(n+2) { @apply px-1.5; }
+}
+[data-ribbon-tab="insert"] > div:last-child { @apply border-r border-border; }
+[data-ribbon-tab="insert"] > div > div:first-child { @apply gap-0 pt-0; }
+
 /* 设计：对齐单行命令的图标、文字和下方菜单箭头。 */
 [data-ribbon-tab="design"] > div { @apply my-1.5 h-auto px-2; }
 [data-ribbon-tab="design"] > div > div:first-child { @apply gap-0 pt-0; }
@@ -205,12 +217,12 @@
 [data-ribbon-tab="design"] > div:nth-child(3) { @apply px-3; }
 [data-ribbon-tab="design"] > div:nth-child(3) > div:first-child { @apply gap-0.5; }
 [data-ribbon-tab="design"] > div:last-child { @apply border-r border-border; }
-[data-ribbon-tab="design"] [data-big-command] {
+:is([data-ribbon-tab="design"], [data-ribbon-tab="insert"]) [data-big-command] {
   @apply h-design-action min-w-0 gap-2 px-2 pt-1.5 hover:bg-menu-hover;
 }
 [data-ribbon-tab="design"] [data-big-command][aria-pressed="true"] { @apply bg-menu-hover text-foreground; }
-[data-ribbon-tab="design"] [data-big-command] > svg:first-child { @apply h-5 w-5; }
-[data-ribbon-tab="design"] [data-big-command] > svg:last-child {
+:is([data-ribbon-tab="design"], [data-ribbon-tab="insert"]) [data-big-command] > svg:first-child { @apply h-5 w-5; }
+:is([data-ribbon-tab="design"], [data-ribbon-tab="insert"]) [data-big-command] > svg:last-child {
   @apply bottom-1 right-auto top-auto h-2.5 w-2.5;
 }
 [data-ribbon-tab="design"] :is([data-big-command], .design-split button, .design-defaults button.h-6) > svg:first-child { @apply text-foreground; }

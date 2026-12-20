@@ -20,6 +20,61 @@ function dot(cx: number, cy: number, r: number, cls = "fill-icon-blue") {
 }
 
 export const customIcons = {
+  insertPage: () => <path stroke="currentColor" d="M3.5 2h13l4 4v16h-17z" />,
+  insertTable: () => (
+    <path stroke="currentColor" d="M3 3.5h18v17H3zM3 9h18M3 15h18M9 9v11.5M15 9v11.5" />
+  ),
+  insertTemplate: () => <path stroke="currentColor" d="M2 3.5h20v17H2zM8 4v16M8 12h14" />,
+  insertImage: () => (
+    <g stroke="currentColor">
+      <path d="M2 3h20v18H2z" />
+      <circle cx="7" cy="8" r="1" />
+      <path fill="currentColor" d="m3 18 4-4 3 2 6-6 5 5v5H3z" />
+    </g>
+  ),
+  insertChart: () => (
+    <path
+      stroke="currentColor"
+      d="M2 3v18h13M5 14l5-6 4-1 4 4M17 18h6m-3-3v6M4 13h2v2H4zM10 6h2v2h-2zM17 10h2v2h-2z"
+    />
+  ),
+  insertTimeline: () => (
+    <g stroke="currentColor">
+      <path d="M5 2v20M10 6h12M10 12h8M10 18h10" />
+      {[6, 12, 18].map((y) => (
+        <circle key={y} cx="5" cy={y} r="1.3" fill="currentColor" />
+      ))}
+    </g>
+  ),
+  insertMap: () => (
+    <g stroke="currentColor">
+      <path d="M20 9q0 5-8 11Q4 14 4 9a8 8 0 1 1 16 0ZM5 18l-3 4h20l-3-4" />
+      <circle cx="12" cy="9" r="2" />
+    </g>
+  ),
+  insertMermaid: () => (
+    <path stroke="currentColor" d="M2 4q6 0 10 6 4-6 10-6-1 6-6 9-2 2-2 7h-4q0-5-2-7Q3 10 2 4Z" />
+  ),
+  insertContainer: () => <path stroke="currentColor" d="M2 3h20v18H2zM6 9h12v7H6zM6 12h12" />,
+  insertShape: () => <path stroke="currentColor" d="M2 10h12v12H2zM8 10A7 7 0 1 1 14 16" />,
+  insertVector: () => (
+    <path stroke="currentColor" d="M1 22 10 2h4l9 20h-5l-2-4H8l-2 4zM10 14h4l-2-6z" />
+  ),
+  insertVertical: () => (
+    <path
+      stroke="currentColor"
+      strokeWidth="2.4"
+      d="M1 8V4h13v4M7.5 4v16M5 20h5M19 4v16m-3-3 3 3 3-3"
+    />
+  ),
+  insertNumber: () => <path stroke="currentColor" d="M6 7h16v14H6zM2 17V3h16M12 12l2-2v8" />,
+  insertDate: () => (
+    <g stroke="currentColor">
+      <path d="M10 19H2V4h19v7M2 9h19M7 1v5m9-5v5m1 9v3l2 1" />
+      <circle cx="17" cy="17" r="5" />
+    </g>
+  ),
+  insertNote: () => <path stroke="currentColor" d="M3 21h18M4 16l1-4L16 1l4 4L9 16zM14 4l3 3" />,
   menuTriangle: () => <path d="M4 8h16l-8 9z" fill="currentColor" />,
   copy: () => (
     <>

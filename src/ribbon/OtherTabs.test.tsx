@@ -85,9 +85,9 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 10、设计 0、视图 0、符号 15、高级 4", () => {
+  it("禁用项的数量：插入 9、设计 0、视图 0、符号 15、高级 4", () => {
     const expected: Record<string, number> = {
-      insert: 10,
+      insert: 9,
       design: 0,
       view: 0,
       symbols: 15,
@@ -122,6 +122,25 @@ describe("五个选项卡不留空壳", () => {
 });
 
 describe("插入选项卡", () => {
+  it("箭头只开菜单，菜单执行选中的命令", async () => {
+    const {actions} = renderTab("insert");
+    const menu = (name: string) => fireEvent.click(screen.getByRole("button",{name:name+"更多选项"}));
+    menu("空白页");
+    expect(actions.addPage).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("menuitem").map(row=>row.textContent)).toEqual(["空白页","复制本页"]);
+    fireEvent.click(screen.getByRole("menuitem",{name:"复制本页"}));
+    expect(actions.page).toHaveBeenCalledWith({kind:"duplicate", index:0});
+    menu("图片");
+    expect(actions.insertImage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("menuitem",{name:"图片库"}));
+    expect(actions.openMaterials).toHaveBeenCalledWith("image");
+    menu("图表");
+    const charts = await screen.findAllByRole("menuitem");
+    expect(charts.map(item => item.textContent)).toEqual(["图示图表", "Apache ECharts图表"]);
+    fireEvent.click(charts[1]);
+    expect(actions.openMaterials).toHaveBeenCalledWith("echarts");
+  });
+
   it("空白页、矢量文本走已有动作", () => {
     const { actions } = renderTab("insert");
     fireEvent.click(screen.getByRole("button", { name: "空白页" }));
@@ -159,13 +178,15 @@ describe("插入选项卡", () => {
     expect(actions.insertSymbol).toHaveBeenCalledWith("container");
   });
 
-  it("模板、图表接到素材栏，时间线和地图仍禁用", () => {
+  it("模板、图表接到素材栏，时间线打开选择器", () => {
     const {actions}=renderTab("insert");
     for(const [name,id] of [["模板","template"],["图表","chart"]] as const){
       fireEvent.click(screen.getByRole("button",{name}));
       expect(actions.openMaterials).toHaveBeenLastCalledWith(id);
     }
-    for (const name of ["时间线", "地图"]) {
+    fireEvent.click(screen.getByRole("button", {name:"时间线"}));
+    expect(actions.openTimeline).toHaveBeenCalledOnce();
+    for (const name of ["地图"]) {
       const button = screen.getByRole("button", { name });
       expect(button, name).toBeDisabled();
       expect(button, name).not.toHaveAttribute("aria-haspopup");
@@ -182,7 +203,7 @@ describe("插入选项卡", () => {
     expect(actions.openMermaid).toHaveBeenCalledTimes(1);
   });
 
-  it("「图片」是能点的大按钮（不带下拉箭头）：点一下走插入图片的动作，由它去选文件", () => {
+  it("「图片」主体：点一下走插入图片的动作，由它去选文件", () => {
     const { actions } = renderTab("insert");
     const button = screen.getByRole("button", { name: "图片" });
     expect(button).toBeEnabled();

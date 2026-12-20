@@ -1,3 +1,4 @@
+import { TimelineDialog } from "@/ribbon/TimelineDialog";
 import { SlidesPanel } from "./SlidesPanel";
 import { PagePreviewStrip } from "./PagePreviewStrip";
 import { readGridNumbers } from "@/lib/gridSettings";
@@ -355,6 +356,8 @@ export function EditorView({
   const [layoutOpen,setLayoutOpen]=useState(false);
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [materialRevision, resetMaterials] = useState(0);
   const [materialMemory]=useState(()=>new Map<string,{query:string;offset:number;category:string;values:string}>());
   const [railActive, setRailActive] = useState<RailItemId>("symbols");
   /** 「存为符号」对话框开没开（符号库面板的按钮与画布右键菜单都经 `saveSelectionAsSymbol` 打开它）。 */
@@ -530,7 +533,7 @@ export function EditorView({
     const onKey = (event: KeyboardEvent) => {
       // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
-      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen) return;
+      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || timelineOpen) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
       if (document.querySelector('[data-context-menu], [role="dialog"][aria-modal="true"]')) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
@@ -661,6 +664,7 @@ export function EditorView({
     pasteSpecial,
     decorationDialog,
     mermaidOpen,
+    timelineOpen,
     focusMode,
     present,
   ]);
@@ -1356,7 +1360,25 @@ export function EditorView({
         return false;
       }
     },
-    openMaterials:(pane)=>{setRailActive(pane);setSidebarOpen(true);},
+    openTimeline: () => setTimelineOpen(true),
+    openMaterials: (pane) => {
+      if (pane === "echarts" || pane === "chart") {
+        const previous = materialMemory.get("chart");
+        materialMemory.set("chart", {
+          values: previous?.values ?? "12 25 18 39 26 45", query: "", offset: 0,
+          category: pane === "echarts" ? pane : "",
+        });
+        resetMaterials((revision) => revision + 1);
+        setRailActive("chart");
+      } else if (pane === "timeline") {
+        materialMemory.set("template", {query: "", category: "timeline", offset: 0, values: ""});
+        resetMaterials((revision) => revision + 1);
+        setRailActive("template");
+      } else {
+        setRailActive(pane);
+      }
+      setSidebarOpen(true);
+    },
     insertTemplate:(template,at,values)=>{
       const {x,y}=placeAtVisibleCenter(0,0);
       void session.placeTemplate({template,at:at??{x,y},zoom,values});
@@ -1480,7 +1502,7 @@ export function EditorView({
               <TextPane />
             ) : railActive==="symbols"? (
               <LibraryPane onOpenDialog={() => setLibraryOpen(true)} />
-            ):<MaterialPane key={railActive} pane={railActive} memory={materialMemory}/>)}
+            ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
           {stage}
           {ai.task?<AiWorkspace key={ai.task} zoom={zoom}/>:<RightRail active={panel} resume={lastPanel} onSelect={changePanel} />}
           {layersOpen && (
@@ -1545,6 +1567,7 @@ export function EditorView({
           goTo={goToHit}
         />
         {layoutOpen&&<LayoutDialog close={()=>setLayoutOpen(false)}/>}
+        {timelineOpen && <TimelineDialog close={() => setTimelineOpen(false)} />}
         <MermaidDialog
           open={mermaidOpen}
           onClose={() => setMermaidOpen(false)}

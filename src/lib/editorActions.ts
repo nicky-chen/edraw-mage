@@ -395,7 +395,7 @@ export interface EditorActions {
   rulerUnit: RulerUnit;
   setRulerUnit: (unit: RulerUnit) => void;
   openLayout: () => void;
-  openMaterials: (pane: "template" | "chart") => void;
+  openMaterials: (pane: "template" | "chart" | "image" | "timeline" | "echarts") => void;
   insertTemplate: (id: string, at?: Point, values?: TemplateInsertRequest["values"]) => void;
   textDefaults?: Pick<TextInsertRequest, "wrap" | "auto_fit">;
   setTextDefaults?: (next: Pick<TextInsertRequest, "wrap" | "auto_fit">) => void;
@@ -404,6 +404,7 @@ export interface EditorActions {
   openGridSetup: () => void;
   pagePreview: boolean;
   togglePagePreview: () => void;
+  openTimeline: () => void;
 }
 
 const noop = () => undefined;
@@ -532,6 +533,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openGridSetup: noop,
   pagePreview: false,
   togglePagePreview: noop,
+  openTimeline: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

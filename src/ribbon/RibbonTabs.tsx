@@ -45,6 +45,7 @@ import {
 import { ShapeStatsMenu } from "./ShapeStatsMenu";
 import { ArrangeGroup } from "./arrangeGroup";
 import {
+  BigSplitTrigger,
   BackgroundImageButton,
   BorderTitleButton,
   GridBackgroundButton,
@@ -252,13 +253,13 @@ function HomeTab() {
   );
 }
 
-/** 插入选项卡。模板、图表这一类没有对应元素的按钮禁用并带提示；表格由一组矩形单元格组成，
- *  入口是网格选择器 + 完整对话框。 */
+/** 插入选项卡。分体按钮的主区执行默认命令，箭头只打开下拉。 */
 function InsertTab() {
   const { t } = useTranslation();
   const actions = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
+  const split = (id: string, onMain: () => void) => ({ onMain, arrowLabel: t("ribbon.moreOptionsNamed", {name: b(id)}) });
   /** 表格对话框开着没有：状态放在选项卡上，下拉浮层收起后对话框还在。 */
   const [tableDialog, setTableDialog] = useState(false);
   const insertTable = (rows: number, cols: number, header: boolean) =>
@@ -268,46 +269,59 @@ function InsertTab() {
   return (
     <>
       <RibbonGroup label={g("page")}>
-        <BigButton icon="page" label={b("blankPage")} onClick={actions.addPage} />
+        <RibbonMenu icon="insertPage" label={b("blankPage")} trigger={BigSplitTrigger}
+          triggerProps={split("blankPage", actions.addPage)}>
+          <RibbonMenuIconItem icon="insertPage" label={b("blankPage")} onPick={actions.addPage} />
+          <RibbonMenuIconItem icon="copy" label={t("insertMenu.duplicate")} disabled={!actions.scene}
+            onPick={() => actions.scene && actions.page({kind:"duplicate",index:actions.scene.doc.active_page})} />
+        </RibbonMenu>
       </RibbonGroup>
       <RibbonGroup label={g("table")}>
         {/* 表格：下拉是 8×8 网格选择器，底部「插入表格选项…」打完整对话框 */}
-        <RibbonMenu icon="table" label={b("table")} trigger={BigButtonTrigger}>
+        <RibbonMenu icon="insertTable" label={b("table")} trigger={BigButtonTrigger}>
           <TablePicker onInsert={insertTable} onOpenOptions={() => setTableDialog(true)} />
         </RibbonMenu>
       </RibbonGroup>
       <RibbonGroup label={g("illustration")}>
-        <BigButton icon="template" label={b("template")} onClick={()=>actions.openMaterials("template")}/>
+        <BigButton icon="insertTemplate" label={b("template")} onClick={()=>actions.openMaterials("template")}/>
         {/* 图片：选一个本地文件（PNG / JPG / GIF / WebP / SVG）插到可视区正中 */}
-        <BigButton icon="image" label={b("image")} onClick={() => actions.insertImage()} />
-        <BigButton icon="chart" label={b("chart")} onClick={()=>actions.openMaterials("chart")}/>
-        <PlannedButton icon="timeline" label={b("timeline")} />
-        <PlannedButton icon="map" label={b("map")} />
-        <BigButton icon="mermaid" label={b("codeDiagram")} onClick={actions.openMermaid} />
+        <RibbonMenu icon="insertImage" label={b("image")} trigger={BigSplitTrigger}
+          triggerProps={split("image", () => actions.insertImage())}>
+          <RibbonMenuIconItem icon="insertImage" label={t("rail.insertImage")} onPick={() => actions.insertImage()} />
+          <RibbonMenuIconItem icon="insertTemplate" label={t("insertMenu.images")} onPick={() => actions.openMaterials("image")} />
+        </RibbonMenu>
+        <RibbonMenu icon="insertChart" label={b("chart")} trigger={BigSplitTrigger}
+          triggerProps={split("chart", () => actions.openMaterials("chart"))}>
+          <RibbonMenuIconItem icon="insertChart" label={t("insertMenu.chart")} onPick={() => actions.openMaterials("chart")} />
+          <RibbonMenuIconItem icon="chart" label={t("insertMenu.echarts")} onPick={() => actions.openMaterials("echarts")} />
+        </RibbonMenu>
+        <BigButton icon="insertTimeline" label={b("timeline")} onClick={actions.openTimeline} />
+        <PlannedButton icon="insertMap" label={b("map")} />
+        <BigButton icon="insertMermaid" label={b("codeDiagram")} onClick={actions.openMermaid} />
       </RibbonGroup>
       <RibbonGroup label={g("parts")}>
         {/* 容器 / 形状：带下拉的大按钮，浮层是符号选择器（容器只列「标题栏与容器」分类） */}
-        <RibbonMenu icon="container" label={b("container")} trigger={BigButtonTrigger}>
+        <RibbonMenu icon="insertContainer" label={b("container")} trigger={BigButtonTrigger}>
           <SymbolPicker category="frame" onPick={actions.insertSymbol} />
         </RibbonMenu>
-        <RibbonMenu icon="shapePart" label={b("shapePart")} trigger={BigButtonTrigger}>
+        <RibbonMenu icon="insertShape" label={b("shapePart")} trigger={BigButtonTrigger}>
           <SymbolPicker onPick={actions.insertSymbol} />
         </RibbonMenu>
       </RibbonGroup>
       <RibbonGroup label={g("text")}>
-        <BigButton icon="vectorText" label={b("vectorText")} onClick={actions.insertText} />
-        <PlannedButton icon="verticalText" label={b("verticalText")} />
+        <BigButton icon="insertVector" label={b("vectorText")} onClick={actions.insertText} />
+        <PlannedButton icon="insertVertical" label={b("verticalText")} />
         <PlannedButton icon="formula" label={b("formula")} />
         <RibbonMenu
-          icon="symbolFont"
+          icon="pageNumber"
           label={b("symbolFont")}
           trigger={BigButtonTrigger}
           triggerProps={{ keepFocus: true }}
         >
           <SymbolCharGrid onPick={actions.insertSymbolChar} />
         </RibbonMenu>
-        <PlannedButton icon="pageNumber" label={b("pageNumber")} />
-        <PlannedButton icon="date" label={b("date")} />
+        <PlannedButton icon="insertNumber" label={b("pageNumber")} />
+        <PlannedButton icon="insertDate" label={b("date")} />
       </RibbonGroup>
       <RibbonGroup label={g("other")}>
         <BigButton
@@ -318,7 +332,7 @@ function InsertTab() {
         />
         <PlannedButton icon="attachment" label={b("attachment")} />
         <BigButton
-          icon="comment"
+          icon="insertNote"
           label={b("annotation")}
           disabled={!hasSelection}
           onClick={actions.openNoteDialog}

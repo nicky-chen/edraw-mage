@@ -1241,7 +1241,18 @@
     "chart_pie": "Annual budget pie chart",
     "chart_line": "Website traffic trend chart",
     "chart_gantt": "Project schedule Gantt chart",
-    "chart_compare": "Product sales comparison"
+    "chart_compare": "Product sales comparison",
+    "timeline_h_arrow": "Arrow timeline",
+    "timeline_h_step": "Chevron timeline",
+    "timeline_h_dot": "Horizontal milestones",
+    "timeline_h_pin": "Horizontal callouts",
+    "timeline_h_icon": "Horizontal symbols",
+    "timeline_h_photo": "Horizontal pictures",
+    "timeline_h_range": "Date intervals",
+    "timeline_v_dot": "Vertical milestones",
+    "timeline_v_pin": "Vertical callouts",
+    "timeline_v_icon": "Vertical symbols",
+    "timeline_v_photo": "Vertical pictures"
   },
   "menu": {
     "element": "Shape menu",
@@ -1630,5 +1641,25 @@
     "remove": "Delete slide",
     "preview": "Slide {{number}} · {{name}}",
     "cancel": "Cancel selection"
+  },
+  "insertMenu": {
+    "duplicate": "Duplicate current page",
+    "images": "Image library",
+    "chart": "Diagram charts",
+    "echarts": "Apache ECharts",
+    "preview": "Chart preview",
+    "chartType": "Chart type",
+    "pie": "Pie",
+    "ring": "Doughnut",
+    "area": "Area",
+    "values": "Chart data",
+    "svg": "Insert SVG image",
+    "failed": "Could not render chart"
+  },
+  "timeline": {
+    "title": "Insert timeline",
+    "h": "Horizontal timelines",
+    "v": "Vertical timelines",
+    "library": "Also open the timeline library"
   }
 }

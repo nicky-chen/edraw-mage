@@ -224,6 +224,61 @@ pub(super) const TEMPLATES: &[Template] = &[
         build: super::common::common_timeline,
     },
     Template {
+        id: "timeline_h_arrow",
+        name: "箭头时间线",
+        build: || super::timeline::timeline(0),
+    },
+    Template {
+        id: "timeline_h_step",
+        name: "分段时间线",
+        build: || super::timeline::timeline(1),
+    },
+    Template {
+        id: "timeline_h_dot",
+        name: "水平节点时间线",
+        build: || super::timeline::timeline(2),
+    },
+    Template {
+        id: "timeline_h_pin",
+        name: "水平标注时间线",
+        build: || super::timeline::timeline(3),
+    },
+    Template {
+        id: "timeline_h_icon",
+        name: "水平图标时间线",
+        build: || super::timeline::timeline(4),
+    },
+    Template {
+        id: "timeline_h_photo",
+        name: "水平图片时间线",
+        build: || super::timeline::timeline(5),
+    },
+    Template {
+        id: "timeline_h_range",
+        name: "日期区间时间线",
+        build: || super::timeline::timeline(6),
+    },
+    Template {
+        id: "timeline_v_dot",
+        name: "垂直节点时间线",
+        build: || super::timeline::timeline(7),
+    },
+    Template {
+        id: "timeline_v_pin",
+        name: "垂直标注时间线",
+        build: || super::timeline::timeline(8),
+    },
+    Template {
+        id: "timeline_v_icon",
+        name: "垂直图标时间线",
+        build: || super::timeline::timeline(9),
+    },
+    Template {
+        id: "timeline_v_photo",
+        name: "垂直图片时间线",
+        build: || super::timeline::timeline(10),
+    },
+    Template {
         id: "common_concept",
         name: "人工智能概念图",
         build: super::common::common_concept,
@@ -507,7 +562,20 @@ pub(super) const CATEGORIES: &[Category] = &[
             Sub {
                 id: "timeline",
                 name: "时间线",
-                templates: &["common_timeline"],
+                templates: &[
+                    "common_timeline",
+                    "timeline_h_arrow",
+                    "timeline_h_step",
+                    "timeline_h_dot",
+                    "timeline_h_pin",
+                    "timeline_h_icon",
+                    "timeline_h_photo",
+                    "timeline_h_range",
+                    "timeline_v_dot",
+                    "timeline_v_pin",
+                    "timeline_v_icon",
+                    "timeline_v_photo",
+                ],
             },
             Sub {
                 id: "concept",
