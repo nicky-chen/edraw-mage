@@ -380,6 +380,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub arrow_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub links: Option<Vec<super::model::LinkEntry>>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -574,6 +577,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         pattern: None,
         link: base.link.as_ref().map(|link| link.url.clone()),
         note: base.note.clone(),
+        links: base.link.as_ref().and_then(|link| link.links.clone()),
         line_cap: None,
         arrow_scale: None,
         fill_tone: None,
@@ -4036,6 +4040,7 @@ mod tests {
         assert!(json.get("note").is_none(), "{json}");
         if let Element::Shape(shape) = &mut element {
             shape.base.link = Some(crate::engine::model::ElementLink {
+                links: None,
                 url: "https://example.com/docs".to_string(),
             });
             shape.base.note = Some("评审前先看这一段".to_string());

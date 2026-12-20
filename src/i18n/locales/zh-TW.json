@@ -1475,14 +1475,35 @@
       "control": "連結中不能有換行或其他控制字元",
       "scheme": "只支援 http、https、mailto 或相對連結",
       "host": "連結缺少主機名或收件人"
-    }
+    },
+    "mapping": "滑鼠點擊事件對應",
+    "document": "目前文件",
+    "file": "檔案或應用程式",
+    "folder": "資料夾",
+    "web": "網際網路位址",
+    "address": "位址",
+    "description": "描述",
+    "page": "頁碼",
+    "shape": "圖形",
+    "zoom": "縮放",
+    "browse": "瀏覽",
+    "normal": "預設",
+    "add": "新增連結",
+    "removeRow": "刪除此連結",
+    "local": "僅儲存路徑，無法從 WebUI 啟動本機檔案。",
+    "missing": "連結目標已不存在",
+    "unnamed": "超連結{{n}}",
+    "targets": "連結清單"
   },
   "note": {
     "title": "註解",
     "content": "註解內容",
     "placeholder": "寫一則註解…",
     "menuLabel": "註解…",
-    "hint": "清空內容後確定即刪除註解"
+    "hint": "清空內容後確定即刪除註解",
+    "insert": "插入註解",
+    "edit": "編輯註解",
+    "remove": "刪除註解"
   },
   "ai": {
     "task": {

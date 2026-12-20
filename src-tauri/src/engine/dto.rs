@@ -1665,6 +1665,9 @@ pub struct ElementLinkSetRequest {
     #[ts(optional)]
     pub link: Option<String>,
     pub zoom: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub links: Option<Vec<super::model::LinkEntry>>,
 }
 
 /// `element_note_set` 入参：给一个元素设注释（`note` 为 `None` 或空白是删除注释）。

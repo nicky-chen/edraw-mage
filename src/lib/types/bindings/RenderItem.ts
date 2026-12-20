@@ -7,6 +7,7 @@ import type { DashStyle } from "./DashStyle";
 import type { FillTone } from "./FillTone";
 import type { LineCap } from "./LineCap";
 import type { LinearGradient } from "./LinearGradient";
+import type { LinkEntry } from "./LinkEntry";
 import type { PatternPaint } from "./PatternPaint";
 import type { PerspectiveShadow } from "./PerspectiveShadow";
 import type { Point } from "./Point";
@@ -167,4 +168,4 @@ line_cap?: LineCap,
 /**
  * 连接线两端箭头的倍率，默认 1。
  */
-arrow_scale?: number, };
+arrow_scale?: number, links?: Array<LinkEntry>, };

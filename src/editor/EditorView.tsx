@@ -1,3 +1,5 @@
+import {pageTarget} from "@/lib/linkRules";
+import type {LinkEntry} from "@/lib/types/bindings/LinkEntry";
 import { TimelineDialog } from "@/ribbon/TimelineDialog";
 import { SlidesPanel } from "./SlidesPanel";
 import { PagePreviewStrip } from "./PagePreviewStrip";
@@ -101,6 +103,7 @@ import {
   fitZoom,
   insertArea,
   pagePlacement,
+  panCenteredAt,
   visibleRect,
   zoomIn as zoomInStep,
   zoomOut as zoomOutStep,
@@ -363,7 +366,7 @@ export function EditorView({
   /** 「存为符号」对话框开没开（符号库面板的按钮与画布右键菜单都经 `saveSelectionAsSymbol` 打开它）。 */
   const [saveSymbolOpen, setSaveSymbolOpen] = useState(false);
   /** 「超链接」「注释」对话框：右键菜单与「插入 → 其他」都经动作上下文打开它们。 */
-  const [linkDialogOpen, setLinkDialogOpen] = useState(false);
+  const [linkDialogOpen, setLinkDialogOpen] = useState<false | "links" | "mapping">(false);
   const [noteDialogOpen, setNoteDialogOpen] = useState(false);
   /** 编辑器自己直接调后端的动作（插入带样式的文本框）出的错：会话的 `error` 管不到，单独出横幅。 */
   const [actionError, setActionError] = useState<string | null>(null);
@@ -533,7 +536,7 @@ export function EditorView({
     const onKey = (event: KeyboardEvent) => {
       // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
-      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || timelineOpen) return;
+      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || timelineOpen || linkDialogOpen || noteDialogOpen) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
       if (document.querySelector('[data-context-menu], [role="dialog"][aria-modal="true"]')) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
@@ -665,6 +668,8 @@ export function EditorView({
     decorationDialog,
     mermaidOpen,
     timelineOpen,
+    linkDialogOpen,
+    noteDialogOpen,
     focusMode,
     present,
   ]);
@@ -1085,9 +1090,9 @@ export function EditorView({
   const selectionFocus = selectionCaps(scene).focus;
   /** 应用链接（null 是去掉）：命令一步撤销，随后重取场景；失败原样抛出，原因留在对话框里。 */
   const applyLink = useCallback(
-    async (link: string | null) => {
+    async (link: string | null, links?: LinkEntry[]) => {
       // 不给 ids = 当前选择集；null 在契约里是「不带这个字段」，后端按去掉链接处理
-      await elementLinkSet({ link: link ?? undefined, zoom });
+      await elementLinkSet({ link: link ?? undefined, zoom, ...(links ? {links} : {}) });
       await session.loadScene(zoom);
     },
     [session, zoom],
@@ -1338,11 +1343,34 @@ export function EditorView({
     openQrCode: () => setQrOpen(true),
     // 打开链接：交给系统的默认浏览器；失败走编辑器的错误横幅
     openLink: (url) => {
+      const target=pageTarget(url);
+      if (target) {
+        const to=scene?.pages.find(page=>page.id===target.page);
+        if(!to){setActionError(t("link.missing"));return}
+        const scale=target.zoom?Number(target.zoom)/100:zoom;
+        void (async()=>{
+          const jumped=to.id===scene?.page.id?scene:await session.page({kind:"switch",index:to.index},scale);
+          if(jumped?.page.id!==target.page)return;
+          if(!target.shape){setZoom(scale);setPan({x:0,y:0});return}
+          const shape=jumped.items.find(item=>item.id===target.shape);
+          if(!shape){setActionError(t("link.missing"));return}
+          const picked=await session.select([shape.id],scale);
+          if(picked?.page.id!==target.page)return;
+          setZoom(scale);
+          setPan(panCenteredAt(viewport.width,viewport.height,scale,picked.page,{x:shape.x+shape.width/2,y:shape.y+shape.height/2}));
+        })().catch((error:unknown)=>setActionError(String(error)));
+        return;
+      }
+      if(url.startsWith("#draw?file=")||url.startsWith("#draw?folder=")){
+        setActionError(t("link.local"));return;
+      }
       void linkOpen({ url }).catch((error: unknown) =>
         setActionError(error instanceof Error ? error.message : String(error)),
       );
     },
-    openLinkDialog: () => setLinkDialogOpen(true),
+    openLinkDialog: () => setLinkDialogOpen("links"),
+    openLinkMapping: () => setLinkDialogOpen("mapping"),
+    removeNote: () => { void applyNote(null).catch((error:unknown)=>setActionError(String(error))); },
     openNoteDialog: () => setNoteDialogOpen(true),
     openLayout:()=>setLayoutOpen(true),
     textDefaults, setTextDefaults,
@@ -1391,6 +1419,8 @@ export function EditorView({
       {linkDialogOpen && (
         <LinkDialog
           initial={selectionFocus?.link ?? null}
+          entries={selectionFocus?.links}
+          mapping={linkDialogOpen==="mapping"}
           onApply={applyLink}
           onClose={() => setLinkDialogOpen(false)}
         />

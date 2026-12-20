@@ -1475,14 +1475,35 @@
       "control": "链接里不能有换行或其他控制字符",
       "scheme": "只支持 http、https、mailto 或相对链接",
       "host": "链接缺少主机名或收件人"
-    }
+    },
+    "mapping": "鼠标点击事件映射",
+    "document": "当前文档",
+    "file": "文件或应用程序",
+    "folder": "文件夹",
+    "web": "互联网地址",
+    "address": "地址",
+    "description": "描述",
+    "page": "页码",
+    "shape": "形状",
+    "zoom": "缩放",
+    "browse": "浏览",
+    "normal": "默认",
+    "add": "添加链接",
+    "removeRow": "删除此链接",
+    "local": "仅保存路径，无法从 WebUI 启动本地文件。",
+    "missing": "链接目标已不存在",
+    "unnamed": "超链接{{n}}",
+    "targets": "链接列表"
   },
   "note": {
     "title": "注释",
     "content": "注释内容",
     "placeholder": "写一条注释…",
     "menuLabel": "注释…",
-    "hint": "清空内容后确定即删除注释"
+    "hint": "清空内容后确定即删除注释",
+    "insert": "插入注释",
+    "edit": "编辑注释",
+    "remove": "删除注释"
   },
   "ai": {
     "task": {

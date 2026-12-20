@@ -85,9 +85,9 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 7、设计 0、视图 0、符号 15、高级 4", () => {
+  it("禁用项的数量：插入 9、设计 0、视图 0、符号 15、高级 4", () => {
     const expected: Record<string, number> = {
-      insert: 7,
+      insert: 9,
       design: 0,
       view: 0,
       symbols: 15,
@@ -103,6 +103,11 @@ describe("五个选项卡不留空壳", () => {
   it.each(OTHER_TABS)("「%s」里禁用的控件都带统一提示（挂在外层），且不带下拉箭头", (tab) => {
     renderTab(tab);
     for (const control of disabledControls()) {
+      if (tab === "insert" && ["超链接更多选项", "注释更多选项"].includes(nameOf(control))) {
+        expect(control).toHaveAttribute("aria-haspopup","menu");
+        expect(control).toBeDisabled();
+        continue;
+      }
       expect(
         control.hasAttribute("aria-haspopup"),
         `禁用的「${nameOf(control)}」不该带下拉箭头`,
@@ -261,6 +266,19 @@ describe("插入选项卡", () => {
     ]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
     }
+  });
+
+  it("超链接与注释箭头读取选择内容，标记可用的命令", () => {
+    const scene=testScene({selection:{ids:["e1"],resizable:true,all_locked:false,grouped:false}});
+    scene.items[0].link="https://example.com";
+    scene.items[0].note="测试";
+    const {actions}=renderTab("insert",{scene});
+    fireEvent.click(screen.getByRole("button",{name:"超链接更多选项"}));
+    fireEvent.click(screen.getByRole("menuitem",{name:"鼠标点击事件映射"}));
+    expect(actions.openLinkMapping).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button",{name:"注释更多选项"}));
+    fireEvent.click(screen.getByRole("menuitem",{name:"删除注释"}));
+    expect(actions.removeNote).toHaveBeenCalledOnce();
   });
 
   it("超链接 / 注释：有选中时能点，各自打开对应的对话框", () => {

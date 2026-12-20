@@ -871,16 +871,69 @@ pub fn set_page_auto_expand(doc: &Document, page_id: &str, enabled: bool) -> App
     update_page(doc, after)
 }
 
+/// 文档内链接使用稳定 id。复制或导入后只迁移副本范围内的目标，其他页面保持原指向。
+pub(super) fn remap_links(
+    page: &mut Page,
+    pages: &HashMap<String, String>,
+    shapes: &HashMap<String, HashMap<String, String>>,
+) {
+    fn remap(
+        url: &mut String,
+        pages: &HashMap<String, String>,
+        shapes: &HashMap<String, HashMap<String, String>>,
+    ) {
+        let Some(target) = url.strip_prefix("#draw?page=") else {
+            return;
+        };
+        let mut parts = target.split('&');
+        let Some(old) = parts.next() else { return };
+        let Some(new) = pages.get(old) else { return };
+        let mut out = format!("#draw?page={new}");
+        for arg in parts {
+            out.push('&');
+            if let Some(id) = arg
+                .strip_prefix("shape=")
+                .and_then(|id| shapes.get(old)?.get(id))
+            {
+                out.push_str("shape=");
+                out.push_str(id);
+            } else {
+                out.push_str(arg);
+            }
+        }
+        *url = out;
+    }
+    for element in &mut page.elements {
+        if let Some(link) = &mut super::protection::base_mut(element).link {
+            remap(&mut link.url, pages, shapes);
+            for entry in link.links.iter_mut().flatten() {
+                remap(&mut entry.url, pages, shapes);
+            }
+        }
+    }
+}
+
+pub(super) fn cloned_ids(before: &[Element], after: &[Element]) -> HashMap<String, String> {
+    before
+        .iter()
+        .zip(after)
+        .map(|(a, b)| (a.base().id.clone(), b.base().id.clone()))
+        .collect()
+}
+
 /// 复制页面：克隆 `page`（新的页面 id，名字由调用方定），页内元素原位克隆并重编 id——
 /// 钉在页内元素上的连接线仍钉在副本上，成组的元素整组换成新的组 id（见 [`clone_elements`]）。
 /// 副本插到下标 `index`。
 pub fn duplicate_page(doc: &Document, page: &Page, name: &str, index: usize) -> ChangeSet {
-    let copy = Page {
+    let mut copy = Page {
         id: new_id(),
         name: name.to_string(),
         elements: clone_elements(page, &page.elements, 0.0, 0.0),
         ..page.clone()
     };
+    let pages = HashMap::from([(page.id.clone(), copy.id.clone())]);
+    let shapes = HashMap::from([(page.id.clone(), cloned_ids(&page.elements, &copy.elements))]);
+    remap_links(&mut copy, &pages, &shapes);
     insert_page(doc, copy, Some(index))
 }
 

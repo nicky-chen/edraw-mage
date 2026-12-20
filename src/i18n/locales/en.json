@@ -1475,14 +1475,35 @@
       "control": "Links can’t contain line breaks or other control characters",
       "scheme": "Only http, https, mailto, or relative links are supported",
       "host": "The link is missing a host or recipient"
-    }
+    },
+    "mapping": "Mouse click mapping",
+    "document": "Current document",
+    "file": "File or application",
+    "folder": "Folder",
+    "web": "Internet address",
+    "address": "Address",
+    "description": "Description",
+    "page": "Page",
+    "shape": "Shape",
+    "zoom": "Zoom",
+    "browse": "Browse",
+    "normal": "Default",
+    "add": "Add link",
+    "removeRow": "Delete this link",
+    "local": "Path only. Local files cannot be launched from WebUI.",
+    "missing": "The linked page or shape is no longer available",
+    "unnamed": "Link {{n}}",
+    "targets": "Links"
   },
   "note": {
     "title": "Note",
     "content": "Note text",
     "placeholder": "Write a note…",
     "menuLabel": "Note…",
-    "hint": "Clear the text and confirm to delete the note"
+    "hint": "Clear the text and confirm to delete the note",
+    "insert": "Insert note",
+    "edit": "Edit note",
+    "remove": "Remove note"
   },
   "ai": {
     "task": {

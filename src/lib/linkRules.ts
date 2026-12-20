@@ -47,3 +47,22 @@ export function linkProblem(value: string): LinkProblem | null {
   if (lower === "mailto") return rest.trim() === "" ? "host" : null;
   return "scheme";
 }
+
+// 使用文档内的稳定页面与元素 id。保留普通相对链接的语义。
+export function localPageLink(page: string, shape = "", zoom = "") {
+  const params = new URLSearchParams({ page });
+  if (shape) params.set("shape", shape);
+  if (zoom) params.set("zoom", zoom);
+  return "#draw?" + params.toString();
+}
+
+export function pageTarget(url: string) {
+  if (!url.startsWith("#draw?page=")) return null;
+  const params = new URLSearchParams(url.slice(6));
+  const zoom = Number(params.get("zoom"));
+  return {
+    page: params.get("page") ?? "",
+    shape: params.get("shape") ?? "",
+    zoom: [50, 75, 100, 125, 150, 200, 300, 400].includes(zoom) ? String(zoom) : "",
+  };
+}

@@ -304,12 +304,23 @@ pub struct ElementBase {
     pub note: Option<String>,
 }
 
-/// 元素超链接：只保存地址本身，打开方式由界面决定（`link_open` 命令按平台交给系统浏览器）。
+/// 元素超链接：默认地址与可选清单，打开方式由界面决定（`link_open` 命令按平台交给系统浏览器）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/ElementLink.ts")]
 pub struct ElementLink {
     /// 地址：http / https / mailto，或相对链接。命令层校验非空、不超过 2000 字符。
     pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub links: Option<Vec<LinkEntry>>,
+}
+
+/// 可选的链接清单；默认点击目标仍记在 link，兼容单地址文档。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/LinkEntry.ts")]
+pub struct LinkEntry {
+    pub url: String,
+    pub description: String,
 }
 
 impl ElementBase {
@@ -2384,6 +2395,7 @@ mod tests {
         let mut linked = element.clone();
         let linked_base = crate::engine::protection::base_mut(&mut linked);
         linked_base.link.replace(ElementLink {
+            links: None,
             url: "https://example.com/a?b=1".to_string(),
         });
         linked_base.note.replace("先看需求文档".to_string());

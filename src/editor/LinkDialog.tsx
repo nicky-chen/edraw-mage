@@ -1,111 +1,381 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-
+import { FileText, Monitor, Globe, Folder, CirclePlus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
-import { LINK_MAX_LENGTH, linkProblem, type LinkProblem } from "@/lib/linkRules";
-
+import { LINK_MAX_LENGTH, linkProblem, localPageLink, pageTarget } from "@/lib/linkRules";
+import { useEditorActions } from "@/lib/editorActions";
+import { pagesRender } from "@/lib/ipc";
+import { cn } from "@/lib/utils";
+import type { LinkEntry } from "@/lib/types/bindings/LinkEntry";
+import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import { useModifier } from "./shortcuts";
 
-/**
- * 「超链接」对话框：输入框预填选中元素现有的链接；确定前先在本地校验一次（后端还会再校验）。
- * 「去掉链接」把链接清掉，确定 / 取消走常规路径，Esc 由对话框基座负责关闭。
- */
+const types = { document: FileText, file: Monitor, web: Globe, folder: Folder };
+type Kind = keyof typeof types;
+const control =
+  "h-6 w-full min-w-0 rounded-md border border-border bg-background px-1.5 outline-none focus:border-primary disabled:bg-muted disabled:text-disabled";
+const modes = Object.keys(types) as Kind[];
+function mode(url: string): Kind {
+  if (pageTarget(url)) return "document";
+  if (url.startsWith("#draw?file=")) return "file";
+  if (url.startsWith("#draw?folder=")) return "folder";
+  return "web";
+}
+
 export function LinkDialog({
   initial,
+  entries,
   onApply,
   onClose,
+  mapping = false,
 }: {
-  /** 选中元素现有的链接；没有为 null。 */
   initial: string | null;
-  /** 应用链接（null 是去掉链接）。失败时抛出，消息留在对话框里、不关。 */
-  onApply: (link: string | null) => Promise<void>;
+  entries?: LinkEntry[];
+  onApply: (link: string | null, links?: LinkEntry[]) => Promise<void>;
   onClose: () => void;
+  mapping?: boolean;
 }) {
   const { t } = useTranslation();
+  const { scene } = useEditorActions();
   const mod = useModifier();
-  const inputId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState(initial ?? "");
-  const [error, setError] = useState<string | null>(null);
+  const fallback = (i: number) => t("link.unnamed", { n: i + 1 });
+  const [list, setList] = useState<LinkEntry[]>(() =>
+    entries?.length ? entries : [{ url: initial ?? "", description: fallback(0) }],
+  );
+  const [index, pick] = useState(() =>
+    Math.max(
+      0,
+      list.findIndex((e) => e.url === initial),
+    ),
+  );
+  const [main, selectMain] = useState(index);
+  const [previews, load] = useState<PagePreview[]>();
   const [busy, setBusy] = useState(false);
-
-  // 打开时光标落在地址框里并选中现有地址（直接改 / 覆盖都顺手）
+  const [error, fail] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const current = list[index];
+  const type = mode(current.url);
+  const target = pageTarget(current.url);
+  const local = type === "file" || type === "folder";
+  const address = local
+    ? (new URLSearchParams(current.url.slice(6)).get(type) ?? "")
+    : target
+      ? ""
+      : current.url;
+  const items =
+    target?.page === scene?.page.id
+      ? scene?.items
+      : previews?.find((p) => p.id === target?.page)?.items;
+  const pages = scene?.pages ?? [];
   useEffect(() => {
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, []);
-
-  const messageOf = (problem: LinkProblem) => t(`link.error.${problem}`, { max: LINK_MAX_LENGTH });
-
-  const apply = async (link: string | null) => {
+    if (type !== "document" || previews || !scene) return;
+    let live = true;
+    void pagesRender()
+      .then((p) => {
+        if (live) load(p);
+      })
+      .catch((e) => {
+        if (live) fail(String(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [previews, scene, type]);
+  useEffect(() => {
+    if (type !== "document") {
+      input.current?.focus();
+      input.current?.select();
+    }
+  }, [type]);
+  const update = (patch: Partial<LinkEntry>) => {
+    setList(list.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)));
+    fail("");
+  };
+  function choose(kind: Kind) {
+    if (type === kind) return;
+    const url =
+      kind === "document"
+        ? localPageLink(scene?.page.id ?? "")
+        : kind === "web"
+          ? ""
+          : "#draw?" + kind + "=";
+    update({ url });
+  }
+  async function save(remove = false) {
+    if (busy) return;
     setBusy(true);
-    setError(null);
+    fail("");
     try {
-      await onApply(link);
+      if (remove) await onApply(null);
+      else {
+        const links = list.map((entry, i) => ({
+          description: entry.description.trim() || fallback(i),
+          url: entry.url.trim(),
+        }));
+        for (const [i, entry] of links.entries()) {
+          const kind = mode(entry.url);
+          const problem = linkProblem(entry.url);
+          if (
+            problem ||
+            ((kind === "file" || kind === "folder") &&
+              !new URLSearchParams(entry.url.slice(6)).get(kind)?.trim())
+          ) {
+            pick(i);
+            fail(t("link.error." + (problem ?? "empty"), { max: LINK_MAX_LENGTH }));
+            return;
+          }
+          const ref = pageTarget(entry.url);
+          if (ref && !pages.some((page) => page.id === ref.page)) {
+            pick(i);
+            fail(t("link.missing"));
+            return;
+          }
+        }
+        if (links.length === 1 && links[0].description === fallback(0)) await onApply(links[0].url);
+        else await onApply(links[main].url, links);
+      }
       onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
-  };
-
-  const submit = () => {
-    const problem = linkProblem(value);
-    if (problem) {
-      setError(messageOf(problem));
+  }
+  function remove() {
+    if (list.length === 1) {
+      if (initial) void save(true);
+      else update({ url: "", description: fallback(0) });
       return;
     }
-    void apply(value.trim());
-  };
-
+    setList(list.filter((_, i) => i !== index));
+    selectMain(main === index ? 0 : main > index ? main - 1 : main);
+    pick(Math.max(0, index - 1));
+    fail("");
+  }
+  const footer = (
+    <div className="mt-auto flex justify-end gap-4">
+      <Button
+        variant="secondary"
+        size="sm"
+        className="w-selection-action"
+        disabled={busy}
+        onClick={onClose}
+      >
+        {t("common.cancel")}
+      </Button>
+      <Button type="submit" size="sm" className="w-selection-action" disabled={busy}>
+        {t("common.confirm")}
+      </Button>
+    </div>
+  );
   return (
-    <Modal title={t("link.title")} onClose={onClose} className="w-96">
+    <Modal
+      title={t(mapping ? "link.mapping" : "link.title")}
+      onClose={onClose}
+      centeredTitle
+      className={cn("max-h-full max-w-full", mapping ? "w-96" : "h-timeline-height w-link-width")}
+    >
       <form
-        className="flex min-h-0 flex-1 flex-col"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6 text-xs"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
         }}
       >
-        <div className="flex flex-col gap-2 p-4">
-          <label htmlFor={inputId} className="text-xs text-muted-foreground">
-            {t("link.url")}
-          </label>
-          <input
-            ref={inputRef}
-            id={inputId}
-            value={value}
-            maxLength={LINK_MAX_LENGTH}
-            placeholder={t("link.placeholder")}
-            aria-invalid={error !== null}
-            onChange={(event) => {
-              setValue(event.target.value);
-              setError(null);
-            }}
-            className="h-8 rounded-sm border border-border bg-background px-2 text-sm text-foreground outline-none focus:border-primary"
-          />
-          <p className="text-xs text-muted-foreground">{t("link.hint", { mod })}</p>
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-        </div>
-        <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-t border-border px-4">
-          <Button variant="secondary" disabled={busy} onClick={() => void apply(null)}>
-            {t("link.remove")}
-          </Button>
-          <div className="flex gap-2">
-            <Button variant="secondary" disabled={busy} onClick={onClose}>
-              {t("common.cancel")}
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {t("common.confirm")}
-            </Button>
+        {mapping ? (
+          <fieldset className="mb-4 flex max-h-72 flex-col gap-2 overflow-auto">
+            <legend className="mb-3 text-secondary-foreground">{t("link.hint", { mod })}</legend>
+            {list.map((entry, i) => (
+              <label key={i} className="flex items-center gap-2 rounded-md p-2 hover:bg-menu-hover">
+                <input
+                  type="radio"
+                  className="accent-primary"
+                  name="primary"
+                  checked={main === i}
+                  onChange={() => selectMain(i)}
+                />
+                <span className="truncate">{entry.description}</span>
+              </label>
+            ))}
+          </fieldset>
+        ) : (
+          <div className="flex gap-6">
+            <div className="flex w-link-nav shrink-0 flex-col gap-1">
+              {modes.map((kind) => {
+                const Glyph = types[kind];
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    disabled={kind === "document" && !pages.length}
+                    aria-pressed={kind === type}
+                    onClick={() => choose(kind)}
+                    className={cn(
+                      "flex flex-col items-center justify-center gap-2 rounded-md py-3 hover:bg-menu-hover disabled:text-disabled",
+                      kind === type && "bg-accent text-primary",
+                    )}
+                  >
+                    <Glyph size={20} />
+                    {t(`link.${kind}`)}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="grid gap-4 pt-2">
+                <label className="flex items-center gap-1">
+                  <span className="w-16 shrink-0">{t("link.address")}</span>
+                  <input
+                    ref={input}
+                    aria-label={t("link.url")}
+                    disabled={!!target}
+                    maxLength={LINK_MAX_LENGTH}
+                    className={control}
+                    value={address}
+                    title={local ? t("link.local") : t("link.placeholder")}
+                    aria-invalid={!!error}
+                    onChange={(e) =>
+                      update({
+                        url: local
+                          ? "#draw?" + new URLSearchParams({ [type]: e.target.value }).toString()
+                          : e.target.value,
+                      })
+                    }
+                  />
+                  <button
+                    type="button"
+                    disabled
+                    className="h-6 w-16 shrink-0 rounded-md border border-border text-disabled"
+                  >
+                    {t("link.browse")}
+                  </button>
+                </label>
+                <label className="flex items-center gap-1">
+                  <span className="w-16 shrink-0">{t("link.page")}</span>
+                  <select
+                    className={control}
+                    disabled={!target}
+                    value={target?.page ?? ""}
+                    onChange={(e) =>
+                      update({ url: localPageLink(e.target.value, "", target?.zoom) })
+                    }
+                  >
+                    <option disabled value="" />
+                    {pages.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-1">
+                  <span className="w-16 shrink-0">{t("link.shape")}</span>
+                  <select
+                    className={control}
+                    disabled={!target}
+                    value={target?.shape ?? ""}
+                    onChange={(e) =>
+                      target &&
+                      update({ url: localPageLink(target.page, e.target.value, target.zoom) })
+                    }
+                  >
+                    <option value="">{target ? t("fields.none") : ""}</option>
+                    {items?.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.raw_text?.trim() || item.id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-1">
+                  <span className="w-16 shrink-0">{t("link.zoom")}</span>
+                  <select
+                    className={control}
+                    disabled={!target}
+                    value={target?.zoom ?? ""}
+                    onChange={(e) =>
+                      target &&
+                      update({ url: localPageLink(target.page, target.shape, e.target.value) })
+                    }
+                  >
+                    <option value="">{t("link.normal")}</option>
+                    {[50, 75, 100, 125, 150, 200, 300, 400].map((n) => (
+                      <option key={n} value={n}>
+                        {n}%
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-1">
+                  <span className="w-16 shrink-0">{t("link.description")}</span>
+                  <input
+                    className={control}
+                    value={current.description}
+                    maxLength={200}
+                    onChange={(e) => update({ description: e.target.value })}
+                  />
+                </label>
+              </div>
+              <div
+                role="listbox"
+                aria-label={t("link.targets")}
+                className="mt-4 h-28 overflow-auto rounded-md border border-border p-1"
+              >
+                {list.map((entry, i) => (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={i === index}
+                    key={i}
+                    title={entry.url}
+                    onClick={() => {
+                      pick(i);
+                      fail("");
+                    }}
+                    className={cn(
+                      "block h-7 w-full truncate rounded-md px-3 text-left hover:bg-menu-hover",
+                      index === i && "bg-menu-hover",
+                    )}
+                  >
+                    {entry.description || fallback(i)}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-1 flex h-7 gap-2">
+                <button
+                  type="button"
+                  className="rounded-md px-1 hover:bg-menu-hover"
+                  aria-label={t("link.add")}
+                  disabled={list.length >= 64}
+                  onClick={() => {
+                    setList([...list, { url: "", description: fallback(list.length) }]);
+                    pick(list.length);
+                    fail("");
+                  }}
+                >
+                  <CirclePlus size={18} />
+                </button>
+                <button
+                  type="button"
+                  className="rounded-md px-1 hover:bg-menu-hover"
+                  aria-label={t(list.length === 1 ? "link.remove" : "link.removeRow")}
+                  onClick={remove}
+                >
+                  <Trash2 size={17} />
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
+        {error ? (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        ) : (
+          local && <p className="text-muted-foreground">{t("link.local")}</p>
+        )}
+        {footer}
       </form>
     </Modal>
   );

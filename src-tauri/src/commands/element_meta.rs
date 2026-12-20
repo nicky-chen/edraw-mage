@@ -113,6 +113,7 @@ pub fn validated_link(link: Option<&str>) -> AppResult<Option<ElementLink>> {
     let url = check_common(trimmed, "链接", MAX_LINK_LENGTH, false)?;
     check_scheme(url, true)?;
     Ok(Some(ElementLink {
+        links: None,
         url: url.to_string(),
     }))
 }
@@ -143,6 +144,25 @@ pub fn handle_element_link_set(
     req: ElementLinkSetRequest,
 ) -> AppResult<SceneDto> {
     let link = validated_link(req.link.as_deref())?;
+    let mut links = req.links.filter(|entries| !entries.is_empty());
+    if let Some(entries) = &mut links {
+        if entries.len() > 64 {
+            return Err(AppError::InvalidInput("链接数量不能超过 64".into()));
+        }
+        for entry in entries.iter_mut() {
+            entry.url = validated_link(Some(&entry.url))?
+                .ok_or_else(|| AppError::InvalidInput("链接地址不能为空".into()))?
+                .url;
+            entry.description =
+                check_common(&entry.description, "链接描述", 200, false)?.to_owned();
+        }
+        if !entries
+            .iter()
+            .any(|entry| Some(&entry.url) == link.as_ref().map(|l| &l.url))
+        {
+            return Err(AppError::InvalidInput("默认目标不在链接清单中".into()));
+        }
+    }
     let zoom = req.zoom;
     {
         let editor = editor_of_mut(state)?;
@@ -160,7 +180,11 @@ pub fn handle_element_link_set(
                 .find(|element| element.base().id == id)
                 .ok_or_else(|| AppError::NotFound(format!("元素 {id} 不存在")))?;
             let mut element = element.clone();
-            protection::base_mut(&mut element).link = link.clone();
+            let base = protection::base_mut(&mut element);
+            base.link = link.clone();
+            if let Some(active) = &mut base.link {
+                active.links = links.clone();
+            }
             seen.push(id);
             updated.push(element);
         }
@@ -320,10 +344,66 @@ mod tests {
         .expect("设置选择集");
     }
 
+    #[test]
+    fn link_list_validates_every_destination_before_changing_the_selection() {
+        let mut state = doc();
+        rect(&mut state, 5., 5., 70., 35.);
+        let request = |extra: &str| ElementLinkSetRequest {
+            ids: None,
+            link: Some("https://example.com".into()),
+            zoom: 1.,
+            links: Some(
+                ["https://example.com", extra]
+                    .into_iter()
+                    .map(|url| crate::engine::model::LinkEntry {
+                        url: url.into(),
+                        description: "说明".into(),
+                    })
+                    .collect(),
+            ),
+        };
+        assert!(handle_element_link_set(&mut state, request("javascript:bad")).is_err());
+        let applied = handle_element_link_set(&mut state, request("#draw?page=abc")).unwrap();
+        assert_eq!(applied.items[0].links.as_ref().unwrap().len(), 2);
+        let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert!(undo.items[0].links.is_none());
+        assert!(undo.items[0].link.is_none());
+    }
+
+    #[test]
+    fn internal_destinations_track_page_and_document_copies() {
+        let mut state = doc();
+        let target = rect(&mut state, 5., 5., 70., 35.);
+        let source = rect(&mut state, 100., 5., 70., 35.);
+        let id = state.editor.as_ref().unwrap().doc.pages[0].id.clone();
+        set_link(
+            &mut state,
+            Some(vec![source]),
+            Some(&format!("#draw?page={id}&shape={target}&zoom=150")),
+        );
+        let mut doc = state.editor.unwrap().doc;
+        let copy = ops::duplicate_page(&doc, &doc.pages[0], "copy", 1);
+        let check = |page: &crate::engine::model::Page| {
+            assert_ne!(page.id, id);
+            assert_eq!(
+                page.elements[1].base().link.as_ref().unwrap().url,
+                format!(
+                    "#draw?page={}&shape={}&zoom=150",
+                    page.id,
+                    page.elements[0].base().id
+                )
+            );
+        };
+        check(copy.pages[0].after.as_ref().unwrap());
+        crate::engine::file_format::reidentify(&mut doc, &mut []);
+        check(&doc.pages[0]);
+    }
+
     fn set_link(state: &mut EngineState, ids: Option<Vec<String>>, link: Option<&str>) -> SceneDto {
         handle_element_link_set(
             state,
             ElementLinkSetRequest {
+                links: None,
                 ids,
                 link: link.map(str::to_string),
                 zoom: 1.0,
@@ -390,6 +470,7 @@ mod tests {
         assert_eq!(
             link_of(&state, &id),
             Some(ElementLink {
+                links: None,
                 url: "https://example.com/a?b=1".to_string()
             })
         );
@@ -472,6 +553,7 @@ mod tests {
             let err = handle_element_link_set(
                 &mut state,
                 ElementLinkSetRequest {
+                    links: None,
                     ids: None,
                     link: Some(bad.to_string()),
                     zoom: 1.0,
@@ -486,6 +568,7 @@ mod tests {
         let err = handle_element_link_set(
             &mut state,
             ElementLinkSetRequest {
+                links: None,
                 ids: None,
                 link: Some(long),
                 zoom: 1.0,
@@ -505,6 +588,7 @@ mod tests {
         let err = handle_element_link_set(
             &mut state,
             ElementLinkSetRequest {
+                links: None,
                 ids: Some(vec!["nope".to_string()]),
                 link: Some("https://example.com".to_string()),
                 zoom: 1.0,

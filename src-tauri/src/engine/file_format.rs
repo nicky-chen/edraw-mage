@@ -232,9 +232,11 @@ impl Project {
 pub fn reidentify(doc: &mut Document, shows: &mut [Slideshow]) {
     doc.id = new_id();
     let mut pages = HashMap::new();
+    let mut shapes = HashMap::new();
     for page in &mut doc.pages {
         let id = new_id();
-        pages.insert(std::mem::replace(&mut page.id, id.clone()), id);
+        let old_id = std::mem::replace(&mut page.id, id.clone());
+        pages.insert(old_id.clone(), id);
         let mut mapping = HashMap::new();
         for layer in &mut page.layers {
             let id = new_id();
@@ -245,7 +247,9 @@ pub fn reidentify(doc: &mut Document, shows: &mut [Slideshow]) {
             .as_ref()
             .and_then(|key| mapping.get(key))
             .cloned();
-        page.elements = ops::clone_elements(page, &page.elements, 0., 0.);
+        let copied = ops::clone_elements(page, &page.elements, 0., 0.);
+        shapes.insert(old_id, ops::cloned_ids(&page.elements, &copied));
+        page.elements = copied;
         for element in &mut page.elements {
             let layer = element
                 .base()
@@ -256,6 +260,9 @@ pub fn reidentify(doc: &mut Document, shows: &mut [Slideshow]) {
             layers::set_layer(element, layer);
         }
         layers::normalize(page);
+    }
+    for page in &mut doc.pages {
+        ops::remap_links(page, &pages, &shapes);
     }
     for show in shows {
         show.id = new_id();

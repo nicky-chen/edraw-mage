@@ -267,6 +267,7 @@ function InsertTab() {
     actions.insertTable(rows, cols, header);
   // 超链接与注释作用于选中的元素：没有选中时禁用
   const hasSelection = (actions.scene?.selection?.ids.length ?? 0) > 0;
+  const focus = selectionCaps(actions.scene).focus;
   return (
     <>
       <RibbonGroup label={g("page")}>
@@ -325,19 +326,17 @@ function InsertTab() {
         <PageFieldMenu kind="date" />
       </RibbonGroup>
       <RibbonGroup label={g("other")}>
-        <BigButton
-          icon="hyperlink"
-          label={b("hyperlink")}
-          disabled={!hasSelection}
-          onClick={actions.openLinkDialog}
-        />
+        <RibbonMenu icon="hyperlink" label={b("hyperlink")} disabled={!hasSelection}
+          trigger={BigSplitTrigger} triggerProps={split("hyperlink",actions.openLinkDialog)}>
+          <RibbonMenuIconItem icon="hyperlink" label={b("hyperlink")} onPick={actions.openLinkDialog}/>
+          <RibbonMenuIconItem icon="actionButton" label={t("link.mapping")} disabled={!focus?.link} onPick={actions.openLinkMapping}/>
+        </RibbonMenu>
         <PlannedButton icon="attachment" label={b("attachment")} />
-        <BigButton
-          icon="insertNote"
-          label={b("annotation")}
-          disabled={!hasSelection}
-          onClick={actions.openNoteDialog}
-        />
+        <RibbonMenu icon="insertNote" label={b("annotation")} disabled={!hasSelection}
+          trigger={BigSplitTrigger} triggerProps={split("annotation",actions.openNoteDialog)}>
+          <RibbonMenuIconItem icon="insertNote" label={t(focus?.note?"note.edit":"note.insert")} onPick={actions.openNoteDialog}/>
+          <RibbonMenuIconItem icon="trash" label={t("note.remove")} disabled={!focus?.note} onPick={actions.removeNote}/>
+        </RibbonMenu>
         <PlannedButton icon="comment" label={b("comment")} />
         {/* 二维码：对话框里输入文字、本地画 SVG，再按图片插入 */}
         <BigButton icon="qr" label={b("qr")} onClick={() => actions.openQrCode()} />

@@ -405,6 +405,8 @@ export interface EditorActions {
   pagePreview: boolean;
   togglePagePreview: () => void;
   openTimeline: () => void;
+  openLinkMapping: () => void;
+  removeNote: () => void;
 }
 
 const noop = () => undefined;
@@ -534,6 +536,8 @@ const EMPTY_ACTIONS: EditorActions = {
   pagePreview: false,
   togglePagePreview: noop,
   openTimeline: noop,
+  openLinkMapping: noop,
+  removeNote: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

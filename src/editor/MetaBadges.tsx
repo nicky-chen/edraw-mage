@@ -44,7 +44,7 @@ export function MetaBadges({ item, zoom }: { item: RenderItem; zoom: number }) {
             y: item.y + item.height - size - margin,
           },
           "link",
-          item.link,
+          item.links?.find(entry => entry.url === item.link)?.description ?? item.link,
         )}
     </g>
   );
