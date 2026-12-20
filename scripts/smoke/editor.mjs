@@ -195,10 +195,10 @@ try {
         await menu.waitFor();
         return menu;
       };
-      for (const [name, width, count] of [
-        ["形状", 180, 5],
-        ["文本", 192, 3],
-        ["连接线", 144, 7],
+      for (const [name, width, count, height] of [
+        ["形状", 180, 5, 165],
+        ["文本", 192, 3, 115],
+        ["连接线", 144, 7, 232],
       ]) {
         const menu = await open(name);
         const rows = menu.locator("button");
@@ -206,7 +206,8 @@ try {
         assert.equal((await rows.first().boundingBox()).height, 30);
         assert.equal(await menu.getByRole("separator").count(), 1);
         const box = await menu.boundingBox();
-        assert(box.width >= width && box.width <= width + 6, name + " " + JSON.stringify(box));
+        assert.equal(box.height,height, name + " " + JSON.stringify(box));
+        assert.equal(box.width, width, name + " " + JSON.stringify(box));
         await rows.first().hover();
         if (process.env.EM_SHOTS)
           await menu.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });

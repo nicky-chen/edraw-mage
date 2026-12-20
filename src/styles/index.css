@@ -125,6 +125,13 @@
   }
 }
 
+[data-ribbon-tab="home"] > div { @apply my-1.5 h-auto; }
+[data-ribbon-tab="home"] > div > div:first-child { @apply pt-0; }
+.tool-popup > button { @apply px-3.5; }
+.tool-popup:is(.min-w-text-popup, .min-w-connector-popup) > button { @apply pr-2.5; }
+.tool-popup.min-w-shape-popup > [role="separator"] { @apply my-0.5; }
+.tool-popup.min-w-connector-popup > [role="separator"] { @apply mt-1.5; margin-bottom: 5px; }
+
 /* 菜单指针移入其他行时，当前工具仍保留语义状态，只让指针下的一行着色。 */
 .ribbon-popup:has(> button:hover:not([aria-disabled])) > button.bg-menu-hover:not(:hover) {
   background-color: transparent;

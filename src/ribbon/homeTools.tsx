@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { styleChange, useEditorActions, type DrawingShape } from "@/lib/editorActions";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
-import type { RenderItem } from "@/lib/types/bindings/RenderItem";
+import { selectionCaps } from "@/lib/selectionCaps";
 import { cn } from "@/lib/utils";
 
 import { RibbonGroup } from "./RibbonControls";
@@ -61,31 +61,41 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
         </>
       )}
       {name === "port" && (
-        <path d="m5 5 14 14m-14 0 14-14M4 7V4h3m10 0h3v3m0 10v3h-3M7 20H4v-3" className={ink} />
-      )}
-      {name === "orthogonal" && (
         <g className={ink}>
-          <path d="M5 5h7v14h7" />
-          <circle cx="5" cy="5" r="2" />
-          <circle cx="19" cy="19" r="2" />
+          <path d="M5 5l14 14M19 5L5 19" strokeWidth="2.4" />
+          {[
+            [6, 6],
+            [18, 6],
+            [6, 18],
+            [18, 18],
+          ].map(([x, y]) => (
+            <circle
+              key={x + "-" + y}
+              cx={x}
+              cy={y}
+              r="1.8"
+              className="fill-icon-gray stroke-none"
+            />
+          ))}
         </g>
       )}
-      {name === "rectangle" && <rect x="4" y="5" width="16" height="14" rx="0.5" className={ink} />}
-      {name === "ellipse" && <ellipse cx="12" cy="12" rx="8.5" ry="5.8" className={ink} />}
-      {name === "line" && (
-        <>
-          <path d="M6 18 18 6" className={ink} />
-          <circle cx="5.5" cy="18.5" r="1.6" className="fill-icon-ink" />
-          <circle cx="18.5" cy="5.5" r="1.6" className="fill-icon-ink" />
-        </>
+      {name === "rectangle" && (
+        <rect x="3" y="4" width="18" height="16" strokeWidth="2.6" className={ink} />
       )}
+      {name === "ellipse" && (
+        <ellipse cx="12" cy="12" rx="9.3" ry="7.5" strokeWidth="2.6" className={ink} />
+      )}
+      {name === "line" && <path d="M4 18 20 6" strokeWidth="2.7" className={ink} />}
       {name === "bezier" && (
-        <>
-          <path d="M5 18c5-13 9-13 14 0" className={ink} />
-          <path d="M5 18 9 8.5M19 18 15 8.5" className="stroke-icon-gray" />
-          <circle cx="5" cy="18" r="1.6" className="fill-icon-ink" />
-          <circle cx="19" cy="18" r="1.6" className="fill-icon-ink" />
-        </>
+        <g className="fill-icon-ink">
+          <path
+            d="M11 5C21 5 21 19 11 19"
+            strokeWidth="2.5"
+            className="fill-none stroke-icon-gray"
+          />
+          <circle cx="6" cy="5" r="2.6" />
+          <circle cx="6" cy="19" r="2.6" />
+        </g>
       )}
       {name === "selectAll" && (
         <rect x="4" y="4" width="16" height="16" rx="1.5" strokeDasharray="3 2.4" className={ink} />
@@ -97,22 +107,28 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
           <path d="M5 16.5h5.5M7.75 13.75v5.5" className={ink} />
         </>
       )}
-      {name === "curved" && (
-        <>
-          <path d="M5 18.5c6.5 0 7.5-13 14-13" className={ink} />
-          <circle cx="5" cy="18.5" r="1.6" className="fill-icon-ink" />
-          <circle cx="19" cy="5.5" r="1.6" className="fill-icon-ink" />
-        </>
-      )}
-      {name === "straight" && (
-        <>
-          <path d="M5 18.5 19 5.5" className={ink} />
-          <circle cx="5" cy="18.5" r="1.6" className="fill-icon-ink" />
-          <circle cx="19" cy="5.5" r="1.6" className="fill-icon-ink" />
-        </>
+      {(name === "curved" || name === "straight" || name === "orthogonal") && (
+        <g className="fill-icon-ink">
+          <path
+            d={
+              name === "curved"
+                ? "M10 6H12C17 6 17 12 12 12S7 18 12 18H14"
+                : name === "straight"
+                  ? "M8.5 8.5L15.5 15.5"
+                  : "M10 6H13V18H14"
+            }
+            className="fill-none stroke-icon-ink"
+            strokeWidth="2.6"
+          />
+          <circle cx="5" cy="5.5" r="2.6" />
+          <circle cx="19" cy="18.5" r="2.6" />
+        </g>
       )}
       {name === "freehand" && (
-        <path d="M3.5 14c2-6.5 4-6.5 6 0s4 6.5 6 0 3.5-5.5 5-4" className={ink} />
+        <g className={ink} strokeWidth="2.7">
+          <path d="M5 16C-1 7 20 7 21 13Q22 17 18 18M15 4L10 20" />
+          <circle cx="10" cy="15" r="1.8" className="fill-icon-ink" />
+        </g>
       )}
     </svg>
   );
@@ -277,15 +293,9 @@ function connectorGlyph(kind: ConnectorKind, size: number): ReactNode {
   return <Icon name="connector" size={size} />;
 }
 
-/** 选中元素里第一个能放文字的（图形、文本框、带标注的连接线）：文字块属性的开关反映它的现状。 */
-function textTargetOf(items: RenderItem[], ids: readonly string[]): RenderItem | undefined {
-  return items.find(
-    (item) =>
-      ids.includes(item.id) &&
-      (item.kind === "shape" ||
-        item.kind === "text" ||
-        (item.kind === "connector" && item.text.length > 0)),
-  );
+/** 部分开启时保留半选，下一次操作统一开启。 */
+function checkedState(values: boolean[]): boolean | "mixed" {
+  return values.every(Boolean) ? true : values.some(Boolean) ? "mixed" : false;
 }
 
 /**
@@ -300,26 +310,30 @@ export function ToolsGroup() {
   const { freehandConnector, setFreehandConnector } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
   const more = (name: string) => t("ribbon.moreOptionsNamed", { name });
-  const ids = scene?.selection?.ids ?? [];
-  const selected = scene?.items.filter((item) => ids.includes(item.id)) ?? [];
-
-  // 文字块属性的开关：选中的元素里有能放文字的才可用，反映第一个的现状
-  const textTarget = textTargetOf(scene?.items ?? [], ids);
-  const hasText = textTarget !== undefined || !ids.length;
-  const wrap = textTarget ? textTarget.text_wrap !== false : actions.textDefaults?.wrap !== false;
-  const resizeWithText = textTarget
-    ? textTarget.auto_fit === "resize_shape"
+  const { items: selected, connectorCount } = selectionCaps(scene);
+  const targets = selected.filter(
+    (item) =>
+      item.kind === "shape" ||
+      item.kind === "text" ||
+      (item.kind === "connector" && item.text.length > 0),
+  );
+  const hasText = !!targets.length || !selected.length;
+  const wrap = targets.length
+    ? checkedState(targets.map((item) => item.text_wrap !== false))
+    : actions.textDefaults?.wrap !== false;
+  const resizeWithText = targets.length
+    ? checkedState(targets.map((item) => item.auto_fit === "resize_shape"))
     : actions.textDefaults?.auto_fit !== "none";
   const applyText = (patch: NonNullable<typeof actions.textDefaults>) => {
-    if (textTarget) actions.setTextProps(patch);
+    if (targets.length) actions.setTextProps(patch);
     else actions.setTextDefaults?.({ ...actions.textDefaults, ...patch });
   };
 
   // 自动避障：选中的全是连接线时反映那几条的现状，改的是它们（顺带记作新线的默认值）；
   // 否则是新线默认值的开关
-  const connectorsOnly = selected.length > 0 && selected.every((item) => item.kind === "connector");
+  const connectorsOnly = connectorCount > 0 && selected.length === connectorCount;
   const avoidChecked = connectorsOnly
-    ? selected.every((item) => item.avoid ?? true)
+    ? checkedState(selected.map((item) => item.avoid ?? true))
     : avoidObstacles;
   const setAvoid = (avoid: boolean) => {
     actions.setAvoidObstacles(avoid);
@@ -394,7 +408,7 @@ export function ToolsGroup() {
           </RibbonMenu>
           <RibbonMenu
             label={shapesLabel}
-            popupClassName="min-w-shape-popup"
+            popupClassName="tool-popup min-w-shape-popup pt-0 pb-2.5"
             trigger={SplitTrigger}
             triggerProps={{
               onMain: () => actions.setDrawTool(drawTool),
@@ -423,7 +437,7 @@ export function ToolsGroup() {
         <div className="flex items-center gap-0.5">
           <RibbonMenu
             label={textLabel}
-            popupClassName="min-w-text-popup"
+            popupClassName="tool-popup min-w-text-popup pt-1.5 pb-2.5"
             icon="textTool"
             trigger={SplitTrigger}
             triggerProps={{
@@ -437,14 +451,14 @@ export function ToolsGroup() {
               label={t("ribbon.tools.noResize")}
               iconNode={<Glyph name="fixedText" />}
               disabled={!hasText}
-              checked={!resizeWithText}
+              checked={resizeWithText === false}
               onPick={() => applyText({ auto_fit: "none" })}
             />
             <RibbonMenuRadioItem
               label={t("ribbon.tools.fitText")}
               iconNode={<Glyph name="fitText" />}
               disabled={!hasText}
-              checked={resizeWithText}
+              checked={resizeWithText === true}
               onPick={() => applyText({ auto_fit: "resize_shape" })}
             />
             <RibbonMenuSeparator />
@@ -452,12 +466,12 @@ export function ToolsGroup() {
               label={t("ribbon.tools.wrap")}
               disabled={!hasText}
               checked={wrap}
-              onPick={() => applyText({ wrap: !wrap })}
+              onPick={() => applyText({ wrap: wrap !== true })}
             />
           </RibbonMenu>
           <RibbonMenu
             label={connectorLabel}
-            popupClassName="min-w-connector-popup"
+            popupClassName="tool-popup min-w-connector-popup pt-0 pb-2.5"
             trigger={SplitTrigger}
             triggerProps={{
               onMain: () =>
@@ -488,7 +502,7 @@ export function ToolsGroup() {
             <RibbonMenuIconItem
               label={t("ribbon.tools.freehand")}
               iconNode={<Glyph name="freehand" />}
-              active={freehandConnector}
+              active={tool !== "ports" && freehandConnector}
               onPick={() => {
                 setFreehandConnector(true);
                 actions.setTool("connector");
@@ -509,7 +523,7 @@ export function ToolsGroup() {
             <RibbonMenuCheckItem
               label={t("ribbon.tools.avoid")}
               checked={avoidChecked}
-              onPick={() => setAvoid(!avoidChecked)}
+              onPick={() => setAvoid(avoidChecked !== true)}
             />
           </RibbonMenu>
         </div>

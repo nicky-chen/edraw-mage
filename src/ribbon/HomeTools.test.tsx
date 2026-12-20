@@ -222,7 +222,7 @@ describe("功能区 · 工具分组", () => {
     expect(screen.getByRole("menu", { name: "形状" })).toBeInTheDocument();
   });
 
-  it("文本▾：不自动调整 / 根据文字调整（二选一）/ ☑ 自动换行，反映第一个带文字元素的现状", async () => {
+  it("文本▾：不自动调整 / 根据文字调整（二选一）/ ☑ 自动换行，反映文字目标的现状", async () => {
     const textBox = item({
       id: "t1",
       kind: "text",
@@ -265,6 +265,22 @@ describe("功能区 · 工具分组", () => {
     menu = await openMenu("文本");
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "根据文字调整文本框大小" }));
     expect(actions.setTextProps).toHaveBeenLastCalledWith({ auto_fit: "resize_shape" });
+  });
+
+  it("文本▾：混选时自适应没有统一值，换行呈半选并能统一打开", async () => {
+    const actions = mount(<ToolsGroup />, {scene: sceneOf([
+      item({id:"a",kind:"text",auto_fit:"resize_shape",text_wrap:true}),
+      item({id:"b",kind:"shape",auto_fit:"none",text_wrap:false}),
+      LINE("connector"),
+    ])});
+    const menu = await openMenu("文本");
+    const wrap = within(menu).getByRole("menuitemcheckbox", { name: "自动换行" });
+    expect(wrap).toHaveAttribute("aria-checked", "mixed");
+    for (const radio of within(menu).getAllByRole("menuitemradio")) {
+      expect(radio).toHaveAttribute("aria-checked", "false");
+    }
+    fireEvent.click(wrap);
+    expect(actions.setTextProps).toHaveBeenCalledWith({wrap:true});
   });
 
   it("文本▾：空选区设置新文本框，有选区但无文字目标时禁用", async () => {
@@ -330,12 +346,23 @@ describe("功能区 · 工具分组", () => {
     expect(actions.setConnectorKind).toHaveBeenLastCalledWith("orthogonal");
   });
 
+  it("连接点工具开启时，只高亮连接点，保留上次手绘模式", async () => {
+    const actions = mount(<ToolsGroup />, {tool:"ports",freehandConnector:true});
+    const menu = await openMenu("连接线");
+    expect(menu.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
+    expect(within(menu).getByRole("menuitem",{name:"连接点工具"})).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, {key:"Escape"});
+    fireEvent.click(screen.getByRole("button",{ name:"连接线" }));
+    expect(actions.setTool).toHaveBeenCalledWith("connector");
+  });
+
   it("连接线▾：当前线型在主体图标与下拉里标出", async () => {
     mount(<ToolsGroup />, { tool: "connector", connectorKind: "curved" });
     const main = screen.getByRole("button", { name: "连接线" });
     expect(main).toHaveAttribute("aria-pressed", "true");
-    // 曲线的图标是一条带弯的路径（小写 c 的贝塞尔段）
-    expect(main.querySelector("svg path")?.getAttribute("d")).toMatch(/^M5 18\.5c/);
+    // 曲线图标包含两段平滑相接的贝塞尔曲线和两个实心端点
+    expect(main.querySelector("svg path")?.getAttribute("d")).toMatch(/C.+S/);
+    expect(main.querySelectorAll("svg circle")).toHaveLength(2);
 
     const menu = await openMenu("连接线");
     expect(within(menu).getByRole("menuitem", { name: "曲线连接线" })).toHaveAttribute(
@@ -369,10 +396,10 @@ describe("功能区 · 工具分组", () => {
     });
 
     let menu = await openMenu("连接线");
-    // 两条一条避、一条不避：显示没打勾
+    // 两条一条避、一条不避，显示半选
     expect(within(menu).getByRole("menuitemcheckbox", { name: "自动避障" })).toHaveAttribute(
       "aria-checked",
-      "false",
+      "mixed",
     );
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "自动避障" }));
     expect(actions.setAvoidObstacles).toHaveBeenCalledWith(true);

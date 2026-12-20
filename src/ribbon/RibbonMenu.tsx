@@ -783,7 +783,7 @@ function EntryMark({ checked, children }: { checked: boolean; children?: ReactNo
   return (
     <span
       className={cn(
-        "mx-px flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border",
+        "mx-px flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border",
         checked
           ? "border-primary bg-primary text-primary-foreground"
           : "border-border bg-background",
@@ -808,7 +808,7 @@ function MenuEntry({
   role: "menuitem" | "menuitemcheckbox" | "menuitemradio";
   active?: boolean;
   /** `aria-checked`（复选 / 单选项）。 */
-  stateAttr?: { "aria-checked": boolean };
+  stateAttr?: { "aria-checked": boolean | "mixed" };
   children: ReactNode;
 }) {
   const close = useContext(CloseMenu);
@@ -873,7 +873,7 @@ export function RibbonMenuCheckItem({
   icon,
   iconNode,
   onPick,
-}: RibbonMenuEntryProps & { checked: boolean; icon?: IconName; iconNode?: ReactNode }) {
+}: RibbonMenuEntryProps & { checked: boolean | "mixed"; icon?: IconName; iconNode?: ReactNode }) {
   return (
     <MenuEntry
       role="menuitemcheckbox"
@@ -883,9 +883,13 @@ export function RibbonMenuCheckItem({
       onPick={onPick}
       stateAttr={{ "aria-checked": checked }}
     >
-      <EntryMark checked={checked}>
-        {checked && (
-          <Icon name="check" size={12} className="text-primary-foreground" strokeWidth={3} />
+      <EntryMark checked={!!checked}>
+        {checked === "mixed" ? (
+          <span aria-hidden className="h-0.5 w-2 bg-primary-foreground" />
+        ) : (
+          checked && (
+            <Icon name="check" size={12} className="text-primary-foreground" strokeWidth={3} />
+          )
         )}
       </EntryMark>
       {iconNode ?? (icon && <Icon name={icon} size={16} />)}
