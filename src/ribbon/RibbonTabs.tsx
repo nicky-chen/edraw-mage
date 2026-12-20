@@ -5,11 +5,7 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { ThemePreview } from "@/components/ThemePreview";
 import { NumberField } from "@/components/ui/NumberField";
 import documentColors from "@/lib/documentColors.json";
-import {
-  textStylePatch,
-  useEditorActions,
-  type RibbonTabId,
-} from "@/lib/editorActions";
+import { textStylePatch, useEditorActions, type RibbonTabId } from "@/lib/editorActions";
 import { ZOOM_PRESETS, zoomOfPreset, zoomPresetOf } from "@/lib/zoomPresets";
 import { cn } from "@/lib/utils";
 
@@ -527,6 +523,8 @@ function ViewTab() {
     page,
     present,
     openCustomSlideshow,
+    pageNav,
+    setPageNav,
   } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
@@ -626,10 +624,12 @@ function ViewTab() {
                 onPick={(percent) => setZoom(zoomOfPreset(percent))}
               />
             </RibbonMenu>
+            {/* 页面导航是开关：右下角的小窗里拖动来平移画布（与状态栏的开关是同一个状态） */}
             <SmallButton
               icon="pagePreview"
-              label={b("pagePreview")}
-              onClick={() => present("preview")}
+              label={b("pageNav")}
+              active={pageNav}
+              onClick={() => setPageNav(!pageNav)}
             />
           </Row>
           <Row>

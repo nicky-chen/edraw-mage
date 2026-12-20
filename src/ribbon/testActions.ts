@@ -91,7 +91,14 @@ export function testScene(overrides: Record<string, unknown> = {}): SceneDto {
 }
 
 const TEST_THEMES: ThemeSummary[] = [
-  { id: "business", fills: [documentColors.palette[5]], line: ink, text: ink, connector: ink, colors: [] },
+  {
+    id: "business",
+    fills: [documentColors.palette[5]],
+    line: ink,
+    text: ink,
+    connector: ink,
+    colors: [],
+  },
   {
     id: "violet",
     fills: [documentColors.palette[18]],
@@ -179,6 +186,9 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     themeLine: TEST_THEMES[0].line,
     quickStyles: null,
     keepRatio: false,
+    // 专注模式、页面导航小窗（状态栏 / 视图选项卡的开关）
+    focusMode: false,
+    pageNav: false,
     ...overrides,
   };
   for (const name of Object.keys(ACTION_NAMES)) {
@@ -222,6 +232,16 @@ const ACTION_NAMES: Record<string, true> = {
   openStyleTab: true,
   rememberLastUsed: true,
   setKeepRatio: true,
+  // 右键菜单 / 状态栏那一批
+  setPageNav: true,
+  setFocusMode: true,
+  pasteAt: true,
+  remove: true,
+  editText: true,
+  undo: true,
+  redo: true,
+  selectNone: true,
+  recenterView: true,
 };
 
 /** 替身里全部函数的调用次数之和：点了一个控件，它没长就是没接任何动作。 */

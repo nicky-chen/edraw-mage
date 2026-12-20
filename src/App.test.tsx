@@ -1008,7 +1008,7 @@ describe("编辑会话接线", () => {
     expect(activeNormal).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("幻灯片：从首页 / 从当前页 / 自定义选择页面；页面预览只放当前页", async () => {
+  it("幻灯片：从首页 / 从当前页 / 自定义选择页面", async () => {
     const page = (index: number) => ({
       id: `p${index + 1}`,
       name: `页面-${index + 1}`,
@@ -1059,14 +1059,8 @@ describe("编辑会话接线", () => {
     fireEvent.click(screen.getByRole("button", { name: "退出演示" }));
     await waitFor(() => expect(screen.queryByText("1 / 2")).not.toBeInTheDocument());
 
-    // 页面预览：只放当前页
-    fireEvent.click(screen.getByRole("button", { name: "页面预览" }));
-    await screen.findByText("1 / 1");
-    expect(
-      within(screen.getByRole("dialog", { name: "幻灯片演示" })).getByText("页面-2"),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "退出演示" }));
-    await waitFor(() => expect(screen.queryByText("1 / 1")).not.toBeInTheDocument());
+    // 单页预览不再有入口：功能区的「页面导航」是导航小窗的开关（见「右键菜单与状态栏」那组）
+    expect(screen.queryByRole("button", { name: "页面预览" })).toBeNull();
 
     // 自定义幻灯片：去掉第一页，从第二页放起
     fireEvent.click(screen.getByRole("button", { name: "自定义幻灯片" }));
@@ -6921,6 +6915,31 @@ describe("右键菜单与状态栏", () => {
     } finally {
       restore();
     }
+  });
+
+  it("视图选项卡的「页面导航」是开关：按下态与小窗同步，和状态栏的开关是同一个状态", async () => {
+    mockViewport(1000, 700);
+    await openEditor({ selection: selectionOfRect });
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    const panel = screen.getByRole("tabpanel");
+    // 页面预览不再是全屏放当前页：功能区里没有「页面预览」这个按钮
+    expect(within(panel).queryByRole("button", { name: "页面预览" })).toBeNull();
+    const ribbonToggle = within(panel).getByRole("button", { name: "页面导航" });
+    expect(ribbonToggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("group", { name: "页面导航器" })).toBeNull();
+
+    // 从功能区打开
+    fireEvent.click(ribbonToggle);
+    expect(await screen.findByRole("group", { name: "页面导航器" })).toBeInTheDocument();
+    expect(ribbonToggle).toHaveAttribute("aria-pressed", "true");
+
+    // 从状态栏关掉：功能区那边的按下态跟着变
+    const statusBarToggle = screen
+      .getAllByRole("button", { name: "页面导航" })
+      .find((button) => button !== ribbonToggle);
+    fireEvent.click(statusBarToggle as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("group", { name: "页面导航器" })).toBeNull());
+    expect(ribbonToggle).toHaveAttribute("aria-pressed", "false");
   });
 
   it("页面多了：标签区可收缩（右侧控件仍在），溢出时两端出滚动箭头", async () => {
