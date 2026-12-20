@@ -1,0 +1,199 @@
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
+import { ColorPickerDialog } from "./ColorPickerDialog";
+import { PaletteGrid } from "./PaletteGrid";
+import { NumberField } from "./ui/NumberField";
+
+export function PropertyColor({
+  color,
+  themeColors,
+  onPick,
+}: {
+  color: string;
+  themeColors: readonly string[];
+  onPick: (color: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState<"grid" | "dialog" | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const label = t("ribbon.style.color");
+  const close = useCallback(() => {
+    setOpen(null);
+    trigger.current?.focus({ preventScroll: true });
+  }, []);
+  const pick = (value: string) => {
+    close();
+    onPick(value);
+  };
+  useLayoutEffect(() => {
+    const anchor = trigger.current,
+      panel = menu.current;
+    if (!anchor || !panel || open !== "grid") return;
+    const place = () => {
+      const box = anchor.getBoundingClientRect();
+      panel.style.maxHeight = Math.max(0, window.innerHeight - 16) + "px";
+      const below = window.innerHeight - panel.offsetHeight - 8;
+      panel.style.left =
+        Math.max(8, Math.min(box.right, window.innerWidth - 8) - panel.offsetWidth) + "px";
+      panel.style.top =
+        Math.max(
+          8,
+          box.bottom + 4 <= below
+            ? box.bottom + 4
+            : Math.min(below, box.top - panel.offsetHeight - 4),
+        ) + "px";
+    };
+    place();
+    const buttons = () => Array.from(panel.querySelectorAll("button"));
+    (panel.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ?? buttons()[0])?.focus({
+      preventScroll: true,
+    });
+    const dismiss = (event: Event) => {
+      if (!panel.contains(event.target as Node) && !anchor.contains(event.target as Node))
+        setOpen(null);
+    };
+    const key = (event: KeyboardEvent) => {
+      const steps: Record<string, number> = {
+        ArrowLeft: -1,
+        ArrowRight: 1,
+        ArrowUp: -10,
+        ArrowDown: 10,
+      };
+      if (event.key !== "Escape" && !Object.hasOwn(steps, event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") return close();
+      const items = buttons();
+      const index = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = index + steps[event.key]!;
+      items[Math.min(items.length - 1, Math.max(0, next))]?.focus();
+    };
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("focusin", dismiss, true);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("focusin", dismiss, true);
+      document.removeEventListener("keydown", key, true);
+    };
+  }, [open, close]);
+  return (
+    <div className="flex h-6 items-center justify-between text-menu">
+      <span>{label}</span>
+      <button
+        ref={trigger}
+        type="button"
+        aria-label={label}
+        title={color}
+        aria-expanded={open === "grid"}
+        aria-haspopup="menu"
+        className="h-6 w-16 rounded-md border border-border p-0.5 hover:border-primary"
+        onClick={() => setOpen(open ? null : "grid")}
+      >
+        <span
+          className="block h-full rounded-sm border border-border"
+          style={{ backgroundColor: color }}
+        />
+      </button>
+      {open === "grid" &&
+        createPortal(
+          <div
+            ref={menu}
+            role="menu"
+            aria-label={label}
+            className="fixed z-50 w-gallery overflow-auto rounded-md bg-background pb-2 text-menu shadow-md ring-1 ring-border/50"
+          >
+            <PaletteGrid
+              current={color}
+              themeColors={themeColors}
+              onColor={pick}
+              onMore={() => setOpen("dialog")}
+            />
+          </div>,
+          document.body,
+        )}
+      {open === "dialog" && (
+        <ColorPickerDialog
+          title={t("color.pickerTitle")}
+          value={color}
+          onConfirm={pick}
+          onClose={close}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 指针拖动仅更新读数。松手提交一次，取消和失焦丢弃草稿。 */
+export function PropertyPercent({
+  label,
+  value,
+  min = 0,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min?: number;
+  onCommit: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const shown = draft ?? value;
+  const progress = ((shown - min) / (100 - min)) * 100 + "%";
+  return (
+    <div className="mt-4 flex flex-col gap-2.5 text-menu">
+      <span>{label}</span>
+      <div className="flex items-center justify-between gap-2">
+        <input
+          type="range"
+          aria-label={label}
+          aria-valuetext={shown + " %"}
+          className="property-slider h-1.5 w-property-slider min-w-0 cursor-pointer appearance-none rounded-full"
+          min={min}
+          max={100}
+          value={shown}
+          style={{
+            backgroundImage:
+              "linear-gradient(to right,hsl(var(--primary)) " +
+              progress +
+              ",hsl(var(--border)) " +
+              progress +
+              ")",
+          }}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
+            setDraft(value);
+          }}
+          onChange={(e) => {
+            const next = Number(e.target.value);
+            if (draft === null) onCommit(next);
+            else setDraft(next);
+          }}
+          onPointerUp={() => {
+            if (draft !== null && draft !== value) onCommit(draft);
+            setDraft(null);
+          }}
+          onPointerCancel={() => setDraft(null)}
+          onLostPointerCapture={() => setDraft(null)}
+          onBlur={() => setDraft(null)}
+        />
+        <NumberField
+          percent
+          label={label}
+          hideLabel
+          value={shown}
+          min={min}
+          max={100}
+          precision={0}
+          onCommit={onCommit}
+        />
+      </div>
+    </div>
+  );
+}

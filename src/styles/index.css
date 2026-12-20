@@ -162,3 +162,10 @@
   --icon-blue-light: var(--muted-foreground);
   --icon-gray: var(--foreground);
 }
+
+.property-slider::-webkit-slider-thumb {
+  @apply h-3.5 w-3.5 appearance-none rounded-full border-2 border-solid border-primary bg-background;
+}
+.property-slider::-moz-range-thumb {
+  @apply h-2 w-2 rounded-full border-2 border-solid border-primary bg-background;
+}

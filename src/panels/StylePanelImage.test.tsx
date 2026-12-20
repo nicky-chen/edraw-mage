@@ -171,6 +171,26 @@ describe("样式面板 · 填充和线条", () => {
   const button = (name: string) => screen.getByRole("button", { name });
   const shape = (overrides: Record<string, unknown>) =>
     imageItem({ kind: "shape", href: undefined, shape: "rectangle", ...overrides });
+  it("滑动只在松手时提交一步，取消不改样式", () => {
+    const { actions } = renderPanel(shape({ fill: "#0b5ed7" }));
+    const slider = screen.getByRole("slider", { name: "亮度" });
+    for (const cancel of [true, false]) {
+      fireEvent.pointerDown(slider, { button: 0 });
+      for (const value of ["10", "20", "30"]) fireEvent.change(slider, { target: { value } });
+      expect(screen.getByRole("textbox", { name: "亮度" })).toHaveValue("30");
+      expect(actions.setStyle).not.toHaveBeenCalled();
+      if (cancel) fireEvent.pointerCancel(slider);
+      else fireEvent.pointerUp(slider);
+      expect(slider).toHaveValue("0");
+    }
+    expect(actions.setStyle).toHaveBeenCalledTimes(1);
+    expect(actions.setStyle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fill: expect.objectContaining({ color: shadeColor("#0b5ed7", 30) }),
+      }),
+    );
+  });
+
   it("右侧透明度、步进和亮度保留原有样式", () => {
     const { actions } = renderPanel(shape({ fill: "#0b5ed7", fill_opacity: 0.8 }));
     fireEvent.change(screen.getByRole("slider", { name: "透明度" }), { target: { value: "60" } });
@@ -223,7 +243,13 @@ describe("样式面板 · 填充和线条", () => {
       "aria-pressed",
       "true",
     );
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(button("颜色")).toHaveAttribute("title", "#c0392b");
+    fireEvent.click(button("颜色"));
     expect(button("#c0392b")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(button("颜色")).toHaveFocus();
+    expect(actions.setStyle).not.toHaveBeenCalled();
     // 角度步进 15°（改完不收起）
     fireEvent.click(button("增加 角度"));
     expect(actions.setStyle).toHaveBeenLastCalledWith(
@@ -239,6 +265,7 @@ describe("样式面板 · 填充和线条", () => {
     expect(screen.getByRole("group", { name: "填充类型" })).toBeInTheDocument();
     // 切到终止颜色：色板改的是终止色
     fireEvent.click(button("终止颜色"));
+    fireEvent.click(button("颜色"));
     expect(button("#6a1f18")).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(button("#0b5ed7"));
     expect(actions.setStyle).toHaveBeenLastCalledWith(

@@ -1,3 +1,4 @@
+import { PropertyColor, PropertyPercent } from "./PropertyFields";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -330,7 +331,10 @@ export function FillKindChoices({
             onPick(kind);
             if (kind === "none") after();
           }}
-          className="flex h-8 items-center gap-2 rounded-sm px-1.5 text-left text-xs hover:bg-menu-hover disabled:text-disabled"
+          className={cn(
+            "flex h-8 items-center gap-2 rounded-sm text-left text-xs hover:bg-menu-hover disabled:text-disabled",
+            panel ? "px-1 text-menu" : "px-1.5",
+          )}
         >
           <span
             className={cn(
@@ -339,7 +343,7 @@ export function FillKindChoices({
                 ? disabled
                   ? "border-disabled bg-disabled"
                   : "border-primary bg-primary"
-                : "border-border bg-secondary",
+                : "border-border bg-background",
             )}
           >
             {value === kind && <span className="h-1.5 w-1.5 rounded-full bg-background" />}
@@ -770,29 +774,60 @@ export function FillEditor({
               />
             </>
           )}
-          <Caption>{t("ribbon.style.color")}</Caption>
-          <StyleColorSwatches
-            themeColors={themeColors}
-            standardColors={standardColors}
-            compact={compact}
-            value={value && value.kind !== "none" ? current : null}
-            noneLabel={t("ribbon.style.fillNone")}
-            noneActive={value?.kind === "none"}
-            onPick={pickColor}
-            onPickNone={() => onChange({ kind: "none", color: null, opacity: 1, gradient: null })}
-            disabled={off}
-          />
-          <BrightnessSlider
-            base={baseColor}
-            disabled={off || value?.kind === "none" || current === null}
-            onCommit={pickColor}
-          />
-          <SliderField
-            label={t("ribbon.style.transparency")}
-            value={toTransparency(value?.opacity ?? 1)}
-            onCommit={(percent) => value && onChange(fillWithOpacity(value, toOpacity(percent)))}
-            disabled={off || value?.kind === "none"}
-          />
+          {kindControl === "segments" ? (
+            <div className="px-1">
+              <PropertyColor
+                key={"color-" + activeEnd}
+                color={baseColor}
+                themeColors={themeColors}
+                onPick={pickColor}
+              />
+              <PropertyPercent
+                key={activeEnd}
+                label={t("ribbon.style.brightness")}
+                min={-100}
+                value={0}
+                onCommit={(amount) => pickColor(shadeColor(baseColor, amount))}
+              />
+              <PropertyPercent
+                label={t("ribbon.style.transparency")}
+                value={toTransparency(value?.opacity ?? 1)}
+                onCommit={(percent) =>
+                  value && onChange(fillWithOpacity(value, toOpacity(percent)))
+                }
+              />
+            </div>
+          ) : (
+            <>
+              <Caption>{t("ribbon.style.color")}</Caption>
+              <StyleColorSwatches
+                themeColors={themeColors}
+                standardColors={standardColors}
+                compact={compact}
+                value={value && value.kind !== "none" ? current : null}
+                noneLabel={t("ribbon.style.fillNone")}
+                noneActive={value?.kind === "none"}
+                onPick={pickColor}
+                onPickNone={() =>
+                  onChange({ kind: "none", color: null, opacity: 1, gradient: null })
+                }
+                disabled={off}
+              />
+              <BrightnessSlider
+                base={baseColor}
+                disabled={off || value?.kind === "none" || current === null}
+                onCommit={pickColor}
+              />
+              <SliderField
+                label={t("ribbon.style.transparency")}
+                value={toTransparency(value?.opacity ?? 1)}
+                onCommit={(percent) =>
+                  value && onChange(fillWithOpacity(value, toOpacity(percent)))
+                }
+                disabled={off || value?.kind === "none"}
+              />
+            </>
+          )}
           {gradient && value && (
             <div className="flex flex-wrap items-center gap-1">
               {endButton("from", t("ribbon.style.gradientFrom"), value.color)}

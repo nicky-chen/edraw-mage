@@ -60,7 +60,9 @@ function PanelTab({
   selected,
   onSelect,
   onKeyDown,
+  underline = true,
 }: {
+  underline?: boolean;
   label: string;
   selected: boolean;
   onSelect: () => void;
@@ -76,11 +78,11 @@ function PanelTab({
       onKeyDown={onKeyDown}
       className={cn(
         "relative flex h-full flex-1 items-center justify-center text-xs outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary",
-        selected ? "font-medium text-primary" : "text-foreground",
+        selected ? "font-semibold text-primary" : "text-foreground",
       )}
     >
       {label}
-      {selected && <span className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-primary" />}
+      {selected && underline && <span className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-primary" />}
     </button>
   );
 }
@@ -356,6 +358,7 @@ function FillTab() {
   }
   return (
     <FillEditor
+      key={sel.focus?.id}
       value={caps.fill ? (fillOf(sel.focus) ?? NO_FILL) : null}
       fallbackColor={fallbackColor}
       fallbackForeground={fallbackForeground}
@@ -620,6 +623,7 @@ export function StylePanel({
             label={t(`panel.${id}`)}
             selected={id === tab}
             onSelect={() => onTabChange(id)}
+            underline={false}
             onKeyDown={onTabKey}
           />
         ))}

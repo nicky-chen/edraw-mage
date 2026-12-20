@@ -2654,9 +2654,10 @@ describe("编辑会话接线", () => {
     fireEvent.click(screen.getByRole("button", { name: "样式" }));
 
     // 填充页签：标准颜色里取色
-    fireEvent.click(await screen.findByRole("button", { name: "#49a1e4" }));
+    fireEvent.click(await screen.findByRole("button", { name: "颜色" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "标准颜色" })).getByRole("button", { name: "#0070c0" }));
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith({
-      fill: { kind: "solid", color: "#49a1e4", opacity: 1, gradient: null },
+      fill: { kind: "solid", color: "#0070c0", opacity: 1, gradient: null },
       stroke: null,
       begin_arrow: null,
       end_arrow: null,

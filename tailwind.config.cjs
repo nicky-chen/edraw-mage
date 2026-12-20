@@ -5,6 +5,7 @@ const shellSizes = {
   "rotate-popup": "340px",
   "align-popup": "184px",
   "size-popup": "290px",
+  "property-slider": "110px",
   "palette-chip": "18px",
   "style-panel": "238px",
   "tool-row": "30px",

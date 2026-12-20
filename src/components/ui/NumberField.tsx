@@ -30,6 +30,7 @@ export function NumberField({
   focusMark = false,
   mixed = false,
   precision = 2,
+  percent = false,
 }: {
   /** 字段名（宽度 / 高度），显示在输入框前，也是无障碍名称。 */
   label: string;
@@ -52,6 +53,7 @@ export function NumberField({
   focusMark?: boolean;
   mixed?: boolean;
   precision?: number;
+  percent?: boolean;
 }) {
   const { t } = useTranslation();
   // 正在输入的草稿；null 表示没在输入，显示外部值
@@ -103,15 +105,20 @@ export function NumberField({
   const nudge = (direction: 1 | -1, big: boolean) => {
     const next = clamp(value + direction * step * (big ? 10 : 1));
     const text = format(next);
-    setDraft(text);
-    setSent(text);
+    setDraft(percent ? null : text);
+    setSent(percent ? null : text);
     if (mixed || next !== value) onCommit(next);
   };
 
   return (
     <label className={cn("flex items-center gap-1 text-xs text-foreground", className)}>
       {!hideLabel && <span className="shrink-0">{label}</span>}
-      <span className="flex items-stretch">
+      <span
+        className={cn(
+          "flex items-stretch",
+          percent && "h-6 w-16 rounded-sm border border-border focus-within:border-primary",
+        )}
+      >
         <input
           ref={inputRef}
           type="text"
@@ -150,9 +157,19 @@ export function NumberField({
               nudge(event.key === "ArrowUp" ? 1 : -1, event.shiftKey);
             }
           }}
-          className="h-6 w-16 rounded-l-sm border border-border bg-background px-1.5 text-xs text-foreground outline-none focus:border-primary disabled:text-disabled"
+          className={
+            percent
+              ? "min-w-0 flex-1 pl-1 text-right tabular-nums outline-none"
+              : "h-6 w-16 rounded-l-sm border border-border bg-background px-1.5 text-xs text-foreground outline-none focus:border-primary disabled:text-disabled"
+          }
         />
-        <span className="flex flex-col justify-center rounded-r-sm border border-l-0 border-border px-0.5">
+        {percent && <span className="self-center px-1">%</span>}
+        <span
+          className={cn(
+            "flex flex-col justify-center px-0.5",
+            !percent && "rounded-r-sm border border-l-0 border-border",
+          )}
+        >
           <button
             type="button"
             aria-label={t("common.increment", { field: label })}

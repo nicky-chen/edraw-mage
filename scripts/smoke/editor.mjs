@@ -475,6 +475,36 @@ try {
         await stylePanel.getByRole("group", { name: "填充类型" }).getByRole("button").count(),
         6,
       );
+      const colorButton = stylePanel.getByRole("button", { name: "颜色", exact: true });
+      assert.equal((await colorButton.boundingBox()).width,64);
+      await snap("panel-solid");
+      const grid = p.getByRole("menu",{name:"颜色",exact:true});
+      await colorButton.click();
+      await grid.waitFor();
+      await p.keyboard.press("Escape");
+      assert(await colorButton.evaluate(el=>el===document.activeElement));
+      await colorButton.click();
+      const chosenColor = grid.getByRole("group",{name:"标准颜色"}).getByRole("button",{name:"#0070c0"});
+      assert.equal((await editStyle(chosenColor)).fill,"#0070c0");
+      await grid.waitFor({state:"detached"});
+      for (const label of ["亮度","透明度"]) {
+        const range = stylePanel.getByRole("slider",{name:label});
+        const box = await range.boundingBox();
+        assert.equal(box.width,110);
+        await p.mouse.move(box.x+box.width/2,box.y+2);
+        await p.mouse.down();
+        await p.mouse.move(box.x+box.width*0.8,box.y+2,{steps:10});
+        const reply = p.waitForResponse(r=>r.url().endsWith("/element_style_set"));
+        await p.mouse.up();
+        assert.equal((await reply).status(),200);
+        const item = (await call("scene_get",{zoom:1})).items[0];
+        if(label==="亮度") assert.notEqual(item.fill,"#0070c0");
+        else assert(item.fill_opacity<0.3);
+        const restored=await revertStyle();
+        assert.equal(restored.fill,"#0070c0");
+        assert.equal(restored.fill_opacity,orig.fill_opacity);
+      }
+      assert.equal((await revertStyle()).fill, orig.fill);
       assert((await editStyle(button("单色渐变填充"))).gradient);
       await snap("style-panel");
       assert.deepEqual(
