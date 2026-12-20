@@ -1,3 +1,4 @@
+import { hoverRow } from "./branchHover";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon, type IconName } from "@/components/icons/Icon";
@@ -101,7 +102,7 @@ function FieldOptions({ kind }: { kind: "number" | "date" }) {
         </>
       )}
       <RibbonMenuSeparator />
-      <div onMouseEnter={() => setActive(null)}>
+      <div onMouseEnter={(event) => hoverRow(event, event.currentTarget, () => setActive(null))}>
         <RibbonMenuIconItem
           icon="trash"
           label={label(kind === "number" ? "removeNumber" : "removeDate")}

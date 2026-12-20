@@ -1,3 +1,4 @@
+import { hoverRow } from "./branchHover";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -71,8 +72,9 @@ export function RibbonBranch({
       const popup = ref.current;
       const enabled = 'button:not(:disabled):not([aria-disabled="true"])';
       (
-        popup?.querySelector<HTMLButtonElement>(enabled + ':is([aria-pressed="true"],[aria-checked="true"])') ??
-        popup?.querySelector<HTMLButtonElement>(enabled)
+        popup?.querySelector<HTMLButtonElement>(
+          enabled + ':is([aria-pressed="true"],[aria-checked="true"])',
+        ) ?? popup?.querySelector<HTMLButtonElement>(enabled)
       )?.focus();
     });
   }
@@ -82,17 +84,21 @@ export function RibbonBranch({
       onMouseEnter={(event) => {
         cancelLeave?.();
         const anchor = event.currentTarget;
-        const menu = anchor.closest('[role="menu"]');
-        const focused = document.activeElement;
-        // 混用键盘和鼠标时，先把焦点移出将被移除的子层，避免落到画布。
-        if (focused && menu?.contains(focused) && !anchor.contains(focused)) {
-          const target = disabled
-            ? focused.closest("[data-branch]")?.querySelector<HTMLButtonElement>(":scope > button")
-            : trigger.current;
-          target?.focus({ preventScroll: true });
-        }
-        if (disabled) dismiss();
-        else show();
+        hoverRow(event, anchor, () => {
+          const menu = anchor.closest('[role="menu"]');
+          const focused = document.activeElement;
+          // 混用键盘和鼠标时，先把焦点移出将被移除的子层，避免落到画布。
+          if (focused && menu?.contains(focused) && !anchor.contains(focused)) {
+            const target = disabled
+              ? focused
+                  .closest("[data-branch]")
+                  ?.querySelector<HTMLButtonElement>(":scope > button")
+              : trigger.current;
+            target?.focus({ preventScroll: true });
+          }
+          if (disabled) dismiss();
+          else show();
+        });
       }}
       onBlur={(event) => {
         if (

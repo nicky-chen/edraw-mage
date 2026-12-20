@@ -1,0 +1,76 @@
+import type { MouseEvent } from "react";
+
+interface Trail {
+  trigger: HTMLElement;
+  x: number;
+  y: number;
+  pending?: { row: HTMLElement; activate: () => void; timer: number };
+}
+
+const trails = new WeakMap<Element, Trail>();
+
+function clear(menu: Element) {
+  const trail = trails.get(menu);
+  if (trail?.pending) window.clearTimeout(trail.pending.timer);
+  trails.delete(menu);
+}
+
+// 只保护从父行到子菜单近边的三角区域。固定面板被拖动后也按实时位置判断。
+function aiming(trail: Trail, popup: Element, event: MouseEvent) {
+  const rect = popup.getBoundingClientRect();
+  const edge = rect.left > trail.x ? rect.left : rect.right;
+  const ratio = (event.clientX - trail.x) / (edge - trail.x);
+  if (!(ratio > 0 && ratio <= 1)) return false;
+  const projected = trail.y + (event.clientY - trail.y) / ratio;
+  return projected >= rect.top - 12 && projected <= rect.bottom + 12;
+}
+
+function delay(trail: Trail, menu: Element, row: HTMLElement, activate: () => void) {
+  if (trail.pending) window.clearTimeout(trail.pending.timer);
+  const timer = window.setTimeout(() => {
+    clear(menu);
+    if (row.isConnected && row.matches(":hover")) activate();
+  }, 180);
+  trail.pending = { row, activate, timer };
+}
+
+export function hoverRow(event: MouseEvent, row: HTMLElement, activate: () => void) {
+  const menu = row.closest('[role="menu"]');
+  if (!menu) return activate();
+  const trail = trails.get(menu);
+  const popup = trail?.trigger.querySelector("[data-cascade]");
+  if (trail && popup && trail.trigger !== row && aiming(trail, popup, event)) {
+    delay(trail, menu, row, activate);
+    return;
+  }
+  clear(menu);
+  activate();
+}
+
+// 在父层更新鼠标焦点之前调用。正在斜穿的行不能拿到焦点，否则原分支会通过 blur 收起。
+export function followBranch(event: MouseEvent<HTMLElement>) {
+  const menu = event.currentTarget;
+  const target = event.target as HTMLElement;
+  const trail = trails.get(menu);
+  const branch = target.closest<HTMLElement>("[data-branch]");
+  if (target.closest("[data-cascade]")) {
+    clear(menu);
+  } else if (trail?.pending && trail.pending.row.contains(target)) {
+    const { row, activate } = trail.pending;
+    const popup = trail.trigger.querySelector("[data-cascade]");
+    if (popup && aiming(trail, popup, event)) {
+      delay(trail, menu, row, activate);
+      return true;
+    }
+    clear(menu);
+    activate();
+  } else if (branch) {
+    clear(menu);
+    trails.set(menu, { trigger: branch, x: event.clientX, y: event.clientY });
+  }
+  return false;
+}
+
+export function cancelBranchHover(event: { currentTarget: Element }) {
+  clear(event.currentTarget);
+}

@@ -1,3 +1,4 @@
+import { cancelBranchHover, followBranch } from "./branchHover";
 import { createPortal } from "react-dom";
 import type { RibbonTabId } from "@/lib/editorActions";
 import { Pin, PinOff } from "lucide-react";
@@ -375,10 +376,16 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     <div
       ref={popupRef}
       data-pinned={pinned || undefined}
-      onPointerDownCapture={bringForward}
+      onPointerDownCapture={event => {
+        cancelBranchHover(event);
+        bringForward();
+      }}
+      onKeyDownCapture={cancelBranchHover}
+      onMouseLeave={cancelBranchHover}
       onMouseMove={(event) => {
         // 菜单项跟着鼠标走，随后按回车或方向键从这一行接续。输入框和色板保留自己的导航。
         if (event.buttons || !(event.target instanceof Element)) return;
+        if (followBranch(event)) return;
         const rowSelector = 'button[role^="menuitem"],button[role="option"]';
         const row = event.target.closest<HTMLButtonElement>(rowSelector);
         const current = document.activeElement;

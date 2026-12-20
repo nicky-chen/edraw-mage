@@ -47,7 +47,14 @@ try {
       await p.waitForFunction(() => !!document.activeElement.closest("[data-cascade]"));
       await p.keyboard.press("Escape");
       assert(await row("新建").evaluate(el=>el===document.activeElement));
-      await row("导出为更多格式").press("ArrowRight");
+      const formats=row("导出为更多格式");
+      await formats.hover();
+      const end=await row("Visio").boundingBox();
+      await p.mouse.move(end.x+16,end.y+end.height/2,{steps:16});
+      assert(await row("Visio").isVisible(),"斜穿打印和分享时保留导出子菜单");
+      await row("打开").hover();
+      await row("Visio").waitFor({state:"hidden"});
+      await formats.press("ArrowRight");
       await row("SVG/EMF").waitFor();
       await p.keyboard.press("ArrowLeft");
       await row("SVG/EMF").waitFor({state:"detached"});

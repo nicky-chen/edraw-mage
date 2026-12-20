@@ -1155,6 +1155,22 @@ try {
       const sub = await line.locator("[data-cascade]").boundingBox();
       assert(sub.x < (await line.boundingBox()).x);
       await snap("palette-line");
+      {
+        const start=await branch("粗细").boundingBox();
+        const aim=await weight.boundingBox();
+        const targetX=aim.x+aim.width-10;
+        const targetY=aim.y+aim.height/2;
+        await p.mouse.move(targetX,targetY,{steps:14});
+        assert(await weight.isVisible(),"向左移动到线宽子菜单时保留粗细列表");
+        await p.mouse.move(start.x+start.width/2,start.y+start.height/2);
+        const crossX=start.x+start.width/2+(targetX-start.x-start.width/2)*0.8;
+        const crossY=start.y+start.height/2+(targetY-start.y-start.height/2)*0.8;
+        await p.mouse.move(crossX,crossY);
+        assert(await weight.isVisible(),"朝左下子层经过虚线行时保持父项");
+        await weight.waitFor({state:"hidden"});
+        assert.equal(await branch("虚线").getAttribute("aria-expanded"),"true");
+        await branch("粗细").hover();
+      }
       await weight.hover();
       assert.equal((await editStyle(weight)).stroke_width, 3);
       assert.equal((await revertStyle()).stroke_width, orig.stroke_width);

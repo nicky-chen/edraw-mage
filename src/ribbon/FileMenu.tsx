@@ -1,3 +1,4 @@
+import { hoverRow } from "./branchHover";
 import { MORE_FORMATS } from "@/lib/export";
 import { FormatIcon } from "./ExportMenu";
 import {
@@ -56,14 +57,17 @@ export function FileMenu({
         const target = event.target as HTMLElement;
         const row = target.closest("button");
         if (!row || target.closest("[data-branch]")) return;
-        const focused = document.activeElement;
-        if (focused?.closest("[data-cascade]") && event.currentTarget.contains(focused)) {
-          const next = row.disabled
-            ? focused.closest("[data-branch]")?.querySelector("button")
-            : row;
-          next?.focus({ preventScroll: true });
-        }
-        setCurrent(null);
+        const group = event.currentTarget;
+        hoverRow(event, row, () => {
+          const focused = document.activeElement;
+          if (focused?.closest("[data-cascade]") && group.contains(focused)) {
+            const next = row.disabled
+              ? focused.closest("[data-branch]")?.querySelector("button")
+              : row;
+            next?.focus({ preventScroll: true });
+          }
+          setCurrent(null);
+        });
       }}
     >
       <RibbonBranch {...branch("new")} icon={<SquarePlus size={16} />}>

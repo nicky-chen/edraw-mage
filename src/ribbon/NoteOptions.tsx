@@ -1,3 +1,4 @@
+import { hoverRow } from "./branchHover";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye } from "lucide-react";
@@ -11,7 +12,7 @@ export function NoteOptions() {
   const [opened, open] = useState(false);
   return (
     <div className="min-w-36">
-      <div onMouseEnter={() => open(false)}>
+      <div onMouseEnter={(event) => hoverRow(event, event.currentTarget, () => open(false))}>
         <RibbonMenuIconItem icon="insertNote" label={t("note.insert")} onPick={openNoteDialog} />
       </div>
       <RibbonBranch

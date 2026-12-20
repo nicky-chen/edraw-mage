@@ -202,6 +202,11 @@ try {
               el.closest("[data-cascade]").clientHeight,
           ),
       );
+      const dateEnd=await formats.last().boundingBox();
+      const dateRow=await control("menuitem","样式").boundingBox();
+      const dx=dateEnd.x<dateRow.x ? dateEnd.width-20 : 20;
+      await p.mouse.move(dateEnd.x+dx,dateEnd.y+dateEnd.height/2,{steps:20});
+      assert(await formats.last().isVisible(),"斜穿位置行时保留日期样式子菜单");
       await snap("date82");
       await formats.nth(14).click();
       await fieldText.filter({ hasText: "星期" }).waitFor();
