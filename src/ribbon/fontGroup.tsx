@@ -314,7 +314,7 @@ export function TextAlignMenu({
 // 字体：带搜索的分段列表
 // ---------------------------------------------------------------------------
 
-export const FONT_SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 48, 60, 72];
+const FONT_SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 48, 60, 72];
 export const MAX_FONT_SIZE = 400;
 
 type SizeProps = { size: number; pick: (size: number) => void };

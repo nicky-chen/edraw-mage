@@ -9,9 +9,31 @@ import { UNIT_PT } from "@/lib/rulerUnits";
 import { cn } from "@/lib/utils";
 import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
-import { FONT_SIZES, MAX_FONT_SIZE } from "./fontGroup";
+import { SheetCombo } from "./SheetCombo";
+import { MAX_FONT_SIZE } from "./fontGroup";
 
+const DIALOG_SIZES = [
+  "9",
+  "10",
+  "11",
+  "12",
+  "13",
+  "14",
+  "18",
+  "24",
+  "36",
+  "48",
+  "64",
+  "72",
+  "96",
+  "144",
+  "288",
+];
 const FACES = ["Regular", "Bold", "Italic", "Bold Italic"];
+const facePatch = (value: string) => ({
+  bold: value.includes("Bold"),
+  italic: value.includes("Italic"),
+});
 const FIELD =
   "h-6 min-w-0 w-full rounded-md border border-border bg-background px-1.5 text-menu focus:border-primary focus:outline-none";
 type Changes = Partial<Omit<TextStyle, "highlight" | "list_format">>;
@@ -94,15 +116,20 @@ export function TextSettingsDialog({
   const [size, setSize] = useState(String(initial.font_size));
   const style = { ...initial, ...draft };
   const face = FACES[Number(style.bold) + 2 * Number(style.italic)];
-  const pickFace = (value: string) =>
-    change({ bold: value.includes("Bold"), italic: value.includes("Italic") });
+  const [faceDraft, setFaceDraft] = useState<string | null>(null);
+  const pickFace = (value: string) => {
+    setFaceDraft(null);
+    if (value !== face) change(facePatch(value));
+  };
   const validSize = Number(size) >= 1 && Number(size) <= MAX_FONT_SIZE;
   const fontNames = Array.from(
-    new Set([
-      fontDisplayName(fonts, initial.font_family),
-      fontDisplayName(fonts, initial.western_font ?? ""),
-      ...fonts,
-    ].filter(Boolean)),
+    new Set(
+      [
+        ...fonts,
+        fontDisplayName(fonts, initial.font_family),
+        fontDisplayName(fonts, initial.western_font ?? ""),
+      ].filter(Boolean),
+    ),
   );
   const save = () => {
     if (!validSize) {
@@ -119,9 +146,7 @@ export function TextSettingsDialog({
     if (Number(value) >= 1 && Number(value) <= MAX_FONT_SIZE) change({ font_size: Number(value) });
   };
   const isFont = page === "font";
-  const sizeOptions = Array.from(new Set([...FONT_SIZES, 13, initial.font_size]))
-    .sort((a, b) => a - b)
-    .map(String);
+  const families = fontNames.map((id) => ({ id, label: id }));
   const metrics = (
     keys: readonly (
       | "indent_left"
@@ -147,9 +172,9 @@ export function TextSettingsDialog({
             suffix={indent ? "mm" : line ? "%" : "pt"}
             min={line ? 50 : key === "indent_first" ? -1000 : 0}
             max={line ? 400 : indent ? 1000 : 3000}
-            step={indent ? 0.1 : 1}
+            step={line ? 10 : 1}
             precision={indent ? 2 : 1}
-            value={(style[key] ?? 0) / factor}
+            value={(style[key] ?? (line ? 1 : 0)) / factor}
             onCommit={(value) => change({ [key]: value * factor })}
           />
         );
@@ -209,48 +234,60 @@ export function TextSettingsDialog({
           ))}
         </div>
         {isFont ? (
-          <div
-            role="tabpanel"
-            aria-label={name(page)}
-            className="mt-2 grid grid-cols-2 gap-x-2 gap-y-3"
-          >
-            <div className="space-y-4 pr-1">
+          <div role="tabpanel" aria-label={name(page)} className="mt-2 grid grid-cols-2 gap-y-3">
+            <div className="space-y-3">
               {(["font_family", "western_font"] as const).map((key) => (
-                <label key={key} className="block text-xs">
+                <div key={key}>
                   {name(key === "font_family" ? "cjk" : "western")}
-                  <select
-                    className={cn(FIELD, "mt-2")}
+                  <SheetCombo
+                    longList
+                    className="mt-2"
+                    name={name(key === "font_family" ? "cjk" : "western")}
                     value={fontDisplayName(fonts, style[key] ?? "")}
-                    onChange={(e) => change({ [key]: e.target.value })}
-                  >
-                    {key === "western_font" && <option value="">{name("default")}</option>}
-                    {fontNames.map((font) => (
-                      <option key={font} value={font}>
-                        {font}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onPick={(value) => change({ [key]: value })}
+                    options={
+                      key === "western_font"
+                        ? [{ id: "", label: name("default") }, ...families]
+                        : families
+                    }
+                  />
+                </div>
               ))}
             </div>
-            <div className="flex gap-1.5 pl-1">
+            <div className="flex gap-1.5 pl-2">
               <div className="min-w-0 flex-1">
-                <label className="block text-xs">
+                <label className="block text-menu">
                   {name("face")}
-                  <select
-                    className={cn(FIELD, "mt-2 appearance-none")}
-                    value={face}
-                    onChange={(e) => pickFace(e.target.value)}
-                  >
-                    {FACES.map((f) => (
-                      <option key={f}>{f}</option>
-                    ))}
-                  </select>
+                  <input
+                    className={cn(FIELD, "mt-2")}
+                    value={faceDraft ?? face}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setFaceDraft(value);
+                      const found = FACES.find(
+                        (f) => f.toLowerCase() === value.trim().toLowerCase(),
+                      );
+                      if (found && found !== face) change(facePatch(found));
+                    }}
+                    onBlur={() => setFaceDraft(null)}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing) return;
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                        e.preventDefault();
+                        const next = FACES.indexOf(face) + (e.key === "ArrowDown" ? 1 : -1);
+                        if (FACES[next]) pickFace(FACES[next]);
+                      }
+                    }}
+                  />
                 </label>
                 <Presets name={name("faces")} values={FACES} selected={face} pick={pickFace} />
               </div>
               <div className="w-selection-action">
-                <label className="block text-xs">
+                <label className="block text-menu">
                   {name("size")}
                   <input
                     type="number"
@@ -265,16 +302,16 @@ export function TextSettingsDialog({
                 </label>
                 <Presets
                   name={name("sizes")}
-                  values={sizeOptions}
+                  values={DIALOG_SIZES}
                   selected={size}
                   pick={chooseSize}
                 />
               </div>
             </div>
-            <fieldset className="text-xs">
+            <fieldset className="text-menu">
               <legend>{name("effects")}</legend>
               {(["strike", "underline", "overline"] as const).map((key) => (
-                <label key={key} className="mt-4 flex items-center gap-1">
+                <label key={key} className="mt-3.5 flex items-center gap-1">
                   <input
                     type="checkbox"
                     className="size-3 accent-primary"
@@ -285,9 +322,9 @@ export function TextSettingsDialog({
                 </label>
               ))}
             </fieldset>
-            <div className="pl-1 text-xs">
+            <div className="pl-2 text-menu">
               {name("sample")}
-              <div className="mt-2 flex h-32 w-full items-center overflow-auto rounded-md border border-border bg-background focus-within:border-primary">
+              <div className="mt-2 flex h-typeset-preview w-full items-center overflow-auto rounded-md border border-border bg-background focus-within:border-primary">
                 <div
                   ref={mountSample}
                   contentEditable="plaintext-only"
@@ -318,33 +355,37 @@ export function TextSettingsDialog({
             </div>
           </div>
         ) : (
-          <div role="tabpanel" aria-label={name(page)} className="mt-4 text-xs">
+          <div role="tabpanel" aria-label={name(page)} className="mt-4 text-menu">
             <fieldset>
               <legend>{name("align")}</legend>
-              <label className="mt-4 flex items-center gap-2">
+              <div className="mt-4 flex items-center gap-2">
                 {name("horizontal")}
-                <select
-                  className={cn(FIELD, "w-1/2")}
+                <SheetCombo<TextStyle["align"]>
+                  className="w-1/2"
+                  name={name("horizontal")}
                   value={style.align}
-                  onChange={(e) => change({ align: e.target.value as TextStyle["align"] })}
-                >
-                  <option value="left">{t("ribbon.menu.alignLeft")}</option>
-                  <option value="center">{name("center")}</option>
-                  <option value="right">{t("ribbon.menu.alignRight")}</option>
-                </select>
-              </label>
-              <label className="mt-4 flex items-center gap-2">
+                  onPick={(align) => change({ align })}
+                  options={[
+                    { id: "left", label: t("ribbon.menu.alignLeft") },
+                    { id: "center", label: name("center") },
+                    { id: "right", label: t("ribbon.menu.alignRight") },
+                  ]}
+                />
+              </div>
+              <div className="mt-4 flex items-center gap-2">
                 {name("vertical")}
-                <select
-                  className={cn(FIELD, "w-1/2")}
+                <SheetCombo<TextStyle["v_align"]>
+                  className="w-1/2"
+                  name={name("vertical")}
                   value={style.v_align}
-                  onChange={(e) => change({ v_align: e.target.value as TextStyle["v_align"] })}
-                >
-                  <option value="top">{t("ribbon.menu.alignTop")}</option>
-                  <option value="middle">{name("center")}</option>
-                  <option value="bottom">{t("ribbon.menu.alignBottom")}</option>
-                </select>
-              </label>
+                  onPick={(v_align) => change({ v_align })}
+                  options={[
+                    { id: "top", label: t("ribbon.menu.alignTop") },
+                    { id: "middle", label: name("center") },
+                    { id: "bottom", label: t("ribbon.menu.alignBottom") },
+                  ]}
+                />
+              </div>
             </fieldset>
             <fieldset className="mt-6">
               <legend>{name("indent")}</legend>

@@ -108,7 +108,8 @@ export function NumberField({
 
   /** 步进：提交后输入框跟着显示新值（回显到之前先显示它）。 */
   const nudge = (direction: 1 | -1, big: boolean) => {
-    const next = clamp(value + direction * step * (big ? 10 : 1));
+    const start = draft !== null && draft !== sent ? (parse(draft) ?? value) : value;
+    const next = clamp(start + direction * step * (big ? 10 : 1));
     const text = format(next);
     setDraft(percent || inlineUnit ? null : text);
     setSent(percent || inlineUnit ? null : text);
@@ -116,7 +117,13 @@ export function NumberField({
   };
 
   return (
-    <label className={cn("flex items-center gap-1 text-xs text-foreground", className)}>
+    <label
+      className={cn(
+        "flex items-center gap-1 text-xs text-foreground",
+        inlineUnit && "text-menu",
+        className,
+      )}
+    >
       {!hideLabel && <span className="shrink-0">{label}</span>}
       <span
         className={cn(

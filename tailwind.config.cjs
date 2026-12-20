@@ -58,6 +58,7 @@ const shellSizes = {
   "typeset-paragraph": "442px",
   "typeset-number": "92px",
   "typeset-list": "114px",
+  "typeset-preview": "130px",
   "font-popup": "246px",
   "font-list": "526px",
   "font-sizes": "462px",

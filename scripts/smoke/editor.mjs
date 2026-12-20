@@ -601,13 +601,35 @@ try {
         await dialog.waitFor();
         const dims = async () => {const {width,height} = await dialog.boundingBox();return [width,height];};
         assert.deepEqual(await dims(),[512,502]);
+        const face=dialog.getByRole("combobox",{name:"中文字体(F)"});
+        await face.click();
+        const fonts=dialog.getByRole("listbox",{name:"中文字体(F)"});
+        const fontBox=await fonts.boundingBox();
+        assert.equal(fontBox.width,(await face.boundingBox()).width);
+        assert(fontBox.y+fontBox.height<=p.viewportSize().height);
+        await face.press("End");
+        assert.equal(await face.getAttribute("aria-activedescendant"),await fonts.getByRole("option").last().getAttribute("id"));
+        await snap("typeset-families");
+        await face.press("Escape");
+        await fonts.waitFor({state:"detached"});
         await dialog.getByRole("listbox",{name:"可选风格"}).getByRole("option",{name:"Bold",exact:true}).click();
         await dialog.getByRole("checkbox",{name:"上划线"}).check();
         await dialog.getByRole("spinbutton",{name:"大小(S)"}).fill("13");
         await snap("typeset-font");
         await dialog.getByRole("tab",{name:"段落"}).click();
         assert.deepEqual(await dims(),[512,442]);
-        await dialog.getByRole("combobox",{name:"水平对齐"}).selectOption("right");
+        const horizontal=dialog.getByRole("combobox",{name:"水平对齐"});
+        await horizontal.click();
+        await dialog.getByRole("option",{name:"右对齐",exact:true}).click();
+        const vertical=dialog.getByRole("combobox",{name:"垂直对齐"});
+        await vertical.press("ArrowDown");
+        await vertical.press("End");
+        await vertical.press("Escape");
+        assert.equal(await vertical.getAttribute("aria-expanded"),"false");
+        await dialog.getByRole("button",{name:"增加 左侧"}).click();
+        assert.equal(await dialog.getByRole("textbox",{name:"左侧"}).inputValue(),"1.00");
+        await dialog.getByRole("button",{name:"增加 行间距"}).click();
+        assert.equal(await dialog.getByRole("textbox",{name:"行间距"}).inputValue(),"110");
         for(const [name,value] of [["左侧","1.27"],["段前","3"],["行间距","150"]]){
           await dialog.getByRole("textbox",{name,exact:true}).fill(value);
         }

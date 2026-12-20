@@ -115,11 +115,43 @@ describe("功能区「字体和段落」分组", () => {
     clearRecentFonts();
   });
 
+  it("设置窗口使用独立字号档位，小数未改不提交，缩进与行距按界面单位递增", () => {
+    const {lastPatch}=renderHome(sceneOf([itemOf({text_style:{...TEXT_DEFAULTS,font_size:10.5}})]));
+    fireEvent.click(button("文本设置"));
+    const sizes = within(screen.getByRole("listbox",{name:"可选字号"}));
+    expect(sizes.getAllByRole("option").map(o=>Number(o.textContent))).toEqual([9,10,11,12,13,14,18,24,36,48,64,72,96,144,288]);
+    expect(screen.getByRole("spinbutton",{name:"大小(S)"})).toHaveValue(10.5);
+    fireEvent.click(screen.getByRole("tab",{name:"段落"}));
+    fireEvent.click(button("增加 左侧"));
+    expect(screen.getByRole("textbox",{name:"左侧"})).toHaveValue("1.00");
+    fireEvent.click(button("增加 段前"));
+    const line=screen.getByRole("textbox",{name:"行间距"});
+    fireEvent.keyDown(line,{key:"ArrowUp"});
+    expect(line).toHaveValue("110");
+    fireEvent.change(line,{target:{value:"140"}});
+    fireEvent.keyDown(line,{key:"ArrowUp"});
+    expect(line).toHaveValue("150");
+    fireEvent.click(button("确定"));
+    expect(lastPatch()).toMatchObject({font_size:null, line_height:1.5,space_before:1});
+  });
+
   it("文本设置切页不提交，确认只提交改过的字段，取消不改选区", () => {
     const {setTextStyle,lastPatch} = renderHome(sceneOf([itemOf()]));
     fireEvent.click(button("文本设置"));
     const dialog = within(screen.getByRole("dialog",{name:"文本设置"}));
-    fireEvent.change(dialog.getByLabelText("西文字体"),{target:{value:"Georgia"}});
+    const face = dialog.getByRole("textbox",{name:"字体风格(Y)"});
+    fireEvent.change(face,{target:{value:"italic"}});
+    expect(dialog.getByRole("option",{name:"Italic",selected:true})).toBeVisible();
+    fireEvent.blur(face);
+    expect(face).toHaveValue("Italic");
+    const fonts = dialog.getByRole("combobox",{name:"西文字体"});
+    fireEvent.click(fonts);
+    fireEvent.keyDown(fonts,{key:"g"});
+    fireEvent.keyDown(fonts,{key:"Escape"});
+    expect(fonts).toHaveTextContent("默认");
+    fireEvent.keyDown(fonts,{key:"g"});
+    fireEvent.keyDown(fonts,{key:"Enter"});
+    expect(fonts).toHaveTextContent("Georgia");
     fireEvent.click(dialog.getByLabelText("上划线"));
     fireEvent.click(dialog.getByRole("tab",{name:"段落"}));
     const left=dialog.getByRole("textbox",{name:"左侧"});
@@ -131,7 +163,7 @@ describe("功能区「字体和段落」分组", () => {
     expect(setTextStyle).not.toHaveBeenCalled();
     fireEvent.click(dialog.getByRole("button",{name:"确定"}));
     expect(setTextStyle).toHaveBeenCalledTimes(1);
-    expect(lastPatch()).toMatchObject({western_font:"Georgia",overline:true,indent_left:36,font_family:null,bold:null});
+    expect(lastPatch()).toMatchObject({western_font:"Georgia",overline:true,indent_left:36,font_family:null,bold:false,italic:true});
     fireEvent.click(button("文本设置"));
     fireEvent.click(screen.getByLabelText("上划线"));
     fireEvent.click(button("取消"));

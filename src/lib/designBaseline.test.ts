@@ -196,6 +196,7 @@ describe("设计基线 · 尺寸与间距", () => {
       "typeset-paragraph": 442,
       "typeset-number": 92,
       "typeset-list": 114,
+      "typeset-preview": 130,
       "quick-three": 112,
       "quick-four": 152,
       "quick-five": 192,

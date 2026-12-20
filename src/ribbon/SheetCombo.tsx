@@ -9,6 +9,7 @@ export function SheetCombo<T extends string>({
   value,
   onPick,
   disabled,
+  longList = false,
   className,
 }: {
   name: string;
@@ -16,11 +17,13 @@ export function SheetCombo<T extends string>({
   value: T;
   onPick: (id: T) => void;
   disabled?: boolean;
+  longList?: boolean;
   className?: string;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
+  const search = useRef({ text: "", time: 0 });
   const selected = Math.max(
     0,
     options.findIndex((o) => o.id === value),
@@ -28,7 +31,10 @@ export function SheetCombo<T extends string>({
   const [active, setActive] = useState<number | null>(null);
   const open = active !== null;
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      search.current.text = "";
+      return;
+    }
     const place = () => {
       const box = trigger.current?.getBoundingClientRect();
       const popup = list.current;
@@ -36,6 +42,9 @@ export function SheetCombo<T extends string>({
       popup.style.width = box.width + "px";
       popup.style.left = box.left + "px";
       const below = window.innerHeight - box.bottom;
+      const limit = Math.max(0, Math.max(box.top, below) - 4);
+      const rowHeight = (popup.firstElementChild as HTMLElement | null)?.offsetHeight ?? 24;
+      popup.style.maxHeight = Math.min(rowHeight * (longList ? 15 : 6), limit) + "px";
       popup.style.top =
         (below < popup.offsetHeight + 2 && box.top > below
           ? Math.max(0, box.top - popup.offsetHeight - 2)
@@ -48,7 +57,7 @@ export function SheetCombo<T extends string>({
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [open]);
+  }, [open, longList]);
   useLayoutEffect(() => {
     if (active !== null)
       (list.current?.children[active] as HTMLElement | undefined)?.scrollIntoView?.({
@@ -77,6 +86,7 @@ export function SheetCombo<T extends string>({
           setActive(open ? null : selected);
         }}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "Tab") {
             setActive(null);
             return;
@@ -84,6 +94,13 @@ export function SheetCombo<T extends string>({
           if (e.key === "Escape" && !open) return;
           const row = active ?? selected;
           const last = options.length - 1;
+          const page = Math.max(
+            1,
+            Math.floor(
+              (list.current?.clientHeight || 144) /
+                ((list.current?.firstElementChild as HTMLElement)?.offsetHeight || 24),
+            ) - 1,
+          );
           switch (e.key) {
             case "ArrowDown":
               setActive(open ? Math.min(last, row + 1) : selected);
@@ -92,10 +109,10 @@ export function SheetCombo<T extends string>({
               setActive(open ? Math.max(0, row - 1) : selected);
               break;
             case "PageDown":
-              setActive(Math.min(last, row + 5));
+              setActive(Math.min(last, row + page));
               break;
             case "PageUp":
-              setActive(Math.max(0, row - 5));
+              setActive(Math.max(0, row - page));
               break;
             case "Home":
               setActive(0);
@@ -111,8 +128,18 @@ export function SheetCombo<T extends string>({
             case "Escape":
               setActive(null);
               break;
-            default:
-              return;
+            default: {
+              if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+              const ch = e.key.toLowerCase();
+              const prefix =
+                (e.timeStamp - search.current.time < 800 ? search.current.text : "") + ch;
+              const find = (s: string) =>
+                options.findIndex((o) => o.label.toLowerCase().startsWith(s));
+              const text = find(prefix) < 0 ? ch : prefix;
+              search.current = { text, time: e.timeStamp };
+              const match = find(text);
+              if (match >= 0) setActive(match);
+            }
           }
           e.stopPropagation();
           e.preventDefault();
@@ -132,7 +159,7 @@ export function SheetCombo<T extends string>({
           role="listbox"
           aria-label={name}
           onMouseDown={(e) => e.preventDefault()}
-          className="fixed z-50 max-h-36 overflow-y-auto overscroll-contain rounded-md bg-background shadow-md ring-1 ring-border"
+          className="fixed z-50 overflow-x-hidden overflow-y-auto overscroll-contain rounded-md bg-background shadow-md ring-1 ring-border"
         >
           {options.map((option, index) => (
             <div
@@ -148,7 +175,9 @@ export function SheetCombo<T extends string>({
                 index === selected && "text-primary",
               )}
             >
-              {option.label}
+              <span className="truncate" title={option.label}>
+                {option.label}
+              </span>
             </div>
           ))}
         </div>
