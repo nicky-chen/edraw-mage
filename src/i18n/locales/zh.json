@@ -427,7 +427,7 @@
       "empty": "剪贴板里没有可粘贴的内容。",
       "formats": {
         "elements": "图形（保留样式）",
-        "text": "文本框（纯文本）"
+        "text": "无格式文本"
       }
     },
     "selectByKind": {

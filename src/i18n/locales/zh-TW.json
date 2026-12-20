@@ -427,7 +427,7 @@
       "empty": "剪貼簿裡沒有可貼上的內容。",
       "formats": {
         "elements": "圖形（保留樣式）",
-        "text": "文字方塊（純文字）"
+        "text": "無格式文字"
       }
     },
     "selectByKind": {

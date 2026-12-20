@@ -22,7 +22,7 @@ import { TextPane } from "@/library/TextPane";
 import { RightRail, type PanelId } from "@/panels/RightRail";
 import { LayersDialog } from "@/panels/LayersDialog";
 import { GuidePanel, StylePanel } from "@/panels/panels";
-import { PasteSpecialDialog } from "@/components/PasteSpecialDialog";
+import { PasteSpecialDialog, type PasteSpecialDialogState } from "@/components/PasteSpecialDialog";
 import { SelectByKindDialog } from "@/components/SelectByKindDialog";
 
 import {
@@ -225,12 +225,8 @@ function readRepeatTool(): boolean {
 }
 
 /** 「选择性粘贴」对话框的现场：打开时先探一遍剪贴板里有什么，再列出能粘的格式。 */
-interface PasteSpecialState {
-  /** 还在探剪贴板。 */
-  loading: boolean;
-  formats: PasteFormat[];
-  /** 系统剪贴板里的纯文本（选「文本框」时粘它）。 */
-  text: string | null;
+interface PasteSpecialState extends PasteSpecialDialogState {
+  content: SystemClipboardContent | null;
 }
 
 /**
@@ -920,10 +916,10 @@ export function EditorView({
 
   /** 粘贴：系统剪贴板里是我们的图形数据就交给引擎再粘；是别的纯文本就粘成文本框；
    *  读不到（或引擎不收）就走应用内剪贴板。 */
-  const paste = useCallback(async () => {
+  const paste = useCallback(async (snapshot?: SystemClipboardContent | null) => {
     let content: SystemClipboardContent | null = null;
     try {
-      content = await readSystemClipboard();
+      content = snapshot === undefined ? await readSystemClipboard() : snapshot;
     } catch {
       content = null;
     }
@@ -945,7 +941,6 @@ export function EditorView({
    *  系统剪贴板里是别的纯文本 →「文本框」。 */
   const pasteFormats = useCallback(async (): Promise<PasteSpecialState> => {
     const formats = new Set<PasteFormat>();
-    let text: string | null = null;
     let content: SystemClipboardContent | null = null;
     try {
       content = await readSystemClipboard();
@@ -953,22 +948,21 @@ export function EditorView({
       content = null;
     }
     if (content?.kind === "elements") formats.add("elements");
-    if (content?.kind === "text") {
-      formats.add("text");
-      text = content.text;
-    }
+    if (content?.kind === "text") formats.add("text");
     try {
       const json = await clipboardExport();
       if (json && json !== "[]") formats.add("elements");
     } catch {
       // 引擎的剪贴板取不到：只按系统剪贴板算
     }
-    return { loading: false, formats: [...formats], text };
+    return { loading: false, formats: [...formats], content };
   }, []);
 
   const openPasteSpecial = useCallback(async () => {
-    setPasteSpecial({ loading: true, formats: [], text: null });
-    setPasteSpecial(await pasteFormats());
+    const loading: PasteSpecialState = { loading: true, formats: [], content: null };
+    setPasteSpecial(loading);
+    const ready = await pasteFormats();
+    setPasteSpecial((dialog) => dialog === loading ? ready : dialog);
   }, [pasteFormats]);
 
   // 缩放一律先限制到范围内：功能区、状态栏、快捷入口都走这里，以视口中心为锚点
@@ -1243,8 +1237,10 @@ export function EditorView({
     openPasteSpecial: () => void openPasteSpecial(),
     pasteSpecial: (format) => {
       setPasteSpecial(null);
-      if (format === "elements") void paste();
-      else if (pasteSpecial?.text) void pasteText(pasteSpecial.text);
+      // 严格按对话框打开时探到的格式粘贴。文本与应用内图形同时存在时不能重读文字。
+      const data = pasteSpecial?.content;
+      if (format === "elements") void paste(data?.kind === "elements" ? data : null);
+      else if (data?.kind === "text") void pasteText(data.text);
     },
     saveSelectionAsSymbol: () => setSaveSymbolOpen(true),
     saveSymbol,

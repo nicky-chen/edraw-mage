@@ -11,6 +11,7 @@ const shellSizes = {
   "tool-row": "30px",
   "selection-action": "72px",
   "selection-dialog": "360px",
+  "paste-list": "152px",
   "shape-popup": "180px",
   "text-popup": "192px",
   "connector-popup": "144px",

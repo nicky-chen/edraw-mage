@@ -427,7 +427,7 @@
       "empty": "There is nothing to paste on the clipboard.",
       "formats": {
         "elements": "Shapes (keep formatting)",
-        "text": "Text box (plain text)"
+        "text": "Unformatted text"
       }
     },
     "selectByKind": {

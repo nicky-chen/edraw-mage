@@ -51,6 +51,34 @@ try {
         await figures.first().waitFor({ state: "detached" });
         return s;
       };
+      {
+        // 独立测试页内模拟外部文字，避免触碰本机剪贴板。
+        await p.evaluate(()=>Object.defineProperty(navigator,"clipboard",{
+          configurable:true,value:{readText:async()=>"外部文字"}
+        }));
+        const special = async()=>{
+          await button("粘贴更多选项").click();
+          const menu = p.getByRole("menu",{name:"粘贴",exact:true});
+          assert.deepEqual(await menu.getByRole("menuitem").allTextContents(),["粘贴","选择性粘贴…"]);
+          await menu.getByText("选择性粘贴…").click();
+          const dialog = p.getByRole("dialog",{name:"选择性粘贴"});
+          const list = dialog.getByRole("listbox");
+          await list.getByRole("option",{name:"无格式文本",selected:true}).waitFor();
+          const box = await dialog.boundingBox(), area = await list.boundingBox();
+          assert.deepEqual([box.width,box.height,area.width,area.height],[360,308,312,152]);
+          assert(await list.evaluate(el=>el===document.activeElement));
+          return dialog;
+        };
+        const dialog = await special();
+        await snap("paste-special");
+        await p.keyboard.press("Escape");
+        await dialog.waitFor({state:"detached"});
+        assert.equal(await figures.count(),0);
+        await special();
+        await p.keyboard.press("Enter");
+        assert.equal((await undoInsert()).items[0].kind,"text");
+        await p.evaluate(()=>Reflect.deleteProperty(navigator,"clipboard"));
+      }
       async function drop(source) {
         await source.scrollIntoViewIfNeeded();
         const box = await source.boundingBox();

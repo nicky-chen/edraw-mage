@@ -67,6 +67,12 @@ function systemClipboard(): Clipboard | null {
   return typeof navigator !== "undefined" && navigator.clipboard ? navigator.clipboard : null;
 }
 
+/** 只检查能力。在用户点击粘贴之前不读内容，也不请求权限。 */
+export function canReadSystemClipboard(): boolean {
+  const clipboard = systemClipboard();
+  return typeof clipboard?.readText === "function" || typeof clipboard?.read === "function";
+}
+
 /** 把图形数据的 JSON 与一段纯文本写成 Base64 信封 / 从信封里取回 JSON（不是信封返回 null）。 */
 export function wrapInEnvelope(json: string): string {
   return ENVELOPE_PREFIX + toBase64(json);

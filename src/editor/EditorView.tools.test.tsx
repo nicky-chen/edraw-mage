@@ -450,10 +450,10 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     await pick("粘贴", "选择性粘贴…");
     const dialog = await screen.findByRole("dialog", { name: "选择性粘贴" });
     await waitFor(() =>
-      expect(within(dialog).getByRole("radio", { name: "文本框（纯文本）" })).toBeChecked(),
+      expect(within(dialog).getByRole("option", { name: "无格式文本" })).toHaveAttribute("aria-selected", "true"),
     );
     expect(
-      within(dialog).queryByRole("radio", { name: "图形（保留样式）" }),
+      within(dialog).queryByRole("option", { name: "图形（保留样式）" }),
     ).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "确定" }));
 
@@ -475,14 +475,58 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
 
     await pick("粘贴", "选择性粘贴…");
     const dialog = await screen.findByRole("dialog", { name: "选择性粘贴" });
-    const shapeRadio = await within(dialog).findByRole("radio", { name: "图形（保留样式）" });
-    expect(shapeRadio).toBeChecked();
-    expect(within(dialog).getAllByRole("radio")).toHaveLength(1);
+    const shapeOption = await within(dialog).findByRole("option", { name: "图形（保留样式）" });
+    expect(shapeOption).toHaveAttribute("aria-selected", "true");
+    expect(within(dialog).getAllByRole("option")).toHaveLength(1);
     fireEvent.click(within(dialog).getByRole("button", { name: "确定" }));
 
     await waitFor(() =>
       expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: "paste", zoom: 1 }),
     );
+    expect(mocks.clipboardImport).not.toHaveBeenCalled();
+  });
+
+  it("选择性粘贴：两种来源同时可用，选图形不再读入外部文字", async () => {
+    const api = installClipboard({ text: "外部文字" });
+    mocks.clipboardExport.mockResolvedValue(EXPORTED);
+    await openEditor();
+    await pick("粘贴", "选择性粘贴…");
+    const list = await screen.findByRole("listbox", { name: "粘贴为：" });
+    const shape = await within(list).findByRole("option", {name:"图形（保留样式）"});
+    expect(list).toHaveFocus();
+    expect(shape).toHaveAttribute("aria-selected","false");
+    fireEvent.keyDown(list, {key:"ArrowDown"});
+    expect(shape).toHaveAttribute("aria-selected","true");
+    fireEvent.keyDown(list, {key:"Enter"});
+    await waitFor(() => expect(mocks.clipboardAction).toHaveBeenCalledWith({action:"paste",zoom:1}));
+    expect(api.readText).toHaveBeenCalledTimes(1);
+    expect(mocks.clipboardImport).not.toHaveBeenCalled();
+  });
+
+  it("选择性粘贴：双击图形粘贴打开时的图形快照", async () => {
+    const api = installClipboard({text:wrapInEnvelope(EXPORTED)});
+    await openEditor();
+    await pick("粘贴", "选择性粘贴…");
+    const option = await screen.findByRole("option", {name:"图形（保留样式）"});
+    api.readText.mockResolvedValue("其他内容");
+    fireEvent.doubleClick(option);
+    await waitFor(()=>expect(mocks.clipboardImport).toHaveBeenCalledWith({
+      json:EXPORTED,text:null,within:null,zoom:1,
+    }));
+    expect(api.readText).toHaveBeenCalledTimes(1);
+  });
+
+  it("选择性粘贴：取消后忽略迟到的读取结果", async () => {
+    let resolve!: (value:string) => void;
+    const reading = new Promise<string>(done => { resolve=done; });
+    installClipboard({text:"文字"});
+    mocks.clipboardExport.mockImplementation(()=>reading);
+    await openEditor();
+    await pick("粘贴", "选择性粘贴…");
+    const dialog = await screen.findByRole("dialog", {name:"选择性粘贴"});
+    fireEvent.click(within(dialog).getByRole("button",{name:"取消"}));
+    await act(async()=>{resolve(EXPORTED); await reading;});
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(mocks.clipboardImport).not.toHaveBeenCalled();
   });
 
@@ -494,7 +538,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     await waitFor(() =>
       expect(within(dialog).getByText("剪贴板里没有可粘贴的内容。")).toBeInTheDocument(),
     );
-    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("option")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "确定" })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
 

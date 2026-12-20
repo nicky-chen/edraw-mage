@@ -1,3 +1,4 @@
+import { canReadSystemClipboard } from "@/lib/systemClipboard";
 import { Lasso, Shapes, TextCursorInput, Waypoints } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -173,8 +174,8 @@ export function ClipboardGroup() {
   const hasSelection = (scene?.selection?.ids.length ?? 0) > 0;
   // 吸取了样式、或双击锁定了（还没选到源）：都算格式刷进行中
   const brushing = formatBrush !== null || formatBrushLocked;
-  // 剪贴板是空的就不能粘贴（引擎随复制 / 剪切 / 粘贴更新；旧场景没有这个字段时按能粘算）
-  const canPaste = scene?.doc?.can_paste !== false;
+  // 引擎只知道应用内剪贴板。系统还有可读格式时，用户应能从空白文档打开菜单。
+  const canPaste = scene?.doc?.can_paste !== false || canReadSystemClipboard();
   return (
     <RibbonGroup label={t("ribbon.groups.clipboard")}>
       <div className="grid grid-flow-col grid-rows-2 gap-x-1 gap-y-2.5 pt-1">
