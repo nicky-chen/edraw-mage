@@ -406,7 +406,7 @@ function QuickStyleGallery({ presets, kind, current, disabled, onPick }: Gallery
             <button
               key={preset.id}
               type="button"
-              title={`${name} ${index + 1}：${hint}`}
+              aria-description={hint}
               aria-label={`${name} ${index + 1}`}
               aria-pressed={active}
               disabled={disabled}

@@ -101,6 +101,7 @@ function HomeTab() {
       <RibbonGroup label={g("font")} launcher={{
         label: t("ribbon.typeset.title"),
         triggerRef: textTrigger,
+        dialog: true,
         disabled: !hasSelection,
         onClick: () => { loadFonts(); setEditingText(true); },
       }}>

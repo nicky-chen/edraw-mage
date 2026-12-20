@@ -314,14 +314,19 @@
       "fill": "Fill the selected objects with a solid color or gradient, and adjust brightness and transparency.",
       "line": "Change the outline of the selected objects: color, width and dash pattern; connectors can have arrows.",
       "shadow": "Add a shadow to the selected shapes: pick a preset or set your own.",
-      "position": "Move the selected objects up or down a level, or send them to the front or back.",
+      "position": "Move selected objects forward or backward.",
       "group": "Combine the selected objects into a group, or take a group apart.",
       "flip": "Flip the selected shapes horizontally or vertically; text stays readable.",
       "rotate": "Rotate the selected objects by 90° clockwise or counter-clockwise, or enter an exact angle.",
       "align": "Align the selected objects to each other's edges or centers, or to the page; space them out evenly.",
       "size": "Set the exact width, height, position on the page and rotation of the selected objects.",
       "lock": "Lock the selected objects so they can't be moved, resized or deleted; click again to unlock.",
-      "replaceShape": "Swap the selected shapes for a different one, keeping position, size and text."
+      "replaceShape": "Swap the selected shapes for a different one, keeping position, size and text.",
+      "select": "Click or drag to select objects. Open the menu for more selection tools.",
+      "shapes": "Drag to draw a shape or line. Hold Shift to constrain proportions.",
+      "text": "Insert a text box. Open the menu for sizing and wrapping.",
+      "connector": "Drag to connect objects. Open the menu to choose a line type or edit connection points.",
+      "paste": "Paste the clipboard contents. Open the menu to choose a format."
     },
     "style": {
       "fillType": "Fill type",

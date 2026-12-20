@@ -1086,7 +1086,6 @@ export function SplitTrigger({
   const spec = SPLIT_SIZES[size];
   const bodyLabel = mainLabel ?? rest["aria-label"] ?? label;
   const arrow = arrowLabel ?? (size === "compact" ? t("ribbon.moreOptions", { label }) : label);
-  const title = description ? `${bodyLabel}：${description}` : bodyLabel;
   const triggerState = (on: boolean) =>
     on ? "bg-accent text-primary hover:bg-accent" : "text-foreground hover:bg-secondary";
   return (
@@ -1103,7 +1102,8 @@ export function SplitTrigger({
     >
       <button
         type="button"
-        title={title}
+        title={description ? undefined : bodyLabel}
+        aria-description={description}
         aria-label={bodyLabel}
         aria-pressed={active}
         disabled={disabled || mainDisabled}
@@ -1132,7 +1132,8 @@ export function SplitTrigger({
       {framed && <span className="my-1 w-px bg-transparent" aria-hidden="true" />}
       <button
         type="button"
-        title={description ? `${arrow}：${description}` : arrow}
+        title={description ? undefined : arrow}
+        aria-description={description}
         aria-label={arrow}
         aria-haspopup="menu"
         aria-expanded={open}

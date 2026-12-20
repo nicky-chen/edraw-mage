@@ -487,6 +487,14 @@ try {
       {
         const openSettings = button("文本设置");
         const dialog = p.getByRole("dialog",{name:"文本设置"});
+        await button("最小化功能区").click();
+        await p.getByRole("tab",{name:"开始",exact:true}).click();
+        await openSettings.click();
+        await dialog.waitFor();
+        await dialog.getByRole("tab",{name:"段落"}).click();
+        await dialog.getByRole("button",{name:"取消"}).click();
+        assert(await openSettings.isVisible());
+        await button("展开功能区").click();
         await openSettings.click();
         await dialog.waitFor();
         const dims = async () => {const {width,height} = await dialog.boundingBox();return [width,height];};
@@ -746,6 +754,26 @@ try {
           }
         }
         await p.setViewportSize({width:1454,height:902});
+      }
+      {
+        const tip=p.getByRole("tooltip");
+        await button("位置").hover();
+        await tip.waitFor();
+        assert.equal((await tip.boundingBox()).width,264);
+        assert((await tip.innerText()).includes("上一层"));
+        await snap("ribbon-hint");
+        await p.keyboard.press("Escape");
+        await tip.waitFor({state:"detached"});
+        assert(await button("填充").isEnabled());
+        await button("替换形状").hover();
+        await tip.waitFor();
+        const edge=await tip.boundingBox();
+        assert(edge.x+edge.width<=1454-8);
+        await button("填充：更多选项").hover();
+        await tip.waitFor();
+        await button("填充：更多选项").click();
+        await tip.waitFor({state:"detached"});
+        await p.keyboard.press("Escape");
       }
       const expandStyles = button("更多快速样式");
       const libraryMenu = p.getByRole("menu",{ name:"更多快速样式" });

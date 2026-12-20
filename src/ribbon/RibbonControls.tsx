@@ -13,13 +13,9 @@ export interface RibbonButtonProps {
   onClick?: () => void;
   /** 下拉是否开着（`aria-expanded`）；普通按钮不设。 */
   expanded?: boolean;
-  /** 一句说明：给了就是悬浮提示「名称：说明」；不给提示只有名称。 */
+  /** 一句说明：给了就展示悬浮提示卡；不给提示只有名称。 */
   description?: string;
 }
-
-/** 悬浮提示：有说明是「名称：说明」，没有就是名称。 */
-const buttonTitle = (label: string, description?: string) =>
-  description ? `${label}：${description}` : label;
 
 const stateClass = (disabled?: boolean, active?: boolean) =>
   cn(
@@ -48,7 +44,8 @@ export function BigButton({
   return (
     <button
       type="button"
-      title={buttonTitle(label, description)}
+      title={description ? undefined : label}
+      aria-description={description}
       aria-label={label}
       aria-pressed={active}
       aria-haspopup={menu ? "menu" : undefined}
@@ -88,7 +85,8 @@ export function MediumButton({
   return (
     <button
       type="button"
-      title={buttonTitle(label, description)}
+      title={description ? undefined : label}
+      aria-description={description}
       aria-label={label}
       aria-pressed={active}
       aria-haspopup={menu ? "menu" : undefined}
@@ -122,7 +120,8 @@ export function SmallButton({
   return (
     <button
       type="button"
-      title={buttonTitle(label, description)}
+      title={description ? undefined : label}
+      aria-description={description}
       aria-label={label}
       aria-pressed={active}
       aria-haspopup={menu ? "menu" : undefined}
@@ -162,6 +161,7 @@ export function RibbonGroup({
         onClick: () => void;
         disabled?: boolean;
         triggerRef?: React.Ref<HTMLButtonElement>;
+        dialog?: boolean;
       };
   children: ReactNode;
   className?: string;
@@ -181,6 +181,7 @@ export function RibbonGroup({
         <button
           type="button"
           ref={launcher.triggerRef}
+          aria-haspopup={launcher.dialog ? "dialog" : undefined}
           title={launcher.label}
           aria-label={launcher.label}
           disabled={launcher.disabled}

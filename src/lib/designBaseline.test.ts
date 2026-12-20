@@ -162,6 +162,7 @@ describe("设计基线 · 尺寸与间距", () => {
       "dialog-w": 720,
       "dialog-h": 520,
       gallery: 248,
+      "ribbon-hint": 264,
       typeset: 512,
       "typeset-font": 502,
       "typeset-paragraph": 442,
@@ -205,6 +206,7 @@ describe("设计基线 · 尺寸与间距", () => {
       "选择性粘贴窗口 360×308",
       "粘贴为列表 312×152",
       "可视宽 248",
+      "宽 264 的悬浮提示卡",
       "中文窗口 512×502，段落页 512×442",
       "缩略块 32×32",
       "一屏最多 7 块、可视宽 272",
@@ -262,13 +264,14 @@ describe("设计基线 · 左栏禁用态与库目录对话框", () => {
 });
 
 describe("设计基线 · 海拔", () => {
-  it("阴影只出现在弹窗、下拉浮层、错误提示与画布页面", () => {
+  it("阴影只出现在弹窗、下拉浮层、提示卡、错误提示与画布页面", () => {
     const allowed: Record<string, RegExp> = {
       "src/components/ui/Modal.tsx": /^shadow-lg$/,
       "src/editor/ErrorBanner.tsx": /^shadow-lg$/,
       "src/ribbon/RibbonMenu.tsx": /^shadow-md$/,
       "src/components/PropertyFields.tsx": /^shadow-md$/,
       "src/ribbon/RibbonBranch.tsx": /^shadow-md$/,
+      "src/ribbon/RibbonHint.tsx": /^shadow-sm$/,
       // 符号库面板里的下拉 / 右键菜单（library 不能依赖 ribbon，是一份局部实现）
       "src/library/Menu.tsx": /^shadow-lg$/,
       "src/components/ui/ContextMenu.tsx": /^shadow-lg$/,

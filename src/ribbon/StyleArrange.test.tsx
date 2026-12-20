@@ -543,17 +543,12 @@ describe("分离按钮 · 主体套用上次使用的值，箭头开弹层", () 
     }
   });
 
-  it("悬浮提示是「名称：一句说明」", () => {
+  it("带说明的按钮使用提示卡和无障碍描述，不再叠加浏览器默认提示", () => {
     setup([shape()]);
-    const title = (name: string) => button(name).getAttribute("title") ?? "";
-    expect(title("填充")).toMatch(/^填充：.+。$/);
-    expect(title("填充：更多选项")).toMatch(/^填充：更多选项：.+。$/);
-    expect(title("线条")).toMatch(/^线条：.+。$/);
-    expect(title("阴影")).toMatch(/^阴影：.+。$/);
-    for (const name of ["位置", "翻转", "旋转", "对齐", "大小", "替换形状"]) {
-      expect(title(name), name).toMatch(new RegExp(`^${name}：.+。$`));
+    for (const name of ["填充","填充：更多选项","线条","阴影","位置","翻转","旋转","对齐","大小","替换形状","快速样式 1"]) {
+      expect(button(name).getAttribute("aria-description"),name).toMatch(/.+。$/);
+      expect(button(name)).not.toHaveAttribute("title");
     }
-    expect(title("快速样式 1")).toMatch(/^快速样式 1：.+。$/);
   });
 
   it("样式组的启动器打开右侧样式面板；排列组不带启动器", () => {

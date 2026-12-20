@@ -24,6 +24,7 @@ const shellSizes = {
   "ai-input": "183px",
   "chrome-title": "36px",
   ribbon: "100px",
+  "ribbon-hint": "264px",
   "ribbon-tall": "76px",
   "combo-wide": "166px",
   "typeset": "512px",

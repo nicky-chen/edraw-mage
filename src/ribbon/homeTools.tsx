@@ -256,6 +256,7 @@ export function ClipboardGroup() {
         />
         <RibbonMenu
           label={paste}
+            description={t("ribbon.hint.paste")}
           disabled={!canPaste}
           trigger={SplitTrigger}
           triggerProps={{
@@ -352,6 +353,7 @@ export function ToolsGroup() {
         <div className="flex items-center gap-0.5">
           <RibbonMenu
             label={selectLabel}
+            description={t("ribbon.hint.select")}
             popupClassName="min-w-shape-popup"
             icon="select"
             trigger={SplitTrigger}
@@ -408,6 +410,7 @@ export function ToolsGroup() {
           </RibbonMenu>
           <RibbonMenu
             label={shapesLabel}
+            description={t("ribbon.hint.shapes")}
             popupClassName="tool-popup min-w-shape-popup pt-0 pb-2.5"
             trigger={SplitTrigger}
             triggerProps={{
@@ -437,6 +440,7 @@ export function ToolsGroup() {
         <div className="flex items-center gap-0.5">
           <RibbonMenu
             label={textLabel}
+            description={t("ribbon.hint.text")}
             popupClassName="tool-popup min-w-text-popup pt-1.5 pb-2.5"
             icon="textTool"
             trigger={SplitTrigger}
@@ -471,6 +475,7 @@ export function ToolsGroup() {
           </RibbonMenu>
           <RibbonMenu
             label={connectorLabel}
+            description={t("ribbon.hint.connector")}
             popupClassName="tool-popup min-w-connector-popup pt-0 pb-2.5"
             trigger={SplitTrigger}
             triggerProps={{

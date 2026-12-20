@@ -1,3 +1,4 @@
+import { RibbonHint } from "./RibbonHint";
 import { ProjectContext } from "@/components/Projects";
 import { useCallback, useContext, useEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -252,7 +253,7 @@ export function Ribbon({
     // 选项卡自己处理展开 / 收回；最小化按钮改变的是最小化状态
     if (
       control?.closest(
-        "[role='tablist'], [data-ribbon-collapse], [data-pinned], [data-pin-control]",
+        "[role='tablist'], [data-ribbon-collapse], [data-pinned], [data-pin-control], [aria-modal=true]",
       )
     )
       return;
@@ -291,6 +292,7 @@ export function Ribbon({
 
   return (
     <div ref={rootRef} className="shrink-0" onClick={onActionClick}>
+      <RibbonHint host={rootRef} />
       <div className="flex h-8 items-center whitespace-nowrap bg-secondary">
         <QatButton icon="back" label={t("qat.back")} onClick={afterAction(onBack)} />
         <RibbonMenu label={t("qat.file")} trigger={FileTrigger} popupClassName="p-0 text-menu">
