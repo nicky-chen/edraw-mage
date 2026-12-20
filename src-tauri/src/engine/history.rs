@@ -455,6 +455,8 @@ mod tests {
                     group_id: None,
                     layer_id: None,
                     protection: Default::default(),
+                    link: None,
+                    note: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),

@@ -307,4 +307,32 @@ export const customIcons = {
       <path d="M10.7 6v12M13.3 6v12M8 10h8M8 14h8" className={BOX} />
     </>
   ),
+  // ---- 画布角标：元素超链接 / 注释 ----
+  /** 超链接角标：两个相扣的链环 + 中间的连线。 */
+  linkBadge: () => (
+    <>
+      <path
+        d="M10.5 6.8 12 5.3a3.6 3.6 0 0 1 5.1 5.1l-1.5 1.5"
+        className={`fill-none ${BOX}`}
+        strokeLinecap="round"
+      />
+      <path
+        d="M13.5 17.2 12 18.7a3.6 3.6 0 0 1-5.1-5.1l1.5-1.5"
+        className={`fill-none ${BOX}`}
+        strokeLinecap="round"
+      />
+      <path d="m9.6 14.4 4.8-4.8" className={INK} strokeLinecap="round" />
+    </>
+  ),
+  /** 注释角标：带折角的便签。 */
+  noteBadge: () => (
+    <>
+      <path
+        d="M5 5.2h14v9.6h-7.4L7.4 18.6v-3.8H5Z"
+        className="fill-icon-yellow stroke-icon-ink"
+        strokeLinejoin="round"
+      />
+      <path d="M8.2 8.6h7.6M8.2 11.4h5" className={INK} strokeLinecap="round" />
+    </>
+  ),
 } satisfies Record<string, IconDraw>;

@@ -1518,6 +1518,48 @@ pub struct FileSaveResult {
     pub path: Option<String>,
 }
 
+/// `element_link_set` 入参：给选中的元素设超链接（`link` 为 `None` 是去掉链接）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/ElementLinkSetRequest.ts"
+)]
+pub struct ElementLinkSetRequest {
+    /// 目标元素；不给（`None`）就是当前选择集。成组的不自动扩组（选择集本身已经扩过）。
+    #[serde(default)]
+    #[ts(optional)]
+    pub ids: Option<Vec<String>>,
+    /// 链接地址（http / https / mailto 或相对链接）。`None` 去掉链接。
+    #[serde(default)]
+    #[ts(optional)]
+    pub link: Option<String>,
+    pub zoom: f64,
+}
+
+/// `element_note_set` 入参：给一个元素设注释（`note` 为 `None` 或空白是删除注释）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/ElementNoteSetRequest.ts"
+)]
+pub struct ElementNoteSetRequest {
+    /// 目标元素。
+    pub id: String,
+    /// 注释全文（最多 2000 字符）；`None` 或清空是删除注释。
+    #[serde(default)]
+    #[ts(optional)]
+    pub note: Option<String>,
+    pub zoom: f64,
+}
+
+/// `link_open` 入参：交给系统的默认浏览器打开。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/LinkOpenRequest.ts")]
+pub struct LinkOpenRequest {
+    /// 要打开的地址：只认 http / https / mailto。
+    pub url: String,
+}
+
 #[cfg(test)]
 mod app_settings_tests {
     use super::*;

@@ -101,6 +101,9 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::mermaid::mermaid_insert,
         commands::table::table_insert,
         commands::qrcode::qrcode_encode,
+        commands::element_meta::element_link_set,
+        commands::element_meta::element_note_set,
+        commands::element_meta::link_open,
     ])
 }
 
@@ -577,6 +580,19 @@ mod tests {
                 "qrcode_encode",
                 json!({ "req": { "text": "https://example.com/" } }),
             ),
+            // 元素超链接 / 注释：给当前页第一个元素设上（id 在循环里补）；link_open 在测试里只校验不开浏览器
+            (
+                "element_link_set",
+                json!({ "req": { "ids": [""], "link": "https://example.com/smoke", "zoom": 1.0 } }),
+            ),
+            (
+                "element_note_set",
+                json!({ "req": { "id": "", "note": "冒烟注释", "zoom": 1.0 } }),
+            ),
+            (
+                "link_open",
+                json!({ "req": { "url": "https://example.com/smoke" } }),
+            ),
         ];
         // 第一份文档（「桌面文档」）与多文档那一步新建的第二份，`doc_open` / `doc_close` 要按 id 点名
         let mut first_doc_id = String::new();
@@ -717,6 +733,18 @@ mod tests {
                     .expect("元素 id");
                 body["req"]["action"]["id"] = json!(id);
             }
+            if matches!(*name, "element_link_set" | "element_note_set") {
+                // 作用于页面上第一个元素：链接与注释各设一次（note 设的时候链接已经在了）
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                let id = scene["items"].as_array().expect("渲染项")[0]["id"]
+                    .as_str()
+                    .expect("元素 id");
+                if *name == "element_link_set" {
+                    body["req"]["ids"] = json!([id]);
+                } else {
+                    body["req"]["id"] = json!(id);
+                }
+            }
             let res = test::get_ipc_response(&webview, request(name, body));
             assert!(res.is_ok(), "命令 {name} 未注册或调用失败: {res:?}");
             // 导出命令回的是原始字节（不走 JSON）：SVG 文件、PDF 文件
@@ -747,6 +775,14 @@ mod tests {
                     std::fs::remove_file(&written).ok();
                 }
                 _ => {}
+            }
+            if matches!(*name, "element_link_set" | "element_note_set") {
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                let first = &scene["items"].as_array().expect("渲染项")[0];
+                assert_eq!(first["link"], "https://example.com/smoke");
+                if *name == "element_note_set" {
+                    assert_eq!(first["note"], "冒烟注释");
+                }
             }
             if *name == "doc_new" {
                 // 新建文档的标题透传；趁后面的命令还没改现场时验

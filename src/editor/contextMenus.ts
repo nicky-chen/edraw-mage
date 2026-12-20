@@ -39,6 +39,10 @@ export interface ElementMenuActions {
   saveSelectionAsSymbol?: () => void;
   /** 打开符号库目录对话框；没有这个动作时不出「打开符号所在的库」。 */
   openLibraryDialog?: () => void;
+  /** 打开「超链接」对话框；没有这个动作时不出这一项。 */
+  openLinkDialog?: () => void;
+  /** 打开「注释」对话框；没有这个动作时不出这一项。 */
+  openNoteDialog?: () => void;
   /** 内置符号目录：「替换形状」的子菜单照它列。 */
   symbols: SymbolGroup[];
 }
@@ -283,6 +287,23 @@ export function buildElementMenu({
       icon: "vectorText",
       disabled: false,
       onPick: actions.editText,
+    },
+    // 超链接与注释：作用于整个选择集——链接可以批量设置，注释对话框作用于最后选中的元素
+    actions.openLinkDialog && {
+      kind: "item",
+      id: "link",
+      label: t("link.menuLabel"),
+      icon: "hyperlink",
+      disabled: false,
+      onPick: actions.openLinkDialog,
+    },
+    actions.openNoteDialog && {
+      kind: "item",
+      id: "note",
+      label: t("note.menuLabel"),
+      icon: "comment",
+      disabled: false,
+      onPick: actions.openNoteDialog,
     },
     selection.grouped === true
       ? arrangeItem("ungroup", t("ribbon.menu.ungroup"), { kind: "ungroup" })

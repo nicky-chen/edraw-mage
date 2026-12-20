@@ -149,4 +149,12 @@ perspective?: PerspectiveShadow,
  * 图案 / 纹理填充（只有填充是图案 / 纹理的图形 / 文本框有）：`fill` 此时是背景色，
  * 前景色与单元的画法在这里。旧场景没有这个字段时为 `None`。
  */
-pattern?: PatternPaint, };
+pattern?: PatternPaint, 
+/**
+ * 元素超链接的地址（画布给带链接的元素画右下角角标；Cmd / Ctrl + 点击时打开）。没有为 `None`。
+ */
+link?: string, 
+/**
+ * 元素注释的全文（画布给带注释的元素画左上角角标，悬浮显示它）。没有为 `None`。
+ */
+note?: string, };

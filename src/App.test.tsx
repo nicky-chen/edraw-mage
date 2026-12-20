@@ -326,6 +326,10 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
           modules: Array.from({ length: 21 * 21 }, (_, index) => index % 2 === 0),
         }),
       ),
+      // 元素超链接 / 注释：设置返回场景；打开链接不返回内容（失败时才抛）
+      elementLinkSet: vi.fn(scene),
+      elementNoteSet: vi.fn(scene),
+      linkOpen: vi.fn(() => Promise.resolve()),
       // 图层：打开图层浮窗并点了里面的控件才会调到
       layerAdd: vi.fn(scene),
       layerRemove: vi.fn(scene),
@@ -9175,5 +9179,113 @@ describe("插入表格", () => {
       theme: "default",
       zoom: 1,
     });
+  });
+});
+
+// ---- 超链接与注释 ----
+describe("元素超链接与注释", () => {
+  const selectedScene = () => sceneWithRect({ selection: selectionOfRect });
+
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+    vi.clearAllMocks();
+    mocks.newDocument.mockImplementation(() => Promise.resolve(selectedScene()));
+    mocks.getScene.mockImplementation(() => Promise.resolve(selectedScene()));
+    mocks.elementLinkSet.mockImplementation(() => Promise.resolve(selectedScene()));
+    mocks.elementNoteSet.mockImplementation(() => Promise.resolve(selectedScene()));
+  });
+
+  async function openEditor() {
+    const view = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+    return view;
+  }
+
+  it("「插入 → 其他」的超链接 / 注释：打开对话框，确定后发命令并重取场景", async () => {
+    await openEditor();
+    fireEvent.click(screen.getByRole("tab", { name: "插入" }));
+
+    const linkButton = screen.getByRole("button", { name: "超链接" });
+    expect(linkButton).toBeEnabled();
+    fireEvent.click(linkButton);
+    expect(screen.getByRole("dialog", { name: "超链接" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("链接地址"), {
+      target: { value: "https://example.com/guide" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "确定" }));
+    await waitFor(() =>
+      expect(mocks.elementLinkSet).toHaveBeenCalledWith({
+        link: "https://example.com/guide",
+        zoom: 1,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "超链接" })).not.toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "注释" }));
+    fireEvent.change(screen.getByLabelText("注释内容"), {
+      target: { value: "评审前先看这一段" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "确定" }));
+    await waitFor(() =>
+      expect(mocks.elementNoteSet).toHaveBeenCalledWith({
+        id: "e1",
+        note: "评审前先看这一段",
+        zoom: 1,
+      }),
+    );
+  });
+
+  it("Cmd / Ctrl + 点击带链接的元素：打开链接；不带修饰键不打开", async () => {
+    const base = sceneWithRect({ selection: selectionOfRect });
+    const linked = { ...base, items: [{ ...base.items[0], link: "https://example.com/x" }] };
+    mocks.newDocument.mockImplementation(() => Promise.resolve(linked));
+    mocks.getScene.mockImplementation(() => Promise.resolve(linked));
+    const { container } = await openEditor();
+    const item = container.querySelector('[data-element-id="e1"]');
+    if (!item) throw new Error("场景还没有渲染出来");
+    fireEvent.pointerDown(item, {
+      button: 0,
+      buttons: 1,
+      metaKey: true,
+      clientX: 160,
+      clientY: 140,
+      pointerId: 5,
+    });
+    await waitFor(() =>
+      expect(mocks.linkOpen).toHaveBeenCalledWith({ url: "https://example.com/x" }),
+    );
+    // 不按修饰键：照常拾取 / 拖动，不打开链接
+    mocks.linkOpen.mockClear();
+    fireEvent.pointerDown(item, {
+      button: 0,
+      buttons: 1,
+      clientX: 160,
+      clientY: 140,
+      pointerId: 5,
+    });
+    expect(mocks.linkOpen).not.toHaveBeenCalled();
+  });
+
+  it("图形右键菜单里有「超链接…」「注释…」，点了打开对应的对话框", async () => {
+    const { container } = await openEditor();
+    const item = container.querySelector('[data-element-id="e1"]');
+    if (!item) throw new Error("场景还没有渲染出来");
+    fireEvent.pointerDown(item, { button: 2, buttons: 2, clientX: 160, clientY: 140, pointerId: 9 });
+    fireEvent.contextMenu(item, { clientX: 160, clientY: 140 });
+    const menu = await screen.findByRole("menu", { name: "图形菜单" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "超链接…" }));
+    expect(screen.getByRole("dialog", { name: "超链接" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "超链接" })).not.toBeInTheDocument();
+
+    fireEvent.pointerDown(item, { button: 2, buttons: 2, clientX: 160, clientY: 140, pointerId: 9 });
+    fireEvent.contextMenu(item, { clientX: 160, clientY: 140 });
+    const again = await screen.findByRole("menu", { name: "图形菜单" });
+    fireEvent.click(within(again).getByRole("menuitem", { name: "注释…" }));
+    expect(screen.getByRole("dialog", { name: "注释" })).toBeInTheDocument();
   });
 });

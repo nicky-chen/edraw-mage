@@ -51,7 +51,10 @@ import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import {
   clipboardExport,
   clipboardImport,
+  elementLinkSet,
+  elementNoteSet,
   insertText as insertTextRequest,
+  linkOpen,
   quickStyleCatalog,
   selectByKind,
   setTextStyleOf,
@@ -80,6 +83,8 @@ import { ErrorBanner } from "./ErrorBanner";
 import { FrameTitleDialog } from "./FrameTitleDialog";
 import { WatermarkDialog } from "./WatermarkDialog";
 import { MermaidDialog } from "./MermaidDialog";
+import { LinkDialog } from "./LinkDialog";
+import { NoteDialog } from "./NoteDialog";
 import { PageNavigator } from "./PageNavigator";
 import { Slideshow, type SlideshowState } from "./Slideshow";
 import {
@@ -344,6 +349,9 @@ export function EditorView({
   const [railActive, setRailActive] = useState<RailItemId>("symbols");
   /** 「存为符号」对话框开没开（符号库面板的按钮与画布右键菜单都经 `saveSelectionAsSymbol` 打开它）。 */
   const [saveSymbolOpen, setSaveSymbolOpen] = useState(false);
+  /** 「超链接」「注释」对话框：右键菜单与「插入 → 其他」都经动作上下文打开它们。 */
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false);
+  const [noteDialogOpen, setNoteDialogOpen] = useState(false);
   /** 编辑器自己直接调后端的动作（插入带样式的文本框）出的错：会话的 `error` 管不到，单独出横幅。 */
   const [actionError, setActionError] = useState<string | null>(null);
   /** 右侧面板：null 表示收起。没记过时默认打开操作指南。 */
@@ -1051,6 +1059,28 @@ export function EditorView({
     [session, zoom],
   );
 
+  /** 超链接 / 注释对话框回显的对象：选择集末尾（最后选入）的元素。 */
+  const selectionFocus = selectionCaps(scene).focus;
+  /** 应用链接（null 是去掉）：命令一步撤销，随后重取场景；失败原样抛出，原因留在对话框里。 */
+  const applyLink = useCallback(
+    async (link: string | null) => {
+      // 不给 ids = 当前选择集；null 在契约里是「不带这个字段」，后端按去掉链接处理
+      await elementLinkSet({ link: link ?? undefined, zoom });
+      await session.loadScene(zoom);
+    },
+    [session, zoom],
+  );
+  /** 应用注释（null 是删除注释）：作用于最后选中的元素。 */
+  const applyNote = useCallback(
+    async (note: string | null) => {
+      const id = selectionCaps(session.scene).focus?.id;
+      if (!id) return;
+      await elementNoteSet({ id, note: note ?? undefined, zoom });
+      await session.loadScene(zoom);
+    },
+    [session, zoom],
+  );
+
   // 功能区与面板能做的动作：它们只认 lib 里的契约，不反向依赖编辑器
   /** 导出用的文档信息与文案（文件名、「另存为」里的文件类型名按当前语言给）。 */
   const exportContext = (): ExportContext => ({
@@ -1272,7 +1302,35 @@ export function EditorView({
       );
     },
     openQrCode: () => setQrOpen(true),
+    // 打开链接：交给系统的默认浏览器；失败走编辑器的错误横幅
+    openLink: (url) => {
+      void linkOpen({ url }).catch((error: unknown) =>
+        setActionError(error instanceof Error ? error.message : String(error)),
+      );
+    },
+    openLinkDialog: () => setLinkDialogOpen(true),
+    openNoteDialog: () => setNoteDialogOpen(true),
   };
+
+  /** 链接 / 注释对话框：正常视图与专注模式都要能开（画布右键菜单在两种视图里都在）。 */
+  const metaDialogs = (
+    <>
+      {linkDialogOpen && (
+        <LinkDialog
+          initial={selectionFocus?.link ?? null}
+          onApply={applyLink}
+          onClose={() => setLinkDialogOpen(false)}
+        />
+      )}
+      {noteDialogOpen && (
+        <NoteDialog
+          initial={selectionFocus?.note ?? null}
+          onApply={applyNote}
+          onClose={() => setNoteDialogOpen(false)}
+        />
+      )}
+    </>
+  );
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
   const stage = (
@@ -1328,6 +1386,7 @@ export function EditorView({
         >
           {stage}
           <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
+          {metaDialogs}
           {slideshow && <Slideshow pages={slideshow.pages} onClose={() => setSlideshow(null)} />}
           {session.error && <ErrorBanner message={session.error} onClose={session.clearError} />}
         </div>
@@ -1411,6 +1470,7 @@ export function EditorView({
           onPageNavChange={setPageNav}
         />
         <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
+        {metaDialogs}
         {saveSymbolOpen && (
           <SaveSymbolDialog
             existingNames={(symbols.find(isMyLibrary)?.symbols ?? []).map((symbol) => symbol.name)}

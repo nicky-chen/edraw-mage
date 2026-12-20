@@ -65,6 +65,7 @@ import { buildCanvasMenu, buildElementMenu, type Translate } from "./contextMenu
 import { PageDecorations } from "./Decorations";
 import { useModifier } from "./shortcuts";
 import { ImageNode } from "./ImageNode";
+import { MetaBadges } from "./MetaBadges";
 import { useNativeImageDrop } from "./useNativeImageDrop";
 import { portPressDecision } from "./portTool";
 import { unconstrained, type EditorSession, type GestureModifiers } from "./useEditorSession";
@@ -665,11 +666,14 @@ export function ItemNode({
   zoom,
   hideText,
   hitInterior = false,
+  showMeta = false,
 }: {
   item: RenderItem;
   zoom: number;
   hideText: boolean;
   hitInterior?: boolean;
+  /** 画链接 / 注释角标（只有编辑器画布要；幻灯片演示不画）。 */
+  showMeta?: boolean;
 }) {
   const shapeTransform = itemTransform(item, true);
   const textTransform = itemTransform(item, false);
@@ -703,6 +707,7 @@ export function ItemNode({
           localTransform={itemLocalTransform(item, true)}
           shadowFilter={item.shadow ? shadowFilterId(item.id) : null}
         />
+        {showMeta && <MetaBadges item={item} zoom={zoom} />}
       </g>
     );
   }
@@ -835,6 +840,8 @@ export function ItemNode({
             </text>
           </g>
         ))}
+      {/* 链接 / 注释角标：画在元素组里，点角标等于点元素 */}
+      {showMeta && <MetaBadges item={item} zoom={zoom} />}
     </g>
   );
 }
@@ -2256,6 +2263,20 @@ export function CanvasStage({
       return;
     }
 
+    // Cmd / Ctrl + 点击带链接的元素：打开链接（不改选择集）。识别元素按按下时的目标——
+    // 视口捕获指针后，随后的 click / dblclick 目标是视口本身。
+    if ((event.metaKey || event.ctrlKey) && tool === "select") {
+      const linkedId = elementIdAt(target);
+      const linked = linkedId
+        ? scene.items.find((candidate) => candidate.id === linkedId)
+        : undefined;
+      if (linked?.link) {
+        event.preventDefault();
+        actions.openLink(linked.link);
+        return;
+      }
+    }
+
     capturePointer(event.currentTarget, event.pointerId);
 
     // 连接线端点手柄：改接 / 拉成自由端
@@ -2856,6 +2877,7 @@ export function CanvasStage({
                       zoom={zoom}
                       hideText={item.id === editing}
                       hitInterior={hollowSelected(item)}
+                      showMeta
                     />
                   ))}
                 </g>

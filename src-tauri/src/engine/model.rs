@@ -222,6 +222,24 @@ pub struct ElementBase {
     /// `default` + `skip_serializing_if` 让它在 TS 契约里是可选字段（`protection?: Protection`）。
     #[serde(default, skip_serializing_if = "Protection::is_empty")]
     pub protection: Protection,
+    /// 元素超链接（画布上 Cmd / Ctrl + 点击时打开）。旧文档没有这个字段时没有链接；
+    /// 没设时不写出去（TS 契约里是 `link?: ElementLink`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link: Option<ElementLink>,
+    /// 元素注释（画布左上角的注释角标，悬浮显示全文）。旧文档没有这个字段时没有注释；
+    /// 没设时不写出去（TS 契约里是 `note?: string`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
+}
+
+/// 元素超链接：只保存地址本身，打开方式由界面决定（`link_open` 命令按平台交给系统浏览器）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ElementLink.ts")]
+pub struct ElementLink {
+    /// 地址：http / https / mailto，或相对链接。命令层校验非空、不超过 2000 字符。
+    pub url: String,
 }
 
 impl ElementBase {
@@ -245,6 +263,8 @@ impl ElementBase {
             group_id: None,
             layer_id: None,
             protection: Protection::default(),
+            link: None,
+            note: None,
         }
     }
 }
@@ -2144,5 +2164,48 @@ mod tests {
         .expect("deserialize");
         assert!(missing.is_tiled());
         assert_eq!(missing.tile_style(), None);
+    }
+
+    #[test]
+    fn old_json_without_link_and_note_loads_and_empty_values_are_not_written() {
+        // 没有链接 / 注释的元素：写出去的 JSON 里没有这两个字段，与加它们之前的文档一字不差
+        let element = Element::Shape(ShapeElement::new(
+            0.0,
+            0.0,
+            100.0,
+            50.0,
+            ShapeKind::Rectangle,
+        ));
+        let json = serde_json::to_value(&element).expect("serialize");
+        assert!(json["base"].get("link").is_none(), "{json}");
+        assert!(json["base"].get("note").is_none(), "{json}");
+        // 模拟这两个字段出现之前存下的旧文档：base 里没有它们
+        let mut old = json.clone();
+        let base = old["base"].as_object_mut().expect("base 是对象");
+        base.remove("link");
+        base.remove("note");
+        let back: Element = serde_json::from_value(old).expect("旧文档读得回来");
+        assert_eq!(back.base().link, None);
+        assert_eq!(back.base().note, None);
+        // 设上去之后写出来、读回来原样；清掉之后又不再写这两个字段
+        let mut linked = element.clone();
+        let linked_base = crate::engine::protection::base_mut(&mut linked);
+        linked_base.link.replace(ElementLink {
+            url: "https://example.com/a?b=1".to_string(),
+        });
+        linked_base.note.replace("先看需求文档".to_string());
+        let json = serde_json::to_value(&linked).expect("serialize");
+        assert_eq!(json["base"]["link"]["url"], "https://example.com/a?b=1");
+        assert_eq!(json["base"]["note"], "先看需求文档");
+        let back: Element = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(back, linked);
+        let mut cleared = back;
+        let cleared_base = crate::engine::protection::base_mut(&mut cleared);
+        cleared_base.link = None;
+        cleared_base.note = Some(String::new());
+        let json = serde_json::to_value(&cleared).expect("serialize");
+        assert!(json["base"].get("link").is_none(), "{json}");
+        // 空注释不是「没设」：命令层负责把空白注释写成 None，模型本身原样保存
+        assert_eq!(json["base"]["note"], "");
     }
 }

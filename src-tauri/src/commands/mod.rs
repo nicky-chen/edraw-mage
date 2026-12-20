@@ -4,6 +4,7 @@
 pub mod arrange;
 pub mod doc;
 pub mod edit;
+pub mod element_meta;
 pub mod export;
 pub mod fill_tiles;
 pub mod history;
@@ -124,6 +125,9 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "mermaid_insert",
     "table_insert",
     "qrcode_encode",
+    "element_link_set",
+    "element_note_set",
+    "link_open",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。

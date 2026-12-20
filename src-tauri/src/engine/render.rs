@@ -346,6 +346,14 @@ pub struct RenderItem {
     #[serde(default)]
     #[ts(optional)]
     pub pattern: Option<PatternPaint>,
+    /// 元素超链接的地址（画布给带链接的元素画右下角角标；Cmd / Ctrl + 点击时打开）。没有为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link: Option<String>,
+    /// 元素注释的全文（画布给带注释的元素画左上角角标，悬浮显示它）。没有为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -538,6 +546,8 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         protection: base.protection,
         perspective: None,
         pattern: None,
+        link: base.link.as_ref().map(|link| link.url.clone()),
+        note: base.note.clone(),
     }
 }
 
@@ -3834,5 +3844,33 @@ mod tests {
             background < watermark && watermark < frame && frame < title && title < item,
             "顺序应为 背景 → 水印 → 边框 → 标题 → 元素: {svg}"
         );
+    }
+
+    #[test]
+    fn render_items_carry_link_and_note() {
+        let mut element = shape("a", 0.0, 0.0, 100.0, 50.0);
+        // 没设链接 / 注释的元素：渲染项里不带这两个字段（场景数据与从前一字不差）
+        let items = render_page(&page_with(vec![element.clone()]), &FakeMeasurer);
+        assert!(items[0].link.is_none());
+        assert!(items[0].note.is_none());
+        let json = serde_json::to_value(&items[0]).expect("serialize");
+        assert!(json.get("link").is_none(), "{json}");
+        assert!(json.get("note").is_none(), "{json}");
+        if let Element::Shape(shape) = &mut element {
+            shape.base.link = Some(crate::engine::model::ElementLink {
+                url: "https://example.com/docs".to_string(),
+            });
+            shape.base.note = Some("评审前先看这一段".to_string());
+        }
+        let items = render_page(&page_with(vec![element]), &FakeMeasurer);
+        assert_eq!(items[0].link.as_deref(), Some("https://example.com/docs"));
+        assert_eq!(items[0].note.as_deref(), Some("评审前先看这一段"));
+        // 旧场景数据没有这两个字段：读回来是 None
+        let mut json = serde_json::to_value(&items[0]).expect("serialize");
+        let object = json.as_object_mut().expect("object");
+        object.remove("link");
+        object.remove("note");
+        let back: RenderItem = serde_json::from_value(json).expect("deserialize");
+        assert!(back.link.is_none() && back.note.is_none());
     }
 }

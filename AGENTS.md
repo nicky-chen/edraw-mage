@@ -15,15 +15,21 @@
 - **新增命令四处一起改**：`commands/` 里写 `handle_*` 处理函数与 `#[tauri::command]` 薄封装；`lib.rs` 的 `generate_handler!`；`ipc_bridge::routes`（参数名与命令形参名一致）；`src/lib/ipc.ts` 加带类型的包装函数。`COMMAND_NAMES` 同步，测试会按真实注册表把每个命令经 IPC 调一遍。
 - **视口（缩放 / 平移）是前端状态**，随手势事件带给 Rust。原点、可平移范围与以指针为锚的缩放都在 `src/editor/layout.ts`（`pagePlacement` / `zoomedPan`）：页面在视口里居中，页外四周各留 `PAN_OVERSCROLL` 可滚；滚轮平移、Ctrl / Cmd + 滚轮在指针处缩放、空格或中键拖拽、滚动条拖动都只改同一份 `pan`。
 - **连接点只有一个来源**（`engine/ports.rs`）：`PortRef::Index { index }` 是第 index 个固定端口——内置形状与没声明连接点的符号是四边中点（上、右、下、左），符号包里声明了连接点的符号是第 index 个声明点、端口数取声明数（`ports::port_count`），胶点、端点解析、出线方向都从同一张表取。周界投影（`PortRef::Auto`）是从元素中心朝另一端打到画出来的轮廓上；镜像与旋转都在解析里算好。按方向找端口（快速添加的「+」所在边）用 `ports::port_facing`：镜像过的元素第 i 个端口未必还在第 i 边，声明点的顺序也未必是上右下左，不要拿边的下标直接当端口下标。
+- **图形可以有自己的自定义连接点**：`ShapeElement.ports`（`CustomPort`：单位框里的比例坐标、可带名字）排在几何来源自带的端口之后，图形一律经 `ports::PortTable::of(shape)` 取表（`base_count` / `custom`），`PortRef::Index` 的下标从自带端口数起、`port_count` 跟着加。`ports_edit`（`commands/ports.rs`，`PortsAction::Add / Move / Remove / Reset`）给未锁定的图形加 / 挪 / 删 / 清空连接点，每种一步撤销；删 / 重置时钉在被删点上的端点留在原地、改成 `PortRef::Ratio`，钉在后面几个上的下标前移——这些连接线的改写与删除同一步。场景下发 `custom_ports`（`CustomPortDot`：图形 id、第几个、文档坐标）给工具画标记。前端工具是 `Tool` 的 `"ports"`（「连接线」下拉里的「连接点工具」）：`editor/portTool.ts` 的 `portPressDecision` 定按下是拖标记（`GestureKind::Port`）、按 Alt 删标记、在图形上加点还是不管，`CanvasStage` 照它发 `ports_edit` 或开手势；文本框 / 连接线 / 图片没有自定义连接点。
 - **直角折线绕开途中的图形**（`routing::route_around_boxes`）：两端所在元素的外接框照绕（出线方向与另一端相反时不再穿过自己的图形）；途中的障碍取其他图形 / 文字的呈现外接框，其中包含任一端点的框算背景（图形放在容器 / 大底板上）、不绕。只在两端包围盒周围 `CORRIDOR_REACH` 内取至多 `MAX_OBSTACLES` 个障碍，在「出线点 + 障碍各边」的稀疏网格上按「长度 + 拐弯代价」找路；标准净空挤不下（障碍紧贴端口）就逐级缩小净空再试，找不到退回普通肘形折线。带用户拐点时按段处理：头一段从起点所在的框沿出线方向出来、最后一段逆着终点端口的朝向进到终点所在的框（这两段照样绕开途中的障碍），中间的段是用户定的路。自动端口的位置与出线方向都朝着路线上的下一点（相邻拐点，没有就是另一端）。两头钉在同一个元素上的直角线走自环（`routing::self_loop`），不横穿元素。连接线标注放在路线的弧长中点（`routing::polyline_midpoint`），竖直段上放到线的右侧。
 - **页面可以随内容长大**：页面的「自动扩展」开关（`Page.auto_expand`，落库）打开时，经 `commit_change` 的修改应用完就按内容外扩页面（四周留 `CONTENT_MARGIN`），折成一步整页变更与这次修改同入撤销栈；「适应到绘图」（`PageAction::FitToDrawing`）把页面缩到内容外接框。内容范围由 `ops::content_bounds` 算，随场景的 `content_bounds` 下发。
 - **页面操作都是 `PageAction` 的变体**：加页 / 切换 / 重命名 / 删除 / 复制 / 移动 / 尺寸 / 背景色 / 自动扩展 / 适应到绘图一律经 `page` 命令（`commands/arrange.rs` 的 `handle_page`，开头先 `abandon_gesture`），每步各是一条撤销记录。复制与移动都在 `ops` 里：`duplicate_page` 给副本新的页面 id、页内元素重编 id（连接线端点与组一并映射到副本），插到源页之后并切过去；`move_page` 写成「删掉 + 按新下标插回」两条记录，挪完仍停在原来那一页（按页面 id 认，不按下标）。状态栏的页面标签（`src/editor/StatusBar.tsx`）拖动排序、右键菜单（`buildPageMenu`）里的左移 / 右移都只是发 `move`，不要在前端自己排页面。
+- **撤销 / 重做的每一步都有「是什么」**：撤销栈的条目带一个 `HistoryKind`（`engine/history_kind.rs`，序列化成稳定键，界面按 `history.<键>` 翻译）与涉及的元素数（`history_count`）。种类默认由变更内容判定（`HistoryKind::of` 逐元素逐字段比：只改位置是移动、只改填充是设置填充、组归属变了是组合……），内容看不出语义的调用方经 `commands/mod.rs` 的 `commit_change_as` / `commit_change_with` 显式给（粘贴与插入同形、对齐与移动同形、格式刷与改样式同形……）；手势的种类在手势开始时记下（`commands/history.rs` 的 `gesture_history_kind`：拖动复制落成再制、拉线是插入连接线……），对齐 / 分布由 `arrange_history_kind` 给。种类与数量要在页面自动扩展把变更折成整页快照之前算。`SceneDto.history` 是撤销栈摘要（`HistorySummary`：`undo` / `redo` 两侧的 `HistoryEntry` 与 `limit`，只读、不带快照）；`undo_to` / `redo_to` 一次退 / 进多步，中间的步骤原样留在另一条栈上，收尾与一步的撤销相同（回到发生修改的那一页、选择集换成还在页上的元素、落库一次）。页面复制 / 移动各是 `page.duplicate` / `page.move` 一种（后者由 `ops::move_page` 的「拿掉 + 插回」两条记录判出来）。界面是快捷访问栏的撤销 / 重做分体按钮（`ribbon/RibbonMenu.tsx` 的 `HistorySplitTrigger`）：主体做一步，箭头开 `ribbon/HistoryMenu.tsx` 的列表——最近的在前，每行是种类名与数量（只动一个元素、页面操作与套主题这类不带数量），最多 30 行、更早的折成一行，点一行经会话的 `undoTo` / `redoTo` 跳过去。
+- **页面有自己的图层**（`engine/layers.rs` 是唯一真源）：`Page` 带 `layers`（不含默认层）、默认层状态 `default_layer`（可见 / 锁定）与当前层 `active_layer`；元素的 `layer_id` 为 `None` 就在默认层。页面元素数组始终按层分段（默认层垫底、`layers` 顺序即显示层级、层内保持原序），所以渲染、拾取、z 序都照旧只看 `page.elements`；z 序操作（置顶等）只在层内生效。图层的增删改重排 / 设当前层 / 移元素都走整页快照（`layers::edit_page`），各是一步撤销。藏着的层不渲染、点不到、不进全选、不当吸附参照与绕障障碍、不计入内容范围与页面自动扩展；锁定层里的元素按锁定元素对待且不能单独解锁。新元素进当前层（不可用时开文档就顺延到最高的可用层），粘贴保留归属、那一层不在就进当前层。落库是 `pages.layers` 列（没动过图层的页面存空，旧库升级补列、不升版本号）；场景随页面下发 `layers` 与 `active_layer`，六个图层命令见 `commands/layers.rs`。界面是视图选项卡的「图层」（`panels/LayersDialog.tsx`，非模态的 `ModelessDialog`，开着时画布照常可用），它只发 `LayerAction`（`lib/layers.ts` 拼成命令）。
 - **幻灯片演示不动文档**：`pages_render` 让 Rust 只读地渲染任意一页（`PagePreview`），演示与自定义放映只拿它来画，不切页、不进历史。
 - **手势协议**：`gesture_begin / update / end` 三段式，外加 `gesture_cancel`（拖动中按 Esc：页面回到手势开始前的样子、不入撤销栈）。状态位由前端随手势带上来：`GestureBeginRequest.copy`（按住 Ctrl / Cmd 拖动 = 选中的原地留一份副本，拖的是副本）；`GesturePoint.shift`（移动锁主轴、缩放等比、旋转 15° 步进、框选加选）、`alt`（缩放以中心为锚：被拖的边 / 角跟住指针、对边镜像，尺寸变化是指针位移的两倍；其余手势临时不吸附）、`snap`（吸附开关，`false` 不吸）。拖拐点：`Bend { index: None }` 新增一个拐点（落在按下点到路线的最近点上，按弧长位置决定排在第几个），`Some(i)` 直接拖第 i 个拐点；拐点按「指针 − 抓取偏移」走，贴着线条起拖不跳；拐点被拖回线上（去掉它路线不变）就收掉。两头都钉在元素上的连接线不开拖动手势。按手柄缩放以选区框为基准（全部选中元素的呈现框，手柄就画在上面）：单个形状 / 文本沿自身的边伸缩，选了多个时整组缩放（`geom::resize::GroupScale`），连接线的自由端点与拐点跟着同一映射走，选区里有旋转过的元素就整组等比。框选不选把框整个包住的元素（容器 / 大底板）。点选时组里的成员等于整组；选区已经在这个组里时再点一个成员就只选它（二次点击进组）。非手势的修改一律经 `commands::commit_change`（撤销 / 重做、页面操作同样先调 `abandon_gesture`）——它会先放弃悬着的手势，迟到的收尾就不会拿旧快照盖掉其间的修改。不要绕开它直接改页面。
 - **画布指针事件的两条经验**：按下时视口捕获了指针，随后的 click / dblclick 目标是视口本身，识别元素要靠按下时的目标；拾取与开手势要等引擎往返，松开可能先到，开完手势必须立刻收尾（`CanvasStage` 的 `startGesture`：先到的松开记在 `releasedEarly`，手势一开完就按它收尾）。画布交互改动后要起联调桥在真实浏览器里冒烟，jsdom 测不出这两类问题。
-- **绘图工具落图不找空位**：`InsertShapeRequest.exact` 让 `element_insert` 就按给定矩形落（`commands/edit.rs` 的 `drawn_rect`）——`x / y` 是按下点，`width / height` 是到当前指针的有向距离，按住 Shift 的等比归一（取长的那条边、朝指针所在的方向伸出）与反向拖动都在引擎里做；不给 `exact` 才级联偏移找空位。线条工具复用拉线手势：`GestureKind::Connect { plain: true }` 是两头不带箭头、不钉到图形上的直线，`connector` / `avoid` 是这条线的线型与避障初值（不给就取默认连接线的线型、按避障开）；新线短于 `MIN_CONNECTOR_LENGTH` 抬手即丢。工具是前端状态（`EditorActions` 的 `tool` / `drawTool` / `connectorKind` / `repeatTool`，`Tool` 比从前多了 `"draw"`），画布上的橡皮筋只是预览，几何以引擎落的为准。
+- **绘图工具落图不找空位**：`InsertShapeRequest.exact` 让 `element_insert` 就按给定矩形落（`commands/edit.rs` 的 `drawn_rect`）——`x / y` 是按下点，`width / height` 是到当前指针的有向距离，按住 Shift 的等比归一（取长的那条边、朝指针所在的方向伸出）与反向拖动都在引擎里做；不给 `exact` 才级联偏移找空位。线条工具复用拉线手势：`GestureKind::Connect { plain: true }` 是两头不带箭头、不钉到图形上的直线，`connector` / `avoid` 是这条线的线型与避障初值（不给就取默认连接线的线型、按避障开）；新线短于 `MIN_CONNECTOR_LENGTH` 抬手即丢。工具是前端状态（`EditorActions` 的 `tool` / `drawTool` / `connectorKind` / `repeatTool` / `freehandConnector`，`Tool` 有 `"select" / "draw" / "text" / "connector" / "ports"`），画布上的橡皮筋只是预览，几何以引擎落的为准。
+- **图片是第四种元素**：`Element::Image`（`engine/model.rs` 的 `ImageElement`）引用资源（资源 id、MIME、像素尺寸与原始文件名），字节存在库里的 `assets` 表（`database/dao/assets.rs`，`data` 是 BLOB；一张图被多个元素引用只存一份）。渲染项给它 `href: "asset:<id>"`（`render::asset_href`），图片字节不随场景反复传——前端 `lib/imageSources.ts` 按引用经 `asset_get` 取一次、按 id 缓存（取不到只画边框），`editor/ImageNode.tsx` 把字节画进元素框（拉成框的形状、不保持比例，透明命中区一直在）。命令在 `commands/image.rs`：`image_insert`（`x / y` 是图片中心；给了 `within` 就等比缩到可视区里并级联找空位，不给按每边 480pt 的上限，页面按自动扩展长大）、`image_replace`（只换资源，位置 / 尺寸 / 旋转 / 边框 / 阴影都不动，锁定也能换）、`asset_get`、`image_pick_file`（桌面端 rfd 系统文件对话框，读成 data URL）与 `image_read_file`（桌面端把文件拖进窗口时系统只给得出路径）。浏览器里由页面自己的文件选择框 / 拖放读（`lib/imageAssets.ts`）；联调桥的 `image_pick_file` / `image_read_file` 返回 `invalid_input`。格式按文件头认 PNG / JPEG / GIF / WebP / SVG，单张上限 20MB；显示尺寸按 96 DPI 换算成页面单位。删元素、换图片都不立刻删旧资源（撤销栈可能还要它），只在「新编辑器、撤销栈为空」的时刻清理（`prune_orphan_assets`：新建文档、从模板新建、`doc_restore`），判定看库里全部页面的引用，别的文档还引用着的一律留着。
 - **扩组与否由请求里的 `nested` 说了算**：点选 / 框选默认把组成员扩成整组，`PickRequest.nested` 或 `GestureKind::Marquee { nested }` 为真时只选成员（工具下拉里的「嵌套选择」，前端状态 `nestedPick`）。`selection_all` / `selection_by_kind`（`SelectionKindRequest.kinds`，取值与渲染项的 `kind` 是同一组 `ElementKindTag`）同样只选未锁定的元素、成组的按整组选。会话 hook 没有封装带 `nested` 的拾取和带 `exact` 的插入：`CanvasStage` / `EditorView` 直接调 `lib/ipc.ts` 的包装，再经 `session.loadScene` 重取场景（`EditorView` 的 `runThenRefresh`）——场景只经会话才会换掉画布手里的那份，直接拿命令的返回值是不够的。
+- **锁定之下还有逐项的保护清单**：`ElementBase.protection`（`engine/protection.rs` 的 `Protection`，18 项，旧文档缺省全关），`ElementBase::protects` 把 `locked` 当一把全锁、优先于清单。各项管住一个方面：宽 / 高 / 纵横比只管缩放，水平 / 垂直位置只管平移（含微调、对齐、分布、位置输入），旋转、连接线的起点 / 终点、取消组合、编辑文本、选中、删除、连接、样式、组合样式 / 组合填充、主题、边缘拾取各管各的；命令遇到被保护的方面一律静默跳过——只作用在没保护的那部分上，全被保护时是空变更、不报错、不入撤销栈。整组操作分两类口径：平移 / 对齐 / 分布 / 旋转 / 整组缩放按排列单元算（同组任一成员在某方面被保护，整个单元在该方面不动，`protection::unit_allows`），删除 / 剪切 / 复制 / 样式 / 文字 / 主题 / 拾取 / 连接只看元素自己。渲染项随元素下发 `protection`（空清单不序列化）。设置与清空是 `ArrangeAction::SetProtection { aspect, on }` / `ClearProtection`（`commands/arrange.rs`，作用于选区里的全部元素、锁定的也算；`on` 不给时按「全开才关」切换）；界面是「排列」里「锁定」分离按钮的下拉（`ribbon/protectionList.tsx` 的 `ProtectionList`，混合态用半选，连接线专属项只在选了连接线时出现）。`commands/protection_tests.rs` 逐项钉着命令层的行为。
 - **自动避障是每条连接线自己的开关**（`ConnectorElement.avoid`，旧文档缺省按开）：`render::route_of` 只在开着时走 `routing::route_around_boxes`，关了就是普通肘形折线——不绕两端所在的元素，也不绕途中的图形。工具里的「自动避障」只改新线的默认值（前端 `avoidObstacles`）；选中的全是连接线时它反映那几条的现状，改的是它们（`StyleRequest.avoid`）。
+- **自由曲线是连接线的第四种线型**：`ConnectorKind::Freehand` + `ConnectorElement.samples`（`engine/model.rs`）。采样与平滑在 `engine/freehand.rs`：拖动时指针离上一个采样点至少 `SAMPLE_SPACING`（4pt）才记一个、至多 `MAX_SAMPLES`（2000），曲线是经过「起点 → 采样点 → 终点」的向心 Catmull-Rom（每段写成三次贝塞尔），收尾去掉贴着终点的尾部采样点。`render::route_of` 见到自由曲线就直接拿采样点算曲线，不布线、也不避障（`avoid` 对它不起作用）；端点解析看第一个 / 最后一个采样点。前端是「开始」工具组「连接线」旁的「自由曲线」开关（`EditorActions.freehandConnector`，`ribbon/homeTools.tsx`）：开着时 `GestureKind::Connect { freehand: true }`，引擎按 `freehand::push_sample` 采样。选中一条自由曲线后在线身上拖是移动（挪采样点，不加拐点），拖端点不会新增采样点。
 - **引擎不碰系统剪贴板**：应用内剪贴板在 `Editor.clipboard`，`clipboard_export` / `clipboard_import` 是它与外界交换内容的唯一通道；系统剪贴板只由 `src/lib/systemClipboard.ts` 用浏览器的异步剪贴板 API 读写（自定格式 `application/x-edraw-mage+json`，环境不认就退回带签名的 Base64 信封）。粘贴的次序是「先看系统剪贴板，读不到或引擎不收再退回应用内剪贴板」（`EditorView` 的 `paste`）：是我们的图形数据就 `clipboard_import({ json })`，是别的纯文本就 `clipboard_import({ text, within })` 按行粘成文本框；复制 / 剪切成功后把引擎剪贴板写进系统剪贴板，写不进去不影响复制。「选择性粘贴」只是先探一遍两边剪贴板里有什么（`pasteFormats`），再按选中的格式走同一条粘贴路径，不要另开一条。每个系统剪贴板调用都带时限（`CLIPBOARD_TIMEOUT_MS`）：有的内核在窗口不是键盘焦点时 Promise 既不返回也不报错，不能让粘贴被卡住。「粘贴到此处」是 `ClipboardRequest.at`（把剪贴板内容的包围盒中心落到给定点、不逐次错位，`ops::elements_center`）。
 - **右键菜单的模型是纯函数**：`src/editor/contextMenus.ts` 的 `buildElementMenu` / `buildCanvasMenu` / `buildPageMenu` 只按传进来的场景与开关算出 `ContextMenuEntry[]`（建模型时用 `false` / `null` 表达「这一项现在不出」），浮层是业务无关的 `src/components/ui/ContextMenu.tsx`——画布、页面标签、状态栏的下拉与标尺单位共用，挂在 body 下，按键在 document 的捕获阶段截断（菜单开着时方向键不会变成微调、Esc 不会清掉选择集）。新增菜单项在纯函数里加并用单测盖住，别在组件里拼。画布的右键同样按按下时的目标识别元素，按住右键拖出阈值再松开不弹菜单（`CanvasStage` 的 `rightPress` / `pendingMenu`）。
 - **快捷键有三张表，各管一段**：`editor/shortcuts.ts` 的 `SHORTCUTS` 是编辑器与演示真正响应的键（键盘处理与菜单提示共用，平台判定 `isMacPlatform` 以 `app_info` 为准）；`lib/styleOptions.ts` 的 `SHORTCUTS` 是排列类快捷键（功能区菜单的提示与 `EditorView` 的 `arrangeShortcut` 共用）；`lib/shortcuts.ts` 的 `EDITOR_SHORTCUTS` / `SLIDESHOW_SHORTCUTS` 只给操作指南列清单，应用级测试会逐条按下清单里的键——新接了快捷键要补一行，没接的不要写。加全局按键前先查这三张表，并留意同一个组合会不会被两个 `window` 监听各处理一次。
@@ -41,28 +47,44 @@
 - **快速样式与「主题颜色」是主题派生的**：`engine/theme.rs` 的 `quick_styles`（图形 / 连接线 / 文本框三类）与 `theme_colors`（每个基准色 5 档亮暗变体，`THEME_COLOR_VARIANTS`）经 `quick_style_catalog` / `theme_catalog` 下发，全部取自主题的配色，套了主题画廊就跟着换；前端按当前主题取（`EditorView` 里 `themeId` 一变就重取），没套过主题按 `default`，当前套的是哪一套由 `lib/styleOptions.ts` 的 `matchQuickStyle` 比对渲染项得出。主题颜色的列数与亮暗算法在前端有一份镜像（`styleOptions.ts` 的 `THEME_COLOR_VARIANTS` / `shadeColor`），改引擎的 `tint_shade` 要同步它。「当前主题」只是 `EditorView` 的前端状态（按文档与页面 id 记），不落库。
 - **格式刷是前端状态**：`style_copy` 只管把源的样式套到给定目标上；「吸取 → 选区一变就套用 → 用完即收」的流程在 `EditorView`（`EditorActions` 的 `formatBrush` / `formatBrushLocked`），双击锁定后连着套到后面选中的元素上，Esc 或源元素没了自动退出。同类元素整套套用、类型不同只套对得上号的部分（`commands/style.rs` 的 `copy_style_across`），几何一律不动。
 
+- **主题 = 若干组配色方案**（`engine/theme.rs` 的 `Theme.schemes`，每组是 `Scheme`：填充序列 / 线条 / 文字 / 连接线 / 主题颜色的基准色）。文档记住的是「哪套主题的第几组方案」：`Page` 之外记在 `Document.theme`（`AppliedTheme { id, scheme }`，落库 `documents.theme` / `theme_scheme`），套用命令先把方案解析成 `Scheme` 再 `theme::apply(page, &scheme)`，整页变更与主题变更折成一步（`commands/theme.rs` 的 `commit_change_with_theme` + `History` 的 `theme` 字段：撤销 / 重做同时还原文档记住的主题）。`theme_apply` / `quick_style_catalog` 都带 `scheme`（不给按 0）；`theme_catalog` 下发每套主题的方案列表。界面：设计 → 「颜色」是 `ribbon/ThemeSchemeMenu.tsx`（当前主题的方案列表、当前方案高亮），画廊高亮读 `doc.theme`，快速样式与「主题颜色」随方案换（`EditorView` 的 `themeScheme`、`lib/themeScheme.ts` 的 `activeScheme`）。
+- **填充与阴影都不止一种**：填充除单色 / 渐变外有图案（`FillKind::Pattern`）与纹理（`FillKind::Texture`），平铺单元在 `engine/fill_tiles.rs`（十六种：前八图案、后八纹理；单元自带跨边拷贝），样式目录经 `fill_tile_catalog` 下发（`TileSummary`），文档里的填充带 `TileFill`（前景 / 背景 / 样式）；渲染项同时给 `fill`（背景色）与 `pattern`（`PatternPaint`：整份单元）。阴影有种类 `ShadowKind`：向外投影 / 内阴影（`shadow_kind: Inner`）/ 透视阴影（`Perspective`，渲染项带算好的 `perspective` 副本：矩阵、淡出端点与滤镜区域）。样式入口仍是 `element_style_set`（补丁里的 `fill.tile` / `shadow.shadow_kind`），色值过 `validate_color`。面板与弹层共用 `components/StyleControls.tsx` 的 `FillEditor`（`kindControl="segments"` 是面板的四分段）与 `TileStyleGrid`，阴影种类是 `ShadowKindChoices`；默认前后景取当前方案的线条色与填充色（`lib/fillTiles.ts`、`lib/shadowKinds.ts`）。
+- **页面装饰（边框和标题 / 水印）是页面属性**：`Page.frame` / `Page.watermark`（`engine/decoration.rs` 的 `PageFrame` / `Watermark`，含 `sanitized` 收口），经 `PageAction::SetFrame` / `SetWatermark` 下发（可带 `session`：同一个对话框会话里的连续调整并成一步撤销，`History::commit_session` 不看合并时间窗）；`PageSummary` 带上这两个属性与算好的渲染列表 `decorations`（水印 → 边框 → 标题，背景之后、元素之前），画布 / 放映 / 页面导航器都画 `editor/Decorations.tsx` 的 `PageDecorations`。界面是设计 → 「背景」组的 `ribbon/designGroup.tsx`（主体切换预置、下拉里有预置与「…选项」），对话框 `FrameTitleDialog` / `WatermarkDialog` 改动即时生效、取消时撤销那一步。
+- **跳线样式是页面属性**：`Page.line_jump`（`LineJumpStyle::Arc / Gap`，`engine/line_jump.rs`），渲染直角连接线与别的连接线交叉处按它画半圆或断口，导出同一份 SVG 也照画；`element_style_set` 之外只经 `PageAction::SetLineJump` 改，入口在设计 → 「页面设置」的「跳线样式」下拉。
+- **自定义放映方案记在库里**：`slideshows` 表（文档级设置、不进撤销栈，方案存页面 id 列表），`slideshow_list / save / remove`（`commands/slideshow.rs`）读写，场景随 `SceneDto.slideshows` 下发；放映按方案里的页面下标走 `pages_render`（只读渲染任意一页，不切页、不进历史）。界面是状态栏「放映」旁的方案管理（`editor/CustomSlideshow.tsx` 与 `editor/Slideshow.tsx`）。
+- **导出与打印**：`export_svg`（单页可独立打开的 SVG）/ `export_pdf`（整份文档、每页一页）返回原始字节——桌面端是 `tauri::ipc::Response`，联调桥走 `application/octet-stream`（`ipc_bridge` 的 `binary_routes`，与 `routes` 合起来覆盖 `COMMAND_NAMES`）；`file_save` 桌面端开系统「另存为」，联调桥只在给了 `path` 时写盘。前端流程在 `src/lib/export.ts`（桌面另存为 / 浏览器下载的分流）、功能区「文件」弹层与 `ribbon/ExportMenu.tsx`；「打印」挂 `editor/PrintSheet.tsx`（每页一张纸、纸张跟随页面）。图片导出按 SVG 栅格化（透明背景、清晰度、范围、进度都在选项里）。
+- **Mermaid 绘图**：`engine/mermaid/`（`source` 词法 / 语法、`flowchart` 与 `sequence` 两种图，排布自绘、只用内置图形与连接线）解析成 `MermaidDiagram`；`mermaid_parse` 只读地回问题（行号 + 原因）与预览页，`mermaid_insert` 整份成功才把图一步撤销放进当前页（`at` 是中心点）。界面是插入 → 「插图」组的 `MermaidDialog`（左边带行号的等宽代码区、右边实时预览）。
+- **表格是「一组矩形」而不是新元素**：`table_insert`（`commands/table.rs` + `engine/table.rs`）按 `rows × cols` 铺矩形单元格（同一个 `group_id`、外框尺寸给定、表头行加粗填主题浅底），一步撤销、整组选中；单元格就是普通图形，文字 / 样式 / 对齐照旧。入口是插入 →「表格」的 `ribbon/TablePicker.tsx`（8×8 网格 + 「插入表格选项」对话框，`lib/tableSizes.ts` 给默认行列尺寸）。
+- **二维码**：`engine/qrcode.rs` 是自写的 Model 2 / M 级编码器（byte 模式、版本 1–10、GF(256) Reed–Solomon、掩码与 BCH 格式 / 版本信息），`qrcode_encode` 只算模块矩阵（`QrCodeDto { size, modules }`，行优先、`true` 是深色），不动文档；界面 `editor/QrCodeDialog.tsx` 把矩阵画成 SVG、`editor/qrCodeActions.ts` 转成 data URL 经 `image_insert` 落成图片元素（默认 120pt，可改显示尺寸）。颜色是内容数据 `documentColors.json` 的 `qrcode`（纯黑模块 + 白静区）。
+- **元素可以带超链接与注释**：`ElementBase.link`（`engine/model.rs` 的 `ElementLink`，`http / https / mailto` 或相对链接）与 `note`（纯文本，最多 2000 字）；`element_link_set` / `element_note_set`（`commands/element_meta.rs`）各一步撤销，`link_open` 把地址交给系统默认浏览器（桌面端 `open` / `cmd /c start` / `xdg-open`，联调桥同一条处理函数）。渲染项随元素下发 `link` / `note`，画布画链接与便签角标（`components/MetaBadges.tsx`）；界面是插入 →「其他」的「超链接 / 注释」与右键菜单的同名项（`LinkDialog` / `NoteDialog`，规则在 `lib/linkRules.ts`，选中元素才可用）。
+
 ## 目录
 
 ```
 src-tauri/src/
   engine/     纯 Rust 引擎：model（文档模型）、geom/（几何·命中·手柄·缩放）、ops + history
-              （可逆变更集与撤销栈）、text/（换行与字体度量）、ports（连接点）、routing（布线，含绕障）、
+              （可逆变更集与撤销栈）、history_kind（历史步骤的种类与数量）、text/（换行与字体度量）、
+              ports（连接点表与自定义连接点）、routing（布线，含绕障）、freehand（自由曲线采样与平滑）、
               snap（吸附）、shapes/（内置符号表 + 路径解析 + Geometry）、stencil（外部符号包：校验、展开、
-              进程级符号库）、templates/（内置模板：dsl、registry 与各分类）、theme（主题、快速样式与颜色工具），
+              进程级符号库）、templates/（内置模板：dsl、registry 与各分类）、theme（主题、快速样式与
+              颜色工具）、layers（图层归属与按层分段）、protection（保护清单）、image（图片识别与 data URL）、
               render（渲染项与 SVG）、dto（命令契约与应用设置）
-  database/   本地 SQLite：mod.rs 打开连接；schema.rs 表结构与版本（documents / pages / app_settings，给旧库
-              补列的 ensure_column 也在这里）；dao/ 按表的读写：documents.rs（文档与页面、文档的开合）、
-              settings.rs（应用设置，键值表）
+  database/   本地 SQLite：mod.rs 打开连接；schema.rs 表结构与版本（documents / pages / app_settings /
+              assets，给旧库补列的 ensure_column 也在这里）；dao/ 按表的读写：documents.rs（文档与页面、
+              文档的开合）、settings.rs（应用设置，键值表）、assets.rs（图片资源与孤儿清理）
   commands/   Tauri 命令（薄封装）：doc.rs（文档 / 场景 / 草稿恢复 / 页面预览 / 多文档的列表 · 打开 · 关闭）、
               edit.rs（选中（含嵌套选择）/ 删除 / 手势 / 文字插入 / 胶点 / 一步的撤销 / 重做，绘图工具的落图
-              drawn_rect）、history.rs（一次撤销 / 重做多步：undo_to / redo_to）、
-              arrange.rs（全选 / 按类型选择 / 排列 / 替换形状 / 剪贴板（含与系统剪贴板互通的导出 · 导入）/
-              页面（自动扩展、适应到绘图、复制、移动）/ 连接线插入）、
+              drawn_rect）、history.rs（历史种类判定辅助 + 一次撤销 / 重做多步：undo_to / redo_to）、
+              image.rs（插入 / 替换图片、取资源、桌面端的选文件与按路径读文件）、
+              arrange.rs（全选 / 按类型选择 / 排列（含保护清单）/ 替换形状 / 剪贴板（含与系统剪贴板互通的
+              导出 · 导入）/ 页面（自动扩展、适应到绘图、复制、移动）/ 连接线插入）、
+              layers.rs（六个图层命令）、ports.rs（连接点工具：加 / 挪 / 删 / 重置）、
               style.rs（样式（填充透明度 · 渐变 · 文本框的底与边框）/ 文字样式（含上标下标、高光）/
               文字块属性（自动换行 · 随文字调整）/ 文字提交 / 格式刷）、
               theme.rs（主题目录 / 套用 / 快速样式目录 / 字体）、symbols.rs（符号目录 / 导入符号包 / 「我的库」的存与删）、
               templates.rs（内置模板目录 / 从模板新建）、text_find.rs（查找和替换 / 形状统计）、
-              settings.rs（应用设置「选项」）、mod.rs（命令名清单与共用辅助），现有 app_info
+              settings.rs（应用设置「选项」）、protection_tests.rs（保护清单的命令级测试）、
+              mod.rs（命令名清单、commit_change 系列与共用辅助），现有 app_info
   ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
   lib.rs      装配层：开库、装载符号包、托管引擎状态、注册命令、解析启动参数（--webui / --stencils / --check-stencils）
   error.rs store.rs bindings_export.rs
@@ -71,6 +93,9 @@ src/
   lib/editorActions.ts  功能区 / 面板驱动编辑器的动作上下文（ribbon、panels 不 import editor）；工具（Tool /
                         DrawTool）、显示开关（ViewSettings）与「上次使用的值」（LastUsedStyle）的类型也在这里
   lib/systemClipboard.ts  与系统剪贴板互通的唯一去处（引擎只经 clipboard_export / clipboard_import 交换内容）
+  lib/imageAssets.ts    图片文件在前端一侧的事：认图片、读成 data URL、浏览器里的文件选择框
+  lib/imageSources.ts   渲染项的图片引用（asset:<id>）→ 资源：按 id 经 asset_get 取一次并缓存
+  lib/layers.ts         图层操作的转发（LayerAction → 六个图层命令）
   lib/styleOptions.ts   样式选项表：线宽 / 线型 / 箭头档位、透明度与色值的换算、排列类快捷键；功能区弹层与右侧面板共用
   lib/selectionCaps.ts  选择集的可用条件（功能区 / 右键菜单 / 面板据此置灰）
   lib/shortcuts.ts      操作指南的快捷键清单（只做说明，不响应按键）
@@ -82,19 +107,22 @@ src/
   lib/defaultSettings.json  应用设置的出厂默认值（「选项」的「恢复默认」；与引擎的 AppSettings::default() 有测试钉着一致）
   lib/types/bindings/   ts-rs 生成物（不要手改）
   lib/designBaseline.test.ts   设计契约回归锁
-  app-shell/ 标题栏（文档标签条）、设置对话框（「选项」）、「打开」对话框、版本提示
-  start/      首页
+  app-shell/ 标题栏（多文档标签条）、设置对话框（「选项」）、「打开」对话框、版本提示
+  start/      首页（模板目录）、subcategoryIcons（模板分类 / 子分类的图标映射）
   ribbon/     功能区：自研 Tab / Group / 各档按钮 / 分离按钮 / Gallery / RibbonMenu 下拉浮层、符号选择器、
-              命令搜索、FileMenu（「文件」弹层）；「开始」选项卡的分组各一个文件（homeTools 剪贴板与工具、
-              styleGroup + styleMenus 样式、arrangeGroup 排列）
+              命令搜索、FileMenu（「文件」弹层）、HistoryMenu（撤销 / 重做历史下拉）、protectionList
+              （「锁定」下拉里的保护清单）；「开始」选项卡的分组各一个文件（homeTools 剪贴板与工具（含自由
+              曲线开关）、styleGroup + styleMenus 样式、arrangeGroup 排列与保护清单）
   library/    符号库面板、「文字」面板、库目录对话框、「存为符号」对话框
-  panels/     右侧图标条、样式面板（填充 / 线条 / 阴影）与操作指南面板
+  panels/     右侧图标条、样式面板（填充 / 线条 / 阴影）、操作指南面板与图层浮窗（LayersDialog）
   editor/     编辑器视图：左栏、画布（标尺、色带、手势、右键菜单、页面边距 / 分页符、滚动条与平移）、
               layout（视口 / 标尺 / 页面导航器的纯计算）、useEditorSession（会话 hook）、
-              contextMenus（右键菜单模型）、shortcuts（编辑器快捷键表与平台判定）、
+              contextMenus（右键菜单模型）、shortcuts（编辑器快捷键表与平台判定）、portTool（连接点工具的
+              按下判定）、ImageNode + imageActions + useNativeImageDrop（图片的显示、插入 / 替换与桌面端拖放）、
               StatusBar（页面标签、专注模式、放映、缩放）、PageNavigator（页面导航器）、
               Slideshow（幻灯片演示 / 自定义放映）
-  components/ui/        shadcn 风格基座组件与通用浮层：ContextMenu（右键 / 下拉菜单）、Modal、NumberField
+  components/ui/        shadcn 风格基座组件与通用浮层：ContextMenu（右键 / 下拉菜单）、Modal（含非模态的
+                        ModelessDialog）、NumberField
   components/icons/     自绘 SVG 图标与 Icon 组件
   components/            SymbolThumb（符号缩略图）、ThemePreview、ShadowChoices、StyleControls（功能区弹层与
                         样式面板共用的取值控件）、ColorMenu / ColorPickerDialog（取色）、
@@ -153,6 +181,8 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - **修 bug 必须带针对性回归测试**（不可单测的除外，需说明原因）。
 - 验证结果必须真实跑过并在回复中报告，不允许只陈述「应该没问题」。
 - **能单测的逻辑不留在组件里**：右键菜单的模型（`editor/contextMenus.ts`）、视口与标尺的换算（`editor/layout.ts`）、可用条件（`lib/selectionCaps.ts`）、样式选项的换算（`lib/styleOptions.ts`）、系统剪贴板的读写（`lib/systemClipboard.ts`）都是纯函数加单测。画布交互（指针、手势、右键、剪贴板互通）在 jsdom 里测不全：组件测试盖能盖的部分，其余起联调桥在真实浏览器里冒烟。
+- **整体 mock `@/lib/ipc` 的测试要补 `docList`**：多文档启动时外壳会取文档列表（`App.tsx` 启动时 `refreshDocs`），只 mock 用到的几个函数会让 `docList is not a function` 直接把整棵界面带崩；`App.test.tsx` / `EditorShortcuts.test.tsx` 都补了这一项。
+- **新增模板子分类要补图标**：首页模板目录的图标按 `engine/templates/registry.rs` 解析（`src/start/subcategoryIcons.test.tsx`），新子分类要在 `src/start/subcategoryIcons.ts` 登记一张图，漏了测试会拦下。
 
 ### 定向验证表
 
@@ -160,6 +190,7 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rust（`src-tauri/src/**`）                     | `cargo check` + `cargo test --lib <相关模块>`，为新逻辑补测试                                                                                                                                                                                                                                                 |
 | Rust 数据库（`src-tauri/src/database/**`）     | `cargo test --lib database`（内存库）；涉及落库 / 迁移的改动再带 `--db` 起一次联调桥，用 sqlite3 实查库文件；跨重启才看得出的行为（草稿恢复、文档的开合）重启一次联调桥确认                                                                                                                                   |
+| 命令层 / IPC 冒烟（`commands/**`、`ipc_bridge`、`COMMAND_NAMES`） | 起联调桥，用 `POST /ipc/:command` 把改动涉及的命令逐个调一遍（参数名与命令形参名一致）；冒烟脚本在仓库外，改动命令层要顺手补脚本 |
 | Rust 类型契约（带 `#[ts(export)]`）            | `pnpm bindings:gen` 并提交生成物                                                                                                                                                                                                                                                                              |
 | 前端（`src/**` 的 ts/tsx）                     | `pnpm typecheck`                                                                                                                                                                                                                                                                                              |
 | 前端有测试覆盖的模块                           | `pnpm test:unit`（或 `vitest run <文件>` 定向）                                                                                                                                                                                                                                                               |

@@ -1286,5 +1286,27 @@
     "tooLong": "內容太長：最多 {{max}} 位元組（UTF-8）",
     "stats": "{{modules}} × {{modules}} 個模組 · 第 {{version}} 版 · 每個模組 {{moduleSize}} pt",
     "insert": "插入"
+  },
+  "link": {
+    "title": "超連結",
+    "url": "連結位址",
+    "placeholder": "https://example.com 或相對路徑",
+    "remove": "移除連結",
+    "menuLabel": "超連結…",
+    "hint": "畫布上按住 {{mod}} 點擊帶連結的元素即可開啟",
+    "error": {
+      "empty": "請輸入連結位址；要刪除連結請點「移除連結」",
+      "tooLong": "連結不能超過 {{max}} 個字元",
+      "control": "連結中不能有換行或其他控制字元",
+      "scheme": "只支援 http、https、mailto 或相對連結",
+      "host": "連結缺少主機名或收件人"
+    }
+  },
+  "note": {
+    "title": "註解",
+    "content": "註解內容",
+    "placeholder": "寫一則註解…",
+    "menuLabel": "註解…",
+    "hint": "清空內容後確定即刪除註解"
   }
 }

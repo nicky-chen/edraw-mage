@@ -1286,5 +1286,27 @@
     "tooLong": "Content is too long: at most {{max}} bytes (UTF-8)",
     "stats": "{{modules}} × {{modules}} modules · version {{version}} · {{moduleSize}} pt per module",
     "insert": "Insert"
+  },
+  "link": {
+    "title": "Hyperlink",
+    "url": "Link address",
+    "placeholder": "https://example.com or a relative path",
+    "remove": "Remove link",
+    "menuLabel": "Hyperlink…",
+    "hint": "Hold {{mod}} and click a linked element on the canvas to open it",
+    "error": {
+      "empty": "Enter a link address; to delete the link, choose “Remove link”",
+      "tooLong": "A link can’t exceed {{max}} characters",
+      "control": "Links can’t contain line breaks or other control characters",
+      "scheme": "Only http, https, mailto, or relative links are supported",
+      "host": "The link is missing a host or recipient"
+    }
+  },
+  "note": {
+    "title": "Note",
+    "content": "Note text",
+    "placeholder": "Write a note…",
+    "menuLabel": "Note…",
+    "hint": "Clear the text and confirm to delete the note"
   }
 }

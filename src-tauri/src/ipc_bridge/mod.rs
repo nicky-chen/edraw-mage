@@ -293,6 +293,31 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 commands::qrcode::handle_qrcode_encode(req)
             })
         }),
+        ("element_link_set", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::element_meta::handle_element_link_set,
+            )
+        }),
+        ("element_note_set", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::element_meta::handle_element_note_set,
+            )
+        }),
+        // 打开链接不碰引擎状态：解析出入参直接调处理函数
+        ("link_open", |_state, body| {
+            let raw = body.get("req").cloned().unwrap_or(Value::Null);
+            let req = serde_json::from_value(raw).map_err(|err| {
+                AppError::InvalidInput(format!("参数 req 缺失或格式不正确: {err}"))
+            })?;
+            commands::element_meta::handle_link_open(req)?;
+            serde_json::to_value(()).map_err(AppError::from)
+        }),
         ("mermaid_parse", |state, body| {
             // 只读命令：处理函数拿不可变引用，这里把锁里的可变引用重借给它
             bridge(state, body, "req", |state, req| {

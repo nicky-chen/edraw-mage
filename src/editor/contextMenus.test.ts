@@ -673,3 +673,39 @@ describe("buildPageMenu", () => {
     expect(disabledIds(first)).toEqual(["page-move-left"]);
   });
 });
+
+describe("buildElementMenu · 超链接与注释", () => {
+  it("提供了动作时出这两项：标签带省略号，点了各自打开对话框", () => {
+    const openLinkDialog = vi.fn();
+    const openNoteDialog = vi.fn();
+    const menu = elementMenu([rect], { ids: ["a"] }, {
+      actions: { openLinkDialog, openNoteDialog },
+    });
+    expect(byId(menu, "link")).toMatchObject({
+      label: "超链接…",
+      disabled: false,
+      icon: "hyperlink",
+    });
+    expect(byId(menu, "note")).toMatchObject({
+      label: "注释…",
+      disabled: false,
+      icon: "comment",
+    });
+    // 链接可以批量设置：多选时也出这两项
+    const many = elementMenu([rect, item("b", "shape")], { ids: ["a", "b"] }, {
+      actions: { openLinkDialog, openNoteDialog },
+    });
+    expect(idsOf(many)).toContain("link");
+    expect(idsOf(many)).toContain("note");
+    pick(menu, "link");
+    pick(menu, "note");
+    expect(openLinkDialog).toHaveBeenCalledTimes(1);
+    expect(openNoteDialog).toHaveBeenCalledTimes(1);
+  });
+
+  it("没提供动作时不出这两项（嵌入 / 测试场景不出现点了没反应的项）", () => {
+    const menu = elementMenu([rect], { ids: ["a"] });
+    expect(idsOf(menu)).not.toContain("link");
+    expect(idsOf(menu)).not.toContain("note");
+  });
+});

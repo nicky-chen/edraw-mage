@@ -103,6 +103,11 @@ describe("五个选项卡不留空壳", () => {
         control.hasAttribute("aria-haspopup"),
         `禁用的「${nameOf(control)}」不该带下拉箭头`,
       ).toBe(false);
+      // 超链接 / 注释是真按钮：只是没选中元素时禁用，提示不是「即将推出」
+      if (tab === "insert" && ["超链接", "注释"].includes(nameOf(control))) {
+        expect(control.parentElement?.getAttribute("title")).not.toBe("即将推出");
+        continue;
+      }
       // 提示挂在外层（禁用按钮自己的 title 在 WebKit 里不一定显示）
       expect(
         control.parentElement?.getAttribute("title"),
@@ -217,6 +222,20 @@ describe("插入选项卡", () => {
     ]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
     }
+  });
+
+  it("超链接 / 注释：有选中时能点，各自打开对应的对话框", () => {
+    const selected = testScene({
+      selection: { ids: ["e1"], resizable: true, all_locked: false, grouped: false },
+    });
+    const { actions } = renderTab("insert", { scene: selected });
+    for (const name of ["超链接", "注释"]) {
+      expect(screen.getByRole("button", { name }), name).toBeEnabled();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "超链接" }));
+    expect(actions.openLinkDialog).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "注释" }));
+    expect(actions.openNoteDialog).toHaveBeenCalledTimes(1);
   });
 });
 

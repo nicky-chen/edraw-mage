@@ -27,6 +27,8 @@ import type { DocOpenRequest } from "@/lib/types/bindings/DocOpenRequest";
 import type { DocOpenResult } from "@/lib/types/bindings/DocOpenResult";
 import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
 import type { ElementIdRequest } from "@/lib/types/bindings/ElementIdRequest";
+import type { ElementLinkSetRequest } from "@/lib/types/bindings/ElementLinkSetRequest";
+import type { ElementNoteSetRequest } from "@/lib/types/bindings/ElementNoteSetRequest";
 import type { GestureBeginRequest } from "@/lib/types/bindings/GestureBeginRequest";
 import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
 import type { HistoryJumpRequest } from "@/lib/types/bindings/HistoryJumpRequest";
@@ -41,6 +43,7 @@ import type { LayerMoveElementsRequest } from "@/lib/types/bindings/LayerMoveEle
 import type { LayerRenameRequest } from "@/lib/types/bindings/LayerRenameRequest";
 import type { LayerReorderRequest } from "@/lib/types/bindings/LayerReorderRequest";
 import type { LayerSetRequest } from "@/lib/types/bindings/LayerSetRequest";
+import type { LinkOpenRequest } from "@/lib/types/bindings/LinkOpenRequest";
 import type { MarqueeRequest } from "@/lib/types/bindings/MarqueeRequest";
 import type { MermaidInsertRequest } from "@/lib/types/bindings/MermaidInsertRequest";
 import type { MermaidParseRequest } from "@/lib/types/bindings/MermaidParseRequest";
@@ -593,4 +596,19 @@ export function mermaidInsert(req: MermaidInsertRequest): Promise<SceneDto> {
 /** 二维码：把一段文字编成模块矩阵（行优先、`true` 是深色）。不动文档；空文本 / 超长报 invalid_input。 */
 export function qrcodeEncode(req: QrCodeRequest): Promise<QrCodeDto> {
   return call<QrCodeDto>("qrcode_encode", { req });
+}
+
+/** 给选中的元素设超链接（不给 `ids` 就是当前选择集；`link` 为 null 是去掉链接）。一步撤销。 */
+export function elementLinkSet(req: ElementLinkSetRequest): Promise<SceneDto> {
+  return call<SceneDto>("element_link_set", { req });
+}
+
+/** 给一个元素设注释（`note` 为 null 或空串是删除注释）。一步撤销。 */
+export function elementNoteSet(req: ElementNoteSetRequest): Promise<SceneDto> {
+  return call<SceneDto>("element_note_set", { req });
+}
+
+/** 交给系统的默认浏览器打开一个链接（只认 http / https / mailto）。 */
+export function linkOpen(req: LinkOpenRequest): Promise<void> {
+  return call<void>("link_open", { req });
 }

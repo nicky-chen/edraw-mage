@@ -370,6 +370,12 @@ export interface EditorActions {
   insertTable: (rows: number, cols: number, header: boolean) => void;
   /** 打开「插入二维码」对话框（插入 → 插图 → 二维码）。 */
   openQrCode: () => void;
+  /** 打开一个链接（交给系统的默认浏览器）；失败时走编辑器的错误横幅。 */
+  openLink: (url: string) => void;
+  /** 打开「超链接」对话框（右键菜单与「插入 → 其他」共用）：预填当前选择集现有的链接。 */
+  openLinkDialog: () => void;
+  /** 打开「注释」对话框（右键菜单与「插入 → 其他」共用）：作用于最后选中的元素。 */
+  openNoteDialog: () => void;
 }
 
 const noop = () => undefined;
@@ -483,6 +489,9 @@ const EMPTY_ACTIONS: EditorActions = {
   openMermaid: noop,
   insertTable: noop,
   openQrCode: noop,
+  openLink: noop,
+  openLinkDialog: noop,
+  openNoteDialog: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

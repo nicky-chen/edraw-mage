@@ -267,6 +267,8 @@ function InsertTab() {
   const [tableDialog, setTableDialog] = useState(false);
   const insertTable = (rows: number, cols: number, header: boolean) =>
     actions.insertTable(rows, cols, header);
+  // 超链接与注释作用于选中的元素：没有选中时禁用
+  const hasSelection = (actions.scene?.selection?.ids.length ?? 0) > 0;
   return (
     <>
       <RibbonGroup label={g("page")}>
@@ -313,9 +315,19 @@ function InsertTab() {
         <PlannedButton icon="date" label={b("date")} />
       </RibbonGroup>
       <RibbonGroup label={g("other")}>
-        <PlannedButton icon="hyperlink" label={b("hyperlink")} />
+        <BigButton
+          icon="hyperlink"
+          label={b("hyperlink")}
+          disabled={!hasSelection}
+          onClick={actions.openLinkDialog}
+        />
         <PlannedButton icon="attachment" label={b("attachment")} />
-        <PlannedButton icon="comment" label={b("annotation")} />
+        <BigButton
+          icon="comment"
+          label={b("annotation")}
+          disabled={!hasSelection}
+          onClick={actions.openNoteDialog}
+        />
         <PlannedButton icon="comment" label={b("comment")} />
         {/* 二维码：对话框里输入文字、本地画 SVG，再按图片插入 */}
         <BigButton icon="qr" label={b("qr")} onClick={() => actions.openQrCode()} />
