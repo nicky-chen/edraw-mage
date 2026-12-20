@@ -211,8 +211,92 @@ try {
       await press("撤销");
       await p.locator("[data-canvas=page] [data-badge=link]").first().waitFor({ state: "hidden" });
       await press("注释更多选项");
-      assert(await control("menuitem", "删除注释").isDisabled());
+      const display = await sub("注释显示设置");
+      assert.deepEqual(await display.allTextContents(), [
+        "显示注释图标",
+        "展开注释内容",
+        "隐藏注释图标",
+      ]);
+      await snap("noteMenu84");
+      await click("menuitem", "插入注释");
+      const note = control("dialog", "插入注释");
+      const editor = control("textbox", "注释内容");
+      const size = await note.boundingBox();
+      assert.deepEqual([size.width, size.height], [732, 450]);
+      await editor.fill("评审内容");
+      await editor.selectText();
+      const inNote = (name) => note.getByRole("button", { name, exact: true }).click();
+      await inNote("加粗");
+      await inNote("字号");
+      await note.getByRole("option", { name: "18", exact: true }).click();
+      await inNote("文本高光颜色");
+      await inNote("文本对齐");
+      await click("menuitem", "居中");
+      await p.keyboard.press("ArrowRight");
+      await inNote("插入日期更多选项");
+      await note.getByRole("menu", { name: "插入日期" }).waitFor();
       await p.keyboard.press("Escape");
+      await inNote("插入日期");
+      const picker = p.waitForEvent("filechooser");
+      await inNote("注释图片");
+      await (
+        await picker
+      ).setFiles({
+        name: "sample.svg",
+        mimeType: "image/svg+xml",
+        buffer: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="24"><rect width="40" height="24" fill="#2a6aff"/></svg>',
+        ),
+      });
+      await editor.locator("img").waitFor();
+      await snap("note84");
+      await inNote("确定");
+      await note.waitFor({ state: "hidden" });
+      const richNote = await linkedItem();
+      assert.match(richNote.note, /评审内容\d{4}-\d{2}-\d{2}/);
+      assert.equal(richNote.note_content.pictures.length, 1);
+      assert.match(richNote.note_content.body, /background/);
+      const marker = p.locator("[data-canvas=page] [data-badge=note]").first();
+      const expanded = p.locator("[data-canvas=page] [data-note-card]").first();
+      for (const [index, label] of ["展开注释内容", "隐藏注释图标", "显示注释图标"].entries()) {
+        await press("注释更多选项");
+        await sub("注释显示设置");
+        await click("menuitemradio", label);
+        await marker.waitFor({ state: index === 2 ? "visible" : "hidden" });
+        await expanded.waitFor({ state: index === 0 ? "visible" : "hidden" });
+        if (index === 0) await expanded.locator("img").waitFor();
+      }
+      await press("注释");
+      await editor.locator("b").first().waitFor();
+      await p.waitForFunction(
+        () => document.querySelector(".note-editor img")?.naturalWidth === 40,
+      );
+      assert.equal(
+        await editor
+          .locator("b")
+          .first()
+          .evaluate((n) => getComputedStyle(n.firstElementChild ?? n).fontSize),
+        "24px",
+      );
+      assert.equal(
+        await editor
+          .locator("b")
+          .first()
+          .evaluate((n) => getComputedStyle(n).textAlign),
+        "center",
+      );
+      await editor.fill("取消修改");
+      await press("取消");
+      assert.equal((await linkedItem()).note, richNote.note);
+      await press("注释");
+      await press("删除注释");
+      await marker.waitFor({ state: "hidden" });
+      await press("撤销");
+      await marker.waitFor();
+      assert.deepEqual((await linkedItem()).note_content, richNote.note_content);
+      await press("撤销");
+      await marker.waitFor({ state: "hidden" });
+      console.log("注释格式、字号、对齐、日期、图片、取消、删除及撤销通过");
       await press("空白页更多选项");
       await click("menuitem", "复制本页");
       await control("button", "重做").and(p.locator(":disabled")).waitFor();
@@ -239,7 +323,9 @@ try {
       await link.waitFor({ state: "hidden" });
       const badge = p.locator("[data-canvas=page] [data-badge=link]").first();
       await badge.waitFor();
-      const shape = p.locator("[data-canvas=page] g[data-element-id]:has([data-badge=link])").first();
+      const shape = p
+        .locator("[data-canvas=page] g[data-element-id]:has([data-badge=link])")
+        .first();
       const box = await shape.boundingBox();
       await p.keyboard.down("Meta");
       await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);

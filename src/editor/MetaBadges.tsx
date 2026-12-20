@@ -1,3 +1,6 @@
+import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { restoreNote } from "./noteContent";
 import { Icon } from "@/components/icons/Icon";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 
@@ -13,8 +16,16 @@ const ICON_RATIO = 0.72;
  * 画在元素的 `<g data-element-id>` 里——点角标等于点元素，拾取不受影响。注释的全文放在
  * SVG 的 `<title>` 里，悬浮时由浏览器显示。
  */
-export function MetaBadges({ item, zoom }: { item: RenderItem; zoom: number }) {
-  if (!item.link && !item.note) return null;
+export function MetaBadges({
+  item,
+  zoom,
+  showNote = true,
+}: {
+  item: RenderItem;
+  zoom: number;
+  showNote?: boolean;
+}) {
+  if (!item.link && (!item.note || !showNote)) return null;
   const size = BADGE_SIZE / zoom;
   const margin = BADGE_MARGIN / zoom;
   const icon = size * ICON_RATIO;
@@ -36,7 +47,9 @@ export function MetaBadges({ item, zoom }: { item: RenderItem; zoom: number }) {
   );
   return (
     <g data-meta-badges>
-      {item.note && badge({ x: item.x + margin, y: item.y + margin }, "note", item.note)}
+      {showNote &&
+        item.note &&
+        badge({ x: item.x + margin, y: item.y + margin }, "note", item.note)}
       {item.link &&
         badge(
           {
@@ -44,8 +57,45 @@ export function MetaBadges({ item, zoom }: { item: RenderItem; zoom: number }) {
             y: item.y + item.height - size - margin,
           },
           "link",
-          item.links?.find(entry => entry.url === item.link)?.description ?? item.link,
+          item.links?.find((entry) => entry.url === item.link)?.description ?? item.link,
         )}
     </g>
   );
+}
+
+function NoteCard({ item, zoom }: { item: RenderItem; zoom: number }) {
+  const { t } = useTranslation();
+  const card = useRef<HTMLDivElement>(null);
+  const label = t("note.picture");
+  const { note, note_content } = item;
+  useEffect(() => {
+    if (card.current) restoreNote(card.current, note ?? "", note_content, label, () => {});
+  }, [note, note_content, label]);
+  return (
+    <foreignObject
+      data-note-card={item.id}
+      x={item.x}
+      y={item.y}
+      width={208 / zoom}
+      height={144 / zoom}
+      className="pointer-events-none"
+    >
+      <div
+        ref={card}
+        className="note-editor max-h-full overflow-hidden whitespace-pre-wrap break-words rounded-md border border-border bg-background p-2 text-sm"
+        style={{
+          width: 208,
+          maxHeight: 144,
+          transformOrigin: "top left",
+          transform: "scale(" + 1 / zoom + ")",
+        }}
+      />
+    </foreignObject>
+  );
+}
+/** 注释都在内容之上，卡片不拦截画布上的指针。 */
+export function ExpandedNotes({ items, zoom }: { items: RenderItem[]; zoom: number }) {
+  return items
+    .filter((i) => i.note)
+    .map((item) => <NoteCard key={item.id} item={item} zoom={zoom} />);
 }

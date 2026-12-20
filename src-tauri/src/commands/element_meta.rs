@@ -202,6 +202,17 @@ pub fn handle_element_note_set(
     req: ElementNoteSetRequest,
 ) -> AppResult<SceneDto> {
     let note = validated_note(req.note.as_deref())?;
+    let content = req.note_content.filter(|_| note.is_some());
+    if let Some(rich) = &content {
+        if rich.body.len() > 128 * 1024 || rich.pictures.len() > 32 {
+            return Err(AppError::InvalidInput("注释内容或图片数量超出限制".into()));
+        }
+        for image in &rich.pictures {
+            if !state.db.has_asset(&image.asset_id)? {
+                return Err(AppError::NotFound("注释图片不存在".into()));
+            }
+        }
+    }
     let zoom = req.zoom;
     {
         let editor = editor_of_mut(state)?;
@@ -213,7 +224,9 @@ pub fn handle_element_note_set(
         let element =
             element.ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.id)))?;
         let mut updated = element.clone();
-        protection::base_mut(&mut updated).note = note;
+        let base = protection::base_mut(&mut updated);
+        base.note = note;
+        base.note_content = content;
         commit_change(editor, ops::update_elements(&page, &[updated])?, None)?;
     }
     commit_autosave(state)?;
@@ -416,6 +429,7 @@ mod tests {
         handle_element_note_set(
             state,
             ElementNoteSetRequest {
+                note_content: None,
                 id: id.to_string(),
                 note: note.map(str::to_string),
                 zoom: 1.0,
@@ -625,6 +639,7 @@ mod tests {
         let err = handle_element_note_set(
             &mut state,
             ElementNoteSetRequest {
+                note_content: None,
                 id: id.clone(),
                 note: Some(long),
                 zoom: 1.0,
@@ -637,6 +652,7 @@ mod tests {
         let err = handle_element_note_set(
             &mut state,
             ElementNoteSetRequest {
+                note_content: None,
                 id: "nope".to_string(),
                 note: Some("x".to_string()),
                 zoom: 1.0,

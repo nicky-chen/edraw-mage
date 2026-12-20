@@ -277,8 +277,11 @@ describe("插入选项卡", () => {
     fireEvent.click(screen.getByRole("menuitem",{name:"鼠标点击事件映射"}));
     expect(actions.openLinkMapping).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button",{name:"注释更多选项"}));
-    fireEvent.click(screen.getByRole("menuitem",{name:"删除注释"}));
-    expect(actions.removeNote).toHaveBeenCalledOnce();
+    expect(screen.getByRole("menuitem",{name:"插入注释"})).toBeEnabled();
+    fireEvent.click(screen.getByRole("menuitem",{name:"注释显示设置"}));
+    expect(screen.getByRole("menuitemradio",{name:"显示注释图标"})).toHaveAttribute("aria-checked","true");
+    fireEvent.click(screen.getByRole("menuitemradio",{name:"展开注释内容"}));
+    expect(actions.setView).toHaveBeenCalledWith({noteDisplay:"expand"});
   });
 
   it("超链接 / 注释：有选中时能点，各自打开对应的对话框", () => {

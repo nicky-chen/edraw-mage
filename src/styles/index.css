@@ -270,3 +270,10 @@
   .view-checks { @apply gap-x-0 pr-0; }
   .view-checks > button, .view-zoom button { @apply gap-1 px-0.5 text-xs; }
 }
+
+.note-editor { font-family: "Microsoft YaHei UI", sans-serif; }
+.note-editor ol { @apply list-decimal pl-6; }
+.note-editor ul { @apply list-disc pl-6; }
+.note-editor blockquote { @apply pl-6; }
+.note-editor img { @apply inline-block max-h-60 max-w-full; }
+.note-toolbar button.w-combo-wide { @apply w-32; }

@@ -93,6 +93,7 @@ import { FrameTitleDialog } from "./FrameTitleDialog";
 import { WatermarkDialog } from "./WatermarkDialog";
 import { MermaidDialog } from "./MermaidDialog";
 import { LinkDialog } from "./LinkDialog";
+import type { NoteContent } from "@/lib/types/bindings/NoteContent";
 import { NoteDialog } from "./NoteDialog";
 import { PageNavigator } from "./PageNavigator";
 import { Slideshow, type SlideshowState } from "./Slideshow";
@@ -287,6 +288,9 @@ function readViewSettings(): ViewSettings {
     if (typeof stored !== "object" || stored === null) return view;
     const record = stored as Record<string, unknown>;
     view.gridNumbers = readGridNumbers(record.gridNumbers);
+    if (record.noteDisplay === "expand" || record.noteDisplay === "hide") {
+      view.noteDisplay = record.noteDisplay;
+    }
     for (const key of PERSISTED_VIEW) {
       if (typeof record[key] === "boolean") view[key] = record[key];
     }
@@ -771,6 +775,7 @@ export function EditorView({
       JSON.stringify({
         ...Object.fromEntries(PERSISTED_VIEW.map((key) => [key, view[key]])),
         gridNumbers: view.gridNumbers,
+        noteDisplay: view.noteDisplay,
       }),
     );
   }, [view]);
@@ -1099,10 +1104,10 @@ export function EditorView({
   );
   /** 应用注释（null 是删除注释）：作用于最后选中的元素。 */
   const applyNote = useCallback(
-    async (note: string | null) => {
+    async (note: string | null, content?: NoteContent) => {
       const id = selectionCaps(session.scene).focus?.id;
       if (!id) return;
-      await elementNoteSet({ id, note: note ?? undefined, zoom });
+      await elementNoteSet({ id, note: note ?? undefined, zoom, ...(content ? { note_content: content } : {}) });
       await session.loadScene(zoom);
     },
     [session, zoom],
@@ -1370,7 +1375,6 @@ export function EditorView({
     },
     openLinkDialog: () => setLinkDialogOpen("links"),
     openLinkMapping: () => setLinkDialogOpen("mapping"),
-    removeNote: () => { void applyNote(null).catch((error:unknown)=>setActionError(String(error))); },
     openNoteDialog: () => setNoteDialogOpen(true),
     openLayout:()=>setLayoutOpen(true),
     textDefaults, setTextDefaults,
@@ -1428,6 +1432,7 @@ export function EditorView({
       {noteDialogOpen && (
         <NoteDialog
           initial={selectionFocus?.note ?? null}
+          content={selectionFocus?.note_content}
           onApply={applyNote}
           onClose={() => setNoteDialogOpen(false)}
         />

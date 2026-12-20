@@ -73,6 +73,14 @@ impl Database {
         }
     }
 
+    pub(crate) fn has_asset(&self, id: &str) -> AppResult<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM assets WHERE id=?1)",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// 资源总数（测试与诊断用）。
     #[cfg_attr(not(test), expect(dead_code, reason = "目前只有测试在数资源"))]
     pub fn asset_count(&self) -> AppResult<u64> {

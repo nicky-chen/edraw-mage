@@ -1503,7 +1503,18 @@
     "hint": "Clear the text and confirm to delete the note",
     "insert": "Insert note",
     "edit": "Edit note",
-    "remove": "Remove note"
+    "remove": "Remove note",
+    "toolbar": "Note formatting",
+    "indent": "Increase indent",
+    "outdent": "Decrease indent",
+    "limit": "Up to 2,000 characters and 32 images",
+    "picture": "Note image",
+    "today": "Insert date",
+    "imageError": "Cannot load note image",
+    "display": "Note display settings",
+    "icon": "Show note icons",
+    "expand": "Expand note contents",
+    "hide": "Hide note icons"
   },
   "ai": {
     "task": {

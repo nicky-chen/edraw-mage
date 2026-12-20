@@ -151,9 +151,10 @@ describe("注释对话框", () => {
     const onApply = vi.fn(() => Promise.resolve());
     const onClose = vi.fn();
     render(<NoteDialog initial="旧注释" onApply={onApply} onClose={onClose} />);
-    const textarea = screen.getByLabelText("注释内容") as HTMLTextAreaElement;
-    expect(textarea.value).toBe("旧注释");
-    fireEvent.change(textarea, { target: { value: "   " } });
+    const editor = screen.getByLabelText("注释内容");
+    expect(editor.textContent).toBe("旧注释");
+    editor.textContent = "   ";
+    fireEvent.input(editor);
     fireEvent.click(screen.getByRole("button", { name: "确定" }));
     await waitFor(() => expect(onApply).toHaveBeenCalledWith(null));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
@@ -163,9 +164,9 @@ describe("注释对话框", () => {
     const onApply = vi.fn(() => Promise.resolve());
     const onClose = vi.fn();
     const view = render(<NoteDialog initial={null} onApply={onApply} onClose={onClose} />);
-    fireEvent.change(screen.getByLabelText("注释内容"), {
-      target: { value: "第一行\n第二行" },
-    });
+    const editor = screen.getByLabelText("注释内容");
+    editor.textContent = "第一行\n第二行";
+    fireEvent.input(editor);
     fireEvent.click(screen.getByRole("button", { name: "确定" }));
     await waitFor(() => expect(onApply).toHaveBeenCalledWith("第一行\n第二行"));
     view.unmount();

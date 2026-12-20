@@ -39,6 +39,9 @@ pub fn references(doc: &Document) -> BTreeSet<String> {
             ids.insert(bg.asset_id.clone());
         }
         for e in &page.elements {
+            if let Some(note) = &e.base().note_content {
+                ids.extend(note.pictures.iter().map(|picture| picture.asset_id.clone()));
+            }
             if let Element::Image(i) = e {
                 ids.insert(i.asset_id.clone());
             }
@@ -210,6 +213,12 @@ impl Project {
     pub fn remap(&mut self, resources: &HashMap<String, String>) -> AppResult<()> {
         for page in &mut self.doc.pages {
             for element in &mut page.elements {
+                if let Some(note) = &mut super::protection::base_mut(element).note_content {
+                    for picture in &mut note.pictures {
+                        picture.asset_id =
+                            resources.get(&picture.asset_id).ok_or_else(bad)?.clone();
+                    }
+                }
                 if let Element::Image(i) = element {
                     let (format, size) =
                         image::image_bytes(self.assets.get(&i.asset_id).ok_or_else(bad)?)?;

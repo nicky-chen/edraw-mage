@@ -9309,9 +9309,9 @@ describe("元素超链接与注释", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "注释" }));
-    fireEvent.change(screen.getByLabelText("注释内容"), {
-      target: { value: "评审前先看这一段" },
-    });
+    const editor = screen.getByLabelText("注释内容");
+    editor.textContent = "评审前先看这一段";
+    fireEvent.input(editor);
     fireEvent.click(screen.getByRole("button", { name: "确定" }));
     await waitFor(() =>
       expect(mocks.elementNoteSet).toHaveBeenCalledWith({
@@ -9369,6 +9369,6 @@ describe("元素超链接与注释", () => {
     fireEvent.contextMenu(item, { clientX: 160, clientY: 140 });
     const again = await screen.findByRole("menu", { name: "图形菜单" });
     fireEvent.click(within(again).getByRole("menuitem", { name: "注释…" }));
-    expect(screen.getByRole("dialog", { name: "注释" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "插入注释" })).toBeInTheDocument();
   });
 });

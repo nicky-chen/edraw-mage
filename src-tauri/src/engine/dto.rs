@@ -1684,6 +1684,9 @@ pub struct ElementNoteSetRequest {
     #[ts(optional)]
     pub note: Option<String>,
     pub zoom: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note_content: Option<super::model::NoteContent>,
 }
 
 /// `link_open` 入参：交给系统的默认浏览器打开。

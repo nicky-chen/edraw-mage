@@ -1,3 +1,4 @@
+import { NoteOptions } from "./NoteOptions";
 import { PageFieldMenu } from "./PageFieldMenu";
 import { PageSetupDialog } from "./PageSetupDialog";
 import { ProjectContext } from "@/components/Projects";
@@ -334,8 +335,7 @@ function InsertTab() {
         <PlannedButton icon="attachment" label={b("attachment")} />
         <RibbonMenu icon="insertNote" label={b("annotation")} disabled={!hasSelection}
           trigger={BigSplitTrigger} triggerProps={split("annotation",actions.openNoteDialog)}>
-          <RibbonMenuIconItem icon="insertNote" label={t(focus?.note?"note.edit":"note.insert")} onPick={actions.openNoteDialog}/>
-          <RibbonMenuIconItem icon="trash" label={t("note.remove")} disabled={!focus?.note} onPick={actions.removeNote}/>
+          <NoteOptions />
         </RibbonMenu>
         <PlannedButton icon="comment" label={b("comment")} />
         {/* 二维码：对话框里输入文字、本地画 SVG，再按图片插入 */}

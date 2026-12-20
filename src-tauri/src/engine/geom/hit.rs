@@ -362,6 +362,7 @@ mod tests {
             protection: Default::default(),
             link: None,
             note: None,
+            note_content: None,
         }
     }
 

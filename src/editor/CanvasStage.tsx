@@ -69,7 +69,7 @@ import { PageDecorations } from "./Decorations";
 import { PageBackground } from "./PageBackground";
 import { useModifier } from "./shortcuts";
 import { ImageNode } from "./ImageNode";
-import { MetaBadges } from "./MetaBadges";
+import { ExpandedNotes, MetaBadges } from "./MetaBadges";
 import { useNativeImageDrop } from "./useNativeImageDrop";
 import { portPressDecision } from "./portTool";
 import { unconstrained, type EditorSession, type GestureModifiers } from "./useEditorSession";
@@ -658,6 +658,7 @@ export function ItemNode({
   hideText,
   hitInterior = false,
   showMeta = false,
+  showNote = true,
 }: {
   item: RenderItem;
   zoom: number;
@@ -665,6 +666,7 @@ export function ItemNode({
   hitInterior?: boolean;
   /** 画链接 / 注释角标（只有编辑器画布要；幻灯片演示不画）。 */
   showMeta?: boolean;
+  showNote?: boolean;
 }) {
   const shapeTransform = itemTransform(item, true);
   const textTransform = itemTransform(item, false);
@@ -698,7 +700,7 @@ export function ItemNode({
           localTransform={itemLocalTransform(item, true)}
           shadowFilter={item.shadow ? shadowFilterId(item.id) : null}
         />
-        {showMeta && <MetaBadges item={item} zoom={zoom} />}
+        {showMeta && <MetaBadges item={item} zoom={zoom} showNote={showNote} />}
       </g>
     );
   }
@@ -833,7 +835,7 @@ export function ItemNode({
           </g>
         ))}
       {/* 链接 / 注释角标：画在元素组里，点角标等于点元素 */}
-      {showMeta && <MetaBadges item={item} zoom={zoom} />}
+      {showMeta && <MetaBadges item={item} zoom={zoom} showNote={showNote} />}
     </g>
   );
 }
@@ -2932,8 +2934,12 @@ export function CanvasStage({
                       hideText={item.id === editing}
                       hitInterior={hollowSelected(item)}
                       showMeta
+                      showNote={view.noteDisplay === "icon"}
                     />
                   ))}
+                  {view.noteDisplay === "expand" && scene && (
+                    <ExpandedNotes items={scene.items} zoom={zoom} />
+                  )}
                 </g>
                 {view.actionButton &&
                   tool !== "ports" &&

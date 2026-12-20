@@ -1503,7 +1503,18 @@
     "hint": "清空内容后确定即删除注释",
     "insert": "插入注释",
     "edit": "编辑注释",
-    "remove": "删除注释"
+    "remove": "删除注释",
+    "toolbar": "注释格式",
+    "indent": "增加缩进",
+    "outdent": "减少缩进",
+    "limit": "注释最多 2000 字、32 张图片",
+    "picture": "注释图片",
+    "today": "插入日期",
+    "imageError": "注释图片无法读取",
+    "display": "注释显示设置",
+    "icon": "显示注释图标",
+    "expand": "展开注释内容",
+    "hide": "隐藏注释图标"
   },
   "ai": {
     "task": {

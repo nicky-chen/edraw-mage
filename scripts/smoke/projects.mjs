@@ -111,14 +111,25 @@ try {
       zoom: 1,
     });
     await call("page", { action: { kind: "add" }, zoom: 1 });
+    const shape=await call("element_insert",{shape:"rectangle",x:10,y:10,width:60,height:40,zoom:1});
+    const pictureUrl = "data:image/svg+xml;base64,"+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="18"><circle cx="9" cy="9" r="8"/></svg>').toString("base64");
+    const image=await call("asset_upload",{data_url:pictureUrl});
+    const note={id:shape.selection.ids[0],note:"示意",zoom:1,note_content:{
+      body:JSON.stringify(["示意",{tag:"img",children:[],image:0}]),pictures:[{asset_id:image.id}]
+    }};
+    await assert.rejects(call("element_note_set",{...note,note_content:{...note.note_content,pictures:[{asset_id:"missing"}]}}));
+    await call("element_note_set",note);
     await project({ kind: "store", owner: id, name: "v1" });
     const saved = await project({ kind: "export", id });
     const imported = await project({ kind: "import", data: saved.data });
     assert.equal(imported.scene.pages.length, 2);
     assert.notEqual(imported.scene.doc.id, id);
+    const importedNote=imported.scene.items.find(item=>item.note==="示意").note_content;
+    assert.equal(importedNote.body,note.note_content.body);
+    assert.equal((await call("asset_get",{id:importedNote.pictures[0].asset_id})).data_url,pictureUrl);
     assert.equal(
       execFileSync("sqlite3", [db, "SELECT count(*) FROM assets"], { encoding: "utf8" }).trim(),
-      "1",
+      "2",
     );
     const local = await project({kind:"recover", id, name:"重启恢复"});
     assert.equal(local.scene.pages.length, 2);
@@ -133,7 +144,9 @@ try {
     const restored = await call("doc_restore", {zoom:1});
     assert.equal(restored.doc.title, "重启恢复");
     assert.equal(restored.pages.length, 2);
-    assert.equal(execFileSync("sqlite3", [db, "SELECT count(*) FROM assets"], {encoding:"utf8"}).trim(), "1");
+    assert.equal(execFileSync("sqlite3", [db, "SELECT count(*) FROM assets"], {encoding:"utf8"}).trim(), "2");
+    const picture=restored.items.find(item=>item.note==="示意").note_content.pictures[0];
+    assert.match((await call("asset_get",{id:picture.asset_id})).data_url,/^data:image\/svg\+xml/);
     const p = (req) => call("project", req);
     const { rows } = await p({ kind: "list", owner: null });
     assert.equal(rows.length, 1);

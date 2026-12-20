@@ -302,6 +302,23 @@ pub struct ElementBase {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note_content: Option<NoteContent>,
+}
+
+/// 注释保留纯文本给角标。编辑器恢复时按受限格式解释排版片段，图片按下标取资源。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/NoteContent.ts")]
+pub struct NoteContent {
+    pub body: String,
+    pub pictures: Vec<NotePicture>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/NotePicture.ts")]
+pub struct NotePicture {
+    pub asset_id: String,
 }
 
 /// 元素超链接：默认地址与可选清单，打开方式由界面决定（`link_open` 命令按平台交给系统浏览器）。
@@ -346,6 +363,7 @@ impl ElementBase {
             protection: Protection::default(),
             link: None,
             note: None,
+            note_content: None,
         }
     }
 }

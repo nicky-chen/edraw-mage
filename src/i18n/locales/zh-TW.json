@@ -1503,7 +1503,18 @@
     "hint": "清空內容後確定即刪除註解",
     "insert": "插入註解",
     "edit": "編輯註解",
-    "remove": "刪除註解"
+    "remove": "刪除註解",
+    "toolbar": "註解格式",
+    "indent": "增加縮排",
+    "outdent": "減少縮排",
+    "limit": "註解最多 2000 字、32 張圖片",
+    "picture": "註解圖片",
+    "today": "插入日期",
+    "imageError": "註解圖片無法讀取",
+    "display": "註解顯示設定",
+    "icon": "顯示註解圖示",
+    "expand": "展開註解內容",
+    "hide": "隱藏註解圖示"
   },
   "ai": {
     "task": {
