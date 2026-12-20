@@ -168,6 +168,8 @@ describe("设计基线 · 尺寸与间距", () => {
       "grid-popup": 558,
       "link-width": 512,
       "link-nav": 126,
+      "formula-width": 928,
+      "formula-height": 717,
       "note-width": 732,
       "note-height": 450,
       "timeline-width": 560,

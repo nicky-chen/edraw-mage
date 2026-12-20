@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -32,6 +32,80 @@ try {
       await p.locator('[data-canvas="page"]').first().waitFor();
       await click("tab", "插入");
       await snap("insert1454");
+      {
+        const formula = control("dialog", "公式编辑器");
+        const source = control("textbox", "公式输入");
+        const preview = control("img", "公式预览");
+        const loaded = () =>
+          p.evaluate(() =>
+            performance.getEntriesByType("resource").some((r) => r.name.includes("renderFormula-")),
+          );
+        assert.equal(await loaded(), false);
+        await press("公式");
+        const box = await formula.boundingBox();
+        assert.deepEqual([box.width, box.height], [928, 717]);
+        const btn = (name) => formula.getByRole("button", { name, exact: true });
+        assert(await btn("插入到画布").isDisabled());
+        await btn("求根公式").locator("img").waitFor();
+        assert(await loaded());
+        await btn("求根公式").click();
+        await preview.waitFor();
+        await p.waitForFunction(() => document.querySelector('[alt="公式预览"]')?.naturalWidth > 0);
+        const initial = await source.inputValue();
+        assert.match(initial, /\\sqrt/);
+        await snap("formula88");
+        await formula.getByRole("searchbox").fill("极限");
+        await btn("求根公式").waitFor({ state: "hidden" });
+        await btn("重要极限").click();
+        await preview.waitFor();
+        const limit = await source.inputValue();
+        assert.match(limit, /\\lim/);
+        await btn("结构").click();
+        await source.press("End");
+        await btn("a/b").click();
+        assert((await source.inputValue()).endsWith("\\frac{a}{b}"));
+        await btn("撤销").click();
+        assert.equal(await source.inputValue(), limit);
+        const file = p.waitForEvent("download");
+        await btn("另存为").click();
+        const saved = await file;
+        assert.equal(saved.suggestedFilename(), "formula.tex");
+        assert.equal(readFileSync(await saved.path(), "utf8"), limit);
+        await source.fill("\\frac{");
+        await formula.getByRole("alert").waitFor();
+        assert(await btn("插入到画布").isDisabled());
+        const dialog = p.waitForEvent("filechooser");
+        await btn("打开").click();
+        await (
+          await dialog
+        ).setFiles({
+          name: "source.mml",
+          mimeType: "text/plain",
+          buffer: Buffer.from("<math><msqrt><mi>x</mi></msqrt></math>"),
+        });
+        await preview.waitFor();
+        assert.equal(await btn("MathML").getAttribute("aria-pressed"), "true");
+        await btn("LaTeX").click();
+        assert.equal(await source.inputValue(), "\\frac{");
+        await btn("重要极限").click();
+        await formula.getByRole("combobox", { name: "字号" }).selectOption("36");
+        await preview.waitFor();
+        await btn("插入到画布").click();
+        await formula.waitFor({ state: "detached" });
+        await p.locator("[data-canvas=page] image").first().waitFor();
+        const placed = await scene();
+        assert.equal(placed.items.length, 1);
+        assert.equal(placed.history.undo.length, 1);
+        const svg = await call("asset_get", { id: placed.items[0].href.slice(6) });
+        assert.match(Buffer.from(svg.data_url.split(",")[1], "base64").toString(), /<path/);
+        await press("撤销");
+        await p.locator("[data-canvas=page] image").first().waitFor({ state: "hidden" });
+        await press("公式");
+        await source.fill("x^2");
+        await p.keyboard.press("Escape");
+        assert.equal((await scene()).items.length, 0);
+        console.log("公式按需排版、搜索、结构、源码下载、MathML、错误拦截、SVG 插入和撤销通过");
+      }
       const fieldText = p.locator("[data-canvas=page] [data-decoration=title] text");
       const sub = async (name) => {
         await control("menuitem", name).hover();

@@ -16,13 +16,16 @@ const server = createServer(async (req, res) => {
   for await (const piece of req) bytes.push(piece);
   const body = Buffer.concat(bytes).toString();
   if (body.includes("slow")) await delay(350);
-  const answer = body.includes("invalid")
-    ? "flowchart TD\nA -->"
-    : body.includes("Rewrite")
-      ? "修订版"
-      : body.includes("Transcribe")
-        ? "识别文字"
-        : "flowchart TD\n A[审核] --> B[通过]";
+  const answer =
+    body.includes("LaTeX") && body.includes("image_url") && body.includes("vision")
+      ? "$x^2+y^2$"
+      : body.includes("invalid")
+        ? "flowchart TD\nA -->"
+        : body.includes("Rewrite")
+          ? "修订版"
+          : body.includes("Transcribe")
+            ? "识别文字"
+            : "flowchart TD\n A[审核] --> B[通过]";
   const out =
     req.url === "/v1/models"
       ? { data: [{ id: "local-test" }] }
@@ -103,7 +106,7 @@ try {
     }
     if (process.env.EM_AI_UI !== "0") {
       const { exercise } = await import("./ai-ui.mjs");
-      await exercise(origin, url, call);
+      await exercise(origin, url, call, png);
     }
   });
   assert(

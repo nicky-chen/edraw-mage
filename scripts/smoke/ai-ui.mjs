@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-export async function exercise(origin, url, call) {
+export async function exercise(origin, url, call, png) {
   const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
   const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
   const errors = [];
@@ -62,6 +62,24 @@ export async function exercise(origin, url, call) {
     await b("撤销").click();
     await undo;
     assert.deepEqual(coords(await call("scene_get", { zoom: 1 })), coords(before));
+    await p.getByRole("tab", { name: "插入", exact: true }).click();
+    await b("公式").click();
+    const formula = p.getByRole("dialog", { name: "公式编辑器" });
+    const editor = formula.getByRole("textbox", { name: "公式输入" });
+    await editor.fill("a+b");
+    const pick = p.waitForEvent("filechooser");
+    await b("图片公式提取").click();
+    await (
+      await pick
+    ).setFiles({ name: "formula.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+    await b("使用识别结果").waitFor();
+    assert.equal(await editor.inputValue(), "a+b");
+    await b("使用识别结果").click();
+    assert.equal(await editor.inputValue(), "x^2+y^2");
+    await formula.getByRole("img", { name: "公式预览" }).waitFor();
+    await formula.getByRole("button", { name: "取消" }).click();
+    assert.deepEqual(coords(await call("scene_get", { zoom: 1 })), coords(before));
+    console.log("本机视觉模型提取公式、确认前保留输入、预览与取消通过");
     assert.deepEqual(errors, []);
   } catch (e) {
     await snap("ai-failure");

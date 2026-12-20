@@ -47,7 +47,7 @@ export const AiContext = createContext<{
 const pause = () => new Promise((resolve) => setTimeout(resolve, 160));
 
 /** 关闭、重试和切走时同时结束请求与本地轮询。即使刚发起时还没有任务号也能取消。 */
-function useJob() {
+export function useLocalAiJob() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const current = useRef(0);
@@ -107,7 +107,7 @@ export function AiPreferences({ changed }: { changed?: (config: AiConfig) => voi
   const [hasKey, setHasKey] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [message, setMessage] = useState("");
-  const job = useJob();
+  const job = useLocalAiJob();
   useEffect(() => {
     void localAi({ kind: "preferences" })
       .then((r) => {
@@ -245,7 +245,7 @@ export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?:
   const [size, setSize] = useState("1024x1024");
   const [attachment, setAttachment] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
-  const job = useJob();
+  const job = useLocalAiJob();
   const { setError } = job;
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => {

@@ -32,6 +32,8 @@ const shellSizes = {
   "grid-popup": "558px",
   "link-width": "512px",
   "link-nav": "126px",
+  "formula-width": "928px",
+  "formula-height": "717px",
   "note-width": "732px",
   "note-height": "450px",
   "timeline-width": "560px",

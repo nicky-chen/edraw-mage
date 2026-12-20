@@ -85,9 +85,9 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 9、设计 0、视图 0、符号 15、高级 4", () => {
+  it("禁用项的数量：插入 8、设计 0、视图 0、符号 15、高级 4", () => {
     const expected: Record<string, number> = {
-      insert: 9,
+      insert: 8,
       design: 0,
       view: 0,
       symbols: 15,
@@ -254,11 +254,10 @@ describe("插入选项卡", () => {
     expect(actions.page).toHaveBeenCalledWith({kind:"set_page_fields",fields:{...fields,date:"created"}});
   });
 
-  it("竖排文本 / 公式与「其他」四项禁用（二维码已接线）", () => {
+  it("竖排文本与「其他」四项禁用（二维码已接线）", () => {
     renderTab("insert");
     for (const name of [
       "竖排文本",
-      "公式",
       "超链接",
       "附件",
       "注释",
