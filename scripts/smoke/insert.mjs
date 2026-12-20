@@ -342,12 +342,16 @@ try {
       const shape = p
         .locator("[data-canvas=page] g[data-element-id]:has([data-badge=link])")
         .first();
+      const editedAt = async () =>
+        (await call("doc_list")).find((d) => d.title === title).updated_at;
+      const lastEdit = await editedAt();
       const box = await shape.boundingBox();
       await p.keyboard.down("Meta");
       await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await p.keyboard.up("Meta");
       await fieldText.filter({ hasText: "1/3" }).waitFor();
       assert.equal((await scene()).doc.active_page, 0);
+      assert.equal(await editedAt(), lastEdit);
       console.log("超链接分体、多条链接、默认目标、撤销与文档内跳转通过");
       console.log(
         "插入分体菜单、复制本页、图表、11 种时间线、取消、快捷键、图库定位及一步撤销通过",
@@ -358,6 +362,7 @@ try {
   });
   await withBridge(db, async (call) => {
     const restored = await call("doc_restore", { zoom: 1 });
+    assert.equal(restored.doc.active_page, 0);
     assert.equal(restored.page.fields.position, "bottom_right");
     assert.equal(restored.page.fields.format, 14);
     assert.equal(restored.pages[0].decorations[0].lines[0].content, "1/3");

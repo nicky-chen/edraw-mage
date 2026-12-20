@@ -105,6 +105,18 @@ pub(super) fn replace_pages(tx: &Connection, doc: &Document) -> AppResult<()> {
     Ok(())
 }
 impl Database {
+    /// 只记录阅读位置。切换页面不应改动最近编辑时间或重写页面内容。
+    pub(crate) fn remember_page(&mut self, id: &str, index: usize) -> AppResult<()> {
+        if self.conn.execute(
+            "UPDATE documents SET active_page = ?2 WHERE id = ?1",
+            params![id, index as i64],
+        )? == 0
+        {
+            return Err(missing(id));
+        }
+        Ok(())
+    }
+
     pub(crate) fn document_times(&self, id: &str) -> AppResult<(i64, i64)> {
         Ok(self.conn.query_row(
             "SELECT created_at, updated_at FROM documents WHERE id=?1",

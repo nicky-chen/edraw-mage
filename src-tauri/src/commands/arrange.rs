@@ -901,8 +901,16 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
             }
             PageAction::Switch { index } => {
                 let index = page_index(editor.doc.pages.len(), index)?;
+                let id = editor.doc.id.clone();
+                // 上次落库失败时先重试，不能把尚未保存的内容当作纯导航。
+                if editor.dirty {
+                    commit_autosave(state)?;
+                }
+                state.db.remember_page(&id, index)?;
+                let editor = editor_of_mut(state)?;
                 editor.doc.active_page = index;
                 after_structural_change(editor);
+                return scene_snapshot(state, zoom);
             }
             PageAction::Rename { index, name } => {
                 let name = name.trim();
@@ -2001,6 +2009,22 @@ mod tests {
         clipboard(&mut state, ClipboardAction::Paste);
         assert_eq!(page_len(&state), 4);
         assert_eq!(snapshot(&state)[3].x, 30.0, "剪切下来的原件粘贴时错开 20");
+    }
+
+    #[test]
+    fn switching_page_remembers_the_page_without_editing_the_document() {
+        let mut state = state_with_rects(1);
+        let added = page(&mut state, PageAction::Add);
+        let id = &added.doc.id;
+        let times = state.db.document_times(id).unwrap();
+        let switched = page(&mut state, PageAction::Switch { index: 0 });
+        assert_eq!(switched.history, added.history);
+        assert_eq!(state.db.document_times(id).unwrap(), times);
+        let saved = state.db.load_document(id).unwrap().unwrap();
+        assert_eq!(saved.active_page, 0);
+        assert_eq!(saved.pages[0].elements.len(), 1);
+        assert_eq!(saved.pages.len(), 2);
+        assert!(!switched.doc.dirty);
     }
 
     #[test]
