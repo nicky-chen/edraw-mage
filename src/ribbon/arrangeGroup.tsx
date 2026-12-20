@@ -601,11 +601,13 @@ export function ArrangeGroup() {
           items={[
             {
               label: m("group"),
+              icon: "group",
               disabled: caps.grouped || !caps.group,
               onPick: () => arrange({ kind: "group" }),
             },
             {
               label: m("ungroup"),
+              icon: "ungroup",
               active: caps.grouped,
               disabled: !caps.grouped,
               onPick: () => arrange({ kind: "ungroup" }),
@@ -698,6 +700,8 @@ export function ArrangeGroup() {
         </RibbonMenu>
         <SplitMenu
           icon="lock"
+          pinTitle={t("ribbon.protection.title")}
+          popupClassName="!min-w-size-popup py-1 text-menu"
           label={caps.locked ? m("unlock") : b("lock")}
           description={h("lock")}
           disabled={!caps.lock}

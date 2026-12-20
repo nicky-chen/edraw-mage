@@ -5,6 +5,7 @@ export function moveInPicker(
   event: KeyboardEvent<HTMLDivElement>,
   columns: number,
   afterLast?: HTMLButtonElement | null,
+  beforeFirst?: HTMLButtonElement | null,
 ) {
   const { key, currentTarget, target } = event;
   if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) return;
@@ -31,7 +32,7 @@ export function moveInPicker(
   }
   const next = sections[section + (down ? 1 : -1)]?.querySelectorAll("button");
   if (!next?.length) {
-    if (down) afterLast?.focus();
+    (down ? afterLast : beforeFirst)?.focus();
     return;
   }
   const start = down ? 0 : Math.floor((next.length - 1) / columns) * columns;

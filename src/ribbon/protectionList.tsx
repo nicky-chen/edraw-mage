@@ -1,15 +1,16 @@
 import { useTranslation } from "react-i18next";
 
-import { Icon } from "@/components/icons/Icon";
+import { useRef } from "react";
+import { moveInPicker } from "./pickerGrid";
 import { protectionState, someProtection, type CheckState } from "@/lib/selectionCaps";
 import type { ProtectionAspect } from "@/lib/types/bindings/ProtectionAspect";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import { cn } from "@/lib/utils";
 
-import { useCloseRibbonMenu } from "./RibbonMenu";
+import { MenuCheckMark, useCloseRibbonMenu } from "./RibbonMenu";
 
 /**
- * 「锁定」下拉里的保护清单：按 19 项（不含「取消所有保护」这个动作）分组列出复选框，勾选即调
+ * 「锁定」下拉里的保护清单：按 18 项（不含「取消所有保护」这个动作）分组列出复选框，勾选即调
  * `set_protection`（浮层不收，可以连续勾），底部「取消所有保护」。当前选区的状态回显，混合态
  * 用半选（横线）。连接线专属的「锁定起点 / 终点」只在选了连接线时出现；「阻止编辑文本」只在
  * 选了带文字的元素时出现。清单作用于选区里的全部元素（锁定的也算——全部锁定时照样可看可改）。
@@ -18,20 +19,10 @@ import { useCloseRibbonMenu } from "./RibbonMenu";
 /** 一段：小标题 + 一组复选项。 */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div role="group" aria-label={title} className="flex flex-col gap-0.5">
-      <div className="px-2 py-0.5 text-tertiary">{title}</div>
+    <div role="group" aria-label={title} data-picker-group className="grid grid-cols-2 gap-x-1">
+      <div className="col-span-2 px-2 py-0.5 text-xs text-tertiary">{title}</div>
       {children}
     </div>
-  );
-}
-
-/** 复选框的勾位：勾 / 半选（横线）/ 空。 */
-function CheckMark({ state }: { state: CheckState }) {
-  return (
-    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-border">
-      {state === true && <Icon name="check" size={12} strokeWidth={3} className="text-primary" />}
-      {state === "mixed" && <span className="h-0.5 w-2 bg-primary" />}
-    </span>
   );
 }
 
@@ -53,9 +44,9 @@ function CheckRow({
       aria-label={label}
       aria-checked={state === "mixed" ? "mixed" : state}
       onClick={onToggle}
-      className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left hover:bg-accent hover:text-primary"
+      className="flex h-tool-row w-full items-center gap-1.5 rounded-sm px-2 text-left hover:bg-menu-hover focus-visible:bg-menu-hover"
     >
-      <CheckMark state={state} />
+      <MenuCheckMark checked={state} />
       <span className="whitespace-nowrap">{label}</span>
     </button>
   );
@@ -76,6 +67,7 @@ export function ProtectionList({
 }) {
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
+  const clear = useRef<HTMLButtonElement>(null);
   const p = (id: string) => t(`ribbon.protection.${id}`);
   const state = protectionState(items);
   // 全开才关：这一项在选区里全部元素都开着时，点一下是关
@@ -91,28 +83,35 @@ export function ProtectionList({
   const hasConnector = items.some((item) => item.kind === "connector");
   const hasText = items.some((item) => item.raw_text != null);
   return (
-    <div className="flex flex-col gap-1">
-      <div className="px-2 text-tertiary">{p("title")}</div>
-      <Section title={p("sizeSection")}>
-        {(["width", "height", "aspect", "x", "y", "rotation"] as const).map(row)}
-      </Section>
-      {hasConnector && (
-        <Section title={p("connectorSection")}>{(["start", "end"] as const).map(row)}</Section>
-      )}
-      <Section title={p("editSection")}>
-        {[
-          ...(hasText ? (["text"] as const) : []),
-          ("ungroup" as const),
-        ].map(row)}
-      </Section>
-      <Section title={p("pickSection")}>
-        {(["select", "delete", "edge_pick", "connect"] as const).map(row)}
-      </Section>
-      <Section title={p("styleSection")}>
-        {(["style", "group_style", "group_fill", "theme"] as const).map(row)}
-      </Section>
+    <div>
+      <div
+        className="flex flex-col gap-1"
+        onKeyDown={(event) => {
+          const commands = event.currentTarget
+            .closest('[role="menu"]')
+            ?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:enabled');
+          moveInPicker(event, 2, clear.current, commands?.[0]);
+        }}
+      >
+        <Section title={p("sizeSection")}>
+          {(["width", "height", "aspect", "x", "y", "rotation"] as const).map(row)}
+        </Section>
+        {hasConnector && (
+          <Section title={p("connectorSection")}>{(["start", "end"] as const).map(row)}</Section>
+        )}
+        <Section title={p("editSection")}>
+          {[...(hasText ? (["text"] as const) : []), "ungroup" as const].map(row)}
+        </Section>
+        <Section title={p("pickSection")}>
+          {(["select", "delete", "edge_pick", "connect"] as const).map(row)}
+        </Section>
+        <Section title={p("styleSection")}>
+          {(["style", "group_style", "group_fill", "theme"] as const).map(row)}
+        </Section>
+      </div>
       <div role="separator" className="my-1 h-px bg-border" />
       <button
+        ref={clear}
         type="button"
         role="menuitem"
         title={p("clearAll")}
@@ -122,7 +121,7 @@ export function ProtectionList({
           onClear();
         }}
         className={cn(
-          "flex w-full items-center rounded-sm px-2 py-1 text-left hover:bg-accent hover:text-primary",
+          "flex h-tool-row w-full items-center rounded-sm px-2 text-left hover:bg-menu-hover focus-visible:bg-menu-hover",
           "disabled:text-disabled disabled:hover:bg-transparent disabled:hover:text-disabled",
         )}
       >

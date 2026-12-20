@@ -349,6 +349,7 @@ const lineIndicator = (sel: SelectionCaps) =>
 /** 带分离按钮触发器的下拉：主体直接套用上次使用的值，箭头开弹层。 */
 export function SplitMenu({
   pinTitle,
+  popupClassName,
   label,
   icon,
   description,
@@ -362,6 +363,7 @@ export function SplitMenu({
   label: string;
   icon: IconName;
   pinTitle?: string;
+  popupClassName?: string;
   description: string;
   disabled?: boolean;
   active?: boolean;
@@ -376,7 +378,7 @@ export function SplitMenu({
     <RibbonMenu
       label={label}
       pinTitle={pinTitle}
-      popupClassName={pinTitle ? "!w-gallery py-1 text-menu" : undefined}
+      popupClassName={popupClassName ?? (pinTitle ? "!w-gallery py-1 text-menu" : undefined)}
       icon={icon}
       disabled={disabled}
       description={description}

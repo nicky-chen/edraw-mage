@@ -97,6 +97,7 @@ import {
   Underline,
   Undo2,
   Redo2,
+  Ungroup,
   User,
   Workflow,
   X,
@@ -221,6 +222,7 @@ const lucideIcons = {
   // 图层对话框
   eye: Eye,
   eyeOff: EyeOff,
+  ungroup: Ungroup,
   unlock: LockOpen,
   intoLayer: FolderInput,
   // 状态栏

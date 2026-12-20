@@ -204,6 +204,7 @@ describe("设计基线 · 尺寸与间距", () => {
       "quick-thumb": 32,
       "color-indicator": 3,
       "position-popup": 132,
+      "size-popup": 290,
       "position-popup-h": 165,
       "paste-list": 152,
       "selection-dialog": 360,

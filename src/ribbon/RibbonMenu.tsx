@@ -804,6 +804,20 @@ function EntryMark({ checked, children }: { checked: boolean; children?: ReactNo
   );
 }
 
+export function MenuCheckMark({ checked }: { checked: boolean | "mixed" }) {
+  return (
+    <EntryMark checked={!!checked}>
+      {checked === "mixed" ? (
+        <span aria-hidden className="h-0.5 w-2 bg-primary-foreground" />
+      ) : (
+        checked && (
+          <Icon name="check" size={12} className="text-primary-foreground" strokeWidth={3} />
+        )
+      )}
+    </EntryMark>
+  );
+}
+
 /** 菜单项共用的外壳：角色、高亮、不可用态、点击即收起。 */
 function MenuEntry({
   role,
@@ -893,15 +907,7 @@ export function RibbonMenuCheckItem({
       onPick={onPick}
       stateAttr={{ "aria-checked": checked }}
     >
-      <EntryMark checked={!!checked}>
-        {checked === "mixed" ? (
-          <span aria-hidden className="h-0.5 w-2 bg-primary-foreground" />
-        ) : (
-          checked && (
-            <Icon name="check" size={12} className="text-primary-foreground" strokeWidth={3} />
-          )
-        )}
-      </EntryMark>
+      <MenuCheckMark checked={checked} />
       {iconNode ?? (icon && <Icon name={icon} size={16} />)}
       <span className="flex-1 truncate">{label}</span>
     </MenuEntry>

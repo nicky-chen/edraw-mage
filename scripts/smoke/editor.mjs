@@ -728,6 +728,37 @@ try {
         await revertStyle();
         console.log("文本对齐方向键、自定义行距取消与提交、编号与撤销通过");
       }
+      {
+        await button("锁定：更多选项").click();
+        const lock = p.getByRole("menu", { name: "锁定", exact: true });
+        const check = name => lock.getByRole("menuitemcheckbox", { name, exact: true });
+        const lockBounds = await lock.boundingBox();
+        assert.equal(lockBounds.width, 290);
+        assert(lockBounds.height < 540);
+        assert(lockBounds.x + lockBounds.width <= p.viewportSize().width - 7);
+        assert(await lock.evaluate(el => el.scrollWidth === el.clientWidth));
+        await check("锁定宽度").focus();
+        await p.keyboard.press("ArrowRight");
+        assert(await check("锁定高度").evaluate(el => el === document.activeElement));
+        await p.keyboard.press("ArrowDown");
+        assert(await check("锁定水平位置").evaluate(el => el === document.activeElement));
+        await lock.getByRole("button", { name:"固定菜单" }).click();
+        const width = await editStyle(check("锁定宽度"), "arrange");
+        assert(width.protection.width);
+        const both = await editStyle(check("锁定高度"), "arrange");
+        assert(both.protection.width && both.protection.height);
+        assert.equal(await check("锁定高度").getAttribute("aria-checked"), "true");
+        await snap("lock-options");
+        const reset = await editStyle(lock.getByRole("menuitem", {name:"取消所有保护"}), "arrange");
+        assert(!reset.protection);
+        assert(await lock.isVisible());
+        await lock.getByRole("button", { name:"取消固定" }).click();
+        await lock.waitFor({ state:"detached" });
+        assert.deepEqual((await revertStyle()).protection, both.protection);
+        assert.deepEqual((await revertStyle()).protection, width.protection);
+        assert(!(await revertStyle()).protection);
+        console.log("锁定清单、键盘、固定、连续设置、清除与逐步撤销通过", lockBounds);
+      }
       const flip = await arrangement("翻转");
       assert.equal((await flip.boundingBox()).width, 196);
       assert.equal((await flip.boundingBox()).height, 90);
