@@ -13,7 +13,7 @@ use ts_rs::TS;
 use super::geom::{element_center, Bounds, Point};
 use super::model::{
     Arrowhead, ConnectorElement, ConnectorKind, DashStyle, Element, ElementBase, Endpoint, Page,
-    Shadow, ShapeKind, TextAlign, TextProps, VAlign,
+    Shadow, ShapeKind, TextAlign, TextProps, TextStyle, VAlign,
 };
 use super::ports;
 use super::routing::{self, Route};
@@ -90,6 +90,11 @@ pub struct RenderItem {
     pub end_arrow: Option<Arrowhead>,
     /// 文字行（图形内嵌文字、独立文本框、连接线标注）。
     pub text: Vec<TextLine>,
+    /// 元素的文字样式，给界面回显字体 / 字号 / 加粗这些当前值：文字内容为空（设了样式
+    /// 还没输入）也给，上下标这里是原字号（`text` 各行带的是缩小后排版用的）；元素确实
+    /// 没有文字样式为 `None`。旧数据没有这个字段时按 `None`。
+    #[serde(default)]
+    pub text_style: Option<TextStyle>,
     /// 元素的原始文字（没排版前的内容，换行符只有用户敲的）。编辑框用它当初始内容——
     /// `text` 是排版后的视觉行，拿它拼回去会把折行写成真实换行。没有文字为 `None`。
     #[serde(default)]
@@ -142,6 +147,8 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             };
             item.stencil = shape.stencil.clone();
             item.raw_text = shape.text.as_ref().map(|text| text.content.clone());
+            // 文字样式不论有没有内容都带出去：功能区回显靠它（设了样式还没输入文字时 `text` 是空的）
+            item.text_style = shape.text.as_ref().map(|text| text.style.clone());
             // 空文字（设了文字样式但还没输入）不排行；文字排在形状的文字区里
             if let Some(text) = shape.text.as_ref().filter(|text| !text.content.is_empty()) {
                 // 文字区跟着翻转：路径是镜像画的，不对称的形状翻过去后文字区还在它自己的那一侧
@@ -161,6 +168,7 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             let mut item = base_item(base, RenderItemKind::Text);
             item.text = text_lines(base.width, base.height, &text.text, measurer);
             item.raw_text = Some(text.text.content.clone());
+            item.text_style = Some(text.text.style.clone());
             item
         }
         Element::Connector(connector) => render_connector(page, base, connector, measurer),
@@ -193,6 +201,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         begin_arrow: None,
         end_arrow: None,
         text: Vec::new(),
+        text_style: None,
         raw_text: None,
         ends: Vec::new(),
     }
@@ -294,6 +303,7 @@ fn render_connector(
     item.ends = vec![start, end];
 
     item.raw_text = connector.text.as_ref().map(|text| text.content.clone());
+    item.text_style = connector.text.as_ref().map(|text| text.style.clone());
     if let Some(text) = connector
         .text
         .as_ref()
@@ -699,7 +709,6 @@ fn dasharray(dash: DashStyle, stroke_width: f64) -> Option<String> {
 
 /// 外阴影的 SVG 滤镜：模糊半径是高斯标准差的两倍（与 CSS 的 `blur` 一致，界面同理）。
 /// 滤镜区域默认只比图形大一成，大阴影会被裁掉：按图形包围盒放宽。
-#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
 fn shadow_filter(id: usize, shadow: &Shadow) -> String {
     format!(
         "<filter id=\"shadow-{id}\" x=\"-100%\" y=\"-100%\" width=\"300%\" height=\"300%\">\
@@ -713,7 +722,6 @@ fn shadow_filter(id: usize, shadow: &Shadow) -> String {
 }
 
 /// 渲染项元素框内的变换串：绕中心旋转 + 镜像，不含位移。
-#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
 fn item_local_transform(item: &RenderItem, with_flip: bool) -> String {
     let mut transform = String::new();
     if item.rotation != 0.0 {
@@ -744,7 +752,6 @@ fn item_local_transform(item: &RenderItem, with_flip: bool) -> String {
 }
 
 /// 渲染项的变换串：位移 + 元素框内的变换。文字行不镜像（翻转图形时文字保持可读），与界面画法一致。
-#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
 fn item_transform(item: &RenderItem, with_flip: bool) -> String {
     let local = item_local_transform(item, with_flip);
     let head = format!("translate({} {})", num(item.x), num(item.y));
@@ -759,7 +766,6 @@ fn item_transform(item: &RenderItem, with_flip: bool) -> String {
 /// 导出命令在后续路线图接入；在那之前只有测试在用。
 #[cfg_attr(not(test), expect(dead_code, reason = "导出命令接入后由命令层调用"))]
 pub fn page_to_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
-    let items = render_page(page, measurer);
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">\n",
         num(page.size.width),
@@ -767,6 +773,18 @@ pub fn page_to_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
         num(page.size.width),
         num(page.size.height)
     );
+    out.push_str(&page_svg_fragment(page, measurer));
+    out.push_str("</svg>");
+    out
+}
+
+/// 整页的 SVG 片段（与 [`page_to_svg`] 同一份内容，只是不带外层 `<svg>`）：坐标以页面左上角
+/// 为原点、单位是页面单位（pt），调用方套上自己的 `<svg viewBox="0 0 宽 高">` 就能画——
+/// 内置模板的缩略图这样嵌进首页。带阴影的图形会在片段里写 `<defs>`，滤镜 id 是 `shadow-<序号>`：
+/// 同一个页面里嵌多段这样的片段会撞 id，缩略图这类要反复嵌的场景别用阴影。
+pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
+    let items = render_page(page, measurer);
+    let mut out = String::new();
     if let Some(background) = &page.background {
         out.push_str(&format!(
             "<rect width=\"{}\" height=\"{}\" fill=\"{}\"/>\n",
@@ -848,11 +866,9 @@ pub fn page_to_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
             out.push_str("</g>\n");
         }
     }
-    out.push_str("</svg>");
     out
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
 fn dash_attr(item: &RenderItem) -> String {
     item.stroke_dasharray
         .as_deref()
@@ -860,7 +876,6 @@ fn dash_attr(item: &RenderItem) -> String {
         .unwrap_or_default()
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
 fn text_svg(line: &TextLine) -> String {
     let anchor = match line.style.align {
         TextAlign::Left => "start",
@@ -882,8 +897,14 @@ fn text_svg(line: &TextLine) -> String {
     if line.style.italic {
         attrs.push_str(" font-style=\"italic\"");
     }
-    if line.style.underline {
-        attrs.push_str(" text-decoration=\"underline\"");
+    // 下划线与删除线可以同时有：SVG 的 text-decoration 用空格隔开写两个值
+    if let Some(decoration) = match (line.style.underline, line.style.strike) {
+        (true, true) => Some("underline line-through"),
+        (true, false) => Some("underline"),
+        (false, true) => Some("line-through"),
+        (false, false) => None,
+    } {
+        attrs.push_str(&format!(" text-decoration=\"{decoration}\""));
     }
     // SVG 的 dy 向下为正，与 `baseline_shift` 相反
     if line.baseline_shift != 0.0 {
@@ -904,7 +925,6 @@ fn text_svg(line: &TextLine) -> String {
     out
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "随 page_to_svg 接入"))]
 fn escape_xml(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -1710,5 +1730,119 @@ mod tests {
         );
         assert_eq!(items[1].shape, None);
         assert_eq!((items[2].shape, items[2].connector_kind), (None, None));
+    }
+
+    #[test]
+    fn render_items_carry_the_text_style_even_when_there_is_no_text() {
+        let items = render_page(
+            &page_with(vec![shape("a", 0.0, 0.0, 120.0, 60.0)]),
+            &FakeMeasurer,
+        );
+        // 图形从来没有文字：没有文字样式
+        assert_eq!(items[0].text_style, None);
+
+        // 设了样式还没输入：挂的是一段空文字。没有行可画，样式照样带给界面回显；
+        // 上下标在这里是原字号（行里带的才是缩小后排版用的）
+        let styled = TextStyle {
+            font_size: 18.0,
+            bold: true,
+            strike: true,
+            script: Script::Superscript,
+            ..TextStyle::default()
+        };
+        let mut pending = shape("a", 0.0, 0.0, 120.0, 60.0);
+        if let Element::Shape(inner) = &mut pending {
+            inner.text = Some(TextProps {
+                content: String::new(),
+                style: styled.clone(),
+            });
+        }
+        let items = render_page(&page_with(vec![pending]), &FakeMeasurer);
+        assert!(items[0].text.is_empty());
+        assert_eq!(items[0].text_style.as_ref(), Some(&styled));
+
+        // 有文字：带出去的还是原样式
+        let written = &render_page(&shape_with_text("x", styled.clone()), &FakeMeasurer)[0];
+        assert_eq!(written.text_style.as_ref(), Some(&styled));
+        assert_close(
+            written.text[0].style.font_size,
+            18.0 * crate::engine::text::SCRIPT_SCALE,
+        );
+
+        // 文本框总是带样式；连接线有标注才带
+        let mut connector = ConnectorElement {
+            base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
+            connector: ConnectorKind::Straight,
+            start: Endpoint::Free {
+                point: Point::new(0.0, 0.0),
+            },
+            end: Endpoint::Free {
+                point: Point::new(50.0, 0.0),
+            },
+            waypoints: Vec::new(),
+            style: LineStyle::default(),
+            text: None,
+        };
+        connector.base.id = "c".to_string();
+        let text_box = TextElement {
+            base: ElementBase::new(0.0, 100.0, 100.0, 20.0),
+            text: centered_text("x"),
+        };
+        let items = render_page(
+            &page_with(vec![
+                Element::Connector(connector.clone()),
+                Element::Text(text_box),
+            ]),
+            &FakeMeasurer,
+        );
+        assert_eq!(items[0].text_style, None);
+        assert_eq!(items[1].text_style, Some(TextStyle::default()));
+
+        // 连接线挂了空标注（选中后改文字样式会这样）：带样式、不排行
+        connector.text = Some(TextProps {
+            content: String::new(),
+            style: styled.clone(),
+        });
+        let items = render_page(
+            &page_with(vec![Element::Connector(connector)]),
+            &FakeMeasurer,
+        );
+        assert!(items[0].text.is_empty());
+        assert_eq!(items[0].text_style.as_ref(), Some(&styled));
+    }
+
+    #[test]
+    fn strike_and_underline_are_written_to_the_exported_svg() {
+        let both = TextStyle {
+            underline: true,
+            strike: true,
+            ..TextStyle::default()
+        };
+        let svg = page_to_svg(&shape_with_text("x", both), &FakeMeasurer);
+        assert!(
+            svg.contains(" text-decoration=\"underline line-through\""),
+            "{svg}"
+        );
+        let strike_only = TextStyle {
+            strike: true,
+            ..TextStyle::default()
+        };
+        let svg = page_to_svg(&shape_with_text("x", strike_only), &FakeMeasurer);
+        assert!(svg.contains(" text-decoration=\"line-through\""), "{svg}");
+        let svg = page_to_svg(&shape_with_text("x", TextStyle::default()), &FakeMeasurer);
+        assert!(!svg.contains("text-decoration"), "{svg}");
+    }
+
+    #[test]
+    fn old_render_items_without_text_style_read_back_as_none() {
+        // 渲染项也走序列化（页面预览的往返）：旧数据里没有 text_style 字段
+        let items = render_page(
+            &page_with(vec![shape("a", 0.0, 0.0, 10.0, 10.0)]),
+            &FakeMeasurer,
+        );
+        let mut json = serde_json::to_value(&items[0]).expect("serialize");
+        json.as_object_mut().expect("object").remove("text_style");
+        let back: RenderItem = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(back.text_style, None);
     }
 }

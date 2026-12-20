@@ -22,6 +22,7 @@
 - Node 脚本（`scripts/`）是开发工具链，不算引擎逻辑。
 - **形状只有一个来源**：内置符号全在 `engine/shapes/`——`mod.rs` 的 `symbol_table!` 登记分类、默认尺寸、轮廓路径、细节线与文字区；轮廓一律是 SVG 路径（`path.rs` 负责解析 / 展平 / 镜像 / 缩放），命中判定、周界、连接点都从它推导。新增形状：先加表项，再 `pnpm i18n:sync` 补三语的 `shape.<id>`。外部符号包（`engine/stencil.rs`）是 drawio 符号库的转换产物：路径写在单位框里，装载时校验、按尺寸展开；轮廓可以由多个环组成（nonzero 填充），圆角矩形按实际尺寸算圆角，符号可以声明连接点。两者的几何入口是同一个 `Geometry`（内置 `ShapeKind` 或符号包符号，符号包符号连同它声明的连接点）：轮廓、细节线、文字区、命中、连接点一律经它取，不要按 `ShapeKind` 另开分支。镜像经 `Geometry::flipped` 得到的视图算（坐标是图形实际画出来的位置）：轮廓、细节线、文字区、命中、连接点都从视图取，不对称的符号翻转后它们才跟着翻到同一侧，不要自己拿 `flip_h` / `flip_v` 翻坐标。圆角半径按短边成比例（`Geometry::corner_radius`，画轮廓、命中、周界用同一个值）；等比符号塞进不等比的框时图形居中缩小，文字区与连接点的回退以视觉框（`Geometry::visual_box`）为准。
 - **符号包在运行时装载**：启动时把符号包目录里的 `*.json` 登进进程级的 `StencilLibrary`（桌面端读应用数据目录下的 `stencils/`，联调桥用 `--stencils` 指定；坏包跳过并在日志里报出来）。符号是应用级素材、不是文档状态，文档里的图形只用 `包/符号` 引用它（`ShapeElement.stencil`）；包没装载时图形退回 `shape` 字段里的内置替身，内容不丢。符号目录在五个内置分类之后追加已装载的包：组标识 `pack/<包标识>`、组名是包名，符号标识 `包/符号`、名字取自包里（内置分类与符号的名字留空，界面按标识翻译）。插入与替换形状的入参都是 `shape` + `stencil` 两个字段（`lib/symbolNames.ts` 的 `splitSymbolId` 负责拆）。
+- **内置模板是静态定义、现搭现用**：模板全在 `engine/templates/`——`registry.rs` 是目录（分类 → 子分类 → 模板），各分类文件用 `dsl.rs`（节点 / 连接线 / 文字 / 泳道 / 表格，外加纵向流程、横向流程、树形、泳道、中心辐射几套排布；`finish` 负责放大与居中）搭图。全部自绘：只用内置符号表与连接线，颜色只从内置主题取，文字是模板内容（中文，不走 i18n）；分类、子分类、模板的标识是界面翻译用的键（子分类标识全库唯一，界面按扁平的 `start.sub.<id>` 取名）。每个分类的第一项固定是「全部」：登记表里不写，搭目录时自动汇总（其余子分类的并集，去重、保持首次出现的顺序）；精选推荐是跨分类的集合，它的子分类引用各分类里已有的模板。`template_catalog` 用现有渲染器把每个模板的第一页画成 SVG 片段当缩略图（进程内只算一次）；`doc_new_from_template` 每次重新搭一份新文档（元素 / 页面 / 文档的 id 都是新发的），标题取请求里的 `title`，没给就用模板名。新增模板：在分类文件里写一个构造函数并登进 `registry.rs`（带中文名），`cargo test --lib templates` 会把版面查一遍（出界、重叠、压字、连接线穿图）；目录有增减就用 `EDRAW_TEMPLATE_CATALOG_EXPORT=<文件> cargo test --lib templates::tests::export` 导出词条表，照它补三语语言包。
 
 ## 目录
 
@@ -30,13 +31,14 @@ src-tauri/src/
   engine/     纯 Rust 引擎：model（文档模型）、geom/（几何·命中·手柄·缩放）、ops + history
               （可逆变更集与撤销栈）、text/（换行与字体度量）、ports（连接点）、routing（布线，含绕障）、
               snap（吸附）、shapes/（内置符号表 + 路径解析 + Geometry）、stencil（外部符号包：校验、展开、
-              进程级符号库）、theme（主题），render（渲染项与 SVG）、dto（命令契约）
+              进程级符号库）、templates/（内置模板：dsl、registry 与各分类）、theme（主题），render（渲染项
+              与 SVG）、dto（命令契约）
   database/   本地 SQLite：mod.rs 打开连接；schema.rs 表结构与版本；dao/ 按表的读写
   commands/   Tauri 命令（薄封装）：doc.rs（文档 / 场景 / 撤销重做 / 草稿恢复 / 页面预览）、edit.rs（选中 /
               删除 / 手势 / 文字插入 / 胶点）、arrange.rs（全选 / 排列 / 替换形状 / 剪贴板 / 页面（自动扩展、
               适应到绘图）/ 连接线插入）、style.rs（样式 / 文字样式（含上标下标、高光）/ 文字提交 / 格式刷）、
-              theme.rs（主题目录 / 套用 / 字体）、symbols.rs（符号目录 / 导入符号包），
-              mod.rs（命令名清单与共用辅助），现有 app_info
+              theme.rs（主题目录 / 套用 / 字体）、symbols.rs（符号目录 / 导入符号包）、templates.rs（内置模板
+              目录 / 从模板新建）、mod.rs（命令名清单与共用辅助），现有 app_info
   ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
   lib.rs      装配层：开库、装载符号包、托管引擎状态、注册命令、解析启动参数（--webui / --stencils / --check-stencils）
   error.rs store.rs bindings_export.rs

@@ -4,8 +4,11 @@
 pub mod arrange;
 pub mod doc;
 pub mod edit;
+pub mod settings;
 pub mod style;
 pub mod symbols;
+pub mod text_find;
+pub mod templates;
 pub mod theme;
 
 use std::collections::HashSet;
@@ -61,9 +64,18 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "theme_apply",
     "theme_catalog",
     "font_families",
+    "app_settings_get",
+    "app_settings_set",
     "symbol_catalog",
     "stencil_import",
+    "symbol_save",
+    "symbol_remove",
     "pages_render",
+    "text_find",
+    "text_replace",
+    "doc_stats",
+    "template_catalog",
+    "doc_new_from_template",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。
@@ -288,7 +300,8 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         pages,
         glue_points,
         waypoints,
-        text_defaults: crate::engine::model::TextStyle::default(),
+        // 新文字的默认样式取应用设置（「选项」里的默认文字）
+        text_defaults: state.settings.text.text_style(),
         content_bounds: ops::content_bounds(page),
     })
 }

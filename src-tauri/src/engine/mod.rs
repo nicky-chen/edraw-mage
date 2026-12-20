@@ -25,6 +25,7 @@ pub mod shapes;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod snap;
 pub mod stencil;
+pub mod templates;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod text;
 #[cfg_attr(not(test), allow(dead_code))]

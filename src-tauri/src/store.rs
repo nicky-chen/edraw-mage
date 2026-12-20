@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use crate::database::Database;
+use crate::engine::dto::AppSettings;
 use crate::engine::geom::handles::Handle;
 use crate::engine::geom::{Bounds, Point};
 use crate::engine::history::History;
@@ -45,6 +46,13 @@ impl Editor {
             guides: Vec::new(),
             snap_glue: Vec::new(),
         }
+    }
+
+    /// 撤销栈最多留多少步（「选项」里的撤销层数）：在设置改了之前打开的文档也按打开时的值走，
+    /// 所以开文档时要带一次。
+    pub fn with_history_limit(mut self, limit: usize) -> Self {
+        self.history.set_limit(limit);
+        self
     }
 }
 
@@ -103,15 +111,25 @@ pub struct EngineState {
     /// 导入进来的符号包落到这个目录，下次启动时装载（桌面端是应用数据目录下的 `stencils/`）；
     /// `None` 表示没配目录，导入的包只在本次运行里有效。
     pub stencils_dir: Option<std::path::PathBuf>,
+    /// 应用级设置（「选项」对话框）的缓存：打开库时读一次，`app_settings_set` 写库后刷新。
+    /// 新建文字 / 图形 / 连接线 / 页面的默认值、撤销层数、场景下发的 `text_defaults` 都从这里取。
+    pub settings: AppSettings,
 }
 
 impl EngineState {
     pub fn new(db: Database) -> Self {
+        // 设置读一次就缓存在状态里。读不出来（库坏了）先按默认值走并在日志里报出来，不让应用
+        // 起不来：坏掉的键在读取里已经各自退回默认值，能走到这里的只剩表本身读不了的硬错误。
+        let settings = db.load_app_settings().unwrap_or_else(|err| {
+            log::warn!("读取应用设置失败，暂按默认值: {err}");
+            AppSettings::default()
+        });
         Self {
             editor: None,
             db,
             fonts: SystemFonts::new(),
             stencils_dir: None,
+            settings,
         }
     }
 

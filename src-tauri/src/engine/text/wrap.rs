@@ -11,7 +11,7 @@
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::TextMeasurer;
-use crate::engine::model::{ListStyle, TextStyle};
+use crate::engine::model::{ListFormat, TextStyle};
 
 /// 排好的文本块：行文本、行宽、行高与总尺寸。
 #[derive(Debug, Clone, PartialEq)]
@@ -267,12 +267,10 @@ pub fn layout_text(
     let mut lines: Vec<String> = Vec::new();
     let mut indents: Vec<f64> = Vec::new();
     for (number, paragraph) in text.split('\n').enumerate() {
-        // 列表：每段首行带符号（占一段缩进），续行从正文起点排
-        let marker = match font.list {
-            ListStyle::None => None,
-            ListStyle::Bullet => Some("• ".to_string()),
-            ListStyle::Decimal => Some(format!("{}. ", number + 1)),
-        };
+        // 列表：每段首行带标记（占一段缩进），续行从正文起点排。标记的种类与格式都取自样式：
+        // 不成列表就没有，格式没设或与种类对不上按种类的默认格式
+        let marker = ListFormat::effective(font.list, font.list_format)
+            .map(|format| format.marker(number + 1));
         let mut wrapped = Vec::new();
         match &marker {
             None => {
@@ -323,7 +321,7 @@ pub fn layout_text(
 #[cfg(test)]
 mod tests {
     // 从父模块的再导出路径取（与未来 render 的用法一致），保证再导出不是死代码
-    use crate::engine::model::{ListStyle, TextStyle};
+    use crate::engine::model::{ListFormat, ListStyle, TextStyle};
     use crate::engine::text::{layout_text, FakeMeasurer, LaidOutText};
 
     /// 默认 10pt：半角 5pt、全角 10pt。
@@ -520,5 +518,108 @@ mod tests {
             layout_text(&FakeMeasurer, &plain, "a\nb", 100.0).lines,
             ["a", "b"]
         );
+    }
+
+    #[test]
+    fn list_format_picks_the_marker_and_falls_back_to_the_kind_default() {
+        let listed = |list: ListStyle, list_format: Option<ListFormat>| TextStyle {
+            font_family: "test".to_string(),
+            font_size: 10.0,
+            list,
+            list_format,
+            ..TextStyle::default()
+        };
+        let lines = |style: &TextStyle| {
+            layout_text(&FakeMeasurer, style, "a\nb\nc", 100.0)
+                .lines
+                .clone()
+        };
+        // 项目符号的三种写法；续行照旧缩进到正文起点（空心圆点同样占 10pt + 空格）
+        assert_eq!(
+            lines(&listed(ListStyle::Bullet, Some(ListFormat::Circle))),
+            ["◦ a", "◦ b", "◦ c"]
+        );
+        assert_eq!(
+            lines(&listed(ListStyle::Bullet, Some(ListFormat::Square))),
+            ["▪ a", "▪ b", "▪ c"]
+        );
+        let wrapped = layout_text(
+            &FakeMeasurer,
+            &listed(ListStyle::Bullet, Some(ListFormat::Square)),
+            "one two three",
+            40.0,
+        );
+        assert_eq!(wrapped.lines, ["▪ one", "two", "three"]);
+        assert_eq!(wrapped.indents, [0.0, 15.0, 15.0]);
+        // 编号的六种写法，都按段落序号走
+        assert_eq!(
+            lines(&listed(ListStyle::Decimal, Some(ListFormat::DecimalParen))),
+            ["1) a", "2) b", "3) c"]
+        );
+        assert_eq!(
+            lines(&listed(ListStyle::Decimal, Some(ListFormat::DecimalCircle))),
+            ["① a", "② b", "③ c"]
+        );
+        assert_eq!(
+            lines(&listed(ListStyle::Decimal, Some(ListFormat::LowerAlpha))),
+            ["a. a", "b. b", "c. c"]
+        );
+        assert_eq!(
+            lines(&listed(ListStyle::Decimal, Some(ListFormat::LowerRoman))),
+            ["i. a", "ii. b", "iii. c"]
+        );
+        // 中文序号自带顿号（两个全角 = 20pt）：正文在去掉它之后的宽度里折行，续行缩进 20
+        let cjk = layout_text(
+            &FakeMeasurer,
+            &listed(ListStyle::Decimal, Some(ListFormat::Cjk)),
+            "一\n二二二二",
+            40.0,
+        );
+        assert_eq!(cjk.lines, ["一、一", "二、二二", "二二"]);
+        assert_eq!(cjk.indents, [0.0, 0.0, 20.0]);
+        // 格式与种类对不上：按种类的默认格式（项目符号 → •，编号 → 1.）
+        assert_eq!(
+            lines(&listed(ListStyle::Bullet, Some(ListFormat::Cjk))),
+            ["• a", "• b", "• c"]
+        );
+        assert_eq!(
+            lines(&listed(ListStyle::Decimal, Some(ListFormat::Circle))),
+            ["1. a", "2. b", "3. c"]
+        );
+        // 不成列表：给了格式也不画标记
+        assert_eq!(
+            lines(&listed(ListStyle::None, Some(ListFormat::Dot))),
+            ["a", "b", "c"]
+        );
+    }
+
+    #[test]
+    fn markers_match_the_catalog_the_ribbon_previews() {
+        // 功能区下拉的预览与无障碍名称取自 src/lib/listFormats.json：引擎写出来的标记必须与它一字不差
+        let catalog: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../src/lib/listFormats.json"))
+                .expect("listFormats.json 应是合法 JSON");
+        let formats = catalog["formats"].as_array().expect("formats 数组");
+        assert_eq!(formats.len(), 9, "三种项目符号 + 六种编号");
+        let mut seen = std::collections::HashSet::new();
+        for entry in formats {
+            let id = entry["id"].as_str().expect("id");
+            let format: ListFormat =
+                serde_json::from_value(serde_json::json!(id)).expect("ListFormat 的取值");
+            assert!(seen.insert(id), "{id} 重复");
+            let kind: ListStyle = serde_json::from_value(entry["kind"].clone()).expect("列表种类");
+            assert_eq!(format.kind(), kind, "{id} 的种类");
+            let samples = entry["sample"].as_array().expect("sample 数组");
+            assert_eq!(samples.len(), 3, "{id} 给出前三项");
+            for (index, sample) in samples.iter().enumerate() {
+                let sample = sample.as_str().expect("标记文本");
+                assert_eq!(
+                    format.marker(index + 1).trim_end(),
+                    sample,
+                    "{id} 的第 {} 项",
+                    index + 1
+                );
+            }
+        }
     }
 }

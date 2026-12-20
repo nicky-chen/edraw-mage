@@ -7,6 +7,7 @@ import type { ConnectorInsertRequest } from "@/lib/types/bindings/ConnectorInser
 import type { GestureKind } from "@/lib/types/bindings/GestureKind";
 import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
+import type { NewFromTemplateRequest } from "@/lib/types/bindings/NewFromTemplateRequest";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
@@ -33,6 +34,7 @@ import {
   insertText,
   marqueeSelect,
   newDocument,
+  newDocFromTemplate,
   pageAction,
   pickAt,
   redoScene,
@@ -130,6 +132,16 @@ export function useEditorSession() {
   }, []);
 
   const createDoc = useCallback((req?: NewDocRequest) => apply(() => newDocument(req)), [apply]);
+  /**
+   * 从内置模板新建文档（首页的模板卡片）：成功返回初始场景并替换场景、清掉错误，与 `doc_new` 走同一份场景状态；
+   * 失败原样抛出（消息可直接展示），由首页就地提示——这时候还没进编辑器，错误横幅看不见。
+   */
+  const createFromTemplate = useCallback(async (req: NewFromTemplateRequest) => {
+    const next = await newDocFromTemplate(req);
+    setScene(next);
+    setError(null);
+    return next;
+  }, []);
   const loadScene = useCallback((zoom: number) => apply(() => getScene(zoom)), [apply]);
   /** 插入图形。`within` 是当前可视区（页面坐标）：引擎找空位时不出它的范围；null 表示不限。 */
   const insert = useCallback(
@@ -343,6 +355,7 @@ export function useEditorSession() {
     scene,
     error,
     createDoc,
+    createFromTemplate,
     loadScene,
     insert,
     select,

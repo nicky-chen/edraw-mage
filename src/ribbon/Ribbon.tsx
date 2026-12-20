@@ -1,10 +1,15 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
+import { useEditorActions, type RibbonTabId } from "@/lib/editorActions";
 import { cn } from "@/lib/utils";
 
-import { ENTRY_TAB_IDS, RIBBON_TAB_CONTENT, RIBBON_TAB_IDS, type RibbonTabId } from "./RibbonTabs";
+import { CommandSearch } from "./commandSearch";
+import { FileMenu } from "./FileMenu";
+import { PlannedControl } from "./PlannedButton";
+import { RibbonMenu, type RibbonMenuTriggerProps } from "./RibbonMenu";
+import { DISABLED_TAB_IDS, RIBBON_TAB_CONTENT, RIBBON_TAB_IDS, type RibbonTab } from "./RibbonTabs";
 
 export interface RibbonProps {
   activeTab: RibbonTabId;
@@ -14,6 +19,8 @@ export interface RibbonProps {
   canRedo?: boolean;
   onUndo?: () => void;
   onRedo?: () => void;
+  /** 打开「选项」设置对话框（右上齿轮与「文件」弹层）。 */
+  onOpenSettings?: () => void;
 }
 
 /** 快捷访问栏上的图标按钮（24×24 热区）。 */
@@ -42,9 +49,78 @@ function QatButton({
   );
 }
 
+/** 右上带文字的入口（导出 / 分享）。 */
+function QatTextButton({
+  icon,
+  label,
+  onClick,
+  disabled,
+}: {
+  icon: IconName;
+  label: string;
+  onClick?: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background disabled:text-disabled"
+    >
+      <Icon name={icon} size={16} />
+      {label}
+    </button>
+  );
+}
+
+/** 「文件」按钮：点开是文件弹层（功能区下拉菜单）。 */
+function FileTrigger({ open, toggle }: RibbonMenuTriggerProps) {
+  const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      aria-haspopup="menu"
+      aria-expanded={open}
+      onClick={toggle}
+      className={cn(
+        "flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background",
+        open && "bg-background",
+      )}
+    >
+      <Icon name="menu" size={16} />
+      {t("qat.file")}
+    </button>
+  );
+}
+
+/** 功能区最小化状态记在本地：下次进编辑器还是这样。 */
+const COLLAPSED_KEY = "editor.ribbonCollapsed";
+function readCollapsed(): boolean {
+  try {
+    return JSON.parse(window.localStorage.getItem(COLLAPSED_KEY) ?? "false") === true;
+  } catch {
+    return false;
+  }
+}
+function writeCollapsed(collapsed: boolean) {
+  try {
+    window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
+  } catch {
+    // 存不下就只在本次会话生效
+  }
+}
+
+/** 这个选项卡是开放的（有功能区内容）。 */
+const isEnabledTab = (id: RibbonTab): id is RibbonTabId => !DISABLED_TAB_IDS.includes(id);
+
+/** 算「执行了一个动作」的控件：点完就收回临时展开的面板。带下拉的触发器不算（还要留着选）。 */
+const ACTIONABLE = "button, [role='menuitem'], [role='option'], [role='checkbox'], a[href]";
+
 /**
- * 功能区：快捷访问栏（返回 / 文件 / 撤销重做 / 保存 + 选项卡 + 搜索 + 右侧入口）
- * 与下方的选项卡内容。静态外壳阶段只切换选项卡，按钮不触发动作。
+ * 功能区：快捷访问栏（返回 / 文件 / 撤销重做 + 选项卡 + 搜索 + 右侧入口）与下方的选项卡内容。
+ * 最小化后整块内容不占位置：点任一选项卡临时展开那一页，点面板外 / Esc / 执行任一动作后收回。
  */
 export function Ribbon({
   activeTab,
@@ -54,91 +130,208 @@ export function Ribbon({
   canRedo,
   onUndo,
   onRedo,
+  onOpenSettings,
 }: RibbonProps) {
   const { t } = useTranslation();
-  const [collapsed, setCollapsed] = useState(false);
+  const actions = useEditorActions();
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  /** 最小化时的「临时展开」：面板露出来，但不改变最小化状态。 */
+  const [poppedOut, setPoppedOut] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const Content = RIBBON_TAB_CONTENT[activeTab];
 
-  return (
-    <div className="shrink-0">
-      <div className="flex h-8 items-center bg-secondary">
-        <QatButton icon="back" label={t("qat.back")} onClick={onBack} />
-        <button
-          type="button"
-          className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background"
-        >
-          <Icon name="menu" size={16} />
-          {t("qat.file")}
-        </button>
-        <span className="mx-1 h-4 w-px bg-border" />
-        <QatButton icon="undo" label={t("qat.undo")} disabled={!canUndo} onClick={onUndo} />
-        <QatButton icon="redo" label={t("qat.redo")} disabled={!canRedo} onClick={onRedo} />
-        <span className="mx-1 h-4 w-px bg-border" />
-        <QatButton icon="save" label={t("qat.save")} />
-        <QatButton icon="caretDown" label={t("qat.moreSaveOptions")} />
+  // 当前选项卡是从外面切过来的（如「背景视图」把功能区带到「设计」）：最小化时临时展开那一页。
+  // 自己点选项卡引起的变化不算——那一下已经按需展开了。
+  const [seenTab, setSeenTab] = useState(activeTab);
+  const [selfTab, setSelfTab] = useState<RibbonTabId | null>(null);
+  if (seenTab !== activeTab) {
+    setSeenTab(activeTab);
+    const external = selfTab !== activeTab;
+    setSelfTab(null);
+    if (external && collapsed) setPoppedOut(true);
+  }
 
-        <div role="tablist" aria-label={t("qat.file")} className="ml-4 flex h-full items-stretch">
+  // 临时展开时：Esc 与点面板外收回。Esc 不再往上传——那会连编辑器的选中一起清掉。
+  useEffect(() => {
+    if (!poppedOut) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setPoppedOut(false);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setPoppedOut(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [poppedOut]);
+
+  const toggleCollapsed = () => {
+    setCollapsed((value) => {
+      writeCollapsed(!value);
+      return !value;
+    });
+    setPoppedOut(false);
+  };
+  const clickTab = (id: RibbonTab) => {
+    if (!isEnabledTab(id)) return;
+    setSelfTab(id);
+    if (!collapsed) {
+      onTabChange(id);
+      return;
+    }
+    onTabChange(id);
+    // 已经临时展开的又是这一页：再点一下收回去
+    setPoppedOut((open) => !(open && id === activeTab));
+  };
+  /** 搜索执行后切到命令所在的选项卡：动作已经执行，面板不跟着展开。 */
+  const navigateFromSearch = (tab: RibbonTabId) => {
+    setSelfTab(tab);
+    setPoppedOut(false);
+    onTabChange(tab);
+  };
+  /** 临时展开时执行了任一动作就收回（选项卡与最小化按钮不算动作）。 */
+  const onActionClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!poppedOut) return;
+    const control = (event.target as Element).closest<HTMLElement>(ACTIONABLE);
+    // 选项卡自己处理展开 / 收回；最小化按钮改变的是最小化状态
+    if (control?.closest("[role='tablist'], [data-ribbon-collapse]")) return;
+    if (!control || control.hasAttribute("aria-haspopup")) return;
+    setPoppedOut(false);
+  };
+  /** 临时展开时，顶部栏上的动作（撤销 / 重做）执行完同样收回。 */
+  const afterAction = (action: (() => void) | undefined) => () => {
+    setPoppedOut(false);
+    action?.();
+  };
+
+  return (
+    <div ref={rootRef} className="shrink-0" onClick={onActionClick}>
+      <div className="flex h-8 items-center bg-secondary">
+        <QatButton icon="back" label={t("qat.back")} onClick={afterAction(onBack)} />
+        <RibbonMenu label={t("qat.file")} trigger={FileTrigger}>
+          <FileMenu onOpenSettings={onOpenSettings} onBack={onBack} />
+        </RibbonMenu>
+        <span className="mx-1 h-4 w-px bg-border" />
+        <QatButton
+          icon="undo"
+          label={t("qat.undo")}
+          disabled={!canUndo}
+          onClick={afterAction(onUndo)}
+        />
+        <QatButton
+          icon="redo"
+          label={t("qat.redo")}
+          disabled={!canRedo}
+          onClick={afterAction(onRedo)}
+        />
+        <span className="mx-1 h-4 w-px bg-border" />
+        {/* 保存属路线图：禁用并带统一提示，不留看着能点的空壳 */}
+        <PlannedControl>
+          <QatButton icon="save" label={t("qat.save")} disabled />
+        </PlannedControl>
+        <PlannedControl>
+          <QatButton icon="caretDown" label={t("qat.moreSaveOptions")} disabled />
+        </PlannedControl>
+
+        <div role="tablist" aria-label={t("qat.tabs")} className="ml-4 flex h-full items-stretch">
           {RIBBON_TAB_IDS.map((id) => {
             const label = t(`tabs.${id}`);
             const selected = id === activeTab;
+            const disabledTab = DISABLED_TAB_IDS.includes(id);
             return (
-              <button
+              <span
                 key={id}
-                type="button"
-                role={ENTRY_TAB_IDS.includes(id) ? "button" : "tab"}
-                aria-selected={ENTRY_TAB_IDS.includes(id) ? undefined : selected}
-                aria-haspopup={ENTRY_TAB_IDS.includes(id) ? "menu" : undefined}
-                onClick={() => onTabChange(id)}
-                className={cn(
-                  "relative flex h-full items-center px-3 text-xs text-foreground hover:text-primary",
-                  selected && "font-medium text-primary",
-                )}
+                // 还没开放的选项卡：禁用按钮上的 title 在 WebKit 里不一定显示，提示挂在外层
+                title={disabledTab ? t("ribbon.comingSoon") : undefined}
+                className="relative flex h-full"
               >
-                {label}
-                {selected && (
-                  <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary" />
-                )}
-              </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-disabled={disabledTab || undefined}
+                  disabled={disabledTab}
+                  onClick={(event) => {
+                    // 切选项卡不算「执行动作」：临时展开的面板正是靠它展开的
+                    event.stopPropagation();
+                    clickTab(id);
+                  }}
+                  className={cn(
+                    "relative flex h-full items-center px-3 text-xs text-foreground hover:text-primary",
+                    selected && "font-medium text-primary",
+                    disabledTab && "text-disabled hover:text-disabled",
+                  )}
+                >
+                  {label}
+                  {id === "ai" && (
+                    // 角标是装饰：不进选项卡的无障碍名称（否则读成「AIHOT」）
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-0 top-0.5 rounded-sm bg-badge px-1 text-xs leading-4 text-white"
+                    >
+                      {t("tabs.aiBadge")}
+                    </span>
+                  )}
+                  {selected && (
+                    <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary" />
+                  )}
+                </button>
+              </span>
             );
           })}
         </div>
 
-        <div className="ml-3 flex h-6 w-search-box items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary">
-          <Icon name="search" size={14} />
-          <input
-            type="search"
-            placeholder={t("qat.searchPlaceholder")}
-            className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
+        <div className="ml-3">
+          <CommandSearch
+            onNavigate={navigateFromSearch}
+            context={{
+              actions,
+              openSettings: () => onOpenSettings?.(),
+              goHome: onBack,
+            }}
           />
         </div>
 
         <div className="ml-auto flex items-center gap-0.5 pr-2">
-          <button
-            type="button"
-            className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background"
-          >
-            <Icon name="export" size={16} />
-            {t("qat.export")}
-          </button>
-          <button
-            type="button"
-            className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background"
-          >
-            <Icon name="share" size={16} />
-            {t("qat.share")}
-          </button>
-          <QatButton icon="send" label={t("qat.send")} />
-          <QatButton icon="settings" label={t("qat.settings")} />
-          <QatButton icon="themeToggle" label={t("qat.appearance")} />
+          <PlannedControl>
+            <QatTextButton icon="export" label={t("qat.export")} disabled />
+          </PlannedControl>
+          <PlannedControl>
+            <QatTextButton icon="share" label={t("qat.share")} disabled />
+          </PlannedControl>
+          <PlannedControl>
+            <QatButton icon="send" label={t("qat.send")} disabled />
+          </PlannedControl>
           <QatButton
-            icon={collapsed ? "chevronsDown" : "chevronsUp"}
-            label={collapsed ? t("qat.expandRibbon") : t("qat.collapseRibbon")}
-            onClick={() => setCollapsed((v) => !v)}
+            icon="settings"
+            label={t("qat.settings")}
+            disabled={!onOpenSettings}
+            onClick={onOpenSettings}
           />
+          {/* 外观（深色主题）属路线图 */}
+          <PlannedControl>
+            <QatButton icon="themeToggle" label={t("qat.appearance")} disabled />
+          </PlannedControl>
+          <button
+            type="button"
+            data-ribbon-collapse
+            title={collapsed ? t("qat.expandRibbon") : t("qat.collapseRibbon")}
+            aria-label={collapsed ? t("qat.expandRibbon") : t("qat.collapseRibbon")}
+            aria-expanded={!collapsed}
+            onClick={toggleCollapsed}
+            className="flex h-6 w-6 items-center justify-center rounded-sm text-foreground hover:bg-background"
+          >
+            <Icon name={collapsed ? "chevronsDown" : "chevronsUp"} size={16} />
+          </button>
         </div>
       </div>
 
-      {!collapsed && (
+      {(!collapsed || poppedOut) && (
         <div
           role="tabpanel"
           className="flex h-ribbon items-stretch overflow-x-auto border-b border-border bg-background"

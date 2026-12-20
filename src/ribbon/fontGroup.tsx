@@ -1,0 +1,815 @@
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useTranslation } from "react-i18next";
+
+import { ColorMenu, type ColorMenuProps } from "@/components/ColorMenu";
+import { ColorPickerDialog } from "@/components/ColorPickerDialog";
+import { Icon, type IconName } from "@/components/icons/Icon";
+import listFormats from "@/lib/listFormats.json";
+import {
+  everyTextStyle,
+  selectionTextStyles,
+  textStylePatch,
+  useEditorActions,
+} from "@/lib/editorActions";
+import { pushRecentFont, recentFonts } from "@/lib/recentFonts";
+import type { ListFormat } from "@/lib/types/bindings/ListFormat";
+import type { TextAlign } from "@/lib/types/bindings/TextAlign";
+import type { TextStyle } from "@/lib/types/bindings/TextStyle";
+import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
+import type { VAlign } from "@/lib/types/bindings/VAlign";
+import { cn } from "@/lib/utils";
+
+import { RibbonMenu, type RibbonMenuTriggerProps, useCloseRibbonMenu } from "./RibbonMenu";
+
+/** 行距倍数档位（竖排列表的顺序）。 */
+const LINE_HEIGHTS = [1, 1.15, 1.5, 2, 2.5, 3];
+
+/** 小工具按钮的底子：与小按钮同一套规格（高 24）。 */
+const TOOL_BUTTON = "flex h-6 items-center justify-center text-foreground hover:bg-secondary";
+/** 选中态与禁用态的文字色（触发器的这两个入参都可以不给）。 */
+const buttonState = (disabled: boolean | undefined, active: boolean | undefined) =>
+  cn(disabled && "text-disabled", active && "bg-accent text-primary hover:bg-accent");
+/** 带下拉箭头的纯图标按钮的宽度（与小按钮的 iconOnly 一致）。 */
+const ICON_BUTTON = cn(TOOL_BUTTON, "w-7 gap-1 rounded-md px-0");
+
+/** 「字体和段落」分组共用的当前值与动作。 */
+export interface TextFormat {
+  /** 第一个选中元素的文字样式：元素自己的样式（设了样式还没输入文字也给），没有文字样式为 undefined。 */
+  style: TextStyle | undefined;
+  /** 没选中、或选中元素没有文字样式时，字体 / 字号显示新文字的默认值。 */
+  fontFamily: string;
+  fontSize: number;
+  /** 全部选中元素都满足才为真（多选的混合态不亮）；切换样式的目标值取它的反面。 */
+  every: (predicate: (style: TextStyle) => boolean) => boolean;
+  /** 全部选中元素一致的对齐方式；不一致（或没选中）为 undefined——对齐宫格里就不标当前格。 */
+  align: TextAlign | undefined;
+  vAlign: VAlign | undefined;
+  /** 发文字样式补丁。 */
+  text: (patch: Partial<TextStylePatch>) => void;
+}
+
+/** 功能区「字体和段落」分组的当前值：从编辑器动作里取场景算出来。 */
+export function useTextFormat(): TextFormat {
+  const { scene, setTextStyle } = useEditorActions();
+  const styles = selectionTextStyles(scene);
+  const style = styles[0];
+  // 第一个选中元素有这个值，且其余的都跟它一样，才算「当前值」
+  const sameForAll = (key: "align" | "v_align") =>
+    style !== undefined && everyTextStyle(styles, (item) => item[key] === style[key]);
+  return {
+    style,
+    fontFamily: style?.font_family ?? scene?.text_defaults.font_family ?? "",
+    fontSize: style?.font_size ?? scene?.text_defaults.font_size ?? 10,
+    every: (predicate) => everyTextStyle(styles, predicate),
+    align: style && sameForAll("align") ? style.align : undefined,
+    vAlign: style && sameForAll("v_align") ? style.v_align : undefined,
+    text: (patch) => setTextStyle(textStylePatch(patch)),
+  };
+}
+
+/**
+ * 占位按钮：还没做的功能。按钮禁用且不接指针事件，外面一层带着「即将推出」的提示
+ * （禁用的按钮自己不响应悬停，提示挂在外层才弹得出来）。
+ */
+export function PlaceholderButton({
+  label,
+  icon,
+}: {
+  label: string;
+  /** 图标：图标名，或自己画的小图。 */
+  icon: IconName | ReactElement;
+}) {
+  const { t } = useTranslation();
+  return (
+    <span title={`${label} · ${t("ribbon.comingSoon")}`} className="inline-flex rounded-md">
+      <button
+        type="button"
+        aria-label={label}
+        disabled
+        className={cn(ICON_BUTTON, "pointer-events-none text-disabled")}
+      >
+        {typeof icon === "string" ? <Icon name={icon} size={16} className="opacity-50" /> : icon}
+      </button>
+    </span>
+  );
+}
+
+/** 「文本在路径上」的小图：一个字母立在一条起伏的路径上。颜色跟随按钮的文字色。 */
+export function TextOnPathGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" width={16} height={16} aria-hidden="true" className="shrink-0">
+      <path
+        d="M6 3.5h4M8 3.5V9M6.5 9h3"
+        fill="none"
+        className="stroke-current"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+      />
+      <path
+        d="M1.5 13c2-2.6 4-2.6 6.5 0s4.5 2.6 6.5 0"
+        fill="none"
+        className="stroke-current"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+/** 下拉里的占位项：禁用 + 「即将推出」提示。 */
+function ComingSoonItem({ label }: { label: string }) {
+  const { t } = useTranslation();
+  return (
+    <div
+      title={`${label} · ${t("ribbon.comingSoon")}`}
+      className="mx-1 mt-1 border-t border-border pt-1"
+    >
+      <button
+        type="button"
+        role="menuitem"
+        disabled
+        aria-label={label}
+        className="pointer-events-none flex h-6 w-full cursor-not-allowed items-center rounded-sm px-2 text-xs text-disabled"
+      >
+        {label}
+      </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 文本对齐：3×3 宫格
+// ---------------------------------------------------------------------------
+
+/** 九个对齐方式：水平、垂直、词条名。顺序即宫格的行优先顺序（左上 → 底部右）。 */
+const ALIGN_GRID: ReadonlyArray<readonly [TextAlign, VAlign, string]> = [
+  ["left", "top", "alignTopLeft"],
+  ["center", "top", "alignTopCenter"],
+  ["right", "top", "alignTopRight"],
+  ["left", "middle", "alignMiddleLeft"],
+  ["center", "middle", "alignMiddleCenter"],
+  ["right", "middle", "alignMiddleRight"],
+  ["left", "bottom", "alignBottomLeft"],
+  ["center", "bottom", "alignBottomCenter"],
+  ["right", "bottom", "alignBottomRight"],
+];
+
+/**
+ * 对齐方式的小图：方框里三行文字的样子，整组的左右位置表示水平对齐、上下位置表示垂直对齐。
+ * 颜色跟随按钮的文字色（`currentColor`）。
+ */
+function AlignGlyph({
+  align = "center",
+  vAlign = "middle",
+  size = 16,
+}: {
+  align?: TextAlign;
+  vAlign?: VAlign;
+  size?: number;
+}) {
+  // 三行的长度：首尾长、中间短，像一段文字；行距 3.5
+  const lengths = [10, 7, 10];
+  const shift = vAlign === "top" ? -1.5 : vAlign === "bottom" ? 1.5 : 0;
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true" className="shrink-0">
+      <rect
+        x={0.5}
+        y={0.5}
+        width={15}
+        height={15}
+        rx={2}
+        fill="none"
+        className="stroke-current"
+        strokeWidth={1}
+        opacity={0.4}
+      />
+      {lengths.map((length, row) => {
+        const x = align === "left" ? 3 : align === "right" ? 13 - length : 8 - length / 2;
+        const y = 4.25 + row * 3.5 + shift;
+        return (
+          <path
+            key={row}
+            d={`M${x} ${y}H${x + length}`}
+            className="stroke-current"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+/** 文本对齐按钮：图标随当前对齐方式变。 */
+function AlignTrigger({
+  label,
+  disabled,
+  open,
+  toggle,
+  align,
+  vAlign,
+}: RibbonMenuTriggerProps & { align?: TextAlign; vAlign?: VAlign }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      disabled={disabled}
+      onClick={toggle}
+      className={cn(ICON_BUTTON, buttonState(disabled, open))}
+    >
+      <AlignGlyph align={align} vAlign={vAlign} size={14} />
+      <Icon name="caretDown" size={10} className="text-tertiary" />
+    </button>
+  );
+}
+
+/** 宫格内容：在浮层里，选完收起。 */
+function AlignGrid({
+  align,
+  vAlign,
+  onPick,
+}: {
+  align: TextAlign | undefined;
+  vAlign: VAlign | undefined;
+  onPick: (align: TextAlign, vAlign: VAlign) => void;
+}) {
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  return (
+    <div role="group" aria-label={t("ribbon.textAlign")} className="grid grid-cols-3 gap-0.5 p-1">
+      {ALIGN_GRID.map(([column, row, id]) => {
+        const name = t(`ribbon.font.${id}`);
+        const active = column === align && row === vAlign;
+        return (
+          <button
+            key={id}
+            type="button"
+            role="menuitem"
+            title={name}
+            aria-label={name}
+            aria-pressed={active}
+            onClick={() => {
+              close();
+              onPick(column, row);
+            }}
+            className={cn(
+              "flex h-6 w-6 items-center justify-center rounded-sm text-foreground hover:bg-accent hover:text-primary",
+              active && "bg-accent text-primary",
+            )}
+          >
+            <AlignGlyph align={column} vAlign={row} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 「文本对齐」下拉：3×3 宫格（左上 → 底部右），当前格高亮。 */
+export function TextAlignMenu({
+  align,
+  vAlign,
+  disabled,
+  onPick,
+}: {
+  align: TextAlign | undefined;
+  vAlign: VAlign | undefined;
+  disabled: boolean;
+  onPick: (align: TextAlign, vAlign: VAlign) => void;
+}) {
+  const { t } = useTranslation();
+  const label = t("ribbon.textAlign");
+  return (
+    <RibbonMenu
+      label={label}
+      disabled={disabled}
+      trigger={AlignTrigger}
+      triggerProps={{ align, vAlign }}
+    >
+      <AlignGrid align={align} vAlign={vAlign} onPick={onPick} />
+    </RibbonMenu>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 字体：带搜索的分段列表
+// ---------------------------------------------------------------------------
+
+/** 字体下拉框的触发器：放大镜 + 当前字体名 + 小箭头。 */
+function FontComboTrigger({
+  label,
+  disabled,
+  open,
+  toggle,
+  value,
+}: RibbonMenuTriggerProps & { value: string }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      disabled={disabled}
+      onClick={toggle}
+      className={cn(
+        "flex h-6 w-combo-wide items-center gap-1 rounded-sm border border-border bg-background px-2 text-xs text-foreground hover:border-muted-foreground/40",
+        disabled && "text-disabled",
+        open && "border-primary",
+      )}
+    >
+      <Icon name="search" size={12} className="shrink-0 text-tertiary" />
+      <span className="min-w-0 flex-1 truncate text-left">{value}</span>
+      <Icon name="caretDown" size={10} className="shrink-0 text-tertiary" />
+    </button>
+  );
+}
+
+/** 列表里的一段：小标题 + 字体项（每一项用它自己的字体显示，当前字体高亮）。 */
+function FontSection({
+  title,
+  names,
+  value,
+  onPick,
+}: {
+  title: string;
+  names: string[];
+  value: string;
+  onPick: (fontFamily: string) => void;
+}) {
+  return (
+    <div role="group" aria-label={title}>
+      <div className="px-2 pb-0.5 pt-1.5 text-tertiary">{title}</div>
+      {names.map((name) => (
+        <button
+          key={name}
+          type="button"
+          role="option"
+          aria-selected={name === value}
+          title={name}
+          style={{ fontFamily: `"${name}"` }}
+          onClick={() => onPick(name)}
+          className={cn(
+            "block w-full truncate rounded-sm px-2 py-0.5 text-left text-foreground hover:bg-accent hover:text-primary",
+            name === value && "bg-accent text-primary",
+          )}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 字体列表：顶部搜索框（打开即聚焦），分「最近使用字体」「所有字体」两段；搜不到有提示。 */
+function FontSearchList({
+  fonts,
+  value,
+  onPick,
+}: {
+  fonts: string[];
+  value: string;
+  onPick: (fontFamily: string) => void;
+}) {
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  // 打开即聚焦搜索框：直接打字就能找字体
+  useEffect(() => {
+    searchRef.current?.focus();
+  }, []);
+
+  // 当前字体不在系统字体列表里（系统没装）也列在最前
+  const installed = value && !fonts.includes(value) ? [value, ...fonts] : fonts;
+  const needle = query.trim().toLowerCase();
+  const matches = (name: string) => needle === "" || name.toLowerCase().includes(needle);
+  // 最近使用里只留系统上还找得到的
+  const recent = recentFonts().filter((name) => installed.includes(name) && matches(name));
+  const all = installed.filter(matches);
+  const pick = (name: string) => {
+    pushRecentFont(name);
+    close();
+    onPick(name);
+  };
+  return (
+    <div className="flex w-64 flex-col">
+      <label className="mx-1 mt-1 flex h-6 items-center gap-1 rounded-sm border border-border bg-background px-1.5 focus-within:border-primary">
+        <Icon name="search" size={12} className="shrink-0 text-tertiary" />
+        <input
+          ref={searchRef}
+          type="text"
+          value={query}
+          aria-label={t("ribbon.font.search")}
+          placeholder={t("ribbon.font.search")}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            // 回车选中第一项（搜索时就是第一个匹配项）
+            if (event.key === "Enter") {
+              const first = recent[0] ?? all[0];
+              if (first) pick(first);
+            }
+          }}
+          className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
+        />
+      </label>
+      <div
+        role="listbox"
+        aria-label={t("ribbon.fontName")}
+        className="max-h-64 overflow-y-auto py-0.5"
+      >
+        {recent.length > 0 && (
+          <FontSection title={t("ribbon.font.recent")} names={recent} value={value} onPick={pick} />
+        )}
+        {all.length > 0 ? (
+          <FontSection title={t("ribbon.font.all")} names={all} value={value} onPick={pick} />
+        ) : (
+          <div className="px-2 py-3 text-center text-xs text-tertiary">
+            {t("ribbon.font.noMatch", { query: query.trim() })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 字体下拉：带放大镜的组合框 + 搜索 + 两段列表。 */
+export function FontFamilyCombo({
+  value,
+  fonts,
+  disabled,
+  onOpen,
+  onPick,
+}: {
+  value: string;
+  fonts: string[];
+  disabled: boolean;
+  /** 浮层每次打开时调用（按需取系统字体）。 */
+  onOpen: () => void;
+  onPick: (fontFamily: string) => void;
+}) {
+  const { t } = useTranslation();
+  const label = t("ribbon.fontName");
+  return (
+    <RibbonMenu
+      label={label}
+      disabled={disabled}
+      onOpen={onOpen}
+      trigger={FontComboTrigger}
+      triggerProps={{ value }}
+    >
+      <FontSearchList fonts={fonts} value={value} onPick={onPick} />
+    </RibbonMenu>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 行间距
+// ---------------------------------------------------------------------------
+
+/** 行距档位列表：在浮层里，选完收起。 */
+function LineSpacingOptions({
+  value,
+  onPick,
+}: {
+  value: number | undefined;
+  onPick: (lineHeight: number) => void;
+}) {
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  return (
+    <>
+      <div role="group" aria-label={t("ribbon.lineSpacing")} className="py-0.5">
+        {LINE_HEIGHTS.map((height) => (
+          <button
+            key={height}
+            type="button"
+            aria-pressed={height === value}
+            onClick={() => {
+              close();
+              onPick(height);
+            }}
+            className={cn(
+              "block w-full rounded-sm px-2 py-0.5 text-left text-foreground hover:bg-accent hover:text-primary",
+              height === value && "bg-accent text-primary",
+            )}
+          >
+            {height}
+          </button>
+        ))}
+      </div>
+      <ComingSoonItem label={t("ribbon.menu.lineSpacingOptions")} />
+    </>
+  );
+}
+
+/** 「行间距」下拉：竖排档位（每项是一个开关按钮，当前值按下），「行间距选项…」是占位。 */
+export function LineSpacingMenu({
+  value,
+  disabled,
+  onPick,
+}: {
+  value: number | undefined;
+  disabled: boolean;
+  onPick: (lineHeight: number) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <RibbonMenu icon="lineSpacing" label={t("ribbon.lineSpacing")} iconOnly disabled={disabled}>
+      <LineSpacingOptions value={value} onPick={onPick} />
+    </RibbonMenu>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 项目符号或编号
+// ---------------------------------------------------------------------------
+
+/** 列表标记的格式目录（取自 `lib/listFormats.json`，引擎的测试保证它与标记生成一一对应）。 */
+const FORMATS = listFormats.formats as ReadonlyArray<{
+  id: ListFormat;
+  kind: "bullet" | "decimal";
+  sample: readonly string[];
+}>;
+
+/** 元素实际画出来的标记格式：不成列表为 `null`；格式没设或与种类对不上按种类的默认格式。 */
+function effectiveListFormat(style: TextStyle | undefined): ListFormat | null {
+  if (!style || style.list === "none") return null;
+  const format = style.list_format;
+  if (format && FORMATS.some((entry) => entry.id === format && entry.kind === style.list)) {
+    return format;
+  }
+  return style.list === "bullet" ? "dot" : "decimal";
+}
+
+/**
+ * 下拉项的预览文字：前三项的标记 + 一段示例文字，每一项用当前字体渲染。
+ * 标记之间空一格；中文序号自带顿号，顿号后面不再空。
+ */
+function listPreviewText(samples: readonly string[], tail: string): string {
+  return `${samples.join(" ").replaceAll("、 ", "、")} ${tail}`;
+}
+
+/** 分体按钮的箭头：窄窄一条，只画下拉箭头。 */
+function SplitArrowTrigger({ label, disabled, open, toggle }: RibbonMenuTriggerProps) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      disabled={disabled}
+      onClick={toggle}
+      className={cn(
+        "flex h-6 w-4 items-center justify-center rounded-r-md",
+        buttonState(disabled, open),
+      )}
+    >
+      <Icon name="caretDown" size={10} className="text-tertiary" />
+    </button>
+  );
+}
+
+/** 列表样式下拉的内容：无 / 项目符号三种 / 编号六种，每一项用当前字体预览前三项的标记。 */
+function ListStyleMenuContent({
+  style,
+  fontFamily,
+  onPick,
+}: {
+  style: TextStyle | undefined;
+  fontFamily: string;
+  onPick: (patch: Partial<TextStylePatch>) => void;
+}) {
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  const current = effectiveListFormat(style);
+  const preview = t("ribbon.font.listPreview");
+  const itemClass = (active: boolean) =>
+    cn(
+      "flex h-6 w-full items-center rounded-sm px-2 text-xs text-foreground hover:bg-accent hover:text-primary",
+      active && "bg-accent text-primary",
+    );
+  const section = (kind: "bullet" | "decimal", title: string) => (
+    <div role="group" aria-label={title}>
+      <div className="px-2 pb-0.5 pt-1.5 text-tertiary">{title}</div>
+      {FORMATS.filter((entry) => entry.kind === kind).map((entry) => {
+        const active = current === entry.id;
+        return (
+          <button
+            key={entry.id}
+            type="button"
+            role="menuitem"
+            aria-pressed={active}
+            style={{ fontFamily: `"${fontFamily}"` }}
+            onClick={() => {
+              close();
+              onPick({ list: entry.kind, list_format: entry.id });
+            }}
+            className={itemClass(active)}
+          >
+            {listPreviewText(entry.sample, preview)}
+          </button>
+        );
+      })}
+    </div>
+  );
+  return (
+    <div className="w-48 py-0.5">
+      <button
+        type="button"
+        role="menuitem"
+        aria-pressed={current === null}
+        onClick={() => {
+          close();
+          onPick({ list: "none" });
+        }}
+        className={itemClass(current === null)}
+      >
+        {t("ribbon.font.listNone")}
+      </button>
+      {section("bullet", t("ribbon.bullets"))}
+      {section("decimal", t("ribbon.numbering"))}
+    </div>
+  );
+}
+
+/**
+ * 「项目符号或编号」分体按钮：主体在「默认项目符号 •」与「不成列表」之间切换，箭头点开样式下拉。
+ * 缩进、起始编号、多级列表不在这一期。
+ */
+export function ListStyleSplitButton({
+  style,
+  disabled,
+  onPick,
+}: {
+  style: TextStyle | undefined;
+  disabled: boolean;
+  onPick: (patch: Partial<TextStylePatch>) => void;
+}) {
+  const { t } = useTranslation();
+  const current = effectiveListFormat(style);
+  const label = t("ribbon.listStyle");
+  return (
+    <span className="flex items-center">
+      <button
+        type="button"
+        title={label}
+        aria-label={label}
+        aria-pressed={current !== null}
+        disabled={disabled}
+        onClick={() => onPick(current ? { list: "none" } : { list: "bullet", list_format: "dot" })}
+        className={cn(
+          TOOL_BUTTON,
+          "rounded-r-none px-1.5",
+          buttonState(disabled, current !== null),
+        )}
+      >
+        <Icon name="bullets" size={16} className={cn(disabled && "opacity-50")} />
+      </button>
+      <RibbonMenu
+        label={t("ribbon.listStyleOptions")}
+        disabled={disabled}
+        trigger={SplitArrowTrigger}
+      >
+        <ListStyleMenuContent style={style} fontFamily={style?.font_family ?? ""} onPick={onPick} />
+      </RibbonMenu>
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 颜色：文本高光颜色、字体颜色
+// ---------------------------------------------------------------------------
+
+type ColorLook = "bar" | "swatch";
+
+/**
+ * 颜色按钮的触发器：图标 + 下拉箭头；`bar` 在按钮底部画当前色条（字体颜色），`swatch` 拿当前色做底色（高光）。
+ * 图标走 `RibbonMenu` 透传下来的 `icon`。
+ */
+function ColorBarTrigger({
+  label,
+  disabled,
+  open,
+  toggle,
+  icon = "fontColor",
+  value,
+  look,
+}: RibbonMenuTriggerProps & { value: string | null; look: ColorLook }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      disabled={disabled}
+      onClick={toggle}
+      style={{ backgroundColor: look === "swatch" ? (value ?? undefined) : undefined }}
+      className={cn("relative", ICON_BUTTON, buttonState(disabled, open))}
+    >
+      <Icon name={icon} size={16} className={cn(disabled && "opacity-50")} />
+      {look === "bar" && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-1.5 bottom-0.5 h-0.5 rounded-full"
+          style={{ backgroundColor: value ?? undefined }}
+        />
+      )}
+      <Icon name="caretDown" size={10} className="text-tertiary" />
+    </button>
+  );
+}
+
+/** 浮层里的取色菜单：选完收起；「更多颜色…」收起菜单，再交给外面打开取色器对话框。 */
+function ColorMenuInMenu({ onMore, ...props }: ColorMenuProps) {
+  const close = useCloseRibbonMenu();
+  return (
+    <ColorMenu
+      {...props}
+      onChange={(color) => {
+        close();
+        props.onChange(color);
+      }}
+      onMore={() => {
+        close();
+        onMore();
+      }}
+    />
+  );
+}
+
+/**
+ * 带下拉的颜色按钮（文本高光颜色、字体颜色）：点开是取色菜单，按钮上显示当前色；
+ * 菜单里的「更多颜色…」打开取色器对话框（对话框渲染在浮层外面）。
+ */
+export function ColorMenuButton({
+  label,
+  icon,
+  look,
+  value,
+  disabled,
+  allowNone = false,
+  noneLabel,
+  themeColors,
+  standardColors,
+  onChange,
+}: {
+  /** 按钮与菜单的名称。 */
+  label: string;
+  icon: IconName;
+  /** 当前色画在哪：`bar` 按钮底部的色条，`swatch` 拿当前色做按钮底色。 */
+  look: ColorLook;
+  /** 当前颜色；`null` 是没设。 */
+  value: string | null;
+  disabled: boolean;
+  /** 显示「无颜色」项（清除颜色）。 */
+  allowNone?: boolean;
+  /** 「无颜色」项的文案。 */
+  noneLabel?: string;
+  /** 「主题颜色」分区；默认文档色板。 */
+  themeColors?: readonly string[];
+  /** 「标准颜色」分区。 */
+  standardColors?: readonly string[];
+  /** 选了一个颜色；选「无颜色」给 `null`。 */
+  onChange: (color: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  return (
+    <>
+      <RibbonMenu
+        label={label}
+        icon={icon}
+        disabled={disabled}
+        trigger={ColorBarTrigger}
+        triggerProps={{ value, look }}
+      >
+        <ColorMenuInMenu
+          value={value}
+          onChange={onChange}
+          allowNone={allowNone}
+          noneLabel={noneLabel}
+          themeColors={themeColors}
+          standardColors={standardColors}
+          onMore={() => setPickerOpen(true)}
+        />
+      </RibbonMenu>
+      {pickerOpen && (
+        <ColorPickerDialog
+          title={t("color.pickerTitle")}
+          value={value}
+          onConfirm={(color) => {
+            setPickerOpen(false);
+            onChange(color);
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
+    </>
+  );
+}

@@ -7,14 +7,14 @@ use ts_rs::TS;
 use super::geom::handles::{Handle, SelectionGeometry};
 use super::geom::{Bounds, Point};
 use super::model::{
-    Arrowhead, ConnectorKind, DashStyle, Endpoint, Fill, ListStyle, Script, Shadow, ShapeKind,
-    TextAlign, TextStyle, VAlign,
+    Arrowhead, ConnectorKind, DashStyle, Endpoint, Fill, ListFormat, ListStyle, Script, Shadow,
+    ShapeKind, TextAlign, TextStyle, VAlign,
 };
 use super::ops::{Alignment, DistributeAxis, Reorder};
 use super::render::RenderItem;
 use super::snap::GuideLine;
 
-/// `doc_new` 入参。`template` 暂只支持 `blank`（空白 A4 横向）。
+/// `doc_new` 入参。`template` 暂只支持 `blank`（空白页，尺寸取「选项」里的默认页面）。
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/NewDocRequest.ts")]
 pub struct NewDocRequest {
@@ -235,6 +235,11 @@ pub struct TextInsertRequest {
     pub width: f64,
     pub height: f64,
     pub zoom: f64,
+    /// 新文本框的文字样式（左栏「文字」面板的预置样式）：插入时就带上，与插入同一步撤销；
+    /// 缺省是默认样式。为 `None` 的字段取默认值。
+    #[serde(default)]
+    #[ts(optional)]
+    pub style: Option<TextStylePatch>,
 }
 
 /// 排列类操作（`arrange`）：对当前选择集的一次性修改，每种各落一步撤销（微调连续合并）。
@@ -378,6 +383,16 @@ pub struct TextStylePatch {
     pub script: Option<Script>,
     /// 文字高光：给颜色 = 设高光，颜色为空 = 取消高光。
     pub highlight: Option<HighlightPatch>,
+    // ---- font & paragraph ----
+    // 下面两个字段是后来加的：请求里可以不带（旧调用方不必改），所以序列化可缺、TS 侧可选。
+    /// 删除线。
+    #[serde(default)]
+    #[ts(optional)]
+    pub strike: Option<bool>,
+    /// 列表标记的格式。只给它、不给 `list` 时列表的种类跟着格式走。
+    #[serde(default)]
+    #[ts(optional)]
+    pub list_format: Option<ListFormat>,
 }
 
 /// 高光的改动（包一层才能区分「不改」与 `highlight: null` 的取消高光）。
@@ -497,6 +512,64 @@ pub struct StencilImportReport {
     pub persisted: bool,
 }
 
+/// 内置模板目录：分类 → 子分类 → 模板。分类、子分类、模板都只给标识，界面按标识翻译名称。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TemplateCatalog.ts")]
+pub struct TemplateCatalog {
+    pub categories: Vec<TemplateCategory>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TemplateCategory.ts")]
+pub struct TemplateCategory {
+    pub id: String,
+    pub subcategories: Vec<TemplateSubcategory>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/TemplateSubcategory.ts"
+)]
+pub struct TemplateSubcategory {
+    pub id: String,
+    pub templates: Vec<TemplateSummary>,
+}
+
+/// 模板摘要：`thumbnail` 是首页缩略图用的 SVG 片段（没有外层 <svg>，坐标以 (0,0) 为左上角，画在 width × height 里），
+/// 界面用 `<svg viewBox="0 0 width height" dangerouslySetInnerHTML>` 渲染。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TemplateSummary.ts")]
+pub struct TemplateSummary {
+    pub id: String,
+    pub width: f64,
+    pub height: f64,
+    pub thumbnail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/TemplateCatalogRequest.ts"
+)]
+pub struct TemplateCatalogRequest {
+    pub zoom: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/NewFromTemplateRequest.ts"
+)]
+pub struct NewFromTemplateRequest {
+    pub template: String,
+    pub zoom: f64,
+    /// 文档标题：首页按当前界面语言把模板名翻译好传进来。`None` 或空串时用引擎里的模板名。
+    #[serde(default)]
+    #[ts(optional)]
+    pub title: Option<String>,
+}
+
 /// `page` 入参。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/PageRequest.ts")]
@@ -531,4 +604,560 @@ pub struct ConnectedInsertRequest {
     pub port: u32,
     pub shape: ShapeKind,
     pub zoom: f64,
+}
+
+// ---- my library ----
+
+/// `symbol_save` 入参：把画布上选中的一个图形存成「我的库」里的符号。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/SymbolSaveRequest.ts"
+)]
+pub struct SymbolSaveRequest {
+    /// 选中的元素。只认恰好一个图形：多选、连接线、文本框、组合里的图形都拒收。
+    pub ids: Vec<String>,
+    /// 符号名称：用户填的，原样用（首尾空白去掉）。与「我的库」里已有的符号同名时替换它。
+    pub name: String,
+}
+
+/// 存符号的结果。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/SymbolSaveReport.ts")]
+pub struct SymbolSaveReport {
+    /// 符号标识（`my_library/<符号>`）：符号目录与插入请求里都用它。
+    pub id: String,
+    /// 显示名称。
+    pub name: String,
+    /// 替换了「我的库」里的同名符号。
+    pub replaced: bool,
+    /// 有没有落盘：没配符号包目录时只在本次运行里有效，重启就没了。
+    pub persisted: bool,
+}
+
+/// `symbol_remove` 入参：从「我的库」里删掉一个符号。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/SymbolRemoveRequest.ts"
+)]
+pub struct SymbolRemoveRequest {
+    /// 符号标识 `my_library/<符号>`。不在「我的库」里报 `not_found`。
+    pub symbol: String,
+}
+
+// ---- 查找和替换 / 形状统计 ----
+
+/// `text_find` 入参：在全部页面、全部带文字的元素里查找。空的查找内容返回空结果。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TextFindRequest.ts")]
+pub struct TextFindRequest {
+    pub query: String,
+    #[serde(default)]
+    pub case_sensitive: bool,
+    /// 全字匹配：匹配的前后不能是单词字符（字母 / 数字 / 下划线）。
+    #[serde(default)]
+    pub whole_word: bool,
+}
+
+/// 一处查找命中：第 `page_index` 页上 `element_id` 的文字里，从第 `start` 个字符起、长 `len` 个字符。
+/// 偏移按 Unicode 字符数（不是字节）；把它原样回传给 `text_replace` 就能定位到这一处。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TextHit.ts")]
+pub struct TextHit {
+    pub page_index: u32,
+    pub element_id: String,
+    pub start: u32,
+    pub len: u32,
+}
+
+/// `text_replace` 的替换范围。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ReplaceScope.ts")]
+pub enum ReplaceScope {
+    /// 只替换 `element_id` + `start` 指定的那一处（当前命中）。
+    Current,
+    /// 当前活动页里的全部匹配。
+    Page,
+    /// 全部页面的全部匹配。
+    All,
+}
+
+/// `text_replace` 入参：一次替换是一步撤销。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/TextReplaceRequest.ts"
+)]
+pub struct TextReplaceRequest {
+    pub query: String,
+    pub replacement: String,
+    #[serde(default)]
+    pub case_sensitive: bool,
+    #[serde(default)]
+    pub whole_word: bool,
+    pub scope: ReplaceScope,
+    /// `scope` 为 `current` 时必填：命中所在的元素。
+    #[serde(default)]
+    #[ts(optional)]
+    pub element_id: Option<String>,
+    /// `scope` 为 `current` 时必填：命中在文字里的起始字符（`TextHit.start`）。
+    #[serde(default)]
+    #[ts(optional)]
+    pub start: Option<u32>,
+    pub zoom: f64,
+}
+
+/// 某一页的元素计数（高级选项卡的「形状统计」）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/PageStats.ts")]
+pub struct PageStats {
+    pub index: u32,
+    pub name: String,
+    /// 图形的个数（含符号包里的符号）。
+    pub shapes: u32,
+    pub connectors: u32,
+    /// 文本框的个数；图形 / 连接线自带的文字不单算。
+    pub texts: u32,
+}
+
+// ---- app settings ----
+//
+// 应用级设置（「选项」对话框）：不是文档状态，落在数据库的 `app_settings` 表
+// （读写见 `database/dao/settings.rs`）。这里只回答两件事——有哪些设置项、默认值是什么；
+// 各处取默认值时经 `EngineState::settings` 读当前生效的那一份。
+// 默认值直接取自模型里写死的初始值（`TextStyle::default()` 等）：没改过设置时，行为与从前一致。
+
+use super::model::{LineStyle, PageSize};
+
+/// 常用页面尺寸（pt，一律写成纵向的宽 × 高，横向就是两者对调）。与前端 `src/lib/pageSizes.ts`
+/// 的预设是同一张表（有测试钉着两边一致）；名称是纸型代号，不翻译。
+/// 设置的出厂默认值另有一份给前端「恢复默认」用（`src/lib/defaultSettings.json`），同样有测试钉着。
+pub const PAGE_PRESETS: &[(&str, f64, f64)] = &[
+    ("A0", 2384.0, 3370.0),
+    ("A1", 1684.0, 2384.0),
+    ("A2", 1191.0, 1684.0),
+    ("A3", 842.0, 1191.0),
+    ("A4", 595.0, 842.0),
+    ("A5", 420.0, 595.0),
+    ("A6", 297.0, 420.0),
+    ("B0", 2920.0, 4127.0),
+    ("B1", 2064.0, 2920.0),
+    ("B2", 1459.0, 2064.0),
+    ("B3", 1032.0, 1459.0),
+    ("B4", 729.0, 1032.0),
+    ("B5", 516.0, 729.0),
+    ("B6", 363.0, 516.0),
+    ("Letter", 612.0, 792.0),
+    ("Legal", 612.0, 1008.0),
+    ("Tabloid", 792.0, 1224.0),
+];
+
+/// 撤销层数的可设范围：至少留一步，最多一千步（再多是内存里白占着整页快照）。
+pub const MIN_HISTORY_LIMIT: u32 = 1;
+pub const MAX_HISTORY_LIMIT: u32 = 1000;
+
+/// 默认文字：新建的文本框、给还没有文字的图形第一次设字体时的底样式，也是场景下发的
+/// `text_defaults`。对齐、行距这些不在这里设的项取模型的默认值。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/DefaultTextSettings.ts"
+)]
+pub struct DefaultTextSettings {
+    pub font_family: String,
+    pub font_size: f64,
+    pub color: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+}
+
+impl Default for DefaultTextSettings {
+    fn default() -> Self {
+        let style = TextStyle::default();
+        Self {
+            font_family: style.font_family,
+            font_size: style.font_size,
+            color: style.color,
+            bold: style.bold,
+            italic: style.italic,
+            underline: style.underline,
+        }
+    }
+}
+
+impl DefaultTextSettings {
+    /// 夹到合法范围：字号至少 1；字体名去掉首尾空白，空了回到默认字体；不是 `#rrggbb` 的颜色回到默认值。
+    fn normalized(mut self) -> Self {
+        let defaults = Self::default();
+        if !self.font_size.is_finite() || self.font_size < 1.0 {
+            self.font_size = defaults.font_size;
+        }
+        self.font_family = self.font_family.trim().to_string();
+        if self.font_family.is_empty() {
+            self.font_family = defaults.font_family;
+        }
+        if !is_hex_color(&self.color) {
+            self.color = defaults.color;
+        }
+        self
+    }
+
+    /// 对应的完整文字样式。
+    pub fn text_style(&self) -> TextStyle {
+        TextStyle {
+            font_family: self.font_family.clone(),
+            font_size: self.font_size,
+            color: self.color.clone(),
+            bold: self.bold,
+            italic: self.italic,
+            underline: self.underline,
+            ..TextStyle::default()
+        }
+    }
+}
+
+/// 默认形状：新建图形的填充色与线条色。线宽、虚线仍是模型的初始值。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/DefaultShapeSettings.ts"
+)]
+pub struct DefaultShapeSettings {
+    pub fill_color: String,
+    pub stroke_color: String,
+}
+
+impl Default for DefaultShapeSettings {
+    fn default() -> Self {
+        let style = super::model::ShapeStyle::default();
+        Self {
+            fill_color: style.fill.color.unwrap_or_default(),
+            stroke_color: style.stroke.color,
+        }
+    }
+}
+
+/// 默认连接线：新拉的连接线（连接线工具的手势、`connector_insert`）的线型、终点箭头、线宽与虚线。
+/// 线条颜色仍是模型的初始值。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/DefaultConnectorSettings.ts"
+)]
+pub struct DefaultConnectorSettings {
+    pub kind: ConnectorKind,
+    pub end_arrow: Arrowhead,
+    pub width: f64,
+    pub dash: DashStyle,
+}
+
+impl Default for DefaultConnectorSettings {
+    fn default() -> Self {
+        let style = LineStyle::default();
+        Self {
+            kind: ConnectorKind::Orthogonal,
+            end_arrow: style.end_arrow,
+            width: style.width,
+            dash: style.dash,
+        }
+    }
+}
+
+impl DefaultConnectorSettings {
+    /// 对应的连接线线型：起点没有箭头，颜色取模型的初始值，其余取这里的设置。
+    pub fn line_style(&self) -> LineStyle {
+        LineStyle {
+            width: self.width.max(0.0),
+            dash: self.dash,
+            begin_arrow: Arrowhead::None,
+            end_arrow: self.end_arrow,
+            ..LineStyle::default()
+        }
+    }
+}
+
+/// 页面方向。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/PageOrientation.ts")]
+pub enum PageOrientation {
+    /// 横向：长边在上边。
+    #[default]
+    Landscape,
+    /// 纵向：长边在两侧。
+    Portrait,
+}
+
+/// 默认页面：新文档与「加页」的新页面尺寸。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/DefaultPageSettings.ts"
+)]
+pub struct DefaultPageSettings {
+    /// 纸型代号（`PAGE_PRESETS` 里的名称）。
+    pub size: String,
+    pub orientation: PageOrientation,
+}
+
+impl Default for DefaultPageSettings {
+    fn default() -> Self {
+        Self {
+            size: "A4".to_string(),
+            orientation: PageOrientation::Landscape,
+        }
+    }
+}
+
+impl DefaultPageSettings {
+    /// 对应的页面尺寸；纸型对不上任何预设时退回模型的默认页面（A4 横向）。
+    pub fn page_size(&self) -> PageSize {
+        let Some((_, short, long)) = PAGE_PRESETS.iter().find(|(id, _, _)| *id == self.size) else {
+            return PageSize::A4_LANDSCAPE;
+        };
+        match self.orientation {
+            PageOrientation::Landscape => PageSize {
+                width: *long,
+                height: *short,
+            },
+            PageOrientation::Portrait => PageSize {
+                width: *short,
+                height: *long,
+            },
+        }
+    }
+}
+
+/// 应用级设置（「选项」对话框）的整体。落库时按字段摊成 `app_settings` 表里的键值行，
+/// 读的时候缺的键取默认值——给这个结构加字段，设置项就自动多出来，不用再改读写。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/AppSettings.ts")]
+pub struct AppSettings {
+    /// 默认文字。
+    pub text: DefaultTextSettings,
+    /// 默认形状。
+    pub shape: DefaultShapeSettings,
+    /// 默认连接线。
+    pub connector: DefaultConnectorSettings,
+    /// 默认页面。
+    pub page: DefaultPageSettings,
+    /// 撤销层数：撤销栈最多留多少步，超出的旧步骤丢掉（1–1000，见 `MIN_HISTORY_LIMIT` / `MAX_HISTORY_LIMIT`）。
+    pub history_limit: u32,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            text: DefaultTextSettings::default(),
+            shape: DefaultShapeSettings::default(),
+            connector: DefaultConnectorSettings::default(),
+            page: DefaultPageSettings::default(),
+            history_limit: super::history::DEFAULT_HISTORY_LIMIT as u32,
+        }
+    }
+}
+
+impl AppSettings {
+    /// 夹到合法范围：界面与手改过的库都可能送来越界的值，进引擎之前先收一遍。
+    /// 颜色不是 `#rrggbb`、线宽是负数、纸型对不上、撤销层数越界，都回到默认值。
+    pub fn normalized(mut self) -> Self {
+        let defaults = Self::default();
+        self.text = self.text.normalized();
+        if !is_hex_color(&self.shape.fill_color) {
+            self.shape.fill_color = defaults.shape.fill_color;
+        }
+        if !is_hex_color(&self.shape.stroke_color) {
+            self.shape.stroke_color = defaults.shape.stroke_color;
+        }
+        if !self.connector.width.is_finite() || self.connector.width < 0.0 {
+            self.connector.width = defaults.connector.width;
+        }
+        if !PAGE_PRESETS.iter().any(|(id, _, _)| *id == self.page.size) {
+            self.page.size = defaults.page.size;
+        }
+        self.history_limit = self
+            .history_limit
+            .clamp(MIN_HISTORY_LIMIT, MAX_HISTORY_LIMIT);
+        self
+    }
+}
+
+/// 是不是 `#rrggbb` 形式的颜色（六位十六进制）。
+fn is_hex_color(color: &str) -> bool {
+    match color.strip_prefix('#') {
+        Some(digits) => digits.len() == 6 && digits.chars().all(|c| c.is_ascii_hexdigit()),
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod app_settings_tests {
+    use super::*;
+    use crate::engine::{
+        history::DEFAULT_HISTORY_LIMIT,
+        model::{PageSize, ShapeStyle},
+    };
+
+    #[test]
+    fn defaults_match_the_hard_coded_initial_values() {
+        // 设置的默认值取自模型里写死的初始值：没改过设置时，新建出来的东西与从前一模一样
+        let settings = AppSettings::default();
+        assert_eq!(settings.text.text_style(), TextStyle::default());
+        assert_eq!(settings.connector.line_style(), LineStyle::default());
+        assert_eq!(settings.connector.kind, ConnectorKind::Orthogonal);
+        assert_eq!(settings.page.page_size(), PageSize::A4_LANDSCAPE);
+        assert_eq!(
+            settings.shape,
+            DefaultShapeSettings {
+                fill_color: ShapeStyle::default().fill.color.unwrap_or_default(),
+                stroke_color: ShapeStyle::default().stroke.color,
+            }
+        );
+        assert_eq!(settings.history_limit as usize, DEFAULT_HISTORY_LIMIT);
+    }
+
+    #[test]
+    fn page_size_follows_preset_and_orientation() {
+        let size = |name: &str, orientation: PageOrientation| {
+            DefaultPageSettings {
+                size: name.to_string(),
+                orientation,
+            }
+            .page_size()
+        };
+        let a4_landscape = PageSize {
+            width: 842.0,
+            height: 595.0,
+        };
+        // A4 横向 842×595，纵向就是两者对调
+        assert_eq!(size("A4", PageOrientation::Landscape), a4_landscape);
+        assert_eq!(
+            size("A4", PageOrientation::Portrait),
+            PageSize {
+                width: 595.0,
+                height: 842.0
+            }
+        );
+        assert_eq!(
+            size("Letter", PageOrientation::Portrait),
+            PageSize {
+                width: 612.0,
+                height: 792.0
+            }
+        );
+        // 纸型对不上：退回模型的默认页面 A4 横向，不报错
+        assert_eq!(size("nope", PageOrientation::Landscape), a4_landscape);
+        assert_eq!(size("nope", PageOrientation::Portrait), a4_landscape);
+    }
+
+    #[test]
+    fn out_of_range_values_fall_back_to_defaults() {
+        let settings = AppSettings {
+            text: DefaultTextSettings {
+                font_family: "  ".to_string(),
+                font_size: 0.0,
+                color: "red".to_string(),
+                bold: true,
+                italic: false,
+                underline: false,
+            },
+            shape: DefaultShapeSettings {
+                fill_color: "#12".to_string(),
+                stroke_color: "#191919".to_string(),
+            },
+            connector: DefaultConnectorSettings {
+                width: -2.0,
+                ..DefaultConnectorSettings::default()
+            },
+            page: DefaultPageSettings {
+                size: "F4".to_string(),
+                orientation: PageOrientation::Portrait,
+            },
+            history_limit: 99_999,
+        };
+        let defaults = AppSettings::default();
+        let normalized = settings.normalized();
+        assert_eq!(normalized.text.font_family, defaults.text.font_family);
+        assert_eq!(normalized.text.font_size, defaults.text.font_size);
+        assert_eq!(normalized.text.color, defaults.text.color);
+        assert!(normalized.text.bold, "合法的值原样保留");
+        assert_eq!(normalized.shape.fill_color, defaults.shape.fill_color);
+        assert_eq!(normalized.shape.stroke_color, "#191919");
+        assert_eq!(normalized.connector.width, defaults.connector.width);
+        assert_eq!(normalized.page.size, "A4");
+        assert_eq!(normalized.page.orientation, PageOrientation::Portrait);
+        assert_eq!(normalized.history_limit, MAX_HISTORY_LIMIT);
+        assert_eq!(
+            AppSettings {
+                history_limit: 0,
+                ..AppSettings::default()
+            }
+            .normalized()
+            .history_limit,
+            MIN_HISTORY_LIMIT
+        );
+        // 本来就合法的设置：原样不动
+        let untouched = AppSettings::default().normalized();
+        assert_eq!(untouched, AppSettings::default());
+    }
+
+    /// 从 `pageSizes.ts` 里抠出 `{ id: "A4", width: 595, height: 842 }` 这样的预设行。
+    fn frontend_presets(source: &str) -> Vec<(String, f64, f64)> {
+        source
+            .lines()
+            .filter(|line| line.trim_start().starts_with("{ id:"))
+            .map(|line| {
+                let id = line
+                    .split('"')
+                    .nth(1)
+                    .expect("纸型代号在引号里")
+                    .to_string();
+                let number = |field: &str| -> f64 {
+                    let rest = line.split(&format!("{field}: ")).nth(1).expect(field);
+                    rest.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+                        .next()
+                        .expect("数字")
+                        .parse()
+                        .expect("尺寸是数字")
+                };
+                (id, number("width"), number("height"))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn frontend_default_settings_file_matches_the_engine_defaults() {
+        // 前端「恢复默认」用的是 `src/lib/defaultSettings.json`：它必须与引擎的默认值一模一样，
+        // 否则「恢复默认」恢复出来的是另一组值。多一个设置项、改一个默认值都要同步这个文件。
+        let mut value: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src/lib/defaultSettings.json"))
+                .expect("defaultSettings.json 是合法 JSON");
+        value.as_object_mut().expect("对象").remove("_doc");
+        let frontend: AppSettings =
+            serde_json::from_value(value).expect("文件的结构与 AppSettings 一致");
+        assert_eq!(frontend, AppSettings::default());
+    }
+
+    #[test]
+    fn preset_table_matches_the_frontend_page_sizes() {
+        // 两边是同一张表：前端 `src/lib/pageSizes.ts` 改了纸型，这里必须跟着改
+        let source = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../src/lib/pageSizes.ts"
+        ))
+        .expect("读取 pageSizes.ts");
+        let frontend = frontend_presets(&source);
+        assert_eq!(frontend.len(), PAGE_PRESETS.len(), "前端预设的条数变了，同步 Rust 这边的表");
+        for ((id, width, height), (front_id, front_width, front_height)) in
+            PAGE_PRESETS.iter().zip(frontend)
+        {
+            assert_eq!(
+                ((*id).to_string(), *width, *height),
+                (front_id, front_width, front_height)
+            );
+        }
+    }
 }

@@ -37,6 +37,6 @@ describe("i18n 未引用词条", () => {
   it("动态 key 的前缀家族能被识别（自检，防止检测器失效后全量误报）", () => {
     // tabs.* 全部通过 t(`tabs.${id}`) 引用
     expect(used.has("tabs.home")).toBe(true);
-    expect(used.has("tabs.help")).toBe(true);
+    expect(used.has("tabs.advanced")).toBe(true);
   });
 });

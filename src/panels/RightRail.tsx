@@ -12,17 +12,22 @@ const ITEMS: readonly { id: PanelId; icon: IconName }[] = [
 ];
 
 /**
- * 右侧图标条：样式 / 操作指南两个入口。再次点击当前面板的入口（或顶部的收起按钮）即收起面板。
+ * 右侧图标条：顶部的收起 / 展开按钮 + 样式 / 操作指南两个入口。
+ * 再次点击当前面板的入口（或顶部的收起按钮）即收起面板；收起状态下点顶部按钮展开 `resume`
+ * （编辑器记住的上次的面板），不固定回到哪一个。
  */
 export function RightRail({
   active,
+  resume,
   onSelect,
 }: {
   active: PanelId | null;
+  /** 收起状态下再展开时打开的面板。 */
+  resume: PanelId;
   onSelect: (id: PanelId | null) => void;
 }) {
   const { t } = useTranslation();
-  const toggle = () => onSelect(active === null ? "guide" : null);
+  const toggle = () => onSelect(active === null ? resume : null);
   return (
     <nav className="flex w-right-strip shrink-0 flex-col items-center border-l border-border bg-background">
       <button
@@ -63,15 +68,6 @@ export function RightRail({
           );
         })}
       </div>
-      <button
-        type="button"
-        title={t("panel.collapse")}
-        aria-label={t("panel.collapse")}
-        onClick={toggle}
-        className="mt-0.5 flex h-rail-item w-full items-center justify-center text-foreground hover:text-primary"
-      >
-        <Icon name="chevronsRight" size={14} />
-      </button>
     </nav>
   );
 }

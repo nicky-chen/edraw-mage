@@ -195,12 +195,36 @@ describe("设计基线 · 尺寸与间距", () => {
   });
 });
 
+describe("设计基线 · 左栏禁用态与库目录对话框", () => {
+  const rail = read("src/editor/LeftRail.tsx");
+  const dialog = read("src/library/LibraryDialog.tsx");
+
+  it("还没做的分栏是禁用的：提示「暂未提供」，不做占位面板", () => {
+    // 做出来的分栏在 EditorView 里接了面板；没做的只能是 disabled + 提示，不能渲染成可点的按钮
+    expect(designDoc).toContain("还没做的分栏做成禁用");
+    expect(rail).toContain("available: false");
+    expect(rail).toContain("disabled={!available}");
+    expect(rail).toContain('t("rail.notAvailable")');
+  });
+
+  it("库目录对话框是延迟生效的：勾选记在本地，底部 取消 / 确定", () => {
+    expect(designDoc).toContain("勾选先记在对话框里，点「确定」才生效");
+    expect(dialog).toContain('t("common.cancel")');
+    expect(dialog).toContain('t("common.confirm")');
+    // 旧的「添加到符号库 / 已添加」即时生效按钮与「后续版本提供」占位项都不在了
+    expect(dialog).not.toContain("已添加");
+    expect(dialog).not.toContain("后续版本提供");
+  });
+});
+
 describe("设计基线 · 海拔", () => {
   it("阴影只出现在弹窗、下拉浮层、错误提示与画布页面", () => {
     const allowed: Record<string, RegExp> = {
       "src/components/ui/Modal.tsx": /^shadow-lg$/,
       "src/editor/ErrorBanner.tsx": /^shadow-lg$/,
       "src/ribbon/RibbonMenu.tsx": /^shadow-lg$/,
+      // 符号库面板里的下拉 / 右键菜单（library 不能依赖 ribbon，是一份局部实现）
+      "src/library/Menu.tsx": /^shadow-lg$/,
       "src/editor/CanvasStage.tsx": /^shadow-md$/,
       // 幻灯片演示里放大的那一页也是「画布上的页面」
       "src/editor/Slideshow.tsx": /^shadow-md$/,
@@ -211,5 +235,100 @@ describe("设计基线 · 海拔", () => {
         .map((m) => `${file}: ${m[1]}`),
     );
     expect(used).toEqual([]);
+  });
+});
+
+describe("设计基线 · 功能区选项卡行", () => {
+  /** 选项卡行的清单：从选项卡组件的常量里读标识，再按基准语言包换成选项卡名。 */
+  function tabNames(): string[] {
+    const source = read("src/ribbon/RibbonTabs.tsx");
+    const block =
+      source.match(/RIBBON_TAB_IDS: readonly RibbonTab\[\] = \[([\s\S]*?)\];/)?.[1] ?? "";
+    const ids = [...block.matchAll(/"([\w-]+)"/g)].map((m) => m[1]);
+    const tabs = JSON.parse(read("src/i18n/locales/zh.json")).tabs as Record<string, string>;
+    return ids.map((id) => tabs[id] ?? id);
+  }
+
+  it("选项卡行与 DESIGN.md 一致：开始 · 插入 · 设计 · 视图 · 符号 · 高级 · AI", () => {
+    const agreed = designDoc.match(/选项卡行固定为：([^。\n]+)。/)?.[1]?.split(" · ") ?? [];
+    expect(agreed).toEqual(["开始", "插入", "设计", "视图", "符号", "高级", "AI"]);
+    expect(tabNames()).toEqual(agreed);
+  });
+
+  it("入口型选项卡（发布 / 分享 / 选项 / 帮助）不再占选项卡位", () => {
+    const names = tabNames();
+    for (const entry of ["发布", "分享", "选项", "帮助"]) {
+      expect(names).not.toContain(entry);
+    }
+    expect(names).toContain("AI");
+  });
+
+  it("尚未开放的控件一律禁用并带统一提示", () => {
+    for (const file of [
+      "src/ribbon/PlannedButton.tsx",
+      "src/ribbon/RibbonMenu.tsx",
+      "src/ribbon/Ribbon.tsx",
+    ]) {
+      // 三处禁用包装都把提示挂在外层 span 的 title 上，文案取 ribbon.comingSoon
+      expect(read(file)).toMatch(/title=\{[^}]*ribbon\.comingSoon/);
+    }
+    const tabs = JSON.parse(read("src/i18n/locales/zh.json")).tabs;
+    expect(tabs.aiBadge).toBe("HOT");
+  });
+});
+
+describe("设计基线 · 选项对话框、右侧图标条与放映层", () => {
+  // 契约见 DESIGN.md 第五节（放映层）、第六节（右侧图标条）、第八节（对话框）。
+  const rightRail = read("src/panels/RightRail.tsx");
+  const settingsDialog = read("src/app-shell/SettingsDialog.tsx");
+  const slideshow = read("src/editor/Slideshow.tsx");
+  const capabilities = read("src-tauri/capabilities/default.json");
+
+  it("契约里写着这几条", () => {
+    for (const phrase of [
+      "幻灯片演示层是 `fixed inset-0`",
+      "静止 3 秒后连同鼠标指针一起隐藏",
+      "自上而下只有 折叠 / 展开按钮、样式、操作指南三个按钮",
+      "收起后再展开回到上次的面板",
+      "左侧是分组导航（宽 160，`w-40`）",
+      "底部按钮行高 56（`h-14`）",
+      "按钮走 `lg` 档",
+    ]) {
+      expect(designDoc).toContain(phrase);
+    }
+  });
+
+  it("「选项」对话框：720×520 的档位、左侧导航 w-40、底部按钮行 h-14、按钮走 lg 档", () => {
+    expect(settingsDialog).toMatch(/className="h-dialog-h w-dialog-w"/);
+    expect(settingsDialog).toContain('className="w-40 shrink-0 border-r');
+    expect(settingsDialog).toContain('className="flex h-14 shrink-0');
+    // 三个底部按钮都是 lg 档，没有在调用处用行内高度 / 内边距覆盖
+    const footerButtons = settingsDialog.match(/<Button[\s\S]*?<\/Button>/g) ?? [];
+    expect(footerButtons).toHaveLength(4);
+    for (const tag of footerButtons) {
+      expect(openTag(tag, 0)).toMatch(/size="(lg|sm)"/);
+    }
+    expect(settingsDialog.match(/size="lg"/g)).toHaveLength(3);
+  });
+
+  it("右侧图标条：只有一个收起 / 展开按钮 + 两个入口，没有底部的收起按钮", () => {
+    // 「收起 / 展开」这两个文案只出现在顶部那一个按钮上（title 与 aria-label 各一次）：
+    // 以前底部还有一个「收起面板」按钮，这里多出两次就是它回来了
+    expect(rightRail.match(/t\("panel\.(collapse|expand)"\)/g)).toHaveLength(4);
+    expect(rightRail).not.toContain("h-rail-item");
+    expect(rightRail).toContain("resume");
+  });
+
+  it("放映层盖住整个窗口；全屏权限只给了进入、还原与查询", () => {
+    expect(slideshow).toMatch(/"fixed inset-0 z-50/);
+    expect(slideshow).toContain("IDLE_HIDE_MS = 3000");
+    const permissions: string[] = JSON.parse(capabilities).permissions;
+    expect(permissions).toContain("core:window:allow-set-fullscreen");
+    expect(permissions).toContain("core:window:allow-is-fullscreen");
+    // 全屏相关的不多给：退出全屏靠 setFullscreen(false)，不需要单独的 exit / destroy 之类权限
+    expect(permissions.filter((name) => name.includes("fullscreen")).sort()).toEqual([
+      "core:window:allow-is-fullscreen",
+      "core:window:allow-set-fullscreen",
+    ]);
   });
 });

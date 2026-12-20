@@ -8,7 +8,8 @@
 //! ├── mod.rs        Database 结构体 + 打开连接
 //! ├── schema.rs     表结构 + 版本迁移
 //! └── dao/          数据访问对象（写成 impl Database，按表分文件）
-//!     └── documents.rs
+//!     ├── documents.rs
+//!     └── settings.rs
 //! ```
 //!
 //! 连接不做并发：`Database` 只在 `Mutex<EngineState>` 里被命令处理函数独占使用，

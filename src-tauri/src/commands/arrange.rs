@@ -371,6 +371,7 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
 
 pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
+    let page_defaults = state.settings.page.clone();
     {
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
@@ -411,7 +412,8 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
                 commit_change(editor, ops::update_page(&editor.doc, after)?, None)?;
             }
             PageAction::Add => {
-                let size = active_page(editor)?.size;
+                // 新页面用「选项」里的默认页面尺寸（不跟着当前页走）
+                let size = page_defaults.page_size();
                 let index = editor.doc.active_page + 1;
                 let page = Page::new(next_page_name(&editor.doc), size);
                 commit_change(
@@ -486,6 +488,8 @@ pub fn handle_connector_insert(
     req: ConnectorInsertRequest,
 ) -> AppResult<SceneDto> {
     let zoom = req.zoom;
+    // 线型照请求里给的走；终点箭头、线宽、虚线取应用设置的「默认连接线」
+    let connector_defaults = state.settings.connector.line_style();
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?.clone();
@@ -497,7 +501,7 @@ pub fn handle_connector_insert(
             start,
             end,
             waypoints: Vec::new(),
-            style: LineStyle::default(),
+            style: connector_defaults,
             text: None,
         });
         let id = element.base().id.clone();
@@ -1706,8 +1710,19 @@ mod tests {
 
     #[test]
     fn auto_expand_grows_the_page_only_when_it_is_on() {
-        // 默认关闭：内容伸出页面，页面不变
+        // 新页面默认开启：内容一伸出页面，页面就跟着长大（内容外留 20pt）
+        let mut fresh = state_with_rects(0);
+        insert_rect(&mut fresh, 800.0, 560.0, 100.0, 60.0);
+        let doc = &fresh.editor.as_ref().expect("编辑器").doc;
+        assert!(doc.pages[0].auto_expand);
+        assert_eq!(
+            (doc.pages[0].size.width, doc.pages[0].size.height),
+            (920.0, 640.0)
+        );
+
+        // 关掉时：内容伸出页面，页面不变
         let mut state = state_with_rects(0);
+        page(&mut state, PageAction::SetAutoExpand { enabled: false });
         insert_rect(&mut state, 800.0, 560.0, 100.0, 60.0);
         let size = state.editor.as_ref().expect("编辑器").doc.pages[0].size;
         assert_eq!((size.width, size.height), (842.0, 595.0));
@@ -1746,6 +1761,32 @@ mod tests {
         insert_rect(&mut state, 5000.0, 5000.0, 40.0, 40.0);
         let doc = &state.editor.as_ref().expect("编辑器").doc;
         assert_eq!(doc.pages[0].size.width, 1020.0);
+    }
+
+    #[test]
+    fn auto_expand_leaves_content_inside_the_page_where_it_is() {
+        // 默认开启时的回归：内容还在页面里、只是离左 / 上边不到 20pt，不是「伸出页面」——
+        // 页面不长大，内容也不能被推着走（以前每次非手势的修改都会把它推到离边 20pt 处）
+        let mut state = state_with_rects(0);
+        insert_rect(&mut state, 5.0, 8.0, 40.0, 40.0);
+        assert_xy(&snapshot(&state)[0], 5.0, 8.0);
+        let size = state.editor.as_ref().expect("编辑器").doc.pages[0].size;
+        assert_eq!(
+            (size.width, size.height),
+            (842.0, 595.0),
+            "页内的内容不撑大页面"
+        );
+        // 再做一次非手势的修改：位置照旧不动
+        arrange(&mut state, ArrangeAction::Lock);
+        assert_xy(&snapshot(&state)[0], 5.0, 8.0);
+        // 伸到页面右 / 下边之外：只把页面往右下撑大（留 20pt），内容不动
+        insert_rect(&mut state, 830.0, 580.0, 60.0, 60.0);
+        let doc = &state.editor.as_ref().expect("编辑器").doc;
+        assert_eq!(
+            (doc.pages[0].size.width, doc.pages[0].size.height),
+            (910.0, 660.0)
+        );
+        assert_xy(&snapshot(&state)[0], 5.0, 8.0);
     }
 
     #[test]

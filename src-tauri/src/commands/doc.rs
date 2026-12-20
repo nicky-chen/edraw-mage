@@ -7,7 +7,7 @@ use tauri::State;
 
 use crate::commands::scene_snapshot;
 use crate::engine::dto::{NewDocRequest, PagePreview, SceneDto, SceneRequest};
-use crate::engine::model::{Document, PageSize};
+use crate::engine::model::Document;
 use crate::engine::render::render_page;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, SharedState};
@@ -20,10 +20,11 @@ pub fn handle_doc_new(state: &mut EngineState, req: NewDocRequest) -> AppResult<
         )));
     }
     let title = req.title.unwrap_or_else(|| "未命名文档".to_string());
-    let doc = Document::new(title, PageSize::A4_LANDSCAPE);
+    // 首页的尺寸取「选项」里的默认页面
+    let doc = Document::new(title, state.settings.page.page_size());
     // 新建即落库（草稿语义）；写库失败时内存里不留半成品
     state.db.insert_document(&doc)?;
-    state.editor = Some(Editor::new(doc));
+    state.editor = Some(Editor::new(doc).with_history_limit(state.settings.history_limit as usize));
     scene_snapshot(state, 1.0)
 }
 
@@ -69,7 +70,7 @@ pub fn handle_doc_restore(state: &mut EngineState) -> AppResult<Option<SceneDto>
     let Some(doc) = state.db.load_latest_document()? else {
         return Ok(None);
     };
-    state.editor = Some(Editor::new(doc));
+    state.editor = Some(Editor::new(doc).with_history_limit(state.settings.history_limit as usize));
     Ok(Some(scene_snapshot(state, 1.0)?))
 }
 

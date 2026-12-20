@@ -10,22 +10,26 @@ import { RibbonMenuHeading, useCloseRibbonMenu } from "./RibbonMenu";
 /**
  * 符号选择浮层的内容：按分类分段的缩略图网格（符号与缩略图来自引擎的符号目录）。
  * `value` 是当前形状的标识（高亮）；选一个之后收起菜单。符号包里的符号标识是 `包/符号`。
+ * `category` 给出时只列这一个分类（如「容器」下拉只列「标题栏与容器」）。
  */
 export function SymbolPicker({
   value,
   onPick,
+  category,
 }: {
   value?: string | null;
   onPick: (id: string) => void;
+  category?: string;
 }) {
   const { t } = useTranslation();
   const { symbols } = useEditorActions();
   const close = useCloseRibbonMenu();
+  const groups = category ? symbols.filter((group) => group.category === category) : symbols;
   return (
     <div className="max-h-80 overflow-y-auto">
-      {symbols.map((group) => (
+      {groups.map((group) => (
         <div key={group.category} role="group" aria-label={categoryName(t, group)}>
-          <RibbonMenuHeading>{categoryName(t, group)}</RibbonMenuHeading>
+          {!category && <RibbonMenuHeading>{categoryName(t, group)}</RibbonMenuHeading>}
           <div className="grid grid-cols-6 gap-0.5 px-2 py-1">
             {group.symbols.map((symbol) => {
               const label = symbolName(t, symbol);

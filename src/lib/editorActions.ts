@@ -3,11 +3,14 @@ import { createContext, useContext } from "react";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
+import type { PageStats } from "@/lib/types/bindings/PageStats";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
 import type { StencilImportReport } from "@/lib/types/bindings/StencilImportReport";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
+import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 
@@ -16,6 +19,12 @@ export type StyleChange = Omit<StyleRequest, "zoom">;
 
 /** 画布工具：选择（默认）/ 文本（点一下放一个文本框）/ 连接线（拖一条线）。 */
 export type Tool = "select" | "text" | "connector";
+
+/**
+ * 功能区里有内容的选项卡（标识与语言包的 `tabs.*` 一致）。入口要把用户带到某个选项卡时用它——
+ * 比如「背景视图」把功能区切到「设计」，页面设置与背景颜色都在那里。
+ */
+export type RibbonTabId = "home" | "insert" | "design" | "view" | "symbols" | "advanced";
 
 /** 画布的显示开关（视图选项卡的「显示」组）。 */
 export interface ViewSettings {
@@ -77,6 +86,9 @@ export interface EditorActions {
   setTextStyle: (patch: TextStylePatch) => void;
   /** 在页面中心插入一个文本框。 */
   insertText: () => void;
+  /** 插入一个带预置文字样式的文本框（左栏「文字」面板）：按 `size` 放到可视区正中并直接进入编辑，
+   *  样式与插入是同一步撤销。 */
+  insertStyledText: (style: TextStylePatch, size: { width: number; height: number }) => void;
   /** 插入空白页（插到当前页之后并切过去）。 */
   addPage: () => void;
   /** 对当前页做页面设置（尺寸 / 背景色）。 */
@@ -98,6 +110,16 @@ export interface EditorActions {
    * 随即有它。成功返回导入结果；包有问题时抛出，消息可直接展示。
    */
   importSymbolPack: (json: string) => Promise<StencilImportReport>;
+  /** 把一个符号插到页面坐标 (x, y)：符号的中心落在那里（从符号库拖到画布上松开时用）。
+   *  不限找空位的范围（`within` 为 null）。 */
+  insertSymbolAt: (shape: ShapeKind, stencil: string | null, x: number, y: number) => void;
+  /** 打开「存为符号」对话框：把当前唯一选中的图形存进「我的库」（符号库面板与画布右键菜单共用）。 */
+  saveSelectionAsSymbol: () => void;
+  /** 执行「存为符号」：把当前选中的图形以这个名称存进「我的库」（同名替换），成功后目录随即有它。
+   *  失败时抛出，消息可直接展示。 */
+  saveSymbol: (name: string) => Promise<void>;
+  /** 从「我的库」里删掉一个符号（`my_library/<符号>`）。失败时抛出，消息可直接展示。 */
+  removeLibrarySymbol: (symbol: string) => Promise<void>;
   /** 符号库面板里显示的分类（标识）。 */
   libraryCategories: string[];
   setLibraryCategories: (categories: string[]) => void;
@@ -128,6 +150,23 @@ export interface EditorActions {
   /** 吸取当前唯一选中元素的样式，进入格式刷状态。 */
   armFormatBrush: () => void;
   cancelFormatBrush: () => void;
+  /** 切换功能区的当前选项卡（入口要把用户带到某个选项卡时用）。 */
+  selectRibbonTab: (tab: RibbonTabId) => void;
+  /** 打开符号库目录对话框（左侧符号库面板的「管理」「更多符号」开的也是它）。 */
+  openLibraryDialog: () => void;
+  /** 打开「查找和替换」对话框（高级选项卡 / Cmd / Ctrl + F）。 */
+  openFindReplace: () => void;
+  /** 新建空白文档：与标题栏「+」、首页「新建」是同一个动作。 */
+  newDocument: () => void;
+  /** 关闭当前文档：与文档标签上的关闭是同一个动作。 */
+  closeDocument: () => void;
+  /** 形状统计：每一页的图形 / 连接线 / 文本框个数（只读）。 */
+  pageStats: () => Promise<PageStats[]>;
+  /**
+   * 插入一个特殊字符（「字体符号」）：正在编辑文字就插进编辑框的光标处（随后照常提交），
+   * 没在编辑就新建一个文本框并写入它。
+   */
+  insertSymbolChar: (char: string) => void;
 }
 
 const noop = () => undefined;
@@ -142,6 +181,7 @@ const EMPTY_ACTIONS: EditorActions = {
   setStyle: noop,
   setTextStyle: noop,
   insertText: noop,
+  insertStyledText: noop,
   addPage: noop,
   page: noop,
   copyStyle: noop,
@@ -151,6 +191,10 @@ const EMPTY_ACTIONS: EditorActions = {
   symbols: [],
   insertSymbol: noop,
   importSymbolPack: () => Promise.reject(new Error("没有打开的编辑器")),
+  insertSymbolAt: noop,
+  saveSelectionAsSymbol: noop,
+  saveSymbol: () => Promise.reject(new Error("没有打开的编辑器")),
+  removeLibrarySymbol: () => Promise.reject(new Error("没有打开的编辑器")),
   libraryCategories: [],
   setLibraryCategories: noop,
   fonts: [],
@@ -169,6 +213,13 @@ const EMPTY_ACTIONS: EditorActions = {
   formatBrush: null,
   armFormatBrush: noop,
   cancelFormatBrush: noop,
+  selectRibbonTab: noop,
+  openLibraryDialog: noop,
+  openFindReplace: noop,
+  newDocument: noop,
+  closeDocument: noop,
+  pageStats: () => Promise.resolve([]),
+  insertSymbolChar: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);
@@ -215,5 +266,66 @@ export function textStylePatch(patch: Partial<TextStylePatch>): TextStylePatch {
     list: patch.list ?? null,
     script: patch.script ?? null,
     highlight: patch.highlight ?? null,
+    // 后来加的字段（删除线、列表标记格式）：没给就不带进请求——不涉及它们的调用发出去的
+    // 请求与从前一字不差，后端按「不改」处理（这两个字段在请求里可以缺）
+    ...(patch.strike === undefined ? {} : { strike: patch.strike }),
+    ...(patch.list_format === undefined ? {} : { list_format: patch.list_format }),
   };
+}
+
+/**
+ * 选中元素的文字样式（按选中顺序）：取渲染项自带的 `text_style`——元素设了样式还没输入
+ * 文字时也给；没有时退回第一行的样式（旧场景数据）。没有文字样式的元素是 `undefined`。
+ */
+export function selectionTextStyles(scene: SceneDto | null): Array<TextStyle | undefined> {
+  const items = scene?.items ?? [];
+  return (scene?.selection?.ids ?? []).map((id) => {
+    const item = items.find((candidate) => candidate.id === id);
+    return item?.text_style ?? item?.text[0]?.style;
+  });
+}
+
+/**
+ * 全部选中元素都满足才算开（多选的混合态不亮）；没有选中任何元素为假。
+ * 切换样式时的目标值就用它的反面：混合态按一下全开，再按一下全关。
+ */
+export function everyTextStyle(
+  styles: Array<TextStyle | undefined>,
+  predicate: (style: TextStyle) => boolean,
+): boolean {
+  return styles.length > 0 && styles.every((style) => style !== undefined && predicate(style));
+}
+
+/** 文字格式快捷键（Cmd / Ctrl + B / I / U）改的文字样式字段。 */
+export type FormatShortcutField = "bold" | "italic" | "underline";
+
+const FORMAT_SHORTCUT_FIELDS = {
+  b: "bold",
+  i: "italic",
+  u: "underline",
+} as const satisfies Record<string, FormatShortcutField>;
+
+/**
+ * 这个按键事件是不是文字格式快捷键：Cmd 或 Ctrl 加 B / I / U，不带 Shift / Alt。
+ * 是的话返回它改的字段。
+ */
+export function formatShortcutField(event: {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): FormatShortcutField | undefined {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return undefined;
+  const key = event.key.toLowerCase();
+  return key in FORMAT_SHORTCUT_FIELDS
+    ? FORMAT_SHORTCUT_FIELDS[key as keyof typeof FORMAT_SHORTCUT_FIELDS]
+    : undefined;
+}
+
+/** 文字格式开关的补丁：只带一个字段，设成目标值（其余字段不改）。 */
+export function formatToggle(field: FormatShortcutField, on: boolean): TextStylePatch {
+  return textStylePatch(
+    field === "bold" ? { bold: on } : field === "italic" ? { italic: on } : { underline: on },
+  );
 }

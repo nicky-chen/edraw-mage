@@ -8,6 +8,8 @@ const { invokeMock, isTauriMock } = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock, isTauri: isTauriMock }));
 
 import {
+  appSettingsGet,
+  appSettingsSet,
   applyTheme,
   arrangeElements,
   clipboardAction,
@@ -15,6 +17,7 @@ import {
   connectedShapeInsert,
   connectorInsert,
   copyStyle,
+  docStats,
   fontFamilies,
   getAppInfo,
   getScene,
@@ -22,6 +25,7 @@ import {
   insertText,
   IpcError,
   newDocument,
+  newDocFromTemplate,
   pageAction,
   pagesRender,
   restoreDocument,
@@ -30,9 +34,31 @@ import {
   setTextStyleOf,
   stencilImport,
   symbolCatalog,
+  symbolRemove,
+  symbolSave,
+  textFind,
+  textReplace,
+  templateCatalog,
   themeCatalog,
 } from "@/lib/ipc";
+import type { AppSettings } from "@/lib/types/bindings/AppSettings";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
+
+/** 一份应用设置替身（每项都动了，便于断言原样往返）。 */
+const settings: AppSettings = {
+  text: {
+    font_family: "PingFang SC",
+    font_size: 14,
+    color: "#017fff",
+    bold: true,
+    italic: false,
+    underline: false,
+  },
+  shape: { fill_color: "#d9ecff", stroke_color: "#0b5ed7" },
+  connector: { kind: "curved", end_arrow: "open", width: 2, dash: "dash" },
+  page: { size: "Letter", orientation: "portrait" },
+  history_limit: 120,
+};
 
 /** 替身 fetch：只实现 ipc.ts 用到的 ok / status / json。 */
 function stubFetch(ok: boolean, status: number, payload: unknown) {
@@ -76,6 +102,20 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
     expect(sentBody(fetchMock)).toEqual({});
   });
 
+  it("应用设置：读取发空对象，整体写回挂在形参 settings 下", async () => {
+    const fetchMock = stubFetch(true, 200, settings);
+
+    await expect(appSettingsGet()).resolves.toEqual(settings);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/ipc/app_settings_get");
+    expect(sentBody(fetchMock)).toEqual({});
+
+    // 写回的是最终生效的那一份（越界的值由后端夹过）
+    await expect(appSettingsSet(settings)).resolves.toEqual(settings);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/ipc/app_settings_set");
+    const [, write] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(JSON.parse(String(write.body))).toEqual({ settings });
+  });
+
   it("后端错误转成带 code 的 IpcError", async () => {
     stubFetch(false, 400, { code: "not_found", message: "未找到: 尚未打开文档" });
 
@@ -97,6 +137,18 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
       code: "unknown",
       message: "Failed to fetch",
     });
+  });
+
+  it("模板目录与从模板新建：联调桥通道原样返回目录 / 场景", async () => {
+    const catalog = { categories: [{ id: "featured", subcategories: [] }] };
+    const fetchMock = stubFetch(true, 200, catalog);
+    await expect(templateCatalog({ zoom: 0.25 })).resolves.toEqual(catalog);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/ipc/template_catalog");
+    expect(sentBody(fetchMock)).toEqual({ req: { zoom: 0.25 } });
+
+    const scene = { doc: { title: "模板" }, items: [] };
+    stubFetch(true, 200, scene);
+    await expect(newDocFromTemplate({ template: "weekly", zoom: 1 })).resolves.toEqual(scene);
   });
 });
 
@@ -128,6 +180,16 @@ describe("ipc · 桌面通道（Tauri）", () => {
     expect(invokeMock).toHaveBeenCalledWith("doc_new", {
       req: { template: "blank", title: null },
     });
+  });
+
+  it("应用设置：命令名与入参名同 Rust 侧一致", async () => {
+    invokeMock.mockResolvedValue(settings);
+
+    await appSettingsGet();
+    expect(invokeMock).toHaveBeenLastCalledWith("app_settings_get", undefined);
+
+    await appSettingsSet(settings);
+    expect(invokeMock).toHaveBeenLastCalledWith("app_settings_set", { settings });
   });
 
   it("invoke 抛出的错误对象同样归一成 IpcError", async () => {
@@ -196,6 +258,8 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await symbolCatalog();
     await pagesRender();
     await stencilImport({ json: '{"schema":1}' });
+    await symbolSave({ ids: ["a"], name: "方框" });
+    await symbolRemove({ symbol: "my_library/box" });
     const restored = await restoreDocument();
 
     expect(restored).toBeNull();
@@ -223,7 +287,57 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["symbol_catalog", undefined],
       ["pages_render", undefined],
       ["stencil_import", { req: { json: '{"schema":1}' } }],
+      ["symbol_save", { req: { ids: ["a"], name: "方框" } }],
+      ["symbol_remove", { req: { symbol: "my_library/box" } }],
       ["doc_restore", undefined],
     ]);
+  });
+
+  it("查找替换 / 形状统计：命令名与入参名同 Rust 侧一一对应", async () => {
+    invokeMock.mockResolvedValue(null);
+    const findRequest = { query: "节点", case_sensitive: false, whole_word: true };
+
+    await textFind(findRequest);
+    // 「当前这一处」的范围带上元素与位置；其余范围不带这两个字段（Rust 侧是 Option）
+    await textReplace({
+      ...findRequest,
+      replacement: "步骤",
+      scope: "current",
+      element_id: "a",
+      start: 2,
+      zoom: 1,
+    });
+    await textReplace({ ...findRequest, replacement: "步骤", scope: "all", zoom: 1 });
+    await docStats();
+
+    expect(invokeMock.mock.calls).toEqual([
+      ["text_find", { req: findRequest }],
+      [
+        "text_replace",
+        {
+          req: {
+            ...findRequest,
+            replacement: "步骤",
+            scope: "current",
+            element_id: "a",
+            start: 2,
+            zoom: 1,
+          },
+        },
+      ],
+      ["text_replace", { req: { ...findRequest, replacement: "步骤", scope: "all", zoom: 1 } }],
+      ["doc_stats", undefined],
+    ]);
+  });
+
+  it("模板目录 / 从模板新建：命令名与入参名同 Rust 侧一一对应", async () => {
+    invokeMock.mockResolvedValue(null);
+
+    await templateCatalog({ zoom: 0.2286 });
+    await newDocFromTemplate({ template: "weekly", zoom: 1 });
+
+    expect(invokeMock.mock.calls).toEqual([
+      ["template_catalog", { req: { zoom: 0.2286 } }],
+      ["doc_new_from_template", { req: { template: "weekly", zoom: 1 } }],    ]);
   });
 });

@@ -7,6 +7,7 @@ import type { RenderItemKind } from "./RenderItemKind";
 import type { Shadow } from "./Shadow";
 import type { ShapeKind } from "./ShapeKind";
 import type { TextLine } from "./TextLine";
+import type { TextStyle } from "./TextStyle";
 
 /**
  * 单个元素的渲染项。路径与文字行是元素局部坐标（原点在左上角），
@@ -62,6 +63,12 @@ begin_arrow: Arrowhead | null, end_arrow: Arrowhead | null,
  * 文字行（图形内嵌文字、独立文本框、连接线标注）。
  */
 text: Array<TextLine>, 
+/**
+ * 元素的文字样式，给界面回显字体 / 字号 / 加粗这些当前值：文字内容为空（设了样式
+ * 还没输入）也给，上下标这里是原字号（`text` 各行带的是缩小后排版用的）；元素确实
+ * 没有文字样式为 `None`。旧数据没有这个字段时按 `None`。
+ */
+text_style: TextStyle | null, 
 /**
  * 元素的原始文字（没排版前的内容，换行符只有用户敲的）。编辑框用它当初始内容——
  * `text` 是排版后的视觉行，拿它拼回去会把折行写成真实换行。没有文字为 `None`。

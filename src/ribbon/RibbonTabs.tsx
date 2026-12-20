@@ -11,13 +11,23 @@ import { ShadowChoices } from "@/components/ShadowChoices";
 import { ThemePreview } from "@/components/ThemePreview";
 import { NumberField } from "@/components/ui/NumberField";
 import documentColors from "@/lib/documentColors.json";
-import { strokePatch, styleChange, textStylePatch, useEditorActions } from "@/lib/editorActions";
-import { PAGE_PRESETS, matchPreset, presetSize } from "@/lib/pageSizes";
+import {
+  strokePatch,
+  styleChange,
+  textStylePatch,
+  useEditorActions,
+  type RibbonTabId,
+} from "@/lib/editorActions";
+import { ZOOM_PRESETS, zoomOfPreset, zoomPresetOf } from "@/lib/zoomPresets";
 import { splitSymbolId } from "@/lib/symbolNames";
 import { cn } from "@/lib/utils";
 
+import { nextThemeId, toggleSolidBackground } from "./commandSearch";
+import { PageSetupButtons } from "./PageSettings";
+import { PlannedButton } from "./PlannedButton";
 import { BigButton, Gallery, MediumButton, RibbonGroup, SmallButton } from "./RibbonControls";
 import {
+  BigButtonTrigger,
   MediumButtonTrigger,
   RibbonCombo,
   RibbonMenu,
@@ -25,8 +35,20 @@ import {
   RibbonMenuHeading,
   RibbonMenuList,
   RibbonMenuSwatches,
+  RibbonMenuSwatchGrid,
   useCloseRibbonMenu,
 } from "./RibbonMenu";
+import {
+  ColorMenuButton,
+  FontFamilyCombo,
+  LineSpacingMenu,
+  ListStyleSplitButton,
+  PlaceholderButton,
+  TextAlignMenu,
+  TextOnPathGlyph,
+  useTextFormat,
+} from "./fontGroup";
+import { ShapeStatsMenu } from "./ShapeStatsMenu";
 import { SymbolPicker } from "./SymbolPicker";
 
 /** 线宽档位（pt）与线型档位：菜单里的可选项。 */
@@ -45,39 +67,25 @@ const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72
 const MAX_FONT_SIZE = 400;
 /** 元素宽高上限（pt），与页面尺寸上限一致。 */
 const MAX_ELEMENT_SIZE = 20_000;
-/** 行距倍数档位。 */
-const LINE_HEIGHTS = [1, 1.15, 1.5, 2, 3];
 /** 方向键外的旋转档位：功能区按钮一次转 90°。 */
 const QUARTER_TURN = 90;
 
-export type RibbonTabId =
-  | "home"
-  | "insert"
-  | "design"
-  | "view"
-  | "symbols"
-  | "advanced"
-  | "publish"
-  | "share"
-  | "options"
-  | "help";
+/** 选项卡行上的一个：有内容的选项卡，或还没开放的 AI。 */
+export type RibbonTab = RibbonTabId | "ai";
 
-/** 功能区选项卡的顺序。 */
-export const RIBBON_TAB_IDS: readonly RibbonTabId[] = [
+/** 选项卡行的顺序：开始 · 插入 · 设计 · 视图 · 符号 · 高级 · AI（带 HOT 角标，暂未开放）。 */
+export const RIBBON_TAB_IDS: readonly RibbonTab[] = [
   "home",
   "insert",
   "design",
   "view",
   "symbols",
   "advanced",
-  "publish",
-  "share",
-  "options",
-  "help",
+  "ai",
 ];
 
-/** 入口型选项卡：点击触发入口，不切换功能区内容。 */
-export const ENTRY_TAB_IDS: readonly RibbonTabId[] = ["publish", "share", "options", "help"];
+/** 还没开放的选项卡（禁用 + 统一提示）。 */
+export const DISABLED_TAB_IDS: readonly RibbonTab[] = ["ai"];
 
 /** 快速样式色阶：白 → 灰 → 浅蓝 → 中蓝 → 深蓝。 */
 const QUICK_STYLES = [
@@ -96,30 +104,6 @@ function Stack({ children, className }: { children: ReactNode; className?: strin
 
 function Row({ children }: { children: ReactNode }) {
   return <div className="flex items-center gap-0.5">{children}</div>;
-}
-
-/** 字体列表：系统字体族，每一项用它自己的字体显示；当前字体不在列表里（系统没装）也列在最前。 */
-function FontList({
-  fonts,
-  value,
-  onPick,
-}: {
-  fonts: string[];
-  value: string;
-  onPick: (fontFamily: string) => void;
-}) {
-  const names = value && !fonts.includes(value) ? [value, ...fonts] : fonts;
-  return (
-    <RibbonMenuList
-      options={names.map((name) => ({
-        value: name,
-        label: name,
-        style: { fontFamily: `"${name}"` },
-      }))}
-      value={value || undefined}
-      onPick={onPick}
-    />
-  );
 }
 
 /** 字号列表：常用档位 + 自定义输入。 */
@@ -179,14 +163,11 @@ function HomeTab() {
   const hasSelection = (selection?.ids.length ?? 0) > 0;
   // 样式按钮反映「第一个选中元素」的现状（线条 / 文字）
   const focus = selection ? scene?.items.find((item) => item.id === selection.ids[0]) : undefined;
-  const textStyle = focus?.text[0]?.style;
-  // 选中元素还没有文字（或没选中）时，字体 / 字号显示新文字的默认值
-  const defaults = scene?.text_defaults;
-  const fontFamily = textStyle?.font_family ?? defaults?.font_family ?? "";
-  const fontSize = textStyle?.font_size ?? defaults?.font_size ?? 10;
+  // 文字的当前值：字体 / 字号取第一个选中元素的（它自己的文字样式，设了样式还没输入文字也给，
+  // 都没有就显示新文字的默认值）；开关类按钮要对全部选中元素都成立才亮（混合态不亮），
+  // 对齐方式要全部一致才标当前格
+  const { style: textStyle, fontFamily, fontSize, every, align, vAlign, text } = useTextFormat();
   const style = (patch: Parameters<typeof styleChange>[0]) => actions.setStyle(styleChange(patch));
-  const text = (patch: Parameters<typeof textStylePatch>[0]) =>
-    actions.setTextStyle(textStylePatch(patch));
   // 阴影、替换形状只对图形有意义
   const isShape = focus?.kind === "shape";
   const canShadow = isShape;
@@ -231,19 +212,13 @@ function HomeTab() {
       <RibbonGroup label={g("font")} launcher>
         <Stack>
           <Row>
-            <RibbonCombo
-              label={b("fontName")}
+            <FontFamilyCombo
               value={fontFamily}
-              wide
+              fonts={fonts}
               disabled={!hasSelection}
               onOpen={loadFonts}
-            >
-              <FontList
-                fonts={fonts}
-                value={fontFamily}
-                onPick={(font_family) => text({ font_family })}
-              />
-            </RibbonCombo>
+              onPick={(font_family) => text({ font_family })}
+            />
             <RibbonCombo label={b("fontSize")} value={String(fontSize)} disabled={!hasSelection}>
               <FontSizeList value={fontSize} onPick={(font_size) => text({ font_size })} />
             </RibbonCombo>
@@ -267,116 +242,103 @@ function HomeTab() {
                 )
               }
             />
-          </Row>
-          <Row>
+            {/* 文本对齐：水平 × 垂直九宫格，一点同时定两个方向 */}
+            <TextAlignMenu
+              align={align}
+              vAlign={vAlign}
+              disabled={!hasSelection}
+              onPick={(align, v_align) => text({ align, v_align })}
+            />
+            {/* 开关类按钮：全部选中元素都开着才亮；点一下取反（混合态按一下全开，再按全关）。
+                上标 / 下标 / 删除线作用于选中元素的整段文字（文字没有行内样式） */}
             <SmallButton
               icon="bold"
               label={b("bold")}
               iconOnly
-              active={textStyle?.bold}
+              active={every((item) => item.bold)}
               disabled={!hasSelection}
-              onClick={() => actions.setTextStyle(textStylePatch({ bold: !textStyle?.bold }))}
+              onClick={() => text({ bold: !every((item) => item.bold) })}
             />
             <SmallButton
               icon="italic"
               label={b("italic")}
               iconOnly
-              active={textStyle?.italic}
+              active={every((item) => item.italic)}
               disabled={!hasSelection}
-              onClick={() => actions.setTextStyle(textStylePatch({ italic: !textStyle?.italic }))}
+              onClick={() => text({ italic: !every((item) => item.italic) })}
             />
             <SmallButton
               icon="underline"
               label={b("underline")}
               iconOnly
-              active={textStyle?.underline}
+              active={every((item) => item.underline)}
               disabled={!hasSelection}
-              onClick={() =>
-                actions.setTextStyle(textStylePatch({ underline: !textStyle?.underline }))
-              }
+              onClick={() => text({ underline: !every((item) => item.underline) })}
             />
-            {/* 上标 / 下标 / 文本高光作用于选中元素的整段文字（文字没有行内样式） */}
+            <SmallButton
+              icon="strike"
+              label={b("strike")}
+              iconOnly
+              active={every((item) => item.strike)}
+              disabled={!hasSelection}
+              onClick={() => text({ strike: !every((item) => item.strike) })}
+            />
             <SmallButton
               icon="superscript"
               label={b("superscript")}
               iconOnly
-              active={textStyle?.script === "superscript"}
+              active={every((item) => item.script === "superscript")}
               disabled={!hasSelection}
               onClick={() =>
-                actions.setTextStyle(
-                  textStylePatch({
-                    script: textStyle?.script === "superscript" ? "none" : "superscript",
-                  }),
-                )
+                text({
+                  script: every((item) => item.script === "superscript") ? "none" : "superscript",
+                })
               }
             />
             <SmallButton
               icon="subscript"
               label={b("subscript")}
               iconOnly
-              active={textStyle?.script === "subscript"}
+              active={every((item) => item.script === "subscript")}
               disabled={!hasSelection}
               onClick={() =>
-                actions.setTextStyle(
-                  textStylePatch({
-                    script: textStyle?.script === "subscript" ? "none" : "subscript",
-                  }),
-                )
+                text({
+                  script: every((item) => item.script === "subscript") ? "none" : "subscript",
+                })
               }
             />
-            <RibbonMenu
-              icon="lineSpacing"
-              label={b("lineSpacing")}
-              iconOnly
+            {/* 文本在路径上：还没做（参考软件里也是禁用占位） */}
+            <PlaceholderButton label={b("textOnPath")} icon={<TextOnPathGlyph />} />
+          </Row>
+          <Row>
+            <LineSpacingMenu
+              value={textStyle?.line_height}
               disabled={!hasSelection}
-            >
-              <RibbonMenuChoices
-                options={LINE_HEIGHTS.map((value) => ({ value, label: String(value) }))}
-                value={textStyle?.line_height}
-                onPick={(line_height) => text({ line_height })}
-              />
-            </RibbonMenu>
-            <SmallButton
-              icon="bullets"
-              label={b("bullets")}
-              iconOnly
-              disabled={!hasSelection}
-              active={textStyle?.list === "bullet"}
-              onClick={() => text({ list: textStyle?.list === "bullet" ? "none" : "bullet" })}
+              onPick={(line_height) => text({ line_height })}
             />
-            <SmallButton
-              icon="numbering"
-              label={b("numbering")}
-              iconOnly
-              disabled={!hasSelection}
-              active={textStyle?.list === "decimal"}
-              onClick={() => text({ list: textStyle?.list === "decimal" ? "none" : "decimal" })}
-            />
-            <RibbonMenu
-              icon="highlight"
+            {/* 项目符号或编号：主体切换默认项目符号，箭头选样式 */}
+            <ListStyleSplitButton style={textStyle} disabled={!hasSelection} onPick={text} />
+            {/* 高光：柔和的荧光色系做主题颜色，原来的纯色做标准颜色；按钮底色是当前高光色 */}
+            <ColorMenuButton
               label={b("highlight")}
-              iconOnly
+              icon="highlight"
+              look="swatch"
+              value={textStyle?.highlight ?? null}
+              allowNone
+              noneLabel={m("noHighlight")}
+              themeColors={documentColors.highlight.theme}
+              standardColors={documentColors.highlight.presets}
               disabled={!hasSelection}
-              items={[
-                {
-                  label: m("noHighlight"),
-                  active: !textStyle?.highlight,
-                  onPick: () => text({ highlight: { color: null } }),
-                },
-              ]}
-            >
-              <RibbonMenuHeading>{m("highlightColor")}</RibbonMenuHeading>
-              <RibbonMenuSwatches
-                colors={documentColors.highlight.presets}
-                onPick={(color) => text({ highlight: { color } })}
-              />
-            </RibbonMenu>
-            <RibbonMenu icon="fontColor" label={b("fontColor")} iconOnly disabled={!hasSelection}>
-              <RibbonMenuSwatches
-                colors={documentColors.palette}
-                onPick={(color) => text({ color })}
-              />
-            </RibbonMenu>
+              onChange={(color) => text({ highlight: { color } })}
+            />
+            <ColorMenuButton
+              label={b("fontColor")}
+              icon="fontColor"
+              look="bar"
+              value={textStyle?.color ?? null}
+              disabled={!hasSelection}
+              onChange={(color) => text({ color })}
+            />
           </Row>
         </Stack>
       </RibbonGroup>
@@ -660,6 +622,7 @@ function HomeTab() {
   );
 }
 
+/** 插入选项卡。引擎只有形状 / 文本 / 连接线三种元素：表格、模板、图片这一类做不了的一律禁用并带提示。 */
 function InsertTab() {
   const { t } = useTranslation();
   const actions = useEditorActions();
@@ -670,49 +633,144 @@ function InsertTab() {
       <RibbonGroup label={g("page")}>
         <BigButton icon="page" label={b("blankPage")} onClick={actions.addPage} />
       </RibbonGroup>
+      {/* 表格、模板：没有表格元素，也没有可跳转的模板库——禁用，也不带下拉箭头 */}
       <RibbonGroup label={g("table")}>
-        <BigButton icon="table" label={b("table")} menu />
+        <PlannedButton icon="table" label={b("table")} />
       </RibbonGroup>
       <RibbonGroup label={g("illustration")}>
-        <BigButton icon="template" label={b("template")} menu />
-        <BigButton icon="image" label={b("image")} />
-        <BigButton icon="chart" label={b("chart")} />
-        <BigButton icon="timeline" label={b("timeline")} />
-        <BigButton icon="map" label={b("map")} />
-        <BigButton icon="mermaid" label={b("codeDiagram")} />
+        <PlannedButton icon="template" label={b("template")} />
+        <PlannedButton icon="image" label={b("image")} />
+        <PlannedButton icon="chart" label={b("chart")} />
+        <PlannedButton icon="timeline" label={b("timeline")} />
+        <PlannedButton icon="map" label={b("map")} />
+        <PlannedButton icon="mermaid" label={b("codeDiagram")} />
       </RibbonGroup>
       <RibbonGroup label={g("parts")}>
-        <BigButton icon="container" label={b("container")} />
-        <BigButton icon="shapePart" label={b("shapePart")} />
+        {/* 容器 / 形状：带下拉的大按钮，浮层是符号选择器（容器只列「标题栏与容器」分类） */}
+        <RibbonMenu icon="container" label={b("container")} trigger={BigButtonTrigger}>
+          <SymbolPicker category="frame" onPick={actions.insertSymbol} />
+        </RibbonMenu>
+        <RibbonMenu icon="shapePart" label={b("shapePart")} trigger={BigButtonTrigger}>
+          <SymbolPicker onPick={actions.insertSymbol} />
+        </RibbonMenu>
       </RibbonGroup>
       <RibbonGroup label={g("text")}>
         <BigButton icon="vectorText" label={b("vectorText")} onClick={actions.insertText} />
-        <BigButton icon="verticalText" label={b("verticalText")} />
-        <BigButton icon="formula" label={b("formula")} />
-        <BigButton icon="symbolFont" label={b("symbolFont")} />
-        <BigButton icon="pageNumber" label={b("pageNumber")} />
-        <BigButton icon="date" label={b("date")} />
+        <PlannedButton icon="verticalText" label={b("verticalText")} />
+        <PlannedButton icon="formula" label={b("formula")} />
+        <RibbonMenu
+          icon="symbolFont"
+          label={b("symbolFont")}
+          trigger={BigButtonTrigger}
+          triggerProps={{ keepFocus: true }}
+        >
+          <SymbolCharGrid onPick={actions.insertSymbolChar} />
+        </RibbonMenu>
+        <PlannedButton icon="pageNumber" label={b("pageNumber")} />
+        <PlannedButton icon="date" label={b("date")} />
       </RibbonGroup>
       <RibbonGroup label={g("other")}>
-        <BigButton icon="hyperlink" label={b("hyperlink")} disabled />
-        <BigButton icon="attachment" label={b("attachment")} />
-        <BigButton icon="comment" label={b("annotation")} disabled />
-        <BigButton icon="comment" label={b("comment")} />
-        <BigButton icon="qr" label={b("qr")} />
+        <PlannedButton icon="hyperlink" label={b("hyperlink")} />
+        <PlannedButton icon="attachment" label={b("attachment")} />
+        <PlannedButton icon="comment" label={b("annotation")} />
+        <PlannedButton icon="comment" label={b("comment")} />
+        <PlannedButton icon="qr" label={b("qr")} />
       </RibbonGroup>
     </>
   );
 }
 
+/** 「字体符号」下拉里的字符分组：对勾与星号、箭头、数学符号、希腊字母（都是文本，不涉及素材）。 */
+const SYMBOL_CHARS: readonly { group: string; chars: readonly string[] }[] = [
+  { group: "marks", chars: ["✓", "✔", "✗", "✘", "★", "☆", "☐", "☑", "☒"] },
+  { group: "arrows", chars: ["←", "→", "↑", "↓", "↔", "↕", "⇐", "⇒", "⇑", "⇓"] },
+  { group: "math", chars: ["±", "×", "÷", "≠", "≤", "≥", "≈", "∞", "∑", "√", "∫", "∠"] },
+  {
+    group: "greek",
+    chars: [
+      "α",
+      "β",
+      "γ",
+      "δ",
+      "ε",
+      "ζ",
+      "η",
+      "θ",
+      "λ",
+      "μ",
+      "ξ",
+      "π",
+      "ρ",
+      "σ",
+      "φ",
+      "ω",
+      "Δ",
+      "Θ",
+      "Λ",
+      "Σ",
+      "Φ",
+      "Ψ",
+      "Ω",
+    ],
+  },
+];
+
+/** 「字体符号」浮层：常用特殊字符的网格，点一下插进正在编辑的文字（没在编辑就新建文本框）。 */
+function SymbolCharGrid({ onPick }: { onPick: (char: string) => void }) {
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  return (
+    <div className="max-h-72 overflow-y-auto">
+      {SYMBOL_CHARS.map(({ group, chars }) => (
+        <div key={group} role="group" aria-label={t(`ribbon.symbols.${group}`)}>
+          <RibbonMenuHeading>{t(`ribbon.symbols.${group}`)}</RibbonMenuHeading>
+          <div className="grid grid-cols-10 gap-0.5 px-2 py-1">
+            {chars.map((char) => (
+              <button
+                key={char}
+                type="button"
+                title={char}
+                aria-label={char}
+                // 按下时不抢焦点：正在编辑的文字框保得住焦点，字符才插得进光标处
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  onPick(char);
+                  close();
+                }}
+                className="flex h-6 w-6 items-center justify-center rounded-sm text-sm text-foreground hover:bg-accent hover:text-primary"
+              >
+                {char}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function DesignTab() {
   const { t } = useTranslation();
-  const { themes, theme, applyTheme } = useEditorActions();
+  const actions = useEditorActions();
+  const { scene, themes, theme, applyTheme, page } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
+  const m = (id: string) => t(`ribbon.menu.${id}`);
+  const background = scene?.page.background ?? null;
   return (
     <>
       <RibbonGroup>
-        <BigButton icon="beautify" label={b("oneClickBeautify")} tall />
+        {/* 一键美化（确定性版本）：套用排在当前主题后面的下一套内置主题，循环着来 */}
+        <BigButton
+          icon="beautify"
+          label={b("oneClickBeautify")}
+          tall
+          disabled={themes.length === 0}
+          onClick={() => {
+            const next = nextThemeId(themes, theme);
+            if (next) applyTheme(next);
+          }}
+        />
       </RibbonGroup>
       {/* 主题画廊：点一下给当前页套用；示意小图按主题的配色上色 */}
       <RibbonGroup label={g("beautify")}>
@@ -740,31 +798,51 @@ function DesignTab() {
         </Gallery>
       </RibbonGroup>
       <RibbonGroup label={g("background")}>
+        {/* 颜色 / 连接线 / 文本：主题只有一套配色，没有方案可选——禁用并带提示 */}
         <Stack className="mr-1">
-          <SmallButton icon="color" label={b("color")} menu />
-          <SmallButton icon="connectorStyle" label={b("connectorStyle")} menu />
-          <SmallButton icon="textStyle" label={b("textStyle")} menu />
+          <PlannedButton variant="small" icon="color" label={b("color")} />
+          <PlannedButton variant="small" icon="connectorStyle" label={b("connectorStyle")} />
+          <PlannedButton variant="small" icon="textStyle" label={b("textStyle")} />
         </Stack>
-        <BigButton icon="bgGrid" label={b("bgGrid")} />
-        <BigButton icon="bgSolid" label={b("bgSolid")} active />
-        <BigButton icon="bgColor" label={b("bgColor")} />
-        <BigButton icon="bgImage" label={b("bgImage")} />
-        <BigButton icon="borderTitle" label={b("borderTitle")} />
-        <BigButton icon="watermark" label={b("watermark")} />
+        {/* 页面背景只有纯色一种：网格背景 / 背景图片 / 边框和标题 / 水印做不了 */}
+        <PlannedButton icon="bgGrid" label={b("bgGrid")} />
+        {/* 纯色背景是切换按钮：按下态 = 当前页有背景色 */}
+        <BigButton
+          icon="bgSolid"
+          label={b("bgSolid")}
+          active={background !== null}
+          onClick={() => toggleSolidBackground(actions)}
+        />
+        <RibbonMenu
+          icon="bgColor"
+          label={b("bgColor")}
+          trigger={BigButtonTrigger}
+          items={[
+            {
+              label: m("noBackground"),
+              active: background === null,
+              onPick: () => page({ kind: "background", color: null }),
+            },
+          ]}
+        >
+          <RibbonMenuSwatchGrid
+            colors={documentColors.palette}
+            value={background}
+            onPick={(color) => page({ kind: "background", color })}
+          />
+        </RibbonMenu>
+        <PlannedButton icon="bgImage" label={b("bgImage")} />
+        <PlannedButton icon="borderTitle" label={b("borderTitle")} />
+        <PlannedButton icon="watermark" label={b("watermark")} />
       </RibbonGroup>
       <RibbonGroup label={g("pageSetup")} launcher>
-        <BigButton icon="autoExpand" label={b("autoExpand")} active />
-        <BigButton icon="fitToDrawing" label={b("fitToDrawing")} />
-        <BigButton icon="orientation" label={b("orientation")} />
-        <BigButton icon="pageSize" label={b("pageSize")} />
-        <BigButton icon="jumper" label={b("jumper")} />
-        <BigButton icon="unit" label={b("unit")} />
+        <PageSetupButtons autoExpand extras />
       </RibbonGroup>
     </>
   );
 }
 
-/** 「显示」组里的开关项。`onToggle` 为空的是还没接线的开关：照常展示，点了不响应。 */
+/** 「显示」组里的开关项。 */
 function CheckItem({
   label,
   checked,
@@ -774,7 +852,7 @@ function CheckItem({
   label: string;
   checked: boolean;
   icon?: IconName;
-  onToggle?: () => void;
+  onToggle: () => void;
 }) {
   return (
     <button
@@ -806,7 +884,9 @@ function ViewTab() {
     scene,
     view,
     setView,
-    openPanel,
+    selectRibbonTab,
+    zoom,
+    setZoom,
     zoomOut,
     fitPage,
     fitWidth,
@@ -816,20 +896,7 @@ function ViewTab() {
   } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
-  const m = (id: string) => t(`ribbon.menu.${id}`);
   const current = scene?.page;
-  const landscape = !current || current.width >= current.height;
-  /** 换方向：宽高对调，保持较长的一边横过来 / 竖起来。 */
-  const setOrientation = (nextLandscape: boolean) => {
-    if (!current || nextLandscape === landscape) return;
-    const long = Math.max(current.width, current.height);
-    const short = Math.min(current.width, current.height);
-    page({
-      kind: "resize",
-      width: nextLandscape ? long : short,
-      height: nextLandscape ? short : long,
-    });
-  };
   return (
     <>
       <RibbonGroup label={g("slideshow")} launcher>
@@ -856,14 +923,14 @@ function ViewTab() {
           active={!view.background}
           onClick={() => setView({ background: false })}
         />
-        {/* 背景视图：淡化页面内容，并打开可以改页面背景的样式面板 */}
+        {/* 背景视图：淡化页面内容，并把功能区带到「设计」——背景颜色与页面设置都在那里 */}
         <BigButton
           icon="backgroundView"
           label={b("backgroundView")}
           active={view.background}
           onClick={() => {
             setView({ background: true });
-            openPanel("style");
+            selectRibbonTab("design");
           }}
         />
       </RibbonGroup>
@@ -916,7 +983,15 @@ function ViewTab() {
       <RibbonGroup label={g("zoom")}>
         <Stack>
           <Row>
+            {/* 缩放是分裂按钮：主体缩小一步，箭头点是缩放预设（当前缩放高亮） */}
             <SmallButton icon="zoomOut" label={b("zoomOut")} onClick={zoomOut} />
+            <RibbonMenu icon="caretDown" label={b("zoomPresets")} iconOnly>
+              <RibbonMenuList
+                options={ZOOM_PRESETS.map((percent) => ({ value: percent, label: `${percent}%` }))}
+                value={zoomPresetOf(zoom) ?? undefined}
+                onPick={(percent) => setZoom(zoomOfPreset(percent))}
+              />
+            </RibbonMenu>
             <SmallButton
               icon="pagePreview"
               label={b("pagePreview")}
@@ -930,31 +1005,7 @@ function ViewTab() {
         </Stack>
       </RibbonGroup>
       <RibbonGroup label={g("pageSetup")}>
-        <BigButton
-          icon="fitToDrawing"
-          label={b("fitToDrawing")}
-          onClick={() => page({ kind: "fit_to_drawing" })}
-        />
-        <RibbonMenu icon="orientation" label={b("orientation")}>
-          <RibbonMenuChoices
-            options={[
-              { value: "landscape", label: m("orientationLandscape") },
-              { value: "portrait", label: m("orientationPortrait") },
-            ]}
-            value={landscape ? "landscape" : "portrait"}
-            onPick={(next) => setOrientation(next === "landscape")}
-          />
-        </RibbonMenu>
-        <RibbonMenu icon="pageSize" label={b("pageSize")}>
-          <RibbonMenuList
-            options={PAGE_PRESETS.map((preset) => ({ value: preset.id, label: preset.id }))}
-            value={current ? matchPreset(current.width, current.height)?.id : undefined}
-            onPick={(id) => {
-              if (current)
-                page({ kind: "resize", ...presetSize(id, landscape ? "landscape" : "portrait") });
-            }}
-          />
-        </RibbonMenu>
+        <PageSetupButtons />
       </RibbonGroup>
     </>
   );
@@ -962,48 +1013,86 @@ function ViewTab() {
 
 function SymbolsTab() {
   const { t } = useTranslation();
+  const { tool, setTool, openLibraryDialog } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   return (
     <>
       <RibbonGroup label={g("library")}>
         <Stack>
-          <BigButton icon="newLibrary" label={b("newLibrary")} compact iconSize={16} />
+          {/* 新建库对应「我的库」，没实现 */}
+          <PlannedButton
+            icon="newLibrary"
+            label={b("newLibrary")}
+            variant="compact"
+            iconSize={16}
+          />
+          {/* 预定义库 = 符号库目录对话框 */}
           <BigButton
             icon="predefinedLibrary"
             label={b("predefinedLibrary")}
             compact
             iconSize={16}
+            onClick={openLibraryDialog}
           />
         </Stack>
       </RibbonGroup>
       <RibbonGroup label={g("drawTools")}>
-        <BigButton icon="select" label={b("select")} />
-        <BigButton icon="penTool" label={b("penTool")} />
-        <BigButton icon="pencil" label={b("pencil")} />
-        <BigButton icon="moveAnchor" label={b("moveAnchor")} />
-        <BigButton icon="addAnchor" label={b("addAnchor")} />
-        <BigButton icon="deleteAnchor" label={b("deleteAnchor")} />
-        <BigButton icon="convertAnchor" label={b("convertAnchor")} />
+        {/* 选择是切换按钮：按下态 = 当前就是选择工具 */}
+        <BigButton
+          icon="select"
+          label={b("select")}
+          active={tool === "select"}
+          onClick={() => setTool("select")}
+        />
+        {/* 钢笔 / 铅笔 / 锚点：引擎没有路径编辑 */}
+        <PlannedButton icon="penTool" label={b("penTool")} />
+        <PlannedButton icon="pencil" label={b("pencil")} />
+        <PlannedButton icon="moveAnchor" label={b("moveAnchor")} />
+        <PlannedButton icon="addAnchor" label={b("addAnchor")} />
+        <PlannedButton icon="deleteAnchor" label={b("deleteAnchor")} />
+        <PlannedButton icon="convertAnchor" label={b("convertAnchor")} />
       </RibbonGroup>
       <RibbonGroup label={g("boolean")}>
+        {/* 布尔操作：引擎没有路径布尔运算 */}
         <div className="grid grid-cols-3 content-start gap-0.5">
-          <BigButton icon="boolUnion" label={b("boolUnion")} compact iconSize={18} />
-          <BigButton icon="boolCombine" label={b("boolCombine")} compact iconSize={18} />
-          <BigButton icon="boolClip" label={b("boolClipTop")} compact iconSize={18} />
-          <BigButton icon="boolSplit" label={b("boolSplit")} compact iconSize={18} />
-          <BigButton icon="boolIntersect" label={b("boolIntersect")} compact iconSize={18} />
-          <BigButton icon="boolSubtract" label={b("boolClipBottom")} compact iconSize={18} />
+          <PlannedButton icon="boolUnion" label={b("boolUnion")} variant="compact" iconSize={18} />
+          <PlannedButton
+            icon="boolCombine"
+            label={b("boolCombine")}
+            variant="compact"
+            iconSize={18}
+          />
+          <PlannedButton icon="boolClip" label={b("boolClipTop")} variant="compact" iconSize={18} />
+          <PlannedButton icon="boolSplit" label={b("boolSplit")} variant="compact" iconSize={18} />
+          <PlannedButton
+            icon="boolIntersect"
+            label={b("boolIntersect")}
+            variant="compact"
+            iconSize={18}
+          />
+          <PlannedButton
+            icon="boolSubtract"
+            label={b("boolClipBottom")}
+            variant="compact"
+            iconSize={18}
+          />
         </div>
       </RibbonGroup>
       <RibbonGroup label={g("symbolEdit")}>
-        <BigButton icon="textTool" label={b("textTool")} disabled />
-        <BigButton icon="portTool" label={b("portTool")} />
-        <BigButton icon="symbolData" label={b("symbolData")} />
-        <BigButton icon="smartShape" label={b("smartShape")} disabled />
+        {/* 文本工具与「开始」里的「文本」同一个工具 */}
+        <BigButton
+          icon="textTool"
+          label={b("textTool")}
+          active={tool === "text"}
+          onClick={() => setTool("text")}
+        />
+        <PlannedButton icon="portTool" label={b("portTool")} />
+        <PlannedButton icon="symbolData" label={b("symbolData")} />
+        <PlannedButton icon="smartShape" label={b("smartShape")} />
       </RibbonGroup>
       <RibbonGroup label={g("save")}>
-        <BigButton icon="saveSymbol" label={b("saveSymbol")} />
+        <PlannedButton icon="saveSymbol" label={b("saveSymbol")} />
       </RibbonGroup>
     </>
   );
@@ -1011,22 +1100,27 @@ function SymbolsTab() {
 
 function AdvancedTab() {
   const { t } = useTranslation();
+  const { openFindReplace } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   return (
     <>
+      {/* 历史版本 / 文件恢复 / 文件加密都依赖云文档、多文档或另存为 */}
       <RibbonGroup label={g("file")}>
-        <BigButton icon="historyVersions" label={b("historyVersions")} />
-        <BigButton icon="fileRecovery" label={b("fileRecovery")} />
-        <BigButton icon="fileEncrypt" label={b("fileEncrypt")} />
+        <PlannedButton icon="historyVersions" label={b("historyVersions")} />
+        <PlannedButton icon="fileRecovery" label={b("fileRecovery")} />
+        <PlannedButton icon="fileEncrypt" label={b("fileEncrypt")} />
       </RibbonGroup>
       <RibbonGroup label={g("proofread")}>
-        <BigButton icon="spellCheck" label={b("spellCheck")} />
-        <BigButton icon="find" label={b("find")} />
+        {/* 拼写检查需要词典 */}
+        <PlannedButton icon="spellCheck" label={b("spellCheck")} />
+        <BigButton icon="find" label={b("find")} onClick={openFindReplace} />
       </RibbonGroup>
       <RibbonGroup label={g("other")}>
-        <BigButton icon="dataShapes" label={b("dataShapes")} />
-        <BigButton icon="screenshot" label={b("screenshot")} />
+        {/* 形状数据要给元素加属性表；截取屏幕需要图片元素与系统截屏 */}
+        <PlannedButton icon="dataShapes" label={b("dataShapes")} />
+        <ShapeStatsMenu />
+        <PlannedButton icon="screenshot" label={b("screenshot")} />
       </RibbonGroup>
     </>
   );

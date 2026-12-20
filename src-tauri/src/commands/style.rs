@@ -102,6 +102,8 @@ pub fn handle_text_style_set(
     req: TextStyleRequest,
 ) -> AppResult<SceneDto> {
     let zoom = req.zoom;
+    // 还没有文字的图形第一次设字体：没给的项以「默认文字」为底
+    let text_defaults = state.settings.text.text_style();
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?.clone();
@@ -109,7 +111,7 @@ pub fn handle_text_style_set(
             .elements
             .iter()
             .filter(|element| editor.selection.contains(&element.base().id))
-            .filter_map(|element| apply_text_style(element, &req.style))
+            .filter_map(|element| apply_text_style(element, &req.style, &text_defaults))
             .collect();
         let change = ops::update_elements(&page, &updated)?;
         commit_change(editor, change, None)?;
@@ -118,10 +120,13 @@ pub fn handle_text_style_set(
     scene_snapshot(state, zoom)
 }
 
-/// 给元素改文字样式。图形还没有文字时也记下这次改动：挂一段空文字带上改过的样式，
-/// 之后在图形里输入的文字就用它（字体、字号不必等输了字再调）。连接线没有标注、
-/// 或别的没有文字的情况返回 `None`（不参与更新）。
-fn apply_text_style(element: &Element, patch: &TextStylePatch) -> Option<Element> {
+/// 给元素改文字样式。图形 / 连接线还没有文字时也记下这次改动：挂一段空文字带上改过的样式，
+/// 之后输入的文字就用它（字体、字号不必等输了字再调）。三种元素都参与更新。
+fn apply_text_style(
+    element: &Element,
+    patch: &TextStylePatch,
+    text_defaults: &TextStyle,
+) -> Option<Element> {
     let mut element = element.clone();
     match &mut element {
         Element::Shape(shape) => {
@@ -129,7 +134,7 @@ fn apply_text_style(element: &Element, patch: &TextStylePatch) -> Option<Element
                 .text
                 .as_ref()
                 .map(|text| text.style.clone())
-                .unwrap_or_default();
+                .unwrap_or_else(|| text_defaults.clone());
             patch_text_style(&mut style, patch);
             match shape.text.as_mut() {
                 Some(text) => text.style = style,
@@ -142,15 +147,32 @@ fn apply_text_style(element: &Element, patch: &TextStylePatch) -> Option<Element
             }
         }
         Element::Connector(connector) => {
-            let style = connector.text.as_mut().map(|text| &mut text.style)?;
-            patch_text_style(style, patch);
+            // 与图形同一套做法：没有标注也挂一段空文字。空内容不排版、不画（`render_connector`），
+            // 但样式随渲染项带出去，功能区回显得到
+            let mut style = connector
+                .text
+                .as_ref()
+                .map(|text| text.style.clone())
+                .unwrap_or_else(|| text_defaults.clone());
+            patch_text_style(&mut style, patch);
+            match connector.text.as_mut() {
+                Some(text) => text.style = style,
+                None => {
+                    connector.text = Some(crate::engine::model::TextProps {
+                        content: String::new(),
+                        style,
+                    })
+                }
+            }
         }
         Element::Text(text) => patch_text_style(&mut text.text.style, patch),
     }
     Some(element)
 }
 
-fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
+/// 把字段级补丁套到一份文字样式上（`None` 的字段不改）：改选中元素的文字样式与插入带预置样式的
+/// 文本框（`text_insert`）共用，两处的取值范围（字号下限、行距范围）才是同一套。
+pub(crate) fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
     if let Some(font_family) = &patch.font_family {
         style.font_family = font_family.clone();
     }
@@ -169,6 +191,9 @@ fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
     if let Some(underline) = patch.underline {
         style.underline = underline;
     }
+    if let Some(strike) = patch.strike {
+        style.strike = strike;
+    }
     if let Some(align) = patch.align {
         style.align = align;
     }
@@ -180,6 +205,13 @@ fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
     }
     if let Some(list) = patch.list {
         style.list = list;
+    }
+    if let Some(format) = patch.list_format {
+        style.list_format = Some(format);
+        // 只给了格式、没给种类：种类跟着格式走（选了「①」就是编号列表）
+        if patch.list.is_none() {
+            style.list = format.kind();
+        }
     }
     if let Some(script) = patch.script {
         style.script = script;
@@ -281,6 +313,8 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
             _ => None,
         }
     };
+    // 图形 / 连接线第一次输入文字：新建的文字用「默认文字」的样式
+    let text_defaults = state.settings.text.text_style();
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?.clone();
@@ -295,8 +329,10 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
                 _ => {
                     let mut updated = element;
                     match &mut updated {
-                        Element::Shape(shape) => set_text(&mut shape.text, ""),
-                        Element::Connector(connector) => set_text(&mut connector.text, ""),
+                        Element::Shape(shape) => set_text(&mut shape.text, "", &text_defaults),
+                        Element::Connector(connector) => {
+                            set_text(&mut connector.text, "", &text_defaults)
+                        }
                         Element::Text(_) => unreachable!("文本框在上面已经删掉"),
                     }
                     ops::update_elements(&page, &[updated])?
@@ -305,8 +341,10 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
         } else {
             let mut updated = element;
             match &mut updated {
-                Element::Shape(shape) => set_text(&mut shape.text, content),
-                Element::Connector(connector) => set_text(&mut connector.text, content),
+                Element::Shape(shape) => set_text(&mut shape.text, content, &text_defaults),
+                Element::Connector(connector) => {
+                    set_text(&mut connector.text, content, &text_defaults)
+                }
                 Element::Text(text) => {
                     text.text.content = content.to_string();
                     if let Some(height) = fitted {
@@ -333,7 +371,7 @@ fn grow_to_height(text: &mut TextElement, height: f64) {
     }
 }
 
-fn set_text(text: &mut Option<TextProps>, content: &str) {
+fn set_text(text: &mut Option<TextProps>, content: &str, text_defaults: &TextStyle) {
     if content.is_empty() {
         *text = None;
         return;
@@ -343,7 +381,7 @@ fn set_text(text: &mut Option<TextProps>, content: &str) {
         None => {
             *text = Some(TextProps {
                 content: content.to_string(),
-                style: TextStyle::default(),
+                style: text_defaults.clone(),
             })
         }
     }
@@ -375,7 +413,8 @@ mod tests {
     use crate::commands::edit::handle_element_insert;
     use crate::engine::dto::{InsertShapeRequest, NewDocRequest, StrokePatch, TextInsertRequest};
     use crate::engine::model::{
-        Arrowhead, ConnectorKind, DashStyle, Fill, FillKind, ShapeKind, TextAlign,
+        Arrowhead, ConnectorKind, DashStyle, Fill, FillKind, ListFormat, ListStyle, ShapeKind,
+        TextAlign,
     };
 
     /// 新建文档，插入一个居中的矩形并选中它。
@@ -580,6 +619,8 @@ mod tests {
                     list: None,
                     script: None,
                     highlight: None,
+                    strike: None,
+                    list_format: None,
                 },
                 zoom: 1.0,
             },
@@ -607,6 +648,7 @@ mod tests {
                 width: 200.0,
                 height: 40.0,
                 zoom: 1.0,
+                style: None,
             },
         )
         .expect("文本框");
@@ -639,6 +681,7 @@ mod tests {
                 width: 200.0,
                 height: 40.0,
                 zoom: 1.0,
+                style: None,
             },
         )
         .expect("文本框");
@@ -757,6 +800,8 @@ mod tests {
             list: None,
             script: None,
             highlight: None,
+            strike: None,
+            list_format: None,
         }
     }
 
@@ -899,6 +944,61 @@ mod tests {
     }
 
     #[test]
+    fn format_painter_carries_strike_and_list_format_with_the_text_style() {
+        use crate::commands::edit::{handle_element_insert, handle_selection_set};
+        use crate::engine::dto::SelectionSetRequest;
+        let mut state = state_with_shape();
+        let source = snapshot_id(&state, 0);
+        let scene = handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Ellipse,
+                x: 300.0,
+                y: 100.0,
+                width: 100.0,
+                height: 50.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+            },
+        )
+        .expect("第二个图形");
+        let target = scene.items[1].id.clone();
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![source.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("选中源");
+        // 源：删除线 + 空心项目符号
+        let mut patch = text_patch();
+        patch.strike = Some(true);
+        patch.list = Some(ListStyle::Bullet);
+        patch.list_format = Some(ListFormat::Circle);
+        set_text_style(&mut state, patch);
+
+        // 格式刷整体克隆文字样式：目标还没有文字，样式预先备好，删除线与列表格式都在
+        let scene = handle_style_copy(
+            &mut state,
+            StyleCopyRequest {
+                source,
+                targets: vec![target],
+                zoom: 1.0,
+            },
+        )
+        .expect("格式刷");
+        let style = scene.items[1]
+            .text_style
+            .as_ref()
+            .expect("预先备好文字样式");
+        assert!(style.strike);
+        assert_eq!(style.list, ListStyle::Bullet);
+        assert_eq!(style.list_format, Some(ListFormat::Circle));
+    }
+
+    #[test]
     fn text_style_on_a_shape_without_text_is_kept_for_later_input() {
         let mut state = state_with_shape();
         let mut patch = text_patch();
@@ -919,6 +1019,184 @@ mod tests {
         assert_eq!(scene.items[0].text[0].style.font_size, 18.0);
         assert!(scene.items[0].text[0].style.bold);
         assert_eq!(scene.items[0].text[0].content, "标题");
+    }
+
+    /// 发一次文字样式补丁，返回场景。
+    fn set_text_style(state: &mut EngineState, patch: TextStylePatch) -> SceneDto {
+        handle_text_style_set(
+            state,
+            TextStyleRequest {
+                style: patch,
+                zoom: 1.0,
+            },
+        )
+        .expect("文字样式")
+    }
+
+    /// 画布上某个渲染项的文字行内容。
+    fn contents_of(scene: &SceneDto, index: usize) -> Vec<&str> {
+        scene.items[index]
+            .text
+            .iter()
+            .map(|line| line.content.as_str())
+            .collect()
+    }
+
+    /// 一页三个元素：矩形 (100,100)、椭圆 (300,100)、连它们的一条直线；选中的是新连接线。返回它的 id。
+    fn state_with_connector() -> (EngineState, String) {
+        let mut state = state_with_shape();
+        handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Ellipse,
+                x: 300.0,
+                y: 100.0,
+                width: 100.0,
+                height: 50.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+            },
+        )
+        .expect("第二个图形");
+        let scene = crate::commands::arrange::handle_connector_insert(
+            &mut state,
+            crate::engine::dto::ConnectorInsertRequest {
+                start: crate::engine::geom::Point::new(200.0, 125.0),
+                end: crate::engine::geom::Point::new(300.0, 125.0),
+                connector: ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        let id = scene.items[2].id.clone();
+        (state, id)
+    }
+
+    #[test]
+    fn text_style_set_reports_the_style_of_a_shape_without_text() {
+        // 没文字的图形设了文字样式：画布上没有文字行，但样式随渲染项带出去，功能区才回显得到
+        let mut state = state_with_shape();
+        let mut patch = text_patch();
+        patch.font_size = Some(20.0);
+        patch.bold = Some(true);
+        let scene = set_text_style(&mut state, patch);
+        let item = &scene.items[0];
+        assert!(item.text.is_empty(), "还没输入文字，不该有文字行");
+        let style = item.text_style.as_ref().expect("渲染项带文字样式");
+        assert_eq!(style.font_size, 20.0);
+        assert!(style.bold);
+    }
+
+    #[test]
+    fn strike_patch_toggles_and_undoes() {
+        let mut state = state_with_shape();
+        commit_text(&mut state, "删掉这行");
+        let mut patch = text_patch();
+        patch.strike = Some(true);
+        let scene = set_text_style(&mut state, patch);
+        assert!(scene.items[0].text[0].style.strike);
+        assert!(scene.items[0].text_style.as_ref().expect("文字样式").strike);
+
+        // 再点一下取消；撤销一步回到有删除线
+        let mut patch = text_patch();
+        patch.strike = Some(false);
+        let scene = set_text_style(&mut state, patch);
+        assert!(!scene.items[0].text[0].style.strike);
+        let scene = crate::commands::edit::handle_undo(
+            &mut state,
+            crate::engine::dto::SceneRequest { zoom: 1.0 },
+        )
+        .expect("撤销");
+        assert!(scene.items[0].text[0].style.strike);
+    }
+
+    #[test]
+    fn list_format_patch_sets_the_marker_and_the_kind_follows_the_format() {
+        let mut state = state_with_shape();
+        commit_text(&mut state, "一\n二\n三");
+
+        // 只给格式：种类跟着格式走（罗马数字是编号）
+        let mut patch = text_patch();
+        patch.list_format = Some(ListFormat::LowerRoman);
+        let scene = set_text_style(&mut state, patch);
+        assert_eq!(contents_of(&scene, 0), ["i. 一", "ii. 二", "iii. 三"]);
+
+        // 种类与格式一起给
+        let mut patch = text_patch();
+        patch.list = Some(ListStyle::Bullet);
+        patch.list_format = Some(ListFormat::Square);
+        let scene = set_text_style(&mut state, patch);
+        assert_eq!(contents_of(&scene, 0), ["▪ 一", "▪ 二", "▪ 三"]);
+
+        // 只换种类：留着的格式与新种类对不上，按种类的默认格式
+        let mut patch = text_patch();
+        patch.list = Some(ListStyle::Decimal);
+        let scene = set_text_style(&mut state, patch);
+        assert_eq!(contents_of(&scene, 0), ["1. 一", "2. 二", "3. 三"]);
+
+        // 关掉列表
+        let mut patch = text_patch();
+        patch.list = Some(ListStyle::None);
+        let scene = set_text_style(&mut state, patch);
+        assert_eq!(contents_of(&scene, 0), ["一", "二", "三"]);
+    }
+
+    #[test]
+    fn text_style_request_without_the_new_fields_still_applies() {
+        // 旧前端 / 联调桥发来的补丁里没有 strike 与 list_format：按「不改」处理
+        let patch: TextStylePatch = serde_json::from_value(serde_json::json!({
+            "font_family": null,
+            "font_size": null,
+            "color": null,
+            "bold": true,
+            "italic": null,
+            "underline": null,
+            "align": null,
+            "v_align": null,
+            "line_height": null,
+            "list": null,
+            "script": null,
+            "highlight": null,
+        }))
+        .expect("缺新字段的补丁照样读得进来");
+        assert_eq!(patch.strike, None);
+        assert_eq!(patch.list_format, None);
+        let mut state = state_with_shape();
+        commit_text(&mut state, "x");
+        let scene = set_text_style(&mut state, patch);
+        let style = &scene.items[0].text[0].style;
+        assert!(style.bold);
+        assert!(!style.strike);
+        assert_eq!(style.list_format, None);
+    }
+
+    #[test]
+    fn text_style_on_a_connector_without_a_label_is_kept_for_later() {
+        let (mut state, id) = state_with_connector();
+        // 没有标注：改文字样式不再被丢掉——挂一段空标注记下样式，画布上不多出任何文字行
+        let mut patch = text_patch();
+        patch.font_size = Some(16.0);
+        patch.color = Some("#ff0000".to_string());
+        patch.strike = Some(true);
+        let scene = set_text_style(&mut state, patch);
+        let item = &scene.items[2];
+        assert_eq!(item.id, id);
+        assert!(item.text.is_empty());
+        let style = item.text_style.as_ref().expect("渲染项带文字样式");
+        assert_eq!(style.font_size, 16.0);
+        assert_eq!(style.color, "#ff0000");
+        assert!(style.strike);
+
+        // 之后加的标注用它；清空标注后空标注收走，样式不再带着
+        let scene = commit_id(&mut state, &id, "标注");
+        let line = &scene.items[2].text[0];
+        assert_eq!(line.style.font_size, 16.0);
+        assert_eq!(line.style.color, "#ff0000");
+        assert!(line.style.strike);
+        let scene = commit_id(&mut state, &id, "");
+        assert!(scene.items[2].text.is_empty());
+        assert_eq!(scene.items[2].text_style, None);
     }
 
     #[test]
@@ -1011,6 +1289,8 @@ mod tests {
             list: None,
             script: None,
             highlight: None,
+            strike: None,
+            list_format: None,
         }
     }
 

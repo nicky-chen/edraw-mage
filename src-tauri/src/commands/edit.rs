@@ -30,8 +30,8 @@ use crate::engine::geom::{
     Point,
 };
 use crate::engine::model::{
-    ConnectorElement, ConnectorKind, Element, ElementBase, Endpoint, FillKind, LineStyle, Page,
-    PortRef, ShapeElement, ShapeKind, TextElement, TextProps,
+    ConnectorElement, Element, ElementBase, Endpoint, FillKind, Page, PortRef, ShapeElement,
+    ShapeKind, TextElement, TextProps,
 };
 use crate::engine::ops;
 use crate::engine::ports;
@@ -68,6 +68,8 @@ pub fn handle_element_insert(
     req: InsertShapeRequest,
 ) -> AppResult<SceneDto> {
     let zoom = req.zoom;
+    // 新图形的初始样式取应用设置的「默认形状」
+    let shape_defaults = state.settings.shape.clone();
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
@@ -106,6 +108,12 @@ pub fn handle_element_insert(
                 req.shape,
             ),
         };
+        // 填充色与线条色换成「默认形状」的；线形符号（括号这类）照旧不填充
+        let mut shape = shape;
+        if shape.style.fill.kind != FillKind::None {
+            shape.style.fill.color = Some(shape_defaults.fill_color);
+        }
+        shape.style.stroke.color = shape_defaults.stroke_color;
         let element = Element::Shape(shape);
         let id = element.base().id.clone();
         let change = ops::insert_elements(active_page(editor)?, &[element]);
@@ -116,16 +124,23 @@ pub fn handle_element_insert(
     scene_snapshot(state, zoom)
 }
 
-/// 插入文本框：默认尺寸、空内容，插入后即处于选中态（双击开始输入）。
+/// 插入文本框：默认尺寸、空内容，插入后即处于选中态（双击开始输入）。请求里带了预置样式
+/// （左栏「文字」面板）就在插入时带上：与插入同一步撤销，不用插入后再改一次；没带时文字样式
+/// 取应用设置的「默认文字」。
 pub fn handle_text_insert(state: &mut EngineState, req: TextInsertRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
+    let text_defaults = state.settings.text.text_style();
     {
         let editor = editor_of_mut(state)?;
+        let mut style = text_defaults;
+        if let Some(patch) = &req.style {
+            super::style::patch_text_style(&mut style, patch);
+        }
         let element = Element::Text(TextElement {
             base: ElementBase::new(req.x, req.y, req.width, req.height),
             text: TextProps {
                 content: String::new(),
-                style: Default::default(),
+                style,
             },
         });
         let id = element.base().id.clone();
@@ -285,6 +300,8 @@ pub fn handle_gesture_begin(
     state: &mut EngineState,
     req: GestureBeginRequest,
 ) -> AppResult<SceneDto> {
+    // 新拉的连接线取应用设置的「默认连接线」（线型、终点箭头、线宽、虚线）
+    let connector_defaults = state.settings.connector.clone();
     {
         let editor = editor_of_mut(state)?;
         let point = Point::new(req.x, req.y);
@@ -373,11 +390,11 @@ pub fn handle_gesture_begin(
                 }
                 let connector = ConnectorElement {
                     base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
-                    connector: ConnectorKind::Orthogonal,
+                    connector: connector_defaults.kind,
                     start: start.clone(),
                     end: Endpoint::Free { point },
                     waypoints: Vec::new(),
-                    style: LineStyle::default(),
+                    style: connector_defaults.line_style(),
                     text: None,
                 };
                 let id = connector.base.id.clone();

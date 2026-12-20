@@ -1,38 +1,139 @@
-import { useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { Button } from "@/components/ui/button";
+import type { TemplateSummary } from "@/lib/types/bindings/TemplateSummary";
 import { cn } from "@/lib/utils";
+import { useTemplateCatalog } from "./useTemplateCatalog";
 
-const CATEGORIES = [
+/**
+ * 一级分类的显示顺序（横幅上从左到右，对标参考软件的首页）。
+ * 目录里没有内容的分类不摆出来；目录里多出来的分类按目录顺序排在最后。
+ */
+const CATEGORY_ORDER = [
   "featured",
   "flowchart",
   "mindmap",
   "org",
   "network",
   "architecture",
-  "floorplan",
   "common",
   "chart",
-  "more",
 ] as const;
-type CategoryId = (typeof CATEGORIES)[number];
+const KNOWN_CATEGORIES: readonly string[] = CATEGORY_ORDER;
 
-const CATEGORY_ICONS: Record<CategoryId, IconName> = {
+const CATEGORY_ICONS: Record<(typeof CATEGORY_ORDER)[number], IconName> = {
   featured: "catFeatured",
   flowchart: "catFlowchart",
   mindmap: "catMindmap",
   org: "catOrg",
   network: "catNetwork",
   architecture: "catArchitecture",
-  floorplan: "catFloorplan",
   common: "catCommon",
   chart: "catChart",
-  more: "catMore",
 };
+/** 子分类卡片上的小图标：各类目尽量各不相同，没登记的用所在分类的图标。 */
+const SUB_ICONS: Record<string, IconName> = {
+  all: "template",
+  // 精选推荐（跨分类）
+  basic_flow: "shapePart",
+  swimlane_flow: "container",
+  org_chart: "manage",
+  mind_map: "theme",
+  network_map: "quickLink",
+  data_flow: "mermaid",
+  event_flow: "timeline",
+  // 流程图
+  basic: "shapePart",
+  creative: "sparkles",
+  data: "mermaid",
+  swimlane: "container",
+  bpmn: "connectorStyle",
+  event: "timeline",
+  idef: "layers",
+  sdl: "table",
+  workflow: "grid",
+  audit: "find",
+  // 思维导图
+  classic: "beautify",
+  tree: "layers",
+  bubble: "theme",
+  logic: "connectorStyle",
+  brace: "orientation",
+  // 组织结构图
+  company: "home",
+  department: "manage",
+  matrix: "table",
+  project: "page",
+  // 网络图
+  topology: "quickLink",
+  security: "check",
+  datacenter: "layers",
+  wireless: "share",
+  // 架构图
+  system: "grid",
+  layered: "layers",
+  microservice: "manage",
+  deployment: "orientation",
+  cloud: "share",
+  // 常用图示
+  list: "table",
+  concept: "beautify",
+  pyramid: "chevronsUp",
+  funnel: "chevronsDown",
+  fishbone: "connectorStyle",
+  kanban: "grid",
+  // 图表
+  bar: "chart",
+  pie: "color",
+  gantt: "table",
+  compare: "pageBreak",
+};
+/** 目录里出现了这里没登记过的分类时用的图标。 */
+const FALLBACK_CATEGORY_ICON: IconName = "catMore";
 
-const SUBCATEGORIES = [
+/** 分类的图标：登记过的分类用各自的，其余用通用图标。 */
+function categoryIcon(id: string): IconName {
+  return (CATEGORY_ICONS as Partial<Record<string, IconName>>)[id] ?? FALLBACK_CATEGORY_ICON;
+}
+
+/** 进首页时停在的分类。 */
+const DEFAULT_CATEGORY = "flowchart";
+/** 「全部」子分类的标识：目录里给了它的分类默认选它；「全部」的网格不带首尾两张功能卡。 */
+const ALL = "all";
+
+/** 带 NEW 角标的子分类。 */
+const NEW_BADGE = new Set<string>(["creative"]);
+
+/** 左侧导航项（两段，中间一条分隔线）。 */
+const NAV_GROUPS: readonly (readonly { id: NavId; icon: IconName; disabled?: boolean }[])[] = [
+  [
+    { id: "home", icon: "home" },
+    { id: "import", icon: "import", disabled: true },
+  ],
+  [
+    { id: "examples", icon: "template" },
+    { id: "helpCenter", icon: "help" },
+  ],
+];
+type NavId = "home" | "import" | "examples" | "helpCenter";
+
+/**
+ * 目录没拿到（加载中 / 拉取失败）时的静态占位：横幅上摆出全部一级分类，流程图这一类用固定的子分类卡片，
+ * 网格里是五张精选模板。标识都是契约里固定的；占位缩略图是自绘的小示意图，只表达版式，不是任何产品的模板。
+ */
+const PLACEHOLDER_CATEGORY = "flowchart";
+const PLACEHOLDER_SUBCATEGORIES = [
   "all",
   "basic",
   "creative",
@@ -45,25 +146,37 @@ const SUBCATEGORIES = [
   "workflow",
   "audit",
 ] as const;
+const PLACEHOLDER_TEMPLATES = ["weekly", "order", "release", "leave", "support"] as const;
 
-/** 带 NEW 角标的子分类。 */
-const NEW_BADGE = new Set<string>(["creative"]);
+/** 子分类的显示名：按标识翻译（`start.sub.<id>`），没有词条时显示标识。 */
+function subName(t: TFunction, id: string): string {
+  return t(`start.sub.${id}`, { defaultValue: id });
+}
 
-const TEMPLATES = ["weekly", "order", "release", "leave", "support"] as const;
+/** 一级分类的显示名：按标识翻译（`start.category.<id>`），没有词条时显示标识。 */
+function categoryName(t: TFunction, id: string): string {
+  return t(`start.category.${id}`, { defaultValue: id });
+}
 
-const NAV_GROUPS: readonly (readonly { id: string; icon: IconName }[])[] = [
-  [
-    { id: "home", icon: "home" },
-    { id: "import", icon: "import" },
-  ],
-  [
-    { id: "examples", icon: "template" },
-    { id: "helpCenter", icon: "help" },
-  ],
-];
+/** 模板的显示名：按标识翻译（`template.<id>`），没有词条时显示标识。 */
+function templateName(t: TFunction, id: string): string {
+  return t(`template.${id}`, { defaultValue: id });
+}
+
+/** 模板缩略图：引擎给的 SVG 片段（没有外层 svg）按 viewBox 等比缩进缩略框，留白居中。内容来自自家引擎。 */
+function Thumbnail({ summary }: { summary: TemplateSummary }) {
+  return (
+    <svg
+      viewBox={`0 0 ${summary.width} ${summary.height}`}
+      className="h-full w-full"
+      aria-hidden="true"
+      dangerouslySetInnerHTML={{ __html: summary.thumbnail }}
+    />
+  );
+}
 
 /** 模板缩略图：自绘的小示意图，只表达版式，不是任何产品的模板。 */
-function TemplateThumb({ variant }: { variant: number }) {
+function PlaceholderThumb({ variant }: { variant: number }) {
   const node = "fill-icon-blue-light stroke-icon-blue";
   const accent = "fill-icon-yellow";
   return (
@@ -128,17 +241,259 @@ function TemplateThumb({ variant }: { variant: number }) {
   );
 }
 
-/** 首页：边栏（新建 / 打开 / 导航 / 选项）+ 横幅搜索与分类 + 分类卡片 + 精选模板。 */
-export function StartPage({
-  onNew,
-  onOpenSettings,
+interface CardProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  /** 卡片名称（也是按钮的可读名称），画在缩略框下方。 */
+  label: string;
+  children: ReactNode;
+  /** 缩略框额外的类：底色、虚线边之类。 */
+  boxClassName?: string;
+  /** 不可用的卡片：名称用弱文字，悬停不变色。 */
+  unavailable?: boolean;
+}
+
+/** 网格里的一张卡片：216×136 的缩略框 + 下方一行名称。模板卡、空白卡、社区卡共用。 */
+function Card({
+  label,
+  children,
+  boxClassName,
+  unavailable = false,
+  className,
+  ...button
+}: CardProps) {
+  return (
+    <button
+      type="button"
+      {...button}
+      className={cn("group text-left", unavailable && "cursor-not-allowed", className)}
+    >
+      <span
+        className={cn(
+          "flex h-thumb-h w-thumb items-center justify-center overflow-hidden rounded-md border border-border bg-secondary p-2 transition-colors group-hover:border-primary/60",
+          unavailable && "group-hover:border-border",
+          boxClassName,
+        )}
+      >
+        {children}
+      </span>
+      <span
+        className={cn(
+          "mt-2 block w-thumb truncate text-xs",
+          unavailable ? "text-muted-foreground" : "text-foreground",
+        )}
+      >
+        {label}
+      </span>
+    </button>
+  );
+}
+
+/** 网格里的一张模板卡：目录里的模板带引擎缩略图；没目录时是自绘的占位。 */
+interface CardItem {
+  id: string;
+  summary: TemplateSummary | null;
+}
+
+function TemplateCard({
+  item,
+  name,
+  busy,
+  onOpen,
 }: {
+  item: CardItem;
+  name: string;
+  busy: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const placeholder = PLACEHOLDER_TEMPLATES.findIndex((id) => id === item.id);
+  return (
+    <Card
+      label={name}
+      title={name}
+      onClick={() => onOpen(item.id)}
+      disabled={busy}
+      aria-busy={busy || undefined}
+    >
+      {item.summary ? (
+        <Thumbnail summary={item.summary} />
+      ) : (
+        <PlaceholderThumb variant={placeholder} />
+      )}
+    </Card>
+  );
+}
+
+function EmptyState({ icon, text }: { icon: IconName; text: string }) {
+  return (
+    <div className="flex h-40 flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+      <Icon name={icon} size={28} className="text-tertiary" />
+      <p>{text}</p>
+    </div>
+  );
+}
+
+export interface StartPageProps {
+  /** 新建空白文档。 */
   onNew: () => void;
   onOpenSettings: () => void;
-}) {
+  /** 打开内置模板：成功后由外壳切到编辑器；失败时 reject，消息可直接展示。 */
+  onOpenTemplate: (template: string) => Promise<void>;
+  /** 帮助中心：打开操作指南所在的视图。 */
+  onHelpCenter: () => void;
+}
+
+/**
+ * 首页：边栏（新建 / 打开 / 导航 / 选项）+ 横幅搜索与分类 + 分类标题与子分类卡片 + 模板网格。
+ * 子分类与模板一律来自引擎的模板目录（进入首页取一次）；目录没拿到时显示静态占位，可重试。
+ * 视图只做渲染与输入转发：点模板卡把标识交给外壳去新建文档。
+ */
+export function StartPage({ onNew, onOpenSettings, onOpenTemplate, onHelpCenter }: StartPageProps) {
   const { t } = useTranslation();
-  const [category, setCategory] = useState<CategoryId>("flowchart");
-  const [sub, setSub] = useState<string>("all");
+  const { catalog, failed, retry } = useTemplateCatalog();
+  const [category, setCategory] = useState(DEFAULT_CATEGORY);
+  /** 选中的子分类；null 表示这一类的默认项（有「全部」选「全部」，否则第一项）。 */
+  const [sub, setSub] = useState<string | null>(null);
+  /** 搜索框里的文字。 */
+  const [query, setQuery] = useState("");
+  /** 用来匹配的搜索词（输入法组字期间不跟着变，免得拼音把结果筛空）。 */
+  const [needle, setNeedle] = useState("");
+  const [personal, setPersonal] = useState(false);
+  /** 正在打开的模板；null 表示没有在打开。 */
+  const [opening, setOpening] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const featuredRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const openingRef = useRef(false);
+  /** 点「示例」时精选区还没渲染（在搜索 / 个人模板视图里）：等切回分类视图再滚过去。 */
+  const pendingScroll = useRef(false);
+
+  useEffect(() => {
+    if (!pendingScroll.current || !featuredRef.current) return;
+    pendingScroll.current = false;
+    // jsdom 没有 scrollIntoView
+    featuredRef.current.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  });
+
+  /** 横幅上摆出来的分类：目录到位后只留有模板的，顺序照 CATEGORY_ORDER。 */
+  const visibleCategories = useMemo(() => {
+    if (!catalog) return [...KNOWN_CATEGORIES];
+    const withTemplates = catalog.categories.filter((group) =>
+      group.subcategories.some((item) => item.templates.length > 0),
+    );
+    const rank = (id: string) => {
+      const index = KNOWN_CATEGORIES.indexOf(id);
+      return index === -1 ? KNOWN_CATEGORIES.length : index;
+    };
+    return [...withTemplates].sort((a, b) => rank(a.id) - rank(b.id)).map((group) => group.id);
+  }, [catalog]);
+  // 当前分类被目录筛掉了（比如目录到位前点的）就落到第一个分类上
+  const activeCategory = visibleCategories.includes(category)
+    ? category
+    : (visibleCategories[0] ?? DEFAULT_CATEGORY);
+  const activeCategoryName = categoryName(t, activeCategory);
+  const activeIcon = categoryIcon(activeCategory);
+
+  const entry = catalog?.categories.find((group) => group.id === activeCategory) ?? null;
+  /** 当前分类下的子分类卡片；目录没拿到时只有流程图用固定的占位卡片。 */
+  const subs: { id: string; templates: TemplateSummary[] }[] = entry
+    ? entry.subcategories.map((item) => ({ id: item.id, templates: item.templates }))
+    : !catalog && activeCategory === PLACEHOLDER_CATEGORY
+      ? PLACEHOLDER_SUBCATEGORIES.map((id) => ({ id, templates: [] }))
+      : [];
+  const currentSub =
+    subs.find((item) => item.id === sub) ?? subs.find((item) => item.id === ALL) ?? subs[0] ?? null;
+  const templates: CardItem[] = catalog
+    ? (currentSub?.templates ?? []).map((summary) => ({ id: summary.id, summary }))
+    : PLACEHOLDER_TEMPLATES.map((id) => ({ id, summary: null }));
+  /** 具体子分类的网格是三段：开头一张「新建空白绘图」，中间是模板，末尾一张社区模板入口；「全部」只有模板。 */
+  const withEnds = catalog !== null && currentSub !== null && currentSub.id !== ALL;
+
+  /** 搜索结果：跨分类，按模板名或分类名（当前语言）做包含匹配，同一个模板只出现一次。 */
+  const results = useMemo<CardItem[]>(() => {
+    if (needle === "") return [];
+    const hit = (text: string) => text.toLowerCase().includes(needle);
+    if (!catalog) {
+      return PLACEHOLDER_TEMPLATES.filter((id) => hit(templateName(t, id))).map((id) => ({
+        id,
+        summary: null,
+      }));
+    }
+    const seen = new Set<string>();
+    const out: CardItem[] = [];
+    for (const group of catalog.categories) {
+      const categoryHit = hit(categoryName(t, group.id));
+      for (const item of group.subcategories) {
+        for (const summary of item.templates) {
+          if (seen.has(summary.id)) continue;
+          seen.add(summary.id);
+          if (categoryHit || hit(templateName(t, summary.id)))
+            out.push({ id: summary.id, summary });
+        }
+      }
+    }
+    return out;
+  }, [needle, catalog, t]);
+  const searching = needle !== "";
+
+  const clearSearch = () => {
+    setQuery("");
+    setNeedle("");
+  };
+  const pickCategory = (id: string) => {
+    setCategory(id);
+    setSub(null);
+    setPersonal(false);
+    clearSearch();
+  };
+  const onInput = (event: ChangeEvent<HTMLInputElement>) => {
+    const value = event.target.value;
+    setQuery(value);
+    if (!(event.nativeEvent as InputEvent).isComposing) setNeedle(value.trim().toLowerCase());
+  };
+  /** 回车 / 点「搜索」：结果已经随输入筛好了，这里只把结果滚到眼前。 */
+  const submitSearch = () => {
+    // jsdom 没有 scrollIntoView
+    resultsRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  };
+  const openTemplate = async (id: string) => {
+    if (openingRef.current) return;
+    openingRef.current = true;
+    setOpening(id);
+    setOpenError(null);
+    try {
+      await onOpenTemplate(id);
+    } catch (error) {
+      setOpenError(
+        t("start.openTemplateFailed", {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    } finally {
+      openingRef.current = false;
+      setOpening(null);
+    }
+  };
+  const showExamples = () => {
+    setPersonal(false);
+    clearSearch();
+    if (featuredRef.current) {
+      // jsdom 没有 scrollIntoView
+      featuredRef.current.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    } else {
+      pendingScroll.current = true;
+    }
+  };
+  const resetView = () => {
+    setCategory(DEFAULT_CATEGORY);
+    setSub(null);
+    setPersonal(false);
+    clearSearch();
+  };
+  /** 左侧导航：「首页」回到默认视图，「示例」滚到精选模板区，「帮助中心」交给外壳；「导入」暂不可用。 */
+  const onNav = (id: NavId) => {
+    if (id === "home") resetView();
+    else if (id === "examples") showExamples();
+    else if (id === "helpCenter") onHelpCenter();
+  };
 
   return (
     <div className="flex min-h-0 flex-1" data-view="start">
@@ -151,31 +506,46 @@ export function StartPage({
           <Icon name="plus" size={16} />
           {t("start.new")}
         </Button>
-        <Button size="lg" variant="outline" className="mt-3 w-start-btn">
-          <Icon name="open" size={16} />
+        {/* 文件的打开 / 导入在后续版本提供：摆成不可用并说明来由，不让用户点了没反应 */}
+        <Button
+          size="lg"
+          variant="outline"
+          aria-disabled="true"
+          title={t("start.comingSoon")}
+          className="mt-3 w-start-btn text-disabled hover:bg-background hover:text-disabled"
+        >
+          <Icon name="open" size={16} className="text-disabled" />
           {t("start.open")}
         </Button>
         <nav className="mt-4 flex flex-col" aria-label={t("start.home")}>
           {NAV_GROUPS.map((group, index) => (
             <div key={group[0].id} className={cn(index > 0 && "mt-2 border-t border-border pt-2")}>
-              {group.map(({ id, icon }) => {
+              {group.map(({ id, icon, disabled }) => {
                 const active = id === "home";
                 return (
                   <button
                     key={id}
                     type="button"
                     aria-current={active ? "page" : undefined}
+                    aria-disabled={disabled || undefined}
+                    title={disabled ? t("start.comingSoon") : undefined}
+                    onClick={() => onNav(id)}
                     className={cn(
                       "flex h-10 w-full items-center gap-2.5 rounded-r-md px-3 text-left text-xs",
-                      active
-                        ? "bg-background font-medium text-primary"
-                        : "text-foreground hover:bg-background/60",
+                      active ? "bg-background font-medium text-primary" : "text-foreground",
+                      disabled ? "cursor-not-allowed text-disabled" : "hover:bg-background/60",
                     )}
                   >
                     <Icon
                       name={icon}
                       size={16}
-                      className={active ? "text-primary" : "text-muted-foreground"}
+                      className={
+                        active
+                          ? "text-primary"
+                          : disabled
+                            ? "text-disabled"
+                            : "text-muted-foreground"
+                      }
                     />
                     {t(`start.${id}`)}
                   </button>
@@ -202,25 +572,35 @@ export function StartPage({
           <form
             className="mx-auto flex h-10 w-hero-search items-center gap-2 rounded-md bg-background/90 pl-3 pr-1"
             role="search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitSearch();
+            }}
           >
             <Icon name="search" size={16} className="text-muted-foreground" />
             <input
               type="search"
+              value={query}
+              onChange={onInput}
+              onCompositionEnd={(event) =>
+                setNeedle(event.currentTarget.value.trim().toLowerCase())
+              }
               placeholder={t("start.searchPlaceholder")}
               aria-label={t("start.search")}
               className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
             />
-            <Button onClick={onNew}>{t("start.search")}</Button>
+            <Button type="submit">{t("start.search")}</Button>
           </form>
           <div className="flex items-start justify-center gap-10 pb-7 pt-6">
-            {CATEGORIES.map((id) => {
-              const selected = id === category;
+            {visibleCategories.map((id) => {
+              const selected = id === activeCategory;
+              const name = categoryName(t, id);
               return (
                 <button
                   key={id}
                   type="button"
                   aria-pressed={selected}
-                  onClick={() => setCategory(id)}
+                  onClick={() => pickCategory(id)}
                   className="relative flex flex-col items-center gap-2 text-white"
                 >
                   <span
@@ -231,9 +611,9 @@ export function StartPage({
                         : "h-cat-icon w-cat-icon",
                     )}
                   >
-                    <Icon name={CATEGORY_ICONS[id]} size={26} />
+                    <Icon name={categoryIcon(id)} size={26} />
                   </span>
-                  <span className="text-xs drop-shadow">{t(`start.category.${id}`)}</span>
+                  <span className="text-xs drop-shadow">{name}</span>
                   {selected && (
                     <span className="absolute -bottom-9 left-1/2 h-4 w-4 -translate-x-1/2 rotate-45 bg-background" />
                   )}
@@ -244,59 +624,162 @@ export function StartPage({
         </section>
 
         <div className="px-6 pb-8 pt-9">
-          <h2 className="text-base font-semibold text-foreground">
-            {t(`start.category.${category}`)}
-          </h2>
-          <div className="mt-4 grid grid-cols-5 gap-x-7 gap-y-4">
-            {SUBCATEGORIES.map((id) => {
-              const selected = id === sub;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setSub(id)}
-                  className={cn(
-                    "flex h-cat-card-h items-center gap-3 rounded-md border bg-background px-4 text-left text-xs text-foreground hover:border-primary/60",
-                    selected ? "border-primary ring-1 ring-primary" : "border-border",
-                  )}
-                >
-                  <Icon name={CATEGORY_ICONS[category]} size={20} />
-                  <span className="truncate">{t(`start.sub.${id}`)}</span>
-                  {NEW_BADGE.has(id) && (
-                    <span className="ml-auto rounded-sm bg-badge px-1 text-xs leading-4 text-white">
-                      {t("start.newBadge")}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-10 flex items-center justify-between">
-            <h2 className="text-base font-semibold text-foreground">
-              {t("start.featuredTemplates")}
-            </h2>
-            <button
-              type="button"
-              className="flex items-center gap-1 text-xs text-foreground hover:text-primary"
+          {failed && (
+            <div
+              role="alert"
+              className="mb-4 flex items-center gap-3 rounded-md border border-border bg-secondary px-3 py-2 text-xs text-foreground"
             >
-              <Icon name="template" size={14} />
-              {t("start.personalTemplates")}
-            </button>
-          </div>
-          <div className="mt-4 grid grid-cols-5 gap-x-7 gap-y-4">
-            {TEMPLATES.map((id, index) => (
-              <button key={id} type="button" onClick={onNew} className="group text-left">
-                <span className="block h-thumb-h w-thumb overflow-hidden rounded-md border border-border bg-secondary transition-colors group-hover:border-primary/60">
-                  <TemplateThumb variant={index} />
-                </span>
-                <span className="mt-2 block w-thumb truncate text-xs text-foreground">
-                  {t(`start.template.${id}`)}
-                </span>
+              <span className="min-w-0 flex-1">{t("start.catalogFailed")}</span>
+              <Button size="sm" onClick={retry}>
+                {t("start.retry")}
+              </Button>
+            </div>
+          )}
+          {openError && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2 rounded-md border border-destructive/40 bg-background px-3 py-2 text-xs text-foreground"
+            >
+              <span className="min-w-0 flex-1 break-all">{openError}</span>
+              <button
+                type="button"
+                title={t("common.close")}
+                aria-label={t("common.close")}
+                onClick={() => setOpenError(null)}
+                className="shrink-0 text-tertiary hover:text-foreground"
+              >
+                <Icon name="close" size={14} />
               </button>
-            ))}
-          </div>
+            </div>
+          )}
+
+          {searching ? (
+            <div ref={resultsRef}>
+              <h2 className="text-base font-semibold text-foreground">
+                {t("start.searchResults")}
+              </h2>
+              {results.length > 0 ? (
+                <div className="mt-4 grid grid-cols-5 gap-x-7 gap-y-4">
+                  {results.map((item) => (
+                    <TemplateCard
+                      key={item.id}
+                      item={item}
+                      name={templateName(t, item.id)}
+                      busy={opening === item.id}
+                      onOpen={openTemplate}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <EmptyState
+                  icon="search"
+                  text={t("start.noSearchResults", { query: query.trim() })}
+                />
+              )}
+            </div>
+          ) : personal ? (
+            <>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  title={t("start.back")}
+                  aria-label={t("start.back")}
+                  onClick={() => setPersonal(false)}
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-secondary"
+                >
+                  <Icon name="back" size={16} />
+                </button>
+                <h2 className="text-base font-semibold text-foreground">
+                  {t("start.personalTemplates")}
+                </h2>
+              </div>
+              <div className="mt-6 rounded-md border border-border">
+                <EmptyState icon="template" text={t("start.noPersonalTemplates")} />
+              </div>
+            </>
+          ) : (
+            <>
+              <h2 className="text-base font-semibold text-foreground">{activeCategoryName}</h2>
+              {subs.length > 0 && (
+                <div className="mt-4 grid grid-cols-5 gap-x-7 gap-y-4">
+                  {subs.map((item) => {
+                    const selected = item.id === currentSub?.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setSub(item.id)}
+                        className={cn(
+                          "flex h-cat-card-h items-center gap-3 rounded-md border bg-background px-4 text-left text-xs text-foreground hover:border-primary/60",
+                          selected
+                            ? "border-primary ring-1 ring-primary"
+                            : "border-border",
+                        )}
+                      >
+                        <Icon name={SUB_ICONS[item.id] ?? activeIcon} size={20} />
+                        <span className="truncate">{subName(t, item.id)}</span>
+                        {NEW_BADGE.has(item.id) && (
+                          <span className="ml-auto rounded-sm bg-badge px-1 text-xs leading-4 text-white">
+                            {t("start.newBadge")}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div ref={featuredRef} className="mt-10 flex items-center justify-between">
+                <h2 className="text-base font-semibold text-foreground">
+                  {t("start.featuredTemplates")}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setPersonal(true)}
+                  className="flex items-center gap-1 text-xs text-foreground hover:text-primary"
+                >
+                  <Icon name="template" size={14} />
+                  {t("start.personalTemplates")}
+                </button>
+              </div>
+              {withEnds || templates.length > 0 ? (
+                <div className="mt-4 grid grid-cols-5 gap-x-7 gap-y-4">
+                  {withEnds && (
+                    <Card
+                      label={t("start.blankDrawing")}
+                      boxClassName="bg-background"
+                      onClick={onNew}
+                    >
+                      <Icon name="plus" size={32} className="text-tertiary" />
+                    </Card>
+                  )}
+                  {templates.map((item) => (
+                    <TemplateCard
+                      key={item.id}
+                      item={item}
+                      name={templateName(t, item.id)}
+                      busy={opening === item.id}
+                      onOpen={openTemplate}
+                    />
+                  ))}
+                  {withEnds && (
+                    <Card
+                      label={t("start.moreCommunity")}
+                      title={t("start.comingSoon")}
+                      aria-disabled="true"
+                      unavailable
+                      boxClassName="border-dashed"
+                    >
+                      <Icon name="chevronsDown" size={24} className="text-disabled" />
+                    </Card>
+                  )}
+                </div>
+              ) : (
+                <EmptyState icon="template" text={t("start.noTemplates")} />
+              )}
+            </>
+          )}
         </div>
       </main>
     </div>

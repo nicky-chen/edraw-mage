@@ -1,0 +1,403 @@
+import { useState } from "react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { EditorActionsContext, type RibbonTabId } from "@/lib/editorActions";
+import { changeLanguage } from "@/i18n";
+
+import { Ribbon } from "./Ribbon";
+import { makeActions, type TestActions } from "./testActions";
+
+const COLLAPSED_KEY = "editor.ribbonCollapsed";
+const SEARCH_PLACEHOLDER = "搜索功能、素材和帮助…";
+
+const spies = () => ({
+  onTabChange: vi.fn(),
+  onBack: vi.fn(),
+  onUndo: vi.fn(),
+  onRedo: vi.fn(),
+  onOpenSettings: vi.fn(),
+});
+
+/**
+ * 带状态的壳：像编辑器一样把「当前选项卡」存在外面并回传给功能区
+ * （`onTabChange` 与外部切换都走同一个 state）。
+ */
+function Harness({
+  actions,
+  spies: callbacks,
+}: {
+  actions: TestActions;
+  spies: ReturnType<typeof spies>;
+}) {
+  const [tab, setTab] = useState<RibbonTabId>("home");
+  return (
+    <EditorActionsContext.Provider value={actions}>
+      {/* 画布上的空白处：在功能区外面 */}
+      <button type="button" data-testid="outside" />
+      {/* 外部把功能区带到某个选项卡（「背景视图」就是这么做的） */}
+      <button type="button" data-testid="select-tab" onClick={() => setTab("design")} />
+      <Ribbon
+        activeTab={tab}
+        onTabChange={(next) => {
+          callbacks.onTabChange(next);
+          setTab(next);
+        }}
+        onBack={callbacks.onBack}
+        canUndo
+        canRedo
+        onUndo={callbacks.onUndo}
+        onRedo={callbacks.onRedo}
+        onOpenSettings={callbacks.onOpenSettings}
+      />
+    </EditorActionsContext.Provider>
+  );
+}
+
+function renderRibbon(overrides: Record<string, unknown> = {}) {
+  const actions = makeActions(overrides);
+  const callbacks = spies();
+  const view = render(<Harness actions={actions} spies={callbacks} />);
+  return { actions, ...callbacks, ...view };
+}
+
+const search = () => screen.getByRole("searchbox", { name: SEARCH_PLACEHOLDER });
+const tabpanel = () => screen.queryByRole("tabpanel");
+const isCollapsed = () =>
+  JSON.parse(window.localStorage.getItem(COLLAPSED_KEY) ?? "false") === true;
+
+beforeEach(async () => {
+  await changeLanguage("zh");
+  window.localStorage.removeItem(COLLAPSED_KEY);
+});
+
+describe("功能区顶部 · 选项卡行", () => {
+  it("选项卡行是 开始 · 插入 · 设计 · 视图 · 符号 · 高级 · AI；列表的无障碍名称是「功能区选项卡」", () => {
+    renderRibbon();
+    const list = screen.getByRole("tablist", { name: "功能区选项卡" });
+    const tabs = within(list).getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "开始",
+      "插入",
+      "设计",
+      "视图",
+      "符号",
+      "高级",
+      "AIHOT",
+    ]);
+    // 入口型选项卡不再占选项卡位
+    for (const name of ["发布", "分享", "选项", "帮助"]) {
+      expect(screen.queryByRole("tab", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it("AI 选项卡带 HOT 角标：禁用、带统一提示（挂在外层），点了不切选项卡", () => {
+    const view = renderRibbon();
+    const ai = screen.getByRole("tab", { name: /AI/ });
+    expect(ai).toBeDisabled();
+    expect(ai).toHaveAttribute("aria-disabled", "true");
+    expect(within(ai).getByText("HOT")).toBeInTheDocument();
+    // 角标是装饰：选项卡的无障碍名称就是「AI」
+    expect(ai).toHaveAccessibleName("AI");
+    expect(ai.parentElement?.getAttribute("title")).toBe("即将推出");
+    fireEvent.click(ai);
+    expect(view.onTabChange).not.toHaveBeenCalled();
+  });
+
+  it("切换选项卡会换内容", () => {
+    const view = renderRibbon();
+    fireEvent.click(screen.getByRole("tab", { name: "插入" }));
+    expect(view.onTabChange).toHaveBeenCalledWith("insert");
+    expect(screen.getByRole("tab", { name: "插入" })).toHaveAttribute("aria-selected", "true");
+    expect(tabpanel()).toHaveTextContent("图部件");
+  });
+});
+
+describe("功能区顶部 · 「文件」弹层", () => {
+  it("点「文件」出现弹层：新建（子菜单）、关闭文档、选项接得通", async () => {
+    const view = renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const menu = await screen.findByRole("menu", { name: "文件" });
+
+    // 新建：展开子菜单，两项都接已有行为
+    const new_ = within(menu).getByRole("menuitem", { name: "新建" });
+    expect(new_).toHaveAttribute("aria-haspopup", "menu");
+    fireEvent.click(new_);
+    const submenu = await within(menu).findByRole("group", { name: "新建" });
+    fireEvent.click(within(submenu).getByRole("menuitem", { name: "空白绘图" }));
+    expect(view.actions.newDocument).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const second = await screen.findByRole("menu", { name: "文件" });
+    fireEvent.mouseEnter(within(second).getByRole("menuitem", { name: "新建" }));
+    const sub2 = await within(second).findByRole("group", { name: "新建" });
+    fireEvent.click(within(sub2).getByRole("menuitem", { name: "从模板…" }));
+    expect(view.onBack).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const third = await screen.findByRole("menu", { name: "文件" });
+    fireEvent.click(within(third).getByRole("menuitem", { name: "关闭文档" }));
+    expect(view.actions.closeDocument).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const fourth = await screen.findByRole("menu", { name: "文件" });
+    fireEvent.click(within(fourth).getByRole("menuitem", { name: "选项" }));
+    expect(view.onOpenSettings).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("路线图项一律禁用并带统一提示，顺序照参考软件", async () => {
+    renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const menu = await screen.findByRole("menu", { name: "文件" });
+    const items = within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+    expect(items).toEqual([
+      "新建",
+      "打开",
+      "导入",
+      "保存",
+      "另存为",
+      "导出为图片",
+      "导出为PDF",
+      "导出为更多格式",
+      "打印",
+      "分享",
+      "发布",
+      "关闭文档",
+      "选项",
+    ]);
+    for (const name of [
+      "打开",
+      "导入",
+      "保存",
+      "另存为",
+      "导出为图片",
+      "导出为PDF",
+      "导出为更多格式",
+      "打印",
+      "分享",
+      "发布",
+    ]) {
+      const item = within(menu).getByRole("menuitem", { name });
+      expect(item, name).toBeDisabled();
+      expect(item.parentElement?.getAttribute("title"), name).toBe("即将推出");
+    }
+  });
+
+  it("没给打开设置的回调时「选项」是禁用的，不假装能点", async () => {
+    const actions = makeActions();
+    render(
+      <EditorActionsContext.Provider value={actions}>
+        <Ribbon activeTab="home" onTabChange={vi.fn()} onBack={vi.fn()} />
+      </EditorActionsContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const menu = await screen.findByRole("menu", { name: "文件" });
+    expect(within(menu).getByRole("menuitem", { name: "选项" })).toBeDisabled();
+  });
+});
+
+describe("功能区顶部 · 右上入口与快捷栏", () => {
+  it("右上「设置」打开选项对话框", () => {
+    const view = renderRibbon();
+    const settings = screen.getByRole("button", { name: "设置" });
+    fireEvent.click(settings);
+    expect(view.onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("导出 / 分享 / 发送 / 外观与快捷栏的保存、更多保存选项：禁用并带统一提示", () => {
+    renderRibbon();
+    for (const name of ["导出", "分享", "发送", "外观", "保存", "更多保存选项"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button, name).toBeDisabled();
+      expect(button.parentElement?.getAttribute("title"), name).toBe("即将推出");
+    }
+  });
+
+  it("撤销 / 重做与返回首页照常", () => {
+    const view = renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    fireEvent.click(screen.getByRole("button", { name: "重做" }));
+    fireEvent.click(screen.getByRole("button", { name: "返回首页" }));
+    expect(view.onUndo).toHaveBeenCalledTimes(1);
+    expect(view.onRedo).toHaveBeenCalledTimes(1);
+    expect(view.onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("功能区顶部 · 命令搜索", () => {
+  it("输入即筛：输入「主题」出结果，含 设计 / 主题；回车执行并切到它所在的选项卡", async () => {
+    const view = renderRibbon();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.change(search(), { target: { value: "主题" } });
+    const list = await screen.findByRole("listbox");
+    const texts = within(list)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(texts[0]).toBe("主题设计 · 美化");
+    expect(texts.some((text) => text.startsWith("一键美化"))).toBe(true);
+    // 第一条是导航型的「主题」：回车只切到设计选项卡
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(view.onTabChange).toHaveBeenCalledWith("design");
+    // 执行后清空并收起
+    await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+    expect(search()).toHaveValue("");
+  });
+
+  it("↑ ↓ 移动高亮；回车执行高亮的那条（动作 + 切选项卡）", async () => {
+    const view = renderRibbon();
+    fireEvent.change(search(), { target: { value: "标尺" } });
+    const list = await screen.findByRole("listbox");
+    const options = within(list).getAllByRole("option");
+    expect(options).toHaveLength(1);
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(view.actions.setView).toHaveBeenCalledWith({ ruler: false });
+    expect(view.onTabChange).toHaveBeenCalledWith("view");
+    expect(view.actions.selectRibbonTab).not.toHaveBeenCalled();
+  });
+
+  it("点一条结果同样执行", async () => {
+    const view = renderRibbon();
+    fireEvent.change(search(), { target: { value: "查找" } });
+    const list = await screen.findByRole("listbox");
+    fireEvent.click(within(list).getByRole("option", { name: /查找和替换/ }));
+    expect(view.actions.openFindReplace).toHaveBeenCalledTimes(1);
+    expect(view.onTabChange).toHaveBeenCalledWith("advanced");
+  });
+
+  it("没有匹配时提示；Esc 清空并收起", async () => {
+    renderRibbon();
+    fireEvent.change(search(), { target: { value: "根本不存在的功能" } });
+    const list = await screen.findByRole("listbox");
+    expect(within(list).getByText("没有匹配的功能")).toBeInTheDocument();
+    fireEvent.keyDown(search(), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
+    expect(search()).toHaveValue("");
+  });
+
+  it("英文界面里按英文也能搜到同一个入口", async () => {
+    await changeLanguage("en");
+    renderRibbon();
+    fireEvent.change(screen.getByRole("searchbox", { name: /Search features/ }), {
+      target: { value: "beautify" },
+    });
+    const list = await screen.findByRole("listbox");
+    expect(
+      within(list)
+        .getAllByRole("option")
+        .some((option) => /Beautify/.test(option.textContent ?? "")),
+    ).toBe(true);
+  });
+
+  it("文件弹层里的入口也搜得到：空白绘图新建、从模板回首页", async () => {
+    const view = renderRibbon();
+    fireEvent.change(search(), { target: { value: "空白绘图" } });
+    const list = await screen.findByRole("listbox");
+    fireEvent.click(within(list).getByRole("option", { name: /空白绘图/ }));
+    expect(view.actions.newDocument).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(search(), { target: { value: "模板" } });
+    const again = await screen.findByRole("listbox");
+    fireEvent.click(within(again).getByRole("option", { name: /从模板/ }));
+    expect(view.onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("功能区顶部 · 最小化", () => {
+  it("最小化后内容不占位置；点任一选项卡临时展开那一页；状态记在本地", () => {
+    const view = renderRibbon();
+    expect(tabpanel()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
+    expect(tabpanel()).not.toBeInTheDocument();
+    expect(isCollapsed()).toBe(true);
+
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    expect(view.onTabChange).toHaveBeenCalledWith("view");
+    expect(tabpanel()).toHaveTextContent("幻灯片");
+    // 临时展开不改变最小化状态
+    expect(isCollapsed()).toBe(true);
+    expect(screen.getByRole("button", { name: "展开功能区" })).toBeInTheDocument();
+  });
+
+  it("临时展开后：点面板外收回", () => {
+    renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    expect(tabpanel()).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByTestId("outside"));
+    expect(tabpanel()).not.toBeInTheDocument();
+    // 收回后最小化状态还在：再点选项卡又能临时展开
+    fireEvent.click(screen.getByRole("tab", { name: "设计" }));
+    expect(tabpanel()).toHaveTextContent("美化");
+  });
+
+  it("临时展开后：Esc 收回，且不再传到编辑器的快捷键", () => {
+    renderRibbon();
+    const onWindowKey = vi.fn();
+    window.addEventListener("keydown", onWindowKey);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
+      fireEvent.click(screen.getByRole("tab", { name: "设计" }));
+      expect(tabpanel()).toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      expect(tabpanel()).not.toBeInTheDocument();
+      expect(onWindowKey).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", onWindowKey);
+    }
+  });
+
+  it("临时展开后：执行任一动作就收回", () => {
+    const view = renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "从首页开始" }));
+    expect(view.actions.present).toHaveBeenCalledWith("first");
+    expect(tabpanel()).not.toBeInTheDocument();
+  });
+
+  it("临时展开后：点带下拉的触发器先打开浮层（面板留着），选完才收回", async () => {
+    const view = renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "缩放预设" }));
+    const menu = await screen.findByRole("menu", { name: "缩放预设" });
+    expect(tabpanel()).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("option", { name: "75%" }));
+    expect(view.actions.setZoom).toHaveBeenCalledWith(0.75);
+    expect(tabpanel()).not.toBeInTheDocument();
+  });
+
+  it("临时展开后：顶部栏上的撤销执行完同样收回", () => {
+    const view = renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    expect(view.onUndo).toHaveBeenCalledTimes(1);
+    expect(tabpanel()).not.toBeInTheDocument();
+  });
+
+  it("折叠时从外面切选项卡（背景视图把功能区带到设计）：临时展开那一页", () => {
+    renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
+    expect(tabpanel()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("select-tab"));
+    expect(screen.getByRole("tab", { name: "设计" })).toHaveAttribute("aria-selected", "true");
+    expect(tabpanel()).toHaveTextContent("美化");
+  });
+
+  it("重进编辑器仍是折叠；点「展开功能区」恢复", () => {
+    const first = renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
+    first.unmount();
+
+    renderRibbon();
+    expect(tabpanel()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "展开功能区" }));
+    expect(tabpanel()).toBeInTheDocument();
+    expect(isCollapsed()).toBe(false);
+  });
+});

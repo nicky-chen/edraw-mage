@@ -10,6 +10,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
+import { isSymbolDrag, readSymbolDrop, type SymbolDragPayload } from "@/library/symbolDrag";
 import type { Endpoint } from "@/lib/types/bindings/Endpoint";
 import type { GestureKind } from "@/lib/types/bindings/GestureKind";
 import type { Handle } from "@/lib/types/bindings/Handle";
@@ -17,7 +18,13 @@ import type { Point } from "@/lib/types/bindings/Point";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
-import type { Tool, ViewSettings } from "@/lib/editorActions";
+import {
+  formatShortcutField,
+  formatToggle,
+  useEditorActions,
+  type Tool,
+  type ViewSettings,
+} from "@/lib/editorActions";
 import {
   PAGE,
   PAGE_MARGIN,
@@ -444,7 +451,12 @@ export function ItemNode({
               fill={line.style.color}
               fontWeight={line.style.bold ? "bold" : undefined}
               fontStyle={line.style.italic ? "italic" : undefined}
-              textDecoration={line.style.underline ? "underline" : undefined}
+              // 下划线与删除线可以同时有；都没有就不写（CSS 的 text-decoration 多个值用空格隔开）
+              textDecoration={
+                [line.style.underline && "underline", line.style.strike && "line-through"]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
               textAnchor={textAnchorOf(line.style.align)}
               dominantBaseline="central"
             >
@@ -799,6 +811,7 @@ function TextEditor({
   onCommit: (content: string) => void;
 }) {
   const { t } = useTranslation();
+  const { setTextStyle } = useEditorActions();
   const ref = useRef<HTMLDivElement>(null);
   const style = item.text[0]?.style;
   const shift = item.text[0]?.baseline_shift;
@@ -848,6 +861,17 @@ function TextEditor({
         event.stopPropagation();
         // 输入法组字期间的按键是给候选窗的（Esc 取候选、回车上屏），不是给编辑器的
         if (composing || event.nativeEvent.isComposing || event.keyCode === 229) return;
+        // 文字格式快捷键（Cmd / Ctrl + B / I / U）：改这段文字的整段样式。上面的 stopPropagation
+        // 让编辑器的全局快捷键收不到这里的按键，所以在这里单独处理；内容不提交，接着编辑。
+        // 当前开着就关，否则开；样式以元素自己的为准（还没输入文字时 text 行是空的）
+        const field = formatShortcutField(event.nativeEvent);
+        if (field) {
+          event.preventDefault();
+          setTextStyle(
+            formatToggle(field, !((item.text_style ?? style)?.[field] ?? false)),
+          );
+          return;
+        }
         if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) {
           event.preventDefault();
           commit();
@@ -881,7 +905,11 @@ function TextEditor({
         color: style?.color,
         fontWeight: style?.bold ? "bold" : undefined,
         fontStyle: style?.italic ? "italic" : undefined,
-        textDecoration: style?.underline ? "underline" : undefined,
+        // 下划线与删除线可以同时有；都没有就不写
+        textDecoration:
+          [style?.underline && "underline", style?.strike && "line-through"]
+            .filter(Boolean)
+            .join(" ") || undefined,
         textAlign: style?.align ?? "center",
         // 上下标：渲染项里的字号已是缩小后的，这里只补上基线位移；高光在编辑期间先铺满整个文字框
         transform: (shift ?? 0) !== 0 ? `translateY(${-(shift ?? 0) * zoom}px)` : undefined,
@@ -990,6 +1018,8 @@ export interface CanvasStageProps {
   session: EditorSession;
   tool: Tool;
   onToolChange: (tool: Tool) => void;
+  /** 从符号库拖了一个符号、在视口里松开：给出拖动载荷与松开处的页面坐标。不走手势协议，是一次性的插入。 */
+  onSymbolDrop?: (payload: SymbolDragPayload, point: Point) => void;
 }
 
 /** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带。 */
@@ -1005,6 +1035,7 @@ export function CanvasStage({
   session,
   tool,
   onToolChange,
+  onSymbolDrop,
 }: CanvasStageProps) {
   const { t } = useTranslation();
   // 「参考线」的开关同时管吸附：关着时拖动不吸附
@@ -1764,6 +1795,19 @@ export function CanvasStage({
               onDoubleClick={onDoubleClick}
               // 右键归画布（选中指针下的元素），不弹网页的默认菜单
               onContextMenu={(event) => event.preventDefault()}
+              // 从符号库拖符号过来：拖经时拦下默认行为（否则浏览器不触发 drop），松开时按页面坐标交给编辑器
+              onDragOver={(event) => {
+                if (!isSymbolDrag(event)) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "copy";
+              }}
+              onDrop={(event) => {
+                const payload = readSymbolDrop(event);
+                if (!payload) return;
+                event.preventDefault();
+                const point = toDoc(event);
+                onSymbolDrop?.(payload, { x: point.x, y: point.y });
+              }}
             >
               <svg
                 ref={svgRef}

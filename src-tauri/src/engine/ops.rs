@@ -683,14 +683,23 @@ pub fn fit_page_to_content(page: &Page) -> Option<Page> {
 }
 
 /// 自动扩展：页面开了「自动扩展」时，内容伸出页面就把页面撑大（只变大）。页面原点固定在
-/// 左上角，往左 / 往上伸出的部分只能靠把内容整体挪回页面里来容纳。不需要扩展返回 `None`。
+/// 左上角，往左 / 往上伸出的部分只能靠把内容整体挪回页面里来容纳（挪到离边
+/// [`CONTENT_MARGIN`]）。内容还在页面里时不动它——只是离边近不是伸出去。不需要扩展返回 `None`。
 pub fn expand_page_to_content(page: &Page) -> Option<Page> {
     if !page.auto_expand {
         return None;
     }
     let content = content_bounds(page)?;
-    let shift_x = (CONTENT_MARGIN - content.min_x).max(0.0);
-    let shift_y = (CONTENT_MARGIN - content.min_y).max(0.0);
+    let shift_x = if content.min_x < 0.0 {
+        CONTENT_MARGIN - content.min_x
+    } else {
+        0.0
+    };
+    let shift_y = if content.min_y < 0.0 {
+        CONTENT_MARGIN - content.min_y
+    } else {
+        0.0
+    };
     let width = (content.max_x + shift_x + CONTENT_MARGIN).max(page.size.width);
     let height = (content.max_y + shift_y + CONTENT_MARGIN).max(page.size.height);
     let grew = width > page.size.width || height > page.size.height;

@@ -1,0 +1,572 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import documentColors from "@/lib/documentColors.json";
+import { EditorActionsContext, type RibbonTabId } from "@/lib/editorActions";
+import { changeLanguage } from "@/i18n";
+
+import { RIBBON_TAB_CONTENT } from "./RibbonTabs";
+import { callCount, makeActions, testScene } from "./testActions";
+
+/** 这一轮接线的五个选项卡（「开始」不在范围内）。 */
+const OTHER_TABS: RibbonTabId[] = ["insert", "design", "view", "symbols", "advanced"];
+
+/** 文档色板里的几个色（背景颜色菜单用它们）：白、墨色、纯色背景的默认浅蓝。 */
+const WHITE = documentColors.palette[0];
+const INK = documentColors.palette[1];
+const LIGHT_BLUE = documentColors.palette[5];
+
+/** 只渲染某个选项卡的内容，动作走替身。 */
+function renderTab(tab: RibbonTabId, overrides: Record<string, unknown> = {}) {
+  const actions = makeActions(overrides);
+  const Content = RIBBON_TAB_CONTENT[tab];
+  if (!Content) throw new Error(`选项卡 ${tab} 没有功能区内容`);
+  const view = render(
+    <EditorActionsContext.Provider value={actions}>
+      <div role="tabpanel">
+        <Content />
+      </div>
+    </EditorActionsContext.Provider>,
+  );
+  return { actions, ...view };
+}
+
+type Control = HTMLButtonElement | HTMLElement;
+const isDisabled = (control: Control) =>
+  (control as HTMLButtonElement).disabled || control.getAttribute("aria-disabled") === "true";
+const nameOf = (control: Control) =>
+  control.getAttribute("aria-label") ?? control.textContent ?? "";
+
+/** 面板里全部可点的控件（没禁用的按钮与勾选项），按文档顺序。 */
+function enabledControls(): Control[] {
+  return [
+    ...screen.getByRole("tabpanel").querySelectorAll<Control>("button, [role='checkbox']"),
+  ].filter((control) => !isDisabled(control));
+}
+
+/** 面板里全部禁用的控件。 */
+function disabledControls(): Control[] {
+  return [
+    ...screen.getByRole("tabpanel").querySelectorAll<Control>("button, [role='checkbox']"),
+  ].filter(isDisabled);
+}
+
+beforeEach(async () => {
+  await changeLanguage("zh");
+  // jsdom 没有布局：画廊的滚动箭头走不到 scrollBy，给个替身好断言「它确实在滚」
+  Element.prototype.scrollBy = vi.fn();
+});
+
+describe("五个选项卡不留空壳", () => {
+  it.each(OTHER_TABS)("「%s」里每个能点的控件都接了动作（执行命令或打开浮层）", (tab) => {
+    const probe = renderTab(tab);
+    const names = enabledControls().map(nameOf);
+    probe.unmount();
+    expect(names.length).toBeGreaterThan(0);
+    for (let index = 0; index < names.length; index += 1) {
+      // 每个控件都从干净的渲染点起：前一个控件打开的浮层不能影响后一个
+      const { actions, unmount } = renderTab(tab);
+      const before = callCount(actions);
+      const scrolledBefore = vi.mocked(Element.prototype.scrollBy).mock.calls.length;
+      fireEvent.click(enabledControls()[index]);
+      const acted = callCount(actions) > before;
+      const openedMenu = screen.queryAllByRole("menu").length > 0;
+      // 主题画廊两端的箭头是滚画廊（维持现状），不算空壳
+      const scrolled = vi.mocked(Element.prototype.scrollBy).mock.calls.length > scrolledBefore;
+      expect(
+        acted || openedMenu || scrolled,
+        `「${tab}」里的「${names[index]}」点了既不执行动作，也不打开浮层`,
+      ).toBe(true);
+      unmount();
+    }
+  });
+
+  it("禁用项的数量：插入 16、设计 9、视图 0、符号 17、高级 6", () => {
+    const expected: Record<string, number> = {
+      insert: 16,
+      design: 9,
+      view: 0,
+      symbols: 17,
+      advanced: 6,
+    };
+    for (const tab of OTHER_TABS) {
+      const view = renderTab(tab);
+      expect(disabledControls().length, tab).toBe(expected[tab]);
+      view.unmount();
+    }
+  });
+
+  it.each(OTHER_TABS)("「%s」里禁用的控件都带统一提示（挂在外层），且不带下拉箭头", (tab) => {
+    renderTab(tab);
+    for (const control of disabledControls()) {
+      expect(
+        control.hasAttribute("aria-haspopup"),
+        `禁用的「${nameOf(control)}」不该带下拉箭头`,
+      ).toBe(false);
+      // 提示挂在外层（禁用按钮自己的 title 在 WebKit 里不一定显示）
+      expect(
+        control.parentElement?.getAttribute("title"),
+        `禁用的「${nameOf(control)}」缺提示`,
+      ).toBe("即将推出");
+    }
+  });
+});
+
+describe("插入选项卡", () => {
+  it("空白页、矢量文本走已有动作", () => {
+    const { actions } = renderTab("insert");
+    fireEvent.click(screen.getByRole("button", { name: "空白页" }));
+    expect(actions.addPage).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "矢量文本" }));
+    expect(actions.insertText).toHaveBeenCalledTimes(1);
+  });
+
+  it("「形状」是带下拉的大按钮：浮层是完整的符号选择器，选一个就插入", async () => {
+    const { actions } = renderTab("insert");
+    const shape = screen.getByRole("button", { name: "形状" });
+    expect(shape).toHaveAttribute("aria-haspopup", "menu");
+    expect(shape).toHaveTextContent("形状");
+    fireEvent.click(shape);
+    const menu = await screen.findByRole("menu", { name: "形状" });
+    // 全部分类都在
+    expect(within(menu).getByRole("group", { name: "基本形状" })).toBeInTheDocument();
+    expect(within(menu).getByRole("group", { name: "标题栏与容器" })).toBeInTheDocument();
+    const basic = within(menu).getAllByRole("group")[0];
+    fireEvent.click(within(basic).getAllByRole("button")[1]);
+    expect(actions.insertSymbol).toHaveBeenCalledWith("ellipse");
+    // 选完收起
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("「容器」只列「标题栏与容器」分类里的符号", async () => {
+    const { actions } = renderTab("insert");
+    fireEvent.click(screen.getByRole("button", { name: "容器" }));
+    const menu = await screen.findByRole("menu", { name: "容器" });
+    const groups = within(menu).getAllByRole("group");
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toHaveAccessibleName("标题栏与容器");
+    expect(within(menu).queryByRole("group", { name: "基本形状" })).not.toBeInTheDocument();
+    fireEvent.click(within(groups[0]).getByRole("button", { name: "容器" }));
+    expect(actions.insertSymbol).toHaveBeenCalledWith("container");
+  });
+
+  it("表格、模板禁用且没有假箭头；插图五项全部禁用", () => {
+    renderTab("insert");
+    for (const name of ["表格", "模板", "图片", "图表", "时间线", "地图", "代码绘图"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button, name).toBeDisabled();
+      expect(button, name).not.toHaveAttribute("aria-haspopup");
+    }
+  });
+
+  it("「字体符号」是特殊字符网格：对勾、箭头、数学、希腊字母都有，点一下插入", async () => {
+    const { actions } = renderTab("insert");
+    fireEvent.click(screen.getByRole("button", { name: "字体符号" }));
+    const menu = await screen.findByRole("menu", { name: "字体符号" });
+    for (const char of ["✓", "✔", "✗", "★", "☐", "→", "↑", "±", "≤", "∞", "α", "Ω"]) {
+      expect(within(menu).getByRole("button", { name: char }), char).toBeInTheDocument();
+    }
+    fireEvent.click(within(menu).getByRole("button", { name: "✓" }));
+    expect(actions.insertSymbolChar).toHaveBeenCalledWith("✓");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("竖排文本 / 公式 / 页码 / 日期与「其他」五项禁用", () => {
+    renderTab("insert");
+    for (const name of [
+      "竖排文本",
+      "公式",
+      "页码",
+      "日期",
+      "超链接",
+      "附件",
+      "注释",
+      "评论",
+      "二维码",
+    ]) {
+      expect(screen.getByRole("button", { name }), name).toBeDisabled();
+    }
+  });
+});
+
+describe("设计选项卡", () => {
+  it("一键美化：套用排在当前主题后面的下一套，到头循环", () => {
+    const next = renderTab("design");
+    fireEvent.click(screen.getByRole("button", { name: "一键美化" }));
+    expect(next.actions.applyTheme).toHaveBeenCalledWith("violet");
+    next.unmount();
+
+    const wrap = renderTab("design", { theme: "warm" });
+    fireEvent.click(screen.getByRole("button", { name: "一键美化" }));
+    expect(wrap.actions.applyTheme).toHaveBeenCalledWith("business");
+    wrap.unmount();
+
+    // 没套过主题：从第一套开始
+    const first = renderTab("design", { theme: null });
+    fireEvent.click(screen.getByRole("button", { name: "一键美化" }));
+    expect(first.actions.applyTheme).toHaveBeenCalledWith("business");
+  });
+
+  it("背景颜色：无背景色 + 色板，当前色高亮，取色走页面命令", async () => {
+    const { actions } = renderTab("design", {
+      scene: testScene({
+        page: { ...testScene().page, background: INK },
+      }),
+    });
+    const trigger = screen.getByRole("button", { name: "背景颜色" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu", { name: "背景颜色" });
+    expect(within(menu).getByRole("menuitem", { name: "无背景色" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    expect(within(menu).getByRole("button", { name: INK })).toHaveAttribute("aria-pressed", "true");
+    expect(within(menu).getByRole("button", { name: WHITE })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    fireEvent.click(within(menu).getByRole("button", { name: LIGHT_BLUE }));
+    expect(actions.page).toHaveBeenLastCalledWith({ kind: "background", color: LIGHT_BLUE });
+    // 没有背景色时「无背景色」是当前值
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    fireEvent.click(trigger);
+    const again = await screen.findByRole("menu", { name: "背景颜色" });
+    expect(within(again).getByRole("menuitem", { name: "无背景色" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    fireEvent.click(within(again).getByRole("menuitem", { name: "无背景色" }));
+    expect(actions.page).toHaveBeenLastCalledWith({ kind: "background", color: null });
+  });
+
+  it("背景颜色：没有背景色时「无背景色」高亮", async () => {
+    renderTab("design");
+    fireEvent.click(screen.getByRole("button", { name: "背景颜色" }));
+    const menu = await screen.findByRole("menu", { name: "背景颜色" });
+    expect(within(menu).getByRole("menuitem", { name: "无背景色" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  it("纯色背景是切换按钮：按下态按页面有没有背景色算", () => {
+    const off = renderTab("design");
+    const solid = screen.getByRole("button", { name: "纯色背景" });
+    expect(solid).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(solid);
+    expect(off.actions.page).toHaveBeenLastCalledWith({ kind: "background", color: LIGHT_BLUE });
+    off.unmount();
+
+    const on = renderTab("design", {
+      scene: testScene({ page: { ...testScene().page, background: INK } }),
+    });
+    const pressed = screen.getByRole("button", { name: "纯色背景" });
+    expect(pressed).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(pressed);
+    expect(on.actions.page).toHaveBeenLastCalledWith({ kind: "background", color: null });
+  });
+
+  it("页面设置：自动扩展的按下态读页面真实值，点一下翻转；页面适应到绘图", () => {
+    const on = renderTab("design");
+    const auto = screen.getByRole("button", { name: "自动扩展" });
+    expect(auto).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(auto);
+    expect(on.actions.page).toHaveBeenLastCalledWith({ kind: "set_auto_expand", enabled: false });
+    fireEvent.click(screen.getByRole("button", { name: "页面适应到绘图" }));
+    expect(on.actions.page).toHaveBeenLastCalledWith({ kind: "fit_to_drawing" });
+    on.unmount();
+
+    renderTab("design", {
+      scene: testScene({ page: { ...testScene().page, auto_expand: false } }),
+    });
+    expect(screen.getByRole("button", { name: "自动扩展" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("方向是大按钮下拉：换成纵向时宽高对调", async () => {
+    const { actions } = renderTab("design");
+    const trigger = screen.getByRole("button", { name: "方向" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger).toHaveTextContent("方向");
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu", { name: "方向" });
+    expect(within(menu).getByRole("button", { name: "横向" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(within(menu).getByRole("button", { name: "纵向" }));
+    expect(actions.page).toHaveBeenLastCalledWith({ kind: "resize", width: 595, height: 842 });
+  });
+
+  it("页面大小是大按钮下拉：全部纸型 + 自定义页面大小，当前纸型高亮", async () => {
+    const { actions } = renderTab("design");
+    fireEvent.click(screen.getByRole("button", { name: "页面大小" }));
+    const menu = await screen.findByRole("menu", { name: "页面大小" });
+    const options = within(menu).getAllByRole("option");
+    expect(options).toHaveLength(17);
+    expect(options.map((option) => option.textContent)).toEqual([
+      "A0",
+      "A1",
+      "A2",
+      "A3",
+      "A4",
+      "A5",
+      "A6",
+      "B0",
+      "B1",
+      "B2",
+      "B3",
+      "B4",
+      "B5",
+      "B6",
+      "Letter",
+      "Legal",
+      "Tabloid",
+    ]);
+    expect(within(menu).getByRole("option", { name: "A4" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const custom = within(menu).getByRole("button", { name: "自定义页面大小…" });
+    expect(custom).not.toHaveAttribute("aria-current");
+    // 保持横向换成 A5：595×420
+    fireEvent.click(within(menu).getByRole("option", { name: "A5" }));
+    expect(actions.page).toHaveBeenLastCalledWith({ kind: "resize", width: 595, height: 420 });
+  });
+
+  it("页面大小：当前是自定义尺寸时高亮「自定义页面大小…」，点开能填宽高", async () => {
+    const { actions } = renderTab("design", {
+      scene: testScene({ page: { ...testScene().page, width: 1000, height: 700 } }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "页面大小" }));
+    const menu = await screen.findByRole("menu", { name: "页面大小" });
+    const custom = within(menu).getByRole("button", { name: "自定义页面大小…" });
+    expect(custom).toHaveAttribute("aria-current", "true");
+    for (const option of within(menu).getAllByRole("option")) {
+      expect(option).not.toHaveAttribute("aria-selected", "true");
+    }
+    fireEvent.click(custom);
+    const form = await screen.findByRole("group", { name: "自定义页面大小…" });
+    const width = within(form).getByRole("textbox", { name: "宽度" });
+    expect(width).toHaveValue("1000");
+    fireEvent.change(width, { target: { value: "1200" } });
+    fireEvent.keyDown(width, { key: "Enter" });
+    fireEvent.click(within(form).getByRole("button", { name: "应用" }));
+    expect(actions.page).toHaveBeenLastCalledWith({ kind: "resize", width: 1200, height: 700 });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("自定义页面大小：宽高卡在引擎允许的范围内（50–20000）", async () => {
+    const { actions } = renderTab("design");
+    fireEvent.click(screen.getByRole("button", { name: "页面大小" }));
+    const menu = await screen.findByRole("menu", { name: "页面大小" });
+    fireEvent.click(within(menu).getByRole("button", { name: "自定义页面大小…" }));
+    const form = await screen.findByRole("group", { name: "自定义页面大小…" });
+    const height = within(form).getByRole("textbox", { name: "高度" });
+    fireEvent.change(height, { target: { value: "10" } });
+    fireEvent.keyDown(height, { key: "Enter" });
+    fireEvent.click(within(form).getByRole("button", { name: "应用" }));
+    expect(actions.page).toHaveBeenLastCalledWith({ kind: "resize", width: 842, height: 50 });
+  });
+
+  it("颜色 / 连接线 / 文本、网格背景、背景图片、边框和标题、水印、跳线样式、单位禁用", () => {
+    renderTab("design");
+    for (const name of [
+      "颜色",
+      "连接线",
+      "文本",
+      "网格背景",
+      "背景图片",
+      "边框和标题",
+      "水印",
+      "跳线样式",
+      "单位",
+    ]) {
+      expect(screen.getByRole("button", { name }), name).toBeDisabled();
+    }
+  });
+});
+
+describe("视图选项卡", () => {
+  it("缩放是分裂按钮：主体缩小一步，箭头点是缩放预设（当前缩放高亮）", async () => {
+    const { actions } = renderTab("view", { zoom: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "缩小" }));
+    expect(actions.zoomOut).toHaveBeenCalledTimes(1);
+    expect(actions.setZoom).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "缩放预设" }));
+    const menu = await screen.findByRole("menu", { name: "缩放预设" });
+    expect(
+      within(menu)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["10%", "25%", "50%", "75%", "100%", "150%", "200%", "400%"]);
+    expect(within(menu).getByRole("option", { name: "100%" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    fireEvent.click(within(menu).getByRole("option", { name: "150%" }));
+    expect(actions.setZoom).toHaveBeenLastCalledWith(1.5);
+  });
+
+  it("当前缩放不是预设档时没有高亮项", async () => {
+    renderTab("view", { zoom: 0.96 });
+    fireEvent.click(screen.getByRole("button", { name: "缩放预设" }));
+    const menu = await screen.findByRole("menu", { name: "缩放预设" });
+    for (const option of within(menu).getAllByRole("option")) {
+      expect(option).not.toHaveAttribute("aria-selected", "true");
+    }
+  });
+
+  it("背景视图：淡化页面内容，并把功能区带到「设计」（背景颜色与页面设置在那里）", () => {
+    const { actions } = renderTab("view");
+    const background = screen.getByRole("button", { name: "背景视图" });
+    expect(background).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(background);
+    expect(actions.setView).toHaveBeenCalledWith({ background: true });
+    expect(actions.selectRibbonTab).toHaveBeenCalledWith("design");
+    expect(actions.openPanel).not.toHaveBeenCalled();
+  });
+
+  it("普通视图：按下态按当前视图算", () => {
+    const { actions } = renderTab("view", { view: { ...makeActions().view, background: true } });
+    expect(screen.getByRole("button", { name: "背景视图" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const normal = screen.getByRole("button", { name: "普通视图" });
+    expect(normal).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(normal);
+    expect(actions.setView).toHaveBeenCalledWith({ background: false });
+  });
+
+  it("显示开关照常作用；自动扩展按页面真实值显示", () => {
+    const { actions } = renderTab("view");
+    const ruler = screen.getByRole("checkbox", { name: "标尺" });
+    expect(ruler).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(ruler);
+    expect(actions.setView).toHaveBeenLastCalledWith({ ruler: false });
+    const auto = screen.getByRole("checkbox", { name: "自动扩展" });
+    expect(auto).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(auto);
+    expect(actions.page).toHaveBeenLastCalledWith({ kind: "set_auto_expand", enabled: false });
+  });
+
+  it("幻灯片三个入口与页宽 / 整页照常", () => {
+    const { actions } = renderTab("view");
+    fireEvent.click(screen.getByRole("button", { name: "从首页开始" }));
+    fireEvent.click(screen.getByRole("button", { name: "从当前页开始" }));
+    fireEvent.click(screen.getByRole("button", { name: "自定义幻灯片" }));
+    expect(actions.present).toHaveBeenNthCalledWith(1, "first");
+    expect(actions.present).toHaveBeenNthCalledWith(2, "current");
+    expect(actions.openCustomSlideshow).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "页宽" }));
+    fireEvent.click(screen.getByRole("button", { name: "整页" }));
+    expect(actions.fitWidth).toHaveBeenCalledTimes(1);
+    expect(actions.fitPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("视图里的页面设置与设计共用：方向、页面大小都是大按钮下拉", () => {
+    renderTab("view");
+    expect(screen.getByRole("button", { name: "方向" })).toHaveAttribute("aria-haspopup", "menu");
+    expect(screen.getByRole("button", { name: "页面大小" })).toHaveAttribute(
+      "aria-haspopup",
+      "menu",
+    );
+    // 视图选项卡里自动扩展是「显示」组的勾选项，不再单列一个按钮
+    expect(screen.queryByRole("button", { name: "自动扩展" })).not.toBeInTheDocument();
+    // 跳线样式 / 单位只在设计选项卡里有
+    expect(screen.queryByRole("button", { name: "跳线样式" })).not.toBeInTheDocument();
+  });
+});
+
+describe("符号选项卡", () => {
+  it("预定义库打开符号库目录对话框；新建库禁用", () => {
+    const { actions } = renderTab("symbols");
+    fireEvent.click(screen.getByRole("button", { name: "预定义库" }));
+    expect(actions.openLibraryDialog).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "新建库" })).toBeDisabled();
+  });
+
+  it("「选择」是切换按钮：从别的工具切回选择，按下态跟着工具走", () => {
+    const text = renderTab("symbols", { tool: "text" });
+    const select = screen.getByRole("button", { name: "选择" });
+    expect(select).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(select);
+    expect(text.actions.setTool).toHaveBeenCalledWith("select");
+    text.unmount();
+
+    renderTab("symbols", { tool: "select" });
+    expect(screen.getByRole("button", { name: "选择" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("文本工具切到文本工具", () => {
+    const { actions } = renderTab("symbols");
+    const text = screen.getByRole("button", { name: "文本工具" });
+    expect(text).toHaveAttribute("aria-pressed", "false");
+    expect(text).toBeEnabled();
+    fireEvent.click(text);
+    expect(actions.setTool).toHaveBeenCalledWith("text");
+  });
+
+  it("钢笔 / 铅笔 / 锚点、布尔操作六项、连接点工具、符号数据、创建智能形状、保存符号禁用", () => {
+    renderTab("symbols");
+    for (const name of [
+      "钢笔工具",
+      "铅笔工具",
+      "移动锚点",
+      "添加锚点",
+      "删除锚点",
+      "转换锚点类型",
+      "联合",
+      "合并",
+      "剪裁顶层",
+      "拆分",
+      "相交",
+      "剪除底层",
+      "连接点工具",
+      "符号数据",
+      "创建智能形状",
+      "保存符号",
+    ]) {
+      expect(screen.getByRole("button", { name }), name).toBeDisabled();
+    }
+  });
+});
+
+describe("高级选项卡", () => {
+  it("查找和替换打开对话框", () => {
+    const { actions } = renderTab("advanced");
+    fireEvent.click(screen.getByRole("button", { name: "查找和替换" }));
+    expect(actions.openFindReplace).toHaveBeenCalledTimes(1);
+  });
+
+  it("形状统计：小浮层列出每一页的图形 / 连接线 / 文字数量与合计（数字来自引擎）", async () => {
+    const stats = [
+      { index: 0, name: "页面-1", shapes: 3, connectors: 2, texts: 1 },
+      { index: 1, name: "页面-2", shapes: 1, connectors: 0, texts: 2 },
+    ];
+    const { actions } = renderTab("advanced", { pageStats: vi.fn(() => Promise.resolve(stats)) });
+    expect(actions.pageStats).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "形状统计" }));
+    const menu = await screen.findByRole("menu", { name: "形状统计" });
+    expect(actions.pageStats).toHaveBeenCalledTimes(1);
+    const table = within(menu).getByRole("table");
+    const rows = within(table)
+      .getAllByRole("row")
+      .map((row) => [...row.querySelectorAll("th, td")].map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ["页面", "图形", "连接线", "文字"],
+      ["页面-1", "3", "2", "1"],
+      ["页面-2", "1", "0", "2"],
+      ["合计", "4", "2", "3"],
+    ]);
+  });
+
+  it("历史版本 / 文件恢复 / 文件加密 / 拼写检查 / 形状数据 / 截取屏幕禁用", () => {
+    renderTab("advanced");
+    for (const name of ["历史版本", "文件恢复", "文件加密", "拼写检查", "形状数据", "截取屏幕"]) {
+      expect(screen.getByRole("button", { name }), name).toBeDisabled();
+    }
+  });
+});

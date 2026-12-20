@@ -10,6 +10,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::TextMeasurer;
 use crate::engine::model::TextStyle;
@@ -46,10 +47,23 @@ struct IndexedFont {
 }
 
 /// 已加载的字体文件。`data` 为空表示「这个 family 找不到」。
-#[derive(Debug, Clone, Default)]
+///
+/// 字体文件动辄十几 MB，而每次度量都要从缓存里取一份它：数据放进 `Arc` 共享，
+/// 克隆只涨引用计数，不拷贝文件。
+#[derive(Debug, Clone)]
 struct LoadedFont {
-    data: Vec<u8>,
+    data: Arc<[u8]>,
     collection_index: u32,
+}
+
+impl Default for LoadedFont {
+    /// 「找不到」的哨兵：空数据、序号 0。
+    fn default() -> Self {
+        Self {
+            data: Vec::new().into(),
+            collection_index: 0,
+        }
+    }
 }
 
 /// 系统字体度量。构造便宜（不扫盘）；首个度量请求才建索引、读文件。
@@ -254,7 +268,7 @@ fn load_font(indexed: &IndexedFont) -> Option<LoadedFont> {
     let data = std::fs::read(&indexed.path).ok()?;
     ttf_parser::Face::parse(&data, indexed.collection_index).ok()?;
     Some(LoadedFont {
-        data,
+        data: data.into(),
         collection_index: indexed.collection_index,
     })
 }

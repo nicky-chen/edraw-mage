@@ -1,89 +1,87 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
-import { SymbolThumb } from "@/components/SymbolThumb";
 import { Button } from "@/components/ui/button";
 import { useEditorActions } from "@/lib/editorActions";
-import { categoryName, symbolName } from "@/lib/symbolNames";
+import { categoryName, isMyLibrary, MY_LIBRARY_CATEGORY, symbolName } from "@/lib/symbolNames";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
-import { cn } from "@/lib/utils";
 
-/** 「我的库」分区的标识（不是符号分类）。 */
-const MY_LIB = "myLib";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { DropdownMenu, MenuPopup, type MenuItem } from "./Menu";
+import { SymbolGrid } from "./SymbolGrid";
+
 /** 导入成功的提示停这么久（毫秒）后自己消失；失败的留着，直到下一次导入或手动关掉。 */
 const IMPORT_NOTE_MS = 6000;
 
+/** 面板里的一节：标题行（折叠箭头、名称、右侧的符号计数与附加按钮）加可折叠的内容。 */
 function Section({
   title,
+  count,
   open,
   onToggle,
+  actions,
   children,
 }: {
   title: string;
+  /** 这一节有几个符号；搜索时是命中的个数。 */
+  count: number;
   open: boolean;
   onToggle: () => void;
+  /** 标题行右侧的附加控件（「我的库」的「存为符号」）。 */
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="flex h-6 w-full items-center gap-1 rounded-sm px-1 text-xs font-medium text-foreground hover:bg-secondary"
-      >
-        <Icon name={open ? "caretUp" : "caretDown"} size={10} className="text-tertiary" />
-        {title}
-      </button>
+      <div className="flex h-6 items-center">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="flex h-6 min-w-0 flex-1 items-center gap-1 rounded-sm px-1 text-xs font-medium text-foreground hover:bg-secondary"
+        >
+          <Icon name={open ? "caretUp" : "caretDown"} size={10} className="text-tertiary" />
+          <span className="truncate">{title}</span>
+          <span className="ml-auto pl-2 text-muted-foreground">{count}</span>
+        </button>
+        {actions}
+      </div>
       {open && children}
     </section>
   );
 }
 
-function SymbolGrid({
-  symbols,
-  onInsert,
-}: {
-  symbols: readonly SymbolSummary[];
-  onInsert: (symbol: SymbolSummary) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="grid grid-cols-4 gap-0.5 px-0.5 pb-2">
-      {symbols.map((symbol) => {
-        const label = symbolName(t, symbol);
-        return (
-          <button
-            key={symbol.id}
-            type="button"
-            aria-label={label}
-            title={label}
-            onClick={() => onInsert(symbol)}
-            className="flex h-8 items-center justify-center rounded-sm hover:bg-accent"
-          >
-            <SymbolThumb symbol={symbol} />
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 /**
- * 符号库面板：搜索、标题行、带边框的分区卡片（我的库 + 各符号分类）、底部「更多符号」。
- * 符号与缩略图来自引擎的符号目录；显示哪些分类由符号库目录对话框决定。
- * 点一个符号：按默认尺寸插到页面中心的空位上。「导入符号」选一个符号包文件交给引擎，
- * 装进来的包立刻成为面板里的一组。
+ * 符号库面板：搜索、标题行、带边框的分区卡片（「我的库」+ 各符号分类）、底部「更多符号」。
+ * 符号与缩略图来自引擎的符号目录；显示哪些分类由库目录对话框决定（记在本地）。
+ * 点一个符号：按默认尺寸插到可视区正中的空位上；拖到画布上：落在松开的位置。
+ * 「我的库」是把画布上的图形存成符号的地方：恰好选中一个图形时可以「存为符号」，右键符号可以删除。
  */
 export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
   const { t } = useTranslation();
-  const { symbols, libraryCategories, insertSymbol, importSymbolPack } = useEditorActions();
+  const {
+    scene,
+    symbols,
+    libraryCategories,
+    insertSymbol,
+    importSymbolPack,
+    saveSelectionAsSymbol,
+    removeLibrarySymbol,
+  } = useEditorActions();
   const [query, setQuery] = useState("");
   /** 收起了的分区（分类标识或「我的库」）。搜索时一律展开。 */
   const [collapsed, setCollapsed] = useState<readonly string[]>([]);
   /** 最近一次导入的结果（成功的一句说明，或失败原因）。 */
   const [importNote, setImportNote] = useState<{ failed: boolean; text: string } | null>(null);
+  /** 右键「我的库」里的符号弹出的菜单：是哪个符号、指针在哪（视口 px）。 */
+  const [menu, setMenu] = useState<{ symbol: SymbolSummary; left: number; top: number } | null>(
+    null,
+  );
+  /** 被右键的那个缩略图：菜单收起后焦点回到它。 */
+  const menuTrigger = useRef<HTMLButtonElement | null>(null);
+  /** 等着确认删除的符号。 */
+  const [doomed, setDoomed] = useState<SymbolSummary | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -118,10 +116,14 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
 
   const needle = query.trim().toLowerCase();
   const searching = needle !== "";
+  /** 「我的库」在符号目录里的那一组（没存过符号时目录里没有它）。 */
+  const mine = symbols.find(isMyLibrary);
   const groups = useMemo(
     () =>
       symbols
-        .filter((group) => libraryCategories.includes(group.category))
+        // 搜索时在全部目录里找（包括移出面板的分类），命中的分类临时显示
+        .filter((group) => searching || libraryCategories.includes(group.category))
+        .filter((group) => searching || !isMyLibrary(group))
         .map((group) => ({
           category: group.category,
           name: group.name,
@@ -132,14 +134,64 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
         .filter((group) => group.symbols.length > 0),
     [symbols, libraryCategories, searching, needle, t],
   );
-  // 「我的库」只在没搜索时出现
-  const shown = [...(searching ? [] : [MY_LIB]), ...groups.map((group) => group.category)];
+  // 「我的库」固定在最上面：没搜索时才单独成节（搜索时它和别的分类一样按命中列出）。
+  // 目录里有它的时候跟着库目录对话框的勾选走；还没有符号时总是给一句引导。
+  const showMine = !searching && (!mine || libraryCategories.includes(MY_LIBRARY_CATEGORY));
+  const shown = [
+    ...(showMine ? [MY_LIBRARY_CATEGORY] : []),
+    ...groups.map((group) => group.category),
+  ];
   const allOpen = shown.every((id) => !collapsed.includes(id));
   const toggle = (id: string) =>
     setCollapsed((current) =>
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
     );
-  const toggleAll = () => setCollapsed(allOpen ? shown : []);
+
+  /** 「存为符号」只在恰好选中一个图形时可用（连接线、文本框、组合都存不了，引擎也会拒收）。 */
+  const selected = scene?.selection?.ids ?? [];
+  const only =
+    selected.length === 1 ? scene?.items.find((item) => item.id === selected[0]) : undefined;
+  const canSave = only?.kind === "shape";
+
+  const manageItems: MenuItem[] = [
+    { id: "add", label: t("library.menuAdd"), icon: "plus", onSelect: onOpenDialog },
+    {
+      id: "import",
+      label: t("library.menuImport"),
+      icon: "import",
+      onSelect: () => fileInput.current?.click(),
+    },
+    {
+      id: "collapse",
+      label: t("library.collapseAll"),
+      onSelect: () => setCollapsed(shown),
+    },
+    { id: "expand", label: t("library.expandAll"), onSelect: () => setCollapsed([]) },
+  ];
+
+  const symbolMenu: MenuItem[] | null = menu
+    ? [
+        {
+          id: "insert",
+          label: t("library.insertToCanvas"),
+          icon: "plus",
+          onSelect: () => insertSymbol(menu.symbol.id),
+        },
+        {
+          id: "remove",
+          label: t("library.removeFromMyLib"),
+          icon: "trash",
+          onSelect: () => setDoomed(menu.symbol),
+        },
+      ]
+    : null;
+
+  /** 右键「我的库」里的符号：弹菜单（插入 / 删除）。 */
+  const openSymbolMenu = (symbol: SymbolSummary, event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    menuTrigger.current = event.currentTarget;
+    setMenu({ symbol, left: event.clientX, top: event.clientY });
+  };
 
   return (
     <aside
@@ -180,10 +232,11 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
         {importNote && (
           <div
             role={importNote.failed ? "alert" : "status"}
-            className={cn(
-              "mt-1 flex items-start gap-1 px-1 text-xs",
-              importNote.failed ? "text-destructive" : "text-muted-foreground",
-            )}
+            className={
+              importNote.failed
+                ? "mt-1 flex items-start gap-1 px-1 text-xs text-destructive"
+                : "mt-1 flex items-start gap-1 px-1 text-xs text-muted-foreground"
+            }
           >
             <p className="min-w-0 flex-1">{importNote.text}</p>
             {importNote.failed && (
@@ -205,53 +258,73 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
           <button
             type="button"
             aria-expanded={allOpen}
-            onClick={toggleAll}
+            onClick={() => setCollapsed(allOpen ? shown : [])}
             className="flex items-center gap-1 rounded-sm px-1 text-xs text-foreground hover:bg-secondary"
           >
             <Icon name={allOpen ? "caretUp" : "caretDown"} size={10} className="text-tertiary" />
             {allOpen ? t("library.collapseAll") : t("library.expandAll")}
           </button>
-          <button
-            type="button"
-            onClick={onOpenDialog}
-            className="flex items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:bg-secondary"
-          >
-            <Icon name="manage" size={14} />
-            {t("library.manage")}
-          </button>
+          <DropdownMenu label={t("library.manage")} icon="manage" items={manageItems} />
         </div>
 
-        {!searching && (
+        {showMine && (
           <Section
             title={t("library.myLib")}
-            open={!collapsed.includes(MY_LIB)}
-            onToggle={() => toggle(MY_LIB)}
-          >
-            <div className="flex h-24 flex-col items-center justify-center border-y border-border text-xs text-muted-foreground">
-              <span>{t("library.emptyHint")}</span>
+            count={mine?.symbols.length ?? 0}
+            open={!collapsed.includes(MY_LIBRARY_CATEGORY)}
+            onToggle={() => toggle(MY_LIBRARY_CATEGORY)}
+            actions={
               <button
                 type="button"
-                onClick={() => fileInput.current?.click()}
-                className="mt-1 text-primary hover:underline"
+                disabled={!canSave}
+                title={canSave ? t("library.saveSymbol") : t("library.saveSymbolHint")}
+                onClick={saveSelectionAsSymbol}
+                className="ml-1 flex shrink-0 items-center gap-1 rounded-sm px-1 text-xs text-primary hover:underline disabled:text-disabled disabled:no-underline"
               >
-                {t("library.importSymbol")}
+                <Icon name="saveSymbol" size={14} />
+                {t("library.saveSymbol")}
               </button>
-            </div>
+            }
+          >
+            {mine && mine.symbols.length > 0 ? (
+              <SymbolGrid
+                symbols={mine.symbols}
+                onInsert={(symbol) => insertSymbol(symbol.id)}
+                onContextMenu={openSymbolMenu}
+                aria-label={t("library.myLib")}
+              />
+            ) : (
+              <div className="flex h-24 flex-col items-center justify-center border-y border-border px-3 text-center text-xs text-muted-foreground">
+                <span>{t("library.emptyHint")}</span>
+                <button
+                  type="button"
+                  onClick={() => fileInput.current?.click()}
+                  className="mt-1 text-primary hover:underline"
+                >
+                  {t("library.importSymbol")}
+                </button>
+              </div>
+            )}
           </Section>
         )}
         {groups.map((group) => (
           <Section
             key={group.category}
             title={categoryName(t, group)}
+            count={group.symbols.length}
             open={!collapsed.includes(group.category)}
             onToggle={() => toggle(group.category)}
           >
-            <SymbolGrid symbols={group.symbols} onInsert={(symbol) => insertSymbol(symbol.id)} />
+            <SymbolGrid
+              symbols={group.symbols}
+              onInsert={(symbol) => insertSymbol(symbol.id)}
+              onContextMenu={isMyLibrary(group) ? openSymbolMenu : undefined}
+            />
           </Section>
         ))}
-        {groups.length === 0 && (
+        {searching && groups.length === 0 && (
           <p className="px-1 py-6 text-center text-xs text-muted-foreground">
-            {t("library.noResults")}
+            {t("library.noSymbolResults")}
           </p>
         )}
       </div>
@@ -261,6 +334,26 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
           {t("library.more")}
         </Button>
       </div>
+
+      {menu && symbolMenu && (
+        <MenuPopup
+          label={t("library.myLib")}
+          items={symbolMenu}
+          left={menu.left}
+          top={menu.top}
+          onClose={() => setMenu(null)}
+          returnFocusTo={() => menuTrigger.current}
+        />
+      )}
+      {doomed && (
+        <ConfirmDialog
+          title={t("library.removeSymbolTitle")}
+          message={t("library.removeSymbolConfirm", { name: symbolName(t, doomed) })}
+          confirmLabel={t("common.delete")}
+          onClose={() => setDoomed(null)}
+          onConfirm={() => removeLibrarySymbol(doomed.id)}
+        />
+      )}
     </aside>
   );
 }

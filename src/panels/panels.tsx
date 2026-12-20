@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 
 import { Icon } from "@/components/icons/Icon";
 import { ShadowChoices } from "@/components/ShadowChoices";
@@ -13,6 +14,14 @@ import {
   useEditorActions,
   type EditorActions,
 } from "@/lib/editorActions";
+import {
+  EDITOR_SHORTCUTS,
+  SLIDESHOW_SHORTCUTS,
+  formatCombo,
+  groupShortcuts,
+  isMacPlatform,
+  type Shortcut,
+} from "@/lib/shortcuts";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import { matchPreset, PAGE_PRESETS, presetSize, type Orientation } from "@/lib/pageSizes";
 import type { Arrowhead } from "@/lib/types/bindings/Arrowhead";
@@ -51,7 +60,15 @@ function PanelTab({
   );
 }
 
-function SearchBox({ placeholder }: { placeholder: string }) {
+function SearchBox({
+  placeholder,
+  value,
+  onChange,
+}: {
+  placeholder: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
   return (
     <label className="flex h-7 items-center gap-1.5 rounded-sm border border-border px-2 text-tertiary focus-within:border-primary">
       <Icon name="search" size={14} />
@@ -59,6 +76,8 @@ function SearchBox({ placeholder }: { placeholder: string }) {
         type="search"
         placeholder={placeholder}
         aria-label={placeholder}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
         className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
       />
     </label>
@@ -192,11 +211,73 @@ function Swatches({
   );
 }
 
-/** 操作指南面板：指南 / 快捷键两个标签。 */
+/** 指南条目：标题词条 `panel.<id>`，分步说明词条 `panel.guideSteps.<id>.<序号>`（自写的内容）。 */
+const GUIDE_ENTRIES = ["howToFromTemplate", "howToFromScratch", "howToSwimlane"] as const;
+type GuideEntryId = (typeof GUIDE_ENTRIES)[number];
+
+/** 某个条目的分步说明（按序号排）；词条读不成对象（语言包出问题时）按没有步骤处理。 */
+function guideSteps(id: GuideEntryId, t: TFunction): string[] {
+  const steps = t(`panel.guideSteps.${id}`, { returnObjects: true });
+  return steps && typeof steps === "object"
+    ? Object.entries(steps)
+        .sort(([a], [b]) => Number(a) - Number(b))
+        .map(([, step]) => String(step))
+    : [];
+}
+
+/** 搜索词是否命中（空搜索词命中一切）。 */
+function hit(needle: string, text: string): boolean {
+  return needle === "" || text.toLowerCase().includes(needle);
+}
+
+/** 快捷键清单（按动作归并）：标签 + 每种按法的按键组合。 */
+function ShortcutList({ shortcuts }: { shortcuts: readonly Shortcut[] }) {
+  const { t } = useTranslation();
+  const isMac = useMemo(() => isMacPlatform(), []);
+  return (
+    <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 px-4 pb-4 pt-1 text-xs text-foreground">
+      {groupShortcuts(shortcuts).map((row) => [
+        <dt key={`${row.id}.label`} className="leading-5">
+          {t(`panel.shortcut.${row.id}`)}
+        </dt>,
+        <dd key={`${row.id}.keys`} className="text-right text-muted-foreground">
+          {row.combos.map((combo, index) => (
+            <span key={combo.join("+")}>
+              {index > 0 && <span className="mx-1 text-tertiary">/</span>}
+              <kbd className="rounded-sm border border-border bg-secondary px-1 py-0.5 font-sans text-foreground">
+                {formatCombo(combo, isMac)}
+              </kbd>
+            </span>
+          ))}
+        </dd>,
+      ])}
+    </dl>
+  );
+}
+
+/**
+ * 操作指南面板：指南 / 快捷键两个标签。
+ * 指南条目点一下在面板里展开自写的分步说明，再点收起（一次只展开一条）；面包屑的首页图标
+ * 回到顶层列表。搜索框按标题与步骤文字过滤，没有结果给空态。
+ */
 export function GuidePanel() {
   const { t } = useTranslation();
   const [tab, setTab] = useState<"guide" | "shortcuts">("guide");
-  const shortcutIds = ["new", "undo", "redo", "copy", "paste", "selectAll"];
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<GuideEntryId | null>(null);
+  const needle = query.trim().toLowerCase();
+
+  const entries = GUIDE_ENTRIES.map((id) => ({
+    id,
+    title: t(`panel.${id}`),
+    steps: guideSteps(id, t),
+  })).filter((entry) => hit(needle, entry.title) || entry.steps.some((step) => hit(needle, step)));
+  // 展开着的那条被搜索词滤掉了，就当没展开
+  const expanded = entries.find((entry) => entry.id === open)?.id ?? null;
+  const shortcutRows = [...EDITOR_SHORTCUTS, ...SLIDESHOW_SHORTCUTS].filter((item) =>
+    hit(needle, t(`panel.shortcut.${item.id}`)),
+  );
+
   return (
     <div className="flex min-h-0 w-full flex-col">
       <div role="tablist" className="grid h-8 shrink-0 grid-cols-2">
@@ -212,34 +293,92 @@ export function GuidePanel() {
         />
       </div>
       <div className="px-4 pt-3">
-        <SearchBox placeholder={t("panel.search")} />
+        <SearchBox placeholder={t("panel.search")} value={query} onChange={setQuery} />
       </div>
-      {tab === "guide" ? (
-        <div className="px-4">
-          <div className="flex h-8 items-center gap-1 text-muted-foreground">
-            <Icon name="home" size={14} />
-            <Icon name="chevronRight" size={10} className="text-tertiary" />
+      <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+        {tab === "guide" ? (
+          <div className="px-4">
+            {/* 面包屑：首页图标回到顶层列表（收起全部条目） */}
+            <div className="flex h-8 items-center gap-1 text-muted-foreground">
+              <button
+                type="button"
+                title={t("panel.home")}
+                aria-label={t("panel.home")}
+                aria-disabled={expanded === null}
+                onClick={() => setOpen(null)}
+                className="flex h-5 w-5 items-center justify-center rounded-sm text-foreground hover:bg-secondary hover:text-primary"
+              >
+                <Icon name="home" size={14} />
+              </button>
+              <Icon name="chevronRight" size={10} className="text-tertiary" />
+              {expanded && (
+                <span className="truncate text-xs text-foreground">{t(`panel.${expanded}`)}</span>
+              )}
+            </div>
+            <h3 className="text-base font-semibold text-foreground">{t("panel.howToTitle")}</h3>
+            {entries.length === 0 ? (
+              <p className="mt-3 text-sm text-muted-foreground">
+                {t("panel.noResults", { query: query.trim() })}
+              </p>
+            ) : (
+              <ul className="mt-3 text-sm text-foreground">
+                {entries.map((entry) => {
+                  const isOpen = entry.id === expanded;
+                  return (
+                    <li key={entry.id} className="mt-1 first:mt-0">
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        aria-controls={`guide-steps-${entry.id}`}
+                        onClick={() => setOpen(isOpen ? null : entry.id)}
+                        className={cn(
+                          "flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left hover:bg-secondary",
+                          isOpen && "bg-accent text-primary",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "h-1 w-1 shrink-0 rounded-full",
+                            isOpen ? "bg-primary" : "bg-foreground",
+                          )}
+                        />
+                        <span className="min-w-0 flex-1">{entry.title}</span>
+                        <Icon
+                          name="caretDown"
+                          size={12}
+                          className={cn(
+                            "shrink-0 text-tertiary transition-transform",
+                            !isOpen && "-rotate-90",
+                          )}
+                        />
+                      </button>
+                      {isOpen && (
+                        <ol
+                          id={`guide-steps-${entry.id}`}
+                          className="mb-1 ml-2 mt-1 border-l border-border pl-4"
+                        >
+                          {entry.steps.map((step, index) => (
+                            <li key={index} className="mt-2 text-xs leading-5 first:mt-0">
+                              <span className="mr-1.5 font-medium text-primary">{index + 1}.</span>
+                              {step}
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
-          <h3 className="text-base font-semibold text-foreground">{t("panel.howToTitle")}</h3>
-          <ul className="mt-3 space-y-2 text-sm text-foreground">
-            {["howToFromTemplate", "howToFromScratch", "howToSwimlane"].map((id) => (
-              <li key={id} className="flex items-center gap-2">
-                <span className="h-1 w-1 shrink-0 rounded-full bg-foreground" />
-                {t(`panel.${id}`)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : (
-        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 px-4 pt-3 text-xs text-foreground">
-          {shortcutIds.map((id) => [
-            <dt key={`${id}.label`}>{t(`panel.shortcut.${id}`)}</dt>,
-            <dd key={`${id}.keys`} className="text-right text-muted-foreground">
-              {t(`panel.keys.${id}`)}
-            </dd>,
-          ])}
-        </dl>
-      )}
+        ) : shortcutRows.length === 0 ? (
+          <p className="px-4 pt-3 text-sm text-muted-foreground">
+            {t("panel.noResults", { query: query.trim() })}
+          </p>
+        ) : (
+          <ShortcutList shortcuts={shortcutRows} />
+        )}
+      </div>
     </div>
   );
 }

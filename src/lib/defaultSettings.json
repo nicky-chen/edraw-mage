@@ -1,0 +1,26 @@
+{
+  "_doc": "应用设置的出厂默认值（「选项」对话框的「恢复默认」用它）。与引擎的 AppSettings::default() 是同一组值，Rust 测试（engine/dto.rs）钉着两边一致：改了默认值要同步这里。",
+  "text": {
+    "font_family": "Microsoft YaHei",
+    "font_size": 10,
+    "color": "#191919",
+    "bold": false,
+    "italic": false,
+    "underline": false
+  },
+  "shape": {
+    "fill_color": "#ffffff",
+    "stroke_color": "#191919"
+  },
+  "connector": {
+    "kind": "orthogonal",
+    "end_arrow": "triangle",
+    "width": 1,
+    "dash": "solid"
+  },
+  "page": {
+    "size": "A4",
+    "orientation": "landscape"
+  },
+  "history_limit": 60
+}

@@ -1,0 +1,14 @@
+{
+  "_doc": "列表标记的格式（文档数据）：id 是引擎 ListFormat 的取值，kind 是它所属的列表种类（bullet 项目符号 / decimal 编号），sample 是前三项的标记文本。功能区下拉按这张表的顺序排、拿它做预览与无障碍名称；引擎的测试校验 ListFormat::marker 与它一致。要改标记先改这里。",
+  "formats": [
+    { "id": "dot", "kind": "bullet", "sample": ["•", "•", "•"] },
+    { "id": "circle", "kind": "bullet", "sample": ["◦", "◦", "◦"] },
+    { "id": "square", "kind": "bullet", "sample": ["▪", "▪", "▪"] },
+    { "id": "decimal", "kind": "decimal", "sample": ["1.", "2.", "3."] },
+    { "id": "decimal_paren", "kind": "decimal", "sample": ["1)", "2)", "3)"] },
+    { "id": "decimal_circle", "kind": "decimal", "sample": ["①", "②", "③"] },
+    { "id": "lower_alpha", "kind": "decimal", "sample": ["a.", "b.", "c."] },
+    { "id": "lower_roman", "kind": "decimal", "sample": ["i.", "ii.", "iii."] },
+    { "id": "cjk", "kind": "decimal", "sample": ["一、", "二、", "三、"] }
+  ]
+}

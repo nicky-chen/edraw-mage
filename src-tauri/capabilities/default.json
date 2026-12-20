@@ -1,7 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "主窗口的基础权限：事件等内核能力，外加自绘标题栏的窗口拖拽（core:default 不含它，必须显式给）。只给前端实际用得到的，插件权限用到时再加。",
+  "description": "主窗口的基础权限：事件等内核能力，外加自绘标题栏的窗口拖拽（core:default 不含它，必须显式给）与幻灯片演示的整窗全屏（进入 / 还原 / 查询当前是否全屏）。只给前端实际用得到的，插件权限用到时再加。",
   "windows": ["main"],
-  "permissions": ["core:default", "core:window:allow-start-dragging"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-is-fullscreen"
+  ]
 }

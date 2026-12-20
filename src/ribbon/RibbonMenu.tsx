@@ -10,10 +10,12 @@ import {
   type ReactNode,
 } from "react";
 
+import { useTranslation } from "react-i18next";
+
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
-import { MediumButton, SmallButton } from "./RibbonControls";
+import { BigButton, MediumButton, SmallButton } from "./RibbonControls";
 
 export interface RibbonMenuItem {
   label: string;
@@ -389,6 +391,136 @@ export function RibbonMenuList<T extends string | number>({
           )}
         >
           {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 大按钮触发器的额外入参。 */
+export interface BigButtonTriggerExtra {
+  /**
+   * 按下时不抢焦点：浮层里的东西要插进正在编辑的文字框时用（「字体符号」）——
+   * 焦点留在编辑框里，字符才插得进光标处。
+   */
+  keepFocus?: boolean;
+}
+
+/** 大按钮触发器（插入·图部件的「容器 / 形状」、页面设置的方向 / 页面大小）：图标在上、标签在下。 */
+export function BigButtonTrigger({
+  label,
+  disabled,
+  open,
+  toggle,
+  icon = "shapes",
+  keepFocus = false,
+}: RibbonMenuTriggerProps & BigButtonTriggerExtra) {
+  const button = (
+    <BigButton icon={icon} label={label} menu disabled={disabled} active={open} onClick={toggle} />
+  );
+  return keepFocus ? (
+    // 按下时的默认行为是把焦点挪到按钮上（编辑框随之失焦提交）：拦下它，点击照常
+    <span className="flex" onMouseDown={(event) => event.preventDefault()}>
+      {button}
+    </span>
+  ) : (
+    button
+  );
+}
+
+/** 菜单里的分隔线：把文件弹层这类菜单分段。 */
+export function RibbonMenuSeparator() {
+  return <div role="separator" className="mx-1 my-1 h-px bg-border" />;
+}
+
+/**
+ * 菜单里的一行：图标 + 文案，右侧可带附加内容（子菜单箭头、快捷键）。
+ * 禁用的行外面套一层带提示的 `span`——禁用按钮上的 `title` 在 WebKit 里不一定显示；
+ * 提示默认是「即将推出」那条统一文案。
+ */
+export function RibbonMenuRow({
+  icon,
+  label,
+  disabled = false,
+  hint,
+  trailing,
+  onPick,
+}: {
+  /** 行首图标（16px）；不给就没有。 */
+  icon?: ReactNode;
+  label: string;
+  disabled?: boolean;
+  /** 禁用时的提示文案；不给就是「即将推出」。 */
+  hint?: string;
+  /** 文字右侧的附加内容（如子菜单箭头）。 */
+  trailing?: ReactNode;
+  /** 点一下执行；禁用的行不给。执行前菜单先收起。 */
+  onPick?: () => void;
+}) {
+  const { t } = useTranslation();
+  const close = useContext(CloseMenu);
+  const row = (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      onClick={() => {
+        close();
+        onPick?.();
+      }}
+      className={cn(
+        "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left",
+        disabled ? "text-disabled" : "text-foreground hover:bg-accent hover:text-primary",
+      )}
+    >
+      {icon && <span className="flex w-4 shrink-0 items-center justify-center">{icon}</span>}
+      <span className="flex-1 whitespace-nowrap">{label}</span>
+      {trailing}
+    </button>
+  );
+  return disabled ? (
+    <span title={hint ?? t("ribbon.comingSoon")} className="block">
+      {row}
+    </span>
+  ) : (
+    row
+  );
+}
+
+/**
+ * 菜单里的色板，标出当前值：当前色用品牌蓝描边（色块本身只有 1px 边框，分不出高下）。
+ * 取值后收起菜单。
+ */
+export function RibbonMenuSwatchGrid({
+  colors,
+  value,
+  onPick,
+}: {
+  colors: string[];
+  /** 当前色；`null` / `undefined` 表示还没设（没有哪个色块高亮）。 */
+  value: string | null | undefined;
+  onPick: (color: string) => void;
+}) {
+  const close = useContext(CloseMenu);
+  return (
+    <div role="group" className="grid grid-cols-10 gap-1 px-2 py-1">
+      {colors.map((color) => (
+        <button
+          key={color}
+          type="button"
+          title={color}
+          aria-label={color}
+          aria-pressed={color === value}
+          onClick={() => {
+            onPick(color);
+            close();
+          }}
+          className={cn(
+            "h-4 w-4 rounded-sm border hover:ring-1 hover:ring-primary",
+            color === value ? "border-primary" : "border-border",
+          )}
+        >
+          <span className="block h-full w-full rounded-sm" style={{ backgroundColor: color }} />
         </button>
       ))}
     </div>

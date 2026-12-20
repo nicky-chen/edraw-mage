@@ -26,6 +26,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::engine::geom::Point;
+use crate::engine::model::{FillKind, ShapeElement, ShapeKind};
 use crate::engine::shapes::path::{self, PathCmd};
 use crate::engine::shapes::{self, SymbolGroup, SymbolSummary};
 
@@ -360,6 +361,27 @@ impl StencilLibrary {
             })
             .collect()
     }
+
+    /// 取出已装载的一个符号包（按来源标识）；没装载返回 `None`。带得出的是 [`StencilDef`] 上的字段：
+    /// 连接点声明不在定义上，写回文件时按转交表补（见模块说明），没登记过的就没有。
+    fn pack(&self, source_id: &str) -> Option<StencilPack> {
+        let loaded = self.packs.iter().find(|pack| pack.source.id == source_id)?;
+        Some(StencilPack {
+            schema: SCHEMA_VERSION,
+            generator: String::new(),
+            source: loaded.source.clone(),
+            stencils: loaded.stencils.iter().map(|def| (**def).clone()).collect(),
+        })
+    }
+
+    /// 卸掉一个符号包（按来源标识）；没装载就什么都不做。删「我的库」里的最后一个符号后，
+    /// 目录里不该再留一个空组。
+    pub fn unregister(&mut self, source_id: &str) {
+        self.packs.retain(|pack| pack.source.id != source_id);
+        let prefix = format!("{source_id}/");
+        self.ports.retain(|key, _| !key.starts_with(&prefix));
+        self.reindex();
+    }
 }
 
 /// 全局符号库。
@@ -414,6 +436,19 @@ pub fn register(pack: StencilPack) -> Result<usize, StencilError> {
     lock.register(pack)
 }
 
+/// 取出全局库里已装载的一个符号包（按来源标识）；没装载返回 `None`。
+pub fn pack(source_id: &str) -> Option<StencilPack> {
+    read(|library| library.pack(source_id))
+}
+
+/// 从全局库卸掉一个符号包（按来源标识）；没装载就什么都不做。
+pub fn unregister(source_id: &str) {
+    let mut lock = library()
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    lock.unregister(source_id);
+}
+
 /// 给界面的目录：已装载的符号包，每个包一组。
 pub fn catalog() -> Vec<SymbolGroup> {
     read(|library| library.groups())
@@ -460,6 +495,35 @@ pub fn load_dir(dir: &Path) -> LoadReport {
         }
     }
     report
+}
+
+/// 把一个符号包落成符号包目录下的 `<file_stem>.json`（通常就是包标识）：目录不存在（连同上级）就建出来。
+/// 先写临时文件再改名：写一半失败不会留下一个坏包顶掉同标识的好包。
+/// 失败时不留痕迹（临时文件删掉），原因（`文件：系统消息`）直接可展示。
+pub fn write_pack_file(
+    dir: &Path,
+    file_stem: &str,
+    json: &str,
+) -> Result<std::path::PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|error| format!("符号包目录建不出来：{error}"))?;
+    let path = dir.join(format!("{file_stem}.json"));
+    let staging = dir.join(format!("{file_stem}.json.tmp"));
+    std::fs::write(&staging, json).map_err(|error| format!("{}：{error}", staging.display()))?;
+    if let Err(error) = std::fs::rename(&staging, &path) {
+        std::fs::remove_file(&staging).ok();
+        return Err(format!("{}：{error}", path.display()));
+    }
+    Ok(path)
+}
+
+/// 删掉符号包目录下的 `<file_stem>.json`。文件本来就不在也算删掉了（比如没落过盘、只在本进程里登记过）。
+pub fn remove_pack_file(dir: &Path, file_stem: &str) -> Result<(), String> {
+    let path = dir.join(format!("{file_stem}.json"));
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("{}：{error}", path.display())),
+    }
 }
 
 /// 符号包的来源与许可。
@@ -595,6 +659,27 @@ impl StencilPack {
             check_path(stencil, "细节线", &stencil.details)?;
         }
         Ok(())
+    }
+
+    /// 把一个符号放进包里：包里已有同标识的符号就被它替换（返回真），没有就追加在末尾（返回假）。
+    pub fn upsert(&mut self, stencil: StencilDef) -> bool {
+        match self.stencils.iter_mut().find(|def| def.id == stencil.id) {
+            Some(old) => {
+                *old = stencil;
+                true
+            }
+            None => {
+                self.stencils.push(stencil);
+                false
+            }
+        }
+    }
+
+    /// 从包里删掉一个符号（按标识）；删到了返回真。
+    pub fn remove(&mut self, id: &str) -> bool {
+        let before = self.stencils.len();
+        self.stencils.retain(|def| def.id != id);
+        self.stencils.len() != before
     }
 }
 
@@ -777,6 +862,165 @@ fn expand(d: &str, sx: f64, sy: f64, tx: f64, ty: f64) -> String {
     out
 }
 
+// ---------------------------------------------------------------------------
+// 「我的库」：用户把画布上的图形存成符号的那个包
+// ---------------------------------------------------------------------------
+
+/// 「我的库」的包标识：符号标识是 `my_library/<符号>`，符号目录里这一组的分类是 `pack/my_library`。
+/// 与导入的符号包是同一套格式（[`SCHEMA_VERSION`]），只是里面只有用户自己在画布上画出来的几何。
+/// 标识得合装载器的规矩（只认小写字母、数字与下划线），所以是下划线，不是文件名里的连字符。
+pub const MY_LIBRARY_ID: &str = "my_library";
+
+/// 「我的库」落在符号包目录里的文件名（不含 `.json`）。装载器不靠文件名认包，只看包里写的标识。
+pub const MY_LIBRARY_FILE: &str = "my-library";
+
+/// 「我的库」此刻的包：还没装载过（从没存过，或者删空了）就是一个空包。
+pub fn my_library() -> StencilPack {
+    pack(MY_LIBRARY_ID).unwrap_or_else(|| StencilPack {
+        schema: SCHEMA_VERSION,
+        generator: String::new(),
+        source: PackSource {
+            id: MY_LIBRARY_ID.to_string(),
+            // 包名留空：界面按包标识翻译（`library.myLib`），不跟着文件固定成一种语言
+            name: String::new(),
+            // 里面只有本产品用户自己画的几何，不附带第三方素材
+            license: String::new(),
+            notice: String::new(),
+        },
+        stencils: Vec::new(),
+    })
+}
+
+/// 「我的库」里符号的标识由名称决定：同名就是同一个符号（再存一次是替换，不是多出一个）。
+/// 名称是用户随手填的（多半不是 ASCII），没法直接当标识（只认小写字母、数字与下划线），
+/// 取它的 64 位 FNV-1a 摘要写成十六进制。
+pub fn symbol_id(name: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in name.trim().bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("s_{hash:016x}")
+}
+
+/// 把画布上的一个图形变成「我的库」里的一个符号（调用方保证它的宽高是有限的正数）。
+///
+/// 取它画出来的轮廓与细节线：按元素的翻转标记镜像之后（存下来的是用户看到的样子）把坐标除以
+/// 元素宽高，归一到单位框；默认尺寸就是它此刻的宽高。旋转不带入（符号是没转过的样子），
+/// 文字与连接点不取。内置的圆角矩形 / 终止框写成 `R` 图元：以后拉伸时圆角跟着短边走，还是圆的
+/// （圆弧写死了会被拉成椭圆角）。填充规则由序列化统一写成 nonzero。
+pub fn symbol_from_shape(shape: &ShapeElement, name: &str) -> StencilDef {
+    let (width, height) = (shape.base.width, shape.base.height);
+    debug_assert!(
+        width.is_finite() && width > 0.0 && height.is_finite() && height > 0.0,
+        "调用方先校验宽高"
+    );
+    let geometry = shapes::Geometry::of(shape);
+    let rounded = matches!(
+        geometry.builtin(),
+        Some(ShapeKind::RoundedRectangle | ShapeKind::Terminator)
+    );
+    let (outline, details) = if rounded {
+        let short = width.min(height);
+        let arcsize = geometry.corner_radius(width, height) / short * 100.0;
+        (format!("R 0 0 1 1 {}", unit(arcsize)), String::new())
+    } else {
+        (
+            to_unit(&shapes::shape_path(geometry.clone(), width, height), shape),
+            to_unit(&shapes::shape_details(geometry, width, height), shape),
+        )
+    };
+    StencilDef {
+        id: symbol_id(name),
+        name: name.trim().to_string(),
+        width,
+        height,
+        aspect: PackAspect::Variable,
+        outline,
+        details,
+        filled: shape.style.fill.kind != FillKind::None,
+    }
+}
+
+/// 元素局部坐标的路径 → 单位框路径：按翻转标记镜像，再把坐标与圆弧半径除以元素宽高。
+fn to_unit(d: &str, shape: &ShapeElement) -> String {
+    let (width, height) = (shape.base.width, shape.base.height);
+    let mut cmds = path::parse(d);
+    if shape.base.flip_h {
+        cmds = path::mirror_x(&cmds, width);
+    }
+    if shape.base.flip_v {
+        cmds = path::mirror_y(&cmds, height);
+    }
+    emit_unit(&path::scale_translate(
+        &cmds,
+        1.0 / width,
+        1.0 / height,
+        0.0,
+        0.0,
+    ))
+}
+
+/// 单位框里的数：最多 6 位小数（都是 0–1 上下的数，3 位小数存不下细节），去掉末尾的 0，不写 `-0`。
+fn unit(value: f64) -> String {
+    let text = format!("{value:.6}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text.is_empty() || text == "-0" {
+        "0".to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+/// 把命令写回单位框路径：同 [`path::emit`]（只用大写命令），只是数字精度更高。
+fn emit_unit(cmds: &[PathCmd]) -> String {
+    let mut out = String::new();
+    for cmd in cmds {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        match *cmd {
+            PathCmd::Move(point) => out.push_str(&format!("M{} {}", unit(point.x), unit(point.y))),
+            PathCmd::Line(point) => out.push_str(&format!("L{} {}", unit(point.x), unit(point.y))),
+            PathCmd::Quad(control, point) => out.push_str(&format!(
+                "Q{} {} {} {}",
+                unit(control.x),
+                unit(control.y),
+                unit(point.x),
+                unit(point.y)
+            )),
+            PathCmd::Cubic(control_1, control_2, point) => out.push_str(&format!(
+                "C{} {} {} {} {} {}",
+                unit(control_1.x),
+                unit(control_1.y),
+                unit(control_2.x),
+                unit(control_2.y),
+                unit(point.x),
+                unit(point.y)
+            )),
+            PathCmd::Arc {
+                rx,
+                ry,
+                rotation,
+                large,
+                sweep,
+                to,
+            } => out.push_str(&format!(
+                "A{} {} {} {} {} {} {}",
+                unit(rx),
+                unit(ry),
+                unit(rotation),
+                u8::from(large),
+                u8::from(sweep),
+                unit(to.x),
+                unit(to.y)
+            )),
+            PathCmd::Close => out.push('Z'),
+        }
+    }
+    out
+}
+
 fn is_id(text: &str) -> bool {
     !text.is_empty()
         && text
@@ -882,6 +1126,13 @@ fn coordinates(cmd: &PathCmd) -> Vec<f64> {
         } => vec![rx, ry, rotation, to.x, to.y],
         PathCmd::Close => Vec::new(),
     }
+}
+
+/// 测试里把动全局库（「我的库」）的用例串起来：库是进程级的，两个用例同时存 / 删会互相清场。
+#[cfg(test)]
+pub(crate) fn library_test_lock() -> &'static std::sync::Mutex<()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
 }
 
 #[cfg(test)]
@@ -1376,5 +1627,292 @@ mod tests {
         // 新值登记后，连接点跟着新值走
         assert_eq!(register(second).expect("装载"), 3);
         assert_eq!(ports("ports_stale/card").expect("已装载")[0].name, "NN");
+    }
+
+    // ---- 「我的库」----
+
+    fn shape(kind: ShapeKind, width: f64, height: f64) -> ShapeElement {
+        ShapeElement::new(10.0, 20.0, width, height, kind)
+    }
+
+    #[test]
+    fn symbol_ids_follow_names_so_the_same_name_is_the_same_symbol() {
+        // 首尾空白不算名字的一部分：看起来一样的名字就是同一个符号
+        assert_eq!(symbol_id("我的方框"), symbol_id(" 我的方框 "));
+        assert_ne!(symbol_id("方框"), symbol_id("方框 2"));
+        assert_ne!(symbol_id("Box"), symbol_id("box"));
+        for name in ["A", "我的方框", "é", "😀", "_", "", "a-b c"] {
+            let id = symbol_id(name);
+            assert!(is_id(&id), "{name:?} → {id}");
+        }
+        // 知名向量（FNV-1a 对 "a" 的 64 位摘要）：算法不能被悄悄换掉，换了之后旧包里的符号就对不上名字
+        assert_eq!(symbol_id("a"), "s_af63dc4c8601ec8c");
+    }
+
+    #[test]
+    fn a_shape_becomes_a_unit_box_symbol_that_draws_the_same_picture() {
+        let def = symbol_from_shape(&shape(ShapeKind::Hexagon, 140.0, 100.0), " 六边形 ");
+        assert_eq!(def.id, symbol_id("六边形"));
+        assert_eq!(def.name, "六边形");
+        assert_eq!((def.width, def.height), (140.0, 100.0));
+        assert_eq!(def.aspect, PackAspect::Variable);
+        assert!(def.filled);
+        assert_eq!(def.details, "");
+        // 位置不带入：符号路径是元素局部坐标
+        assert_eq!(
+            def.outline,
+            "M0.25 0 L0.75 0 L1 0.5 L0.75 1 L0.25 1 L0 0.5 Z"
+        );
+        // 默认尺寸下展开回来就是原来的轮廓；放大只是整体缩放
+        assert_eq!(
+            def.paths(140.0, 100.0).0,
+            shapes::shape_path(ShapeKind::Hexagon, 140.0, 100.0)
+        );
+        assert_eq!(
+            def.paths(280.0, 200.0).0,
+            "M70 0 L210 0 L280 100 L210 200 L70 200 L0 100 Z"
+        );
+    }
+
+    #[test]
+    fn flips_are_baked_in_and_details_travel_with_the_outline() {
+        let mut hex = shape(ShapeKind::Hexagon, 140.0, 100.0);
+        hex.base.flip_h = true;
+        let flipped = symbol_from_shape(&hex, "翻转六边形");
+        assert_eq!(
+            flipped.outline,
+            "M0.75 0 L0.25 0 L0 0.5 L0.25 1 L0.75 1 L1 0.5 Z"
+        );
+        // 存下来的是画出来的样子：左右镜像过的六边形，尖角在左边
+        assert!(flipped
+            .paths(140.0, 100.0)
+            .0
+            .starts_with("M105 0 L35 0 L0 50"));
+        let mut input = shape(ShapeKind::ManualInput, 130.0, 70.0);
+        input.base.flip_v = true;
+        assert_eq!(
+            symbol_from_shape(&input, "手动输入").outline,
+            "M0 0 L0.2 1 L1 1 L1 0 Z"
+        );
+
+        let def = symbol_from_shape(&shape(ShapeKind::PredefinedProcess, 130.0, 70.0), "预定义");
+        assert_eq!(def.outline, "M0 0 L1 0 L1 1 L0 1 Z");
+        assert_eq!(def.details, "M0.15 0 L0.15 1 M0.85 0 L0.85 1");
+        assert_eq!(
+            def.paths(130.0, 70.0).1,
+            "M19.5 0 L19.5 70 M110.5 0 L110.5 70"
+        );
+        // 拉伸后细节线跟着拉伸
+        assert_eq!(def.paths(260.0, 70.0).1, "M39 0 L39 70 M221 0 L221 70");
+    }
+
+    #[test]
+    fn curves_keep_their_arcs_and_fill_follows_the_shape() {
+        let ellipse = symbol_from_shape(&shape(ShapeKind::Ellipse, 120.0, 80.0), "椭圆");
+        assert_eq!(
+            ellipse.outline,
+            "M0.5 0 A0.5 0.5 0 1 1 0.5 1 A0.5 0.5 0 1 1 0.5 0 Z"
+        );
+        assert_eq!(
+            ellipse.paths(120.0, 80.0).0,
+            "M60 0 A60 40 0 1 1 60 80 A60 40 0 1 1 60 0 Z"
+        );
+        // 默认不填充的线形符号（括号）：存下来也不填充；开放的路径不闭合
+        let bracket = symbol_from_shape(&shape(ShapeKind::BracketLeft, 30.0, 100.0), "括号");
+        assert!(!bracket.filled);
+        assert_eq!(bracket.outline, "M1 0 L0 0 L0 1 L1 1");
+        // 图上去掉填充的图形：存下来同样不填充
+        let mut plain = shape(ShapeKind::Rectangle, 120.0, 80.0);
+        plain.style.fill.kind = FillKind::None;
+        assert!(!symbol_from_shape(&plain, "无填充").filled);
+    }
+
+    #[test]
+    fn rounded_rectangles_are_saved_as_r_primitives() {
+        let rounded = symbol_from_shape(&shape(ShapeKind::RoundedRectangle, 200.0, 50.0), "圆角");
+        // 圆角占短边 16%（内置圆角矩形的比例）；以后拉伸圆角跟着短边走，不会被拉成椭圆角
+        assert_eq!(rounded.outline, "R 0 0 1 1 16");
+        assert!(rounded
+            .paths(400.0, 100.0)
+            .0
+            .starts_with("M16 0 L384 0 A16 16 0 0 1 400 16"));
+        // 终止框本来就是胶囊：圆角是短边的一半
+        let pill = symbol_from_shape(&shape(ShapeKind::Terminator, 140.0, 50.0), "终止");
+        assert_eq!(pill.outline, "R 0 0 1 1 50");
+        assert!(pill
+            .paths(140.0, 50.0)
+            .0
+            .starts_with("M25 0 L115 0 A25 25 0 0 1 140 25"));
+    }
+
+    #[test]
+    fn a_stencil_symbol_is_saved_as_its_drawn_outline() {
+        // 符号包里的符号：存下来的是它展开后的轮廓（按这个尺寸定下来的一个版本），不再引用原来的包
+        let source = format!("saved_{}", uuid::Uuid::new_v4().simple());
+        register(StencilPack {
+            schema: SCHEMA_VERSION,
+            generator: String::new(),
+            source: PackSource {
+                id: source.clone(),
+                name: "临时包".to_string(),
+                license: String::new(),
+                notice: String::new(),
+            },
+            stencils: vec![StencilDef {
+                id: "card".to_string(),
+                name: "Card".to_string(),
+                width: 50.0,
+                height: 20.0,
+                aspect: PackAspect::Variable,
+                outline: "M 0.5 0 A 0.1 0.25 0 0 1 1 0.5 L 0 0.5 Z".to_string(),
+                details: "M 0.25 0 L 0.25 0.5".to_string(),
+                filled: true,
+            }],
+        })
+        .expect("装载");
+        let element =
+            ShapeElement::from_stencil(0.0, 0.0, 100.0, 40.0, key_of(&source, "card"), true);
+        assert_eq!(shapes::Geometry::of(&element).builtin(), None);
+        let def = symbol_from_shape(&element, "卡片");
+        assert_eq!((def.width, def.height), (100.0, 40.0));
+        assert_eq!(
+            def.outline, "M0.5 0 A0.1 0.25 0 0 1 1 0.5 L0 0.5 Z",
+            "同样的形状换了个尺寸：单位框路径不变"
+        );
+        assert_eq!(def.details, "M0.25 0 L0.25 0.5");
+        // 包没装载时图形按替身画，存下来的也是替身
+        let mut ghost = element.clone();
+        ghost.stencil = Some("nope/ghost".to_string());
+        assert_eq!(
+            symbol_from_shape(&ghost, "替身").outline,
+            "M0 0 L1 0 L1 1 L0 1 Z"
+        );
+    }
+
+    #[test]
+    fn the_my_library_pack_starts_empty_and_round_trips_through_the_file() {
+        let _guard = library_test_lock()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        assert!(is_id(MY_LIBRARY_ID), "包标识要过装载器的校验");
+        let mut mine = my_library();
+        assert_eq!(mine.source.id, MY_LIBRARY_ID);
+        assert_eq!(mine.schema, SCHEMA_VERSION);
+        assert!(mine.source.name.is_empty(), "包名留给界面翻译");
+        assert!(
+            mine.stencils.is_empty(),
+            "别的用例不该留下符号：{:?}",
+            mine.stencils
+        );
+
+        let first = symbol_from_shape(&shape(ShapeKind::Hexagon, 140.0, 100.0), "六边形");
+        assert!(!mine.upsert(first), "第一次是追加");
+        assert!(!mine.upsert(symbol_from_shape(
+            &shape(ShapeKind::Ellipse, 120.0, 80.0),
+            "椭圆"
+        )));
+        // 同名再存：替换那一条，不多出来
+        assert!(mine.upsert(symbol_from_shape(
+            &shape(ShapeKind::Rectangle, 60.0, 40.0),
+            "六边形"
+        )));
+        assert_eq!(mine.stencils.len(), 2);
+        assert_eq!(
+            (mine.stencils[0].width, mine.stencils[0].height),
+            (60.0, 40.0)
+        );
+        assert!(!mine.remove(&symbol_id("没有这个")));
+        assert!(mine.remove(&symbol_id("六边形")));
+        assert_eq!(mine.stencils.len(), 1);
+
+        // 装载器认它；写回文件再读出来一样：填充规则写的是 nonzero，没有连接点
+        mine.validate().expect("合法的包");
+        let text = serde_json::to_string_pretty(&mine).expect("写回");
+        assert!(text.contains(r#""fill": "nonzero""#), "{text}");
+        assert!(!text.contains("connections"), "{text}");
+        assert_eq!(StencilPack::parse(&text).expect("读回"), mine);
+    }
+
+    #[test]
+    fn a_pack_can_be_taken_back_out_of_the_library() {
+        let id = format!("unregister_{}", uuid::Uuid::new_v4().simple());
+        let foreign = StencilPack {
+            schema: SCHEMA_VERSION,
+            generator: String::new(),
+            source: PackSource {
+                id: id.clone(),
+                name: "临时包".to_string(),
+                license: String::new(),
+                notice: String::new(),
+            },
+            stencils: vec![stencil("box", "M 0 0 L 1 0 L 1 1 L 0 1 Z", "")],
+        };
+        register(foreign.clone()).expect("装载");
+        let key = key_of(&id, "box");
+        let category = format!("pack/{id}");
+        assert!(lookup(&key).is_some());
+
+        // 取出来的是整包（定义上的字段都在）
+        let taken = super::pack(&id).expect("取得到");
+        assert_eq!(taken.source, foreign.source);
+        assert_eq!(taken.stencils, foreign.stencils);
+        assert!(super::pack("never_registered_pack").is_none());
+
+        unregister(&id);
+        assert!(lookup(&key).is_none());
+        assert!(super::pack(&id).is_none());
+        assert!(catalog().iter().all(|group| group.category != category));
+        // 没装载过的包：卸载什么都不做
+        unregister(&id);
+        assert!(catalog().iter().all(|group| group.category != category));
+    }
+
+    #[test]
+    fn pack_files_are_written_atomically_and_removed_cleanly() {
+        let dir = std::env::temp_dir().join(format!("edraw-pack-file-{}", uuid::Uuid::new_v4()));
+        let nested = dir.join("a").join("b");
+        // 目录不存在（连同上级）：写的时候建出来
+        let path = write_pack_file(&nested, "mine", "{}").expect("落盘");
+        assert_eq!(path, nested.join("mine.json"));
+        assert_eq!(std::fs::read_to_string(&path).expect("读"), "{}");
+        // 同名再写：直接覆盖
+        write_pack_file(&nested, "mine", "{\"schema\":2}").expect("再写");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("读"),
+            "{\"schema\":2}"
+        );
+        // 目录里只有它自己：临时文件改名走了
+        let names: Vec<String> = std::fs::read_dir(&nested)
+            .expect("目录")
+            .map(|entry| {
+                entry
+                    .expect("项")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(names, ["mine.json"]);
+        remove_pack_file(&nested, "mine").expect("删除");
+        assert!(!path.exists());
+        // 本来就不在也算删掉了；目录不存在也不报错
+        remove_pack_file(&nested, "mine").expect("再删");
+        remove_pack_file(&dir.join("nowhere"), "mine").expect("目录不在");
+
+        // 写不进去：报出文件名，不留临时文件。目录建不出来（上级是个文件）、改名失败（目标被占）
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, b"not a directory").expect("造一个挡路的文件");
+        let error =
+            write_pack_file(&blocker.join("stencils"), "mine", "{}").expect_err("建不出目录");
+        assert!(error.contains("符号包目录建不出来"), "{error}");
+        let occupied = dir.join("occupied.json");
+        std::fs::create_dir_all(&occupied).expect("占位目录");
+        std::fs::write(occupied.join("x"), b"x").expect("占位文件");
+        let error = write_pack_file(&dir, "occupied", "{}").expect_err("改名失败");
+        assert!(error.contains("occupied.json"), "{error}");
+        assert!(!dir.join("occupied.json.tmp").exists(), "临时文件要删掉");
+        let error = remove_pack_file(&dir, "occupied").expect_err("删不掉目录");
+        assert!(error.contains("occupied.json"), "{error}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

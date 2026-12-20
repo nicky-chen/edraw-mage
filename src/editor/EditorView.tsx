@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDialog";
 import { Ribbon } from "@/ribbon/Ribbon";
-import { ENTRY_TAB_IDS, type RibbonTabId } from "@/ribbon/RibbonTabs";
+import { docStats, textFind, textReplace } from "@/lib/ipc";
 import { LibraryDialog } from "@/library/LibraryDialog";
 import { LibraryPane } from "@/library/LibraryPane";
+import { SaveSymbolDialog } from "@/library/SaveSymbolDialog";
+import { TextPane } from "@/library/TextPane";
 import { RightRail, type PanelId } from "@/panels/RightRail";
 import { GuidePanel, StylePanel } from "@/panels/panels";
 
@@ -11,10 +14,25 @@ import {
   DEFAULT_VIEW,
   EditorActionsContext,
   PERSISTED_VIEW,
+  everyTextStyle,
+  formatShortcutField,
+  formatToggle,
+  selectionTextStyles,
   type EditorActions,
+  type RibbonTabId,
   type Tool,
   type ViewSettings,
 } from "@/lib/editorActions";
+import {
+  insertText as insertTextRequest,
+  symbolCatalog,
+  symbolRemove,
+  symbolSave,
+} from "@/lib/ipc";
+import { isMyLibrary, MY_LIBRARY_CATEGORY, splitSymbolId } from "@/lib/symbolNames";
+import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
+import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
+import type { TextHit } from "@/lib/types/bindings/TextHit";
 
 import { CanvasStage } from "./CanvasStage";
 import { ErrorBanner } from "./ErrorBanner";
@@ -32,10 +50,9 @@ import {
   type Pan,
   type ViewportPoint,
 } from "./layout";
-import { LeftRail, type RailItemId } from "./LeftRail";
+import { AVAILABLE_RAILS, LeftRail, type RailItemId } from "./LeftRail";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
-import { splitSymbolId } from "@/lib/symbolNames";
 
 export interface EditorViewProps {
   /** 文档会话（场景状态与全部编辑命令）。 */
@@ -44,6 +61,21 @@ export interface EditorViewProps {
   onBack: () => void;
   /** 打开「选项」设置对话框。 */
   onOpenSettings: () => void;
+  /**
+   * 新建空白文档（「文件」弹层的「新建 · 空白绘图」）。不给就沿用会话自己的新建
+   * （多文档标签做好后由外壳换成带确认的那一个）。
+   */
+  onNewDoc?: () => void;
+  /**
+   * 关闭当前文档（「文件」弹层的「关闭文档」）。不给就清掉会话并回到首页；
+   * 外壳给了就用外壳的（它还要收掉文档标签）。
+   */
+  onCloseDoc?: () => void;
+  /**
+   * 外壳要它打开某个右侧面板（首页的「帮助中心」进编辑器看操作指南）。带上每次不同的
+   * `nonce`：同一个请求再发一次也要生效，不然上次停在样式面板时就切不回指南。
+   */
+  showPanel?: { panel: PanelId; nonce: number } | null;
 }
 
 /** 方向键微调一步的距离（pt）；按住 Shift 走大步。 */
@@ -51,6 +83,8 @@ const NUDGE_STEP = 1;
 const NUDGE_BIG_STEP = 10;
 /** 「文本」工具放进页面的文本框尺寸（pt）。 */
 const TEXT_BOX = { width: 160, height: 40 };
+/** 「查找和替换」跳到命中时，元素离视口四边至少留出的屏幕像素；已经留够了就不滚动。 */
+const REVEAL_INSET_PX = 16;
 
 /**
  * 符号库面板记住的分类：`added` 是加入了的，`seen` 是上次记的时候目录里的全部分类。
@@ -110,6 +144,25 @@ function readViewSettings(): ViewSettings {
   return view;
 }
 
+/** 上次打开的右侧面板（样式 / 操作指南）：记在本地，收起再展开、下次进编辑器都回到它。
+ *  用户没主动点过面板就不写（外壳替它打开操作指南不算）。 */
+const PANEL_MEMORY_KEY = "editor.panel";
+function persistPanel(id: PanelId) {
+  try {
+    window.localStorage.setItem(PANEL_MEMORY_KEY, id);
+  } catch {
+    // 存不下就只在本次会话里记得
+  }
+}
+function readLastPanel(): PanelId {
+  try {
+    const stored = window.localStorage.getItem(PANEL_MEMORY_KEY);
+    return stored === "style" ? "style" : "guide";
+  } catch {
+    return "guide";
+  }
+}
+
 const ARROW_NUDGES: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -125,11 +178,43 @@ const ACTIVATABLE =
  * 编辑器视图：功能区 + （左侧图标栏 / 符号库 / 画布 / 右侧图标条 / 右侧面板）+ 状态栏。
  * 几何与文档状态全在 Rust；这里只持有视口缩放、工具与界面开合，命令经 session 转发。
  */
-export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps) {
+export function EditorView({
+  session,
+  onBack,
+  onOpenSettings,
+  onNewDoc,
+  onCloseDoc,
+  showPanel,
+}: EditorViewProps) {
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [railActive, setRailActive] = useState<RailItemId>("symbols");
-  const [panel, setPanel] = useState<PanelId | null>("guide");
+  /** 「存为符号」对话框开没开（符号库面板的按钮与画布右键菜单都经 `saveSelectionAsSymbol` 打开它）。 */
+  const [saveSymbolOpen, setSaveSymbolOpen] = useState(false);
+  /** 编辑器自己直接调后端的动作（插入带样式的文本框）出的错：会话的 `error` 管不到，单独出横幅。 */
+  const [actionError, setActionError] = useState<string | null>(null);
+  /** 右侧面板：null 表示收起。没记过时默认打开操作指南。 */
+  const [panel, setPanel] = useState<PanelId | null>(readLastPanel);
+  /** 上次打开的面板：收起后再展开回到它。 */
+  const [lastPanel, setLastPanel] = useState<PanelId>(readLastPanel);
+  const changePanel = useCallback((id: PanelId | null) => {
+    setPanel(id);
+    if (id) {
+      setLastPanel(id);
+      persistPanel(id);
+    }
+  }, []);
+  /** 处理过的外壳请求（`showPanel`）：还没处理过、或请求对象换新了，就切一次面板
+   *  （初值不是 `showPanel`：带着请求挂载时也要切，不能被上次记住的面板盖掉）。 */
+  const [handledRequest, setHandledRequest] = useState<EditorViewProps["showPanel"]>(null);
+  if (showPanel && showPanel !== handledRequest) {
+    setHandledRequest(showPanel);
+    setPanel(showPanel.panel);
+    setLastPanel(showPanel.panel);
+  }
+  useEffect(() => {
+    if (showPanel) persistPanel(showPanel.panel);
+  }, [showPanel]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
   /** 平移偏移（px，相对页面居中的位置）：滚轮、空格 / 中键拖拽、拖滚动条都会改它。 */
@@ -150,6 +235,8 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     doc: string;
     page: string;
   } | null>(null);
+  /** 「查找和替换」对话框是否打开（高级选项卡 / Cmd / Ctrl + F）。 */
+  const [findOpen, setFindOpen] = useState(false);
 
   const scene = session.scene;
   const docId = scene?.doc.id;
@@ -160,11 +247,29 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       ? appliedTheme.theme
       : null;
 
-  // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合、回车 / F2 进入文字编辑（输入框里不拦截）
+  // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合、文字格式快捷键、
+  // 回车 / F2 进入文字编辑（输入框里不拦截）
+  // 演放哪些页：从首页开始 / 从当前页开始（放到最后一页）/ 只预览当前页。
+  // 定义在快捷键之前：F5 的按键处理要用它
+  const pages = scene?.pages ?? [];
+  const activePage = scene?.doc.active_page ?? 0;
+  const present = useCallback(
+    (mode: "first" | "current" | "preview") => {
+      const all = (scene?.pages ?? []).map((page) => page.index);
+      if (mode === "first") setSlideshow({ pages: all });
+      else if (mode === "preview")
+        setSlideshow({ pages: all.filter((index) => index === activePage) });
+      // 从当前页开始：一路放到最后一页
+      else setSlideshow({ pages: all.filter((index) => index >= activePage) });
+    },
+    [scene, activePage],
+  );
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      // 幻灯片演示期间按键归演示（翻页 / 退出），编辑器的快捷键一律不响应
-      if (slideshow) return;
+      // 幻灯片演示期间按键归演示（翻页 / 退出），查找和替换对话框开着时按键归对话框：
+      // 编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
+      if (slideshow || findOpen) return;
       // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, [contenteditable]")) {
@@ -173,6 +278,10 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       const nudge = !mod && ARROW_NUDGES[event.key];
+      // 文字格式快捷键（Cmd / Ctrl + B / I / U）改的字段；有选中元素时才管（不改默认文字样式）
+      const formatField = session.scene?.selection?.ids.length
+        ? formatShortcutField(event)
+        : undefined;
       // 回车 / F2 进入文字编辑的对象：唯一选中的那个元素（图形 / 文字 / 连接线都能带文字）
       const selected = session.scene?.selection?.ids;
       const editTarget = selected?.length === 1 ? selected[0] : null;
@@ -203,6 +312,20 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       } else if (mod && key === "g") {
         event.preventDefault();
         void session.arrange({ kind: event.shiftKey ? "ungroup" : "group" }, zoom);
+      } else if (formatField) {
+        // 文字格式快捷键（Cmd / Ctrl + B / I / U）：作用于选中元素的整段文字。全部选中元素都开着
+        // 才关，否则开（混合态按一下全开，再按一下全关）
+        event.preventDefault();
+        const on = everyTextStyle(selectionTextStyles(session.scene), (style) => style[formatField]);
+        void session.setTextStyle(formatToggle(formatField, !on), zoom);
+      } else if (mod && key === "f") {
+        // 浏览器默认把它当「查找」，必须拦下
+        event.preventDefault();
+        setFindOpen(true);
+      } else if (event.key === "F5") {
+        // F5 从首页开始演示，Shift + F5 从当前页开始
+        event.preventDefault();
+        present(event.shiftKey ? "current" : "first");
       } else if (nudge) {
         event.preventDefault();
         const step = event.shiftKey ? NUDGE_BIG_STEP : NUDGE_STEP;
@@ -227,18 +350,28 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [session, zoom, slideshow]);
-
-  const changeTab = useCallback(
-    (id: RibbonTabId) => {
-      if (id === "options") onOpenSettings();
-      else if (!ENTRY_TAB_IDS.includes(id)) setTab(id);
-    },
-    [onOpenSettings],
-  );
+  }, [session, zoom, slideshow, findOpen, present]);
   const closeLibrary = useCallback(() => setLibraryOpen(false), []);
+  const closeFind = useCallback(() => setFindOpen(false), []);
   const insert = session.insert;
-  const symbols = session.symbols;
+  /**
+   * 符号目录：会话建立时取的那份，加上编辑器自己后来重取的（存 / 删「我的库」的符号之后——那是全局库里
+   * 的一个包，会话不会替我们重取）。会话后来又取了新的一份（导入符号包），重取的那份就作废。
+   */
+  const [ownCatalog, setOwnCatalog] = useState<{
+    base: SymbolGroup[];
+    groups: SymbolGroup[];
+  } | null>(null);
+  const symbols =
+    ownCatalog && ownCatalog.base === session.symbols ? ownCatalog.groups : session.symbols;
+  const refreshCatalog = useCallback(
+    async () => setOwnCatalog({ base: session.symbols, groups: await symbolCatalog() }),
+    [session.symbols],
+  );
+  const symbolOf = useCallback(
+    (id: string) => symbols.flatMap((group) => group.symbols).find((item) => item.id === id),
+    [symbols],
+  );
   /** 插入符号：按符号的默认尺寸放到「页面 ∩ 可视区」的正中；与已有元素挨着时引擎只在那个范围里找空位。 */
   const pageSize = scene?.page ?? PAGE;
   /** 页面此刻在视口里的位置（含平移）：可视范围、缩放锚点都按它算。 */
@@ -274,7 +407,7 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
 
   const insertSymbol = useCallback(
     (id: string) => {
-      const symbol = symbols.flatMap((group) => group.symbols).find((item) => item.id === id);
+      const symbol = symbolOf(id);
       const width = symbol?.width ?? 120;
       const height = symbol?.height ?? 80;
       const spot = placeAtVisibleCenter(width, height);
@@ -282,7 +415,28 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       const { shape, stencil } = splitSymbolId(id);
       void insert(spot.x, spot.y, width, height, shape, zoom, spot.within, stencil);
     },
-    [insert, symbols, zoom, placeAtVisibleCenter],
+    [insert, symbolOf, zoom, placeAtVisibleCenter],
+  );
+  /** 从符号库拖到画布上松开：落点 (x, y) 就是符号的中心；不限定找空位的范围。 */
+  const insertSymbolAt = useCallback(
+    (shape: ShapeKind, stencil: string | null, x: number, y: number) => {
+      const symbol = symbolOf(stencil ?? shape);
+      const width = symbol?.width ?? 120;
+      const height = symbol?.height ?? 80;
+      // 落点是用户定的：不限定找空位的范围（`within` 为 null）。等插入请求能声明「按原位放、不级联错开」
+      // 之后，在这里带上它——现在落点压着已有元素时引擎仍会把新图形挪到旁边的空位。
+      void insert(
+        Math.round(x - width / 2),
+        Math.round(y - height / 2),
+        width,
+        height,
+        shape,
+        zoom,
+        null,
+        stencil,
+      );
+    },
+    [insert, symbolOf, zoom],
   );
 
   // 画布显示开关：改了就记到本地，下次打开还是这样
@@ -324,6 +478,27 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       return report;
     },
     [session, libraryCategories, changeLibraryCategories],
+  );
+
+  /** 存为符号：当前选中的图形以这个名称进「我的库」（引擎拒收时原样抛出原因）。
+   *  存完重取符号目录，并保证「我的库」在面板里是显示着的（之前在库目录对话框里取消勾选过的话，
+   *  刚存的符号会看不见）。 */
+  const saveSymbol = useCallback(
+    async (name: string) => {
+      await symbolSave({ ids: scene?.selection?.ids ?? [], name });
+      await refreshCatalog();
+      if (!libraryCategories.includes(MY_LIBRARY_CATEGORY))
+        changeLibraryCategories([...libraryCategories, MY_LIBRARY_CATEGORY]);
+    },
+    [scene, refreshCatalog, libraryCategories, changeLibraryCategories],
+  );
+  /** 从「我的库」删掉一个符号（引擎拒收时原样抛出原因）：删完重取符号目录，面板照旧。 */
+  const removeLibrarySymbol = useCallback(
+    async (symbol: string) => {
+      await symbolRemove({ symbol });
+      await refreshCatalog();
+    },
+    [refreshCatalog],
   );
 
   // 首次拿到视口尺寸时按整页适配；用户之后调整缩放不再被覆盖。
@@ -371,19 +546,66 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
   const zoomOut = useCallback(() => changeZoom(zoomOutStep(zoom)), [changeZoom, zoom]);
   const zoomIn = useCallback(() => changeZoom(zoomInStep(zoom)), [changeZoom, zoom]);
 
-  const pages = scene?.pages ?? [];
-  const activePage = scene?.doc.active_page ?? 0;
-  const present = useCallback(
-    (mode: "first" | "current" | "preview") => {
-      const all = (scene?.pages ?? []).map((page) => page.index);
-      if (mode === "first") setSlideshow({ pages: all });
-      else if (mode === "preview")
-        setSlideshow({ pages: all.filter((index) => index === activePage) });
-      // 从当前页开始：一路放到最后一页
-      else setSlideshow({ pages: all.filter((index) => index >= activePage) });
-    },
-    [scene, activePage],
-  );
+  /**
+   * 「查找和替换」跳到一处命中：命中在别的页就先切页（走已有的 `page` 命令），选中它所在的元素，
+   * 再按渲染项的框把它滚进视口——最后一步是纯视图，只改平移；元素已经完整露在视口里就不动。
+   */
+  const goToHit = async (hit: TextHit) => {
+    if (!scene || hit.page_index !== scene.doc.active_page) {
+      await session.page({ kind: "switch", index: hit.page_index }, zoom);
+    }
+    const next = await session.select([hit.element_id], zoom);
+    const item = next?.items.find((candidate) => candidate.id === hit.element_id);
+    if (!item) return;
+    const placement = pagePlacement(viewport.width, viewport.height, zoom, pageSize, pan);
+    const left = placement.origin.x + item.x * zoom;
+    const top = placement.origin.y + item.y * zoom;
+    const inside =
+      left >= REVEAL_INSET_PX &&
+      top >= REVEAL_INSET_PX &&
+      left + item.width * zoom <= viewport.width - REVEAL_INSET_PX &&
+      top + item.height * zoom <= viewport.height - REVEAL_INSET_PX;
+    if (inside) return;
+    // 让元素的中心落到视口中心；平移与页面位置的关系见 layout.ts（页面居中位置减去平移）
+    setPan({
+      x: placement.home.x - (viewport.width / 2 - (item.x + item.width / 2) * zoom),
+      y: placement.home.y - (viewport.height / 2 - (item.y + item.height / 2) * zoom),
+    });
+  };
+  /** 替换：引擎一步替换（可撤销），回来后重取场景（替换可能改了别的页，以引擎为准）。 */
+  const replaceText = async (req: ReplaceRequest) => {
+    await textReplace({ ...req, zoom });
+    await session.loadScene(zoom);
+  };
+
+  /**
+   * 「字体符号」：正在编辑文字就把字符插进编辑框的光标处（不抢它的焦点，随后照常提交）；
+   * 没在编辑就新建一个文本框并写入它。
+   */
+  const insertSymbolChar = (char: string) => {
+    const editing = editingId && scene?.items.some((item) => item.id === editingId);
+    if (editing) {
+      const editor = document.querySelector<HTMLElement>("[data-view='editor'] [role='textbox']");
+      editor?.focus();
+      if (editor && typeof document.execCommand === "function") {
+        document.execCommand("insertText", false, char);
+        return;
+      }
+      // 插不进编辑框：退一步，把字符追加到原文末尾提交
+      const raw = scene?.items.find((item) => item.id === editingId)?.raw_text ?? "";
+      void session.commitText(editingId, raw + char, zoom).then((next) => {
+        if (next) setEditingId(null);
+      });
+      return;
+    }
+    const spot = placeAtVisibleCenter(TEXT_BOX.width, TEXT_BOX.height);
+    void session
+      .insertTextBox(spot.x, spot.y, TEXT_BOX.width, TEXT_BOX.height, zoom)
+      .then((next) => {
+        const id = next?.selection?.ids[0];
+        if (id) void session.commitText(id, char, zoom);
+      });
+  };
 
   // 功能区与面板能做的动作：它们只认 lib 里的契约，不反向依赖编辑器
   const actions: EditorActions = {
@@ -399,6 +621,23 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       const spot = placeAtVisibleCenter(TEXT_BOX.width, TEXT_BOX.height);
       void session.insertTextBox(spot.x, spot.y, TEXT_BOX.width, TEXT_BOX.height, zoom);
     },
+    // 「文字」面板的预置样式：样式随插入一起落下（一步撤销），插完直接进入输入
+    insertStyledText: (style, size) => {
+      const spot = placeAtVisibleCenter(size.width, size.height);
+      insertTextRequest({
+        x: spot.x,
+        y: spot.y,
+        width: size.width,
+        height: size.height,
+        zoom,
+        style,
+      })
+        .then(() => session.loadScene(zoom))
+        .then((next) => setEditingId(next?.selection?.ids[0] ?? null))
+        .catch((error: unknown) =>
+          setActionError(error instanceof Error ? error.message : String(error)),
+        );
+    },
     addPage: () => void session.page({ kind: "add" }, zoom),
     page: (action) => void session.page(action, zoom),
     copyStyle: (source, targets) => void session.copyStyle(source, targets, zoom),
@@ -412,7 +651,7 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     loadFonts: session.loadFonts,
     view,
     setView,
-    openPanel: setPanel,
+    openPanel: changePanel,
     present,
     openCustomSlideshow: () => setCustomSlideshow(true),
     zoom,
@@ -423,6 +662,7 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
     fitWidth,
     symbols,
     insertSymbol,
+    insertSymbolAt,
     importSymbolPack,
     libraryCategories,
     setLibraryCategories: changeLibraryCategories,
@@ -432,6 +672,22 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       if (only) setFormatBrush(only);
     },
     cancelFormatBrush: () => setFormatBrush(null),
+    saveSelectionAsSymbol: () => setSaveSymbolOpen(true),
+    saveSymbol,
+    removeLibrarySymbol,
+    // 「背景视图」这类入口要把功能区带到某个选项卡
+    selectRibbonTab: setTab,
+    openLibraryDialog: () => setLibraryOpen(true),
+    openFindReplace: () => setFindOpen(true),
+    newDocument: onNewDoc ?? (() => void session.createDoc()),
+    closeDocument:
+      onCloseDoc ??
+      (() => {
+        session.close();
+        onBack();
+      }),
+    pageStats: () => docStats(),
+    insertSymbolChar,
   };
 
   return (
@@ -439,24 +695,33 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
       <div className="relative flex min-h-0 flex-1 flex-col" data-view="editor">
         <Ribbon
           activeTab={tab}
-          onTabChange={changeTab}
+          onTabChange={setTab}
           onBack={onBack}
           canUndo={scene?.doc.can_undo ?? false}
           canRedo={scene?.doc.can_redo ?? false}
           onUndo={() => void session.undo(zoom)}
           onRedo={() => void session.redo(zoom)}
+          onOpenSettings={onOpenSettings}
         />
         <div className="flex min-h-0 flex-1">
           <LeftRail
             active={railActive}
             collapsed={!sidebarOpen}
             onSelect={(id) => {
+              // 没做的分栏点不动（左栏里已经禁用，这里再挡一道）：高亮留在当前分栏
+              if (!AVAILABLE_RAILS.includes(id)) return;
               setRailActive(id);
               setSidebarOpen(true);
             }}
             onToggleCollapse={() => setSidebarOpen((open) => !open)}
+            onOpenSettings={onOpenSettings}
           />
-          {sidebarOpen && <LibraryPane onOpenDialog={() => setLibraryOpen(true)} />}
+          {sidebarOpen &&
+            (railActive === "text" ? (
+              <TextPane />
+            ) : (
+              <LibraryPane onOpenDialog={() => setLibraryOpen(true)} />
+            ))}
           <CanvasStage
             zoom={zoom}
             pan={pan}
@@ -469,8 +734,13 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
             tool={tool}
             onToolChange={setTool}
             view={view}
+            onSymbolDrop={(payload, point) => {
+              // `包/符号` 是符号包里的符号（形状给替身矩形）；其余是内置形状
+              const shape = splitSymbolId(payload.symbol).shape;
+              insertSymbolAt(shape, payload.stencil, point.x, point.y);
+            }}
           />
-          <RightRail active={panel} onSelect={setPanel} />
+          <RightRail active={panel} resume={lastPanel} onSelect={changePanel} />
           {panel && (
             <aside className="flex w-right-panel shrink-0 flex-col border-l border-border bg-background">
               {panel === "guide" ? <GuidePanel /> : <StylePanel />}
@@ -490,6 +760,20 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
           onFitPage={fitPage}
         />
         <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
+        {saveSymbolOpen && (
+          <SaveSymbolDialog
+            existingNames={(symbols.find(isMyLibrary)?.symbols ?? []).map((symbol) => symbol.name)}
+            onSave={saveSymbol}
+            onClose={() => setSaveSymbolOpen(false)}
+          />
+        )}
+        <FindReplaceDialog
+          open={findOpen}
+          onClose={closeFind}
+          find={textFind}
+          replace={replaceText}
+          goTo={goToHit}
+        />
         {customSlideshow && (
           <CustomSlideshow
             pages={pages}
@@ -502,6 +786,9 @@ export function EditorView({ session, onBack, onOpenSettings }: EditorViewProps)
         )}
         {slideshow && <Slideshow pages={slideshow.pages} onClose={() => setSlideshow(null)} />}
         {session.error && <ErrorBanner message={session.error} onClose={session.clearError} />}
+        {!session.error && actionError && (
+          <ErrorBanner message={actionError} onClose={() => setActionError(null)} />
+        )}
       </div>
     </EditorActionsContext.Provider>
   );

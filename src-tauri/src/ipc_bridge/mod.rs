@@ -129,6 +129,19 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             let res = commands::theme::handle_font_families(&state)?;
             serde_json::to_value(res).map_err(AppError::from)
         }),
+        ("app_settings_get", |state, _body| {
+            let state = state.lock().map_err(|_| AppError::StateLock)?;
+            let res = commands::settings::handle_app_settings_get(&state)?;
+            serde_json::to_value(res).map_err(AppError::from)
+        }),
+        ("app_settings_set", |state, body| {
+            bridge(
+                state,
+                body,
+                "settings",
+                commands::settings::handle_app_settings_set,
+            )
+        }),
         ("pages_render", |state, _body| {
             let state = state.lock().map_err(|_| AppError::StateLock)?;
             let res = commands::doc::handle_pages_render(&state)?;
@@ -143,6 +156,12 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         }),
         ("stencil_import", |state, body| {
             bridge(state, body, "req", commands::symbols::handle_stencil_import)
+        }),
+        ("symbol_save", |state, body| {
+            bridge(state, body, "req", commands::symbols::handle_symbol_save)
+        }),
+        ("symbol_remove", |state, body| {
+            bridge(state, body, "req", commands::symbols::handle_symbol_remove)
         }),
         ("element_insert", |state, body| {
             bridge(state, body, "req", commands::edit::handle_element_insert)
@@ -177,6 +196,32 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("redo", |state, body| {
             bridge(state, body, "req", commands::edit::handle_redo)
         }),
+        ("text_find", |state, body| {
+            // 只读命令：处理函数拿不可变引用，这里把锁里的可变引用重借给它
+            bridge(state, body, "req", |state, req| {
+                commands::text_find::handle_text_find(state, req)
+            })
+        }),
+        ("text_replace", |state, body| {
+            bridge(state, body, "req", commands::text_find::handle_text_replace)
+        }),
+        ("doc_stats", |state, _body| {
+            let state = state.lock().map_err(|_| AppError::StateLock)?;
+            let res = commands::text_find::handle_doc_stats(&state)?;
+            serde_json::to_value(res).map_err(AppError::from)
+        }),
+        ("template_catalog", |state, body| {
+            bridge(state, body, "req", |state, req| {
+                commands::templates::handle_template_catalog(state, req)
+            })
+        }),
+        ("doc_new_from_template", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::templates::handle_doc_new_from_template,
+            )        }),
     ]
 }
 
@@ -300,6 +345,49 @@ mod tests {
         assert_eq!(scene["page"]["name"], "页面-1");
         assert_eq!(scene["page"]["width"], 842.0);
         assert_eq!(scene["items"], json!([]));
+    }
+
+    #[test]
+    fn templates_round_trip_over_the_bridge() {
+        let state = fresh();
+        let catalog = call(
+            &state,
+            "template_catalog",
+            json!({ "req": { "zoom": 1.0 } }),
+        )
+        .expect("template_catalog");
+        assert_eq!(catalog["categories"][0]["id"], "featured");
+        assert_eq!(
+            catalog["categories"][0]["subcategories"][0]["templates"][0]["id"],
+            "weekly"
+        );
+        // 标题是可选字段：不带它就用引擎里的模板名
+        let scene = call(
+            &state,
+            "doc_new_from_template",
+            json!({ "req": { "template": "leave", "zoom": 1.0 } }),
+        )
+        .expect("doc_new_from_template");
+        assert_eq!(scene["doc"]["title"], "请假审批流程");
+        assert!(!scene["items"].as_array().expect("渲染项").is_empty());
+        let scene = call(
+            &state,
+            "doc_new_from_template",
+            json!({ "req": { "template": "leave", "zoom": 1.0, "title": "Leave approval" } }),
+        )
+        .expect("doc_new_from_template");
+        assert_eq!(scene["doc"]["title"], "Leave approval");
+        // 模板不存在：not_found，当前文档不动
+        let err = call(
+            &state,
+            "doc_new_from_template",
+            json!({ "req": { "template": "ghost", "zoom": 1.0 } }),
+        )
+        .expect_err("ghost");
+        assert_eq!(err.code(), "not_found");
+        let scene =
+            call(&state, "scene_get", json!({ "req": { "zoom": 1.0 } })).expect("scene_get");
+        assert_eq!(scene["doc"]["title"], "Leave approval");
     }
 
     #[test]

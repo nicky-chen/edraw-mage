@@ -3,3 +3,4 @@
 //! 只放已经有调用方的读写；查询条件用到什么，什么才进列，其余内容整体存 JSON。
 
 mod documents;
+mod settings;

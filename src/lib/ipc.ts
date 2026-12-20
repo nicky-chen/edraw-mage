@@ -9,6 +9,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import type { AppInfo } from "@/lib/types/bindings/AppInfo";
+import type { PageStats } from "@/lib/types/bindings/PageStats";
+import type { AppSettings } from "@/lib/types/bindings/AppSettings";
 import type { ArrangeRequest } from "@/lib/types/bindings/ArrangeRequest";
 import type { ClipboardRequest } from "@/lib/types/bindings/ClipboardRequest";
 import type { ConnectedInsertRequest } from "@/lib/types/bindings/ConnectedInsertRequest";
@@ -20,18 +22,27 @@ import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
 import type { InsertShapeRequest } from "@/lib/types/bindings/InsertShapeRequest";
 import type { MarqueeRequest } from "@/lib/types/bindings/MarqueeRequest";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
+import type { NewFromTemplateRequest } from "@/lib/types/bindings/NewFromTemplateRequest";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { PageRequest } from "@/lib/types/bindings/PageRequest";
 import type { PickRequest } from "@/lib/types/bindings/PickRequest";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { SceneRequest } from "@/lib/types/bindings/SceneRequest";
+import type { TextFindRequest } from "@/lib/types/bindings/TextFindRequest";
+import type { TextHit } from "@/lib/types/bindings/TextHit";
+import type { TextReplaceRequest } from "@/lib/types/bindings/TextReplaceRequest";
 import type { SelectionSetRequest } from "@/lib/types/bindings/SelectionSetRequest";
 import type { StyleCopyRequest } from "@/lib/types/bindings/StyleCopyRequest";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 import type { StencilImportReport } from "@/lib/types/bindings/StencilImportReport";
 import type { StencilImportRequest } from "@/lib/types/bindings/StencilImportRequest";
+import type { SymbolRemoveRequest } from "@/lib/types/bindings/SymbolRemoveRequest";
+import type { SymbolSaveReport } from "@/lib/types/bindings/SymbolSaveReport";
+import type { SymbolSaveRequest } from "@/lib/types/bindings/SymbolSaveRequest";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
+import type { TemplateCatalog } from "@/lib/types/bindings/TemplateCatalog";
+import type { TemplateCatalogRequest } from "@/lib/types/bindings/TemplateCatalogRequest";
 import type { ThemeRequest } from "@/lib/types/bindings/ThemeRequest";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import type { TextCommitRequest } from "@/lib/types/bindings/TextCommitRequest";
@@ -95,6 +106,11 @@ export function newDocument(
   req: NewDocRequest = { template: null, title: null },
 ): Promise<SceneDto> {
   return call<SceneDto>("doc_new", { req });
+}
+
+/** 从内置模板新建文档（首页的模板卡片），返回初始场景。 */
+export function newDocFromTemplate(req: NewFromTemplateRequest): Promise<SceneDto> {
+  return call<SceneDto>("doc_new_from_template", { req });
 }
 
 /** 拉取当前场景（打开文档、切页、缩放变化后取选中框手柄的最新位置）。 */
@@ -164,7 +180,7 @@ export function redoScene(zoom: number): Promise<SceneDto> {
   return call<SceneDto>("redo", { req: { zoom } satisfies SceneRequest });
 }
 
-/** 插入文本框（空内容，插入后自动选中；双击开始输入）。 */
+/** 插入文本框（空内容，插入后自动选中；双击开始输入）。`style` 给了就带上这份预置的样式。 */
 export function insertText(req: TextInsertRequest): Promise<SceneDto> {
   return call<SceneDto>("text_insert", { req });
 }
@@ -229,9 +245,24 @@ export function themeCatalog(): Promise<ThemeSummary[]> {
   return call<ThemeSummary[]>("theme_catalog");
 }
 
+/** 内置模板目录（分类 → 子分类 → 模板，带缩略图 SVG 片段）。`zoom` 是缩略图的显示比例，引擎按它定线与文字的粗细。 */
+export function templateCatalog(req: TemplateCatalogRequest): Promise<TemplateCatalog> {
+  return call<TemplateCatalog>("template_catalog", { req });
+}
+
 /** 系统里可用的字体族名。 */
 export function fontFamilies(): Promise<string[]> {
   return call<string[]>("font_families");
+}
+
+/** 应用设置（「选项」对话框）：当前生效的一份；库里没有的项按默认值。 */
+export function appSettingsGet(): Promise<AppSettings> {
+  return call<AppSettings>("app_settings_get");
+}
+
+/** 整体写回应用设置并立即生效，返回最终生效的一份（越界的值会被夹到合法范围）。 */
+export function appSettingsSet(settings: AppSettings): Promise<AppSettings> {
+  return call<AppSettings>("app_settings_set", { settings });
 }
 
 /** 全部页面的渲染结果（幻灯片演示 / 页面预览）：只读，不切页。 */
@@ -254,7 +285,32 @@ export function stencilImport(req: StencilImportRequest): Promise<StencilImportR
   return call<StencilImportReport>("stencil_import", { req });
 }
 
+/** 把画布上选中的一个图形存成「我的库」里的符号（同名替换）；只认恰好一个图形，其余拒收。 */
+export function symbolSave(req: SymbolSaveRequest): Promise<SymbolSaveReport> {
+  return call<SymbolSaveReport>("symbol_save", { req });
+}
+
+/** 从「我的库」里删掉一个符号（`my_library/<符号>`）；画布上引用它的图形不删。 */
+export function symbolRemove(req: SymbolRemoveRequest): Promise<void> {
+  return call<void>("symbol_remove", { req });
+}
+
 /** 草稿恢复：读回最近自动保存的文档；没有草稿返回 null。 */
 export function restoreDocument(): Promise<SceneDto | null> {
   return call<SceneDto | null>("doc_restore");
+}
+
+/** 查找文字：全部页面里带文字的元素（原文在引擎里，排版后的行不能拿它搜）；按页序、元素顺序排。 */
+export function textFind(req: TextFindRequest): Promise<TextHit[]> {
+  return call<TextHit[]>("text_find", { req });
+}
+
+/** 替换文字：一次替换是一步撤销（跨页也是）。返回替换后的场景。 */
+export function textReplace(req: TextReplaceRequest): Promise<SceneDto> {
+  return call<SceneDto>("text_replace", { req });
+}
+
+/** 形状统计：每一页的图形 / 连接线 / 文本框个数（只读，不动文档）。 */
+export function docStats(): Promise<PageStats[]> {
+  return call<PageStats[]>("doc_stats");
 }

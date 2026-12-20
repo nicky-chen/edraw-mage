@@ -50,16 +50,25 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::theme::theme_apply,
         commands::theme::theme_catalog,
         commands::theme::font_families,
+        commands::settings::app_settings_get,
+        commands::settings::app_settings_set,
         commands::symbols::symbol_catalog,
         commands::symbols::stencil_import,
+        commands::symbols::symbol_save,
+        commands::symbols::symbol_remove,
         commands::edit::glue_points_get,
         commands::doc::pages_render,
+        commands::templates::template_catalog,
+        commands::templates::doc_new_from_template,
         commands::edit::gesture_begin,
         commands::edit::gesture_update,
         commands::edit::gesture_end,
         commands::edit::gesture_cancel,
         commands::edit::undo,
         commands::edit::redo,
+        commands::text_find::text_find,
+        commands::text_find::text_replace,
+        commands::text_find::doc_stats,
     ])
 }
 
@@ -285,6 +294,10 @@ mod tests {
 
     #[test]
     fn every_command_is_reachable_through_tauri_ipc() {
+        // 这条用例会往「我的库」里存一个符号再删掉：与别的动「我的库」的用例串行
+        let _my_library = engine::stencil::library_test_lock()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let (_app, webview) = app_with_webview();
         // 每个命令用各自的入参（形状见 engine::dto 的 TS 契约）
         let bodies: &[(&str, Value)] = &[
@@ -375,14 +388,52 @@ mod tests {
             ("theme_catalog", json!({})),
             ("glue_points_get", json!({ "req": { "id": "a" } })),
             ("font_families", json!({})),
+            // 应用设置：写入的是默认值，不影响后面命令的断言
+            ("app_settings_get", json!({})),
+            (
+                "app_settings_set",
+                json!({ "settings": {
+                    "text": { "font_family": "Microsoft YaHei", "font_size": 10.0, "color": "#191919", "bold": false, "italic": false, "underline": false },
+                    "shape": { "fill_color": "#ffffff", "stroke_color": "#191919" },
+                    "connector": { "kind": "orthogonal", "end_arrow": "triangle", "width": 1.0, "dash": "solid" },
+                    "page": { "size": "A4", "orientation": "landscape" },
+                    "history_limit": 60
+                } }),
+            ),
             ("symbol_catalog", json!({})),
             (
                 "stencil_import",
                 json!({ "req": { "json": r#"{"schema":2,"source":{"id":"ipc_smoke","name":"联调桥冒烟","license":"","notice":""},"stencils":[{"id":"box","name":"方框","width":80.0,"height":60.0,"aspect":"variable","outline":"M0 0 H1 V1 H0 Z","details":"","filled":true}]}"# } }),
             ),
+            // 「我的库」：把当前页上的一个图形存成符号，再把它删掉（符号标识由名称决定）
+            (
+                "symbol_save",
+                json!({ "req": { "ids": [], "name": "桌面符号" } }),
+            ),
+            (
+                "symbol_remove",
+                json!({ "req": { "symbol": format!("{}/{}", engine::stencil::MY_LIBRARY_ID, engine::stencil::symbol_id("桌面符号")) } }),
+            ),
             ("pages_render", json!({})),
+            // 查找：此刻页面上已有带文字的元素（text_commit 写进去的）；空查找内容返回空结果
+            (
+                "text_find",
+                json!({ "req": { "query": "桌面", "case_sensitive": false, "whole_word": false } }),
+            ),
+            // 替换：没有匹配的替换不改文档、不入撤销栈，只验证命令可达
+            (
+                "text_replace",
+                json!({ "req": { "query": "不存在的词", "replacement": "x", "case_sensitive": false, "whole_word": false, "scope": "all", "element_id": null, "start": null, "zoom": 1.0 } }),
+            ),
+            ("doc_stats", json!({})),
             // 草稿恢复在已有文档时被忽略（当前文档优先），只验证命令可达
             ("doc_restore", json!({})),
+            // 内置模板：目录带缩略图；从模板新建会把当前文档换成模板的内容
+            ("template_catalog", json!({ "req": { "zoom": 1.0 } })),
+            (
+                "doc_new_from_template",
+                json!({ "req": { "template": "order", "zoom": 1.0 } }),
+            ),
         ];
         for name in commands::COMMAND_NAMES {
             let mut body = bodies
@@ -410,8 +461,28 @@ mod tests {
                 body["req"]["source"] = json!(id);
                 body["req"]["id"] = json!(id);
             }
+            if *name == "symbol_save" {
+                // 存的是当前页上第一个图形（最后插进去的几个元素里有连接线，存不了）
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                let id = scene["items"]
+                    .as_array()
+                    .expect("渲染项")
+                    .iter()
+                    .find(|item| item["kind"] == "shape")
+                    .expect("页面上有图形")["id"]
+                    .as_str()
+                    .expect("元素 id");
+                body["req"]["ids"] = json!([id]);
+            }
             let res = test::get_ipc_response(&webview, request(name, body));
             assert!(res.is_ok(), "命令 {name} 未注册或调用失败: {res:?}");
+            if *name == "doc_new" {
+                // 新建文档的标题透传；趁后面的命令还没改现场时验
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                assert_eq!(scene["doc"]["title"], "桌面文档");
+                assert_eq!(scene["page"]["width"], 842.0);
+                assert_eq!(scene["items"], json!([]));
+            }
         }
         // 逆向：测试入参覆盖每个注册命令
         for (registered, _) in bodies {
@@ -420,9 +491,15 @@ mod tests {
                 "入参表里的 {registered} 不在注册表中"
             );
         }
+        // 最后一条命令从内置模板新建：场景已经换成模板的内容（标题取模板名、A4 纵向、页面有东西）
         let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
-        assert_eq!(scene["doc"]["title"], "桌面文档");
-        assert_eq!(scene["page"]["width"], 842.0);
+        assert_eq!(scene["doc"]["title"], "订单处理流程");
+        assert_eq!(scene["page"]["width"], 595.0);
+        assert_eq!(scene["page"]["height"], 842.0);
+        assert!(
+            !scene["items"].as_array().expect("渲染项").is_empty(),
+            "从模板新建的文档应有内容"
+        );
     }
 
     #[test]

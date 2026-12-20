@@ -71,9 +71,22 @@ impl History {
 
     /// 调整撤销步数上限（0 表示不留历史）。
     pub fn with_limit(mut self, limit: usize) -> Self {
-        self.limit = limit;
-        self.undo.truncate(limit);
+        self.set_limit(limit);
         self
+    }
+
+    /// 撤销步数上限（0 表示不留历史）。
+    pub fn limit(&self) -> usize {
+        self.limit
+    }
+
+    /// 就地调整撤销步数上限：栈里多出来的旧步骤立即丢掉，之后的新步数也按新上限截断。
+    /// 「选项」里的撤销层数改了，已经打开的文档马上按新值走。
+    pub fn set_limit(&mut self, limit: usize) {
+        self.limit = limit;
+        // 与入栈时的淘汰规则一致：丢的是最旧的几步（`truncate` 留的是最旧的，不能用）
+        let excess = self.undo.len().saturating_sub(limit);
+        self.undo.drain(..excess);
     }
 
     pub fn can_undo(&self) -> bool {
@@ -356,6 +369,39 @@ mod tests {
         history.undo(&mut doc).expect("撤销").expect("一步");
         assert_eq!(x_of(&doc, "a"), 30.0);
         assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn lowering_the_limit_drops_the_oldest_steps_right_away() {
+        let mut doc = doc_with(&["a"]);
+        let mut history = History::new().with_limit(5);
+        for _ in 0..5 {
+            commit_move(&mut history, &mut doc, 10.0, None);
+        }
+        assert_eq!(history.depth(), 5);
+        assert_eq!(history.limit(), 5);
+
+        // 上限从 5 降到 2：最旧的三步立刻丢掉，只剩最近的两步
+        history.set_limit(2);
+        assert_eq!(history.limit(), 2);
+        assert_eq!(history.depth(), 2);
+        // 再提交也只留 2 步
+        commit_move(&mut history, &mut doc, 10.0, None);
+        assert_eq!(history.depth(), 2);
+        // 只能退回 2 步：x 从 60 退到 50，再退到 40 之后到头
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 50.0);
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(x_of(&doc, "a"), 40.0);
+        assert!(!history.can_undo());
+
+        // 往上调不会把丢掉的步骤找回来，但之后能存更多
+        history.set_limit(10);
+        assert_eq!(history.depth(), 0);
+        for _ in 0..6 {
+            commit_move(&mut history, &mut doc, 1.0, None);
+        }
+        assert_eq!(history.depth(), 6);
     }
 
     #[test]

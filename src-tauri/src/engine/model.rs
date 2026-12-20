@@ -23,6 +23,12 @@ impl PageSize {
         width: 842.0,
         height: 595.0,
     };
+
+    /// A4 纵向（内置模板里竖长、树形的图用它）。
+    pub const A4_PORTRAIT: Self = Self {
+        width: 595.0,
+        height: 842.0,
+    };
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -56,7 +62,8 @@ pub struct Page {
     /// 页面背景色（十六进制）；`None` 是纸面白。
     #[serde(default)]
     pub background: Option<String>,
-    /// 自动扩展：内容伸出页面时把页面撑大（只变大）。旧文档没有这个字段时按关闭。
+    /// 自动扩展：内容伸出页面时把页面撑大（只变大）。新页面默认开启（与参考软件的默认一致）；
+    /// 旧文档没有这个字段时按关闭。
     #[serde(default)]
     pub auto_expand: bool,
 }
@@ -69,7 +76,7 @@ impl Page {
             size,
             elements: Vec::new(),
             background: None,
-            auto_expand: false,
+            auto_expand: true,
         }
     }
 }
@@ -273,6 +280,13 @@ pub struct TextStyle {
     /// 文字高光色（十六进制），铺在文字行的下面；`None` 是没有高光。
     #[serde(default)]
     pub highlight: Option<String>,
+    /// 删除线。旧文档没有这个字段时按没有删除线。
+    #[serde(default)]
+    pub strike: bool,
+    /// 列表标记的格式（项目符号用哪种符号、编号用哪种数字写法）；`None` 按列表种类
+    /// （`list`）取默认格式。旧文档没有这个字段。
+    #[serde(default)]
+    pub list_format: Option<ListFormat>,
 }
 
 impl Default for TextStyle {
@@ -290,6 +304,8 @@ impl Default for TextStyle {
             list: ListStyle::None,
             script: Script::None,
             highlight: None,
+            strike: false,
+            list_format: None,
         }
     }
 }
@@ -384,6 +400,182 @@ pub enum ListStyle {
     Decimal,
 }
 
+/// 列表标记的格式：项目符号用哪一种符号、编号用哪一种数字写法。与列表种类
+/// （`TextStyle` 的 `list`）配合使用——标记按种类取：不成列表的文字没有标记，给的格式与种类对不上时按种类的默认格式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ListFormat.ts")]
+pub enum ListFormat {
+    /// 实心圆点 •
+    Dot,
+    /// 空心圆点 ◦
+    Circle,
+    /// 实心方块 ▪
+    Square,
+    /// 1. 2. 3.
+    Decimal,
+    /// 1) 2) 3)
+    DecimalParen,
+    /// ① ② ③
+    DecimalCircle,
+    /// a. b. c.
+    LowerAlpha,
+    /// i. ii. iii.
+    LowerRoman,
+    /// 一、二、三、
+    Cjk,
+}
+
+impl ListFormat {
+    /// 这个格式属于哪一类列表。
+    pub fn kind(self) -> ListStyle {
+        match self {
+            Self::Dot | Self::Circle | Self::Square => ListStyle::Bullet,
+            Self::Decimal
+            | Self::DecimalParen
+            | Self::DecimalCircle
+            | Self::LowerAlpha
+            | Self::LowerRoman
+            | Self::Cjk => ListStyle::Decimal,
+        }
+    }
+
+    /// 某一类列表的默认格式；不成列表的文字没有。
+    pub fn default_for(kind: ListStyle) -> Option<Self> {
+        match kind {
+            ListStyle::None => None,
+            ListStyle::Bullet => Some(Self::Dot),
+            ListStyle::Decimal => Some(Self::Decimal),
+        }
+    }
+
+    /// 实际用来画标记的格式：不成列表为 `None`；给了与种类对得上的格式就用它，
+    /// 没给或对不上按种类的默认格式。
+    pub fn effective(kind: ListStyle, format: Option<Self>) -> Option<Self> {
+        match format {
+            Some(format) if format.kind() == kind => Some(format),
+            _ => Self::default_for(kind),
+        }
+    }
+
+    /// 第 `number` 项（从 1 数起）的标记文本，末尾带一个空格与正文隔开。带圈数字、罗马数字、
+    /// 中文数字各有一种写法写不出来的范围（51 项以后 / 4000 项以后 / 10000 项以后），
+    /// 出了范围退回 `1.` 这样的写法。
+    pub fn marker(self, number: usize) -> String {
+        let mut marker = match self {
+            Self::Dot => "•".to_string(),
+            Self::Circle => "◦".to_string(),
+            Self::Square => "▪".to_string(),
+            Self::Decimal => format!("{number}."),
+            Self::DecimalParen => format!("{number})"),
+            Self::DecimalCircle => circled_number(number),
+            Self::LowerAlpha => format!("{}.", lower_alpha(number)),
+            Self::LowerRoman => format!("{}.", lower_roman(number)),
+            Self::Cjk => format!("{}、", cjk_number(number)),
+        };
+        // 中文序号自带顿号；其余标记后补一个空格
+        if !matches!(self, Self::Cjk) {
+            marker.push(' ');
+        }
+        marker
+    }
+}
+
+/// 带圈数字 ①–⑳、㉑–㉟、㊱–㊿；出了这三段范围退回 `1.` 的写法。
+fn circled_number(number: usize) -> String {
+    let code = match number {
+        1..=20 => Some(0x2460 + u32::try_from(number - 1).expect("20 以内")),
+        21..=35 => Some(0x3250 + u32::try_from(number - 20).expect("35 以内")),
+        36..=50 => Some(0x32B0 + u32::try_from(number - 35).expect("50 以内")),
+        _ => None,
+    };
+    code.and_then(char::from_u32)
+        .map(|digit| digit.to_string())
+        .unwrap_or_else(|| format!("{number}."))
+}
+
+/// 字母序号：a–z，之后 aa、ab……
+fn lower_alpha(number: usize) -> String {
+    let mut rest = number.saturating_sub(1);
+    let mut letters = Vec::new();
+    loop {
+        letters.push(char::from(b'a' + u8::try_from(rest % 26).expect("26 以内")));
+        rest /= 26;
+        if rest == 0 {
+            break;
+        }
+        rest -= 1;
+    }
+    letters.into_iter().rev().collect()
+}
+
+/// 小写罗马数字（i–mmmcmxcix）；4000 起没有写法，给回阿拉伯数字（句点由调用方补）。
+fn lower_roman(number: usize) -> String {
+    const TABLE: [(usize, &str); 13] = [
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ];
+    if number == 0 || number > 3999 {
+        return number.to_string();
+    }
+    let mut rest = number;
+    let mut out = String::new();
+    for (value, symbol) in TABLE {
+        while rest >= value {
+            out.push_str(symbol);
+            rest -= value;
+        }
+    }
+    out
+}
+
+/// 中文数字（一、十、十一、二十、一百零一、一千零一十……到九千九百九十九）；10000 起退回
+/// 阿拉伯数字（顿号由调用方补）。
+fn cjk_number(number: usize) -> String {
+    const DIGITS: [&str; 10] = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+    const UNITS: [(usize, &str); 4] = [(1000, "千"), (100, "百"), (10, "十"), (1, "")];
+    if number == 0 || number > 9999 {
+        return number.to_string();
+    }
+    let mut rest = number;
+    let mut out = String::new();
+    // 中间跳过的位补一个「零」（一百零一）；连续跳过只补一个
+    let mut skipped = false;
+    let mut leading = true;
+    for (unit, name) in UNITS {
+        let digit = rest / unit;
+        rest %= unit;
+        if digit == 0 {
+            if !leading {
+                skipped = true;
+            }
+            continue;
+        }
+        if skipped {
+            out.push('零');
+            skipped = false;
+        }
+        // 最高位是「一十」时只读「十」（十、十二、十五）；后面的十位照常带「一」（一百一十）
+        if !(unit == 10 && digit == 1 && leading) {
+            out.push_str(DIGITS[digit]);
+        }
+        out.push_str(name);
+        leading = false;
+    }
+    out
+}
+
 fn default_line_height() -> f64 {
     1.0
 }
@@ -474,6 +666,7 @@ mod tests {
         assert_eq!(page.name, "页面-1");
         assert_eq!(page.size, PageSize::A4_LANDSCAPE);
         assert!(page.elements.is_empty());
+        assert!(page.auto_expand, "新页面默认开着自动扩展");
     }
 
     #[test]
@@ -545,6 +738,124 @@ mod tests {
     }
 
     #[test]
+    fn old_json_without_strike_and_list_format_defaults_to_plain_text() {
+        let mut json = serde_json::to_value(TextStyle::default()).expect("serialize");
+        let object = json.as_object_mut().expect("object");
+        object.remove("strike");
+        object.remove("list_format");
+        let back: TextStyle = serde_json::from_value(json).expect("deserialize");
+        assert!(!back.strike);
+        assert_eq!(back.list_format, None);
+    }
+
+    #[test]
+    fn old_json_with_the_string_list_kind_still_reads_and_gets_the_default_format() {
+        // 旧文档里列表只有种类一个字符串（`"list": "bullet"`）；没有格式字段，按种类取默认格式
+        let mut legacy = {
+            let mut json = serde_json::to_value(TextStyle::default()).expect("serialize");
+            let object = json.as_object_mut().expect("object");
+            object.remove("strike");
+            object.remove("list_format");
+            json
+        };
+        legacy["list"] = serde_json::json!("bullet");
+        let back: TextStyle = serde_json::from_value(legacy.clone()).expect("deserialize");
+        assert_eq!(back.list, ListStyle::Bullet);
+        assert_eq!(
+            ListFormat::effective(back.list, back.list_format),
+            Some(ListFormat::Dot)
+        );
+        // 写回去仍是字符串种类；没设格式的文档里这个字段是空值
+        let written = serde_json::to_value(&back).expect("serialize");
+        assert_eq!(written["list"], "bullet");
+        assert_eq!(written["list_format"], serde_json::Value::Null);
+
+        legacy["list"] = serde_json::json!("decimal");
+        let back: TextStyle = serde_json::from_value(legacy).expect("deserialize");
+        assert_eq!(back.list, ListStyle::Decimal);
+        assert_eq!(
+            ListFormat::effective(back.list, back.list_format),
+            Some(ListFormat::Decimal)
+        );
+    }
+
+    #[test]
+    fn list_format_belongs_to_a_kind_and_falls_back_to_the_kind_default() {
+        assert_eq!(ListFormat::Dot.kind(), ListStyle::Bullet);
+        assert_eq!(ListFormat::Square.kind(), ListStyle::Bullet);
+        assert_eq!(ListFormat::Cjk.kind(), ListStyle::Decimal);
+        assert_eq!(ListFormat::default_for(ListStyle::None), None);
+        assert_eq!(
+            ListFormat::default_for(ListStyle::Bullet),
+            Some(ListFormat::Dot)
+        );
+        assert_eq!(
+            ListFormat::default_for(ListStyle::Decimal),
+            Some(ListFormat::Decimal)
+        );
+        // 对得上的格式照用；没给或对不上按种类的默认格式；不成列表没有标记
+        assert_eq!(
+            ListFormat::effective(ListStyle::Bullet, Some(ListFormat::Circle)),
+            Some(ListFormat::Circle)
+        );
+        assert_eq!(
+            ListFormat::effective(ListStyle::Bullet, Some(ListFormat::LowerRoman)),
+            Some(ListFormat::Dot)
+        );
+        assert_eq!(
+            ListFormat::effective(ListStyle::Decimal, None),
+            Some(ListFormat::Decimal)
+        );
+        assert_eq!(
+            ListFormat::effective(ListStyle::None, Some(ListFormat::Dot)),
+            None
+        );
+    }
+
+    #[test]
+    fn list_format_markers_follow_each_numbering_style() {
+        assert_eq!(ListFormat::Dot.marker(1), "• ");
+        assert_eq!(ListFormat::Circle.marker(3), "◦ ");
+        assert_eq!(ListFormat::Square.marker(2), "▪ ");
+        assert_eq!(ListFormat::Decimal.marker(12), "12. ");
+        assert_eq!(ListFormat::DecimalParen.marker(3), "3) ");
+        // 带圈数字 ①–⑳、㉑–㉟、㊱–㊿，之后退回 `1.`
+        assert_eq!(ListFormat::DecimalCircle.marker(1), "① ");
+        assert_eq!(ListFormat::DecimalCircle.marker(20), "⑳ ");
+        assert_eq!(ListFormat::DecimalCircle.marker(21), "㉑ ");
+        assert_eq!(ListFormat::DecimalCircle.marker(35), "㉟ ");
+        assert_eq!(ListFormat::DecimalCircle.marker(36), "㊱ ");
+        assert_eq!(ListFormat::DecimalCircle.marker(50), "㊿ ");
+        assert_eq!(ListFormat::DecimalCircle.marker(51), "51. ");
+        // 字母序号 a–z 之后是 aa、ab
+        assert_eq!(ListFormat::LowerAlpha.marker(1), "a. ");
+        assert_eq!(ListFormat::LowerAlpha.marker(26), "z. ");
+        assert_eq!(ListFormat::LowerAlpha.marker(27), "aa. ");
+        assert_eq!(ListFormat::LowerAlpha.marker(28), "ab. ");
+        assert_eq!(ListFormat::LowerAlpha.marker(53), "ba. ");
+        // 罗马数字
+        assert_eq!(ListFormat::LowerRoman.marker(4), "iv. ");
+        assert_eq!(ListFormat::LowerRoman.marker(9), "ix. ");
+        assert_eq!(ListFormat::LowerRoman.marker(14), "xiv. ");
+        assert_eq!(ListFormat::LowerRoman.marker(40), "xl. ");
+        assert_eq!(ListFormat::LowerRoman.marker(90), "xc. ");
+        assert_eq!(ListFormat::LowerRoman.marker(400), "cd. ");
+        assert_eq!(ListFormat::LowerRoman.marker(3999), "mmmcmxcix. ");
+        assert_eq!(ListFormat::LowerRoman.marker(4000), "4000. ");
+        // 中文数字：自带顿号，后面不再补空格；「一十」只读「十」
+        assert_eq!(ListFormat::Cjk.marker(1), "一、");
+        assert_eq!(ListFormat::Cjk.marker(10), "十、");
+        assert_eq!(ListFormat::Cjk.marker(11), "十一、");
+        assert_eq!(ListFormat::Cjk.marker(20), "二十、");
+        assert_eq!(ListFormat::Cjk.marker(101), "一百零一、");
+        assert_eq!(ListFormat::Cjk.marker(110), "一百一十、");
+        assert_eq!(ListFormat::Cjk.marker(1001), "一千零一、");
+        assert_eq!(ListFormat::Cjk.marker(1010), "一千零一十、");
+        assert_eq!(ListFormat::Cjk.marker(9999), "九千九百九十九、");
+        assert_eq!(ListFormat::Cjk.marker(10000), "10000、");
+    }
+
+    #[test]
     fn element_roundtrips_through_json() {
         let connector = Element::Connector(ConnectorElement {
             base: ElementBase::new(10.0, 20.0, 30.0, 40.0),
@@ -567,5 +878,21 @@ mod tests {
         assert!(json.contains(r#""kind":"ratio""#), "{json}");
         let back: Element = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, connector);
+    }
+
+    #[test]
+    fn text_style_with_strike_and_list_format_roundtrips_through_json() {
+        // 文档整份以 JSON 落库：新字段原样写出去，再原样读回来
+        let style = TextStyle {
+            strike: true,
+            list: ListStyle::Decimal,
+            list_format: Some(ListFormat::LowerRoman),
+            ..TextStyle::default()
+        };
+        let json = serde_json::to_string(&style).expect("serialize");
+        assert!(json.contains(r#""strike":true"#), "{json}");
+        assert!(json.contains(r#""list_format":"lower_roman""#), "{json}");
+        let back: TextStyle = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, style);
     }
 }
