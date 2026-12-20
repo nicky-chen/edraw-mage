@@ -17,6 +17,7 @@ import type { SlideshowRemoveRequest } from "@/lib/types/bindings/SlideshowRemov
 import type { SlideshowSaveRequest } from "@/lib/types/bindings/SlideshowSaveRequest";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
+import type { TableInsertRequest } from "@/lib/types/bindings/TableInsertRequest";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import type { DocCloseResult } from "@/lib/types/bindings/DocCloseResult";
@@ -55,6 +56,7 @@ import {
   slideshowSave,
   stencilImport,
   symbolCatalog,
+  tableInsert,
   themeCatalog,
   undoScene,
   undoToScene,
@@ -246,6 +248,12 @@ export function useEditorSession() {
   const insertTextBox = useCallback(
     (x: number, y: number, width: number, height: number, zoom: number) =>
       apply(() => insertText({ x, y, width, height, zoom })),
+    [apply],
+  );
+  /** 插入表格：落点、尺寸与主题由调用方（编辑器）算好，这里只补上缩放并发命令。 */
+  const insertTable = useCallback(
+    (req: Omit<TableInsertRequest, "zoom">, zoom: number) =>
+      apply(() => tableInsert({ ...req, zoom })),
     [apply],
   );
   const insertConnector = useCallback(
@@ -542,6 +550,7 @@ export function useEditorSession() {
     setTextStyle,
     commitText,
     insertTextBox,
+    insertTable,
     insertConnector,
     quickAdd,
     glueOf,

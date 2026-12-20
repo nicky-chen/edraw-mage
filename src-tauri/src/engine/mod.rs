@@ -30,6 +30,7 @@ pub mod ops;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod ports;
 pub mod protection;
+pub mod qrcode;
 pub mod render;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod routing;
@@ -38,6 +39,7 @@ pub mod slideshow;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod snap;
 pub mod stencil;
+pub mod table;
 pub mod templates;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod text;

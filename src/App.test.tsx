@@ -319,6 +319,13 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
         .mockRejectedValue(new Error("这条用例没有配置图片资源替身")),
       pickImageFile: vi.fn(() => Promise.resolve(null)),
       imageReadFile: vi.fn(() => Promise.reject(new Error("浏览器里读不了本地文件"))),
+      // 二维码：打开「插入二维码」对话框并输入内容后才会调到
+      qrcodeEncode: vi.fn(() =>
+        Promise.resolve({
+          size: 21,
+          modules: Array.from({ length: 21 * 21 }, (_, index) => index % 2 === 0),
+        }),
+      ),
       // 图层：打开图层浮窗并点了里面的控件才会调到
       layerAdd: vi.fn(scene),
       layerRemove: vi.fn(scene),
@@ -334,6 +341,7 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       // Mermaid 绘图：解析与插入（各自的用例在自己的 beforeEach 里配替身）
       mermaidParse: vi.fn(),
       mermaidInsert: vi.fn(),
+      tableInsert: vi.fn(scene),
       // 图案 / 纹理的样式目录：十六种样式各给一个占位单元（图案八种、纹理八种）
       fillTileCatalog: vi.fn(() =>
         Promise.resolve([
@@ -9104,5 +9112,68 @@ describe("Mermaid绘图", () => {
       expect(mocks.mermaidParse).toHaveBeenCalledWith({ code: "flowchart LR\n  X --> Y\n" }),
     );
     expect(mocks.mermaidInsert).not.toHaveBeenCalled();
+  });
+});
+
+// ---- 插入表格 ----
+
+describe("插入表格", () => {
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+  });
+
+  /** 新建文档并切到「插入」选项卡（画布量不出尺寸，落点按页面中心算）。 */
+  async function openInsertTab() {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("tab", { name: "插入" }));
+  }
+
+  it("网格点选：按每列 90pt、每行 36pt 放到页面中心，带上当前主题", async () => {
+    await openInsertTab();
+    fireEvent.click(screen.getByRole("button", { name: "表格" }));
+    const menu = await screen.findByRole("menu", { name: "表格" });
+    fireEvent.click(within(menu).getByRole("button", { name: "3 × 2" }));
+    expect(mocks.tableInsert).toHaveBeenLastCalledWith({
+      rows: 3,
+      cols: 2,
+      header: false,
+      // 842 × 595 的页面中心：421 - 180/2、297.5 - 108/2（取整）
+      x: 331,
+      y: 244,
+      width: 180,
+      height: 108,
+      theme: "default",
+      zoom: 1,
+    });
+  });
+
+  it("对话框：勾表头后按填入的行列数插入", async () => {
+    await openInsertTab();
+    fireEvent.click(screen.getByRole("button", { name: "表格" }));
+    const menu = await screen.findByRole("menu", { name: "表格" });
+    fireEvent.click(within(menu).getByRole("button", { name: "插入表格选项…" }));
+    const dialog = await screen.findByRole("dialog", { name: "插入表格" });
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: "行数" }), {
+      target: { value: "2" },
+    });
+    fireEvent.change(within(dialog).getByRole("spinbutton", { name: "列数" }), {
+      target: { value: "4" },
+    });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "包含表头行" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "插入" }));
+    expect(mocks.tableInsert).toHaveBeenLastCalledWith({
+      rows: 2,
+      cols: 4,
+      header: true,
+      x: 241,
+      y: 262,
+      width: 360,
+      height: 72,
+      theme: "default",
+      zoom: 1,
+    });
   });
 });

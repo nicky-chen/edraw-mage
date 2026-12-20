@@ -99,6 +99,8 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::fill_tiles::fill_tile_catalog,
         commands::mermaid::mermaid_parse,
         commands::mermaid::mermaid_insert,
+        commands::table::table_insert,
+        commands::qrcode::qrcode_encode,
     ])
 }
 
@@ -564,6 +566,16 @@ mod tests {
             (
                 "mermaid_insert",
                 json!({ "req": { "code": "flowchart LR\n  A[请求] --> B[应答]\n", "at": null, "zoom": 1.0 } }),
+            ),
+            // 表格：在当前页铺一张 2×2、带表头行的表（6 个单元格同一组、一步撤销）
+            (
+                "table_insert",
+                json!({ "req": { "rows": 2, "cols": 2, "header": true, "x": 20.0, "y": 20.0, "width": 180.0, "height": 72.0, "zoom": 1.0 } }),
+            ),
+            // 二维码：只算矩阵、不动文档；空文本会报 invalid_input，这条用正常内容
+            (
+                "qrcode_encode",
+                json!({ "req": { "text": "https://example.com/" } }),
             ),
         ];
         // 第一份文档（「桌面文档」）与多文档那一步新建的第二份，`doc_open` / `doc_close` 要按 id 点名

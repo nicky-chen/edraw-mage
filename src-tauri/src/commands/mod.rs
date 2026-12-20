@@ -11,10 +11,12 @@ pub mod image;
 pub mod layers;
 pub mod mermaid;
 pub mod ports;
+pub mod qrcode;
 pub mod settings;
 pub mod slideshow;
 pub mod style;
 pub mod symbols;
+pub mod table;
 pub mod templates;
 pub mod text_find;
 pub mod theme;
@@ -120,6 +122,8 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "fill_tile_catalog",
     "mermaid_parse",
     "mermaid_insert",
+    "table_insert",
+    "qrcode_encode",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。

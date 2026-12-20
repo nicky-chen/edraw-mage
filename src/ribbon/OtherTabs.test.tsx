@@ -81,9 +81,9 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 14、设计 4、视图 0、符号 16、高级 6", () => {
+  it("禁用项的数量：插入 12、设计 4、视图 0、符号 16、高级 6", () => {
     const expected: Record<string, number> = {
-      insert: 14,
+      insert: 12,
       design: 4,
       view: 0,
       symbols: 16,
@@ -150,9 +150,9 @@ describe("插入选项卡", () => {
     expect(actions.insertSymbol).toHaveBeenCalledWith("container");
   });
 
-  it("表格、模板禁用且没有假箭头；插图里图表、时间线、地图禁用（Mermaid绘图与图片可用）", () => {
+  it("模板禁用且没有假箭头；插图里图表、时间线、地图禁用（表格、Mermaid绘图与图片可用）", () => {
     renderTab("insert");
-    for (const name of ["表格", "模板", "图表", "时间线", "地图"]) {
+    for (const name of ["模板", "图表", "时间线", "地图"]) {
       const button = screen.getByRole("button", { name });
       expect(button, name).toBeDisabled();
       expect(button, name).not.toHaveAttribute("aria-haspopup");
@@ -181,6 +181,16 @@ describe("插入选项卡", () => {
     expect(actions.insertImage).toHaveBeenCalledWith();
   });
 
+  it("「二维码」是能点的大按钮（不带下拉箭头）：点一下打开插入二维码对话框", () => {
+    const { actions } = renderTab("insert");
+    const button = screen.getByRole("button", { name: "二维码" });
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute("aria-haspopup");
+    fireEvent.click(button);
+    // 落点、尺寸与编码都在对话框里定：功能区只负责打开它
+    expect(actions.openQrCode).toHaveBeenCalledTimes(1);
+  });
+
   it("「字体符号」是特殊字符网格：对勾、箭头、数学、希腊字母都有，点一下插入", async () => {
     const { actions } = renderTab("insert");
     fireEvent.click(screen.getByRole("button", { name: "字体符号" }));
@@ -193,7 +203,7 @@ describe("插入选项卡", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
-  it("竖排文本 / 公式 / 页码 / 日期与「其他」五项禁用", () => {
+  it("竖排文本 / 公式 / 页码 / 日期与「其他」四项禁用（二维码已接线）", () => {
     renderTab("insert");
     for (const name of [
       "竖排文本",
@@ -204,7 +214,6 @@ describe("插入选项卡", () => {
       "附件",
       "注释",
       "评论",
-      "二维码",
     ]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
     }

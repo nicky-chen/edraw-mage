@@ -285,6 +285,14 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 commands::templates::handle_doc_new_from_template,
             )
         }),
+        ("table_insert", |state, body| {
+            bridge(state, body, "req", commands::table::handle_table_insert)
+        }),
+        ("qrcode_encode", |state, body| {
+            bridge(state, body, "req", |_state, req| {
+                commands::qrcode::handle_qrcode_encode(req)
+            })
+        }),
         ("mermaid_parse", |state, body| {
             // 只读命令：处理函数拿不可变引用，这里把锁里的可变引用重借给它
             bridge(state, body, "req", |state, req| {

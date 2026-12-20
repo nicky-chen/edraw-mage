@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -36,6 +36,7 @@ import {
 import { ShapeStatsMenu } from "./ShapeStatsMenu";
 import { ArrangeGroup } from "./arrangeGroup";
 import { BorderTitleButton, GridBackgroundButton, WatermarkButton } from "./designGroup";
+import { TableInsertDialog, TablePicker } from "./TablePicker";
 import { ClipboardGroup, ToolsGroup } from "./homeTools";
 import { SymbolPicker } from "./SymbolPicker";
 import { StyleGroup } from "./styleGroup";
@@ -255,23 +256,30 @@ function HomeTab() {
   );
 }
 
-/** 插入选项卡。引擎只有形状 / 文本 / 连接线 / 图片四种元素：表格、模板、图表这一类没有对应元素的
- *  一律禁用并带提示。 */
+/** 插入选项卡。模板、图表这一类没有对应元素的按钮禁用并带提示；表格由一组矩形单元格组成，
+ *  入口是网格选择器 + 完整对话框。 */
 function InsertTab() {
   const { t } = useTranslation();
   const actions = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
+  /** 表格对话框开着没有：状态放在选项卡上，下拉浮层收起后对话框还在。 */
+  const [tableDialog, setTableDialog] = useState(false);
+  const insertTable = (rows: number, cols: number, header: boolean) =>
+    actions.insertTable(rows, cols, header);
   return (
     <>
       <RibbonGroup label={g("page")}>
         <BigButton icon="page" label={b("blankPage")} onClick={actions.addPage} />
       </RibbonGroup>
-      {/* 表格、模板：没有表格元素，也没有可跳转的模板库——禁用，也不带下拉箭头 */}
       <RibbonGroup label={g("table")}>
-        <PlannedButton icon="table" label={b("table")} />
+        {/* 表格：下拉是 8×8 网格选择器，底部「插入表格选项…」打完整对话框 */}
+        <RibbonMenu icon="table" label={b("table")} trigger={BigButtonTrigger}>
+          <TablePicker onInsert={insertTable} onOpenOptions={() => setTableDialog(true)} />
+        </RibbonMenu>
       </RibbonGroup>
       <RibbonGroup label={g("illustration")}>
+        {/* 模板：没有可跳转的模板库——禁用，也不带下拉箭头 */}
         <PlannedButton icon="template" label={b("template")} />
         {/* 图片：选一个本地文件（PNG / JPG / GIF / WebP / SVG）插到可视区正中 */}
         <BigButton icon="image" label={b("image")} onClick={() => actions.insertImage()} />
@@ -309,8 +317,18 @@ function InsertTab() {
         <PlannedButton icon="attachment" label={b("attachment")} />
         <PlannedButton icon="comment" label={b("annotation")} />
         <PlannedButton icon="comment" label={b("comment")} />
-        <PlannedButton icon="qr" label={b("qr")} />
+        {/* 二维码：对话框里输入文字、本地画 SVG，再按图片插入 */}
+        <BigButton icon="qr" label={b("qr")} onClick={() => actions.openQrCode()} />
       </RibbonGroup>
+      {/* 表格对话框：行列数 1–20、表头开关；从网格选择器底部的「插入表格选项…」打开 */}
+      <TableInsertDialog
+        open={tableDialog}
+        onClose={() => setTableDialog(false)}
+        onInsert={(rows, cols, header) => {
+          setTableDialog(false);
+          insertTable(rows, cols, header);
+        }}
+      />
     </>
   );
 }

@@ -1,0 +1,281 @@
+//! 表格命令：`table_insert` 把 `rows × cols` 个内置矩形铺成一张表。
+//!
+//! 表格没有单独的元素类型：每个单元格是一个「矩形」符号，相邻格边界重合（共享边框看上去
+//! 是一条线），全部打同一个组标识，插入后整组选中，整张表是一步撤销。表头行（第 0 行）
+//! 用主题派生的浅底、文字加粗。
+
+use serde::Deserialize;
+use tauri::State;
+use ts_rs::TS;
+
+use crate::commands::{active_page, commit_autosave, commit_change, editor_of_mut, scene_snapshot};
+use crate::engine::dto::SceneDto;
+use crate::engine::layers;
+use crate::engine::model::{new_id, Element, Fill, ShapeElement, ShapeKind, TextAlign, TextProps};
+use crate::engine::ops;
+use crate::engine::table::{self, TableSpec};
+use crate::engine::theme;
+use crate::error::{AppError, AppResult};
+use crate::store::{EngineState, SharedState};
+
+/// 单元格边框的线宽（pt）。
+const TABLE_STROKE_WIDTH: f64 = 1.0;
+
+/// `table_insert` 入参：在给定矩形里铺一张表。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/TableInsertRequest.ts"
+)]
+pub struct TableInsertRequest {
+    /// 行数（1–20）。
+    pub rows: u32,
+    /// 列数（1–20）。
+    pub cols: u32,
+    /// 有没有表头行：第 0 行填主题浅底、文字加粗。
+    pub header: bool,
+    /// 表格左上角（页面坐标）。
+    pub x: f64,
+    pub y: f64,
+    /// 表格外框尺寸（pt）。
+    pub width: f64,
+    pub height: f64,
+    pub zoom: f64,
+    /// 当前页最近套用的主题标识：表头底色 / 字色从它取；不给按默认主题。
+    #[serde(default)]
+    #[ts(optional)]
+    pub theme: Option<String>,
+}
+
+/// 插入表格：单元格的风格取应用设置的默认形状 / 默认文字，表头的底色取主题。
+pub fn handle_table_insert(
+    state: &mut EngineState,
+    req: TableInsertRequest,
+) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    let spec = TableSpec::new(req.rows, req.cols, req.header)?;
+    let cells = table::layout(&spec, req.x, req.y, req.width, req.height, None)?;
+    let theme = req
+        .theme
+        .as_deref()
+        .and_then(theme::find)
+        .or_else(|| theme::find("default"))
+        .expect("内置主题表里一定有默认主题");
+    let shape_defaults = state.settings.shape.clone();
+    let text_defaults = state.settings.text.text_style();
+    let (header_fill, header_ink) = table::header_colors(theme, &text_defaults.color);
+    // 整张表共用一个组标识：点选任意一格就是选中整张表
+    let group = new_id();
+
+    let editor = editor_of_mut(state)?;
+    let page = active_page(editor)?;
+    let mut elements = Vec::with_capacity(cells.len());
+    for cell in cells {
+        let mut shape = ShapeElement::new(
+            cell.bounds.min_x,
+            cell.bounds.min_y,
+            cell.bounds.width(),
+            cell.bounds.height(),
+            ShapeKind::Rectangle,
+        );
+        let header_cell = spec.header && cell.row == 0;
+        // 正文格无填充、表头格浅底；相邻格共用边界，描边重合就是一条线
+        shape.style.fill = if header_cell {
+            Fill::solid(header_fill.clone())
+        } else {
+            Fill::none()
+        };
+        shape.style.stroke.color = shape_defaults.stroke_color.clone();
+        shape.style.stroke.width = TABLE_STROKE_WIDTH;
+        let mut style = text_defaults.clone();
+        // 单元格的文字靠左（表头、正文一样），表头加粗
+        style.align = TextAlign::Left;
+        if header_cell {
+            style.bold = true;
+            style.color = header_ink.clone();
+        }
+        shape.text = Some(TextProps::new("", style));
+        shape.base.group_id = Some(group.clone());
+        let mut element = Element::Shape(shape);
+        // 新表格进当前层
+        layers::assign_target(page, &mut element);
+        elements.push(element);
+    }
+    let ids: Vec<String> = elements
+        .iter()
+        .map(|element| element.base().id.clone())
+        .collect();
+    let change = ops::insert_elements(page, &elements);
+    commit_change(editor, change, None)?;
+    editor.selection = ids;
+    commit_autosave(state)?;
+    scene_snapshot(state, zoom)
+}
+
+#[tauri::command]
+pub fn table_insert(state: State<'_, SharedState>, req: TableInsertRequest) -> AppResult<SceneDto> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_table_insert(&mut guard, req)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::doc::handle_doc_new;
+    use crate::commands::edit::{handle_redo, handle_undo};
+    use crate::engine::dto::{NewDocRequest, SceneRequest};
+    use crate::engine::model::{Element, FillKind};
+
+    fn state() -> EngineState {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建文档");
+        state
+    }
+
+    fn request(rows: u32, cols: u32, header: bool) -> TableInsertRequest {
+        TableInsertRequest {
+            rows,
+            cols,
+            header,
+            x: 20.0,
+            y: 30.0,
+            width: f64::from(cols) * 90.0,
+            height: f64::from(rows) * 36.0,
+            zoom: 1.0,
+            theme: None,
+        }
+    }
+
+    fn shapes(scene: &SceneDto) -> Vec<&crate::engine::render::RenderItem> {
+        scene
+            .items
+            .iter()
+            .filter(|item| item.kind == crate::engine::render::RenderItemKind::Shape)
+            .collect()
+    }
+
+    #[test]
+    fn inserts_a_grouped_grid_in_one_undo_step() {
+        let mut state = state();
+        let scene = handle_table_insert(&mut state, request(3, 2, false)).expect("插入表格");
+        let cells = shapes(&scene);
+        assert_eq!(cells.len(), 6, "3×2 应有 6 个单元格");
+        // 全部打同一个组标识，插入后整组选中
+        let group = cells[0].group_id.clone().expect("单元格应成组");
+        assert!(cells
+            .iter()
+            .all(|cell| cell.group_id.as_deref() == Some(&group)));
+        let selected = &scene.selection.as_ref().expect("插入后选中整组").ids;
+        assert_eq!(selected.len(), 6);
+        // 外框就是请求的矩形（180 × 108）
+        let outer = cells
+            .iter()
+            .map(|cell| {
+                crate::engine::geom::Bounds::from_rect(cell.x, cell.y, cell.width, cell.height)
+            })
+            .reduce(|a, b| a.union(b))
+            .expect("有单元格");
+        assert_eq!(
+            outer,
+            crate::engine::geom::Bounds::from_rect(20.0, 30.0, 180.0, 108.0)
+        );
+        // 正文格无填充
+        assert!(cells.iter().all(|cell| cell.fill.is_none()));
+        // 一步撤销撤掉整张表，重做原样回来
+        let after_undo = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert!(after_undo.items.is_empty(), "一步撤销就撤掉整张表");
+        let after_redo = handle_redo(&mut state, SceneRequest { zoom: 1.0 }).expect("重做");
+        assert_eq!(shapes(&after_redo).len(), 6);
+    }
+
+    #[test]
+    fn the_header_row_is_tinted_and_bold() {
+        let mut state = state();
+        let scene = handle_table_insert(&mut state, request(2, 2, true)).expect("插入表格");
+        let cells = shapes(&scene);
+        // 渲染项按插入顺序：前两格是表头行
+        let header: Vec<_> = cells.iter().filter(|cell| cell.y == 30.0).collect();
+        let body: Vec<_> = cells.iter().filter(|cell| cell.y == 66.0).collect();
+        assert_eq!(header.len(), 2);
+        assert_eq!(body.len(), 2);
+        for cell in &header {
+            assert!(cell.fill.is_some(), "表头格应有浅色底");
+            assert!(
+                cell.text_style.as_ref().is_some_and(|style| style.bold),
+                "表头文字应加粗"
+            );
+        }
+        for cell in &body {
+            assert!(cell.fill.is_none(), "正文格无填充");
+            assert!(
+                !cell.text_style.as_ref().is_some_and(|style| style.bold),
+                "正文文字不加粗"
+            );
+        }
+    }
+
+    #[test]
+    fn follows_the_requested_theme_for_the_header() {
+        let mut state = state();
+        let mut req = request(1, 2, true);
+        req.theme = Some("business".to_string());
+        let scene = handle_table_insert(&mut state, req).expect("插入表格");
+        // 商务主题的填充第一档是浅蓝
+        assert!(shapes(&scene)
+            .iter()
+            .all(|cell| cell.fill.as_deref() == Some("#e8f1fd")));
+        // 未知主题退回默认主题，不报错
+        let mut fresh = EngineState::in_memory();
+        handle_doc_new(&mut fresh, NewDocRequest::default()).expect("新建文档");
+        let mut req = request(1, 1, true);
+        req.theme = Some("nope".to_string());
+        let scene = handle_table_insert(&mut fresh, req).expect("未知主题按默认");
+        assert_eq!(shapes(&scene)[0].fill.as_deref(), Some("#d1e8ff"));
+    }
+
+    #[test]
+    fn keeps_the_model_fill_none_for_body_cells() {
+        let mut state = state();
+        handle_table_insert(&mut state, request(2, 2, false)).expect("插入表格");
+        let page = active_page(state.editor.as_ref().expect("有编辑器")).expect("有页面");
+        for element in &page.elements {
+            let Element::Shape(shape) = element else {
+                panic!("表格由图形组成");
+            };
+            assert_eq!(shape.style.fill.kind, FillKind::None);
+            assert_eq!(shape.base.width, 90.0);
+            assert_eq!(shape.base.height, 36.0);
+            assert_eq!(
+                shape.base.group_id.as_deref(),
+                page.elements[0].base().group_id.as_deref()
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_out_of_range_sizes_without_touching_the_document() {
+        let mut state = state();
+        for (rows, cols) in [(0, 1), (1, 0), (21, 1), (1, 21)] {
+            let err = handle_table_insert(&mut state, request(rows, cols, false))
+                .expect_err("越界应当拒绝");
+            assert_eq!(err.code(), "invalid_input", "{rows}×{cols}");
+        }
+        let page = active_page(state.editor.as_ref().expect("有编辑器")).expect("有页面");
+        assert!(page.elements.is_empty(), "失败的插入不改文档");
+        let editor = state.editor.as_ref().expect("有编辑器");
+        assert!(!editor.history.can_undo(), "失败的插入不入撤销栈");
+    }
+
+    #[test]
+    fn rejects_a_broken_rectangle() {
+        let mut state = state();
+        let mut req = request(1, 1, false);
+        req.width = 0.0;
+        assert_eq!(
+            handle_table_insert(&mut state, req)
+                .expect_err("零宽应当拒绝")
+                .code(),
+            "invalid_input"
+        );
+    }
+}

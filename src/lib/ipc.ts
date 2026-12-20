@@ -51,6 +51,8 @@ import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { PageRequest } from "@/lib/types/bindings/PageRequest";
 import type { PickRequest } from "@/lib/types/bindings/PickRequest";
 import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
+import type { QrCodeDto } from "@/lib/types/bindings/QrCodeDto";
+import type { QrCodeRequest } from "@/lib/types/bindings/QrCodeRequest";
 import type { QuickStyleRequest } from "@/lib/types/bindings/QuickStyleRequest";
 import type { PickedImage } from "@/lib/types/bindings/PickedImage";
 import type { Point } from "@/lib/types/bindings/Point";
@@ -72,6 +74,7 @@ import type { SymbolRemoveRequest } from "@/lib/types/bindings/SymbolRemoveReque
 import type { SymbolSaveReport } from "@/lib/types/bindings/SymbolSaveReport";
 import type { SymbolSaveRequest } from "@/lib/types/bindings/SymbolSaveRequest";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
+import type { TableInsertRequest } from "@/lib/types/bindings/TableInsertRequest";
 import type { TemplateCatalog } from "@/lib/types/bindings/TemplateCatalog";
 import type { TemplateCatalogRequest } from "@/lib/types/bindings/TemplateCatalogRequest";
 import type { ThemeRequest } from "@/lib/types/bindings/ThemeRequest";
@@ -156,6 +159,14 @@ export function getScene(zoom: number): Promise<SceneDto> {
 /** 在页面坐标插入一个基础图形（插入后自动选中）。 */
 export function insertShape(req: InsertShapeRequest): Promise<SceneDto> {
   return call<SceneDto>("element_insert", { req });
+}
+
+/**
+ * 插入一张表：在给定矩形里铺 `rows × cols` 个矩形单元格，全部同一个组、插入后整组选中，
+ * 整张表是一步撤销。
+ */
+export function tableInsert(req: TableInsertRequest): Promise<SceneDto> {
+  return call<SceneDto>("table_insert", { req });
 }
 
 /** 直接设置选择集（ids 必须都存在）。 */
@@ -577,4 +588,9 @@ export function mermaidParse(req: MermaidParseRequest): Promise<MermaidParseResu
 /** 插入 Mermaid 绘图：一步撤销放进当前页，新元素处于选中态。代码有问题时抛出（消息可直接展示）。 */
 export function mermaidInsert(req: MermaidInsertRequest): Promise<SceneDto> {
   return call<SceneDto>("mermaid_insert", { req });
+}
+
+/** 二维码：把一段文字编成模块矩阵（行优先、`true` 是深色）。不动文档；空文本 / 超长报 invalid_input。 */
+export function qrcodeEncode(req: QrCodeRequest): Promise<QrCodeDto> {
+  return call<QrCodeDto>("qrcode_encode", { req });
 }

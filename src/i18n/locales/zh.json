@@ -1266,5 +1266,25 @@
     "empty": "在左边写 Mermaid 代码，右边会显示预览",
     "issue": "第 {{line}} 行：{{message}}",
     "sample": "flowchart TD\n  start([开始]) --> input[输入订单]\n  input --> check{库存充足?}\n  check -->|是| pay[扣款]\n  check -->|否| notify(发送缺货通知)\n  pay --> ship[发货]\n  notify --> done([结束])\n  ship --> done"
+  },
+  "table": {
+    "title": "插入表格",
+    "rows": "行数",
+    "cols": "列数",
+    "header": "包含表头行",
+    "insert": "插入",
+    "options": "插入表格选项…",
+    "grid": "表格尺寸"
+  },
+  "qrcode": {
+    "title": "插入二维码",
+    "text": "内容",
+    "placeholder": "输入要编进二维码的文字或网址",
+    "size": "显示尺寸",
+    "preview": "二维码预览",
+    "empty": "输入内容后这里显示二维码",
+    "tooLong": "内容太长：最多 {{max}} 字节（UTF-8）",
+    "stats": "{{modules}} × {{modules}} 模块 · 第 {{version}} 版 · 每模块 {{moduleSize}} pt",
+    "insert": "插入"
   }
 }

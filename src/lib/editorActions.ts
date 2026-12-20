@@ -363,6 +363,13 @@ export interface EditorActions {
   openWatermark: () => void;
   /** 打开「Mermaid绘图」对话框（插入 → 插图 → Mermaid绘图）：左边写代码、右边预览，插入后是可编辑的原生图形。 */
   openMermaid: () => void;
+  /**
+   * 插入表格：`rows × cols` 个矩形单元格（同一组），放到可视区正中，默认每列 90pt、每行 36pt。
+   * 插入后整组选中，整张表是一步撤销；`header` 为真时第 0 行加粗、填主题浅底。
+   */
+  insertTable: (rows: number, cols: number, header: boolean) => void;
+  /** 打开「插入二维码」对话框（插入 → 插图 → 二维码）。 */
+  openQrCode: () => void;
 }
 
 const noop = () => undefined;
@@ -474,6 +481,8 @@ const EMPTY_ACTIONS: EditorActions = {
   openFrameTitle: noop,
   openWatermark: noop,
   openMermaid: noop,
+  insertTable: noop,
+  openQrCode: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

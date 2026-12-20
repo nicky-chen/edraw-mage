@@ -43,6 +43,7 @@ import {
   type ViewSettings,
 } from "@/lib/editorActions";
 import { selectionCaps } from "@/lib/selectionCaps";
+import { tableSize } from "@/lib/tableSizes";
 import { matchesShortcut, parseLastUsedStyle, type ShortcutId } from "@/lib/styleOptions";
 import { activeScheme } from "@/lib/themeScheme";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
@@ -73,6 +74,8 @@ import type { TextHit } from "@/lib/types/bindings/TextHit";
 import { CanvasStage } from "./CanvasStage";
 import { useImageActions } from "./imageActions";
 import { CustomSlideshow } from "./CustomSlideshow";
+import { QrCodeDialog } from "./QrCodeDialog";
+import { useQrCodeInsert } from "./qrCodeActions";
 import { ErrorBanner } from "./ErrorBanner";
 import { FrameTitleDialog } from "./FrameTitleDialog";
 import { WatermarkDialog } from "./WatermarkDialog";
@@ -99,7 +102,7 @@ import { PrintSheet } from "./PrintSheet";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
 import { isMacPlatform, matchesShortcut as matchesEditorShortcut } from "./shortcuts";
-import { clipboardAction as clipboardRequest } from "@/lib/ipc";
+import { clipboardAction as clipboardRequest, qrcodeEncode } from "@/lib/ipc";
 
 export interface EditorViewProps {
   /** 文档会话（场景状态与全部编辑命令）。 */
@@ -420,6 +423,8 @@ export function EditorView({
   const [decorationDialog, setDecorationDialog] = useState<"frame" | "watermark" | null>(null);
   /** 「Mermaid绘图」对话框是否打开（插入 → 插图 → Mermaid绘图）。 */
   const [mermaidOpen, setMermaidOpen] = useState(false);
+  /** 「插入二维码」对话框是否打开（插入 → 插图 → 二维码）。 */
+  const [qrOpen, setQrOpen] = useState(false);
 
   const scene = session.scene;
   /** 当前文档的 id：图层浮窗与「当前主题」都按它认文档。 */
@@ -1024,6 +1029,11 @@ export function EditorView({
       });
   };
 
+  // 二维码：前端把模块矩阵画成 SVG，再按图片插入的同一条路放进页面
+  // 编码函数的身份要稳定：对话框按它做防抖，每次渲染换一个会把计时器一直重置
+  const encodeQrCode = useCallback((text: string) => qrcodeEncode({ text }), []);
+  const insertQrCode = useQrCodeInsert({ session, zoom, placeAtVisibleCenter });
+
   // 图片：插入（功能区「图片」、拖文件进画布）与替换（双击图片、样式面板）
   const { insertImage, replaceImage } = useImageActions({
     session,
@@ -1243,6 +1253,25 @@ export function EditorView({
     openFrameTitle: () => setDecorationDialog("frame"),
     openWatermark: () => setDecorationDialog("watermark"),
     openMermaid: () => setMermaidOpen(true),
+    // 插入表格：默认每列 90pt、每行 36pt，放到可视区正中；表头底色跟着当前主题
+    insertTable: (rows, cols, header) => {
+      const { width, height } = tableSize(rows, cols);
+      const spot = placeAtVisibleCenter(width, height);
+      void session.insertTable(
+        {
+          rows,
+          cols,
+          header,
+          x: spot.x,
+          y: spot.y,
+          width,
+          height,
+          theme: themeId,
+        },
+        zoom,
+      );
+    },
+    openQrCode: () => setQrOpen(true),
   };
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
@@ -1416,6 +1445,13 @@ export function EditorView({
             state={pasteSpecial}
             onConfirm={actions.pasteSpecial}
             onClose={() => setPasteSpecial(null)}
+          />
+        )}
+        {qrOpen && (
+          <QrCodeDialog
+            encode={encodeQrCode}
+            insert={insertQrCode}
+            onClose={() => setQrOpen(false)}
           />
         )}
         {customSlideshow && (

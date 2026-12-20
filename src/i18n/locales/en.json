@@ -1266,5 +1266,25 @@
     "empty": "Write Mermaid code on the left; the preview appears here",
     "issue": "Line {{line}}: {{message}}",
     "sample": "flowchart TD\n  start([Start]) --> input[Enter order]\n  input --> check{In stock?}\n  check -->|yes| pay[Charge]\n  check -->|no| notify(Notify backorder)\n  pay --> ship[Ship]\n  notify --> done([End])\n  ship --> done"
+  },
+  "table": {
+    "title": "Insert Table",
+    "rows": "Rows",
+    "cols": "Columns",
+    "header": "Include header row",
+    "insert": "Insert",
+    "options": "Insert table options…",
+    "grid": "Table size"
+  },
+  "qrcode": {
+    "title": "Insert QR Code",
+    "text": "Content",
+    "placeholder": "Enter the text or URL to encode",
+    "size": "Display size",
+    "preview": "QR code preview",
+    "empty": "The QR code appears here once you enter some content",
+    "tooLong": "Content is too long: at most {{max}} bytes (UTF-8)",
+    "stats": "{{modules}} × {{modules}} modules · version {{version}} · {{moduleSize}} pt per module",
+    "insert": "Insert"
   }
 }

@@ -38,6 +38,7 @@ import {
   newDocFromTemplate,
   pageAction,
   pagesRender,
+  qrcodeEncode,
   quickStyleCatalog,
   redoToScene,
   pickImageFile,
@@ -688,5 +689,21 @@ describe("ipc · Mermaid 绘图", () => {
     expect(sentBody(insertFetch)).toEqual({
       req: { code: "flowchart TD", at: { x: 10, y: 20 }, zoom: 1.5 },
     });
+  });
+});
+
+// ---- 二维码 ----
+describe("ipc · 二维码", () => {
+  beforeEach(() => {
+    isTauriMock.mockReturnValue(true);
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue(null);
+  });
+
+  it("编码：命令名 qrcode_encode、入参放在 req 里（与 Rust 侧一一对应）", async () => {
+    invokeMock.mockResolvedValue({ size: 21, modules: [true, false] });
+    const code = await qrcodeEncode({ text: "HELLO WORLD" });
+    expect(code).toEqual({ size: 21, modules: [true, false] });
+    expect(invokeMock.mock.calls).toEqual([["qrcode_encode", { req: { text: "HELLO WORLD" } }]]);
   });
 });

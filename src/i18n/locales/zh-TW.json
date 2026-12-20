@@ -1266,5 +1266,25 @@
     "empty": "在左邊寫 Mermaid 程式碼，右邊會顯示預覽",
     "issue": "第 {{line}} 行：{{message}}",
     "sample": "flowchart TD\n  start([開始]) --> input[輸入訂單]\n  input --> check{庫存充足?}\n  check -->|是| pay[扣款]\n  check -->|否| notify(發送缺貨通知)\n  pay --> ship[發貨]\n  notify --> done([結束])\n  ship --> done"
+  },
+  "table": {
+    "title": "插入表格",
+    "rows": "列數",
+    "cols": "欄數",
+    "header": "包含表頭列",
+    "insert": "插入",
+    "options": "插入表格選項…",
+    "grid": "表格大小"
+  },
+  "qrcode": {
+    "title": "插入二維碼",
+    "text": "內容",
+    "placeholder": "輸入要編進二維碼的文字或網址",
+    "size": "顯示尺寸",
+    "preview": "二維碼預覽",
+    "empty": "輸入內容後這裡會顯示二維碼",
+    "tooLong": "內容太長：最多 {{max}} 位元組（UTF-8）",
+    "stats": "{{modules}} × {{modules}} 個模組 · 第 {{version}} 版 · 每個模組 {{moduleSize}} pt",
+    "insert": "插入"
   }
 }
