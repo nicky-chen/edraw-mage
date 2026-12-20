@@ -920,11 +920,12 @@ describe("排列 · 位置 / 翻转 / 旋转 / 替换形状", () => {
     const actions = setup([shape()]);
     fireEvent.click(button("位置"));
     const entries = within(menu("位置")).getAllByRole("menuitem");
-    expect(entries.map((node) => node.textContent)).toEqual([
-      "置于顶层Ctrl+Shift+]",
-      "置于底层Ctrl+Shift+[",
-      "上移一层Ctrl+]",
-      "下移一层Ctrl+[",
+    expect(entries.map((node) => node.textContent)).toEqual(["置于顶层","置于底层","上移一层","下移一层"]);
+    expect(entries.map((node) => node.title)).toEqual([
+      "置于顶层 Ctrl+Shift+]",
+      "置于底层 Ctrl+Shift+[",
+      "上移一层 Ctrl+]",
+      "下移一层 Ctrl+[",
     ]);
     for (const entry of entries)
       expect(entry.querySelector("svg"), entry.textContent ?? "").not.toBeNull();

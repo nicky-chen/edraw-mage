@@ -119,7 +119,8 @@
   grid-template-columns: repeat(4, max-content);
 }
 @media (max-width: 1279px) {
-  .arrange-actions button > span.whitespace-nowrap {
+  .arrange-actions > div > button > span.whitespace-nowrap,
+  .arrange-actions > div > [data-split] > button > span.whitespace-nowrap {
     display: none;
   }
 }
@@ -145,6 +146,9 @@
   background-color: hsl(var(--menu-hover));
 }
 [data-split]:hover > span[aria-hidden] { background-color: hsl(var(--border)); }
+[data-ribbon-tab="home"] .style-tools [data-color-bar] { @apply h-color-indicator rounded-none; }
+[data-ribbon-tab="home"] .arrange-actions [data-split] button[aria-pressed] > svg:first-child { @apply h-5 w-5; }
+[data-ribbon-tab="home"] .arrange-actions [data-split] button[aria-haspopup] { @apply w-4; }
 [data-ribbon-tab="home"] .style-tools [data-split] { @apply h-ruler; }
 [data-ribbon-tab="home"] .style-tools [data-split] button[aria-haspopup] { @apply w-3; }
 [data-ribbon-tab="home"] .arrange-actions > div > button > svg:first-child {

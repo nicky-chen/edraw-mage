@@ -143,7 +143,8 @@ describe("功能区 · 工具分组", () => {
     const actions = mount(<ToolsGroup />, { tool: "lasso" });
     const menu = await openMenu("选择");
     expect(within(menu).getByRole("menuitem",{name:"套索选择"})).toHaveAttribute("aria-current","true");
-    fireEvent.click(within(menu).getByRole("menuitem",{name:"选择"}));
+    fireEvent.click(screen.getByRole("button",{name:"选择"}));
+    expect(menu).not.toBeInTheDocument();
     expect(actions.setTool).toHaveBeenCalledWith("select");
   });
 

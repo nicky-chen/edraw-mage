@@ -20,6 +20,25 @@ function dot(cx: number, cy: number, r: number, cls = "fill-icon-blue") {
 }
 
 export const customIcons = {
+  menuTriangle: () => <path d="M4 8h16l-8 9z" fill="currentColor" />,
+  copy: () => (
+    <>
+      {rect(3, 7, 14, 14, INK, 0.75)}
+      <path d="M7 3h14v14" className={INK} />
+    </>
+  ),
+  paste: () => (
+    <>
+      <path d="M7 5H3v16h18V5h-4" className={INK} />
+      {rect(8, 2, 8, 6, INK, 1.5)}
+    </>
+  ),
+  painter: () => (
+    <g transform="rotate(45 12 12)" className="fill-icon-ink">
+      <path d="M3 10H21V14H3Z M9.5 10V4a2.5 2.5 0 0 1 5 0v6z" />
+      <path d="M3 15.5H21V21H3z" />
+    </g>
+  ),
   railText: () => <path d="M3.5 3.5h17v17h-17zM8 9V8h8v1M12 8v8M10 16h4" stroke="currentColor" />,
   /** 空心指针，尖端与热点对齐。 */
   select: () => <path d="M3 3l18 6-8.6 3.4L9 21z" className={INK} />,
@@ -79,27 +98,41 @@ export const customIcons = {
       {rect(4, 15, 16, 5, "fill-icon-ink", 0.5)}
     </>
   ),
-  /** 组合：两个相连的方块。 */
+  /** 组合：带四角控制点的选框。 */
   group: () => (
     <>
-      {rect(3.5, 3.5, 12, 9, `fill-white ${BOX}`)}
-      {rect(8.5, 11.5, 12, 9, `fill-icon-blue-light ${BOX}`)}
+      {rect(3.5, 3.5, 17, 17, INK)}
+      {rect(7, 7, 7, 7, "fill-icon-ink", 0.5)}
+      {rect(10, 10, 7, 7, INK, 0.5)}
+      {[
+        [4, 4],
+        [4, 20],
+        [20, 4],
+        [20, 20],
+      ].map(([cx, cy]) => (
+        <circle
+          key={cx + "-" + cy}
+          cx={cx}
+          cy={cy}
+          r="2.2"
+          className="stroke-icon-ink fill-background"
+        />
+      ))}
     </>
   ),
-  /** 翻转：以虚线为轴的镜像三角。 */
+  /** 翻转：镜像文字面板的双三角。 */
   flip: () => (
     <>
-      <path d="M12 3v18" className="stroke-icon-gray" strokeDasharray="2 2" />
-      <path d="M9.5 6 4 12l5.5 6Z" className={`fill-icon-blue-light ${BOX}`} />
-      <path d="M14.5 6 20 12l-5.5 6Z" className={`fill-white ${BOX}`} />
+      <path d="M2 20 11 3v17Z" className="fill-icon-ink" />
+      <path d="M22 20 13 3v17Z" className="fill-icon-ink opacity-70" />
     </>
   ),
   /** 对齐：左对齐线 + 两段长短条。 */
   align: () => (
     <>
       <path d="M4 3.5v17" className={BOX} />
-      {rect(7, 6, 13, 4, "fill-icon-ink")}
-      {rect(7, 14, 8, 4, "fill-icon-ink")}
+      {rect(7, 6, 9, 4, "fill-icon-ink", 0.5)}
+      {rect(7, 14, 14, 4, "fill-icon-ink", 0.5)}
     </>
   ),
   /** 大小：沿上边与左边标出宽高。 */
@@ -113,6 +146,7 @@ export const customIcons = {
     <>
       {rect(5, 10.5, 14, 9.5, `fill-icon-blue-light ${BOX}`, 2)}
       <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" className={BOX} />
+      {dot(12, 15.5, 1.5, "fill-icon-ink")}
     </>
   ),
   rotate: () => (

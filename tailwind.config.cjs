@@ -1,11 +1,14 @@
 /** @type {import('tailwindcss').Config} */
 // 外壳实测尺寸（pt）。名字即区域，改值先改 DESIGN.md。
 const shellSizes = {
+  "position-popup": "132px",
+  "position-popup-h": "165px",
   "flip-popup": "196px",
   "rotate-popup": "340px",
   "align-popup": "184px",
   "size-popup": "290px",
   "property-slider": "110px",
+  "color-indicator": "3px",
   "palette-chip": "18px",
   "style-panel": "238px",
   "tool-row": "30px",

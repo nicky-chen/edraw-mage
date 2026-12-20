@@ -548,6 +548,9 @@ try {
       await undoRot;
       assert.equal((await call("scene_get", { zoom: 1 })).items[0].rotation, 0);
       const position = await arrangement("位置");
+      const orderBox = await position.boundingBox();
+      assert.deepEqual([orderBox.width,orderBox.height],[132,165]);
+      assert.deepEqual(await position.getByRole("menuitem").allTextContents(),["置于顶层","置于底层","上移一层","下移一层"]);
       assert.equal(await position.locator("button[role=menuitem]:disabled").count(), 4);
       await p.keyboard.press("Escape");
       const size = await arrangement("大小");
@@ -577,9 +580,22 @@ try {
       assert.equal(measured.history.undo.length, 2);
       await button("矩形").click();
       await figures.nth(1).waitFor();
+      await p.setViewportSize({width:1100,height:700});
       await arrangement("位置");
       assert.equal(await position.locator("button[role=menuitem]:disabled").count(), 2);
-      await p.keyboard.press("Escape");
+      for (const name of ["置于顶层","置于底层","上移一层","下移一层"]) {
+        assert(await position.getByText(name,{exact:true}).isVisible(),name);
+      }
+      const beforeOrder = (await call("scene_get",{zoom:1})).items.map(it=>it.id);
+      const sentBack = p.waitForResponse(r=>r.url().endsWith("/arrange"));
+      await position.getByText("置于底层",{exact:true}).click();
+      await sentBack;
+      assert.deepEqual((await call("scene_get",{zoom:1})).items.map(it=>it.id),[...beforeOrder].reverse());
+      const undoOrder = p.waitForResponse(r=>r.url().endsWith("/undo"));
+      await button("撤销").click();
+      await undoOrder;
+      assert.deepEqual((await call("scene_get",{zoom:1})).items.map(it=>it.id),beforeOrder);
+      await p.setViewportSize({width:1454,height:902});
       await p.keyboard.press(process.platform === "darwin" ? "Meta+a" : "Control+a");
       await p.waitForFunction(
         () => document.querySelectorAll("[data-canvas=page] g[data-element-id]").length === 2,

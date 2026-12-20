@@ -557,6 +557,7 @@ export function ArrangeGroup() {
           icon="position"
           label={b("position")}
           pinTitle={b("position")}
+          popupClassName="min-w-position-popup h-position-popup-h py-1"
           description={h("position")}
           disabled={!caps.position}
           items={[

@@ -43,7 +43,7 @@ interface RibbonMenuItem {
   /** 左侧自绘的图标（不在图标库里的），与 `icon` 二选一。 */
   iconNode?: ReactNode;
   disabled?: boolean;
-  /** 右侧的快捷键提示。 */
+  /** 鼠标悬浮时随命令名称显示的快捷键。 */
   shortcut?: string;
 }
 
@@ -469,6 +469,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
           ) : (
             <button
               key={item.label}
+              title={item.shortcut ? item.label + " " + item.shortcut : undefined}
               type="button"
               role="menuitem"
               aria-current={item.active ? "true" : undefined}
@@ -497,7 +498,6 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
                 <Icon name={item.icon} size={16} />
               ) : null}
               <span className="flex-1 whitespace-nowrap">{item.label}</span>
-              {item.shortcut && <span className="ml-4 text-tertiary">{item.shortcut}</span>}
             </button>
           ),
         )}
@@ -1074,7 +1074,7 @@ function ColorBar({ color }: { color?: string }) {
   return (
     <span
       data-color-bar
-      className="block h-0.5 w-4 rounded-sm border border-border"
+      className="block h-0.5 w-4 shrink-0 rounded-sm"
       style={{ backgroundColor: color }}
     />
   );
@@ -1167,7 +1167,7 @@ export function SplitTrigger({
         )}
       >
         <svg aria-hidden width="9" height="8" viewBox="0 0 9 8" className="fill-current">
-          <path d="M2 3h5L4.5 6z" />
+          <path d="M1.5 2.5h6l-3 3.5z" />
         </svg>
       </button>
     </span>

@@ -63,7 +63,6 @@ export type GlyphName =
   | "linkRatio";
 
 const BOX = "fill-icon-blue-light stroke-icon-blue";
-const BOX_BACK = "stroke-icon-gray";
 const AXIS = "stroke-icon-gray";
 
 /** 对齐图标：一条基准线 + 两个贴着它的方块。 */
@@ -194,42 +193,25 @@ function RotateGlyph({ clockwise }: { clockwise: boolean }) {
   );
 }
 
-/** 层级图标：两个叠着的方块，在前面的实心；上移一层 / 下移一层之间靠深浅区分。 */
+/** 端线在箭头前表示到顶 / 底，在箭头后表示移动一层。 */
 function OrderGlyph({ name }: { name: GlyphName }) {
-  const frontBlue = name !== "backward";
+  const edge = name === "toFront" || name === "toBack";
   return (
-    <svg viewBox="0 0 16 16" width={16} height={16} fill="none" aria-hidden="true">
-      <rect
-        x={2.5}
-        y={2.5}
-        width={7}
-        height={7}
-        rx={1}
-        strokeWidth={1}
-        className={
-          name === "backward"
-            ? "fill-icon-blue stroke-icon-blue"
-            : name === "toBack"
-              ? "fill-icon-blue-light stroke-icon-blue"
-              : BOX_BACK
-        }
-        strokeDasharray={name === "toFront" ? undefined : "1.5 1.25"}
-      />
-      <rect
-        x={6.5}
-        y={6.5}
-        width={7}
-        height={7}
-        rx={1}
-        strokeWidth={1}
-        className={
-          frontBlue
-            ? name === "forward"
-              ? BOX
-              : "fill-icon-blue stroke-icon-blue"
-            : "stroke-icon-gray"
-        }
-        strokeDasharray={name === "toBack" ? "1.5 1.25" : undefined}
+    <svg
+      viewBox="0 0 16 16"
+      width={16}
+      height={16}
+      fill="none"
+      aria-hidden="true"
+      className={cn("stroke-icon-ink", (name === "toBack" || name === "backward") && "rotate-180")}
+    >
+      <rect x="1" y="11" width="14" height="4" rx="0.5" strokeWidth="2" />
+      <path d={edge ? "M1 1h14" : "M1 8h4m6 0h4"} strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d={edge ? "M8 10V4M5.5 6.5 8 4l2.5 2.5" : "M8 10V1M5.5 3.5 8 1l2.5 2.5"}
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   );
@@ -479,7 +461,11 @@ function PaletteTool({ kind }: { kind: "fill" | "line" }) {
           ...(stroke.opacity === 0 ? { opacity: 1 } : {}),
         });
     } else {
-      setFill(color === null ? NO_FILL : { ...solidFill(color, fill.opacity || 1), ...(tone && {tone}) });
+      setFill(
+        color === null
+          ? NO_FILL
+          : { ...solidFill(color, fill.opacity || 1), ...(tone && { tone }) },
+      );
     }
   };
   return (
@@ -519,7 +505,7 @@ export function ShadowMenu() {
   const { t } = useTranslation();
   const { sel, caps, setShadow } = useStyleSelection();
   const actions = useEditorActions();
-  const {shadow,mixed,kindMixed} = selectedShadow(sel);
+  const { shadow, mixed, kindMixed } = selectedShadow(sel);
   return (
     <SplitMenu
       icon="shadow"
@@ -530,7 +516,13 @@ export function ShadowMenu() {
       onMain={() => setShadow(defaultLastUsed(actions).shadow)}
     >
       <PopupBody className="px-1">
-        <ShadowGallery value={shadow} mixed={mixed} kindMixed={kindMixed} onPick={setShadow} disabled={!caps.shadow}/>
+        <ShadowGallery
+          value={shadow}
+          mixed={mixed}
+          kindMixed={kindMixed}
+          onPick={setShadow}
+          disabled={!caps.shadow}
+        />
       </PopupBody>
       <PopupSeparator />
       <OptionsMenuItem

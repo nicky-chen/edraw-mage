@@ -102,7 +102,7 @@ export function MediumButton({
     >
       <Icon name={icon} size={20} className={cn(disabled && "opacity-50")} />
       <span className="whitespace-nowrap">{label}</span>
-      {menu && <Icon name="caretDown" size={10} className="text-tertiary" />}
+      {menu && <Icon name="menuTriangle" size={10} className="text-tertiary" />}
     </button>
   );
 }
@@ -137,7 +137,7 @@ export function SmallButton({
     >
       <Icon name={icon} size={16} className={cn(disabled && "opacity-50")} />
       {!iconOnly && <span className="whitespace-nowrap">{label}</span>}
-      {menu && <Icon name="caretDown" size={10} className="text-tertiary" />}
+      {menu && <Icon name="menuTriangle" size={10} className="text-tertiary" />}
     </button>
   );
 }
@@ -232,7 +232,7 @@ export function Gallery({
           onClick={() => scroll(1)}
           className="flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary"
         >
-          <Icon name="caretDown" size={10} />
+          <Icon name="menuTriangle" size={10} />
         </button>
       </span>
     </div>
