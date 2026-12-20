@@ -107,6 +107,8 @@ module.exports = {
       screens: { styles5: "1320px", styles6: "1360px", styles7: "1400px", expanded: "1420px" },
       colors: {
         "menu-hover": "hsl(var(--menu-hover))",
+        "ribbon-ink": "hsl(var(--ribbon-ink))",
+        "ribbon-arrow": "hsl(var(--ribbon-arrow))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         card: {

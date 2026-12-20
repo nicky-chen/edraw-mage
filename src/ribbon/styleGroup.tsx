@@ -394,7 +394,7 @@ function QuickStyleGallery({ presets, kind, current, disabled, onPick }: Gallery
     "flex h-palette-chip w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary disabled:text-disabled disabled:hover:bg-transparent";
 
   return (
-    <div className="mt-1 flex h-14 shrink-0 items-center rounded-md border border-border pr-0.5 pl-1">
+    <div className="quick-strip mt-1 flex h-14 shrink-0 items-center rounded-md border border-border pr-0.5 pl-1">
       <div
         ref={trackRef}
         onScroll={measure}

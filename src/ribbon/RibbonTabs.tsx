@@ -84,7 +84,7 @@ function Stack({ children, className }: { children: ReactNode; className?: strin
 }
 
 function Row({ children }: { children: ReactNode }) {
-  return <div className="flex items-center gap-0.5">{children}</div>;
+  return <div className="flex items-center">{children}</div>;
 }
 
 function HomeTab() {
@@ -112,7 +112,7 @@ function HomeTab() {
         disabled: !hasSelection,
         onClick: () => { loadFonts(); setEditingText(true); },
       }}>
-        <Stack className="gap-2.5 pt-1">
+        <Stack className="home-fonts gap-2.5 pt-1">
           <Row>
             <FontFamilyCombo
               value={fontFamily}

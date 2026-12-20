@@ -231,7 +231,7 @@ export function ClipboardGroup() {
   const canPaste = scene?.doc?.can_paste !== false || canReadSystemClipboard();
   return (
     <RibbonGroup label={t("ribbon.groups.clipboard")}>
-      <div className="grid grid-flow-col grid-rows-2 gap-x-1 gap-y-2.5 pt-1">
+      <div className="home-clipboard grid grid-flow-col grid-rows-2 gap-x-1 gap-y-2.5 pt-1">
         <CellButton
           icon="cut"
           label={t("ribbon.cut")}
@@ -349,7 +349,7 @@ export function ToolsGroup() {
 
   return (
     <RibbonGroup label={t("ribbon.groups.tools")}>
-      <div className="flex flex-col gap-1.5 pt-0.5">
+      <div className="home-tools flex flex-col gap-1.5 pt-0.5">
         <div className="flex items-center gap-0.5">
           <RibbonMenu
             label={selectLabel}

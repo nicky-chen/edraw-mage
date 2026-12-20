@@ -539,6 +539,9 @@ describe("设计基线 · Mermaid 绘图对话框", () => {
 });
 
 it("字体、颜色和画廊的下拉标记为实心三角", () => {
+  const skin = read("src/styles/index.css");
+  expect(skin).toContain("--ribbon-ink: 0 0% 26%");
+  expect(skin).toContain("--ribbon-arrow: 0 0% 47%");
   const font = read("src/ribbon/fontGroup.tsx");
   const gallery = read("src/ribbon/styleGroup.tsx");
   expect(font).not.toContain('name="caretDown"');

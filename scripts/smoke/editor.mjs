@@ -210,6 +210,15 @@ try {
         const box = await icon.boundingBox();
         assert.equal(box.y + box.height / 2 - railTop, 56 + i * 64);
       }
+      const fontBox=await button("字体").boundingBox();
+      assert.equal(fontBox.x,106);
+      const fontSizeLeft=await button("字号").evaluate(el=>el.parentElement.getBoundingClientRect().x);
+      assert.equal(fontSizeLeft,280);
+      const groupEdges = await p.locator("[data-ribbon-tab=home]").evaluate(el=>
+        Array.from(el.children,c=>c.getBoundingClientRect().right));
+      for(const [index,target] of [89,460,650,1064,1420].entries()){
+        assert(Math.abs(groupEdges[index]-target)<=3,JSON.stringify(groupEdges));
+      }
       await snap("toolbar-default");
       const open = async (name) => {
         await button(name + "更多选项").click();

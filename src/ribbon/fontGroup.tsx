@@ -929,7 +929,7 @@ function ColorBarTrigger({
   return (
     <span
       className={cn(
-        "flex h-6 w-8 items-center rounded-sm hover:bg-menu-hover",
+        "font-paint flex h-6 w-8 items-center rounded-sm hover:bg-menu-hover",
         open && "bg-menu-hover",
       )}
     >
