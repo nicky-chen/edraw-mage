@@ -165,7 +165,16 @@ describe("插入选项卡", () => {
     expect(within(menu).getByRole("group", { name: "基本形状" })).toBeInTheDocument();
     expect(within(menu).getByRole("group", { name: "标题栏与容器" })).toBeInTheDocument();
     const basic = within(menu).getAllByRole("group")[0];
-    fireEvent.click(within(basic).getAllByRole("button")[1]);
+    const [rect, ellipse] = within(basic).getAllByRole("button");
+    const container = within(menu).getByRole("button", { name: "容器" });
+    fireEvent.keyDown(rect, { key: "ArrowRight" });
+    expect(ellipse).toHaveFocus();
+    fireEvent.keyDown(ellipse, { key: "ArrowDown" });
+    expect(container).toHaveFocus();
+    fireEvent.keyDown(container, { key: "ArrowUp" });
+    expect(rect).toHaveFocus();
+    expect(actions.insertSymbol).not.toHaveBeenCalled();
+    fireEvent.click(ellipse);
     expect(actions.insertSymbol).toHaveBeenCalledWith("ellipse");
     // 选完收起
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());

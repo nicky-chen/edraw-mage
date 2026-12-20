@@ -1,3 +1,4 @@
+import { moveInPicker } from "./pickerGrid";
 import { useTranslation } from "react-i18next";
 
 import { SymbolThumb } from "@/components/SymbolThumb";
@@ -24,11 +25,13 @@ export function SymbolPicker({
   const { t } = useTranslation();
   const { symbols } = useEditorActions();
   const close = useCloseRibbonMenu();
-  const groups = category ? symbols.filter((group) => group.category === category) : symbols;
+  const groups = symbols.filter((group) =>
+    group.symbols.length && (!category || group.category === category),
+  );
   return (
-    <div className="max-h-80 overflow-y-auto">
+    <div className="max-h-80 overflow-y-auto" onKeyDown={(event) => moveInPicker(event, 6)}>
       {groups.map((group) => (
-        <div key={group.category} role="group" aria-label={categoryName(t, group)}>
+        <div key={group.category} data-picker-group role="group" aria-label={categoryName(t, group)}>
           {!category && <RibbonMenuHeading>{categoryName(t, group)}</RibbonMenuHeading>}
           <div className="grid grid-cols-6 gap-0.5 px-2 py-1">
             {group.symbols.map((symbol) => {
@@ -41,6 +44,8 @@ export function SymbolPicker({
                   title={label}
                   aria-label={label}
                   aria-pressed={active}
+                  data-autofocus={active ? "" : undefined}
+                  onMouseEnter={(event) => event.currentTarget.focus({ preventScroll: true })}
                   onClick={() => {
                     onPick(symbol.id);
                     close();
@@ -49,7 +54,7 @@ export function SymbolPicker({
                     "flex h-9 w-11 items-center justify-center rounded-sm border",
                     active
                       ? "border-primary bg-accent"
-                      : "border-transparent hover:border-border hover:bg-secondary",
+                      : "border-transparent hover:border-border hover:bg-menu-hover focus-visible:bg-menu-hover",
                   )}
                 >
                   <SymbolThumb symbol={symbol} width={38} height={26} />

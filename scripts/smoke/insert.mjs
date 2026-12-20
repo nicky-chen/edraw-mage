@@ -33,6 +33,42 @@ try {
       await click("tab", "插入");
       await snap("insert1454");
       {
+        await press("表格");
+        const table = control("menu", "表格");
+        const cell = (label) => table.getByRole("button", { name: label, exact: true });
+        const focused = (el) => el === document.activeElement;
+        await cell("8 × 2").hover();
+        await p.keyboard.press("ArrowDown");
+        assert(await cell("插入表格选项…").evaluate(focused));
+        await p.keyboard.press("ArrowUp");
+        assert(await cell("8 × 2").evaluate(focused));
+        await cell("2 × 2").hover();
+        await p.keyboard.press("ArrowRight");
+        await p.keyboard.press("ArrowDown");
+        assert(await cell("3 × 3").evaluate(focused));
+        await snap("table-keys");
+        const insertion = p.waitForResponse(r => r.url().endsWith("/table_insert"));
+        await p.keyboard.press("Enter");
+        await insertion;
+        assert.equal((await scene()).items.length, 9);
+        const undo = p.waitForResponse(r => r.url().endsWith("/undo"));
+        await press("撤销");
+        await undo;
+        assert.equal((await scene()).items.length, 0);
+        await press("形状");
+        const shapes = control("menu", "形状").getByRole("group", {name: "基本形状"}).getByRole("button");
+        await shapes.nth(1).hover();
+        await p.keyboard.press("ArrowDown");
+        assert(await shapes.nth(7).evaluate(focused));
+        await p.keyboard.press("ArrowLeft");
+        assert(await shapes.nth(6).evaluate(focused));
+        await p.keyboard.press("ArrowLeft");
+        assert(await shapes.nth(6).evaluate(focused));
+        await p.keyboard.press("Escape");
+        assert.equal((await scene()).items.length, 0);
+        console.log("表格鼠标与键盘共同选择、选项返回、九格插入与撤销、形状按列导航通过");
+      }
+      {
         const formula = control("dialog", "公式编辑器");
         const source = control("textbox", "公式输入");
         const preview = control("img", "公式预览");

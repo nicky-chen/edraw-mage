@@ -1,4 +1,5 @@
-import { useState, type ChangeEvent } from "react";
+import { moveInPicker } from "./pickerGrid";
+import { useRef, useState, type ChangeEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
@@ -47,6 +48,8 @@ export function TablePicker({
   const close = useCloseRibbonMenu();
   // 默认停在 1×1：一打开就有一格亮着，状态行也有个数
   const [hover, setHover] = useState<GridSize>({ rows: 1, cols: 1 });
+  const options = useRef<HTMLButtonElement>(null);
+  const lastCell = useRef<HTMLButtonElement | null>(null);
   const cells = Array.from({ length: GRID_MAX * GRID_MAX }, (_, index) => ({
     rows: Math.floor(index / GRID_MAX) + 1,
     cols: (index % GRID_MAX) + 1,
@@ -56,6 +59,7 @@ export function TablePicker({
       <div
         role="group"
         aria-label={t("table.grid")}
+        onKeyDown={(event) => moveInPicker(event, GRID_MAX, options.current)}
         className="grid grid-cols-8 gap-1 px-1 pb-1 pt-0.5"
       >
         {cells.map(({ rows, cols }) => {
@@ -66,8 +70,11 @@ export function TablePicker({
               type="button"
               aria-label={`${rows} × ${cols}`}
               title={`${rows} × ${cols}`}
-              onMouseEnter={() => setHover({ rows, cols })}
-              onFocus={() => setHover({ rows, cols })}
+              onMouseEnter={(event) => event.currentTarget.focus({ preventScroll: true })}
+              onFocus={(event) => {
+                lastCell.current = event.currentTarget;
+                setHover({ rows, cols });
+              }}
               onClick={() => {
                 onInsert(rows, cols, false);
                 close();
@@ -88,6 +95,13 @@ export function TablePicker({
       <div className="border-t border-border pt-1">
         <button
           type="button"
+          ref={options}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowUp" || !lastCell.current) return;
+            event.preventDefault();
+            event.stopPropagation();
+            lastCell.current.focus();
+          }}
           onClick={() => {
             close();
             onOpenOptions();
