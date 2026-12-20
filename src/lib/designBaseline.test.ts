@@ -258,7 +258,7 @@ describe("设计基线 · 海拔", () => {
       "src/editor/ErrorBanner.tsx": /^shadow-lg$/,
       "src/ribbon/RibbonMenu.tsx": /^shadow-md$/,
       "src/components/PropertyFields.tsx": /^shadow-md$/,
-      "src/ribbon/StylePalette.tsx": /^shadow-md$/,
+      "src/ribbon/RibbonBranch.tsx": /^shadow-md$/,
       // 符号库面板里的下拉 / 右键菜单（library 不能依赖 ribbon，是一份局部实现）
       "src/library/Menu.tsx": /^shadow-lg$/,
       "src/components/ui/ContextMenu.tsx": /^shadow-lg$/,

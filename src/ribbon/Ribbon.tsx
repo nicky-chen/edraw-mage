@@ -292,7 +292,7 @@ export function Ribbon({
     <div ref={rootRef} className="shrink-0" onClick={onActionClick}>
       <div className="flex h-8 items-center whitespace-nowrap bg-secondary">
         <QatButton icon="back" label={t("qat.back")} onClick={afterAction(onBack)} />
-        <RibbonMenu label={t("qat.file")} trigger={FileTrigger}>
+        <RibbonMenu label={t("qat.file")} trigger={FileTrigger} popupClassName="p-0 text-menu">
           <FileMenu onOpenSettings={onOpenSettings} onBack={onBack} />
         </RibbonMenu>
         <span className="mx-1 h-4 w-px bg-border" />
@@ -322,9 +322,9 @@ export function Ribbon({
               label={t("qat.moreSaveOptions")}
               trigger={SaveOptionsTrigger}
               items={[
-                { label: t("qat.fileMenu.saveAs"), onPick: () => files.save(true) },
-                { label: t("project.template"), onPick: () => files.manage(true) },
-                { label: t("project.versions"), onPick: () => files.manage(false) },
+                { icon: "save", label: t("qat.fileMenu.saveAs"), onPick: () => files.save(true) },
+                { icon: "template", label: t("project.template"), onPick: () => files.manage(true) },
+                { icon: "historyVersions", label: t("project.versions"), onPick: () => files.manage(false) },
               ]}
             />
           </>

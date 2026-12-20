@@ -1,5 +1,6 @@
+import { RibbonBranch } from "./RibbonBranch";
 import type { FillTone } from "@/lib/types/bindings/FillTone";
-import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
+import { useState, useRef, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { WidthGlyph, DashGlyph, ArrowGlyph } from "@/components/StyleControls";
 import { NumberField } from "@/components/ui/NumberField";
@@ -31,39 +32,7 @@ function Cascade({
   const { t } = useTranslation();
   const { setStyle } = useEditorActions();
   const close = useCloseRibbonMenu();
-  const ref = useRef<HTMLDivElement>(null);
   const { stroke, sel, patchStroke } = selection;
-  const label = t(
-    family === "arrows"
-      ? "color.arrows"
-      : family === "dash"
-        ? "ribbon.style.dash"
-        : "ribbon.style.width",
-  );
-  useLayoutEffect(() => {
-    const popup = ref.current;
-    const anchor = popup?.parentElement;
-    if (!popup || !anchor) return;
-    const position = () => {
-      const owner = anchor.closest('[role="menu"]')!.getBoundingClientRect();
-      const bounds = anchor.getBoundingClientRect();
-      const right = window.innerWidth - owner.right;
-      const x =
-        right < popup.offsetWidth + 8 && owner.left > right
-          ? owner.left - popup.offsetWidth + 1
-          : owner.right - 1;
-      popup.style.left = Math.max(8, Math.min(x, window.innerWidth - popup.offsetWidth - 8)) + "px";
-      popup.style.top =
-        Math.max(8, Math.min(bounds.top - 4, window.innerHeight - popup.offsetHeight - 8)) + "px";
-    };
-    position();
-    window.addEventListener("resize", position);
-    window.addEventListener("scroll", position, true);
-    return () => {
-      window.removeEventListener("resize", position);
-      window.removeEventListener("scroll", position, true);
-    };
-  }, []);
   const option = (name: string, icon: ReactNode, selected: boolean, onPick: () => void) => (
     <button
       key={name}
@@ -82,14 +51,7 @@ function Cascade({
     </button>
   );
   return (
-    <div
-      ref={ref}
-      role="group"
-      aria-label={label}
-      data-cascade
-      style={{ maxHeight: "min(20rem, calc(100vh - 16px))", maxWidth: "calc(100vw - 16px)" }}
-      className="fixed z-30 w-48 overflow-auto overscroll-contain rounded-md bg-background p-1 shadow-md ring-1 ring-border/40"
-    >
+    <>
       {family === "width" && (
         <>
           {LINE_WIDTHS.map((width) =>
@@ -155,7 +117,7 @@ function Cascade({
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -205,63 +167,20 @@ function LineBranches({ selection }: { selection: StyleSelection }) {
       {groups.map(([family, label]) => {
         const off = family === "arrows" && !selection.sel.connectorCount;
         return (
-          <div
+          <RibbonBranch
             key={family}
-            onMouseEnter={() => setCurrent(off ? null : family)}
-            onBlur={(event) => {
-              if (
-                event.relatedTarget instanceof Node &&
-                !event.currentTarget.contains(event.relatedTarget)
-              ) {
-                setCurrent((open) => (open === family ? null : open));
-              }
-            }}
-            onKeyDown={(e) => {
-              const main = e.currentTarget.querySelector("button")!;
-              if (["ArrowRight", "Enter", " "].includes(e.key) && e.target === main && !off) {
-                e.preventDefault();
-                e.stopPropagation();
-                cancelLeave();
-                setCurrent(family);
-                requestAnimationFrame(() => {
-                  if (document.activeElement !== main) return;
-                  const branch = main.nextElementSibling;
-                  (
-                    branch?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]') ??
-                    branch?.querySelector("button")
-                  )?.focus();
-                });
-              } else if (
-                current === family &&
-                (e.key === "Escape" ||
-                  (e.key === "ArrowLeft" && !(e.target instanceof HTMLInputElement)))
-              ) {
-                e.preventDefault();
-                e.stopPropagation();
-                setCurrent(null);
-                main.focus();
-              }
-            }}
+            label={label}
+            disabled={off}
+            opened={current === family}
+            show={() => setCurrent(family)}
+            dismiss={() => setCurrent((open) => (open === family ? null : open))}
+            cancelLeave={cancelLeave}
+            icon={<LineSample family={family} />}
+            rowClass={cn(row, "px-3.5")}
+            popupClass="w-48 p-1"
           >
-            <button
-              type="button"
-              role="menuitem"
-              className={cn(row, "px-3.5", current === family && "bg-menu-hover")}
-              disabled={off}
-              aria-haspopup="menu"
-              aria-expanded={current === family}
-              onClick={() => setCurrent(family)}
-            >
-              <LineSample family={family} />
-              {label}
-              <svg aria-hidden className="ml-auto fill-current opacity-70" width="6" height="8">
-                <path d="M1 1v6l4-3z" />
-              </svg>
-            </button>
-            {!off && current === family && (
-              <Cascade family={family} selection={selection} dismiss={() => setCurrent(null)} />
-            )}
-          </div>
+            <Cascade family={family} selection={selection} dismiss={() => setCurrent(null)} />
+          </RibbonBranch>
         );
       })}
     </div>

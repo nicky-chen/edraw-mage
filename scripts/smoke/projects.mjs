@@ -25,6 +25,26 @@ try {
       const data = readFileSync(await dl.path());
       assert.equal(data.toString("ascii", 0, 2), "PK");
       await b("文件").click();
+      const menu = p.getByRole("menu", {name:"文件",exact:true});
+      const row = name => menu.getByRole("menuitem", {name,exact:true});
+      const bounds = await menu.boundingBox();
+      assert.equal(bounds.width,172);
+      assert.equal(bounds.height,487);
+      const origin = await row("打开").boundingBox();
+      await row("新建").hover();
+      const branch = menu.getByRole("group",{name:"新建"});
+      await branch.waitFor();
+      assert((await branch.boundingBox()).x >= bounds.x + bounds.width - 1);
+      assert.deepEqual(await row("打开").boundingBox(), origin);
+      if (process.env.EM_SHOTS) await p.screenshot({ path: join(process.env.EM_SHOTS, "file-menu.png") });
+      await row("新建").click();
+      await p.waitForFunction(() => !!document.activeElement.closest("[data-cascade]"));
+      await p.keyboard.press("Escape");
+      assert(await row("新建").evaluate(el=>el===document.activeElement));
+      await row("导出为更多格式").press("ArrowRight");
+      await row("SVG").waitFor();
+      await p.keyboard.press("ArrowLeft");
+      await row("SVG").waitFor({state:"detached"});
       const chooser = p.waitForEvent("filechooser");
       await p.getByRole("menuitem", { name: "导入", exact: true }).click();
       await (
@@ -65,7 +85,7 @@ try {
       assert.equal(recovered.history.undo.length, 0);
       assert.equal((await call("project", {kind:"list",owner:copy.doc.id})).rows[0][1],"改动前");
       assert.equal((await call("project", {kind:"list",owner:recovered.doc.id})).rows.length,0);
-      await b("文件").click();
+      await b("更多保存选项").click();
       await p.getByRole("menuitem", { name: "另存为个人模板" }).click();
       await b("另存为个人模板").click();
       await p.getByRole("dialog").getByTitle("打开为新副本").first().waitFor();

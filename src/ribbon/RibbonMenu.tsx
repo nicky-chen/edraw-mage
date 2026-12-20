@@ -134,8 +134,7 @@ export const PinnedMenus = createContext<{
  * 键盘：打开时焦点落到第一项（或带 `data-autofocus` 的控件），上下方向键在菜单项之间循环，
  * Esc 收起并把焦点还给触发器；开着的时候方向键归菜单，不再挪动画布上的元素。
  *
- * 默认自己管开合；给了 `open` 就由外面管（`onOpenChange` 报告触发器的操作），「其他旋转选项…」
- * 从一个菜单打开另一个菜单靠它。
+ * 锚点与开合共用状态，隐藏的选项卡只保留固定面板。
  */
 export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerProps>({
   label,
@@ -147,8 +146,6 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   trigger,
   triggerProps,
   onOpen,
-  open,
-  onOpenChange,
   popupClassName,
   pinTitle,
   align = "start",
@@ -175,10 +172,6 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   triggerProps?: Omit<T, keyof RibbonMenuTriggerProps>;
   /** 浮层每次打开时调用（按需取数据，如字体列表）。 */
   onOpen?: () => void;
-  /** 受控的开合；不给时菜单自己管。 */
-  open?: boolean;
-  /** 触发器开了 / 收了菜单（受控时照它改 `open`）。 */
-  onOpenChange?: (open: boolean) => void;
 }) {
   const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
   const { t } = useTranslation();
@@ -190,42 +183,26 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   const tab = pins?.tab;
   const moved = useRef<{ x: number; y: number } | null>(null);
   const dragOrigin = useRef<{ dx: number; dy: number } | null>(null);
-  const [internalOpen, setInternalOpen] = useState(false);
-  const isOpen = open ?? internalOpen;
+  const isOpen = anchor !== null;
+  if (pins?.shown === false && isOpen && !pinned) setAnchor(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
-  // 受控回调经 ref 取最新的那个：开合函数的身份保持稳定，订阅只做一次
-  const latestOpenChange = useRef(onOpenChange);
-  useEffect(() => {
-    latestOpenChange.current = onOpenChange;
-  });
-
-  const changeOpen = useCallback(
-    (next: boolean) => {
-      if (open === undefined) setInternalOpen(next);
-      if (!next) {
-        setAnchor(null);
-        setPinned(false);
-        moved.current = null;
-      }
-      latestOpenChange.current?.(next);
-    },
-    [open],
-  );
+  const dismiss = useCallback(() => {
+    setAnchor(null);
+    setPinned(false);
+    moved.current = null;
+    dragOrigin.current = null;
+  }, []);
   useLayoutEffect(() => {
     if (!pinned || !isOpen || !tab || !activate || !release) return;
     activate(id, tab);
     return () => release(id);
   }, [id, tab, pinned, isOpen, activate, release]);
 
-  useLayoutEffect(() => {
-    if (pins?.shown === false && isOpen && !pinned) changeOpen(false);
-  }, [pins?.shown, isOpen, pinned, changeOpen]);
-
   /** 收起；`refocus` 为真时把焦点还给触发器（Esc）。 */
   const close = useCallback(
     (refocus: boolean) => {
-      changeOpen(false);
+      dismiss();
       // 分离按钮有两半：还给它开弹层的那一半（箭头），没有就还给第一个按钮
       if (refocus) {
         (
@@ -235,35 +212,24 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
         )?.focus();
       }
     },
-    [changeOpen],
+    [dismiss],
   );
 
   const toggle = () => {
     if (disabled) return;
     if (isOpen) {
-      changeOpen(false);
+      dismiss();
       return;
     }
     const rect = rootRef.current?.getBoundingClientRect();
     setAnchor(rect ? { left: rect.left, top: rect.bottom } : { left: 0, top: 0 });
     onOpen?.();
-    changeOpen(true);
   };
-
-  // 外面把 `open` 设成 true：算一次位置（触发器自己的 toggle 已经算过）。
-  // 只在「开着却还没位置」时跑：锚点存成两个状态，算过一次就不再进这个分支
-  const positioned = anchor !== null;
-  const needsAnchor = isOpen && !positioned;
-  useLayoutEffect(() => {
-    if (!needsAnchor) return;
-    const rect = rootRef.current?.getBoundingClientRect();
-    setAnchor(rect ? { left: rect.left, top: rect.bottom } : { left: 0, top: 0 });
-  }, [needsAnchor]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!pinned && !rootRef.current?.contains(event.target as Node)) changeOpen(false);
+      if (!pinned && !rootRef.current?.contains(event.target as Node)) dismiss();
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -278,7 +244,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       close(true);
     };
     const onFocusIn = (event: FocusEvent) => {
-      if (!pinned && !rootRef.current?.contains(event.target as Node)) changeOpen(false);
+      if (!pinned && !rootRef.current?.contains(event.target as Node)) dismiss();
     };
     document.addEventListener("focusin", onFocusIn);
     document.addEventListener("pointerdown", onPointerDown);
@@ -288,12 +254,12 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [isOpen, changeOpen, close, pinned]);
+  }, [isOpen, dismiss, close, pinned]);
 
   // 打开后焦点落到第一项（或带 data-autofocus 的控件）：浮层挂上来的那一刻跑一次
   useLayoutEffect(() => {
     // 浮层要等有了锚点才挂上来
-    if (!isOpen || !positioned) return;
+    if (!isOpen) return;
     const popup = popupRef.current;
     if (!popup) return;
     // 正在画布上编辑文字时不动焦点：编辑框一失焦就把文字提交、退出编辑，
@@ -307,13 +273,13 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       popup.querySelector<HTMLElement>(NAVIGABLE) ??
       popup.querySelector<HTMLElement>("[data-pin-control]");
     target?.focus();
-  }, [isOpen, positioned]);
+  }, [isOpen]);
 
   // 贴边：浮层伸出窗口右缘 / 下缘就直接把样式挪回来（只动 DOM，不进状态）。
   // 打开后才取到的内容（字体列表）把浮层撑大时要再贴一次，所以盯着它的尺寸。
   useLayoutEffect(() => {
     const popup = popupRef.current;
-    if (!isOpen || !positioned || !popup) return;
+    if (!isOpen || !popup) return;
     const keepInside = () => {
       const trigger = rootRef.current?.getBoundingClientRect();
       if (!trigger) return;
@@ -340,10 +306,10 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       window.removeEventListener("resize", keepInside);
       window.removeEventListener("scroll", keepInside, true);
     };
-  }, [isOpen, positioned, align, pinned]);
+  }, [isOpen, align, pinned]);
 
   const pick = (onPick: () => void) => {
-    if (!pinned) changeOpen(false);
+    if (!pinned) dismiss();
     onPick();
   };
 
@@ -384,7 +350,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     if (pinned && pins) pins.activate(id, pins.tab);
   };
   const Body = pinned ? "fieldset" : Fragment;
-  const popup = isOpen && anchor && (
+  const popup = anchor && (
     <div
       ref={popupRef}
       data-pinned={pinned || undefined}
@@ -509,7 +475,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
         )}
         <CloseMenu.Provider
           value={() => {
-            if (!pinned) changeOpen(false);
+            if (!pinned) dismiss();
           }}
         >
           {children}
@@ -726,8 +692,10 @@ export function RibbonMenuRow({
         onPick?.();
       }}
       className={cn(
-        "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left",
-        disabled ? "text-disabled" : "text-foreground hover:bg-accent hover:text-primary",
+        "flex h-8 w-full items-center gap-1.5 rounded-sm px-2 text-left",
+        disabled
+          ? "text-disabled"
+          : "text-foreground hover:bg-menu-hover focus-visible:bg-menu-hover",
       )}
     >
       {icon && <span className="flex w-4 shrink-0 items-center justify-center">{icon}</span>}

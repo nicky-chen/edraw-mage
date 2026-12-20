@@ -163,6 +163,7 @@ describe("功能区顶部 · 「文件」弹层", () => {
       "新建",
       "打开",
       "导入",
+      "Mermaid绘图",
       "保存",
       "另存为",
       "导出为图片",
@@ -205,6 +206,24 @@ describe("功能区顶部 · 「文件」弹层", () => {
     fireEvent.click(within(formats).getByRole("menuitem", { name: "SVG" }));
     expect(view.actions.openExport).toHaveBeenCalledWith("svg");
     expect(within(menu).getByRole("menuitem", { name: "打开" })).toBeEnabled();
+  });
+
+  it("文件分支互斥，悬停后点击保持展开，退一级归焦，Mermaid 打开后收起", async () => {
+    const view = renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const root = await screen.findByRole("menu", { name: "文件" });
+    const row = (name: string) => within(root).getByRole("menuitem", { name });
+    fireEvent.mouseEnter(row("新建"));
+    fireEvent.click(row("新建"));
+    expect(row("新建")).toHaveAttribute("aria-expanded","true");
+    fireEvent.mouseEnter(row("导出为更多格式"));
+    expect(row("新建")).toHaveAttribute("aria-expanded","false");
+    fireEvent.keyDown(row("SVG"),{key:"Escape"});
+    expect(row("导出为更多格式")).toHaveFocus();
+    expect(within(root).queryByRole("group")).toBeNull();
+    fireEvent.click(row("Mermaid绘图"));
+    expect(view.actions.openMermaid).toHaveBeenCalledOnce();
+    expect(root).not.toBeInTheDocument();
   });
 
   it("没接「打开」对话框时那一项是禁用的，不假装能点", async () => {
