@@ -922,7 +922,6 @@ describe("排列 · 位置 / 翻转 / 旋转 / 替换形状", () => {
       "置于底层Ctrl+Shift+[",
       "上移一层Ctrl+]",
       "下移一层Ctrl+[",
-      "自动布局",
     ]);
     for (const entry of entries)
       expect(entry.querySelector("svg"), entry.textContent ?? "").not.toBeNull();
@@ -1045,16 +1044,16 @@ describe("排列 · 组合 / 锁定", () => {
 });
 
 describe("排列 · 对齐与分布", () => {
-  /** 弹层里的三组：对齐 / 等距分布 / 相对页面。 */
+  /** 弹层里的三组：对齐 / 等距分布 / 间距。 */
   const sections = () =>
     within(menu("对齐"))
       .getAllByRole("group")
       .map((node) => within(node));
 
-  it("三段各有六个图标项；对齐到选区至少两个单元、分布至少三个；相对页面的对齐单个元素也能用", () => {
+  it("对齐到选区至少两个单元、分布至少三个；相对页面的对齐单个元素也能用", () => {
     const single = setup([shape()]);
     fireEvent.click(button("对齐"));
-    const [align, distribute, page, pageDistribute] = sections();
+    const [align, distribute, spacing] = sections();
     expect(align.getAllByRole("menuitem").map((node) => node.getAttribute("aria-label"))).toEqual([
       "左对齐",
       "水平居中",
@@ -1065,10 +1064,11 @@ describe("排列 · 对齐与分布", () => {
     ]);
     for (const node of align.getAllByRole("menuitem")) expect(node).toBeDisabled();
     for (const node of distribute.getAllByRole("menuitem")) expect(node).toBeDisabled();
-    for (const node of page.getAllByRole("menuitem")) expect(node).toBeEnabled();
-    // 相对整页的等距分布也要三个单元：单个元素时置灰
-    for (const node of pageDistribute.getAllByRole("menuitem")) expect(node).toBeDisabled();
-    fireEvent.click(page.getByRole("menuitem", { name: "底部对齐" }));
+    for (const field of spacing.getAllByRole("textbox")) expect(field).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "相对页面" }));
+    for (const node of align.getAllByRole("menuitem")) expect(node).toBeEnabled();
+    for (const node of distribute.getAllByRole("menuitem")) expect(node).toBeDisabled();
+    fireEvent.click(align.getByRole("menuitem", { name: "底部对齐" }));
     expect(single.arrange).toHaveBeenLastCalledWith({
       kind: "align",
       alignment: "bottom",
@@ -1078,10 +1078,14 @@ describe("排列 · 对齐与分布", () => {
 
     const pair = setup(duo());
     fireEvent.click(button("对齐"));
-    const [alignTwo, distributeTwo, , pageDistributeTwo] = sections();
+    const [alignTwo, distributeTwo, pairSpacing] = sections();
     for (const node of alignTwo.getAllByRole("menuitem")) expect(node).toBeEnabled();
     for (const node of distributeTwo.getAllByRole("menuitem")) expect(node).toBeDisabled();
-    for (const node of pageDistributeTwo.getAllByRole("menuitem")) expect(node).toBeDisabled();
+    const horizontal = pairSpacing.getByRole("textbox", { name: "横向间距" });
+    fireEvent.change(horizontal, { target: { value: "25.4" } });
+    fireEvent.blur(horizontal);
+    expect(pair.arrange).toHaveBeenLastCalledWith({ kind: "set_gap", axis: "horizontal", gap: 72 });
+
     fireEvent.click(alignTwo.getByRole("menuitem", { name: "水平居中" }));
     expect(pair.arrange).toHaveBeenLastCalledWith({
       kind: "align",
@@ -1097,7 +1101,7 @@ describe("排列 · 对齐与分布", () => {
     asGroup.unmount();
   });
 
-  it("三个单元：六种等距分布（两个轴向 × 三种基准边），请求体带 axis 与 basis；末尾「更多对齐方式…」置灰", () => {
+  it("三个单元按基准线或间隙等距，可切换为相对页面", () => {
     const actions = setup([shape(), shape({ id: "s2", x: 300 }), shape({ id: "s3", x: 500 })]);
     fireEvent.click(button("对齐"));
     const distribute = sections()[1];
@@ -1107,9 +1111,11 @@ describe("排列 · 对齐与分布", () => {
       "水平等间距（以左边线为基准）",
       "水平等间距（以中线为基准）",
       "水平等间距（以右边线为基准）",
+      "水平等间距",
       "垂直等间距（以上边线为基准）",
       "垂直等间距（以中线为基准）",
       "垂直等间距（以下边线为基准）",
+      "垂直等间距",
     ]);
     fireEvent.click(distribute.getAllByRole("menuitem")[0] as HTMLElement);
     expect(actions.arrange).toHaveBeenLastCalledWith({
@@ -1120,7 +1126,7 @@ describe("排列 · 对齐与分布", () => {
     });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     fireEvent.click(button("对齐"));
-    fireEvent.click(sections()[1].getAllByRole("menuitem")[5] as HTMLElement);
+    fireEvent.click(sections()[1].getAllByRole("menuitem")[6] as HTMLElement);
     expect(actions.arrange).toHaveBeenLastCalledWith({
       kind: "distribute",
       axis: "vertical",
@@ -1129,8 +1135,9 @@ describe("排列 · 对齐与分布", () => {
     });
     // 相对整页：第一个贴页面起点、最后一个贴终点（六种基准边同样可选）
     fireEvent.click(button("对齐"));
-    const pageDistribute = sections()[3];
-    expect(pageDistribute.getAllByRole("menuitem")).toHaveLength(6);
+    fireEvent.click(screen.getByRole("checkbox", { name: "相对页面" }));
+    const pageDistribute = sections()[1];
+    expect(pageDistribute.getAllByRole("menuitem")).toHaveLength(8);
     fireEvent.click(pageDistribute.getAllByRole("menuitem")[0] as HTMLElement);
     expect(actions.arrange).toHaveBeenLastCalledWith({
       kind: "distribute",
@@ -1139,9 +1146,12 @@ describe("排列 · 对齐与分布", () => {
       target: "page",
     });
     fireEvent.click(button("对齐"));
-    const more = within(menu("对齐")).getByRole("menuitem", { name: "更多对齐方式…" });
-    expect(more).toHaveAttribute("aria-disabled", "true");
-    expect(more).toHaveAttribute("title", "更多对齐方式…（即将推出）");
+    fireEvent.click(sections()[1].getByRole("menuitem", { name: "垂直等间距" }));
+    expect(actions.arrange).toHaveBeenLastCalledWith({
+      kind: "distribute",
+      axis: "vertical",
+      target: "selection",
+    });
   });
 });
 
@@ -1156,12 +1166,14 @@ describe("排列 · 大小弹层", () => {
   it("回显：宽高与角度取回显对象（选择集末尾），位置取选区外接框的左上角", () => {
     setup(duo({ x: 300, y: 240, rotation: 30 }));
     fireEvent.click(button("大小"));
+    expect(screen.getByRole("textbox", { name: "宽度" })).toHaveValue("42.33");
+    fireEvent.change(screen.getByRole("combobox", { name: "单位" }), { target: { value: "pt" } });
     expect(screen.getByRole("textbox", { name: "宽度" })).toHaveValue("120");
     expect(screen.getByRole("textbox", { name: "高度" })).toHaveValue("80");
     expect(screen.getByRole("textbox", { name: "角度" })).toHaveValue("30");
     expect(screen.getByRole("textbox", { name: "X" })).toHaveValue("100");
     expect(screen.getByRole("textbox", { name: "Y" })).toHaveValue("100");
-    expect(within(menu("大小")).getByRole("group", { name: "大小" })).toBeInTheDocument();
+    expect(within(menu("大小")).getByRole("group", { name: "大小 (pt)" })).toBeInTheDocument();
     expect(within(menu("大小")).getByRole("group", { name: "位置" })).toBeInTheDocument();
     expect(within(menu("大小")).getByRole("group", { name: "旋转" })).toBeInTheDocument();
   });
@@ -1169,6 +1181,7 @@ describe("排列 · 大小弹层", () => {
   it("改宽 / 高 / 位置 / 角度走各自的排列动作（不锁定纵横比时只下发改的那一维）", () => {
     const actions = setup([shape()]);
     fireEvent.click(button("大小"));
+    fireEvent.change(screen.getByRole("combobox", { name: "单位" }), { target: { value: "pt" } });
     commit("宽度", "200.5");
     expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_size", width: 200.5 });
     commit("高度", "0");
@@ -1188,6 +1201,7 @@ describe("排列 · 大小弹层", () => {
     const locked = setup([shape()], { keepRatio: true });
     fireEvent.click(button("大小"));
     expect(menuItem("锁定纵横比")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByRole("combobox", { name: "单位" }), { target: { value: "pt" } });
     commit("宽度", "240");
     expect(locked.arrange).toHaveBeenLastCalledWith({
       kind: "set_size",
@@ -1203,10 +1217,10 @@ describe("排列 · 大小弹层", () => {
     expect(loose.setKeepRatio).toHaveBeenCalledWith(true);
   });
 
-  it("多选追加「相同大小 / 等宽 / 等高 / 相同角度」；单个元素没有这一排", () => {
+  it("多选启用「相同大小 / 等宽 / 等高 / 相同角度」，单个元素置灰", () => {
     const single = setup([shape()]);
     fireEvent.click(button("大小"));
-    expect(screen.queryByRole("menuitem", { name: "相同大小" })).not.toBeInTheDocument();
+    expect(menuItem("相同大小")).toBeDisabled();
     single.unmount();
 
     const actions = setup(duo());

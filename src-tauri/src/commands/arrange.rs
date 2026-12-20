@@ -403,6 +403,16 @@ fn plan_arrange(
                 ops::align_to_bounds(page, &moving, alignment, bounds)?
             }
         }
+        ArrangeAction::SetGap { axis, gap } => {
+            let ids = units_allowing(
+                &movable,
+                match axis {
+                    ops::DistributeAxis::Horizontal => ProtectionAspect::X,
+                    ops::DistributeAxis::Vertical => ProtectionAspect::Y,
+                },
+            );
+            ops::set_gap(page, &whole_units(page, &ids), axis, gap)?
+        }
         ArrangeAction::Distribute {
             axis,
             basis,
@@ -1323,6 +1333,59 @@ mod tests {
         // 空选区上按方向键不报错
         select(&mut state, &[]);
         arrange(&mut state, ArrangeAction::Nudge { dx: 1.0, dy: 0.0 });
+    }
+
+    #[test]
+    fn order_capabilities_follow_groups_and_layer_edges() {
+        let mut state = state_with_rects(3);
+        let limits = |state: &EngineState| {
+            let s = snapshot_scene(state).selection.unwrap();
+            (s.can_raise.unwrap(), s.can_lower.unwrap())
+        };
+        select(&mut state, &[0]);
+        assert_eq!(limits(&state), (true, false));
+        select(&mut state, &[1]);
+        assert_eq!(limits(&state), (true, true));
+        select(&mut state, &[2]);
+        assert_eq!(limits(&state), (false, true));
+        select_all(&mut state);
+        assert_eq!(limits(&state), (false, false));
+        arrange(&mut state, ArrangeAction::Group);
+        select(&mut state, &[0]);
+        assert_eq!(limits(&state), (false, false));
+    }
+
+    #[test]
+    fn explicit_gap_uses_group_boundaries_and_undo() {
+        let mut state = state_with_rects(3);
+        select(&mut state, &[0, 1]);
+        arrange(&mut state, ArrangeAction::Group);
+        select_all(&mut state);
+        assert_eq!(
+            snapshot_scene(&state).selection.unwrap().horizontal_gap,
+            Some(10.0)
+        );
+        let scene = arrange(
+            &mut state,
+            ArrangeAction::SetGap {
+                axis: ops::DistributeAxis::Horizontal,
+                gap: 25.0,
+            },
+        );
+        assert_eq!(xs(&state), [10.0, 60.0, 125.0]);
+        assert_eq!(scene.selection.unwrap().horizontal_gap, Some(25.0));
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+        assert_eq!(xs(&state), [10.0, 60.0, 110.0]);
+        select_all(&mut state);
+        let scene = arrange(
+            &mut state,
+            ArrangeAction::SetGap {
+                axis: ops::DistributeAxis::Vertical,
+                gap: 0.0,
+            },
+        );
+        assert_eq!(scene.selection.unwrap().vertical_gap, Some(0.0));
+        assert_eq!(snapshot(&state)[2].y, 50.0);
     }
 
     #[test]

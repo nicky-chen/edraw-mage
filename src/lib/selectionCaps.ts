@@ -1,3 +1,4 @@
+import type {Reorder} from "@/lib/types/bindings/Reorder";
 import type { ProtectionAspect } from "@/lib/types/bindings/ProtectionAspect";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
@@ -179,4 +180,11 @@ export function protectionState(items: RenderItem[]): Record<ProtectionAspect, C
 /** 选区里有没有任何一个元素开着任何一项保护（「取消所有保护」据此决定可不可点）。 */
 export function someProtection(items: RenderItem[]): boolean {
   return items.some((item) => item.protection != null && Object.values(item.protection).some(Boolean));
+}
+
+/** 使用引擎按组、按层计算的方向。旧场景没有方向字段时沿用原来的可用条件。 */
+export function canReorder(scene:SceneDto|null,order:Reorder){
+ const selection=scene?.selection;
+ if(!selection||selection.all_locked) return false;
+ return (order==="to_front"||order==="forward"?selection.can_raise:selection.can_lower)??true;
 }

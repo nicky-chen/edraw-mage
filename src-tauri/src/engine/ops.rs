@@ -388,6 +388,59 @@ pub enum Reorder {
     Backward,
 }
 
+/// 只需判断同层内是否有未选中的块可以越过。组中有锁定成员时整块不可移动。
+/// 沿上移和下移方向分别以组的最上、最下成员为准，避免为每一帧复制页面。
+pub fn reorder_limits(page: &Page, selected: &[&Element]) -> (bool, bool) {
+    let ids: HashSet<_> = selected.iter().map(|e| e.base().id.as_str()).collect();
+    let groups: HashSet<_> = selected
+        .iter()
+        .filter_map(|e| e.base().group_id.as_deref())
+        .collect();
+    let blocked: HashSet<_> = page
+        .elements
+        .iter()
+        .filter(|e| layers::is_locked(page, e))
+        .filter_map(|e| e.base().group_id.as_deref())
+        .collect();
+    let (mut raise, mut lower) = (false, false);
+    for range in layers::segments(page) {
+        let mut chosen = false;
+        let mut other = false;
+        let mut group_edges = HashMap::new();
+        let elements = &page.elements[range];
+        for (index, e) in elements.iter().enumerate() {
+            if let Some(group) = e.base().group_id.as_deref() {
+                group_edges.entry(group).or_insert((index, index)).1 = index;
+            }
+        }
+        for (index, e) in elements.iter().enumerate() {
+            let base = e.base();
+            let (moving, first, last) = if let Some(group) = base.group_id.as_deref() {
+                let (first, last) = group_edges[group];
+                (
+                    groups.contains(group) && !blocked.contains(group),
+                    first,
+                    last,
+                )
+            } else {
+                (
+                    ids.contains(base.id.as_str()) && !layers::is_locked(page, e),
+                    index,
+                    index,
+                )
+            };
+            if moving {
+                lower |= index == first && other;
+                chosen |= index == last;
+            } else {
+                raise |= index == last && chosen;
+                other |= index == first;
+            }
+        }
+    }
+    (raise, lower)
+}
+
 /// 调整一组元素的 z 序：选择集内部的相对顺序保持不变。组合按整组算一个单元——成员一起移动、
 /// 保持彼此的相对顺序，跨过的是「别的组合或独立元素」这个整体，而不是单个成员；成员在 z 序里
 /// 本来不挨着的组合，整组落到最高成员（向上 / 置顶）或最低成员（向下 / 置底）原来的位置，
@@ -921,20 +974,26 @@ pub fn arrange_units(page: &Page, ids: &[&str]) -> AppResult<Vec<ArrangeUnit>> {
         }
     }
     let wanted: HashSet<&str> = ids.iter().copied().collect();
+    let bases: Vec<_> = page
+        .elements
+        .iter()
+        .filter(|e| wanted.contains(e.base().id.as_str()))
+        .map(|e| crate::engine::render::presented_base(page, e))
+        .collect();
+    Ok(presented_units(&bases))
+}
+
+fn presented_units(bases: &[ElementBase]) -> Vec<ArrangeUnit> {
     let mut slot_of: HashMap<(&str, bool), usize> = HashMap::new();
     let mut units: Vec<ArrangeUnit> = Vec::new();
-    for element in &page.elements {
-        let base = element.base();
-        if !wanted.contains(base.id.as_str()) {
-            continue;
-        }
+    for base in bases {
         let grouped = base.group_id.is_some();
         // 组按组 id 认，独立元素按自己的 id 认（第二项区分两者，重名也不会撞）
         let key = (
             base.group_id.as_deref().unwrap_or(base.id.as_str()),
             grouped,
         );
-        let bounds = element_bounds(&crate::engine::render::presented_base(page, element));
+        let bounds = element_bounds(base);
         let slot = *slot_of.entry(key).or_insert_with(|| {
             units.push(ArrangeUnit {
                 ids: Vec::new(),
@@ -948,7 +1007,59 @@ pub fn arrange_units(page: &Page, ids: &[&str]) -> AppResult<Vec<ArrangeUnit>> {
         }
         unit.ids.push(base.id.clone());
     }
-    Ok(units)
+    units
+}
+
+fn axis_range(bounds: Bounds, axis: DistributeAxis) -> (f64, f64) {
+    match axis {
+        DistributeAxis::Horizontal => (bounds.min_x, bounds.max_x),
+        DistributeAxis::Vertical => (bounds.min_y, bounds.max_y),
+    }
+}
+
+pub fn selection_gaps(bases: &[ElementBase]) -> (Option<f64>, Option<f64>) {
+    if bases.len() < 2 {
+        return (None, None);
+    }
+    let units = presented_units(bases);
+    let gap = |axis| {
+        let mut ranges: Vec<_> = units.iter().map(|u| axis_range(u.bounds, axis)).collect();
+        ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut gaps = ranges.windows(2).map(|r| r[1].0 - r[0].1);
+        let first = gaps.next()?;
+        gaps.all(|value| (value - first).abs() < 1e-6)
+            .then_some(first)
+    };
+    (
+        gap(DistributeAxis::Horizontal),
+        gap(DistributeAxis::Vertical),
+    )
+}
+
+/// 固定最左或最上单元。相同坐标按页面顺序，不改变组内相对位置。
+pub fn set_gap(page: &Page, ids: &[&str], axis: DistributeAxis, gap: f64) -> AppResult<ChangeSet> {
+    if !gap.is_finite() || gap.abs() > MAX_ELEMENT_SIZE {
+        return Err(AppError::InvalidInput("间距超出范围".into()));
+    }
+    let mut units = arrange_units(page, ids)?;
+    units.sort_by(|a, b| {
+        axis_range(a.bounds, axis)
+            .0
+            .total_cmp(&axis_range(b.bounds, axis).0)
+    });
+    let mut deltas = Vec::new();
+    if let Some(first) = units.first() {
+        let mut cursor = axis_range(first.bounds, axis).1;
+        for (i, unit) in units.iter().enumerate().skip(1) {
+            let (start, end) = axis_range(unit.bounds, axis);
+            let delta = cursor + gap - start;
+            if delta.abs() > 1e-8 {
+                deltas.push((i, delta));
+            }
+            cursor = end + delta;
+        }
+    }
+    move_along(page, &units, axis, &deltas)
 }
 
 /// 把一组元素对齐到它们共同包围盒的目标线。组合按整组算一个单元（见 [`arrange_units`]），
@@ -1170,8 +1281,17 @@ pub fn distribute_with(
                 .collect()
         }
     };
+    move_along(page, &units, axis, &deltas)
+}
+
+fn move_along(
+    page: &Page,
+    units: &[ArrangeUnit],
+    axis: DistributeAxis,
+    deltas: &[(usize, f64)],
+) -> AppResult<ChangeSet> {
     let mut updated = Vec::new();
-    for &(unit, delta) in &deltas {
+    for &(unit, delta) in deltas {
         let (dx, dy) = match axis {
             DistributeAxis::Horizontal => (delta, 0.0),
             DistributeAxis::Vertical => (0.0, delta),

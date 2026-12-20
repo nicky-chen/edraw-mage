@@ -14,9 +14,7 @@ const RULER_UNIT_KEY = "editor.rulerUnit";
 export function readRulerUnit(): RulerUnit {
   try {
     const stored = window.localStorage.getItem(RULER_UNIT_KEY);
-    return (RULER_UNITS as readonly string[]).includes(stored ?? "")
-      ? (stored as RulerUnit)
-      : "mm";
+    return (RULER_UNITS as readonly string[]).includes(stored ?? "") ? (stored as RulerUnit) : "mm";
   } catch {
     return "mm";
   }
@@ -28,4 +26,22 @@ export function writeRulerUnit(unit: RulerUnit) {
   } catch {
     // 存不下就只在本次会话生效
   }
+}
+
+/** 一个单位是多少 pt（1 英寸 = 72 pt = 25.4 mm，所以 1 mm = 72 / 25.4 pt）。 */
+export const UNIT_PT: Record<RulerUnit, number> = {
+  mm: 72 / 25.4,
+  cm: 72 / 2.54,
+  in: 72,
+  pt: 1,
+};
+
+/** 文档坐标（pt）→ 标尺单位的数值。 */
+export function toRulerUnit(pt: number, unit: RulerUnit): number {
+  return pt / UNIT_PT[unit];
+}
+
+/** 标尺单位的数值 → 文档坐标（pt）。 */
+export function fromRulerUnit(value: number, unit: RulerUnit): number {
+  return value * UNIT_PT[unit];
 }

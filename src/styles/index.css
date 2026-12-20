@@ -155,3 +155,10 @@
   [data-ribbon-tab="home"] .arrange-actions { @apply gap-x-2; }
   [data-ribbon-tab="home"] .arrange-actions > div > button > svg:first-child { @apply h-5 w-5; }
 }
+
+.arrange-grid svg {
+  @apply h-5 w-5;
+  --icon-blue: var(--foreground);
+  --icon-blue-light: var(--muted-foreground);
+  --icon-gray: var(--foreground);
+}

@@ -741,7 +741,21 @@ mod tests {
         layer(&mut state, "B");
         let b1 = rect(&mut state, 3);
         let original = strings(&[&d1, &a1, &a2, &b1]);
+        select(&mut state, &[&b1]);
+        let only = crate::commands::scene_snapshot(&state, 1.0)
+            .unwrap()
+            .selection
+            .unwrap();
+        assert_eq!((only.can_raise, only.can_lower), (Some(false), Some(false)));
         select(&mut state, &[&a1]);
+        let bottom = crate::commands::scene_snapshot(&state, 1.0)
+            .unwrap()
+            .selection
+            .unwrap();
+        assert_eq!(
+            (bottom.can_raise, bottom.can_lower),
+            (Some(true), Some(false))
+        );
         arrange(
             &mut state,
             ArrangeAction::Reorder {

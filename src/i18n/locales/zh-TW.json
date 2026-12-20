@@ -382,7 +382,16 @@
       "lockRatio": "鎖定長寬比",
       "angle": "角度",
       "x": "X",
-      "y": "Y"
+      "y": "Y",
+      "targetPage": "相對頁面",
+      "gap": "間距",
+      "horizontalGap": "橫向間距",
+      "verticalGap": "縱向間距",
+      "same": "等大小",
+      "precision": "精確度",
+      "remember": "記住選擇",
+      "alignTitle": "對齊與分佈",
+      "sizeTitle": "大小和位置"
     },
     "moreOptions": "{{label}}：更多選項",
     "moreOptionsNamed": "{{name}}更多選項",

@@ -382,7 +382,16 @@
       "lockRatio": "锁定纵横比",
       "angle": "角度",
       "x": "X",
-      "y": "Y"
+      "y": "Y",
+      "targetPage": "相对页面",
+      "gap": "间距",
+      "horizontalGap": "横向间距",
+      "verticalGap": "纵向间距",
+      "same": "等大小",
+      "precision": "精确度",
+      "remember": "记住选择",
+      "alignTitle": "对齐与分布",
+      "sizeTitle": "大小和位置"
     },
     "moreOptions": "{{label}}：更多选项",
     "moreOptionsNamed": "{{name}}更多选项",

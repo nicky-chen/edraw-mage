@@ -452,7 +452,7 @@ export function PopupBody({ children, className }: { children: ReactNode; classN
 }
 
 /** 弹层里的分隔线（自定义内容里用）。 */
-export function PopupSeparator() {
+function PopupSeparator() {
   return <div role="separator" className="my-1 h-px bg-border" />;
 }
 

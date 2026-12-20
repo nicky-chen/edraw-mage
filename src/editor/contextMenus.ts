@@ -1,3 +1,4 @@
+import {canReorder} from "@/lib/selectionCaps";
 import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
 import type { Alignment } from "@/lib/types/bindings/Alignment";
@@ -152,7 +153,7 @@ export function buildElementMenu({
   });
   const reorderItems = (): MenuItem[] =>
     REORDERS.map(([order, key]) =>
-      arrangeItem(`reorder-${order}`, t(`ribbon.menu.${key}`), { kind: "reorder", order }),
+      arrangeItem(`reorder-${order}`, t(`ribbon.menu.${key}`), { kind: "reorder", order },!canReorder(scene,order)),
     );
   const choice = <T extends string>(
     id: string,

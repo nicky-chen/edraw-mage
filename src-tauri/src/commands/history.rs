@@ -44,7 +44,9 @@ pub(crate) fn gesture_history_kind(req: &GestureBeginRequest) -> HistoryKind {
 pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind> {
     match action {
         ArrangeAction::Align { .. } => Some(HistoryKind::ArrangeAlign),
-        ArrangeAction::Distribute { .. } => Some(HistoryKind::ArrangeDistribute),
+        ArrangeAction::Distribute { .. } | ArrangeAction::SetGap { .. } => {
+            Some(HistoryKind::ArrangeDistribute)
+        }
         _ => None,
     }
 }

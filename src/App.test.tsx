@@ -1783,9 +1783,8 @@ describe("编辑会话接线", () => {
     expect(
       within(alignMenu).getAllByRole("menuitem", { name: "左对齐" })[0] as HTMLElement,
     ).toBeDisabled();
-    fireEvent.click(
-      within(alignMenu).getAllByRole("menuitem", { name: "左对齐" })[1] as HTMLElement,
-    );
+    fireEvent.click(within(alignMenu).getByRole("checkbox",{name:"相对页面"}));
+    fireEvent.click(within(alignMenu).getByRole("menuitem",{name:"左对齐"}));
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
       action: { kind: "align", alignment: "left", target: "page" },
       zoom: 1,
@@ -2973,6 +2972,8 @@ describe("编辑会话接线", () => {
     fireEvent.click(screen.getByRole("button", { name: "大小" }));
     const width = await screen.findByRole("textbox", { name: "宽度" });
     const height = screen.getByRole("textbox", { name: "高度" });
+    expect(width).toHaveValue("42.33");
+    fireEvent.change(screen.getByRole("combobox",{name:"单位"}),{target:{value:"pt"}});
     expect(width).toHaveValue("120");
     expect(height).toHaveValue("80");
 

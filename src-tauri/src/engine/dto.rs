@@ -171,6 +171,20 @@ pub struct SelectionBox {
     /// 锁了旋转时为假。
     #[serde(default)]
     pub rotatable: bool,
+    /// 当前层中还能上移或下移（组按一个块算）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_raise: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_lower: Option<bool>,
+    /// 排列单元的相邻边界间距。不存在统一间距时省略。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub horizontal_gap: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub vertical_gap: Option<f64>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -425,6 +439,11 @@ pub enum ArrangeAction {
         basis: Option<DistributeBasis>,
         #[serde(default)]
         target: ArrangeTarget,
+    },
+    /// 指定排列单元之间的间距，第一组固定，单位 pt。
+    SetGap {
+        axis: DistributeAxis,
+        gap: f64,
     },
     /// 替换形状：选中的形状换成给定的形状，位置与尺寸不变。选中的里有组合、连接线或文本框时拒绝。
     ReplaceShape {

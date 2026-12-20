@@ -4,10 +4,10 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
-/** 保留两位小数：显示与提交都用它。 */
-const round = (value: number) => Math.round(value * 100) / 100;
-
-const format = (value: number) => String(round(value));
+function round(value: number, precision: number) {
+  const base = 10 ** precision;
+  return Math.round(value * base) / base;
+}
 
 /**
  * 带前缀标签的数字输入：回车或失焦时提交，超出范围的值收到范围内，不是数字就退回原值。
@@ -28,6 +28,8 @@ export function NumberField({
   autoFocus = false,
   hideLabel = false,
   focusMark = false,
+  mixed = false,
+  precision = 2,
 }: {
   /** 字段名（宽度 / 高度），显示在输入框前，也是无障碍名称。 */
   label: string;
@@ -48,6 +50,8 @@ export function NumberField({
   hideLabel?: boolean;
   /** 给输入框打上 `data-autofocus`：所在的下拉浮层打开时焦点落到这里。 */
   focusMark?: boolean;
+  mixed?: boolean;
+  precision?: number;
 }) {
   const { t } = useTranslation();
   // 正在输入的草稿；null 表示没在输入，显示外部值
@@ -55,7 +59,10 @@ export function NumberField({
   // 步进按钮提交过的那个草稿：它已经下发过了，卸载时不再提交一次
   const [sent, setSent] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const clamp = (next: number) => round(Math.min(max, Math.max(min, next)));
+  const format = (n: number) => String(round(n, precision));
+  const display = mixed ? "" : format(value);
+  const suppressBlur = useRef(false);
+  const clamp = (next: number) => Math.min(max, Math.max(min, round(next, precision)));
   /** 草稿里的数：不是数字返回 null。 */
   const parse = (text: string) => {
     const parsed = Number.parseFloat(text);
@@ -63,27 +70,27 @@ export function NumberField({
   };
   // 把草稿提交掉（回车、失焦都走这里）；没在输入就什么都不做
   const commit = () => {
-    if (draft !== null) {
+    if (draft !== null && draft !== sent && draft !== display) {
       const next = parse(draft);
-      if (next !== null && next !== value) onCommit(next);
+      if (next !== null && (mixed || next !== value)) onCommit(next);
     }
     setDraft(null);
     setSent(null);
   };
   // 卸载时提交草稿：焦点元素被移出文档时浏览器不派发失焦事件，靠失焦提交的值会丢。
   // 卸载发生在渲染之外，取不到这次的入参，所以把最近一次渲染的入参记在 ref 里
-  const latest = useRef({ draft, sent, value, onCommit, min, max });
+  const latest = useRef({ draft, sent, value, onCommit, min, max, precision, mixed, display });
   useEffect(() => {
-    latest.current = { draft, sent, value, onCommit, min, max };
+    latest.current = { draft, sent, value, onCommit, min, max, precision, mixed, display };
   });
   useEffect(
     () => () => {
-      const { draft, sent, value, onCommit, min, max } = latest.current;
-      if (draft === null || draft === sent) return;
+      const { draft, sent, value, onCommit, min, max, precision, mixed, display } = latest.current;
+      if (draft === null || draft === sent || draft === display) return;
       const parsed = Number.parseFloat(draft);
       if (!Number.isFinite(parsed)) return;
-      const next = round(Math.min(max, Math.max(min, parsed)));
-      if (next !== value) onCommit(next);
+      const next = Math.min(max, Math.max(min, round(parsed, precision)));
+      if (mixed || next !== value) onCommit(next);
     },
     [],
   );
@@ -98,7 +105,7 @@ export function NumberField({
     const text = format(next);
     setDraft(text);
     setSent(text);
-    if (next !== value) onCommit(next);
+    if (mixed || next !== value) onCommit(next);
   };
 
   return (
@@ -112,24 +119,31 @@ export function NumberField({
           aria-label={label}
           data-autofocus={focusMark ? "" : undefined}
           disabled={disabled}
-          value={draft ?? format(value)}
+          value={draft ?? display}
+          placeholder={mixed ? "—" : undefined}
           onFocus={() => {
-            setDraft(format(value));
+            setDraft(display);
             setSent(null);
           }}
           onChange={(event) => {
             setDraft(event.target.value);
             setSent(null);
           }}
-          onBlur={commit}
+          onBlur={() => {
+            if (!suppressBlur.current) commit();
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               commit();
+              suppressBlur.current = true;
               event.currentTarget.blur();
+              suppressBlur.current = false;
             } else if (event.key === "Escape") {
               // 放弃输入：草稿清掉再失焦（失焦不会提交）
               setDraft(null);
+              suppressBlur.current = true;
               event.currentTarget.blur();
+              suppressBlur.current = false;
             } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
               // 方向键是步进，不让光标在输入框里移动
               event.preventDefault();

@@ -22,23 +22,8 @@ import type { RulerUnit } from "@/lib/rulerUnits";
 
 export { RULER_UNITS, readRulerUnit, writeRulerUnit, type RulerUnit } from "@/lib/rulerUnits";
 
-/** 一个单位是多少 pt（1 英寸 = 72 pt = 25.4 mm，所以 1 mm = 72 / 25.4 pt）。 */
-const UNIT_PT: Record<RulerUnit, number> = {
-  mm: 72 / 25.4,
-  cm: 72 / 2.54,
-  in: 72,
-  pt: 1,
-};
-
-/** 文档坐标（pt）→ 标尺单位的数值。 */
-export function toRulerUnit(pt: number, unit: RulerUnit): number {
-  return pt / UNIT_PT[unit];
-}
-
-/** 标尺单位的数值 → 文档坐标（pt）。 */
-export function fromRulerUnit(value: number, unit: RulerUnit): number {
-  return value * UNIT_PT[unit];
-}
+import {UNIT_PT} from "@/lib/rulerUnits";
+export {toRulerUnit,fromRulerUnit} from "@/lib/rulerUnits";
 
 /** 相邻细刻度在屏幕上至少这么多像素（再密就糊成一片）。 */
 export const RULER_MIN_MINOR_PX = 6;

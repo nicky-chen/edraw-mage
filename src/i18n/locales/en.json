@@ -382,7 +382,16 @@
       "lockRatio": "Lock aspect ratio",
       "angle": "Angle",
       "x": "X",
-      "y": "Y"
+      "y": "Y",
+      "targetPage": "Relative to page",
+      "gap": "Spacing",
+      "horizontalGap": "Horizontal spacing",
+      "verticalGap": "Vertical spacing",
+      "same": "Match size",
+      "precision": "Precision",
+      "remember": "Remember choices",
+      "alignTitle": "Align and distribute",
+      "sizeTitle": "Size and position"
     },
     "moreOptions": "{{label}}: more options",
     "moreOptionsNamed": "{{name}} more options",

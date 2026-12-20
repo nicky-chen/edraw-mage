@@ -69,7 +69,7 @@ const POPUP_MARGIN = 8;
  * 置灰的「即将推出」项带着 `aria-disabled`，跳过。
  */
 const NAVIGABLE =
-  'button:not(:disabled):not([aria-disabled="true"]), input:not(:disabled):not([aria-disabled="true"])';
+  'button:not(:disabled):not([aria-disabled="true"]), input:not(:disabled):not([aria-disabled="true"]), select:not(:disabled)';
 
 /** 只算按钮（不含输入框）：搜索框要把焦点交给「第一项」时用。 */
 const NAVIGABLE_ITEM = 'button:not([disabled]):not([aria-disabled="true"])';
@@ -306,7 +306,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
 
     if (
       event.target instanceof Element &&
-      event.target.closest("input, textarea, [contenteditable]")
+      event.target.closest("input, textarea, select, [contenteditable]")
     ) {
       return;
     }
@@ -423,7 +423,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
                 type="button"
                 title={t(pinned ? "color.unpin" : "color.pin")}
                 aria-pressed={pinned}
-                className="rounded-sm p-1 hover:bg-menu-hover"
+                className="rounded-sm p-1 hover:bg-menu-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border"
                 onClick={() => {
                   if (pinned) {
                     moved.current = null;
@@ -457,7 +457,12 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
                 )}
               >
                 {item.iconNode ? (
-                  <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                  <span
+                    className={cn(
+                      "flex h-4 w-4 shrink-0 items-center justify-center",
+                      item.disabled && "opacity-40",
+                    )}
+                  >
                     {item.iconNode}
                   </span>
                 ) : item.checked !== undefined ? (
@@ -1170,7 +1175,9 @@ export function SplitTrigger({
           disabled || arrowDisabled ? "text-disabled" : triggerState(open),
         )}
       >
-        <svg aria-hidden width="9" height="8" viewBox="0 0 9 8" className="fill-current"><path d="M2 3h5L4.5 6z" /></svg>
+        <svg aria-hidden width="9" height="8" viewBox="0 0 9 8" className="fill-current">
+          <path d="M2 3h5L4.5 6z" />
+        </svg>
       </button>
     </span>
   );

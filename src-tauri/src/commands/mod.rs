@@ -408,7 +408,13 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
             .iter()
             .enumerate()
             .any(|(index, _)| unit_allows(&movable, index, ProtectionAspect::Rotation));
+        let (can_raise, can_lower) = ops::reorder_limits(page, &selected);
+        let (horizontal_gap, vertical_gap) = ops::selection_gaps(&bases);
         Some(SelectionBox {
+            can_raise: Some(can_raise),
+            can_lower: Some(can_lower),
+            horizontal_gap,
+            vertical_gap,
             ids: selected
                 .iter()
                 .map(|element| element.base().id.clone())

@@ -21,4 +21,12 @@ grouped: boolean,
  * 选区能不能旋转（前端照它决定画不画旋转手柄）：选区里的元素全部锁定、或全部被保护清单
  * 锁了旋转时为假。
  */
-rotatable: boolean, };
+rotatable: boolean, 
+/**
+ * 当前层中还能上移或下移（组按一个块算）。
+ */
+can_raise?: boolean, can_lower?: boolean, 
+/**
+ * 排列单元的相邻边界间距。不存在统一间距时省略。
+ */
+horizontal_gap?: number, vertical_gap?: number, };

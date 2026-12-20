@@ -50,6 +50,23 @@ describe("NumberField", () => {
     expect(input).toHaveValue("80");
   });
 
+  it("格式化精度不改原值，混合间距可以显式提交零", () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(
+      <NumberField label="间距" value={12.345678} precision={3} onCommit={onCommit} />,
+    );
+    const field = screen.getByRole("textbox");
+    expect(field).toHaveValue("12.346");
+    fireEvent.focus(field);
+    fireEvent.blur(field);
+    expect(onCommit).not.toHaveBeenCalled();
+    rerender(<NumberField label="间距" value={0} mixed onCommit={onCommit} />);
+    expect(field).toHaveValue("");
+    fireEvent.change(field, { target: { value: "0" } });
+    fireEvent.blur(field);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
   it("显示最多两位小数，不取整", () => {
     render(<NumberField label="宽度" value={120.4567} onCommit={vi.fn()} />);
     expect(screen.getByRole("textbox", { name: "宽度" })).toHaveValue("120.46");
