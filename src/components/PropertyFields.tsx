@@ -1,3 +1,4 @@
+import type { FillTone } from "@/lib/types/bindings/FillTone";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -12,7 +13,7 @@ export function PropertyColor({
 }: {
   color: string;
   themeColors: readonly string[];
-  onPick: (color: string) => void;
+  onPick: (color: string, tone?: FillTone) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<"grid" | "dialog" | null>(null);
@@ -23,9 +24,10 @@ export function PropertyColor({
     setOpen(null);
     trigger.current?.focus({ preventScroll: true });
   }, []);
-  const pick = (value: string) => {
+  const pick = (value: string, tone?: FillTone) => {
     close();
-    onPick(value);
+    if (tone) onPick(value, tone);
+    else onPick(value);
   };
   useLayoutEffect(() => {
     const anchor = trigger.current,

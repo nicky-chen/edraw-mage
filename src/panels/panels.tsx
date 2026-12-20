@@ -296,14 +296,14 @@ export function GuidePanel() {
 
 /** 选择集与改样式的动作：回显取选择集末尾的元素，每次改动都记成「上次使用的值」（与功能区一致）。 */
 function usePanelStyle() {
-  const { scene, setStyle, rememberLastUsed, lastUsed, themeColors, themeFills, themeLine } =
+  const { scene, setStyle, rememberLastUsed, lastUsed, theme, themeColors, themeFills, themeLine } =
     useEditorActions();
   const sel = selectionCaps(scene);
   const stroke = lastUsed.stroke;
   return {
     sel,
     caps: styleCaps(sel),
-    themeColors,
+    themeColors: theme === null ? [] : themeColors,
     setFill: (next: Fill) => {
       setStyle(styleChange({ fill: next }));
       rememberLastUsed({ fill: next });

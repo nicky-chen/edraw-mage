@@ -81,10 +81,12 @@ function actionsFor(scene: SceneDto): PanelActions {
 /** 面板是分页签的（填充 / 线条 / 阴影）：按用例要看的页签渲染。 */
 function renderPanel(item: ReturnType<typeof imageItem>, tab: StyleTab = "fill") {
   const actions = actionsFor(sceneOf(item));
-  if (item.kind !== "image")
+  if (item.kind !== "image") {
+    actions.theme = "business";
     actions.themeColors = ["#0b5ed7", "#c0392b"].flatMap((color) =>
       [60, 30, 0, -30, -45].map((amount) => shadeColor(color, amount)),
     );
+  }
   const view = render(
     <EditorActionsContext.Provider value={actions}>
       <StylePanel tab={tab} onTabChange={() => {}} />
@@ -266,7 +268,7 @@ describe("样式面板 · 填充和线条", () => {
   });
 
   it("渐变的回显：色板默认改起始颜色，可切到终止颜色；角度可步进", () => {
-    const gradient = { from: "#c0392b", to: "#6a1f18", angle: 90, x1: 0, y1: 0, x2: 0, y2: 80 };
+    const gradient = { from: "#c0392b", to: "#902b20", angle: 90, x1: 0, y1: 0, x2: 0, y2: 80 };
     const { actions } = renderPanel(shape({ fill: "#c0392b", gradient }));
     expect(screen.getByRole("button", { name: "渐变填充" })).toHaveAttribute(
       "aria-pressed",
@@ -287,7 +289,7 @@ describe("样式面板 · 填充和线条", () => {
           kind: "gradient",
           color: "#c0392b",
           opacity: 1,
-          gradient: { to: "#6a1f18", angle: 105 },
+          gradient: { to: "#902b20", angle: 105 },
         },
       }),
     );
@@ -295,7 +297,7 @@ describe("样式面板 · 填充和线条", () => {
     // 切到终止颜色：色板改的是终止色
     fireEvent.click(button("终止颜色"));
     fireEvent.click(button("颜色"));
-    expect(button("#6a1f18")).toHaveAttribute("aria-pressed", "true");
+    expect(button("#902b20")).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(button("#0b5ed7"));
     expect(actions.setStyle).toHaveBeenLastCalledWith(
       expect.objectContaining({

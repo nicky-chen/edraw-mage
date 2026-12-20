@@ -5396,11 +5396,12 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
     const themeSwatches = within(screen.getByRole("group", { name: "主题颜色" })).getAllByRole(
       "button",
     );
-    expect(themeSwatches.map((node) => node.getAttribute("aria-label"))).toEqual(theme.colors);
-    // 当前填充是白色，不在主题颜色里：没有高亮
-    expect(
-      themeSwatches.filter((node) => node.getAttribute("aria-pressed") === "true"),
-    ).toHaveLength(0);
+    expect(themeSwatches).toHaveLength(70);
+    // 应用主题时第三列随主题变化，整列由同一个基色生成。中性色仍能选中。
+    expect(themeSwatches[2]).toHaveAttribute("aria-label", theme.colors[2]);
+    expect(themeSwatches[12]).toHaveAttribute("aria-label", "#cedff7");
+    expect(themeSwatches[62]).toHaveAttribute("aria-label", "#0847a1");
+    expect(themeSwatches[0]).toHaveAttribute("aria-pressed", "true");
   });
 
   it("画布：渐变填充照引擎给的端点画定义；透明度不是 1 才写属性；文本框画出底与边框", async () => {

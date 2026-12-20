@@ -1,6 +1,6 @@
+import type { FillTone } from "@/lib/types/bindings/FillTone";
 import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, ArrowLeftRight, AlignJustify, AlignCenter } from "lucide-react";
 import { WidthGlyph, DashGlyph, ArrowGlyph } from "@/components/StyleControls";
 import { NumberField } from "@/components/ui/NumberField";
 import {
@@ -47,11 +47,12 @@ function Cascade({
     const position = () => {
       const owner = anchor.closest('[role="menu"]')!.getBoundingClientRect();
       const bounds = anchor.getBoundingClientRect();
+      const right = window.innerWidth - owner.right;
       const x =
-        owner.right + popup.offsetWidth > window.innerWidth - 8
-          ? owner.left - popup.offsetWidth
-          : owner.right;
-      popup.style.left = Math.max(8, x - 1) + "px";
+        right < popup.offsetWidth + 8 && owner.left > right
+          ? owner.left - popup.offsetWidth + 1
+          : owner.right - 1;
+      popup.style.left = Math.max(8, Math.min(x, window.innerWidth - popup.offsetWidth - 8)) + "px";
       popup.style.top =
         Math.max(8, Math.min(bounds.top - 4, window.innerHeight - popup.offsetHeight - 8)) + "px";
     };
@@ -86,7 +87,8 @@ function Cascade({
       role="group"
       aria-label={label}
       data-cascade
-      className="fixed z-30 max-h-80 w-48 overflow-auto rounded-md bg-background p-1 shadow-md ring-1 ring-border/40"
+      style={{ maxHeight: "min(20rem, calc(100vh - 16px))", maxWidth: "calc(100vw - 16px)" }}
+      className="fixed z-30 w-48 overflow-auto overscroll-contain rounded-md bg-background p-1 shadow-md ring-1 ring-border/40"
     >
       {family === "width" && (
         <>
@@ -157,6 +159,29 @@ function Cascade({
   );
 }
 
+function LineSample({ family }: { family: Family }) {
+  return (
+    <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+      {family === "width" ? (
+        <>
+          <path d="M1 2h14" />
+          <path d="M1 7h14" strokeWidth="2" />
+          <path d="M1 13h14" strokeWidth="3" />
+        </>
+      ) : family === "dash" ? (
+        <>
+          <path d="M1 2h14" />
+          <path d="M1 6h14" strokeDasharray="2 1" />
+          <path d="M1 10h14" strokeDasharray="1 2" />
+          <path d="M1 14h14" strokeDasharray="2 1 1 1" />
+        </>
+      ) : (
+        <path d="M1 2h14m-2 -2 2 2-2 2M15 8H1m2 -2-2 2 2 2M1 14h14m-2 -2 2 2-2 2M3 12l-2 2 2 2" />
+      )}
+    </svg>
+  );
+}
+
 function LineBranches({ selection }: { selection: StyleSelection }) {
   const { t } = useTranslation();
   const [current, setCurrent] = useState<Family | null>(null);
@@ -164,9 +189,9 @@ function LineBranches({ selection }: { selection: StyleSelection }) {
   const cancelLeave = () => window.clearTimeout(leave.current);
   useEffect(() => () => window.clearTimeout(leave.current), []);
   const groups = [
-    ["width", t("ribbon.style.width"), AlignJustify],
-    ["dash", t("ribbon.style.dash"), AlignCenter],
-    ["arrows", t("color.arrows"), ArrowLeftRight],
+    ["width", t("ribbon.style.width")],
+    ["dash", t("ribbon.style.dash")],
+    ["arrows", t("color.arrows")],
   ] as const;
   return (
     <div
@@ -177,7 +202,7 @@ function LineBranches({ selection }: { selection: StyleSelection }) {
         leave.current = window.setTimeout(() => setCurrent(null), 180);
       }}
     >
-      {groups.map(([family, label, Symbol]) => {
+      {groups.map(([family, label]) => {
         const off = family === "arrows" && !selection.sel.connectorCount;
         return (
           <div
@@ -203,15 +228,17 @@ function LineBranches({ selection }: { selection: StyleSelection }) {
             <button
               type="button"
               role="menuitem"
-              className={cn(row, current === family && "bg-menu-hover")}
+              className={cn(row, "px-3.5", current === family && "bg-menu-hover")}
               disabled={off}
               aria-haspopup="menu"
               aria-expanded={current === family}
               onClick={() => setCurrent(family)}
             >
-              <Symbol size={16} />
+              <LineSample family={family} />
               {label}
-              <ChevronRight className="ml-auto" size={12} />
+              <svg aria-hidden className="ml-auto fill-current opacity-70" width="6" height="8">
+                <path d="M1 1v6l4-3z" />
+              </svg>
             </button>
             {!off && current === family && (
               <Cascade family={family} selection={selection} dismiss={() => setCurrent(null)} />
@@ -231,11 +258,11 @@ export function StylePalette({
 }: {
   kind: "fill" | "line";
   selection: StyleSelection;
-  onColor: (color: string | null) => void;
+  onColor: (color: string | null, tone?: FillTone) => void;
   onMore: () => void;
 }) {
   const { t } = useTranslation();
-  const { themeColors, openStyleTab } = useEditorActions();
+  const { theme, themeColors, openStyleTab } = useEditorActions();
   const close = useCloseRibbonMenu();
   const line = kind === "line";
   const disabled = line ? !selection.caps.line : !selection.caps.fill;
@@ -246,11 +273,12 @@ export function StylePalette({
     : selection.fill.color;
   return (
     <PaletteGrid
-      themeColors={themeColors}
+      themeColors={theme === null ? [] : themeColors}
+      line={line}
       current={current}
       disabled={disabled}
-      onColor={(color) => {
-        onColor(color);
+      onColor={(color, tone) => {
+        onColor(color, tone);
         close();
       }}
       onMore={() => {
@@ -261,7 +289,7 @@ export function StylePalette({
       <button
         role="menuitem"
         type="button"
-        className={row}
+        className={cn(row, line && "px-3.5")}
         onClick={() => {
           onColor(null);
           close();

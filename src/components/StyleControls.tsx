@@ -1,3 +1,4 @@
+import type { FillTone } from "@/lib/types/bindings/FillTone";
 import { PropertyColor, PropertyPercent } from "./PropertyFields";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -668,10 +669,10 @@ export function FillEditor({
   const secondary = activeEnd === "to" || activeEnd === "background";
   const tone = secondary ? value?.end_tone : value?.tone;
   const original = tone?.base ?? baseColor;
-  const pickColor = (color: string, percent = 0) => {
+  const pickColor = (color: string, tint?: FillTone) => {
     const send = (next: Fill) => {
       const key = secondary ? "end_tone" : "tone";
-      if (percent) next[key] = { base: original, percent };
+      if (tint?.percent) next[key] = tint;
       else delete next[key];
       onChange(next);
     };
@@ -799,7 +800,7 @@ export function FillEditor({
                 min={-100}
                 value={tone?.percent ?? 0}
                 onCommit={(amount) =>
-                  pickColor(amount ? shadeColor(original, amount) : original, amount)
+                  pickColor(amount ? shadeColor(original, amount) : original, {base: original, percent: amount})
                 }
               />
               <PropertyPercent

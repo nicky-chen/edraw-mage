@@ -222,9 +222,23 @@ try {
         const box = await menu.boundingBox();
         console.log(name, box);
         assert.equal(box.width, 248);
+        assert.equal(box.height,Math.min(name==="线条"?505:410,p.viewportSize().height-16));
         for (const name of ["最近使用颜色", "标准颜色"])
           assert.equal(await menu.getByRole("group", { name }).getByRole("button").count(), 10);
         assert.equal(await menu.locator("fieldset button[title^='#']").count(), 90);
+        const chips = menu.locator("[data-palette-chip]");
+        const bases = await chips.evaluateAll(nodes=>nodes.slice(10,20).map(el=>el.title));
+        assert.deepEqual(bases,["#ffffff","#000000","#04d9c6","#337cff","#3953c8","#ff7474","#ffc933","#7dc3ff","#7694ff","#ff9900"]);
+        const tones = await chips.evaluateAll(nodes=>nodes.slice(20,80).map(el=>el.title));
+        for (const [row,amount] of [80,65,45,25,-10,-25].entries()) {
+          for (let col=2; col<10; col++) {
+            const expected = bases[col].replace(/[0-9a-f]{2}/g, pair=>{
+              const v=parseInt(pair,16);
+              return Math.round(v+((amount>0?255:0)-v)*(Math.abs(amount)/100)).toString(16).padStart(2,"0");
+            });
+            assert.equal(tones[row*10+col],expected);
+          }
+        }
         return menu;
       };
       const curve=(await draw(540, 360, 175, 60)).items[0];
@@ -628,6 +642,18 @@ try {
       await button("取消固定").click();
       const fill = await paletteMenu("填充");
       await snap("palette");
+      {
+        const orange = fill.locator("[data-palette-chip]").nth(29);
+        const result = await editStyle(orange);
+        assert.deepEqual(result.fill_tone, {base:"#ff9900",percent:80});
+        assert.equal(result.fill,"#ffebcc");
+        await paletteMenu("填充");
+        assert.equal(await orange.getAttribute("aria-pressed"),"true");
+        await snap("orange-tone");
+        await p.keyboard.press("Escape");
+        assert.equal((await revertStyle()).fill,orig.fill);
+        await paletteMenu("填充");
+      }
       await button("固定菜单").click();
       const initialBox = await fill.boundingBox();
       await p.mouse.move(initialBox.x + 18, initialBox.y + 16);
@@ -736,6 +762,13 @@ try {
       await p.keyboard.press("Escape");
       assert(await colorButton.evaluate(el=>el===document.activeElement));
       await colorButton.click();
+      {
+        const shade = grid.locator("[data-palette-chip]").nth(29);
+        assert.deepEqual((await editStyle(shade)).fill_tone,{base:"#ff9900",percent:80});
+        assert.equal(await stylePanel.getByRole("slider",{name:"亮度"}).inputValue(),"80");
+        await revertStyle();
+        await colorButton.click();
+      }
       const chosenColor = grid.getByRole("group",{name:"标准颜色"}).getByRole("button",{name:"#0070c0"});
       assert.equal((await editStyle(chosenColor)).fill,"#0070c0");
       await grid.waitFor({state:"detached"});

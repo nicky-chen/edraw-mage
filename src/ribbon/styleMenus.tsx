@@ -1,3 +1,4 @@
+import type { FillTone } from "@/lib/types/bindings/FillTone";
 import { StylePalette } from "./StylePalette";
 import { ColorPickerDialog } from "@/components/ColorPickerDialog";
 import { useState } from "react";
@@ -468,7 +469,7 @@ function PaletteTool({ kind }: { kind: "fill" | "line" }) {
   const defaults = defaultLastUsed(actions);
   const line = kind === "line";
   const current = line ? lineIndicator(sel) : fillIndicator(sel);
-  const onColor = (color: string | null) => {
+  const onColor = (color: string | null, tone?: FillTone) => {
     if (line) {
       if (color === null) patchStroke({ width: 0 });
       else
@@ -478,7 +479,7 @@ function PaletteTool({ kind }: { kind: "fill" | "line" }) {
           ...(stroke.opacity === 0 ? { opacity: 1 } : {}),
         });
     } else {
-      setFill(color === null ? NO_FILL : solidFill(color, fill.opacity || 1));
+      setFill(color === null ? NO_FILL : { ...solidFill(color, fill.opacity || 1), ...(tone && {tone}) });
     }
   };
   return (

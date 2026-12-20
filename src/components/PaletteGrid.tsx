@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Pipette } from "lucide-react";
+import type { FillTone } from "@/lib/types/bindings/FillTone";
 import documentColors from "@/lib/documentColors.json";
 import {
   pushRecentColor,
@@ -8,21 +9,32 @@ import {
   subscribeRecentColors,
   normalizeColor,
 } from "@/lib/recentColors";
-import { shadeColor, themeColorRows } from "@/lib/styleOptions";
+import { shadeColor, themeColorColumns, themeColorRows } from "@/lib/styleOptions";
 import { cn } from "@/lib/utils";
 
 const palette = documentColors.ribbon;
 export const paletteRow =
   "flex h-7 w-full items-center gap-2 rounded-sm px-2.5 text-left text-menu hover:bg-menu-hover focus-visible:bg-menu-hover disabled:text-disabled";
-const shades = [88, 75, 60, 40, 10, -22];
-const defaultColors = [
-  ...palette.base,
-  ...shades.flatMap((s, i) =>
-    palette.base.map((color, j) =>
-      shadeColor(color, j === 0 ? -(8 + i * 8) : j === 1 ? 82 - i * 14 : s),
-    ),
-  ),
-];
+// 第一行是基色。两列灰阶分别从白、黑出发，彩色列使用同一组亮度。
+const levels = [
+  [0, -8, -16, -24, -32, -40, -48],
+  [0, 50, 40, 35, 26, 19, 10],
+  [0, 80, 65, 45, 25, -10, -25],
+] as const;
+
+function mainPalette(colors: readonly string[]) {
+  // 引擎的主题按每列五档传输，第三档为基色。短主题用出厂色补足。
+  const groups = themeColorColumns(colors);
+  const variants = themeColorRows(colors);
+  const bases = palette.base.map((fallback, column) =>
+    column < 2 || column >= groups + 2 ? fallback : variants[groups * 2 + column - 2],
+  );
+  const tones = levels[2].flatMap((_, row) =>
+    bases.map((base, column) => ({ base, percent: levels[Math.min(column, 2)][row] })),
+  );
+  return { tones, colors: tones.map(({ base, percent }) => shadeColor(base, percent)) };
+}
+const defaultColors = mainPalette([]).colors;
 
 /** 八列主题色左侧补两列中性色，避免十列网格让同一色系逐行错位。 */
 export function paletteThemeRows(colors: readonly string[]) {
@@ -41,12 +53,14 @@ function Chips({
   value,
   onPick,
   named = false,
+  tones,
 }: {
   named?: boolean;
   label: string;
   colors: readonly string[];
   value: string | null;
-  onPick: (color: string) => void;
+  tones?: readonly FillTone[];
+  onPick: (color: string, tone?: FillTone) => void;
 }) {
   return (
     <div role="group" aria-label={label} className="mx-auto grid w-fit grid-cols-10 gap-x-1">
@@ -61,11 +75,11 @@ function Chips({
           className={cn(
             "h-palette-chip w-palette-chip hover:z-10 hover:ring-2 hover:ring-primary focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-primary",
             color === value
-              ? "relative z-10 ring-2 ring-primary"
+              ? "relative z-10 border-2 border-background ring-2 ring-primary"
               : "ring-1 ring-inset ring-foreground/5",
           )}
           style={{ backgroundColor: color }}
-          onClick={() => onPick(color)}
+          onClick={() => onPick(color, tones?.[index])}
         />
       ))}
     </div>
@@ -80,12 +94,14 @@ export function PaletteGrid({
   onMore,
   children,
   textPalette,
+  line = false,
 }: {
+  line?: boolean;
   textPalette?: { standard: readonly string[]; more: string };
   themeColors: readonly string[];
   current: string | null;
   disabled?: boolean;
-  onColor: (color: string) => void;
+  onColor: (color: string, tone?: FillTone) => void;
   onMore: () => void;
   children?: ReactNode;
 }) {
@@ -96,13 +112,16 @@ export function PaletteGrid({
     0,
     10,
   );
-  const theme = textPalette ? themeColors : paletteThemeRows(themeColors);
+  const main = textPalette ? null : mainPalette(themeColors);
+  const theme = main?.colors ?? themeColors;
   const selected = current ? normalizeColor(current) : null;
-  const pick = (color: string) => {
+  const pick = (color: string, tone?: FillTone) => {
     if (disabled) return;
     if (color) pushRecentColor(color);
-    onColor(color);
+    if (tone?.percent) onColor(color, tone);
+    else onColor(color);
   };
+  const actionRow = cn(paletteRow, line && "px-3.5");
   const Dropper = (
     window as Window & { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }
   ).EyeDropper;
@@ -139,10 +158,10 @@ export function PaletteGrid({
         event.stopPropagation();
         next.focus();
       }}
-      className="min-w-0 space-y-3 pt-2.5 disabled:opacity-50"
+      className="min-w-0 space-y-3 pt-2 disabled:opacity-50"
     >
       <div>
-        <p className="mb-2 px-2.5">{t("color.recentColors")}</p>
+        <p className="mb-2 px-2.5 text-menu">{t("color.recentColors")}</p>
         <Chips
           named={!!textPalette}
           label={t("color.recentColors")}
@@ -151,25 +170,21 @@ export function PaletteGrid({
           onPick={pick}
         />
       </div>
-      {!textPalette && (
-        <Chips
-          label={t("color.sample")}
-          colors={
-            theme.length ? defaultColors.slice(0, Math.max(10, 70 - theme.length)) : defaultColors
-          }
-          value={selected}
-          onPick={pick}
-        />
-      )}
       {theme.length > 0 && (
-        <div className={textPalette ? undefined : "!mt-0"}>
+        <div>
           {textPalette && <p className="mb-2 px-2.5">{t("color.themeColors")}</p>}
-          <Chips label={t("color.themeColors")} colors={theme} value={selected} onPick={pick} />
+          <Chips
+            label={t(main && !themeColors.length ? "color.sample" : "color.themeColors")}
+            colors={theme}
+            tones={main?.tones}
+            value={selected}
+            onPick={pick}
+          />
         </div>
       )}
       {(!textPalette || textPalette.standard.length > 0) && (
         <div>
-          <p className="mb-2 px-2.5">{t("color.standardColors")}</p>
+          <p className="mb-1.5 px-2.5 text-menu">{t("color.standardColors")}</p>
           <Chips
             label={t("color.standardColors")}
             colors={textPalette?.standard ?? palette.standard}
@@ -182,7 +197,7 @@ export function PaletteGrid({
         <button
           role="menuitem"
           type="button"
-          className={paletteRow}
+          className={actionRow}
           onClick={() => {
             onMore();
           }}
@@ -190,13 +205,20 @@ export function PaletteGrid({
           {textPalette?.more ?? t("color.pickerTitle")}
           <span
             className="h-4 w-5"
-            style={{ background: "linear-gradient(125deg," + palette.standard.join(",") + ")" }}
+            style={{
+              background:
+                "radial-gradient(closest-side, white, transparent), conic-gradient(from 30deg," +
+                palette.standard.join(",") +
+                "," +
+                palette.standard[0] +
+                ")",
+            }}
           />
         </button>
         <button
           role="menuitem"
           type="button"
-          className={paletteRow}
+          className={actionRow}
           onClick={async () => {
             if (!Dropper) {
               onMore();
@@ -212,7 +234,7 @@ export function PaletteGrid({
           }}
         >
           {t("color.eyedropper")}
-          <Pipette size={15} />
+          <Pipette size={16} strokeWidth={2.5} />
         </button>
         {children}
       </div>
