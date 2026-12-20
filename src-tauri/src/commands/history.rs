@@ -233,6 +233,8 @@ mod tests {
             color: None,
             gradient: None,
             opacity: 1.0,
+            tone: None,
+            end_tone: None,
             tile: None,
         }
     }
@@ -385,6 +387,8 @@ mod tests {
                     color: Some("#00ff00".to_string()),
                     gradient: None,
                     opacity: 1.0,
+                    tone: None,
+                    end_tone: None,
                     tile: None,
                 }),
                 Some(stroke(Some("#0000ff"))),

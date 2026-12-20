@@ -564,6 +564,10 @@ pub fn apply(page: &Page, theme: &Scheme) -> ChangeSet {
                     // 单色填充换成主题的填充色（透明度不变）；渐变与无填充的图形不动。
                     // 图案 / 纹理：前景换成主题的线条色、背景换成主题最浅的填充色（样式不动，
                     // 深浅搭配才看得清）；阴影（连种类）不动
+                    if shape.style.fill.kind == FillKind::Solid || shape.style.fill.is_tiled() {
+                        shape.style.fill.tone = None;
+                        shape.style.fill.end_tone = None;
+                    }
                     match shape.style.fill.kind {
                         FillKind::Solid => {
                             shape.style.fill.color =

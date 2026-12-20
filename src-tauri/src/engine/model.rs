@@ -905,6 +905,14 @@ fn default_opacity() -> f64 {
     1.0
 }
 
+/// 保留亮度调整前的颜色，反复拖动时始终相对这个颜色计算。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/FillTone.ts")]
+pub struct FillTone {
+    pub base: String,
+    pub percent: i16,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/Fill.ts")]
 pub struct Fill {
@@ -923,6 +931,14 @@ pub struct Fill {
     #[serde(default)]
     #[ts(optional)]
     pub tile: Option<TileFill>,
+    /// 主色、渐变起点或图案前景的亮度。color 保留最终颜色，旧版与导出照常读取。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tone: Option<FillTone>,
+    /// 渐变终点或图案背景独立调节。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub end_tone: Option<FillTone>,
 }
 
 impl Fill {
@@ -933,6 +949,8 @@ impl Fill {
             color: None,
             opacity: 1.0,
             gradient: None,
+            tone: None,
+            end_tone: None,
             tile: None,
         }
     }
@@ -944,6 +962,8 @@ impl Fill {
             color: Some(color.into()),
             opacity: 1.0,
             gradient: None,
+            tone: None,
+            end_tone: None,
             tile: None,
         }
     }
@@ -958,6 +978,8 @@ impl Fill {
                 to: to.into(),
                 angle,
             }),
+            tone: None,
+            end_tone: None,
             tile: None,
         }
     }
@@ -996,6 +1018,8 @@ impl Fill {
             color: Some(foreground.into()),
             opacity: 1.0,
             gradient: None,
+            tone: None,
+            end_tone: None,
             tile: Some(TileFill {
                 style: TileStyle::effective(kind, style),
                 background: background.into(),
@@ -1438,6 +1462,8 @@ mod tests {
                     to: "#000000".to_string(),
                     angle: 0.0
                 }),
+                tone: None,
+                end_tone: None,
                 tile: None,
             }
         );

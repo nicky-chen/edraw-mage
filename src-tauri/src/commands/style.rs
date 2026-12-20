@@ -44,6 +44,9 @@ fn refits_text(wrap: Option<bool>, auto_fit: Option<AutoFit>) -> bool {
 /// 校验样式请求里的色值：填充（单色或渐变的两色）、线条、阴影、文字色。
 fn validate_style_request(req: &StyleRequest) -> AppResult<()> {
     if let Some(fill) = &req.fill {
+        for tone in [&fill.tone, &fill.end_tone].into_iter().flatten() {
+            validate_color(&tone.base, "亮度基色")?;
+        }
         match &fill.kind {
             FillKind::None => {}
             FillKind::Solid => {
@@ -209,6 +212,29 @@ fn normalize_fill(mut fill: Fill) -> Fill {
         fill.tile = Some(TileFill { style, background });
     } else {
         fill.tile = None;
+    }
+    let end = match fill.kind {
+        FillKind::Gradient => fill.gradient.as_mut().map(|gradient| &mut gradient.to),
+        FillKind::Pattern | FillKind::Texture => {
+            fill.tile.as_mut().map(|tile| &mut tile.background)
+        }
+        _ => None,
+    };
+    for (channel, color) in [
+        (&mut fill.tone, fill.color.as_mut()),
+        (&mut fill.end_tone, end),
+    ] {
+        if let (Some(mut tone), Some(color)) = (channel.take(), color) {
+            tone.percent = tone.percent.clamp(-100, 100);
+            if tone.percent == 0 {
+                *color = tone.base;
+            } else if let Some(result) =
+                crate::engine::theme::tint_shade(&tone.base, f64::from(tone.percent) / 100.0)
+            {
+                *color = result;
+                *channel = Some(tone);
+            }
+        }
     }
     fill
 }
@@ -929,6 +955,8 @@ mod tests {
                     color: None,
                     opacity: 1.0,
                     gradient: None,
+                    tone: None,
+                    end_tone: None,
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
@@ -983,6 +1011,8 @@ mod tests {
                     color: None,
                     opacity: 1.0,
                     gradient: None,
+                    tone: None,
+                    end_tone: None,
                     tile: None,
                 }),
                 stroke: None,
@@ -1333,6 +1363,8 @@ mod tests {
             color: Some("#ff0000".to_string()),
             opacity: 1.0,
             gradient: None,
+            tone: None,
+            end_tone: None,
             tile: None,
         });
         let scene = handle_element_style_set(&mut state, fill_only).expect("只改填充");
@@ -1378,6 +1410,8 @@ mod tests {
                 color: Some("#ff0000".to_string()),
                 opacity: 1.0,
                 gradient: None,
+                tone: None,
+                end_tone: None,
                 tile: None,
             }),
             stroke: None,
@@ -1840,6 +1874,8 @@ mod tests {
                 color: None,
                 opacity: 1.0,
                 gradient: None,
+                tone: None,
+                end_tone: None,
                 tile: None,
             }),
             stroke: None,
@@ -1868,6 +1904,43 @@ mod tests {
     }
 
     #[test]
+    fn fill_tones_roundtrip_and_undo_independently() {
+        use crate::engine::model::FillTone;
+        let mut state = state_with_shape();
+        let mut fill = Fill::gradient("#ffffff", "#ffffff", 90.0);
+        fill.tone = Some(FillTone {
+            base: "#000000".into(),
+            percent: 80,
+        });
+        fill.end_tone = Some(FillTone {
+            base: "#ff0000".into(),
+            percent: -50,
+        });
+        let scene = style(&mut state, fill_only(fill));
+        let item = &scene.items[0];
+        assert_eq!(item.fill.as_deref(), Some("#cccccc"));
+        assert_eq!(item.gradient.as_ref().unwrap().to, "#800000");
+        assert_eq!(item.fill_tone.as_ref().unwrap().percent, 80);
+        assert_eq!(item.fill_end_tone.as_ref().unwrap().percent, -50);
+        let Element::Shape(shape) =
+            serde_json::from_value::<Element>(element_json(&state, 0)).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(shape.style.fill.tone, item.fill_tone);
+        assert_eq!(shape.style.fill.end_tone, item.fill_end_tone);
+        let mut next = shape.style.fill;
+        next.tone.as_mut().unwrap().percent = 0;
+        let reset = style(&mut state, fill_only(next));
+        assert_eq!(reset.items[0].fill.as_deref(), Some("#000000"));
+        assert!(reset.items[0].fill_tone.is_none());
+        assert_eq!(reset.items[0].fill_end_tone, item.fill_end_tone);
+        let restored =
+            crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+        assert_eq!(restored.items[0].fill_tone, item.fill_tone);
+    }
+
+    #[test]
     fn fill_and_stroke_opacity_are_set_clamped_and_survive_undo_and_format_paint() {
         let mut state = state_with_shape();
         let scene = style(
@@ -1878,6 +1951,8 @@ mod tests {
                     color: Some("#017fff".to_string()),
                     opacity: 0.35,
                     gradient: None,
+                    tone: None,
+                    end_tone: None,
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
@@ -1930,6 +2005,8 @@ mod tests {
                 color: Some("#e74c3c".to_string()),
                 opacity: 0.5,
                 gradient: None,
+                tone: None,
+                end_tone: None,
                 tile: None,
             }),
         );
@@ -1998,6 +2075,8 @@ mod tests {
                     color: Some("#d9ecff".to_string()),
                     opacity: 0.8,
                     gradient: None,
+                    tone: None,
+                    end_tone: None,
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
@@ -2057,6 +2136,8 @@ mod tests {
                 color: Some("#fff8ef".to_string()),
                 opacity: 1.0,
                 gradient: None,
+                tone: None,
+                end_tone: None,
                 tile: None,
             }),
         );
@@ -2108,6 +2189,8 @@ mod tests {
                 color: Some("red".to_string()),
                 opacity: 1.0,
                 gradient: None,
+                tone: None,
+                end_tone: None,
                 tile: None,
             }),
         );
@@ -2154,6 +2237,8 @@ mod tests {
                     to: "blue".to_string(),
                     angle: 0.0,
                 }),
+                tone: None,
+                end_tone: None,
                 tile: None,
             }),
         );
@@ -2172,6 +2257,8 @@ mod tests {
                     color: Some("#ABCDEF".to_string()),
                     opacity: 1.0,
                     gradient: None,
+                    tone: None,
+                    end_tone: None,
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
@@ -3014,6 +3101,8 @@ mod tests {
                 color: None,
                 opacity: 1.0,
                 gradient: None,
+                tone: None,
+                end_tone: None,
                 tile: None,
             }),
         );
@@ -3034,6 +3123,8 @@ mod tests {
                 color: Some("#c0392b".to_string()),
                 opacity: 1.0,
                 gradient: None,
+                tone: None,
+                end_tone: None,
                 tile: None,
             }),
         );

@@ -151,7 +151,11 @@ export const hasVisibleStroke = (item: RenderItem) =>
  *  前景色与样式在渲染项的 `pattern` 里。 */
 export function fillOf(item: RenderItem | null): Fill | null {
   if (!item || item.fill === null) return NO_FILL;
-  const common = { opacity: item.fill_opacity };
+  const common = {
+    opacity: item.fill_opacity,
+    ...(item.fill_tone ? { tone: item.fill_tone } : {}),
+    ...(item.fill_end_tone ? { end_tone: item.fill_end_tone } : {}),
+  };
   if (item.pattern) {
     return {
       kind: item.pattern.kind,

@@ -663,24 +663,33 @@ export function FillEditor({
     current ??
     (tiled ? (activeEnd === "background" ? fallbackColor : foregroundFallback) : fallbackColor);
 
-  const pickColor = (color: string) => {
+  const secondary = activeEnd === "to" || activeEnd === "background";
+  const tone = secondary ? value?.end_tone : value?.tone;
+  const original = tone?.base ?? baseColor;
+  const pickColor = (color: string, percent = 0) => {
+    const send = (next: Fill) => {
+      const key = secondary ? "end_tone" : "tone";
+      if (percent) next[key] = { base: original, percent };
+      else delete next[key];
+      onChange(next);
+    };
     if (!value || value.kind === "none") {
-      onChange(solidFill(color));
+      send(solidFill(color));
     } else if (tiled) {
       if (activeEnd === "background") {
-        onChange({
+        send({
           ...tiled,
           tile: { style: tileStyle ?? defaultTileStyleOf(tiled.kind), background: color },
         });
       } else {
-        onChange({ ...tiled, color });
+        send({ ...tiled, color });
       }
     } else if (mono && gradient) {
-      onChange({ ...value, color, gradient: { ...gradient, to: monoEnd(color) } });
+      send({ ...value, color, gradient: { ...gradient, to: monoEnd(color) } });
     } else if (gradient && activeEnd === "to") {
-      onChange({ ...value, gradient: { to: color, angle: gradient.angle } });
+      send({ ...value, gradient: { to: color, angle: gradient.angle } });
     } else {
-      onChange({ ...value, color });
+      send({ ...value, color });
     }
   };
   const pickKind = (kind: FillKind | "mono") => {
@@ -786,8 +795,10 @@ export function FillEditor({
                 key={activeEnd}
                 label={t("ribbon.style.brightness")}
                 min={-100}
-                value={0}
-                onCommit={(amount) => pickColor(shadeColor(baseColor, amount))}
+                value={tone?.percent ?? 0}
+                onCommit={(amount) =>
+                  pickColor(amount ? shadeColor(original, amount) : original, amount)
+                }
               />
               <PropertyPercent
                 label={t("ribbon.style.transparency")}

@@ -4,6 +4,7 @@ import type { AutoFit } from "./AutoFit";
 import type { Bounds } from "./Bounds";
 import type { ConnectorKind } from "./ConnectorKind";
 import type { DashStyle } from "./DashStyle";
+import type { FillTone } from "./FillTone";
 import type { LinearGradient } from "./LinearGradient";
 import type { PatternPaint } from "./PatternPaint";
 import type { PerspectiveShadow } from "./PerspectiveShadow";
@@ -157,4 +158,4 @@ link?: string,
 /**
  * 元素注释的全文（画布给带注释的元素画左上角角标，悬浮显示它）。没有为 `None`。
  */
-note?: string, };
+note?: string, fill_tone?: FillTone, fill_end_tone?: FillTone, };

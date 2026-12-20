@@ -387,6 +387,8 @@ impl Builder<'_> {
                 color: None,
                 opacity: 1.0,
                 gradient: None,
+                tone: None,
+                end_tone: None,
                 tile: None,
             };
             rect.style.stroke.color = stroke.clone();

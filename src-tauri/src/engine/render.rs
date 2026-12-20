@@ -366,6 +366,12 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fill_tone: Option<super::model::FillTone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fill_end_tone: Option<super::model::FillTone>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -559,6 +565,8 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         pattern: None,
         link: base.link.as_ref().map(|link| link.url.clone()),
         note: base.note.clone(),
+        fill_tone: None,
+        fill_end_tone: None,
     }
 }
 
@@ -583,6 +591,8 @@ fn paint_fill(item: &mut RenderItem, fill: &Fill, width: f64, height: f64) {
         }
         _ => item.fill = fill.flat_color().map(str::to_string),
     }
+    item.fill_tone.clone_from(&fill.tone);
+    item.fill_end_tone.clone_from(&fill.end_tone);
     item.fill_opacity = fill.opacity.clamp(0.0, 1.0);
     // 只有渐变才带端点；渐变缺了数据（不该发生）就按起始色到起始色的渐变画，等于单色
     item.gradient = match fill.kind {
@@ -3021,6 +3031,8 @@ mod tests {
                     color: Some("#d9ecff".to_string()),
                     opacity: 0.5,
                     gradient: None,
+                    tone: None,
+                    end_tone: None,
                     tile: None,
                 },
                 stroke: Stroke {
@@ -3773,6 +3785,8 @@ mod tests {
         let mut missing = shape("d", 0.0, 0.0, 10.0, 10.0);
         if let Element::Shape(shape) = &mut missing {
             shape.style.fill = Fill {
+                tone: None,
+                end_tone: None,
                 tile: None,
                 ..Fill::pattern(TileStyle::Brick, "#191919", "#ffffff")
             };

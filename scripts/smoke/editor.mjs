@@ -498,7 +498,12 @@ try {
         await p.mouse.up();
         assert.equal((await reply).status(),200);
         const item = (await call("scene_get",{zoom:1})).items[0];
-        if(label==="亮度") assert.notEqual(item.fill,"#0070c0");
+        if(label==="亮度") {
+          assert.notEqual(item.fill,"#0070c0");
+          assert.equal(item.fill_tone.base,"#0070c0");
+          assert(item.fill_tone.percent>50);
+          await p.waitForFunction(amount=>document.querySelector('input[type="range"][aria-label="亮度"]')?.value===String(amount),item.fill_tone.percent);
+        }
         else assert(item.fill_opacity<0.3);
         const restored=await revertStyle();
         assert.equal(restored.fill,"#0070c0");

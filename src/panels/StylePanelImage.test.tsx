@@ -191,6 +191,29 @@ describe("样式面板 · 填充和线条", () => {
     );
   });
 
+  it("回显亮度，再调亮度以原色为准，回零精确恢复", () => {
+    const { actions } = renderPanel(
+      shape({ fill: "#cccccc", fill_tone: { base: "#000000", percent: 80 } }),
+    );
+    const field = screen.getByRole("textbox", { name: "亮度" });
+    expect(field).toHaveValue("80");
+    fireEvent.change(field, { target: { value: "50" } });
+    fireEvent.blur(field);
+    expect(actions.setStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fill: expect.objectContaining({ color: "#808080", tone: { base: "#000000", percent: 50 } }),
+      }),
+    );
+    fireEvent.change(field, { target: { value: "0" } });
+    fireEvent.blur(field);
+    expect(actions.setStyle.mock.calls.at(-1)?.[0].fill).toEqual({
+      kind: "solid",
+      opacity: 1,
+      gradient: null,
+      color: "#000000",
+    });
+  });
+
   it("右侧透明度、步进和亮度保留原有样式", () => {
     const { actions } = renderPanel(shape({ fill: "#0b5ed7", fill_opacity: 0.8 }));
     fireEvent.change(screen.getByRole("slider", { name: "透明度" }), { target: { value: "60" } });
@@ -210,11 +233,17 @@ describe("样式面板 · 填充和线条", () => {
       }),
     );
 
-    // 亮度：纯视图，以当前色为底色变亮
+    // 亮度以原色为底，保留调整量
     fireEvent.change(screen.getByRole("slider", { name: "亮度" }), { target: { value: "30" } });
     expect(actions.setStyle).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        fill: { kind: "solid", color: "#548ee3", opacity: 0.8, gradient: null },
+        fill: {
+          kind: "solid",
+          color: "#548ee3",
+          opacity: 0.8,
+          gradient: null,
+          tone: { base: "#0b5ed7", percent: 30 },
+        },
       }),
     );
     expect(screen.getByRole("group", { name: "填充类型" })).toBeInTheDocument();

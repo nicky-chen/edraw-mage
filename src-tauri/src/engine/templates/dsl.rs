@@ -552,6 +552,8 @@ impl Sketch {
                 color: None,
                 opacity: 1.0,
                 gradient: None,
+                tone: None,
+                end_tone: None,
                 tile: None,
             },
             paint => Fill {
@@ -559,6 +561,8 @@ impl Sketch {
                 color: Some(self.color_of(paint)),
                 opacity: 1.0,
                 gradient: None,
+                tone: None,
+                end_tone: None,
                 tile: None,
             },
         };

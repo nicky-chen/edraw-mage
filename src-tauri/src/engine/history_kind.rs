@@ -772,6 +772,8 @@ mod tests {
             color: None,
             gradient: None,
             opacity: 1.0,
+            tone: None,
+            end_tone: None,
             tile: None,
         };
         let set = |fill: Option<Fill>, stroke: Option<&str>| {
@@ -994,6 +996,8 @@ mod tests {
                 color: Some("#fff8ef".to_string()),
                 opacity: 1.0,
                 gradient: None,
+                tone: None,
+                end_tone: None,
                 tile: None,
             }
         });
