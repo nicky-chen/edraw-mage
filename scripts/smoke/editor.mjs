@@ -239,6 +239,12 @@ try {
         const box = await menu.boundingBox();
         assert.equal(box.height,height, name + " " + JSON.stringify(box));
         assert.equal(box.width, width, name + " " + JSON.stringify(box));
+        const rule = await menu.getByRole("separator").boundingBox();
+        assert.equal(rule.y-box.y,{"形状":125,"文本":70,"连接线":155}[name]);
+        const mark = await menu.getByRole("menuitemcheckbox").first().locator("span").first().boundingBox();
+        assert.equal(mark.x-box.x,name==="形状"?16:22);
+        assert.equal(mark.width,name==="形状"?12:14);
+        assert.equal(mark.y-box.y,{"形状":135,"文本":83,"连接线":170}[name]);
         await rows.first().hover();
         if (process.env.EM_SHOTS)
           await menu.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });

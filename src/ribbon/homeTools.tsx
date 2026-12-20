@@ -411,7 +411,7 @@ export function ToolsGroup() {
           <RibbonMenu
             label={shapesLabel}
             description={t("ribbon.hint.shapes")}
-            popupClassName="tool-popup min-w-shape-popup pt-0 pb-2.5"
+            popupClassName="tool-popup min-w-shape-popup pt-0"
             trigger={SplitTrigger}
             triggerProps={{
               onMain: () => actions.setDrawTool(drawTool),

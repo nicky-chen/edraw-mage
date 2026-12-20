@@ -129,10 +129,28 @@
 
 [data-ribbon-tab="home"] > div { @apply my-1.5 h-auto; }
 [data-ribbon-tab="home"] > div > div:first-child { @apply pt-0; }
-.tool-popup > button { @apply px-3.5; }
+/* 工具绘图图标与功能区同色，复选框和文字各按弹层的列宽对齐。 */
+.tool-popup {
+  --icon-ink: var(--ribbon-ink);
+  --icon-gray: var(--ribbon-arrow);
+  --tool-rule-gap: 5px;
+}
+.tool-popup > button { @apply px-3.5 text-xs font-medium; }
+.tool-popup > button > svg { @apply -translate-x-px; }
+.tool-popup > button > span:last-child { @apply translate-y-px; }
 .tool-popup:is(.min-w-text-popup, .min-w-connector-popup) > button { @apply pr-2.5; }
-.tool-popup.min-w-shape-popup > [role="separator"] { @apply my-0.5; }
-.tool-popup.min-w-connector-popup > [role="separator"] { @apply mt-1.5; margin-bottom: 5px; }
+.tool-popup:is(.min-w-shape-popup,.min-w-connector-popup) > [role="separator"] {
+  margin-top: var(--tool-rule-gap);
+}
+.tool-popup.min-w-shape-popup > [role="separator"] { @apply mb-0; }
+.tool-popup.min-w-shape-popup { padding-bottom: calc(0.25rem + var(--tool-rule-gap)); }
+.tool-popup.min-w-connector-popup > [role="separator"] { @apply mb-1.5; }
+.tool-popup.min-w-text-popup > [role="separator"] { @apply mx-2.5; }
+.tool-popup > [role="menuitemcheckbox"] { @apply pl-4 gap-2; }
+.tool-popup > [role="menuitemcheckbox"] > span:first-child { @apply mx-0 rounded-none; }
+.tool-popup.min-w-shape-popup > [role="menuitemcheckbox"] { @apply pl-2.5 gap-1.5; }
+.tool-popup.min-w-shape-popup > [role="menuitemcheckbox"] > span:first-child { @apply size-3; }
+.tool-popup > [aria-disabled="true"] { --icon-ink: var(--disabled); --icon-gray: var(--disabled); }
 
 /* 菜单指针移入其他行时，当前工具仍保留语义状态，只让指针下的一行着色。 */
 .ribbon-popup:has(> button:hover:not([aria-disabled])) > button.bg-menu-hover:not(:hover) {
