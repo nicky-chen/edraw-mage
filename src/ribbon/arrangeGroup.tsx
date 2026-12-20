@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type PointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -250,7 +250,6 @@ function readDisplay(): DisplayOptions {
 function SizePopup({
   caps,
   sel,
-  markAngle,
   onSize,
   onPosition,
   onRotation,
@@ -258,8 +257,6 @@ function SizePopup({
 }: {
   caps: ArrangeCaps;
   sel: SelectionCaps;
-  /** 打开弹层是为了输入角度（从「其他旋转选项…」进来）：焦点落到角度上。 */
-  markAngle: boolean;
   onSize: (size: { width?: number; height?: number; keep_ratio?: boolean }) => void;
   onPosition: (position: { x?: number; y?: number }) => void;
   onRotation: (degrees: number) => void;
@@ -353,7 +350,6 @@ function SizePopup({
           step={ROTATION_STEP}
           suffix="°"
           disabled={!caps.rotation}
-          focusMark={markAngle}
           onCommit={onRotation}
         />
       </div>
@@ -418,6 +414,127 @@ function SizePopup({
   );
 }
 
+function TransformButton({
+  name,
+  disabled,
+  run,
+}: {
+  name: "flipHorizontal" | "flipVertical" | "rotateClockwise" | "rotateCounterClockwise";
+  disabled: boolean;
+  run: () => void;
+}) {
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  const label = t("ribbon.menu." + name);
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      aria-label={label}
+      title={label + " " + shortcutLabel(name, isMac())}
+      disabled={disabled}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm hover:bg-menu-hover disabled:opacity-40"
+      onClick={() => {
+        close();
+        run();
+      }}
+    >
+      <Glyph name={name} />
+    </button>
+  );
+}
+
+/** 这里只将表盘上的指针换算为输入值。旋转与受保护对象的处理交给引擎。 */
+function AngleControl({
+  angle,
+  disabled,
+  commit,
+}: {
+  angle: number;
+  disabled: boolean;
+  commit: (degrees: number) => void;
+}) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState<number | null>(null);
+  const read = (e: PointerEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - r.left - r.width / 2;
+    const y = e.clientY - r.top - r.height / 2;
+    if (Math.hypot(x, y) < 2) return 0;
+    const step = e.shiftKey ? ROTATION_STEP : 1;
+    return (Math.round((Math.atan2(x, -y) * 180) / Math.PI / step) * step + 360) % 360;
+  };
+  const value = draft ?? angle;
+  return (
+    <>
+      <button
+        type="button"
+        role="slider"
+        aria-label={t("ribbon.arrange.dial")}
+        aria-valuenow={((value % 360) + 360) % 360}
+        aria-valuemin={0}
+        aria-valuemax={360}
+        disabled={disabled}
+        className="flex h-8 w-8 shrink-0 touch-none items-center justify-center rounded-sm hover:bg-menu-hover disabled:opacity-40"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDraft(read(e));
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) setDraft(read(e));
+        }}
+        onPointerUp={(e) => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+          e.currentTarget.releasePointerCapture(e.pointerId);
+          setDraft(null);
+          const next = read(e);
+          if (next !== angle) commit(next);
+        }}
+        onLostPointerCapture={() => setDraft(null)}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? ROTATION_STEP : 1;
+          const delta = (
+            { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step } as Record<
+              string,
+              number
+            >
+          )[e.key];
+          if (!delta && e.key !== "Home" && e.key !== "End") return;
+          e.preventDefault();
+          e.stopPropagation();
+          commit(
+            e.key === "Home" ? 0 : e.key === "End" ? 359 : (((angle + delta) % 360) + 360) % 360,
+          );
+        }}
+      >
+        <svg
+          width={22}
+          height={22}
+          viewBox="0 0 22 22"
+          aria-hidden
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.5}
+        >
+          <circle cx="11" cy="11" r="9.5" />
+          <path d="M11 11V2" transform={"rotate(" + value + " 11 11)"} />
+        </svg>
+      </button>
+      <NumberField
+        label={t("ribbon.arrange.angle")}
+        hideLabel
+        value={value}
+        min={-360}
+        max={360}
+        disabled={disabled}
+        suffix="°"
+        onCommit={commit}
+      />
+    </>
+  );
+}
+
 /** 「开始」选项卡的排列组。 */
 export function ArrangeGroup() {
   const { t } = useTranslation();
@@ -431,9 +548,6 @@ export function ArrangeGroup() {
   const key = (id: ShortcutId) => shortcutLabel(id, isMac());
   const arrange = (action: ArrangeAction) => actions.arrange(action);
   const anyLocked = sel.items.some((item) => item.locked);
-  // 「大小」弹层受控：「其他旋转选项…」从旋转菜单里把它打开，并把焦点落到角度上
-  const [sizeOpen, setSizeOpen] = useState(false);
-  const [focusAngle, setFocusAngle] = useState(false);
   const canGroup = caps.group || caps.grouped;
 
   return (
@@ -503,52 +617,51 @@ export function ArrangeGroup() {
           pinTitle={b("flip")}
           description={h("flip")}
           disabled={!caps.flip}
-          items={[
-            {
-              label: m("flipHorizontal"),
-              iconNode: <Glyph name="flipHorizontal" />,
-              shortcut: key("flipHorizontal"),
-              onPick: () => arrange({ kind: "flip", horizontal: true }),
-            },
-            {
-              label: m("flipVertical"),
-              iconNode: <Glyph name="flipVertical" />,
-              shortcut: key("flipVertical"),
-              onPick: () => arrange({ kind: "flip", horizontal: false }),
-            },
-          ]}
-        />
+          popupClassName="!w-flip-popup py-1"
+        >
+          <div className="flex h-12 items-center gap-6 px-2.5 pb-1 text-menu">
+            <span>{t("ribbon.arrange.mirror")}</span>
+            {(["flipHorizontal", "flipVertical"] as const).map((id) => (
+              <TransformButton
+                key={id}
+                name={id}
+                disabled={!caps.flip}
+                run={() => arrange({ kind: "flip", horizontal: id === "flipHorizontal" })}
+              />
+            ))}
+          </div>
+        </RibbonMenu>
         <RibbonMenu
           icon="rotate"
           label={b("rotate")}
           pinTitle={b("rotate")}
           description={h("rotate")}
           disabled={!caps.rotate}
-          items={[
-            {
-              label: m("rotateClockwise"),
-              iconNode: <Glyph name="rotateClockwise" />,
-              shortcut: key("rotateClockwise"),
-              onPick: () => arrange({ kind: "rotate", degrees: QUARTER_TURN }),
-            },
-            {
-              label: m("rotateCounterClockwise"),
-              iconNode: <Glyph name="rotateCounterClockwise" />,
-              shortcut: key("rotateCounterClockwise"),
-              onPick: () => arrange({ kind: "rotate", degrees: -QUARTER_TURN }),
-            },
-            menuSeparator(),
-            {
-              label: m("rotateMore"),
-              // 没有可转的图形 / 文本框时角度无处可填：这一项与「大小」一起置灰
-              disabled: !caps.rotation,
-              onPick: () => {
-                setFocusAngle(true);
-                setSizeOpen(true);
-              },
-            },
-          ]}
-        />
+          popupClassName="!w-rotate-popup py-1"
+        >
+          <div className="flex h-12 items-center justify-between px-2.5 pb-1 text-menu">
+            <span>{b("rotate")}</span>
+            {(["rotateClockwise", "rotateCounterClockwise"] as const).map((id) => (
+              <TransformButton
+                key={id}
+                name={id}
+                disabled={!caps.rotate}
+                run={() =>
+                  arrange({
+                    kind: "rotate",
+                    degrees: id === "rotateClockwise" ? QUARTER_TURN : -QUARTER_TURN,
+                  })
+                }
+              />
+            ))}
+            <AngleControl
+              key={actions.scene?.selection?.ids.join(",")}
+              disabled={!caps.rotation}
+              angle={focus?.rotation ?? 0}
+              commit={(degrees) => arrange({ kind: "set_rotation", degrees })}
+            />
+          </div>
+        </RibbonMenu>
         <RibbonMenu
           icon="align"
           label={b("align")}
@@ -572,16 +685,10 @@ export function ArrangeGroup() {
           popupClassName="!w-size-popup py-1 text-menu"
           description={h("size")}
           disabled={!caps.size}
-          open={sizeOpen}
-          onOpenChange={(open) => {
-            setSizeOpen(open);
-            if (!open) setFocusAngle(false);
-          }}
         >
           <SizePopup
             caps={caps}
             sel={sel}
-            markAngle={focusAngle}
             onSize={(size) => arrange({ kind: "set_size", ...size })}
             onPosition={(position) => arrange({ kind: "set_position", ...position })}
             onRotation={(degrees) => arrange({ kind: "set_rotation", degrees })}

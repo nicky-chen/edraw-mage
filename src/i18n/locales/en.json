@@ -391,7 +391,9 @@
       "precision": "Precision",
       "remember": "Remember choices",
       "alignTitle": "Align and distribute",
-      "sizeTitle": "Size and position"
+      "sizeTitle": "Size and position",
+      "mirror": "Mirror",
+      "dial": "Angle dial"
     },
     "moreOptions": "{{label}}: more options",
     "moreOptionsNamed": "{{name}} more options",

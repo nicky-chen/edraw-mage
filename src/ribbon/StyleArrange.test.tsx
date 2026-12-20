@@ -936,11 +936,12 @@ describe("排列 · 位置 / 翻转 / 旋转 / 替换形状", () => {
   it("翻转：水平 / 垂直，带图标与快捷键提示", () => {
     const actions = setup([shape()]);
     fireEvent.click(button("翻转"));
-    expect(
-      within(menu("翻转"))
-        .getAllByRole("menuitem")
-        .map((node) => node.textContent),
-    ).toEqual(["水平翻转Ctrl+Shift+H", "垂直翻转Ctrl+Shift+V"]);
+    const mirrors = within(menu("翻转")).getAllByRole("menuitem");
+    expect(mirrors.map((el) => el.title)).toEqual([
+      "水平翻转 Ctrl+Shift+H",
+      "垂直翻转 Ctrl+Shift+V",
+    ]);
+    expect(mirrors.every((el) => el.querySelector("svg"))).toBe(true);
     fireEvent.click(menuItem(/^垂直翻转/));
     expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "flip", horizontal: false });
     fireEvent.click(button("翻转"));
@@ -958,13 +959,18 @@ describe("排列 · 位置 / 翻转 / 旋转 / 替换形状", () => {
     expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "rotate", degrees: -90 });
   });
 
-  it("「其他旋转选项…」关掉旋转菜单、打开大小弹层，焦点落到角度上", () => {
-    setup([shape()]);
+  it("角度盘与数值框在旋转弹层内直接设置角度", () => {
+    const actions = setup([shape({ rotation: 30 })]);
     fireEvent.click(button("旋转"));
-    fireEvent.click(menuItem("其他旋转选项…"));
-    expect(menu("大小")).toBeInTheDocument();
-    expect(screen.queryByRole("menu", { name: "旋转" })).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "角度" })).toHaveFocus();
+    const control = screen.getByRole("slider", { name: "角度盘" });
+    expect(control).toHaveAttribute("aria-valuenow", "30");
+    fireEvent.keyDown(control, { key: "ArrowRight", shiftKey: true });
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_rotation", degrees: 45 });
+    const degrees = screen.getByRole("textbox", { name: "角度" });
+    fireEvent.change(degrees, { target: { value: "-35.5" } });
+    fireEvent.blur(degrees);
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_rotation", degrees: -35.5 });
+    expect(menu("旋转")).toBeInTheDocument();
   });
 
   it("替换形状：选中的是图形时打开符号选择器", () => {

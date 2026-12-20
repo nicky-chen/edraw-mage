@@ -391,7 +391,9 @@
       "precision": "精确度",
       "remember": "记住选择",
       "alignTitle": "对齐与分布",
-      "sizeTitle": "大小和位置"
+      "sizeTitle": "大小和位置",
+      "mirror": "镜像",
+      "dial": "角度盘"
     },
     "moreOptions": "{{label}}：更多选项",
     "moreOptionsNamed": "{{name}}更多选项",

@@ -161,48 +161,37 @@ function DistributeGlyph({ axis, basis }: { axis: "horizontal" | "vertical"; bas
   );
 }
 
-/** 翻转图标：中轴一侧是实心的原图，另一侧是它的镜像（淡色）。 */
+/** 镜像轴的两侧分别用实色与灰色表示。 */
 function FlipGlyph({ horizontal }: { horizontal: boolean }) {
   return (
     <svg
-      viewBox="0 0 16 16"
-      width={16}
-      height={16}
-      fill="none"
-      aria-hidden="true"
+      width={20}
+      height={20}
+      viewBox="0 0 20 20"
+      aria-hidden
       className={cn(!horizontal && "rotate-90")}
     >
-      <path d="M8 1.5v13" className={AXIS} strokeWidth={1} strokeDasharray="2 1.5" />
-      <path d="M7 8 3.5 4.5v7Z" className="fill-icon-blue" />
-      <path d="M9 8 12.5 4.5v7Z" className={BOX} strokeWidth={1} />
+      <path d="M1 16L9 3v13z" className="fill-icon-ink" />
+      <path d="M19 16L11 3v13z" className="fill-icon-gray" />
     </svg>
   );
 }
 
-/** 旋转图标：带箭头的圆弧，顺时针 / 逆时针。 */
 function RotateGlyph({ clockwise }: { clockwise: boolean }) {
   return (
     <svg
-      viewBox="0 0 16 16"
-      width={16}
-      height={16}
+      width={20}
+      height={20}
+      viewBox="0 0 20 20"
       fill="none"
-      aria-hidden="true"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
       className={cn(!clockwise && "-scale-x-100")}
     >
-      <path
-        d="M12.6 9.2A4.7 4.7 0 1 1 12 5"
-        className="stroke-icon-ink"
-        strokeWidth={1.5}
-        strokeLinecap="round"
-      />
-      <path
-        d="M12.6 1.6v3.6H9"
-        className="stroke-icon-ink"
-        strokeWidth={1.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <rect x="1" y="6" width="12" height="12" className="stroke-icon-ink" />
+      <path d="M8 2h4a5 5 0 0 1 5 5v3m-2-2 2 2 2-2" className="stroke-icon-gray" />
     </svg>
   );
 }
