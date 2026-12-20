@@ -1952,12 +1952,12 @@ export function CanvasStage({
       ? { kind: "port", element_id: id, port: { kind: "auto" } }
       : { kind: "free", point };
   };
-  /** 拉连接线的手势：带上工具当前的线型与避障默认值。都是默认值（直角、避障）就不带字段，
-   *  请求与没有这两个选项时一模一样。 */
+  /** 省略线型会取应用设置。默认值不是直角时，手动选择直角也必须显式传递。 */
   const connectGesture = (start: Endpoint): GestureKind => ({
     kind: "connect",
     start,
-    ...(!freehandConnector && connectorKind !== "orthogonal" ? { connector: connectorKind } : {}),
+    ...(!freehandConnector && (connectorKind !== "orthogonal" || (scene?.connector_defaults?.kind ?? "orthogonal") !== "orthogonal")
+      ? { connector: connectorKind } : {}),
     ...(!avoidObstacles ? { avoid: false } : {}),
     // 「自由曲线」开关开着：这一笔画的是自由曲线（引擎采样指针轨迹）
     ...(freehandConnector ? { freehand: true } : {}),

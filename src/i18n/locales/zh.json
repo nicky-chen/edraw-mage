@@ -517,7 +517,15 @@
     "stylesEmpty": "选中单个图形、文本框或连接线即可保存样式。",
     "stylesError": "无法读写本地样式库，请重试。",
     "stylesEdit": "管理样式",
-    "stylesDone": "完成管理"
+    "stylesDone": "完成管理",
+    "defaults": {
+      "connector": "默认连接线",
+      "font": "默认文本",
+      "futureLines": "仅用于今后新建的连接线",
+      "futureText": "仅用于今后新建的文字",
+      "sample": "中文 ABC",
+      "choice": "{{kind}}，{{width}} pt，{{dash}}，{{arrow}}"
+    }
   },
   "rail": {
     "collapse": "收起侧栏",

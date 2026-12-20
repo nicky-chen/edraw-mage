@@ -517,7 +517,15 @@
     "stylesEmpty": "Select a shape, text box or connector to save its style.",
     "stylesError": "Cannot access local styles. Please try again.",
     "stylesEdit": "Manage styles",
-    "stylesDone": "Done"
+    "stylesDone": "Done",
+    "defaults": {
+      "connector": "Default connectors",
+      "font": "Default text",
+      "futureLines": "Only affects new connectors",
+      "futureText": "Only affects new text",
+      "sample": "ABC 中文",
+      "choice": "{{kind}}, {{width}} pt, {{dash}}, {{arrow}}"
+    }
   },
   "rail": {
     "collapse": "Collapse sidebar",

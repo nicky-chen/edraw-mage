@@ -69,13 +69,13 @@ function defaultsCopy(): AppSettings {
  * 丢弃草稿。语言是例外——它记在浏览器本地、不进数据库，切换立即生效（界面语言要在引擎起来之前
  * 就能读到）。
  */
-export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved?: () => void }) {
   // 关着就不渲染：每次打开都重新挂载下面的主体，草稿、错误、所在分组都从头来
   if (!open) return null;
-  return <SettingsDialogBody onClose={onClose} />;
+  return <SettingsDialogBody onClose={onClose} onSaved={onSaved} />;
 }
 
-function SettingsDialogBody({ onClose }: { onClose: () => void }) {
+function SettingsDialogBody({ onClose, onSaved }: { onClose: () => void; onSaved?: () => void }) {
   const { t, i18n } = useTranslation();
   const [section, setSection] = useState<SectionId>("general");
   /** 本地草稿；null 表示还没从后端读回来。 */
@@ -144,6 +144,7 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
     setSaveError(null);
     try {
       await appSettingsSet(draft);
+      onSaved?.();
       onClose();
     } catch (error) {
       // 写库失败就留在这里：草稿还在，错误给出来，用户可以重试或取消

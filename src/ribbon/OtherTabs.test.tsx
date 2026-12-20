@@ -81,10 +81,10 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 10、设计 2、视图 0、符号 16、高级 6", () => {
+  it("禁用项的数量：插入 10、设计 0、视图 0、符号 16、高级 6", () => {
     const expected: Record<string, number> = {
       insert: 10,
-      design: 2,
+      design: 0,
       view: 0,
       symbols: 16,
       advanced: 6,
@@ -451,11 +451,39 @@ describe("设计选项卡", () => {
     expect(color.parentElement?.getAttribute("title")).toBe("先选一个主题");
   });
 
-  it("连接线 / 文本禁用（其余都已接线）", () => {
-    renderTab("design");
-    for (const name of ["连接线", "文本"]) {
-      expect(screen.getByRole("button", { name }), name).toBeDisabled();
-    }
+  it("连接线预览分两列，键盘沿同列移动，只改默认样式", async () => {
+    const saveStyleDefault = vi.fn().mockResolvedValue(true);
+    const { actions } = renderTab("design", {
+      scene:testScene({connector_defaults:{kind:"orthogonal",width:1,dash:"solid",end_arrow:"triangle"}}),
+      saveStyleDefault,
+    });
+    fireEvent.click(screen.getByRole("button",{name:"连接线"}));
+    const lines=screen.getAllByRole("menuitemradio");
+    expect(lines).toHaveLength(12);
+    expect(lines[0]).toHaveFocus();
+    expect(lines[0]).toHaveAttribute("aria-checked","true");
+    fireEvent.keyDown(lines[0],{key:"ArrowDown"});
+    expect(lines[2]).toHaveFocus();
+    fireEvent.click(lines[2]);
+    await waitFor(()=>expect(screen.queryByRole("menu")).toBeNull());
+    expect(saveStyleDefault).toHaveBeenCalledWith({kind:"connector",style:{
+      kind:"orthogonal",width:1.5,dash:"dash",end_arrow:"open",
+    }});
+    expect(actions.setStyle).not.toHaveBeenCalled();
+  });
+
+  it("文本显示当前与本机字体，搜索后确定，保存失败保留菜单", async () => {
+    const saveStyleDefault=vi.fn().mockResolvedValue(false);
+    const {actions}=renderTab("design",{fonts:["Test Serif","Test Sans"],saveStyleDefault});
+    fireEvent.click(screen.getByRole("button",{name:"文本"}));
+    expect(actions.loadFonts).toHaveBeenCalledOnce();
+    const input=screen.getByRole("searchbox");
+    fireEvent.change(input,{target:{value:"serif"}});
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(1);
+    fireEvent.keyDown(input,{key:"Enter"});
+    expect(saveStyleDefault).toHaveBeenCalledWith({kind:"font",family:"Test Serif"});
+    await waitFor(()=>expect(screen.getByRole("menuitemradio")).toHaveAttribute("aria-disabled","false"));
+    expect(actions.setTextStyle).not.toHaveBeenCalled();
   });
 });
 

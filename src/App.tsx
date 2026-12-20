@@ -368,7 +368,9 @@ export default function App() {
               onOpen={openOpenDialog}
             />
           )}
-          <SettingsDialog open={settingsOpen} onClose={closeSettings} />
+          <SettingsDialog open={settingsOpen} onClose={closeSettings} onSaved={() => {
+            if (scene) void session.loadScene(docViews.current[scene.doc.id]?.zoom ?? 1);
+          }} />
           <OpenDialog
             open={openDialogOpen}
             onClose={closeOpenDialog}

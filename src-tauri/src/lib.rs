@@ -60,6 +60,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::theme::font_families,
         commands::settings::app_settings_get,
         commands::settings::app_settings_set,
+        commands::settings::style_default_set,
         commands::symbols::symbol_catalog,
         commands::symbols::stencil_import,
         commands::symbols::symbol_save,
@@ -452,6 +453,10 @@ mod tests {
             ("layout_preview", json!({"req":{"mode":"grid","gap":32}})),
             ("local_ai", json!({"req":{"kind":"preferences"}})),
             ("app_settings_get", json!({})),
+            (
+                "style_default_set",
+                json!({"req":{"kind":"font","family":"Microsoft YaHei UI"}}),
+            ),
             (
                 "app_settings_set",
                 json!({ "settings": {

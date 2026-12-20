@@ -981,6 +981,54 @@ try {
       await choices.last().click();
       await bg.waitFor({ state: "detached" });
       await snap("design");
+      {
+        const tab = name => p.getByRole("tab",{name,exact:true}).click();
+        const startScene = await call("scene_get",{zoom:1});
+        const designMenu = async (name) => {
+          await button(name).click();
+          const m=p.getByRole("menu",{name,exact:true});
+          assert.equal((await m.boundingBox()).width,248);
+          return m;
+        };
+        const lineMenu = await designMenu("连接线");
+        const presets = lineMenu.getByRole("menuitemradio");
+        assert.equal(await presets.count(),12);
+        assert.equal(await presets.first().getAttribute("aria-checked"),"true");
+        await snap("design-lines");
+        await lineMenu.getByRole("button",{name:"固定菜单"}).click();
+        const dashed=presets.nth(10);
+        await dashed.click();
+        await p.waitForFunction(()=>document.querySelectorAll("[data-pinned] [role=menuitemradio]")[10]?.getAttribute("aria-checked")==="true");
+        await button("取消固定").click();
+        const fontMenu = await designMenu("文本");
+        const options=fontMenu.getByRole("menuitemradio");
+        await options.nth(1).waitFor();
+        const nextFont=await options.nth(1).getAttribute("aria-label");
+        await snap("design-fonts");
+        await fontMenu.getByRole("searchbox").fill(nextFont);
+        await p.keyboard.press("Enter");
+        await fontMenu.waitFor({state:"detached"});
+        const refreshed = await call("scene_get",{zoom:1});
+        assert.deepEqual(refreshed.items,startScene.items);
+        assert.deepEqual(refreshed.selection,startScene.selection);
+        assert.deepEqual(refreshed.history,startScene.history);
+        assert.equal(refreshed.text_defaults.font_family,nextFont);
+        assert.deepEqual(refreshed.connector_defaults,{kind:"curved",width:1.5,dash:"dash",end_arrow:"open"});
+        await p.reload();
+        await button("订单处理流程").waitFor();
+        await button("新建").click();
+        await paper.waitFor();
+        await button("连接线").click();
+        const line=(await draw(550,350,140,60)).items.at(-1);
+        assert.deepEqual([line.connector_kind,line.stroke_width,line.dash,line.end_arrow],["curved",1.5,"dash","open"]);
+        await (await open("连接线")).getByText("连接线",{exact:true}).click();
+        assert.equal((await draw(550,460,140,60)).items.at(-1).connector_kind,"orthogonal");
+        await tab("插入");
+        await button("矢量文本").click();
+        await figures.nth(2).waitFor();
+        assert.equal((await call("scene_get",{zoom:1})).items.at(-1).text_style.font_family,nextFont);
+        console.log("设计默认样式、重载、画线和新建文字验证通过");
+      }
       assert.deepEqual(errors, []);
       console.log("浏览器验证通过");
     } finally {

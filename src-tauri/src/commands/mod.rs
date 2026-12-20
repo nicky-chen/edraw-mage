@@ -94,6 +94,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "font_families",
     "app_settings_get",
     "app_settings_set",
+    "style_default_set",
     "symbol_catalog",
     "stencil_import",
     "symbol_save",
@@ -483,6 +484,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         waypoints,
         // 新文字的默认样式取应用设置（「选项」里的默认文字）
         text_defaults: state.settings.text.text_style(),
+        connector_defaults: Some(state.settings.connector.clone()),
         content_bounds: ops::content_bounds(page),
         // 撤销 / 重做下拉要的步骤清单：只是历史条目上的种类与数量，不碰快照
         history: Some(editor.history.summary()),

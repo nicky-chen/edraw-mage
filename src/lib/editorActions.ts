@@ -1,3 +1,4 @@
+import type { StyleDefaultRequest } from "@/lib/types/bindings/StyleDefaultRequest";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
 import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
 import { createContext, useContext } from "react";
@@ -391,6 +392,7 @@ export interface EditorActions {
   insertTemplate: (id: string, at?: Point, values?: TemplateInsertRequest["values"]) => void;
   textDefaults?: Pick<TextInsertRequest, "wrap" | "auto_fit">;
   setTextDefaults?: (next: Pick<TextInsertRequest, "wrap" | "auto_fit">) => void;
+  saveStyleDefault: (request: StyleDefaultRequest) => Promise<boolean>;
 }
 
 const noop = () => undefined;
@@ -514,6 +516,7 @@ const EMPTY_ACTIONS: EditorActions = {
   insertTemplate: noop,
   textDefaults: {},
   setTextDefaults: noop,
+  saveStyleDefault: async () => false,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

@@ -143,6 +143,10 @@ pub struct SceneDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub lasso: Option<Vec<Point>>,
+    /// 连接线工具与设计菜单回显同一份应用默认值。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub connector_defaults: Option<DefaultConnectorSettings>,
 }
 
 /// 画布上的一个自定义连接点：属于哪个图形的第几个自定义连接点。
@@ -1248,6 +1252,18 @@ pub struct DefaultConnectorSettings {
     pub end_arrow: Arrowhead,
     pub width: f64,
     pub dash: DashStyle,
+}
+
+/// 设计菜单只覆盖一个设置分组，保留选项对话框中的其他值。
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/StyleDefaultRequest.ts"
+)]
+pub enum StyleDefaultRequest {
+    Connector { style: DefaultConnectorSettings },
+    Font { family: String },
 }
 
 impl Default for DefaultConnectorSettings {

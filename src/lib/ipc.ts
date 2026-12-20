@@ -1,3 +1,4 @@
+import type { StyleDefaultRequest } from "@/lib/types/bindings/StyleDefaultRequest";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
 import type {ProjectRequest} from "@/lib/types/bindings/ProjectRequest";
 import type {ProjectReply} from "@/lib/types/bindings/ProjectReply";
@@ -367,6 +368,10 @@ export function fontFamilies(): Promise<string[]> {
 /** 应用设置（「选项」对话框）：当前生效的一份；库里没有的项按默认值。 */
 export function appSettingsGet(): Promise<AppSettings> {
   return call<AppSettings>("app_settings_get");
+}
+
+export function styleDefaultSet(req: StyleDefaultRequest): Promise<AppSettings> {
+  return call<AppSettings>("style_default_set", { req });
 }
 
 /** 整体写回应用设置并立即生效，返回最终生效的一份（越界的值会被夹到合法范围）。 */

@@ -157,6 +157,14 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             let res = commands::settings::handle_app_settings_get(&state)?;
             serde_json::to_value(res).map_err(AppError::from)
         }),
+        ("style_default_set", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::settings::handle_style_default_set,
+            )
+        }),
         ("app_settings_set", |state, body| {
             bridge(
                 state,

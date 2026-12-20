@@ -1,3 +1,4 @@
+import { DesignDefaults } from "./DesignDefaults";
 import {AiContext,AI_TASKS} from "@/components/LocalAi";
 import {Bot,Workflow,ImagePlus,ScanSearch,BookOpen,Scissors,Eraser,WandSparkles,TextCursor,ScanText} from "lucide-react";
 import { useContext,useState, type ComponentType, type ReactNode } from "react";
@@ -432,11 +433,10 @@ function DesignTab() {
             );
           })}
         </Gallery>
-        {/* 颜色：当前主题的配色方案（没选主题时禁用）；连接线 / 文本两档本轮还没建模型——禁用并带提示 */}
+        {/* 颜色作用于主题，连接线和文字默认值作用于之后的新对象。 */}
         <Stack className="mr-1">
           <ThemeSchemeMenu />
-          <PlannedButton variant="small" icon="connectorStyle" label={b("connectorStyle")} />
-          <PlannedButton variant="small" icon="textStyle" label={b("textStyle")} />
+          <DesignDefaults />
         </Stack>
       </RibbonGroup>
       <RibbonGroup label={g("background")}>

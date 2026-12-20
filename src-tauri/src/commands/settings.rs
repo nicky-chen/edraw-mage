@@ -8,7 +8,7 @@
 
 use tauri::State;
 
-use crate::engine::dto::AppSettings;
+use crate::engine::dto::{AppSettings, StyleDefaultRequest};
 use crate::error::AppResult;
 use crate::store::{EngineState, SharedState};
 
@@ -33,6 +33,29 @@ pub fn handle_app_settings_set(
         editor.history.set_limit(settings.history_limit as usize);
     }
     Ok(settings)
+}
+
+pub fn handle_style_default_set(
+    state: &mut EngineState,
+    req: StyleDefaultRequest,
+) -> AppResult<AppSettings> {
+    let mut next = state.settings.clone();
+    match req {
+        StyleDefaultRequest::Connector { style } => next.connector = style,
+        StyleDefaultRequest::Font { family } => next.text.font_family = family,
+    }
+    handle_app_settings_set(state, next)
+}
+
+#[tauri::command]
+pub fn style_default_set(
+    state: State<'_, SharedState>,
+    req: StyleDefaultRequest,
+) -> AppResult<AppSettings> {
+    let mut guard = state
+        .lock()
+        .map_err(|_| crate::error::AppError::StateLock)?;
+    handle_style_default_set(&mut guard, req)
 }
 
 #[tauri::command]
@@ -206,6 +229,39 @@ mod tests {
         db.save_app_settings(&changed()).expect("写库");
         let state = EngineState::new(db);
         assert_eq!(state.settings, changed());
+    }
+
+    #[test]
+    fn design_choices_only_change_future_defaults() {
+        let mut state = EngineState::in_memory();
+        new_doc(&mut state);
+        set(&mut state, changed());
+        let before = crate::commands::scene_snapshot(&state, 1.0).unwrap();
+        let mut expected = changed();
+        expected.text.font_family = "Example".into();
+        let updated = handle_style_default_set(
+            &mut state,
+            StyleDefaultRequest::Font {
+                family: " Example ".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(updated, expected);
+        expected.connector = DefaultConnectorSettings::default();
+        handle_style_default_set(
+            &mut state,
+            StyleDefaultRequest::Connector {
+                style: expected.connector.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(state.db.load_app_settings().unwrap(), expected);
+        let after = crate::commands::scene_snapshot(&state, 1.0).unwrap();
+        assert_eq!(after.connector_defaults, Some(expected.connector));
+        assert_eq!(after.text_defaults, expected.text.text_style());
+        assert_eq!(after.history, before.history);
+        assert_eq!(after.items, before.items);
+        assert_eq!(after.selection, before.selection);
     }
 
     // ---- 默认文字 ----

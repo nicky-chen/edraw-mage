@@ -113,7 +113,7 @@ import { PrintSheet } from "./PrintSheet";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
 import { isMacPlatform, matchesShortcut as matchesEditorShortcut } from "./shortcuts";
-import { clipboardAction as clipboardRequest, qrcodeEncode } from "@/lib/ipc";
+import { clipboardAction as clipboardRequest, qrcodeEncode, styleDefaultSet } from "@/lib/ipc";
 
 export interface EditorViewProps {
   /** 文档会话（场景状态与全部编辑命令）。 */
@@ -401,7 +401,7 @@ export function EditorView({
   const [textDefaults,setTextDefaults]=useState<NonNullable<EditorActions["textDefaults"]>>({});
   const [drawTool, setDrawToolState] = useState<DrawTool>("rectangle");
   /** 连接线工具当前的线型。 */
-  const [connectorKind, setConnectorKindState] = useState<ConnectorKind>("orthogonal");
+  const [connectorOverride, setConnectorKindState] = useState<ConnectorKind | null>(null);
   /** 重复当前工具：画完不回选择工具（F4 切换，记在本地）。 */
   const [repeatTool, setRepeatToolState] = useState<boolean>(readRepeatTool);
   /** 嵌套选择：点组成员 / 框到组成员只选成员。 */
@@ -441,6 +441,7 @@ export function EditorView({
   const [qrOpen, setQrOpen] = useState(false);
 
   const scene = session.scene;
+  const connectorKind = connectorOverride ?? scene?.connector_defaults?.kind ?? "orthogonal";
   /** 当前文档的 id：图层浮窗与「当前主题」都按它认文档。 */
   const docId = scene?.doc.id;
   // 文档记住的当前主题（主题标识 + 配色方案，随文档落库）：画廊 /「颜色」菜单照它标出「当前」，
@@ -1324,6 +1325,20 @@ export function EditorView({
     openNoteDialog: () => setNoteDialogOpen(true),
     openLayout:()=>setLayoutOpen(true),
     textDefaults, setTextDefaults,
+    saveStyleDefault: async (req) => {
+      try {
+        await styleDefaultSet(req);
+        if (req.kind === "connector") {
+          setFreehandConnectorState(false);
+          setConnectorKindState(null);
+        }
+        await session.loadScene(zoom);
+        return true;
+      } catch (error) {
+        setActionError(t("settings.saveFailed", { reason: error instanceof Error ? error.message : String(error) }));
+        return false;
+      }
+    },
     openMaterials:(pane)=>{setRailActive(pane);setSidebarOpen(true);},
     insertTemplate:(template,at,values)=>{
       const {x,y}=placeAtVisibleCenter(0,0);
