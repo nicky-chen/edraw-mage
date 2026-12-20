@@ -196,3 +196,30 @@
 .property-slider::-moz-range-thumb {
   @apply h-2 w-2 rounded-full border-2 border-solid border-primary bg-background;
 }
+
+/* 设计：对齐单行命令的图标、文字和下方菜单箭头。 */
+[data-ribbon-tab="design"] > div { @apply my-1.5 h-auto px-2; }
+[data-ribbon-tab="design"] > div > div:first-child { @apply gap-0 pt-0; }
+[data-ribbon-tab="design"] > div:first-child { @apply px-0.5; }
+[data-ribbon-tab="design"] > div:nth-child(2) { @apply border-l-0 pl-1.5 pr-5; }
+[data-ribbon-tab="design"] > div:nth-child(3) { @apply px-3; }
+[data-ribbon-tab="design"] > div:nth-child(3) > div:first-child { @apply gap-0.5; }
+[data-ribbon-tab="design"] > div:last-child { @apply border-r border-border; }
+[data-ribbon-tab="design"] [data-big-command] {
+  @apply h-design-action min-w-0 gap-2 px-2 pt-1.5 hover:bg-menu-hover;
+}
+[data-ribbon-tab="design"] [data-big-command][aria-pressed="true"] { @apply bg-menu-hover text-foreground; }
+[data-ribbon-tab="design"] [data-big-command] > svg:first-child { @apply h-5 w-5; }
+[data-ribbon-tab="design"] [data-big-command] > svg:last-child {
+  @apply bottom-1 right-auto top-auto h-2.5 w-2.5;
+}
+[data-ribbon-tab="design"] :is([data-big-command], .design-split button, .design-defaults button.h-6) > svg:first-child { @apply text-foreground; }
+[data-ribbon-tab="design"] .design-defaults { @apply ml-2.5 gap-0 pt-1; }
+[data-ribbon-tab="design"] .design-defaults button.h-6 { @apply h-5 gap-0.5 px-0.5; }
+[data-ribbon-tab="design"] .design-defaults button.h-6 > svg:first-child { @apply h-3.5 w-3.5; }
+.theme-track { @apply w-16; }
+@media (min-width: 1150px) { .theme-track { @apply w-theme-two; } }
+@media (min-width: 1220px) { .theme-track { @apply w-theme-three; } }
+@media (min-width: 1290px) { .theme-track { @apply w-theme-four; } }
+@media (min-width: 1360px) { .theme-track { @apply w-theme-five; } }
+@media (min-width: 1430px) { .theme-track { @apply w-theme-six; } }

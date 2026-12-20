@@ -345,7 +345,7 @@ export function Ribbon({
         <div
           role="tablist"
           aria-label={t("qat.tabs")}
-          className="ml-2 flex h-full shrink-0 items-stretch"
+          className="ml-2 flex h-full shrink-0 items-stretch xl:ml-6"
         >
           {RIBBON_TAB_IDS.map((id) => {
             const label = t(`tabs.${id}`);
@@ -370,7 +370,8 @@ export function Ribbon({
                     clickTab(id);
                   }}
                   className={cn(
-                    "relative flex h-full items-center gap-0.5 px-2 xl:px-3 text-xs text-foreground hover:text-primary",
+                    "relative flex h-full items-center gap-0.5 px-2 text-xs text-foreground hover:text-primary",
+                    id === "ai" ? "xl:px-1.5" : "xl:px-4",
                     selected && "font-medium text-primary",
                     disabledTab && "text-disabled hover:text-disabled",
                   )}
@@ -386,7 +387,10 @@ export function Ribbon({
                     </span>
                   )}
                   {selected && (
-                    <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary" />
+                    <span className={cn(
+                      "absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary",
+                      id === "ai" ? "xl:inset-x-1.5" : "xl:inset-x-4",
+                    )} />
                   )}
                 </button>
               </span>

@@ -30,10 +30,10 @@ import {
 // 水印（页面属性）。后两个是「切换 + 下拉」的分体大按钮：主体切换开 / 关，箭头打开预置菜单。
 
 /**
- * 分体大按钮的触发器：主体（图标在上、标签在下）切换当前页的开关，右侧的箭头点开预置菜单。
+ * 分体大按钮的触发器：主体（图标在上、标签在下）切换当前页的开关，下方的箭头点开预置菜单。
  * 两半连体：`aria-pressed` 只在主体上，`aria-haspopup` / `aria-expanded` 只在箭头上。
  */
-function BigSplitTrigger({
+export function BigSplitTrigger({
   label,
   disabled,
   open,
@@ -51,39 +51,18 @@ function BigSplitTrigger({
   /** 箭头的无障碍名称（「…的更多选项」）。 */
   arrowLabel: string;
 }) {
-  const state = (on: boolean) =>
-    on ? "bg-accent text-primary hover:bg-accent" : "text-foreground hover:bg-secondary";
   return (
-    <span className={cn("inline-flex h-14 items-stretch", disabled && "text-disabled")}>
-      <button
-        type="button"
-        title={label}
-        aria-label={label}
-        aria-pressed={active}
-        disabled={disabled}
-        onClick={onMain}
-        className={cn(
-          "flex w-12 flex-col items-center justify-start gap-0.5 rounded-l-md pb-0.5 pt-1 text-xs leading-4",
-          disabled ? "text-disabled" : state(active),
-        )}
-      >
-        <Icon name={icon} size={32} className={cn(disabled && "opacity-50")} />
+    <span className={cn("design-split inline-flex h-design-action flex-col items-stretch rounded-md hover:bg-menu-hover", (active || open) && "bg-menu-hover", disabled && "text-disabled")}>
+      <button type="button" aria-label={label} title={label} disabled={disabled}
+        aria-pressed={active} onClick={onMain}
+        className="flex flex-1 flex-col items-center gap-2 px-2 pt-1.5 text-xs leading-4">
+        <Icon name={icon} size={20} className={cn(disabled && "opacity-50")} />
         <span className="whitespace-nowrap">{label}</span>
       </button>
-      <button
-        type="button"
-        title={arrowLabel}
-        aria-label={arrowLabel}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={disabled}
-        onClick={toggle}
-        className={cn(
-          "flex w-5 items-center justify-center rounded-r-md",
-          disabled ? "text-disabled" : state(open),
-        )}
-      >
-        <Icon name="caretDown" size={10} className={cn(!open && !disabled && "text-tertiary")} />
+      <button type="button" title={arrowLabel} aria-label={arrowLabel}
+        aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={toggle}
+        className="flex h-3 items-start justify-center rounded-b-md hover:bg-border">
+        <Icon name="menuTriangle" size={10} className="text-tertiary" />
       </button>
     </span>
   );

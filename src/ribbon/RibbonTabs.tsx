@@ -9,16 +9,16 @@ import { useContext,useRef,useState, type ComponentType, type ReactNode } from "
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
-import { ThemePreview } from "@/components/ThemePreview";
+import { ThemeGallery } from "./ThemeGallery";
 import documentColors from "@/lib/documentColors.json";
 import { textStylePatch, useEditorActions, type RibbonTabId } from "@/lib/editorActions";
 import { ZOOM_PRESETS, zoomOfPreset, zoomPresetOf } from "@/lib/zoomPresets";
 import { cn } from "@/lib/utils";
 
-import { nextThemeId, toggleGridAndMargins, toggleSolidBackground } from "./commandSearch";
+import { toggleGridAndMargins, toggleSolidBackground } from "./commandSearch";
 import { PageSetupButtons } from "./PageSettings";
 import { PlannedButton } from "./PlannedButton";
-import { BigButton, Gallery, RibbonGroup, SmallButton } from "./RibbonControls";
+import { BigButton, RibbonGroup, SmallButton } from "./RibbonControls";
 import {
   BigButtonTrigger,
   RibbonMenu,
@@ -411,7 +411,7 @@ function DesignTab() {
   const pageTrigger=useRef<HTMLButtonElement>(null);
   const { t } = useTranslation();
   const actions = useEditorActions();
-  const { scene, themes, theme, applyTheme, page } = actions;
+  const { scene, page } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   const m = (id: string) => t(`ribbon.menu.${id}`);
@@ -419,44 +419,12 @@ function DesignTab() {
   return (
     <>
       <RibbonGroup>
-        {/* 一键美化（确定性版本）：套用排在当前主题后面的下一套内置主题，循环着来 */}
-        <BigButton
-          icon="beautify"
-          label={b("oneClickBeautify")}
-          tall
-          disabled={themes.length === 0}
-          onClick={() => {
-            const next = nextThemeId(themes, theme);
-            if (next) applyTheme(next);
-          }}
-        />
+        <ThemeGallery quick />
       </RibbonGroup>
-      {/* 主题画廊：点一下给当前页套用；示意小图按主题的配色上色 */}
       <RibbonGroup label={g("beautify")}>
-        <Gallery prev={t("ribbon.themeGalleryPrev")} next={t("ribbon.themeGalleryNext")}>
-          {themes.map((item) => {
-            const label = t(`theme.${item.id}`);
-            const active = item.id === theme;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                title={label}
-                aria-label={label}
-                aria-pressed={active}
-                onClick={() => applyTheme(item.id)}
-                className={cn(
-                  "shrink-0 rounded-md p-0.5 hover:bg-secondary",
-                  active && "bg-accent",
-                )}
-              >
-                <ThemePreview theme={item} />
-              </button>
-            );
-          })}
-        </Gallery>
+        <ThemeGallery />
         {/* 颜色作用于主题，连接线和文字默认值作用于之后的新对象。 */}
-        <Stack className="mr-1">
+        <Stack className="design-defaults">
           <ThemeSchemeMenu />
           <DesignDefaults />
         </Stack>

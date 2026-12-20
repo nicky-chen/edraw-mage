@@ -1,16 +1,14 @@
+import { designIcons } from "./designIcons";
 import type { LucideIcon } from "lucide-react";
 import {
   AArrowDown,
   AArrowUp,
   Anchor,
-  AppWindow,
   Baseline,
   Bold,
   Box,
   Calendar,
   Camera,
-  CaseSensitive,
-  ChartGantt,
   ChartLine,
   Check,
   ChevronDown,
@@ -25,10 +23,8 @@ import {
   CircleHelp,
   Clapperboard,
   Puzzle,
-  Contrast,
   Database,
   Download,
-  Droplet,
   Eraser,
   Eye,
   EyeOff,
@@ -51,7 +47,6 @@ import {
   History,
   Home,
   Image as ImageIcon,
-  ImagePlus,
   Import,
   Italic,
   IterationCw,
@@ -66,7 +61,6 @@ import {
   LockOpen,
   Map as MapIcon,
   Maximize,
-  Maximize2,
   Menu,
   MessageSquare,
   MonitorPlay,
@@ -74,7 +68,6 @@ import {
   MousePointerClick,
   Move,
   MoveHorizontal,
-  Paintbrush,
   Palette,
   Paperclip,
   PenTool,
@@ -83,7 +76,6 @@ import {
   Pin,
   Play,
   Plus,
-  Proportions,
   QrCode,
   Rows3,
   Ruler,
@@ -115,8 +107,6 @@ import {
   Redo2,
   UnfoldVertical,
   User,
-  WandSparkles,
-  Waypoints,
   Workflow,
   X,
   Zap,
@@ -196,24 +186,7 @@ const lucideIcons = {
   attachment: Paperclip,
   comment: MessageSquare,
   qr: QrCode,
-  // 设计
-  beautify: WandSparkles,
   theme: Palette,
-  color: Baseline,
-  connectorStyle: ChartGantt,
-  textStyle: CaseSensitive,
-  bgGrid: Grid3x3,
-  bgSolid: Contrast,
-  bgColor: Paintbrush,
-  bgImage: ImagePlus,
-  borderTitle: Frame,
-  watermark: Droplet,
-  autoExpand: Maximize2,
-  fitToDrawing: Move,
-  orientation: Proportions,
-  pageSize: AppWindow,
-  jumper: Waypoints,
-  unit: Ruler,
   // 视图
   slideshowFirst: MonitorPlay,
   slideshowCurrent: Play,
@@ -294,12 +267,13 @@ const registry: Record<string, IconDef> = {
   ...Object.fromEntries(
     Object.entries(lucideIcons).map(([name, icon]) => [name, { lucide: icon }]),
   ),
+  ...Object.fromEntries(Object.entries(designIcons).map(([name, draw]) => [name, { draw }])),
   ...Object.fromEntries(Object.entries(customIcons).map(([name, draw]) => [name, { draw }])),
   ...Object.fromEntries(Object.entries(templateIcons).map(([name, draw]) => [name, { draw }])),
 };
 
 export type IconName =
-  keyof typeof lucideIcons | keyof typeof customIcons | keyof typeof templateIcons;
+  keyof typeof designIcons | keyof typeof lucideIcons | keyof typeof customIcons | keyof typeof templateIcons;
 
 export interface IconProps {
   name: IconName;

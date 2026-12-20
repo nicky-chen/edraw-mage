@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +45,7 @@ export function BigButton({
     <button
       type="button"
       title={description ? undefined : label}
+      data-big-command={icon}
       aria-description={description}
       aria-label={label}
       aria-pressed={active}
@@ -65,7 +66,7 @@ export function BigButton({
       <Icon name={icon} size={iconSize} className={cn(disabled && "opacity-50")} />
       <span className="whitespace-nowrap">{label}</span>
       {menu && (
-        <Icon name="caretDown" size={8} className="absolute right-0.5 top-0.5 text-tertiary" />
+        <Icon name="menuTriangle" size={8} className="absolute right-0.5 top-0.5 text-tertiary" />
       )}
     </button>
   );
@@ -191,55 +192,6 @@ export function RibbonGroup({
           <Icon name="launcher" size={10} />
         </button>
       )}
-    </div>
-  );
-}
-
-/**
- * 画廊：固定可视宽度的缩略图条（快速样式、主题），放不下的横向滚动；
- * 右侧上下箭头各滚一格（一格 = 第一个缩略图的宽度）。
- */
-export function Gallery({
-  prev,
-  next,
-  children,
-}: {
-  prev: string;
-  next: string;
-  children: ReactNode;
-}) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const scroll = (direction: number) => {
-    const track = trackRef.current;
-    const first = track?.firstElementChild;
-    if (!track || !first) return;
-    track.scrollBy({ left: direction * (first.clientWidth + 2), behavior: "smooth" });
-  };
-  return (
-    <div className="flex items-start gap-0.5">
-      <div ref={trackRef} className="gallery-track flex w-gallery shrink-0 gap-0.5 overflow-x-auto">
-        {children}
-      </div>
-      <span className="flex h-12 shrink-0 flex-col justify-center">
-        <button
-          type="button"
-          aria-label={prev}
-          title={prev}
-          onClick={() => scroll(-1)}
-          className="flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary"
-        >
-          <Icon name="caretUp" size={10} />
-        </button>
-        <button
-          type="button"
-          aria-label={next}
-          title={next}
-          onClick={() => scroll(1)}
-          className="flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary"
-        >
-          <Icon name="menuTriangle" size={10} />
-        </button>
-      </span>
     </div>
   );
 }

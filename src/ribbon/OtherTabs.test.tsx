@@ -248,6 +248,22 @@ describe("插入选项卡", () => {
 });
 
 describe("设计选项卡", () => {
+  it("主题展开与一键美化的下拉使用同一组主题，选择后收起", () => {
+    const {actions}=renderTab("design");
+    for (const label of ["主题", "一键美化更多选项"]) {
+      const trigger=screen.getByRole("button", {name:label});
+      fireEvent.click(trigger);
+      const menu=screen.getByRole("menu");
+      expect(within(menu).getByRole("menuitemradio",{name:"商务蓝"})).toHaveFocus();
+      const last=within(menu).getAllByRole("menuitemradio").at(-1)!;
+      fireEvent.keyDown(document.activeElement!,{key:"End"});
+      expect(last).toHaveFocus();
+      fireEvent.click(last);
+      expect(actions.applyTheme).toHaveBeenLastCalledWith("warm");
+      expect(trigger).toHaveAttribute("aria-expanded","false");
+    }
+  });
+
   it("一键美化：套用排在当前主题后面的下一套，到头循环", () => {
     const next = renderTab("design");
     fireEvent.click(screen.getByRole("button", { name: "一键美化" }));
@@ -485,7 +501,7 @@ describe("设计选项卡", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
-  it("颜色：文档还没记主题时禁用并提示「先选一个主题」，不带下拉箭头", () => {
+  it("颜色：文档未指定且目录里缺少默认主题时禁用并提示「先选一个主题」，不带下拉箭头", () => {
     renderTab("design", { theme: null, themeScheme: 0 });
     const color = screen.getByRole("button", { name: "颜色" });
     expect(color).toBeDisabled();

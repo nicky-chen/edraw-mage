@@ -8731,12 +8731,15 @@ describe("主题方案：文档记主题、「颜色」菜单选方案", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
-  it("文档没记主题时「颜色」禁用并提示；目录没方案时同样不可用", async () => {
+  it("文档没记主题时颜色可展开，选择后才应用默认主题的方案", async () => {
+    mocks.applyTheme.mockImplementation(() => Promise.resolve(sceneWithRect()));
     await openEditor();
     const color = within(screen.getByRole("tabpanel")).getByRole("button", { name: "颜色" });
-    expect(color).toBeDisabled();
-    expect(color).not.toHaveAttribute("aria-haspopup");
-    expect(color.parentElement?.getAttribute("title")).toBe("先选一个主题");
+    fireEvent.click(color);
+    const menu = await screen.findByRole("menu", {name:"颜色"});
+    expect(mocks.applyTheme).not.toHaveBeenCalled();
+    fireEvent.click(within(menu).getByRole("menuitem", {name:"深色"}));
+    expect(lastThemeRequest()).toMatchObject({theme:"default",scheme:1});
   });
 
   it("一键美化沿用：套当前主题的下一套（不带方案，引擎按文档当前方案取）", async () => {

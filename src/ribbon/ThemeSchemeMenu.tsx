@@ -9,17 +9,17 @@ import { RibbonMenu, RibbonMenuHeading, useCloseRibbonMenu } from "./RibbonMenu"
 
 /**
  * 设计 → 美化 组的「颜色」下拉：列出当前主题的各组配色方案，当前方案高亮，选了就给当前页
- * 套用（当前主题 + 该方案）。文档还没记主题时按钮禁用并提示「先选一个主题」（禁用态不带
+ * 套用（当前主题 + 该方案）。文档还没记主题时预览默认方案，目录没有该主题时禁用（禁用态不带
  * 下拉箭头，与「尚未开放的入口」的约定一致）。
  */
 export function ThemeSchemeMenu() {
   const { t } = useTranslation();
   const { themes, theme, themeScheme, applyTheme } = useEditorActions();
   const label = t("ribbon.color");
-  const current = themes.find((item) => item.id === theme) ?? null;
+  const current = themes.find((item) => item.id === (theme ?? "default")) ?? null;
   const schemes = current?.schemes ?? [];
 
-  // 没选主题（或目录里还没有主题）：给不出方案——禁用并提示
+  // 目录尚未加载或缺少需要的主题时无法选择。
   if (!current || schemes.length === 0) {
     return (
       <span title={t("theme.pickFirst")} className="flex">
@@ -35,7 +35,7 @@ export function ThemeSchemeMenu() {
           <SchemeRow
             key={scheme.id}
             scheme={scheme}
-            active={index === themeScheme}
+            active={index === (theme ? themeScheme : 0)}
             onPick={() => applyTheme(current.id, index)}
           />
         ))}

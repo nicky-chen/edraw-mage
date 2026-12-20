@@ -34,6 +34,34 @@ try {
       const before = await scene();
       assert.equal(before.pages.length, 2);
       await click("tab", "设计");
+      const ribbon = p.locator('[data-ribbon-tab="design"]');
+      for (const width of [1100, 1150, 1220, 1290, 1360, 1430, 1454]) {
+        await p.setViewportSize({ width, height: 902 });
+        const [full, visible, strip] = await ribbon.evaluate((el) => [
+          el.scrollWidth,
+          el.clientWidth,
+          el.querySelector(".theme-track").clientWidth,
+        ]);
+        console.log("设计", width, full, visible, strip);
+        assert.equal((strip + 8) % 72, 0);
+        assert.equal(full, visible);
+      }
+      await snap("design-blank");
+      await press("主题");
+      const grid = control("menu", "主题");
+      const cards = grid.getByRole("menuitemradio");
+      assert((await cards.count()) >= 12);
+      await snap("theme-grid");
+      await p.keyboard.press("ArrowDown");
+      assert(await cards.nth(6).evaluate((el) => el === document.activeElement));
+      await p.keyboard.press("Escape");
+      assert(await control("button", "主题").evaluate((el) => el === document.activeElement));
+      await press("一键美化更多选项");
+      await control("menu", "一键美化").waitFor();
+      await p.keyboard.press("Escape");
+      await press("颜色");
+      await control("menu", "颜色").waitFor();
+      await p.keyboard.press("Escape");
       await press("页面设置");
       const dialog = control("dialog", "页面设置");
       const box = await dialog.boundingBox();

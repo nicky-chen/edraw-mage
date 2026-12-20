@@ -639,7 +639,7 @@ export function BigButtonTrigger({
   keepFocus = false,
 }: RibbonMenuTriggerProps & BigButtonTriggerExtra) {
   const button = (
-    <BigButton icon={icon} label={label} menu disabled={disabled} active={open} onClick={toggle} />
+    <BigButton icon={icon} label={label} menu disabled={disabled} active={open} expanded={open} onClick={toggle} />
   );
   return keepFocus ? (
     // 按下时的默认行为是把焦点挪到按钮上（编辑框随之失焦提交）：拦下它，点击照常
