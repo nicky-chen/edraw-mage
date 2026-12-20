@@ -402,6 +402,8 @@ export interface EditorActions {
   saveStyleDefault: (request: StyleDefaultRequest) => Promise<boolean>;
   fontsLoading: boolean;
   openGridSetup: () => void;
+  pagePreview: boolean;
+  togglePagePreview: () => void;
 }
 
 const noop = () => undefined;
@@ -528,6 +530,8 @@ const EMPTY_ACTIONS: EditorActions = {
   saveStyleDefault: async () => false,
   fontsLoading: false,
   openGridSetup: noop,
+  pagePreview: false,
+  togglePagePreview: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

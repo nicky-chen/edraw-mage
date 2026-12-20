@@ -531,10 +531,10 @@ describe("设计选项卡", () => {
 });
 
 describe("视图选项卡", () => {
-  it("缩放是分裂按钮：主体缩小一步，箭头点是缩放预设（当前缩放高亮）", async () => {
+  it("缩放整键打开下拉，只有点选才改变缩放", async () => {
     const { actions } = renderTab("view", { zoom: 1 });
-    fireEvent.click(screen.getByRole("button", { name: "缩小" }));
-    expect(actions.zoomOut).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "缩小" })).toBeNull();
+    expect(screen.getByRole("button", { name: "缩放预设" })).toHaveTextContent("缩放");
     expect(actions.setZoom).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "缩放预设" }));
     const menu = await screen.findByRole("menu", { name: "缩放预设" });
@@ -608,10 +608,17 @@ describe("视图选项卡", () => {
     expect(actions.fitPage).toHaveBeenCalledTimes(1);
   });
 
-  it("图层打开非模态的图层浮窗（画布照常可用）", () => {
+  it("显示组的八项顺序与预览和页面导航器的分工", () => {
     const { actions } = renderTab("view");
-    fireEvent.click(screen.getByRole("button", { name: "图层" }));
-    expect(actions.openLayers).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("checkbox").map(el=>el.textContent)).toEqual([
+      "标尺","分页符","参考线","页边距","网格线","自动扩展","动作按钮","极速连接模式"
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "页面预览" }));
+    expect(actions.togglePagePreview).toHaveBeenCalledOnce();
+    expect(actions.setPageNav).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "更多视图选项" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "粘附" }));
+    expect(actions.setView).toHaveBeenCalledWith({snap:false});
   });
 
   it("网格和页边距主按钮直接展开设置，角标打开有确认步骤的对话框", () => {

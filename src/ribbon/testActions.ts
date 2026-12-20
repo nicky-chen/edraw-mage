@@ -249,6 +249,7 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     // 专注模式、页面导航小窗（状态栏 / 视图选项卡的开关）
     focusMode: false,
     pageNav: false,
+    pagePreview: false,
     layers: [],
     currentLayer: null,
     rulerUnit: "mm",
@@ -334,6 +335,7 @@ const ACTION_NAMES: Record<string, true> = {
   insertTemplate:true,
   openMaterials:true,
   openGridSetup: true,
+  togglePagePreview: true,
   saveStyleDefault: true,
 };
 

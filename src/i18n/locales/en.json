@@ -186,7 +186,7 @@
     "margins": "Margins",
     "gridlines": "Gridlines",
     "actionButton": "Action buttons",
-    "quickLink": "Quick link mode",
+    "quickLink": "Quick connect mode",
     "zoomOut": "Zoom out",
     "pageNav": "Page navigator",
     "fitWidth": "Fit to width",
@@ -579,7 +579,10 @@
       "right": "Right margin",
       "top": "Top margin",
       "bottom": "Bottom margin"
-    }
+    },
+    "pagePreview": "Page preview",
+    "moreView": "More view options",
+    "previewError": "Some page previews could not be loaded"
   },
   "rail": {
     "collapse": "Collapse sidebar",

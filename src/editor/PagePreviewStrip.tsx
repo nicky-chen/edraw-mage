@@ -1,0 +1,157 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Icon } from "@/components/icons/Icon";
+import { pagesRender } from "@/lib/ipc";
+import type { PagePreview } from "@/lib/types/bindings/PagePreview";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import { cn } from "@/lib/utils";
+import { ItemDefs, ItemNode } from "./CanvasStage";
+import { PageBackground } from "./PageBackground";
+import { PageDecorations } from "./Decorations";
+
+/** 引擎按页只读取图，当前页沿用实时场景，不在每一帧手势里重取整本文档。 */
+function usePagePreviews(scene: SceneDto) {
+  const [pages, setPages] = useState<Map<string, PagePreview> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const manifest =
+    scene.pages.length > 1
+      ? JSON.stringify([scene.doc.theme, scene.page.id, scene.pages.map((p) => p.id)])
+      : null;
+  useEffect(() => {
+    if (!manifest) return;
+    let alive = true;
+    pagesRender().then(
+      (all) => {
+        if (!alive) return;
+        setPages(new Map(all.map((page) => [page.id, page])));
+        setFailed(false);
+      },
+      () => {
+        if (alive) setFailed(true);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [manifest]);
+  return {
+    failed: !!manifest && failed,
+    previews: scene.pages.map((page) => ({
+      ...page,
+      items: page.id === scene.page.id ? scene.items : (pages?.get(page.id)?.items ?? []),
+    })),
+  };
+}
+
+/** 每个预览独占 SVG 定义的标识，避免与画布或演示窗口的渐变和阴影冲突。 */
+function PreviewPaper({ page }: { page: PagePreview }) {
+  const prefix = useId();
+  const items = page.items.map((item) => ({ ...item, id: prefix + item.id }));
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox={`0 0 ${page.width} ${page.height}`}
+      className="pointer-events-none max-h-full max-w-full bg-canvas-paper"
+      style={{
+        backgroundColor: page.background ?? undefined,
+        aspectRatio: page.width / page.height,
+      }}
+    >
+      <defs>
+        {items.map((item) => (
+          <ItemDefs key={item.id} item={item} />
+        ))}
+      </defs>
+      <PageBackground image={page.background_image} width={page.width} height={page.height} />
+      <PageDecorations decorations={page.decorations ?? []} />
+      {items.map((item) => (
+        <ItemNode key={item.id} item={item} zoom={1} hideText={false} />
+      ))}
+    </svg>
+  );
+}
+
+export function PagePreviewStrip({
+  scene,
+  choose,
+  close,
+}: {
+  scene: SceneDto;
+  choose: (index: number) => void;
+  close: () => void;
+}) {
+  const { t } = useTranslation();
+  const { previews, failed } = usePagePreviews(scene);
+  const active = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const card = active.current;
+    if (card?.dataset.previewPage === scene.page.id) {
+      card.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    }
+  }, [scene.page.id]);
+  const move = (e: KeyboardEvent<HTMLElement>) => {
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      close();
+      return;
+    }
+    const rows = Array.from(
+      e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-preview-page]"),
+    );
+    const at = rows.indexOf(e.target as HTMLButtonElement);
+    if (at < 0) return;
+    const target = (
+      { Home: 0, End: rows.length - 1, ArrowLeft: at - 1, ArrowRight: at + 1 } as Record<
+        string,
+        number
+      >
+    )[e.key];
+    if (target === undefined) return;
+    e.preventDefault();
+    rows[target]?.focus();
+  };
+  return (
+    <section
+      aria-label={t("ribbon.pagePreview")}
+      className="flex h-preview-strip shrink-0 bg-secondary text-menu"
+      onKeyDown={move}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overscroll-contain px-2.5">
+        {previews.map((page) => {
+          const selected = page.id === scene.page.id;
+          return (
+            <button
+              key={page.id}
+              type="button"
+              data-preview-page={page.id}
+              ref={selected ? active : null}
+              className={cn(
+                "flex h-preview-cell w-preview-strip shrink-0 flex-col items-center gap-2 pt-1.5 hover:bg-border/60 focus-visible:ring-2 focus-visible:ring-primary",
+                selected && "bg-border",
+              )}
+              aria-current={selected ? "page" : undefined}
+              title={page.name}
+              onClick={() => {
+                if (!selected) choose(page.index);
+              }}
+            >
+              <span className="flex h-preview-paper w-preview-cell items-center justify-center">
+                <PreviewPaper page={page} />
+              </span>
+              <span className="max-w-full truncate px-1">{page.name}</span>
+            </button>
+          );
+        })}
+        {failed && <span role="alert">{t("ribbon.previewError")}</span>}
+      </div>
+      <button
+        type="button"
+        aria-label={t("common.close")}
+        onClick={close}
+        className="m-1 flex h-7 w-7 items-center justify-center rounded-sm hover:bg-border"
+      >
+        <Icon name="close" size={16} />
+      </button>
+    </section>
+  );
+}

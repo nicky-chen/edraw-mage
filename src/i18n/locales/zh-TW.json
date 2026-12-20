@@ -186,7 +186,7 @@
     "margins": "頁邊距",
     "gridlines": "格線",
     "actionButton": "動作按鈕",
-    "quickLink": "快速連結模式",
+    "quickLink": "極速連接模式",
     "zoomOut": "縮小",
     "pageNav": "頁面導航",
     "fitWidth": "頁寬",
@@ -579,7 +579,10 @@
       "right": "頁邊距（右）",
       "top": "頁邊距（上）",
       "bottom": "頁邊距（下）"
-    }
+    },
+    "pagePreview": "頁面預覽",
+    "moreView": "更多檢視選項",
+    "previewError": "部分頁面預覽無法載入"
   },
   "rail": {
     "collapse": "收合側邊欄",

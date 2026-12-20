@@ -1153,8 +1153,13 @@ describe("编辑会话接线", () => {
     fireEvent.click(screen.getByRole("button", { name: "退出演示" }));
     await waitFor(() => expect(screen.queryByText("1 / 2")).not.toBeInTheDocument());
 
-    // 单页预览不再有入口：功能区的「页面导航」是导航小窗的开关（见「右键菜单与状态栏」那组）
-    expect(screen.queryByRole("button", { name: "页面预览" })).toBeNull();
+    // 预览全部三页，不自动开始播放或切换页面。
+    const preview = screen.getByRole("button", { name: "页面预览" });
+    fireEvent.click(preview);
+    const strip = await screen.findByRole("region", { name: "页面预览" });
+    expect(strip.querySelectorAll("[data-preview-page]")).toHaveLength(3);
+    expect(screen.queryByRole("dialog", {name:"幻灯片演示"})).toBeNull();
+    fireEvent.click(preview);
 
     // 自定义幻灯片：去掉第一页，从第二页放起
     fireEvent.click(screen.getByRole("button", { name: "自定义幻灯片" }));
@@ -1532,7 +1537,7 @@ describe("编辑会话接线", () => {
       fireEvent.click(screen.getByRole("button", { name: "页宽" }));
       // 只按宽度适配：(1000−150)/842 → 101%
       await waitFor(() => expect(percent()).toHaveTextContent(/^101%/));
-      // 功能区与状态栏各有一个「缩小」；这里点功能区那个（在文档顺序里靠前）
+      // 状态栏仍有单步缩小，功能区打开预设菜单
       fireEvent.click(screen.getAllByRole("button", { name: "缩小" })[0]);
       // 1.0095 ÷ 1.2 → 84%
       await waitFor(() => expect(percent()).toHaveTextContent(/^84%/));
@@ -5921,7 +5926,8 @@ describe("工具与剪贴板", () => {
     if (!item) throw new Error("场景还没有渲染出来");
 
     fireEvent.click(screen.getByRole("tab", { name: "视图" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "嵌套选择" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多视图选项" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "嵌套选择" }));
     fireEvent.click(screen.getByRole("tab", { name: "开始" }));
     pointer(viewport, "down", item, 160, 140);
     await waitFor(() =>
@@ -5954,7 +5960,8 @@ describe("工具与剪贴板", () => {
 
     // 关掉：拾取不带 nested，框选是普通的
     fireEvent.click(screen.getByRole("tab", { name: "视图" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "嵌套选择" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多视图选项" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "嵌套选择" }));
     fireEvent.click(screen.getByRole("tab", { name: "开始" }));
     mocks.pickAt.mockClear();
     mocks.beginGesture.mockClear();
@@ -7063,29 +7070,23 @@ describe("右键菜单与状态栏", () => {
     }
   });
 
-  it("视图选项卡的「页面导航」是开关：按下态与小窗同步，和状态栏的开关是同一个状态", async () => {
+  it("底部预览和右下角导航器独立开关，Esc 只收起预览", async () => {
     mockViewport(1000, 700);
     await openEditor({ selection: selectionOfRect });
     fireEvent.click(screen.getByRole("tab", { name: "视图" }));
-    const panel = screen.getByRole("tabpanel");
-    // 页面预览不再是全屏放当前页：功能区里没有「页面预览」这个按钮
-    expect(within(panel).queryByRole("button", { name: "页面预览" })).toBeNull();
-    const ribbonToggle = within(panel).getByRole("button", { name: "页面导航" });
-    expect(ribbonToggle).toHaveAttribute("aria-pressed", "false");
+    const toggle = screen.getByRole("button", { name: "页面预览" });
+    fireEvent.click(toggle);
+    const strip = await screen.findByRole("region", { name: "页面预览" });
+    expect(strip.querySelector('[aria-current="page"] svg')).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "页面导航器" })).toBeNull();
-
-    // 从功能区打开
-    fireEvent.click(ribbonToggle);
+    fireEvent.click(screen.getByRole("button", { name: "更多视图选项" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "页面导航" }));
     expect(await screen.findByRole("group", { name: "页面导航器" })).toBeInTheDocument();
-    expect(ribbonToggle).toHaveAttribute("aria-pressed", "true");
-
-    // 从状态栏关掉：功能区那边的按下态跟着变
-    const statusBarToggle = screen
-      .getAllByRole("button", { name: "页面导航" })
-      .find((button) => button !== ribbonToggle);
-    fireEvent.click(statusBarToggle as HTMLElement);
-    await waitFor(() => expect(screen.queryByRole("group", { name: "页面导航器" })).toBeNull());
-    expect(ribbonToggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.keyDown(strip,{key:"Escape"});
+    expect(strip).not.toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-pressed","false");
+    fireEvent.click(screen.getByRole("button", { name: "页面导航" }));
+    expect(screen.queryByRole("group", { name: "页面导航器" })).toBeNull();
   });
 
   it("页面多了：标签区可收缩（右侧控件仍在），溢出时两端出滚动箭头", async () => {
@@ -8024,7 +8025,7 @@ describe("图片元素", () => {
 });
 
 // ---- 图层 ----
-// 视图选项卡的「图层」打开非模态浮窗：画布照常可用（Esc 只关浮窗不清空选中），命令替身验
+// 状态栏的「图层」打开非模态浮窗：画布照常可用（Esc 只关浮窗不清空选中），命令替身验
 // 请求形状与回场景的重取，引擎拒收的原因留在浮窗里。组件级的细节在 LayersDialog.test.tsx，
 // 这里只验它接进编辑器之后的整条链路。状态栏的入口由外壳在合并阶段另接，这里只测视图选项卡。
 
@@ -8074,7 +8075,7 @@ describe("图层", () => {
     }
   });
 
-  /** 打开编辑器并从视图选项卡打开图层浮窗。 */
+  /** 打开编辑器并从状态栏打开图层浮窗。 */
   async function openLayersDialog() {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
@@ -8084,7 +8085,7 @@ describe("图层", () => {
     return await screen.findByRole("dialog", { name: "图层" });
   }
 
-  it("视图选项卡的「图层」打开非模态浮窗：默认层一行在，命令走引擎并重取场景", async () => {
+  it("状态栏的「图层」打开非模态浮窗：默认层一行在，命令走引擎并重取场景", async () => {
     const dialog = await openLayersDialog();
     // 列表自上而下是从前到后，默认层永远在最下面
     expect(

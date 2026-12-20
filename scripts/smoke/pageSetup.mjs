@@ -49,7 +49,7 @@ try {
       const left = control("textbox", "页边距（左）");
       assert(await left.isDisabled());
       await p.keyboard.press("Escape");
-      await quick.waitFor({state:"hidden"});
+      await quick.waitFor({ state: "hidden" });
       await press(gridOpen);
       await gridDialog.waitFor();
       await snap("view-dialog");
@@ -66,19 +66,68 @@ try {
       await left.fill("12.5");
       await press("确定");
       await line.waitFor();
-      assert(Math.abs(Number(await line.getAttribute("x")) - 12.5 * 72 / 25.4) < 0.001);
+      assert(Math.abs(Number(await line.getAttribute("x")) - (12.5 * 72) / 25.4) < 0.001);
       assert.equal((await scene()).history.undo.length, 0);
       await p.reload();
       await press("新建");
       await line.waitFor();
-      assert(Math.abs(Number(await line.getAttribute("x")) - 12.5 * 72 / 25.4) < 0.001);
+      assert(Math.abs(Number(await line.getAttribute("x")) - (12.5 * 72) / 25.4) < 0.001);
       await click("tab", "视图");
       await snap("view-tab");
-      await click("checkbox","网格线");
+      await click("checkbox", "网格线");
       console.log("网格快捷设置、对话框、隐藏、取消、重载通过");
       await click("tab", "插入");
       await press("空白页");
       await click("tab", "开始");
+      await click("tab", "视图");
+      const preview = control("region", "页面预览");
+      const snapshots = preview.locator("[data-preview-page]");
+      const view = p.locator('[data-ribbon-tab="view"]');
+      for (const width of [1100, 1280, 1300, 1312, 1454]) {
+        await p.setViewportSize({ width, height: 902 });
+        const dims = await view.evaluate((el) => [
+          el.scrollWidth,
+          el.clientWidth,
+          ...[...el.children].map((g) => Math.round(g.getBoundingClientRect().right)),
+        ]);
+        console.log("视图", width, dims);
+        assert.equal(dims[0], dims[1]);
+        await snap("view" + width);
+      }
+      const prior = await scene();
+      await press("缩放预设");
+      await control("menu", "缩放预设").waitFor();
+      await snap("view-presets");
+      await p.keyboard.press("Escape");
+      await press("页面预览");
+      await preview.waitFor();
+      assert.equal((await preview.boundingBox()).height, 170);
+      assert.equal(await snapshots.count(), 2);
+      await snap("view-preview");
+      assert(
+        await preview.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + 280, r.y + 34));
+        }),
+      );
+      assert.equal(await snapshots.nth(prior.doc.active_page).getAttribute("aria-current"), "page");
+      assert.equal((await scene()).history.undo.length, prior.history.undo.length);
+      await snapshots.first().focus();
+      await p.keyboard.press("ArrowRight");
+      assert(await snapshots.last().evaluate((el) => el === document.activeElement));
+      await snapshots.nth(1 - prior.doc.active_page).click();
+      await preview
+        .locator('[aria-current="page"]')
+        .getByText(prior.pages[1 - prior.doc.active_page].name, { exact: true })
+        .waitFor();
+      await snapshots.nth(prior.doc.active_page).click();
+      await preview
+        .locator('[aria-current="page"]')
+        .getByText(prior.pages[prior.doc.active_page].name, { exact: true })
+        .waitFor();
+      await p.keyboard.press("Escape");
+      await preview.waitFor({ state: "hidden" });
+      console.log("页面预览缩略图、键盘、切换及返回通过");
       const before = await scene();
       assert.equal(before.pages.length, 2);
       await click("tab", "设计");

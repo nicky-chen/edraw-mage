@@ -186,7 +186,7 @@
     "margins": "页边距",
     "gridlines": "网格线",
     "actionButton": "动作按钮",
-    "quickLink": "极速链接模式",
+    "quickLink": "极速连接模式",
     "zoomOut": "缩小",
     "pageNav": "页面导航",
     "fitWidth": "页宽",
@@ -579,7 +579,10 @@
       "right": "页边距（右）",
       "top": "页边距（上）",
       "bottom": "页边距（下）"
-    }
+    },
+    "pagePreview": "页面预览",
+    "moreView": "更多视图选项",
+    "previewError": "部分页面预览无法加载"
   },
   "rail": {
     "collapse": "收起侧栏",

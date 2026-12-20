@@ -325,6 +325,14 @@ export const customIcons = {
   ),
 
   // ---- 视图 ----
+  viewFirst: () => <path d="M1 3h22M3 3v14h18V3M12 17v5m-4 0h8M10 7l5 3-5 3z" />,
+  viewCurrent: () => <><circle cx="12" cy="12" r="10" /><path d="M10 8l6 4-6 4z" /></>,
+  viewCustom: () => <path d="M1 3h22M3 3v14h10M21 3v6M12 17v5m-4 0h8M10 7l5 3-5 3zM15 16l6-6 2 2-6 6-3 1z" />,
+  viewNormal: () => <path d="M4 2h11l5 5v15H4zM15 2v5h5M8 18v-6m4 6v-4m4 4V9" />,
+  viewBackground: () => <path d="M4 2h11l5 5v15H4zM4 11l9-9M4 17 17 4M5 22 20 7M11 22l9-9m-3 9 3-3" />,
+  viewPreview: () => <><path d="M10 21H3V3h18v10M16 16l6 6" /><circle cx="13" cy="13" r="4.5" /></>,
+  viewWidth: () => <path d="M2 3h20v18H2zM6 12h12m-9-3-3 3 3 3m6-6 3 3-3 3" />,
+  viewPage: () => <path d="M2 9V4q0-2 2-2h5m6 0h5q2 0 2 2v5m0 6v5q0 2-2 2h-5m-6 0H4q-2 0-2-2v-5M7 9h10v6H7z" />,
   gridAndMargin: () => (
     <path stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round"
       d="M4 2.5h11l5 5v14H4zM15 3v5h5M10 8v9m4-9v9M7.5 11h9m-9 4h9" />

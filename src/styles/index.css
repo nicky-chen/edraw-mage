@@ -223,3 +223,38 @@
 @media (min-width: 1290px) { .theme-track { @apply w-theme-four; } }
 @media (min-width: 1360px) { .theme-track { @apply w-theme-five; } }
 @media (min-width: 1430px) { .theme-track { @apply w-theme-six; } }
+
+/* 视图组与设计页共用大按钮基线。显示区两行，预览和导航器有各自的入口。 */
+[data-ribbon-tab="view"] > div:not(.view-more) { @apply my-1.5 h-auto px-2; }
+[data-ribbon-tab="view"] > div:not(.view-more) > div:first-child { @apply gap-0 pt-0; }
+[data-ribbon-tab="view"] > div:first-child { @apply pl-0 pr-4; }
+[data-ribbon-tab="view"] > div:nth-child(5) { @apply border-r border-border; }
+[data-ribbon-tab="view"] [data-big-command] {
+  @apply h-design-action min-w-0 gap-2 px-2 pt-1.5 hover:bg-menu-hover;
+}
+[data-ribbon-tab="view"] [data-big-command][aria-pressed="true"] { @apply bg-menu-hover text-foreground; }
+[data-ribbon-tab="view"] [data-big-command] > svg:first-child { @apply h-5 w-5; }
+[data-ribbon-tab="view"] [data-big-command] > svg:last-child { @apply bottom-1 right-auto top-auto h-2.5 w-2.5; }
+[data-ribbon-tab="view"] :is([data-big-command^="view"], .view-zoom button) > svg:first-child {
+  @apply stroke-current text-foreground;
+}
+.view-checks { @apply gap-x-1 gap-y-3.5 pr-1; grid-template-columns: repeat(4,max-content); }
+.view-checks > button > span:first-child { @apply h-3 w-3 rounded-sm; }
+.view-checks > button { @apply gap-1 px-1 text-menu; }
+.view-zoom { @apply gap-y-2.5 pt-1 text-menu; grid-template-columns: max-content max-content; }
+.view-zoom > button { @apply gap-1.5 text-menu hover:bg-menu-hover; }
+.view-zoom > button > svg { @apply h-4 w-4; }
+.view-zoom-list [role="option"] { @apply h-tool-row text-menu; }
+.view-zoom-list [role="option"][aria-selected="true"] { @apply bg-menu-hover; }
+.view-more { @apply ml-auto shrink-0 px-1 pt-2; }
+@media (min-width: 1312px) {
+  [data-ribbon-tab="view"] > div:nth-child(3) { @apply pr-5; }
+  [data-ribbon-tab="view"] > div:nth-child(4) { @apply px-3.5; }
+  [data-ribbon-tab="view"] > div:nth-child(5) { @apply px-1; }
+}
+@media (max-width: 1299px) {
+  [data-ribbon-tab="view"] > div:not(.view-more) { @apply px-0.5; }
+  [data-ribbon-tab="view"] [data-big-command] { @apply px-1; }
+  .view-checks { @apply gap-x-0 pr-0; }
+  .view-checks > button, .view-zoom button { @apply gap-1 px-0.5 text-xs; }
+}

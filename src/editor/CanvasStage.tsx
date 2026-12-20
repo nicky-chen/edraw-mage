@@ -2771,7 +2771,7 @@ export function CanvasStage({
         {view.ruler && (
           <div
             data-canvas="ruler-v"
-            className="flex w-ruler shrink-0 flex-col border-r border-border"
+            className="flex w-ruler shrink-0 flex-col overflow-hidden border-r border-border"
           >
             {/* 左上角的小方格：标尺单位（毫米 / 厘米 / 英寸 / 磅），点开切换 */}
             <button

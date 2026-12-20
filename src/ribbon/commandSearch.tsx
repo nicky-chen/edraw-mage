@@ -273,6 +273,13 @@ const COMMANDS: CommandEntry[] = [
     },
   })),
   {
+    id: "view.preview",
+    tab: "view",
+    groupKey: "ribbon.groups.zoom",
+    labelKey: "ribbon.pagePreview",
+    run: ({ actions }) => actions.togglePagePreview(),
+  },
+  {
     id: "view.zoomOut",
     tab: "view",
     groupKey: "ribbon.groups.zoom",

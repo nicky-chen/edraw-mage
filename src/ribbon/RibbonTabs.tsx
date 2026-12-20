@@ -24,6 +24,8 @@ import {
   BigButtonTrigger,
   RibbonMenu,
   RibbonMenuHeading,
+  RibbonMenuCheckItem,
+  type RibbonMenuTriggerProps,
   RibbonMenuIconItem,
   RibbonMenuList,
   RibbonMenuSwatchGrid,
@@ -517,6 +519,19 @@ function CheckItem({
   );
 }
 
+function ZoomTrigger({label, toggle, open}: RibbonMenuTriggerProps) {
+  const { t } = useTranslation();
+  return (
+    <button type="button" title={label} aria-label={label} aria-expanded={open} aria-haspopup="menu"
+      className={cn("flex h-6 items-center gap-1.5 rounded-sm px-1.5 hover:bg-menu-hover",open && "bg-menu-hover")}
+      onClick={toggle}>
+      <Icon name="zoomOut" size={18} />
+      {t("ribbon.groups.zoom")}
+      <Icon name="menuTriangle" size={9} className="-ml-1 text-tertiary" />
+    </button>
+  );
+}
+
 function ViewTab() {
   const { t } = useTranslation();
   const actions = useEditorActions();
@@ -527,7 +542,6 @@ function ViewTab() {
     selectRibbonTab,
     zoom,
     setZoom,
-    zoomOut,
     fitPage,
     fitWidth,
     page,
@@ -535,7 +549,6 @@ function ViewTab() {
     openCustomSlideshow,
     pageNav,
     setPageNav,
-    openLayers,
     slideshows,
     presentSlideshow,
   } = useEditorActions();
@@ -548,12 +561,12 @@ function ViewTab() {
     <>
       <RibbonGroup label={g("slideshow")} launcher>
         <BigButton
-          icon="slideshowFirst"
+          icon="viewFirst"
           label={b("slideshowFromFirst")}
           onClick={() => present("first")}
         />
         <BigButton
-          icon="slideshowCurrent"
+          icon="viewCurrent"
           label={b("slideshowFromCurrent")}
           onClick={() => present("current")}
         />
@@ -575,21 +588,21 @@ function ViewTab() {
           </RibbonMenu>
         )}
         <BigButton
-          icon="slideshowCustom"
+          icon="viewCustom"
           label={b("slideshowCustom")}
           onClick={openCustomSlideshow}
         />
       </RibbonGroup>
       <RibbonGroup label={g("view")}>
         <BigButton
-          icon="normalView"
+          icon="viewNormal"
           label={b("normalView")}
           active={!view.background}
           onClick={() => setView({ background: false })}
         />
         {/* 背景视图：淡化页面内容，并把功能区带到「设计」——背景颜色与页面设置都在那里 */}
         <BigButton
-          icon="backgroundView"
+          icon="viewBackground"
           label={b("backgroundView")}
           active={view.background}
           onClick={() => {
@@ -597,8 +610,6 @@ function ViewTab() {
             selectRibbonTab("design");
           }}
         />
-        {/* 图层：打开非模态的图层浮窗（显示 / 锁定每一层、挪顺序、把选中的元素归到某一层），画布照常可用 */}
-        <BigButton icon="layers" label={b("layers")} onClick={openLayers} />
       </RibbonGroup>
       <RibbonGroup label={g("display")} launcher={{
         label: b("gridSettings.open"),
@@ -606,7 +617,7 @@ function ViewTab() {
         onClick: actions.openGridSetup,
       }}>
         <GridMenu />
-        <div className="grid grid-cols-4 content-start gap-x-3 gap-y-1">
+        <div className="view-checks grid grid-cols-4 content-start">
           <CheckItem
             label={b("showRuler")}
             checked={view.ruler}
@@ -621,12 +632,6 @@ function ViewTab() {
             label={b("guides")}
             checked={view.guides}
             onToggle={() => setView({ guides: !view.guides })}
-          />
-          {/* 参考线只管画不画对齐线，粘附管吸不吸附：各管各的 */}
-          <CheckItem
-            label={b("snap")}
-            checked={view.snap}
-            onToggle={() => setView({ snap: !view.snap })}
           />
           <CheckItem
             label={b("margins")}
@@ -654,42 +659,32 @@ function ViewTab() {
             checked={view.quickLink}
             onToggle={() => setView({ quickLink: !view.quickLink })}
           />
-          <CheckItem
-            label={t("ribbon.tools.nestedPick")}
-            checked={actions.nestedPick}
-            onToggle={() => actions.setNestedPick(!actions.nestedPick)}
-          />
         </div>
       </RibbonGroup>
       <RibbonGroup label={g("zoom")}>
-        <Stack>
-          <Row>
-            {/* 缩放是分裂按钮：主体缩小一步，箭头点是缩放预设（当前缩放高亮） */}
-            <SmallButton icon="zoomOut" label={b("zoomOut")} onClick={zoomOut} />
-            <RibbonMenu icon="caretDown" label={b("zoomPresets")} iconOnly>
-              <RibbonMenuList
-                options={ZOOM_PRESETS.map((percent) => ({ value: percent, label: `${percent}%` }))}
-                value={zoomPresetOf(zoom) ?? undefined}
-                onPick={(percent) => setZoom(zoomOfPreset(percent))}
-              />
-            </RibbonMenu>
-            {/* 页面导航是开关：右下角的小窗里拖动来平移画布（与状态栏的开关是同一个状态） */}
-            <SmallButton
-              icon="pagePreview"
-              label={b("pageNav")}
-              active={pageNav}
-              onClick={() => setPageNav(!pageNav)}
+        <div className="view-zoom grid grid-cols-2">
+          <RibbonMenu trigger={ZoomTrigger} label={b("zoomPresets")} popupClassName="view-zoom-list">
+            <RibbonMenuList
+              options={ZOOM_PRESETS.map((percent) => ({ value: percent, label: String(percent) + "%" }))}
+              value={zoomPresetOf(zoom) ?? undefined}
+              onPick={(percent) => setZoom(zoomOfPreset(percent))}
             />
-          </Row>
-          <Row>
-            <SmallButton icon="fitWidth" label={b("fitWidth")} onClick={fitWidth} />
-            <SmallButton icon="fitPage" label={b("fitPage")} onClick={fitPage} />
-          </Row>
-        </Stack>
+          </RibbonMenu>
+          <SmallButton icon="viewPreview" label={b("pagePreview")} active={actions.pagePreview} onClick={actions.togglePagePreview} />
+          <SmallButton icon="viewWidth" label={b("fitWidth")} onClick={fitWidth} />
+          <SmallButton icon="viewPage" label={b("fitPage")} onClick={fitPage} />
+        </div>
       </RibbonGroup>
       <RibbonGroup label={g("pageSetup")}>
         <PageSetupButtons />
       </RibbonGroup>
+      <div className="view-more">
+        <RibbonMenu label={b("moreView")} icon="more" iconOnly align="end">
+          <RibbonMenuCheckItem label={b("snap")} checked={view.snap} onPick={() => setView({ snap: !view.snap })} />
+          <RibbonMenuCheckItem label={t("ribbon.tools.nestedPick")} checked={actions.nestedPick} onPick={() => actions.setNestedPick(!actions.nestedPick)} />
+          <RibbonMenuCheckItem label={b("pageNav")} checked={pageNav} onPick={() => setPageNav(!pageNav)} />
+        </RibbonMenu>
+      </div>
     </>
   );
 }

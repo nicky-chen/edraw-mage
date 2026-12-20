@@ -1,3 +1,4 @@
+import { PagePreviewStrip } from "./PagePreviewStrip";
 import { readGridNumbers } from "@/lib/gridSettings";
 import { GridSetupDialog } from "@/ribbon/GridSetup";
 import {LayoutDialog} from "./LayoutDialog";
@@ -428,6 +429,7 @@ export function EditorView({
   /** 专注模式：只留画布，功能区、左右栏、面板、状态栏都不画；Esc 或 ⌃⌘F 退出。 */
   const [focusMode, setFocusMode] = useState(false);
   /** 页面导航器（画布右下角的小窗）开着没有。 */
+  const [pagePreview, setPagePreview] = useState(false);
   const [pageNav, setPageNav] = useState(false);
   /** 「查找和替换」对话框是否打开（高级选项卡 / Cmd / Ctrl + F）。 */
   const [findOpen, setFindOpen] = useState(false);
@@ -1171,6 +1173,8 @@ export function EditorView({
     loadFonts: session.loadFonts,
     fontsLoading: session.fontsLoading,
     openGridSetup: () => setGridSetup(true),
+    pagePreview,
+    togglePagePreview: () => setPagePreview((shown) => !shown),
     view,
     setView,
     openPanel: changePanel,
@@ -1493,6 +1497,10 @@ export function EditorView({
             </aside>
           )}
         </div>
+        {pagePreview && scene && (
+          <PagePreviewStrip scene={scene} close={() => setPagePreview(false)}
+            choose={(index) => void session.page({kind:"switch", index}, zoom)} />
+        )}
         <StatusBar
           zoom={zoom}
           onZoomChange={changeZoom}

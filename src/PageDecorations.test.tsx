@@ -442,7 +442,7 @@ describe("页面装饰（边框和标题 / 水印）", () => {
       const { container } = await openEditor(decoratedScene());
       fireEvent.click(screen.getByRole("tab", { name: "视图" }));
       fireEvent.click(
-        within(screen.getByRole("tabpanel")).getByRole("button", { name: "页面导航" }),
+        screen.getByRole("button", { name: "页面导航" }),
       );
       const nav = await screen.findByRole("group", { name: "页面导航器" });
       expect(nav.querySelector('[data-canvas="decorations"]')).not.toBeNull();

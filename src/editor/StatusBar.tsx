@@ -445,6 +445,7 @@ export function StatusBar({
   const percent = Math.round(zoom * 100);
   const pagesMenu = useContextMenuAnchor();
   const pagesButton = useRef<HTMLButtonElement>(null);
+  const { openLayers } = useEditorActions();
   const zoomMenu = useContextMenuAnchor();
   const zoomButton = useRef<HTMLButtonElement>(null);
   const currentPage = pages[activePage];
@@ -554,6 +555,9 @@ export function StatusBar({
           <Icon name="shapeCount" size={14} />
           {t("status.shapeCount")}: {shapeCount}
         </div>
+        <StatusButton label={t("ribbon.layers")} icon="layers" onClick={openLayers}>
+          <Icon name="caretDown" size={10} />
+        </StatusButton>
         <StatusButton
           label={t("status.focus")}
           title={
