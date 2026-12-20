@@ -81,6 +81,7 @@ fn preview_of(state: &EngineState, elements: &[Element], width: f64, height: f64
         frame: None,
         layers: Vec::new(),
         line_jump: None,
+        setup: None,
         watermark: None,
         background_image: None,
     };
@@ -189,6 +190,7 @@ fn elements_center(elements: &[Element]) -> Option<Point> {
         frame: None,
         layers: Vec::new(),
         line_jump: None,
+        setup: None,
         watermark: None,
         background_image: None,
     };

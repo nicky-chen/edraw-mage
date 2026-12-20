@@ -142,6 +142,9 @@ pub struct Page {
     #[serde(default)]
     #[ts(optional)]
     pub background_image: Option<BackgroundImage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub setup: Option<PageSetup>,
 }
 
 impl Page {
@@ -157,6 +160,7 @@ impl Page {
             default_layer: DefaultLayer::default(),
             active_layer: None,
             line_jump: None,
+            setup: None,
             frame: None,
             watermark: None,
             background_image: None,
@@ -203,6 +207,29 @@ pub enum LineJumpStyle {
     Arc,
     /// 断口：交叉处两侧各断开一段，线从这里让开。
     Gap,
+    Square,
+    TwoSide,
+    ThreeSide,
+    Dot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/JumpRule.ts")]
+pub enum JumpRule {
+    Horizontal,
+    Vertical,
+    Later,
+    Earlier,
+}
+
+/// 比例尺分母与跳线归属。纸型标识区分尺寸相同的预设，实际宽高始终以页面为准。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/PageSetup.ts")]
+pub struct PageSetup {
+    pub scale: u32,
+    pub rule: JumpRule,
+    pub paper: Option<String>,
 }
 
 impl LineJumpStyle {
@@ -211,6 +238,10 @@ impl LineJumpStyle {
         match self {
             Self::Arc => "arc",
             Self::Gap => "gap",
+            Self::Dot => "dot",
+            Self::ThreeSide => "three_side",
+            Self::TwoSide => "two_side",
+            Self::Square => "square",
         }
     }
 
@@ -219,6 +250,10 @@ impl LineJumpStyle {
         match name {
             "arc" => Some(Self::Arc),
             "gap" => Some(Self::Gap),
+            "dot" => Some(Self::Dot),
+            "three_side" => Some(Self::ThreeSide),
+            "two_side" => Some(Self::TwoSide),
+            "square" => Some(Self::Square),
             _ => None,
         }
     }
@@ -442,6 +477,10 @@ pub struct ConnectorElement {
     /// 顺序），两端之间；其他线型为空。旧文档没有这个字段（`ports` 同理，TS 侧是必填数组）。
     #[serde(default)]
     pub samples: Vec<Point>,
+    /// 新插入的连接线在页面上的添加次序。旧线没有次序时按绘制顺序。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub added: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -1685,6 +1724,7 @@ mod tests {
             style: LineStyle::default(),
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         });
         let json = serde_json::to_string(&connector).expect("serialize");
@@ -1742,6 +1782,7 @@ mod tests {
             style: LineStyle::default(),
             text: None,
             avoid: false,
+            added: None,
             samples: Vec::new(),
         };
         let json = serde_json::to_value(&connector).expect("serialize");
@@ -1884,6 +1925,7 @@ mod tests {
                     style: LineStyle::default(),
                     text: None,
                     avoid: true,
+                    added: None,
                     samples: Vec::new(),
                 }),
             ],
@@ -2071,6 +2113,7 @@ mod tests {
                 style: LineStyle::default(),
                 text: None,
                 avoid: true,
+                added: None,
                 samples: Vec::new(),
             }),
         ] {

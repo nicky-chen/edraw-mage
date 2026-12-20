@@ -78,7 +78,7 @@ describe("五个选项卡不留空壳", () => {
       // 主题画廊两端的箭头是滚画廊（维持现状），不算空壳
       const scrolled = vi.mocked(Element.prototype.scrollBy).mock.calls.length > scrolledBefore;
       expect(
-        acted || openedMenu || scrolled,
+        acted || openedMenu || screen.queryAllByRole("dialog").length > 0 || scrolled,
         `「${tab}」里的「${names[index]}」点了既不执行动作，也不打开浮层`,
       ).toBe(true);
       unmount();
@@ -340,6 +340,44 @@ describe("设计选项卡", () => {
       "aria-pressed",
       "false",
     );
+  });
+
+  it("页面设置保持草稿，Esc 先退列表再退窗口，重开后只在确定时合并提交", () => {
+    const { actions } = renderTab("design");
+    const open = screen.getByRole("button", {name:"页面设置"});
+    fireEvent.click(open);
+    const combo = (name:string) => screen.getByRole("combobox", {name});
+    expect(combo("预设页面大小")).toHaveTextContent("A4 sheet, 210 毫米 x 297 毫米");
+    fireEvent.click(combo("预设页面大小"));
+    fireEvent.keyDown(combo("预设页面大小"), {key:"End"});
+    fireEvent.keyDown(combo("预设页面大小"), {key:"Escape"});
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(combo("预设页面大小")).toHaveTextContent("A4 sheet");
+    fireEvent.keyDown(window, {key:"Escape"});
+    expect(open).toHaveFocus();
+    expect(actions.page).not.toHaveBeenCalled();
+    fireEvent.click(open);
+    fireEvent.click(screen.getByRole("radio", {name:"自定义大小"}));
+    fireEvent.click(combo("单位"));
+    fireEvent.click(screen.getByRole("option", {name:"厘米"}));
+    const width=screen.getByRole("spinbutton",{name:"宽度"});
+    expect(width).toHaveValue(21);
+    fireEvent.change(width,{target:{value:"0"}});
+    expect(screen.getByRole("button",{name:"确定"})).toBeDisabled();
+    fireEvent.change(width,{target:{value:"12.7"}});
+    fireEvent.click(screen.getByRole("radio",{name:"所有页面"}));
+    fireEvent.click(screen.getByRole("tab",{name:"跳线样式"}));
+    fireEvent.click(combo("设置跳线逻辑"));
+    fireEvent.click(screen.getByRole("option",{name:"显示在水平线条上"}));
+    fireEvent.click(combo("交点样式"));
+    expect(screen.getAllByRole("option")).toHaveLength(6);
+    fireEvent.click(screen.getByRole("option",{name:"三面"}));
+    fireEvent.click(screen.getByRole("button",{name:"确定"}));
+    expect(actions.page).toHaveBeenCalledTimes(1);
+    expect(actions.page).toHaveBeenCalledWith(expect.objectContaining({
+      kind:"setup",all:true,line_jump:"three_side",height:expect.closeTo(360),
+      setup:{scale:1,rule:"horizontal",paper:null},
+    }));
   });
 
   it("方向是大按钮下拉：换成纵向时宽高对调", async () => {

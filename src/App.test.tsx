@@ -8435,12 +8435,13 @@ describe("跳线样式", () => {
     return view;
   }
 
-  it("下拉三项：点一项发 set_line_jump，打勾状态读页面的真实值", async () => {
+  it("下拉六种样式和关闭项：点一项发 set_line_jump，打勾状态读页面的真实值", async () => {
     const first = await openDesignTab();
     const trigger = screen.getByRole("button", { name: "跳线样式" });
     expect(trigger).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.click(trigger);
     const menu = screen.getByRole("menu", { name: "跳线样式" });
+    expect(within(menu).getAllByRole("menuitemradio")).toHaveLength(7);
     // 新页面默认不画：「无」打勾
     expect(within(menu).getByRole("menuitemradio", { name: "无" })).toHaveAttribute(
       "aria-checked",

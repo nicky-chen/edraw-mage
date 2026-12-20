@@ -533,6 +533,7 @@ fn page_summary(
         layers: LayerSummary::of_page(page),
         active_layer: page.active_layer.clone(),
         line_jump: page.line_jump,
+        setup: page.setup.clone(),
         // 页面装饰：属性给界面回显，渲染项给画页面的地方照着画
         frame: page.frame.clone(),
         watermark: page.watermark.clone(),

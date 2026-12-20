@@ -751,6 +751,7 @@ pub(super) fn compile(
             text: (!edge.label.is_empty())
                 .then(|| TextProps::new(edge.label.clone(), style.text.clone())),
             avoid: true,
+            added: None,
             samples: Vec::new(),
         }));
     }

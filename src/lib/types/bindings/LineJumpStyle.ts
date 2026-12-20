@@ -3,4 +3,4 @@
 /**
  * 跳线样式：直角连接线与别的连接线交叉处的「跨线」记号。
  */
-export type LineJumpStyle = "arc" | "gap";
+export type LineJumpStyle = "arc" | "gap" | "square" | "two_side" | "three_side" | "dot";

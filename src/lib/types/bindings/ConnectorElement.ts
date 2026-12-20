@@ -19,4 +19,8 @@ avoid: boolean,
  * 自由曲线（`ConnectorKind::Freehand`）的采样点：指针拖动经过的位置（文档坐标，按经过的
  * 顺序），两端之间；其他线型为空。旧文档没有这个字段（`ports` 同理，TS 侧是必填数组）。
  */
-samples: Array<Point>, };
+samples: Array<Point>, 
+/**
+ * 新插入的连接线在页面上的添加次序。旧线没有次序时按绘制顺序。
+ */
+added?: number, };

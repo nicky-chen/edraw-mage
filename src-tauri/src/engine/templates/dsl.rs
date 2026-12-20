@@ -722,6 +722,7 @@ impl Sketch {
             },
             text,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         }));
     }

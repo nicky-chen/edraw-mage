@@ -2802,13 +2802,13 @@ export function CanvasStage({
                 returnFocusTo={unitButton}
               />
             )}
-            <VRuler height={size.height} origin={origin.y} zoom={zoom} unit={rulerUnit} />
+            <VRuler height={size.height} origin={origin.y} zoom={zoom / Math.max(1, scene?.page.setup?.scale ?? 1)} unit={rulerUnit} />
           </div>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           {view.ruler && (
             <div data-canvas="ruler-h" className="shrink-0 overflow-hidden border-b border-border">
-              <HRuler width={size.width} origin={origin.x} zoom={zoom} unit={rulerUnit} />
+              <HRuler width={size.width} origin={origin.x} zoom={zoom / Math.max(1, scene?.page.setup?.scale ?? 1)} unit={rulerUnit} />
             </div>
           )}
           <div className="flex min-h-0 flex-1">

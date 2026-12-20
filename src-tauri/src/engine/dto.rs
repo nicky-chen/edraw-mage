@@ -85,6 +85,9 @@ pub struct PageSummary {
     #[serde(default)]
     #[ts(optional)]
     pub background_image: Option<BackgroundImageRef>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub setup: Option<super::model::PageSetup>,
 }
 
 /// 页面背景图（下发用）：资源引用与摆放方式；宽高是原始显示尺寸（pt）。
@@ -777,6 +780,14 @@ pub enum PageAction {
     /// 设置当前页的背景图；`None` 是去掉。
     SetBackgroundImage {
         image: Option<BackgroundImage>,
+    },
+    Setup {
+        width: f64,
+        height: f64,
+        auto_expand: bool,
+        setup: super::model::PageSetup,
+        line_jump: Option<LineJumpStyle>,
+        all: bool,
     },
 }
 

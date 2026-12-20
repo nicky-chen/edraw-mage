@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { withBridge } from "./bridge.mjs";
+const dir = mkdtempSync(join(tmpdir(), "em-sheet-"));
+const db = join(dir, "sheet.db");
+try {
+  await withBridge(db, async (call, url) => {
+    const browser = await chromium.launch({
+      channel: process.env.EM_BROWSER ?? "chrome",
+      headless: true,
+    });
+    try {
+      const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
+      p.setDefaultTimeout(4000);
+      p.on("pageerror", (e) => {
+        throw e;
+      });
+      const control = (role, name) => p.getByRole(role, { name, exact: true });
+      const click = (role, name) => control(role, name).click();
+      const press = (name) => click("button", name);
+      const scene = () => call("scene_get", { zoom: 1 });
+      const snap = async (name) => {
+        if (process.env.EM_SHOTS)
+          await p.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
+      };
+      await p.goto(url);
+      await press("新建");
+      await click("tab", "插入");
+      await press("空白页");
+      await click("tab", "开始");
+      const before = await scene();
+      assert.equal(before.pages.length, 2);
+      await click("tab", "设计");
+      await press("页面设置");
+      const dialog = control("dialog", "页面设置");
+      const box = await dialog.boundingBox();
+      assert.deepEqual([box.width, box.height], [488, 628]);
+      await snap("setup-page");
+      await click("combobox", "预设页面大小");
+      await snap("setup-list");
+      await p.keyboard.press("End");
+      await p.keyboard.press("Escape");
+      await dialog.waitFor();
+      await press("取消");
+      assert.deepEqual((await scene()).pages, before.pages);
+      await press("页面设置");
+      await click("combobox", "预设页面大小");
+      await click("option", "Letter Small, 8 1/2 英寸 x 11 英寸");
+      await click("radio", "所有页面");
+      await click("radio", "纵向");
+      await click("combobox", "页面比例尺");
+      await click("option", "1 : 50");
+      await click("tab", "跳线样式");
+      await click("combobox", "设置跳线逻辑");
+      await click("option", "显示在先添加的线条上");
+      await click("combobox", "交点样式");
+      await snap("setup-jumps");
+      await click("option", "正方形");
+      await press("确定");
+      const waitSetup = async (active) => {
+        for (let i = 0; i < 30; i++) {
+          const now = await scene();
+          if (Boolean(now.page.setup) === active) return now;
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        }
+        throw Error("未更新页面");
+      };
+      const result = await waitSetup(true);
+      assert.equal(result.page.id, before.page.id);
+      assert.equal(result.pages.length, 2);
+      for (const sheet of result.pages) {
+        assert.deepEqual(sheet.setup, { rule: "earlier", paper: "Letter Small", scale: 50 });
+        assert.deepEqual([sheet.width, sheet.height, sheet.line_jump], [612, 792, "square"]);
+      }
+      await press("撤销");
+      assert.deepEqual((await waitSetup(false)).pages, before.pages);
+      await press("重做");
+      assert.deepEqual((await waitSetup(true)).pages, result.pages);
+      await press("页面设置");
+      assert.match(await control("combobox", "预设页面大小").textContent(), /Letter Small/);
+      await p.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+    } finally {
+      await browser.close();
+    }
+  });
+  await withBridge(db, async (call) => {
+    const scene = await call("doc_restore", { zoom: 1 });
+    assert.equal(scene.pages.length, 2);
+    assert(
+      scene.pages.every(
+        (x) => x.setup.paper === "Letter Small" && x.setup.scale === 50 && x.line_jump === "square",
+      ),
+    );
+  });
+  console.log("页面设置尺寸、两级取消、跨页草稿、整组撤销重做和 SQLite 重启通过");
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

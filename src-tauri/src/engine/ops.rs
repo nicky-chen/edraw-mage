@@ -288,11 +288,25 @@ pub fn diff_elements(page_id: &str, before: &[Element], after: &[Element]) -> Ch
     }
 }
 
+/// 连接线的添加先后与图层顺序独立。复制或粘贴的线在目标页重新编号。
+pub fn next_connector_order(page: &Page) -> u32 {
+    page.elements
+        .iter()
+        .filter_map(|e| match e {
+            Element::Connector(c) => c.added,
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0)
+        .saturating_add(1)
+}
+
 /// 插入元素。页面没有图层时追加到页尾（与从前一致）；有图层时每个元素落在它所在那一层的最上面，
 /// 同层的按传入的先后（下标见 [`crate::engine::layers::insert_index`]）。
 pub fn insert_elements(page: &Page, new: &[Element]) -> ChangeSet {
     // 各层在页面上的末尾（默认层是第 0 层）：新元素落在自己那一层的末尾之上。末尾 = 这一层与
     // 它下面各层的元素个数之和
+    let first = next_connector_order(page);
     let mut ends = vec![0usize; page.layers.len() + 1];
     for element in &page.elements {
         ends[layers::rank(page, element)] += 1;
@@ -317,7 +331,14 @@ pub fn insert_elements(page: &Page, new: &[Element]) -> ChangeSet {
             .map(|(offset, element)| ElementChange {
                 id: element.base().id.clone(),
                 before: None,
-                after: Some(element.clone()),
+                after: Some({
+                    let mut item = element.clone();
+                    if let Element::Connector(c) = &mut item {
+                        c.added = Some(first.saturating_add(offset as u32));
+                    }
+                    item
+                }),
+
                 before_index: None,
                 after_index: Some(after_index[offset]),
             })
@@ -2465,6 +2486,7 @@ mod tests {
             style: Default::default(),
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         })
     }
@@ -2740,6 +2762,7 @@ mod tests {
             style: Default::default(),
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         })
     }

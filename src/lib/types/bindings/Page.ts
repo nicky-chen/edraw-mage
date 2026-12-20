@@ -5,6 +5,7 @@ import type { Element } from "./Element";
 import type { Layer } from "./Layer";
 import type { LineJumpStyle } from "./LineJumpStyle";
 import type { PageFrame } from "./PageFrame";
+import type { PageSetup } from "./PageSetup";
 import type { PageSize } from "./PageSize";
 import type { Watermark } from "./Watermark";
 
@@ -52,4 +53,4 @@ watermark: Watermark | null,
 /**
  * 页面背景图：画在背景色之上、水印之前；`None` 是没有。旧文档没有这个字段时按没有算。
  */
-background_image?: BackgroundImage, };
+background_image?: BackgroundImage, setup?: PageSetup, };

@@ -1,3 +1,4 @@
+import { JUMP_STYLES } from "@/lib/sheetFormats";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -108,14 +109,15 @@ function CustomSizeForm({
     >
       <NumberField
         label={t("common.width")}
-        value={Math.round(draft.width)}
+        autoFocus
+        value={draft.width}
         min={PAGE_SIZE_LIMITS.min}
         max={PAGE_SIZE_LIMITS.max}
         onCommit={(next) => setDraft((current) => ({ ...current, width: next }))}
       />
       <NumberField
         label={t("common.height")}
-        value={Math.round(draft.height)}
+        value={draft.height}
         min={PAGE_SIZE_LIMITS.min}
         max={PAGE_SIZE_LIMITS.max}
         onCommit={(next) => setDraft((current) => ({ ...current, height: next }))}
@@ -158,7 +160,7 @@ function PageSizeMenu() {
   }
   const orientation = current ? orientationOf(current.width, current.height) : "portrait";
   return (
-    <RibbonMenu icon="pageSize" label={t("ribbon.pageSize")} trigger={BigButtonTrigger}>
+    <RibbonMenu onOpen={() => setEditing(false)} icon="pageSize" label={t("ribbon.pageSize")} trigger={BigButtonTrigger}>
       {editing && current ? (
         <CustomSizeForm
           width={current.width}
@@ -193,15 +195,14 @@ function PageSizeMenu() {
   );
 }
 
-/** 跳线样式（大按钮下拉）：无 / 弧形跨线 / 断口跨线，当前值打勾。 */
+/** 跳线样式（大按钮下拉）：无与六种交点样式，当前值打勾。 */
 function LineJumpMenu() {
   const { t } = useTranslation();
   const { scene, page } = useEditorActions();
   const current = scene?.page.line_jump ?? null;
   const options: Array<{ value: LineJumpStyle | null; label: string }> = [
     { value: null, label: t("ribbon.lineJump.none") },
-    { value: "arc", label: t("ribbon.lineJump.arc") },
-    { value: "gap", label: t("ribbon.lineJump.gap") },
+    ...JUMP_STYLES.map(value => ({ value, label: t(`ribbon.lineJump.${value}`) })),
   ];
   return (
     <RibbonMenu icon="jumper" label={t("ribbon.jumper")} trigger={BigButtonTrigger}>

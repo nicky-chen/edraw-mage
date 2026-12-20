@@ -1133,6 +1133,7 @@ mod tests {
             style: Default::default(),
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         });
         let route = |page: &Page| {

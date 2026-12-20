@@ -563,6 +563,7 @@ pub fn handle_gesture_begin(
                     style,
                     text: None,
                     avoid: avoid.unwrap_or(true),
+                    added: Some(ops::next_connector_order(page)),
                     samples: Vec::new(),
                 });
                 // 新连接线进当前层
@@ -1014,7 +1015,13 @@ fn duplicate_in_place(
     page: &Page,
     originals: &[Element],
 ) -> AppResult<Vec<Element>> {
-    let copies = ops::clone_elements(page, originals, 0.0, 0.0);
+    let mut copies = ops::clone_elements(page, originals, 0.0, 0.0);
+    let first = ops::next_connector_order(page);
+    for (offset, item) in copies.iter_mut().enumerate() {
+        if let Element::Connector(c) = item {
+            c.added = Some(first.saturating_add(offset as u32));
+        }
+    }
     editor.selection = copies
         .iter()
         .map(|element| element.base().id.clone())
@@ -4767,6 +4774,7 @@ mod tests {
             waypoints: Vec::new(),
             style: Default::default(),
             text: None,
+            added: None,
             samples: vec![
                 Point::new(250.0, 150.0),
                 Point::new(300.0, 220.0),

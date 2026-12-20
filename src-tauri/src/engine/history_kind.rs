@@ -105,6 +105,7 @@ history_kinds! {
     PageMove => "page.move",
     PageRename => "page.rename",
     PageResize => "page.resize",
+ PageSetup => "page.setup",
     PageBackground => "page.background",
     PageAutoExpand => "page.auto_expand",
     /// 页面适应到绘图（页面尺寸与内容位置一起动）。
@@ -564,6 +565,7 @@ mod tests {
             style: Default::default(),
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         };
         element.base.id = id.to_string();

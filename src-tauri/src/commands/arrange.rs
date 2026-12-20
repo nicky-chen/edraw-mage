@@ -796,12 +796,42 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
         match req.action {
-            PageAction::Resize { width, height } => {
-                if !(50.0..=20_000.0).contains(&width) || !(50.0..=20_000.0).contains(&height) {
-                    return Err(AppError::InvalidInput(
-                        "页面尺寸需在 50–20000 pt 之间".to_string(),
-                    ));
+            PageAction::Setup {
+                width,
+                height,
+                auto_expand,
+                setup,
+                line_jump,
+                all,
+            } => {
+                validate_page_size(width, height)?;
+                if !(1..=1_000_000).contains(&setup.scale)
+                    || setup.paper.as_ref().is_some_and(|id| id.len() > 128)
+                {
+                    return Err(AppError::InvalidInput("无效的比例尺或纸型".to_string()));
                 }
+                let mut changes = ops::ChangeSet::default();
+                for (index, original) in editor.doc.pages.iter().enumerate() {
+                    if !all && index != editor.doc.active_page {
+                        continue;
+                    }
+                    let after = Page {
+                        size: PageSize { width, height },
+                        auto_expand,
+                        line_jump,
+                        setup: Some(setup.clone()),
+                        ..original.clone()
+                    };
+                    if &after != original {
+                        changes
+                            .pages
+                            .extend(ops::update_page(&editor.doc, after)?.pages);
+                    }
+                }
+                commit_change_as(editor, changes, None, HistoryKind::PageSetup)?;
+            }
+            PageAction::Resize { width, height } => {
+                validate_page_size(width, height)?;
                 let page_id = active_page(editor)?.id.clone();
                 let size = PageSize { width, height };
                 commit_change(
@@ -969,7 +999,16 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
     scene_snapshot(state, zoom)
 }
 
-/// 页面下标校验：越界报 `not_found`。
+/// 校验直接调整与页面设置共用的物理尺寸。
+fn validate_page_size(width: f64, height: f64) -> AppResult<()> {
+    if !(50.0..=20_000.0).contains(&width) || !(50.0..=20_000.0).contains(&height) {
+        return Err(AppError::InvalidInput(
+            "页面尺寸需在 50–20000 pt 之间".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn page_index(len: usize, index: u32) -> AppResult<usize> {
     let index = index as usize;
     if index >= len {
@@ -1040,6 +1079,7 @@ pub fn handle_connector_insert(
             style: connector_defaults,
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         });
         // 新连接线进当前层
@@ -1128,6 +1168,7 @@ pub fn handle_connected_shape_insert(
             style: LineStyle::default(),
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         };
         // 新图形和这条连接线都进当前层
@@ -4020,6 +4061,51 @@ mod tests {
         let horizontal = insert(state, Point::new(0.0, 50.0), Point::new(200.0, 50.0));
         let vertical = insert(state, Point::new(100.0, 0.0), Point::new(100.0, 200.0));
         (horizontal, vertical)
+    }
+
+    #[test]
+    fn setup_validates_before_changing_pages_and_undoes_them_together() {
+        use crate::engine::model::{JumpRule, LineJumpStyle, PageSetup};
+        let mut state = state_with_rects(0);
+        let original = page(&mut state, PageAction::Add);
+        let apply = |scale, all| PageAction::Setup {
+            width: 420.5,
+            height: 605.25,
+            auto_expand: false,
+            line_jump: Some(LineJumpStyle::Square),
+            setup: PageSetup {
+                scale,
+                rule: JumpRule::Horizontal,
+                paper: None,
+            },
+            all,
+        };
+        assert!(handle_page(
+            &mut state,
+            PageRequest {
+                action: apply(0, true),
+                zoom: 1.0
+            }
+        )
+        .is_err());
+        let current = page(&mut state, apply(10, false));
+        assert_eq!(current.pages[0], original.pages[0]);
+        assert_eq!(current.page.width, 420.5);
+        let result = page(&mut state, apply(50, true));
+        assert_eq!(result.page.id, original.page.id);
+        for sheet in &result.pages {
+            assert_eq!(sheet.setup.as_ref().unwrap().scale, 50);
+            assert!(!sheet.auto_expand);
+            assert_eq!(sheet.line_jump, Some(LineJumpStyle::Square));
+        }
+        let undo = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+        assert_eq!(undo.pages, current.pages);
+        assert_eq!(
+            handle_redo(&mut state, SceneRequest { zoom: 1.0 })
+                .unwrap()
+                .pages,
+            result.pages
+        );
     }
 
     #[test]

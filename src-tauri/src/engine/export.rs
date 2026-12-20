@@ -1597,6 +1597,7 @@ mod tests {
             style: LineStyle::default(),
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         };
         connector.base.id = id.to_string();

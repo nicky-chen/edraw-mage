@@ -1,3 +1,4 @@
+import { PageSetupDialog } from "./PageSetupDialog";
 import { ProjectContext } from "@/components/Projects";
 import { TextSettingsDialog } from "./TextSettingsDialog";
 import { canSaveSymbol, selectionCaps } from "@/lib/selectionCaps";
@@ -406,6 +407,8 @@ function SymbolCharGrid({ onPick }: { onPick: (char: string) => void }) {
 }
 
 function DesignTab() {
+  const [editingPage,setEditingPage] = useState(false);
+  const pageTrigger=useRef<HTMLButtonElement>(null);
   const { t } = useTranslation();
   const actions = useEditorActions();
   const { scene, themes, theme, applyTheme, page } = actions;
@@ -492,9 +495,22 @@ function DesignTab() {
         <BorderTitleButton />
         <WatermarkButton />
       </RibbonGroup>
-      <RibbonGroup label={g("pageSetup")} launcher>
+      <RibbonGroup label={g("pageSetup")} launcher={{
+        label: g("pageSetup"),
+        triggerRef: pageTrigger,
+        dialog: true,
+        disabled: !scene,
+        onClick: () => setEditingPage(true),
+      }}>
         <PageSetupButtons autoExpand extras />
       </RibbonGroup>
+      {editingPage && scene && (
+        <PageSetupDialog
+          current={scene.page}
+          onApply={page}
+          onClose={() => { setEditingPage(false); pageTrigger.current?.focus(); }}
+        />
+      )}
     </>
   );
 }

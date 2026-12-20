@@ -656,6 +656,11 @@ fn line_jump_style_is_stored_per_page_and_survives_reopen() {
     let mut doc = sample_doc();
     doc.pages[0].line_jump = Some(LineJumpStyle::Arc);
     doc.pages[1].line_jump = Some(LineJumpStyle::Gap);
+    doc.pages[1].setup = Some(crate::engine::model::PageSetup {
+        scale: 20,
+        rule: crate::engine::model::JumpRule::Earlier,
+        paper: Some("letterSmall".into()),
+    });
     let mut db = Database::open_in_memory().expect("memory db");
     db.insert_document(&doc, SOURCE_BLANK).expect("insert");
 

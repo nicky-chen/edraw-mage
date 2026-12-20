@@ -187,6 +187,7 @@ fn finish(elements: Vec<Element>, issues: Vec<MermaidIssue>) -> MermaidDiagram {
         frame: None,
         layers: Vec::new(),
         line_jump: None,
+        setup: None,
         watermark: None,
         background_image: None,
     };

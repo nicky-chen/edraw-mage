@@ -480,7 +480,11 @@
     "lineJump": {
       "none": "無",
       "arc": "弧形跨線",
-      "gap": "斷口跨線"
+      "gap": "斷口跨線",
+      "square": "正方形",
+      "two_side": "兩面",
+      "three_side": "三面",
+      "dot": "黑點"
     },
     "view": {
       "gridAndMargins": "網格和頁邊距",
@@ -1332,7 +1336,8 @@
       "auto_expand": "設定自動延伸",
       "fit": "頁面符合繪圖",
       "duplicate": "複製頁面",
-      "move": "移動頁面"
+      "move": "移動頁面",
+      "setup": "頁面設定"
     }
   },
   "image": {
@@ -1558,5 +1563,34 @@
     "warnings": "部分內容使用替代圖形或簡化樣式。",
     "recoverHint": "按一下文件，將最近一次自動儲存的內容還原為新副本。原文件和關聯檔案保持不變。",
     "recovered": "已還原 - {{title}}"
+  },
+  "sheet": {
+    "auto": "自動擴展頁面大小",
+    "preset": "預設頁面大小",
+    "custom": "自訂大小",
+    "size": "大小",
+    "direction": "頁面方向",
+    "scale": "頁面比例尺",
+    "scope": "套用範圍",
+    "current": "目前頁面",
+    "all": "所有頁面",
+    "logic": "設定跳線邏輯",
+    "style": "交點樣式",
+    "horizontal": "顯示在水平線條上",
+    "vertical": "顯示在垂直線條上",
+    "later": "顯示在後新增的線條上",
+    "earlier": "顯示在先新增的線條上",
+    "arc": "弧線",
+    "gap": "間隙",
+    "px": "像素",
+    "mobile": "手機海報",
+    "poster": "橫版海報",
+    "social": "小紅書配圖",
+    "header": "公眾號首圖",
+    "squareImage": "公眾號次圖",
+    "live": "直式直播背景",
+    "video": "直式影片封面",
+    "wide": "PPT 寬螢幕 16:9",
+    "standard": "PPT 標準 4:3"
   }
 }

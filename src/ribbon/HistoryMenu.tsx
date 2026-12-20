@@ -51,6 +51,7 @@ const UNCOUNTED: ReadonlySet<HistoryKind> = new Set<HistoryKind>([
   "page.duplicate",
   "page.move",
   "page.rename",
+  "page.setup",
   "page.resize",
   "page.background",
   "page.auto_expand",

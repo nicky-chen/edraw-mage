@@ -1960,6 +1960,7 @@ mod tests {
             style: LineStyle::default(),
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         }
     }
@@ -2698,6 +2699,7 @@ mod tests {
             },
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();
@@ -2782,6 +2784,7 @@ mod tests {
             style: LineStyle::default(),
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();

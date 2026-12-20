@@ -2853,6 +2853,7 @@ mod tests {
             waypoints: Vec::new(),
             style: Default::default(),
             text: None,
+            added: None,
             samples: Vec::new(),
             avoid: true,
         };

@@ -480,7 +480,11 @@
     "lineJump": {
       "none": "None",
       "arc": "Arc",
-      "gap": "Gap"
+      "gap": "Gap",
+      "square": "Square",
+      "two_side": "Two sides",
+      "three_side": "Three sides",
+      "dot": "Dot"
     },
     "view": {
       "gridAndMargins": "Grid & Margins",
@@ -1332,7 +1336,8 @@
       "auto_expand": "Set auto expand",
       "fit": "Fit page to drawing",
       "duplicate": "Duplicate page",
-      "move": "Move page"
+      "move": "Move page",
+      "setup": "Page setup"
     }
   },
   "image": {
@@ -1558,5 +1563,34 @@
     "warnings": "Some items use fallback geometry or simplified styles.",
     "recoverHint": "Select a document to open its latest local autosave as a copy. The original and its linked file stay unchanged.",
     "recovered": "Recovered - {{title}}"
+  },
+  "sheet": {
+    "auto": "Automatically expand page size",
+    "preset": "Preset page size",
+    "custom": "Custom size",
+    "size": "Size",
+    "direction": "Page orientation",
+    "scale": "Drawing scale",
+    "scope": "Apply to",
+    "current": "Current page",
+    "all": "All pages",
+    "logic": "Add line jumps to",
+    "style": "Jump style",
+    "horizontal": "Horizontal lines",
+    "vertical": "Vertical lines",
+    "later": "Lines added later",
+    "earlier": "Lines added earlier",
+    "arc": "Arc",
+    "gap": "Gap",
+    "px": "px",
+    "mobile": "Mobile poster",
+    "poster": "Landscape poster",
+    "social": "RedNote image",
+    "header": "WeChat cover",
+    "squareImage": "WeChat thumbnail",
+    "live": "Live stream background",
+    "video": "Vertical video cover",
+    "wide": "PPT widescreen 16:9",
+    "standard": "PPT standard 4:3"
   }
 }

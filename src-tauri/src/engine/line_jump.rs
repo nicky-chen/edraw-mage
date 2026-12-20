@@ -1,4 +1,4 @@
-//! 跳线样式：直角连接线与别的连接线交叉处的「跨线」记号（半圆弧或断口）。
+//! 跳线样式：直角连接线与别的连接线交叉处的「跨线」记号。
 //!
 //! 页面设置决定画不画、画哪一种（[`Page::line_jump`]）：`None` 不画。只有**自动布线的直角折线**
 //! 会在交叉处画记号——直角线、没有用户拐点、不是自环；路线是用户定下来的线（拖过拐点）、
@@ -8,7 +8,7 @@
 //! 规则：
 //! - **真正的交叉才算**：交点严格落在两条线段的内部。共端点、相接（T 形）、重合段、相切都不算。
 //! - **一处交叉只画一次**：相距不到 [`SAME_CROSSING`] 的交叉点算同一处，归给经过这里、又画得下
-//!   记号的线里绘制顺序靠后（层级靠上）的那一条，经过这里的其余线不画。
+//!   记号的线里符合页面方向或先后规则的那一条，经过这里的其余线不画。
 //! - **画不下就不画**：交叉点离这条线段的任一端不到 [`JUMP_SIZE`]（记号伸不开）时，这条线不认领它。
 //! - **记号的样子**：弧是朝这条线行进方向**左侧**鼓起的半圆，半径 [`JUMP_SIZE`]；断口是交叉点
 //!   两侧各让开 [`JUMP_SIZE`]。同一条线段上挨得很近的几处交叉（记号会叠在一起）并成一个较宽的
@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use super::geom::hit;
 use super::geom::{Bounds, Point};
 use super::model::{
-    ConnectorElement, ConnectorKind, Element, Endpoint, LineJumpStyle, LineStyle, Page,
+    ConnectorElement, ConnectorKind, Element, Endpoint, JumpRule, LineJumpStyle, LineStyle, Page,
 };
 use super::render;
 use super::routing::{self, Route};
@@ -118,7 +118,8 @@ impl PageJumps {
             })
             .collect();
         let marks = {
-            let spans = spans_by_owner(crossings_of(&polylines));
+            let rule = page.setup.as_ref().map(|s| s.rule);
+            let spans = spans_by_owner(crossings_of(&polylines, rule), page, rule);
             polylines
                 .iter()
                 .filter_map(|line| {
@@ -181,11 +182,17 @@ fn jumpable(connector: &ConnectorElement) -> bool {
 
 /// 能画记号的线与页面上别的折线的真正交叉（先按外接框粗筛）。交叉点离这条线段的任一端不到
 /// [`JUMP_SIZE`] 时画不下记号，这条线不认领它。
-fn crossings_of(polylines: &[Polyline<'_>]) -> Vec<Crossing> {
+fn crossings_of(polylines: &[Polyline<'_>], rule: Option<JumpRule>) -> Vec<Crossing> {
     let mut crossings = Vec::new();
     for line in polylines.iter().filter(|line| line.jumpable) {
         for (segment, pair) in line.points.windows(2).enumerate() {
             let (a, b) = (pair[0], pair[1]);
+            let horizontal = (a.y - b.y).abs() < 1e-8;
+            if matches!(rule, Some(JumpRule::Horizontal)) && !horizontal
+                || matches!(rule, Some(JumpRule::Vertical)) && horizontal
+            {
+                continue;
+            }
             let length = a.dist(b);
             for other in polylines {
                 // 粗筛：外接框不相交的两条线不可能有交叉
@@ -214,8 +221,16 @@ fn crossings_of(polylines: &[Polyline<'_>]) -> Vec<Crossing> {
 }
 
 /// 一处交叉只画一次：相距不到 [`SAME_CROSSING`] 的交叉点算同一处，归给经过这里、能画记号的线里
-/// 绘制顺序靠后（层级靠上）的那条。返回每条归属线（元素下标）上的记号区间。
-fn spans_by_owner(crossings: Vec<Crossing>) -> HashMap<usize, Vec<Span>> {
+/// 符合页面跳线逻辑的那条。返回每条归属线（元素下标）上的记号区间。
+fn spans_by_owner(
+    crossings: Vec<Crossing>,
+    page: &Page,
+    rule: Option<JumpRule>,
+) -> HashMap<usize, Vec<Span>> {
+    let rank = |index: usize| match (&page.elements[index], rule) {
+        (Element::Connector(c), Some(JumpRule::Earlier | JumpRule::Later)) => (c.added, index),
+        _ => (None, index),
+    };
     // 同一处交叉：代表点与它目前的归属（下标是这一处的编号）
     let mut groups: Vec<(Point, usize)> = Vec::new();
     let mut group_of = Vec::with_capacity(crossings.len());
@@ -226,7 +241,10 @@ fn spans_by_owner(crossings: Vec<Crossing>) -> HashMap<usize, Vec<Span>> {
         {
             Some(group) => {
                 let owner = &mut groups[group].1;
-                *owner = (*owner).max(crossing.owner);
+                let earlier = matches!(rule, Some(JumpRule::Earlier));
+                if (rank(crossing.owner) < rank(*owner)) == earlier {
+                    *owner = crossing.owner;
+                }
                 group
             }
             None => {
@@ -324,6 +342,7 @@ impl Drawn<'_> {
 pub struct JumpedLine {
     /// 每一段（断口之间）的笔画；弧形跨线只有一段。
     subpaths: Vec<Vec<Piece>>,
+    dots: Vec<Point>,
     /// 两端的箭头：箭尖与朝外方向（文档坐标），照路线的头两个 / 末两个点算，与记号无关。
     begin: (Point, Point),
     end: (Point, Point),
@@ -349,6 +368,7 @@ impl JumpedLine {
     /// 把记号并进直角折线：`spans` 是每条线段上让给记号的区间（按线段、起点排好）。
     fn build(points: &[Point], spans: &[Span], style: LineJumpStyle) -> Self {
         let mut subpaths: Vec<Vec<Piece>> = vec![Vec::new()];
+        let mut dots = Vec::new();
         let mut pending = spans.iter().peekable();
         for (index, pair) in points.windows(2).enumerate() {
             let (a, b) = (pair[0], pair[1]);
@@ -370,6 +390,24 @@ impl JumpedLine {
                     }
                     // 断口：线在这里断开，后面的线另起一段
                     LineJumpStyle::Gap => subpaths.push(Vec::new()),
+                    LineJumpStyle::Dot => {
+                        dots.push(from.lerp(to, 0.5));
+                        push_line(&mut subpaths, from, to);
+                    }
+                    LineJumpStyle::Square | LineJumpStyle::TwoSide | LineJumpStyle::ThreeSide => {
+                        let direction = unit(from, to);
+                        let lift = Point::new(direction.y, -direction.x).scale(JUMP_SIZE);
+                        let inset = match style {
+                            LineJumpStyle::Square => 0.0,
+                            LineJumpStyle::TwoSide => 0.5,
+                            _ => 0.25,
+                        };
+                        let left = from.lerp(to, inset).add(lift);
+                        let right = from.lerp(to, 1.0 - inset).add(lift);
+                        push_line(&mut subpaths, from, left);
+                        push_line(&mut subpaths, left, right);
+                        push_line(&mut subpaths, right, to);
+                    }
                 }
                 cursor = to;
             }
@@ -379,6 +417,7 @@ impl JumpedLine {
         let (first, last) = (points[0], points[points.len() - 1]);
         Self {
             subpaths,
+            dots,
             begin: (first, unit(points[1], first)),
             end: (last, unit(points[points.len() - 2], last)),
         }
@@ -407,6 +446,15 @@ impl JumpedLine {
             (style.end_arrow, self.end.0.sub(origin), self.end.1),
             render::arrow_size(style),
         );
+        for dot in &self.dots {
+            let offset = Point::new(JUMP_SIZE, 0.0);
+            let left = local(dot.sub(offset));
+            let right = local(dot.add(offset));
+            let r = num(JUMP_SIZE);
+            marker.push_str(&format!(
+                " M{left} A{r} {r} 0 1 0 {right} A{r} {r} 0 1 0 {left} Z"
+            ));
+        }
         let marker = (!marker.is_empty()).then_some(marker);
         (line, marker)
     }
@@ -449,11 +497,14 @@ impl JumpedLine {
 
     /// 描边命中：点到任意一段画出来的线（弧按弦近似）不超过 `tolerance`。断口里没有线，点不中。
     fn hit(&self, point: Point, tolerance: f64) -> bool {
-        self.subpaths.iter().any(|pieces| {
-            let mut points = vec![pieces[0].start()];
-            points.extend(pieces.iter().flat_map(|piece| piece.flat()));
-            hit::distance_to_polyline(point, &points) <= tolerance
-        })
+        self.dots
+            .iter()
+            .any(|center| center.dist(point) <= JUMP_SIZE + tolerance)
+            || self.subpaths.iter().any(|pieces| {
+                let mut points = vec![pieces[0].start()];
+                points.extend(pieces.iter().flat_map(|piece| piece.flat()));
+                hit::distance_to_polyline(point, &points) <= tolerance
+            })
     }
 }
 
@@ -592,6 +643,7 @@ mod tests {
             style: LineStyle::default(),
             text: None,
             avoid: true,
+            added: None,
             samples: Vec::new(),
         });
         if let Element::Connector(connector) = &mut element {
@@ -640,6 +692,53 @@ mod tests {
         let connector = connector_of(page, id);
         let route = render::route_of(page, connector);
         hit_drawn(page, connector, &route, point, 3.0)
+    }
+
+    #[test]
+    fn jump_rules_follow_segments_and_creation_even_after_reorder() {
+        let mut page = crossed(Some(LineJumpStyle::Arc));
+        for (i, line) in page.elements.iter_mut().enumerate() {
+            if let Element::Connector(c) = line {
+                c.added = Some(i as u32 + 1);
+            }
+        }
+        page.elements.reverse();
+        for (rule, owner) in [
+            (JumpRule::Earlier, "h"),
+            (JumpRule::Later, "v"),
+            (JumpRule::Horizontal, "h"),
+            (JumpRule::Vertical, "v"),
+        ] {
+            page.setup = Some(crate::engine::model::PageSetup {
+                scale: 1,
+                rule,
+                paper: None,
+            });
+            for id in ["h", "v"] {
+                assert_eq!(
+                    item_of(&page, id).path.unwrap().contains(" A4 4"),
+                    id == owner
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn polygon_jumps_and_dot_have_distinct_ink_and_hit_targets() {
+        for (style, segments) in [
+            (LineJumpStyle::TwoSide, 4),
+            (LineJumpStyle::ThreeSide, 5),
+            (LineJumpStyle::Square, 5),
+        ] {
+            let page = crossed(Some(style));
+            let path = item_of(&page, "v").path.unwrap();
+            assert_eq!(path.matches(" L").count(), segments);
+            assert_eq!(hits(&page, "v", Point::new(104.0, 50.0)), Some(true));
+            assert_eq!(path.contains("L4 46"), style == LineJumpStyle::Square);
+        }
+        let page = crossed(Some(LineJumpStyle::Dot));
+        assert!(item_of(&page, "v").marker_path.unwrap().contains("A4 4"));
+        assert_eq!(hits(&page, "v", Point::new(106.0, 50.0)), Some(true));
     }
 
     #[test]
