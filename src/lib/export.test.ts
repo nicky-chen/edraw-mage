@@ -1,17 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { isTauriMock, exportSvgMock, exportPdfMock, fileSaveMock } = vi.hoisted(() => ({
-  isTauriMock: vi.fn(() => false),
-  exportSvgMock: vi.fn(),
-  exportPdfMock: vi.fn(),
-  fileSaveMock: vi.fn(),
-}));
+const { isTauriMock, exportSvgMock, exportPdfMock, fileSaveMock, assetGetMock } = vi.hoisted(
+  () => ({
+    isTauriMock: vi.fn(() => false),
+    exportSvgMock: vi.fn(),
+    exportPdfMock: vi.fn(),
+    fileSaveMock: vi.fn(),
+    assetGetMock: vi.fn(),
+  }),
+);
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: isTauriMock }));
 vi.mock("@/lib/ipc", () => ({
   exportSvg: exportSvgMock,
   exportPdf: exportPdfMock,
   fileSave: fileSaveMock,
+  assetGet: assetGetMock,
 }));
 
 import {
@@ -22,6 +26,7 @@ import {
   exportPdfFile,
   exportSvgFile,
   fileStem,
+  inlineAssetImages,
   pixelSize,
   rasterizePage,
   siblingPath,
@@ -395,5 +400,37 @@ describe("export · 落点与提示", () => {
     expect(exportErrorMessage(new ExportError("rasterize"), t)).toBe("(export.error.rasterize)");
     expect(exportErrorMessage(new Error("后端出错"), t)).toBe("后端出错");
     expect(exportErrorMessage("裸字符串", t)).toBe("裸字符串");
+  });
+});
+
+describe("inlineAssetImages", () => {
+  beforeEach(() => {
+    assetGetMock.mockReset();
+  });
+
+  it("asset: 引用换成取回的 data URL；取不到的资源原样留着", async () => {
+    assetGetMock.mockImplementation(({ id }: { id: string }) =>
+      id === "a1"
+        ? Promise.resolve({
+            id,
+            mime: "image/png",
+            width: 1,
+            height: 1,
+            data_url: "data:image/png;base64,AAAA",
+          })
+        : Promise.reject(new Error("gone")),
+    );
+    const svg = '<image href="asset:a1"/><image href="asset:a2"/>';
+    const out = await inlineAssetImages(svg);
+    expect(out).toContain('href="data:image/png;base64,AAAA"');
+    expect(out).toContain('href="asset:a2"');
+    // 同一个 id 只取一次
+    expect(assetGetMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("没有图片引用时不取资源", async () => {
+    const svg = "<svg><rect/></svg>";
+    expect(await inlineAssetImages(svg)).toBe(svg);
+    expect(assetGetMock).not.toHaveBeenCalled();
   });
 });

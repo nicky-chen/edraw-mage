@@ -249,6 +249,7 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     pageNav: false,
     layers: [],
     currentLayer: null,
+    rulerUnit: "mm",
     ...overrides,
   };
   for (const name of Object.keys(ACTION_NAMES)) {
@@ -266,6 +267,7 @@ const ACTION_NAMES: Record<string, true> = {
   setTextStyle: true,
   insertText: true,
   insertTable: true,
+  setRulerUnit: true,
   addPage: true,
   page: true,
   copyStyle: true,

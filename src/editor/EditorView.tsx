@@ -101,6 +101,9 @@ import {
   type Pan,
   type ViewportPoint,
   type DocView,
+  readRulerUnit,
+  writeRulerUnit,
+  type RulerUnit,
 } from "./layout";
 import { AVAILABLE_RAILS, LeftRail, type RailItemId } from "./LeftRail";
 import { PrintSheet } from "./PrintSheet";
@@ -471,6 +474,9 @@ export function EditorView({
   }, [themeId, themeScheme]);
 
   // 上次使用的填充 / 线条 / 阴影、锁定纵横比：改了就记到本地，下次打开还在
+  // 标尺单位：只是看图的习惯，记在本地；设计 → 页面设置的「单位」与标尺左上角共用这一份
+  const [rulerUnit, setRulerUnit] = useState<RulerUnit>(readRulerUnit);
+  useEffect(() => writeRulerUnit(rulerUnit), [rulerUnit]);
   const [lastUsed, setLastUsed] = useState<LastUsedStyle>(readLastUsed);
   useEffect(() => {
     window.localStorage.setItem(LAST_USED_KEY, JSON.stringify(lastUsed));
@@ -1276,6 +1282,8 @@ export function EditorView({
       onProgress?: (done: number, total: number) => void,
     ) => exportImages(options, exportContext(), onProgress),
     print: () => setPrinting(true),
+    rulerUnit,
+    setRulerUnit,
     // 自定义放映方案随场景下发（旧场景没有这一项时按没有方案算）；按方案放映就是按它的页面下标放
     slideshows: scene?.slideshows ?? [],
     presentSlideshow: (pages) => setSlideshow({ pages }),
@@ -1349,6 +1357,8 @@ export function EditorView({
         freehandConnector={freehandConnector}
         view={view}
         onOpenSettings={onOpenSettings}
+        rulerUnit={rulerUnit}
+        onRulerUnitChange={setRulerUnit}
         onSymbolDrop={(payload, point) => {
           // `包/符号` 是符号包里的符号（形状给替身矩形）；其余是内置形状
           const shape = splitSymbolId(payload.symbol).shape;

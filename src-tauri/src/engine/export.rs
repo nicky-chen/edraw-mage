@@ -22,6 +22,7 @@ use miniz_oxide::deflate::compress_to_vec_zlib;
 use pdf_writer::types::{LineCapStyle, LineJoinStyle};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, TextStr};
 
+use super::decoration::{self, Decoration};
 use super::geom::{Bounds, Point};
 use super::model::{Document, Page, Shadow};
 use super::render::{page_to_svg, render_page, RenderItem, TextLine};
@@ -67,13 +68,156 @@ fn page_svg_body(page: &Page, measurer: &dyn TextMeasurer, transparent: bool) ->
         (false, Some(color)) => Some(color.to_string()),
         (false, None) => Some(PAPER_WHITE.to_string()),
     };
-    if wanted.as_deref() == page.background.as_deref() {
-        return page_to_svg(page, measurer);
-    }
     // 渲染器照页面上的背景色铺底：换一份只差背景色的页面给它
     let mut paper = page.clone();
     paper.background = wanted;
-    page_to_svg(&paper, measurer)
+    let svg = page_to_svg(&paper, measurer);
+    // 页面装饰（水印 → 边框 → 标题）画在背景之后、元素之前：插在 `<svg>` 行与（可能有的）底色矩形之后
+    let decorations = decorations_svg(page, measurer);
+    if decorations.is_empty() {
+        return svg;
+    }
+    let mut at = svg.find('\n').map_or(svg.len(), |index| index + 1);
+    if svg[at..].starts_with("<rect ") {
+        at += svg[at..].find('\n').map_or(0, |index| index + 1);
+    }
+    let mut out = String::with_capacity(svg.len() + decorations.len());
+    out.push_str(&svg[..at]);
+    out.push_str(&decorations);
+    out.push_str(&svg[at..]);
+    out
+}
+
+/// 数字写进 SVG 属性：最多三位小数、去掉多余的 0（与渲染器里 `num` 的写法一致）。
+fn attr_num(value: f64) -> String {
+    let text = format!("{value:.3}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" {
+        "0".to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+/// 页面装饰的 SVG 片段（`<g data-canvas="decorations">…</g>` 与界面的画法一致）。
+/// 没有装饰时是空串。导出只读，不碰文档。
+fn decorations_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
+    let decorations = decoration::page_decorations(page, measurer);
+    if decorations.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("<g data-canvas=\"decorations\">\n");
+    for decoration in &decorations {
+        decoration_to_svg(decoration, &mut out);
+    }
+    out.push_str("</g>\n");
+    out
+}
+
+fn decoration_to_svg(decoration: &Decoration, out: &mut String) {
+    match decoration {
+        Decoration::Frame {
+            path,
+            stroke,
+            stroke_width,
+            stroke_opacity,
+            stroke_dasharray,
+        } => {
+            out.push_str(&format!(
+                "<path data-decoration=\"frame\" d=\"{}\" fill=\"none\" stroke=\"{}\" \
+                 stroke-width=\"{}\"",
+                escape_xml_attr(path),
+                escape_xml_attr(stroke),
+                attr_num(*stroke_width)
+            ));
+            if *stroke_opacity != 1.0 {
+                out.push_str(&format!(
+                    " stroke-opacity=\"{}\"",
+                    attr_num(*stroke_opacity)
+                ));
+            }
+            if let Some(dasharray) = stroke_dasharray {
+                out.push_str(&format!(
+                    " stroke-dasharray=\"{}\"",
+                    escape_xml_attr(dasharray)
+                ));
+            }
+            out.push_str(" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n");
+        }
+        Decoration::Title { lines } => {
+            out.push_str("<g data-decoration=\"title\">\n");
+            for line in lines {
+                decoration_text_to_svg(line, out);
+            }
+            out.push_str("</g>\n");
+        }
+        Decoration::Watermark {
+            lines,
+            tiles,
+            rotation,
+            opacity,
+        } => {
+            out.push_str("<g data-decoration=\"watermark\"");
+            if *opacity != 1.0 {
+                out.push_str(&format!(" opacity=\"{}\"", attr_num(*opacity)));
+            }
+            out.push_str(">\n");
+            for tile in tiles {
+                out.push_str(&format!(
+                    "<g transform=\"translate({} {}) rotate({})\">\n",
+                    attr_num(tile.x),
+                    attr_num(tile.y),
+                    attr_num(*rotation)
+                ));
+                for line in lines {
+                    decoration_text_to_svg(line, out);
+                }
+                out.push_str("</g>\n");
+            }
+            out.push_str("</g>\n");
+        }
+    }
+}
+
+/// 装饰里的一行文字（标题的一行，或水印的一个锚点上的一行）：与界面 `DecorationText` 同样的属性。
+fn decoration_text_to_svg(line: &TextLine, out: &mut String) {
+    let style = &line.style;
+    let anchor = match style.align {
+        super::model::TextAlign::Left => "start",
+        super::model::TextAlign::Center => "middle",
+        super::model::TextAlign::Right => "end",
+    };
+    out.push_str(&format!(
+        "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\"",
+        attr_num(line.x),
+        attr_num(line.y),
+        escape_xml_attr(&style.font_family),
+        attr_num(style.font_size),
+        escape_xml_attr(&style.color)
+    ));
+    if style.bold {
+        out.push_str(" font-weight=\"bold\"");
+    }
+    if style.italic {
+        out.push_str(" font-style=\"italic\"");
+    }
+    out.push_str(&format!(
+        " text-anchor=\"{anchor}\" dominant-baseline=\"central\">{}</text>\n",
+        escape_xml_text(&line.content)
+    ));
+}
+
+fn escape_xml_attr(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn escape_xml_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 // ---------------------------------------------------------------------------
@@ -211,6 +355,19 @@ struct Rgba {
 
 /// 十六进制颜色：`rgb` / `rrggbb` / `rrggbbaa`，`#` 可省。引擎与界面只产生这一种写法；
 /// 解析不了的按黑色画（漏画比颜色不对更糟）。
+/// 十六进制颜色乘一个不透明度（`#rrggbb` / `#rrggbbaa` → `#rrggbbaa`）。
+fn with_opacity(color: &str, opacity: f64) -> String {
+    let base = parse_color(color);
+    let alpha = (f64::from(base.a) * opacity).clamp(0.0, 1.0);
+    format!(
+        "#{:02x}{:02x}{:02x}{:02x}",
+        (base.r * 255.0).round() as u8,
+        (base.g * 255.0).round() as u8,
+        (base.b * 255.0).round() as u8,
+        (alpha * 255.0).round() as u8
+    )
+}
+
 fn parse_color(text: &str) -> Rgba {
     let black = Rgba {
         r: 0.0,
@@ -544,10 +701,57 @@ impl<'a> PagePainter<'a> {
             Affine::IDENTITY,
             parse_color(paper),
         );
+        for decoration in decoration::page_decorations(page, measurer) {
+            self.paint_decoration(&decoration, measurer);
+        }
         for item in render_page(page, measurer) {
             self.item(&item, measurer);
         }
         self.content.restore_state();
+    }
+
+    /// 页面装饰：边框只描边、标题逐行画、水印在每个锚点上绕锚点旋转后逐行画（不透明度乘进字色）。
+    fn paint_decoration(&mut self, decoration: &Decoration, measurer: &dyn TextMeasurer) {
+        match decoration {
+            Decoration::Frame {
+                path,
+                stroke,
+                stroke_width,
+                stroke_opacity,
+                stroke_dasharray,
+            } => {
+                let mut color = parse_color(stroke);
+                color.a = (f64::from(color.a) * stroke_opacity) as f32;
+                self.stroke_path(
+                    path,
+                    Affine::IDENTITY,
+                    color,
+                    *stroke_width,
+                    stroke_dasharray.as_deref(),
+                );
+            }
+            Decoration::Title { lines } => {
+                for line in lines {
+                    self.text_line(line, Affine::IDENTITY, measurer);
+                }
+            }
+            Decoration::Watermark {
+                lines,
+                tiles,
+                rotation,
+                opacity,
+            } => {
+                for tile in tiles {
+                    let matrix = Affine::rotate(*rotation, 0.0, 0.0)
+                        .then(&Affine::translate(tile.x, tile.y));
+                    for line in lines {
+                        let mut faded = line.clone();
+                        faded.style.color = with_opacity(&line.style.color, *opacity);
+                        self.text_line(&faded, matrix, measurer);
+                    }
+                }
+            }
+        }
     }
 
     fn item(&mut self, item: &RenderItem, measurer: &dyn TextMeasurer) {
@@ -1298,6 +1502,31 @@ mod tests {
         assert!(svg.contains("d=\"M100 0 L"), "实心箭头也是路径：{svg}");
         // 能独立打开：不引用任何外部资源
         assert!(!svg.contains("href="), "{svg}");
+    }
+
+    #[test]
+    fn page_decorations_are_exported_to_svg_and_pdf() {
+        use crate::engine::decoration::{PageFrame, Watermark};
+        let mut decorated = Page::new("页面-1", PageSize::A4_LANDSCAPE);
+        decorated.frame = Some(PageFrame::default());
+        decorated.watermark = Some(Watermark {
+            text: "草稿".to_string(),
+            ..Watermark::default()
+        });
+        let svg = page_svg(&decorated, &BoxMeasurer, false);
+        assert!(
+            svg.contains("data-canvas=\"decorations\"")
+                && svg.contains("data-decoration=\"frame\""),
+            "{svg}"
+        );
+        assert!(svg.contains("data-decoration=\"watermark\""), "{svg}");
+        assert!(svg.contains(">草稿</text>"), "{svg}");
+
+        // PDF：带装饰的页比空白页多出内容（边框路径 + 水印字形），且不报错
+        let plain = Page::new("页面-2", PageSize::A4_LANDSCAPE);
+        let decorated_pdf = write_pdf(&document(vec![decorated]), &BoxMeasurer, false);
+        let plain_pdf = write_pdf(&document(vec![plain]), &BoxMeasurer, false);
+        assert!(decorated_pdf.len() > plain_pdf.len());
     }
 
     #[test]

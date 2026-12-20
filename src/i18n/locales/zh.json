@@ -258,7 +258,8 @@
       "sameSize": "相同大小",
       "sameWidth": "等宽",
       "sameHeight": "等高",
-      "sameAngle": "相同角度"
+      "sameAngle": "相同角度",
+      "distributeToPage": "相对整页分布"
     },
     "comingSoon": "即将推出",
     "textAlign": "文本对齐",

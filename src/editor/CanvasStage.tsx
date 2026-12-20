@@ -50,12 +50,10 @@ import {
   fromRulerUnit,
   pageOrigin,
   pagePlacement,
-  readRulerUnit,
   rulerLabel,
   rulerScale,
   rulerTicks,
   toRulerUnit,
-  writeRulerUnit,
   type PageSize,
   type Pan,
   type RulerUnit,
@@ -1573,6 +1571,9 @@ export interface CanvasStageProps {
   formatBrush: string | null;
   /** 色带右端的齿轮：打开「选项」对话框。 */
   onOpenSettings: () => void;
+  /** 标尺单位（mm / cm / in / pt）：只是看图的习惯，状态在编辑器里（设计 → 页面设置的「单位」也能改）。 */
+  rulerUnit: RulerUnit;
+  onRulerUnitChange: (unit: RulerUnit) => void;
 }
 
 /** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带 + 右键菜单。 */
@@ -1597,6 +1598,8 @@ export function CanvasStage({
   nestedPick,
   formatBrush,
   onOpenSettings,
+  rulerUnit,
+  onRulerUnitChange,
 }: CanvasStageProps) {
   const { t } = useTranslation();
   // 「粘附」的开关管吸不吸附；「参考线」只管吸附命中时画不画对齐线（见 `Overlays`）
@@ -1645,9 +1648,7 @@ export function CanvasStage({
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
 
-  // 标尺单位只是看图的习惯（文档坐标始终是 pt）：记在本地，切换入口在标尺左上角的小方格
-  const [rulerUnit, setRulerUnit] = useState<RulerUnit>(readRulerUnit);
-  useEffect(() => writeRulerUnit(rulerUnit), [rulerUnit]);
+  // 标尺单位的状态在编辑器里（标尺左上角的小方格与设计 → 页面设置的「单位」共用同一份）
   const unitMenu = useContextMenuAnchor();
   const unitButton = useRef<HTMLButtonElement>(null);
   /** 最后已知的指针位置（文档坐标 + 修饰键）：拖动被窗口失焦打断时按它收尾。 */
@@ -2755,7 +2756,7 @@ export function CanvasStage({
                   id: `ruler-unit-${unit}`,
                   label: t(`ruler.unit.${unit}`),
                   checked: unit === rulerUnit,
-                  onPick: () => setRulerUnit(unit),
+                  onPick: () => onRulerUnitChange(unit),
                 }))}
                 onClose={unitMenu.close}
                 returnFocusTo={unitButton}

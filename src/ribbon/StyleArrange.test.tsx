@@ -1009,7 +1009,7 @@ describe("排列 · 对齐与分布", () => {
   it("三段各有六个图标项；对齐到选区至少两个单元、分布至少三个；相对页面的对齐单个元素也能用", () => {
     const single = setup([shape()]);
     fireEvent.click(button("对齐"));
-    const [align, distribute, page] = sections();
+    const [align, distribute, page, pageDistribute] = sections();
     expect(align.getAllByRole("menuitem").map((node) => node.getAttribute("aria-label"))).toEqual([
       "左对齐",
       "水平居中",
@@ -1021,15 +1021,18 @@ describe("排列 · 对齐与分布", () => {
     for (const node of align.getAllByRole("menuitem")) expect(node).toBeDisabled();
     for (const node of distribute.getAllByRole("menuitem")) expect(node).toBeDisabled();
     for (const node of page.getAllByRole("menuitem")) expect(node).toBeEnabled();
+    // 相对整页的等距分布也要三个单元：单个元素时置灰
+    for (const node of pageDistribute.getAllByRole("menuitem")) expect(node).toBeDisabled();
     fireEvent.click(page.getByRole("menuitem", { name: "底部对齐" }));
     expect(single.arrange).toHaveBeenLastCalledWith({ kind: "align", alignment: "bottom", target: "page" });
     single.unmount();
 
     const pair = setup(duo());
     fireEvent.click(button("对齐"));
-    const [alignTwo, distributeTwo] = sections();
+    const [alignTwo, distributeTwo, , pageDistributeTwo] = sections();
     for (const node of alignTwo.getAllByRole("menuitem")) expect(node).toBeEnabled();
     for (const node of distributeTwo.getAllByRole("menuitem")) expect(node).toBeDisabled();
+    for (const node of pageDistributeTwo.getAllByRole("menuitem")) expect(node).toBeDisabled();
     fireEvent.click(alignTwo.getByRole("menuitem", { name: "水平居中" }));
     expect(pair.arrange).toHaveBeenLastCalledWith({ kind: "align", alignment: "center", target: "selection" });
     pair.unmount();
@@ -1068,6 +1071,17 @@ describe("排列 · 对齐与分布", () => {
       axis: "vertical",
       basis: "end",
       target: "selection",
+    });
+    // 相对整页：第一个贴页面起点、最后一个贴终点（六种基准边同样可选）
+    fireEvent.click(button("对齐"));
+    const pageDistribute = sections()[3];
+    expect(pageDistribute.getAllByRole("menuitem")).toHaveLength(6);
+    fireEvent.click(pageDistribute.getAllByRole("menuitem")[0] as HTMLElement);
+    expect(actions.arrange).toHaveBeenLastCalledWith({
+      kind: "distribute",
+      axis: "horizontal",
+      basis: "start",
+      target: "page",
     });
     fireEvent.click(button("对齐"));
     const more = within(menu("对齐")).getByRole("menuitem", { name: "更多对齐方式…" });

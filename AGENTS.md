@@ -68,10 +68,13 @@ src-tauri/src/
               snap（吸附）、shapes/（内置符号表 + 路径解析 + Geometry）、stencil（外部符号包：校验、展开、
               进程级符号库）、templates/（内置模板：dsl、registry 与各分类）、theme（主题、快速样式与
               颜色工具）、layers（图层归属与按层分段）、protection（保护清单）、image（图片识别与 data URL）、
-              render（渲染项与 SVG）、dto（命令契约与应用设置）
+              render（渲染项与 SVG）、decoration（页面边框和标题 / 水印）、fill_tiles（图案 / 纹理的平铺单元）、
+              line_jump（直角连接线的跳线记号）、mermaid/（Mermaid 词法 / 语法与流程图 · 时序图排布）、
+              qrcode（二维码编码器）、table（表格：按行列铺一组矩形）、dto（命令契约与应用设置）
   database/   本地 SQLite：mod.rs 打开连接；schema.rs 表结构与版本（documents / pages / app_settings /
-              assets，给旧库补列的 ensure_column 也在这里）；dao/ 按表的读写：documents.rs（文档与页面、
-              文档的开合）、settings.rs（应用设置，键值表）、assets.rs（图片资源与孤儿清理）
+              assets / slideshows，给旧库补列的 ensure_column 也在这里）；dao/ 按表的读写：documents.rs
+              （文档与页面、文档的开合）、settings.rs（应用设置，键值表）、assets.rs（图片资源与孤儿清理）、
+              slideshows.rs（自定义放映方案）
   commands/   Tauri 命令（薄封装）：doc.rs（文档 / 场景 / 草稿恢复 / 页面预览 / 多文档的列表 · 打开 · 关闭）、
               edit.rs（选中（含嵌套选择）/ 删除 / 手势 / 文字插入 / 胶点 / 一步的撤销 / 重做，绘图工具的落图
               drawn_rect）、history.rs（历史种类判定辅助 + 一次撤销 / 重做多步：undo_to / redo_to）、
@@ -81,9 +84,11 @@ src-tauri/src/
               layers.rs（六个图层命令）、ports.rs（连接点工具：加 / 挪 / 删 / 重置）、
               style.rs（样式（填充透明度 · 渐变 · 文本框的底与边框）/ 文字样式（含上标下标、高光）/
               文字块属性（自动换行 · 随文字调整）/ 文字提交 / 格式刷）、
-              theme.rs（主题目录 / 套用 / 快速样式目录 / 字体）、symbols.rs（符号目录 / 导入符号包 / 「我的库」的存与删）、
+              theme.rs（主题目录 / 套用（含配色方案）/ 快速样式目录 / 字体）、symbols.rs（符号目录 / 导入符号包 / 「我的库」的存与删）、
               templates.rs（内置模板目录 / 从模板新建）、text_find.rs（查找和替换 / 形状统计）、
-              settings.rs（应用设置「选项」）、protection_tests.rs（保护清单的命令级测试）、
+              fill_tiles.rs（图案 / 纹理样式目录）、mermaid.rs（Mermaid 解析与插入）、table.rs（插入表格）、
+              qrcode.rs（二维码编码）、element_meta.rs（元素超链接 / 注释 / 打开链接）、slideshow.rs（自定义放映方案）、
+              export.rs（导出 SVG / PDF、另存为）、settings.rs（应用设置「选项」）、protection_tests.rs（保护清单的命令级测试）、
               mod.rs（命令名清单、commit_change 系列与共用辅助），现有 app_info
   ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
   lib.rs      装配层：开库、装载符号包、托管引擎状态、注册命令、解析启动参数（--webui / --stencils / --check-stencils）
@@ -103,7 +108,12 @@ src/
   lib/symbolNames.ts    符号标识 → 插入 / 替换入参；符号与分类的显示名
   lib/documentColors.json   界面用的文档色板（填充 / 线条 / 文字色、文字高光、阴影、快速样式）；ts/tsx 里不写色值
   lib/pageSizes.ts      页面纸型与方向
-  lib/shadowPresets.ts  阴影预设
+  lib/shadowPresets.ts  阴影预设（含内阴影 / 透视阴影的种类与「距离 + 角度」换算，见 lib/shadowKinds.ts）
+  lib/themeScheme.ts    主题配色方案：当前方案解析与方案内的颜色取用
+  lib/fillTiles.ts      图案 / 纹理的前景、背景与样式网格的取用（与引擎一致）
+  lib/tableSizes.ts     插入表格的默认行列尺寸
+  lib/linkRules.ts      超链接地址的规则（http / https / mailto / 相对链接）
+  lib/export.ts         导出与打印的流程（桌面另存为 / 浏览器下载的分流、图片导出的栅格化）
   lib/defaultSettings.json  应用设置的出厂默认值（「选项」的「恢复默认」；与引擎的 AppSettings::default() 有测试钉着一致）
   lib/types/bindings/   ts-rs 生成物（不要手改）
   lib/designBaseline.test.ts   设计契约回归锁
@@ -111,7 +121,9 @@ src/
   start/      首页（模板目录）、subcategoryIcons（模板分类 / 子分类的图标映射）
   ribbon/     功能区：自研 Tab / Group / 各档按钮 / 分离按钮 / Gallery / RibbonMenu 下拉浮层、符号选择器、
               命令搜索、FileMenu（「文件」弹层）、HistoryMenu（撤销 / 重做历史下拉）、protectionList
-              （「锁定」下拉里的保护清单）；「开始」选项卡的分组各一个文件（homeTools 剪贴板与工具（含自由
+              （「锁定」下拉里的保护清单）、designGroup（设计 → 背景：边框和标题 / 水印 / 网格背景）、
+              ThemeSchemeMenu（设计 → 颜色的配色方案）、TablePicker（插入表格的网格与对话框）、
+              ExportMenu（导出选项）；「开始」选项卡的分组各一个文件（homeTools 剪贴板与工具（含自由
               曲线开关）、styleGroup + styleMenus 样式、arrangeGroup 排列与保护清单）
   library/    符号库面板、「文字」面板、库目录对话框、「存为符号」对话框
   panels/     右侧图标条、样式面板（填充 / 线条 / 阴影）、操作指南面板与图层浮窗（LayersDialog）
@@ -120,7 +132,9 @@ src/
               contextMenus（右键菜单模型）、shortcuts（编辑器快捷键表与平台判定）、portTool（连接点工具的
               按下判定）、ImageNode + imageActions + useNativeImageDrop（图片的显示、插入 / 替换与桌面端拖放）、
               StatusBar（页面标签、专注模式、放映、缩放）、PageNavigator（页面导航器）、
-              Slideshow（幻灯片演示 / 自定义放映）
+              Slideshow（幻灯片演示）/ CustomSlideshow（放映方案）、Decorations（页面装饰的画法）、
+              FrameTitleDialog / WatermarkDialog（页面装饰的对话框）、MermaidDialog、QrCodeDialog + qrCodeActions、
+              LinkDialog / NoteDialog、PrintSheet（打印）
   components/ui/        shadcn 风格基座组件与通用浮层：ContextMenu（右键 / 下拉菜单）、Modal（含非模态的
                         ModelessDialog）、NumberField
   components/icons/     自绘 SVG 图标与 Icon 组件
@@ -186,20 +200,20 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 
 ### 定向验证表
 
-| 改动范围                                       | 必跑命令                                                                                                                                                                                                                                                                                                      |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rust（`src-tauri/src/**`）                     | `cargo check` + `cargo test --lib <相关模块>`，为新逻辑补测试                                                                                                                                                                                                                                                 |
-| Rust 数据库（`src-tauri/src/database/**`）     | `cargo test --lib database`（内存库）；涉及落库 / 迁移的改动再带 `--db` 起一次联调桥，用 sqlite3 实查库文件；跨重启才看得出的行为（草稿恢复、文档的开合）重启一次联调桥确认                                                                                                                                   |
-| 命令层 / IPC 冒烟（`commands/**`、`ipc_bridge`、`COMMAND_NAMES`） | 起联调桥，用 `POST /ipc/:command` 把改动涉及的命令逐个调一遍（参数名与命令形参名一致）；冒烟脚本在仓库外，改动命令层要顺手补脚本 |
-| Rust 类型契约（带 `#[ts(export)]`）            | `pnpm bindings:gen` 并提交生成物                                                                                                                                                                                                                                                                              |
-| 前端（`src/**` 的 ts/tsx）                     | `pnpm typecheck`                                                                                                                                                                                                                                                                                              |
-| 前端有测试覆盖的模块                           | `pnpm test:unit`（或 `vitest run <文件>` 定向）                                                                                                                                                                                                                                                               |
-| 文案                                           | `pnpm i18n:sync` + `pnpm test:unit`（五道 i18n 门禁在单测里）                                                                                                                                                                                                                                                 |
-| 样式 / 令牌                                    | `pnpm lint` + `pnpm test:unit`（`designBaseline` 回归锁）                                                                                                                                                                                                                                                     |
-| 模块结构 / 依赖增减                            | `pnpm architecture:check` + `pnpm knip`                                                                                                                                                                                                                                                                       |
-| 符号包 / 转换脚本                              | `pnpm exec vitest run scripts/lib/stencil-pack.test.mjs` + `cargo test --lib stencil`；转出来的包用 `--check-stencils` 过一遍；动了装载或渲染再起联调桥（带 `--stencils`）在真实浏览器里走一遍插入 / 点选 / 替换 / 撤销                                                                                       |
-| 画布交互 / 视口 / 手势 / 右键菜单 / 系统剪贴板 | 起联调桥在真实浏览器里冒烟（jsdom 没有布局、也测不出指针捕获与「松开先到」）；系统剪贴板互通依赖浏览器的异步剪贴板 API，jsdom 里没有、内嵌内核里可能既不返回也不报错（`lib/systemClipboard.ts` 靠时限退回应用内剪贴板，互通本身要在真实浏览器里看）；符号引用这类要落库的内容，再带 `--db` 重启一次确认能恢复 |
-| 文档（`AGENTS.md` / `README.md`）              | `pnpm exec prettier --check README.md AGENTS.md`（Markdown 不在 `pnpm lint` 与 `pnpm format:check` 的范围内）。`README.md` 要干净；`AGENTS.md` 只允许剩 gromang 受管块里的空行差别——那几段由工具维护，不要为了格式手改                                                                                        |
+| 改动范围                                                          | 必跑命令                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rust（`src-tauri/src/**`）                                        | `cargo check` + `cargo test --lib <相关模块>`，为新逻辑补测试                                                                                                                                                                                                                                                 |
+| Rust 数据库（`src-tauri/src/database/**`）                        | `cargo test --lib database`（内存库）；涉及落库 / 迁移的改动再带 `--db` 起一次联调桥，用 sqlite3 实查库文件；跨重启才看得出的行为（草稿恢复、文档的开合）重启一次联调桥确认                                                                                                                                   |
+| 命令层 / IPC 冒烟（`commands/**`、`ipc_bridge`、`COMMAND_NAMES`） | 起联调桥，用 `POST /ipc/:command` 把改动涉及的命令逐个调一遍（参数名与命令形参名一致）；冒烟脚本在仓库外，改动命令层要顺手补脚本                                                                                                                                                                              |
+| Rust 类型契约（带 `#[ts(export)]`）                               | `pnpm bindings:gen` 并提交生成物                                                                                                                                                                                                                                                                              |
+| 前端（`src/**` 的 ts/tsx）                                        | `pnpm typecheck`                                                                                                                                                                                                                                                                                              |
+| 前端有测试覆盖的模块                                              | `pnpm test:unit`（或 `vitest run <文件>` 定向）                                                                                                                                                                                                                                                               |
+| 文案                                                              | `pnpm i18n:sync` + `pnpm test:unit`（五道 i18n 门禁在单测里）                                                                                                                                                                                                                                                 |
+| 样式 / 令牌                                                       | `pnpm lint` + `pnpm test:unit`（`designBaseline` 回归锁）                                                                                                                                                                                                                                                     |
+| 模块结构 / 依赖增减                                               | `pnpm architecture:check` + `pnpm knip`                                                                                                                                                                                                                                                                       |
+| 符号包 / 转换脚本                                                 | `pnpm exec vitest run scripts/lib/stencil-pack.test.mjs` + `cargo test --lib stencil`；转出来的包用 `--check-stencils` 过一遍；动了装载或渲染再起联调桥（带 `--stencils`）在真实浏览器里走一遍插入 / 点选 / 替换 / 撤销                                                                                       |
+| 画布交互 / 视口 / 手势 / 右键菜单 / 系统剪贴板                    | 起联调桥在真实浏览器里冒烟（jsdom 没有布局、也测不出指针捕获与「松开先到」）；系统剪贴板互通依赖浏览器的异步剪贴板 API，jsdom 里没有、内嵌内核里可能既不返回也不报错（`lib/systemClipboard.ts` 靠时限退回应用内剪贴板，互通本身要在真实浏览器里看）；符号引用这类要落库的内容，再带 `--db` 重启一次确认能恢复 |
+| 文档（`AGENTS.md` / `README.md`）                                 | `pnpm exec prettier --check README.md AGENTS.md`（Markdown 不在 `pnpm lint` 与 `pnpm format:check` 的范围内）。`README.md` 要干净；`AGENTS.md` 只允许剩 gromang 受管块里的空行差别——那几段由工具维护，不要为了格式手改                                                                                        |
 
 ### 阶段收尾与提交前
 

@@ -75,6 +75,41 @@ export default function App() {
     return open.map((doc) => (doc.id === current.id ? { ...doc, title: current.title } : doc));
   }, [session.docs, scene]);
 
+  /**
+   * 标签顺序：默认按引擎给的开着顺序；把标签拖到别处就按拖出来的顺序记着（记在本地，不碰库里的顺序）。
+   * 只在本次运行里有效——引擎的文档列表仍按打开先后排，「打开」对话框也照它。
+   */
+  const [tabOrder, setTabOrder] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("editor.tabOrder");
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    window.localStorage.setItem("editor.tabOrder", JSON.stringify(tabOrder));
+  }, [tabOrder]);
+  const orderedTabs = useMemo(() => {
+    if (tabOrder.length === 0) return tabs;
+    const rank = new Map(tabOrder.map((id, index) => [id, index]));
+    const after = (id: string) => rank.get(id) ?? Number.MAX_SAFE_INTEGER;
+    return [...tabs].sort((left, right) => after(left.id) - after(right.id));
+  }, [tabs, tabOrder]);
+  const moveTab = useCallback(
+    (fromId: string, toId: string) => {
+      if (fromId === toId) return;
+      const ids = orderedTabs.map((doc) => doc.id);
+      const from = ids.indexOf(fromId);
+      const to = ids.indexOf(toId);
+      if (from === -1 || to === -1) return;
+      ids.splice(to, 0, ...ids.splice(from, 1));
+      setTabOrder(ids);
+    },
+    [orderedTabs],
+  );
+
   /** 回首页：文档都还开着，停在标签条上。 */
   const goHome = useCallback(() => {
     navSeq.current += 1;
@@ -160,6 +195,40 @@ export default function App() {
     [currentId],
   );
 
+  /**
+   * 标签快捷键：Ctrl / Cmd + W 关当前标签，Ctrl + Tab / Ctrl + Shift + Tab 在标签之间切换。
+   * 焦点在输入框、可编辑区里时让给它们（打字时不抢键）。
+   */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+      ) {
+        return;
+      }
+      if (event.key === "w" || event.key === "W") {
+        if (!currentId) return;
+        event.preventDefault();
+        void closeTab(currentId);
+        return;
+      }
+      if (event.key !== "Tab" || orderedTabs.length === 0) return;
+      const ids = orderedTabs.map((doc) => doc.id);
+      const at = currentId == null ? -1 : ids.indexOf(currentId);
+      const delta = event.shiftKey ? -1 : 1;
+      const next = ids[(at + delta + ids.length) % ids.length] ?? ids[0];
+      if (!next) return;
+      event.preventDefault();
+      void showDoc(next);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [currentId, orderedTabs, closeTab, showDoc]);
+
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const createFromTemplate = session.createFromTemplate;
@@ -173,9 +242,12 @@ export default function App() {
         title: t(`template.${template}`, { defaultValue: template }),
       });
       navSeq.current += 1;
+      // 模板按 100% 打开（不自动整页适配）：记一份初始视口，编辑器就当它是「记住的视图」
+      const initial = { zoom: 1, pan: { x: 0, y: 0 } };
+      docViews.current[next.doc.id] = initial;
       setCurrentId(next.doc.id);
       setEditorKey(next.doc.id);
-      setMountedView(undefined);
+      setMountedView(initial);
       setView("editor");
     },
     [createFromTemplate, t],
@@ -195,13 +267,14 @@ export default function App() {
   return (
     <div className="relative flex h-full flex-col overflow-hidden bg-background">
       <TitleBar
-        docs={tabs}
+        docs={orderedTabs}
         currentId={currentId}
         homeActive={view === "start"}
         onShowHome={goHome}
         onShowDoc={(id) => void showDoc(id)}
         onCloseDoc={(id) => void closeTab(id)}
         onNewDoc={newDoc}
+        onMoveDoc={moveTab}
         versionTip={versionTip}
       />
       {view === "editor" ? (

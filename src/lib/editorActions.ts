@@ -12,6 +12,7 @@ import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { PageStats } from "@/lib/types/bindings/PageStats";
 import type { PortsAction } from "@/lib/types/bindings/PortsAction";
+import { readRulerUnit, writeRulerUnit, type RulerUnit } from "@/lib/rulerUnits";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
@@ -376,6 +377,9 @@ export interface EditorActions {
   openLinkDialog: () => void;
   /** 打开「注释」对话框（右键菜单与「插入 → 其他」共用）：作用于最后选中的元素。 */
   openNoteDialog: () => void;
+  /** 标尺单位（看图的习惯，记在本地）：设计 → 页面设置的「单位」与标尺左上角共用。 */
+  rulerUnit: RulerUnit;
+  setRulerUnit: (unit: RulerUnit) => void;
 }
 
 const noop = () => undefined;
@@ -492,6 +496,8 @@ const EMPTY_ACTIONS: EditorActions = {
   openLink: noop,
   openLinkDialog: noop,
   openNoteDialog: noop,
+  rulerUnit: readRulerUnit(),
+  setRulerUnit: writeRulerUnit,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

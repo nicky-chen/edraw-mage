@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/button";
 import { NumberField } from "@/components/ui/NumberField";
 import { useEditorActions } from "@/lib/editorActions";
 import { PAGE_PRESETS, PAGE_SIZE_LIMITS, matchPreset, presetSize } from "@/lib/pageSizes";
+import { RULER_UNITS } from "@/lib/rulerUnits";
 import type { LineJumpStyle } from "@/lib/types/bindings/LineJumpStyle";
 import { cn } from "@/lib/utils";
 
-import { PlannedButton } from "./PlannedButton";
 import {
   BigButtonTrigger,
   RibbonMenu,
@@ -217,10 +217,28 @@ function LineJumpMenu() {
   );
 }
 
+/** 标尺单位：四个单位单选，当前的高亮；与标尺左上角的小方格改的是同一份偏好。 */
+function UnitMenu() {
+  const { t } = useTranslation();
+  const { rulerUnit, setRulerUnit } = useEditorActions();
+  return (
+    <RibbonMenu icon="unit" label={t("ribbon.unit")} trigger={BigButtonTrigger}>
+      {RULER_UNITS.map((unit) => (
+        <RibbonMenuRadioItem
+          key={unit}
+          label={t(`ruler.unit.${unit}`)}
+          checked={rulerUnit === unit}
+          onPick={() => setRulerUnit(unit)}
+        />
+      ))}
+    </RibbonMenu>
+  );
+}
+
 /**
  * 页面设置的按钮，设计、视图两个选项卡共用。
  * `autoExpand` 带上「自动扩展」切换按钮（视图选项卡把它放在「显示」组里当勾选项，这里不要）；
- * `extras` 带上跳线样式 / 单位（只在设计选项卡里有；单位还没开放：禁用 + 提示）。
+ * `extras` 带上跳线样式 / 单位（只在设计选项卡里有；单位与标尺左上角共用同一份本地偏好）。
  */
 export function PageSetupButtons({
   autoExpand = false,
@@ -229,7 +247,6 @@ export function PageSetupButtons({
   autoExpand?: boolean;
   extras?: boolean;
 }) {
-  const { t } = useTranslation();
   return (
     <>
       {autoExpand && <AutoExpandButton />}
@@ -239,7 +256,7 @@ export function PageSetupButtons({
       {extras && (
         <>
           <LineJumpMenu />
-          <PlannedButton icon="unit" label={t("ribbon.unit")} />
+          <UnitMenu />
         </>
       )}
     </>

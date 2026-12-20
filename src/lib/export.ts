@@ -10,7 +10,7 @@
 
 import { isTauri } from "@tauri-apps/api/core";
 
-import { exportPdf, exportSvg, fileSave } from "@/lib/ipc";
+import { assetGet, exportPdf, exportSvg, fileSave } from "@/lib/ipc";
 
 /** 导出的三种格式。 */
 export type ExportKind = "image" | "pdf" | "svg";
@@ -206,6 +206,30 @@ function canvasToPng(canvas: HTMLCanvasElement): Promise<Uint8Array<ArrayBuffer>
  * 把一页的 SVG 画成 PNG。`<img>` 按改过的 `width` / `height` 解码，1:1 画到同样大的 canvas 上——
  * 放大导出时矢量图形由浏览器按目标分辨率重新光栅化，线条与文字照样清晰。
  */
+/**
+ * 把 SVG 里图片元素的 `href="asset:<id>"` 换成一经取回的 data URL：引擎不碰资源字节，
+ * 导出的 SVG 才能独立打开、栅格化时图片也才画得出来。取不到的资源保持原样（画成空框）。
+ */
+export async function inlineAssetImages(svg: string): Promise<string> {
+  const pattern = /href="asset:([^"]+)"/g;
+  const ids = [...new Set(Array.from(svg.matchAll(pattern), (match) => match[1]))];
+  if (ids.length === 0) return svg;
+  const urls = new Map<string, string>();
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        urls.set(id, (await assetGet({ id })).data_url);
+      } catch {
+        // 资源不见了：保持原引用，导出照常进行
+      }
+    }),
+  );
+  return svg.replace(pattern, (all, id: string) => {
+    const url = urls.get(id);
+    return url ? `href="${url}"` : all;
+  });
+}
+
 export async function rasterizePage(svg: string, scale: number): Promise<Uint8Array<ArrayBuffer>> {
   const size = pixelSize(svgPageSize(svg), scale);
   const source = svgAtPixelSize(svg, size);
@@ -374,7 +398,8 @@ export async function exportImages(
         ? { transparent: options.transparent, page: index }
         : { transparent: options.transparent },
     );
-    const data = await rasterizePage(new TextDecoder().decode(svg), options.scale);
+    const source = await inlineAssetImages(new TextDecoder().decode(svg));
+    const data = await rasterizePage(source, options.scale);
     const file: ExportFile = {
       stem: stemOf(context.title, context.labels, numbered ? index + 1 : null),
       extension: "png",
@@ -404,11 +429,14 @@ export async function exportPdfFile(context: ExportContext): Promise<boolean> {
 
 /** 导出当前页为 SVG 文件（可独立打开）。返回是否保存（false = 用户取消）。 */
 export async function exportSvgFile(context: ExportContext): Promise<boolean> {
+  const svg = await inlineAssetImages(
+    new TextDecoder().decode(await exportSvg({ transparent: false })),
+  );
   const file: ExportFile = {
     stem: stemOf(context.title, context.labels, null),
     extension: "svg",
     number: null,
-    data: (await exportSvg({ transparent: false })).slice(),
+    data: new TextEncoder().encode(svg),
   };
   return createFileSink(context.labels).open(file);
 }

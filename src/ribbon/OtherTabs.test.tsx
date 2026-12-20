@@ -81,10 +81,10 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 12、设计 4、视图 0、符号 16、高级 6", () => {
+  it("禁用项的数量：插入 12、设计 3、视图 0、符号 16、高级 6", () => {
     const expected: Record<string, number> = {
       insert: 12,
-      design: 4,
+      design: 3,
       view: 0,
       symbols: 16,
       advanced: 6,
@@ -447,9 +447,9 @@ describe("设计选项卡", () => {
     expect(color.parentElement?.getAttribute("title")).toBe("先选一个主题");
   });
 
-  it("连接线 / 文本、背景图片、单位禁用（其余都已接线）", () => {
+  it("连接线 / 文本、背景图片禁用（其余都已接线）", () => {
     renderTab("design");
-    for (const name of ["连接线", "文本", "背景图片", "单位"]) {
+    for (const name of ["连接线", "文本", "背景图片"]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
     }
   });
@@ -587,6 +587,18 @@ describe("视图选项卡", () => {
     expect(screen.getByRole("button", { name: "自定义幻灯片" })).toBeInTheDocument();
   });
 
+  it("单位（设计 → 页面设置）：四个单位单选，当前值打勾，选了记成本地偏好", async () => {
+    const { actions } = renderTab("design");
+    fireEvent.click(screen.getByRole("button", { name: "单位" }));
+    const menu = await screen.findByRole("menu", { name: "单位" });
+    expect(within(menu).getByRole("menuitemradio", { name: "毫米" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "英寸" }));
+    expect(actions.setRulerUnit).toHaveBeenLastCalledWith("in");
+  });
+
   it("视图里的页面设置与设计共用：方向、页面大小都是大按钮下拉", () => {
     renderTab("view");
     expect(screen.getByRole("button", { name: "方向" })).toHaveAttribute("aria-haspopup", "menu");
@@ -598,6 +610,7 @@ describe("视图选项卡", () => {
     expect(screen.queryByRole("button", { name: "自动扩展" })).not.toBeInTheDocument();
     // 跳线样式 / 单位只在设计选项卡里有
     expect(screen.queryByRole("button", { name: "跳线样式" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "单位" })).not.toBeInTheDocument();
   });
 });
 

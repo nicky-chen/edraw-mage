@@ -18,11 +18,9 @@ export const GRID_SIZE = 10;
 
 // ---- 标尺：单位与自适应刻度 ----
 
-/** 标尺的单位。文档单位是 pt；毫米 / 厘米 / 英寸只是显示上的换算，不动文档。 */
-export type RulerUnit = "mm" | "cm" | "in" | "pt";
+import type { RulerUnit } from "@/lib/rulerUnits";
 
-/** 全部单位，顺序即菜单里的顺序。 */
-export const RULER_UNITS: readonly RulerUnit[] = ["mm", "cm", "in", "pt"];
+export { RULER_UNITS, readRulerUnit, writeRulerUnit, type RulerUnit } from "@/lib/rulerUnits";
 
 /** 一个单位是多少 pt（1 英寸 = 72 pt = 25.4 mm，所以 1 mm = 72 / 25.4 pt）。 */
 const UNIT_PT: Record<RulerUnit, number> = {
@@ -94,26 +92,6 @@ export function rulerScale(unit: RulerUnit, zoom: number): RulerScale {
 /** 标尺上的数字：去掉浮点噪声（步长 0.1 的第 3 格是 0.30000000000000004），最多留 4 位小数。 */
 export function rulerLabel(value: number): string {
   return String(Number(value.toFixed(4)));
-}
-
-/** 标尺单位的本地偏好键：它是看图的习惯，不是文档状态。 */
-const RULER_UNIT_KEY = "editor.rulerUnit";
-
-export function readRulerUnit(): RulerUnit {
-  try {
-    const stored = window.localStorage.getItem(RULER_UNIT_KEY);
-    return (RULER_UNITS as readonly string[]).includes(stored ?? "") ? (stored as RulerUnit) : "mm";
-  } catch {
-    return "mm";
-  }
-}
-
-export function writeRulerUnit(unit: RulerUnit) {
-  try {
-    window.localStorage.setItem(RULER_UNIT_KEY, unit);
-  } catch {
-    // 存不下就只在本次会话生效
-  }
 }
 
 /** 页面四周至少留出的工作区留白（pt）。 */

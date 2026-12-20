@@ -132,7 +132,7 @@ function AlignPopup({
 }: {
   caps: ArrangeCaps;
   onAlign: (alignment: Alignment, target: ArrangeTarget) => void;
-  onDistribute: (axis: DistributeAxis, basis: DistributeBasis) => void;
+  onDistribute: (axis: DistributeAxis, basis: DistributeBasis, target: ArrangeTarget) => void;
 }) {
   const { t } = useTranslation();
   const m = (id: string) => t(`ribbon.menu.${id}`);
@@ -160,7 +160,7 @@ function AlignPopup({
                 key={`${axis}-${basis}`}
                 label={`${m(id)}（${m(by)}）`}
                 disabled={!caps.distribute}
-                onPick={() => onDistribute(axis, basis)}
+                onPick={() => onDistribute(axis, basis, "selection")}
               >
                 <DistributeIcon axis={axis} basis={basis} />
               </GridButton>
@@ -177,6 +177,21 @@ function AlignPopup({
                 onPick={() => onAlign(alignment, "page")}
               >
                 <Glyph name={glyph} />
+              </GridButton>
+            ))}
+          </IconGrid>
+        </FieldSet>
+        {/* 相对整页的等距分布：第一个贴着页面起点、最后一个贴着页面终点 */}
+        <FieldSet title={m("distributeToPage")}>
+          <IconGrid>
+            {DISTRIBUTE.map(([axis, basis, id, by]) => (
+              <GridButton
+                key={`page-${axis}-${basis}`}
+                label={`${m(id)}（${m(by)}）`}
+                disabled={!caps.distribute}
+                onPick={() => onDistribute(axis, basis, "page")}
+              >
+                <DistributeIcon axis={axis} basis={basis} />
               </GridButton>
             ))}
           </IconGrid>
@@ -443,8 +458,8 @@ export function ArrangeGroup() {
           <AlignPopup
             caps={caps}
             onAlign={(alignment, target) => arrange({ kind: "align", alignment, target })}
-            onDistribute={(axis, basis) =>
-              arrange({ kind: "distribute", axis, basis, target: "selection" })
+            onDistribute={(axis, basis, target) =>
+              arrange({ kind: "distribute", axis, basis, target })
             }
           />
         </RibbonMenu>

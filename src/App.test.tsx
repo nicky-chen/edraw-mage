@@ -592,6 +592,8 @@ describe("首页模板接线", () => {
     expect(mocks.newDocument).not.toHaveBeenCalled();
     // 场景交给了会话：文档标签的标题取自引擎返回的场景
     expect(screen.getByRole("tab", { name: /基本流程图/ })).toBeInTheDocument();
+    // 模板按 100% 打开（不自动整页适配）
+    expect(screen.getByRole("button", { name: "缩放" })).toHaveTextContent("100%");
     await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
   });
 
@@ -7207,6 +7209,7 @@ describe("多文档标签条", () => {
       "editor.view",
       "library.categories",
       "editor.ribbonCollapsed",
+      "editor.tabOrder",
     ]) {
       window.localStorage.removeItem(key);
     }
@@ -7244,6 +7247,47 @@ describe("多文档标签条", () => {
     render(<App />);
     for (let n = 1; n <= count; n += 1) await newDoc();
   }
+
+  it("Ctrl+Tab / Ctrl+Shift+Tab 在标签之间切换，Ctrl+W 关掉当前标签", async () => {
+    await newDocs(3);
+    // 当前是最后新建的那一份；Ctrl+Tab 往后切（循环到第一份）
+    expect(docTab(3)).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(window, { key: "Tab", ctrlKey: true });
+    await waitFor(() => expect(docTab(1)).toHaveAttribute("aria-selected", "true"));
+    // Ctrl+Shift+Tab 往回切
+    fireEvent.keyDown(window, { key: "Tab", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(docTab(3)).toHaveAttribute("aria-selected", "true"));
+    // Ctrl+W 收起当前标签
+    fireEvent.keyDown(window, { key: "w", ctrlKey: true });
+    await waitFor(() => expect(docTabs()).toHaveLength(2));
+    expect(docTabs().some((tab) => tab.getAttribute("data-doc-id") === "d3")).toBe(false);
+  });
+
+  it("拖动标签排序：拖到别的标签上就换到那个位置（只在本次运行有效）", async () => {
+    await newDocs(3);
+    const dt = {
+      data: {} as Record<string, string>,
+      types: [] as string[],
+      effectAllowed: "move",
+      dropEffect: "move",
+      setData(type: string, value: string) {
+        this.data[type] = value;
+        if (!this.types.includes(type)) this.types.push(type);
+      },
+      getData(type: string) {
+        return this.data[type] ?? "";
+      },
+    };
+    fireEvent.dragStart(docTab(1), { dataTransfer: dt });
+    fireEvent.drop(docTab(3), { dataTransfer: dt });
+    await waitFor(() =>
+      expect(docTabs().map((tab) => tab.getAttribute("data-doc-id"))).toEqual([
+        "d2",
+        "d3",
+        "d1",
+      ]),
+    );
+  });
 
   it("「+」新建一个文档：标签条多一个标签并切过去，默认标题按界面语言交给引擎", async () => {
     render(<App />);
@@ -8414,18 +8458,14 @@ describe("跳线样式", () => {
     });
   });
 
-  it("只在设计选项卡里有：视图选项卡的页面设置不带跳线样式", async () => {
+  it("跳线样式与单位只在设计选项卡里有；单位已经接线（可改本地偏好）", async () => {
     const view = await openDesignTab();
     expect(screen.getByRole("button", { name: "跳线样式" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "单位" })).toBeEnabled();
     fireEvent.click(screen.getByRole("tab", { name: "视图" }));
     expect(screen.queryByRole("button", { name: "跳线样式" })).not.toBeInTheDocument();
-    // 单位还是占位（禁用 + 统一提示），在设计选项卡里
-    fireEvent.click(screen.getByRole("tab", { name: "设计" }));
-    const unit = screen.getByRole("button", { name: "单位" });
+    expect(screen.queryByRole("button", { name: "单位" })).not.toBeInTheDocument();
     view.unmount();
-    expect(unit).toBeDisabled();
-    // 提示挂在外层 span 上（禁用按钮自己的 title 在 WebKit 里不一定显示）
-    expect(unit.parentElement).toHaveAttribute("title", "即将推出");
   });
 });
 

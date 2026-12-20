@@ -258,7 +258,8 @@
       "sameSize": "Same size",
       "sameWidth": "Same width",
       "sameHeight": "Same height",
-      "sameAngle": "Same angle"
+      "sameAngle": "Same angle",
+      "distributeToPage": "Distribute across page"
     },
     "comingSoon": "Coming soon",
     "textAlign": "Text Align",

@@ -20,6 +20,8 @@ export interface TitleBarProps {
   /** 点标签上的关闭：收起这个标签。 */
   onCloseDoc: (id: string) => void;
   onNewDoc: () => void;
+  /** 把一个文档标签拖到另一个的位置（标签顺序只在本次运行有效，不碰库里的文档顺序）。 */
+  onMoveDoc?: (fromId: string, toId: string) => void;
   /** 应用版本提示（来自后端），拿不到时为 undefined。 */
   versionTip?: string;
 }
@@ -62,6 +64,7 @@ export function TitleBar({
   onShowDoc,
   onCloseDoc,
   onNewDoc,
+  onMoveDoc,
   versionTip,
 }: TitleBarProps) {
   const { t } = useTranslation();
@@ -103,8 +106,26 @@ export function TitleBar({
                 aria-selected={active}
                 // 名称就取标题：里面的关闭按钮带着自己的可读名称，不要拼进标签的名字
                 aria-label={doc.title}
+                data-doc-id={doc.id}
                 tabIndex={0}
                 title={doc.title}
+                draggable
+                onDragStart={(event) => {
+                  event.dataTransfer.setData("text/x-edraw-doc", doc.id);
+                  event.dataTransfer.effectAllowed = "move";
+                }}
+                onDragOver={(event) => {
+                  if (event.dataTransfer.types.includes("text/x-edraw-doc")) {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                  }
+                }}
+                onDrop={(event) => {
+                  const from = event.dataTransfer.getData("text/x-edraw-doc");
+                  if (!from || from === doc.id) return;
+                  event.preventDefault();
+                  onMoveDoc?.(from, doc.id);
+                }}
                 onClick={() => onShowDoc(doc.id)}
                 onKeyDown={activateTab}
                 className={cn(
