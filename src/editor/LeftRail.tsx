@@ -47,7 +47,7 @@ export function LeftRail({
       >
         <Icon name={collapsed ? "chevronsRight" : "chevronsLeft"} size={20} strokeWidth={2.5} />
       </button>
-      <div className="flex min-h-0 w-full flex-col items-center gap-4 overflow-y-auto">
+      <div className="flex min-h-0 max-h-rail-list w-full flex-1 flex-col items-center justify-between gap-1 overflow-y-auto">
         {RAIL_ITEMS.map(({ id, icon }) => {
           const selected = id === active;
           const label = t(`rail.${id}`);

@@ -141,6 +141,8 @@ describe("设计基线 · 尺寸与间距", () => {
       "chrome-title": 36,
       ribbon: 100,
       rail: 56,
+      "rail-item": 48,
+      "rail-list": 496,
       library: 216,
       ruler: 21,
       scrollbar: 15,

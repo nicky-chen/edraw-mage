@@ -163,6 +163,23 @@ try {
       assert.equal((await undoInsert()).items[0].kind, "text");
       await p.setViewportSize({ width: 1100, height: 520 });
       await rail.getByRole("button", { name: "组件" }).click();
+      const lastRail = rail.getByRole("button", { name: "组件" });
+      const measureRail = () => lastRail.evaluate((el) => {
+        const list = el.parentElement;
+        return [list.clientHeight, list.scrollHeight, list.scrollTop,
+          el.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1];
+      });
+      const tinyRail = await measureRail();
+      assert(tinyRail[1] > tinyRail[0] && tinyRail[2] > 0 && tinyRail[3]);
+      for (const height of [692, 720, 768, 794, 902]) {
+        await p.setViewportSize({ width: 1280, height });
+        const [available, content, scroll, visible] = await measureRail();
+        assert.equal(available, content);
+        assert.equal(scroll, 0);
+        assert(visible);
+        if (height === 720) await snap("rail720");
+      }
+      console.log("短窗独立滚动和 692 至 902 高的八项完整展示通过");
       await rail.getByRole("button", { name: "收起侧栏" }).click();
       assert.equal(await components.count(), 0);
       await rail.getByRole("button", { name: "展开侧栏" }).click();

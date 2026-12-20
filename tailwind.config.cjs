@@ -85,6 +85,7 @@ const shellSizes = {
   scrollbar: "15px",
   "colorstrip": "16px",
   "rail-item": "48px",
+  "rail-list": "496px",
   "strip-item": "35px",
   "right-strip": "35px",
   "right-panel": "361px",
@@ -185,6 +186,7 @@ module.exports = {
       width: shellSizes,
       maxWidth: { "search-box": shellSizes["search-box"] },
       height: shellSizes,
+      maxHeight: { "rail-list": shellSizes["rail-list"] },
       fontFamily: {
         // 图形内文字用微软雅黑 10pt；macOS 上回落到苹方
         sans: [
