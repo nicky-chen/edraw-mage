@@ -513,8 +513,7 @@ describe("分离按钮 · 主体套用上次使用的值，箭头开弹层", () 
     expect(menu("填充")).toBeInTheDocument();
     expect(arrow).toHaveAttribute("aria-expanded", "true");
     expect(actions.setStyle).not.toHaveBeenCalled();
-    // 打开时焦点落到第一项
-    expect(button("固定菜单")).toHaveFocus();
+    expect(menu("填充").querySelector('[data-palette-chip][aria-pressed="true"]')).toHaveFocus();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(arrow).toHaveAttribute("aria-expanded", "false");
@@ -614,13 +613,14 @@ describe("填充弹层", () => {
     window.addEventListener("keydown", onWindowKey);
     try {
       fireEvent.click(button("填充：更多选项"));
-      const first = button("固定菜单");
+      const first = menu("填充").querySelector<HTMLElement>("[data-palette-chip]")!;
+      fireEvent.keyDown(document.activeElement!, { key: "Home" });
       expect(first).toHaveFocus();
       fireEvent.keyDown(first, { key: "ArrowUp" });
       expect(menuItem("填充选项…")).toHaveFocus();
       fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
       expect(first).toHaveFocus();
-      fireEvent.click(first);
+      fireEvent.click(button("固定菜单"));
       fireEvent.click(inGroup("主题颜色", "#c0392b"));
       fireEvent.pointerDown(document.body);
       expect(menu("填充")).toBeInTheDocument();
@@ -1174,11 +1174,13 @@ describe("排列 · 大小弹层", () => {
   };
 
   it("回显：宽高与角度取回显对象（选择集末尾），位置取选区外接框的左上角", () => {
-    setup(duo({ x: 300, y: 240, rotation: 30 }));
+    const actions = setup(duo({ x: 300, y: 240, rotation: 30 }));
     fireEvent.click(button("大小"));
     expect(screen.getByRole("textbox", { name: "宽度" })).toHaveValue("42.33");
     fireEvent.change(screen.getByRole("combobox", { name: "单位" }), { target: { value: "pt" } });
     expect(screen.getByRole("textbox", { name: "宽度" })).toHaveValue("120");
+    fireEvent.blur(screen.getByRole("textbox", { name: "宽度" }));
+    expect(actions.arrange).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: "高度" })).toHaveValue("80");
     expect(screen.getByRole("textbox", { name: "角度" })).toHaveValue("30");
     expect(screen.getByRole("textbox", { name: "X" })).toHaveValue("100");

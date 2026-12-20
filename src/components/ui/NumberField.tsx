@@ -128,10 +128,8 @@ export function NumberField({
           disabled={disabled}
           value={draft ?? display}
           placeholder={mixed ? "—" : undefined}
-          onFocus={() => {
-            setDraft(display);
-            setSent(null);
-          }}
+          // 仅在实际输入后保存草稿，避免聚焦时锁住旧单位的显示值。
+          onFocus={() => setSent(null)}
           onChange={(event) => {
             setDraft(event.target.value);
             setSent(null);

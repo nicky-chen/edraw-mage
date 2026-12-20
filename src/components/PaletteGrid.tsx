@@ -153,6 +153,13 @@ export function PaletteGrid({
           const target = rows[row + (event.key === "ArrowUp" ? -1 : 1)];
           if (target) next = target[Math.min(target.length - 1, rows[row].indexOf(buttons[index]))];
         }
+        // 跨出首尾行要接到列表命令，不能横向跳到相邻颜色。
+        if (!next && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+          const commands = event.currentTarget.querySelectorAll<HTMLButtonElement>(
+            'button:not([data-palette-chip]):not(:disabled):not([aria-disabled="true"])',
+          );
+          next = commands[event.key === "ArrowUp" ? commands.length - 1 : 0];
+        }
         if (!next) return;
         event.preventDefault();
         event.stopPropagation();

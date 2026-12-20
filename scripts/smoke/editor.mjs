@@ -763,6 +763,16 @@ try {
       await p.setViewportSize({ width: 1100, height: 540 });
       const line = await paletteMenu("线条");
       const branch = (name) => line.getByRole("menuitem", { name, exact: true });
+      await branch("粗细").focus();
+      await p.keyboard.press("Enter");
+      await p.waitForFunction(() => document.activeElement?.closest("[data-cascade]") != null);
+      assert.equal(await p.locator(":focus").getAttribute("aria-pressed"), "true");
+      const widthInput = line.locator("[data-cascade] input");
+      await widthInput.focus();
+      await p.keyboard.press("ArrowLeft");
+      assert(await widthInput.evaluate(el => el === document.activeElement));
+      await p.keyboard.press("Escape");
+      assert(await branch("粗细").evaluate(el => el === document.activeElement));
       await branch("粗细").hover();
       const weight = button("3 pt");
       await weight.waitFor();

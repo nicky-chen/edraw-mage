@@ -208,16 +208,34 @@ function LineBranches({ selection }: { selection: StyleSelection }) {
           <div
             key={family}
             onMouseEnter={() => setCurrent(off ? null : family)}
+            onBlur={(event) => {
+              if (
+                event.relatedTarget instanceof Node &&
+                !event.currentTarget.contains(event.relatedTarget)
+              ) {
+                setCurrent((open) => (open === family ? null : open));
+              }
+            }}
             onKeyDown={(e) => {
               const main = e.currentTarget.querySelector("button")!;
-              if (e.key === "ArrowRight" && e.target === main && !off) {
+              if (["ArrowRight", "Enter", " "].includes(e.key) && e.target === main && !off) {
                 e.preventDefault();
                 e.stopPropagation();
+                cancelLeave();
                 setCurrent(family);
-                requestAnimationFrame(() =>
-                  main.nextElementSibling?.querySelector("button")?.focus(),
-                );
-              } else if (current === family && (e.key === "ArrowLeft" || e.key === "Escape")) {
+                requestAnimationFrame(() => {
+                  if (document.activeElement !== main) return;
+                  const branch = main.nextElementSibling;
+                  (
+                    branch?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]') ??
+                    branch?.querySelector("button")
+                  )?.focus();
+                });
+              } else if (
+                current === family &&
+                (e.key === "Escape" ||
+                  (e.key === "ArrowLeft" && !(e.target instanceof HTMLInputElement)))
+              ) {
                 e.preventDefault();
                 e.stopPropagation();
                 setCurrent(null);

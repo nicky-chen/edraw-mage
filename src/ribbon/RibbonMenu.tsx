@@ -74,10 +74,10 @@ const POPUP_MARGIN = 8;
  * 置灰的「即将推出」项带着 `aria-disabled`，跳过。
  */
 const NAVIGABLE =
-  'button:not(:disabled):not([aria-disabled="true"]), input:not(:disabled):not([aria-disabled="true"]), select:not(:disabled)';
+  'button:not([data-pin-control]):not(:disabled):not([aria-disabled="true"]), input:not(:disabled):not([aria-disabled="true"]), select:not(:disabled)';
 
 /** 只算按钮（不含输入框）：搜索框要把焦点交给「第一项」时用。 */
-const NAVIGABLE_ITEM = 'button:not([disabled]):not([aria-disabled="true"])';
+const NAVIGABLE_ITEM = 'button:not([data-pin-control]):not(:disabled):not([aria-disabled="true"])';
 
 /** 触发器组件的入参：菜单状态 + 无障碍名称；默认触发器还带图标与纯图标模式。 */
 export interface RibbonMenuTriggerProps {
@@ -277,9 +277,14 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       event.stopPropagation();
       close(true);
     };
+    const onFocusIn = (event: FocusEvent) => {
+      if (!pinned && !rootRef.current?.contains(event.target as Node)) changeOpen(false);
+    };
+    document.addEventListener("focusin", onFocusIn);
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKey);
     return () => {
+      document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKey);
     };
@@ -297,9 +302,10 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     const target =
       popup.querySelector<HTMLElement>("[data-autofocus]") ??
       popup.querySelector<HTMLElement>(
-        'button[role="menuitemradio"][aria-checked="true"]:not([aria-disabled="true"])',
+        'button:is([role="menuitemradio"][aria-checked="true"],[aria-current="true"],[data-palette-chip][aria-pressed="true"]):not(:disabled):not([aria-disabled="true"])',
       ) ??
-      popup.querySelector<HTMLElement>(NAVIGABLE);
+      popup.querySelector<HTMLElement>(NAVIGABLE) ??
+      popup.querySelector<HTMLElement>("[data-pin-control]");
     target?.focus();
   }, [isOpen, positioned]);
 
@@ -311,17 +317,17 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     const keepInside = () => {
       const trigger = rootRef.current?.getBoundingClientRect();
       if (!trigger) return;
+      const location = pinned ? moved.current : null;
       const { width, height } = popup.getBoundingClientRect();
       const fit = (at: number, extent: number, limit: number) =>
         Math.max(POPUP_MARGIN, Math.min(at, limit - extent - POPUP_MARGIN));
       popup.style.left =
         fit(
-          moved.current?.x ?? (align === "end" ? trigger.right - width : trigger.left),
+          location?.x ?? (align === "end" ? trigger.right - width : trigger.left),
           width,
           window.innerWidth,
         ) + "px";
-      popup.style.top =
-        fit(moved.current?.y ?? trigger.bottom + 2, height, window.innerHeight) + "px";
+      popup.style.top = fit(location?.y ?? trigger.bottom + 2, height, window.innerHeight) + "px";
     };
     keepInside();
     const observer = new ResizeObserver(keepInside);
