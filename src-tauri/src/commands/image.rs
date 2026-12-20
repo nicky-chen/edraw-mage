@@ -57,6 +57,33 @@ pub struct InsertImageRequest {
     pub name: Option<String>,
 }
 
+/// `asset_upload` 入参：只把图片存进资源表（不落元素）。页面背景图这类「引用一张图」的功能用它。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/AssetUploadRequest.ts"
+)]
+pub struct AssetUploadRequest {
+    /// 图片内容（data URL），认字节里的文件头。
+    pub data_url: String,
+    /// 原始文件名（只给界面显示）；不给就是空。
+    #[serde(default)]
+    #[ts(optional)]
+    pub name: Option<String>,
+}
+
+/// `asset_upload` 返回：资源 id 与它的信息；`width_pt` / `height_pt` 是按 96 DPI 换算的显示尺寸。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/UploadedAsset.ts")]
+pub struct UploadedAsset {
+    pub id: String,
+    pub mime: String,
+    pub width: u32,
+    pub height: u32,
+    pub width_pt: f64,
+    pub height_pt: f64,
+}
+
 /// `image_replace` 入参：换掉某个图片元素的内容，位置、尺寸、旋转、边框与阴影都不动。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(
@@ -162,6 +189,30 @@ fn avoid_existing(page: &Page, base: ElementBase, within: Option<&Bounds>) -> El
     let mut placed = base;
     placed.translate(offset.x, offset.y);
     placed
+}
+
+/// 只把图片存进资源表：返回新资源的信息（背景图这类引用走它，不落元素、不进撤销栈）。
+pub fn handle_asset_upload(
+    state: &mut EngineState,
+    req: AssetUploadRequest,
+) -> AppResult<UploadedAsset> {
+    let (format, pixels, bytes) = image::parse_data_url(&req.data_url)?;
+    let id = new_id();
+    state.db.insert_asset(&AssetRecord {
+        id: id.clone(),
+        mime: format.mime.to_string(),
+        width: pixels.width,
+        height: pixels.height,
+        data: bytes,
+    })?;
+    Ok(UploadedAsset {
+        id,
+        mime: format.mime.to_string(),
+        width: pixels.width,
+        height: pixels.height,
+        width_pt: f64::from(pixels.width) * 0.75,
+        height_pt: f64::from(pixels.height) * 0.75,
+    })
 }
 
 /// 插入图片：图片中心落在 (x, y)，插入后选中它，撤销一步撤得掉。图片字节先存进资源表、
@@ -380,6 +431,15 @@ pub fn image_read_file(req: ImageReadFileRequest) -> AppResult<PickedImage> {
 // ---------------------------------------------------------------------------
 // Tauri 命令薄封装
 // ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn asset_upload(
+    state: State<'_, SharedState>,
+    req: AssetUploadRequest,
+) -> AppResult<UploadedAsset> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_asset_upload(&mut guard, req)
+}
 
 #[tauri::command]
 pub fn image_insert(state: State<'_, SharedState>, req: InsertImageRequest) -> AppResult<SceneDto> {

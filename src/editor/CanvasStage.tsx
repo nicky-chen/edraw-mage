@@ -61,6 +61,7 @@ import {
 } from "./layout";
 import { buildCanvasMenu, buildElementMenu, type Translate } from "./contextMenus";
 import { PageDecorations } from "./Decorations";
+import { PageBackground } from "./PageBackground";
 import { useModifier } from "./shortcuts";
 import { ImageNode } from "./ImageNode";
 import { MetaBadges } from "./MetaBadges";
@@ -2859,6 +2860,12 @@ export function CanvasStage({
                     </pattern>
                   )}
                 </defs>
+                {/* 页面背景图：背景色之上、网格与装饰之下 */}
+                <PageBackground
+                  image={scene?.page.background_image}
+                  width={page.width}
+                  height={page.height}
+                />
                 {view.grid && (
                   <rect
                     data-canvas="grid"

@@ -159,6 +159,13 @@
     "bgSolid": "纯色背景",
     "bgColor": "背景颜色",
     "bgImage": "背景图片",
+    "backgroundImage": {
+      "pick": "选择图片…",
+      "remove": "移除背景图",
+      "stretch": "拉伸铺满",
+      "tile": "平铺",
+      "center": "居中"
+    },
     "borderTitle": "边框和标题",
     "watermark": "水印",
     "autoExpand": "自动扩展",

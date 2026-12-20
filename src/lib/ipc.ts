@@ -16,6 +16,8 @@ import type { AppSettings } from "@/lib/types/bindings/AppSettings";
 import type { ArrangeRequest } from "@/lib/types/bindings/ArrangeRequest";
 import type { ClipboardImportRequest } from "@/lib/types/bindings/ClipboardImportRequest";
 import type { AssetRequest } from "@/lib/types/bindings/AssetRequest";
+import type { AssetUploadRequest } from "@/lib/types/bindings/AssetUploadRequest";
+import type { UploadedAsset } from "@/lib/types/bindings/UploadedAsset";
 import type { ClipboardRequest } from "@/lib/types/bindings/ClipboardRequest";
 import type { SelectionKindRequest } from "@/lib/types/bindings/SelectionKindRequest";
 import type { ConnectedInsertRequest } from "@/lib/types/bindings/ConnectedInsertRequest";
@@ -439,6 +441,11 @@ export function insertImage(req: InsertImageRequest): Promise<SceneDto> {
 /** 替换图片：换掉元素的内容，位置、尺寸、旋转、边框与阴影都不动。 */
 export function replaceImage(req: ImageReplaceRequest): Promise<SceneDto> {
   return call<SceneDto>("image_replace", { req });
+}
+
+/** 只把图片存进资源表（不落元素）：页面背景图这类「引用一张图」的功能先用它拿资源 id。 */
+export function assetUpload(req: AssetUploadRequest): Promise<UploadedAsset> {
+  return call<UploadedAsset>("asset_upload", { req });
 }
 
 /** 按 id 取一个图片资源（字节是 data URL）：画布第一次见到一个图片引用时取，之后按 id 复用。 */

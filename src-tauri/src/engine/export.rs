@@ -45,6 +45,8 @@ const ESTIMATED_CENTRAL_EM: f64 = 0.35;
 /// 阴影的主体与柔边各占不透明度的多少（两层叠起来大致等于原来的不透明度）。
 const SHADOW_BODY: f32 = 0.7;
 const SHADOW_SOFT_EDGE: f32 = 0.3;
+/// PDF 里背景图平铺的单元数上限：超过就按整页铺一张（避免 1×1 图片产生上万个绘制指令）。
+const MAX_BACKGROUND_TILES: usize = 4096;
 /// 坐标保留三位小数（pt），矩阵元素保留六位：再细只会长体积。
 const COORD_PRECISION: f64 = 1000.0;
 const MATRIX_PRECISION: f64 = 1_000_000.0;
@@ -218,6 +220,231 @@ fn escape_xml_text(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+// ---------------------------------------------------------------------------
+// 图片：PDF 内嵌
+// ---------------------------------------------------------------------------
+
+/// 能写进 PDF 的图片：PNG 解成 RGB 样本（再用 Flate 压），JPEG 原样按 DCTDecode 嵌入（PDF 直接认）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EmbeddedImage {
+    Rgb {
+        width: u32,
+        height: u32,
+        /// 逐像素 RGB（每个像素 3 字节）。
+        samples: Vec<u8>,
+    },
+    Jpeg {
+        width: u32,
+        height: u32,
+        /// 原始 JPEG 字节（含 SOI / EOI）。
+        data: Vec<u8>,
+        /// 单通道（灰度）还是三通道。
+        gray: bool,
+    },
+}
+
+impl EmbeddedImage {
+    fn size(&self) -> (u32, u32) {
+        match self {
+            Self::Rgb { width, height, .. } | Self::Jpeg { width, height, .. } => (*width, *height),
+        }
+    }
+}
+
+/// 按 MIME 把图片资源转成可嵌入 PDF 的形式；不认识的格式（GIF / WebP / SVG）返回 `None`，
+/// 导出照常进行、只是这张图不画。
+pub fn embed_image(mime: &str, bytes: &[u8]) -> Option<EmbeddedImage> {
+    match mime {
+        "image/png" => png_rgb(bytes).map(|(width, height, samples)| EmbeddedImage::Rgb {
+            width,
+            height,
+            samples,
+        }),
+        "image/jpeg" => jpeg_header(bytes).map(|(width, height, gray)| EmbeddedImage::Jpeg {
+            width,
+            height,
+            data: bytes.to_vec(),
+            gray,
+        }),
+        _ => None,
+    }
+}
+
+/// PNG → RGB8：只认 8 位、非隔行的常见编码（灰度 / 灰度+透明度 / RGB / RGBA / 调色板）。
+/// 透明度按纸白合成（PDF 里的图片没有 alpha 通道）。
+fn png_rgb(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    const SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
+    if !bytes.starts_with(&SIGNATURE) {
+        return None;
+    }
+    let mut at = 8usize;
+    let (mut width, mut height) = (0u32, 0u32);
+    let (mut depth, mut color, mut interlace) = (0u8, 0u8, 0u8);
+    let mut idat = Vec::new();
+    let mut palette = Vec::new();
+    while at + 8 <= bytes.len() {
+        let length = u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize;
+        let kind = bytes.get(at + 4..at + 8)?;
+        let data = bytes.get(at + 8..at + 8 + length)?;
+        match kind {
+            b"IHDR" => {
+                width = u32::from_be_bytes(data.get(0..4)?.try_into().ok()?);
+                height = u32::from_be_bytes(data.get(4..8)?.try_into().ok()?);
+                depth = *data.get(8)?;
+                color = *data.get(9)?;
+                // 压缩方法只认 0（deflate），滤波方法只认 0
+                if *data.get(10)? != 0 || *data.get(11)? != 0 {
+                    return None;
+                }
+                interlace = *data.get(12)?;
+            }
+            b"PLTE" => palette = data.to_vec(),
+            b"IDAT" => idat.extend_from_slice(data),
+            b"IEND" => break,
+            _ => {}
+        }
+        at += 12 + length;
+    }
+    if depth != 8 || interlace != 0 || width == 0 || height == 0 {
+        return None;
+    }
+    let channels: usize = match color {
+        0 => 1,
+        2 => 3,
+        3 => 1,
+        4 => 2,
+        6 => 4,
+        _ => return None,
+    };
+    let stride = width as usize * channels;
+    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&idat).ok()?;
+    if raw.len() < (stride + 1) * height as usize {
+        return None;
+    }
+    // 去滤波：逐行按 PNG 的 0–4 号过滤器还原
+    let mut pixels = vec![0u8; stride * height as usize];
+    let bpp = channels;
+    for y in 0..height as usize {
+        let filter = raw[y * (stride + 1)];
+        let source = &raw[y * (stride + 1) + 1..(y + 1) * (stride + 1)];
+        let (before, current) = pixels.split_at_mut(y * stride);
+        let previous = before
+            .get(before.len().saturating_sub(stride)..)
+            .unwrap_or(&[]);
+        let line = &mut current[..stride];
+        for x in 0..stride {
+            let left = if x >= bpp { line[x - bpp] } else { 0 };
+            let up = if y > 0 { previous[x] } else { 0 };
+            let up_left = if y > 0 && x >= bpp {
+                previous[x - bpp]
+            } else {
+                0
+            };
+            let predictor = match filter {
+                0 => 0,
+                1 => left,
+                2 => up,
+                3 => ((u16::from(left) + u16::from(up)) / 2) as u8,
+                4 => paeth(left, up, up_left),
+                _ => return None,
+            };
+            line[x] = source[x].wrapping_add(predictor);
+        }
+    }
+    // 统一成 RGB：透明度按纸白合成
+    let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
+    match color {
+        2 => rgb = pixels,
+        6 => {
+            for px in pixels.chunks_exact(4) {
+                rgb.push(blend_white(px[0], px[3]));
+                rgb.push(blend_white(px[1], px[3]));
+                rgb.push(blend_white(px[2], px[3]));
+            }
+        }
+        0 => {
+            for value in &pixels {
+                rgb.extend_from_slice(&[*value, *value, *value]);
+            }
+        }
+        4 => {
+            for px in pixels.chunks_exact(2) {
+                let gray = blend_white(px[0], px[1]);
+                rgb.extend_from_slice(&[gray, gray, gray]);
+            }
+        }
+        3 => {
+            for index in &pixels {
+                let at = usize::from(*index) * 3;
+                let entry = palette.get(at..at + 3)?;
+                rgb.extend_from_slice(entry);
+            }
+        }
+        _ => return None,
+    }
+    Some((width, height, rgb))
+}
+
+/// 一个颜色通道按 alpha（0–255）合成到纸白上。
+fn blend_white(color: u8, alpha: u8) -> u8 {
+    ((u16::from(color) * u16::from(alpha) + 255 * (255 - u16::from(alpha))) / 255) as u8
+}
+
+/// PNG 的 Paeth 预测器。
+fn paeth(left: u8, up: u8, up_left: u8) -> u8 {
+    let p = i16::from(left) + i16::from(up) - i16::from(up_left);
+    let pa = (p - i16::from(left)).abs();
+    let pb = (p - i16::from(up)).abs();
+    let pc = (p - i16::from(up_left)).abs();
+    if pa <= pb && pa <= pc {
+        left
+    } else if pb <= pc {
+        up
+    } else {
+        up_left
+    }
+}
+
+/// JPEG 的尺寸与通道数（只认基线编码；渐进式不嵌，免得查看器打不开）。
+fn jpeg_header(bytes: &[u8]) -> Option<(u32, u32, bool)> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut at = 2usize;
+    while at + 4 <= bytes.len() {
+        if bytes[at] != 0xFF {
+            at += 1;
+            continue;
+        }
+        let marker = bytes[at + 1];
+        at += 2;
+        if marker == 0xD8 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        if marker == 0xD9 {
+            break;
+        }
+        let length = usize::from(u16::from_be_bytes([bytes[at], bytes[at + 1]]));
+        if length < 2 || at + length > bytes.len() {
+            return None;
+        }
+        // SOF0（基线）/ SOF1（扩展顺序）：长度之后依次是精度、高、宽、通道数
+        if marker == 0xC0 || marker == 0xC1 {
+            let precision = *bytes.get(at + 2)?;
+            let height = u32::from(u16::from_be_bytes([bytes[at + 3], bytes[at + 4]]));
+            let width = u32::from(u16::from_be_bytes([bytes[at + 5], bytes[at + 6]]));
+            let components = *bytes.get(at + 7)?;
+            if precision != 8 || width == 0 || height == 0 || !(components == 1 || components == 3)
+            {
+                return None;
+            }
+            return Some((width, height, components == 1));
+        }
+        at += length;
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -616,8 +843,25 @@ fn write_outline(content: &mut Content, outline: &[OutlineCmd]) {
 
 /// 整份文档写成矢量 PDF：文档每一页对应 PDF 的一页，页面尺寸就是 MediaBox（pt）。
 /// 页面按文档顺序排列；文字转成路径（见模块说明）。
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "不带图片的 PDF 只有测试在用（命令层走带图片的那份）"
+    )
+)]
 pub fn document_pdf(doc: &Document, measurer: &dyn TextMeasurer) -> Vec<u8> {
-    write_pdf(doc, measurer, true)
+    document_pdf_with_images(doc, measurer, &HashMap::new())
+}
+
+/// 同 [`document_pdf`]，另外把图片元素内嵌进 PDF：键是页面上 `ImageElement.asset_id`，
+/// 值是已经解好的图片（见 [`embed_image`]）。找不到的图片跳过、其余照常导出。
+pub fn document_pdf_with_images(
+    doc: &Document,
+    measurer: &dyn TextMeasurer,
+    images: &HashMap<String, EmbeddedImage>,
+) -> Vec<u8> {
+    write_pdf(doc, measurer, true, images)
 }
 
 /// 一个字形：哪个字体、哪个字、粗不粗。斜体是摆放时的变换，不另存一份。
@@ -636,6 +880,9 @@ struct Shared {
     glyphs: Vec<(GlyphKey, Ref, GlyphOutline)>,
     /// （不透明度, 对象引用）。
     alphas: Vec<(f32, Ref)>,
+    /// （资源 id, 对象引用），按首次用到的顺序。
+    images: Vec<(String, Ref)>,
+    image_index: HashMap<String, usize>,
 }
 
 impl Shared {
@@ -647,6 +894,17 @@ impl Shared {
         self.index.insert(key.clone(), self.glyphs.len());
         self.glyphs.push((key, id, outline));
         id
+    }
+
+    fn image(&mut self, asset: &str, alloc: &mut Ref) -> (usize, Ref) {
+        if let Some(&index) = self.image_index.get(asset) {
+            return (index, self.images[index].1);
+        }
+        let id = alloc.bump();
+        let index = self.images.len();
+        self.image_index.insert(asset.to_string(), index);
+        self.images.push((asset.to_string(), id));
+        (index, id)
     }
 
     fn alpha(&mut self, alpha: f32, alloc: &mut Ref) -> Ref {
@@ -664,6 +922,7 @@ struct PaintedPage {
     content: Vec<u8>,
     glyphs: Vec<(usize, Ref)>,
     alphas: Vec<(usize, Ref)>,
+    images: Vec<(usize, Ref)>,
 }
 
 /// 画一页。内容流用的是页面坐标（原点左上、y 向下，与文档一致），开头一个矩阵把它翻成 PDF 的 y 向上。
@@ -673,16 +932,25 @@ struct PagePainter<'a> {
     alloc: &'a mut Ref,
     glyphs: Vec<(usize, Ref)>,
     alphas: Vec<(usize, Ref)>,
+    images: Vec<(usize, Ref)>,
+    /// 这份文档里可用的图片（资源 id → 解好的图片）。
+    raster: &'a HashMap<String, EmbeddedImage>,
 }
 
 impl<'a> PagePainter<'a> {
-    fn new(shared: &'a mut Shared, alloc: &'a mut Ref) -> Self {
+    fn new(
+        shared: &'a mut Shared,
+        alloc: &'a mut Ref,
+        raster: &'a HashMap<String, EmbeddedImage>,
+    ) -> Self {
         Self {
             content: Content::with_settings(Settings { pretty: false }),
             shared,
             alloc,
             glyphs: Vec::new(),
             alphas: Vec::new(),
+            images: Vec::new(),
+            raster,
         }
     }
 
@@ -701,6 +969,7 @@ impl<'a> PagePainter<'a> {
             Affine::IDENTITY,
             parse_color(paper),
         );
+        self.page_background(page);
         for decoration in decoration::page_decorations(page, measurer) {
             self.paint_decoration(&decoration, measurer);
         }
@@ -708,6 +977,52 @@ impl<'a> PagePainter<'a> {
             self.item(&item, measurer);
         }
         self.content.restore_state();
+    }
+
+    /// 页面背景图：铺满 / 居中一张 / 按原始显示尺寸平铺。
+    fn page_background(&mut self, page: &Page) {
+        use super::model::BackgroundFit;
+        let Some(image) = &page.background_image else {
+            return;
+        };
+        if !self.raster.contains_key(&image.asset_id) {
+            return;
+        }
+        let (width, height) = paper_size(page);
+        match image.fit {
+            BackgroundFit::Stretch => {
+                self.image(&image.asset_id, (0, 0), width, height, &Affine::IDENTITY);
+            }
+            BackgroundFit::Center => {
+                if image.width > 0.0 && image.height > 0.0 {
+                    let matrix = Affine::translate(
+                        (width - image.width) / 2.0,
+                        (height - image.height) / 2.0,
+                    );
+                    self.image(&image.asset_id, (0, 0), image.width, image.height, &matrix);
+                }
+            }
+            BackgroundFit::Tile => {
+                if image.width > 0.0 && image.height > 0.0 {
+                    // 单元很小的图（比如 1×1）按原尺寸铺会有上万个绘制指令：超过上限就铺一张了事
+                    let count = (width / image.width).ceil() * (height / image.height).ceil();
+                    if count > MAX_BACKGROUND_TILES as f64 {
+                        self.image(&image.asset_id, (0, 0), width, height, &Affine::IDENTITY);
+                        return;
+                    }
+                    let mut y = 0.0;
+                    while y < height {
+                        let mut x = 0.0;
+                        while x < width {
+                            let matrix = Affine::translate(x, y);
+                            self.image(&image.asset_id, (0, 0), image.width, image.height, &matrix);
+                            x += image.width;
+                        }
+                        y += image.height;
+                    }
+                }
+            }
+        }
     }
 
     /// 页面装饰：边框只描边、标题逐行画、水印在每个锚点上绕锚点旋转后逐行画（不透明度乘进字色）。
@@ -754,6 +1069,30 @@ impl<'a> PagePainter<'a> {
         }
     }
 
+    /// 画一张图片：单位正方形先翻到元素框的 y 向下坐标系，再套元素的局部变换与页面位置。
+    fn image(&mut self, asset: &str, _size: (u32, u32), width: f64, height: f64, matrix: &Affine) {
+        if !(width.is_finite() && height.is_finite()) || width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        let (index, _) = self.shared.image(asset, self.alloc);
+        if !self.images.iter().any(|(used, _)| *used == index) {
+            let id = self.shared.images[index].1;
+            self.images.push((index, id));
+        }
+        let unit = Affine {
+            a: width,
+            b: 0.0,
+            c: 0.0,
+            d: -height,
+            e: 0.0,
+            f: height,
+        };
+        self.content.save_state();
+        self.content.transform(unit.then(matrix).to_pdf());
+        self.content.x_object(Name(format!("/I{index}").as_bytes()));
+        self.content.restore_state();
+    }
+
     fn item(&mut self, item: &RenderItem, measurer: &dyn TextMeasurer) {
         let placement = Affine::translate(item.x, item.y);
         let local = local_matrix(item, true);
@@ -762,6 +1101,16 @@ impl<'a> PagePainter<'a> {
         }
         // 先元素框内的变换、再平移到页面位置（与界面 `translate(x y) rotate(…)` 的作用顺序一致）
         let matrix = local.then(&placement);
+        // 图片元素：把资源按元素框铺满（图片的 y 轴在 PDF 里朝上，局部矩阵再翻一次）
+        if let Some(asset) = item
+            .href
+            .as_deref()
+            .and_then(|href| href.strip_prefix("asset:"))
+        {
+            if let Some(image) = self.raster.get(asset) {
+                self.image(asset, image.size(), item.width, item.height, &matrix);
+            }
+        }
         let stroke = stroke_style(item);
         if let Some(path) = &item.path {
             self.paint_path(path, matrix, color_of(item.fill.as_deref()), stroke);
@@ -1070,6 +1419,7 @@ impl<'a> PagePainter<'a> {
             content: self.content.finish().to_vec(),
             glyphs: self.glyphs,
             alphas: self.alphas,
+            images: self.images,
         }
     }
 }
@@ -1137,7 +1487,12 @@ fn glyph_form(outline: &GlyphOutline, bold: bool) -> (Vec<u8>, Rect) {
     )
 }
 
-fn write_pdf(doc: &Document, measurer: &dyn TextMeasurer, compress: bool) -> Vec<u8> {
+fn write_pdf(
+    doc: &Document,
+    measurer: &dyn TextMeasurer,
+    compress: bool,
+    raster: &HashMap<String, EmbeddedImage>,
+) -> Vec<u8> {
     let mut pdf = Pdf::with_settings(Settings { pretty: false });
     // 对象号从这里顺次发
     let mut alloc = Ref::new(1);
@@ -1161,7 +1516,7 @@ fn write_pdf(doc: &Document, measurer: &dyn TextMeasurer, compress: bool) -> Vec
         .pages
         .iter()
         .map(|page| {
-            let mut painter = PagePainter::new(&mut shared, &mut alloc);
+            let mut painter = PagePainter::new(&mut shared, &mut alloc, raster);
             painter.page(page, measurer);
             painter.finish()
         })
@@ -1194,6 +1549,12 @@ fn write_pdf(doc: &Document, measurer: &dyn TextMeasurer, compress: bool) -> Vec
                     states.pair(Name(format!("/GS{index}").as_bytes()), *id);
                 }
             }
+            if !painted.images.is_empty() {
+                let mut xobjects = resources.x_objects();
+                for (index, id) in &painted.images {
+                    xobjects.pair(Name(format!("/I{index}").as_bytes()), *id);
+                }
+            }
         }
         page_writer.finish();
     }
@@ -1207,6 +1568,46 @@ fn write_pdf(doc: &Document, measurer: &dyn TextMeasurer, compress: bool) -> Vec
             form.filter(Filter::FlateDecode);
         }
         form.finish();
+    }
+    // 图片：PNG 解好的样本按 Flate 压，JPEG 原样按 DCTDecode 嵌入
+    for (asset, id) in &shared.images {
+        let Some(image) = raster.get(asset) else {
+            continue;
+        };
+        match image {
+            EmbeddedImage::Rgb {
+                width,
+                height,
+                samples,
+            } => {
+                let data = stream_data(samples, compress);
+                let mut object = pdf.image_xobject(*id, &data);
+                object.width(*width as i32).height(*height as i32);
+                object.color_space().device_rgb();
+                object.bits_per_component(8);
+                if compress {
+                    object.filter(Filter::FlateDecode);
+                }
+                object.finish();
+            }
+            EmbeddedImage::Jpeg {
+                width,
+                height,
+                data,
+                gray,
+            } => {
+                let mut object = pdf.image_xobject(*id, data);
+                object.width(*width as i32).height(*height as i32);
+                if *gray {
+                    object.color_space().device_gray();
+                } else {
+                    object.color_space().device_rgb();
+                }
+                object.bits_per_component(8);
+                object.filter(Filter::DctDecode);
+                object.finish();
+            }
+        }
     }
     // 透明度状态：`ca` 管填充、`CA` 管描边，两边给同一个值
     for (alpha, id) in &shared.alphas {
@@ -1467,8 +1868,13 @@ mod tests {
 
     /// 只有一页的文档不压缩地写成 PDF：那一页内容流的记号序列，以及字形表各个流的记号序列。
     fn single_page(page: Page) -> (Vec<String>, Vec<Vec<String>>) {
-        let mut streams =
-            streams_of(&write_pdf(&document(vec![page]), &BoxMeasurer, false)).into_iter();
+        let mut streams = streams_of(&write_pdf(
+            &document(vec![page]),
+            &BoxMeasurer,
+            false,
+            &HashMap::new(),
+        ))
+        .into_iter();
         let content = tokens(&streams.next().expect("页面的内容流"));
         let forms = streams.map(|form| tokens(&form)).collect();
         (content, forms)
@@ -1524,9 +1930,83 @@ mod tests {
 
         // PDF：带装饰的页比空白页多出内容（边框路径 + 水印字形），且不报错
         let plain = Page::new("页面-2", PageSize::A4_LANDSCAPE);
-        let decorated_pdf = write_pdf(&document(vec![decorated]), &BoxMeasurer, false);
-        let plain_pdf = write_pdf(&document(vec![plain]), &BoxMeasurer, false);
+        let decorated_pdf = write_pdf(
+            &document(vec![decorated]),
+            &BoxMeasurer,
+            false,
+            &HashMap::new(),
+        );
+        let plain_pdf = write_pdf(&document(vec![plain]), &BoxMeasurer, false, &HashMap::new());
         assert!(decorated_pdf.len() > plain_pdf.len());
+    }
+
+    #[test]
+    fn png_images_decode_to_rgb_and_are_embedded_in_pdf() {
+        use crate::engine::model::ImageElement;
+        use base64::Engine;
+        // 1×1 的 PNG（与联调桥冒烟里的测试图同一份）
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+            .expect("base64");
+        let image = embed_image("image/png", &bytes).expect("PNG 能解");
+        match &image {
+            EmbeddedImage::Rgb {
+                width,
+                height,
+                samples,
+            } => {
+                assert_eq!((*width, *height), (1, 1));
+                assert_eq!(samples.len(), 3);
+            }
+            other => panic!("应是 RGB 样本：{other:?}"),
+        }
+
+        let mut element = shape("a", 0.0, 0.0, 100.0, 50.0);
+        element = Element::Image(ImageElement::new(
+            match element {
+                Element::Shape(shape) => shape.base,
+                _ => unreachable!(),
+            },
+            "asset-1",
+            "image/png",
+            1,
+            1,
+            "dot.png",
+        ));
+        let page = page_of(vec![element]);
+        let empty =
+            document_pdf_with_images(&document(vec![page.clone()]), &BoxMeasurer, &HashMap::new());
+        let mut images = HashMap::new();
+        images.insert("asset-1".to_string(), image);
+        let painted = document_pdf_with_images(&document(vec![page]), &BoxMeasurer, &images);
+        assert!(painted.len() > empty.len(), "图片让 PDF 变大");
+        let text = String::from_utf8_lossy(&painted);
+        assert!(text.contains("/Image"), "{text}");
+        assert!(text.contains("/Width 1"), "{text}");
+    }
+
+    #[test]
+    fn jpeg_header_reads_size_and_channels() {
+        // SOI + SOF0（精度 8、高 16、宽 32、三通道）
+        let bytes = [
+            0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 0x01, 0x11,
+            0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xD9,
+        ];
+        match embed_image("image/jpeg", &bytes) {
+            Some(EmbeddedImage::Jpeg {
+                width,
+                height,
+                gray,
+                data,
+            }) => {
+                assert_eq!((width, height, gray), (32, 16, false));
+                assert_eq!(data, bytes);
+            }
+            other => panic!("应是 JPEG：{other:?}"),
+        }
+        // 不像 JPEG 的数据不认
+        assert!(embed_image("image/jpeg", b"not a jpeg").is_none());
+        assert!(embed_image("image/webp", b"RIFF....").is_none());
     }
 
     #[test]
@@ -1712,7 +2192,12 @@ mod tests {
 
     #[test]
     fn pdf_turns_chinese_text_into_glyph_outlines() {
-        let pdf = write_pdf(&document(vec![sample_page()]), &BoxMeasurer, false);
+        let pdf = write_pdf(
+            &document(vec![sample_page()]),
+            &BoxMeasurer,
+            false,
+            &HashMap::new(),
+        );
         let streams = streams_of(&pdf);
         assert_eq!(streams.len(), 3, "一页内容流 + 两个字形：{streams:?}");
         let page = tokens(&streams[0]);
@@ -1743,7 +2228,12 @@ mod tests {
         second
             .elements
             .push(text_element("t", 10.0, 10.0, 300.0, 40.0, "流程流程流程"));
-        let pdf = write_pdf(&document(vec![sample_page(), second]), &BoxMeasurer, false);
+        let pdf = write_pdf(
+            &document(vec![sample_page(), second]),
+            &BoxMeasurer,
+            false,
+            &HashMap::new(),
+        );
         assert_eq!(count(&whole(&pdf), "/Subtype/Form"), 2, "同样的字只存一份");
         let streams = streams_of(&pdf);
         assert_eq!(streams.len(), 4, "两页内容流 + 两个字形：{streams:?}");
@@ -1855,7 +2345,7 @@ mod tests {
         let mut page = sample_page();
         page.elements.push(dashed);
         page.elements.push(shadowed);
-        let pdf = write_pdf(&document(vec![page]), &BoxMeasurer, false);
+        let pdf = write_pdf(&document(vec![page]), &BoxMeasurer, false, &HashMap::new());
         let page = tokens(&streams_of(&pdf)[0]);
         // 虚线照搬渲染项的 dasharray（段长与间隔都是线宽的倍数）
         assert_run(&page, &run(&["1 J 1 j [ 4 3 ] 0 d 1 w 1 0 0 1 400 300 cm"]));
@@ -2004,7 +2494,7 @@ mod tests {
             &"流程图导出测试".repeat(60),
         ));
         let doc = document(vec![page]);
-        let plain = write_pdf(&doc, &BoxMeasurer, false);
+        let plain = write_pdf(&doc, &BoxMeasurer, false, &HashMap::new());
         let packed = document_pdf(&doc, &BoxMeasurer);
         assert!(
             whole(&packed).contains("/Filter/FlateDecode"),

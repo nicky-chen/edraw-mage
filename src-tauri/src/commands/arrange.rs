@@ -893,6 +893,21 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
                     SESSION_KEY_WATERMARK,
                 )?;
             }
+            PageAction::SetBackgroundImage { image } => {
+                // 只是页面属性：整页快照更新，进撤销栈；空资源 / 非法的原始尺寸当作「没有」
+                let image = image.filter(|image| {
+                    !image.asset_id.is_empty()
+                        && image.width.is_finite()
+                        && image.width > 0.0
+                        && image.height.is_finite()
+                        && image.height > 0.0
+                });
+                let after = Page {
+                    background_image: image,
+                    ..active_page(editor)?.clone()
+                };
+                commit_change(editor, ops::update_page(&editor.doc, after)?, None)?;
+            }
         }
     }
     commit_autosave(state)?;

@@ -10,8 +10,9 @@ use super::geom::{Bounds, Point};
 use super::history_kind::HistoryKind;
 use super::layers::LayerOrder;
 use super::model::{
-    Arrowhead, AutoFit, ConnectorKind, DashStyle, Element, Endpoint, Fill, LineJumpStyle,
-    ListFormat, ListStyle, Page, Script, Shadow, ShapeKind, Stroke, TextAlign, TextStyle, VAlign,
+    Arrowhead, AutoFit, BackgroundFit, BackgroundImage, ConnectorKind, DashStyle, Element,
+    Endpoint, Fill, LineJumpStyle, ListFormat, ListStyle, Page, Script, Shadow, ShapeKind, Stroke,
+    TextAlign, TextStyle, VAlign,
 };
 use super::ops::{Alignment, DistributeAxis, DistributeBasis, Reorder, SameWhat};
 use super::protection::ProtectionAspect;
@@ -80,6 +81,24 @@ pub struct PageSummary {
     /// 页面装饰（水印 → 边框 → 标题），画页面的地方都要画：背景之后、元素之前。
     #[serde(default)]
     pub decorations: Vec<Decoration>,
+    /// 背景图；`None` 是没有。旧场景没有这个字段时按没有算。
+    #[serde(default)]
+    #[ts(optional)]
+    pub background_image: Option<BackgroundImageRef>,
+}
+
+/// 页面背景图（下发用）：资源引用与摆放方式；宽高是原始显示尺寸（pt）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/BackgroundImageRef.ts"
+)]
+pub struct BackgroundImageRef {
+    /// 图片引用（`asset:<资源 id>`），与渲染项的图片引用同一套。
+    pub href: String,
+    pub fit: BackgroundFit,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// 场景快照 = 命令的统一返回值：每个编辑命令都返回它，前端照着画即可。
@@ -683,6 +702,10 @@ pub enum PageAction {
         #[ts(optional)]
         session: Option<String>,
     },
+    /// 设置当前页的背景图；`None` 是去掉。
+    SetBackgroundImage {
+        image: Option<BackgroundImage>,
+    },
 }
 
 /// `theme_apply` 入参：给当前页套用内置主题的某一组配色方案。
@@ -720,6 +743,10 @@ pub struct PagePreview {
     #[serde(default)]
     pub decorations: Vec<Decoration>,
     pub items: Vec<RenderItem>,
+    /// 背景图；`None` 是没有。
+    #[serde(default)]
+    #[ts(optional)]
+    pub background_image: Option<BackgroundImageRef>,
 }
 
 /// `glue_points_get` 入参：取某个元素的胶点（「极速连接」：悬浮到图形上就能直接拉线）。

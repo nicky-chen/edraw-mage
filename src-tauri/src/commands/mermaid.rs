@@ -82,6 +82,7 @@ fn preview_of(state: &EngineState, elements: &[Element], width: f64, height: f64
         layers: Vec::new(),
         line_jump: None,
         watermark: None,
+        background_image: None,
     };
     PagePreview {
         index: 0,
@@ -94,6 +95,7 @@ fn preview_of(state: &EngineState, elements: &[Element], width: f64, height: f64
         decorations: Vec::new(),
         frame: None,
         watermark: None,
+        background_image: None,
     }
 }
 
@@ -173,6 +175,7 @@ fn elements_center(elements: &[Element]) -> Option<Point> {
         layers: Vec::new(),
         line_jump: None,
         watermark: None,
+        background_image: None,
     };
     ops::elements_center(&page, elements)
 }

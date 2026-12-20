@@ -5,6 +5,7 @@ import { pagesRender } from "@/lib/ipc";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 
 import { ItemNode, ShadowFilter } from "./CanvasStage";
+import { PageBackground } from "./PageBackground";
 
 /**
  * 打印视图：调用系统打印前临时挂到 `document.body` 底下的一个独立层。
@@ -118,6 +119,11 @@ ${pageRules}
                 <ShadowFilter key={item.id} item={item} />
               ))}
             </defs>
+            <PageBackground
+              image={page.background_image}
+              width={page.width}
+              height={page.height}
+            />
             {page.items.map((item) => (
               <ItemNode key={item.id} item={item} zoom={1} hideText={false} />
             ))}

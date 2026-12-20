@@ -73,6 +73,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::image::image_insert,
         commands::image::image_replace,
         commands::image::asset_get,
+        commands::image::asset_upload,
         commands::image::image_pick_file,
         commands::image::image_read_file,
         commands::edit::gesture_begin,
@@ -515,6 +516,11 @@ mod tests {
                 json!({ "req": { "id": "", "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "zoom": 1.0, "name": null } }),
             ),
             ("asset_get", json!({ "req": { "id": "" } })),
+            // 资源上传（页面背景图这类引用用）：同一张 1×1 PNG
+            (
+                "asset_upload",
+                json!({ "req": { "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" } }),
+            ),
             // 桌面端的系统文件对话框：mock 运行时里弹不出来，命令自己返回「用户取消了」
             ("image_pick_file", json!({})),
             // 桌面端拖进窗口的文件：按路径读。路径在循环前换成一个真的临时文件（上面那张测试图）

@@ -1379,6 +1379,7 @@ export function EditorView({
           pan={pan}
           items={scene.items}
           decorations={scene.page.decorations ?? []}
+          backgroundImage={scene.page.background_image}
           onPanChange={setPan}
         />
       )}

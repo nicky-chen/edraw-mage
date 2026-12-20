@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use super::{schema, AssetRecord, Database, DB_FILE_NAME, SOURCE_BLANK};
 use crate::engine::model::{
-    AppliedTheme, DefaultLayer, Document, Element, ElementBase, ImageElement, Layer, LineJumpStyle,
-    Page, PageSize, ShapeElement, ShapeKind,
+    AppliedTheme, BackgroundFit, BackgroundImage, DefaultLayer, Document, Element, ElementBase,
+    ImageElement, Layer, LineJumpStyle, Page, PageSize, ShapeElement, ShapeKind,
 };
 
 fn sample_doc() -> Document {
@@ -42,6 +42,13 @@ fn sample_doc() -> Document {
             date: Some(crate::engine::decoration::FrameDate::Today),
             author: "张三".to_string(),
         }),
+    });
+    // 第二页还有一张背景图：资源引用、摆放方式与原始显示尺寸一起落库
+    doc.pages[1].background_image = Some(BackgroundImage {
+        asset_id: "asset-bg".to_string(),
+        fit: BackgroundFit::Tile,
+        width: 320.0,
+        height: 180.0,
     });
     doc.pages[1].watermark = Some(crate::engine::decoration::Watermark {
         text: "草稿".to_string(),

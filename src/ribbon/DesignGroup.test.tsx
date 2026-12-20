@@ -52,6 +52,60 @@ describe("设计 · 背景组：网格背景", () => {
   });
 });
 
+describe("设计 · 背景组：背景图片", () => {
+  /** 场景替身：当前页有一张平铺的背景图。 */
+  const sceneWithBackground = () => {
+    const base = testScene();
+    return testScene({
+      page: {
+        ...base.page,
+        background_image: { href: "asset:a1", fit: "tile", width: 100, height: 80 },
+      },
+    });
+  };
+
+  it("是下拉大按钮：选图入口常在，摆放方式与移除只在有背景图时可用", async () => {
+    const empty = renderDesign();
+    fireEvent.click(screen.getByRole("button", { name: "背景图片" }));
+    const menu = await screen.findByRole("menu", { name: "背景图片" });
+    expect(within(menu).getByRole("menuitem", { name: "选择图片…" })).toBeEnabled();
+    expect(within(menu).getByRole("menuitemradio", { name: "拉伸铺满" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(within(menu).getByRole("menuitem", { name: "移除背景图" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    empty.unmount();
+
+    const filled = renderDesign({ scene: sceneWithBackground() });
+    fireEvent.click(screen.getByRole("button", { name: "背景图片" }));
+    const menu2 = await screen.findByRole("menu", { name: "背景图片" });
+    expect(within(menu2).getByRole("menuitemradio", { name: "平铺" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(within(menu2).getByRole("menuitemradio", { name: "居中" }));
+    expect(filled.actions.page).toHaveBeenLastCalledWith({
+      kind: "set_background_image",
+      image: { asset_id: "a1", fit: "center", width: 100, height: 80 },
+    });
+    filled.unmount();
+  });
+
+  it("移除背景图发空值", async () => {
+    const { actions } = renderDesign({ scene: sceneWithBackground() });
+    fireEvent.click(screen.getByRole("button", { name: "背景图片" }));
+    const menu = await screen.findByRole("menu", { name: "背景图片" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "移除背景图" }));
+    expect(actions.page).toHaveBeenLastCalledWith({
+      kind: "set_background_image",
+      image: null,
+    });
+  });
+});
+
 describe("设计 · 背景组：边框和标题", () => {
   it("主体是切换：没有时给默认预置（四边框 + 底部居中标题），有时点一下就清掉", () => {
     const off = renderDesign();

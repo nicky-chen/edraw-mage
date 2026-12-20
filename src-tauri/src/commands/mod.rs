@@ -30,6 +30,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::commands::doc::background_image_ref;
 use crate::engine::decoration;
 use crate::engine::dto::{CustomPortDot, DocSummary, LayerSummary, SceneDto, SelectionBox};
 use crate::engine::geom::handles::{selection_geometry, Handle};
@@ -108,6 +109,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "image_insert",
     "image_replace",
     "asset_get",
+    "asset_upload",
     "image_pick_file",
     "image_read_file",
     "layer_add",
@@ -513,6 +515,7 @@ fn page_summary(
         frame: page.frame.clone(),
         watermark: page.watermark.clone(),
         decorations: decoration::page_decorations(page, measurer),
+        background_image: background_image_ref(page),
     }
 }
 

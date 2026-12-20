@@ -7,12 +7,14 @@
 //! 联调桥下不开对话框、直接回「未保存」，界面改走浏览器下载。入参给了 `path` 时两边都不开对话框、
 //! 直接写盘（脚本化用；多页图片的后续文件也走它，不逐页弹框）。
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use tauri::State;
 
 use crate::engine::dto::{ExportSvgRequest, FileSaveRequest, FileSaveResult};
-use crate::engine::export;
+use crate::engine::export::{self, EmbeddedImage};
+use crate::engine::model::{Document, Element};
 use crate::error::{AppError, AppResult};
 use crate::store::{EngineState, SharedState};
 
@@ -39,9 +41,38 @@ pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResul
 }
 
 /// 整份文档写成矢量 PDF（每一页对应 PDF 的一页）。只读。
+/// 图片元素从库里取资源、按 PNG / JPEG 内嵌（其他格式跳过，不影响其余内容）。
 pub fn handle_export_pdf(state: &EngineState) -> AppResult<Vec<u8>> {
     let doc = open_document(state)?;
-    Ok(export::document_pdf(doc, &state.fonts))
+    let images = embedded_images(state, doc);
+    Ok(export::document_pdf_with_images(doc, &state.fonts, &images))
+}
+
+/// 文档里图片元素引用的资源 → 可嵌入 PDF 的图片（同一资源只解一次；取不到或格式不认的跳过）。
+fn embedded_images(state: &EngineState, doc: &Document) -> HashMap<String, EmbeddedImage> {
+    let mut images = HashMap::new();
+    let mut add = |asset_id: &str| {
+        if images.contains_key(asset_id) {
+            return;
+        }
+        let Ok(Some(record)) = state.db.load_asset(asset_id) else {
+            return;
+        };
+        if let Some(embedded) = export::embed_image(&record.mime, &record.data) {
+            images.insert(asset_id.to_string(), embedded);
+        }
+    };
+    for page in &doc.pages {
+        for element in &page.elements {
+            if let Element::Image(image) = element {
+                add(&image.asset_id);
+            }
+        }
+        if let Some(image) = &page.background_image {
+            add(&image.asset_id);
+        }
+    }
+    images
 }
 
 /// 联调桥下的 `file_save`：没有对话框。给了 `path` 就直接写盘，否则回「未保存」。

@@ -2,11 +2,13 @@ import { useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Decoration } from "@/lib/types/bindings/Decoration";
+import type { BackgroundImageRef } from "@/lib/types/bindings/BackgroundImageRef";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 
 import { itemTransform } from "./CanvasStage";
 import { PageDecorations } from "./Decorations";
+import { PageBackground } from "./PageBackground";
 import {
   fitBounds,
   navigatorWorld,
@@ -32,6 +34,7 @@ export function PageNavigator({
   pan,
   items,
   decorations,
+  backgroundImage,
   onPanChange,
 }: {
   /** 画布视口的尺寸（px）。 */
@@ -43,6 +46,8 @@ export function PageNavigator({
   items: RenderItem[];
   /** 当前页的页面装饰（水印 / 边框与标题）：缩略图里也要看得见。 */
   decorations: readonly Decoration[];
+  /** 当前页的背景图；没有就不画。 */
+  backgroundImage?: BackgroundImageRef | null;
   onPanChange: (pan: Pan) => void;
 }) {
   const { t } = useTranslation();
@@ -136,6 +141,7 @@ export function PageNavigator({
           className="fill-canvas-paper stroke-border"
           vectorEffect="non-scaling-stroke"
         />
+        <PageBackground image={backgroundImage} width={page.width} height={page.height} />
         {/* 页面装饰：按屏幕像素描边，缩得再小也看得见 */}
         <PageDecorations decorations={decorations} thin />
         {/* 内容缩略图：只画轮廓与填充（描边宽度不随缩放变细），文字只画底框 */}

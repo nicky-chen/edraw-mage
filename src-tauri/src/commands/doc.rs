@@ -140,6 +140,20 @@ pub fn handle_scene_get(state: &EngineState, req: SceneRequest) -> AppResult<Sce
     scene_snapshot(state, req.zoom)
 }
 
+/// 页面背景图（下发用）：页面附件上的资源引用 + 摆放方式。
+pub(crate) fn background_image_ref(
+    page: &crate::engine::model::Page,
+) -> Option<crate::engine::dto::BackgroundImageRef> {
+    page.background_image
+        .as_ref()
+        .map(|image| crate::engine::dto::BackgroundImageRef {
+            href: crate::engine::render::asset_href(&image.asset_id),
+            fit: image.fit,
+            width: image.width,
+            height: image.height,
+        })
+}
+
 /// 全部页面的渲染项（幻灯片演示 / 页面预览用）：不切页、不进历史。
 pub fn handle_pages_render(state: &EngineState) -> AppResult<Vec<PagePreview>> {
     let editor = state
@@ -163,6 +177,7 @@ pub fn handle_pages_render(state: &EngineState) -> AppResult<Vec<PagePreview>> {
             watermark: page.watermark.clone(),
             decorations: crate::engine::decoration::page_decorations(page, &state.fonts),
             items: render_page(page, &state.fonts),
+            background_image: background_image_ref(page),
         })
         .collect())
 }

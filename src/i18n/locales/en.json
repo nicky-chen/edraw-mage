@@ -159,6 +159,13 @@
     "bgSolid": "Solid background",
     "bgColor": "Background color",
     "bgImage": "Background picture",
+    "backgroundImage": {
+      "pick": "Choose image…",
+      "remove": "Remove background",
+      "stretch": "Stretch to fill",
+      "tile": "Tile",
+      "center": "Center"
+    },
     "borderTitle": "Border and title",
     "watermark": "Watermark",
     "autoExpand": "Auto expand",

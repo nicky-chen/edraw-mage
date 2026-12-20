@@ -288,6 +288,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("table_insert", |state, body| {
             bridge(state, body, "req", commands::table::handle_table_insert)
         }),
+        ("asset_upload", |state, body| {
+            bridge(state, body, "req", commands::image::handle_asset_upload)
+        }),
         ("qrcode_encode", |state, body| {
             bridge(state, body, "req", |_state, req| {
                 commands::qrcode::handle_qrcode_encode(req)

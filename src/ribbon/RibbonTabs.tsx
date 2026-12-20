@@ -35,7 +35,12 @@ import {
 } from "./fontGroup";
 import { ShapeStatsMenu } from "./ShapeStatsMenu";
 import { ArrangeGroup } from "./arrangeGroup";
-import { BorderTitleButton, GridBackgroundButton, WatermarkButton } from "./designGroup";
+import {
+  BackgroundImageButton,
+  BorderTitleButton,
+  GridBackgroundButton,
+  WatermarkButton,
+} from "./designGroup";
 import { TableInsertDialog, TablePicker } from "./TablePicker";
 import { ClipboardGroup, ToolsGroup } from "./homeTools";
 import { SymbolPicker } from "./SymbolPicker";
@@ -496,8 +501,8 @@ function DesignTab() {
             onPick={(color) => page({ kind: "background", color })}
           />
         </RibbonMenu>
-        {/* 背景图片要图片元素（另一条线在做） */}
-        <PlannedButton icon="bgImage" label={b("bgImage")} />
+        {/* 背景图片：选图 / 切换摆放方式 / 去掉 */}
+        <BackgroundImageButton />
         {/* 边框和标题 / 水印是页面属性：切换 + 下拉（预置与选项对话框） */}
         <BorderTitleButton />
         <WatermarkButton />

@@ -1378,6 +1378,41 @@ pub fn page_to_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
 /// 内置模板的缩略图这样嵌进首页。带阴影 / 渐变 / 图案的图形会在片段里写 `<defs>`，id 是
 /// `shadow-<序号>` / `gradient-<序号>` / `fade-<序号>` / `pattern-<序号>`：同一个页面里嵌多段
 /// 这样的片段会撞 id，缩略图这类要反复嵌的场景别用阴影。
+/// 页面背景图的 SVG：平铺用 pattern，其余按页面坐标摆放。
+fn background_image_svg(image: &super::model::BackgroundImage, page: &Page) -> String {
+    use super::model::BackgroundFit;
+    let href = escape_xml(&asset_href(&image.asset_id));
+    let (width, height) = (page.size.width, page.size.height);
+    let (natural_width, natural_height) = (image.width, image.height);
+    if natural_width <= 0.0 || natural_height <= 0.0 {
+        return String::new();
+    }
+    match image.fit {
+        BackgroundFit::Stretch => format!(
+            "<image href=\"{href}\" x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"/>\n",
+            num(width),
+            num(height)
+        ),
+        BackgroundFit::Center => format!(
+            "<image href=\"{href}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"/>\n",
+            num((width - natural_width) / 2.0),
+            num((height - natural_height) / 2.0),
+            num(natural_width),
+            num(natural_height)
+        ),
+        BackgroundFit::Tile => format!(
+            "<defs><pattern id=\"page-background\" patternUnits=\"userSpaceOnUse\" width=\"{}\" height=\"{}\">             <image href=\"{href}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"/></pattern></defs>\
+             <rect width=\"{}\" height=\"{}\" fill=\"url(#page-background)\"/>\n",
+            num(natural_width),
+            num(natural_height),
+            num(natural_width),
+            num(natural_height),
+            num(width),
+            num(height)
+        ),
+    }
+}
+
 pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
     let items = render_page(page, measurer);
     let mut out = String::new();
@@ -1388,6 +1423,10 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
             num(page.size.height),
             escape_xml(background)
         ));
+    }
+    // 页面背景图：背景色之上、水印之前
+    if let Some(image) = &page.background_image {
+        out.push_str(&background_image_svg(image, page));
     }
     // 页面装饰（水印 → 边框与标题）：背景之上、元素之下
     out.push_str(&super::decoration::decorations_svg(
@@ -2453,6 +2492,33 @@ mod tests {
         };
         let svg = page_to_svg(&shape_with_text("x", style), &FakeMeasurer);
         assert!(svg.contains(" dy=\"-3.3\""), "{svg}");
+    }
+
+    #[test]
+    fn page_background_image_is_drawn_before_decorations_and_elements() {
+        use super::super::model::{BackgroundFit, BackgroundImage};
+        let mut page = Page::new("页面-1", PageSize::A4_LANDSCAPE);
+        page.background_image = Some(BackgroundImage {
+            asset_id: "bg-1".to_string(),
+            fit: BackgroundFit::Tile,
+            width: 100.0,
+            height: 80.0,
+        });
+        let tile = page_svg_fragment(&page, &FakeMeasurer);
+        assert!(tile.contains("id=\"page-background\""), "{tile}");
+        assert!(tile.contains("href=\"asset:bg-1\""), "{tile}");
+
+        page.background_image = Some(BackgroundImage {
+            asset_id: "bg-1".to_string(),
+            fit: BackgroundFit::Stretch,
+            width: 100.0,
+            height: 80.0,
+        });
+        let stretch = page_svg_fragment(&page, &FakeMeasurer);
+        assert!(
+            stretch.contains("href=\"asset:bg-1\" x=\"0\" y=\"0\" width=\"842\" height=\"595\""),
+            "{stretch}"
+        );
     }
 
     #[test]

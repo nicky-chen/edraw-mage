@@ -81,10 +81,10 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 12、设计 3、视图 0、符号 16、高级 6", () => {
+  it("禁用项的数量：插入 12、设计 2、视图 0、符号 16、高级 6", () => {
     const expected: Record<string, number> = {
       insert: 12,
-      design: 3,
+      design: 2,
       view: 0,
       symbols: 16,
       advanced: 6,
@@ -447,9 +447,9 @@ describe("设计选项卡", () => {
     expect(color.parentElement?.getAttribute("title")).toBe("先选一个主题");
   });
 
-  it("连接线 / 文本、背景图片禁用（其余都已接线）", () => {
+  it("连接线 / 文本禁用（其余都已接线）", () => {
     renderTab("design");
-    for (const name of ["连接线", "文本", "背景图片"]) {
+    for (const name of ["连接线", "文本"]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
     }
   });

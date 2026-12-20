@@ -74,6 +74,32 @@ impl Document {
     }
 }
 
+/// 背景图的摆放方式。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/BackgroundFit.ts")]
+pub enum BackgroundFit {
+    /// 铺满整页（不管图片比例）。
+    #[default]
+    Stretch,
+    /// 按原始显示尺寸平铺满页面。
+    Tile,
+    /// 原始显示尺寸居中放一张。
+    Center,
+}
+
+/// 页面背景图：引用一个图片资源（库里 `assets` 表的 id）与摆放方式。`width` / `height` 是
+/// 原始显示尺寸（pt，按 96 DPI 从像素换算），平铺与居中用它。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/BackgroundImage.ts")]
+pub struct BackgroundImage {
+    pub asset_id: String,
+    #[serde(default)]
+    pub fit: BackgroundFit,
+    pub width: f64,
+    pub height: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/Page.ts")]
 pub struct Page {
@@ -112,6 +138,10 @@ pub struct Page {
     /// 文字水印（页面装饰）；`None` 是没有。旧文档没有这个字段时按没有算。
     #[serde(default)]
     pub watermark: Option<super::decoration::Watermark>,
+    /// 页面背景图：画在背景色之上、水印之前；`None` 是没有。旧文档没有这个字段时按没有算。
+    #[serde(default)]
+    #[ts(optional)]
+    pub background_image: Option<BackgroundImage>,
 }
 
 impl Page {
@@ -129,6 +159,7 @@ impl Page {
             line_jump: None,
             frame: None,
             watermark: None,
+            background_image: None,
         }
     }
 }
@@ -1816,6 +1847,28 @@ mod tests {
         assert!(json.contains(r#""active_layer":"a""#), "{json}");
         let back: Document = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, doc);
+    }
+
+    #[test]
+    fn old_json_without_background_image_loads_without_one() {
+        let page: Page = serde_json::from_str(
+            r#"{"id":"p1","name":"页面-1","size":{"width":842,"height":595},"elements":[]}"#,
+        )
+        .expect("缺 background_image 的旧文档");
+        assert!(page.background_image.is_none());
+        // 有背景图时整份往返
+        let page = Page {
+            background_image: Some(BackgroundImage {
+                asset_id: "a1".to_string(),
+                fit: BackgroundFit::Center,
+                width: 100.0,
+                height: 80.0,
+            }),
+            ..Page::new("页面-1", PageSize::A4_LANDSCAPE)
+        };
+        let json = serde_json::to_string(&page).expect("serialize");
+        let back: Page = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.background_image, page.background_image);
     }
 
     #[test]

@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { useEditorActions } from "@/lib/editorActions";
+import { assetIdOfHref, chooseImage, readImagePick } from "@/lib/imageAssets";
+import { assetUpload } from "@/lib/ipc";
 import {
   FRAME_PRESET_IDS,
   WATERMARK_PRESET_IDS,
@@ -16,6 +18,7 @@ import { cn } from "@/lib/utils";
 
 import { BigButton } from "./RibbonControls";
 import {
+  BigButtonTrigger,
   RibbonMenu,
   RibbonMenuIconItem,
   RibbonMenuRadioItem,
@@ -241,6 +244,74 @@ export function BorderTitleButton() {
  * 水印：主体切换当前页有没有水印（打开时用「草稿」），箭头打开预置文字菜单与
  * 「自定义水印…」对话框。
  */
+/** 背景图的三种摆放方式（与引擎的 `BackgroundFit` 一一对应）。 */
+const BACKGROUND_FITS = ["stretch", "tile", "center"] as const;
+
+/**
+ * 「背景图片」：选一张图存进资源表，再把当前页的背景图设成它（默认铺满）；
+ * 下拉里切换摆放方式、或把背景图去掉。图片本身是资源、文档只记引用。
+ */
+export function BackgroundImageButton() {
+  const { t } = useTranslation();
+  const { scene, page } = useEditorActions();
+  const current = scene?.page.background_image ?? null;
+  const label = t("ribbon.bgImage");
+  const withFit = (fit: (typeof BACKGROUND_FITS)[number]) => {
+    const assetId = assetIdOfHref(current?.href);
+    if (!current || !assetId) return;
+    page({
+      kind: "set_background_image",
+      image: { asset_id: assetId, fit, width: current.width, height: current.height },
+    });
+  };
+  const choose = async () => {
+    const choice = await chooseImage();
+    if (!choice) return;
+    const content = await readImagePick(choice);
+    const uploaded = await assetUpload({ data_url: content.data_url, name: content.name });
+    page({
+      kind: "set_background_image",
+      image: {
+        asset_id: uploaded.id,
+        fit: current?.fit ?? "stretch",
+        width: uploaded.width_pt,
+        height: uploaded.height_pt,
+      },
+    });
+  };
+  return (
+    <RibbonMenu
+      label={label}
+      icon="bgImage"
+      disabled={!scene}
+      trigger={BigButtonTrigger}
+    >
+      <RibbonMenuIconItem
+        label={t("ribbon.backgroundImage.pick")}
+        icon="image"
+        onPick={() => void choose()}
+      />
+      <RibbonMenuSeparator />
+      {BACKGROUND_FITS.map((fit) => (
+        <RibbonMenuRadioItem
+          key={fit}
+          label={t(`ribbon.backgroundImage.${fit}`)}
+          checked={current?.fit === fit}
+          disabled={!current}
+          onPick={() => withFit(fit)}
+        />
+      ))}
+      <RibbonMenuSeparator />
+      <RibbonMenuIconItem
+        label={t("ribbon.backgroundImage.remove")}
+        icon="trash"
+        disabled={!current}
+        onPick={() => page({ kind: "set_background_image", image: null })}
+      />
+    </RibbonMenu>
+  );
+}
+
 export function WatermarkButton() {
   const { t } = useTranslation();
   const { scene, page, openWatermark } = useEditorActions();
