@@ -24,7 +24,7 @@ import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
 import type { VAlign } from "@/lib/types/bindings/VAlign";
 import { cn } from "@/lib/utils";
 
-import { RibbonMenu, type RibbonMenuTriggerProps, useCloseRibbonMenu } from "./RibbonMenu";
+import { RibbonMenu, SplitTrigger, type RibbonMenuTriggerProps, useCloseRibbonMenu } from "./RibbonMenu";
 
 /** 行距倍数档位（竖排列表的顺序）。 */
 const LINE_HEIGHTS = [1, 1.15, 1.5, 2, 2.5, 3];
@@ -210,8 +210,7 @@ function AlignTrigger({
   open,
   toggle,
   align,
-  vAlign,
-}: RibbonMenuTriggerProps & { align?: TextAlign; vAlign?: VAlign }) {
+}: RibbonMenuTriggerProps & { align?: TextAlign }) {
   return (
     <button
       type="button"
@@ -223,8 +222,16 @@ function AlignTrigger({
       onClick={toggle}
       className={cn(ICON_BUTTON, buttonState(disabled, open))}
     >
-      <AlignGlyph align={align} vAlign={vAlign} size={14} />
-      <Icon name="caretDown" size={10} className="text-tertiary" />
+      <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
+        <path
+          d={align === "right" ? "M1 3h13M6 8h8M1 13h13" : align === "center"
+            ? "M1 3h13M3.5 8h8M1 13h13" : "M1 3h13M1 8h8M1 13h13"}
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      </svg>
+      <Icon name="menuTriangle" size={10} className="text-tertiary" />
     </button>
   );
 }
@@ -296,7 +303,7 @@ export function TextAlignMenu({
       label={label}
       disabled={disabled}
       trigger={AlignTrigger}
-      triggerProps={{ align, vAlign }}
+      triggerProps={{ align }}
     >
       <AlignGrid align={align} vAlign={vAlign} onPick={onPick} />
     </RibbonMenu>
@@ -378,9 +385,7 @@ function SizeTrigger({
         onClick={toggle}
         className="flex h-full w-4 shrink-0 items-center justify-center rounded-sm hover:bg-menu-hover"
       >
-        <svg aria-hidden width="10" height="8" viewBox="0 0 10 8">
-          <path d="M2 2h6L5 6z" className="fill-tertiary" />
-        </svg>
+        <Icon name="menuTriangle" size={10} className="text-tertiary" />
       </button>
     </div>
   );
@@ -457,14 +462,14 @@ function FontComboTrigger({
       disabled={disabled}
       onClick={toggle}
       className={cn(
-        "flex h-6 w-combo-wide items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-menu text-foreground hover:border-muted-foreground/40",
+        "flex h-6 w-combo-wide items-center gap-1.5 rounded-sm border border-border bg-background pl-1.5 pr-1 text-menu text-foreground hover:border-muted-foreground/40",
         disabled && "text-disabled",
         open && "border-primary",
       )}
     >
-      <Icon name="search" size={12} className="shrink-0 text-tertiary" />
+      <Icon name="search" size={16} className="shrink-0 text-tertiary" />
       <span className="min-w-0 flex-1 truncate text-left">{value}</span>
-      <Icon name="caretDown" size={10} className="shrink-0 text-tertiary" />
+      <Icon name="menuTriangle" size={10} className="shrink-0 text-tertiary" />
     </button>
   );
 }
@@ -770,27 +775,6 @@ function listPreviewText(samples: readonly string[], tail: string): string {
   return `${samples.join(" ").replaceAll("、 ", "、")} ${tail}`;
 }
 
-/** 分体按钮的箭头：窄窄一条，只画下拉箭头。 */
-function SplitArrowTrigger({ label, disabled, open, toggle }: RibbonMenuTriggerProps) {
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      aria-haspopup="menu"
-      aria-expanded={open}
-      disabled={disabled}
-      onClick={toggle}
-      className={cn(
-        "flex h-6 w-4 items-center justify-center rounded-r-md",
-        buttonState(disabled, open),
-      )}
-    >
-      <Icon name="caretDown" size={10} className="text-tertiary" />
-    </button>
-  );
-}
-
 /** 列表样式下拉的内容：无 / 项目符号三种 / 编号六种，每一项用当前字体预览前三项的标记。 */
 function ListStyleMenuContent({
   style,
@@ -903,30 +887,20 @@ export function ListStyleSplitButton({
   const current = effectiveListFormat(style);
   const label = t("ribbon.listStyle");
   return (
-    <span className="flex items-center">
-      <button
-        type="button"
-        title={label}
-        aria-label={label}
-        aria-pressed={current !== null}
-        disabled={disabled}
-        onClick={() => onPick(current ? { list: "none" } : { list: "bullet", list_format: "dot" })}
-        className={cn(
-          TOOL_BUTTON,
-          "rounded-r-none px-1.5",
-          buttonState(disabled, current !== null),
-        )}
-      >
-        <Icon name="bullets" size={16} className={cn(disabled && "opacity-50")} />
-      </button>
-      <RibbonMenu
-        label={t("ribbon.listStyleOptions")}
-        disabled={disabled}
-        trigger={SplitArrowTrigger}
-      >
-        <ListStyleMenuContent style={style} fontFamily={style?.font_family ?? ""} onPick={onPick} />
-      </RibbonMenu>
-    </span>
+    <RibbonMenu
+      label={t("ribbon.listStyleOptions")}
+      disabled={disabled}
+      icon="bullets"
+      trigger={SplitTrigger}
+      triggerProps={{
+        size: "small",
+        active: current !== null,
+        mainLabel: label,
+        onMain: () => onPick(current ? { list: "none" } : { list: "bullet", list_format: "dot" }),
+      }}
+    >
+      <ListStyleMenuContent style={style} fontFamily={style?.font_family ?? ""} onPick={onPick} />
+    </RibbonMenu>
   );
 }
 
@@ -986,7 +960,7 @@ function ColorBarTrigger({
         className="flex h-6 w-3 items-center justify-center rounded-sm text-tertiary hover:bg-border disabled:text-disabled"
         onClick={toggle}
       >
-        <Icon name="caretDown" size={10} />
+        <Icon name="menuTriangle" size={10} />
       </button>
     </span>
   );

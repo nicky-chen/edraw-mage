@@ -1,4 +1,4 @@
-import { ChevronsDown, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { savedStyles } from "@/lib/ipc";
 import { useTileCatalog } from "@/lib/fillTiles";
 import type { SavedStyleRequest } from "@/lib/types/bindings/SavedStyleRequest";
@@ -178,7 +178,7 @@ function GalleryTrigger({ label, disabled, open, toggle }: RibbonMenuTriggerProp
       disabled={disabled}
       onClick={toggle}
     >
-      <ChevronsDown size={12} />
+      <Icon name="galleryMore" size={10} className="text-tertiary" />
     </button>
   );
 }
@@ -430,7 +430,7 @@ function QuickStyleGallery({ presets, kind, current, disabled, onPick }: Gallery
           onClick={() => step(-1)}
           className={arrow}
         >
-          <Icon name="caretUp" size={10} />
+          <Icon name="menuTriangle" size={10} className="rotate-180 text-tertiary" />
         </button>
         <button
           type="button"
@@ -440,7 +440,7 @@ function QuickStyleGallery({ presets, kind, current, disabled, onPick }: Gallery
           onClick={() => step(1)}
           className={arrow}
         >
-          <Icon name="caretDown" size={10} />
+          <Icon name="menuTriangle" size={10} className="text-tertiary" />
         </button>
         <RibbonMenu
           label={t("ribbon.stylesMore")}

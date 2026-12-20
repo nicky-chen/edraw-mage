@@ -75,6 +75,22 @@ export const customIcons = {
     </g>
   ),
   insertNote: () => <path stroke="currentColor" d="M3 21h18M4 16l1-4L16 1l4 4L9 16zM14 4l3 3" />,
+  fontUp: () => (
+    <path stroke="currentColor" strokeWidth="3" d="M2 20 9 4l7 16M5 14h8M19 2v7m-3.5-3.5h7" />
+  ),
+  fontDown: () => (
+    <path stroke="currentColor" strokeWidth="3" d="M2 20 9 4l7 16M5 14h8M16 5.5h6" />
+  ),
+  lineSpacing: () => (
+    <g stroke="currentColor">
+      <path d="M4 3v18M1 6l3-3 3 3m-6 12 3 3 3-3" strokeWidth="2" />
+      <path d="M10 4h12M10 12h8M10 20h12" strokeWidth="2.8" />
+    </g>
+  ),
+  bullets: () => (
+    <path stroke="currentColor" strokeWidth="3" d="M2 4h.2M2 12h.2M2 20h.2M7 4h15M7 12h15M7 20h15" />
+  ),
+  galleryMore: () => <path fill="currentColor" d="M4 3h16v3H4zM4 11h16l-8 9z" />,
   menuTriangle: () => <path d="M4 8h16l-8 9z" fill="currentColor" />,
   copy: () => (
     <>

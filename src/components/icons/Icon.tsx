@@ -1,8 +1,6 @@
 import { designIcons } from "./designIcons";
 import type { LucideIcon } from "lucide-react";
 import {
-  AArrowDown,
-  AArrowUp,
   Anchor,
   Baseline,
   Bold,
@@ -56,7 +54,6 @@ import {
   Layers,
   Library,
   Link,
-  List,
   ListOrdered,
   LockOpen,
   Map as MapIcon,
@@ -105,7 +102,6 @@ import {
   Underline,
   Undo2,
   Redo2,
-  UnfoldVertical,
   User,
   Workflow,
   X,
@@ -157,13 +153,9 @@ const lucideIcons = {
   superscript: Superscript,
   subscript: Subscript,
   strike: Strikethrough,
-  lineSpacing: UnfoldVertical,
-  bullets: List,
   numbering: ListOrdered,
   highlight: Highlighter,
   fontColor: Baseline,
-  fontUp: AArrowUp,
-  fontDown: AArrowDown,
   // 插入
   page: File,
   pageAdd: FilePlus,

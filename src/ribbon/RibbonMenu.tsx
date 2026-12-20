@@ -365,14 +365,15 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       onMouseMove={(event) => {
         // 菜单项跟着鼠标走，随后按回车或方向键从这一行接续。输入框和色板保留自己的导航。
         if (event.buttons || !(event.target instanceof Element)) return;
-        const row = event.target.closest<HTMLButtonElement>('button[role^="menuitem"]');
+        const rowSelector = 'button[role^="menuitem"],button[role="option"]';
+        const row = event.target.closest<HTMLButtonElement>(rowSelector);
         const current = document.activeElement;
         if (
           !row ||
           row === current ||
           row.disabled ||
           row.getAttribute("aria-disabled") === "true" ||
-          !current?.matches('button[role^="menuitem"]') ||
+          !current?.matches(rowSelector) ||
           !event.currentTarget.contains(current)
         )
           return;
@@ -602,6 +603,7 @@ export function RibbonMenuList<T extends string | number>({
           type="button"
           role="option"
           aria-selected={option.value === value}
+          data-autofocus={option.value === value ? "" : undefined}
           title={option.label}
           style={option.style}
           onClick={() => {
@@ -1153,9 +1155,7 @@ export function SplitTrigger({
           disabled || arrowDisabled ? "text-disabled" : triggerState(open),
         )}
       >
-        <svg aria-hidden width="9" height="8" viewBox="0 0 9 8" className="fill-current">
-          <path d="M1.5 2.5h6l-3 3.5z" />
-        </svg>
+        <Icon name="menuTriangle" size={10} className={disabled || arrowDisabled ? "text-disabled" : "text-tertiary"} />
       </button>
     </span>
   );

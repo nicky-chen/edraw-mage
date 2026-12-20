@@ -31,7 +31,7 @@ function ExportTrigger({ label, open, toggle }: RibbonMenuTriggerProps) {
     >
       <Icon name="export" size={16} />
       {label}
-      <Icon name="caretDown" size={10} className="text-tertiary" />
+      <Icon name="menuTriangle" size={10} className="text-tertiary" />
     </button>
   );
 }

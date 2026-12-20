@@ -530,3 +530,12 @@ describe("设计基线 · Mermaid 绘图对话框", () => {
     }
   });
 });
+
+it("字体、颜色和画廊的下拉标记为实心三角", () => {
+  const font = read("src/ribbon/fontGroup.tsx");
+  const gallery = read("src/ribbon/styleGroup.tsx");
+  expect(font).not.toContain('name="caretDown"');
+  expect(font).toContain('name="menuTriangle"');
+  expect(gallery).toContain('name="galleryMore"');
+  expect(gallery).not.toContain("ChevronsDown");
+});

@@ -104,6 +104,13 @@ try {
       await click("option", "125%");
       const slider = control("slider", "缩放");
       assert.equal(await slider.inputValue(), "125");
+      await press("缩放预设");
+      assert(await control("option", "125%").evaluate(el => el === document.activeElement));
+      await control("option", "75%").hover();
+      await p.keyboard.press("ArrowUp");
+      assert(await control("option", "100%").evaluate(el => el === document.activeElement));
+      await p.keyboard.press("Escape");
+      assert.equal(await slider.inputValue(), "125");
       await press("缩放");
       assert.equal(await control("menuitemcheckbox", "125%").getAttribute("aria-checked"), "true");
       await p.keyboard.press("Escape");
