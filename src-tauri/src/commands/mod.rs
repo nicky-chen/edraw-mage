@@ -77,6 +77,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "selection_all",
     "arrange",
     "quick_style_catalog",
+    "saved_styles",
     "clipboard",
     "element_style_set",
     "text_style_set",

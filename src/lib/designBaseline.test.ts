@@ -162,8 +162,8 @@ describe("设计基线 · 尺寸与间距", () => {
       "dialog-w": 720,
       "dialog-h": 520,
       gallery: 248,
-      "quick-gallery": 271,
-      "quick-thumb": 31,
+      "quick-gallery": 272,
+      "quick-thumb": 32,
     });
     // 同一批数字必须写在契约里：文档改了、刻度没跟上（或反过来）都会在这里露馅。
     for (const phrase of [
@@ -187,8 +187,8 @@ describe("设计基线 · 尺寸与间距", () => {
       "216×136",
       "720×520",
       "可视宽 248",
-      "缩略块 31×31",
-      "一屏 7 块、可视宽 271",
+      "缩略块 32×32",
+      "一屏 7 块、可视宽 272",
       "样式面板三个（填充 / 线条 / 阴影）",
     ]) {
       expect(designDoc).toContain(phrase);

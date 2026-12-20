@@ -23,8 +23,8 @@ const shellSizes = {
   "font-list": "526px",
   "font-sizes": "462px",
   "gallery": "248px",
-  "quick-gallery": "271px",
-  "quick-thumb": "31px",
+  "quick-gallery": "272px",
+  "quick-thumb": "32px",
   "search-box": "365px",
   "dialog-w": "720px",
   "dialog-h": "520px",
@@ -58,7 +58,7 @@ module.exports = {
   darkMode: ["selector", ".dark"],
   theme: {
     extend: {
-      spacing: { "quick-gap": "9px" },
+      spacing: { "quick-gap": "8px" },
       screens: { expanded: "1420px" },
       colors: {
         "menu-hover": "hsl(var(--menu-hover))",

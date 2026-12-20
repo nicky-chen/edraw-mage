@@ -136,6 +136,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   onOpenChange,
   popupClassName,
   pinTitle,
+  align = "start",
   description,
 }: {
   label: string;
@@ -148,6 +149,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   items?: RibbonMenuEntry[];
   popupClassName?: string;
   pinTitle?: string;
+  align?: "start" | "end";
   /** 自定义浮层内容（色板、线宽这类非列表内容）。 */
   children?: ReactNode;
   /** 默认触发器只显示图标。 */
@@ -277,7 +279,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       const { width, height } = popup.getBoundingClientRect();
       const fit = (at: number, extent: number, limit: number) =>
         Math.max(POPUP_MARGIN, Math.min(at, limit - extent - POPUP_MARGIN));
-      popup.style.left = fit(moved.current?.x ?? trigger.left, width, window.innerWidth) + "px";
+      popup.style.left = fit(moved.current?.x ?? (align === "end" ? trigger.right - width : trigger.left), width, window.innerWidth) + "px";
       popup.style.top =
         fit(moved.current?.y ?? trigger.bottom + 2, height, window.innerHeight) + "px";
     };
@@ -292,7 +294,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       window.removeEventListener("resize", keepInside);
       window.removeEventListener("scroll", keepInside, true);
     };
-  }, [isOpen, positioned]);
+  }, [isOpen, positioned, align]);
 
   const pick = (onPick: () => void) => {
     if (!pinned) changeOpen(false);

@@ -62,6 +62,7 @@ import type { NewFromTemplateRequest } from "@/lib/types/bindings/NewFromTemplat
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { PageRequest } from "@/lib/types/bindings/PageRequest";
 import type { PickRequest } from "@/lib/types/bindings/PickRequest";
+import type { SavedStyleRequest } from "@/lib/types/bindings/SavedStyleRequest";
 import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import type { QrCodeDto } from "@/lib/types/bindings/QrCodeDto";
 import type { QrCodeRequest } from "@/lib/types/bindings/QrCodeRequest";
@@ -295,6 +296,10 @@ export function selectAllElements(zoom: number): Promise<SceneDto> {
 /** 排列类操作（微调 / 层级 / 翻转 / 旋转 / 锁定 / 组合 / 对齐分布），作用于当前选择集。 */
 export function arrangeElements(req: ArrangeRequest): Promise<SceneDto> {
   return call<SceneDto>("arrange", { req });
+}
+
+export function savedStyles(req: SavedStyleRequest): Promise<QuickStyleCatalog> {
+  return call<QuickStyleCatalog>("saved_styles", { req });
 }
 
 /** 某个主题的快速样式（图形 / 连接线 / 文本框三类）；没给主题时是默认主题。 */

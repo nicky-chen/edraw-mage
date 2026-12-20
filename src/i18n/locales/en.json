@@ -502,7 +502,16 @@
       "straight": "Straight",
       "orthogonal": "Right-angle connector",
       "freehand": "Freehand"
-    }
+    },
+    "stylesMore": "More quick styles",
+    "stylesRecommended": "Recommended styles",
+    "stylesMine": "My styles",
+    "stylesSave": "Save current style",
+    "stylesRemove": "Remove style {{index}}",
+    "stylesEmpty": "Select a shape, text box or connector to save its style.",
+    "stylesError": "Cannot access local styles. Please try again.",
+    "stylesEdit": "Manage styles",
+    "stylesDone": "Done"
   },
   "rail": {
     "collapse": "Collapse sidebar",

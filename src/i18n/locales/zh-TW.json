@@ -502,7 +502,16 @@
       "straight": "直線",
       "orthogonal": "直角連接線",
       "freehand": "自由曲線"
-    }
+    },
+    "stylesMore": "更多快速樣式",
+    "stylesRecommended": "推薦樣式",
+    "stylesMine": "我的樣式",
+    "stylesSave": "儲存目前樣式",
+    "stylesRemove": "移除樣式 {{index}}",
+    "stylesEmpty": "選取單個圖形、文字方塊或連接線即可儲存樣式。",
+    "stylesError": "無法讀寫本機樣式庫，請重試。",
+    "stylesEdit": "管理樣式",
+    "stylesDone": "完成管理"
   },
   "rail": {
     "collapse": "收合側邊欄",

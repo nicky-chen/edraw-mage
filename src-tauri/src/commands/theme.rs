@@ -1,6 +1,7 @@
 //! 主题与字体命令：给当前页套用内置主题的某一组配色方案、列出内置主题、列出某个主题（方案）的快速样式、
 //! 列出系统字体族。都不碰 `AppHandle`；桌面 IPC 与联调桥共用。
 
+use crate::engine::dto::SavedStyleRequest;
 use tauri::State;
 
 use crate::commands::{commit_autosave, commit_change_with_theme, editor_of_mut, scene_snapshot};
@@ -42,6 +43,41 @@ pub fn handle_theme_apply(state: &mut EngineState, req: ThemeRequest) -> AppResu
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
+}
+
+pub fn handle_saved_styles(
+    state: &mut EngineState,
+    req: SavedStyleRequest,
+) -> AppResult<QuickStyleCatalog> {
+    match req {
+        SavedStyleRequest::List => {}
+        SavedStyleRequest::Remove { id } => state.db.remove_style(&id)?,
+        SavedStyleRequest::Save { element } => {
+            let text = state.settings.text.color.clone();
+            let editor = editor_of_mut(state)?;
+            if editor.selection.as_slice() != [element.as_str()] || editor.gesture.is_some() {
+                return Err(AppError::InvalidInput("请选择单个元素并完成编辑".into()));
+            }
+            let selected = super::active_page(editor)?
+                .elements
+                .iter()
+                .find(|el| el.base().id == element)
+                .ok_or_else(|| AppError::NotFound("元素不存在".into()))?;
+            let (family, style) = theme::capture_style(selected, &text)
+                .ok_or_else(|| AppError::InvalidInput("图片没有快速样式".into()))?;
+            state.db.save_style(family, &style)?;
+        }
+    }
+    state.db.saved_styles()
+}
+
+#[tauri::command]
+pub fn saved_styles(
+    state: State<'_, SharedState>,
+    req: SavedStyleRequest,
+) -> AppResult<QuickStyleCatalog> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_saved_styles(&mut guard, req)
 }
 
 /// 内置主题目录（标识 + 各个配色方案；顶上的配色是默认方案的）。
@@ -325,6 +361,41 @@ mod tests {
     }
 
     #[test]
+    fn saved_styles_are_local_deduplicated_and_independent_from_history() {
+        let mut state = state_with_rect();
+        let before = scene_of(&state);
+        let element = before.items[0].id.clone();
+        let save = || SavedStyleRequest::Save {
+            element: element.clone(),
+        };
+        let saved = handle_saved_styles(&mut state, save()).unwrap();
+        assert_eq!(saved.shape.len(), 1);
+        assert_eq!(saved.shape[0].fill.color, before.items[0].fill);
+        assert_eq!(handle_saved_styles(&mut state, save()).unwrap(), saved);
+        assert!(handle_saved_styles(
+            &mut state,
+            SavedStyleRequest::Save {
+                element: "missing".into()
+            }
+        )
+        .is_err());
+        assert_eq!(scene_of(&state).history, before.history);
+        state.editor = None;
+        assert_eq!(
+            handle_saved_styles(&mut state, SavedStyleRequest::List).unwrap(),
+            saved
+        );
+        let cleared = handle_saved_styles(
+            &mut state,
+            SavedStyleRequest::Remove {
+                id: saved.shape[0].id.clone(),
+            },
+        )
+        .unwrap();
+        assert!(cleared.shape.is_empty());
+    }
+
+    #[test]
     fn quick_style_catalog_follows_the_requested_theme_and_defaults() {
         // 没给主题 / 给了默认主题：都是默认配色
         let implicit = handle_quick_style_catalog(QuickStyleRequest::default()).expect("目录");
@@ -345,7 +416,14 @@ mod tests {
         .expect("目录");
         assert_ne!(business, implicit);
         assert_eq!(
-            business.shape[4].fill.color.as_deref(),
+            business
+                .shape
+                .iter()
+                .find(|item| item.id == "solid")
+                .unwrap()
+                .fill
+                .color
+                .as_deref(),
             Some("#0b5ed7"),
             "主色实底用主题的主色"
         );
@@ -371,8 +449,27 @@ mod tests {
             scheme: Some(1),
         })
         .expect("目录");
-        assert_eq!(light.shape[4].fill.color.as_deref(), Some("#0b5ed7"));
-        assert_eq!(dark.shape[4].fill.color.as_deref(), Some("#3f7ed8"));
+        assert_eq!(
+            light
+                .shape
+                .iter()
+                .find(|item| item.id == "solid")
+                .unwrap()
+                .fill
+                .color
+                .as_deref(),
+            Some("#0b5ed7")
+        );
+        assert_eq!(
+            dark.shape
+                .iter()
+                .find(|item| item.id == "solid")
+                .unwrap()
+                .fill
+                .color
+                .as_deref(),
+            Some("#3f7ed8")
+        );
         assert_ne!(light, dark);
         // 方案越界是输入错误
         let err = handle_quick_style_catalog(QuickStyleRequest {

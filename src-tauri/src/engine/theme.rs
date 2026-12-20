@@ -627,6 +627,57 @@ fn quick_style(
     }
 }
 
+/// 样式来自选中元素，不包含元素 ID、文本内容和几何属性。空 ID 在读库时换成库内 ID。
+pub fn capture_style(element: &Element, default_text: &str) -> Option<(&'static str, QuickStyle)> {
+    let label = |text: &Option<super::model::TextProps>| {
+        text.as_ref()
+            .map(|t| t.style.color.clone())
+            .unwrap_or_else(|| default_text.to_owned())
+    };
+    Some(match element {
+        Element::Shape(s) => (
+            "shape",
+            quick_style(
+                "",
+                s.style.fill.clone(),
+                s.style.stroke.clone(),
+                &label(&s.text),
+                None,
+            ),
+        ),
+        Element::Text(t) => (
+            "text",
+            quick_style(
+                "",
+                t.style.fill.clone(),
+                t.style.stroke.clone(),
+                &t.text.style.color,
+                None,
+            ),
+        ),
+        Element::Connector(c) => {
+            let l = &c.style;
+            let stroke = Stroke {
+                color: l.color.clone(),
+                width: l.width,
+                dash: l.dash,
+                opacity: l.opacity,
+            };
+            (
+                "connector",
+                quick_style(
+                    "",
+                    Fill::none(),
+                    stroke,
+                    &label(&c.text),
+                    Some((l.begin_arrow, l.end_arrow)),
+                ),
+            )
+        }
+        Element::Image(_) => return None,
+    })
+}
+
 /// 不透明的线条。
 fn ink(color: &str, width: f64, dash: DashStyle) -> Stroke {
     Stroke {
@@ -667,7 +718,61 @@ pub fn quick_styles(scheme: &Scheme) -> QuickStyleCatalog {
         ("#1f2d3d", scheme.text)
     };
     let text = scheme.text;
-    let shape = vec![
+    let mut shape = Vec::new();
+    let default_scheme = scheme == THEMES[0].default_scheme();
+    // 默认方案的首屏采用三种浅底和四种白底细框，其他配色从当前主题派生。
+    let light = if default_scheme {
+        ["#a4baff", "#a09dfb", "#f7b387"]
+    } else {
+        [accent(0), accent(2), accent(4)]
+    };
+    let borders = if default_scheme {
+        ["#4f7773", "#515a6e", "#191919", "#956e6e"]
+    } else {
+        [accent(2), accent(0), scheme.line, accent(4)]
+    };
+    for (index, base) in light.into_iter().enumerate() {
+        let fill = Fill {
+            tone: Some(super::model::FillTone {
+                base: base.to_string(),
+                percent: 80,
+            }),
+            ..Fill::solid(variant(base, 0.8))
+        };
+        shape.push(quick_style(
+            &format!("pastel_{index}"),
+            fill,
+            ink(base, 0.0, DashStyle::Solid),
+            ink_on_light,
+            None,
+        ));
+    }
+    for (index, base) in borders.into_iter().enumerate() {
+        shape.push(quick_style(
+            &format!("border_{index}"),
+            Fill::solid(white),
+            ink(base, if index == 2 { 1.0 } else { 0.75 }, DashStyle::Solid),
+            ink_on_light,
+            None,
+        ));
+    }
+    for (index, base) in scheme.accents.iter().enumerate() {
+        let fill = Fill {
+            tone: Some(super::model::FillTone {
+                base: base.to_string(),
+                percent: 80,
+            }),
+            ..Fill::solid(variant(base, 0.8))
+        };
+        shape.push(quick_style(
+            &format!("accent_tint_{index}"),
+            fill,
+            ink(base, 0.75, DashStyle::Solid),
+            ink_on_light,
+            None,
+        ));
+    }
+    shape.extend([
         quick_style(
             "outline",
             Fill::none(),
@@ -752,7 +857,7 @@ pub fn quick_styles(scheme: &Scheme) -> QuickStyleCatalog {
             main,
             None,
         ),
-    ];
+    ]);
 
     let end_triangle = Some((Arrowhead::None, Arrowhead::Triangle));
     let line = scheme.connector;

@@ -76,6 +76,12 @@ CREATE TABLE IF NOT EXISTS project_paths (
     document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
     path TEXT NOT NULL UNIQUE, snapshot BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS saved_styles (
+    id TEXT PRIMARY KEY,
+    family TEXT NOT NULL,
+    preset TEXT NOT NULL,
+    UNIQUE (family, preset)
+);
 CREATE TABLE IF NOT EXISTS ai_preferences (id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ai_history (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
 

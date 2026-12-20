@@ -1832,6 +1832,18 @@ pub struct QuickStyleCatalog {
     pub text: Vec<QuickStyle>,
 }
 
+#[derive(Debug, Deserialize, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/SavedStyleRequest.ts"
+)]
+pub enum SavedStyleRequest {
+    List,
+    Save { element: String },
+    Remove { id: String },
+}
+
 // ---- draw tools / clipboard ----
 
 /// 元素种类（「按类型选择」用）：与渲染项的 `kind` 同一组取值。

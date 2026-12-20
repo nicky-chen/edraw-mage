@@ -1,3 +1,9 @@
+import { ChevronsDown, Plus, X } from "lucide-react";
+import { savedStyles } from "@/lib/ipc";
+import { useTileCatalog } from "@/lib/fillTiles";
+import type { SavedStyleRequest } from "@/lib/types/bindings/SavedStyleRequest";
+import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
+import { RibbonMenu, useCloseRibbonMenu, type RibbonMenuTriggerProps } from "./RibbonMenu";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -16,7 +22,7 @@ import { FillMenu, LineMenu, ShadowMenu } from "./styleMenus";
  * 填充 / 线条 / 阴影分离按钮；右下角的启动器打开右侧样式面板。
  */
 
-/** 快速样式画廊一屏放得下的缩略块数（可视宽 271 = 7 块 × 31 + 6 个间隔 × 9）。 */
+/** 快速样式画廊一屏放得下的缩略块数（可视宽 272 = 7 块 × 32 + 6 个间隔 × 8）。 */
 const QUICK_STYLE_VISIBLE = 7;
 /** 缩略块连间隔的宽度：滚动箭头一次走这么多。 */
 const THUMB_STEP = 40;
@@ -47,6 +53,27 @@ function ThumbArrow({ x, forward }: { x: number; forward: boolean }) {
   );
 }
 
+function PatternThumb({ fill, id }: { fill: QuickStyle["fill"]; id: string }) {
+  const tile = useTileCatalog().find((item) => item.style === fill.tile?.style);
+  if (!tile || !fill.tile) return null;
+  return (
+    <defs>
+      <pattern id={id} width={tile.width} height={tile.height} patternUnits="userSpaceOnUse">
+        <rect width={tile.width} height={tile.height} fill={fill.tile.background} />
+        {tile.shapes.map((shape, i) => (
+          <path
+            key={i}
+            d={shape.d}
+            fill={shape.stroke === null ? (fill.color ?? "none") : "none"}
+            stroke={shape.stroke === null ? "none" : (fill.color ?? "none")}
+            strokeWidth={shape.stroke ?? 0}
+          />
+        ))}
+      </pattern>
+    </defs>
+  );
+}
+
 /** 一套快速样式的缩略图：按真实色值画填充、线条与文字色。 */
 function QuickStyleThumb({
   preset,
@@ -72,11 +99,19 @@ function QuickStyleThumb({
     stroke: stroked ? stroke.color : "none",
     strokeOpacity: stroked ? stroke.opacity : undefined,
     strokeWidth: stroked ? thumbStroke(stroke.width) : undefined,
-    strokeDasharray: stroked ? (dashArray(stroke.dash, thumbStroke(stroke.width)) ?? undefined) : undefined,
+    strokeDasharray: stroked
+      ? (dashArray(stroke.dash, thumbStroke(stroke.width)) ?? undefined)
+      : undefined,
   };
   if (kind === "connector") {
     return (
-      <svg viewBox="0 0 31 31" width={31} height={31} aria-hidden="true" style={{ color: stroke.color }}>
+      <svg
+        viewBox="0 0 31 31"
+        width={31}
+        height={31}
+        aria-hidden="true"
+        style={{ color: stroke.color }}
+      >
         <line x1={4} y1={15.5} x2={27} y2={15.5} {...common} />
         {stroked && preset.begin_arrow && preset.begin_arrow !== "none" && (
           <ThumbArrow x={4} forward={false} />
@@ -89,6 +124,7 @@ function QuickStyleThumb({
   }
   return (
     <svg viewBox="0 0 31 31" width={31} height={31} aria-hidden="true">
+      {fill.tile && <PatternThumb fill={fill} id={gradientId} />}
       {painted && !solid && fill.gradient && (
         <defs>
           <linearGradient id={gradientId} x1={0.5 - dx} y1={0.5 - dy} x2={0.5 + dx} y2={0.5 + dy}>
@@ -113,11 +149,181 @@ function QuickStyleThumb({
         </>
       ) : (
         <>
-          <rect x={1} y={1} width={29} height={29} rx={3} {...common} />
-          <text x={15.5} y={19.5} textAnchor="middle" fontSize={11} fill={preset.text}>Abc</text>
+          <rect x={0.5} y={0.5} width={30} height={30} rx={1.5} {...common} />
+          <text x={15.5} y={19.5} textAnchor="middle" fontSize={11} fill={preset.text}>
+            Abc
+          </text>
         </>
       )}
     </svg>
+  );
+}
+
+function GalleryTrigger({ label, disabled, open, toggle }: RibbonMenuTriggerProps) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "flex h-palette-chip w-4 items-center justify-center rounded-sm text-tertiary hover:bg-menu-hover disabled:text-disabled",
+        open && "bg-menu-hover",
+      )}
+      title={label}
+      aria-label={label}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      disabled={disabled}
+      onClick={toggle}
+    >
+      <ChevronsDown size={12} />
+    </button>
+  );
+}
+
+type GalleryProps = {
+  kind: ReturnType<typeof quickStyleKind>;
+  presets: readonly QuickStyle[];
+  disabled: boolean;
+  current: QuickStyle | null;
+  onPick: (preset: QuickStyle) => void;
+};
+
+function ExpandedStyles({ kind, presets, current, disabled, onPick }: GalleryProps) {
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  const prefix = useId();
+  const sel = selectionCaps(useEditorActions().scene);
+  const [library, setLibrary] = useState<QuickStyleCatalog | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    savedStyles({ kind: "list" })
+      .then(
+        (next) => {
+          if (alive) setLibrary(next);
+        },
+        () => {
+          if (alive) setFailed(true);
+        },
+      )
+      .finally(() => {
+        if (alive) setBusy(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const load = async (req: SavedStyleRequest) => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      setLibrary(await savedStyles(req));
+      if (req.kind === "save") setEditing(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saved = library?.[kind] ?? [];
+  const active = matchQuickStyle(saved, sel.focus);
+  const grid = (items: readonly QuickStyle[], mine: boolean) => {
+    const title = t(mine ? "ribbon.stylesMine" : "ribbon.stylesRecommended");
+    const remove = mine && editing;
+    return (
+      <div
+        role="group"
+        aria-label={title}
+        className="grid grid-cols-7 gap-2"
+        onKeyDown={(e) => {
+          const delta = { ArrowUp: -7, ArrowDown: 7, ArrowLeft: -1, ArrowRight: 1 }[e.key];
+          if (!delta) return;
+          const nodes = Array.from(e.currentTarget.querySelectorAll("button"));
+          const index = nodes.indexOf(e.target as HTMLButtonElement) + delta;
+          if (!nodes[index]) return;
+          e.preventDefault();
+          e.stopPropagation();
+          nodes[index].focus();
+        }}
+      >
+        {items.map((item, i) => {
+          const selected = item.id === (mine ? active : current)?.id;
+          const name = remove ? t("ribbon.stylesRemove", { index: i + 1 }) : title + " " + (i + 1);
+          return (
+            <button
+              key={item.id}
+              aria-pressed={remove ? undefined : selected}
+              type="button"
+              title={name}
+              aria-label={name}
+              data-autofocus={!mine && (current ? selected : i === 0) && !disabled ? "" : undefined}
+              disabled={remove ? busy : disabled}
+              onClick={() => {
+                if (remove) {
+                  void load({ kind: "remove", id: item.id });
+                  if (items.length === 1) setEditing(false);
+                  return;
+                }
+                onPick(item);
+                close();
+              }}
+              className={cn(
+                "relative flex h-8 w-8 items-center justify-center rounded-sm hover:ring-1 hover:ring-primary disabled:opacity-50",
+                selected && "ring-2 ring-primary ring-offset-2",
+              )}
+            >
+              <QuickStyleThumb preset={item} kind={kind} gradientId={prefix + item.id} />
+              {remove && (
+                <X
+                  className="absolute -right-1 -top-1 rounded-full bg-destructive text-background"
+                  size={14}
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+  return (
+    <div className="flex flex-col gap-3 px-3 pb-2 text-menu">
+      <div className="pt-1 font-medium">{t("ribbon.stylesRecommended")}</div>
+      {grid(presets, false)}
+      <div className="flex items-center justify-between border-t border-border pt-2">
+        <span className="font-medium">{t("ribbon.stylesMine")}</span>
+        {!!saved.length && (
+          <button
+            type="button"
+            className="text-xs text-primary"
+            onClick={() => setEditing(!editing)}
+          >
+            {t(editing ? "ribbon.stylesDone" : "ribbon.stylesEdit")}
+          </button>
+        )}
+      </div>
+      {!!saved.length && grid(saved, true)}
+      {failed ? (
+        <div role="alert" className="w-quick-gallery text-xs text-destructive">
+          {t("ribbon.stylesError")}
+        </div>
+      ) : (
+        library &&
+        !saved.length && (
+          <p className="w-quick-gallery text-xs text-tertiary">{t("ribbon.stylesEmpty")}</p>
+        )
+      )}
+      <button
+        type="button"
+        className="flex h-7 items-center gap-1 rounded-sm px-1 text-primary hover:bg-menu-hover disabled:text-disabled"
+        disabled={busy || sel.count !== 1 || !sel.focus || sel.focus.kind === "image"}
+        onClick={() => sel.focus && void load({ kind: "save", element: sel.focus.id })}
+      >
+        <Plus size={14} />
+        {t("ribbon.stylesSave")}
+      </button>
+    </div>
   );
 }
 
@@ -125,20 +331,7 @@ function QuickStyleThumb({
  * 快速样式画廊：带圆角外框，一屏 7 个缩略块，其余横向滚动；外框右端内侧的上下箭头
  * 各滚一格，预设比一屏多时才能点。当前套用的那一套高亮。
  */
-function QuickStyleGallery({
-  presets,
-  kind,
-  current,
-  disabled,
-  onPick,
-}: {
-  presets: readonly QuickStyle[];
-  kind: ReturnType<typeof quickStyleKind>;
-  /** 回显对象当前套的那一套（对不上任何一套为 null）。 */
-  current: QuickStyle | null;
-  disabled: boolean;
-  onPick: (preset: QuickStyle) => void;
-}) {
+function QuickStyleGallery({ presets, kind, current, disabled, onPick }: GalleryProps) {
   const { t } = useTranslation();
   const gradientId = useId();
   const trackRef = useRef<HTMLDivElement>(null);
@@ -167,11 +360,24 @@ function QuickStyleGallery({
   useEffect(() => {
     const track = trackRef.current;
     if (!track || typeof ResizeObserver === "undefined") return;
-    track.scrollLeft = 0;
     const observer = new ResizeObserver(measure);
     observer.observe(track);
     return () => observer.disconnect();
   }, [measure]);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const selected = current && track.children[presets.indexOf(current)];
+    if (!(selected instanceof HTMLElement)) {
+      track.scrollLeft = 0;
+      return;
+    }
+    const left = selected.getBoundingClientRect().left - track.getBoundingClientRect().left;
+    if (left < 4) track.scrollLeft += left - 4;
+    else if (left + selected.offsetWidth + 4 > track.clientWidth)
+      track.scrollLeft += left + selected.offsetWidth + 4 - track.clientWidth;
+  }, [current, presets]);
 
   const step = (direction: number) => {
     const track = trackRef.current;
@@ -183,14 +389,14 @@ function QuickStyleGallery({
   const name = t("ribbon.quickStyle");
   const hint = t("ribbon.hint.quickStyle");
   const arrow =
-    "flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary disabled:text-disabled disabled:hover:bg-transparent";
+    "flex h-palette-chip w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary disabled:text-disabled disabled:hover:bg-transparent";
 
   return (
-    <div className="mt-1.5 flex h-14 shrink-0 items-center rounded-md border border-border px-1 expanded:px-3">
+    <div className="mt-1.5 flex h-14 shrink-0 items-center gap-1 rounded-md border border-border px-0.5 expanded:pl-2">
       <div
         ref={trackRef}
         onScroll={measure}
-        className="gallery-track flex w-24 shrink-0 expanded:w-quick-gallery scroll-smooth gap-quick-gap overflow-x-auto"
+        className="gallery-track -mx-1 box-content flex w-24 px-1 shrink-0 expanded:w-quick-gallery scroll-smooth gap-quick-gap overflow-x-auto py-1"
       >
         {presets.map((preset, index) => {
           const active = preset.id === current?.id;
@@ -204,13 +410,11 @@ function QuickStyleGallery({
               disabled={disabled}
               onClick={() => onPick(preset)}
               className={cn(
-                "flex h-quick-thumb w-quick-thumb shrink-0 items-center justify-center rounded-sm border disabled:opacity-50",
-                active
-                  ? "border-primary bg-accent"
-                  : "border-border hover:border-primary disabled:hover:border-border",
+                "flex h-quick-thumb w-quick-thumb shrink-0 items-center justify-center rounded-sm disabled:opacity-50",
+                active ? "ring-2 ring-primary ring-offset-1" : "hover:ring-1 hover:ring-primary",
               )}
             >
-              <QuickStyleThumb preset={preset} kind={kind} gradientId={gradientId} />
+              <QuickStyleThumb preset={preset} kind={kind} gradientId={gradientId + preset.id} />
             </button>
           );
         })}
@@ -236,6 +440,22 @@ function QuickStyleGallery({
         >
           <Icon name="caretDown" size={10} />
         </button>
+        <RibbonMenu
+          label={t("ribbon.stylesMore")}
+          pinTitle={name}
+          trigger={GalleryTrigger}
+          align="end"
+          popupClassName="px-0 pt-0"
+        >
+          <ExpandedStyles
+            key={kind}
+            kind={kind}
+            presets={presets}
+            current={current}
+            disabled={disabled}
+            onPick={onPick}
+          />
+        </RibbonMenu>
       </div>
     </div>
   );
