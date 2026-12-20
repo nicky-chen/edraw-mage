@@ -3,7 +3,7 @@
 //! 页面内容（元素数组）以 JSON 整体存进 `pages.content`；页面的身份、顺序、尺寸
 //! 各占一列，列里的值才是可查询、可排序的。
 //! 文档的开合（标签条）也在这里：开着的那几个按打开先后排，收起的留着内容等「打开」找回来；
-//! 新建的空白文档只要一笔没画，关标签时直接删掉。
+//! 新建的空白文档仅在没有任何编辑记录时，关标签时直接删掉。
 //! 图层（列表、默认层的状态、当前层）是一小份页面内容，以 JSON 存进 `pages.layers`。
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -37,6 +37,15 @@ fn theme_from_columns(id: Option<String>, scheme: i64) -> Option<AppliedTheme> {
 
 fn missing(id: &str) -> AppError {
     AppError::NotFound(format!("文档 {id} 不存在"))
+}
+
+fn is_new_blank(doc: &Document) -> bool {
+    let [page] = doc.pages.as_slice() else {
+        return false;
+    };
+    let mut expected = Page::new("页面-1", page.size);
+    expected.id.clone_from(&page.id);
+    doc.theme.is_none() && *page == expected
 }
 
 impl Database {
@@ -184,8 +193,8 @@ impl Database {
         let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT INTO documents (id, title, active_page, created_at, updated_at, open, opened_at, source,
-                                    theme, theme_scheme)
-             VALUES (?1, ?2, ?3, ?4, ?4, 1, ?6, ?5, ?7, ?8)",
+                                    theme, theme_scheme, edited)
+             VALUES (?1, ?2, ?3, ?4, ?4, 1, ?6, ?5, ?7, ?8, ?9)",
             params![
                 doc.id,
                 doc.title,
@@ -194,7 +203,8 @@ impl Database {
                 source,
                 opened_at,
                 theme,
-                theme_scheme
+                theme_scheme,
+                !is_new_blank(doc)
             ],
         )?;
         for (position, page) in doc.pages.iter().enumerate() {
@@ -211,7 +221,7 @@ impl Database {
         let tx = self.conn.transaction()?;
         let touched = tx.execute(
             "UPDATE documents
-             SET title = ?2, active_page = ?3, updated_at = ?4, theme = ?5, theme_scheme = ?6
+             SET edited = 1, title = ?2, active_page = ?3, updated_at = ?4, theme = ?5, theme_scheme = ?6
              WHERE id = ?1",
             params![
                 doc.id,
@@ -306,32 +316,18 @@ impl Database {
         Ok(())
     }
 
-    /// 一份新建的空白文档是不是还一笔没画（哪一页上都没有元素）：这样的文档关标签时
-    /// 直接删掉，不给库里留一串空文档。从模板建的文档有名字、有内容，永远算；
-    /// 存过自定义放映方案的也不算（方案会随文档一起被删掉）。
+    /// 只清理能证明从未编辑的草稿，页面属性、撤销到空和旧库文档都要保留。
     pub fn blank_document_is_untouched(&self, id: &str) -> AppResult<bool> {
-        let row = self
-            .conn
+        self.conn
             .query_row(
-                "SELECT d.source,
-                        (SELECT COUNT(*) FROM pages p
-                          WHERE p.document_id = d.id AND p.content != '[]'),
-                        (SELECT COUNT(*) FROM slideshows s WHERE s.document_id = d.id)
-                 FROM documents d WHERE d.id = ?1",
-                params![id],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, i64>(2)?,
-                    ))
-                },
+                "SELECT source = ?2 AND edited = 0 AND NOT EXISTS (
+                SELECT 1 FROM slideshows WHERE document_id = ?1
+             ) FROM documents WHERE id = ?1",
+                params![id, SOURCE_BLANK],
+                |row| row.get(0),
             )
-            .optional()?;
-        let Some((source, drawn, plans)) = row else {
-            return Err(missing(id));
-        };
-        Ok(source == SOURCE_BLANK && drawn == 0 && plans == 0)
+            .optional()?
+            .ok_or_else(|| missing(id))
     }
 
     /// 按 id 读回完整文档；不存在返回 `None`。

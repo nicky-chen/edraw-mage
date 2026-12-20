@@ -27,6 +27,7 @@ const REFERENCE_TAIL: &str = "\"";
 /// 库里任何页面都没引用的资源（按上面的写法找引用）。
 const UNREFERENCED: &str = "NOT EXISTS (
         SELECT 1 FROM pages WHERE instr(pages.content, ?1 || assets.id || ?2) > 0
+           OR instr(pages.background_image, ?1 || assets.id || ?2) > 0
     )";
 
 fn insert_asset(conn: &Connection, asset: &AssetRecord) -> AppResult<()> {

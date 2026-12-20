@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS documents (
     open          INTEGER NOT NULL DEFAULT 1,
     opened_at     INTEGER NOT NULL DEFAULT 0,
     source        TEXT NOT NULL DEFAULT 'blank',
+    edited        INTEGER NOT NULL DEFAULT 1,
     theme         TEXT,
     theme_scheme  INTEGER NOT NULL DEFAULT 0
 );
@@ -129,6 +130,8 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
     ensure_column(conn, "documents", "source", "TEXT NOT NULL DEFAULT 'blank'")?;
     ensure_column(conn, "pages", "layers", "TEXT")?;
     // 文档记住的当前主题：主题标识（没套过是 NULL）与配色方案下标
+    // 老库缺少编辑记录，保守保留所有文档。
+    ensure_column(conn, "documents", "edited", "INTEGER NOT NULL DEFAULT 1")?;
     ensure_column(conn, "documents", "theme", "TEXT")?;
     ensure_column(
         conn,

@@ -325,7 +325,7 @@ fn an_older_database_without_tab_columns_opens_with_everything_open() {
     let listed = db.list_documents().expect("list");
     assert_eq!(listed.len(), 1);
     assert_eq!((listed[0].title.as_str(), listed[0].open), ("旧文档", true));
-    assert!(db.blank_document_is_untouched("old").expect("blank"));
+    assert!(!db.blank_document_is_untouched("old").expect("blank"));
     assert_eq!(
         db.latest_open_document().expect("latest").map(|d| d.id),
         Some("old".into())
@@ -886,4 +886,38 @@ fn pattern_fills_and_every_shadow_kind_roundtrip_through_the_database() {
         crate::engine::model::FillKind::Pattern
     );
     assert_eq!(shapes[1].style.fill.color.as_deref(), Some("#191919"));
+}
+
+#[test]
+fn page_only_edits_and_background_assets_survive_reopen_and_cleanup() {
+    let path = temp_db_path();
+    let mut doc = Document::new("草稿", PageSize::A4_LANDSCAPE);
+    {
+        let mut db = Database::open(&path).unwrap();
+        db.insert_document(&doc, SOURCE_BLANK).unwrap();
+        doc.pages[0].name = "改名".into();
+        db.save_document(&doc).unwrap();
+        assert!(!db.blank_document_is_untouched(&doc.id).unwrap());
+        doc.pages[0].name = "页面-1".into();
+        db.save_document(&doc).unwrap();
+        assert!(!db.blank_document_is_untouched(&doc.id).unwrap());
+        db.insert_asset(&asset("bg")).unwrap();
+        doc.pages[0].background_image = Some(BackgroundImage {
+            asset_id: "bg".into(),
+            fit: BackgroundFit::Center,
+            width: 20.,
+            height: 10.,
+        });
+        db.save_document(&doc).unwrap();
+    }
+    let mut db = Database::open(&path).unwrap();
+    assert!(!db.blank_document_is_untouched(&doc.id).unwrap());
+    assert_eq!(db.prune_unreferenced_assets().unwrap(), 0);
+    assert_eq!(db.load_asset("bg").unwrap(), Some(asset("bg")));
+    assert_eq!(db.load_document(&doc.id).unwrap().as_ref(), Some(&doc));
+    doc.pages[0].background_image = None;
+    db.save_document(&doc).unwrap();
+    assert_eq!(db.prune_unreferenced_assets().unwrap(), 1);
+    drop(db);
+    std::fs::remove_dir_all(temp_root(&path)).unwrap();
 }
