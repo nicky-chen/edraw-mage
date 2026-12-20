@@ -1,6 +1,7 @@
 //! Tauri 命令：对引擎处理函数的薄封装。命令本身只做两件事——取状态锁、调处理函数；
 //! 任何业务逻辑都写在 `handle_*` 里，让浏览器联调桥（`ipc_bridge`）能复用同一份实现。
 
+pub mod ai;
 pub mod arrange;
 pub mod doc;
 pub mod edit;
@@ -123,6 +124,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "export_pdf",
     "file_save",
     "fill_tile_catalog",
+    "local_ai",
     "mermaid_parse",
     "mermaid_insert",
     "table_insert",

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { AiContext } from "@/components/LocalAi";
+import { useContext,useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -59,6 +60,7 @@ function Section({
  * 「我的库」是把画布上的图形存成符号的地方：恰好选中一个图形时可以「存为符号」，右键符号可以删除。
  */
 export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
+  const ai=useContext(AiContext);
   const { t } = useTranslation();
   const {
     scene,
@@ -267,6 +269,7 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
           <DropdownMenu label={t("library.manage")} icon="manage" items={manageItems} />
         </div>
 
+        <button type="button" className="mb-1 rounded-md bg-accent p-1 text-xs text-primary hover:underline" onClick={()=>ai.open("diagram",t("ai.symbolPrompt"))}>{t("ai.symbol")}</button>
         {showMine && (
           <Section
             title={t("library.myLib")}

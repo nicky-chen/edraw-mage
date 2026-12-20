@@ -769,7 +769,8 @@
       "text": "Default text",
       "shape": "Default shape",
       "connector": "Default connector",
-      "page": "Default page"
+      "page": "Default page",
+      "ai": "Local AI"
     },
     "historyLimit": "Undo levels",
     "historyHint": "How many steps the undo stack keeps; older steps beyond it are dropped.",
@@ -1317,5 +1318,84 @@
     "placeholder": "Write a note…",
     "menuLabel": "Note…",
     "hint": "Clear the text and confirm to delete the note"
+  },
+  "ai": {
+    "task": {
+      "agent": "Diagram Agent",
+      "diagram": "Create diagram",
+      "generate": "Generate image",
+      "analyze": "Analyze",
+      "help": "Ask for help",
+      "cutout": "Cut out",
+      "erase": "Erase",
+      "enhance": "Enhance",
+      "rewrite": "Rewrite",
+      "ocr": "Extract text"
+    },
+    "scope": {
+      "agent": "Describe a flow or sequence. Preview and edit the shapes.",
+      "diagram": "Create a flowchart or sequence diagram. Optionally attach a reference.",
+      "generate": "Pick a size and describe your image.",
+      "analyze": "Shares labels and positions from the selection or visible page with your local model.",
+      "help": "Ask about the editor using the local guide.",
+      "cutout": "Remove the background locally.",
+      "erase": "Describe what to remove.",
+      "enhance": "Enhance the image locally.",
+      "rewrite": "Compare the original text and rewrite.",
+      "ocr": "Extract image text into text boxes."
+    },
+    "local": "Local HTTP loopback only. The key stays in memory and is sent only to the text endpoint. The last 30 text records are saved locally.",
+    "field": {
+      "url": "Text endpoint",
+      "model": "Text model",
+      "vision_model": "Vision model",
+      "image_url": "Image endpoint",
+      "image_model": "Image model",
+      "edit_model": "Image editor",
+      "timeout": "Timeout (s)"
+    },
+    "key": "Optional API key",
+    "inMemory": "Set for this session",
+    "clear": "Clear",
+    "save": "Save model settings",
+    "saved": "Saved",
+    "connected": "Connected. Choose a model.",
+    "test": "Save and test",
+    "stop": "Stop",
+    "send": "Send",
+    "prompt": "Describe your request. Shift + Enter adds a line.",
+    "configure": "Configure local models",
+    "remove": "Remove attachment",
+    "attach": "Attach image",
+    "back": "Back",
+    "new": "New chat",
+    "history": "Local history",
+    "welcome": "What would you like to draw?",
+    "example": {
+      "1": "Draw an order approval flow with a restocking branch.",
+      "2": "Show sign-in in a sequence diagram.",
+      "3": "Map product development."
+    },
+    "size": "Image size",
+    "working": "Waiting for the local model…",
+    "preview": "Generated preview",
+    "apply": "Apply to page",
+    "create": "Insert in new document",
+    "createGroup": "Create and analyze",
+    "tools": "AI tools",
+    "more": "All categories",
+    "error": {
+      "address": "Use a local address such as http://127.0.0.1:11434",
+      "connection": "Check the local service and model name.",
+      "response": "Revise your request and retry.",
+      "conflict": "The document, selection or settings changed. Retry or create a document.",
+      "image": "Choose a supported image.",
+      "size": "The input or result is too large.",
+      "timeout": "Check the timeout setting (3–600 seconds).",
+      "selection": "Select one editable object of the appropriate type.",
+      "model": "Configure a local model for this task."
+    },
+    "symbol": "Create symbol with AI",
+    "symbolPrompt": "Generate exactly one standalone Mermaid flowchart node without edges. I will save it as a symbol after insertion. Description follows."
   }
 }

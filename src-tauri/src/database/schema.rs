@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS slideshows (
 
 -- 应用设置（「选项」对话框）：一行一个设置项，与文档无关。key 是设置的点分路径
 -- （text.font_size、page.orientation…），value 是 JSON 文本（字符串带引号，数字 / 布尔原样）。
+CREATE TABLE IF NOT EXISTS ai_preferences (id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ai_history (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
+
 CREATE TABLE IF NOT EXISTS app_settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

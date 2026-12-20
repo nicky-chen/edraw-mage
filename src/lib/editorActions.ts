@@ -78,7 +78,7 @@ export type LayerAction =
  * 功能区里有内容的选项卡（标识与语言包的 `tabs.*` 一致）。入口要把用户带到某个选项卡时用它——
  * 比如「背景视图」把功能区切到「设计」，页面设置与背景颜色都在那里。
  */
-export type RibbonTabId = "home" | "insert" | "design" | "view" | "symbols" | "advanced";
+export type RibbonTabId = "home" | "insert" | "design" | "view" | "symbols" | "advanced" | "ai";
 /** 样式面板的三个页签：填充 / 线条 / 阴影。 */
 export type StyleTab = "fill" | "line" | "shadow";
 export const STYLE_TABS: readonly StyleTab[] = ["fill", "line", "shadow"];

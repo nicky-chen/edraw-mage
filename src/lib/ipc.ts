@@ -1,3 +1,5 @@
+import type { AiReply } from "@/lib/types/bindings/AiReply";
+import type { AiRequest } from "@/lib/types/bindings/AiRequest";
 // 与后端通信的唯一入口。
 //
 // 桌面端（Tauri 壳）走 IPC；普通浏览器里走联调桥——`pnpm dev:webui` 在同源提供页面与
@@ -618,4 +620,8 @@ export function elementNoteSet(req: ElementNoteSetRequest): Promise<SceneDto> {
 /** 交给系统的默认浏览器打开一个链接（只认 http / https / mailto）。 */
 export function linkOpen(req: LinkOpenRequest): Promise<void> {
   return call<void>("link_open", { req });
+}
+
+export function localAi(req: AiRequest) {
+  return call<AiReply>("local_ai", { req });
 }

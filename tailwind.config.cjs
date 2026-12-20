@@ -1,6 +1,9 @@
 /** @type {import('tailwindcss').Config} */
 // 外壳实测尺寸（pt）。名字即区域，改值先改 DESIGN.md。
 const shellSizes = {
+  "ai-home": "860px",
+  "ai-panel": "399px",
+  "ai-input": "183px",
   "chrome-title": "36px",
   ribbon: "100px",
   "ribbon-tall": "76px",

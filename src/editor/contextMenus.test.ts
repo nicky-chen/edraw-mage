@@ -182,6 +182,14 @@ const elementMenu = (
   });
 
 describe("buildElementMenu · 出项", () => {
+ it("本地任务只在对象匹配时可用",()=>{
+   const openAi=vi.fn();
+   const submenu=byId(elementMenu([rect],{ids:["a"]},{actions:{openAi}}),"local-ai");
+   if(submenu.kind!=="submenu")throw Error("submenu");
+   expect(disabledIds(submenu.items)).toContain("ai-ocr");
+   pick(submenu.items,"ai-analyze");
+   expect(openAi).toHaveBeenCalledWith("analyze");
+ });
   beforeAll(async () => {
     await i18n.changeLanguage("zh");
   });

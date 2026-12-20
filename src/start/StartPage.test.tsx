@@ -148,7 +148,7 @@ describe("首页", () => {
     );
 
     // 横幅：只留目录里有模板的分类，顺序照参考软件的首页；空分类（组织结构图）与目录里没有的不摆
-    expect(categoryBar()).toEqual(["精选推荐", "流程图", "思维导图", "图表"]);
+    expect(categoryBar()).toEqual(["AI", "精选推荐", "流程图", "思维导图", "图表"]);
     for (const name of ["组织结构图", "常用图示", "网络图"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
@@ -480,7 +480,7 @@ describe("首页", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(categoryBar()).toEqual(["流程图"]);
+    expect(categoryBar()).toEqual(["AI", "流程图"]);
     expect(screen.getByRole("heading", { name: "流程图" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "bad" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ok" })).toBeInTheDocument();

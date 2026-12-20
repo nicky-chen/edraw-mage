@@ -1,6 +1,8 @@
+import { AiContext } from "@/components/LocalAi";
 import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  useContext,
   useCallback,
   useEffect,
   useId,
@@ -1593,6 +1595,7 @@ export function CanvasStage({
   // 「粘附」的开关管吸不吸附；「参考线」只管吸附命中时画不画对齐线（见 `Overlays`）
   const snap = view.snap;
   /** 功能区 / 状态栏共用的那套动作：右键菜单里的剪贴板、排列、显示开关都走它。 */
+  const {open:openAi}=useContext(AiContext);
   const actions = useEditorActions();
   /** 快捷键提示里的主修饰键（⌘ / Ctrl）。 */
   const mod = useModifier();
@@ -1903,7 +1906,7 @@ export function CanvasStage({
   const menuItems = useMemo<ContextMenuEntry[]>(() => {
     if (!menu) return [];
     if (menu.kind === "element")
-      return buildElementMenu({ scene: menu.scene, canPaste, at: menu.at, mod, t, actions });
+      return buildElementMenu({ scene: menu.scene, canPaste, at: menu.at, mod, t, actions:{...actions,openAi} });
     return buildCanvasMenu({
       view,
       autoExpand: scene?.page.auto_expand ?? false,
@@ -1922,7 +1925,7 @@ export function CanvasStage({
         recenterView: actions.recenterView,
       },
     });
-  }, [menu, canPaste, mod, t, actions, view, scene, onToolChange]);
+  }, [menu, canPaste, mod, t, actions, view, scene, onToolChange, openAi]);
 
   /** 工具态「连接线」的起点：压在图形 / 文本上就钉到它的自动端口，否则是自由点。 */
   /** 工具态「连接线」的起点：压在图形 / 文本 / 图片上就钉到它的自动端口，否则是自由点。 */

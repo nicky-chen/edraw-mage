@@ -143,6 +143,7 @@ pub struct EngineState {
     /// 应用级设置（「选项」对话框）的缓存：打开库时读一次，`app_settings_set` 写库后刷新。
     /// 新建文字 / 图形 / 连接线 / 页面的默认值、撤销层数、场景下发的 `text_defaults` 都从这里取。
     pub settings: AppSettings,
+    pub ai: crate::commands::ai::LocalAi,
 }
 
 impl EngineState {
@@ -159,6 +160,7 @@ impl EngineState {
             fonts: SystemFonts::new(),
             stencils_dir: None,
             settings,
+            ai: Default::default(),
         }
     }
 

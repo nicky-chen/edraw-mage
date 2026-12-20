@@ -91,17 +91,15 @@ describe("功能区顶部 · 选项卡行", () => {
     }
   });
 
-  it("AI 选项卡带 HOT 角标：禁用、带统一提示（挂在外层），点了不切选项卡", () => {
+  it("AI 角标不进名称，选项卡可打开本地工具", () => {
     const view = renderRibbon();
-    const ai = screen.getByRole("tab", { name: /AI/ });
-    expect(ai).toBeDisabled();
-    expect(ai).toHaveAttribute("aria-disabled", "true");
+    const ai=screen.getByRole("tab",{name:"AI"});
+    expect(ai).toBeEnabled();
     expect(within(ai).getByText("HOT")).toBeInTheDocument();
-    // 角标是装饰：选项卡的无障碍名称就是「AI」
-    expect(ai).toHaveAccessibleName("AI");
-    expect(ai.parentElement?.getAttribute("title")).toBe("即将推出");
     fireEvent.click(ai);
-    expect(view.onTabChange).not.toHaveBeenCalled();
+    expect(view.onTabChange).toHaveBeenCalledWith("ai");
+    expect(tabpanel()).toHaveTextContent("图示制作");
+    expect(within(tabpanel()!).getByRole("button",{name:"智能抠图"})).toBeDisabled();
   });
 
   it("切换选项卡会换内容", () => {

@@ -1145,6 +1145,7 @@ mod tests {
         );
         // 重新打开：图层、当前层、元素的归属都在（默认层藏着，只画得出 A 里的两个）
         let mut reopened = EngineState {
+            ai: Default::default(),
             editor: None,
             db: state.db,
             fonts: state.fonts,

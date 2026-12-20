@@ -1,3 +1,4 @@
+import { AiPreferences } from "@/components/LocalAi";
 import {
   useCallback,
   useEffect,
@@ -29,7 +30,7 @@ import {
 } from "./settingsSections";
 
 /** 设置分组，顺序即左侧导航的顺序。 */
-const SECTIONS = ["general", "text", "shape", "connector", "page"] as const;
+const SECTIONS = ["general", "text", "shape", "connector", "page","ai"] as const;
 type SectionId = (typeof SECTIONS)[number];
 
 /** 出厂默认值（「恢复默认」用）：与引擎那边的默认值是同一组，Rust 测试钉着两边一致。 */
@@ -202,6 +203,9 @@ function SettingsDialogBody({ onClose }: { onClose: () => void }) {
         break;
       case "connector":
         content = <ConnectorSection connector={draft.connector} onChange={setConnector} />;
+        break;
+      case "ai":
+        content = <AiPreferences/>;
         break;
       case "page":
         content = <PageSection page={draft.page} onChange={setPage} />;

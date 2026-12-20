@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+import { withBridge } from "./bridge.mjs";
+const dir = mkdtempSync(join(tmpdir(), "em-ai-"));
+const db = join(dir, "ai.db");
+const png =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const server = createServer(async (req, res) => {
+  const bytes = [];
+  for await (const piece of req) bytes.push(piece);
+  const body = Buffer.concat(bytes).toString();
+  if (body.includes("slow")) await delay(350);
+  const answer = body.includes("invalid")
+    ? "flowchart TD\nA -->"
+    : body.includes("Rewrite")
+      ? "修订版"
+      : body.includes("Transcribe")
+        ? "识别文字"
+        : "flowchart TD\n A[审核] --> B[通过]";
+  const out =
+    req.url === "/v1/models"
+      ? { data: [{ id: "local-test" }] }
+      : req.url.includes("/images/")
+        ? { data: [{ b64_json: png }] }
+        : { choices: [{ message: { content: answer } }] };
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify(out));
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const url = "http://127.0.0.1:" + server.address().port;
+try {
+  await withBridge(db, async (call, origin) => {
+    const ai = (req) => call("local_ai", req);
+    const cfg = await ai({ kind: "preferences" });
+    const config = {
+      ...cfg.config,
+      url,
+      image_url: url,
+      model: "local-test",
+      edit_model: "edit",
+      image_model: "img",
+      vision_model: "vision",
+    };
+    assert.equal(
+      (await ai({ kind: "configure", config: { ...config, url: "http://example.org" } })).reason,
+      "address",
+    );
+    assert.equal(
+      (await ai({ kind: "configure", config, key: "temporary-test-token" })).has_key,
+      true,
+    );
+    const start = async (task, prompt = "sample", home = false) => {
+      const r = await ai({ kind: "start", task, prompt, home });
+      assert.equal(r.kind, "pending");
+      return r.id;
+    };
+    const poll = async (id) => {
+      for (let i = 0; i < 150; i++) {
+        const r = await ai({ kind: "poll", id });
+        if (r.kind !== "pending") return r;
+        await delay(20);
+      }
+      throw Error("AI timeout");
+    };
+    const apply = (id, new_document = false) => ai({ kind: "apply", id, new_document, zoom: 1 });
+    assert.equal((await poll(await start("probe"))).answer, "local-test");
+    const id = await start("diagram", "order", true);
+    assert.equal((await poll(id)).diagram.preview.items.length, 3);
+    assert.equal((await apply(id, true)).scene.items.length, 3);
+    assert.equal((await apply(id, true)).kind, "stopped");
+    assert.equal((await call("undo", { zoom: 1 })).items.length, 0);
+    await call("redo", { zoom: 1 });
+    const late = await start("agent", "slow");
+    const next = await call("doc_new", {});
+    await poll(late);
+    assert.equal((await apply(late)).reason, "conflict");
+    const canceled = await start("diagram", "slow");
+    await ai({ kind: "stop", id: canceled });
+    await delay(450);
+    assert.equal((await poll(canceled)).kind, "stopped");
+    const bad = await start("diagram", "invalid");
+    assert.equal((await poll(bad)).diagram.preview, null);
+    assert.equal((await apply(bad)).kind, "stopped");
+    assert.equal((await call("scene_get", { zoom: 1 })).items.length, 0);
+    const text = await call("clipboard_import", { text: "原文", zoom: 1 });
+    assert(text.selection);
+    const write = await start("rewrite");
+    assert.equal((await poll(write)).original, "原文");
+    assert.equal((await apply(write)).scene.doc.id, next.doc.id);
+    assert(JSON.stringify(await call("undo", { zoom: 1 })).includes("原文"));
+    for (const task of ["generate", "cutout", "erase", "enhance", "ocr", "help", "analyze"]) {
+      const job = await start(task);
+      const answer = await poll(job);
+      assert.equal(answer.kind, "ready", task + JSON.stringify(answer).slice(0, 130));
+      if (!["help", "analyze"].includes(task)) assert.equal((await apply(job)).kind, "applied");
+    }
+    if (process.env.EM_AI_UI !== "0") {
+      const { exercise } = await import("./ai-ui.mjs");
+      await exercise(origin, url, call);
+    }
+  });
+  assert(
+    !execFileSync("sqlite3", [db, ".dump"], { encoding: "utf8" }).includes("temporary-test-token"),
+  );
+  await withBridge(db, async (call) => {
+    const cfg = await call("local_ai", { kind: "preferences" });
+    assert.equal(cfg.has_key, false);
+    assert.equal(cfg.config.model, "local-test");
+    assert((await call("local_ai", { kind: "history" })).entries.length > 0);
+    assert.equal((await call("local_ai", { kind: "clear" })).entries.length, 0);
+  });
+  console.log("本机模型、取消、跨文档冲突、非法结果、十种模型任务、撤销、重启和凭据隔离通过");
+} finally {
+  server.closeAllConnections();
+  server.close();
+  rmSync(dir, { recursive: true, force: true });
+}

@@ -1,3 +1,4 @@
+import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
 import type { Alignment } from "@/lib/types/bindings/Alignment";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
@@ -27,6 +28,7 @@ import { type Modifier, shortcutLabel } from "./shortcuts";
 export type Translate = TFunction;
 /** 菜单动作的最小集合：建模型时只管「点了做什么」，不碰编辑器。 */
 export interface ElementMenuActions {
+  openAi?: (task:Exclude<AiTask,"probe">)=>void;
   clipboard: (action: ClipboardAction) => void;
   /** 「粘贴到此处」：把剪贴板内容的包围盒中心放到这个点。 */
   pasteAt: (at: Point) => void;
@@ -296,6 +298,15 @@ export function buildElementMenu({
       icon: "hyperlink",
       disabled: false,
       onPick: actions.openLinkDialog,
+    },
+    actions.openAi && {
+      kind:"submenu",id:"local-ai",label:t("tabs.ai"),
+      items: (["agent","diagram","analyze","rewrite","cutout","erase","enhance","ocr"] as const).map(task=>({
+        kind:"item" as const,id:"ai-"+task,label:t(`ai.task.${task}`),
+        disabled:task==="rewrite"?locked||!only?.raw_text||only.protection?.text:
+          ["cutout","erase","enhance","ocr"].includes(task)&&(locked||only?.kind!=="image"),
+        onPick:()=>actions.openAi?.(task)
+      })),
     },
     actions.openNoteDialog && {
       kind: "item",

@@ -148,7 +148,7 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
 }
 
 /** 预览：把引擎给的渲染项画到一张纸上（按比例缩进面板）。 */
-function MermaidPreview({ preview, label }: { preview: PagePreview; label: string }) {
+export function MermaidPreview({ preview, label }: { preview: PagePreview; label: string }) {
   return (
     <svg
       role="img"

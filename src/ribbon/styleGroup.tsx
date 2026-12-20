@@ -171,7 +171,7 @@ function QuickStyleGallery({
     const observer = new ResizeObserver(measure);
     observer.observe(track);
     return () => observer.disconnect();
-  }, [measure, presets]);
+  }, [measure]);
 
   const step = (direction: number) => {
     const track = trackRef.current;

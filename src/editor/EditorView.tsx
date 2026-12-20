@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AiContext,AiWorkspace } from "@/components/LocalAi";
+import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDialog";
@@ -347,6 +348,7 @@ export function EditorView({
   onViewChange,
 }: EditorViewProps) {
   const { t } = useTranslation();
+  const ai=useContext(AiContext);
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [railActive, setRailActive] = useState<RailItemId>("symbols");
@@ -1441,7 +1443,7 @@ export function EditorView({
               <LibraryPane onOpenDialog={() => setLibraryOpen(true)} />
             ))}
           {stage}
-          <RightRail active={panel} resume={lastPanel} onSelect={changePanel} />{" "}
+          {ai.task?<AiWorkspace key={ai.task} zoom={zoom}/>:<RightRail active={panel} resume={lastPanel} onSelect={changePanel} />}
           {layersOpen && (
             // 零宽的定位锚点：图层浮窗贴着画布右上角（让开标尺与滚动条）、压在画布内容之上；
             // 非模态，画布照常可以点。`data-layers-dialog` 让编辑器的按键处理认得出「这一下
@@ -1450,7 +1452,7 @@ export function EditorView({
               <LayersDialog className="right-6 top-8 w-72" onClose={closeLayers} />
             </div>
           )}
-          {panel && (
+          {!ai.task && panel && (
             <aside className="flex w-right-panel shrink-0 flex-col border-l border-border bg-background">
               {panel === "guide" ? (
                 <GuidePanel />

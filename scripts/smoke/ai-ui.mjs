@@ -1,0 +1,62 @@
+import { chromium } from "playwright-core";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+export async function exercise(origin, url, call) {
+  const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+  const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  p.setDefaultTimeout(5000);
+  const b = (name) => p.getByRole("button", { name, exact: true }).first();
+  const ai = p.locator("[data-local-ai]");
+  const snap = async (name) => {
+    if (process.env.EM_SHOTS)
+      await p.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
+  };
+  try {
+    await p.goto(origin);
+    await p.getByRole("tab", { name: "首页", exact: true }).click();
+    await b("图示 Agent").click();
+    await ai.locator("textarea").fill("order review");
+    await b("local-test").click();
+    const dialog = p.getByRole("dialog");
+    assert.equal(await dialog.getByLabel("文字服务地址").inputValue(), url);
+    await b("保存并测试连接").click();
+    await p.getByText("已连接，可在模型栏选择").waitFor();
+    await snap("ai-config");
+    await dialog.getByRole("button", { name: "关闭" }).click();
+    await snap("ai-home");
+    assert.equal(await ai.locator("textarea").inputValue(), "order review");
+    await ai.getByRole("button", { name: "发送", exact: true }).click();
+    await b("新建文档并插入").click();
+    await p.locator("[data-canvas=page] g[data-element-id]").nth(2).waitFor();
+    await p.getByRole("tab", { name: "AI", exact: true }).click();
+    await b("图示制作").click();
+    assert.equal((await ai.boundingBox()).width, 399);
+    await ai.locator("textarea").fill("slow");
+    await ai.getByRole("button", { name: "发送", exact: true }).click();
+    await b("停止生成").click();
+    await ai.locator("textarea").fill("order review");
+    await ai.getByRole("button", { name: "发送", exact: true }).click();
+    await b("应用到当前页").waitFor();
+    await snap("ai-editor");
+    await b("应用到当前页").click();
+    await p.locator("[data-canvas=page] g[data-element-id]").nth(5).waitFor();
+    await b("撤销").click();
+    await p.locator("[data-canvas=page] g[data-element-id]").nth(5).waitFor({ state: "detached" });
+    assert.equal((await call("scene_get", { zoom: 1 })).items.length, 3);
+    assert.deepEqual(errors, []);
+  } catch (e) {
+    await snap("ai-failure");
+    console.log(
+      errors,
+      await p
+        .locator("body")
+        .innerText()
+        .then((s) => s.slice(-340)),
+    );
+    throw e;
+  } finally {
+    await browser.close();
+  }
+}

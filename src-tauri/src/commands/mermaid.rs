@@ -142,10 +142,18 @@ pub fn handle_mermaid_insert(
         .unwrap_or_else(|| Point::new(page.size.width / 2.0, page.size.height / 2.0));
     let center = elements_center(&diagram.elements)
         .ok_or_else(|| AppError::InvalidInput("Mermaid 代码里没有可绘制的内容".to_string()))?;
+    if !crate::engine::layers::is_usable(&page, page.active_layer.as_deref()) {
+        return Err(AppError::InvalidInput("当前图层不可编辑".into()));
+    }
     let elements: Vec<Element> = diagram
         .elements
         .iter()
-        .map(|element| ops::translate_element(element, target.x - center.x, target.y - center.y))
+        .map(|element| {
+            let mut moved =
+                ops::translate_element(element, target.x - center.x, target.y - center.y);
+            crate::engine::layers::assign_target(&page, &mut moved);
+            moved
+        })
         .collect();
     let ids: Vec<String> = elements
         .iter()

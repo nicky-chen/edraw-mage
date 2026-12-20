@@ -321,6 +321,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             commands::element_meta::handle_link_open(req)?;
             serde_json::to_value(()).map_err(AppError::from)
         }),
+        ("local_ai", |state, body| {
+            bridge(state, body, "req", commands::ai::handle_local_ai)
+        }),
         ("mermaid_parse", |state, body| {
             // 只读命令：处理函数拿不可变引用，这里把锁里的可变引用重借给它
             bridge(state, body, "req", |state, req| {

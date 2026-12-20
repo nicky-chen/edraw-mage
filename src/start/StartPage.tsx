@@ -1,4 +1,7 @@
+import {AiContext,AiWorkspace} from "@/components/LocalAi";
+import {Sparkles,Ellipsis} from "lucide-react";
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -282,6 +285,7 @@ export function StartPage({
   onOpen,
 }: StartPageProps) {
   const { t } = useTranslation();
+  const ai=useContext(AiContext);
   const { catalog, failed, retry } = useTemplateCatalog();
   const [category, setCategory] = useState(DEFAULT_CATEGORY);
   /** 选中的子分类；null 表示这一类的默认项（有「全部」选「全部」，否则第一项）。 */
@@ -416,6 +420,7 @@ export function StartPage({
     }
   };
   const resetView = () => {
+    ai.open(null);
     setCategory(DEFAULT_CATEGORY);
     setSub(null);
     setPersonal(false);
@@ -498,11 +503,13 @@ export function StartPage({
 
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-background">
         <div className="mr-start-inset flex h-start-gap shrink-0 items-center justify-end gap-2">
+          <Button size="sm" variant="ghost" className="text-primary" onClick={()=>ai.open("agent")}><Sparkles size={16}/>{t("ai.task.agent")}</Button>
           <button type="button" aria-label={t("start.settingsShortcut")} title={t("start.settingsShortcut")} onClick={onOpenSettings}
             className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
             <Icon name="options" size={16} />
           </button>
         </div>
+        {ai.task&&<AiWorkspace home key={ai.task}/>}
         <section
           className="relative mr-start-inset h-hero shrink-0 rounded-t-lg bg-gradient-to-r from-hero-from via-hero-mid to-hero-to pt-8"
           aria-label={t("start.searchPlaceholder")}
@@ -530,7 +537,8 @@ export function StartPage({
             <Button type="submit">{t("start.search")}</Button>
           </form>
           <div className="flex items-start justify-center gap-4 px-3 pt-7 xl:gap-8">
-            {visibleCategories.map((id) => {
+            <button type="button" className="flex flex-col items-center gap-2 text-xs text-white" onClick={()=>ai.open("agent")}><span className="flex h-cat-icon w-cat-icon items-center justify-center rounded-full bg-background text-primary"><Sparkles size={25}/></span>{t("tabs.ai")}</button>
+            {visibleCategories.slice(0,8).map((id) => {
               const selected = id === activeCategory;
               const name = categoryName(t, id);
               return (
@@ -558,6 +566,10 @@ export function StartPage({
                 </button>
               );
             })}
+            <label className="relative flex flex-col items-center gap-2 text-xs text-white">
+              <span className="flex h-cat-icon w-cat-icon items-center justify-center rounded-full bg-background text-primary"><Ellipsis size={24}/></span>{t("ai.more")}
+              <select aria-label={t("ai.more")} value={activeCategory} className="absolute inset-0 cursor-pointer opacity-0" onChange={e=>pickCategory(e.target.value)}>{visibleCategories.map(id=><option key={id} value={id}>{categoryName(t,id)}</option>)}</select>
+            </label>
           </div>
         </section>
 

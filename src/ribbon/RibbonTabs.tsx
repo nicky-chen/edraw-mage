@@ -1,4 +1,6 @@
-import { useState, type ComponentType, type ReactNode } from "react";
+import {AiContext,AI_TASKS} from "@/components/LocalAi";
+import {Bot,Workflow,ImagePlus,ScanSearch,BookOpen,Scissors,Eraser,WandSparkles,TextCursor,ScanText} from "lucide-react";
+import { useContext,useState, type ComponentType, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -53,10 +55,10 @@ const FONT_STEP = 2;
 const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
 /** 字号上限（pt）。 */
 const MAX_FONT_SIZE = 400;
-/** 选项卡行上的一个：有内容的选项卡，或还没开放的 AI。 */
-export type RibbonTab = RibbonTabId | "ai";
+/** 功能区选项卡。 */
+export type RibbonTab = RibbonTabId;
 
-/** 选项卡行的顺序：开始 · 插入 · 设计 · 视图 · 符号 · 高级 · AI（带 HOT 角标，暂未开放）。 */
+/** 选项卡行的顺序：开始 · 插入 · 设计 · 视图 · 符号 · 高级 · AI（带 HOT 角标）。 */
 export const RIBBON_TAB_IDS: readonly RibbonTab[] = [
   "home",
   "insert",
@@ -68,7 +70,7 @@ export const RIBBON_TAB_IDS: readonly RibbonTab[] = [
 ];
 
 /** 还没开放的选项卡（禁用 + 统一提示）。 */
-export const DISABLED_TAB_IDS: readonly RibbonTab[] = ["ai"];
+export const DISABLED_TAB_IDS: readonly RibbonTab[] = [];
 
 /** 竖排的按钮行容器。 */
 function Stack({ children, className }: { children: ReactNode; className?: string }) {
@@ -881,6 +883,22 @@ function AdvancedTab() {
 }
 
 /** 有功能区内容的选项卡。 */
+const TASK_ICONS=[Bot,Workflow,ImagePlus,ScanSearch,BookOpen,Scissors,Eraser,WandSparkles,TextCursor,ScanText];
+function AiTab(){
+ const ai=useContext(AiContext);
+ const {t}=useTranslation();
+ const {scene}=useEditorActions();
+ const selected=scene?.selection?.ids;
+ const item=selected?.length===1?scene?.items.find(el=>el.id===selected[0]):undefined;
+ const buttons=AI_TASKS.map((task,index)=>{
+ const Glyph=TASK_ICONS[index];
+ const requiresImage=["ocr","erase","cutout","enhance"].includes(task);
+ const disabled=requiresImage?item?.kind!=="image"||item.locked:task==="rewrite"&&(!item?.raw_text||item.locked||item.protection?.text);
+ return <button key={task} type="button" disabled={disabled} title={t(disabled?"ai.error.selection":`ai.scope.${task}`)} className="flex h-16 min-w-16 flex-col items-center justify-center gap-2 rounded-md px-2 text-xs hover:bg-accent disabled:text-disabled" onClick={()=>ai.open(task)}>
+ <Glyph size={24} strokeWidth={1.6} className={disabled?"text-disabled":"text-primary"}/>{t(`ai.task.${task}`)}</button>;
+ });
+ return <><RibbonGroup label={t("ai.createGroup")}>{buttons.slice(0,5)}</RibbonGroup><RibbonGroup label={t("ai.tools")}>{buttons.slice(5)}</RibbonGroup></>;
+}
 export const RIBBON_TAB_CONTENT: Partial<Record<RibbonTabId, ComponentType>> = {
   home: HomeTab,
   insert: InsertTab,
@@ -888,4 +906,5 @@ export const RIBBON_TAB_CONTENT: Partial<Record<RibbonTabId, ComponentType>> = {
   view: ViewTab,
   symbols: SymbolsTab,
   advanced: AdvancedTab,
+  ai: AiTab,
 };

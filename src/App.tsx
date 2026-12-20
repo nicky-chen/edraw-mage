@@ -1,3 +1,6 @@
+import { AiContext } from "@/components/LocalAi";
+import type { AiTask } from "@/lib/types/bindings/AiTask";
+import { MermaidPreview } from "@/editor/MermaidDialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -28,6 +31,15 @@ export default function App() {
    */
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [view, setView] = useState<View>("start");
+  const [aiRequest, setAiRequest] = useState<{
+    owner: string;
+    task: Exclude<AiTask, "probe">;
+    initial?: string;
+  } | null>(null);
+  const owner = view === "start" ? "start" : (currentId ?? "");
+  const setAiTask = (task: Exclude<AiTask, "probe"> | null, initial?: string) =>
+    setAiRequest(task ? { task, owner, initial } : null);
+  const aiTask = aiRequest?.owner === owner ? aiRequest.task : null;
   const [settingsOpen, setSettingsOpen] = useState(false);
   /**
    * 编辑器的 key：文档之间切换时换成文档 id——整份重挂，界面状态与视口都从头来。
@@ -83,7 +95,9 @@ export default function App() {
     try {
       const raw = window.localStorage.getItem("editor.tabOrder");
       const parsed: unknown = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === "string")
+        : [];
     } catch {
       return [];
     }
@@ -205,8 +219,7 @@ export default function App() {
       const target = event.target;
       if (
         target instanceof HTMLElement &&
-        (target.isContentEditable ||
-          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+        (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
       ) {
         return;
       }
@@ -261,56 +274,83 @@ export default function App() {
     else newDoc();
     setPanelRequest((last) => ({ panel: "guide", nonce: (last?.nonce ?? 0) + 1 }));
   }, [scene, showDoc, newDoc]);
+  const previewAi = useCallback(
+    (page: import("@/lib/types/bindings/PagePreview").PagePreview) => (
+      <MermaidPreview preview={page} label={t("ai.preview")} />
+    ),
+    [t],
+  );
   const openOpenDialog = useCallback(() => setOpenDialogOpen(true), []);
   const closeOpenDialog = useCallback(() => setOpenDialogOpen(false), []);
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden bg-background">
-      <TitleBar
-        docs={orderedTabs}
-        currentId={currentId}
-        homeActive={view === "start"}
-        onShowHome={goHome}
-        onShowDoc={(id) => void showDoc(id)}
-        onCloseDoc={(id) => void closeTab(id)}
-        onNewDoc={newDoc}
-        onMoveDoc={moveTab}
-        versionTip={versionTip}
-      />
-      {view === "editor" ? (
-        <EditorView
-          key={editorKey}
-          session={session}
-          onBack={goHome}
-          onOpenSettings={openSettings}
-          showPanel={panelRequest}
+    <AiContext.Provider
+      value={{
+        task: aiTask,
+        open: setAiTask,
+        initial: aiRequest?.initial,
+        preview: previewAi,
+        onApply: (next, created) => {
+          session.adoptScene(next);
+          void session.refreshDocs();
+          if (created) {
+            navSeq.current++;
+            setCurrentId(next.doc.id);
+            setMountedView(undefined);
+            setEditorKey(next.doc.id);
+            setView("editor");
+            setAiTask(null);
+          }
+        },
+      }}
+    >
+      <div className="relative flex h-full flex-col overflow-hidden bg-background">
+        <TitleBar
+          docs={orderedTabs}
+          currentId={currentId}
+          homeActive={view === "start"}
+          onShowHome={goHome}
+          onShowDoc={(id) => void showDoc(id)}
+          onCloseDoc={(id) => void closeTab(id)}
           onNewDoc={newDoc}
-          onCloseDoc={() => {
-            if (currentId) void closeTab(currentId);
+          onMoveDoc={moveTab}
+          versionTip={versionTip}
+        />
+        {view === "editor" ? (
+          <EditorView
+            key={editorKey}
+            session={session}
+            onBack={goHome}
+            onOpenSettings={openSettings}
+            showPanel={panelRequest}
+            onNewDoc={newDoc}
+            onCloseDoc={() => {
+              if (currentId) void closeTab(currentId);
+            }}
+            onOpenDialog={openOpenDialog}
+            rememberedView={mountedView}
+            onViewChange={rememberView}
+          />
+        ) : (
+          <StartPage
+            onNew={newDoc}
+            onOpenSettings={openSettings}
+            onOpenTemplate={openFromTemplate}
+            onHelpCenter={openHelpCenter}
+            onOpen={openOpenDialog}
+          />
+        )}
+        <SettingsDialog open={settingsOpen} onClose={closeSettings} />
+        <OpenDialog
+          open={openDialogOpen}
+          onClose={closeOpenDialog}
+          onOpen={showDoc}
+          onNew={() => {
+            setOpenDialogOpen(false);
+            newDoc();
           }}
-          onOpenDialog={openOpenDialog}
-          rememberedView={mountedView}
-          onViewChange={rememberView}
         />
-      ) : (
-        <StartPage
-          onNew={newDoc}
-          onOpenSettings={openSettings}
-          onOpenTemplate={openFromTemplate}
-          onHelpCenter={openHelpCenter}
-          onOpen={openOpenDialog}
-        />
-      )}
-      <SettingsDialog open={settingsOpen} onClose={closeSettings} />
-      <OpenDialog
-        open={openDialogOpen}
-        onClose={closeOpenDialog}
-        onOpen={showDoc}
-        onNew={() => {
-          setOpenDialogOpen(false);
-          newDoc();
-        }}
-      />
-    </div>
+      </div>
+    </AiContext.Provider>
   );
 }
