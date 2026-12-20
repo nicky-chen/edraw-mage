@@ -32,8 +32,10 @@ export function RibbonBranch({
     const popup = ref.current;
     const anchor = popup?.parentElement;
     if (!visible || !popup || !anchor) return;
+    const menu = anchor.closest('[role="menu"]');
+    if (!menu) return;
     const position = () => {
-      const owner = anchor.closest('[role="menu"]')!.getBoundingClientRect();
+      const owner = menu.getBoundingClientRect();
       const bounds = anchor.getBoundingClientRect();
       const right = window.innerWidth - owner.right;
       const x =
@@ -45,9 +47,17 @@ export function RibbonBranch({
         Math.max(8, Math.min(bounds.top - 4, window.innerHeight - popup.offsetHeight - 8)) + "px";
     };
     position();
+    // 父层的固定、拖动和贴边直接改行内样式，未必会触发窗口滚动或缩放。
+    const movement = new MutationObserver(position);
+    movement.observe(menu, { attributes: true, attributeFilter: ["style"] });
+    const resize = new ResizeObserver(position);
+    resize.observe(menu);
+    resize.observe(popup);
     window.addEventListener("resize", position);
     window.addEventListener("scroll", position, true);
     return () => {
+      movement.disconnect();
+      resize.disconnect();
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", position, true);
     };
@@ -68,8 +78,18 @@ export function RibbonBranch({
   return (
     <div
       data-branch=""
-      onMouseEnter={() => {
+      onMouseEnter={(event) => {
         cancelLeave?.();
+        const anchor = event.currentTarget;
+        const menu = anchor.closest('[role="menu"]');
+        const focused = document.activeElement;
+        // 混用键盘和鼠标时，先把焦点移出将被移除的子层，避免落到画布。
+        if (focused && menu?.contains(focused) && !anchor.contains(focused)) {
+          const target = disabled
+            ? focused.closest("[data-branch]")?.querySelector<HTMLButtonElement>(":scope > button")
+            : trigger.current;
+          target?.focus({ preventScroll: true });
+        }
         if (disabled) dismiss();
         else show();
       }}
@@ -105,7 +125,7 @@ export function RibbonBranch({
         type="button"
         role="menuitem"
         disabled={disabled}
-        className={cn(rowClass, visible && "bg-menu-hover")}
+        className={cn(rowClass, visible && "bg-menu-hover", disabled && "pointer-events-none")}
         aria-haspopup="menu"
         aria-expanded={visible}
         onClick={enter}

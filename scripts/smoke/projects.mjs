@@ -39,6 +39,11 @@ try {
       if (process.env.EM_SHOTS) await p.screenshot({ path: join(process.env.EM_SHOTS, "file-menu.png") });
       await row("新建").click();
       await p.waitForFunction(() => !!document.activeElement.closest("[data-cascade]"));
+      await row("打开").hover();
+      await branch.waitFor({state:"detached"});
+      assert(await row("打开").evaluate(el=>el===document.activeElement));
+      await row("新建").click();
+      await p.waitForFunction(() => !!document.activeElement.closest("[data-cascade]"));
       await p.keyboard.press("Escape");
       assert(await row("新建").evaluate(el=>el===document.activeElement));
       await row("导出为更多格式").press("ArrowRight");

@@ -159,9 +159,12 @@ function LineBranches({ selection }: { selection: StyleSelection }) {
     <div
       className="mb-0.5 mt-1 border-t border-border pt-1"
       onMouseEnter={cancelLeave}
-      onMouseLeave={() => {
+      onMouseLeave={(event) => {
         cancelLeave();
-        leave.current = window.setTimeout(() => setCurrent(null), 180);
+        const group = event.currentTarget;
+        leave.current = window.setTimeout(() => {
+          if (!group.querySelector("[data-cascade]:focus-within")) setCurrent(null);
+        }, 180);
       }}
     >
       {groups.map(([family, label]) => {
@@ -173,7 +176,7 @@ function LineBranches({ selection }: { selection: StyleSelection }) {
             disabled={off}
             opened={current === family}
             show={() => setCurrent(family)}
-            dismiss={() => setCurrent((open) => (open === family ? null : open))}
+            dismiss={() => setCurrent((open) => (off || open === family ? null : open))}
             cancelLeave={cancelLeave}
             icon={<LineSample family={family} />}
             rowClass={cn(row, "px-3.5")}

@@ -52,7 +52,16 @@ export function FileMenu({
       className="min-w-file-popup px-2 py-1.5"
       onMouseOver={(event) => {
         const target = event.target as HTMLElement;
-        if (!target.closest("[data-branch]") && target.closest("button")) setCurrent(null);
+        const row = target.closest("button");
+        if (!row || target.closest("[data-branch]")) return;
+        const focused = document.activeElement;
+        if (focused?.closest("[data-cascade]") && event.currentTarget.contains(focused)) {
+          const next = row.disabled
+            ? focused.closest("[data-branch]")?.querySelector("button")
+            : row;
+          next?.focus({ preventScroll: true });
+        }
+        setCurrent(null);
       }}
     >
       <RibbonBranch {...branch("new")} icon={<SquarePlus size={16} />}>
