@@ -182,7 +182,11 @@ export interface EditorActions {
   insertText: () => void;
   /** 插入一个带预置文字样式的文本框（左栏「文字」面板）：按 `size` 放到可视区正中并直接进入编辑，
    *  样式与插入是同一步撤销。 */
-  insertStyledText: (style: TextStylePatch, size: { width: number; height: number }, at?: Point) => void;
+  insertStyledText: (
+    style: TextStylePatch,
+    size: { width: number; height: number },
+    at?: Point,
+  ) => void;
   /** 插入空白页（插到当前页之后并切过去）。 */
   addPage: () => void;
   /** 对当前页做页面设置（尺寸 / 背景色 / 复制 / 移动…）。 */
@@ -370,7 +374,7 @@ export interface EditorActions {
    * 插入表格：`rows × cols` 个矩形单元格（同一组），放到可视区正中，默认每列 90pt、每行 36pt。
    * 插入后整组选中，整张表是一步撤销；`header` 为真时第 0 行加粗、填主题浅底。
    */
-  insertTable: (rows: number, cols: number, header: boolean, at?:Point) => void;
+  insertTable: (rows: number, cols: number, header: boolean, at?: Point) => void;
   /** 打开「插入二维码」对话框（插入 → 插图 → 二维码）。 */
   openQrCode: () => void;
   /** 打开一个链接（交给系统的默认浏览器）；失败时走编辑器的错误横幅。 */
@@ -382,11 +386,11 @@ export interface EditorActions {
   /** 标尺单位（看图的习惯，记在本地）：设计 → 页面设置的「单位」与标尺左上角共用。 */
   rulerUnit: RulerUnit;
   setRulerUnit: (unit: RulerUnit) => void;
-  openLayout:()=>void;
-  openMaterials:(pane:"template"|"chart")=>void;
-  insertTemplate:(id:string,at?:Point,values?:TemplateInsertRequest["values"])=>void;
-  textDefaults?: Pick<TextInsertRequest,"wrap"|"auto_fit">;
-  setTextDefaults?: (next: Pick<TextInsertRequest,"wrap"|"auto_fit">) => void;
+  openLayout: () => void;
+  openMaterials: (pane: "template" | "chart") => void;
+  insertTemplate: (id: string, at?: Point, values?: TemplateInsertRequest["values"]) => void;
+  textDefaults?: Pick<TextInsertRequest, "wrap" | "auto_fit">;
+  setTextDefaults?: (next: Pick<TextInsertRequest, "wrap" | "auto_fit">) => void;
 }
 
 const noop = () => undefined;
@@ -505,11 +509,11 @@ const EMPTY_ACTIONS: EditorActions = {
   openNoteDialog: noop,
   rulerUnit: readRulerUnit(),
   setRulerUnit: writeRulerUnit,
-  openLayout:noop,
-  openMaterials:noop,
-  insertTemplate:noop,
-  textDefaults:{},
-  setTextDefaults:noop,
+  openLayout: noop,
+  openMaterials: noop,
+  insertTemplate: noop,
+  textDefaults: {},
+  setTextDefaults: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);
@@ -540,6 +544,8 @@ export function strokePatch(patch: Partial<StrokePatch>): StrokePatch {
     color: patch.color ?? null,
     width: patch.width ?? null,
     dash: patch.dash ?? null,
+    ...(patch.line_cap !== undefined ? { line_cap: patch.line_cap } : {}),
+    ...(patch.arrow_scale !== undefined ? { arrow_scale: patch.arrow_scale } : {}),
     ...(patch.opacity !== undefined ? { opacity: patch.opacity } : {}),
   };
 }

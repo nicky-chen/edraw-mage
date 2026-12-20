@@ -501,7 +501,8 @@
       "curved": "曲线",
       "straight": "直线",
       "orthogonal": "直角连接线",
-      "freehand": "自由曲线"
+      "freehand": "自由曲线",
+      "bezier": "贝塞尔曲线"
     },
     "stylesMore": "更多快速样式",
     "stylesRecommended": "推荐样式",
@@ -673,6 +674,11 @@
         "curved": "曲线",
         "orthogonal": "直角",
         "freehand": "自由曲线"
+      },
+      "cap": {
+        "butt": "平头",
+        "round": "圆头",
+        "square": "方头"
       }
     },
     "guideSteps": {

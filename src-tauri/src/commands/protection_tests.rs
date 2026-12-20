@@ -296,6 +296,8 @@ fn style(fill: Option<&str>, stroke: Option<&str>, text_color: Option<&str>) -> 
     StyleRequest {
         fill: fill.map(Fill::solid),
         stroke: stroke.map(|color| StrokePatch {
+            line_cap: None,
+            arrow_scale: None,
             color: Some(color.to_string()),
             width: None,
             dash: None,

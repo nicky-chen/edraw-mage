@@ -470,6 +470,8 @@ impl Default for TextBoxStyle {
         Self {
             fill: Fill::none(),
             stroke: Stroke {
+                line_cap: None,
+                arrow_scale: None,
                 color: "#191919".to_string(),
                 width: 0.0,
                 dash: DashStyle::Solid,
@@ -656,6 +658,8 @@ impl Default for ShapeStyle {
         Self {
             fill: Fill::solid("#ffffff"),
             stroke: Stroke {
+                line_cap: None,
+                arrow_scale: None,
                 color: "#191919".to_string(),
                 width: 1.0,
                 dash: DashStyle::Solid,
@@ -1182,6 +1186,24 @@ pub struct Stroke {
     /// 不透明度（0–1，1 = 不透明）。旧文档没有这个字段时按不透明。
     #[serde(default = "default_opacity")]
     pub opacity: f64,
+    /// 线帽，缺省为圆头。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line_cap: Option<LineCap>,
+    /// 连接线两端箭头的倍率，默认 1。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub arrow_scale: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/LineCap.ts")]
+pub enum LineCap {
+    Butt,
+    #[default]
+    Round,
+    Square,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1209,11 +1231,21 @@ pub struct LineStyle {
     /// 不透明度（0–1，1 = 不透明）。旧文档没有这个字段时按不透明。
     #[serde(default = "default_opacity")]
     pub opacity: f64,
+    /// 线帽，缺省为圆头。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line_cap: Option<LineCap>,
+    /// 连接线两端箭头的倍率，默认 1。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub arrow_scale: Option<f64>,
 }
 
 impl Default for LineStyle {
     fn default() -> Self {
         Self {
+            line_cap: None,
+            arrow_scale: None,
             color: "#191919".to_string(),
             width: 1.0,
             dash: DashStyle::Solid,
@@ -1318,6 +1350,8 @@ impl Default for ImageStyle {
     fn default() -> Self {
         Self {
             stroke: Stroke {
+                line_cap: None,
+                arrow_scale: None,
                 color: "#191919".to_string(),
                 width: 0.0,
                 dash: DashStyle::Solid,
@@ -1415,6 +1449,8 @@ mod tests {
             style: TextBoxStyle {
                 fill: Fill::solid("#ff0000"),
                 stroke: Stroke {
+                    line_cap: None,
+                    arrow_scale: None,
                     color: "#00ff00".to_string(),
                     width: 2.0,
                     dash: DashStyle::Dash,

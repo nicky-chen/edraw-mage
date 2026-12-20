@@ -388,7 +388,7 @@ function LineTab() {
     focus?.kind === "connector" ? (
       <Section title={t("panel.lineKind")}>
         <div role="radiogroup" aria-label={t("panel.lineKind")} className="flex flex-col items-start gap-0.5">
-          {(["straight", "curved", "orthogonal", "freehand"] as const).map((kind) => (
+          {(["straight", "curved", "orthogonal", "freehand", "bezier"] as const).map((kind) => (
             <button
               key={kind}
               type="button"
@@ -416,6 +416,7 @@ function LineTab() {
   return (
     <>
       <LineEditor
+        panel key={focus?.id}
         value={caps.line ? strokeOf(focus) : null}
       fallbackColor={fallbackLineColor}
       fallbackWidth={fallbackWidth}

@@ -684,7 +684,7 @@ export function ItemNode({
     strokeWidth: item.stroke_width,
     strokeDasharray: item.stroke_dasharray ?? undefined,
     strokeLinejoin: "round" as const,
-    strokeLinecap: "round" as const,
+    strokeLinecap: item.line_cap ?? ("round" as const),
   };
   if (item.kind === "image") {
     // 图片：位图 + 边框（没有填充、没有文字），见 ImageNode
@@ -713,6 +713,7 @@ export function ItemNode({
     stroke: boxStroke ? item.stroke : "none",
     strokeOpacity,
     strokeWidth: boxStroke ? item.stroke_width : undefined,
+    strokeLinecap: item.line_cap,
     strokeDasharray: boxStroke ? (item.stroke_dasharray ?? undefined) : undefined,
   };
   return (
@@ -778,7 +779,7 @@ export function ItemNode({
           strokeWidth={item.stroke_width}
           strokeDasharray={item.stroke_dasharray ?? undefined}
           strokeLinejoin="round"
-          strokeLinecap="round"
+          strokeLinecap={item.line_cap ?? "round"}
         />
       )}
       {item.marker_path && (

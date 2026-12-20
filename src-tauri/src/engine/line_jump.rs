@@ -405,7 +405,7 @@ impl JumpedLine {
             &mut marker,
             (style.begin_arrow, self.begin.0.sub(origin), self.begin.1),
             (style.end_arrow, self.end.0.sub(origin), self.end.1),
-            render::arrow_size(style.width),
+            render::arrow_size(style),
         );
         let marker = (!marker.is_empty()).then_some(marker);
         (line, marker)

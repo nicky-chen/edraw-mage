@@ -549,9 +549,18 @@ describe("LineEditor", () => {
     ).toHaveLength(0);
   });
 
-  it("线头样式 / 复合样式 / 渐变线 / 箭头大小：摆出来置灰", () => {
-    setup(STROKE);
-    for (const label of ["线头样式", "复合样式", "渐变线", "箭头大小"]) {
+  it("线帽与箭头倍率单独下发，透明线可以恢复", () => {
+    const { onChange } = setup(
+      { ...STROKE, opacity: 0 },
+      { arrows: { begin: "none", end: "triangle" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "方头" }));
+    expect(onChange).toHaveBeenLastCalledWith({ line_cap: "square" });
+    fireEvent.click(screen.getByRole("button", { name: "150%" }));
+    expect(onChange).toHaveBeenLastCalledWith({ arrow_scale: 1.5 });
+    fireEvent.click(screen.getByRole("button", { name: "#c0392b" }));
+    expect(onChange).toHaveBeenLastCalledWith({ color: "#c0392b", opacity: 1 });
+    for (const label of ["复合样式", "渐变线"]) {
       expect(screen.getByText(label)).toHaveAttribute("aria-disabled", "true");
     }
   });

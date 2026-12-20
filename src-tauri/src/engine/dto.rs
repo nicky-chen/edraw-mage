@@ -553,6 +553,14 @@ pub struct StrokePatch {
     #[serde(default)]
     #[ts(optional)]
     pub opacity: Option<f64>,
+    /// 线帽，缺省为圆头。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line_cap: Option<super::model::LineCap>,
+    /// 连接线两端箭头的倍率，默认 1。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub arrow_scale: Option<f64>,
 }
 
 /// `element_style_set` 入参：对当前选择集改样式；为 `None` 的项不改。

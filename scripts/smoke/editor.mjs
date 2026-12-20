@@ -205,7 +205,31 @@ try {
         await button("撤销").click();
         await paper.locator("g[data-element-id]").first().waitFor({ state: "detached" });
       };
-      assert.equal((await draw(540, 360, 175, 60)).items[0].connector_kind, "freehand");
+      const revertStyle = () => editStyle(button("撤销"), "undo");
+      const paletteMenu = async (name) => {
+        await button(name + "：更多选项").click();
+        const menu = p.getByRole("menu", { name, exact: true });
+        await menu.waitFor();
+        const box = await menu.boundingBox();
+        console.log(name, box);
+        assert.equal(box.width, 248);
+        for (const name of ["最近使用颜色", "标准颜色"])
+          assert.equal(await menu.getByRole("group", { name }).getByRole("button").count(), 10);
+        assert.equal(await menu.locator("fieldset button[title^='#']").count(), 90);
+        return menu;
+      };
+      const curve=(await draw(540, 360, 175, 60)).items[0];
+      assert.equal(curve.connector_kind, "freehand");
+      const endsMenu = await paletteMenu("线条");
+      await endsMenu.getByRole("menuitem",{name:"箭头",exact:true}).hover();
+      const sizeGroup=endsMenu.getByRole("group",{name:"箭头大小"});
+      const twice = sizeGroup.getByRole("button",{name:"200%"});
+      await twice.scrollIntoViewIfNeeded();
+      await snap("line-arrows");
+      const enlarged=await editStyle(twice);
+      assert.equal(enlarged.arrow_scale,2);
+      assert.notEqual(enlarged.marker_path,curve.marker_path);
+      assert.equal((await revertStyle()).marker_path,curve.marker_path);
       await clearDrawing();
       const shapes = await open("形状");
       await shapes.getByText("贝塞尔曲线工具").click();
@@ -317,7 +341,6 @@ try {
         assert.equal((await reply).status(), 200);
         return (await call("scene_get", { zoom: 1 })).items[0];
       }
-      const revertStyle = () => editStyle(button("撤销"), "undo");
       for (const [label,group,color,key] of [
         ["字体颜色","标准颜色","#0070c0","color"],
         ["文本高光颜色","标准颜色","#ffff00","highlight"]
@@ -436,18 +459,6 @@ try {
       await button("矩形").click();
       const item = paper.locator("g[data-element-id]").first();
       await item.waitFor();
-      const paletteMenu = async (name) => {
-        await button(name + "：更多选项").click();
-        const menu = p.getByRole("menu", { name, exact: true });
-        await menu.waitFor();
-        const box = await menu.boundingBox();
-        console.log(name, box);
-        assert.equal(box.width, 248);
-        for (const name of ["最近使用颜色", "标准颜色"])
-          assert.equal(await menu.getByRole("group", { name }).getByRole("button").count(), 10);
-        assert.equal(await menu.locator("fieldset button[title^='#']").count(), 90);
-        return menu;
-      };
       const orig = (await call("scene_get", { zoom: 1 })).items[0];
       const expandStyles = button("更多快速样式");
       const libraryMenu = p.getByRole("menu",{ name:"更多快速样式" });
@@ -614,6 +625,22 @@ try {
         [],
       );
       assert.equal((await revertStyle()).gradient, null);
+      await stylePanel.getByRole("tab",{name:"线条",exact:true}).click();
+      const linePanel=p.locator("aside").filter({has:p.getByRole("group",{name:"线头样式"})});
+      assert.equal((await editStyle(linePanel.getByRole("button",{name:"方头"}))).line_cap,"square");
+      await item.locator('path[stroke-linecap="square"]').first().waitFor();
+      await snap("panel-line");
+      assert.equal((await revertStyle()).line_cap,undefined);
+      const transparency=linePanel.getByRole("slider",{name:"透明度"});
+      for (const [key,opacity] of [["End",0],["Home",1]]) {
+        const reply=p.waitForResponse(r=>r.url().endsWith("/element_style_set"));
+        await transparency.press(key);
+        await reply;
+        assert.equal((await call("scene_get",{zoom:1})).items[0].stroke_opacity,opacity);
+      }
+      await revertStyle();
+      await revertStyle();
+      await linePanel.getByRole("tab",{name:"填充",exact:true}).click();
       console.log("色板、图钉、线条二级菜单、面板与撤销通过");
 
       for (const [width, height] of [

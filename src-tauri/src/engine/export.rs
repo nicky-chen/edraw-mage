@@ -24,7 +24,7 @@ use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, TextSt
 
 use super::decoration::{self, Decoration};
 use super::geom::{Bounds, Point};
-use super::model::{Document, Page, Shadow};
+use super::model::{Document, LineCap, Page, Shadow};
 use super::render::{page_to_svg, render_page, RenderItem, TextLine};
 use super::shapes::path::{self, PathCmd};
 use super::text::{FontMetrics, GlyphOutline, OutlineCmd, TextMeasurer};
@@ -831,6 +831,7 @@ impl<'a> PagePainter<'a> {
                     color,
                     *stroke_width,
                     stroke_dasharray.as_deref(),
+                    LineCap::Round,
                 );
             }
             Decoration::Title { lines } => {
@@ -942,7 +943,7 @@ impl<'a> PagePainter<'a> {
             self.content.set_stroke_rgb(color.r, color.g, color.b);
             self.apply_alpha(opacity * SHADOW_SOFT_EDGE);
             self.content.set_line_width(coord(shadow.blur));
-            self.round_joins();
+            self.stroke_joins(LineCap::Round);
             self.content.transform(matrix.to_pdf());
             write_path(&mut self.content, path);
             self.content.stroke();
@@ -956,17 +957,17 @@ impl<'a> PagePainter<'a> {
         d: &str,
         matrix: Affine,
         fill: Option<Rgba>,
-        stroke: Option<(Rgba, f64, Option<&str>)>,
+        stroke: Option<(Rgba, f64, Option<&str>, LineCap)>,
     ) {
-        let stroke = stroke.filter(|(_, width, _)| *width > 0.0);
+        let stroke = stroke.filter(|(_, width, _, _)| *width > 0.0);
         match (fill, stroke) {
             // 不透明度相同：路径写一遍，填充与描边一起落（`B`）
-            (Some(fill), Some((ink, width, dash))) if fill.a == ink.a => {
+            (Some(fill), Some((ink, width, dash, cap))) if fill.a == ink.a => {
                 self.content.save_state();
                 self.content.set_fill_rgb(fill.r, fill.g, fill.b);
                 self.content.set_stroke_rgb(ink.r, ink.g, ink.b);
                 self.apply_alpha(fill.a);
-                self.round_joins();
+                self.stroke_joins(cap);
                 self.set_dash(dash);
                 self.content.set_line_width(coord(width));
                 self.content.transform(matrix.to_pdf());
@@ -979,8 +980,8 @@ impl<'a> PagePainter<'a> {
                 if let Some(fill) = fill {
                     self.fill_path(d, matrix, fill);
                 }
-                if let Some((ink, width, dash)) = stroke {
-                    self.stroke_path(d, matrix, ink, width, dash);
+                if let Some((ink, width, dash, cap)) = stroke {
+                    self.stroke_path(d, matrix, ink, width, dash, cap);
                 }
             }
         }
@@ -997,7 +998,7 @@ impl<'a> PagePainter<'a> {
         self.content.restore_state();
     }
 
-    /// 只描边：线帽与转角是圆角（与画布一致），虚线照搬渲染项的 `stroke-dasharray`。
+    /// 只描边：线帽按元素设置，转角为圆角，虚线照搬渲染项的 `stroke-dasharray`。
     fn stroke_path(
         &mut self,
         d: &str,
@@ -1005,11 +1006,12 @@ impl<'a> PagePainter<'a> {
         color: Rgba,
         width: f64,
         dash: Option<&str>,
+        cap: LineCap,
     ) {
         self.content.save_state();
         self.content.set_stroke_rgb(color.r, color.g, color.b);
         self.apply_alpha(color.a);
-        self.round_joins();
+        self.stroke_joins(cap);
         self.set_dash(dash);
         self.content.set_line_width(coord(width));
         self.content.transform(matrix.to_pdf());
@@ -1033,8 +1035,12 @@ impl<'a> PagePainter<'a> {
         self.content.restore_state();
     }
 
-    fn round_joins(&mut self) {
-        self.content.set_line_cap(LineCapStyle::RoundCap);
+    fn stroke_joins(&mut self, cap: LineCap) {
+        self.content.set_line_cap(match cap {
+            LineCap::Round => LineCapStyle::RoundCap,
+            LineCap::Square => LineCapStyle::ProjectingSquareCap,
+            LineCap::Butt => LineCapStyle::ButtCap,
+        });
         self.content.set_line_join(LineJoinStyle::RoundJoin);
     }
 
@@ -1220,7 +1226,7 @@ fn paper_size(page: &Page) -> (f64, f64) {
 }
 
 /// 渲染项的描边：（颜色, 线宽, 虚线）。线宽为 0 或没有线条色（文本框）时为 `None`。
-fn stroke_style(item: &RenderItem) -> Option<(Rgba, f64, Option<&str>)> {
+fn stroke_style(item: &RenderItem) -> Option<(Rgba, f64, Option<&str>, LineCap)> {
     if item.stroke_width <= 0.0 {
         return None;
     }
@@ -1228,6 +1234,7 @@ fn stroke_style(item: &RenderItem) -> Option<(Rgba, f64, Option<&str>)> {
         color_of(Some(item.stroke.as_str()))?,
         item.stroke_width,
         item.stroke_dasharray.as_deref(),
+        item.line_cap.unwrap_or_default(),
     ))
 }
 
@@ -1985,6 +1992,25 @@ mod tests {
     }
 
     // ---- PDF 内容 ----
+
+    #[test]
+    fn line_caps_in_svg_and_pdf() {
+        use crate::engine::model::LineCap;
+        for (cap, svg_name, code) in [
+            (LineCap::Square, "square", "2 J 1 j"),
+            (LineCap::Butt, "butt", "0 J 1 j"),
+        ] {
+            let mut page = sample_page();
+            let Element::Connector(line) = &mut page.elements[2] else {
+                panic!()
+            };
+            line.style.line_cap = Some(cap);
+            let svg = crate::engine::render::page_to_svg(&page, &BoxMeasurer);
+            assert!(svg.contains(&format!("stroke-linecap=\"{svg_name}\"")));
+            let (tokens, _) = single_page(page);
+            assert_run(&tokens, &run(&[code]));
+        }
+    }
 
     #[test]
     fn pdf_draws_shapes_connectors_and_arrows_as_paths() {

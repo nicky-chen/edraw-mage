@@ -33,7 +33,7 @@ export function ImageNode({
       strokeWidth={item.stroke_width}
       strokeDasharray={item.stroke_dasharray ?? undefined}
       strokeLinejoin="round"
-      strokeLinecap="round"
+      strokeLinecap={item.line_cap ?? "round"}
     />
   );
   // 图片铺满元素框、不保持原始比例：框被拉成什么样，图片就是什么样

@@ -89,16 +89,17 @@ export function parseHexColor(color: string): [number, number, number, number] |
   if (!match) return null;
   const hex = match[1];
   const at = (index: number) => Number.parseInt(hex.slice(index, index + 2), 16);
-  return hex.length === 6
-    ? [at(0), at(2), at(4), 255]
-    : [at(2), at(4), at(6), at(0)];
+  return hex.length === 6 ? [at(0), at(2), at(4), 255] : [at(2), at(4), at(6), at(0)];
 }
 
 /** 把颜色写成小写的 `#rrggbb`（丢掉透明通道：透明度另有字段）。 */
 export function normalizeHexColor(color: string): string | null {
   const parsed = parseHexColor(color);
   return parsed
-    ? `#${parsed.slice(0, 3).map((channel) => channel.toString(16).padStart(2, "0")).join("")}`
+    ? `#${parsed
+        .slice(0, 3)
+        .map((channel) => channel.toString(16).padStart(2, "0"))
+        .join("")}`
     : null;
 }
 
@@ -111,9 +112,9 @@ export function shadeColor(color: string, percent: number): string {
   if (!parsed) return color;
   const amount = Math.min(Math.abs(percent), 100) / 100;
   const target = percent >= 0 ? 255 : 0;
-  const mixed = parsed.slice(0, 3).map((channel) =>
-    Math.round(channel + (target - channel) * amount),
-  );
+  const mixed = parsed
+    .slice(0, 3)
+    .map((channel) => Math.round(channel + (target - channel) * amount));
   return `#${mixed.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
@@ -176,7 +177,17 @@ export function fillOf(item: RenderItem | null): Fill | null {
   return { kind: "solid", color: item.fill, ...common, gradient: null };
 }
 
-/** 渲染项当前的线条（四个字段都给全：主区一键套用整套）。 */
+export const ARROW_SCALES = [0.5, 0.75, 1, 1.5, 2, 3] as const;
+export const LINE_CAPS = ["butt", "round", "square"] as const;
+
+function lineEnds({ line_cap, arrow_scale }: Pick<StrokePatch, "line_cap" | "arrow_scale">) {
+  return {
+    ...(line_cap !== undefined ? { line_cap } : {}),
+    ...(arrow_scale !== undefined ? { arrow_scale } : {}),
+  };
+}
+
+/** 渲染项当前的线条。 */
 export function strokeOf(item: RenderItem | null): StrokePatch {
   if (!item) return { color: null, width: null, dash: null };
   return {
@@ -184,6 +195,7 @@ export function strokeOf(item: RenderItem | null): StrokePatch {
     width: item.stroke_width,
     dash: item.dash,
     opacity: item.stroke_opacity,
+    ...lineEnds(item),
   };
 }
 
@@ -194,6 +206,7 @@ export function strokePatchOf(stroke: Stroke): StrokePatch {
     width: stroke.width,
     dash: stroke.dash,
     opacity: stroke.opacity,
+    ...lineEnds(stroke),
   };
 }
 
@@ -205,10 +218,7 @@ const sameColor = (a: string | null | undefined, b: string | null | undefined) =
 export function sameFill(a: Fill | null, b: Fill | null): boolean {
   if (!a || !b) return false;
   if (a.kind !== b.kind) return false;
-  if (
-    !sameColor(a.color, b.color) ||
-    toOpacityPercent(a.opacity) !== toOpacityPercent(b.opacity)
-  ) {
+  if (!sameColor(a.color, b.color) || toOpacityPercent(a.opacity) !== toOpacityPercent(b.opacity)) {
     return false;
   }
   if ((a.gradient === null) !== (b.gradient === null)) return false;
@@ -233,6 +243,8 @@ export function sameStroke(a: StrokePatch | null, b: StrokePatch | null): boolea
   return (
     sameColor(a.color, b.color) &&
     round2(a.width ?? 0) === round2(b.width ?? 0) &&
+    (a.line_cap ?? "round") === (b.line_cap ?? "round") &&
+    (a.arrow_scale ?? 1) === (b.arrow_scale ?? 1) &&
     (a.dash ?? "solid") === (b.dash ?? "solid") &&
     toOpacityPercent(a.opacity ?? 1) === toOpacityPercent(b.opacity ?? 1)
   );
@@ -258,8 +270,7 @@ export function matchQuickStyle(
           preset.end_arrow != null &&
           arrow(item.begin_arrow) === preset.begin_arrow &&
           arrow(item.end_arrow) === preset.end_arrow);
-      const textMatches =
-        !textColor || connector || sameColor(preset.text, textColor);
+      const textMatches = !textColor || connector || sameColor(preset.text, textColor);
       return (
         sameFill(preset.fill, fillOf(item)) &&
         sameStroke(strokePatchOf(preset.stroke), strokeOf(item)) &&
@@ -269,7 +280,6 @@ export function matchQuickStyle(
     }) ?? null
   );
 }
-
 
 /** 线型 → SVG `stroke-dasharray`（与引擎同一张表：段长与间隔都是线宽的倍数）；实线返回 null。 */
 export function dashArray(dash: DashStyle | null | undefined, width: number): string | null {
@@ -297,10 +307,7 @@ export function fillWithOpacity(fill: Fill, opacity: number): Fill {
  * 在现有线条上改几个字段，补成整套（四个字段都有值）：弹层里只改线型时，「上次使用的线条」
  * 记下的也是改完的整套，分离按钮的主体一键套用的就是它。
  */
-export function mergeStroke(
-  current: StrokePatch | null,
-  patch: Partial<StrokePatch>,
-): StrokePatch {
+export function mergeStroke(current: StrokePatch | null, patch: Partial<StrokePatch>): StrokePatch {
   const base: StrokePatch = {
     color: current?.color ?? null,
     width: current?.width ?? null,
@@ -315,6 +322,7 @@ export function mergeStroke(
     width: pick(patch.width, base.width),
     dash: pick(patch.dash, base.dash),
     opacity: patch.opacity ?? base.opacity ?? 1,
+    ...lineEnds({ ...current, ...patch }),
   };
 }
 
@@ -428,7 +436,8 @@ function readFill(value: unknown): Fill | null {
 function readStroke(value: unknown): StrokePatch | null {
   if (!isRecord(value) || typeof value.color !== "string") return null;
   if (typeof value.width !== "number" || !Number.isFinite(value.width)) return null;
-  const dash = typeof value.dash === "string" && DASH_STYLES.includes(value.dash) ? value.dash : "solid";
+  const dash =
+    typeof value.dash === "string" && DASH_STYLES.includes(value.dash) ? value.dash : "solid";
   return {
     color: value.color,
     width: value.width,
@@ -476,8 +485,12 @@ export function lastUsedOrTheme(
 ): AppliedStyle {
   return {
     fill: lastUsed.fill ?? solidFill(themeFills[0] ?? ""),
-    stroke:
-      lastUsed.stroke ?? { color: themeLine, width: LINE_WIDTHS[1], dash: "solid", opacity: 1 },
+    stroke: lastUsed.stroke ?? {
+      color: themeLine,
+      width: LINE_WIDTHS[1],
+      dash: "solid",
+      opacity: 1,
+    },
     shadow: lastUsed.shadow ?? shadowPresetPatch(SHADOW_PRESETS[0].id),
   };
 }

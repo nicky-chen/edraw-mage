@@ -567,6 +567,8 @@ impl Sketch {
             },
         };
         shape.style.stroke = Stroke {
+            line_cap: None,
+            arrow_scale: None,
             color: spec
                 .stroke
                 .map(|paint| self.color_of(paint))
@@ -705,6 +707,8 @@ impl Sketch {
             },
             waypoints: Vec::new(),
             style: LineStyle {
+                line_cap: None,
+                arrow_scale: None,
                 color: self.theme.default_scheme().connector.to_string(),
                 width: line.width,
                 dash: if line.dashed {

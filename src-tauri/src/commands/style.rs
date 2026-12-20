@@ -310,9 +310,11 @@ fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
     element
 }
 
-/// 连接线线型的字段级补丁：与描边共用颜色 / 粗细 / 虚线 / 不透明度四个字段。
+/// 连接线线型的字段级补丁：线帽与描边共用，箭头倍率只给连接线。
 fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
     let mut stroke = Stroke {
+        line_cap: line.line_cap,
+        arrow_scale: line.arrow_scale,
         color: line.color.clone(),
         width: line.width,
         dash: line.dash,
@@ -323,10 +325,17 @@ fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
     line.width = stroke.width;
     line.dash = stroke.dash;
     line.opacity = stroke.opacity;
+    line.line_cap = stroke.line_cap;
+    if let Some(scale) = patch.arrow_scale.filter(|s| s.is_finite()) {
+        line.arrow_scale = (scale != 1.0).then(|| scale.clamp(0.5, 3.0));
+    }
 }
 
 /// 形状描边（与文本框边框）的字段级补丁：颜色 / 粗细 / 虚线 / 不透明度。
 fn patch_stroke(stroke: &mut Stroke, patch: &crate::engine::dto::StrokePatch) {
+    if let Some(cap) = patch.line_cap {
+        stroke.line_cap = (cap != Default::default()).then_some(cap);
+    }
     if let Some(color) = &patch.color {
         stroke.color = color.clone();
     }
@@ -669,6 +678,7 @@ fn stroke_to_line(stroke: &Stroke) -> LineStyle {
         width: stroke.width,
         dash: stroke.dash,
         opacity: stroke.opacity,
+        line_cap: stroke.line_cap,
         ..LineStyle::default()
     }
 }
@@ -676,6 +686,8 @@ fn stroke_to_line(stroke: &Stroke) -> LineStyle {
 /// 连接线的线条 → 图形的描边。
 fn line_to_stroke(line: &LineStyle) -> Stroke {
     Stroke {
+        line_cap: line.line_cap,
+        arrow_scale: None,
         color: line.color.clone(),
         width: line.width,
         dash: line.dash,
@@ -960,6 +972,8 @@ mod tests {
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
+                    line_cap: None,
+                    arrow_scale: None,
                     color: Some("#ff0000".to_string()),
                     width: None,
                     dash: Some(DashStyle::Dash),
@@ -1063,6 +1077,8 @@ mod tests {
             StyleRequest {
                 fill: None,
                 stroke: Some(StrokePatch {
+                    line_cap: None,
+                    arrow_scale: None,
                     color: Some("#00ff00".to_string()),
                     width: Some(3.0),
                     dash: None,
@@ -1867,6 +1883,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn line_ends_follow_arrow_geometry_and_undo() {
+        use crate::engine::model::LineCap;
+        let (mut state, _) = state_with_connector();
+        let change = |cap, scale| {
+            let mut req = none_fill_request();
+            req.fill = None;
+            req.stroke = Some(StrokePatch {
+                color: None,
+                width: None,
+                dash: None,
+                opacity: None,
+                line_cap: Some(cap),
+                arrow_scale: Some(scale),
+            });
+            req
+        };
+        let original = style(&mut state, change(LineCap::Round, 1.0));
+        let scene = style(&mut state, change(LineCap::Square, 2.0));
+        assert_eq!(scene.items[2].line_cap, Some(LineCap::Square));
+        assert_eq!(scene.items[2].arrow_scale, Some(2.0));
+        assert!(scene.items[2].marker_path.is_some());
+        assert_ne!(scene.items[2].marker_path, original.items[2].marker_path);
+        assert_eq!(scene.items[2].path, original.items[2].path);
+        let undo =
+            crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+        assert_eq!(undo.items[2].line_cap, None);
+        assert_eq!(undo.items[2].marker_path, original.items[2].marker_path);
+        let redo =
+            crate::commands::edit::handle_redo(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+        assert_eq!(redo.items[2].marker_path, scene.items[2].marker_path);
+        assert_eq!(
+            style(&mut state, change(LineCap::Butt, 12.0)).items[2].arrow_scale,
+            Some(3.0)
+        );
+    }
+
     fn none_fill_request() -> StyleRequest {
         StyleRequest {
             fill: Some(Fill {
@@ -1956,6 +2009,8 @@ mod tests {
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
+                    line_cap: None,
+                    arrow_scale: None,
                     color: None,
                     width: None,
                     dash: None,
@@ -2080,6 +2135,8 @@ mod tests {
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
+                    line_cap: None,
+                    arrow_scale: None,
                     color: Some("#0b5ed7".to_string()),
                     width: Some(1.5),
                     dash: Some(DashStyle::Dash),
@@ -2198,6 +2255,8 @@ mod tests {
             "线条颜色",
             StyleRequest {
                 stroke: Some(StrokePatch {
+                    line_cap: None,
+                    arrow_scale: None,
                     color: Some("#12345".to_string()),
                     width: None,
                     dash: None,
@@ -2262,6 +2321,8 @@ mod tests {
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
+                    line_cap: None,
+                    arrow_scale: None,
                     color: Some("#80123456".to_string()),
                     width: None,
                     dash: None,
@@ -2370,6 +2431,8 @@ mod tests {
                 &mut state,
                 StyleRequest {
                     stroke: Some(StrokePatch {
+                        line_cap: None,
+                        arrow_scale: None,
                         color: None,
                         width: None,
                         dash: Some(dash),
@@ -2396,6 +2459,8 @@ mod tests {
             &mut state,
             StyleRequest {
                 stroke: Some(StrokePatch {
+                    line_cap: None,
+                    arrow_scale: None,
                     color: None,
                     width: Some(2.0),
                     dash: Some(DashStyle::DashDotDot),
@@ -2876,6 +2941,8 @@ mod tests {
             &mut state,
             StyleRequest {
                 stroke: Some(StrokePatch {
+                    line_cap: None,
+                    arrow_scale: None,
                     color: Some("#ff0000".to_string()),
                     width: Some(3.0),
                     dash: Some(DashStyle::Dash),

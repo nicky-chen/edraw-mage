@@ -241,6 +241,8 @@ mod tests {
 
     fn stroke(color: Option<&str>) -> StrokePatch {
         StrokePatch {
+            line_cap: None,
+            arrow_scale: None,
             color: color.map(str::to_string),
             width: None,
             dash: None,

@@ -41,14 +41,12 @@ const NO_SCROLL: ScrollState = { overflow: false, atStart: true, atEnd: false };
 const thumbStroke = (width: number) => Math.min(2.5, Math.max(0.6, width * 0.75));
 
 /** 箭头在缩略图里的小样（三角形）。 */
-function ThumbArrow({ x, forward }: { x: number; forward: boolean }) {
-  const tip = forward ? x + 4 : x - 4;
+function ThumbArrow({ forward, scale = 1 }: { forward: boolean; scale?: number }) {
   return (
     <path
-      d={`M${x} 11.5 ${tip} 15.5 ${x} 19.5Z`}
+      d="M0 0 -4 -4 -4 4Z"
       fill="currentColor"
-      // 起点箭头朝外：把三角形翻过去
-      transform={forward ? undefined : `scale(-1 1) translate(${-2 * x} 0)`}
+      transform={`translate(${forward ? 30 : 1} 15.5) scale(${forward ? scale : -scale} ${scale})`}
     />
   );
 }
@@ -112,12 +110,19 @@ function QuickStyleThumb({
         aria-hidden="true"
         style={{ color: stroke.color }}
       >
-        <line x1={4} y1={15.5} x2={27} y2={15.5} {...common} />
+        <line
+          x1={4}
+          y1={15.5}
+          x2={27}
+          y2={15.5}
+          strokeLinecap={stroke.line_cap ?? "round"}
+          {...common}
+        />
         {stroked && preset.begin_arrow && preset.begin_arrow !== "none" && (
-          <ThumbArrow x={4} forward={false} />
+          <ThumbArrow scale={stroke.arrow_scale} forward={false} />
         )}
         {stroked && preset.end_arrow && preset.end_arrow !== "none" && (
-          <ThumbArrow x={27} forward />
+          <ThumbArrow scale={stroke.arrow_scale} forward />
         )}
       </svg>
     );
@@ -472,6 +477,9 @@ export function StyleGroup() {
   const current = caps.quickStyle ? matchQuickStyle(presets, sel.focus) : null;
   const apply = (preset: QuickStyle) => {
     const stroke = strokePatchOf(preset.stroke);
+    // 预设的缺省值也要覆盖选区里已自定义的线端。
+    if (sel.items.some((item) => item.line_cap)) stroke.line_cap ??= "round";
+    if (sel.items.some((item) => item.arrow_scale)) stroke.arrow_scale ??= 1;
     // 一次下发填充、线条、文字色（连接线类还带两端的箭头）：一步撤销
     actions.setStyle(
       styleChange({

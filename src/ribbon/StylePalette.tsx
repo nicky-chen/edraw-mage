@@ -9,6 +9,7 @@ import {
   LINE_WIDTH_MAX,
   LINE_DASHES,
   ARROWHEADS,
+  ARROW_SCALES,
 } from "@/lib/styleOptions";
 import { styleChange, useEditorActions } from "@/lib/editorActions";
 import { cn } from "@/lib/utils";
@@ -132,6 +133,26 @@ function Cascade({
             </div>
           );
         })}
+      {family === "arrows" && (
+        <div role="group" aria-label={t("ribbon.style.arrowSize")}>
+          <p className="px-2 py-1 text-tertiary">{t("ribbon.style.arrowSize")}</p>
+          {ARROW_SCALES.map((scale) =>
+            option(
+              scale * 100 + "%",
+              <svg aria-hidden="true" width="40" height="20" viewBox="0 0 40 20">
+                <path d="M2 10h35" stroke="currentColor" />
+                <path
+                  d="M0 0 -6 -3 -6 3Z"
+                  fill="currentColor"
+                  transform={"translate(38 10) scale(" + scale + ")"}
+                />
+              </svg>,
+              sel.focus?.kind === "connector" && (stroke.arrow_scale ?? 1) === scale,
+              () => patchStroke({ arrow_scale: scale }),
+            ),
+          )}
+        </div>
+      )}
     </div>
   );
 }

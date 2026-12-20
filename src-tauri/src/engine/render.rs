@@ -372,6 +372,14 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub fill_end_tone: Option<super::model::FillTone>,
+    /// 线帽，缺省为圆头。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line_cap: Option<super::model::LineCap>,
+    /// 连接线两端箭头的倍率，默认 1。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub arrow_scale: Option<f64>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -513,6 +521,7 @@ fn render_image(base: &ElementBase, image: &super::model::ImageElement) -> Rende
         num(base.height)
     ));
     item.stroke = image.style.stroke.color.clone();
+    item.line_cap = image.style.stroke.line_cap;
     item.stroke_width = image.style.stroke.width;
     item.stroke_dasharray = dasharray(image.style.stroke.dash, image.style.stroke.width);
     item.dash = image.style.stroke.dash;
@@ -565,6 +574,8 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         pattern: None,
         link: base.link.as_ref().map(|link| link.url.clone()),
         note: base.note.clone(),
+        line_cap: None,
+        arrow_scale: None,
         fill_tone: None,
         fill_end_tone: None,
     }
@@ -626,6 +637,7 @@ fn paint_fill(item: &mut RenderItem, fill: &Fill, width: f64, height: f64) {
 /// 界面取色时顺手把线找回来要用）。
 fn paint_stroke(item: &mut RenderItem, stroke: &Stroke) {
     item.stroke = stroke.color.clone();
+    item.line_cap = stroke.line_cap;
     item.stroke_width = stroke.width.max(0.0);
     item.stroke_opacity = stroke.opacity.clamp(0.0, 1.0);
     item.stroke_dasharray = dasharray(stroke.dash, stroke.width);
@@ -750,6 +762,8 @@ fn render_connector(
     item.path = (!line.is_empty()).then_some(line);
     item.marker_path = marker;
     item.stroke = connector.style.color.clone();
+    item.line_cap = connector.style.line_cap;
+    item.arrow_scale = connector.style.arrow_scale;
     item.stroke_width = connector.style.width;
     item.stroke_opacity = connector.style.opacity.clamp(0.0, 1.0);
     item.stroke_dasharray = dasharray(connector.style.dash, connector.style.width);
@@ -995,7 +1009,7 @@ pub(crate) fn route_paths(
 ) -> (String, Option<String>) {
     let mut line = String::new();
     let mut marker = String::new();
-    let size = arrow_size(style.width);
+    let size = arrow_size(style);
     match route {
         Route::Polyline(points) => {
             if points.len() == 1 {
@@ -1074,8 +1088,8 @@ fn direction(a: Point, b: Point) -> Point {
 }
 
 /// 箭头尺寸随线宽微调（pt）。
-pub(crate) fn arrow_size(stroke_width: f64) -> f64 {
-    (stroke_width * 3.0).clamp(6.0, 12.0)
+pub(crate) fn arrow_size(style: &super::model::LineStyle) -> f64 {
+    (style.width * 3.0).clamp(6.0, 12.0) * style.arrow_scale.unwrap_or(1.0).clamp(0.5, 3.0)
 }
 
 /// 追加两端的箭头：实心的进 marker（填充绘制），开口的并入 line（描边绘制）。
@@ -1568,7 +1582,7 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
                 escape_xml(&item.stroke),
                 num(item.stroke_width),
                 paint,
-                round_joins(item.stroke_width),
+                stroke_joins(item),
                 dash_attr(item),
                 shape_transform,
             ));
@@ -1576,13 +1590,14 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
         // 文本框的底与边框：垫在文字下面，不镜像（文字也不镜像）
         if item.kind == RenderItemKind::Text && (item.fill.is_some() || item.stroke_width > 0.0) {
             out.push_str(&format!(
-                "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{}{} transform=\"{}\"/>\n",
+                "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{}{}{} transform=\"{}\"/>\n",
                 num(item.width),
                 num(item.height),
                 escape_xml(&fill),
                 escape_xml(&item.stroke),
                 num(item.stroke_width),
                 paint,
+                if item.line_cap.is_some() {stroke_joins(item)} else {""},
                 dash_attr(item),
                 item_transform(item, false),
             ));
@@ -1603,7 +1618,7 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
                 escape_xml(&item.stroke),
                 num(item.stroke_width),
                 paint,
-                round_joins(item.stroke_width),
+                stroke_joins(item),
                 dash_attr(item),
                 shape_transform,
             ));
@@ -1658,13 +1673,15 @@ fn dash_attr(item: &RenderItem) -> String {
         .unwrap_or_default()
 }
 
-/// 描边的线帽与转角：圆角，与画布上渲染项的画法一致（SVG 的默认值是平头 / 尖角）。
-/// 线宽为 0 时描边本来就看不见，不写。
-fn round_joins(stroke_width: f64) -> &'static str {
-    if stroke_width > 0.0 {
-        " stroke-linejoin=\"round\" stroke-linecap=\"round\""
-    } else {
-        ""
+fn stroke_joins(item: &RenderItem) -> &'static str {
+    use super::model::LineCap;
+    if item.stroke_width <= 0.0 {
+        return "";
+    }
+    match item.line_cap.unwrap_or_default() {
+        LineCap::Butt => " stroke-linejoin=\"round\" stroke-linecap=\"butt\"",
+        LineCap::Round => " stroke-linejoin=\"round\" stroke-linecap=\"round\"",
+        LineCap::Square => " stroke-linejoin=\"round\" stroke-linecap=\"square\"",
     }
 }
 
@@ -3036,6 +3053,8 @@ mod tests {
                     tile: None,
                 },
                 stroke: Stroke {
+                    line_cap: None,
+                    arrow_scale: None,
                     color: "#0b5ed7".to_string(),
                     width: 1.5,
                     dash: DashStyle::Dash,

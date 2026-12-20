@@ -501,7 +501,8 @@
       "curved": "Curved",
       "straight": "Straight",
       "orthogonal": "Right-angle connector",
-      "freehand": "Freehand"
+      "freehand": "Freehand",
+      "bezier": "Bézier curve"
     },
     "stylesMore": "More quick styles",
     "stylesRecommended": "Recommended styles",
@@ -673,6 +674,11 @@
         "curved": "Curved",
         "orthogonal": "Orthogonal",
         "freehand": "Freehand"
+      },
+      "cap": {
+        "butt": "Butt",
+        "round": "Round",
+        "square": "Square"
       }
     },
     "guideSteps": {

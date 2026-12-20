@@ -1016,6 +1016,8 @@ mod tests {
         style(
             &mut state,
             Some(StrokePatch {
+                line_cap: None,
+                arrow_scale: None,
                 color: Some("#00ff00".to_string()),
                 width: Some(3.0),
                 dash: Some(DashStyle::Dash),
@@ -1277,6 +1279,8 @@ mod tests {
         let scene = style(
             &mut state,
             Some(StrokePatch {
+                line_cap: None,
+                arrow_scale: None,
                 color: Some("#00ff00".to_string()),
                 width: Some(2.0),
                 dash: Some(DashStyle::Dash),
@@ -1298,6 +1302,8 @@ mod tests {
         let scene = style(
             &mut state,
             Some(StrokePatch {
+                line_cap: None,
+                arrow_scale: None,
                 color: None,
                 width: Some(0.0),
                 dash: None,
@@ -1331,6 +1337,8 @@ mod tests {
         style(
             &mut state,
             Some(StrokePatch {
+                line_cap: None,
+                arrow_scale: None,
                 color: Some("#0000ff".to_string()),
                 width: Some(5.0),
                 dash: None,

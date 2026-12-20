@@ -658,6 +658,8 @@ pub fn capture_style(element: &Element, default_text: &str) -> Option<(&'static 
         Element::Connector(c) => {
             let l = &c.style;
             let stroke = Stroke {
+                line_cap: l.line_cap,
+                arrow_scale: l.arrow_scale,
                 color: l.color.clone(),
                 width: l.width,
                 dash: l.dash,
@@ -681,6 +683,8 @@ pub fn capture_style(element: &Element, default_text: &str) -> Option<(&'static 
 /// 不透明的线条。
 fn ink(color: &str, width: f64, dash: DashStyle) -> Stroke {
     Stroke {
+        line_cap: None,
+        arrow_scale: None,
         color: color.to_string(),
         width,
         dash,

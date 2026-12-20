@@ -5,6 +5,7 @@ import type { Bounds } from "./Bounds";
 import type { ConnectorKind } from "./ConnectorKind";
 import type { DashStyle } from "./DashStyle";
 import type { FillTone } from "./FillTone";
+import type { LineCap } from "./LineCap";
 import type { LinearGradient } from "./LinearGradient";
 import type { PatternPaint } from "./PatternPaint";
 import type { PerspectiveShadow } from "./PerspectiveShadow";
@@ -158,4 +159,12 @@ link?: string,
 /**
  * 元素注释的全文（画布给带注释的元素画左上角角标，悬浮显示它）。没有为 `None`。
  */
-note?: string, fill_tone?: FillTone, fill_end_tone?: FillTone, };
+note?: string, fill_tone?: FillTone, fill_end_tone?: FillTone, 
+/**
+ * 线帽，缺省为圆头。
+ */
+line_cap?: LineCap, 
+/**
+ * 连接线两端箭头的倍率，默认 1。
+ */
+arrow_scale?: number, };

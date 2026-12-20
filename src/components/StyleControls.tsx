@@ -9,6 +9,8 @@ import documentColors from "@/lib/documentColors.json";
 import { defaultTileStyleOf, tiledFill, tilesOfKind, useTileCatalog } from "@/lib/fillTiles";
 import {
   ARROWHEADS,
+  ARROW_SCALES,
+  LINE_CAPS,
   GRADIENT_DEFAULT_ANGLE,
   LINE_DASHES,
   LINE_WIDTHS,
@@ -882,7 +884,7 @@ export interface ArrowValues {
  * 线条编辑：无线条 / 线条 → 颜色 → 粗细 → 线型 → 透明度（选择集里有连接线时再多出两端的箭头）。
  * 每次改动只给出改动的字段（多选时各个元素自己的颜色不会被别的元素覆盖）。
  * `value` 为 null（没选中）时整块置灰。
- * 线头样式 / 复合样式 / 渐变线 / 箭头大小还没做：摆出来置灰。
+ * 只有连接线能设置箭头与倍率。
  */
 export function LineEditor({
   value,
@@ -892,6 +894,7 @@ export function LineEditor({
   standardColors,
   disabled = false,
   compact = false,
+  panel = false,
   arrows,
   onChange,
   onArrowChange,
@@ -906,6 +909,7 @@ export function LineEditor({
   disabled?: boolean;
   compact?: boolean;
   /** 给了就显示起点 / 终点箭头（选择集里有连接线时）；值为 null 表示没有可回显的（回显对象不是连接线），不高亮。 */
+  panel?: boolean;
   arrows?: ArrowValues | null;
   /** 只带改动的字段（其余为 null = 不改）。 */
   onChange: (patch: Partial<StrokePatch>) => void;
@@ -914,7 +918,7 @@ export function LineEditor({
   const { t } = useTranslation();
   const off = disabled || value === null;
   const width = value?.width ?? 0;
-  const on = value !== null && width > 0 && (value.opacity ?? 1) > 0;
+  const on = value !== null && width > 0;
   const stroke = (patch: Partial<StrokePatch>) => onChange(patch);
   /** 把线找回来：用上次用过的粗细，没颜色时连颜色一起给。 */
   const turnOn = (extra: Partial<StrokePatch> = {}) => ({
@@ -925,7 +929,8 @@ export function LineEditor({
   const pickColor = (color: string) => {
     if (!value) return;
     // 原本没有线（线宽 0）时取色要顺手把线找回来
-    stroke(on ? { color } : turnOn({ color }));
+    const next = { color, ...(value.opacity === 0 ? { opacity: 1 } : {}) };
+    stroke(on ? next : turnOn(next));
   };
   const dashChoices = LINE_DASHES.map((dash) => ({
     value: dash.value,
@@ -954,18 +959,37 @@ export function LineEditor({
         onPick={setLine}
         disabled={off}
       />
-      <Caption>{t("ribbon.style.color")}</Caption>
-      <StyleColorSwatches
-        themeColors={themeColors}
-        standardColors={standardColors}
-        compact={compact}
-        value={on ? value.color : null}
-        noneLabel={t("ribbon.menu.noLine")}
-        noneActive={value !== null && !on}
-        onPick={pickColor}
-        onPickNone={() => stroke({ width: 0 })}
-        disabled={off}
-      />
+      {panel ? (
+        <fieldset disabled={off} className="min-w-0 px-1">
+          <PropertyColor
+            color={value?.color ?? fallbackColor}
+            themeColors={themeColors}
+            onPick={pickColor}
+          />
+          <fieldset disabled={!on}>
+            <PropertyPercent
+              label={t("ribbon.style.transparency")}
+              value={toTransparency(value?.opacity ?? 1)}
+              onCommit={(percent) => stroke({ opacity: toOpacity(percent) })}
+            />
+          </fieldset>
+        </fieldset>
+      ) : (
+        <>
+          <Caption>{t("ribbon.style.color")}</Caption>
+          <StyleColorSwatches
+            themeColors={themeColors}
+            standardColors={standardColors}
+            compact={compact}
+            value={on ? value.color : null}
+            noneLabel={t("ribbon.menu.noLine")}
+            noneActive={value !== null && !on}
+            onPick={pickColor}
+            onPickNone={() => stroke({ width: 0 })}
+            disabled={off}
+          />
+        </>
+      )}
       <Caption>{t("ribbon.style.width")}</Caption>
       <ChoiceGroup
         label={t("ribbon.style.width")}
@@ -996,11 +1020,30 @@ export function LineEditor({
         onPick={(dash) => stroke({ dash })}
         disabled={off}
       />
-      <SliderField
-        label={t("ribbon.style.transparency")}
-        value={toTransparency(value?.opacity ?? 1)}
-        onCommit={(percent) => stroke({ opacity: toOpacity(percent) })}
-        disabled={off || !on}
+      {!panel && (
+        <SliderField
+          label={t("ribbon.style.transparency")}
+          value={toTransparency(value?.opacity ?? 1)}
+          onCommit={(percent) => stroke({ opacity: toOpacity(percent) })}
+          disabled={off || !on}
+        />
+      )}
+      <Caption>{t("ribbon.style.lineCap")}</Caption>
+      <ChoiceGroup
+        label={t("ribbon.style.lineCap")}
+        choices={LINE_CAPS.map((cap) => ({
+          value: cap,
+          label: t(`panel.option.cap.${cap}`),
+          icon: (
+            <svg aria-hidden="true" width="40" height="16" viewBox="0 0 40 16">
+              <path d="M10 1v14M30 1v14" stroke="currentColor" opacity=".4" />
+              <path d="M10 8h20" stroke="currentColor" strokeWidth="8" strokeLinecap={cap} />
+            </svg>
+          ),
+        }))}
+        value={off ? null : (value.line_cap ?? "round")}
+        onPick={(line_cap) => stroke({ line_cap })}
+        disabled={off}
       />
       {arrows !== undefined && (
         <>
@@ -1020,13 +1063,19 @@ export function LineEditor({
             onPick={(end) => onArrowChange?.("end", end)}
             disabled={off}
           />
+          <Caption>{t("ribbon.style.arrowSize")}</Caption>
+          <ChoiceGroup
+            label={t("ribbon.style.arrowSize")}
+            choices={ARROW_SCALES.map((scale) => ({ value: scale, label: scale * 100 + "%" }))}
+            value={arrows ? (value?.arrow_scale ?? 1) : null}
+            onPick={(arrow_scale) => stroke({ arrow_scale })}
+            disabled={off}
+          />
         </>
       )}
       <div className="flex flex-wrap gap-1">
-        <ComingSoon label={t("ribbon.style.lineCap")} kind="chip" />
         <ComingSoon label={t("ribbon.style.compound")} kind="chip" />
         <ComingSoon label={t("ribbon.style.gradientLine")} kind="chip" />
-        <ComingSoon label={t("ribbon.style.arrowSize")} kind="chip" />
       </div>
     </div>
   );
