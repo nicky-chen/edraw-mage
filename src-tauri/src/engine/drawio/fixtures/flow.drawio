@@ -1,0 +1,22 @@
+<mxfile>
+  <diagram name="订单">
+    <mxGraphModel pageWidth="800" pageHeight="600">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="line" parent="1" source="input" target="test" edge="1" value="提交" style="edgeStyle=orthogonalEdgeStyle;exitX=1;exitY=0.5;endArrow=open;">
+          <mxGeometry relative="1"><Array as="points"><mxPoint x="240" y="80"/></Array></mxGeometry>
+        </mxCell>
+        <object id="input" label="接收&lt;br&gt;订单">
+          <mxCell vertex="1" parent="1" style="rounded=1;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=3;">
+            <mxGeometry x="40" y="40" width="160" height="80"/>
+          </mxCell>
+        </object>
+        <mxCell id="test" parent="1" vertex="1" style="shape=rhombus;" value="有效？">
+          <mxGeometry x="300" y="120" width="120" height="100"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram name="复核">rVTLboMwEPyaPVaygUTukVdzqtRfcMsKrJoYGZPC39eJLQo19KUekHZnd8Y7fgBx3o4nzbvmUVUoIS4hzrVSxkXtmKOUEBFRQVxAFBH7QfSwU6W3Kum4xrMJCCTd4tQhx8tcUBscV1BvJomep9XQXVE/yglVi0ZPtstz7vziZHJ54tM3UZnGQTPWoKgbvzxbmbSBn3nXAg8t1D+xYFVE16Nv5XLwOJQHSBNgBZRHSAlkbNvnwgj7Dx/Pf/RhS7Y9a0xrxQtqww1LDNISMnL1lhVwf/jy6CgJz2rGlh6T33qU4vzqZLCqcffa0u3xNEpuxAXDpiclLHc2sL559Ohz3jugV4N+Qc9ZPqhPMpR9I2S4rtEEQreNmOfe2RuLfLx0x1j+CN4B</diagram>
+</mxfile>

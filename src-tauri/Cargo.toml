@@ -18,6 +18,8 @@ resvg = { version = "0.45.1", default-features = false, features = ["text", "sys
 base64 = "0.21"
 pdf-writer = "0.16"
 miniz_oxide = "0.8"
+roxmltree = "0.21"
+percent-encoding = "2"
 rfd = "0.18"
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }

@@ -13,6 +13,7 @@
 pub mod geom;
 
 pub mod decoration;
+pub mod drawio;
 pub mod dto;
 pub mod export;
 pub mod file_format;

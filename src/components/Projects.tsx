@@ -53,7 +53,17 @@ export function useProjectFiles(
     if (reply.kind !== "opened") return;
     setManager(null);
     open(reply.scene);
-    if (reply.warnings.length) setError(t("project.warnings") + reply.warnings.join(", "));
+    if (reply.warnings.length) {
+      const messages = new Map([
+        ["drawio:shape", t("project.drawioShape")],
+        ["drawio:hidden", t("project.drawioHidden")],
+        ["drawio:style", t("project.drawioStyle")],
+        ["drawio:edge", t("project.drawioEdge")],
+      ]);
+      setError(
+        [t("project.warnings"), ...reply.warnings.map((key) => messages.get(key) ?? key)].join(" "),
+      );
+    }
   };
   const save = useCallback(
     (saveAs = false) => {
@@ -109,7 +119,7 @@ export function useProjectFiles(
           hidden
           type="file"
           ref={input}
-          accept=".emage"
+          accept=".emage,.drawio,.xml"
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";

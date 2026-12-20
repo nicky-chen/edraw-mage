@@ -70,6 +70,11 @@ fn capture(state: &EngineState, id: &str) -> AppResult<Project> {
     Ok(Project { doc, assets, shows })
 }
 fn open_copy(state: &mut EngineState, bytes: &[u8], path: Option<&str>) -> AppResult<ProjectReply> {
+    // XML 只按副本打开，不能登记成原生工程的保存路径。
+    if crate::engine::drawio::is_xml(bytes) {
+        let (project, warnings) = crate::engine::drawio::decode(bytes)?;
+        return adopt(state, project, None, warnings);
+    }
     if let Some(id) = path
         .map(|p| state.db.linked_document(p))
         .transpose()?
@@ -204,7 +209,7 @@ pub async fn project(
     match req {
         Open => {
             let Some(file) = rfd::AsyncFileDialog::new()
-                .add_filter("emage", &["emage"])
+                .add_filter("emage / draw.io", &["emage", "drawio", "xml"])
                 .pick_file()
                 .await
             else {

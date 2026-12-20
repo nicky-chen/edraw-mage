@@ -62,7 +62,7 @@ pub fn symbols(doc: &Document) -> BTreeSet<String> {
         })
         .collect()
 }
-fn validate(doc: &Document) -> AppResult<()> {
+pub(super) fn validate(doc: &Document) -> AppResult<()> {
     let mut pages = HashSet::new();
     let mut total = 0;
     if doc.pages.len() > 500 || doc.active_page >= doc.pages.len() {

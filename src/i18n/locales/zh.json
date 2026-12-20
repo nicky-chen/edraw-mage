@@ -1629,7 +1629,11 @@
     "readError": "读取工程文件失败。",
     "warnings": "部分内容使用替代图形或简化样式。",
     "recoverHint": "点击文档，将最近一次自动保存的内容恢复为新副本。原文档和关联文件保持不变。",
-    "recovered": "已恢复 - {{title}}"
+    "recovered": "已恢复 - {{title}}",
+    "drawioShape": "不支持的图形已替换为矩形。",
+    "drawioHidden": "已跳过隐藏图层和隐藏对象。",
+    "drawioStyle": "富文本、样式或嵌套结构已简化。",
+    "drawioEdge": "已跳过缺少端点的连线。"
   },
   "sheet": {
     "auto": "自动扩展页面大小",

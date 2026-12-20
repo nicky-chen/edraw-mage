@@ -167,6 +167,48 @@ try {
     await p({ kind: "delete", id });
     assert.equal((await p({ kind: "list", owner: null })).rows.length, 0);
   });
+  const xmlDb = join(dir, "drawio.db");
+  await withBridge(xmlDb, async (call, url) => {
+    const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+    try {
+      const p = await browser.newPage({locale:"zh-CN"});
+      p.setDefaultTimeout(5000);
+      await p.goto(url);
+      const chooser = p.waitForEvent("filechooser");
+      await p.getByRole("button", {name:"导入", exact:true}).first().click();
+      const fixture = "src-tauri/src/engine/drawio/fixtures/flow.drawio";
+      await (await chooser).setFiles(fixture);
+      await p.locator("[data-canvas=page] g[data-element-id]").first().waitFor();
+      const scene = () => call("scene_get",{zoom:1});
+      const first = await scene();
+      assert.deepEqual(first.pages.map(a=>a.name),["订单","复核"]);
+      assert.equal(first.items.length,3);
+      assert.deepEqual(first.items[0].ends[0],{x:150,y:60});
+      const project = req => call("project",req);
+      const broken = readFileSync(fixture,"utf8").replace(/复核">[^<]+/,'复核">bad!');
+      await assert.rejects(project({kind:"import",data:Buffer.from(broken).toString("base64")}));
+      assert.equal((await call("doc_list")).length,1);
+      assert.equal((await scene()).doc.id,first.doc.id);
+      const next = await call("page",{action:{kind:"switch",index:1},zoom:1});
+      assert.equal(next.items[1].raw_text,"记录");
+      await call("element_insert",{shape:"rectangle",x:300,y:200,width:60,height:40,zoom:1});
+      assert.equal((await scene()).items.length,4);
+      assert.equal((await call("undo",{zoom:1})).items.length,3);
+      const saved = await project({kind:"export",id:first.doc.id});
+      const copy = await project({kind:"import",data:saved.data});
+      assert.notEqual(copy.scene.doc.id,first.doc.id);
+      assert.equal(copy.scene.pages.length,2);
+    } finally {
+      await browser.close();
+    }
+  });
+  await withBridge(xmlDb, async call => {
+    const scene = await call("doc_restore",{zoom:1});
+    assert.equal(scene.pages[1].name,"复核");
+    const first = await call("page",{action:{kind:"switch",index:0},zoom:1});
+    assert.deepEqual(first.items[0].ends[0],{x:150,y:60});
+  });
+  console.log("draw.io 双页导入、编辑、撤销、错误回滚、工程另存和重启通过");
   console.log("历史版本、自动保存恢复、工程下载、重新导入、多页、背景去重、损坏文件和模板跨重启通过");
 } finally {
   rmSync(dir, { recursive: true, force: true });
