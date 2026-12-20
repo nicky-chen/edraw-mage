@@ -263,6 +263,54 @@ try {
       };
       await button("矩形").click();
       await figures.first().waitFor();
+      const fontField = p.getByRole("textbox", { name: "自定义字号" });
+      const initialFont = await fontField.inputValue();
+      await fontField.fill("19.75");
+      await fontField.press("Escape");
+      assert.equal(await fontField.inputValue(), initialFont);
+      await fontField.fill("19.75");
+      const fontEdit = p.waitForResponse((r) => r.url().endsWith("/text_style_set"));
+      await fontField.press("Enter");
+      await fontEdit;
+      assert.equal((await call("scene_get", { zoom: 1 })).items[0].text_style.font_size, 19.75);
+      await button("字号").click();
+      const sizes = p.getByRole("menu", { name: "字号" });
+      await sizes.waitFor();
+      const sizeBounds = await sizes.boundingBox();
+      assert.equal(sizeBounds.width, 64);
+      assert.equal(sizeBounds.height, 462);
+      await snap("font-sizes");
+      const chosen = sizes.getByRole("option", { name: "19.75", exact: true });
+      assert(await chosen.evaluate((el) => el === document.activeElement));
+      await p.keyboard.press("ArrowDown");
+      const preset = p.waitForResponse((r) => r.url().endsWith("/text_style_set"));
+      await p.keyboard.press("Enter");
+      await preset;
+      assert.equal((await call("scene_get", { zoom: 1 })).items[0].text_style.font_size, 20);
+      for (let i = 0; i < 2; i++) {
+        const undoFont = p.waitForResponse((r) => r.url().endsWith("/undo"));
+        await button("撤销").click();
+        await undoFont;
+      }
+      await button("字体").click();
+      const family = p.getByRole("menu", { name: "字体" });
+      const searchFonts = family.getByRole("textbox");
+      await searchFonts.waitFor();
+      assert.equal((await family.boundingBox()).width, 246);
+      assert.equal((await family.boundingBox()).height, 526);
+      await family.getByRole("option").first().waitFor();
+      await snap("font-names");
+      await searchFonts.press("ArrowDown");
+      assert(
+        await family
+          .getByRole("option")
+          .first()
+          .evaluate((el) => el === document.activeElement),
+      );
+      await p.keyboard.press("Escape");
+      assert(await button("字体").evaluate((el) => el === document.activeElement));
+      assert.equal((await call("scene_get", { zoom: 1 })).history.undo.length, 1);
+      console.log("字号输入、小数预设、字体键盘导航与撤销通过");
       const flip = await arrangement("翻转");
       assert.equal((await flip.boundingBox()).width, 196);
       assert.equal((await flip.boundingBox()).height, 90);

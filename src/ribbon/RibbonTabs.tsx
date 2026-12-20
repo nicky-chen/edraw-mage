@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
 import { ThemePreview } from "@/components/ThemePreview";
-import { NumberField } from "@/components/ui/NumberField";
 import documentColors from "@/lib/documentColors.json";
 import { textStylePatch, useEditorActions, type RibbonTabId } from "@/lib/editorActions";
 import { ZOOM_PRESETS, zoomOfPreset, zoomPresetOf } from "@/lib/zoomPresets";
@@ -17,7 +16,6 @@ import { PlannedButton } from "./PlannedButton";
 import { BigButton, Gallery, RibbonGroup, SmallButton } from "./RibbonControls";
 import {
   BigButtonTrigger,
-  RibbonCombo,
   RibbonMenu,
   RibbonMenuHeading,
   RibbonMenuIconItem,
@@ -28,6 +26,7 @@ import {
 import {
   ColorMenuButton,
   FontFamilyCombo,
+  FontSizeCombo,
   LineSpacingMenu,
   ListStyleSplitButton,
   PlaceholderButton,
@@ -51,10 +50,6 @@ import { ThemeSchemeMenu } from "./ThemeSchemeMenu";
 
 /** 字号加减的步长（pt）。 */
 const FONT_STEP = 2;
-/** 字号下拉里可直接选的常用值（pt）；当前字号不在其中时追加一项。 */
-const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
-/** 字号上限（pt）。 */
-const MAX_FONT_SIZE = 400;
 /** 功能区选项卡。 */
 export type RibbonTab = RibbonTabId;
 
@@ -79,32 +74,6 @@ function Stack({ children, className }: { children: ReactNode; className?: strin
 
 function Row({ children }: { children: ReactNode }) {
   return <div className="flex items-center gap-0.5">{children}</div>;
-}
-
-/** 字号列表：常用档位 + 自定义输入。 */
-function FontSizeList({ value, onPick }: { value: number; onPick: (size: number) => void }) {
-  const { t } = useTranslation();
-  const sizes = FONT_SIZES.includes(value)
-    ? FONT_SIZES
-    : [...FONT_SIZES, value].sort((a, b) => a - b);
-  return (
-    <>
-      <RibbonMenuList
-        options={sizes.map((size) => ({ value: size, label: String(size) }))}
-        value={value}
-        onPick={onPick}
-      />
-      <div className="px-2 py-1">
-        <NumberField
-          label={t("ribbon.menu.customSize")}
-          value={value}
-          min={1}
-          max={MAX_FONT_SIZE}
-          onCommit={onPick}
-        />
-      </div>
-    </>
-  );
 }
 
 function HomeTab() {
@@ -133,9 +102,7 @@ function HomeTab() {
               onOpen={loadFonts}
               onPick={(font_family) => text({ font_family })}
             />
-            <RibbonCombo label={b("fontSize")} value={String(fontSize)} disabled={!hasSelection}>
-              <FontSizeList value={fontSize} onPick={(font_size) => text({ font_size })} />
-            </RibbonCombo>
+            <FontSizeCombo value={fontSize} disabled={!hasSelection} onPick={(font_size) => text({ font_size })} />
             <SmallButton
               icon="fontUp"
               label={b("fontIncrease")}

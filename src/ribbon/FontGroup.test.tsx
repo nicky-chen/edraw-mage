@@ -393,7 +393,7 @@ describe("功能区「字体和段落」分组", () => {
 
   it("回显：图形还没有文字时，字号框与加粗按它挂着的文字样式显示", () => {
     renderHome(sceneOf([itemOf({ text: [], text_style: { ...TEXT_DEFAULTS, font_size: 20, bold: true } })]));
-    expect(button("字号")).toHaveTextContent("20");
+    expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("20");
     expect(button("加粗")).toHaveAttribute("aria-pressed", "true");
     expect(button("字体")).toHaveTextContent("Microsoft YaHei");
   });
@@ -401,16 +401,16 @@ describe("功能区「字体和段落」分组", () => {
   it("回显：有文字行的元素照样回显，上下标按原字号显示；没有文字样式回落到默认值", () => {
     const line = { content: "x", x: 0, y: 0, width: 10, baseline_shift: 3.3, highlight: null, style: { ...TEXT_DEFAULTS, font_size: 6 } };
     const styled = renderHome(sceneOf([itemOf({ text: [line], text_style: { ...TEXT_DEFAULTS, font_size: 10, script: "superscript" } })]));
-    expect(button("字号")).toHaveTextContent("10");
+    expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("10");
     styled.unmount();
 
     // 旧场景数据没有 text_style：退回第一行的样式
     const legacy = renderHome(sceneOf([itemOf({ text: [{ ...line, style: { ...TEXT_DEFAULTS, font_size: 14 } }] })]));
-    expect(button("字号")).toHaveTextContent("14");
+    expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("14");
     legacy.unmount();
 
     renderHome(sceneOf([itemOf()]));
-    expect(button("字号")).toHaveTextContent("10");
+    expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("10");
     expect(button("字体")).toHaveTextContent("Microsoft YaHei");
     expect(button("加粗")).toHaveAttribute("aria-pressed", "false");
   });
@@ -418,7 +418,7 @@ describe("功能区「字体和段落」分组", () => {
   it("回显：连接线没有标注，改过文字样式后照样回显", () => {
     const connector = itemOf({ id: "c1", kind: "connector", text_style: { ...TEXT_DEFAULTS, font_size: 16, color: "#ff0000" } });
     renderHome(sceneOf([connector], ["c1"]));
-    expect(button("字号")).toHaveTextContent("16");
+    expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("16");
     // 按钮里第一个带 aria-hidden 的是图标；色条是它后面那个 span
     const bar = button("字体颜色").querySelector("span[aria-hidden]");
     expect(bar).toHaveStyle({ backgroundColor: "#ff0000" });
@@ -527,6 +527,6 @@ describe("功能区「字体和段落」分组", () => {
       expect(button(name), name).toBeDisabled();
     }
     // 字体 / 字号显示新文字的默认值
-    expect(button("字号")).toHaveTextContent("10");
+    expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("10");
   });
 });

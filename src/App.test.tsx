@@ -2787,7 +2787,6 @@ describe("编辑会话接线", () => {
       expect.objectContaining({ style: expect.objectContaining({ font_size: 14 }) }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "字号" }));
     const custom = await screen.findByRole("textbox", { name: "自定义字号" });
     expect(custom).toHaveValue("10");
     fireEvent.focus(custom);
@@ -4635,7 +4634,7 @@ describe("字体和段落：文字格式快捷键与删除线", () => {
   it("回显：没有文字的图形设了文字样式后，功能区的字号与加粗跟着变", async () => {
     const base = sceneWithRect();
     await openEditorWith({ selection: selectionOfRect });
-    expect(screen.getByRole("button", { name: "字号" })).toHaveTextContent("10");
+    expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("10");
     expect(screen.getByRole("button", { name: "加粗" })).toHaveAttribute("aria-pressed", "false");
 
     // 把字号设成 20：命令回的场景里图形没有文字行，只带着挂上去的文字样式
@@ -4651,7 +4650,7 @@ describe("字体和段落：文字格式快捷键与删除线", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "加粗" }));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "字号" })).toHaveTextContent("20");
+      expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("20");
       expect(screen.getByRole("button", { name: "加粗" })).toHaveAttribute("aria-pressed", "true");
     });
   });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ColorMenu, type ColorMenuProps } from "@/components/ColorMenu";
@@ -298,6 +298,138 @@ export function TextAlignMenu({
 // 字体：带搜索的分段列表
 // ---------------------------------------------------------------------------
 
+const FONT_SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 48, 60, 72];
+const MAX_FONT_SIZE = 400;
+
+type SizeProps = { size: number; pick: (size: number) => void };
+
+/** 输入框和展开箭头分开，直接输入时无需打开列表。 */
+function SizeTrigger({
+  size,
+  pick,
+  open,
+  toggle,
+  label,
+  disabled,
+}: RibbonMenuTriggerProps & SizeProps) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState<string | null>(null);
+  const discard = useRef(false);
+  const commit = () => {
+    if (!discard.current && draft !== null && draft.trim() !== "") {
+      const parsed = Number(draft.trim().replace(",", "."));
+      if (Number.isFinite(parsed)) {
+        const next = Math.max(1, Math.min(parsed, MAX_FONT_SIZE));
+        if (next !== size) pick(next);
+      }
+    }
+    setDraft(null);
+  };
+  return (
+    <div
+      className={cn(
+        "flex h-6 w-16 items-center rounded-sm border border-border bg-background text-menu focus-within:border-primary",
+        open && "border-primary",
+        disabled && "text-disabled",
+      )}
+    >
+      <input
+        aria-label={t("ribbon.menu.customSize")}
+        disabled={disabled}
+        type="text"
+        inputMode="decimal"
+        className="h-full min-w-0 flex-1 bg-transparent pl-2 outline-none"
+        value={draft ?? String(size)}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter" || e.key === "Escape") {
+            e.preventDefault();
+            discard.current = true;
+            e.currentTarget.blur();
+            discard.current = false;
+            if (e.key === "Enter") commit();
+            else setDraft(null);
+          } else if (e.key === "ArrowDown" && !open) {
+            e.preventDefault();
+            toggle();
+          }
+        }}
+      />
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={toggle}
+        className="flex h-full w-4 shrink-0 items-center justify-center rounded-sm hover:bg-menu-hover"
+      >
+        <svg aria-hidden width="10" height="8" viewBox="0 0 10 8">
+          <path d="M2 2h6L5 6z" className="fill-tertiary" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+function SizeList({ size, pick }: SizeProps) {
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  const sizes = FONT_SIZES.includes(size)
+    ? FONT_SIZES
+    : [...FONT_SIZES, size].sort((a, b) => a - b);
+  return (
+    <div role="listbox" aria-label={t("ribbon.fontSize")} className="h-full overflow-y-auto">
+      {sizes.map((n) => (
+        <button
+          type="button"
+          key={n}
+          role="option"
+          aria-selected={n === size}
+          data-autofocus={n === size ? "" : undefined}
+          className={cn(
+            "flex h-6 w-full items-center justify-center rounded-sm text-menu hover:bg-menu-hover focus-visible:bg-menu-hover",
+            n === size && "bg-menu-hover font-medium text-primary",
+          )}
+          onClick={() => {
+            close();
+            pick(n);
+          }}
+        >
+          {n}
+        </button>
+      ))}
+    </div>
+  );
+}
+export function FontSizeCombo({
+  value,
+  onPick,
+  disabled,
+}: {
+  value: number;
+  onPick: (size: number) => void;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <RibbonMenu
+      label={t("ribbon.fontSize")}
+      disabled={disabled}
+      trigger={SizeTrigger}
+      triggerProps={{ size: value, pick: onPick }}
+      popupClassName="!w-16 !min-w-0 h-font-sizes overflow-hidden px-1 py-0.5"
+    >
+      <SizeList size={value} pick={onPick} />
+    </RibbonMenu>
+  );
+}
+
 /** 字体下拉框的触发器：放大镜 + 当前字体名 + 小箭头。 */
 function FontComboTrigger({
   label,
@@ -316,7 +448,7 @@ function FontComboTrigger({
       disabled={disabled}
       onClick={toggle}
       className={cn(
-        "flex h-6 w-combo-wide items-center gap-1 rounded-sm border border-border bg-background px-2 text-xs text-foreground hover:border-muted-foreground/40",
+        "flex h-6 w-combo-wide items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-menu text-foreground hover:border-muted-foreground/40",
         disabled && "text-disabled",
         open && "border-primary",
       )}
@@ -353,8 +485,8 @@ function FontSection({
           style={{ fontFamily: `"${name}"` }}
           onClick={() => onPick(name)}
           className={cn(
-            "block w-full truncate rounded-sm px-2 py-0.5 text-left text-foreground hover:bg-accent hover:text-primary",
-            name === value && "bg-accent text-primary",
+            "block h-tool-row w-full truncate rounded-sm px-2.5 text-left text-menu text-foreground hover:bg-menu-hover focus-visible:bg-menu-hover",
+            name === value && "bg-menu-hover text-primary",
           )}
         >
           {name}
@@ -377,11 +509,6 @@ function FontSearchList({
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
   const [query, setQuery] = useState("");
-  const searchRef = useRef<HTMLInputElement>(null);
-  // 打开即聚焦搜索框：直接打字就能找字体
-  useEffect(() => {
-    searchRef.current?.focus();
-  }, []);
 
   // 当前字体不在系统字体列表里（系统没装）也列在最前
   const installed = value && !fonts.includes(value) ? [value, ...fonts] : fonts;
@@ -396,17 +523,27 @@ function FontSearchList({
     onPick(name);
   };
   return (
-    <div className="flex w-64 flex-col">
-      <label className="mx-1 mt-1 flex h-6 items-center gap-1 rounded-sm border border-border bg-background px-1.5 focus-within:border-primary">
+    <div className="flex h-full min-w-0 flex-col">
+      <label className="mx-1 mt-1 flex h-8 shrink-0 items-center gap-1 rounded-sm border border-border bg-background px-1.5 focus-within:border-primary">
         <Icon name="search" size={12} className="shrink-0 text-tertiary" />
         <input
-          ref={searchRef}
+          data-autofocus=""
           type="text"
           value={query}
           aria-label={t("ribbon.font.search")}
           placeholder={t("ribbon.font.search")}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              const choices = event.currentTarget
+                .closest('[role="menu"]')
+                ?.querySelectorAll<HTMLButtonElement>('[role="option"]');
+              event.preventDefault();
+              if (choices?.length)
+                choices[event.key === "ArrowDown" ? 0 : choices.length - 1].focus();
+              return;
+            }
             // 回车选中第一项（搜索时就是第一个匹配项）
             if (event.key === "Enter") {
               const first = recent[0] ?? all[0];
@@ -419,7 +556,7 @@ function FontSearchList({
       <div
         role="listbox"
         aria-label={t("ribbon.fontName")}
-        className="max-h-64 overflow-y-auto py-0.5"
+        className="mt-1 min-h-0 flex-1 overflow-y-auto py-0.5"
       >
         {recent.length > 0 && (
           <FontSection title={t("ribbon.font.recent")} names={recent} value={value} onPick={pick} />
@@ -458,6 +595,7 @@ export function FontFamilyCombo({
       label={label}
       disabled={disabled}
       onOpen={onOpen}
+      popupClassName="!w-font-popup h-font-list overflow-hidden py-1"
       trigger={FontComboTrigger}
       triggerProps={{ value }}
     >

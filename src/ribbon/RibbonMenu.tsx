@@ -197,8 +197,9 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       // 分离按钮有两半：还给它开弹层的那一半（箭头），没有就还给第一个按钮
       if (refocus) {
         (
-          rootRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ??
-          rootRef.current?.querySelector<HTMLElement>("button")
+          rootRef.current?.querySelector<HTMLElement>(
+            '[aria-haspopup="menu"],[aria-haspopup="listbox"]',
+          ) ?? rootRef.current?.querySelector<HTMLElement>("button")
         )?.focus();
       }
     },
@@ -342,7 +343,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
           isOpen ||
           disabled ||
           !(e.target instanceof HTMLElement) ||
-          !e.target.closest('[aria-haspopup="menu"]')
+          !e.target.closest('[aria-haspopup="menu"],[aria-haspopup="listbox"]')
         )
           return;
         if (e.key === "ArrowDown" || (e.altKey && e.key === "ArrowUp")) {
@@ -490,12 +491,6 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   );
 }
 
-/** 下拉框触发器的额外入参：当前值与宽度档。 */
-interface ComboTriggerExtra {
-  value: string;
-  wide?: boolean;
-}
-
 /** 中按钮触发器（工具分组里的「形状」下拉）。 */
 export function MediumButtonTrigger({
   label,
@@ -514,66 +509,6 @@ export function MediumButtonTrigger({
       expanded={open}
       onClick={toggle}
     />
-  );
-}
-
-/** 下拉框样式的触发器：白底边框盒子 + 当前值 + 小箭头（字体、字号）。 */
-function ComboTrigger({
-  label,
-  disabled,
-  open,
-  toggle,
-  value,
-  wide = false,
-}: RibbonMenuTriggerProps & ComboTriggerExtra) {
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      aria-haspopup="listbox"
-      aria-expanded={open}
-      disabled={disabled}
-      onClick={toggle}
-      className={cn(
-        "flex h-6 items-center justify-between gap-2 rounded-sm border border-border bg-background px-2 text-xs text-foreground hover:border-muted-foreground/40",
-        wide ? "w-combo-wide" : "w-14",
-        disabled && "text-disabled",
-        open && "border-primary",
-      )}
-    >
-      <span className="truncate">{value}</span>
-      <Icon name="caretDown" size={10} className="shrink-0 text-tertiary" />
-    </button>
-  );
-}
-
-/** 下拉框（字体、字号）：点开是列表浮层。 */
-export function RibbonCombo({
-  label,
-  value,
-  wide = false,
-  disabled,
-  onOpen,
-  children,
-}: {
-  label: string;
-  value: string;
-  wide?: boolean;
-  disabled?: boolean;
-  onOpen?: () => void;
-  children?: ReactNode;
-}) {
-  return (
-    <RibbonMenu
-      label={label}
-      disabled={disabled}
-      onOpen={onOpen}
-      trigger={ComboTrigger}
-      triggerProps={{ value, wide }}
-    >
-      {children}
-    </RibbonMenu>
   );
 }
 
