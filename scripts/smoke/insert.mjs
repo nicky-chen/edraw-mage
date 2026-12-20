@@ -150,7 +150,22 @@ try {
         return group.getByRole("menuitemradio");
       };
       await press("页码");
-      assert(await control("menuitem", "页码位置").isDisabled());
+      const checkPreview = async(name,count) => {
+        const trigger = control("menuitem",name);
+        await trigger.focus();
+        await p.keyboard.press("ArrowRight");
+        const group = control("group",name);
+        await group.waitFor();
+        const rows = group.getByRole("menuitemradio");
+        assert.equal(await rows.count(),count);
+        assert(await rows.evaluateAll(nodes=>nodes.every(row=>row.getAttribute("aria-disabled")==="true" && row.getAttribute("aria-checked")==="false")));
+        await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
+        assert(await trigger.evaluate(node=>node===document.activeElement));
+        await p.keyboard.press("Escape");
+        await group.waitFor({state:"hidden"});
+        assert(await trigger.isVisible());
+      };
+      await checkPreview("页码位置",3);
       assert(await control("menuitem", "删除页码").isDisabled());
       const nums = await sub("页码样式");
       assert.deepEqual(await nums.allTextContents(), ["无", "1", "1/1", "页 1", "~1~"]);
@@ -164,7 +179,8 @@ try {
       assert.equal(await aligns.count(), 3);
       await aligns.last().click();
       await press("日期");
-      assert(await control("menuitem", "样式").isDisabled());
+      await checkPreview("样式",18);
+      await checkPreview("位置",6);
       const types = await sub("类型");
       assert.equal(await types.count(), 4);
       await types.nth(1).click();

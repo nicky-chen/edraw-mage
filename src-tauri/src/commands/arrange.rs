@@ -4122,6 +4122,8 @@ mod tests {
         };
         let mut state = state_with_rects(0);
         let initial = page(&mut state, PageAction::Add);
+        assert_eq!(initial.date_labels.as_ref().unwrap().len(), 18);
+        assert!(initial.page.decorations.is_empty());
         let fields = PageFields {
             number: Some(PageNumberStyle::Total),
             align: TextAlign::Center,

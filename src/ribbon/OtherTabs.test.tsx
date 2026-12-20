@@ -251,13 +251,27 @@ describe("插入选项卡", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
-  it("未插入日期时只开放类型，选中创建日期后保留页码设置", async () => {
+  it("未插入日期时样式和位置可预览，选中创建日期后保留页码设置", async () => {
     const scene = testScene();
     const fields = {number:"total", align:"center",date:null,format:0,position:"top_right"} as const;
     scene.page.fields = fields;
+    scene.date_labels = ["2026-12-19","19/12/2026"];
     const {actions} = renderTab("insert",{scene});
     fireEvent.click(screen.getByRole("button",{name:"日期"}));
-    for (const name of ["样式","位置","删除日期"]) expect(isDisabled(screen.getByRole("menuitem",{name}))).toBe(true);
+    expect(isDisabled(screen.getByRole("menuitem",{name:"删除日期"}))).toBe(true);
+    for (const name of ["样式","位置"]) {
+      const parent=screen.getByRole("menuitem",{name});
+      expect(isDisabled(parent)).toBe(false);
+      fireEvent.mouseEnter(parent);
+      const rows = within(screen.getByRole("group",{name})).getAllByRole("menuitemradio");
+      expect(rows.length).toBe(name==="样式"?2:6);
+      for (const row of rows) {
+        expect(isDisabled(row)).toBe(true);
+        expect(row).toHaveAttribute("aria-checked","false");
+        fireEvent.click(row);
+      }
+      expect(actions.page).not.toHaveBeenCalled();
+    }
     fireEvent.mouseEnter(screen.getByRole("menuitem",{name:"类型"}));
     fireEvent.click(await screen.findByRole("menuitemradio",{name:"创建日期"}));
     expect(actions.page).toHaveBeenCalledWith({kind:"set_page_fields",fields:{...fields,date:"created"}});

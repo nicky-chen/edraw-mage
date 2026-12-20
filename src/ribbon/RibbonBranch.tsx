@@ -69,9 +69,10 @@ export function RibbonBranch({
     requestAnimationFrame(() => {
       if (document.activeElement !== trigger.current) return;
       const popup = ref.current;
+      const enabled = 'button:not(:disabled):not([aria-disabled="true"])';
       (
-        popup?.querySelector<HTMLButtonElement>('button:is([aria-pressed="true"],[aria-checked="true"]):not(:disabled)') ??
-        popup?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+        popup?.querySelector<HTMLButtonElement>(enabled + ':is([aria-pressed="true"],[aria-checked="true"])') ??
+        popup?.querySelector<HTMLButtonElement>(enabled)
       )?.focus();
     });
   }

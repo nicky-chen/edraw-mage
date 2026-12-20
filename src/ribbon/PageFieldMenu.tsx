@@ -51,7 +51,6 @@ function FieldOptions({ kind }: { kind: "number" | "date" }) {
       <RibbonBranch
         label={label(field)}
         opened={active === field}
-        disabled={blocked}
         icon={<Icon name={icon} />}
         show={() => setActive(field)}
         dismiss={() => setActive((old) => (old === field ? null : old))}
@@ -62,7 +61,8 @@ function FieldOptions({ kind }: { kind: "number" | "date" }) {
           <RibbonMenuRadioItem
             key={index}
             label={labels[index]}
-            checked={fields[field] === value}
+            disabled={blocked}
+            checked={!blocked && fields[field] === value}
             onPick={() => apply({ [field]: value })}
           />
         ))}

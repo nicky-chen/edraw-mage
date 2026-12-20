@@ -496,10 +496,11 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
             theme: editor.doc.theme.clone(),
         },
         page: page_summary(page, editor.doc.active_page, &state.fonts, context),
-        date_labels: page
-            .fields
-            .as_ref()
-            .and_then(|fields| fields.date.map(|source| context.date_labels(Some(source)))),
+        // 未启用时仍能展开日期样式查看示例。手势帧不为禁用的预览构造列表。
+        date_labels: {
+            let source = page.fields.as_ref().and_then(|fields| fields.date);
+            (source.is_some() || editor.gesture.is_none()).then(|| context.date_labels(source))
+        },
         items,
         selection,
         marquee,
