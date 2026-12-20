@@ -124,6 +124,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "export_pdf",
     "file_save",
     "fill_tile_catalog",
+    "layout_preview",
     "local_ai",
     "mermaid_parse",
     "mermaid_insert",

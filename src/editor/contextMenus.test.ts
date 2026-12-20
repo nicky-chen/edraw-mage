@@ -182,7 +182,12 @@ const elementMenu = (
   });
 
 describe("buildElementMenu · 出项", () => {
- it("本地任务只在对象匹配时可用",()=>{
+  it("多选可以打开自动布局",()=>{
+    const openLayout=vi.fn();
+    const rows=elementMenu([rect,item("b","text")],{ids:["a","b"]},{actions:{openLayout}});
+    pick(rows,"layout");expect(openLayout).toHaveBeenCalled();
+  });
+  it("本地任务只在对象匹配时可用",()=>{
    const openAi=vi.fn();
    const submenu=byId(elementMenu([rect],{ids:["a"]},{actions:{openAi}}),"local-ai");
    if(submenu.kind!=="submenu")throw Error("submenu");

@@ -3,6 +3,7 @@ import type { Alignment } from "./Alignment";
 import type { ArrangeTarget } from "./ArrangeTarget";
 import type { DistributeAxis } from "./DistributeAxis";
 import type { DistributeBasis } from "./DistributeBasis";
+import type { LayoutPlan } from "./LayoutPlan";
 import type { ProtectionAspect } from "./ProtectionAspect";
 import type { Reorder } from "./Reorder";
 import type { SameWhat } from "./SameWhat";
@@ -11,7 +12,7 @@ import type { ShapeKind } from "./ShapeKind";
 /**
  * 排列类操作（`arrange`）：对当前选择集的一次性修改，每种各落一步撤销（微调连续合并）。
  */
-export type ArrangeAction = { "kind": "nudge", dx: number, dy: number, } | { "kind": "reorder", order: Reorder, } | { "kind": "flip", horizontal: boolean, } | { "kind": "rotate", degrees: number, } | { "kind": "lock" } | { "kind": "unlock" } | { "kind": "group" } | { "kind": "ungroup" } | { "kind": "align", alignment: Alignment, target: ArrangeTarget, } | { "kind": "distribute", axis: DistributeAxis, basis?: DistributeBasis, target: ArrangeTarget, } | { "kind": "replace_shape", shape: ShapeKind, 
+export type ArrangeAction = { "kind": "auto_layout", plan: LayoutPlan, } | { "kind": "nudge", dx: number, dy: number, } | { "kind": "reorder", order: Reorder, } | { "kind": "flip", horizontal: boolean, } | { "kind": "rotate", degrees: number, } | { "kind": "lock" } | { "kind": "unlock" } | { "kind": "group" } | { "kind": "ungroup" } | { "kind": "align", alignment: Alignment, target: ArrangeTarget, } | { "kind": "distribute", axis: DistributeAxis, basis?: DistributeBasis, target: ArrangeTarget, } | { "kind": "replace_shape", shape: ShapeKind, 
 /**
  * 换成符号包里的符号时给 `包/符号`；内置形状为 `None`。
  */

@@ -1,0 +1,296 @@
+//! 以排列单元排布。布局只给单元平移量，端点、画法、层与组由原编辑操作保留。
+use super::{
+    geom::Bounds,
+    layers,
+    model::{Element, Endpoint, Page},
+    ops,
+    protection::ProtectionAspect,
+};
+use crate::error::{AppError, AppResult};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use ts_rs::TS;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/LayoutMode.ts")]
+pub enum LayoutMode {
+    TreeDown,
+    TreeRight,
+    Layered,
+    Circle,
+    Grid,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/LayoutPlan.ts")]
+pub struct LayoutPlan {
+    pub mode: LayoutMode,
+    pub gap: f64,
+}
+
+fn positions(
+    mode: LayoutMode,
+    sizes: &[(f64, f64)],
+    edges: &[(usize, usize)],
+    gap: f64,
+) -> Vec<(f64, f64)> {
+    let n = sizes.len();
+    let (w, h) = sizes
+        .iter()
+        .fold((0f64, 0f64), |(w, h), s| (w.max(s.0), h.max(s.1)));
+    match mode {
+        LayoutMode::Grid => {
+            let cols = (n as f64).sqrt().ceil() as usize;
+            (0..n)
+                .map(|i| ((i % cols) as f64 * (w + gap), (i / cols) as f64 * (h + gap)))
+                .collect()
+        }
+        LayoutMode::Circle => {
+            let r = (w.hypot(h) + gap) / (2. * (std::f64::consts::PI / n as f64).sin());
+            (0..n)
+                .map(|i| {
+                    let angle = i as f64 * std::f64::consts::TAU / n as f64;
+                    (r * angle.sin(), -r * angle.cos())
+                })
+                .collect()
+        }
+        _ => {
+            let sideways = mode == LayoutMode::TreeRight;
+            let mut parents = HashSet::new();
+            let mut links = edges.to_vec();
+            if mode != LayoutMode::Layered {
+                if links.is_empty() {
+                    links.extend((1..n).map(|i| ((i - 1) / 2, i)));
+                }
+                links.retain(|&(_, target)| parents.insert(target));
+            }
+            let canonical = sizes
+                .iter()
+                .map(|&(w, h)| if sideways { (h, w) } else { (w, h) })
+                .collect::<Vec<_>>();
+            super::layered::layered_with_gap(&canonical, &links, gap, gap + 16.)
+                .boxes
+                .into_iter()
+                .map(|(x, y, w, h)| {
+                    let (x, y) = (x + w / 2., y + h / 2.);
+                    if sideways {
+                        (y, x)
+                    } else {
+                        (x, y)
+                    }
+                })
+                .collect()
+        }
+    }
+}
+
+pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops::ChangeSet> {
+    if !plan.gap.is_finite() || !(4.0..=400.).contains(&plan.gap) {
+        return Err(AppError::InvalidInput("间距必须在 4 到 400 之间".into()));
+    }
+    let wanted: HashSet<_> = ids.iter().map(String::as_str).collect();
+    let by_id: HashMap<_, _> = page
+        .elements
+        .iter()
+        .map(|e| (e.base().id.as_str(), e))
+        .collect();
+    let grouped: HashSet<_> = page
+        .elements
+        .iter()
+        .filter(|e| wanted.contains(e.base().id.as_str()))
+        .filter_map(|e| e.base().group_id.as_deref())
+        .collect();
+    let candidates: Vec<_> = page
+        .elements
+        .iter()
+        .filter(|e| !matches!(e, Element::Connector(_)) || e.base().group_id.is_some())
+        .map(|e| e.base().id.as_str())
+        .collect();
+    let mut units = Vec::new();
+    let mut taken = Vec::new();
+    for u in ops::arrange_units(page, &candidates)? {
+        let members = u
+            .ids
+            .iter()
+            .map(|id| by_id[id.as_str()])
+            .collect::<Vec<_>>();
+        let movable = members.iter().all(|e| {
+            let b = e.base();
+            !layers::is_hidden(page, e)
+                && !layers::is_locked(page, e)
+                && !b.protects(ProtectionAspect::X)
+                && !b.protects(ProtectionAspect::Y)
+                && (wanted.is_empty()
+                    || wanted.contains(b.id.as_str())
+                    || b.group_id.as_deref().is_some_and(|id| grouped.contains(id)))
+        });
+        if movable {
+            units.push(u);
+        } else if members.iter().any(|e| !layers::is_hidden(page, e)) {
+            taken.push(u.bounds);
+        }
+    }
+    if units.len() < 2 {
+        return Ok(ops::ChangeSet::default());
+    }
+    let index: HashMap<_, _> = units
+        .iter()
+        .enumerate()
+        .flat_map(|(i, u)| u.ids.iter().map(move |id| (id.as_str(), i)))
+        .collect();
+    let mut links = Vec::new();
+    for e in &page.elements {
+        if let Element::Connector(c) = e {
+            if layers::is_hidden(page, e) {
+                continue;
+            }
+            if let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =
+                (&c.start, &c.end)
+            {
+                if let (Some(&i), Some(&j)) = (index.get(a.as_str()), index.get(b.as_str())) {
+                    if i != j {
+                        links.push((i, j));
+                    }
+                }
+            }
+        }
+    }
+    links.sort_unstable();
+    links.dedup();
+    if units.len() > 3000
+        || (matches!(
+            plan.mode,
+            LayoutMode::Layered | LayoutMode::TreeRight | LayoutMode::TreeDown
+        ) && (units.len() > 1000 || units.len() * links.len() > 600000))
+    {
+        return Err(AppError::InvalidInput("请缩小自动布局的选区".into()));
+    }
+    let sizes = units
+        .iter()
+        .map(|u| (u.bounds.width(), u.bounds.height()))
+        .collect::<Vec<_>>();
+    let coords = positions(plan.mode, &sizes, &links, plan.gap);
+    let from = units
+        .iter()
+        .map(|u| u.bounds)
+        .reduce(Bounds::union)
+        .unwrap()
+        .center();
+    let to = coords
+        .iter()
+        .zip(&sizes)
+        .map(|(&(x, y), &(w, h))| Bounds::from_rect(x - w / 2., y - h / 2., w, h))
+        .reduce(Bounds::union)
+        .unwrap();
+    let axis = |old: f64, min: f64, max: f64, total: f64| {
+        let leading = (old - (max - min) / 2.).clamp(8., (total - (max - min) - 8.).max(8.));
+        leading - min
+    };
+    let ox = axis(from.x, to.min_x, to.max_x, page.size.width);
+    let oy = axis(from.y, to.min_y, to.max_y, page.size.height);
+    let mut updates = Vec::new();
+    for (unit, (x, y)) in units.iter().zip(coords) {
+        let center = unit.bounds.center();
+        let dx = x + ox - center.x;
+        let mut dy = y + oy - center.y;
+        // 锁定元素、选区外的图形和先排好的单元都不能覆盖。
+        loop {
+            let target = Bounds::from_rect(
+                unit.bounds.min_x + dx,
+                unit.bounds.min_y + dy,
+                unit.bounds.width(),
+                unit.bounds.height(),
+            );
+            let Some(bottom) = taken
+                .iter()
+                .filter(|b| b.intersects(target.expand(1.)))
+                .map(|b| b.max_y)
+                .reduce(f64::max)
+            else {
+                taken.push(target);
+                break;
+            };
+            dy = bottom + plan.gap - unit.bounds.min_y;
+        }
+        for id in &unit.ids {
+            if dx.abs() > 1e-7 || dy.abs() > 1e-7 {
+                updates.push(ops::move_element(by_id[id.as_str()], dx, dy));
+            }
+        }
+    }
+    ops::update_elements(page, &updates)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::model::{PageSize, ShapeElement, ShapeKind};
+    #[test]
+    fn layouts_preserve_anchors_and_do_not_overlap() {
+        let mut page = Page::new(
+            "test",
+            PageSize {
+                width: 842.,
+                height: 595.,
+            },
+        );
+        for i in 0..25 {
+            let mut shape = ShapeElement::new(30., 30., 80. + i as f64, 50., ShapeKind::Rectangle);
+            shape.base.locked = i == 0;
+            page.elements.push(Element::Shape(shape));
+        }
+        for mode in [
+            LayoutMode::TreeDown,
+            LayoutMode::TreeRight,
+            LayoutMode::Layered,
+            LayoutMode::Grid,
+            LayoutMode::Circle,
+        ] {
+            let change = arrange(&page, &[], &LayoutPlan { mode, gap: 20. }).unwrap();
+            let mut next = page.clone();
+            ops::apply_elements(&mut next.elements, &change.elements);
+            assert_eq!(next.elements[0], page.elements[0]);
+            let ids = next
+                .elements
+                .iter()
+                .map(|e| e.base().id.as_str())
+                .collect::<Vec<_>>();
+            let units = ops::arrange_units(&next, &ids).unwrap();
+            for (i, u) in units.iter().enumerate() {
+                assert!(units[..i].iter().all(|o| !o.bounds.intersects(u.bounds)));
+            }
+        }
+    }
+    #[test]
+    fn five_hundred_nodes() {
+        let mut page = Page::new(
+            "test",
+            PageSize {
+                width: 842.,
+                height: 595.,
+            },
+        );
+        for _ in 0..500 {
+            page.elements.push(Element::Shape(ShapeElement::new(
+                0.,
+                0.,
+                90.,
+                40.,
+                ShapeKind::Rectangle,
+            )));
+        }
+        let start = std::time::Instant::now();
+        let change = arrange(
+            &page,
+            &[],
+            &LayoutPlan {
+                mode: LayoutMode::TreeDown,
+                gap: 32.,
+            },
+        )
+        .unwrap();
+        assert_eq!(change.elements.len(), 500);
+        println!("500 nodes: {:?}", start.elapsed());
+    }
+}

@@ -9,7 +9,7 @@
 //! 命令层只管摆放与提交。
 
 mod flowchart;
-mod layout;
+use super::layered as layout;
 mod sequence;
 mod source;
 

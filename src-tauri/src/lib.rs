@@ -98,6 +98,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::export::export_pdf,
         commands::export::file_save,
         commands::fill_tiles::fill_tile_catalog,
+        commands::arrange::layout_preview,
         commands::ai::local_ai,
         commands::mermaid::mermaid_parse,
         commands::mermaid::mermaid_insert,
@@ -443,6 +444,7 @@ mod tests {
             ("glue_points_get", json!({ "req": { "id": "a" } })),
             ("font_families", json!({})),
             // 应用设置：写入的是默认值，不影响后面命令的断言
+            ("layout_preview", json!({"req":{"mode":"grid","gap":32}})),
             ("local_ai", json!({"req":{"kind":"preferences"}})),
             ("app_settings_get", json!({})),
             (

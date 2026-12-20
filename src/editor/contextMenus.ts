@@ -28,6 +28,7 @@ import { type Modifier, shortcutLabel } from "./shortcuts";
 export type Translate = TFunction;
 /** 菜单动作的最小集合：建模型时只管「点了做什么」，不碰编辑器。 */
 export interface ElementMenuActions {
+  openLayout?:()=>void;
   openAi?: (task:Exclude<AiTask,"probe">)=>void;
   clipboard: (action: ClipboardAction) => void;
   /** 「粘贴到此处」：把剪贴板内容的包围盒中心放到这个点。 */
@@ -299,6 +300,7 @@ export function buildElementMenu({
       disabled: false,
       onPick: actions.openLinkDialog,
     },
+    actions.openLayout&&{kind:"item",id:"layout",label:t("autoLayout.title"),onPick:actions.openLayout,disabled:locked||ids.length<2},
     actions.openAi && {
       kind:"submenu",id:"local-ai",label:t("tabs.ai"),
       items: (["agent","diagram","analyze","rewrite","cutout","erase","enhance","ocr"] as const).map(task=>({

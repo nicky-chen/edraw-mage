@@ -2,7 +2,7 @@
 //! 坐标（优先级法：上下各扫一遍取平均）。
 //!
 //! 全部在「规范坐标」里算：横轴是层内方向，纵轴是流向（自上而下）。图的方向（上 / 下 / 左 / 右）
-//! 由调用方把这里的框映射过去（见 [`super::flowchart`]），本模块不关心。
+//! 由调用方把这里的框映射过去，本模块不关心。
 
 /// 同一层里相邻成员之间的间距（pt）。
 const NODE_GAP: f64 = 40.0;
@@ -14,7 +14,7 @@ const SWEEPS: usize = 4;
 const RELAX_PASSES: usize = 2;
 
 /// 分层布局的结果（规范坐标）。
-pub(super) struct Layered {
+pub(crate) struct Layered {
     /// 每个成员的框 `(x, y, w, h)`；没有边的成员也有一份。
     pub boxes: Vec<(f64, f64, f64, f64)>,
     /// 全部内容的外接尺寸。
@@ -23,7 +23,15 @@ pub(super) struct Layered {
 
 /// 给一个作用域里的成员排位置。`sizes[i]` 是第 i 个成员的 `(横向长度, 沿流向的长度)`；
 /// `edges` 是成员之间的有向边（下标对），环与自环都能处理。
-pub(super) fn layered(sizes: &[(f64, f64)], edges: &[(usize, usize)]) -> Layered {
+pub(crate) fn layered(sizes: &[(f64, f64)], edges: &[(usize, usize)]) -> Layered {
+    layered_with_gap(sizes, edges, NODE_GAP, LAYER_GAP)
+}
+pub(crate) fn layered_with_gap(
+    sizes: &[(f64, f64)],
+    edges: &[(usize, usize)],
+    gap: f64,
+    layer_gap: f64,
+) -> Layered {
     if sizes.is_empty() {
         return Layered {
             boxes: Vec::new(),
@@ -95,7 +103,7 @@ pub(super) fn layered(sizes: &[(f64, f64)], edges: &[(usize, usize)]) -> Layered
     }
 
     // 坐标
-    let x = coordinates(&best, &width, &upper, &lower);
+    let x = coordinates(&best, &width, &upper, &lower, gap);
     let mut y = vec![0.0; rank.len()];
     let mut top = 0.0;
     for (index, layer) in best.iter().enumerate() {
@@ -105,7 +113,7 @@ pub(super) fn layered(sizes: &[(f64, f64)], edges: &[(usize, usize)]) -> Layered
         }
         top += band;
         if index + 1 < best.len() {
-            top += LAYER_GAP;
+            top += layer_gap;
         }
     }
     let right = (0..rank.len()).map(|v| x[v] + width[v]).fold(0.0, f64::max);
@@ -252,22 +260,19 @@ fn coordinates(
     width: &[f64],
     upper: &[Vec<usize>],
     lower: &[Vec<usize>],
+    gap: f64,
 ) -> Vec<f64> {
     let mut x = vec![0.0; width.len()];
     for layer in layers {
         let mut right = f64::NEG_INFINITY;
         for &v in layer {
-            x[v] = if right.is_finite() {
-                right + NODE_GAP
-            } else {
-                0.0
-            };
+            x[v] = if right.is_finite() { right + gap } else { 0.0 };
             right = x[v] + width[v];
         }
     }
     for _ in 0..RELAX_PASSES {
-        let down = relax(layers, &x, width, upper, true);
-        let up = relax(layers, &down, width, lower, false);
+        let down = relax(layers, &x, width, upper, true, gap);
+        let up = relax(layers, &down, width, lower, false, gap);
         for v in 0..x.len() {
             x[v] = (down[v] + up[v]) / 2.0;
         }
@@ -275,7 +280,7 @@ fn coordinates(
             let mut right = f64::NEG_INFINITY;
             for &v in layer {
                 if right.is_finite() {
-                    x[v] = x[v].max(right + NODE_GAP);
+                    x[v] = x[v].max(right + gap);
                 }
                 right = x[v] + width[v];
             }
@@ -298,6 +303,7 @@ fn relax(
     width: &[f64],
     neighbors: &[Vec<usize>],
     downward: bool,
+    gap: f64,
 ) -> Vec<f64> {
     let mut next = x.to_vec();
     let range: Vec<usize> = if downward {
@@ -326,12 +332,12 @@ fn relax(
         let mut left = desired.clone();
         for index in 1..count {
             let previous = layer[index - 1];
-            let least = left[index - 1] + width[previous] + NODE_GAP;
+            let least = left[index - 1] + width[previous] + gap;
             left[index] = left[index].max(least);
         }
         let mut right = desired;
         for index in (0..count.saturating_sub(1)).rev() {
-            let most = right[index + 1] - width[layer[index]] - NODE_GAP;
+            let most = right[index + 1] - width[layer[index]] - gap;
             right[index] = right[index].min(most);
         }
         for (index, &v) in layer.iter().enumerate() {

@@ -1397,5 +1397,21 @@
     },
     "symbol": "Create symbol with AI",
     "symbolPrompt": "Generate exactly one standalone Mermaid flowchart node without edges. I will save it as a symbol after insertion. Description follows."
+  },
+  "autoLayout": {
+    "title": "Auto layout",
+    "tidy": "Tidy up",
+    "scope": "Arrange the selection or the full page. Locked objects stay in place.",
+    "gap": "Spacing (pt)",
+    "count": "Objects to move · {{count}}",
+    "none": "Select at least two unlocked objects to rearrange.",
+    "error": "Try a smaller selection.",
+    "mode": {
+      "tree_down": "Vertical tree",
+      "tree_right": "Horizontal tree",
+      "layered": "Layered",
+      "grid": "Grid",
+      "circle": "Circle"
+    }
   }
 }

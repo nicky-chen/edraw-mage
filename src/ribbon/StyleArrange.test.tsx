@@ -885,6 +885,7 @@ describe("排列 · 位置 / 翻转 / 旋转 / 替换形状", () => {
       "置于底层Ctrl+Shift+[",
       "上移一层Ctrl+]",
       "下移一层Ctrl+[",
+      "自动布局",
     ]);
     for (const entry of entries) expect(entry.querySelector("svg"), entry.textContent ?? "").not.toBeNull();
     fireEvent.click(menuItem(/^置于底层/));

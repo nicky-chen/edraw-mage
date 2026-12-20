@@ -379,6 +379,9 @@ pub struct TextInsertRequest {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/ArrangeAction.ts")]
 pub enum ArrangeAction {
+    AutoLayout {
+        plan: super::layout::LayoutPlan,
+    },
     /// 方向键微调（文档单位）。
     Nudge {
         dx: f64,

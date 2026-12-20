@@ -92,7 +92,8 @@ pub fn handle_selection_by_kind(
             .elements
             .iter()
             .filter(|element| {
-                !element.base().locked
+                !layers::is_locked(page, element)
+                    && !layers::is_hidden(page, element)
                     && !element.base().protection.select
                     && req.kinds.contains(&ElementKindTag::of(element))
             })
@@ -103,6 +104,40 @@ pub fn handle_selection_by_kind(
     scene_snapshot(state, req.zoom)
 }
 
+#[derive(serde::Serialize, ts_rs::TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/LayoutPreview.ts")]
+pub struct LayoutPreview {
+    pub page: crate::engine::dto::PagePreview,
+    pub count: u32,
+}
+pub fn handle_layout_preview(
+    state: &mut EngineState,
+    req: crate::engine::layout::LayoutPlan,
+) -> AppResult<LayoutPreview> {
+    let editor = state
+        .editor
+        .as_ref()
+        .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
+    let mut page = active_page(editor)?.clone();
+    let changes = crate::engine::layout::arrange(&page, &expanded_selection(&page, editor), &req)?;
+    let count = changes.elements.len() as u32;
+    ops::apply_elements(&mut page.elements, &changes.elements);
+    if let Some(grown) = ops::expand_page_to_content(&page) {
+        page = grown;
+    }
+    Ok(LayoutPreview {
+        page: super::doc::page_preview(state, editor.doc.active_page, &page),
+        count,
+    })
+}
+#[tauri::command]
+pub fn layout_preview(
+    state: State<'_, SharedState>,
+    req: crate::engine::layout::LayoutPlan,
+) -> AppResult<LayoutPreview> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_layout_preview(&mut guard, req)
+}
 pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     {
@@ -191,6 +226,9 @@ fn plan_arrange(
         .map(|element| element.base().id.as_str())
         .collect();
     let change = match action {
+        ArrangeAction::AutoLayout { ref plan } => {
+            crate::engine::layout::arrange(page, &selected, plan)?
+        }
         ArrangeAction::Nudge { dx, dy } => {
             // 没有可动元素时静默忽略：方向键在空选区上不该弹错误。两头都钉在元素上的
             // 连接线不算可动（走向由两端的元素决定）：只选了它时微调什么都不发生。

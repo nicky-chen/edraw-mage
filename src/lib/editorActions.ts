@@ -380,6 +380,7 @@ export interface EditorActions {
   /** 标尺单位（看图的习惯，记在本地）：设计 → 页面设置的「单位」与标尺左上角共用。 */
   rulerUnit: RulerUnit;
   setRulerUnit: (unit: RulerUnit) => void;
+  openLayout:()=>void;
 }
 
 const noop = () => undefined;
@@ -498,6 +499,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openNoteDialog: noop,
   rulerUnit: readRulerUnit(),
   setRulerUnit: writeRulerUnit,
+  openLayout:noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

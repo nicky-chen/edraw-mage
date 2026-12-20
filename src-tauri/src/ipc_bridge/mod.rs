@@ -321,6 +321,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             commands::element_meta::handle_link_open(req)?;
             serde_json::to_value(()).map_err(AppError::from)
         }),
+        ("layout_preview", |state, body| {
+            bridge(state, body, "req", commands::arrange::handle_layout_preview)
+        }),
         ("local_ai", |state, body| {
             bridge(state, body, "req", commands::ai::handle_local_ai)
         }),

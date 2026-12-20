@@ -165,23 +165,30 @@ pub fn handle_pages_render(state: &EngineState) -> AppResult<Vec<PagePreview>> {
         .pages
         .iter()
         .enumerate()
-        .map(|(index, page)| PagePreview {
-            index: index as u32,
-            id: page.id.clone(),
-            name: page.name.clone(),
-            width: page.size.width,
-            height: page.size.height,
-            background: page.background.clone(),
-            // 页面装饰（水印 → 边框 → 标题）：演示层照着画，背景之后、元素之前
-            frame: page.frame.clone(),
-            watermark: page.watermark.clone(),
-            decorations: crate::engine::decoration::page_decorations(page, &state.fonts),
-            items: render_page(page, &state.fonts),
-            background_image: background_image_ref(page),
-        })
+        .map(|(index, page)| page_preview(state, index, page))
         .collect())
 }
 
+pub(super) fn page_preview(
+    state: &EngineState,
+    index: usize,
+    page: &crate::engine::model::Page,
+) -> PagePreview {
+    PagePreview {
+        index: index as u32,
+        id: page.id.clone(),
+        name: page.name.clone(),
+        width: page.size.width,
+        height: page.size.height,
+        background: page.background.clone(),
+        // 页面装饰（水印 → 边框 → 标题）：演示层照着画，背景之后、元素之前
+        frame: page.frame.clone(),
+        watermark: page.watermark.clone(),
+        decorations: crate::engine::decoration::page_decorations(page, &state.fonts),
+        items: render_page(page, &state.fonts),
+        background_image: background_image_ref(page),
+    }
+}
 #[tauri::command]
 pub fn pages_render(state: State<'_, SharedState>) -> AppResult<Vec<PagePreview>> {
     let guard = state.lock().map_err(|_| AppError::StateLock)?;

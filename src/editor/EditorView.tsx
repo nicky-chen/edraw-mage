@@ -1,3 +1,4 @@
+import {LayoutDialog} from "./LayoutDialog";
 import { AiContext,AiWorkspace } from "@/components/LocalAi";
 import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -349,6 +350,7 @@ export function EditorView({
 }: EditorViewProps) {
   const { t } = useTranslation();
   const ai=useContext(AiContext);
+  const [layoutOpen,setLayoutOpen]=useState(false);
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [railActive, setRailActive] = useState<RailItemId>("symbols");
@@ -1320,6 +1322,7 @@ export function EditorView({
     },
     openLinkDialog: () => setLinkDialogOpen(true),
     openNoteDialog: () => setNoteDialogOpen(true),
+    openLayout:()=>setLayoutOpen(true),
   };
 
   /** 链接 / 注释对话框：正常视图与专注模式都要能开（画布右键菜单在两种视图里都在）。 */
@@ -1498,6 +1501,7 @@ export function EditorView({
           replace={replaceText}
           goTo={goToHit}
         />
+        {layoutOpen&&<LayoutDialog close={()=>setLayoutOpen(false)}/>}
         <MermaidDialog
           open={mermaidOpen}
           onClose={() => setMermaidOpen(false)}

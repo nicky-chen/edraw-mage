@@ -376,6 +376,8 @@ export function ArrangeGroup() {
               shortcut: key("sendBackward"),
               onPick: () => arrange({ kind: "reorder", order: "backward" }),
             },
+            menuSeparator(),
+            {label:t("autoLayout.title"),iconNode:<Glyph name="toFront" />,onPick:actions.openLayout,disabled:sel.items.length<2},
           ]}
         />
         <SplitMenu

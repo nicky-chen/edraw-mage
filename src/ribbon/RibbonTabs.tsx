@@ -887,7 +887,7 @@ const TASK_ICONS=[Bot,Workflow,ImagePlus,ScanSearch,BookOpen,Scissors,Eraser,Wan
 function AiTab(){
  const ai=useContext(AiContext);
  const {t}=useTranslation();
- const {scene}=useEditorActions();
+ const {scene,openLayout}=useEditorActions();
  const selected=scene?.selection?.ids;
  const item=selected?.length===1?scene?.items.find(el=>el.id===selected[0]):undefined;
  const buttons=AI_TASKS.map((task,index)=>{
@@ -897,7 +897,9 @@ function AiTab(){
  return <button key={task} type="button" disabled={disabled} title={t(disabled?"ai.error.selection":`ai.scope.${task}`)} className="flex h-16 min-w-16 flex-col items-center justify-center gap-2 rounded-md px-2 text-xs hover:bg-accent disabled:text-disabled" onClick={()=>ai.open(task)}>
  <Glyph size={24} strokeWidth={1.6} className={disabled?"text-disabled":"text-primary"}/>{t(`ai.task.${task}`)}</button>;
  });
- return <><RibbonGroup label={t("ai.createGroup")}>{buttons.slice(0,5)}</RibbonGroup><RibbonGroup label={t("ai.tools")}>{buttons.slice(5)}</RibbonGroup></>;
+ return <><RibbonGroup label={t("ai.createGroup")}>{buttons.slice(0,5)}</RibbonGroup><RibbonGroup label={t("ai.tools")}>{buttons.slice(5)}
+ <button type="button" className="flex h-16 min-w-16 flex-col items-center justify-center gap-2 rounded-md px-2 text-xs hover:bg-accent disabled:text-disabled" disabled={!scene} onClick={openLayout}><Workflow size={24} className="text-primary"/>{t("autoLayout.tidy")}</button>
+ </RibbonGroup></>;
 }
 export const RIBBON_TAB_CONTENT: Partial<Record<RibbonTabId, ComponentType>> = {
   home: HomeTab,

@@ -45,6 +45,23 @@ export async function exercise(origin, url, call) {
     await b("撤销").click();
     await p.locator("[data-canvas=page] g[data-element-id]").nth(5).waitFor({ state: "detached" });
     assert.equal((await call("scene_get", { zoom: 1 })).items.length, 3);
+    const before = await call("scene_get", { zoom: 1 });
+    await b("一键整理").click();
+    const layout = p.getByRole("dialog", { name: "自动布局" });
+    await layout.getByRole("button", { name: "横向树形" }).click();
+    await layout.getByRole("img").waitFor();
+    await snap("layout");
+    const coords = (s) => s.items.filter((i) => i.kind !== "connector").map((i) => [i.x, i.y]);
+    assert.deepEqual(coords(await call("scene_get", { zoom: 1 })), coords(before));
+    const arranged = p.waitForResponse((r) => r.url().endsWith("/arrange"));
+    await layout.getByRole("button", { name: "应用" }).click();
+    await arranged;
+    const after = await call("scene_get", { zoom: 1 });
+    assert.notDeepEqual(coords(after), coords(before));
+    const undo = p.waitForResponse((r) => r.url().endsWith("/undo"));
+    await b("撤销").click();
+    await undo;
+    assert.deepEqual(coords(await call("scene_get", { zoom: 1 })), coords(before));
     assert.deepEqual(errors, []);
   } catch (e) {
     await snap("ai-failure");

@@ -1,3 +1,5 @@
+import type {LayoutPlan} from "@/lib/types/bindings/LayoutPlan";
+import type {LayoutPreview} from "@/lib/types/bindings/LayoutPreview";
 import type { AiReply } from "@/lib/types/bindings/AiReply";
 import type { AiRequest } from "@/lib/types/bindings/AiRequest";
 // 与后端通信的唯一入口。
@@ -624,4 +626,8 @@ export function linkOpen(req: LinkOpenRequest): Promise<void> {
 
 export function localAi(req: AiRequest) {
   return call<AiReply>("local_ai", { req });
+}
+
+export function layoutPreview(req:LayoutPlan){
+ return call<LayoutPreview>("layout_preview",{req});
 }
