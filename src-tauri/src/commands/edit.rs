@@ -189,7 +189,16 @@ pub fn handle_text_insert(state: &mut EngineState, req: TextInsertRequest) -> Ap
         }
         let mut element = Element::Text(TextElement {
             base: ElementBase::new(req.x, req.y, req.width, req.height),
-            text: TextProps::for_text_box(String::new(), style),
+            text: {
+                let mut text = TextProps::for_text_box(String::new(), style);
+                if let Some(value) = req.wrap {
+                    text.wrap = value;
+                }
+                if let Some(value) = req.auto_fit {
+                    text.auto_fit = value;
+                }
+                text
+            },
             // 新文本框没有底也没有边框
             style: Default::default(),
         });

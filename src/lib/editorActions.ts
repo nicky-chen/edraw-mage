@@ -1,3 +1,4 @@
+import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
 import { createContext, useContext } from "react";
 
 import type { ImagePick } from "@/lib/imageAssets";
@@ -381,6 +382,8 @@ export interface EditorActions {
   rulerUnit: RulerUnit;
   setRulerUnit: (unit: RulerUnit) => void;
   openLayout:()=>void;
+  textDefaults?: Pick<TextInsertRequest,"wrap"|"auto_fit">;
+  setTextDefaults?: (next: Pick<TextInsertRequest,"wrap"|"auto_fit">) => void;
 }
 
 const noop = () => undefined;
@@ -500,6 +503,8 @@ const EMPTY_ACTIONS: EditorActions = {
   rulerUnit: readRulerUnit(),
   setRulerUnit: writeRulerUnit,
   openLayout:noop,
+  textDefaults:{},
+  setTextDefaults:noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

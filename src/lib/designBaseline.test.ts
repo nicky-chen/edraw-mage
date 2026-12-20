@@ -248,7 +248,7 @@ describe("设计基线 · 海拔", () => {
     const allowed: Record<string, RegExp> = {
       "src/components/ui/Modal.tsx": /^shadow-lg$/,
       "src/editor/ErrorBanner.tsx": /^shadow-lg$/,
-      "src/ribbon/RibbonMenu.tsx": /^shadow-lg$/,
+      "src/ribbon/RibbonMenu.tsx": /^shadow-md$/,
       // 符号库面板里的下拉 / 右键菜单（library 不能依赖 ribbon，是一份局部实现）
       "src/library/Menu.tsx": /^shadow-lg$/,
       "src/components/ui/ContextMenu.tsx": /^shadow-lg$/,

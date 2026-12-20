@@ -80,6 +80,8 @@ fn text_box(state: &mut EngineState, x: f64, y: f64, w: f64, h: f64, content: &s
     let id = handle_text_insert(
         state,
         TextInsertRequest {
+            wrap: None,
+            auto_fit: None,
             x,
             y,
             width: w,

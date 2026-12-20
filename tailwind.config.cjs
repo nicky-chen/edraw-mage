@@ -1,6 +1,10 @@
 /** @type {import('tailwindcss').Config} */
 // 外壳实测尺寸（pt）。名字即区域，改值先改 DESIGN.md。
 const shellSizes = {
+  "tool-row": "30px",
+  "shape-popup": "180px",
+  "text-popup": "192px",
+  "connector-popup": "144px",
   "ai-home": "860px",
   "ai-panel": "399px",
   "ai-input": "183px",
@@ -46,6 +50,7 @@ module.exports = {
     extend: {
       screens: { expanded: "1340px" },
       colors: {
+        "menu-hover": "hsl(var(--menu-hover))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         card: {
@@ -121,6 +126,8 @@ module.exports = {
       },
       // 外壳实测尺寸（见 DESIGN.md 第六、七节）：同时登记为宽度与高度刻度，避免任意值
       margin: {"start-inset":shellSizes["start-inset"]},
+      minWidth: shellSizes,
+      fontSize: { menu: ["13px", "18px"] },
       width: shellSizes,
       maxWidth: { "search-box": shellSizes["search-box"] },
       height: shellSizes,

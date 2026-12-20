@@ -400,6 +400,7 @@ export function EditorView({
   /** 格式刷锁定（双击按钮）：套用一次后不收，连续套到后面选中的元素上。 */
   const [formatBrushLocked, setFormatBrushLocked] = useState(false);
   /** 「形状」工具当前用的绘图工具。 */
+  const [textDefaults,setTextDefaults]=useState<NonNullable<EditorActions["textDefaults"]>>({});
   const [drawTool, setDrawToolState] = useState<DrawTool>("rectangle");
   /** 连接线工具当前的线型。 */
   const [connectorKind, setConnectorKindState] = useState<ConnectorKind>("orthogonal");
@@ -1040,7 +1041,7 @@ export function EditorView({
     }
     const spot = placeAtVisibleCenter(TEXT_BOX.width, TEXT_BOX.height);
     void session
-      .insertTextBox(spot.x, spot.y, TEXT_BOX.width, TEXT_BOX.height, zoom)
+      .insertTextBox(spot.x, spot.y, TEXT_BOX.width, TEXT_BOX.height, zoom, textDefaults)
       .then((next) => {
         const id = next?.selection?.ids[0];
         if (id) void session.commitText(id, char, zoom);
@@ -1135,7 +1136,7 @@ export function EditorView({
     // 「文本」按钮：文本框放到可视区正中（平移、放大后也在看得见的地方）
     insertText: () => {
       const spot = placeAtVisibleCenter(TEXT_BOX.width, TEXT_BOX.height);
-      void session.insertTextBox(spot.x, spot.y, TEXT_BOX.width, TEXT_BOX.height, zoom);
+      void session.insertTextBox(spot.x, spot.y, TEXT_BOX.width, TEXT_BOX.height, zoom, textDefaults);
     },
     // 「文字」面板的预置样式：样式随插入一起落下（一步撤销），插完直接进入输入
     insertStyledText: (style, size) => {
@@ -1323,6 +1324,7 @@ export function EditorView({
     openLinkDialog: () => setLinkDialogOpen(true),
     openNoteDialog: () => setNoteDialogOpen(true),
     openLayout:()=>setLayoutOpen(true),
+    textDefaults, setTextDefaults,
   };
 
   /** 链接 / 注释对话框：正常视图与专注模式都要能开（画布右键菜单在两种视图里都在）。 */

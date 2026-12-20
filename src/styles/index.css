@@ -25,6 +25,7 @@
     --tertiary: 0 0% 56%; /* 弱文字 #8f8f8f：功能区组名、标尺数字 */
     --disabled: 0 0% 73%; /* 不可用状态的图标与文字 */
     --badge: 29 88% 56%; /* 「NEW」角标底色 #f28b2b */
+    --menu-hover: 225 27% 94%;
     --accent: 210 100% 93%; /* 选中底色 #d9ecff */
     --accent-foreground: 211 100% 40%;
     --destructive: 0 85% 55%;

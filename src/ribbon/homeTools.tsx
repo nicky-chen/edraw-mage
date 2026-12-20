@@ -25,6 +25,10 @@ type GlyphName =
   | "rectangle"
   | "ellipse"
   | "line"
+  | "orthogonal"
+  | "port"
+  | "fixedText"
+  | "fitText"
   | "bezier"
   | "selectAll"
   | "byKind"
@@ -33,10 +37,10 @@ type GlyphName =
   | "freehand";
 
 /** 24 网格、1.8 描边的小图形，与自绘图标同一套视觉规格；只用图标色。 */
-function Glyph({ name, size = 16 }: { name: GlyphName; size?: number }) {
+function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
   const ink = "stroke-icon-ink";
-  const blue = "stroke-icon-blue";
-  const body = `fill-icon-blue-light ${blue}`;
+  const blue = size === 18 ? ink : "stroke-icon-blue";
+  const body = size === 18 ? ink : `fill-icon-blue-light ${blue}`;
   return (
     <svg
       viewBox="0 0 24 24"
@@ -49,6 +53,17 @@ function Glyph({ name, size = 16 }: { name: GlyphName; size?: number }) {
       className="shrink-0"
       aria-hidden="true"
     >
+      {(name === "fixedText" || name === "fitText") && (
+        <>
+          <rect x="1" y="1" width="22" height="22" strokeDasharray="1 4" className={ink} />
+          <path d="M7 9V7H17V9M12 7V17M10 17H14" className={ink} />
+          {name === "fixedText" && <path d="M2 22L22 2" className={ink} />}
+        </>
+      )}
+      {name === "port" && <path d="m5 5 14 14m-14 0 14-14M4 7V4h3m10 0h3v3m0 10v3h-3M7 20H4v-3" className={ink}/>}
+      {name === "orthogonal" && <g className={ink}>
+        <path d="M5 5h7v14h7"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/>
+      </g>}
       {name === "rectangle" && (
         <rect x="4" y="6.5" width="16" height="11" rx="1.5" className={body} />
       )}
@@ -56,16 +71,36 @@ function Glyph({ name, size = 16 }: { name: GlyphName; size?: number }) {
       {name === "line" && (
         <>
           <path d="M6 18 18 6" className={blue} />
-          <circle cx="5.5" cy="18.5" r="1.6" className="fill-icon-blue" />
-          <circle cx="18.5" cy="5.5" r="1.6" className="fill-icon-blue" />
+          <circle
+            cx="5.5"
+            cy="18.5"
+            r="1.6"
+            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+          />
+          <circle
+            cx="18.5"
+            cy="5.5"
+            r="1.6"
+            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+          />
         </>
       )}
       {name === "bezier" && (
         <>
           <path d="M5 18c5-13 9-13 14 0" className={blue} />
           <path d="M5 18 9 8.5M19 18 15 8.5" className="stroke-icon-gray" />
-          <circle cx="5" cy="18" r="1.6" className="fill-icon-blue" />
-          <circle cx="19" cy="18" r="1.6" className="fill-icon-blue" />
+          <circle
+            cx="5"
+            cy="18"
+            r="1.6"
+            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+          />
+          <circle
+            cx="19"
+            cy="18"
+            r="1.6"
+            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+          />
         </>
       )}
       {name === "selectAll" && (
@@ -81,15 +116,35 @@ function Glyph({ name, size = 16 }: { name: GlyphName; size?: number }) {
       {name === "curved" && (
         <>
           <path d="M5 18.5c6.5 0 7.5-13 14-13" className={ink} />
-          <circle cx="5" cy="18.5" r="1.6" className="fill-icon-blue" />
-          <circle cx="19" cy="5.5" r="1.6" className="fill-icon-blue" />
+          <circle
+            cx="5"
+            cy="18.5"
+            r="1.6"
+            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+          />
+          <circle
+            cx="19"
+            cy="5.5"
+            r="1.6"
+            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+          />
         </>
       )}
       {name === "straight" && (
         <>
           <path d="M5 18.5 19 5.5" className={ink} />
-          <circle cx="5" cy="18.5" r="1.6" className="fill-icon-blue" />
-          <circle cx="19" cy="5.5" r="1.6" className="fill-icon-blue" />
+          <circle
+            cx="5"
+            cy="18.5"
+            r="1.6"
+            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+          />
+          <circle
+            cx="19"
+            cy="5.5"
+            r="1.6"
+            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+          />
         </>
       )}
       {name === "freehand" && (
@@ -138,7 +193,6 @@ function CellButton({
       )}
     >
       <Icon name={icon} size={17} className={cn(disabled && "opacity-50")} />
-
     </button>
   );
 }
@@ -250,9 +304,15 @@ export function ToolsGroup() {
 
   // 文字块属性的开关：选中的元素里有能放文字的才可用，反映第一个的现状
   const textTarget = textTargetOf(scene?.items ?? [], ids);
-  const hasText = textTarget !== undefined;
-  const wrap = textTarget?.text_wrap !== false;
-  const resizeWithText = textTarget?.auto_fit === "resize_shape";
+  const hasText = textTarget !== undefined || !ids.length;
+  const wrap = textTarget ? textTarget.text_wrap !== false : actions.textDefaults?.wrap !== false;
+  const resizeWithText = textTarget
+    ? textTarget.auto_fit === "resize_shape"
+    : actions.textDefaults?.auto_fit !== "none";
+  const applyText = (patch: NonNullable<typeof actions.textDefaults>) => {
+    if (textTarget) actions.setTextProps(patch);
+    else actions.setTextDefaults?.({ ...actions.textDefaults, ...patch });
+  };
 
   // 自动避障：选中的全是连接线时反映那几条的现状，改的是它们（顺带记作新线的默认值）；
   // 否则是新线默认值的开关
@@ -309,6 +369,7 @@ export function ToolsGroup() {
           </RibbonMenu>
           <RibbonMenu
             label={shapesLabel}
+            popupClassName="min-w-shape-popup"
             trigger={SplitTrigger}
             triggerProps={{
               onMain: () => actions.setDrawTool(drawTool),
@@ -344,6 +405,7 @@ export function ToolsGroup() {
         <div className="flex items-center gap-0.5">
           <RibbonMenu
             label={textLabel}
+            popupClassName="min-w-text-popup"
             icon="textTool"
             trigger={SplitTrigger}
             triggerProps={{
@@ -355,62 +417,70 @@ export function ToolsGroup() {
           >
             <RibbonMenuRadioItem
               label={t("ribbon.tools.noResize")}
+              iconNode={<Glyph name="fixedText" />}
               disabled={!hasText}
               checked={!resizeWithText}
-              onPick={() => actions.setTextProps({ auto_fit: "none" })}
+              onPick={() => applyText({ auto_fit: "none" })}
             />
             <RibbonMenuRadioItem
               label={t("ribbon.tools.fitText")}
+              iconNode={<Glyph name="fitText" />}
               disabled={!hasText}
               checked={resizeWithText}
-              onPick={() => actions.setTextProps({ auto_fit: "resize_shape" })}
+              onPick={() => applyText({ auto_fit: "resize_shape" })}
             />
+            <RibbonMenuSeparator />
             <RibbonMenuCheckItem
               label={t("ribbon.tools.wrap")}
               disabled={!hasText}
               checked={wrap}
-              onPick={() => actions.setTextProps({ wrap: !wrap })}
+              onPick={() => applyText({ wrap: !wrap })}
             />
           </RibbonMenu>
           <RibbonMenu
             label={connectorLabel}
+            popupClassName="min-w-connector-popup"
             trigger={SplitTrigger}
             triggerProps={{
-              onMain: () => actions.setConnectorKind(connectorKind),
+              onMain: () =>
+                freehandConnector
+                  ? actions.setTool("connector")
+                  : actions.setConnectorKind(connectorKind),
               active: tool === "connector",
               arrowLabel: more(connectorLabel),
-              iconNode: freehandConnector ? <Glyph name="freehand" size={20}/> : connectorGlyph(connectorKind, 20),
+              iconNode: freehandConnector ? (
+                <Glyph name="freehand" size={20} />
+              ) : (
+                connectorGlyph(connectorKind, 20)
+              ),
             }}
           >
             {(["orthogonal", "curved", "straight"] as const).map((kind) => (
               <RibbonMenuIconItem
                 key={kind}
                 label={t(`ribbon.tools.${kind}`)}
-                iconNode={
-                  kind === "orthogonal" ? (
-                    <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-                      <Icon name="connector" size={16} />
-                    </span>
-                  ) : (
-                    <Glyph name={kind} />
-                  )
-                }
+                iconNode={<Glyph name={kind} />}
                 active={tool === "connector" && !freehandConnector && connectorKind === kind}
-                onPick={() => {setFreehandConnector(false);actions.setConnectorKind(kind);}}
+                onPick={() => {
+                  setFreehandConnector(false);
+                  actions.setConnectorKind(kind);
+                }}
               />
             ))}
             <RibbonMenuIconItem
               label={t("ribbon.tools.freehand")}
               iconNode={<Glyph name="freehand" />}
               active={freehandConnector}
-              onPick={() => {setFreehandConnector(!freehandConnector); actions.setTool("connector");}}
+              onPick={() => {
+                setFreehandConnector(true);
+                actions.setTool("connector");
+              }}
             />
-            <RibbonMenuSeparator />
             <RibbonMenuIconItem
               label={b("portTool")}
               active={tool === "ports"}
-              icon="portTool"
-              onPick={() => actions.setTool(tool === "ports" ? "select" : "ports")}
+              iconNode={<Glyph name="port" />}
+              onPick={() => actions.setTool("ports")}
             />
             <RibbonMenuSeparator />
             <RibbonMenuCheckItem

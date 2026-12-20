@@ -398,7 +398,7 @@ function LineTab() {
                   : "text-foreground hover:bg-secondary",
               )}
             >
-              {t(`ribbon.tools.${kind}`)}
+              {t(`ribbon.lineTypes.${kind}`)}
             </button>
           ))}
         </div>

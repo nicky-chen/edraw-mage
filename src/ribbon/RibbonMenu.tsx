@@ -133,6 +133,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   onOpen,
   open,
   onOpenChange,
+  popupClassName,
   description,
 }: {
   label: string;
@@ -143,6 +144,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   description?: string;
   /** 菜单条目：点一下执行并收起；分隔线画一条横线。 */
   items?: RibbonMenuEntry[];
+  popupClassName?: string;
   /** 自定义浮层内容（色板、线宽这类非列表内容）。 */
   children?: ReactNode;
   /** 默认触发器只显示图标。 */
@@ -244,6 +246,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     if (document.activeElement?.closest("[data-canvas-viewport] [contenteditable='true']")) return;
     const target =
       popup.querySelector<HTMLElement>("[data-autofocus]") ??
+      popup.querySelector<HTMLElement>('button[role="menuitemradio"][aria-checked="true"]:not([aria-disabled="true"])') ??
       popup.querySelector<HTMLElement>(NAVIGABLE);
     target?.focus();
   }, [isOpen, positioned]);
@@ -252,19 +255,28 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   // 打开后才取到的内容（字体列表）把浮层撑大时要再贴一次，所以盯着它的尺寸。
   useLayoutEffect(() => {
     const popup = popupRef.current;
-    if (!isOpen || !popup) return;
+    if (!isOpen || !positioned || !popup) return;
     const keepInside = () => {
-      const box = popup.getBoundingClientRect();
-      const shiftX = Math.min(0, window.innerWidth - POPUP_MARGIN - box.right);
-      const shiftY = Math.min(0, window.innerHeight - POPUP_MARGIN - box.bottom);
-      if (shiftX < -0.5) popup.style.left = `${box.left + shiftX}px`;
-      if (shiftY < -0.5) popup.style.top = `${box.top + shiftY}px`;
+      const trigger = rootRef.current?.getBoundingClientRect();
+      if (!trigger) return;
+      const { width, height } = popup.getBoundingClientRect();
+      const fit = (at: number, extent: number, limit: number) =>
+        Math.max(POPUP_MARGIN, Math.min(at, limit - extent - POPUP_MARGIN));
+      popup.style.left = fit(trigger.left, width, window.innerWidth) + "px";
+      popup.style.top = fit(trigger.bottom + 2, height, window.innerHeight) + "px";
     };
     keepInside();
     const observer = new ResizeObserver(keepInside);
     observer.observe(popup);
-    return () => observer.disconnect();
-  }, [isOpen]);
+    if (rootRef.current) observer.observe(rootRef.current);
+    window.addEventListener("resize", keepInside);
+    window.addEventListener("scroll", keepInside, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", keepInside);
+      window.removeEventListener("scroll", keepInside, true);
+    };
+  }, [isOpen, positioned]);
 
   const pick = (onPick: () => void) => {
     changeOpen(false);
@@ -274,10 +286,13 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   /** 方向键归菜单：在菜单项之间循环；焦点在输入框里时不抢（那是输入框自己的步进）。 */
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const key = event.key;
+    if (key !== "Escape") event.stopPropagation();
     if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
-    // 弹层开着：方向键不再冒泡到编辑器的快捷键（那会挪动画布上的元素）
-    event.stopPropagation();
-    if (event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]")) {
+
+    if (
+      event.target instanceof Element &&
+      event.target.closest("input, textarea, [contenteditable]")
+    ) {
       return;
     }
     const entries = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(NAVIGABLE));
@@ -301,7 +316,24 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   // 调用处的 triggerProps 已按 `trigger` 的入参校验过；这里按公共入参渲染，额外入参原样透传
   const Trigger = (trigger ?? ButtonTrigger) as ComponentType<RibbonMenuTriggerProps>;
   return (
-    <div ref={rootRef} className="relative">
+    <div
+      ref={rootRef}
+      className="relative"
+      onKeyDown={(e) => {
+        if (
+          isOpen ||
+          disabled ||
+          !(e.target instanceof HTMLElement) ||
+          !e.target.closest('[aria-haspopup="menu"]')
+        )
+          return;
+        if (e.key === "ArrowDown" || (e.altKey && e.key === "ArrowUp")) {
+          e.preventDefault();
+          e.stopPropagation();
+          toggle();
+        }
+      }}
+    >
       <Trigger
         label={label}
         disabled={disabled}
@@ -318,8 +350,17 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
           role="menu"
           aria-label={label}
           onKeyDown={onKeyDown}
-          style={{ position: "fixed", left: anchor.left, top: anchor.top }}
-          className="z-20 mt-0.5 min-w-32 rounded-md border border-border bg-background p-1 text-xs text-foreground shadow-lg"
+          style={{
+            position: "fixed",
+            left: anchor.left,
+            top: anchor.top,
+            maxHeight: "calc(100vh - " + POPUP_MARGIN * 2 + "px)",
+            maxWidth: "calc(100vw - " + POPUP_MARGIN * 2 + "px)",
+          }}
+          className={cn(
+            "z-20 w-max min-w-32 overflow-auto overscroll-contain rounded-md bg-background px-1.5 py-2 text-xs text-foreground shadow-md ring-1 ring-border/40",
+            popupClassName,
+          )}
         >
           {items?.map((item, index) =>
             isSeparator(item) ? (
@@ -334,8 +375,8 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
                 disabled={item.disabled}
                 onClick={() => pick(item.onPick)}
                 className={cn(
-                  "flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left hover:bg-accent hover:text-primary disabled:text-disabled disabled:hover:bg-transparent",
-                  item.active && "bg-accent text-primary",
+                  "flex h-tool-row w-full items-center gap-1.5 rounded-sm px-3 text-left text-menu hover:bg-menu-hover focus-visible:bg-menu-hover disabled:text-disabled disabled:hover:bg-transparent",
+                  item.active && "bg-menu-hover",
                 )}
               >
                 {item.iconNode ? (
@@ -350,9 +391,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
                   <Icon name={item.icon} size={16} />
                 ) : null}
                 <span className="flex-1 whitespace-nowrap">{item.label}</span>
-                {item.shortcut && (
-                  <span className="ml-4 text-tertiary">{item.shortcut}</span>
-                )}
+                {item.shortcut && <span className="ml-4 text-tertiary">{item.shortcut}</span>}
               </button>
             ),
           )}
@@ -563,7 +602,7 @@ export function BigButtonTrigger({
 
 /** 菜单里的分隔线：把文件弹层这类菜单分段。 */
 export function RibbonMenuSeparator() {
-  return <div role="separator" className="mx-1 my-1 h-px bg-border" />;
+  return <div role="separator" className="my-1 h-px bg-border" />;
 }
 
 /**
@@ -691,8 +730,10 @@ function EntryMark({ checked, children }: { checked: boolean; children?: ReactNo
   return (
     <span
       className={cn(
-        "flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border bg-background",
-        checked ? "border-primary text-primary" : "border-muted-foreground/50",
+        "mx-px flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border",
+        checked
+          ? "border-primary bg-primary text-primary-foreground"
+          : "border-border bg-background",
       )}
     >
       {children}
@@ -723,6 +764,7 @@ function MenuEntry({
       type="button"
       role={role}
       aria-current={active ? "true" : undefined}
+      tabIndex={disabled ? -1 : undefined}
       {...stateAttr}
       aria-disabled={disabled || undefined}
       title={title ?? label}
@@ -732,12 +774,11 @@ function MenuEntry({
         onPick();
       }}
       className={cn(
-        "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs",
+        "flex h-tool-row w-full items-center gap-1.5 whitespace-nowrap rounded-sm px-3 text-left text-menu",
         disabled
           ? "cursor-default text-disabled"
-          : active
-            ? "bg-accent text-primary hover:bg-accent"
-            : "text-foreground hover:bg-accent hover:text-primary",
+          : "text-foreground hover:bg-menu-hover focus-visible:bg-menu-hover",
+        active && !disabled && "bg-menu-hover",
       )}
     >
       {children}
@@ -789,7 +830,7 @@ export function RibbonMenuCheckItem({
       onPick={onPick}
       stateAttr={{ "aria-checked": checked }}
     >
-      <EntryMark checked={checked}>{checked && <Icon name="check" size={12} />}</EntryMark>
+      <EntryMark checked={checked}>{checked && <Icon name="check" size={12} className="text-primary-foreground" strokeWidth={3} />}</EntryMark>
       {iconNode ?? (icon && <Icon name={icon} size={16} />)}
       <span className="flex-1 truncate">{label}</span>
     </MenuEntry>
@@ -816,7 +857,9 @@ export function RibbonMenuRadioItem({
       onPick={onPick}
       stateAttr={{ "aria-checked": checked }}
     >
-      <EntryMark checked={checked} />
+      {!iconNode && !icon && (
+        <EntryMark checked={checked}>{checked && <Icon name="check" size={12} className="text-primary-foreground" strokeWidth={3} />}</EntryMark>
+      )}
       {iconNode ?? (icon && <Icon name={icon} size={16} />)}
       <span className="flex-1 truncate">{label}</span>
     </MenuEntry>
@@ -998,7 +1041,10 @@ export function SplitTrigger({
         aria-label={bodyLabel}
         aria-pressed={active}
         disabled={disabled || mainDisabled}
-        onClick={onMain}
+        onClick={() => {
+          if (open) toggle();
+          onMain();
+        }}
         className={cn(
           "flex items-center rounded-l-md text-xs",
           framed && "rounded-l-md",
@@ -1007,8 +1053,8 @@ export function SplitTrigger({
         )}
       >
         {indicator === undefined ? (
-          iconNode ??
-          (icon && <Icon name={icon} size={spec.icon} className={cn(disabled && "opacity-50")} />)
+          (iconNode ??
+          (icon && <Icon name={icon} size={spec.icon} className={cn(disabled && "opacity-50")} />))
         ) : (
           <span className="flex h-4 w-4 flex-col items-center justify-center gap-px">
             <Icon name={icon ?? "caretDown"} size={14} className={cn(disabled && "opacity-50")} />

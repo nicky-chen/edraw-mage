@@ -391,18 +391,18 @@
       "nestedPick": "嵌套選擇",
       "selectAll": "選取全部",
       "byKind": "依類型選擇…",
-      "rectangle": "矩形",
-      "ellipse": "橢圓",
-      "line": "線條",
-      "bezier": "貝茲曲線",
+      "rectangle": "矩形工具",
+      "ellipse": "橢圓工具",
+      "line": "線條工具",
+      "bezier": "貝塞爾曲線工具",
       "repeat": "重複目前工具",
-      "noResize": "不自動調整",
-      "fitText": "根據文字調整",
+      "noResize": "不自動調整文字方塊大小",
+      "fitText": "根據文字調整文字方塊大小",
       "wrap": "自動換行",
-      "orthogonal": "直角連接線",
-      "curved": "曲線",
-      "straight": "直線",
-      "freehand": "自由曲線",
+      "orthogonal": "連接線",
+      "curved": "曲線連接線",
+      "straight": "直線連接線",
+      "freehand": "自由曲線連接線",
       "avoid": "自動避障"
     },
     "clipboard": {
@@ -485,6 +485,12 @@
         "sample": "樣本",
         "confidential": "請勿外傳"
       }
+    },
+    "lineTypes": {
+      "curved": "曲線",
+      "straight": "直線",
+      "orthogonal": "直角連接線",
+      "freehand": "自由曲線"
     }
   },
   "rail": {

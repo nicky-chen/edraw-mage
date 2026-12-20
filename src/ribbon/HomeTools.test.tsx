@@ -159,18 +159,18 @@ describe("功能区 · 工具分组", () => {
     const names = within(menu)
       .getAllByRole("menuitem")
       .map((entry) => entry.textContent);
-    expect(names).toEqual(["矩形", "椭圆", "线条", "贝塞尔曲线"]);
+    expect(names).toEqual(["矩形工具", "椭圆工具", "线条工具", "贝塞尔曲线工具"]);
     // 不是当前工具：不标
-    expect(within(menu).getByRole("menuitem", { name: "矩形" })).not.toHaveAttribute(
+    expect(within(menu).getByRole("menuitem", { name: "矩形工具" })).not.toHaveAttribute(
       "aria-current",
     );
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "椭圆" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "椭圆工具" }));
     expect(actions.setDrawTool).toHaveBeenCalledWith("ellipse");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     // 线条工具：用两头没有箭头的直线承载，主体图标换成一条线
     menu = await openMenu("形状");
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "线条" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "线条工具" }));
     expect(actions.setDrawTool).toHaveBeenLastCalledWith("line");
 
     // 换成线条工具后：主体图标是一条带端点的线
@@ -190,7 +190,7 @@ describe("功能区 · 工具分组", () => {
     ).not.toBeNull();
 
     const menu = await openMenu("形状");
-    expect(within(menu).getByRole("menuitem", { name: "椭圆" })).toHaveAttribute(
+    expect(within(menu).getByRole("menuitem", { name: "椭圆工具" })).toHaveAttribute(
       "aria-current",
       "true",
     );
@@ -199,7 +199,7 @@ describe("功能区 · 工具分组", () => {
   it("形状▾：贝塞尔曲线暂不可用——disabled，提示「即将推出」，点了没反应", async () => {
     mount(<ToolsGroup />);
     const menu = await openMenu("形状");
-    const bezier = within(menu).getByRole("menuitem", { name: "贝塞尔曲线" });
+    const bezier = within(menu).getByRole("menuitem", { name: "贝塞尔曲线工具" });
     expect(bezier).toHaveAttribute("aria-disabled", "true");
     expect(bezier).toHaveAttribute("title", "即将推出");
     // 不可用项仍能聚焦（读得出名字与提示）
@@ -252,11 +252,11 @@ describe("功能区 · 工具分组", () => {
     const actions = mount(<ToolsGroup />, { scene: sceneOf([textBox]) });
 
     let menu = await openMenu("文本");
-    expect(within(menu).getByRole("menuitemradio", { name: "不自动调整" })).toHaveAttribute(
+    expect(within(menu).getByRole("menuitemradio", { name: "不自动调整文本框大小" })).toHaveAttribute(
       "aria-checked",
       "false",
     );
-    expect(within(menu).getByRole("menuitemradio", { name: "根据文字调整" })).toHaveAttribute(
+    expect(within(menu).getByRole("menuitemradio", { name: "根据文字调整文本框大小" })).toHaveAttribute(
       "aria-checked",
       "true",
     );
@@ -269,23 +269,23 @@ describe("功能区 · 工具分组", () => {
     expect(actions.setTextProps).toHaveBeenLastCalledWith({ wrap: true });
 
     menu = await openMenu("文本");
-    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "不自动调整" }));
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "不自动调整文本框大小" }));
     expect(actions.setTextProps).toHaveBeenLastCalledWith({ auto_fit: "none" });
 
     menu = await openMenu("文本");
-    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "根据文字调整" }));
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "根据文字调整文本框大小" }));
     expect(actions.setTextProps).toHaveBeenLastCalledWith({ auto_fit: "resize_shape" });
   });
 
-  it("文本▾：没选中能放文字的元素时三项都不可用", async () => {
+  it("文本▾：空选区设置新文本框，有选区但无文字目标时禁用", async () => {
     mount(<ToolsGroup />);
     let menu = await openMenu("文本");
     for (const [role, name] of [
-      ["menuitemradio", "不自动调整"],
-      ["menuitemradio", "根据文字调整"],
+      ["menuitemradio", "不自动调整文本框大小"],
+      ["menuitemradio", "根据文字调整文本框大小"],
       ["menuitemcheckbox", "自动换行"],
     ] as const) {
-      expect(within(menu).getByRole(role, { name })).toHaveAttribute("aria-disabled", "true");
+      expect(within(menu).getByRole(role, { name })).not.toHaveAttribute("aria-disabled");
     }
 
     cleanup();
@@ -317,9 +317,9 @@ describe("功能区 · 工具分组", () => {
     const names = within(menu)
       .getAllByRole("menuitem")
       .map((entry) => entry.textContent);
-    expect(names).toEqual(["直角连接线", "曲线", "直线", "自由曲线", "连接点工具"]);
+    expect(names).toEqual(["连接线", "曲线连接线", "直线连接线", "自由曲线连接线", "连接点工具"]);
     // 自由曲线：当前关着，点一下打开（同一份开关状态）
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "自由曲线" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "自由曲线连接线" }));
     expect(actions.setFreehandConnector).toHaveBeenCalledWith(true);
     // 连接点工具：点一下切到该工具
     menu = await openMenu("连接线");
@@ -327,16 +327,16 @@ describe("功能区 · 工具分组", () => {
     expect(actions.setTool).toHaveBeenCalledWith("ports");
 
     menu = await openMenu("连接线");
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "曲线" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "曲线连接线" }));
     expect(actions.setConnectorKind).toHaveBeenCalledWith("curved");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     menu = await openMenu("连接线");
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "直线" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "直线连接线" }));
     expect(actions.setConnectorKind).toHaveBeenLastCalledWith("straight");
 
     menu = await openMenu("连接线");
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "直角连接线" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "连接线" }));
     expect(actions.setConnectorKind).toHaveBeenLastCalledWith("orthogonal");
   });
 
@@ -348,7 +348,7 @@ describe("功能区 · 工具分组", () => {
     expect(main.querySelector("svg path")?.getAttribute("d")).toMatch(/^M5 18\.5c/);
 
     const menu = await openMenu("连接线");
-    expect(within(menu).getByRole("menuitem", { name: "曲线" })).toHaveAttribute(
+    expect(within(menu).getByRole("menuitem", { name: "曲线连接线" })).toHaveAttribute(
       "aria-current",
       "true",
     );

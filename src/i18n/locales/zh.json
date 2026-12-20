@@ -391,18 +391,18 @@
       "nestedPick": "嵌套选择",
       "selectAll": "选中全部",
       "byKind": "按类型选择…",
-      "rectangle": "矩形",
-      "ellipse": "椭圆",
-      "line": "线条",
-      "bezier": "贝塞尔曲线",
+      "rectangle": "矩形工具",
+      "ellipse": "椭圆工具",
+      "line": "线条工具",
+      "bezier": "贝塞尔曲线工具",
       "repeat": "重复当前工具",
-      "noResize": "不自动调整",
-      "fitText": "根据文字调整",
+      "noResize": "不自动调整文本框大小",
+      "fitText": "根据文字调整文本框大小",
       "wrap": "自动换行",
-      "orthogonal": "直角连接线",
-      "curved": "曲线",
-      "straight": "直线",
-      "freehand": "自由曲线",
+      "orthogonal": "连接线",
+      "curved": "曲线连接线",
+      "straight": "直线连接线",
+      "freehand": "自由曲线连接线",
       "avoid": "自动避障"
     },
     "clipboard": {
@@ -485,6 +485,12 @@
         "sample": "样例",
         "confidential": "请勿外传"
       }
+    },
+    "lineTypes": {
+      "curved": "曲线",
+      "straight": "直线",
+      "orthogonal": "直角连接线",
+      "freehand": "自由曲线"
     }
   },
   "rail": {

@@ -541,14 +541,14 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
       zoom: 1,
     });
 
-    await pick("文本", "根据文字调整");
+    await pick("文本", "根据文字调整文本框大小");
     expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith({
       style: emptyTextPatch,
       auto_fit: "resize_shape",
       zoom: 1,
     });
 
-    await pick("文本", "不自动调整");
+    await pick("文本", "不自动调整文本框大小");
     expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith({
       style: emptyTextPatch,
       auto_fit: "none",
@@ -556,19 +556,21 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     });
   });
 
-  it("文本▾：没选中能放文字的元素时三项不可用，点了不发命令", async () => {
+  it("文本▾：空选区修改绘图默认值，点了不发样式命令", async () => {
     await openEditor(false);
 
     const menu = await openMenu("文本");
     for (const [role, name] of [
-      ["menuitemradio", "不自动调整"],
-      ["menuitemradio", "根据文字调整"],
+      ["menuitemradio", "不自动调整文本框大小"],
+      ["menuitemradio", "根据文字调整文本框大小"],
       ["menuitemcheckbox", "自动换行"],
     ] as const) {
       const entry = within(menu).getByRole(role, { name });
-      expect(entry).toHaveAttribute("aria-disabled", "true");
-      fireEvent.click(entry);
+      expect(entry).not.toHaveAttribute("aria-disabled");
     }
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox"));
+    const updated=await openMenu("文本");
+    expect(within(updated).getByRole("menuitemcheckbox")).toHaveAttribute("aria-checked","false");
     expect(mocks.setTextStyleOf).not.toHaveBeenCalled();
   });
 
@@ -586,11 +588,11 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
 
     const menu = await openMenu("文本");
-    expect(within(menu).getByRole("menuitemradio", { name: "不自动调整" })).toHaveAttribute(
+    expect(within(menu).getByRole("menuitemradio", { name: "不自动调整文本框大小" })).toHaveAttribute(
       "aria-checked",
       "false",
     );
-    expect(within(menu).getByRole("menuitemradio", { name: "根据文字调整" })).toHaveAttribute(
+    expect(within(menu).getByRole("menuitemradio", { name: "根据文字调整文本框大小" })).toHaveAttribute(
       "aria-checked",
       "true",
     );

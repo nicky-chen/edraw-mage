@@ -372,6 +372,12 @@ pub struct TextInsertRequest {
     #[serde(default)]
     #[ts(optional)]
     pub style: Option<TextStylePatch>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub wrap: Option<bool>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub auto_fit: Option<AutoFit>,
 }
 
 /// 排列类操作（`arrange`）：对当前选择集的一次性修改，每种各落一步撤销（微调连续合并）。

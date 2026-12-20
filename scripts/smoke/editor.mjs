@@ -35,6 +35,62 @@ try {
       await button("新建").click();
       const paper = p.locator("[data-canvas=page]");
       await paper.waitFor();
+      const open = async (name) => {
+        await button(name + "更多选项").click();
+        const menu = p.getByRole("menu", { name, exact: true });
+        await menu.waitFor();
+        return menu;
+      };
+      for (const [name, width, count] of [
+        ["形状", 180, 5],
+        ["文本", 192, 3],
+        ["连接线", 144, 7],
+      ]) {
+        const menu = await open(name);
+        const rows = menu.locator("button");
+        assert.equal(await rows.count(), count);
+        assert.equal((await rows.first().boundingBox()).height, 30);
+        assert.equal(await menu.getByRole("separator").count(), 1);
+        const box = await menu.boundingBox();
+        assert(box.width >= width && box.width <= width + 6, name + " " + JSON.stringify(box));
+        await rows.first().hover();
+        if (process.env.EM_SHOTS)
+          await menu.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
+        await p.keyboard.press("End");
+        assert(await rows.last().evaluate((el) => document.activeElement === el));
+        await p.keyboard.press("Escape");
+        assert(await button(name + "更多选项").evaluate((el) => el === document.activeElement));
+      }
+      const connector = await open("连接线");
+      for (let i = 0; i < 2; i++) {
+        if (i) await open("连接线");
+        await connector.getByText("自由曲线连接线").click();
+      }
+      await open("连接线");
+      assert.equal(
+        await connector.getByText("自由曲线连接线").locator("..").getAttribute("aria-current"),
+        "true",
+      );
+      await button("连接线").click();
+      assert.equal(await connector.count(), 0);
+      await button("选择").click();
+      const textMenu = await open("文本");
+      await textMenu.getByText("自动换行").click();
+      await open("文本");
+      await textMenu.getByText("不自动调整文本框大小").click();
+      await button("文本").click();
+      await p.mouse.move(540, 370);
+      await p.mouse.down();
+      await p.mouse.move(715, 452, { steps: 6 });
+      await p.mouse.up();
+      await p.locator("[data-canvas-viewport] [contenteditable=true]").waitFor();
+      const textScene = await call("scene_get", { zoom: 1 });
+      assert.equal(textScene.items[0].text_wrap, false);
+      assert.equal(textScene.items[0].auto_fit ?? "none", "none");
+      assert.equal(textScene.history.undo.length, 1);
+      await p.keyboard.press("Escape");
+      await button("撤销").click();
+      await paper.locator("g[data-element-id]").first().waitFor({ state: "detached" });
       await button("矩形").click();
       const item = paper.locator("g[data-element-id]").first();
       await item.waitFor();

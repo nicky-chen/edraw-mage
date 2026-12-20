@@ -777,6 +777,8 @@ mod tests {
         let text = handle_text_insert(
             &mut state,
             TextInsertRequest {
+                wrap: None,
+                auto_fit: None,
                 x: 0.0,
                 y: 300.0,
                 width: 100.0,
@@ -991,6 +993,8 @@ mod tests {
         let scene = handle_text_insert(
             &mut state,
             TextInsertRequest {
+                wrap: None,
+                auto_fit: None,
                 x: 100.0,
                 y: 100.0,
                 width: 300.0,
@@ -1025,6 +1029,8 @@ mod tests {
         handle_text_insert(
             &mut state,
             TextInsertRequest {
+                wrap: None,
+                auto_fit: None,
                 x: 100.0,
                 y: 200.0,
                 width: 300.0,
@@ -1052,6 +1058,8 @@ mod tests {
         let scene = handle_text_insert(
             &mut state,
             TextInsertRequest {
+                wrap: None,
+                auto_fit: None,
                 x: 0.0,
                 y: 0.0,
                 width: 100.0,

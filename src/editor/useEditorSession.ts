@@ -1,3 +1,4 @@
+import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -246,8 +247,8 @@ export function useEditorSession() {
     [apply],
   );
   const insertTextBox = useCallback(
-    (x: number, y: number, width: number, height: number, zoom: number) =>
-      apply(() => insertText({ x, y, width, height, zoom })),
+    (x: number, y: number, width: number, height: number, zoom: number, defaults?: Pick<TextInsertRequest,"wrap"|"auto_fit">) =>
+      apply(() => insertText({ x, y, width, height, zoom, ...defaults })),
     [apply],
   );
   /** 插入表格：落点、尺寸与主题由调用方（编辑器）算好，这里只补上缩放并发命令。 */

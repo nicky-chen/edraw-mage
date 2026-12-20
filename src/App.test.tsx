@@ -1434,7 +1434,7 @@ describe("编辑会话接线", () => {
     fireEvent.click(screen.getByRole("button", { name: "形状更多选项" }));
     const shapeMenu = await screen.findByRole("menu", { name: "形状" });
     expect(within(shapeMenu).queryByRole("group")).not.toBeInTheDocument();
-    fireEvent.click(within(shapeMenu).getByRole("menuitem", { name: "椭圆" }));
+    fireEvent.click(within(shapeMenu).getByRole("menuitem", { name: "椭圆工具" }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(mocks.insertShape).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "形状" })).toHaveAttribute("aria-pressed", "true");
@@ -5597,7 +5597,7 @@ describe("工具与剪贴板", () => {
 
   it("绘图工具：按下拖出橡皮筋预览（纯前端），松手按拖出来的矩形落下（exact，不找空位）", async () => {
     const { container } = await openEditorWith();
-    await pick("形状", "矩形");
+    await pick("形状", "矩形工具");
     expect(main("形状")).toHaveAttribute("aria-pressed", "true");
     const { svg, viewport } = canvasNodes(container);
 
@@ -5635,7 +5635,7 @@ describe("工具与剪贴板", () => {
 
   it("绘图工具：往回拖（终点在按下点左上）把位移原样交给引擎，由引擎归一", async () => {
     const { container } = await openEditorWith();
-    await pick("形状", "椭圆");
+    await pick("形状", "椭圆工具");
     const { svg, viewport } = canvasNodes(container);
 
     drag(viewport, [300, 300], [200, 240], svg);
@@ -5658,7 +5658,7 @@ describe("工具与剪贴板", () => {
 
   it("绘图工具：按住 Shift 拖出等比图形（square），归一在引擎里做", async () => {
     const { container } = await openEditorWith();
-    await pick("形状", "矩形");
+    await pick("形状", "矩形工具");
     const { svg, viewport } = canvasNodes(container);
 
     drag(viewport, [200, 200], [260, 240], svg, { shiftKey: true });
@@ -5683,7 +5683,7 @@ describe("工具与剪贴板", () => {
     const { container } = await openEditorWith();
     const { svg, viewport } = canvasNodes(container);
 
-    await pick("形状", "矩形");
+    await pick("形状", "矩形工具");
     drag(viewport, [300, 300], [301, 301], svg);
     await waitFor(() =>
       expect(mocks.insertShape).toHaveBeenCalledWith({
@@ -5704,7 +5704,7 @@ describe("工具与剪贴板", () => {
     expect(container.querySelector('[data-canvas="draw-preview"]')).toBeNull();
 
     mocks.insertShape.mockClear();
-    await pick("形状", "椭圆");
+    await pick("形状", "椭圆工具");
     drag(viewport, [300, 300], [301, 301], svg);
     await waitFor(() =>
       expect(mocks.insertShape).toHaveBeenCalledWith({
@@ -5724,7 +5724,7 @@ describe("工具与剪贴板", () => {
 
   it("线条工具：拖出去是一条两头没有箭头的直线，起点不钉到压着的图形上", async () => {
     const { container } = await openEditorWith();
-    await pick("形状", "线条");
+    await pick("形状", "线条工具");
     expect(main("形状")).toHaveAttribute("aria-pressed", "true");
     const { svg, viewport } = canvasNodes(container);
     const item = container.querySelector('[data-element-id="e1"]');
@@ -5751,7 +5751,7 @@ describe("工具与剪贴板", () => {
     await waitFor(() => expect(main("形状")).toHaveAttribute("aria-pressed", "false"));
 
     // 只点一下不拖：不放线，同样回到选择工具
-    await pick("形状", "线条");
+    await pick("形状", "线条工具");
     mocks.beginGesture.mockClear();
     pointer(viewport, "down", svg, 20, 30);
     pointer(viewport, "up", undefined, 20, 30);
@@ -5780,7 +5780,7 @@ describe("工具与剪贴板", () => {
     await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
 
     // 选曲线、关掉自动避障
-    await pick("连接线", "曲线");
+    await pick("连接线", "曲线连接线");
     await pick("连接线", "自动避障");
     expect(main("连接线")).toHaveAttribute("aria-pressed", "true");
     mocks.beginGesture.mockClear();
@@ -5810,7 +5810,7 @@ describe("工具与剪贴板", () => {
     expect(fireEvent.keyDown(window, { key: "F4" })).toBe(false);
     expect(readRepeat()).toBe(true);
 
-    await pick("形状", "椭圆");
+    await pick("形状", "椭圆工具");
     drag(viewport, [200, 200], [260, 240], svg);
     await waitFor(() => expect(mocks.insertShape).toHaveBeenCalledTimes(1));
     // 画完还停在绘图工具上，可以接着画
@@ -5825,7 +5825,7 @@ describe("工具与剪贴板", () => {
       "aria-checked",
       "true",
     );
-    fireEvent.click(within(menu).getByText("椭圆"));
+    fireEvent.click(within(menu).getByText("椭圆工具"));
 
     // Esc 退出工具：开关本身还开着
     fireEvent.keyDown(window, { key: "Escape" });
@@ -5846,7 +5846,7 @@ describe("工具与剪贴板", () => {
     await pick("连接线", "重复当前工具");
     expect(readRepeat()).toBe(false);
 
-    await pick("形状", "矩形");
+    await pick("形状", "矩形工具");
     drag(viewport, [200, 200], [260, 240], svg);
     await waitFor(() => expect(mocks.insertShape).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(main("形状")).toHaveAttribute("aria-pressed", "false"));
@@ -6025,7 +6025,7 @@ describe("工具与剪贴板", () => {
 
   it("画到一半按 Esc：这一下作废——橡皮筋收掉、工具退出，松手不落图形", async () => {
     const { container } = await openEditorWith();
-    await pick("形状", "矩形");
+    await pick("形状", "矩形工具");
     const { svg, viewport } = canvasNodes(container);
 
     pointer(viewport, "down", svg, 200, 200);
@@ -6044,7 +6044,7 @@ describe("工具与剪贴板", () => {
 
   it("画完之后紧接着的双击不算数：不会再放文本框", async () => {
     const { container } = await openEditorWith();
-    await pick("形状", "矩形");
+    await pick("形状", "矩形工具");
     const { svg, viewport } = canvasNodes(container);
 
     pointer(viewport, "down", svg, 400, 400);
@@ -8219,7 +8219,7 @@ describe("自由曲线连接线与连接点工具", () => {
     const { container } = await openEditorWith();
     const menu=screen.getByRole("button",{name:"连接线更多选项"});
     fireEvent.click(menu);
-    const freehand=await screen.findByRole("menuitem",{name:"自由曲线"});
+    const freehand=await screen.findByRole("menuitem",{name:"自由曲线连接线"});
     expect(freehand).not.toHaveAttribute("aria-current");
     fireEvent.click(freehand);
     // 拖一笔：连接线手势带着 freehand: true
@@ -8248,7 +8248,7 @@ describe("自由曲线连接线与连接点工具", () => {
       shift: false,
     });
     fireEvent.click(menu);
-    expect(await screen.findByRole("menuitem",{name:"自由曲线"})).toHaveAttribute("aria-current","true");
+    expect(await screen.findByRole("menuitem",{name:"自由曲线连接线"})).toHaveAttribute("aria-current","true");
   });
 
   it("连接点工具：提示与标记；点图形加连接点、Alt 点标记删除、拖标记开手势", async () => {

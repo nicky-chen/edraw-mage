@@ -2013,7 +2013,7 @@ export function CanvasStage({
             y: drawing.press.y - TEXT_BOX.height / 2,
             ...TEXT_BOX,
           };
-      const next = await session.insertTextBox(box.x, box.y, box.width, box.height, zoom);
+      const next = await session.insertTextBox(box.x, box.y, box.width, box.height, zoom, actions.textDefaults);
       onEditingChange(next?.selection?.ids[0] ?? null);
       return;
     }
@@ -2647,6 +2647,7 @@ export function CanvasStage({
       TEXT_BOX.width,
       TEXT_BOX.height,
       zoom,
+      actions.textDefaults,
     );
     onEditingChange(next?.selection?.ids[0] ?? null);
   };

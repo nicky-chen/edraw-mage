@@ -461,6 +461,8 @@ mod tests {
         let scene = handle_text_insert(
             state,
             TextInsertRequest {
+                wrap: None,
+                auto_fit: None,
                 x,
                 y: 120.0,
                 width: 160.0,

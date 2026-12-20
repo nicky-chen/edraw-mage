@@ -391,18 +391,18 @@
       "nestedPick": "Nested selection",
       "selectAll": "Select all",
       "byKind": "Select by type…",
-      "rectangle": "Rectangle",
-      "ellipse": "Ellipse",
-      "line": "Line",
-      "bezier": "Bezier curve",
+      "rectangle": "Rectangle tool",
+      "ellipse": "Ellipse tool",
+      "line": "Line tool",
+      "bezier": "Bézier curve tool",
       "repeat": "Repeat current tool",
-      "noResize": "No auto-resize",
-      "fitText": "Resize to fit text",
+      "noResize": "Do not resize text box",
+      "fitText": "Resize text box to fit text",
       "wrap": "Wrap text",
-      "orthogonal": "Right-angle connector",
-      "curved": "Curved",
-      "straight": "Straight",
-      "freehand": "Freehand",
+      "orthogonal": "Connector",
+      "curved": "Curved connector",
+      "straight": "Straight connector",
+      "freehand": "Freehand connector",
       "avoid": "Route around shapes"
     },
     "clipboard": {
@@ -485,6 +485,12 @@
         "sample": "Sample",
         "confidential": "Do Not Distribute"
       }
+    },
+    "lineTypes": {
+      "curved": "Curved",
+      "straight": "Straight",
+      "orthogonal": "Right-angle connector",
+      "freehand": "Freehand"
     }
   },
   "rail": {
