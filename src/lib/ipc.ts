@@ -1,3 +1,4 @@
+import type { VectorTextRun } from "@/lib/types/bindings/VectorTextRun";
 import type { StyleDefaultRequest } from "@/lib/types/bindings/StyleDefaultRequest";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
 import type {ProjectRequest} from "@/lib/types/bindings/ProjectRequest";
@@ -452,6 +453,10 @@ export function textReplace(req: TextReplaceRequest): Promise<SceneDto> {
 /** 形状统计：每一页的图形 / 连接线 / 文本框 / 图片个数（只读，不动文档）。 */
 export function docStats(): Promise<PageStats[]> {
   return call<PageStats[]>("doc_stats");
+}
+
+export function renderVectorText(req: VectorTextRun[]): Promise<PickedImage | null> {
+  return call<PickedImage | null>("vector_text_render", { req });
 }
 
 /** 插入图片：内容是 data URL，图片中心落在 (x, y)（页面坐标），插入后自动选中。 */

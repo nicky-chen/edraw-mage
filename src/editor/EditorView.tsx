@@ -1,3 +1,4 @@
+import { VectorTextDialog } from "@/ribbon/VectorTextDialog";
 import {pageTarget} from "@/lib/linkRules";
 import type {LinkEntry} from "@/lib/types/bindings/LinkEntry";
 import { FormulaDialog } from "@/ribbon/FormulaDialog";
@@ -364,6 +365,7 @@ export function EditorView({
   const [layoutOpen,setLayoutOpen]=useState(false);
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [vectorOpen, setVectorOpen] = useState(false);
   const [formulaOpen, setFormulaOpen] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [materialRevision, resetMaterials] = useState(0);
@@ -543,7 +545,7 @@ export function EditorView({
     const onKey = (event: KeyboardEvent) => {
       // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
-      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || formulaOpen || timelineOpen || linkDialogOpen || noteDialogOpen) return;
+      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || vectorOpen || formulaOpen || timelineOpen || linkDialogOpen || noteDialogOpen) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
       if (document.querySelector('[data-context-menu], [role="dialog"][aria-modal="true"]')) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
@@ -675,6 +677,7 @@ export function EditorView({
     decorationDialog,
     mermaidOpen,
     formulaOpen,
+    vectorOpen,
     timelineOpen,
     linkDialogOpen,
     noteDialogOpen,
@@ -1158,11 +1161,7 @@ export function EditorView({
     setPageNav,
     setStyle: (req) => void session.setStyle(req, zoom),
     setTextStyle: (patch) => void session.setTextStyle(patch, zoom),
-    // 「文本」按钮：文本框放到可视区正中（平移、放大后也在看得见的地方）
-    insertText: () => {
-      const spot = placeAtVisibleCenter(TEXT_BOX.width, TEXT_BOX.height);
-      void session.insertTextBox(spot.x, spot.y, TEXT_BOX.width, TEXT_BOX.height, zoom, textDefaults);
-    },
+    openVectorText: () => setVectorOpen(true),
     // 「文字」面板的预置样式：样式随插入一起落下（一步撤销），插完直接进入输入
     insertStyledText: (style, size, at) => {
       const spot = placeAtVisibleCenter(size.width, size.height);
@@ -1611,6 +1610,7 @@ export function EditorView({
           goTo={goToHit}
         />
         {layoutOpen&&<LayoutDialog close={()=>setLayoutOpen(false)}/>}
+        {vectorOpen && <VectorTextDialog close={() => setVectorOpen(false)} />}
         {formulaOpen && <FormulaDialog close={() => setFormulaOpen(false)} />}
         {timelineOpen && <TimelineDialog close={() => setTimelineOpen(false)} />}
         <MermaidDialog

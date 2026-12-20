@@ -20,6 +20,7 @@ use crate::engine::image::{self, PixelSize, MAX_IMAGE_BYTES};
 use crate::engine::model::{new_id, Element, ElementBase, ImageElement, Page};
 use crate::engine::ops;
 use crate::engine::render;
+use crate::engine::text::vector::{outline_text, VectorTextRun};
 use crate::error::{AppError, AppResult};
 use crate::store::{EngineState, SharedState};
 
@@ -431,6 +432,29 @@ pub fn image_read_file(req: ImageReadFileRequest) -> AppResult<PickedImage> {
 // ---------------------------------------------------------------------------
 // Tauri 命令薄封装
 // ---------------------------------------------------------------------------
+
+/// 只生成矢量图，不写资源表。用户确认时走既有的图片插入与撤销。
+pub fn handle_vector_text_render(
+    state: &mut EngineState,
+    req: Vec<VectorTextRun>,
+) -> AppResult<Option<PickedImage>> {
+    Ok(outline_text(&req, &state.fonts).map(|image| PickedImage {
+        name: "vector.svg".into(),
+        mime: "image/svg+xml".into(),
+        width: image.width,
+        height: image.height,
+        data_url: image::to_data_url("image/svg+xml", image.svg.as_bytes()),
+    }))
+}
+
+#[tauri::command]
+pub fn vector_text_render(
+    state: State<'_, SharedState>,
+    req: Vec<VectorTextRun>,
+) -> AppResult<Option<PickedImage>> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_vector_text_render(&mut guard, req)
+}
 
 #[tauri::command]
 pub fn asset_upload(

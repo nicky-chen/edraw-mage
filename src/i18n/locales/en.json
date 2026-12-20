@@ -1799,5 +1799,11 @@
     "discard": "Discard result",
     "prompt": "Transcribe the equation in the image as one line of LaTeX source. Return only the equation without markup, explanations or delimiters.",
     "scope": "Only the selected image goes to the local vision model"
+  },
+  "vector": {
+    "title": "Add vector text",
+    "add": "Add text",
+    "missing": "Some glyphs have no outline. Try another font or edit the text.",
+    "limit": "Enter up to 2048 characters."
   }
 }

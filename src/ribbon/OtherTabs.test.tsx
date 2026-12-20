@@ -151,7 +151,7 @@ describe("插入选项卡", () => {
     fireEvent.click(screen.getByRole("button", { name: "空白页" }));
     expect(actions.addPage).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "矢量文本" }));
-    expect(actions.insertText).toHaveBeenCalledTimes(1);
+    expect(actions.openVectorText).toHaveBeenCalledTimes(1);
   });
 
   it("「形状」是带下拉的大按钮：浮层是完整的符号选择器，选一个就插入", async () => {

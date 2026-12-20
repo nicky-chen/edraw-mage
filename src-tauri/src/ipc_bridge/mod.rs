@@ -307,6 +307,14 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("table_insert", |state, body| {
             bridge(state, body, "req", commands::table::handle_table_insert)
         }),
+        ("vector_text_render", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::image::handle_vector_text_render,
+            )
+        }),
         ("asset_upload", |state, body| {
             bridge(state, body, "req", commands::image::handle_asset_upload)
         }),

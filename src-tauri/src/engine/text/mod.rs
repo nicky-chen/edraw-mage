@@ -2,6 +2,7 @@
 //! 测试用确定性的假度量，同一套算法两边可测。
 
 pub mod system;
+pub mod vector;
 mod wrap;
 
 // render（阶段 2-6）会从这些路径取；命令层接入前非测试构建暂未使用

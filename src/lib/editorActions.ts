@@ -188,8 +188,6 @@ export interface EditorActions {
   setStyle: (req: StyleChange) => void;
   /** 对当前选择集里带文字的元素改文字样式。 */
   setTextStyle: (patch: TextStylePatch) => void;
-  /** 在页面中心插入一个文本框。 */
-  insertText: () => void;
   /** 插入一个带预置文字样式的文本框（左栏「文字」面板）：按 `size` 放到可视区正中并直接进入编辑，
    *  样式与插入是同一步撤销。 */
   insertStyledText: (
@@ -409,6 +407,8 @@ export interface EditorActions {
   openTimeline: () => void;
   openLinkMapping: () => void;
   openFormula: () => void;
+  /** 打开矢量文本输入窗口。 */
+  openVectorText: () => void;
 }
 
 const noop = () => undefined;
@@ -433,7 +433,6 @@ const EMPTY_ACTIONS: EditorActions = {
   setPageNav: noop,
   setStyle: noop,
   setTextStyle: noop,
-  insertText: noop,
   insertStyledText: noop,
   addPage: noop,
   page: noop,
@@ -540,6 +539,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openTimeline: noop,
   openLinkMapping: noop,
   openFormula: noop,
+  openVectorText: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

@@ -76,6 +76,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::image::image_insert,
         commands::image::image_replace,
         commands::image::asset_get,
+        commands::image::vector_text_render,
         commands::image::asset_upload,
         commands::image::image_pick_file,
         commands::image::image_read_file,
@@ -532,6 +533,10 @@ mod tests {
             (
                 "image_replace",
                 json!({ "req": { "id": "", "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "zoom": 1.0, "name": null } }),
+            ),
+            (
+                "vector_text_render",
+                json!({"req":[{"text":"Ab","family":"Arial","size":36,"bold":false,"italic":false,"underline":false,"script":"none"}]}),
             ),
             ("asset_get", json!({ "req": { "id": "" } })),
             // 资源上传（页面背景图这类引用用）：同一张 1×1 PNG

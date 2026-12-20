@@ -312,7 +312,7 @@ function InsertTab() {
         </RibbonMenu>
       </RibbonGroup>
       <RibbonGroup label={g("text")}>
-        <BigButton icon="insertVector" label={b("vectorText")} onClick={actions.insertText} />
+        <BigButton icon="insertVector" label={b("vectorText")} onClick={actions.openVectorText} />
         <PlannedButton icon="insertVertical" label={b("verticalText")} />
         <BigButton icon="formula" label={b("formula")} onClick={actions.openFormula} />
         <RibbonMenu

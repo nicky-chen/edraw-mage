@@ -152,7 +152,7 @@ const COMMANDS: CommandEntry[] = [
     tab: "insert",
     groupKey: "ribbon.groups.text",
     labelKey: "ribbon.vectorText",
-    run: ({ actions }) => actions.insertText(),
+    run: ({ actions }) => actions.openVectorText(),
   },
   {
     id: "insert.symbolFont",

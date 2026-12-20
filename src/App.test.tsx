@@ -2633,14 +2633,11 @@ describe("编辑会话接线", () => {
     fireEvent.click(screen.getByRole("tab", { name: "插入" }));
 
     fireEvent.click(screen.getByRole("button", { name: "矢量文本" }));
-    // 画布量不出尺寸：文本框落在页面中心；落点取整
-    expect(mocks.insertText).toHaveBeenCalledWith({
-      x: 341,
-      y: 278,
-      width: 160,
-      height: 40,
-      zoom: 1,
-    });
+    const vector = screen.getByRole("dialog", { name: "添加矢量文本" });
+    expect(within(vector).getByRole("textbox", {name:"添加文本"})).toHaveFocus();
+    expect(mocks.insertText).not.toHaveBeenCalled();
+    fireEvent.click(within(vector).getByRole("button",{name:"取消"}));
+    expect(vector).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "空白页" }));
     expect(mocks.pageAction).toHaveBeenCalledWith({ action: { kind: "add" }, zoom: 1 });
   });

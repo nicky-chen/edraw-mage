@@ -1390,7 +1390,6 @@ try {
       await bg.waitFor({ state: "detached" });
       await snap("design");
       {
-        const tab = name => p.getByRole("tab",{name,exact:true}).click();
         const startScene = await call("scene_get",{zoom:1});
         const designMenu = async (name) => {
           await button(name).click();
@@ -1431,8 +1430,16 @@ try {
         assert.deepEqual([line.connector_kind,line.stroke_width,line.dash,line.end_arrow],["curved",1.5,"dash","open"]);
         await (await open("连接线")).getByText("连接线",{exact:true}).click();
         assert.equal((await draw(550,460,140,60)).items.at(-1).connector_kind,"orthogonal");
-        await tab("插入");
-        await button("矢量文本").click();
+        await button("文本").click();
+        await p.mouse.move(540,360);
+        await p.mouse.down();
+        await p.mouse.move(715,420,{steps:6});
+        await p.mouse.up();
+        await p.locator("[data-canvas-viewport] [contenteditable=true]").waitFor();
+        await p.keyboard.insertText("字体样例");
+        const commit=p.waitForResponse(r=>r.url().endsWith("/text_commit"));
+        await p.keyboard.press("Escape");
+        await commit;
         await figures.nth(2).waitFor();
         assert.equal((await call("scene_get",{zoom:1})).items.at(-1).text_style.font_family,nextFont);
         console.log("设计默认样式、重载、画线和新建文字验证通过");
