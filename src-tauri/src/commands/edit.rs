@@ -1659,14 +1659,17 @@ fn hit_element_geometry(page: &Page, element: &Element, point: Point, zoom: f64)
 /// 连接线的命中：摊平成折线后按容差判定。
 fn hit_connector(page: &Page, connector: &ConnectorElement, point: Point, zoom: f64) -> bool {
     let route = render::route_of(page, connector);
-    let points = routing::flatten(&route, CONNECTOR_HIT_SAMPLES);
     // 连接线比图形难点中：容差多给两个屏幕像素（随缩放换算成文档单位）
     let screen = if zoom > 0.0 { zoom } else { 1.0 };
-    hit_polyline(
-        point,
-        &points,
-        pick_tolerance(connector.style.width, zoom) + 2.0 / screen,
-    )
+    let tolerance = pick_tolerance(connector.style.width, zoom) + 2.0 / screen;
+    // 跨线记号（弧 / 断口）也参与命中：按画出来的那条线判；页面没开跳线样式就是路线本身
+    if let Some(hit) =
+        crate::engine::line_jump::hit_drawn(page, connector, &route, point, tolerance)
+    {
+        return hit;
+    }
+    let points = routing::flatten(&route, CONNECTOR_HIT_SAMPLES);
+    hit_polyline(point, &points, tolerance)
 }
 
 /// 元素命中（画布点选用）：在 [`hit_element_geometry`] 之上再看保护清单——

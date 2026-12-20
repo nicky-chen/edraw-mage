@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS documents (
 
 -- 页面：按 position 排序；content 是页面内元素数组的 JSON（结构由引擎的 serde 契约定义）；
 -- layers 是页面的图层（列表、默认层的状态、当前层）的 JSON，没动过图层的页面为空。
+-- 页面：按 position 排序；content 是页面内元素数组的 JSON（结构由引擎的 serde 契约定义）。
+-- line_jump：跳线样式（arc 弧形跨线 / gap 断口跨线），空值是不画。
 CREATE TABLE IF NOT EXISTS pages (
     id          TEXT PRIMARY KEY,
     document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -41,6 +43,7 @@ CREATE TABLE IF NOT EXISTS pages (
     background  TEXT,
     auto_expand INTEGER NOT NULL DEFAULT 0,
     layers      TEXT,
+    line_jump   TEXT,
     UNIQUE (document_id, position)
 );
 
@@ -96,6 +99,7 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(SCHEMA)?;
     ensure_column(conn, "pages", "background", "TEXT")?;
     ensure_column(conn, "pages", "auto_expand", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_column(conn, "pages", "line_jump", "TEXT")?;
     // 多文档标签：已有的开发库里原先的文档都当作「开着」
     ensure_column(conn, "documents", "open", "INTEGER NOT NULL DEFAULT 1")?;
     ensure_column(conn, "documents", "opened_at", "INTEGER NOT NULL DEFAULT 0")?;

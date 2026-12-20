@@ -423,6 +423,11 @@
       "group_fill": "锁定组合填充",
       "theme": "锁定主题",
       "clearAll": "取消所有保护"
+    },
+    "lineJump": {
+      "none": "无",
+      "arc": "弧形跨线",
+      "gap": "断口跨线"
     }
   },
   "rail": {

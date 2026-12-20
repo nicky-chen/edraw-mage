@@ -2,6 +2,7 @@
 import type { DefaultLayer } from "./DefaultLayer";
 import type { Element } from "./Element";
 import type { Layer } from "./Layer";
+import type { LineJumpStyle } from "./LineJumpStyle";
 import type { PageSize } from "./PageSize";
 
 export type Page = { id: string, name: string, size: PageSize, 
@@ -30,4 +31,9 @@ default_layer: DefaultLayer,
 /**
  * 当前层：新插入的元素进这一层。`None` 是默认层；没有图层时就是它。
  */
-active_layer?: string, };
+active_layer?: string, 
+/**
+ * 跳线样式：自动布线的直角连接线与别的连接线交叉处画「跨线」记号（见 `engine::line_jump`）；
+ * `None` 不画。旧文档没有这个字段时按不画。
+ */
+line_jump?: LineJumpStyle, };

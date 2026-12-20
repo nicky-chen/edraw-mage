@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::database::{now_ms, Database};
 use crate::engine::dto::DocumentMeta;
-use crate::engine::model::{DefaultLayer, Document, Layer, Page, PageSize};
+use crate::engine::model::{DefaultLayer, Document, Layer, LineJumpStyle, Page, PageSize};
 use crate::error::{AppError, AppResult};
 
 /// 空白文档的来源标识（`documents.source`）：从「新建」来的文档都是它。
@@ -70,6 +70,8 @@ struct PageRow {
     background: Option<String>,
     auto_expand: bool,
     layers: Option<String>,
+    /// 库里存的样式名（`arc` / `gap`）；读不出名字的按没有样式。
+    line_jump: Option<LineJumpStyle>,
 }
 
 impl PageRow {
@@ -94,6 +96,7 @@ impl PageRow {
             layers,
             default_layer,
             active_layer,
+            line_jump: self.line_jump,
         })
     }
 }
@@ -106,8 +109,9 @@ fn insert_page(
 ) -> AppResult<()> {
     let content = serde_json::to_string(&page.elements)?;
     conn.execute(
-        "INSERT INTO pages (id, document_id, position, name, width, height, content, background, auto_expand, layers)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO pages (id, document_id, position, name, width, height, content, background,
+         auto_expand, layers, line_jump)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             page.id,
             document_id,
@@ -119,6 +123,7 @@ fn insert_page(
             page.background,
             page.auto_expand,
             layers_column(page)?,
+            page.line_jump.map(LineJumpStyle::as_str),
         ],
     )?;
     Ok(())
@@ -269,7 +274,7 @@ impl Database {
             return Ok(None);
         };
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, width, height, content, background, auto_expand, layers FROM pages
+            "SELECT id, name, width, height, content, background, auto_expand, layers, line_jump FROM pages
              WHERE document_id = ?1 ORDER BY position",
         )?;
         let rows = stmt
@@ -283,6 +288,9 @@ impl Database {
                     background: row.get(5)?,
                     auto_expand: row.get::<_, i64>(6)? != 0,
                     layers: row.get(7)?,
+                    line_jump: row
+                        .get::<_, Option<String>>(8)?
+                        .and_then(|name| LineJumpStyle::parse(&name)),
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;

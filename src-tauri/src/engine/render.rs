@@ -12,6 +12,7 @@ use ts_rs::TS;
 
 use super::geom::{element_center, Bounds, Point};
 use super::layers;
+use super::line_jump;
 use super::model::{
     Arrowhead, AutoFit, ConnectorElement, ConnectorKind, DashStyle, Element, ElementBase, Endpoint,
     Fill, FillKind, Page, Shadow, Stroke, TextAlign, TextProps, TextStyle, VAlign,
@@ -214,14 +215,23 @@ const CONNECTOR_LABEL_SAMPLES: usize = 24;
 /// 渲染整页（按绘制顺序）。页面元素按层分段（见 [`super::layers`]），上层的自然盖住下层的；
 /// 隐藏的层里的元素不画。
 pub fn render_page(page: &Page, measurer: &dyn TextMeasurer) -> Vec<RenderItem> {
+    // 跳线样式：整页只求一次交叉，每条连接线各取自己的跨线记号
+    let jumps = line_jump::PageJumps::of(page);
     page.elements
         .iter()
         .filter(|element| !layers::is_hidden(page, element))
-        .map(|element| render_element(page, element, measurer))
+        .map(|element| render_element(page, element, measurer, &jumps))
         .collect()
 }
 
-pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasurer) -> RenderItem {
+/// 渲染单个元素（页面上别的元素照常参与：端点解析、避障、跨线记号都要看全页）。
+/// `jumps` 是整页的跨线记号（[`line_jump::PageJumps::of`]）：渲染整页时只求一次、逐元素复用。
+pub fn render_element(
+    page: &Page,
+    element: &Element,
+    measurer: &dyn TextMeasurer,
+    jumps: &line_jump::PageJumps,
+) -> RenderItem {
     let base = element.base();
     match element {
         Element::Shape(shape) => {
@@ -277,8 +287,8 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             item.auto_fit = text.text.auto_fit;
             item
         }
-        Element::Connector(connector) => render_connector(page, base, connector, measurer),
         Element::Image(image) => render_image(base, image),
+        Element::Connector(connector) => render_connector(page, base, connector, measurer, jumps),
     }
 }
 
@@ -480,12 +490,17 @@ fn render_connector(
     base: &ElementBase,
     connector: &super::model::ConnectorElement,
     measurer: &dyn TextMeasurer,
+    jumps: &line_jump::PageJumps,
 ) -> RenderItem {
     let (start, end, _, _) = connector_ends(&page.elements, connector);
-    let route = route_of(page, connector);
+    // 跳线样式：页面开了，自动布线的直角折线就在与别的连接线交叉处画跨线记号（弧 / 断口）。
+    // 路径与标注位置都按画出来的线（`line_jump`）；位置与尺寸仍取路线的包围盒——记号最多探出
+    // 路线一点，选中框、框选、吸附照旧按不带记号的路线算
+    let route = jumps.route_of(page, connector);
     let bounds = route_bounds(&route);
     let origin = Point::new(bounds.min_x, bounds.min_y);
-    let (line, marker) = route_paths(&route, origin, &connector.style);
+    let drawn = jumps.drawn(connector, &route);
+    let (line, marker) = drawn.paths(origin, &connector.style);
 
     let mut item = base_item(base, RenderItemKind::Connector);
     // 连接线的位置与尺寸取路线的包围盒（模型里的 base 几何对连线只是占位）
@@ -524,9 +539,9 @@ fn render_connector(
     let label_width = bounds.width().max(LABEL_MIN_WIDTH);
     // 标注放在路线的正中间（按弧长，折线拐了弯也在线上）。横着的线段上文字居中压在线上；
     // 竖着的线段上放到线的右侧，免得线从字中间穿过去
-    let flat = routing::flatten(&route, CONNECTOR_LABEL_SAMPLES);
-    let (center, vertical) =
-        routing::polyline_midpoint(&flat).unwrap_or_else(|| (bounds.center(), false));
+    let (center, vertical) = drawn
+        .label_anchor(CONNECTOR_LABEL_SAMPLES)
+        .unwrap_or_else(|| (bounds.center(), false));
     let laid = layout_text(
         measurer,
         &label_style,
@@ -724,7 +739,7 @@ fn endpoint_or_center(elements: &[Element], endpoint: &Endpoint) -> Point {
 }
 
 /// 路线（含曲线控制点）的包围盒。
-fn route_bounds(route: &Route) -> Bounds {
+pub(crate) fn route_bounds(route: &Route) -> Bounds {
     let points: Vec<Point> = match route {
         Route::Polyline(points) => points.clone(),
         Route::Cubic(segments) => segments
@@ -736,7 +751,7 @@ fn route_bounds(route: &Route) -> Bounds {
 }
 
 /// 路线 → 描边路径与填充标记路径（箭头），全部减去原点转成局部坐标。
-fn route_paths(
+pub(crate) fn route_paths(
     route: &Route,
     origin: Point,
     style: &super::model::LineStyle,
@@ -822,12 +837,12 @@ fn direction(a: Point, b: Point) -> Point {
 }
 
 /// 箭头尺寸随线宽微调（pt）。
-fn arrow_size(stroke_width: f64) -> f64 {
+pub(crate) fn arrow_size(stroke_width: f64) -> f64 {
     (stroke_width * 3.0).clamp(6.0, 12.0)
 }
 
 /// 追加两端的箭头：实心的进 marker（填充绘制），开口的并入 line（描边绘制）。
-fn append_arrows(
+pub(crate) fn append_arrows(
     line: &mut String,
     marker: &mut String,
     begin: (Arrowhead, Point, Point),

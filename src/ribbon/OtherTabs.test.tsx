@@ -81,10 +81,10 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 15、设计 9、视图 0、符号 17、高级 6", () => {
+  it("禁用项的数量：插入 15、设计 8、视图 0、符号 16、高级 6", () => {
     const expected: Record<string, number> = {
       insert: 15,
-      design: 9,
+      design: 8,
       view: 0,
       symbols: 16,
       advanced: 6,
@@ -382,7 +382,7 @@ describe("设计选项卡", () => {
     expect(actions.page).toHaveBeenLastCalledWith({ kind: "resize", width: 842, height: 50 });
   });
 
-  it("颜色 / 连接线 / 文本、网格背景、背景图片、边框和标题、水印、跳线样式、单位禁用", () => {
+  it("颜色 / 连接线 / 文本、网格背景、背景图片、边框和标题、水印、单位禁用", () => {
     renderTab("design");
     for (const name of [
       "颜色",
@@ -392,7 +392,6 @@ describe("设计选项卡", () => {
       "背景图片",
       "边框和标题",
       "水印",
-      "跳线样式",
       "单位",
     ]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();

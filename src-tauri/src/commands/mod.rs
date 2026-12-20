@@ -463,6 +463,7 @@ fn page_summary(page: &Page, index: usize) -> crate::engine::dto::PageSummary {
         auto_expand: page.auto_expand,
         layers: LayerSummary::of_page(page),
         active_layer: page.active_layer.clone(),
+        line_jump: page.line_jump,
     }
 }
 

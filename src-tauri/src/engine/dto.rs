@@ -9,8 +9,8 @@ use super::geom::{Bounds, Point};
 use super::history_kind::HistoryKind;
 use super::layers::LayerOrder;
 use super::model::{
-    Arrowhead, AutoFit, ConnectorKind, DashStyle, Element, Endpoint, Fill, ListFormat, ListStyle,
-    Page, Script, Shadow, ShapeKind, Stroke, TextAlign, TextStyle, VAlign,
+    Arrowhead, AutoFit, ConnectorKind, DashStyle, Element, Endpoint, Fill, LineJumpStyle,
+    ListFormat, ListStyle, Page, Script, Shadow, ShapeKind, Stroke, TextAlign, TextStyle, VAlign,
 };
 use super::ops::{Alignment, DistributeAxis, DistributeBasis, Reorder, SameWhat};
 use super::protection::ProtectionAspect;
@@ -60,6 +60,10 @@ pub struct PageSummary {
     #[serde(default)]
     #[ts(optional)]
     pub active_layer: Option<String>,
+    /// 跳线样式（直角连接线与别的连接线交叉处的跨线记号）；`None` 不画。旧场景没有这个字段时按不画。
+    #[serde(default)]
+    #[ts(optional)]
+    pub line_jump: Option<LineJumpStyle>,
 }
 
 /// 场景快照 = 命令的统一返回值：每个编辑命令都返回它，前端照着画即可。
@@ -638,6 +642,10 @@ pub enum PageAction {
     Move {
         index: u32,
         to: u32,
+    },
+    /// 设当前页的跳线样式：自动布线的直角连接线与别的连接线交叉处画跨线记号；`None` 不画。
+    SetLineJump {
+        style: Option<LineJumpStyle>,
     },
 }
 

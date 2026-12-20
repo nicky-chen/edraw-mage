@@ -858,6 +858,14 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
                 }
                 after_structural_change(editor);
             }
+            PageAction::SetLineJump { style } => {
+                // 跳线样式是页面属性：与背景色一样整页更新，进撤销栈
+                let after = Page {
+                    line_jump: style,
+                    ..active_page(editor)?.clone()
+                };
+                commit_change(editor, ops::update_page(&editor.doc, after)?, None)?;
+            }
         }
     }
     commit_autosave(state)?;
@@ -3782,5 +3790,112 @@ mod tests {
         crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         assert_eq!(page_len(&state), 0);
         assert_eq!(history_depth(&state), depth_before);
+    }
+
+    // ---- 跳线样式 ----
+
+    /// 两条十字交叉的直角连接线：先横 (0,50)→(200,50)、后竖 (100,0)→(100,200)，交叉在 (100,50)。
+    /// 返回 (横线 id, 竖线 id)。
+    fn crossed_lines(state: &mut EngineState) -> (String, String) {
+        let insert = |state: &mut EngineState, start: Point, end: Point| {
+            let scene = super::handle_connector_insert(
+                state,
+                ConnectorInsertRequest {
+                    start,
+                    end,
+                    connector: crate::engine::model::ConnectorKind::Orthogonal,
+                    zoom: 1.0,
+                },
+            )
+            .expect("插入连接线");
+            scene.items.last().expect("渲染项").id.clone()
+        };
+        let horizontal = insert(state, Point::new(0.0, 50.0), Point::new(200.0, 50.0));
+        let vertical = insert(state, Point::new(100.0, 0.0), Point::new(100.0, 200.0));
+        (horizontal, vertical)
+    }
+
+    #[test]
+    fn set_line_jump_marks_the_top_line_and_undoes() {
+        use crate::engine::model::LineJumpStyle;
+
+        let mut state = state_with_rects(0);
+        let (horizontal, vertical) = crossed_lines(&mut state);
+        // 新页面默认不画
+        let scene = page(&mut state, PageAction::Switch { index: 0 });
+        assert_eq!(scene.page.line_jump, None);
+        assert!(!scene.items[1].path.as_deref().unwrap().contains('A'));
+
+        // 弧形跨线：记号归后画的竖线（层级靠上），先画的横线不画
+        let scene = page(
+            &mut state,
+            PageAction::SetLineJump {
+                style: Some(LineJumpStyle::Arc),
+            },
+        );
+        assert_eq!(scene.page.line_jump, Some(LineJumpStyle::Arc));
+        assert!(scene.items[1].path.as_deref().unwrap().contains(" A4 4"));
+        assert!(!scene.items[0].path.as_deref().unwrap().contains('A'));
+        assert_eq!(scene.items[1].id, vertical);
+        assert_eq!(scene.items[0].id, horizontal);
+
+        // 撤销：回到不画；重做：弧又回来
+        let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(scene.page.line_jump, None);
+        assert!(!scene.items[1].path.as_deref().unwrap().contains('A'));
+        let scene = handle_redo(&mut state, SceneRequest { zoom: 1.0 }).expect("重做");
+        assert_eq!(scene.page.line_jump, Some(LineJumpStyle::Arc));
+        assert!(scene.items[1].path.as_deref().unwrap().contains(" A4 4"));
+
+        // 换断口：路径分成两段
+        let scene = page(
+            &mut state,
+            PageAction::SetLineJump {
+                style: Some(LineJumpStyle::Gap),
+            },
+        );
+        assert_eq!(scene.page.line_jump, Some(LineJumpStyle::Gap));
+        let path = scene.items[1].path.as_deref().unwrap();
+        assert!(path.starts_with("M0 0 L0 46 M0 54 L0 200"), "{path}");
+
+        // 设回 None：整条线
+        let scene = page(&mut state, PageAction::SetLineJump { style: None });
+        assert_eq!(scene.page.line_jump, None);
+        assert_eq!(scene.items[1].path.as_deref(), Some("M0 0 L0 200"));
+        // 再设一次同样的值：什么都没变，不入撤销栈
+        let depth = history_depth(&state);
+        page(&mut state, PageAction::SetLineJump { style: None });
+        assert_eq!(history_depth(&state), depth);
+    }
+
+    #[test]
+    fn picking_on_the_jump_arc_selects_that_line() {
+        use crate::engine::model::LineJumpStyle;
+
+        let mut state = state_with_rects(0);
+        let (_horizontal, vertical) = crossed_lines(&mut state);
+        page(
+            &mut state,
+            PageAction::SetLineJump {
+                style: Some(LineJumpStyle::Arc),
+            },
+        );
+        // 弧顶在 (104,50)：竖线向下走，弧朝行进方向的左侧（屏幕右侧）鼓起——点在那儿选中的
+        // 是画了记号的这条竖线（描边命中把记号算进去）
+        let scene = handle_selection_pick(
+            &mut state,
+            PickRequest {
+                x: 104.0,
+                y: 50.0,
+                zoom: 1.0,
+                additive: false,
+                nested: None,
+            },
+        )
+        .expect("拾取");
+        assert_eq!(
+            scene.selection.as_ref().expect("选中").ids,
+            std::slice::from_ref(&vertical)
+        );
     }
 }

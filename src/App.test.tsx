@@ -8265,3 +8265,108 @@ describe("自由曲线连接线与连接点工具", () => {
     });
   });
 });
+
+// ---- 跳线样式 ----
+
+describe("跳线样式", () => {
+  /** 返回场景的命令（与「编辑会话接线」同一批）。 */
+  const SCENE_COMMANDS = [
+    "getScene",
+    "insertShape",
+    "setSelection",
+    "pickAt",
+    "marqueeSelect",
+    "deleteSelection",
+    "beginGesture",
+    "updateGesture",
+    "endGesture",
+    "cancelGesture",
+    "undoScene",
+    "redoScene",
+    "insertText",
+    "connectorInsert",
+    "connectedShapeInsert",
+    "selectAllElements",
+    "arrangeElements",
+    "clipboardAction",
+    "setElementStyle",
+    "setTextStyleOf",
+    "commitElementText",
+    "pageAction",
+  ] as const;
+
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+    for (const key of ["library.categories", "editor.view", "editor.panel"]) {
+      window.localStorage.removeItem(key);
+    }
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    mocks.newDocument.mockImplementation(() => Promise.resolve(sceneWithRect()));
+    for (const name of SCENE_COMMANDS) {
+      mocks[name].mockImplementation(() => Promise.resolve(sceneWithRect()));
+    }
+  });
+
+  /** 以给定场景打开编辑器并切到「设计」选项卡（跳线样式在设计 → 页面设置组里）。 */
+  async function openDesignTab(overrides: Record<string, unknown> = {}) {
+    const scene = () => Promise.resolve(sceneWithRect(overrides));
+    mocks.newDocument.mockImplementation(scene);
+    for (const name of SCENE_COMMANDS) mocks[name].mockImplementation(scene);
+    const view = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("tab", { name: "设计" }));
+    return view;
+  }
+
+  it("下拉三项：点一项发 set_line_jump，打勾状态读页面的真实值", async () => {
+    const first = await openDesignTab();
+    const trigger = screen.getByRole("button", { name: "跳线样式" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    fireEvent.click(trigger);
+    const menu = screen.getByRole("menu", { name: "跳线样式" });
+    // 新页面默认不画：「无」打勾
+    expect(within(menu).getByRole("menuitemradio", { name: "无" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "弧形跨线" }));
+    expect(mocks.pageAction).toHaveBeenLastCalledWith({
+      action: { kind: "set_line_jump", style: "arc" },
+      zoom: expect.any(Number),
+    });
+    // 场景回显 line_jump = gap：断口跨线打勾；点「无」发 null
+    first.unmount();
+    await openDesignTab({ page: { ...sceneWithRect().page, line_jump: "gap" } });
+    fireEvent.click(screen.getByRole("button", { name: "跳线样式" }));
+    const gapMenu = screen.getByRole("menu", { name: "跳线样式" });
+    expect(within(gapMenu).getByRole("menuitemradio", { name: "断口跨线" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(gapMenu).getByRole("menuitemradio", { name: "无" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    fireEvent.click(within(gapMenu).getByRole("menuitemradio", { name: "无" }));
+    expect(mocks.pageAction).toHaveBeenLastCalledWith({
+      action: { kind: "set_line_jump", style: null },
+      zoom: expect.any(Number),
+    });
+  });
+
+  it("只在设计选项卡里有：视图选项卡的页面设置不带跳线样式", async () => {
+    const view = await openDesignTab();
+    expect(screen.getByRole("button", { name: "跳线样式" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    expect(screen.queryByRole("button", { name: "跳线样式" })).not.toBeInTheDocument();
+    // 单位还是占位（禁用 + 统一提示），在设计选项卡里
+    fireEvent.click(screen.getByRole("tab", { name: "设计" }));
+    const unit = screen.getByRole("button", { name: "单位" });
+    view.unmount();
+    expect(unit).toBeDisabled();
+    // 提示挂在外层 span 上（禁用按钮自己的 title 在 WebKit 里不一定显示）
+    expect(unit.parentElement).toHaveAttribute("title", "即将推出");
+  });
+});

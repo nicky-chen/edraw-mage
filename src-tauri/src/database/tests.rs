@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use super::{schema, AssetRecord, Database, DB_FILE_NAME, SOURCE_BLANK};
 use crate::engine::model::{
-    DefaultLayer, Document, Element, ElementBase, ImageElement, Layer, Page, PageSize,
-    ShapeElement, ShapeKind,
+    DefaultLayer, Document, Element, ElementBase, ImageElement, Layer, LineJumpStyle, Page,
+    PageSize, ShapeElement, ShapeKind,
 };
 
 fn sample_doc() -> Document {
@@ -595,4 +595,77 @@ fn database_without_the_layers_column_is_upgraded_in_place() {
         "旧文档与新文档可以并存"
     );
     assert_eq!(db.load_document("old").expect("load"), Some(doc));
+}
+
+// ---- 跳线样式 ----
+
+#[test]
+fn line_jump_style_is_stored_per_page_and_survives_reopen() {
+    let mut doc = sample_doc();
+    doc.pages[0].line_jump = Some(LineJumpStyle::Arc);
+    doc.pages[1].line_jump = Some(LineJumpStyle::Gap);
+    let mut db = Database::open_in_memory().expect("memory db");
+    db.insert_document(&doc, SOURCE_BLANK).expect("insert");
+
+    // 库里存的是样式名
+    let names: Vec<(String, Option<String>)> = db
+        .conn
+        .prepare("SELECT id, line_jump FROM pages ORDER BY position")
+        .expect("prepare")
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .expect("rows")
+        .collect::<Result<_, _>>()
+        .expect("collect");
+    assert_eq!(
+        names,
+        vec![
+            (doc.pages[0].id.clone(), Some("arc".to_string())),
+            (doc.pages[1].id.clone(), Some("gap".to_string())),
+        ]
+    );
+    let back = db.load_document(&doc.id).expect("load").expect("document");
+    assert_eq!(back, doc, "跳线样式随页面原样读回");
+
+    // 改回不画：全量落库后读回是没有样式，库里是空值
+    doc.pages[1].line_jump = None;
+    db.save_document(&doc).expect("save");
+    let back = db.load_document(&doc.id).expect("load").expect("document");
+    assert_eq!(back, doc);
+    assert_eq!(back.pages[1].line_jump, None);
+    assert_eq!(back.pages[0].line_jump, Some(LineJumpStyle::Arc));
+}
+
+#[test]
+fn pages_from_before_line_jump_read_back_as_no_style() {
+    // 跳线样式出现之前建的库：pages 表没有 line_jump 列，页面读回来按不画；升过级的库照样能存能读
+    let path = temp_db_path();
+    std::fs::create_dir_all(path.parent().expect("data dir")).expect("mkdir");
+    {
+        let conn = rusqlite::Connection::open(&path).expect("old db");
+        conn.execute_batch(
+            "CREATE TABLE documents (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, active_page INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+             CREATE TABLE pages (
+                id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL, name TEXT NOT NULL, width REAL NOT NULL, height REAL NOT NULL,
+                content TEXT NOT NULL, background TEXT, auto_expand INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO documents VALUES ('old', '旧文档', 0, 1, 1);
+             INSERT INTO pages VALUES ('p1', 'old', 0, '页面-1', 842.0, 595.0, '[]', NULL, 1);
+             PRAGMA user_version = 1;",
+        )
+        .expect("old schema");
+    }
+
+    let mut db = Database::open(&path).expect("upgrade");
+    let mut doc = db.load_document("old").expect("load").expect("document");
+    assert_eq!(doc.pages[0].line_jump, None, "旧库的页面没有跳线样式");
+    assert!(doc.pages[0].auto_expand);
+
+    doc.pages[0].line_jump = Some(LineJumpStyle::Gap);
+    db.save_document(&doc).expect("save");
+    let back = db.load_document("old").expect("load").expect("document");
+    assert_eq!(back, doc);
+
+    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }

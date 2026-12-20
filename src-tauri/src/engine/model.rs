@@ -83,6 +83,11 @@ pub struct Page {
     #[serde(default)]
     #[ts(optional)]
     pub active_layer: Option<String>,
+    /// 跳线样式：自动布线的直角连接线与别的连接线交叉处画「跨线」记号（见 `engine::line_jump`）；
+    /// `None` 不画。旧文档没有这个字段时按不画。
+    #[serde(default)]
+    #[ts(optional)]
+    pub line_jump: Option<LineJumpStyle>,
 }
 
 impl Page {
@@ -97,6 +102,7 @@ impl Page {
             layers: Vec::new(),
             default_layer: DefaultLayer::default(),
             active_layer: None,
+            line_jump: None,
         }
     }
 }
@@ -127,6 +133,36 @@ impl Default for DefaultLayer {
         Self {
             visible: true,
             locked: false,
+        }
+    }
+}
+
+/// 跳线样式：直角连接线与别的连接线交叉处的「跨线」记号。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/LineJumpStyle.ts")]
+pub enum LineJumpStyle {
+    /// 半圆弧：交叉处朝这条线行进方向的左侧鼓起一个半圆。
+    Arc,
+    /// 断口：交叉处两侧各断开一段，线从这里让开。
+    Gap,
+}
+
+impl LineJumpStyle {
+    /// 落库时写进 `pages.line_jump` 的名字（与序列化同名）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Arc => "arc",
+            Self::Gap => "gap",
+        }
+    }
+
+    /// 从库里读回来；不认识的名字（手改过的库）按没有样式。
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "arc" => Some(Self::Arc),
+            "gap" => Some(Self::Gap),
+            _ => None,
         }
     }
 }
@@ -1676,5 +1712,29 @@ mod tests {
             assert_eq!(back.base().protection, everything);
             assert_eq!(back, element);
         }
+    }
+    // ---- 跳线样式 ----
+
+    #[test]
+    fn line_jump_style_round_trips_through_json_and_the_database_names() {
+        for (style, name) in [(LineJumpStyle::Arc, "arc"), (LineJumpStyle::Gap, "gap")] {
+            // 文档里的写法、库里的写法与命令契约是同一个名字
+            assert_eq!(serde_json::to_value(style).expect("serialize"), name);
+            assert_eq!(style.as_str(), name);
+            assert_eq!(LineJumpStyle::parse(name), Some(style));
+        }
+        assert_eq!(LineJumpStyle::parse("bogus"), None);
+    }
+
+    #[test]
+    fn old_page_without_line_jump_reads_back_as_none() {
+        let mut page = Page::new("页面-1", PageSize::A4_LANDSCAPE);
+        page.line_jump = Some(LineJumpStyle::Gap);
+        let json = serde_json::to_value(&page).expect("serialize");
+        assert_eq!(json["line_jump"], "gap");
+        let back = without_fields(json, &["line_jump"]);
+        let page: Page = serde_json::from_value(back).expect("deserialize");
+        assert_eq!(page.line_jump, None, "旧页面没有 line_jump 字段：按不画算");
+        assert_eq!(Page::new("新页面", PageSize::A4_LANDSCAPE).line_jump, None);
     }
 }

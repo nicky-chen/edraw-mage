@@ -423,6 +423,11 @@
       "group_fill": "鎖定群組填滿",
       "theme": "鎖定主題",
       "clearAll": "取消所有保護"
+    },
+    "lineJump": {
+      "none": "無",
+      "arc": "弧形跨線",
+      "gap": "斷口跨線"
     }
   },
   "rail": {

@@ -423,6 +423,11 @@
       "group_fill": "Lock group fill",
       "theme": "Lock theme",
       "clearAll": "Clear all protection"
+    },
+    "lineJump": {
+      "none": "None",
+      "arc": "Arc",
+      "gap": "Gap"
     }
   },
   "rail": {

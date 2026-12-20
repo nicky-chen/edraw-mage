@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { NumberField } from "@/components/ui/NumberField";
 import { useEditorActions } from "@/lib/editorActions";
 import { PAGE_PRESETS, PAGE_SIZE_LIMITS, matchPreset, presetSize } from "@/lib/pageSizes";
+import type { LineJumpStyle } from "@/lib/types/bindings/LineJumpStyle";
 import { cn } from "@/lib/utils";
 
 import { PlannedButton } from "./PlannedButton";
@@ -14,6 +15,7 @@ import {
   RibbonMenu,
   RibbonMenuChoices,
   RibbonMenuList,
+  RibbonMenuRadioItem,
   RibbonMenuSeparator,
   useCloseRibbonMenu,
 } from "./RibbonMenu";
@@ -191,10 +193,34 @@ function PageSizeMenu() {
   );
 }
 
+/** 跳线样式（大按钮下拉）：无 / 弧形跨线 / 断口跨线，当前值打勾。 */
+function LineJumpMenu() {
+  const { t } = useTranslation();
+  const { scene, page } = useEditorActions();
+  const current = scene?.page.line_jump ?? null;
+  const options: Array<{ value: LineJumpStyle | null; label: string }> = [
+    { value: null, label: t("ribbon.lineJump.none") },
+    { value: "arc", label: t("ribbon.lineJump.arc") },
+    { value: "gap", label: t("ribbon.lineJump.gap") },
+  ];
+  return (
+    <RibbonMenu icon="jumper" label={t("ribbon.jumper")} trigger={BigButtonTrigger}>
+      {options.map((option) => (
+        <RibbonMenuRadioItem
+          key={option.label}
+          label={option.label}
+          checked={current === option.value}
+          onPick={() => page({ kind: "set_line_jump", style: option.value })}
+        />
+      ))}
+    </RibbonMenu>
+  );
+}
+
 /**
  * 页面设置的按钮，设计、视图两个选项卡共用。
  * `autoExpand` 带上「自动扩展」切换按钮（视图选项卡把它放在「显示」组里当勾选项，这里不要）；
- * `extras` 带上跳线样式 / 单位（只在设计选项卡里有，都还没开放：禁用 + 提示）。
+ * `extras` 带上跳线样式 / 单位（只在设计选项卡里有；单位还没开放：禁用 + 提示）。
  */
 export function PageSetupButtons({
   autoExpand = false,
@@ -212,7 +238,7 @@ export function PageSetupButtons({
       <PageSizeMenu />
       {extras && (
         <>
-          <PlannedButton icon="jumper" label={t("ribbon.jumper")} />
+          <LineJumpMenu />
           <PlannedButton icon="unit" label={t("ribbon.unit")} />
         </>
       )}
