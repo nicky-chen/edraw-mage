@@ -15,7 +15,7 @@ const shellSizes = {
   "ribbon-tall": "76px",
   "combo-wide": "150px",
   "gallery": "248px",
-  "quick-gallery": "241px",
+  "quick-gallery": "271px",
   "quick-thumb": "31px",
   "search-box": "365px",
   "dialog-w": "720px",
@@ -50,7 +50,8 @@ module.exports = {
   darkMode: ["selector", ".dark"],
   theme: {
     extend: {
-      screens: { expanded: "1340px" },
+      spacing: { "quick-gap": "9px" },
+      screens: { expanded: "1420px" },
       colors: {
         "menu-hover": "hsl(var(--menu-hover))",
         background: "hsl(var(--background))",

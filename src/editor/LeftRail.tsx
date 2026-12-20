@@ -43,11 +43,11 @@ export function LeftRail({
         aria-label={collapsed ? t("rail.expand") : t("rail.collapse")}
         aria-expanded={!collapsed}
         onClick={onToggleCollapse}
-        className="flex h-ruler w-full items-center justify-center text-foreground hover:text-primary"
+        className="flex h-10 shrink-0 w-full items-center justify-center text-foreground hover:text-primary"
       >
-        <Icon name={collapsed ? "chevronsRight" : "chevronsLeft"} size={14} />
+        <Icon name={collapsed ? "chevronsRight" : "chevronsLeft"} size={20} strokeWidth={2.5} />
       </button>
-      <div className="mt-2 flex min-h-0 w-full flex-col items-center gap-4 overflow-y-auto">
+      <div className="flex min-h-0 w-full flex-col items-center gap-4 overflow-y-auto">
         {RAIL_ITEMS.map(({ id, icon }) => {
           const selected = id === active;
           const label = t(`rail.${id}`);
@@ -60,11 +60,18 @@ export function LeftRail({
               aria-pressed={selected}
               onClick={() => onSelect(id)}
               className={cn(
-                "flex h-rail-item w-8 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md text-xs leading-4",
-                selected ? "bg-accent text-primary" : "text-foreground hover:bg-secondary",
+                "group flex h-rail-item w-full shrink-0 flex-col items-center text-xs leading-4",
+                selected ? "text-primary" : "text-foreground",
               )}
             >
-              <Icon name={icon} size={20} className={cn(selected && "text-primary")} />
+              <span
+                className={cn(
+                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
+                  selected ? "bg-accent" : "group-hover:bg-secondary",
+                )}
+              >
+                <Icon name={icon} size={19} strokeWidth={2.2} className="text-current" />
+              </span>
               <span>{label}</span>
             </button>
           );

@@ -128,3 +128,30 @@
 .ribbon-popup:has(> button:hover:not([aria-disabled])) > button.bg-menu-hover:not(:hover) {
   background-color: transparent;
 }
+
+/* 开始页只改变命令图标，色板、菜单和样式缩略图保留内容色。 */
+[data-ribbon-tab="home"] button:not(.ribbon-popup button) > svg.text-icon-ink,
+[data-ribbon-tab="home"] [data-split] button > span > svg.text-icon-ink {
+  --icon-blue: var(--foreground);
+  --icon-blue-light: var(--background);
+  --icon-yellow: var(--foreground);
+  --icon-ink: var(--foreground);
+  --icon-gray: var(--foreground);
+  stroke-width: 2.4;
+}
+[data-ribbon-tab="home"] [data-split="medium"]:has([aria-pressed="true"]) button,
+[data-ribbon-tab="home"] [data-split][data-open="true"] button {
+  color: hsl(var(--foreground));
+  background-color: hsl(var(--menu-hover));
+}
+[data-split]:hover > span[aria-hidden] { background-color: hsl(var(--border)); }
+[data-ribbon-tab="home"] .style-tools [data-split] { @apply h-ruler; }
+[data-ribbon-tab="home"] .style-tools [data-split] button[aria-haspopup] { @apply w-3; }
+[data-ribbon-tab="home"] .arrange-actions > div > button > svg:first-child {
+  @apply h-palette-chip w-palette-chip;
+}
+@media (min-width: 1420px) {
+  [data-ribbon-tab="home"] > div { @apply px-2.5; }
+  [data-ribbon-tab="home"] .arrange-actions { @apply gap-x-2; }
+  [data-ribbon-tab="home"] .arrange-actions > div > button > svg:first-child { @apply h-5 w-5; }
+}

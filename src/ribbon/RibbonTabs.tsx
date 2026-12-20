@@ -124,7 +124,7 @@ function HomeTab() {
     <>
       <ClipboardGroup />
       <RibbonGroup label={g("font")} launcher>
-        <Stack>
+        <Stack className="gap-2.5 pt-1">
           <Row>
             <FontFamilyCombo
               value={fontFamily}

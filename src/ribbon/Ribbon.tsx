@@ -325,7 +325,7 @@ export function Ribbon({
                     // 角标是装饰：不进选项卡的无障碍名称（否则读成「AIHOT」）
                     <span
                       aria-hidden="true"
-                      className="mt-0.5 self-start rounded-sm bg-badge px-1 text-xs leading-3 text-white"
+                      className="mt-0.5 self-start rounded-sm bg-gradient-to-r from-hero-from to-hero-to px-1 text-xs italic leading-3 text-white"
                     >
                       {t("tabs.aiBadge")}
                     </span>
@@ -386,6 +386,7 @@ export function Ribbon({
       {(!collapsed || poppedOut) && (
         <div
           role="tabpanel"
+          data-ribbon-tab={activeTab}
           className="flex h-ribbon items-stretch overflow-x-auto border-b border-border bg-background"
         >
           {Content ? <Content /> : null}

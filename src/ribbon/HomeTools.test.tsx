@@ -411,7 +411,7 @@ describe("功能区 · 剪贴板分组", () => {
     await changeLanguage("zh");
   });
 
-  it("四宫格：左上粘贴（分体）、右上剪切、左下复制、右下格式刷；组名「剪贴板」", async () => {
+  it("四宫格：左上剪切、右上格式刷、左下复制、右下粘贴（分体）；组名「剪贴板」", async () => {
     mount(<ClipboardGroup />);
     expect(screen.getByText("剪贴板")).toBeInTheDocument();
 
@@ -419,10 +419,10 @@ describe("功能区 · 剪贴板分组", () => {
       ...(screen.getByText("剪贴板").parentElement?.querySelector(".grid")?.children ?? []),
     ];
     expect(cells).toHaveLength(4);
-    expect(cells[0]?.querySelector('[aria-label="粘贴"]')).not.toBeNull();
-    expect(cells[1]).toHaveAttribute("aria-label", "剪切");
-    expect(cells[2]).toHaveAttribute("aria-label", "复制");
-    expect(cells[3]).toHaveAttribute("aria-label", "格式刷");
+    expect(cells[0]).toHaveAttribute("aria-label", "剪切");
+    expect(cells[1]).toHaveAttribute("aria-label", "复制");
+    expect(cells[2]).toHaveAttribute("aria-label", "格式刷");
+    expect(cells[3]?.querySelector('[aria-label="粘贴"]')).not.toBeNull();
   });
 
   it("粘贴：主体直接粘；箭头点开「粘贴 / 选择性粘贴…」", async () => {

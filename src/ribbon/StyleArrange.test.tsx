@@ -870,7 +870,7 @@ describe("快速样式画廊", () => {
     setup([shape()]);
     const track = button("快速样式 1").parentElement as HTMLElement;
     Object.defineProperty(track, "scrollWidth", { configurable: true, get: () => 420 });
-    Object.defineProperty(track, "clientWidth", { configurable: true, get: () => 241 });
+    Object.defineProperty(track, "clientWidth", { configurable: true, get: () => 271 });
     Object.defineProperty(track, "scrollLeft", { configurable: true, writable: true, value: 0 });
     const original = HTMLElement.prototype.scrollBy;
     HTMLElement.prototype.scrollBy = function mock(this: HTMLElement, options: ScrollToOptions) {
@@ -880,12 +880,12 @@ describe("快速样式画廊", () => {
     try {
       expect(button("上一组快速样式")).toBeDisabled();
       fireEvent.click(button("下一组快速样式"));
-      // 一格 = 缩略块 31 + 间隔 4
-      expect(track.scrollLeft).toBe(35);
+      // 一格 = 缩略块 31 + 间隔 9
+      expect(track.scrollLeft).toBe(40);
       expect(button("上一组快速样式")).toBeEnabled();
       expect(button("下一组快速样式")).toBeEnabled();
       // 滚到底
-      track.scrollLeft = 179;
+      track.scrollLeft = 149;
       fireEvent.scroll(track);
       expect(button("下一组快速样式")).toBeDisabled();
     } finally {

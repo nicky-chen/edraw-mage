@@ -128,6 +128,30 @@ try {
       await p.setViewportSize({ width: 1454, height: 902 });
       await rail.getByRole("button", { name: "符号" }).click();
       console.log("素材分栏插入、切换、搜索、拖放、撤销通过");
+      const center = async (name) => {
+        const box = await button(name).boundingBox();
+        return [box.x + box.width / 2, box.y + box.height / 2];
+      };
+      const [cutX, cutY] = await center("剪切");
+      const [brushX, brushY] = await center("格式刷");
+      const [copyX, copyY] = await center("复制");
+      const [pasteX, pasteY] = await center("粘贴");
+
+      assert(
+        cutX < brushX &&
+          copyX < pasteX &&
+          cutY === brushY &&
+          copyY === pasteY &&
+          copyY - cutY === 34,
+      );
+      const railTop = (await rail.boundingBox()).y;
+      const railIcons = await rail.locator("button[aria-pressed] svg").all();
+      assert.equal(railIcons.length, 8);
+      for (const [i, icon] of railIcons.entries()) {
+        const box = await icon.boundingBox();
+        assert.equal(box.y + box.height / 2 - railTop, 56 + i * 64);
+      }
+      await snap("toolbar-default");
       const open = async (name) => {
         await button(name + "更多选项").click();
         const menu = p.getByRole("menu", { name, exact: true });
@@ -254,13 +278,13 @@ try {
       const fill = await paletteMenu("填充");
       await snap("palette");
       await button("固定菜单").click();
-      const initialBox=await fill.boundingBox();
-      await p.mouse.move(initialBox.x+18,initialBox.y+16);
+      const initialBox = await fill.boundingBox();
+      await p.mouse.move(initialBox.x + 18, initialBox.y + 16);
       await p.mouse.down();
-      await p.mouse.move(initialBox.x-82,initialBox.y+66,{steps:4});
+      await p.mouse.move(initialBox.x - 82, initialBox.y + 66, { steps: 4 });
       await p.mouse.up();
-      assert.equal((await fill.boundingBox()).x,initialBox.x-100);
-      assert.equal((await fill.boundingBox()).y,initialBox.y+50);
+      assert.equal((await fill.boundingBox()).x, initialBox.x - 100);
+      assert.equal((await fill.boundingBox()).y, initialBox.y + 50);
       const standard = fill.getByRole("group", { name: "标准颜色" });
       const blue = standard.getByRole("button", { name: "#0070c0" });
       assert.equal((await editStyle(blue)).fill, "#0070c0");
@@ -326,6 +350,8 @@ try {
       for (const [width, height] of [
         [1100, 700],
         [1280, 800],
+        [1390, 900],
+        [1420, 900],
         [1440, 900],
         [1454, 902],
       ]) {

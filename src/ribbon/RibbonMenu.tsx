@@ -1118,8 +1118,9 @@ export function SplitTrigger({
   return (
     <span
       data-open={open}
+      data-split={size}
       className={cn(
-        "inline-flex items-stretch",
+        "inline-flex items-stretch align-top",
         spec.frame,
         framed &&
           "rounded-md border border-transparent hover:border-border data-[open=true]:border-border",
@@ -1154,7 +1155,7 @@ export function SplitTrigger({
         )}
         {spec.label && <span className="whitespace-nowrap">{label}</span>}
       </button>
-      {framed && <span className="my-1 w-px bg-border" aria-hidden="true" />}
+      {framed && <span className="my-1 w-px bg-transparent" aria-hidden="true" />}
       <button
         type="button"
         title={description ? `${arrow}：${description}` : arrow}
@@ -1169,7 +1170,7 @@ export function SplitTrigger({
           disabled || arrowDisabled ? "text-disabled" : triggerState(open),
         )}
       >
-        <Icon name="caretDown" size={10} className={cn(!open && !disabled && "text-tertiary")} />
+        <svg aria-hidden width="9" height="8" viewBox="0 0 9 8" className="fill-current"><path d="M2 3h5L4.5 6z" /></svg>
       </button>
     </span>
   );

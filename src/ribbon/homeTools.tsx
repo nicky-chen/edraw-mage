@@ -39,15 +39,13 @@ type GlyphName =
 /** 24 网格、1.8 描边的小图形，与自绘图标同一套视觉规格；只用图标色。 */
 function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
   const ink = "stroke-icon-ink";
-  const blue = size === 18 ? ink : "stroke-icon-blue";
-  const body = size === 18 ? ink : `fill-icon-blue-light ${blue}`;
   return (
     <svg
       viewBox="0 0 24 24"
       width={size}
       height={size}
       fill="none"
-      strokeWidth={1.8}
+      strokeWidth={size===18?1.8:2.5}
       strokeLinecap="round"
       strokeLinejoin="round"
       className="shrink-0"
@@ -71,41 +69,41 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
         </g>
       )}
       {name === "rectangle" && (
-        <rect x="4" y="6.5" width="16" height="11" rx="1.5" className={body} />
+        <rect x="4" y="5" width="16" height="14" rx="0.5" className={ink} />
       )}
-      {name === "ellipse" && <ellipse cx="12" cy="12" rx="8.5" ry="5.8" className={body} />}
+      {name === "ellipse" && <ellipse cx="12" cy="12" rx="8.5" ry="5.8" className={ink} />}
       {name === "line" && (
         <>
-          <path d="M6 18 18 6" className={blue} />
+          <path d="M6 18 18 6" className={ink} />
           <circle
             cx="5.5"
             cy="18.5"
             r="1.6"
-            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+            className="fill-icon-ink"
           />
           <circle
             cx="18.5"
             cy="5.5"
             r="1.6"
-            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+            className="fill-icon-ink"
           />
         </>
       )}
       {name === "bezier" && (
         <>
-          <path d="M5 18c5-13 9-13 14 0" className={blue} />
+          <path d="M5 18c5-13 9-13 14 0" className={ink} />
           <path d="M5 18 9 8.5M19 18 15 8.5" className="stroke-icon-gray" />
           <circle
             cx="5"
             cy="18"
             r="1.6"
-            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+            className="fill-icon-ink"
           />
           <circle
             cx="19"
             cy="18"
             r="1.6"
-            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+            className="fill-icon-ink"
           />
         </>
       )}
@@ -126,13 +124,13 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
             cx="5"
             cy="18.5"
             r="1.6"
-            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+            className="fill-icon-ink"
           />
           <circle
             cx="19"
             cy="5.5"
             r="1.6"
-            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+            className="fill-icon-ink"
           />
         </>
       )}
@@ -143,13 +141,13 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
             cx="5"
             cy="18.5"
             r="1.6"
-            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+            className="fill-icon-ink"
           />
           <circle
             cx="19"
             cy="5.5"
             r="1.6"
-            className={size === 18 ? "fill-icon-ink" : "fill-icon-blue"}
+            className="fill-icon-ink"
           />
         </>
       )}
@@ -168,7 +166,7 @@ const DRAW_GLYPHS: Record<DrawTool, GlyphName> = {
   bezier: "bezier",
 };
 
-/** 剪贴板四宫格里的一格：20px 图标在上、12 号标签在下（高 36，两行正好排进分组）。 */
+/** 剪贴板四宫格里的一格：上排剪切与格式刷，下排复制与粘贴。 */
 function CellButton({
   icon,
   label,
@@ -205,8 +203,8 @@ function CellButton({
 }
 
 /**
- * 「剪贴板」分组：四宫格——左上「粘贴」（主体直接粘，箭头点开「粘贴 / 选择性粘贴…」），
- * 右上剪切，左下复制，右下格式刷（点一下吸取样式、点目标套用；双击 = 锁定，连续套用）。
+ * 「剪贴板」分组：四宫格——右下「粘贴」（主体直接粘，箭头点开「粘贴 / 选择性粘贴…」），
+ * 左上剪切，左下复制，右上格式刷（点一下吸取样式、点目标套用；双击 = 锁定，连续套用）。
  */
 export function ClipboardGroup() {
   const { t } = useTranslation();
@@ -220,7 +218,29 @@ export function ClipboardGroup() {
   const canPaste = scene?.doc?.can_paste !== false;
   return (
     <RibbonGroup label={t("ribbon.groups.clipboard")}>
-      <div className="grid grid-flow-col grid-rows-2 gap-x-0 gap-y-2">
+      <div className="grid grid-flow-col grid-rows-2 gap-x-1 gap-y-2.5 pt-1">
+        <CellButton
+          icon="cut"
+          label={t("ribbon.cut")}
+          disabled={!hasSelection}
+          onClick={() => actions.clipboard("cut")}
+        />
+        <CellButton
+          icon="copy"
+          label={t("ribbon.copy")}
+          disabled={!hasSelection}
+          onClick={() => actions.clipboard("copy")}
+        />
+        {/* 格式刷：点一下吸取当前选中元素的样式，再点目标元素套用（用完即收）；双击锁定，
+            套用一次后不收。进行中再点一下 = 解除 */}
+        <CellButton
+          icon="painter"
+          label={t("ribbon.formatPainter")}
+          active={brushing}
+          disabled={!hasSelection && !brushing}
+          onClick={() => (brushing ? actions.cancelFormatBrush() : actions.armFormatBrush())}
+          onDoubleClick={() => actions.lockFormatBrush()}
+        />
         <RibbonMenu
           label={paste}
           disabled={!canPaste}
@@ -248,28 +268,6 @@ export function ClipboardGroup() {
             onPick={() => actions.openPasteSpecial()}
           />
         </RibbonMenu>
-        <CellButton
-          icon="cut"
-          label={t("ribbon.cut")}
-          disabled={!hasSelection}
-          onClick={() => actions.clipboard("cut")}
-        />
-        <CellButton
-          icon="copy"
-          label={t("ribbon.copy")}
-          disabled={!hasSelection}
-          onClick={() => actions.clipboard("copy")}
-        />
-        {/* 格式刷：点一下吸取当前选中元素的样式，再点目标元素套用（用完即收）；双击锁定，
-            套用一次后不收。进行中再点一下 = 解除 */}
-        <CellButton
-          icon="painter"
-          label={t("ribbon.formatPainter")}
-          active={brushing}
-          disabled={!hasSelection && !brushing}
-          onClick={() => (brushing ? actions.cancelFormatBrush() : actions.armFormatBrush())}
-          onDoubleClick={() => actions.lockFormatBrush()}
-        />
       </div>
     </RibbonGroup>
   );
@@ -339,7 +337,7 @@ export function ToolsGroup() {
 
   return (
     <RibbonGroup label={t("ribbon.groups.tools")}>
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5 pt-0.5">
         <div className="flex items-center gap-0.5">
           <RibbonMenu
             label={selectLabel}

@@ -1380,13 +1380,14 @@ describe("编辑会话接线", () => {
     await within(pane()).findByRole("button", { name: "矩形" });
     expect(within(pane()).queryByText("导入的包")).not.toBeInTheDocument();
 
-    // 标题行与「我的库」里的两个「导入符号」都是打开文件选择框
+    // 「我的库」和「管理」菜单都允许导入，标题行提供本地生成入口。
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!input) throw new Error("符号库面板应有选文件的输入框");
     const openPicker = vi.spyOn(input, "click").mockImplementation(() => undefined);
-    const importButtons = within(pane()).getAllByRole("button", { name: "导入符号" });
-    expect(importButtons).toHaveLength(2);
-    for (const button of importButtons) fireEvent.click(button);
+    expect(within(pane()).getByRole("button", {name:"AI 生成符号"})).toBeEnabled();
+    fireEvent.click(within(pane()).getByRole("button", {name:"导入符号"}));
+    fireEvent.click(within(pane()).getByRole("button", {name:"管理"}));
+    fireEvent.click(screen.getByRole("menuitem", {name:"导入符号…"}));
     expect(openPicker).toHaveBeenCalledTimes(2);
 
     // 选了一个文件：内容原样交给引擎

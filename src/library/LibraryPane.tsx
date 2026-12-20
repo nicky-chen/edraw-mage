@@ -1,5 +1,13 @@
 import { AiContext } from "@/components/LocalAi";
-import { useContext,useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -35,7 +43,7 @@ function Section({
 }) {
   return (
     <section>
-      <div className="flex h-6 items-center">
+      <div className="flex h-8 items-center">
         <button
           type="button"
           aria-expanded={open}
@@ -44,7 +52,7 @@ function Section({
         >
           <Icon name={open ? "caretUp" : "caretDown"} size={10} className="text-tertiary" />
           <span className="truncate">{title}</span>
-          <span className="ml-auto pl-2 text-muted-foreground">{count}</span>
+          <span className="sr-only">{count}</span>
         </button>
         {actions}
       </div>
@@ -60,7 +68,7 @@ function Section({
  * 「我的库」是把画布上的图形存成符号的地方：恰好选中一个图形时可以「存为符号」，右键符号可以删除。
  */
 export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
-  const ai=useContext(AiContext);
+  const ai = useContext(AiContext);
   const { t } = useTranslation();
   const {
     scene,
@@ -216,11 +224,11 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
           <h2 className="text-sm font-medium text-foreground">{t("library.title")}</h2>
           <button
             type="button"
-            onClick={() => fileInput.current?.click()}
-            className="flex items-center gap-1 rounded-sm px-1 text-xs text-primary hover:underline"
+            className="flex items-center gap-1 rounded-md text-xs text-primary hover:underline"
+            onClick={() => ai.open("diagram", t("ai.symbolPrompt"))}
           >
-            <Icon name="import" size={14} />
-            {t("library.importSymbol")}
+            <Icon name="sparkles" size={14} className="text-primary" />
+            {t("ai.symbol")}
           </button>
         </div>
         <input
@@ -256,7 +264,7 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
       </div>
 
       <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-border px-4">
-        <div className="flex h-8 items-center justify-between">
+        <div className="-mx-4 mb-1 flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
           <button
             type="button"
             aria-expanded={allOpen}
@@ -269,7 +277,6 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
           <DropdownMenu label={t("library.manage")} icon="manage" items={manageItems} />
         </div>
 
-        <button type="button" className="mb-1 rounded-md bg-accent p-1 text-xs text-primary hover:underline" onClick={()=>ai.open("diagram",t("ai.symbolPrompt"))}>{t("ai.symbol")}</button>
         {showMine && (
           <Section
             title={t("library.myLib")}
@@ -297,7 +304,7 @@ export function LibraryPane({ onOpenDialog }: { onOpenDialog: () => void }) {
                 aria-label={t("library.myLib")}
               />
             ) : (
-              <div className="flex h-24 flex-col items-center justify-center border-y border-border px-3 text-center text-xs text-muted-foreground">
+              <div className="mb-2 mt-1 flex min-h-16 flex-col items-center justify-center rounded-md border border-dashed border-border px-2 py-2 text-center text-xs text-tertiary">
                 <span>{t("library.emptyHint")}</span>
                 <button
                   type="button"

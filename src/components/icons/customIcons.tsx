@@ -20,16 +20,9 @@ function dot(cx: number, cy: number, r: number, cls = "fill-icon-blue") {
 }
 
 export const customIcons = {
-  /** 选择工具：光标 + 右上角小十字。 */
-  select: () => (
-    <>
-      <path
-        d="M5 3.5 17 13l-5 .8 2.9 5.6-2.7 1.4-2.9-5.7L5 18.5Z"
-        className="fill-icon-blue-light stroke-icon-blue"
-      />
-      <path d="M17.5 3.5v3M16 5h3" className="stroke-icon-yellow" />
-    </>
-  ),
+  railText: () => <path d="M3.5 3.5h17v17h-17zM8 9V8h8v1M12 8v8M10 16h4" stroke="currentColor" />,
+  /** 空心指针，尖端与热点对齐。 */
+  select: () => <path d="M3 3l18 6-8.6 3.4L9 21z" className={INK} />,
   /** 形状工具：方形与圆形交叠。 */
   shapes: () => (
     <>
@@ -79,11 +72,11 @@ export const customIcons = {
       {rect(4.5, 4.5, 10.5, 10.5, `fill-white ${BOX}`)}
     </>
   ),
-  /** 位置：十字定位 + 方块。 */
+  /** 位置：垂直移动与叠放次序。 */
   position: () => (
     <>
-      <path d="M12 2.5v19M2.5 12h19" className={BOX} />
-      {rect(7.5, 7.5, 9, 9, `fill-icon-blue-light ${BOX}`)}
+      <path d="M4 4h16M12 7v7M9 10l3-3 3 3" className={INK} />
+      {rect(4, 15, 16, 5, "fill-icon-ink", 0.5)}
     </>
   ),
   /** 组合：两个相连的方块。 */
@@ -105,15 +98,15 @@ export const customIcons = {
   align: () => (
     <>
       <path d="M4 3.5v17" className={BOX} />
-      {rect(7, 6, 13, 4, `fill-icon-blue-light ${BOX}`)}
-      {rect(7, 14, 8, 4, `fill-icon-blue-light ${BOX}`)}
+      {rect(7, 6, 13, 4, "fill-icon-ink")}
+      {rect(7, 14, 8, 4, "fill-icon-ink")}
     </>
   ),
-  /** 大小：方块 + 对角箭头。 */
+  /** 大小：沿上边与左边标出宽高。 */
   size: () => (
     <>
-      {rect(7, 7, 10, 10, `fill-icon-blue-light ${BOX}`)}
-      <path d="M4 9V4h5M20 15v5h-5" className={INK} />
+      {rect(8, 8, 12, 12, INK, 0.5)}
+      <path d="M8 4h12M8 3v2M20 3v2M4 8v12M3 8h2M3 20h2" className={INK} />
     </>
   ),
   lock: () => (
@@ -124,9 +117,8 @@ export const customIcons = {
   ),
   rotate: () => (
     <>
-      <path d="M19 12a7 7 0 1 1-2-4.9" className={BOX} />
-      <path d="M17.5 3v4.5H13" className={BOX} />
-      {rect(9.5, 9.5, 5, 5, "fill-icon-yellow", 1)}
+      {rect(3.5, 8, 12, 12, INK, 0.5)}
+      <path d="M9 3h4a8 8 0 0 1 8 8v2m-3-3 3 3 2-3" className={INK} />
     </>
   ),
   /** 替换形状：方换圆 + 交换箭头。 */

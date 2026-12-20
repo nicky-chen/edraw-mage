@@ -16,10 +16,10 @@ import { FillMenu, LineMenu, ShadowMenu } from "./styleMenus";
  * 填充 / 线条 / 阴影分离按钮；右下角的启动器打开右侧样式面板。
  */
 
-/** 快速样式画廊一屏放得下的缩略块数（可视宽 241 = 7 块 × 31 + 6 个间隔 × 4）。 */
+/** 快速样式画廊一屏放得下的缩略块数（可视宽 271 = 7 块 × 31 + 6 个间隔 × 9）。 */
 const QUICK_STYLE_VISIBLE = 7;
 /** 缩略块连间隔的宽度：滚动箭头一次走这么多。 */
-const THUMB_STEP = 35;
+const THUMB_STEP = 40;
 
 /** 滚动箭头的状态：两头都没得滚时整个不可用。 */
 interface ScrollState {
@@ -186,11 +186,11 @@ function QuickStyleGallery({
     "flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary disabled:text-disabled disabled:hover:bg-transparent";
 
   return (
-    <div className="flex shrink-0 items-center self-stretch rounded-md border border-border p-px">
+    <div className="mt-1.5 flex h-14 shrink-0 items-center rounded-md border border-border px-1 expanded:px-3">
       <div
         ref={trackRef}
         onScroll={measure}
-        className="gallery-track flex w-24 shrink-0 expanded:w-quick-gallery scroll-smooth gap-1 overflow-x-auto"
+        className="gallery-track flex w-24 shrink-0 expanded:w-quick-gallery scroll-smooth gap-quick-gap overflow-x-auto"
       >
         {presets.map((preset, index) => {
           const active = preset.id === current?.id;
@@ -279,7 +279,7 @@ export function StyleGroup() {
         disabled={!caps.quickStyle}
         onPick={apply}
       />
-      <div className="flex flex-col justify-between self-stretch">
+      <div className="style-tools flex flex-col pt-0.5">
         <FillMenu />
         <LineMenu />
         <ShadowMenu />
