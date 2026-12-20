@@ -1,15 +1,13 @@
+import { StylePalette } from "./StylePalette";
+import { ColorPickerDialog } from "@/components/ColorPickerDialog";
+import { pushRecentColor } from "@/lib/recentColors";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ShadowChoices } from "@/components/ShadowChoices";
 import type { IconName } from "@/components/icons/Icon";
-import {
-  ChoiceGroup,
-  FillEditor,
-  LineEditor,
-  PickFeedback,
-  type ArrowValues,
-} from "@/components/StyleControls";
+import { ChoiceGroup, PickFeedback } from "@/components/StyleControls";
 import {
   strokePatch,
   styleChange,
@@ -20,7 +18,7 @@ import { sameShadowKind, shadowKindOf, withShadowKind } from "@/lib/shadowKinds"
 import { selectionCaps, styleCaps, type SelectionCaps, type StyleCaps } from "@/lib/selectionCaps";
 import {
   LINE_WIDTHS,
-  STANDARD_COLORS,
+  solidFill,
   fillOf,
   hasVisibleStroke,
   NO_FILL,
@@ -36,12 +34,7 @@ import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
 import { cn } from "@/lib/utils";
 
-import {
-  RibbonMenu,
-  useCloseRibbonMenu,
-  type RibbonMenuEntry,
-  SplitTrigger,
-} from "./RibbonMenu";
+import { RibbonMenu, useCloseRibbonMenu, type RibbonMenuEntry, SplitTrigger } from "./RibbonMenu";
 
 /**
  * 样式三件套（填充 / 线条 / 阴影）的下拉弹层，与排列菜单里用到的小图标。
@@ -203,7 +196,13 @@ function RotateGlyph({ clockwise }: { clockwise: boolean }) {
         strokeWidth={1.5}
         strokeLinecap="round"
       />
-      <path d="M12.6 1.6v3.6H9" className="stroke-icon-ink" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M12.6 1.6v3.6H9"
+        className="stroke-icon-ink"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -391,6 +390,7 @@ const lineIndicator = (sel: SelectionCaps) =>
 
 /** 带分离按钮触发器的下拉：主体直接套用上次使用的值，箭头开弹层。 */
 export function SplitMenu({
+  pinTitle,
   label,
   icon,
   description,
@@ -403,6 +403,7 @@ export function SplitMenu({
 }: {
   label: string;
   icon: IconName;
+  pinTitle?: string;
   description: string;
   disabled?: boolean;
   active?: boolean;
@@ -416,6 +417,8 @@ export function SplitMenu({
   return (
     <RibbonMenu
       label={label}
+      pinTitle={pinTitle}
+      popupClassName={pinTitle ? "!w-gallery py-1 text-menu" : undefined}
       icon={icon}
       disabled={disabled}
       description={description}
@@ -439,13 +442,7 @@ export function SplitMenu({
  * 弹层里自定义内容的内边距。里面所有取值控件（色板、选项组、阴影预置）取完值就收起弹层，
  * 与列表项一致；滑杆与输入框不收（要连续调）。
  */
-export function PopupBody({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
+export function PopupBody({ children, className }: { children: ReactNode; className?: string }) {
   const close = useCloseRibbonMenu();
   return (
     <PickFeedback onPick={close}>
@@ -481,91 +478,68 @@ function OptionsMenuItem({ label, onPick }: { label: string; onPick: () => void 
 
 /** 填充分离按钮：主体套用上次使用的填充，箭头是填充弹层。 */
 export function FillMenu() {
-  const { t } = useTranslation();
-  const { sel, caps, fill, setFill } = useStyleSelection();
-  const actions = useEditorActions();
-  const { lastUsed, themeColors, themeFills, themeLine } = actions;
-  const fallbackColor = lastUsed.fill?.color ?? themeFills[0] ?? "";
-  return (
-    <SplitMenu
-      icon="fill"
-      label={t("ribbon.fill")}
-      description={t("ribbon.hint.fill")}
-      disabled={!caps.fill}
-      indicator={fillIndicator(sel)}
-      onMain={() => setFill(defaultLastUsed(actions).fill)}
-    >
-      <PopupBody>
-        <FillEditor
-          value={caps.fill ? fill : null}
-          fallbackColor={fallbackColor}
-          fallbackForeground={themeLine}
-          themeColors={themeColors}
-          standardColors={STANDARD_COLORS}
-          compact
-          onChange={setFill}
-        />
-      </PopupBody>
-      <PopupSeparator />
-      <OptionsMenuItem
-        label={t("ribbon.menu.fillOptions")}
-        onPick={() => actions.openStyleTab("fill")}
-      />
-    </SplitMenu>
-  );
+  return <PaletteTool kind="fill" />;
 }
-
-/** 线条分离按钮：主体套用上次使用的线条，箭头是线条弹层（选择集里有连接线时多出箭头）。 */
 export function LineMenu() {
+  return <PaletteTool kind="line" />;
+}
+
+function PaletteTool({ kind }: { kind: "fill" | "line" }) {
   const { t } = useTranslation();
-  const { sel, caps, stroke, setStroke, patchStroke } = useStyleSelection();
   const actions = useEditorActions();
+  const selection = useStyleSelection();
+  const { sel, caps, fill, stroke, setFill, setStroke, patchStroke } = selection;
+  const [more, setMore] = useState(false);
   const defaults = defaultLastUsed(actions);
-  const fallbackWidth = defaults.stroke.width && defaults.stroke.width > 0 ? defaults.stroke.width : LINE_WIDTHS[1];
-  const focus = sel.focus;
-  // 箭头的回显对象得是连接线；回显对象不是连接线时照样列出箭头，只是不高亮
-  const arrows: ArrowValues | null | undefined =
-    sel.connectorCount === 0
-      ? undefined
-      : focus?.kind === "connector"
-        ? { begin: focus.begin_arrow, end: focus.end_arrow }
-        : null;
+  const line = kind === "line";
+  const current = line ? lineIndicator(sel) : fillIndicator(sel);
+  const onColor = (color: string | null) => {
+    if (line) {
+      if (color === null) patchStroke({ width: 0 });
+      else
+        patchStroke({
+          color,
+          ...(!stroke.width ? { width: defaults.stroke.width || LINE_WIDTHS[1] } : {}),
+          ...(stroke.opacity === 0 ? { opacity: 1 } : {}),
+        });
+    } else {
+      setFill(color === null ? NO_FILL : solidFill(color, fill.opacity || 1));
+    }
+  };
   return (
-    <SplitMenu
-      icon="line"
-      label={t("ribbon.line")}
-      description={t("ribbon.hint.line")}
-      disabled={!caps.line}
-      indicator={lineIndicator(sel)}
-      onMain={() => setStroke(defaults.stroke)}
-    >
-      <PopupBody>
-        <LineEditor
-          value={caps.line ? stroke : null}
-          fallbackColor={defaults.stroke.color ?? ""}
-          fallbackWidth={fallbackWidth}
-          themeColors={actions.themeColors}
-          standardColors={STANDARD_COLORS}
-          compact
-          arrows={arrows}
-          onChange={patchStroke}
-          onArrowChange={(end, arrow) =>
-            actions.setStyle(
-              styleChange(end === "begin" ? { begin_arrow: arrow } : { end_arrow: arrow }),
-            )
-          }
+    <>
+      <SplitMenu
+        icon={kind}
+        label={t(line ? "ribbon.line" : "ribbon.fill")}
+        pinTitle={t(line ? "color.lineTitle" : "color.fillTitle")}
+        description={t(line ? "ribbon.hint.line" : "ribbon.hint.fill")}
+        disabled={line ? !caps.line : !caps.fill}
+        indicator={current}
+        onMain={() => (line ? setStroke(defaults.stroke) : setFill(defaults.fill))}
+      >
+        <StylePalette
+          kind={kind}
+          selection={selection}
+          onColor={onColor}
+          onMore={() => setMore(true)}
         />
-      </PopupBody>
-      <PopupSeparator />
-      <OptionsMenuItem
-        label={t("ribbon.menu.lineOptions")}
-        onPick={() => actions.openStyleTab("line")}
-      />
-    </SplitMenu>
+      </SplitMenu>
+      {more && (
+        <ColorPickerDialog
+          title={t("color.pickerTitle")}
+          value={current ?? null}
+          onClose={() => setMore(false)}
+          onConfirm={(color) => {
+            pushRecentColor(color);
+            onColor(color);
+            setMore(false);
+          }}
+        />
+      )}
+    </>
   );
 }
 
-/** 阴影分离按钮：主体套用上次使用的阴影，箭头是阴影弹层（无阴影 + 五个外阴影预置 + 种类）。 */
 export function ShadowMenu() {
   const { t } = useTranslation();
   const { sel, caps, shadowMixed, setShadow } = useStyleSelection();

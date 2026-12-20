@@ -3,7 +3,7 @@ import { createRecentList } from "./recentList";
 /** 最近使用颜色记在本地的键：字体颜色、文字高光、填充等所有取色处共用一份。 */
 export const RECENT_COLORS_KEY = "editor.recentColors";
 /** 最多记这么多。 */
-export const RECENT_COLORS_LIMIT = 8;
+export const RECENT_COLORS_LIMIT = 10;
 
 /** 文档色的规范写法：去掉首尾空白、字母小写。引擎原样保存色值，界面上比较时都先过这一道。 */
 export function normalizeColor(color: string): string {

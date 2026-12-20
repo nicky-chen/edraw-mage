@@ -1464,7 +1464,7 @@ export function EditorView({
             </div>
           )}
           {!ai.task && panel && (
-            <aside className="flex w-right-panel shrink-0 flex-col border-l border-border bg-background">
+            <aside className={panel==="guide"?"flex w-right-panel shrink-0 flex-col border-l border-border bg-background":"flex w-style-panel shrink-0 flex-col border-l border-border bg-background"}>
               {panel === "guide" ? (
                 <GuidePanel />
               ) : (

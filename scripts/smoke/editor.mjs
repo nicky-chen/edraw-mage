@@ -111,14 +111,14 @@ try {
       await drop(textStyles.locator("[data-text-preset]").first());
       await p.locator("[data-canvas-viewport] [contenteditable=true]").waitFor();
       await p.keyboard.insertText("Label");
-      const savedText=p.waitForResponse(r=>r.url().endsWith("/text_commit"));
+      const savedText = p.waitForResponse((r) => r.url().endsWith("/text_commit"));
       await p.keyboard.press("Escape");
       await savedText;
-      assert.equal((await call("scene_get",{zoom:1})).items[0].raw_text,"Label");
-      const undoText=p.waitForResponse(r=>r.url().endsWith("/undo"));
+      assert.equal((await call("scene_get", { zoom: 1 })).items[0].raw_text, "Label");
+      const undoText = p.waitForResponse((r) => r.url().endsWith("/undo"));
       await button("撤销").click();
       await undoText;
-      assert.equal((await undoInsert()).items[0].kind,"text");
+      assert.equal((await undoInsert()).items[0].kind, "text");
       await p.setViewportSize({ width: 1100, height: 520 });
       await rail.getByRole("button", { name: "组件" }).click();
       await rail.getByRole("button", { name: "收起侧栏" }).click();
@@ -217,12 +217,112 @@ try {
       assert.equal(textScene.items[0].text_wrap, false);
       assert.equal(textScene.items[0].auto_fit ?? "none", "none");
       assert.equal(textScene.history.undo.length, 1);
+      const emptyCommit = p.waitForResponse((r) => r.url().endsWith("/text_commit"));
       await p.keyboard.press("Escape");
+      await emptyCommit;
+      await figures.first().waitFor({ state: "detached" });
+      assert.equal((await call("scene_get", { zoom: 1 })).items.length, 0);
+      // 空文本框提交会自动删除。第一次撤销恢复它，第二次才撤销插入。
       await button("撤销").click();
-      await paper.locator("g[data-element-id]").first().waitFor({ state: "detached" });
+      await figures.first().waitFor();
+      assert.equal((await call("scene_get", { zoom: 1 })).items[0].kind, "text");
+      await clearDrawing();
+      assert.equal((await call("scene_get", { zoom: 1 })).items.length, 0);
       await button("矩形").click();
       const item = paper.locator("g[data-element-id]").first();
       await item.waitFor();
+      const paletteMenu = async (name) => {
+        await button(name + "：更多选项").click();
+        const menu = p.getByRole("menu", { name, exact: true });
+        await menu.waitFor();
+        const box = await menu.boundingBox();
+        console.log(name, box);
+        assert.equal(box.width, 248);
+        for (const name of ["最近使用颜色", "标准颜色"])
+          assert.equal(await menu.getByRole("group", { name }).getByRole("button").count(), 10);
+        assert.equal(await menu.locator("fieldset button[title^='#']").count(), 90);
+        return menu;
+      };
+      async function editStyle(target, action = "element_style_set") {
+        const reply = p.waitForResponse((r) => r.url().endsWith("/" + action));
+        await target.click();
+        assert.equal((await reply).status(), 200);
+        return (await call("scene_get", { zoom: 1 })).items[0];
+      }
+      const revertStyle = () => editStyle(button("撤销"), "undo");
+      const orig = (await call("scene_get", { zoom: 1 })).items[0];
+      const fill = await paletteMenu("填充");
+      await snap("palette");
+      await button("固定菜单").click();
+      const initialBox=await fill.boundingBox();
+      await p.mouse.move(initialBox.x+18,initialBox.y+16);
+      await p.mouse.down();
+      await p.mouse.move(initialBox.x-82,initialBox.y+66,{steps:4});
+      await p.mouse.up();
+      assert.equal((await fill.boundingBox()).x,initialBox.x-100);
+      assert.equal((await fill.boundingBox()).y,initialBox.y+50);
+      const standard = fill.getByRole("group", { name: "标准颜色" });
+      const blue = standard.getByRole("button", { name: "#0070c0" });
+      assert.equal((await editStyle(blue)).fill, "#0070c0");
+      assert.equal((await revertStyle()).fill, orig.fill);
+      assert(await fill.isVisible());
+      await button("取消固定").click();
+      await fill.waitFor({ state: "detached" });
+      await p.setViewportSize({ width: 1100, height: 540 });
+      const line = await paletteMenu("线条");
+      const branch = (name) => line.getByRole("menuitem", { name, exact: true });
+      await branch("粗细").hover();
+      const weight = button("3 pt");
+      await weight.waitFor();
+      const sub = await line.locator("[data-cascade]").boundingBox();
+      assert(sub.x < (await line.boundingBox()).x);
+      await snap("palette-line");
+      await weight.hover();
+      assert.equal((await editStyle(weight)).stroke_width, 3);
+      assert.equal((await revertStyle()).stroke_width, orig.stroke_width);
+      await p.setViewportSize({ width: 1454, height: 902 });
+      await paletteMenu("线条");
+      const dash = branch("虚线");
+      await dash.focus();
+      await p.keyboard.press("ArrowRight");
+      const subItems = line.locator("[data-cascade] button");
+      await p.waitForFunction(() => document.activeElement?.closest("[data-cascade]") != null);
+      await p.keyboard.press("ArrowUp");
+      assert(await subItems.last().evaluate((el) => el === document.activeElement));
+      await p.keyboard.press("Escape");
+      assert(await dash.evaluate((el) => el === document.activeElement));
+      await p.keyboard.press("ArrowRight");
+      assert.equal((await editStyle(subItems.nth(1))).dash, "dash");
+      assert.equal((await revertStyle()).dash, orig.dash);
+      await paletteMenu("填充");
+      await fill.getByText("填充选项…").click();
+      const stylePanel = p
+        .locator("aside")
+        .filter({ has: p.getByRole("group", { name: "填充类型" }) });
+      await stylePanel.waitFor();
+      assert.equal((await stylePanel.boundingBox()).width, 238);
+      assert.equal(
+        await stylePanel.getByRole("group", { name: "填充类型" }).getByRole("button").count(),
+        6,
+      );
+      assert((await editStyle(button("单色渐变填充"))).gradient);
+      await snap("style-panel");
+      assert.deepEqual(
+        await stylePanel.evaluate((el) =>
+          [el, ...el.querySelectorAll("*")]
+            .filter(
+              (c) =>
+                c.clientWidth > 0 &&
+                c.scrollWidth > c.clientWidth + 2 &&
+                getComputedStyle(c).overflowX === "auto",
+            )
+            .map((c) => [c.className, c.clientWidth, c.scrollWidth]),
+        ),
+        [],
+      );
+      assert.equal((await revertStyle()).gradient, null);
+      console.log("色板、图钉、线条二级菜单、面板与撤销通过");
+
       for (const [width, height] of [
         [1100, 700],
         [1280, 800],

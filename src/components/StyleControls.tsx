@@ -139,7 +139,7 @@ export function StyleColorSwatches({
     <div
       className={cn(
         "flex flex-col gap-2",
-        compact ? "w-60" : "w-72",
+        compact ? "w-60" : "w-full",
         disabled && "pointer-events-none opacity-60",
       )}
     >
@@ -246,13 +246,7 @@ export type ComingSoonKind = "radio" | "item" | "chip";
  * 还没做的项（单色渐变填充、图案填充、内阴影…）：摆出来但置灰，提示统一是「即将推出」。
  * `radio` 是填充类型这类单选里的一项，`item` 是列表里的一行，`chip` 是一排小方块里的一个。
  */
-export function ComingSoon({
-  label,
-  kind,
-}: {
-  label: string;
-  kind: ComingSoonKind;
-}) {
+export function ComingSoon({ label, kind }: { label: string; kind: ComingSoonKind }) {
   const { t } = useTranslation();
   const hint = t("ribbon.comingSoon");
   if (kind === "chip") {
@@ -292,101 +286,68 @@ export function ComingSoon({
   );
 }
 
-/**
- * 填充类型（竖排单选，功能区弹层用）：无填充 / 单色 / 渐变 / 图案 / 纹理可用，
- * 单色渐变置灰（还没做）。`value` 为 null 表示没有当前值或多选时不一致。
- */
+/** 单色渐变是同色系预置，终止色随起始色自动计算，仍存为可导出的普通渐变。 */
+function monoEnd(color: string) {
+  return shadeColor(color, shadeColor(color, 65) === color.toLowerCase() ? -35 : 65);
+}
+
 export function FillKindChoices({
   value,
   onPick,
   disabled = false,
+  panel = false,
 }: {
-  value: FillKind | null;
-  onPick: (kind: FillKind) => void;
+  value: FillKind | "mono" | null;
+  onPick: (kind: FillKind | "mono") => void;
   disabled?: boolean;
+  panel?: boolean;
 }) {
-  const { t } = useTranslation();
   const after = useAfterPick();
-  const options: Array<{ kind: FillKind; label: string }> = [
-    { kind: "none", label: t("ribbon.style.fillNone") },
-    { kind: "solid", label: t("ribbon.style.fillSolid") },
-    { kind: "gradient", label: t("ribbon.style.fillGradient") },
-    { kind: "pattern", label: t("ribbon.style.fillPattern") },
-    { kind: "texture", label: t("ribbon.style.fillTexture") },
-  ];
-  const pending: string[] = [t("ribbon.style.fillMonoGradient")];
+  const { t } = useTranslation();
+  const options = [
+    ["none", t("ribbon.style.fillNone")],
+    ["solid", t("ribbon.style.fillSolid")],
+    ["gradient", t("ribbon.style.fillGradient")],
+    ["mono", t("ribbon.style.fillMonoGradient")],
+    ["pattern", t("ribbon.style.fillPattern")],
+    ["texture", t("ribbon.style.fillTexture")],
+  ] as const;
   return (
     <div
-      role="radiogroup"
+      role={panel ? "group" : "radiogroup"}
       aria-label={t("ribbon.style.fillType")}
-      className={cn("flex flex-col items-start gap-0.5", disabled && "opacity-60")}
+      className="flex flex-col"
     >
-      {options.map((option) => {
-        const active = option.kind === value;
-        return (
-          <button
-            key={option.kind}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            title={option.label}
-            disabled={disabled}
-            onClick={() => {
-              onPick(option.kind);
-              // 选「无填充」是完整的选择：弹层收起；选了单色 / 渐变 / 图案 / 纹理还要接着取色
-              if (option.kind === "none") after();
-            }}
+      {options.map(([kind, label]) => (
+        <button
+          key={kind}
+          type="button"
+          {...(panel
+            ? { "aria-pressed": value === kind }
+            : { role: "radio", "aria-checked": value === kind })}
+          disabled={disabled}
+          onClick={() => {
+            onPick(kind);
+            if (kind === "none") after();
+          }}
+          className="flex h-8 items-center gap-2 rounded-sm px-1.5 text-left text-xs hover:bg-menu-hover disabled:text-disabled"
+        >
+          <span
             className={cn(
-              "flex items-center gap-1.5 rounded-sm px-1 py-0.5 text-xs hover:bg-secondary",
-              active ? "text-primary" : "text-foreground",
+              "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+              value === kind
+                ? disabled
+                  ? "border-disabled bg-disabled"
+                  : "border-primary bg-primary"
+                : "border-border bg-secondary",
             )}
           >
-            <span
-              className={cn(
-                "flex h-3 w-3 items-center justify-center rounded-full border",
-                active ? "border-primary" : "border-muted-foreground",
-              )}
-            >
-              {active && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
-            </span>
-            {option.label}
-          </button>
-        );
-      })}
-      {pending.map((label) => (
-        <ComingSoon key={label} label={label} kind="radio" />
+            {value === kind && <span className="h-1.5 w-1.5 rounded-full bg-background" />}
+          </span>
+          {label}
+        </button>
       ))}
     </div>
-  );
-}
-
-/**
- * 填充类型的四分段（右侧面板用）：单色 / 渐变 / 图案 / 纹理。无填充不在这里——
- * 面板里仍走色板的「无填充」格。`value` 是无填充或没有当前值时不高亮。
- */
-function FillKindSegments({
-  value,
-  onPick,
-  disabled = false,
-}: {
-  value: FillKind | null;
-  onPick: (kind: FillKind) => void;
-  disabled?: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <ChoiceGroup
-      label={t("ribbon.style.fillType")}
-      choices={[
-        { value: "solid", label: t("ribbon.style.fillSolid") },
-        { value: "gradient", label: t("ribbon.style.fillGradient") },
-        { value: "pattern", label: t("ribbon.style.fillPattern") },
-        { value: "texture", label: t("ribbon.style.fillTexture") },
-      ]}
-      value={value === null || value === "none" ? null : value}
-      onPick={onPick}
-      disabled={disabled}
-    />
   );
 }
 
@@ -557,10 +518,7 @@ export function BrightnessSlider({
   const release = () => setHeld(false);
   return (
     <div
-      className={cn(
-        "flex items-center gap-2 text-xs text-foreground",
-        disabled && "opacity-60",
-      )}
+      className={cn("flex items-center gap-2 text-xs text-foreground", disabled && "opacity-60")}
     >
       <span className="w-12 shrink-0">{label}</span>
       <input
@@ -598,7 +556,7 @@ function Caption({ children }: { children: ReactNode }) {
 }
 
 /** 线型的小样：一段按该线型画的线。 */
-function DashGlyph({ dash }: { dash: DashStyle }) {
+export function DashGlyph({ dash }: { dash: DashStyle }) {
   const pattern = dashArray(dash, 2);
   return (
     <svg viewBox="0 0 28 8" width={28} height={8} fill="none" aria-hidden="true">
@@ -613,7 +571,7 @@ function DashGlyph({ dash }: { dash: DashStyle }) {
 }
 
 /** 线宽的小样：一段该粗细的线。 */
-function WidthGlyph({ width }: { width: number }) {
+export function WidthGlyph({ width }: { width: number }) {
   return (
     <svg viewBox="0 0 28 8" width={28} height={8} fill="none" aria-hidden="true">
       <path d="M1 4h26" stroke="currentColor" strokeWidth={Math.min(4, Math.max(0.75, width))} />
@@ -622,7 +580,7 @@ function WidthGlyph({ width }: { width: number }) {
 }
 
 /** 箭头的小样：一段线 + `end` 那一端的箭头（起点箭头画在左端）。 */
-function ArrowGlyph({ kind, end = "end" }: { kind: Arrowhead; end?: "begin" | "end" }) {
+export function ArrowGlyph({ kind, end = "end" }: { kind: Arrowhead; end?: "begin" | "end" }) {
   return (
     <svg viewBox="0 0 28 8" width={28} height={8} fill="none" aria-hidden="true">
       <g transform={end === "begin" ? "scale(-1 1) translate(-28 0)" : undefined}>
@@ -668,7 +626,7 @@ export function FillEditor({
   standardColors: readonly string[];
   disabled?: boolean;
   compact?: boolean;
-  /** 填充类型的摆法：功能区弹层是竖排单选（`FillKindChoices`），右侧面板是四分段。 */
+  /** 面板只在填充生效时显示详细属性。 */
   kindControl?: "radio" | "segments";
   onChange: (fill: Fill) => void;
 }) {
@@ -678,15 +636,15 @@ export function FillEditor({
   const [end, setEnd] = useState<FillEnd>("from");
   const off = disabled || value === null;
   const gradient = value?.kind === "gradient" ? value.gradient : null;
-  const tiled =
-    value && (value.kind === "pattern" || value.kind === "texture") ? value : null;
+  const tiled = value && (value.kind === "pattern" || value.kind === "texture") ? value : null;
   const tileStyle = tiled?.tile?.style ?? null;
+  const mono = !!value?.color && gradient?.to === monoEnd(value.color);
   // 换填充类型时把「改哪一端」归位：渐变默认改起始色，图案 / 纹理默认改前景色
   const activeEnd: FillEnd = tiled
     ? end === "background"
       ? "background"
       : "foreground"
-    : end === "to"
+    : !mono && end === "to"
       ? "to"
       : "from";
   const foregroundFallback = fallbackForeground ?? TILE_DEFAULT_FOREGROUND;
@@ -699,28 +657,34 @@ export function FillEditor({
       : (value?.color ?? null);
   const baseColor =
     current ??
-    (tiled
-      ? activeEnd === "background"
-        ? fallbackColor
-        : foregroundFallback
-      : fallbackColor);
+    (tiled ? (activeEnd === "background" ? fallbackColor : foregroundFallback) : fallbackColor);
 
   const pickColor = (color: string) => {
     if (!value || value.kind === "none") {
       onChange(solidFill(color));
     } else if (tiled) {
       if (activeEnd === "background") {
-        onChange({ ...tiled, tile: { style: tileStyle ?? defaultTileStyleOf(tiled.kind), background: color } });
+        onChange({
+          ...tiled,
+          tile: { style: tileStyle ?? defaultTileStyleOf(tiled.kind), background: color },
+        });
       } else {
         onChange({ ...tiled, color });
       }
+    } else if (mono && gradient) {
+      onChange({ ...value, color, gradient: { ...gradient, to: monoEnd(color) } });
     } else if (gradient && activeEnd === "to") {
       onChange({ ...value, gradient: { to: color, angle: gradient.angle } });
     } else {
       onChange({ ...value, color });
     }
   };
-  const pickKind = (kind: FillKind) => {
+  const pickKind = (kind: FillKind | "mono") => {
+    setEnd("from");
+    if (kind === "mono") {
+      onChange({ ...gradientFill(baseColor, monoEnd(baseColor)), opacity: value?.opacity ?? 1 });
+      return;
+    }
     if (kind === "none") {
       onChange({ kind: "none", color: null, opacity: 1, gradient: null });
     } else if (kind === "solid") {
@@ -774,76 +738,89 @@ export function FillEditor({
 
   return (
     <div className={cn("flex flex-col gap-2", off && "opacity-60")}>
-      {kindControl === "segments" ? (
-        <FillKindSegments value={value?.kind ?? null} onPick={pickKind} disabled={off} />
-      ) : (
-        <FillKindChoices value={value?.kind ?? null} onPick={pickKind} disabled={off} />
-      )}
-      {tiled && (
-        <>
-          <Caption>
-            {t(tiled.kind === "texture" ? "ribbon.style.effects.textureStyle" : "ribbon.style.effects.patternStyle")}
-          </Caption>
-          <TileStyleGrid
-            tiles={tilesOfKind(tiles, tiled.kind)}
-            value={tileStyle}
-            foreground={tiled.color ?? foregroundFallback}
-            background={tiled.tile?.background ?? fallbackColor}
-            label={t(
-              tiled.kind === "texture"
-                ? "ribbon.style.effects.textureStyle"
-                : "ribbon.style.effects.patternStyle",
-            )}
-            onPick={pickTileStyle}
-            disabled={off}
-          />
-        </>
-      )}
-      <Caption>{t("ribbon.style.color")}</Caption>
-      <StyleColorSwatches
-        themeColors={themeColors}
-        standardColors={standardColors}
-        compact={compact}
-        value={value && value.kind !== "none" ? current : null}
-        noneLabel={t("ribbon.style.fillNone")}
-        noneActive={value?.kind === "none"}
-        onPick={pickColor}
-        onPickNone={() => onChange({ kind: "none", color: null, opacity: 1, gradient: null })}
+      <FillKindChoices
+        panel={kindControl === "segments"}
+        value={mono ? "mono" : (value?.kind ?? (kindControl === "segments" ? "none" : null))}
+        onPick={pickKind}
         disabled={off}
       />
-      <BrightnessSlider
-        base={baseColor}
-        disabled={off || value?.kind === "none" || current === null}
-        onCommit={pickColor}
-      />
-      <SliderField
-        label={t("ribbon.style.transparency")}
-        value={toTransparency(value?.opacity ?? 1)}
-        onCommit={(percent) => value && onChange(fillWithOpacity(value, toOpacity(percent)))}
-        disabled={off || value?.kind === "none"}
-      />
-      {gradient && value && (
-        <div className="flex items-center gap-1">
-          {endButton("from", t("ribbon.style.gradientFrom"), value.color)}
-          {endButton("to", t("ribbon.style.gradientTo"), gradient.to)}
-          <NumberField
-            label={t("ribbon.style.gradientAngle")}
-            value={round2(gradient.angle)}
-            min={0}
-            max={359}
-            step={ROTATION_STEP}
-            suffix="°"
+      {(kindControl !== "segments" || (!off && value?.kind !== "none")) && (
+        <>
+          {tiled && (
+            <>
+              <Caption>
+                {t(
+                  tiled.kind === "texture"
+                    ? "ribbon.style.effects.textureStyle"
+                    : "ribbon.style.effects.patternStyle",
+                )}
+              </Caption>
+              <TileStyleGrid
+                tiles={tilesOfKind(tiles, tiled.kind)}
+                value={tileStyle}
+                foreground={tiled.color ?? foregroundFallback}
+                background={tiled.tile?.background ?? fallbackColor}
+                label={t(
+                  tiled.kind === "texture"
+                    ? "ribbon.style.effects.textureStyle"
+                    : "ribbon.style.effects.patternStyle",
+                )}
+                onPick={pickTileStyle}
+                disabled={off}
+              />
+            </>
+          )}
+          <Caption>{t("ribbon.style.color")}</Caption>
+          <StyleColorSwatches
+            themeColors={themeColors}
+            standardColors={standardColors}
+            compact={compact}
+            value={value && value.kind !== "none" ? current : null}
+            noneLabel={t("ribbon.style.fillNone")}
+            noneActive={value?.kind === "none"}
+            onPick={pickColor}
+            onPickNone={() => onChange({ kind: "none", color: null, opacity: 1, gradient: null })}
             disabled={off}
-            className="ml-2"
-            onCommit={(angle) => onChange({ ...value, gradient: { ...gradient, angle } })}
           />
-        </div>
-      )}
-      {tiled && value && (
-        <div className="flex items-center gap-1">
-          {endButton("foreground", t("ribbon.style.effects.foreground"), value.color)}
-          {endButton("background", t("ribbon.style.effects.background"), value.tile?.background ?? null)}
-        </div>
+          <BrightnessSlider
+            base={baseColor}
+            disabled={off || value?.kind === "none" || current === null}
+            onCommit={pickColor}
+          />
+          <SliderField
+            label={t("ribbon.style.transparency")}
+            value={toTransparency(value?.opacity ?? 1)}
+            onCommit={(percent) => value && onChange(fillWithOpacity(value, toOpacity(percent)))}
+            disabled={off || value?.kind === "none"}
+          />
+          {gradient && value && (
+            <div className="flex flex-wrap items-center gap-1">
+              {endButton("from", t("ribbon.style.gradientFrom"), value.color)}
+              {!mono && endButton("to", t("ribbon.style.gradientTo"), gradient.to)}
+              <NumberField
+                label={t("ribbon.style.gradientAngle")}
+                value={round2(gradient.angle)}
+                min={0}
+                max={359}
+                step={ROTATION_STEP}
+                suffix="°"
+                disabled={off}
+                className="ml-2"
+                onCommit={(angle) => onChange({ ...value, gradient: { ...gradient, angle } })}
+              />
+            </div>
+          )}
+          {tiled && value && (
+            <div className="flex items-center gap-1">
+              {endButton("foreground", t("ribbon.style.effects.foreground"), value.color)}
+              {endButton(
+                "background",
+                t("ribbon.style.effects.background"),
+                value.tile?.background ?? null,
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

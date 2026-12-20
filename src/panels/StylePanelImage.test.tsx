@@ -1,3 +1,4 @@
+import { shadeColor } from "@/lib/styleOptions";
 import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { useContext } from "react";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -10,7 +11,7 @@ import { StylePanel } from "./panels";
 
 const { assetGetMock } = vi.hoisted(() => ({ assetGetMock: vi.fn() }));
 
-vi.mock("@/lib/ipc", () => ({ assetGet: assetGetMock }));
+vi.mock("@/lib/ipc", () => ({ assetGet: assetGetMock, fillTileCatalog: async () => [] }));
 
 /** 一个图片渲染项：没有填充、没有文字，默认也没有边框。 */
 function imageItem(overrides: Record<string, unknown> = {}) {
@@ -80,6 +81,10 @@ function actionsFor(scene: SceneDto): PanelActions {
 /** 面板是分页签的（填充 / 线条 / 阴影）：按用例要看的页签渲染。 */
 function renderPanel(item: ReturnType<typeof imageItem>, tab: StyleTab = "fill") {
   const actions = actionsFor(sceneOf(item));
+  if (item.kind !== "image")
+    actions.themeColors = ["#0b5ed7", "#c0392b"].flatMap((color) =>
+      [60, 30, 0, -30, -45].map((amount) => shadeColor(color, amount)),
+    );
   const view = render(
     <EditorActionsContext.Provider value={actions}>
       <StylePanel tab={tab} onTabChange={() => {}} />
@@ -160,5 +165,103 @@ describe("样式面板 · 图片", () => {
     fireEvent.click(await screen.findByRole("button", { name: "替换图片…" }));
     expect(screen.getByText("图片信息暂不可用")).toBeInTheDocument();
     expect(actions.replaceImage).toHaveBeenCalledWith("img1");
+  });
+});
+describe("样式面板 · 填充和线条", () => {
+  const button = (name: string) => screen.getByRole("button", { name });
+  const shape = (overrides: Record<string, unknown>) =>
+    imageItem({ kind: "shape", href: undefined, shape: "rectangle", ...overrides });
+  it("右侧透明度、步进和亮度保留原有样式", () => {
+    const { actions } = renderPanel(shape({ fill: "#0b5ed7", fill_opacity: 0.8 }));
+    fireEvent.change(screen.getByRole("slider", { name: "透明度" }), { target: { value: "60" } });
+    expect(actions.setStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fill: { kind: "solid", color: "#0b5ed7", opacity: 0.4, gradient: null },
+      }),
+    );
+    // 百分比步进
+    const step = screen.getByRole("textbox", { name: "透明度" });
+    fireEvent.focus(step);
+    fireEvent.change(step, { target: { value: "10" } });
+    fireEvent.blur(step);
+    expect(actions.setStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fill: { kind: "solid", color: "#0b5ed7", opacity: 0.9, gradient: null },
+      }),
+    );
+
+    // 亮度：纯视图，以当前色为底色变亮
+    fireEvent.change(screen.getByRole("slider", { name: "亮度" }), { target: { value: "30" } });
+    expect(actions.setStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fill: { kind: "solid", color: "#548ee3", opacity: 0.8, gradient: null },
+      }),
+    );
+    expect(screen.getByRole("group", { name: "填充类型" })).toBeInTheDocument();
+  });
+
+  it("单色 → 渐变：自上而下、终止色是起始色加深；选择后面板保留（还要接着调）", () => {
+    const { actions } = renderPanel(shape({ fill: "#c0392b" }));
+    fireEvent.click(screen.getByRole("button", { name: "渐变填充" }));
+    expect(actions.setStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fill: {
+          kind: "gradient",
+          color: "#c0392b",
+          opacity: 1,
+          gradient: { to: shadeColor("#c0392b", -45), angle: 90 },
+        },
+      }),
+    );
+    expect(screen.getByRole("group", { name: "填充类型" })).toBeInTheDocument();
+  });
+
+  it("渐变的回显：色板默认改起始颜色，可切到终止颜色；角度可步进", () => {
+    const gradient = { from: "#c0392b", to: "#6a1f18", angle: 90, x1: 0, y1: 0, x2: 0, y2: 80 };
+    const { actions } = renderPanel(shape({ fill: "#c0392b", gradient }));
+    expect(screen.getByRole("button", { name: "渐变填充" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(button("#c0392b")).toHaveAttribute("aria-pressed", "true");
+    // 角度步进 15°（改完不收起）
+    fireEvent.click(button("增加 角度"));
+    expect(actions.setStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fill: {
+          kind: "gradient",
+          color: "#c0392b",
+          opacity: 1,
+          gradient: { to: "#6a1f18", angle: 105 },
+        },
+      }),
+    );
+    expect(screen.getByRole("group", { name: "填充类型" })).toBeInTheDocument();
+    // 切到终止颜色：色板改的是终止色
+    fireEvent.click(button("终止颜色"));
+    expect(button("#6a1f18")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(button("#0b5ed7"));
+    expect(actions.setStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fill: {
+          kind: "gradient",
+          color: "#c0392b",
+          opacity: 1,
+          gradient: { to: "#0b5ed7", angle: 90 },
+        },
+      }),
+    );
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("右侧面板中连续更新线条透明度", () => {
+    const { actions } = renderPanel(
+      imageItem({ kind: "connector", href: undefined, stroke_width: 1 }),
+      "line",
+    );
+    fireEvent.change(screen.getByRole("slider", { name: "透明度" }), { target: { value: "50" } });
+    expect(actions.setStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({ stroke: { color: null, width: null, dash: null, opacity: 0.5 } }),
+    );
   });
 });

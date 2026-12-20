@@ -138,11 +138,11 @@ export const customIcons = {
       <path d="M10.5 17.5H4M6.2 20 3.7 17.5 6.2 15" className={BOX} />
     </>
   ),
-  /** 右侧图标条的「样式」：叠层菱形。 */
+  /** 油漆桶沿用图标条前景色，选中时为白色。 */
   stylePanel: () => (
     <>
-      <path d="m12 4 8 4.5-8 4.5-8-4.5Z" className={`fill-icon-blue-light ${BOX}`} />
-      <path d="m4 13 8 4.5 8-4.5" className={BOX} />
+      <path d="m3 12 9-9 9 9-9 9zM7 3l6 6M3 12h18" stroke="currentColor" />
+      <path d="M5 13h14l-7 7zM21 16q-4 6 0 6t0-6" fill="currentColor" />
     </>
   ),
   /** 文档标签上的小图标。 */

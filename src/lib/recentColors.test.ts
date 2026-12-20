@@ -35,7 +35,7 @@ describe("最近使用颜色", () => {
     }
     const stored = recentColors();
     expect(stored).toHaveLength(RECENT_COLORS_LIMIT);
-    expect(stored[0]).toBe("#000009");
+    expect(stored[0]).toBe("#00000b");
     expect(stored).not.toContain("#ff0000");
     // 存进去的就是一份字符串数组
     expect(JSON.parse(window.localStorage.getItem(RECENT_COLORS_KEY) ?? "[]")).toHaveLength(

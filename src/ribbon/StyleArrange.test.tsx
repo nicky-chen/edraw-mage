@@ -10,7 +10,7 @@ import {
 } from "@/lib/editorActions";
 import { shadowPresetPatch } from "@/lib/shadowPresets";
 import { withShadowKind } from "@/lib/shadowKinds";
-import { STANDARD_COLORS, gradientFill, shadeColor, solidFill } from "@/lib/styleOptions";
+import { gradientFill, shadeColor, solidFill } from "@/lib/styleOptions";
 import type { QuickStyle } from "@/lib/types/bindings/QuickStyle";
 import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
@@ -149,22 +149,95 @@ const CATALOG: QuickStyleCatalog = {
     preset("gray_light", solidFill("#e1e1e1")),
     preset("gray_dark", solidFill("#515a6e"), LINE, "#ffffff"),
     preset("gradient", gradientFill("#8fc7ff", "#0b5ed7"), BLUE_LINE),
-    preset("accent", solidFill("#4892ff"), { color: "#c0392b", width: 1, dash: "solid", opacity: 1 }),
-    preset("accent_light", solidFill("#e8f1fd"), { color: "#c0392b", width: 1, dash: "solid", opacity: 1 }),
+    preset("accent", solidFill("#4892ff"), {
+      color: "#c0392b",
+      width: 1,
+      dash: "solid",
+      opacity: 1,
+    }),
+    preset("accent_light", solidFill("#e8f1fd"), {
+      color: "#c0392b",
+      width: 1,
+      dash: "solid",
+      opacity: 1,
+    }),
     preset("dashed", NO_FILL, { color: "#191919", width: 1, dash: "dash", opacity: 1 }),
   ],
   connector: [
-    preset("thin", NO_FILL, { color: "#191919", width: 0.5, dash: "solid", opacity: 1 }, "#191919", "none", "triangle"),
+    preset(
+      "thin",
+      NO_FILL,
+      { color: "#191919", width: 0.5, dash: "solid", opacity: 1 },
+      "#191919",
+      "none",
+      "triangle",
+    ),
     preset("standard", NO_FILL, LINE, "#191919", "none", "triangle"),
-    preset("thick", NO_FILL, { color: "#191919", width: 3, dash: "solid", opacity: 1 }, "#191919", "none", "triangle"),
-    preset("dashed", NO_FILL, { color: "#191919", width: 1, dash: "dash", opacity: 1 }, "#191919", "none", "triangle"),
-    preset("dotted", NO_FILL, { color: "#191919", width: 1, dash: "dot", opacity: 1 }, "#191919", "none", "triangle"),
-    preset("dash_dot", NO_FILL, { color: "#191919", width: 1, dash: "dash_dot", opacity: 1 }, "#191919", "none", "triangle"),
-    preset("long_dash", NO_FILL, { color: "#191919", width: 1, dash: "long_dash", opacity: 1 }, "#191919", "none", "triangle"),
+    preset(
+      "thick",
+      NO_FILL,
+      { color: "#191919", width: 3, dash: "solid", opacity: 1 },
+      "#191919",
+      "none",
+      "triangle",
+    ),
+    preset(
+      "dashed",
+      NO_FILL,
+      { color: "#191919", width: 1, dash: "dash", opacity: 1 },
+      "#191919",
+      "none",
+      "triangle",
+    ),
+    preset(
+      "dotted",
+      NO_FILL,
+      { color: "#191919", width: 1, dash: "dot", opacity: 1 },
+      "#191919",
+      "none",
+      "triangle",
+    ),
+    preset(
+      "dash_dot",
+      NO_FILL,
+      { color: "#191919", width: 1, dash: "dash_dot", opacity: 1 },
+      "#191919",
+      "none",
+      "triangle",
+    ),
+    preset(
+      "long_dash",
+      NO_FILL,
+      { color: "#191919", width: 1, dash: "long_dash", opacity: 1 },
+      "#191919",
+      "none",
+      "triangle",
+    ),
     preset("double", NO_FILL, LINE, "#191919", "triangle", "triangle"),
-    preset("dark", NO_FILL, { color: "#515a6e", width: 2, dash: "solid", opacity: 1 }, "#515a6e", "none", "triangle"),
-    preset("accent", NO_FILL, { color: "#4892ff", width: 1, dash: "solid", opacity: 1 }, "#0b5ed7", "none", "triangle"),
-    preset("accent_cool", NO_FILL, { color: "#8fc7ff", width: 1, dash: "solid", opacity: 1 }, "#0b5ed7", "none", "triangle"),
+    preset(
+      "dark",
+      NO_FILL,
+      { color: "#515a6e", width: 2, dash: "solid", opacity: 1 },
+      "#515a6e",
+      "none",
+      "triangle",
+    ),
+    preset(
+      "accent",
+      NO_FILL,
+      { color: "#4892ff", width: 1, dash: "solid", opacity: 1 },
+      "#0b5ed7",
+      "none",
+      "triangle",
+    ),
+    preset(
+      "accent_cool",
+      NO_FILL,
+      { color: "#8fc7ff", width: 1, dash: "solid", opacity: 1 },
+      "#0b5ed7",
+      "none",
+      "triangle",
+    ),
   ],
   text: [
     preset("plain", NO_FILL, { color: "#191919", width: 0, dash: "solid", opacity: 1 }),
@@ -175,8 +248,18 @@ const CATALOG: QuickStyleCatalog = {
     preset("gray", solidFill("#e1e1e1"), { color: "#515a6e", width: 1, dash: "solid", opacity: 1 }),
     preset("accent", NO_FILL, BLUE_LINE, "#0b5ed7"),
     preset("gradient", gradientFill("#e8f1fd", "#8fc7ff"), BLUE_LINE),
-    preset("ink", solidFill("#515a6e"), { color: "#515a6e", width: 1, dash: "solid", opacity: 1 }, "#ffffff"),
-    preset("note", solidFill("#fff8ef", 0.6), { color: "#e67e22", width: 1, dash: "dash", opacity: 1 }, "#4a2b12"),
+    preset(
+      "ink",
+      solidFill("#515a6e"),
+      { color: "#515a6e", width: 1, dash: "solid", opacity: 1 },
+      "#ffffff",
+    ),
+    preset(
+      "note",
+      solidFill("#fff8ef", 0.6),
+      { color: "#e67e22", width: 1, dash: "dash", opacity: 1 },
+      "#4a2b12",
+    ),
   ],
 };
 /** 一套「大阴影」（预置 large）。 */
@@ -188,8 +271,24 @@ const LARGE = (() => {
 /** 只有选择集与渲染项的场景。 */
 const sceneOf = (items: RenderItem[], ids: string[]): SceneDto =>
   ({
-    doc: { id: "d1", title: "", page_count: 1, active_page: 0, can_undo: true, can_redo: false, dirty: false },
-    page: { id: "p1", name: "", index: 0, width: 842, height: 595, background: null, auto_expand: false },
+    doc: {
+      id: "d1",
+      title: "",
+      page_count: 1,
+      active_page: 0,
+      can_undo: true,
+      can_redo: false,
+      dirty: false,
+    },
+    page: {
+      id: "p1",
+      name: "",
+      index: 0,
+      width: 842,
+      height: 595,
+      background: null,
+      auto_expand: false,
+    },
     items,
     selection:
       ids.length > 0
@@ -278,10 +377,7 @@ const ROWS: Array<[string, RenderItem[]]> = [
   ["两个图形", duo()],
   ["三个图形", [shape(), shape({ id: "s2", x: 300 }), shape({ id: "s3", x: 500 })]],
   ["成组的两个图形", grouped()],
-  [
-    "一个组 + 一个散的图形",
-    [...grouped(), shape({ id: "s3", x: 500 })],
-  ],
+  ["一个组 + 一个散的图形", [...grouped(), shape({ id: "s3", x: 500 })]],
   ["锁定的图形", [shape({ locked: true })]],
   ["两个图形，其中一个锁定", duo({ locked: true })],
 ];
@@ -364,7 +460,11 @@ describe("分离按钮 · 主体套用上次使用的值，箭头开弹层", () 
     expect(arrow).toHaveAttribute("aria-expanded", "false");
 
     fireEvent.click(fill);
-    expect(actions.setStyle).toHaveBeenLastCalledWith({ fill: solidFill("#e8f1fd"), stroke: null, ...UNTOUCHED });
+    expect(actions.setStyle).toHaveBeenLastCalledWith({
+      fill: solidFill("#e8f1fd"),
+      stroke: null,
+      ...UNTOUCHED,
+    });
     expect(actions.rememberLastUsed).toHaveBeenLastCalledWith({ fill: solidFill("#e8f1fd") });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
@@ -389,7 +489,14 @@ describe("分离按钮 · 主体套用上次使用的值，箭头开弹层", () 
   it("用过：主体套上次使用的值", () => {
     const fill = solidFill("#c0392b", 0.5);
     const stroke = { color: "#084297", width: 3, dash: "dash", opacity: 0.8 } as const;
-    const shadow = { kind: "set", color: "#191919", opacity: 0.6, blur: 2, offset_x: 1, offset_y: 2 } as const;
+    const shadow = {
+      kind: "set",
+      color: "#191919",
+      opacity: 0.6,
+      blur: 2,
+      offset_x: 1,
+      offset_y: 2,
+    } as const;
     const actions = setup([shape()], { lastUsed: { fill, stroke, shadow } });
     fireEvent.click(button("填充"));
     expect(actions.setStyle).toHaveBeenLastCalledWith(expect.objectContaining({ fill }));
@@ -407,7 +514,7 @@ describe("分离按钮 · 主体套用上次使用的值，箭头开弹层", () 
     expect(arrow).toHaveAttribute("aria-expanded", "true");
     expect(actions.setStyle).not.toHaveBeenCalled();
     // 打开时焦点落到第一项
-    expect(screen.getByRole("radio", { name: "无填充" })).toHaveFocus();
+    expect(button("固定菜单")).toHaveFocus();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(arrow).toHaveAttribute("aria-expanded", "false");
@@ -454,7 +561,8 @@ describe("分离按钮 · 主体套用上次使用的值，箭头开弹层", () 
     const actions = setup([shape()]);
     fireEvent.click(button("打开样式面板"));
     expect(actions.openPanel).toHaveBeenCalledWith("style");
-    const groupOf = (label: string) => screen.getByText(label).closest("div.relative") as HTMLElement;
+    const groupOf = (label: string) =>
+      screen.getByText(label).closest("div.relative") as HTMLElement;
     expect(groupOf("样式").querySelectorAll(":scope > button")).toHaveLength(1);
     expect(groupOf("排列").querySelectorAll(":scope > button")).toHaveLength(0);
   });
@@ -468,22 +576,14 @@ describe("填充弹层", () => {
   it("当前值高亮；每个可用项的请求体", () => {
     const actions = setup([shape({ fill: "#0b5ed7", fill_opacity: 0.8 })]);
     fireEvent.click(button("填充：更多选项"));
-    // 填充类型：单色打点；图案 / 纹理可用，单色渐变置灰（还没做）
-    expect(screen.getByRole("radio", { name: "单色填充" })).toHaveAttribute("aria-checked", "true");
-    for (const label of ["单色渐变填充"]) {
-      expect(screen.getByRole("radio", { name: label })).toHaveAttribute("aria-disabled", "true");
-    }
-    // 色板：主题颜色 + 标准颜色，当前色高亮
-    expect(within(screen.getByRole("group", { name: "主题颜色" })).getAllByRole("button")).toHaveLength(10);
-    expect(
-      within(screen.getByRole("group", { name: "标准颜色" })).getAllByRole("button"),
-    ).toHaveLength(STANDARD_COLORS.length);
-    expect(button("#0b5ed7")).toHaveAttribute("aria-pressed", "true");
-    // 透明度回显（0.8 = 20%）
-    expect(screen.getByRole("slider", { name: "透明度" })).toHaveValue("20");
-
+    expect(inGroup("主题颜色", "#0b5ed7")).toHaveAttribute("aria-pressed", "true");
+    for (const label of ["最近使用颜色", "标准颜色"])
+      expect(
+        within(screen.getByRole("group", { name: label })).getAllByRole("button"),
+      ).toHaveLength(10);
+    expect(screen.queryByRole("slider")).toBeNull();
     // 取色：保留透明度；弹层收起；记成上次使用的值
-    fireEvent.click(button("#c0392b"));
+    fireEvent.click(inGroup("主题颜色", "#c0392b"));
     expect(actions.setStyle).toHaveBeenLastCalledWith({
       fill: { kind: "solid", color: "#c0392b", opacity: 0.8, gradient: null },
       stroke: null,
@@ -496,78 +596,10 @@ describe("填充弹层", () => {
 
     // 无填充
     fireEvent.click(button("填充：更多选项"));
-    fireEvent.click(screen.getByRole("radio", { name: "无填充" }));
+    fireEvent.click(menuItem("无填充"));
     expect(actions.setStyle).toHaveBeenLastCalledWith(expect.objectContaining({ fill: NO_FILL }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-
-    // 透明度滑杆：只改透明度，不收起
-    fireEvent.click(button("填充：更多选项"));
-    fireEvent.change(screen.getByRole("slider", { name: "透明度" }), { target: { value: "60" } });
-    expect(actions.setStyle).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        fill: { kind: "solid", color: "#0b5ed7", opacity: 0.4, gradient: null },
-      }),
-    );
-    // 百分比步进
-    const step = screen.getByRole("textbox", { name: "透明度" });
-    fireEvent.focus(step);
-    fireEvent.change(step, { target: { value: "10" } });
-    fireEvent.blur(step);
-    expect(actions.setStyle).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        fill: { kind: "solid", color: "#0b5ed7", opacity: 0.9, gradient: null },
-      }),
-    );
-
-    // 亮度：纯视图，以当前色为底色变亮
-    fireEvent.change(screen.getByRole("slider", { name: "亮度" }), { target: { value: "30" } });
-    expect(actions.setStyle).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        fill: { kind: "solid", color: "#548ee3", opacity: 0.8, gradient: null },
-      }),
-    );
-    expect(menu("填充")).toBeInTheDocument();
   });
-
-  it("单色 → 渐变：自上而下、终止色是起始色加深；选了类型弹层不收（还要接着调）", () => {
-    const actions = setup([shape({ fill: "#c0392b" })]);
-    fireEvent.click(button("填充：更多选项"));
-    fireEvent.click(screen.getByRole("radio", { name: "渐变填充" }));
-    expect(actions.setStyle).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        fill: { kind: "gradient", color: "#c0392b", opacity: 1, gradient: { to: shadeColor("#c0392b", -45), angle: 90 } },
-      }),
-    );
-    expect(menu("填充")).toBeInTheDocument();
-  });
-
-  it("渐变的回显：色板默认改起始颜色，可切到终止颜色；角度可步进", () => {
-    const gradient = { from: "#c0392b", to: "#6a1f18", angle: 90, x1: 0, y1: 0, x2: 0, y2: 80 };
-    const actions = setup([shape({ fill: "#c0392b", gradient })]);
-    fireEvent.click(button("填充：更多选项"));
-    expect(screen.getByRole("radio", { name: "渐变填充" })).toHaveAttribute("aria-checked", "true");
-    expect(button("#c0392b")).toHaveAttribute("aria-pressed", "true");
-    // 角度步进 15°（改完不收起）
-    fireEvent.click(button("增加 角度"));
-    expect(actions.setStyle).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        fill: { kind: "gradient", color: "#c0392b", opacity: 1, gradient: { to: "#6a1f18", angle: 105 } },
-      }),
-    );
-    expect(menu("填充")).toBeInTheDocument();
-    // 切到终止颜色：色板改的是终止色，取完收起
-    fireEvent.click(button("终止颜色"));
-    expect(button("#6a1f18")).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(button("#0b5ed7"));
-    expect(actions.setStyle).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        fill: { kind: "gradient", color: "#c0392b", opacity: 1, gradient: { to: "#0b5ed7", angle: 90 } },
-      }),
-    );
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-
-  });
-
   it("「填充选项…」打开右侧样式面板的填充页签", () => {
     const actions = setup([shape()]);
     fireEvent.click(button("填充：更多选项"));
@@ -582,19 +614,18 @@ describe("填充弹层", () => {
     window.addEventListener("keydown", onWindowKey);
     try {
       fireEvent.click(button("填充：更多选项"));
-      const first = screen.getByRole("radio", { name: "无填充" });
+      const first = button("固定菜单");
       expect(first).toHaveFocus();
-      fireEvent.keyDown(first, { key: "ArrowDown" });
-      expect(screen.getByRole("radio", { name: "单色填充" })).toHaveFocus();
-      fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
-      expect(screen.getByRole("radio", { name: "渐变填充" })).toHaveFocus();
-      // 往上到头：绕到最后一个可点的项
-      fireEvent.keyDown(document.activeElement as Element, { key: "ArrowUp" });
-      fireEvent.keyDown(document.activeElement as Element, { key: "ArrowUp" });
-      fireEvent.keyDown(document.activeElement as Element, { key: "ArrowUp" });
+      fireEvent.keyDown(first, { key: "ArrowUp" });
       expect(menuItem("填充选项…")).toHaveFocus();
       fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
       expect(first).toHaveFocus();
+      fireEvent.click(first);
+      fireEvent.click(inGroup("主题颜色", "#c0392b"));
+      fireEvent.pointerDown(document.body);
+      expect(menu("填充")).toBeInTheDocument();
+      fireEvent.click(button("取消固定"));
+      expect(screen.queryByRole("menu")).toBeNull();
       expect(onWindowKey).not.toHaveBeenCalled();
     } finally {
       window.removeEventListener("keydown", onWindowKey);
@@ -606,14 +637,9 @@ describe("线条弹层", () => {
   it("连接线：无线条 / 粗细 / 线型 / 透明度 / 两端的箭头，每个可用项的请求体", () => {
     const actions = setup([connector({ stroke: "#0b5ed7" })]);
     fireEvent.click(button("线条：更多选项"));
-    // 当前值
-    expect(inGroup("线条", "线条")).toHaveAttribute("aria-pressed", "true");
+    expect(inGroup("主题颜色", "#0b5ed7")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.mouseEnter(menuItem("粗细"));
     expect(inGroup("粗细", "1 pt")).toHaveAttribute("aria-pressed", "true");
-    expect(inGroup("虚线", "实线")).toHaveAttribute("aria-pressed", "true");
-    expect(button("#0b5ed7")).toHaveAttribute("aria-pressed", "true");
-    expect(inGroup("起点箭头", "无")).toHaveAttribute("aria-pressed", "true");
-    expect(inGroup("终点箭头", "三角")).toHaveAttribute("aria-pressed", "true");
-
     // 粗细：只下发宽度；「上次使用的线条」记回显对象改完的整套
     fireEvent.click(inGroup("粗细", "3 pt"));
     expect(actions.setStyle).toHaveBeenLastCalledWith({
@@ -628,6 +654,8 @@ describe("线条弹层", () => {
 
     // 线型（四种之外多了长划线、双点划线）
     fireEvent.click(button("线条：更多选项"));
+    fireEvent.click(menuItem("虚线"));
+    expect(inGroup("虚线", "实线")).toHaveAttribute("aria-pressed", "true");
     for (const label of ["实线", "虚线", "点线", "点划线", "长划线", "双点划线"]) {
       expect(inGroup("虚线", label)).toBeEnabled();
     }
@@ -638,6 +666,8 @@ describe("线条弹层", () => {
 
     // 起点箭头
     fireEvent.click(button("线条：更多选项"));
+    fireEvent.click(menuItem("箭头"));
+    expect(inGroup("起点箭头", "无")).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(inGroup("起点箭头", "菱形"));
     expect(actions.setStyle).toHaveBeenLastCalledWith({
       fill: null,
@@ -648,19 +678,15 @@ describe("线条弹层", () => {
       shadow: null,
     });
     fireEvent.click(button("线条：更多选项"));
+    fireEvent.click(menuItem("箭头"));
+    expect(inGroup("终点箭头", "三角")).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(inGroup("终点箭头", "无"));
     expect(actions.setStyle).toHaveBeenLastCalledWith(
       expect.objectContaining({ begin_arrow: null, end_arrow: "none" }),
     );
 
-    // 透明度滑杆：只下发透明度，不收起
     fireEvent.click(button("线条：更多选项"));
-    fireEvent.change(screen.getByRole("slider", { name: "透明度" }), { target: { value: "50" } });
-    expect(actions.setStyle).toHaveBeenLastCalledWith(
-      expect.objectContaining({ stroke: { color: null, width: null, dash: null, opacity: 0.5 } }),
-    );
-    expect(menu("线条")).toBeInTheDocument();
-
+    fireEvent.click(menuItem("粗细"));
     // 自定义粗细
     const custom = screen.getByRole("textbox", { name: "自定义粗细" });
     fireEvent.focus(custom);
@@ -671,20 +697,15 @@ describe("线条弹层", () => {
     );
 
     // 无线条
-    fireEvent.click(inGroup("线条", "无线条"));
+    fireEvent.click(menuItem("无边框"));
     expect(actions.setStyle).toHaveBeenLastCalledWith(
       expect.objectContaining({ stroke: { color: null, width: 0, dash: null } }),
     );
 
-    // 还没做的四项置灰；「线条选项…」打开面板的线条页签
     fireEvent.click(button("线条：更多选项"));
-    for (const label of ["线头样式", "复合样式", "渐变线", "箭头大小"]) {
-      expect(screen.getByText(label)).toHaveAttribute("aria-disabled", "true");
-    }
     fireEvent.click(menuItem("线条选项…"));
     expect(actions.openStyleTab).toHaveBeenCalledWith("line");
   });
-
   it("只选图形 / 文本框：没有箭头这一节；选了连接线但回显对象是图形时列出箭头、不高亮", () => {
     const first = setup([textBox()]);
     fireEvent.click(button("线条：更多选项"));
@@ -693,9 +714,14 @@ describe("线条弹层", () => {
 
     setup([connector(), shape({ id: "s2", x: 300 })]);
     fireEvent.click(button("线条：更多选项"));
+    fireEvent.click(menuItem("箭头"));
     const end = screen.getByRole("group", { name: "终点箭头" });
     expect(end).toBeInTheDocument();
-    expect(within(end).getAllByRole("button").filter((node) => node.getAttribute("aria-pressed") === "true")).toHaveLength(0);
+    expect(
+      within(end)
+        .getAllByRole("button")
+        .filter((node) => node.getAttribute("aria-pressed") === "true"),
+    ).toHaveLength(0);
     fireEvent.click(within(end).getByRole("button", { name: "圆形" }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
@@ -705,7 +731,9 @@ describe("阴影弹层", () => {
   it("无阴影 + 五个外阴影预置；当前预置高亮；种类可切换（保留参数）；「阴影选项…」", () => {
     const actions = setup([shape({ shadow: LARGE })]);
     fireEvent.click(button("阴影：更多选项"));
-    const labels = within(menu("阴影")).getAllByRole("button").map((node) => node.getAttribute("aria-label"));
+    const labels = within(menu("阴影"))
+      .getAllByRole("button")
+      .map((node) => node.getAttribute("aria-label"));
     expect(labels).toEqual([
       "无阴影",
       "右下阴影",
@@ -731,11 +759,20 @@ describe("阴影弹层", () => {
 
     fireEvent.click(button("阴影：更多选项"));
     fireEvent.click(button("左上阴影"));
-    expect(actions.setStyle).toHaveBeenLastCalledWith({ fill: null, stroke: null, ...UNTOUCHED, shadow: shadowPresetPatch("topLeft") });
-    expect(actions.rememberLastUsed).toHaveBeenLastCalledWith({ shadow: shadowPresetPatch("topLeft") });
+    expect(actions.setStyle).toHaveBeenLastCalledWith({
+      fill: null,
+      stroke: null,
+      ...UNTOUCHED,
+      shadow: shadowPresetPatch("topLeft"),
+    });
+    expect(actions.rememberLastUsed).toHaveBeenLastCalledWith({
+      shadow: shadowPresetPatch("topLeft"),
+    });
     fireEvent.click(button("阴影：更多选项"));
     fireEvent.click(button("无阴影"));
-    expect(actions.setStyle).toHaveBeenLastCalledWith(expect.objectContaining({ shadow: { kind: "none" } }));
+    expect(actions.setStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({ shadow: { kind: "none" } }),
+    );
     fireEvent.click(button("阴影：更多选项"));
     fireEvent.click(menuItem("阴影选项…"));
     expect(actions.openStyleTab).toHaveBeenCalledWith("shadow");
@@ -887,7 +924,8 @@ describe("排列 · 位置 / 翻转 / 旋转 / 替换形状", () => {
       "下移一层Ctrl+[",
       "自动布局",
     ]);
-    for (const entry of entries) expect(entry.querySelector("svg"), entry.textContent ?? "").not.toBeNull();
+    for (const entry of entries)
+      expect(entry.querySelector("svg"), entry.textContent ?? "").not.toBeNull();
     fireEvent.click(menuItem(/^置于底层/));
     expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "reorder", order: "to_back" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
@@ -899,10 +937,11 @@ describe("排列 · 位置 / 翻转 / 旋转 / 替换形状", () => {
   it("翻转：水平 / 垂直，带图标与快捷键提示", () => {
     const actions = setup([shape()]);
     fireEvent.click(button("翻转"));
-    expect(within(menu("翻转")).getAllByRole("menuitem").map((node) => node.textContent)).toEqual([
-      "水平翻转Ctrl+Shift+H",
-      "垂直翻转Ctrl+Shift+V",
-    ]);
+    expect(
+      within(menu("翻转"))
+        .getAllByRole("menuitem")
+        .map((node) => node.textContent),
+    ).toEqual(["水平翻转Ctrl+Shift+H", "垂直翻转Ctrl+Shift+V"]);
     fireEvent.click(menuItem(/^垂直翻转/));
     expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "flip", horizontal: false });
     fireEvent.click(button("翻转"));
@@ -974,11 +1013,16 @@ describe("排列 · 组合 / 锁定", () => {
     expect(menuItem("解除锁定")).toBeDisabled();
     // 保护清单就在这个下拉里：没带文字的图形不出现「阻止编辑文本」，也没选连接线就没有起点 / 终点
     const lockMenu = menu("锁定");
+    expect(within(lockMenu).getByRole("menuitemcheckbox", { name: "锁定宽度" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
     expect(
-      within(lockMenu).getByRole("menuitemcheckbox", { name: "锁定宽度" }),
-    ).toHaveAttribute("aria-checked", "false");
-    expect(within(lockMenu).queryByRole("menuitemcheckbox", { name: "锁定起点" })).not.toBeInTheDocument();
-    expect(within(lockMenu).queryByRole("menuitemcheckbox", { name: "阻止编辑文本" })).not.toBeInTheDocument();
+      within(lockMenu).queryByRole("menuitemcheckbox", { name: "锁定起点" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(lockMenu).queryByRole("menuitemcheckbox", { name: "阻止编辑文本" }),
+    ).not.toBeInTheDocument();
   });
 
   it("已锁定：主区是「解除锁定」并高亮；弹层里「解除锁定」可点", () => {
@@ -1025,7 +1069,11 @@ describe("排列 · 对齐与分布", () => {
     // 相对整页的等距分布也要三个单元：单个元素时置灰
     for (const node of pageDistribute.getAllByRole("menuitem")) expect(node).toBeDisabled();
     fireEvent.click(page.getByRole("menuitem", { name: "底部对齐" }));
-    expect(single.arrange).toHaveBeenLastCalledWith({ kind: "align", alignment: "bottom", target: "page" });
+    expect(single.arrange).toHaveBeenLastCalledWith({
+      kind: "align",
+      alignment: "bottom",
+      target: "page",
+    });
     single.unmount();
 
     const pair = setup(duo());
@@ -1035,7 +1083,11 @@ describe("排列 · 对齐与分布", () => {
     for (const node of distributeTwo.getAllByRole("menuitem")) expect(node).toBeDisabled();
     for (const node of pageDistributeTwo.getAllByRole("menuitem")) expect(node).toBeDisabled();
     fireEvent.click(alignTwo.getByRole("menuitem", { name: "水平居中" }));
-    expect(pair.arrange).toHaveBeenLastCalledWith({ kind: "align", alignment: "center", target: "selection" });
+    expect(pair.arrange).toHaveBeenLastCalledWith({
+      kind: "align",
+      alignment: "center",
+      target: "selection",
+    });
     pair.unmount();
 
     // 成组的两个图形是一个单元：对齐到选区不可用；组 + 散的图形是两个单元
@@ -1049,7 +1101,9 @@ describe("排列 · 对齐与分布", () => {
     const actions = setup([shape(), shape({ id: "s2", x: 300 }), shape({ id: "s3", x: 500 })]);
     fireEvent.click(button("对齐"));
     const distribute = sections()[1];
-    expect(distribute.getAllByRole("menuitem").map((node) => node.getAttribute("aria-label"))).toEqual([
+    expect(
+      distribute.getAllByRole("menuitem").map((node) => node.getAttribute("aria-label")),
+    ).toEqual([
       "水平等间距（以左边线为基准）",
       "水平等间距（以中线为基准）",
       "水平等间距（以右边线为基准）",
@@ -1135,7 +1189,11 @@ describe("排列 · 大小弹层", () => {
     fireEvent.click(button("大小"));
     expect(menuItem("锁定纵横比")).toHaveAttribute("aria-pressed", "true");
     commit("宽度", "240");
-    expect(locked.arrange).toHaveBeenLastCalledWith({ kind: "set_size", width: 240, keep_ratio: true });
+    expect(locked.arrange).toHaveBeenLastCalledWith({
+      kind: "set_size",
+      width: 240,
+      keep_ratio: true,
+    });
     locked.unmount();
 
     const loose = setup([shape()]);

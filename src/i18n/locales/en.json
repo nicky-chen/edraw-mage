@@ -1068,7 +1068,15 @@
     "area": "Saturation and brightness",
     "presets": "Presets",
     "ok": "OK",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "fillTitle": "Fill color",
+    "lineTitle": "Line color",
+    "eyedropper": "Eyedropper",
+    "noBorder": "No outline",
+    "arrows": "Arrows",
+    "pin": "Pin menu",
+    "unpin": "Unpin menu",
+    "sample": "Palette"
   },
   "find": {
     "title": "Find and replace",

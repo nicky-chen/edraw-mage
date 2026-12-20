@@ -1829,9 +1829,9 @@ describe("编辑会话接线", () => {
 
     // 箭头才开弹层（主体是套用上次使用的值）；色板里取一个标准色
     fireEvent.click(screen.getByRole("button", { name: "填充：更多选项" }));
-    fireEvent.click(await screen.findByRole("button", { name: "#49a1e4" }));
+    fireEvent.click(within(await screen.findByRole("group", { name: "标准颜色" })).getByRole("button", { name: "#0070c0" }));
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith({
-      fill: { kind: "solid", color: "#49a1e4", opacity: 1, gradient: null },
+      fill: { kind: "solid", color: "#0070c0", opacity: 1, gradient: null },
       stroke: null,
       begin_arrow: null,
       end_arrow: null,
@@ -1842,6 +1842,7 @@ describe("编辑会话接线", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "线条：更多选项" }));
+    fireEvent.click(await screen.findByRole("menuitem",{name:"虚线"}));
     const dashedOption = await screen.findByRole("button", { name: "虚线" });
     expect(dashedOption).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "实线" })).toHaveAttribute("aria-pressed", "false");
@@ -1851,7 +1852,7 @@ describe("编辑会话接线", () => {
     await openEditorWith({ selection: selectionOfRect });
 
     fireEvent.click(screen.getByRole("button", { name: "填充：更多选项" }));
-    fireEvent.click(await screen.findByRole("radio", { name: "无填充" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "无填充" }));
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith({
       fill: { kind: "none", color: null, opacity: 1, gradient: null },
       stroke: null,
@@ -1865,6 +1866,7 @@ describe("编辑会话接线", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "线条：更多选项" }));
+    fireEvent.click(await screen.findByRole("menuitem",{name:"粗细"}));
     fireEvent.click(await screen.findByRole("button", { name: "2 pt" }));
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith({
       fill: null,
@@ -5277,11 +5279,11 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
   it("上次使用的填充与锁定纵横比记在本地：重开编辑器后主体一键套用、开关还在", async () => {
     const first = await openEditor(selected());
     fireEvent.click(screen.getByRole("button", { name: "填充：更多选项" }));
-    fireEvent.click(await screen.findByRole("button", { name: "#49a1e4" }));
+    fireEvent.click(within(await screen.findByRole("group", { name: "标准颜色" })).getByRole("button", { name: "#0070c0" }));
     expect(
       JSON.parse(window.localStorage.getItem("editor.style.lastUsed") ?? "null"),
     ).toMatchObject({
-      fill: { kind: "solid", color: "#49a1e4", opacity: 1 },
+      fill: { kind: "solid", color: "#0070c0", opacity: 1 },
     });
     fireEvent.click(screen.getByRole("button", { name: "大小" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "锁定纵横比" }));
@@ -5291,7 +5293,7 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
     await openEditor(selected());
     fireEvent.click(screen.getByRole("button", { name: "填充" }));
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith({
-      fill: { kind: "solid", color: "#49a1e4", opacity: 1, gradient: null },
+      fill: { kind: "solid", color: "#0070c0", opacity: 1, gradient: null },
       stroke: null,
       begin_arrow: null,
       end_arrow: null,
@@ -8944,9 +8946,9 @@ describe("阴影与填充的种类扩展：内阴影 / 透视阴影、图案 / �
     ];
     const { unmount } = await openEditorWith({ items, selection: selectionOfRect });
     fireEvent.click(screen.getByRole("button", { name: "样式" }));
-    // 填充页签：四分段（单色 / 渐变 / 图案 / 纹理），当前是图案
+    // 六种填充，当前是图案
     const kinds = screen.getByRole("group", { name: "填充类型" });
-    expect(within(kinds).getAllByRole("button")).toHaveLength(4);
+    expect(within(kinds).getAllByRole("button")).toHaveLength(6);
     expect(within(kinds).getByRole("button", { name: "图案填充" })).toHaveAttribute(
       "aria-pressed",
       "true",

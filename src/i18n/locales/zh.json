@@ -1068,7 +1068,15 @@
     "area": "饱和度与明度",
     "presets": "预设",
     "ok": "确定",
-    "cancel": "取消"
+    "cancel": "取消",
+    "fillTitle": "填充颜色",
+    "lineTitle": "线条颜色",
+    "eyedropper": "取色器",
+    "noBorder": "无边框",
+    "arrows": "箭头",
+    "pin": "固定菜单",
+    "unpin": "取消固定",
+    "sample": "色板"
   },
   "find": {
     "title": "查找和替换",

@@ -36,11 +36,11 @@ export function RightRail({
         aria-label={active === null ? t("panel.expand") : t("panel.collapse")}
         aria-expanded={active !== null}
         onClick={toggle}
-        className="flex h-ruler w-full items-center justify-center text-foreground hover:text-primary"
+        className="flex h-8 w-full items-center justify-center text-foreground hover:text-primary"
       >
-        <Icon name={active === null ? "chevronsLeft" : "chevronsRight"} size={14} />
+        <Icon name={active === null ? "chevronsLeft" : "chevronsRight"} size={18} strokeWidth={2.5} />
       </button>
-      <div className="mt-0.5 flex flex-col">
+      <div className="flex w-full flex-col">
         {ITEMS.map(({ id, icon }) => {
           const selected = id === active;
           return (
@@ -53,17 +53,10 @@ export function RightRail({
               onClick={() => onSelect(selected ? null : id)}
               className={cn(
                 "flex h-strip-item w-full items-center justify-center",
-                selected ? "text-primary" : "text-foreground hover:text-primary",
+                selected ? "bg-primary text-primary-foreground" : "text-foreground hover:text-primary",
               )}
             >
-              <span
-                className={cn(
-                  "flex h-6 w-6 items-center justify-center rounded-md",
-                  selected && id === "guide" && "bg-primary text-primary-foreground",
-                )}
-              >
-                <Icon name={icon} size={18} />
-              </span>
+              <Icon name={icon} size={20} strokeWidth={2} className={selected ? "text-primary-foreground" : undefined} />
             </button>
           );
         })}

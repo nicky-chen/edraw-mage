@@ -349,6 +349,7 @@ export function ArrangeGroup() {
         <RibbonMenu
           icon="position"
           label={b("position")}
+          pinTitle={b("position")}
           description={h("position")}
           disabled={!caps.position}
           items={[
@@ -404,6 +405,7 @@ export function ArrangeGroup() {
         <RibbonMenu
           icon="flip"
           label={b("flip")}
+          pinTitle={b("flip")}
           description={h("flip")}
           disabled={!caps.flip}
           items={[
@@ -424,6 +426,7 @@ export function ArrangeGroup() {
         <RibbonMenu
           icon="rotate"
           label={b("rotate")}
+          pinTitle={b("rotate")}
           description={h("rotate")}
           disabled={!caps.rotate}
           items={[
@@ -454,6 +457,7 @@ export function ArrangeGroup() {
         <RibbonMenu
           icon="align"
           label={b("align")}
+          pinTitle={b("align")}
           description={h("align")}
           disabled={!caps.align}
         >
@@ -468,6 +472,7 @@ export function ArrangeGroup() {
         <RibbonMenu
           icon="size"
           label={b("size")}
+          pinTitle={b("size")}
           description={h("size")}
           disabled={!caps.size}
           open={sizeOpen}

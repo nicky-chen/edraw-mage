@@ -613,7 +613,7 @@ export function StylePanel({
   };
   return (
     <div className="flex min-h-0 w-full flex-col">
-      <div role="tablist" className="grid h-8 shrink-0 grid-cols-3">
+      <div role="tablist" className="grid h-8 shrink-0 grid-cols-3 border-b border-border">
         {STYLE_TABS.map((id) => (
           <PanelTab
             key={id}
@@ -624,7 +624,7 @@ export function StylePanel({
           />
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3" data-style-tab={tab}>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2" data-style-tab={tab}>
         {tab === "fill" ? <FillTab /> : tab === "line" ? <LineTab /> : <ShadowTab />}
       </div>
     </div>
