@@ -6,22 +6,23 @@ import type { PageStats } from "@/lib/types/bindings/PageStats";
 
 import { BigButtonTrigger, RibbonMenu } from "./RibbonMenu";
 
-const EMPTY_TOTAL = { shapes: 0, connectors: 0, texts: 0 };
+const EMPTY_TOTAL = { shapes: 0, connectors: 0, texts: 0, images: 0 };
 
-/** 合计行：各页的图形 / 连接线 / 文本框个数加起来。 */
+/** 合计行：各页的图形 / 连接线 / 文本框 / 图片个数加起来。 */
 function totalOf(stats: PageStats[]) {
   return stats.reduce(
     (total, page) => ({
       shapes: total.shapes + page.shapes,
       connectors: total.connectors + page.connectors,
       texts: total.texts + page.texts,
+      images: total.images + page.images,
     }),
     EMPTY_TOTAL,
   );
 }
 
 /**
- * 高级选项卡的「形状统计」：小浮层列出每一页的图形 / 连接线 / 文字数量与合计。
+ * 高级选项卡的「形状统计」：小浮层列出每一页的图形 / 连接线 / 文字 / 图片数量与合计。
  * 计数在引擎里做（只读命令），每次打开浮层时现取。
  */
 export function ShapeStatsMenu() {
@@ -63,6 +64,9 @@ export function ShapeStatsMenu() {
                 {s(id)}
               </th>
             ))}
+            <th scope="col" className="px-2 py-1 text-right font-normal text-tertiary">
+              {t("image.stats")}
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -74,6 +78,7 @@ export function ShapeStatsMenu() {
               <td className={cell}>{page.shapes}</td>
               <td className={cell}>{page.connectors}</td>
               <td className={cell}>{page.texts}</td>
+              <td className={cell}>{page.images}</td>
             </tr>
           ))}
           <tr className="border-t border-border">
@@ -83,6 +88,7 @@ export function ShapeStatsMenu() {
             <td className={cell}>{total.shapes}</td>
             <td className={cell}>{total.connectors}</td>
             <td className={cell}>{total.texts}</td>
+            <td className={cell}>{total.images}</td>
           </tr>
         </tbody>
       </table>

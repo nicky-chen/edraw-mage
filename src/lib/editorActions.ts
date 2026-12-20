@@ -1,13 +1,14 @@
 import { createContext, useContext } from "react";
 
+import type { ImagePick } from "@/lib/imageAssets";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 import type { AutoFit } from "@/lib/types/bindings/AutoFit";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { ElementKindTag } from "@/lib/types/bindings/ElementKindTag";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
-import type { PageStats } from "@/lib/types/bindings/PageStats";
 import type { Point } from "@/lib/types/bindings/Point";
+import type { PageStats } from "@/lib/types/bindings/PageStats";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
@@ -279,6 +280,14 @@ export interface EditorActions {
   /** 打开「打开」对话框：列出库里的全部文档，点一份就打开或切过去（「文件」弹层的「打开」）。
    *  没接对话框时为 null，那一项禁用。 */
   openDocument: (() => void) | null;
+  /**
+   * 插入图片。不给 `pick` 就先选文件（桌面端开系统的文件对话框，浏览器里开文件选择框）；给了直接用它
+   * （拖进画布的文件、拖进窗口的文件路径，一次可以有好几张）。`at` 是图片中心的页面坐标，不给就是
+   * 可视区正中。图片画多大由引擎按像素尺寸定（比可视区大就等比缩到装得下）。
+   */
+  insertImage: (pick?: ImagePick | ImagePick[], at?: Point) => void;
+  /** 换掉一张图片的内容（双击图片、样式面板的「替换图片」）：位置、尺寸、旋转、边框与阴影都不动。 */
+  replaceImage: (id: string) => void;
 }
 
 const noop = () => undefined;
@@ -372,6 +381,8 @@ const EMPTY_ACTIONS: EditorActions = {
   openPasteSpecial: noop,
   pasteSpecial: noop,
   openDocument: null,
+  insertImage: noop,
+  replaceImage: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

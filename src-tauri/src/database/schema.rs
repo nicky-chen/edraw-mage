@@ -48,6 +48,16 @@ CREATE TABLE IF NOT EXISTS app_settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- 图片资源：文档里的图片元素只引用这里的 id（pages.content 里的 asset_id），字节整体存 BLOB。
+-- 一张图被多个元素引用（复制 / 粘贴）只存一份；没有任何页面引用的资源由清理收走（见 dao/assets.rs）。
+CREATE TABLE IF NOT EXISTS assets (
+    id          TEXT PRIMARY KEY,
+    mime        TEXT NOT NULL,
+    data        BLOB NOT NULL,
+    width       INTEGER NOT NULL,
+    height      INTEGER NOT NULL
+);
 ";
 
 pub(super) fn user_version(conn: &Connection) -> AppResult<i32> {

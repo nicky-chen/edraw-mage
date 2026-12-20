@@ -13,6 +13,7 @@ import type { PageStats } from "@/lib/types/bindings/PageStats";
 import type { AppSettings } from "@/lib/types/bindings/AppSettings";
 import type { ArrangeRequest } from "@/lib/types/bindings/ArrangeRequest";
 import type { ClipboardImportRequest } from "@/lib/types/bindings/ClipboardImportRequest";
+import type { AssetRequest } from "@/lib/types/bindings/AssetRequest";
 import type { ClipboardRequest } from "@/lib/types/bindings/ClipboardRequest";
 import type { SelectionKindRequest } from "@/lib/types/bindings/SelectionKindRequest";
 import type { ConnectedInsertRequest } from "@/lib/types/bindings/ConnectedInsertRequest";
@@ -27,7 +28,11 @@ import type { ElementIdRequest } from "@/lib/types/bindings/ElementIdRequest";
 import type { GestureBeginRequest } from "@/lib/types/bindings/GestureBeginRequest";
 import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
 import type { HistoryJumpRequest } from "@/lib/types/bindings/HistoryJumpRequest";
+import type { ImageAsset } from "@/lib/types/bindings/ImageAsset";
+import type { ImageReadFileRequest } from "@/lib/types/bindings/ImageReadFileRequest";
+import type { ImageReplaceRequest } from "@/lib/types/bindings/ImageReplaceRequest";
 import type { InsertShapeRequest } from "@/lib/types/bindings/InsertShapeRequest";
+import type { InsertImageRequest } from "@/lib/types/bindings/InsertImageRequest";
 import type { MarqueeRequest } from "@/lib/types/bindings/MarqueeRequest";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
 import type { NewFromTemplateRequest } from "@/lib/types/bindings/NewFromTemplateRequest";
@@ -36,6 +41,7 @@ import type { PageRequest } from "@/lib/types/bindings/PageRequest";
 import type { PickRequest } from "@/lib/types/bindings/PickRequest";
 import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import type { QuickStyleRequest } from "@/lib/types/bindings/QuickStyleRequest";
+import type { PickedImage } from "@/lib/types/bindings/PickedImage";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { SceneRequest } from "@/lib/types/bindings/SceneRequest";
@@ -380,7 +386,32 @@ export function textReplace(req: TextReplaceRequest): Promise<SceneDto> {
   return call<SceneDto>("text_replace", { req });
 }
 
-/** 形状统计：每一页的图形 / 连接线 / 文本框个数（只读，不动文档）。 */
+/** 形状统计：每一页的图形 / 连接线 / 文本框 / 图片个数（只读，不动文档）。 */
 export function docStats(): Promise<PageStats[]> {
   return call<PageStats[]>("doc_stats");
+}
+
+/** 插入图片：内容是 data URL，图片中心落在 (x, y)（页面坐标），插入后自动选中。 */
+export function insertImage(req: InsertImageRequest): Promise<SceneDto> {
+  return call<SceneDto>("image_insert", { req });
+}
+
+/** 替换图片：换掉元素的内容，位置、尺寸、旋转、边框与阴影都不动。 */
+export function replaceImage(req: ImageReplaceRequest): Promise<SceneDto> {
+  return call<SceneDto>("image_replace", { req });
+}
+
+/** 按 id 取一个图片资源（字节是 data URL）：画布第一次见到一个图片引用时取，之后按 id 复用。 */
+export function assetGet(req: AssetRequest): Promise<ImageAsset> {
+  return call<ImageAsset>("asset_get", { req });
+}
+
+/** 桌面端：弹出系统文件对话框选一张图片；用户取消返回 null。浏览器里没有这个命令（页面用自己的文件选择框）。 */
+export function pickImageFile(): Promise<PickedImage | null> {
+  return call<PickedImage | null>("image_pick_file");
+}
+
+/** 桌面端：按路径读一个图片文件（把文件拖进窗口时系统只给得出路径）。浏览器里没有这个命令。 */
+export function imageReadFile(req: ImageReadFileRequest): Promise<PickedImage> {
+  return call<PickedImage>("image_read_file", { req });
 }

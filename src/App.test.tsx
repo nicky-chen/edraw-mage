@@ -310,6 +310,15 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       ),
       templateCatalog: vi.fn<typeof TemplateCatalogFn>(() => Promise.resolve(templateCatalog)),
       quickStyleCatalog: vi.fn(() => Promise.resolve(quickStyles)),
+      // 图片：插入 / 替换返回场景，取资源按用例配置；桌面端专用的两条（系统对话框选文件、按路径读）
+      // 在浏览器里不会被调到
+      insertImage: vi.fn(scene),
+      replaceImage: vi.fn(scene),
+      assetGet: vi
+        .fn<() => Promise<ImageAsset>>()
+        .mockRejectedValue(new Error("这条用例没有配置图片资源替身")),
+      pickImageFile: vi.fn(() => Promise.resolve(null)),
+      imageReadFile: vi.fn(() => Promise.reject(new Error("浏览器里读不了本地文件"))),
     },
   };
 });
@@ -338,6 +347,7 @@ import type { AppSettings } from "@/lib/types/bindings/AppSettings";
 import type { pageAction as PageActionRequest } from "@/lib/ipc";
 import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
+import type { ImageAsset } from "@/lib/types/bindings/ImageAsset";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { StencilImportReport } from "@/lib/types/bindings/StencilImportReport";
@@ -7561,5 +7571,307 @@ describe("撤销 / 重做历史下拉", () => {
     fireEvent.click(within(menu).getAllByRole("menuitem")[0]);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("未找到: 尚未打开文档");
+  });
+});
+
+// ---- 图片元素 ----
+describe("图片元素", () => {
+  /** 一张 1×1 的 PNG：字节与它的 data URL（jsdom 的 FileReader 读出来就是这一串）。 */
+  const PNG_BYTES = Uint8Array.from(
+    atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="),
+    (char) => char.charCodeAt(0),
+  );
+  const PNG_DATA_URL =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+  /** 图片渲染项替身：引用资源 a1（默认没有边框）。 */
+  function imageItem(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "img1",
+      kind: "image",
+      x: 100,
+      y: 80,
+      width: 300,
+      height: 225,
+      rotation: 0,
+      flip_h: false,
+      flip_v: false,
+      path: "M0 0 H300 V225 H0 Z",
+      marker_path: null,
+      detail_path: null,
+      fill: null,
+      stroke: "#191919",
+      stroke_width: 0,
+      stroke_dasharray: null,
+      dash: "solid",
+      shadow: null,
+      shape: null,
+      stencil: null,
+      connector_kind: null,
+      begin_arrow: null,
+      end_arrow: null,
+      text: [],
+      text_style: null,
+      raw_text: null,
+      ends: [],
+      href: "asset:a1",
+      ...overrides,
+    };
+  }
+  /** 一个图片资源（`assetGet` 的返回）：字节还是那张测试图。 */
+  const asset = (id: string) => ({
+    id,
+    mime: "image/png",
+    width: 400,
+    height: 300,
+    data_url: PNG_DATA_URL,
+  });
+
+  /** 返回场景的三条命令：新建、其后的每一条都回同一份场景。 */
+  const SCENE_COMMANDS = ["getScene", "insertImage", "replaceImage"] as const;
+
+  /** 新建文档并等场景到位：新建与其后返回场景的命令都回 `overrides` 这一份。 */
+  async function openEditorWith(overrides: Record<string, unknown> = {}) {
+    const scene = () => Promise.resolve(sceneWithRect(overrides));
+    mocks.newDocument.mockImplementation(scene);
+    for (const name of SCENE_COMMANDS) {
+      mocks[name].mockImplementation(scene);
+    }
+    const view = render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+    return view;
+  }
+
+  const viewportOf = (container: HTMLElement) =>
+    container.querySelector("[data-canvas-viewport]") as HTMLElement;
+
+  /** 发一个拖着文件的拖放事件（jsdom 没有 DragEvent 与 DataTransfer：手工挂上这几个属性）。
+   *  返回 `fireEvent` 的结果：false 表示默认行为被拦下。 */
+  function dropFiles(
+    type: "dragover" | "drop",
+    node: Element,
+    files: File[],
+    clientX = 300,
+    clientY = 200,
+  ) {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: { types: ["Files"], files, dropEffect: "none", getData: () => "" },
+    });
+    Object.defineProperty(event, "clientX", { value: clientX });
+    Object.defineProperty(event, "clientY", { value: clientY });
+    return fireEvent(node, event);
+  }
+
+  /** 浏览器的文件选择框弹出后替用户选一个文件。符号库面板里常驻着一个导入符号包用的文件框，
+   *  按过滤串认出图片这一个。 */
+  async function chooseInDialog(file: File) {
+    const input = await waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLInputElement>("input[type='file']")].find(
+        (candidate) => candidate.accept.includes("image/png"),
+      );
+      expect(found).not.toBeNull();
+      return found as HTMLInputElement;
+    });
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    fireEvent.change(input);
+  }
+
+  /** 功能区里的「图片」按钮（左栏「图片」分栏同名，但它一直是禁用的）。 */
+  const imageButton = () =>
+    screen.getAllByRole("button", { name: "图片" }).find((button) => !button.hasAttribute("disabled"));
+
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+    window.localStorage.removeItem("editor.panel");
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    mocks.getAppInfo.mockImplementation(() =>
+      Promise.resolve({ version: "0.1.0", os: "macos", arch: "aarch64" }),
+    );
+    mocks.newDocument.mockImplementation(() => Promise.resolve(sceneWithRect()));
+    mocks.symbolCatalog.mockImplementation(() => Promise.resolve(symbolGroups));
+    mocks.assetGet.mockRejectedValue(new Error("这条用例没有配置图片资源替身"));
+  });
+
+  /** `image_insert` 的一次调用：替身按零参函数推断入参，这里按真实命令的入参形状读。 */
+  type ImageCall = { 0: Record<string, unknown> };
+  const lastImageRequest = () =>
+    (mocks.insertImage.mock.lastCall as unknown as ImageCall | undefined)?.[0];
+  const imageRequestNames = () =>
+    (mocks.insertImage.mock.calls as unknown as ImageCall[]).map((call) => call[0].name);
+
+  it("场景里的图片：按渲染项的引用取回字节，画成 <image>；同一个引用只取一次", async () => {
+    mocks.assetGet.mockImplementation(() => Promise.resolve(asset("a1")));
+    const { container } = await openEditorWith({
+      // 两张图片引用同一个资源（复制出来的副本）
+      items: [imageItem(), imageItem({ id: "img2", x: 500, href: "asset:a1" })],
+    });
+    await waitFor(() => expect(container.querySelectorAll("image")).toHaveLength(2));
+    const [first, second] = container.querySelectorAll("image");
+    expect(first).toHaveAttribute("href", PNG_DATA_URL);
+    // 拉伸到元素的框（300×225 是渲染项的宽高），不保持原始比例
+    expect(first).toHaveAttribute("width", "300");
+    expect(first).toHaveAttribute("height", "225");
+    expect(first).toHaveAttribute("preserveAspectRatio", "none");
+    // 节点带元素 id：点选、拖动靠它识别
+    expect(first?.closest("[data-element-id]")).toHaveAttribute("data-element-id", "img1");
+    expect(second?.closest("[data-element-id]")).toHaveAttribute("data-element-id", "img2");
+    expect(mocks.assetGet).toHaveBeenCalledTimes(1);
+    expect(mocks.assetGet).toHaveBeenCalledWith({ id: "a1" });
+  });
+
+  it("把图片文件拖进画布：拦下浏览器的默认行为，读成 data URL 交给 image_insert，中心落在松开处，随后重取场景", async () => {
+    const { container } = await openEditorWith();
+    const viewport = viewportOf(container);
+    const file = new File([PNG_BYTES], "dot.png", { type: "image/png" });
+    const scenesBefore = mocks.getScene.mock.calls.length;
+    // 拖经：是文件就拦下（否则浏览器不触发 drop）；松开：默认行为同样拦下
+    expect(dropFiles("dragover", viewport, [file])).toBe(false);
+    expect(dropFiles("drop", viewport, [file], 300, 200)).toBe(false);
+    await waitFor(() => expect(mocks.insertImage).toHaveBeenCalledTimes(1));
+    // jsdom 里页面画在 (0, 0)、缩放 100%：视口 (300, 200) 就是页面 (300, 200)
+    expect(mocks.insertImage).toHaveBeenCalledWith({
+      data_url: PNG_DATA_URL,
+      x: 300,
+      y: 200,
+      zoom: 1,
+      name: "dot.png",
+    });
+    await waitFor(() => expect(mocks.getScene.mock.calls.length).toBeGreaterThan(scenesBefore));
+  });
+
+  it("一次拖进来好几个文件：是图片的都插，不是图片的不插", async () => {
+    const { container } = await openEditorWith();
+    dropFiles("drop", viewportOf(container), [
+      new File([PNG_BYTES], "notes.txt", { type: "text/plain" }),
+      new File([PNG_BYTES], "a.png", { type: "image/png" }),
+      // 拖进来的文件不一定带类型：扩展名对得上也算
+      new File([PNG_BYTES], "b.jpg"),
+    ]);
+    await waitFor(() => expect(mocks.insertImage).toHaveBeenCalledTimes(2));
+    expect(imageRequestNames()).toEqual(["a.png", "b.jpg"]);
+  });
+
+  it("拖进来的不是图片：照样拦下默认行为，交给引擎拒收，原因出在横幅里", async () => {
+    const { container } = await openEditorWith();
+    // 引擎认不出这个文件：原样报错
+    mocks.insertImage.mockRejectedValue(
+      new IpcError("invalid_input", "认不出这个图片：请选择 PNG、JPG、GIF、WebP 或 SVG"),
+    );
+    expect(
+      dropFiles("drop", viewportOf(container), [
+        new File([PNG_BYTES], "notes.txt", { type: "text/plain" }),
+      ]),
+    ).toBe(false);
+    await waitFor(() => expect(mocks.insertImage).toHaveBeenCalledTimes(1));
+    expect(lastImageRequest()).toMatchObject({ name: "notes.txt" });
+    expect(lastImageRequest()?.data_url).toMatch(/^data:text\/plain;base64,/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "认不出这个图片：请选择 PNG、JPG、GIF、WebP 或 SVG",
+    );
+  });
+
+  it("超过大小上限的文件：不读就提示", async () => {
+    const size = vi.spyOn(Blob.prototype, "size", "get").mockReturnValue(20 * 1024 * 1024 + 1);
+    try {
+      const { container } = await openEditorWith();
+      dropFiles("drop", viewportOf(container), [new File([PNG_BYTES], "huge.png")]);
+      expect(await screen.findByRole("alert")).toHaveTextContent("图片太大了：最大 20 MB");
+      expect(mocks.insertImage).not.toHaveBeenCalled();
+    } finally {
+      size.mockRestore();
+    }
+  });
+
+  it("「插入 → 图片」：按钮可用，选完文件插到页面中心（画布没量出尺寸时的落点），之后按引擎回的场景画出来", async () => {
+    mocks.assetGet.mockImplementation(() => Promise.resolve(asset("a3")));
+    const { container } = await openEditorWith({
+      items: [imageItem({ href: "asset:a3" })],
+      selection: { ...selectionOfRect, ids: ["img1"] },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "插入" }));
+    const button = imageButton();
+    expect(button).toBeEnabled();
+    fireEvent.click(button!);
+    await chooseInDialog(new File([PNG_BYTES], "dot.png", { type: "image/png" }));
+    await waitFor(() => expect(mocks.insertImage).toHaveBeenCalledTimes(1));
+    expect(mocks.insertImage).toHaveBeenCalledWith({
+      data_url: PNG_DATA_URL,
+      x: 421,
+      y: 298,
+      zoom: 1,
+      name: "dot.png",
+    });
+    await waitFor(() => expect(container.querySelectorAll("image")).toHaveLength(1));
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+  });
+
+  it("双击图片是换一张图：选完文件走 image_replace（只换内容），不进文字编辑", async () => {
+    mocks.assetGet.mockImplementation(() => Promise.resolve(asset("a2")));
+    const { container } = await openEditorWith({
+      items: [imageItem({ href: "asset:a2" })],
+      selection: { ...selectionOfRect, ids: ["img1"] },
+    });
+    const node = container.querySelector("[data-element-id='img1']") as Element;
+    // 真实浏览器：按下时视口捕获了指针，双击的目标是视口容器——按按下的目标识别元素
+    fireEvent.pointerDown(node, { button: 0, buttons: 1, clientX: 160, clientY: 140, pointerId: 7 });
+    fireEvent.pointerUp(viewportOf(container), {
+      button: 0,
+      clientX: 160,
+      clientY: 140,
+      pointerId: 7,
+    });
+    fireEvent.doubleClick(viewportOf(container), { clientX: 160, clientY: 140 });
+    await chooseInDialog(new File([PNG_BYTES], "new.png", { type: "image/png" }));
+    await waitFor(() => expect(mocks.replaceImage).toHaveBeenCalledTimes(1));
+    expect(mocks.replaceImage).toHaveBeenCalledWith({
+      id: "img1",
+      data_url: PNG_DATA_URL,
+      zoom: 1,
+      name: "new.png",
+    });
+    expect(mocks.insertImage).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+  });
+
+  it("回车 / F2 不进图片的文字编辑（图片没有文字）", async () => {
+    await openEditorWith({
+      items: [imageItem()],
+      selection: { ...selectionOfRect, ids: ["img1"] },
+    });
+    fireEvent.keyDown(window, { key: "Enter" });
+    fireEvent.keyDown(window, { key: "F2" });
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+  });
+
+  it("选中图片时的样式面板：有线条、阴影、原始尺寸与「替换图片」，没有填充", async () => {
+    mocks.assetGet.mockImplementation(() => Promise.resolve(asset("a4")));
+    window.localStorage.setItem("editor.panel", "style");
+    await openEditorWith({
+      items: [imageItem({ href: "asset:a4" })],
+      selection: { ...selectionOfRect, ids: ["img1"] },
+    });
+    // 样式面板是分页签的：填充页签里换成图片分区（图片没有填充）
+    expect(screen.getByRole("heading", { name: "图片" })).toBeInTheDocument();
+    expect(await screen.findByText("原始尺寸：400 × 300 像素")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "填充" })).not.toBeInTheDocument();
+    // 线条与阴影在各自的页签里：边框（线条）编辑器、阴影预置
+    fireEvent.click(screen.getByRole("tab", { name: "线条" }));
+    expect(screen.getAllByRole("button", { name: "无线条" }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("tab", { name: "阴影" }));
+    expect(screen.getAllByRole("button", { name: "无阴影" }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("tab", { name: "填充" }));
+    fireEvent.click(screen.getByRole("button", { name: "替换图片…" }));
+    await chooseInDialog(new File([PNG_BYTES], "new.png", { type: "image/png" }));
+    await waitFor(() =>
+      expect(mocks.replaceImage).toHaveBeenCalledWith({
+        id: "img1",
+        data_url: PNG_DATA_URL,
+        zoom: 1,
+        name: "new.png",
+      }),
+    );
   });
 });

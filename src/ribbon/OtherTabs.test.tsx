@@ -81,9 +81,9 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 16、设计 9、视图 0、符号 17、高级 6", () => {
+  it("禁用项的数量：插入 15、设计 9、视图 0、符号 17、高级 6", () => {
     const expected: Record<string, number> = {
-      insert: 16,
+      insert: 15,
       design: 9,
       view: 0,
       symbols: 17,
@@ -150,13 +150,25 @@ describe("插入选项卡", () => {
     expect(actions.insertSymbol).toHaveBeenCalledWith("container");
   });
 
-  it("表格、模板禁用且没有假箭头；插图五项全部禁用", () => {
+  it("表格、模板禁用且没有假箭头；插图里图表、时间线、地图、代码绘图禁用", () => {
     renderTab("insert");
-    for (const name of ["表格", "模板", "图片", "图表", "时间线", "地图", "代码绘图"]) {
+    for (const name of ["表格", "模板", "图表", "时间线", "地图", "代码绘图"]) {
       const button = screen.getByRole("button", { name });
       expect(button, name).toBeDisabled();
       expect(button, name).not.toHaveAttribute("aria-haspopup");
     }
+  });
+
+  it("「图片」是能点的大按钮（不带下拉箭头）：点一下走插入图片的动作，由它去选文件", () => {
+    const { actions } = renderTab("insert");
+    const button = screen.getByRole("button", { name: "图片" });
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute("aria-haspopup");
+    expect(button).toHaveTextContent("图片");
+    fireEvent.click(button);
+    expect(actions.insertImage).toHaveBeenCalledTimes(1);
+    // 落点由动作自己算（可视区正中）：功能区不带参数
+    expect(actions.insertImage).toHaveBeenCalledWith();
   });
 
   it("「字体符号」是特殊字符网格：对勾、箭头、数学、希腊字母都有，点一下插入", async () => {
@@ -541,10 +553,10 @@ describe("高级选项卡", () => {
     expect(actions.openFindReplace).toHaveBeenCalledTimes(1);
   });
 
-  it("形状统计：小浮层列出每一页的图形 / 连接线 / 文字数量与合计（数字来自引擎）", async () => {
+  it("形状统计：小浮层列出每一页的图形 / 连接线 / 文字 / 图片数量与合计（数字来自引擎）", async () => {
     const stats = [
-      { index: 0, name: "页面-1", shapes: 3, connectors: 2, texts: 1 },
-      { index: 1, name: "页面-2", shapes: 1, connectors: 0, texts: 2 },
+      { index: 0, name: "页面-1", shapes: 3, connectors: 2, texts: 1, images: 2 },
+      { index: 1, name: "页面-2", shapes: 1, connectors: 0, texts: 2, images: 0 },
     ];
     const { actions } = renderTab("advanced", { pageStats: vi.fn(() => Promise.resolve(stats)) });
     expect(actions.pageStats).not.toHaveBeenCalled();
@@ -556,10 +568,10 @@ describe("高级选项卡", () => {
       .getAllByRole("row")
       .map((row) => [...row.querySelectorAll("th, td")].map((cell) => cell.textContent));
     expect(rows).toEqual([
-      ["页面", "图形", "连接线", "文字"],
-      ["页面-1", "3", "2", "1"],
-      ["页面-2", "1", "0", "2"],
-      ["合计", "4", "2", "3"],
+      ["页面", "图形", "连接线", "文字", "图片"],
+      ["页面-1", "3", "2", "1", "2"],
+      ["页面-2", "1", "0", "2", "0"],
+      ["合计", "4", "2", "3", "2"],
     ]);
   });
 

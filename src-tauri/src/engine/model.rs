@@ -130,7 +130,7 @@ impl ElementBase {
     }
 }
 
-/// 页面上的元素。`type` 标签取值：`shape` / `connector` / `text`。
+/// 页面上的元素。`type` 标签取值：`shape` / `connector` / `text` / `image`。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/Element.ts")]
@@ -138,6 +138,7 @@ pub enum Element {
     Shape(ShapeElement),
     Connector(ConnectorElement),
     Text(TextElement),
+    Image(ImageElement),
 }
 
 impl Element {
@@ -146,6 +147,7 @@ impl Element {
             Self::Shape(e) => &e.base,
             Self::Connector(e) => &e.base,
             Self::Text(e) => &e.base,
+            Self::Image(e) => &e.base,
         }
     }
 }
@@ -835,6 +837,93 @@ pub fn new_id() -> String {
     Uuid::new_v4().simple().to_string()
 }
 
+// ---------------------------------------------------------------------------
+// 图片元素
+// ---------------------------------------------------------------------------
+
+/// 图片元素：位置、尺寸、旋转、镜像在 `base`；图片字节存在库里的资源表，这里只引用它的 id
+///（复制 / 粘贴 / 再制的副本引用同一个资源，不重复占空间）。图片没有填充，只有边框与阴影。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ImageElement.ts")]
+pub struct ImageElement {
+    pub base: ElementBase,
+    /// 引用的图片资源（库里 `assets` 表的 id）。
+    pub asset_id: String,
+    /// 图片的 MIME 类型（`image/png` …）：入库时按文件头认定的。
+    pub mime: String,
+    /// 图片的像素尺寸（入库时量的）：界面显示原始大小用；元素画多大在 `base`。
+    pub pixel_width: u32,
+    pub pixel_height: u32,
+    /// 原始文件名（只给界面显示）；没有就是空串。
+    #[serde(default)]
+    pub name: String,
+    pub style: ImageStyle,
+}
+
+impl ImageElement {
+    /// 新建图片元素：没有边框、没有阴影。
+    pub fn new(
+        base: ElementBase,
+        asset_id: impl Into<String>,
+        mime: impl Into<String>,
+        pixel_width: u32,
+        pixel_height: u32,
+        name: impl Into<String>,
+    ) -> Self {
+        Self {
+            base,
+            asset_id: asset_id.into(),
+            mime: mime.into(),
+            pixel_width,
+            pixel_height,
+            name: name.into(),
+            style: ImageStyle::default(),
+        }
+    }
+
+    /// 换成另一个资源的内容（替换图片）：几何、样式都不动。
+    pub fn rebind(
+        &mut self,
+        asset_id: impl Into<String>,
+        mime: impl Into<String>,
+        pixel_width: u32,
+        pixel_height: u32,
+        name: impl Into<String>,
+    ) {
+        self.asset_id = asset_id.into();
+        self.mime = mime.into();
+        self.pixel_width = pixel_width;
+        self.pixel_height = pixel_height;
+        self.name = name.into();
+    }
+}
+
+/// 图片的样式：边框与阴影。没有填充——图片本身就是内容。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ImageStyle.ts")]
+pub struct ImageStyle {
+    /// 边框；线宽 0 就是没有边框。
+    pub stroke: Stroke,
+    /// 外阴影；没有为 `None`。
+    #[serde(default)]
+    pub shadow: Option<Shadow>,
+}
+
+impl Default for ImageStyle {
+    /// 刚插进来的图片：没有边框、没有阴影。
+    fn default() -> Self {
+        Self {
+            stroke: Stroke {
+                color: "#191919".to_string(),
+                width: 0.0,
+                dash: DashStyle::Solid,
+                opacity: 1.0,
+            },
+            shadow: None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1241,5 +1330,98 @@ mod tests {
         let shape_text = back.text.expect("带文字");
         assert!(shape_text.wrap);
         assert_eq!(shape_text.auto_fit, AutoFit::None, "图形的大小不随文字变");
+    }
+
+    #[test]
+    fn image_element_roundtrips_through_json() {
+        let image = Element::Image(ImageElement::new(
+            ElementBase::new(10.0, 20.0, 300.0, 200.0),
+            "asset-1",
+            "image/png",
+            600,
+            400,
+            "照片.png",
+        ));
+        let json = serde_json::to_value(&image).expect("serialize");
+        assert_eq!(json["type"], "image");
+        assert_eq!(json["asset_id"], "asset-1");
+        assert_eq!(json["mime"], "image/png");
+        assert_eq!(json["pixel_width"], 600);
+        // 文档里只有引用：图片字节不进文档 JSON
+        assert!(json.get("data").is_none(), "{json}");
+        // 新插入的图片没有边框、没有阴影
+        assert_eq!(json["style"]["stroke"]["width"], 0.0);
+        assert_eq!(json["style"]["shadow"], serde_json::Value::Null);
+        let back: Element = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(back, image);
+        assert_eq!(back.base().width, 300.0);
+    }
+
+    #[test]
+    fn image_json_without_name_still_reads() {
+        // `name` 是后来加的字段：没有它的旧数据读回来是空串
+        let mut json = serde_json::to_value(Element::Image(ImageElement::new(
+            ElementBase::new(0.0, 0.0, 10.0, 10.0),
+            "a",
+            "image/png",
+            10,
+            10,
+            "x.png",
+        )))
+        .expect("serialize");
+        json.as_object_mut().expect("object").remove("name");
+        let back: Element = serde_json::from_value(json).expect("deserialize");
+        let Element::Image(image) = back else {
+            panic!("应是图片");
+        };
+        assert_eq!(image.name, "");
+    }
+
+    #[test]
+    fn documents_without_images_serialize_exactly_as_before() {
+        // 加图片元素之前写下的文档：三种元素的 JSON 一个字节都不变，读回来也原样
+        let page = Page {
+            elements: vec![
+                Element::Shape(ShapeElement::new(
+                    0.0,
+                    0.0,
+                    100.0,
+                    50.0,
+                    ShapeKind::Rectangle,
+                )),
+                Element::Text(TextElement {
+                    base: ElementBase::new(0.0, 60.0, 120.0, 40.0),
+                    text: TextProps {
+                        content: "你好".to_string(),
+                        style: TextStyle::default(),
+                        auto_fit: AutoFit::None,
+                        wrap: true,
+                    },
+                    style: crate::engine::model::TextBoxStyle::default(),
+                }),
+                Element::Connector(ConnectorElement {
+                    base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
+                    connector: ConnectorKind::Straight,
+                    start: Endpoint::Free { point: Point::ZERO },
+                    end: Endpoint::Free {
+                        point: Point { x: 50.0, y: 50.0 },
+                    },
+                    waypoints: Vec::new(),
+                    style: LineStyle::default(),
+                    text: None,
+                    avoid: true,
+                }),
+            ],
+            ..Page::new("页面-1", PageSize::A4_LANDSCAPE)
+        };
+        let json = serde_json::to_string(&page.elements).expect("serialize");
+        assert_eq!(json.matches(r#""type":"shape""#).count(), 1);
+        assert_eq!(json.matches(r#""type":"text""#).count(), 1);
+        assert_eq!(json.matches(r#""type":"connector""#).count(), 1);
+        assert!(!json.contains("image"), "{json}");
+        assert!(!json.contains("asset_id"), "{json}");
+        let back: Vec<Element> = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, page.elements);
+        assert_eq!(serde_json::to_string(&back).expect("serialize"), json);
     }
 }

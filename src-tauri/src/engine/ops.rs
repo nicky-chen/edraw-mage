@@ -794,7 +794,9 @@ pub fn elements_center(page: &Page, elements: &[Element]) -> Option<Point> {
         .iter()
         .fold(None, |bounds: Option<Bounds>, element| {
             let next = match element {
-                Element::Shape(_) | Element::Text(_) => element_bounds(element.base()),
+                Element::Shape(_) | Element::Text(_) | Element::Image(_) => {
+                    element_bounds(element.base())
+                }
                 Element::Connector(connector) => {
                     let (start, end, _, _) =
                         crate::engine::render::connector_ends(&page.elements, connector);
@@ -1206,6 +1208,7 @@ pub fn resize_elements(
             Element::Shape(shape) => Some(&mut shape.base),
             Element::Text(text) => Some(&mut text.base),
             Element::Connector(_) => None,
+            Element::Image(image) => Some(&mut image.base),
         };
         if let Some(base) = base {
             if set_element_size(base, width, height, keep_ratio) {
@@ -1261,6 +1264,7 @@ pub fn rotate_elements_to(page: &Page, ids: &[&str], degrees: f64) -> AppResult<
             Element::Shape(shape) => Some(&mut shape.base),
             Element::Text(text) => Some(&mut text.base),
             Element::Connector(_) => None,
+            Element::Image(image) => Some(&mut image.base),
         };
         if let Some(base) = base {
             base.rotation = normalize_degrees(degrees);
@@ -1282,6 +1286,7 @@ pub fn match_geometry(
         Element::Shape(shape) => Some(&shape.base),
         Element::Text(text) => Some(&text.base),
         Element::Connector(_) => None,
+        Element::Image(image) => Some(&image.base),
     };
     let Some(reference) = base_of else {
         return Ok(ChangeSet::default());
@@ -1296,6 +1301,7 @@ pub fn match_geometry(
             Element::Shape(shape) => Some(&mut shape.base),
             Element::Text(text) => Some(&mut text.base),
             Element::Connector(_) => None,
+            Element::Image(image) => Some(&mut image.base),
         };
         if let Some(base) = base {
             let changed = match what {
@@ -1316,6 +1322,7 @@ pub fn match_geometry(
 }
 
 /// 平移元素（深拷贝）。形状 / 文本只动 base；连接线连自由端点和拐点一起动
+/// 平移元素（深拷贝）。形状 / 文本 / 图片只动 base；连接线连自由端点和拐点一起动
 ///（钉在图形上的端点不动，仍跟着那个图形）。
 pub fn translate_element(element: &Element, dx: f64, dy: f64) -> Element {
     let delta = Point::new(dx, dy);
@@ -1327,6 +1334,7 @@ pub fn translate_element(element: &Element, dx: f64, dy: f64) -> Element {
             connector.base.translate(dx, dy);
             translate_connector_points(connector, |point| point.add(delta));
         }
+        Element::Image(image) => image.base.translate(dx, dy),
     }
     moved
 }
@@ -1341,6 +1349,7 @@ pub fn rotate_element(element: &Element, center: Point, degrees: f64) -> Element
         Element::Connector(connector) => {
             translate_connector_points(connector, |point| rotate_point(point, center, degrees));
         }
+        Element::Image(image) => rotate_base(&mut image.base, center, degrees),
     }
     rotated
 }
@@ -1442,6 +1451,7 @@ pub fn set_group(element: &mut Element, group_id: Option<String>) {
         Element::Shape(shape) => shape.base.group_id = group_id,
         Element::Connector(connector) => connector.base.group_id = group_id,
         Element::Text(text) => text.base.group_id = group_id,
+        Element::Image(image) => image.base.group_id = group_id,
     }
 }
 
@@ -1489,6 +1499,8 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
                     &mut connector.base
                 }
                 Element::Text(text) => &mut text.base,
+                // 图片的副本引用同一个资源：字节不重复存
+                Element::Image(image) => &mut image.base,
             };
             base.id = id_of[element.base().id.as_str()].clone();
             if let Some(new_group) = base
@@ -2175,6 +2187,7 @@ mod tests {
             Element::Shape(shape) => shape.base.locked = locked,
             Element::Connector(connector) => connector.base.locked = locked,
             Element::Text(text) => text.base.locked = locked,
+            Element::Image(image) => image.base.locked = locked,
         }
     }
 

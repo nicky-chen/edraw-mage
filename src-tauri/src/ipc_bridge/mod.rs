@@ -270,6 +270,30 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("redo_to", |state, body| {
             bridge(state, body, "req", commands::history::handle_redo_to)
         }),
+        ("image_insert", |state, body| {
+            bridge(state, body, "req", commands::image::handle_image_insert)
+        }),
+        ("image_replace", |state, body| {
+            bridge(state, body, "req", commands::image::handle_image_replace)
+        }),
+        ("asset_get", |state, body| {
+            // 只读命令：处理函数拿不可变引用，这里把锁里的可变引用重借给它
+            bridge(state, body, "req", |state, req| {
+                commands::image::handle_asset_get(state, req)
+            })
+        }),
+        // 系统文件对话框只在桌面端有：联调桥里的页面用浏览器自己的文件选择框读图片
+        ("image_pick_file", |_state, _body| {
+            Err(AppError::InvalidInput(
+                "浏览器联调桥没有系统文件对话框：请用页面上的文件选择".to_string(),
+            ))
+        }),
+        // 按路径读文件也只有桌面端有（系统把文件拖进窗口时只给得出路径）：页面里的拖放直接给文件内容
+        ("image_read_file", |_state, _body| {
+            Err(AppError::InvalidInput(
+                "浏览器联调桥读不了本地文件：请把图片拖进画布，或用页面上的文件选择".to_string(),
+            ))
+        }),
     ]
 }
 
@@ -542,5 +566,70 @@ mod tests {
 
         let (status, _) = http(&app, "GET", "/ipc/app_info", "").await;
         assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    // ---- 图片元素 ----
+
+    /// 1×1 的 PNG（base64）：联调桥冒烟用的测试图。
+    const PNG_DATA_URL: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    #[test]
+    fn images_round_trip_over_the_bridge() {
+        let state = fresh();
+        call(&state, "doc_new", json!({ "req": {} })).expect("doc_new");
+        // 浏览器里：文件选择框读出 data URL → 插入；替换 / 取资源的 id 从场景里来
+        let scene = call(
+            &state,
+            "image_insert",
+            json!({ "req": { "data_url": PNG_DATA_URL, "x": 200.0, "y": 150.0, "zoom": 1.0, "name": "dot.png" } }),
+        )
+        .expect("image_insert");
+        let item = &scene["items"][0];
+        assert_eq!(item["kind"], "image");
+        let href = item["href"].as_str().expect("图片渲染项带引用");
+        let asset_id = href.strip_prefix("asset:").expect("引用以 asset: 开头");
+        assert_eq!(scene["selection"]["ids"][0], item["id"]);
+        // 画布按引用取字节：拿回去的 data URL 与送进去的一样
+        let asset =
+            call(&state, "asset_get", json!({ "req": { "id": asset_id } })).expect("asset_get");
+        assert_eq!(asset["id"], asset_id);
+        assert_eq!(asset["mime"], "image/png");
+        assert_eq!(asset["data_url"], PNG_DATA_URL);
+        // 替换：元素还是那一个，引用换成了新资源
+        let replaced = call(
+            &state,
+            "image_replace",
+            json!({ "req": { "id": item["id"], "data_url": PNG_DATA_URL, "zoom": 1.0 } }),
+        )
+        .expect("image_replace");
+        assert_eq!(replaced["items"][0]["id"], item["id"]);
+        assert_ne!(replaced["items"][0]["href"], href);
+        // 不存在的资源
+        let err =
+            call(&state, "asset_get", json!({ "req": { "id": "nope" } })).expect_err("no such");
+        assert_eq!(err.code(), "not_found");
+    }
+
+    #[test]
+    fn the_bridge_has_no_system_file_dialog() {
+        // 联调桥里的页面用浏览器自己的文件选择框读图片；桌面端的对话框命令在这里明确报错
+        let state = fresh();
+        let err = call(&state, "image_pick_file", json!({})).expect_err("unsupported");
+        assert_eq!(err.code(), "invalid_input");
+        assert!(err.to_string().contains("文件选择"), "{err}");
+    }
+
+    #[test]
+    fn the_bridge_does_not_read_local_files() {
+        // 页面里的拖放直接带着文件内容走 image_insert；按路径读文件只属于桌面端
+        let state = fresh();
+        let err = call(
+            &state,
+            "image_read_file",
+            json!({ "req": { "path": "/definitely/not/here.png" } }),
+        )
+        .expect_err("unsupported");
+        assert_eq!(err.code(), "invalid_input");
+        assert!(err.to_string().contains("本地文件"), "{err}");
     }
 }

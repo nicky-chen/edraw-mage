@@ -1,0 +1,117 @@
+import { useCallback, useRef } from "react";
+
+import {
+  chooseImage,
+  ImageTooLargeError,
+  readImagePick,
+  type ImagePick,
+} from "@/lib/imageAssets";
+import { insertImage as insertImageRequest, replaceImage as replaceImageRequest } from "@/lib/ipc";
+import type { Bounds } from "@/lib/types/bindings/Bounds";
+import type { Point } from "@/lib/types/bindings/Point";
+
+import type { EditorSession } from "./useEditorSession";
+
+/** 插入 / 替换图片要用的编辑器状态。 */
+export interface ImageActionDeps {
+  session: EditorSession;
+  zoom: number;
+  /** 在「页面 ∩ 可视区」的正中放一个给定尺寸的东西。图片画多大由引擎按像素尺寸定，这里只要它给的可视区与正中。 */
+  placeAtVisibleCenter: (width: number, height: number) => {
+    within: Bounds | null;
+    x: number;
+    y: number;
+  };
+  /** 出错时的提示（读文件失败、引擎拒收）。 */
+  onError: (message: string) => void;
+  /** 「图片太大」的提示文案。 */
+  tooLargeMessage: string;
+}
+
+/**
+ * 「插入图片」与「替换图片」两个动作的实现：编辑器视图把它们交给功能区、画布与样式面板。
+ * 选文件、读文件在 `lib/imageAssets`；这里管落点、可视区、刷新场景与出错提示。
+ */
+export function useImageActions({
+  session,
+  zoom,
+  placeAtVisibleCenter,
+  onError,
+  tooLargeMessage,
+}: ImageActionDeps) {
+  /** 插入 / 替换的流程一次只跑一个：文件对话框开着时再点「图片」不重复弹。 */
+  const busy = useRef(false);
+
+  const run = useCallback(
+    (flow: () => Promise<unknown>) => {
+      if (busy.current) return;
+      busy.current = true;
+      flow()
+        .catch((error: unknown) => {
+          onError(
+            error instanceof ImageTooLargeError
+              ? tooLargeMessage
+              : error instanceof Error
+                ? error.message
+                : String(error),
+          );
+        })
+        .finally(() => {
+          busy.current = false;
+        });
+    },
+    [onError, tooLargeMessage],
+  );
+
+  const insertImage = useCallback(
+    (pick?: ImagePick | ImagePick[], at?: Point) => {
+      void run(async () => {
+        // 可视区（比它大的图片引擎会等比缩到装得下，找空位也不出它）与它的正中
+        const spot = placeAtVisibleCenter(0, 0);
+        const center = at ?? { x: spot.x, y: spot.y };
+        const picks = pick ? (Array.isArray(pick) ? pick : [pick]) : [];
+        const chosen = picks.length > 0 ? picks : await pickAll();
+        let inserted = false;
+        try {
+          for (const one of chosen) {
+            const image = await readImagePick(one);
+            await insertImageRequest({
+              data_url: image.data_url,
+              x: center.x,
+              y: center.y,
+              zoom,
+              name: image.name,
+              ...(spot.within ? { within: spot.within } : {}),
+            });
+            inserted = true;
+          }
+        } finally {
+          // 中途有失败：前面已经插进去的也要显示出来
+          if (inserted) await session.loadScene(zoom);
+        }
+      });
+    },
+    [placeAtVisibleCenter, run, session, zoom],
+  );
+
+  const replaceImage = useCallback(
+    (id: string) => {
+      void run(async () => {
+        const picked = await chooseImage();
+        if (!picked) return;
+        const image = await readImagePick(picked);
+        await replaceImageRequest({ id, data_url: image.data_url, zoom, name: image.name });
+        await session.loadScene(zoom);
+      });
+    },
+    [run, session, zoom],
+  );
+
+  return { insertImage, replaceImage };
+}
+
+/** 选文件（没给现成的图片时）：取消按「一张都没有」处理。 */
+async function pickAll(): Promise<ImagePick[]> {
+  const picked = await chooseImage();
+  return picked ? [picked] : [];
+}

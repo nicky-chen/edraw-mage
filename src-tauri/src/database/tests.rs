@@ -1,8 +1,10 @@
 use rusqlite::params;
 use std::path::{Path, PathBuf};
 
-use super::{schema, Database, DB_FILE_NAME, SOURCE_BLANK};
-use crate::engine::model::{Document, Element, Page, PageSize, ShapeElement, ShapeKind};
+use super::{schema, AssetRecord, Database, DB_FILE_NAME, SOURCE_BLANK};
+use crate::engine::model::{
+    Document, Element, ElementBase, ImageElement, Page, PageSize, ShapeElement, ShapeKind,
+};
 
 fn sample_doc() -> Document {
     let mut doc = Document::new("季度复盘", PageSize::A4_LANDSCAPE);
@@ -277,4 +279,133 @@ fn an_older_database_without_tab_columns_opens_with_everything_open() {
     );
 
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+}
+
+// ---- 图片资源 ----
+
+/// 一小段 PNG 文件头（库不校验图片内容，只是给资源一点字节）。
+const PNG_BYTES: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+fn asset(id: &str) -> AssetRecord {
+    AssetRecord {
+        id: id.to_string(),
+        mime: "image/png".to_string(),
+        width: 400,
+        height: 300,
+        data: PNG_BYTES.to_vec(),
+    }
+}
+
+/// 一份只带一张图片的文档（图片元素引用 `asset_id`）。
+fn doc_with_image(title: &str, asset_id: &str) -> Document {
+    let mut doc = Document::new(title, PageSize::A4_LANDSCAPE);
+    let mut image = ImageElement::new(
+        ElementBase::new(40.0, 30.0, 300.0, 225.0),
+        asset_id,
+        "image/png",
+        400,
+        300,
+        "a.png",
+    );
+    image.base.id = format!("img-{asset_id}");
+    doc.pages[0].elements.push(Element::Image(image));
+    doc
+}
+
+#[test]
+fn an_older_database_file_gets_the_assets_table_on_open() {
+    let path = temp_db_path();
+    {
+        // 图片元素之前建出来的库：版本号相同，只是没有 assets 表
+        let old = Database::open(&path).expect("create db");
+        old.conn
+            .execute_batch("DROP TABLE assets;")
+            .expect("模拟旧库");
+    }
+    let mut db = Database::open(&path).expect("reopen");
+    // 未上线阶段不升版：靠幂等建表语句把缺的表补上
+    assert_eq!(
+        schema::user_version(&db.conn).expect("version"),
+        schema::SCHEMA_VERSION
+    );
+    db.insert_asset(&asset("a1")).expect("insert");
+    assert_eq!(
+        db.load_asset("a1").expect("load"),
+        Some(asset("a1")),
+        "升级后的库能照常读写资源"
+    );
+    // 文档那一侧的老表没动
+    let doc = sample_doc();
+    db.insert_document(&doc, SOURCE_BLANK).expect("insert");
+    assert_eq!(db.load_document(&doc.id).expect("load"), Some(doc));
+
+    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+}
+
+#[test]
+fn image_bytes_survive_in_a_file_database_across_reopen() {
+    let path = temp_db_path();
+    let doc = doc_with_image("带图的文档", "a1");
+    {
+        let mut db = Database::open(&path).expect("create file db");
+        db.insert_document(&doc, SOURCE_BLANK).expect("insert");
+        db.insert_asset(&asset("a1")).expect("insert");
+        // 元素只存引用：页面内容里是 asset_id，没有图片字节
+        let content: String = db
+            .conn
+            .query_row(
+                "SELECT content FROM pages WHERE document_id = ?1",
+                params![doc.id],
+                |row| row.get(0),
+            )
+            .expect("content");
+        assert!(content.contains("\"asset_id\":\"a1\""), "{content}");
+        assert!(content.len() < 400, "页面内容里不该有图片字节：{content}");
+        // 资源有人引用：清理不动它
+        assert_eq!(db.prune_unreferenced_assets().expect("prune"), 0);
+    }
+    // 重开：文档里的元素与它引用的字节都还在
+    let db = Database::open(&path).expect("reopen");
+    assert_eq!(db.load_document(&doc.id).expect("load"), Some(doc));
+    assert_eq!(db.load_asset("a1").expect("load"), Some(asset("a1")));
+
+    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+}
+
+#[test]
+fn deleting_a_document_then_pruning_drops_only_the_assets_nobody_references() {
+    let mut db = Database::open_in_memory().expect("memory db");
+    // 文档甲引用 a、文档乙引用 b；c 是孤儿（资源存进去了、文档那一步没成的）
+    let first = doc_with_image("甲", "a");
+    let second = doc_with_image("乙", "b");
+    db.insert_document(&first, SOURCE_BLANK).expect("insert");
+    db.insert_document(&second, SOURCE_BLANK).expect("insert");
+    for id in ["a", "b", "c"] {
+        db.insert_asset(&asset(id)).expect("insert");
+    }
+    // 只清一次：收走孤儿，页面还引用着的两个都在
+    assert_eq!(db.prune_unreferenced_assets().expect("prune"), 1);
+    assert_eq!(db.load_asset("c").expect("load"), None);
+    let mut referenced = db.referenced_asset_ids().expect("referenced");
+    referenced.sort();
+    assert_eq!(referenced, ["a", "b"]);
+
+    // 删掉文档甲：它的页面级联删除；a 现在没人引用，清理收走；乙的 b 还在
+    db.delete_document(&first.id).expect("delete");
+    assert_eq!(db.load_document(&first.id).expect("load"), None);
+    assert_eq!(
+        db.load_asset("a").expect("load"),
+        Some(asset("a")),
+        "删文档不直接删资源"
+    );
+    assert_eq!(db.prune_unreferenced_assets().expect("prune"), 1);
+    assert_eq!(db.load_asset("a").expect("load"), None);
+    assert_eq!(db.load_asset("b").expect("load"), Some(asset("b")));
+    assert_eq!(db.load_document(&second.id).expect("load"), Some(second));
+    // 再清一次：没有可收的了
+    assert_eq!(db.prune_unreferenced_assets().expect("prune"), 0);
+
+    // 文档不存在
+    let err = db.delete_document("ghost").expect_err("no such doc");
+    assert_eq!(err.code(), "not_found");
 }

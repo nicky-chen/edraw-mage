@@ -1032,5 +1032,13 @@
       "duplicate": "複製頁面",
       "move": "移動頁面"
     }
+  },
+  "image": {
+    "stats": "圖片",
+    "section": "圖片",
+    "size": "原始尺寸：{{width}} × {{height}} 像素",
+    "sizeUnknown": "圖片資訊暫不可用",
+    "replace": "取代圖片…",
+    "tooLarge": "圖片太大了：最大 20 MB"
   }
 }

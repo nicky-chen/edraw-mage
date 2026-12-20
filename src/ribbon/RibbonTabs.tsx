@@ -252,7 +252,8 @@ function HomeTab() {
   );
 }
 
-/** 插入选项卡。引擎只有形状 / 文本 / 连接线三种元素：表格、模板、图片这一类做不了的一律禁用并带提示。 */
+/** 插入选项卡。引擎只有形状 / 文本 / 连接线 / 图片四种元素：表格、模板、图表这一类没有对应元素的
+ *  一律禁用并带提示。 */
 function InsertTab() {
   const { t } = useTranslation();
   const actions = useEditorActions();
@@ -269,7 +270,8 @@ function InsertTab() {
       </RibbonGroup>
       <RibbonGroup label={g("illustration")}>
         <PlannedButton icon="template" label={b("template")} />
-        <PlannedButton icon="image" label={b("image")} />
+        {/* 图片：选一个本地文件（PNG / JPG / GIF / WebP / SVG）插到可视区正中 */}
+        <BigButton icon="image" label={b("image")} onClick={() => actions.insertImage()} />
         <PlannedButton icon="chart" label={b("chart")} />
         <PlannedButton icon="timeline" label={b("timeline")} />
         <PlannedButton icon="map" label={b("map")} />

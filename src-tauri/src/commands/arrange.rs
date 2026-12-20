@@ -170,19 +170,23 @@ fn plan_arrange(
             let reorderable = whole_units(page, &movable_ids);
             ops::reorder_elements(page, &reorderable, order)?
         }
-        // 翻转只作用于图形：文字不镜像（文本框翻了也看不出来，不算一次修改），连接线没有正反
+        // 翻转作用于图形与图片：文字不镜像（文本框翻了也看不出来，不算一次修改），连接线没有正反
         ArrangeAction::Flip { horizontal } => {
             let flipped: Vec<Element> = movable
                 .iter()
-                .filter(|element| matches!(element, Element::Shape(_)))
+                .filter(|element| matches!(element, Element::Shape(_) | Element::Image(_)))
                 .map(|element| {
                     let mut element = element.clone();
-                    if let Element::Shape(shape) = &mut element {
-                        if horizontal {
-                            shape.base.flip_h = !shape.base.flip_h;
-                        } else {
-                            shape.base.flip_v = !shape.base.flip_v;
-                        }
+                    let base = match &mut element {
+                        Element::Shape(shape) => &mut shape.base,
+                        Element::Image(image) => &mut image.base,
+                        // 过滤器只放行图形与图片
+                        _ => unreachable!(),
+                    };
+                    if horizontal {
+                        base.flip_h = !base.flip_h;
+                    } else {
+                        base.flip_v = !base.flip_v;
                     }
                     element
                 })
@@ -219,6 +223,7 @@ fn plan_arrange(
                         Element::Shape(shape) => shape.base.locked = locked,
                         Element::Connector(connector) => connector.base.locked = locked,
                         Element::Text(text) => text.base.locked = locked,
+                        Element::Image(image) => image.base.locked = locked,
                     }
                     element
                 })
@@ -3393,6 +3398,7 @@ mod tests {
                     Element::Shape(_) => "shape",
                     Element::Connector(_) => "connector",
                     Element::Text(_) => "text",
+                    Element::Image(_) => "image",
                 };
                 (kind, (base.x, base.y, base.width, base.height))
             })

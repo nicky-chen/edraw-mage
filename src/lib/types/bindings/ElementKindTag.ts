@@ -3,4 +3,4 @@
 /**
  * 元素种类（「按类型选择」用）：与渲染项的 `kind` 同一组取值。
  */
-export type ElementKindTag = "shape" | "connector" | "text";
+export type ElementKindTag = "shape" | "connector" | "text" | "image";

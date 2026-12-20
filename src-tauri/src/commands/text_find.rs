@@ -89,6 +89,7 @@ fn text_of(element: &Element) -> Option<&TextProps> {
         Element::Shape(shape) => shape.text.as_ref(),
         Element::Connector(connector) => connector.text.as_ref(),
         Element::Text(text) => Some(&text.text),
+        Element::Image(_) => None,
     }
 }
 
@@ -97,6 +98,7 @@ fn text_mut(element: &mut Element) -> Option<&mut TextProps> {
         Element::Shape(shape) => shape.text.as_mut(),
         Element::Connector(connector) => connector.text.as_mut(),
         Element::Text(text) => Some(&mut text.text),
+        Element::Image(_) => None,
     }
 }
 
@@ -322,7 +324,7 @@ pub fn handle_text_replace(
     scene_snapshot(state, zoom)
 }
 
-/// 形状统计：每一页的图形 / 连接线 / 文本框个数（成组的成员各算一个，锁定的也算）。
+/// 形状统计：每一页的图形 / 连接线 / 文本框 / 图片个数（成组的成员各算一个，锁定的也算）。
 pub fn handle_doc_stats(state: &EngineState) -> AppResult<Vec<PageStats>> {
     let editor = state.editor.as_ref().ok_or_else(no_document)?;
     Ok(editor
@@ -337,12 +339,14 @@ pub fn handle_doc_stats(state: &EngineState) -> AppResult<Vec<PageStats>> {
                 shapes: 0,
                 connectors: 0,
                 texts: 0,
+                images: 0,
             };
             for element in &page.elements {
                 match element {
                     Element::Shape(_) => stats.shapes += 1,
                     Element::Connector(_) => stats.connectors += 1,
                     Element::Text(_) => stats.texts += 1,
+                    Element::Image(_) => stats.images += 1,
                 }
             }
             stats

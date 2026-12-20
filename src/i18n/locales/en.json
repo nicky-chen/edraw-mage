@@ -1032,5 +1032,13 @@
       "duplicate": "Duplicate page",
       "move": "Move page"
     }
+  },
+  "image": {
+    "stats": "Images",
+    "section": "Image",
+    "size": "Original size: {{width}} × {{height}} px",
+    "sizeUnknown": "Image details unavailable",
+    "replace": "Replace image…",
+    "tooLarge": "That image is too large: the limit is 20 MB"
   }
 }

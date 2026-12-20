@@ -1,0 +1,77 @@
+import type { ReactNode } from "react";
+
+import { useImageAsset } from "@/lib/imageSources";
+import type { RenderItem } from "@/lib/types/bindings/RenderItem";
+
+
+/**
+ * 图片元素：按渲染项的引用取到字节后画一个 `<image>`（拉伸到元素的框——缩放手柄改的就是这个框），
+ * 上面描一圈边框。引用还没解析（或取不到）时只画得出边框；透明命中区一直在，从框里就点得中、拖得动。
+ * 变换由画布按渲染项算好传进来（与图形同一套：位移 + 旋转 + 镜像 / 不含位移的那一半）。
+ */
+export function ImageNode({
+  item,
+  shapeTransform,
+  localTransform,
+  shadowFilter,
+}: {
+  item: RenderItem;
+  /** 元素的变换（位移 + 旋转 + 镜像）。 */
+  shapeTransform: string;
+  /** 元素框内的变换（旋转 + 镜像，不含位移）。 */
+  localTransform: string;
+  /** 外阴影滤镜的 id；没有阴影为 null。 */
+  shadowFilter: string | null;
+}) {
+  const asset = useImageAsset(item.href);
+  const border = (transform: string): ReactNode => (
+    <path
+      d={item.path ?? undefined}
+      transform={transform}
+      fill="none"
+      stroke={item.stroke}
+      strokeWidth={item.stroke_width}
+      strokeDasharray={item.stroke_dasharray ?? undefined}
+      strokeLinejoin="round"
+      strokeLinecap="round"
+    />
+  );
+  // 图片铺满元素框、不保持原始比例：框被拉成什么样，图片就是什么样
+  const picture = (transform: string): ReactNode =>
+    asset ? (
+      <image
+        href={asset.data_url}
+        transform={transform}
+        x={0}
+        y={0}
+        width={item.width}
+        height={item.height}
+        preserveAspectRatio="none"
+      />
+    ) : null;
+  return (
+    <>
+      {/* 透明命中区：引擎认图片的整个框（含透明像素），这里垫一块，字节没到时也点得中 */}
+      <rect
+        x={0}
+        y={0}
+        width={item.width}
+        height={item.height}
+        transform={shapeTransform}
+        fill="transparent"
+      />
+      {shadowFilter ? (
+        // 带阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图片旋转；图片与边框一起投影
+        <g transform={`translate(${item.x} ${item.y})`} filter={`url(#${shadowFilter})`}>
+          {picture(localTransform)}
+          {border(localTransform)}
+        </g>
+      ) : (
+        <>
+          {picture(shapeTransform)}
+          {border(shapeTransform)}
+        </>
+      )}
+    </>
+  );
+}

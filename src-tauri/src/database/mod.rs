@@ -1,13 +1,14 @@
 //! 数据库模块：本地 SQLite 持久化。
 //!
 //! 应用的落盘数据只有一个去处——应用数据目录下的 `edraw-mage.db`：文档与页面、
-//! 应用设置。引擎（`engine/`）不知道数据库的存在，这里负责把引擎类型（反）序列化进表里。
+//! 应用设置、图片资源（文档里的图片元素只引用它的 id）。引擎（`engine/`）不知道数据库的存在，这里负责把引擎类型（反）序列化进表里。
 //!
 //! ```text
 //! database/
 //! ├── mod.rs        Database 结构体 + 打开连接
 //! ├── schema.rs     表结构 + 版本迁移
 //! └── dao/          数据访问对象（写成 impl Database，按表分文件）
+//!     ├── assets.rs
 //!     ├── documents.rs
 //!     └── settings.rs
 //! ```
@@ -28,6 +29,8 @@ use std::{
 use rusqlite::Connection;
 
 use crate::error::{AppError, AppResult};
+
+pub(crate) use dao::AssetRecord;
 
 /// 库文件名。完整路径由装配层决定：桌面版放在应用数据目录，
 /// 联调桥由 `--db <path>` 指定（不指定就用内存库）。

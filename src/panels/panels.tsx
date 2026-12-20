@@ -19,6 +19,7 @@ import {
   useEditorActions,
   type StyleTab,
 } from "@/lib/editorActions";
+import { useImageAsset } from "@/lib/imageSources";
 import {
   EDITOR_SHORTCUTS,
   SLIDESHOW_SHORTCUTS,
@@ -317,9 +318,33 @@ function usePanelStyle() {
   };
 }
 
-/** 填充页签：填充类型 → 色板 → 亮度 → 透明度（渐变时多出起始 / 终止颜色与角度）。 */
+/** 填充页签：填充类型 → 色板 → 亮度 → 透明度（渐变时多出起始 / 终止颜色与角度）。
+ *  选中图片时改显图片的原始尺寸与「替换图片」——图片没有填充，它本身就是内容。 */
 function FillTab() {
+  const { t } = useTranslation();
   const { sel, caps, setFill, themeColors, fallbackColor } = usePanelStyle();
+  const { replaceImage } = useEditorActions();
+  const focus = sel.focus;
+  // 图片的像素尺寸（显示用）：取画布已经在用的那份资源
+  const imageAsset = useImageAsset(focus?.kind === "image" ? focus.href : null);
+  if (focus?.kind === "image") {
+    return (
+      <Section title={t("image.section")}>
+        <div className="text-xs text-tertiary">
+          {imageAsset
+            ? t("image.size", { width: imageAsset.width, height: imageAsset.height })
+            : t("image.sizeUnknown")}
+        </div>
+        <button
+          type="button"
+          onClick={() => replaceImage(focus.id)}
+          className="mt-2 rounded-sm border border-border px-2 py-0.5 text-xs text-foreground hover:border-primary"
+        >
+          {t("image.replace")}
+        </button>
+      </Section>
+    );
+  }
   return (
     <FillEditor
       value={caps.fill ? (fillOf(sel.focus) ?? NO_FILL) : null}

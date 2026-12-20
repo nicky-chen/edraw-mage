@@ -243,6 +243,8 @@ const ACTION_NAMES: Record<string, true> = {
   redo: true,
   selectNone: true,
   recenterView: true,
+  insertImage: true,
+  replaceImage: true,
 };
 
 /** 替身里全部函数的调用次数之和：点了一个控件，它没长就是没接任何动作。 */

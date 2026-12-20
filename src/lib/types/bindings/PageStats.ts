@@ -11,4 +11,8 @@ shapes: number, connectors: number,
 /**
  * 文本框的个数；图形 / 连接线自带的文字不单算。
  */
-texts: number, };
+texts: number, 
+/**
+ * 图片的个数。
+ */
+images: number, };

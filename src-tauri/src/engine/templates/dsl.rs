@@ -1064,6 +1064,8 @@ impl Sketch {
                         text.style.font_size *= factor;
                     }
                 }
+                // 模板里没有图片；万一有，也跟着整体缩放
+                Element::Image(image) => base(&mut image.base),
             }
         }
         for placed in &mut self.placed {

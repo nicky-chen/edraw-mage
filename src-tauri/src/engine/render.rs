@@ -28,6 +28,7 @@ pub enum RenderItemKind {
     Shape,
     Connector,
     Text,
+    Image,
 }
 
 /// 线性渐变的两个端点与颜色：端点是元素局部坐标（未旋转、未镜像）。
@@ -153,6 +154,12 @@ pub struct RenderItem {
     /// 文本框大小随不随文字走；没有文字的元素按不调整。
     #[serde(default, skip_serializing_if = "is_auto_fit_none")]
     pub auto_fit: AutoFit,
+    /// 图片的引用（只有图片有）：`asset:<资源 id>`，不是能直接画的地址——前端第一次见到一个资源时
+    /// 经 `asset_get` 取回字节，之后按这个 id 复用。渲染项里只带引用，手势帧就不必反复传图片数据。
+    /// 旧数据没有这个字段时按 `None`。
+    #[serde(default)]
+    #[ts(optional)]
+    pub href: Option<String>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -177,6 +184,14 @@ fn wrap_width(text: &TextProps, inner_width: f64) -> f64 {
     } else {
         f64::INFINITY
     }
+}
+
+/// 图片引用的前缀：渲染项的 `href` 是 `asset:<资源 id>`（见 [`asset_href`]）。
+pub const ASSET_HREF_PREFIX: &str = "asset:";
+
+/// 图片元素的引用（渲染项的 `href`）：`asset:<资源 id>`。
+pub fn asset_href(asset_id: &str) -> String {
+    format!("{ASSET_HREF_PREFIX}{asset_id}")
 }
 
 /// 文本框内边距（pt）。
@@ -255,7 +270,25 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             item
         }
         Element::Connector(connector) => render_connector(page, base, connector, measurer),
+        Element::Image(image) => render_image(base, image),
     }
+}
+
+/// 图片：外框的矩形路径当边框（线宽 0 就看不见），图片本身按 `href` 取；`fill` 为空（图片没有填充）。
+fn render_image(base: &ElementBase, image: &super::model::ImageElement) -> RenderItem {
+    let mut item = base_item(base, RenderItemKind::Image);
+    item.path = Some(format!(
+        "M0 0 H{} V{} H0 Z",
+        num(base.width),
+        num(base.height)
+    ));
+    item.stroke = image.style.stroke.color.clone();
+    item.stroke_width = image.style.stroke.width;
+    item.stroke_dasharray = dasharray(image.style.stroke.dash, image.style.stroke.width);
+    item.dash = image.style.stroke.dash;
+    item.shadow = image.style.shadow.clone();
+    item.href = Some(asset_href(&image.asset_id));
+    item
 }
 
 fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
@@ -296,6 +329,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         text_wrap: true,
         auto_fit: AutoFit::None,
         text_box: Bounds::from_rect(0.0, 0.0, base.width, base.height),
+        href: None,
     }
 }
 
@@ -577,7 +611,7 @@ fn routing_obstacles(page: &Page, connector: &ConnectorElement) -> Vec<Bounds> {
         .iter()
         .filter_map(|element| {
             match element {
-                Element::Shape(_) | Element::Text(_) => {}
+                Element::Shape(_) | Element::Text(_) | Element::Image(_) => {}
                 Element::Connector(_) => return None,
             }
             if is_attached(element.base().id.as_str()) {
@@ -598,7 +632,7 @@ fn endpoint_box(page: &Page, endpoint: &Endpoint) -> Option<Bounds> {
         .iter()
         .find(|element| element.base().id == *element_id)?;
     match element {
-        Element::Shape(_) | Element::Text(_) => {
+        Element::Shape(_) | Element::Text(_) | Element::Image(_) => {
             Bounds::from_points(crate::engine::geom::element_corners(element.base()))
         }
         Element::Connector(_) => None,
@@ -1037,6 +1071,18 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
             // 不带阴影：位移直接写在路径上
             None => item_transform(item, true),
         };
+        if item.kind == RenderItemKind::Image {
+            // 图片：`href` 得是能直接用的地址（data URL）——`asset:` 引用由调用方先换成它
+            if let Some(href) = &item.href {
+                out.push_str(&format!(
+                    "<image href=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" transform=\"{}\"/>\n",
+                    escape_xml(href),
+                    num(item.width),
+                    num(item.height),
+                    shape_transform,
+                ));
+            }
+        }
         if let Some(path) = &item.path {
             out.push_str(&format!(
                 "<path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{}{} transform=\"{}\"/>\n",
@@ -2537,5 +2583,184 @@ mod tests {
         );
         assert_eq!(wrapped, 56.0, "内宽 2：每段拆成两行，共 4 行");
         assert_eq!(unwrapped, 32.0, "两段两行");
+    }
+
+    // ---- 图片元素 ----
+
+    fn image(id: &str, asset: &str, x: f64, y: f64, w: f64, h: f64) -> Element {
+        let mut base = ElementBase::new(x, y, w, h);
+        base.id = id.to_string();
+        Element::Image(crate::engine::model::ImageElement::new(
+            base,
+            asset,
+            "image/png",
+            600,
+            400,
+            "照片.png",
+        ))
+    }
+
+    #[test]
+    fn image_renders_as_a_border_rectangle_plus_an_asset_reference() {
+        let mut element = image("img", "a1", 100.0, 50.0, 300.0, 200.0);
+        if let Element::Image(inner) = &mut element {
+            inner.style.stroke.width = 2.0;
+            inner.style.stroke.dash = DashStyle::Dash;
+            inner.style.shadow = Some(Shadow::default());
+            inner.base.flip_h = true;
+            inner.base.rotation = 30.0;
+        }
+        let page = page_with(vec![element]);
+        let item = &render_page(&page, &FakeMeasurer)[0];
+        assert_eq!(item.kind, RenderItemKind::Image);
+        assert_eq!(
+            (item.x, item.y, item.width, item.height, item.rotation),
+            (100.0, 50.0, 300.0, 200.0, 30.0)
+        );
+        assert!(item.flip_h);
+        // 外框是矩形路径，只当边框用：没有填充
+        assert_eq!(item.path.as_deref(), Some("M0 0 H300 V200 H0 Z"));
+        assert_eq!(item.fill, None);
+        assert_eq!(item.stroke, "#191919");
+        assert_eq!(item.stroke_width, 2.0);
+        assert_eq!(item.stroke_dasharray.as_deref(), Some("8 6"));
+        assert!(item.shadow.is_some());
+        // 引用是 `asset:<id>`，不带图片数据
+        assert_eq!(item.href.as_deref(), Some("asset:a1"));
+        assert!(item.text.is_empty() && item.text_style.is_none() && item.raw_text.is_none());
+        assert_eq!((item.shape, item.stencil.as_deref()), (None, None));
+
+        // 刚插入的图片：线宽 0（没有边框）、没有阴影，虚线属性为空
+        let fresh = &render_page(
+            &page_with(vec![image("img", "a2", 0.0, 0.0, 10.0, 10.0)]),
+            &FakeMeasurer,
+        )[0];
+        assert_eq!(fresh.stroke_width, 0.0);
+        assert_eq!(fresh.stroke_dasharray, None);
+        assert_eq!(fresh.shadow, None);
+        // 其他元素的渲染项没有引用
+        let plain = &render_page(
+            &page_with(vec![shape("a", 0.0, 0.0, 10.0, 10.0)]),
+            &FakeMeasurer,
+        )[0];
+        assert_eq!(plain.href, None);
+    }
+
+    #[test]
+    fn old_render_items_without_href_read_back_as_none() {
+        let items = render_page(
+            &page_with(vec![shape("a", 0.0, 0.0, 10.0, 10.0)]),
+            &FakeMeasurer,
+        );
+        let mut json = serde_json::to_value(&items[0]).expect("serialize");
+        json.as_object_mut().expect("object").remove("href");
+        let back: RenderItem = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(back.href, None);
+        // 图片渲染项序列化往返（页面预览走这条路）不丢引用
+        let items = render_page(
+            &page_with(vec![image("img", "a1", 0.0, 0.0, 10.0, 10.0)]),
+            &FakeMeasurer,
+        );
+        let json = serde_json::to_string(&items[0]).expect("serialize");
+        assert!(json.contains(r#""kind":"image""#), "{json}");
+        assert!(json.contains(r#""href":"asset:a1""#), "{json}");
+        let back: RenderItem = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, items[0]);
+    }
+
+    #[test]
+    fn images_are_obstacles_for_routing() {
+        // a → b 之间隔着一张图片：直角线从它上方或下方绕过去，不横穿图片
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.base.id = "c".to_string();
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 60.0),
+            shape("b", 260.0, 0.0, 100.0, 60.0),
+            image("pic", "a1", 140.0, -10.0, 80.0, 80.0),
+            Element::Connector(connector),
+        ]);
+        let points = polyline_of(&page, 3);
+        assert!(
+            points.iter().any(|p| p.y == -18.0) || points.iter().any(|p| p.y == 78.0),
+            "{points:?}"
+        );
+        assert!(points.len() >= 4 && points.len() <= 6, "{points:?}");
+        let blocked = Bounds::from_rect(140.0, -10.0, 80.0, 80.0).expand(7.0);
+        for segment in points.windows(2) {
+            let (a, b) = (segment[0], segment[1]);
+            let horizontal = (a.y - b.y).abs() < 1e-6;
+            let crosses = if horizontal {
+                a.y > blocked.min_y
+                    && a.y < blocked.max_y
+                    && a.x.max(b.x) > blocked.min_x
+                    && a.x.min(b.x) < blocked.max_x
+            } else {
+                a.x > blocked.min_x
+                    && a.x < blocked.max_x
+                    && a.y.max(b.y) > blocked.min_y
+                    && a.y.min(b.y) < blocked.max_y
+            };
+            assert!(!crosses, "线段 {a:?}→{b:?} 穿过了图片 {blocked:?}");
+        }
+    }
+
+    #[test]
+    fn a_connector_can_land_on_an_image() {
+        // 连接线钉在图片上：自动端口落在图片的边（矩形周界）上，出线方向朝外
+        let mut connector = connector_between(
+            Endpoint::Port {
+                element_id: "pic".to_string(),
+                port: PortRef::Auto,
+            },
+            Endpoint::Free {
+                point: Point::new(600.0, 100.0),
+            },
+        );
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.base.id = "c".to_string();
+        let page = page_with(vec![
+            image("pic", "a1", 100.0, 100.0, 200.0, 100.0),
+            Element::Connector(connector),
+        ]);
+        let (start, end, start_dir, _) = connector_ends(&page.elements, connector_of(&page));
+        // 自动端口：从图片中心 (200,150) 朝另一端 (600,100) 打到右边上 → (300,137.5)
+        assert_close(start.x, 300.0);
+        assert_close(start.y, 137.5);
+        assert_eq!((end.x, end.y), (600.0, 100.0));
+        // 出线方向沿这条射线朝外（单位向量）
+        let dir = start_dir.expect("钉在元素上的端点有出线方向");
+        let length = (100.0f64 * 100.0 + 12.5 * 12.5).sqrt();
+        assert_close(dir.x, 100.0 / length);
+        assert_close(dir.y, -12.5 / length);
+    }
+
+    #[test]
+    fn exported_svg_embeds_the_image_with_its_transform() {
+        let mut element = image("img", "a1", 100.0, 50.0, 300.0, 200.0);
+        if let Element::Image(inner) = &mut element {
+            inner.base.rotation = 90.0;
+            inner.style.stroke.width = 3.0;
+            inner.style.shadow = Some(Shadow::default());
+        }
+        let page = page_with(vec![element]);
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        // 带阴影：滤镜挂在外层组上（只平移），旋转留给图片自己；边框是只描边的矩形路径
+        assert!(
+            svg.contains(
+                "<g transform=\"translate(100 50)\" filter=\"url(#shadow-0)\"><image href=\"asset:a1\" width=\"300\" height=\"200\" preserveAspectRatio=\"none\" transform=\"rotate(90 150 100)\"/>"
+            ),
+            "{svg}"
+        );
+        assert!(svg.contains("stroke-width=\"3\""), "{svg}");
+        // 不带阴影：位移直接写在图片上。`asset:` 是资源引用——导出那一方取回字节后换成 data URL
+        let svg = page_to_svg(
+            &page_with(vec![image("img", "a1", 20.0, 30.0, 10.0, 10.0)]),
+            &FakeMeasurer,
+        );
+        assert!(
+            svg.contains("<image href=\"asset:a1\" width=\"10\" height=\"10\" preserveAspectRatio=\"none\" transform=\"translate(20 30)\"/>"),
+            "{svg}"
+        );
     }
 }

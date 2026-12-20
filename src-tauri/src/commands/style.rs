@@ -159,6 +159,23 @@ fn apply_style(element: &Element, req: &StyleRequest) -> Element {
                 patch_stroke(&mut text.style.stroke, patch);
             }
         }
+        Element::Image(image) => {
+            // 图片吃边框（线条）与阴影，不吃填充
+            if let Some(patch) = &req.stroke {
+                patch_stroke(&mut image.style.stroke, patch);
+            }
+            match &req.shadow {
+                Some(ShadowPatch::None) => image.style.shadow = None,
+                Some(ShadowPatch::Set(shadow)) => {
+                    image.style.shadow = Some(Shadow {
+                        opacity: shadow.opacity.clamp(0.0, 1.0),
+                        blur: shadow.blur.max(0.0),
+                        ..shadow.clone()
+                    })
+                }
+                None => {}
+            }
+        }
         Element::Connector(connector) => {
             if let Some(patch) = &req.stroke {
                 patch_line(&mut connector.style, patch);
@@ -271,6 +288,8 @@ fn apply_text_style(
 ) -> Option<Element> {
     let mut element = element.clone();
     match &mut element {
+        // 图片没有文字：文字样式与它无关
+        Element::Image(_) => return None,
         Element::Shape(shape) => {
             let mut style = shape
                 .text
@@ -332,6 +351,8 @@ fn apply_text_style(
 fn fit_to_text(measurer: &dyn TextMeasurer, updated: &mut [Element]) {
     for element in updated {
         match element {
+            // 图片没有文字，尺寸不跟着文字走
+            Element::Image(_) => {}
             Element::Text(text) => {
                 if text.text.auto_fit == AutoFit::ResizeShape
                     && !text.text.content.trim().is_empty()
@@ -546,6 +567,7 @@ fn copy_style(element: &Element, source: &Element) -> Element {
             text.text.style = src.text.style.clone();
             text.style = src.style.clone();
         }
+        (Element::Image(image), Element::Image(src)) => image.style = src.style.clone(),
         _ => copy_style_across(&mut element, source),
     }
     element
@@ -615,6 +637,8 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
                             set_text(&mut connector.text, "", &text_defaults)
                         }
                         Element::Text(_) => unreachable!("文本框在上面已经删掉"),
+                        // 图片没有文字可清：到不了这里（空内容只会发给正在编辑文字的元素），原样放回
+                        Element::Image(_) => {}
                     }
                     ops::update_elements(&page, &[updated])?
                 }
@@ -637,6 +661,7 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
                         grow_to_height(text, height);
                     }
                 }
+                Element::Image(_) => {}
             }
             ops::update_elements(&page, &[updated])?
         };
@@ -2268,6 +2293,7 @@ mod tests {
             Element::Shape(shape) => &mut shape.base,
             Element::Connector(connector) => &mut connector.base,
             Element::Text(text) => &mut text.base,
+            Element::Image(image) => &mut image.base,
         };
         base.x = x;
         base.y = y;

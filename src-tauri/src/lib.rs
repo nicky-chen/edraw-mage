@@ -67,6 +67,11 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::doc::pages_render,
         commands::templates::template_catalog,
         commands::templates::doc_new_from_template,
+        commands::image::image_insert,
+        commands::image::image_replace,
+        commands::image::asset_get,
+        commands::image::image_pick_file,
+        commands::image::image_read_file,
         commands::edit::gesture_begin,
         commands::edit::gesture_update,
         commands::edit::gesture_end,
@@ -464,10 +469,40 @@ mod tests {
             // 历史下拉的多步跳转：从模板新建的文档还没有历史，跳转无事发生（只验证命令可达）
             ("undo_to", json!({ "req": { "steps": 1, "zoom": 1.0 } })),
             ("redo_to", json!({ "req": { "steps": 1, "zoom": 1.0 } })),
+            // 图片：文件头是 1×1 PNG 的测试图（内嵌 base64）。落在当前页（模板的 A4 纵向）里面、
+            // 找空位也不出页面——页面不会被自动扩展，末尾对页面尺寸的断言照旧成立。
+            // 替换 / 取资源要的 id 在循环里按场景填
+            (
+                "image_insert",
+                json!({ "req": { "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "x": 297.0, "y": 420.0, "zoom": 1.0, "within": { "min_x": 0.0, "min_y": 0.0, "max_x": 595.0, "max_y": 842.0 }, "name": "dot.png" } }),
+            ),
+            (
+                "image_replace",
+                json!({ "req": { "id": "", "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "zoom": 1.0, "name": null } }),
+            ),
+            ("asset_get", json!({ "req": { "id": "" } })),
+            // 桌面端的系统文件对话框：mock 运行时里弹不出来，命令自己返回「用户取消了」
+            ("image_pick_file", json!({})),
+            // 桌面端拖进窗口的文件：按路径读。路径在循环前换成一个真的临时文件（上面那张测试图）
+            ("image_read_file", json!({ "req": { "path": "" } })),
         ];
         // 第一份文档（「桌面文档」）与多文档那一步新建的第二份，`doc_open` / `doc_close` 要按 id 点名
         let mut first_doc_id = String::new();
         let mut second_doc_id = String::new();
+        // 「按路径读图片」要一个真文件：把上面那张 1×1 的测试图落成临时文件，测完删掉（几十字节）
+        let image_path =
+            std::env::temp_dir().join(format!("edraw-mage-ipc-{}.png", std::process::id()));
+        std::fs::write(
+            &image_path,
+            {
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD.decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+                )
+                .expect("base64")
+            },
+        )
+        .expect("写临时图片");
         for name in commands::COMMAND_NAMES {
             let mut body = bodies
                 .iter()
@@ -515,6 +550,25 @@ mod tests {
                 body["req"]["source"] = json!(id);
                 body["req"]["id"] = json!(id);
             }
+            if matches!(*name, "image_replace" | "asset_get") {
+                // 作用于「那张图片」的两条命令：取场景里第一个图片渲染项的元素 id 与资源 id
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                let item = scene["items"]
+                    .as_array()
+                    .expect("渲染项")
+                    .iter()
+                    .find(|item| item["kind"] == "image")
+                    .expect("页面上有图片");
+                body["req"]["id"] = if *name == "asset_get" {
+                    let href = item["href"].as_str().expect("图片渲染项带引用");
+                    json!(href.strip_prefix("asset:").expect("引用以 asset: 开头"))
+                } else {
+                    item["id"].clone()
+                };
+            }
+            if *name == "image_read_file" {
+                body["req"]["path"] = json!(image_path.to_string_lossy());
+            }
             if *name == "symbol_save" {
                 // 存的是当前页上第一个图形（最后插进去的几个元素里有连接线，存不了）
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
@@ -545,6 +599,7 @@ mod tests {
                 "入参表里的 {registered} 不在注册表中"
             );
         }
+        let _ = std::fs::remove_file(&image_path);
         // 最后一条命令从内置模板新建：场景已经换成模板的内容（标题取模板名、A4 纵向、页面有东西）
         let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
         assert_eq!(scene["doc"]["title"], "订单处理流程");

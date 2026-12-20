@@ -398,6 +398,7 @@ fn every_template_builds_a_non_empty_document_with_fresh_ids() {
                     Element::Shape(shape) => format!("{:?}", shape.shape),
                     Element::Connector(_) => "c".to_string(),
                     Element::Text(_) => "t".to_string(),
+                    Element::Image(_) => "i".to_string(),
                 })
                 .collect::<Vec<_>>()
                 .join(",")
@@ -479,6 +480,7 @@ fn template_contents_are_all_different() {
                     ));
                 }
                 Element::Text(text) => fingerprint.push_str(&format!("[T|{}]", text.text.content)),
+                Element::Image(image) => fingerprint.push_str(&format!("[I|{}]", image.asset_id)),
                 Element::Connector(connector) => {
                     // 端点换成它在页面里的序号：id 每次生成都是新的，不能进指纹
                     let index_of = |id: &str| {
@@ -743,6 +745,7 @@ fn text_of(element: &Element) -> String {
             .as_ref()
             .map(|text| text.content.clone())
             .unwrap_or_default(),
+        Element::Image(_) => String::new(),
     }
 }
 

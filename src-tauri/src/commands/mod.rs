@@ -5,6 +5,7 @@ pub mod arrange;
 pub mod doc;
 pub mod edit;
 pub mod history;
+pub mod image;
 pub mod settings;
 pub mod style;
 pub mod symbols;
@@ -87,6 +88,11 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "doc_new_from_template",
     "undo_to",
     "redo_to",
+    "image_insert",
+    "image_replace",
+    "asset_get",
+    "image_pick_file",
+    "image_read_file",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。
@@ -248,6 +254,10 @@ fn focus_decorations(
             Vec::new(),
         ),
         Element::Connector(connector) => (Vec::new(), connector.waypoints.clone()),
+        Element::Image(_) => (
+            ports::glue_points(element.base(), ShapeKind::Rectangle),
+            Vec::new(),
+        ),
     }
 }
 
@@ -285,6 +295,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
                     element,
                     crate::engine::model::Element::Shape(_)
                         | crate::engine::model::Element::Text(_)
+                        | crate::engine::model::Element::Image(_)
                 )
         });
         Some(SelectionBox {

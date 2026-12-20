@@ -18,6 +18,7 @@ export interface SelectionCaps {
   shapeCount: number;
   connectorCount: number;
   textCount: number;
+  imageCount: number;
   /** 能动的（没锁定的）元素个数。 */
   movableCount: number;
   /** 排列单元数：没成组的元素各算一个，一整个组算一个。 */
@@ -43,6 +44,7 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
     shapeCount: items.filter((item) => item.kind === "shape").length,
     connectorCount: items.filter((item) => item.kind === "connector").length,
     textCount: items.filter((item) => item.kind === "text").length,
+    imageCount: items.filter((item) => item.kind === "image").length,
     movableCount: movable.length,
     unitCount: loose + groups.size,
     hasGroup: groups.size > 0,
@@ -58,7 +60,7 @@ export interface StyleCaps {
   line: boolean;
   /** 快速样式：有选中就可用。 */
   quickStyle: boolean;
-  /** 阴影：只有图形有阴影。 */
+  /** 阴影：图形与图片有阴影。 */
   shadow: boolean;
 }
 
@@ -68,7 +70,7 @@ export function styleCaps(caps: SelectionCaps): StyleCaps {
     fill: caps.shapeCount + caps.textCount > 0,
     line: any,
     quickStyle: any,
-    shadow: caps.shapeCount > 0,
+    shadow: caps.shapeCount + caps.imageCount > 0,
   };
 }
 

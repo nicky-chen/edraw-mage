@@ -224,6 +224,12 @@ pub fn apply(page: &Page, theme: &Theme) -> ChangeSet {
                     }
                 }
                 super::model::Element::Text(text) => text.text.style.color = theme.text.to_string(),
+                // 图片有边框才跟着主题的线条色走（没边框的不留一笔看不见的改动）
+                super::model::Element::Image(image) => {
+                    if image.style.stroke.width > 0.0 {
+                        image.style.stroke.color = theme.line.to_string();
+                    }
+                }
             }
             element
         })

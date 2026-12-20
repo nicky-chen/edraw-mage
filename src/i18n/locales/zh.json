@@ -1032,5 +1032,13 @@
       "duplicate": "复制页面",
       "move": "移动页面"
     }
+  },
+  "image": {
+    "stats": "图片",
+    "section": "图片",
+    "size": "原始尺寸：{{width}} × {{height}} 像素",
+    "sizeUnknown": "图片信息暂不可用",
+    "replace": "替换图片…",
+    "tooLarge": "图片太大了：最大 20 MB"
   }
 }

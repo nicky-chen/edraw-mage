@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDialog";
 import { Ribbon } from "@/ribbon/Ribbon";
@@ -57,6 +58,7 @@ import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { TextHit } from "@/lib/types/bindings/TextHit";
 import { CanvasStage } from "./CanvasStage";
+import { useImageActions } from "./imageActions";
 import { ErrorBanner } from "./ErrorBanner";
 import { PageNavigator } from "./PageNavigator";
 import { CustomSlideshow, Slideshow, type SlideshowState } from "./Slideshow";
@@ -315,6 +317,7 @@ export function EditorView({
   rememberedView,
   onViewChange,
 }: EditorViewProps) {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [railActive, setRailActive] = useState<RailItemId>("symbols");
@@ -482,13 +485,17 @@ export function EditorView({
       const formatField = session.scene?.selection?.ids.length
         ? formatShortcutField(event)
         : undefined;
-      // 回车 / F2 进入文字编辑的对象：唯一选中的那个元素（图形 / 文字 / 连接线都能带文字）
+      // 回车 / F2 进入文字编辑的对象：唯一选中的那个元素（图形 / 文字 / 连接线都能带文字；
+      // 图片没有文字，不进文字编辑——换图是双击）
       const selected = session.scene?.selection?.ids;
       const editTarget = selected?.length === 1 ? selected[0] : null;
       const arrangeAction =
         selected && selected.length > 0
           ? arrangeShortcut(event, selectionCaps(session.scene).allLocked)
           : null;
+      const editKind = editTarget
+        ? session.scene?.items.find((item) => item.id === editTarget)?.kind
+        : undefined;
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         void session.remove(zoom);
@@ -551,7 +558,12 @@ export function EditorView({
         event.preventDefault();
         const step = event.shiftKey ? NUDGE_BIG_STEP : NUDGE_STEP;
         void session.arrange({ kind: "nudge", dx: nudge[0] * step, dy: nudge[1] * step }, zoom);
-      } else if ((event.key === "Enter" || event.key === "F2") && !mod && editTarget) {
+      } else if (
+        (event.key === "Enter" || event.key === "F2") &&
+        !mod &&
+        editTarget &&
+        editKind !== "image"
+      ) {
         // 回车落在按钮 / 链接等控件上是「激活它」，不抢；F2 没有默认动作，哪里按都算。
         // 默认动作一并拦下：这一下回车不能被刚聚焦的输入框当成换行
         if (event.key === "Enter" && target instanceof Element && target.closest(ACTIVATABLE))
@@ -956,6 +968,15 @@ export function EditorView({
       });
   };
 
+  // 图片：插入（功能区「图片」、拖文件进画布）与替换（双击图片、样式面板）
+  const { insertImage, replaceImage } = useImageActions({
+    session,
+    zoom,
+    placeAtVisibleCenter,
+    onError: setActionError,
+    tooLargeMessage: t("image.tooLarge"),
+  });
+
   // 功能区与面板能做的动作：它们只认 lib 里的契约，不反向依赖编辑器
   const actions: EditorActions = {
     scene,
@@ -1116,6 +1137,8 @@ export function EditorView({
     pageStats: () => docStats(),
     insertSymbolChar,
     openDocument: onOpenDialog ?? null,
+    insertImage,
+    replaceImage,
   };
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */

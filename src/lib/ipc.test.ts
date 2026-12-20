@@ -12,6 +12,7 @@ import {
   appSettingsSet,
   applyTheme,
   arrangeElements,
+  assetGet,
   clipboardAction,
   clipboardExport,
   clipboardImport,
@@ -24,6 +25,8 @@ import {
   getAppInfo,
   getScene,
   gluePointsOf,
+  imageReadFile,
+  insertImage,
   insertText,
   IpcError,
   newDocument,
@@ -32,6 +35,8 @@ import {
   pagesRender,
   quickStyleCatalog,
   redoToScene,
+  pickImageFile,
+  replaceImage,
   restoreDocument,
   selectAllElements,
   selectByKind,
@@ -465,6 +470,68 @@ describe("ipc · 桌面通道（Tauri）", () => {
     expect(invokeMock.mock.calls).toEqual([
       ["undo_to", { req: { steps: 2, zoom: 1 } }],
       ["redo_to", { req: { steps: 5, zoom: 2 } }],
+    ]);
+  });
+});
+
+// ---- 图片元素 ----
+describe("ipc · 图片", () => {
+  beforeEach(() => {
+    isTauriMock.mockReturnValue(true);
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue(null);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("插入 / 替换 / 取资源 / 选文件 / 按路径读：命令名与入参名同 Rust 侧一一对应", async () => {
+    const dataUrl = "data:image/png;base64,AAAA";
+    const within = { min_x: 0, min_y: 0, max_x: 842, max_y: 595 };
+
+    await insertImage({ data_url: dataUrl, x: 421, y: 297, zoom: 1, within, name: "dot.png" });
+    await replaceImage({ id: "img1", data_url: dataUrl, zoom: 1 });
+    await assetGet({ id: "a1" });
+    await pickImageFile();
+    await imageReadFile({ path: "/tmp/dot.png" });
+
+    expect(invokeMock.mock.calls).toEqual([
+      [
+        "image_insert",
+        { req: { data_url: dataUrl, x: 421, y: 297, zoom: 1, within, name: "dot.png" } },
+      ],
+      ["image_replace", { req: { id: "img1", data_url: dataUrl, zoom: 1 } }],
+      ["asset_get", { req: { id: "a1" } }],
+      // 选文件没有入参：发空对象
+      ["image_pick_file", undefined],
+      ["image_read_file", { req: { path: "/tmp/dot.png" } }],
+    ]);
+  });
+
+  it("浏览器联调桥里：取资源照常走 POST；桌面端专用的两条命令由后端拒绝，错误原样抛出", async () => {
+    isTauriMock.mockReturnValue(false);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: "a1", mime: "image/png", width: 1, height: 1, data_url: "data:" }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        json: async () => ({ code: "invalid_input", message: "浏览器联调桥没有系统文件对话框" }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(assetGet({ id: "a1" })).resolves.toMatchObject({ id: "a1" });
+    await expect(pickImageFile()).rejects.toMatchObject({
+      code: "invalid_input",
+      message: "浏览器联调桥没有系统文件对话框",
+    });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/ipc/asset_get",
+      "/ipc/image_pick_file",
     ]);
   });
 });

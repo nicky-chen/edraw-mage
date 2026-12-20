@@ -6,7 +6,7 @@ import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { Point } from "@/lib/types/bindings/Point";
-import type { RenderItemKind } from "@/lib/types/bindings/RenderItemKind";
+import type { ElementKindTag } from "@/lib/types/bindings/ElementKindTag";
 import type { Reorder } from "@/lib/types/bindings/Reorder";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
@@ -60,7 +60,7 @@ export interface CanvasMenuActions {
   clipboard: (action: ClipboardAction) => void;
   pasteAt: (at: Point) => void;
   /** 按类型选择：只选列出的那几类元素。 */
-  selectByKind: (kinds: RenderItemKind[]) => void;
+  selectByKind: (kinds: ElementKindTag[]) => void;
   setView: (patch: Partial<ViewSettings>) => void;
   page: (action: PageAction) => void;
   /** 视图回到居中：平移归零。 */
@@ -129,8 +129,8 @@ export function buildElementMenu({
   const chosen = scene.items.filter((entry) => ids.includes(entry.id));
   const locked = selection.all_locked === true;
   const only = ids.length === 1 ? chosen[0] : undefined;
-  const allOf = (...kinds: RenderItemKind[]) =>
-    chosen.length > 0 && chosen.every((entry) => kinds.includes(entry.kind));
+  const allOf = (...kinds: ElementKindTag[]) =>
+    chosen.length > 0 && chosen.every((entry) => (kinds as readonly string[]).includes(entry.kind));
   const arrangeItem = (
     id: string,
     label: string,
@@ -415,7 +415,7 @@ export function buildCanvasMenu({
   const selectAll = (
     id: string,
     label: string,
-    kinds: RenderItemKind[],
+    kinds: ElementKindTag[],
     icon: MenuItem["icon"],
   ): MenuItem => ({ kind: "item", id, label, icon, onPick: () => actions.selectByKind(kinds) });
   const paste = (items: ContextMenuEntry[]): MenuSubmenu => ({

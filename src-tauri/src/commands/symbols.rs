@@ -93,6 +93,7 @@ fn symbol_of_selection(
         }
         Element::Connector(_) => "连接线不能存成符号",
         Element::Text(_) => "文本框不能存成符号：请选中一个图形",
+        Element::Image(_) => "图片不能存成符号：请选中一个图形",
     };
     Err(AppError::InvalidInput(reason.to_string()))
 }

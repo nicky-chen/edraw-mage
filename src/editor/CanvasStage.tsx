@@ -40,6 +40,7 @@ import type { Point } from "@/lib/types/bindings/Point";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import { imageFilesOf, isFileDrag, isImageFile, type ImagePick } from "@/lib/imageAssets";
 import {
   GRID_SIZE,
   PAGE,
@@ -61,6 +62,8 @@ import {
 } from "./layout";
 import { buildCanvasMenu, buildElementMenu, type Translate } from "./contextMenus";
 import { useModifier } from "./shortcuts";
+import { ImageNode } from "./ImageNode";
+import { useNativeImageDrop } from "./useNativeImageDrop";
 import { unconstrained, type EditorSession, type GestureModifiers } from "./useEditorSession";
 
 /** 取色色带的作用范围：点色块时改什么。 */
@@ -554,6 +557,19 @@ export function ItemNode({
     strokeLinejoin: "round" as const,
     strokeLinecap: "round" as const,
   };
+  if (item.kind === "image") {
+    // 图片：位图 + 边框（没有填充、没有文字），见 ImageNode
+    return (
+      <g data-element-id={item.id}>
+        <ImageNode
+          item={item}
+          shapeTransform={shapeTransform}
+          localTransform={itemLocalTransform(item, true)}
+          shadowFilter={item.shadow ? shadowFilterId(item.id) : null}
+        />
+      </g>
+    );
+  }
   // 文本框的底与边框：没有填充时垫一块透明的（放大命中区），有线就照画
   const boxStroke = item.stroke_width > 0 && item.stroke_opacity > 0;
   const boxProps = {
@@ -1382,6 +1398,9 @@ export function CanvasStage({
   const actions = useEditorActions();
   /** 快捷键提示里的主修饰键（⌘ / Ctrl）。 */
   const mod = useModifier();
+  // 图片的插入与替换（拖文件进画布、双击图片）与功能区走同一个动作
+  const { insertImage, replaceImage } = actions;
+
   const [size, setSize] = useState({ width: 0, height: 0 });
   /** 悬浮中的图形：给它显示四向「+」。 */
   const [hovered, setHovered] = useState<string | null>(null);
@@ -1710,10 +1729,11 @@ export function CanvasStage({
   }, [menu, canPaste, mod, t, actions, view, scene, onToolChange]);
 
   /** 工具态「连接线」的起点：压在图形 / 文本上就钉到它的自动端口，否则是自由点。 */
+  /** 工具态「连接线」的起点：压在图形 / 文本 / 图片上就钉到它的自动端口，否则是自由点。 */
   const freeStart = (target: EventTarget | null, point: Point): Endpoint => {
     const id = elementIdAt(target);
     const kind = id ? scene?.items.find((item) => item.id === id)?.kind : undefined;
-    return id && (kind === "shape" || kind === "text")
+    return id && (kind === "shape" || kind === "text" || kind === "image")
       ? { kind: "port", element_id: id, port: { kind: "auto" } }
       : { kind: "free", point };
   };
@@ -1811,6 +1831,40 @@ export function CanvasStage({
     // 拖出来的矩形：按下点 + 到当前指针的有向距离交给引擎；等比（Shift）的归一也在引擎里做
     await drawShape(drawing.press.x, drawing.press.y, dx, dy, event.shiftKey);
   };
+
+  /** 松开处的页面坐标：与指针事件同一个换算（页面在视口里的位置取页面 SVG 的框）。 */
+  const dropPoint = useCallback(
+    (clientX: number, clientY: number): Point => {
+      const rect = svgRef.current?.getBoundingClientRect();
+      return rect
+        ? { x: (clientX - rect.left) / zoom, y: (clientY - rect.top) / zoom }
+        : { x: 0, y: 0 };
+    },
+    [zoom],
+  );
+
+  /**
+   * 桌面端把文件拖进窗口：只挑得出图片的路径，逐个插到松开处（系统给的是物理像素，已换算成 CSS 像素）。
+   * 松开处不在画布里（落在功能区这类地方）就插到可视区正中；一个图片都没有就不响应。
+   */
+  const onNativeImageDrop = useCallback(
+    (paths: string[], client: { x: number; y: number }) => {
+      const picks: ImagePick[] = paths
+        .filter((path) => isImageFile({ name: path, type: "" }))
+        .map((path) => ({ kind: "path", path }));
+      if (picks.length === 0) return;
+      const rect = viewportRef.current?.getBoundingClientRect();
+      const inside =
+        !!rect &&
+        client.x >= rect.left &&
+        client.x <= rect.right &&
+        client.y >= rect.top &&
+        client.y <= rect.bottom;
+      insertImage(picks, inside ? dropPoint(client.x, client.y) : undefined);
+    },
+    [insertImage, dropPoint],
+  );
+  useNativeImageDrop(onNativeImageDrop);
 
   // 指针事件挂在视口容器上而不是页面 SVG 上：页面外的灰色工作区同样能清空选择、拉出框选
   /** 待拖的按下真的拖起来了：开手势。开手势也要等引擎往返，点得快时松开会先到——
@@ -2329,7 +2383,9 @@ export function CanvasStage({
       return;
     const id = elementIdAt(target);
     if (id) {
-      onEditingChange(id);
+      // 图片没有文字：双击是换一张图（位置、尺寸、边框与阴影都不动）
+      if (scene.items.find((item) => item.id === id)?.kind === "image") replaceImage(id);
+      else onEditingChange(id);
       return;
     }
     const point = toDoc(event);
@@ -2476,11 +2532,31 @@ export function CanvasStage({
               onContextMenu={onContextMenu}
               // 从符号库拖符号过来：拖经时拦下默认行为（否则浏览器不触发 drop），松开时按页面坐标交给编辑器
               onDragOver={(event) => {
+                // 从系统里拖文件进来（浏览器里）：拖经时同样拦下，否则浏览器不触发 drop、
+                // 松开时还会自己去打开这个文件
+                if (isFileDrag(event.dataTransfer?.types)) {
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "copy";
+                  return;
+                }
                 if (!isSymbolDrag(event)) return;
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "copy";
               }}
               onDrop={(event) => {
+                if (isFileDrag(event.dataTransfer?.types)) {
+                  event.preventDefault();
+                  const files = Array.from(event.dataTransfer.files);
+                  // 一个图片都不是：把头一个文件照样交过去，由引擎报出「认不出这个图片」
+                  const dropped = files.some(isImageFile) ? imageFilesOf(files) : files.slice(0, 1);
+                  if (dropped.length > 0) {
+                    insertImage(
+                      dropped.map((file) => ({ kind: "file", file })),
+                      dropPoint(event.clientX, event.clientY),
+                    );
+                  }
+                  return;
+                }
                 const payload = readSymbolDrop(event);
                 if (!payload) return;
                 event.preventDefault();

@@ -589,6 +589,7 @@ mod tests {
             Element::Shape(shape) => &mut shape.base,
             Element::Connector(connector) => &mut connector.base,
             Element::Text(text) => &mut text.base,
+            Element::Image(image) => &mut image.base,
         }
     }
 

@@ -59,7 +59,7 @@ const WAYPOINT_MERGE: f64 = 3.0;
 /// 级联偏移：落点与已有元素挨着时在周围找空位的网格步长（pt）、最多往外找的圈数、与已有元素留的间距。
 const CASCADE_STEP: f64 = 20.0;
 const CASCADE_RINGS: usize = 60;
-const CASCADE_GAP: f64 = 8.0;
+pub(crate) const CASCADE_GAP: f64 = 8.0;
 
 /// 插入图形。落点与页面上已有元素挨着就自动挪到附近的空位（级联偏移）：从符号库连续点同一个符号，
 /// 新图形在落点周围一格一格排开，不会摞在一起。请求里带了可视区（`within`）就只在可视区里找空位。
@@ -890,7 +890,10 @@ pub(crate) fn connection_target(
 ) -> (Endpoint, Vec<Point>) {
     let target = page.elements.iter().rev().find(|element| {
         element.base().id != dragging
-            && matches!(element, Element::Shape(_) | Element::Text(_))
+            && matches!(
+                element,
+                Element::Shape(_) | Element::Text(_) | Element::Image(_)
+            )
             && hit_element(page, element, point, zoom)
     });
     let Some(element) = target else {
@@ -1168,7 +1171,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                     }
                     for original in many {
                         match original {
-                            Element::Shape(_) | Element::Text(_) => {
+                            Element::Shape(_) | Element::Text(_) | Element::Image(_) => {
                                 let updated = scale.apply_base(original.base());
                                 if let Some(base) = base_of_mut(editor, original.base().id.as_str())
                                 {
@@ -1296,6 +1299,7 @@ fn base_of_mut<'a>(editor: &'a mut Editor, id: &str) -> Option<&'a mut ElementBa
             Element::Shape(shape) => &mut shape.base,
             Element::Connector(connector) => &mut connector.base,
             Element::Text(text) => &mut text.base,
+            Element::Image(image) => &mut image.base,
         })
 }
 
@@ -1343,6 +1347,10 @@ pub(crate) fn hit_element(page: &Page, element: &Element, point: Point, zoom: f6
             )
         }
         Element::Text(_) => hit_rect(base, point, pick_tolerance(1.0, zoom)),
+        // 图片整个矩形都算命中（透明处也一样）；边框粗了容差跟着宽
+        Element::Image(image) => {
+            hit_rect(base, point, pick_tolerance(image.style.stroke.width, zoom))
+        }
         Element::Connector(connector) => {
             let route = render::route_of(page, connector);
             let points = routing::flatten(&route, CONNECTOR_HIT_SAMPLES);
@@ -1402,6 +1410,7 @@ pub fn handle_glue_points(state: &mut EngineState, req: ElementIdRequest) -> App
         Element::Shape(shape) => ports::glue_points(element.base(), Geometry::of(shape)),
         Element::Text(_) => ports::glue_points(element.base(), ShapeKind::Rectangle),
         Element::Connector(_) => Vec::new(),
+        Element::Image(_) => ports::glue_points(element.base(), ShapeKind::Rectangle),
     })
 }
 

@@ -898,6 +898,9 @@ pub struct PageStats {
     pub connectors: u32,
     /// 文本框的个数；图形 / 连接线自带的文字不单算。
     pub texts: u32,
+    /// 图片的个数。
+    #[serde(default)]
+    pub images: u32,
 }
 
 // ---- app settings ----
@@ -1430,6 +1433,7 @@ pub enum ElementKindTag {
     Shape,
     Connector,
     Text,
+    Image,
 }
 
 impl ElementKindTag {
@@ -1439,6 +1443,7 @@ impl ElementKindTag {
             Element::Shape(_) => Self::Shape,
             Element::Connector(_) => Self::Connector,
             Element::Text(_) => Self::Text,
+            Element::Image(_) => Self::Image,
         }
     }
 }
