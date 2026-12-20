@@ -30,9 +30,11 @@ export function shadowPresetPatch(presetId: string): ShadowPatch {
   };
 }
 
-/** 当前阴影对应的预置标识（给界面高亮）：没有阴影是 `none`，对不上任何预置的自定义阴影是 null。 */
+/** 当前阴影对应的预置标识（给界面高亮）：没有阴影是 `none`，对不上任何预置的自定义阴影是
+ *  null。预置都是向外投影，内阴影 / 透视阴影对不上任何预置。 */
 export function shadowPresetIdOf(shadow: Shadow | null | undefined): string | null {
   if (!shadow) return NO_SHADOW;
+  if ((shadow.shadow_kind ?? "outer") !== "outer") return null;
   const preset = SHADOW_PRESETS.find(
     (candidate) =>
       candidate.x === shadow.offset_x &&

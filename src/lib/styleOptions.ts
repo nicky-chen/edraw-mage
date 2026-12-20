@@ -5,10 +5,12 @@ import type { Arrowhead } from "@/lib/types/bindings/Arrowhead";
 import type { DashStyle } from "@/lib/types/bindings/DashStyle";
 import type { Fill } from "@/lib/types/bindings/Fill";
 import type { FillKind } from "@/lib/types/bindings/FillKind";
+import type { ShadowKind } from "@/lib/types/bindings/ShadowKind";
 import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
 import type { QuickStyle } from "@/lib/types/bindings/QuickStyle";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { Stroke } from "@/lib/types/bindings/Stroke";
+import type { TileStyle } from "@/lib/types/bindings/TileStyle";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
 
 /**
@@ -144,18 +146,29 @@ export const isVisibleFill = (item: RenderItem) => item.fill !== null && item.fi
 export const hasVisibleStroke = (item: RenderItem) =>
   item.stroke_width > 0 && item.stroke_opacity > 0;
 
-/** 渲染项当前的填充（给面板与弹层回显、给「上次使用」记值）。 */
+/** 渲染项当前的填充（给面板与弹层回显、给「上次使用」记值）。图案 / 纹理时 `fill` 是背景色，
+ *  前景色与样式在渲染项的 `pattern` 里。 */
 export function fillOf(item: RenderItem | null): Fill | null {
   if (!item || item.fill === null) return NO_FILL;
-  const common = { color: item.fill, opacity: item.fill_opacity };
+  const common = { opacity: item.fill_opacity };
+  if (item.pattern) {
+    return {
+      kind: item.pattern.kind,
+      color: item.pattern.foreground,
+      ...common,
+      gradient: null,
+      tile: { style: item.pattern.style, background: item.pattern.background },
+    };
+  }
   if (item.gradient) {
     return {
       kind: "gradient",
+      color: item.fill,
       ...common,
       gradient: { to: item.gradient.to, angle: item.gradient.angle },
     };
   }
-  return { kind: "solid", ...common, gradient: null };
+  return { kind: "solid", color: item.fill, ...common, gradient: null };
 }
 
 /** 渲染项当前的线条（四个字段都给全：主区一键套用整套）。 */
@@ -195,10 +208,16 @@ export function sameFill(a: Fill | null, b: Fill | null): boolean {
   }
   if ((a.gradient === null) !== (b.gradient === null)) return false;
   if (a.gradient && b.gradient) {
-    return (
-      normalizeHexColor(a.gradient.to) === normalizeHexColor(b.gradient.to) &&
-      a.gradient.angle === b.gradient.angle
-    );
+    if (
+      normalizeHexColor(a.gradient.to) !== normalizeHexColor(b.gradient.to) ||
+      a.gradient.angle !== b.gradient.angle
+    ) {
+      return false;
+    }
+  }
+  if (((a.tile ?? null) === null) !== ((b.tile ?? null) === null)) return false;
+  if (a.tile && b.tile) {
+    return a.tile.style === b.tile.style && sameColor(a.tile.background, b.tile.background);
   }
   return true;
 }
@@ -369,7 +388,26 @@ export function shortcutLabel(id: ShortcutId, mac: boolean): string {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const FILL_KINDS: readonly string[] = ["none", "solid", "gradient"];
+const FILL_KINDS: readonly string[] = ["none", "solid", "gradient", "pattern", "texture"];
+const TILE_STYLES: readonly string[] = [
+  "diagonal",
+  "reverse_diagonal",
+  "cross_hatch",
+  "horizontal",
+  "vertical",
+  "grid",
+  "dots",
+  "brick",
+  "weave",
+  "basket",
+  "linen",
+  "grain",
+  "wave",
+  "honeycomb",
+  "scales",
+  "zigzag",
+];
+const SHADOW_KINDS: readonly string[] = ["outer", "inner", "perspective"];
 const DASH_STYLES: readonly string[] = [
   "solid",
   "dash",
@@ -381,7 +419,7 @@ const DASH_STYLES: readonly string[] = [
 const finite = (value: unknown, fallback: number) =>
   typeof value === "number" && Number.isFinite(value) ? value : fallback;
 
-/** 读回一份填充：类型不认、渐变缺终止色都按「没用过」算。 */
+/** 读回一份填充：类型不认、渐变缺终止色、图案 / 纹理缺背景色都按「没用过」算。 */
 function readFill(value: unknown): Fill | null {
   if (!isRecord(value) || typeof value.kind !== "string") return null;
   if (!FILL_KINDS.includes(value.kind)) return null;
@@ -393,11 +431,23 @@ function readFill(value: unknown): Fill | null {
       ? { to: raw.to, angle: finite(raw.angle, 0) }
       : null;
   if (value.kind === "gradient" && gradient === null) return null;
+  const rawTile = value.tile;
+  const tile =
+    (value.kind === "pattern" || value.kind === "texture") &&
+    isRecord(rawTile) &&
+    typeof rawTile.background === "string" &&
+    rawTile.background &&
+    typeof rawTile.style === "string" &&
+    TILE_STYLES.includes(rawTile.style)
+      ? { style: rawTile.style as TileStyle, background: rawTile.background }
+      : undefined;
+  if ((value.kind === "pattern" || value.kind === "texture") && tile === undefined) return null;
   return {
     kind: value.kind as FillKind,
     color,
     opacity: Math.min(1, Math.max(0, finite(value.opacity, 1))),
     gradient,
+    tile,
   };
 }
 
@@ -414,13 +464,17 @@ function readStroke(value: unknown): StrokePatch | null {
   };
 }
 
-/** 读回一份阴影：去掉阴影，或者五个数都齐的自定义阴影。 */
+/** 读回一份阴影：去掉阴影，或者五个数都齐的自定义阴影（种类字段有就带上，没有按向外投影）。 */
 function readShadow(value: unknown): ShadowPatch | null {
   if (!isRecord(value)) return null;
   if (value.kind === "none") return { kind: "none" };
   if (value.kind !== "set") return null;
   const numbers = [value.opacity, value.blur, value.offset_x, value.offset_y];
   if (typeof value.color !== "string" || numbers.some((n) => typeof n !== "number")) return null;
+  const stored =
+    typeof value.shadow_kind === "string" && SHADOW_KINDS.includes(value.shadow_kind)
+      ? (value.shadow_kind as ShadowKind)
+      : null;
   return {
     kind: "set",
     color: value.color,
@@ -428,6 +482,9 @@ function readShadow(value: unknown): ShadowPatch | null {
     blur: finite(value.blur, 0),
     offset_x: finite(value.offset_x, 0),
     offset_y: finite(value.offset_y, 0),
+    // 种类是向后加的字段：存的值里没有（或不认）就不带——后端按向外投影补默认，
+    // 也保证不涉及它的请求与从前一字不差
+    ...(stored ? { shadow_kind: stored } : {}),
   };
 }
 

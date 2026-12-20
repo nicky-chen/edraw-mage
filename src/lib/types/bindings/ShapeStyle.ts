@@ -5,6 +5,6 @@ import type { Stroke } from "./Stroke";
 
 export type ShapeStyle = { fill: Fill, stroke: Stroke, 
 /**
- * 外阴影；旧文档没有这个字段时按无阴影。
+ * 阴影（向外投影 / 内阴影 / 透视阴影，见 [`ShadowKind`]）；旧文档没有这个字段时按无阴影。
  */
 shadow: Shadow | null, };

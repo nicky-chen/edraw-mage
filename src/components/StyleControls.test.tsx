@@ -15,6 +15,7 @@ import {
   FillKindChoices,
   LineEditor,
   PickFeedback,
+  ShadowKindChoices,
   SliderField,
   StyleColorSwatches,
 } from "./StyleControls";
@@ -199,7 +200,7 @@ describe("ChoiceGroup / ComingSoon / FillKindChoices", () => {
     }
   });
 
-  it("填充类型：无填充 / 单色 / 渐变可用，单色渐变 / 图案 / 图片纹理置灰；没有当前值时都不打点", () => {
+  it("填充类型：无填充 / 单色 / 渐变 / 图案 / 纹理可用，单色渐变置灰；没有当前值时都不打点", () => {
     const onPick = vi.fn();
     const { unmount } = render(<FillKindChoices value="solid" onPick={onPick} />);
     const group = () => screen.getByRole("radiogroup", { name: "填充类型" });
@@ -211,14 +212,17 @@ describe("ChoiceGroup / ComingSoon / FillKindChoices", () => {
       "aria-checked",
       "false",
     );
-    for (const label of ["单色渐变填充", "图案填充", "图片或纹理填充"]) {
-      expect(within(group()).getByRole("radio", { name: label })).toHaveAttribute(
-        "aria-disabled",
-        "true",
-      );
-    }
+    expect(within(group()).getByRole("radio", { name: "单色渐变填充" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     fireEvent.click(within(group()).getByRole("radio", { name: "渐变填充" }));
     expect(onPick).toHaveBeenCalledWith("gradient");
+    // 图案 / 纹理是可用项
+    fireEvent.click(within(group()).getByRole("radio", { name: "图案填充" }));
+    expect(onPick).toHaveBeenLastCalledWith("pattern");
+    fireEvent.click(within(group()).getByRole("radio", { name: "纹理填充" }));
+    expect(onPick).toHaveBeenLastCalledWith("texture");
     unmount();
     render(<FillKindChoices value={null} onPick={vi.fn()} />);
     expect(
@@ -536,5 +540,209 @@ describe("LineEditor", () => {
     for (const label of ["线头样式", "复合样式", "渐变线", "箭头大小"]) {
       expect(screen.getByText(label)).toHaveAttribute("aria-disabled", "true");
     }
+  });
+});
+
+// ---- 阴影与填充的种类扩展（图案 / 纹理填充、内阴影 / 透视阴影） ----
+
+vi.mock("@/lib/ipc", () => ({
+  fillTileCatalog: () =>
+    Promise.resolve([
+      { kind: "pattern", style: "diagonal", width: 8, height: 8, shapes: [{ d: "M-2 10L10 -2", stroke: 1 }] },
+      {
+        kind: "pattern",
+        style: "dots",
+        width: 8,
+        height: 8,
+        shapes: [{ d: "M1 2a1 1 0 1 0 2 0a1 1 0 1 0 -2 0", stroke: null }],
+      },
+      { kind: "texture", style: "weave", width: 16, height: 16, shapes: [{ d: "M0 4H16", stroke: 1 }] },
+    ]),
+}));
+
+describe("FillEditor · 图案 / 纹理填充", () => {
+  const PATTERN: Fill = {
+    kind: "pattern",
+    color: "#191919",
+    opacity: 1,
+    gradient: null,
+    tile: { style: "dots", background: "#fff8ef" },
+  };
+
+  it("样式网格只列当前种类的样式、当前样式高亮；点选给出换样式的整套填充", async () => {
+    const onChange = vi.fn();
+    render(
+      <FillEditor
+        value={PATTERN}
+        fallbackColor="#ffffff"
+        fallbackForeground="#191919"
+        themeColors={[]}
+        standardColors={[]}
+        onChange={onChange}
+      />,
+    );
+    const grid = await screen.findByRole("radiogroup", { name: "图案样式" });
+    expect(within(grid).getAllByRole("radio")).toHaveLength(2);
+    expect(within(grid).getByRole("radio", { name: "点阵" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(grid).getByRole("radio", { name: "斜线" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...PATTERN,
+      tile: { style: "diagonal", background: "#fff8ef" },
+    });
+  });
+
+  it("前景 / 背景色切换：色板改的是选中的那一端，透明度照常生效", async () => {
+    const onChange = vi.fn();
+    render(
+      <FillEditor
+        value={PATTERN}
+        fallbackColor="#ffffff"
+        fallbackForeground="#191919"
+        themeColors={themeColors}
+        standardColors={[]}
+        onChange={onChange}
+      />,
+    );
+    // 默认改前景色；切到背景色后同一块色板改的是背景色
+    expect(screen.getByRole("button", { name: "前景色" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "背景色" }));
+    expect(screen.getByRole("button", { name: "背景色" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "#0b5ed7" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...PATTERN,
+      tile: { style: "dots", background: "#0b5ed7" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "前景色" }));
+    fireEvent.click(screen.getByRole("button", { name: "#c0392b" }));
+    expect(onChange).toHaveBeenLastCalledWith({ ...PATTERN, color: "#c0392b" });
+    fireEvent.change(screen.getByRole("slider", { name: "透明度" }), { target: { value: "25" } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...PATTERN, opacity: 0.75 });
+  });
+
+  it("从单色切到图案 / 纹理：前景色沿用、背景用回退色、样式取种类的默认；纹理网格只列纹理", async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <FillEditor
+        value={solid("#0b5ed7")}
+        fallbackColor="#e8f1fd"
+        fallbackForeground="#191919"
+        themeColors={[]}
+        standardColors={[]}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "图案填充" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      kind: "pattern",
+      color: "#0b5ed7",
+      opacity: 1,
+      gradient: null,
+      tile: { style: "diagonal", background: "#e8f1fd" },
+    });
+    fireEvent.click(screen.getByRole("radio", { name: "纹理填充" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      kind: "texture",
+      color: "#0b5ed7",
+      opacity: 1,
+      gradient: null,
+      tile: { style: "weave", background: "#e8f1fd" },
+    });
+    rerender(
+      <FillEditor
+        value={{
+          kind: "texture",
+          color: "#191919",
+          opacity: 1,
+          gradient: null,
+          tile: { style: "weave", background: "#fff8ef" },
+        }}
+        fallbackColor="#ffffff"
+        fallbackForeground="#191919"
+        themeColors={[]}
+        standardColors={[]}
+        onChange={onChange}
+      />,
+    );
+    expect(within(await screen.findByRole("radiogroup", { name: "纹理样式" })).getAllByRole("radio")).toHaveLength(1);
+
+    // 前后景撞成同一个色（默认白底切过来）：前景退回主题线条色，图案才看得见
+    rerender(
+      <FillEditor
+        value={solid("#ffffff")}
+        fallbackColor="#ffffff"
+        fallbackForeground="#191919"
+        themeColors={[]}
+        standardColors={[]}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "图案填充" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      kind: "pattern",
+      color: "#191919",
+      opacity: 1,
+      gradient: null,
+      tile: { style: "diagonal", background: "#ffffff" },
+    });
+  });
+
+  it("四分段（面板用）：单色 / 渐变 / 图案 / 纹理四个按钮，无填充不高亮任何一段", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <FillEditor
+        value={PATTERN}
+        fallbackColor="#ffffff"
+        fallbackForeground="#191919"
+        themeColors={[]}
+        standardColors={[]}
+        kindControl="segments"
+        onChange={onChange}
+      />,
+    );
+    const group = screen.getByRole("group", { name: "填充类型" });
+    expect(within(group).getAllByRole("button").map((node) => node.textContent)).toEqual([
+      "单色填充",
+      "渐变填充",
+      "图案填充",
+      "纹理填充",
+    ]);
+    expect(within(group).getByRole("button", { name: "图案填充" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(group).getByRole("button", { name: "纹理填充" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      kind: "texture",
+      color: "#191919",
+      opacity: 1,
+      gradient: null,
+      tile: { style: "dots", background: "#fff8ef" },
+    });
+    rerender(
+      <FillEditor
+        value={NO_FILL}
+        fallbackColor="#ffffff"
+        themeColors={[]}
+        standardColors={[]}
+        kindControl="segments"
+        onChange={onChange}
+      />,
+    );
+    expect(
+      within(group)
+        .getAllByRole("button")
+        .filter((node) => node.getAttribute("aria-pressed") === "true"),
+    ).toHaveLength(0);
+  });
+});
+
+describe("ShadowKindChoices", () => {
+  it("三个种类单选：当前高亮，点了给出种类", () => {
+    const onPick = vi.fn();
+    const { rerender } = render(<ShadowKindChoices value="outer" onPick={onPick} />);
+    const group = screen.getByRole("radiogroup", { name: "阴影种类" });
+    expect(within(group).getByRole("radio", { name: "外阴影" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(group).getByRole("radio", { name: "内阴影" }));
+    expect(onPick).toHaveBeenCalledWith("inner");
+    rerender(<ShadowKindChoices value="perspective" onPick={onPick} />);
+    expect(within(group).getByRole("radio", { name: "透视阴影" })).toHaveAttribute("aria-checked", "true");
+    expect(within(group).getByRole("radio", { name: "外阴影" })).toHaveAttribute("aria-checked", "false");
   });
 });

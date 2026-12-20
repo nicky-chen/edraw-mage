@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { strokePatch } from "./editorActions";
 import type { RenderItem } from "./types/bindings/RenderItem";
+import type { Fill } from "./types/bindings/Fill";
 import type { QuickStyle } from "./types/bindings/QuickStyle";
 import {
   ARROWHEADS,
@@ -414,5 +415,83 @@ describe("styleOptions · 快捷键表", () => {
     expect(shortcutLabel("toggleLock", false)).toBe("Ctrl+L");
     expect(shortcutLabel("distributeH", false)).toBe("Ctrl+Shift+D");
     expect(shortcutLabel("alignBottom", false)).toBe("Ctrl+Shift+↓");
+  });
+});
+
+describe("styleOptions · 图案 / 纹理填充与阴影的种类", () => {
+  const brick: Fill = {
+    kind: "pattern",
+    color: "#191919",
+    opacity: 1,
+    gradient: null,
+    tile: { style: "brick", background: "#fff8ef" },
+  };
+
+  it("渲染项的回显：图案 / 纹理时 `fill` 是背景色，前景色与样式来自渲染项的 `pattern`", () => {
+    expect(
+      fillOf(
+        shape({
+          fill: "#fff8ef",
+          pattern: {
+            kind: "texture",
+            style: "weave",
+            foreground: "#515a6e",
+            background: "#fff8ef",
+            width: 16,
+            height: 16,
+            shapes: [],
+          },
+        }),
+      ),
+    ).toEqual({
+      kind: "texture",
+      color: "#515a6e",
+      opacity: 1,
+      gradient: null,
+      tile: { style: "weave", background: "#fff8ef" },
+    });
+  });
+
+  it("两个填充等价要比单元：样式或背景色不同就不算同一套", () => {
+    expect(sameFill(brick, { ...brick })).toBe(true);
+    expect(sameFill(brick, { ...brick, tile: { style: "dots", background: "#fff8ef" } })).toBe(false);
+    expect(sameFill(brick, { ...brick, tile: { style: "brick", background: "#ffffff" } })).toBe(false);
+    // 一个带单元、一个不带：不算同一套
+    expect(sameFill(brick, { ...brick, tile: undefined })).toBe(false);
+    expect(sameFill(solidFill("#ffffff"), { ...solidFill("#ffffff"), tile: { style: "brick", background: "#fff8ef" } })).toBe(false);
+  });
+
+  it("本地存储读回：图案 / 纹理带单元才留；缺单元的按「没用过」算", () => {
+    expect(
+      parseLastUsedStyle({
+        fill: { kind: "pattern", color: "#191919", opacity: 1, tile: { style: "brick", background: "#fff8ef" } },
+      }).fill,
+    ).toEqual(brick);
+    expect(
+      parseLastUsedStyle({ fill: { kind: "pattern", color: "#191919", opacity: 1 } }).fill,
+    ).toBeNull();
+    // 样式不认、背景色空：都按「没用过」
+    expect(
+      parseLastUsedStyle({
+        fill: { kind: "texture", color: "#191919", opacity: 1, tile: { style: "hatch", background: "#ffffff" } },
+      }).fill,
+    ).toBeNull();
+    expect(
+      parseLastUsedStyle({
+        fill: { kind: "texture", color: "#191919", opacity: 1, tile: { style: "weave", background: "" } },
+      }).fill,
+    ).toBeNull();
+  });
+
+  it("本地存储读回：阴影的种类有就带上，没有就不带（后端按向外投影补默认）", () => {
+    const base = { kind: "set", color: "#000000", opacity: 0.3, blur: 6, offset_x: 3, offset_y: 3 };
+    expect(parseLastUsedStyle({ shadow: base }).shadow).toEqual(base);
+    expect(
+      parseLastUsedStyle({ shadow: { ...base, shadow_kind: "perspective" } }).shadow,
+    ).toEqual({ ...base, shadow_kind: "perspective" });
+    // 种类不认：按向外投影（不带字段）
+    expect(
+      parseLastUsedStyle({ shadow: { ...base, shadow_kind: "glow" } }).shadow,
+    ).toEqual(base);
   });
 });

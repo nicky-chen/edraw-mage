@@ -5,6 +5,8 @@ import type { Bounds } from "./Bounds";
 import type { ConnectorKind } from "./ConnectorKind";
 import type { DashStyle } from "./DashStyle";
 import type { LinearGradient } from "./LinearGradient";
+import type { PatternPaint } from "./PatternPaint";
+import type { PerspectiveShadow } from "./PerspectiveShadow";
 import type { Point } from "./Point";
 import type { Protection } from "./Protection";
 import type { RenderItemKind } from "./RenderItemKind";
@@ -60,7 +62,7 @@ stroke_dasharray: string | null,
  */
 dash: DashStyle, 
 /**
- * 外阴影（只有形状有）：界面照它画投影。
+ * 阴影（只有形状有）：向外投影 / 内阴影 / 透视阴影，种类看 `shadow_kind`。界面照它画。
  */
 shadow: Shadow | null, 
 /**
@@ -137,4 +139,14 @@ href?: string,
  * 保护清单（「锁定」下拉里逐项的保护；`locked` 是它上面的一把全锁）：给界面回显保护清单、
  * 决定哪些控件置灰用。一项都没开时不出现，旧场景没有这个字段时按全不保护。
  */
-protection?: Protection, };
+protection?: Protection, 
+/**
+ * 透视阴影的副本（只有带透视阴影的形状有）：变换矩阵、渐变淡出与滤镜区域都算好了。
+ * 旧场景没有这个字段时为 `None`。
+ */
+perspective?: PerspectiveShadow, 
+/**
+ * 图案 / 纹理填充（只有填充是图案 / 纹理的图形 / 文本框有）：`fill` 此时是背景色，
+ * 前景色与单元的画法在这里。旧场景没有这个字段时为 `None`。
+ */
+pattern?: PatternPaint, };

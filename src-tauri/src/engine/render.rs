@@ -10,12 +10,13 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::fill_tiles::{self, PatternPaint};
 use super::geom::{element_center, Bounds, Point};
 use super::layers;
 use super::line_jump;
 use super::model::{
     Arrowhead, AutoFit, ConnectorElement, ConnectorKind, DashStyle, Element, ElementBase, Endpoint,
-    Fill, FillKind, Page, Shadow, Stroke, TextAlign, TextProps, TextStyle, VAlign,
+    Fill, FillKind, Page, Shadow, ShadowKind, Stroke, TextAlign, TextProps, TextStyle, VAlign,
 };
 use super::ports;
 use super::protection::Protection;
@@ -46,6 +47,174 @@ pub struct LinearGradient {
     pub y1: f64,
     pub x2: f64,
     pub y2: f64,
+}
+
+/// 透视阴影：图形的剪影压扁、朝偏移方向错开后的那个副本，垫在图形下面画（画法见
+/// [`perspective_shadow`]）。变换矩阵与渐变端点都在元素框内的局部坐标里（原点同 `path`，
+/// 未旋转、未镜像）；外面套一层只平移的组挂模糊滤镜，投影方向不随图形旋转。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/PerspectiveShadow.ts"
+)]
+pub struct PerspectiveShadow {
+    /// 剪影副本的变换：SVG `matrix(a b c d e f)` 的六个数（空格隔开），压扁与错开都在里面。
+    pub matrix: String,
+    /// 渐变淡出（副本自己的坐标系）：贴着图形的一端 `(x1, y1)` 是阴影色，伸得远的一端 `(x2, y2)` 透明。
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+    /// 模糊滤镜的区域（外层平移组的坐标系，元素框左上角为原点）：包住压扁、错开后的剪影再加上
+    /// 模糊的扩散。按外接框的百分比给的话，很扁的剪影会把模糊裁掉，所以给绝对坐标。
+    pub region: Bounds,
+}
+
+/// 透视阴影的剪影竖向压到的比例（高度收到这么多，像躺在地上）。
+const PERSPECTIVE_FLATTEN: f64 = 0.45;
+/// 透视阴影伸出图形的量 = 阴影偏移的距离 × 这个倍数（同样的偏移，透视阴影比向外投影伸得远，
+/// 才有「浮起来」的样子）。
+const PERSPECTIVE_REACH: f64 = 3.0;
+/// 剪影离地越远越朝偏移的横向分量斜过去：远端那条边比贴地的那条多挪「横向伸出量 × 这个倍数」。
+const PERSPECTIVE_LEAN: f64 = 2.0;
+
+/// 算透视阴影的副本（以元素框 `width` × `height` 为准，落在地上的影子那种画法）：
+/// - 剪影贴着顺偏移方向的那条横边压扁：偏移朝下（或纯水平）时贴底边、朝上时贴顶边，
+///   高度收到 [`PERSPECTIVE_FLATTEN`]；
+/// - 顺着偏移的横向分量斜切：离地远的那条边多挪「横向伸出量 × [`PERSPECTIVE_LEAN`]」；
+/// - 再朝偏移方向错开「距离 × [`PERSPECTIVE_REACH`]」。
+///
+/// 淡出从元素框沿偏移方向的前缘算起、再伸出一个错开量才淡尽，所以贴着图形的那一圈最浓。
+/// 偏移为 0 时朝右下方、不伸出（副本整个藏在图形下面）。模糊越大，滤镜区域放得越宽。
+fn perspective_shadow(
+    width: f64,
+    height: f64,
+    stroke_width: f64,
+    shadow: &Shadow,
+) -> PerspectiveShadow {
+    let (offset_x, offset_y) = (
+        if shadow.offset_x.is_finite() {
+            shadow.offset_x
+        } else {
+            0.0
+        },
+        if shadow.offset_y.is_finite() {
+            shadow.offset_y
+        } else {
+            0.0
+        },
+    );
+    let distance = offset_x.hypot(offset_y);
+    let diagonal = 1.0 / 2f64.sqrt();
+    let (ux, uy) = if distance > 1e-9 {
+        (offset_x / distance, offset_y / distance)
+    } else {
+        (diagonal, diagonal)
+    };
+    let (shift_x, shift_y) = (
+        ux * distance * PERSPECTIVE_REACH,
+        uy * distance * PERSPECTIVE_REACH,
+    );
+    let height = height.max(1.0);
+    let (cx, cy) = (width / 2.0, height / 2.0);
+    let downward = uy >= 0.0;
+    // 斜切：离地远的一边多挪 lean；除以高度得到每单位高度的横向偏移
+    let lean = PERSPECTIVE_LEAN * shift_x;
+    // SVG matrix(a b c d e f)：x' = a·x + c·y + e，y' = b·x + d·y + f
+    let (c, d) = (
+        if downward {
+            -lean / height
+        } else {
+            lean / height
+        },
+        PERSPECTIVE_FLATTEN,
+    );
+    let (e, f) = if downward {
+        (
+            lean + shift_x,
+            height * (1.0 - PERSPECTIVE_FLATTEN) + shift_y,
+        )
+    } else {
+        (shift_x, shift_y)
+    };
+    // 淡出（先在变换后的坐标里算，再换回副本的坐标）：从元素框沿偏移方向的前缘起，
+    // 伸出一个错开量才淡尽；没给偏移时留一小段，免得两端重合成全透明
+    let along = ux * cx + uy * cy + (ux.abs() * width + uy.abs() * height) / 2.0;
+    let fade = if distance > 1e-9 {
+        distance * PERSPECTIVE_REACH
+    } else {
+        1.0
+    };
+    let (nx, ny) = (ux * along, uy * along);
+    let (fx, fy) = (nx + ux * fade, ny + uy * fade);
+    // 副本坐标 → 变换后的坐标是上面的矩阵；这里要反过来
+    let undo = |x: f64, y: f64| (x - e - c * ((y - f) / d), (y - f) / d);
+    let (x1, y1) = undo(nx, ny);
+    let (x2, y2) = undo(fx, fy);
+    PerspectiveShadow {
+        matrix: format!("1 0 {} {} {} {}", num(c), num(d), num(e), num(f)),
+        x1,
+        y1,
+        x2,
+        y2,
+        region: perspective_region(width, height, stroke_width, (c, d, e, f), shadow.blur),
+    }
+    .tidied()
+}
+
+/// 模糊滤镜的区域：元素框（连同描边）经副本的变换后的外接框，四周再留出模糊的扩散。
+fn perspective_region(
+    width: f64,
+    height: f64,
+    stroke_width: f64,
+    matrix: (f64, f64, f64, f64),
+    blur: f64,
+) -> Bounds {
+    let (c, d, e, f) = matrix;
+    let half_stroke = stroke_width / 2.0;
+    let pad = blur.max(0.0) * 1.5 + 1.0;
+    let corners = [
+        (-half_stroke, -half_stroke),
+        (width + half_stroke, -half_stroke),
+        (-half_stroke, height + half_stroke),
+        (width + half_stroke, height + half_stroke),
+    ]
+    .map(|(x, y)| (x + c * y + e, d * y + f));
+    let (mut min_x, mut min_y) = corners[0];
+    let (mut max_x, mut max_y) = corners[0];
+    for (x, y) in corners {
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x);
+        max_y = max_y.max(y);
+    }
+    Bounds {
+        min_x: min_x - pad,
+        min_y: min_y - pad,
+        max_x: max_x + pad,
+        max_y: max_y + pad,
+    }
+}
+
+impl PerspectiveShadow {
+    /// 端点取到 1e-6 pt：浮点噪声不会变成 -3e-15 这种坐标。
+    fn tidied(self) -> Self {
+        let tidy = |value: f64| {
+            let rounded = (value * 1e6).round() / 1e6;
+            if rounded == 0.0 {
+                0.0
+            } else {
+                rounded
+            }
+        };
+        Self {
+            x1: tidy(self.x1),
+            y1: tidy(self.y1),
+            x2: tidy(self.x2),
+            y2: tidy(self.y2),
+            ..self
+        }
+    }
 }
 
 /// 不透明度字段的默认值（旧渲染项没有这些字段时按不透明）。
@@ -111,7 +280,7 @@ pub struct RenderItem {
     pub stroke_dasharray: Option<String>,
     /// 线型：给界面标出「当前值」用（画法仍看 `stroke_dasharray`）。
     pub dash: DashStyle,
-    /// 外阴影（只有形状有）：界面照它画投影。
+    /// 阴影（只有形状有）：向外投影 / 内阴影 / 透视阴影，种类看 `shadow_kind`。界面照它画。
     pub shadow: Option<Shadow>,
     /// 锁定：不能拖动 / 缩放 / 删除；点一下能选中（用来解锁）。
     #[serde(default)]
@@ -167,6 +336,16 @@ pub struct RenderItem {
     /// 决定哪些控件置灰用。一项都没开时不出现，旧场景没有这个字段时按全不保护。
     #[serde(default, skip_serializing_if = "Protection::is_empty")]
     pub protection: Protection,
+    /// 透视阴影的副本（只有带透视阴影的形状有）：变换矩阵、渐变淡出与滤镜区域都算好了。
+    /// 旧场景没有这个字段时为 `None`。
+    #[serde(default)]
+    #[ts(optional)]
+    pub perspective: Option<PerspectiveShadow>,
+    /// 图案 / 纹理填充（只有填充是图案 / 纹理的图形 / 文本框有）：`fill` 此时是背景色，
+    /// 前景色与单元的画法在这里。旧场景没有这个字段时为 `None`。
+    #[serde(default)]
+    #[ts(optional)]
+    pub pattern: Option<PatternPaint>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -245,6 +424,14 @@ pub fn render_element(
             paint_fill(&mut item, &shape.style.fill, base.width, base.height);
             paint_stroke(&mut item, &shape.style.stroke);
             item.shadow = shape.style.shadow.clone();
+            // 透视阴影：按元素框算出压扁、错开的剪影副本；其余种类只带参数
+            item.perspective = item
+                .shadow
+                .as_ref()
+                .filter(|shadow| shadow.shadow_kind == ShadowKind::Perspective)
+                .map(|shadow| {
+                    perspective_shadow(base.width, base.height, shape.style.stroke.width, shadow)
+                });
             // 符号包里的符号不在内置形状里：当前值靠 `stencil` 标
             item.shape = if shape.stencil.is_some() {
                 None
@@ -349,16 +536,36 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         text_box: Bounds::from_rect(0.0, 0.0, base.width, base.height),
         href: None,
         protection: base.protection,
+        perspective: None,
+        pattern: None,
     }
 }
 
-/// 把填充写进渲染项：颜色 / 不透明度，渐变再多给一份端点。
+/// 把填充写进渲染项：颜色 / 不透明度，渐变再多给一份端点，图案 / 纹理给整份单元。
 fn paint_fill(item: &mut RenderItem, fill: &Fill, width: f64, height: f64) {
-    item.fill = fill.flat_color().map(str::to_string);
+    match fill.kind {
+        FillKind::Pattern | FillKind::Texture => {
+            // 前景色与单元都在才画图案；缺了数据（不该发生）退回单色，内容不丢
+            if let (Some(foreground), Some(tile), Some(style)) =
+                (fill.flat_color(), fill.tile.as_ref(), fill.tile_style())
+            {
+                item.fill = Some(tile.background.clone());
+                item.pattern = Some(fill_tiles::paint(
+                    fill.kind,
+                    style,
+                    foreground,
+                    &tile.background,
+                ));
+            } else {
+                item.fill = fill.flat_color().map(str::to_string);
+            }
+        }
+        _ => item.fill = fill.flat_color().map(str::to_string),
+    }
     item.fill_opacity = fill.opacity.clamp(0.0, 1.0);
     // 只有渐变才带端点；渐变缺了数据（不该发生）就按起始色到起始色的渐变画，等于单色
     item.gradient = match fill.kind {
-        FillKind::None | FillKind::Solid => None,
+        FillKind::None | FillKind::Solid | FillKind::Pattern | FillKind::Texture => None,
         FillKind::Gradient => {
             let to = fill
                 .gradient
@@ -972,18 +1179,132 @@ fn dasharray(dash: DashStyle, stroke_width: f64) -> Option<String> {
     }
 }
 
-/// 外阴影的 SVG 滤镜：模糊半径是高斯标准差的两倍（与 CSS 的 `blur` 一致，界面同理）。
-/// 滤镜区域默认只比图形大一成，大阴影会被裁掉：按图形包围盒放宽。
-fn shadow_filter(id: usize, shadow: &Shadow) -> String {
+/// 阴影的 SVG 滤镜（整页导出用；界面在 `<defs>` 里照同样的结构画）。三种种类各一块：
+/// - 向外投影：一步 `feDropShadow`。模糊半径是高斯标准差的两倍（与 CSS 的 `blur` 一致，界面同理）。
+///   滤镜区域默认只比图形大一成，大阴影会被裁掉：按图形包围盒放宽。
+/// - 内阴影：见 [`inner_shadow_primitives`]。暗边只在图形里面，区域不用放宽。
+/// - 透视阴影：只做模糊（见 [`blur_primitive`]），压扁与错开在副本的变换上；区域按绝对坐标给
+///   （见 [`PerspectiveShadow::region`]）。
+fn shadow_filter(id: usize, item: &RenderItem) -> String {
+    let shadow = item.shadow.as_ref().expect("只有带阴影的渲染项才定义滤镜");
+    match shadow.shadow_kind {
+        ShadowKind::Outer => format!(
+            "<filter id=\"shadow-{id}\" x=\"-100%\" y=\"-100%\" width=\"300%\" height=\"300%\">\
+             <feDropShadow dx=\"{}\" dy=\"{}\" stdDeviation=\"{}\" flood-color=\"{}\" flood-opacity=\"{}\"/></filter>",
+            num(shadow.offset_x),
+            num(shadow.offset_y),
+            num(shadow.blur / 2.0),
+            escape_xml(&shadow.color),
+            num(shadow.opacity),
+        ),
+        ShadowKind::Inner => format!(
+            "<filter id=\"shadow-{id}\" x=\"-50%\" y=\"-50%\" width=\"200%\" height=\"200%\">{}</filter>",
+            inner_shadow_primitives(shadow)
+        ),
+        ShadowKind::Perspective => {
+            // 算不出副本时（不该发生）退回一个足够大的区域，模糊至少不会被裁光
+            let region = item
+                .perspective
+                .as_ref()
+                .map_or_else(
+                    || Bounds::from_rect(-100.0, -100.0, item.width + 200.0, item.height + 200.0),
+                    |perspective| perspective.region,
+                );
+            format!(
+                "<filter id=\"shadow-{id}\" filterUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\">{}</filter>",
+                num(region.min_x),
+                num(region.min_y),
+                num(region.width()),
+                num(region.height()),
+                blur_primitive(shadow)
+            )
+        }
+    }
+}
+
+/// 内阴影的滤镜原语（`<filter>` 里面那一串）：图形的剪影（`SourceAlpha`）模糊、朝偏移方向挪开，
+/// 再用原图形减去它——剩下的就是贴着内侧、在偏移反侧的一圈；染上阴影色、裁回图形里面，
+/// 最后叠在图形自己（`SourceGraphic`）上面。与界面画的是同一串，改这里要同步改画布。
+fn inner_shadow_primitives(shadow: &Shadow) -> String {
     format!(
-        "<filter id=\"shadow-{id}\" x=\"-100%\" y=\"-100%\" width=\"300%\" height=\"300%\">\
-         <feDropShadow dx=\"{}\" dy=\"{}\" stdDeviation=\"{}\" flood-color=\"{}\" flood-opacity=\"{}\"/></filter>",
+        "<feGaussianBlur in=\"SourceAlpha\" stdDeviation=\"{}\" result=\"blur\"/>\
+         <feOffset in=\"blur\" dx=\"{}\" dy=\"{}\" result=\"shift\"/>\
+         <feComposite in=\"SourceAlpha\" in2=\"shift\" operator=\"arithmetic\" k1=\"0\" k2=\"1\" k3=\"-1\" k4=\"0\" result=\"rim\"/>\
+         <feFlood flood-color=\"{}\" flood-opacity=\"{}\" result=\"ink\"/>\
+         <feComposite in=\"ink\" in2=\"rim\" operator=\"in\" result=\"shade\"/>\
+         <feComposite in=\"shade\" in2=\"SourceGraphic\" operator=\"over\"/>",
+        num(shadow.blur / 2.0),
         num(shadow.offset_x),
         num(shadow.offset_y),
-        num(shadow.blur / 2.0),
         escape_xml(&shadow.color),
         num(shadow.opacity),
     )
+}
+
+/// 只做高斯模糊的滤镜原语（透视阴影的副本用）。标准差是模糊半径的一半。
+fn blur_primitive(shadow: &Shadow) -> String {
+    format!(
+        "<feGaussianBlur stdDeviation=\"{}\"/>",
+        num(shadow.blur / 2.0)
+    )
+}
+
+/// 透视阴影副本的淡出渐变：贴着图形的一端是阴影色（带阴影的不透明度），伸得远的一端透明。
+/// 端点在副本自己的坐标系里（[`PerspectiveShadow`]）。
+fn fade_def(id: usize, perspective: &PerspectiveShadow, shadow: &Shadow) -> String {
+    format!(
+        "<linearGradient id=\"fade-{id}\" gradientUnits=\"userSpaceOnUse\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\">\
+         <stop offset=\"0\" stop-color=\"{}\" stop-opacity=\"{}\"/><stop offset=\"1\" stop-color=\"{}\" stop-opacity=\"0\"/></linearGradient>",
+        num(perspective.x1),
+        num(perspective.y1),
+        num(perspective.x2),
+        num(perspective.y2),
+        escape_xml(&shadow.color),
+        num(shadow.opacity),
+        escape_xml(&shadow.color),
+    )
+}
+
+/// 图案 / 纹理的平铺单元：背景色铺一块矩形，前景的描边按线宽归并成几条路径、填充并成一条
+/// （单元坐标，`userSpaceOnUse`：跟着引用它的图形走，旋转、镜像、平移都不串位）。
+fn pattern_def(id: usize, pattern: &PatternPaint) -> String {
+    let mut out = format!(
+        "<pattern id=\"pattern-{id}\" patternUnits=\"userSpaceOnUse\" width=\"{}\" height=\"{}\">\
+         <rect width=\"{}\" height=\"{}\" fill=\"{}\"/>",
+        num(pattern.width),
+        num(pattern.height),
+        num(pattern.width),
+        num(pattern.height),
+        escape_xml(&pattern.background)
+    );
+    let mut strokes: Vec<(f64, Vec<&str>)> = Vec::new();
+    let mut fills: Vec<&str> = Vec::new();
+    for shape in &pattern.shapes {
+        match shape.stroke {
+            Some(width) => match strokes.iter_mut().find(|(seen, _)| *seen == width) {
+                Some((_, paths)) => paths.push(&shape.d),
+                None => strokes.push((width, vec![&shape.d])),
+            },
+            None => fills.push(&shape.d),
+        }
+    }
+    if !fills.is_empty() {
+        out.push_str(&format!(
+            "<path d=\"{}\" fill=\"{}\"/>",
+            escape_xml(&fills.join("")),
+            escape_xml(&pattern.foreground)
+        ));
+    }
+    for (width, paths) in strokes {
+        out.push_str(&format!(
+            "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+            escape_xml(&paths.join("")),
+            escape_xml(&pattern.foreground),
+            num(width)
+        ));
+    }
+    out.push_str("</pattern>");
+    out
 }
 
 /// 渲染项元素框内的变换串：绕中心旋转 + 镜像，不含位移。
@@ -1044,8 +1365,9 @@ pub fn page_to_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
 
 /// 整页的 SVG 片段（与 [`page_to_svg`] 同一份内容，只是不带外层 `<svg>`）：坐标以页面左上角
 /// 为原点、单位是页面单位（pt），调用方套上自己的 `<svg viewBox="0 0 宽 高">` 就能画——
-/// 内置模板的缩略图这样嵌进首页。带阴影的图形会在片段里写 `<defs>`，滤镜 id 是 `shadow-<序号>`：
-/// 同一个页面里嵌多段这样的片段会撞 id，缩略图这类要反复嵌的场景别用阴影。
+/// 内置模板的缩略图这样嵌进首页。带阴影 / 渐变 / 图案的图形会在片段里写 `<defs>`，id 是
+/// `shadow-<序号>` / `gradient-<序号>` / `fade-<序号>` / `pattern-<序号>`：同一个页面里嵌多段
+/// 这样的片段会撞 id，缩略图这类要反复嵌的场景别用阴影。
 pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
     let items = render_page(page, measurer);
     let mut out = String::new();
@@ -1062,18 +1384,34 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
         .iter()
         .filter(|item| item.gradient.is_some())
         .collect();
-    if !shadows.is_empty() || !gradients.is_empty() {
+    // 透视阴影的淡出渐变与图案 / 纹理的单元各有自己的 id 序列
+    let fades: Vec<&RenderItem> = items
+        .iter()
+        .filter(|item| item.perspective.is_some())
+        .collect();
+    let patterns: Vec<&RenderItem> = items.iter().filter(|item| item.pattern.is_some()).collect();
+    if !shadows.is_empty() || !gradients.is_empty() || !fades.is_empty() || !patterns.is_empty() {
         out.push_str("<defs>");
         for (index, item) in shadows.iter().enumerate() {
-            out.push_str(&shadow_filter(
-                index,
-                item.shadow.as_ref().expect("筛过：有阴影"),
-            ));
+            out.push_str(&shadow_filter(index, item));
         }
         for (index, item) in gradients.iter().enumerate() {
             out.push_str(&gradient_def(
                 index,
                 item.gradient.as_ref().expect("筛过：有渐变"),
+            ));
+        }
+        for (index, item) in fades.iter().enumerate() {
+            out.push_str(&fade_def(
+                index,
+                item.perspective.as_ref().expect("筛过：有透视阴影"),
+                item.shadow.as_ref().expect("透视阴影一定带着阴影参数"),
+            ));
+        }
+        for (index, item) in patterns.iter().enumerate() {
+            out.push_str(&pattern_def(
+                index,
+                item.pattern.as_ref().expect("筛过：有图案"),
             ));
         }
         out.push_str("</defs>\n");
@@ -1087,25 +1425,55 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
             .iter()
             .position(|tinted| tinted.id == item.id)
             .filter(|_| item.gradient.is_some());
+        let fade_index = fades
+            .iter()
+            .position(|cast| cast.id == item.id)
+            .filter(|_| item.perspective.is_some());
+        let pattern_index = patterns
+            .iter()
+            .position(|tiled| tiled.id == item.id)
+            .filter(|_| item.pattern.is_some());
         let local = item_local_transform(item, true);
-        // 渐变的填充写 `url(#gradient-N)`，其余写颜色；不透明度不是 1 时带上
-        let fill = match gradient_index {
-            Some(index) => format!("url(#gradient-{index})"),
-            None => item.fill.as_deref().unwrap_or("none").to_string(),
+        // 渐变 / 图案的填充写 `url(#…)`，其余写颜色；不透明度不是 1 时带上
+        let fill = match (gradient_index, pattern_index) {
+            (Some(index), _) => format!("url(#gradient-{index})"),
+            (None, Some(index)) => format!("url(#pattern-{index})"),
+            (None, None) => item.fill.as_deref().unwrap_or("none").to_string(),
         };
         let paint = paint_attrs(item);
-        let shape_transform = match shadow_index {
-            // 带阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图形旋转
-            Some(index) => {
+        // 透视阴影的副本垫在图形下面：外层组只平移并挂模糊滤镜，里面一层套压扁、错开的矩阵；
+        // 剪影用淡出渐变填、描（描边一并算进剪影）
+        if let (Some(shadow_index), Some(fade_index), Some(perspective)) =
+            (shadow_index, fade_index, item.perspective.as_ref())
+        {
+            if let Some(path) = &item.path {
                 out.push_str(&format!(
-                    "<g transform=\"translate({} {})\" filter=\"url(#shadow-{index})\">",
+                    "<g transform=\"translate({} {})\" filter=\"url(#shadow-{shadow_index})\">\
+                     <g transform=\"matrix({})\">\
+                     <path d=\"{}\" fill=\"url(#fade-{fade_index})\" stroke=\"url(#fade-{fade_index})\" stroke-width=\"{}\" stroke-linejoin=\"round\" stroke-linecap=\"round\" transform=\"{}\"/>\
+                     </g></g>\n",
                     num(item.x),
-                    num(item.y)
+                    num(item.y),
+                    perspective.matrix,
+                    escape_xml(path),
+                    num(item.stroke_width),
+                    local,
                 ));
-                local.clone()
             }
-            // 不带阴影：位移直接写在路径上
-            None => item_transform(item, true),
+        }
+        // 图形自己：向外投影 / 内阴影时滤镜挂在外层组上（坐标系只平移、不旋转，投影方向不随
+        // 图形旋转）；透视阴影的滤镜已经用在副本上，图形本身照常把位移写在路径上
+        let shadowed = shadow_index.is_some() && item.perspective.is_none();
+        let shape_transform = if shadowed {
+            out.push_str(&format!(
+                "<g transform=\"translate({} {})\" filter=\"url(#shadow-{})\">",
+                num(item.x),
+                num(item.y),
+                shadow_index.expect("带阴影")
+            ));
+            local.clone()
+        } else {
+            item_transform(item, true)
         };
         if item.kind == RenderItemKind::Image {
             // 图片：`href` 得是能直接用的地址（data URL）——`asset:` 引用由调用方先换成它
@@ -1167,7 +1535,7 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
                 shape_transform,
             ));
         }
-        if shadow_index.is_some() {
+        if shadowed {
             out.push_str("</g>\n");
         }
         if !item.text.is_empty() {
@@ -2568,6 +2936,7 @@ mod tests {
                     color: Some("#d9ecff".to_string()),
                     opacity: 0.5,
                     gradient: None,
+                    tile: None,
                 },
                 stroke: Stroke {
                     color: "#0b5ed7".to_string(),
@@ -2954,5 +3323,480 @@ mod tests {
         json.as_object_mut().expect("object").remove("protection");
         let back: RenderItem = serde_json::from_value(json).expect("deserialize");
         assert!(back.protection.is_empty());
+    }
+
+    // ---- 阴影与填充的种类扩展：内阴影 / 透视阴影、图案 / 纹理填充 ----
+
+    use crate::engine::model::TileStyle;
+
+    fn assert_near(actual: f64, expected: f64, what: &str) {
+        assert!(
+            (actual - expected).abs() < 1e-3,
+            "{what}: {actual} ≠ {expected}"
+        );
+    }
+
+    #[test]
+    fn inner_shadow_only_carries_parameters_and_renders_its_filter_in_the_export() {
+        let mut element = shape("a", 10.0, 20.0, 120.0, 60.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.style.shadow = Some(Shadow {
+                shadow_kind: ShadowKind::Inner,
+                blur: 8.0,
+                ..Shadow::default()
+            });
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        // 内阴影只带参数：没有副本，其余与向外投影一样
+        let shadow = items[0].shadow.as_ref().expect("有阴影");
+        assert_eq!(shadow.shadow_kind, ShadowKind::Inner);
+        assert_eq!(
+            (shadow.blur, shadow.offset_x, shadow.offset_y),
+            (8.0, 3.0, 3.0)
+        );
+        assert!(items[0].perspective.is_none());
+        assert!(items[0].pattern.is_none());
+        // 导出：滤镜是「剪影模糊 → 挪开 → 原剪影减去它 → 染色 → 裁回图形 → 叠在图形上」这一串
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        let primitives = "<feGaussianBlur in=\"SourceAlpha\" stdDeviation=\"4\" result=\"blur\"/>\
+             <feOffset in=\"blur\" dx=\"3\" dy=\"3\" result=\"shift\"/>\
+             <feComposite in=\"SourceAlpha\" in2=\"shift\" operator=\"arithmetic\" k1=\"0\" k2=\"1\" k3=\"-1\" k4=\"0\" result=\"rim\"/>\
+             <feFlood flood-color=\"#000000\" flood-opacity=\"0.3\" result=\"ink\"/>\
+             <feComposite in=\"ink\" in2=\"rim\" operator=\"in\" result=\"shade\"/>\
+             <feComposite in=\"shade\" in2=\"SourceGraphic\" operator=\"over\"/>";
+        assert_eq!(inner_shadow_primitives(shadow), primitives);
+        assert!(
+            svg.contains(&format!(
+                "<defs><filter id=\"shadow-0\" x=\"-50%\" y=\"-50%\" width=\"200%\" height=\"200%\">{primitives}</filter></defs>"
+            )),
+            "{svg}"
+        );
+        // 与向外投影一样挂在只平移的外层组上：暗边的方向不随图形旋转
+        assert!(
+            svg.contains("<g transform=\"translate(10 20)\" filter=\"url(#shadow-0)\"><path"),
+            "{svg}"
+        );
+        assert!(!svg.contains("feDropShadow"), "{svg}");
+        // 连接线与文本框照旧没有阴影
+        let mut text = Element::Text(TextElement {
+            base: ElementBase::new(0.0, 0.0, 120.0, 40.0),
+            text: centered_text("x"),
+            style: Default::default(),
+        });
+        if let Element::Text(text) = &mut text {
+            text.base.id = "t".to_string();
+        }
+        let items = render_page(&page_with(vec![text]), &FakeMeasurer);
+        assert!(items[0].shadow.is_none() && items[0].perspective.is_none());
+    }
+
+    #[test]
+    fn perspective_shadow_is_a_flattened_leaning_silhouette_under_the_shape() {
+        let mut element = shape("a", 10.0, 20.0, 100.0, 50.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.style.shadow = Some(Shadow {
+                shadow_kind: ShadowKind::Perspective,
+                ..Shadow::default()
+            });
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        let item = &items[0];
+        assert_eq!(
+            item.shadow.as_ref().expect("有阴影").shadow_kind,
+            ShadowKind::Perspective
+        );
+        let perspective = item.perspective.as_ref().expect("透视阴影带副本");
+        // 默认偏移 (3, 3)：错开量是距离的 3 倍 → (9, 9)。剪影贴底边压到 45%，顶边比底边多挪
+        // 横向伸出量的 2 倍（18）：x' = x − 0.36·y + 27，y' = 0.45·y + 36.5
+        assert_eq!(perspective.matrix, "1 0 -0.36 0.45 27 36.5");
+        // 副本的四个角：(27, 36.5) (127, 36.5) (9, 59) (109, 59)：从图形右边与下边探出来
+        let (c, d, e, f) = (-0.36, 0.45, 27.0, 36.5);
+        let corner = |x: f64, y: f64| (x + c * y + e, d * y + f);
+        assert_eq!(corner(0.0, 0.0), (27.0, 36.5));
+        assert_eq!(corner(100.0, 0.0), (127.0, 36.5));
+        assert_eq!(corner(0.0, 50.0), (9.0, 59.0));
+        assert_eq!(corner(100.0, 50.0), (109.0, 59.0));
+        // 淡出：从元素框沿偏移方向的前缘（前角在偏移方向上的投影 (75, 75)）到再伸出一个错开量
+        // (84, 84)，换回副本的坐标
+        let undo = |x: f64, y: f64| (x - e - c * ((y - f) / d), (y - f) / d);
+        let (nx, ny) = undo(75.0, 75.0);
+        let (fx, fy) = undo(84.0, 84.0);
+        assert_near(perspective.x1, nx, "x1");
+        assert_near(perspective.y1, ny, "y1");
+        assert_near(perspective.x2, fx, "x2");
+        assert_near(perspective.y2, fy, "y2");
+        // 滤镜区域：副本的外接框 (8.32, 36.28)–(127.68, 59.23) 四周再留 6 × 1.5 + 1
+        let region = perspective.region;
+        assert_near(region.min_x, 8.32 - 10.0, "min_x");
+        assert_near(region.min_y, 36.275 - 10.0, "min_y");
+        assert_near(region.max_x, 127.68 + 10.0, "max_x");
+        assert_near(region.max_y, 59.225 + 10.0, "max_y");
+
+        // 导出：滤镜只做模糊、区域按绝对坐标；副本垫在图形下面（外层组只平移，里面套矩阵）；
+        // 图形自己照常把位移写在路径上，排在副本后面
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        assert!(
+            svg.contains(&format!(
+                "<defs><filter id=\"shadow-0\" filterUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\">\
+                 <feGaussianBlur stdDeviation=\"3\"/></filter>",
+                num(region.min_x),
+                num(region.min_y),
+                num(region.width()),
+                num(region.height())
+            )),
+            "{svg}"
+        );
+        assert!(
+            svg.contains(&format!(
+                "<linearGradient id=\"fade-0\" gradientUnits=\"userSpaceOnUse\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\">\
+                 <stop offset=\"0\" stop-color=\"#000000\" stop-opacity=\"0.3\"/>\
+                 <stop offset=\"1\" stop-color=\"#000000\" stop-opacity=\"0\"/></linearGradient></defs>",
+                num(perspective.x1),
+                num(perspective.y1),
+                num(perspective.x2),
+                num(perspective.y2)
+            )),
+            "{svg}"
+        );
+        let copy = format!(
+            "<g transform=\"translate(10 20)\" filter=\"url(#shadow-0)\">\
+             <g transform=\"matrix(1 0 -0.36 0.45 27 36.5)\">\
+             <path d=\"{}\" fill=\"url(#fade-0)\" stroke=\"url(#fade-0)\" stroke-width=\"1\" stroke-linejoin=\"round\" stroke-linecap=\"round\" transform=\"{}\"/>\
+             </g></g>\n",
+            item.path.as_deref().expect("轮廓"),
+            item_local_transform(item, true)
+        );
+        let copy_at = svg
+            .find(&copy)
+            .unwrap_or_else(|| panic!("副本垫在图形下面：{svg}"));
+        let own_at = svg
+            .find(
+                "fill=\"#ffffff\" stroke=\"#191919\" stroke-width=\"1\" \
+                 stroke-linejoin=\"round\" stroke-linecap=\"round\" transform=\"translate(10 20)\"/>",
+            )
+            .expect("图形自己照常把位移写在路径上");
+        assert!(own_at > copy_at, "{svg}");
+        assert!(!svg.contains("feDropShadow"), "{svg}");
+
+        // 图形旋转时副本的矩阵不变（投影方向不随图形旋转），滤镜仍在只平移的组上
+        let mut rotated = shape("b", 10.0, 20.0, 100.0, 50.0);
+        if let Element::Shape(shape) = &mut rotated {
+            shape.base.rotation = 45.0;
+            shape.style.shadow = Some(Shadow {
+                shadow_kind: ShadowKind::Perspective,
+                ..Shadow::default()
+            });
+        }
+        let rotated = &render_page(&page_with(vec![rotated]), &FakeMeasurer)[0];
+        assert_eq!(rotated.perspective, item.perspective);
+    }
+
+    #[test]
+    fn perspective_shadow_follows_the_offset_direction_and_distance() {
+        let item_of = |offset_x: f64, offset_y: f64| {
+            let mut element = shape("a", 0.0, 0.0, 100.0, 50.0);
+            if let Element::Shape(shape) = &mut element {
+                shape.style.shadow = Some(Shadow {
+                    shadow_kind: ShadowKind::Perspective,
+                    offset_x,
+                    offset_y,
+                    ..Shadow::default()
+                });
+            }
+            render_page(&page_with(vec![element]), &FakeMeasurer).remove(0)
+        };
+        let corners_of = |matrix: &str| {
+            let numbers: Vec<f64> = matrix
+                .split(' ')
+                .map(|number| number.parse().expect("矩阵里的数"))
+                .collect();
+            let (c, d, e, f) = (numbers[2], numbers[3], numbers[4], numbers[5]);
+            [(0.0, 0.0), (100.0, 0.0), (0.0, 50.0), (100.0, 50.0)]
+                .map(|(x, y)| (x + c * y + e, d * y + f))
+        };
+        // 偏移朝左上：副本贴顶边、探到上边与左边（与朝右下的那个关于中心对称）
+        let up = item_of(-3.0, -3.0).perspective.expect("副本");
+        assert_eq!(up.matrix, "1 0 -0.36 0.45 -9 -9");
+        assert_eq!(
+            corners_of(&up.matrix),
+            [(-9.0, -9.0), (91.0, -9.0), (-27.0, 13.5), (73.0, 13.5)]
+        );
+        let (nx, ny) = ((0.0 - -9.0) - (-0.36) * 20.0, 20.0);
+        assert_near(up.x1, nx, "x1");
+        assert_near(up.y1, ny, "y1");
+        assert_near(up.x2, 0.0, "x2");
+        assert_near(up.y2, 0.0, "y2");
+        // 纯竖直的偏移：不斜切，副本在正下方（伸出量 4 × 3 = 12）
+        let down = item_of(0.0, 4.0).perspective.expect("副本");
+        assert_eq!(down.matrix, "1 0 0 0.45 0 39.5");
+        assert_eq!(
+            corners_of(&down.matrix),
+            [(0.0, 39.5), (100.0, 39.5), (0.0, 62.0), (100.0, 62.0)]
+        );
+        // 纯水平的偏移：贴底边压扁、往右挪，没有竖向的伸出
+        let right = item_of(4.0, 0.0).perspective.expect("副本");
+        assert_eq!(right.matrix, "1 0 -0.48 0.45 36 27.5");
+        // 距离越大伸得越远：偏移翻倍，矩阵的平移部分跟着翻倍
+        let far = item_of(6.0, 6.0).perspective.expect("副本");
+        assert_eq!(far.matrix, "1 0 -0.72 0.45 54 45.5");
+        // 没给偏移：朝右下方、不伸出（副本整个藏在图形下面）
+        let zero = item_of(0.0, 0.0).perspective.expect("副本");
+        assert_eq!(zero.matrix, "1 0 0 0.45 0 27.5");
+        assert_eq!(
+            corners_of(&zero.matrix),
+            [(0.0, 27.5), (100.0, 27.5), (0.0, 50.0), (100.0, 50.0)]
+        );
+        // 非法的偏移 / 模糊（NaN）按 0 算，不出 NaN 坐标
+        let broken = Shadow {
+            shadow_kind: ShadowKind::Perspective,
+            offset_x: f64::NAN,
+            offset_y: f64::NAN,
+            blur: f64::NAN,
+            ..Shadow::default()
+        };
+        let sane = perspective_shadow(100.0, 50.0, 1.0, &broken);
+        assert_eq!(sane.matrix, "1 0 0 0.45 0 27.5");
+        assert!(
+            [
+                sane.x1,
+                sane.y1,
+                sane.x2,
+                sane.y2,
+                sane.region.min_x,
+                sane.region.max_y
+            ]
+            .iter()
+            .all(|value| value.is_finite()),
+            "{sane:?}"
+        );
+    }
+
+    #[test]
+    fn pattern_and_texture_fills_carry_their_tile_and_render_an_svg_pattern() {
+        let mut element = shape("a", 10.0, 20.0, 100.0, 50.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.style.fill = Fill::pattern(TileStyle::Brick, "#191919", "#ffffff");
+            shape.style.fill.opacity = 0.6;
+        }
+        let mut weave = shape("b", 0.0, 200.0, 80.0, 80.0);
+        if let Element::Shape(shape) = &mut weave {
+            shape.style.fill = Fill::texture(TileStyle::Weave, "#515a6e", "#f4f4f4");
+        }
+        let mut text = Element::Text(TextElement {
+            base: ElementBase::new(300.0, 0.0, 120.0, 40.0),
+            text: centered_text("图案底"),
+            style: crate::engine::model::TextBoxStyle {
+                fill: Fill::pattern(TileStyle::Dots, "#c0392b", "#fff8ef"),
+                ..Default::default()
+            },
+        });
+        if let Element::Text(text) = &mut text {
+            text.base.id = "t".to_string();
+        }
+        let page = page_with(vec![element, weave, text]);
+        let items = render_page(&page, &FakeMeasurer);
+        // 图案：平铺色是背景色，前景与单元的画法在 pattern 里；不带渐变
+        let pattern = items[0].pattern.as_ref().expect("图案");
+        assert_eq!(items[0].fill.as_deref(), Some("#ffffff"));
+        assert_eq!(items[0].fill_opacity, 0.6);
+        assert!(items[0].gradient.is_none());
+        assert_eq!(
+            (
+                pattern.kind,
+                pattern.style,
+                pattern.foreground.as_str(),
+                pattern.background.as_str(),
+                pattern.width,
+                pattern.height
+            ),
+            (
+                FillKind::Pattern,
+                TileStyle::Brick,
+                "#191919",
+                "#ffffff",
+                16.0,
+                8.0
+            )
+        );
+        assert_eq!(pattern.shapes, fill_tiles::tile_of(TileStyle::Brick).shapes);
+        // 纹理同理；文本框的底也能用图案
+        let texture = items[1].pattern.as_ref().expect("纹理");
+        assert_eq!(
+            (texture.kind, texture.style, items[1].fill.as_deref()),
+            (FillKind::Texture, TileStyle::Weave, Some("#f4f4f4"))
+        );
+        let box_pattern = items[2].pattern.as_ref().expect("文本框的图案");
+        assert_eq!(
+            (
+                box_pattern.kind,
+                box_pattern.style,
+                box_pattern.background.as_str()
+            ),
+            (FillKind::Pattern, TileStyle::Dots, "#fff8ef")
+        );
+        // 导出：<defs> 里的单元是「背景矩形 + 前景图形」，填充引用它，透明度照带
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        assert!(
+            svg.contains(
+                "<defs><pattern id=\"pattern-0\" patternUnits=\"userSpaceOnUse\" width=\"16\" height=\"8\">\
+                 <rect width=\"16\" height=\"8\" fill=\"#ffffff\"/>\
+                 <path d=\"M-1 0H17M-1 4H17M0 -1V5M8 -1V5M4 3V9M12 3V9\" fill=\"none\" stroke=\"#191919\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></pattern>"
+            ),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("<pattern id=\"pattern-1\" patternUnits=\"userSpaceOnUse\" width=\"16\" height=\"16\">\
+                 <rect width=\"16\" height=\"16\" fill=\"#f4f4f4\"/>\
+                 <path d=\"M-1 2H1V6H-1ZM7 2H17V6H7ZM-1 10H9V14H-1ZM15 10H17V14H15ZM2 -1H6V9H2ZM2 15H6V17H2ZM10 -1H14V1H10ZM10 7H14V17H10Z\" fill=\"#515a6e\"/></pattern>"),
+            "{svg}"
+        );
+        // 点阵：圆是填充的前景图形
+        assert!(
+            svg.contains("<pattern id=\"pattern-2\" patternUnits=\"userSpaceOnUse\" width=\"8\" height=\"8\">\
+                 <rect width=\"8\" height=\"8\" fill=\"#fff8ef\"/>\
+                 <path d=\"M1 2A1 1 0 1 1 3 2A1 1 0 1 1 1 2ZM5 6A1 1 0 1 1 7 6A1 1 0 1 1 5 6Z\" fill=\"#c0392b\"/></pattern></defs>"),
+            "{svg}"
+        );
+        assert!(
+            svg.contains("fill=\"url(#pattern-0)\" stroke=\"#191919\" stroke-width=\"1\" fill-opacity=\"0.6\""),
+            "{svg}"
+        );
+        assert!(svg.contains("fill=\"url(#pattern-1)\""), "{svg}");
+        assert!(
+            svg.contains(
+                "<rect x=\"0\" y=\"0\" width=\"120\" height=\"40\" fill=\"url(#pattern-2)\""
+            ),
+            "{svg}"
+        );
+        assert!(!svg.contains("<linearGradient"), "{svg}");
+        // 单色 / 渐变 / 无填充不带单元
+        for plain in [
+            Fill::none(),
+            Fill::solid("#ffffff"),
+            Fill::gradient("#ffffff", "#0b5ed7", 90.0),
+        ] {
+            let mut element = shape("c", 0.0, 0.0, 10.0, 10.0);
+            if let Element::Shape(shape) = &mut element {
+                shape.style.fill = plain;
+            }
+            let item = &render_page(&page_with(vec![element]), &FakeMeasurer)[0];
+            assert!(item.pattern.is_none());
+        }
+        // 图案缺了单元数据（不该发生）：退回前景色的单色，内容不丢
+        let mut missing = shape("d", 0.0, 0.0, 10.0, 10.0);
+        if let Element::Shape(shape) = &mut missing {
+            shape.style.fill = Fill {
+                tile: None,
+                ..Fill::pattern(TileStyle::Brick, "#191919", "#ffffff")
+            };
+        }
+        let item = &render_page(&page_with(vec![missing]), &FakeMeasurer)[0];
+        assert_eq!(
+            (item.fill.as_deref(), item.pattern.is_none()),
+            (Some("#191919"), true)
+        );
+    }
+
+    #[test]
+    fn a_page_with_every_new_kind_exports_one_defs_block_in_draw_order() {
+        let shadow_of = |shadow_kind| Shadow {
+            shadow_kind,
+            ..Shadow::default()
+        };
+        let mut inner = shape("inner", 10.0, 20.0, 120.0, 60.0);
+        if let Element::Shape(shape) = &mut inner {
+            shape.style.shadow = Some(shadow_of(ShadowKind::Inner));
+        }
+        let mut cast = shape("cast", 10.0, 120.0, 120.0, 60.0);
+        if let Element::Shape(shape) = &mut cast {
+            shape.style.shadow = Some(shadow_of(ShadowKind::Perspective));
+            shape.style.fill = Fill::pattern(TileStyle::Grid, "#0b5ed7", "#e8f1fd");
+        }
+        let mut outer = shape("outer", 10.0, 220.0, 120.0, 60.0);
+        if let Element::Shape(shape) = &mut outer {
+            shape.style.shadow = Some(shadow_of(ShadowKind::Outer));
+        }
+        let mut plain = shape("plain", 10.0, 320.0, 120.0, 60.0);
+        if let Element::Shape(shape) = &mut plain {
+            shape.style.fill = Fill::gradient("#ffffff", "#0b5ed7", 90.0);
+        }
+        let page = page_with(vec![inner, cast, outer, plain]);
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        // 只有一个 <defs>；每种定义按各自的序号编号，不重不漏
+        assert_eq!(svg.matches("<defs>").count(), 1, "{svg}");
+        assert_eq!(svg.matches("</defs>").count(), 1, "{svg}");
+        assert_eq!(svg.matches("id=\"shadow-").count(), 3, "{svg}");
+        assert_eq!(svg.matches("id=\"fade-").count(), 1, "{svg}");
+        assert_eq!(svg.matches("id=\"pattern-").count(), 1, "{svg}");
+        assert_eq!(svg.matches("id=\"gradient-").count(), 1, "{svg}");
+        // 标签配平：每个挂滤镜的组都收了尾
+        assert_eq!(
+            svg.matches("<g ").count(),
+            svg.matches("</g>").count(),
+            "{svg}"
+        );
+        // 绘制顺序照旧：内阴影、透视阴影、向外投影、渐变依次出现
+        let order = [
+            svg.find("translate(10 20)").expect("内阴影"),
+            svg.find("translate(10 120)").expect("透视阴影"),
+            svg.find("translate(10 220)").expect("向外投影"),
+            svg.find("url(#gradient-0)").expect("渐变"),
+        ];
+        assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+        // 三块滤镜各是各的样子
+        assert!(svg.contains("feOffset"), "{svg}");
+        assert!(
+            svg.contains("<feGaussianBlur stdDeviation=\"3\"/></filter>"),
+            "{svg}"
+        );
+        assert!(svg.contains("<feDropShadow"), "{svg}");
+        // 缩略图走的也是这个片段：带新种类的页面照样出一段完整的片段
+        let fragment = page_svg_fragment(&page, &FakeMeasurer);
+        assert!(
+            fragment.starts_with("<defs>") && svg.contains(&fragment),
+            "{fragment}"
+        );
+    }
+
+    #[test]
+    fn old_render_items_and_old_shadows_read_back_with_the_old_behaviour() {
+        let mut element = shape("a", 0.0, 0.0, 10.0, 10.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.style.shadow = Some(Shadow::default());
+        }
+        let item = &render_page(&page_with(vec![element]), &FakeMeasurer)[0];
+        // 旧场景的渲染项没有 perspective / pattern 两个字段
+        let mut json = serde_json::to_value(item).expect("serialize");
+        let object = json.as_object_mut().expect("object");
+        assert!(object.contains_key("perspective") && object.contains_key("pattern"));
+        object.remove("perspective");
+        object.remove("pattern");
+        let back: RenderItem = serde_json::from_value(json).expect("deserialize");
+        assert!(back.perspective.is_none() && back.pattern.is_none());
+        assert_eq!(back.shadow, item.shadow);
+        // 旧场景的阴影没有 shadow_kind：按向外投影，于是没有副本
+        let mut legacy = serde_json::to_value(item).expect("serialize");
+        legacy["shadow"]
+            .as_object_mut()
+            .expect("object")
+            .remove("shadow_kind");
+        let back: RenderItem = serde_json::from_value(legacy).expect("deserialize");
+        assert_eq!(
+            back.shadow.as_ref().map(|shadow| shadow.shadow_kind),
+            Some(ShadowKind::Outer)
+        );
+        assert!(back.perspective.is_none());
+        // 旧文档里的图形只有原先那几种填充：没有单元数据，渲染项也不带
+        let old_fill = serde_json::json!({ "kind": "solid", "color": "#ffffff", "opacity": 1.0, "gradient": null });
+        let fill: Fill = serde_json::from_value(old_fill).expect("deserialize");
+        let mut element = shape("b", 0.0, 0.0, 10.0, 10.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.style.fill = fill;
+        }
+        let item = &render_page(&page_with(vec![element]), &FakeMeasurer)[0];
+        assert_eq!(item.fill.as_deref(), Some("#ffffff"));
+        assert!(item.pattern.is_none());
     }
 }

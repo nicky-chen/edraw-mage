@@ -24,8 +24,8 @@ use crate::engine::dto::{
 use crate::engine::geom::{rotate_vector, Point};
 use crate::engine::history_kind::HistoryKind;
 use crate::engine::model::{
-    AutoFit, Element, Fill, FillKind, LineStyle, Page, Shadow, ShapeElement, Stroke, TextElement,
-    TextProps, TextStyle, VAlign,
+    AutoFit, Element, Fill, FillKind, LineStyle, Page, Shadow, ShapeElement, ShapeStyle, Stroke,
+    TextElement, TextProps, TextStyle, TileFill, TileStyle, VAlign,
 };
 use crate::engine::ops;
 use crate::engine::protection::ProtectionAspect;
@@ -57,6 +57,19 @@ fn validate_style_request(req: &StyleRequest) -> AppResult<()> {
                 }
                 if let Some(gradient) = &fill.gradient {
                     validate_color(&gradient.to, "渐变终止颜色")?;
+                }
+            }
+            // 图案 / 纹理：前景色在 `color` 上，背景色在单元数据里
+            FillKind::Pattern | FillKind::Texture => {
+                let what = match fill.kind {
+                    FillKind::Texture => "纹理",
+                    _ => "图案",
+                };
+                if let Some(color) = &fill.color {
+                    validate_color(color, &format!("{what}前景色"))?;
+                }
+                if let Some(background) = fill.tile.as_ref().map(|tile| tile.background.as_str()) {
+                    validate_color(background, &format!("{what}背景色"))?;
                 }
             }
         }
@@ -172,12 +185,31 @@ pub fn handle_element_style_set(state: &mut EngineState, req: StyleRequest) -> A
 }
 
 /// 把界面下发的填充收进 0–1：不透明度越界按两端的值算，不是数字按不透明算。
+/// 图案 / 纹理一定带着单元数据（样式与种类对不上族时按种类的默认样式；没给的颜色补默认值，
+/// 给了的一般先经 `validate_style_request` 校验过），其余种类不带单元数据。
 fn normalize_fill(mut fill: Fill) -> Fill {
     fill.opacity = if fill.opacity.is_finite() {
         fill.opacity.clamp(0.0, 1.0)
     } else {
         1.0
     };
+    if fill.is_tiled() {
+        let defaults = ShapeStyle::default();
+        let style = fill
+            .tile_style()
+            .unwrap_or_else(|| TileStyle::default_for(fill.kind));
+        let background = fill
+            .tile
+            .map(|tile| tile.background)
+            .filter(|background| !background.is_empty())
+            .unwrap_or_else(|| defaults.fill.flat_color().expect("默认填充色").to_string());
+        if fill.color.as_deref().is_none_or(str::is_empty) {
+            fill.color = Some(defaults.stroke.color);
+        }
+        fill.tile = Some(TileFill { style, background });
+    } else {
+        fill.tile = None;
+    }
     fill
 }
 
@@ -897,6 +929,7 @@ mod tests {
                     color: None,
                     opacity: 1.0,
                     gradient: None,
+                    tile: None,
                 }),
                 stroke: Some(StrokePatch {
                     color: Some("#ff0000".to_string()),
@@ -950,6 +983,7 @@ mod tests {
                     color: None,
                     opacity: 1.0,
                     gradient: None,
+                    tile: None,
                 }),
                 stroke: None,
                 begin_arrow: None,
@@ -1295,6 +1329,7 @@ mod tests {
             color: Some("#ff0000".to_string()),
             opacity: 1.0,
             gradient: None,
+            tile: None,
         });
         let scene = handle_element_style_set(&mut state, fill_only).expect("只改填充");
         assert!(scene.items[0].shadow.is_some());
@@ -1339,6 +1374,7 @@ mod tests {
                 color: Some("#ff0000".to_string()),
                 opacity: 1.0,
                 gradient: None,
+                tile: None,
             }),
             stroke: None,
             begin_arrow: None,
@@ -1800,6 +1836,7 @@ mod tests {
                 color: None,
                 opacity: 1.0,
                 gradient: None,
+                tile: None,
             }),
             stroke: None,
             begin_arrow: None,
@@ -1837,6 +1874,7 @@ mod tests {
                     color: Some("#017fff".to_string()),
                     opacity: 0.35,
                     gradient: None,
+                    tile: None,
                 }),
                 stroke: Some(StrokePatch {
                     color: None,
@@ -1888,6 +1926,7 @@ mod tests {
                 color: Some("#e74c3c".to_string()),
                 opacity: 0.5,
                 gradient: None,
+                tile: None,
             }),
         );
         let source = snapshot_id(&state, 0);
@@ -1953,6 +1992,7 @@ mod tests {
                     color: Some("#d9ecff".to_string()),
                     opacity: 0.8,
                     gradient: None,
+                    tile: None,
                 }),
                 stroke: Some(StrokePatch {
                     color: Some("#0b5ed7".to_string()),
@@ -2011,6 +2051,7 @@ mod tests {
                 color: Some("#fff8ef".to_string()),
                 opacity: 1.0,
                 gradient: None,
+                tile: None,
             }),
         );
         let source = snapshot_id(&state, 0);
@@ -2059,6 +2100,7 @@ mod tests {
                 color: Some("red".to_string()),
                 opacity: 1.0,
                 gradient: None,
+                tile: None,
             }),
         );
         bad(
@@ -2082,6 +2124,7 @@ mod tests {
                     blur: 3.0,
                     offset_x: 3.0,
                     offset_y: 3.0,
+                    shadow_kind: crate::engine::model::ShadowKind::Outer,
                 })),
                 ..none_fill_request()
             },
@@ -2103,6 +2146,7 @@ mod tests {
                     to: "blue".to_string(),
                     angle: 0.0,
                 }),
+                tile: None,
             }),
         );
         // 被拒的请求不动文档、不入撤销栈
@@ -2120,6 +2164,7 @@ mod tests {
                     color: Some("#ABCDEF".to_string()),
                     opacity: 1.0,
                     gradient: None,
+                    tile: None,
                 }),
                 stroke: Some(StrokePatch {
                     color: Some("#80123456".to_string()),
@@ -2907,5 +2952,568 @@ mod tests {
             panic!("直线是折线")
         };
         assert_eq!(points.len(), 2, "{points:?}");
+    }
+
+    // ---- 阴影与填充的种类扩展：图案 / 纹理填充、内阴影 / 透视阴影 ----
+
+    #[test]
+    fn pattern_and_texture_fills_are_normalized_rendered_and_undone() {
+        let mut state = state_with_shape();
+        // 图案：平铺色是背景色，渲染项带整份单元
+        let scene = style(
+            &mut state,
+            fill_only(Fill::pattern(TileStyle::Brick, "#191919", "#ffffff")),
+        );
+        let pattern = scene.items[0].pattern.as_ref().expect("图案");
+        assert_eq!(
+            (pattern.kind, pattern.style, scene.items[0].fill.as_deref()),
+            (FillKind::Pattern, TileStyle::Brick, Some("#ffffff"))
+        );
+        assert_eq!(
+            (pattern.foreground.as_str(), pattern.background.as_str()),
+            ("#191919", "#ffffff")
+        );
+        assert_eq!((pattern.width, pattern.height), (16.0, 8.0));
+        assert!(!pattern.shapes.is_empty());
+        assert!(scene.items[0].gradient.is_none());
+        let (fill, _) = shape_style(&state);
+        assert_eq!(fill.kind, FillKind::Pattern);
+        assert_eq!(fill.tile_style(), Some(TileStyle::Brick));
+        assert_eq!(
+            fill.tile.as_ref().map(|tile| tile.background.as_str()),
+            Some("#ffffff")
+        );
+
+        // 纹理：样式与种类对不上族（纹理填充给了图案的样式）→ 按纹理的默认样式
+        let scene = style(
+            &mut state,
+            fill_only(Fill::texture(TileStyle::Brick, "#515a6e", "#f4f4f4")),
+        );
+        let pattern = scene.items[0].pattern.as_ref().expect("纹理");
+        assert_eq!(
+            (pattern.kind, pattern.style),
+            (FillKind::Texture, TileStyle::Weave)
+        );
+        assert_eq!(scene.items[0].fill.as_deref(), Some("#f4f4f4"));
+
+        // 缺了单元数据 / 颜色：补默认值（前景色是默认线条色、背景色是默认填充色、样式取种类的默认）
+        let scene = style(
+            &mut state,
+            fill_only(Fill {
+                kind: FillKind::Texture,
+                color: None,
+                opacity: 1.0,
+                gradient: None,
+                tile: None,
+            }),
+        );
+        let pattern = scene.items[0].pattern.as_ref().expect("纹理");
+        assert_eq!(
+            (
+                pattern.style,
+                pattern.foreground.as_str(),
+                pattern.background.as_str()
+            ),
+            (TileStyle::Weave, "#191919", "#ffffff")
+        );
+        // 图案同理：只给前景色与样式、不带单元数据 → 背景补默认色
+        let scene = style(
+            &mut state,
+            fill_only(Fill {
+                kind: FillKind::Pattern,
+                color: Some("#c0392b".to_string()),
+                opacity: 1.0,
+                gradient: None,
+                tile: None,
+            }),
+        );
+        assert_eq!(
+            scene.items[0].pattern.as_ref().expect("图案").background,
+            "#ffffff"
+        );
+
+        // 换回单色：不带单元数据（哪怕请求里带着）
+        let scene = style(
+            &mut state,
+            fill_only(Fill {
+                tile: Some(TileFill {
+                    style: TileStyle::Dots,
+                    background: "#ffffff".to_string(),
+                }),
+                ..Fill::solid("#0b5ed7")
+            }),
+        );
+        assert!(scene.items[0].pattern.is_none());
+        assert_eq!(scene.items[0].fill.as_deref(), Some("#0b5ed7"));
+        assert!(shape_style(&state).0.tile.is_none());
+
+        // 透明度照常生效
+        let scene = style(
+            &mut state,
+            fill_only(Fill {
+                opacity: 0.5,
+                ..Fill::pattern(TileStyle::Grid, "#0b5ed7", "#e8f1fd")
+            }),
+        );
+        assert_eq!(scene.items[0].fill_opacity, 0.5);
+        assert_eq!(
+            scene.items[0].pattern.as_ref().map(|paint| paint.style),
+            Some(TileStyle::Grid)
+        );
+
+        // 撤销：图案 → 上一步的单色；重做回到图案
+        let scene = crate::commands::edit::handle_undo(
+            &mut state,
+            crate::engine::dto::SceneRequest { zoom: 1.0 },
+        )
+        .expect("撤销");
+        assert!(scene.items[0].pattern.is_none());
+        assert_eq!(scene.items[0].fill.as_deref(), Some("#0b5ed7"));
+        let scene = crate::commands::edit::handle_redo(
+            &mut state,
+            crate::engine::dto::SceneRequest { zoom: 1.0 },
+        )
+        .expect("重做");
+        assert_eq!(
+            scene.items[0].pattern.as_ref().map(|paint| paint.style),
+            Some(TileStyle::Grid)
+        );
+
+        // 不合法的色值被拒：前景、背景都校验；文档不动
+        let before = element_json(&state, 0);
+        let undo_before = state.editor.as_ref().expect("编辑器").history.can_undo();
+        for bad in [
+            Fill::pattern(TileStyle::Dots, "red", "#ffffff"),
+            Fill::pattern(TileStyle::Dots, "#191919", "blue"),
+            Fill::texture(TileStyle::Weave, "#191919", "#12"),
+            // 空串不是颜色：给了就得合法（「没给」是不带这个字段）
+            Fill::pattern(TileStyle::Dots, "#191919", ""),
+            Fill::pattern(TileStyle::Dots, "", "#ffffff"),
+        ] {
+            let err = handle_element_style_set(&mut state, fill_only(bad)).expect_err("色值不合法");
+            assert_eq!(err.code(), "invalid_input");
+        }
+        assert_eq!(element_json(&state, 0), before);
+        assert_eq!(
+            state.editor.as_ref().expect("编辑器").history.can_undo(),
+            undo_before
+        );
+
+        // 文本框的底也能用图案（填充与图形共用同一套类型）
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        insert_text_box(&mut state);
+        let scene = style(
+            &mut state,
+            fill_only(Fill::pattern(TileStyle::Dots, "#c0392b", "#fff8ef")),
+        );
+        assert_eq!(
+            scene.items[0].kind,
+            crate::engine::render::RenderItemKind::Text
+        );
+        assert_eq!(
+            scene.items[0].pattern.as_ref().map(|paint| (
+                paint.kind,
+                paint.style,
+                paint.background.as_str()
+            )),
+            Some((FillKind::Pattern, TileStyle::Dots, "#fff8ef"))
+        );
+        assert_eq!(text_box_style(&state).fill.kind, FillKind::Pattern);
+    }
+
+    #[test]
+    fn shadow_kinds_are_set_rendered_and_undone() {
+        let mut state = state_with_shape();
+        let set = |shadow: Shadow| StyleRequest {
+            shadow: Some(ShadowPatch::Set(shadow)),
+            ..none_fill_request()
+        };
+        // 内阴影：只带参数，没有副本
+        let scene = style(
+            &mut state,
+            set(Shadow {
+                shadow_kind: crate::engine::model::ShadowKind::Inner,
+                blur: 4.0,
+                ..Shadow::default()
+            }),
+        );
+        let item = &scene.items[0];
+        assert_eq!(
+            item.shadow.as_ref().map(|shadow| shadow.shadow_kind),
+            Some(crate::engine::model::ShadowKind::Inner)
+        );
+        assert_eq!(item.shadow.as_ref().map(|shadow| shadow.blur), Some(4.0));
+        assert!(item.perspective.is_none());
+        // 透视阴影：渲染项多出压扁、错开的副本（100×50 的图形、默认偏移 (3, 3)）
+        let scene = style(
+            &mut state,
+            set(Shadow {
+                shadow_kind: crate::engine::model::ShadowKind::Perspective,
+                ..Shadow::default()
+            }),
+        );
+        let item = &scene.items[0];
+        assert_eq!(
+            item.perspective.as_ref().map(|cast| cast.matrix.as_str()),
+            Some("1 0 -0.36 0.45 27 36.5")
+        );
+        assert_eq!(
+            item.shadow.as_ref().map(|shadow| shadow.shadow_kind),
+            Some(crate::engine::model::ShadowKind::Perspective)
+        );
+        // 越界的值照收，种类不变
+        let scene = style(
+            &mut state,
+            set(Shadow {
+                shadow_kind: crate::engine::model::ShadowKind::Inner,
+                opacity: 2.0,
+                blur: -1.0,
+                ..Shadow::default()
+            }),
+        );
+        let shadow = scene.items[0].shadow.as_ref().expect("有阴影");
+        assert_eq!((shadow.opacity, shadow.blur), (1.0, 0.0));
+        assert!(scene.items[0].perspective.is_none());
+
+        // 撤销：内阴影 → 透视阴影；重做回到内阴影
+        let scene = crate::commands::edit::handle_undo(
+            &mut state,
+            crate::engine::dto::SceneRequest { zoom: 1.0 },
+        )
+        .expect("撤销");
+        assert!(scene.items[0].perspective.is_some());
+        assert_eq!(
+            scene.items[0]
+                .shadow
+                .as_ref()
+                .map(|shadow| shadow.shadow_kind),
+            Some(crate::engine::model::ShadowKind::Perspective)
+        );
+        let scene = crate::commands::edit::handle_redo(
+            &mut state,
+            crate::engine::dto::SceneRequest { zoom: 1.0 },
+        )
+        .expect("重做");
+        assert!(scene.items[0].perspective.is_none());
+        assert_eq!(
+            scene.items[0]
+                .shadow
+                .as_ref()
+                .map(|shadow| shadow.shadow_kind),
+            Some(crate::engine::model::ShadowKind::Inner)
+        );
+
+        // 不带种类的旧请求：设为的就是向外投影
+        let old: StyleRequest = serde_json::from_value(serde_json::json!({
+            "fill": null, "stroke": null, "begin_arrow": null, "end_arrow": null,
+            "connector_kind": null,
+            "shadow": { "kind": "set", "color": "#000000", "opacity": 0.3, "blur": 6.0,
+                        "offset_x": 3.0, "offset_y": 3.0 },
+            "zoom": 1.0
+        }))
+        .expect("旧请求解析");
+        let scene = style(&mut state, old);
+        assert_eq!(
+            scene.items[0]
+                .shadow
+                .as_ref()
+                .map(|shadow| shadow.shadow_kind),
+            Some(crate::engine::model::ShadowKind::Outer)
+        );
+        assert!(scene.items[0].perspective.is_none());
+        // 去掉阴影：副本跟着没了
+        let mut clear = none_fill_request();
+        clear.shadow = Some(ShadowPatch::None);
+        let scene = style(&mut state, clear);
+        assert!(scene.items[0].shadow.is_none());
+        assert!(scene.items[0].perspective.is_none());
+
+        // 文本框与连接线不吃阴影（与向外投影一样）
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        insert_text_box(&mut state);
+        let scene = style(
+            &mut state,
+            set(Shadow {
+                shadow_kind: crate::engine::model::ShadowKind::Perspective,
+                ..Shadow::default()
+            }),
+        );
+        assert!(scene.items[0].shadow.is_none());
+        assert!(scene.items[0].perspective.is_none());
+        let (mut state, _id) = state_with_connector();
+        let scene = style(
+            &mut state,
+            set(Shadow {
+                shadow_kind: crate::engine::model::ShadowKind::Inner,
+                ..Shadow::default()
+            }),
+        );
+        assert!(scene.items[2].shadow.is_none());
+    }
+
+    #[test]
+    fn format_painter_carries_fill_and_shadow_kinds_across_elements() {
+        use crate::commands::edit::{handle_element_insert, handle_selection_set};
+        use crate::engine::dto::SelectionSetRequest;
+        use crate::engine::model::ShadowKind;
+        let mut state = state_with_shape();
+        let source = snapshot_id(&state, 0);
+        // 源：砖纹图案 + 内阴影
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![source.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("选中源");
+        style(
+            &mut state,
+            StyleRequest {
+                fill: Some(Fill::pattern(TileStyle::Brick, "#191919", "#fff8ef")),
+                shadow: Some(ShadowPatch::Set(Shadow {
+                    shadow_kind: ShadowKind::Inner,
+                    blur: 5.0,
+                    offset_x: 2.0,
+                    offset_y: 4.0,
+                    ..Shadow::default()
+                })),
+                ..none_fill_request()
+            },
+        );
+        // 目标：新图形（编织纹理 + 透视阴影）
+        let scene = handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Ellipse,
+                x: 300.0,
+                y: 100.0,
+                width: 100.0,
+                height: 50.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: None,
+                square: None,
+            },
+        )
+        .expect("第二个图形");
+        let target = scene.items[1].id.clone();
+        style(
+            &mut state,
+            StyleRequest {
+                fill: Some(Fill::texture(TileStyle::Weave, "#515a6e", "#f4f4f4")),
+                shadow: Some(ShadowPatch::Set(Shadow {
+                    shadow_kind: ShadowKind::Perspective,
+                    ..Shadow::default()
+                })),
+                ..none_fill_request()
+            },
+        );
+        assert!(shape_style_of(&state, 1).shadow.is_some());
+
+        // 格式刷 源 → 目标：填充连种类带单元数据、阴影连种类带参数整套跟过去
+        let scene = handle_style_copy(
+            &mut state,
+            StyleCopyRequest {
+                source: source.clone(),
+                targets: vec![target.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("格式刷");
+        let item = &scene.items[1];
+        let pattern = item.pattern.as_ref().expect("图案跟过去");
+        assert_eq!(
+            (
+                pattern.kind,
+                pattern.style,
+                pattern.foreground.as_str(),
+                pattern.background.as_str()
+            ),
+            (FillKind::Pattern, TileStyle::Brick, "#191919", "#fff8ef")
+        );
+        let shadow = item.shadow.as_ref().expect("阴影跟过去");
+        assert_eq!(
+            (
+                shadow.shadow_kind,
+                shadow.blur,
+                shadow.offset_x,
+                shadow.offset_y
+            ),
+            (ShadowKind::Inner, 5.0, 2.0, 4.0)
+        );
+        assert!(item.perspective.is_none(), "透视阴影的副本不跟过来");
+        assert_eq!(
+            shape_style_of(&state, 0).fill,
+            shape_style_of(&state, 1).fill
+        );
+
+        // 反过来 目标（此刻已是源的样式）不改：换个带透视阴影的源，刷到第一个图形上
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![target.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("选中目标");
+        style(
+            &mut state,
+            StyleRequest {
+                fill: Some(Fill::solid("#e74c3c")),
+                shadow: Some(ShadowPatch::Set(Shadow {
+                    shadow_kind: ShadowKind::Perspective,
+                    ..Shadow::default()
+                })),
+                ..none_fill_request()
+            },
+        );
+        let scene = handle_style_copy(
+            &mut state,
+            StyleCopyRequest {
+                source: target,
+                targets: vec![source],
+                zoom: 1.0,
+            },
+        )
+        .expect("格式刷");
+        assert!(scene.items[0].pattern.is_none(), "单色没有单元数据");
+        assert_eq!(scene.items[0].fill.as_deref(), Some("#e74c3c"));
+        assert_eq!(
+            scene.items[0]
+                .shadow
+                .as_ref()
+                .map(|shadow| shadow.shadow_kind),
+            Some(ShadowKind::Perspective)
+        );
+        assert!(scene.items[0].perspective.is_some());
+
+        // 文本框 → 文本框：图案底跟过去
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let first = insert_text_box(&mut state);
+        style(
+            &mut state,
+            fill_only(Fill::pattern(TileStyle::Dots, "#c0392b", "#fff8ef")),
+        );
+        crate::commands::edit::handle_text_insert(
+            &mut state,
+            TextInsertRequest {
+                x: 100.0,
+                y: 300.0,
+                width: 200.0,
+                height: 40.0,
+                zoom: 1.0,
+                style: None,
+            },
+        )
+        .expect("第二个文本框");
+        let second = snapshot_id(&state, 1);
+        handle_style_copy(
+            &mut state,
+            StyleCopyRequest {
+                source: first,
+                targets: vec![second.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("格式刷");
+        let Element::Text(copied) =
+            &state.editor.as_ref().expect("编辑器").doc.pages[0].elements[1]
+        else {
+            panic!("应是文本框");
+        };
+        assert_eq!(copied.style.fill.tile_style(), Some(TileStyle::Dots));
+        assert_eq!(
+            copied
+                .style
+                .fill
+                .tile
+                .as_ref()
+                .map(|tile| tile.background.as_str()),
+            Some("#fff8ef")
+        );
+    }
+
+    #[test]
+    fn clipboard_carries_pattern_fills_and_shadow_kinds() {
+        use crate::commands::arrange::{
+            handle_clipboard, handle_clipboard_export, handle_clipboard_import,
+        };
+        use crate::engine::dto::{ClipboardImportRequest, ClipboardRequest};
+        use crate::engine::model::ShadowKind;
+        let mut state = state_with_shape();
+        style(
+            &mut state,
+            StyleRequest {
+                fill: Some(Fill::pattern(TileStyle::Brick, "#191919", "#fff8ef")),
+                shadow: Some(ShadowPatch::Set(Shadow {
+                    shadow_kind: ShadowKind::Perspective,
+                    ..Shadow::default()
+                })),
+                ..none_fill_request()
+            },
+        );
+        // 再制 = 复制 + 粘贴：副本连填充的种类、单元数据、阴影的种类一起带上
+        let scene = handle_clipboard(
+            &mut state,
+            ClipboardRequest {
+                action: crate::engine::dto::ClipboardAction::Duplicate,
+                zoom: 1.0,
+                at: None,
+            },
+        )
+        .expect("再制");
+        assert_eq!(scene.items.len(), 2);
+        for item in &scene.items {
+            assert_eq!(
+                item.pattern.as_ref().map(|paint| (
+                    paint.kind,
+                    paint.style,
+                    paint.background.as_str()
+                )),
+                Some((FillKind::Pattern, TileStyle::Brick, "#fff8ef"))
+            );
+            assert_eq!(
+                item.shadow.as_ref().map(|shadow| shadow.shadow_kind),
+                Some(ShadowKind::Perspective)
+            );
+            assert!(item.perspective.is_some());
+        }
+        // 导出 / 导入（系统剪贴板那条路）走的也是元素的 JSON
+        let json = handle_clipboard_export(&mut state).expect("导出");
+        assert!(json.contains(r#""kind":"pattern""#), "{json}");
+        assert!(json.contains(r#""shadow_kind":"perspective""#), "{json}");
+        let scene = handle_clipboard_import(
+            &mut state,
+            ClipboardImportRequest {
+                json: Some(json),
+                text: None,
+                within: None,
+                zoom: 1.0,
+            },
+        )
+        .expect("导入");
+        assert_eq!(scene.items.len(), 3);
+        let imported = scene.items.last().expect("粘贴进来的");
+        assert_eq!(
+            imported
+                .pattern
+                .as_ref()
+                .map(|paint| (paint.kind, paint.style)),
+            Some((FillKind::Pattern, TileStyle::Brick))
+        );
+        assert!(imported.perspective.is_some());
+    }
+
+    /// 当前页下标 `index` 的图形样式（整份：填充、线条、阴影）。
+    fn shape_style_of(state: &EngineState, index: usize) -> crate::engine::model::ShapeStyle {
+        match &state.editor.as_ref().expect("编辑器").doc.pages[0].elements[index] {
+            Element::Shape(shape) => shape.style.clone(),
+            _ => panic!("应是图形"),
+        }
     }
 }

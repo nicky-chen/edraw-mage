@@ -9,6 +9,7 @@ import {
   type LastUsedStyle,
 } from "@/lib/editorActions";
 import { shadowPresetPatch } from "@/lib/shadowPresets";
+import { withShadowKind } from "@/lib/shadowKinds";
 import { STANDARD_COLORS, gradientFill, shadeColor, solidFill } from "@/lib/styleOptions";
 import type { QuickStyle } from "@/lib/types/bindings/QuickStyle";
 import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
@@ -21,6 +22,34 @@ import { StyleGroup } from "./styleGroup";
 // 替换形状的符号选择器要整个符号目录，这里只关心按钮可不可用、弹层开不开
 vi.mock("./SymbolPicker", () => ({
   SymbolPicker: () => <div data-symbol-picker />,
+}));
+
+// 图案 / 纹理的样式目录走 IPC：给一份最小目录（图案两种、纹理一种，够画网格）
+vi.mock("@/lib/ipc", () => ({
+  fillTileCatalog: () =>
+    Promise.resolve([
+      {
+        kind: "pattern",
+        style: "diagonal",
+        width: 8,
+        height: 8,
+        shapes: [{ d: "M-2 10L10 -2", stroke: 1 }],
+      },
+      {
+        kind: "pattern",
+        style: "dots",
+        width: 8,
+        height: 8,
+        shapes: [{ d: "M1 2a1 1 0 1 0 2 0a1 1 0 1 0 -2 0", stroke: null }],
+      },
+      {
+        kind: "texture",
+        style: "weave",
+        width: 16,
+        height: 16,
+        shapes: [{ d: "M0 4H16", stroke: 1 }],
+      },
+    ]),
 }));
 
 // ---------------------------------------------------------------------------
@@ -439,9 +468,9 @@ describe("填充弹层", () => {
   it("当前值高亮；每个可用项的请求体", () => {
     const actions = setup([shape({ fill: "#0b5ed7", fill_opacity: 0.8 })]);
     fireEvent.click(button("填充：更多选项"));
-    // 填充类型：单色打点；三个还没做的置灰
+    // 填充类型：单色打点；图案 / 纹理可用，单色渐变置灰（还没做）
     expect(screen.getByRole("radio", { name: "单色填充" })).toHaveAttribute("aria-checked", "true");
-    for (const label of ["单色渐变填充", "图案填充", "图片或纹理填充"]) {
+    for (const label of ["单色渐变填充"]) {
       expect(screen.getByRole("radio", { name: label })).toHaveAttribute("aria-disabled", "true");
     }
     // 色板：主题颜色 + 标准颜色，当前色高亮
@@ -673,15 +702,34 @@ describe("线条弹层", () => {
 });
 
 describe("阴影弹层", () => {
-  it("无阴影 + 五个外阴影预置；当前预置高亮；内阴影 / 透视阴影置灰；「阴影选项…」", () => {
+  it("无阴影 + 五个外阴影预置；当前预置高亮；种类可切换（保留参数）；「阴影选项…」", () => {
     const actions = setup([shape({ shadow: LARGE })]);
     fireEvent.click(button("阴影：更多选项"));
     const labels = within(menu("阴影")).getAllByRole("button").map((node) => node.getAttribute("aria-label"));
-    expect(labels).toEqual(["无阴影", "右下阴影", "左下阴影", "右上阴影", "左上阴影", "大阴影"]);
+    expect(labels).toEqual([
+      "无阴影",
+      "右下阴影",
+      "左下阴影",
+      "右上阴影",
+      "左上阴影",
+      "大阴影",
+      "外阴影",
+      "内阴影",
+      "透视阴影",
+    ]);
     expect(button("大阴影")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("内阴影")).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByText("透视阴影")).toHaveAttribute("aria-disabled", "true");
+    expect(button("外阴影")).toHaveAttribute("aria-pressed", "true");
 
+    // 换种类：颜色 / 不透明度 / 模糊 / 偏移都留着，只改种类
+    fireEvent.click(button("内阴影"));
+    expect(actions.setStyle).toHaveBeenLastCalledWith({
+      fill: null,
+      stroke: null,
+      ...UNTOUCHED,
+      shadow: withShadowKind(LARGE, "inner"),
+    });
+
+    fireEvent.click(button("阴影：更多选项"));
     fireEvent.click(button("左上阴影"));
     expect(actions.setStyle).toHaveBeenLastCalledWith({ fill: null, stroke: null, ...UNTOUCHED, shadow: shadowPresetPatch("topLeft") });
     expect(actions.rememberLastUsed).toHaveBeenLastCalledWith({ shadow: shadowPresetPatch("topLeft") });
@@ -693,10 +741,13 @@ describe("阴影弹层", () => {
     expect(actions.openStyleTab).toHaveBeenCalledWith("shadow");
   });
 
-  it("多选时图形的阴影不一致：预置都不高亮", () => {
+  it("多选时图形的阴影不一致：预置都不高亮（种类都是向外投影，种类项高亮）", () => {
     setup(duo({ shadow: LARGE ?? undefined }));
     fireEvent.click(button("阴影：更多选项"));
-    expect(within(menu("阴影")).getAllByRole("button").filter((node) => node.getAttribute("aria-pressed") === "true")).toHaveLength(0);
+    const pressed = within(menu("阴影"))
+      .getAllByRole("button")
+      .filter((node) => node.getAttribute("aria-pressed") === "true");
+    expect(pressed.map((node) => node.getAttribute("aria-label"))).toEqual(["外阴影"]);
   });
 });
 

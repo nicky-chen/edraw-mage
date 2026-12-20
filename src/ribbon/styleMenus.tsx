@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { ShadowChoices } from "@/components/ShadowChoices";
 import {
-  ComingSoon,
+  ChoiceGroup,
   FillEditor,
   LineEditor,
   PickFeedback,
@@ -15,6 +15,7 @@ import {
   useEditorActions,
   type EditorActions,
 } from "@/lib/editorActions";
+import { sameShadowKind, shadowKindOf, withShadowKind } from "@/lib/shadowKinds";
 import { selectionCaps, styleCaps, type SelectionCaps, type StyleCaps } from "@/lib/selectionCaps";
 import {
   LINE_WIDTHS,
@@ -319,10 +320,10 @@ export function DistributeIcon({
 
 // ---- 选择集与样式动作 ----
 
-/** 阴影是否一致（多选回显用）：颜色、不透明度、模糊、偏移任一不同就不高亮。 */
+/** 阴影是否一致（多选回显用）：种类、颜色、不透明度、模糊、偏移任一不同就不高亮。 */
 const shadowKey = (item: RenderItem | null) =>
   item?.shadow
-    ? `${item.shadow.color}|${toOpacityPercent(item.shadow.opacity)}|${item.shadow.blur}|${item.shadow.offset_x}|${item.shadow.offset_y}`
+    ? `${item.shadow.shadow_kind ?? "outer"}|${item.shadow.color}|${toOpacityPercent(item.shadow.opacity)}|${item.shadow.blur}|${item.shadow.offset_x}|${item.shadow.offset_y}`
     : "";
 
 /** 当前选择集与改样式的动作：回显取选择集末尾的元素，每次改动都记成「上次使用的值」。 */
@@ -507,7 +508,7 @@ export function FillMenu() {
   const { t } = useTranslation();
   const { sel, caps, fill, setFill } = useStyleSelection();
   const actions = useEditorActions();
-  const { lastUsed, themeColors, themeFills } = actions;
+  const { lastUsed, themeColors, themeFills, themeLine } = actions;
   const fallbackColor = lastUsed.fill?.color ?? themeFills[0] ?? "";
   return (
     <SplitMenu
@@ -522,6 +523,7 @@ export function FillMenu() {
         <FillEditor
           value={caps.fill ? fill : null}
           fallbackColor={fallbackColor}
+          fallbackForeground={themeLine}
           themeColors={themeColors}
           standardColors={STANDARD_COLORS}
           compact
@@ -587,11 +589,15 @@ export function LineMenu() {
   );
 }
 
-/** 阴影分离按钮：主体套用上次使用的阴影预置，箭头是阴影弹层（无阴影 + 五个外阴影预置）。 */
+/** 阴影分离按钮：主体套用上次使用的阴影，箭头是阴影弹层（无阴影 + 五个外阴影预置 + 种类）。 */
 export function ShadowMenu() {
   const { t } = useTranslation();
   const { sel, caps, shadowMixed, setShadow } = useStyleSelection();
   const actions = useEditorActions();
+  // 换种类时保留颜色 / 不透明度 / 模糊 / 偏移；多选种类不一致时不高亮
+  const kindMixed = sel.items.some(
+    (item) => item.kind === "shape" && !sameShadowKind(item.shadow, sel.focus?.shadow ?? null),
+  );
   return (
     <SplitMenu
       icon="shadow"
@@ -608,9 +614,17 @@ export function ShadowMenu() {
           className="px-0"
         />
       </PopupBody>
-      <PopupBody className="flex gap-1">
-        <ComingSoon label={t("ribbon.style.shadowInner")} kind="chip" />
-        <ComingSoon label={t("ribbon.style.shadowPerspective")} kind="chip" />
+      <PopupBody>
+        <ChoiceGroup
+          label={t("panel.shadowKind")}
+          choices={[
+            { value: "outer", label: t("ribbon.style.shadowOn") },
+            { value: "inner", label: t("ribbon.style.shadowInner") },
+            { value: "perspective", label: t("ribbon.style.shadowPerspective") },
+          ]}
+          value={kindMixed ? null : shadowKindOf(sel.focus?.shadow)}
+          onPick={(kind) => setShadow(withShadowKind(sel.focus?.shadow ?? null, kind))}
+        />
       </PopupBody>
       <PopupSeparator />
       <OptionsMenuItem

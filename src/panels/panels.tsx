@@ -5,9 +5,9 @@ import type { TFunction } from "i18next";
 import { Icon } from "@/components/icons/Icon";
 import { ShadowChoices } from "@/components/ShadowChoices";
 import {
-  ComingSoon,
   FillEditor,
   LineEditor,
+  ShadowKindChoices,
   SliderField,
   StyleColorSwatches,
 } from "@/components/StyleControls";
@@ -20,6 +20,12 @@ import {
   type StyleTab,
 } from "@/lib/editorActions";
 import { useImageAsset } from "@/lib/imageSources";
+import {
+  offsetToPolar,
+  polarToOffset,
+  shadowKindOf,
+  withShadowKind,
+} from "@/lib/shadowKinds";
 import {
   EDITOR_SHORTCUTS,
   SLIDESHOW_SHORTCUTS,
@@ -314,16 +320,18 @@ function usePanelStyle() {
       if (current.width !== null) rememberLastUsed({ stroke: mergeStroke(current, patch) });
     },
     fallbackColor: lastUsed.fill?.color ?? themeFills[0] ?? "",
+    fallbackForeground: themeLine,
     fallbackWidth: stroke?.width && stroke.width > 0 ? stroke.width : LINE_WIDTHS[1],
     fallbackLineColor: stroke?.color ?? themeLine,
   };
 }
 
-/** 填充页签：填充类型 → 色板 → 亮度 → 透明度（渐变时多出起始 / 终止颜色与角度）。
+/** 填充页签：填充类型（四分段）→ 色板 → 亮度 → 透明度；渐变多出起始 / 终止颜色与角度，
+ *  图案 / 纹理多出样式网格与前景 / 背景色切换。无填充走色板的「无填充」格。
  *  选中图片时改显图片的原始尺寸与「替换图片」——图片没有填充，它本身就是内容。 */
 function FillTab() {
   const { t } = useTranslation();
-  const { sel, caps, setFill, themeColors, fallbackColor } = usePanelStyle();
+  const { sel, caps, setFill, themeColors, fallbackColor, fallbackForeground } = usePanelStyle();
   const { replaceImage } = useEditorActions();
   const focus = sel.focus;
   // 图片的像素尺寸（显示用）：取画布已经在用的那份资源
@@ -350,9 +358,11 @@ function FillTab() {
     <FillEditor
       value={caps.fill ? (fillOf(sel.focus) ?? NO_FILL) : null}
       fallbackColor={fallbackColor}
+      fallbackForeground={fallbackForeground}
       themeColors={themeColors}
       standardColors={STANDARD_COLORS}
       disabled={!caps.fill}
+      kindControl="segments"
       onChange={setFill}
     />
   );
@@ -429,15 +439,18 @@ function LineTab() {
   );
 }
 
-/** 阴影模糊半径与偏移的范围（pt）。 */
+/** 阴影模糊半径与偏移的范围（pt）；距离与角度（内阴影 / 透视阴影的参数）各自的范围。 */
 const SHADOW_BLUR_MAX = 100;
 const SHADOW_OFFSET_MAX = 200;
+const SHADOW_DISTANCE_MAX = 200;
+const SHADOW_ANGLE_MAX = 359;
 
-/** 阴影是否一致（多选回显用）：颜色、不透明度、模糊、偏移任一不同就不高亮预置。 */
+/** 阴影是否一致（多选回显用）：种类、颜色、不透明度、模糊、偏移任一不同就不高亮预置。 */
 const sameShadow = (a: Shadow | null, b: Shadow | null) =>
   a === null || b === null
     ? a === b
-    : a.color.toLowerCase() === b.color.toLowerCase() &&
+    : (a.shadow_kind ?? "outer") === (b.shadow_kind ?? "outer") &&
+      a.color.toLowerCase() === b.color.toLowerCase() &&
       Math.abs(a.opacity - b.opacity) < 1e-6 &&
       Math.abs(a.blur - b.blur) < 1e-6 &&
       Math.abs(a.offset_x - b.offset_x) < 1e-6 &&
@@ -446,10 +459,15 @@ const sameShadow = (a: Shadow | null, b: Shadow | null) =>
 /** 第一个阴影预置（右下阴影）的五个值：没有阴影时自定义从它起步。 */
 const FIRST_PRESET: Shadow = (() => {
   const first = shadowPresetPatch(SHADOW_PRESETS[0].id);
-  return first.kind === "set" ? first : { color: "", opacity: 1, blur: 0, offset_x: 0, offset_y: 0 };
+  return first.kind === "set"
+    ? first
+    : { color: "", opacity: 1, blur: 0, offset_x: 0, offset_y: 0, shadow_kind: "outer" };
 })();
 
-/** 阴影页签：预置 + 自定义（颜色、透明度、模糊、X / Y 偏移）；内阴影 / 透视阴影还没做。 */
+/**
+ * 阴影页签：预置（外阴影）+ 自定义（颜色、透明度、模糊，偏移按种类给——向外投影是
+ * X / Y 偏移，内阴影 / 透视阴影是距离 + 角度）+ 种类（向外投影 / 内阴影 / 透视阴影）。
+ */
 function ShadowTab() {
   const { t } = useTranslation();
   const { sel, caps, setShadow } = usePanelStyle();
@@ -457,9 +475,18 @@ function ShadowTab() {
   const shadow = focus?.shadow ?? null;
   const off = !caps.shadow;
   const mixed = sel.items.some((item) => item.kind === "shape" && !sameShadow(item.shadow, shadow));
+  const kind = shadowKindOf(shadow);
   // 没有阴影时在「右下阴影」的基础上改：动任何一个自定义项都会得到一个阴影
   const base: Shadow = shadow ?? FIRST_PRESET;
   const edit = (patch: Partial<Shadow>) => setShadow({ kind: "set", ...base, ...patch });
+  const polar = offsetToPolar(base.offset_x, base.offset_y);
+  const editPolar = (patch: { distance?: number; angle?: number }) =>
+    edit(
+      polarToOffset(
+        patch.distance ?? polar.distance,
+        patch.angle ?? polar.angle,
+      ),
+    );
   return (
     <>
       <Section title={t("panel.shadow")}>
@@ -490,47 +517,58 @@ function ShadowTab() {
               disabled={off}
               onCommit={(blur) => edit({ blur })}
             />
-            <NumberField
-              label={t("panel.offsetX")}
-              value={round2(base.offset_x)}
-              min={-SHADOW_OFFSET_MAX}
-              max={SHADOW_OFFSET_MAX}
-              suffix="pt"
-              disabled={off}
-              onCommit={(offset_x) => edit({ offset_x })}
-            />
-            <NumberField
-              label={t("panel.offsetY")}
-              value={round2(base.offset_y)}
-              min={-SHADOW_OFFSET_MAX}
-              max={SHADOW_OFFSET_MAX}
-              suffix="pt"
-              disabled={off}
-              onCommit={(offset_y) => edit({ offset_y })}
-            />
+            {kind === "outer" ? (
+              <>
+                <NumberField
+                  label={t("panel.offsetX")}
+                  value={round2(base.offset_x)}
+                  min={-SHADOW_OFFSET_MAX}
+                  max={SHADOW_OFFSET_MAX}
+                  suffix="pt"
+                  disabled={off}
+                  onCommit={(offset_x) => edit({ offset_x })}
+                />
+                <NumberField
+                  label={t("panel.offsetY")}
+                  value={round2(base.offset_y)}
+                  min={-SHADOW_OFFSET_MAX}
+                  max={SHADOW_OFFSET_MAX}
+                  suffix="pt"
+                  disabled={off}
+                  onCommit={(offset_y) => edit({ offset_y })}
+                />
+              </>
+            ) : (
+              <>
+                <NumberField
+                  label={t("panel.shadowDistance")}
+                  value={round2(polar.distance)}
+                  min={0}
+                  max={SHADOW_DISTANCE_MAX}
+                  suffix="pt"
+                  disabled={off}
+                  onCommit={(distance) => editPolar({ distance })}
+                />
+                <NumberField
+                  label={t("panel.shadowAngle")}
+                  value={round2(polar.angle)}
+                  min={0}
+                  max={SHADOW_ANGLE_MAX}
+                  suffix="°"
+                  disabled={off}
+                  onCommit={(angle) => editPolar({ angle })}
+                />
+              </>
+            )}
           </div>
         </div>
       </Section>
-      <Section title={t("ribbon.style.shadowOn")}>
-        <div
-          role="radiogroup"
-          aria-label={t("ribbon.style.shadowOn")}
-          className="flex flex-col items-start gap-0.5"
-        >
-          <div
-            role="radio"
-            aria-checked="true"
-            title={t("ribbon.style.shadowOn")}
-            className="flex items-center gap-1.5 rounded-sm px-1 py-0.5 text-xs text-primary"
-          >
-            <span className="flex h-3 w-3 items-center justify-center rounded-full border border-primary">
-              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-            </span>
-            {t("ribbon.style.shadowOn")}
-          </div>
-          <ComingSoon label={t("ribbon.style.shadowInner")} kind="radio" />
-          <ComingSoon label={t("ribbon.style.shadowPerspective")} kind="radio" />
-        </div>
+      <Section title={t("panel.shadowKind")}>
+        <ShadowKindChoices
+          value={kind}
+          disabled={off}
+          onPick={(next) => setShadow(withShadowKind(shadow, next))}
+        />
       </Section>
     </>
   );

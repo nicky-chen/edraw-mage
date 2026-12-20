@@ -1,7 +1,11 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { PickFeedback, useAfterPick } from "@/components/AfterPick";
+import { TileStyleGrid } from "@/components/TileStyleGrid";
 import { NumberField } from "@/components/ui/NumberField";
+import documentColors from "@/lib/documentColors.json";
+import { defaultTileStyleOf, tiledFill, tilesOfKind, useTileCatalog } from "@/lib/fillTiles";
 import {
   ARROWHEADS,
   GRADIENT_DEFAULT_ANGLE,
@@ -14,6 +18,7 @@ import {
   dashArray,
   fillWithOpacity,
   gradientFill,
+  normalizeHexColor,
   round2,
   shadeColor,
   solidFill,
@@ -26,7 +31,9 @@ import type { Arrowhead } from "@/lib/types/bindings/Arrowhead";
 import type { DashStyle } from "@/lib/types/bindings/DashStyle";
 import type { Fill } from "@/lib/types/bindings/Fill";
 import type { FillKind } from "@/lib/types/bindings/FillKind";
+import type { ShadowKind } from "@/lib/types/bindings/ShadowKind";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
+import type { TileStyle } from "@/lib/types/bindings/TileStyle";
 import { cn } from "@/lib/utils";
 
 /**
@@ -35,28 +42,10 @@ import { cn } from "@/lib/utils";
  * 颜色都是文档数据（引擎下发的主题颜色、documentColors 的标准色池），走内联 style。
  */
 
-/**
- * 取值后的回调：功能区弹层里是「收起弹层」，面板里不设（改完接着改）。
- * 色板、选项组、阴影预置取值后都会调它。
- */
-const AfterPick = createContext<(() => void) | null>(null);
+export { PickFeedback, useAfterPick };
 
-/** 给里面所有取值控件挂上「取值后做的事」。 */
-export function PickFeedback({
-  onPick,
-  children,
-}: {
-  onPick: () => void;
-  children: ReactNode;
-}) {
-  return <AfterPick.Provider value={onPick}>{children}</AfterPick.Provider>;
-}
-
-/** 取值后要做的事（没有就什么都不做）。 */
-export function useAfterPick() {
-  const after = useContext(AfterPick);
-  return () => after?.();
-}
+/** 图案 / 纹理起步用的默认前景色（文档数据，与引擎补默认值的逻辑一致）。 */
+const TILE_DEFAULT_FOREGROUND = documentColors.fillTiles.foreground;
 
 const sameColor = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase();
@@ -342,8 +331,8 @@ export function ComingSoon({
 }
 
 /**
- * 填充类型：无填充 / 单色填充 / 渐变填充可用，单色渐变 / 图案 / 图片或纹理置灰（还没做）。
- * `value` 为 null 表示没有当前值或多选时不一致。
+ * 填充类型（竖排单选，功能区弹层用）：无填充 / 单色 / 渐变 / 图案 / 纹理可用，
+ * 单色渐变置灰（还没做）。`value` 为 null 表示没有当前值或多选时不一致。
  */
 export function FillKindChoices({
   value,
@@ -360,12 +349,10 @@ export function FillKindChoices({
     { kind: "none", label: t("ribbon.style.fillNone") },
     { kind: "solid", label: t("ribbon.style.fillSolid") },
     { kind: "gradient", label: t("ribbon.style.fillGradient") },
+    { kind: "pattern", label: t("ribbon.style.fillPattern") },
+    { kind: "texture", label: t("ribbon.style.fillTexture") },
   ];
-  const pending: string[] = [
-    t("ribbon.style.fillMonoGradient"),
-    t("ribbon.style.fillPattern"),
-    t("ribbon.style.fillTexture"),
-  ];
+  const pending: string[] = [t("ribbon.style.fillMonoGradient")];
   return (
     <div
       role="radiogroup"
@@ -384,7 +371,7 @@ export function FillKindChoices({
             disabled={disabled}
             onClick={() => {
               onPick(option.kind);
-              // 选「无填充」是完整的选择：弹层收起；选了单色 / 渐变还要接着取色
+              // 选「无填充」是完整的选择：弹层收起；选了单色 / 渐变 / 图案 / 纹理还要接着取色
               if (option.kind === "none") after();
             }}
             className={cn(
@@ -407,6 +394,98 @@ export function FillKindChoices({
       {pending.map((label) => (
         <ComingSoon key={label} label={label} kind="radio" />
       ))}
+    </div>
+  );
+}
+
+/**
+ * 填充类型的四分段（右侧面板用）：单色 / 渐变 / 图案 / 纹理。无填充不在这里——
+ * 面板里仍走色板的「无填充」格。`value` 是无填充或没有当前值时不高亮。
+ */
+function FillKindSegments({
+  value,
+  onPick,
+  disabled = false,
+}: {
+  value: FillKind | null;
+  onPick: (kind: FillKind) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ChoiceGroup
+      label={t("ribbon.style.fillType")}
+      choices={[
+        { value: "solid", label: t("ribbon.style.fillSolid") },
+        { value: "gradient", label: t("ribbon.style.fillGradient") },
+        { value: "pattern", label: t("ribbon.style.fillPattern") },
+        { value: "texture", label: t("ribbon.style.fillTexture") },
+      ]}
+      value={value === null || value === "none" ? null : value}
+      onPick={onPick}
+      disabled={disabled}
+    />
+  );
+}
+
+/**
+ * 阴影种类（右侧面板用）：向外投影 / 内阴影 / 透视阴影。参数（颜色、不透明度、模糊、偏移）
+ * 各种类共用，换种类只改 `shadow_kind`。
+ */
+export function ShadowKindChoices({
+  value,
+  onPick,
+  disabled = false,
+}: {
+  value: ShadowKind;
+  onPick: (kind: ShadowKind) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const after = useAfterPick();
+  const options: Array<{ kind: ShadowKind; label: string }> = [
+    { kind: "outer", label: t("ribbon.style.shadowOn") },
+    { kind: "inner", label: t("ribbon.style.shadowInner") },
+    { kind: "perspective", label: t("ribbon.style.shadowPerspective") },
+  ];
+  return (
+    <div
+      role="radiogroup"
+      aria-label={t("panel.shadowKind")}
+      className={cn("flex flex-col items-start gap-0.5", disabled && "opacity-60")}
+    >
+      {options.map((option) => {
+        const active = option.kind === value;
+        return (
+          <button
+            key={option.kind}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            title={option.label}
+            aria-label={option.label}
+            disabled={disabled}
+            onClick={() => {
+              onPick(option.kind);
+              after();
+            }}
+            className={cn(
+              "flex items-center gap-1.5 rounded-sm px-1 py-0.5 text-xs hover:bg-secondary",
+              active ? "text-primary" : "text-foreground",
+            )}
+          >
+            <span
+              className={cn(
+                "flex h-3 w-3 items-center justify-center rounded-full border",
+                active ? "border-primary" : "border-muted-foreground",
+              )}
+            >
+              {active && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+            </span>
+            {option.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -598,70 +677,129 @@ function ArrowGlyph({ kind, end = "end" }: { kind: Arrowhead; end?: "begin" | "e
   );
 }
 
+/** 填充编辑里色板当前改的是哪一端：渐变的起始 / 终止色，图案 / 纹理的前景 / 背景色。 */
+type FillEnd = "from" | "to" | "foreground" | "background";
+
 /**
- * 填充编辑：填充类型 → 分区色板 → 亮度 → 透明度（渐变时多出起始 / 终止颜色与角度）。
- * 每次改动都给出改完的整套填充。`value` 为 null（没选中）时整块置灰、不高亮。
+ * 填充编辑：填充类型 → 分区色板 → 亮度 → 透明度。渐变多出起始 / 终止颜色与角度；
+ * 图案 / 纹理多出样式网格与前景 / 背景色的切换。每次改动都给出改完的整套填充。
+ * `value` 为 null（没选中）时整块置灰、不高亮。
  */
 export function FillEditor({
   value,
   fallbackColor,
+  fallbackForeground,
   themeColors,
   standardColors,
   disabled = false,
   compact = false,
+  kindControl = "radio",
   onChange,
 }: {
   /** 回显对象当前的填充；没选中为 null。 */
   value: Fill | null;
-  /** 从「无填充」切到单色 / 渐变、或者给没有填充的元素取色时用的颜色。 */
+  /** 从「无填充」切到单色 / 渐变、或者给没有填充的元素取色时用的颜色；也是图案 / 纹理的默认背景色。 */
   fallbackColor: string;
+  /** 图案 / 纹理起步用的前景色（默认取当前主题的线条色）。 */
+  fallbackForeground?: string;
   themeColors: readonly string[];
   standardColors: readonly string[];
   disabled?: boolean;
   compact?: boolean;
+  /** 填充类型的摆法：功能区弹层是竖排单选（`FillKindChoices`），右侧面板是四分段。 */
+  kindControl?: "radio" | "segments";
   onChange: (fill: Fill) => void;
 }) {
   const { t } = useTranslation();
-  // 渐变时色板改的是哪一端
-  const [end, setEnd] = useState<"from" | "to">("from");
+  const tiles = useTileCatalog();
+  // 色板改的是哪一端（渐变的起始 / 终止，图案 / 纹理的前景 / 背景）
+  const [end, setEnd] = useState<FillEnd>("from");
   const off = disabled || value === null;
   const gradient = value?.kind === "gradient" ? value.gradient : null;
-  const current =
-    gradient && end === "to" ? gradient.to : (value?.color ?? null);
-  const baseColor = current ?? fallbackColor;
+  const tiled =
+    value && (value.kind === "pattern" || value.kind === "texture") ? value : null;
+  const tileStyle = tiled?.tile?.style ?? null;
+  // 换填充类型时把「改哪一端」归位：渐变默认改起始色，图案 / 纹理默认改前景色
+  const activeEnd: FillEnd = tiled
+    ? end === "background"
+      ? "background"
+      : "foreground"
+    : end === "to"
+      ? "to"
+      : "from";
+  const foregroundFallback = fallbackForeground ?? TILE_DEFAULT_FOREGROUND;
+  const current = tiled
+    ? activeEnd === "background"
+      ? (tiled.tile?.background ?? null)
+      : (tiled.color ?? null)
+    : gradient && activeEnd === "to"
+      ? gradient.to
+      : (value?.color ?? null);
+  const baseColor =
+    current ??
+    (tiled
+      ? activeEnd === "background"
+        ? fallbackColor
+        : foregroundFallback
+      : fallbackColor);
 
   const pickColor = (color: string) => {
     if (!value || value.kind === "none") {
       onChange(solidFill(color));
-    } else if (gradient && end === "to") {
+    } else if (tiled) {
+      if (activeEnd === "background") {
+        onChange({ ...tiled, tile: { style: tileStyle ?? defaultTileStyleOf(tiled.kind), background: color } });
+      } else {
+        onChange({ ...tiled, color });
+      }
+    } else if (gradient && activeEnd === "to") {
       onChange({ ...value, gradient: { to: color, angle: gradient.angle } });
     } else {
       onChange({ ...value, color });
     }
   };
   const pickKind = (kind: FillKind) => {
-    if (kind === "none") onChange({ kind: "none", color: null, opacity: 1, gradient: null });
-    else if (kind === "solid") onChange(solidFill(baseColor, value?.opacity ?? 1));
-    else {
+    if (kind === "none") {
+      onChange({ kind: "none", color: null, opacity: 1, gradient: null });
+    } else if (kind === "solid") {
+      onChange(solidFill(baseColor, value?.opacity ?? 1));
+    } else if (kind === "gradient") {
+      onChange(gradientFill(baseColor, shadeColor(baseColor, -45), GRADIENT_DEFAULT_ANGLE));
+    } else {
+      // 图案 / 纹理：前景色沿用当前填充色、背景用主题填充色；样式沿用当前的（对不上族时引擎按
+      // 种类的默认样式归一）。前后景撞成同一个色（默认白底切过来）图案就看不见了：
+      // 前景退回主题线条色
+      const background = value?.tile?.background ?? fallbackColor;
+      const foreground = value?.color ?? foregroundFallback;
+      const sameColor =
+        normalizeHexColor(foreground) !== null &&
+        normalizeHexColor(foreground) === normalizeHexColor(background);
       onChange(
-        gradientFill(baseColor, shadeColor(baseColor, -45), GRADIENT_DEFAULT_ANGLE),
+        tiledFill(
+          kind,
+          value?.tile?.style ?? defaultTileStyleOf(kind),
+          sameColor ? foregroundFallback : foreground,
+          background,
+        ),
       );
     }
   };
-  const fromLabel = t("ribbon.style.gradientFrom");
-  const toLabel = t("ribbon.style.gradientTo");
-  const endButton = (which: "from" | "to", label: string, color: string | null) => (
+  const pickTileStyle = (style: TileStyle) => {
+    if (!tiled) return;
+    onChange({ ...tiled, tile: { style, background: tiled.tile?.background ?? fallbackColor } });
+  };
+  const endButton = (which: FillEnd, label: string, color: string | null) => (
     <button
       key={which}
       type="button"
       title={label}
       aria-label={label}
-      aria-pressed={end === which}
+      aria-pressed={activeEnd === which}
       disabled={off}
       onClick={() => setEnd(which)}
       className={cn(
         "flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs hover:bg-secondary",
-        end === which ? "bg-accent text-primary" : "text-foreground",
+        activeEnd === which ? "bg-accent text-primary" : "text-foreground",
       )}
     >
       <span
@@ -674,7 +812,31 @@ export function FillEditor({
 
   return (
     <div className={cn("flex flex-col gap-2", off && "opacity-60")}>
-      <FillKindChoices value={value?.kind ?? null} onPick={pickKind} disabled={off} />
+      {kindControl === "segments" ? (
+        <FillKindSegments value={value?.kind ?? null} onPick={pickKind} disabled={off} />
+      ) : (
+        <FillKindChoices value={value?.kind ?? null} onPick={pickKind} disabled={off} />
+      )}
+      {tiled && (
+        <>
+          <Caption>
+            {t(tiled.kind === "texture" ? "ribbon.style.effects.textureStyle" : "ribbon.style.effects.patternStyle")}
+          </Caption>
+          <TileStyleGrid
+            tiles={tilesOfKind(tiles, tiled.kind)}
+            value={tileStyle}
+            foreground={tiled.color ?? foregroundFallback}
+            background={tiled.tile?.background ?? fallbackColor}
+            label={t(
+              tiled.kind === "texture"
+                ? "ribbon.style.effects.textureStyle"
+                : "ribbon.style.effects.patternStyle",
+            )}
+            onPick={pickTileStyle}
+            disabled={off}
+          />
+        </>
+      )}
       <Caption>{t("ribbon.style.color")}</Caption>
       <StyleColorSwatches
         themeColors={themeColors}
@@ -700,8 +862,8 @@ export function FillEditor({
       />
       {gradient && value && (
         <div className="flex items-center gap-1">
-          {endButton("from", fromLabel, value.color)}
-          {endButton("to", toLabel, gradient.to)}
+          {endButton("from", t("ribbon.style.gradientFrom"), value.color)}
+          {endButton("to", t("ribbon.style.gradientTo"), gradient.to)}
           <NumberField
             label={t("ribbon.style.gradientAngle")}
             value={round2(gradient.angle)}
@@ -713,6 +875,12 @@ export function FillEditor({
             className="ml-2"
             onCommit={(angle) => onChange({ ...value, gradient: { ...gradient, angle } })}
           />
+        </div>
+      )}
+      {tiled && value && (
+        <div className="flex items-center gap-1">
+          {endButton("foreground", t("ribbon.style.effects.foreground"), value.color)}
+          {endButton("background", t("ribbon.style.effects.background"), value.tile?.background ?? null)}
         </div>
       )}
     </div>

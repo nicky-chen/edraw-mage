@@ -11,11 +11,12 @@ import type { Shadow } from "@/lib/types/bindings/Shadow";
 import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
 import { cn } from "@/lib/utils";
 
-/** 两个阴影是否一样（数值留一点浮点余量）。 */
+/** 两个阴影是否一样（数值留一点浮点余量；种类也要一样——预置都是向外投影）。 */
 function sameShadow(a: Shadow, b: Shadow): boolean {
   const near = (x: number, y: number) => Math.abs(x - y) < 1e-6;
   return (
     a.color.toLowerCase() === b.color.toLowerCase() &&
+    (a.shadow_kind ?? "outer") === (b.shadow_kind ?? "outer") &&
     near(a.opacity, b.opacity) &&
     near(a.blur, b.blur) &&
     near(a.offset_x, b.offset_x) &&

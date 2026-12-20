@@ -638,6 +638,7 @@ mod tests {
                     color: Some("#ff0000".to_string()),
                     gradient: None,
                     opacity: 1.0,
+                    tile: None,
                 }),
                 stroke,
                 begin_arrow: None,
