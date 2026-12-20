@@ -265,6 +265,8 @@ export interface StartPageProps {
   onOpenTemplate: (template: string) => Promise<void>;
   /** 帮助中心：打开操作指南所在的视图。 */
   onHelpCenter: () => void;
+  /** 打开「打开」对话框：列出库里的文档，打开一份或切过去。 */
+  onOpen: () => void;
 }
 
 /**
@@ -272,7 +274,13 @@ export interface StartPageProps {
  * 子分类与模板一律来自引擎的模板目录（进入首页取一次）；目录没拿到时显示静态占位，可重试。
  * 视图只做渲染与输入转发：点模板卡把标识交给外壳去新建文档。
  */
-export function StartPage({ onNew, onOpenSettings, onOpenTemplate, onHelpCenter }: StartPageProps) {
+export function StartPage({
+  onNew,
+  onOpenSettings,
+  onOpenTemplate,
+  onHelpCenter,
+  onOpen,
+}: StartPageProps) {
   const { t } = useTranslation();
   const { catalog, failed, retry } = useTemplateCatalog();
   const [category, setCategory] = useState(DEFAULT_CATEGORY);
@@ -431,15 +439,14 @@ export function StartPage({ onNew, onOpenSettings, onOpenTemplate, onHelpCenter 
           <Icon name="plus" size={16} />
           {t("start.new")}
         </Button>
-        {/* 文件的打开 / 导入在后续版本提供：摆成不可用并说明来由，不让用户点了没反应 */}
+        {/* 打开：库里的文档（开着的、收起的都在），由外壳的对话框去列；导入暂不可用 */}
         <Button
           size="lg"
           variant="outline"
-          aria-disabled="true"
-          title={t("start.comingSoon")}
-          className="mt-3 w-start-btn text-disabled hover:bg-background hover:text-disabled"
+          className="mt-3 w-start-btn text-foreground hover:bg-background hover:text-foreground"
+          onClick={onOpen}
         >
-          <Icon name="open" size={16} className="text-disabled" />
+          <Icon name="open" size={16} className="text-muted-foreground" />
           {t("start.open")}
         </Button>
         <nav className="mt-4 flex flex-col" aria-label={t("start.home")}>

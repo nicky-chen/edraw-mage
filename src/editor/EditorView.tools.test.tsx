@@ -135,6 +135,8 @@ const { mocks, sceneWithRect, selectionOfRect } = vi.hoisted(() => {
       symbolCatalog: vi.fn(() => Promise.resolve([])),
       stencilImport: vi.fn(),
       pagesRender: vi.fn(() => Promise.resolve([])),
+      // 编辑器挂载时会取一次文档列表（多文档标签）
+      docList: vi.fn(() => Promise.resolve([])),
     },
   };
 });

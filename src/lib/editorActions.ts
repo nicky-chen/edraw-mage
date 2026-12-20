@@ -276,6 +276,9 @@ export interface EditorActions {
   openPasteSpecial: () => void;
   /** 选择性粘贴：按给定格式粘贴（图形数据走与「粘贴」同一条路，纯文本粘成文本框）。 */
   pasteSpecial: (format: PasteFormat) => void;
+  /** 打开「打开」对话框：列出库里的全部文档，点一份就打开或切过去（「文件」弹层的「打开」）。
+   *  没接对话框时为 null，那一项禁用。 */
+  openDocument: (() => void) | null;
 }
 
 const noop = () => undefined;
@@ -368,6 +371,7 @@ const EMPTY_ACTIONS: EditorActions = {
   lockFormatBrush: noop,
   openPasteSpecial: noop,
   pasteSpecial: noop,
+  openDocument: null,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

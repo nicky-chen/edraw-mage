@@ -17,7 +17,9 @@
   "doc": {
     "untitled": "未命名檔案",
     "newTab": "新增檔案",
-    "close": "關閉檔案"
+    "tabs": "文件標籤",
+    "home": "首頁",
+    "closeTab": "關閉「{{title}}」"
   },
   "qat": {
     "file": "檔案",
@@ -958,5 +960,19 @@
     "hintBoth": "點一下同時設為填滿顏色與線條顏色",
     "hintText": "點一下設為文字顏色",
     "hintEmpty": "先選取圖形、文字方塊或連接線"
+  },
+  "openDialog": {
+    "title": "開啟",
+    "search": "依標題篩選",
+    "name": "標題",
+    "pages": "頁數",
+    "modified": "修改時間",
+    "openBadge": "已開啟",
+    "loading": "正在讀取文件清單…",
+    "loadFailed": "讀取文件清單失敗：{{reason}}",
+    "retry": "重試",
+    "openFailed": "這份檔案打不開，請重試或改選別份。",
+    "noMatch": "沒有標題包含「{{query}}」的檔案",
+    "empty": "檔案庫裡還沒有檔案。"
   }
 }

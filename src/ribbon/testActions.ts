@@ -228,6 +228,7 @@ const ACTION_NAMES: Record<string, true> = {
   openFindReplace: true,
   newDocument: true,
   closeDocument: true,
+  openDocument: true,
   insertSymbolChar: true,
   openStyleTab: true,
   rememberLastUsed: true,

@@ -237,6 +237,15 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       undoScene: vi.fn(scene),
       redoScene: vi.fn(scene),
       restoreDocument: vi.fn<typeof RestoreDocument>().mockResolvedValue(null),
+      // 多文档：文档列表 / 切到一份 / 收起一份。默认替身是「库里只有当前这一份」的最简情形，
+      // 多文档的用例（文件末尾那一块）会换成按引擎语义记账的替身
+      docList: vi.fn<typeof DocListFn>(() => Promise.resolve([])),
+      docOpen: vi.fn<typeof DocOpenFn>().mockImplementation(() =>
+        Promise.resolve({ scene: sceneWithRect() as unknown as SceneDto, docs: [] }),
+      ),
+      docClose: vi.fn<typeof DocCloseFn>().mockImplementation(() =>
+        Promise.resolve({ docs: [], scene: null }),
+      ),
       insertText: vi.fn(scene),
       connectorInsert: vi.fn(scene),
       connectedShapeInsert: vi.fn(scene),
@@ -315,12 +324,17 @@ vi.mock("@/lib/ipc", () => ({
 
 import { IpcError } from "@/lib/ipc";
 import type { restoreDocument as RestoreDocument } from "@/lib/ipc";
+import type { docClose as DocCloseFn } from "@/lib/ipc";
+import type { docList as DocListFn } from "@/lib/ipc";
+import type { docOpen as DocOpenFn } from "@/lib/ipc";
 import type { beginGesture as BeginGesture } from "@/lib/ipc";
 import type { insertShape as InsertShape } from "@/lib/ipc";
 import type { templateCatalog as TemplateCatalogFn } from "@/lib/ipc";
 import type { updateGesture as UpdateGesture } from "@/lib/ipc";
 import type { AppSettings } from "@/lib/types/bindings/AppSettings";
 import type { pageAction as PageActionRequest } from "@/lib/ipc";
+import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
+import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { StencilImportReport } from "@/lib/types/bindings/StencilImportReport";
@@ -337,6 +351,7 @@ import {
   pagePlacement,
   panCenteredAt,
   viewportRect,
+  zoomIn as zoomInStep,
 } from "./editor/layout";
 import { COLOR_BAND } from "@/lib/colorBand";
 import App from "./App";
@@ -378,7 +393,7 @@ describe("应用外壳", () => {
     expect(await screen.findByTitle(/v0\.1\.0/)).toBeInTheDocument();
   });
 
-  it("新建 → 编辑器 → 返回首页（文档保留）→ 关闭文档", () => {
+  it("新建 → 编辑器 → 返回首页（文档保留）→ 关闭文档", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
 
@@ -388,7 +403,8 @@ describe("应用外壳", () => {
       expect(screen.getByText(group)).toBeInTheDocument();
     }
     expect(screen.getByRole("complementary", { name: "符号" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /未命名文档/ })).toBeInTheDocument();
+    // 文档标签随场景到位才出现（引擎建好文档才有它）
+    expect(await screen.findByRole("tab", { name: /未命名文档/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "返回首页" }));
     expect(screen.getByRole("heading", { name: "精选模板" })).toBeInTheDocument();
@@ -397,8 +413,11 @@ describe("应用外壳", () => {
     fireEvent.click(screen.getByRole("tab", { name: /未命名文档/ }));
     expect(screen.getByRole("tab", { name: "开始" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "关闭文档" }));
-    expect(screen.queryByRole("tab", { name: /未命名文档/ })).not.toBeInTheDocument();
+    // 关文档要等引擎收掉：关完最后一个回首页
+    fireEvent.click(screen.getByRole("button", { name: "关闭「未命名文档」" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("tab", { name: /未命名文档/ })).not.toBeInTheDocument(),
+    );
     expect(screen.getByRole("heading", { name: "精选模板" })).toBeInTheDocument();
   });
 
@@ -424,7 +443,14 @@ describe("应用外壳", () => {
     const dialog = screen.getByRole("dialog", { name: "选项" });
     fireEvent.click(within(dialog).getByRole("radio", { name: "English" }));
 
-    await waitFor(() => expect(screen.getByRole("tab", { name: "Home" })).toBeInTheDocument());
+    // 标题栏的首页标签在英文里也叫 Home：这里只看功能区选项卡行
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("tablist", { name: "Ribbon tabs" })).getByRole("tab", {
+          name: "Home",
+        }),
+      ).toBeInTheDocument(),
+    );
     expect(window.localStorage.getItem("language")).toBe("en");
     expect(document.documentElement.lang).toBe("en");
 
@@ -6959,5 +6985,429 @@ describe("右键菜单与状态栏", () => {
     expect(screen.getByRole("button", { name: "整页" })).toBeInTheDocument();
     // jsdom 量不出溢出：不出箭头
     expect(screen.queryByRole("button", { name: "向左滚动页面标签" })).toBeNull();
+  });
+});
+
+// ---- multi-document tabs ----
+
+/** 场景替身的原始类型（`sceneWithRect()` 的返回值，字段是松散的）。 */
+type LooseScene = ReturnType<typeof sceneWithRect>;
+
+/**
+ * 多文档用例的引擎替身：按后端 `doc_restore` / `doc_new` / `doc_list` / `doc_open` / `doc_close` 的语义记账——
+ * 开着的按打开先后排前面（就是标签条的顺序），收起的在后；切到一份文档它就成了当前文档，收起的重新打开
+ * 排到标签条最后；关标签时没画过的空白文档直接删掉、其余只是收起；关的是当前文档时接棒给前一个
+ * （它排最前就是后一个），一个都不剩就没有场景；关的不是当前文档时场景为 null。
+ * 新建的文档 id 是 d1、d2…，页数跟序号相同（状态栏的页面标签数能认出编辑器里是哪一份）。
+ */
+function fakeDocEngine() {
+  interface Rec {
+    id: string;
+    title: string;
+    updated_at: number;
+    /** 从空白模板建出来、一笔没画：关标签时直接删掉。 */
+    blank: boolean;
+    pages: number;
+  }
+  let seq = 0;
+  let clock = 1_700_000_000_000;
+  const all = new Map<string, Rec>();
+  /** 开着的文档，按打开先后。 */
+  const open: string[] = [];
+  let current: string | null = null;
+
+  const meta = (rec: Rec, isOpen: boolean): DocumentMeta => ({
+    id: rec.id,
+    title: rec.title,
+    page_count: rec.pages,
+    updated_at: BigInt(rec.updated_at),
+    open: isOpen,
+  });
+  const list = (): DocumentMeta[] => [
+    ...open.map((id) => meta(all.get(id)!, true)),
+    ...[...all.values()]
+      .filter((rec) => !open.includes(rec.id))
+      .sort((a, b) => b.updated_at - a.updated_at)
+      .map((rec) => meta(rec, false)),
+  ];
+  const sceneOf = (id: string): SceneDto => {
+    const base = sceneWithRect();
+    const rec = all.get(id)!;
+    return {
+      ...base,
+      doc: { ...base.doc, id, title: rec.title, page_count: rec.pages },
+      pages: Array.from({ length: rec.pages }, (_, index) => ({
+        ...base.page,
+        id: `${id}-p${index + 1}`,
+        name: `页面-${index + 1}`,
+        index,
+      })),
+    } as unknown as SceneDto;
+  };
+  const missing = (id: string) =>
+    Promise.reject(new IpcError("not_found", `文档 ${id} 不存在`));
+
+  return {
+    /** 预置一份库里已有的文档：返回它的 id（s1、s2…）。 */
+    seed({ title, open: isOpen = false }: { title: string; open?: boolean }): string {
+      const id = `s${++seq}`;
+      all.set(id, { id, title, updated_at: ++clock, blank: false, pages: 1 });
+      if (isOpen) open.push(id);
+      return id;
+    },
+    /** 在这份文档上画了一笔：之后关标签只是收起，不删。 */
+    draw(id: string) {
+      all.get(id)!.blank = false;
+      all.get(id)!.updated_at = ++clock;
+    },
+    current: () => current,
+    install() {
+      mocks.restoreDocument.mockImplementation(() => {
+        // 标签条上最后打开的那一个；一条都没有就没有可恢复的现场
+        const latest = open.at(-1);
+        if (!latest) return Promise.resolve(null);
+        current = latest;
+        return Promise.resolve(sceneOf(latest));
+      });
+      mocks.newDocument.mockImplementation((...args: unknown[]) => {
+        const req = args[0] as NewDocRequest | undefined;
+        const n = ++seq;
+        const id = `d${n}`;
+        all.set(id, {
+          id,
+          title: req?.title ?? "未命名文档",
+          updated_at: ++clock,
+          blank: true,
+          pages: n,
+        });
+        open.push(id);
+        current = id;
+        return Promise.resolve(sceneOf(id) as unknown as LooseScene);
+      });
+      mocks.docList.mockImplementation(() => Promise.resolve(list()));
+      mocks.docOpen.mockImplementation((req) => {
+        if (!all.has(req.id)) return missing(req.id);
+        if (current !== req.id) {
+          // 原本没开的排到标签条最后；已经开着的只是切过去看，先后不变
+          if (!open.includes(req.id)) open.push(req.id);
+          current = req.id;
+        }
+        return Promise.resolve({ scene: sceneOf(req.id), docs: list() });
+      });
+      mocks.docClose.mockImplementation((req) => {
+        const rec = all.get(req.id);
+        if (!rec) return missing(req.id);
+        // 标签都收起；没画过的空白文档连库里的记录一起删掉
+        const position = open.indexOf(req.id);
+        open.splice(position, 1);
+        if (rec.blank) all.delete(req.id);
+        let scene: SceneDto | null = null;
+        if (current === req.id) {
+          const rest = open.filter((id) => id !== req.id);
+          const neighbour = rest[Math.max(0, position - 1)];
+          current = neighbour ?? null;
+          scene = neighbour ? sceneOf(neighbour) : null;
+        }
+        return Promise.resolve({ docs: list(), scene });
+      });
+    },
+  };
+}
+
+describe("多文档标签条", () => {
+  let engine: ReturnType<typeof fakeDocEngine>;
+
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+    for (const key of [
+      "editor.panel",
+      "editor.view",
+      "library.categories",
+      "editor.ribbonCollapsed",
+    ]) {
+      window.localStorage.removeItem(key);
+    }
+    // mockReset 回到各替身最初的实现，再把多文档的几个换成按引擎语义记账的替身
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    engine = fakeDocEngine();
+    engine.install();
+  });
+
+  const homeTab = () =>
+    within(screen.getByRole("tablist", { name: "文档标签" })).getByRole("tab", {
+      name: "首页",
+    });
+  /** 文档标签（不含首页），按标签条顺序。 */
+  const docTabs = () =>
+    within(screen.getByRole("tablist", { name: "文档标签" }))
+      .getAllByRole("tab")
+      .filter((tab) => tab.hasAttribute("aria-label"));
+  /** 第 n 份新建的文档的标签（新建顺序，从 1 数）。 */
+  const docTab = (n: number) => docTabs()[n - 1];
+  /** 某个标签上的关闭按钮。 */
+  const closeOn = (tab: HTMLElement) => within(tab).getByRole("button", { name: /^关闭「/ });
+  /** 状态栏的页面标签：页数跟文档序号相同，用它认出编辑器里是哪一份。 */
+  const pageTabs = () =>
+    within(screen.getByRole("tablist", { name: "页面" })).getAllByRole("tab");
+  /** 点标题栏的「+」新建一份：等标签条上多出它、场景到位（撤销可用）。 */
+  async function newDoc() {
+    const before = docTabs().length;
+    fireEvent.click(screen.getByRole("button", { name: "新建文档" }));
+    await waitFor(() => expect(docTabs()).toHaveLength(before + 1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+  }
+  /** 从干净的首页开始连着新建 `count` 份：之后当前的是最后新建的那一份。 */
+  async function newDocs(count: number) {
+    render(<App />);
+    for (let n = 1; n <= count; n += 1) await newDoc();
+  }
+
+  it("「+」新建一个文档：标签条多一个标签并切过去，默认标题按界面语言交给引擎", async () => {
+    render(<App />);
+    expect(docTabs()).toHaveLength(0);
+    expect(homeTab()).toHaveAttribute("aria-selected", "true");
+
+    await newDoc();
+    // 文档标题引擎只存建文档时给它的那一份：前端按当前界面语言传
+    expect(mocks.newDocument).toHaveBeenCalledWith({ template: null, title: "未命名文档" });
+    expect(docTab(1)).toHaveAttribute("aria-label", "未命名文档");
+    expect(docTab(1)).toHaveAttribute("aria-selected", "true");
+    expect(homeTab()).toHaveAttribute("aria-selected", "false");
+    expect(engine.current()).toBe("d1");
+  });
+
+  it("界面是英文时，默认标题跟着是英文", async () => {
+    await changeLanguage("en");
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
+    expect(mocks.newDocument).toHaveBeenCalledWith({
+      template: null,
+      title: "Untitled document",
+    });
+  });
+
+  it("点标签切到那一份（doc_open 带对的 id）；它已是当前文档时不再往返", async () => {
+    await newDocs(1);
+    // 新建第二份：原来那份还开着、留在标签条上，当前是新建的这份
+    await newDoc();
+    expect(docTabs().map((tab) => tab.getAttribute("aria-selected"))).toEqual([
+      "false",
+      "true",
+    ]);
+    expect(pageTabs()).toHaveLength(2);
+    mocks.docOpen.mockClear();
+
+    fireEvent.click(docTab(1));
+    // 带上的缩放是编辑器当时的缩放（新文档可能已经整页适配过，不一定是 1）
+    await waitFor(() =>
+      expect(mocks.docOpen).toHaveBeenCalledWith({ id: "d1", zoom: expect.any(Number) }),
+    );
+    expect(docTab(1)).toHaveAttribute("aria-selected", "true");
+    expect(docTab(2)).toHaveAttribute("aria-selected", "false");
+    await waitFor(() => expect(pageTabs()).toHaveLength(1));
+
+    // 已经在看的那一份再点一次：引擎里它就是当前文档，不发 doc_open
+    fireEvent.click(docTab(1));
+    expect(mocks.docOpen).toHaveBeenCalledTimes(1);
+
+    // 回首页（文档都还开着），再点当前文档的标签：同样不往返，直接回编辑器
+    fireEvent.click(homeTab());
+    expect(homeTab()).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "精选模板" })).toBeInTheDocument();
+    expect(docTabs()).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "撤销" })).not.toBeInTheDocument();
+    fireEvent.click(docTab(1));
+    expect(screen.getByRole("button", { name: "撤销" })).toBeInTheDocument();
+    expect(homeTab()).toHaveAttribute("aria-selected", "false");
+    expect(mocks.docOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("关当前标签：引擎接棒给前一个，编辑器就地换到它", async () => {
+    await newDocs(3);
+    expect(pageTabs()).toHaveLength(3);
+
+    fireEvent.click(closeOn(docTab(3)));
+    await waitFor(() =>
+      expect(mocks.docClose).toHaveBeenCalledWith({ id: "d3", zoom: expect.any(Number) }),
+    );
+    await waitFor(() => expect(docTabs()).toHaveLength(2));
+    expect(docTab(2)).toHaveAttribute("aria-selected", "true");
+    // 编辑器里已经是接棒的 d2（它的页数是 2），不是还停在 d3
+    await waitFor(() => expect(pageTabs()).toHaveLength(2));
+    expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled();
+  });
+
+  it("关掉最后一个标签：回到首页，标签条上只剩首页标签", async () => {
+    await newDocs(1);
+
+    fireEvent.click(closeOn(docTab(1)));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "精选模板" })).toBeInTheDocument(),
+    );
+    expect(docTabs()).toHaveLength(0);
+    expect(homeTab()).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("button", { name: "撤销" })).not.toBeInTheDocument();
+  });
+
+  it("关的不是当前标签：现场不动——不切文档、不重新取场景", async () => {
+    await newDocs(2);
+    mocks.docOpen.mockClear();
+    mocks.getScene.mockClear();
+
+    fireEvent.click(closeOn(docTab(1)));
+    // 带上的缩放是编辑器当时的缩放（新文档可能已经整页适配过，不一定是 1）
+    await waitFor(() =>
+      expect(mocks.docClose).toHaveBeenCalledWith({ id: "d1", zoom: expect.any(Number) }),
+    );
+    await waitFor(() => expect(docTabs()).toHaveLength(1));
+    // 剩下的是 d2，仍是当前文档；编辑器里也还是它
+    expect(docTab(1)).toHaveAttribute("aria-label", "未命名文档");
+    expect(docTab(1)).toHaveAttribute("aria-selected", "true");
+    expect(pageTabs()).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled();
+    expect(mocks.docOpen).not.toHaveBeenCalled();
+    expect(mocks.getScene).not.toHaveBeenCalled();
+  });
+
+  it("停在首页时关掉当前文档：接棒的那一份成为当前文档，界面仍停在首页", async () => {
+    await newDocs(2);
+    fireEvent.click(homeTab());
+
+    fireEvent.click(closeOn(docTab(2)));
+    await waitFor(() => expect(docTabs()).toHaveLength(1));
+    expect(homeTab()).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: "精选模板" })).toBeInTheDocument();
+    // 引擎里接棒的 d1 已是当前文档：点它不用往返
+    mocks.docOpen.mockClear();
+    fireEvent.click(docTab(1));
+    expect(screen.getByRole("button", { name: "撤销" })).toBeInTheDocument();
+    expect(mocks.docOpen).not.toHaveBeenCalled();
+  });
+
+  it("启动时恢复上次开着的文档：标签出现、界面停在首页；点它直接回编辑器", async () => {
+    engine.seed({ title: "上次的流程图", open: true });
+    render(<App />);
+
+    const tab = await screen.findByRole("tab", { name: "上次的流程图" });
+    expect(homeTab()).toHaveAttribute("aria-selected", "true");
+    expect(tab).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("heading", { name: "精选模板" })).toBeInTheDocument();
+    expect(mocks.restoreDocument).toHaveBeenCalledTimes(1);
+    expect(mocks.newDocument).not.toHaveBeenCalled();
+
+    fireEvent.click(tab);
+    expect(screen.getByRole("button", { name: "撤销" })).toBeInTheDocument();
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    // 恢复出来的那份在引擎里已是当前文档：不发 doc_open
+    expect(mocks.docOpen).not.toHaveBeenCalled();
+  });
+
+  it("每份文档记住自己的视图：切走再切回来，缩放回到原样", async () => {
+    // jsdom 没有布局：把视口报成 1000×700，编辑器才会按整页适配
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
+    try {
+      await newDocs(1);
+      const fitted = fitZoom(1000, 700, { width: 842, height: 595 });
+      await waitFor(() =>
+        expect(screen.getByText(`${Math.round(fitted * 100)}%`)).toBeInTheDocument(),
+      );
+
+      // 在第一份上放大一步
+      fireEvent.click(screen.getByRole("button", { name: "放大" }));
+      const zoomed = zoomInStep(fitted);
+      await waitFor(() =>
+        expect(screen.getByText(`${Math.round(zoomed * 100)}%`)).toBeInTheDocument(),
+      );
+
+      // 新建第二份：它没有记录过，进来按整页适配
+      await newDoc();
+      await waitFor(() =>
+        expect(screen.getByText(`${Math.round(fitted * 100)}%`)).toBeInTheDocument(),
+      );
+
+      // 切回第一份：缩放是放大之后的，并且按这个缩放向引擎要场景
+      fireEvent.click(docTab(1));
+      await waitFor(() =>
+        expect(screen.getByText(`${Math.round(zoomed * 100)}%`)).toBeInTheDocument(),
+      );
+      expect(mocks.docOpen).toHaveBeenCalledWith({ id: "d1", zoom: zoomed });
+
+      // 关当前文档时带的也是它记住的缩放；接棒的 d2 回到它自己的整页适配
+      fireEvent.click(closeOn(docTab(1)));
+      await waitFor(() =>
+        expect(mocks.docClose).toHaveBeenCalledWith({ id: "d1", zoom: zoomed }),
+      );
+      await waitFor(() =>
+        expect(screen.getByText(`${Math.round(fitted * 100)}%`)).toBeInTheDocument(),
+      );
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
+  });
+
+  it("首页的「打开」打开对话框：收起的排前面、开着的带「已打开」；点一行重新打开并排到最后", async () => {
+    const old = engine.seed({ title: "旧流程图" });
+    await newDocs(1);
+    fireEvent.click(homeTab());
+
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    const dialog = await screen.findByRole("dialog", { name: "打开" });
+    const rows = await within(dialog).findAllByRole("listitem");
+    // 行上的 title 就是文档标题
+    expect(rows.map((row) => within(row).getByRole("button").title)).toEqual([
+      "旧流程图",
+      "未命名文档",
+    ]);
+    expect(within(rows[0]).queryByText("已打开")).not.toBeInTheDocument();
+    expect(within(rows[1]).getByText("已打开")).toBeInTheDocument();
+
+    fireEvent.click(within(rows[0]).getByRole("button", { name: /旧流程图/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mocks.docOpen).toHaveBeenCalledWith({ id: old, zoom: expect.any(Number) });
+    // 标签条上它排在最后，并且是当前文档；编辑器已经切过去
+    expect(docTabs().map((tab) => tab.getAttribute("aria-label"))).toEqual([
+      "未命名文档",
+      "旧流程图",
+    ]);
+    expect(docTab(2)).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled();
+  });
+
+  it("首页「打开」按钮打开的对话框能按标题过滤，Esc 关闭", async () => {
+    engine.seed({ title: "架构图" });
+    render(<App />);
+    expect(mocks.docOpen).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    const dialog = await screen.findByRole("dialog", { name: "打开" });
+    expect(await within(dialog).findAllByRole("listitem")).toHaveLength(1);
+    const search = within(dialog).getByRole("searchbox", { name: "按标题过滤" });
+    fireEvent.change(search, { target: { value: "流程" } });
+    expect(within(dialog).queryByRole("listitem")).not.toBeInTheDocument();
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(
+      "没有标题包含「流程」的文档",
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // 没点任何一行：什么都没打开，界面还在首页
+    expect(mocks.docOpen).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "精选模板" })).toBeInTheDocument();
+  });
+
+  it("「文件」弹层的「打开」打开对话框", async () => {
+    await newDocs(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const menu = await screen.findByRole("menu", { name: "文件" });
+    expect(within(menu).getByRole("menuitem", { name: "打开" })).toBeEnabled();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "打开" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "打开" });
+    const row = within(dialog).getByRole("button", { name: /未命名文档/ });
+    expect(within(row).getByText("已打开")).toBeInTheDocument();
   });
 });

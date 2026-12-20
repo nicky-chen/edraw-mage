@@ -127,6 +127,8 @@ const { mocks, active } = vi.hoisted(() => {
     active,
     mocks: {
       newDocument: vi.fn(scene),
+      // 新建之后会话会刷新文档列表（标签条的数据）：这里只需要它有得调
+      docList: vi.fn(() => Promise.resolve([])),
       getScene: vi.fn(scene),
       restoreDocument: vi.fn(() => Promise.resolve(null)),
       insertShape: vi.fn(scene),

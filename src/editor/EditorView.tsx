@@ -73,6 +73,7 @@ import {
   zoomedPan,
   type Pan,
   type ViewportPoint,
+  type DocView,
 } from "./layout";
 import { AVAILABLE_RAILS, LeftRail, type RailItemId } from "./LeftRail";
 import { StatusBar } from "./StatusBar";
@@ -102,6 +103,18 @@ export interface EditorViewProps {
    * `nonce`：同一个请求再发一次也要生效，不然上次停在样式面板时就切不回指南。
    */
   showPanel?: { panel: PanelId; nonce: number } | null;
+  /** 打开「打开」对话框（「文件」弹层的「打开」）；不给时那一项是禁用的。 */
+  onOpenDialog?: () => void;
+  /**
+   * 这份文档上次的视口（缩放、平移）：给了就照它进来、不再整页适配。只在挂载时看一次——
+   * 外壳按文档给编辑器换 key，切到另一份文档就是一次全新的挂载。
+   */
+  rememberedView?: DocView;
+  /**
+   * 视口变了就回报（整页适配落定之后才算）：外壳按文档记住，切走再切回来照旧。
+   * 外壳只把它记在自己那里，不因此重渲染。
+   */
+  onViewChange?: (view: DocView) => void;
 }
 
 /** 方向键微调一步的距离（pt）；按住 Shift 走大步。 */
@@ -298,6 +311,9 @@ export function EditorView({
   onNewDoc,
   onCloseDoc,
   showPanel,
+  onOpenDialog,
+  rememberedView,
+  onViewChange,
 }: EditorViewProps) {
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -329,9 +345,10 @@ export function EditorView({
     if (showPanel) persistPanel(showPanel.panel);
   }, [showPanel]);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [zoom, setZoom] = useState(1);
+  /** 带着这份文档上次的视口进来（多文档：切走再切回来照旧）；没有就从 1 倍、页面居中开始。 */
+  const [zoom, setZoom] = useState(rememberedView?.zoom ?? 1);
   /** 平移偏移（px，相对页面居中的位置）：滚轮、空格 / 中键拖拽、拖滚动条都会改它。 */
-  const [pan, setPan] = useState<Pan>({ x: 0, y: 0 });
+  const [pan, setPan] = useState<Pan>(rememberedView?.pan ?? { x: 0, y: 0 });
   const [tool, setTool] = useState<Tool>("select");
   /** 正在编辑文字的元素；null 表示没在编辑。双击与回车 / F2 进入，提交 / Esc 退出。 */
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -713,12 +730,17 @@ export function EditorView({
   );
 
   // 首次拿到视口尺寸时按整页适配；用户之后调整缩放不再被覆盖。
-  const fitted = useRef(false);
+  // 带着记住的视图进来的（多文档切回来）不适配。
+  const fitted = useRef(rememberedView !== undefined);
   useEffect(() => {
     if (fitted.current || viewport.width === 0) return;
     fitted.current = true;
     setZoom(fitZoom(viewport.width, viewport.height, pageSize));
   }, [viewport, pageSize]);
+  // 视口变了就回报给外壳（按文档记住）；整页适配落定之前的中间值不算
+  useEffect(() => {
+    if (fitted.current) onViewChange?.({ zoom, pan });
+  }, [zoom, pan, onViewChange]);
 
   /** 缩放到 `next`，保持 `anchor`（视口 px）处的文档点不动。 */
   const zoomAt = useCallback(
@@ -1111,6 +1133,7 @@ export function EditorView({
       }),
     pageStats: () => docStats(),
     insertSymbolChar,
+    openDocument: onOpenDialog ?? null,
   };
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */

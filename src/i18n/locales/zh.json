@@ -17,7 +17,9 @@
   "doc": {
     "untitled": "未命名文档",
     "newTab": "新建文档",
-    "close": "关闭文档"
+    "tabs": "文档标签",
+    "home": "首页",
+    "closeTab": "关闭「{{title}}」"
   },
   "qat": {
     "file": "文件",
@@ -958,5 +960,19 @@
     "hintBoth": "单击同时设为填充色与线条色",
     "hintText": "单击设为文字颜色",
     "hintEmpty": "先选中图形、文本框或连接线"
+  },
+  "openDialog": {
+    "title": "打开",
+    "search": "按标题过滤",
+    "name": "标题",
+    "pages": "页数",
+    "modified": "修改时间",
+    "openBadge": "已打开",
+    "loading": "正在读取文档列表…",
+    "loadFailed": "读取文档列表失败：{{reason}}",
+    "retry": "重试",
+    "openFailed": "这份文档打不开，请重试或改选别的。",
+    "noMatch": "没有标题包含「{{query}}」的文档",
+    "empty": "库里还没有文档。"
   }
 }

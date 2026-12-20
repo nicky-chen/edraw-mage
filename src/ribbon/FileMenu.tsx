@@ -14,7 +14,7 @@ const ROW_ICON = 16;
  * 「文件」弹层的内容（浮层本身是功能区的下拉菜单）：
  * 新建（展开出「空白绘图 / 从模板…」）· 打开 · 导入｜保存 · 另存为 · 导出为图片 · 导出为PDF ·
  * 导出为更多格式 · 打印｜分享 · 发布｜关闭文档 · 选项。
- * 现在接得通的只有新建、关闭文档、选项；其余是路线图功能，一律禁用并带统一提示。
+ * 现在接得通的只有新建、打开、关闭文档、选项；其余是路线图功能，一律禁用并带统一提示。
  */
 export function FileMenu({
   onOpenSettings,
@@ -26,7 +26,7 @@ export function FileMenu({
   onBack: () => void;
 }) {
   const { t } = useTranslation();
-  const { newDocument, closeDocument } = useEditorActions();
+  const { newDocument, closeDocument, openDocument } = useEditorActions();
   /** 「新建」的子菜单是否展开。 */
   const [newOpen, setNewOpen] = useState(false);
   const m = (id: string) => t(`qat.fileMenu.${id}`);
@@ -56,7 +56,12 @@ export function FileMenu({
           <RibbonMenuRow icon={rowIcon("template")} label={m("fromTemplate")} onPick={onBack} />
         </div>
       )}
-      <RibbonMenuRow icon={rowIcon("open")} label={m("open")} disabled />
+      <RibbonMenuRow
+        icon={rowIcon("open")}
+        label={m("open")}
+        disabled={!openDocument}
+        onPick={openDocument ?? undefined}
+      />
       <RibbonMenuRow icon={rowIcon("import")} label={m("import")} disabled />
       <RibbonMenuSeparator />
       <RibbonMenuRow icon={rowIcon("save")} label={m("save")} disabled />

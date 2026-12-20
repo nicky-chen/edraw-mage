@@ -1,28 +1,64 @@
+import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
+import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
+import { cn } from "@/lib/utils";
 import mark from "@/mark.svg";
 
 export interface TitleBarProps {
-  /** 当前是否在编辑器视图（文档标签高亮）。 */
-  editorActive: boolean;
-  docOpen: boolean;
-  docTitle: string;
-  onShowDoc: () => void;
-  onCloseDoc: () => void;
+  /** 标签条上的文档：开着的那几个，按打开先后（只要标识与标题）。 */
+  docs: Array<Pick<DocumentMeta, "id" | "title">>;
+  /** 当前所在的文档（它的标签高亮）；停在首页、或新建文档的场景还没到时为 null。 */
+  currentId: string | null;
+  /** 当前停在首页（首页标签高亮）。 */
+  homeActive: boolean;
+  /** 点首页标签：回首页（文档都还开着）。 */
+  onShowHome: () => void;
+  /** 点一个文档标签：切到它（引擎里它已经是当前文档时直接回编辑器）。 */
+  onShowDoc: (id: string) => void;
+  /** 点标签上的关闭：收起这个标签。 */
+  onCloseDoc: (id: string) => void;
   onNewDoc: () => void;
   /** 应用版本提示（来自后端），拿不到时为 undefined。 */
   versionTip?: string;
 }
 
+/** 标签的外形（DESIGN.md 第六节）：高 28、贴着标题栏底边、上圆角 4。 */
+const TAB_SHAPE = "flex h-7 items-center gap-1.5 rounded-t-sm text-xs";
+
+/** 当前所在的标签白底 + 品牌蓝文字；其余透明，悬停加一层半透明白底。 */
+const tabTone = (active: boolean) =>
+  active
+    ? "bg-background font-medium text-primary"
+    : "text-foreground hover:bg-background/60 hover:text-primary";
+
+/** 标签上键盘看得见的那一圈（画在标签里面，不压到下方的快捷访问栏）。 */
+const TAB_FOCUS =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
 /**
- * 标题栏（36pt）：左侧给系统窗口按钮留位，其后是应用标识、文档标签与新建按钮。
- * 整条都是窗口拖拽区。macOS 上用 Tauri 的 Overlay 标题栏把系统按钮叠在这一条上。
+ * 标签本身是可聚焦的 div（里面还要放关闭按钮，不能整体做成按钮）：回车 / 空格等于点一下。
+ * 按键落在里面的关闭按钮上时归按钮自己。
+ */
+function activateTab(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.target !== event.currentTarget) return;
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  event.currentTarget.click();
+}
+
+/**
+ * 标题栏（36pt）：左侧给系统窗口按钮留位，其后是应用标识与文档标签条。
+ * 标签条 = 首页标签 + 开着的文档标签（图标 + 标题 + 关闭）+「+」。标签多到放不下时一起收缩
+ * （标题先让位），「+」永远可见；标签后面的空白处仍是窗口拖拽区。
+ * macOS 上用 Tauri 的 Overlay 标题栏把系统按钮叠在这一条上。
  */
 export function TitleBar({
-  editorActive,
-  docOpen,
-  docTitle,
+  docs,
+  currentId,
+  homeActive,
+  onShowHome,
   onShowDoc,
   onCloseDoc,
   onNewDoc,
@@ -44,44 +80,77 @@ export function TitleBar({
         <span className="text-sm font-semibold text-foreground">{t("app.name")}</span>
       </div>
 
-      {docOpen && (
-        <div
-          className="flex h-7 items-center rounded-t-md bg-background pr-1.5"
-          data-active={editorActive}
-        >
-          <button
-            type="button"
+      <div data-tauri-drag-region="" className="flex min-w-0 flex-1 items-end overflow-hidden">
+        <div role="tablist" aria-label={t("doc.tabs")} className="flex min-w-0 items-end">
+          <div
             role="tab"
-            aria-selected={editorActive}
-            onClick={onShowDoc}
-            title={docTitle}
-            className="flex h-full items-center gap-1.5 pl-3 pr-1 text-xs text-foreground"
+            aria-selected={homeActive}
+            tabIndex={0}
+            onClick={onShowHome}
+            onKeyDown={activateTab}
+            className={cn(TAB_SHAPE, "shrink-0 px-3", tabTone(homeActive), TAB_FOCUS)}
           >
-            <Icon name="doc" size={14} />
-            <span className="max-w-28 truncate">{docTitle}</span>
-          </button>
-          <button
-            type="button"
-            aria-label={t("doc.close")}
-            title={t("doc.close")}
-            onClick={onCloseDoc}
-            className="flex h-4 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary hover:text-foreground"
-          >
-            <Icon name="close" size={10} />
-          </button>
+            <Icon name="home" size={14} />
+            {t("doc.home")}
+          </div>
+          {docs.map((doc) => {
+            // 停在首页时高亮的只有首页标签：引擎里的当前文档还开着，但没被选中
+            const active = !homeActive && doc.id === currentId;
+            return (
+              <div
+                key={doc.id}
+                role="tab"
+                aria-selected={active}
+                // 名称就取标题：里面的关闭按钮带着自己的可读名称，不要拼进标签的名字
+                aria-label={doc.title}
+                tabIndex={0}
+                title={doc.title}
+                onClick={() => onShowDoc(doc.id)}
+                onKeyDown={activateTab}
+                className={cn(
+                  TAB_SHAPE,
+                  "group min-w-16 max-w-64 pl-3 pr-1.5",
+                  tabTone(active),
+                  TAB_FOCUS,
+                )}
+              >
+                <Icon name="doc" size={14} />
+                <span className="min-w-0 truncate" aria-hidden="true">
+                  {doc.title}
+                </span>
+                {/* 关闭：悬停、键盘聚焦到这个标签或它自己、当前标签时出现 */}
+                <button
+                  type="button"
+                  aria-label={t("doc.closeTab", { title: doc.title })}
+                  title={t("doc.closeTab", { title: doc.title })}
+                  onClick={(event) => {
+                    // 只关这一个标签，不要连带触发外面标签的「切过去」
+                    event.stopPropagation();
+                    onCloseDoc(doc.id);
+                  }}
+                  className={cn(
+                    "flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-tertiary hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    active
+                      ? "opacity-100"
+                      : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+                  )}
+                >
+                  <Icon name="close" size={10} />
+                </button>
+              </div>
+            );
+          })}
         </div>
-      )}
-
-      <button
-        type="button"
-        aria-label={t("doc.newTab")}
-        title={t("doc.newTab")}
-        onClick={onNewDoc}
-        className="mb-1 ml-2 flex h-6 w-6 items-center justify-center rounded-sm text-foreground hover:bg-background/60"
-      >
-        <Icon name="plus" size={14} />
-      </button>
-      <div data-tauri-drag-region="" className="h-full flex-1" />
+        <button
+          type="button"
+          aria-label={t("doc.newTab")}
+          title={t("doc.newTab")}
+          onClick={onNewDoc}
+          className="mb-1 ml-2 mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-foreground hover:bg-background/60"
+        >
+          <Icon name="plus" size={14} />
+        </button>
+      </div>
     </header>
   );
 }

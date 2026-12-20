@@ -1,0 +1,226 @@
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
+import { useTranslation } from "react-i18next";
+
+import { Icon } from "@/components/icons/Icon";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/Modal";
+import { docList } from "@/lib/ipc";
+import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
+
+export interface OpenDialogProps {
+  open: boolean;
+  onClose: () => void;
+  /**
+   * 打开 / 切到一份文档（点一行）：成了返回 true，对话框随手关掉；打不开返回 false，
+   * 对话框留着并提示（原因由编辑器的错误横幅给出）。
+   */
+  onOpen: (id: string) => Promise<boolean>;
+  /** 一份文档都没有时的「新建空白绘图」。 */
+  onNew: () => void;
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** 修改时间（引擎给的是 Unix 毫秒）：按界面语言与系统区域设置显示到分钟，不写死格式。 */
+function formatTime(millis: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
+    millis,
+  );
+}
+
+/**
+ * 「打开」对话框：列出库里的全部文档，点一行就打开或切过去。
+ * 收起的排前面（最近修改的在前），开着的跟在后面并带「已打开」标记；顶上的搜索框按标题过滤。
+ * 一份文档都没有时是一句空态提示加「新建空白绘图」。
+ */
+export function OpenDialog({ open, onClose, onOpen, onNew }: OpenDialogProps) {
+  // 关着就不渲染：每次打开都重新挂载下面的主体，重新取列表，过滤词从头来
+  if (!open) return null;
+  return <OpenDialogBody onClose={onClose} onOpen={onOpen} onNew={onNew} />;
+}
+
+function OpenDialogBody({
+  onClose,
+  onOpen,
+  onNew,
+}: Pick<OpenDialogProps, "onClose" | "onOpen" | "onNew">) {
+  const { t, i18n } = useTranslation();
+  const searchId = useId();
+  /** 库里的全部文档；null 表示还没读回来。 */
+  const [docs, setDocs] = useState<DocumentMeta[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** 搜索框里的文字。 */
+  const [query, setQuery] = useState("");
+  /** 用来匹配的搜索词（输入法组字期间不跟着变，免得拼音把结果筛空）。 */
+  const [needle, setNeedle] = useState("");
+  /** 正在打开点下的那一份（防连点）。 */
+  const [busy, setBusy] = useState(false);
+  /** 点了之后没打开：对话框留着，提示一句。 */
+  const [openFailed, setOpenFailed] = useState(false);
+
+  // 取文档列表：卸载（或重试）之后才回来的上一次请求不再改状态
+  const load = useCallback(() => {
+    let alive = true;
+    docList().then(
+      (list) => {
+        if (alive) setDocs(list);
+      },
+      (error: unknown) => {
+        if (alive) setLoadError(describeError(error));
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => load(), [load]);
+  const retry = () => {
+    setLoadError(null);
+    load();
+  };
+
+  // 收起的在前、开着的在后；两组各自保持引擎给的顺序（收起的按最近修改、开着的按打开先后）
+  const rows = useMemo(
+    () => [...(docs ?? []).filter((doc) => !doc.open), ...(docs ?? []).filter((doc) => doc.open)],
+    [docs],
+  );
+  const visible =
+    needle === "" ? rows : rows.filter((doc) => doc.title.toLowerCase().includes(needle));
+
+  const onInput = (event: ChangeEvent<HTMLInputElement>) => {
+    const value = event.target.value;
+    setQuery(value);
+    if (!(event.nativeEvent as InputEvent).isComposing) setNeedle(value.trim().toLowerCase());
+  };
+  const pick = async (id: string) => {
+    if (busy) return;
+    setBusy(true);
+    setOpenFailed(false);
+    try {
+      const opened = await onOpen(id).catch(() => false);
+      if (opened) onClose();
+      else setOpenFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const create = () => {
+    onClose();
+    onNew();
+  };
+
+  let content: ReactNode;
+  if (loadError) {
+    content = (
+      <div className="mt-3 flex items-center gap-3 text-xs text-foreground">
+        <span role="alert">{t("openDialog.loadFailed", { reason: loadError })}</span>
+        <Button size="sm" variant="outline" onClick={retry}>
+          {t("openDialog.retry")}
+        </Button>
+      </div>
+    );
+  } else if (docs === null) {
+    content = (
+      <p role="status" className="mt-3 text-xs text-tertiary">
+        {t("openDialog.loading")}
+      </p>
+    );
+  } else if (docs.length === 0) {
+    content = (
+      <div className="flex h-40 flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+        <Icon name="open" size={28} className="text-tertiary" />
+        <p>{t("openDialog.empty")}</p>
+        <Button className="mt-2" onClick={create}>
+          <Icon name="plus" size={16} />
+          {t("start.blankDrawing")}
+        </Button>
+      </div>
+    );
+  } else if (visible.length === 0) {
+    content = (
+      <p role="status" className="mt-3 text-xs text-tertiary">
+        {t("openDialog.noMatch", { query: query.trim() })}
+      </p>
+    );
+  } else {
+    content = (
+      <>
+        <div className="flex items-center gap-3 px-2 py-1 text-xs text-tertiary">
+          <span className="w-4 shrink-0" />
+          <span className="min-w-0 flex-1">{t("openDialog.name")}</span>
+          <span className="w-14 shrink-0 text-right">{t("openDialog.pages")}</span>
+          <span className="w-40 shrink-0">{t("openDialog.modified")}</span>
+        </div>
+        <ul>
+          {visible.map((doc) => (
+            <li key={doc.id}>
+              <button
+                type="button"
+                title={doc.title}
+                disabled={busy}
+                onClick={() => void pick(doc.id)}
+                aria-busy={busy || undefined}
+                className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-xs text-foreground hover:bg-accent hover:text-primary disabled:pointer-events-none"
+              >
+                <Icon name="doc" size={14} className="text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate">{doc.title}</span>
+                <span className="w-14 shrink-0 text-right text-muted-foreground">
+                  {doc.page_count}
+                </span>
+                <span className="w-40 shrink-0 text-muted-foreground">
+                  {formatTime(Number(doc.updated_at), i18n.language)}
+                </span>
+                {doc.open && (
+                  <span className="shrink-0 rounded-sm bg-secondary px-1.5 leading-4 text-tertiary">
+                    {t("openDialog.openBadge")}
+                  </span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  }
+
+  return (
+    <Modal title={t("openDialog.title")} onClose={onClose} className="h-dialog-h w-dialog-w">
+      <div className="shrink-0 border-b border-border px-4 py-3">
+        <label
+          htmlFor={searchId}
+          className="flex h-8 items-center gap-1.5 rounded-sm border border-border px-2 text-tertiary focus-within:border-primary"
+        >
+          <Icon name="search" size={14} />
+          <input
+            id={searchId}
+            type="search"
+            value={query}
+            onChange={onInput}
+            onCompositionEnd={(event) => setNeedle(event.currentTarget.value.trim().toLowerCase())}
+            placeholder={t("openDialog.search")}
+            aria-label={t("openDialog.search")}
+            className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
+          />
+        </label>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {openFailed && (
+          <p role="alert" className="px-2 py-1 text-xs text-destructive">
+            {t("openDialog.openFailed")}
+          </p>
+        )}
+        {content}
+      </div>
+    </Modal>
+  );
+}

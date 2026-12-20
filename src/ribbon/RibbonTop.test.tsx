@@ -114,7 +114,7 @@ describe("功能区顶部 · 选项卡行", () => {
 });
 
 describe("功能区顶部 · 「文件」弹层", () => {
-  it("点「文件」出现弹层：新建（子菜单）、关闭文档、选项接得通", async () => {
+  it("点「文件」出现弹层：新建（子菜单）、关闭文档、打开、选项接得通", async () => {
     const view = renderRibbon();
     fireEvent.click(screen.getByRole("button", { name: "文件" }));
     const menu = await screen.findByRole("menu", { name: "文件" });
@@ -140,6 +140,13 @@ describe("功能区顶部 · 「文件」弹层", () => {
     fireEvent.click(within(third).getByRole("menuitem", { name: "关闭文档" }));
     expect(view.actions.closeDocument).toHaveBeenCalledTimes(1);
 
+    // 打开：接编辑器动作上下文的 openDocument（「打开」对话框由外壳开）
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const opened = await screen.findByRole("menu", { name: "文件" });
+    expect(within(opened).getByRole("menuitem", { name: "打开" })).toBeEnabled();
+    fireEvent.click(within(opened).getByRole("menuitem", { name: "打开" }));
+    expect(view.actions.openDocument).toHaveBeenCalledTimes(1);
+
     fireEvent.click(screen.getByRole("button", { name: "文件" }));
     const fourth = await screen.findByRole("menu", { name: "文件" });
     fireEvent.click(within(fourth).getByRole("menuitem", { name: "选项" }));
@@ -147,7 +154,7 @@ describe("功能区顶部 · 「文件」弹层", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
-  it("路线图项一律禁用并带统一提示，顺序照参考软件", async () => {
+  it("路线图项一律禁用并带统一提示，顺序照参考软件；「打开」已经接通、不在其中", async () => {
     renderRibbon();
     fireEvent.click(screen.getByRole("button", { name: "文件" }));
     const menu = await screen.findByRole("menu", { name: "文件" });
@@ -170,7 +177,6 @@ describe("功能区顶部 · 「文件」弹层", () => {
       "选项",
     ]);
     for (const name of [
-      "打开",
       "导入",
       "保存",
       "另存为",
@@ -185,6 +191,19 @@ describe("功能区顶部 · 「文件」弹层", () => {
       expect(item, name).toBeDisabled();
       expect(item.parentElement?.getAttribute("title"), name).toBe("即将推出");
     }
+    expect(within(menu).getByRole("menuitem", { name: "打开" })).toBeEnabled();
+  });
+
+  it("没接「打开」对话框时那一项是禁用的，不假装能点", async () => {
+    const actions = makeActions({ openDocument: null });
+    render(
+      <EditorActionsContext.Provider value={actions}>
+        <Ribbon activeTab="home" onTabChange={vi.fn()} onBack={vi.fn()} />
+      </EditorActionsContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const menu = await screen.findByRole("menu", { name: "文件" });
+    expect(within(menu).getByRole("menuitem", { name: "打开" })).toBeDisabled();
   });
 
   it("没给打开设置的回调时「选项」是禁用的，不假装能点", async () => {

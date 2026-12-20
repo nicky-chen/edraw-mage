@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SettingsDialog } from "@/app-shell/SettingsDialog";
@@ -7,6 +7,8 @@ import { useAppVersionTip } from "@/app-shell/useAppVersionTip";
 import { EditorView } from "@/editor/EditorView";
 import { StartPage } from "@/start/StartPage";
 import { useEditorSession } from "@/editor/useEditorSession";
+import { OpenDialog } from "@/app-shell/OpenDialog";
+import type { DocView } from "@/editor/layout";
 
 type View = "start" | "editor";
 
@@ -15,37 +17,149 @@ type View = "start" | "editor";
  * 文档打开后一直保留（返回首页不关闭），直到点文档标签上的关闭。
  * 启动时恢复上次自动保存的文档：有草稿就以「已打开、停在首页」的状态出现，点文档标签即可接着画。
  * 首页的模板卡片也在这里接线：新文档来自引擎的内置模板，场景同样交给编辑会话。
+ * 多文档：开着的文档都在标题栏的标签条上——点标签切过去、点标签上的关闭收起它（关完最后一个回首页）；
+ * 当前在哪一份、每份文档记住的视口记在这里，场景与文档列表在会话里。
  */
 export default function App() {
   const { t } = useTranslation();
-  const [docOpen, setDocOpen] = useState(false);
+  /**
+   * 当前文档（标签条上高亮、编辑器里画着的那一份）；新建文档、场景还没到的那一小段里是 null。
+   * 停在首页时文档也还开着，点它的标签就回来。
+   */
+  const [currentId, setCurrentId] = useState<string | null>(null);
   const [view, setView] = useState<View>("start");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /**
+   * 编辑器的 key：文档之间切换时换成文档 id——整份重挂，界面状态与视口都从头来。
+   * 新建的文档在场景到之前就占住编辑器，这时用一次性的 key；场景到了不换，编辑器不白白重挂一遍。
+   */
+  const [editorKey, setEditorKey] = useState("editor");
+  const [openDialogOpen, setOpenDialogOpen] = useState(false);
+  /**
+   * 每份文档自己的视口（缩放、平移）：切走再切回来照旧。只在事件回调里读写，变了不用重渲染。
+   * 编辑器要带哪一份进来由 `mountedView` 给（切换的那一刻从这里取出来放进状态，不在渲染里读 ref）。
+   */
+  const docViews = useRef<Record<string, DocView>>({});
+  /** 这次挂载的编辑器带的视口：某份文档上次的视图；没有记录过（或新建的文档）为 undefined，进来整页适配。 */
+  const [mountedView, setMountedView] = useState<DocView | undefined>(undefined);
+  /** 新建计数：给等场景的编辑器一个一次性的 key。 */
+  const newCount = useRef(0);
+  /** 导航序号：回首页 / 切文档 / 新建 / 关文档各加一。切文档的结果回来时序号已经变了
+   *  （用户去了别处），就只换会话里的场景，不再把界面拽过去。 */
+  const navSeq = useRef(0);
   const versionTip = useAppVersionTip();
   const session = useEditorSession();
   const restore = session.restore;
+  const refreshDocs = session.refreshDocs;
+  const scene = session.scene;
 
   useEffect(() => {
     let cancelled = false;
-    void restore().then((scene) => {
-      if (!cancelled && scene) setDocOpen(true);
+    // 把上次开着的那一份恢复出来（有就当当前文档，界面照旧先停在首页），文档列表一起取
+    void Promise.all([restore(), refreshDocs()]).then(([restored]) => {
+      if (!cancelled && restored) setCurrentId(restored.doc.id);
     });
     return () => {
       cancelled = true;
     };
-  }, [restore]);
+  }, [restore, refreshDocs]);
+
+  /** 标签条上的文档：列表里开着的那几个（按打开先后）。当前文档以场景为准——标题跟着场景走，
+   *  列表还没刷新到它时先补在最后，新文档的标签不会晚一拍才出现。 */
+  const tabs = useMemo(() => {
+    const open = session.docs.filter((doc) => doc.open).map(({ id, title }) => ({ id, title }));
+    const current = scene?.doc;
+    if (!current) return open;
+    const index = open.findIndex((doc) => doc.id === current.id);
+    if (index === -1) return [...open, { id: current.id, title: current.title }];
+    return open.map((doc) => (doc.id === current.id ? { ...doc, title: current.title } : doc));
+  }, [session.docs, scene]);
+
+  /** 回首页：文档都还开着，停在标签条上。 */
+  const goHome = useCallback(() => {
+    navSeq.current += 1;
+    setView("start");
+  }, []);
 
   const createDoc = session.createDoc;
-  const openDoc = useCallback(() => {
-    void createDoc();
-    setDocOpen(true);
+  /** 新建空白文档：编辑器立刻切过去等着，场景到了把它记成当前文档。原来那份还开着、留在标签条上。 */
+  const newDoc = useCallback(() => {
+    navSeq.current += 1;
+    newCount.current += 1;
+    setCurrentId(null);
+    setEditorKey(`new-${newCount.current}`);
+    setMountedView(undefined);
     setView("editor");
+    void createDoc().then((next) => {
+      if (next) setCurrentId(next.doc.id);
+    });
   }, [createDoc]);
-  const closeDoc = useCallback(() => {
-    session.close();
-    setDocOpen(false);
-    setView("start");
-  }, [session]);
+
+  /**
+   * 切到一份文档（点标签、「打开」对话框）：引擎里它已经是当前文档时不用往返，直接回编辑器；
+   * 否则装进来再切。成了返回 true；引擎拒收时错误进会话的横幅，返回 false、界面不动。
+   */
+  const showDoc = useCallback(
+    async (id: string): Promise<boolean> => {
+      const seq = ++navSeq.current;
+      if (scene?.doc.id === id) {
+        setCurrentId(id);
+        setMountedView(docViews.current[id]);
+        // 停在首页时编辑器没挂着，记下 key 只是为了统一；已经在编辑器里看的就是它，换了会白白重挂
+        if (view !== "editor") setEditorKey(id);
+        setView("editor");
+        return true;
+      }
+      const next = await session.openDoc(id, docViews.current[id]?.zoom ?? 1);
+      // 场景已经换上了（引擎里它就是当前文档）；只是用户在这期间去了别处，界面就不跟着动
+      if (!next) return false;
+      if (seq === navSeq.current) {
+        setCurrentId(id);
+        setEditorKey(id);
+        setMountedView(docViews.current[id]);
+        setView("editor");
+      }
+      return true;
+    },
+    [scene, view, session],
+  );
+
+  /**
+   * 收起一个标签。关的是当前文档时引擎切到相邻的那一份：有接棒的，编辑器里就地换过去；
+   * 一个都不剩就回首页。关的不是当前文档时现场不动。
+   */
+  const closeTab = useCallback(
+    async (id: string) => {
+      navSeq.current += 1;
+      const inEditor = view === "editor" && currentId === id;
+      const result = await session.closeDoc(id, docViews.current[id]?.zoom ?? 1);
+      // 引擎拒收（找不到这份文档等）：错误进会话的横幅，界面不动
+      if (!result) return;
+      // 标签收起了，这份文档的视口不再记着：再打开它时重新整页适配
+      delete docViews.current[id];
+      if (result.scene) {
+        const successor = result.scene.doc.id;
+        setCurrentId(successor);
+        if (inEditor) {
+          setEditorKey(successor);
+          setMountedView(docViews.current[successor]);
+        }
+      } else {
+        setCurrentId((current) => (current === id ? null : current));
+        if (inEditor) setView("start");
+      }
+    },
+    [view, currentId, session],
+  );
+
+  /** 编辑器回报视口：记在当前文档名下（只写 ref，不重渲染）。 */
+  const rememberView = useCallback(
+    (next: DocView) => {
+      if (currentId) docViews.current[currentId] = next;
+    },
+    [currentId],
+  );
+
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const createFromTemplate = session.createFromTemplate;
@@ -53,48 +167,77 @@ export default function App() {
   const openFromTemplate = useCallback(
     async (template: string) => {
       // 文档标题按当前界面语言取模板名（引擎只存建文档时给它的那一份）
-      await createFromTemplate({ template, zoom: 1, title: t(`template.${template}`, { defaultValue: template }) });
-      setDocOpen(true);
+      const next = await createFromTemplate({
+        template,
+        zoom: 1,
+        title: t(`template.${template}`, { defaultValue: template }),
+      });
+      navSeq.current += 1;
+      setCurrentId(next.doc.id);
+      setEditorKey(next.doc.id);
+      setMountedView(undefined);
       setView("editor");
     },
     [createFromTemplate, t],
   );
   /** 要编辑器打开的右侧面板：每次请求换一个 `nonce`，停在编辑器里再点也能切过去。 */
   const [panelRequest, setPanelRequest] = useState<{ panel: "guide"; nonce: number } | null>(null);
-  /** 帮助中心：操作指南在编辑器右侧的面板里；没有打开的文档就先新建一份空白文档。 */
+  /** 帮助中心：操作指南在编辑器右侧的面板里；引擎里已有当前文档就切回去，一份都没有才新建。 */
   const openHelpCenter = useCallback(() => {
-    if (docOpen) setView("editor");
-    else openDoc();
+    const id = scene?.doc.id;
+    if (id) void showDoc(id);
+    else newDoc();
     setPanelRequest((last) => ({ panel: "guide", nonce: (last?.nonce ?? 0) + 1 }));
-  }, [docOpen, openDoc]);
+  }, [scene, showDoc, newDoc]);
+  const openOpenDialog = useCallback(() => setOpenDialogOpen(true), []);
+  const closeOpenDialog = useCallback(() => setOpenDialogOpen(false), []);
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden bg-background">
       <TitleBar
-        editorActive={view === "editor"}
-        docOpen={docOpen}
-        docTitle={session.scene?.doc.title ?? t("doc.untitled")}
-        onShowDoc={() => setView("editor")}
-        onCloseDoc={closeDoc}
-        onNewDoc={openDoc}
+        docs={tabs}
+        currentId={currentId}
+        homeActive={view === "start"}
+        onShowHome={goHome}
+        onShowDoc={(id) => void showDoc(id)}
+        onCloseDoc={(id) => void closeTab(id)}
+        onNewDoc={newDoc}
         versionTip={versionTip}
       />
-      {docOpen && view === "editor" ? (
+      {view === "editor" ? (
         <EditorView
+          key={editorKey}
           session={session}
-          onBack={() => setView("start")}
+          onBack={goHome}
           onOpenSettings={openSettings}
           showPanel={panelRequest}
+          onNewDoc={newDoc}
+          onCloseDoc={() => {
+            if (currentId) void closeTab(currentId);
+          }}
+          onOpenDialog={openOpenDialog}
+          rememberedView={mountedView}
+          onViewChange={rememberView}
         />
       ) : (
         <StartPage
-          onNew={openDoc}
+          onNew={newDoc}
           onOpenSettings={openSettings}
           onOpenTemplate={openFromTemplate}
           onHelpCenter={openHelpCenter}
+          onOpen={openOpenDialog}
         />
       )}
       <SettingsDialog open={settingsOpen} onClose={closeSettings} />
+      <OpenDialog
+        open={openDialogOpen}
+        onClose={closeOpenDialog}
+        onOpen={showDoc}
+        onNew={() => {
+          setOpenDialogOpen(false);
+          newDoc();
+        }}
+      />
     </div>
   );
 }

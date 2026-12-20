@@ -340,3 +340,94 @@ describe("设计基线 · 选项对话框、右侧图标条与放映层", () => 
     ]);
   });
 });
+
+describe("设计基线 · 文档标签条与「打开」对话框", () => {
+  // 契约见 DESIGN.md 第六节末（文档标签条）与第八节的「打开」对话框一行。
+  const titleBar = read("src/app-shell/TitleBar.tsx");
+  const openDialog = read("src/app-shell/OpenDialog.tsx");
+  const fileMenu = read("src/ribbon/FileMenu.tsx");
+  const startPage = read("src/start/StartPage.tsx");
+  const editorActions = read("src/lib/editorActions.ts");
+  const editorView = read("src/editor/EditorView.tsx");
+
+  it("契约里写着这两条", () => {
+    for (const phrase of [
+      "**文档标签条**（`app-shell/TitleBar.tsx`，多文档）",
+      "是 `tablist`（名称「文档标签」）",
+      "「+」（新建文档，永远可见）",
+      "标签高 28（`h-7`）、贴着标题栏底边、上圆角 4（`rounded-t-sm`）",
+      "停在首页时高亮的只有首页标签",
+      "关闭按钮的可读名称带上文档标题",
+      "标签最宽 256，`max-w-64`",
+      "不撑破标题栏",
+      "标签最窄 64，`min-w-16`",
+      "一律不弹保存确认",
+      "每份文档记住自己的缩放与平移",
+      "| 「打开」对话框 | `app-shell/OpenDialog.tsx`，同一个对话框基座、720×520",
+      "收起的排前面",
+      "带「已打开」标记",
+      "`Intl.DateTimeFormat`，不写死格式",
+      "一句空态提示加「新建空白绘图」按钮",
+      "编辑器动作上下文的 `openDocument`",
+    ]) {
+      expect(designDoc).toContain(phrase);
+    }
+  });
+
+  it("标签条：tablist + tab，只有所在的那一个选中；高 28、上圆角 4；关闭按钮的名称带标题", () => {
+    expect(titleBar).toContain('role="tablist"');
+    expect(titleBar).toContain('aria-label={t("doc.tabs")}');
+    expect(titleBar).toContain(
+      'const TAB_SHAPE = "flex h-7 items-center gap-1.5 rounded-t-sm text-xs"',
+    );
+    expect(titleBar).toContain("aria-selected={homeActive}");
+    // 停在首页时文档标签都不算选中
+    expect(titleBar).toContain("const active = !homeActive && doc.id === currentId");
+    expect(titleBar).toContain('t("doc.closeTab", { title: doc.title })');
+    // 当前标签白底 + 品牌蓝文字；其余悬停是一层半透明白底
+    expect(titleBar).toContain('"bg-background font-medium text-primary"');
+    expect(titleBar).toContain("hover:bg-background/60");
+    // 关闭按钮：非当前标签平时透明，悬停 / 键盘聚焦到标签时才出现
+    expect(titleBar).toContain("opacity-0 group-hover:opacity-100 group-focus-within:opacity-100");
+  });
+
+  it("放不下时一起收缩：「+」与首页标签不让位，文档标签的标题截断", () => {
+    expect(titleBar).toMatch(/aria-label=\{t\("doc\.newTab"\)\}[\s\S]*?className="[^"]*shrink-0/);
+    expect(titleBar).toMatch(
+      /role="tab"\s+aria-selected=\{homeActive\}[\s\S]*?className=\{cn\(TAB_SHAPE, "shrink-0 px-3"/,
+    );
+    // 能缩到 64（图标 + 关闭）：min-w-16；最宽 256：max-w-64
+    expect(titleBar).toMatch(
+      /role="tab"\s+aria-selected=\{active\}[\s\S]*?"group min-w-16 max-w-64 pl-3 pr-1\.5"/,
+    );
+    expect(titleBar).toContain('<span className="min-w-0 truncate" aria-hidden="true">');
+    // 标签条的空白处仍是窗口拖拽区
+    expect(titleBar).toMatch(
+      /data-tauri-drag-region=""\s+className="flex min-w-0 flex-1 items-end overflow-hidden"/,
+    );
+  });
+
+  it("每份文档记住自己的视口：编辑器带 rememberedView 进来就不整页适配，视口变了经 onViewChange 回报", () => {
+    expect(editorView).toContain("useState(rememberedView?.zoom ?? 1)");
+    expect(editorView).toContain("useState<Pan>(rememberedView?.pan ?? { x: 0, y: 0 })");
+    expect(editorView).toContain("useRef(rememberedView !== undefined)");
+    expect(editorView).toContain("onViewChange?.({ zoom, pan })");
+  });
+
+  it("「打开」对话框：对话框基座的 720×520、时间用 Intl 格式化、开着的有标记、空态带新建", () => {
+    expect(openDialog).toContain('className="h-dialog-h w-dialog-w"');
+    expect(openDialog).toContain("new Intl.DateTimeFormat(");
+    expect(openDialog).toContain('t("openDialog.openBadge")');
+    expect(openDialog).toContain('t("start.blankDrawing")');
+    expect(openDialog).toContain('t("openDialog.empty")');
+    expect(openDialog).toContain('t("openDialog.search")');
+  });
+
+  it("「打开」的三个入口都接通：首页边栏、「文件」弹层、编辑器动作上下文", () => {
+    expect(startPage).toContain("onClick={onOpen}");
+    expect(startPage).not.toContain("文件的打开 / 导入在后续版本提供");
+    expect(fileMenu).toMatch(/label=\{m\("open"\)\}\s+disabled=\{!openDocument\}/);
+    expect(editorActions).toContain("openDocument: (() => void) | null");
+    expect(editorView).toContain("openDocument: onOpenDialog ?? null");
+  });
+});

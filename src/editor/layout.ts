@@ -185,6 +185,12 @@ export function pageOrigin(
 /** 平移偏移（px，向右 / 向下为正）：相对「页面居中」的位置。 */
 export type Pan = ViewportPoint;
 
+/** 一份文档的视口（缩放 + 平移）：外壳按文档记住，切走再切回来照旧。 */
+export interface DocView {
+  zoom: number;
+  pan: Pan;
+}
+
 /** 页面外还能滚出来的工作区（px）：画在页面边缘附近的内容也能滚进视野。 */
 export const PAN_OVERSCROLL = 240;
 

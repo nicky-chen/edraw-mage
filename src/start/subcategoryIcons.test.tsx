@@ -167,6 +167,7 @@ describe("首页渲染的是映射里的图标", () => {
     onOpenSettings: vi.fn(),
     onOpenTemplate: vi.fn<(template: string) => Promise<void>>(),
     onHelpCenter: vi.fn(),
+    onOpen: vi.fn(),
   };
   /** 某个图标渲染出来的 SVG（和页面里的是同一个组件、同一份属性，直接比对标记）。 */
   const iconMarkup = (name: IconName, size: number) => {

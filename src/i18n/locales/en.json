@@ -17,7 +17,9 @@
   "doc": {
     "untitled": "Untitled document",
     "newTab": "New document",
-    "close": "Close document"
+    "tabs": "Document tabs",
+    "home": "Home",
+    "closeTab": "Close “{{title}}”"
   },
   "qat": {
     "file": "File",
@@ -958,5 +960,19 @@
     "hintBoth": "Click to set both the fill and the line color",
     "hintText": "Click to set the text color",
     "hintEmpty": "Select a shape, text box or connector first"
+  },
+  "openDialog": {
+    "title": "Open",
+    "search": "Filter by title",
+    "name": "Title",
+    "pages": "Pages",
+    "modified": "Modified",
+    "openBadge": "Open",
+    "loading": "Loading documents…",
+    "loadFailed": "Couldn’t load the documents: {{reason}}",
+    "retry": "Retry",
+    "openFailed": "This document couldn’t be opened. Try again or pick another one.",
+    "noMatch": "No documents with a title containing “{{query}}”",
+    "empty": "There are no documents yet."
   }
 }

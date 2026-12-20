@@ -104,6 +104,7 @@ function categoryBar(): string[] {
 describe("首页", () => {
   const callbacks = {
     onNew: vi.fn(),
+    onOpen: vi.fn(),
     onOpenSettings: vi.fn(),
     onOpenTemplate: vi.fn<(template: string) => Promise<void>>(),
     onHelpCenter: vi.fn(),
@@ -485,16 +486,19 @@ describe("首页", () => {
     expect(screen.getByRole("button", { name: "ok" })).toBeInTheDocument();
   });
 
-  it("左侧导航：打开 / 导入不可用并提示「即将推出」；示例滚到精选模板区；帮助中心交给外壳", async () => {
+  it("左侧导航：「导入」不可用并提示「即将推出」；「打开」交给外壳；示例滚到精选模板区；帮助中心交给外壳", async () => {
     renderPage();
     await loaded();
-    // 打开 / 导入在后续版本提供：不可用，悬停说明来由，点了什么都不发生
-    for (const name of ["打开", "导入"]) {
-      const item = screen.getByRole("button", { name });
-      expect(item).toHaveAttribute("aria-disabled", "true");
-      expect(item).toHaveAttribute("title", "即将推出");
-      fireEvent.click(item);
-    }
+    // 边栏的「打开」是可用的：点一下把「打开」对话框交给外壳去开
+    const open = screen.getByRole("button", { name: "打开" });
+    expect(open).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(open);
+    expect(callbacks.onOpen).toHaveBeenCalledTimes(1);
+    // 导入在后续版本提供：不可用，悬停说明来由，点了什么都不发生
+    const item = screen.getByRole("button", { name: "导入" });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveAttribute("title", "即将推出");
+    fireEvent.click(item);
     expect(callbacks.onNew).not.toHaveBeenCalled();
     expect(callbacks.onHelpCenter).not.toHaveBeenCalled();
 

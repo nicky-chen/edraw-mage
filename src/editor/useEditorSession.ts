@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
@@ -15,6 +16,8 @@ import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
+import type { DocCloseResult } from "@/lib/types/bindings/DocCloseResult";
+import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
 import {
   applyTheme as applyThemeRequest,
   arrangeElements,
@@ -48,6 +51,9 @@ import {
   themeCatalog,
   undoScene,
   updateGesture,
+  docClose,
+  docList,
+  docOpen,
 } from "@/lib/ipc";
 
 import { IpcError } from "@/lib/ipc";
@@ -83,7 +89,9 @@ function gestureFrame(x: number, y: number, zoom: number, mods: GestureModifiers
 }
 
 /** 一个已打开文档的前端会话：场景状态 + 全部编辑命令的入口。
- *  每个命令返回新场景并替换状态；错误进 `error`（后端消息已本地化，可直接展示）。 */
+ *  每个命令返回新场景并替换状态；错误进 `error`（后端消息已本地化，可直接展示）。
+ *  多文档：`docs` 是库里的文档列表（开着的在前，就是标签条的顺序），切文档 / 关文档在这里换场景和列表，
+ *  外壳只管「当前在哪一份、停在首页还是编辑器」。 */
 export function useEditorSession() {
   const [scene, setScene] = useState<SceneDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +99,14 @@ export function useEditorSession() {
   const [symbols, setSymbols] = useState<SymbolGroup[]>([]);
   const [fonts, setFonts] = useState<string[]>([]);
   const fontsLoaded = useRef(false);
+  const { t } = useTranslation();
+  /** 文档列表（标签条与「打开」对话框的数据）：开着的在前、按打开先后，收起的在后。 */
+  const [docs, setDocs] = useState<DocumentMeta[]>([]);
+  /** 当前场景的文档 id：给异步回调判断「关的是不是当前文档」用（在 effect 里跟着场景走）。 */
+  const sceneIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    sceneIdRef.current = scene?.doc.id ?? null;
+  }, [scene]);
 
   // 主题与符号目录是静态数据：会话建立时各取一次。取不到只是画廊 / 符号库空着，不打扰编辑。
   useEffect(() => {
@@ -131,7 +147,15 @@ export function useEditorSession() {
     }
   }, []);
 
-  const createDoc = useCallback((req?: NewDocRequest) => apply(() => newDocument(req)), [apply]);
+  /**
+   * 新建文档的第一步：发 `doc_new` 并替换场景。默认标题按界面语言取（引擎只存建文档时给它的那一份）。
+   * 多文档下对外的是后面的 `createDoc`（还要收掉悬着的手势、刷新文档列表）。
+   */
+  const createDocRequest = useCallback(
+    (req?: NewDocRequest) =>
+      apply(() => newDocument(req ?? { template: null, title: t("doc.untitled") })),
+    [apply, t],
+  );
   /**
    * 从内置模板新建文档（首页的模板卡片）：成功返回初始场景并替换场景、清掉错误，与 `doc_new` 走同一份场景状态；
    * 失败原样抛出（消息可直接展示），由首页就地提示——这时候还没进编辑器，错误横幅看不见。
@@ -351,11 +375,107 @@ export function useEditorSession() {
   /** 当前手势已应用到场景的那一帧；不在手势中为 null。 */
   const appliedGesturePoint = useCallback(() => appliedPoint.current, []);
 
+  // ---- 多文档：标签条的数据、切文档 / 关文档 -------------------------------------------------
+  /** 收掉悬着的手势：之后才回来的手势帧一律作废，不会把刚换上的场景盖掉。 */
+  const dropGesture = useCallback(() => {
+    queued.current = null;
+    gestureEpoch.current += 1;
+    appliedPoint.current = null;
+  }, []);
+
+  /** 取回文档列表（标签条与「打开」对话框的数据）：失败进 `error`，列表保持上一份。 */
+  const refreshDocs = useCallback(async () => {
+    try {
+      setDocs(await docList());
+    } catch (err) {
+      setError(err instanceof IpcError ? err.message : String(err));
+    }
+  }, []);
+
+  /**
+   * 把外面拿到的场景装进会话（切文档、关文档的接棒场景都走这里）：悬着的手势一并收掉。
+   * 给了列表就一并换上。
+   */
+  const adoptScene = useCallback(
+    (next: SceneDto | null, nextDocs?: DocumentMeta[]) => {
+      dropGesture();
+      setScene(next);
+      setError(null);
+      if (nextDocs) setDocs(nextDocs);
+    },
+    [dropGesture],
+  );
+
+  /**
+   * 切到（或重新打开）一份文档：场景与文档列表一起换上。失败进 `error`、返回 null，现场不动。
+   * `zoom` 是这份文档要用的缩放（手柄位置按它算）。
+   */
+  const openDoc = useCallback(
+    async (id: string, zoom: number) => {
+      try {
+        const { scene: next, docs: list } = await docOpen({ id, zoom });
+        adoptScene(next, list);
+        return next;
+      } catch (err) {
+        setError(err instanceof IpcError ? err.message : String(err));
+        return null;
+      }
+    },
+    [adoptScene],
+  );
+
+  /**
+   * 收起一份文档的标签，成功返回引擎给的结果（最新的文档列表 + 关完之后当前文档的场景），失败返回 null。
+   * `scene`：关的是当前文档时是接棒的那一份（场景一并换上），关完一个都不剩就清空场景（外壳回首页），
+   * 关的不是当前文档时为 null、场景不动。
+   */
+  const closeDoc = useCallback(
+    async (id: string, zoom: number): Promise<DocCloseResult | null> => {
+      try {
+        const result = await docClose({ id, zoom });
+        if (result.scene || sceneIdRef.current === id) adoptScene(result.scene, result.docs);
+        else setDocs(result.docs);
+        return result;
+      } catch (err) {
+        setError(err instanceof IpcError ? err.message : String(err));
+        return null;
+      }
+    },
+    [adoptScene],
+  );
+
+  /**
+   * 新建文档（默认空白）：新文档占住编辑器——上一份的场景先让位，它还开着、留在标签条上。
+   * 成功返回初始场景并刷新文档列表；失败进 `error`、返回 null。
+   */
+  const createDoc = useCallback(
+    (req?: NewDocRequest) => {
+      // 新文档一来就占住编辑器：不留上一份的场景，免得新文档的场景到之前画的是它
+      dropGesture();
+      setScene(null);
+      return createDocRequest(req).then(async (next) => {
+        if (next) await refreshDocs();
+        return next;
+      });
+    },
+    [createDocRequest, dropGesture, refreshDocs],
+  );
+
+  /** 对外的「从模板新建」：上面的实现不动它，这里加一步——建完顺手刷新文档列表，新文档随即出现在标签条上。 */
+  const createFromTemplateWithDocs = useCallback(
+    async (req: NewFromTemplateRequest) => {
+      const next = await createFromTemplate(req);
+      await refreshDocs();
+      return next;
+    },
+    [createFromTemplate, refreshDocs],
+  );
+
   return {
     scene,
     error,
     createDoc,
-    createFromTemplate,
+    createFromTemplate: createFromTemplateWithDocs,
     loadScene,
     insert,
     select,
@@ -392,6 +512,11 @@ export function useEditorSession() {
     fonts,
     loadFonts,
     restore,
+    docs,
+    openDoc,
+    closeDoc,
+    refreshDocs,
+    adoptScene,
   };
 }
 
