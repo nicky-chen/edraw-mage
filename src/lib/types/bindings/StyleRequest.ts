@@ -26,6 +26,15 @@ begin_arrow: Arrowhead | null, end_arrow: Arrowhead | null,
  */
 connector_kind: ConnectorKind | null, 
 /**
+ * 连接线的自动避障：直角线绕开途中的图形与文字（只作用于连接线）。`None` 不改。
+ */
+avoid?: boolean, 
+/**
  * 阴影（只作用于形状）：去掉或设为给定值；`None` 不改。
  */
-shadow: ShadowPatch | null, zoom: number, };
+shadow: ShadowPatch | null, 
+/**
+ * 文字色：对选择集里带文字的元素（含还没输入文字、但记着文字样式的图形）生效。
+ * 快速样式靠它把填充、线条、文字色并成一步。旧请求不带这个字段时不改。
+ */
+text_color?: string, zoom: number, };

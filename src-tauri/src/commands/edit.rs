@@ -30,8 +30,8 @@ use crate::engine::geom::{
     Point,
 };
 use crate::engine::model::{
-    ConnectorElement, Element, ElementBase, Endpoint, FillKind, Page, PortRef, ShapeElement,
-    ShapeKind, TextElement, TextProps,
+    Arrowhead, ConnectorElement, Element, ElementBase, Endpoint, FillKind, Page, PortRef,
+    ShapeElement, ShapeKind, TextElement, TextProps,
 };
 use crate::engine::ops;
 use crate::engine::ports;
@@ -63,6 +63,9 @@ const CASCADE_GAP: f64 = 8.0;
 
 /// 插入图形。落点与页面上已有元素挨着就自动挪到附近的空位（级联偏移）：从符号库连续点同一个符号，
 /// 新图形在落点周围一格一格排开，不会摞在一起。请求里带了可视区（`within`）就只在可视区里找空位。
+///
+/// `exact`（绘图工具拖出来的图形）就按给定矩形落、不找空位：`x`、`y` 是按下点，`width`、`height`
+/// 是到当前指针的有向距离，`square` 时先归一成正方形 / 圆（见 [`drawn_rect`]）。
 pub fn handle_element_insert(
     state: &mut EngineState,
     req: InsertShapeRequest,
@@ -70,6 +73,17 @@ pub fn handle_element_insert(
     let zoom = req.zoom;
     // 新图形的初始样式取应用设置的「默认形状」
     let shape_defaults = state.settings.shape.clone();
+    let rect = if req.exact.unwrap_or(false) {
+        drawn_rect(
+            req.x,
+            req.y,
+            req.width,
+            req.height,
+            req.square.unwrap_or(false),
+        )
+    } else {
+        Bounds::from_rect(req.x, req.y, req.width, req.height)
+    };
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
@@ -78,33 +92,38 @@ pub fn handle_element_insert(
             .iter()
             .map(|element| element_bounds(&render::presented_base(page, element)))
             .collect();
-        let offset = cascade_offset(
-            Bounds::from_rect(req.x, req.y, req.width, req.height),
-            &obstacles,
-            CASCADE_STEP,
-            CASCADE_GAP,
-            CASCADE_RINGS,
-            req.within,
-        );
+        // 按给定矩形落：不偏移
+        let offset = if req.exact.unwrap_or(false) {
+            Point::ZERO
+        } else {
+            cascade_offset(
+                rect,
+                &obstacles,
+                CASCADE_STEP,
+                CASCADE_GAP,
+                CASCADE_RINGS,
+                req.within,
+            )
+        };
         // 符号包里的符号：先确认装载着，再按符号自己的声明建图形
         let shape = match &req.stencil {
             Some(key) => {
                 let stencil = crate::engine::stencil::lookup(key)
                     .ok_or_else(|| AppError::NotFound(format!("符号 {key} 没有装载")))?;
                 ShapeElement::from_stencil(
-                    req.x + offset.x,
-                    req.y + offset.y,
-                    req.width,
-                    req.height,
+                    rect.min_x + offset.x,
+                    rect.min_y + offset.y,
+                    rect.width(),
+                    rect.height(),
                     key,
                     stencil.filled,
                 )
             }
             None => ShapeElement::new(
-                req.x + offset.x,
-                req.y + offset.y,
-                req.width,
-                req.height,
+                rect.min_x + offset.x,
+                rect.min_y + offset.y,
+                rect.width(),
+                rect.height(),
                 req.shape,
             ),
         };
@@ -124,7 +143,34 @@ pub fn handle_element_insert(
     scene_snapshot(state, zoom)
 }
 
-/// 插入文本框：默认尺寸、空内容，插入后即处于选中态（双击开始输入）。请求里带了预置样式
+/// 绘图工具拖出来的矩形：`x`、`y` 是按下点，`width`、`height` 是到当前指针的有向距离（可以带负号）。
+/// 等比时归一成正方形 / 圆——两条边取长的那条，朝指针所在的方向伸出（指针离按下点更远的那一维
+/// 跟手）；最后归一成左上角 + 正的宽高，至少 1×1（刚拖过阈值的一两像素也算一个图形）。
+pub(crate) fn drawn_rect(x: f64, y: f64, width: f64, height: f64, square: bool) -> Bounds {
+    let finite = |value: f64| {
+        if value.is_finite() {
+            value
+        } else {
+            0.0
+        }
+    };
+    let (width, height) = (finite(width), finite(height));
+    let (width, height) = if square {
+        let side = width.abs().max(height.abs());
+        (side * width.signum(), side * height.signum())
+    } else {
+        (width, height)
+    };
+    let bounds = Bounds::from_rect(finite(x), finite(y), width, height);
+    Bounds::from_rect(
+        bounds.min_x,
+        bounds.min_y,
+        bounds.width().max(1.0),
+        bounds.height().max(1.0),
+    )
+}
+
+/// 插入文本框：默认尺寸、空内容，插入后即处于选中态（双击开始输入），高度跟着内容走。请求里带了预置样式
 /// （左栏「文字」面板）就在插入时带上：与插入同一步撤销，不用插入后再改一次；没带时文字样式
 /// 取应用设置的「默认文字」。
 pub fn handle_text_insert(state: &mut EngineState, req: TextInsertRequest) -> AppResult<SceneDto> {
@@ -138,10 +184,9 @@ pub fn handle_text_insert(state: &mut EngineState, req: TextInsertRequest) -> Ap
         }
         let element = Element::Text(TextElement {
             base: ElementBase::new(req.x, req.y, req.width, req.height),
-            text: TextProps {
-                content: String::new(),
-                style,
-            },
+            text: TextProps::for_text_box(String::new(), style),
+            // 新文本框没有底也没有边框
+            style: Default::default(),
         });
         let id = element.base().id.clone();
         let change = ops::insert_elements(active_page(editor)?, &[element]);
@@ -183,8 +228,11 @@ pub fn handle_selection_pick(state: &mut EngineState, req: PickRequest) -> AppRe
         match hit_id {
             Some(id) => {
                 // 组里的成员等于整组：点一个成员就是选整组。选区已经在这个组里面时再点一个
-                // 成员，就是进到组里只选那个成员——二次点击进组
-                let members = if selection_inside_the_group_of(&page, &editor.selection, &id) {
+                // 成员，就是进到组里只选那个成员——二次点击进组。嵌套选择模式下不扩组：
+                // 点到哪个成员就只选它
+                let members = if req.nested.unwrap_or(false)
+                    || selection_inside_the_group_of(&page, &editor.selection, &id)
+                {
                     vec![id.clone()]
                 } else {
                     expand_groups(&page, std::slice::from_ref(&id))
@@ -243,14 +291,15 @@ pub fn handle_selection_marquee(
             &page,
             Bounds::from_rect(req.x, req.y, req.width, req.height),
             req.contains,
+            req.nested.unwrap_or(false),
         );
     }
     scene_snapshot(state, req.zoom)
 }
 
-/// 框选结果：碰到 / 包住选区的未锁定元素，再扩展成整组（按页面顺序）。把框选矩形整个
-/// 包住的元素（容器、大底板）不算——在它里面框选是在选里面的东西，不是选它自己。
-fn marquee_selection(page: &Page, rect: Bounds, contains: bool) -> Vec<String> {
+/// 框选结果：碰到 / 包住选区的未锁定元素，再扩展成整组（按页面顺序）；嵌套选择模式下不扩组。
+/// 把框选矩形整个包住的元素（容器、大底板）不算——在它里面框选是在选里面的东西，不是选它自己。
+fn marquee_selection(page: &Page, rect: Bounds, contains: bool, nested: bool) -> Vec<String> {
     let test = if contains {
         selection_contains
     } else {
@@ -268,7 +317,11 @@ fn marquee_selection(page: &Page, rect: Bounds, contains: bool) -> Vec<String> {
         })
         .map(|element| element.base().id.clone())
         .collect();
-    expand_groups(page, &hit)
+    if nested {
+        hit
+    } else {
+        expand_groups(page, &hit)
+    }
 }
 
 pub fn handle_element_delete(state: &mut EngineState, req: DeleteRequest) -> AppResult<SceneDto> {
@@ -373,29 +426,44 @@ pub fn handle_gesture_begin(
                     _ => None,
                 }
             }
-            GestureKind::Marquee => {
+            GestureKind::Marquee { nested } => {
                 // 框选不入历史，但取消时同样回到开始前的选择集
                 editor.gesture_before = Some((editor.selection.clone(), editor.dirty));
                 Some(Gesture::Marquee {
                     start: point,
                     current: point,
+                    nested: nested.unwrap_or(false),
                 })
             }
-            GestureKind::Connect { start } => {
+            GestureKind::Connect {
+                start,
+                connector,
+                plain,
+                avoid,
+            } => {
                 let page = active_page(editor)?;
                 if let Endpoint::Port { element_id, .. } = &start {
                     if ports::find_element(page, element_id).is_none() {
                         return Err(AppError::NotFound(format!("元素 {element_id} 不存在")));
                     }
                 }
+                // 线条工具：两端不带箭头的直线
+                let plain = plain.unwrap_or(false);
+                // 线型取应用设置的「默认连接线」
+                let mut style = connector_defaults.line_style();
+                if plain {
+                    style.begin_arrow = Arrowhead::None;
+                    style.end_arrow = Arrowhead::None;
+                }
                 let connector = ConnectorElement {
                     base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
-                    connector: connector_defaults.kind,
+                    connector: connector.unwrap_or(connector_defaults.kind),
                     start: start.clone(),
                     end: Endpoint::Free { point },
                     waypoints: Vec::new(),
-                    style: connector_defaults.line_style(),
+                    style,
                     text: None,
+                    avoid: avoid.unwrap_or(true),
                 };
                 let id = connector.base.id.clone();
                 // 先让历史栈快照整页，再把临时连接线放进页面：撤销一次就回到拉线之前
@@ -404,7 +472,7 @@ pub fn handle_gesture_begin(
                     .elements
                     .push(Element::Connector(connector));
                 editor.selection = vec![id.clone()];
-                Some(Gesture::Connect { id })
+                Some(Gesture::Connect { id, plain })
             }
             GestureKind::Endpoint {
                 connector,
@@ -1137,10 +1205,10 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
             editor.guides.clear();
             editor.dirty = true;
         }
-        Gesture::Marquee { start, .. } => {
+        Gesture::Marquee { start, nested, .. } => {
             let rect = Bounds::from_points([start, point]).expect("两个点总能构成包围盒");
             if let Some(page) = editor.doc.pages.get(editor.doc.active_page) {
-                let mut selection = marquee_selection(page, rect, false);
+                let mut selection = marquee_selection(page, rect, false, nested);
                 // 按住 Shift 框选是加选：手势开始前选中的留着，框到的添上去
                 if modifiers.shift {
                     if let Some((before, _)) = &editor.gesture_before {
@@ -1165,7 +1233,10 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                     ..
                 }
             );
+            let plain_line = matches!(gesture, Gesture::Connect { plain: true, .. });
             let (endpoint, glue) = match editor.doc.pages.get(editor.doc.active_page) {
+                // 线条工具的直线：终点就是指针所在的位置，不钉到图形上
+                Some(_) if plain_line => (Endpoint::Free { point }, Vec::new()),
                 Some(page) => connection_target(page, id, point, zoom),
                 None => return,
             };
@@ -1403,6 +1474,7 @@ mod tests {
     use crate::commands::doc::handle_doc_new;
     use crate::engine::dto::NewDocRequest;
     use crate::engine::geom::handles::Handle;
+    use crate::engine::model::ConnectorKind;
 
     /// 新建文档 + 插入一个 100×50 的矩形（返回场景）。
     fn doc_with_rect(state: &mut EngineState) -> SceneDto {
@@ -1418,6 +1490,8 @@ mod tests {
                 zoom: 1.0,
                 stencil: None,
                 within: None,
+                exact: None,
+                square: None,
             },
         )
         .expect("插入")
@@ -1499,6 +1573,9 @@ mod tests {
                         element_id: id.clone(),
                         port: crate::engine::model::PortRef::Auto,
                     },
+                    connector: None,
+                    plain: None,
+                    avoid: None,
                 },
                 x: 150.0,
                 y: 100.0,
@@ -1532,6 +1609,8 @@ mod tests {
                     zoom: 1.0,
                     stencil: None,
                     within: None,
+                    exact: None,
+                    square: None,
                 },
             )
             .expect("插入");
@@ -1834,6 +1913,8 @@ mod tests {
                     zoom: 1.0,
                     stencil: None,
                     within: None,
+                    exact: None,
+                    square: None,
                 },
             )
             .expect("插入");
@@ -1979,6 +2060,8 @@ mod tests {
                     zoom: 1.0,
                     stencil: None,
                     within: None,
+                    exact: None,
+                    square: None,
                 },
             )
             .expect("插入");
@@ -2024,6 +2107,8 @@ mod tests {
                     zoom: 1.0,
                     stencil: None,
                     within: Some(view),
+                    exact: None,
+                    square: None,
                 },
             )
             .expect("插入");
@@ -2094,6 +2179,7 @@ mod tests {
                 y: 50.0,
                 zoom: 1.0,
                 additive: false,
+                nested: None,
             },
         )
         .expect("拾取");
@@ -2107,6 +2193,7 @@ mod tests {
                 y: 500.0,
                 zoom: 1.0,
                 additive: false,
+                nested: None,
             },
         )
         .expect("拾取");
@@ -2120,6 +2207,7 @@ mod tests {
                 y: 5.0,
                 zoom: 1.0,
                 additive: false,
+                nested: None,
             },
         )
         .expect("选下面的");
@@ -2130,6 +2218,7 @@ mod tests {
                 y: 50.0,
                 zoom: 1.0,
                 additive: true,
+                nested: None,
             },
         )
         .expect("加选");
@@ -2141,6 +2230,7 @@ mod tests {
                 y: 50.0,
                 zoom: 1.0,
                 additive: true,
+                nested: None,
             },
         )
         .expect("再点取消");
@@ -2163,6 +2253,8 @@ mod tests {
                     zoom: 1.0,
                     stencil: None,
                     within: None,
+                    exact: None,
+                    square: None,
                 },
             )
             .expect("插入");
@@ -2177,6 +2269,7 @@ mod tests {
                 height: 100.0,
                 contains: false,
                 zoom: 1.0,
+                nested: None,
             },
         )
         .expect("框选");
@@ -2191,6 +2284,7 @@ mod tests {
                 height: 100.0,
                 contains: true,
                 zoom: 1.0,
+                nested: None,
             },
         )
         .expect("框选");
@@ -2276,6 +2370,8 @@ mod tests {
                     zoom: 1.0,
                     stencil: None,
                     within: None,
+                    exact: None,
+                    square: None,
                 },
             )
             .expect("插入");
@@ -2493,7 +2589,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Marquee,
+                kind: GestureKind::Marquee { nested: None },
                 x: 50.0,
                 y: 50.0,
                 zoom: 1.0,
@@ -3041,14 +3137,24 @@ mod tests {
         put_rect(&mut state, 600.0, 0.0, 100.0, 50.0);
         select_only(&mut state, &first);
         // 按住 Shift 框住第二个：原来选中的第一个留着
-        begin(&mut state, GestureKind::Marquee, 280.0, -20.0);
+        begin(
+            &mut state,
+            GestureKind::Marquee { nested: None },
+            280.0,
+            -20.0,
+        );
         handle_gesture_update(&mut state, with_modifiers(420.0, 70.0, true, None, None))
             .expect("手势帧");
         let mut expected = vec![first.clone(), second.clone()];
         expected.sort();
         assert_eq!(sorted_selection(&state), expected);
         // 不按 Shift：换成框到的
-        begin(&mut state, GestureKind::Marquee, 280.0, -20.0);
+        begin(
+            &mut state,
+            GestureKind::Marquee { nested: None },
+            280.0,
+            -20.0,
+        );
         handle_gesture_update(&mut state, at(420.0, 70.0)).expect("手势帧");
         assert_eq!(sorted_selection(&state), vec![second]);
     }
@@ -3069,6 +3175,7 @@ mod tests {
                     height: h,
                     contains: false,
                     zoom: 1.0,
+                    nested: None,
                 },
             )
             .expect("框选");
@@ -3250,6 +3357,7 @@ mod tests {
                     y,
                     zoom: 1.0,
                     additive: false,
+                    nested: None,
                 },
             )
             .expect("拾取");
@@ -3305,5 +3413,484 @@ mod tests {
         handle_gesture_update(&mut state, with_modifiers(293.0, 125.0, true, None, None))
             .expect("手势帧");
         assert_geometry(&state, &id, 100.0, 76.75, 193.0, 96.5);
+    }
+
+    // ---- 绘图工具（exact / square 落点）、连接线线型与线条、嵌套选择 ----
+
+    /// 新建一个空文档。
+    fn empty_doc() -> EngineState {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        state
+    }
+
+    /// 像绘图工具那样落一个图形：`x`、`y` 是按下点，`width`、`height` 是到当前指针的有向距离。
+    /// 返回新图形的 id。
+    fn draw_shape(
+        state: &mut EngineState,
+        shape: ShapeKind,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        square: bool,
+    ) -> String {
+        let scene = handle_element_insert(
+            state,
+            InsertShapeRequest {
+                shape,
+                x,
+                y,
+                width,
+                height,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: Some(true),
+                square: Some(square),
+            },
+        )
+        .expect("落图形");
+        assert_eq!(
+            scene
+                .selection
+                .as_ref()
+                .expect("落下的图形被选中")
+                .ids
+                .len(),
+            1,
+            "落完只选中新图形"
+        );
+        scene.selection.expect("选中").ids[0].clone()
+    }
+
+    #[test]
+    fn exact_insert_lands_where_it_was_drawn_without_cascading() {
+        let mut state = empty_doc();
+        let first = draw_shape(
+            &mut state,
+            ShapeKind::Rectangle,
+            100.0,
+            100.0,
+            100.0,
+            50.0,
+            false,
+        );
+        // 压在已有元素上再画一个：就落在拖出来的位置，不被挪去别处
+        let second = draw_shape(
+            &mut state,
+            ShapeKind::Ellipse,
+            150.0,
+            120.0,
+            80.0,
+            40.0,
+            false,
+        );
+        assert_geometry(&state, &first, 100.0, 100.0, 100.0, 50.0);
+        assert_geometry(&state, &second, 150.0, 120.0, 80.0, 40.0);
+
+        // 不带 exact 的插入（从符号库插入）照旧级联错开
+        let cascaded = handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x: 150.0,
+                y: 120.0,
+                width: 80.0,
+                height: 40.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: None,
+                square: None,
+            },
+        )
+        .expect("插入");
+        let id = &cascaded.selection.expect("选中").ids[0];
+        let (x, y, _, _) = geometry_of(&state, id);
+        assert!(
+            (x, y) != (150.0, 120.0),
+            "级联偏移把新图形挪到附近的空位：({x}, {y})"
+        );
+
+        // 两个拖出来的图形各是一步撤销
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(page(&state).elements.len(), 1);
+        assert_geometry(&state, &first, 100.0, 100.0, 100.0, 50.0);
+    }
+
+    #[test]
+    fn square_insert_keeps_the_pressed_corner_and_takes_the_longer_side() {
+        let mut state = empty_doc();
+        // 往左上拖：按下点是右下角，边长取两条边里长的 80
+        let id = draw_shape(
+            &mut state,
+            ShapeKind::Rectangle,
+            100.0,
+            100.0,
+            30.0,
+            -80.0,
+            true,
+        );
+        assert_geometry(&state, &id, 100.0, 20.0, 80.0, 80.0);
+        // 往右下拖：按下点是左上角
+        let id = draw_shape(
+            &mut state,
+            ShapeKind::Ellipse,
+            200.0,
+            200.0,
+            50.0,
+            20.0,
+            true,
+        );
+        assert_geometry(&state, &id, 200.0, 200.0, 50.0, 50.0);
+        // 往左下拖：按下点是右上角
+        let id = draw_shape(
+            &mut state,
+            ShapeKind::Rectangle,
+            400.0,
+            100.0,
+            -10.0,
+            40.0,
+            true,
+        );
+        assert_geometry(&state, &id, 360.0, 100.0, 40.0, 40.0);
+    }
+
+    #[test]
+    fn a_barely_dragged_shape_is_still_at_least_one_point() {
+        // 刚拖过阈值的一两像素、甚至零尺寸：也落一个 1×1 的图形，不留零尺寸的东西
+        assert_eq!(
+            drawn_rect(10.0, 10.0, 0.4, -0.2, false),
+            Bounds::from_rect(10.0, 9.8, 1.0, 1.0)
+        );
+        assert_eq!(
+            drawn_rect(10.0, 10.0, 0.0, 0.0, true),
+            Bounds::from_rect(10.0, 10.0, 1.0, 1.0)
+        );
+        // 不等比：宽高各是各的，负的照样归一
+        assert_eq!(
+            drawn_rect(300.0, 300.0, -40.0, -10.0, false),
+            Bounds::from_rect(260.0, 290.0, 40.0, 10.0)
+        );
+        // 非数不会把图形带出页面
+        assert_eq!(
+            drawn_rect(f64::NAN, 5.0, f64::INFINITY, 3.0, false),
+            Bounds::from_rect(0.0, 5.0, 1.0, 3.0)
+        );
+    }
+
+    /// 开一个拉连接线的手势（起点是自由点），返回新连接线的 id。
+    fn begin_connect(
+        state: &mut EngineState,
+        start: (f64, f64),
+        connector: Option<ConnectorKind>,
+        plain: bool,
+        avoid: Option<bool>,
+    ) -> String {
+        let scene = handle_gesture_begin(
+            state,
+            GestureBeginRequest {
+                kind: GestureKind::Connect {
+                    start: Endpoint::Free {
+                        point: Point::new(start.0, start.1),
+                    },
+                    connector,
+                    plain: Some(plain),
+                    avoid,
+                },
+                x: start.0,
+                y: start.1,
+                zoom: 1.0,
+                copy: None,
+            },
+        )
+        .expect("开始拉线");
+        scene.selection.expect("新连接线被选中").ids[0].clone()
+    }
+
+    fn connector_of(state: &EngineState, id: &str) -> ConnectorElement {
+        match page(state)
+            .elements
+            .iter()
+            .find(|element| element.base().id == id)
+            .expect("连接线")
+        {
+            Element::Connector(connector) => connector.clone(),
+            _ => panic!("应是连接线"),
+        }
+    }
+
+    #[test]
+    fn connect_with_a_kind_draws_that_kind_and_keeps_the_avoidance_flag() {
+        let mut state = empty_doc();
+        // 不给线型：直角、默认终点箭头、自动避障开着
+        let default = begin_connect(&mut state, (10.0, 10.0), None, false, None);
+        let connector = connector_of(&state, &default);
+        assert_eq!(connector.connector, ConnectorKind::Orthogonal);
+        assert_eq!(connector.style.end_arrow, Arrowhead::Triangle);
+        assert!(connector.avoid);
+        handle_gesture_update(&mut state, at(200.0, 10.0)).expect("手势帧");
+        handle_gesture_end(&mut state, at(200.0, 10.0)).expect("松手");
+
+        // 指定线型：直线；同时关掉这条线的自动避障
+        let straight = begin_connect(
+            &mut state,
+            (10.0, 50.0),
+            Some(ConnectorKind::Straight),
+            false,
+            Some(false),
+        );
+        let connector = connector_of(&state, &straight);
+        assert_eq!(connector.connector, ConnectorKind::Straight);
+        assert!(!connector.avoid);
+        assert_eq!(
+            connector.style.end_arrow,
+            Arrowhead::Triangle,
+            "连接线照样带箭头"
+        );
+        handle_gesture_update(&mut state, at(200.0, 50.0)).expect("手势帧");
+        handle_gesture_end(&mut state, at(200.0, 50.0)).expect("松手");
+
+        let curved = begin_connect(
+            &mut state,
+            (10.0, 90.0),
+            Some(ConnectorKind::Curved),
+            false,
+            None,
+        );
+        assert_eq!(
+            connector_of(&state, &curved).connector,
+            ConnectorKind::Curved
+        );
+
+        // 松手：三条线都留在页面上，选中的是最后一条
+        let scene = handle_gesture_end(&mut state, at(200.0, 120.0)).expect("松手");
+        assert_eq!(page(&state).elements.len(), 3);
+        assert_eq!(scene.selection.expect("选中").ids, vec![curved]);
+        // 旧调用方式（不带这些字段）照样读得回来
+        let kind: GestureKind = serde_json::from_str(
+            r#"{"kind":"connect","start":{"kind":"free","point":{"x":1.0,"y":2.0}}}"#,
+        )
+        .expect("旧格式");
+        let GestureKind::Connect {
+            connector,
+            plain,
+            avoid,
+            ..
+        } = kind
+        else {
+            panic!("应是连接线手势");
+        };
+        assert!(connector.is_none() && plain.is_none() && avoid.is_none());
+        let GestureKind::Marquee { nested } =
+            serde_json::from_str(r#"{"kind":"marquee"}"#).expect("旧格式的框选")
+        else {
+            panic!("应是框选");
+        };
+        assert!(nested.is_none());
+    }
+
+    #[test]
+    fn plain_line_has_no_arrowheads_and_does_not_attach_to_shapes() {
+        let mut state = empty_doc();
+        let rect = draw_shape(
+            &mut state,
+            ShapeKind::Rectangle,
+            300.0,
+            0.0,
+            100.0,
+            60.0,
+            false,
+        );
+        // 线条工具：从空白处拖到矩形里再松手——终点就是松手的位置，不钉到矩形上
+        let line = begin_connect(
+            &mut state,
+            (10.0, 30.0),
+            Some(ConnectorKind::Straight),
+            true,
+            None,
+        );
+        handle_gesture_update(&mut state, at(350.0, 30.0)).expect("手势帧");
+        let connector = connector_of(&state, &line);
+        assert_eq!(
+            connector.end,
+            Endpoint::Free {
+                point: Point::new(350.0, 30.0)
+            }
+        );
+        assert_eq!(
+            (connector.style.begin_arrow, connector.style.end_arrow),
+            (Arrowhead::None, Arrowhead::None),
+            "线条两头都没有箭头"
+        );
+        let scene = handle_gesture_end(&mut state, at(350.0, 30.0)).expect("松手");
+        let item = scene
+            .items
+            .iter()
+            .find(|item| item.id == line)
+            .expect("线条渲染项");
+        assert_eq!(
+            (item.begin_arrow, item.end_arrow),
+            (Some(Arrowhead::None), Some(Arrowhead::None))
+        );
+
+        // 对照：连接线工具拖到矩形里，终点钉到矩形上
+        let connector = begin_connect(
+            &mut state,
+            (10.0, 80.0),
+            Some(ConnectorKind::Straight),
+            false,
+            None,
+        );
+        handle_gesture_update(&mut state, at(350.0, 40.0)).expect("手势帧");
+        assert!(matches!(
+            connector_of(&state, &connector).end,
+            Endpoint::Port { element_id, .. } if element_id == rect
+        ));
+    }
+
+    #[test]
+    fn nested_pick_selects_only_the_member_that_was_clicked() {
+        let mut state = empty_doc();
+        let a = put_rect(&mut state, 0.0, 0.0, 40.0, 40.0);
+        let b = put_rect(&mut state, 100.0, 0.0, 40.0, 40.0);
+        state.editor.as_mut().expect("编辑器").selection = vec![a.clone(), b.clone()];
+        crate::commands::arrange::handle_arrange(
+            &mut state,
+            crate::engine::dto::ArrangeRequest {
+                action: crate::engine::dto::ArrangeAction::Group,
+                zoom: 1.0,
+            },
+        )
+        .expect("组合");
+        let pick =
+            |state: &mut EngineState, x: f64, y: f64, additive: bool, nested: Option<bool>| {
+                let scene = handle_selection_pick(
+                    state,
+                    PickRequest {
+                        x,
+                        y,
+                        zoom: 1.0,
+                        additive,
+                        nested,
+                    },
+                )
+                .expect("拾取");
+                scene
+                    .selection
+                    .map(|selection| selection.ids)
+                    .unwrap_or_default()
+            };
+
+        let clear =
+            |state: &mut EngineState| state.editor.as_mut().expect("编辑器").selection.clear();
+
+        // 默认（选区在组外）：点组成员等于选整组。组合之后选区还停在整组上，先清掉
+        clear(&mut state);
+        let ids = pick(&mut state, 20.0, 20.0, false, None);
+        assert_eq!(sorted_ids(&ids), sorted_ids(&[a.clone(), b.clone()]));
+        // 嵌套选择：只选点到的那个成员
+        clear(&mut state);
+        let ids = pick(&mut state, 20.0, 20.0, false, Some(true));
+        assert_eq!(ids.len(), 1, "{ids:?}");
+        assert_eq!(geometry_of(&state, &ids[0]).0, 0.0, "选中的是点到的那个");
+        // 加选键 + 嵌套选择：两个成员都在选区里，仍然只是这两个
+        let ids = pick(&mut state, 120.0, 20.0, true, Some(true));
+        assert_eq!(sorted_ids(&ids), sorted_ids(&[a, b]));
+        // 关掉嵌套选择再点：又是整组
+        clear(&mut state);
+        let ids = pick(&mut state, 20.0, 20.0, false, Some(false));
+        assert_eq!(ids.len(), 2);
+    }
+
+    fn sorted_ids(ids: &[String]) -> Vec<String> {
+        let mut ids = ids.to_vec();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn nested_marquee_keeps_members_without_expanding_groups() {
+        let mut state = empty_doc();
+        let a = put_rect(&mut state, 0.0, 0.0, 40.0, 40.0);
+        let b = put_rect(&mut state, 100.0, 0.0, 40.0, 40.0);
+        let c = put_rect(&mut state, 0.0, 200.0, 40.0, 40.0);
+        state.editor.as_mut().expect("编辑器").selection = vec![a.clone(), b.clone()];
+        crate::commands::arrange::handle_arrange(
+            &mut state,
+            crate::engine::dto::ArrangeRequest {
+                action: crate::engine::dto::ArrangeAction::Group,
+                zoom: 1.0,
+            },
+        )
+        .expect("组合");
+
+        // 直接框选请求：框只碰到 a。默认扩成整组（b 也选中）；嵌套选择只选框到的 a
+        let marquee = |state: &mut EngineState, nested: Option<bool>| {
+            let scene = handle_selection_marquee(
+                state,
+                MarqueeRequest {
+                    x: -10.0,
+                    y: -10.0,
+                    width: 55.0,
+                    height: 55.0,
+                    contains: false,
+                    zoom: 1.0,
+                    nested,
+                },
+            )
+            .expect("框选");
+            scene
+                .selection
+                .map(|selection| selection.ids)
+                .unwrap_or_default()
+        };
+        assert_eq!(marquee(&mut state, None).len(), 2, "默认：整组");
+        assert_eq!(
+            marquee(&mut state, Some(true)),
+            vec![a.clone()],
+            "嵌套：只选框到的"
+        );
+
+        // 框选手势带嵌套：拖动过程中选择集同样只有框到的成员；不带的照旧是整组
+        let gesture_marquee = |state: &mut EngineState, nested: Option<bool>| {
+            handle_gesture_begin(
+                state,
+                GestureBeginRequest {
+                    kind: GestureKind::Marquee { nested },
+                    x: -10.0,
+                    y: -10.0,
+                    zoom: 1.0,
+                    copy: None,
+                },
+            )
+            .expect("开始框选");
+            let scene = handle_gesture_update(state, at(45.0, 45.0)).expect("手势帧");
+            let ids = scene
+                .selection
+                .map(|selection| selection.ids)
+                .unwrap_or_default();
+            handle_gesture_end(state, at(45.0, 45.0)).expect("松手");
+            ids
+        };
+        assert_eq!(gesture_marquee(&mut state, Some(true)), vec![a.clone()]);
+        assert_eq!(gesture_marquee(&mut state, None).len(), 2);
+        // c 没成组，框到它就是它自己（两种模式都一样）
+        let scene = handle_selection_marquee(
+            &mut state,
+            MarqueeRequest {
+                x: -10.0,
+                y: 190.0,
+                width: 55.0,
+                height: 55.0,
+                contains: false,
+                zoom: 1.0,
+                nested: Some(true),
+            },
+        )
+        .expect("框选");
+        assert_eq!(scene.selection.expect("选中").ids, vec![c]);
     }
 }

@@ -1,0 +1,880 @@
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+import { NumberField } from "@/components/ui/NumberField";
+import {
+  ARROWHEADS,
+  GRADIENT_DEFAULT_ANGLE,
+  LINE_DASHES,
+  LINE_WIDTHS,
+  LINE_WIDTH_MAX,
+  LINE_WIDTH_MIN,
+  ROTATION_STEP,
+  STANDARD_COLOR_COLUMNS,
+  dashArray,
+  fillWithOpacity,
+  gradientFill,
+  round2,
+  shadeColor,
+  solidFill,
+  themeColorColumns,
+  themeColorRows,
+  toOpacity,
+  toTransparency,
+} from "@/lib/styleOptions";
+import type { Arrowhead } from "@/lib/types/bindings/Arrowhead";
+import type { DashStyle } from "@/lib/types/bindings/DashStyle";
+import type { Fill } from "@/lib/types/bindings/Fill";
+import type { FillKind } from "@/lib/types/bindings/FillKind";
+import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
+import { cn } from "@/lib/utils";
+
+/**
+ * 样式的共用控件：分区色板、选项组、填充类型、还没做的项、滑杆 + 百分比步进。
+ * 功能区弹层与右侧面板都从这里取，不互相依赖（架构策略里 ribbon 与 panels 互不 import）。
+ * 颜色都是文档数据（引擎下发的主题颜色、documentColors 的标准色池），走内联 style。
+ */
+
+/**
+ * 取值后的回调：功能区弹层里是「收起弹层」，面板里不设（改完接着改）。
+ * 色板、选项组、阴影预置取值后都会调它。
+ */
+const AfterPick = createContext<(() => void) | null>(null);
+
+/** 给里面所有取值控件挂上「取值后做的事」。 */
+export function PickFeedback({
+  onPick,
+  children,
+}: {
+  onPick: () => void;
+  children: ReactNode;
+}) {
+  return <AfterPick.Provider value={onPick}>{children}</AfterPick.Provider>;
+}
+
+/** 取值后要做的事（没有就什么都不做）。 */
+export function useAfterPick() {
+  const after = useContext(AfterPick);
+  return () => after?.();
+}
+
+const sameColor = (a: string | null | undefined, b: string | null | undefined) =>
+  !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+const swatchClass = (active: boolean) =>
+  cn(
+    "rounded-sm border bg-background p-0",
+    active
+      ? "border-primary ring-1 ring-primary"
+      : "border-border hover:ring-1 hover:ring-primary",
+  );
+
+/** 色块网格：列数随色板变（运行时才知道），所以写在行内 style 里；`count` 个格子按行填。 */
+function ColorGrid({
+  columns,
+  count,
+  children,
+}: {
+  columns: number;
+  count: number;
+  children: ReactNode;
+}) {
+  const rows = Math.max(1, Math.ceil(count / Math.max(columns, 1)));
+  return (
+    <div
+      className="grid gap-1"
+      style={{
+        gridTemplateColumns: `repeat(${Math.max(columns, 1)}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${rows}, auto)`,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** 「无颜色」格：白底 + 一道斜线。 */
+function NoneSwatch({
+  label,
+  active,
+  compact,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  compact: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "flex items-center justify-center",
+        compact ? "h-4 w-4" : "h-5 w-5",
+        swatchClass(active),
+      )}
+    >
+      <svg viewBox="0 0 16 16" className="h-full w-full" aria-hidden="true">
+        <path d="M2.5 13.5 13.5 2.5" className="stroke-foreground" strokeWidth="1" />
+      </svg>
+    </button>
+  );
+}
+
+/**
+ * 分区色板：「无颜色」一格 + 主题颜色（按基准色分列、由浅到深分行）+ 标准颜色（按色相族分列）。
+ * 这是取色的唯一调用点：换通用颜色菜单时只替换这一个组件。
+ */
+export function StyleColorSwatches({
+  themeColors,
+  standardColors,
+  value,
+  noneLabel,
+  noneActive = false,
+  onPick,
+  onPickNone,
+  disabled = false,
+  compact = false,
+}: {
+  /** 引擎下发的主题颜色：按基准色分组、每组 5 档（亮 → 暗）。 */
+  themeColors: readonly string[];
+  /** 标准颜色：按行存，每行一个亮度档、每列一个色相族。 */
+  standardColors: readonly string[];
+  /** 当前值：这个色块高亮；没有、或多选时不一致就不传。 */
+  value?: string | null;
+  /** 第一格「无颜色」的名称（「无填充」「无线条」）；不给就没有这一格。 */
+  noneLabel?: string;
+  /** 当前是无颜色。 */
+  noneActive?: boolean;
+  onPick: (color: string) => void;
+  /** 点「无颜色」；没给时那一格不响应。 */
+  onPickNone?: () => void;
+  disabled?: boolean;
+  /** 紧凑：功能区弹层里色块小一档、整体窄一档。 */
+  compact?: boolean;
+}) {
+  const { t } = useTranslation();
+  const after = useAfterPick();
+  const current = value ?? null;
+  const themeRows = themeColorRows(themeColors);
+  const swatch = (color: string) => {
+    const active = sameColor(color, current);
+    return (
+      <button
+        key={color}
+        type="button"
+        title={color}
+        aria-label={color}
+        aria-pressed={active}
+        disabled={disabled}
+        onClick={() => {
+          onPick(color);
+          after();
+        }}
+        className={cn(compact ? "h-4 w-4" : "h-5 w-5", swatchClass(active))}
+      >
+        <span className="block h-full w-full rounded-sm" style={{ backgroundColor: color }} />
+      </button>
+    );
+  };
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-2",
+        compact ? "w-60" : "w-72",
+        disabled && "pointer-events-none opacity-60",
+      )}
+    >
+      {noneLabel && (
+        <ColorGrid columns={1} count={1}>
+          <NoneSwatch
+            label={noneLabel}
+            active={noneActive}
+            compact={compact}
+            disabled={disabled}
+            onClick={() => {
+              onPickNone?.();
+              after();
+            }}
+          />
+        </ColorGrid>
+      )}
+      {themeRows.length > 0 && (
+        <div role="group" aria-label={t("ribbon.style.themeColors")}>
+          <ColorGrid columns={themeColorColumns(themeColors)} count={themeRows.length}>
+            {themeRows.map(swatch)}
+          </ColorGrid>
+        </div>
+      )}
+      {standardColors.length > 0 && (
+        <div role="group" aria-label={t("ribbon.style.standardColors")}>
+          <ColorGrid columns={STANDARD_COLOR_COLUMNS} count={standardColors.length}>
+            {standardColors.map(swatch)}
+          </ColorGrid>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 选项：值、显示名，可选图标。 */
+export interface StyleChoice<T> {
+  value: T;
+  label: string;
+  icon?: ReactNode;
+}
+
+/**
+ * 选项组：一排互斥的小按钮（线宽 / 线型 / 箭头 / 填充类型），当前值高亮。
+ * `value` 为 null 表示「没有当前值」（没选中，或多选时不一致）：不高亮任何一项。
+ */
+export function ChoiceGroup<T extends string | number>({
+  choices,
+  value,
+  onPick,
+  disabled = false,
+  label,
+  className,
+}: {
+  choices: readonly StyleChoice<T>[];
+  value: T | null | undefined;
+  onPick: (value: T) => void;
+  disabled?: boolean;
+  /** 组的无障碍名称。 */
+  label: string;
+  className?: string;
+}) {
+  const after = useAfterPick();
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={cn("flex flex-wrap gap-1", disabled && "opacity-60", className)}
+    >
+      {choices.map((choice) => {
+        const active = choice.value === value;
+        return (
+          <button
+            key={String(choice.value)}
+            type="button"
+            title={choice.label}
+            aria-label={choice.label}
+            aria-pressed={active}
+            disabled={disabled}
+            onClick={() => {
+              onPick(choice.value);
+              after();
+            }}
+            className={cn(
+              "flex min-w-7 items-center justify-center gap-1 rounded-sm border px-2 py-0.5 text-xs text-foreground",
+              active
+                ? "border-primary bg-accent text-primary"
+                : "border-border hover:border-primary",
+            )}
+          >
+            {choice.icon}
+            {choice.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 还没做的项的摆法：单选里的一项、列表里的一行、一排小方块里的一个。 */
+export type ComingSoonKind = "radio" | "item" | "chip";
+
+/**
+ * 还没做的项（单色渐变填充、图案填充、内阴影…）：摆出来但置灰，提示统一是「即将推出」。
+ * `radio` 是填充类型这类单选里的一项，`item` 是列表里的一行，`chip` 是一排小方块里的一个。
+ */
+export function ComingSoon({
+  label,
+  kind,
+}: {
+  label: string;
+  kind: ComingSoonKind;
+}) {
+  const { t } = useTranslation();
+  const hint = t("ribbon.comingSoon");
+  if (kind === "chip") {
+    return (
+      <span
+        aria-disabled="true"
+        title={`${label}（${hint}）`}
+        className="inline-flex items-center rounded-sm border border-border px-2 py-0.5 text-xs text-disabled"
+      >
+        {label}
+      </span>
+    );
+  }
+  if (kind === "item") {
+    return (
+      <div
+        role="menuitem"
+        aria-disabled="true"
+        title={`${label}（${hint}）`}
+        className="flex w-full items-center rounded-sm px-2 py-1 text-left text-xs text-disabled"
+      >
+        {label}
+      </div>
+    );
+  }
+  return (
+    <div
+      role="radio"
+      aria-checked={false}
+      aria-disabled="true"
+      title={`${label}（${hint}）`}
+      className="flex items-center gap-1.5 py-0.5 text-left text-xs text-disabled"
+    >
+      <span className="flex h-3 w-3 items-center justify-center rounded-full border border-disabled" />
+      {label}
+    </div>
+  );
+}
+
+/**
+ * 填充类型：无填充 / 单色填充 / 渐变填充可用，单色渐变 / 图案 / 图片或纹理置灰（还没做）。
+ * `value` 为 null 表示没有当前值或多选时不一致。
+ */
+export function FillKindChoices({
+  value,
+  onPick,
+  disabled = false,
+}: {
+  value: FillKind | null;
+  onPick: (kind: FillKind) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const after = useAfterPick();
+  const options: Array<{ kind: FillKind; label: string }> = [
+    { kind: "none", label: t("ribbon.style.fillNone") },
+    { kind: "solid", label: t("ribbon.style.fillSolid") },
+    { kind: "gradient", label: t("ribbon.style.fillGradient") },
+  ];
+  const pending: string[] = [
+    t("ribbon.style.fillMonoGradient"),
+    t("ribbon.style.fillPattern"),
+    t("ribbon.style.fillTexture"),
+  ];
+  return (
+    <div
+      role="radiogroup"
+      aria-label={t("ribbon.style.fillType")}
+      className={cn("flex flex-col items-start gap-0.5", disabled && "opacity-60")}
+    >
+      {options.map((option) => {
+        const active = option.kind === value;
+        return (
+          <button
+            key={option.kind}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            title={option.label}
+            disabled={disabled}
+            onClick={() => {
+              onPick(option.kind);
+              // 选「无填充」是完整的选择：弹层收起；选了单色 / 渐变还要接着取色
+              if (option.kind === "none") after();
+            }}
+            className={cn(
+              "flex items-center gap-1.5 rounded-sm px-1 py-0.5 text-xs hover:bg-secondary",
+              active ? "text-primary" : "text-foreground",
+            )}
+          >
+            <span
+              className={cn(
+                "flex h-3 w-3 items-center justify-center rounded-full border",
+                active ? "border-primary" : "border-muted-foreground",
+              )}
+            >
+              {active && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+            </span>
+            {option.label}
+          </button>
+        );
+      })}
+      {pending.map((label) => (
+        <ComingSoon key={label} label={label} kind="radio" />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 滑杆 + 百分比步进（亮度 / 透明度 / 阴影的不透明度）。
+ * 拖动时本地先走，引擎回显的值追上草稿才清掉：请求往返之间滑杆不会弹回。
+ */
+export function SliderField({
+  label,
+  value,
+  min = 0,
+  max = 100,
+  step = 1,
+  onCommit,
+  disabled = false,
+  className,
+}: {
+  label: string;
+  /** 当前值（百分比，整数）。 */
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  onCommit: (value: number) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const [seen, setSeen] = useState(value);
+  // 外面的值变了（引擎回显追上了，或者别处改了值、换了选中元素）：草稿作废，显示外面的值
+  if (value !== seen) {
+    setSeen(value);
+    setDraft(null);
+  }
+  const shown = draft ?? value;
+  const clamp = (next: number) => Math.min(max, Math.max(min, Math.round(next)));
+  const commit = (next: number) => {
+    const rounded = clamp(next);
+    setDraft(rounded);
+    if (rounded !== value) onCommit(rounded);
+  };
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2 text-xs text-foreground",
+        disabled && "opacity-60",
+        className,
+      )}
+    >
+      <span className="w-12 shrink-0">{label}</span>
+      <input
+        type="range"
+        aria-label={label}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        value={shown}
+        onChange={(event) => commit(Number(event.target.value))}
+        className="min-w-0 flex-1 accent-primary"
+      />
+      <NumberField
+        label={label}
+        value={shown}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        hideLabel
+        onCommit={commit}
+      />
+    </div>
+  );
+}
+
+/**
+ * 亮度滑杆（−100–100）：拖动时以按下那一刻的颜色为底色变亮 / 变暗，松手回到 0。
+ * 「亮度」不是文档里的属性，文档只记算出来的颜色，所以它是个纯视图：换了个选中元素就归零。
+ */
+export function BrightnessSlider({
+  base,
+  disabled = false,
+  onCommit,
+}: {
+  /** 底色（当前填充色）。 */
+  base: string;
+  disabled?: boolean;
+  /** 拖动过程中每变一步给出算出来的颜色。 */
+  onCommit: (color: string) => void;
+}) {
+  const { t } = useTranslation();
+  const label = t("ribbon.style.brightness");
+  // 按下那一刻的底色：拖动期间 `base` 跟着每一步的结果变，要按住起点才不会越拖越偏
+  const [saved, setSaved] = useState(base);
+  const [held, setHeld] = useState(false);
+  const [value, setValue] = useState(0);
+  // 换了底色（换了选中元素、取了别的颜色）而且没在拖：回到 0
+  if (!held && base !== saved) {
+    setSaved(base);
+    setValue(0);
+  }
+  const hold = () => {
+    setSaved(base);
+    setHeld(true);
+  };
+  const release = () => setHeld(false);
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2 text-xs text-foreground",
+        disabled && "opacity-60",
+      )}
+    >
+      <span className="w-12 shrink-0">{label}</span>
+      <input
+        type="range"
+        aria-label={label}
+        min={-100}
+        max={100}
+        step={1}
+        disabled={disabled}
+        value={value}
+        onPointerDown={hold}
+        onKeyDown={hold}
+        onPointerUp={release}
+        onPointerCancel={release}
+        onMouseUp={release}
+        onKeyUp={release}
+        onBlur={release}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          setValue(next);
+          onCommit(shadeColor(held ? saved : base, next));
+        }}
+        className="min-w-0 flex-1 accent-primary"
+      />
+      <span className="w-16 shrink-0 text-right tabular-nums text-foreground">
+        {value > 0 ? `+${value}` : value}
+      </span>
+    </div>
+  );
+}
+
+/** 小标题（颜色、粗细、虚线…）：功能区弹层与面板共用。 */
+function Caption({ children }: { children: ReactNode }) {
+  return <div className="text-tertiary">{children}</div>;
+}
+
+/** 线型的小样：一段按该线型画的线。 */
+function DashGlyph({ dash }: { dash: DashStyle }) {
+  const pattern = dashArray(dash, 2);
+  return (
+    <svg viewBox="0 0 28 8" width={28} height={8} fill="none" aria-hidden="true">
+      <path
+        d="M1 4h26"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeDasharray={pattern ?? undefined}
+      />
+    </svg>
+  );
+}
+
+/** 线宽的小样：一段该粗细的线。 */
+function WidthGlyph({ width }: { width: number }) {
+  return (
+    <svg viewBox="0 0 28 8" width={28} height={8} fill="none" aria-hidden="true">
+      <path d="M1 4h26" stroke="currentColor" strokeWidth={Math.min(4, Math.max(0.75, width))} />
+    </svg>
+  );
+}
+
+/** 箭头的小样：一段线 + `end` 那一端的箭头（起点箭头画在左端）。 */
+function ArrowGlyph({ kind, end = "end" }: { kind: Arrowhead; end?: "begin" | "end" }) {
+  return (
+    <svg viewBox="0 0 28 8" width={28} height={8} fill="none" aria-hidden="true">
+      <g transform={end === "begin" ? "scale(-1 1) translate(-28 0)" : undefined}>
+        <path d="M1 4h22" stroke="currentColor" strokeWidth={1.5} />
+        {kind === "triangle" && <path d="M22.5 0.5 27 4 22.5 7.5Z" fill="currentColor" />}
+        {kind === "open" && (
+          <path d="M21 0.5 25.5 4 21 7.5" stroke="currentColor" strokeWidth={1.5} />
+        )}
+        {kind === "stealth" && <path d="M22.5 0.5 27 4 22.5 7.5 24 4Z" fill="currentColor" />}
+        {kind === "diamond" && <path d="M23 1.5 25.5 4 23 6.5 20.5 4Z" fill="currentColor" />}
+        {kind === "circle" && <circle cx={24} cy={4} r={2.5} fill="currentColor" />}
+      </g>
+    </svg>
+  );
+}
+
+/**
+ * 填充编辑：填充类型 → 分区色板 → 亮度 → 透明度（渐变时多出起始 / 终止颜色与角度）。
+ * 每次改动都给出改完的整套填充。`value` 为 null（没选中）时整块置灰、不高亮。
+ */
+export function FillEditor({
+  value,
+  fallbackColor,
+  themeColors,
+  standardColors,
+  disabled = false,
+  compact = false,
+  onChange,
+}: {
+  /** 回显对象当前的填充；没选中为 null。 */
+  value: Fill | null;
+  /** 从「无填充」切到单色 / 渐变、或者给没有填充的元素取色时用的颜色。 */
+  fallbackColor: string;
+  themeColors: readonly string[];
+  standardColors: readonly string[];
+  disabled?: boolean;
+  compact?: boolean;
+  onChange: (fill: Fill) => void;
+}) {
+  const { t } = useTranslation();
+  // 渐变时色板改的是哪一端
+  const [end, setEnd] = useState<"from" | "to">("from");
+  const off = disabled || value === null;
+  const gradient = value?.kind === "gradient" ? value.gradient : null;
+  const current =
+    gradient && end === "to" ? gradient.to : (value?.color ?? null);
+  const baseColor = current ?? fallbackColor;
+
+  const pickColor = (color: string) => {
+    if (!value || value.kind === "none") {
+      onChange(solidFill(color));
+    } else if (gradient && end === "to") {
+      onChange({ ...value, gradient: { to: color, angle: gradient.angle } });
+    } else {
+      onChange({ ...value, color });
+    }
+  };
+  const pickKind = (kind: FillKind) => {
+    if (kind === "none") onChange({ kind: "none", color: null, opacity: 1, gradient: null });
+    else if (kind === "solid") onChange(solidFill(baseColor, value?.opacity ?? 1));
+    else {
+      onChange(
+        gradientFill(baseColor, shadeColor(baseColor, -45), GRADIENT_DEFAULT_ANGLE),
+      );
+    }
+  };
+  const fromLabel = t("ribbon.style.gradientFrom");
+  const toLabel = t("ribbon.style.gradientTo");
+  const endButton = (which: "from" | "to", label: string, color: string | null) => (
+    <button
+      key={which}
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={end === which}
+      disabled={off}
+      onClick={() => setEnd(which)}
+      className={cn(
+        "flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs hover:bg-secondary",
+        end === which ? "bg-accent text-primary" : "text-foreground",
+      )}
+    >
+      <span
+        className="h-3 w-3 rounded-sm border border-border"
+        style={{ backgroundColor: color ?? undefined }}
+      />
+      {label}
+    </button>
+  );
+
+  return (
+    <div className={cn("flex flex-col gap-2", off && "opacity-60")}>
+      <FillKindChoices value={value?.kind ?? null} onPick={pickKind} disabled={off} />
+      <Caption>{t("ribbon.style.color")}</Caption>
+      <StyleColorSwatches
+        themeColors={themeColors}
+        standardColors={standardColors}
+        compact={compact}
+        value={value && value.kind !== "none" ? current : null}
+        noneLabel={t("ribbon.style.fillNone")}
+        noneActive={value?.kind === "none"}
+        onPick={pickColor}
+        onPickNone={() => onChange({ kind: "none", color: null, opacity: 1, gradient: null })}
+        disabled={off}
+      />
+      <BrightnessSlider
+        base={baseColor}
+        disabled={off || value?.kind === "none" || current === null}
+        onCommit={pickColor}
+      />
+      <SliderField
+        label={t("ribbon.style.transparency")}
+        value={toTransparency(value?.opacity ?? 1)}
+        onCommit={(percent) => value && onChange(fillWithOpacity(value, toOpacity(percent)))}
+        disabled={off || value?.kind === "none"}
+      />
+      {gradient && value && (
+        <div className="flex items-center gap-1">
+          {endButton("from", fromLabel, value.color)}
+          {endButton("to", toLabel, gradient.to)}
+          <NumberField
+            label={t("ribbon.style.gradientAngle")}
+            value={round2(gradient.angle)}
+            min={0}
+            max={359}
+            step={ROTATION_STEP}
+            suffix="°"
+            disabled={off}
+            className="ml-2"
+            onCommit={(angle) => onChange({ ...value, gradient: { ...gradient, angle } })}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 选择集里连接线两端的箭头（给线条编辑回显与高亮）。 */
+export interface ArrowValues {
+  begin: Arrowhead | null;
+  end: Arrowhead | null;
+}
+
+/**
+ * 线条编辑：无线条 / 线条 → 颜色 → 粗细 → 线型 → 透明度（选择集里有连接线时再多出两端的箭头）。
+ * 每次改动只给出改动的字段（多选时各个元素自己的颜色不会被别的元素覆盖）。
+ * `value` 为 null（没选中）时整块置灰。
+ * 线头样式 / 复合样式 / 渐变线 / 箭头大小还没做：摆出来置灰。
+ */
+export function LineEditor({
+  value,
+  fallbackColor,
+  fallbackWidth,
+  themeColors,
+  standardColors,
+  disabled = false,
+  compact = false,
+  arrows,
+  onChange,
+  onArrowChange,
+}: {
+  /** 回显对象当前的线条；没选中为 null。 */
+  value: StrokePatch | null;
+  /** 原本没有线、又取了颜色时：用这个颜色与粗细把线找回来。 */
+  fallbackColor: string;
+  fallbackWidth: number;
+  themeColors: readonly string[];
+  standardColors: readonly string[];
+  disabled?: boolean;
+  compact?: boolean;
+  /** 给了就显示起点 / 终点箭头（选择集里有连接线时）；值为 null 表示没有可回显的（回显对象不是连接线），不高亮。 */
+  arrows?: ArrowValues | null;
+  /** 只带改动的字段（其余为 null = 不改）。 */
+  onChange: (patch: Partial<StrokePatch>) => void;
+  onArrowChange?: (end: "begin" | "end", arrow: Arrowhead) => void;
+}) {
+  const { t } = useTranslation();
+  const off = disabled || value === null;
+  const width = value?.width ?? 0;
+  const on = value !== null && width > 0 && (value.opacity ?? 1) > 0;
+  const stroke = (patch: Partial<StrokePatch>) => onChange(patch);
+  /** 把线找回来：用上次用过的粗细，没颜色时连颜色一起给。 */
+  const turnOn = (extra: Partial<StrokePatch> = {}) => ({
+    width: fallbackWidth,
+    ...(value?.color ? {} : { color: fallbackColor }),
+    ...extra,
+  });
+  const pickColor = (color: string) => {
+    if (!value) return;
+    // 原本没有线（线宽 0）时取色要顺手把线找回来
+    stroke(on ? { color } : turnOn({ color }));
+  };
+  const dashChoices = LINE_DASHES.map((dash) => ({
+    value: dash.value,
+    label: t(`panel.option.dash${dash.id}`),
+    icon: <DashGlyph dash={dash.value} />,
+  }));
+  const arrowChoices = (end: "begin" | "end") =>
+    ARROWHEADS.map((arrow) => ({
+      value: arrow.value,
+      label: t(`panel.option.arrow.${arrow.id}`),
+      icon: <ArrowGlyph kind={arrow.value} end={end} />,
+    }));
+  const setLine = (kind: "none" | "line") => {
+    if (kind === "none") stroke({ width: 0 });
+    else stroke(turnOn());
+  };
+  return (
+    <div className={cn("flex flex-col gap-2", off && "opacity-60")}>
+      <ChoiceGroup
+        label={t("panel.line")}
+        choices={[
+          { value: "none", label: t("ribbon.menu.noLine") },
+          { value: "line", label: t("ribbon.style.lineOn") },
+        ]}
+        value={value === null ? null : on ? "line" : "none"}
+        onPick={setLine}
+        disabled={off}
+      />
+      <Caption>{t("ribbon.style.color")}</Caption>
+      <StyleColorSwatches
+        themeColors={themeColors}
+        standardColors={standardColors}
+        compact={compact}
+        value={on ? value.color : null}
+        noneLabel={t("ribbon.menu.noLine")}
+        noneActive={value !== null && !on}
+        onPick={pickColor}
+        onPickNone={() => stroke({ width: 0 })}
+        disabled={off}
+      />
+      <Caption>{t("ribbon.style.width")}</Caption>
+      <ChoiceGroup
+        label={t("ribbon.style.width")}
+        choices={LINE_WIDTHS.map((preset) => ({
+          value: preset,
+          label: `${preset} pt`,
+          icon: <WidthGlyph width={preset} />,
+        }))}
+        value={on && LINE_WIDTHS.includes(width) ? width : null}
+        onPick={(next) => stroke({ width: next })}
+        disabled={off}
+      />
+      <NumberField
+        label={t("ribbon.style.widthCustom")}
+        value={round2(width)}
+        min={LINE_WIDTH_MIN}
+        max={LINE_WIDTH_MAX}
+        step={0.5}
+        suffix="pt"
+        disabled={off}
+        onCommit={(next) => stroke({ width: next })}
+      />
+      <Caption>{t("ribbon.style.dash")}</Caption>
+      <ChoiceGroup
+        label={t("ribbon.style.dash")}
+        choices={dashChoices}
+        value={on ? (value?.dash ?? "solid") : null}
+        onPick={(dash) => stroke({ dash })}
+        disabled={off}
+      />
+      <SliderField
+        label={t("ribbon.style.transparency")}
+        value={toTransparency(value?.opacity ?? 1)}
+        onCommit={(percent) => stroke({ opacity: toOpacity(percent) })}
+        disabled={off || !on}
+      />
+      {arrows !== undefined && (
+        <>
+          <Caption>{t("ribbon.style.beginArrow")}</Caption>
+          <ChoiceGroup
+            label={t("ribbon.style.beginArrow")}
+            choices={arrowChoices("begin")}
+            value={arrows?.begin ?? null}
+            onPick={(begin) => onArrowChange?.("begin", begin)}
+            disabled={off}
+          />
+          <Caption>{t("ribbon.style.endArrow")}</Caption>
+          <ChoiceGroup
+            label={t("ribbon.style.endArrow")}
+            choices={arrowChoices("end")}
+            value={arrows?.end ?? null}
+            onPick={(end) => onArrowChange?.("end", end)}
+            disabled={off}
+          />
+        </>
+      )}
+      <div className="flex flex-wrap gap-1">
+        <ComingSoon label={t("ribbon.style.lineCap")} kind="chip" />
+        <ComingSoon label={t("ribbon.style.compound")} kind="chip" />
+        <ComingSoon label={t("ribbon.style.gradientLine")} kind="chip" />
+        <ComingSoon label={t("ribbon.style.arrowSize")} kind="chip" />
+      </div>
+    </div>
+  );
+}

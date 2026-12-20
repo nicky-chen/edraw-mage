@@ -90,13 +90,14 @@ export function testScene(overrides: Record<string, unknown> = {}): SceneDto {
 }
 
 const TEST_THEMES: ThemeSummary[] = [
-  { id: "business", fills: [documentColors.palette[5]], line: ink, text: ink, connector: ink },
+  { id: "business", fills: [documentColors.palette[5]], line: ink, text: ink, connector: ink, colors: [] },
   {
     id: "violet",
     fills: [documentColors.palette[18]],
     line: documentColors.palette[2],
     text: ink,
     connector: documentColors.palette[2],
+    colors: [],
   },
   {
     id: "warm",
@@ -104,6 +105,7 @@ const TEST_THEMES: ThemeSummary[] = [
     line: documentColors.palette[15],
     text: ink,
     connector: documentColors.palette[15],
+    colors: [],
   },
 ];
 
@@ -168,6 +170,14 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     zoom: 1,
     formatBrush: null,
     pageStats: vi.fn(() => Promise.resolve([])),
+    // 样式面板的页签、上次使用的填充 / 线条 / 阴影、主题配色与快速样式（引擎随主题下发）、锁定纵横比
+    styleTab: "fill",
+    lastUsed: { fill: null, stroke: null, shadow: null },
+    themeColors: [],
+    themeFills: TEST_THEMES[0].fills,
+    themeLine: TEST_THEMES[0].line,
+    quickStyles: null,
+    keepRatio: false,
     ...overrides,
   };
   for (const name of Object.keys(ACTION_NAMES)) {
@@ -208,6 +218,9 @@ const ACTION_NAMES: Record<string, true> = {
   newDocument: true,
   closeDocument: true,
   insertSymbolChar: true,
+  openStyleTab: true,
+  rememberLastUsed: true,
+  setKeepRatio: true,
 };
 
 /** 替身里全部函数的调用次数之和：点了一个控件，它没长就是没接任何动作。 */

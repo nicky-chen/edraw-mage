@@ -85,10 +85,15 @@ pub enum Gesture {
         originals: Vec<Element>,
         start_angle: f64,
     },
-    /// 框选（start = 固定角，current = 当前指针）。
-    Marquee { start: Point, current: Point },
+    /// 框选（start = 固定角，current = 当前指针）。`nested` 是嵌套选择：框到组成员只选成员。
+    Marquee {
+        start: Point,
+        current: Point,
+        nested: bool,
+    },
     /// 新拉一条连接线：手势开始时就把它插进页面（`id`），起点固定，终点跟指针。
-    Connect { id: String },
+    /// `plain` 是线条工具画的直线：终点不钉到图形上。
+    Connect { id: String, plain: bool },
     /// 拖已有连接线的一端（`start_side` 为真是起点端），另一端不动。
     Endpoint { id: String, start_side: bool },
     /// 拖连接线的拐点：`index` 指向拐点数组（新增的拐点在手势开始时已插入）。

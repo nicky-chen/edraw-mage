@@ -1,4 +1,5 @@
 import { useRef, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
@@ -12,7 +13,15 @@ export interface RibbonButtonProps {
   disabled?: boolean;
   active?: boolean;
   onClick?: () => void;
+  /** 下拉是否开着（`aria-expanded`）；普通按钮不设。 */
+  expanded?: boolean;
+  /** 一句说明：给了就是悬浮提示「名称：说明」；不给提示只有名称。 */
+  description?: string;
 }
+
+/** 悬浮提示：有说明是「名称：说明」，没有就是名称。 */
+const buttonTitle = (label: string, description?: string) =>
+  description ? `${label}：${description}` : label;
 
 const stateClass = (disabled?: boolean, active?: boolean) =>
   cn(
@@ -35,14 +44,17 @@ export function BigButton({
   iconSize = 32,
   tall = false,
   compact = false,
+  expanded,
+  description,
 }: RibbonButtonProps & { iconSize?: number; tall?: boolean; compact?: boolean }) {
   return (
     <button
       type="button"
-      title={label}
+      title={buttonTitle(label, description)}
       aria-label={label}
       aria-pressed={active}
       aria-haspopup={menu ? "menu" : undefined}
+      aria-expanded={expanded}
       disabled={disabled}
       onClick={onClick}
       className={cn(
@@ -65,14 +77,24 @@ export function BigButton({
 }
 
 /** 中按钮：20px 图标与标签并排（工具类分组）。 */
-export function MediumButton({ icon, label, menu, disabled, active, onClick }: RibbonButtonProps) {
+export function MediumButton({
+  icon,
+  label,
+  menu,
+  disabled,
+  active,
+  onClick,
+  expanded,
+  description,
+}: RibbonButtonProps) {
   return (
     <button
       type="button"
-      title={label}
+      title={buttonTitle(label, description)}
       aria-label={label}
       aria-pressed={active}
       aria-haspopup={menu ? "menu" : undefined}
+      aria-expanded={expanded}
       disabled={disabled}
       onClick={onClick}
       className={cn(
@@ -96,14 +118,17 @@ export function SmallButton({
   active,
   onClick,
   iconOnly = false,
+  expanded,
+  description,
 }: RibbonButtonProps & { iconOnly?: boolean }) {
   return (
     <button
       type="button"
-      title={label}
+      title={buttonTitle(label, description)}
       aria-label={label}
       aria-pressed={active}
       aria-haspopup={menu ? "menu" : undefined}
+      aria-expanded={expanded}
       disabled={disabled}
       onClick={onClick}
       className={cn(
@@ -122,6 +147,7 @@ export function SmallButton({
 /**
  * 分组：左右内边距 8，组间 1px 竖线，组名居中贴底，右下角可带对话框启动器。
  * `label` 为空时仍保留底部行高，让相邻分组的组名对齐。
+ * 启动器给 `true` 是装饰（还没接线的组）；给 `{ label, onClick }` 是能点的（打开对应的对话框或面板）。
  */
 export function RibbonGroup({
   label,
@@ -130,7 +156,13 @@ export function RibbonGroup({
   className,
 }: {
   label?: string;
-  launcher?: boolean;
+  launcher?:
+    | boolean
+    | {
+        /** 无障碍名称与悬浮提示（「打开样式面板」）。 */
+        label: string;
+        onClick: () => void;
+      };
   children: ReactNode;
   className?: string;
 }) {
@@ -140,12 +172,125 @@ export function RibbonGroup({
         {children}
       </div>
       <div className="flex h-5 items-center justify-center text-xs text-tertiary">{label}</div>
-      {launcher && (
+      {launcher === true && (
         <span className="absolute bottom-1 right-0.5 text-tertiary" aria-hidden="true">
           <Icon name="launcher" size={10} />
         </span>
       )}
+      {typeof launcher === "object" && launcher !== null && (
+        <button
+          type="button"
+          title={launcher.label}
+          aria-label={launcher.label}
+          onClick={launcher.onClick}
+          className="absolute bottom-1 right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-sm text-tertiary hover:bg-secondary hover:text-foreground"
+        >
+          <Icon name="launcher" size={10} />
+        </button>
+      )}
     </div>
+  );
+}
+
+/**
+ * 分离按钮：左边的主体直接套用「上次使用的值」，右边的箭头打开弹层，两半分开响应。
+ * `aria-haspopup` / `aria-expanded` 只挂在箭头上。`indicator` 是图标下方的色条，
+ * 跟着选中对象当前的颜色走（颜色是文档数据，走内联 style）；为 null 时画一道斜线表示「无」。
+ */
+export function SplitMenuButton({
+  icon,
+  label,
+  description,
+  disabled,
+  active,
+  expanded,
+  onMain,
+  onToggle,
+  indicator,
+}: {
+  icon: IconName;
+  /** 显示文字，也是主区的名称。 */
+  label: string;
+  /** 一句说明（悬浮提示「名称：说明」）。 */
+  description?: string;
+  disabled?: boolean;
+  /** 主体处于「当前就是这种状态」（比如已锁定）：高亮。 */
+  active?: boolean;
+  /** 弹层开着（箭头的 `aria-expanded`）。 */
+  expanded?: boolean;
+  /** 点主体：套用上次使用的值。 */
+  onMain: () => void;
+  /** 点箭头：开 / 收弹层。 */
+  onToggle: () => void;
+  /** 图标下方色条的颜色；undefined 不画色条，null 画「无颜色」。 */
+  indicator?: string | null;
+}) {
+  const { t } = useTranslation();
+  const arrowLabel = t("ribbon.moreOptions", { label });
+  return (
+    <span className="inline-flex h-6 items-stretch rounded-md border border-transparent hover:border-border data-[open=true]:border-border">
+      <button
+        type="button"
+        title={buttonTitle(label, description)}
+        aria-label={label}
+        aria-pressed={active}
+        disabled={disabled}
+        onClick={onMain}
+        className={cn(
+          "flex items-center gap-1 rounded-l-md pl-1.5 pr-1 text-xs",
+          stateClass(disabled, active),
+        )}
+      >
+        {indicator === undefined ? (
+          <Icon name={icon} size={16} className={cn(disabled && "opacity-50")} />
+        ) : (
+          <span className="flex h-4 w-4 flex-col items-center justify-center gap-px">
+            <Icon name={icon} size={14} className={cn(disabled && "opacity-50")} />
+            {indicator === null ? (
+              <ColorBar />
+            ) : (
+              <ColorBar color={indicator} />
+            )}
+          </span>
+        )}
+        <span className="whitespace-nowrap">{label}</span>
+      </button>
+      <span className="my-1 w-px bg-border" aria-hidden="true" />
+      <button
+        type="button"
+        title={buttonTitle(arrowLabel, description)}
+        aria-label={arrowLabel}
+        aria-haspopup="menu"
+        aria-expanded={expanded}
+        disabled={disabled}
+        onClick={onToggle}
+        className={cn(
+          "flex w-5 items-center justify-center rounded-r-md",
+          stateClass(disabled, expanded),
+        )}
+      >
+        <Icon name="caretDown" size={10} className="text-tertiary" />
+      </button>
+    </span>
+  );
+}
+
+/** 分离按钮图标下方的色条：有颜色是一根实色条，「无颜色」是一根带斜线的空条。 */
+function ColorBar({ color }: { color?: string }) {
+  if (!color) {
+    return (
+      <svg viewBox="0 0 16 3" width={16} height={3} aria-hidden="true">
+        <rect x="0.5" y="0.5" width="15" height="2" className="fill-background stroke-muted-foreground" />
+        <path d="M2 2.5 4 0.5" className="stroke-muted-foreground" strokeWidth="1" />
+      </svg>
+    );
+  }
+  return (
+    <span
+      data-color-bar
+      className="block h-0.5 w-4 rounded-sm border border-border"
+      style={{ backgroundColor: color }}
+    />
   );
 }
 

@@ -239,6 +239,8 @@ vi.mock("@/lib/ipc", () => ({
       this.code = code;
     }
   },
+  // 快速样式目录：编辑器打开时取一次；空目录就够（这里不测样式）
+  quickStyleCatalog: vi.fn(() => Promise.resolve({ shape: [], connector: [], text: [] })),
   ...mocks,
 }));
 

@@ -549,10 +549,14 @@ impl Sketch {
             Paint::None => Fill {
                 kind: FillKind::None,
                 color: None,
+                opacity: 1.0,
+                gradient: None,
             },
             paint => Fill {
                 kind: FillKind::Solid,
                 color: Some(self.color_of(paint)),
+                opacity: 1.0,
+                gradient: None,
             },
         };
         shape.style.stroke = Stroke {
@@ -570,13 +574,14 @@ impl Sketch {
             } else {
                 DashStyle::Solid
             },
+            opacity: 1.0,
         };
         shape.base.flip_v = spec.flipped;
         if !spec.text.content.is_empty() {
-            shape.text = Some(TextProps {
-                content: spec.text.content.clone(),
-                style: self.text_style(&spec.text, spec.paint),
-            });
+            shape.text = Some(TextProps::new(
+                spec.text.content.clone(),
+                self.text_style(&spec.text, spec.paint),
+            ));
         }
         self.push(Element::Shape(shape), x + width / 2.0, y + height / 2.0)
     }
@@ -602,14 +607,13 @@ impl Sketch {
     /// 独立文字（标题、说明、图例），`(x, y)` 是文字框的左上角。
     pub(crate) fn text(&mut self, x: f64, y: f64, width: f64, height: f64, spec: TextSpec) -> Node {
         let style = self.text_style(&spec, Paint::Default);
-        let text = TextProps {
-            content: spec.content,
-            style,
-        };
+        // 模板里的独立文字按版面定好了框，不随文字调整大小
+        let text = TextProps::new(spec.content, style);
         self.push(
             Element::Text(TextElement {
                 base: ElementBase::new(x, y, width, height),
                 text,
+                style: Default::default(),
             }),
             x + width / 2.0,
             y + height / 2.0,
@@ -675,9 +679,11 @@ impl Sketch {
         to_side: Side,
         line: LineSpec,
     ) {
-        let text = (!line.label.is_empty()).then(|| TextProps {
-            content: line.label.to_string(),
-            style: self.text_style(&t(""), Paint::Default),
+        let text = (!line.label.is_empty()).then(|| {
+            TextProps::new(
+                line.label.to_string(),
+                self.text_style(&t(""), Paint::Default),
+            )
         });
         self.elements.push(Element::Connector(ConnectorElement {
             base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
@@ -701,8 +707,10 @@ impl Sketch {
                 },
                 begin_arrow: line.begin,
                 end_arrow: line.end,
+                opacity: 1.0,
             },
             text,
+            avoid: true,
         }));
     }
 

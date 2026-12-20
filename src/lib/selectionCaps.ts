@@ -1,0 +1,139 @@
+import type { RenderItem } from "@/lib/types/bindings/RenderItem";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+
+/**
+ * 选择集的「可用条件」：从场景数据算出选择集里有什么（几类元素、几个排列单元、有没有成组、
+ * 有没有锁定），功能区右半与右侧面板都靠它决定按钮置不置灰。只做计数与分类，不做几何。
+ *
+ * 多选回显取「最后选中的那个」：场景的选择集按绘制顺序排，末尾就是最上面（最后选入）的元素。
+ */
+
+export interface SelectionCaps {
+  /** 选中的元素（场景给的选择集顺序：按绘制顺序）。 */
+  items: RenderItem[];
+  /** 回显对象：选择集末尾的元素；没选中为 null。 */
+  focus: RenderItem | null;
+  /** 选中元素的个数（组里的成员各算一个）。 */
+  count: number;
+  shapeCount: number;
+  connectorCount: number;
+  textCount: number;
+  /** 能动的（没锁定的）元素个数。 */
+  movableCount: number;
+  /** 排列单元数：没成组的元素各算一个，一整个组算一个。 */
+  unitCount: number;
+  /** 选中的里有成组的元素（选择集总是扩成整组）。 */
+  hasGroup: boolean;
+  /** 全部锁定。 */
+  allLocked: boolean;
+}
+
+/** 选择集里只有一个元素时它就是回显对象；多选取末尾（最后选入的）。 */
+export function selectionCaps(scene: SceneDto | null): SelectionCaps {
+  const ids = scene?.selection?.ids ?? [];
+  const byId = new Map((scene?.items ?? []).map((item) => [item.id, item] as const));
+  const items = ids.flatMap((id) => byId.get(id) ?? []);
+  const movable = items.filter((item) => !item.locked);
+  const groups = new Set(items.flatMap((item) => (item.group_id ? [item.group_id] : [])));
+  const loose = items.filter((item) => !item.group_id).length;
+  return {
+    items,
+    focus: items.at(-1) ?? null,
+    count: items.length,
+    shapeCount: items.filter((item) => item.kind === "shape").length,
+    connectorCount: items.filter((item) => item.kind === "connector").length,
+    textCount: items.filter((item) => item.kind === "text").length,
+    movableCount: movable.length,
+    unitCount: loose + groups.size,
+    hasGroup: groups.size > 0,
+    allLocked: items.length > 0 && movable.length === 0,
+  };
+}
+
+/** 样式类按钮的可用条件（审计报告 2.1 的矩阵）。 */
+export interface StyleCaps {
+  /** 填充：选择集里有图形或文本框才可用（连接线没有填充面）。 */
+  fill: boolean;
+  /** 线条：有选中就可用（图形描边、连接线、文本框边框）。 */
+  line: boolean;
+  /** 快速样式：有选中就可用。 */
+  quickStyle: boolean;
+  /** 阴影：只有图形有阴影。 */
+  shadow: boolean;
+}
+
+export function styleCaps(caps: SelectionCaps): StyleCaps {
+  const any = caps.count > 0;
+  return {
+    fill: caps.shapeCount + caps.textCount > 0,
+    line: any,
+    quickStyle: any,
+    shadow: caps.shapeCount > 0,
+  };
+}
+
+/** 快速样式画廊按选择集的类型换一套。 */
+export type QuickStyleKind = "shape" | "connector" | "text";
+
+/** 选择集的类型：只选了连接线是连接线类，只选了文本框是文本类，其余（有图形、或混选）都是图形类。 */
+export function quickStyleKind(caps: SelectionCaps): QuickStyleKind {
+  if (caps.count === 0) return "shape";
+  if (caps.shapeCount === 0 && caps.textCount === 0) return "connector";
+  if (caps.shapeCount === 0 && caps.connectorCount === 0) return "text";
+  return "shape";
+}
+
+/** 排列类按钮的可用条件。 */
+export interface ArrangeCaps {
+  /** 位置（层级调整）：选区里有能动的元素。 */
+  position: boolean;
+  /** 「组合」：不足两个单元时置灰；选中的已成组时主区是「取消组合」，照样可点。 */
+  group: boolean;
+  /** 选中的已成组：主区显示「取消组合」。 */
+  grouped: boolean;
+  /** 翻转：选择集里有图形（文字不镜像，文本框与连接线翻了也看不出来）。 */
+  flip: boolean;
+  /** 旋转 ±90°：有能动的元素。 */
+  rotate: boolean;
+  /** 对齐：有能动的元素（相对页面的项单选也能用）。 */
+  align: boolean;
+  /** 对齐到选区 / 在选区里等距分布：至少两个单元。 */
+  alignToSelection: boolean;
+  /** 等距分布：至少三个单元。 */
+  distribute: boolean;
+  /** 大小与位置的输入框：有能动的图形 / 文本框（连接线没有宽高）。 */
+  size: boolean;
+  /** 旋转角度输入框：同上。 */
+  rotation: boolean;
+  /** 调整为一样：多选，且基准（最后选入的）是图形 / 文本框。 */
+  makeSame: boolean;
+  /** 锁定：有选中就可用。 */
+  lock: boolean;
+  /** 全部已锁定：主区显示「解除锁定」。 */
+  locked: boolean;
+  /** 替换形状：选择集里有图形，且没有成组。 */
+  replaceShape: boolean;
+}
+
+export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
+  const any = caps.count > 0;
+  const movable = caps.movableCount > 0;
+  const boxCount = caps.shapeCount + caps.textCount;
+  const focusIsBox = caps.focus !== null && caps.focus.kind !== "connector";
+  return {
+    position: movable,
+    group: caps.unitCount >= 2,
+    grouped: caps.hasGroup,
+    flip: caps.shapeCount > 0 && movable,
+    rotate: movable,
+    align: movable,
+    alignToSelection: movable && caps.unitCount >= 2,
+    distribute: movable && caps.unitCount >= 3,
+    size: movable && boxCount > 0,
+    rotation: movable && boxCount > 0,
+    makeSame: movable && boxCount >= 2 && focusIsBox,
+    lock: any,
+    locked: any && caps.allLocked,
+    replaceShape: caps.shapeCount > 0 && !caps.hasGroup && movable,
+  };
+}

@@ -274,6 +274,8 @@ mod tests {
                 height: 160.0,
                 zoom: 1.0,
                 within: None,
+                exact: None,
+                square: None,
                 stencil: Some("demo/hex".to_string()),
             },
         )
@@ -321,6 +323,8 @@ mod tests {
                 height: 10.0,
                 zoom: 1.0,
                 within: None,
+                exact: None,
+                square: None,
                 stencil: Some("nope/ghost".to_string()),
             },
         )

@@ -1,9 +1,12 @@
-//! 排列类命令：全选、排列（微调 / 层级 / 翻转 / 锁定 / 组合 / 对齐分布）、剪贴板、页面操作、
-//! 连接线插入。全部返回场景快照；改到文档的命令随后自动保存草稿。
+//! 排列类命令：全选、按类型选择、排列（微调 / 层级 / 翻转 / 锁定 / 组合 / 对齐分布）、剪贴板
+//! （含与系统剪贴板互通的导出 / 导入）、页面操作、连接线插入。全部返回场景快照；改到文档的
+//! 命令随后自动保存草稿。
 //!
 //! 操作对象一律是「当前选择集里未锁定的元素」；选中集在命令层已经扩展成整组，
 //! 所以对组内任何一个成员的操作都作用到整组（`plan_arrange` 自己还会再扩一次，兜底程序设的选择集）。
 //! 对齐、分布、层级调整把组合当一个单元：外接框取全体成员的，整组一起动。
+//! 层级调整与取消组合遇到组里有锁定成员时整组不动（锁定的元素不跟着走）。
+//! 对齐可以相对页面（单选也能用）；只选了锁定元素时排列操作是空变更、不报错。
 
 use tauri::State;
 
@@ -15,23 +18,28 @@ use crate::commands::{
     active_page, commit_autosave, commit_change, editor_of_mut, expand_groups, scene_snapshot,
 };
 use crate::engine::dto::{
-    ArrangeAction, ArrangeRequest, ClipboardAction, ClipboardRequest, ConnectedInsertRequest,
-    ConnectorInsertRequest, PageAction, PageRequest, SceneDto, SceneRequest,
+    ArrangeAction, ArrangeRequest, ArrangeTarget, ClipboardAction, ClipboardImportRequest,
+    ClipboardRequest, ConnectedInsertRequest, ConnectorInsertRequest, ElementKindTag, PageAction,
+    PageRequest, SceneDto, SceneRequest, SelectionKindRequest,
 };
-use crate::engine::geom::{element_center, rotate_vector, union_bounds, Point};
+use crate::engine::geom::{element_center, rotate_vector, union_bounds, Bounds, Point};
 use crate::engine::model::{
     new_id, ConnectorElement, ConnectorKind, Element, ElementBase, Endpoint, LineStyle, Page,
-    PageSize, PortRef, ShapeElement,
+    PageSize, PortRef, ShapeElement, TextElement, TextProps, TextStyle,
 };
 use crate::engine::ops;
 use crate::engine::ports;
+use crate::engine::render;
 use crate::engine::shapes::Geometry;
 use crate::engine::stencil;
+use crate::engine::text::TextMeasurer;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, SharedState};
 
 /// 粘贴 / 再制时副本相对原件的错位（pt）：连续粘贴每次再错开一格。
 const PASTE_OFFSET: f64 = 20.0;
+/// 粘贴进来的纯文本按行拆成文本框时，相邻两行之间的间隔（pt）。
+const TEXT_LINE_GAP: f64 = 4.0;
 /// 「+」快速添加时新图形与来源之间留的间距（pt）。
 const QUICK_ADD_GAP: f64 = 40.0;
 /// 新图形离来源至少这么多个屏幕像素：「+」画在离图形边缘 18 屏幕像素处，缩得很小时
@@ -55,21 +63,65 @@ pub fn handle_selection_all(state: &mut EngineState, req: SceneRequest) -> AppRe
     scene_snapshot(state, req.zoom)
 }
 
+/// 「按类型选择」：选中当前页上指定种类的未锁定元素（成组的按整组选）。一种都没给就什么都不选。
+pub fn handle_selection_by_kind(
+    state: &mut EngineState,
+    req: SelectionKindRequest,
+) -> AppResult<SceneDto> {
+    {
+        let editor = editor_of_mut(state)?;
+        let page = active_page(editor)?;
+        let ids: Vec<String> = page
+            .elements
+            .iter()
+            .filter(|element| {
+                !element.base().locked && req.kinds.contains(&ElementKindTag::of(element))
+            })
+            .map(|element| element.base().id.clone())
+            .collect();
+        editor.selection = expand_groups(page, &ids);
+    }
+    scene_snapshot(state, req.zoom)
+}
+
 pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?.clone();
-        let locking = matches!(req.action, ArrangeAction::Lock);
+        // 锁定之后选择集保留：功能区要据此显示「解除锁定」。锁定的东西不参与拖动 / 缩放 / 排列
+        // （各命令只动未锁定的元素），选中框也不画缩放手柄
         let (change, merge_key) = plan_arrange(editor, &page, req.action)?;
         commit_change(editor, change, merge_key)?;
-        // 锁定之后选择集收起：锁定的东西不再参与拖动 / 排列，点一下它才重新选中（用来解锁）
-        if locking {
-            editor.selection.clear();
-        }
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
+}
+
+/// `ids` 里可以整块动的元素：没成组的直接算；成组的要全组都在 `ids` 里（层级调整与取消组合以组
+/// 为单位，组里有成员动不了就整组不动）。
+fn whole_units<'a>(page: &Page, ids: &[&'a str]) -> Vec<&'a str> {
+    let in_ids = |element: &Element| ids.contains(&element.base().id.as_str());
+    ids.iter()
+        .copied()
+        .filter(|id| {
+            let Some(element) = page
+                .elements
+                .iter()
+                .find(|element| element.base().id == *id)
+            else {
+                return false;
+            };
+            match element.base().group_id.as_deref() {
+                None => true,
+                Some(group) => page
+                    .elements
+                    .iter()
+                    .filter(|member| member.base().group_id.as_deref() == Some(group))
+                    .all(in_ids),
+            }
+        })
+        .collect()
 }
 
 /// 算出排列操作的变更；第二个返回值是撤销合并键（连续微调并成一步）。
@@ -109,28 +161,24 @@ fn plan_arrange(
                 .collect();
             ops::update_elements(page, &nudged)?
         }
-        ArrangeAction::Reorder { order } => ops::reorder_elements(page, &all_ids, order)?,
+        // 层级调整以组为块：组里有锁定的成员时整组不动
+        ArrangeAction::Reorder { order } => {
+            let reorderable = whole_units(page, &movable_ids);
+            ops::reorder_elements(page, &reorderable, order)?
+        }
+        // 翻转只作用于图形：文字不镜像（文本框翻了也看不出来，不算一次修改），连接线没有正反
         ArrangeAction::Flip { horizontal } => {
             let flipped: Vec<Element> = movable
                 .iter()
+                .filter(|element| matches!(element, Element::Shape(_)))
                 .map(|element| {
                     let mut element = element.clone();
-                    match &mut element {
-                        Element::Shape(shape) => {
-                            if horizontal {
-                                shape.base.flip_h = !shape.base.flip_h;
-                            } else {
-                                shape.base.flip_v = !shape.base.flip_v;
-                            }
+                    if let Element::Shape(shape) = &mut element {
+                        if horizontal {
+                            shape.base.flip_h = !shape.base.flip_h;
+                        } else {
+                            shape.base.flip_v = !shape.base.flip_v;
                         }
-                        Element::Text(text) => {
-                            if horizontal {
-                                text.base.flip_h = !text.base.flip_h;
-                            } else {
-                                text.base.flip_v = !text.base.flip_v;
-                            }
-                        }
-                        Element::Connector(_) => {}
                     }
                     element
                 })
@@ -183,43 +231,89 @@ fn plan_arrange(
                 ops::group_elements(page, &movable_ids, &new_id())?
             }
         }
+        // 取消组合：选中的组里只要有一个锁定的成员就整组不动；选中的都没成组就什么都不做
         ArrangeAction::Ungroup => {
-            let grouped = all_ids.iter().any(|id| {
-                page.elements
-                    .iter()
-                    .any(|element| element.base().id == *id && element.base().group_id.is_some())
-            });
-            if grouped {
-                ops::ungroup_elements(page, &all_ids)?
-            } else {
+            let ungroupable = whole_units(page, &movable_ids)
+                .into_iter()
+                .filter(|id| {
+                    page.elements.iter().any(|element| {
+                        element.base().id == *id && element.base().group_id.is_some()
+                    })
+                })
+                .collect::<Vec<_>>();
+            if ungroupable.is_empty() {
                 ops::ChangeSet::default()
+            } else {
+                ops::ungroup_elements(page, &ungroupable)?
             }
         }
-        ArrangeAction::Align { alignment } => {
-            // 对齐到整份选择集的包围盒（锁定的元素参与「对齐到哪」，但不移动）；
-            // 组合按整组算一个单元，成员一起平移
-            let targets: Vec<ElementBase> = page
-                .elements
-                .iter()
-                .filter(|element| all_ids.contains(&element.base().id.as_str()))
-                .map(|element| crate::engine::render::presented_base(page, element))
-                .collect();
-            let bounds = union_bounds(&targets)
-                .ok_or_else(|| AppError::InvalidInput("对齐需要至少选中一个元素".to_string()))?;
-            ops::align_to_bounds(page, &movable_ids, alignment, bounds)?
+        ArrangeAction::Align { alignment, target } => {
+            // 只选了锁定元素：没有可动的东西，是空变更（不报「至少选中一个元素」）
+            if movable_ids.is_empty() {
+                ops::ChangeSet::default()
+            } else {
+                // 相对选区：对齐到整份选择集的包围盒（锁定的元素参与「对齐到哪」，但不移动）；
+                // 组合按整组算一个单元，成员一起平移。相对页面：对齐到页面的边与中线。
+                let bounds = match target {
+                    ArrangeTarget::Selection => {
+                        let targets: Vec<ElementBase> = page
+                            .elements
+                            .iter()
+                            .filter(|element| all_ids.contains(&element.base().id.as_str()))
+                            .map(|element| crate::engine::render::presented_base(page, element))
+                            .collect();
+                        union_bounds(&targets).ok_or_else(|| {
+                            AppError::InvalidInput("对齐需要至少选中一个元素".to_string())
+                        })?
+                    }
+                    ArrangeTarget::Page => crate::engine::geom::Bounds::from_rect(
+                        0.0,
+                        0.0,
+                        page.size.width,
+                        page.size.height,
+                    ),
+                };
+                ops::align_to_bounds(page, &movable_ids, alignment, bounds)?
+            }
         }
-        ArrangeAction::Distribute { axis } => {
+        ArrangeAction::Distribute {
+            axis,
+            basis,
+            target,
+        } => {
             // 不足三个单元（组合算一个）就没有「中间」可言：按钮可点但无事发生，不弹错误、不入撤销栈
             if ops::arrange_units(page, &movable_ids)?.len() < 3 {
                 ops::ChangeSet::default()
             } else {
-                ops::distribute_elements(page, &movable_ids, axis)?
+                // 相对页面分布：沿轴在页面范围里铺开（两端贴页面两边）
+                let span = (target == ArrangeTarget::Page).then_some(match axis {
+                    crate::engine::ops::DistributeAxis::Horizontal => (0.0, page.size.width),
+                    crate::engine::ops::DistributeAxis::Vertical => (0.0, page.size.height),
+                });
+                ops::distribute_with(page, &movable_ids, axis, basis, span)?
             }
         }
         ArrangeAction::ReplaceShape {
             ref shape,
             ref stencil,
         } => {
+            // 组合不能整体换形状（换了组里每个图形都成了同一个形状）：先取消组合再换
+            if page.elements.iter().any(|element| {
+                all_ids.contains(&element.base().id.as_str()) && element.base().group_id.is_some()
+            }) {
+                return Err(AppError::InvalidInput(
+                    "不能替换组合里的图形，请先取消组合".to_string(),
+                ));
+            }
+            // 选中的没有图形（只有连接线或文本框）：没有可换的东西
+            if !page.elements.iter().any(|element| {
+                all_ids.contains(&element.base().id.as_str())
+                    && matches!(element, Element::Shape(_))
+            }) {
+                return Err(AppError::InvalidInput(
+                    "只能替换图形，连接线和文本框不能换形状".to_string(),
+                ));
+            }
             // 换成符号包里的符号：先确认它装载着，免得换出一个画不出来的图形
             if let Some(key) = stencil {
                 if stencil::lookup(key).is_none() {
@@ -239,31 +333,40 @@ fn plan_arrange(
                 .collect();
             ops::update_elements(page, &replaced)?
         }
-        ArrangeAction::SetSize { width, height } => {
-            let (width, height) = (width.max(1.0), height.max(1.0));
-            let resized: Vec<Element> = movable
-                .iter()
-                .map(|element| {
-                    let mut element = element.clone();
-                    let base = match &mut element {
-                        Element::Shape(shape) => Some(&mut shape.base),
-                        Element::Text(text) => Some(&mut text.base),
-                        Element::Connector(_) => None,
-                    };
-                    if let Some(base) = base {
-                        // 没旋转的保持左上角不动；旋转过的保持中心不动（左上角会跳）
-                        if base.rotation % 360.0 != 0.0 {
-                            let center = element_center(base);
-                            base.x = center.x - width / 2.0;
-                            base.y = center.y - height / 2.0;
-                        }
-                        base.width = width;
-                        base.height = height;
-                    }
-                    element
-                })
-                .collect();
-            ops::update_elements(page, &resized)?
+        ArrangeAction::SetSize {
+            width,
+            height,
+            keep_ratio,
+        } => ops::resize_elements(
+            page,
+            &movable_ids,
+            width,
+            height,
+            keep_ratio.unwrap_or(false),
+        )?,
+        // 选区包围盒的左上角落到 (x, y)：锁定的元素不动，位置按可动元素的包围盒算
+        ArrangeAction::SetPosition { x, y } => {
+            for value in [x, y].into_iter().flatten() {
+                if !value.is_finite() {
+                    return Err(AppError::InvalidInput("位置必须是有限数字".to_string()));
+                }
+            }
+            ops::position_elements(page, &movable_ids, x, y)
+        }
+        ArrangeAction::SetRotation { degrees } => {
+            ops::rotate_elements_to(page, &movable_ids, degrees)?
+        }
+        // 基准是选区里最后选中的那个（页面顺序最上）；它是连接线时没有宽高角度可言，什么都不做
+        ArrangeAction::MakeSame { what } => {
+            let reference = all_ids.last().and_then(|id| {
+                page.elements
+                    .iter()
+                    .find(|element| element.base().id == *id)
+            });
+            match reference {
+                Some(reference) => ops::match_geometry(page, &movable_ids, reference, what)?,
+                None => ops::ChangeSet::default(),
+            }
         }
     };
     // 连续微调并成一步撤销：合并键带上页面与选择集——换页或换选择集之后的微调是另一步，
@@ -327,22 +430,7 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
                     true
                 }
             }
-            ClipboardAction::Paste => {
-                if editor.clipboard.is_empty() {
-                    false
-                } else {
-                    editor.paste_count += 1;
-                    let offset = PASTE_OFFSET * editor.paste_count as f64;
-                    let copies = ops::clone_elements(&page, &editor.clipboard, offset, offset);
-                    let ids: Vec<String> = copies
-                        .iter()
-                        .map(|element| element.base().id.clone())
-                        .collect();
-                    commit_change(editor, ops::insert_elements(&page, &copies), None)?;
-                    editor.selection = ids;
-                    true
-                }
-            }
+            ClipboardAction::Paste => paste_clipboard(editor)?,
             ClipboardAction::Duplicate => {
                 let originals: Vec<Element> = movable_selected(&page, editor);
                 if originals.is_empty() {
@@ -367,6 +455,106 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
         commit_autosave(state)?;
     }
     scene_snapshot(state, zoom)
+}
+
+/// 粘贴应用内剪贴板：副本相对原件错开一格（连续粘贴逐次多错开），选中副本。
+/// 返回文档是否变了（剪贴板是空的就什么都不做）。
+fn paste_clipboard(editor: &mut Editor) -> AppResult<bool> {
+    let page = active_page(editor)?.clone();
+    if editor.clipboard.is_empty() {
+        return Ok(false);
+    }
+    editor.paste_count += 1;
+    let offset = PASTE_OFFSET * editor.paste_count as f64;
+    let copies = ops::clone_elements(&page, &editor.clipboard, offset, offset);
+    let ids: Vec<String> = copies
+        .iter()
+        .map(|element| element.base().id.clone())
+        .collect();
+    commit_change(editor, ops::insert_elements(&page, &copies), None)?;
+    editor.selection = ids;
+    Ok(true)
+}
+
+/// 导出应用内剪贴板的内容（元素数组的 JSON）。系统剪贴板的读写在前端，引擎只经这里把内容交出去。
+pub fn handle_clipboard_export(state: &mut EngineState) -> AppResult<String> {
+    let editor = editor_of_mut(state)?;
+    Ok(serde_json::to_string(&editor.clipboard)?)
+}
+
+/// 把系统剪贴板上的内容交给引擎的剪贴板，随后等价于一次粘贴：
+/// - `json`：`clipboard_export` 导出的图形数据（不是本产品的格式就报 `invalid_input`）；
+/// - `text`：纯文本，按行拆成文本框（每个非空行一个，空行留出一行的间隔），落在 `within`
+///   （当前可视区，页面坐标）的左上角，没给可视区就落在页面左上角，宽度取那一片的宽度。
+///
+/// 交进来的内容与剪贴板里已有的一模一样时（同一个应用里刚复制就粘贴）不重置错位计数，
+/// 结果与普通粘贴完全一致。
+pub fn handle_clipboard_import(
+    state: &mut EngineState,
+    req: ClipboardImportRequest,
+) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    let imported = match (req.json.as_deref(), req.text.as_deref()) {
+        (Some(json), _) => import_elements(json)?,
+        (None, Some(text)) => {
+            let page_size = active_page(editor_of_mut(state)?)?.size;
+            let area = req
+                .within
+                .unwrap_or_else(|| Bounds::from_rect(0.0, 0.0, page_size.width, page_size.height));
+            let elements = text_as_elements(&state.fonts, text, area);
+            if elements.is_empty() {
+                return Err(AppError::InvalidInput("剪贴板里没有文字".to_string()));
+            }
+            elements
+        }
+        (None, None) => {
+            return Err(AppError::InvalidInput(
+                "没有可粘贴的内容：需要图形数据或文字".to_string(),
+            ));
+        }
+    };
+    let modified = {
+        let editor = editor_of_mut(state)?;
+        if editor.clipboard != imported {
+            editor.clipboard = imported;
+            editor.paste_count = 0;
+        }
+        paste_clipboard(editor)?
+    };
+    if modified {
+        commit_autosave(state)?;
+    }
+    scene_snapshot(state, zoom)
+}
+
+/// 解析 `clipboard_export` 导出的图形数据；读不出元素数组就不是本产品的格式。
+fn import_elements(json: &str) -> AppResult<Vec<Element>> {
+    serde_json::from_str(json)
+        .map_err(|_| AppError::InvalidInput("剪贴板里的内容不是本产品的图形数据".to_string()))
+}
+
+/// 纯文本按行拆成文本框，从 `area` 的左上角竖着排下去；高度按文字量好（文本框高度跟着内容走）。
+fn text_as_elements(measurer: &dyn TextMeasurer, text: &str, area: Bounds) -> Vec<Element> {
+    let mut elements = Vec::new();
+    let mut y = area.min_y;
+    for line in text.split('\n').map(|line| line.trim_end_matches('\r')) {
+        if line.trim().is_empty() {
+            // 空行不放文本框，只把后面的内容往下挪一行（按上一个文本框的高）
+            if let Some(Element::Text(previous)) = elements.last() {
+                y += previous.base.height + TEXT_LINE_GAP;
+            }
+            continue;
+        }
+        let props = TextProps::for_text_box(line, TextStyle::default());
+        let height = render::text_block_height(measurer, &props, area.width());
+        elements.push(Element::Text(TextElement {
+            base: ElementBase::new(area.min_x, y, area.width(), height),
+            text: props,
+            style: Default::default(),
+        }));
+        y += height + TEXT_LINE_GAP;
+    }
+    elements
 }
 
 pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<SceneDto> {
@@ -503,6 +691,7 @@ pub fn handle_connector_insert(
             waypoints: Vec::new(),
             style: connector_defaults,
             text: None,
+            avoid: true,
         });
         let id = element.base().id.clone();
         commit_change(editor, ops::insert_elements(&page, &[element]), None)?;
@@ -579,6 +768,7 @@ pub fn handle_connected_shape_insert(
             waypoints: Vec::new(),
             style: LineStyle::default(),
             text: None,
+            avoid: true,
         };
         commit_change(
             editor,
@@ -609,6 +799,23 @@ macro_rules! scene_command {
 }
 
 scene_command!(selection_all, handle_selection_all, SceneRequest);
+scene_command!(
+    selection_by_kind,
+    handle_selection_by_kind,
+    SelectionKindRequest
+);
+
+#[tauri::command]
+pub fn clipboard_export(state: State<'_, SharedState>) -> AppResult<String> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_clipboard_export(&mut guard)
+}
+
+scene_command!(
+    clipboard_import,
+    handle_clipboard_import,
+    ClipboardImportRequest
+);
 scene_command!(arrange, handle_arrange, ArrangeRequest);
 scene_command!(clipboard, handle_clipboard, ClipboardRequest);
 scene_command!(page, handle_page, PageRequest);
@@ -630,12 +837,13 @@ mod tests {
     use crate::commands::edit::{
         handle_element_insert, handle_gesture_begin, handle_selection_pick, handle_undo,
     };
+    use crate::engine::dto::ConnectorInsertRequest;
     use crate::engine::dto::{
         GestureBeginRequest, GestureKind, GesturePoint, InsertShapeRequest, NewDocRequest,
         PickRequest,
     };
     use crate::engine::model::ShapeKind;
-    use crate::engine::ops::Reorder;
+    use crate::engine::ops::{DistributeBasis, Reorder, SameWhat};
 
     /// 新建文档并横排插入 `count` 个 40×40 矩形（页面上按下标 0.. 排列，间距 50）。
     fn state_with_rects(count: usize) -> EngineState {
@@ -653,6 +861,8 @@ mod tests {
                     zoom: 1.0,
                     stencil: None,
                     within: None,
+                    exact: None,
+                    square: None,
                 },
             )
             .expect("插入");
@@ -790,12 +1000,15 @@ mod tests {
         assert!(snapshot(&state)[1].flip_h);
         arrange(&mut state, ArrangeAction::Flip { horizontal: true });
         assert!(!snapshot(&state)[1].flip_h, "再翻一次翻回来");
-        // 锁定后既不能翻转；锁定会收起选择集，重新点选它才能解锁
+        // 锁定后不能翻转；选择集保留，直接解除锁定
         arrange(&mut state, ArrangeAction::Lock);
-        assert!(state.editor.as_ref().expect("编辑器").selection.is_empty());
+        assert_eq!(
+            state.editor.as_ref().expect("编辑器").selection.len(),
+            1,
+            "锁定后选择集保留"
+        );
         arrange(&mut state, ArrangeAction::Flip { horizontal: true });
         assert!(!snapshot(&state)[1].flip_h);
-        select(&mut state, &[1]);
         arrange(&mut state, ArrangeAction::Unlock);
         assert!(!snapshot(&state)[1].locked);
     }
@@ -856,6 +1069,7 @@ mod tests {
                 y: 20.0,
                 zoom: 1.0,
                 additive: false,
+                nested: None,
             },
         )
         .expect("拾取");
@@ -869,6 +1083,7 @@ mod tests {
                 y: 20.0,
                 zoom: 1.0,
                 additive: false,
+                nested: None,
             },
         )
         .expect("拾取");
@@ -903,6 +1118,7 @@ mod tests {
             &mut state,
             ArrangeAction::Align {
                 alignment: ops::Alignment::Top,
+                target: ArrangeTarget::Selection,
             },
         );
         assert_eq!(snapshot(&state)[1].y, 10.0, "顶对齐到共同包围盒的上边");
@@ -910,6 +1126,8 @@ mod tests {
             &mut state,
             ArrangeAction::Distribute {
                 axis: ops::DistributeAxis::Horizontal,
+                basis: None,
+                target: ArrangeTarget::Selection,
             },
         );
         assert_eq!(snapshot(&state)[1].x, 60.0, "等距分布回到均匀间隙");
@@ -922,6 +1140,7 @@ mod tests {
             &mut state,
             ArrangeAction::Align {
                 alignment: ops::Alignment::Left,
+                target: ArrangeTarget::Selection,
             },
         );
         assert_eq!(snapshot(&state)[1].x, 10.0);
@@ -965,6 +1184,7 @@ mod tests {
             &mut state,
             ArrangeAction::Align {
                 alignment: ops::Alignment::Right,
+                target: ArrangeTarget::Selection,
             },
         );
         // 组整组右移 90（e0 → 100、e2 → 200），组内 100 的错位原样保留；e1、e3 贴到 200。
@@ -1006,7 +1226,13 @@ mod tests {
             ops::Alignment::Middle,
             ops::Alignment::Bottom,
         ] {
-            arrange(&mut state, ArrangeAction::Align { alignment });
+            arrange(
+                &mut state,
+                ArrangeAction::Align {
+                    alignment,
+                    target: ArrangeTarget::Selection,
+                },
+            );
             assert_eq!(xs(&state), [10.0, 60.0, 110.0], "{alignment:?}");
         }
         assert_eq!(history_depth(&state), depth, "整组原地不动，不入撤销栈");
@@ -1032,6 +1258,7 @@ mod tests {
             &mut state,
             ArrangeAction::Align {
                 alignment: ops::Alignment::Bottom,
+                target: ArrangeTarget::Selection,
             },
         );
         assert_eq!(ys(&state), [30.0, 10.0, 30.0]);
@@ -1052,6 +1279,8 @@ mod tests {
             &mut state,
             ArrangeAction::Distribute {
                 axis: ops::DistributeAxis::Horizontal,
+                basis: None,
+                target: ArrangeTarget::Selection,
             },
         );
         // 三个单元（组 10..100、e2 110..150、e3 200..240）：两个间隙各 30 → e2 挪到 130，组内布局不变
@@ -1070,6 +1299,8 @@ mod tests {
             &mut state,
             ArrangeAction::Distribute {
                 axis: ops::DistributeAxis::Horizontal,
+                basis: None,
+                target: ArrangeTarget::Selection,
             },
         );
         assert_eq!(xs(&state), [15.0, 60.0, 110.0]);
@@ -1084,6 +1315,8 @@ mod tests {
             &mut state,
             ArrangeAction::Distribute {
                 axis: ops::DistributeAxis::Horizontal,
+                basis: None,
+                target: ArrangeTarget::Selection,
             },
         );
         assert_eq!(xs(&state), [15.0, 60.0, 110.0]);
@@ -1280,6 +1513,8 @@ mod tests {
                 zoom: 1.0,
                 stencil: None,
                 within: None,
+                exact: None,
+                square: None,
             },
         )
         .expect("插到第二页");
@@ -1362,6 +1597,8 @@ mod tests {
                 zoom: 1.0,
                 stencil: None,
                 within: None,
+                exact: None,
+                square: None,
             },
         )
         .expect("第二页插入");
@@ -1527,6 +1764,9 @@ mod tests {
                             element_id: source.clone(),
                             port: PortRef::Index { index: 1 },
                         },
+                        connector: None,
+                        plain: None,
+                        avoid: None,
                     },
                     x,
                     y,
@@ -1629,8 +1869,9 @@ mod tests {
         arrange(
             &mut state,
             ArrangeAction::SetSize {
-                width: 200.0,
-                height: 30.0,
+                width: Some(200.0),
+                height: Some(30.0),
+                keep_ratio: None,
             },
         );
         let after = snapshot(&state)[0].clone();
@@ -1646,8 +1887,9 @@ mod tests {
         arrange(
             &mut state,
             ArrangeAction::SetSize {
-                width: 80.0,
-                height: 50.0,
+                width: Some(80.0),
+                height: Some(50.0),
+                keep_ratio: None,
             },
         );
         let resized = snapshot(&state)[0].clone();
@@ -1673,6 +1915,8 @@ mod tests {
                 zoom: 1.0,
                 stencil: None,
                 within: None,
+                exact: None,
+                square: None,
             },
         )
         .expect("插入");
@@ -2070,5 +2314,1010 @@ mod tests {
             (glue.x - 50.0).abs() < 1e-6 && (glue.y - 30.0).abs() < 1e-6,
             "{glue:?}"
         );
+    }
+
+    // ---- 可用条件与新增的排列动作（参照物、分布基准、尺寸 / 位置 / 旋转 / 调整为一样） ----
+
+    /// 在页面上插入一个任意尺寸的矩形（插到页尾，并选中它）。
+    fn add_rect(state: &mut EngineState, x: f64, y: f64, width: f64, height: f64) -> String {
+        let scene = handle_element_insert(
+            state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x,
+                y,
+                width,
+                height,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: None,
+                square: None,
+            },
+        )
+        .expect("插入");
+        scene.items.last().expect("新图形").id.clone()
+    }
+
+    /// 当前页元素的 id（页面顺序）。
+    fn ids(state: &EngineState) -> Vec<String> {
+        snapshot(state).into_iter().map(|base| base.id).collect()
+    }
+
+    fn can_undo(state: &EngineState) -> bool {
+        state.editor.as_ref().expect("编辑器").history.can_undo()
+    }
+
+    fn try_arrange(state: &mut EngineState, action: ArrangeAction) -> AppResult<SceneDto> {
+        handle_arrange(state, ArrangeRequest { action, zoom: 1.0 })
+    }
+
+    #[test]
+    fn aligning_only_locked_elements_is_a_no_op_not_an_error() {
+        // A-04：明明选着东西，不该弹「至少选中一个元素」
+        let mut state = state_with_rects(3);
+        select(&mut state, &[1]);
+        arrange(&mut state, ArrangeAction::Lock);
+        let before = snapshot(&state);
+        let undo_before = can_undo(&state);
+        for alignment in [
+            ops::Alignment::Left,
+            ops::Alignment::Center,
+            ops::Alignment::Right,
+            ops::Alignment::Top,
+            ops::Alignment::Middle,
+            ops::Alignment::Bottom,
+        ] {
+            for target in [ArrangeTarget::Selection, ArrangeTarget::Page] {
+                let scene = try_arrange(&mut state, ArrangeAction::Align { alignment, target })
+                    .expect("只选了锁定元素时对齐不报错");
+                assert!(scene.selection.is_some(), "选择集保留");
+            }
+        }
+        assert_eq!(snapshot(&state), before, "文档不变");
+        assert_eq!(can_undo(&state), undo_before, "不入撤销栈");
+    }
+
+    #[test]
+    fn locked_elements_keep_their_level_and_hold_their_group_together() {
+        // A-14：锁定的元素不随层级调整；组里有锁定的成员就整组不解散
+        let mut state = state_with_rects(3);
+        select(&mut state, &[0, 2]);
+        arrange(&mut state, ArrangeAction::Group);
+        // 组之上再放一个图形：组要是能动，「置于顶层」就会排到它上面
+        let top = add_rect(&mut state, 300.0, 300.0, 40.0, 40.0);
+        // 组里的一个成员是锁定的（界面上锁定总是整组一起，这种半锁的组来自旧文档或程序写入）
+        {
+            let page = &mut state.editor.as_mut().expect("编辑器").doc.pages[0];
+            let Element::Shape(locked) = &mut page.elements[1] else {
+                panic!("应是图形");
+            };
+            locked.base.locked = true;
+        }
+        let before = ids(&state);
+        assert_eq!(*before.last().expect("最上面"), top);
+        select(&mut state, &[2]);
+        // （程序设的选择集只含一个成员：命令层自己扩成整组）
+        let scene = arrange(
+            &mut state,
+            ArrangeAction::Reorder {
+                order: Reorder::ToFront,
+            },
+        );
+        assert!(scene.selection.is_some());
+        assert_eq!(ids(&state), before, "组里有锁定的成员：整组不动");
+        for order in [Reorder::ToBack, Reorder::Forward, Reorder::Backward] {
+            arrange(&mut state, ArrangeAction::Reorder { order });
+            assert_eq!(ids(&state), before, "{order:?} 整组不动");
+        }
+        // 没锁定的元素照常调层级
+        select(&mut state, &[0]);
+        arrange(
+            &mut state,
+            ArrangeAction::Reorder {
+                order: Reorder::ToFront,
+            },
+        );
+        let after = ids(&state);
+        assert_eq!(
+            *after.last().expect("最上面"),
+            before[0],
+            "没锁定的元素照常置顶"
+        );
+
+        // 取消组合：任一成员锁定则整组不动、不报错、不入撤销栈（页面上现在是 [e0][e2][top][e1]，
+        // 下标 0、1 是组里的两个成员）
+        let group = snapshot(&state)[1].group_id.clone().expect("成组");
+        let undo_before = can_undo(&state);
+        select(&mut state, &[1]);
+        arrange(&mut state, ArrangeAction::Ungroup);
+        assert_eq!(
+            snapshot(&state)[0].group_id,
+            Some(group.clone()),
+            "整组不动"
+        );
+        assert_eq!(snapshot(&state)[1].group_id, Some(group), "整组不动");
+        assert_eq!(can_undo(&state), undo_before);
+
+        // 解锁之后就能解组
+        arrange(&mut state, ArrangeAction::Unlock);
+        arrange(&mut state, ArrangeAction::Ungroup);
+        assert!(
+            snapshot(&state).iter().all(|base| base.group_id.is_none()),
+            "解锁后整组解散"
+        );
+    }
+
+    #[test]
+    fn locking_keeps_the_selection_so_it_can_be_unlocked_right_away() {
+        let mut state = state_with_rects(2);
+        select(&mut state, &[1]);
+        let scene = arrange(&mut state, ArrangeAction::Lock);
+        let selected = scene.selection.expect("锁定后选择集保留").ids;
+        assert_eq!(selected.len(), 1);
+        assert!(
+            scene.items.iter().any(|item| item.locked),
+            "渲染项带出锁定状态"
+        );
+        // 锁定后翻转不动它
+        arrange(&mut state, ArrangeAction::Flip { horizontal: true });
+        assert!(!snapshot(&state)[1].flip_h);
+        // 选择集还在：直接解除锁定
+        arrange(&mut state, ArrangeAction::Unlock);
+        assert!(!snapshot(&state)[1].locked);
+    }
+
+    #[test]
+    fn replace_shape_refuses_groups_connectors_and_text_boxes() {
+        // R-01：组合不能整体换形状
+        let mut state = state_with_rects(2);
+        select(&mut state, &[0, 1]);
+        arrange(&mut state, ArrangeAction::Group);
+        let before = snapshot(&state);
+        select(&mut state, &[0]);
+        let err = try_arrange(
+            &mut state,
+            ArrangeAction::ReplaceShape {
+                shape: ShapeKind::Ellipse,
+                stencil: None,
+            },
+        )
+        .expect_err("组合不能替换");
+        assert_eq!(err.code(), "invalid_input");
+        assert_eq!(snapshot(&state), before);
+
+        // 只选连接线 / 只选文本框：没有可换的东西
+        let mut state = state_with_rects(1);
+        crate::commands::arrange::handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(200.0, 200.0),
+                end: Point::new(300.0, 260.0),
+                connector: crate::engine::model::ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        let err = try_arrange(
+            &mut state,
+            ArrangeAction::ReplaceShape {
+                shape: ShapeKind::Ellipse,
+                stencil: None,
+            },
+        )
+        .expect_err("连接线不能替换");
+        assert_eq!(err.code(), "invalid_input");
+        crate::commands::edit::handle_text_insert(
+            &mut state,
+            crate::engine::dto::TextInsertRequest {
+                x: 200.0,
+                y: 300.0,
+                width: 120.0,
+                height: 40.0,
+                zoom: 1.0,
+                style: None,
+            },
+        )
+        .expect("文本框");
+        let err = try_arrange(
+            &mut state,
+            ArrangeAction::ReplaceShape {
+                shape: ShapeKind::Ellipse,
+                stencil: None,
+            },
+        )
+        .expect_err("文本框不能替换");
+        assert_eq!(err.code(), "invalid_input");
+
+        // 单个图形照常可换（并带上符号包符号的校验）
+        let mut state = state_with_rects(1);
+        arrange(
+            &mut state,
+            ArrangeAction::ReplaceShape {
+                shape: ShapeKind::Ellipse,
+                stencil: None,
+            },
+        );
+        let Element::Shape(shape) =
+            &state.editor.as_ref().expect("编辑器").doc.pages[0].elements[0]
+        else {
+            panic!("应是图形");
+        };
+        assert_eq!(shape.shape, ShapeKind::Ellipse);
+    }
+
+    #[test]
+    fn align_to_page_works_with_a_single_element_and_is_undoable() {
+        // 页面 842×595，唯一的元素 40×40 @(10, 10)
+        let mut state = state_with_rects(1);
+        let page_w = state.editor.as_ref().expect("编辑器").doc.pages[0]
+            .size
+            .width;
+        let page_h = state.editor.as_ref().expect("编辑器").doc.pages[0]
+            .size
+            .height;
+        let centered = |size: f64, page: f64| (page - size) / 2.0;
+        for (alignment, x, y) in [
+            (ops::Alignment::Left, 0.0, 10.0),
+            (ops::Alignment::Center, centered(40.0, page_w), 10.0),
+            (ops::Alignment::Right, page_w - 40.0, 10.0),
+            // 后三项只动纵向：横向停在上一步的右对齐
+            (ops::Alignment::Top, page_w - 40.0, 0.0),
+            (
+                ops::Alignment::Middle,
+                page_w - 40.0,
+                centered(40.0, page_h),
+            ),
+            (ops::Alignment::Bottom, page_w - 40.0, page_h - 40.0),
+        ] {
+            select(&mut state, &[0]);
+            arrange(
+                &mut state,
+                ArrangeAction::Align {
+                    alignment,
+                    target: ArrangeTarget::Page,
+                },
+            );
+            assert_xy(&snapshot(&state)[0], x, y);
+        }
+        // 相对选区：单选时没有可对的，不动
+        arrange(
+            &mut state,
+            ArrangeAction::Align {
+                alignment: ops::Alignment::Left,
+                target: ArrangeTarget::Selection,
+            },
+        );
+        assert_xy(&snapshot(&state)[0], page_w - 40.0, page_h - 40.0);
+        // 撤销一步回到上一次「垂直居中」
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_xy(&snapshot(&state)[0], page_w - 40.0, centered(40.0, page_h));
+        // 空选区上不报错
+        select(&mut state, &[]);
+        try_arrange(
+            &mut state,
+            ArrangeAction::Align {
+                alignment: ops::Alignment::Left,
+                target: ArrangeTarget::Page,
+            },
+        )
+        .expect("空选区不报错");
+    }
+
+    #[test]
+    fn distributing_by_edge_agrees_with_equal_gaps_when_widths_are_equal() {
+        let mut state = state_with_rects(3);
+        for basis in [
+            None,
+            Some(DistributeBasis::Start),
+            Some(DistributeBasis::Center),
+            Some(DistributeBasis::End),
+        ] {
+            // 每次都先把中间那个挪歪（上一次分布已经把它放回原处）
+            select(&mut state, &[1]);
+            arrange(&mut state, ArrangeAction::Nudge { dx: 8.0, dy: 0.0 });
+            select(&mut state, &[0, 1, 2]);
+            arrange(
+                &mut state,
+                ArrangeAction::Distribute {
+                    axis: ops::DistributeAxis::Horizontal,
+                    basis,
+                    target: ArrangeTarget::Selection,
+                },
+            );
+            assert_xy(&snapshot(&state)[1], 60.0, 10.0);
+        }
+    }
+
+    #[test]
+    fn distributing_by_edge_uses_the_chosen_edge_when_widths_differ() {
+        // e0：40 宽 @10；e1：20 宽 @100；e2：60 宽 @200
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        add_rect(&mut state, 10.0, 50.0, 40.0, 40.0);
+        add_rect(&mut state, 100.0, 50.0, 20.0, 40.0);
+        add_rect(&mut state, 200.0, 50.0, 60.0, 40.0);
+        let spread = |state: &mut EngineState, basis: Option<DistributeBasis>| {
+            select(state, &[0, 1, 2]);
+            arrange(
+                state,
+                ArrangeAction::Distribute {
+                    axis: ops::DistributeAxis::Horizontal,
+                    basis,
+                    target: ArrangeTarget::Selection,
+                },
+            );
+            snapshot(state)[1].x
+        };
+        // 左边线等距：10、105、200
+        assert_eq!(spread(&mut state, Some(DistributeBasis::Start)), 105.0);
+        // 右边线等距：50、155、260 → 155 − 20
+        assert_eq!(spread(&mut state, Some(DistributeBasis::End)), 135.0);
+        // 中线等距：30、130、230 → 130 − 10
+        assert_eq!(spread(&mut state, Some(DistributeBasis::Center)), 120.0);
+        // 等间隙（省略基准）：(250 − 120) / 2 = 65 → 10 + 40 + 65
+        assert_eq!(spread(&mut state, None), 115.0);
+        // 纵向同理：同高时按底边等距也是不动
+        arrange(
+            &mut state,
+            ArrangeAction::Distribute {
+                axis: ops::DistributeAxis::Vertical,
+                basis: Some(DistributeBasis::End),
+                target: ArrangeTarget::Selection,
+            },
+        );
+        assert_xy(&snapshot(&state)[1], 115.0, 50.0);
+    }
+
+    #[test]
+    fn distributing_across_the_page_spreads_units_between_the_page_edges() {
+        let mut state = state_with_rects(3);
+        let page_w = state.editor.as_ref().expect("编辑器").doc.pages[0]
+            .size
+            .width;
+        select(&mut state, &[0, 1, 2]);
+        arrange(
+            &mut state,
+            ArrangeAction::Distribute {
+                axis: ops::DistributeAxis::Horizontal,
+                basis: None,
+                target: ArrangeTarget::Page,
+            },
+        );
+        // 间隙 = (842 − 120) / 2 = 361：0、401、802
+        let xs: Vec<f64> = snapshot(&state).iter().map(|base| base.x).collect();
+        assert!(
+            (xs[0] - 0.0).abs() < 1e-9
+                && (xs[1] - (page_w - 40.0) / 2.0).abs() < 1e-9
+                && (xs[2] - (page_w - 40.0)).abs() < 1e-9,
+            "{xs:?}"
+        );
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(snapshot(&state)[1].x, 60.0, "撤销回到原处");
+    }
+
+    #[test]
+    fn set_size_with_one_dimension_keeps_each_elements_ratio() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        add_rect(&mut state, 10.0, 10.0, 40.0, 40.0);
+        add_rect(&mut state, 200.0, 10.0, 80.0, 20.0);
+        let sizes = |state: &EngineState| {
+            snapshot(state)
+                .iter()
+                .map(|base| (base.width, base.height))
+                .collect::<Vec<_>>()
+        };
+        select(&mut state, &[0, 1]);
+        // 只给宽：高度按各自的比例算
+        arrange(
+            &mut state,
+            ArrangeAction::SetSize {
+                width: Some(100.0),
+                height: None,
+                keep_ratio: None,
+            },
+        );
+        assert_eq!(sizes(&state), [(100.0, 100.0), (100.0, 25.0)]);
+        // 只给高：宽度按各自的比例算
+        arrange(
+            &mut state,
+            ArrangeAction::SetSize {
+                width: None,
+                height: Some(50.0),
+                keep_ratio: None,
+            },
+        );
+        assert_eq!(sizes(&state), [(50.0, 50.0), (200.0, 50.0)]);
+        // 锁定纵横比：以宽为基准，高度按各自比例算（给的高度不用）
+        arrange(
+            &mut state,
+            ArrangeAction::SetSize {
+                width: Some(40.0),
+                height: Some(999.0),
+                keep_ratio: Some(true),
+            },
+        );
+        assert_eq!(sizes(&state), [(40.0, 40.0), (40.0, 10.0)]);
+        // 两个都给、不锁比例：各用各的
+        arrange(
+            &mut state,
+            ArrangeAction::SetSize {
+                width: Some(30.0),
+                height: Some(30.0),
+                keep_ratio: Some(false),
+            },
+        );
+        assert_eq!(sizes(&state), [(30.0, 30.0), (30.0, 30.0)]);
+        // 至少 1pt
+        arrange(
+            &mut state,
+            ArrangeAction::SetSize {
+                width: Some(0.0),
+                height: None,
+                keep_ratio: None,
+            },
+        );
+        assert_eq!(sizes(&state), [(1.0, 1.0), (1.0, 1.0)]);
+        // 两个都不给：空变更，不入撤销栈
+        let undo_before = can_undo(&state);
+        let before = snapshot(&state);
+        arrange(
+            &mut state,
+            ArrangeAction::SetSize {
+                width: None,
+                height: None,
+                keep_ratio: Some(true),
+            },
+        );
+        assert_eq!(snapshot(&state), before);
+        assert_eq!(can_undo(&state), undo_before);
+        // 撤销
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(sizes(&state), [(30.0, 30.0), (30.0, 30.0)]);
+    }
+
+    #[test]
+    fn old_arrange_requests_still_parse() {
+        let parse =
+            |json: serde_json::Value| serde_json::from_value::<ArrangeAction>(json).expect("解析");
+        assert_eq!(
+            parse(serde_json::json!({ "kind": "set_size", "width": 100.0, "height": 50.0 })),
+            ArrangeAction::SetSize {
+                width: Some(100.0),
+                height: Some(50.0),
+                keep_ratio: None
+            }
+        );
+        assert_eq!(
+            parse(serde_json::json!({ "kind": "align", "alignment": "left" })),
+            ArrangeAction::Align {
+                alignment: ops::Alignment::Left,
+                target: ArrangeTarget::Selection
+            }
+        );
+        assert_eq!(
+            parse(serde_json::json!({ "kind": "distribute", "axis": "horizontal" })),
+            ArrangeAction::Distribute {
+                axis: ops::DistributeAxis::Horizontal,
+                basis: None,
+                target: ArrangeTarget::Selection
+            }
+        );
+        assert_eq!(
+            parse(serde_json::json!({ "kind": "align", "alignment": "center", "target": "page" })),
+            ArrangeAction::Align {
+                alignment: ops::Alignment::Center,
+                target: ArrangeTarget::Page
+            }
+        );
+        assert_eq!(
+            parse(serde_json::json!({
+                "kind": "distribute", "axis": "vertical", "basis": "end", "target": "page"
+            })),
+            ArrangeAction::Distribute {
+                axis: ops::DistributeAxis::Vertical,
+                basis: Some(DistributeBasis::End),
+                target: ArrangeTarget::Page
+            }
+        );
+    }
+
+    #[test]
+    fn set_position_puts_the_selection_corner_on_the_page_point_and_is_undoable() {
+        let mut state = state_with_rects(2);
+        // 选区包围盒 (10, 10)–(100, 50)：e0 @10、e1 @60
+        select(&mut state, &[0, 1]);
+        arrange(
+            &mut state,
+            ArrangeAction::SetPosition {
+                x: Some(100.0),
+                y: Some(200.0),
+            },
+        );
+        assert_xy(&snapshot(&state)[0], 100.0, 200.0);
+        assert_xy(&snapshot(&state)[1], 150.0, 200.0);
+        // 只给 x：y 不动
+        arrange(
+            &mut state,
+            ArrangeAction::SetPosition {
+                x: Some(0.0),
+                y: None,
+            },
+        );
+        assert_xy(&snapshot(&state)[0], 0.0, 200.0);
+        assert_xy(&snapshot(&state)[1], 50.0, 200.0);
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_xy(&snapshot(&state)[0], 100.0, 200.0);
+        // 锁定的不动；只选锁定元素是空变更
+        select(&mut state, &[0]);
+        arrange(&mut state, ArrangeAction::Lock);
+        let before = snapshot(&state);
+        let undo_before = can_undo(&state);
+        try_arrange(
+            &mut state,
+            ArrangeAction::SetPosition {
+                x: Some(500.0),
+                y: Some(500.0),
+            },
+        )
+        .expect("只选了锁定元素不报错");
+        assert_eq!(snapshot(&state), before);
+        assert_eq!(can_undo(&state), undo_before);
+        // 不是数字的位置是输入错误
+        assert_eq!(
+            try_arrange(
+                &mut state,
+                ArrangeAction::SetPosition {
+                    x: Some(f64::NAN),
+                    y: None
+                }
+            )
+            .expect_err("NaN")
+            .code(),
+            "invalid_input"
+        );
+    }
+
+    #[test]
+    fn set_rotation_turns_each_element_around_its_own_center() {
+        let mut state = state_with_rects(2);
+        let before = snapshot(&state);
+        select(&mut state, &[0, 1]);
+        arrange(&mut state, ArrangeAction::SetRotation { degrees: 90.0 });
+        let rotated = snapshot(&state);
+        assert_eq!((rotated[0].rotation, rotated[1].rotation), (90.0, 90.0));
+        assert_xy(&rotated[0], before[0].x, before[0].y);
+        arrange(&mut state, ArrangeAction::SetRotation { degrees: -90.0 });
+        assert_eq!(snapshot(&state)[0].rotation, 270.0, "角度归一到 [0, 360)");
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(snapshot(&state)[0].rotation, 90.0, "撤销");
+        // 连接线没有角度可言：跳过；只选连接线是空变更
+        crate::commands::arrange::handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(300.0, 300.0),
+                end: Point::new(400.0, 360.0),
+                connector: crate::engine::model::ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        let before = snapshot(&state);
+        let undo_before = can_undo(&state);
+        arrange(&mut state, ArrangeAction::SetRotation { degrees: 45.0 });
+        assert_eq!(snapshot(&state), before);
+        assert_eq!(can_undo(&state), undo_before);
+    }
+
+    #[test]
+    fn make_same_takes_the_topmost_selected_element_as_reference() {
+        // e0：40×40；e1：80×20、转了 30°；e2：60×60、转了 45°
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        // 新页面默认开着自动扩展：转了 45° 的基准伸出页面顶边时，内容会被整体挪回页面里。
+        // 这里只看排列本身，先把自动扩展关掉。
+        state.editor.as_mut().expect("编辑器").doc.pages[0].auto_expand = false;
+        add_rect(&mut state, 10.0, 10.0, 40.0, 40.0);
+        let middle = add_rect(&mut state, 200.0, 100.0, 80.0, 20.0);
+        let reference = add_rect(&mut state, 400.0, 10.0, 60.0, 60.0);
+        state.editor.as_mut().expect("编辑器").selection = vec![middle.clone()];
+        arrange(&mut state, ArrangeAction::SetRotation { degrees: 30.0 });
+        state.editor.as_mut().expect("编辑器").selection = vec![reference.clone()];
+        arrange(&mut state, ArrangeAction::SetRotation { degrees: 45.0 });
+        let geometry = |state: &EngineState| {
+            snapshot(state)
+                .iter()
+                .map(|base| (base.width, base.height, base.rotation))
+                .collect::<Vec<_>>()
+        };
+        let center = |base: &ElementBase| (base.x + base.width / 2.0, base.y + base.height / 2.0);
+        select(&mut state, &[0, 2, 1]);
+        arrange(
+            &mut state,
+            ArrangeAction::MakeSame {
+                what: SameWhat::Size,
+            },
+        );
+        assert_eq!(
+            geometry(&state),
+            [(60.0, 60.0, 0.0), (60.0, 60.0, 30.0), (60.0, 60.0, 45.0)]
+        );
+        // 旋转过的元素保持中心不动
+        assert_eq!(center(&snapshot(&state)[1]), (240.0, 110.0));
+        arrange(
+            &mut state,
+            ArrangeAction::MakeSame {
+                what: SameWhat::Angle,
+            },
+        );
+        assert_eq!(geometry(&state)[0].2, 45.0, "角度向基准看齐");
+        assert_eq!(geometry(&state)[1].2, 45.0);
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(geometry(&state)[0].2, 0.0, "撤销");
+        arrange(
+            &mut state,
+            ArrangeAction::MakeSame {
+                what: SameWhat::Width,
+            },
+        );
+        assert_eq!(
+            geometry(&state)[0],
+            (60.0, 60.0, 0.0),
+            "等宽只改宽（已经相等）"
+        );
+        // 只宽 / 只高：另一个维度不变
+        select(&mut state, &[2, 0]);
+        state.editor.as_mut().expect("编辑器").selection = vec![reference.clone()];
+        arrange(
+            &mut state,
+            ArrangeAction::SetSize {
+                width: Some(120.0),
+                height: None,
+                keep_ratio: None,
+            },
+        );
+        let reference = snapshot(&state)[2].clone();
+        let _ = reference;
+        select(&mut state, &[0, 2]);
+        arrange(
+            &mut state,
+            ArrangeAction::MakeSame {
+                what: SameWhat::Width,
+            },
+        );
+        assert_eq!(geometry(&state)[0], (120.0, 60.0, 0.0), "等宽：高不变");
+        arrange(
+            &mut state,
+            ArrangeAction::MakeSame {
+                what: SameWhat::Height,
+            },
+        );
+        assert_eq!(geometry(&state)[0], (120.0, 120.0, 0.0), "等高：宽不变");
+        // 基准是连接线：没有宽高角度可言，空变更、不报错
+        crate::commands::arrange::handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(300.0, 300.0),
+                end: Point::new(400.0, 360.0),
+                connector: crate::engine::model::ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        let before = snapshot(&state);
+        select(&mut state, &[0, 1, 2, 3]);
+        arrange(
+            &mut state,
+            ArrangeAction::MakeSame {
+                what: SameWhat::Size,
+            },
+        );
+        assert_eq!(snapshot(&state), before, "基准是连接线时什么都不做");
+    }
+
+    #[test]
+    fn flipping_text_boxes_or_connectors_is_not_a_change() {
+        // A-08：文字不镜像，文本框翻了也看不出来——不算一次修改
+        let mut state = state_with_rects(1);
+        crate::commands::edit::handle_text_insert(
+            &mut state,
+            crate::engine::dto::TextInsertRequest {
+                x: 200.0,
+                y: 200.0,
+                width: 120.0,
+                height: 40.0,
+                zoom: 1.0,
+                style: None,
+            },
+        )
+        .expect("文本框");
+        let undo_before = can_undo(&state);
+        let before = snapshot(&state);
+        arrange(&mut state, ArrangeAction::Flip { horizontal: true });
+        assert_eq!(snapshot(&state), before);
+        assert_eq!(can_undo(&state), undo_before, "不入撤销栈");
+        // 选了图形 + 文本框：只翻图形
+        select(&mut state, &[0, 1]);
+        arrange(&mut state, ArrangeAction::Flip { horizontal: true });
+        let after = snapshot(&state);
+        assert!(after[0].flip_h, "图形翻了");
+        assert!(!after[1].flip_h, "文本框不翻");
+    }
+
+    #[test]
+    fn scene_items_carry_lock_and_group_state() {
+        // 没成组的元素：group_id 为空、都没锁定；锁定后渲染项带出来
+        let mut state = state_with_rects(2);
+        let scene = crate::commands::doc::handle_scene_get(&state, SceneRequest { zoom: 1.0 })
+            .expect("读场景");
+        assert!(scene.items.iter().all(|item| item.group_id.is_none()));
+        assert!(scene.items.iter().all(|item| !item.locked));
+        select(&mut state, &[1]);
+        arrange(&mut state, ArrangeAction::Lock);
+        let scene = crate::commands::doc::handle_scene_get(&state, SceneRequest { zoom: 1.0 })
+            .expect("读场景");
+        assert!(!scene.items[0].locked);
+        assert!(scene.items[1].locked, "锁定状态随渲染项下发");
+        // 成组的元素带同一个组 id
+        arrange(&mut state, ArrangeAction::Unlock);
+        select(&mut state, &[0, 1]);
+        arrange(&mut state, ArrangeAction::Group);
+        let scene = crate::commands::doc::handle_scene_get(&state, SceneRequest { zoom: 1.0 })
+            .expect("读场景");
+        let groups: Vec<Option<&str>> = scene
+            .items
+            .iter()
+            .map(|item| item.group_id.as_deref())
+            .collect();
+        assert_eq!(groups.len(), 2);
+        assert!(groups[0].is_some() && groups[0] == groups[1], "{groups:?}");
+    }
+
+    // 按类型选择 / 剪贴板导出与导入：绘图工具那一批
+
+    /// 元素的种类名与几何（文本框、连接线、图形都按 base 算；不带 id），用来比较两次粘贴的结果。
+    type Outline = (&'static str, (f64, f64, f64, f64));
+    fn outlines(state: &EngineState) -> Vec<Outline> {
+        state.editor.as_ref().expect("编辑器").doc.pages[0]
+            .elements
+            .iter()
+            .map(|element| {
+                let base = element.base();
+                let kind = match element {
+                    Element::Shape(_) => "shape",
+                    Element::Connector(_) => "connector",
+                    Element::Text(_) => "text",
+                };
+                (kind, (base.x, base.y, base.width, base.height))
+            })
+            .collect()
+    }
+
+    /// 页面上最后 `count` 个元素（刚粘贴出来的副本）的种类与几何。
+    fn pasted(state: &EngineState, count: usize) -> Vec<Outline> {
+        let all = outlines(state);
+        all[all.len() - count..].to_vec()
+    }
+
+    fn select_kinds(
+        state: &mut EngineState,
+        kinds: &[crate::engine::dto::ElementKindTag],
+    ) -> Vec<String> {
+        handle_selection_by_kind(
+            state,
+            crate::engine::dto::SelectionKindRequest {
+                kinds: kinds.to_vec(),
+                zoom: 1.0,
+            },
+        )
+        .expect("按类型选择")
+        .selection
+        .map(|selection| selection.ids)
+        .unwrap_or_default()
+    }
+
+    #[test]
+    fn select_by_kind_picks_unlocked_elements_of_those_kinds_and_expands_groups() {
+        use crate::engine::dto::ElementKindTag::{Connector, Shape, Text};
+        let mut state = state_with_rects(2);
+        // 两个矩形成组；再放一个文本框（锁定）和一条直线连接线
+        select(&mut state, &[0, 1]);
+        arrange(&mut state, ArrangeAction::Group);
+        crate::commands::edit::handle_text_insert(
+            &mut state,
+            crate::engine::dto::TextInsertRequest {
+                x: 10.0,
+                y: 100.0,
+                width: 120.0,
+                height: 40.0,
+                zoom: 1.0,
+                style: None,
+            },
+        )
+        .expect("文本框");
+        let text = snapshot(&state)[2].id.clone();
+        select(&mut state, &[2]);
+        arrange(&mut state, ArrangeAction::Lock);
+        handle_connector_insert(
+            &mut state,
+            crate::engine::dto::ConnectorInsertRequest {
+                start: Point::new(300.0, 20.0),
+                end: Point::new(400.0, 20.0),
+                connector: ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        let line = snapshot(&state)[3].id.clone();
+
+        let ids = select_kinds(&mut state, &[Shape]);
+        assert_eq!(ids.len(), 2, "两个矩形（成组的按整组）");
+        assert_eq!(select_kinds(&mut state, &[Connector]), vec![line]);
+        assert!(
+            select_kinds(&mut state, &[Text]).is_empty(),
+            "锁定的文本框不选"
+        );
+        // 解锁后就能按类型选到
+        state.editor.as_mut().expect("编辑器").selection = vec![text.clone()];
+        arrange(&mut state, ArrangeAction::Unlock);
+        assert_eq!(select_kinds(&mut state, &[Text]), vec![text]);
+        assert_eq!(
+            select_kinds(&mut state, &[Shape, Connector, Text]).len(),
+            4,
+            "两个矩形 + 连接线 + 文本框"
+        );
+        assert!(
+            select_kinds(&mut state, &[]).is_empty(),
+            "一种都不给就什么都不选"
+        );
+    }
+
+    #[test]
+    fn clipboard_export_then_import_pastes_identical_copies() {
+        let mut state = state_with_rects(2);
+        let originals = outlines(&state);
+        select(&mut state, &[0, 1]);
+        clipboard(&mut state, ClipboardAction::Copy);
+        let json = handle_clipboard_export(&mut state).expect("导出");
+        assert!(json.starts_with('['), "{json}");
+
+        // 直接粘贴一次：两份副本各偏移 20
+        clipboard(&mut state, ClipboardAction::Paste);
+        let direct = pasted(&state, 2);
+        assert_eq!(direct.len(), 2);
+        assert_ne!(direct, originals, "副本相对原件错开");
+        crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(page_len(&state), 2);
+
+        // 清空引擎的剪贴板：普通粘贴无事发生
+        state.editor.as_mut().expect("编辑器").clipboard.clear();
+        clipboard(&mut state, ClipboardAction::Paste);
+        assert_eq!(page_len(&state), 2);
+
+        // 把导出的数据导进来再粘贴：与直接粘贴的结果一模一样，选中的是副本
+        let scene = handle_clipboard_import(
+            &mut state,
+            crate::engine::dto::ClipboardImportRequest {
+                json: Some(json),
+                text: None,
+                within: None,
+                zoom: 1.0,
+            },
+        )
+        .expect("导入");
+        assert_eq!(page_len(&state), 4);
+        assert_eq!(pasted(&state, 2), direct);
+        assert_eq!(scene.selection.expect("选中副本").ids.len(), 2);
+        // 再普通粘贴：接着往下错开一格（40）
+        clipboard(&mut state, ClipboardAction::Paste);
+        let again = pasted(&state, 2);
+        assert_ne!(again, direct);
+        // 撤销两次回到两个原件
+        crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(outlines(&state), originals);
+    }
+
+    #[test]
+    fn importing_what_is_already_on_the_clipboard_keeps_cascading() {
+        let mut state = state_with_rects(1);
+        select(&mut state, &[0]);
+        clipboard(&mut state, ClipboardAction::Copy);
+        let json = handle_clipboard_export(&mut state).expect("导出");
+        let import = |state: &mut EngineState, json: String| {
+            handle_clipboard_import(
+                &mut *state,
+                crate::engine::dto::ClipboardImportRequest {
+                    json: Some(json),
+                    text: None,
+                    within: None,
+                    zoom: 1.0,
+                },
+            )
+            .expect("导入")
+        };
+        clipboard(&mut state, ClipboardAction::Paste);
+        assert_eq!(page_len(&state), 2, "第一份副本偏移 20");
+        // 同一份内容再导进来（系统剪贴板读到的正是刚复制的）：等同于普通粘贴，偏移 40
+        import(&mut state, json);
+        assert_eq!(page_len(&state), 3);
+        let third = snapshot(&state)[2].x;
+        assert_eq!(third, 10.0 + 40.0, "错位计数接着往下数");
+    }
+
+    #[test]
+    fn import_rejects_foreign_content() {
+        let mut state = state_with_rects(1);
+        let mut import = |json: Option<&str>, text: Option<&str>| {
+            handle_clipboard_import(
+                &mut state,
+                crate::engine::dto::ClipboardImportRequest {
+                    json: json.map(str::to_string),
+                    text: text.map(str::to_string),
+                    within: None,
+                    zoom: 1.0,
+                },
+            )
+        };
+        for (json, text) in [
+            (Some(r#"{"not":"elements"}"#), None),
+            (Some("[{\"type\":\"nope\"}]"), None),
+            (None, None),
+            (None, Some("  \n \n")),
+        ] {
+            let err = import(json, text).expect_err("应拒绝");
+            assert_eq!(err.code(), "invalid_input", "{err}");
+        }
+        assert_eq!(page_len(&state), 1, "被拒绝的导入不碰文档");
+    }
+
+    #[test]
+    fn imported_text_becomes_one_text_box_per_line_in_a_single_step() {
+        let mut state = state_with_rects(0);
+        let depth_before = history_depth(&state);
+        let scene = handle_clipboard_import(
+            &mut state,
+            crate::engine::dto::ClipboardImportRequest {
+                json: None,
+                text: Some("第一行\n\n第三行\r\n".to_string()),
+                within: Some(Bounds::from_rect(100.0, 50.0, 300.0, 400.0)),
+                zoom: 1.0,
+            },
+        )
+        .expect("导入文字");
+        // 空行不放文本框，只留出一行的间隔：两个文本框，宽度取可视区的宽，高度按文字量好
+        assert_eq!(scene.items.len(), 2);
+        let items: Vec<(f64, f64, f64, f64, &str)> = scene
+            .items
+            .iter()
+            .map(|item| {
+                (
+                    item.x,
+                    item.y,
+                    item.width,
+                    item.height,
+                    item.raw_text.as_deref().unwrap_or_default(),
+                )
+            })
+            .collect();
+        assert_eq!(items[0].3, 20.0, "一行 × 12 + 上下内边距 8");
+        assert_eq!(
+            items,
+            vec![
+                // 粘贴的错位 20：落在可视区左上角再偏一格
+                (120.0, 70.0, 300.0, 20.0, "第一行"),
+                (120.0, 70.0 + 20.0 + 4.0 + 20.0 + 4.0, 300.0, 20.0, "第三行"),
+            ]
+        );
+        assert_eq!(
+            scene.items[0].auto_fit,
+            crate::engine::model::AutoFit::ResizeShape
+        );
+        assert_eq!(scene.selection.expect("选中").ids.len(), 2);
+        // 一步撤销
+        crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(page_len(&state), 0);
+        assert_eq!(history_depth(&state), depth_before);
     }
 }

@@ -126,6 +126,8 @@ mod tests {
                 zoom: 1.0,
                 stencil: None,
                 within: None,
+                exact: None,
+                square: None,
             },
         )
         .expect("插入图形");
@@ -269,6 +271,8 @@ mod tests {
                     ..empty_text_patch()
                 },
                 zoom: 1.0,
+                wrap: None,
+                auto_fit: None,
             },
         )
         .expect("文字样式");
@@ -390,6 +394,9 @@ mod tests {
                     start: Endpoint::Free {
                         point: Point { x: 10.0, y: 10.0 },
                     },
+                    connector: None,
+                    plain: None,
+                    avoid: None,
                 },
                 x: 10.0,
                 y: 10.0,
@@ -418,6 +425,9 @@ mod tests {
                     start: Endpoint::Free {
                         point: Point { x: 10.0, y: 10.0 },
                     },
+                    connector: None,
+                    plain: None,
+                    avoid: None,
                 },
                 x: 10.0,
                 y: 10.0,
@@ -482,6 +492,8 @@ mod tests {
                     zoom: 1.0,
                     stencil: None,
                     within: None,
+                    exact: None,
+                    square: None,
                 },
             )
             .expect("插入");

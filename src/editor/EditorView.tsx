@@ -9,6 +9,8 @@ import { SaveSymbolDialog } from "@/library/SaveSymbolDialog";
 import { TextPane } from "@/library/TextPane";
 import { RightRail, type PanelId } from "@/panels/RightRail";
 import { GuidePanel, StylePanel } from "@/panels/panels";
+import { PasteSpecialDialog } from "@/components/PasteSpecialDialog";
+import { SelectByKindDialog } from "@/components/SelectByKindDialog";
 
 import {
   DEFAULT_VIEW,
@@ -18,23 +20,42 @@ import {
   formatShortcutField,
   formatToggle,
   selectionTextStyles,
+  textStylePatch,
+  type DrawTool,
   type EditorActions,
+  type LastUsedStyle,
+  type PasteFormat,
   type RibbonTabId,
+  type StyleTab,
   type Tool,
   type ViewSettings,
 } from "@/lib/editorActions";
+import { selectionCaps } from "@/lib/selectionCaps";
+import { matchesShortcut, parseLastUsedStyle, type ShortcutId } from "@/lib/styleOptions";
+import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
+import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import {
+  clipboardExport,
+  clipboardImport,
   insertText as insertTextRequest,
+  quickStyleCatalog,
+  selectByKind,
+  setTextStyleOf,
   symbolCatalog,
   symbolRemove,
   symbolSave,
 } from "@/lib/ipc";
+import {
+  copyEngineClipboardToSystem,
+  readSystemClipboard,
+  type SystemClipboardContent,
+} from "@/lib/systemClipboard";
 import { isMyLibrary, MY_LIBRARY_CATEGORY, splitSymbolId } from "@/lib/symbolNames";
+import type { Bounds } from "@/lib/types/bindings/Bounds";
+import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
-import type { TextHit } from "@/lib/types/bindings/TextHit";
-
-import { CanvasStage } from "./CanvasStage";
+import type { TextHit } from "@/lib/types/bindings/TextHit";import { CanvasStage } from "./CanvasStage";
 import { ErrorBanner } from "./ErrorBanner";
 import { CustomSlideshow, Slideshow, type SlideshowState } from "./Slideshow";
 import {
@@ -44,6 +65,7 @@ import {
   fitZoom,
   insertArea,
   pagePlacement,
+  visibleRect,
   zoomIn as zoomInStep,
   zoomOut as zoomOutStep,
   zoomedPan,
@@ -81,10 +103,84 @@ export interface EditorViewProps {
 /** 方向键微调一步的距离（pt）；按住 Shift 走大步。 */
 const NUDGE_STEP = 1;
 const NUDGE_BIG_STEP = 10;
-/** 「文本」工具放进页面的文本框尺寸（pt）。 */
+/** 「文本」工具单击时放进页面的文本框尺寸（pt）；拖出多大就是多大。 */
 const TEXT_BOX = { width: 160, height: 40 };
 /** 「查找和替换」跳到命中时，元素离视口四边至少留出的屏幕像素；已经留够了就不滚动。 */
 const REVEAL_INSET_PX = 16;
+/** 功能区按钮与快捷键一次转的角度。 */
+const QUARTER_TURN = 90;
+/** 没套过主题时按默认主题取配色与快速样式。 */
+const DEFAULT_THEME = "default";
+
+/** 「上次使用的填充 / 线条 / 阴影」记在本地的键（分离按钮的主体一键套用它）。 */
+const LAST_USED_KEY = "editor.style.lastUsed";
+/** 「大小」里锁定纵横比的开关记在本地的键。 */
+const KEEP_RATIO_KEY = "editor.size.keepRatio";
+
+/** 没用过任何样式时的「上次使用的值」。 */
+const NOTHING_USED: LastUsedStyle = { fill: null, stroke: null, shadow: null };
+
+/** 读回「上次使用的值」：存坏了就当没用过。 */
+function readLastUsed(): LastUsedStyle {
+  try {
+    return parseLastUsedStyle(JSON.parse(window.localStorage.getItem(LAST_USED_KEY) ?? "null"));
+  } catch {
+    return NOTHING_USED;
+  }
+}
+
+function readKeepRatio(): boolean {
+  try {
+    return window.localStorage.getItem(KEEP_RATIO_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 排列类操作的快捷键 → 动作：层级、锁定、旋转、对齐 / 等间距、翻转（键位表在 `lib/styleOptions.ts`）。
+ * `allLocked`：选中的已全部锁定时，「锁定」键是解除锁定。不是表里的键返回 null。
+ */
+function arrangeShortcut(event: KeyboardEvent, allLocked: boolean): ArrangeAction | null {
+  const hit = (id: ShortcutId) => matchesShortcut(event, id);
+  if (hit("bringToFront")) return { kind: "reorder", order: "to_front" };
+  if (hit("sendToBack")) return { kind: "reorder", order: "to_back" };
+  if (hit("bringForward")) return { kind: "reorder", order: "forward" };
+  if (hit("sendBackward")) return { kind: "reorder", order: "backward" };
+  if (hit("toggleLock")) return { kind: allLocked ? "unlock" : "lock" };
+  if (hit("rotateClockwise")) return { kind: "rotate", degrees: QUARTER_TURN };
+  if (hit("rotateCounterClockwise")) return { kind: "rotate", degrees: -QUARTER_TURN };
+  if (hit("alignLeft")) return { kind: "align", alignment: "left", target: "selection" };
+  if (hit("alignRight")) return { kind: "align", alignment: "right", target: "selection" };
+  if (hit("alignTop")) return { kind: "align", alignment: "top", target: "selection" };
+  if (hit("alignBottom")) return { kind: "align", alignment: "bottom", target: "selection" };
+  if (hit("alignCenterH")) return { kind: "align", alignment: "center", target: "selection" };
+  if (hit("alignMiddle")) return { kind: "align", alignment: "middle", target: "selection" };
+  // 快捷键是等间隙（不给基准边）
+  if (hit("distributeH")) return { kind: "distribute", axis: "horizontal", target: "selection" };
+  if (hit("flipHorizontal")) return { kind: "flip", horizontal: true };
+  if (hit("flipVertical")) return { kind: "flip", horizontal: false };
+  return null;
+}
+
+/** 重复当前工具（F4）：记在本地，下次打开还是这样。 */
+const REPEAT_TOOL_KEY = "editor.repeatTool";
+function readRepeatTool(): boolean {
+  try {
+    return window.localStorage.getItem(REPEAT_TOOL_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+/** 「选择性粘贴」对话框的现场：打开时先探一遍剪贴板里有什么，再列出能粘的格式。 */
+interface PasteSpecialState {
+  /** 还在探剪贴板。 */
+  loading: boolean;
+  formats: PasteFormat[];
+  /** 系统剪贴板里的纯文本（选「文本框」时粘它）。 */
+  text: string | null;
+}
 
 /**
  * 符号库面板记住的分类：`added` 是加入了的，`seen` 是上次记的时候目录里的全部分类。
@@ -226,6 +322,28 @@ export function EditorView({
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   /** 格式刷：已吸取样式的源元素；null 表示没在格式刷状态。 */
   const [formatBrush, setFormatBrush] = useState<string | null>(null);
+  /** 格式刷锁定（双击按钮）：套用一次后不收，连续套到后面选中的元素上。 */
+  const [formatBrushLocked, setFormatBrushLocked] = useState(false);
+  /** 「形状」工具当前用的绘图工具。 */
+  const [drawTool, setDrawToolState] = useState<DrawTool>("rectangle");
+  /** 连接线工具当前的线型。 */
+  const [connectorKind, setConnectorKindState] = useState<ConnectorKind>("orthogonal");
+  /** 重复当前工具：画完不回选择工具（F4 切换，记在本地）。 */
+  const [repeatTool, setRepeatToolState] = useState<boolean>(readRepeatTool);
+  /** 嵌套选择：点组成员 / 框到组成员只选成员。 */
+  const [nestedPick, setNestedPick] = useState(false);
+  /** 新画的连接线自动避障（没选中连接线时的默认值）。 */
+  const [avoidObstacles, setAvoidObstacles] = useState(true);
+  const [selectByKindOpen, setSelectByKindOpen] = useState(false);
+  const [pasteSpecial, setPasteSpecial] = useState<PasteSpecialState | null>(null);
+  /** 复制 / 粘贴的最新入口（含系统剪贴板互通）：按键处理经它拿，不必把整段键盘处理挪到后面。 */
+  const clipboardActions = useRef<{
+    copyOrCut: (action: "copy" | "cut") => void;
+    paste: () => void;
+  }>(
+    // 还没定义之前按键不会被处理（挂载后才有事件）
+    { copyOrCut: () => undefined, paste: () => undefined },
+  );
   /** 正在进行的幻灯片演示（要播放的页面下标）；null 表示没在演示。 */
   const [slideshow, setSlideshow] = useState<SlideshowState | null>(null);
   const [customSlideshow, setCustomSlideshow] = useState(false);
@@ -247,8 +365,48 @@ export function EditorView({
       ? appliedTheme.theme
       : null;
 
-  // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合、文字格式快捷键、
-  // 回车 / F2 进入文字编辑（输入框里不拦截）
+  // 当前主题的配色（主题颜色色板、填充 / 线条的默认值）与快速样式目录：换主题就换一套
+  const themeId = theme ?? DEFAULT_THEME;
+  const { themes } = session;
+  const themeSummary = useMemo(
+    () => themes.find((item) => item.id === themeId) ?? themes[0],
+    [themes, themeId],
+  );
+  const themeColors = useMemo(() => themeSummary?.colors ?? [], [themeSummary]);
+  const [quickStyles, setQuickStyles] = useState<QuickStyleCatalog | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    quickStyleCatalog({ theme: themeId })
+      .then((catalog) => {
+        if (!cancelled && catalog) setQuickStyles(catalog);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [themeId]);
+
+  // 上次使用的填充 / 线条 / 阴影、锁定纵横比：改了就记到本地，下次打开还在
+  const [lastUsed, setLastUsed] = useState<LastUsedStyle>(readLastUsed);
+  useEffect(() => {
+    window.localStorage.setItem(LAST_USED_KEY, JSON.stringify(lastUsed));
+  }, [lastUsed]);
+  const rememberLastUsed = useCallback(
+    (patch: Partial<LastUsedStyle>) => setLastUsed((current) => ({ ...current, ...patch })),
+    [],
+  );
+  const [keepRatio, setKeepRatioState] = useState(readKeepRatio);
+  useEffect(() => {
+    window.localStorage.setItem(KEEP_RATIO_KEY, String(keepRatio));
+  }, [keepRatio]);
+
+  // 样式面板所在的页签；功能区弹层底部的「填充选项…」经 openStyleTab 打开面板并落到对应页签
+  const [styleTab, setStyleTab] = useState<StyleTab>("fill");
+  const openStyleTab = useCallback((tab: StyleTab) => {
+    setStyleTab(tab);
+    setPanel("style");
+  }, []);
+
   // 演放哪些页：从首页开始 / 从当前页开始（放到最后一页）/ 只预览当前页。
   // 定义在快捷键之前：F5 的按键处理要用它
   const pages = scene?.pages ?? [];
@@ -264,13 +422,14 @@ export function EditorView({
     },
     [scene, activePage],
   );
-
+  // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合、文字格式快捷键、
+  // 回车 / F2 进入文字编辑（输入框里不拦截）；排列类快捷键（层级、锁定、旋转、对齐 / 等间距、翻转）
+  // 要选中了元素才响应
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      // 幻灯片演示期间按键归演示（翻页 / 退出），查找和替换对话框开着时按键归对话框：
-      // 编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
-      if (slideshow || findOpen) return;
-      // 输入控件里的按键归输入处理（window 目标没有 closest）
+      // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
+      // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
+      if (slideshow || findOpen || selectByKindOpen || pasteSpecial) return;      // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, [contenteditable]")) {
         return;
@@ -285,9 +444,17 @@ export function EditorView({
       // 回车 / F2 进入文字编辑的对象：唯一选中的那个元素（图形 / 文字 / 连接线都能带文字）
       const selected = session.scene?.selection?.ids;
       const editTarget = selected?.length === 1 ? selected[0] : null;
+      const arrangeAction =
+        selected && selected.length > 0
+          ? arrangeShortcut(event, selectionCaps(session.scene).allLocked)
+          : null;
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         void session.remove(zoom);
+      } else if (arrangeAction) {
+        // 排在撤销 / 复制 / 再制之前：Cmd/Ctrl + Shift + C / D 是居中 / 等间距，不能被复制 / 再制抢走
+        event.preventDefault();
+        void session.arrange(arrangeAction, zoom);
       } else if (mod && key === "z") {
         event.preventDefault();
         if (event.shiftKey) void session.redo(zoom);
@@ -300,11 +467,11 @@ export function EditorView({
         event.preventDefault();
         void session.selectAll(zoom);
       } else if (mod && key === "c") {
-        void session.clipboard("copy", zoom);
+        clipboardActions.current.copyOrCut("copy");
       } else if (mod && key === "x") {
-        void session.clipboard("cut", zoom);
+        clipboardActions.current.copyOrCut("cut");
       } else if (mod && key === "v") {
-        void session.clipboard("paste", zoom);
+        clipboardActions.current.paste();
       } else if (mod && key === "d") {
         // 浏览器默认把它当「收藏」，必须拦下
         event.preventDefault();
@@ -322,11 +489,14 @@ export function EditorView({
         // 浏览器默认把它当「查找」，必须拦下
         event.preventDefault();
         setFindOpen(true);
+      } else if (event.key === "F4") {
+        // 重复当前工具：F4 自己没有默认动作，哪里按都算
+        event.preventDefault();
+        setRepeatToolState((current) => !current);
       } else if (event.key === "F5") {
         // F5 从首页开始演示，Shift + F5 从当前页开始
         event.preventDefault();
-        present(event.shiftKey ? "current" : "first");
-      } else if (nudge) {
+        present(event.shiftKey ? "current" : "first");      } else if (nudge) {
         event.preventDefault();
         const step = event.shiftKey ? NUDGE_BIG_STEP : NUDGE_STEP;
         void session.arrange({ kind: "nudge", dx: nudge[0] * step, dy: nudge[1] * step }, zoom);
@@ -340,6 +510,7 @@ export function EditorView({
       } else if (event.key === "Escape") {
         setTool("select");
         setFormatBrush(null);
+        setFormatBrushLocked(false);
         // 拖动中按 Esc：取消这次拖动（文档回到拖动之前），选择集保留
         if (session.inGesture()) {
           void session.cancel(zoom);
@@ -350,7 +521,8 @@ export function EditorView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [session, zoom, slideshow, findOpen, present]);
+  }, [session, zoom, slideshow, findOpen, selectByKindOpen, pasteSpecial, present]);
+
   const closeLibrary = useCallback(() => setLibraryOpen(false), []);
   const closeFind = useCallback(() => setFindOpen(false), []);
   const insert = session.insert;
@@ -529,14 +701,131 @@ export function EditorView({
     setZoom(fitWidthZoom(viewport.width, viewport.height, pageSize));
   }, [viewport, pageSize]);
 
-  // 格式刷：吸取样式后，选中一变就把样式套到新选中的元素上，用完即收
+  // 格式刷：吸取样式后，选中一变就把样式套到新选中的元素上——单击的用完即收，
+  // 双击锁定的不收，接着套到后面选中的元素上
   const selectionKey = scene?.selection?.ids.join(",") ?? "";
   useEffect(() => {
     if (!formatBrush || !selectionKey) return;
     const targets = selectionKey.split(",").filter((id) => id !== formatBrush);
     if (targets.length === 0) return;
-    void session.copyStyle(formatBrush, targets, zoom).then(() => setFormatBrush(null));
-  }, [selectionKey, formatBrush, session, zoom]);
+    const locked = formatBrushLocked;
+    void session.copyStyle(formatBrush, targets, zoom).then(() => {
+      if (!locked) setFormatBrush(null);
+    });
+  }, [selectionKey, formatBrush, formatBrushLocked, session, zoom]);
+  // 源元素没了（删掉 / 撤销 / 换了页）：格式刷自动退出。场景到手了才判断（还没拿到场景时不算没）
+  const brushSourceGone =
+    scene !== null && formatBrush !== null && !scene.items.some((item) => item.id === formatBrush);
+  // 渲染期间按「上一次的判断」对齐状态：源元素从有到没，这一次渲染里就把格式刷收掉
+  const [seenBrushSourceGone, setSeenBrushSourceGone] = useState(false);
+  if (brushSourceGone !== seenBrushSourceGone) {
+    setSeenBrushSourceGone(brushSourceGone);
+    if (brushSourceGone) {
+      setFormatBrush(null);
+      setFormatBrushLocked(false);
+    }
+  }
+
+  // 重复当前工具：改了就记到本地
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(REPEAT_TOOL_KEY, JSON.stringify(repeatTool));
+    } catch {
+      // 存不进去（隐私模式 / 禁用了本地存储）：本次运行内照常生效
+    }
+  }, [repeatTool]);
+  const setRepeatTool = useCallback((repeat: boolean) => setRepeatToolState(repeat), []);
+
+  /** 执行会话没有封装的命令，然后重取场景（会话没有对外暴露「执行并替换场景」的入口）。
+   *  返回命令有没有成功：失败时文档不变，调用方自己决定怎么退。 */
+  const runThenRefresh = useCallback(
+    async (run: () => Promise<unknown>) => {
+      let ok = true;
+      try {
+        await run();
+      } catch {
+        ok = false;
+      }
+      await session.loadScene(zoom);
+      return ok;
+    },
+    [session, zoom],
+  );
+
+  /** 复制 / 剪切：先走应用内剪贴板，成功后把内容同步写进系统剪贴板（写不进去不影响复制）。 */
+  const copyOrCut = useCallback(
+    async (action: "copy" | "cut") => {
+      const next = await session.clipboard(action, zoom);
+      if (next) await copyEngineClipboardToSystem();
+    },
+    [session, zoom],
+  );
+
+  /** 粘贴进来的纯文本落在当前可视区里（页面坐标）；画布还没量出尺寸就不限。 */
+  const textPasteArea = useCallback((): Bounds | null => {
+    if (!(viewport.width > 0 && viewport.height > 0 && zoom > 0)) return null;
+    return visibleRect(viewport.width, viewport.height, zoom, pageSize, placement.origin);
+  }, [viewport.width, viewport.height, zoom, pageSize, placement.origin]);
+
+  /** 把纯文本粘成文本框（引擎按行拆）。 */
+  const pasteText = useCallback(
+    (text: string) =>
+      runThenRefresh(() => clipboardImport({ json: null, text, within: textPasteArea(), zoom })),
+    [runThenRefresh, textPasteArea, zoom],
+  );
+
+  /** 粘贴：系统剪贴板里是我们的图形数据就交给引擎再粘；是别的纯文本就粘成文本框；
+   *  读不到（或引擎不收）就走应用内剪贴板。 */
+  const paste = useCallback(async () => {
+    let content: SystemClipboardContent | null = null;
+    try {
+      content = await readSystemClipboard();
+    } catch {
+      content = null;
+    }
+    if (content?.kind === "elements") {
+      const imported = await runThenRefresh(() =>
+        clipboardImport({ json: content.json, text: null, within: null, zoom }),
+      );
+      if (imported) return;
+    } else if (content?.kind === "text" && (await pasteText(content.text))) {
+      return;
+    }
+    await session.clipboard("paste", zoom);
+  }, [runThenRefresh, pasteText, session, zoom]);
+  useEffect(() => {
+    clipboardActions.current = { copyOrCut, paste };
+  }, [copyOrCut, paste]);
+
+  /** 剪贴板现有内容能粘成的格式：应用内剪贴板或系统剪贴板里有图形数据 →「形状」；
+   *  系统剪贴板里是别的纯文本 →「文本框」。 */
+  const pasteFormats = useCallback(async (): Promise<PasteSpecialState> => {
+    const formats = new Set<PasteFormat>();
+    let text: string | null = null;
+    let content: SystemClipboardContent | null = null;
+    try {
+      content = await readSystemClipboard();
+    } catch {
+      content = null;
+    }
+    if (content?.kind === "elements") formats.add("elements");
+    if (content?.kind === "text") {
+      formats.add("text");
+      text = content.text;
+    }
+    try {
+      const json = await clipboardExport();
+      if (json && json !== "[]") formats.add("elements");
+    } catch {
+      // 引擎的剪贴板取不到：只按系统剪贴板算
+    }
+    return { loading: false, formats: [...formats], text };
+  }, []);
+
+  const openPasteSpecial = useCallback(async () => {
+    setPasteSpecial({ loading: true, formats: [], text: null });
+    setPasteSpecial(await pasteFormats());
+  }, [pasteFormats]);
 
   // 缩放一律先限制到范围内：功能区、状态栏、快捷入口都走这里，以视口中心为锚点
   const changeZoom = useCallback(
@@ -613,7 +902,12 @@ export function EditorView({
     tool,
     setTool,
     arrange: (action) => void session.arrange(action, zoom),
-    clipboard: (action) => void session.clipboard(action, zoom),
+    // 粘贴先看系统剪贴板；复制 / 剪切成功后同步写系统剪贴板
+    clipboard: (action) => {
+      if (action === "paste") void paste();
+      else if (action === "copy" || action === "cut") void copyOrCut(action);
+      else void session.clipboard(action, zoom);
+    },
     setStyle: (req) => void session.setStyle(req, zoom),
     setTextStyle: (patch) => void session.setTextStyle(patch, zoom),
     // 「文本」按钮：文本框放到可视区正中（平移、放大后也在看得见的地方）
@@ -652,6 +946,16 @@ export function EditorView({
     view,
     setView,
     openPanel: changePanel,
+    styleTab,
+    openStyleTab,
+    lastUsed,
+    rememberLastUsed,
+    themeColors,
+    themeFills: themeSummary?.fills ?? [],
+    themeLine: themeSummary?.line ?? "",
+    quickStyles,
+    keepRatio,
+    setKeepRatio: setKeepRatioState,
     present,
     openCustomSlideshow: () => setCustomSlideshow(true),
     zoom,
@@ -671,7 +975,53 @@ export function EditorView({
       const [only] = scene?.selection?.ids ?? [];
       if (only) setFormatBrush(only);
     },
-    cancelFormatBrush: () => setFormatBrush(null),
+    cancelFormatBrush: () => {
+      setFormatBrush(null);
+      setFormatBrushLocked(false);
+    },
+    selectAll: () => void session.selectAll(zoom),
+    selectByKind: (kinds) => void runThenRefresh(() => selectByKind({ kinds, zoom })),
+    openSelectByKind: () => setSelectByKindOpen(true),
+    nestedPick,
+    setNestedPick,
+    drawTool,
+    // 选一种绘图工具就用它：切到绘图工具
+    setDrawTool: (next) => {
+      setDrawToolState(next);
+      setTool("draw");
+    },
+    connectorKind,
+    // 选一种线型就用它画：切到连接线工具
+    setConnectorKind: (kind) => {
+      setConnectorKindState(kind);
+      setTool("connector");
+    },
+    repeatTool,
+    setRepeatTool,
+    avoidObstacles,
+    setAvoidObstacles,
+    setTextProps: (patch) =>
+      void runThenRefresh(() =>
+        setTextStyleOf({
+          style: textStylePatch({}),
+          wrap: patch.wrap ?? undefined,
+          auto_fit: patch.auto_fit ?? undefined,
+          zoom,
+        }),
+      ),
+    formatBrushLocked,
+    // 双击 = 锁定：接着用当前选中的元素当源（已经吸取过就沿用）
+    lockFormatBrush: () => {
+      const [only] = scene?.selection?.ids ?? [];
+      setFormatBrushLocked(true);
+      if (only) setFormatBrush(only);
+    },
+    openPasteSpecial: () => void openPasteSpecial(),
+    pasteSpecial: (format) => {
+      setPasteSpecial(null);
+      if (format === "elements") void paste();
+      else if (pasteSpecial?.text) void pasteText(pasteSpecial.text);
+    },
     saveSelectionAsSymbol: () => setSaveSymbolOpen(true),
     saveSymbol,
     removeLibrarySymbol,
@@ -687,8 +1037,7 @@ export function EditorView({
         onBack();
       }),
     pageStats: () => docStats(),
-    insertSymbolChar,
-  };
+    insertSymbolChar,  };
 
   return (
     <EditorActionsContext.Provider value={actions}>
@@ -739,11 +1088,21 @@ export function EditorView({
               const shape = splitSymbolId(payload.symbol).shape;
               insertSymbolAt(shape, payload.stencil, point.x, point.y);
             }}
+            drawTool={drawTool}
+            connectorKind={connectorKind}
+            avoidObstacles={avoidObstacles}
+            repeatTool={repeatTool}
+            nestedPick={nestedPick}
+            formatBrush={formatBrush}
           />
           <RightRail active={panel} resume={lastPanel} onSelect={changePanel} />
           {panel && (
             <aside className="flex w-right-panel shrink-0 flex-col border-l border-border bg-background">
-              {panel === "guide" ? <GuidePanel /> : <StylePanel />}
+              {panel === "guide" ? (
+                <GuidePanel />
+              ) : (
+                <StylePanel tab={styleTab} onTabChange={setStyleTab} />
+              )}
             </aside>
           )}
         </div>
@@ -774,6 +1133,22 @@ export function EditorView({
           replace={replaceText}
           goTo={goToHit}
         />
+        {selectByKindOpen && (
+          <SelectByKindDialog
+            onConfirm={(kinds) => {
+              setSelectByKindOpen(false);
+              actions.selectByKind(kinds);
+            }}
+            onClose={() => setSelectByKindOpen(false)}
+          />
+        )}
+        {pasteSpecial && (
+          <PasteSpecialDialog
+            state={pasteSpecial}
+            onConfirm={actions.pasteSpecial}
+            onClose={() => setPasteSpecial(null)}
+          />
+        )}
         {customSlideshow && (
           <CustomSlideshow
             pages={pages}

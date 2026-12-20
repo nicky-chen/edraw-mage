@@ -1,30 +1,66 @@
 import { createContext, useContext } from "react";
 
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
+import type { AutoFit } from "@/lib/types/bindings/AutoFit";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
+import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
+import type { ElementKindTag } from "@/lib/types/bindings/ElementKindTag";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { PageStats } from "@/lib/types/bindings/PageStats";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
 import type { StencilImportReport } from "@/lib/types/bindings/StencilImportReport";
+import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
+import type { Fill } from "@/lib/types/bindings/Fill";
+import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 
 /** 样式请求去掉视口缩放：缩放是编辑器的状态，由它在转发时补上。 */
 export type StyleChange = Omit<StyleRequest, "zoom">;
 
-/** 画布工具：选择（默认）/ 文本（点一下放一个文本框）/ 连接线（拖一条线）。 */
-export type Tool = "select" | "text" | "connector";
+/** 画布工具：选择（默认）/ 绘图（「形状」工具：拖出矩形、椭圆或画一条线）/ 文本（点一下或拖出一个文本框）/ 连接线（拖一条线）。 */
+export type Tool = "select" | "draw" | "text" | "connector";
+
+/** 「形状」工具当前画的东西；`line` 是线条工具（用不带箭头的直线承载）。 */
+export type DrawTool = "rectangle" | "ellipse" | "line";
+
+/** 元素种类（「按类型选择」用）：与渲染项的 `kind` 同一组取值。 */
+export type ElementKind = ElementKindTag;
+
+/** 文字块属性的补丁（自动换行 / 文本框大小随文字走）；为 null 的不改。 */
+interface TextPropsPatch {
+  wrap?: boolean | null;
+  auto_fit?: AutoFit | null;
+}
+
+/** 「选择性粘贴」里可选的格式：应用内的图形数据，或纯文本（粘成文本框）。 */
+export type PasteFormat = "elements" | "text";
 
 /**
  * 功能区里有内容的选项卡（标识与语言包的 `tabs.*` 一致）。入口要把用户带到某个选项卡时用它——
  * 比如「背景视图」把功能区切到「设计」，页面设置与背景颜色都在那里。
  */
 export type RibbonTabId = "home" | "insert" | "design" | "view" | "symbols" | "advanced";
+/** 样式面板的三个页签：填充 / 线条 / 阴影。 */
+export type StyleTab = "fill" | "line" | "shadow";
+export const STYLE_TABS: readonly StyleTab[] = ["fill", "line", "shadow"];
+
+/**
+ * 「上次使用的值」：填充 / 线条 / 阴影三个分离按钮的主区一键套用它。记在本地，下次打开还在；
+ * 没用过的那项是 null，主区退回当前主题的第一个填充色 / 线条色 / 第一个阴影预置。
+ */
+export interface LastUsedStyle {
+  fill: Fill | null;
+  stroke: StrokePatch | null;
+  shadow: ShadowPatch | null;
+}
+
+const EMPTY_LAST_USED: LastUsedStyle = { fill: null, stroke: null, shadow: null };
 
 /** 画布的显示开关（视图选项卡的「显示」组）。 */
 export interface ViewSettings {
@@ -129,8 +165,27 @@ export interface EditorActions {
   /** 画布的显示开关；改了会记到本地（背景视图除外）。 */
   view: ViewSettings;
   setView: (patch: Partial<ViewSettings>) => void;
-  /** 打开 / 收起右侧面板。 */
+  /** 打开 / 收起右侧面板（样式 / 操作指南；标识与 `panels/RightRail` 的 `PanelId` 一致）。 */
   openPanel: (panel: "style" | "guide" | null) => void;
+  /** 样式面板当前所在的页签。 */
+  styleTab: StyleTab;
+  /** 打开右侧样式面板并落到指定的页签（功能区弹层底部的「填充选项…」走这里）。 */
+  openStyleTab: (tab: StyleTab) => void;
+  /** 上次使用的填充 / 线条 / 阴影（记在本地）；null 表示还没用过。 */
+  lastUsed: LastUsedStyle;
+  /** 记下这次用过的值（只给要记的那几项）。 */
+  rememberLastUsed: (patch: Partial<LastUsedStyle>) => void;
+  /** 当前主题的「主题颜色」：引擎下发，按基准色分组、每组 5 档（亮 → 暗）。没套主题时是默认主题的。 */
+  themeColors: readonly string[];
+  /** 当前主题的填充取色序列（浅 → 深）；第一个是「上次使用的填充」还没有时主体套用的颜色。 */
+  themeFills: readonly string[];
+  /** 当前主题的线条色：「上次使用的线条」还没有时主体套用的颜色。 */
+  themeLine: string;
+  /** 当前主题的快速样式（图形 / 连接线 / 文本框三类）；还没取到时为 null。 */
+  quickStyles: QuickStyleCatalog | null;
+  /** 「大小」里锁定纵横比的开关（记在本地）。 */
+  keepRatio: boolean;
+  setKeepRatio: (value: boolean) => void;
   /** 幻灯片演示：从首页开始 / 从当前页开始（放到最后一页）/ 只预览当前页。 */
   present: (mode: "first" | "current" | "preview") => void;
   /** 自定义幻灯片：打开「勾选要演示的页面」对话框。 */
@@ -167,6 +222,36 @@ export interface EditorActions {
    * 没在编辑就新建一个文本框并写入它。
    */
   insertSymbolChar: (char: string) => void;
+  /** 全选当前页的未锁定元素（成组的按整组选）。 */
+  selectAll: () => void;
+  /** 按类型选择：选中当前页上指定种类的未锁定元素（成组的按整组选）。 */
+  selectByKind: (kinds: ElementKind[]) => void;
+  /** 打开「按类型选择」对话框（勾选种类，确定后调 `selectByKind`）。 */
+  openSelectByKind: () => void;
+  /** 嵌套选择：点组成员 / 框到组成员只选成员，不扩成整组。 */
+  nestedPick: boolean;
+  setNestedPick: (nested: boolean) => void;
+  /** 「形状」工具当前用的绘图工具；选一个就切到绘图工具。 */
+  drawTool: DrawTool;
+  setDrawTool: (tool: DrawTool) => void;
+  /** 连接线工具当前的线型；选一种就切到连接线工具。 */
+  connectorKind: ConnectorKind;
+  setConnectorKind: (kind: ConnectorKind) => void;
+  /** 重复当前工具：开着时画完一个图形 / 一条线 / 一个文本框后不回选择工具（F4 切换）。 */
+  repeatTool: boolean;
+  setRepeatTool: (repeat: boolean) => void;
+  /** 新画的连接线自动避障（没选中连接线时的默认值；选中了连接线时改那几条，走 `setStyle`）。 */
+  avoidObstacles: boolean;
+  setAvoidObstacles: (avoid: boolean) => void;
+  /** 改选中元素的文字块属性（自动换行 / 文本框大小随文字走）；为 null 的不改。 */
+  setTextProps: (patch: TextPropsPatch) => void;
+  /** 格式刷锁定（双击按钮）：套用一次后不收，接着套到后面选中的元素上；Esc 或再点按钮解除。 */
+  formatBrushLocked: boolean;
+  lockFormatBrush: () => void;
+  /** 打开「选择性粘贴」对话框：列出剪贴板现有内容能粘成的格式。 */
+  openPasteSpecial: () => void;
+  /** 选择性粘贴：按给定格式粘贴（图形数据走与「粘贴」同一条路，纯文本粘成文本框）。 */
+  pasteSpecial: (format: PasteFormat) => void;
 }
 
 const noop = () => undefined;
@@ -202,6 +287,16 @@ const EMPTY_ACTIONS: EditorActions = {
   view: DEFAULT_VIEW,
   setView: noop,
   openPanel: noop,
+  styleTab: "fill",
+  openStyleTab: noop,
+  lastUsed: EMPTY_LAST_USED,
+  rememberLastUsed: noop,
+  themeColors: [],
+  themeFills: [],
+  themeLine: "",
+  quickStyles: null,
+  keepRatio: false,
+  setKeepRatio: noop,
   present: noop,
   openCustomSlideshow: noop,
   zoom: 1,
@@ -220,6 +315,24 @@ const EMPTY_ACTIONS: EditorActions = {
   closeDocument: noop,
   pageStats: () => Promise.resolve([]),
   insertSymbolChar: noop,
+  selectAll: noop,
+  selectByKind: noop,
+  openSelectByKind: noop,
+  nestedPick: false,
+  setNestedPick: noop,
+  drawTool: "rectangle",
+  setDrawTool: noop,
+  connectorKind: "orthogonal",
+  setConnectorKind: noop,
+  repeatTool: false,
+  setRepeatTool: noop,
+  avoidObstacles: true,
+  setAvoidObstacles: noop,
+  setTextProps: noop,
+  formatBrushLocked: false,
+  lockFormatBrush: noop,
+  openPasteSpecial: noop,
+  pasteSpecial: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);
@@ -238,16 +351,19 @@ export function styleChange(patch: Partial<StyleChange>): StyleChange {
     end_arrow: null,
     connector_kind: null,
     shadow: null,
+    // 文字色是可选字段：不带就是不改（带了 null 也不改）
+    ...(patch.text_color === undefined ? {} : { text_color: patch.text_color }),
     ...patch,
   };
 }
 
-/** 线条的字段级补丁：没给的字段为 null（不改）。 */
+/** 线条的字段级补丁：没给的字段为 null（不改）。透明度是可选字段，没给就不带。 */
 export function strokePatch(patch: Partial<StrokePatch>): StrokePatch {
   return {
     color: patch.color ?? null,
     width: patch.width ?? null,
     dash: patch.dash ?? null,
+    ...(patch.opacity !== undefined ? { opacity: patch.opacity } : {}),
   };
 }
 

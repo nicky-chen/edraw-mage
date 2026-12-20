@@ -64,6 +64,17 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 commands::doc::handle_doc_restore(state)
             })
         }),
+        ("doc_list", |state, _body| {
+            let guard = state.lock().map_err(|_| AppError::StateLock)?;
+            let res = commands::doc::handle_doc_list(&guard)?;
+            serde_json::to_value(res).map_err(AppError::from)
+        }),
+        ("doc_open", |state, body| {
+            bridge(state, body, "req", commands::doc::handle_doc_open)
+        }),
+        ("doc_close", |state, body| {
+            bridge(state, body, "req", commands::doc::handle_doc_close)
+        }),
         ("scene_get", |state, body| {
             bridge(state, body, "req", |state, req| {
                 commands::doc::handle_scene_get(state, req)
@@ -93,6 +104,15 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         }),
         ("arrange", |state, body| {
             bridge(state, body, "req", commands::arrange::handle_arrange)
+        }),
+        // 只读的目录类命令：不碰引擎状态，解析出入参直接调处理函数
+        ("quick_style_catalog", |_state, body| {
+            let raw = body.get("req").cloned().unwrap_or(Value::Null);
+            let req = serde_json::from_value(raw).map_err(|err| {
+                AppError::InvalidInput(format!("参数 req 缺失或格式不正确: {err}"))
+            })?;
+            let res = commands::theme::handle_quick_style_catalog(req)?;
+            serde_json::to_value(res).map_err(AppError::from)
         }),
         ("clipboard", |state, body| {
             bridge(state, body, "req", commands::arrange::handle_clipboard)
@@ -175,6 +195,27 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("selection_marquee", |state, body| {
             bridge(state, body, "req", commands::edit::handle_selection_marquee)
         }),
+        ("selection_by_kind", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::arrange::handle_selection_by_kind,
+            )
+        }),
+        ("clipboard_export", |state, _body| {
+            let mut state = state.lock().map_err(|_| AppError::StateLock)?;
+            let res = commands::arrange::handle_clipboard_export(&mut state)?;
+            serde_json::to_value(res).map_err(AppError::from)
+        }),
+        ("clipboard_import", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::arrange::handle_clipboard_import,
+            )
+        }),
         ("element_delete", |state, body| {
             bridge(state, body, "req", commands::edit::handle_element_delete)
         }),
@@ -221,7 +262,8 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 body,
                 "req",
                 commands::templates::handle_doc_new_from_template,
-            )        }),
+            )
+        }),
     ]
 }
 

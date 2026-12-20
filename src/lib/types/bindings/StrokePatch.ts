@@ -4,4 +4,8 @@ import type { DashStyle } from "./DashStyle";
 /**
  * 线条的字段级补丁：只改给出的字段。
  */
-export type StrokePatch = { color: string | null, width: number | null, dash: DashStyle | null, };
+export type StrokePatch = { color: string | null, width: number | null, dash: DashStyle | null, 
+/**
+ * 不透明度（0–1）；旧请求不带这个字段时不改。
+ */
+opacity?: number, };

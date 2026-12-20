@@ -11,6 +11,8 @@ import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
 import { isSymbolDrag, readSymbolDrop, type SymbolDragPayload } from "@/library/symbolDrag";
+import { insertShape, pickAt } from "@/lib/ipc";
+import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { Endpoint } from "@/lib/types/bindings/Endpoint";
 import type { GestureKind } from "@/lib/types/bindings/GestureKind";
 import type { Handle } from "@/lib/types/bindings/Handle";
@@ -22,10 +24,10 @@ import {
   formatShortcutField,
   formatToggle,
   useEditorActions,
+  type DrawTool,
   type Tool,
   type ViewSettings,
-} from "@/lib/editorActions";
-import {
+} from "@/lib/editorActions";import {
   PAGE,
   PAGE_MARGIN,
   RULER,
@@ -310,6 +312,28 @@ export function ShadowFilter({ item }: { item: RenderItem }) {
   );
 }
 
+/** 元素渐变填充的 id（每个渐变填充的元素一份，定义在页面 `<defs>` 里）。 */
+const gradientIdOf = (id: string) => `canvas-gradient-${id}`;
+
+/** 渐变填充的 SVG 定义：端点是元素局部坐标（引擎按 CSS 线性渐变的规则算好），旋转 / 镜像跟着元素走。 */
+function GradientDef({ item }: { item: RenderItem }) {
+  const gradient = item.gradient;
+  if (!gradient || item.fill === null) return null;
+  return (
+    <linearGradient
+      id={gradientIdOf(item.id)}
+      gradientUnits="userSpaceOnUse"
+      x1={gradient.x1}
+      y1={gradient.y1}
+      x2={gradient.x2}
+      y2={gradient.y2}
+    >
+      <stop offset="0" stopColor={item.fill} />
+      <stop offset="1" stopColor={gradient.to} />
+    </linearGradient>
+  );
+}
+
 /** 悬浮「+」离图形边的间距、半径与十字半长（屏幕 px，随缩放换算成文档单位）。 */
 const QUICK_ADD_GAP = 18;
 const QUICK_ADD_RADIUS = 9;
@@ -337,11 +361,18 @@ const ENDPOINT_RADIUS = 5;
 const WAYPOINT_RADIUS = 4;
 /** 连接线的命中区宽度（屏幕 px）：线本身很细，垫一条透明宽线才好点中。 */
 const CONNECTOR_HIT_WIDTH = 12;
-/** 「文本」工具与双击空白放进页面的文本框尺寸（pt）。 */
+/** 「文本」工具单击（与双击空白）时放进页面的文本框尺寸（pt）；拖出多大就是多大。 */
 const TEXT_BOX = { width: 160, height: 40 };
+/** 绘图工具单击时落下的默认尺寸（pt）：取参考软件的默认设置（RectWidth / RectHeight / EllipseWidth / EllipseHeight）。 */
+const DRAW_DEFAULTS = {
+  rectangle: { width: 100, height: 22 },
+  ellipse: { width: 160, height: 100 },
+} as const;
 /** 按下到松开不超过这么多屏幕像素算「点了一下」（没拖动）。 */
 /** 拖动阈值（屏幕像素）：指针挪出这么多才算拖，否则按下再松开只是点击（手抖、双击的第二下不算拖）。 */
 const DRAG_THRESHOLD = 4;
+/** 画完一个图形 / 文本框之后这么久之内（毫秒）的双击不算数：那是画的那一下点快了，不是要编辑文字或再放文本框。 */
+const AFTER_PLACE_DBLCLICK_MS = 500;
 
 /** 单个元素的渲染节点。`data-element-id` 是前端识别点中元素的唯一依据。
  *  `hideText`：双击编辑期间文字由 HTML 覆盖层显示，这里的文字行先藏起来。
@@ -359,14 +390,38 @@ export function ItemNode({
 }) {
   const shapeTransform = itemTransform(item, true);
   const textTransform = itemTransform(item, false);
+  // 填充：单色是色值，渐变指向 <defs> 里的定义；填充 / 线条的透明度不是 1 时才写属性
+  const fillPaint =
+    item.gradient && item.fill !== null
+      ? `url(#${gradientIdOf(item.id)})`
+      : (item.fill ?? "none");
+  const fillOpacity = item.fill_opacity !== 1 ? item.fill_opacity : undefined;
+  const strokeOpacity = item.stroke_opacity !== 1 ? item.stroke_opacity : undefined;
   const pathProps = {
     d: item.path ?? undefined,
-    fill: item.fill ?? "none",
+    fill: fillPaint,
+    fillOpacity,
     stroke: item.stroke,
+    strokeOpacity,
     strokeWidth: item.stroke_width,
     strokeDasharray: item.stroke_dasharray ?? undefined,
     strokeLinejoin: "round" as const,
     strokeLinecap: "round" as const,
+  };
+  // 文本框的底与边框：没有填充时垫一块透明的（放大命中区），有线就照画
+  const boxStroke = item.stroke_width > 0 && item.stroke_opacity > 0;
+  const boxProps = {
+    x: 0,
+    y: 0,
+    width: item.width,
+    height: item.height,
+    transform: textTransform,
+    fill: item.fill === null ? "transparent" : fillPaint,
+    fillOpacity,
+    stroke: boxStroke ? item.stroke : "none",
+    strokeOpacity,
+    strokeWidth: boxStroke ? item.stroke_width : undefined,
+    strokeDasharray: boxStroke ? (item.stroke_dasharray ?? undefined) : undefined,
   };
   return (
     <g data-element-id={item.id}>
@@ -392,16 +447,7 @@ export function ItemNode({
           strokeWidth={CONNECTOR_HIT_WIDTH / zoom}
         />
       )}
-      {item.kind === "text" && (
-        <rect
-          x={0}
-          y={0}
-          width={item.width}
-          height={item.height}
-          transform={textTransform}
-          fill="transparent"
-        />
-      )}
+      {item.kind === "text" && <rect data-text-box {...boxProps} />}
       {item.path && item.shadow && (
         // 带阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图形旋转
         <g transform={`translate(${item.x} ${item.y})`} filter={`url(#${shadowFilterId(item.id)})`}>
@@ -416,6 +462,7 @@ export function ItemNode({
           transform={shapeTransform}
           fill="none"
           stroke={item.stroke}
+          strokeOpacity={strokeOpacity}
           strokeWidth={item.stroke_width}
           strokeDasharray={item.stroke_dasharray ?? undefined}
           strokeLinejoin="round"
@@ -423,7 +470,13 @@ export function ItemNode({
         />
       )}
       {item.marker_path && (
-        <path d={item.marker_path} transform={shapeTransform} fill={item.stroke} stroke="none" />
+        <path
+          d={item.marker_path}
+          transform={shapeTransform}
+          fill={item.stroke}
+          fillOpacity={strokeOpacity}
+          stroke="none"
+        />
       )}
       {!hideText &&
         item.text.map((line, index) => (
@@ -902,6 +955,8 @@ function TextEditor({
         fontSize: `${(style?.font_size ?? 10) * zoom}px`,
         // 行距用排版的真实行高（字体行高 × 用户设的行距倍数），编辑时和提交后一致
         lineHeight: `${lineHeightOf(style) * zoom}px`,
+        // 关了自动换行的文字：编辑框也不折行（每段一行，超出元素框的部分照样显示）
+        whiteSpace: item.text_wrap === false ? "pre" : undefined,
         color: style?.color,
         fontWeight: style?.bold ? "bold" : undefined,
         fontStyle: style?.italic ? "italic" : undefined,
@@ -930,6 +985,15 @@ type Drag =
   | { kind: "gesture" }
   /** 平移视口（空格 / 中键拖拽）：不发手势，只改前端的平移偏移。 */
   | { kind: "pan" }
+  /** 绘图 / 文本工具按下了：拖出橡皮筋预览（纯视图，不等引擎往返），松手才落图形 / 文本框。
+   *  `tool` 记下按下时用的是哪个工具；画到一半按 Esc 退出了工具，这一下作废（见 `cancelDrawing`）。 */
+  | {
+      kind: "drawing";
+      tool: "draw" | "text";
+      press: Point;
+      clientX: number;
+      clientY: number;
+    }
   /** 等引擎往返（拾取、开手势）期间：这时的松开先记下，往返一完成立刻按它收尾。 */
   | { kind: "starting" }
   /** 按下了还没拖起来：指针挪过拖动阈值才真正开手势，原地按下再松开只是一次点击。 */
@@ -947,6 +1011,41 @@ type Drag =
     };
 
 type PendingDrag = Extract<Drag, { kind: "pending" }>;
+type DrawingDrag = Extract<Drag, { kind: "drawing" }>;
+
+/** 橡皮筋预览（文档坐标）：按下点到当前指针的矩形；`kind` 记下按下时用的是哪个工具。 */
+interface RubberBand {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  kind: "rectangle" | "ellipse" | "text";
+}
+
+/** 绘图 / 文本工具的橡皮筋：矩形 / 椭圆 / 文本框的虚线轮廓。只是预览，几何以引擎落的为准。 */
+function DrawPreview({ band, zoom }: { band: RubberBand; zoom: number }) {
+  const kind = band.kind;
+  const stroke = {
+    className: "fill-primary/10 stroke-primary",
+    strokeWidth: 1 / zoom,
+    strokeDasharray: `${4 / zoom} ${3 / zoom}`,
+  };
+  return (
+    <g data-canvas="draw-preview" aria-hidden="true">
+      {kind === "ellipse" ? (
+        <ellipse
+          cx={band.x + band.width / 2}
+          cy={band.y + band.height / 2}
+          rx={band.width / 2}
+          ry={band.height / 2}
+          {...stroke}
+        />
+      ) : (
+        <rect x={band.x} y={band.y} width={band.width} height={band.height} {...stroke} />
+      )}
+    </g>
+  );
+}
 
 /** 指针位置（屏幕坐标 + 修饰键）：等引擎往返的异步流程里不再碰 React 事件，先抄下来。 */
 type PointerSample = { clientX: number; clientY: number; shift: boolean; alt: boolean };
@@ -1020,6 +1119,18 @@ export interface CanvasStageProps {
   onToolChange: (tool: Tool) => void;
   /** 从符号库拖了一个符号、在视口里松开：给出拖动载荷与松开处的页面坐标。不走手势协议，是一次性的插入。 */
   onSymbolDrop?: (payload: SymbolDragPayload, point: Point) => void;
+  /** 「形状」工具当前画的东西；`line` 是线条工具（两头没有箭头的直线）。 */
+  drawTool: DrawTool;
+  /** 连接线工具当前的线型：新拉的线按它画。 */
+  connectorKind: ConnectorKind;
+  /** 新拉的线自动避障（没选中连接线时的默认值）。 */
+  avoidObstacles: boolean;
+  /** 重复当前工具：画完一个图形 / 一条线 / 一个文本框后不回选择工具。 */
+  repeatTool: boolean;
+  /** 嵌套选择：点组成员 / 框到组成员只选成员，不扩成整组。 */
+  nestedPick: boolean;
+  /** 格式刷：已吸取样式的源元素；非空时画布换光标提示「点一下套用」。 */
+  formatBrush: string | null;
 }
 
 /** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带。 */
@@ -1036,6 +1147,12 @@ export function CanvasStage({
   tool,
   onToolChange,
   onSymbolDrop,
+  drawTool,
+  connectorKind,
+  avoidObstacles,
+  repeatTool,
+  nestedPick,
+  formatBrush,
 }: CanvasStageProps) {
   const { t } = useTranslation();
   // 「参考线」的开关同时管吸附：关着时拖动不吸附
@@ -1052,6 +1169,10 @@ export function CanvasStage({
   const drag = useRef<Drag>({ kind: "idle" });
   /** 按住空格：拖画布 = 平移视口。 */
   const [spaceHeld, setSpaceHeld] = useState(false);
+  /** 绘图 / 文本工具的橡皮筋（文档坐标）；没在拖时为 null。 */
+  const [rubber, setRubber] = useState<RubberBand | null>(null);
+  /** 上一次用绘图 / 文本工具落下东西的时刻（`Date.now()`），给双击识别当冷却。 */
+  const placedAt = useRef(0);
   const [panning, setPanning] = useState(false);
   /** 平移拖拽起点：按下时的指针位置与当时的平移偏移。 */
   const panDrag = useRef<{ x: number; y: number; pan: Pan } | null>(null);
@@ -1228,6 +1349,7 @@ export function CanvasStage({
       pressSeq.current += 1;
       releasedEarly.current = null;
       pressInSelection.current = null;
+      setRubber(null);
       stopAutoPan();
       if (current.kind !== "gesture") return;
       const last = lastPointer.current;
@@ -1244,6 +1366,18 @@ export function CanvasStage({
       stopAutoPan();
     };
   }, [finish, stopAutoPan]);
+
+  /** 画到一半作废：橡皮筋收掉，松手时不再落图形 / 文本框。 */
+  const cancelDrawing = useCallback(() => {
+    drag.current = { kind: "idle" };
+    setRubber(null);
+  }, []);
+  // 画到一半工具被切走（拖动中按 Esc 退出工具、功能区换了别的工具）：这一下作废。
+  // 还在绘图 / 文本工具上就不算切走（刚挂载、重复模式下重选同一个工具）
+  useEffect(() => {
+    if (tool === "draw" || tool === "text") return;
+    if (drag.current.kind === "drawing") cancelDrawing();
+  }, [tool, cancelDrawing]);
 
   // 缩放变化后重取场景：选中框手柄的位置按屏幕像素恒定，跟缩放相关。
   const loadScene = session.loadScene;
@@ -1294,6 +1428,100 @@ export function CanvasStage({
     return id && (kind === "shape" || kind === "text")
       ? { kind: "port", element_id: id, port: { kind: "auto" } }
       : { kind: "free", point };
+  };
+  /** 拉连接线的手势：带上工具当前的线型与避障默认值。都是默认值（直角、避障）就不带字段，
+   *  请求与没有这两个选项时一模一样。 */
+  const connectGesture = (start: Endpoint): GestureKind => ({
+    kind: "connect",
+    start,
+    ...(connectorKind !== "orthogonal" ? { connector: connectorKind } : {}),
+    ...(!avoidObstacles ? { avoid: false } : {}),
+  });
+  /** 线条工具的手势：两头没有箭头的直线，不钉到图形上。 */
+  const lineGesture = (point: Point): GestureKind => ({
+    kind: "connect",
+    start: { kind: "free", point },
+    connector: "straight",
+    plain: true,
+    ...(!avoidObstacles ? { avoid: false } : {}),
+  });
+  /** 拾取。嵌套选择时点组成员只选该成员：会话的拾取没有这个开关，直接发带 `nested` 的命令再重取场景
+   *  （场景要经会话才会换掉画布手里的那份）。引擎不收时退回会话的拾取，出错由会话报出来。 */
+  const pick = (x: number, y: number, additive: boolean): Promise<SceneDto | null> => {
+    if (!nestedPick) return session.pick(x, y, zoom, additive);
+    return pickAt({ x, y, zoom, additive, nested: true })
+      .catch(() => session.pick(x, y, zoom, additive))
+      .then(() => session.loadScene(zoom));
+  };
+  /** 用绘图工具落一个图形：`exact` 让引擎就按给定矩形落、不找空位。会话的插入没有这两个开关，
+   *  同样是直接发命令再重取场景。 */
+  const drawShape = async (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    square: boolean,
+  ) => {
+    try {
+      await insertShape({
+        shape: drawTool === "ellipse" ? "ellipse" : "rectangle",
+        x,
+        y,
+        width,
+        height,
+        zoom,
+        within: null,
+        stencil: null,
+        exact: true,
+        square,
+      });
+    } catch {
+      // 引擎没收下就什么都不落
+    }
+    await session.loadScene(zoom);
+  };
+  /** 绘图 / 文本工具松手：拖出过橡皮筋就按拖出来的落下去；只是点了一下，按默认尺寸落在点击处。 */
+  const releaseDrawing = async (drawing: DrawingDrag, event: ReactPointerEvent<HTMLDivElement>) => {
+    setRubber(null);
+    const point = toDoc(event);
+    const dx = point.x - drawing.press.x;
+    const dy = point.y - drawing.press.y;
+    const dragged =
+      Math.hypot(event.clientX - drawing.clientX, event.clientY - drawing.clientY) >=
+      DRAG_THRESHOLD;
+    if (!repeatTool) onToolChange("select");
+    placedAt.current = Date.now();
+    if (drawing.tool === "text") {
+      const box = dragged
+        ? {
+            x: Math.min(drawing.press.x, point.x),
+            y: Math.min(drawing.press.y, point.y),
+            width: Math.max(1, Math.abs(dx)),
+            height: Math.max(1, Math.abs(dy)),
+          }
+        : {
+            x: drawing.press.x - TEXT_BOX.width / 2,
+            y: drawing.press.y - TEXT_BOX.height / 2,
+            ...TEXT_BOX,
+          };
+      const next = await session.insertTextBox(box.x, box.y, box.width, box.height, zoom);
+      onEditingChange(next?.selection?.ids[0] ?? null);
+      return;
+    }
+    if (!dragged) {
+      // 单击：按参考软件的默认尺寸落在点击处（中心对准点击的位置）
+      const { width, height } = DRAW_DEFAULTS[drawTool === "ellipse" ? "ellipse" : "rectangle"];
+      await drawShape(
+        drawing.press.x - width / 2,
+        drawing.press.y - height / 2,
+        width,
+        height,
+        false,
+      );
+      return;
+    }
+    // 拖出来的矩形：按下点 + 到当前指针的有向距离交给引擎；等比（Shift）的归一也在引擎里做
+    await drawShape(drawing.press.x, drawing.press.y, dx, dy, event.shiftKey);
   };
 
   // 指针事件挂在视口容器上而不是页面 SVG 上：页面外的灰色工作区同样能清空选择、拉出框选
@@ -1430,7 +1658,7 @@ export function CanvasStage({
       // 右键：选中指针下的元素（已在选择集里就不动——多选的右键菜单作用于整个选择集）
       const id = elementIdAt(target);
       if (id && !(scene.selection?.ids ?? []).includes(id)) {
-        void session.pick(point.x, point.y, zoom, false);
+        void pick(point.x, point.y, false);
       }
       return;
     }
@@ -1492,21 +1720,20 @@ export function CanvasStage({
       return;
     }
 
-    // 工具态：点一下放文本框 / 拖一条连接线，用完回到选择工具
-    if (tool === "text") {
-      onToolChange("select");
-      const next = await session.insertTextBox(
-        point.x - TEXT_BOX.width / 2,
-        point.y - TEXT_BOX.height / 2,
-        TEXT_BOX.width,
-        TEXT_BOX.height,
-        zoom,
-      );
-      onEditingChange(next?.selection?.ids[0] ?? null);
+    // 工具态：绘图 / 文本工具按下后拖出橡皮筋预览，松手落下去（不等引擎往返）；
+    // 连接线与线条工具拖一条线。开着「重复当前工具」时画完不回选择工具
+    if (tool === "draw" && drawTool !== "line") {
+      drag.current = { kind: "drawing", tool: "draw", press: point, ...sample };
       return;
     }
-    if (tool === "connector") {
-      pending({ kind: "connect", start: freeStart(target, point) });
+    if (tool === "draw" || tool === "connector") {
+      pending(tool === "draw" ? lineGesture(point) : connectGesture(freeStart(target, point)));
+      return;
+    }
+    if (tool === "text") {
+      // 正在输入时点画布只是结束这次输入（失焦提交）：重复模式下也不在同一下里接着放新框
+      if (editing) return;
+      drag.current = { kind: "drawing", tool: "text", press: point, ...sample };
       return;
     }
 
@@ -1515,14 +1742,13 @@ export function CanvasStage({
     // 极速连接：悬浮着的图形的胶点也能直接拉线（不必先选中它）
     const glueSource = dataAttr(target, "data-for") ?? focusId;
     if (glue !== null && glueSource) {
-      pending({
-        kind: "connect",
-        start: {
+      pending(
+        connectGesture({
           kind: "port",
           element_id: glueSource,
           port: { kind: "index", index: Number(glue) },
-        },
-      });
+        }),
+      );
       return;
     }
 
@@ -1555,7 +1781,7 @@ export function CanvasStage({
       } else {
         // 先拾取（选中它）；拖起来再开拖
         drag.current = { kind: "starting" };
-        const picked = await session.pick(point.x, point.y, zoom, additive);
+        const picked = await pick(point.x, point.y, additive);
         if (waitOver()) return;
         drag.current = {
           kind: "pending",
@@ -1570,11 +1796,17 @@ export function CanvasStage({
     }
     // 空白处：清空选择（按着加选键不清），拖起来再框选；引擎按容差命中了东西（细线等）就按移动处理
     drag.current = { kind: "starting" };
-    const picked = await session.pick(point.x, point.y, zoom, additive);
+    const picked = await pick(point.x, point.y, additive);
     if (waitOver()) return;
+    const marqueeing = !picked?.selection;
     drag.current = {
       kind: "pending",
-      gesture: { kind: picked?.selection ? "move" : "marquee" },
+      // 嵌套选择：框到组成员只选成员（引擎扩组前先看这个开关）
+      gesture: marqueeing
+        ? nestedPick
+          ? { kind: "marquee", nested: true }
+          : { kind: "marquee" }
+        : { kind: "move" },
       copy: false,
       press: point,
       selection: picked?.selection?.ids ?? [],
@@ -1597,6 +1829,10 @@ export function CanvasStage({
     }
     const current = drag.current;
     drag.current = { kind: "idle" };
+    if (current.kind === "drawing") {
+      void releaseDrawing(current, event);
+      return;
+    }
     if (current.kind === "pending") {
       releaseClick(current, event);
       return;
@@ -1607,7 +1843,7 @@ export function CanvasStage({
     const mods = modsOf(sampleOf(event));
     lastPointer.current = { x: point.x, y: point.y, mods };
     void finish(point, mods).then(() => {
-      if (tool !== "select") onToolChange("select");
+      if (tool !== "select" && !repeatTool) onToolChange("select");
     });
   };
 
@@ -1616,12 +1852,12 @@ export function CanvasStage({
   const releaseClick = (pending: PendingDrag, event: ReactPointerEvent<HTMLDivElement>) => {
     const press = pressInSelection.current;
     pressInSelection.current = null;
-    if (tool !== "select") onToolChange("select");
+    if (tool !== "select" && !repeatTool) onToolChange("select");
     if (pending.gesture.kind !== "move" && pending.gesture.kind !== "marquee") return;
     if (press === null) return;
     const point = toDoc(event);
     if (additivePick(event)) {
-      void session.pick(point.x, point.y, zoom, true);
+      void pick(point.x, point.y, true);
       return;
     }
     const clicked =
@@ -1663,6 +1899,30 @@ export function CanvasStage({
           y: start.pan.y - (event.clientY - start.y),
         });
       }
+      return;
+    }
+    if (drag.current.kind === "drawing") {
+      const drawing = drag.current;
+      // 抬起没送到这里（捕获失败后在画布外松开）：无按键的移动视同抬起
+      if (event.buttons === 0) {
+        onPointerUp(event);
+        return;
+      }
+      // 没挪出拖动阈值：还是「按着没拖」，不出橡皮筋（手抖、双击的第一下都不算）
+      if (
+        Math.hypot(event.clientX - drawing.clientX, event.clientY - drawing.clientY) <
+        DRAG_THRESHOLD
+      )
+        return;
+      const point = toDoc(event);
+      lastPointer.current = { x: point.x, y: point.y, mods: modsOf(sampleOf(event)) };
+      setRubber({
+        x: Math.min(drawing.press.x, point.x),
+        y: Math.min(drawing.press.y, point.y),
+        width: Math.abs(point.x - drawing.press.x),
+        height: Math.abs(point.y - drawing.press.y),
+        kind: drawing.tool === "text" ? "text" : drawTool === "ellipse" ? "ellipse" : "rectangle",
+      });
       return;
     }
     if (drag.current.kind === "pending") {
@@ -1726,6 +1986,8 @@ export function CanvasStage({
    *  所以不信任 `event.target`，按最近一次按下的目标识别；编辑中或工具态下的双击不处理。 */
   const onDoubleClick = async (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!scene || editing || tool !== "select") return;
+    // 刚用绘图 / 文本工具画过：紧跟着的双击是那一下点快了，不再放文本框 / 进文字编辑
+    if (Date.now() - placedAt.current < AFTER_PLACE_DBLCLICK_MS) return;
     const target = pressTarget.current;
     // 按在手柄 / 胶点 / 「+」 / 端点 / 拐点上：那是在操作选区与连线（连点两下多半是手快），
     // 不是双击编辑文字，更不能当成点了空白去放文本框
@@ -1752,16 +2014,18 @@ export function CanvasStage({
     onEditingChange(next?.selection?.ids[0] ?? null);
   };
 
-  // 连接线 / 文本工具：光标提示当前是「画线」还是「放文本」
+  // 工具态与格式刷：光标提示当前是「画线 / 画图形」还是「放文本」，或「点一下套用样式」
   const canvasCursor = panning
     ? "cursor-grabbing"
     : spaceHeld
       ? "cursor-grab"
-      : tool === "connector"
-        ? "cursor-crosshair"
-        : tool === "text"
-          ? "cursor-text"
-          : "";
+      : formatBrush !== null
+        ? "cursor-copy"
+        : tool === "connector" || tool === "draw"
+          ? "cursor-crosshair"
+          : tool === "text"
+            ? "cursor-text"
+            : "";
 
   return (
     <div className="flex min-w-0 flex-1 flex-col border-l border-border bg-background">
@@ -1826,6 +2090,9 @@ export function CanvasStage({
                 <defs>
                   {scene?.items.map((item) => (
                     <ShadowFilter key={item.id} item={item} />
+                  ))}
+                  {scene?.items.map((item) => (
+                    <GradientDef key={`gradient-${item.id}`} item={item} />
                   ))}
                   {view.grid && (
                     <pattern
@@ -1901,6 +2168,7 @@ export function CanvasStage({
                   />
                 )}
                 {scene && <Overlays scene={scene} zoom={zoom} guides={view.guides} />}
+                {rubber && <DrawPreview band={rubber} zoom={zoom} />}
               </svg>
               {editedItem && (
                 <TextEditor

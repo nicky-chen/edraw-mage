@@ -3,4 +3,8 @@
 /**
  * 指针拾取入参：命中最上层元素；`additive` = Shift 加选（再点一次取消）。
  */
-export type PickRequest = { x: number, y: number, zoom: number, additive: boolean, };
+export type PickRequest = { x: number, y: number, zoom: number, additive: boolean, 
+/**
+ * 嵌套选择：点组成员只选这个成员，不扩成整组。不给按默认（点组成员等于选整组）。
+ */
+nested?: boolean, };

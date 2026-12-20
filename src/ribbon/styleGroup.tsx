@@ -1,0 +1,285 @@
+import { useCallback, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { Icon } from "@/components/icons/Icon";
+import { styleChange, useEditorActions } from "@/lib/editorActions";
+import { quickStyleKind, selectionCaps, styleCaps } from "@/lib/selectionCaps";
+import { dashArray, matchQuickStyle, strokePatchOf } from "@/lib/styleOptions";
+import type { QuickStyle } from "@/lib/types/bindings/QuickStyle";
+import { cn } from "@/lib/utils";
+
+import { RibbonGroup } from "./RibbonControls";
+import { FillMenu, LineMenu, ShadowMenu } from "./styleMenus";
+
+/**
+ * 「开始」选项卡的样式组：左边是带圆角外框的快速样式画廊，右边一列竖排的
+ * 填充 / 线条 / 阴影分离按钮；右下角的启动器打开右侧样式面板。
+ */
+
+/** 快速样式画廊一屏放得下的缩略块数（可视宽 241 = 7 块 × 31 + 6 个间隔 × 4）。 */
+const QUICK_STYLE_VISIBLE = 7;
+/** 缩略块连间隔的宽度：滚动箭头一次走这么多。 */
+const THUMB_STEP = 35;
+
+/** 滚动箭头的状态：两头都没得滚时整个不可用。 */
+interface ScrollState {
+  overflow: boolean;
+  atStart: boolean;
+  atEnd: boolean;
+}
+
+/** 开头的状态：到头了、没到底。 */
+const NO_SCROLL: ScrollState = { overflow: false, atStart: true, atEnd: false };
+
+/** 缩略图里的线宽：真实线宽按比例缩一点，太细 / 太粗都夹到看得清的范围。 */
+const thumbStroke = (width: number) => Math.min(2.5, Math.max(0.6, width * 0.75));
+
+/** 箭头在缩略图里的小样（三角形）。 */
+function ThumbArrow({ x, forward }: { x: number; forward: boolean }) {
+  const tip = forward ? x + 4 : x - 4;
+  return (
+    <path
+      d={`M${x} 11.5 ${tip} 15.5 ${x} 19.5Z`}
+      fill="currentColor"
+      // 起点箭头朝外：把三角形翻过去
+      transform={forward ? undefined : `scale(-1 1) translate(${-2 * x} 0)`}
+    />
+  );
+}
+
+/** 一套快速样式的缩略图：按真实色值画填充、线条与文字色。 */
+function QuickStyleThumb({
+  preset,
+  kind,
+  gradientId,
+}: {
+  preset: QuickStyle;
+  kind: ReturnType<typeof quickStyleKind>;
+  gradientId: string;
+}) {
+  const { fill, stroke } = preset;
+  const painted = fill.kind !== "none" && fill.opacity > 0;
+  const solid = fill.kind === "solid";
+  const paint = !painted ? "none" : solid ? (fill.color ?? "none") : `url(#${gradientId})`;
+  // CSS 线性渐变的「角度」：0 自左向右、90 自上而下
+  const radians = ((fill.gradient?.angle ?? 90) * Math.PI) / 180;
+  const dx = Math.cos(radians) / 2;
+  const dy = Math.sin(radians) / 2;
+  const stroked = stroke.width > 0 && stroke.opacity > 0;
+  const common = {
+    fill: paint,
+    fillOpacity: painted ? fill.opacity : undefined,
+    stroke: stroked ? stroke.color : "none",
+    strokeOpacity: stroked ? stroke.opacity : undefined,
+    strokeWidth: stroked ? thumbStroke(stroke.width) : undefined,
+    strokeDasharray: stroked ? (dashArray(stroke.dash, thumbStroke(stroke.width)) ?? undefined) : undefined,
+  };
+  if (kind === "connector") {
+    return (
+      <svg viewBox="0 0 31 31" width={31} height={31} aria-hidden="true" style={{ color: stroke.color }}>
+        <line x1={4} y1={15.5} x2={27} y2={15.5} {...common} />
+        {stroked && preset.begin_arrow && preset.begin_arrow !== "none" && (
+          <ThumbArrow x={4} forward={false} />
+        )}
+        {stroked && preset.end_arrow && preset.end_arrow !== "none" && (
+          <ThumbArrow x={27} forward />
+        )}
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 31 31" width={31} height={31} aria-hidden="true">
+      {painted && !solid && fill.gradient && (
+        <defs>
+          <linearGradient id={gradientId} x1={0.5 - dx} y1={0.5 - dy} x2={0.5 + dx} y2={0.5 + dy}>
+            <stop offset="0" stopColor={fill.color ?? fill.gradient.to} />
+            <stop offset="1" stopColor={fill.gradient.to} />
+          </linearGradient>
+        </defs>
+      )}
+      {kind === "text" ? (
+        <>
+          <rect x={3.5} y={8.5} width={24} height={14} rx={1.5} {...common} />
+          <text
+            x={15.5}
+            y={19.2}
+            textAnchor="middle"
+            fontSize={9}
+            fontWeight={600}
+            fill={preset.text}
+          >
+            A
+          </text>
+        </>
+      ) : (
+        <>
+          <rect x={5.5} y={7.5} width={20} height={16} rx={2.5} {...common} />
+          <path
+            d="M11.5 15.5h8"
+            stroke={preset.text}
+            strokeWidth={1.8}
+            strokeLinecap="round"
+          />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * 快速样式画廊：带圆角外框，一屏 7 个缩略块，其余横向滚动；外框右端内侧的上下箭头
+ * 各滚一格，预设比一屏多时才能点。当前套用的那一套高亮。
+ */
+function QuickStyleGallery({
+  presets,
+  kind,
+  current,
+  disabled,
+  onPick,
+}: {
+  presets: readonly QuickStyle[];
+  kind: ReturnType<typeof quickStyleKind>;
+  /** 回显对象当前套的那一套（对不上任何一套为 null）。 */
+  current: QuickStyle | null;
+  disabled: boolean;
+  onPick: (preset: QuickStyle) => void;
+}) {
+  const { t } = useTranslation();
+  const gradientId = useId();
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [scroll, setScroll] = useState<ScrollState>(NO_SCROLL);
+  // 预设比一屏多才滚得动：这个从数据就能知道，不用量
+  const overflow = presets.length > QUICK_STYLE_VISIBLE;
+  const [seen, setSeen] = useState(presets);
+  // 预设换了（选择集从图形换成连接线…）：轨道回到开头
+  if (presets !== seen) {
+    setSeen(presets);
+    setScroll(NO_SCROLL);
+  }
+
+  /** 滚到哪了：滚动的过程中由 scroll 事件报上来。 */
+  const measure = useCallback(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const max = track.scrollWidth - track.clientWidth;
+    setScroll({
+      overflow,
+      atStart: track.scrollLeft <= 1,
+      atEnd: track.scrollLeft >= max - 1,
+    });
+  }, [overflow]);
+
+  const step = (direction: number) => {
+    const track = trackRef.current;
+    if (!track) return;
+    // jsdom 没有 scrollBy
+    track.scrollBy?.({ left: direction * THUMB_STEP, behavior: "smooth" });
+    measure();
+  };
+  const name = t("ribbon.quickStyle");
+  const hint = t("ribbon.hint.quickStyle");
+  const arrow =
+    "flex h-5 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary disabled:text-disabled disabled:hover:bg-transparent";
+
+  return (
+    <div className="flex shrink-0 items-center self-stretch rounded-md border border-border p-px">
+      <div
+        ref={trackRef}
+        onScroll={measure}
+        className="gallery-track flex w-quick-gallery shrink-0 scroll-smooth gap-1 overflow-x-auto"
+      >
+        {presets.map((preset, index) => {
+          const active = preset.id === current?.id;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              title={`${name} ${index + 1}：${hint}`}
+              aria-label={`${name} ${index + 1}`}
+              aria-pressed={active}
+              disabled={disabled}
+              onClick={() => onPick(preset)}
+              className={cn(
+                "flex h-quick-thumb w-quick-thumb shrink-0 items-center justify-center rounded-sm border disabled:opacity-50",
+                active
+                  ? "border-primary bg-accent"
+                  : "border-border hover:border-primary disabled:hover:border-border",
+              )}
+            >
+              <QuickStyleThumb preset={preset} kind={kind} gradientId={gradientId} />
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex h-full w-4 shrink-0 flex-col items-stretch justify-center">
+        <button
+          type="button"
+          title={t("ribbon.quickStyleGalleryPrev")}
+          aria-label={t("ribbon.quickStyleGalleryPrev")}
+          disabled={disabled || !overflow || scroll.atStart}
+          onClick={() => step(-1)}
+          className={arrow}
+        >
+          <Icon name="caretUp" size={10} />
+        </button>
+        <button
+          type="button"
+          title={t("ribbon.quickStyleGalleryNext")}
+          aria-label={t("ribbon.quickStyleGalleryNext")}
+          disabled={disabled || !overflow || scroll.atEnd}
+          onClick={() => step(1)}
+          className={arrow}
+        >
+          <Icon name="caretDown" size={10} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 「开始」选项卡的样式组。 */
+export function StyleGroup() {
+  const { t } = useTranslation();
+  const actions = useEditorActions();
+  const sel = selectionCaps(actions.scene);
+  const caps = styleCaps(sel);
+  const kind = quickStyleKind(sel);
+  const presets = actions.quickStyles?.[kind] ?? [];
+  const current = caps.quickStyle ? matchQuickStyle(presets, sel.focus) : null;
+  const apply = (preset: QuickStyle) => {
+    const stroke = strokePatchOf(preset.stroke);
+    // 一次下发填充、线条、文字色（连接线类还带两端的箭头）：一步撤销
+    actions.setStyle(
+      styleChange({
+        fill: preset.fill,
+        stroke,
+        begin_arrow: preset.begin_arrow,
+        end_arrow: preset.end_arrow,
+        text_color: preset.text,
+      }),
+    );
+    actions.rememberLastUsed({ fill: preset.fill, stroke });
+  };
+  return (
+    <RibbonGroup
+      label={t("ribbon.groups.styles")}
+      launcher={{
+        label: t("ribbon.openStylePanel"),
+        onClick: () => actions.openPanel("style"),
+      }}
+    >
+      <QuickStyleGallery
+        presets={presets}
+        kind={kind}
+        current={current}
+        disabled={!caps.quickStyle}
+        onPick={apply}
+      />
+      <div className="flex flex-col justify-between self-stretch">
+        <FillMenu />
+        <LineMenu />
+        <ShadowMenu />
+      </div>
+    </RibbonGroup>
+  );
+}

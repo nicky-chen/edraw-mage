@@ -1,40 +1,28 @@
 import type { ComponentType, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { Alignment } from "@/lib/types/bindings/Alignment";
-import type { DashStyle } from "@/lib/types/bindings/DashStyle";
-import type { DistributeAxis } from "@/lib/types/bindings/DistributeAxis";
-import type { Reorder } from "@/lib/types/bindings/Reorder";
-import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
 import { Icon, type IconName } from "@/components/icons/Icon";
-import { ShadowChoices } from "@/components/ShadowChoices";
 import { ThemePreview } from "@/components/ThemePreview";
 import { NumberField } from "@/components/ui/NumberField";
 import documentColors from "@/lib/documentColors.json";
 import {
-  strokePatch,
-  styleChange,
   textStylePatch,
   useEditorActions,
   type RibbonTabId,
 } from "@/lib/editorActions";
 import { ZOOM_PRESETS, zoomOfPreset, zoomPresetOf } from "@/lib/zoomPresets";
-import { splitSymbolId } from "@/lib/symbolNames";
 import { cn } from "@/lib/utils";
 
 import { nextThemeId, toggleSolidBackground } from "./commandSearch";
 import { PageSetupButtons } from "./PageSettings";
 import { PlannedButton } from "./PlannedButton";
-import { BigButton, Gallery, MediumButton, RibbonGroup, SmallButton } from "./RibbonControls";
+import { BigButton, Gallery, RibbonGroup, SmallButton } from "./RibbonControls";
 import {
   BigButtonTrigger,
-  MediumButtonTrigger,
   RibbonCombo,
   RibbonMenu,
-  RibbonMenuChoices,
   RibbonMenuHeading,
   RibbonMenuList,
-  RibbonMenuSwatches,
   RibbonMenuSwatchGrid,
   useCloseRibbonMenu,
 } from "./RibbonMenu";
@@ -49,27 +37,17 @@ import {
   useTextFormat,
 } from "./fontGroup";
 import { ShapeStatsMenu } from "./ShapeStatsMenu";
+import { ArrangeGroup } from "./arrangeGroup";
+import { ClipboardGroup, ToolsGroup } from "./homeTools";
 import { SymbolPicker } from "./SymbolPicker";
+import { StyleGroup } from "./styleGroup";
 
-/** 线宽档位（pt）与线型档位：菜单里的可选项。 */
-const LINE_WIDTHS = [1, 2, 3, 4];
-const LINE_DASHES: Array<{ value: DashStyle; id: string }> = [
-  { value: "solid", id: "dashSolid" },
-  { value: "dash", id: "dashDashed" },
-  { value: "dot", id: "dashDotted" },
-  { value: "dash_dot", id: "dashDashDot" },
-];
 /** 字号加减的步长（pt）。 */
 const FONT_STEP = 2;
 /** 字号下拉里可直接选的常用值（pt）；当前字号不在其中时追加一项。 */
 const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
 /** 字号上限（pt）。 */
 const MAX_FONT_SIZE = 400;
-/** 元素宽高上限（pt），与页面尺寸上限一致。 */
-const MAX_ELEMENT_SIZE = 20_000;
-/** 方向键外的旋转档位：功能区按钮一次转 90°。 */
-const QUARTER_TURN = 90;
-
 /** 选项卡行上的一个：有内容的选项卡，或还没开放的 AI。 */
 export type RibbonTab = RibbonTabId | "ai";
 
@@ -86,16 +64,6 @@ export const RIBBON_TAB_IDS: readonly RibbonTab[] = [
 
 /** 还没开放的选项卡（禁用 + 统一提示）。 */
 export const DISABLED_TAB_IDS: readonly RibbonTab[] = ["ai"];
-
-/** 快速样式色阶：白 → 灰 → 浅蓝 → 中蓝 → 深蓝。 */
-const QUICK_STYLES = [
-  "bg-background text-foreground border-border",
-  "bg-secondary text-foreground border-border",
-  "bg-accent text-foreground border-primary/30",
-  "bg-primary/25 text-foreground border-primary/40",
-  "bg-primary/55 text-primary-foreground border-primary/60",
-  "bg-primary text-primary-foreground border-primary",
-];
 
 /** 竖排的按钮行容器。 */
 function Stack({ children, className }: { children: ReactNode; className?: string }) {
@@ -132,83 +100,22 @@ function FontSizeList({ value, onPick }: { value: number; onPick: (size: number)
   );
 }
 
-/** 阴影菜单的内容：阴影选择器是通用组件，选完收起菜单的逻辑留在这里。 */
-function ShadowMenuPicker({
-  value,
-  onPick,
-}: {
-  value: Parameters<typeof ShadowChoices>[0]["value"];
-  onPick: (patch: ShadowPatch) => void;
-}) {
-  const close = useCloseRibbonMenu();
-  return (
-    <ShadowChoices
-      value={value}
-      onPick={(patch) => {
-        onPick(patch);
-        close();
-      }}
-    />
-  );
-}
-
 function HomeTab() {
   const { t } = useTranslation();
   const actions = useEditorActions();
-  const { scene, tool, formatBrush, fonts, loadFonts } = actions;
+  const { scene, fonts, loadFonts } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   const m = (id: string) => t(`ribbon.menu.${id}`);
   const selection = scene?.selection;
   const hasSelection = (selection?.ids.length ?? 0) > 0;
-  // 样式按钮反映「第一个选中元素」的现状（线条 / 文字）
-  const focus = selection ? scene?.items.find((item) => item.id === selection.ids[0]) : undefined;
   // 文字的当前值：字体 / 字号取第一个选中元素的（它自己的文字样式，设了样式还没输入文字也给，
   // 都没有就显示新文字的默认值）；开关类按钮要对全部选中元素都成立才亮（混合态不亮），
   // 对齐方式要全部一致才标当前格
   const { style: textStyle, fontFamily, fontSize, every, align, vAlign, text } = useTextFormat();
-  const style = (patch: Parameters<typeof styleChange>[0]) => actions.setStyle(styleChange(patch));
-  // 阴影、替换形状只对图形有意义
-  const isShape = focus?.kind === "shape";
-  const canShadow = isShape;
   return (
     <>
-      <RibbonGroup>
-        {/* 格式刷：点一下吸取当前选中元素的样式，再点目标元素套用；已吸取时再点一下取消 */}
-        <BigButton
-          icon="painter"
-          label={b("formatPainter")}
-          tall
-          active={formatBrush !== null}
-          disabled={!hasSelection && formatBrush === null}
-          onClick={() =>
-            formatBrush !== null ? actions.cancelFormatBrush() : actions.armFormatBrush()
-          }
-        />
-        <div className="flex gap-0.5 pt-1.5">
-          <SmallButton
-            icon="cut"
-            label={b("cut")}
-            iconOnly
-            disabled={!hasSelection}
-            onClick={() => actions.clipboard("cut")}
-          />
-          <SmallButton
-            icon="copy"
-            label={b("copy")}
-            iconOnly
-            disabled={!hasSelection}
-            onClick={() => actions.clipboard("copy")}
-          />
-          <SmallButton
-            icon="paste"
-            label={b("paste")}
-            iconOnly
-            menu
-            onClick={() => actions.clipboard("paste")}
-          />
-        </div>
-      </RibbonGroup>
+      <ClipboardGroup />
       <RibbonGroup label={g("font")} launcher>
         <Stack>
           <Row>
@@ -342,282 +249,9 @@ function HomeTab() {
           </Row>
         </Stack>
       </RibbonGroup>
-      <RibbonGroup label={g("tools")}>
-        <Stack>
-          <Row>
-            <MediumButton
-              icon="select"
-              label={b("select")}
-              menu
-              active={tool === "select"}
-              onClick={() => actions.setTool("select")}
-            />
-            <RibbonMenu label={b("shapes")} trigger={MediumButtonTrigger} icon="shapes">
-              <SymbolPicker onPick={actions.insertSymbol} />
-            </RibbonMenu>
-          </Row>
-          <Row>
-            <MediumButton
-              icon="textTool"
-              label={b("text")}
-              menu
-              active={tool === "text"}
-              onClick={() => actions.setTool(tool === "text" ? "select" : "text")}
-            />
-            <MediumButton
-              icon="connector"
-              label={b("connector")}
-              menu
-              active={tool === "connector"}
-              onClick={() => actions.setTool(tool === "connector" ? "select" : "connector")}
-            />
-          </Row>
-        </Stack>
-      </RibbonGroup>
-      <RibbonGroup label={g("styles")}>
-        <Stack>
-          <Gallery
-            prev={t("ribbon.quickStyleGalleryPrev")}
-            next={t("ribbon.quickStyleGalleryNext")}
-          >
-            {QUICK_STYLES.map((cls, index) => (
-              <button
-                key={cls}
-                type="button"
-                aria-label={`${t("ribbon.quickStyle")} ${index + 1}`}
-                title={t("ribbon.quickStyle")}
-                disabled={!hasSelection}
-                onClick={() => {
-                  // 外观（Tailwind 类）与文档色值一一对应：色值是文档数据，见 documentColors
-                  const preset = documentColors.quickStyles[index];
-                  if (preset) {
-                    style({
-                      fill: { kind: "solid", color: preset.fill },
-                      stroke: strokePatch({ color: preset.stroke }),
-                    });
-                  }
-                }}
-                className="flex h-12 w-9 shrink-0 flex-col items-center rounded-md pt-0.5 hover:bg-secondary disabled:hover:bg-transparent"
-              >
-                <span
-                  className={cn(
-                    "flex h-6 w-6 items-center justify-center rounded-sm border text-xs",
-                    cls,
-                  )}
-                >
-                  Abc
-                </span>
-                <Icon name="caretDown" size={8} className="text-tertiary" />
-              </button>
-            ))}
-          </Gallery>
-          <Row>
-            <RibbonMenu
-              icon="fill"
-              label={b("fill")}
-              disabled={!hasSelection}
-              items={[
-                {
-                  label: m("noFill"),
-                  onPick: () => style({ fill: { kind: "none", color: null } }),
-                },
-              ]}
-            >
-              <RibbonMenuHeading>{m("fillColor")}</RibbonMenuHeading>
-              <RibbonMenuSwatches
-                colors={documentColors.palette}
-                onPick={(color) => style({ fill: { kind: "solid", color } })}
-              />
-            </RibbonMenu>
-            <RibbonMenu
-              icon="line"
-              label={b("line")}
-              disabled={!hasSelection}
-              items={[
-                {
-                  label: m("noLine"),
-                  onPick: () => style({ stroke: strokePatch({ width: 0 }) }),
-                },
-              ]}
-            >
-              <RibbonMenuHeading>{m("lineColor")}</RibbonMenuHeading>
-              <RibbonMenuSwatches
-                colors={documentColors.palette}
-                onPick={(color) =>
-                  // 原本没有线（线宽 0）时取色要顺手把线找回来
-                  style({
-                    stroke: strokePatch({
-                      color,
-                      width: focus?.stroke_width || LINE_WIDTHS[0],
-                    }),
-                  })
-                }
-              />
-              <RibbonMenuHeading>{m("lineWidth")}</RibbonMenuHeading>
-              <RibbonMenuChoices
-                options={LINE_WIDTHS.map((value) => ({ value, label: `${value}pt` }))}
-                value={focus?.stroke_width}
-                onPick={(width) => style({ stroke: strokePatch({ width }) })}
-              />
-              <RibbonMenuHeading>{m("lineDash")}</RibbonMenuHeading>
-              <RibbonMenuChoices
-                options={LINE_DASHES.map((dash) => ({ value: dash.value, label: m(dash.id) }))}
-                value={focus?.dash}
-                onPick={(dash) => style({ stroke: strokePatch({ dash }) })}
-              />
-            </RibbonMenu>
-            <RibbonMenu icon="shadow" label={b("shadow")} disabled={!hasSelection || !canShadow}>
-              <ShadowMenuPicker value={focus?.shadow} onPick={(shadow) => style({ shadow })} />
-            </RibbonMenu>
-          </Row>
-        </Stack>
-      </RibbonGroup>
-      <RibbonGroup label={g("arrange")} launcher>
-        <Stack>
-          <Row>
-            <RibbonMenu
-              icon="position"
-              label={b("position")}
-              disabled={!hasSelection}
-              items={(
-                [
-                  ["to_front", "toFront"],
-                  ["forward", "forward"],
-                  ["backward", "backward"],
-                  ["to_back", "toBack"],
-                ] as Array<[Reorder, string]>
-              ).map(([order, id]) => ({
-                label: m(id),
-                onPick: () => actions.arrange({ kind: "reorder", order }),
-              }))}
-            />
-            <RibbonMenu
-              icon="group"
-              label={b("group")}
-              disabled={!hasSelection}
-              items={[
-                { label: m("group"), onPick: () => actions.arrange({ kind: "group" }) },
-                { label: m("ungroup"), onPick: () => actions.arrange({ kind: "ungroup" }) },
-              ]}
-            />
-            <RibbonMenu
-              icon="flip"
-              label={b("flip")}
-              disabled={!hasSelection}
-              items={[
-                {
-                  label: m("flipHorizontal"),
-                  onPick: () => actions.arrange({ kind: "flip", horizontal: true }),
-                },
-                {
-                  label: m("flipVertical"),
-                  onPick: () => actions.arrange({ kind: "flip", horizontal: false }),
-                },
-              ]}
-            />
-          </Row>
-          <Row>
-            <RibbonMenu
-              icon="align"
-              label={b("align")}
-              disabled={!hasSelection}
-              items={[
-                ...(
-                  [
-                    ["left", "alignLeft"],
-                    ["center", "alignCenterH"],
-                    ["right", "alignRight"],
-                    ["top", "alignTop"],
-                    ["middle", "alignMiddle"],
-                    ["bottom", "alignBottom"],
-                  ] as Array<[Alignment, string]>
-                ).map(([alignment, id]) => ({
-                  label: m(id),
-                  onPick: () => actions.arrange({ kind: "align", alignment }),
-                })),
-                ...(
-                  [
-                    ["horizontal", "distributeH"],
-                    ["vertical", "distributeV"],
-                  ] as Array<[DistributeAxis, string]>
-                ).map(([axis, id]) => ({
-                  label: m(id),
-                  onPick: () => actions.arrange({ kind: "distribute", axis }),
-                })),
-              ]}
-            />
-            <RibbonMenu icon="size" label={b("size")} disabled={!hasSelection}>
-              <div className="flex flex-col gap-1 px-2 py-1">
-                <NumberField
-                  label={t("common.width")}
-                  value={Math.round(focus?.width ?? 0)}
-                  min={1}
-                  max={MAX_ELEMENT_SIZE}
-                  onCommit={(width) =>
-                    actions.arrange({
-                      kind: "set_size",
-                      width,
-                      height: focus?.height ?? width,
-                    })
-                  }
-                />
-                <NumberField
-                  label={t("common.height")}
-                  value={Math.round(focus?.height ?? 0)}
-                  min={1}
-                  max={MAX_ELEMENT_SIZE}
-                  onCommit={(height) =>
-                    actions.arrange({
-                      kind: "set_size",
-                      width: focus?.width ?? height,
-                      height,
-                    })
-                  }
-                />
-              </div>
-            </RibbonMenu>
-            <RibbonMenu
-              icon="lock"
-              label={b("lock")}
-              disabled={!hasSelection}
-              items={[
-                { label: m("lock"), onPick: () => actions.arrange({ kind: "lock" }) },
-                { label: m("unlock"), onPick: () => actions.arrange({ kind: "unlock" }) },
-              ]}
-            />
-          </Row>
-        </Stack>
-      </RibbonGroup>
-      <RibbonGroup label={g("replace")}>
-        <Stack>
-          <RibbonMenu
-            icon="rotate"
-            label={b("rotate")}
-            disabled={!hasSelection}
-            items={[
-              {
-                label: m("rotateRight"),
-                onPick: () => actions.arrange({ kind: "rotate", degrees: QUARTER_TURN }),
-              },
-              {
-                label: m("rotateLeft"),
-                onPick: () => actions.arrange({ kind: "rotate", degrees: -QUARTER_TURN }),
-              },
-            ]}
-          />
-          <RibbonMenu
-            icon="replaceShape"
-            label={b("replaceShape")}
-            disabled={!hasSelection || !isShape}
-          >
-            {/* 当前值：符号包里的符号按 `包/符号` 标，内置形状按形状名标 */}
-            <SymbolPicker
-              value={focus?.stencil ?? focus?.shape}
-              onPick={(id) => actions.arrange({ kind: "replace_shape", ...splitSymbolId(id) })}
-            />
-          </RibbonMenu>
-        </Stack>
-      </RibbonGroup>
+      <ToolsGroup />
+      <StyleGroup />
+      <ArrangeGroup />
     </>
   );
 }

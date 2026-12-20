@@ -7,4 +7,8 @@ export type MarqueeRequest = { x: number, y: number, width: number, height: numb
 /**
  * 视口缩放。
  */
-zoom: number, };
+zoom: number, 
+/**
+ * 嵌套选择：框到组成员只选成员，不扩成整组。
+ */
+nested?: boolean, };

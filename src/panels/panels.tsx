@@ -1,18 +1,23 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
 import { Icon } from "@/components/icons/Icon";
 import { ShadowChoices } from "@/components/ShadowChoices";
-import { ThemePreview } from "@/components/ThemePreview";
-import { NumberField } from "@/components/ui/NumberField";
-import documentColors from "@/lib/documentColors.json";
 import {
+  ComingSoon,
+  FillEditor,
+  LineEditor,
+  SliderField,
+  StyleColorSwatches,
+} from "@/components/StyleControls";
+import { NumberField } from "@/components/ui/NumberField";
+import {
+  STYLE_TABS,
   strokePatch,
   styleChange,
-  textStylePatch,
   useEditorActions,
-  type EditorActions,
+  type StyleTab,
 } from "@/lib/editorActions";
 import {
   EDITOR_SHORTCUTS,
@@ -22,35 +27,48 @@ import {
   isMacPlatform,
   type Shortcut,
 } from "@/lib/shortcuts";
-import type { PageAction } from "@/lib/types/bindings/PageAction";
-import { matchPreset, PAGE_PRESETS, presetSize, type Orientation } from "@/lib/pageSizes";
+import { selectionCaps, styleCaps } from "@/lib/selectionCaps";
+import { SHADOW_PRESETS, shadowPresetPatch } from "@/lib/shadowPresets";
+import {
+  LINE_WIDTHS,
+  NO_FILL,
+  STANDARD_COLORS,
+  fillOf,
+  mergeStroke,
+  round2,
+  strokeOf,
+  toOpacity,
+  toTransparency,
+} from "@/lib/styleOptions";
 import type { Arrowhead } from "@/lib/types/bindings/Arrowhead";
-import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
-import type { DashStyle } from "@/lib/types/bindings/DashStyle";
-import type { PageSummary } from "@/lib/types/bindings/PageSummary";
-import type { RenderItem } from "@/lib/types/bindings/RenderItem";
-import type { TextAlign } from "@/lib/types/bindings/TextAlign";
-import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
+import type { Fill } from "@/lib/types/bindings/Fill";
+import type { Shadow } from "@/lib/types/bindings/Shadow";
+import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
+import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
 import { cn } from "@/lib/utils";
 
-/** 右侧面板顶部的标签：两个等宽，选中项品牌蓝文字 + 2px 下划线。 */
+/** 右侧面板顶部的标签：等宽，选中项品牌蓝文字 + 2px 下划线；左右方向键在标签间切换。 */
 function PanelTab({
   label,
   selected,
   onSelect,
+  onKeyDown,
 }: {
   label: string;
   selected: boolean;
   onSelect: () => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   return (
     <button
       type="button"
       role="tab"
       aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
       onClick={onSelect}
+      onKeyDown={onKeyDown}
       className={cn(
-        "relative flex h-full flex-1 items-center justify-center text-xs",
+        "relative flex h-full flex-1 items-center justify-center text-xs outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary",
         selected ? "font-medium text-primary" : "text-foreground",
       )}
     >
@@ -84,130 +102,13 @@ function SearchBox({
   );
 }
 
-const LINE_WIDTHS = [1, 2, 3, 4];
-const LINE_DASHES: Array<{ value: DashStyle; id: string }> = [
-  { value: "solid", id: "dashSolid" },
-  { value: "dash", id: "dashDashed" },
-  { value: "dot", id: "dashDotted" },
-  { value: "dash_dot", id: "dashDashDot" },
-];
-const ARROWS: Array<{ value: Arrowhead; id: string }> = [
-  { value: "none", id: "none" },
-  { value: "triangle", id: "triangle" },
-  { value: "open", id: "open" },
-  { value: "stealth", id: "stealth" },
-  { value: "diamond", id: "diamond" },
-  { value: "circle", id: "circle" },
-];
-const CONNECTOR_KINDS: Array<{ value: ConnectorKind; id: string }> = [
-  { value: "straight", id: "straight" },
-  { value: "curved", id: "curved" },
-  { value: "orthogonal", id: "orthogonal" },
-];
-const ALIGNS: Array<{ value: TextAlign; id: string }> = [
-  { value: "left", id: "left" },
-  { value: "center", id: "center" },
-  { value: "right", id: "right" },
-];
-/** 字号加减的步长（pt）。 */
-const FONT_STEP = 2;
-/** 行距倍数档位。 */
-const LINE_HEIGHTS = [1, 1.15, 1.5, 2, 3];
-/** 页面宽高上限（pt），与引擎一致。 */
-const MAX_PAGE_SIZE = 20_000;
-
 /** 面板里的分区：小标题 + 控件。 */
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="mt-4">
+    <section className="mt-4 first:mt-0">
       <h3 className="text-xs font-medium text-foreground">{title}</h3>
       <div className="mt-2">{children}</div>
     </section>
-  );
-}
-
-/** 一排互斥的小按钮（线宽 / 线型 / 箭头 / 对齐）。 */
-function Choices<T extends string | number>({
-  options,
-  value,
-  onPick,
-}: {
-  options: Array<{ value: T; label: string }>;
-  value: T | undefined;
-  onPick: (value: T) => void;
-}) {
-  return (
-    <div role="group" className="flex flex-wrap gap-1">
-      {options.map((option) => (
-        <button
-          key={String(option.value)}
-          type="button"
-          title={option.label}
-          aria-label={option.label}
-          aria-pressed={option.value === value}
-          onClick={() => onPick(option.value)}
-          className={cn(
-            "rounded-sm border px-2 py-0.5 text-xs text-foreground hover:border-primary",
-            option.value === value && "border-primary bg-accent text-primary",
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** 开关按钮（加粗 / 斜体 / 下划线）。 */
-function Toggle({
-  label,
-  active,
-  onToggle,
-}: {
-  label: string;
-  active: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      aria-pressed={active}
-      onClick={onToggle}
-      className={cn(
-        "rounded-sm px-2 py-0.5 text-xs text-foreground hover:bg-secondary",
-        active && "bg-accent text-primary",
-      )}
-    >
-      {label}
-    </button>
-  );
-}
-
-/** 色板：圆角色块。默认是文档色板；高光这类另有预置色的传自己的色表。 */
-function Swatches({
-  onPick,
-  colors = documentColors.palette,
-}: {
-  onPick: (color: string) => void;
-  colors?: string[];
-}) {
-  return (
-    <div role="group" className="mt-2 grid grid-cols-10 gap-1">
-      {colors.map((color) => (
-        <button
-          key={color}
-          type="button"
-          title={color}
-          aria-label={color}
-          onClick={() => onPick(color)}
-          className="h-5 w-5 rounded-sm border border-border hover:ring-1 hover:ring-primary"
-        >
-          <span className="block h-full w-full rounded-sm" style={{ backgroundColor: color }} />
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -383,428 +284,240 @@ export function GuidePanel() {
   );
 }
 
-/** 样式面板：三个标签——样式（对当前选中元素改填充、线条、阴影、文字；连接线再多出线型与箭头）、
- *  页面（尺寸 / 方向 / 背景色）、主题（把内置主题一键套到当前页）。 */
-export function StylePanel() {
-  const { t } = useTranslation();
-  const { scene, themes, theme, applyTheme, fonts, loadFonts, page, setStyle, setTextStyle } =
+/** 选择集与改样式的动作：回显取选择集末尾的元素，每次改动都记成「上次使用的值」（与功能区一致）。 */
+function usePanelStyle() {
+  const { scene, setStyle, rememberLastUsed, lastUsed, themeColors, themeFills, themeLine } =
     useEditorActions();
-  const [tab, setTab] = useState<"style" | "page" | "theme">("style");
-  const tabs = ["style", "page", "theme"] as const;
-  const selection = scene?.selection;
-  const focus = selection ? scene?.items.find((item) => item.id === selection.ids[0]) : undefined;
+  const sel = selectionCaps(scene);
+  const stroke = lastUsed.stroke;
+  return {
+    sel,
+    caps: styleCaps(sel),
+    themeColors,
+    setFill: (next: Fill) => {
+      setStyle(styleChange({ fill: next }));
+      rememberLastUsed({ fill: next });
+    },
+    setShadow: (next: ShadowPatch) => {
+      setStyle(styleChange({ shadow: next }));
+      rememberLastUsed({ shadow: next });
+    },
+    setArrow: (end: "begin" | "end", arrow: Arrowhead) => {
+      setStyle(styleChange(end === "begin" ? { begin_arrow: arrow } : { end_arrow: arrow }));
+    },
+    /** 只改几个字段：下发的只有改动的字段，「上次使用的线条」记的是回显对象改完的整套。 */
+    patchStroke: (patch: Partial<StrokePatch>) => {
+      setStyle(styleChange({ stroke: strokePatch(patch) }));
+      const current = strokeOf(sel.focus);
+      if (current.width !== null) rememberLastUsed({ stroke: mergeStroke(current, patch) });
+    },
+    fallbackColor: lastUsed.fill?.color ?? themeFills[0] ?? "",
+    fallbackWidth: stroke?.width && stroke.width > 0 ? stroke.width : LINE_WIDTHS[1],
+    fallbackLineColor: stroke?.color ?? themeLine,
+  };
+}
 
-  let body: ReactNode;
-  if (tab === "page") {
-    body = scene ? <PageSettings page={scene.page} onChange={page} /> : null;
-  } else if (tab === "theme") {
-    body = <ThemeList themes={themes} active={theme} onPick={applyTheme} />;
-  } else if (focus) {
-    body = (
-      <ElementStyle
-        focus={focus}
-        fonts={fonts}
-        setStyle={setStyle}
-        setTextStyle={setTextStyle}
-        onOpenFonts={loadFonts}
-      />
-    );
-  } else {
-    body = (
-      <p className="rounded-md bg-secondary px-3 py-2 text-xs text-muted-foreground">
-        {t("panel.noSelection")}
-      </p>
-    );
-  }
+/** 填充页签：填充类型 → 色板 → 亮度 → 透明度（渐变时多出起始 / 终止颜色与角度）。 */
+function FillTab() {
+  const { sel, caps, setFill, themeColors, fallbackColor } = usePanelStyle();
+  return (
+    <FillEditor
+      value={caps.fill ? (fillOf(sel.focus) ?? NO_FILL) : null}
+      fallbackColor={fallbackColor}
+      themeColors={themeColors}
+      standardColors={STANDARD_COLORS}
+      disabled={!caps.fill}
+      onChange={setFill}
+    />
+  );
+}
 
+/** 线条页签：无线条 / 线条 → 颜色 → 粗细 → 线型 → 透明度（选择集里有连接线时多出两端的箭头）。 */
+function LineTab() {
+  const { sel, caps, patchStroke, setArrow, themeColors, fallbackWidth, fallbackLineColor } =
+    usePanelStyle();
+  const focus = sel.focus;
+  const arrows =
+    sel.connectorCount === 0
+      ? undefined
+      : focus?.kind === "connector"
+        ? { begin: focus.begin_arrow, end: focus.end_arrow }
+        : null;
+  return (
+    <LineEditor
+      value={caps.line ? strokeOf(focus) : null}
+      fallbackColor={fallbackLineColor}
+      fallbackWidth={fallbackWidth}
+      themeColors={themeColors}
+      standardColors={STANDARD_COLORS}
+      disabled={!caps.line}
+      arrows={arrows}
+      onChange={patchStroke}
+      onArrowChange={setArrow}
+    />
+  );
+}
+
+/** 阴影模糊半径与偏移的范围（pt）。 */
+const SHADOW_BLUR_MAX = 100;
+const SHADOW_OFFSET_MAX = 200;
+
+/** 阴影是否一致（多选回显用）：颜色、不透明度、模糊、偏移任一不同就不高亮预置。 */
+const sameShadow = (a: Shadow | null, b: Shadow | null) =>
+  a === null || b === null
+    ? a === b
+    : a.color.toLowerCase() === b.color.toLowerCase() &&
+      Math.abs(a.opacity - b.opacity) < 1e-6 &&
+      Math.abs(a.blur - b.blur) < 1e-6 &&
+      Math.abs(a.offset_x - b.offset_x) < 1e-6 &&
+      Math.abs(a.offset_y - b.offset_y) < 1e-6;
+
+/** 第一个阴影预置（右下阴影）的五个值：没有阴影时自定义从它起步。 */
+const FIRST_PRESET: Shadow = (() => {
+  const first = shadowPresetPatch(SHADOW_PRESETS[0].id);
+  return first.kind === "set" ? first : { color: "", opacity: 1, blur: 0, offset_x: 0, offset_y: 0 };
+})();
+
+/** 阴影页签：预置 + 自定义（颜色、透明度、模糊、X / Y 偏移）；内阴影 / 透视阴影还没做。 */
+function ShadowTab() {
+  const { t } = useTranslation();
+  const { sel, caps, setShadow } = usePanelStyle();
+  const focus = sel.focus;
+  const shadow = focus?.shadow ?? null;
+  const off = !caps.shadow;
+  const mixed = sel.items.some((item) => item.kind === "shape" && !sameShadow(item.shadow, shadow));
+  // 没有阴影时在「右下阴影」的基础上改：动任何一个自定义项都会得到一个阴影
+  const base: Shadow = shadow ?? FIRST_PRESET;
+  const edit = (patch: Partial<Shadow>) => setShadow({ kind: "set", ...base, ...patch });
+  return (
+    <>
+      <Section title={t("panel.shadow")}>
+        <ShadowChoices value={shadow} mixed={mixed} disabled={off} onPick={setShadow} className="px-0" />
+      </Section>
+      <Section title={t("panel.customShadow")}>
+        <div className={cn("flex flex-col gap-3", off && "pointer-events-none opacity-60")}>
+          <StyleColorSwatches
+            themeColors={[]}
+            standardColors={STANDARD_COLORS}
+            value={shadow?.color ?? null}
+            disabled={off}
+            onPick={(color) => edit({ color })}
+          />
+          <SliderField
+            label={t("ribbon.style.transparency")}
+            value={toTransparency(base.opacity)}
+            disabled={off}
+            onCommit={(percent) => edit({ opacity: toOpacity(percent) })}
+          />
+          <div className="flex flex-col gap-1.5">
+            <NumberField
+              label={t("panel.blur")}
+              value={round2(base.blur)}
+              min={0}
+              max={SHADOW_BLUR_MAX}
+              suffix="pt"
+              disabled={off}
+              onCommit={(blur) => edit({ blur })}
+            />
+            <NumberField
+              label={t("panel.offsetX")}
+              value={round2(base.offset_x)}
+              min={-SHADOW_OFFSET_MAX}
+              max={SHADOW_OFFSET_MAX}
+              suffix="pt"
+              disabled={off}
+              onCommit={(offset_x) => edit({ offset_x })}
+            />
+            <NumberField
+              label={t("panel.offsetY")}
+              value={round2(base.offset_y)}
+              min={-SHADOW_OFFSET_MAX}
+              max={SHADOW_OFFSET_MAX}
+              suffix="pt"
+              disabled={off}
+              onCommit={(offset_y) => edit({ offset_y })}
+            />
+          </div>
+        </div>
+      </Section>
+      <Section title={t("ribbon.style.shadowOn")}>
+        <div
+          role="radiogroup"
+          aria-label={t("ribbon.style.shadowOn")}
+          className="flex flex-col items-start gap-0.5"
+        >
+          <div
+            role="radio"
+            aria-checked="true"
+            title={t("ribbon.style.shadowOn")}
+            className="flex items-center gap-1.5 rounded-sm px-1 py-0.5 text-xs text-primary"
+          >
+            <span className="flex h-3 w-3 items-center justify-center rounded-full border border-primary">
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+            </span>
+            {t("ribbon.style.shadowOn")}
+          </div>
+          <ComingSoon label={t("ribbon.style.shadowInner")} kind="radio" />
+          <ComingSoon label={t("ribbon.style.shadowPerspective")} kind="radio" />
+        </div>
+      </Section>
+    </>
+  );
+}
+
+/**
+ * 样式面板：三个等宽页签——填充 / 线条 / 阴影。控件常驻：没选中元素时整块置灰；
+ * 选择集里没有这一类元素时（只选了连接线时的填充与阴影）也置灰。
+ */
+export function StylePanel({
+  tab,
+  onTabChange,
+}: {
+  tab: StyleTab;
+  onTabChange: (tab: StyleTab) => void;
+}) {
+  const { t } = useTranslation();
+  /** 左右方向键 / Home / End 在页签间切换，焦点跟着走。 */
+  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const index = STYLE_TABS.indexOf(tab);
+    const last = STYLE_TABS.length - 1;
+    const next =
+      event.key === "ArrowRight"
+        ? index >= last
+          ? 0
+          : index + 1
+        : event.key === "ArrowLeft"
+          ? index <= 0
+            ? last
+            : index - 1
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? last
+              : null;
+    const target = next === null ? undefined : STYLE_TABS[next];
+    if (!target) return;
+    event.preventDefault();
+    onTabChange(target);
+    const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    if (next !== null) tabs?.[next]?.focus();
+  };
   return (
     <div className="flex min-h-0 w-full flex-col">
       <div role="tablist" className="grid h-8 shrink-0 grid-cols-3">
-        {tabs.map((id) => (
+        {STYLE_TABS.map((id) => (
           <PanelTab
             key={id}
             label={t(`panel.${id}`)}
             selected={id === tab}
-            onSelect={() => setTab(id)}
+            onSelect={() => onTabChange(id)}
+            onKeyDown={onTabKey}
           />
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3">{body}</div>
-    </div>
-  );
-}
-
-/** 样式标签：对第一个选中元素改填充、线条、阴影、文字；连接线再多出线型与箭头。 */
-function ElementStyle({
-  focus,
-  fonts,
-  setStyle,
-  setTextStyle,
-  onOpenFonts,
-}: {
-  focus: RenderItem;
-  fonts: string[];
-  setStyle: EditorActions["setStyle"];
-  setTextStyle: EditorActions["setTextStyle"];
-  onOpenFonts: () => void;
-}) {
-  const { t } = useTranslation();
-  const m = (id: string) => t(`panel.option.${id}`);
-  const style = (patch: Parameters<typeof styleChange>[0]) => setStyle(styleChange(patch));
-  const text = (patch: Parameters<typeof textStylePatch>[0]) => setTextStyle(textStylePatch(patch));
-  const textStyle = focus.text[0]?.style;
-  const fontSize = textStyle?.font_size ?? 10;
-  const fontFamily = textStyle?.font_family ?? "";
-  const isShape = focus.kind === "shape";
-  const isConnector = focus.kind === "connector";
-  // 文本框与图形里的文字才需要文字样式；连接线标注在加上文字后也能调
-  const hasText = focus.text.length > 0;
-  const listOptions = [
-    { value: "none" as const, label: t("panel.listNone") },
-    { value: "bullet" as const, label: t("panel.bullet") },
-    { value: "decimal" as const, label: t("panel.decimal") },
-  ];
-
-  return (
-    <>
-      {isShape && (
-        <Section title={t("panel.fill")}>
-          <Choices
-            value={focus.fill === null ? "none" : "solid"}
-            onPick={(kind) =>
-              // 切到「纯色」先给默认的白色（文档调色板的第一格）
-              style({
-                fill:
-                  kind === "none"
-                    ? { kind: "none", color: null }
-                    : { kind: "solid", color: documentColors.palette[0] },
-              })
-            }
-            options={[
-              { value: "none", label: m("noFill") },
-              { value: "solid", label: m("solidFill") },
-            ]}
-          />
-          {focus.fill !== null && (
-            <Swatches onPick={(color) => style({ fill: { kind: "solid", color } })} />
-          )}
-        </Section>
-      )}
-      <Section title={t("panel.line")}>
-        <Choices
-          value={focus.stroke_width === 0 ? "none" : "line"}
-          onPick={(kind) =>
-            style({ stroke: strokePatch({ width: kind === "none" ? 0 : LINE_WIDTHS[0] }) })
-          }
-          options={[
-            { value: "none", label: m("noLine") },
-            { value: "line", label: m("line") },
-          ]}
-        />
-        {focus.stroke_width > 0 && (
-          <>
-            <Swatches onPick={(color) => style({ stroke: strokePatch({ color }) })} />
-            <div className="mt-2">
-              <Choices
-                options={LINE_WIDTHS.map((value) => ({ value, label: `${value}pt` }))}
-                value={focus.stroke_width}
-                onPick={(width) => style({ stroke: strokePatch({ width }) })}
-              />
-            </div>
-            <div className="mt-2">
-              <Choices
-                options={LINE_DASHES.map((dash) => ({ value: dash.value, label: m(dash.id) }))}
-                value={focus.dash}
-                onPick={(dash) => style({ stroke: strokePatch({ dash }) })}
-              />
-            </div>
-          </>
-        )}
-      </Section>
-      {isShape && (
-        <Section title={t("panel.shadow")}>
-          <ShadowChoices value={focus.shadow} onPick={(shadow) => style({ shadow })} />
-        </Section>
-      )}
-      {hasText && (
-        <Section title={t("panel.text")}>
-          <div className="text-xs text-tertiary">{t("panel.fontFamily")}</div>
-          <select
-            aria-label={t("panel.fontFamily")}
-            value={fontFamily}
-            // 系统字体列表第一次展开时才取
-            onPointerDown={onOpenFonts}
-            onFocus={onOpenFonts}
-            onChange={(event) => text({ font_family: event.target.value })}
-            className="mt-1 h-6 w-full rounded-sm border border-border bg-background px-1.5 text-xs text-foreground outline-none focus:border-primary"
-          >
-            {/* 当前字体不在系统字体列表里（系统没装）也要有一项，免得下拉显示空白 */}
-            {fontFamily && !fonts.includes(fontFamily) && (
-              <option value={fontFamily}>{fontFamily}</option>
-            )}
-            {fonts.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <div className="mt-2 flex items-center gap-1">
-            <span className="text-xs text-foreground">{t("panel.fontSize")}</span>
-            <button
-              type="button"
-              aria-label={t("panel.fontDecrease")}
-              onClick={() => text({ font_size: Math.max(FONT_STEP, fontSize - FONT_STEP) })}
-              className="h-5 w-5 rounded-sm border border-border text-xs hover:border-primary"
-            >
-              −
-            </button>
-            <span className="w-6 text-center text-xs">{fontSize}</span>
-            <button
-              type="button"
-              aria-label={t("panel.fontIncrease")}
-              onClick={() => text({ font_size: fontSize + FONT_STEP })}
-              className="h-5 w-5 rounded-sm border border-border text-xs hover:border-primary"
-            >
-              +
-            </button>
-          </div>
-          <div className="mt-2 text-xs text-tertiary">{t("panel.fontColor")}</div>
-          <Swatches onPick={(color) => text({ color })} />
-          <div className="mt-2 flex gap-1">
-            <Toggle
-              label={t("panel.bold")}
-              active={!!textStyle?.bold}
-              onToggle={() => text({ bold: !textStyle?.bold })}
-            />
-            <Toggle
-              label={t("panel.italic")}
-              active={!!textStyle?.italic}
-              onToggle={() => text({ italic: !textStyle?.italic })}
-            />
-            <Toggle
-              label={t("panel.underline")}
-              active={!!textStyle?.underline}
-              onToggle={() => text({ underline: !textStyle?.underline })}
-            />
-            <Toggle
-              label={t("panel.superscript")}
-              active={textStyle?.script === "superscript"}
-              onToggle={() =>
-                text({ script: textStyle?.script === "superscript" ? "none" : "superscript" })
-              }
-            />
-            <Toggle
-              label={t("panel.subscript")}
-              active={textStyle?.script === "subscript"}
-              onToggle={() =>
-                text({ script: textStyle?.script === "subscript" ? "none" : "subscript" })
-              }
-            />
-          </div>
-          <div className="mt-2 flex items-center justify-between">
-            <span className="text-xs text-tertiary">{t("panel.highlight")}</span>
-            {!!textStyle?.highlight && (
-              <button
-                type="button"
-                onClick={() => text({ highlight: { color: null } })}
-                className="text-xs text-primary hover:underline"
-              >
-                {t("panel.noHighlight")}
-              </button>
-            )}
-          </div>
-          <Swatches
-            colors={documentColors.highlight.presets}
-            onPick={(color) => text({ highlight: { color } })}
-          />
-          <div className="mt-2">
-            <Choices
-              options={ALIGNS.map((align) => ({
-                value: align.value,
-                label: m(`align.${align.id}`),
-              }))}
-              value={textStyle?.align}
-              onPick={(align) => text({ align })}
-            />
-          </div>
-          <div className="mt-2 text-xs text-tertiary">{t("panel.lineHeight")}</div>
-          <Choices
-            options={LINE_HEIGHTS.map((value) => ({ value, label: String(value) }))}
-            value={textStyle?.line_height}
-            onPick={(line_height) => text({ line_height })}
-          />
-          <div className="mt-2 text-xs text-tertiary">{t("panel.list")}</div>
-          <Choices
-            options={listOptions}
-            value={textStyle?.list}
-            onPick={(list) => text({ list })}
-          />
-        </Section>
-      )}
-      {isConnector && (
-        <Section title={t("panel.connector")}>
-          <Choices
-            options={CONNECTOR_KINDS.map((kind) => ({
-              value: kind.value,
-              label: m(`connectorKind.${kind.id}`),
-            }))}
-            value={focus.connector_kind ?? undefined}
-            onPick={(connector_kind) => style({ connector_kind })}
-          />
-          <div className="mt-2 text-xs text-tertiary">{t("panel.startArrow")}</div>
-          <Choices
-            options={ARROWS.map((a) => ({ value: a.value, label: m(`arrow.${a.id}`) }))}
-            value={focus.begin_arrow ?? undefined}
-            onPick={(begin_arrow) => style({ begin_arrow })}
-          />
-          <div className="mt-2 text-xs text-tertiary">{t("panel.endArrow")}</div>
-          <Choices
-            options={ARROWS.map((a) => ({ value: a.value, label: m(`arrow.${a.id}`) }))}
-            value={focus.end_arrow ?? undefined}
-            onPick={(end_arrow) => style({ end_arrow })}
-          />
-        </Section>
-      )}
-    </>
-  );
-}
-
-/** 页面标签：纸型 + 方向、精确宽高、背景色。 */
-function PageSettings({
-  page,
-  onChange,
-}: {
-  page: PageSummary;
-  onChange: (action: PageAction) => void;
-}) {
-  const { t } = useTranslation();
-  const preset = matchPreset(page.width, page.height);
-  // 对不上纸型的自定义尺寸：方向按长边在哪侧算
-  const orientation: Orientation =
-    preset?.orientation ?? (page.width >= page.height ? "landscape" : "portrait");
-  const resize = (width: number, height: number) => onChange({ kind: "resize", width, height });
-
-  return (
-    <>
-      <Section title={t("panel.pageSize")}>
-        <Choices
-          options={PAGE_PRESETS.map(({ id }) => ({ value: id, label: id }))}
-          value={preset?.id}
-          onPick={(id) => {
-            const size = presetSize(id, orientation);
-            resize(size.width, size.height);
-          }}
-        />
-      </Section>
-      <Section title={t("panel.orientation")}>
-        <Choices
-          options={[
-            { value: "landscape", label: t("panel.landscape") },
-            { value: "portrait", label: t("panel.portrait") },
-          ]}
-          value={orientation}
-          onPick={(next) => {
-            if (preset) {
-              const size = presetSize(preset.id, next);
-              resize(size.width, size.height);
-            } else if (next !== orientation) {
-              resize(page.height, page.width);
-            }
-          }}
-        />
-      </Section>
-      <Section title={t("panel.pageCustom")}>
-        <div className="flex flex-col gap-1">
-          <NumberField
-            label={t("common.width")}
-            value={Math.round(page.width)}
-            min={50}
-            max={MAX_PAGE_SIZE}
-            onCommit={(width) => resize(width, page.height)}
-          />
-          <NumberField
-            label={t("common.height")}
-            value={Math.round(page.height)}
-            min={50}
-            max={MAX_PAGE_SIZE}
-            onCommit={(height) => resize(page.width, height)}
-          />
-        </div>
-      </Section>
-      <Section title={t("panel.background")}>
-        <div role="group" className="grid grid-cols-10 gap-1">
-          <button
-            type="button"
-            title={t("panel.backgroundNone")}
-            aria-label={t("panel.backgroundNone")}
-            aria-pressed={page.background === null}
-            onClick={() => onChange({ kind: "background", color: null })}
-            className={cn(
-              "h-5 w-5 rounded-sm border bg-background hover:ring-1 hover:ring-primary",
-              page.background === null && "border-primary",
-            )}
-          >
-            <span className="mx-auto block h-px w-3 rotate-45 bg-foreground" />
-          </button>
-          {documentColors.palette.map((color) => (
-            <button
-              key={color}
-              type="button"
-              title={color}
-              aria-label={color}
-              aria-pressed={page.background === color}
-              onClick={() => onChange({ kind: "background", color })}
-              className={cn(
-                "h-5 w-5 rounded-sm border border-border hover:ring-1 hover:ring-primary",
-                page.background === color && "border-primary",
-              )}
-            >
-              <span className="block h-full w-full rounded-sm" style={{ backgroundColor: color }} />
-            </button>
-          ))}
-        </div>
-      </Section>
-    </>
-  );
-}
-
-/** 主题标签：内置主题两列排开，点一下套到当前页；当前套用的那个高亮。 */
-function ThemeList({
-  themes,
-  active,
-  onPick,
-}: {
-  themes: ThemeSummary[];
-  active: string | null;
-  onPick: (theme: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <>
-      <p className="text-xs text-muted-foreground">{t("panel.themeHint")}</p>
-      <div role="list" className="mt-3 grid grid-cols-2 gap-2">
-        {themes.map((item) => {
-          const label = t(`theme.${item.id}`);
-          const selected = item.id === active;
-          return (
-            <div role="listitem" key={item.id}>
-              <button
-                type="button"
-                title={label}
-                aria-pressed={selected}
-                onClick={() => onPick(item.id)}
-                className={cn(
-                  "flex w-full flex-col items-center gap-1 rounded-md border p-2 hover:border-primary",
-                  selected ? "border-primary bg-accent" : "border-border",
-                )}
-              >
-                <ThemePreview theme={item} size="lg" />
-                <span className="text-xs text-foreground">{label}</span>
-              </button>
-            </div>
-          );
-        })}
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3" data-style-tab={tab}>
+        {tab === "fill" ? <FillTab /> : tab === "line" ? <LineTab /> : <ShadowTab />}
       </div>
-    </>
+    </div>
   );
 }

@@ -13,6 +13,8 @@ import {
   applyTheme,
   arrangeElements,
   clipboardAction,
+  clipboardExport,
+  clipboardImport,
   commitElementText,
   connectedShapeInsert,
   connectorInsert,
@@ -28,8 +30,10 @@ import {
   newDocFromTemplate,
   pageAction,
   pagesRender,
+  quickStyleCatalog,
   restoreDocument,
   selectAllElements,
+  selectByKind,
   setElementStyle,
   setTextStyleOf,
   stencilImport,
@@ -139,6 +143,26 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
     });
   });
 
+  it("按类型选择 / 剪贴板导出导入走联调桥：命令名与入参名同 Rust 侧一一对应", async () => {
+    const fetchMock = vi.fn();
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ doc: {}, items: [] }) });
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => "[]" });
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ doc: {}, items: [] }) });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await selectByKind({ kinds: ["connector"], zoom: 1 });
+    expect(await clipboardExport()).toBe("[]");
+    await clipboardImport({ json: "[]", text: null, within: null, zoom: 1 });
+
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(String(init.body))])).toEqual(
+      [
+        ["/ipc/selection_by_kind", { req: { kinds: ["connector"], zoom: 1 } }],
+        ["/ipc/clipboard_export", {}],
+        ["/ipc/clipboard_import", { req: { json: "[]", text: null, within: null, zoom: 1 } }],
+      ],
+    );
+  });
+
   it("模板目录与从模板新建：联调桥通道原样返回目录 / 场景", async () => {
     const catalog = { categories: [{ id: "featured", subcategories: [] }] };
     const fetchMock = stubFetch(true, 200, catalog);
@@ -208,7 +232,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
   it("排列 / 剪贴板 / 样式 / 文字 / 页面 / 符号 / 草稿恢复：命令名与入参名同 Rust 侧一一对应", async () => {
     invokeMock.mockResolvedValue(null);
     const zoom = 1;
-    const stroke = { color: "#191919", width: 2, dash: null };
+    const stroke = { color: "#191919", width: 2, dash: null, opacity: 0.5 };
     const emptyStyle = {
       font_family: null,
       font_size: null,
@@ -224,12 +248,13 @@ describe("ipc · 桌面通道（Tauri）", () => {
       highlight: null,
     };
     const styleRequest: StyleRequest = {
-      fill: { kind: "solid", color: "#ffffff" },
+      fill: { kind: "solid", color: "#ffffff", opacity: 1, gradient: null },
       stroke,
       begin_arrow: null,
       end_arrow: null,
       connector_kind: null,
       shadow: null,
+      text_color: "#191919",
       zoom,
     };
 
@@ -243,6 +268,17 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await connectedShapeInsert({ source: "a", port: 1, shape: "ellipse", zoom });
     await selectAllElements(zoom);
     await arrangeElements({ action: { kind: "nudge", dx: 1, dy: 0 }, zoom });
+    // 新增的排列动作：对齐的参照物、分布的基准、尺寸 / 位置 / 旋转 / 调整为一样
+    await arrangeElements({ action: { kind: "align", alignment: "left", target: "page" }, zoom });
+    await arrangeElements({
+      action: { kind: "distribute", axis: "horizontal", basis: "center", target: "selection" },
+      zoom,
+    });
+    await arrangeElements({ action: { kind: "set_size", width: 100 }, zoom });
+    await arrangeElements({ action: { kind: "set_position", x: 10, y: 20 }, zoom });
+    await arrangeElements({ action: { kind: "set_rotation", degrees: 90 }, zoom });
+    await arrangeElements({ action: { kind: "make_same", what: "width" }, zoom });
+    await quickStyleCatalog({ theme: "business" });
     await clipboardAction({ action: "copy", zoom });
     await setElementStyle(styleRequest);
     await setTextStyleOf({ style: { ...emptyStyle, bold: true }, zoom });
@@ -272,6 +308,24 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["connected_shape_insert", { req: { source: "a", port: 1, shape: "ellipse", zoom } }],
       ["selection_all", { req: { zoom } }],
       ["arrange", { req: { action: { kind: "nudge", dx: 1, dy: 0 }, zoom } }],
+      [
+        "arrange",
+        { req: { action: { kind: "align", alignment: "left", target: "page" }, zoom } },
+      ],
+      [
+        "arrange",
+        {
+          req: {
+            action: { kind: "distribute", axis: "horizontal", basis: "center", target: "selection" },
+            zoom,
+          },
+        },
+      ],
+      ["arrange", { req: { action: { kind: "set_size", width: 100 }, zoom } }],
+      ["arrange", { req: { action: { kind: "set_position", x: 10, y: 20 }, zoom } }],
+      ["arrange", { req: { action: { kind: "set_rotation", degrees: 90 }, zoom } }],
+      ["arrange", { req: { action: { kind: "make_same", what: "width" }, zoom } }],
+      ["quick_style_catalog", { req: { theme: "business" } }],
       ["clipboard", { req: { action: "copy", zoom } }],
       ["element_style_set", { req: styleRequest }],
       ["text_style_set", { req: { style: { ...emptyStyle, bold: true }, zoom } }],
@@ -290,6 +344,20 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["symbol_save", { req: { ids: ["a"], name: "方框" } }],
       ["symbol_remove", { req: { symbol: "my_library/box" } }],
       ["doc_restore", undefined],
+    ]);
+  });
+
+  it("按类型选择 / 剪贴板导出导入：命令名与入参名同 Rust 侧一一对应", async () => {
+    invokeMock.mockResolvedValue(null);
+
+    await selectByKind({ kinds: ["shape", "text"], zoom: 2 });
+    await clipboardExport();
+    await clipboardImport({ json: "[]", text: "两行\n文字", within: null, zoom: 2 });
+
+    expect(invokeMock.mock.calls).toEqual([
+      ["selection_by_kind", { req: { kinds: ["shape", "text"], zoom: 2 } }],
+      ["clipboard_export", undefined],
+      ["clipboard_import", { req: { json: "[]", text: "两行\n文字", within: null, zoom: 2 } }],
     ]);
   });
 

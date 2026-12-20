@@ -10,4 +10,8 @@ export type ConnectorElement = { base: ElementBase, connector: ConnectorKind, st
 /**
  * 用户拖出来的拐点；自动布线时为空。
  */
-waypoints: Array<Point>, style: LineStyle, text: TextProps | null, };
+waypoints: Array<Point>, style: LineStyle, text: TextProps | null, 
+/**
+ * 自动避障：直角线绕开途中的图形与文字。旧文档没有这个字段时按开着算（一直是这样）。
+ */
+avoid: boolean, };

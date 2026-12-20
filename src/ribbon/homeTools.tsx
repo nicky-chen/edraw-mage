@@ -1,0 +1,427 @@
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+import { Icon, type IconName } from "@/components/icons/Icon";
+import { styleChange, useEditorActions, type DrawTool } from "@/lib/editorActions";
+import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
+import type { RenderItem } from "@/lib/types/bindings/RenderItem";
+import { cn } from "@/lib/utils";
+
+import { RibbonGroup } from "./RibbonControls";
+import {
+  RibbonMenu,
+  RibbonMenuCheckItem,
+  RibbonMenuIconItem,
+  RibbonMenuRadioItem,
+  RibbonMenuSeparator,
+  SplitTrigger,
+} from "./RibbonMenu";
+
+// 「开始」选项卡的「剪贴板」与「工具」两个分组：主体按钮用当前工具 / 执行当前动作，
+// 右侧的箭头点开下拉换工具、开关选项。下拉里的每一项要么真能用，要么是 disabled 并提示「即将推出」。
+
+/** 图标表里没有的小图形：绘图工具、线型，以及「选中全部」「按类型选择」的示意。 */
+type GlyphName =
+  | "rectangle"
+  | "ellipse"
+  | "line"
+  | "bezier"
+  | "selectAll"
+  | "byKind"
+  | "curved"
+  | "straight"
+  | "freehand";
+
+/** 24 网格、1.8 描边的小图形，与自绘图标同一套视觉规格；只用图标色。 */
+function Glyph({ name, size = 16 }: { name: GlyphName; size?: number }) {
+  const ink = "stroke-icon-ink";
+  const blue = "stroke-icon-blue";
+  const body = `fill-icon-blue-light ${blue}`;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0"
+      aria-hidden="true"
+    >
+      {name === "rectangle" && (
+        <rect x="4" y="6.5" width="16" height="11" rx="1.5" className={body} />
+      )}
+      {name === "ellipse" && <ellipse cx="12" cy="12" rx="8.5" ry="5.8" className={body} />}
+      {name === "line" && (
+        <>
+          <path d="M6 18 18 6" className={blue} />
+          <circle cx="5.5" cy="18.5" r="1.6" className="fill-icon-blue" />
+          <circle cx="18.5" cy="5.5" r="1.6" className="fill-icon-blue" />
+        </>
+      )}
+      {name === "bezier" && (
+        <>
+          <path d="M5 18c5-13 9-13 14 0" className={blue} />
+          <path d="M5 18 9 8.5M19 18 15 8.5" className="stroke-icon-gray" />
+          <circle cx="5" cy="18" r="1.6" className="fill-icon-blue" />
+          <circle cx="19" cy="18" r="1.6" className="fill-icon-blue" />
+        </>
+      )}
+      {name === "selectAll" && (
+        <rect x="4" y="4" width="16" height="16" rx="1.5" strokeDasharray="3 2.4" className={ink} />
+      )}
+      {name === "byKind" && (
+        <>
+          <rect x="4" y="4.5" width="7.5" height="6" rx="1" className={ink} />
+          <circle cx="16.5" cy="16" r="3.4" className={ink} />
+          <path d="M5 16.5h5.5M7.75 13.75v5.5" className={ink} />
+        </>
+      )}
+      {name === "curved" && (
+        <>
+          <path d="M5 18.5c6.5 0 7.5-13 14-13" className={ink} />
+          <circle cx="5" cy="18.5" r="1.6" className="fill-icon-blue" />
+          <circle cx="19" cy="5.5" r="1.6" className="fill-icon-blue" />
+        </>
+      )}
+      {name === "straight" && (
+        <>
+          <path d="M5 18.5 19 5.5" className={ink} />
+          <circle cx="5" cy="18.5" r="1.6" className="fill-icon-blue" />
+          <circle cx="19" cy="5.5" r="1.6" className="fill-icon-blue" />
+        </>
+      )}
+      {name === "freehand" && (
+        <path d="M3.5 14c2-6.5 4-6.5 6 0s4 6.5 6 0 3.5-5.5 5-4" className={ink} />
+      )}
+    </svg>
+  );
+}
+
+/** 绘图工具的小图形（下拉项与主体按钮共用）。 */
+const DRAW_GLYPHS: Record<DrawTool, GlyphName> = {
+  rectangle: "rectangle",
+  ellipse: "ellipse",
+  line: "line",
+};
+
+/** 剪贴板四宫格里的一格：20px 图标在上、12 号标签在下（高 36，两行正好排进分组）。 */
+function CellButton({
+  icon,
+  label,
+  disabled,
+  active = false,
+  onClick,
+  onDoubleClick,
+}: {
+  icon: IconName;
+  label: string;
+  disabled?: boolean;
+  active?: boolean;
+  onClick: () => void;
+  onDoubleClick?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onClick}
+      onDoubleClick={onDoubleClick}
+      className={cn(
+        "flex h-9 w-full flex-col items-center justify-center rounded-md px-1.5 text-xs leading-4",
+        disabled ? "text-disabled" : "text-foreground hover:bg-secondary",
+        active && "bg-accent text-primary hover:bg-accent",
+      )}
+    >
+      <Icon name={icon} size={20} className={cn(disabled && "opacity-50")} />
+      <span className="whitespace-nowrap">{label}</span>
+    </button>
+  );
+}
+
+/**
+ * 「剪贴板」分组：四宫格——左上「粘贴」（主体直接粘，箭头点开「粘贴 / 选择性粘贴…」），
+ * 右上剪切，左下复制，右下格式刷（点一下吸取样式、点目标套用；双击 = 锁定，连续套用）。
+ */
+export function ClipboardGroup() {
+  const { t } = useTranslation();
+  const actions = useEditorActions();
+  const { scene, formatBrush, formatBrushLocked } = actions;
+  const paste = t("ribbon.paste");
+  const hasSelection = (scene?.selection?.ids.length ?? 0) > 0;
+  // 吸取了样式、或双击锁定了（还没选到源）：都算格式刷进行中
+  const brushing = formatBrush !== null || formatBrushLocked;
+  return (
+    <RibbonGroup label={t("ribbon.groups.clipboard")}>
+      <div className="grid grid-cols-2 grid-rows-2 gap-0.5">
+        <RibbonMenu
+          label={paste}
+          trigger={SplitTrigger}
+          triggerProps={{
+            size: "large",
+            onMain: () => actions.clipboard("paste"),
+            arrowLabel: t("ribbon.moreOptionsNamed", { name: paste }),
+          }}
+        >
+          <RibbonMenuIconItem
+            label={paste}
+            icon="paste"
+            onPick={() => actions.clipboard("paste")}
+          />
+          <RibbonMenuIconItem
+            label={t("ribbon.clipboard.pasteSpecial")}
+            iconNode={
+              <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                <Icon name="paste" size={16} />
+              </span>
+            }
+            onPick={() => actions.openPasteSpecial()}
+          />
+        </RibbonMenu>
+        <CellButton
+          icon="cut"
+          label={t("ribbon.cut")}
+          disabled={!hasSelection}
+          onClick={() => actions.clipboard("cut")}
+        />
+        <CellButton
+          icon="copy"
+          label={t("ribbon.copy")}
+          disabled={!hasSelection}
+          onClick={() => actions.clipboard("copy")}
+        />
+        {/* 格式刷：点一下吸取当前选中元素的样式，再点目标元素套用（用完即收）；双击锁定，
+            套用一次后不收。进行中再点一下 = 解除 */}
+        <CellButton
+          icon="painter"
+          label={t("ribbon.formatPainter")}
+          active={brushing}
+          disabled={!hasSelection && !brushing}
+          onClick={() => (brushing ? actions.cancelFormatBrush() : actions.armFormatBrush())}
+          onDoubleClick={() => actions.lockFormatBrush()}
+        />
+      </div>
+    </RibbonGroup>
+  );
+}
+
+/** 连接线工具主体按钮的图标：直角线用图标表里的「连接线」，曲线 / 直线用小图形。 */
+function connectorGlyph(kind: ConnectorKind, size: number): ReactNode {
+  if (kind === "curved") return <Glyph name="curved" size={size} />;
+  if (kind === "straight") return <Glyph name="straight" size={size} />;
+  return <Icon name="connector" size={size} />;
+}
+
+/** 选中元素里第一个能放文字的（图形、文本框、带标注的连接线）：文字块属性的开关反映它的现状。 */
+function textTargetOf(items: RenderItem[], ids: readonly string[]): RenderItem | undefined {
+  return items.find(
+    (item) =>
+      ids.includes(item.id) &&
+      (item.kind === "shape" ||
+        item.kind === "text" ||
+        (item.kind === "connector" && item.text.length > 0)),
+  );
+}
+
+/**
+ * 「工具」分组：选择 / 形状 / 文本 / 连接线四个分体按钮——主体用当前工具，箭头点开下拉：
+ * 选择（嵌套选择、选中全部、按类型选择…）、形状（矩形 / 椭圆 / 线条、重复当前工具）、
+ * 文本（文本框大小随不随文字走、自动换行）、连接线（线型、重复、自动避障）。
+ */
+export function ToolsGroup() {
+  const { t } = useTranslation();
+  const actions = useEditorActions();
+  const { scene, tool, drawTool, connectorKind, repeatTool, avoidObstacles, nestedPick } = actions;
+  const b = (id: string) => t(`ribbon.${id}`);
+  const soon = t("ribbon.comingSoon");
+  const more = (name: string) => t("ribbon.moreOptionsNamed", { name });
+  const ids = scene?.selection?.ids ?? [];
+  const selected = scene?.items.filter((item) => ids.includes(item.id)) ?? [];
+
+  // 文字块属性的开关：选中的元素里有能放文字的才可用，反映第一个的现状
+  const textTarget = textTargetOf(scene?.items ?? [], ids);
+  const hasText = textTarget !== undefined;
+  const wrap = textTarget?.text_wrap !== false;
+  const resizeWithText = textTarget?.auto_fit === "resize_shape";
+
+  // 自动避障：选中的全是连接线时反映那几条的现状，改的是它们（顺带记作新线的默认值）；
+  // 否则是新线默认值的开关
+  const connectorsOnly = selected.length > 0 && selected.every((item) => item.kind === "connector");
+  const avoidChecked = connectorsOnly
+    ? selected.every((item) => item.avoid ?? true)
+    : avoidObstacles;
+  const setAvoid = (avoid: boolean) => {
+    actions.setAvoidObstacles(avoid);
+    if (connectorsOnly) actions.setStyle({ ...styleChange({}), avoid });
+  };
+
+  const selectLabel = b("select");
+  const shapesLabel = b("shapes");
+  const textLabel = b("text");
+  const connectorLabel = b("connector");
+  const toggleRepeat = () => actions.setRepeatTool(!repeatTool);
+
+  return (
+    <RibbonGroup label={t("ribbon.groups.tools")}>
+      <div className="flex flex-col gap-0.5">
+        <div className="flex items-center gap-0.5">
+          <RibbonMenu
+            label={selectLabel}
+            icon="select"
+            trigger={SplitTrigger}
+            triggerProps={{
+              onMain: () => actions.setTool("select"),
+              active: tool === "select",
+              arrowLabel: more(selectLabel),
+            }}
+          >
+            <RibbonMenuIconItem
+              label={selectLabel}
+              icon="select"
+              active={tool === "select"}
+              onPick={() => actions.setTool("select")}
+            />
+            <RibbonMenuCheckItem
+              label={t("ribbon.tools.nestedPick")}
+              checked={nestedPick}
+              onPick={() => actions.setNestedPick(!nestedPick)}
+            />
+            <RibbonMenuIconItem
+              label={t("ribbon.tools.selectAll")}
+              iconNode={<Glyph name="selectAll" />}
+              onPick={() => actions.selectAll()}
+            />
+            <RibbonMenuIconItem
+              label={t("ribbon.tools.byKind")}
+              iconNode={<Glyph name="byKind" />}
+              onPick={() => actions.openSelectByKind()}
+            />
+          </RibbonMenu>
+          <RibbonMenu
+            label={shapesLabel}
+            trigger={SplitTrigger}
+            triggerProps={{
+              onMain: () => actions.setDrawTool(drawTool),
+              active: tool === "draw",
+              arrowLabel: more(shapesLabel),
+              iconNode: <Glyph name={DRAW_GLYPHS[drawTool]} size={20} />,
+            }}
+          >
+            {(["rectangle", "ellipse", "line"] as const).map((name) => (
+              <RibbonMenuIconItem
+                key={name}
+                label={t(`ribbon.tools.${name}`)}
+                iconNode={<Glyph name={name} />}
+                active={tool === "draw" && drawTool === name}
+                onPick={() => actions.setDrawTool(name)}
+              />
+            ))}
+            <RibbonMenuIconItem
+              label={t("ribbon.tools.bezier")}
+              title={soon}
+              disabled
+              iconNode={<Glyph name="bezier" />}
+              onPick={() => undefined}
+            />
+            <RibbonMenuSeparator />
+            <RibbonMenuCheckItem
+              label={t("ribbon.tools.repeat")}
+              checked={repeatTool}
+              onPick={toggleRepeat}
+            />
+          </RibbonMenu>
+        </div>
+        <div className="flex items-center gap-0.5">
+          <RibbonMenu
+            label={textLabel}
+            icon="textTool"
+            trigger={SplitTrigger}
+            triggerProps={{
+              // 已经是文本工具时再点主体 = 回到选择
+              onMain: () => actions.setTool(tool === "text" ? "select" : "text"),
+              active: tool === "text",
+              arrowLabel: more(textLabel),
+            }}
+          >
+            <RibbonMenuRadioItem
+              label={t("ribbon.tools.noResize")}
+              disabled={!hasText}
+              checked={!resizeWithText}
+              onPick={() => actions.setTextProps({ auto_fit: "none" })}
+            />
+            <RibbonMenuRadioItem
+              label={t("ribbon.tools.fitText")}
+              disabled={!hasText}
+              checked={resizeWithText}
+              onPick={() => actions.setTextProps({ auto_fit: "resize_shape" })}
+            />
+            <RibbonMenuCheckItem
+              label={t("ribbon.tools.wrap")}
+              disabled={!hasText}
+              checked={wrap}
+              onPick={() => actions.setTextProps({ wrap: !wrap })}
+            />
+          </RibbonMenu>
+          <RibbonMenu
+            label={connectorLabel}
+            trigger={SplitTrigger}
+            triggerProps={{
+              onMain: () => actions.setConnectorKind(connectorKind),
+              active: tool === "connector",
+              arrowLabel: more(connectorLabel),
+              iconNode: connectorGlyph(connectorKind, 20),
+            }}
+          >
+            {(["orthogonal", "curved", "straight"] as const).map((kind) => (
+              <RibbonMenuIconItem
+                key={kind}
+                label={t(`ribbon.tools.${kind}`)}
+                iconNode={
+                  kind === "orthogonal" ? (
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                      <Icon name="connector" size={16} />
+                    </span>
+                  ) : (
+                    <Glyph name={kind} />
+                  )
+                }
+                active={tool === "connector" && connectorKind === kind}
+                onPick={() => actions.setConnectorKind(kind)}
+              />
+            ))}
+            <RibbonMenuIconItem
+              label={t("ribbon.tools.freehand")}
+              title={soon}
+              disabled
+              iconNode={<Glyph name="freehand" />}
+              onPick={() => undefined}
+            />
+            <RibbonMenuSeparator />
+            <RibbonMenuIconItem
+              label={b("portTool")}
+              title={soon}
+              disabled
+              icon="portTool"
+              onPick={() => undefined}
+            />
+            <RibbonMenuSeparator />
+            <RibbonMenuCheckItem
+              label={t("ribbon.tools.repeat")}
+              checked={repeatTool}
+              onPick={toggleRepeat}
+            />
+            <RibbonMenuCheckItem
+              label={t("ribbon.tools.avoid")}
+              checked={avoidChecked}
+              onPick={() => setAvoid(!avoidChecked)}
+            />
+          </RibbonMenu>
+        </div>
+      </div>
+    </RibbonGroup>
+  );
+}

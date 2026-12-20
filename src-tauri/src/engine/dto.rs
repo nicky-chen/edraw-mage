@@ -7,10 +7,10 @@ use ts_rs::TS;
 use super::geom::handles::{Handle, SelectionGeometry};
 use super::geom::{Bounds, Point};
 use super::model::{
-    Arrowhead, ConnectorKind, DashStyle, Endpoint, Fill, ListFormat, ListStyle, Script, Shadow,
-    ShapeKind, TextAlign, TextStyle, VAlign,
+    Arrowhead, AutoFit, ConnectorKind, DashStyle, Element, Endpoint, Fill, ListFormat, ListStyle,
+    Script, Shadow, ShapeKind, Stroke, TextAlign, TextStyle, VAlign,
 };
-use super::ops::{Alignment, DistributeAxis, Reorder};
+use super::ops::{Alignment, DistributeAxis, DistributeBasis, Reorder, SameWhat};
 use super::render::RenderItem;
 use super::snap::GuideLine;
 
@@ -107,6 +107,15 @@ pub struct InsertShapeRequest {
     /// 插入符号包里的符号时给 `包/符号`；内置形状为 `None`。
     #[serde(default)]
     pub stencil: Option<String>,
+    /// 就按给定的矩形落：跳过级联偏移（绘图工具拖出来的图形落在拖出来的位置上）。不给就照常找空位。
+    #[serde(default)]
+    #[ts(optional)]
+    pub exact: Option<bool>,
+    /// 等比：把矩形归一成正方形 / 圆（按住 Shift 画）。宽高可以带负号（从按下点到当前指针的有向
+    /// 距离），归一在引擎里做：取两条边里长的那条，朝指针所在的方向伸出。
+    #[serde(default)]
+    #[ts(optional)]
+    pub square: Option<bool>,
 }
 
 /// 指针拾取入参：命中最上层元素；`additive` = Shift 加选（再点一次取消）。
@@ -117,6 +126,10 @@ pub struct PickRequest {
     pub y: f64,
     pub zoom: f64,
     pub additive: bool,
+    /// 嵌套选择：点组成员只选这个成员，不扩成整组。不给按默认（点组成员等于选整组）。
+    #[serde(default)]
+    #[ts(optional)]
+    pub nested: Option<bool>,
 }
 
 /// 框选入参。`mode` 决定「完全包住」还是「碰到即选」。
@@ -131,6 +144,10 @@ pub struct MarqueeRequest {
     pub contains: bool,
     /// 视口缩放。
     pub zoom: f64,
+    /// 嵌套选择：框到组成员只选成员，不扩成整组。
+    #[serde(default)]
+    #[ts(optional)]
+    pub nested: Option<bool>,
 }
 
 /// 手势种类（`gesture_begin`）。
@@ -143,10 +160,27 @@ pub enum GestureKind {
         handle: Handle,
     },
     Rotate,
-    Marquee,
+    Marquee {
+        /// 嵌套选择：框到组成员只选成员，不扩成整组。不给按默认。
+        #[serde(default)]
+        #[ts(optional)]
+        nested: Option<bool>,
+    },
     /// 新拉一条连接线：`start` 固定（胶点或自由点），终点跟指针。
     Connect {
         start: Endpoint,
+        /// 线型（直线 / 曲线 / 直角）；不给就是直角。
+        #[serde(default)]
+        #[ts(optional)]
+        connector: Option<ConnectorKind>,
+        /// 线条工具：两端不带箭头，也不钉到图形上（就是一条直线）。
+        #[serde(default)]
+        #[ts(optional)]
+        plain: Option<bool>,
+        /// 这条线的「自动避障」初值；不给按开。
+        #[serde(default)]
+        #[ts(optional)]
+        avoid: Option<bool>,
     },
     /// 拖已有连接线的一端（`start_side` 为真是起点端），另一端不动。
     Endpoint {
@@ -268,15 +302,24 @@ pub enum ArrangeAction {
     Unlock,
     Group,
     Ungroup,
-    /// 对齐到选择集包围盒。
+    /// 对齐到选择集的包围盒；`target` 是 `page` 时对齐到页面（单选也能用）。
+    /// 旧请求不带 `target`，按相对选区算。
     Align {
         alignment: Alignment,
+        #[serde(default)]
+        target: ArrangeTarget,
     },
-    /// 等距分布。
+    /// 等距分布（相对选区；`target` 是 `page` 时在页面范围内铺开）。
+    /// `basis` 省略（旧请求、快捷键）= 单元之间等间隙；给了就按那条基准线等距。
     Distribute {
         axis: DistributeAxis,
+        #[serde(default)]
+        #[ts(optional)]
+        basis: Option<DistributeBasis>,
+        #[serde(default)]
+        target: ArrangeTarget,
     },
-    /// 替换形状：选中的形状换成给定的形状，位置与尺寸不变。
+    /// 替换形状：选中的形状换成给定的形状，位置与尺寸不变。选中的里有组合、连接线或文本框时拒绝。
     ReplaceShape {
         shape: ShapeKind,
         /// 换成符号包里的符号时给 `包/符号`；内置形状为 `None`。
@@ -284,10 +327,48 @@ pub enum ArrangeAction {
         stencil: Option<String>,
     },
     /// 设置大小：选中的形状 / 文本设为给定宽高（pt）；旋转过的元素保持中心不动。
+    /// 只给一个维度时按每个元素自己的比例算另一个；`keep_ratio` 为真时以宽度为基准
+    /// 按各元素的比例算高度（多选时每个元素各自按比例）。旧请求两个维度都给。
     SetSize {
-        width: f64,
-        height: f64,
+        #[serde(default)]
+        #[ts(optional)]
+        width: Option<f64>,
+        #[serde(default)]
+        #[ts(optional)]
+        height: Option<f64>,
+        #[serde(default)]
+        #[ts(optional)]
+        keep_ratio: Option<bool>,
     },
+    /// 设置位置：选区包围盒的左上角落到页面坐标 (x, y)；没给的维度不动。
+    SetPosition {
+        #[serde(default)]
+        #[ts(optional)]
+        x: Option<f64>,
+        #[serde(default)]
+        #[ts(optional)]
+        y: Option<f64>,
+    },
+    /// 设置旋转：绝对角度（度，顺时针为正），每个元素绕自身中心转到位。
+    SetRotation {
+        degrees: f64,
+    },
+    /// 调整为一样：选区里其余元素向「最后选中的那个」看齐（宽 / 高 / 宽高 / 角度）。
+    MakeSame {
+        what: SameWhat,
+    },
+}
+
+/// 排列的参照物：选择集的包围盒，或整页。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ArrangeTarget.ts")]
+pub enum ArrangeTarget {
+    /// 选择集的包围盒。
+    #[default]
+    Selection,
+    /// 页面。
+    Page,
 }
 
 /// `arrange` 入参。
@@ -325,6 +406,10 @@ pub struct StrokePatch {
     pub color: Option<String>,
     pub width: Option<f64>,
     pub dash: Option<DashStyle>,
+    /// 不透明度（0–1）；旧请求不带这个字段时不改。
+    #[serde(default)]
+    #[ts(optional)]
+    pub opacity: Option<f64>,
 }
 
 /// `element_style_set` 入参：对当前选择集改样式；为 `None` 的项不改。
@@ -340,8 +425,17 @@ pub struct StyleRequest {
     pub end_arrow: Option<Arrowhead>,
     /// 连接线线型（直线 / 曲线 / 直角）。
     pub connector_kind: Option<ConnectorKind>,
+    /// 连接线的自动避障：直角线绕开途中的图形与文字（只作用于连接线）。`None` 不改。
+    #[serde(default)]
+    #[ts(optional)]
+    pub avoid: Option<bool>,
     /// 阴影（只作用于形状）：去掉或设为给定值；`None` 不改。
     pub shadow: Option<ShadowPatch>,
+    /// 文字色：对选择集里带文字的元素（含还没输入文字、但记着文字样式的图形）生效。
+    /// 快速样式靠它把填充、线条、文字色并成一步。旧请求不带这个字段时不改。
+    #[serde(default)]
+    #[ts(optional)]
+    pub text_color: Option<String>,
     pub zoom: f64,
 }
 
@@ -408,6 +502,14 @@ pub struct HighlightPatch {
 pub struct TextStyleRequest {
     pub style: TextStylePatch,
     pub zoom: f64,
+    /// 自动换行开关（文字块的属性，不在样式补丁里）；`None` 不改。
+    #[serde(default)]
+    #[ts(optional)]
+    pub wrap: Option<bool>,
+    /// 文本框大小随不随文字走；`None` 不改。
+    #[serde(default)]
+    #[ts(optional)]
+    pub auto_fit: Option<AutoFit>,
 }
 
 /// `text_commit` 入参：提交某个元素的文字内容（双击编辑后）。空内容 = 清掉文字。
@@ -568,6 +670,52 @@ pub struct NewFromTemplateRequest {
     #[serde(default)]
     #[ts(optional)]
     pub title: Option<String>,
+}
+
+/// 文档在库里的元信息（标签条 / 「打开」对话框用）：不含内容，列表一次取回。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/DocumentMeta.ts")]
+pub struct DocumentMeta {
+    pub id: String,
+    pub title: String,
+    pub page_count: u32,
+    /// 最近修改时间（Unix 毫秒）。
+    pub updated_at: i64,
+    /// 是不是开着（在标签条上）。
+    pub open: bool,
+}
+
+/// `doc_open` 入参：切到（或重新打开）一个文档。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/DocOpenRequest.ts")]
+pub struct DocOpenRequest {
+    pub id: String,
+    pub zoom: f64,
+}
+
+/// `doc_open` 的返回：切过去之后的场景 + 最新的文档列表。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/DocOpenResult.ts")]
+pub struct DocOpenResult {
+    pub scene: SceneDto,
+    pub docs: Vec<DocumentMeta>,
+}
+
+/// `doc_close` 入参：收起一个文档的标签。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/DocCloseRequest.ts")]
+pub struct DocCloseRequest {
+    pub id: String,
+    /// 关的是当前文档、后面还有别的开着时，引擎顺手切过去，按这个缩放下发场景。
+    pub zoom: f64,
+}
+
+/// `doc_close` 的返回：最新的文档列表 + 关完之后当前文档的场景（一个都没开着时为 `None`）。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/DocCloseResult.ts")]
+pub struct DocCloseResult {
+    pub docs: Vec<DocumentMeta>,
+    pub scene: Option<SceneDto>,
 }
 
 /// `page` 入参。
@@ -1150,7 +1298,11 @@ mod app_settings_tests {
         ))
         .expect("读取 pageSizes.ts");
         let frontend = frontend_presets(&source);
-        assert_eq!(frontend.len(), PAGE_PRESETS.len(), "前端预设的条数变了，同步 Rust 这边的表");
+        assert_eq!(
+            frontend.len(),
+            PAGE_PRESETS.len(),
+            "前端预设的条数变了，同步 Rust 这边的表"
+        );
         for ((id, width, height), (front_id, front_width, front_height)) in
             PAGE_PRESETS.iter().zip(frontend)
         {
@@ -1160,4 +1312,97 @@ mod app_settings_tests {
             );
         }
     }
+}
+
+// ---- style & arrange ----
+
+/// `quick_style_catalog` 入参：给哪个主题的快速样式；`None` 或没给时是默认主题。
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/QuickStyleRequest.ts"
+)]
+pub struct QuickStyleRequest {
+    pub theme: Option<String>,
+}
+
+/// 一套快速样式：填充、线条、文字色的组合。连接线类只管线条（没有填充面）并带两端的箭头；
+/// 文本框类是文字后面的底、边框与文字色。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/QuickStyle.ts")]
+pub struct QuickStyle {
+    /// 主题内唯一的标识（界面高亮当前套用的那一套）。
+    pub id: String,
+    pub fill: Fill,
+    pub stroke: Stroke,
+    /// 文字色。
+    pub text: String,
+    /// 两端的箭头（只有连接线类给）。
+    pub begin_arrow: Option<Arrowhead>,
+    pub end_arrow: Option<Arrowhead>,
+}
+
+/// 当前主题的快速样式：按选择集的类型取其中一类（图形 / 连接线 / 文本框）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/QuickStyleCatalog.ts"
+)]
+pub struct QuickStyleCatalog {
+    pub shape: Vec<QuickStyle>,
+    pub connector: Vec<QuickStyle>,
+    pub text: Vec<QuickStyle>,
+}
+
+// ---- draw tools / clipboard ----
+
+/// 元素种类（「按类型选择」用）：与渲染项的 `kind` 同一组取值。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ElementKindTag.ts")]
+pub enum ElementKindTag {
+    Shape,
+    Connector,
+    Text,
+}
+
+impl ElementKindTag {
+    /// 元素所属的种类。
+    pub fn of(element: &Element) -> Self {
+        match element {
+            Element::Shape(_) => Self::Shape,
+            Element::Connector(_) => Self::Connector,
+            Element::Text(_) => Self::Text,
+        }
+    }
+}
+
+/// `selection_by_kind` 入参：选中当前页上指定种类的未锁定元素（成组的按整组选）。`kinds` 不为空。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/SelectionKindRequest.ts"
+)]
+pub struct SelectionKindRequest {
+    pub kinds: Vec<ElementKindTag>,
+    pub zoom: f64,
+}
+
+/// `clipboard_import` 入参：把系统剪贴板上的内容交给引擎的剪贴板，随后等价于一次粘贴。
+/// `json` 是 `clipboard_export` 导出的图形数据；`text` 是纯文本——按行拆成文本框（每个非空行一个，
+/// 空行留出一行的间隔），落在 `within`（当前可视区，页面坐标）的左上角，没给可视区就落在页面左上角，
+/// 宽度取它那一行的宽度。两者给一个即可。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/ClipboardImportRequest.ts"
+)]
+pub struct ClipboardImportRequest {
+    #[serde(default)]
+    pub json: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub within: Option<Bounds>,
+    pub zoom: f64,
 }

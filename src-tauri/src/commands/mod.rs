@@ -7,8 +7,8 @@ pub mod edit;
 pub mod settings;
 pub mod style;
 pub mod symbols;
-pub mod text_find;
 pub mod templates;
+pub mod text_find;
 pub mod theme;
 
 use std::collections::HashSet;
@@ -41,6 +41,9 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "selection_set",
     "selection_pick",
     "selection_marquee",
+    "selection_by_kind",
+    "clipboard_export",
+    "clipboard_import",
     "element_delete",
     "gesture_begin",
     "gesture_update",
@@ -53,6 +56,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "connected_shape_insert",
     "selection_all",
     "arrange",
+    "quick_style_catalog",
     "clipboard",
     "element_style_set",
     "text_style_set",
@@ -60,6 +64,9 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "page",
     "glue_points_get",
     "doc_restore",
+    "doc_list",
+    "doc_open",
+    "doc_close",
     "style_copy",
     "theme_apply",
     "theme_catalog",
@@ -260,7 +267,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         })
     };
     let marquee = match &editor.gesture {
-        Some(Gesture::Marquee { start, current }) => {
+        Some(Gesture::Marquee { start, current, .. }) => {
             Some(Bounds::from_points([*start, *current]).expect("两个点总能构成包围盒"))
         }
         _ => None,

@@ -189,7 +189,7 @@ describe("首页", () => {
     expect(screen.getByRole("button", { name: "fx_basic" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "fx_swim" })).not.toBeInTheDocument();
 
-    // 具体子分类的网格是三段：空白卡 → 模板 → 社区模板入口
+    // 每个子分类的网格都是三段：空白卡 → 模板 → 社区模板入口
     const cards = within(featuredGrid()).getAllByRole("button");
     expect(cards.map((card) => card.textContent)).toEqual([
       "新建空白绘图",
@@ -207,7 +207,14 @@ describe("首页", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "全部" }));
     expect(screen.getByRole("button", { name: "fx_swim" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "新建空白绘图" })).not.toBeInTheDocument();
+    // 「全部」同样有空白卡与社区模板入口
+    expect(within(featuredGrid()).getAllByRole("button").map((card) => card.textContent)).toEqual([
+      "新建空白绘图",
+      "fx_basic",
+      "fx_swim",
+      "fx_event",
+      "更多社区模板",
+    ]);
     expect(callbacks.onNew).toHaveBeenCalledTimes(1);
   });
 
@@ -225,14 +232,30 @@ describe("首页", () => {
     ).toBeInTheDocument();
   });
 
-  it("空的「全部」显示空态；空的子分类也有空白卡", async () => {
+  it("每个子分类的网格：开头「新建空白绘图」、末尾「更多社区模板」，「全部」也一样；空的子分类只剩这两张", async () => {
     renderPage();
     await loaded();
+    // 默认视图（流程图 → 全部）
+    let cards = within(featuredGrid()).getAllByRole("button");
+    expect(cards.map((card) => card.textContent)).toEqual([
+      "新建空白绘图",
+      "fx_basic",
+      "fx_swim",
+      "fx_event",
+      "更多社区模板",
+    ]);
+    // 点「新建空白绘图」直接新建文档
+    fireEvent.click(cards[0]);
+    expect(callbacks.onNew).toHaveBeenCalledTimes(1);
+
+    // 空的「全部」与空的子分类：没有模板，两张入口卡照摆
     fireEvent.click(screen.getByRole("button", { name: "图表" }));
-    expect(screen.getByText("这里还没有模板")).toBeInTheDocument();
+    expect(screen.queryByText("这里还没有模板")).not.toBeInTheDocument();
+    cards = within(featuredGrid()).getAllByRole("button");
+    expect(cards.map((card) => card.textContent)).toEqual(["新建空白绘图", "更多社区模板"]);
 
     fireEvent.click(screen.getByRole("button", { name: "柱状图" }));
-    const cards = within(featuredGrid()).getAllByRole("button");
+    cards = within(featuredGrid()).getAllByRole("button");
     expect(cards.map((card) => card.textContent)).toEqual([
       "新建空白绘图",
       "cx_bar",

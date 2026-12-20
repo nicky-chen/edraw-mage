@@ -1,0 +1,272 @@
+import { describe, expect, it } from "vitest";
+
+import { arrangeCaps, quickStyleKind, selectionCaps, styleCaps } from "./selectionCaps";
+import type { RenderItem } from "./types/bindings/RenderItem";
+import type { SceneDto } from "./types/bindings/SceneDto";
+
+/** 一个矩形图形的渲染项（其余种类在它上面改字段）。 */
+export const shape = (overrides: Partial<RenderItem> = {}): RenderItem => ({
+  id: "s1",
+  kind: "shape",
+  text_style: null,
+  x: 100,
+  y: 100,
+  width: 120,
+  height: 80,
+  rotation: 0,
+  flip_h: false,
+  flip_v: false,
+  path: "M0 0H120V80H0Z",
+  marker_path: null,
+  detail_path: null,
+  fill: "#ffffff",
+  fill_opacity: 1,
+  gradient: null,
+  stroke: "#191919",
+  stroke_width: 1,
+  stroke_opacity: 1,
+  stroke_dasharray: null,
+  dash: "solid",
+  shadow: null,
+  locked: false,
+  group_id: null,
+  shape: "rectangle",
+  stencil: null,
+  connector_kind: null,
+  begin_arrow: null,
+  end_arrow: null,
+  text: [],
+  raw_text: null,
+  ends: [],
+  ...overrides,
+});
+
+export const connector = (overrides: Partial<RenderItem> = {}): RenderItem =>
+  shape({
+    id: "c1",
+    kind: "connector",
+    path: "M0 0H100",
+    fill: null,
+    shape: null,
+    connector_kind: "straight",
+    begin_arrow: "none",
+    end_arrow: "triangle",
+    ...overrides,
+  });
+
+export const textBox = (overrides: Partial<RenderItem> = {}): RenderItem =>
+  shape({ id: "t1", kind: "text", path: null, shape: null, ...overrides });
+
+/** 只有选择集与渲染项的场景（可用条件只看这两样）。 */
+export const sceneOf = (items: RenderItem[], ids: string[] = items.map((item) => item.id)) =>
+  ({
+    doc: {
+      id: "d1",
+      title: "",
+      page_count: 1,
+      active_page: 0,
+      can_undo: false,
+      can_redo: false,
+      dirty: false,
+    },
+    page: {
+      id: "p1",
+      name: "",
+      index: 0,
+      width: 842,
+      height: 595,
+      background: null,
+      auto_expand: false,
+    },
+    items,
+    selection: ids.length
+      ? {
+          ids,
+          // 选择集的顺序按绘制顺序：与 items 一致
+          geometry: {
+            bounds: { min_x: 100, min_y: 100, max_x: 220, max_y: 180 },
+            corners: [
+              { x: 100, y: 100 },
+              { x: 220, y: 100 },
+              { x: 220, y: 180 },
+              { x: 100, y: 180 },
+            ],
+            rotation: 0,
+            center: { x: 160, y: 140 },
+            handles: [],
+            rotate_handle: { x: 160, y: 95 },
+          },
+          resizable: true,
+        }
+      : null,
+  }) as unknown as SceneDto;
+
+describe("selectionCaps · 选择集里有什么", () => {
+  it("没选中：全是 0，回显对象为 null", () => {
+    const caps = selectionCaps(sceneOf([shape()], []));
+    expect(caps.count).toBe(0);
+    expect(caps.focus).toBeNull();
+    expect(caps.unitCount).toBe(0);
+  });
+
+  it("回显对象取选择集末尾（最后选入的）", () => {
+    const items = [shape({ id: "a" }), shape({ id: "b", x: 300 })];
+    expect(selectionCaps(sceneOf(items, ["a", "b"])).focus?.id).toBe("b");
+    expect(selectionCaps(sceneOf(items, ["b", "a"])).focus?.id).toBe("a");
+  });
+
+  it("排列单元：没成组的各算一个，一整个组算一个", () => {
+    const items = [
+      shape({ id: "a", group_id: "g1" }),
+      shape({ id: "b", group_id: "g1", x: 300 }),
+      shape({ id: "c", x: 500 }),
+    ];
+    const caps = selectionCaps(sceneOf(items));
+    expect(caps.count).toBe(3);
+    expect(caps.unitCount).toBe(2);
+    expect(caps.hasGroup).toBe(true);
+    expect(caps.allLocked).toBe(false);
+  });
+
+  it("全部锁定才算 allLocked", () => {
+    const items = [shape({ id: "a", locked: true }), shape({ id: "b", x: 300 })];
+    expect(selectionCaps(sceneOf(items)).allLocked).toBe(false);
+    expect(selectionCaps(sceneOf(items, ["a"])).allLocked).toBe(true);
+    expect(selectionCaps(sceneOf(items, ["a"])).movableCount).toBe(0);
+  });
+});
+
+/** 两个图形：第二个另起 id（选择集按 id 解析，重名会解析到同一个元素）。 */
+const duo = (second: Partial<RenderItem> = {}) => [shape(), shape({ id: "s2", x: 300, ...second })];
+
+/** 矩阵的行：一种选择集。 */
+const ROWS: Array<[string, RenderItem[]]> = [
+  ["没选中", []],
+  ["单个图形", [shape()]],
+  ["单个连接线", [connector()]],
+  ["单个文本框", [textBox()]],
+  ["文本框 + 连接线（末尾是连接线）", [textBox(), connector()]],
+  ["图形 + 连接线（末尾是连接线）", [shape(), connector()]],
+  ["两个图形", duo({})],
+  ["三个图形", [shape(), shape({ id: "s2", x: 300 }), shape({ id: "s3", x: 500 })]],
+  ["成组的两个图形", [shape({ group_id: "g1" }), shape({ id: "s2", x: 300, group_id: "g1" })]],
+  [
+    "一个组 + 一个散的图形",
+    [
+      shape({ group_id: "g1" }),
+      shape({ id: "s2", x: 300, group_id: "g1" }),
+      shape({ id: "s3", x: 500 }),
+    ],
+  ],
+  ["锁定的图形", [shape({ locked: true })]],
+  ["两个图形，其中一个锁定", duo({ locked: true })],
+];
+
+describe("styleCaps · 样式按钮的可用条件（矩阵逐格）", () => {
+  /** 每行的期望：[填充, 线条, 快速样式, 阴影]。 */
+  const TABLE: Record<string, [boolean, boolean, boolean, boolean]> = {
+    没选中: [false, false, false, false],
+    单个图形: [true, true, true, true],
+    单个连接线: [false, true, true, false],
+    单个文本框: [true, true, true, false],
+    "文本框 + 连接线（末尾是连接线）": [true, true, true, false],
+    "图形 + 连接线（末尾是连接线）": [true, true, true, true],
+    两个图形: [true, true, true, true],
+    三个图形: [true, true, true, true],
+    成组的两个图形: [true, true, true, true],
+    "一个组 + 一个散的图形": [true, true, true, true],
+    锁定的图形: [true, true, true, true],
+    "两个图形，其中一个锁定": [true, true, true, true],
+  };
+  it.each(ROWS.map(([name, items]) => [name, items] as const))("样式矩阵 · %s", (name, items) => {
+    const [fill, line, quickStyle, shadow] = TABLE[name];
+    expect(styleCaps(selectionCaps(sceneOf(items)))).toEqual({
+      fill,
+      line,
+      quickStyle,
+      shadow,
+    });
+  });
+
+  it("文本框有填充与边框所以填充可用；连接线没有填充面所以置灰；首个是连接线但还选了图形按「有图形即可用」", () => {
+    expect(styleCaps(selectionCaps(sceneOf([textBox()]))).fill).toBe(true);
+    expect(styleCaps(selectionCaps(sceneOf([connector()]))).fill).toBe(false);
+    expect(styleCaps(selectionCaps(sceneOf([connector(), shape({ id: "s2" })]))).fill).toBe(true);
+  });
+});
+
+describe("arrangeCaps · 排列按钮的可用条件（矩阵逐格）", () => {
+  /** 期望表的列序。 */
+  type Keys = [
+    "position",
+    "group",
+    "grouped",
+    "flip",
+    "rotate",
+    "align",
+    "alignToSelection",
+    "distribute",
+    "size",
+    "rotation",
+    "makeSame",
+    "lock",
+    "locked",
+    "replaceShape",
+  ];
+  const KEYS: Keys = [
+    "position",
+    "group",
+    "grouped",
+    "flip",
+    "rotate",
+    "align",
+    "alignToSelection",
+    "distribute",
+    "size",
+    "rotation",
+    "makeSame",
+    "lock",
+    "locked",
+    "replaceShape",
+  ];
+  /** 每行 14 格（与 KEYS 同序）：T / F。 */
+  const TABLE: Record<string, string> = {
+    没选中: "F F F F F F F F F F F F F F",
+    单个图形: "T F F T T T F F T T F T F T",
+    单个连接线: "T F F F T T F F F F F T F F",
+    单个文本框: "T F F F T T F F T T F T F F",
+    "文本框 + 连接线（末尾是连接线）": "T T F F T T T F T T F T F F",
+    "图形 + 连接线（末尾是连接线）": "T T F T T T T F T T F T F T",
+    两个图形: "T T F T T T T F T T T T F T",
+    三个图形: "T T F T T T T T T T T T F T",
+    成组的两个图形: "T F T T T T F F T T T T F F",
+    "一个组 + 一个散的图形": "T T T T T T T F T T T T F F",
+    锁定的图形: "F F F F F F F F F F F T T F",
+    "两个图形，其中一个锁定": "T T F T T T T F T T T T F T",
+  };
+
+  it.each(ROWS.map(([name, items]) => [name, items] as const))("排列矩阵 · %s", (name, items) => {
+    const cells = TABLE[name].split(" ");
+    expect(cells).toHaveLength(KEYS.length);
+    const caps = arrangeCaps(selectionCaps(sceneOf(items)));
+    // 逐格断言：哪一格不对，报出来的就是那一格的名字
+    const actual = Object.fromEntries(KEYS.map((key, index) => [key, cells[index] === "T"]));
+    expect(caps).toEqual(actual);
+  });
+});
+
+describe("quickStyleKind · 画廊按选择集的类型换套", () => {
+  const kind = (items: RenderItem[]) => quickStyleKind(selectionCaps(sceneOf(items)));
+  it("只选连接线是连接线类，只选文本框是文本类，其余都是图形类", () => {
+    expect(kind([shape()])).toBe("shape");
+    expect(kind([connector()])).toBe("connector");
+    expect(kind([connector(), connector({ id: "c2", y: 300 })])).toBe("connector");
+    expect(kind([textBox()])).toBe("text");
+    expect(kind([textBox(), textBox({ id: "t2", x: 300 })])).toBe("text");
+    expect(kind([shape(), connector()])).toBe("shape");
+    expect(kind([textBox(), connector()])).toBe("shape");
+    expect(kind([shape(), textBox({ id: "t2" })])).toBe("shape");
+    // 没选中按图形类显示
+    expect(kind([])).toBe("shape");
+  });
+});

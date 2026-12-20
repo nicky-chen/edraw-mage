@@ -83,6 +83,8 @@ impl Database {
     }
 }
 
+pub(crate) use dao::documents::SOURCE_BLANK;
+
 /// 当前时间的 Unix 毫秒数，给时间戳列用。
 pub(crate) fn now_ms() -> i64 {
     SystemTime::now()

@@ -1,10 +1,10 @@
-//! 主题与字体命令：给当前页套用内置主题、列出内置主题、列出系统字体族。
+//! 主题与字体命令：给当前页套用内置主题、列出内置主题、列出某个主题的快速样式、列出系统字体族。
 //! 都不碰 `AppHandle`；桌面 IPC 与联调桥共用。
 
 use tauri::State;
 
 use crate::commands::{commit_autosave, commit_change, editor_of_mut, scene_snapshot};
-use crate::engine::dto::{SceneDto, ThemeRequest};
+use crate::engine::dto::{QuickStyleCatalog, QuickStyleRequest, SceneDto, ThemeRequest};
 use crate::engine::theme::{self, ThemeSummary};
 use crate::error::{AppError, AppResult};
 use crate::store::{EngineState, SharedState};
@@ -33,6 +33,19 @@ pub fn handle_theme_catalog() -> Vec<ThemeSummary> {
     theme::catalog()
 }
 
+/// 某个主题的快速样式（图形 / 连接线 / 文本框三类）；`theme` 没给或是默认主题时取默认配色。
+/// 主题不存在报 `invalid_input`。只读，不需要打开文档。
+pub fn handle_quick_style_catalog(req: QuickStyleRequest) -> AppResult<QuickStyleCatalog> {
+    let theme = match req.theme.as_deref() {
+        None | Some("") | Some("default") => theme::find("default"),
+        Some(id) => theme::find(id),
+    }
+    .ok_or_else(|| {
+        AppError::InvalidInput(format!("没有名为 {} 的主题", req.theme.unwrap_or_default()))
+    })?;
+    Ok(theme::quick_styles(theme))
+}
+
 /// 系统里可用的字体族名（排序、去重）。
 pub fn handle_font_families(state: &EngineState) -> AppResult<Vec<String>> {
     Ok(state.fonts.families())
@@ -47,6 +60,11 @@ pub fn theme_apply(state: State<'_, SharedState>, req: ThemeRequest) -> AppResul
 #[tauri::command]
 pub fn theme_catalog() -> AppResult<Vec<ThemeSummary>> {
     Ok(handle_theme_catalog())
+}
+
+#[tauri::command]
+pub fn quick_style_catalog(req: QuickStyleRequest) -> AppResult<QuickStyleCatalog> {
+    handle_quick_style_catalog(req)
 }
 
 #[tauri::command]
@@ -76,6 +94,8 @@ mod tests {
                 zoom: 1.0,
                 stencil: None,
                 within: None,
+                exact: None,
+                square: None,
             },
         )
         .expect("插入");
@@ -115,6 +135,37 @@ mod tests {
             }
         )
         .is_err());
+    }
+
+    #[test]
+    fn quick_style_catalog_follows_the_requested_theme_and_defaults() {
+        // 没给主题 / 给了默认主题：都是默认配色
+        let implicit = handle_quick_style_catalog(QuickStyleRequest { theme: None }).expect("目录");
+        let explicit = handle_quick_style_catalog(QuickStyleRequest {
+            theme: Some("default".to_string()),
+        })
+        .expect("目录");
+        assert_eq!(implicit, explicit);
+        assert!(implicit.shape.len() >= 8);
+        assert!(implicit.connector.len() >= 8);
+        assert!(implicit.text.len() >= 8);
+        // 套了主题之后换一套
+        let business = handle_quick_style_catalog(QuickStyleRequest {
+            theme: Some("business".to_string()),
+        })
+        .expect("目录");
+        assert_ne!(business, implicit);
+        assert_eq!(
+            business.shape[4].fill.color.as_deref(),
+            Some("#0b5ed7"),
+            "主色实底用主题的主色"
+        );
+        // 未知主题是输入错误
+        let err = handle_quick_style_catalog(QuickStyleRequest {
+            theme: Some("nope".to_string()),
+        })
+        .expect_err("未知主题");
+        assert_eq!(err.code(), "invalid_input");
     }
 
     #[test]

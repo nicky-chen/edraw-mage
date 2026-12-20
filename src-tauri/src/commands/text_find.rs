@@ -412,6 +412,8 @@ mod tests {
                 zoom: ZOOM,
                 stencil: None,
                 within: None,
+                exact: None,
+                square: None,
             },
         )
         .expect("插入图形");

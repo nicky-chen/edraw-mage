@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::engine::geom::{
-    element_bounds, element_center, normalize_degrees, rotate_point, Bounds, Point,
+    element_bounds, element_center, normalize_degrees, rotate_point, union_bounds, Bounds, Point,
 };
 use crate::engine::model::{new_id, Document, Element, ElementBase, Endpoint, Page, PageSize};
 use crate::error::{AppError, AppResult};
@@ -878,8 +878,30 @@ pub enum DistributeAxis {
     Vertical,
 }
 
-/// 等距分布：把选择集归并成排列单元（组合算一个，见 [`arrange_units`]），按当前外接框排序，
-/// 两端不动，中间单元按「等间隙」铺开，单元里的成员一起平移。
+/// 等距分布的基准线：按单元的开始边（横向是左边、纵向是上边）、中线或结束边等距。
+/// 省略时是「等间隙」——单元之间留出的空隙一样宽（见 [`distribute_with`]）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/DistributeBasis.ts")]
+pub enum DistributeBasis {
+    Start,
+    Center,
+    End,
+}
+
+/// 「调整为一样」的项：宽高、只宽、只高、角度。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/SameWhat.ts")]
+pub enum SameWhat {
+    Size,
+    Width,
+    Height,
+    Angle,
+}
+
+/// 等距分布（单元之间等间隙）：把选择集归并成排列单元（组合算一个，见 [`arrange_units`]），按当前
+/// 外接框排序，两端不动，中间单元按「等间隙」铺开，单元里的成员一起平移。
 /// 总空间不足、间隙算出来是负的（元素本来就在重叠）时改成「中心点等距」：两端的中心不动，
 /// 中间单元的中心均匀排开。至少需要三个单元（两个没有「中间」可言）。
 pub fn distribute_elements(
@@ -887,17 +909,47 @@ pub fn distribute_elements(
     ids: &[&str],
     axis: DistributeAxis,
 ) -> AppResult<ChangeSet> {
+    distribute_with(page, ids, axis, None, None)
+}
+
+/// 等距分布（完整版）：
+/// - `basis` 为 `None` 是等间隙（见 [`distribute_elements`]）；给了就按那条基准线等距——
+///   两端单元的基准线不动，中间单元的基准线均匀排开（元素宽度不一时与等间隙的结果不同）；
+/// - `span` 是沿轴的范围 `(起, 止)`：给了就在这个范围里铺开（相对页面分布），第一个单元贴着
+///   起点、最后一个贴着终点；`None` 是两端不动。
+///
+/// 两端对不上（`起` 不小于 `止`）时报 `invalid_input`。
+pub fn distribute_with(
+    page: &Page,
+    ids: &[&str],
+    axis: DistributeAxis,
+    basis: Option<DistributeBasis>,
+    span: Option<(f64, f64)>,
+) -> AppResult<ChangeSet> {
     let units = arrange_units(page, ids)?;
     if units.len() < 3 {
         return Err(AppError::InvalidInput(
             "等距分布需要至少选中三个元素（组合算一个）".to_string(),
         ));
     }
+    if let Some((from, to)) = span {
+        if !from.is_finite() || !to.is_finite() || to <= from {
+            return Err(AppError::InvalidInput(
+                "分布范围的终点必须在起点之后".to_string(),
+            ));
+        }
+    }
+    // （单元下标, 起点, 占的长度, 中心），按起点自小到大
     let along = |bounds: Bounds| match axis {
         DistributeAxis::Horizontal => (bounds.min_x, bounds.width(), bounds.center().x),
         DistributeAxis::Vertical => (bounds.min_y, bounds.height(), bounds.center().y),
     };
-    // （单元下标, 起点, 占的长度, 中心），按起点自小到大
+    // 按基准线等距时的「基准线」位置
+    let line = |start: f64, extent: f64, center: f64| match basis {
+        None | Some(DistributeBasis::Start) => start,
+        Some(DistributeBasis::Center) => center,
+        Some(DistributeBasis::End) => start + extent,
+    };
     let mut sorted: Vec<(usize, f64, f64, f64)> = units
         .iter()
         .enumerate()
@@ -906,26 +958,79 @@ pub fn distribute_elements(
             (index, start, extent, center)
         })
         .collect();
-    sorted.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+    // 等间隙按起点排；按基准线等距按那条线排
+    sorted.sort_by(|a, b| {
+        let (x, y) = if basis.is_none() {
+            (a.1, b.1)
+        } else {
+            (line(a.1, a.2, a.3), line(b.1, b.2, b.3))
+        };
+        x.partial_cmp(&y)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(std::cmp::Ord::cmp(&a.0, &b.0))
+    });
 
     let count = sorted.len();
-    let (first, last) = (&sorted[0], &sorted[count - 1]);
-    let span = (last.1 + last.2) - first.1;
+    let entry = |index: usize| sorted[index];
     let total: f64 = sorted.iter().map(|entry| entry.2).sum();
-    let gap = (span - total) / (count - 1) as f64;
-
-    let mut cursor = first.1;
+    // 每个单元沿轴的位移
+    let deltas: Vec<(usize, f64)> = match (basis, span) {
+        // 等间隙、两端不动：间隙为负（本来就在重叠）时退化成中心点等距
+        (None, None) => {
+            let (first, last) = (entry(0), entry(count - 1));
+            let span_len = (last.1 + last.2) - first.1;
+            let gap = (span_len - total) / (count - 1) as f64;
+            let mut cursor = first.1;
+            sorted
+                .iter()
+                .enumerate()
+                .map(|(position, &(unit, start, extent, center))| {
+                    let delta = if position == 0 || position + 1 == count {
+                        // 两端不动（不算浮点误差，免得给两端的元素记一笔看不见的修改）
+                        0.0
+                    } else if gap >= 0.0 {
+                        cursor - start
+                    } else {
+                        first.3 + (last.3 - first.3) * position as f64 / (count - 1) as f64 - center
+                    };
+                    cursor += extent + gap;
+                    (unit, delta)
+                })
+                .collect()
+        }
+        // 在给定范围里等间隙铺开：第一个单元贴着起点，最后一个贴着终点
+        (None, Some((from, to))) => {
+            let gap = ((to - from) - total) / (count - 1) as f64;
+            let mut cursor = from;
+            sorted
+                .iter()
+                .map(|&(unit, start, extent, _)| {
+                    let delta = cursor - start;
+                    cursor += extent + gap;
+                    (unit, delta)
+                })
+                .collect()
+        }
+        // 按基准线等距：两端的基准线（或范围的起止）之间均匀排开
+        (Some(_), span) => {
+            let (first, last) = (entry(0), entry(count - 1));
+            let from = span.map_or(line(first.1, first.2, first.3), |(from, _)| from);
+            let to = span.map_or(line(last.1, last.2, last.3), |(_, to)| to);
+            sorted
+                .iter()
+                .enumerate()
+                .map(|(position, &(unit, start, extent, center))| {
+                    (
+                        unit,
+                        from + (to - from) * position as f64 / (count - 1) as f64
+                            - line(start, extent, center),
+                    )
+                })
+                .collect()
+        }
+    };
     let mut updated = Vec::new();
-    for (position, &(unit, start, extent, center)) in sorted.iter().enumerate() {
-        let delta = if position == 0 || position + 1 == count {
-            // 两端不动（不算浮点误差，免得给两端的元素记一笔看不见的修改）
-            0.0
-        } else if gap >= 0.0 {
-            cursor - start
-        } else {
-            first.3 + (last.3 - first.3) * position as f64 / (count - 1) as f64 - center
-        };
-        cursor += extent + gap;
+    for &(unit, delta) in &deltas {
         let (dx, dy) = match axis {
             DistributeAxis::Horizontal => (delta, 0.0),
             DistributeAxis::Vertical => (0.0, delta),
@@ -940,6 +1045,193 @@ pub fn distribute_elements(
                 .find(|element| element.base().id == *id)
             {
                 updated.push(translate_element(element, dx, dy));
+            }
+        }
+    }
+    update_elements(page, &updated)
+}
+
+/// 元素宽高的下限与上限（pt）：与「大小」弹层的输入范围、页面尺寸上限一致。
+pub const MIN_ELEMENT_SIZE: f64 = 1.0;
+pub const MAX_ELEMENT_SIZE: f64 = 20_000.0;
+
+/// 把元素的宽高直接设成 `new_w × new_h`（就地改 `base`，至少 1pt）：没旋转的保持左上角不动；
+/// 旋转过的保持中心不动（左上角会跳）。不是有限数字时不改，返回假。
+fn apply_size(base: &mut ElementBase, new_w: f64, new_h: f64) -> bool {
+    if !new_w.is_finite() || !new_h.is_finite() {
+        return false;
+    }
+    let (new_w, new_h) = (
+        new_w.clamp(MIN_ELEMENT_SIZE, MAX_ELEMENT_SIZE),
+        new_h.clamp(MIN_ELEMENT_SIZE, MAX_ELEMENT_SIZE),
+    );
+    if base.rotation % 360.0 != 0.0 {
+        let center = element_center(base);
+        base.x = center.x - new_w / 2.0;
+        base.y = center.y - new_h / 2.0;
+    }
+    base.width = new_w;
+    base.height = new_h;
+    true
+}
+
+/// 改一个元素的宽高（就地改 `base`）：
+/// - 两个维度都给：各用各的；`keep_ratio` 为真时以宽度为基准，高度按这个元素原来的比例算；
+/// - 只给一个维度：另一个按这个元素原来的比例算；
+/// - 都没给：不动。
+///
+/// 锚点见 [`apply_size`]。返回有没有改。
+pub fn set_element_size(
+    base: &mut ElementBase,
+    width: Option<f64>,
+    height: Option<f64>,
+    keep_ratio: bool,
+) -> bool {
+    let ratio = if base.height.abs() > f64::EPSILON {
+        base.width / base.height
+    } else {
+        1.0
+    };
+    let (new_w, new_h) = match (width, height) {
+        (Some(w), Some(_)) if keep_ratio => (w, w / ratio),
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, w / ratio),
+        (None, Some(h)) => (h * ratio, h),
+        (None, None) => return false,
+    };
+    apply_size(base, new_w, new_h)
+}
+
+/// 设置大小：`ids` 里的形状 / 文本按 [`set_element_size`] 改宽高（连接线跳过）。尺寸怎么算
+/// 见那里的规则；两个维度都没给时空变更。
+pub fn resize_elements(
+    page: &Page,
+    ids: &[&str],
+    width: Option<f64>,
+    height: Option<f64>,
+    keep_ratio: bool,
+) -> AppResult<ChangeSet> {
+    if width.is_none() && height.is_none() {
+        return Ok(ChangeSet::default());
+    }
+    for value in [width, height].into_iter().flatten() {
+        if !value.is_finite() {
+            return Err(AppError::InvalidInput("宽高必须是有限数字".to_string()));
+        }
+    }
+    let mut updated = Vec::new();
+    for element in page.elements.iter() {
+        if !ids.contains(&element.base().id.as_str()) {
+            continue;
+        }
+        let mut element = element.clone();
+        let base = match &mut element {
+            Element::Shape(shape) => Some(&mut shape.base),
+            Element::Text(text) => Some(&mut text.base),
+            Element::Connector(_) => None,
+        };
+        if let Some(base) = base {
+            if set_element_size(base, width, height, keep_ratio) {
+                updated.push(element);
+            }
+        }
+    }
+    update_elements(page, &updated)
+}
+
+/// 设置位置：把 `ids` 里元素的呈现包围盒的左上角挪到页面坐标 `(x, y)`；没给的维度不动
+/// （整体平移，成员的相对位置不变）。`ids` 在页面上没有元素时空变更。
+pub fn position_elements(page: &Page, ids: &[&str], x: Option<f64>, y: Option<f64>) -> ChangeSet {
+    if x.is_none() && y.is_none() {
+        return ChangeSet::default();
+    }
+    let selected: Vec<ElementBase> = page
+        .elements
+        .iter()
+        .filter(|element| ids.contains(&element.base().id.as_str()))
+        .map(|element| crate::engine::render::presented_base(page, element))
+        .collect();
+    let Some(bounds) = union_bounds(&selected) else {
+        return ChangeSet::default();
+    };
+    let dx = x.map_or(0.0, |x| x - bounds.min_x);
+    let dy = y.map_or(0.0, |y| y - bounds.min_y);
+    if dx == 0.0 && dy == 0.0 {
+        return ChangeSet::default();
+    }
+    let moved: Vec<Element> = page
+        .elements
+        .iter()
+        .filter(|element| ids.contains(&element.base().id.as_str()))
+        .map(|element| translate_element(element, dx, dy))
+        .collect();
+    update_elements(page, &moved).unwrap_or_default()
+}
+
+/// 设置旋转：`ids` 里的形状 / 文本转到绝对角度 `degrees`（各元素绕自身中心，位置不变）；
+/// 连接线的角度不呈现，跳过。
+pub fn rotate_elements_to(page: &Page, ids: &[&str], degrees: f64) -> AppResult<ChangeSet> {
+    if !degrees.is_finite() {
+        return Err(AppError::InvalidInput("角度必须是有限数字".to_string()));
+    }
+    let mut updated = Vec::new();
+    for element in page.elements.iter() {
+        if !ids.contains(&element.base().id.as_str()) {
+            continue;
+        }
+        let mut element = element.clone();
+        let base = match &mut element {
+            Element::Shape(shape) => Some(&mut shape.base),
+            Element::Text(text) => Some(&mut text.base),
+            Element::Connector(_) => None,
+        };
+        if let Some(base) = base {
+            base.rotation = normalize_degrees(degrees);
+            updated.push(element);
+        }
+    }
+    update_elements(page, &updated)
+}
+
+/// 调整为一样：`ids` 里的形状 / 文本向 `reference` 看齐——宽高（或只宽、只高）或角度。
+/// 等宽 / 等高只改那一个维度，另一个不变。`reference` 是连接线（没有宽高角度可言）时空变更。
+pub fn match_geometry(
+    page: &Page,
+    ids: &[&str],
+    reference: &Element,
+    what: SameWhat,
+) -> AppResult<ChangeSet> {
+    let base_of = match reference {
+        Element::Shape(shape) => Some(&shape.base),
+        Element::Text(text) => Some(&text.base),
+        Element::Connector(_) => None,
+    };
+    let Some(reference) = base_of else {
+        return Ok(ChangeSet::default());
+    };
+    let mut updated = Vec::new();
+    for element in page.elements.iter() {
+        if element.base().id == reference.id || !ids.contains(&element.base().id.as_str()) {
+            continue;
+        }
+        let mut element = element.clone();
+        let base = match &mut element {
+            Element::Shape(shape) => Some(&mut shape.base),
+            Element::Text(text) => Some(&mut text.base),
+            Element::Connector(_) => None,
+        };
+        if let Some(base) = base {
+            let changed = match what {
+                SameWhat::Size => apply_size(base, reference.width, reference.height),
+                SameWhat::Width => apply_size(base, reference.width, base.height),
+                SameWhat::Height => apply_size(base, base.width, reference.height),
+                SameWhat::Angle => {
+                    base.rotation = reference.rotation;
+                    true
+                }
+            };
+            if changed {
+                updated.push(element);
             }
         }
     }
@@ -1792,6 +2084,7 @@ mod tests {
             waypoints: Vec::new(),
             style: Default::default(),
             text: None,
+            avoid: true,
         })
     }
 
@@ -2064,6 +2357,7 @@ mod tests {
             waypoints: vec![waypoint],
             style: Default::default(),
             text: None,
+            avoid: true,
         })
     }
 

@@ -12,10 +12,17 @@ import type { AppInfo } from "@/lib/types/bindings/AppInfo";
 import type { PageStats } from "@/lib/types/bindings/PageStats";
 import type { AppSettings } from "@/lib/types/bindings/AppSettings";
 import type { ArrangeRequest } from "@/lib/types/bindings/ArrangeRequest";
+import type { ClipboardImportRequest } from "@/lib/types/bindings/ClipboardImportRequest";
 import type { ClipboardRequest } from "@/lib/types/bindings/ClipboardRequest";
+import type { SelectionKindRequest } from "@/lib/types/bindings/SelectionKindRequest";
 import type { ConnectedInsertRequest } from "@/lib/types/bindings/ConnectedInsertRequest";
 import type { ConnectorInsertRequest } from "@/lib/types/bindings/ConnectorInsertRequest";
 import type { DeleteRequest } from "@/lib/types/bindings/DeleteRequest";
+import type { DocCloseRequest } from "@/lib/types/bindings/DocCloseRequest";
+import type { DocCloseResult } from "@/lib/types/bindings/DocCloseResult";
+import type { DocOpenRequest } from "@/lib/types/bindings/DocOpenRequest";
+import type { DocOpenResult } from "@/lib/types/bindings/DocOpenResult";
+import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
 import type { ElementIdRequest } from "@/lib/types/bindings/ElementIdRequest";
 import type { GestureBeginRequest } from "@/lib/types/bindings/GestureBeginRequest";
 import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
@@ -26,6 +33,8 @@ import type { NewFromTemplateRequest } from "@/lib/types/bindings/NewFromTemplat
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { PageRequest } from "@/lib/types/bindings/PageRequest";
 import type { PickRequest } from "@/lib/types/bindings/PickRequest";
+import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
+import type { QuickStyleRequest } from "@/lib/types/bindings/QuickStyleRequest";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { SceneRequest } from "@/lib/types/bindings/SceneRequest";
@@ -138,6 +147,27 @@ export function marqueeSelect(req: MarqueeRequest): Promise<SceneDto> {
   return call<SceneDto>("selection_marquee", { req });
 }
 
+/**
+ * 按类型选择：选中当前页上指定种类的未锁定元素（成组的按整组选）。
+ * `kinds` 是 `"shape" | "connector" | "text"`，与渲染项的 `kind` 同一组取值。
+ */
+export function selectByKind(req: SelectionKindRequest): Promise<SceneDto> {
+  return call<SceneDto>("selection_by_kind", { req });
+}
+
+/** 导出应用内剪贴板的内容（元素数组的 JSON）。系统剪贴板的读写在前端，引擎只经这里把内容交出去。 */
+export function clipboardExport(): Promise<string> {
+  return call<string>("clipboard_export");
+}
+
+/**
+ * 把系统剪贴板上的内容交给引擎的剪贴板并粘贴一次：`json` 是 `clipboardExport` 导出的图形数据，
+ * `text` 是纯文本（按行拆成文本框，落在 `within` 里）；两者给一个即可。
+ */
+export function clipboardImport(req: ClipboardImportRequest): Promise<SceneDto> {
+  return call<SceneDto>("clipboard_import", { req });
+}
+
 /** 删除当前选择集。 */
 export function deleteSelection(req: DeleteRequest): Promise<SceneDto> {
   return call<SceneDto>("element_delete", { req });
@@ -203,6 +233,11 @@ export function selectAllElements(zoom: number): Promise<SceneDto> {
 /** 排列类操作（微调 / 层级 / 翻转 / 旋转 / 锁定 / 组合 / 对齐分布），作用于当前选择集。 */
 export function arrangeElements(req: ArrangeRequest): Promise<SceneDto> {
   return call<SceneDto>("arrange", { req });
+}
+
+/** 某个主题的快速样式（图形 / 连接线 / 文本框三类）；没给主题时是默认主题。 */
+export function quickStyleCatalog(req: QuickStyleRequest = { theme: null }): Promise<QuickStyleCatalog> {
+  return call<QuickStyleCatalog>("quick_style_catalog", { req });
 }
 
 /** 复制 / 剪切 / 粘贴 / 再制。 */
@@ -298,6 +333,24 @@ export function symbolRemove(req: SymbolRemoveRequest): Promise<void> {
 /** 草稿恢复：读回最近自动保存的文档；没有草稿返回 null。 */
 export function restoreDocument(): Promise<SceneDto | null> {
   return call<SceneDto | null>("doc_restore");
+}
+
+/** 全部文档的元信息：开着的那几个按打开先后排在前面（标签条），其余跟在后面（「打开」对话框）。 */
+export function docList(): Promise<DocumentMeta[]> {
+  return call<DocumentMeta[]>("doc_list");
+}
+
+/** 切到（或重新打开）一个文档：返回切过去之后的场景与最新的文档列表。 */
+export function docOpen(req: DocOpenRequest): Promise<DocOpenResult> {
+  return call<DocOpenResult>("doc_open", { req });
+}
+
+/**
+ * 收起一个文档的标签：返回最新的文档列表，以及关的是当前文档时接棒的那一份的场景
+ * （关完一个都不剩、或关的不是当前文档时为 null）。
+ */
+export function docClose(req: DocCloseRequest): Promise<DocCloseResult> {
+  return call<DocCloseResult>("doc_close", { req });
 }
 
 /** 查找文字：全部页面里带文字的元素（原文在引擎里，排版后的行不能拿它搜）；按页序、元素顺序排。 */

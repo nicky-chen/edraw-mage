@@ -2,12 +2,35 @@
 //!
 //! 页面内容（元素数组）以 JSON 整体存进 `pages.content`；页面的身份、顺序、尺寸
 //! 各占一列，列里的值才是可查询、可排序的。
+//! 文档的开合（标签条）也在这里：开着的那几个按打开先后排，收起的留着内容等「打开」找回来；
+//! 新建的空白文档只要一笔没画，关标签时直接删掉。
 
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::database::{now_ms, Database};
+use crate::engine::dto::DocumentMeta;
 use crate::engine::model::{Document, Page, PageSize};
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
+
+/// 空白文档的来源标识（`documents.source`）：从「新建」来的文档都是它。
+pub const SOURCE_BLANK: &str = "blank";
+
+fn missing(id: &str) -> AppError {
+    AppError::NotFound(format!("文档 {id} 不存在"))
+}
+
+impl Database {
+    /// 下一个「打开时间」：标签条按它排先后。同一毫秒里连开几份也得分得出先后，
+    /// 所以至少比库里已有的最大值大 1（旧库的行是 0，不会比真实时间戳大）。
+    fn next_opened_at(&self) -> AppResult<i64> {
+        let latest = self.conn.query_row(
+            "SELECT IFNULL(MAX(opened_at), 0) FROM documents",
+            [],
+            |row| row.get::<_, i64>(0),
+        )?;
+        Ok(now_ms().max(latest + 1))
+    }
+}
 
 /// `pages` 表一行的原样读取；JSON 在这里先不解析，出错时才能报成数据格式错误而不是 SQL 错误。
 struct PageRow {
@@ -63,13 +86,15 @@ fn insert_page(
 
 impl Database {
     /// 新建文档落库：文档行 + 按顺序的页面行，一个事务写完（任一行失败整体回滚）。
-    pub fn insert_document(&mut self, doc: &Document) -> AppResult<()> {
-        let tx = self.conn.transaction()?;
+    /// `source` 是文档的来处（[`SOURCE_BLANK`] 或内置模板的标识）；新文档都算开着。
+    pub fn insert_document(&mut self, doc: &Document, source: &str) -> AppResult<()> {
         let now = now_ms();
+        let opened_at = self.next_opened_at()?;
+        let tx = self.conn.transaction()?;
         tx.execute(
-            "INSERT INTO documents (id, title, active_page, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?4)",
-            params![doc.id, doc.title, doc.active_page as i64, now],
+            "INSERT INTO documents (id, title, active_page, created_at, updated_at, open, opened_at, source)
+             VALUES (?1, ?2, ?3, ?4, ?4, 1, ?6, ?5)",
+            params![doc.id, doc.title, doc.active_page as i64, now, source, opened_at],
         )?;
         for (position, page) in doc.pages.iter().enumerate() {
             insert_page(&tx, &doc.id, position, page)?;
@@ -84,18 +109,10 @@ impl Database {
         let tx = self.conn.transaction()?;
         let touched = tx.execute(
             "UPDATE documents SET title = ?2, active_page = ?3, updated_at = ?4 WHERE id = ?1",
-            params![
-                doc.id,
-                doc.title,
-                doc.active_page as i64,
-                crate::database::now_ms()
-            ],
+            params![doc.id, doc.title, doc.active_page as i64, now_ms()],
         )?;
         if touched == 0 {
-            return Err(crate::error::AppError::NotFound(format!(
-                "文档 {} 不存在",
-                doc.id
-            )));
+            return Err(missing(&doc.id));
         }
         tx.execute("DELETE FROM pages WHERE document_id = ?1", params![doc.id])?;
         for (position, page) in doc.pages.iter().enumerate() {
@@ -105,12 +122,14 @@ impl Database {
         Ok(())
     }
 
-    /// 最近修改的文档（草稿恢复用）：按 `updated_at` 取最新一份；库是空的返回 `None`。
-    pub fn load_latest_document(&self) -> AppResult<Option<Document>> {
+    /// 最近打开着的文档（启动时恢复用）：开着的那几个里最后打开的一份。
+    /// 标签都收起了的库返回 `None`。
+    pub fn latest_open_document(&self) -> AppResult<Option<Document>> {
         let Some(id) = self
             .conn
             .query_row(
-                "SELECT id FROM documents ORDER BY updated_at DESC, created_at DESC LIMIT 1",
+                "SELECT id FROM documents WHERE open != 0
+                 ORDER BY opened_at DESC, updated_at DESC LIMIT 1",
                 [],
                 |row| row.get::<_, String>(0),
             )
@@ -119,6 +138,81 @@ impl Database {
             return Ok(None);
         };
         self.load_document(&id)
+    }
+
+    /// 全部文档的元信息：开着的那几个按打开先后排在前面（标签条的顺序），
+    /// 收起的跟在后面、最近修改的在前（「打开」对话框的顺序）。
+    pub fn list_documents(&self) -> AppResult<Vec<DocumentMeta>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT d.id, d.title,
+                    (SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id),
+                    d.updated_at, d.open
+             FROM documents d
+             ORDER BY d.open DESC,
+                      CASE WHEN d.open != 0 THEN d.opened_at ELSE 0 END,
+                      CASE WHEN d.open != 0 THEN d.created_at ELSE 0 END,
+                      CASE WHEN d.open != 0 THEN 0 ELSE d.updated_at END DESC",
+        )?;
+        let docs = stmt
+            .query_map([], |row| {
+                Ok(DocumentMeta {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    page_count: row.get::<_, i64>(2)? as u32,
+                    updated_at: row.get(3)?,
+                    open: row.get::<_, i64>(4)? != 0,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(docs)
+    }
+
+    /// 把文档标成开着或收起。原本没开的文档这次打开，排到标签条的最后；已经开着的
+    /// （只是切过去看）打开的先后不变。
+    pub fn set_document_open(&self, id: &str, open: bool) -> AppResult<()> {
+        let opened_at = self.next_opened_at()?;
+        let touched = self.conn.execute(
+            "UPDATE documents
+             SET open = ?2,
+                 opened_at = CASE WHEN ?2 != 0 AND open = 0 THEN ?3 ELSE opened_at END
+             WHERE id = ?1",
+            params![id, open, opened_at],
+        )?;
+        if touched == 0 {
+            return Err(missing(id));
+        }
+        Ok(())
+    }
+
+    /// 删除文档（页面随外键一并删掉）。
+    pub fn delete_document(&self, id: &str) -> AppResult<()> {
+        let touched = self
+            .conn
+            .execute("DELETE FROM documents WHERE id = ?1", params![id])?;
+        if touched == 0 {
+            return Err(missing(id));
+        }
+        Ok(())
+    }
+
+    /// 一份新建的空白文档是不是还一笔没画（哪一页上都没有元素）：这样的文档关标签时
+    /// 直接删掉，不给库里留一串空文档。从模板建的文档有名字、有内容，永远不算。
+    pub fn blank_document_is_untouched(&self, id: &str) -> AppResult<bool> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT d.source,
+                        (SELECT COUNT(*) FROM pages p
+                          WHERE p.document_id = d.id AND p.content != '[]')
+                 FROM documents d WHERE d.id = ?1",
+                params![id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .optional()?;
+        let Some((source, drawn)) = row else {
+            return Err(missing(id));
+        };
+        Ok(source == SOURCE_BLANK && drawn == 0)
     }
 
     /// 按 id 读回完整文档；不存在返回 `None`。

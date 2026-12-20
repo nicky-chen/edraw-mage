@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -7,6 +8,7 @@ import {
   useState,
   type ComponentType,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 
@@ -17,12 +19,37 @@ import { cn } from "@/lib/utils";
 
 import { BigButton, MediumButton, SmallButton } from "./RibbonControls";
 
-export interface RibbonMenuItem {
+/** 菜单里的分隔线。 */
+export interface RibbonMenuSeparator {
+  separator: true;
+}
+
+interface RibbonMenuItem {
   label: string;
   onPick: () => void;
   /** 当前值：在列表里高亮。 */
   active?: boolean;
+  /** 复选项：左侧打勾；没勾时留一个勾位。 */
+  checked?: boolean;
+  /** 左侧的图标（图标库里的名字）。 */
+  icon?: IconName;
+  /** 左侧自绘的图标（不在图标库里的），与 `icon` 二选一。 */
+  iconNode?: ReactNode;
+  disabled?: boolean;
+  /** 右侧的快捷键提示。 */
+  shortcut?: string;
 }
+
+/** 菜单条目：菜单项或分隔线。 */
+export type RibbonMenuEntry = RibbonMenuItem | RibbonMenuSeparator;
+
+/** 菜单里的一条分隔线。 */
+export function menuSeparator(): RibbonMenuSeparator {
+  return { separator: true };
+}
+
+const isSeparator = (entry: RibbonMenuEntry): entry is RibbonMenuSeparator =>
+  "separator" in entry && entry.separator === true;
 
 /** 浮层内容的收起回调：色板、选项这类自定义内容取值后经它收起（与列表项一致）。 */
 const CloseMenu = createContext<() => void>(() => {});
@@ -35,6 +62,16 @@ export function useCloseRibbonMenu() {
 /** 浮层与窗口边缘至少留的间距。 */
 const POPUP_MARGIN = 8;
 
+/**
+ * 方向键能落上去的项：没禁用的按钮与输入框（菜单项、单选项、色块、滑杆都在内）。
+ * 置灰的「即将推出」项带着 `aria-disabled`，跳过。
+ */
+const NAVIGABLE =
+  'button:not([disabled]):not([aria-disabled="true"]), input:not([disabled]):not([aria-disabled="true"])';
+
+/** 只算按钮（不含输入框）：搜索框要把焦点交给「第一项」时用。 */
+const NAVIGABLE_ITEM = 'button:not([disabled]):not([aria-disabled="true"])';
+
 /** 触发器组件的入参：菜单状态 + 无障碍名称；默认触发器还带图标与纯图标模式。 */
 export interface RibbonMenuTriggerProps {
   label: string;
@@ -43,6 +80,8 @@ export interface RibbonMenuTriggerProps {
   toggle: () => void;
   icon?: IconName;
   iconOnly?: boolean;
+  /** 一句说明：触发器的悬浮提示是「名称：说明」。 */
+  description?: string;
 }
 
 /** 默认触发器：带下拉箭头的小按钮。 */
@@ -53,6 +92,7 @@ function ButtonTrigger({
   toggle,
   icon = "caretDown",
   iconOnly = false,
+  description,
 }: RibbonMenuTriggerProps) {
   return (
     <SmallButton
@@ -62,6 +102,8 @@ function ButtonTrigger({
       iconOnly={iconOnly}
       disabled={disabled}
       active={open}
+      expanded={open}
+      description={description}
       onClick={toggle}
     />
   );
@@ -71,6 +113,12 @@ function ButtonTrigger({
  * 功能区下拉菜单：触发器（小按钮或自定义组件）点开是浮层。浮层用 fixed 定位——功能区选项卡面板
  * 为了横向滚动开了 overflow，绝对定位的浮层会被裁掉。点外面 / Esc / 选中一项后收起；
  * 靠近窗口右缘或下缘时自动往回收。
+ *
+ * 键盘：打开时焦点落到第一项（或带 `data-autofocus` 的控件），上下方向键在菜单项之间循环，
+ * Esc 收起并把焦点还给触发器；开着的时候方向键归菜单，不再挪动画布上的元素。
+ *
+ * 默认自己管开合；给了 `open` 就由外面管（`onOpenChange` 报告触发器的操作），「其他旋转选项…」
+ * 从一个菜单打开另一个菜单靠它。
  */
 export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerProps>({
   label,
@@ -82,13 +130,18 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   trigger,
   triggerProps,
   onOpen,
+  open,
+  onOpenChange,
+  description,
 }: {
   label: string;
   /** 默认触发器（小按钮）的图标；给了 `trigger` 时不需要。 */
   icon?: IconName;
   disabled?: boolean;
-  /** 菜单项：点一下执行并收起。 */
-  items?: RibbonMenuItem[];
+  /** 一句说明：触发器的悬浮提示是「名称：说明」（悬浮提示要求每个按钮都有）。 */
+  description?: string;
+  /** 菜单条目：点一下执行并收起；分隔线画一条横线。 */
+  items?: RibbonMenuEntry[];
   /** 自定义浮层内容（色板、线宽这类非列表内容）。 */
   children?: ReactNode;
   /** 默认触发器只显示图标。 */
@@ -99,22 +152,77 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   triggerProps?: Omit<T, keyof RibbonMenuTriggerProps>;
   /** 浮层每次打开时调用（按需取数据，如字体列表）。 */
   onOpen?: () => void;
+  /** 受控的开合；不给时菜单自己管。 */
+  open?: boolean;
+  /** 触发器开了 / 收了菜单（受控时照它改 `open`）。 */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isOpen = open ?? internalOpen;
   const rootRef = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
-  const open = anchor !== null;
+  // 受控回调经 ref 取最新的那个：开合函数的身份保持稳定，订阅只做一次
+  const latestOpenChange = useRef(onOpenChange);
+  useEffect(() => {
+    latestOpenChange.current = onOpenChange;
+  });
+
+  const changeOpen = useCallback(
+    (next: boolean) => {
+      if (open === undefined) setInternalOpen(next);
+      if (!next) setAnchor(null);
+      latestOpenChange.current?.(next);
+    },
+    [open],
+  );
+  /** 收起；`refocus` 为真时把焦点还给触发器（Esc）。 */
+  const close = useCallback(
+    (refocus: boolean) => {
+      changeOpen(false);
+      // 分离按钮有两半：还给它开弹层的那一半（箭头），没有就还给第一个按钮
+      if (refocus) {
+        (
+          rootRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ??
+          rootRef.current?.querySelector<HTMLElement>("button")
+        )?.focus();
+      }
+    },
+    [changeOpen],
+  );
+
+  const toggle = () => {
+    if (disabled) return;
+    if (isOpen) {
+      changeOpen(false);
+      return;
+    }
+    const rect = rootRef.current?.getBoundingClientRect();
+    setAnchor(rect ? { left: rect.left, top: rect.bottom } : { left: 0, top: 0 });
+    onOpen?.();
+    changeOpen(true);
+  };
+
+  // 外面把 `open` 设成 true：算一次位置（触发器自己的 toggle 已经算过）。
+  // 只在「开着却还没位置」时跑：锚点存成两个状态，算过一次就不再进这个分支
+  const positioned = anchor !== null;
+  const needsAnchor = isOpen && !positioned;
+  useLayoutEffect(() => {
+    if (!needsAnchor) return;
+    const rect = rootRef.current?.getBoundingClientRect();
+    setAnchor(rect ? { left: rect.left, top: rect.bottom } : { left: 0, top: 0 });
+  }, [needsAnchor]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!isOpen) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setAnchor(null);
+      if (!rootRef.current?.contains(event.target as Node)) changeOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       // 菜单打开时 Esc 只关菜单：不再冒泡到 window 上的编辑器快捷键（那会连选中一起清掉）
       event.stopPropagation();
-      setAnchor(null);
+      close(true);
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKey);
@@ -122,13 +230,28 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [isOpen, changeOpen, close]);
+
+  // 打开后焦点落到第一项（或带 data-autofocus 的控件）：浮层挂上来的那一刻跑一次
+  useLayoutEffect(() => {
+    // 浮层要等有了锚点才挂上来
+    if (!isOpen || !positioned) return;
+    const popup = popupRef.current;
+    if (!popup) return;
+    // 正在画布上编辑文字时不动焦点：编辑框一失焦就把文字提交、退出编辑，
+    // 这时从「字体符号」里挑的字符就插不进正在编辑的那段文字了
+    if (document.activeElement?.closest("[data-canvas-viewport] [contenteditable='true']")) return;
+    const target =
+      popup.querySelector<HTMLElement>("[data-autofocus]") ??
+      popup.querySelector<HTMLElement>(NAVIGABLE);
+    target?.focus();
+  }, [isOpen, positioned]);
 
   // 贴边：浮层伸出窗口右缘 / 下缘就直接把样式挪回来（只动 DOM，不进状态）。
   // 打开后才取到的内容（字体列表）把浮层撑大时要再贴一次，所以盯着它的尺寸。
   useLayoutEffect(() => {
     const popup = popupRef.current;
-    if (!open || !popup) return;
+    if (!isOpen || !popup) return;
     const keepInside = () => {
       const box = popup.getBoundingClientRect();
       const shiftX = Math.min(0, window.innerWidth - POPUP_MARGIN - box.right);
@@ -140,22 +263,38 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     const observer = new ResizeObserver(keepInside);
     observer.observe(popup);
     return () => observer.disconnect();
-  }, [open]);
-
-  const toggle = () => {
-    if (disabled) return;
-    if (open) {
-      setAnchor(null);
-      return;
-    }
-    const rect = rootRef.current?.getBoundingClientRect();
-    setAnchor(rect ? { left: rect.left, top: rect.bottom } : { left: 0, top: 0 });
-    onOpen?.();
-  };
+  }, [isOpen]);
 
   const pick = (onPick: () => void) => {
-    setAnchor(null);
+    changeOpen(false);
     onPick();
+  };
+
+  /** 方向键归菜单：在菜单项之间循环；焦点在输入框里时不抢（那是输入框自己的步进）。 */
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const key = event.key;
+    if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
+    // 弹层开着：方向键不再冒泡到编辑器的快捷键（那会挪动画布上的元素）
+    event.stopPropagation();
+    if (event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]")) {
+      return;
+    }
+    const entries = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(NAVIGABLE));
+    if (entries.length === 0) return;
+    event.preventDefault();
+    const current = entries.indexOf(document.activeElement as HTMLElement);
+    const last = entries.length - 1;
+    const next =
+      key === "Home"
+        ? 0
+        : key === "End"
+          ? last
+          : key === "ArrowDown"
+            ? (current + 1) % entries.length
+            : current <= 0
+              ? last
+              : current - 1;
+    entries[next]?.focus();
   };
 
   // 调用处的 triggerProps 已按 `trigger` 的入参校验过；这里按公共入参渲染，额外入参原样透传
@@ -165,36 +304,58 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       <Trigger
         label={label}
         disabled={disabled}
-        open={open}
+        open={isOpen}
         toggle={toggle}
         icon={icon}
         iconOnly={iconOnly}
+        description={description}
         {...(triggerProps as object)}
       />
-      {anchor && (
+      {isOpen && anchor && (
         <div
           ref={popupRef}
           role="menu"
           aria-label={label}
+          onKeyDown={onKeyDown}
           style={{ position: "fixed", left: anchor.left, top: anchor.top }}
           className="z-20 mt-0.5 min-w-32 rounded-md border border-border bg-background p-1 text-xs text-foreground shadow-lg"
         >
-          {items?.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              aria-current={item.active ? "true" : undefined}
-              onClick={() => pick(item.onPick)}
-              className={cn(
-                "flex w-full items-center rounded-sm px-2 py-1 text-left hover:bg-accent hover:text-primary",
-                item.active && "bg-accent text-primary",
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
-          <CloseMenu.Provider value={() => setAnchor(null)}>{children}</CloseMenu.Provider>
+          {items?.map((item, index) =>
+            isSeparator(item) ? (
+              <div key={`separator-${index}`} role="separator" className="my-1 h-px bg-border" />
+            ) : (
+              <button
+                key={item.label}
+                type="button"
+                role="menuitem"
+                aria-current={item.active ? "true" : undefined}
+                aria-checked={item.checked}
+                disabled={item.disabled}
+                onClick={() => pick(item.onPick)}
+                className={cn(
+                  "flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left hover:bg-accent hover:text-primary disabled:text-disabled disabled:hover:bg-transparent",
+                  item.active && "bg-accent text-primary",
+                )}
+              >
+                {item.iconNode ? (
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                    {item.iconNode}
+                  </span>
+                ) : item.checked !== undefined ? (
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                    {item.checked && <Icon name="check" size={12} strokeWidth={3} />}
+                  </span>
+                ) : item.icon ? (
+                  <Icon name={item.icon} size={16} />
+                ) : null}
+                <span className="flex-1 whitespace-nowrap">{item.label}</span>
+                {item.shortcut && (
+                  <span className="ml-4 text-tertiary">{item.shortcut}</span>
+                )}
+              </button>
+            ),
+          )}
+          <CloseMenu.Provider value={() => changeOpen(false)}>{children}</CloseMenu.Provider>
         </div>
       )}
     </div>
@@ -222,6 +383,7 @@ export function MediumButtonTrigger({
       menu
       disabled={disabled}
       active={open}
+      expanded={open}
       onClick={toggle}
     />
   );
@@ -290,36 +452,6 @@ export function RibbonCombo({
 /** 菜单里的一行小标题（把色板、线宽、线型分段）。 */
 export function RibbonMenuHeading({ children }: { children: ReactNode }) {
   return <div className="px-2 pb-0.5 pt-1.5 text-tertiary">{children}</div>;
-}
-
-/** 菜单里的色板：圆角色块，点一下取色。 */
-export function RibbonMenuSwatches({
-  colors,
-  onPick,
-}: {
-  colors: string[];
-  onPick: (color: string) => void;
-}) {
-  const close = useContext(CloseMenu);
-  return (
-    <div role="group" className="grid grid-cols-10 gap-1 px-2 py-1">
-      {colors.map((color) => (
-        <button
-          key={color}
-          type="button"
-          title={color}
-          aria-label={color}
-          onClick={() => {
-            onPick(color);
-            close();
-          }}
-          className="h-4 w-4 rounded-sm border border-border hover:ring-1 hover:ring-primary"
-        >
-          <span className="block h-full w-full rounded-sm" style={{ backgroundColor: color }} />
-        </button>
-      ))}
-    </div>
-  );
 }
 
 /** 菜单里的一排选项（线宽 / 线型 / 箭头）：当前值高亮。 */
@@ -524,5 +656,325 @@ export function RibbonMenuSwatchGrid({
         </button>
       ))}
     </div>
+  );
+}
+// ---------------------------------------------------------------------------
+// 参考软件式下拉的基础件：分隔线、带图标项、复选项、单选项、搜索框，以及分体按钮触发器。
+// 都是浮层里的「内容」：点一下执行并收起；键盘上下在各项之间挪焦点，回车选中，Esc 收起。
+// ---------------------------------------------------------------------------
+
+/** 浮层里第一个能点的项（搜索框按回车 / 方向键下时交给它）。 */
+function firstNavigableOf(root: HTMLElement): HTMLElement | undefined {
+  const menu = root.closest('[role="menu"]');
+  return menu?.querySelector<HTMLElement>(NAVIGABLE_ITEM) ?? undefined;
+}
+
+/** 菜单项共用的入参。 */
+interface RibbonMenuEntryProps {
+  label: string;
+  /** 悬停提示；不给就是 `label`。 */
+  title?: string;
+  /** 暂不可用：仍能聚焦、读得出名字与提示，点了没有反应。 */
+  disabled?: boolean;
+  /** 选中后执行。 */
+  onPick: () => void;
+}
+
+/** 项的文字之外的图标：图标表里的名字，或自绘的 SVG。 */
+function EntryIcon({ icon, iconNode }: { icon?: IconName; iconNode?: ReactNode }) {
+  return (
+    iconNode ?? (
+      <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+        {icon && <Icon name={icon} size={16} />}
+      </span>
+    )
+  );
+}
+
+/** 复选 / 单选标记前的那个小格子。 */
+function EntryMark({ checked, children }: { checked: boolean; children?: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border bg-background",
+        checked ? "border-primary text-primary" : "border-muted-foreground/50",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** 菜单项共用的外壳：角色、高亮、不可用态、点击即收起。 */
+function MenuEntry({
+  role,
+  label,
+  title,
+  disabled = false,
+  active = false,
+  stateAttr,
+  children,
+  onPick,
+}: RibbonMenuEntryProps & {
+  role: "menuitem" | "menuitemcheckbox" | "menuitemradio";
+  active?: boolean;
+  /** `aria-checked`（复选 / 单选项）。 */
+  stateAttr?: { "aria-checked": boolean };
+  children: ReactNode;
+}) {
+  const close = useContext(CloseMenu);
+  return (
+    <button
+      type="button"
+      role={role}
+      aria-current={active ? "true" : undefined}
+      {...stateAttr}
+      aria-disabled={disabled || undefined}
+      title={title ?? label}
+      onClick={() => {
+        if (disabled) return;
+        close();
+        onPick();
+      }}
+      className={cn(
+        "flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs",
+        disabled
+          ? "cursor-default text-disabled"
+          : active
+            ? "bg-accent text-primary hover:bg-accent"
+            : "text-foreground hover:bg-accent hover:text-primary",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** 带图标的菜单项：`active` 高亮（当前工具 / 当前线型）；`disabled` 时仍可聚焦、读得出名字。 */
+export function RibbonMenuIconItem({
+  label,
+  title,
+  disabled,
+  active,
+  icon,
+  iconNode,
+  onPick,
+}: RibbonMenuEntryProps & { active?: boolean; icon?: IconName; iconNode?: ReactNode }) {
+  return (
+    <MenuEntry
+      role="menuitem"
+      label={label}
+      title={title}
+      disabled={disabled}
+      active={active}
+      onPick={onPick}
+    >
+      <EntryIcon icon={icon} iconNode={iconNode} />
+      <span className="flex-1 truncate">{label}</span>
+    </MenuEntry>
+  );
+}
+
+/** 可勾选的菜单项（拾取模式、重复工具这类开关）。 */
+export function RibbonMenuCheckItem({
+  label,
+  title,
+  disabled,
+  checked,
+  icon,
+  iconNode,
+  onPick,
+}: RibbonMenuEntryProps & { checked: boolean; icon?: IconName; iconNode?: ReactNode }) {
+  return (
+    <MenuEntry
+      role="menuitemcheckbox"
+      label={label}
+      title={title}
+      disabled={disabled}
+      onPick={onPick}
+      stateAttr={{ "aria-checked": checked }}
+    >
+      <EntryMark checked={checked}>{checked && <Icon name="check" size={12} />}</EntryMark>
+      {iconNode ?? (icon && <Icon name={icon} size={16} />)}
+      <span className="flex-1 truncate">{label}</span>
+    </MenuEntry>
+  );
+}
+
+/** 单选的菜单项（文本框大小这类多选一）；同一组里用 `checked` 标出当前项。 */
+export function RibbonMenuRadioItem({
+  label,
+  title,
+  disabled,
+  checked,
+  icon,
+  iconNode,
+  onPick,
+}: RibbonMenuEntryProps & { checked: boolean; icon?: IconName; iconNode?: ReactNode }) {
+  return (
+    <MenuEntry
+      role="menuitemradio"
+      label={label}
+      title={title}
+      disabled={disabled}
+      active={checked}
+      onPick={onPick}
+      stateAttr={{ "aria-checked": checked }}
+    >
+      <EntryMark checked={checked} />
+      {iconNode ?? (icon && <Icon name={icon} size={16} />)}
+      <span className="flex-1 truncate">{label}</span>
+    </MenuEntry>
+  );
+}
+
+/**
+ * 浮层顶部的过滤输入框：打开即聚焦，输入交给浮层内容去过滤。
+ * 回车选中浮层里的第一项，方向键下把焦点交给第一项。
+ */
+export function RibbonMenuSearch({
+  value,
+  onChange,
+  label,
+  placeholder,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  /** 无障碍名称（「搜索」）。 */
+  label: string;
+  placeholder?: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <div className="px-2 pb-1 pt-1">
+      <label className="flex h-6 items-center gap-1.5 rounded-sm border border-border px-2 focus-within:border-primary">
+        <Icon name="search" size={14} className="text-tertiary" />
+        <input
+          ref={ref}
+          type="search"
+          value={value}
+          aria-label={label}
+          placeholder={placeholder}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            const first = firstNavigableOf(event.currentTarget);
+            if (event.key === "Enter" && first) {
+              event.preventDefault();
+              first.click();
+            } else if (event.key === "ArrowDown" && first) {
+              event.preventDefault();
+              first.focus();
+            }
+          }}
+          className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
+        />
+      </label>
+    </div>
+  );
+}
+
+/** 分体按钮的尺寸：`medium` 20px 图标 + 文字（工具组），`small` 只有 16px 图标，`large` 图标在上、文字在下（高 36，四宫格里占一格）。 */
+type SplitTriggerSize = "small" | "medium" | "large";
+
+/** 分体按钮触发器的入参：菜单状态（`RibbonMenu` 给）+ 主体动作。 */
+export interface SplitTriggerProps extends RibbonMenuTriggerProps {
+  /** 主体：用当前工具 / 执行当前动作。 */
+  onMain: () => void;
+  size?: SplitTriggerSize;
+  /** 主体此刻是否生效（当前工具）。 */
+  active?: boolean;
+  /** 主体的无障碍名称；不给就是 `label`。 */
+  "aria-label"?: string;
+  /** 箭头的无障碍名称（「更多选项」这类文案）；不给就是 `label`。 */
+  arrowLabel?: string;
+  /** 自绘图标（图标表里没有的）；给了就不用 `icon`。 */
+  iconNode?: ReactNode;
+}
+
+const SPLIT_SIZES: Record<
+  SplitTriggerSize,
+  { frame: string; icon: number; body: string; arrow: string }
+> = {
+  small: {
+    frame: "h-6",
+    icon: 16,
+    body: "w-7 justify-center px-0",
+    arrow: "w-4",
+  },
+  medium: {
+    frame: "h-7",
+    icon: 20,
+    body: "gap-1 px-1.5",
+    arrow: "w-4",
+  },
+  large: {
+    frame: "h-9",
+    icon: 20,
+    body: "flex-1 flex-col justify-center gap-0 px-1.5",
+    arrow: "w-4",
+  },
+};
+
+/**
+ * 分体按钮：主体执行当前动作（用当前工具、粘贴），右侧的箭头点开下拉。
+ * 直接当 `RibbonMenu` 的 `trigger` 用（`open` / `toggle` 由它给）：箭头带 `aria-haspopup="menu"`，
+ * 主体不带；主体用 `aria-pressed` 表示「当前就是它」。
+ */
+export function SplitTrigger({
+  label,
+  disabled,
+  open,
+  toggle,
+  icon,
+  iconNode,
+  onMain,
+  size = "medium",
+  active = false,
+  arrowLabel,
+  ...rest
+}: SplitTriggerProps) {
+  const spec = SPLIT_SIZES[size];
+  const mainLabel = rest["aria-label"] ?? label;
+  const triggerState = (on: boolean) =>
+    on ? "bg-accent text-primary hover:bg-accent" : "text-foreground hover:bg-secondary";
+  return (
+    <span className={cn("inline-flex items-stretch", spec.frame, disabled && "text-disabled")}>
+      <button
+        type="button"
+        title={mainLabel}
+        aria-label={mainLabel}
+        aria-pressed={active}
+        disabled={disabled}
+        onClick={onMain}
+        className={cn(
+          "flex items-center rounded-l-md text-xs",
+          spec.body,
+          disabled ? "text-disabled" : triggerState(active),
+        )}
+      >
+        {iconNode ??
+          (icon && <Icon name={icon} size={spec.icon} className={cn(disabled && "opacity-50")} />)}
+        {size !== "small" && <span className="whitespace-nowrap">{label}</span>}
+      </button>
+      <button
+        type="button"
+        title={arrowLabel ?? label}
+        aria-label={arrowLabel ?? label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={toggle}
+        className={cn(
+          "flex items-center justify-center rounded-r-md text-xs",
+          spec.arrow,
+          disabled ? "text-disabled" : triggerState(open),
+        )}
+      >
+        <Icon name="caretDown" size={10} className={cn(!open && !disabled && "text-tertiary")} />
+      </button>
+    </span>
   );
 }

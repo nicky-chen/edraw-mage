@@ -1,4 +1,5 @@
-//! 文档命令：`doc_new`（新建并落库）/ `scene_get`（场景快照）。
+//! 文档命令：`doc_new`（新建并落库）/ `scene_get`（场景快照）/ `doc_list` · `doc_open` · `doc_close`
+//! （多文档标签）/ `doc_restore`（启动恢复）/ `pages_render`（全部页面的渲染项）。
 //!
 //! `handle_*` 是与传输层无关的处理函数（只拿 `EngineState`）；`#[tauri::command]`
 //! 只负责取状态锁后转调，浏览器联调桥调用的是同一批 `handle_*`。
@@ -6,11 +7,26 @@
 use tauri::State;
 
 use crate::commands::scene_snapshot;
-use crate::engine::dto::{NewDocRequest, PagePreview, SceneDto, SceneRequest};
+use crate::database::SOURCE_BLANK;
+use crate::engine::dto::{
+    DocCloseRequest, DocCloseResult, DocOpenRequest, DocOpenResult, DocumentMeta, NewDocRequest,
+    PagePreview, SceneDto, SceneRequest,
+};
 use crate::engine::model::Document;
 use crate::engine::render::render_page;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, SharedState};
+
+/// 一份文档的编辑会话：历史按「选项」里的撤销层数。每次切到一份文档都是新会话——
+/// 撤销栈只属于当前这次编辑，不跟文档落库。
+pub(crate) fn new_editor(state: &EngineState, doc: Document) -> Editor {
+    Editor::new(doc).with_history_limit(state.settings.history_limit as usize)
+}
+
+/// 找不到的文档统一报 `not_found`。
+fn missing(id: &str) -> AppError {
+    AppError::NotFound(format!("文档 {id} 不存在"))
+}
 
 pub fn handle_doc_new(state: &mut EngineState, req: NewDocRequest) -> AppResult<SceneDto> {
     let template = req.template.as_deref().unwrap_or("blank");
@@ -23,9 +39,90 @@ pub fn handle_doc_new(state: &mut EngineState, req: NewDocRequest) -> AppResult<
     // 首页的尺寸取「选项」里的默认页面
     let doc = Document::new(title, state.settings.page.page_size());
     // 新建即落库（草稿语义）；写库失败时内存里不留半成品
-    state.db.insert_document(&doc)?;
-    state.editor = Some(Editor::new(doc).with_history_limit(state.settings.history_limit as usize));
+    state.db.insert_document(&doc, SOURCE_BLANK)?;
+    // 新文档占住编辑器；原来的文档还开着，留在标签条上
+    state.editor = Some(new_editor(state, doc));
     scene_snapshot(state, 1.0)
+}
+
+/// 全部文档的元信息：开着的那几个按打开先后排在前面（标签条），其余跟在后面（「打开」对话框）。
+pub fn handle_doc_list(state: &EngineState) -> AppResult<Vec<DocumentMeta>> {
+    state.db.list_documents()
+}
+
+/// 切到（或重新打开）一个文档。它已经是当前文档时只回一份场景，什么都不动；否则装进编辑器、
+/// 把它标成开着——原本没开的排到标签条最后，已经开着的只是切过去看，先后不变。
+/// 前一份文档每次修改都已落库，切走不需要再保存；撤销栈不跟过去。
+pub fn handle_doc_open(state: &mut EngineState, req: DocOpenRequest) -> AppResult<DocOpenResult> {
+    if !state
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.doc.id == req.id)
+    {
+        let doc = state
+            .db
+            .load_document(&req.id)?
+            .ok_or_else(|| missing(&req.id))?;
+        state.db.set_document_open(&req.id, true)?;
+        state.editor = Some(new_editor(state, doc));
+    }
+    Ok(DocOpenResult {
+        scene: scene_snapshot(state, req.zoom)?,
+        docs: state.db.list_documents()?,
+    })
+}
+
+/// 收起一个文档的标签。新建的空白文档只要一笔没画就直接删掉（库里不留一串空文档）；
+/// 其余只是收起标签，内容还在库里，能从「打开」里找回来。
+/// 关的是当前文档时引擎顺手切到标签条上它前面那一个（它排最前就是后面那一个），
+/// 一个都不剩就没有当前文档了（`scene` 为 `None`，前端回首页）；关的不是当前文档时 `scene` 为 `None`、现场不动。
+pub fn handle_doc_close(
+    state: &mut EngineState,
+    req: DocCloseRequest,
+) -> AppResult<DocCloseResult> {
+    let mut open: Vec<DocumentMeta> = state
+        .db
+        .list_documents()?
+        .into_iter()
+        .filter(|doc| doc.open)
+        .collect();
+    let position = open.iter().position(|doc| doc.id == req.id);
+    if state.db.blank_document_is_untouched(&req.id)? {
+        state.db.delete_document(&req.id)?;
+    } else {
+        state.db.set_document_open(&req.id, false)?;
+    }
+    let scene = if state
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.doc.id == req.id)
+    {
+        let neighbour = position.and_then(|index| {
+            open.remove(index);
+            open.get(index.saturating_sub(1)).cloned()
+        });
+        state.editor = match neighbour {
+            Some(meta) => Some(new_editor(
+                state,
+                state
+                    .db
+                    .load_document(&meta.id)?
+                    .ok_or_else(|| missing(&meta.id))?,
+            )),
+            None => None,
+        };
+        state
+            .editor
+            .as_ref()
+            .map(|_| scene_snapshot(state, req.zoom))
+            .transpose()?
+    } else {
+        None
+    };
+    Ok(DocCloseResult {
+        docs: state.db.list_documents()?,
+        scene,
+    })
 }
 
 pub fn handle_scene_get(state: &EngineState, req: SceneRequest) -> AppResult<SceneDto> {
@@ -67,11 +164,30 @@ pub fn handle_doc_restore(state: &mut EngineState) -> AppResult<Option<SceneDto>
     if state.editor.is_some() {
         return Ok(Some(scene_snapshot(state, 1.0)?));
     }
-    let Some(doc) = state.db.load_latest_document()? else {
+    // 标签条上最后打开的那一个；标签都收起了的库没有可恢复的现场
+    let Some(doc) = state.db.latest_open_document()? else {
         return Ok(None);
     };
-    state.editor = Some(Editor::new(doc).with_history_limit(state.settings.history_limit as usize));
+    state.editor = Some(new_editor(state, doc));
     Ok(Some(scene_snapshot(state, 1.0)?))
+}
+
+#[tauri::command]
+pub fn doc_list(state: State<'_, SharedState>) -> AppResult<Vec<DocumentMeta>> {
+    let guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_doc_list(&guard)
+}
+
+#[tauri::command]
+pub fn doc_open(state: State<'_, SharedState>, req: DocOpenRequest) -> AppResult<DocOpenResult> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_doc_open(&mut guard, req)
+}
+
+#[tauri::command]
+pub fn doc_close(state: State<'_, SharedState>, req: DocCloseRequest) -> AppResult<DocCloseResult> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_doc_close(&mut guard, req)
 }
 
 #[tauri::command]
@@ -113,6 +229,8 @@ mod tests {
                 zoom: 1.0,
                 stencil: None,
                 within: None,
+                exact: None,
+                square: None,
             },
         )
         .expect("insert");
@@ -168,6 +286,251 @@ mod tests {
     }
 
     #[test]
+    fn document_tabs_follow_the_order_they_were_opened_in() {
+        let mut state = EngineState::in_memory();
+        let first = handle_doc_new(
+            &mut state,
+            NewDocRequest {
+                template: None,
+                title: Some("第一份".to_string()),
+            },
+        )
+        .expect("first");
+        let second = handle_doc_new(
+            &mut state,
+            NewDocRequest {
+                template: None,
+                title: Some("第二份".to_string()),
+            },
+        )
+        .expect("second");
+        // 新建第二份：它占住编辑器，第一份还开着、排在标签条前面
+        let listed = handle_doc_list(&state).expect("list");
+        assert_eq!(titles(&listed), [("第一份", true), ("第二份", true)]);
+        assert_eq!(active_id(&state), second.doc.id);
+
+        // 切回第一份：场景换成它的，标签顺序不变
+        let opened = handle_doc_open(
+            &mut state,
+            DocOpenRequest {
+                id: first.doc.id.clone(),
+                zoom: 1.0,
+            },
+        )
+        .expect("open");
+        assert_eq!(opened.scene.doc.id, first.doc.id);
+        assert_eq!(active_id(&state), first.doc.id);
+        assert_eq!(titles(&opened.docs), [("第一份", true), ("第二份", true)]);
+        // 当前文档「再打开一次」：什么都不动
+        let again = handle_doc_open(
+            &mut state,
+            DocOpenRequest {
+                id: first.doc.id.clone(),
+                zoom: 0.5,
+            },
+        )
+        .expect("open again");
+        assert_eq!(again.scene.doc.id, first.doc.id);
+        assert_eq!(again.scene.doc.page_count, 1);
+
+        // 认不出的文档报 not_found，现场不动
+        let err = handle_doc_open(
+            &mut state,
+            DocOpenRequest {
+                id: "no-such-doc".to_string(),
+                zoom: 1.0,
+            },
+        )
+        .expect_err("unknown doc");
+        assert_eq!(err.code(), "not_found");
+        assert_eq!(active_id(&state), first.doc.id);
+    }
+
+    #[test]
+    fn closing_the_active_document_hands_over_to_the_previous_tab() {
+        let mut state = EngineState::in_memory();
+        let a = blank(&mut state, "甲");
+        draw_something(&mut state);
+        let _b = blank(&mut state, "乙");
+        let c = blank(&mut state, "丙");
+        // 此刻当前文档是丙（排在最后）
+
+        // 关当前文档：接棒的是它前面那一个（乙）
+        let closed = close(&mut state, &c.doc.id);
+        assert_eq!(closed.scene.as_ref().map(|s| &s.doc.id), Some(&_b.doc.id));
+        // 丙是没画过东西的空白文档：直接删掉，不留在列表里
+        assert_eq!(titles(&closed.docs), [("甲", true), ("乙", true)]);
+
+        // 再关当前的乙：接棒的是甲
+        let closed = close(&mut state, &_b.doc.id);
+        assert_eq!(closed.scene.as_ref().map(|s| &s.doc.id), Some(&a.doc.id));
+        assert_eq!(titles(&closed.docs), [("甲", true)]);
+
+        // 甲画过东西：关掉只是收起标签，内容留在库里；一个都不剩就没有当前文档了
+        let closed = close(&mut state, &a.doc.id);
+        assert_eq!(closed.scene, None);
+        assert_eq!(titles(&closed.docs), [("甲", false)]);
+        assert!(state.editor.is_none());
+        let err = handle_scene_get(&state, SceneRequest { zoom: 1.0 }).expect_err("no doc");
+        assert_eq!(err.code(), "not_found");
+
+        // 从「打开」里把它找回来：排到标签条最后，画的东西还在
+        let reopened = handle_doc_open(
+            &mut state,
+            DocOpenRequest {
+                id: a.doc.id.clone(),
+                zoom: 1.0,
+            },
+        )
+        .expect("reopen");
+        assert_eq!(titles(&reopened.docs), [("甲", true)]);
+        assert_eq!(reopened.scene.items.len(), 1);
+        assert!(!reopened.scene.doc.can_undo, "撤销栈不跟着文档走");
+    }
+
+    #[test]
+    fn closing_a_tab_that_is_not_active_leaves_the_editor_alone() {
+        let mut state = EngineState::in_memory();
+        let a = blank(&mut state, "甲");
+        draw_something(&mut state);
+        let b = blank(&mut state, "乙");
+        // 此刻当前文档是乙：关甲只是收起它的标签，现场不动
+        let closed = close(&mut state, &a.doc.id);
+        assert_eq!(closed.scene, None);
+        assert_eq!(active_id(&state), b.doc.id);
+        assert_eq!(titles(&closed.docs), [("乙", true), ("甲", false)]);
+
+        let err = handle_doc_close(
+            &mut state,
+            DocCloseRequest {
+                id: "no-such-doc".to_string(),
+                zoom: 1.0,
+            },
+        )
+        .expect_err("unknown doc");
+        assert_eq!(err.code(), "not_found");
+    }
+
+    #[test]
+    fn closing_the_first_tab_hands_over_to_the_one_behind_it() {
+        let mut state = EngineState::in_memory();
+        let a = blank(&mut state, "甲");
+        draw_something(&mut state);
+        let b = blank(&mut state, "乙");
+        draw_something(&mut state);
+        // 切回排最前的甲再关它：前面没有标签了，接棒的是后面那一个
+        handle_doc_open(
+            &mut state,
+            DocOpenRequest {
+                id: a.doc.id.clone(),
+                zoom: 1.0,
+            },
+        )
+        .expect("switch");
+        let closed = close(&mut state, &a.doc.id);
+        assert_eq!(closed.scene.as_ref().map(|s| &s.doc.id), Some(&b.doc.id));
+        assert_eq!(titles(&closed.docs), [("乙", true), ("甲", false)]);
+    }
+
+    #[test]
+    fn restore_opens_the_document_that_was_opened_last() {
+        // 启动恢复要的是「重开应用」的现场：库落盘、状态重建
+        let path = std::env::temp_dir()
+            .join(format!(
+                "edraw-mage-restore-{}",
+                uuid::Uuid::new_v4().simple()
+            ))
+            .join("data")
+            .join(crate::database::DB_FILE_NAME);
+        let first_id;
+        let last_id;
+        {
+            let mut state =
+                EngineState::new(crate::database::Database::open(&path).expect("file db"));
+            first_id = blank(&mut state, "甲").doc.id;
+            let b = blank(&mut state, "乙");
+            draw_something(&mut state);
+            last_id = b.doc.id;
+        }
+        let mut state = EngineState::new(crate::database::Database::open(&path).expect("file db"));
+        // 没有当前文档时各命令照常报「尚未打开文档」，恢复之前现场是空的
+        let restored = handle_doc_restore(&mut state)
+            .expect("restore")
+            .expect("有开着的文档");
+        assert_eq!(restored.doc.id, last_id);
+        assert_eq!(restored.items.len(), 1);
+        // 再恢复一次：当前文档优先，现场不换
+        let again = handle_doc_restore(&mut state)
+            .expect("restore")
+            .expect("scene");
+        assert_eq!(again.doc.id, last_id);
+        let listed = handle_doc_list(&state).expect("list");
+        assert_eq!(titles(&listed), [("甲", true), ("乙", true)]);
+        assert_ne!(first_id, last_id);
+
+        // 标签全收起后重开：没有可恢复的现场，前端进首页
+        close(&mut state, &last_id);
+        close(&mut state, &first_id);
+        let mut state = EngineState::new(crate::database::Database::open(&path).expect("file db"));
+        assert_eq!(handle_doc_restore(&mut state).expect("restore"), None);
+        std::fs::remove_dir_all(path.parent().and_then(|p| p.parent()).expect("root"))
+            .expect("cleanup");
+    }
+
+    /// 新建一份指定标题的空白文档（当前文档）。
+    fn blank(state: &mut EngineState, title: &str) -> SceneDto {
+        handle_doc_new(
+            state,
+            NewDocRequest {
+                template: None,
+                title: Some(title.to_string()),
+            },
+        )
+        .expect("new doc")
+    }
+
+    /// 在当前文档的页面上画一个矩形。
+    fn draw_something(state: &mut EngineState) {
+        crate::commands::edit::handle_element_insert(
+            state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x: 10.0,
+                y: 10.0,
+                width: 40.0,
+                height: 30.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: None,
+                square: None,
+            },
+        )
+        .expect("insert");
+    }
+
+    fn close(state: &mut EngineState, id: &str) -> DocCloseResult {
+        handle_doc_close(
+            state,
+            DocCloseRequest {
+                id: id.to_string(),
+                zoom: 1.0,
+            },
+        )
+        .expect("close")
+    }
+
+    fn active_id(state: &EngineState) -> String {
+        state.editor.as_ref().expect("editor").doc.id.clone()
+    }
+
+    fn titles(docs: &[DocumentMeta]) -> Vec<(&str, bool)> {
+        docs.iter()
+            .map(|doc| (doc.title.as_str(), doc.open))
+            .collect()
+    }
+
+    #[test]
     fn scene_requires_an_open_document() {
         let state = EngineState::in_memory();
         let err = handle_scene_get(&state, SceneRequest { zoom: 1.0 }).expect_err("no doc yet");
@@ -195,6 +558,8 @@ mod tests {
             zoom: 1.0,
             stencil: None,
             within: None,
+            exact: None,
+            square: None,
         };
         let scene =
             crate::commands::edit::handle_element_insert(&mut state, insert).expect("insert");

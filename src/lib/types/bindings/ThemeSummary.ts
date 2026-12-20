@@ -3,4 +3,9 @@
 /**
  * 给界面用的主题摘要：标识与配色（画色板预览）。
  */
-export type ThemeSummary = { id: string, fills: Array<string>, line: string, text: string, connector: string, };
+export type ThemeSummary = { id: string, fills: Array<string>, line: string, text: string, connector: string, 
+/**
+ * 色板「主题颜色」区的颜色：按基准色分组、每组 5 个（亮 60% / 亮 30% / 原色 / 暗 30% / 暗 45%），
+ * 第一个基准色是主题主色。组数 = `colors.len() / 5`。
+ */
+colors: Array<string>, };

@@ -12,11 +12,12 @@ use ts_rs::TS;
 
 use super::geom::{element_center, Bounds, Point};
 use super::model::{
-    Arrowhead, ConnectorElement, ConnectorKind, DashStyle, Element, ElementBase, Endpoint, Page,
-    Shadow, ShapeKind, TextAlign, TextProps, TextStyle, VAlign,
+    Arrowhead, AutoFit, ConnectorElement, ConnectorKind, DashStyle, Element, ElementBase, Endpoint,
+    Fill, FillKind, Page, Shadow, Stroke, TextAlign, TextProps, TextStyle, VAlign,
 };
 use super::ports;
 use super::routing::{self, Route};
+use super::shapes::ShapeKind;
 use super::shapes::{num, shape_path, Geometry};
 use super::text::{layout_text, TextMeasurer};
 
@@ -27,6 +28,25 @@ pub enum RenderItemKind {
     Shape,
     Connector,
     Text,
+}
+
+/// 线性渐变的两个端点与颜色：端点是元素局部坐标（未旋转、未镜像）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/LinearGradient.ts")]
+pub struct LinearGradient {
+    pub from: String,
+    pub to: String,
+    /// 角度（度，顺时针；0 = 自左向右，90 = 自上而下）。
+    pub angle: f64,
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+}
+
+/// 不透明度字段的默认值（旧渲染项没有这些字段时按不透明）。
+fn opaque() -> f64 {
+    1.0
 }
 
 /// 一行文字：内容与位置（局部坐标），样式随行携带（同一元素可混排时无需拆项）。
@@ -69,15 +89,32 @@ pub struct RenderItem {
     pub marker_path: Option<String>,
     /// 形状的细节线（局部坐标）：只描边、不填充——分隔线、折角、符号内部的线条。
     pub detail_path: Option<String>,
+    /// 填充色；渐变时是起始色（画法看 `gradient`），无填充为 None。
     pub fill: Option<String>,
+    /// 填充不透明度（0–1）。
+    #[serde(default = "opaque")]
+    pub fill_opacity: f64,
+    /// 线性渐变填充（只有填充是渐变的图形 / 文本框有）。端点在元素局部坐标里（未旋转、未镜像），
+    /// 前端与导出都用 `gradientUnits="userSpaceOnUse"` 照它画。
+    #[serde(default)]
+    pub gradient: Option<LinearGradient>,
     pub stroke: String,
     pub stroke_width: f64,
+    /// 线条不透明度（0–1）。
+    #[serde(default = "opaque")]
+    pub stroke_opacity: f64,
     /// SVG `stroke-dasharray` 值；实线为 None。
     pub stroke_dasharray: Option<String>,
     /// 线型：给界面标出「当前值」用（画法仍看 `stroke_dasharray`）。
     pub dash: DashStyle,
     /// 外阴影（只有形状有）：界面照它画投影。
     pub shadow: Option<Shadow>,
+    /// 锁定：不能拖动 / 缩放 / 删除；点一下能选中（用来解锁）。
+    #[serde(default)]
+    pub locked: bool,
+    /// 所在的组；没成组为 None。
+    #[serde(default)]
+    pub group_id: Option<String>,
     /// 形状种类（只有形状有）：给界面标出「替换形状」的当前值用，画法仍看 `path`。
     /// 符号包里的符号不给（它的标识在 `stencil` 里）。
     pub shape: Option<ShapeKind>,
@@ -102,6 +139,41 @@ pub struct RenderItem {
     /// 连接线两端的文档坐标 `[起点, 终点]`（钉在图形上时随图形变化）；其他元素为空。
     /// 前端照着画端点手柄。
     pub ends: Vec<Point>,
+    /// 自动避障（只有连接线有）：给界面标出「自动避障」的当前值用。渲染项只从引擎出来，
+    /// 旧场景没有这个字段时按开着算。
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub avoid: bool,
+    /// 文字的自动换行（图形内嵌文字、文本框、连接线标注都有）：关掉时每段一行。编辑框照它决定
+    /// 折不折行，界面照它标出「自动换行」的当前值；没有文字的元素按开。
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub text_wrap: bool,
+    /// 文本框大小随不随文字走；没有文字的元素按不调整。
+    #[serde(default, skip_serializing_if = "is_auto_fit_none")]
+    pub auto_fit: AutoFit,
+}
+
+/// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
+/// 旧场景没有这些字段也读得回来。
+fn default_true() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+fn is_auto_fit_none(value: &AutoFit) -> bool {
+    *value == AutoFit::None
+}
+
+/// 排版时可用的宽度：自动换行时就是容器内宽；不换行时无限宽——贪心折行对无限宽天然成立，
+/// 每段排成一行。
+fn wrap_width(text: &TextProps, inner_width: f64) -> f64 {
+    if text.wrap {
+        inner_width
+    } else {
+        f64::INFINITY
+    }
 }
 
 /// 文本框内边距（pt）。
@@ -133,11 +205,9 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             let details =
                 crate::engine::shapes::shape_details(Geometry::of(shape), base.width, base.height);
             item.detail_path = (!details.is_empty()).then_some(details);
-            item.fill = shape.style.fill.color.clone();
-            item.stroke = shape.style.stroke.color.clone();
-            item.stroke_width = shape.style.stroke.width;
-            item.stroke_dasharray = dasharray(shape.style.stroke.dash, shape.style.stroke.width);
-            item.dash = shape.style.stroke.dash;
+            // 文字排在形状的文字区里；没有文字（设了文字样式但还没输入）不排行
+            paint_fill(&mut item, &shape.style.fill, base.width, base.height);
+            paint_stroke(&mut item, &shape.style.stroke);
             item.shadow = shape.style.shadow.clone();
             // 符号包里的符号不在内置形状里：当前值靠 `stencil` 标
             item.shape = if shape.stencil.is_some() {
@@ -149,7 +219,10 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             item.raw_text = shape.text.as_ref().map(|text| text.content.clone());
             // 文字样式不论有没有内容都带出去：功能区回显靠它（设了样式还没输入文字时 `text` 是空的）
             item.text_style = shape.text.as_ref().map(|text| text.style.clone());
-            // 空文字（设了文字样式但还没输入）不排行；文字排在形状的文字区里
+            if let Some(text) = &shape.text {
+                item.text_wrap = text.wrap;
+                item.auto_fit = text.auto_fit;
+            }
             if let Some(text) = shape.text.as_ref().filter(|text| !text.content.is_empty()) {
                 // 文字区跟着翻转：路径是镜像画的，不对称的形状翻过去后文字区还在它自己的那一侧
                 let (x, y, width, height) = Geometry::of(shape)
@@ -166,9 +239,14 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
         }
         Element::Text(text) => {
             let mut item = base_item(base, RenderItemKind::Text);
+            // 文本框文字后面的底与边框：没有 `path`（命中与选中框仍按元素框算），画法靠这几个字段
+            paint_fill(&mut item, &text.style.fill, base.width, base.height);
+            paint_stroke(&mut item, &text.style.stroke);
             item.text = text_lines(base.width, base.height, &text.text, measurer);
             item.raw_text = Some(text.text.content.clone());
             item.text_style = Some(text.text.style.clone());
+            item.text_wrap = text.text.wrap;
+            item.auto_fit = text.text.auto_fit;
             item
         }
         Element::Connector(connector) => render_connector(page, base, connector, measurer),
@@ -190,11 +268,16 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         marker_path: None,
         detail_path: None,
         fill: None,
+        fill_opacity: 1.0,
+        gradient: None,
         stroke: String::new(),
         stroke_width: 0.0,
+        stroke_opacity: 1.0,
         stroke_dasharray: None,
         dash: DashStyle::Solid,
         shadow: None,
+        locked: base.locked,
+        group_id: base.group_id.clone(),
         shape: None,
         stencil: None,
         connector_kind: None,
@@ -204,7 +287,77 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         text_style: None,
         raw_text: None,
         ends: Vec::new(),
+        avoid: true,
+        text_wrap: true,
+        auto_fit: AutoFit::None,
     }
+}
+
+/// 把填充写进渲染项：颜色 / 不透明度，渐变再多给一份端点。
+fn paint_fill(item: &mut RenderItem, fill: &Fill, width: f64, height: f64) {
+    item.fill = fill.flat_color().map(str::to_string);
+    item.fill_opacity = fill.opacity.clamp(0.0, 1.0);
+    // 只有渐变才带端点；渐变缺了数据（不该发生）就按起始色到起始色的渐变画，等于单色
+    item.gradient = match fill.kind {
+        FillKind::None | FillKind::Solid => None,
+        FillKind::Gradient => {
+            let to = fill
+                .gradient
+                .as_ref()
+                .map(|gradient| gradient.to.as_str())
+                .or(fill.flat_color())
+                .unwrap_or("#000000");
+            let angle = fill
+                .gradient
+                .as_ref()
+                .map_or(0.0, |gradient| gradient.angle);
+            let (x1, y1, x2, y2) = gradient_endpoints(width, height, angle);
+            Some(LinearGradient {
+                from: fill.flat_color().unwrap_or(to).to_string(),
+                to: to.to_string(),
+                angle,
+                x1,
+                y1,
+                x2,
+                y2,
+            })
+        }
+    };
+}
+
+/// 把线条写进渲染项：颜色 / 粗细 / 虚线 / 不透明度。无线条就是粗细 0（颜色照给：
+/// 界面取色时顺手把线找回来要用）。
+fn paint_stroke(item: &mut RenderItem, stroke: &Stroke) {
+    item.stroke = stroke.color.clone();
+    item.stroke_width = stroke.width.max(0.0);
+    item.stroke_opacity = stroke.opacity.clamp(0.0, 1.0);
+    item.stroke_dasharray = dasharray(stroke.dash, stroke.width);
+    item.dash = stroke.dash;
+}
+
+/// 线性渐变两个端点的局部坐标：从元素中心沿 `angle` 方向各伸出一半渐变线。
+/// 渐变线长 `|w·cos| + |h·sin|`，与 CSS 线性渐变一致——起始色 / 终止色的等色线正好经过元素
+/// 的边（0° / 90°）或角点（斜向；正方形的对角线两端就是两个角）。结果取到 1e-6 pt。
+pub fn gradient_endpoints(width: f64, height: f64, angle: f64) -> (f64, f64, f64, f64) {
+    let theta = angle.to_radians();
+    let (cos, sin) = (theta.cos(), theta.sin());
+    let half = (width * cos.abs() + height * sin.abs()) / 2.0;
+    let (cx, cy) = (width / 2.0, height / 2.0);
+    // 取到 1e-6 pt：sin(90°) 的浮点噪声不会变成 -3e-15 这种端点
+    let tidy = |value: f64| {
+        let rounded = (value * 1e6).round() / 1e6;
+        if rounded == 0.0 {
+            0.0
+        } else {
+            rounded
+        }
+    };
+    (
+        tidy(cx - cos * half),
+        tidy(cy - sin * half),
+        tidy(cx + cos * half),
+        tidy(cy + sin * half),
+    )
 }
 
 /// 在给定盒子里排文字（图形内嵌文字与独立文本框共用）：内边距 + 对齐 + 垂直对齐。
@@ -218,7 +371,7 @@ fn text_lines(
     let inner_h = (box_height - 2.0 * TEXT_PADDING).max(0.0);
     // 上下标：字号缩小、基线抬升 / 下沉；排版与渲染项都用缩小后的样式
     let (style, shift) = super::text::script_adjusted(&text.style);
-    let laid = layout_text(measurer, &style, &text.content, inner_w);
+    let laid = layout_text(measurer, &style, &text.content, wrap_width(text, inner_w));
     let top = TEXT_PADDING
         + match text.style.v_align {
             VAlign::Top => 0.0,
@@ -268,7 +421,8 @@ fn text_lines(
 pub(crate) fn text_block_height(measurer: &dyn TextMeasurer, text: &TextProps, width: f64) -> f64 {
     let (style, _) = super::text::script_adjusted(&text.style);
     let inner_w = (width - 2.0 * TEXT_PADDING).max(0.0);
-    layout_text(measurer, &style, &text.content, inner_w).height + 2.0 * TEXT_PADDING
+    layout_text(measurer, &style, &text.content, wrap_width(text, inner_w)).height
+        + 2.0 * TEXT_PADDING
 }
 
 /// 连接线：解析端点（钉在元素上会随几何变化）→ 布线 → 局部路径 + 箭头。
@@ -295,15 +449,21 @@ fn render_connector(
     item.marker_path = marker;
     item.stroke = connector.style.color.clone();
     item.stroke_width = connector.style.width;
+    item.stroke_opacity = connector.style.opacity.clamp(0.0, 1.0);
     item.stroke_dasharray = dasharray(connector.style.dash, connector.style.width);
     item.dash = connector.style.dash;
     item.connector_kind = Some(connector.connector);
     item.begin_arrow = Some(connector.style.begin_arrow);
     item.end_arrow = Some(connector.style.end_arrow);
     item.ends = vec![start, end];
+    item.avoid = connector.avoid;
 
     item.raw_text = connector.text.as_ref().map(|text| text.content.clone());
     item.text_style = connector.text.as_ref().map(|text| text.style.clone());
+    if let Some(text) = &connector.text {
+        item.text_wrap = text.wrap;
+        item.auto_fit = text.auto_fit;
+    }
     if let Some(text) = connector
         .text
         .as_ref()
@@ -318,7 +478,7 @@ fn render_connector(
             measurer,
             &text.style,
             &text.content,
-            bounds.width().max(LABEL_MIN_WIDTH),
+            wrap_width(text, bounds.width().max(LABEL_MIN_WIDTH)),
         );
         let block_w = laid.width + 2.0 * TEXT_PADDING;
         let block_h = laid.height + 2.0 * TEXT_PADDING;
@@ -340,6 +500,7 @@ fn render_connector(
 }
 
 /// 连接线的布线：端点解析 + 绕开两端所在元素与途中障碍的呈现外接框（直角线用；自由端不带框）。
+/// 连接线关了自动避障（[`ConnectorElement::avoid`]）就只是普通的肘形折线。
 pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Route {
     let (start, end, start_dir, end_dir) = connector_ends(&page.elements, connector);
     // 自环：两头钉在同一个元素上，从外面绕一圈，不从这个元素中间穿过去
@@ -356,6 +517,17 @@ pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Ro
         {
             return routing::Route::Polyline(routing::self_loop(start, a, end, b, bounds));
         }
+    }
+    // 关了自动避障：普通的肘形折线，不绕两端所在的元素、也不绕途中的图形
+    if !connector.avoid {
+        return routing::route(
+            connector.connector,
+            start,
+            start_dir,
+            end,
+            end_dir,
+            &connector.waypoints,
+        );
     }
     routing::route_around_boxes(
         connector.connector,
@@ -704,6 +876,8 @@ fn dasharray(dash: DashStyle, stroke_width: f64) -> Option<String> {
         DashStyle::Dash => Some(pattern(&[4.0, 3.0])),
         DashStyle::Dot => Some(pattern(&[1.0, 3.0])),
         DashStyle::DashDot => Some(pattern(&[4.0, 3.0, 1.0, 3.0])),
+        DashStyle::LongDash => Some(pattern(&[8.0, 3.0])),
+        DashStyle::DashDotDot => Some(pattern(&[4.0, 3.0, 1.0, 3.0, 1.0, 3.0])),
     }
 }
 
@@ -794,12 +968,22 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
         ));
     }
     let shadows: Vec<&RenderItem> = items.iter().filter(|item| item.shadow.is_some()).collect();
-    if !shadows.is_empty() {
+    let gradients: Vec<&RenderItem> = items
+        .iter()
+        .filter(|item| item.gradient.is_some())
+        .collect();
+    if !shadows.is_empty() || !gradients.is_empty() {
         out.push_str("<defs>");
         for (index, item) in shadows.iter().enumerate() {
             out.push_str(&shadow_filter(
                 index,
                 item.shadow.as_ref().expect("筛过：有阴影"),
+            ));
+        }
+        for (index, item) in gradients.iter().enumerate() {
+            out.push_str(&gradient_def(
+                index,
+                item.gradient.as_ref().expect("筛过：有渐变"),
             ));
         }
         out.push_str("</defs>\n");
@@ -809,7 +993,17 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
             .iter()
             .position(|shadowed| shadowed.id == item.id)
             .filter(|_| item.shadow.is_some());
+        let gradient_index = gradients
+            .iter()
+            .position(|tinted| tinted.id == item.id)
+            .filter(|_| item.gradient.is_some());
         let local = item_local_transform(item, true);
+        // 渐变的填充写 `url(#gradient-N)`，其余写颜色；不透明度不是 1 时带上
+        let fill = match gradient_index {
+            Some(index) => format!("url(#gradient-{index})"),
+            None => item.fill.as_deref().unwrap_or("none").to_string(),
+        };
+        let paint = paint_attrs(item);
         let shape_transform = match shadow_index {
             // 带阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图形旋转
             Some(index) => {
@@ -825,29 +1019,46 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
         };
         if let Some(path) = &item.path {
             out.push_str(&format!(
-                "<path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{} transform=\"{}\"/>\n",
+                "<path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{}{} transform=\"{}\"/>\n",
                 escape_xml(path),
-                item.fill.as_deref().unwrap_or("none"),
+                escape_xml(&fill),
                 escape_xml(&item.stroke),
                 num(item.stroke_width),
+                paint,
                 dash_attr(item),
                 shape_transform,
             ));
         }
+        // 文本框的底与边框：垫在文字下面，不镜像（文字也不镜像）
+        if item.kind == RenderItemKind::Text && (item.fill.is_some() || item.stroke_width > 0.0) {
+            out.push_str(&format!(
+                "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{}{} transform=\"{}\"/>\n",
+                num(item.width),
+                num(item.height),
+                escape_xml(&fill),
+                escape_xml(&item.stroke),
+                num(item.stroke_width),
+                paint,
+                dash_attr(item),
+                item_transform(item, false),
+            ));
+        }
         if let Some(marker) = &item.marker_path {
             out.push_str(&format!(
-                "<path d=\"{}\" fill=\"{}\" stroke=\"none\" transform=\"{}\"/>\n",
+                "<path d=\"{}\" fill=\"{}\" stroke=\"none\"{} transform=\"{}\"/>\n",
                 escape_xml(marker),
                 escape_xml(&item.stroke),
+                paint,
                 shape_transform,
             ));
         }
         if let Some(details) = &item.detail_path {
             out.push_str(&format!(
-                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{} transform=\"{}\"/>\n",
+                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}{} transform=\"{}\"/>\n",
                 escape_xml(details),
                 escape_xml(&item.stroke),
                 num(item.stroke_width),
+                paint,
                 dash_attr(item),
                 shape_transform,
             ));
@@ -867,6 +1078,32 @@ pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
         }
     }
     out
+}
+
+fn gradient_def(id: usize, gradient: &LinearGradient) -> String {
+    format!(
+        "<linearGradient id=\"gradient-{id}\" gradientUnits=\"userSpaceOnUse\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\">\
+         <stop offset=\"0\" stop-color=\"{}\"/><stop offset=\"1\" stop-color=\"{}\"/></linearGradient>",
+        num(gradient.x1),
+        num(gradient.y1),
+        num(gradient.x2),
+        num(gradient.y2),
+        escape_xml(&gradient.from),
+        escape_xml(&gradient.to),
+    )
+}
+
+/// 填充 / 线条的不透明度属性：不是 1 时才写（完全透明的填充写 `fill-opacity=\"0\"`，
+/// 不能省成 `fill=\"none\"`——界面要能取回这个颜色）。
+fn paint_attrs(item: &RenderItem) -> String {
+    let mut attrs = String::new();
+    if item.fill.is_some() && item.fill_opacity != 1.0 {
+        attrs.push_str(&format!(" fill-opacity=\"{}\"", num(item.fill_opacity)));
+    }
+    if item.stroke_width > 0.0 && item.stroke_opacity != 1.0 {
+        attrs.push_str(&format!(" stroke-opacity=\"{}\"", num(item.stroke_opacity)));
+    }
+    attrs
 }
 
 fn dash_attr(item: &RenderItem) -> String {
@@ -936,8 +1173,8 @@ fn escape_xml(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::engine::model::{
-        ConnectorElement, ConnectorKind, ElementBase, Endpoint, LineStyle, Page, PageSize, PortRef,
-        Script, ShapeElement, ShapeKind, TextElement, TextStyle,
+        AutoFit, ConnectorElement, ConnectorKind, ElementBase, Endpoint, LineStyle, Page, PageSize,
+        PortRef, Script, ShapeElement, ShapeKind, TextElement, TextProps, TextStyle,
     };
     use crate::engine::text::FakeMeasurer;
 
@@ -957,10 +1194,7 @@ mod tests {
     }
 
     fn centered_text(content: &str) -> TextProps {
-        TextProps {
-            content: content.to_string(),
-            style: TextStyle::default(),
-        }
+        TextProps::new(content, TextStyle::default())
     }
 
     fn assert_close(actual: f64, expected: f64) {
@@ -1096,6 +1330,7 @@ mod tests {
         let mut element = Element::Text(crate::engine::model::TextElement {
             base: ElementBase::new(10.0, 20.0, 60.0, 20.0),
             text: centered_text("abcdefg"),
+            style: Default::default(),
         });
         if let Element::Text(text) = &mut element {
             text.base.id = "t".to_string();
@@ -1120,6 +1355,7 @@ mod tests {
             waypoints: Vec::new(),
             style: LineStyle::default(),
             text: None,
+            avoid: true,
         }
     }
 
@@ -1413,6 +1649,7 @@ mod tests {
         let mut note = Element::Text(crate::engine::model::TextElement {
             base: ElementBase::new(150.0, -10.0, 60.0, 80.0),
             text: centered_text("注"),
+            style: Default::default(),
         });
         if let Element::Text(inner) = &mut note {
             inner.base.id = "note".to_string();
@@ -1531,10 +1768,7 @@ mod tests {
     fn shape_with_text(content: &str, style: TextStyle) -> Page {
         let mut element = shape("a", 0.0, 0.0, 120.0, 60.0);
         if let Element::Shape(shape) = &mut element {
-            shape.text = Some(TextProps {
-                content: content.to_string(),
-                style,
-            });
+            shape.text = Some(TextProps::new(content, style));
         }
         page_with(vec![element])
     }
@@ -1604,10 +1838,7 @@ mod tests {
     fn page_to_svg_writes_page_size_paths_and_text() {
         let mut element = shape("a", 0.0, 0.0, 120.0, 60.0);
         if let Element::Shape(shape) = &mut element {
-            shape.text = Some(TextProps {
-                content: "流程&图".to_string(),
-                style: TextStyle::default(),
-            });
+            shape.text = Some(TextProps::new("流程&图", TextStyle::default()));
         }
         let page = page_with(vec![element]);
         let svg = page_to_svg(&page, &FakeMeasurer);
@@ -1703,6 +1934,7 @@ mod tests {
                 ..LineStyle::default()
             },
             text: None,
+            avoid: true,
         };
         connector.base.id = "c".to_string();
         let page = page_with(vec![
@@ -1711,6 +1943,7 @@ mod tests {
             Element::Text(TextElement {
                 base: ElementBase::new(0.0, 0.0, 100.0, 20.0),
                 text: centered_text("x"),
+                style: Default::default(),
             }),
         ]);
         let items = render_page(&page, &FakeMeasurer);
@@ -1755,6 +1988,8 @@ mod tests {
             inner.text = Some(TextProps {
                 content: String::new(),
                 style: styled.clone(),
+                auto_fit: AutoFit::None,
+                wrap: true,
             });
         }
         let items = render_page(&page_with(vec![pending]), &FakeMeasurer);
@@ -1782,11 +2017,13 @@ mod tests {
             waypoints: Vec::new(),
             style: LineStyle::default(),
             text: None,
+            avoid: true,
         };
         connector.base.id = "c".to_string();
         let text_box = TextElement {
             base: ElementBase::new(0.0, 100.0, 100.0, 20.0),
             text: centered_text("x"),
+            style: Default::default(),
         };
         let items = render_page(
             &page_with(vec![
@@ -1802,6 +2039,8 @@ mod tests {
         connector.text = Some(TextProps {
             content: String::new(),
             style: styled.clone(),
+            auto_fit: AutoFit::None,
+            wrap: true,
         });
         let items = render_page(
             &page_with(vec![Element::Connector(connector)]),
@@ -1844,5 +2083,315 @@ mod tests {
         json.as_object_mut().expect("object").remove("text_style");
         let back: RenderItem = serde_json::from_value(json).expect("deserialize");
         assert_eq!(back.text_style, None);
+    }
+
+    // ---- 虚线新档位、透明度、渐变与文本框底 / 边框的渲染 ----
+
+    #[test]
+    fn new_dash_styles_map_to_dasharray() {
+        assert_eq!(dasharray(DashStyle::LongDash, 1.0).as_deref(), Some("8 3"));
+        assert_eq!(
+            dasharray(DashStyle::DashDotDot, 1.0).as_deref(),
+            Some("4 3 1 3 1 3")
+        );
+        // 与其余档位一样按线宽放大
+        assert_eq!(dasharray(DashStyle::LongDash, 2.0).as_deref(), Some("16 6"));
+        assert_eq!(
+            dasharray(DashStyle::DashDotDot, 0.5).as_deref(),
+            Some("2 1.5 0.5 1.5 0.5 1.5")
+        );
+    }
+
+    // ---- 自动避障开关 / 文字块属性在渲染项里 ----
+
+    #[test]
+    fn orthogonal_connector_without_avoidance_is_the_plain_elbow() {
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.base.id = "c".to_string();
+        connector.avoid = false;
+        // a → b 之间隔着 mid：开着自动避障时从它下方绕（见上面的用例）；关掉就是一条直线穿过去
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 60.0),
+            shape("b", 260.0, 0.0, 100.0, 60.0),
+            shape("mid", 140.0, -10.0, 80.0, 80.0),
+            Element::Connector(connector),
+        ]);
+        let points = polyline_of(&page, 3);
+        let got: Vec<(f64, f64)> = points.iter().map(|p| (p.x, p.y)).collect();
+        assert_eq!(got, vec![(100.0, 30.0), (260.0, 30.0)]);
+        // 出线方向与到达方向照旧管用：b 在 a 的右下方，单拐的肘形折线
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 0));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.avoid = false;
+        connector.base.id = "c".to_string();
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 50.0),
+            shape("b", 100.0, 150.0, 100.0, 50.0),
+            Element::Connector(connector),
+        ]);
+        let points = polyline_of(&page, 2);
+        let got: Vec<(f64, f64)> = points.iter().map(|p| (p.x, p.y)).collect();
+        assert_eq!(got, vec![(100.0, 25.0), (150.0, 25.0), (150.0, 150.0)]);
+    }
+
+    #[test]
+    fn a_self_loop_stays_a_loop_when_avoidance_is_off() {
+        // 自环不是「避障」：关了自动避障，两头钉在同一个图形上的线照样从外面绕，不横穿图形
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("a", 3));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.avoid = false;
+        connector.base.id = "c".to_string();
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 50.0),
+            Element::Connector(connector),
+        ]);
+        let points = polyline_of(&page, 1);
+        assert!(points.len() >= 3, "{points:?}");
+        assert!(
+            points
+                .iter()
+                .all(|p| !(p.x > 0.0 && p.x < 100.0 && p.y > 0.0 && p.y < 50.0)),
+            "路线不穿过图形：{points:?}"
+        );
+    }
+
+    #[test]
+    fn render_items_carry_fill_and_stroke_opacity() {
+        let mut element = shape("a", 0.0, 0.0, 100.0, 50.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.style.fill.opacity = 0.4;
+            shape.style.stroke.opacity = 0.25;
+        }
+        let items = render_page(&page_with(vec![element]), &FakeMeasurer);
+        assert_eq!(
+            (items[0].fill_opacity, items[0].stroke_opacity),
+            (0.4, 0.25)
+        );
+        // 越界的透明度收到 0–1；默认不透明
+        let mut element = shape("a", 0.0, 0.0, 100.0, 50.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.style.fill.opacity = 7.0;
+            shape.style.stroke.opacity = -1.0;
+        }
+        let items = render_page(&page_with(vec![element]), &FakeMeasurer);
+        assert_eq!((items[0].fill_opacity, items[0].stroke_opacity), (1.0, 0.0));
+        // 文本框默认没有底也没有边框：透明度仍是不透明
+        let text = Element::Text(TextElement {
+            base: ElementBase::new(0.0, 0.0, 120.0, 40.0),
+            text: centered_text("说明"),
+            style: Default::default(),
+        });
+        let items = render_page(&page_with(vec![text]), &FakeMeasurer);
+        assert_eq!(items[0].fill, None);
+        assert_eq!(items[0].stroke_width, 0.0);
+        assert_eq!(items[0].stroke, "#191919", "无线条也把颜色给出去");
+        assert_eq!(items[0].gradient, None);
+        // 没有这些字段的旧渲染项（反序列化）按不透明、未锁定、不成组
+        let mut json = serde_json::to_value(&items[0]).expect("serialize");
+        for field in [
+            "fill_opacity",
+            "stroke_opacity",
+            "gradient",
+            "locked",
+            "group_id",
+        ] {
+            json.as_object_mut().expect("object").remove(field);
+        }
+        let back: RenderItem = serde_json::from_value(json).expect("deserialize");
+        assert_eq!((back.fill_opacity, back.stroke_opacity), (1.0, 1.0));
+        assert!(!back.locked && back.group_id.is_none() && back.gradient.is_none());
+    }
+
+    #[test]
+    fn gradient_fill_renders_endpoints_and_an_svg_definition() {
+        let mut element = shape("a", 0.0, 0.0, 100.0, 50.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.style.fill = Fill::gradient("#ffffff", "#0b5ed7", 90.0);
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        let gradient = items[0].gradient.as_ref().expect("渐变");
+        assert_eq!(
+            (gradient.x1, gradient.y1, gradient.x2, gradient.y2),
+            (50.0, 0.0, 50.0, 50.0)
+        );
+        // 平铺色是起始色：只认一个颜色的地方（缩略图）退回它
+        assert_eq!(items[0].fill.as_deref(), Some("#ffffff"));
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        assert!(
+            svg.contains(
+                "<linearGradient id=\"gradient-0\" gradientUnits=\"userSpaceOnUse\" x1=\"50\" y1=\"0\" x2=\"50\" y2=\"50\">\
+                 <stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\"1\" stop-color=\"#0b5ed7\"/></linearGradient>"
+            ),
+            "{svg}"
+        );
+        assert!(svg.contains("fill=\"url(#gradient-0)\""), "{svg}");
+        assert!(!svg.contains("fill-opacity"), "不透明时不写透明度属性");
+        // 端点取到 1e-6 pt：不会出现 -3e-15 这种坐标
+        assert_eq!(
+            gradient_endpoints(100.0, 50.0, 90.0),
+            (50.0, 0.0, 50.0, 50.0)
+        );
+        assert_eq!(
+            gradient_endpoints(100.0, 50.0, 0.0),
+            (0.0, 25.0, 100.0, 25.0)
+        );
+        assert_eq!(
+            gradient_endpoints(100.0, 50.0, 180.0),
+            (100.0, 25.0, 0.0, 25.0)
+        );
+    }
+
+    #[test]
+    fn render_items_expose_avoidance_wrapping_and_auto_fit() {
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.base.id = "c".to_string();
+        connector.text = Some(TextProps {
+            wrap: false,
+            ..centered_text("标注")
+        });
+        let mut element = shape("a", 0.0, 0.0, 100.0, 50.0);
+        if let Element::Shape(shape) = &mut element {
+            shape.text = Some(TextProps {
+                auto_fit: AutoFit::ResizeShape,
+                ..centered_text("字")
+            });
+        }
+        let page = page_with(vec![
+            element,
+            shape("b", 200.0, 0.0, 100.0, 50.0),
+            Element::Connector(connector),
+            Element::Text(TextElement {
+                base: ElementBase::new(0.0, 100.0, 60.0, 20.0),
+                text: TextProps {
+                    wrap: false,
+                    auto_fit: AutoFit::ResizeShape,
+                    ..centered_text("x")
+                },
+                style: Default::default(),
+            }),
+        ]);
+        let items = render_page(&page, &FakeMeasurer);
+        assert_eq!(
+            (items[0].avoid, items[0].text_wrap, items[0].auto_fit),
+            (true, true, AutoFit::ResizeShape)
+        );
+        assert_eq!(
+            (items[1].avoid, items[1].text_wrap, items[1].auto_fit),
+            (true, true, AutoFit::None)
+        );
+        assert_eq!(
+            (items[2].avoid, items[2].text_wrap, items[2].auto_fit),
+            (true, false, AutoFit::None)
+        );
+        assert_eq!(
+            (items[3].avoid, items[3].text_wrap, items[3].auto_fit),
+            (true, false, AutoFit::ResizeShape)
+        );
+        // 取缺省值的字段不进 JSON：旧场景、别的消费者都按缺省值补
+        let json = serde_json::to_value(&items[1]).expect("序列化");
+        assert!(
+            json.get("avoid").is_none()
+                && json.get("text_wrap").is_none()
+                && json.get("auto_fit").is_none()
+        );
+        let json = serde_json::to_value(&items[3]).expect("序列化");
+        assert_eq!(json["text_wrap"], false);
+        assert_eq!(json["auto_fit"], "resize_shape");
+        let back: RenderItem = serde_json::from_value(json).expect("反序列化");
+        assert_eq!(
+            (back.avoid, back.text_wrap, back.auto_fit),
+            (true, false, AutoFit::ResizeShape)
+        );
+    }
+
+    #[test]
+    fn exported_svg_writes_opacity_and_text_box_fill_and_border() {
+        let mut base = ElementBase::new(100.0, 100.0, 120.0, 40.0);
+        base.locked = true;
+        base.group_id = Some("g1".to_string());
+        let text = Element::Text(TextElement {
+            base,
+            text: centered_text("标题"),
+            style: crate::engine::model::TextBoxStyle {
+                fill: Fill {
+                    kind: FillKind::Solid,
+                    color: Some("#d9ecff".to_string()),
+                    opacity: 0.5,
+                    gradient: None,
+                },
+                stroke: Stroke {
+                    color: "#0b5ed7".to_string(),
+                    width: 1.5,
+                    dash: DashStyle::Dash,
+                    opacity: 0.8,
+                },
+            },
+        });
+        let mut rect = shape("b", 0.0, 0.0, 80.0, 80.0);
+        if let Element::Shape(rect) = &mut rect {
+            rect.style.fill.opacity = 0.3;
+            rect.style.stroke.opacity = 0.6;
+        }
+        let page = page_with(vec![text, rect]);
+        let items = render_page(&page, &FakeMeasurer);
+        assert!(items[0].locked && items[0].group_id.as_deref() == Some("g1"));
+        assert_eq!((items[0].fill_opacity, items[0].stroke_opacity), (0.5, 0.8));
+        assert_eq!(items[0].stroke_dasharray.as_deref(), Some("6 4.5"));
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        // 文本框的底与边框：垫在文字下面，不镜像
+        assert!(
+            svg.contains(
+                "<rect x=\"0\" y=\"0\" width=\"120\" height=\"40\" fill=\"#d9ecff\" stroke=\"#0b5ed7\" stroke-width=\"1.5\" fill-opacity=\"0.5\" stroke-opacity=\"0.8\" stroke-dasharray=\"6 4.5\" transform=\"translate(100 100)\"/>"
+            ),
+            "{svg}"
+        );
+        assert!(svg.find("<rect x=\"0\"").expect("底") < svg.find("<text ").expect("文字"));
+        assert!(
+            svg.contains("fill=\"#ffffff\" stroke=\"#191919\" stroke-width=\"1\" fill-opacity=\"0.3\" stroke-opacity=\"0.6\""),
+            "{svg}"
+        );
+        // 没有底也没有边框的文本框不画矩形
+        let plain = Element::Text(TextElement {
+            base: ElementBase::new(0.0, 0.0, 120.0, 40.0),
+            text: centered_text("说明"),
+            style: Default::default(),
+        });
+        let svg = page_to_svg(&page_with(vec![plain]), &FakeMeasurer);
+        assert!(!svg.contains("<rect x=\"0\""), "{svg}");
+    }
+
+    #[test]
+    fn text_without_wrapping_puts_each_paragraph_on_one_line() {
+        let mut element = Element::Text(TextElement {
+            base: ElementBase::new(10.0, 20.0, 20.0, 50.0),
+            text: TextProps {
+                wrap: false,
+                ..centered_text("流程图\n第二段")
+            },
+            style: Default::default(),
+        });
+        if let Element::Text(text) = &mut element {
+            text.base.id = "t".to_string();
+        }
+        let items = render_page(&page_with(vec![element]), &FakeMeasurer);
+        // 开着换行时 20 宽的框每行只装得下一个字；关掉后一段一行，行比框宽
+        assert_eq!(items[0].text.len(), 2);
+        assert_eq!(items[0].text[0].content, "流程图");
+        assert_eq!(items[0].text[1].content, "第二段");
+        assert_eq!(items[0].text[0].width, 30.0);
+        // 文字块的高按「每段一行」算
+        let wrapped = text_block_height(&FakeMeasurer, &centered_text("ab\ncd"), 10.0);
+        let unwrapped = text_block_height(
+            &FakeMeasurer,
+            &TextProps {
+                wrap: false,
+                ..centered_text("ab\ncd")
+            },
+            10.0,
+        );
+        assert_eq!(wrapped, 56.0, "内宽 2：每段拆成两行，共 4 行");
+        assert_eq!(unwrapped, 32.0, "两段两行");
     }
 }

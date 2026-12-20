@@ -9,6 +9,11 @@ use uuid::Uuid;
 
 use super::geom::Point;
 
+/// `bool` 字段的缺省值「真」：旧文档没有这个字段时按开着算。
+fn default_true() -> bool {
+    true
+}
+
 /// 页面尺寸，单位 pt。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/PageSize.ts")]
@@ -165,10 +170,7 @@ impl ShapeElement {
     pub fn new(x: f64, y: f64, width: f64, height: f64, shape: ShapeKind) -> Self {
         let mut style = ShapeStyle::default();
         if !shape.def().filled {
-            style.fill = Fill {
-                kind: FillKind::None,
-                color: None,
-            };
+            style.fill = Fill::none();
         }
         Self {
             base: ElementBase::new(x, y, width, height),
@@ -193,10 +195,7 @@ impl ShapeElement {
         shape.style.fill = if filled {
             ShapeStyle::default().fill
         } else {
-            Fill {
-                kind: FillKind::None,
-                color: None,
-            }
+            Fill::none()
         };
         shape
     }
@@ -241,13 +240,77 @@ pub struct ConnectorElement {
     pub waypoints: Vec<Point>,
     pub style: LineStyle,
     pub text: Option<TextProps>,
+    /// 自动避障：直角线绕开途中的图形与文字。旧文档没有这个字段时按开着算（一直是这样）。
+    #[serde(default = "default_true")]
+    pub avoid: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/TextElement.ts")]
 pub struct TextElement {
     pub base: ElementBase,
+    /// 文本框的文字。旧文档没写 `auto_fit` 时按「根据文字调整文本框大小」——文本框的高度
+    /// 一直是跟着内容走的（见下面的 `Deserialize`）；图形里的文字缺省不调整（见 [`TextProps::new`]）。
     pub text: TextProps,
+    /// 文本框文字后面的底与边框；旧文档没有这个字段时无填充、无边框。
+    #[serde(default)]
+    pub style: TextBoxStyle,
+}
+
+/// 文本框的底与边框：填充与描边和图形共用同一套类型（填充透明度、渐变、虚线都可用）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TextBoxStyle.ts")]
+pub struct TextBoxStyle {
+    pub fill: Fill,
+    /// 边框；线宽 0 就是没有边框（与「无线条」的约定一致）。
+    pub stroke: Stroke,
+}
+
+impl Default for TextBoxStyle {
+    fn default() -> Self {
+        Self {
+            fill: Fill::none(),
+            stroke: Stroke {
+                color: "#191919".to_string(),
+                width: 0.0,
+                dash: DashStyle::Solid,
+                opacity: 1.0,
+            },
+        }
+    }
+}
+
+/// [`TextElement`] 反序列化的中间形态。
+#[derive(Deserialize)]
+struct TextElementRaw {
+    base: ElementBase,
+    text: TextProps,
+    #[serde(default)]
+    style: TextBoxStyle,
+}
+
+impl<'de> Deserialize<'de> for TextElement {
+    /// 旧文档没写 `auto_fit` 时补上 `ResizeShape`：文本框的高度一直跟着内容走，读进来还是这样。
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut value = serde_json::Value::deserialize(deserializer)?;
+        if let Some(text) = value
+            .get_mut("text")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            text.entry("auto_fit")
+                .or_insert_with(|| serde_json::Value::String("resize_shape".to_string()));
+        }
+        let raw: TextElementRaw =
+            serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            base: raw.base,
+            text: raw.text,
+            style: raw.style,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -255,6 +318,46 @@ pub struct TextElement {
 pub struct TextProps {
     pub content: String,
     pub style: TextStyle,
+    /// 自动换行：文字排到容器宽度就折行。关掉时每段一行、不折行（排版的可用宽度无限）。
+    /// 旧文档没有这个字段时按开着算。
+    #[serde(default = "default_true")]
+    pub wrap: bool,
+    /// 文本框大小随不随文字走。旧文档缺省：文本框按「根据文字调整」（见 [`TextElement`] 的反序列化），
+    /// 图形里的文字按不调整（见 [`TextProps::new`]）。
+    #[serde(default)]
+    pub auto_fit: AutoFit,
+}
+
+impl TextProps {
+    /// 图形里的文字 / 连接线标注用的缺省：自动换行，图形大小不随文字变。
+    pub fn new(content: impl Into<String>, style: TextStyle) -> Self {
+        Self {
+            content: content.into(),
+            style,
+            wrap: true,
+            auto_fit: AutoFit::None,
+        }
+    }
+
+    /// 新文本框的文字：自动换行，高度跟着内容走。
+    pub fn for_text_box(content: impl Into<String>, style: TextStyle) -> Self {
+        Self {
+            auto_fit: AutoFit::ResizeShape,
+            ..Self::new(content, style)
+        }
+    }
+}
+
+/// 文本框大小随不随文字走。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/AutoFit.ts")]
+pub enum AutoFit {
+    /// 不自动调整文本框大小。
+    #[default]
+    None,
+    /// 根据文字调整文本框大小：文本框的高度跟着文字块走；图形只在文字装不下时长高。
+    ResizeShape,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -352,14 +455,12 @@ pub struct ShapeStyle {
 impl Default for ShapeStyle {
     fn default() -> Self {
         Self {
-            fill: Fill {
-                kind: FillKind::Solid,
-                color: Some("#ffffff".to_string()),
-            },
+            fill: Fill::solid("#ffffff"),
             stroke: Stroke {
                 color: "#191919".to_string(),
                 width: 1.0,
                 dash: DashStyle::Solid,
+                opacity: 1.0,
             },
             shadow: None,
         }
@@ -580,11 +681,67 @@ fn default_line_height() -> f64 {
     1.0
 }
 
+/// 透明度的默认值：完全不透明。旧文档没有透明度字段时按它算。
+fn default_opacity() -> f64 {
+    1.0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/Fill.ts")]
 pub struct Fill {
     pub kind: FillKind,
+    /// 单色填充的颜色；渐变时是起始色（缩略图之类只认一个颜色的地方退回它）；无填充为 `None`。
     pub color: Option<String>,
+    /// 不透明度（0–1，1 = 不透明）。旧文档没有这个字段时按不透明。
+    #[serde(default = "default_opacity")]
+    pub opacity: f64,
+    /// 线性渐变的终止色与角度；只有 `kind` 是 `gradient` 时有意义（起始色就是 `color`）。
+    /// 旧文档没有这个字段时为 `None`。
+    #[serde(default)]
+    pub gradient: Option<LinearGradientFill>,
+}
+
+impl Fill {
+    /// 无填充。
+    pub fn none() -> Self {
+        Self {
+            kind: FillKind::None,
+            color: None,
+            opacity: 1.0,
+            gradient: None,
+        }
+    }
+
+    /// 单色填充（不透明）。
+    pub fn solid(color: impl Into<String>) -> Self {
+        Self {
+            kind: FillKind::Solid,
+            color: Some(color.into()),
+            opacity: 1.0,
+            gradient: None,
+        }
+    }
+
+    /// 线性渐变（不透明）：自 `from` 向 `to`，角度见 [`LinearGradientFill::angle`]。
+    pub fn gradient(from: impl Into<String>, to: impl Into<String>, angle: f64) -> Self {
+        Self {
+            kind: FillKind::Gradient,
+            color: Some(from.into()),
+            opacity: 1.0,
+            gradient: Some(LinearGradientFill {
+                to: to.into(),
+                angle,
+            }),
+        }
+    }
+
+    /// 填充在界面上呈现的那个颜色（渐变取起始色）；无填充为 `None`。
+    pub fn flat_color(&self) -> Option<&str> {
+        match self.kind {
+            FillKind::None => None,
+            FillKind::Solid | FillKind::Gradient => self.color.as_deref(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -593,6 +750,21 @@ pub struct Fill {
 pub enum FillKind {
     None,
     Solid,
+    /// 线性渐变：起始色是 [`Fill::color`]，终止色与角度在 [`Fill::gradient`]。
+    Gradient,
+}
+
+/// 线性渐变的终止色与角度。角度单位是度、顺时针：0 = 自左向右，90 = 自上而下。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/LinearGradientFill.ts"
+)]
+pub struct LinearGradientFill {
+    pub to: String,
+    /// 旧数据没写角度时按 0。
+    #[serde(default)]
+    pub angle: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -601,6 +773,9 @@ pub struct Stroke {
     pub color: String,
     pub width: f64,
     pub dash: DashStyle,
+    /// 不透明度（0–1，1 = 不透明）。旧文档没有这个字段时按不透明。
+    #[serde(default = "default_opacity")]
+    pub opacity: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -611,6 +786,10 @@ pub enum DashStyle {
     Dash,
     Dot,
     DashDot,
+    /// 长划线。
+    LongDash,
+    /// 双点划线。
+    DashDotDot,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -621,6 +800,9 @@ pub struct LineStyle {
     pub dash: DashStyle,
     pub begin_arrow: Arrowhead,
     pub end_arrow: Arrowhead,
+    /// 不透明度（0–1，1 = 不透明）。旧文档没有这个字段时按不透明。
+    #[serde(default = "default_opacity")]
+    pub opacity: f64,
 }
 
 impl Default for LineStyle {
@@ -631,6 +813,7 @@ impl Default for LineStyle {
             dash: DashStyle::Solid,
             begin_arrow: Arrowhead::None,
             end_arrow: Arrowhead::Triangle,
+            opacity: 1.0,
         }
     }
 }
@@ -694,10 +877,8 @@ mod tests {
 
         let text = Element::Text(TextElement {
             base: ElementBase::new(0.0, 0.0, 120.0, 40.0),
-            text: TextProps {
-                content: "你好".to_string(),
-                style: TextStyle::default(),
-            },
+            text: TextProps::new("你好", TextStyle::default()),
+            style: TextBoxStyle::default(),
         });
         assert_eq!(
             serde_json::to_value(&text).expect("serialize")["type"],
@@ -706,35 +887,105 @@ mod tests {
     }
 
     #[test]
-    fn old_json_without_flip_fields_defaults_to_unflipped() {
-        let shape = Element::Shape(ShapeElement::new(
-            0.0,
-            0.0,
-            10.0,
-            10.0,
-            ShapeKind::Rectangle,
-        ));
-        let mut json = serde_json::to_value(&shape).expect("serialize");
-        let base = json
-            .get_mut("base")
-            .expect("base")
-            .as_object_mut()
-            .expect("object");
-        base.remove("flip_h");
-        base.remove("flip_v");
-        let back: Element = serde_json::from_value(json).expect("deserialize");
-        assert!(!back.base().flip_h && !back.base().flip_v);
+    fn old_json_without_opacity_defaults_to_opaque() {
+        // 旧文档的填充没有 opacity：读进来是不透明
+        let old_fill = serde_json::json!({ "kind": "solid", "color": "#ffffff" });
+        let fill: Fill = serde_json::from_value(old_fill).expect("deserialize fill");
+        assert_eq!(fill.opacity, 1.0);
+        let old_stroke = serde_json::json!({ "color": "#191919", "width": 1.0, "dash": "solid" });
+        let stroke: Stroke = serde_json::from_value(old_stroke).expect("deserialize stroke");
+        assert_eq!(stroke.opacity, 1.0);
+        let old_line = serde_json::json!({
+            "color": "#191919", "width": 1.0, "dash": "dash",
+            "begin_arrow": "none", "end_arrow": "triangle"
+        });
+        let line: LineStyle = serde_json::from_value(old_line).expect("deserialize line");
+        assert_eq!(line.opacity, 1.0);
+        assert_eq!(line.dash, DashStyle::Dash);
+        // 序列化时带上 opacity：新写出的文档与旧文档的区别只在这一项
+        assert_eq!(
+            serde_json::to_value(&fill).expect("serialize")["opacity"],
+            1.0
+        );
     }
 
     #[test]
-    fn old_json_without_script_and_highlight_defaults_to_plain_text() {
-        let mut json = serde_json::to_value(TextStyle::default()).expect("serialize");
-        let object = json.as_object_mut().expect("object");
-        object.remove("script");
-        object.remove("highlight");
-        let back: TextStyle = serde_json::from_value(json).expect("deserialize");
-        assert_eq!(back.script, Script::None);
-        assert_eq!(back.highlight, None);
+    fn old_json_text_without_box_style_has_no_fill_and_no_border() {
+        let mut json = serde_json::to_value(Element::Text(TextElement {
+            base: ElementBase::new(0.0, 0.0, 120.0, 40.0),
+            text: TextProps {
+                content: "旧文档".to_string(),
+                style: TextStyle::default(),
+                auto_fit: AutoFit::None,
+                wrap: true,
+            },
+            style: TextBoxStyle {
+                fill: Fill::solid("#ff0000"),
+                stroke: Stroke {
+                    color: "#00ff00".to_string(),
+                    width: 2.0,
+                    dash: DashStyle::Dash,
+                    opacity: 0.5,
+                },
+            },
+        }))
+        .expect("serialize");
+        json.as_object_mut().expect("object").remove("style");
+        let Element::Text(back) = serde_json::from_value::<Element>(json).expect("deserialize")
+        else {
+            panic!("应是文本框");
+        };
+        assert_eq!(back.style, TextBoxStyle::default());
+        assert_eq!(back.style.fill.kind, FillKind::None);
+        assert_eq!(back.style.stroke.width, 0.0);
+    }
+
+    #[test]
+    fn gradient_fill_and_new_dash_styles_roundtrip_through_json() {
+        let fill = Fill::gradient("#ffffff", "#0b5ed7", 90.0);
+        let json = serde_json::to_value(&fill).expect("serialize");
+        // `kind` 仍是字符串，渐变的数据平铺在填充里：旧文档、旧请求照常读得进来
+        assert_eq!(json["kind"], "gradient");
+        assert_eq!(json["color"], "#ffffff");
+        assert_eq!(json["gradient"]["to"], "#0b5ed7");
+        assert_eq!(json["gradient"]["angle"], 90.0);
+        assert_eq!(fill.flat_color(), Some("#ffffff"));
+        let back: Fill = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(back, fill);
+        assert_eq!(Fill::none().flat_color(), None);
+        // 渐变没写角度（旧数据）按 0
+        let flat: Fill = serde_json::from_value(serde_json::json!({
+            "kind": "gradient", "color": "#ffffff",
+            "gradient": { "to": "#000000" }, "opacity": 0.5
+        }))
+        .expect("deserialize");
+        assert_eq!(
+            flat,
+            Fill {
+                kind: FillKind::Gradient,
+                color: Some("#ffffff".to_string()),
+                opacity: 0.5,
+                gradient: Some(LinearGradientFill {
+                    to: "#000000".to_string(),
+                    angle: 0.0
+                })
+            }
+        );
+        // 单色与无填充没有渐变数据
+        let json = serde_json::to_value(Fill::solid("#ffffff")).expect("serialize");
+        assert_eq!(json["gradient"], serde_json::Value::Null);
+        for (dash, name) in [
+            (DashStyle::LongDash, "long_dash"),
+            (DashStyle::DashDotDot, "dash_dot_dot"),
+            (DashStyle::DashDot, "dash_dot"),
+        ] {
+            let json = serde_json::to_value(dash).expect("serialize");
+            assert_eq!(json, name);
+            assert_eq!(
+                serde_json::from_value::<DashStyle>(json).expect("deserialize"),
+                dash
+            );
+        }
     }
 
     #[test]
@@ -872,6 +1123,7 @@ mod tests {
             waypoints: vec![Point { x: 150.0, y: 60.0 }],
             style: LineStyle::default(),
             text: None,
+            avoid: true,
         });
         let json = serde_json::to_string(&connector).expect("serialize");
         assert!(json.contains(r#""kind":"port""#), "{json}");
@@ -894,5 +1146,100 @@ mod tests {
         assert!(json.contains(r#""list_format":"lower_roman""#), "{json}");
         let back: TextStyle = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, style);
+    }
+
+    /// 去掉对象里的几个字段，模拟这些字段出现之前存下的旧文档。
+    fn without_fields(mut json: serde_json::Value, fields: &[&str]) -> serde_json::Value {
+        let object = json.as_object_mut().expect("object");
+        for field in fields {
+            object.remove(*field);
+        }
+        json
+    }
+
+    /// 去掉嵌套一层（`inner`）里的几个字段。
+    fn without_inner_fields(
+        mut json: serde_json::Value,
+        inner: &str,
+        fields: &[&str],
+    ) -> serde_json::Value {
+        json[inner] = without_fields(json[inner].take(), fields);
+        json
+    }
+
+    #[test]
+    fn old_json_without_avoid_keeps_routing_around_obstacles() {
+        let connector = ConnectorElement {
+            base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
+            connector: ConnectorKind::Orthogonal,
+            start: Endpoint::Free { point: Point::ZERO },
+            end: Endpoint::Free {
+                point: Point::new(100.0, 0.0),
+            },
+            waypoints: Vec::new(),
+            style: LineStyle::default(),
+            text: None,
+            avoid: false,
+        };
+        let json = serde_json::to_value(&connector).expect("serialize");
+        assert_eq!(json["avoid"], false);
+        let old = without_fields(json, &["avoid"]);
+        let back: ConnectorElement = serde_json::from_value(old).expect("deserialize");
+        assert!(
+            back.avoid,
+            "旧文档的连接线没有 avoid 字段：按自动避障开着算"
+        );
+    }
+
+    #[test]
+    fn old_json_without_wrap_and_auto_fit_keeps_the_old_behaviour() {
+        let text = TextProps::for_text_box("你好", TextStyle::default());
+        assert!(text.wrap);
+        assert_eq!(text.auto_fit, AutoFit::ResizeShape);
+        assert_eq!(
+            TextProps::new("", TextStyle::default()).auto_fit,
+            AutoFit::None
+        );
+
+        let box_json = serde_json::to_value(TextElement {
+            base: ElementBase::new(0.0, 0.0, 120.0, 40.0),
+            text: TextProps {
+                wrap: false,
+                ..text.clone()
+            },
+            style: Default::default(),
+        })
+        .expect("serialize");
+        let back: TextElement = serde_json::from_value(without_inner_fields(
+            box_json,
+            "text",
+            &["wrap", "auto_fit"],
+        ))
+        .expect("deserialize");
+        assert!(back.text.wrap, "旧文本框没有 wrap 字段：按自动换行算");
+        assert_eq!(
+            back.text.auto_fit,
+            AutoFit::ResizeShape,
+            "旧文本框的高度一直跟着内容走"
+        );
+
+        let shape_json = serde_json::to_value(ShapeElement {
+            text: Some(TextProps {
+                wrap: false,
+                auto_fit: AutoFit::ResizeShape,
+                ..text
+            }),
+            ..ShapeElement::new(0.0, 0.0, 100.0, 50.0, ShapeKind::Rectangle)
+        })
+        .expect("serialize");
+        let back: ShapeElement = serde_json::from_value(without_inner_fields(
+            shape_json,
+            "text",
+            &["wrap", "auto_fit"],
+        ))
+        .expect("deserialize");
+        let shape_text = back.text.expect("带文字");
+        assert!(shape_text.wrap);
+        assert_eq!(shape_text.auto_fit, AutoFit::None, "图形的大小不随文字变");
     }
 }

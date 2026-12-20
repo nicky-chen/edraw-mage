@@ -404,8 +404,8 @@ export function StartPage({ onNew, onOpenSettings, onOpenTemplate, onHelpCenter 
   const templates: CardItem[] = catalog
     ? (currentSub?.templates ?? []).map((summary) => ({ id: summary.id, summary }))
     : PLACEHOLDER_TEMPLATES.map((id) => ({ id, summary: null }));
-  /** 具体子分类的网格是三段：开头一张「新建空白绘图」，中间是模板，末尾一张社区模板入口；「全部」只有模板。 */
-  const withEnds = catalog !== null && currentSub !== null && currentSub.id !== ALL;
+  /** 每个子分类（含「全部」）的网格都是三段：开头一张「新建空白绘图」，中间是模板，末尾一张社区模板入口。 */
+  const withEnds = catalog !== null && currentSub !== null;
 
   /** 搜索结果：跨分类，按模板名或分类名（当前语言）做包含匹配，同一个模板只出现一次。 */
   const results = useMemo<CardItem[]>(() => {

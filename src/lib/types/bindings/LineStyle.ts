@@ -2,4 +2,8 @@
 import type { Arrowhead } from "./Arrowhead";
 import type { DashStyle } from "./DashStyle";
 
-export type LineStyle = { color: string, width: number, dash: DashStyle, begin_arrow: Arrowhead, end_arrow: Arrowhead, };
+export type LineStyle = { color: string, width: number, dash: DashStyle, begin_arrow: Arrowhead, end_arrow: Arrowhead, 
+/**
+ * 不透明度（0–1，1 = 不透明）。旧文档没有这个字段时按不透明。
+ */
+opacity: number, };

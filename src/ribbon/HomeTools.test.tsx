@@ -1,0 +1,733 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { EditorActionsContext, type EditorActions } from "@/lib/editorActions";
+import type { RenderItem } from "@/lib/types/bindings/RenderItem";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import { changeLanguage } from "@/i18n";
+
+import { makeActions as makeBaseActions } from "./testActions";
+
+import { ClipboardGroup, ToolsGroup } from "./homeTools";
+import {
+  MediumButtonTrigger,
+  RibbonMenu,
+  RibbonMenuCheckItem,
+  RibbonMenuIconItem,
+  RibbonMenuRadioItem,
+  RibbonMenuSearch,
+  RibbonMenuSeparator,
+  SplitTrigger,
+} from "./RibbonMenu";
+
+/** 一份全是空动作的编辑器契约；用例按需要覆盖其中几项（公共字段来自共享夹具，这里只补工具组用到的）。 */
+function makeActions(overrides: Partial<EditorActions> = {}): EditorActions {
+  return {
+    ...makeBaseActions(),
+    selectAll: vi.fn(),
+    selectByKind: vi.fn(),
+    openSelectByKind: vi.fn(),
+    nestedPick: false,
+    setNestedPick: vi.fn(),
+    drawTool: "rectangle",
+    setDrawTool: vi.fn(),
+    connectorKind: "orthogonal",
+    setConnectorKind: vi.fn(),
+    repeatTool: false,
+    setRepeatTool: vi.fn(),
+    avoidObstacles: true,
+    setAvoidObstacles: vi.fn(),
+    setTextProps: vi.fn(),
+    formatBrushLocked: false,
+    lockFormatBrush: vi.fn(),
+    openPasteSpecial: vi.fn(),
+    pasteSpecial: vi.fn(),
+    ...overrides,
+  };
+}
+
+/** 场景替身：只带分组会读的字段（选择集与渲染项的种类、文字块属性、避障）。 */
+function sceneOf(items: RenderItem[], ids: string[] = items.map((item) => item.id)) {
+  return { selection: ids.length ? { ids } : null, items } as unknown as SceneDto;
+}
+
+/** 渲染项替身：种类 + 可选的文字块属性 / 避障。 */
+function item(
+  fields: Pick<RenderItem, "id" | "kind"> &
+    Partial<Pick<RenderItem, "text" | "text_wrap" | "auto_fit" | "avoid">>,
+): RenderItem {
+  return { text: [], ...fields } as RenderItem;
+}
+
+const LINE = (id: string, avoid?: boolean) => item({ id, kind: "connector", avoid });
+
+/** 渲染分组并返回这份动作替身。 */
+function mount(node: ReactNode, overrides: Partial<EditorActions> = {}) {
+  const actions = makeActions(overrides);
+  render(<EditorActionsContext.Provider value={actions}>{node}</EditorActionsContext.Provider>);
+  return actions;
+}
+
+/** 点分体按钮的箭头打开下拉，等浮层出来。 */
+async function openMenu(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: `${name}更多选项` }));
+  const menu = await screen.findByRole("menu", { name });
+  expect(screen.getByRole("button", { name: `${name}更多选项` })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  return menu;
+}
+
+describe("功能区 · 工具分组", () => {
+  beforeEach(async () => {
+    await changeLanguage("zh");
+  });
+
+  it("四个分体按钮：主体用当前工具，箭头点开下拉（箭头带「更多选项」名与 menu 角色）", async () => {
+    const actions = mount(<ToolsGroup />);
+
+    // 主体不带下拉语义，箭头才带；主体用 aria-pressed 表示「当前就是它」
+    const select = screen.getByRole("button", { name: "选择" });
+    expect(select).toHaveAttribute("aria-pressed", "true");
+    expect(select).not.toHaveAttribute("aria-haspopup");
+    const shapes = screen.getByRole("button", { name: "形状" });
+    expect(shapes).toHaveAttribute("aria-pressed", "false");
+    for (const name of ["选择", "形状", "文本", "连接线"]) {
+      const arrow = screen.getByRole("button", { name: `${name}更多选项` });
+      expect(arrow).toHaveAttribute("aria-haspopup", "menu");
+      expect(arrow).toHaveAttribute("aria-expanded", "false");
+    }
+
+    fireEvent.click(shapes);
+    expect(actions.setDrawTool).toHaveBeenCalledWith("rectangle");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "文本" }));
+    expect(actions.setTool).toHaveBeenLastCalledWith("text");
+    fireEvent.click(screen.getByRole("button", { name: "连接线" }));
+    expect(actions.setConnectorKind).toHaveBeenCalledWith("orthogonal");
+    fireEvent.click(select);
+    expect(actions.setTool).toHaveBeenLastCalledWith("select");
+  });
+
+  it("选择▾：选择 / 嵌套选择 / 选中全部 / 按类型选择…", async () => {
+    const actions = mount(<ToolsGroup />);
+
+    let menu = await openMenu("选择");
+    const current = within(menu).getByRole("menuitem", { name: "选择" });
+    expect(current).toHaveAttribute("aria-current", "true");
+    fireEvent.click(current);
+    expect(actions.setTool).toHaveBeenCalledWith("select");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    menu = await openMenu("选择");
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "嵌套选择" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "嵌套选择" }));
+    expect(actions.setNestedPick).toHaveBeenCalledWith(true);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    menu = await openMenu("选择");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "选中全部" }));
+    expect(actions.selectAll).toHaveBeenCalledTimes(1);
+
+    menu = await openMenu("选择");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "按类型选择…" }));
+    expect(actions.openSelectByKind).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("选择▾：开着嵌套选择时打勾，再点一下关掉", async () => {
+    const actions = mount(<ToolsGroup />, { nestedPick: true });
+
+    const menu = await openMenu("选择");
+    const nested = within(menu).getByRole("menuitemcheckbox", { name: "嵌套选择" });
+    expect(nested).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(nested);
+    expect(actions.setNestedPick).toHaveBeenCalledWith(false);
+  });
+
+  it("形状▾：矩形 / 椭圆 / 线条是绘图工具，主体图标跟着换", async () => {
+    const actions = mount(<ToolsGroup />);
+    // 默认画矩形：主体画的是矩形
+    expect(screen.getByRole("button", { name: "形状" }).querySelector("svg rect")).not.toBeNull();
+
+    let menu = await openMenu("形状");
+    const names = within(menu)
+      .getAllByRole("menuitem")
+      .map((entry) => entry.textContent);
+    expect(names).toEqual(["矩形", "椭圆", "线条", "贝塞尔曲线"]);
+    // 不是当前工具：不标
+    expect(within(menu).getByRole("menuitem", { name: "矩形" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "椭圆" }));
+    expect(actions.setDrawTool).toHaveBeenCalledWith("ellipse");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    // 线条工具：用两头没有箭头的直线承载，主体图标换成一条线
+    menu = await openMenu("形状");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "线条" }));
+    expect(actions.setDrawTool).toHaveBeenLastCalledWith("line");
+
+    // 换成线条工具后：主体图标是一条带端点的线
+    cleanup();
+    mount(<ToolsGroup />, { tool: "draw", drawTool: "line" });
+    const lineMain = screen.getByRole("button", { name: "形状" });
+    expect(lineMain).toHaveAttribute("aria-pressed", "true");
+    expect(lineMain.querySelector("svg path")).not.toBeNull();
+    expect(lineMain.querySelector("svg rect")).toBeNull();
+  });
+
+  it("形状▾：当前就是某个绘图工具时，主体高亮、下拉里标出它", async () => {
+    mount(<ToolsGroup />, { tool: "draw", drawTool: "ellipse" });
+    expect(screen.getByRole("button", { name: "形状" })).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: "形状" }).querySelector("svg ellipse"),
+    ).not.toBeNull();
+
+    const menu = await openMenu("形状");
+    expect(within(menu).getByRole("menuitem", { name: "椭圆" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  it("形状▾：贝塞尔曲线暂不可用——disabled，提示「即将推出」，点了没反应", async () => {
+    mount(<ToolsGroup />);
+    const menu = await openMenu("形状");
+    const bezier = within(menu).getByRole("menuitem", { name: "贝塞尔曲线" });
+    expect(bezier).toHaveAttribute("aria-disabled", "true");
+    expect(bezier).toHaveAttribute("title", "即将推出");
+    // 不可用项仍能聚焦（读得出名字与提示）
+    bezier.focus();
+    expect(document.activeElement).toBe(bezier);
+    fireEvent.click(bezier);
+    // 菜单不收起（没有发生任何事）
+    expect(screen.getByRole("menu", { name: "形状" })).toBeInTheDocument();
+  });
+
+  it("形状▾：☐ 重复当前工具——开着时打勾", async () => {
+    const actions = mount(<ToolsGroup />);
+    const menu = await openMenu("形状");
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "重复当前工具" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "重复当前工具" }));
+    expect(actions.setRepeatTool).toHaveBeenCalledWith(true);
+
+    cleanup();
+    mount(<ToolsGroup />, { repeatTool: true });
+    const again = await openMenu("形状");
+    expect(within(again).getByRole("menuitemcheckbox", { name: "重复当前工具" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("menu", { name: "形状" })).toBeInTheDocument();
+  });
+
+  it("文本▾：不自动调整 / 根据文字调整（二选一）/ ☑ 自动换行，反映第一个带文字元素的现状", async () => {
+    const textBox = item({
+      id: "t1",
+      kind: "text",
+      text: [
+        {
+          content: "你好",
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 12,
+          baseline_shift: 0,
+          highlight: null,
+          style: null,
+        } as unknown as RenderItem["text"][number],
+      ],
+      text_wrap: false,
+      auto_fit: "resize_shape",
+    });
+    const actions = mount(<ToolsGroup />, { scene: sceneOf([textBox]) });
+
+    let menu = await openMenu("文本");
+    expect(within(menu).getByRole("menuitemradio", { name: "不自动调整" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(within(menu).getByRole("menuitemradio", { name: "根据文字调整" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "自动换行" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "自动换行" }));
+    expect(actions.setTextProps).toHaveBeenLastCalledWith({ wrap: true });
+
+    menu = await openMenu("文本");
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "不自动调整" }));
+    expect(actions.setTextProps).toHaveBeenLastCalledWith({ auto_fit: "none" });
+
+    menu = await openMenu("文本");
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "根据文字调整" }));
+    expect(actions.setTextProps).toHaveBeenLastCalledWith({ auto_fit: "resize_shape" });
+  });
+
+  it("文本▾：没选中能放文字的元素时三项都不可用", async () => {
+    mount(<ToolsGroup />);
+    let menu = await openMenu("文本");
+    for (const [role, name] of [
+      ["menuitemradio", "不自动调整"],
+      ["menuitemradio", "根据文字调整"],
+      ["menuitemcheckbox", "自动换行"],
+    ] as const) {
+      expect(within(menu).getByRole(role, { name })).toHaveAttribute("aria-disabled", "true");
+    }
+
+    cleanup();
+    // 只选了一条没有标注的连接线：同样不可用
+    mount(<ToolsGroup />, { scene: sceneOf([LINE("c1")]) });
+    menu = await openMenu("文本");
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "自动换行" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("文本▾：选中的图形还没有文字时也可用（属性先记下，之后输入的文字用它）", async () => {
+    const actions = mount(<ToolsGroup />, { scene: sceneOf([item({ id: "s1", kind: "shape" })]) });
+    const menu = await openMenu("文本");
+    const wrap = within(menu).getByRole("menuitemcheckbox", { name: "自动换行" });
+    expect(wrap).not.toHaveAttribute("aria-disabled");
+    // 没写过的属性按默认值显示：自动换行开着
+    expect(wrap).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(wrap);
+    expect(actions.setTextProps).toHaveBeenCalledWith({ wrap: false });
+  });
+
+  it("连接线▾：直角连接线 / 曲线 / 直线；自由曲线与连接点工具暂不可用", async () => {
+    const actions = mount(<ToolsGroup />);
+    expect(screen.getByRole("button", { name: "连接线" }).querySelector("svg path")).not.toBeNull();
+
+    let menu = await openMenu("连接线");
+    const names = within(menu)
+      .getAllByRole("menuitem")
+      .map((entry) => entry.textContent);
+    expect(names).toEqual(["直角连接线", "曲线", "直线", "自由曲线", "连接点工具"]);
+    expect(within(menu).getByRole("menuitem", { name: "自由曲线" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(within(menu).getByRole("menuitem", { name: "自由曲线" })).toHaveAttribute(
+      "title",
+      "即将推出",
+    );
+    expect(within(menu).getByRole("menuitem", { name: "连接点工具" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "曲线" }));
+    expect(actions.setConnectorKind).toHaveBeenCalledWith("curved");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    menu = await openMenu("连接线");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "直线" }));
+    expect(actions.setConnectorKind).toHaveBeenLastCalledWith("straight");
+
+    menu = await openMenu("连接线");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "直角连接线" }));
+    expect(actions.setConnectorKind).toHaveBeenLastCalledWith("orthogonal");
+  });
+
+  it("连接线▾：当前线型在主体图标与下拉里标出", async () => {
+    mount(<ToolsGroup />, { tool: "connector", connectorKind: "curved" });
+    const main = screen.getByRole("button", { name: "连接线" });
+    expect(main).toHaveAttribute("aria-pressed", "true");
+    // 曲线的图标是一条带弯的路径（小写 c 的贝塞尔段）
+    expect(main.querySelector("svg path")?.getAttribute("d")).toMatch(/^M5 18\.5c/);
+
+    const menu = await openMenu("连接线");
+    expect(within(menu).getByRole("menuitem", { name: "曲线" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  it("连接线▾：☐ 重复当前工具 与 ☑ 自动避障（新线默认值）", async () => {
+    const actions = mount(<ToolsGroup />);
+    let menu = await openMenu("连接线");
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "重复当前工具" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "重复当前工具" }));
+    expect(actions.setRepeatTool).toHaveBeenCalledWith(true);
+
+    menu = await openMenu("连接线");
+    const avoid = within(menu).getByRole("menuitemcheckbox", { name: "自动避障" });
+    expect(avoid).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(avoid);
+    // 没选中连接线：只是改新线的默认值，不发样式请求
+    expect(actions.setAvoidObstacles).toHaveBeenCalledWith(false);
+    expect(actions.setStyle).not.toHaveBeenCalled();
+  });
+
+  it("连接线▾：选中的全是连接线时，自动避障反映那几条的现状，改的是它们", async () => {
+    const actions = mount(<ToolsGroup />, {
+      scene: sceneOf([LINE("c1", true), LINE("c2", false)]),
+    });
+
+    let menu = await openMenu("连接线");
+    // 两条一条避、一条不避：显示没打勾
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "自动避障" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "自动避障" }));
+    expect(actions.setAvoidObstacles).toHaveBeenCalledWith(true);
+    // 样式请求只带 avoid，其余样式字段都是「不改」
+    expect(actions.setStyle).toHaveBeenCalledWith({
+      fill: null,
+      stroke: null,
+      begin_arrow: null,
+      end_arrow: null,
+      connector_kind: null,
+      shadow: null,
+      avoid: true,
+    });
+
+    cleanup();
+    // 选中的不全是连接线：回到「新线默认值」的开关，不发样式请求
+    const mixed = mount(<ToolsGroup />, {
+      scene: sceneOf([LINE("c1", false), item({ id: "s1", kind: "shape" })]),
+      avoidObstacles: false,
+    });
+    menu = await openMenu("连接线");
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "自动避障" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "自动避障" }));
+    expect(mixed.setAvoidObstacles).toHaveBeenCalledWith(true);
+    expect(mixed.setStyle).not.toHaveBeenCalled();
+  });
+});
+
+describe("功能区 · 剪贴板分组", () => {
+  beforeEach(async () => {
+    await changeLanguage("zh");
+  });
+
+  it("四宫格：左上粘贴（分体）、右上剪切、左下复制、右下格式刷；组名「剪贴板」", async () => {
+    mount(<ClipboardGroup />);
+    expect(screen.getByText("剪贴板")).toBeInTheDocument();
+
+    const cells = [
+      ...(screen.getByText("剪贴板").parentElement?.querySelector(".grid")?.children ?? []),
+    ];
+    expect(cells).toHaveLength(4);
+    expect(cells[0]?.querySelector('[aria-label="粘贴"]')).not.toBeNull();
+    expect(cells[1]).toHaveAttribute("aria-label", "剪切");
+    expect(cells[2]).toHaveAttribute("aria-label", "复制");
+    expect(cells[3]).toHaveAttribute("aria-label", "格式刷");
+  });
+
+  it("粘贴：主体直接粘；箭头点开「粘贴 / 选择性粘贴…」", async () => {
+    const actions = mount(<ClipboardGroup />);
+
+    const main = screen.getByRole("button", { name: "粘贴" });
+    expect(main).not.toHaveAttribute("aria-haspopup");
+    fireEvent.click(main);
+    expect(actions.clipboard).toHaveBeenCalledWith("paste");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    const menu = await openMenu("粘贴");
+    const names = within(menu)
+      .getAllByRole("menuitem")
+      .map((entry) => entry.textContent);
+    expect(names).toEqual(["粘贴", "选择性粘贴…"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "粘贴" }));
+    expect(actions.clipboard).toHaveBeenLastCalledWith("paste");
+
+    const again = await openMenu("粘贴");
+    fireEvent.click(within(again).getByRole("menuitem", { name: "选择性粘贴…" }));
+    expect(actions.openPasteSpecial).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("剪切 / 复制：没选中元素时不可用，选中后走剪贴板命令", () => {
+    mount(<ClipboardGroup />);
+    expect(screen.getByRole("button", { name: "剪切" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "复制" })).toBeDisabled();
+
+    cleanup();
+    const withSelection = mount(<ClipboardGroup />, {
+      scene: sceneOf([item({ id: "s1", kind: "shape" })]),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "剪切" }));
+    expect(withSelection.clipboard).toHaveBeenLastCalledWith("cut");
+    fireEvent.click(screen.getByRole("button", { name: "复制" }));
+    expect(withSelection.clipboard).toHaveBeenLastCalledWith("copy");
+  });
+
+  it("格式刷：点一下吸取样式（高亮），进行中再点一下解除", () => {
+    const actions = mount(<ClipboardGroup />, {
+      scene: sceneOf([item({ id: "s1", kind: "shape" })]),
+    });
+    const brush = screen.getByRole("button", { name: "格式刷" });
+    expect(brush).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(brush);
+    expect(actions.armFormatBrush).toHaveBeenCalledTimes(1);
+    expect(actions.cancelFormatBrush).not.toHaveBeenCalled();
+
+    cleanup();
+    const brushing = mount(<ClipboardGroup />, {
+      scene: sceneOf([item({ id: "s1", kind: "shape" })]),
+      formatBrush: "s1",
+    });
+    const armed = screen.getByRole("button", { name: "格式刷" });
+    expect(armed).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(armed);
+    expect(brushing.cancelFormatBrush).toHaveBeenCalledTimes(1);
+    expect(brushing.armFormatBrush).not.toHaveBeenCalled();
+  });
+
+  it("格式刷：没选中元素时不可用；双击 = 锁定", () => {
+    mount(<ClipboardGroup />);
+    expect(screen.getByRole("button", { name: "格式刷" })).toBeDisabled();
+
+    cleanup();
+    const actions = mount(<ClipboardGroup />, {
+      scene: sceneOf([item({ id: "s1", kind: "shape" })]),
+    });
+    fireEvent.doubleClick(screen.getByRole("button", { name: "格式刷" }));
+    expect(actions.lockFormatBrush).toHaveBeenCalledTimes(1);
+
+    // 锁定了但还没选到源元素：按钮保持高亮、可点，点了解除
+    cleanup();
+    const locked = mount(<ClipboardGroup />, { formatBrushLocked: true });
+    const button = screen.getByRole("button", { name: "格式刷" });
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(button);
+    expect(locked.cancelFormatBrush).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("功能区下拉的基础件", () => {
+  beforeEach(async () => {
+    await changeLanguage("zh");
+  });
+
+  it("分隔线、带图标项、复选项、单选项：角色与状态", async () => {
+    const onPick = vi.fn();
+    render(
+      <RibbonMenu
+        label="示例"
+        items={[{ label: "打开", onPick }]}
+        trigger={SplitTrigger}
+        triggerProps={{ onMain: () => undefined, arrowLabel: "示例更多选项" }}
+      >
+        <RibbonMenuSeparator />
+        <RibbonMenuIconItem label="矩形" active iconNode={<span>□</span>} onPick={onPick} />
+        <RibbonMenuIconItem label="钢笔" disabled onPick={onPick} />
+        <RibbonMenuSeparator />
+        <RibbonMenuCheckItem label="重复" checked icon="check" onPick={onPick} />
+        <RibbonMenuRadioItem label="曲线" checked onPick={onPick} />
+        <RibbonMenuRadioItem label="直线" checked={false} onPick={onPick} />
+      </RibbonMenu>,
+    );
+    expect(onPick).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "示例更多选项" }));
+    const menu = await screen.findByRole("menu", { name: "示例" });
+    expect(within(menu).getAllByRole("separator")).toHaveLength(2);
+
+    // 自绘的图形内容也读进名字里
+    const rect = within(menu).getByRole("menuitem", { name: "□矩形" });
+    expect(rect).toHaveAttribute("aria-current", "true");
+    expect(rect).toHaveTextContent("□");
+    const pen = within(menu).getByRole("menuitem", { name: "钢笔" });
+    expect(pen).toHaveAttribute("aria-disabled", "true");
+    expect(pen).toHaveAttribute("title", "钢笔");
+    expect(within(menu).getByRole("menuitemcheckbox", { name: "重复" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(menu).getByRole("menuitemradio", { name: "曲线" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(menu).getByRole("menuitemradio", { name: "直线" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+
+    // 选中即执行并收起；不可用的点了没反应、菜单不收
+    fireEvent.click(pen);
+    expect(onPick).not.toHaveBeenCalled();
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "曲线" }));
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("键盘：上下方向键在各项之间循环挪焦点（跳过不可用的），Esc 收起", async () => {
+    const onPick = vi.fn();
+    render(
+      <RibbonMenu
+        label="键盘"
+        trigger={SplitTrigger}
+        triggerProps={{ onMain: () => undefined, arrowLabel: "键盘更多选项" }}
+      >
+        <RibbonMenuIconItem label="甲" onPick={onPick} />
+        <RibbonMenuCheckItem label="乙" checked onPick={onPick} />
+        <RibbonMenuIconItem label="丙" disabled onPick={onPick} />
+        <RibbonMenuRadioItem label="丁" checked={false} onPick={onPick} />
+      </RibbonMenu>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "键盘更多选项" }));
+    const menu = await screen.findByRole("menu", { name: "键盘" });
+
+    const [first, second, , fourth] = [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+    if (!first || !second || !fourth) throw new Error("菜单项没有渲染出来");
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(second);
+    // 复选项、单选项都在同一串里；不可用的跳过
+    fireEvent.keyDown(second, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(fourth);
+    // 到头循环（与样式 / 排列下拉的浮层同一套键盘行为）
+    fireEvent.keyDown(fourth, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(fourth);
+    fireEvent.keyDown(fourth, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(second);
+
+    fireEvent.keyDown(second, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it("搜索框：打开即聚焦，输入交给浮层；回车选中第一项，方向键下把焦点交给第一项", async () => {
+    const onPick = vi.fn();
+    const onChange = vi.fn();
+    render(
+      <RibbonMenu
+        label="符号"
+        trigger={SplitTrigger}
+        triggerProps={{ onMain: () => undefined, arrowLabel: "符号更多选项" }}
+      >
+        <RibbonMenuSearch value="" onChange={onChange} label="搜索" placeholder="输入以筛选" />
+        <RibbonMenuIconItem label="第一个" onPick={onPick} />
+      </RibbonMenu>,
+    );
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "符号更多选项" }));
+
+    const search = await screen.findByRole("searchbox", { name: "搜索" });
+    expect(search).toHaveAttribute("placeholder", "输入以筛选");
+    expect(document.activeElement).toBe(search);
+    fireEvent.change(search, { target: { value: "矩" } });
+    expect(onChange).toHaveBeenCalledWith("矩");
+
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    const first = screen.getByRole("menuitem", { name: "第一个" });
+    expect(document.activeElement).toBe(first);
+
+    search.focus();
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("分体按钮三档：主体 aria-pressed、不带下拉语义；箭头 aria-haspopup / aria-expanded；small 只画图标", () => {
+    const onMain = vi.fn();
+    const toggle = vi.fn();
+    const { container, rerender } = render(
+      <SplitTrigger
+        label="粘贴"
+        icon="paste"
+        open={false}
+        toggle={toggle}
+        onMain={onMain}
+        active
+        arrowLabel="粘贴更多选项"
+      />,
+    );
+    const [main, arrow] = [...container.querySelectorAll("button")] as [
+      HTMLButtonElement,
+      HTMLButtonElement,
+    ];
+    expect(main).toHaveAccessibleName("粘贴");
+    expect(main).toHaveAttribute("aria-pressed", "true");
+    expect(main).not.toHaveAttribute("aria-haspopup");
+    expect(main).toHaveTextContent("粘贴");
+    expect(arrow).toHaveAccessibleName("粘贴更多选项");
+    expect(arrow).toHaveAttribute("aria-haspopup", "menu");
+    expect(arrow).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(main);
+    fireEvent.click(arrow);
+    expect(onMain).toHaveBeenCalledTimes(1);
+    expect(toggle).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <SplitTrigger
+        label="粘贴"
+        icon="paste"
+        open
+        toggle={toggle}
+        onMain={onMain}
+        size="large"
+        iconNode={<svg data-testid="glyph" viewBox="0 0 24 24" />}
+      />,
+    );
+    const [largeMain, largeArrow] = [...container.querySelectorAll("button")] as [
+      HTMLButtonElement,
+      HTMLButtonElement,
+    ];
+    expect(largeMain).toHaveTextContent("粘贴");
+    expect(largeMain.querySelector('[data-testid="glyph"]')).not.toBeNull();
+    expect(largeMain).toHaveAttribute("aria-label", "粘贴");
+    expect(largeArrow).toHaveAttribute("aria-expanded", "true");
+    expect(largeArrow).toHaveAttribute("aria-label", "粘贴");
+
+    rerender(
+      <SplitTrigger
+        label="粘贴"
+        icon="paste"
+        open={false}
+        toggle={toggle}
+        onMain={onMain}
+        size="small"
+        disabled
+      />,
+    );
+    const [smallMain] = [...container.querySelectorAll("button")] as [HTMLButtonElement];
+    expect(smallMain).toHaveTextContent("");
+    expect(smallMain).toBeDisabled();
+  });
+
+  it("整块下拉的触发器（点整颗按钮展开）：仍可直接当 RibbonMenu 的 trigger", async () => {
+    const onPick = vi.fn();
+    render(
+      <RibbonMenu
+        label="形状"
+        icon="shapes"
+        trigger={MediumButtonTrigger}
+        items={[{ label: "圆柱", onPick }]}
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: "形状" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu", { name: "形状" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "圆柱" }));
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+});

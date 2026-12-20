@@ -10,7 +10,7 @@ use crate::engine::dto::{
     NewFromTemplateRequest, SceneDto, TemplateCatalog, TemplateCatalogRequest,
 };
 use crate::error::{AppError, AppResult};
-use crate::store::{Editor, EngineState, SharedState};
+use crate::store::{EngineState, SharedState};
 
 /// 内置模板目录。缩略图是页面单位的 SVG 片段，界面靠 viewBox 缩放，所以 `zoom` 用不上：
 /// 它只是与别的场景类命令保持同一套入参形状。
@@ -46,8 +46,9 @@ pub fn handle_doc_new_from_template(
     {
         doc.title = title.to_string();
     }
-    state.db.insert_document(&doc)?;
-    state.editor = Some(Editor::new(doc));
+    // 新文档占住编辑器；原来的文档还开着，留在标签条上
+    state.db.insert_document(&doc, &req.template)?;
+    state.editor = Some(crate::commands::doc::new_editor(state, doc));
     scene_snapshot(state, req.zoom)
 }
 

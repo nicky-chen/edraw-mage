@@ -30,8 +30,12 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::app_info,
         commands::doc::doc_new,
         commands::doc::doc_restore,
+        commands::doc::doc_list,
+        commands::doc::doc_open,
+        commands::doc::doc_close,
         commands::doc::scene_get,
         commands::arrange::arrange,
+        commands::theme::quick_style_catalog,
         commands::arrange::clipboard,
         commands::arrange::connected_shape_insert,
         commands::arrange::connector_insert,
@@ -41,6 +45,9 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::edit::selection_set,
         commands::edit::selection_pick,
         commands::edit::selection_marquee,
+        commands::arrange::selection_by_kind,
+        commands::arrange::clipboard_export,
+        commands::arrange::clipboard_import,
         commands::edit::element_delete,
         commands::edit::text_insert,
         commands::style::element_style_set,
@@ -323,6 +330,16 @@ mod tests {
                 "selection_marquee",
                 json!({ "req": { "x": 0.0, "y": 0.0, "width": 100.0, "height": 100.0, "contains": false, "zoom": 1.0 } }),
             ),
+            // 按类型选择：选中页面上的图形（上一步插入了矩形）；剪贴板导出 / 导入：空数组，粘贴无事发生
+            (
+                "selection_by_kind",
+                json!({ "req": { "kinds": ["shape", "connector", "text"], "zoom": 1.0 } }),
+            ),
+            ("clipboard_export", json!({})),
+            (
+                "clipboard_import",
+                json!({ "req": { "json": "[]", "text": null, "within": null, "zoom": 1.0 } }),
+            ),
             ("element_delete", json!({ "req": { "zoom": 1.0 } })),
             (
                 "gesture_begin",
@@ -356,6 +373,10 @@ mod tests {
             (
                 "arrange",
                 json!({ "req": { "action": { "kind": "nudge", "dx": 1.0, "dy": 0.0 }, "zoom": 1.0 } }),
+            ),
+            (
+                "quick_style_catalog",
+                json!({ "req": { "theme": "business" } }),
             ),
             (
                 "clipboard",
@@ -428,6 +449,10 @@ mod tests {
             ("doc_stats", json!({})),
             // 草稿恢复在已有文档时被忽略（当前文档优先），只验证命令可达
             ("doc_restore", json!({})),
+            // 多文档标签：列表、切回第一份文档、关掉没占住编辑器的那一份（入参在循环里补）
+            ("doc_list", json!({})),
+            ("doc_open", json!({ "req": { "id": "", "zoom": 1.0 } })),
+            ("doc_close", json!({ "req": { "id": "", "zoom": 1.0 } })),
             // 内置模板：目录带缩略图；从模板新建会把当前文档换成模板的内容
             ("template_catalog", json!({ "req": { "zoom": 1.0 } })),
             (
@@ -435,6 +460,9 @@ mod tests {
                 json!({ "req": { "template": "order", "zoom": 1.0 } }),
             ),
         ];
+        // 第一份文档（「桌面文档」）与多文档那一步新建的第二份，`doc_open` / `doc_close` 要按 id 点名
+        let mut first_doc_id = String::new();
+        let mut second_doc_id = String::new();
         for name in commands::COMMAND_NAMES {
             let mut body = bodies
                 .iter()
@@ -442,6 +470,27 @@ mod tests {
                 .unwrap_or_else(|| panic!("命令 {name} 没有测试入参"))
                 .1
                 .clone();
+            if *name == "doc_list" {
+                let docs = invoke(&webview, "doc_list", json!({}));
+                first_doc_id = docs[0]["id"].as_str().expect("文档 id").to_string();
+                assert_eq!(docs[0]["title"], "桌面文档");
+                assert_eq!(docs[0]["open"], true);
+                assert_eq!(docs.as_array().expect("文档列表").len(), 1);
+            }
+            if *name == "doc_open" {
+                // 先新建第二份（它占住编辑器，第一份留在标签条上），再切回第一份
+                let second = invoke(
+                    &webview,
+                    "doc_new",
+                    json!({ "req": { "template": "blank", "title": "第二份文档" } }),
+                );
+                second_doc_id = second["doc"]["id"].as_str().expect("文档 id").to_string();
+                body["req"]["id"] = json!(first_doc_id);
+            }
+            if *name == "doc_close" {
+                // 关的是没占住编辑器的那一份：现场不动
+                body["req"]["id"] = json!(second_doc_id);
+            }
             // 作用于「某个元素」的两条命令：取当前页第一个元素（element_insert 插入的矩形）
             if *name == "connected_shape_insert" {
                 // 前面的 element_delete 把矩形删掉了：补一个图形当来源

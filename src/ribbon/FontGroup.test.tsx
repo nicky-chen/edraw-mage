@@ -5,6 +5,8 @@ import { changeLanguage } from "@/i18n";
 import documentColors from "@/lib/documentColors.json";
 import type { EditorActions } from "@/lib/editorActions";
 import { EditorActionsContext } from "@/lib/editorActions";
+
+import { makeActions } from "./testActions";
 import { clearRecentColors } from "@/lib/recentColors";
 import { clearRecentFonts, pushRecentFont } from "@/lib/recentFonts";
 
@@ -81,7 +83,9 @@ function sceneOf(items: Array<Record<string, unknown>>, ids: string[] = ["e1"]) 
 /** 渲染「开始」选项卡；所有命令都回同一份场景，`setTextStyle` 记录发出的补丁。 */
 function renderHome(scene: unknown, actions: Record<string, unknown> = {}) {
   const setTextStyle = vi.fn();
+  // 「开始」选项卡里样式 / 排列两组也要一份完整的动作上下文：从共用的替身起手，只改这条用例关心的
   const value = {
+    ...makeActions(),
     scene,
     setTextStyle,
     fonts: ["Arial", "Helvetica", "Georgia"],

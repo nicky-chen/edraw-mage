@@ -1,0 +1,540 @@
+import { useState } from "react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { changeLanguage } from "@/i18n";
+import { STANDARD_COLORS, shadeColor } from "@/lib/styleOptions";
+import type { Fill } from "@/lib/types/bindings/Fill";
+import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
+
+import {
+  BrightnessSlider,
+  ChoiceGroup,
+  ComingSoon,
+  FillEditor,
+  FillKindChoices,
+  LineEditor,
+  PickFeedback,
+  SliderField,
+  StyleColorSwatches,
+} from "./StyleControls";
+
+/** 两个基准色 × 5 档：与引擎下发的顺序一致（每个基准色连续 5 档）。 */
+const BASES = ["#0b5ed7", "#c0392b"];
+const VARIANTS = [60, 30, 0, -30, -45];
+const themeColors = BASES.flatMap((base) => VARIANTS.map((amount) => shadeColor(base, amount)));
+/** 同一批颜色按行排：每行一个亮度档、每列一个基准色。 */
+const byRows = VARIANTS.flatMap((amount) => BASES.map((base) => shadeColor(base, amount)));
+
+const NO_FILL = { kind: "none", color: null, opacity: 1, gradient: null } as const;
+const solid = (color: string, opacity = 1) =>
+  ({ kind: "solid", color, opacity, gradient: null }) as const;
+const GRADIENT = {
+  kind: "gradient",
+  color: "#c0392b",
+  opacity: 1,
+  gradient: { to: "#0b5ed7", angle: 90 },
+} as const;
+const STROKE = { color: "#0b5ed7", width: 1, dash: "solid", opacity: 1 } as const;
+
+/** 押着高亮状态的按钮 / 单选项。 */
+const pressed = () =>
+  screen.getAllByRole("button").filter((node) => node.getAttribute("aria-pressed") === "true");
+
+beforeEach(async () => {
+  await changeLanguage("zh");
+});
+
+describe("StyleColorSwatches · 分区色板（取色的唯一调用点）", () => {
+  it("主题颜色按行画（每行一个亮度档）、标准颜色 12 列、第一格可以是「无」", () => {
+    render(
+      <StyleColorSwatches
+        themeColors={themeColors}
+        standardColors={STANDARD_COLORS}
+        noneLabel="无填充"
+        noneActive
+        onPick={vi.fn()}
+      />,
+    );
+    const theme = screen.getByRole("group", { name: "主题颜色" });
+    const standard = screen.getByRole("group", { name: "标准颜色" });
+    expect(
+      within(theme).getAllByRole("button").map((button) => button.getAttribute("aria-label")),
+    ).toEqual(byRows);
+    expect(within(standard).getAllByRole("button")).toHaveLength(STANDARD_COLORS.length);
+    expect(screen.getByRole("button", { name: "无填充" })).toHaveAttribute("aria-pressed", "true");
+    // 没给 noneLabel 就没有「无」这一格
+    expect(pressed()).toHaveLength(1);
+  });
+
+  it("当前值高亮（不分大小写）；多选不一致（不给 value）时没有高亮", () => {
+    const { rerender } = render(
+      <StyleColorSwatches
+        themeColors={themeColors}
+        standardColors={STANDARD_COLORS}
+        value="#0B5ED7"
+        onPick={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "#0b5ed7" })).toHaveAttribute("aria-pressed", "true");
+    expect(pressed()).toHaveLength(1);
+    rerender(
+      <StyleColorSwatches
+        themeColors={themeColors}
+        standardColors={STANDARD_COLORS}
+        value={null}
+        onPick={vi.fn()}
+      />,
+    );
+    expect(pressed()).toHaveLength(0);
+  });
+
+  it("取色给出色值；点「无」走 onPickNone；置灰时都不能点", () => {
+    const onPick = vi.fn();
+    const onPickNone = vi.fn();
+    const { rerender } = render(
+      <StyleColorSwatches
+        themeColors={themeColors}
+        standardColors={STANDARD_COLORS}
+        noneLabel="无线条"
+        onPick={onPick}
+        onPickNone={onPickNone}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "#c0392b" }));
+    expect(onPick).toHaveBeenCalledWith("#c0392b");
+    fireEvent.click(screen.getByRole("button", { name: "无线条" }));
+    expect(onPickNone).toHaveBeenCalledTimes(1);
+    rerender(
+      <StyleColorSwatches
+        themeColors={themeColors}
+        standardColors={STANDARD_COLORS}
+        noneLabel="无线条"
+        onPick={onPick}
+        onPickNone={onPickNone}
+        disabled
+      />,
+    );
+    expect(screen.getByRole("button", { name: "#c0392b" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "无线条" })).toBeDisabled();
+  });
+
+  it("套了 PickFeedback：取值后调一次回调（功能区弹层用它收起）；不套就不调", () => {
+    const after = vi.fn();
+    render(
+      <>
+        <PickFeedback onPick={after}>
+          <StyleColorSwatches
+            themeColors={themeColors}
+            standardColors={[]}
+            onPick={vi.fn()}
+          />
+        </PickFeedback>
+        <StyleColorSwatches
+          themeColors={[]}
+          standardColors={["#123456"]}
+          onPick={vi.fn()}
+        />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "#0b5ed7" }));
+    expect(after).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "#123456" }));
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ChoiceGroup / ComingSoon / FillKindChoices", () => {
+  it("选项组：当前值高亮，null 不高亮；取值后调回调", () => {
+    const onPick = vi.fn();
+    const after = vi.fn();
+    render(
+      <PickFeedback onPick={after}>
+        <ChoiceGroup
+          label="粗细"
+          choices={[
+            { value: 1, label: "1 pt" },
+            { value: 2, label: "2 pt" },
+          ]}
+          value={2}
+          onPick={onPick}
+        />
+        <ChoiceGroup
+          label="线型"
+          choices={[{ value: "solid", label: "实线" }]}
+          value={null}
+          onPick={vi.fn()}
+        />
+      </PickFeedback>,
+    );
+    const width = screen.getByRole("group", { name: "粗细" });
+    expect(within(width).getByRole("button", { name: "2 pt" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(width).getByRole("button", { name: "1 pt" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(
+      within(screen.getByRole("group", { name: "线型" })).getByRole("button", { name: "实线" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(within(width).getByRole("button", { name: "1 pt" }));
+    expect(onPick).toHaveBeenCalledWith(1);
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+
+  it("还没做的项：摆出来但不可用，提示统一是「即将推出」", () => {
+    render(
+      <>
+        <ComingSoon label="图案填充" kind="radio" />
+        <ComingSoon label="保护清单…" kind="item" />
+        <ComingSoon label="线头样式" kind="chip" />
+      </>,
+    );
+    for (const label of ["图案填充", "保护清单…", "线头样式"]) {
+      const node = screen.getByText(label);
+      expect(node).toHaveAttribute("aria-disabled", "true");
+      expect(node).toHaveAttribute("title", `${label}（即将推出）`);
+    }
+  });
+
+  it("填充类型：无填充 / 单色 / 渐变可用，单色渐变 / 图案 / 图片纹理置灰；没有当前值时都不打点", () => {
+    const onPick = vi.fn();
+    const { unmount } = render(<FillKindChoices value="solid" onPick={onPick} />);
+    const group = () => screen.getByRole("radiogroup", { name: "填充类型" });
+    expect(within(group()).getByRole("radio", { name: "单色填充" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(group()).getByRole("radio", { name: "渐变填充" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    for (const label of ["单色渐变填充", "图案填充", "图片或纹理填充"]) {
+      expect(within(group()).getByRole("radio", { name: label })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    }
+    fireEvent.click(within(group()).getByRole("radio", { name: "渐变填充" }));
+    expect(onPick).toHaveBeenCalledWith("gradient");
+    unmount();
+    render(<FillKindChoices value={null} onPick={vi.fn()} />);
+    expect(
+      screen.getAllByRole("radio").filter((radio) => radio.getAttribute("aria-checked") === "true"),
+    ).toHaveLength(0);
+  });
+});
+
+describe("SliderField / BrightnessSlider", () => {
+  it("滑杆 + 步进：改动就提交；行里已经有名字，输入框前不再重复显示", () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(<SliderField label="透明度" value={20} onCommit={onCommit} />);
+    const slider = screen.getByRole("slider", { name: "透明度" });
+    expect(screen.getAllByText("透明度")).toHaveLength(1);
+    fireEvent.change(slider, { target: { value: "55" } });
+    expect(onCommit).toHaveBeenCalledWith(55);
+    expect(slider).toHaveValue("55");
+    // 等待回显期间接着拖：按最新的草稿显示
+    fireEvent.change(slider, { target: { value: "60" } });
+    expect(onCommit).toHaveBeenLastCalledWith(60);
+    expect(slider).toHaveValue("60");
+    // 引擎的回显到了：显示外面的值
+    rerender(<SliderField label="透明度" value={60} onCommit={onCommit} />);
+    expect(screen.getByRole("slider", { name: "透明度" })).toHaveValue("60");
+    // 换了选中元素（外面的值被别处改了）：跟着外面的值
+    rerender(<SliderField label="透明度" value={0} onCommit={onCommit} />);
+    expect(screen.getByRole("slider", { name: "透明度" })).toHaveValue("0");
+  });
+
+  it("步进输入框提交也走同一个回调并夹到范围", () => {
+    const onCommit = vi.fn();
+    render(<SliderField label="透明度" value={20} onCommit={onCommit} />);
+    const input = screen.getByRole("textbox", { name: "透明度" });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "150" } });
+    fireEvent.blur(input);
+    expect(onCommit).toHaveBeenCalledWith(100);
+  });
+
+  it("亮度是纯视图：拖动时按住按下那一刻的底色，松手回到 0；换了底色也回到 0", () => {
+    const commits: string[] = [];
+    // 每次提交都把结果当成新的底色（引擎回显就是这样）
+    function Host({ initial = "#0b5ed7" }: { initial?: string }) {
+      const [base, setBase] = useState(initial);
+      return (
+        <BrightnessSlider
+          base={base}
+          onCommit={(color) => {
+            commits.push(color);
+            setBase(color);
+          }}
+        />
+      );
+    }
+    render(<Host />);
+    const slider = screen.getByRole("slider", { name: "亮度" });
+    expect(slider).toHaveValue("0");
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: "30" } });
+    expect(commits).toEqual([shadeColor("#0b5ed7", 30)]);
+    // 底色已经跟着变了，但还按着：仍以按下那一刻的颜色算
+    fireEvent.change(slider, { target: { value: "60" } });
+    expect(commits).toEqual([shadeColor("#0b5ed7", 30), shadeColor("#0b5ed7", 60)]);
+    fireEvent.pointerUp(slider);
+    expect(slider).toHaveValue("0");
+    // 没按下的改动（键盘）：以当前底色算
+    fireEvent.change(slider, { target: { value: "-45" } });
+    expect(commits.at(-1)).toBe(shadeColor(shadeColor("#0b5ed7", 60), -45));
+    fireEvent.keyUp(slider, { key: "ArrowLeft" });
+    expect(slider).toHaveValue("0");
+  });
+
+  it("亮度换了底色（换了选中元素）回到 0；禁用时不响应", () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(<BrightnessSlider base="#ff0000" onCommit={onCommit} />);
+    const slider = screen.getByRole("slider", { name: "亮度" });
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: "20" } });
+    fireEvent.pointerUp(slider);
+    expect(onCommit).toHaveBeenLastCalledWith(shadeColor("#ff0000", 20));
+    fireEvent.change(slider, { target: { value: "20" } });
+    expect(slider).toHaveValue("20");
+    rerender(<BrightnessSlider base="#00ff00" onCommit={onCommit} />);
+    expect(screen.getByRole("slider", { name: "亮度" })).toHaveValue("0");
+    rerender(<BrightnessSlider base="#00ff00" disabled onCommit={onCommit} />);
+    expect(screen.getByRole("slider", { name: "亮度" })).toBeDisabled();
+  });
+});
+
+describe("FillEditor", () => {
+  const setup = (value: typeof NO_FILL | null) => {
+    const onChange = vi.fn();
+    const view = render(
+      <FillEditor
+        value={value}
+        fallbackColor="#e8f1fd"
+        themeColors={themeColors}
+        standardColors={[]}
+        onChange={onChange}
+      />,
+    );
+    return { onChange, unmount: view.unmount };
+  };
+
+  it("没选中：整块置灰、不高亮", () => {
+    setup(null);
+    expect(screen.getByRole("radio", { name: "单色填充" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "#0b5ed7" })).toBeDisabled();
+    expect(screen.getByRole("slider", { name: "透明度" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "无填充" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(screen.getByRole("radiogroup", { name: "填充类型" })).getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(0);
+  });
+
+  it("从无填充切到单色 / 渐变：用回退的颜色；渐变默认自上而下、终止色是起始色加深", () => {
+    const { onChange } = setup(NO_FILL);
+    expect(screen.getByRole("radio", { name: "无填充" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "单色填充" }));
+    expect(onChange).toHaveBeenLastCalledWith(solid("#e8f1fd"));
+    fireEvent.click(screen.getByRole("radio", { name: "渐变填充" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      kind: "gradient",
+      color: "#e8f1fd",
+      opacity: 1,
+      gradient: { to: shadeColor("#e8f1fd", -45), angle: 90 },
+    });
+  });
+
+  it("取色 / 亮度 / 透明度：每次给出改完的整套填充；高亮跟着回显走；无填充时透明度与亮度不可用", () => {
+    const onChange = vi.fn();
+    // 回显对象：每次改动照引擎回显那样换成改完的填充
+    function Host() {
+      const [fill, setFill] = useState<Fill>(solid("#0b5ed7", 0.8));
+      return (
+        <FillEditor
+          value={fill}
+          fallbackColor="#e8f1fd"
+          themeColors={themeColors}
+          standardColors={[]}
+          onChange={(next) => {
+            onChange(next);
+            setFill(next);
+          }}
+        />
+      );
+    }
+    render(<Host />);
+    expect(screen.getByRole("button", { name: "#0b5ed7" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "#c0392b" }));
+    expect(onChange).toHaveBeenLastCalledWith(solid("#c0392b", 0.8));
+    expect(screen.getByRole("button", { name: "#c0392b" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByRole("slider", { name: "透明度" }), { target: { value: "25" } });
+    expect(onChange).toHaveBeenLastCalledWith(solid("#c0392b", 0.75));
+    fireEvent.change(screen.getByRole("slider", { name: "亮度" }), { target: { value: "30" } });
+    expect(onChange).toHaveBeenLastCalledWith(solid(shadeColor("#c0392b", 30), 0.75));
+    fireEvent.click(screen.getByRole("button", { name: "无填充" }));
+    expect(onChange).toHaveBeenLastCalledWith(NO_FILL);
+    expect(screen.getByRole("radio", { name: "无填充" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("slider", { name: "透明度" })).toBeDisabled();
+    expect(screen.getByRole("slider", { name: "亮度" })).toBeDisabled();
+  });
+
+  it("无填充时取色直接得到单色", () => {
+    const { onChange } = setup(NO_FILL);
+    fireEvent.click(screen.getByRole("button", { name: "#c0392b" }));
+    expect(onChange).toHaveBeenLastCalledWith(solid("#c0392b"));
+  });
+
+  it("渐变：色板改的是选中的那一端（默认起始颜色），角度可改", () => {
+    const onChange = vi.fn();
+    render(
+      <FillEditor
+        value={GRADIENT}
+        fallbackColor="#e8f1fd"
+        themeColors={themeColors}
+        standardColors={[]}
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "起始颜色" })).toHaveAttribute("aria-pressed", "true");
+    // 色板高亮的是起始颜色
+    expect(screen.getByRole("button", { name: "#c0392b" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "#9dbfef" }));
+    expect(onChange).toHaveBeenLastCalledWith({ ...GRADIENT, color: "#9dbfef" });
+    fireEvent.click(screen.getByRole("button", { name: "终止颜色" }));
+    expect(screen.getByRole("button", { name: "终止颜色" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "#0b5ed7" })).toHaveAttribute("aria-pressed", "true");
+    const dark = shadeColor("#c0392b", -45);
+    fireEvent.click(screen.getByRole("button", { name: dark }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...GRADIENT,
+      gradient: { to: dark, angle: 90 },
+    });
+    const angle = screen.getByRole("textbox", { name: "角度" });
+    expect(angle).toHaveValue("90");
+    fireEvent.focus(angle);
+    fireEvent.change(angle, { target: { value: "0" } });
+    fireEvent.blur(angle);
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...GRADIENT,
+      gradient: { to: "#0b5ed7", angle: 0 },
+    });
+  });
+});
+
+describe("LineEditor", () => {
+  const setup = (
+    value: StrokePatch | null,
+    extra: Partial<Parameters<typeof LineEditor>[0]> = {},
+  ) => {
+    const onChange = vi.fn();
+    const onArrowChange = vi.fn();
+    const view = render(
+      <LineEditor
+        value={value}
+        fallbackColor="#0b5ed7"
+        fallbackWidth={2}
+        themeColors={themeColors}
+        standardColors={[]}
+        onChange={onChange}
+        onArrowChange={onArrowChange}
+        {...extra}
+      />,
+    );
+    return { onChange, onArrowChange, unmount: view.unmount };
+  };
+  /** 「无线条 / 线条」那组（色板里的「无线条」格同名，得限定范围）。 */
+  const onOff = (name: string) =>
+    within(screen.getByRole("group", { name: "线条" })).getByRole("button", { name });
+
+  it("没选中：整块置灰", () => {
+    setup(null);
+    expect(onOff("线条")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "虚线" })).toBeDisabled();
+    expect(screen.getByRole("slider", { name: "透明度" })).toBeDisabled();
+  });
+
+  it("无线条 ↔ 线条：找回线条时用回退的粗细；当前状态高亮；没有线时粗细 / 线型不高亮", () => {
+    const { onChange } = setup({ ...STROKE, width: 0 });
+    expect(onOff("无线条")).toHaveAttribute("aria-pressed", "true");
+    // 色板第一格的「无线条」也高亮（与开关同名，排在开关后面）
+    expect(screen.getAllByRole("button", { name: "无线条" })[1]).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(onOff("线条")).toHaveAttribute("aria-pressed", "false");
+    expect(within(screen.getByRole("group", { name: "粗细" })).getByRole("button", { name: "1 pt" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("slider", { name: "透明度" })).toBeDisabled();
+    fireEvent.click(onOff("线条"));
+    expect(onChange).toHaveBeenLastCalledWith({ width: 2 });
+    fireEvent.click(screen.getAllByRole("button", { name: "无线条" })[1] as HTMLElement);
+    expect(onChange).toHaveBeenLastCalledWith({ width: 0 });
+  });
+
+  it("没有颜色的无线条找回线条时连颜色一起给；取色也会把线找回来", () => {
+    const { onChange } = setup({ color: null, width: 0, dash: null, opacity: 1 });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(onOff("线条"));
+    expect(onChange).toHaveBeenLastCalledWith({ width: 2, color: "#0b5ed7" });
+    fireEvent.click(screen.getByRole("button", { name: "#c0392b" }));
+    expect(onChange).toHaveBeenLastCalledWith({ width: 2, color: "#c0392b" });
+  });
+
+  it("只下发改动的字段：粗细 / 自定义粗细 / 线型 / 颜色 / 透明度；当前值高亮", () => {
+    const { onChange } = setup(STROKE);
+    const inGroup = (group: string, name: string) =>
+      within(screen.getByRole("group", { name: group })).getByRole("button", { name });
+    expect(inGroup("粗细", "1 pt")).toHaveAttribute("aria-pressed", "true");
+    expect(inGroup("虚线", "实线")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "#0b5ed7" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(inGroup("粗细", "2 pt"));
+    expect(onChange).toHaveBeenLastCalledWith({ width: 2 });
+    fireEvent.click(inGroup("虚线", "双点划线"));
+    expect(onChange).toHaveBeenLastCalledWith({ dash: "dash_dot_dot" });
+    fireEvent.click(screen.getByRole("button", { name: "#c0392b" }));
+    expect(onChange).toHaveBeenLastCalledWith({ color: "#c0392b" });
+    fireEvent.change(screen.getByRole("slider", { name: "透明度" }), { target: { value: "40" } });
+    expect(onChange).toHaveBeenLastCalledWith({ opacity: 0.6 });
+    const custom = screen.getByRole("textbox", { name: "自定义粗细" });
+    fireEvent.focus(custom);
+    fireEvent.change(custom, { target: { value: "0.75" } });
+    fireEvent.blur(custom);
+    expect(onChange).toHaveBeenLastCalledWith({ width: 0.75 });
+  });
+
+  it("档位之外的线宽：预置都不高亮，自定义输入框显示它", () => {
+    setup({ ...STROKE, width: 0.75 });
+    expect(
+      within(screen.getByRole("group", { name: "粗细" })).getAllByRole("button").filter((b) => b.getAttribute("aria-pressed") === "true"),
+    ).toHaveLength(0);
+    expect(screen.getByRole("textbox", { name: "自定义粗细" })).toHaveValue("0.75");
+  });
+
+  it("箭头：只在给了 arrows 时显示；值是 null 时列出但不高亮", () => {
+    const plain = setup(STROKE);
+    expect(screen.queryByRole("group", { name: "起点箭头" })).not.toBeInTheDocument();
+    plain.unmount();
+    const { onArrowChange, unmount } = setup(STROKE, {
+      arrows: { begin: "none", end: "triangle" },
+    });
+    const begin = () => screen.getByRole("group", { name: "起点箭头" });
+    const end = () => screen.getByRole("group", { name: "终点箭头" });
+    expect(within(end()).getByRole("button", { name: "三角" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(begin()).getByRole("button", { name: "无" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(begin()).getByRole("button", { name: "菱形" }));
+    expect(onArrowChange).toHaveBeenCalledWith("begin", "diamond");
+    unmount();
+    setup(STROKE, { arrows: null });
+    expect(
+      within(screen.getByRole("group", { name: "终点箭头" })).getAllByRole("button").filter((b) => b.getAttribute("aria-pressed") === "true"),
+    ).toHaveLength(0);
+  });
+
+  it("线头样式 / 复合样式 / 渐变线 / 箭头大小：摆出来置灰", () => {
+    setup(STROKE);
+    for (const label of ["线头样式", "复合样式", "渐变线", "箭头大小"]) {
+      expect(screen.getByText(label)).toHaveAttribute("aria-disabled", "true");
+    }
+  });
+});
