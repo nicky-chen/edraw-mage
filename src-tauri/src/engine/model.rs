@@ -401,6 +401,8 @@ pub enum ConnectorKind {
     Orthogonal,
     /// 自由曲线：经过指针拖动经过的采样点（`ConnectorElement::samples`），以平滑曲线连起来。
     Freehand,
+    /// 两个 waypoints 分别是三次贝塞尔曲线的控制点。
+    Bezier,
 }
 
 /// 连接线的端点：要么钉在某个图形的连接点上，要么是自由坐标点。

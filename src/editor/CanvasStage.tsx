@@ -962,6 +962,10 @@ function ConnectorHandles({
   const sample = item.connector_kind === "freehand";
   return (
     <g aria-hidden="true">
+      {item.connector_kind==="bezier" && item.ends.map((end,index)=>{
+        const handle=waypoints[index];
+        return handle && <line key={index} x1={end.x} y1={end.y} x2={handle.x} y2={handle.y} className="pointer-events-none stroke-primary" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />;
+      })}
       {item.ends.map((end, index) => (
         <circle
           key={`end${index}`}
@@ -1941,7 +1945,7 @@ export function CanvasStage({
   const connectGesture = (start: Endpoint): GestureKind => ({
     kind: "connect",
     start,
-    ...(connectorKind !== "orthogonal" ? { connector: connectorKind } : {}),
+    ...(!freehandConnector && connectorKind !== "orthogonal" ? { connector: connectorKind } : {}),
     ...(!avoidObstacles ? { avoid: false } : {}),
     // 「自由曲线」开关开着：这一笔画的是自由曲线（引擎采样指针轨迹）
     ...(freehandConnector ? { freehand: true } : {}),
@@ -1950,7 +1954,7 @@ export function CanvasStage({
   const lineGesture = (point: Point): GestureKind => ({
     kind: "connect",
     start: { kind: "free", point },
-    connector: "straight",
+    connector: drawTool==="bezier"?"bezier":"straight",
     plain: true,
     ...(!avoidObstacles ? { avoid: false } : {}),
   });
@@ -2290,7 +2294,7 @@ export function CanvasStage({
 
     // 工具态：绘图 / 文本工具按下后拖出橡皮筋预览，松手落下去（不等引擎往返）；
     // 连接线与线条工具拖一条线。开着「重复当前工具」时画完不回选择工具
-    if (tool === "draw" && drawTool !== "line") {
+    if (tool === "draw" && drawTool !== "line" && drawTool !== "bezier") {
       drag.current = { kind: "drawing", tool: "draw", press: point, ...sample };
       return;
     }
@@ -2364,7 +2368,7 @@ export function CanvasStage({
         // 其余线型在这里加一个拐点
         const kind: GestureKind =
           elementId === selectedConnector?.id
-            ? selectedConnector.connector_kind === "freehand"
+            ? selectedConnector.connector_kind === "freehand" || selectedConnector.connector_kind === "bezier"
               ? { kind: "move" }
               : { kind: "bend", connector: elementId, index: null }
             : { kind: "move" };

@@ -62,6 +62,8 @@ try {
         assert(await button(name + "更多选项").evaluate((el) => el === document.activeElement));
       }
       const connector = await open("连接线");
+      await connector.getByText("曲线连接线", { exact: true }).click();
+      await open("连接线");
       for (let i = 0; i < 2; i++) {
         if (i) await open("连接线");
         await connector.getByText("自由曲线连接线").click();
@@ -73,6 +75,40 @@ try {
       );
       await button("连接线").click();
       assert.equal(await connector.count(), 0);
+      async function draw(x, y, dx, dy) {
+        await p.mouse.move(x, y);
+        const done = p.waitForResponse((r) => r.url().endsWith("/gesture_end"));
+        await p.mouse.down();
+        await p.mouse.move(x + dx, y + dy, { steps: 9 });
+        await p.mouse.up();
+        await done;
+        return call("scene_get", { zoom: 1 });
+      }
+      const clearDrawing = async () => {
+        await button("撤销").click();
+        await paper.locator("g[data-element-id]").first().waitFor({ state: "detached" });
+      };
+      assert.equal((await draw(540, 360, 175, 60)).items[0].connector_kind, "freehand");
+      await clearDrawing();
+      const shapes = await open("形状");
+      await shapes.getByText("贝塞尔曲线工具").click();
+      const bezier = await draw(530, 410, 240, 15);
+      assert.equal(bezier.items[0].connector_kind, "bezier");
+      assert.equal(bezier.waypoints.length, 2);
+      const handle = p.locator("[data-waypoint]").first();
+      await handle.waitFor();
+      const h = await handle.boundingBox();
+      const changed = await draw(h.x + h.width / 2, h.y + h.height / 2, 12, 65);
+      assert.notDeepEqual(bezier.waypoints[0], changed.waypoints[0]);
+      assert.deepEqual(bezier.waypoints[1], changed.waypoints[1]);
+      await snap("bezier");
+      await button("撤销").click();
+      await p.waitForFunction(
+        (y) =>
+          Math.abs(document.querySelector("[data-waypoint]").getBoundingClientRect().y - y) < 1,
+        h.y,
+      );
+      await clearDrawing();
       await button("选择").click();
       const textMenu = await open("文本");
       await textMenu.getByText("自动换行").click();

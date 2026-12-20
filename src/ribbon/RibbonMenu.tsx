@@ -358,7 +358,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
             maxWidth: "calc(100vw - " + POPUP_MARGIN * 2 + "px)",
           }}
           className={cn(
-            "z-20 w-max min-w-32 overflow-auto overscroll-contain rounded-md bg-background px-1.5 py-2 text-xs text-foreground shadow-md ring-1 ring-border/40",
+            "ribbon-popup z-20 w-max min-w-32 overflow-auto overscroll-contain rounded-md bg-background px-1.5 py-2 text-xs text-foreground shadow-md ring-1 ring-border/40",
             popupClassName,
           )}
         >

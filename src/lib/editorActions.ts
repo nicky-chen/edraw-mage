@@ -37,7 +37,7 @@ export type StyleChange = Omit<StyleRequest, "zoom">;
 export type Tool = "select" | "draw" | "text" | "connector" | "ports";
 
 /** 「形状」工具当前画的东西；`line` 是线条工具（用不带箭头的直线承载）。 */
-export type DrawTool = "rectangle" | "ellipse" | "line";
+export type DrawTool = "rectangle" | "ellipse" | "line" | "bezier";
 
 /** 元素种类（「按类型选择」用）：与渲染项的 `kind` 同一组取值。 */
 export type ElementKind = ElementKindTag;

@@ -28,6 +28,16 @@ pub enum Route {
     Cubic(Vec<[Point; 4]>),
 }
 
+/// 初始两柄在弦的同侧，水平、竖直与斜向拖出都能看到弯曲。
+pub fn bezier_controls(start: Point, end: Point) -> [Point; 2] {
+    let delta = end.sub(start);
+    let offset = Point::new(delta.y, -delta.x).scale(0.3);
+    [
+        start.lerp(end, 1. / 3.).add(offset),
+        start.lerp(end, 2. / 3.).add(offset),
+    ]
+}
+
 /// 轴向。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Axis {
@@ -67,6 +77,13 @@ pub fn route(
                 ));
             }
             Route::Polyline(cleanup_polyline(points))
+        }
+        ConnectorKind::Bezier => {
+            let [a, b] = match waypoints {
+                [a, b] => [*a, *b],
+                _ => bezier_controls(start, end),
+            };
+            Route::Cubic(vec![[start, a, b, end]])
         }
         ConnectorKind::Curved => {
             Route::Cubic(curved_segments(start, start_dir, end, end_dir, waypoints))

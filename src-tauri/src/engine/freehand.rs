@@ -140,7 +140,17 @@ pub fn change_kind(
             );
             connector.waypoints.clear();
         }
-        _ if connector.connector == ConnectorKind::Freehand => {
+        ConnectorKind::Bezier => {
+            let (start, end, _, _) =
+                crate::engine::render::connector_ends(&page.elements, connector);
+            connector.samples.clear();
+            connector.waypoints = crate::engine::routing::bezier_controls(start, end).to_vec();
+        }
+        _ if matches!(
+            connector.connector,
+            ConnectorKind::Freehand | ConnectorKind::Bezier
+        ) =>
+        {
             connector.samples.clear();
             connector.waypoints.clear();
         }

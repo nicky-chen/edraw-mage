@@ -196,18 +196,12 @@ describe("功能区 · 工具分组", () => {
     );
   });
 
-  it("形状▾：贝塞尔曲线暂不可用——disabled，提示「即将推出」，点了没反应", async () => {
-    mount(<ToolsGroup />);
+  it("形状▾：贝塞尔项切到曲线绘制并收起", async () => {
+    const actions = mount(<ToolsGroup />);
     const menu = await openMenu("形状");
-    const bezier = within(menu).getByRole("menuitem", { name: "贝塞尔曲线工具" });
-    expect(bezier).toHaveAttribute("aria-disabled", "true");
-    expect(bezier).toHaveAttribute("title", "即将推出");
-    // 不可用项仍能聚焦（读得出名字与提示）
-    bezier.focus();
-    expect(document.activeElement).toBe(bezier);
-    fireEvent.click(bezier);
-    // 菜单不收起（没有发生任何事）
-    expect(screen.getByRole("menu", { name: "形状" })).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "贝塞尔曲线工具" }));
+    expect(actions.setDrawTool).toHaveBeenCalledWith("bezier");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
   it("形状▾：☐ 重复当前工具——开着时打勾", async () => {
@@ -252,14 +246,12 @@ describe("功能区 · 工具分组", () => {
     const actions = mount(<ToolsGroup />, { scene: sceneOf([textBox]) });
 
     let menu = await openMenu("文本");
-    expect(within(menu).getByRole("menuitemradio", { name: "不自动调整文本框大小" })).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
-    expect(within(menu).getByRole("menuitemradio", { name: "根据文字调整文本框大小" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    expect(
+      within(menu).getByRole("menuitemradio", { name: "不自动调整文本框大小" }),
+    ).toHaveAttribute("aria-checked", "false");
+    expect(
+      within(menu).getByRole("menuitemradio", { name: "根据文字调整文本框大小" }),
+    ).toHaveAttribute("aria-checked", "true");
     expect(within(menu).getByRole("menuitemcheckbox", { name: "自动换行" })).toHaveAttribute(
       "aria-checked",
       "false",

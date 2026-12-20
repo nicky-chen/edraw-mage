@@ -60,10 +60,16 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
           {name === "fixedText" && <path d="M2 22L22 2" className={ink} />}
         </>
       )}
-      {name === "port" && <path d="m5 5 14 14m-14 0 14-14M4 7V4h3m10 0h3v3m0 10v3h-3M7 20H4v-3" className={ink}/>}
-      {name === "orthogonal" && <g className={ink}>
-        <path d="M5 5h7v14h7"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/>
-      </g>}
+      {name === "port" && (
+        <path d="m5 5 14 14m-14 0 14-14M4 7V4h3m10 0h3v3m0 10v3h-3M7 20H4v-3" className={ink} />
+      )}
+      {name === "orthogonal" && (
+        <g className={ink}>
+          <path d="M5 5h7v14h7" />
+          <circle cx="5" cy="5" r="2" />
+          <circle cx="19" cy="19" r="2" />
+        </g>
+      )}
       {name === "rectangle" && (
         <rect x="4" y="6.5" width="16" height="11" rx="1.5" className={body} />
       )}
@@ -159,6 +165,7 @@ const DRAW_GLYPHS: Record<DrawTool, GlyphName> = {
   rectangle: "rectangle",
   ellipse: "ellipse",
   line: "line",
+  bezier: "bezier",
 };
 
 /** 剪贴板四宫格里的一格：20px 图标在上、12 号标签在下（高 36，两行正好排进分组）。 */
@@ -297,7 +304,6 @@ export function ToolsGroup() {
   const { scene, tool, drawTool, connectorKind, repeatTool, avoidObstacles, nestedPick } = actions;
   const { freehandConnector, setFreehandConnector } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
-  const soon = t("ribbon.comingSoon");
   const more = (name: string) => t("ribbon.moreOptionsNamed", { name });
   const ids = scene?.selection?.ids ?? [];
   const selected = scene?.items.filter((item) => ids.includes(item.id)) ?? [];
@@ -378,7 +384,7 @@ export function ToolsGroup() {
               iconNode: <Glyph name={DRAW_GLYPHS[drawTool]} size={20} />,
             }}
           >
-            {(["rectangle", "ellipse", "line"] as const).map((name) => (
+            {(["rectangle", "ellipse", "line", "bezier"] as const).map((name) => (
               <RibbonMenuIconItem
                 key={name}
                 label={t(`ribbon.tools.${name}`)}
@@ -387,13 +393,6 @@ export function ToolsGroup() {
                 onPick={() => actions.setDrawTool(name)}
               />
             ))}
-            <RibbonMenuIconItem
-              label={t("ribbon.tools.bezier")}
-              title={soon}
-              disabled
-              iconNode={<Glyph name="bezier" />}
-              onPick={() => undefined}
-            />
             <RibbonMenuSeparator />
             <RibbonMenuCheckItem
               label={t("ribbon.tools.repeat")}

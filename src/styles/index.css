@@ -123,3 +123,8 @@
     display: none;
   }
 }
+
+/* 菜单指针移入其他行时，当前工具仍保留语义状态，只让指针下的一行着色。 */
+.ribbon-popup:has(> button:hover:not([aria-disabled])) > button.bg-menu-hover:not(:hover) {
+  background-color: transparent;
+}

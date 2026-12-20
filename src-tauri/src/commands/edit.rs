@@ -512,11 +512,11 @@ pub fn handle_gesture_begin(
                     style.begin_arrow = Arrowhead::None;
                     style.end_arrow = Arrowhead::None;
                 }
-                let kind = connector.unwrap_or(if freehand.unwrap_or(false) {
+                let kind = if freehand.unwrap_or(false) {
                     ConnectorKind::Freehand
                 } else {
-                    connector_defaults.kind
-                });
+                    connector.unwrap_or(connector_defaults.kind)
+                };
                 let target = layers::target_layer(page);
                 let mut element = Element::Connector(ConnectorElement {
                     base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
@@ -578,6 +578,9 @@ pub fn handle_gesture_begin(
                             return Err(AppError::NotFound(format!("拐点 {index} 不存在")));
                         };
                         (index, false, point.sub(target))
+                    }
+                    None if element.connector == ConnectorKind::Bezier => {
+                        return Err(AppError::InvalidInput("请拖动曲线控制点".into()));
                     }
                     None => {
                         // 按在线段上：新拐点落在按下点到路线的最近点上（拾取容差内按下难免偏离
@@ -1153,6 +1156,9 @@ fn drop_redundant_waypoint(editor: &mut Editor, id: &str, index: usize) -> bool 
     else {
         return false;
     };
+    if connector.connector == ConnectorKind::Bezier {
+        return false;
+    }
     let redundant = if connector.connector == ConnectorKind::Freehand {
         fresh_sample_left_on_the_curve(editor.history.gesture_snapshot(), connector, index)
     } else {
@@ -1504,7 +1510,13 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
             let freehand_stroke = matches!(gesture, Gesture::Connect { .. })
                 .then(|| freehand_anchor(editor, id))
                 .flatten();
+            let creating = matches!(gesture, Gesture::Connect { .. });
             if let Some(connector) = connector_of_mut(editor, id) {
+                if creating && connector.connector == ConnectorKind::Bezier {
+                    if let Endpoint::Free { point: start } = connector.start {
+                        connector.waypoints = routing::bezier_controls(start, point).to_vec();
+                    }
+                }
                 if start_side {
                     connector.start = endpoint;
                 } else {
@@ -4071,6 +4083,52 @@ mod tests {
             panic!("应是框选");
         };
         assert!(nested.is_none());
+    }
+
+    #[test]
+    fn bezier_handles_are_control_points_and_survive_a_collinear_drag() {
+        let mut state = empty_doc();
+        let id = begin_connect(
+            &mut state,
+            (100., 160.),
+            Some(ConnectorKind::Bezier),
+            true,
+            None,
+        );
+        let scene = handle_gesture_end(&mut state, at(400., 160.)).unwrap();
+        assert_eq!(
+            scene.waypoints,
+            vec![Point::new(200., 70.), Point::new(300., 70.)]
+        );
+        let line = connector_of(&state, &id);
+        assert_eq!(line.style.end_arrow, Arrowhead::None);
+        assert_eq!(
+            render::route_of(page(&state), &line),
+            routing::Route::Cubic(vec![[
+                Point::new(100., 160.),
+                scene.waypoints[0],
+                scene.waypoints[1],
+                Point::new(400., 160.)
+            ]])
+        );
+        for (index, x) in [(0, 200.), (1, 300.)] {
+            handle_gesture_begin(
+                &mut state,
+                GestureBeginRequest {
+                    kind: GestureKind::Bend {
+                        connector: id.clone(),
+                        index: Some(index),
+                    },
+                    x,
+                    y: 70.,
+                    zoom: 1.,
+                    copy: None,
+                },
+            )
+            .unwrap();
+            handle_gesture_end(&mut state, at(x, 160.)).unwrap();
+        }
+        assert_eq!(waypoints_of(&state, &id), vec![(200., 160.), (300., 160.)]);
     }
 
     #[test]
