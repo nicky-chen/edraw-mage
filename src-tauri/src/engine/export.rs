@@ -73,153 +73,8 @@ fn page_svg_body(page: &Page, measurer: &dyn TextMeasurer, transparent: bool) ->
     // 渲染器照页面上的背景色铺底：换一份只差背景色的页面给它
     let mut paper = page.clone();
     paper.background = wanted;
-    let svg = page_to_svg(&paper, measurer);
-    // 页面装饰（水印 → 边框 → 标题）画在背景之后、元素之前：插在 `<svg>` 行与（可能有的）底色矩形之后
-    let decorations = decorations_svg(page, measurer);
-    if decorations.is_empty() {
-        return svg;
-    }
-    let mut at = svg.find('\n').map_or(svg.len(), |index| index + 1);
-    if svg[at..].starts_with("<rect ") {
-        at += svg[at..].find('\n').map_or(0, |index| index + 1);
-    }
-    let mut out = String::with_capacity(svg.len() + decorations.len());
-    out.push_str(&svg[..at]);
-    out.push_str(&decorations);
-    out.push_str(&svg[at..]);
-    out
-}
-
-/// 数字写进 SVG 属性：最多三位小数、去掉多余的 0（与渲染器里 `num` 的写法一致）。
-fn attr_num(value: f64) -> String {
-    let text = format!("{value:.3}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text == "-0" {
-        "0".to_string()
-    } else {
-        text.to_string()
-    }
-}
-
-/// 页面装饰的 SVG 片段（`<g data-canvas="decorations">…</g>` 与界面的画法一致）。
-/// 没有装饰时是空串。导出只读，不碰文档。
-fn decorations_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
-    let decorations = decoration::page_decorations(page, measurer);
-    if decorations.is_empty() {
-        return String::new();
-    }
-    let mut out = String::from("<g data-canvas=\"decorations\">\n");
-    for decoration in &decorations {
-        decoration_to_svg(decoration, &mut out);
-    }
-    out.push_str("</g>\n");
-    out
-}
-
-fn decoration_to_svg(decoration: &Decoration, out: &mut String) {
-    match decoration {
-        Decoration::Frame {
-            path,
-            stroke,
-            stroke_width,
-            stroke_opacity,
-            stroke_dasharray,
-        } => {
-            out.push_str(&format!(
-                "<path data-decoration=\"frame\" d=\"{}\" fill=\"none\" stroke=\"{}\" \
-                 stroke-width=\"{}\"",
-                escape_xml_attr(path),
-                escape_xml_attr(stroke),
-                attr_num(*stroke_width)
-            ));
-            if *stroke_opacity != 1.0 {
-                out.push_str(&format!(
-                    " stroke-opacity=\"{}\"",
-                    attr_num(*stroke_opacity)
-                ));
-            }
-            if let Some(dasharray) = stroke_dasharray {
-                out.push_str(&format!(
-                    " stroke-dasharray=\"{}\"",
-                    escape_xml_attr(dasharray)
-                ));
-            }
-            out.push_str(" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n");
-        }
-        Decoration::Title { lines } => {
-            out.push_str("<g data-decoration=\"title\">\n");
-            for line in lines {
-                decoration_text_to_svg(line, out);
-            }
-            out.push_str("</g>\n");
-        }
-        Decoration::Watermark {
-            lines,
-            tiles,
-            rotation,
-            opacity,
-        } => {
-            out.push_str("<g data-decoration=\"watermark\"");
-            if *opacity != 1.0 {
-                out.push_str(&format!(" opacity=\"{}\"", attr_num(*opacity)));
-            }
-            out.push_str(">\n");
-            for tile in tiles {
-                out.push_str(&format!(
-                    "<g transform=\"translate({} {}) rotate({})\">\n",
-                    attr_num(tile.x),
-                    attr_num(tile.y),
-                    attr_num(*rotation)
-                ));
-                for line in lines {
-                    decoration_text_to_svg(line, out);
-                }
-                out.push_str("</g>\n");
-            }
-            out.push_str("</g>\n");
-        }
-    }
-}
-
-/// 装饰里的一行文字（标题的一行，或水印的一个锚点上的一行）：与界面 `DecorationText` 同样的属性。
-fn decoration_text_to_svg(line: &TextLine, out: &mut String) {
-    let style = &line.style;
-    let anchor = match style.align {
-        super::model::TextAlign::Left => "start",
-        super::model::TextAlign::Center => "middle",
-        super::model::TextAlign::Right => "end",
-    };
-    out.push_str(&format!(
-        "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\"",
-        attr_num(line.x),
-        attr_num(line.y),
-        escape_xml_attr(&style.font_family),
-        attr_num(style.font_size),
-        escape_xml_attr(&style.color)
-    ));
-    if style.bold {
-        out.push_str(" font-weight=\"bold\"");
-    }
-    if style.italic {
-        out.push_str(" font-style=\"italic\"");
-    }
-    out.push_str(&format!(
-        " text-anchor=\"{anchor}\" dominant-baseline=\"central\">{}</text>\n",
-        escape_xml_text(&line.content)
-    ));
-}
-
-fn escape_xml_attr(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-fn escape_xml_text(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+    // 渲染器已按底色、背景图、装饰、元素顺序绘制整页。
+    page_to_svg(&paper, measurer)
 }
 
 // ---------------------------------------------------------------------------
@@ -1089,7 +944,7 @@ impl<'a> PagePainter<'a> {
         };
         self.content.save_state();
         self.content.transform(unit.then(matrix).to_pdf());
-        self.content.x_object(Name(format!("/I{index}").as_bytes()));
+        self.content.x_object(Name(format!("I{index}").as_bytes()));
         self.content.restore_state();
     }
 
@@ -1537,22 +1392,19 @@ fn write_pdf(
         {
             // `/Resources` 只能写一次：两个子字典都从同一个写手取
             let mut resources = page_writer.resources();
-            if !painted.glyphs.is_empty() {
+            if !painted.glyphs.is_empty() || !painted.images.is_empty() {
                 let mut xobjects = resources.x_objects();
                 for (index, id) in &painted.glyphs {
-                    xobjects.pair(Name(format!("/G{index}").as_bytes()), *id);
+                    xobjects.pair(Name(format!("G{index}").as_bytes()), *id);
+                }
+                for (index, id) in &painted.images {
+                    xobjects.pair(Name(format!("I{index}").as_bytes()), *id);
                 }
             }
             if !painted.alphas.is_empty() {
                 let mut states = resources.ext_g_states();
                 for (index, id) in &painted.alphas {
-                    states.pair(Name(format!("/GS{index}").as_bytes()), *id);
-                }
-            }
-            if !painted.images.is_empty() {
-                let mut xobjects = resources.x_objects();
-                for (index, id) in &painted.images {
-                    xobjects.pair(Name(format!("/I{index}").as_bytes()), *id);
+                    states.pair(Name(format!("GS{index}").as_bytes()), *id);
                 }
             }
         }
@@ -1902,6 +1754,7 @@ mod tests {
         assert!(svg.contains("transform=\"translate(200 0)\""), "{svg}");
         // 中文文字
         assert!(svg.contains(">流程</text>"), "{svg}");
+        assert!(svg.contains("text-anchor=\"start\"") && !svg.contains("text-anchor=\"middle\""));
         // 连接线与它的箭头：路线从 (100, 25) 到 (200, 25)，局部坐标里是横着的一条
         assert!(svg.contains("transform=\"translate(100 25)\""), "{svg}");
         assert!(svg.contains("d=\"M0 0 L100 0\""), "{svg}");
@@ -1917,6 +1770,7 @@ mod tests {
         decorated.frame = Some(PageFrame::default());
         decorated.watermark = Some(Watermark {
             text: "草稿".to_string(),
+            layout: crate::engine::decoration::WatermarkLayout::Center,
             ..Watermark::default()
         });
         let svg = page_svg(&decorated, &BoxMeasurer, false);
@@ -1926,7 +1780,11 @@ mod tests {
             "{svg}"
         );
         assert!(svg.contains("data-decoration=\"watermark\""), "{svg}");
-        assert!(svg.contains(">草稿</text>"), "{svg}");
+        for transparent in [true, false] {
+            let svg = page_svg(&decorated, &BoxMeasurer, transparent);
+            assert_eq!(svg.matches(">草稿</text>").count(), 1);
+            assert_eq!(svg.matches("data-decoration=\"frame\"").count(), 1);
+        }
 
         // PDF：带装饰的页比空白页多出内容（边框路径 + 水印字形），且不报错
         let plain = Page::new("页面-2", PageSize::A4_LANDSCAPE);
@@ -1938,6 +1796,9 @@ mod tests {
         );
         let plain_pdf = write_pdf(&document(vec![plain]), &BoxMeasurer, false, &HashMap::new());
         assert!(decorated_pdf.len() > plain_pdf.len());
+        let source = String::from_utf8_lossy(&decorated_pdf);
+        assert!(source.contains("/GS0 ") && source.contains("/G0 "));
+        assert!(!source.contains("/#2F"));
     }
 
     #[test]
@@ -1973,7 +1834,8 @@ mod tests {
             1,
             "dot.png",
         ));
-        let page = page_of(vec![element]);
+        let mut page = sample_page();
+        page.elements.push(element);
         let empty =
             document_pdf_with_images(&document(vec![page.clone()]), &BoxMeasurer, &HashMap::new());
         let mut images = HashMap::new();
@@ -1983,6 +1845,8 @@ mod tests {
         let text = String::from_utf8_lossy(&painted);
         assert!(text.contains("/Image"), "{text}");
         assert!(text.contains("/Width 1"), "{text}");
+        assert_eq!(text.matches("/XObject<<").count(), 1);
+        assert!(text.contains("/G0 ") && text.contains("/I0 ") && !text.contains("/#2F"));
     }
 
     #[test]

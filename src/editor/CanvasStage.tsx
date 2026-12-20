@@ -422,19 +422,6 @@ function itemLocalTransform(item: RenderItem, withFlip: boolean): string {
   return transform;
 }
 
-function textAnchorOf(
-  align: RenderItem["text"][number]["style"]["align"],
-): "start" | "middle" | "end" {
-  switch (align) {
-    case "left":
-      return "start";
-    case "center":
-      return "middle";
-    case "right":
-      return "end";
-  }
-}
-
 /** 元素阴影滤镜的 id（同一页里每个带阴影的元素一个滤镜，定义在页面 `<defs>` 里）。 */
 const shadowFilterId = (id: string) => `canvas-shadow-${id}`;
 
@@ -832,7 +819,7 @@ export function ItemNode({
                   .filter(Boolean)
                   .join(" ") || undefined
               }
-              textAnchor={textAnchorOf(line.style.align)}
+              textAnchor="start"
               dominantBaseline="central"
             >
               {line.content}

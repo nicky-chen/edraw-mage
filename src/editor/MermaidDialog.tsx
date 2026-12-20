@@ -174,10 +174,6 @@ function MermaidPreview({ preview, label }: { preview: PagePreview; label: strin
   );
 }
 
-function textAnchorOf(align: RenderItem["text"][number]["style"]["align"]) {
-  return align === "left" ? "start" : align === "right" ? "end" : "middle";
-}
-
 /** 一个渲染项：轮廓 / 细节线 / 箭头 / 文字行，与画布同一套画法（不画选中态与手柄）。 */
 function PreviewItem({ item }: { item: RenderItem }) {
   const shapeTransform = itemTransform(item, true);
@@ -236,7 +232,7 @@ function PreviewItem({ item }: { item: RenderItem }) {
           fill={line.style.color}
           fontWeight={line.style.bold ? "bold" : undefined}
           fontStyle={line.style.italic ? "italic" : undefined}
-          textAnchor={textAnchorOf(line.style.align)}
+          textAnchor="start"
           dominantBaseline="central"
         >
           {line.content}

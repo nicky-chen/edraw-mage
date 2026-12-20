@@ -13,7 +13,7 @@ use ts_rs::TS;
 
 use super::geom::{deg_to_rad, Point};
 use super::model::{DashStyle, Page, PageSize, TextAlign, TextStyle, VAlign};
-use super::render::TextLine;
+use super::render::{text_svg, TextLine};
 use super::shapes::num;
 use super::text::{layout_text, TextMeasurer};
 
@@ -447,8 +447,17 @@ pub fn page_decorations_on(
 
 /// 把装饰写成 SVG 片段（页面坐标；与界面同一份几何）。
 pub fn decorations_svg(decorations: &[Decoration]) -> String {
-    let mut out = String::new();
+    if decorations.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("<g data-canvas=\"decorations\">\n");
     for decoration in decorations {
+        let kind = match decoration {
+            Decoration::Frame { .. } => "frame",
+            Decoration::Title { .. } => "title",
+            Decoration::Watermark { .. } => "watermark",
+        };
+        out.push_str(&format!("<g data-decoration=\"{kind}\">\n"));
         match decoration {
             Decoration::Frame {
                 path,
@@ -497,7 +506,9 @@ pub fn decorations_svg(decorations: &[Decoration]) -> String {
                 out.push_str("</g>\n");
             }
         }
+        out.push_str("</g>\n");
     }
+    out.push_str("</g>\n");
     out
 }
 
@@ -595,7 +606,11 @@ fn title_lines(
             let width = measurer.measure(&style, &content);
             let line = TextLine {
                 content,
-                x: anchor,
+                x: match align {
+                    TextAlign::Center => anchor - width / 2.,
+                    TextAlign::Right => anchor - width,
+                    TextAlign::Left => anchor,
+                },
                 y: y + height / 2.0,
                 width,
                 baseline_shift: 0.0,
@@ -632,7 +647,7 @@ fn watermark_lines(
         .enumerate()
         .map(|(index, (content, width))| TextLine {
             content,
-            x: 0.0,
+            x: -width / 2.,
             y: (index as f64 + 0.5) * line_height - block_h / 2.0,
             width,
             baseline_shift: 0.0,
@@ -686,36 +701,6 @@ fn tile_centers(page: PageSize, box_w: f64, box_h: f64) -> Vec<Point> {
         }
     }
     tiles
-}
-
-fn text_svg(line: &TextLine) -> String {
-    let anchor = match line.style.align {
-        TextAlign::Left => "start",
-        TextAlign::Center => "middle",
-        TextAlign::Right => "end",
-    };
-    let bold = if line.style.bold {
-        " font-weight=\"bold\""
-    } else {
-        ""
-    };
-    let italic = if line.style.italic {
-        " font-style=\"italic\""
-    } else {
-        ""
-    };
-    format!(
-        "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\" text-anchor=\"{}\" dominant-baseline=\"central\"{}{}>{}</text>\n",
-        num(line.x),
-        num(line.y),
-        escape_xml(&line.style.font_family),
-        num(line.style.font_size),
-        escape_xml(&line.style.color),
-        anchor,
-        bold,
-        italic,
-        escape_xml(&line.content),
-    )
 }
 
 /// 不透明度不是 1 时才写属性。
@@ -881,14 +866,10 @@ mod tests {
         (*rotation, *opacity, boxes)
     }
 
-    /// 文字行在页面坐标下占的框（按对齐方式由锚点、行宽与行高算）。
+    /// 文字行在页面坐标下占的框（按行首、行宽与行高算）。
     fn line_box(line: &TextLine) -> Box4 {
         let height = FakeMeasurer.line_height(&line.style);
-        let (left, right) = match line.style.align {
-            TextAlign::Left => (line.x, line.x + line.width),
-            TextAlign::Right => (line.x - line.width, line.x),
-            TextAlign::Center => (line.x - line.width / 2.0, line.x + line.width / 2.0),
-        };
+        let (left, right) = (line.x, line.x + line.width);
         (left, line.y - height / 2.0, right, line.y + height / 2.0)
     }
 
@@ -1098,7 +1079,9 @@ mod tests {
                 TextAlign::Right => {
                     assert!((first.2 - (A4.width - inset - TITLE_GAP)).abs() < 1e-6)
                 }
-                TextAlign::Center => assert!((lines[0].x - A4.width / 2.0).abs() < 1e-6),
+                TextAlign::Center => {
+                    assert!((lines[0].x + lines[0].width / 2.0 - A4.width / 2.0).abs() < 1e-6)
+                }
             }
 
             // 没有边框：标题块离页边一段距离

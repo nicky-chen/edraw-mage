@@ -6,18 +6,6 @@ import type { TextLine } from "@/lib/types/bindings/TextLine";
  * 装饰不是元素——不响应指针，不进命中 / 选中 / 对齐，调用方把它画在背景之后、元素之前。
  */
 
-/** 对齐方式 → SVG 的 text-anchor（与画元素文字是同一套约定：x 是文字行的锚点）。 */
-function textAnchorOf(align: TextLine["style"]["align"]): "start" | "middle" | "end" {
-  switch (align) {
-    case "left":
-      return "start";
-    case "right":
-      return "end";
-    case "center":
-      return "middle";
-  }
-}
-
 /** 装饰里的一行文字（标题的一行，或水印的一个锚点上的一行）。 */
 function DecorationText({ line }: { line: TextLine }) {
   return (
@@ -29,7 +17,7 @@ function DecorationText({ line }: { line: TextLine }) {
       fill={line.style.color}
       fontWeight={line.style.bold ? "bold" : undefined}
       fontStyle={line.style.italic ? "italic" : undefined}
-      textAnchor={textAnchorOf(line.style.align)}
+      textAnchor="start"
       dominantBaseline="central"
     >
       {line.content}

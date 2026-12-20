@@ -1,0 +1,41 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { createInterface } from "node:readline";
+
+export async function withBridge(db, check) {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  const proc = spawn(
+    process.env.EM_BIN || "target/debug/edraw-mage",
+    ["--webui", String(port), "--db", db],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  const timeout = setTimeout(() => proc.kill(), 60000);
+  try {
+    for await (const line of createInterface({ input: proc.stdout })) {
+      if (!line.includes("http://127.0.0.1:" + port)) continue;
+      async function call(command, req) {
+        const res = await fetch("http://127.0.0.1:" + port + "/ipc/" + command, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ req }),
+        });
+        if (!res.ok) throw Error(command + " " + (await res.text()));
+        if (command.startsWith("export_")) return Buffer.from(await res.arrayBuffer());
+        return res.json();
+      }
+      return await check(call);
+    }
+    throw Error("联调桥启动失败");
+  } finally {
+    clearTimeout(timeout);
+    if (proc.exitCode === null && proc.signalCode === null) {
+      const done = once(proc, "exit");
+      proc.kill();
+      await done;
+    }
+  }
+}

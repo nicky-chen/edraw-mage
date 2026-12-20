@@ -240,6 +240,18 @@ pub struct TextLine {
     pub highlight: Option<Bounds>,
     pub style: super::model::TextStyle,
 }
+impl TextLine {
+    fn offset(&mut self, dx: f64, dy: f64) {
+        self.x += dx;
+        self.y += dy;
+        if let Some(rect) = &mut self.highlight {
+            rect.min_x += dx;
+            rect.max_x += dx;
+            rect.min_y += dy;
+            rect.max_y += dy;
+        }
+    }
+}
 
 /// 单个元素的渲染项。路径与文字行是元素局部坐标（原点在左上角），
 /// 位置与旋转通过 x / y / rotation 表达。
@@ -463,8 +475,7 @@ pub fn render_element(
             if let Some(text) = shape.text.as_ref().filter(|text| !text.content.is_empty()) {
                 let mut lines = text_lines(width, height, text, measurer);
                 for line in &mut lines {
-                    line.x += x;
-                    line.y += y;
+                    line.offset(x, y);
                 }
                 item.text = lines;
             }
@@ -786,8 +797,7 @@ fn render_connector(
     if let Some(text) = label {
         let mut lines = text_lines(block_w, block_h, text, measurer);
         for line in &mut lines {
-            line.x += block_x;
-            line.y += block_y;
+            line.offset(block_x, block_y);
         }
         item.text = lines;
     }
@@ -1648,20 +1658,15 @@ fn round_joins(stroke_width: f64) -> &'static str {
     }
 }
 
-fn text_svg(line: &TextLine) -> String {
-    let anchor = match line.style.align {
-        TextAlign::Left => "start",
-        TextAlign::Center => "middle",
-        TextAlign::Right => "end",
-    };
+pub(super) fn text_svg(line: &TextLine) -> String {
+    // TextLine.x 已是排版后的行首。再次居中会多减去半行宽。
     let mut attrs = format!(
-        "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\" text-anchor=\"{}\" dominant-baseline=\"central\"",
+        "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\" text-anchor=\"start\" dominant-baseline=\"central\"",
         num(line.x),
         num(line.y),
         escape_xml(&line.style.font_family),
         num(line.style.font_size),
         escape_xml(&line.style.color),
-        anchor,
     );
     if line.style.bold {
         attrs.push_str(" font-weight=\"bold\"");
