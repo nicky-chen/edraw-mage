@@ -484,6 +484,44 @@ try {
       assert(await button("字体").evaluate((el) => el === document.activeElement));
       assert.equal((await call("scene_get", { zoom: 1 })).history.undo.length, 1);
       console.log("字号输入、小数预设、字体键盘导航与撤销通过");
+      {
+        const openSettings = button("文本设置");
+        const dialog = p.getByRole("dialog",{name:"文本设置"});
+        await openSettings.click();
+        await dialog.waitFor();
+        const dims = async () => {const {width,height} = await dialog.boundingBox();return [width,height];};
+        assert.deepEqual(await dims(),[512,502]);
+        await dialog.getByRole("listbox",{name:"可选风格"}).getByRole("option",{name:"Bold",exact:true}).click();
+        await dialog.getByRole("checkbox",{name:"上划线"}).check();
+        await dialog.getByRole("spinbutton",{name:"大小(S)"}).fill("13");
+        await snap("typeset-font");
+        await dialog.getByRole("tab",{name:"段落"}).click();
+        assert.deepEqual(await dims(),[512,442]);
+        await dialog.getByRole("combobox",{name:"水平对齐"}).selectOption("right");
+        for(const [name,value] of [["左侧","1.27"],["段前","3"],["行间距","150"]]){
+          await dialog.getByRole("textbox",{name,exact:true}).fill(value);
+        }
+        await snap("typeset-paragraph");
+        const changed=await editStyle(dialog.getByRole("button",{name:"确定"}),"text_style_set");
+        const style=changed.text_style;
+        assert.equal(style.font_size,13);
+        assert(style.bold && style.overline);
+        assert.equal(style.align,"right");
+        assert.equal(style.line_height,1.5);
+        assert.equal(style.space_before,3);
+        assert(Math.abs(style.indent_left-3.6)<1e-8);
+        await openSettings.click();
+        await dialog.getByRole("checkbox",{name:"上划线"}).uncheck();
+        await p.keyboard.press("Escape");
+        await dialog.waitFor({state:"detached"});
+        assert(await openSettings.isEnabled());
+        assert(await openSettings.evaluate(el => el===document.activeElement));
+        assert.equal((await call("scene_get",{zoom:1})).history.undo.length,2);
+        const restored=await editStyle(button("撤销"),"undo");
+        assert(!restored.text_style?.overline);
+        assert(!restored.text_style?.indent_left);
+        console.log("文本设置尺寸、跨页草稿、组合提交、取消及一步撤销通过");
+      }
       async function editStyle(target, action = "element_style_set") {
         const reply = p.waitForResponse((r) => r.url().endsWith("/" + action));
         await target.click();

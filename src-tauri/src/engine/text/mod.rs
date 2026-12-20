@@ -9,6 +9,7 @@ mod wrap;
 pub use system::SystemFonts;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub use wrap::layout_text;
+pub(crate) use wrap::visit_runs;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub use wrap::LaidOutText;
 

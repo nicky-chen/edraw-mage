@@ -321,20 +321,9 @@ fn set_style(state: &mut EngineState, req: StyleRequest) {
 fn text_style(bold: Option<bool>, size: Option<f64>) -> TextStyleRequest {
     TextStyleRequest {
         style: TextStylePatch {
-            font_family: None,
             font_size: size,
-            color: None,
             bold,
-            italic: None,
-            underline: None,
-            align: None,
-            v_align: None,
-            line_height: None,
-            list: None,
-            script: None,
-            highlight: None,
-            strike: None,
-            list_format: None,
+            ..Default::default()
         },
         zoom: 1.0,
         wrap: None,

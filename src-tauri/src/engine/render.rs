@@ -687,14 +687,15 @@ fn text_lines(
             VAlign::Middle => ((inner_h - laid.height) / 2.0).max(0.0),
             VAlign::Bottom => (inner_h - laid.height).max(0.0),
         };
-    laid.lines
+    let rows = laid
+        .lines
         .iter()
         .zip(&laid.widths)
         .zip(&laid.indents)
         .enumerate()
         .map(|(index, ((line, width), indent))| {
             // 列表续行先让出符号的位置，再在这个更窄的区域里对齐
-            let room = inner_w - indent;
+            let room = inner_w - indent - style.indent_right.unwrap_or_default();
             let x = TEXT_PADDING
                 + indent
                 + match style.align {
@@ -702,7 +703,7 @@ fn text_lines(
                     TextAlign::Center => (room - width) / 2.0,
                     TextAlign::Right => room - width,
                 };
-            let y = top + laid.line_height * (index as f64 + 0.5);
+            let y = top + laid.tops[index] + laid.line_height * 0.5;
             TextLine {
                 content: line.clone(),
                 x,
@@ -721,8 +722,38 @@ fn text_lines(
                 }),
                 style: style.clone(),
             }
-        })
-        .collect()
+        });
+    if style.western_font.is_none() {
+        return rows.collect();
+    }
+    let mut result = Vec::new();
+    for row in rows {
+        let mut x = row.x;
+        super::text::visit_runs(&style, &row.content, |run, part| {
+            let width = measurer.measure(run, part);
+            result.push(TextLine {
+                x,
+                width,
+                content: part.to_owned(),
+                style: run.clone(),
+                highlight: row.highlight.map(|mut rect| {
+                    rect.min_x = x - if x == row.x { HIGHLIGHT_PAD } else { 0.0 };
+                    rect.max_x = x
+                        + width
+                        + if x + width >= row.x + row.width - 1e-6 {
+                            HIGHLIGHT_PAD
+                        } else {
+                            0.0
+                        };
+                    rect
+                }),
+                y: row.y,
+                baseline_shift: row.baseline_shift,
+            });
+            x += width;
+        });
+    }
+    result
 }
 
 /// 文本框装下全部文字需要的高度（pt）：按给定宽度排版后的行高总和 + 上下内边距。
@@ -1701,13 +1732,19 @@ pub(super) fn text_svg(line: &TextLine) -> String {
     if line.style.italic {
         attrs.push_str(" font-style=\"italic\"");
     }
-    // 下划线与删除线可以同时有：SVG 的 text-decoration 用空格隔开写两个值
-    if let Some(decoration) = match (line.style.underline, line.style.strike) {
-        (true, true) => Some("underline line-through"),
-        (true, false) => Some("underline"),
-        (false, true) => Some("line-through"),
-        (false, false) => None,
-    } {
+    let decoration = [
+        line.style.underline.then_some("underline"),
+        line.style.strike.then_some("line-through"),
+        line.style
+            .overline
+            .unwrap_or_default()
+            .then_some("overline"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" ");
+    if !decoration.is_empty() {
         attrs.push_str(&format!(" text-decoration=\"{decoration}\""));
     }
     // SVG 的 dy 向下为正，与 `baseline_shift` 相反
@@ -2776,6 +2813,25 @@ mod tests {
         );
         assert!(items[0].text.is_empty());
         assert_eq!(items[0].text_style.as_ref(), Some(&styled));
+    }
+
+    #[test]
+    fn svg_uses_both_families_and_combines_all_decorations() {
+        let style = TextStyle {
+            font_family: "Primary".into(),
+            western_font: Some("Alt".into()),
+            overline: Some(true),
+            underline: true,
+            strike: true,
+            ..TextStyle::default()
+        };
+        let svg = page_to_svg(&shape_with_text("甲A", style), &FakeMeasurer);
+        assert!(svg.contains("font-family=\"Primary\"") && svg.contains("font-family=\"Alt\""));
+        assert_eq!(
+            svg.matches("text-decoration=\"underline line-through overline\"")
+                .count(),
+            2
+        );
     }
 
     #[test]

@@ -43,6 +43,12 @@ fn refits_text(req: &TextStyleRequest) -> bool {
         || req.auto_fit.is_some()
         || style.font_size.is_some()
         || style.font_family.is_some()
+        || style.western_font.is_some()
+        || style.indent_left.is_some()
+        || style.indent_right.is_some()
+        || style.indent_first.is_some()
+        || style.space_before.is_some()
+        || style.space_after.is_some()
         || style.line_height.is_some()
         || style.script.is_some()
         || style.bold.is_some()
@@ -146,19 +152,7 @@ pub fn handle_element_style_set(state: &mut EngineState, req: StyleRequest) -> A
         // 文字色走与文字样式命令同一条路：还没输入文字的图形也记下，之后输入就用它
         let text_patch = req.text_color.as_ref().map(|color| TextStylePatch {
             color: Some(color.clone()),
-            font_family: None,
-            font_size: None,
-            bold: None,
-            italic: None,
-            underline: None,
-            align: None,
-            v_align: None,
-            line_height: None,
-            list: None,
-            script: None,
-            highlight: None,
-            strike: None,
-            list_format: None,
+            ..Default::default()
         });
         let many = applies_to_many(
             page.elements
@@ -565,6 +559,24 @@ fn grow_shape(shape: &mut ShapeElement, height: f64) {
 pub(crate) fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
     if let Some(font_family) = &patch.font_family {
         style.font_family = font_family.clone();
+    }
+    if let Some(family) = &patch.western_font {
+        style.western_font = (!family.trim().is_empty()).then(|| family.trim().to_owned());
+    }
+    if let Some(enabled) = patch.overline {
+        style.overline = enabled.then_some(true);
+    }
+    for (target, value, minimum) in [
+        (&mut style.indent_left, patch.indent_left, 0.0),
+        (&mut style.indent_right, patch.indent_right, 0.0),
+        (&mut style.indent_first, patch.indent_first, -3000.0),
+        (&mut style.space_before, patch.space_before, 0.0),
+        (&mut style.space_after, patch.space_after, 0.0),
+    ] {
+        if let Some(value) = value {
+            let value = value.clamp(minimum, 3000.0);
+            *target = (value != 0.0).then_some(value);
+        }
     }
     if let Some(font_size) = patch.font_size {
         style.font_size = font_size.max(1.0);
@@ -1148,20 +1160,10 @@ mod tests {
             &mut state,
             TextStyleRequest {
                 style: TextStylePatch {
-                    font_family: None,
                     font_size: Some(14.0),
-                    color: None,
                     bold: Some(true),
-                    italic: None,
-                    underline: None,
                     align: Some(TextAlign::Left),
-                    v_align: None,
-                    line_height: None,
-                    list: None,
-                    script: None,
-                    highlight: None,
-                    strike: None,
-                    list_format: None,
+                    ..Default::default()
                 },
                 zoom: 1.0,
                 wrap: None,
@@ -1394,22 +1396,7 @@ mod tests {
     }
 
     fn empty_patch() -> TextStylePatch {
-        TextStylePatch {
-            font_family: None,
-            font_size: None,
-            color: None,
-            bold: None,
-            italic: None,
-            underline: None,
-            align: None,
-            v_align: None,
-            line_height: None,
-            list: None,
-            script: None,
-            highlight: None,
-            strike: None,
-            list_format: None,
-        }
+        TextStylePatch::default()
     }
 
     #[test]
@@ -1722,6 +1709,39 @@ mod tests {
     }
 
     #[test]
+    fn mixed_fonts_and_paragraph_changes_are_a_single_edit() {
+        let mut state = state_with_shape();
+        commit_text(&mut state, "甲Ae\u{301}乙");
+        let scene = set_text_style(
+            &mut state,
+            TextStylePatch {
+                western_font: Some("Example".into()),
+                overline: Some(true),
+                space_after: Some(4.0),
+                indent_first: Some(3.0),
+                ..Default::default()
+            },
+        );
+        let item = &scene.items[0];
+        assert_eq!(item.text.len(), 3);
+        assert_eq!(item.text[1].content, "Ae\u{301}");
+        assert_eq!(item.text[1].style.font_family, "Example");
+        assert_eq!(item.text[1].x, item.text[0].x + item.text[0].width);
+        assert_eq!(item.text[1].y, item.text[0].y);
+        assert_eq!(item.text[1].style.overline, Some(true));
+        assert_eq!(item.text[2].style.space_after, Some(4.0));
+        let scene = crate::commands::edit::handle_undo(
+            &mut state,
+            crate::engine::dto::SceneRequest { zoom: 1.0 },
+        )
+        .unwrap();
+        let item = &scene.items[0];
+        assert_eq!(item.text.len(), 1);
+        assert_eq!(item.text[0].style.overline, None);
+        assert_eq!(item.text[0].style.space_after, None);
+    }
+
+    #[test]
     fn strike_patch_toggles_and_undoes() {
         let mut state = state_with_shape();
         commit_text(&mut state, "删掉这行");
@@ -1916,22 +1936,7 @@ mod tests {
 
     /// 全部字段为「不改」的文字样式补丁。
     fn text_patch() -> TextStylePatch {
-        TextStylePatch {
-            font_family: None,
-            font_size: None,
-            color: None,
-            bold: None,
-            italic: None,
-            underline: None,
-            align: None,
-            v_align: None,
-            line_height: None,
-            list: None,
-            script: None,
-            highlight: None,
-            strike: None,
-            list_format: None,
-        }
+        TextStylePatch::default()
     }
 
     fn snapshot_id(state: &EngineState, index: usize) -> String {

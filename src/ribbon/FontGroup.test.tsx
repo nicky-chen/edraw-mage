@@ -115,6 +115,29 @@ describe("功能区「字体和段落」分组", () => {
     clearRecentFonts();
   });
 
+  it("文本设置切页不提交，确认只提交改过的字段，取消不改选区", () => {
+    const {setTextStyle,lastPatch} = renderHome(sceneOf([itemOf()]));
+    fireEvent.click(button("文本设置"));
+    const dialog = within(screen.getByRole("dialog",{name:"文本设置"}));
+    fireEvent.change(dialog.getByLabelText("西文字体"),{target:{value:"Georgia"}});
+    fireEvent.click(dialog.getByLabelText("上划线"));
+    fireEvent.click(dialog.getByRole("tab",{name:"段落"}));
+    const left=dialog.getByRole("textbox",{name:"左侧"});
+    expect(left).toHaveValue("0.00");
+    fireEvent.change(left,{target:{value:"12.7"}});
+    fireEvent.blur(left);
+    fireEvent.click(dialog.getByRole("tab",{name:"字体"}));
+    expect(dialog.getByLabelText("上划线")).toBeChecked();
+    expect(setTextStyle).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button",{name:"确定"}));
+    expect(setTextStyle).toHaveBeenCalledTimes(1);
+    expect(lastPatch()).toMatchObject({western_font:"Georgia",overline:true,indent_left:36,font_family:null,bold:null});
+    fireEvent.click(button("文本设置"));
+    fireEvent.click(screen.getByLabelText("上划线"));
+    fireEvent.click(button("取消"));
+    expect(setTextStyle).toHaveBeenCalledTimes(1);
+  });
+
   it("两行布局：第一行字体 / 字号 / 增大 / 减小 / 文本对齐 / 加粗 / 斜体 / 下划线 / 删除线 / 上标 / 下标 / 文本在路径上；第二行行间距 / 项目符号或编号 / 高光 / 字体颜色", () => {
     renderHome(sceneOf([itemOf()]));
     for (const name of [

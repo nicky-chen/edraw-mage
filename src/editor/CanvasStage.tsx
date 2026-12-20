@@ -821,7 +821,7 @@ export function ItemNode({
               fontStyle={line.style.italic ? "italic" : undefined}
               // 下划线与删除线可以同时有；都没有就不写（CSS 的 text-decoration 多个值用空格隔开）
               textDecoration={
-                [line.style.underline && "underline", line.style.strike && "line-through"]
+                [line.style.underline && "underline", line.style.strike && "line-through", line.style.overline && "overline"]
                   .filter(Boolean)
                   .join(" ") || undefined
               }
@@ -1240,7 +1240,7 @@ function TextEditor({
   const { t } = useTranslation();
   const { setTextStyle } = useEditorActions();
   const ref = useRef<HTMLDivElement>(null);
-  const style = item.text[0]?.style;
+  const style = item.text[0]?.style ?? item.text_style;
   const shift = item.text[0]?.baseline_shift;
   const hug = item.kind === "connector";
   // 进入编辑那一刻的文字：只在挂载时写进输入框一次，之后的场景刷新不该重写正在输入的内容。
@@ -1337,7 +1337,14 @@ function TextEditor({
               minHeight: box.height,
               justifyContent: justify,
             }),
-        fontFamily: style?.font_family,
+        fontFamily: item.text_style?.western_font
+          ? [item.text_style.western_font, item.text_style.font_family].map(name => JSON.stringify(name)).join(", ")
+          : style?.font_family,
+        textIndent: (style?.indent_first ?? 0) * zoom,
+        paddingLeft: style?.indent_left ? (TEXT_PADDING + style.indent_left) * zoom : undefined,
+        paddingRight: style?.indent_right ? (TEXT_PADDING + style.indent_right) * zoom : undefined,
+        paddingTop: style?.space_before ? (TEXT_PADDING + style.space_before) * zoom : undefined,
+        paddingBottom: style?.space_after ? (TEXT_PADDING + style.space_after) * zoom : undefined,
         fontSize: `${(style?.font_size ?? 10) * zoom}px`,
         // 行距用排版的真实行高（字体行高 × 用户设的行距倍数），编辑时和提交后一致
         lineHeight: `${lineHeightOf(style) * zoom}px`,
@@ -1348,7 +1355,7 @@ function TextEditor({
         fontStyle: style?.italic ? "italic" : undefined,
         // 下划线与删除线可以同时有；都没有就不写
         textDecoration:
-          [style?.underline && "underline", style?.strike && "line-through"]
+          [style?.underline && "underline", style?.strike && "line-through", style?.overline && "overline"]
             .filter(Boolean)
             .join(" ") || undefined,
         textAlign: style?.align ?? "center",

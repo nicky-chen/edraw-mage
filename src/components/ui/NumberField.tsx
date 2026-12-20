@@ -31,6 +31,8 @@ export function NumberField({
   mixed = false,
   precision = 2,
   percent = false,
+  inlineUnit = false,
+  fixed = false,
 }: {
   /** 字段名（宽度 / 高度），显示在输入框前，也是无障碍名称。 */
   label: string;
@@ -54,6 +56,9 @@ export function NumberField({
   mixed?: boolean;
   precision?: number;
   percent?: boolean;
+  /** 单位与数字在同一边框内，段落缩进可保留末尾的零。 */
+  inlineUnit?: boolean;
+  fixed?: boolean;
 }) {
   const { t } = useTranslation();
   // 正在输入的草稿；null 表示没在输入，显示外部值
@@ -61,7 +66,7 @@ export function NumberField({
   // 步进按钮提交过的那个草稿：它已经下发过了，卸载时不再提交一次
   const [sent, setSent] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const format = (n: number) => String(round(n, precision));
+  const format = (n: number) => (fixed ? n.toFixed(precision) : String(round(n, precision)));
   const display = mixed ? "" : format(value);
   const suppressBlur = useRef(false);
   const clamp = (next: number) => Math.min(max, Math.max(min, round(next, precision)));
@@ -105,8 +110,8 @@ export function NumberField({
   const nudge = (direction: 1 | -1, big: boolean) => {
     const next = clamp(value + direction * step * (big ? 10 : 1));
     const text = format(next);
-    setDraft(percent ? null : text);
-    setSent(percent ? null : text);
+    setDraft(percent || inlineUnit ? null : text);
+    setSent(percent || inlineUnit ? null : text);
     if (mixed || next !== value) onCommit(next);
   };
 
@@ -116,6 +121,8 @@ export function NumberField({
       <span
         className={cn(
           "flex items-stretch",
+          inlineUnit &&
+            "h-6 w-typeset-number rounded-md border border-border focus-within:border-primary",
           percent && "h-6 w-16 rounded-sm border border-border focus-within:border-primary",
         )}
       >
@@ -156,16 +163,19 @@ export function NumberField({
             }
           }}
           className={
-            percent
-              ? "min-w-0 flex-1 pl-1 text-right tabular-nums outline-none"
-              : "h-6 w-16 rounded-l-sm border border-border bg-background px-1.5 text-xs text-foreground outline-none focus:border-primary disabled:text-disabled"
+            inlineUnit
+              ? "min-w-0 flex-1 bg-transparent pl-1.5 text-menu tabular-nums outline-none"
+              : percent
+                ? "min-w-0 flex-1 pl-1 text-right tabular-nums outline-none"
+                : "h-6 w-16 rounded-l-sm border border-border bg-background px-1.5 text-xs text-foreground outline-none focus:border-primary disabled:text-disabled"
           }
         />
+        {inlineUnit && <span className="self-center px-0.5">{suffix}</span>}
         {percent && <span className="self-center px-1">%</span>}
         <span
           className={cn(
             "flex flex-col justify-center px-0.5",
-            !percent && "rounded-r-sm border border-l-0 border-border",
+            !percent && !inlineUnit && "rounded-r-sm border border-l-0 border-border",
           )}
         >
           <button
@@ -190,7 +200,7 @@ export function NumberField({
           </button>
         </span>
       </span>
-      {suffix && <span className="shrink-0 text-tertiary">{suffix}</span>}
+      {suffix && !inlineUnit && <span className="shrink-0 text-tertiary">{suffix}</span>}
     </label>
   );
 }

@@ -591,6 +591,28 @@ pub struct TextStyle {
     /// （`list`）取默认格式。旧文档没有这个字段。
     #[serde(default)]
     pub list_format: Option<ListFormat>,
+    /// 西文字体（空字符串恢复跟随主字体）。缩进和段间距用 pt，首行为相对左缩进。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub western_font: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub overline: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub indent_left: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub indent_right: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub indent_first: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub space_before: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub space_after: Option<f64>,
 }
 
 impl Default for TextStyle {
@@ -610,6 +632,13 @@ impl Default for TextStyle {
             highlight: None,
             strike: false,
             list_format: None,
+            western_font: None,
+            overline: None,
+            indent_left: None,
+            indent_right: None,
+            indent_first: None,
+            space_before: None,
+            space_after: None,
         }
     }
 }

@@ -33,4 +33,8 @@ strike?: boolean,
 /**
  * 列表标记的格式。只给它、不给 `list` 时列表的种类跟着格式走。
  */
-list_format?: ListFormat, };
+list_format?: ListFormat, 
+/**
+ * 西文字体（空字符串恢复跟随主字体）。缩进和段间距用 pt，首行为相对左缩进。
+ */
+western_font?: string, overline?: boolean, indent_left?: number, indent_right?: number, indent_first?: number, space_before?: number, space_after?: number, };

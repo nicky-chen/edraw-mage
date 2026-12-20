@@ -160,6 +160,8 @@ export function RibbonGroup({
         /** 无障碍名称与悬浮提示（「打开样式面板」）。 */
         label: string;
         onClick: () => void;
+        disabled?: boolean;
+        triggerRef?: React.Ref<HTMLButtonElement>;
       };
   children: ReactNode;
   className?: string;
@@ -178,10 +180,12 @@ export function RibbonGroup({
       {typeof launcher === "object" && launcher !== null && (
         <button
           type="button"
+          ref={launcher.triggerRef}
           title={launcher.label}
           aria-label={launcher.label}
+          disabled={launcher.disabled}
           onClick={launcher.onClick}
-          className="absolute bottom-1 right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-sm text-tertiary hover:bg-secondary hover:text-foreground"
+          className="absolute bottom-1 right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-sm text-tertiary enabled:hover:bg-secondary enabled:hover:text-foreground disabled:text-disabled"
         >
           <Icon name="launcher" size={10} />
         </button>

@@ -205,11 +205,12 @@ export function Ribbon({
     if (!poppedOut) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (event.target instanceof Element && event.target.closest(".ribbon-popup")) return;
+      if (event.target instanceof Element && event.target.closest('.ribbon-popup, [aria-modal="true"]')) return;
       event.stopPropagation();
       setPoppedOut(false);
     };
     const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('[aria-modal="true"]')) return;
       if (!rootRef.current?.contains(event.target as Node)) setPoppedOut(false);
     };
     document.addEventListener("keydown", onKey);

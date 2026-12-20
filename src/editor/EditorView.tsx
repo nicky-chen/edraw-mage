@@ -525,7 +525,7 @@ export function EditorView({
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
       if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
-      if (document.querySelector("[data-context-menu]")) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
+      if (document.querySelector('[data-context-menu], [role="dialog"][aria-modal="true"]')) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, [contenteditable]")) {
         return;

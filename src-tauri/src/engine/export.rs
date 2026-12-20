@@ -1137,12 +1137,13 @@ impl<'a> PagePainter<'a> {
         matrix: Affine,
     ) {
         let style = &line.style;
-        if !(style.underline || style.strike) {
+        if !(style.underline || style.strike || style.overline.unwrap_or_default()) {
             return;
         }
         let font_size = style.font_size;
         let per_em = |units: f64| metrics.map(|metrics| units * font_size / metrics.units_per_em);
         let lines = [
+            (style.overline.unwrap_or_default(), None, 0.88),
             (
                 style.underline,
                 metrics.and_then(|metrics| metrics.underline),
@@ -2168,6 +2169,14 @@ mod tests {
         for form in &forms {
             assert_eq!(form.last().map(String::as_str), Some("f"), "{form:?}");
         }
+    }
+
+    #[test]
+    fn overline_is_stroked_above_the_text() {
+        let (page, _) = single_page(page_of(vec![labeled("a", "流程", |style| {
+            style.overline = Some(true)
+        })]));
+        assert_run(&page, &run(&["0.6 w 40 19.2 m 60 19.2 l S"]));
     }
 
     #[test]

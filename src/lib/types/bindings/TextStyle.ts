@@ -30,4 +30,8 @@ strike: boolean,
  * 列表标记的格式（项目符号用哪种符号、编号用哪种数字写法）；`None` 按列表种类
  * （`list`）取默认格式。旧文档没有这个字段。
  */
-list_format: ListFormat | null, };
+list_format: ListFormat | null, 
+/**
+ * 西文字体（空字符串恢复跟随主字体）。缩进和段间距用 pt，首行为相对左缩进。
+ */
+western_font?: string, overline?: boolean, indent_left?: number, indent_right?: number, indent_first?: number, space_before?: number, space_after?: number, };

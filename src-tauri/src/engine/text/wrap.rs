@@ -18,7 +18,9 @@ use crate::engine::model::{ListFormat, TextStyle};
 pub struct LaidOutText {
     pub lines: Vec<String>,
     pub widths: Vec<f64>,
-    /// 每一行左侧的缩进（列表续行与正文起点对齐）；普通文本全为 0。
+    /// 每行行盒顶部距文字块顶部的距离，包含显式段落的段前和段后间距。
+    pub tops: Vec<f64>,
+    /// 每一行左侧的缩进（列表续行与正文起点对齐）。
     pub indents: Vec<f64>,
     pub line_height: f64,
     /// 最宽一行的宽度（悬挂标点可能超出 `max_width`）。
@@ -82,9 +84,58 @@ fn word_kind(word: &str) -> Kind {
     }
 }
 
+/// 度量和渲染按同样的字素边界分段。没有西文字体覆盖时保持整行。
+pub(crate) fn visit_runs(font: &TextStyle, text: &str, mut visit: impl FnMut(&TextStyle, &str)) {
+    let Some(family) = font
+        .western_font
+        .as_ref()
+        .filter(|s| !s.is_empty() && **s != font.font_family)
+    else {
+        visit(font, text);
+        return;
+    };
+    let mut alternate = None;
+    let western = |g: &str| {
+        matches!(
+            g.chars().next(),
+            Some(' '..='~' | '\u{a0}'..='\u{24f}' | '\u{1e00}'..='\u{1eff}')
+        )
+    };
+    let mut start = 0;
+    let mut latin = false;
+    let mut emit = |latin, part: &str| {
+        let style: &TextStyle = if latin {
+            alternate.get_or_insert_with(|| TextStyle {
+                font_family: family.clone(),
+                ..font.clone()
+            })
+        } else {
+            font
+        };
+        visit(style, part);
+    };
+    for (pos, grapheme) in text.grapheme_indices(true) {
+        let next = western(grapheme);
+        if pos > 0 && next != latin {
+            emit(latin, &text[start..pos]);
+            start = pos;
+        }
+        latin = next;
+    }
+    emit(latin, &text[start..]);
+}
+
+fn measure_text(measurer: &dyn TextMeasurer, font: &TextStyle, text: &str) -> f64 {
+    let mut width = 0.0;
+    visit_runs(font, text, |style, part| {
+        width += measurer.measure(style, part)
+    });
+    width
+}
+
 fn make_unit(measurer: &dyn TextMeasurer, font: &TextStyle, text: &str, kind: Kind) -> Unit {
     Unit {
-        width: measurer.measure(font, text),
+        width: measure_text(measurer, font, text),
         text: text.to_string(),
         kind,
     }
@@ -151,7 +202,7 @@ fn split_word<'a>(
     let mut width = 0.0;
     let mut end = 0;
     for (offset, c) in text.char_indices() {
-        let char_width = measurer.measure(font, &text[offset..offset + c.len_utf8()]);
+        let char_width = measure_text(measurer, font, &text[offset..offset + c.len_utf8()]);
         if offset > 0 && width + char_width > available {
             break;
         }
@@ -178,7 +229,8 @@ fn wrap_paragraph(
     measurer: &dyn TextMeasurer,
     font: &TextStyle,
     units: &[Unit],
-    max_width: f64,
+    continuation_width: f64,
+    first_indent: f64,
     lines: &mut Vec<String>,
 ) {
     let mut line: Vec<Unit> = Vec::new();
@@ -187,6 +239,11 @@ fn wrap_paragraph(
     // 超宽拉丁词按字符拆开后还没排的剩余部分
     let mut rest: Option<Unit> = None;
     while let Some(unit) = rest.clone().or_else(|| units.get(index).cloned()) {
+        let max_width = if lines.is_empty() {
+            (continuation_width - first_indent).max(0.0)
+        } else {
+            continuation_width.max(0.0)
+        };
         let oversized = unit.kind == Kind::Word && unit.width > max_width && max_width > 0.0;
         if line_width + unit.width <= max_width {
             line.push(unit);
@@ -266,49 +323,57 @@ pub fn layout_text(
     let line_height = measurer.line_height(font) * font.line_height.clamp(0.5, 4.0);
     let mut lines: Vec<String> = Vec::new();
     let mut indents: Vec<f64> = Vec::new();
+    let left = font.indent_left.unwrap_or_default();
+    let right = font.indent_right.unwrap_or_default();
+    let first = font.indent_first.unwrap_or_default();
+    let mut tops = Vec::new();
+    let mut height = 0.0;
     for (number, paragraph) in text.split('\n').enumerate() {
         // 列表：每段首行带标记（占一段缩进），续行从正文起点排。标记的种类与格式都取自样式：
         // 不成列表就没有，格式没设或与种类对不上按种类的默认格式
         let marker = ListFormat::effective(font.list, font.list_format)
             .map(|format| format.marker(number + 1));
         let mut wrapped = Vec::new();
-        match &marker {
-            None => {
-                let units = tokenize(measurer, font, paragraph);
-                wrap_paragraph(measurer, font, &units, max_width, &mut wrapped);
-                indents.extend(std::iter::repeat_n(0.0, wrapped.len()));
-            }
-            Some(marker) => {
-                let marker_width = measurer.measure(font, marker);
-                let units = tokenize(measurer, font, paragraph.trim_start());
-                wrap_paragraph(
-                    measurer,
-                    font,
-                    &units,
-                    (max_width - marker_width).max(0.0),
-                    &mut wrapped,
-                );
-                if let Some(first) = wrapped.first_mut() {
-                    *first = format!("{marker}{first}");
-                }
-                for index in 0..wrapped.len() {
-                    indents.push(if index == 0 { 0.0 } else { marker_width });
-                }
-            }
+        let hanging = marker
+            .as_ref()
+            .map_or(0.0, |s| measure_text(measurer, font, s));
+        let body = if marker.is_some() {
+            paragraph.trim_start()
+        } else {
+            paragraph
+        };
+        let units = tokenize(measurer, font, body);
+        wrap_paragraph(
+            measurer,
+            font,
+            &units,
+            max_width - left - right - hanging,
+            first,
+            &mut wrapped,
+        );
+        if let (Some(marker), Some(head)) = (marker, wrapped.first_mut()) {
+            head.insert_str(0, &marker);
         }
+        height += font.space_before.unwrap_or_default();
+        for index in 0..wrapped.len() {
+            indents.push(left + if index == 0 { first } else { hanging });
+            tops.push(height);
+            height += line_height;
+        }
+        height += font.space_after.unwrap_or_default();
         lines.extend(wrapped);
     }
     let widths: Vec<f64> = lines
         .iter()
-        .map(|line| measurer.measure(font, line))
+        .map(|line| measure_text(measurer, font, line))
         .collect();
     let width = widths
         .iter()
         .zip(&indents)
-        .map(|(line_width, indent)| line_width + indent)
+        .map(|(line_width, indent)| line_width + indent + right)
         .fold(0.0, f64::max);
-    let height = lines.len() as f64 * line_height;
     LaidOutText {
+        tops,
         lines,
         widths,
         indents,
@@ -332,6 +397,23 @@ mod tests {
             ..TextStyle::default()
         };
         layout_text(&FakeMeasurer, &font, text, max_width)
+    }
+
+    #[test]
+    fn paragraph_metrics_only_restart_at_hard_breaks() {
+        let style = TextStyle {
+            indent_left: Some(6.0),
+            indent_right: Some(4.0),
+            indent_first: Some(10.0),
+            space_before: Some(3.0),
+            space_after: Some(5.0),
+            ..TextStyle::default()
+        };
+        let laid = layout_text(&FakeMeasurer, &style, "甲乙丙丁戊\n己", 40.0);
+        assert_eq!(laid.lines, ["甲乙", "丙丁戊", "己"]);
+        assert_eq!(laid.indents, [16.0, 6.0, 16.0]);
+        assert_eq!(laid.tops, [3.0, 15.0, 35.0]);
+        assert_eq!((laid.width, laid.height), (40.0, 52.0));
     }
 
     #[test]

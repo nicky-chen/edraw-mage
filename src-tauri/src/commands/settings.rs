@@ -366,22 +366,7 @@ mod tests {
     }
 
     fn empty_text_patch() -> TextStylePatch {
-        TextStylePatch {
-            font_family: None,
-            font_size: None,
-            color: None,
-            bold: None,
-            italic: None,
-            underline: None,
-            align: None,
-            v_align: None,
-            line_height: None,
-            list: None,
-            script: None,
-            highlight: None,
-            strike: None,
-            list_format: None,
-        }
+        TextStylePatch::default()
     }
 
     // ---- 默认形状 ----

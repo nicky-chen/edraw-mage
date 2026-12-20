@@ -557,6 +557,7 @@ export function strokePatch(patch: Partial<StrokePatch>): StrokePatch {
 /** 文字样式的字段级补丁：没给的字段为 null（不改）。 */
 export function textStylePatch(patch: Partial<TextStylePatch>): TextStylePatch {
   return {
+    ...patch,
     font_family: patch.font_family ?? null,
     font_size: patch.font_size ?? null,
     color: patch.color ?? null,
@@ -569,10 +570,6 @@ export function textStylePatch(patch: Partial<TextStylePatch>): TextStylePatch {
     list: patch.list ?? null,
     script: patch.script ?? null,
     highlight: patch.highlight ?? null,
-    // 后来加的字段（删除线、列表标记格式）：没给就不带进请求——不涉及它们的调用发出去的
-    // 请求与从前一字不差，后端按「不改」处理（这两个字段在请求里可以缺）
-    ...(patch.strike === undefined ? {} : { strike: patch.strike }),
-    ...(patch.list_format === undefined ? {} : { list_format: patch.list_format }),
   };
 }
 

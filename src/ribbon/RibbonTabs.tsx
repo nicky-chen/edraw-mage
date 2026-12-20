@@ -1,9 +1,10 @@
 import { ProjectContext } from "@/components/Projects";
-import { canSaveSymbol } from "@/lib/selectionCaps";
+import { TextSettingsDialog } from "./TextSettingsDialog";
+import { canSaveSymbol, selectionCaps } from "@/lib/selectionCaps";
 import { DesignDefaults } from "./DesignDefaults";
 import {AiContext,AI_TASKS} from "@/components/LocalAi";
 import {Bot,Workflow,ImagePlus,ScanSearch,BookOpen,Scissors,Eraser,WandSparkles,TextCursor,ScanText} from "lucide-react";
-import { useContext,useState, type ComponentType, type ReactNode } from "react";
+import { useContext,useRef,useState, type ComponentType, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -86,8 +87,10 @@ function HomeTab() {
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   const m = (id: string) => t(`ribbon.menu.${id}`);
-  const selection = scene?.selection;
-  const hasSelection = (selection?.ids.length ?? 0) > 0;
+  const textTrigger = useRef<HTMLButtonElement>(null);
+  const [editingText, setEditingText] = useState(false);
+  const caps = selectionCaps(scene);
+  const hasSelection = caps.count > caps.imageCount;
   // 文字的当前值：字体 / 字号取第一个选中元素的（它自己的文字样式，设了样式还没输入文字也给，
   // 都没有就显示新文字的默认值）；开关类按钮要对全部选中元素都成立才亮（混合态不亮），
   // 对齐方式要全部一致才标当前格
@@ -95,7 +98,12 @@ function HomeTab() {
   return (
     <>
       <ClipboardGroup />
-      <RibbonGroup label={g("font")} launcher>
+      <RibbonGroup label={g("font")} launcher={{
+        label: t("ribbon.typeset.title"),
+        triggerRef: textTrigger,
+        disabled: !hasSelection,
+        onClick: () => { loadFonts(); setEditingText(true); },
+      }}>
         <Stack className="gap-2.5 pt-1">
           <Row>
             <FontFamilyCombo
@@ -224,6 +232,14 @@ function HomeTab() {
           </Row>
         </Stack>
       </RibbonGroup>
+      {editingText && scene && hasSelection && (
+        <TextSettingsDialog
+          initial={textStyle ?? scene.text_defaults}
+          fonts={fonts}
+          onApply={text}
+          onClose={() => { setEditingText(false); textTrigger.current?.focus(); }}
+        />
+      )}
       <ToolsGroup />
       <StyleGroup />
       <ArrangeGroup />

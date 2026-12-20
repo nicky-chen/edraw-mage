@@ -624,7 +624,7 @@ pub struct StyleCopyRequest {
 }
 
 /// 文字样式的字段级补丁。
-#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/TextStylePatch.ts")]
 pub struct TextStylePatch {
     pub font_family: Option<String>,
@@ -653,6 +653,28 @@ pub struct TextStylePatch {
     #[serde(default)]
     #[ts(optional)]
     pub list_format: Option<ListFormat>,
+    /// 西文字体（空字符串恢复跟随主字体）。缩进和段间距用 pt，首行为相对左缩进。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub western_font: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub overline: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub indent_left: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub indent_right: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub indent_first: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub space_before: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub space_after: Option<f64>,
 }
 
 /// 高光的改动（包一层才能区分「不改」与 `highlight: null` 的取消高光）。

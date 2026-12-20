@@ -975,20 +975,12 @@ mod tests {
     fn text_inserted_with_a_style_is_one_undo_step() {
         let mut state = doc_state(None);
         let patch = crate::engine::dto::TextStylePatch {
-            font_family: None,
             font_size: Some(28.0),
             color: Some("#017fff".to_string()),
             bold: Some(true),
-            italic: None,
-            underline: None,
             align: Some(TextAlign::Left),
-            v_align: None,
             line_height: Some(1.2),
-            list: None,
-            script: None,
-            highlight: None,
-            strike: None,
-            list_format: None,
+            ..Default::default()
         };
         let scene = handle_text_insert(
             &mut state,
