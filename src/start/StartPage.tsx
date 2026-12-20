@@ -14,6 +14,7 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { Button } from "@/components/ui/button";
 import type { TemplateSummary } from "@/lib/types/bindings/TemplateSummary";
 import { cn } from "@/lib/utils";
+import { categoryIcon, subcategoryIcon } from "./subcategoryIcons";
 import { useTemplateCatalog } from "./useTemplateCatalog";
 
 /**
@@ -31,81 +32,6 @@ const CATEGORY_ORDER = [
   "chart",
 ] as const;
 const KNOWN_CATEGORIES: readonly string[] = CATEGORY_ORDER;
-
-const CATEGORY_ICONS: Record<(typeof CATEGORY_ORDER)[number], IconName> = {
-  featured: "catFeatured",
-  flowchart: "catFlowchart",
-  mindmap: "catMindmap",
-  org: "catOrg",
-  network: "catNetwork",
-  architecture: "catArchitecture",
-  common: "catCommon",
-  chart: "catChart",
-};
-/** 子分类卡片上的小图标：各类目尽量各不相同，没登记的用所在分类的图标。 */
-const SUB_ICONS: Record<string, IconName> = {
-  all: "template",
-  // 精选推荐（跨分类）
-  basic_flow: "shapePart",
-  swimlane_flow: "container",
-  org_chart: "manage",
-  mind_map: "theme",
-  network_map: "quickLink",
-  data_flow: "mermaid",
-  event_flow: "timeline",
-  // 流程图
-  basic: "shapePart",
-  creative: "sparkles",
-  data: "mermaid",
-  swimlane: "container",
-  bpmn: "connectorStyle",
-  event: "timeline",
-  idef: "layers",
-  sdl: "table",
-  workflow: "grid",
-  audit: "find",
-  // 思维导图
-  classic: "beautify",
-  tree: "layers",
-  bubble: "theme",
-  logic: "connectorStyle",
-  brace: "orientation",
-  // 组织结构图
-  company: "home",
-  department: "manage",
-  matrix: "table",
-  project: "page",
-  // 网络图
-  topology: "quickLink",
-  security: "check",
-  datacenter: "layers",
-  wireless: "share",
-  // 架构图
-  system: "grid",
-  layered: "layers",
-  microservice: "manage",
-  deployment: "orientation",
-  cloud: "share",
-  // 常用图示
-  list: "table",
-  concept: "beautify",
-  pyramid: "chevronsUp",
-  funnel: "chevronsDown",
-  fishbone: "connectorStyle",
-  kanban: "grid",
-  // 图表
-  bar: "chart",
-  pie: "color",
-  gantt: "table",
-  compare: "pageBreak",
-};
-/** 目录里出现了这里没登记过的分类时用的图标。 */
-const FALLBACK_CATEGORY_ICON: IconName = "catMore";
-
-/** 分类的图标：登记过的分类用各自的，其余用通用图标。 */
-function categoryIcon(id: string): IconName {
-  return (CATEGORY_ICONS as Partial<Record<string, IconName>>)[id] ?? FALLBACK_CATEGORY_ICON;
-}
 
 /** 进首页时停在的分类。 */
 const DEFAULT_CATEGORY = "flowchart";
@@ -390,7 +316,6 @@ export function StartPage({ onNew, onOpenSettings, onOpenTemplate, onHelpCenter 
     ? category
     : (visibleCategories[0] ?? DEFAULT_CATEGORY);
   const activeCategoryName = categoryName(t, activeCategory);
-  const activeIcon = categoryIcon(activeCategory);
 
   const entry = catalog?.categories.find((group) => group.id === activeCategory) ?? null;
   /** 当前分类下的子分类卡片；目录没拿到时只有流程图用固定的占位卡片。 */
@@ -717,7 +642,7 @@ export function StartPage({ onNew, onOpenSettings, onOpenTemplate, onHelpCenter 
                             : "border-border",
                         )}
                       >
-                        <Icon name={SUB_ICONS[item.id] ?? activeIcon} size={20} />
+                        <Icon name={subcategoryIcon(item.id)} size={20} />
                         <span className="truncate">{subName(t, item.id)}</span>
                         {NEW_BADGE.has(item.id) && (
                           <span className="ml-auto rounded-sm bg-badge px-1 text-xs leading-4 text-white">

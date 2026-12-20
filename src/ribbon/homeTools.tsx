@@ -155,11 +155,14 @@ export function ClipboardGroup() {
   const hasSelection = (scene?.selection?.ids.length ?? 0) > 0;
   // 吸取了样式、或双击锁定了（还没选到源）：都算格式刷进行中
   const brushing = formatBrush !== null || formatBrushLocked;
+  // 剪贴板是空的就不能粘贴（引擎随复制 / 剪切 / 粘贴更新；旧场景没有这个字段时按能粘算）
+  const canPaste = scene?.doc?.can_paste !== false;
   return (
     <RibbonGroup label={t("ribbon.groups.clipboard")}>
       <div className="grid grid-cols-2 grid-rows-2 gap-0.5">
         <RibbonMenu
           label={paste}
+          disabled={!canPaste}
           trigger={SplitTrigger}
           triggerProps={{
             size: "large",
@@ -170,6 +173,7 @@ export function ClipboardGroup() {
           <RibbonMenuIconItem
             label={paste}
             icon="paste"
+            disabled={!canPaste}
             onPick={() => actions.clipboard("paste")}
           />
           <RibbonMenuIconItem

@@ -56,6 +56,7 @@ export function testScene(overrides: Record<string, unknown> = {}): SceneDto {
         y: 100,
         width: 120,
         height: 80,
+        text_box: { min_x: 0, min_y: 0, max_x: 120, max_y: 80 },
         rotation: 0,
         flip_h: false,
         flip_v: false,

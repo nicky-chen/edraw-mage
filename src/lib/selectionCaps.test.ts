@@ -21,6 +21,7 @@ export const shape = (overrides: Partial<RenderItem> = {}): RenderItem => ({
   detail_path: null,
   fill: "#ffffff",
   fill_opacity: 1,
+  text_box: { min_x: 0, min_y: 0, max_x: 120, max_y: 80 },
   gradient: null,
   stroke: "#191919",
   stroke_width: 1,

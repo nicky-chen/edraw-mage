@@ -156,15 +156,18 @@ impl ChangeSet {
     }
 }
 
-/// 先按 id 移除列出的页面，再按 `after_index` 升序插回。
+/// 先按 id 移除列出的页面，再按 `after_index` 升序插回。同一个页面在同一批里出现两次
+/// （移动 = 先删掉、再按新下标插回）时，第二次找不到它是正常的。
 fn apply_pages(doc: &mut Document, changes: &[PageChange]) -> AppResult<()> {
     if changes.is_empty() {
         return Ok(());
     }
+    let mut removed: HashSet<&str> = HashSet::new();
     for change in changes {
         if let Some(index) = doc.pages.iter().position(|page| page.id == change.id) {
             doc.pages.remove(index);
-        } else if change.before.is_some() {
+            removed.insert(change.id.as_str());
+        } else if change.before.is_some() && !removed.contains(change.id.as_str()) {
             return Err(AppError::NotFound(format!("页面 {} 不存在", change.id)));
         }
     }
@@ -732,6 +735,80 @@ pub fn set_page_auto_expand(doc: &Document, page_id: &str, enabled: bool) -> App
         ..page.clone()
     };
     update_page(doc, after)
+}
+
+/// 复制页面：克隆 `page`（新的页面 id，名字由调用方定），页内元素原位克隆并重编 id——
+/// 钉在页内元素上的连接线仍钉在副本上，成组的元素整组换成新的组 id（见 [`clone_elements`]）。
+/// 副本插到下标 `index`。
+pub fn duplicate_page(doc: &Document, page: &Page, name: &str, index: usize) -> ChangeSet {
+    let copy = Page {
+        id: new_id(),
+        name: name.to_string(),
+        elements: clone_elements(page, &page.elements, 0.0, 0.0),
+        ..page.clone()
+    };
+    insert_page(doc, copy, Some(index))
+}
+
+/// 移动页面：把 `page_id` 挪到下标 `to`。写成「从原位置删掉、按新下标插回」两条记录（应用时
+/// 先按 id 移除、再按目标下标插回，与元素换 z 序走同一条路径）；这样它在历史里是一次结构变更，
+/// 撤销 / 重做之后活动页落在被移动的这一页上。`to` 就是它在结果里的下标；与当前位置相同时是空修改。
+pub fn move_page(doc: &Document, page_id: &str, to: usize) -> AppResult<ChangeSet> {
+    let index = doc
+        .pages
+        .iter()
+        .position(|page| page.id == page_id)
+        .ok_or_else(|| AppError::NotFound(format!("页面 {page_id} 不存在")))?;
+    if index == to {
+        return Ok(ChangeSet::default());
+    }
+    let page = doc.pages[index].clone();
+    Ok(ChangeSet {
+        page_id: None,
+        elements: Vec::new(),
+        pages: vec![
+            PageChange {
+                id: page_id.to_string(),
+                before: Some(page.clone()),
+                after: None,
+                before_index: Some(index),
+                after_index: None,
+            },
+            PageChange {
+                id: page_id.to_string(),
+                before: None,
+                after: Some(page),
+                before_index: None,
+                after_index: Some(to),
+            },
+        ],
+    })
+}
+
+/// 一组元素的包围盒中心（文档坐标）：形状 / 文本按呈现外接框算，连接线按两端与拐点算。
+/// 剪贴板里的元素不在 `page` 上：钉着的端点按它在 `page` 上解析出来的位置算。
+/// 「粘贴到此处」用它把剪贴板内容的中心对到指针位置。空集合返回 `None`。
+pub fn elements_center(page: &Page, elements: &[Element]) -> Option<Point> {
+    let point_box = |point: Point| Bounds::from_rect(point.x, point.y, 0.0, 0.0);
+    elements
+        .iter()
+        .fold(None, |bounds: Option<Bounds>, element| {
+            let next = match element {
+                Element::Shape(_) | Element::Text(_) => element_bounds(element.base()),
+                Element::Connector(connector) => {
+                    let (start, end, _, _) =
+                        crate::engine::render::connector_ends(&page.elements, connector);
+                    [start, end]
+                        .into_iter()
+                        .chain(connector.waypoints.iter().copied())
+                        .map(point_box)
+                        .reduce(Bounds::union)
+                        .expect("两个端点总能构成包围盒")
+                }
+            };
+            Some(bounds.map_or(next, |current| current.union(next)))
+        })
+        .map(Bounds::center)
 }
 
 /// 修改页面尺寸。

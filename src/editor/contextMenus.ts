@@ -1,0 +1,526 @@
+import type { TFunction } from "i18next";
+import type { Alignment } from "@/lib/types/bindings/Alignment";
+import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
+import type { Arrowhead } from "@/lib/types/bindings/Arrowhead";
+import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
+import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
+import type { PageAction } from "@/lib/types/bindings/PageAction";
+import type { Point } from "@/lib/types/bindings/Point";
+import type { RenderItemKind } from "@/lib/types/bindings/RenderItemKind";
+import type { Reorder } from "@/lib/types/bindings/Reorder";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
+
+import {
+  type ContextMenuEntry,
+  type MenuCheckbox,
+  menuSeparator,
+  type MenuItem,
+  type MenuSubmenu,
+} from "@/components/ui/ContextMenu";
+import { type StyleChange, styleChange, type Tool, type ViewSettings } from "@/lib/editorActions";
+import { categoryName, splitSymbolId, symbolName } from "@/lib/symbolNames";
+
+import { type Modifier, shortcutLabel } from "./shortcuts";
+
+/** 翻译函数：i18next 的 `t`（组件里 `useTranslation()` 给的、模块里的 `i18n.t` 都是它）。 */
+export type Translate = TFunction;
+/** 菜单动作的最小集合：建模型时只管「点了做什么」，不碰编辑器。 */
+export interface ElementMenuActions {
+  clipboard: (action: ClipboardAction) => void;
+  /** 「粘贴到此处」：把剪贴板内容的包围盒中心放到这个点。 */
+  pasteAt: (at: Point) => void;
+  remove: () => void;
+  editText: () => void;
+  arrange: (action: ArrangeAction) => void;
+  setStyle: (req: StyleChange) => void;
+  openPanel: (panel: "style" | "guide" | null) => void;
+  /** 把选中的元素存成「我的库」里的符号；编辑器没有这个能力时不出这一项。 */
+  saveSelectionAsSymbol?: () => void;
+  /** 打开符号库目录对话框；没有这个动作时不出「打开符号所在的库」。 */
+  openLibraryDialog?: () => void;
+  /** 内置符号目录：「替换形状」的子菜单照它列。 */
+  symbols: SymbolGroup[];
+}
+
+export interface ElementMenuContext {
+  /** `pick` 返回的场景：选择集已经定下来了（右键落点上的元素没选中就先选中它）。 */
+  scene: SceneDto;
+  canPaste: boolean;
+  /** 右键落点（文档坐标）：「粘贴到此处」用。 */
+  at: Point;
+  /** 快捷键提示里的主修饰键（⌘ / Ctrl）。 */
+  mod: Modifier;
+  t: Translate;
+  actions: ElementMenuActions;
+}
+
+export interface CanvasMenuActions {
+  setTool: (tool: Tool) => void;
+  clipboard: (action: ClipboardAction) => void;
+  pasteAt: (at: Point) => void;
+  /** 按类型选择：只选列出的那几类元素。 */
+  selectByKind: (kinds: RenderItemKind[]) => void;
+  setView: (patch: Partial<ViewSettings>) => void;
+  page: (action: PageAction) => void;
+  /** 视图回到居中：平移归零。 */
+  recenterView: () => void;
+}
+
+export interface CanvasMenuContext {
+  view: ViewSettings;
+  /** 当前页开了「自动扩展」。 */
+  autoExpand: boolean;
+  canPaste: boolean;
+  /** 页面上有内容（「页面适应到绘图」才有东西可适应）。 */
+  hasContent: boolean;
+  at: Point;
+  mod: Modifier;
+  t: Translate;
+  actions: CanvasMenuActions;
+}
+
+export interface PageMenuContext {
+  /** 右键落在第几页的标签上。 */
+  index: number;
+  pageCount: number;
+  actions: {
+    page: (action: PageAction) => void;
+    /** 进入这个标签的内联重命名。 */
+    rename: () => void;
+  };
+  t: Translate;
+}
+
+const ALIGNMENTS: Array<[Alignment, string]> = [
+  ["left", "alignLeft"],
+  ["center", "alignCenterH"],
+  ["right", "alignRight"],
+  ["top", "alignTop"],
+  ["middle", "alignMiddle"],
+  ["bottom", "alignBottom"],
+];
+
+const REORDERS: Array<[Reorder, string]> = [
+  ["to_front", "toFront"],
+  ["to_back", "toBack"],
+  ["forward", "forward"],
+  ["backward", "backward"],
+];
+
+const CONNECTOR_KINDS: ConnectorKind[] = ["orthogonal", "curved", "straight"];
+const ARROWHEADS: Arrowhead[] = ["none", "triangle", "open", "stealth", "diamond", "circle"];
+
+/**
+ * 图形上的右键菜单：按选择集的构成出项。参考软件里我们做不了的项（AI、云符号库、形状数据、注释、
+ * 发送至图层、导出选中内容、可折叠泳道）不摆占位，直接不出。
+ */
+export function buildElementMenu({
+  scene,
+  canPaste,
+  at,
+  mod,
+  t,
+  actions,
+}: ElementMenuContext): ContextMenuEntry[] {
+  const selection = scene.selection;
+  if (!selection || selection.ids.length === 0) return [];
+  const ids = selection.ids;
+  const chosen = scene.items.filter((entry) => ids.includes(entry.id));
+  const locked = selection.all_locked === true;
+  const only = ids.length === 1 ? chosen[0] : undefined;
+  const allOf = (...kinds: RenderItemKind[]) =>
+    chosen.length > 0 && chosen.every((entry) => kinds.includes(entry.kind));
+  const arrangeItem = (
+    id: string,
+    label: string,
+    action: ArrangeAction,
+    disabled = false,
+  ): MenuItem => ({
+    kind: "item",
+    id,
+    label,
+    disabled: locked || disabled,
+    onPick: () => actions.arrange(action),
+  });
+  const reorderItems = (): MenuItem[] =>
+    REORDERS.map(([order, key]) =>
+      arrangeItem(`reorder-${order}`, t(`ribbon.menu.${key}`), { kind: "reorder", order }),
+    );
+  const choice = <T extends string>(
+    id: string,
+    label: string,
+    current: T | undefined,
+    value: T,
+    apply: () => void,
+  ): MenuCheckbox => ({ kind: "checkbox", id, label, checked: current === value, onPick: apply });
+
+  const connectorStyle: MenuSubmenu = {
+    kind: "submenu",
+    id: "connector-style",
+    label: t("menu.connectorStyle"),
+    icon: "connectorStyle",
+    items: [
+      ...CONNECTOR_KINDS.map((kind) =>
+        choice(
+          `connector-kind-${kind}`,
+          t(`panel.option.connectorKind.${kind}`),
+          only?.connector_kind ?? undefined,
+          kind,
+          () => actions.setStyle(styleChange({ connector_kind: kind })),
+        ),
+      ),
+      menuSeparator,
+      {
+        kind: "submenu",
+        id: "begin-arrow",
+        label: t("ribbon.style.beginArrow"),
+        items: ARROWHEADS.map((arrow) =>
+          choice(
+            `begin-arrow-${arrow}`,
+            t(`panel.option.arrow.${arrow}`),
+            only?.begin_arrow ?? undefined,
+            arrow,
+            () => actions.setStyle(styleChange({ begin_arrow: arrow })),
+          ),
+        ),
+      },
+      {
+        kind: "submenu",
+        id: "end-arrow",
+        label: t("ribbon.style.endArrow"),
+        items: ARROWHEADS.map((arrow) =>
+          choice(
+            `end-arrow-${arrow}`,
+            t(`panel.option.arrow.${arrow}`),
+            only?.end_arrow ?? undefined,
+            arrow,
+            () => actions.setStyle(styleChange({ end_arrow: arrow })),
+          ),
+        ),
+      },
+    ],
+  };
+
+  const replaceShape: MenuSubmenu = {
+    kind: "submenu",
+    id: "replace-shape",
+    label: t("ribbon.replaceShape"),
+    icon: "replaceShape",
+    disabled: locked,
+    items: actions.symbols
+      .filter((group) => group.symbols.length > 0)
+      .map((group) => ({
+        kind: "submenu" as const,
+        id: `replace-${group.category}`,
+        label: categoryName(t, group),
+        items: group.symbols.map((symbol) => ({
+          kind: "item" as const,
+          id: `replace-${symbol.id}`,
+          label: symbolName(t, symbol),
+          onPick: () => actions.arrange({ kind: "replace_shape", ...splitSymbolId(symbol.id) }),
+        })),
+      })),
+  };
+
+  return [
+    // 剪贴板：全锁定时这些都动不了（锁定的意思就是「别动它」），复制也一样——引擎不复制锁定的元素
+    {
+      kind: "item",
+      id: "cut",
+      label: t("ribbon.cut"),
+      icon: "cut",
+      shortcut: shortcutLabel("cut", mod),
+      disabled: locked,
+      onPick: () => actions.clipboard("cut"),
+    },
+    {
+      kind: "item",
+      id: "copy",
+      label: t("ribbon.copy"),
+      icon: "copy",
+      shortcut: shortcutLabel("copy", mod),
+      disabled: locked,
+      onPick: () => actions.clipboard("copy"),
+    },
+    {
+      kind: "submenu",
+      id: "paste",
+      label: t("ribbon.paste"),
+      icon: "paste",
+      shortcut: shortcutLabel("paste", mod),
+      disabled: !canPaste,
+      items: [
+        {
+          kind: "item",
+          id: "paste-plain",
+          label: t("ribbon.paste"),
+          onPick: () => actions.clipboard("paste"),
+        },
+        {
+          kind: "item",
+          id: "paste-here",
+          label: t("menu.pasteHere"),
+          onPick: () => actions.pasteAt(at),
+        },
+      ],
+    },
+    {
+      kind: "item",
+      id: "delete",
+      label: ids.length > 1 ? t("menu.deleteCount", { count: ids.length }) : t("menu.delete"),
+      icon: "trash",
+      shortcut: shortcutLabel("delete", mod),
+      disabled: locked,
+      onPick: actions.remove,
+    },
+    menuSeparator,
+    // 编辑文字：唯一选中的元素（图形 / 文本框 / 连接线都能带文字）
+    only && {
+      kind: "item",
+      id: "edit-text",
+      label: t("menu.editText"),
+      icon: "vectorText",
+      disabled: false,
+      onPick: actions.editText,
+    },
+    selection.grouped === true
+      ? arrangeItem("ungroup", t("ribbon.menu.ungroup"), { kind: "ungroup" })
+      : arrangeItem("group", t("ribbon.menu.group"), { kind: "group" }, ids.length < 2),
+    // 只选了连接线：线型 / 箭头
+    allOf("connector") && connectorStyle,
+    {
+      kind: "submenu",
+      id: "align",
+      label: t("ribbon.align"),
+      icon: "align",
+      disabled: locked || ids.length < 2,
+      items: ALIGNMENTS.map(([alignment, key]) =>
+        arrangeItem(`align-${alignment}`, t(`ribbon.menu.${key}`), {
+          kind: "align",
+          alignment,
+          target: "selection",
+        }),
+      ),
+    },
+    {
+      kind: "submenu",
+      id: "flip",
+      label: t("ribbon.flip"),
+      icon: "flip",
+      disabled: locked || allOf("text", "connector"),
+      items: [
+        arrangeItem("flip-horizontal", t("ribbon.menu.flipHorizontal"), {
+          kind: "flip",
+          horizontal: true,
+        }),
+        arrangeItem("flip-vertical", t("ribbon.menu.flipVertical"), {
+          kind: "flip",
+          horizontal: false,
+        }),
+      ],
+    },
+    {
+      kind: "submenu",
+      id: "rotate",
+      label: t("ribbon.rotate"),
+      icon: "rotate",
+      disabled: locked,
+      items: [
+        arrangeItem("rotate-right", t("ribbon.menu.rotateClockwise"), { kind: "rotate", degrees: 90 }),
+        arrangeItem("rotate-left", t("ribbon.menu.rotateCounterClockwise"), { kind: "rotate", degrees: -90 }),
+      ],
+    },
+    menuSeparator,
+    actions.saveSelectionAsSymbol && {
+      kind: "item",
+      id: "add-to-library",
+      label: t("menu.addToLibrary"),
+      icon: "newLibrary",
+      disabled: false,
+      onPick: actions.saveSelectionAsSymbol,
+    },
+    // 唯一选中的是符号包里的符号：能直接跳到它所在的库
+    only?.stencil && actions.openLibraryDialog
+      ? {
+          kind: "item",
+          id: "open-library",
+          label: t("menu.openParentLibrary"),
+          icon: "predefinedLibrary",
+          disabled: false,
+          onPick: actions.openLibraryDialog,
+        }
+      : null,
+    menuSeparator,
+    ...reorderItems(),
+    menuSeparator,
+    // 唯一选中且是图形：换成别的形状（位置与尺寸不变）
+    only?.kind === "shape" && replaceShape,
+    locked
+      ? {
+          kind: "item",
+          id: "unlock",
+          label: t("ribbon.menu.unlock"),
+          icon: "lock",
+          disabled: false,
+          onPick: () => actions.arrange({ kind: "unlock" }),
+        }
+      : {
+          kind: "item",
+          id: "lock",
+          label: t("ribbon.menu.lock"),
+          icon: "lock",
+          disabled: false,
+          onPick: () => actions.arrange({ kind: "lock" }),
+        },
+    menuSeparator,
+    {
+      kind: "item",
+      id: "format",
+      label: t("menu.formatShape"),
+      icon: "stylePanel",
+      disabled: false,
+      onPick: () => actions.openPanel("style"),
+    },
+  ];
+}
+
+/** 画布空白处的右键菜单：工具、粘贴、按类型全选、显示开关、页面与视图。 */
+export function buildCanvasMenu({
+  view,
+  autoExpand,
+  canPaste,
+  at,
+  hasContent,
+  mod,
+  t,
+  actions,
+}: CanvasMenuContext): ContextMenuEntry[] {
+  const toggle = (
+    id: string,
+    label: string,
+    checked: boolean,
+    apply: () => void,
+  ): MenuCheckbox => ({ kind: "checkbox", id, label, checked, onPick: apply });
+  const viewToggle = (
+    key: "grid" | "ruler" | "pageBreak" | "guides" | "snap",
+    label: string,
+  ): MenuCheckbox =>
+    toggle(
+      `toggle-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
+      label,
+      view[key],
+      () => actions.setView({ [key]: !view[key] }),
+    );
+  const selectAll = (
+    id: string,
+    label: string,
+    kinds: RenderItemKind[],
+    icon: MenuItem["icon"],
+  ): MenuItem => ({ kind: "item", id, label, icon, onPick: () => actions.selectByKind(kinds) });
+  const paste = (items: ContextMenuEntry[]): MenuSubmenu => ({
+    kind: "submenu",
+    id: "paste",
+    label: t("ribbon.paste"),
+    icon: "paste",
+    shortcut: shortcutLabel("paste", mod),
+    disabled: !canPaste,
+    items,
+  });
+  const pasteItems: ContextMenuEntry[] = [
+    {
+      kind: "item",
+      id: "paste-plain",
+      label: t("ribbon.paste"),
+      onPick: () => actions.clipboard("paste"),
+    },
+    {
+      kind: "item",
+      id: "paste-here",
+      label: t("menu.pasteHere"),
+      onPick: () => actions.pasteAt(at),
+    },
+  ];
+  return [
+    {
+      kind: "item",
+      id: "select-tool",
+      label: t("ribbon.select"),
+      icon: "select",
+      disabled: false,
+      onPick: () => actions.setTool("select"),
+    },
+    menuSeparator,
+    paste(pasteItems),
+    menuSeparator,
+    selectAll("select-connectors", t("menu.selectAllConnectors"), ["connector"], "connector"),
+    selectAll("select-shapes", t("menu.selectAllShapes"), ["shape"], "shapes"),
+    selectAll("select-texts", t("menu.selectAllTexts"), ["text"], "vectorText"),
+    menuSeparator,
+    viewToggle("grid", t("ribbon.gridlines")),
+    toggle("toggle-auto-expand", t("ribbon.autoExpand"), autoExpand, () =>
+      actions.page({ kind: "set_auto_expand", enabled: !autoExpand }),
+    ),
+    viewToggle("ruler", t("ribbon.showRuler")),
+    viewToggle("pageBreak", t("ribbon.pageBreak")),
+    viewToggle("guides", t("ribbon.guides")),
+    viewToggle("snap", t("menu.snap")),
+    menuSeparator,
+    {
+      kind: "item",
+      id: "fit-to-drawing",
+      label: t("ribbon.fitToDrawing"),
+      icon: "fitToDrawing",
+      disabled: !hasContent,
+      onPick: () => actions.page({ kind: "fit_to_drawing" }),
+    },
+    {
+      kind: "item",
+      id: "recenter",
+      label: t("menu.center"),
+      icon: "moveAnchor",
+      disabled: false,
+      onPick: actions.recenterView,
+    },
+  ];
+}
+
+/** 页面标签的右键菜单：新建 / 删除 / 复制 / 重命名 / 左移 / 右移。 */
+export function buildPageMenu({
+  index,
+  pageCount,
+  actions,
+  t,
+}: PageMenuContext): ContextMenuEntry[] {
+  const entry = (id: string, label: string, action: PageAction, disabled = false): MenuItem => ({
+    kind: "item",
+    id,
+    label,
+    disabled,
+    onPick: () => actions.page(action),
+  });
+  return [
+    entry("page-add", t("menu.page.add"), { kind: "add" }),
+    entry("page-delete", t("menu.page.delete"), { kind: "delete", index }, pageCount <= 1),
+    entry("page-duplicate", t("menu.page.duplicate"), { kind: "duplicate", index }),
+    {
+      kind: "item",
+      id: "page-rename",
+      label: t("menu.page.rename"),
+      disabled: false,
+      onPick: actions.rename,
+    },
+    entry(
+      "page-move-left",
+      t("menu.page.moveLeft"),
+      { kind: "move", index, to: index - 1 },
+      index === 0,
+    ),
+    entry(
+      "page-move-right",
+      t("menu.page.moveRight"),
+      { kind: "move", index, to: index + 1 },
+      index >= pageCount - 1,
+    ),
+  ];
+}

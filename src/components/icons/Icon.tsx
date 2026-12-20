@@ -125,12 +125,13 @@ import {
 
 import { cn } from "@/lib/utils";
 import { customIcons, type IconDraw } from "./customIcons";
+import { templateIcons } from "./templateIcons";
 
 type IconDef = { lucide: LucideIcon } | { draw: IconDraw };
 
 /**
  * 线性图标：直接取 lucide（同属 24 网格、2px 描边），统一走 icon-ink 色。
- * 自绘双色图标见 customIcons.tsx。
+ * 自绘双色图标见 customIcons.tsx；首页模板目录的小图标（「全部」与各子分类）见 templateIcons.tsx。
  */
 const lucideIcons = {
   // 快捷访问栏与通用
@@ -293,9 +294,11 @@ const registry: Record<string, IconDef> = {
     Object.entries(lucideIcons).map(([name, icon]) => [name, { lucide: icon }]),
   ),
   ...Object.fromEntries(Object.entries(customIcons).map(([name, draw]) => [name, { draw }])),
+  ...Object.fromEntries(Object.entries(templateIcons).map(([name, draw]) => [name, { draw }])),
 };
 
-export type IconName = keyof typeof lucideIcons | keyof typeof customIcons;
+export type IconName =
+  keyof typeof lucideIcons | keyof typeof customIcons | keyof typeof templateIcons;
 
 export interface IconProps {
   name: IconName;

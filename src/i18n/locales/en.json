@@ -561,7 +561,16 @@
     "fitWhole": "Fit page",
     "slideshow": "Slideshow",
     "deletePage": "Delete page",
-    "switchPage": "Switch to this page"
+    "switchPage": "Switch to this page",
+    "focusOn": "Enter focus mode: canvas only",
+    "focusOff": "Exit focus mode",
+    "zoomMenu": "Zoom menu",
+    "actualSize": "Actual size",
+    "pagesMenu": "Choose a page",
+    "pageNavHint": "Drag inside the small window at the bottom right to pan the canvas",
+    "presentCurrent": "Play from the current page",
+    "scrollTabsLeft": "Scroll page tabs left",
+    "scrollTabsRight": "Scroll page tabs right"
   },
   "start": {
     "new": "New",
@@ -721,7 +730,8 @@
       "escHint": "Press Esc to exit the slideshow",
       "endTitle": "The end",
       "endHint": "Press once more to exit the slideshow"
-    }
+    },
+    "navigator": "Page navigator"
   },
   "shadow": {
     "none": "No shadow",
@@ -902,5 +912,51 @@
     "chart_line": "Website traffic trend chart",
     "chart_gantt": "Project schedule Gantt chart",
     "chart_compare": "Product sales comparison"
+  },
+  "menu": {
+    "element": "Shape menu",
+    "canvas": "Canvas menu",
+    "pageTab": "Page menu",
+    "delete": "Delete",
+    "deleteCount": "Delete ({{count}})",
+    "pasteHere": "Paste here",
+    "editText": "Edit text",
+    "addToLibrary": "Add to My Libraries",
+    "openParentLibrary": "Open the library it belongs to",
+    "connectorStyle": "Line style / arrows",
+    "formatShape": "Shape format",
+    "selectAllConnectors": "Select all connectors",
+    "selectAllShapes": "Select all shapes",
+    "selectAllTexts": "Select all text boxes",
+    "snap": "Snap & glue",
+    "center": "Center",
+    "page": {
+      "add": "New page",
+      "delete": "Delete",
+      "duplicate": "Duplicate",
+      "rename": "Rename",
+      "moveLeft": "Move left",
+      "moveRight": "Move right"
+    }
+  },
+  "ruler": {
+    "unitMenu": "Ruler units",
+    "unit": {
+      "mm": "Millimeters",
+      "cm": "Centimeters",
+      "in": "Inches",
+      "pt": "Points"
+    }
+  },
+  "colorBand": {
+    "scope": "Applies to",
+    "fill": "Fill",
+    "fillAndLine": "Fill and line",
+    "text": "Text",
+    "hintFill": "Click to set the fill color; Shift-click to set the line color",
+    "hintLine": "Click to set the line color",
+    "hintBoth": "Click to set both the fill and the line color",
+    "hintText": "Click to set the text color",
+    "hintEmpty": "Select a shape, text box or connector first"
   }
 }

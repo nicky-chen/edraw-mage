@@ -7,6 +7,7 @@ import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { ElementKindTag } from "@/lib/types/bindings/ElementKindTag";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { PageStats } from "@/lib/types/bindings/PageStats";
+import type { Point } from "@/lib/types/bindings/Point";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
@@ -65,9 +66,11 @@ const EMPTY_LAST_USED: LastUsedStyle = { fill: null, stroke: null, shadow: null 
 /** 画布的显示开关（视图选项卡的「显示」组）。 */
 export interface ViewSettings {
   ruler: boolean;
-  /** 参考线：吸附命中时画出的对齐线。这个开关同时管吸不吸附——关掉后拖动不再吸附
-   *  （手势帧带 `snap: false`），按住 Alt 可以临时不吸。 */
+  /** 参考线：吸附命中时画出的对齐线。只管画不画线，不管吸不吸附（吸附另有 `snap`）。 */
   guides: boolean;
+  /** 粘附：拖动时吸到参考线 / 邻居上。关掉后拖动不再吸附（手势帧带 `snap: false`），
+   *  按住 Alt 可以临时不吸。 */
+  snap: boolean;
   grid: boolean;
   /** 分页符：内容伸出页面时，把邻接的「页」用虚线框画出来。 */
   pageBreak: boolean;
@@ -85,6 +88,7 @@ export interface ViewSettings {
 export const DEFAULT_VIEW: ViewSettings = {
   ruler: true,
   guides: true,
+  snap: true,
   grid: false,
   pageBreak: true,
   margins: true,
@@ -97,6 +101,7 @@ export const DEFAULT_VIEW: ViewSettings = {
 export const PERSISTED_VIEW = [
   "ruler",
   "guides",
+  "snap",
   "grid",
   "pageBreak",
   "margins",
@@ -115,7 +120,26 @@ export interface EditorActions {
   setTool: (tool: Tool) => void;
   /** 对当前选择集做排列类操作。 */
   arrange: (action: ArrangeAction) => void;
+  /** 剪贴板：复制 / 剪切 / 粘贴 / 再制。 */
   clipboard: (action: ClipboardAction) => void;
+  /** 「粘贴到此处」：把剪贴板内容的包围盒中心放到 `at`（文档坐标）。 */
+  pasteAt: (at: Point) => void;
+  /** 删除当前选择集。 */
+  remove: () => void;
+  /** 进入文字编辑：编辑唯一选中的元素。 */
+  editText: () => void;
+  undo: () => void;
+  redo: () => void;
+  /** 取消选择。 */
+  selectNone: () => void;
+  /** 视图回到居中：平移归零。 */
+  recenterView: () => void;
+  /** 专注模式：只留画布（功能区、左栏、面板、状态栏都不画），Esc 退出。 */
+  focusMode: boolean;
+  setFocusMode: (on: boolean) => void;
+  /** 页面导航器（画布右下角的小窗）：开着时在里面拖动就平移视图。 */
+  pageNav: boolean;
+  setPageNav: (on: boolean) => void;
   /** 对当前选择集改样式（为 null 的字段不改）。 */
   setStyle: (req: StyleChange) => void;
   /** 对当前选择集里带文字的元素改文字样式。 */
@@ -127,13 +151,13 @@ export interface EditorActions {
   insertStyledText: (style: TextStylePatch, size: { width: number; height: number }) => void;
   /** 插入空白页（插到当前页之后并切过去）。 */
   addPage: () => void;
-  /** 对当前页做页面设置（尺寸 / 背景色）。 */
+  /** 对当前页做页面设置（尺寸 / 背景色 / 复制 / 移动…）。 */
   page: (action: PageAction) => void;
   /** 格式刷：把 `source` 的样式套到 `targets`。 */
   copyStyle: (source: string, targets: string[]) => void;
   /** 内置主题目录（会话建立时取一次，顺序即界面上的展示顺序）。 */
   themes: ThemeSummary[];
-  /** 当前页最近套用的主题；null 表示没套过，或套过之后换了文档 / 页面。 */
+  /** 当前页最近套用的主题，连同它所在的文档与页面（给画廊 / 主题面板标出「当前」）。 */
   theme: string | null;
   /** 给当前页套用内置主题（按 id）。 */
   applyTheme: (theme: string) => void;
@@ -263,6 +287,17 @@ const EMPTY_ACTIONS: EditorActions = {
   setTool: noop,
   arrange: noop,
   clipboard: noop,
+  pasteAt: noop,
+  remove: noop,
+  editText: noop,
+  undo: noop,
+  redo: noop,
+  selectNone: noop,
+  recenterView: noop,
+  focusMode: false,
+  setFocusMode: noop,
+  pageNav: false,
+  setPageNav: noop,
   setStyle: noop,
   setTextStyle: noop,
   insertText: noop,

@@ -55,8 +55,10 @@ import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
-import type { TextHit } from "@/lib/types/bindings/TextHit";import { CanvasStage } from "./CanvasStage";
+import type { TextHit } from "@/lib/types/bindings/TextHit";
+import { CanvasStage } from "./CanvasStage";
 import { ErrorBanner } from "./ErrorBanner";
+import { PageNavigator } from "./PageNavigator";
 import { CustomSlideshow, Slideshow, type SlideshowState } from "./Slideshow";
 import {
   PAGE,
@@ -75,6 +77,8 @@ import {
 import { AVAILABLE_RAILS, LeftRail, type RailItemId } from "./LeftRail";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
+import { isMacPlatform, matchesShortcut as matchesEditorShortcut } from "./shortcuts";
+import { clipboardAction as clipboardRequest } from "@/lib/ipc";
 
 export interface EditorViewProps {
   /** 文档会话（场景状态与全部编辑命令）。 */
@@ -266,6 +270,19 @@ const ARROW_NUDGES: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 };
 
+/** 不靠 Shift 区分行为的快捷键：按着 Shift 也照做（一直以来的行为，⌘⇧C 也是复制）。
+ *  只有靠 Shift 分出两个动作的键（Z：撤销 / 重做，G：组合 / 取消组合）才严格比对。 */
+function looseShortcut(
+  event: KeyboardEvent,
+  id: "copy" | "cut" | "paste" | "selectAll" | "duplicate" | "redoAlt",
+): boolean {
+  return matchesEditorShortcut(
+    { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, shiftKey: false },
+    id,
+    isMacPlatform(),
+  );
+}
+
 /** 回车会「激活」的控件（按钮、链接、各角色控件）：回车落在它们上归激活，不当成进入文字编辑。 */
 const ACTIVATABLE =
   "button, a, [role='button'], [role='menuitem'], [role='tab'], [role='checkbox'], [role='radio'], [role='option'], [role='slider'], [role='scrollbar'], [role='combobox']";
@@ -347,6 +364,10 @@ export function EditorView({
   /** 正在进行的幻灯片演示（要播放的页面下标）；null 表示没在演示。 */
   const [slideshow, setSlideshow] = useState<SlideshowState | null>(null);
   const [customSlideshow, setCustomSlideshow] = useState(false);
+  /** 专注模式：只留画布，功能区、左右栏、面板、状态栏都不画；Esc 或 ⌃⌘F 退出。 */
+  const [focusMode, setFocusMode] = useState(false);
+  /** 页面导航器（画布右下角的小窗）开着没有。 */
+  const [pageNav, setPageNav] = useState(false);
   /** 最近套用过的主题，连同它所在的文档与页面（给画廊 / 主题面板标出「当前」）。 */
   const [appliedTheme, setAppliedTheme] = useState<{
     theme: string;
@@ -429,13 +450,16 @@ export function EditorView({
     const onKey = (event: KeyboardEvent) => {
       // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
-      if (slideshow || findOpen || selectByKindOpen || pasteSpecial) return;      // 输入控件里的按键归输入处理（window 目标没有 closest）
+      if (slideshow || findOpen || selectByKindOpen || pasteSpecial) return;
+      // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
+      if (document.querySelector("[data-context-menu]")) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, [contenteditable]")) {
         return;
       }
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
+      const mac = isMacPlatform();
       const nudge = !mod && ARROW_NUDGES[event.key];
       // 文字格式快捷键（Cmd / Ctrl + B / I / U）改的字段；有选中元素时才管（不改默认文字样式）
       const formatField = session.scene?.selection?.ids.length
@@ -455,15 +479,14 @@ export function EditorView({
         // 排在撤销 / 复制 / 再制之前：Cmd/Ctrl + Shift + C / D 是居中 / 等间距，不能被复制 / 再制抢走
         event.preventDefault();
         void session.arrange(arrangeAction, zoom);
-      } else if (mod && key === "z") {
+      } else if (matchesEditorShortcut(event, "undo", mac)) {
         event.preventDefault();
-        if (event.shiftKey) void session.redo(zoom);
-        else void session.undo(zoom);
-      } else if (mod && key === "y") {
-        // Windows 习惯的重做键（与 Ctrl / Cmd + Shift + Z 等价）
+        void session.undo(zoom);
+      } else if (matchesEditorShortcut(event, "redo", mac) || looseShortcut(event, "redoAlt")) {
+        // 重做：⌘⇧Z，或 Windows 习惯的 ⌘Y（Ctrl / Cmd + Shift + Z 等价）
         event.preventDefault();
         void session.redo(zoom);
-      } else if (mod && key === "a") {
+      } else if (looseShortcut(event, "selectAll")) {
         event.preventDefault();
         void session.selectAll(zoom);
       } else if (mod && key === "c") {
@@ -476,14 +499,20 @@ export function EditorView({
         // 浏览器默认把它当「收藏」，必须拦下
         event.preventDefault();
         void session.clipboard("duplicate", zoom);
-      } else if (mod && key === "g") {
+      } else if (
+        matchesEditorShortcut(event, "group", mac) ||
+        matchesEditorShortcut(event, "ungroup", mac)
+      ) {
         event.preventDefault();
         void session.arrange({ kind: event.shiftKey ? "ungroup" : "group" }, zoom);
       } else if (formatField) {
         // 文字格式快捷键（Cmd / Ctrl + B / I / U）：作用于选中元素的整段文字。全部选中元素都开着
         // 才关，否则开（混合态按一下全开，再按一下全关）
         event.preventDefault();
-        const on = everyTextStyle(selectionTextStyles(session.scene), (style) => style[formatField]);
+        const on = everyTextStyle(
+          selectionTextStyles(session.scene),
+          (style) => style[formatField],
+        );
         void session.setTextStyle(formatToggle(formatField, !on), zoom);
       } else if (mod && key === "f") {
         // 浏览器默认把它当「查找」，必须拦下
@@ -496,7 +525,8 @@ export function EditorView({
       } else if (event.key === "F5") {
         // F5 从首页开始演示，Shift + F5 从当前页开始
         event.preventDefault();
-        present(event.shiftKey ? "current" : "first");      } else if (nudge) {
+        present(event.shiftKey ? "current" : "first");
+      } else if (nudge) {
         event.preventDefault();
         const step = event.shiftKey ? NUDGE_BIG_STEP : NUDGE_STEP;
         void session.arrange({ kind: "nudge", dx: nudge[0] * step, dy: nudge[1] * step }, zoom);
@@ -516,13 +546,22 @@ export function EditorView({
           void session.cancel(zoom);
           return;
         }
+        // 专注模式里按 Esc：先退出专注模式，选择集不动
+        if (focusMode) {
+          setFocusMode(false);
+          return;
+        }
+        // 专注模式里按 Esc：先退出专注模式，选择集不动
+        if (focusMode) {
+          setFocusMode(false);
+          return;
+        }
         void session.selectNone(zoom);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [session, zoom, slideshow, findOpen, selectByKindOpen, pasteSpecial, present]);
-
+  }, [session, zoom, slideshow, findOpen, selectByKindOpen, pasteSpecial, focusMode, present]);
   const closeLibrary = useCallback(() => setLibraryOpen(false), []);
   const closeFind = useCallback(() => setFindOpen(false), []);
   const insert = session.insert;
@@ -896,6 +935,23 @@ export function EditorView({
       });
   };
 
+  // ⌃⌘F（其他平台 Ctrl+F）切换专注模式：与上面那条键盘处理分开挂（那条里 Ctrl / Cmd + F 是查找）
+  useEffect(() => {
+    if (slideshow) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector("[data-context-menu]")) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest("input, textarea, [contenteditable]")) return;
+      const mac = isMacPlatform();
+      if (matchesEditorShortcut(event, "focusMode", mac)) {
+        event.preventDefault();
+        setFocusMode((on) => !on);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [slideshow]);
+
   // 功能区与面板能做的动作：它们只认 lib 里的契约，不反向依赖编辑器
   const actions: EditorActions = {
     scene,
@@ -908,6 +964,23 @@ export function EditorView({
       else if (action === "copy" || action === "cut") void copyOrCut(action);
       else void session.clipboard(action, zoom);
     },
+    // 「粘贴到此处」：剪贴板内容的中心落到右键的位置上，不逐次错位
+    pasteAt: (at) => void runThenRefresh(() => clipboardRequest({ action: "paste", zoom, at })),
+    remove: () => void session.remove(zoom),
+    // 进入文字编辑：编辑唯一选中的元素
+    editText: () => {
+      const [only] = scene?.selection?.ids ?? [];
+      if (only) setEditingId(only);
+    },
+    undo: () => void session.undo(zoom),
+    redo: () => void session.redo(zoom),
+    selectNone: () => void session.selectNone(zoom),
+    // 视图回到居中：平移归零
+    recenterView: () => setPan({ x: 0, y: 0 }),
+    focusMode,
+    setFocusMode,
+    pageNav,
+    setPageNav,
     setStyle: (req) => void session.setStyle(req, zoom),
     setTextStyle: (patch) => void session.setTextStyle(patch, zoom),
     // 「文本」按钮：文本框放到可视区正中（平移、放大后也在看得见的地方）
@@ -1037,7 +1110,67 @@ export function EditorView({
         onBack();
       }),
     pageStats: () => docStats(),
-    insertSymbolChar,  };
+    insertSymbolChar,
+  };
+
+  /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
+  const stage = (
+    <div className="relative flex min-w-0 flex-1">
+      <CanvasStage
+        zoom={zoom}
+        pan={pan}
+        onPanChange={setPan}
+        onZoomAt={zoomAt}
+        onViewportChange={setViewport}
+        editingId={editingId}
+        onEditingChange={setEditingId}
+        session={session}
+        tool={tool}
+        onToolChange={setTool}
+        view={view}
+        onOpenSettings={onOpenSettings}
+        onSymbolDrop={(payload, point) => {
+          // `包/符号` 是符号包里的符号（形状给替身矩形）；其余是内置形状
+          const shape = splitSymbolId(payload.symbol).shape;
+          insertSymbolAt(shape, payload.stencil, point.x, point.y);
+        }}
+        drawTool={drawTool}
+        connectorKind={connectorKind}
+        avoidObstacles={avoidObstacles}
+        repeatTool={repeatTool}
+        nestedPick={nestedPick}
+        formatBrush={formatBrush}
+      />
+      {pageNav && scene && viewport.width > 0 && viewport.height > 0 && (
+        <PageNavigator
+          viewport={viewport}
+          zoom={zoom}
+          page={pageSize}
+          pan={pan}
+          items={scene.items}
+          onPanChange={setPan}
+        />
+      )}
+    </div>
+  );
+
+  // 专注模式：只留画布（页面导航器照常可用），Esc 或 ⌃⌘F 退出；功能区、左右栏、面板、状态栏都不画
+  if (focusMode) {
+    return (
+      <EditorActionsContext.Provider value={actions}>
+        <div
+          className="relative flex min-h-0 flex-1 flex-col"
+          data-view="editor"
+          data-focus-mode=""
+        >
+          {stage}
+          <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
+          {slideshow && <Slideshow pages={slideshow.pages} onClose={() => setSlideshow(null)} />}
+          {session.error && <ErrorBanner message={session.error} onClose={session.clearError} />}
+        </div>
+      </EditorActionsContext.Provider>
+    );
+  }
 
   return (
     <EditorActionsContext.Provider value={actions}>
@@ -1071,31 +1204,8 @@ export function EditorView({
             ) : (
               <LibraryPane onOpenDialog={() => setLibraryOpen(true)} />
             ))}
-          <CanvasStage
-            zoom={zoom}
-            pan={pan}
-            onPanChange={setPan}
-            onZoomAt={zoomAt}
-            onViewportChange={setViewport}
-            editingId={editingId}
-            onEditingChange={setEditingId}
-            session={session}
-            tool={tool}
-            onToolChange={setTool}
-            view={view}
-            onSymbolDrop={(payload, point) => {
-              // `包/符号` 是符号包里的符号（形状给替身矩形）；其余是内置形状
-              const shape = splitSymbolId(payload.symbol).shape;
-              insertSymbolAt(shape, payload.stencil, point.x, point.y);
-            }}
-            drawTool={drawTool}
-            connectorKind={connectorKind}
-            avoidObstacles={avoidObstacles}
-            repeatTool={repeatTool}
-            nestedPick={nestedPick}
-            formatBrush={formatBrush}
-          />
-          <RightRail active={panel} resume={lastPanel} onSelect={changePanel} />
+          {stage}
+          <RightRail active={panel} resume={lastPanel} onSelect={changePanel} />{" "}
           {panel && (
             <aside className="flex w-right-panel shrink-0 flex-col border-l border-border bg-background">
               {panel === "guide" ? (
@@ -1109,14 +1219,22 @@ export function EditorView({
         <StatusBar
           zoom={zoom}
           onZoomChange={changeZoom}
-          shapeCount={scene?.items.length ?? 0}
+          // 形状数不含连接线：数的是图形与文本框
+          shapeCount={scene?.items.filter((item) => item.kind !== "connector").length ?? 0}
           pages={pages}
           activePage={activePage}
           onPageAdd={() => void session.page({ kind: "add" }, zoom)}
           onPageSwitch={(index) => void session.page({ kind: "switch", index }, zoom)}
           onPageRename={(index, name) => void session.page({ kind: "rename", index, name }, zoom)}
           onPageDelete={(index) => void session.page({ kind: "delete", index }, zoom)}
+          onPageMove={(index, to) => void session.page({ kind: "move", index, to }, zoom)}
           onFitPage={fitPage}
+          onFitWidth={fitWidth}
+          onPresent={() => present("current")}
+          focusMode={focusMode}
+          onFocusModeChange={setFocusMode}
+          pageNav={pageNav}
+          onPageNavChange={setPageNav}
         />
         <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
         {saveSymbolOpen && (

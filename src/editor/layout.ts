@@ -13,8 +13,108 @@ export const PAGE: PageSize = { width: 842, height: 595 };
 /** 页边距（pt）：视图选项卡的「页边距」在页面四边内缩这么多画线。取参考软件的默认值。 */
 export const PAGE_MARGIN = 37.7953;
 
-/** 标尺刻度（pt）：细刻度 10，粗刻度 50，数字每 100。 */
-export const RULER = { minor: 10, major: 50, label: 100 } as const;
+/** 网格线间距（pt）：固定在文档坐标里，不随缩放变疏密。 */
+export const GRID_SIZE = 10;
+
+// ---- 标尺：单位与自适应刻度 ----
+
+/** 标尺的单位。文档单位是 pt；毫米 / 厘米 / 英寸只是显示上的换算，不动文档。 */
+export type RulerUnit = "mm" | "cm" | "in" | "pt";
+
+/** 全部单位，顺序即菜单里的顺序。 */
+export const RULER_UNITS: readonly RulerUnit[] = ["mm", "cm", "in", "pt"];
+
+/** 一个单位是多少 pt（1 英寸 = 72 pt = 25.4 mm，所以 1 mm = 72 / 25.4 pt）。 */
+const UNIT_PT: Record<RulerUnit, number> = {
+  mm: 72 / 25.4,
+  cm: 72 / 2.54,
+  in: 72,
+  pt: 1,
+};
+
+/** 文档坐标（pt）→ 标尺单位的数值。 */
+export function toRulerUnit(pt: number, unit: RulerUnit): number {
+  return pt / UNIT_PT[unit];
+}
+
+/** 标尺单位的数值 → 文档坐标（pt）。 */
+export function fromRulerUnit(value: number, unit: RulerUnit): number {
+  return value * UNIT_PT[unit];
+}
+
+/** 相邻细刻度在屏幕上至少这么多像素（再密就糊成一片）。 */
+export const RULER_MIN_MINOR_PX = 6;
+/** 相邻两个数字在屏幕上至少这么多像素（三位数的数字约 20 像素宽，再密就叠在一起）。 */
+export const RULER_MIN_LABEL_PX = 60;
+
+export interface RulerScale {
+  /** 细刻度的间隔（单位）。 */
+  minor: number;
+  /** 粗刻度的间隔（单位）：细刻度里隔几个画长一点。 */
+  major: number;
+  /** 标数字的间隔（单位）：取 1 / 2 / 5 × 10ⁿ。 */
+  label: number;
+}
+
+/** 「1 / 2 / 5 × 10ⁿ」里不小于 `min` 的最小一个。 */
+function niceStep(min: number): number {
+  const power = 10 ** Math.floor(Math.log10(min));
+  for (const mantissa of [1, 2, 5, 10]) {
+    if (mantissa * power >= min * (1 - 1e-9)) return mantissa * power;
+  }
+  return power;
+}
+
+/** 「1 / 2 / 5 × 10ⁿ」形式的步长的尾数（1 / 2 / 5）。 */
+function mantissaOf(step: number): number {
+  return Math.round(step / 10 ** Math.floor(Math.log10(step) + 1e-9));
+}
+
+/** 粗刻度（1 / 2 / 5 × 10ⁿ）的整数等分里能当细刻度的几档，从小到大。 */
+function minorCandidates(major: number): number[] {
+  const base = 10 ** Math.floor(Math.log10(major) + 1e-9);
+  return [base / 10, base / 5, mantissaOf(major) === 1 ? base / 2 : base];
+}
+
+/**
+ * 标尺刻度：随缩放自适应。数字间隔取屏幕上不小于 [`RULER_MIN_LABEL_PX`] 的最小「1 / 2 / 5 × 10ⁿ」，
+ * 粗刻度是它的一半（1 和 2 结尾）或五分之一（5 结尾），细刻度是粗刻度里屏幕上不小于
+ * [`RULER_MIN_MINOR_PX`] 的最大整数等分——缩得很小不会挤成一片，放得很大数字也不会隔着半屏。
+ */
+export function rulerScale(unit: RulerUnit, zoom: number): RulerScale {
+  const label = niceStep(RULER_MIN_LABEL_PX / (UNIT_PT[unit] * zoom));
+  const major = mantissaOf(label) === 5 ? label / 5 : label / 2;
+  const minor =
+    minorCandidates(major)
+      .filter((step) => step * UNIT_PT[unit] * zoom >= RULER_MIN_MINOR_PX * (1 - 1e-9))
+      .at(-1) ?? major;
+  return { minor, major, label };
+}
+
+/** 标尺上的数字：去掉浮点噪声（步长 0.1 的第 3 格是 0.30000000000000004），最多留 4 位小数。 */
+export function rulerLabel(value: number): string {
+  return String(Number(value.toFixed(4)));
+}
+
+/** 标尺单位的本地偏好键：它是看图的习惯，不是文档状态。 */
+const RULER_UNIT_KEY = "editor.rulerUnit";
+
+export function readRulerUnit(): RulerUnit {
+  try {
+    const stored = window.localStorage.getItem(RULER_UNIT_KEY);
+    return (RULER_UNITS as readonly string[]).includes(stored ?? "") ? (stored as RulerUnit) : "mm";
+  } catch {
+    return "mm";
+  }
+}
+
+export function writeRulerUnit(unit: RulerUnit) {
+  try {
+    window.localStorage.setItem(RULER_UNIT_KEY, unit);
+  } catch {
+    // 存不下就只在本次会话生效
+  }
+}
 
 /** 页面四周至少留出的工作区留白（pt）。 */
 const VIEWPORT_MARGIN = { x: 150, y: 130 } as const;
@@ -142,6 +242,79 @@ export function zoomedPan(
   return {
     x: home.x - (anchor.x - ((anchor.x - now.x) / zoom) * next),
     y: home.y - (anchor.y - ((anchor.y - now.y) / zoom) * next),
+  };
+}
+
+/** 视口里当前看得见的范围（页面坐标）：不加任何让边，就是视口本身。页面导航器照它画视口框。 */
+export function viewportRect(
+  viewportWidth: number,
+  viewportHeight: number,
+  zoom: number,
+  origin: ViewportPoint,
+): Bounds {
+  return {
+    min_x: -origin.x / zoom,
+    min_y: -origin.y / zoom,
+    max_x: (viewportWidth - origin.x) / zoom,
+    max_y: (viewportHeight - origin.y) / zoom,
+  };
+}
+
+/**
+ * 把一个范围按比例装进 `width × height` 的框（居中，四周至少留 `inset`）：
+ * 返回缩放与内容在框里的左上角。页面导航器按它把指针位置换回页面坐标。
+ */
+export function fitBounds(
+  bounds: Bounds,
+  width: number,
+  height: number,
+  inset = 0,
+): { scale: number; left: number; top: number } {
+  const boundsWidth = bounds.max_x - bounds.min_x;
+  const boundsHeight = bounds.max_y - bounds.min_y;
+  const scale = Math.min(
+    (width - 2 * inset) / Math.max(boundsWidth, 1e-6),
+    (height - 2 * inset) / Math.max(boundsHeight, 1e-6),
+  );
+  return {
+    scale,
+    left: inset + (width - 2 * inset - boundsWidth * scale) / 2,
+    top: inset + (height - 2 * inset - boundsHeight * scale) / 2,
+  };
+}
+
+/** 视口中心落在页面坐标 `center` 上时的平移偏移（能不能滚到那里由 `pagePlacement` 限制）。 */
+export function panCenteredAt(
+  viewportWidth: number,
+  viewportHeight: number,
+  zoom: number,
+  page: PageSize,
+  center: ViewportPoint,
+): Pan {
+  const home = pageOrigin(viewportWidth, viewportHeight, zoom, page);
+  return {
+    x: home.x - viewportWidth / 2 + center.x * zoom,
+    y: home.y - viewportHeight / 2 + center.y * zoom,
+  };
+}
+
+/**
+ * 页面导航器里画的世界范围（页面坐标）：页面加上视口能滚到的全部位置——平移到头时视口也不会出这个框。
+ * 视口比页面大时（缩小看整页）范围跟着视口走，页面在框里只占中间一块。
+ */
+export function navigatorWorld(
+  viewportWidth: number,
+  viewportHeight: number,
+  zoom: number,
+  page: PageSize,
+  pan: Pan,
+): Bounds {
+  const { home, reach } = pagePlacement(viewportWidth, viewportHeight, zoom, page, pan);
+  return {
+    min_x: Math.min(0, -(home.x + reach.x) / zoom),
+    min_y: Math.min(0, -(home.y + reach.y) / zoom),
+    max_x: Math.max(page.width, (viewportWidth - home.x + reach.x) / zoom),
+    max_y: Math.max(page.height, (viewportHeight - home.y + reach.y) / zoom),
   };
 }
 

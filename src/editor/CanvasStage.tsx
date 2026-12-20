@@ -1,18 +1,38 @@
 import {
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  ContextMenu,
+  type ContextMenuEntry,
+  useContextMenuAnchor,
+} from "@/components/ui/ContextMenu";
 import { Icon } from "@/components/icons/Icon";
+import { COLOR_BAND } from "@/lib/colorBand";
+import { solidFill } from "@/lib/styleOptions";
 import { isSymbolDrag, readSymbolDrop, type SymbolDragPayload } from "@/library/symbolDrag";
 import { insertShape, pickAt } from "@/lib/ipc";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
+import {
+  formatShortcutField,
+  formatToggle,
+  styleChange,
+  strokePatch,
+  textStylePatch,
+  useEditorActions,
+  type DrawTool,
+  type Tool,
+  type ViewSettings,
+} from "@/lib/editorActions";
 import type { Endpoint } from "@/lib/types/bindings/Endpoint";
 import type { GestureKind } from "@/lib/types/bindings/GestureKind";
 import type { Handle } from "@/lib/types/bindings/Handle";
@@ -21,54 +41,144 @@ import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import {
-  formatShortcutField,
-  formatToggle,
-  useEditorActions,
-  type DrawTool,
-  type Tool,
-  type ViewSettings,
-} from "@/lib/editorActions";import {
+  GRID_SIZE,
   PAGE,
   PAGE_MARGIN,
-  RULER,
+  RULER_UNITS,
+  fromRulerUnit,
   pageOrigin,
   pagePlacement,
+  readRulerUnit,
+  rulerLabel,
+  rulerScale,
   rulerTicks,
+  toRulerUnit,
+  writeRulerUnit,
   type PageSize,
   type Pan,
+  type RulerUnit,
   type ViewportPoint,
 } from "./layout";
+import { buildCanvasMenu, buildElementMenu, type Translate } from "./contextMenus";
+import { useModifier } from "./shortcuts";
 import { unconstrained, type EditorSession, type GestureModifiers } from "./useEditorSession";
 
-/** 取色色带：色块 8×16，间距 1。色值是内容数据（调色板），不走界面令牌。 */
-const HUES = [0, 15, 30, 45, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
-const SHADES = [72, 55, 40, 27, 15];
-const GRAYS = [100, 92, 82, 70, 58, 45, 32, 18, 8, 0];
-const PALETTE = [
-  ...HUES.flatMap((hue) => SHADES.map((light) => `hsl(${hue} 78% ${light}%)`)),
-  ...GRAYS.map((light) => `hsl(0 0% ${light}%)`),
-];
+/** 取色色带的作用范围：点色块时改什么。 */
+type ColorScope = "fill" | "fillAndLine" | "text";
 
-function ColorStrip() {
-  const { t } = useTranslation();
+const COLOR_SCOPES: readonly ColorScope[] = ["fill", "fillAndLine", "text"];
+
+/** 点一下色块实际改什么：作用范围说的大类，再按选区的构成与 ⇧ 修正。 */
+type ColorIntent = "fill" | "fillAndLine" | "line" | "text";
+
+/** 选区里有什么：色带按它决定点色块是设填充还是设线条。 */
+interface ColorTargets {
+  /** 有图形或文本框：可以设填充。 */
+  fills: boolean;
+  /** 有连接线：只能改线条色。 */
+  connectors: boolean;
+}
+
+/** 点色块改什么：作用范围是文本就改文字色；⇧ + 点只改线条色；选区里只有连接线时也只有线条可改。 */
+function colorIntent(scope: ColorScope, shift: boolean, targets: ColorTargets): ColorIntent {
+  if (scope === "text") return "text";
+  if (shift || !targets.fills) return "line";
+  return scope === "fillAndLine" ? "fillAndLine" : "fill";
+}
+
+/** 色块的提示：按作用范围与选区的构成说清楚点了会改什么。 */
+function colorHint(t: Translate, scope: ColorScope, targets: ColorTargets): string {
+  if (!targets.fills && !targets.connectors) return t("colorBand.hintEmpty");
+  if (scope === "text") return t("colorBand.hintText");
+  if (!targets.fills) return t("colorBand.hintLine");
+  if (scope === "fillAndLine") return t("colorBand.hintBoth");
+  return t("colorBand.hintFill");
+}
+
+/** 取色器（自绘）：色带左端「作用范围」按钮上的图标。 */
+function Eyedropper() {
   return (
-    <div className="flex h-colorstrip shrink-0 items-center border-t border-border bg-background">
+    <svg
+      viewBox="0 0 24 24"
+      width={12}
+      height={12}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path d="m3 21 1-4 9-9 3 3-9 9-4 1Z" />
+      <path d="m14 6 2.5-2.5a2.1 2.1 0 0 1 3 3L17 9" />
+    </svg>
+  );
+}
+
+function ColorStrip({
+  targets,
+  onPick,
+  onOpenSettings,
+}: {
+  targets: ColorTargets;
+  /** 点色块：按作用范围、⇧ 与选区的构成算出来要改什么（见 `colorIntent`）。 */
+  onPick: (color: string, intent: ColorIntent) => void;
+  /** 右端的齿轮：打开「选项」对话框。 */
+  onOpenSettings: () => void;
+}) {
+  const { t } = useTranslation();
+  const [scope, setScope] = useState<ColorScope>("fill");
+  const scopeMenu = useContextMenuAnchor();
+  const scopeButton = useRef<HTMLButtonElement>(null);
+  const idle = !targets.fills && !targets.connectors;
+  const hint = colorHint(t, scope, targets);
+  const scopeItems: ContextMenuEntry[] = COLOR_SCOPES.map((option) => ({
+    kind: "checkbox",
+    id: `color-scope-${option}`,
+    label: t(`colorBand.${option}`),
+    checked: scope === option,
+    onPick: () => setScope(option),
+  }));
+  return (
+    <div
+      role="group"
+      aria-label={t("library.colorStrip")}
+      className="flex h-colorstrip shrink-0 items-center border-t border-border bg-background"
+    >
       <button
+        ref={scopeButton}
         type="button"
-        aria-label={t("library.colorStrip")}
-        title={t("library.colorStrip")}
-        className="flex h-full w-ruler items-center justify-center text-tertiary hover:text-foreground"
+        aria-label={t("colorBand.scope")}
+        title={t("colorBand.scope")}
+        aria-haspopup="menu"
+        aria-expanded={scopeMenu.open}
+        onPointerDown={scopeMenu.onPress}
+        onClick={(event) => scopeMenu.toggle(event.currentTarget)}
+        className="flex h-full w-ruler shrink-0 items-center justify-center gap-px text-tertiary hover:text-foreground"
       >
-        <Icon name="chevronRight" size={10} />
+        <Eyedropper />
+        <Icon name="caretDown" size={8} />
       </button>
+      {scopeMenu.anchor && (
+        <ContextMenu
+          label={t("colorBand.scope")}
+          anchor={scopeMenu.anchor}
+          items={scopeItems}
+          onClose={scopeMenu.close}
+          returnFocusTo={scopeButton}
+        />
+      )}
       <div className="flex min-w-0 flex-1 items-center gap-px overflow-hidden px-0.5">
-        {PALETTE.map((color) => (
+        {COLOR_BAND.map((color) => (
           <button
             key={color}
             type="button"
+            disabled={idle}
             aria-label={color}
-            title={color}
-            className="h-4 w-2 shrink-0"
+            title={hint}
+            onClick={(event) => onPick(color, colorIntent(scope, event.shiftKey, targets))}
+            className="h-4 w-2 shrink-0 enabled:hover:ring-1 enabled:hover:ring-inset enabled:hover:ring-foreground disabled:cursor-default disabled:opacity-40"
             style={{ backgroundColor: color }}
           />
         ))}
@@ -77,6 +187,7 @@ function ColorStrip() {
         type="button"
         aria-label={t("library.colorStripSettings")}
         title={t("library.colorStripSettings")}
+        onClick={onOpenSettings}
         className="flex h-full w-6 items-center justify-center text-foreground hover:text-primary"
       >
         <Icon name="settings" size={14} />
@@ -85,17 +196,28 @@ function ColorStrip() {
   );
 }
 
-/** 标尺刻度：页面原点为 0，向左 / 上为负。 */
-function useRuler(length: number, origin: number, zoom: number) {
+/** 标尺刻度：单位刻度随缩放自适应；页面原点为 0，向左 / 上为负。 */
+function useRuler(length: number, origin: number, zoom: number, unit: RulerUnit) {
+  const scale = rulerScale(unit, zoom);
   return {
-    minor: rulerTicks(length, origin, zoom, RULER.minor),
-    major: rulerTicks(length, origin, zoom, RULER.major),
-    labels: rulerTicks(length, origin, zoom, RULER.label),
+    minor: rulerTicks(length, origin, zoom, fromRulerUnit(scale.minor, unit)),
+    major: rulerTicks(length, origin, zoom, fromRulerUnit(scale.major, unit)),
+    labels: rulerTicks(length, origin, zoom, fromRulerUnit(scale.label, unit)),
   };
 }
 
-function HRuler({ width, origin, zoom }: { width: number; origin: number; zoom: number }) {
-  const { minor, major, labels } = useRuler(width, origin, zoom);
+function HRuler({
+  width,
+  origin,
+  zoom,
+  unit,
+}: {
+  width: number;
+  origin: number;
+  zoom: number;
+  unit: RulerUnit;
+}) {
+  const { minor, major, labels } = useRuler(width, origin, zoom, unit);
   return (
     <svg width={width} height={21} className="shrink-0 block" aria-hidden="true">
       <rect width={width} height={21} className="fill-background" />
@@ -129,15 +251,25 @@ function HRuler({ width, origin, zoom }: { width: number; origin: number; zoom: 
       })}
       {labels.map((v) => (
         <text key={`l${v}`} x={origin + v * zoom + 3} y={10} fontSize={9} className="fill-tertiary">
-          {v}
+          {rulerLabel(toRulerUnit(v, unit))}
         </text>
       ))}
     </svg>
   );
 }
 
-function VRuler({ height, origin, zoom }: { height: number; origin: number; zoom: number }) {
-  const { minor, major, labels } = useRuler(height, origin, zoom);
+function VRuler({
+  height,
+  origin,
+  zoom,
+  unit,
+}: {
+  height: number;
+  origin: number;
+  zoom: number;
+  unit: RulerUnit;
+}) {
+  const { minor, major, labels } = useRuler(height, origin, zoom, unit);
   return (
     <svg width={21} height={height} className="block shrink-0" aria-hidden="true">
       <rect width={21} height={height} className="fill-background" />
@@ -169,11 +301,23 @@ function VRuler({ height, origin, zoom }: { height: number; origin: number; zoom
           />
         );
       })}
-      {labels.map((v) => (
-        <text key={`l${v}`} x={2} y={origin + v * zoom + 9} fontSize={9} className="fill-tertiary">
-          {v}
-        </text>
-      ))}
+      {/* 数字旋转 90° 竖着排：标尺只有 21 宽，三位数横排放不下，负数更放不下 */}
+      {labels.map((v) => {
+        const y = origin + v * zoom;
+        return (
+          <text
+            key={`l${v}`}
+            x={10}
+            y={y}
+            fontSize={9}
+            textAnchor="middle"
+            transform={`rotate(-90 10 ${y})`}
+            className="fill-tertiary"
+          >
+            {rulerLabel(toRulerUnit(v, unit))}
+          </text>
+        );
+      })}
     </svg>
   );
 }
@@ -254,8 +398,8 @@ function Scrollbar({ vertical, track, visible, range, fraction, label, onChange 
 // 场景渲染：几何全部由 Rust 算好（渲染项），这里只把字段设置到 SVG 节点上
 // ---------------------------------------------------------------------------
 
-/** 图形路径的变换（含镜像）；文字行不镜像，保持可读。 */
-function itemTransform(item: RenderItem, withFlip: boolean): string {
+/** 图形路径的变换（含镜像）；文字行不镜像，保持可读。页面导航器的缩略图也按它摆。 */
+export function itemTransform(item: RenderItem, withFlip: boolean): string {
   return `translate(${item.x} ${item.y})${itemLocalTransform(item, withFlip)}`;
 }
 
@@ -374,6 +518,10 @@ const DRAG_THRESHOLD = 4;
 /** 画完一个图形 / 文本框之后这么久之内（毫秒）的双击不算数：那是画的那一下点快了，不是要编辑文字或再放文本框。 */
 const AFTER_PLACE_DBLCLICK_MS = 500;
 
+/** 视口拿到焦点后会滚动它的按键（方向键 / 空格 / 翻页键）：拦下来，滚动归平移状态管。 */
+const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+const PAGE_KEYS = new Set(["PageUp", "PageDown"]);
+
 /** 单个元素的渲染节点。`data-element-id` 是前端识别点中元素的唯一依据。
  *  `hideText`：双击编辑期间文字由 HTML 覆盖层显示，这里的文字行先藏起来。
  *  `hitInterior`：在节点内部垫一块透明的命中区（已选中且无填充的图形用）——外观不变，但能从图形内部按下、拖动。 */
@@ -392,9 +540,7 @@ export function ItemNode({
   const textTransform = itemTransform(item, false);
   // 填充：单色是色值，渐变指向 <defs> 里的定义；填充 / 线条的透明度不是 1 时才写属性
   const fillPaint =
-    item.gradient && item.fill !== null
-      ? `url(#${gradientIdOf(item.id)})`
-      : (item.fill ?? "none");
+    item.gradient && item.fill !== null ? `url(#${gradientIdOf(item.id)})` : (item.fill ?? "none");
   const fillOpacity = item.fill_opacity !== 1 ? item.fill_opacity : undefined;
   const strokeOpacity = item.stroke_opacity !== 1 ? item.stroke_opacity : undefined;
   const pathProps = {
@@ -848,19 +994,28 @@ function lineHeightOf(style: TextStyle | undefined): number {
   return style.font_size * 1.2 * Math.min(4, Math.max(0.5, style.line_height));
 }
 
+/** 文字块在屏幕上的位置（px）：编辑框照它摆。`width` 是编辑框的宽度上限。 */
+export interface TextBoxPlacement {
+  left: number;
+  top: number;
+  width?: number;
+  height: number;
+}
+
 /** 文字编辑覆盖层：原位原字号显示，失焦 / Esc / Cmd+Enter 提交。几何仍由 Rust 排版，
- *  提交后以渲染项为准。 */
+ *  提交后以渲染项为准。
+ *  `box` 是渲染项的 `text_box`（形状的文字区 / 文本框自身 / 连接线的标注块）换到屏幕上的位置。
+ *  图形与文本框的编辑框就是这块（定宽）；连接线的标注块是「贴着文字区的左缘、最多长到换行宽度」——
+ *  标注排在路线中点上，输完的字与提交后排出来的位置一致，不会跳。 */
 function TextEditor({
   item,
   zoom,
-  left,
-  top,
+  box,
   onCommit,
 }: {
   item: RenderItem;
   zoom: number;
-  left: number;
-  top: number;
+  box: TextBoxPlacement;
   onCommit: (content: string) => void;
 }) {
   const { t } = useTranslation();
@@ -868,6 +1023,7 @@ function TextEditor({
   const ref = useRef<HTMLDivElement>(null);
   const style = item.text[0]?.style;
   const shift = item.text[0]?.baseline_shift;
+  const hug = item.kind === "connector";
   // 进入编辑那一刻的文字：只在挂载时写进输入框一次，之后的场景刷新不该重写正在输入的内容。
   // 用原始文字，不用排版后的行——折行是排版推出来的，拿行拼回去会把折行写成真实换行
   const initialText = useRef(item.raw_text ?? item.text.map((line) => line.content).join("\n"));
@@ -920,9 +1076,7 @@ function TextEditor({
         const field = formatShortcutField(event.nativeEvent);
         if (field) {
           event.preventDefault();
-          setTextStyle(
-            formatToggle(field, !((item.text_style ?? style)?.[field] ?? false)),
-          );
+          setTextStyle(formatToggle(field, !((item.text_style ?? style)?.[field] ?? false)));
           return;
         }
         if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) {
@@ -940,17 +1094,30 @@ function TextEditor({
         event.preventDefault();
         document.execCommand("insertText", false, plain);
       }}
+      // 编辑文字时右键归浏览器：保留原生的「粘贴 / 复制 / 拼写检查」，不弹画布的右键菜单
+      onContextMenu={(event) => event.stopPropagation()}
       className="absolute flex min-w-0 flex-col overflow-visible whitespace-pre-wrap break-words outline-none ring-1 ring-primary"
       style={{
-        left,
-        // 底对齐的元素：编辑框底边钉在元素框底边，往上长；其余钉顶边往下长。
-        // `100%` 是画布容器的 高度，不必另外量
-        top: growUpward ? undefined : top,
-        bottom: growUpward ? `calc(100% - ${top + item.height * zoom}px)` : undefined,
-        width: item.width * zoom,
-        // 高度只当最小值：内容超出元素框时编辑框跟着长，打字时看得见后面几行
-        minHeight: item.height * zoom,
-        justifyContent: justify,
+        left: box.left,
+        ...(hug
+          ? {
+              // 连接线的标注：左缘钉在文字区的左缘，宽度跟着内容长、最长长到换行宽度；
+              // 垂直方向以标注块的中心为准（多行时两边一起长，与提交后的排版一致）
+              top: box.top + box.height / 2,
+              width: "max-content",
+              maxWidth: box.width,
+              minWidth: "2em",
+            }
+          : {
+              // 底对齐的元素：编辑框底边钉在文字块底边，往上长；其余钉顶边往下长。
+              // `100%` 是画布容器的高度，不必另外量
+              top: growUpward ? undefined : box.top,
+              bottom: growUpward ? `calc(100% - ${box.top + box.height}px)` : undefined,
+              width: box.width,
+              // 高度只当最小值：内容超出元素框时编辑框跟着长，打字时看得见后面几行
+              minHeight: box.height,
+              justifyContent: justify,
+            }),
         fontFamily: style?.font_family,
         fontSize: `${(style?.font_size ?? 10) * zoom}px`,
         // 行距用排版的真实行高（字体行高 × 用户设的行距倍数），编辑时和提交后一致
@@ -967,13 +1134,33 @@ function TextEditor({
             .join(" ") || undefined,
         textAlign: style?.align ?? "center",
         // 上下标：渲染项里的字号已是缩小后的，这里只补上基线位移；高光在编辑期间先铺满整个文字框
-        transform: (shift ?? 0) !== 0 ? `translateY(${-(shift ?? 0) * zoom}px)` : undefined,
+        transform:
+          [hug && "translateY(-50%)", (shift ?? 0) !== 0 && `translateY(${-(shift ?? 0) * zoom}px)`]
+            .filter(Boolean)
+            .join(" ") || undefined,
         backgroundColor: style?.highlight ?? undefined,
         boxDecorationBreak: "clone",
         WebkitBoxDecorationBreak: "clone",
       }}
     />
   );
+}
+
+/** 文字块内边距（pt）：与引擎排版用的 `TEXT_PADDING` 一致。 */
+const TEXT_PADDING = 4;
+
+/** 渲染项的文字块换到屏幕上（px）。形状 / 文本框给整块；连接线的标注块给文字区的左缘与换行宽度
+ *  （引擎连没有标注的连接线也给一块，位置就是将来标注的位置）。 */
+function textBoxPlacement(item: RenderItem, zoom: number, origin: ViewportPoint): TextBoxPlacement {
+  const box = item.text_box ?? { min_x: 0, min_y: 0, max_x: item.width, max_y: item.height };
+  // 连接线的标注块含内边距：编辑框从文字区起步、长到块的最右缘为止
+  const inset = item.kind === "connector" && item.text_box ? TEXT_PADDING : 0;
+  return {
+    left: origin.x + (item.x + box.min_x + inset) * zoom,
+    top: origin.y + (item.y + box.min_y) * zoom,
+    width: Math.max(0, (box.max_x - box.min_x - 2 * inset) * zoom),
+    height: (box.max_y - box.min_y) * zoom,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1099,6 +1286,37 @@ const elementIdAt = (target: EventTarget | null) =>
 const dataAttr = (target: Element, name: string) =>
   target.closest(`[${name}]`)?.getAttribute(name) ?? null;
 
+/** 右键落在哪个元素上：胶点画在元素组之外、按它所属的元素算；其余看 `data-element-id`。null = 空白画布。 */
+const contextElementId = (target: EventTarget | null): string | null => {
+  if (!(target instanceof Element)) return null;
+  const glue = target.closest("[data-glue]");
+  // 胶点组上记着所属元素的 id（非空字符串）；没有就按元素组自己身上的标记找
+  return glue?.getAttribute("data-for") || elementIdAt(target);
+};
+
+/** 右键落在选区的装饰件上（缩放 / 旋转手柄、连接线的端点与拐点）：它们只在有选择集时才画，
+ *  菜单作用于当前的选择集，不重新拾取。 */
+const onSelectionDecoration = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest("[data-handle], [data-endpoint], [data-waypoint]") !== null;
+
+/** 最近一次右键按下（见 `rightPress`）。 */
+interface RightPress {
+  clientX: number;
+  clientY: number;
+  /** 按下的目标：元素按它识别，不信任之后 contextmenu 的事件目标。 */
+  target: EventTarget;
+  /** 按住右键挪出过拖动阈值：松开不弹菜单（那是拖动，不是点一下）。 */
+  dragged: boolean;
+  /** 按下时发起的拾取（让选择集跟上指针下的元素）；不需要拾取时为 null。 */
+  picked: Promise<SceneDto | null> | null;
+}
+
+/** 打开着的右键菜单：图形上（作用于选择集）或空白画布上；`x / y` 是屏幕坐标，`at` 是落点的文档坐标。 */
+type OpenMenu =
+  | { kind: "element"; x: number; y: number; at: Point; scene: SceneDto }
+  | { kind: "canvas"; x: number; y: number; at: Point };
+
 export interface CanvasStageProps {
   /** 缩放是编辑器的状态（视口归前端管），画布只读。 */
   zoom: number;
@@ -1131,9 +1349,11 @@ export interface CanvasStageProps {
   nestedPick: boolean;
   /** 格式刷：已吸取样式的源元素；非空时画布换光标提示「点一下套用」。 */
   formatBrush: string | null;
+  /** 色带右端的齿轮：打开「选项」对话框。 */
+  onOpenSettings: () => void;
 }
 
-/** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带。 */
+/** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带 + 右键菜单。 */
 export function CanvasStage({
   zoom,
   pan,
@@ -1153,10 +1373,15 @@ export function CanvasStage({
   repeatTool,
   nestedPick,
   formatBrush,
+  onOpenSettings,
 }: CanvasStageProps) {
   const { t } = useTranslation();
-  // 「参考线」的开关同时管吸附：关着时拖动不吸附
-  const snap = view.guides;
+  // 「粘附」的开关管吸不吸附；「参考线」只管吸附命中时画不画对齐线（见 `Overlays`）
+  const snap = view.snap;
+  /** 功能区 / 状态栏共用的那套动作：右键菜单里的剪贴板、排列、显示开关都走它。 */
+  const actions = useEditorActions();
+  /** 快捷键提示里的主修饰键（⌘ / Ctrl）。 */
+  const mod = useModifier();
   const [size, setSize] = useState({ width: 0, height: 0 });
   /** 悬浮中的图形：给它显示四向「+」。 */
   const [hovered, setHovered] = useState<string | null>(null);
@@ -1182,6 +1407,23 @@ export function CanvasStage({
   const pressInSelection = useRef<{ id: string; x: number; y: number } | null>(null);
   /** 最近一次按下的序号：等引擎往返的路上被新的按下 / 窗口失焦打断，旧流程就作废。 */
   const pressSeq = useRef(0);
+  /** 最近一次右键按下：记下按下点（挪出拖动阈值再松开不弹）、按下的目标（之后的 contextmenu 目标
+   *  可能是捕获了指针的视口本身）和按下时发起的拾取。 */
+  const rightPress = useRef<RightPress | null>(null);
+  /** contextmenu 来的时候右键还按着：先挂起，等松开（见 `onContextMenu`）。 */
+  const pendingMenu = useRef<{
+    target: EventTarget;
+    picked: Promise<SceneDto | null> | null;
+  } | null>(null);
+  /** 打开着的右键菜单：`scene` 是开菜单那一刻的场景（右键按下可能刚改过选择集）。 */
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  // 标尺单位只是看图的习惯（文档坐标始终是 pt）：记在本地，切换入口在标尺左上角的小方格
+  const [rulerUnit, setRulerUnit] = useState<RulerUnit>(readRulerUnit);
+  useEffect(() => writeRulerUnit(rulerUnit), [rulerUnit]);
+  const unitMenu = useContextMenuAnchor();
+  const unitButton = useRef<HTMLButtonElement>(null);
   /** 最后已知的指针位置（文档坐标 + 修饰键）：拖动被窗口失焦打断时按它收尾。 */
   const lastPointer = useRef<{ x: number; y: number; mods: GestureModifiers }>({
     x: 0,
@@ -1421,6 +1663,52 @@ export function CanvasStage({
       ? scene?.items.find((item) => item.id === focusId && item.kind === "connector")
       : undefined;
 
+  /** 色带的作用对象：选区里有图形 / 文本框才能设填充，只有连接线时只能改线条色。 */
+  const chosen = scene?.items.filter((item) => selectedIds.has(item.id)) ?? [];
+  const colorTargets: ColorTargets = {
+    fills: chosen.some((item) => item.kind !== "connector"),
+    connectors: chosen.some((item) => item.kind === "connector"),
+  };
+  /** 色带选色：文字色走文字样式；填充 / 线条在同一次请求里改掉（同一步撤销）。 */
+  const applyBandColor = (color: string, intent: ColorIntent) => {
+    if (intent === "text") {
+      actions.setTextStyle(textStylePatch({ color }));
+      return;
+    }
+    actions.setStyle(
+      styleChange({
+        ...(intent === "line" ? {} : { fill: solidFill(color) }),
+        ...(intent === "fill" ? {} : { stroke: strokePatch({ color }) }),
+      }),
+    );
+  };
+
+  /** 右键菜单的项：按开菜单那一刻的场景建——图形上的作用于选择集，空白处的列出工具 / 粘贴 / 显示开关。 */
+  const canPaste = scene?.doc.can_paste ?? false;
+  const menuItems = useMemo<ContextMenuEntry[]>(() => {
+    if (!menu) return [];
+    if (menu.kind === "element")
+      return buildElementMenu({ scene: menu.scene, canPaste, at: menu.at, mod, t, actions });
+    return buildCanvasMenu({
+      view,
+      autoExpand: scene?.page.auto_expand ?? false,
+      canPaste,
+      hasContent: scene?.content_bounds != null,
+      at: menu.at,
+      mod,
+      t,
+      actions: {
+        setTool: onToolChange,
+        clipboard: actions.clipboard,
+        pasteAt: actions.pasteAt,
+        selectByKind: actions.selectByKind,
+        setView: actions.setView,
+        page: actions.page,
+        recenterView: actions.recenterView,
+      },
+    });
+  }, [menu, canPaste, mod, t, actions, view, scene, onToolChange]);
+
   /** 工具态「连接线」的起点：压在图形 / 文本上就钉到它的自动端口，否则是自由点。 */
   const freeStart = (target: EventTarget | null, point: Point): Endpoint => {
     const id = elementIdAt(target);
@@ -1655,16 +1943,27 @@ export function CanvasStage({
     const target = event.target as Element;
     const point = toDoc(event);
     if (event.button === 2) {
-      // 右键：选中指针下的元素（已在选择集里就不动——多选的右键菜单作用于整个选择集）
-      const id = elementIdAt(target);
-      if (id && !(scene.selection?.ids ?? []).includes(id)) {
-        void pick(point.x, point.y, false);
-      }
+      // 右键：先让选择集跟上指针下的元素（已在选择集里就不动——多选的右键菜单作用于整个选择集；
+      // 空白处会清空选择）。菜单在随后的 contextmenu 里开，用的是这次拾取回来的场景
+      const id = contextElementId(target);
+      const settled =
+        onSelectionDecoration(target) || (id !== null && (scene.selection?.ids ?? []).includes(id));
+      pendingMenu.current = null;
+      rightPress.current = {
+        clientX: event.clientX,
+        clientY: event.clientY,
+        target,
+        dragged: false,
+        picked: settled ? null : session.pick(point.x, point.y, zoom, false),
+      };
       return;
     }
     if (event.button !== 0) return;
-    // 新的按下接管指针流程：上一次手势若还留着边缘自动平移，一并停掉
+    // 新的按下接管指针流程：上一次手势若还留着边缘自动平移，一并停掉；
+    // 上一轮右键留下的记录（按下、挂起的菜单）一并作废
     stopAutoPan();
+    rightPress.current = null;
+    pendingMenu.current = null;
     const additive = additivePick(event);
     const sample = sampleOf(event);
     setHovered(null);
@@ -1815,6 +2114,29 @@ export function CanvasStage({
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    // 右键松开：按下时挂起的菜单现在弹，位置在松开处；按住挪出过拖动阈值的那次不弹
+    if (event.button === 2) {
+      const press = rightPress.current;
+      const pending = pendingMenu.current;
+      if (pending) {
+        rightPress.current = null;
+        pendingMenu.current = null;
+        if (!press?.dragged)
+          void openContextMenu(
+            pending.target,
+            toDoc(event),
+            pending.picked,
+            event.clientX,
+            event.clientY,
+          );
+      } else if (press) {
+        // 按下时没触发 contextmenu 的平台在松开后才触发它：记下松开的位置，
+        // 让随后的 contextmenu 认得出这次按下（也才知道它是不是拖过）
+        press.clientX = event.clientX;
+        press.clientY = event.clientY;
+      }
+      return;
+    }
     // 手势要收了（下面各条路径都是）：边缘自动平移立刻停
     stopAutoPan();
     if (drag.current.kind === "pan") {
@@ -1886,6 +2208,13 @@ export function CanvasStage({
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    // 按住右键挪出拖动阈值：松开不弹菜单
+    const press = rightPress.current;
+    if (
+      press &&
+      Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) >= DRAG_THRESHOLD
+    )
+      press.dragged = true;
     // 平移拖拽：指针往右下走多少，页面就跟着挪多少（只做位移，不经引擎）
     if (drag.current.kind === "pan") {
       if (event.buttons === 0) {
@@ -2014,6 +2343,57 @@ export function CanvasStage({
     onEditingChange(next?.selection?.ids[0] ?? null);
   };
 
+  /** 弹右键菜单：元素上（作用于选择集）或空白画布上。`target` 是右键落下的目标、`at` 是落点的文档坐标，
+   *  `x / y` 是菜单在屏幕上的位置；`picked` 是为了让选择集跟上指针下的元素而发起的拾取。 */
+  const openContextMenu = async (
+    target: EventTarget,
+    at: Point,
+    picked: Promise<SceneDto | null> | null,
+    x: number,
+    y: number,
+  ) => {
+    // 选区的装饰件（手柄 / 端点 / 拐点）：菜单作用于当前的选择集，不重新拾取
+    const id = onSelectionDecoration(target) ? undefined : contextElementId(target);
+    // 拾取还没回来就等它：菜单按它的结果建（选中的是单个还是多个、有没有锁定都以它为准）
+    const current = (await picked) ?? scene;
+    if (!current) return;
+    const selected = current.selection?.ids.length ?? 0;
+    const onElement = id === undefined ? selected > 0 : id !== null || selected > 0;
+    if (onElement) setMenu({ kind: "element", x, y, at, scene: current });
+    else setMenu({ kind: "canvas", x, y, at });
+  };
+
+  /** 右键菜单的入口。元素按按下时的目标识别（视口捕获过指针后事件目标可能是视口本身）；空白处是画布菜单。
+   *  有的平台在右键按下的那一刻就触发 contextmenu、有的在松开时——按下时触发的先挂起、等松开再弹，
+   *  这样「按住右键拖出阈值再松开」在哪个平台都不会弹菜单。 */
+  const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    // 右键归画布：不弹网页 / 系统的默认菜单（正在编辑的文字框自己拦住了这个事件，保留输入框的原生菜单）
+    event.preventDefault();
+    const press = rightPress.current;
+    if (press && event.buttons & 2) {
+      // 右键还按着：先挂起，按下的记录留着——松开时才知道它是不是拖过
+      pendingMenu.current = { target: press.target, picked: press.picked };
+      return;
+    }
+    rightPress.current = null;
+    // 松开时才触发的平台：这次 contextmenu 属于刚才那次右键（位置对得上）——用按下的目标与拾取，
+    // 按住拖出过阈值的那次不弹
+    const own =
+      press &&
+      Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < DRAG_THRESHOLD
+        ? press
+        : null;
+    if (own?.dragged) return;
+    const target = own?.target ?? event.target;
+    const at = toDoc(event);
+    // 没经过右键按下（键盘调出菜单的那种）：落点在元素上就现在拾取一次，让选择集跟上
+    const picked = own
+      ? own.picked
+      : onSelectionDecoration(target) || contextElementId(target) === null
+        ? null
+        : session.pick(at.x, at.y, zoom, false);
+    void openContextMenu(target, at, picked, event.clientX, event.clientY);
+  };
   // 工具态与格式刷：光标提示当前是「画线 / 画图形」还是「放文本」，或「点一下套用样式」
   const canvasCursor = panning
     ? "cursor-grabbing"
@@ -2035,21 +2415,53 @@ export function CanvasStage({
             data-canvas="ruler-v"
             className="flex w-ruler shrink-0 flex-col border-r border-border"
           >
-            <div className="h-ruler shrink-0 border-b border-border" />
-            <VRuler height={size.height} origin={origin.y} zoom={zoom} />
+            {/* 左上角的小方格：标尺单位（毫米 / 厘米 / 英寸 / 磅），点开切换 */}
+            <button
+              ref={unitButton}
+              type="button"
+              data-canvas="ruler-unit"
+              aria-label={t("ruler.unitMenu")}
+              title={t("ruler.unitMenu")}
+              aria-haspopup="menu"
+              aria-expanded={unitMenu.open}
+              onPointerDown={unitMenu.onPress}
+              onClick={(event) => unitMenu.toggle(event.currentTarget)}
+              className="flex h-ruler w-ruler shrink-0 items-center justify-center border-b border-border text-xs text-tertiary hover:text-foreground"
+            >
+              {rulerUnit}
+            </button>
+            {unitMenu.anchor && (
+              <ContextMenu
+                label={t("ruler.unitMenu")}
+                anchor={unitMenu.anchor}
+                items={RULER_UNITS.map((unit) => ({
+                  kind: "checkbox",
+                  id: `ruler-unit-${unit}`,
+                  label: t(`ruler.unit.${unit}`),
+                  checked: unit === rulerUnit,
+                  onPick: () => setRulerUnit(unit),
+                }))}
+                onClose={unitMenu.close}
+                returnFocusTo={unitButton}
+              />
+            )}
+            <VRuler height={size.height} origin={origin.y} zoom={zoom} unit={rulerUnit} />
           </div>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           {view.ruler && (
             <div data-canvas="ruler-h" className="shrink-0 overflow-hidden border-b border-border">
-              <HRuler width={size.width} origin={origin.x} zoom={zoom} />
+              <HRuler width={size.width} origin={origin.x} zoom={zoom} unit={rulerUnit} />
             </div>
           )}
           <div className="flex min-h-0 flex-1">
             <div
               ref={viewportRef}
               data-canvas-viewport
-              className={`relative min-w-0 flex-1 touch-none overflow-hidden bg-canvas-workspace ${canvasCursor}`}
+              // 可聚焦（关掉右键菜单后焦点还回这里）；`overflow: clip` 让它不是滚动容器——平移归 `pan` 管，
+              // 聚焦与方向键都不能把它滚走（老 WebKit 不认 clip，退回 hidden 并在按键里拦住滚动键）
+              tabIndex={-1}
+              className={`relative min-w-0 flex-1 touch-none overflow-hidden overflow-clip bg-canvas-workspace outline-none ${canvasCursor}`}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
@@ -2057,8 +2469,11 @@ export function CanvasStage({
               onPointerOver={onPointerOver}
               onPointerLeave={() => setHovered(null)}
               onDoubleClick={onDoubleClick}
-              // 右键归画布（选中指针下的元素），不弹网页的默认菜单
-              onContextMenu={(event) => event.preventDefault()}
+              onKeyDown={(event) => {
+                if (event.key === " " || ARROW_KEYS.has(event.key) || PAGE_KEYS.has(event.key))
+                  event.preventDefault();
+              }}
+              onContextMenu={onContextMenu}
               // 从符号库拖符号过来：拖经时拦下默认行为（否则浏览器不触发 drop），松开时按页面坐标交给编辑器
               onDragOver={(event) => {
                 if (!isSymbolDrag(event)) return;
@@ -2097,12 +2512,12 @@ export function CanvasStage({
                   {view.grid && (
                     <pattern
                       id={gridId}
-                      width={RULER.minor}
-                      height={RULER.minor}
+                      width={GRID_SIZE}
+                      height={GRID_SIZE}
                       patternUnits="userSpaceOnUse"
                     >
                       <path
-                        d={`M${RULER.minor} 0L0 0 0 ${RULER.minor}`}
+                        d={`M${GRID_SIZE} 0L0 0 0 ${GRID_SIZE}`}
                         fill="none"
                         className="stroke-canvas-grid"
                         strokeWidth={1 / zoom}
@@ -2175,8 +2590,7 @@ export function CanvasStage({
                   key={editedItem.id}
                   item={editedItem}
                   zoom={zoom}
-                  left={origin.x + editedItem.x * zoom}
-                  top={origin.y + editedItem.y * zoom}
+                  box={textBoxPlacement(editedItem, zoom, origin)}
                   onCommit={(content) => {
                     void session.commitText(editedItem.id, content, zoom);
                     onEditingChange(null);
@@ -2206,7 +2620,16 @@ export function CanvasStage({
           onChange={(fraction) => onPanChange(panFor("x", fraction))}
         />
       </div>
-      <ColorStrip />
+      <ColorStrip targets={colorTargets} onPick={applyBandColor} onOpenSettings={onOpenSettings} />
+      {menu && (
+        <ContextMenu
+          label={menu.kind === "element" ? t("menu.element") : t("menu.canvas")}
+          anchor={{ x: menu.x, y: menu.y }}
+          items={menuItems}
+          onClose={closeMenu}
+          returnFocusTo={viewportRef}
+        />
+      )}
     </div>
   );
 }

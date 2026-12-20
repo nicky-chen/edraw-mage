@@ -264,6 +264,11 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
                 .collect(),
             geometry,
             resizable,
+            // 全部锁定：剪切 / 删除 / 排列都动不了；有成组的元素：「取消组合」才有用
+            all_locked: selected.iter().all(|element| element.base().locked),
+            grouped: selected
+                .iter()
+                .any(|element| element.base().group_id.is_some()),
         })
     };
     let marquee = match &editor.gesture {
@@ -298,6 +303,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
             can_undo: editor.history.can_undo(),
             can_redo: editor.history.can_redo(),
             dirty: editor.dirty,
+            can_paste: !editor.clipboard.is_empty(),
         },
         page: page_summary(page, editor.doc.active_page),
         items,

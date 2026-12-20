@@ -3,4 +3,8 @@
 /**
  * 文档摘要：给标题栏、页面标签栏、撤销重做按钮用的轻量信息。
  */
-export type DocSummary = { id: string, title: string, page_count: number, active_page: number, can_undo: boolean, can_redo: boolean, dirty: boolean, };
+export type DocSummary = { id: string, title: string, page_count: number, active_page: number, can_undo: boolean, can_redo: boolean, dirty: boolean, 
+/**
+ * 剪贴板里有没有东西（右键菜单的「粘贴」据此决定可用还是置灰）。
+ */
+can_paste: boolean, };

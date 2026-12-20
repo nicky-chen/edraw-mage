@@ -232,6 +232,7 @@ const { mocks, active } = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/ipc", () => ({
+  getAppInfo: vi.fn(() => Promise.resolve({ version: "0.1.0", os: "macos", arch: "aarch64" })),
   IpcError: class IpcError extends Error {
     code: string;
     constructor(code: string, message: string) {

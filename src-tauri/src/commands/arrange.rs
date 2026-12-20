@@ -430,7 +430,7 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
                     true
                 }
             }
-            ClipboardAction::Paste => paste_clipboard(editor)?,
+            ClipboardAction::Paste => paste_clipboard(editor, req.at)?,
             ClipboardAction::Duplicate => {
                 let originals: Vec<Element> = movable_selected(&page, editor);
                 if originals.is_empty() {
@@ -458,15 +458,24 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
 }
 
 /// 粘贴应用内剪贴板：副本相对原件错开一格（连续粘贴逐次多错开），选中副本。
+/// 给了 `at`（「粘贴到此处」）就把剪贴板内容的包围盒中心落到这个点上，不再逐次错位。
 /// 返回文档是否变了（剪贴板是空的就什么都不做）。
-fn paste_clipboard(editor: &mut Editor) -> AppResult<bool> {
+fn paste_clipboard(editor: &mut Editor, at: Option<Point>) -> AppResult<bool> {
     let page = active_page(editor)?.clone();
     if editor.clipboard.is_empty() {
         return Ok(false);
     }
-    editor.paste_count += 1;
-    let offset = PASTE_OFFSET * editor.paste_count as f64;
-    let copies = ops::clone_elements(&page, &editor.clipboard, offset, offset);
+    let (dx, dy) = match at {
+        Some(at) => ops::elements_center(&page, &editor.clipboard)
+            .map(|center| (at.x - center.x, at.y - center.y))
+            .unwrap_or((0.0, 0.0)),
+        None => {
+            editor.paste_count += 1;
+            let offset = PASTE_OFFSET * editor.paste_count as f64;
+            (offset, offset)
+        }
+    };
+    let copies = ops::clone_elements(&page, &editor.clipboard, dx, dy);
     let ids: Vec<String> = copies
         .iter()
         .map(|element| element.base().id.clone())
@@ -519,7 +528,7 @@ pub fn handle_clipboard_import(
             editor.clipboard = imported;
             editor.paste_count = 0;
         }
-        paste_clipboard(editor)?
+        paste_clipboard(editor, None)?
     };
     if modified {
         commit_autosave(state)?;
@@ -640,6 +649,42 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
                 commit_change(editor, ops::delete_page(&editor.doc, &page_id)?, None)?;
                 if editor.doc.active_page >= index {
                     editor.doc.active_page = editor.doc.active_page.saturating_sub(1);
+                }
+                after_structural_change(editor);
+            }
+            PageAction::Duplicate { index } => {
+                let index = page_index(editor.doc.pages.len(), index)?;
+                // 副本的名字取下一个不重名的默认页名；插到源页之后并切过去
+                let source = editor.doc.pages[index].clone();
+                let name = next_page_name(&editor.doc);
+                commit_change(
+                    editor,
+                    ops::duplicate_page(&editor.doc, &source, &name, index + 1),
+                    None,
+                )?;
+                editor.doc.active_page = index + 1;
+                after_structural_change(editor);
+            }
+            PageAction::Move { index, to } => {
+                let index = page_index(editor.doc.pages.len(), index)?;
+                let to = page_index(editor.doc.pages.len(), to)?;
+                // 挪完还停在原来那一页：按页面 id 认，不按下标
+                let active_id = editor
+                    .doc
+                    .pages
+                    .get(editor.doc.active_page)
+                    .map(|page| page.id.clone());
+                let page_id = editor.doc.pages[index].id.clone();
+                commit_change(editor, ops::move_page(&editor.doc, &page_id, to)?, None)?;
+                if let Some(active_id) = active_id {
+                    if let Some(at) = editor
+                        .doc
+                        .pages
+                        .iter()
+                        .position(|page| page.id == active_id)
+                    {
+                        editor.doc.active_page = at;
+                    }
                 }
                 after_structural_change(editor);
             }
@@ -835,7 +880,8 @@ mod tests {
     use super::*;
     use crate::commands::doc::handle_doc_new;
     use crate::commands::edit::{
-        handle_element_insert, handle_gesture_begin, handle_selection_pick, handle_undo,
+        handle_element_insert, handle_gesture_begin, handle_redo, handle_selection_pick,
+        handle_undo,
     };
     use crate::engine::dto::ConnectorInsertRequest;
     use crate::engine::dto::{
@@ -910,7 +956,31 @@ mod tests {
     }
 
     fn clipboard(state: &mut EngineState, action: ClipboardAction) -> SceneDto {
-        handle_clipboard(state, ClipboardRequest { action, zoom: 1.0 }).expect("剪贴板")
+        handle_clipboard(
+            state,
+            ClipboardRequest {
+                action,
+                zoom: 1.0,
+                at: None,
+            },
+        )
+        .expect("剪贴板")
+    }
+
+    fn clipboard_at(
+        state: &mut EngineState,
+        action: ClipboardAction,
+        at: Option<Point>,
+    ) -> SceneDto {
+        handle_clipboard(
+            state,
+            ClipboardRequest {
+                action,
+                zoom: 1.0,
+                at,
+            },
+        )
+        .expect("剪贴板")
     }
 
     fn page(state: &mut EngineState, action: PageAction) -> SceneDto {
@@ -1667,6 +1737,217 @@ mod tests {
         page(&mut state, PageAction::Delete { index: 1 });
         let scene = page(&mut state, PageAction::Add);
         assert_eq!(scene.page.name, "页面-2");
+    }
+
+    // ---- context menu & status bar ----
+
+    fn snapshot_scene(state: &EngineState) -> SceneDto {
+        crate::commands::scene_snapshot(state, 1.0).expect("场景")
+    }
+
+    #[test]
+    fn can_paste_follows_the_clipboard() {
+        let mut state = state_with_rects(1);
+        assert!(
+            !snapshot_scene(&state).doc.can_paste,
+            "还没复制过：粘贴不可用"
+        );
+        select(&mut state, &[0]);
+        clipboard(&mut state, ClipboardAction::Copy);
+        assert!(snapshot_scene(&state).doc.can_paste);
+    }
+
+    #[test]
+    fn selection_box_reports_all_locked_and_grouped() {
+        let mut state = state_with_rects(3);
+        // 锁定之后选择集收起：重新选中它（用来解锁）才看得出「全部锁定」
+        select(&mut state, &[0]);
+        arrange(&mut state, ArrangeAction::Lock);
+        state.editor.as_mut().expect("编辑器").selection = vec![snapshot(&state)[0].id.clone()];
+        let selection = snapshot_scene(&state).selection.expect("有选中");
+        assert!(selection.all_locked, "只有锁定的元素");
+        assert!(!selection.grouped);
+        assert!(!selection.resizable);
+
+        // 多选里带着没锁的：不算全部锁定
+        select(&mut state, &[0, 1]);
+        let selection = snapshot_scene(&state).selection.expect("有选中");
+        assert!(!selection.all_locked);
+        assert!(!selection.grouped, "还没成组");
+
+        // 成组的两个在一起选中：可以取消组合
+        select(&mut state, &[1, 2]);
+        arrange(&mut state, ArrangeAction::Group);
+        let selection = snapshot_scene(&state).selection.expect("有选中");
+        assert!(selection.grouped);
+        assert!(!selection.all_locked);
+    }
+
+    #[test]
+    fn paste_at_centres_the_clipboard_content_on_the_point() {
+        let mut state = state_with_rects(2);
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(30.0, 30.0),
+                end: Point::new(80.0, 30.0),
+                connector: ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        handle_selection_all(&mut state, SceneRequest { zoom: 1.0 }).expect("全选");
+        clipboard(&mut state, ClipboardAction::Copy);
+        // 剪贴板内容的包围盒：(10..100, 10..50)，中心 (55, 30)
+        clipboard_at(
+            &mut state,
+            ClipboardAction::Paste,
+            Some(Point::new(300.0, 200.0)),
+        );
+        assert_eq!(page_len(&state), 6);
+        let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
+        let copies = &page.elements[3..];
+        assert_xy(copies[0].base(), 255.0, 180.0);
+        assert_xy(copies[1].base(), 305.0, 180.0);
+        // 连接线钉在副本上
+        let Element::Connector(line) = &copies[2] else {
+            panic!("第三个副本应是连接线")
+        };
+        assert!(matches!(
+            &line.start,
+            Endpoint::Port { element_id, .. } if *element_id == copies[0].base().id
+        ));
+        assert!(matches!(
+            &line.end,
+            Endpoint::Port { element_id, .. } if *element_id == copies[1].base().id
+        ));
+        // 同一个点再粘一次：还落在同一个位置（不累积错位）
+        clipboard_at(
+            &mut state,
+            ClipboardAction::Paste,
+            Some(Point::new(300.0, 200.0)),
+        );
+        assert_xy(&snapshot(&state)[6], 255.0, 180.0);
+        // 不给位置：照旧逐次错位，而且「粘贴到此处」不算进错位的次数
+        clipboard(&mut state, ClipboardAction::Paste);
+        assert_xy(&snapshot(&state)[9], 30.0, 30.0);
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(page_len(&state), 3);
+    }
+
+    #[test]
+    fn duplicating_a_page_clones_its_elements_and_keeps_connectors_on_the_copies() {
+        let mut state = state_with_rects(2);
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(30.0, 30.0),
+                end: Point::new(80.0, 30.0),
+                connector: ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        select(&mut state, &[0, 1]);
+        arrange(&mut state, ArrangeAction::Group);
+        let source = state.editor.as_ref().expect("编辑器").doc.pages[0]
+            .elements
+            .clone();
+
+        let scene = page(&mut state, PageAction::Duplicate { index: 0 });
+        assert_eq!(scene.doc.page_count, 2);
+        assert_eq!(scene.doc.active_page, 1, "切到副本");
+        assert_eq!(scene.pages[1].name, "页面-2");
+        assert_eq!(scene.items.len(), 3);
+        let pages = &state.editor.as_ref().expect("编辑器").doc.pages;
+        let copy = &pages[1].elements;
+        assert_eq!(copy.len(), source.len());
+        for (original, duplicate) in source.iter().zip(copy) {
+            assert_ne!(original.base().id, duplicate.base().id, "id 全新");
+            assert_eq!(
+                (original.base().x, original.base().y),
+                (duplicate.base().x, duplicate.base().y),
+                "零偏移"
+            );
+        }
+        // 钉在图形上的连接线仍钉在副本图形上，不回头连到原件
+        let Element::Connector(line) = &copy[2] else {
+            panic!("第三个元素应是连接线")
+        };
+        assert!(matches!(
+            &line.start,
+            Endpoint::Port { element_id, .. } if *element_id == copy[0].base().id
+        ));
+        assert!(matches!(
+            &line.end,
+            Endpoint::Port { element_id, .. } if *element_id == copy[1].base().id
+        ));
+        // 组：整组换成新的组 id，源页的组不变
+        let group = copy[0].base().group_id.clone().expect("副本仍成组");
+        assert_eq!(copy[1].base().group_id, Some(group.clone()));
+        assert_ne!(Some(group), source[0].base().group_id);
+
+        let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(scene.doc.page_count, 1);
+        assert_eq!(scene.doc.active_page, 0, "回到源页");
+        assert_eq!(scene.items.len(), 3);
+    }
+
+    #[test]
+    fn moving_a_page_reorders_and_undo_restores() {
+        let mut state = state_with_rects(1);
+        page(&mut state, PageAction::Add);
+        page(&mut state, PageAction::Add);
+        let names = |state: &EngineState| -> Vec<String> {
+            state
+                .editor
+                .as_ref()
+                .expect("编辑器")
+                .doc
+                .pages
+                .iter()
+                .map(|page| page.name.clone())
+                .collect()
+        };
+        // 当前停在第 3 页：把它挪到最前，当前页还是这一页
+        let scene = page(&mut state, PageAction::Move { index: 2, to: 0 });
+        assert_eq!(names(&state), ["页面-3", "页面-1", "页面-2"]);
+        assert_eq!(scene.doc.active_page, 0);
+        assert_eq!(scene.page.name, "页面-3");
+        // 挪到原地：什么都不发生，不入撤销栈
+        let depth = state.editor.as_ref().expect("编辑器").history.depth();
+        page(&mut state, PageAction::Move { index: 0, to: 0 });
+        assert_eq!(
+            state.editor.as_ref().expect("编辑器").history.depth(),
+            depth
+        );
+        // 撤销：顺序还原，停在被移动的那一页
+        let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(names(&state), ["页面-1", "页面-2", "页面-3"]);
+        assert_eq!(scene.doc.active_page, 2);
+        assert_eq!(scene.page.name, "页面-3");
+        let scene = handle_redo(&mut state, SceneRequest { zoom: 1.0 }).expect("重做");
+        assert_eq!(names(&state), ["页面-3", "页面-1", "页面-2"]);
+        assert_eq!(scene.doc.active_page, 0);
+
+        // 挪的不是当前页：当前页（连同它的内容）不变，只是下标跟着挪
+        page(&mut state, PageAction::Switch { index: 1 });
+        let scene = page(&mut state, PageAction::Move { index: 2, to: 1 });
+        assert_eq!(names(&state), ["页面-3", "页面-2", "页面-1"]);
+        assert_eq!(scene.doc.active_page, 2);
+        assert_eq!(scene.page.name, "页面-1");
+        assert_eq!(scene.items.len(), 1, "内容跟着页面走");
+        let err = handle_page(
+            &mut state,
+            PageRequest {
+                action: PageAction::Move { index: 0, to: 9 },
+                zoom: 1.0,
+            },
+        )
+        .expect_err("目标下标越界");
+        assert_eq!(err.code(), "not_found");
     }
 
     #[test]

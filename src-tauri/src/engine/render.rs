@@ -139,6 +139,9 @@ pub struct RenderItem {
     /// 连接线两端的文档坐标 `[起点, 终点]`（钉在图形上时随图形变化）；其他元素为空。
     /// 前端照着画端点手柄。
     pub ends: Vec<Point>,
+    /// 文字块（局部坐标，未旋转）：形状给文字区、文本框给自身、连接线给标注块——文字编辑框按它
+    /// 定位与定宽。连接线没有标注时也按默认样式给一个一行高的空块，位置就是将来标注的位置。
+    pub text_box: Bounds,
     /// 自动避障（只有连接线有）：给界面标出「自动避障」的当前值用。渲染项只从引擎出来，
     /// 旧场景没有这个字段时按开着算。
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
@@ -217,6 +220,12 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
             };
             item.stencil = shape.stencil.clone();
             item.raw_text = shape.text.as_ref().map(|text| text.content.clone());
+            // 文字区跟着翻转：路径是镜像画的，不对称的形状翻过去后文字区还在它自己的那一侧
+            let (x, y, width, height) = Geometry::of(shape)
+                .flipped(base.flip_h, base.flip_v)
+                .text_rect(base.width, base.height);
+            item.text_box = Bounds::from_rect(x, y, width, height);
+            // 空文字（设了文字样式但还没输入）不排行；文字排在形状的文字区里
             // 文字样式不论有没有内容都带出去：功能区回显靠它（设了样式还没输入文字时 `text` 是空的）
             item.text_style = shape.text.as_ref().map(|text| text.style.clone());
             if let Some(text) = &shape.text {
@@ -224,10 +233,6 @@ pub fn render_element(page: &Page, element: &Element, measurer: &dyn TextMeasure
                 item.auto_fit = text.auto_fit;
             }
             if let Some(text) = shape.text.as_ref().filter(|text| !text.content.is_empty()) {
-                // 文字区跟着翻转：路径是镜像画的，不对称的形状翻过去后文字区还在它自己的那一侧
-                let (x, y, width, height) = Geometry::of(shape)
-                    .flipped(base.flip_h, base.flip_v)
-                    .text_rect(base.width, base.height);
                 let mut lines = text_lines(width, height, text, measurer);
                 for line in &mut lines {
                     line.x += x;
@@ -290,6 +295,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         avoid: true,
         text_wrap: true,
         auto_fit: AutoFit::None,
+        text_box: Bounds::from_rect(0.0, 0.0, base.width, base.height),
     }
 }
 
@@ -464,31 +470,45 @@ fn render_connector(
         item.text_wrap = text.wrap;
         item.auto_fit = text.auto_fit;
     }
-    if let Some(text) = connector
+    // 标注块：文字编辑框按它定位。有标注按标注的样式排；没有标注按默认样式给一个一行高的空块，
+    // 位置就是将来标注的位置。宽度取排版宽度（不小于 LABEL_MIN_WIDTH：竖线自身的宽度是 0），
+    // 左缘贴着标注块的左缘——编辑框从这里往右长、长到这个宽度折行，输完的字不用再挪位置。
+    let label = connector
         .text
         .as_ref()
-        .filter(|text| !text.content.is_empty())
-    {
-        // 标注放在路线的正中间（按弧长，折线拐了弯也在线上）。横着的线段上文字居中压在线上；
-        // 竖着的线段上放到线的右侧，免得线从字中间穿过去
-        let flat = routing::flatten(&route, CONNECTOR_LABEL_SAMPLES);
-        let (center, vertical) =
-            routing::polyline_midpoint(&flat).unwrap_or_else(|| (bounds.center(), false));
-        let laid = layout_text(
-            measurer,
-            &text.style,
-            &text.content,
-            wrap_width(text, bounds.width().max(LABEL_MIN_WIDTH)),
-        );
-        let block_w = laid.width + 2.0 * TEXT_PADDING;
-        let block_h = laid.height + 2.0 * TEXT_PADDING;
-        let side = if vertical {
-            LABEL_SIDE_GAP + block_w / 2.0
-        } else {
-            0.0
-        };
-        let block_x = center.x - block_w / 2.0 + side - origin.x;
-        let block_y = center.y - block_h / 2.0 - origin.y;
+        .filter(|text| !text.content.is_empty());
+    let label_style = label.map(|text| text.style.clone()).unwrap_or_default();
+    let label_width = bounds.width().max(LABEL_MIN_WIDTH);
+    // 标注放在路线的正中间（按弧长，折线拐了弯也在线上）。横着的线段上文字居中压在线上；
+    // 竖着的线段上放到线的右侧，免得线从字中间穿过去
+    let flat = routing::flatten(&route, CONNECTOR_LABEL_SAMPLES);
+    let (center, vertical) =
+        routing::polyline_midpoint(&flat).unwrap_or_else(|| (bounds.center(), false));
+    let laid = layout_text(
+        measurer,
+        &label_style,
+        label.map(|text| text.content.as_str()).unwrap_or(""),
+        // 关了自动换行的标注每段一行（宽度无限）；开着就在标注块的宽度里折行
+        label
+            .map(|text| wrap_width(text, label_width))
+            .unwrap_or(label_width),
+    );
+    let block_w = laid.width + 2.0 * TEXT_PADDING;
+    let block_h = laid.height + 2.0 * TEXT_PADDING;
+    let side = if vertical {
+        LABEL_SIDE_GAP + block_w / 2.0
+    } else {
+        0.0
+    };
+    let block_x = center.x - block_w / 2.0 + side - origin.x;
+    let block_y = center.y - block_h / 2.0 - origin.y;
+    item.text_box = Bounds {
+        min_x: block_x,
+        min_y: block_y,
+        max_x: block_x + label_width + 2.0 * TEXT_PADDING,
+        max_y: block_y + block_h,
+    };
+    if let Some(text) = label {
         let mut lines = text_lines(block_w, block_h, text, measurer);
         for line in &mut lines {
             line.x += block_x;
@@ -1456,6 +1476,130 @@ mod tests {
         // 文字的中心落在路线的中点 (150, 25) 上
         assert_close(item.x + line.x + line.width / 2.0, 150.0);
         assert_close(item.y + line.y, 25.0);
+    }
+
+    fn vertical_label(connector_text: Option<&str>) -> RenderItem {
+        // 上下两个图形之间的竖直连接线：竖线在 x = 150，从 y = 60 到 y = 200
+        let mut connector = connector_between(port_endpoint("a", 2), port_endpoint("b", 0));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.text = connector_text.map(centered_text);
+        let page = page_with(vec![
+            shape("a", 100.0, 0.0, 100.0, 60.0),
+            shape("b", 100.0, 200.0, 100.0, 60.0),
+            Element::Connector(connector),
+        ]);
+        render_page(&page, &FakeMeasurer).remove(2)
+    }
+
+    #[test]
+    fn text_box_of_a_vertical_label_sits_to_the_right_of_the_line() {
+        // 没有标注：按默认样式给一行高的空块，左缘贴着线右侧 LABEL_SIDE_GAP，宽不小于换行宽度
+        let empty = vertical_label(None);
+        let box_of = |item: &RenderItem| {
+            (
+                item.x + item.text_box.min_x,
+                item.y + item.text_box.min_y,
+                item.text_box.width(),
+                item.text_box.height(),
+            )
+        };
+        let (left, top, width, height) = box_of(&empty);
+        assert_close(left, 150.0 + LABEL_SIDE_GAP);
+        assert_close(top + height / 2.0, 130.0);
+        assert!(width >= LABEL_MIN_WIDTH, "宽 {width}");
+        // 一行（12）+ 上下内边距
+        assert_close(height, 12.0 + 2.0 * TEXT_PADDING);
+        assert!(empty.text.is_empty(), "没有标注就不排行");
+
+        // 有了标注：块的左缘不变（编辑框从这里往右长，输完的字不挪位），字在线的右侧、垂直居中
+        let labelled = vertical_label(Some("是的"));
+        let (left, top, _, _) = box_of(&labelled);
+        assert_close(left, 150.0 + LABEL_SIDE_GAP);
+        assert_close(top, 130.0 - (12.0 + 2.0 * TEXT_PADDING) / 2.0);
+        let line = &labelled.text[0];
+        assert_close(labelled.x + line.x, 150.0 + LABEL_SIDE_GAP + TEXT_PADDING);
+        assert_close(labelled.y + line.y, 130.0);
+    }
+
+    #[test]
+    fn text_box_of_a_label_starts_at_the_label_and_spans_the_wrap_width() {
+        // 折线：从 a 的右边出来，沿用户定的路向右、再向下进到 b 的顶边——弧长中点落在横段上，
+        // 标注居中压在线上（渲染项的包围盒中心不在弧长中点上，旧实现把编辑框摆在包围盒上）
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 0));
+        connector.connector = ConnectorKind::Orthogonal;
+        connector.waypoints = vec![Point::new(300.0, 25.0), Point::new(350.0, 25.0)];
+        connector.text = Some(centered_text("否"));
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 50.0),
+            shape("b", 300.0, 60.0, 100.0, 50.0),
+            Element::Connector(connector),
+        ]);
+        let item = &render_page(&page, &FakeMeasurer)[2];
+        let route = route_of(&page, connector_of(&page));
+        let flat = routing::flatten(&route, CONNECTOR_LABEL_SAMPLES);
+        let (midpoint, vertical) = routing::polyline_midpoint(&flat).expect("路线有中点");
+        assert!(!vertical, "弧长中点在横段上");
+        let line = &item.text[0];
+        // 文字块的左缘就是标注块的左缘（编辑框从这里往右长）；标注居中在弧长中点上
+        let label_left = item.x + item.text_box.min_x + TEXT_PADDING;
+        assert_close(label_left, item.x + line.x);
+        assert_close(label_left + line.width / 2.0, midpoint.x);
+        assert_close(item.y + line.y, midpoint.y);
+        // 块的宽度是排版宽度（路线包围盒的宽度，不小于换行下限）——编辑框在这里面折行
+        assert_close(
+            item.text_box.width(),
+            item.width.max(LABEL_MIN_WIDTH) + 2.0 * TEXT_PADDING,
+        );
+        assert_close(
+            item.y + item.text_box.min_y + item.text_box.height() / 2.0,
+            midpoint.y,
+        );
+    }
+
+    #[test]
+    fn text_box_follows_the_text_area_of_each_kind() {
+        // 形状：文字区（菱形四边各收 1/4）；文本框：自身
+        let mut diamond = shape("a", 0.0, 0.0, 120.0, 80.0);
+        if let Element::Shape(shape) = &mut diamond {
+            shape.shape = ShapeKind::Diamond;
+        }
+        let mut text = Element::Text(crate::engine::model::TextElement {
+            base: ElementBase::new(10.0, 20.0, 60.0, 20.0),
+            text: centered_text("abcdefg"),
+            style: Default::default(),
+        });
+        if let Element::Text(text) = &mut text {
+            text.base.id = "t".to_string();
+        }
+        let items = render_page(&page_with(vec![diamond, text]), &FakeMeasurer);
+        assert_eq!(
+            (
+                items[0].text_box.min_x,
+                items[0].text_box.min_y,
+                items[0].text_box.width(),
+                items[0].text_box.height(),
+            ),
+            (30.0, 20.0, 60.0, 40.0)
+        );
+        assert_eq!(
+            (
+                items[1].text_box.min_x,
+                items[1].text_box.min_y,
+                items[1].text_box.max_x,
+                items[1].text_box.max_y,
+            ),
+            (0.0, 0.0, 60.0, 20.0)
+        );
+        // 文字区跟着翻转：翻过去的便签，文字区与文字行在同一侧
+        let mut note = shape("a", 0.0, 0.0, 200.0, 100.0);
+        if let Element::Shape(shape) = &mut note {
+            shape.shape = ShapeKind::Note;
+            shape.base.flip_h = true;
+            shape.text = Some(centered_text("流程图"));
+        }
+        let item = &render_page(&page_with(vec![note]), &FakeMeasurer)[0];
+        assert_close(item.text_box.min_x, 20.0);
+        assert!(item.text[0].x >= item.text_box.min_x);
     }
 
     #[test]

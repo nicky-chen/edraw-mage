@@ -33,6 +33,9 @@ pub struct DocSummary {
     pub can_undo: bool,
     pub can_redo: bool,
     pub dirty: bool,
+    /// 剪贴板里有没有东西（右键菜单的「粘贴」据此决定可用还是置灰）。
+    #[serde(default)]
+    pub can_paste: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -84,6 +87,12 @@ pub struct SelectionBox {
     pub geometry: SelectionGeometry,
     /// 选区能不能拖手柄缩放：选中有锁定的元素、或只有连接线时为假（前端不画缩放手柄）。
     pub resizable: bool,
+    /// 选区里的元素全部锁定：剪切 / 删除 / 排列都动不了它，只有「解除锁定」有用。
+    #[serde(default)]
+    pub all_locked: bool,
+    /// 选区里有成组的元素（「取消组合」可用）。
+    #[serde(default)]
+    pub grouped: bool,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -397,6 +406,11 @@ pub enum ClipboardAction {
 pub struct ClipboardRequest {
     pub action: ClipboardAction,
     pub zoom: f64,
+    /// 「粘贴到此处」：把剪贴板内容的包围盒中心放到这个点（文档坐标），不再逐次错位。
+    /// 不给就按惯例在原件右下方错位粘贴。
+    #[serde(default)]
+    #[ts(optional)]
+    pub at: Option<Point>,
 }
 
 /// 线条的字段级补丁：只改给出的字段。
@@ -556,6 +570,16 @@ pub enum PageAction {
     },
     /// 页面适应到绘图：当前页缩放到刚好装下全部内容，内容挪到页面左上角。
     FitToDrawing,
+    /// 复制页面：克隆第 `index` 页（新的页面 id，页内元素重编 id，连接线端点与组一并映射到副本），
+    /// 副本插到源页之后并切过去。
+    Duplicate {
+        index: u32,
+    },
+    /// 移动页面：把第 `index` 页挪到下标 `to`（拖动标签排序、左移 / 右移）。
+    Move {
+        index: u32,
+        to: u32,
+    },
 }
 
 /// `theme_apply` 入参：给当前页套用内置主题。

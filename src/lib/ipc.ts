@@ -236,12 +236,15 @@ export function arrangeElements(req: ArrangeRequest): Promise<SceneDto> {
 }
 
 /** 某个主题的快速样式（图形 / 连接线 / 文本框三类）；没给主题时是默认主题。 */
-export function quickStyleCatalog(req: QuickStyleRequest = { theme: null }): Promise<QuickStyleCatalog> {
+export function quickStyleCatalog(
+  req: QuickStyleRequest = { theme: null },
+): Promise<QuickStyleCatalog> {
   return call<QuickStyleCatalog>("quick_style_catalog", { req });
 }
 
-/** 复制 / 剪切 / 粘贴 / 再制。 */
-export function clipboardAction(req: ClipboardRequest): Promise<SceneDto> {
+/** 复制 / 剪切 / 粘贴 / 再制。给了 `at`（「粘贴到此处」）就把剪贴板内容的包围盒中心放到那个点上。 */ export function clipboardAction(
+  req: ClipboardRequest,
+): Promise<SceneDto> {
   return call<SceneDto>("clipboard", { req });
 }
 
@@ -260,7 +263,7 @@ export function commitElementText(req: TextCommitRequest): Promise<SceneDto> {
   return call<SceneDto>("text_commit", { req });
 }
 
-/** 页面操作：加页 / 切换 / 重命名 / 删除。 */
+/** 页面操作：加页 / 切换 / 重命名 / 删除 / 复制 / 移动。 */
 export function pageAction(req: PageRequest): Promise<SceneDto> {
   return call<SceneDto>("page", { req });
 }

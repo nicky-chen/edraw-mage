@@ -8,4 +8,12 @@ export type SelectionBox = { ids: Array<string>, geometry: SelectionGeometry,
 /**
  * 选区能不能拖手柄缩放：选中有锁定的元素、或只有连接线时为假（前端不画缩放手柄）。
  */
-resizable: boolean, };
+resizable: boolean, 
+/**
+ * 选区里的元素全部锁定：剪切 / 删除 / 排列都动不了它，只有「解除锁定」有用。
+ */
+all_locked: boolean, 
+/**
+ * 选区里有成组的元素（「取消组合」可用）。
+ */
+grouped: boolean, };

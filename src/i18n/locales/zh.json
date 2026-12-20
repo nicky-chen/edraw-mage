@@ -561,7 +561,16 @@
     "fitWhole": "整页",
     "slideshow": "幻灯片放映",
     "deletePage": "删除页面",
-    "switchPage": "切换到此页"
+    "switchPage": "切换到此页",
+    "focusOn": "进入专注模式：只留画布",
+    "focusOff": "退出专注模式",
+    "zoomMenu": "缩放菜单",
+    "actualSize": "实际大小",
+    "pagesMenu": "选择页面",
+    "pageNavHint": "在右下角的小窗里拖动来平移画布",
+    "presentCurrent": "从当前页开始放映",
+    "scrollTabsLeft": "向左滚动页面标签",
+    "scrollTabsRight": "向右滚动页面标签"
   },
   "start": {
     "new": "新建",
@@ -721,7 +730,8 @@
       "escHint": "按 Esc 退出演示",
       "endTitle": "结束",
       "endHint": "再按一次退出演示"
-    }
+    },
+    "navigator": "页面导航器"
   },
   "shadow": {
     "none": "无阴影",
@@ -902,5 +912,51 @@
     "chart_line": "网站访问量趋势图",
     "chart_gantt": "项目进度甘特图",
     "chart_compare": "产品销量对比图"
+  },
+  "menu": {
+    "element": "图形菜单",
+    "canvas": "画布菜单",
+    "pageTab": "页面菜单",
+    "delete": "删除",
+    "deleteCount": "删除 ({{count}})",
+    "pasteHere": "粘贴到此处",
+    "editText": "编辑文本",
+    "addToLibrary": "添加到我的库",
+    "openParentLibrary": "打开符号所在的库",
+    "connectorStyle": "线型 / 箭头",
+    "formatShape": "形状格式",
+    "selectAllConnectors": "选择所有连接线",
+    "selectAllShapes": "选择所有形状",
+    "selectAllTexts": "选择所有文本框",
+    "snap": "粘附",
+    "center": "居中",
+    "page": {
+      "add": "新建页",
+      "delete": "删除",
+      "duplicate": "复制",
+      "rename": "重命名",
+      "moveLeft": "左移",
+      "moveRight": "右移"
+    }
+  },
+  "ruler": {
+    "unitMenu": "标尺单位",
+    "unit": {
+      "mm": "毫米",
+      "cm": "厘米",
+      "in": "英寸",
+      "pt": "磅"
+    }
+  },
+  "colorBand": {
+    "scope": "作用范围",
+    "fill": "填充",
+    "fillAndLine": "填充和线条",
+    "text": "文本",
+    "hintFill": "单击设为填充色；按住 ⇧ 单击设为线条色",
+    "hintLine": "单击设为线条颜色",
+    "hintBoth": "单击同时设为填充色与线条色",
+    "hintText": "单击设为文字颜色",
+    "hintEmpty": "先选中图形、文本框或连接线"
   }
 }

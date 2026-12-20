@@ -3,15 +3,31 @@ import { describe, expect, it } from "vitest";
 import {
   PAGE,
   PAN_OVERSCROLL,
+  RULER_MIN_LABEL_PX,
+  RULER_MIN_MINOR_PX,
+  RULER_UNITS,
   clampZoom,
+  fitBounds,
   fitWidthZoom,
+  fitZoom,
+  fromRulerUnit,
   insertArea,
+  navigatorWorld,
   pageOrigin,
   pagePlacement,
+  panCenteredAt,
+  readRulerUnit,
+  rulerLabel,
+  rulerScale,
+  rulerTicks,
+  toRulerUnit,
+  viewportRect,
   visibleRect,
+  writeRulerUnit,
   zoomIn,
   zoomOut,
   zoomedPan,
+  type RulerUnit,
 } from "./layout";
 
 describe("visibleRect", () => {
@@ -154,5 +170,173 @@ describe("视口平移", () => {
     // 页面 ∩ 可视区放得下：落点范围仍是页面里的那一段可视区
     expect(area.min_x).toBeCloseTo(Math.max(rect.min_x, 0), 9);
     expect(area.max_x).toBeCloseTo(Math.min(rect.max_x, PAGE.width), 9);
+  });
+});
+
+describe("标尺 · 单位", () => {
+  it("换算：A4 横向宽 842pt，约是 297 毫米 / 29.7 厘米 / 11.69 英寸", () => {
+    expect(toRulerUnit(842, "mm")).toBeCloseTo(297, 1);
+    expect(toRulerUnit(842, "cm")).toBeCloseTo(29.7, 2);
+    expect(toRulerUnit(842, "in")).toBeCloseTo(11.69, 2);
+    expect(toRulerUnit(842, "pt")).toBe(842);
+    // 一英寸 = 72pt = 25.4mm
+    expect(fromRulerUnit(1, "in")).toBe(72);
+    expect(toRulerUnit(fromRulerUnit(25.4, "mm"), "in")).toBeCloseTo(1, 10);
+    for (const unit of RULER_UNITS) {
+      expect(toRulerUnit(fromRulerUnit(12.345, unit), unit)).toBeCloseTo(12.345, 10);
+    }
+  });
+
+  it("毫米单位下 A4 右缘的最后一个数字不超过 300；英寸单位下是 11", () => {
+    const lastLabel = (unit: RulerUnit, zoom: number) => {
+      const scale = rulerScale(unit, zoom);
+      const ticks = rulerTicks(PAGE.width * zoom, 0, zoom, fromRulerUnit(scale.label, unit));
+      return toRulerUnit(ticks.at(-1) ?? 0, unit);
+    };
+    expect(lastLabel("mm", 1)).toBe(250);
+    for (const zoom of [0.1, 0.36, 0.73, 1, 1.5, 2, 4]) {
+      expect(lastLabel("mm", zoom), `毫米 ${zoom}`).toBeLessThanOrEqual(300);
+      // 缩得不那么小的时候，页面上不止两三个数字
+      if (zoom >= 0.36) expect(lastLabel("mm", zoom)).toBeGreaterThan(150);
+    }
+    expect(lastLabel("in", 1)).toBe(11);
+    // 放大到 200%：数字每半英寸一个
+    expect(lastLabel("in", 2)).toBe(11.5);
+  });
+
+  it("单位是本地偏好：记下来、读回来，存坏了回毫米", () => {
+    window.localStorage.removeItem("editor.rulerUnit");
+    expect(readRulerUnit()).toBe("mm");
+    writeRulerUnit("in");
+    expect(readRulerUnit()).toBe("in");
+    window.localStorage.setItem("editor.rulerUnit", "光年");
+    expect(readRulerUnit()).toBe("mm");
+    window.localStorage.removeItem("editor.rulerUnit");
+  });
+});
+
+describe("标尺 · 自适应刻度", () => {
+  const px = (unit: RulerUnit, zoom: number, step: number) => fromRulerUnit(step, unit) * zoom;
+
+  it("缩放 0.1 与 4 时相邻细刻度的屏幕距离都在 6–40px 之间", () => {
+    for (const unit of RULER_UNITS) {
+      for (const zoom of [0.1, 0.5, 1, 2, 4]) {
+        const scale = rulerScale(unit, zoom);
+        const minor = px(unit, zoom, scale.minor);
+        expect(minor, `${unit} ${zoom} 细刻度`).toBeGreaterThanOrEqual(RULER_MIN_MINOR_PX - 1e-6);
+        expect(minor, `${unit} ${zoom} 细刻度`).toBeLessThan(40);
+      }
+    }
+    // 旧的固定步长在两端的问题不再有：10% 时细刻度每 10pt 才 1px，现在稀疏得当
+    expect(px("pt", 0.1, rulerScale("pt", 0.1).minor)).toBeGreaterThanOrEqual(6);
+  });
+
+  it("数字间隔是 1 / 2 / 5 × 10ⁿ，屏幕上不小于 60px；细刻度整除粗刻度、粗刻度整除数字间隔", () => {
+    for (const unit of RULER_UNITS) {
+      for (const zoom of [0.1, 0.25, 0.5, 0.73, 1, 1.4, 2, 3, 4]) {
+        const scale = rulerScale(unit, zoom);
+        const labelPx = px(unit, zoom, scale.label);
+        expect(labelPx, `${unit} ${zoom} 数字`).toBeGreaterThanOrEqual(RULER_MIN_LABEL_PX - 1e-6);
+        // 数字间隔是 1 / 2 / 5 × 10ⁿ
+        const digits = String(Math.round(scale.label * 1e6)).replace(/0+$/, "");
+        expect(["1", "2", "5"], `${unit} ${zoom} 步长 ${scale.label}`).toContain(digits);
+        expect(scale.label / scale.major, `${unit} ${zoom} 粗刻度`).toBeCloseTo(
+          Math.round(scale.label / scale.major),
+          6,
+        );
+        expect(scale.major / scale.minor, `${unit} ${zoom} 细刻度`).toBeCloseTo(
+          Math.round(scale.major / scale.minor),
+          6,
+        );
+        expect(scale.major / scale.minor).toBeGreaterThanOrEqual(1);
+        expect(scale.major / scale.minor).toBeLessThanOrEqual(50);
+      }
+    }
+  });
+
+  it("放大时刻度变密、缩小时变疏", () => {
+    // 毫米：100% 时 1mm 才 2.8px，细刻度取 5mm（14px）、数字每 50mm；
+    // 400% 时 1mm 有 11px，细刻度 1mm、数字每 10mm
+    expect(rulerScale("mm", 1)).toEqual({ minor: 5, major: 10, label: 50 });
+    expect(rulerScale("mm", 4)).toEqual({ minor: 1, major: 5, label: 10 });
+    expect(rulerScale("mm", 0.1).minor).toBeGreaterThan(rulerScale("mm", 1).minor);
+    // 英寸：100% 时数字每 1 英寸（72px），细刻度 0.1 英寸（7.2px）
+    expect(rulerScale("in", 1)).toEqual({ minor: 0.1, major: 0.5, label: 1 });
+    // 文档单位 pt：100% 时数字每 100pt，细刻度 10pt
+    expect(rulerScale("pt", 1)).toEqual({ minor: 10, major: 50, label: 100 });
+  });
+
+  it("刻度位置：页面原点为 0、向左 / 上为负，按新步长取整", () => {
+    const scale = rulerScale("mm", 1);
+    const labels = (length: number, origin: number) =>
+      rulerTicks(length, origin, 1, fromRulerUnit(scale.label, "mm")).map((pt) =>
+        rulerLabel(toRulerUnit(pt, "mm")),
+      );
+    // 页面左上角在 (79, ·)：往左不到 50mm，所以从 0 起往右数到 250
+    expect(labels(800, 79)).toEqual(["0", "50", "100", "150", "200", "250"]);
+    // 原点在正中：两边都有数字，向左为负
+    expect(labels(800, 400)).toEqual(["-100", "-50", "0", "50", "100"]);
+    expect(rulerLabel(toRulerUnit(0.1 + 0.2, "pt"))).toBe("0.3");
+    expect(rulerLabel(2.0000000000000004)).toBe("2");
+  });
+});
+
+// ---- page navigator ----
+describe("layout · 页面导航器", () => {
+  const zoom = fitZoom(1000, 700, PAGE);
+  const home = pagePlacement(1000, 700, zoom, PAGE, { x: 0, y: 0 }).origin;
+
+  it("世界范围 = 页面 ∪ 视口能滚到的全部位置：居中时关于页面对称，平移不改范围", () => {
+    const world = navigatorWorld(1000, 700, zoom, PAGE, { x: 0, y: 0 });
+    // 左右、上下各留出工作区（PAN_OVERSCROLL 换成页面坐标），页面本身在中间
+    expect(world.min_x).toBeCloseTo(-((home.x + PAN_OVERSCROLL) / zoom), 6);
+    expect(world.max_x).toBeCloseTo((1000 - home.x + PAN_OVERSCROLL) / zoom, 6);
+    expect(world.max_x - PAGE.width).toBeCloseTo(-world.min_x, 3);
+    expect(world.max_y - PAGE.height).toBeCloseTo(-world.min_y, 3);
+    // 平移到头时视口也不出这个框
+    const panned = pagePlacement(1000, 700, zoom, PAGE, { x: 240, y: -240 }).origin;
+    const visible = viewportRect(1000, 700, zoom, panned);
+    expect(visible.min_x).toBeGreaterThanOrEqual(world.min_x - 1e-6);
+    expect(visible.max_x).toBeLessThanOrEqual(world.max_x + 1e-6);
+    expect(visible.min_y).toBeGreaterThanOrEqual(world.min_y - 1e-6);
+    expect(visible.max_y).toBeLessThanOrEqual(world.max_y + 1e-6);
+    // 页面比视口大得多（放大看局部）：范围跟着视口能滚到的位置走，页面整个在框里
+    const far = pagePlacement(1000, 700, 4, PAGE, { x: 0, y: 0 });
+    const zoomed = navigatorWorld(1000, 700, 4, PAGE, { x: 0, y: 0 });
+    expect(zoomed.min_x).toBeLessThan(0);
+    expect(zoomed.max_x).toBeGreaterThan(PAGE.width);
+    expect(far.origin.x).toBeLessThan(home.x);
+  });
+
+  it("视口框：此刻看得见的范围（页面坐标），不让边", () => {
+    const visible = viewportRect(1000, 700, zoom, home);
+    expect(visible.min_x).toBeCloseTo(-home.x / zoom, 6);
+    expect(visible.max_x).toBeCloseTo(visible.min_x + 1000 / zoom, 6);
+    expect(visible.max_y).toBeCloseTo(visible.min_y + 700 / zoom, 6);
+  });
+
+  it("按比例装进小窗：缩放取较紧的一边、内容居中；往返换算不丢精度", () => {
+    const world = navigatorWorld(1000, 700, zoom, PAGE, { x: 0, y: 0 });
+    const fit = fitBounds(world, 192, 144, 6);
+    const width = (world.max_x - world.min_x) * fit.scale;
+    const height = (world.max_y - world.min_y) * fit.scale;
+    // 不超出小窗（去掉内衬），并且有一边正好贴满
+    expect(width).toBeLessThanOrEqual(180 + 1e-6);
+    expect(height).toBeLessThanOrEqual(132 + 1e-6);
+    expect(Math.max(width / 180, height / 132)).toBeCloseTo(1, 6);
+    expect(fit.left).toBeCloseTo(6 + (180 - width) / 2, 6);
+    expect(fit.top).toBeCloseTo(6 + (132 - height) / 2, 6);
+    // 小窗里的点 → 页面坐标 → 以它为中心的平移 → 视口框中心正好在那一点
+    const point = { x: 300, y: 200 };
+    const inFrame = {
+      x: fit.left + (point.x - world.min_x) * fit.scale,
+      y: fit.top + (point.y - world.min_y) * fit.scale,
+    };
+    expect(inFrame.x).toBeGreaterThan(0);
+    expect(inFrame.y).toBeGreaterThan(0);
+    const pan = panCenteredAt(1000, 700, zoom, PAGE, point);
+    const center = pagePlacement(1000, 700, zoom, PAGE, pan).origin;
+    expect((1000 / 2 - center.x) / zoom).toBeCloseTo(point.x, 6);
+    expect((700 / 2 - center.y) / zoom).toBeCloseTo(point.y, 6);
   });
 });

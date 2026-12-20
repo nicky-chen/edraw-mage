@@ -143,6 +143,22 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
     });
   });
 
+  it("按类型选择 / 粘贴到此处：入参挂在 req 下，与 Rust 命令形参一致", async () => {
+    const fetchMock = stubFetch(true, 200, { doc: { title: "类型" }, items: [] });
+    const bodyOf = (call: number) =>
+      JSON.parse(String((fetchMock.mock.calls[call] as [string, RequestInit])[1].body));
+    await selectByKind({ kinds: ["connector"], zoom: 1.5 });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/ipc/selection_by_kind");
+    expect(bodyOf(0)).toEqual({ req: { kinds: ["connector"], zoom: 1.5 } });
+
+    await clipboardAction({ action: "paste", zoom: 1, at: { x: 30, y: 40 } });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/ipc/clipboard");
+    expect(bodyOf(1)).toEqual({ req: { action: "paste", zoom: 1, at: { x: 30, y: 40 } } });
+    // 不给落点：请求里不带 at
+    await clipboardAction({ action: "paste", zoom: 1 });
+    expect(bodyOf(2)).toEqual({ req: { action: "paste", zoom: 1 } });
+  });
+
   it("按类型选择 / 剪贴板导出导入走联调桥：命令名与入参名同 Rust 侧一一对应", async () => {
     const fetchMock = vi.fn();
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ doc: {}, items: [] }) });
@@ -203,6 +219,15 @@ describe("ipc · 桌面通道（Tauri）", () => {
 
     expect(invokeMock).toHaveBeenCalledWith("doc_new", {
       req: { template: "blank", title: null },
+    });
+  });
+
+  it("按类型选择走 invoke，入参是 req", async () => {
+    invokeMock.mockResolvedValue({ title: "桌面", items: [] });
+    await selectByKind({ kinds: ["shape", "text"], zoom: 2 });
+
+    expect(invokeMock).toHaveBeenCalledWith("selection_by_kind", {
+      req: { kinds: ["shape", "text"], zoom: 2 },
     });
   });
 
@@ -308,15 +333,17 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["connected_shape_insert", { req: { source: "a", port: 1, shape: "ellipse", zoom } }],
       ["selection_all", { req: { zoom } }],
       ["arrange", { req: { action: { kind: "nudge", dx: 1, dy: 0 }, zoom } }],
-      [
-        "arrange",
-        { req: { action: { kind: "align", alignment: "left", target: "page" }, zoom } },
-      ],
+      ["arrange", { req: { action: { kind: "align", alignment: "left", target: "page" }, zoom } }],
       [
         "arrange",
         {
           req: {
-            action: { kind: "distribute", axis: "horizontal", basis: "center", target: "selection" },
+            action: {
+              kind: "distribute",
+              axis: "horizontal",
+              basis: "center",
+              target: "selection",
+            },
             zoom,
           },
         },
@@ -406,6 +433,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
 
     expect(invokeMock.mock.calls).toEqual([
       ["template_catalog", { req: { zoom: 0.2286 } }],
-      ["doc_new_from_template", { req: { template: "weekly", zoom: 1 } }],    ]);
+      ["doc_new_from_template", { req: { template: "weekly", zoom: 1 } }],
+    ]);
   });
 });

@@ -561,7 +561,16 @@
     "fitWhole": "整頁",
     "slideshow": "投影片放映",
     "deletePage": "刪除頁面",
-    "switchPage": "切換到此頁"
+    "switchPage": "切換到此頁",
+    "focusOn": "進入專注模式：只留畫布",
+    "focusOff": "退出專注模式",
+    "zoomMenu": "縮放選單",
+    "actualSize": "實際大小",
+    "pagesMenu": "選擇頁面",
+    "pageNavHint": "在右下角的小窗裡拖曳來平移畫布",
+    "presentCurrent": "從目前頁面開始放映",
+    "scrollTabsLeft": "向左捲動頁面標籤",
+    "scrollTabsRight": "向右捲動頁面標籤"
   },
   "start": {
     "new": "新增",
@@ -721,7 +730,8 @@
       "escHint": "按 Esc 結束播放",
       "endTitle": "結束",
       "endHint": "再按一次結束播放"
-    }
+    },
+    "navigator": "頁面導覽"
   },
   "shadow": {
     "none": "無陰影",
@@ -902,5 +912,51 @@
     "chart_line": "網站訪問量趨勢圖",
     "chart_gantt": "專案進度甘特圖",
     "chart_compare": "產品銷量對比圖"
+  },
+  "menu": {
+    "element": "圖形選單",
+    "canvas": "畫布選單",
+    "pageTab": "頁面選單",
+    "delete": "刪除",
+    "deleteCount": "刪除 ({{count}})",
+    "pasteHere": "貼到這裡",
+    "editText": "編輯文字",
+    "addToLibrary": "新增至我的符號庫",
+    "openParentLibrary": "開啟符號所在的符號庫",
+    "connectorStyle": "線條樣式 / 箭頭",
+    "formatShape": "圖形格式",
+    "selectAllConnectors": "選取所有連接線",
+    "selectAllShapes": "選取所有圖形",
+    "selectAllTexts": "選取所有文字方塊",
+    "snap": "貼齊",
+    "center": "置中",
+    "page": {
+      "add": "新增頁",
+      "delete": "刪除",
+      "duplicate": "複製",
+      "rename": "重新命名",
+      "moveLeft": "左移",
+      "moveRight": "右移"
+    }
+  },
+  "ruler": {
+    "unitMenu": "尺規單位",
+    "unit": {
+      "mm": "公釐",
+      "cm": "公分",
+      "in": "英吋",
+      "pt": "點"
+    }
+  },
+  "colorBand": {
+    "scope": "套用範圍",
+    "fill": "填滿",
+    "fillAndLine": "填滿和線條",
+    "text": "文字",
+    "hintFill": "點一下設為填滿顏色；按住 ⇧ 點一下設為線條顏色",
+    "hintLine": "點一下設為線條顏色",
+    "hintBoth": "點一下同時設為填滿顏色與線條顏色",
+    "hintText": "點一下設為文字顏色",
+    "hintEmpty": "先選取圖形、文字方塊或連接線"
   }
 }

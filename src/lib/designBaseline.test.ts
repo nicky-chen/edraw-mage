@@ -232,6 +232,7 @@ describe("设计基线 · 海拔", () => {
       "src/ribbon/RibbonMenu.tsx": /^shadow-lg$/,
       // 符号库面板里的下拉 / 右键菜单（library 不能依赖 ribbon，是一份局部实现）
       "src/library/Menu.tsx": /^shadow-lg$/,
+      "src/components/ui/ContextMenu.tsx": /^shadow-lg$/,
       "src/editor/CanvasStage.tsx": /^shadow-md$/,
       // 幻灯片演示里放大的那一页也是「画布上的页面」
       "src/editor/Slideshow.tsx": /^shadow-md$/,

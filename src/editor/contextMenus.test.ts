@@ -1,0 +1,675 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+import { tidyMenuRows, type ContextMenuEntry } from "@/components/ui/ContextMenu";
+import type { PageAction } from "@/lib/types/bindings/PageAction";
+import type { RenderItem } from "@/lib/types/bindings/RenderItem";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import { DEFAULT_VIEW } from "@/lib/editorActions";
+import i18n from "@/i18n";
+
+import {
+  buildCanvasMenu,
+  buildElementMenu,
+  buildPageMenu,
+  type CanvasMenuActions,
+  type ElementMenuActions,
+  type Translate,
+} from "./contextMenus";
+
+type Row = Exclude<ContextMenuEntry, false | null | undefined | { kind: "separator" }>;
+
+const t: Translate = i18n.t;
+const at = { x: 300, y: 200 };
+
+/** 展平后的项（去掉条件项与分隔线）。 */
+const rowsOf = (entries: ContextMenuEntry[]): Row[] =>
+  tidyMenuRows(entries).filter((row): row is Row => row.kind !== "separator");
+const idsOf = (entries: ContextMenuEntry[]) => rowsOf(entries).map((row) => row.id);
+const labelsOf = (entries: ContextMenuEntry[]) => rowsOf(entries).map((row) => row.label);
+const byId = (entries: ContextMenuEntry[], id: string) => {
+  const row = rowsOf(entries).find((candidate) => candidate.id === id);
+  if (!row) throw new Error(`菜单里没有 ${id}：${idsOf(entries).join(", ")}`);
+  return row;
+};
+const pick = (entries: ContextMenuEntry[], id: string) => {
+  const row = byId(entries, id);
+  if (row.kind === "submenu") throw new Error(`${id} 不是可以点的项`);
+  row.onPick?.();
+};
+const disabledIds = (entries: ContextMenuEntry[]) =>
+  rowsOf(entries)
+    .filter((row) => row.disabled)
+    .map((row) => row.id);
+
+const item = (
+  id: string,
+  kind: RenderItem["kind"],
+  extra: Partial<RenderItem> = {},
+): RenderItem => ({
+  id,
+  kind,
+  x: 0,
+  y: 0,
+  width: 120,
+  height: 80,
+  rotation: 0,
+  flip_h: false,
+  flip_v: false,
+  path: null,
+  marker_path: null,
+  detail_path: null,
+  fill: null,
+  gradient: null,
+  fill_opacity: 1,
+  stroke_opacity: 1,
+  locked: false,
+  group_id: null,
+  text_style: null,
+  stroke: "#191919",
+  stroke_width: 1,
+  stroke_dasharray: null,
+  dash: "solid",
+  shadow: null,
+  shape: null,
+  stencil: null,
+  connector_kind: null,
+  begin_arrow: null,
+  end_arrow: null,
+  text: [],
+  raw_text: null,
+  ends: [],
+  text_box: { min_x: 0, min_y: 0, max_x: 120, max_y: 80 },
+  ...extra,
+});
+
+const sceneWith = (
+  items: RenderItem[],
+  selection: { ids: string[]; all_locked?: boolean; grouped?: boolean } | null,
+): SceneDto =>
+  ({
+    doc: {
+      id: "d",
+      title: "",
+      page_count: 1,
+      active_page: 0,
+      can_undo: false,
+      can_redo: false,
+      dirty: false,
+      can_paste: false,
+    },
+    page: {
+      id: "p",
+      name: "页面-1",
+      index: 0,
+      width: 842,
+      height: 595,
+      background: null,
+      auto_expand: false,
+    },
+    items,
+    selection: selection && {
+      geometry: {},
+      resizable: true,
+      all_locked: false,
+      grouped: false,
+      ...selection,
+    },
+    marquee: null,
+    guides: [],
+    pages: [],
+    glue_points: [],
+    waypoints: [],
+    text_defaults: {},
+    content_bounds: null,
+  }) as unknown as SceneDto;
+
+const rect = item("a", "shape");
+const symbols = [
+  {
+    category: "basic",
+    name: "",
+    symbols: [
+      { id: "rectangle", name: "", width: 120, height: 80, path: "", details: "", filled: true },
+      { id: "ellipse", name: "", width: 120, height: 80, path: "", details: "", filled: true },
+    ],
+  },
+  {
+    category: "pack/demo",
+    name: "演示包",
+    symbols: [
+      {
+        id: "pack/demo/gear",
+        name: "齿轮",
+        width: 50,
+        height: 50,
+        path: "",
+        details: "",
+        filled: true,
+      },
+    ],
+  },
+];
+
+function elementActions(extra: Partial<ElementMenuActions> = {}) {
+  const actions: ElementMenuActions = {
+    clipboard: vi.fn(),
+    pasteAt: vi.fn(),
+    remove: vi.fn(),
+    editText: vi.fn(),
+    arrange: vi.fn(),
+    setStyle: vi.fn(),
+    openPanel: vi.fn(),
+    symbols,
+    ...extra,
+  };
+  return actions;
+}
+
+const elementMenu = (
+  items: RenderItem[],
+  selection: Parameters<typeof sceneWith>[1],
+  options: Partial<{ canPaste: boolean; mod: "⌘" | "Ctrl" }> & {
+    actions?: Partial<ElementMenuActions>;
+  } = {},
+) =>
+  buildElementMenu({
+    scene: sceneWith(items, selection),
+    canPaste: options.canPaste ?? false,
+    at,
+    mod: options.mod ?? "⌘",
+    t,
+    actions: elementActions(options.actions),
+  });
+
+describe("buildElementMenu · 出项", () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage("zh");
+  });
+
+  it("空选区不出菜单", () => {
+    expect(elementMenu([rect], null)).toEqual([]);
+  });
+
+  it("单个图形：剪贴板 / 编辑文字 / 排列 / 层级 / 替换形状 / 锁定 / 形状格式", () => {
+    const menu = elementMenu([rect], { ids: ["a"] });
+    expect(idsOf(menu)).toEqual([
+      "cut",
+      "copy",
+      "paste",
+      "delete",
+      "edit-text",
+      "group",
+      "align",
+      "flip",
+      "rotate",
+      "reorder-to_front",
+      "reorder-to_back",
+      "reorder-forward",
+      "reorder-backward",
+      "replace-shape",
+      "lock",
+      "format",
+    ]);
+    // 快捷键提示按平台格式化
+    expect(byId(menu, "cut")).toMatchObject({ label: "剪切", shortcut: "⌘X" });
+    expect(byId(menu, "copy")).toMatchObject({ shortcut: "⌘C" });
+    expect(byId(menu, "paste")).toMatchObject({ shortcut: "⌘V", disabled: true });
+    expect(byId(menu, "delete")).toMatchObject({ label: "删除", shortcut: "⌫" });
+    // 单个元素：组合与对齐没有对象
+    expect(disabledIds(menu)).toEqual(["paste", "group", "align"]);
+    const windows = elementMenu([rect], { ids: ["a"] }, { mod: "Ctrl", canPaste: true });
+    expect(byId(windows, "copy")).toMatchObject({ shortcut: "Ctrl+C" });
+    expect(byId(windows, "delete")).toMatchObject({ shortcut: "Backspace" });
+    expect(byId(windows, "paste").disabled).toBe(false);
+  });
+
+  it("多选：删除带数量，组合与对齐可用，没有编辑文字和替换形状", () => {
+    const menu = elementMenu([rect, item("b", "shape"), item("c", "text")], {
+      ids: ["a", "b", "c"],
+    });
+    expect(byId(menu, "delete")).toMatchObject({ label: "删除 (3)" });
+    expect(idsOf(menu)).not.toContain("edit-text");
+    expect(idsOf(menu)).not.toContain("replace-shape");
+    expect(disabledIds(menu)).toEqual(["paste"]);
+  });
+
+  it("只有连接线：追加线型 / 箭头子菜单，翻转禁用，不出替换形状", () => {
+    const line = item("c", "connector", {
+      connector_kind: "orthogonal",
+      begin_arrow: "none",
+      end_arrow: "triangle",
+    });
+    const menu = elementMenu([line], { ids: ["c"] });
+    const style = byId(menu, "connector-style");
+    expect(style).toMatchObject({ label: "线型 / 箭头" });
+    expect(idsOf(menu)).toContain("edit-text");
+    expect(idsOf(menu)).not.toContain("replace-shape");
+    expect(byId(menu, "flip").disabled).toBe(true);
+    if (style.kind !== "submenu") throw new Error("应是子菜单");
+    const kinds = rowsOf(style.items);
+    expect(kinds.map((row) => [row.id, row.kind === "checkbox" && row.checked])).toEqual([
+      ["connector-kind-orthogonal", true],
+      ["connector-kind-curved", false],
+      ["connector-kind-straight", false],
+      ["begin-arrow", false],
+      ["end-arrow", false],
+    ]);
+  });
+
+  it("只选了文本框：翻转禁用", () => {
+    const menu = elementMenu([item("t", "text")], { ids: ["t"] });
+    expect(byId(menu, "flip").disabled).toBe(true);
+    expect(idsOf(menu)).not.toContain("connector-style");
+  });
+
+  it("全部锁定：剪切 / 复制 / 删除 / 排列各项禁用，「解除锁定」可用", () => {
+    const menu = elementMenu([rect, item("b", "shape"), item("c", "text")], {
+      ids: ["a", "b", "c"],
+      all_locked: true,
+    });
+    expect(disabledIds(menu)).toEqual([
+      "cut",
+      "copy",
+      "paste",
+      "delete",
+      "group",
+      "align",
+      "flip",
+      "rotate",
+      "reorder-to_front",
+      "reorder-to_back",
+      "reorder-forward",
+      "reorder-backward",
+    ]);
+    expect(idsOf(menu)).toContain("unlock");
+    expect(idsOf(menu)).not.toContain("lock");
+    expect(byId(menu, "unlock")).toMatchObject({ label: "解除锁定", disabled: false });
+    // 单个锁定的图形：还能编辑文字（文字不算「动它」），替换形状禁用，解除锁定可用
+    const single = elementMenu([rect], { ids: ["a"], all_locked: true }, { canPaste: true });
+    expect(byId(single, "edit-text").disabled).toBe(false);
+    expect(byId(single, "replace-shape").disabled).toBe(true);
+    expect(byId(single, "paste").disabled).toBe(false);
+    const actions = elementActions();
+    const wired = buildElementMenu({
+      scene: sceneWith([rect], { ids: ["a"], all_locked: true }),
+      canPaste: true,
+      at,
+      mod: "⌘",
+      t,
+      actions,
+    });
+    pick(wired, "unlock");
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "unlock" });
+  });
+
+  it("选区里有成组的元素：出「取消组合」而不是「组合」", () => {
+    const menu = elementMenu([rect, item("b", "shape")], { ids: ["a", "b"], grouped: true });
+    expect(idsOf(menu)).toContain("ungroup");
+    expect(idsOf(menu)).not.toContain("group");
+    expect(byId(menu, "ungroup")).toMatchObject({ label: "取消组合", disabled: false });
+  });
+
+  it("编辑器有「我的库」与符号库对话框时才出对应的项；符号包符号才有「打开符号所在的库」", () => {
+    const plain = elementMenu([rect], { ids: ["a"] });
+    expect(idsOf(plain)).not.toContain("add-to-library");
+    expect(idsOf(plain)).not.toContain("open-library");
+
+    const saveSelectionAsSymbol = vi.fn();
+    const openLibraryDialog = vi.fn();
+    const builtin = elementMenu([rect], { ids: ["a"] }, { actions: { saveSelectionAsSymbol } });
+    expect(idsOf(builtin)).toContain("add-to-library");
+    expect(idsOf(builtin)).not.toContain("open-library");
+
+    const stencil = item("s", "shape", { stencil: "pack/demo/gear" });
+    const menu = elementMenu(
+      [stencil],
+      { ids: ["s"] },
+      { actions: { saveSelectionAsSymbol, openLibraryDialog } },
+    );
+    expect(idsOf(menu)).toContain("open-library");
+    pick(menu, "open-library");
+    expect(openLibraryDialog).toHaveBeenCalledTimes(1);
+    pick(menu, "add-to-library");
+    expect(saveSelectionAsSymbol).toHaveBeenCalledTimes(1);
+  });
+
+  it("替换形状：按分类分子菜单，符号包符号拆成 shape + stencil", () => {
+    const actions = elementActions();
+    const menu = buildElementMenu({
+      scene: sceneWith([rect], { ids: ["a"] }),
+      canPaste: false,
+      at,
+      mod: "⌘",
+      t,
+      actions,
+    });
+    const replace = byId(menu, "replace-shape");
+    if (replace.kind !== "submenu") throw new Error("应是子菜单");
+    const [basic, pack] = replace.items;
+    if (!basic || basic.kind !== "submenu" || !pack || pack.kind !== "submenu")
+      throw new Error("分类是子菜单");
+    expect([basic.label, pack.label]).toEqual(["基本形状", "演示包"]);
+    expect(replace.items).toHaveLength(2);
+    pick(basic.items, "replace-ellipse");
+    expect(actions.arrange).toHaveBeenLastCalledWith({
+      kind: "replace_shape",
+      shape: "ellipse",
+      stencil: null,
+    });
+    pick(pack.items, "replace-pack/demo/gear");
+    expect(actions.arrange).toHaveBeenLastCalledWith({
+      kind: "replace_shape",
+      shape: "rectangle",
+      stencil: "pack/demo/gear",
+    });
+  });
+
+  it("点下去发的动作：剪贴板、粘贴到此处、删除、排列、锁定、形状格式", () => {
+    const actions = elementActions();
+    const build = () =>
+      buildElementMenu({
+        scene: sceneWith([rect, item("b", "shape")], { ids: ["a", "b"] }),
+        canPaste: true,
+        at,
+        mod: "⌘",
+        t,
+        actions,
+      });
+    pick(build(), "copy");
+    expect(actions.clipboard).toHaveBeenLastCalledWith("copy");
+    pick(build(), "cut");
+    expect(actions.clipboard).toHaveBeenLastCalledWith("cut");
+    const menu = build();
+    const paste = byId(menu, "paste");
+    if (paste.kind !== "submenu") throw new Error("粘贴是子菜单");
+    expect(idsOf(paste.items)).toEqual(["paste-plain", "paste-here"]);
+    pick(paste.items, "paste-plain");
+    expect(actions.clipboard).toHaveBeenLastCalledWith("paste");
+    pick(paste.items, "paste-here");
+    expect(actions.pasteAt).toHaveBeenCalledWith(at);
+    pick(menu, "delete");
+    expect(actions.remove).toHaveBeenCalledTimes(1);
+    pick(menu, "group");
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "group" });
+    pick(menu, "reorder-to_front");
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "reorder", order: "to_front" });
+    pick(menu, "lock");
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "lock" });
+    pick(menu, "format");
+    expect(actions.openPanel).toHaveBeenLastCalledWith("style");
+    // 编辑文字只对唯一选中的元素出
+    const single = buildElementMenu({
+      scene: sceneWith([rect], { ids: ["a"] }),
+      canPaste: true,
+      at,
+      mod: "⌘",
+      t,
+      actions,
+    });
+    pick(single, "edit-text");
+    expect(actions.editText).toHaveBeenCalledTimes(1);
+  });
+
+  it("对齐 / 翻转 / 旋转子菜单的各项", () => {
+    const menu = elementMenu([rect, item("b", "shape")], { ids: ["a", "b"] });
+    const align = byId(menu, "align");
+    const flip = byId(menu, "flip");
+    const rotate = byId(menu, "rotate");
+    if (align.kind !== "submenu" || flip.kind !== "submenu" || rotate.kind !== "submenu")
+      throw new Error("都是子菜单");
+    expect(labelsOf(align.items)).toEqual([
+      "左对齐",
+      "水平居中",
+      "右对齐",
+      "上对齐",
+      "垂直居中",
+      "底部对齐",
+    ]);
+    expect(labelsOf(flip.items)).toEqual(["水平翻转", "垂直翻转"]);
+    // 文案与功能区「旋转」下拉是同一组词条
+    expect(labelsOf(rotate.items)).toEqual(["顺时针旋转 90°", "逆时针旋转 90°"]);
+  });
+});
+
+describe("buildElementMenu · 对齐 / 翻转 / 旋转的动作", () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage("zh");
+  });
+
+  it("子菜单的项发对应的排列动作", () => {
+    const actions = elementActions();
+    const build = () =>
+      buildElementMenu({
+        scene: sceneWith([rect, item("b", "shape")], { ids: ["a", "b"] }),
+        canPaste: true,
+        at,
+        mod: "⌘",
+        t,
+        actions,
+      });
+    const menu = build();
+    for (const [id, expected] of [
+      ["align-left", { kind: "align", alignment: "left", target: "selection" }],
+      ["align-bottom", { kind: "align", alignment: "bottom", target: "selection" }],
+    ] as const) {
+      const align = byId(menu, "align");
+      if (align.kind !== "submenu") throw new Error("对齐是子菜单");
+      pick(align.items, id);
+      expect(actions.arrange).toHaveBeenLastCalledWith(expected);
+    }
+    const flip = byId(menu, "flip");
+    if (flip.kind !== "submenu") throw new Error("翻转是子菜单");
+    pick(flip.items, "flip-vertical");
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "flip", horizontal: false });
+    const rotate = byId(menu, "rotate");
+    if (rotate.kind !== "submenu") throw new Error("旋转是子菜单");
+    pick(rotate.items, "rotate-left");
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "rotate", degrees: -90 });
+  });
+});
+
+describe("buildElementMenu · 线型与箭头的动作", () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage("zh");
+  });
+
+  it("线型与两端的箭头发样式请求", () => {
+    const actions = elementActions();
+    const line = item("c", "connector");
+    const menu = buildElementMenu({
+      scene: sceneWith([line], { ids: ["c"] }),
+      canPaste: true,
+      at,
+      mod: "⌘",
+      t,
+      actions,
+    });
+    const style = byId(menu, "connector-style");
+    if (style.kind !== "submenu") throw new Error("线型是子菜单");
+    pick(style.items, "connector-kind-curved");
+    expect(actions.setStyle).toHaveBeenLastCalledWith({
+      fill: null,
+      stroke: null,
+      begin_arrow: null,
+      end_arrow: null,
+      connector_kind: "curved",
+      shadow: null,
+    });
+    const begin = byId(style.items, "begin-arrow");
+    const end = byId(style.items, "end-arrow");
+    if (begin.kind !== "submenu" || end.kind !== "submenu") throw new Error("箭头是子菜单");
+    pick(begin.items, "begin-arrow-stealth");
+    expect(actions.setStyle).toHaveBeenLastCalledWith({
+      fill: null,
+      stroke: null,
+      begin_arrow: "stealth",
+      end_arrow: null,
+      connector_kind: null,
+      shadow: null,
+    });
+    pick(end.items, "end-arrow-none");
+    expect(actions.setStyle).toHaveBeenLastCalledWith({
+      fill: null,
+      stroke: null,
+      begin_arrow: null,
+      end_arrow: "none",
+      connector_kind: null,
+      shadow: null,
+    });
+  });
+});
+
+function canvasActions(): CanvasMenuActions {
+  return {
+    setTool: vi.fn(),
+    clipboard: vi.fn(),
+    pasteAt: vi.fn(),
+    selectByKind: vi.fn(),
+    setView: vi.fn(),
+    page: vi.fn(),
+    recenterView: vi.fn(),
+  };
+}
+
+const canvasMenu = (
+  options: Partial<{
+    view: Partial<typeof DEFAULT_VIEW>;
+    autoExpand: boolean;
+    canPaste: boolean;
+    hasContent: boolean;
+  }> = {},
+) => {
+  const actions = canvasActions();
+  const entries = buildCanvasMenu({
+    view: { ...DEFAULT_VIEW, ...options.view },
+    autoExpand: options.autoExpand ?? false,
+    canPaste: options.canPaste ?? false,
+    hasContent: options.hasContent ?? true,
+    at,
+    mod: "⌘",
+    t,
+    actions,
+  });
+  return { entries, actions };
+};
+
+describe("buildCanvasMenu", () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage("zh");
+  });
+
+  it("出项：选择、粘贴、按类型全选、显示开关、页面与视图", () => {
+    const { entries } = canvasMenu();
+    expect(idsOf(entries)).toEqual([
+      "select-tool",
+      "paste",
+      "select-connectors",
+      "select-shapes",
+      "select-texts",
+      "toggle-grid",
+      "toggle-auto-expand",
+      "toggle-ruler",
+      "toggle-page-break",
+      "toggle-guides",
+      "toggle-snap",
+      "fit-to-drawing",
+      "recenter",
+    ]);
+    expect(byId(entries, "select-tool")).toMatchObject({ label: "选择" });
+  });
+
+  it("勾选态跟着视图设置；参考线与粘附各管各的", () => {
+    const on = canvasMenu({ view: { grid: true } }).entries;
+    expect(byId(on, "toggle-grid")).toMatchObject({ kind: "checkbox", checked: true });
+    expect(byId(on, "toggle-snap")).toMatchObject({ checked: true });
+    const off = canvasMenu({ view: { guides: false, snap: true } }).entries;
+    expect(byId(off, "toggle-guides")).toMatchObject({ checked: false });
+    expect(byId(off, "toggle-snap")).toMatchObject({ checked: true, label: "粘附" });
+    const quiet = canvasMenu({ view: { guides: true, snap: false } }).entries;
+    expect(byId(quiet, "toggle-guides")).toMatchObject({ checked: true });
+    expect(byId(quiet, "toggle-snap")).toMatchObject({ checked: false });
+  });
+
+  it("剪贴板是空的、页面没有内容时对应项禁用", () => {
+    const { entries } = canvasMenu({ canPaste: false, hasContent: false });
+    expect(byId(entries, "paste").disabled).toBe(true);
+    expect(byId(entries, "fit-to-drawing").disabled).toBe(true);
+    const ok = canvasMenu({ canPaste: true, hasContent: true }).entries;
+    expect(byId(ok, "paste").disabled).toBe(false);
+    expect(byId(ok, "fit-to-drawing").disabled).toBe(false);
+  });
+
+  it("点下去发的动作", () => {
+    const { entries, actions } = canvasMenu({
+      view: { snap: true, ruler: true },
+      autoExpand: false,
+      canPaste: true,
+    });
+    pick(entries, "select-tool");
+    expect(actions.setTool).toHaveBeenCalledWith("select");
+    pick(entries, "select-connectors");
+    expect(actions.selectByKind).toHaveBeenLastCalledWith(["connector"]);
+    pick(entries, "select-texts");
+    expect(actions.selectByKind).toHaveBeenLastCalledWith(["text"]);
+    pick(entries, "toggle-snap");
+    expect(actions.setView).toHaveBeenLastCalledWith({ snap: false });
+    pick(entries, "toggle-ruler");
+    expect(actions.setView).toHaveBeenLastCalledWith({ ruler: false });
+    pick(entries, "toggle-auto-expand");
+    expect(actions.page).toHaveBeenLastCalledWith({ kind: "set_auto_expand", enabled: true });
+    pick(entries, "fit-to-drawing");
+    expect(actions.page).toHaveBeenLastCalledWith({ kind: "fit_to_drawing" });
+    pick(entries, "recenter");
+    expect(actions.recenterView).toHaveBeenCalledTimes(1);
+    const paste = byId(entries, "paste");
+    if (paste.kind !== "submenu") throw new Error("粘贴是子菜单");
+    pick(paste.items, "paste-here");
+    expect(actions.pasteAt).toHaveBeenCalledWith(at);
+  });
+});
+
+describe("buildPageMenu", () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage("zh");
+  });
+
+  it("出项：新建 / 删除 / 复制 / 重命名 / 左移 / 右移；只有一页时删除与移动都禁用", () => {
+    const actions = { page: vi.fn(), rename: vi.fn() };
+    const single = buildPageMenu({ index: 0, pageCount: 1, actions, t });
+    expect(idsOf(single)).toEqual([
+      "page-add",
+      "page-delete",
+      "page-duplicate",
+      "page-rename",
+      "page-move-left",
+      "page-move-right",
+    ]);
+    expect(disabledIds(single)).toEqual(["page-delete", "page-move-left", "page-move-right"]);
+  });
+
+  it("到头的那一侧禁用；动作带着页面的下标", () => {
+    const sent: PageAction[] = [];
+    const actions = {
+      page: vi.fn((action: PageAction) => sent.push(action)),
+      rename: vi.fn(),
+    };
+    const menu = buildPageMenu({ index: 1, pageCount: 3, actions, t });
+    expect(disabledIds(menu)).toEqual([]);
+    pick(menu, "page-add");
+    pick(menu, "page-duplicate");
+    pick(menu, "page-move-left");
+    pick(menu, "page-move-right");
+    expect(sent).toEqual([
+      { kind: "add" },
+      { kind: "duplicate", index: 1 },
+      { kind: "move", index: 1, to: 0 },
+      { kind: "move", index: 1, to: 2 },
+    ]);
+    pick(menu, "page-rename");
+    expect(actions.rename).toHaveBeenCalledTimes(1);
+    const last = buildPageMenu({ index: 2, pageCount: 3, actions, t });
+    expect(disabledIds(last)).toEqual(["page-move-right"]);
+    const first = buildPageMenu({ index: 0, pageCount: 3, actions, t });
+    expect(disabledIds(first)).toEqual(["page-move-left"]);
+  });
+});
