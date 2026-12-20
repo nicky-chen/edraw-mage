@@ -258,6 +258,7 @@ pub(crate) fn commit_autosave(state: &mut EngineState) -> AppResult<()> {
         .as_mut()
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
     editor.dirty = true;
+    editor.numbers.update(&mut editor.doc);
     let doc = &editor.doc;
     state.db.save_document(doc)?;
     editor.dirty = false;

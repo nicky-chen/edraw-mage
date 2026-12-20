@@ -15,6 +15,7 @@ use crate::engine::text::SystemFonts;
 #[derive(Debug)]
 pub struct Editor {
     pub doc: Document,
+    pub(crate) numbers: crate::engine::shape_numbers::ShapeNumbers,
     pub history: History,
     /// 选中的元素 id（按选中顺序，命令层的操作对象）。
     pub selection: Vec<String>,
@@ -44,8 +45,11 @@ impl Editor {
         for page in &mut doc.pages {
             layers::normalize(page);
         }
+        let mut numbers = crate::engine::shape_numbers::ShapeNumbers::default();
+        numbers.update(&mut doc);
         Self {
             doc,
+            numbers,
             history: History::new(),
             selection: Vec::new(),
             dirty: false,

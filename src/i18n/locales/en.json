@@ -810,7 +810,9 @@
     "pageNavHint": "Drag inside the small window at the bottom right to pan the canvas",
     "presentCurrent": "Play from the current page",
     "scrollTabsLeft": "Scroll page tabs left",
-    "scrollTabsRight": "Scroll page tabs right"
+    "scrollTabsRight": "Scroll page tabs right",
+    "shapeId": "Shape ID",
+    "focusShort": "Focus"
   },
   "start": {
     "settingsShortcut": "Home settings",

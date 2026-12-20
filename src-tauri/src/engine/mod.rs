@@ -38,6 +38,7 @@ pub mod qrcode;
 pub mod render;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod routing;
+pub(crate) mod shape_numbers;
 pub mod shapes;
 pub mod slideshow;
 #[cfg_attr(not(test), allow(dead_code))]

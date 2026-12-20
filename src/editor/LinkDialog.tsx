@@ -283,7 +283,10 @@ export function LinkDialog({
                     <option value="">{target ? t("fields.none") : ""}</option>
                     {items?.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.raw_text?.trim() || item.id}
+                        {item.shape_number != null &&
+                          t("status.shapeId") + " " + item.shape_number + " · "}
+                        {item.raw_text?.trim() ||
+                          (item.shape ? t("shape." + item.shape) : t("ribbon." + item.kind))}
                       </option>
                     ))}
                   </select>

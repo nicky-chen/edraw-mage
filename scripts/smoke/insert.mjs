@@ -206,6 +206,14 @@ try {
       await control("textbox", "描述").fill("外部参考");
       await press("添加链接");
       await press("当前文档");
+      const targets = link.getByRole("combobox", { name: "形状" });
+      const targetRows = (await targets.getByRole("option").allTextContents()).slice(1);
+      const numbers = placed.items.map((item) => item.shape_number);
+      assert.equal(new Set(numbers).size, placed.items.length);
+      assert.deepEqual(
+        targetRows.map((row) => Number(/^形状ID (\d+)/.exec(row)?.[1])),
+        numbers,
+      );
       await link.getByRole("combobox", { name: "页码" }).selectOption({ index: 1 });
       await link.getByRole("combobox", { name: "缩放" }).selectOption("150");
       await control("textbox", "描述").fill("返回第一页");

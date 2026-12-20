@@ -810,7 +810,9 @@
     "pageNavHint": "在右下角的小窗里拖动来平移画布",
     "presentCurrent": "从当前页开始放映",
     "scrollTabsLeft": "向左滚动页面标签",
-    "scrollTabsRight": "向右滚动页面标签"
+    "scrollTabsRight": "向右滚动页面标签",
+    "shapeId": "形状ID",
+    "focusShort": "专注"
   },
   "start": {
     "settingsShortcut": "首页设置",

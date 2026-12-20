@@ -251,6 +251,7 @@ mod tests {
             link: None,
             note: None,
             note_content: None,
+            shape_number: None,
         }
     }
 

@@ -76,7 +76,12 @@ try {
         assert.equal(await figures.count(),0);
         await special();
         await p.keyboard.press("Enter");
+        const statusId=p.getByTitle("形状ID",{exact:true});
+        await statusId.waitFor();
+        assert.equal(await statusId.textContent(),"形状ID: 101");
+        if(process.env.EM_SHOTS) await p.screenshot({path:join(process.env.EM_SHOTS,"shape-id87.png")});
         assert.equal((await undoInsert()).items[0].kind,"text");
+        await statusId.waitFor({state:"detached"});
         await p.evaluate(()=>Reflect.deleteProperty(navigator,"clipboard"));
       }
       async function drop(source) {

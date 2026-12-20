@@ -1570,6 +1570,7 @@ export function EditorView({
           onZoomChange={changeZoom}
           // 形状数不含连接线：数的是图形与文本框
           shapeCount={scene?.items.filter((item) => item.kind !== "connector").length ?? 0}
+          shapeNumber={scene?.selection?.ids.length === 1 ? selectionFocus?.shape_number : undefined}
           pages={pages}
           activePage={activePage}
           onPageAdd={() => void session.page({ kind: "add" }, zoom)}

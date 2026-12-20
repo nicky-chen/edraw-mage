@@ -112,6 +112,14 @@ try {
     });
     await call("page", { action: { kind: "add" }, zoom: 1 });
     const shape=await call("element_insert",{shape:"rectangle",x:10,y:10,width:60,height:40,zoom:1});
+    assert.equal(shape.items[0].shape_number,101);
+    const order=s=>s.items.map(i=>i.shape_number);
+    const duplicate=await call("clipboard",{action:"duplicate",zoom:1});
+    assert.deepEqual(order(duplicate),[101,102]);
+    assert.deepEqual(order(await call("arrange",{action:{kind:"reorder",order:"to_back"},zoom:1})),[102,101]);
+    await call("undo",{zoom:1});
+    assert.deepEqual(order(await call("undo",{zoom:1})),[101]);
+    assert.deepEqual(order(await call("redo",{zoom:1})),[101,102]);
     const pictureUrl = "data:image/svg+xml;base64,"+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="18"><circle cx="9" cy="9" r="8"/></svg>').toString("base64");
     const image=await call("asset_upload",{data_url:pictureUrl});
     const note={id:shape.selection.ids[0],note:"示意",zoom:1,note_content:{
@@ -124,6 +132,7 @@ try {
     const imported = await project({ kind: "import", data: saved.data });
     assert.equal(imported.scene.pages.length, 2);
     assert.notEqual(imported.scene.doc.id, id);
+    assert.deepEqual(order(imported.scene),[101,102]);
     const importedNote=imported.scene.items.find(item=>item.note==="示意").note_content;
     assert.equal(importedNote.body,note.note_content.body);
     assert.equal((await call("asset_get",{id:importedNote.pictures[0].asset_id})).data_url,pictureUrl);
@@ -145,6 +154,7 @@ try {
     assert.equal(restored.doc.title, "重启恢复");
     assert.equal(restored.pages.length, 2);
     assert.equal(execFileSync("sqlite3", [db, "SELECT count(*) FROM assets"], {encoding:"utf8"}).trim(), "2");
+    assert.deepEqual(restored.items.map(i=>i.shape_number),[101,102]);
     const picture=restored.items.find(item=>item.note==="示意").note_content.pictures[0];
     assert.match((await call("asset_get",{id:picture.asset_id})).data_url,/^data:image\/svg\+xml/);
     const p = (req) => call("project", req);

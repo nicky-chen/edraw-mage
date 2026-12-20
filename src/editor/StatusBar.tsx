@@ -1,3 +1,4 @@
+import { CirclePlay, Map, Minus, Plus, PanelLeft, Scan, Layers2, Maximize } from "lucide-react";
 import {
   Fragment,
   useCallback,
@@ -11,7 +12,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Icon, type IconName } from "@/components/icons/Icon";
+import { Icon } from "@/components/icons/Icon";
 import {
   ContextMenu,
   type ContextMenuEntry,
@@ -28,6 +29,16 @@ import { buildPageMenu } from "./contextMenus";
 import { ZOOM_LIMITS, zoomIn, zoomOut } from "./layout";
 import { shortcutLabel, useModifier } from "./shortcuts";
 
+const statusIcons = {
+  fitWhole: Maximize,
+  slideshow: CirclePlay,
+  pageNav: Map,
+  zoomOut: Minus,
+  zoomIn: Plus,
+  focus: Scan,
+  layers: Layers2,
+};
+
 /** 状态栏的小按钮（24 高）。`pressed` 有值时是开关（专注模式、页面导航）。 */
 function StatusButton({
   label,
@@ -40,12 +51,13 @@ function StatusButton({
   label: string;
   /** 悬浮提示：默认与名称相同；带快捷键提示的按钮另给。 */
   title?: string;
-  icon: IconName;
+  icon: keyof typeof statusIcons;
   /** 开关的当前状态；不是开关时不给。 */
   pressed?: boolean;
   onClick?: () => void;
   children?: ReactNode;
 }) {
+  const Glyph = statusIcons[icon];
   return (
     <button
       type="button"
@@ -53,9 +65,9 @@ function StatusButton({
       aria-label={label}
       aria-pressed={pressed}
       onClick={onClick}
-      className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background"
+      className="flex h-6 items-center gap-1 rounded-sm px-1 text-menu text-foreground hover:bg-background"
     >
-      <Icon name={icon} size={14} />
+      <Glyph aria-hidden size={16} />
       {children}
     </button>
   );
@@ -154,9 +166,8 @@ function PageTab({
         menu.openAt({ x: event.clientX, y: event.clientY });
       }}
       className={
-        (active
-          ? "flex h-full cursor-default items-center bg-background px-4 text-xs font-medium text-primary"
-          : "flex h-full cursor-default items-center px-4 text-xs text-foreground hover:text-primary") +
+        "group relative flex h-full min-w-selection-action shrink-0 cursor-default items-center justify-center whitespace-nowrap border-r border-border px-6 text-menu " +
+        (active ? "font-semibold text-primary" : "text-foreground hover:text-primary") +
         (dragged ? " opacity-50" : "")
       }
     >
@@ -190,7 +201,7 @@ function PageTab({
             }
             onDelete();
           }}
-          className="ml-2 flex h-4 w-4 items-center justify-center rounded-sm text-tertiary hover:bg-secondary hover:text-foreground"
+          className="absolute right-0.5 flex h-4 w-4 items-center justify-center rounded-sm text-tertiary opacity-0 hover:bg-background hover:text-foreground focus:opacity-100 group-hover:opacity-100"
         >
           <Icon name="close" size={10} />
         </button>
@@ -307,7 +318,7 @@ function PageTabs({
     "absolute top-0 flex h-full w-5 items-center justify-center bg-secondary text-foreground hover:text-primary disabled:text-disabled";
 
   return (
-    <div className="relative ml-4 flex h-full min-w-0 flex-1 items-stretch">
+    <div className="relative flex h-full min-w-0 flex-1 items-stretch border-l border-border">
       <div
         ref={listRef}
         role="tablist"
@@ -400,6 +411,7 @@ export function StatusBar({
   zoom,
   onZoomChange,
   shapeCount = 0,
+  shapeNumber,
   pages,
   activePage,
   onPageAdd,
@@ -422,6 +434,7 @@ export function StatusBar({
   /** 页宽适配（缩放下拉里的「页宽」）。 */
   onFitWidth?: () => void;
   shapeCount?: number;
+  shapeNumber?: number;
   /** 全部页面（按顺序）。 */
   pages: PageSummary[];
   activePage: number;
@@ -487,11 +500,8 @@ export function StatusBar({
   const zoomItems: ContextMenuEntry[] = [
     // 档位与功能区「缩放」下拉共用一张表（`lib/zoomPresets`）
     ...ZOOM_PRESETS.map((preset) =>
-      checkbox(
-        `zoom-${preset}`,
-        `${preset}%`,
-        preset === percent,
-        () => onZoomChange(zoomOfPreset(preset)),
+      checkbox(`zoom-${preset}`, `${preset}%`, preset === percent, () =>
+        onZoomChange(zoomOfPreset(preset)),
       ),
     ),
     menuSeparator,
@@ -512,10 +522,12 @@ export function StatusBar({
           aria-expanded={pagesMenu.open}
           onPointerDown={pagesMenu.onPress}
           onClick={(event) => pagesMenu.toggle(event.currentTarget)}
-          className="flex h-6 max-w-40 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background"
+          className="flex h-full w-28 shrink-0 items-center gap-2 border-r border-border px-3 text-menu text-foreground hover:bg-background xl:w-44"
         >
-          <Icon name="pages" size={14} />
-          <span className="truncate">{currentPage?.name ?? t("status.pages")}</span>
+          <PanelLeft aria-hidden size={17} />
+          <span className="flex-1 truncate text-left">
+            {currentPage?.name ?? t("status.pages")}
+          </span>
           <Icon name="caretDown" size={10} className="text-tertiary" />
         </button>
         {pagesMenu.anchor && (
@@ -532,9 +544,9 @@ export function StatusBar({
           title={t("status.addPage")}
           aria-label={t("status.addPage")}
           onClick={onPageAdd}
-          className="ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-sm hover:bg-background"
+          className="flex h-full w-10 shrink-0 items-center justify-center hover:bg-background"
         >
-          <Icon name="plus" size={14} />
+          <Plus aria-hidden size={16} />
         </button>
         <PageTabs
           pages={pages}
@@ -550,11 +562,18 @@ export function StatusBar({
         {/* 形状数：图形与文本框，不含连接线 */}
         <div
           title={t("status.shapeCount")}
-          className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs"
+          className="flex h-6 items-center whitespace-nowrap px-1 text-menu"
         >
-          <Icon name="shapeCount" size={14} />
           {t("status.shapeCount")}: {shapeCount}
         </div>
+        {shapeNumber !== undefined && (
+          <div
+            title={t("status.shapeId")}
+            className="whitespace-nowrap border-l border-border pl-2 text-menu"
+          >
+            {t("status.shapeId")}: {shapeNumber}
+          </div>
+        )}
         <StatusButton label={t("ribbon.layers")} icon="layers" onClick={openLayers}>
           <Icon name="caretDown" size={10} />
         </StatusButton>
@@ -569,7 +588,7 @@ export function StatusBar({
           pressed={focusMode}
           onClick={() => onFocusModeChange?.(!focusMode)}
         >
-          {t("status.focus")}
+          {t("status.focusShort")}
         </StatusButton>
         <StatusButton
           label={t("status.slideshow")}
@@ -590,7 +609,13 @@ export function StatusBar({
             value={percent}
             aria-label={t("status.zoom")}
             onChange={(event) => onZoomChange(Number(event.target.value) / 100)}
-            className="h-0.5 w-24 accent-primary"
+            className="status-zoom h-palette-chip w-24 cursor-pointer appearance-none bg-transparent"
+            style={
+              {
+                "--progress":
+                  ((zoom - ZOOM_LIMITS.min) / (ZOOM_LIMITS.max - ZOOM_LIMITS.min)) * 100 + "%",
+              } as React.CSSProperties
+            }
           />
           <StatusButton
             label={t("status.zoomIn")}
@@ -608,7 +633,7 @@ export function StatusBar({
           aria-expanded={zoomMenu.open}
           onPointerDown={zoomMenu.onPress}
           onClick={(event) => zoomMenu.toggle(event.currentTarget)}
-          className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs text-foreground hover:bg-background"
+          className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-menu font-medium tabular-nums text-foreground hover:bg-background"
         >
           {percent}%
           <Icon name="caretDown" size={10} className="text-tertiary" />

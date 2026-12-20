@@ -810,7 +810,9 @@
     "pageNavHint": "在右下角的小窗裡拖曳來平移畫布",
     "presentCurrent": "從目前頁面開始放映",
     "scrollTabsLeft": "向左捲動頁面標籤",
-    "scrollTabsRight": "向右捲動頁面標籤"
+    "scrollTabsRight": "向右捲動頁面標籤",
+    "shapeId": "圖形ID",
+    "focusShort": "專注"
   },
   "start": {
     "settingsShortcut": "首頁設定",

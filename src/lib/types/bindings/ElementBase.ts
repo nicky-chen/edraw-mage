@@ -39,4 +39,8 @@ link?: ElementLink,
  * 元素注释（画布左上角的注释角标，悬浮显示全文）。旧文档没有这个字段时没有注释；
  * 没设时不写出去（TS 契约里是 `note?: string`）。
  */
-note?: string, note_content?: NoteContent, };
+note?: string, note_content?: NoteContent, 
+/**
+ * 页内展示编号。链接、绑定和历史仍用 id。
+ */
+shape_number?: number, };

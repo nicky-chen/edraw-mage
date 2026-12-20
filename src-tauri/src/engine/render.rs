@@ -386,6 +386,10 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub note_content: Option<super::model::NoteContent>,
+    /// 页内展示编号。链接、绑定和历史仍用 id。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shape_number: Option<u32>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -581,6 +585,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         link: base.link.as_ref().map(|link| link.url.clone()),
         note: base.note.clone(),
         note_content: base.note_content.clone(),
+        shape_number: base.shape_number,
         links: base.link.as_ref().and_then(|link| link.links.clone()),
         line_cap: None,
         arrow_scale: None,

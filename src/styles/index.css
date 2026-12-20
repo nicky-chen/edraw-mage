@@ -283,3 +283,14 @@
 .note-editor blockquote { @apply pl-6; }
 .note-editor img { @apply inline-block max-h-60 max-w-full; }
 .note-toolbar button.w-combo-wide { @apply w-32; }
+
+/* 状态栏缩放。滑块仍由原生 range 处理拖动和按键。 */
+.status-zoom {
+  background: linear-gradient(to right, hsl(var(--foreground)) var(--progress), hsl(var(--background)) var(--progress)) center / 100% 3px no-repeat;
+}
+.status-zoom::-webkit-slider-thumb {
+  @apply h-3 w-3 appearance-none rounded-full border-2 border-solid border-foreground bg-background;
+}
+.status-zoom::-moz-range-thumb {
+  @apply h-2 w-2 rounded-full border-2 border-solid border-foreground bg-background;
+}
