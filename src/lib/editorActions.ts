@@ -394,6 +394,7 @@ export interface EditorActions {
   textDefaults?: Pick<TextInsertRequest, "wrap" | "auto_fit">;
   setTextDefaults?: (next: Pick<TextInsertRequest, "wrap" | "auto_fit">) => void;
   saveStyleDefault: (request: StyleDefaultRequest) => Promise<boolean>;
+  fontsLoading: boolean;
 }
 
 const noop = () => undefined;
@@ -518,6 +519,7 @@ const EMPTY_ACTIONS: EditorActions = {
   textDefaults: {},
   setTextDefaults: noop,
   saveStyleDefault: async () => false,
+  fontsLoading: false,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

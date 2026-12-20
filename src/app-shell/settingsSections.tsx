@@ -1,3 +1,4 @@
+import { fontDisplayName } from "@/lib/recentFonts";
 import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -306,6 +307,7 @@ export function TextSection({
 }) {
   const { t } = useTranslation();
   const fontId = useId();
+  const current = fontDisplayName(fonts, text.font_family);
   return (
     <div>
       <div className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
@@ -314,7 +316,7 @@ export function TextSection({
         </label>
         <select
           id={fontId}
-          value={text.font_family}
+          value={current}
           // 系统字体列表第一次展开时才取
           onPointerDown={onLoadFonts}
           onFocus={onLoadFonts}
@@ -322,7 +324,7 @@ export function TextSection({
           className="h-6 w-56 rounded-sm border border-border bg-background px-1.5 text-xs text-foreground outline-none focus:border-primary"
         >
           {/* 当前字体不在系统字体列表里（系统没装、或列表还没取到）也要有一项，免得下拉显示空白 */}
-          {text.font_family && !fonts.includes(text.font_family) && (
+          {current && !fonts.includes(current) && (
             <option value={text.font_family}>{text.font_family}</option>
           )}
           {fonts.map((name) => (

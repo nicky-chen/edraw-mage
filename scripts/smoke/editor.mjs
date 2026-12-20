@@ -470,9 +470,24 @@ try {
       await searchFonts.waitFor();
       assert.equal((await family.boundingBox()).width, 246);
       assert.equal((await family.boundingBox()).height, 526);
+      await family.locator('[role="listbox"][aria-busy="false"]').waitFor();
+      const installed=await call("font_families",{});
+      const names=await family.getByRole("option").allTextContents();
+      assert(installed.every(name=>names.includes(name)));
+      console.log("系统字体目录加载完成",installed.length);
       await family.getByRole("option").first().waitFor();
       assert((await family.getByRole("option").first().boundingBox()).width>180);
       await snap("font-names");
+      await searchFonts.press("ArrowDown");
+      if (names.length > 1) {
+        await p.keyboard.press("PageDown");
+        assert(!(await family.getByRole("option").first().evaluate(el=>el===document.activeElement)));
+      }
+      await p.keyboard.press("a");
+      assert.equal(await searchFonts.inputValue(),"a");
+      await button("清空字体搜索").click();
+      assert(await searchFonts.evaluate(el=>el===document.activeElement));
+      assert.equal(await searchFonts.inputValue(),"");
       await searchFonts.press("ArrowDown");
       assert(
         await family

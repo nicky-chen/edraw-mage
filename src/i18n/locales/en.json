@@ -289,7 +289,9 @@
       "alignBottomRight": "Align Bottom Right",
       "listNone": "None",
       "spacingFactor": "Line spacing multiplier",
-      "spacingPreview": "Line spacing preview"
+      "spacingPreview": "Line spacing preview",
+      "loading": "Loading local fonts…",
+      "clear": "Clear font search"
     },
     "shapeStats": "Shape statistics",
     "zoomPresets": "Zoom presets",

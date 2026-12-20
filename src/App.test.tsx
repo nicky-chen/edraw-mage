@@ -2741,6 +2741,28 @@ describe("编辑会话接线", () => {
     expect(screen.getByRole("button", { name: "格式刷" })).toBeDisabled();
   });
 
+  it("首次加载字体时可输入，关掉再开复用请求，加载完继续过滤", async () => {
+    let finish!: (names: string[]) => void;
+    mocks.fontFamilies.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    await openEditorWith({ selection: selectionOfRect });
+    const trigger = screen.getByRole("button", { name: "字体" });
+    fireEvent.click(trigger);
+    expect(screen.getByRole("listbox")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText("正在读取本机字体…")).toBeVisible();
+    const input = () => screen.getByRole("textbox", { name: "搜索字体" });
+    fireEvent.change(input(), { target: { value: "HEL" } });
+    expect(screen.queryByText(/没有找到与/)).toBeNull();
+    fireEvent.keyDown(input(), { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.click(trigger);
+    fireEvent.change(input(), { target: { value: "HEL" } });
+    expect(mocks.fontFamilies).toHaveBeenCalledTimes(1);
+    await act(async () => finish(["Arial", "Helvetica"]));
+    expect(screen.getByRole("listbox")).toHaveAttribute("aria-busy", "false");
+    expect(screen.getByRole("option", { name: "Helvetica" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: "Arial" })).toBeNull();
+  });
+
   it("字体下拉：第一次打开才取系统字体，选一个改字体；再开不重复取", async () => {
     mocks.fontFamilies.mockImplementation(() => Promise.resolve(["Arial", "Helvetica"]));
     await openEditorWith({ selection: selectionOfRect });

@@ -111,7 +111,8 @@ export function useEditorSession() {
   const [themes, setThemes] = useState<ThemeSummary[]>([]);
   const [symbols, setSymbols] = useState<SymbolGroup[]>([]);
   const [fonts, setFonts] = useState<string[]>([]);
-  const fontsLoaded = useRef(false);
+  const fontsRequested = useRef(false);
+  const [fontsLoading, setFontsLoading] = useState(false);
   const { t } = useTranslation();
   /** 文档列表（标签条与「打开」对话框的数据）：开着的在前、按打开先后，收起的在后。 */
   const [docs, setDocs] = useState<DocumentMeta[]>([]);
@@ -313,13 +314,16 @@ export function useEditorSession() {
   );
   /** 取系统字体族（扫字体目录有点慢）：第一次打开字体列表时才取，之后复用。 */
   const loadFonts = useCallback(() => {
-    if (fontsLoaded.current) return;
+    if (fontsRequested.current) return;
+    fontsRequested.current = true;
+    setFontsLoading(true);
     fontFamilies()
-      .then((families: string[]) => {
-        fontsLoaded.current = true;
-        setFonts(families);
+      .then(setFonts)
+      .catch((err: unknown) => {
+        fontsRequested.current = false;
+        setError(err instanceof IpcError ? err.message : String(err));
       })
-      .catch((err: unknown) => setError(err instanceof IpcError ? err.message : String(err)));
+      .finally(() => setFontsLoading(false));
   }, []);
 
   /**
@@ -566,6 +570,7 @@ export function useEditorSession() {
     symbols,
     applyTheme,
     fonts,
+    fontsLoading,
     loadFonts,
     restore,
     docs,

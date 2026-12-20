@@ -1,6 +1,7 @@
+import { fontDisplayName } from "@/lib/recentFonts";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Search } from "lucide-react";
+import { useFontFilter } from "./useFontFilter";
 import { useEditorActions } from "@/lib/editorActions";
 import { dashArray, LINE_DASHES } from "@/lib/styleOptions";
 import type { DefaultConnectorSettings } from "@/lib/types/bindings/DefaultConnectorSettings";
@@ -129,42 +130,21 @@ function ConnectorChoices() {
 
 function FontChoices() {
   const { t } = useTranslation();
-  const { scene, fonts } = useEditorActions();
+  const { scene, fonts, fontsLoading } = useEditorActions();
   const { pick, busy } = useSaveDefault();
-  const [query, setQuery] = useState("");
-  const current = scene?.text_defaults?.font_family;
+  const { query, list, field, onListKey } = useFontFilter();
+  const current = fontDisplayName(fonts, scene?.text_defaults?.font_family ?? "");
   const choices = Array.from(new Set(current ? [current, ...fonts] : fonts)).filter((name) =>
     name.toLowerCase().includes(query.trim().toLowerCase()),
   );
   return (
     <>
       <p className="px-2.5 py-2 text-tertiary">{t("ribbon.defaults.futureText")}</p>
-      <label className="mx-2 flex h-7 items-center gap-1 rounded-sm border border-border px-1.5 focus-within:border-primary">
-        <Search size={14} className="text-tertiary" />
-        <input
-          data-autofocus=""
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="min-w-0 flex-1 bg-transparent outline-none"
-          aria-label={t("ribbon.font.search")}
-          placeholder={t("ribbon.font.search")}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229 || !choices.length) return;
-            if (e.key === "Enter") {
-              e.preventDefault();
-              void pick({ kind: "font", family: choices[0] });
-            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              const options = e.currentTarget
-                .closest('[role="menu"]')
-                ?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]');
-              options?.[e.key === "ArrowDown" ? 0 : options.length - 1]?.focus();
-            }
-          }}
-        />
-      </label>
-      <div className="my-1 max-h-80 overflow-y-auto px-1" aria-busy={busy}>
+      {field(() => {
+        if (choices.length) void pick({ kind: "font", family: choices[0] });
+      }, true)}
+      {fontsLoading && <p role="status" className="px-2 pt-2 text-tertiary">{t("ribbon.font.loading")}</p>}
+      <div ref={list} onKeyDown={onListKey} className="my-1 max-h-80 overflow-y-auto px-1" aria-busy={busy || fontsLoading}>
         {choices.map((family) => (
           <button
             key={family}
@@ -186,7 +166,7 @@ function FontChoices() {
             </span>
           </button>
         ))}
-        {!choices.length && (
+        {!fontsLoading && !choices.length && (
           <p className="px-2 py-3 text-tertiary">{t("ribbon.font.noMatch", { query })}</p>
         )}
       </div>

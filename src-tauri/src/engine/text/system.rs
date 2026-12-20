@@ -117,9 +117,9 @@ impl SystemFonts {
             }
         }
         index
-            .values()
-            .flatten()
-            .find(|font| font.family().contains(&want) || want.contains(font.family()))
+            .iter()
+            .find(|(key, _)| key.contains(&want) || want.contains(key.as_str()))
+            .and_then(|(_, list)| list.first())
             .cloned()
     }
 
@@ -274,13 +274,6 @@ fn guess_em(c: char) -> f64 {
     }
 }
 
-impl IndexedFont {
-    /// 该字体登记的 family（小写）。
-    fn family(&self) -> &str {
-        &self.family
-    }
-}
-
 /// 无字体可用时的估算：半角 0.5 em、全角 1 em（与测试假度量同一规则）。
 fn estimate(font: &TextStyle, text: &str) -> f64 {
     let units: f64 = text
@@ -393,11 +386,14 @@ fn scan_fonts(dirs: &[PathBuf]) -> HashMap<String, Vec<IndexedFont>> {
                     continue;
                 };
                 if let Some(family) = family_name(&face) {
-                    index.entry(family.clone()).or_default().push(IndexedFont {
-                        family,
-                        path: path.clone(),
-                        collection_index,
-                    });
+                    index
+                        .entry(family.to_lowercase())
+                        .or_default()
+                        .push(IndexedFont {
+                            family,
+                            path: path.clone(),
+                            collection_index,
+                        });
                 }
             }
         }
@@ -405,7 +401,7 @@ fn scan_fonts(dirs: &[PathBuf]) -> HashMap<String, Vec<IndexedFont>> {
     index
 }
 
-/// 取字体的 family 名（小写）。取第一条能解析的记录——macOS 字体的首条
+/// 取字体的 family 名（保留原始大小写）。取第一条能解析的记录——macOS 字体的首条
 /// 通常是英文的 Unicode 记录；本地化名称兜不住时靠回退链与部分匹配。
 fn family_name(face: &ttf_parser::Face) -> Option<String> {
     for name in face.names() {
@@ -413,7 +409,9 @@ fn family_name(face: &ttf_parser::Face) -> Option<String> {
             continue;
         }
         if let Some(text) = name.to_string() {
-            return Some(text.trim().to_lowercase());
+            if !text.trim().is_empty() {
+                return Some(text.trim().to_owned());
+            }
         }
     }
     None
@@ -440,6 +438,27 @@ mod tests {
     /// 本机不是 macOS 时跳过（没有系统字体目录可扫）。
     fn macos() -> bool {
         std::path::Path::new("/System/Library/Fonts").exists()
+    }
+
+    #[test]
+    fn family_names_keep_their_case_while_lookup_ignores_case() {
+        let fonts = SystemFonts::new();
+        let indexed = IndexedFont {
+            family: "Sample SC".into(),
+            path: PathBuf::new(),
+            collection_index: 0,
+        };
+        *fonts.index.borrow_mut() = Some(HashMap::from([("sample sc".to_owned(), vec![indexed])]));
+        assert_eq!(fonts.families(), ["Sample SC"]);
+        for key in ["sample sc", "SAMPLE SC", "sample"] {
+            assert_eq!(fonts.resolve(key).unwrap().family, "Sample SC");
+        }
+        if macos() {
+            assert!(SystemFonts::new()
+                .families()
+                .iter()
+                .any(|s| s.chars().any(char::is_uppercase)));
+        }
     }
 
     #[test]

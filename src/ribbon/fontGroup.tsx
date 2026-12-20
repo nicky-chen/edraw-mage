@@ -1,3 +1,4 @@
+import { useFontFilter } from "./useFontFilter";
 import { Button } from "@/components/ui/button";
 import type { KeyboardEvent } from "react";
 import documentColors from "@/lib/documentColors.json";
@@ -15,7 +16,7 @@ import {
   textStylePatch,
   useEditorActions,
 } from "@/lib/editorActions";
-import { pushRecentFont, recentFonts } from "@/lib/recentFonts";
+import { fontDisplayName, pushRecentFont, recentFonts } from "@/lib/recentFonts";
 import type { ListFormat } from "@/lib/types/bindings/ListFormat";
 import type { TextAlign } from "@/lib/types/bindings/TextAlign";
 import type { TextStyle } from "@/lib/types/bindings/TextStyle";
@@ -516,14 +517,17 @@ function FontSearchList({
 }) {
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
-  const [query, setQuery] = useState("");
+  const { fontsLoading } = useEditorActions();
+  const { query, list, field, onListKey } = useFontFilter();
 
   // 当前字体不在系统字体列表里（系统没装）也列在最前
   const installed = value && !fonts.includes(value) ? [value, ...fonts] : fonts;
   const needle = query.trim().toLowerCase();
   const matches = (name: string) => needle === "" || name.toLowerCase().includes(needle);
   // 最近使用里只留系统上还找得到的
-  const recent = recentFonts().filter((name) => installed.includes(name) && matches(name));
+  const recent = recentFonts()
+    .map((name) => fontDisplayName(fonts, name))
+    .filter((name) => fonts.includes(name) && matches(name));
   const all = installed.filter(matches);
   const pick = (name: string) => {
     pushRecentFont(name);
@@ -532,36 +536,15 @@ function FontSearchList({
   };
   return (
     <div className="flex h-full min-w-0 flex-col">
-      <label className="mx-1 mt-1 flex h-8 shrink-0 items-center gap-1 rounded-sm border border-border bg-background px-1.5 focus-within:border-primary">
-        <Icon name="search" size={12} className="shrink-0 text-tertiary" />
-        <input
-          data-autofocus=""
-          type="text"
-          value={query}
-          aria-label={t("ribbon.font.search")}
-          placeholder={t("ribbon.font.search")}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              const choices = event.currentTarget
-                .closest('[role="menu"]')
-                ?.querySelectorAll<HTMLButtonElement>('[role="option"]');
-              event.preventDefault();
-              if (choices?.length)
-                choices[event.key === "ArrowDown" ? 0 : choices.length - 1].focus();
-              return;
-            }
-            // 回车选中第一项（搜索时就是第一个匹配项）
-            if (event.key === "Enter") {
-              const first = recent[0] ?? all[0];
-              if (first) pick(first);
-            }
-          }}
-          className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
-        />
-      </label>
+      {field(() => {
+        const first = recent[0] ?? all[0];
+        if (first) pick(first);
+      })}
+      {fontsLoading && <p role="status" className="px-2 pt-2 text-tertiary">{t("ribbon.font.loading")}</p>}
       <div
+        ref={list}
+        onKeyDown={onListKey}
+        aria-busy={fontsLoading}
         role="listbox"
         aria-label={t("ribbon.fontName")}
         className="mt-1 min-h-0 flex-1 overflow-y-auto py-0.5"
@@ -572,7 +555,7 @@ function FontSearchList({
         {all.length > 0 ? (
           <FontSection title={t("ribbon.font.all")} names={all} value={value} onPick={pick} />
         ) : (
-          <div className="px-2 py-3 text-center text-xs text-tertiary">
+          !fontsLoading && <div className="px-2 py-3 text-center text-xs text-tertiary">
             {t("ribbon.font.noMatch", { query: query.trim() })}
           </div>
         )}
@@ -598,6 +581,7 @@ export function FontFamilyCombo({
 }) {
   const { t } = useTranslation();
   const label = t("ribbon.fontName");
+  const current = fontDisplayName(fonts, value);
   return (
     <RibbonMenu
       label={label}
@@ -605,9 +589,9 @@ export function FontFamilyCombo({
       onOpen={onOpen}
       popupClassName="!w-font-popup h-font-list overflow-hidden py-1"
       trigger={FontComboTrigger}
-      triggerProps={{ value }}
+      triggerProps={{ value: current }}
     >
-      <FontSearchList fonts={fonts} value={value} onPick={onPick} />
+      <FontSearchList fonts={fonts} value={current} onPick={onPick} />
     </RibbonMenu>
   );
 }

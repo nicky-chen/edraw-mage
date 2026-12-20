@@ -289,7 +289,9 @@
       "alignBottomRight": "底部右对齐",
       "listNone": "无",
       "spacingFactor": "行距倍数",
-      "spacingPreview": "行距预览"
+      "spacingPreview": "行距预览",
+      "loading": "正在读取本机字体…",
+      "clear": "清空字体搜索"
     },
     "shapeStats": "形状统计",
     "zoomPresets": "缩放预设",

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Modal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/ui/NumberField";
 import { Button } from "@/components/ui/button";
-import { pushRecentFont } from "@/lib/recentFonts";
+import { fontDisplayName, pushRecentFont } from "@/lib/recentFonts";
 import { UNIT_PT } from "@/lib/rulerUnits";
 import { cn } from "@/lib/utils";
 import type { TextStyle } from "@/lib/types/bindings/TextStyle";
@@ -98,7 +98,11 @@ export function TextSettingsDialog({
     change({ bold: value.includes("Bold"), italic: value.includes("Italic") });
   const validSize = Number(size) >= 1 && Number(size) <= MAX_FONT_SIZE;
   const fontNames = Array.from(
-    new Set([initial.font_family, initial.western_font, ...fonts].filter((s): s is string => !!s)),
+    new Set([
+      fontDisplayName(fonts, initial.font_family),
+      fontDisplayName(fonts, initial.western_font ?? ""),
+      ...fonts,
+    ].filter(Boolean)),
   );
   const save = () => {
     if (!validSize) {
@@ -216,7 +220,7 @@ export function TextSettingsDialog({
                   {name(key === "font_family" ? "cjk" : "western")}
                   <select
                     className={cn(FIELD, "mt-2")}
-                    value={style[key] ?? ""}
+                    value={fontDisplayName(fonts, style[key] ?? "")}
                     onChange={(e) => change({ [key]: e.target.value })}
                   >
                     {key === "western_font" && <option value="">{name("default")}</option>}

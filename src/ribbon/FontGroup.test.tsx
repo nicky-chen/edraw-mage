@@ -216,6 +216,26 @@ describe("功能区「字体和段落」分组", () => {
     expect(pressed().map((cell) => cell.getAttribute("aria-label"))).toEqual(["中间左对齐"]);
   });
 
+  it("旧文档与最近使用里的小写字体使用系统拼写，搜索返回后可清空", () => {
+    pushRecentFont("arial");
+    pushRecentFont("ARIAL");
+    renderHome(sceneOf([itemOf({ text_style: { ...TEXT_DEFAULTS, font_family: "arial" } })]));
+    expect(button("字体")).toHaveTextContent("Arial");
+    fireEvent.click(button("字体"));
+    const search = screen.getByRole("textbox", { name: "搜索字体" });
+    fireEvent.change(search, { target: { value: "ari" } });
+    const rows = screen.getAllByRole("option");
+    expect(rows.map((row) => row.textContent)).toEqual(["Arial", "Arial"]);
+    expect(rows.every((row) => row.getAttribute("aria-selected") === "true")).toBe(true);
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(rows[0]).toHaveFocus();
+    fireEvent.keyDown(rows[0], { key: "ArrowUp" });
+    expect(search).toHaveFocus();
+    fireEvent.click(button("清空字体搜索"));
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("option", { name: "Georgia" })).toBeVisible();
+  });
+
   it("字体下拉：打开即聚焦搜索框，分最近使用字体 / 所有字体两段，每项用自己的字体", () => {
     pushRecentFont("Georgia");
     const loadFonts = vi.fn();

@@ -230,6 +230,7 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     importSymbolPack: vi.fn(),
     libraryCategories: [],
     fonts: [],
+    fontsLoading: false,
     view: DEFAULT_VIEW,
     zoom: 1,
     formatBrush: null,

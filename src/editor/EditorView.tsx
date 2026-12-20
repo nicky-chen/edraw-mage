@@ -1162,6 +1162,7 @@ export function EditorView({
     applyTheme: (id, scheme) => void session.applyTheme(id, zoom, scheme),
     fonts: session.fonts,
     loadFonts: session.loadFonts,
+    fontsLoading: session.fontsLoading,
     view,
     setView,
     openPanel: changePanel,
