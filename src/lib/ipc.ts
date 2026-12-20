@@ -33,6 +33,12 @@ import type { ImageReadFileRequest } from "@/lib/types/bindings/ImageReadFileReq
 import type { ImageReplaceRequest } from "@/lib/types/bindings/ImageReplaceRequest";
 import type { InsertShapeRequest } from "@/lib/types/bindings/InsertShapeRequest";
 import type { InsertImageRequest } from "@/lib/types/bindings/InsertImageRequest";
+import type { LayerAddRequest } from "@/lib/types/bindings/LayerAddRequest";
+import type { LayerIdRequest } from "@/lib/types/bindings/LayerIdRequest";
+import type { LayerMoveElementsRequest } from "@/lib/types/bindings/LayerMoveElementsRequest";
+import type { LayerRenameRequest } from "@/lib/types/bindings/LayerRenameRequest";
+import type { LayerReorderRequest } from "@/lib/types/bindings/LayerReorderRequest";
+import type { LayerSetRequest } from "@/lib/types/bindings/LayerSetRequest";
 import type { MarqueeRequest } from "@/lib/types/bindings/MarqueeRequest";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
 import type { NewFromTemplateRequest } from "@/lib/types/bindings/NewFromTemplateRequest";
@@ -414,4 +420,34 @@ export function pickImageFile(): Promise<PickedImage | null> {
 /** 桌面端：按路径读一个图片文件（把文件拖进窗口时系统只给得出路径）。浏览器里没有这个命令。 */
 export function imageReadFile(req: ImageReadFileRequest): Promise<PickedImage> {
   return call<PickedImage>("image_read_file", { req });
+}
+
+/** 加一个图层（放在最上面并设为当前层）：一步撤销，返回新场景。 */
+export function layerAdd(req: LayerAddRequest): Promise<SceneDto> {
+  return call<SceneDto>("layer_add", { req });
+}
+
+/** 删掉一个图层，里面的元素进默认层；默认层删不掉（引擎会报错）。 */
+export function layerRemove(req: LayerIdRequest): Promise<SceneDto> {
+  return call<SceneDto>("layer_remove", { req });
+}
+
+/** 图层改名（默认层没有名字可改，引擎会报错）。 */
+export function layerRename(req: LayerRenameRequest): Promise<SceneDto> {
+  return call<SceneDto>("layer_rename", { req });
+}
+
+/** 把图层上移 / 下移 / 挪到某个位置：图层顺序就是显示层级（后面的盖住前面的）。 */
+export function layerReorder(req: LayerReorderRequest): Promise<SceneDto> {
+  return call<SceneDto>("layer_reorder", { req });
+}
+
+/** 改某一层的可见 / 锁定，或把它设为当前层；为 null 的项不改。 */
+export function layerSet(req: LayerSetRequest): Promise<SceneDto> {
+  return call<SceneDto>("layer_set", { req });
+}
+
+/** 把元素移到某一层（落在新层的最上面）；不给 `ids` 就是当前选择集。 */
+export function layerMoveElements(req: LayerMoveElementsRequest): Promise<SceneDto> {
+  return call<SceneDto>("layer_move_elements", { req });
 }

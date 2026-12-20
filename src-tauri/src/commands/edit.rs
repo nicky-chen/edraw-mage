@@ -29,6 +29,7 @@ use crate::engine::geom::{
     cascade_offset, element_bounds, element_center, rad_to_deg, rotate_point, union_bounds, Bounds,
     Point,
 };
+use crate::engine::layers;
 use crate::engine::model::{
     Arrowhead, ConnectorElement, Element, ElementBase, Endpoint, FillKind, Page, PortRef,
     ShapeElement, ShapeKind, TextElement, TextProps,
@@ -87,9 +88,11 @@ pub fn handle_element_insert(
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
+        // 藏着的层里的东西不参与找空位（看不见的东西不该把新图形挤走）
         let obstacles: Vec<Bounds> = page
             .elements
             .iter()
+            .filter(|element| !layers::is_hidden(page, element))
             .map(|element| element_bounds(&render::presented_base(page, element)))
             .collect();
         // 按给定矩形落：不偏移
@@ -133,7 +136,9 @@ pub fn handle_element_insert(
             shape.style.fill.color = Some(shape_defaults.fill_color);
         }
         shape.style.stroke.color = shape_defaults.stroke_color;
-        let element = Element::Shape(shape);
+        let mut element = Element::Shape(shape);
+        // 新图形进当前层
+        layers::assign_target(page, &mut element);
         let id = element.base().id.clone();
         let change = ops::insert_elements(active_page(editor)?, &[element]);
         commit_change(editor, change, None)?;
@@ -182,12 +187,13 @@ pub fn handle_text_insert(state: &mut EngineState, req: TextInsertRequest) -> Ap
         if let Some(patch) = &req.style {
             super::style::patch_text_style(&mut style, patch);
         }
-        let element = Element::Text(TextElement {
+        let mut element = Element::Text(TextElement {
             base: ElementBase::new(req.x, req.y, req.width, req.height),
             text: TextProps::for_text_box(String::new(), style),
             // 新文本框没有底也没有边框
             style: Default::default(),
         });
+        layers::assign_target(active_page(editor)?, &mut element);
         let id = element.base().id.clone();
         let change = ops::insert_elements(active_page(editor)?, &[element]);
         commit_change(editor, change, None)?;
@@ -205,8 +211,19 @@ pub fn handle_selection_set(
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
         for id in &req.ids {
-            if !page.elements.iter().any(|element| element.base().id == *id) {
-                return Err(AppError::NotFound(format!("元素 {id} 不存在")));
+            match page
+                .elements
+                .iter()
+                .find(|element| element.base().id == *id)
+            {
+                // 藏着的层里的元素点不到，也选不中
+                Some(element) if layers::is_hidden(page, element) => {
+                    return Err(AppError::NotFound(format!(
+                        "元素 {id} 在隐藏的图层里，选不中；先把图层显示出来"
+                    )));
+                }
+                Some(_) => {}
+                None => return Err(AppError::NotFound(format!("元素 {id} 不存在"))),
             }
         }
         editor.selection = expand_groups(page, &req.ids);
@@ -223,6 +240,7 @@ pub fn handle_selection_pick(state: &mut EngineState, req: PickRequest) -> AppRe
             .elements
             .iter()
             .rev()
+            .filter(|element| !layers::is_hidden(&page, element))
             .find(|element| hit_element(&page, element, point, req.zoom))
             .map(|element| element.base().id.clone());
         match hit_id {
@@ -309,7 +327,8 @@ fn marquee_selection(page: &Page, rect: Bounds, contains: bool, nested: bool) ->
         .elements
         .iter()
         .filter(|element| {
-            if element.base().locked {
+            // 藏着的、锁定的（自己锁了，或在锁定的层里）框不到
+            if layers::is_locked(page, element) || layers::is_hidden(page, element) {
                 return false;
             }
             let base = render::presented_base(page, element);
@@ -328,12 +347,12 @@ pub fn handle_element_delete(state: &mut EngineState, req: DeleteRequest) -> App
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?.clone();
-        // 锁定的元素删不掉（防误删），先解锁
+        // 锁定的元素删不掉（防误删），先解锁（在锁定的层里就解锁图层）
         let ids: Vec<String> = page
             .elements
             .iter()
             .filter(|element| {
-                editor.selection.contains(&element.base().id) && !element.base().locked
+                editor.selection.contains(&element.base().id) && !layers::is_locked(&page, element)
             })
             .map(|element| element.base().id.clone())
             .collect();
@@ -459,7 +478,8 @@ pub fn handle_gesture_begin(
                     style.begin_arrow = Arrowhead::None;
                     style.end_arrow = Arrowhead::None;
                 }
-                let connector = ConnectorElement {
+                let target = layers::target_layer(page);
+                let mut element = Element::Connector(ConnectorElement {
                     base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
                     connector: connector.unwrap_or(connector_defaults.kind),
                     start: start.clone(),
@@ -468,13 +488,13 @@ pub fn handle_gesture_begin(
                     style,
                     text: None,
                     avoid: avoid.unwrap_or(true),
-                };
-                let id = connector.base.id.clone();
+                });
+                // 新连接线进当前层
+                layers::set_layer(&mut element, target);
+                let id = element.base().id.clone();
                 // 先让历史栈快照整页，再把临时连接线放进页面：撤销一次就回到拉线之前
                 begin_history_gesture(editor)?;
-                active_page_mut(editor)?
-                    .elements
-                    .push(Element::Connector(connector));
+                layers::push_element(active_page_mut(editor)?, element);
                 editor.selection = vec![id.clone()];
                 Some(Gesture::Connect { id, plain })
             }
@@ -482,8 +502,11 @@ pub fn handle_gesture_begin(
                 connector,
                 start_side,
             } => {
-                let element = connector_element(active_page(editor)?, &connector)?;
-                if element.base.locked {
+                let page = active_page(editor)?;
+                let element = connector_element(page, &connector)?;
+                if element.base.locked
+                    || layers::layer_locked(page, element.base.layer_id.as_deref())
+                {
                     return Err(AppError::InvalidInput("连接线已锁定".to_string()));
                 }
                 begin_history_gesture(editor)?;
@@ -494,9 +517,11 @@ pub fn handle_gesture_begin(
                 })
             }
             GestureKind::Bend { connector, index } => {
-                let element = connector_element(active_page(editor)?, &connector)?.clone();
                 let page = active_page(editor)?.clone();
-                if element.base.locked {
+                let element = connector_element(&page, &connector)?.clone();
+                if element.base.locked
+                    || layers::layer_locked(&page, element.base.layer_id.as_deref())
+                {
                     return Err(AppError::InvalidInput("连接线已锁定".to_string()));
                 }
                 let (index, fresh, grab_offset) = match index {
@@ -608,15 +633,16 @@ pub(crate) fn finish_gesture(editor: &mut Editor) -> bool {
 pub(crate) fn with_attached_connectors(page: &Page, ids: &[String]) -> Vec<String> {
     let attached = |element: &Element| {
         match element {
-        Element::Connector(connector) => {
-            !connector.base.locked
+            Element::Connector(connector) => {
+                // 锁定的连接线（自己锁了，或在锁定的层里）不跟着走
+                !layers::is_locked(page, element)
                 && !ids.contains(&connector.base.id)
                 && [&connector.start, &connector.end].iter().any(|endpoint| {
                     matches!(endpoint, Endpoint::Port { element_id, .. } if ids.contains(element_id))
                 })
+            }
+            _ => false,
         }
-        _ => false,
-    }
     };
     let mut all: Vec<String> = ids.to_vec();
     all.extend(
@@ -718,6 +744,12 @@ pub(crate) fn after_history_step(editor: &mut Editor, applied: Option<ops::Chang
     let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
         return;
     };
+    // 页面原地替换（图层操作、页面设置、自动扩展……）：不是增删页面，选中过的元素大多还在
+    let in_place = !change.pages.is_empty()
+        && change
+            .pages
+            .iter()
+            .all(|page| page.before.is_some() && page.after.is_some());
     if change.page_id.is_some() {
         let existing: Vec<String> = change
             .elements
@@ -727,6 +759,13 @@ pub(crate) fn after_history_step(editor: &mut Editor, applied: Option<ops::Chang
             .map(|element| element.id.clone())
             .collect();
         editor.selection = crate::commands::expand_groups(page, &existing);
+    } else if in_place {
+        // 留在页上、看得见的选中元素照旧选中（撤回到隐藏层的自然出局）
+        editor.selection.retain(|id| {
+            page.elements
+                .iter()
+                .any(|element| element.base().id == *id && !layers::is_hidden(page, element))
+        });
     } else {
         editor.selection.clear();
     }
@@ -742,6 +781,7 @@ pub(crate) fn after_structural_change(editor: &mut Editor) {
         .map(|page| {
             page.elements
                 .iter()
+                .filter(|element| !layers::is_hidden(page, element))
                 .map(|element| element.base().id.clone())
                 .collect()
         })
@@ -780,11 +820,16 @@ fn selected_bases(page: &Page, editor: &Editor) -> Vec<ElementBase> {
         .collect()
 }
 
-/// 选中的、未锁定的元素（手势与排列操作的参与者），按页面顺序。
+/// 选中的、可动的元素（手势与排列操作的参与者），按页面顺序：自己没锁定、也不在锁定的层里；
+/// 藏着的层里的元素不算（选不中，就算选择集里留着它的 id 也不动它）。
 pub(crate) fn movable_selected(page: &Page, editor: &Editor) -> Vec<Element> {
     page.elements
         .iter()
-        .filter(|element| editor.selection.contains(&element.base().id) && !element.base().locked)
+        .filter(|element| {
+            editor.selection.contains(&element.base().id)
+                && !layers::is_locked(page, element)
+                && !layers::is_hidden(page, element)
+        })
         .cloned()
         .collect()
 }
@@ -818,9 +863,11 @@ fn duplicate_in_place(
         .iter()
         .map(|element| element.base().id.clone())
         .collect();
-    active_page_mut(editor)?
-        .elements
-        .extend(copies.iter().cloned());
+    // 副本沿用原件的图层：各自放回那一层的最上面
+    let page = active_page_mut(editor)?;
+    for copy in &copies {
+        layers::push_element(page, copy.clone());
+    }
     editor.dirty = true;
     Ok(copies)
 }
@@ -894,6 +941,7 @@ pub(crate) fn connection_target(
                 element,
                 Element::Shape(_) | Element::Text(_) | Element::Image(_)
             )
+            && !layers::is_hidden(page, element)
             && hit_element(page, element, point, zoom)
     });
     let Some(element) = target else {
@@ -1283,7 +1331,10 @@ fn stationary_bounds(editor: &Editor, moving: &[Element]) -> Vec<Bounds> {
     page.elements
         .iter()
         .filter(|element| {
-            !element.base().locked && !moving.iter().any(|m| m.base().id == element.base().id)
+            // 锁定的、藏着的层里的元素不当吸附参照
+            !layers::is_locked(page, element)
+                && !layers::is_hidden(page, element)
+                && !moving.iter().any(|m| m.base().id == element.base().id)
         })
         .map(|element| element_bounds(&render::presented_base(page, element)))
         .collect()

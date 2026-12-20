@@ -1,0 +1,239 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+
+import { changeLanguage } from "@/i18n";
+import { EditorActionsContext, useEditorActions, type EditorActions } from "@/lib/editorActions";
+import type { LayerSummary } from "@/lib/types/bindings/LayerSummary";
+
+import { LayersDialog } from "./LayersDialog";
+
+/** 图层替身：`id` 为 null 是默认层（名字是空串，界面叫它「默认图层」）。 */
+const layer = (overrides: Partial<LayerSummary> = {}): LayerSummary => ({
+  id: null,
+  name: "",
+  visible: true,
+  locked: false,
+  active: false,
+  ...overrides,
+});
+
+/** 画布上有选中的场景替身（对话框只看 `selection.ids`）；null 是没选中。 */
+const sceneOf = (ids: string[] | null) =>
+  ({ selection: ids ? { ids } : null }) as unknown as EditorActions["scene"];
+
+/** 给对话框一份动作：没给的用空实现。 */
+function Harness({ actions, children }: { actions?: Partial<EditorActions>; children: ReactNode }) {
+  const base = useEditorActions();
+  return (
+    <EditorActionsContext.Provider value={{ ...base, ...actions }}>
+      {children}
+    </EditorActionsContext.Provider>
+  );
+}
+
+/**
+ * 渲染图层对话框：`layers` 是引擎顺序（自下而上，默认层在前），`currentLayer` 是当前层。
+ * 返回动作替身，方便断言每个控件发了什么。
+ */
+function renderDialog({
+  layers = [layer({ active: true })],
+  currentLayer = null,
+  selection = null,
+}: {
+  layers?: LayerSummary[];
+  currentLayer?: string | null;
+  selection?: string[] | null;
+} = {}) {
+  const layerAction = vi.fn(() => Promise.resolve(null));
+  const onClose = vi.fn();
+  const actions: Partial<EditorActions> = {
+    scene: sceneOf(selection),
+    layers,
+    currentLayer,
+    layerAction,
+  };
+  const view = render(
+    <Harness actions={actions}>
+      <LayersDialog onClose={onClose} />
+    </Harness>,
+  );
+  return { layerAction, onClose, unmount: view.unmount };
+}
+
+/** 某个图层的行（按行的 aria-label 找）。 */
+const rowOf = (name: string) => screen.getByRole("listitem", { name });
+
+describe("图层对话框", () => {
+  beforeEach(async () => {
+    await changeLanguage("zh");
+  });
+
+  it("顶部按钮：新建发 add；删除发的是当前层，默认层是当前层时删不了（提示挂在外层）", () => {
+    const first = renderDialog();
+    fireEvent.click(screen.getByRole("button", { name: "新建图层" }));
+    expect(first.layerAction).toHaveBeenLastCalledWith({ kind: "add" });
+    const remove = screen.getByRole("button", { name: "删除图层" });
+    expect(remove).toBeDisabled();
+    expect(remove.parentElement).toHaveAttribute("title", "默认图层不能删除");
+    first.unmount();
+
+    // 当前层是「标注」：删的就是它
+    const second = renderDialog({
+      layers: [layer({ active: true }), layer({ id: "a", name: "标注", active: false })],
+      currentLayer: "a",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "删除图层" }));
+    expect(second.layerAction).toHaveBeenLastCalledWith({ kind: "remove", id: "a" });
+  });
+
+  it("行自上而下是从前到后：底稿盖住标注、标注盖住默认层；最上面的不能上移，贴着默认层的不能下移", () => {
+    renderDialog({
+      layers: [
+        layer({ active: true }),
+        layer({ id: "a", name: "标注" }),
+        layer({ id: "b", name: "底稿" }),
+      ],
+    });
+    expect(screen.getAllByRole("listitem").map((row) => row.getAttribute("aria-label"))).toEqual([
+      "底稿",
+      "标注",
+      "默认图层",
+    ]);
+    expect(within(rowOf("底稿")).getByRole("button", { name: /上移/ })).toBeDisabled();
+    expect(within(rowOf("标注")).getByRole("button", { name: /下移/ })).toBeDisabled();
+  });
+
+  it("每一行的开关都发对应的动作；移到这一层不给 ids（引擎取当前选择集）", () => {
+    const { layerAction } = renderDialog({
+      layers: [
+        layer({ active: true }),
+        layer({ id: "a", name: "标注" }),
+        layer({ id: "b", name: "底稿", visible: false, locked: true }),
+      ],
+      selection: ["e1"],
+    });
+    // 眼睛：可见的藏起来、藏着的显示出来
+    fireEvent.click(within(rowOf("标注")).getByRole("button", { name: "隐藏图层「标注」" }));
+    expect(layerAction).toHaveBeenLastCalledWith({ kind: "set", id: "a", visible: false });
+    fireEvent.click(within(rowOf("底稿")).getByRole("button", { name: "显示图层「底稿」" }));
+    expect(layerAction).toHaveBeenLastCalledWith({ kind: "set", id: "b", visible: true });
+    // 锁：没锁的锁上、锁着的解开
+    fireEvent.click(within(rowOf("标注")).getByRole("button", { name: "锁定图层「标注」" }));
+    expect(layerAction).toHaveBeenLastCalledWith({ kind: "set", id: "a", locked: true });
+    fireEvent.click(within(rowOf("底稿")).getByRole("button", { name: "解锁图层「底稿」" }));
+    expect(layerAction).toHaveBeenLastCalledWith({ kind: "set", id: "b", locked: false });
+    // 点名字：设为当前层（默认层已经是当前层，点了不发）
+    fireEvent.click(within(rowOf("标注")).getByRole("button", { name: "标注" }));
+    expect(layerAction).toHaveBeenLastCalledWith({ kind: "set", id: "a", active: true });
+    const calls = layerAction.mock.calls.length;
+    fireEvent.click(within(rowOf("默认图层")).getByRole("button", { name: "默认图层" }));
+    expect(layerAction.mock.calls.length).toBe(calls);
+    // 移到这一层、上移、下移
+    fireEvent.click(within(rowOf("标注")).getByRole("button", { name: /移到图层「标注」/ }));
+    expect(layerAction).toHaveBeenLastCalledWith({ kind: "move_elements", layer: "a" });
+    fireEvent.click(within(rowOf("标注")).getByRole("button", { name: /上移/ }));
+    expect(layerAction).toHaveBeenLastCalledWith({ kind: "reorder", id: "a", order: "up" });
+    fireEvent.click(within(rowOf("底稿")).getByRole("button", { name: /下移/ }));
+    expect(layerAction).toHaveBeenLastCalledWith({ kind: "reorder", id: "b", order: "down" });
+    // 底部报出当前层
+    expect(screen.getByText("当前层：默认图层。新插入的元素进这一层")).toBeInTheDocument();
+  });
+
+  it("当前层高亮（aria-current + 底色）；藏在 / 锁着的层点名字只提示、不发请求", () => {
+    const { layerAction } = renderDialog({
+      layers: [
+        layer({ active: true }),
+        layer({ id: "a", name: "标注", active: false }),
+        layer({ id: "b", name: "底稿", visible: false, locked: true }),
+      ],
+    });
+    const active = within(rowOf("默认图层")).getByRole("button", { name: "默认图层" });
+    expect(active).toHaveAttribute("aria-current", "true");
+    expect(rowOf("默认图层")).toHaveClass("bg-accent");
+    expect(within(rowOf("标注")).getByRole("button", { name: "标注" })).not.toHaveAttribute(
+      "aria-current",
+    );
+
+    fireEvent.click(within(rowOf("底稿")).getByRole("button", { name: "底稿" }));
+    expect(screen.getByRole("status")).toHaveTextContent("隐藏或锁定的图层不能设为当前层");
+    expect(layerAction).not.toHaveBeenCalled();
+  });
+
+  it("默认层：删不掉（当前层是它时）、改不了名（双击不出输入框）、挪不动（上下移禁用带提示）", () => {
+    renderDialog();
+    fireEvent.doubleClick(within(rowOf("默认图层")).getByRole("button", { name: "默认图层" }));
+    expect(screen.queryByRole("textbox", { name: "图层名称" })).not.toBeInTheDocument();
+    for (const direction of [/上移/, /下移/]) {
+      const move = within(rowOf("默认图层")).getByRole("button", { name: direction });
+      expect(move).toBeDisabled();
+      expect(move.parentElement).toHaveAttribute("title", "默认图层始终在最下面，不能挪动");
+    }
+  });
+
+  it("改名：双击出输入框，回车提交、Esc 取消、清空保持原名；F2 也能开始改", () => {
+    const { layerAction } = renderDialog({
+      layers: [layer({ active: true }), layer({ id: "a", name: "标注" })],
+    });
+    const name = () => within(rowOf("标注")).getByRole("button", { name: "标注" });
+
+    // Esc 取消：输入框没了，什么都没发
+    fireEvent.doubleClick(name());
+    const input = screen.getByRole("textbox", { name: "图层名称" });
+    expect(input).toHaveValue("标注");
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "图层名称" })).not.toBeInTheDocument();
+    expect(layerAction).not.toHaveBeenCalled();
+
+    // 清空提交：保持原名
+    fireEvent.doubleClick(name());
+    fireEvent.change(screen.getByRole("textbox", { name: "图层名称" }), {
+      target: { value: "   " },
+    });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "图层名称" }), { key: "Enter" });
+    expect(screen.queryByRole("textbox", { name: "图层名称" })).not.toBeInTheDocument();
+    expect(layerAction).not.toHaveBeenCalled();
+
+    // F2 开始改名，改成「注解」回车提交
+    fireEvent.keyDown(name(), { key: "F2" });
+    fireEvent.change(screen.getByRole("textbox", { name: "图层名称" }), {
+      target: { value: "注解" },
+    });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "图层名称" }), { key: "Enter" });
+    expect(screen.queryByRole("textbox", { name: "图层名称" })).not.toBeInTheDocument();
+    expect(layerAction).toHaveBeenLastCalledWith({ kind: "rename", id: "a", name: "注解" });
+  });
+
+  it("没选中元素时「移到这一层」禁用，提示挂在外层", () => {
+    renderDialog({ layers: [layer({ active: true }), layer({ id: "a", name: "标注" })] });
+    const move = within(rowOf("标注")).getByRole("button", { name: /移到图层「标注」/ });
+    expect(move).toBeDisabled();
+    expect(move.parentElement).toHaveAttribute("title", "先在画布上选中元素，再把它移到这一层");
+  });
+
+  it("引擎拒收时原因留在浮窗里，浮窗不关", async () => {
+    const { layerAction, onClose } = renderDialog({
+      layers: [layer({ active: true }), layer({ id: "a", name: "标注", active: true })],
+    });
+    layerAction.mockRejectedValueOnce(new Error("图层名称不能为空"));
+    fireEvent.click(screen.getByRole("button", { name: "新建图层" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("图层名称不能为空");
+    expect(screen.getByRole("dialog", { name: "图层" })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("关闭按钮关掉浮窗", () => {
+    const { onClose } = renderDialog();
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("浮窗里的 Esc 关掉它（焦点落在哪个控件上都一样）", () => {
+    const { onClose } = renderDialog();
+    fireEvent.keyDown(
+      within(rowOf("默认图层")).getByRole("button", { name: "隐藏图层「默认图层」" }),
+      { key: "Escape" },
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

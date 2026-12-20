@@ -6,6 +6,7 @@ pub mod doc;
 pub mod edit;
 pub mod history;
 pub mod image;
+pub mod layers;
 pub mod settings;
 pub mod style;
 pub mod symbols;
@@ -18,7 +19,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::engine::dto::{DocSummary, SceneDto, SelectionBox};
+use crate::engine::dto::{DocSummary, LayerSummary, SceneDto, SelectionBox};
 use crate::engine::geom::handles::selection_geometry;
 use crate::engine::geom::Bounds;
 use crate::engine::history_kind::{history_count, HistoryKind};
@@ -93,6 +94,12 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "asset_get",
     "image_pick_file",
     "image_read_file",
+    "layer_add",
+    "layer_set",
+    "layer_move_elements",
+    "layer_rename",
+    "layer_reorder",
+    "layer_remove",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。
@@ -271,12 +278,15 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
     let page = active_page(editor)?;
     let items = render_page(page, &state.fonts);
 
-    // 选择集里只有当前页上有的元素才算数：别的页的 id（切页时没收干净的现场）画不出选中框，
-    // 也不能让它把每一条命令都带失败
+    // 选择集里只有当前页上有的、看得见的元素才算数：别的页的 id（切页时没收干净的现场）画不出
+    // 选中框，也不能让它把每一条命令都带失败；藏着的层里的元素不画选中框
     let selected: Vec<_> = page
         .elements
         .iter()
-        .filter(|element| editor.selection.contains(&element.base().id))
+        .filter(|element| {
+            editor.selection.contains(&element.base().id)
+                && !crate::engine::layers::is_hidden(page, element)
+        })
         .collect();
     let selection = if selected.is_empty() {
         None
@@ -290,7 +300,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         // 锁定的元素不能缩放，只选了连接线也没有可拖的缩放手柄（连接线只在选区里还有
         // 形状 / 文本时跟着一起缩放）：这样的选区不画手柄
         let resizable = selected.iter().any(|element| {
-            !element.base().locked
+            !crate::engine::layers::is_locked(page, element)
                 && matches!(
                     element,
                     crate::engine::model::Element::Shape(_)
@@ -371,6 +381,8 @@ fn page_summary(page: &Page, index: usize) -> crate::engine::dto::PageSummary {
         height: page.size.height,
         background: page.background.clone(),
         auto_expand: page.auto_expand,
+        layers: LayerSummary::of_page(page),
+        active_layer: page.active_layer.clone(),
     }
 }
 

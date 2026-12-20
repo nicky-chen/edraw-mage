@@ -2174,6 +2174,7 @@ mod tests {
                         flip_h,
                         flip_v,
                         group_id: None,
+                        layer_id: None,
                     };
                     for filled in [true, false] {
                         for direction in directions {

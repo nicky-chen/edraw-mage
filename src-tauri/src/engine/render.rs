@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::geom::{element_center, Bounds, Point};
+use super::layers;
 use super::model::{
     Arrowhead, AutoFit, ConnectorElement, ConnectorKind, DashStyle, Element, ElementBase, Endpoint,
     Fill, FillKind, Page, Shadow, Stroke, TextAlign, TextProps, TextStyle, VAlign,
@@ -205,10 +206,12 @@ const LABEL_SIDE_GAP: f64 = 6.0;
 /// 连接线的路线按弧长取中点时的采样数（曲线）。
 const CONNECTOR_LABEL_SAMPLES: usize = 24;
 
-/// 渲染整页（按绘制顺序）。
+/// 渲染整页（按绘制顺序）。页面元素按层分段（见 [`super::layers`]），上层的自然盖住下层的；
+/// 隐藏的层里的元素不画。
 pub fn render_page(page: &Page, measurer: &dyn TextMeasurer) -> Vec<RenderItem> {
     page.elements
         .iter()
+        .filter(|element| !layers::is_hidden(page, element))
         .map(|element| render_element(page, element, measurer))
         .collect()
 }
@@ -601,6 +604,7 @@ pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Ro
 }
 
 /// 直角布线要绕开的途中障碍：页面上除两端元素以外的图形与文本的呈现外接框（连接线不算）。
+/// 隐藏的层里的东西不挡路。
 fn routing_obstacles(page: &Page, connector: &ConnectorElement) -> Vec<Bounds> {
     let is_attached = |element_id: &str| {
         [&connector.start, &connector.end].iter().any(|endpoint| {
@@ -609,6 +613,7 @@ fn routing_obstacles(page: &Page, connector: &ConnectorElement) -> Vec<Bounds> {
     };
     page.elements
         .iter()
+        .filter(|element| !layers::is_hidden(page, element))
         .filter_map(|element| {
             match element {
                 Element::Shape(_) | Element::Text(_) | Element::Image(_) => {}
@@ -622,7 +627,8 @@ fn routing_obstacles(page: &Page, connector: &ConnectorElement) -> Vec<Bounds> {
         .collect()
 }
 
-/// 端点所在形状 / 文本的呈现外接框（随旋转）；自由端、钉在连接线上、元素不存在时为 `None`。
+/// 端点所在形状 / 文本的呈现外接框（随旋转）；自由端、钉在连接线上、元素不存在或藏着时为 `None`
+/// （藏着的元素看不见，线不必绕开它的框；端点的位置与出线方向照旧从它解析）。
 fn endpoint_box(page: &Page, endpoint: &Endpoint) -> Option<Bounds> {
     let Endpoint::Port { element_id, .. } = endpoint else {
         return None;
@@ -631,6 +637,9 @@ fn endpoint_box(page: &Page, endpoint: &Endpoint) -> Option<Bounds> {
         .elements
         .iter()
         .find(|element| element.base().id == *element_id)?;
+    if layers::is_hidden(page, element) {
+        return None;
+    }
     match element {
         Element::Shape(_) | Element::Text(_) | Element::Image(_) => {
             Bounds::from_points(crate::engine::geom::element_corners(element.base()))

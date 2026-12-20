@@ -71,6 +71,17 @@ pub struct Page {
     /// 旧文档没有这个字段时按关闭。
     #[serde(default)]
     pub auto_expand: bool,
+    /// 图层，自下而上（后面的盖住前面的）。不含默认层：`layer_id` 为空的元素属于默认层，它始终在
+    /// 最下面。旧文档没有这个字段时按没有图层——一切与从前一样。
+    #[serde(default)]
+    pub layers: Vec<Layer>,
+    /// 默认层的状态（可见 / 锁定）。默认层没有标识与名字，删不掉、改不了名、挪不动，只有这两个开关。
+    #[serde(default)]
+    pub default_layer: DefaultLayer,
+    /// 当前层：新插入的元素进这一层。`None` 是默认层；没有图层时就是它。
+    #[serde(default)]
+    #[ts(optional)]
+    pub active_layer: Option<String>,
 }
 
 impl Page {
@@ -82,6 +93,39 @@ impl Page {
             elements: Vec::new(),
             background: None,
             auto_expand: true,
+            layers: Vec::new(),
+            default_layer: DefaultLayer::default(),
+            active_layer: None,
+        }
+    }
+}
+
+/// 页面上的一个图层：一组元素共用的「显示层级 + 可见 / 锁定」开关。图层顺序是显示层级的大顺序
+/// （上层盖住下层），层内按元素原有顺序。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/Layer.ts")]
+pub struct Layer {
+    pub id: String,
+    pub name: String,
+    /// 隐藏的层不渲染，也点不到、框不到、不进全选，不当吸附参照与连接线要绕开的障碍，不计入内容范围。
+    pub visible: bool,
+    /// 锁定的层里的元素与「锁定的元素」同等待遇，并且不能单独解锁——只能解锁图层。
+    pub locked: bool,
+}
+
+/// 默认层的状态。默认层每个页面都有、始终在最下面，元素的 `layer_id` 为空就属于它。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/DefaultLayer.ts")]
+pub struct DefaultLayer {
+    pub visible: bool,
+    pub locked: bool,
+}
+
+impl Default for DefaultLayer {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            locked: false,
         }
     }
 }
@@ -105,6 +149,11 @@ pub struct ElementBase {
     #[serde(default)]
     pub flip_v: bool,
     pub group_id: Option<String>,
+    /// 所属的图层（页面 `layers` 里的 id）；`None` 是默认层。指向的图层不在页面上时也按默认层算。
+    /// 旧文档没有这个字段时一切都在默认层。
+    #[serde(default)]
+    #[ts(optional)]
+    pub layer_id: Option<String>,
 }
 
 impl ElementBase {
@@ -126,6 +175,7 @@ impl ElementBase {
             flip_h: false,
             flip_v: false,
             group_id: None,
+            layer_id: None,
         }
     }
 }
@@ -1232,7 +1282,7 @@ mod tests {
         };
         let json = serde_json::to_string(&style).expect("serialize");
         assert!(json.contains(r#""strike":true"#), "{json}");
-        assert!(json.contains(r#""list_format":"lower_roman""#), "{json}");
+        assert!(json.contains(r#""list_format":"lower_roman"#), "{json}");
         let back: TextStyle = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, style);
     }
@@ -1423,5 +1473,77 @@ mod tests {
         let back: Vec<Element> = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, page.elements);
         assert_eq!(serde_json::to_string(&back).expect("serialize"), json);
+    }
+
+    /// 一份带图层的文档：两个图层，元素分别在默认层、图层 a、图层 b 里。
+    fn layered_document() -> Document {
+        let mut doc = Document::new("带图层", PageSize::A4_LANDSCAPE);
+        let page = &mut doc.pages[0];
+        page.layers = vec![
+            Layer {
+                id: "a".to_string(),
+                name: "注释".to_string(),
+                visible: true,
+                locked: false,
+            },
+            Layer {
+                id: "b".to_string(),
+                name: "底图".to_string(),
+                visible: false,
+                locked: true,
+            },
+        ];
+        page.default_layer = DefaultLayer {
+            visible: true,
+            locked: true,
+        };
+        page.active_layer = Some("a".to_string());
+        for layer in [None, Some("a"), Some("b")] {
+            let mut shape = ShapeElement::new(0.0, 0.0, 10.0, 10.0, ShapeKind::Rectangle);
+            shape.base.layer_id = layer.map(str::to_string);
+            page.elements.push(Element::Shape(shape));
+        }
+        doc
+    }
+
+    #[test]
+    fn layers_roundtrip_through_json() {
+        let doc = layered_document();
+        let json = serde_json::to_string(&doc).expect("serialize");
+        assert!(json.contains(r#""layer_id":"a""#), "{json}");
+        assert!(json.contains(r#""layer_id":null"#), "{json}");
+        assert!(json.contains(r#""active_layer":"a""#), "{json}");
+        let back: Document = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, doc);
+    }
+
+    #[test]
+    fn old_json_without_layer_fields_loads_with_everything_in_the_default_layer() {
+        // 旧文档没有图层：页面不带 layers / default_layer / active_layer，元素不带 layer_id
+        let mut json = serde_json::to_value(layered_document()).expect("serialize");
+        let page = json["pages"][0].as_object_mut().expect("page");
+        for key in ["layers", "default_layer", "active_layer"] {
+            page.remove(key);
+        }
+        for element in page["elements"].as_array_mut().expect("elements") {
+            element["base"]
+                .as_object_mut()
+                .expect("base")
+                .remove("layer_id");
+        }
+        let back: Document = serde_json::from_value(json).expect("deserialize");
+        let page = &back.pages[0];
+        assert!(page.layers.is_empty(), "旧文档没有图层");
+        assert_eq!(page.default_layer, DefaultLayer::default());
+        assert_eq!(page.active_layer, None);
+        assert!(page
+            .elements
+            .iter()
+            .all(|element| element.base().layer_id.is_none()));
+        // 读进来再写出去、再读回来，还是同一份：加字段不改旧文档的内容
+        let again: Document =
+            serde_json::from_value(serde_json::to_value(&back).expect("serialize"))
+                .expect("deserialize");
+        assert_eq!(again, back);
     }
 }

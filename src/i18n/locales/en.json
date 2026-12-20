@@ -395,7 +395,8 @@
     "dialog": {
       "ok": "OK",
       "cancel": "Cancel"
-    }
+    },
+    "layers": "Layers"
   },
   "rail": {
     "collapse": "Collapse sidebar",
@@ -1040,5 +1041,27 @@
     "sizeUnknown": "Image details unavailable",
     "replace": "Replace image…",
     "tooLarge": "That image is too large: the limit is 20 MB"
+  },
+  "layer": {
+    "title": "Layers",
+    "listLabel": "Layer list",
+    "defaultName": "Default layer",
+    "add": "New layer",
+    "remove": "Delete layer",
+    "removeHint": "Delete the current layer; its elements move to the default layer",
+    "cannotRemoveDefault": "The default layer can’t be deleted",
+    "defaultFixed": "The default layer always stays at the bottom and can’t be moved",
+    "show": "Show layer “{{name}}”",
+    "hide": "Hide layer “{{name}}”",
+    "lock": "Lock layer “{{name}}”",
+    "unlock": "Unlock layer “{{name}}”",
+    "moveHere": "Move the selected elements to layer “{{name}}”",
+    "noSelection": "Select elements on the canvas first, then move them to this layer",
+    "moveUp": "Move layer “{{name}}” up",
+    "moveDown": "Move layer “{{name}}” down",
+    "nameHint": "Click to make it the current layer; double-click to rename",
+    "notUsable": "A hidden or locked layer can’t be the current layer. Show and unlock it first",
+    "renameLabel": "Layer name",
+    "current": "Current layer: {{name}}. New elements go into it"
   }
 }

@@ -13,6 +13,7 @@ use ts_rs::TS;
 use crate::engine::geom::{
     element_bounds, element_center, normalize_degrees, rotate_point, union_bounds, Bounds, Point,
 };
+use crate::engine::layers;
 use crate::engine::model::{new_id, Document, Element, ElementBase, Endpoint, Page, PageSize};
 use crate::error::{AppError, AppResult};
 
@@ -286,9 +287,26 @@ pub fn diff_elements(page_id: &str, before: &[Element], after: &[Element]) -> Ch
     }
 }
 
-/// 插入元素（追加到页尾）。
+/// 插入元素。页面没有图层时追加到页尾（与从前一致）；有图层时每个元素落在它所在那一层的最上面，
+/// 同层的按传入的先后（下标见 [`crate::engine::layers::insert_index`]）。
 pub fn insert_elements(page: &Page, new: &[Element]) -> ChangeSet {
-    let base = page.elements.len();
+    // 各层在页面上的末尾（默认层是第 0 层）：新元素落在自己那一层的末尾之上。末尾 = 这一层与
+    // 它下面各层的元素个数之和
+    let mut ends = vec![0usize; page.layers.len() + 1];
+    for element in &page.elements {
+        ends[layers::rank(page, element)] += 1;
+    }
+    for index in 1..ends.len() {
+        ends[index] += ends[index - 1];
+    }
+    // 先放低层、再放高层：`apply_elements` 按 `after_index` 升序插回，下标是「插它那一刻」的位置，
+    // 已经插进去的都在它前面（低层或同层），各让出一格
+    let mut order: Vec<usize> = (0..new.len()).collect();
+    order.sort_by_key(|&index| layers::rank(page, &new[index]));
+    let mut after_index = vec![0usize; new.len()];
+    for (placed, index) in order.into_iter().enumerate() {
+        after_index[index] = ends[layers::rank(page, &new[index])] + placed;
+    }
     ChangeSet {
         page_id: (!new.is_empty()).then(|| page.id.clone()),
         pages: Vec::new(),
@@ -300,7 +318,7 @@ pub fn insert_elements(page: &Page, new: &[Element]) -> ChangeSet {
                 before: None,
                 after: Some(element.clone()),
                 before_index: None,
-                after_index: Some(base + offset),
+                after_index: Some(after_index[offset]),
             })
             .collect(),
     }
@@ -373,12 +391,16 @@ pub enum Reorder {
 /// 保持彼此的相对顺序，跨过的是「别的组合或独立元素」这个整体，而不是单个成员；成员在 z 序里
 /// 本来不挨着的组合，整组落到最高成员（向上 / 置顶）或最低成员（向下 / 置底）原来的位置，
 /// 中间的无关元素被挤到组外，不会被夹进组内。没选中的元素之间相对顺序不变。
+/// 页面有图层时只在同层内生效（层与层之间的盖住关系由图层顺序定，见 [`reorder_within_layers`]）。
 /// 产出的是「整页新顺序」的 diff。
 pub fn reorder_elements(page: &Page, ids: &[&str], order: Reorder) -> AppResult<ChangeSet> {
     for id in ids {
         if !page.elements.iter().any(|element| element.base().id == *id) {
             return Err(AppError::NotFound(format!("元素 {id} 不存在")));
         }
+    }
+    if !page.layers.is_empty() {
+        return reorder_within_layers(page, ids, order);
     }
     let selected_ids: HashSet<&str> = ids.iter().copied().collect();
     let blocks = z_blocks(page);
@@ -419,6 +441,39 @@ pub fn reorder_elements(page: &Page, ids: &[&str], order: Reorder) -> AppResult<
         &in_selected_blocks(page, &blocks, &selected),
         upward,
     );
+    Ok(diff_elements(&page.id, &page.elements, &items))
+}
+
+/// 有图层时的层级调整：层与层之间的盖住关系由图层顺序定，置顶 / 上移只在同层内生效。页面元素按层
+/// 分段（见 [`crate::engine::layers`]），所以把每一层单独当成一页跑同一套算法，再按层的先后拼回去。
+fn reorder_within_layers(page: &Page, ids: &[&str], order: Reorder) -> AppResult<ChangeSet> {
+    let mut items = Vec::with_capacity(page.elements.len());
+    for range in layers::segments(page) {
+        // 这一层单独当成一页（不带图层，走上面那套算法），算完再按层拼回去；别的层里的选中元素
+        // 与这一段无关，不传
+        let mut segment = Page {
+            elements: page.elements[range].to_vec(),
+            layers: Vec::new(),
+            ..page.clone()
+        };
+        let local: Vec<&str> = ids
+            .iter()
+            .copied()
+            .filter(|id| {
+                segment
+                    .elements
+                    .iter()
+                    .any(|element| element.base().id == *id)
+            })
+            .collect();
+        if local.is_empty() {
+            items.extend(segment.elements);
+            continue;
+        }
+        let change = reorder_elements(&segment, &local, order)?;
+        apply_elements(&mut segment.elements, &change.elements);
+        items.extend(segment.elements);
+    }
     Ok(diff_elements(&page.id, &page.elements, &items))
 }
 
@@ -658,14 +713,18 @@ pub fn rename_page(doc: &Document, page_id: &str, name: &str) -> AppResult<Chang
 pub const CONTENT_MARGIN: f64 = 20.0;
 
 /// 页面上全部内容的呈现外接框（连接线按路线算）；空页返回 `None`。
+/// 隐藏的层里的东西不算（它们不参与页面自动扩展与「适应到绘图」）。
 pub fn content_bounds(page: &Page) -> Option<Bounds> {
-    page.elements.iter().fold(None, |bounds, element| {
-        let next = element_bounds(&crate::engine::render::presented_base(page, element));
-        Some(match bounds {
-            Some(current) => current.union(next),
-            None => next,
+    page.elements
+        .iter()
+        .filter(|element| !layers::is_hidden(page, element))
+        .fold(None, |bounds, element| {
+            let next = element_bounds(&crate::engine::render::presented_base(page, element));
+            Some(match bounds {
+                Some(current) => current.union(next),
+                None => next,
+            })
         })
-    })
 }
 
 /// 页面适应到绘图：页面缩放到刚好装下全部内容（四周留 [`CONTENT_MARGIN`]），内容平移到
@@ -1388,6 +1447,13 @@ pub fn group_elements(page: &Page, ids: &[&str], group_id: &str) -> AppResult<Ch
     }
     collect_selected(page, ids)?;
     let selected: HashSet<&str> = ids.iter().copied().collect();
+    // 组合是一个整体，不能拆在两层里：成员分属几层时，整组落到最高成员所在的那一层
+    let layer = page
+        .elements
+        .iter()
+        .rev()
+        .find(|element| selected.contains(element.base().id.as_str()))
+        .and_then(|element| element.base().layer_id.clone());
     let tagged: Vec<Element> = page
         .elements
         .iter()
@@ -1395,6 +1461,7 @@ pub fn group_elements(page: &Page, ids: &[&str], group_id: &str) -> AppResult<Ch
             let mut element = element.clone();
             if selected.contains(element.base().id.as_str()) {
                 set_group(&mut element, Some(group_id.to_string()));
+                layers::set_layer(&mut element, layer.clone());
             }
             element
         })
@@ -1557,6 +1624,7 @@ mod tests {
                     flip_h: false,
                     flip_v: false,
                     group_id: None,
+                    layer_id: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -1999,6 +2067,7 @@ mod tests {
                     flip_h: false,
                     flip_v: false,
                     group_id: None,
+                    layer_id: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -2150,6 +2219,7 @@ mod tests {
                     flip_h: false,
                     flip_v: false,
                     group_id: None,
+                    layer_id: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),

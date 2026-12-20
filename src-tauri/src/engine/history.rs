@@ -352,6 +352,7 @@ mod tests {
                     flip_h: false,
                     flip_v: false,
                     group_id: None,
+                    layer_id: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),

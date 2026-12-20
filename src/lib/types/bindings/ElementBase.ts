@@ -15,4 +15,9 @@ flip_h: boolean,
 /**
  * 垂直镜像。文字不跟随镜像。
  */
-flip_v: boolean, group_id: string | null, };
+flip_v: boolean, group_id: string | null, 
+/**
+ * 所属的图层（页面 `layers` 里的 id）；`None` 是默认层。指向的图层不在页面上时也按默认层算。
+ * 旧文档没有这个字段时一切都在默认层。
+ */
+layer_id?: string, };

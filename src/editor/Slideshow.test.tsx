@@ -37,6 +37,7 @@ const summaries: PageSummary[] = previews.map((page) => ({
   height: page.height,
   background: null,
   auto_expand: false,
+  layers: [],
 }));
 
 /** 桌面窗口替身：进演示前不是全屏。 */

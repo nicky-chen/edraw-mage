@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use super::{schema, AssetRecord, Database, DB_FILE_NAME, SOURCE_BLANK};
 use crate::engine::model::{
-    Document, Element, ElementBase, ImageElement, Page, PageSize, ShapeElement, ShapeKind,
+    DefaultLayer, Document, Element, ElementBase, ImageElement, Layer, Page, PageSize,
+    ShapeElement, ShapeKind,
 };
 
 fn sample_doc() -> Document {
@@ -408,4 +409,190 @@ fn deleting_a_document_then_pruning_drops_only_the_assets_nobody_references() {
     // 文档不存在
     let err = db.delete_document("ghost").expect_err("no such doc");
     assert_eq!(err.code(), "not_found");
+}
+
+// ---- 图层 ----
+
+fn rect(id: &str, layer: Option<&str>) -> Element {
+    let mut element = Element::Shape(ShapeElement::new(
+        40.0,
+        30.0,
+        120.0,
+        60.0,
+        ShapeKind::Rectangle,
+    ));
+    if let Element::Shape(shape) = &mut element {
+        shape.base.id = id.to_string();
+        shape.base.layer_id = layer.map(str::to_string);
+    }
+    element
+}
+
+fn layer(id: &str, name: &str, visible: bool, locked: bool) -> Layer {
+    Layer {
+        id: id.to_string(),
+        name: name.to_string(),
+        visible,
+        locked,
+    }
+}
+
+/// 两页：第一页有两个图层（一层藏着、一层锁定）、默认层锁了、当前层是 `a`；第二页没动过图层。
+fn layered_doc() -> Document {
+    let mut doc = Document::new("带图层", PageSize::A4_LANDSCAPE);
+    let page = &mut doc.pages[0];
+    page.layers = vec![
+        layer("a", "标注", true, false),
+        layer("b", "底稿", false, true),
+    ];
+    page.default_layer.locked = true;
+    page.active_layer = Some("a".to_string());
+    page.elements = vec![
+        rect("d", None),
+        rect("b1", Some("b")),
+        rect("a1", Some("a")),
+    ];
+    doc.pages.push(Page::new("页面-2", PageSize::A4_PORTRAIT));
+    doc.pages[1].elements.push(rect("p2", None));
+    doc
+}
+
+fn layers_column(db: &Database, page_id: &str) -> Option<String> {
+    db.conn
+        .query_row(
+            "SELECT layers FROM pages WHERE id = ?1",
+            params![page_id],
+            |row| row.get(0),
+        )
+        .expect("layers column")
+}
+
+#[test]
+fn document_with_layers_roundtrips_through_the_database() {
+    let mut db = Database::open_in_memory().expect("memory db");
+    let doc = layered_doc();
+    db.insert_document(&doc, SOURCE_BLANK).expect("insert");
+
+    let back = db.load_document(&doc.id).expect("load").expect("document");
+    assert_eq!(
+        back, doc,
+        "图层、默认层的状态、当前层与元素所在的层都要原样读回"
+    );
+    let stored = layers_column(&db, &doc.pages[0].id).expect("动过图层的页面写 layers 列");
+    assert!(
+        stored.contains("\"标注\"") && stored.contains("\"active_layer\":\"a\""),
+        "{stored}"
+    );
+    assert_eq!(
+        layers_column(&db, &doc.pages[1].id),
+        None,
+        "没动过图层的页面这一列留空，与旧版本的行一样"
+    );
+
+    // 自动保存走的是整组替换：改完图层再落库，读回的也是改后的样子
+    let mut doc = back;
+    {
+        let page = &mut doc.pages[0];
+        page.layers.remove(0);
+        if let Element::Shape(shape) = &mut page.elements[2] {
+            shape.base.layer_id = None;
+        }
+        page.default_layer.visible = false;
+        page.active_layer = None;
+    }
+    db.save_document(&doc).expect("save");
+    assert_eq!(
+        db.load_document(&doc.id).expect("load"),
+        Some(doc),
+        "删层、改默认层的可见性之后读回的要与内存里一致"
+    );
+}
+
+#[test]
+fn database_without_the_layers_column_is_upgraded_in_place() {
+    // 加这一列之前的库：建表语句里没有 layers，版本号已经是 1
+    let conn = rusqlite::Connection::open_in_memory().expect("memory db");
+    let old_element = serde_json::to_string(&vec![rect("old", None)]).expect("json");
+    conn.execute_batch(
+        "CREATE TABLE documents (
+            id          TEXT PRIMARY KEY,
+            title       TEXT NOT NULL,
+            active_page INTEGER NOT NULL DEFAULT 0,
+            created_at  INTEGER NOT NULL,
+            updated_at  INTEGER NOT NULL
+        );
+        CREATE TABLE pages (
+            id          TEXT PRIMARY KEY,
+            document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+            position    INTEGER NOT NULL,
+            name        TEXT NOT NULL,
+            width       REAL NOT NULL,
+            height      REAL NOT NULL,
+            content     TEXT NOT NULL,
+            background  TEXT,
+            auto_expand INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (document_id, position)
+        );
+        PRAGMA user_version = 1;",
+    )
+    .expect("old schema");
+    conn.execute(
+        "INSERT INTO documents (id, title, active_page, created_at, updated_at) VALUES ('old', '旧文档', 0, 1, 1)",
+        [],
+    )
+    .expect("old document");
+    conn.execute(
+        "INSERT INTO pages (id, document_id, position, name, width, height, content, auto_expand)
+         VALUES ('old-page', 'old', 0, '页面-1', 800, 600, ?1, 1)",
+        params![old_element],
+    )
+    .expect("old page");
+
+    // 打开时的迁移：不升版本号，补上 layers 列，旧行原样还在
+    schema::migrate(&conn).expect("migrate");
+    assert_eq!(
+        schema::user_version(&conn).expect("version"),
+        schema::SCHEMA_VERSION
+    );
+    let columns: Vec<String> = conn
+        .prepare("PRAGMA table_info(pages)")
+        .expect("table info")
+        .query_map([], |row| row.get(1))
+        .expect("columns")
+        .filter_map(Result::ok)
+        .collect();
+    assert!(columns.iter().any(|name| name == "layers"), "{columns:?}");
+    let db = Database { conn };
+    assert_eq!(page_count(&db), 1, "升级不会动已有的行");
+
+    let doc = db
+        .load_document("old")
+        .expect("load")
+        .expect("old document");
+    assert_eq!(doc.title, "旧文档");
+    let page = &doc.pages[0];
+    assert!(page.auto_expand, "升级不动其它的列");
+    assert_eq!(
+        page.elements,
+        vec![rect("old", None)],
+        "旧页面的元素都读回来"
+    );
+    assert!(
+        page.layers.is_empty()
+            && page.default_layer == DefaultLayer::default()
+            && page.active_layer.is_none(),
+        "旧页面读回来是没有图层的页面：一切都在默认层"
+    );
+
+    // 升级后的库照常读写带图层的文档
+    let mut db = db;
+    let layered = layered_doc();
+    db.insert_document(&layered, SOURCE_BLANK)
+        .expect("insert layered");
+    assert_eq!(
+        db.load_document(&layered.id).expect("load"),
+        Some(layered),
+        "旧文档与新文档可以并存"
+    );
+    assert_eq!(db.load_document("old").expect("load"), Some(doc));
 }

@@ -25,6 +25,7 @@ use crate::engine::dto::{
 };
 use crate::engine::geom::{element_center, rotate_vector, union_bounds, Bounds, Point};
 use crate::engine::history_kind::HistoryKind;
+use crate::engine::layers;
 use crate::engine::model::{
     new_id, ConnectorElement, ConnectorKind, Element, ElementBase, Endpoint, LineStyle, Page,
     PageSize, PortRef, ShapeElement, TextElement, TextProps, TextStyle,
@@ -48,7 +49,7 @@ const QUICK_ADD_GAP: f64 = 40.0;
 /// 40pt 撑不到一个按钮，新图形要再让开，才不会正好压在「+」上。
 const QUICK_ADD_CLEAR_SCREEN: f64 = 40.0;
 
-/// 全选当前页的未锁定元素（成组的按整组选）。
+/// 全选当前页的未锁定元素（成组的按整组选）；藏着的层里的不算。
 pub fn handle_selection_all(state: &mut EngineState, req: SceneRequest) -> AppResult<SceneDto> {
     {
         let editor = editor_of_mut(state)?;
@@ -56,7 +57,9 @@ pub fn handle_selection_all(state: &mut EngineState, req: SceneRequest) -> AppRe
         let ids: Vec<String> = page
             .elements
             .iter()
-            .filter(|element| !element.base().locked)
+            .filter(|element| {
+                !layers::is_locked(page, element) && !layers::is_hidden(page, element)
+            })
             .map(|element| element.base().id.clone())
             .collect();
         let selection = expand_groups(page, &ids);
@@ -142,8 +145,11 @@ fn plan_arrange(
         .elements
         .iter()
         .filter(|element| {
+            // 在锁定的层里的、藏着的元素不算可动
             let base = element.base();
-            all_ids.contains(&base.id.as_str()) && !base.locked
+            all_ids.contains(&base.id.as_str())
+                && !layers::is_locked(page, element)
+                && !layers::is_hidden(page, element)
         })
         .cloned()
         .collect();
@@ -216,6 +222,8 @@ fn plan_arrange(
                 .elements
                 .iter()
                 .filter(|element| all_ids.contains(&element.base().id.as_str()))
+                // 锁定图层里的元素，自己的锁定开关不参与：锁定随图层走，也只能解锁图层
+                .filter(|element| !layers::layer_locked(page, element.base().layer_id.as_deref()))
                 .cloned()
                 .map(|element| {
                     let mut element = element;
@@ -395,7 +403,11 @@ fn plan_arrange(
 fn expanded_selection(page: &Page, editor: &Editor) -> Vec<String> {
     expand_groups(page, &editor.selection)
         .into_iter()
-        .filter(|id| page.elements.iter().any(|element| element.base().id == *id))
+        .filter(|id| {
+            page.elements
+                .iter()
+                .any(|element| element.base().id == *id && !layers::is_hidden(page, element))
+        })
         .collect()
 }
 
@@ -495,7 +507,11 @@ fn paste_clipboard(editor: &mut Editor, at: Option<Point>) -> AppResult<bool> {
             (offset, offset)
         }
     };
-    let copies = ops::clone_elements(&page, &editor.clipboard, dx, dy);
+    let mut copies = ops::clone_elements(&page, &editor.clipboard, dx, dy);
+    // 粘贴保留图层归属；目标页没有对应的图层（跨页粘贴、或那一层已经删了）就进当前层
+    for copy in &mut copies {
+        layers::settle(&page, copy);
+    }
     let ids: Vec<String> = copies
         .iter()
         .map(|element| element.base().id.clone())
@@ -757,7 +773,7 @@ pub fn handle_connector_insert(
         let page = active_page(editor)?.clone();
         let (start, _) = connection_target(&page, "", req.start, zoom);
         let (end, _) = connection_target(&page, "", req.end, zoom);
-        let element = Element::Connector(ConnectorElement {
+        let mut element = Element::Connector(ConnectorElement {
             base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
             connector: req.connector,
             start,
@@ -767,6 +783,8 @@ pub fn handle_connector_insert(
             text: None,
             avoid: true,
         });
+        // 新连接线进当前层
+        layers::assign_target(&page, &mut element);
         let id = element.base().id.clone();
         commit_change(editor, ops::insert_elements(&page, &[element]), None)?;
         editor.selection = vec![id];
@@ -844,14 +862,12 @@ pub fn handle_connected_shape_insert(
             text: None,
             avoid: true,
         };
-        commit_change(
-            editor,
-            ops::insert_elements(
-                &page,
-                &[Element::Shape(shape), Element::Connector(connector)],
-            ),
-            None,
-        )?;
+        // 新图形和这条连接线都进当前层
+        let mut new = [Element::Shape(shape), Element::Connector(connector)];
+        for element in &mut new {
+            layers::assign_target(&page, element);
+        }
+        commit_change(editor, ops::insert_elements(&page, &new), None)?;
         editor.selection = vec![shape_id];
     }
     commit_autosave(state)?;

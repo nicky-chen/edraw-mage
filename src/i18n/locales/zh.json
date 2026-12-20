@@ -395,7 +395,8 @@
     "dialog": {
       "ok": "确定",
       "cancel": "取消"
-    }
+    },
+    "layers": "图层"
   },
   "rail": {
     "collapse": "收起侧栏",
@@ -1040,5 +1041,27 @@
     "sizeUnknown": "图片信息暂不可用",
     "replace": "替换图片…",
     "tooLarge": "图片太大了：最大 20 MB"
+  },
+  "layer": {
+    "title": "图层",
+    "listLabel": "图层列表",
+    "defaultName": "默认图层",
+    "add": "新建图层",
+    "remove": "删除图层",
+    "removeHint": "删除当前图层，里面的元素移到默认图层",
+    "cannotRemoveDefault": "默认图层不能删除",
+    "defaultFixed": "默认图层始终在最下面，不能挪动",
+    "show": "显示图层「{{name}}」",
+    "hide": "隐藏图层「{{name}}」",
+    "lock": "锁定图层「{{name}}」",
+    "unlock": "解锁图层「{{name}}」",
+    "moveHere": "把选中的元素移到图层「{{name}}」",
+    "noSelection": "先在画布上选中元素，再把它移到这一层",
+    "moveUp": "把图层「{{name}}」上移一层",
+    "moveDown": "把图层「{{name}}」下移一层",
+    "nameHint": "单击设为当前层，双击改名",
+    "notUsable": "隐藏或锁定的图层不能设为当前层：先让它可见并解锁",
+    "renameLabel": "图层名称",
+    "current": "当前层：{{name}}。新插入的元素进这一层"
   }
 }

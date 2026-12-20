@@ -395,7 +395,8 @@
     "dialog": {
       "ok": "確定",
       "cancel": "取消"
-    }
+    },
+    "layers": "圖層"
   },
   "rail": {
     "collapse": "收合側邊欄",
@@ -1040,5 +1041,27 @@
     "sizeUnknown": "圖片資訊暫不可用",
     "replace": "取代圖片…",
     "tooLarge": "圖片太大了：最大 20 MB"
+  },
+  "layer": {
+    "title": "圖層",
+    "listLabel": "圖層清單",
+    "defaultName": "預設圖層",
+    "add": "新增圖層",
+    "remove": "刪除圖層",
+    "removeHint": "刪除目前圖層，其中的元素移到預設圖層",
+    "cannotRemoveDefault": "預設圖層不能刪除",
+    "defaultFixed": "預設圖層一律在最下面，不能移動",
+    "show": "顯示圖層「{{name}}」",
+    "hide": "隱藏圖層「{{name}}」",
+    "lock": "鎖定圖層「{{name}}」",
+    "unlock": "解除鎖定圖層「{{name}}」",
+    "moveHere": "把選取的元素移到圖層「{{name}}」",
+    "noSelection": "先在畫布上選取元素，再把它移到這一層",
+    "moveUp": "把圖層「{{name}}」上移一層",
+    "moveDown": "把圖層「{{name}}」下移一層",
+    "nameHint": "單擊設為目前圖層，雙擊重新命名",
+    "notUsable": "隱藏或鎖定的圖層不能設為目前圖層：先讓它顯示並解除鎖定",
+    "renameLabel": "圖層名稱",
+    "current": "目前圖層：{{name}}。新插入的元素會進到這一層"
   }
 }

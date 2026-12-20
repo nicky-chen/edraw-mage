@@ -294,6 +294,29 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 "浏览器联调桥读不了本地文件：请把图片拖进画布，或用页面上的文件选择".to_string(),
             ))
         }),
+        ("layer_add", |state, body| {
+            bridge(state, body, "req", commands::layers::handle_layer_add)
+        }),
+        ("layer_set", |state, body| {
+            bridge(state, body, "req", commands::layers::handle_layer_set)
+        }),
+        ("layer_move_elements", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::layers::handle_layer_move_elements,
+            )
+        }),
+        ("layer_rename", |state, body| {
+            bridge(state, body, "req", commands::layers::handle_layer_rename)
+        }),
+        ("layer_reorder", |state, body| {
+            bridge(state, body, "req", commands::layers::handle_layer_reorder)
+        }),
+        ("layer_remove", |state, body| {
+            bridge(state, body, "req", commands::layers::handle_layer_remove)
+        }),
     ]
 }
 

@@ -319,6 +319,13 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
         .mockRejectedValue(new Error("这条用例没有配置图片资源替身")),
       pickImageFile: vi.fn(() => Promise.resolve(null)),
       imageReadFile: vi.fn(() => Promise.reject(new Error("浏览器里读不了本地文件"))),
+      // 图层：打开图层浮窗并点了里面的控件才会调到
+      layerAdd: vi.fn(scene),
+      layerRemove: vi.fn(scene),
+      layerRename: vi.fn(scene),
+      layerReorder: vi.fn(scene),
+      layerSet: vi.fn(scene),
+      layerMoveElements: vi.fn(scene),
     },
   };
 });
@@ -7873,5 +7880,147 @@ describe("图片元素", () => {
         name: "new.png",
       }),
     );
+  });
+});
+
+// ---- 图层 ----
+// 视图选项卡的「图层」打开非模态浮窗：画布照常可用（Esc 只关浮窗不清空选中），命令替身验
+// 请求形状与回场景的重取，引擎拒收的原因留在浮窗里。组件级的细节在 LayersDialog.test.tsx，
+// 这里只验它接进编辑器之后的整条链路。状态栏的入口由外壳在合并阶段另接，这里只测视图选项卡。
+
+describe("图层", () => {
+  /** 返回场景的命令（与「编辑会话接线」同一批；图层命令也返回场景）。 */
+  const SCENE_COMMANDS = [
+    "getScene",
+    "insertShape",
+    "setSelection",
+    "pickAt",
+    "marqueeSelect",
+    "deleteSelection",
+    "beginGesture",
+    "updateGesture",
+    "endGesture",
+    "cancelGesture",
+    "undoScene",
+    "redoScene",
+    "insertText",
+    "connectorInsert",
+    "connectedShapeInsert",
+    "selectAllElements",
+    "arrangeElements",
+    "clipboardAction",
+    "setElementStyle",
+    "setTextStyleOf",
+    "commitElementText",
+    "pageAction",
+    "layerAdd",
+    "layerRemove",
+    "layerRename",
+    "layerReorder",
+    "layerSet",
+    "layerMoveElements",
+  ] as const;
+
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+    for (const key of ["library.categories", "editor.view", "editor.panel"]) {
+      window.localStorage.removeItem(key);
+    }
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    mocks.newDocument.mockImplementation(() => Promise.resolve(sceneWithRect()));
+    for (const name of SCENE_COMMANDS) {
+      mocks[name].mockImplementation(() => Promise.resolve(sceneWithRect()));
+    }
+  });
+
+  /** 打开编辑器并从视图选项卡打开图层浮窗。 */
+  async function openLayersDialog() {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "图层" }));
+    return await screen.findByRole("dialog", { name: "图层" });
+  }
+
+  it("视图选项卡的「图层」打开非模态浮窗：默认层一行在，命令走引擎并重取场景", async () => {
+    const dialog = await openLayersDialog();
+    // 列表自上而下是从前到后，默认层永远在最下面
+    expect(
+      within(dialog)
+        .getAllByRole("listitem")
+        .map((row) => row.getAttribute("aria-label")),
+    ).toEqual(["默认图层"]);
+    // 当前层是默认层：删除按钮禁用
+    expect(within(dialog).getByRole("button", { name: "删除图层" })).toBeDisabled();
+
+    // 新建图层：请求带上缩放，回来后重取场景
+    const sceneCalls = mocks.getScene.mock.calls.length;
+    fireEvent.click(within(dialog).getByRole("button", { name: "新建图层" }));
+    await waitFor(() => expect(mocks.layerAdd).toHaveBeenCalledTimes(1));
+    expect(mocks.layerAdd).toHaveBeenLastCalledWith({ zoom: 1 });
+    await waitFor(() => expect(mocks.getScene.mock.calls.length).toBeGreaterThan(sceneCalls));
+  });
+
+  it("行里的开关走 layer_set：藏默认层发的是默认层（请求不带图层标识）", async () => {
+    const dialog = await openLayersDialog();
+    fireEvent.click(within(dialog).getByRole("button", { name: "隐藏图层「默认图层」" }));
+    await waitFor(() => expect(mocks.layerSet).toHaveBeenCalledTimes(1));
+    expect(mocks.layerSet).toHaveBeenLastCalledWith({
+      visible: false,
+      locked: null,
+      active: null,
+      zoom: 1,
+    });
+  });
+
+  it("选中元素后「移到这一层」发 layer_move_elements（不给 ids 就是当前选择集）", async () => {
+    // 新建出来的场景就带着选中：e1 被选中，「移到这一层」亮着
+    const selected = sceneWithRect({ selection: selectionOfRect });
+    mocks.newDocument.mockImplementation(() => Promise.resolve(selected));
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "图层" }));
+    const dialog = await screen.findByRole("dialog", { name: "图层" });
+    const move = within(dialog).getByRole("button", { name: /移到图层「默认图层」/ });
+    expect(move).toBeEnabled();
+    fireEvent.click(move);
+    await waitFor(() => expect(mocks.layerMoveElements).toHaveBeenCalledTimes(1));
+    expect(mocks.layerMoveElements).toHaveBeenLastCalledWith({ zoom: 1 });
+  });
+
+  it("引擎拒收的原因留在浮窗里，编辑器的错误横幅不出场", async () => {
+    const dialog = await openLayersDialog();
+    mocks.layerAdd.mockRejectedValueOnce(
+      Object.assign(new Error("没有指定要修改的图层属性"), { code: "invalid_input" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "新建图层" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("没有指定要修改的图层属性");
+    expect(screen.getByRole("dialog", { name: "图层" })).toBeInTheDocument();
+    // 编辑器自己的错误横幅不出场（横幅的关闭按钮也是 alert 区）
+    expect(screen.queryByRole("alert", { name: "关闭" })).not.toBeInTheDocument();
+  });
+
+  it("浮窗是非模态的：Esc 落在浮窗里只关它，画布的快捷键不跟着响", async () => {
+    const dialog = await openLayersDialog();
+    // Esc 落在浮窗的控件上：只关浮窗，不清空选中（selectNone 走 setSelection）
+    fireEvent.keyDown(within(dialog).getByRole("button", { name: "隐藏图层「默认图层」" }), {
+      key: "Escape",
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "图层" })).not.toBeInTheDocument(),
+    );
+    expect(mocks.setSelection).not.toHaveBeenCalled();
+
+    // 焦点在画布上（按键直接落在 window 上）：浮窗开着也照常取消选择，浮窗不关。
+    // 从功能区再点一次「图层」把它带回来（还是同一个应用）
+    fireEvent.click(screen.getByRole("button", { name: "图层" }));
+    const again = await screen.findByRole("dialog", { name: "图层" });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(mocks.setSelection).toHaveBeenCalledTimes(1);
+    expect(within(again).getByRole("listitem", { name: "默认图层" })).toBeInTheDocument();
   });
 });

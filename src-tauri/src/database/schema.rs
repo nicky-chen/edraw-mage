@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS documents (
     source      TEXT NOT NULL DEFAULT 'blank'
 );
 
--- 页面：按 position 排序；content 是页面内元素数组的 JSON（结构由引擎的 serde 契约定义）。
+-- 页面：按 position 排序；content 是页面内元素数组的 JSON（结构由引擎的 serde 契约定义）；
+-- layers 是页面的图层（列表、默认层的状态、当前层）的 JSON，没动过图层的页面为空。
 CREATE TABLE IF NOT EXISTS pages (
     id          TEXT PRIMARY KEY,
     document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -39,6 +40,7 @@ CREATE TABLE IF NOT EXISTS pages (
     content     TEXT NOT NULL,
     background  TEXT,
     auto_expand INTEGER NOT NULL DEFAULT 0,
+    layers      TEXT,
     UNIQUE (document_id, position)
 );
 
@@ -98,6 +100,7 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
     ensure_column(conn, "documents", "open", "INTEGER NOT NULL DEFAULT 1")?;
     ensure_column(conn, "documents", "opened_at", "INTEGER NOT NULL DEFAULT 0")?;
     ensure_column(conn, "documents", "source", "TEXT NOT NULL DEFAULT 'blank'")?;
+    ensure_column(conn, "pages", "layers", "TEXT")?;
     // 逐版升级：每段只负责「从上一版到这一版」，已到版本的库会跳过。
     // 0 → 1：初始表结构已由上面的建表语句建好，这里只落版本号。
     if version < 1 {

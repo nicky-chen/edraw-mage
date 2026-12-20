@@ -10,6 +10,7 @@ use crate::engine::dto::{
     PageStats, ReplaceScope, SceneDto, TextFindRequest, TextHit, TextReplaceRequest,
 };
 use crate::engine::history_kind::HistoryKind;
+use crate::engine::layers;
 use crate::engine::model::{Document, Element, Page, TextElement, TextProps, VAlign};
 use crate::engine::ops::{self, ChangeSet, PageChange};
 use crate::engine::render::text_block_height;
@@ -166,6 +167,8 @@ fn replace_in_page(
     let updated: Vec<Element> = page
         .elements
         .iter()
+        // 藏着的层里的文字看不见，也不替换
+        .filter(|element| !layers::is_hidden(page, element))
         .filter_map(|element| replace_element(measurer, element, query, replacement, opts, None))
         .collect();
     ops::update_elements(page, &updated)
@@ -188,9 +191,14 @@ fn replace_everywhere(
             let elements: Vec<Element> = page
                 .elements
                 .iter()
+                // 藏着的层里的文字看不见，也不替换：原样留着
                 .map(|element| {
-                    replace_element(measurer, element, query, replacement, opts, None)
-                        .unwrap_or_else(|| element.clone())
+                    if layers::is_hidden(page, element) {
+                        element.clone()
+                    } else {
+                        replace_element(measurer, element, query, replacement, opts, None)
+                            .unwrap_or_else(|| element.clone())
+                    }
                 })
                 .collect();
             if elements == page.elements {
@@ -219,7 +227,7 @@ fn no_document() -> AppError {
     AppError::NotFound("尚未打开文档".to_string())
 }
 
-/// 查找：全部页面、全部带文字的元素，按页序、元素顺序、出现位置排。
+/// 查找：全部页面、全部带文字的元素，按页序、元素顺序、出现位置排。藏着的层里的文字找不到。
 pub fn handle_text_find(state: &EngineState, req: TextFindRequest) -> AppResult<Vec<TextHit>> {
     let editor = state.editor.as_ref().ok_or_else(no_document)?;
     let opts = Options::new(req.case_sensitive, req.whole_word);
@@ -230,7 +238,11 @@ pub fn handle_text_find(state: &EngineState, req: TextFindRequest) -> AppResult<
     let query = &query[..];
     let mut hits = Vec::new();
     for (page_index, page) in editor.doc.pages.iter().enumerate() {
-        for element in &page.elements {
+        for element in page
+            .elements
+            .iter()
+            .filter(|element| !layers::is_hidden(page, element))
+        {
             let chars: Vec<char> = text_of(element)
                 .map(|props| props.content.chars().collect())
                 .unwrap_or_default();
@@ -282,9 +294,9 @@ pub fn handle_text_replace(
                     .pages
                     .iter()
                     .find(|page| {
-                        page.elements
-                            .iter()
-                            .any(|element| element.base().id == element_id)
+                        page.elements.iter().any(|element| {
+                            element.base().id == element_id && !layers::is_hidden(page, element)
+                        })
                     })
                     .ok_or_else(|| AppError::NotFound(format!("元素 {element_id} 不存在")))?;
                 let element = page

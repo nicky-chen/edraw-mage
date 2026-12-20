@@ -189,6 +189,8 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     // 专注模式、页面导航小窗（状态栏 / 视图选项卡的开关）
     focusMode: false,
     pageNav: false,
+    layers: [],
+    currentLayer: null,
     ...overrides,
   };
   for (const name of Object.keys(ACTION_NAMES)) {
@@ -245,6 +247,8 @@ const ACTION_NAMES: Record<string, true> = {
   recenterView: true,
   insertImage: true,
   replaceImage: true,
+  openLayers: true,
+  layerAction: true,
 };
 
 /** 替身里全部函数的调用次数之和：点了一个控件，它没长就是没接任何动作。 */

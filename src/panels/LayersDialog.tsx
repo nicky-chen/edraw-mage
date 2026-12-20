@@ -1,0 +1,273 @@
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+import { Icon } from "@/components/icons/Icon";
+import { Button } from "@/components/ui/button";
+import { ModelessDialog } from "@/components/ui/Modal";
+import { useEditorActions, type LayerAction } from "@/lib/editorActions";
+import type { LayerSummary } from "@/lib/types/bindings/LayerSummary";
+import { cn } from "@/lib/utils";
+
+/** 图层名字最长这么多字符。 */
+const NAME_MAX = 60;
+
+/** 场景里一个图层都没有时的默认层行（引擎总会先下发默认层，这里只是兜底）。 */
+const DEFAULT_LAYER: LayerSummary = {
+  id: null,
+  name: "",
+  visible: true,
+  locked: false,
+  active: true,
+};
+
+/** 行里的小图标按钮（显示 / 锁定 / 移到这一层 / 上移 / 下移）。 */
+const ICON_BUTTON =
+  "flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-foreground hover:bg-secondary hover:text-primary disabled:text-disabled disabled:hover:bg-transparent";
+
+/** 禁用的按钮把提示挂在外层（禁用按钮自己的 `title` 在 WebKit 里不一定显示）。 */
+function Hinted({ hint, children }: { hint: string | undefined; children: ReactNode }) {
+  return (
+    <span title={hint} className="flex shrink-0">
+      {children}
+    </span>
+  );
+}
+
+export interface LayersDialogProps {
+  /** 关掉对话框（关闭按钮，或焦点在对话框里时按 Esc）。 */
+  onClose: () => void;
+  /** 位置与尺寸（相对于最近的定位祖先）。 */
+  className?: string;
+}
+
+/**
+ * 「图层」对话框（非模态，视图选项卡的「图层」打开）：开着的时候画布照常可用，选元素、拖动、
+ * 撤销都不受影响。列表自上而下是从前到后——最上面的一层盖住其余的，默认层永远在最下面。
+ * 每行：显示 / 锁定两个开关、名字（单击设为当前层，双击改名）、「把选中的元素移到这一层」、
+ * 上移 / 下移；顶部是新建 / 删除（删的是当前层）。默认层删不掉、改不了名、挪不动。
+ * 图层本身全在引擎里：这里只发 `LayerAction`，成功后场景由编辑器换新；失败的原因留在对话框里。
+ */
+export function LayersDialog({ onClose, className }: LayersDialogProps) {
+  const { t } = useTranslation();
+  const { scene, layers, currentLayer, layerAction } = useEditorActions();
+  /** 对话框里的一句话提示：操作被引擎拒收的原因（红色），或点了一下点不动的东西的说明。 */
+  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  /** 正在改名的图层；null 表示没有在改名。 */
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  /** 这一轮改名已经收尾（提交或取消）：输入框被替掉时再来的失焦不算数。 */
+  const renameDone = useRef(true);
+
+  const selected = scene?.selection?.ids ?? [];
+  const hasSelection = selected.length > 0;
+  /** 自上而下 = 从前到后：引擎给的顺序是自下而上（默认层在前）。 */
+  const rows = layers.length > 0 ? [...layers].reverse() : [DEFAULT_LAYER];
+  const nameOf = (layer: LayerSummary) => (layer.id === null ? t("layer.defaultName") : layer.name);
+  const activeRow = rows.find((layer) => layer.active);
+  const activeName = activeRow ? nameOf(activeRow) : t("layer.defaultName");
+
+  const act = async (action: LayerAction) => {
+    setMessage(null);
+    try {
+      await layerAction(action);
+    } catch (err) {
+      setMessage({ text: err instanceof Error ? err.message : String(err), error: true });
+    }
+  };
+
+  /** 点名字：把这一层设为当前层。已经是当前层、或这一层藏着 / 锁着时不出请求。 */
+  const activate = (layer: LayerSummary) => {
+    if (layer.active) return;
+    if (!layer.visible || layer.locked) {
+      setMessage({ text: t("layer.notUsable"), error: false });
+      return;
+    }
+    void act({ kind: "set", id: layer.id, active: true });
+  };
+  const startRename = (layer: LayerSummary) => {
+    if (layer.id === null) return;
+    renameDone.current = false;
+    setDraft(layer.name);
+    setEditing(layer.id);
+    setMessage(null);
+  };
+  const cancelRename = () => {
+    renameDone.current = true;
+    setEditing(null);
+  };
+  const commitRename = async () => {
+    if (editing === null || renameDone.current) return;
+    renameDone.current = true;
+    const id = editing;
+    const name = draft.trim();
+    setEditing(null);
+    // 没改、或清空了：保持原名
+    if (name === "" || layers.find((layer) => layer.id === id)?.name === name) return;
+    await act({ kind: "rename", id, name });
+  };
+  const onRenameKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // 回车提交、Esc 取消：都不往外传（编辑器有自己的回车 / Esc）
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Enter") void commitRename();
+    else cancelRename();
+  };
+
+  return (
+    <ModelessDialog title={t("layer.title")} onClose={onClose} className={className}>
+      <div className="flex items-center gap-1 border-b border-border px-3 py-2">
+        <Button size="sm" variant="outline" onClick={() => void act({ kind: "add" })}>
+          <Icon name="plus" size={16} />
+          {t("layer.add")}
+        </Button>
+        {/* 删的是当前层：里面的元素进默认层。默认层是当前层时删不了 */}
+        <Hinted
+          hint={currentLayer === null ? t("layer.cannotRemoveDefault") : t("layer.removeHint")}
+        >
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={currentLayer === null}
+            onClick={() => void act({ kind: "remove", id: currentLayer })}
+          >
+            <Icon name="trash" size={16} />
+            {t("layer.remove")}
+          </Button>
+        </Hinted>
+      </div>
+      <ul aria-label={t("layer.listLabel")} className="flex max-h-72 flex-col overflow-y-auto p-1">
+        {rows.map((layer, row) => {
+          const name = nameOf(layer);
+          const isDefault = layer.id === null;
+          // 最前面的一层不能再上移；紧挨默认层的一层不能再下移
+          const top = row === 0;
+          const bottom = row === rows.length - 2;
+          return (
+            <li
+              key={layer.id ?? "default"}
+              aria-label={name}
+              className={cn(
+                "flex h-8 shrink-0 items-center gap-1 rounded-sm px-1",
+                layer.active && "bg-accent",
+              )}
+            >
+              <button
+                type="button"
+                title={layer.visible ? t("layer.hide", { name }) : t("layer.show", { name })}
+                aria-label={layer.visible ? t("layer.hide", { name }) : t("layer.show", { name })}
+                aria-pressed={layer.visible}
+                onClick={() => void act({ kind: "set", id: layer.id, visible: !layer.visible })}
+                className={ICON_BUTTON}
+              >
+                <Icon name={layer.visible ? "eye" : "eyeOff"} size={16} />
+              </button>
+              <button
+                type="button"
+                title={layer.locked ? t("layer.unlock", { name }) : t("layer.lock", { name })}
+                aria-label={layer.locked ? t("layer.unlock", { name }) : t("layer.lock", { name })}
+                aria-pressed={layer.locked}
+                onClick={() => void act({ kind: "set", id: layer.id, locked: !layer.locked })}
+                className={ICON_BUTTON}
+              >
+                <Icon name={layer.locked ? "lock" : "unlock"} size={16} />
+              </button>
+              {/* 默认层永远不进改名态：`editing` 初值与它的 `id` 同为 null，必须一并挡住，
+                  不然打开对话框时默认层那行露出来的是一个空输入框 */}
+              {layer.id !== null && editing === layer.id ? (
+                <input
+                  autoFocus
+                  aria-label={t("layer.renameLabel")}
+                  value={draft}
+                  maxLength={NAME_MAX}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onBlur={() => void commitRename()}
+                  onKeyDown={onRenameKeyDown}
+                  className="h-6 min-w-0 flex-1 rounded-sm border border-primary bg-background px-1 text-xs text-foreground outline-none"
+                />
+              ) : (
+                <button
+                  type="button"
+                  title={t("layer.nameHint")}
+                  aria-current={layer.active ? "true" : undefined}
+                  onClick={() => activate(layer)}
+                  onDoubleClick={() => startRename(layer)}
+                  onKeyDown={(event) => {
+                    // 键盘也能改名：焦点在名字上按 F2
+                    if (event.key === "F2" && !isDefault) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      startRename(layer);
+                    }
+                  }}
+                  className={cn(
+                    "h-6 w-full truncate rounded-sm px-1 text-left text-xs select-none hover:bg-secondary",
+                    layer.active ? "font-medium text-primary" : "text-foreground",
+                  )}
+                >
+                  {name}
+                </button>
+              )}
+              <Hinted hint={hasSelection ? undefined : t("layer.noSelection")}>
+                <button
+                  type="button"
+                  title={t("layer.moveHere", { name })}
+                  aria-label={t("layer.moveHere", { name })}
+                  disabled={!hasSelection}
+                  onClick={() => void act({ kind: "move_elements", layer: layer.id })}
+                  className={ICON_BUTTON}
+                >
+                  <Icon name="intoLayer" size={16} />
+                </button>
+              </Hinted>
+              <Hinted hint={isDefault ? t("layer.defaultFixed") : undefined}>
+                <button
+                  type="button"
+                  title={t("layer.moveUp", { name })}
+                  aria-label={t("layer.moveUp", { name })}
+                  disabled={isDefault || top}
+                  onClick={() => {
+                    if (layer.id !== null) void act({ kind: "reorder", id: layer.id, order: "up" });
+                  }}
+                  className={ICON_BUTTON}
+                >
+                  <Icon name="caretUp" size={16} />
+                </button>
+              </Hinted>
+              <Hinted hint={isDefault ? t("layer.defaultFixed") : undefined}>
+                <button
+                  type="button"
+                  title={t("layer.moveDown", { name })}
+                  aria-label={t("layer.moveDown", { name })}
+                  disabled={isDefault || bottom}
+                  onClick={() => {
+                    if (layer.id !== null)
+                      void act({ kind: "reorder", id: layer.id, order: "down" });
+                  }}
+                  className={ICON_BUTTON}
+                >
+                  <Icon name="caretDown" size={16} />
+                </button>
+              </Hinted>
+            </li>
+          );
+        })}
+      </ul>
+      {message && (
+        <p
+          role={message.error ? "alert" : "status"}
+          className={cn(
+            "border-t border-border px-3 py-1.5 text-xs",
+            message.error ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {message.text}
+        </p>
+      )}
+      <p className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
+        {t("layer.current", { name: activeName })}
+      </p>
+    </ModelessDialog>
+  );
+}

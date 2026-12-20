@@ -7,9 +7,10 @@ use ts_rs::TS;
 use super::geom::handles::{Handle, SelectionGeometry};
 use super::geom::{Bounds, Point};
 use super::history_kind::HistoryKind;
+use super::layers::LayerOrder;
 use super::model::{
     Arrowhead, AutoFit, ConnectorKind, DashStyle, Element, Endpoint, Fill, ListFormat, ListStyle,
-    Script, Shadow, ShapeKind, Stroke, TextAlign, TextStyle, VAlign,
+    Page, Script, Shadow, ShapeKind, Stroke, TextAlign, TextStyle, VAlign,
 };
 use super::ops::{Alignment, DistributeAxis, DistributeBasis, Reorder, SameWhat};
 use super::render::RenderItem;
@@ -51,6 +52,13 @@ pub struct PageSummary {
     pub background: Option<String>,
     /// 自动扩展：内容伸出页面时把页面撑大。
     pub auto_expand: bool,
+    /// 页面的图层（自下而上，第一个是默认层）。
+    #[serde(default)]
+    pub layers: Vec<LayerSummary>,
+    /// 当前层（新插入的元素进这一层）；`None` 是默认层。
+    #[serde(default)]
+    #[ts(optional)]
+    pub active_layer: Option<String>,
 }
 
 /// 场景快照 = 命令的统一返回值：每个编辑命令都返回它，前端照着画即可。
@@ -1207,6 +1215,133 @@ pub struct HistoryJumpRequest {
     /// 跳几步（至少 1）。比栈里有的步数多就到头为止；没有可跳的步骤时什么都不做，不报错。
     pub steps: u32,
     /// 视口缩放（选中框手柄间距按屏幕像素保持恒定）。
+    pub zoom: f64,
+}
+
+// ---------------------------------------------------------------------------
+// 图层
+// ---------------------------------------------------------------------------
+
+/// 场景里随页面下发的图层（自下而上，第一个永远是默认层）。默认层没有标识（`id` 为 `None`）、
+/// 名字是空串（界面按语言包叫它「默认图层」），始终排在最下面，删不掉、改不了名、挪不动。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/LayerSummary.ts")]
+pub struct LayerSummary {
+    /// 图层标识；默认层为 `None`。
+    pub id: Option<String>,
+    /// 图层名字；默认层是空串。
+    pub name: String,
+    /// 隐藏的层不渲染，也点不到。
+    pub visible: bool,
+    /// 锁定的层里的元素不能动，只能解锁图层。
+    pub locked: bool,
+    /// 是不是当前层（新插入的元素进这一层）。
+    pub active: bool,
+}
+
+impl LayerSummary {
+    /// 页面的图层列表（自下而上，默认层在前）。
+    pub fn of_page(page: &Page) -> Vec<Self> {
+        let mut out = vec![Self {
+            id: None,
+            name: String::new(),
+            visible: page.default_layer.visible,
+            locked: page.default_layer.locked,
+            active: page.active_layer.is_none(),
+        }];
+        out.extend(page.layers.iter().map(|layer| Self {
+            id: Some(layer.id.clone()),
+            name: layer.name.clone(),
+            visible: layer.visible,
+            locked: layer.locked,
+            active: page.active_layer.as_deref() == Some(layer.id.as_str()),
+        }));
+        out
+    }
+}
+
+/// `layer_add` 入参：加一个图层（放在最上面，并设为当前层）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/LayerAddRequest.ts")]
+pub struct LayerAddRequest {
+    /// 新图层的名字；不给（或 `None`）就用「图层-N」。
+    #[serde(default)]
+    #[ts(optional)]
+    pub name: Option<String>,
+    pub zoom: f64,
+}
+
+/// `layer_remove` 入参：删掉一个图层，里面的元素进默认层。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/LayerIdRequest.ts")]
+pub struct LayerIdRequest {
+    /// 要删的图层；`None`（或不给）是默认层——删不掉，引擎会报错。
+    #[serde(default)]
+    #[ts(optional)]
+    pub id: Option<String>,
+    pub zoom: f64,
+}
+
+/// `layer_rename` 入参。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/LayerRenameRequest.ts"
+)]
+pub struct LayerRenameRequest {
+    /// 要改名的图层；`None` 是默认层——没有名字可改，引擎会报错。
+    #[serde(default)]
+    #[ts(optional)]
+    pub id: Option<String>,
+    pub name: String,
+    pub zoom: f64,
+}
+
+/// `layer_reorder` 入参：上移 / 下移 / 移到某个位置。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/LayerReorderRequest.ts"
+)]
+pub struct LayerReorderRequest {
+    /// 要挪的图层；`None` 是默认层——挪不动，引擎会报错。
+    #[serde(default)]
+    #[ts(optional)]
+    pub id: Option<String>,
+    pub order: LayerOrder,
+    pub zoom: f64,
+}
+
+/// `layer_set` 入参：改某一层的可见 / 锁定，或把它设为当前层。为 `None` 的项不改。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/LayerSetRequest.ts")]
+pub struct LayerSetRequest {
+    /// 目标图层；`None`（不给）是默认层。
+    #[serde(default)]
+    #[ts(optional)]
+    pub id: Option<String>,
+    pub visible: Option<bool>,
+    pub locked: Option<bool>,
+    /// 给 `true` 是设为当前层；给 `false` 或 `None` 都不改当前层。
+    pub active: Option<bool>,
+    pub zoom: f64,
+}
+
+/// `layer_move_elements` 入参：把元素移到某一层（落在新层的最上面）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/LayerMoveElementsRequest.ts"
+)]
+pub struct LayerMoveElementsRequest {
+    /// 目标图层；`None`（不给）是默认层。
+    #[serde(default)]
+    #[ts(optional)]
+    pub layer: Option<String>,
+    /// 要移的元素；不给（`None`）就是当前选择集。成组的整组一起走；藏着的、锁定的元素不动。
+    #[serde(default)]
+    #[ts(optional)]
+    pub ids: Option<Vec<String>>,
     pub zoom: f64,
 }
 

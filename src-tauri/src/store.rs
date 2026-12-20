@@ -5,6 +5,7 @@ use crate::engine::dto::AppSettings;
 use crate::engine::geom::handles::Handle;
 use crate::engine::geom::{Bounds, Point};
 use crate::engine::history::History;
+use crate::engine::layers;
 use crate::engine::model::{Document, Element, ElementBase};
 use crate::engine::snap::GuideLine;
 use crate::engine::text::SystemFonts;
@@ -33,7 +34,12 @@ pub struct Editor {
 }
 
 impl Editor {
-    pub fn new(doc: Document) -> Self {
+    pub fn new(mut doc: Document) -> Self {
+        // 打开文档的入口只有这一个：进来先把每一页按层校正一遍（元素按层归位、当前层可用），
+        // 从库里读回来的、别的途径进来的文档都保证满足图层约定（见 `engine::layers`）
+        for page in &mut doc.pages {
+            layers::normalize(page);
+        }
         Self {
             doc,
             history: History::new(),

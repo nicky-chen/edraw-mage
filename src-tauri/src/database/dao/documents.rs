@@ -4,12 +4,14 @@
 //! 各占一列，列里的值才是可查询、可排序的。
 //! 文档的开合（标签条）也在这里：开着的那几个按打开先后排，收起的留着内容等「打开」找回来；
 //! 新建的空白文档只要一笔没画，关标签时直接删掉。
+//! 图层（列表、默认层的状态、当前层）是一小份页面内容，以 JSON 存进 `pages.layers`。
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 use crate::database::{now_ms, Database};
 use crate::engine::dto::DocumentMeta;
-use crate::engine::model::{Document, Page, PageSize};
+use crate::engine::model::{DefaultLayer, Document, Layer, Page, PageSize};
 use crate::error::{AppError, AppResult};
 
 /// 空白文档的来源标识（`documents.source`）：从「新建」来的文档都是它。
@@ -31,6 +33,32 @@ impl Database {
         Ok(now_ms().max(latest + 1))
     }
 }
+/// `pages.layers` 列的内容：页面的图层列表、默认层的状态与当前层。
+#[derive(Serialize, Deserialize)]
+struct LayersColumn {
+    #[serde(default)]
+    layers: Vec<Layer>,
+    #[serde(default)]
+    default_layer: DefaultLayer,
+    #[serde(default)]
+    active_layer: Option<String>,
+}
+
+/// 页面写进 `layers` 列的值。没动过图层的页面（没有图层、默认层可见且没锁定、当前层是默认层）
+/// 存空值——旧版本的行、模板搭出来的页面都是这样，读的时候按「没有图层」算。
+fn layers_column(page: &Page) -> AppResult<Option<String>> {
+    let untouched = page.layers.is_empty()
+        && page.default_layer == DefaultLayer::default()
+        && page.active_layer.is_none();
+    if untouched {
+        return Ok(None);
+    }
+    Ok(Some(serde_json::to_string(&LayersColumn {
+        layers: page.layers.clone(),
+        default_layer: page.default_layer,
+        active_layer: page.active_layer.clone(),
+    })?))
+}
 
 /// `pages` 表一行的原样读取；JSON 在这里先不解析，出错时才能报成数据格式错误而不是 SQL 错误。
 struct PageRow {
@@ -41,10 +69,18 @@ struct PageRow {
     content: String,
     background: Option<String>,
     auto_expand: bool,
+    layers: Option<String>,
 }
 
 impl PageRow {
     fn into_page(self) -> AppResult<Page> {
+        let (layers, default_layer, active_layer) = match self.layers {
+            Some(json) => {
+                let column: LayersColumn = serde_json::from_str(&json)?;
+                (column.layers, column.default_layer, column.active_layer)
+            }
+            None => (Vec::new(), DefaultLayer::default(), None),
+        };
         Ok(Page {
             id: self.id,
             name: self.name,
@@ -55,6 +91,9 @@ impl PageRow {
             elements: serde_json::from_str(&self.content)?,
             background: self.background,
             auto_expand: self.auto_expand,
+            layers,
+            default_layer,
+            active_layer,
         })
     }
 }
@@ -67,8 +106,8 @@ fn insert_page(
 ) -> AppResult<()> {
     let content = serde_json::to_string(&page.elements)?;
     conn.execute(
-        "INSERT INTO pages (id, document_id, position, name, width, height, content, background, auto_expand)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO pages (id, document_id, position, name, width, height, content, background, auto_expand, layers)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             page.id,
             document_id,
@@ -79,6 +118,7 @@ fn insert_page(
             content,
             page.background,
             page.auto_expand,
+            layers_column(page)?,
         ],
     )?;
     Ok(())
@@ -229,7 +269,7 @@ impl Database {
             return Ok(None);
         };
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, width, height, content, background, auto_expand FROM pages
+            "SELECT id, name, width, height, content, background, auto_expand, layers FROM pages
              WHERE document_id = ?1 ORDER BY position",
         )?;
         let rows = stmt
@@ -242,6 +282,7 @@ impl Database {
                     content: row.get(4)?,
                     background: row.get(5)?,
                     auto_expand: row.get::<_, i64>(6)? != 0,
+                    layers: row.get(7)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;

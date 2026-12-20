@@ -3,6 +3,8 @@
 //! 分层（依赖方向单向，禁止反向）：
 //! `model`（数据）→ `geom` / `shapes`（几何）→ `render`（渲染项）→ `dto`（命令契约）。
 //! 文档是唯一事实源；前端只拿渲染项画画，不持有可写的文档状态。
+//! `ops`（可逆变更）、`layers`（图层归属与按层分段）、`history`、`snap`、`routing`、`ports` 都只依赖
+//! `model` / `geom`，被 `render` 与命令层使用。
 
 // 阶段 2 的引擎核心先于命令层落地（纯函数先行）。非测试构建里暂时容忍「目前只有测试在用」的项；
 // 测试构建不放宽——连测试都不用的死代码照样会被编译器揪出来。
@@ -15,6 +17,7 @@ pub mod dto;
 pub mod history;
 pub mod history_kind;
 pub mod image;
+pub mod layers;
 pub mod model;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod ops;

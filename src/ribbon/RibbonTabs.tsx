@@ -527,6 +527,7 @@ function ViewTab() {
     openCustomSlideshow,
     pageNav,
     setPageNav,
+    openLayers,
   } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
@@ -567,6 +568,8 @@ function ViewTab() {
             selectRibbonTab("design");
           }}
         />
+        {/* 图层：打开非模态的图层浮窗（显示 / 锁定每一层、挪顺序、把选中的元素归到某一层），画布照常可用 */}
+        <BigButton icon="layers" label={b("layers")} onClick={openLayers} />
       </RibbonGroup>
       <RibbonGroup label={g("display")} launcher>
         <div className="grid grid-cols-3 content-start gap-x-3 gap-y-1">

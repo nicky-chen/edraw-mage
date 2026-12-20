@@ -6,6 +6,8 @@ import type { AutoFit } from "@/lib/types/bindings/AutoFit";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { ElementKindTag } from "@/lib/types/bindings/ElementKindTag";
+import type { LayerOrder } from "@/lib/types/bindings/LayerOrder";
+import type { LayerSummary } from "@/lib/types/bindings/LayerSummary";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { PageStats } from "@/lib/types/bindings/PageStats";
@@ -42,6 +44,30 @@ interface TextPropsPatch {
 
 /** 「选择性粘贴」里可选的格式：应用内的图形数据，或纯文本（粘成文本框）。 */
 export type PasteFormat = "elements" | "text";
+
+/**
+ * 图层操作（去掉缩放：缩放是编辑器的状态，由编辑器在转发时补上）。每一项都是一步撤销。
+ * 图层标识 `null` 是默认层；图层顺序就是显示层级（后面的盖住前面的），默认层始终在最下面。
+ */
+export type LayerAction =
+  /** 新建图层（放在最上面并设为当前层）；不给名字引擎起「图层-N」。 */
+  | { kind: "add"; name?: string }
+  /** 删除图层：里面的元素进默认层。默认层删不掉（引擎会报错）。 */
+  | { kind: "remove"; id: string | null }
+  /** 改名：默认层没有名字可改（引擎会报错）。 */
+  | { kind: "rename"; id: string; name: string }
+  /** 上移 / 下移 / 挪到某个位置：「上」是盖住别的层的那一头。 */
+  | { kind: "reorder"; id: string; order: LayerOrder }
+  /** 改某一层的可见 / 锁定，或把它设为当前层（没给的项不改）。 */
+  | {
+      kind: "set";
+      id: string | null;
+      visible?: boolean;
+      locked?: boolean;
+      active?: boolean;
+    }
+  /** 把元素移到某一层（落在新层的最上面）；不给 `ids` 就是当前选择集。 */
+  | { kind: "move_elements"; layer: string | null; ids?: string[] };
 
 /**
  * 功能区里有内容的选项卡（标识与语言包的 `tabs.*` 一致）。入口要把用户带到某个选项卡时用它——
@@ -288,6 +314,17 @@ export interface EditorActions {
   insertImage: (pick?: ImagePick | ImagePick[], at?: Point) => void;
   /** 换掉一张图片的内容（双击图片、样式面板的「替换图片」）：位置、尺寸、旋转、边框与阴影都不动。 */
   replaceImage: (id: string) => void;
+  /** 打开「图层」对话框（视图选项卡的「图层」）：非模态的浮窗，开着的时候画布照常可用。 */
+  openLayers: () => void;
+  /** 当前页的图层（自下而上，第一个永远是默认层）。 */
+  layers: LayerSummary[];
+  /** 当前层（新插入的元素进这一层）；null 是默认层。 */
+  currentLayer: string | null;
+  /**
+   * 图层操作（新建 / 删除 / 改名 / 上移下移 / 显示、锁定与设为当前层 / 把选中的元素移到某一层）：
+   * 每个操作是一步撤销，成功返回新场景；失败时抛出，消息可直接展示。
+   */
+  layerAction: (action: LayerAction) => Promise<SceneDto | null>;
 }
 
 const noop = () => undefined;
@@ -383,6 +420,10 @@ const EMPTY_ACTIONS: EditorActions = {
   openDocument: null,
   insertImage: noop,
   replaceImage: noop,
+  openLayers: noop,
+  layers: [],
+  currentLayer: null,
+  layerAction: () => Promise.reject(new Error("没有打开的编辑器")),
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

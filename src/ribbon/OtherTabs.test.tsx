@@ -478,6 +478,12 @@ describe("视图选项卡", () => {
     expect(actions.fitPage).toHaveBeenCalledTimes(1);
   });
 
+  it("图层打开非模态的图层浮窗（画布照常可用）", () => {
+    const { actions } = renderTab("view");
+    fireEvent.click(screen.getByRole("button", { name: "图层" }));
+    expect(actions.openLayers).toHaveBeenCalledTimes(1);
+  });
+
   it("视图里的页面设置与设计共用：方向、页面大小都是大按钮下拉", () => {
     renderTab("view");
     expect(screen.getByRole("button", { name: "方向" })).toHaveAttribute("aria-haspopup", "menu");

@@ -9,6 +9,7 @@ import { LibraryPane } from "@/library/LibraryPane";
 import { SaveSymbolDialog } from "@/library/SaveSymbolDialog";
 import { TextPane } from "@/library/TextPane";
 import { RightRail, type PanelId } from "@/panels/RightRail";
+import { LayersDialog } from "@/panels/LayersDialog";
 import { GuidePanel, StylePanel } from "@/panels/panels";
 import { PasteSpecialDialog } from "@/components/PasteSpecialDialog";
 import { SelectByKindDialog } from "@/components/SelectByKindDialog";
@@ -26,6 +27,7 @@ import {
   type EditorActions,
   type LastUsedStyle,
   type PasteFormat,
+  type LayerAction,
   type RibbonTabId,
   type StyleTab,
   type Tool,
@@ -51,6 +53,7 @@ import {
   readSystemClipboard,
   type SystemClipboardContent,
 } from "@/lib/systemClipboard";
+import { runLayerAction } from "@/lib/layers";
 import { isMyLibrary, MY_LIBRARY_CATEGORY, splitSymbolId } from "@/lib/symbolNames";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
@@ -396,6 +399,8 @@ export function EditorView({
   } | null>(null);
   /** 「查找和替换」对话框是否打开（高级选项卡 / Cmd / Ctrl + F）。 */
   const [findOpen, setFindOpen] = useState(false);
+  /** 图层对话框为哪份文档开着（null 是关着）：它跟的是这份文档，换了文档自己就收起来。 */
+  const [layersDoc, setLayersDoc] = useState<string | null>(null);
 
   const scene = session.scene;
   const docId = scene?.doc.id;
@@ -477,6 +482,9 @@ export function EditorView({
       if (target instanceof Element && target.closest("input, textarea, [contenteditable]")) {
         return;
       }
+      // 焦点落在图层浮窗里的按键归浮窗（Esc 关它、改名输入框自己收尾），不落到画布的快捷键上；
+      // 浮窗开着、焦点在画布上时照常——它是非模态的
+      if (target instanceof Element && target.closest("[data-layers-dialog]")) return;
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       const mac = isMacPlatform();
@@ -592,6 +600,8 @@ export function EditorView({
   }, [session, zoom, slideshow, findOpen, selectByKindOpen, pasteSpecial, focusMode, present]);
   const closeLibrary = useCallback(() => setLibraryOpen(false), []);
   const closeFind = useCallback(() => setFindOpen(false), []);
+  const closeLayers = useCallback(() => setLayersDoc(null), []);
+  const layersOpen = layersDoc !== null && layersDoc === docId;
   const insert = session.insert;
   /**
    * 符号目录：会话建立时取的那份，加上编辑器自己后来重取的（存 / 删「我的库」的符号之后——那是全局库里
@@ -976,6 +986,14 @@ export function EditorView({
     onError: setActionError,
     tooLargeMessage: t("image.tooLarge"),
   });
+  /** 图层操作：引擎改完（每个操作是一步撤销）重取场景，画布与面板随即换新；失败原样抛出，原因留给对话框展示。 */
+  const layerAction = useCallback(
+    async (action: LayerAction) => {
+      await runLayerAction(action, zoom);
+      return session.loadScene(zoom);
+    },
+    [session, zoom],
+  );
 
   // 功能区与面板能做的动作：它们只认 lib 里的契约，不反向依赖编辑器
   const actions: EditorActions = {
@@ -1139,6 +1157,10 @@ export function EditorView({
     openDocument: onOpenDialog ?? null,
     insertImage,
     replaceImage,
+    openLayers: () => setLayersDoc(docId ?? null),
+    layers: scene?.page.layers ?? [],
+    currentLayer: scene?.page.active_layer ?? null,
+    layerAction,
   };
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
@@ -1237,6 +1259,14 @@ export function EditorView({
             ))}
           {stage}
           <RightRail active={panel} resume={lastPanel} onSelect={changePanel} />{" "}
+          {layersOpen && (
+            // 零宽的定位锚点：图层浮窗贴着画布右上角（让开标尺与滚动条）、压在画布内容之上；
+            // 非模态，画布照常可以点。`data-layers-dialog` 让编辑器的按键处理认得出「这一下
+            // 按在浮窗里」（Esc 关浮窗，不连画布的取消选择一起触发）
+            <div data-layers-dialog className="relative w-0 shrink-0">
+              <LayersDialog className="right-6 top-8 w-72" onClose={closeLayers} />
+            </div>
+          )}
           {panel && (
             <aside className="flex w-right-panel shrink-0 flex-col border-l border-border bg-background">
               {panel === "guide" ? (

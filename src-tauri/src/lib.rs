@@ -83,6 +83,12 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::text_find::doc_stats,
         commands::history::undo_to,
         commands::history::redo_to,
+        commands::layers::layer_add,
+        commands::layers::layer_set,
+        commands::layers::layer_move_elements,
+        commands::layers::layer_rename,
+        commands::layers::layer_reorder,
+        commands::layers::layer_remove,
     ])
 }
 
@@ -485,6 +491,28 @@ mod tests {
             ("image_pick_file", json!({})),
             // 桌面端拖进窗口的文件：按路径读。路径在循环前换成一个真的临时文件（上面那张测试图）
             ("image_read_file", json!({ "req": { "path": "" } })),
+            // 图层：建一层、藏起来、把页面上第一个元素挪进去、改名、重排，最后删掉（元素回默认层）
+            (
+                "layer_add",
+                json!({ "req": { "name": "冒烟图层", "zoom": 1.0 } }),
+            ),
+            (
+                "layer_set",
+                json!({ "req": { "visible": false, "locked": null, "active": null, "zoom": 1.0 } }),
+            ),
+            (
+                "layer_move_elements",
+                json!({ "req": { "layer": "", "ids": null, "zoom": 1.0 } }),
+            ),
+            (
+                "layer_rename",
+                json!({ "req": { "id": "", "name": "冒烟图层二", "zoom": 1.0 } }),
+            ),
+            (
+                "layer_reorder",
+                json!({ "req": { "id": "", "order": "down", "zoom": 1.0 } }),
+            ),
+            ("layer_remove", json!({ "req": { "id": "", "zoom": 1.0 } })),
         ];
         // 第一份文档（「桌面文档」）与多文档那一步新建的第二份，`doc_open` / `doc_close` 要按 id 点名
         let mut first_doc_id = String::new();
@@ -503,6 +531,8 @@ mod tests {
             },
         )
         .expect("写临时图片");
+        // 新建出来的那个图层：后面几条图层命令都对着它
+        let mut layer_id = String::new();
         for name in commands::COMMAND_NAMES {
             let mut body = bodies
                 .iter()
@@ -582,6 +612,21 @@ mod tests {
                     .expect("元素 id");
                 body["req"]["ids"] = json!([id]);
             }
+            if *name == "layer_set" {
+                body["req"]["id"] = json!(layer_id);
+            }
+            if *name == "layer_move_elements" {
+                // 把页面上第一个元素挪进藏起来的那一层
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                let id = scene["items"].as_array().expect("渲染项")[0]["id"]
+                    .as_str()
+                    .expect("元素 id");
+                body["req"]["layer"] = json!(layer_id);
+                body["req"]["ids"] = json!([id]);
+            }
+            if matches!(*name, "layer_rename" | "layer_reorder" | "layer_remove") {
+                body["req"]["id"] = json!(layer_id);
+            }
             let res = test::get_ipc_response(&webview, request(name, body));
             assert!(res.is_ok(), "命令 {name} 未注册或调用失败: {res:?}");
             if *name == "doc_new" {
@@ -590,6 +635,16 @@ mod tests {
                 assert_eq!(scene["doc"]["title"], "桌面文档");
                 assert_eq!(scene["page"]["width"], 842.0);
                 assert_eq!(scene["items"], json!([]));
+            }
+            if *name == "layer_add" {
+                // 场景随页面带出图层列表：默认层在下、新图层在上，新图层是当前层
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                let layers = scene["page"]["layers"].as_array().expect("图层列表");
+                assert_eq!(layers.len(), 2);
+                assert_eq!(layers[0]["id"], json!(null), "默认层在最下面");
+                assert_eq!(layers[1]["name"], "冒烟图层");
+                assert_eq!(layers[1]["active"], true);
+                layer_id = layers[1]["id"].as_str().expect("图层 id").to_string();
             }
         }
         // 逆向：测试入参覆盖每个注册命令
