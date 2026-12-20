@@ -32,6 +32,8 @@ import {
   insertImage,
   insertText,
   IpcError,
+  mermaidInsert,
+  mermaidParse,
   newDocument,
   newDocFromTemplate,
   pageAction,
@@ -659,5 +661,32 @@ describe("ipc · 导出文件（原始字节）与另存为", () => {
       ["slideshow_save", { req: { id: "s1", name: "汇报", pages: [0], zoom: 2 } }],
       ["slideshow_remove", { req: { id: "s1", zoom: 1 } }],
     ]);
+  });
+});
+
+describe("ipc · Mermaid 绘图", () => {
+  beforeEach(() => {
+    isTauriMock.mockReturnValue(false);
+    invokeMock.mockReset();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("解析与插入的入参都挂在 req 下，与 Rust 命令形参一致", async () => {
+    const fetchMock = stubFetch(true, 200, { issues: [], preview: null });
+    await expect(mermaidParse({ code: "flowchart TD\n  A --> B" })).resolves.toEqual({
+      issues: [],
+      preview: null,
+    });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/ipc/mermaid_parse");
+    expect(sentBody(fetchMock)).toEqual({ req: { code: "flowchart TD\n  A --> B" } });
+
+    const insertFetch = stubFetch(true, 200, { doc: { title: "文档" }, items: [] });
+    await mermaidInsert({ code: "flowchart TD", at: { x: 10, y: 20 }, zoom: 1.5 });
+    expect(insertFetch.mock.calls[0]?.[0]).toBe("/ipc/mermaid_insert");
+    expect(sentBody(insertFetch)).toEqual({
+      req: { code: "flowchart TD", at: { x: 10, y: 20 }, zoom: 1.5 },
+    });
   });
 });

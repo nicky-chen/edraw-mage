@@ -81,9 +81,9 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 15、设计 4、视图 0、符号 16、高级 6", () => {
+  it("禁用项的数量：插入 14、设计 4、视图 0、符号 16、高级 6", () => {
     const expected: Record<string, number> = {
-      insert: 15,
+      insert: 14,
       design: 4,
       view: 0,
       symbols: 16,
@@ -150,13 +150,23 @@ describe("插入选项卡", () => {
     expect(actions.insertSymbol).toHaveBeenCalledWith("container");
   });
 
-  it("表格、模板禁用且没有假箭头；插图里图表、时间线、地图、代码绘图禁用", () => {
+  it("表格、模板禁用且没有假箭头；插图里图表、时间线、地图禁用（Mermaid绘图与图片可用）", () => {
     renderTab("insert");
-    for (const name of ["表格", "模板", "图表", "时间线", "地图", "代码绘图"]) {
+    for (const name of ["表格", "模板", "图表", "时间线", "地图"]) {
       const button = screen.getByRole("button", { name });
       expect(button, name).toBeDisabled();
       expect(button, name).not.toHaveAttribute("aria-haspopup");
     }
+    // Mermaid 绘图已经接上：能点，点了打开对话框
+    const mermaid = screen.getByRole("button", { name: "Mermaid绘图" });
+    expect(mermaid).toBeEnabled();
+    expect(mermaid).not.toHaveAttribute("aria-haspopup");
+  });
+
+  it("点「Mermaid绘图」打开对话框", () => {
+    const { actions } = renderTab("insert");
+    fireEvent.click(screen.getByRole("button", { name: "Mermaid绘图" }));
+    expect(actions.openMermaid).toHaveBeenCalledTimes(1);
   });
 
   it("「图片」是能点的大按钮（不带下拉箭头）：点一下走插入图片的动作，由它去选文件", () => {

@@ -136,7 +136,7 @@
     "chart": "Chart",
     "timeline": "Timeline",
     "map": "Map",
-    "codeDiagram": "Code diagram",
+    "codeDiagram": "Mermaid diagram",
     "container": "Container",
     "shapePart": "Shape",
     "vectorText": "Vector text",
@@ -1257,5 +1257,14 @@
       "encode": "Failed to encode the image",
       "write": "The file was not saved"
     }
+  },
+  "mermaid": {
+    "title": "Mermaid diagram",
+    "code": "Mermaid code",
+    "preview": "Preview",
+    "insert": "Insert",
+    "empty": "Write Mermaid code on the left; the preview appears here",
+    "issue": "Line {{line}}: {{message}}",
+    "sample": "flowchart TD\n  start([Start]) --> input[Enter order]\n  input --> check{In stock?}\n  check -->|yes| pay[Charge]\n  check -->|no| notify(Notify backorder)\n  pay --> ship[Ship]\n  notify --> done([End])\n  ship --> done"
   }
 }

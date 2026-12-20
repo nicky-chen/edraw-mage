@@ -196,6 +196,8 @@ const { mocks, decoratedScene } = vi.hoisted(() => {
       redoScene: vi.fn(() => Promise.resolve(sceneWithRect())),
       restoreDocument: vi.fn().mockResolvedValue(null),
       insertText: vi.fn(() => Promise.resolve(sceneWithRect())),
+      mermaidParse: vi.fn(),
+      mermaidInsert: vi.fn(),
       connectorInsert: vi.fn(() => Promise.resolve(sceneWithRect())),
       connectedShapeInsert: vi.fn(() => Promise.resolve(sceneWithRect())),
       selectAllElements: vi.fn(() => Promise.resolve(sceneWithRect())),

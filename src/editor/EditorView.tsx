@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDialog";
 import { ExportImageDialog } from "@/ribbon/ExportMenu";
 import { Ribbon } from "@/ribbon/Ribbon";
-import { docStats, textFind, textReplace } from "@/lib/ipc";
+import { docStats, mermaidInsert, mermaidParse, textFind, textReplace } from "@/lib/ipc";
 import {
   exportErrorMessage,
   exportImages,
@@ -76,6 +76,7 @@ import { CustomSlideshow } from "./CustomSlideshow";
 import { ErrorBanner } from "./ErrorBanner";
 import { FrameTitleDialog } from "./FrameTitleDialog";
 import { WatermarkDialog } from "./WatermarkDialog";
+import { MermaidDialog } from "./MermaidDialog";
 import { PageNavigator } from "./PageNavigator";
 import { Slideshow, type SlideshowState } from "./Slideshow";
 import {
@@ -417,6 +418,8 @@ export function EditorView({
   const [printing, setPrinting] = useState(false);
   /** 页面装饰的对话框：边框和标题 / 水印（设计选项卡「背景」组）。 */
   const [decorationDialog, setDecorationDialog] = useState<"frame" | "watermark" | null>(null);
+  /** 「Mermaid绘图」对话框是否打开（插入 → 插图 → Mermaid绘图）。 */
+  const [mermaidOpen, setMermaidOpen] = useState(false);
 
   const scene = session.scene;
   /** 当前文档的 id：图层浮窗与「当前主题」都按它认文档。 */
@@ -497,7 +500,7 @@ export function EditorView({
     const onKey = (event: KeyboardEvent) => {
       // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
-      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog) return;
+      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
       if (document.querySelector("[data-context-menu]")) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
@@ -619,7 +622,18 @@ export function EditorView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [session, zoom, slideshow, findOpen, selectByKindOpen, pasteSpecial, decorationDialog, focusMode, present]);
+  }, [
+    session,
+    zoom,
+    slideshow,
+    findOpen,
+    selectByKindOpen,
+    pasteSpecial,
+    decorationDialog,
+    mermaidOpen,
+    focusMode,
+    present,
+  ]);
   const closeLibrary = useCallback(() => setLibraryOpen(false), []);
   const closeFind = useCallback(() => setFindOpen(false), []);
   const closeLayers = useCallback(() => setLayersDoc(null), []);
@@ -970,6 +984,16 @@ export function EditorView({
     await textReplace({ ...req, zoom });
     await session.loadScene(zoom);
   };
+  /** Mermaid 绘图插入：图的中心落在「页面 ∩ 可视区」的正中，回来后重取场景（失败原样抛出）。 */
+  const insertMermaid = async (code: string, size: { width: number; height: number }) => {
+    const spot = placeAtVisibleCenter(size.width, size.height);
+    await mermaidInsert({
+      code,
+      at: { x: spot.x + size.width / 2, y: spot.y + size.height / 2 },
+      zoom,
+    });
+    await session.loadScene(zoom);
+  };
 
   /**
    * 「字体符号」：正在编辑文字就把字符插进编辑框的光标处（不抢它的焦点，随后照常提交）；
@@ -1218,6 +1242,7 @@ export function EditorView({
     // 页面装饰的两个对话框（设计 → 背景）：改动即时生效，整段算一步撤销
     openFrameTitle: () => setDecorationDialog("frame"),
     openWatermark: () => setDecorationDialog("watermark"),
+    openMermaid: () => setMermaidOpen(true),
   };
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
@@ -1370,6 +1395,12 @@ export function EditorView({
           find={textFind}
           replace={replaceText}
           goTo={goToHit}
+        />
+        <MermaidDialog
+          open={mermaidOpen}
+          onClose={() => setMermaidOpen(false)}
+          parse={mermaidParse}
+          insert={insertMermaid}
         />
         {selectByKindOpen && (
           <SelectByKindDialog

@@ -278,7 +278,7 @@ function InsertTab() {
         <PlannedButton icon="chart" label={b("chart")} />
         <PlannedButton icon="timeline" label={b("timeline")} />
         <PlannedButton icon="map" label={b("map")} />
-        <PlannedButton icon="mermaid" label={b("codeDiagram")} />
+        <BigButton icon="mermaid" label={b("codeDiagram")} onClick={actions.openMermaid} />
       </RibbonGroup>
       <RibbonGroup label={g("parts")}>
         {/* 容器 / 形状：带下拉的大按钮，浮层是符号选择器（容器只列「标题栏与容器」分类） */}

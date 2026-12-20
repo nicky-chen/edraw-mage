@@ -9,6 +9,7 @@ pub mod fill_tiles;
 pub mod history;
 pub mod image;
 pub mod layers;
+pub mod mermaid;
 pub mod ports;
 pub mod settings;
 pub mod slideshow;
@@ -117,6 +118,8 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "export_pdf",
     "file_save",
     "fill_tile_catalog",
+    "mermaid_parse",
+    "mermaid_insert",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。

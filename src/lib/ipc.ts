@@ -42,6 +42,9 @@ import type { LayerRenameRequest } from "@/lib/types/bindings/LayerRenameRequest
 import type { LayerReorderRequest } from "@/lib/types/bindings/LayerReorderRequest";
 import type { LayerSetRequest } from "@/lib/types/bindings/LayerSetRequest";
 import type { MarqueeRequest } from "@/lib/types/bindings/MarqueeRequest";
+import type { MermaidInsertRequest } from "@/lib/types/bindings/MermaidInsertRequest";
+import type { MermaidParseRequest } from "@/lib/types/bindings/MermaidParseRequest";
+import type { MermaidParseResult } from "@/lib/types/bindings/MermaidParseResult";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
 import type { NewFromTemplateRequest } from "@/lib/types/bindings/NewFromTemplateRequest";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
@@ -564,4 +567,14 @@ export function slideshowRemove(req: SlideshowRemoveRequest): Promise<SceneDto> 
 /** 图案 / 纹理的样式目录（十六种样式的平铺单元，给界面画样式网格的预览；只读）。 */
 export function fillTileCatalog(): Promise<TileSummary[]> {
   return call<TileSummary[]>("fill_tile_catalog");
+}
+
+/** 解析 Mermaid 代码（不动文档）：返回带行号的问题与预览；代码有问题也不报错，问题在结果里。 */
+export function mermaidParse(req: MermaidParseRequest): Promise<MermaidParseResult> {
+  return call<MermaidParseResult>("mermaid_parse", { req });
+}
+
+/** 插入 Mermaid 绘图：一步撤销放进当前页，新元素处于选中态。代码有问题时抛出（消息可直接展示）。 */
+export function mermaidInsert(req: MermaidInsertRequest): Promise<SceneDto> {
+  return call<SceneDto>("mermaid_insert", { req });
 }

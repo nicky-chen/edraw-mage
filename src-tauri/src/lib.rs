@@ -97,6 +97,8 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::export::export_pdf,
         commands::export::file_save,
         commands::fill_tiles::fill_tile_catalog,
+        commands::mermaid::mermaid_parse,
+        commands::mermaid::mermaid_insert,
     ])
 }
 
@@ -554,6 +556,15 @@ mod tests {
             ),
             // 图案 / 纹理的样式目录：只读，无入参
             ("fill_tile_catalog", json!({})),
+            // Mermaid 绘图：解析只读（带行号的问题与预览），插入把图一步撤销放进当前页
+            (
+                "mermaid_parse",
+                json!({ "req": { "code": "flowchart LR\n  A[请求] --> B[应答]\n" } }),
+            ),
+            (
+                "mermaid_insert",
+                json!({ "req": { "code": "flowchart LR\n  A[请求] --> B[应答]\n", "at": null, "zoom": 1.0 } }),
+            ),
         ];
         // 第一份文档（「桌面文档」）与多文档那一步新建的第二份，`doc_open` / `doc_close` 要按 id 点名
         let mut first_doc_id = String::new();

@@ -331,6 +331,9 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       slideshowRemove: vi.fn(scene),
       // 连接点工具（ports_edit）：加 / 移 / 删 / 重置自定义连接点
       portsEdit: vi.fn(scene),
+      // Mermaid 绘图：解析与插入（各自的用例在自己的 beforeEach 里配替身）
+      mermaidParse: vi.fn(),
+      mermaidInsert: vi.fn(),
       // 图案 / 纹理的样式目录：十六种样式各给一个占位单元（图案八种、纹理八种）
       fillTileCatalog: vi.fn(() =>
         Promise.resolve([
@@ -382,6 +385,8 @@ import type { AppSettings } from "@/lib/types/bindings/AppSettings";
 import type { pageAction as PageActionRequest } from "@/lib/ipc";
 import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
+import type { MermaidInsertRequest } from "@/lib/types/bindings/MermaidInsertRequest";
+import type { MermaidParseResult } from "@/lib/types/bindings/MermaidParseResult";
 import type { ImageAsset } from "@/lib/types/bindings/ImageAsset";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
@@ -8928,5 +8933,176 @@ describe("阴影与填充的种类扩展：内阴影 / 透视阴影、图案 / �
       }),
     );
     unmount();
+  });
+});
+
+// ---- mermaid ----
+describe("Mermaid绘图", () => {
+  /** 预览页替身：一张小纸、一个矩形与一段文字。 */
+  const previewPage = () => ({
+    index: 0,
+    id: "m-preview",
+    name: "",
+    width: 240,
+    height: 140,
+    background: null,
+    items: [
+      {
+        id: "m1",
+        kind: "shape",
+        x: 20,
+        y: 20,
+        width: 100,
+        height: 40,
+        rotation: 0,
+        flip_h: false,
+        flip_v: false,
+        path: "M0 0 H100 V40 H0 Z",
+        marker_path: null,
+        detail_path: null,
+        fill: "#ffffff",
+        stroke: "#191919",
+        stroke_width: 1,
+        stroke_dasharray: null,
+        shadow: null,
+        shape: "rectangle",
+        connector_kind: null,
+        begin_arrow: null,
+        end_arrow: null,
+        text: [
+          {
+            content: "开始",
+            x: 50,
+            y: 20,
+            width: 20,
+            baseline_shift: 0,
+            highlight: null,
+            style: {
+              font_family: "Microsoft YaHei",
+              font_size: 10,
+              color: "#191919",
+              bold: false,
+              italic: false,
+              underline: false,
+              align: "center",
+              v_align: "middle",
+              line_height: 1,
+              list: "none",
+              script: "none",
+              highlight: null,
+            },
+          },
+        ],
+        raw_text: "开始",
+        ends: [],
+      },
+    ],
+  });
+  /** 解析结果替身（结构按契约，测试只关心 issues / preview 两个字）。 */
+  const parseResult = (overrides: Record<string, unknown> = {}) =>
+    ({ issues: [], preview: previewPage(), ...overrides }) as unknown as MermaidParseResult;
+  const insertPayload = (call: number) =>
+    mocks.mermaidInsert.mock.calls[call][0] as MermaidInsertRequest;
+
+  /** 新建文档、切到插入选项卡、打开对话框。 */
+  async function openMermaid() {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("tab", { name: "插入" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mermaid绘图" }));
+    return screen.findByRole("dialog", { name: "Mermaid绘图" });
+  }
+
+  beforeEach(async () => {
+    await changeLanguage("zh");
+    window.localStorage.setItem("language", "zh");
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    mocks.getAppInfo.mockImplementation(() =>
+      Promise.resolve({ version: "0.1.0", os: "macos", arch: "aarch64" }),
+    );
+    mocks.newDocument.mockImplementation(() => Promise.resolve(sceneWithRect()));
+    mocks.getScene.mockImplementation(() => Promise.resolve(sceneWithRect()));
+    mocks.quickStyleCatalog.mockImplementation(() => Promise.resolve(quickStyles));
+    mocks.mermaidParse.mockImplementation(() => Promise.resolve(parseResult()));
+    mocks.mermaidInsert.mockImplementation(() => Promise.resolve(sceneWithRect()));
+  });
+
+  it("打开对话框 → 有示例代码 → 调了解析 → 点插入调了插入命令并关闭", async () => {
+    const dialog = await openMermaid();
+    const code = within(dialog).getByRole("textbox", { name: "Mermaid 代码" }) as HTMLTextAreaElement;
+    // 打开时预置了示例流程图（不是空框）
+    expect(code.value).toContain("flowchart TD");
+    // 输入停下后去解析（带的是框里的代码）
+    await waitFor(() => expect(mocks.mermaidParse).toHaveBeenCalledTimes(1));
+    expect(mocks.mermaidParse).toHaveBeenCalledWith({ code: code.value });
+    // 预览按渲染项画出来：纸面 + 一个形状
+    await waitFor(() =>
+      expect(dialog.querySelector("svg[role='img'] path")).not.toBeNull(),
+    );
+    const insert = within(dialog).getByRole("button", { name: "插入" });
+    await waitFor(() => expect(insert).toBeEnabled());
+    fireEvent.click(insert);
+    await waitFor(() => expect(mocks.mermaidInsert).toHaveBeenCalledTimes(1));
+    const payload = insertPayload(0);
+    expect(payload.code).toBe(code.value);
+    // 图的中心落在当前可视区（页面坐标）里；缩放照当前视口带上去
+    // （落点精确到页面中心由引擎的单测覆盖，jsdom 里视口尺寸随别的用例的替身而变）
+    const at = payload.at as { x: number; y: number };
+    expect(at).toBeDefined();
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.y).toBeGreaterThanOrEqual(0);
+    expect(at.x).toBeLessThanOrEqual(842);
+    expect(at.y).toBeLessThanOrEqual(595);
+    expect(payload.zoom).toBeGreaterThan(0);
+    // 插入后对话框关闭，场景重新拉了一次
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.getScene).toHaveBeenCalled();
+  });
+
+  it("解析错误显示在对话框里，插入禁用；改好之后又能插入", async () => {
+    mocks.mermaidParse.mockImplementation(() =>
+      Promise.resolve(
+        parseResult({
+          issues: [{ line: 3, message: "无法识别的语句「A -> B」" }],
+          preview: null,
+        }),
+      ),
+    );
+    const dialog = await openMermaid();
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("第 3 行：无法识别的语句「A -> B」");
+    const insert = within(dialog).getByRole("button", { name: "插入" });
+    expect(insert).toBeDisabled();
+    expect(dialog.querySelector("svg[role='img']")).toBeNull();
+    // 插入没被调用
+    expect(mocks.mermaidInsert).not.toHaveBeenCalled();
+
+    // 改好代码：下一次解析通过，问题消失、插入可用
+    mocks.mermaidParse.mockImplementation(() => Promise.resolve(parseResult()));
+    const code = within(dialog).getByRole("textbox", { name: "Mermaid 代码" });
+    fireEvent.change(code, { target: { value: "flowchart TD\n  A --> B\n" } });
+    await waitFor(() => expect(within(dialog).queryByRole("alert")).toBeNull());
+    await waitFor(() => expect(insert).toBeEnabled());
+    fireEvent.click(insert);
+    await waitFor(() => expect(mocks.mermaidInsert).toHaveBeenCalledTimes(1));
+    expect(insertPayload(0).code).toContain("A --> B");
+  });
+
+  it("取消关闭对话框，代码留着（再打开还是刚才的内容）", async () => {
+    const dialog = await openMermaid();
+    const code = within(dialog).getByRole("textbox", { name: "Mermaid 代码" });
+    fireEvent.change(code, { target: { value: "flowchart LR\n  X --> Y\n" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Mermaid绘图" }));
+    const again = await screen.findByRole("dialog", { name: "Mermaid绘图" });
+    expect(within(again).getByRole("textbox", { name: "Mermaid 代码" })).toHaveValue(
+      "flowchart LR\n  X --> Y\n",
+    );
+    await waitFor(() =>
+      expect(mocks.mermaidParse).toHaveBeenCalledWith({ code: "flowchart LR\n  X --> Y\n" }),
+    );
+    expect(mocks.mermaidInsert).not.toHaveBeenCalled();
   });
 });

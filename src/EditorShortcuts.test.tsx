@@ -227,6 +227,9 @@ const { mocks, active } = vi.hoisted(() => {
       textFind: vi.fn(() =>
         Promise.resolve([{ page_index: 1, element_id: "e3", start: 3, len: 2 }]),
       ),
+      // Mermaid 绘图对话框用（这些用例不打开它，给个空实现即可）
+      mermaidParse: vi.fn(() => Promise.resolve({ issues: [], preview: null })),
+      mermaidInsert: vi.fn(scene),
       textReplace: vi.fn(() => Promise.resolve(sceneOf({ doc: { active_page: active.page } }))),
       docStats: vi.fn(() => Promise.resolve([])),
     },

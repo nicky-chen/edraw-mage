@@ -136,7 +136,7 @@
     "chart": "圖表",
     "timeline": "時間軸",
     "map": "地圖",
-    "codeDiagram": "程式碼圖表",
+    "codeDiagram": "Mermaid 繪圖",
     "container": "容器",
     "shapePart": "圖形",
     "vectorText": "向量文字",
@@ -1257,5 +1257,14 @@
       "encode": "圖片編碼失敗",
       "write": "檔案沒有儲存成功"
     }
+  },
+  "mermaid": {
+    "title": "Mermaid 繪圖",
+    "code": "Mermaid 程式碼",
+    "preview": "預覽",
+    "insert": "插入",
+    "empty": "在左邊寫 Mermaid 程式碼，右邊會顯示預覽",
+    "issue": "第 {{line}} 行：{{message}}",
+    "sample": "flowchart TD\n  start([開始]) --> input[輸入訂單]\n  input --> check{庫存充足?}\n  check -->|是| pay[扣款]\n  check -->|否| notify(發送缺貨通知)\n  pay --> ship[發貨]\n  notify --> done([結束])\n  ship --> done"
   }
 }

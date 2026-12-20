@@ -361,6 +361,8 @@ export interface EditorActions {
   openFrameTitle: () => void;
   /** 打开「自定义水印」对话框（当前页的文字水印；改动即时生效、整段算一步撤销）。 */
   openWatermark: () => void;
+  /** 打开「Mermaid绘图」对话框（插入 → 插图 → Mermaid绘图）：左边写代码、右边预览，插入后是可编辑的原生图形。 */
+  openMermaid: () => void;
 }
 
 const noop = () => undefined;
@@ -471,6 +473,7 @@ const EMPTY_ACTIONS: EditorActions = {
   themeScheme: 0,
   openFrameTitle: noop,
   openWatermark: noop,
+  openMermaid: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

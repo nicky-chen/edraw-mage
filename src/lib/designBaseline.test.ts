@@ -431,3 +431,33 @@ describe("设计基线 · 文档标签条与「打开」对话框", () => {
     expect(editorView).toContain("openDocument: onOpenDialog ?? null");
   });
 });
+
+describe("设计基线 · Mermaid 绘图对话框", () => {
+  // 契约见 DESIGN.md 第八节（对话框那一组）。
+  const dialog = read("src/editor/MermaidDialog.tsx");
+
+  it("契约里登记了这一项", () => {
+    expect(designDoc).toContain("| Mermaid 绘图对话框 |");
+    expect(designDoc).toContain("Mermaid绘图");
+  });
+
+  it("对话框走 720×520 的档位；底部按钮行 h-14，取消 / 插入走 lg 档", () => {
+    expect(dialog).toContain('className="h-dialog-h w-dialog-w"');
+    expect(dialog).toContain('className="flex h-14 shrink-0');
+    const buttons = dialog.match(/<Button[\s\S]*?<\/Button>/g) ?? [];
+    expect(buttons).toHaveLength(2);
+    for (const tag of buttons) {
+      expect(openTag(tag, 0)).toMatch(/size="lg"/);
+    }
+  });
+
+  it("代码区是等宽字体、带行号；预览按渲染项画", () => {
+    expect(dialog).toContain("font-mono");
+    // 行号列由行数生成（不是写死的一串数字）
+    expect(dialog).toContain("Array.from({ length: lines }");
+    // 预览：渲染项的路径 / 细节线 / 箭头 / 文字行都画
+    for (const field of ["item.path", "item.detail_path", "item.marker_path", "item.text"]) {
+      expect(dialog).toContain(field);
+    }
+  });
+});

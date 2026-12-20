@@ -23,6 +23,7 @@ pub mod history_kind;
 pub mod image;
 pub mod layers;
 pub mod line_jump;
+pub mod mermaid;
 pub mod model;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod ops;

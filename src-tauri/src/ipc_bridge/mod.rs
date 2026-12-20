@@ -285,6 +285,15 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 commands::templates::handle_doc_new_from_template,
             )
         }),
+        ("mermaid_parse", |state, body| {
+            // 只读命令：处理函数拿不可变引用，这里把锁里的可变引用重借给它
+            bridge(state, body, "req", |state, req| {
+                commands::mermaid::handle_mermaid_parse(state, req)
+            })
+        }),
+        ("mermaid_insert", |state, body| {
+            bridge(state, body, "req", commands::mermaid::handle_mermaid_insert)
+        }),
         ("undo_to", |state, body| {
             bridge(state, body, "req", commands::history::handle_undo_to)
         }),

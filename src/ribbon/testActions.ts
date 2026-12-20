@@ -296,6 +296,8 @@ const ACTION_NAMES: Record<string, true> = {
   setKeepRatio: true,
   // 右键菜单 / 状态栏那一批
   setPageNav: true,
+  // Mermaid 绘图
+  openMermaid: true,
   setFocusMode: true,
   pasteAt: true,
   remove: true,
