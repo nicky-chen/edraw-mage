@@ -5895,7 +5895,9 @@ describe("工具与剪贴板", () => {
     const item = container.querySelector('[data-element-id="e1"]');
     if (!item) throw new Error("场景还没有渲染出来");
 
-    await pick("选择", "嵌套选择");
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "嵌套选择" }));
+    fireEvent.click(screen.getByRole("tab", { name: "开始" }));
     pointer(viewport, "down", item, 160, 140);
     await waitFor(() =>
       expect(mocks.pickAt).toHaveBeenCalledWith({
@@ -5926,7 +5928,9 @@ describe("工具与剪贴板", () => {
     await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
 
     // 关掉：拾取不带 nested，框选是普通的
-    await pick("选择", "嵌套选择");
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "嵌套选择" }));
+    fireEvent.click(screen.getByRole("tab", { name: "开始" }));
     mocks.pickAt.mockClear();
     mocks.beginGesture.mockClear();
     pointer(viewport, "down", item, 160, 140);
@@ -6006,7 +6010,7 @@ describe("工具与剪贴板", () => {
   it("对话框：「按类型选择」「选择性粘贴」能打开、能取消；命令替身缺新命令时也不崩", async () => {
     await openEditorWith({ selection: selectionOfRect });
 
-    await pick("选择", "按类型选择…");
+    await pick("选择", "更多选择");
     expect(screen.getByRole("dialog", { name: "按类型选择" })).toBeInTheDocument();
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "按类型选择" })).getByRole("button", {

@@ -5,69 +5,107 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
 import type { ElementKind } from "@/lib/editorActions";
 
-/** 能按它选的种类（与渲染项的 `kind` 同一组取值）。 */
-const KINDS: readonly ElementKind[] = ["shape", "connector", "text"];
+import type { LayerSummary } from "@/lib/types/bindings/LayerSummary";
 
-/**
- * 「按类型选择」对话框：勾选要选中的元素种类（形状 / 连接线 / 文本框），可以一键全选；
- * 确定后把勾上的种类交给 `onConfirm`（按页面顺序）。一种都没勾时不能确定。
- */
+const KINDS: readonly ElementKind[] = ["shape", "image", "text", "connector"];
+const toggle = <T,>(values: T[], key: T) =>
+  values.includes(key) ? values.filter((v) => v !== key) : [...values, key];
+
 export function SelectByKindDialog({
+  layers,
   onConfirm,
   onClose,
 }: {
-  onConfirm: (kinds: ElementKind[]) => void;
+  layers: readonly LayerSummary[];
+  onConfirm: (kinds: ElementKind[], layerIds?: (string | null)[]) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [checked, setChecked] = useState<ReadonlySet<ElementKind>>(() => new Set(KINDS));
-  const all = checked.size === KINDS.length;
-
-  const toggle = (kind: ElementKind) =>
-    setChecked((current) => {
-      const next = new Set(current);
-      if (next.has(kind)) next.delete(kind);
-      else next.add(kind);
-      return next;
-    });
-
+  const [byLayer, setByLayer] = useState(false);
+  const [kinds, setKinds] = useState<ElementKind[]>([]);
+  const [ids, setIds] = useState<(string | null)[]>([]);
+  const label = (name: string) => t("ribbon.selectByKind." + name);
+  const radio = (layer: boolean) => (
+    <label className="flex h-9 items-center gap-2">
+      <input
+        type="radio"
+        className="size-3.5 accent-primary"
+        name="select-mode"
+        checked={byLayer === layer}
+        onChange={() => setByLayer(layer)}
+      />
+      {label(layer ? "layer" : "shape")}
+    </label>
+  );
   return (
-    <Modal title={t("ribbon.selectByKind.title")} onClose={onClose} className="w-80">
+    <Modal
+      centeredTitle
+      title={label("title")}
+      onClose={onClose}
+      className="w-selection-dialog max-w-full max-h-full"
+    >
       <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (checked.size > 0) onConfirm(KINDS.filter((kind) => checked.has(kind)));
+        className="flex min-h-0 flex-col text-menu"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (byLayer && ids.length) onConfirm([], ids);
+          else if (!byLayer && kinds.length) onConfirm(KINDS.filter((k) => kinds.includes(k)));
+          else onClose();
         }}
       >
-        <div className="flex flex-col gap-2 p-4 text-sm">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={all}
-              aria-label={t("ribbon.selectByKind.all")}
-              onChange={() => setChecked(all ? new Set() : new Set(KINDS))}
-            />
-            {t("ribbon.selectByKind.all")}
-          </label>
-          <div className="flex flex-col gap-2 pl-6">
+        <div className="min-h-0 overflow-y-auto px-6">
+          {radio(false)}
+          <fieldset
+            disabled={byLayer}
+            className="grid h-16 grid-cols-3 pl-6 disabled:text-disabled"
+          >
             {KINDS.map((kind) => (
               <label key={kind} className="flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={checked.has(kind)}
-                  aria-label={t(`ribbon.selectByKind.${kind}`)}
-                  onChange={() => toggle(kind)}
+                  className="size-3.5 accent-primary"
+                  checked={kinds.includes(kind)}
+                  onChange={() => setKinds(toggle(kinds, kind))}
                 />
-                {t(`ribbon.selectByKind.${kind}`)}
+                {label(kind)}
               </label>
             ))}
-          </div>
+            <label className="flex items-center gap-2 text-disabled">
+              <input type="checkbox" className="size-3.5" disabled />
+              {t("ribbon.guides")}
+            </label>
+          </fieldset>
+          <div className="py-1.5">{radio(true)}</div>
+          <fieldset
+            disabled={!byLayer}
+            className="h-36 overflow-auto rounded-md border border-border px-4 py-2 disabled:text-disabled"
+          >
+            {layers.map((layer) => (
+              <label key={layer.id ?? ""} className="flex h-8 items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="size-3.5 shrink-0 accent-primary"
+                  checked={ids.includes(layer.id)}
+                  onChange={() => setIds(toggle(ids, layer.id))}
+                />
+                <span className="truncate">
+                  {layer.id === null ? t("layer.defaultName") : layer.name}
+                </span>
+              </label>
+            ))}
+          </fieldset>
         </div>
-        <div className="flex justify-end gap-2 border-t border-border p-3">
-          <Button variant="outline" onClick={onClose}>
+        <div className="flex shrink-0 justify-end gap-4 p-6">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="w-selection-action"
+            onClick={onClose}
+          >
             {t("ribbon.dialog.cancel")}
           </Button>
-          <Button type="submit" disabled={checked.size === 0}>
+          <Button type="submit" size="sm" className="w-selection-action">
             {t("ribbon.dialog.ok")}
           </Button>
         </div>

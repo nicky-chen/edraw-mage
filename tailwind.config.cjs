@@ -9,6 +9,8 @@ const shellSizes = {
   "palette-chip": "18px",
   "style-panel": "238px",
   "tool-row": "30px",
+  "selection-action": "72px",
+  "selection-dialog": "360px",
   "shape-popup": "180px",
   "text-popup": "192px",
   "connector-popup": "144px",

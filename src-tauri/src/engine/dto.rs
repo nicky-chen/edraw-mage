@@ -139,6 +139,10 @@ pub struct SceneDto {
     /// 随场景一起下发，页面增删之后下标总是当下有效的。旧场景没有这一项时按「没有方案」算。
     #[serde(default)]
     pub slideshows: Vec<SlideshowSummary>,
+    /// 套索手势中闭合的选区轮廓，文档坐标。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub lasso: Option<Vec<Point>>,
 }
 
 /// 画布上的一个自定义连接点：属于哪个图形的第几个自定义连接点。
@@ -263,6 +267,12 @@ pub enum GestureKind {
     Rotate,
     Marquee {
         /// 嵌套选择：框到组成员只选成员，不扩成整组。不给按默认。
+        #[serde(default)]
+        #[ts(optional)]
+        nested: Option<bool>,
+    },
+    /// 套索选择与框选共用加选、取消、嵌套和扩组规则。
+    Lasso {
         #[serde(default)]
         #[ts(optional)]
         nested: Option<bool>,
@@ -1877,7 +1887,7 @@ impl ElementKindTag {
     }
 }
 
-/// `selection_by_kind` 入参：选中当前页上指定种类的未锁定元素（成组的按整组选）。`kinds` 不为空。
+/// `selection_by_kind` 入参：选中当前页上指定种类的未锁定元素（成组的按整组选）。给出图层列表时改为按层选择。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(
     export,
@@ -1886,6 +1896,10 @@ impl ElementKindTag {
 pub struct SelectionKindRequest {
     pub kinds: Vec<ElementKindTag>,
     pub zoom: f64,
+    /// 给了列表只按层选，列表里的 null 表示默认图层。
+    #[serde(default)]
+    #[ts(optional)]
+    pub layer_ids: Option<Vec<Option<String>>>,
 }
 
 /// `clipboard_import` 入参：把系统剪贴板上的内容交给引擎的剪贴板，随后等价于一次粘贴。

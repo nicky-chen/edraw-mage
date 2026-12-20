@@ -642,7 +642,7 @@ function ViewTab() {
           margins={view.margins}
           onToggle={() => toggleGridAndMargins(actions)}
         />
-        <div className="grid grid-cols-3 content-start gap-x-3 gap-y-1">
+        <div className="grid grid-cols-4 content-start gap-x-3 gap-y-1">
           <CheckItem
             label={b("showRuler")}
             checked={view.ruler}
@@ -689,6 +689,11 @@ function ViewTab() {
             label={b("quickLink")}
             checked={view.quickLink}
             onToggle={() => setView({ quickLink: !view.quickLink })}
+          />
+          <CheckItem
+            label={t("ribbon.tools.nestedPick")}
+            checked={actions.nestedPick}
+            onToggle={() => actions.setNestedPick(!actions.nestedPick)}
           />
         </div>
       </RibbonGroup>

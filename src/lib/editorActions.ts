@@ -35,7 +35,7 @@ export type StyleChange = Omit<StyleRequest, "zoom">;
 
 /** 画布工具：选择（默认）/ 绘图（「形状」工具：拖出矩形、椭圆或画一条线）/ 文本（点一下或拖出一个文本框）/
  *  连接线（拖一条线，可以是自由曲线）/ 连接点（给图形加 / 拖 / 删自定义连接点）。 */
-export type Tool = "select" | "draw" | "text" | "connector" | "ports";
+export type Tool = "select" | "lasso" | "draw" | "text" | "connector" | "ports";
 
 /** 「形状」工具当前画的东西；`line` 是线条工具（用不带箭头的直线承载）。 */
 export type DrawTool = "rectangle" | "ellipse" | "line" | "bezier";
@@ -288,7 +288,7 @@ export interface EditorActions {
   /** 全选当前页的未锁定元素（成组的按整组选）。 */
   selectAll: () => void;
   /** 按类型选择：选中当前页上指定种类的未锁定元素（成组的按整组选）。 */
-  selectByKind: (kinds: ElementKind[]) => void;
+  selectByKind: (kinds: ElementKind[], layers?: (string|null)[]) => void;
   /** 打开「按类型选择」对话框（勾选种类，确定后调 `selectByKind`）。 */
   openSelectByKind: () => void;
   /** 嵌套选择：点组成员 / 框到组成员只选成员，不扩成整组。 */

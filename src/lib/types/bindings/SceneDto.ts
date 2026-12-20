@@ -62,4 +62,8 @@ custom_ports: Array<CustomPortDot>,
  * 当前文档的自定义放映方案（视图 → 幻灯片），按保存先后。方案是文档级设置，不进撤销栈；
  * 随场景一起下发，页面增删之后下标总是当下有效的。旧场景没有这一项时按「没有方案」算。
  */
-slideshows: Array<SlideshowSummary>, };
+slideshows: Array<SlideshowSummary>, 
+/**
+ * 套索手势中闭合的选区轮廓，文档坐标。
+ */
+lasso?: Array<Point>, };

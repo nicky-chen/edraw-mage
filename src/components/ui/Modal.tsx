@@ -9,14 +9,31 @@ interface DialogProps {
   onClose: () => void;
   children: ReactNode;
   className?: string;
+  centeredTitle?: boolean;
 }
 
 /** 对话框的标题栏：标题 + 关闭按钮（模态与非模态的框共用）。 */
-function DialogTitleBar({ title, onClose }: Pick<DialogProps, "title" | "onClose">) {
+function DialogTitleBar({
+  title,
+  onClose,
+  centeredTitle,
+}: Pick<DialogProps, "title" | "onClose" | "centeredTitle">) {
   const { t } = useTranslation();
   return (
-    <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-      <h2 className="text-base font-medium text-foreground">{title}</h2>
+    <div
+      className={cn(
+        "flex h-12 shrink-0 items-center justify-between px-4",
+        centeredTitle ? "pb-2" : "border-b border-border",
+      )}
+    >
+      <h2
+        className={cn(
+          "font-medium text-foreground",
+          centeredTitle ? "flex-1 pl-6 text-center text-menu" : "text-base",
+        )}
+      >
+        {title}
+      </h2>
       <button
         type="button"
         aria-label={t("common.close")}
@@ -33,7 +50,7 @@ function DialogTitleBar({ title, onClose }: Pick<DialogProps, "title" | "onClose
  * 带遮罩的模态对话框：Esc 或点遮罩关闭，打开时焦点落到对话框上。
  * 相对于最近的定位祖先铺满（App 根节点是 relative，所以默认覆盖整个窗口）。
  */
-export function Modal({ title, onClose, children, className }: DialogProps) {
+export function Modal({ title, onClose, children, className, centeredTitle }: DialogProps) {
   // 稳定的回调 ref：只在挂载那一刻把焦点落到对话框上。内联函数 ref 每次渲染都会被拆掉重挂，
   // 对话框一重渲染就把焦点从里面的输入框抢回来（自定义幻灯片的「重命名」要聚焦名称框）。
   const focusOnMount = useCallback((node: HTMLElement | null) => node?.focus(), []);
@@ -60,7 +77,7 @@ export function Modal({ title, onClose, children, className }: DialogProps) {
         onClick={(event) => event.stopPropagation()}
         className={cn("flex flex-col rounded-xl bg-background shadow-lg outline-none", className)}
       >
-        <DialogTitleBar title={title} onClose={onClose} />
+        <DialogTitleBar title={title} onClose={onClose} centeredTitle={centeredTitle} />
         {children}
       </div>
     </div>

@@ -401,7 +401,7 @@
     "tools": {
       "nestedPick": "Nested selection",
       "selectAll": "Select all",
-      "byKind": "Select by type…",
+      "byKind": "More Selection Options",
       "rectangle": "Rectangle tool",
       "ellipse": "Ellipse tool",
       "line": "Line tool",
@@ -414,7 +414,8 @@
       "curved": "Curved connector",
       "straight": "Straight connector",
       "freehand": "Freehand connector",
-      "avoid": "Route around shapes"
+      "avoid": "Route around shapes",
+      "lasso": "Lasso Select"
     },
     "clipboard": {
       "pasteSpecial": "Paste special…",
@@ -432,7 +433,9 @@
       "all": "Select all",
       "shape": "Shapes",
       "connector": "Connectors",
-      "text": "Text boxes"
+      "text": "Text boxes",
+      "image": "Picture",
+      "layer": "Layer"
     },
     "dialog": {
       "ok": "OK",

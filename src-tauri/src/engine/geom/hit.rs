@@ -47,13 +47,27 @@ pub fn winding_number(point: Point, ring: &[Point]) -> i32 {
 
 /// 一条折线的边（含末点回到起点那一条）；点数不足两个没有边。
 fn ring_edges(ring: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
-    let mut edges: Vec<(Point, Point)> = ring.windows(2).map(|pair| (pair[0], pair[1])).collect();
-    if let (Some(first), Some(last)) = (ring.first(), ring.last()) {
-        if first != last {
-            edges.push((*last, *first));
-        }
+    let close = ring
+        .last()
+        .zip(ring.first())
+        .filter(|(last, first)| last != first);
+    ring.windows(2)
+        .map(|pair| (pair[0], pair[1]))
+        .chain(close.map(|(last, first)| (*last, *first)))
+}
+
+/// 套索覆盖轮廓的一部分或穿过轮廓。包住整个套索的大底板不选。
+pub fn lasso_touches(ring: &[Point], outline: &[Point], closed: bool) -> bool {
+    if ring.len() < 3 || outline.is_empty() {
+        return false;
     }
-    edges.into_iter()
+    let crosses = |(a, b)| ring_edges(ring).any(|(c, d)| segments_intersect(a, b, c, d));
+    point_in_polygon(outline[0], ring)
+        || if closed {
+            ring_edges(outline).any(crosses)
+        } else {
+            outline.windows(2).any(|pair| crosses((pair[0], pair[1])))
+        }
 }
 
 /// 点是否在多边形内（nonzero 环绕数，与填充规则一致）。顶点按顺序给出，首尾自动相连。

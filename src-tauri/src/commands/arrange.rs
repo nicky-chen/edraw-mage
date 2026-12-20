@@ -95,7 +95,14 @@ pub fn handle_selection_by_kind(
                 !layers::is_locked(page, element)
                     && !layers::is_hidden(page, element)
                     && !element.base().protection.select
-                    && req.kinds.contains(&ElementKindTag::of(element))
+                    && match &req.layer_ids {
+                        None => req.kinds.contains(&ElementKindTag::of(element)),
+                        Some(ids) => {
+                            let layer =
+                                layers::layer_of(page, element).map(|layer| layer.id.as_str());
+                            ids.iter().any(|id| id.as_deref() == layer)
+                        }
+                    }
             })
             .map(|element| element.base().id.clone())
             .collect();
@@ -3756,6 +3763,7 @@ mod tests {
         handle_selection_by_kind(
             state,
             crate::engine::dto::SelectionKindRequest {
+                layer_ids: None,
                 kinds: kinds.to_vec(),
                 zoom: 1.0,
             },
@@ -3764,6 +3772,25 @@ mod tests {
         .selection
         .map(|selection| selection.ids)
         .unwrap_or_default()
+    }
+
+    #[test]
+    fn select_by_layer_distinguishes_the_default_layer_and_unknown_ids() {
+        let mut state = state_with_rects(2);
+        let mut choose = |layers| {
+            handle_selection_by_kind(
+                &mut state,
+                SelectionKindRequest {
+                    layer_ids: Some(layers),
+                    kinds: vec![],
+                    zoom: 1.0,
+                },
+            )
+            .unwrap()
+            .selection
+        };
+        assert!(choose(vec![Some("missing".into())]).is_none());
+        assert_eq!(choose(vec![None]).unwrap().ids.len(), 2);
     }
 
     #[test]

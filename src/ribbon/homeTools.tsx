@@ -1,3 +1,4 @@
+import { Lasso, Shapes, TextCursorInput, Waypoints } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -45,7 +46,7 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
       width={size}
       height={size}
       fill="none"
-      strokeWidth={size===18?1.8:2.5}
+      strokeWidth={size === 18 ? 1.8 : 2.5}
       strokeLinecap="round"
       strokeLinejoin="round"
       className="shrink-0"
@@ -68,43 +69,21 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
           <circle cx="19" cy="19" r="2" />
         </g>
       )}
-      {name === "rectangle" && (
-        <rect x="4" y="5" width="16" height="14" rx="0.5" className={ink} />
-      )}
+      {name === "rectangle" && <rect x="4" y="5" width="16" height="14" rx="0.5" className={ink} />}
       {name === "ellipse" && <ellipse cx="12" cy="12" rx="8.5" ry="5.8" className={ink} />}
       {name === "line" && (
         <>
           <path d="M6 18 18 6" className={ink} />
-          <circle
-            cx="5.5"
-            cy="18.5"
-            r="1.6"
-            className="fill-icon-ink"
-          />
-          <circle
-            cx="18.5"
-            cy="5.5"
-            r="1.6"
-            className="fill-icon-ink"
-          />
+          <circle cx="5.5" cy="18.5" r="1.6" className="fill-icon-ink" />
+          <circle cx="18.5" cy="5.5" r="1.6" className="fill-icon-ink" />
         </>
       )}
       {name === "bezier" && (
         <>
           <path d="M5 18c5-13 9-13 14 0" className={ink} />
           <path d="M5 18 9 8.5M19 18 15 8.5" className="stroke-icon-gray" />
-          <circle
-            cx="5"
-            cy="18"
-            r="1.6"
-            className="fill-icon-ink"
-          />
-          <circle
-            cx="19"
-            cy="18"
-            r="1.6"
-            className="fill-icon-ink"
-          />
+          <circle cx="5" cy="18" r="1.6" className="fill-icon-ink" />
+          <circle cx="19" cy="18" r="1.6" className="fill-icon-ink" />
         </>
       )}
       {name === "selectAll" && (
@@ -120,35 +99,15 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
       {name === "curved" && (
         <>
           <path d="M5 18.5c6.5 0 7.5-13 14-13" className={ink} />
-          <circle
-            cx="5"
-            cy="18.5"
-            r="1.6"
-            className="fill-icon-ink"
-          />
-          <circle
-            cx="19"
-            cy="5.5"
-            r="1.6"
-            className="fill-icon-ink"
-          />
+          <circle cx="5" cy="18.5" r="1.6" className="fill-icon-ink" />
+          <circle cx="19" cy="5.5" r="1.6" className="fill-icon-ink" />
         </>
       )}
       {name === "straight" && (
         <>
           <path d="M5 18.5 19 5.5" className={ink} />
-          <circle
-            cx="5"
-            cy="18.5"
-            r="1.6"
-            className="fill-icon-ink"
-          />
-          <circle
-            cx="19"
-            cy="5.5"
-            r="1.6"
-            className="fill-icon-ink"
-          />
+          <circle cx="5" cy="18.5" r="1.6" className="fill-icon-ink" />
+          <circle cx="19" cy="5.5" r="1.6" className="fill-icon-ink" />
         </>
       )}
       {name === "freehand" && (
@@ -293,13 +252,13 @@ function textTargetOf(items: RenderItem[], ids: readonly string[]): RenderItem |
 
 /**
  * 「工具」分组：选择 / 形状 / 文本 / 连接线四个分体按钮——主体用当前工具，箭头点开下拉：
- * 选择（嵌套选择、选中全部、按类型选择…）、形状（矩形 / 椭圆 / 线条、重复当前工具）、
+ * 选择（套索、全选、按类型与层选择）、形状（矩形 / 椭圆 / 线条、重复当前工具）、
  * 文本（文本框大小随不随文字走、自动换行）、连接线（线型、重复、自动避障）。
  */
 export function ToolsGroup() {
   const { t } = useTranslation();
   const actions = useEditorActions();
-  const { scene, tool, drawTool, connectorKind, repeatTool, avoidObstacles, nestedPick } = actions;
+  const { scene, tool, drawTool, connectorKind, repeatTool, avoidObstacles } = actions;
   const { freehandConnector, setFreehandConnector } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
   const more = (name: string) => t("ribbon.moreOptionsNamed", { name });
@@ -341,11 +300,13 @@ export function ToolsGroup() {
         <div className="flex items-center gap-0.5">
           <RibbonMenu
             label={selectLabel}
+            popupClassName="min-w-shape-popup"
             icon="select"
             trigger={SplitTrigger}
             triggerProps={{
               onMain: () => actions.setTool("select"),
-              active: tool === "select",
+              active: tool === "select" || tool === "lasso",
+              iconNode: tool === "lasso" ? <Lasso size={20} /> : undefined,
               arrowLabel: more(selectLabel),
             }}
           >
@@ -355,16 +316,38 @@ export function ToolsGroup() {
               active={tool === "select"}
               onPick={() => actions.setTool("select")}
             />
-            <RibbonMenuCheckItem
-              label={t("ribbon.tools.nestedPick")}
-              checked={nestedPick}
-              onPick={() => actions.setNestedPick(!nestedPick)}
+            <RibbonMenuIconItem
+              label={t("ribbon.tools.lasso")}
+              active={tool === "lasso"}
+              iconNode={<Lasso size={16} />}
+              onPick={() => actions.setTool("lasso")}
             />
+            <RibbonMenuSeparator />
             <RibbonMenuIconItem
               label={t("ribbon.tools.selectAll")}
               iconNode={<Glyph name="selectAll" />}
               onPick={() => actions.selectAll()}
             />
+            {(
+              [
+                ["connector", "menu.selectAllConnectors", Waypoints],
+                ["shape", "menu.selectAllShapes", Shapes],
+                ["text", "menu.selectAllTexts", TextCursorInput],
+              ] as const
+            ).map(([kind, label, Symbol]) => (
+              <RibbonMenuIconItem
+                key={kind}
+                label={t(label)}
+                iconNode={<Symbol size={16} />}
+                disabled={
+                  !scene?.items.some(
+                    (item) => item.kind === kind && !item.locked && !item.protection?.select,
+                  )
+                }
+                onPick={() => actions.selectByKind([kind])}
+              />
+            ))}
+            <RibbonMenuSeparator />
             <RibbonMenuIconItem
               label={t("ribbon.tools.byKind")}
               iconNode={<Glyph name="byKind" />}

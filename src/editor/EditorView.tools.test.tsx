@@ -278,60 +278,44 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
   }
 
-  it("按类型选择：默认三种都勾着；勾掉一种再确定，按小写种类名发 selection_by_kind", async () => {
+  it("按类型选择：默认未选，可组合图片与连接线",async()=>{
     await openEditor();
-
-    await pick("选择", "按类型选择…");
-    const dialog = screen.getByRole("dialog", { name: "按类型选择" });
-    for (const name of ["形状", "连接线", "文本框"]) {
-      expect(within(dialog).getByRole("checkbox", { name })).toBeChecked();
+    await pick("选择","更多选择");
+    const dialog=within(screen.getByRole("dialog",{name:"按类型选择"}));
+    for (const name of ["形状","图片","文本框","连接线","参考线"]) {
+      expect(dialog.getByRole("checkbox",{name})).not.toBeChecked();
     }
-    expect(within(dialog).getByRole("checkbox", { name: "全选" })).toBeChecked();
-    expect(mocks.selectByKind).not.toHaveBeenCalled();
-
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: "形状" }));
-    expect(within(dialog).getByRole("checkbox", { name: "全选" })).not.toBeChecked();
-    fireEvent.click(within(dialog).getByRole("button", { name: "确定" }));
-
-    await waitFor(() =>
-      expect(mocks.selectByKind).toHaveBeenCalledWith({
-        kinds: ["connector", "text"],
-        zoom: 1,
-      }),
-    );
+    fireEvent.click(dialog.getByRole("checkbox",{name:"连接线"}));
+    fireEvent.click(dialog.getByRole("checkbox",{name:"图片"}));
+    fireEvent.click(dialog.getByRole("button",{name:"确定"}));
+    await waitFor(()=>expect(mocks.selectByKind).toHaveBeenCalledWith({kinds:["image","connector"],zoom:1}));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    // 命令之后重取场景
     expect(mocks.getScene).toHaveBeenCalled();
   });
 
-  it("按类型选择：一种都没勾时不能确定；「全选」一键勾回三种", async () => {
-    await openEditor(false);
-
-    await pick("选择", "按类型选择…");
-    const dialog = screen.getByRole("dialog", { name: "按类型选择" });
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: "全选" }));
-    for (const name of ["形状", "连接线", "文本框"]) {
-      expect(within(dialog).getByRole("checkbox", { name })).not.toBeChecked();
-    }
-    expect(within(dialog).getByRole("button", { name: "确定" })).toBeDisabled();
-
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: "全选" }));
-    for (const name of ["形状", "连接线", "文本框"]) {
-      expect(within(dialog).getByRole("checkbox", { name })).toBeChecked();
-    }
+  it("层与形状模式互斥，切换保留勾选，空条件不清除选择",async()=>{
+    await openEditor();
+    await pick("选择","更多选择");
+    const dialog=within(screen.getByRole("dialog",{name:"按类型选择"}));
+    const shape=dialog.getByRole("checkbox",{name:"形状"});
+    fireEvent.click(shape);
+    fireEvent.click(dialog.getByRole("radio",{name:"层"}));
+    expect(shape).toBeDisabled();
+    expect(shape).toBeChecked();
+    fireEvent.click(dialog.getByRole("button",{name:"确定"}));
     expect(mocks.selectByKind).not.toHaveBeenCalled();
   });
 
   it("按类型选择：取消与 Esc 只关对话框——不发命令，也不清掉选中", async () => {
     await openEditor();
 
-    await pick("选择", "按类型选择…");
+    await pick("选择", "更多选择");
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mocks.selectByKind).not.toHaveBeenCalled();
     expect(mocks.setSelection).not.toHaveBeenCalledWith({ ids: [], zoom: 1 });
 
-    await pick("选择", "按类型选择…");
+    await pick("选择", "更多选择");
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "按类型选择" })).getByRole("button", {
         name: "取消",
@@ -345,7 +329,8 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     await openEditor(false);
     mocks.selectByKind.mockImplementation(() => Promise.reject(new Error("boom")));
 
-    await pick("选择", "按类型选择…");
+    await pick("选择", "更多选择");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("checkbox",{name:"形状"}));
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "按类型选择" })).getByRole("button", {
         name: "确定",

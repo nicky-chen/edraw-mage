@@ -1175,6 +1175,16 @@ function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guid
           )}
         </g>
       )}
+      {scene.lasso && (
+        <polygon
+          data-lasso=""
+          points={scene.lasso.map(({x,y})=> x+","+y).join(" ")}
+          className="fill-primary/10 stroke-primary"
+          strokeWidth={1 / zoom}
+          strokeDasharray={[4 / zoom, 3 / zoom].join(" ")}
+          pointerEvents="none"
+        />
+      )}
       {scene.marquee && (
         <rect
           x={scene.marquee.min_x}
@@ -2246,6 +2256,10 @@ export function CanvasStage({
       return false;
     };
 
+    if (tool === "lasso") {
+      pending({kind:"lasso",nested:nestedPick});
+      return;
+    }
     // 悬浮「+」：快速添加相连图形（不是手势）
     const quickAdd = target.closest("[data-quick-add]");
     if (quickAdd) {
@@ -2468,9 +2482,7 @@ export function CanvasStage({
     const mods = modsOf(sampleOf(event));
     lastPointer.current = { x: point.x, y: point.y, mods };
     void finish(point, mods).then(() => {
-      if (tool !== "select" && tool !== "ports" && !repeatTool) onToolChange("select");
-      // 连接点工具用完不退（还要继续加 / 删）；其余工具画一下就回选择
-      if (tool !== "select" && tool !== "ports") onToolChange("select");
+      if (tool !== "select" && tool !== "ports" && tool !== "lasso" && !repeatTool) onToolChange("select");
     });
   };
 
@@ -2479,9 +2491,12 @@ export function CanvasStage({
   const releaseClick = (pending: PendingDrag, event: ReactPointerEvent<HTMLDivElement>) => {
     const press = pressInSelection.current;
     pressInSelection.current = null;
-    if (tool !== "select" && tool !== "ports" && !repeatTool) onToolChange("select");
-    // 连接点工具用完不退（还要继续加 / 删）；其余工具点一下就回选择
-    if (tool !== "select" && tool !== "ports") onToolChange("select");
+    if (tool !== "select" && tool !== "ports" && tool !== "lasso" && !repeatTool) onToolChange("select");
+    if (pending.gesture.kind === "lasso") {
+      const point=toDoc(event);
+      void pick(point.x,point.y,additivePick(event));
+      return;
+    }
     if (pending.gesture.kind !== "move" && pending.gesture.kind !== "marquee") return;
     if (press === null) return;
     const point = toDoc(event);
@@ -2716,7 +2731,7 @@ export function CanvasStage({
       ? "cursor-grab"
       : formatBrush !== null
         ? "cursor-copy"
-        : tool === "connector" || tool === "draw" || tool === "ports"
+        : tool === "connector" || tool === "draw" || tool === "ports" || tool === "lasso"
           ? "cursor-crosshair"
           : tool === "text"
             ? "cursor-text"

@@ -2,6 +2,10 @@
 import type { ElementKindTag } from "./ElementKindTag";
 
 /**
- * `selection_by_kind` 入参：选中当前页上指定种类的未锁定元素（成组的按整组选）。`kinds` 不为空。
+ * `selection_by_kind` 入参：选中当前页上指定种类的未锁定元素（成组的按整组选）。给出图层列表时改为按层选择。
  */
-export type SelectionKindRequest = { kinds: Array<ElementKindTag>, zoom: number, };
+export type SelectionKindRequest = { kinds: Array<ElementKindTag>, zoom: number, 
+/**
+ * 给了列表只按层选，列表里的 null 表示默认图层。
+ */
+layer_ids?: Array<string | null>, };

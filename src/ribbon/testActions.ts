@@ -222,6 +222,7 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
   const actions: Record<string, unknown> = {
     scene: testScene(),
     tool: "select",
+    nestedPick:false,
     themes: TEST_THEMES,
     theme: "business",
     themeScheme: 0,
@@ -276,6 +277,7 @@ const ACTION_NAMES: Record<string, true> = {
   setLibraryCategories: true,
   loadFonts: true,
   setView: true,
+  setNestedPick: true,
   openPanel: true,
   present: true,
   openCustomSlideshow: true,

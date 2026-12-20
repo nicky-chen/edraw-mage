@@ -1204,7 +1204,7 @@ export function EditorView({
       setFormatBrushLocked(false);
     },
     selectAll: () => void session.selectAll(zoom),
-    selectByKind: (kinds) => void runThenRefresh(() => selectByKind({ kinds, zoom })),
+    selectByKind: (kinds, layers) => void runThenRefresh(() => selectByKind({ kinds, zoom, ...(layers ? {layer_ids:layers} : {}) })),
     openSelectByKind: () => setSelectByKindOpen(true),
     nestedPick,
     setNestedPick,
@@ -1518,9 +1518,10 @@ export function EditorView({
         />
         {selectByKindOpen && (
           <SelectByKindDialog
-            onConfirm={(kinds) => {
+            layers={actions.layers}
+            onConfirm={(kinds,layers) => {
               setSelectByKindOpen(false);
-              actions.selectByKind(kinds);
+              actions.selectByKind(kinds,layers);
             }}
             onClose={() => setSelectByKindOpen(false)}
           />

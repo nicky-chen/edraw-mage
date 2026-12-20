@@ -401,7 +401,7 @@
     "tools": {
       "nestedPick": "嵌套选择",
       "selectAll": "选中全部",
-      "byKind": "按类型选择…",
+      "byKind": "更多选择",
       "rectangle": "矩形工具",
       "ellipse": "椭圆工具",
       "line": "线条工具",
@@ -414,7 +414,8 @@
       "curved": "曲线连接线",
       "straight": "直线连接线",
       "freehand": "自由曲线连接线",
-      "avoid": "自动避障"
+      "avoid": "自动避障",
+      "lasso": "套索选择"
     },
     "clipboard": {
       "pasteSpecial": "选择性粘贴…",
@@ -432,7 +433,9 @@
       "all": "全选",
       "shape": "形状",
       "connector": "连接线",
-      "text": "文本框"
+      "text": "文本框",
+      "image": "图片",
+      "layer": "层"
     },
     "dialog": {
       "ok": "确定",

@@ -327,6 +327,41 @@ pub fn handle_selection_marquee(
 /// 框选结果：碰到 / 包住选区的未锁定元素，再扩展成整组（按页面顺序）；嵌套选择模式下不扩组。
 /// 把框选矩形整个包住的元素（容器、大底板）不算——在它里面框选是在选里面的东西，不是选它自己。
 /// 保护清单里「阻止选中」的元素框不进（对拾取而言等同于隐藏）。
+fn lasso_selection(page: &Page, points: &[Point], nested: bool) -> Vec<String> {
+    use crate::engine::{
+        geom::{element_corners, hit::lasso_touches},
+        routing,
+    };
+    let Some(bounds) = Bounds::from_points(points.iter().copied()) else {
+        return Vec::new();
+    };
+    let hits = page
+        .elements
+        .iter()
+        .filter(|item| {
+            if layers::is_hidden(page, item)
+                || layers::is_locked(page, item)
+                || item.base().protection.select
+            {
+                return false;
+            }
+            if let Element::Connector(line) = item {
+                let path = routing::flatten(&render::route_of(page, line), 24);
+                return lasso_touches(points, &path, false);
+            }
+            let base = render::presented_base(page, item);
+            bounds.intersects(element_bounds(&base))
+                && lasso_touches(points, &element_corners(&base), true)
+        })
+        .map(|item| item.base().id.clone())
+        .collect::<Vec<_>>();
+    if nested {
+        hits
+    } else {
+        expand_groups(page, &hits)
+    }
+}
+
 fn marquee_selection(page: &Page, rect: Bounds, contains: bool, nested: bool) -> Vec<String> {
     let test = if contains {
         selection_contains
@@ -473,12 +508,13 @@ pub fn handle_gesture_begin(
                     _ => None,
                 }
             }
-            GestureKind::Marquee { nested } => {
+            GestureKind::Marquee { nested } | GestureKind::Lasso { nested } => {
                 // 框选不入历史，但取消时同样回到开始前的选择集
                 editor.gesture_before = Some((editor.selection.clone(), editor.dirty));
                 Some(Gesture::Marquee {
                     start: point,
                     current: point,
+                    lasso: matches!(req.kind, GestureKind::Lasso { .. }).then(|| vec![point]),
                     nested: nested.unwrap_or(false),
                 })
             }
@@ -1472,10 +1508,31 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
             editor.guides.clear();
             editor.dirty = true;
         }
-        Gesture::Marquee { start, nested, .. } => {
-            let rect = Bounds::from_points([start, point]).expect("两个点总能构成包围盒");
+        Gesture::Marquee {
+            start,
+            nested,
+            mut lasso,
+            ..
+        } => {
+            if let Some(points) = lasso.as_mut() {
+                // 控制单帧代价，长轨迹抽稀后仍可继续延伸。
+                if points.len() >= 1024 {
+                    *points = points.iter().copied().step_by(2).collect();
+                }
+                if points
+                    .last()
+                    .is_some_and(|last| last.dist(point) * zoom >= 2.0)
+                {
+                    points.push(point);
+                }
+            }
             if let Some(page) = editor.doc.pages.get(editor.doc.active_page) {
-                let mut selection = marquee_selection(page, rect, false, nested);
+                let mut selection = if let Some(points) = &lasso {
+                    lasso_selection(page, points, nested)
+                } else {
+                    let rect = Bounds::from_points([start, point]).unwrap();
+                    marquee_selection(page, rect, false, nested)
+                };
                 // 按住 Shift 框选是加选：手势开始前选中的留着，框到的添上去
                 if modifiers.shift {
                     if let Some((before, _)) = &editor.gesture_before {
@@ -1488,8 +1545,14 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 }
                 editor.selection = selection;
             }
-            if let Some(Gesture::Marquee { current, .. }) = &mut editor.gesture {
+            if let Some(Gesture::Marquee {
+                current,
+                lasso: samples,
+                ..
+            }) = &mut editor.gesture
+            {
                 *current = point;
+                *samples = lasso;
             }
         }
         Gesture::Connect { ref id, .. } | Gesture::Endpoint { ref id, .. } => {
@@ -2970,6 +3033,56 @@ mod tests {
             (rotation - 45.0).abs() < 1e-6,
             "atan2(10,10) = 45°，实际 {rotation}"
         );
+    }
+
+    #[test]
+    fn lasso_tracks_polygon_not_its_bounds_and_cancel_restores_selection() {
+        let mut state = EngineState::in_memory();
+        let before = doc_with_rect(&mut state);
+        let at = |x, y| GesturePoint {
+            x,
+            y,
+            zoom: 1.,
+            shift: false,
+            alt: None,
+            snap: None,
+        };
+        handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Lasso { nested: None },
+                x: 0.,
+                y: 0.,
+                zoom: 1.,
+                copy: None,
+            },
+        )
+        .unwrap();
+        handle_gesture_update(&mut state, at(180., 0.)).unwrap();
+        let triangle = handle_gesture_update(&mut state, at(0., 180.)).unwrap();
+        assert!(triangle.selection.is_none());
+        assert!(triangle.marquee.is_none());
+        assert_eq!(triangle.lasso.unwrap().len(), 3);
+        let restored = handle_gesture_cancel(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(restored.selection, before.selection);
+        assert!(restored.lasso.is_none());
+        handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Lasso { nested: None },
+                x: 0.,
+                y: 0.,
+                zoom: 1.,
+                copy: None,
+            },
+        )
+        .unwrap();
+        handle_gesture_update(&mut state, at(250., 0.)).unwrap();
+        handle_gesture_update(&mut state, at(250., 200.)).unwrap();
+        let selected = handle_gesture_end(&mut state, at(0., 200.)).unwrap();
+        assert_eq!(selected.selection, before.selection);
+        assert!(selected.lasso.is_none());
+        assert_eq!(selected.history, before.history);
     }
 
     #[test]

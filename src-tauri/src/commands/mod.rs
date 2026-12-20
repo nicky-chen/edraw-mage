@@ -431,9 +431,12 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         })
     };
     let marquee = match &editor.gesture {
-        Some(Gesture::Marquee { start, current, .. }) => {
-            Some(Bounds::from_points([*start, *current]).expect("两个点总能构成包围盒"))
-        }
+        Some(Gesture::Marquee {
+            start,
+            current,
+            lasso: None,
+            ..
+        }) => Some(Bounds::from_points([*start, *current]).expect("两个点总能构成包围盒")),
         _ => None,
     };
     // 连接线手势期间：吸附目标元素的胶点（前端画 ✕ 标记）优先于选中元素的装饰
@@ -470,6 +473,10 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         items,
         selection,
         marquee,
+        lasso: match &editor.gesture {
+            Some(Gesture::Marquee { lasso, .. }) => lasso.clone(),
+            _ => None,
+        },
         guides: editor.guides.clone(),
         pages,
         glue_points,

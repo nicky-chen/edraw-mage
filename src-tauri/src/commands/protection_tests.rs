@@ -1224,6 +1224,7 @@ fn protected_select_is_invisible_to_picking_marquee_and_select_all() {
             &handle_selection_by_kind(
                 &mut state,
                 SelectionKindRequest {
+                    layer_ids: None,
                     kinds: vec![ElementKindTag::Shape],
                     zoom: 1.0,
                 },

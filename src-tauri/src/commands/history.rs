@@ -30,7 +30,7 @@ pub(crate) fn gesture_history_kind(req: &GestureBeginRequest) -> HistoryKind {
         }
         GestureKind::Resize { .. } => HistoryKind::Resize,
         GestureKind::Rotate => HistoryKind::Rotate,
-        GestureKind::Marquee { .. } => HistoryKind::Edit,
+        GestureKind::Marquee { .. } | GestureKind::Lasso { .. } => HistoryKind::Edit,
         GestureKind::Connect { .. } => HistoryKind::ConnectorInsert,
         GestureKind::Endpoint { .. } => HistoryKind::ConnectorEndpoint,
         GestureKind::Bend { .. } => HistoryKind::ConnectorWaypoint,

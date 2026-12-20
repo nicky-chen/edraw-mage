@@ -111,7 +111,7 @@ describe("功能区 · 工具分组", () => {
     expect(actions.setTool).toHaveBeenLastCalledWith("select");
   });
 
-  it("选择▾：选择 / 嵌套选择 / 选中全部 / 按类型选择…", async () => {
+  it("选择▾：选择 / 套索 / 按种类选择 / 更多选择", async () => {
     const actions = mount(<ToolsGroup />);
 
     let menu = await openMenu("选择");
@@ -122,12 +122,11 @@ describe("功能区 · 工具分组", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     menu = await openMenu("选择");
-    expect(within(menu).getByRole("menuitemcheckbox", { name: "嵌套选择" })).toHaveAttribute(
-      "aria-checked",
-      "false",
-    );
-    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "嵌套选择" }));
-    expect(actions.setNestedPick).toHaveBeenCalledWith(true);
+    expect(within(menu).getAllByRole("menuitem").map(item=>item.textContent)).toEqual([
+      "选择","套索选择","选中全部","选择所有连接线","选择所有形状","选择所有文本框","更多选择"
+    ]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "套索选择" }));
+    expect(actions.setTool).toHaveBeenCalledWith("lasso");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     menu = await openMenu("选择");
@@ -135,19 +134,17 @@ describe("功能区 · 工具分组", () => {
     expect(actions.selectAll).toHaveBeenCalledTimes(1);
 
     menu = await openMenu("选择");
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "按类型选择…" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "更多选择" }));
     expect(actions.openSelectByKind).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("选择▾：开着嵌套选择时打勾，再点一下关掉", async () => {
-    const actions = mount(<ToolsGroup />, { nestedPick: true });
-
+  it("套索选择激活时，主体点击退出套索", async () => {
+    const actions = mount(<ToolsGroup />, { tool: "lasso" });
     const menu = await openMenu("选择");
-    const nested = within(menu).getByRole("menuitemcheckbox", { name: "嵌套选择" });
-    expect(nested).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(nested);
-    expect(actions.setNestedPick).toHaveBeenCalledWith(false);
+    expect(within(menu).getByRole("menuitem",{name:"套索选择"})).toHaveAttribute("aria-current","true");
+    fireEvent.click(within(menu).getByRole("menuitem",{name:"选择"}));
+    expect(actions.setTool).toHaveBeenCalledWith("select");
   });
 
   it("形状▾：矩形 / 椭圆 / 线条是绘图工具，主体图标跟着换", async () => {
