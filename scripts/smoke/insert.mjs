@@ -30,6 +30,34 @@ try {
       await press("新建");
 
       await p.locator('[data-canvas="page"]').first().waitFor();
+      {
+        const find=control("searchbox","搜索功能、素材和帮助…");
+        await find.click();
+        await p.keyboard.type("vector");
+        assert.equal(await find.inputValue(),"vector");
+        assert(await find.evaluate(el=>el===document.activeElement));
+        await p.keyboard.press("Enter");
+        await control("dialog","添加矢量文本").waitFor();
+        await p.keyboard.press("Escape");
+        await find.fill("视图");
+        const list=control("listbox","搜索功能、素材和帮助…");
+        await list.waitFor();
+        await p.keyboard.press("ArrowUp");
+        const last=list.getByRole("option").last();
+        assert.equal(await find.getAttribute("aria-activedescendant"),await last.getAttribute("id"));
+        assert(await last.evaluate(el=>{
+          const r=el.getBoundingClientRect(), b=el.parentElement.getBoundingClientRect();
+          return r.top>=b.top&&r.bottom<=b.bottom;
+        }));
+        await p.keyboard.press("Escape");
+        await list.waitFor({state:"hidden"});
+        assert.equal(await find.inputValue(),"");
+        await p.keyboard.type("vsdx");
+        await p.keyboard.press("Enter");
+        await control("dialog","导出为 Visio").waitFor();
+        await p.keyboard.press("Escape");
+        console.log("顶栏命令搜索连续输入、跨语言执行、滚动、Esc 和导出通过");
+      }
       await click("tab", "插入");
       await snap("insert1454");
       {

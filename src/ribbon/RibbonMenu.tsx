@@ -148,6 +148,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   triggerProps,
   onOpen,
   popupClassName,
+  keepTriggerFocus = false,
   pinTitle,
   align = "start",
   description,
@@ -161,6 +162,8 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   /** 菜单条目：点一下执行并收起；分隔线画一条横线。 */
   items?: RibbonMenuEntry[];
   popupClassName?: string;
+  /** 搜索等可输入触发器展开时继续接收键盘输入。 */
+  keepTriggerFocus?: boolean;
   pinTitle?: string;
   align?: "start" | "end";
   /** 自定义浮层内容（色板、线宽这类非列表内容）。 */
@@ -262,7 +265,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   // 打开后焦点落到第一项（或带 data-autofocus 的控件）：浮层挂上来的那一刻跑一次
   useLayoutEffect(() => {
     // 浮层要等有了锚点才挂上来
-    if (!isOpen) return;
+    if (!isOpen || keepTriggerFocus) return;
     const popup = popupRef.current;
     if (!popup) return;
     // 正在画布上编辑文字时不动焦点：编辑框一失焦就把文字提交、退出编辑，
@@ -281,7 +284,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       popup.querySelector<HTMLElement>(NAVIGABLE) ??
       popup.querySelector<HTMLElement>("[data-pin-control]");
     target?.focus();
-  }, [isOpen]);
+  }, [isOpen,keepTriggerFocus]);
 
   // 贴边：浮层伸出窗口右缘 / 下缘就直接把样式挪回来（只动 DOM，不进状态）。
   // 打开后才取到的内容（字体列表）把浮层撑大时要再贴一次，所以盯着它的尺寸。

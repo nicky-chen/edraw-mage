@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { MORE_FORMATS } from "@/lib/export";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -127,7 +128,71 @@ const COMMANDS: CommandEntry[] = [
     groupKey: "ribbon.groups.replace",
     labelKey: "ribbon.replaceShape",
   },
+  {
+    id: "home.layout",
+    tab: "home",
+    groupKey: "ribbon.groups.arrange",
+    labelKey: "autoLayout.title",
+    run: ({ actions }) => actions.openLayout(),
+  },
   // 插入
+  {
+    id: "insert.formula",
+    tab: "insert",
+    groupKey: "ribbon.groups.text",
+    labelKey: "ribbon.formula",
+    keywords: ["LaTeX", "MathML"],
+    run: ({ actions }) => actions.openFormula(),
+  },
+  {
+    id: "insert.timeline",
+    tab: "insert",
+    groupKey: "ribbon.groups.illustration",
+    labelKey: "ribbon.timeline",
+    run: ({ actions }) => actions.openTimeline(),
+  },
+  {
+    id: "insert.chart",
+    tab: "insert",
+    groupKey: "ribbon.groups.illustration",
+    labelKey: "ribbon.chart",
+    run: ({ actions }) => actions.openMaterials("chart"),
+  },
+  {
+    id: "insert.echarts",
+    tab: "insert",
+    groupKey: "ribbon.groups.illustration",
+    labelKey: "insertMenu.echarts",
+    run: ({ actions }) => actions.openMaterials("echarts"),
+  },
+  {
+    id: "insert.mermaid",
+    tab: "insert",
+    groupKey: "ribbon.groups.illustration",
+    labelKey: "ribbon.codeDiagram",
+    run: ({ actions }) => actions.openMermaid(),
+  },
+  {
+    id: "insert.qr",
+    tab: "insert",
+    groupKey: "ribbon.groups.other",
+    labelKey: "ribbon.qr",
+    run: ({ actions }) => actions.openQrCode(),
+  },
+  {
+    id: "insert.picture",
+    tab: "insert",
+    groupKey: "ribbon.groups.illustration",
+    labelKey: "ribbon.image",
+    run: ({ actions }) => actions.insertImage(),
+  },
+  {
+    id: "view.layers",
+    tab: "view",
+    groupKey: "ribbon.groups.display",
+    labelKey: "ribbon.layers",
+    run: ({ actions }) => actions.openLayers(),
+  },
   {
     id: "insert.blankPage",
     tab: "insert",
@@ -338,6 +403,33 @@ const COMMANDS: CommandEntry[] = [
   },
   // 文件弹层与右上入口：不在某个选项卡里，执行后功能区停在「开始」
   {
+    id: "file.open",
+    tab: "home",
+    groupKey: "qat.file",
+    labelKey: "qat.fileMenu.open",
+    run: ({ actions }) => actions.openDocument?.(),
+  },
+  {
+    id: "file.print",
+    tab: "home",
+    groupKey: "qat.file",
+    labelKey: "qat.fileMenu.print",
+    run: ({ actions }) => actions.print(),
+  },
+  ...(["image", "pdf", ...MORE_FORMATS] as const).map((kind): CommandEntry => ({
+    id: "file.export." + kind,
+    tab: "home",
+    groupKey: "qat.export",
+    labelKey:
+      kind === "image"
+        ? "qat.fileMenu.exportImage"
+        : kind === "pdf"
+          ? "qat.fileMenu.exportPdf"
+          : "export." + kind,
+    keywords: [kind === "image" ? "png" : kind],
+    run: ({ actions }) => actions.openExport(kind),
+  })),
+  {
     id: "file.new",
     tab: "home",
     groupKey: "qat.file",
@@ -369,6 +461,8 @@ const COMMANDS: CommandEntry[] = [
 
 /** 搜索框触发的额外入参：当前输入、输入变化、回车与上下键。 */
 interface SearchTriggerExtra {
+  listId: string;
+  activeId?: string;
   value: string;
   onChange: (value: string) => void;
   /** 回车：执行当前高亮的那条。 */
@@ -389,6 +483,8 @@ function SearchTrigger({
   onChange,
   onEnter,
   onMove,
+  listId,
+  activeId,
 }: RibbonMenuTriggerProps & SearchTriggerExtra) {
   const { t } = useTranslation();
   return (
@@ -396,6 +492,9 @@ function SearchTrigger({
       <Icon name="search" size={14} />
       <input
         type="search"
+        aria-autocomplete="list"
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open ? activeId : undefined}
         aria-label={label}
         placeholder={t("qat.searchPlaceholder")}
         value={value}
@@ -409,15 +508,22 @@ function SearchTrigger({
           if (value.trim() && !open) toggle();
         }}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+            event.stopPropagation();
+            return;
+          }
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
+            event.stopPropagation();
             onMove(event.key === "ArrowDown" ? 1 : -1);
           } else if (event.key === "Enter") {
             // 输入框里的回车不能冒泡成「进入文字编辑」或激活别的控件
             event.preventDefault();
             event.stopPropagation();
-            if (open) toggle();
-            onEnter();
+            if (open && activeId) {
+              toggle();
+              onEnter();
+            }
           } else if (event.key === "Escape") {
             // Esc：清空输入。这里不拦事件——浮层由菜单自己的 Esc 处理收起
             onChange("");
@@ -431,11 +537,13 @@ function SearchTrigger({
 
 /** 结果浮层：一行一条命令，右侧标它所在的选项卡与分组；点击执行。 */
 function SearchResults({
+  listId,
   results,
   highlight,
   onHighlight,
   onPick,
 }: {
+  listId: string;
   results: CommandEntry[];
   highlight: number;
   onHighlight: (index: number) => void;
@@ -443,8 +551,16 @@ function SearchResults({
 }) {
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
+  const list = useRef<HTMLDivElement>(null);
+  const selected = results[highlight]?.id;
+  useLayoutEffect(() => {
+    if (selected) list.current?.querySelectorAll("button")[highlight]
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [selected, highlight]);
   return (
     <div
+      id={listId}
+      ref={list}
       role="listbox"
       aria-label={t("qat.searchPlaceholder")}
       className="max-h-72 w-search-box overflow-y-auto"
@@ -455,8 +571,11 @@ function SearchResults({
           key={entry.id}
           type="button"
           role="option"
+          tabIndex={-1}
+          id={listId + "-" + entry.id}
+          onMouseDown={(e) => e.preventDefault()}
           aria-selected={index === highlight}
-          onMouseEnter={() => onHighlight(index)}
+          onMouseMove={() => onHighlight(index)}
           onClick={(event) => {
             // 执行完不留焦点在结果上：下一次按键还是落在搜索框 / 画布
             event.currentTarget.blur();
@@ -492,41 +611,41 @@ export function CommandSearch({
   context: CommandContext;
 }) {
   const { t, i18n } = useTranslation();
+  const listId = useId();
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
 
-  // 每条命令能被搜到的文本：三种语言里的入口名、分组名、选项卡名（几十条命令，现算即可）
-  const say = (key: string, lng: string) => String(i18n.t(key, { lng }));
-  const searchable = new Map(
-    COMMANDS.map((entry) => [
-      entry.id,
-      LANGUAGES.flatMap((lng) => [
-        say(entry.labelKey, lng),
-        say(entry.groupKey, lng),
-        say(`tabs.${entry.tab}`, lng),
-        ...(entry.keywords ?? []),
-      ]).map((word) => word.toLowerCase()),
-    ]),
-  );
-
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  // 命中越靠前越相关：入口名以关键字开头 > 入口名里包含 > 只在分组 / 别名里出现
-  const rank = (entry: CommandEntry) => {
-    const label = t(entry.labelKey).toLowerCase();
-    if (words.every((word) => label.startsWith(word))) return 0;
-    if (words.every((word) => label.includes(word))) return 1;
-    return 2;
-  };
-  const results =
-    words.length === 0
-      ? []
-      : COMMANDS.filter((entry) => {
-          const texts = searchable.get(entry.id) ?? [];
-          return words.every((word) => texts.some((text) => text.includes(word)));
-        })
-          .map((entry) => ({ entry, rank: rank(entry) }))
-          .sort((a, b) => a.rank - b.rank)
-          .map((item) => item.entry);
+  // 三语索引不随画布手势或搜索结果高亮重建。
+  const index = useMemo(() => {
+    const translations = (key: string) =>
+      LANGUAGES.map((lng) => String(i18n.t(key, { lng })).toLowerCase());
+    return COMMANDS.map((entry) => {
+      const labels = translations(entry.labelKey);
+      const texts = [
+        ...labels,
+        ...translations(entry.groupKey),
+        ...translations("tabs." + entry.tab),
+        ...(entry.keywords ?? []).map((word) => word.toLowerCase()),
+      ];
+      return { entry, labels, texts };
+    });
+  }, [i18n]);
+  const results = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const phrase = words.join(" ");
+    const rank = (labels: string[]) => {
+      if (labels.includes(phrase)) return 0;
+      if (labels.some((label) => label.startsWith(phrase))) return 1;
+      if (labels.some((label) => words.every((word) => label.includes(word)))) return 2;
+      return 3;
+    };
+    return index
+      .filter(({ texts }) => words.every((word) => texts.some((text) => text.includes(word))))
+      .map(({ entry, labels }) => ({ entry, rank: rank(labels) }))
+      .sort((a, b) => a.rank - b.rank)
+      .map((item) => item.entry);
+  }, [query, index]);
   const current = Math.min(highlight, Math.max(results.length - 1, 0));
 
   const execute = (entry: CommandEntry) => {
@@ -539,7 +658,10 @@ export function CommandSearch({
     <RibbonMenu
       label={t("qat.searchPlaceholder")}
       trigger={SearchTrigger}
+      keepTriggerFocus
       triggerProps={{
+        listId,
+        activeId: results[current] ? listId + "-" + results[current].id : undefined,
         value: query,
         onChange: (value: string) => {
           setQuery(value);
@@ -557,6 +679,7 @@ export function CommandSearch({
       }}
     >
       <SearchResults
+        listId={listId}
         results={results}
         highlight={current}
         onHighlight={setHighlight}

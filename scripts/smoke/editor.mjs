@@ -245,7 +245,15 @@ try {
         assert.equal(mark.x-box.x,name==="形状"?16:22);
         assert.equal(mark.width,name==="形状"?12:14);
         assert.equal(mark.y-box.y,{"形状":135,"文本":83,"连接线":170}[name]);
-        await rows.first().hover();
+        if(name==="形状") await rows.first().hover();
+        if(name==="文本") {
+          assert.equal(await rows.nth(1).getAttribute("aria-checked"),"true");
+          await rows.nth(1).hover();
+        }
+        if(name==="连接线") {
+          assert.equal(await rows.last().getAttribute("aria-checked"),"true");
+          assert.equal(await rows.nth(5).getAttribute("aria-checked"),"false");
+        }
         if (process.env.EM_SHOTS)
           await menu.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
         await p.keyboard.press("End");

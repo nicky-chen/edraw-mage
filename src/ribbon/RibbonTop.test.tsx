@@ -294,6 +294,31 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
 });
 
 describe("功能区顶部 · 命令搜索", () => {
+  it("弹层保留输入焦点，中文组词中的回车和 Esc 不执行命令", async () => {
+    const view=renderRibbon();
+    const input=search();
+    input.focus();
+    fireEvent.change(input,{target:{value:"公式"}});
+    const list=await screen.findByRole("listbox");
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute("aria-controls",list.id);
+    fireEvent.keyDown(input,{key:"Enter",isComposing:true});
+    fireEvent.keyDown(input,{key:"Escape",keyCode:229});
+    expect(view.actions.openFormula).not.toHaveBeenCalled();
+    expect(input).toHaveValue("公式");
+    expect(list).toBeInTheDocument();
+    fireEvent.keyDown(input,{key:"Enter"});
+    expect(view.actions.openFormula).toHaveBeenCalledOnce();
+  });
+  it("按导出格式与扩展名进入相同的设置", async () => {
+    const view=renderRibbon();
+    for(const [query,kind] of [["EMF","svg"],["docx","docx"],["Visio","vsdx"],["PNG","image"]]){
+      fireEvent.change(search(),{target:{value:query}});
+      await screen.findByRole("listbox");
+      fireEvent.keyDown(search(),{key:"Enter"});
+      expect(view.actions.openExport).toHaveBeenLastCalledWith(kind);
+    }
+  });
   it("输入即筛：输入「主题」出结果，含 设计 / 主题；回车执行并切到它所在的选项卡", async () => {
     const view = renderRibbon();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
