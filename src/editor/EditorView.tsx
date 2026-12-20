@@ -19,7 +19,6 @@ import {
   exportErrorMessage,
   exportImages,
   exportPdfFile,
-  exportSvgFile,
   type BookKind,
   type ExportContext,
   type ImageExportOptions,
@@ -1313,12 +1312,11 @@ export function EditorView({
         setExportImageOpen(true);
         return;
       }
-      if (kind !== "pdf" && kind !== "svg") {
+      if (kind !== "pdf") {
         setBook(kind);
         return;
       }
-      const flow = kind === "pdf" ? exportPdfFile : exportSvgFile;
-      flow(exportContext())
+      exportPdfFile(exportContext())
         .then(() => undefined)
         .catch((error: unknown) => setActionError(exportErrorMessage(error, (key) => t(key))));
     },

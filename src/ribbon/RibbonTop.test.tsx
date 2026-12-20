@@ -203,8 +203,8 @@ describe("功能区顶部 · 「文件」弹层", () => {
     expect(more).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.click(more);
     const formats = await within(fourth).findByRole("group", { name: "导出为更多格式" });
-    expect(within(formats).getAllByRole("menuitem").map(row=>row.textContent)).toEqual(["Word","Excel","PPT","SVG","HTML"]);
-    fireEvent.click(within(formats).getByRole("menuitem", { name: "SVG" }));
+    expect(within(formats).getAllByRole("menuitem").map(row=>row.textContent)).toEqual(["Word","Excel","PPT","SVG/EMF","HTML","Visio"]);
+    fireEvent.click(within(formats).getByRole("menuitem", { name: "SVG/EMF" }));
     expect(view.actions.openExport).toHaveBeenCalledWith("svg");
     expect(within(menu).getByRole("menuitem", { name: "打开" })).toBeEnabled();
   });
@@ -219,7 +219,7 @@ describe("功能区顶部 · 「文件」弹层", () => {
     expect(row("新建")).toHaveAttribute("aria-expanded","true");
     fireEvent.mouseEnter(row("导出为更多格式"));
     expect(row("新建")).toHaveAttribute("aria-expanded","false");
-    fireEvent.keyDown(row("SVG"),{key:"Escape"});
+    fireEvent.keyDown(row("SVG/EMF"),{key:"Escape"});
     expect(row("导出为更多格式")).toHaveFocus();
     expect(within(root).queryByRole("group")).toBeNull();
     fireEvent.click(row("Mermaid绘图"));
@@ -271,14 +271,14 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
     const items = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.textContent);
-    expect(items).toEqual(["导出为图片", "导出为PDF", "Word","Excel","PPT","SVG","HTML", "打印"]);
+    expect(items).toEqual(["导出为图片", "导出为PDF", "Word","Excel","PPT","SVG/EMF","HTML","Visio", "打印"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "导出为图片" }));
     expect(view.actions.openExport).toHaveBeenCalledWith("image");
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("button", { name: "导出" }));
     const again = await screen.findByRole("menu", { name: "导出" });
-    fireEvent.click(within(again).getByRole("menuitem", { name: "SVG" }));
+    fireEvent.click(within(again).getByRole("menuitem", { name: "SVG/EMF" }));
     expect(view.actions.openExport).toHaveBeenCalledWith("svg");
   });
 

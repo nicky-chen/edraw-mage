@@ -48,9 +48,9 @@ try {
       await p.keyboard.press("Escape");
       assert(await row("新建").evaluate(el=>el===document.activeElement));
       await row("导出为更多格式").press("ArrowRight");
-      await row("SVG").waitFor();
+      await row("SVG/EMF").waitFor();
       await p.keyboard.press("ArrowLeft");
-      await row("SVG").waitFor({state:"detached"});
+      await row("SVG/EMF").waitFor({state:"detached"});
       const chooser = p.waitForEvent("filechooser");
       await p.getByRole("menuitem", { name: "导入", exact: true }).click();
       await (
@@ -191,10 +191,14 @@ try {
         await menu.getByRole("menuitem",{name:"导出为更多格式"}).hover();
         const more=menu.getByRole("group",{name:"导出为更多格式"});
         await more.waitFor();
-        assert.deepEqual(await more.getByRole("menuitem").allTextContents(),["Word","Excel","PPT","SVG","HTML"]);
+        assert.deepEqual(await more.getByRole("menuitem").allTextContents(),["Word","Excel","PPT","SVG/EMF","HTML","Visio"]);
         if (process.env.EM_SHOTS && ext==="docx") await p.screenshot({path:join(process.env.EM_SHOTS,"file-exports.png")});
         await more.getByRole("menuitem",{name:format,exact:true}).click();
         const dialog=p.getByRole("dialog",{name:"导出为 "+format});
+        if (format==="SVG/EMF") {
+          assert.equal(await dialog.getByRole("radio",{name:"SVG"}).getAttribute("aria-checked"),"true");
+          if (ext==="emf") await dialog.getByRole("radio",{name:"EMF"}).click();
+        }
         const pending=p.waitForEvent("download",{timeout:15000});
         await dialog.getByRole("button",{name:"导出",exact:true}).click();
         const download=await pending;
@@ -216,6 +220,15 @@ try {
       assert.match(readPart(book,"xl/worksheets/sheet2.xml"),/记录/);
       const ppt=await downloadBook("PPT","pptx");
       assert.equal(parts(ppt).filter(name=>/^ppt\/slides\/slide\d+\.xml$/.test(name)).length,2);
+      const visio=await downloadBook("Visio","vsdx");
+      assert.equal(parts(visio).filter(name=>/^visio\/media\/page\d+\.png$/.test(name)).length,2);
+      assert.match(readPart(visio,"visio/pages/pages.xml"),/订单.*复核/);
+      assert.match(readPart(visio,"visio/pages/_rels/page2.xml.rels"),/media\/page2.png/);
+      const svgFile=await downloadBook("SVG/EMF","svg");
+      assert.match(readFileSync(svgFile,"utf8"),/<svg/);
+      const emf=readFileSync(await downloadBook("SVG/EMF","emf"));
+      assert.equal(emf.readUInt32LE(40),0x464d4520);
+      assert.equal(emf.readUInt32LE(48),emf.length);
       const html=await downloadBook("HTML","html");
       const local=await browser.newPage();
       const requests=[];
@@ -230,7 +243,7 @@ try {
       await p.getByRole("button",{name:"导出",exact:true}).first().click();
       await p.getByRole("menuitem",{name:"HTML",exact:true}).click();
       await p.getByRole("dialog").getByRole("button",{name:"取消"}).click();
-      console.log("Word、Excel、PPT、离线网页双页下载、导航及取消通过");
+      console.log("Word、Excel、PPT、Visio、SVG/EMF、离线网页下载、导航及取消通过");
       const project = req => call("project",req);
       const broken = readFileSync(fixture,"utf8").replace(/复核">[^<]+/,'复核">bad!');
       await assert.rejects(project({kind:"import",data:Buffer.from(broken).toString("base64")}));

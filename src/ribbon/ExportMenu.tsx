@@ -8,6 +8,7 @@ import {
   Presentation,
   FileOutput,
   Globe,
+  Workflow,
 } from "lucide-react";
 import { PdfIcon, PrintIcon } from "./fileMenuIcons";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -19,6 +20,8 @@ import { Modal } from "@/components/ui/Modal";
 import {
   IMAGE_SCALES,
   exportErrorMessage,
+  exportSvgFile,
+  exportEmfFile,
   type ImageExportOptions,
   DEFAULT_IMAGE_OPTIONS,
 } from "@/lib/export";
@@ -33,6 +36,7 @@ const exportGlyphs = {
   pptx: Presentation,
   html: Globe,
   svg: FileOutput,
+  vsdx: Workflow,
 };
 
 export function FormatIcon({ format }: { format: (typeof MORE_FORMATS)[number] }) {
@@ -304,6 +308,8 @@ export function BookDialog({
 }) {
   const { t } = useTranslation();
   const [index, setIndex] = useState(0);
+  const [format, setFormat] = useState<"svg" | "emf">("svg");
+  const count = kind === "svg" ? 1 : pages.length;
   const [error, setError] = useState("");
   const task = useRef<AbortController | null>(null);
   useEffect(() => () => task.current?.abort(), []);
@@ -318,14 +324,17 @@ export function BookDialog({
     setIndex(1);
     setError("");
     try {
-      const saved = await exportBook(
-        kind,
-        context,
-        pages,
-        [t("export.columnNumber"), t("export.columnText")],
-        control.signal,
-        setIndex,
-      );
+      const saved =
+        kind === "svg"
+          ? await (format === "svg" ? exportSvgFile : exportEmfFile)(context, control.signal)
+          : await exportBook(
+              kind,
+              context,
+              pages,
+              [t("export.columnNumber"), t("export.columnText")],
+              control.signal,
+              setIndex,
+            );
       if (saved && !control.signal.aborted) close();
     } catch (e) {
       if (!control.signal.aborted) setError(exportErrorMessage(e, (k) => t(k)));
@@ -342,11 +351,27 @@ export function BookDialog({
       onClose={close}
     >
       <div className="flex flex-col gap-4 px-6 pb-5 pt-2 text-menu">
-        <p>{t(`export.detail.${kind}`)}</p>
+        {kind === "svg" && (
+          <OptionRow label={t("export.fileFormat")}>
+            <ChoiceChips<"svg" | "emf">
+              value={format}
+              options={(["svg", "emf"] as const).map((value) => ({
+                value,
+                label: value.toUpperCase(),
+              }))}
+              disabled={index > 0}
+              onPick={(value) => {
+                setFormat(value);
+                setError("");
+              }}
+            />
+          </OptionRow>
+        )}
+        <p>{t("export.detail." + (kind === "svg" ? format : kind))}</p>
         {index > 0 && (
           <div role="status">
-            {t("export.packProgress", { index, count: pages.length })}
-            <progress className="block w-full accent-primary" value={index} max={pages.length} />
+            {t("export.packProgress", { index, count })}
+            <progress className="block w-full accent-primary" value={index} max={count} />
           </div>
         )}
         {error && (

@@ -13,9 +13,9 @@ import { isTauri } from "@tauri-apps/api/core";
 import { assetGet, exportPdf, exportSvg, fileSave } from "@/lib/ipc";
 
 /** 文件菜单和快捷导出共用顺序。 */
-export const MORE_FORMATS = ["docx", "xlsx", "pptx", "svg", "html"] as const;
-export type BookKind = Exclude<(typeof MORE_FORMATS)[number], "svg">;
-export type ExportKind = "image" | "pdf" | "svg" | BookKind;
+export const MORE_FORMATS = ["docx", "xlsx", "pptx", "svg", "html", "vsdx"] as const;
+export type BookKind = (typeof MORE_FORMATS)[number];
+export type ExportKind = "image" | "pdf" | BookKind;
 
 /** 导出图片的选项。 */
 export interface ImageExportOptions {
@@ -233,7 +233,12 @@ export async function inlineAssetImages(svg: string): Promise<string> {
 }
 
 export async function rasterizePage(svg: string, scale: number): Promise<Uint8Array<ArrayBuffer>> {
+  return canvasToPng(await rasterCanvas(svg, scale));
+}
+
+async function rasterCanvas(svg: string, scale: number, limit = MAX_CANVAS_PIXELS) {
   const size = pixelSize(svgPageSize(svg), scale);
+  if (size.width * size.height > limit) throw new ExportError("packageLimit");
   const source = svgAtPixelSize(svg, size);
   const url = URL.createObjectURL(new Blob([source], { type: SVG_MIME }));
   try {
@@ -244,7 +249,7 @@ export async function rasterizePage(svg: string, scale: number): Promise<Uint8Ar
     const context = canvas.getContext("2d");
     if (!context) throw new ExportError("rasterize");
     context.drawImage(image, 0, 0, size.width, size.height);
-    return await canvasToPng(canvas);
+    return canvas;
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -278,6 +283,8 @@ const DOWNLOAD_GAP_MS = 300;
 const REVOKE_DELAY_MS = 10_000;
 
 const MIME_TYPES: Record<string, string> = {
+  emf: "image/emf",
+  vsdx: "application/vnd.ms-visio.drawing",
   html: "text/html;charset=utf-8",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -434,10 +441,14 @@ export async function exportPdfFile(context: ExportContext): Promise<boolean> {
 }
 
 /** 导出当前页为 SVG 文件（可独立打开）。返回是否保存（false = 用户取消）。 */
-export async function exportSvgFile(context: ExportContext): Promise<boolean> {
+export async function exportSvgFile(
+  context: ExportContext,
+  signal?: AbortSignal,
+): Promise<boolean> {
   const svg = await inlineAssetImages(
     new TextDecoder().decode(await exportSvg({ transparent: false })),
   );
+  signal?.throwIfAborted();
   const file: ExportFile = {
     stem: stemOf(context.title, context.labels, null),
     extension: "svg",
@@ -445,4 +456,21 @@ export async function exportSvgFile(context: ExportContext): Promise<boolean> {
     data: new TextEncoder().encode(svg),
   };
   return createFileSink(context.labels).open(file);
+}
+
+export async function exportEmfFile(context: ExportContext, signal: AbortSignal) {
+  const svg = await inlineAssetImages(
+    new TextDecoder().decode(await exportSvg({ transparent: false })),
+  );
+  signal.throwIfAborted();
+  const { encodeEmf } = await import("./emf");
+  const canvas = await rasterCanvas(svg, 2, Math.floor((128 * 1024 * 1024 - 248) / 4));
+  signal.throwIfAborted();
+  const image = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+  return createFileSink(context.labels).open({
+    stem: stemOf(context.title, context.labels, null),
+    extension: "emf",
+    number: null,
+    data: encodeEmf(image, svgPageSize(svg)),
+  });
 }

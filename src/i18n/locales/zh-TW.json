@@ -1423,7 +1423,7 @@
     "confirm": "匯出",
     "working": "正在匯出…",
     "pagesDone": "已匯出 {{done}} / {{total}} 頁",
-    "svg": "SVG",
+    "svg": "SVG/EMF",
     "filter": {
       "png": "PNG 圖片",
       "pdf": "PDF 檔案",
@@ -1431,7 +1431,9 @@
       "html": "離線網頁",
       "docx": "Word 文件",
       "xlsx": "Excel 活頁簿",
-      "pptx": "PowerPoint 簡報"
+      "pptx": "PowerPoint 簡報",
+      "vsdx": "Visio 繪圖",
+      "emf": "增強型中繼檔"
     },
     "error": {
       "rasterize": "圖片產生失敗",
@@ -1447,12 +1449,17 @@
       "docx": "每個繪圖頁作為一張圖片，分頁放入 Word。",
       "xlsx": "每頁產生一個工作表，包含整頁圖片和可編輯的圖形編號、文字。",
       "pptx": "每頁產生一張 16∶9 投影片，整頁繪圖作為一張圖片。",
-      "html": "所有頁面、圖片和頁面導覽儲存為一個檔案，可離線瀏覽和列印。"
+      "html": "所有頁面、圖片和頁面導覽儲存為一個檔案，可離線瀏覽和列印。",
+      "vsdx": "匯出所有頁面。每頁為一張可移動、縮放的圖片，無法單獨編輯圖形。",
+      "emf": "將目前頁面匯出為包含白底點陣圖的 EMF 檔案。無法單獨編輯圖形。",
+      "svg": "將目前頁面匯出為 SVG 向量圖，圖片嵌入檔案。"
     },
     "packTitle": "匯出為 {{format}}",
     "packProgress": "正在處理第 {{index}} 頁，共 {{count}} 頁",
     "columnNumber": "圖形編號",
-    "columnText": "文字"
+    "columnText": "文字",
+    "vsdx": "Visio",
+    "fileFormat": "檔案格式"
   },
   "mermaid": {
     "title": "Mermaid 繪圖",

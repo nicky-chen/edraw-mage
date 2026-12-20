@@ -13,8 +13,8 @@ const xml = (s: string) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
-const rels = (kind: string, targets: string[]) =>
-  `<Relationships xmlns="${pkg}/relationships">${targets.map((target, i) => `<Relationship Id="rId${i + 1}" Type="${office}/${kind}" Target="${target}"/>`).join("")}</Relationships>`;
+const rels = (kind: string, targets: string[], base = office) =>
+  `<Relationships xmlns="${pkg}/relationships">${targets.map((target, i) => `<Relationship Id="rId${i + 1}" Type="${base}/${kind}" Target="${target}"/>`).join("")}</Relationships>`;
 const override = (part: string, type: string) =>
   `<Override PartName="/${part}" ContentType="${mime}${type}+xml"/>`;
 
@@ -122,6 +122,75 @@ export function officePackage(kind: "docx" | "xlsx", headers: string[]) {
         ? `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="${drawing}/wordprocessingDrawing" xmlns:a="${drawing}/main" xmlns:pic="${drawing}/picture" xmlns:r="${office}">
       <w:body>${sections.join("")}<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>`
         : `<workbook xmlns="${spreadsheet}" xmlns:r="${office}"><sheets>${sections.join("")}</sheets></workbook>`,
+    );
+    return new Uint8Array(await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" }));
+  };
+  return { add, finish };
+}
+
+// VSDX 按英寸描述页面及图片，图片的关系相对于各自的 pageN.xml。
+export function visioPackage() {
+  const zip = new JSZip();
+  const visio = "http://schemas.microsoft.com/visio/2010/relationships";
+  const ns = `xmlns="http://schemas.microsoft.com/office/visio/2012/main" xmlns:r="${office}"`;
+  const pages: string[] = [];
+  const targets: string[] = [];
+  const types: string[] = [];
+  const part = (name: string, kind: string, body: string) => {
+    zip.file("visio/" + name + ".xml", body);
+    types.push(
+      `<Override PartName="/visio/${name}.xml" ContentType="application/vnd.ms-visio.${kind}+xml"/>`,
+    );
+  };
+  const cells = (props: Record<string, number>) =>
+    Object.entries(props)
+      .map(([key, value]) => `<Cell N="${key}" V="${value}"/>`)
+      .join("");
+  const add = (name: string, png: Uint8Array, width: number, height: number) => {
+    const n = pages.length + 1;
+    const w = width / 72,
+      h = height / 72;
+    const file = "page" + n;
+    const sheet = cells({ PageWidth: w, PageHeight: h, PageScale: 1, DrawingScale: 1 });
+    pages.push(
+      `<Page ID="${n - 1}" NameU="Page-${n}" Name="${xml(name)}"><PageSheet>${sheet}</PageSheet><Rel r:id="rId${n}"/></Page>`,
+    );
+    targets.push(file + ".xml");
+    const image = cells({
+      PinX: w / 2,
+      PinY: h / 2,
+      Width: w,
+      Height: h,
+      LocPinX: w / 2,
+      LocPinY: h / 2,
+      Angle: 0,
+      ImgOffsetX: 0,
+      ImgOffsetY: 0,
+      ImgWidth: w,
+      ImgHeight: h,
+      LinePattern: 0,
+      FillPattern: 0,
+    });
+    part(
+      "pages/" + file,
+      "page",
+      `<PageContents ${ns}><Shapes><Shape ID="1" Type="Foreign" Name="Page">${image}<ForeignData ForeignType="Bitmap" CompressionType="PNG"><Rel r:id="rId1"/></ForeignData></Shape></Shapes></PageContents>`,
+    );
+    zip.file(
+      "visio/pages/_rels/" + file + ".xml.rels",
+      rels("image", ["../media/" + file + ".png"]),
+    );
+    zip.file("visio/media/" + file + ".png", png);
+  };
+  const finish = async () => {
+    zip.file("_rels/.rels", rels("document", ["visio/document.xml"], visio));
+    part("document", "drawing.main", `<VisioDocument ${ns}><DocumentSettings/></VisioDocument>`);
+    zip.file("visio/_rels/document.xml.rels", rels("pages", ["pages/pages.xml"], visio));
+    part("pages/pages", "pages", `<Pages ${ns}>${pages.join("")}</Pages>`);
+    zip.file("visio/pages/_rels/pages.xml.rels", rels("page", targets, visio));
+    zip.file(
+      "[Content_Types].xml",
+      `<Types xmlns="${pkg}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>${types.join("")}</Types>`,
     );
     return new Uint8Array(await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" }));
   };

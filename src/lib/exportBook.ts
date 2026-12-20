@@ -58,7 +58,7 @@ img{display:block;width:100%;height:auto;background:white;box-shadow:0 1px 6px c
 }
 
 export async function exportBook(
-  kind: BookKind,
+  kind: Exclude<BookKind, "svg">,
   ctx: ExportContext,
   pages: PageSummary[],
   headers: string[],
@@ -79,7 +79,11 @@ export async function exportBook(
   const preview = kind === "xlsx" ? await pagesRender() : null;
   const html = kind === "html" ? htmlBook(title) : null;
   const archive =
-    kind === "html" ? null : (await import("./officePackage")).officePackage(kind, headers);
+    kind === "html"
+      ? null
+      : kind === "vsdx"
+        ? (await import("./officePackage")).visioPackage()
+        : (await import("./officePackage")).officePackage(kind, headers);
   let size = 0;
   for (const page of pages) {
     signal.throwIfAborted();

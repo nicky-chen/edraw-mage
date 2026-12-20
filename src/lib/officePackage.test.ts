@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import JSZip from "jszip";
-import { officePackage } from "./officePackage";
+import { encodeEmf } from "./emf";
+import { officePackage, visioPackage } from "./officePackage";
 import type { PagePreview } from "./types/bindings/PagePreview";
 
 const read = async (zip: JSZip, path: string) => {
@@ -38,4 +39,42 @@ describe("离线文档导出", () => {
       Array.from(doc.getElementsByTagName("a:blip"), (b) => b.getAttribute("r:embed")),
     ).toEqual(["rId1", "rId2"]);
   });
+});
+
+it("Visio 保留页名、纸张英寸尺寸和各自的图片关系", async () => {
+  const book = visioPackage();
+  book.add('A<"&', new Uint8Array([1]), 72, 144);
+  book.add("B", new Uint8Array([2]), 216, 72);
+  const zip = await JSZip.loadAsync(await book.finish());
+  const pages = await read(zip, "visio/pages/pages.xml");
+  expect(pages.querySelector("Page")?.getAttribute("Name")).toBe('A<"&');
+  expect(Array.from(pages.querySelectorAll('[N="PageWidth"]'), (n) => n.getAttribute("V"))).toEqual(
+    ["1", "3"],
+  );
+  const list = await read(zip, "visio/pages/_rels/pages.xml.rels");
+  for (const n of [1, 2]) {
+    expect(list.querySelector('[Id="rId' + n + '"]')?.getAttribute("Target")).toBe(
+      "page" + n + ".xml",
+    );
+    const links = await read(zip, "visio/pages/_rels/page" + n + ".xml.rels");
+    expect(links.querySelector("Relationship")?.getAttribute("Target")).toBe(
+      "../media/page" + n + ".png",
+    );
+    expect(await zip.file("visio/media/page" + n + ".png")!.async("uint8array")).toEqual(
+      new Uint8Array([n]),
+    );
+  }
+});
+it("EMF 保留纸张尺寸，像素按白底、从下到上 BGRX 存储", () => {
+  const data = new Uint8ClampedArray([1, 2, 3, 255, 0, 0, 0, 128, 0, 0, 0, 0, 255, 0, 0, 255]);
+  const bytes = encodeEmf({ width: 2, height: 2, data }, { width: 72, height: 72 });
+  const at = (offset: number) => new DataView(bytes.buffer).getUint32(offset, true);
+  expect(at(32)).toBe(2540);
+  expect(at(48)).toBe(bytes.length);
+  expect(at(52)).toBe(3);
+  expect(at(108)).toBe(81);
+  expect(at(108 + at(112))).toBe(14);
+  expect(Array.from(bytes.slice(228, -20))).toEqual([
+    255, 255, 255, 0, 0, 0, 255, 0, 3, 2, 1, 0, 127, 127, 127, 0,
+  ]);
 });

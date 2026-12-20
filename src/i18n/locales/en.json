@@ -1423,7 +1423,7 @@
     "confirm": "Export",
     "working": "Exporting…",
     "pagesDone": "Exported {{done}} / {{total}} pages",
-    "svg": "SVG",
+    "svg": "SVG/EMF",
     "filter": {
       "png": "PNG image",
       "pdf": "PDF document",
@@ -1431,7 +1431,9 @@
       "html": "Offline web page",
       "docx": "Word document",
       "xlsx": "Excel workbook",
-      "pptx": "PowerPoint presentation"
+      "pptx": "PowerPoint presentation",
+      "vsdx": "Visio drawing",
+      "emf": "Enhanced Metafile"
     },
     "error": {
       "rasterize": "Failed to render the image",
@@ -1447,12 +1449,17 @@
       "docx": "Each drawing page becomes a picture on its own Word page.",
       "xlsx": "Each sheet contains a page image and editable shape numbers and text.",
       "pptx": "Each drawing page becomes a picture on a separate 16∶9 slide.",
-      "html": "Save all pages, images and navigation in a single file for offline viewing and printing."
+      "html": "Save all pages, images and navigation in a single file for offline viewing and printing.",
+      "vsdx": "Export all pages. Each page is one movable, resizable image. Individual shapes cannot be edited.",
+      "emf": "Export the current page as an EMF containing a single bitmap on white. Individual shapes cannot be edited.",
+      "svg": "Export the current page as a vector SVG with embedded images."
     },
     "packTitle": "Export to {{format}}",
     "packProgress": "Processing page {{index}} of {{count}}",
     "columnNumber": "Shape number",
-    "columnText": "Text"
+    "columnText": "Text",
+    "vsdx": "Visio",
+    "fileFormat": "File format"
   },
   "mermaid": {
     "title": "Mermaid diagram",
