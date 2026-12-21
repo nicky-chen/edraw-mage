@@ -18,7 +18,7 @@ import { GridSetupDialog } from "@/ribbon/GridSetup";
 import { SmartShapeDialog } from "./SmartShapeDialog";
 import {LayoutDialog} from "./LayoutDialog";
 import { AiContext,AiWorkspace } from "@/components/LocalAi";
-import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CaptureDialog } from "@/ribbon/CaptureDialog";
@@ -929,8 +929,9 @@ export function EditorView({
   // 首次拿到视口尺寸时按整页适配；用户之后调整缩放不再被覆盖。
   // 带着记住的视图进来的（多文档切回来）不适配。
   const fitted = useRef(rememberedView !== undefined);
-  useEffect(() => {
-    if (fitted.current || viewport.width === 0) return;
+  // 与画布测量同在布局阶段完成，首帧可点击时插入命令就能读到正确缩放。
+  useLayoutEffect(() => {
+    if (fitted.current || viewport.width === 0 || viewport.height === 0) return;
     fitted.current = true;
     setZoom(fitZoom(viewport.width, viewport.height, pageSize));
   }, [viewport, pageSize]);

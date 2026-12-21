@@ -82,6 +82,19 @@ with sqlite3.connect(sys.argv[1]) as db:
     }
     assert.equal(await slider.inputValue(), "100");
     metrics.mounted = await nodes.count();
+    const native = process.env.EM_NATIVE === "1";
+    const ready = () => p.locator('canvas[data-native-canvas="gpu"]').waitFor();
+    let paints = 0;
+    if (native) {
+      p.on("request", (request) => {
+        if (request.url().endsWith("/native_canvas")) paints++;
+      });
+      const first = performance.now();
+      await p.locator("[data-renderer]").click();
+      await p.getByText(/原生 GPU/).last().click();
+      await ready();
+      metrics.nativeSwitchMs = Math.round(performance.now() - first);
+    }
     const viewport = p.locator("[data-canvas-viewport]");
     const centerId = () =>
       viewport.evaluate((el) => {
@@ -106,6 +119,11 @@ with sqlite3.connect(sys.argv[1]) as db:
     const before = await centerId();
     assert(before, "viewport is empty");
     await p.mouse.move(before.x, before.y);
+    if (native) {
+      await painted();
+      assert.equal(await p.locator("[data-renderer]").getAttribute("data-renderer"), "gpu");
+      assert.equal(paints, 1);
+    }
     await p.mouse.wheel(1650, 1120);
     await p.waitForFunction(
       (x) => document.querySelector('[data-canvas="page"]').getBoundingClientRect().left !== x,
@@ -114,6 +132,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     await painted();
     await p.mouse.move(120, 120);
     await painted();
+    if (native) await ready();
     const hit = await centerId();
     assert(hit && hit.id !== before.id);
     if (!baseline) {
@@ -173,6 +192,10 @@ with sqlite3.connect(sys.argv[1]) as db:
       await (await undo).finished();
       await painted();
       assert(Math.abs((await left()) - startX) < 1, "撤销后位置错误");
+      if (native) {
+        await ready();
+        metrics.nativeRequests = paints;
+      }
       metrics.pointerDragUndo = true;
     }
     const page = await call("scene_get", { zoom: 1 });

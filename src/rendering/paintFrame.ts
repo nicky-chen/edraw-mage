@@ -26,13 +26,22 @@ export function usePaintFrame(
   dimmed: boolean,
 ): PaintFrame {
   const { min_x, min_y, max_x, max_y } = bounds ?? {};
-  const visible = useMemo(() => {
-    const window =
+  const area = useMemo(
+    () =>
       min_x === undefined || min_y === undefined || max_x === undefined || max_y === undefined
         ? null
-        : { min_x, min_y, max_x, max_y };
-    return viewportItems(items ?? [], window, [editing, hovered, moving]);
-  }, [items, min_x, min_y, max_x, max_y, editing, hovered, moving]);
+        : { min_x, min_y, max_x, max_y },
+    [min_x, min_y, max_x, max_y],
+  );
+  const cropped = useMemo(() => viewportItems(items ?? [], area, []), [items, area]);
+  // 指针经过视口内的图形时内容不变，无需重扫整页或重新向 GPU 请求像素。
+  const visible = useMemo(() => {
+    if (!items || cropped === items) return cropped;
+    const pinned = [editing, hovered, moving];
+    return pinned.some((id) => id && !cropped.some((item) => item.id === id))
+      ? viewportItems(items, area, pinned)
+      : cropped;
+  }, [items, area, cropped, editing, hovered, moving]);
   const selected = useMemo(() => new Set(ids), [ids]);
   // 展开注释可能延伸至所属图形之外。
   const expandedNotes = notes === "expand" ? (items ?? null) : null;

@@ -98,7 +98,16 @@ impl Canvas {
         let transform = Affine::translate((req.left, req.top)) * Affine::scale(req.scale);
         let mut frame = vello::Scene::new();
         let mut next = HashMap::with_capacity(items.len());
+        // 巨幅总览可能一次引入数千段新文字。限制一次编码占用设备锁的时间，
+        // 超预算时继续显示完整的 SVG，避免新视口排在过期的冷启动帧之后。
+        // 普通编辑窗口允许完成一个批次，避免系统繁忙时反复冷启动。
+        const MIN_BATCH: usize = 256;
+        let started = std::time::Instant::now();
         for item in items {
+            if next.len() >= MIN_BATCH && started.elapsed() > std::time::Duration::from_secs(3) {
+                self.visible = next;
+                return Err(unavailable("视口矢量编码超时"));
+            }
             let part = match self.visible.remove(&item.id) {
                 Some((prior, part)) if prior == item => part,
                 _ => self.encode(&item)?,
