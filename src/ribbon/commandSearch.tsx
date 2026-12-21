@@ -145,6 +145,13 @@ const COMMANDS: CommandEntry[] = [
     run: ({ actions }) => actions.openFormula(),
   },
   {
+    id: "insert.map",
+    tab: "insert",
+    groupKey: "ribbon.groups.illustration",
+    labelKey: "ribbon.map",
+    run: ({ actions }) => actions.openMap(),
+  },
+  {
     id: "insert.timeline",
     tab: "insert",
     groupKey: "ribbon.groups.illustration",

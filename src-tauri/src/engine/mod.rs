@@ -28,6 +28,7 @@ mod layered;
 pub mod layers;
 pub mod layout;
 pub mod line_jump;
+mod maps;
 pub mod mermaid;
 pub mod model;
 #[cfg_attr(not(test), allow(dead_code))]

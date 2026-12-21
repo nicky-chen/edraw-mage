@@ -1821,5 +1821,22 @@
     "unsupported": "Copy this file to your device to open it",
     "limit": "Attachments per item must total 20 MB or less",
     "error": "Check the file and attachment name and try again"
+  },
+  "maps": {
+    "title": "Insert map",
+    "home": "Home",
+    "refresh": "Refresh",
+    "search": "Search maps",
+    "world": "World",
+    "country": "Countries",
+    "province": "China provinces",
+    "city": "China cities",
+    "source": "Map data from Natural Earth (public domain).",
+    "warning": "For illustration only. Unsuitable for official use.",
+    "projection": "Mercator projection exaggerates areas at high latitudes.",
+    "marker": "Circles indicate locations of cities or districts, without municipal boundaries.",
+    "insert": "Insert",
+    "empty": "No matching maps",
+    "error": "Unable to insert map"
   }
 }

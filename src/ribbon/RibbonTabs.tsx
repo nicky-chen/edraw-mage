@@ -299,7 +299,7 @@ function InsertTab() {
           <RibbonMenuIconItem icon="chart" label={t("insertMenu.echarts")} onPick={() => actions.openMaterials("echarts")} />
         </RibbonMenu>
         <BigButton icon="insertTimeline" label={b("timeline")} onClick={actions.openTimeline} />
-        <PlannedButton icon="insertMap" label={b("map")} />
+        <BigButton icon="insertMap" label={b("map")} onClick={actions.openMap} />
         <BigButton icon="insertMermaid" label={b("codeDiagram")} onClick={actions.openMermaid} />
       </RibbonGroup>
       <RibbonGroup label={g("parts")}>

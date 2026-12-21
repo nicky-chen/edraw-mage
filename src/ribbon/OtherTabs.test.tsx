@@ -85,9 +85,9 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 8、设计 0、视图 0、符号 15、高级 4", () => {
+  it("禁用项的数量：插入 7、设计 0、视图 0、符号 15、高级 4", () => {
     const expected: Record<string, number> = {
-      insert: 8,
+      insert: 7,
       design: 0,
       view: 0,
       symbols: 15,
@@ -200,11 +200,8 @@ describe("插入选项卡", () => {
     }
     fireEvent.click(screen.getByRole("button", {name:"时间线"}));
     expect(actions.openTimeline).toHaveBeenCalledOnce();
-    for (const name of ["地图"]) {
-      const button = screen.getByRole("button", { name });
-      expect(button, name).toBeDisabled();
-      expect(button, name).not.toHaveAttribute("aria-haspopup");
-    }
+    fireEvent.click(screen.getByRole("button", {name:"地图"}));
+    expect(actions.openMap).toHaveBeenCalledOnce();
     // Mermaid 绘图已经接上：能点，点了打开对话框
     const mermaid = screen.getByRole("button", { name: "Mermaid绘图" });
     expect(mermaid).toBeEnabled();

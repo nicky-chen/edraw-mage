@@ -269,6 +269,9 @@ impl StencilLibrary {
 
     /// 装载一个符号包（先按格式校验）。同一标识的包装过就替换。返回装进去的符号数。
     pub fn register(&mut self, pack: StencilPack) -> Result<usize, StencilError> {
+        if pack.source.id == "natural_earth" {
+            return Err(StencilError::BadSourceId(pack.source.id.clone()));
+        }
         pack.validate()?;
         self.packs
             .retain(|loaded| loaded.source.id != pack.source.id);
@@ -312,6 +315,9 @@ impl StencilLibrary {
 
     /// 按 `包/符号` 取符号。
     pub fn get(&self, key: &str) -> Option<Arc<StencilDef>> {
+        if let Some(id) = key.strip_prefix("natural_earth/") {
+            return super::maps::lookup(id);
+        }
         self.index
             .get(key)
             .map(|&(pack_at, stencil_at)| Arc::clone(&self.packs[pack_at].stencils[stencil_at]))
