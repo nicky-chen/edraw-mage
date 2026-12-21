@@ -9,6 +9,7 @@ pub(super) mod documents;
 mod projects;
 mod saved_styles;
 mod settings;
+mod user_libraries;
 
 pub(crate) use assets::AssetRecord;
 pub(super) mod slideshows;

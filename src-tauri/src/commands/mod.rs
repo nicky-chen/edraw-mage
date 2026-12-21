@@ -98,6 +98,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "style_default_set",
     "symbol_catalog",
     "stencil_import",
+    "library_edit",
     "symbol_save",
     "symbol_remove",
     "pages_render",

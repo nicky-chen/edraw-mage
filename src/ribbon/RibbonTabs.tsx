@@ -710,20 +710,14 @@ function ViewTab() {
 
 function SymbolsTab() {
   const { t } = useTranslation();
-  const { tool, setTool, openLibraryDialog, setDrawTool, drawTool, saveSelectionAsSymbol, scene } = useEditorActions();
+  const { tool, setTool, openLibraryDialog, newLibrary, setDrawTool, drawTool, saveSelectionAsSymbol, scene } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   return (
     <>
       <RibbonGroup label={g("library")}>
         <Stack>
-          {/* 新建库对应「我的库」，没实现 */}
-          <PlannedButton
-            icon="newLibrary"
-            label={b("newLibrary")}
-            variant="small"
-            iconSize={16}
-          />
+          <SmallButton icon="newLibrary" label={b("newLibrary")} onClick={newLibrary} />
           {/* 预定义库 = 符号库目录对话框 */}
           <SmallButton
             icon="predefinedLibrary"
@@ -802,7 +796,7 @@ function SymbolsTab() {
       </RibbonGroup>
       <RibbonGroup label={g("save")}>
         <BigButton iconSize={20} icon="saveSymbol" label={b("saveSymbol")}
-          disabled={!canSaveSymbol(scene)} onClick={saveSelectionAsSymbol}
+          disabled={!canSaveSymbol(scene)} onClick={() => saveSelectionAsSymbol()}
           description={t("library.saveSymbolHint")} />
       </RibbonGroup>
     </>

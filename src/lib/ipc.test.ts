@@ -54,6 +54,7 @@ import {
   stencilImport,
   symbolCatalog,
   symbolRemove,
+  libraryEdit,
   symbolSave,
   textFind,
   textReplace,
@@ -352,6 +353,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await symbolCatalog();
     await pagesRender();
     await stencilImport({ json: '{"schema":1}' });
+    await libraryEdit({kind:"create",name:"图库"});
     await symbolSave({ ids: ["a"], name: "方框" });
     await symbolRemove({ symbol: "my_library/box" });
     const restored = await restoreDocument();
@@ -401,6 +403,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["symbol_catalog", undefined],
       ["pages_render", undefined],
       ["stencil_import", { req: { json: '{"schema":1}' } }],
+      ["library_edit",{req:{kind:"create",name:"图库"}}],
       ["symbol_save", { req: { ids: ["a"], name: "方框" } }],
       ["symbol_remove", { req: { symbol: "my_library/box" } }],
       ["doc_restore", undefined],

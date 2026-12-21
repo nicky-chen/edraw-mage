@@ -209,6 +209,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("stencil_import", |state, body| {
             bridge(state, body, "req", commands::symbols::handle_stencil_import)
         }),
+        ("library_edit", |state, body| {
+            bridge(state, body, "req", commands::symbols::handle_library_edit)
+        }),
         ("symbol_save", |state, body| {
             bridge(state, body, "req", commands::symbols::handle_symbol_save)
         }),

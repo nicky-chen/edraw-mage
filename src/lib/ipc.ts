@@ -390,6 +390,10 @@ export function gluePointsOf(req: ElementIdRequest): Promise<Point[]> {
   return call<Point[]>("glue_points_get", { req });
 }
 
+export function libraryEdit(req: import("./types/bindings/LibraryEdit").LibraryEdit): Promise<string> {
+  return call<string>("library_edit", { req });
+}
+
 /** 符号目录（按分类分组，带缩略图路径）：内置符号在前，已装载的符号包各一组排在后面。 */
 export function symbolCatalog(): Promise<SymbolGroup[]> {
   return call<SymbolGroup[]>("symbol_catalog");

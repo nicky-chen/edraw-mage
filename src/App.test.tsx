@@ -4306,7 +4306,7 @@ describe("左栏与符号库", () => {
     expect(within(pane()).getByText("基本形状").closest("section")).toHaveTextContent("3");
   });
 
-  it("「管理」是下拉菜单：添加符号库 / 导入符号 / 收起全部 / 展开全部；Esc 只收菜单", async () => {
+  it("「管理」下拉含新建库 / 添加符号库 / 导入符号 / 收起全部 / 展开全部；Esc 只收菜单", async () => {
     const { container } = await openEditorWith({ selection: selectionOfRect });
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!input) throw new Error("符号库面板应有选文件的输入框");
@@ -4318,8 +4318,10 @@ describe("左栏与符号库", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["添加符号库…", "导入符号…", "收起全部", "展开全部"]);
+    ).toEqual(["新建库", "添加符号库…", "导入符号…", "收起全部", "展开全部"]);
     // 上下键在各项间移动；Esc 只收菜单：不清空选中，焦点回到「管理」
+    expect(document.activeElement).toHaveTextContent("新建库");
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
     expect(document.activeElement).toHaveTextContent("添加符号库…");
     fireEvent.keyDown(menu, { key: "ArrowDown" });
     expect(document.activeElement).toHaveTextContent("导入符号…");

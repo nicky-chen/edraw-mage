@@ -1905,5 +1905,17 @@
     "divide": "新增 {{count}} 等分連接點",
     "single": "請選擇一個未鎖定的圖形",
     "fixed": "只移除自訂連接點，保留圖形內建的連接點"
+  },
+  "localLibrary": {
+    "name": "符號庫名稱",
+    "rename": "重新命名",
+    "hide": "移出面板",
+    "remove": "刪除空庫",
+    "confirm": "刪除空庫「{{name}}」？",
+    "manage": "管理 {{name}}",
+    "duplicate": "名稱空白或已使用",
+    "error": "無法更新符號庫",
+    "removeSymbol": "從目前的庫刪除",
+    "removeConfirm": "從目前的庫刪除「{{name}}」？引用此符號的圖形將顯示為矩形。"
   }
 }

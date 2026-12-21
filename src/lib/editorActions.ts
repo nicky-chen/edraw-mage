@@ -221,7 +221,7 @@ export interface EditorActions {
    *  不限找空位的范围（`within` 为 null）。 */
   insertSymbolAt: (shape: ShapeKind, stencil: string | null, x: number, y: number) => void;
   /** 打开「存为符号」对话框：把当前唯一选中的图形存进「我的库」（符号库面板与画布右键菜单共用）。 */
-  saveSelectionAsSymbol: () => void;
+  saveSelectionAsSymbol: (library?: string) => void;
   /** 执行「存为符号」：把当前选中的图形以这个名称存进「我的库」（同名替换），成功后目录随即有它。
    *  失败时抛出，消息可直接展示。 */
   saveSymbol: (name: string) => Promise<void>;
@@ -415,6 +415,7 @@ export interface EditorActions {
   toggleVerticalText: () => void;
   commentsOpen?: boolean;
   toggleComments: () => void;
+  newLibrary: () => void;
 }
 
 const noop = () => undefined;
@@ -550,6 +551,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openMap: noop,
   toggleVerticalText: noop,
   toggleComments: noop,
+  newLibrary: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

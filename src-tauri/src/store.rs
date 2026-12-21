@@ -153,6 +153,22 @@ pub struct EngineState {
 
 impl EngineState {
     pub fn new(db: Database) -> Self {
+        match db.library_packs() {
+            Ok(packs) => {
+                for json in packs {
+                    use crate::engine::stencil;
+                    match stencil::StencilPack::parse(&json) {
+                        Ok(pack) if pack.source.id.starts_with(stencil::LOCAL_PREFIX) => {
+                            if let Err(error) = stencil::register(pack) {
+                                log::warn!("装载本地库失败 {error}");
+                            }
+                        }
+                        _ => log::warn!("忽略无效本地符号库"),
+                    }
+                }
+            }
+            Err(error) => log::warn!("读取本地符号库失败 {error}"),
+        }
         // 设置读一次就缓存在状态里。读不出来（库坏了）先按默认值走并在日志里报出来，不让应用
         // 起不来：坏掉的键在读取里已经各自退回默认值，能走到这里的只剩表本身读不了的硬错误。
         let settings = db.load_app_settings().unwrap_or_else(|err| {

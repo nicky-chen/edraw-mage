@@ -20,6 +20,10 @@ export function symbolName(t: Translate, symbol: Pick<SymbolSummary, "id" | "nam
   return symbol.name || t(`shape.${symbol.id}`);
 }
 
+export function isNamedLibrary(group: Pick<SymbolGroup, "category">): boolean {
+  return group.category.startsWith("pack/userlib_");
+}
+
 /** 这一组是不是「我的库」。 */
 export function isMyLibrary(group: Pick<SymbolGroup, "category">): boolean {
   return group.category === MY_LIBRARY_CATEGORY;

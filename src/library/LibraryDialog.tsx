@@ -5,7 +5,7 @@ import { Icon } from "@/components/icons/Icon";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
 import { useEditorActions } from "@/lib/editorActions";
-import { categoryName, isMyLibrary } from "@/lib/symbolNames";
+import { categoryName, isMyLibrary, isNamedLibrary } from "@/lib/symbolNames";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 
@@ -42,7 +42,9 @@ function LibraryDialogBody({ onClose }: { onClose: () => void }) {
 
   const groups = useMemo<LibraryGroup[]>(() => {
     const pack = (group: SymbolGroup) => group.category.startsWith("pack/");
-    const mine = symbols.filter((group) => isMyLibrary(group) && group.symbols.length > 0);
+    const mine = symbols.filter(
+      (group) => isNamedLibrary(group) || (isMyLibrary(group) && group.symbols.length > 0),
+    );
     return [
       {
         id: "builtin",
@@ -52,7 +54,9 @@ function LibraryDialogBody({ onClose }: { onClose: () => void }) {
       {
         id: "packs",
         name: t("library.dialogPacks"),
-        libraries: symbols.filter((group) => pack(group) && !isMyLibrary(group)),
+        libraries: symbols.filter(
+          (group) => pack(group) && !isMyLibrary(group) && !isNamedLibrary(group),
+        ),
       },
       { id: "mine", name: t("library.myLib"), libraries: mine },
     ]

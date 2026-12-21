@@ -402,6 +402,13 @@ const COMMANDS: CommandEntry[] = [
     run: ({ actions }) => actions.setTool("text"),
   },
   {
+    id: "symbols.newLibrary",
+    tab: "symbols",
+    groupKey: "ribbon.groups.library",
+    labelKey: "ribbon.newLibrary",
+    run: ({ actions }) => actions.newLibrary(),
+  },
+  {
     id: "symbols.library",
     tab: "symbols",
     groupKey: "ribbon.groups.library",

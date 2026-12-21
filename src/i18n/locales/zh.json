@@ -1905,5 +1905,17 @@
     "divide": "添加 {{count}} 等分连接点",
     "single": "请选择一个未锁定的图形",
     "fixed": "只移除自定义连接点，保留图形自带的连接点"
+  },
+  "localLibrary": {
+    "name": "符号库名称",
+    "rename": "重命名",
+    "hide": "移出面板",
+    "remove": "删除空库",
+    "confirm": "删除空库“{{name}}”？",
+    "manage": "管理 {{name}}",
+    "duplicate": "名称为空或已被使用",
+    "error": "无法更新符号库",
+    "removeSymbol": "从当前库删除",
+    "removeConfirm": "从当前库删除“{{name}}”？引用此符号的图形将显示为矩形。"
   }
 }

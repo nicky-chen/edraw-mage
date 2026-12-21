@@ -1905,5 +1905,17 @@
     "divide": "Divide into {{count}} parts",
     "single": "Select one unlocked shape",
     "fixed": "Remove custom points and keep built-in points"
+  },
+  "localLibrary": {
+    "name": "Library name",
+    "rename": "Rename",
+    "hide": "Hide from panel",
+    "remove": "Delete empty library",
+    "confirm": "Delete the empty library “{{name}}”?",
+    "manage": "Manage {{name}}",
+    "duplicate": "Enter a unique name",
+    "error": "Could not update library",
+    "removeSymbol": "Remove from this library",
+    "removeConfirm": "Remove “{{name}}” from this library? References will display as rectangles."
   }
 }

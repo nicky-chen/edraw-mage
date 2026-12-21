@@ -270,6 +270,7 @@ export function useEditorSession() {
    * 导入符号包（文件的 JSON 文本）。成功后重取符号目录，符号库面板与「形状」菜单随即有它；
    * 失败原样抛出（消息可直接展示），由调用方处理。
    */
+  const refreshSymbols = useCallback(async () => setSymbols(await symbolCatalog()), []);
   const importStencilPack = useCallback(async (json: string) => {
     const report = await stencilImport({ json });
     setSymbols(await symbolCatalog());
@@ -563,6 +564,7 @@ export function useEditorSession() {
     quickAdd,
     glueOf,
     importStencilPack,
+    refreshSymbols,
     page,
     editPorts,
     copyStyle,

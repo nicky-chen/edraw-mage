@@ -2154,13 +2154,13 @@ export function CanvasStage({
 
   // 指针事件挂在视口容器上而不是页面 SVG 上：页面外的灰色工作区同样能清空选择、拉出框选
   /** 拖入库时先还原文档，再用原选择集保存轮廓。 */
-  const dropInLibrary = async (originPan: Point, seq: number, canceled = false) => {
+  const dropInLibrary = async (originPan: Point, seq: number, target:HTMLElement, canceled = false) => {
     markLibrary(null);
     stopAutoPan();
     pressInSelection.current = null;
     onPanChange(originPan);
     const restored = await session.cancel(zoom);
-    if (!canceled && seq === pressSeq.current && canSaveSymbol(restored)) actions.saveSelectionAsSymbol();
+    if (!canceled && seq === pressSeq.current && canSaveSymbol(restored)) actions.saveSelectionAsSymbol(target.dataset.library);
   };
 
   /** 待拖的按下真的拖起来了：开手势。开手势也要等引擎往返，点得快时松开会先到——
@@ -2196,7 +2196,7 @@ export function CanvasStage({
     if (moving) {
       const target = libraryAt(released ?? current);
       if (target) {
-        if (released) await dropInLibrary(originPan, seq, released.canceled);
+        if (released) await dropInLibrary(originPan, seq, target, released.canceled);
         else if (canSaveSymbol(begun)) markLibrary(target);
         return;
       }
@@ -2584,8 +2584,9 @@ export function CanvasStage({
       return;
     }
     if (current.kind !== "gesture") return;
-    if (current.moving && libraryAt(sampleOf(event))) {
-      void dropInLibrary(current.originPan, pressSeq.current, event.type === "pointercancel");
+    const dropTarget=current.moving && libraryAt(sampleOf(event));
+    if (dropTarget) {
+      void dropInLibrary(current.originPan, pressSeq.current, dropTarget, event.type === "pointercancel");
       return;
     }
     markLibrary(null);

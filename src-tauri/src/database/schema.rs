@@ -78,6 +78,11 @@ CREATE TABLE IF NOT EXISTS project_paths (
     document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
     path TEXT NOT NULL UNIQUE, snapshot BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS user_libraries (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    pack TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS saved_styles (
     id TEXT PRIMARY KEY,
     family TEXT NOT NULL,

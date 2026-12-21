@@ -85,12 +85,12 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 5、设计 0、视图 0、符号 15、高级 4", () => {
+  it("禁用项的数量：插入 5、设计 0、视图 0、符号 14、高级 4", () => {
     const expected: Record<string, number> = {
       insert: 5,
       design: 0,
       view: 0,
-      symbols: 15,
+      symbols: 14,
       advanced: 4,
     };
     for (const tab of OTHER_TABS) {
@@ -760,11 +760,12 @@ describe("视图选项卡", () => {
 });
 
 describe("符号选项卡", () => {
-  it("预定义库打开符号库目录对话框；新建库禁用", () => {
+  it("预定义库打开符号库目录对话框；新建库调用创建动作", () => {
     const { actions } = renderTab("symbols");
     fireEvent.click(screen.getByRole("button", { name: "预定义库" }));
     expect(actions.openLibraryDialog).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "新建库" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "新建库" }));
+    expect(actions.newLibrary).toHaveBeenCalledOnce();
   });
 
   it("「选择」是切换按钮：从别的工具切回选择，按下态跟着工具走", () => {

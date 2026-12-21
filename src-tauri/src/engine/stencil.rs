@@ -273,6 +273,16 @@ impl StencilLibrary {
             return Err(StencilError::BadSourceId(pack.source.id.clone()));
         }
         pack.validate()?;
+        let previous = pack
+            .source
+            .id
+            .starts_with(LOCAL_PREFIX)
+            .then(|| {
+                self.packs
+                    .iter()
+                    .position(|p| p.source.id == pack.source.id)
+            })
+            .flatten();
         self.packs
             .retain(|loaded| loaded.source.id != pack.source.id);
         let mut ports = Vec::with_capacity(pack.stencils.len());
@@ -295,10 +305,13 @@ impl StencilLibrary {
                 .map(|(def, ports)| (key_of(&pack.source.id, &def.id), ports)),
         );
         let count = stencils.len();
-        self.packs.push(LoadedPack {
-            source: pack.source,
-            stencils,
-        });
+        self.packs.insert(
+            previous.unwrap_or(self.packs.len()),
+            LoadedPack {
+                source: pack.source,
+                stencils,
+            },
+        );
         self.reindex();
         Ok(count)
     }
@@ -491,7 +504,13 @@ pub fn load_dir(dir: &Path) -> LoadReport {
         let loaded = std::fs::read_to_string(&path)
             .map_err(|err| StencilError::Io(err.to_string()))
             .and_then(|json| StencilPack::parse(&json))
-            .and_then(register);
+            .and_then(|pack| {
+                if pack.source.id.starts_with(LOCAL_PREFIX) {
+                    Err(StencilError::BadSourceId(pack.source.id))
+                } else {
+                    register(pack)
+                }
+            });
         match loaded {
             Ok(count) => {
                 report.packs += 1;
@@ -876,6 +895,7 @@ fn expand(d: &str, sx: f64, sy: f64, tx: f64, ty: f64) -> String {
 /// 与导入的符号包是同一套格式（[`SCHEMA_VERSION`]），只是里面只有用户自己在画布上画出来的几何。
 /// 标识得合装载器的规矩（只认小写字母、数字与下划线），所以是下划线，不是文件名里的连字符。
 pub const MY_LIBRARY_ID: &str = "my_library";
+pub const LOCAL_PREFIX: &str = "userlib_";
 
 /// 「我的库」落在符号包目录里的文件名（不含 `.json`）。装载器不靠文件名认包，只看包里写的标识。
 pub const MY_LIBRARY_FILE: &str = "my-library";

@@ -11,4 +11,4 @@ ids: Array<string>,
 /**
  * 符号名称：用户填的，原样用（首尾空白去掉）。与「我的库」里已有的符号同名时替换它。
  */
-name: string, };
+name: string, library?: string, };

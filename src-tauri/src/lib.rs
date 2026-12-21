@@ -63,6 +63,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::settings::style_default_set,
         commands::symbols::symbol_catalog,
         commands::symbols::stencil_import,
+        commands::symbols::library_edit,
         commands::symbols::symbol_save,
         commands::symbols::symbol_remove,
         commands::edit::glue_points_get,
@@ -475,6 +476,10 @@ mod tests {
                 } }),
             ),
             ("symbol_catalog", json!({})),
+            (
+                "library_edit",
+                json!({"req":{"kind":"create","name":"自建库"}}),
+            ),
             (
                 "stencil_import",
                 json!({ "req": { "json": r#"{"schema":2,"source":{"id":"ipc_smoke","name":"联调桥冒烟","license":"","notice":""},"stencils":[{"id":"box","name":"方框","width":80.0,"height":60.0,"aspect":"variable","outline":"M0 0 H1 V1 H0 Z","details":"","filled":true}]}"# } }),

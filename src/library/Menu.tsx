@@ -59,12 +59,14 @@ const POPUP_MARGIN = 8;
  * 带触发按钮的下拉菜单：点按钮（或在其上按下箭头键）展开，浮层贴着按钮下沿。
  */
 export function DropdownMenu({
+  compact,
   label,
   icon,
   items,
 }: {
   label: string;
   icon: IconName;
+  compact?: boolean;
   items: readonly MenuItem[];
 }) {
   const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
@@ -83,6 +85,8 @@ export function DropdownMenu({
       <button
         ref={triggerRef}
         type="button"
+        aria-label={label}
+        title={label}
         aria-haspopup="menu"
         aria-expanded={anchor !== null}
         onClick={() => (anchor ? setAnchor(null) : open())}
@@ -94,7 +98,7 @@ export function DropdownMenu({
         className="flex items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:bg-secondary"
       >
         <Icon name={icon} size={16} className="text-current" />
-        {label}
+        {!compact && label}
       </button>
       {anchor && (
         <MenuPopup

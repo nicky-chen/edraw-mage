@@ -1069,6 +1069,19 @@ pub struct SymbolSaveRequest {
     pub ids: Vec<String>,
     /// 符号名称：用户填的，原样用（首尾空白去掉）。与「我的库」里已有的符号同名时替换它。
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub library: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/LibraryEdit.ts")]
+pub enum LibraryEdit {
+    Create { name: String },
+    Rename { id: String, name: String },
+    RemoveEmpty { id: String },
+    Import { id: String, json: String },
 }
 
 /// 存符号的结果。

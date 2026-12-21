@@ -4,7 +4,7 @@
 use tauri::State;
 
 use crate::engine::dto::{
-    StencilImportReport, StencilImportRequest, SymbolRemoveRequest, SymbolSaveReport,
+    LibraryEdit, StencilImportReport, StencilImportRequest, SymbolRemoveRequest, SymbolSaveReport,
     SymbolSaveRequest,
 };
 use crate::engine::shapes::{self, SymbolGroup};
@@ -32,6 +32,9 @@ pub fn handle_stencil_import(
 ) -> AppResult<StencilImportReport> {
     let pack = stencil::StencilPack::parse(&req.json)
         .map_err(|error| AppError::InvalidInput(error.to_string()))?;
+    if pack.source.id.starts_with(stencil::LOCAL_PREFIX) {
+        return Err(AppError::InvalidInput("此标识用于本地符号库".into()));
+    }
     let mut persisted = false;
     if let Some(dir) = &state.stencils_dir {
         let json = serde_json::to_string_pretty(&pack)?;
@@ -98,6 +101,73 @@ fn symbol_of_selection(
     Err(AppError::InvalidInput(reason.to_string()))
 }
 
+fn persist_library(state: &EngineState, pack: stencil::StencilPack) -> AppResult<String> {
+    let id = pack.source.id.clone();
+    let name = pack.source.name.trim();
+    if !id.starts_with(stencil::LOCAL_PREFIX) || name.is_empty() || name.chars().count() > 100 {
+        return Err(AppError::InvalidInput("无效的本地符号库".into()));
+    }
+    pack.validate()
+        .map_err(|e| AppError::InvalidInput(e.to_string()))?;
+    state.db.put_library(&pack)?;
+    stencil::register(pack).map_err(|e| AppError::InvalidInput(e.to_string()))?;
+    Ok(id)
+}
+
+pub fn handle_library_edit(state: &mut EngineState, req: LibraryEdit) -> AppResult<String> {
+    let pack = match req {
+        LibraryEdit::Create { name } => stencil::StencilPack {
+            schema: stencil::SCHEMA_VERSION,
+            source: stencil::PackSource {
+                id: format!(
+                    "{}{}",
+                    stencil::LOCAL_PREFIX,
+                    crate::engine::model::new_id()
+                ),
+                name: name.trim().into(),
+                license: String::new(),
+                notice: String::new(),
+            },
+            generator: String::new(),
+            stencils: vec![],
+        },
+        LibraryEdit::Rename { id, name } => {
+            let mut pack = state.db.library_pack(&id)?;
+            pack.source.name = name.trim().into();
+            pack
+        }
+        LibraryEdit::RemoveEmpty { id } => {
+            if !state.db.library_pack(&id)?.stencils.is_empty() {
+                return Err(AppError::InvalidInput("符号库非空".into()));
+            }
+            state.db.remove_library(&id)?;
+            stencil::unregister(&id);
+            return Ok(id);
+        }
+        LibraryEdit::Import { id, json } => {
+            let current = state.db.library_pack(&id)?;
+            if !current.stencils.is_empty() {
+                return Err(AppError::InvalidInput("请选择空库".into()));
+            }
+            let mut value: serde_json::Value = serde_json::from_str(&json)?;
+            let source = value
+                .get_mut("source")
+                .and_then(|v| v.as_object_mut())
+                .ok_or_else(|| AppError::InvalidInput("缺少符号包来源".into()))?;
+            source.insert("id".into(), id.into());
+            source.insert("name".into(), current.source.name.into());
+            stencil::StencilPack::parse(&value.to_string())
+                .map_err(|e| AppError::InvalidInput(e.to_string()))?
+        }
+    };
+    persist_library(state, pack)
+}
+#[tauri::command]
+pub fn library_edit(state: State<'_, SharedState>, req: LibraryEdit) -> AppResult<String> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_library_edit(&mut guard, req)
+}
+
 /// 把画布上选中的一个图形存成「我的库」里的符号（`my_library/<符号>`）：轮廓与细节线归一到单位框
 /// （[`stencil::symbol_from_shape`]）→ 写进符号包目录下固定的包 `my-library.json`（配了目录的话）→
 /// 重新登记「我的库」。只认恰好一个图形（见 [`symbol_of_selection`]）；文字、连接点不取。
@@ -115,6 +185,17 @@ pub fn handle_symbol_save(
         symbol_of_selection(super::active_page(editor)?, &req.ids, name)?
     };
     let symbol = def.id.clone();
+    if let Some(id) = req.library {
+        let mut pack = state.db.library_pack(&id)?;
+        let replaced = pack.upsert(def);
+        persist_library(state, pack)?;
+        return Ok(SymbolSaveReport {
+            id: stencil::key_of(&id, &symbol),
+            name: name.into(),
+            replaced,
+            persisted: true,
+        });
+    }
     let mut pack = stencil::my_library();
     let replaced = pack.upsert(def);
     let mut persisted = false;
@@ -145,6 +226,18 @@ pub fn symbol_save(
 /// 重新登记（删空了就从全局库卸掉，符号目录里不留一个空组）。先落盘再登记。
 /// 画布上引用它的图形不删，只是按替身（矩形）画——界面删之前要先提示这一点。
 pub fn handle_symbol_remove(state: &mut EngineState, req: SymbolRemoveRequest) -> AppResult<()> {
+    if let Some((lib, symbol)) = req
+        .symbol
+        .split_once('/')
+        .filter(|(lib, _)| lib.starts_with(stencil::LOCAL_PREFIX))
+    {
+        let mut pack = state.db.library_pack(lib)?;
+        if !pack.remove(symbol) {
+            return Err(AppError::NotFound(req.symbol));
+        }
+        persist_library(state, pack)?;
+        return Ok(());
+    }
     let prefix = format!("{}/", stencil::MY_LIBRARY_ID);
     let Some(id) = req.symbol.strip_prefix(&prefix) else {
         return Err(AppError::InvalidInput(format!(
@@ -618,6 +711,7 @@ mod tests {
             state,
             SymbolSaveRequest {
                 ids: ids.iter().map(|id| id.to_string()).collect(),
+                library: None,
                 name: name.to_string(),
             },
         )
@@ -636,6 +730,46 @@ mod tests {
             panic!("第 {index} 个元素应是文本框");
         };
         text.text.style.clone()
+    }
+
+    #[test]
+    fn named_library_round_trip_preserves_ids_and_isolates_duplicates() {
+        let _lock = my_library_guard();
+        let mut state = doc_state(None);
+        let create = || LibraryEdit::Create {
+            name: "样例".into(),
+        };
+        let lib = handle_library_edit(&mut state, create()).unwrap();
+        assert!(handle_library_edit(&mut state, create()).is_err());
+        let item = put_shape(&mut state, ShapeKind::Hexagon, 100., 80.);
+        let saved = handle_symbol_save(
+            &mut state,
+            SymbolSaveRequest {
+                ids: vec![item],
+                name: "图一".into(),
+                library: Some(lib.clone()),
+            },
+        )
+        .unwrap();
+        handle_library_edit(
+            &mut state,
+            LibraryEdit::Rename {
+                id: lib.clone(),
+                name: "样例二".into(),
+            },
+        )
+        .unwrap();
+        let remove = LibraryEdit::RemoveEmpty { id: lib.clone() };
+        assert!(handle_library_edit(&mut state, remove.clone()).is_err());
+        stencil::unregister(&lib);
+        let mut reopened = EngineState::new(state.db);
+        assert!(stencil::lookup(&saved.id).is_some());
+        assert_eq!(stencil::pack(&lib).unwrap().source.name, "样例二");
+        handle_symbol_remove(&mut reopened, SymbolRemoveRequest { symbol: saved.id }).unwrap();
+        assert!(stencil::pack(&lib).unwrap().stencils.is_empty());
+        handle_library_edit(&mut reopened, remove).unwrap();
+        assert!(reopened.db.library_packs().unwrap().is_empty());
+        assert!(stencil::pack(&lib).is_none());
     }
 
     #[test]

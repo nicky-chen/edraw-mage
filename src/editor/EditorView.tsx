@@ -72,7 +72,7 @@ import {
   quickStyleCatalog,
   selectByKind,
   setTextStyleOf,
-  symbolCatalog,
+  libraryEdit,
   symbolRemove,
   symbolSave,
 } from "@/lib/ipc";
@@ -82,11 +82,11 @@ import {
   type SystemClipboardContent,
 } from "@/lib/systemClipboard";
 import { runLayerAction } from "@/lib/layers";
-import { isMyLibrary, MY_LIBRARY_CATEGORY, splitSymbolId } from "@/lib/symbolNames";
+import { MY_LIBRARY_CATEGORY, splitSymbolId } from "@/lib/symbolNames";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
-import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
+
 import type { TextHit } from "@/lib/types/bindings/TextHit";
 import { CanvasStage } from "./CanvasStage";
 import { useImageActions } from "./imageActions";
@@ -377,7 +377,7 @@ export function EditorView({
   const [materialMemory]=useState(()=>new Map<string,{query:string;offset:number;category:string;values:string}>());
   const [railActive, setRailActive] = useState<RailItemId>("symbols");
   /** 「存为符号」对话框开没开（符号库面板的按钮与画布右键菜单都经 `saveSelectionAsSymbol` 打开它）。 */
-  const [saveSymbolOpen, setSaveSymbolOpen] = useState(false);
+  const [saveTarget,setSaveTarget]=useState<string|null>(null);
   /** 「超链接」「注释」对话框：右键菜单与「插入 → 其他」都经动作上下文打开它们。 */
   const [linkDialogOpen, setLinkDialogOpen] = useState<false | "links" | "mapping">(false);
   const [attachmentId, setAttachmentId] = useState<string>();
@@ -704,20 +704,25 @@ export function EditorView({
   const closeLayers = useCallback(() => setLayersDoc(null), []);
   const layersOpen = layersDoc !== null && layersDoc === docId;
   const insert = session.insert;
-  /**
-   * 符号目录：会话建立时取的那份，加上编辑器自己后来重取的（存 / 删「我的库」的符号之后——那是全局库里
-   * 的一个包，会话不会替我们重取）。会话后来又取了新的一份（导入符号包），重取的那份就作废。
-   */
-  const [ownCatalog, setOwnCatalog] = useState<{
-    base: SymbolGroup[];
-    groups: SymbolGroup[];
-  } | null>(null);
-  const symbols =
-    ownCatalog && ownCatalog.base === session.symbols ? ownCatalog.groups : session.symbols;
-  const refreshCatalog = useCallback(
-    async () => setOwnCatalog({ base: session.symbols, groups: await symbolCatalog() }),
-    [session.symbols],
-  );
+  const {symbols,refreshSymbols:refreshCatalog}=session;
+  const [naming,setNaming]=useState<string|null>(null);
+  const creatingLibrary=useRef(false);
+  const newLibrary=async()=>{
+    if(creatingLibrary.current)return;
+    creatingLibrary.current=true;
+    try{
+      const title=t("library.myLib");
+      let i=1;
+      while(symbols.some(group=>group.name===`${title} (${i})`))i++;
+      const id=await libraryEdit({kind:"create",name:`${title} (${i})`});
+      await refreshCatalog();
+      setSidebarOpen(true);
+      setRailActive("symbols");
+      setNaming(id);
+    }catch{
+      setActionError(t("localLibrary.error"));
+    }finally{creatingLibrary.current=false;}
+  };
   const symbolOf = useCallback(
     (id: string) => symbols.flatMap((group) => group.symbols).find((item) => item.id === id),
     [symbols],
@@ -839,12 +844,13 @@ export function EditorView({
    *  刚存的符号会看不见）。 */
   const saveSymbol = useCallback(
     async (name: string) => {
-      await symbolSave({ ids: scene?.selection?.ids ?? [], name });
+      const category=saveTarget??MY_LIBRARY_CATEGORY;
+      await symbolSave({ ids: scene?.selection?.ids ?? [], name, library:category===MY_LIBRARY_CATEGORY?undefined:category.slice(5) });
       await refreshCatalog();
-      if (!libraryCategories.includes(MY_LIBRARY_CATEGORY))
-        changeLibraryCategories([...libraryCategories, MY_LIBRARY_CATEGORY]);
+      if (!libraryCategories.includes(category))
+        changeLibraryCategories([...libraryCategories, category]);
     },
-    [scene, refreshCatalog, libraryCategories, changeLibraryCategories],
+    [scene, refreshCatalog, libraryCategories, changeLibraryCategories, saveTarget],
   );
   /** 从「我的库」删掉一个符号（引擎拒收时原样抛出原因）：删完重取符号目录，面板照旧。 */
   const removeLibrarySymbol = useCallback(
@@ -1292,7 +1298,8 @@ export function EditorView({
       if (format === "elements") void paste(data?.kind === "elements" ? data : null);
       else if (data?.kind === "text") void pasteText(data.text);
     },
-    saveSelectionAsSymbol: () => setSaveSymbolOpen(true),
+    saveSelectionAsSymbol: (library) => setSaveTarget(library??MY_LIBRARY_CATEGORY),
+    newLibrary:()=>void newLibrary(),
     saveSymbol,
     removeLibrarySymbol,
     // 「背景视图」这类入口要把功能区带到某个选项卡
@@ -1582,7 +1589,7 @@ export function EditorView({
             (railActive === "text" ? (
               <TextPane />
             ) : railActive==="symbols"? (
-              <LibraryPane onOpenDialog={() => setLibraryOpen(true)} />
+              <LibraryPane onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
           {stage}
           {ai.task?<AiWorkspace key={ai.task} zoom={zoom}/>:<RightRail active={panel} resume={lastPanel} onSelect={changePanel} />}
@@ -1639,11 +1646,11 @@ export function EditorView({
         />
         <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
         {metaDialogs}
-        {saveSymbolOpen && (
+        {saveTarget && (
           <SaveSymbolDialog
-            existingNames={(symbols.find(isMyLibrary)?.symbols ?? []).map((symbol) => symbol.name)}
+            existingNames={(symbols.find(group=>group.category===saveTarget)?.symbols ?? []).map((symbol) => symbol.name)}
             onSave={saveSymbol}
-            onClose={() => setSaveSymbolOpen(false)}
+            onClose={() => setSaveTarget(null)}
           />
         )}
         <FindReplaceDialog
