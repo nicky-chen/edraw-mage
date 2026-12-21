@@ -30,6 +30,9 @@ pub enum ProjectRequest {
     Delete { id: String },
     Restore { id: String },
     Recover { id: String, name: String },
+    RenameDocument { id: String, name: String },
+    Location { id: String },
+    Reveal { id: String },
     RecoveryList,
     DismissRecovery { entries: Vec<(String, f64)> },
     RecoverMany { copies: Vec<(String, String)> },
@@ -54,6 +57,9 @@ pub enum ProjectReply {
     },
     Done,
     Cancelled,
+    LocalPath {
+        path: Option<String>,
+    },
     RecoveryRows {
         docs: Vec<crate::engine::dto::DocumentMeta>,
     },
@@ -175,6 +181,14 @@ pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult
             state.db.change_record(&id, None)?;
             ProjectReply::Done
         }
+        RenameDocument { id, name } => {
+            let name = check_name(&name)?;
+            state.db.rename_document(&id, name)?;
+            if let Some(editor) = state.editor.as_mut().filter(|e| e.doc.id == id) {
+                editor.doc.title = name.to_string();
+            }
+            ProjectReply::Done
+        }
         RecoveryList => ProjectReply::RecoveryRows {
             docs: state.db.recovery_list()?,
         },
@@ -215,7 +229,7 @@ pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult
             }
             ProjectReply::Done
         }
-        Open | Save { .. } => ProjectReply::Cancelled,
+        Open | Save { .. } | Location { .. } | Reveal { .. } => ProjectReply::Cancelled,
     })
 }
 
@@ -227,6 +241,33 @@ pub async fn project(
     use ProjectRequest::*;
     let lock = || state.lock().map_err(|_| AppError::StateLock);
     match req {
+        Location { id } => Ok(ProjectReply::LocalPath {
+            path: lock()?.db.project_path(&id)?,
+        }),
+        Reveal { id } => {
+            let path = lock()?.db.project_path(&id)?.ok_or_else(missing)?;
+            let folder = std::path::Path::new(&path)
+                .parent()
+                .filter(|p| p.is_absolute() && p.is_dir())
+                .ok_or_else(missing)?;
+            let opener = if cfg!(target_os = "macos") {
+                "/usr/bin/open"
+            } else if cfg!(windows) {
+                "explorer.exe"
+            } else {
+                "xdg-open"
+            };
+            let folder = folder.to_path_buf();
+            tauri::async_runtime::spawn_blocking(move || {
+                std::process::Command::new(opener).arg(folder).status()
+            })
+            .await
+            .map_err(|e| AppError::Io(e.to_string()))?
+            .map_err(|e| AppError::Io(e.to_string()))?
+            .success()
+            .then_some(ProjectReply::Done)
+            .ok_or_else(|| AppError::Io("无法打开文件夹".into()))
+        }
         Open => {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .add_filter("emage / draw.io", &["emage", "drawio", "xml"])
@@ -285,5 +326,37 @@ pub async fn project(
             Ok(ProjectReply::Done)
         }
         other => handle_project(&mut *lock()?, other),
+    }
+}
+
+#[test]
+fn tab_names_do_not_switch_the_editor_or_erase_an_empty_named_document() {
+    use ProjectRequest::*;
+    let mut state = EngineState::in_memory();
+    let a = doc::handle_doc_new(&mut state, Default::default())
+        .unwrap()
+        .doc
+        .id;
+    let b = doc::handle_doc_new(&mut state, Default::default())
+        .unwrap()
+        .doc
+        .id;
+    let rename = |id: &String, name: &str| RenameDocument {
+        id: id.clone(),
+        name: name.into(),
+    };
+    assert!(handle_project(&mut state, rename(&a, "   ")).is_err());
+    handle_project(&mut state, rename(&a, " alpha ")).unwrap();
+    assert_eq!(state.editor.as_ref().unwrap().doc.id, b);
+    assert_eq!(state.db.load_document(&a).unwrap().unwrap().title, "alpha");
+    assert!(!state.db.blank_document_is_untouched(&a).unwrap());
+    handle_project(&mut state, rename(&b, "beta")).unwrap();
+    assert_eq!(state.editor.as_ref().unwrap().doc.title, "beta");
+    assert_eq!(state.db.load_document(&b).unwrap().unwrap().title, "beta");
+    for action in [Location { id: a }, Reveal { id: b }] {
+        assert!(matches!(
+            handle_project(&mut state, action),
+            Ok(ProjectReply::Cancelled)
+        ));
     }
 }

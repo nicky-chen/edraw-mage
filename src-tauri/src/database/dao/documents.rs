@@ -372,6 +372,16 @@ impl Database {
         Ok(())
     }
 
+    /// 只改库内标题，工程文件路径保持不变。命名过的空白草稿也要保留。
+    pub fn rename_document(&self, id: &str, title: &str) -> AppResult<()> {
+        if self.conn.execute(
+            "UPDATE documents SET title=?2, edited=1, recovery_hidden=0, updated_at=MAX(updated_at+1,?3) WHERE id=?1 AND title<>?2",
+            params![id,title,now_ms()])? == 0 && !self.conn.prepare("SELECT 1 FROM documents WHERE id=?1")?.exists([id])?{
+            return Err(missing(id));
+        }
+        Ok(())
+    }
+
     /// 删除文档（页面随外键一并删掉）。
     pub fn delete_document(&self, id: &str) -> AppResult<()> {
         let touched = self

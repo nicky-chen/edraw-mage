@@ -2,4 +2,4 @@
 import type { DocumentMeta } from "./DocumentMeta";
 import type { SceneDto } from "./SceneDto";
 
-export type ProjectReply = { "kind": "file", data: string, title: string, } | { "kind": "opened", scene: SceneDto, warnings: Array<string>, } | { "kind": "changed", changed: boolean, } | { "kind": "records", rows: Array<[string, string, number]>, } | { "kind": "done" } | { "kind": "cancelled" } | { "kind": "recovery_rows", docs: Array<DocumentMeta>, };
+export type ProjectReply = { "kind": "file", data: string, title: string, } | { "kind": "opened", scene: SceneDto, warnings: Array<string>, } | { "kind": "changed", changed: boolean, } | { "kind": "records", rows: Array<[string, string, number]>, } | { "kind": "done" } | { "kind": "cancelled" } | { "kind": "local_path", path: string | null, } | { "kind": "recovery_rows", docs: Array<DocumentMeta>, };
