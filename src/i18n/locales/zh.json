@@ -761,7 +761,11 @@
       "deselect": "取消选择 / 取消拖动",
       "slideNext": "演示：下一页",
       "slidePrev": "演示：上一页",
-      "slideExit": "演示：退出"
+      "slideExit": "演示：退出",
+      "treeChild": "添加子主题或下属",
+      "treeParent": "插入父主题或上级",
+      "treeSibling": "添加同级主题或同事",
+      "treeBefore": "在当前节点前插入同级"
     },
     "option": {
       "dashSolid": "实线",

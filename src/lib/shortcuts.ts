@@ -6,6 +6,7 @@
  * 出现其实没接的按键；反过来新接了快捷键要在这里补一行。
  */
 
+import type { BranchAction } from "./types/bindings/BranchAction";
 import { keyLabel } from "@/lib/shortcutFormat";
 
 /** 一条快捷键：`id` 对应词条 `panel.shortcut.<id>`，`combo` 是按键组合。 */
@@ -122,4 +123,29 @@ export function formatCombo(combo: readonly string[], isMac: boolean): string {
     .sort((a, b) => rank(a.token) - rank(b.token) || a.index - b.index)
     .map(({ token }) => formatKey(token, isMac))
     .join(" ");
+}
+
+/** 只在树形文档选中单个节点时接管。工具栏与表单中的 Tab 保持原行为。 */
+const branchKeys: ReadonlyArray<Shortcut & { action: BranchAction }> = [
+  { id: "treeChild", action: "child", combo: ["tab"] },
+  { id: "treeParent", action: "parent", combo: ["shift", "tab"] },
+  { id: "treeSibling", action: "sibling", combo: ["enter"] },
+  { id: "treeBefore", action: "before", combo: ["shift", "enter"] },
+];
+function treeDocument(category?: string) {
+  return category === "mindmap" || category === "org";
+}
+export function branchShortcut(category: string | undefined, key: string, shift: boolean) {
+  if (!treeDocument(category)) return;
+  return branchKeys.find(
+    (row) => row.combo.at(-1) === key.toLowerCase() && row.combo.includes("shift") === shift,
+  )?.action;
+}
+export function workspaceShortcuts(category?: string): readonly Shortcut[] {
+  return treeDocument(category)
+    ? [
+        ...branchKeys,
+        ...EDITOR_SHORTCUTS.filter((row) => row.id !== "editText" || row.combo[0] !== "enter"),
+      ]
+    : EDITOR_SHORTCUTS;
 }

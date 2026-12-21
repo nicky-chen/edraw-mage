@@ -180,6 +180,16 @@ try {
     await guide.waitFor({ state: "detached" });
     await lib.waitFor();
     await shot("compact");
+    await tab("首页").click();
+    await btn("图表").click();
+    await btn("折线图").click();
+    await fire("doc_new_from_template", () => btn("网站访问量趋势图").click());
+    await p.waitForFunction(() => {
+      const page = document.querySelector("[data-canvas=page]")?.getBoundingClientRect();
+      const view = document.querySelector("[data-canvas-viewport]")?.getBoundingClientRect();
+      return page && view && page.width > 0 && page.left >= view.left && page.right <= view.right;
+    });
+    await shot("compact-fit");
     assert.deepEqual(errors, []);
   });
   await withBridge(db, async (call) => {

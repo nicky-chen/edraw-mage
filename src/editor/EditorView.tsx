@@ -1,3 +1,4 @@
+import {branchShortcut} from "@/lib/shortcuts";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import { DiagramTools } from "./DiagramTools";
 import { defaultGroups, workspaceLibrary } from "@/lib/templateWorkspace";
@@ -633,13 +634,13 @@ export function EditorView({
       const editKind = editTarget
         ? session.scene?.items.find((item) => item.id === editTarget)?.kind
         : undefined;
-      if (editTarget && editKind==="shape" && (workspace?.category==="mindmap" || workspace?.category==="org")
+      const branch = branchShortcut(workspace?.category,event.key,event.shiftKey);
+      if (branch && editTarget && editKind==="shape" && tool==="select" && !session.inGesture()
         && !mod && !event.altKey && !event.isComposing && !event.defaultPrevented
-        && (event.key==="Tab" || event.key==="Enter")
         && (!(target instanceof Element) || target===document.body || target.closest("[data-canvas-viewport]"))
         && !selectionCaps(session.scene).focus?.protection?.connect && !selectionCaps(session.scene).allLocked) {
         event.preventDefault();
-        if(!event.repeat)void addBranch(editTarget,event.key==="Tab"?(event.shiftKey?"parent":"child"):(event.shiftKey?"before":"sibling"));
+        if(!event.repeat)void addBranch(editTarget,branch);
       } else if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         void session.remove(zoom);
@@ -736,6 +737,7 @@ export function EditorView({
   }, [
     session,
     addBranch,
+    tool,
     workspace,
     zoom,
     slideshow,

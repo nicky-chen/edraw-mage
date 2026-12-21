@@ -30,6 +30,7 @@ import {
 } from "@/lib/shadowKinds";
 import {
   EDITOR_SHORTCUTS,
+  workspaceShortcuts,
   SLIDESHOW_SHORTCUTS,
   formatCombo,
   groupShortcuts,
@@ -175,7 +176,8 @@ function ShortcutList({ shortcuts }: { shortcuts: readonly Shortcut[] }) {
  */
 function WorkspaceShortcuts({needle}:{needle:string}) {
   const {t}=useTranslation();
-  const rows=[...EDITOR_SHORTCUTS,...SLIDESHOW_SHORTCUTS].filter(row=>hit(needle,t(`panel.shortcut.${row.id}`)));
+  const category=useEditorActions().scene?.doc?.workspace?.category;
+  const rows=[...workspaceShortcuts(category),...SLIDESHOW_SHORTCUTS].filter(row=>hit(needle,t(`panel.shortcut.${row.id}`)));
   return rows.length?<ShortcutList shortcuts={rows}/>:<p className="p-4">{t("panel.noResults",{query:needle})}</p>;
 }
 

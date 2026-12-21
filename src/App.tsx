@@ -346,9 +346,10 @@ export default function App() {
         title: t(`template.${template}`, { defaultValue: template }),
       });
       navSeq.current += 1;
-      // 模板按 100% 打开（不自动整页适配）：记一份初始视口，编辑器就当它是「记住的视图」
-      const initial = { zoom: 1, pan: { x: 0, y: 0 } };
-      docViews.current[next.doc.id] = initial;
+      // 窄窗里让编辑器按实际剩余画布整页适配，宽窗保留 100%。
+      const initial = window.matchMedia?.("(max-width: 959px)").matches
+        ? undefined : { zoom: 1, pan: { x: 0, y: 0 } };
+      if (initial) docViews.current[next.doc.id] = initial;
       setCurrentId(next.doc.id);
       setEditorKey(next.doc.id);
       setMountedView(initial);

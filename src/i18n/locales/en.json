@@ -761,7 +761,11 @@
       "deselect": "Deselect / cancel a drag",
       "slideNext": "Slideshow: next page",
       "slidePrev": "Slideshow: previous page",
-      "slideExit": "Slideshow: exit"
+      "slideExit": "Slideshow: exit",
+      "treeChild": "Add child or subordinate",
+      "treeParent": "Insert parent or manager",
+      "treeSibling": "Add sibling or colleague",
+      "treeBefore": "Add sibling before"
     },
     "option": {
       "dashSolid": "Solid",
