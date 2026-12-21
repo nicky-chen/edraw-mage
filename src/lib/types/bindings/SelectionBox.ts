@@ -32,8 +32,4 @@ can_raise?: boolean, can_lower?: boolean,
 /**
  * 排列单元的相邻边界间距。不存在统一间距时省略。
  */
-horizontal_gap?: number, vertical_gap?: number, can_boolean?: boolean, smart?: SmartSelection, 
-/**
- * 选中时可拖出的连接控件。与真实端口同序，位置只作显示。
- */
-link_handles?: Array<Point>, fold_handles?: Array<FoldHandle>, };
+horizontal_gap?: number, vertical_gap?: number, can_boolean?: boolean, smart?: SmartSelection, link_handles?: Array<Point>, fold_handles?: Array<FoldHandle>, };

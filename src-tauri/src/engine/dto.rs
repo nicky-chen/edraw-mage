@@ -291,7 +291,7 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub smart: Option<super::smart_shape::SmartSelection>,
-    /// 选中时可拖出的连接控件。与真实端口同序，位置只作显示。
+    // 选中时可拖出的连接控件。与真实端口同序，位置只作显示。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link_handles: Option<Vec<Point>>,
