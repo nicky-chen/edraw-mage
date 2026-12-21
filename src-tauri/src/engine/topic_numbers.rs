@@ -16,11 +16,11 @@ pub enum TopicFormat {
     LowerRoman,
 }
 
+/// `levels` 为 0 时对所有层编号。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/TopicNumbering.ts")]
 pub struct TopicNumbering {
     pub format: TopicFormat,
-    /// 0 表示所有层。
     pub levels: u8,
 }
 

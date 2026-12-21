@@ -2,6 +2,7 @@
 
 /**
  * `export_svg` 入参：把一页写成 SVG 文件（不给 `page` 是当前页）。
+ * 指定 `thumbnail` 时仅导出对应元素的透明缩略图，仍按整页解析连接线。
  */
 export type ExportSvgRequest = { 
 /**
@@ -11,8 +12,4 @@ transparent: boolean,
 /**
  * 导出哪一页（从 0 起）；不给是当前页。「全部页」的图片逐页取它，不用来回切页。
  */
-page?: number, 
-/**
- * 仅导出这一项的透明缩略图，仍按整页解析连接线。
- */
-thumbnail?: string, };
+page?: number, thumbnail?: string, };

@@ -1712,6 +1712,7 @@ pub struct LayerMoveElementsRequest {
 }
 
 /// `export_svg` 入参：把一页写成 SVG 文件（不给 `page` 是当前页）。
+/// 指定 `thumbnail` 时仅导出对应元素的透明缩略图，仍按整页解析连接线。
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/ExportSvgRequest.ts")]
 pub struct ExportSvgRequest {
@@ -1722,7 +1723,6 @@ pub struct ExportSvgRequest {
     #[serde(default)]
     #[ts(optional)]
     pub page: Option<u32>,
-    /// 仅导出这一项的透明缩略图，仍按整页解析连接线。
     #[serde(default)]
     #[ts(optional)]
     pub thumbnail: Option<String>,

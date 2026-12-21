@@ -27,6 +27,7 @@ pub enum NumberFormat {
     Scientific,
 }
 
+/// `uppercase` 只改变显示格式，编辑和保存仍用原文。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/ShapeProperty.ts")]
 pub struct ShapeProperty {
@@ -39,7 +40,6 @@ pub struct ShapeProperty {
     pub decimals: u8,
     pub grouping: bool,
     pub unit: String,
-    /// 字符显示格式只改变呈现，编辑和保存仍用原文。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub uppercase: Option<bool>,

@@ -1707,7 +1707,7 @@ export function EditorView({
           <div className="relative flex min-w-0 flex-1 flex-col">
             {stage}
             {tool === "laneDivider" && (
-              <div role="status" className="pointer-events-none absolute inset-x-1 top-7 z-10 mx-auto w-fit rounded-md border bg-background px-3 py-2 text-xs shadow-sm">
+              <div role="status" className="pointer-events-none absolute inset-x-1 top-7 z-10 mx-auto w-fit rounded-md border bg-background px-3 py-2 text-xs">
                 {t("diagram.dividerPick")}
               </div>
             )}
