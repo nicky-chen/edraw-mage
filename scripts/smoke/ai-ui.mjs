@@ -166,6 +166,58 @@ export async function exercise(origin, url, call, png) {
     await formula.getByRole("button", { name: "取消" }).click();
     assert.deepEqual(coords(await call("scene_get", { zoom: 1 })), coords(before));
     console.log("本机视觉模型提取公式、确认前保留输入、预览与取消通过");
+    await p.getByRole("tab", { name: "AI", exact: true }).click();
+    await b("图片文字提取").click();
+    const sendOcr = ai.getByRole("button", { name: "发送", exact: true });
+    assert(await sendOcr.isDisabled());
+    const supply = async (button) => {
+      const picking = p.waitForEvent("filechooser");
+      await b(button).click();
+      await (
+        await picking
+      ).setFiles({
+        name: "ocr.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(png, "base64"),
+      });
+      await ai.getByRole("img", { name: "待识别图片" }).waitFor();
+    };
+    await supply("选择待识别图片");
+    await b("放大图片").click();
+    await ai.getByText("125%").waitFor();
+    await b("适应窗口").click();
+    await ai.getByText("100%").waitFor();
+    await supply("替换图片");
+    await b("移除附件").click();
+    await b("选择待识别图片").waitFor();
+    await supply("选择待识别图片");
+    await sendOcr.click();
+    const review = ai.getByRole("textbox", { name: "校订识别文字" });
+    assert.equal(await review.inputValue(), "识别文字");
+    await review.fill("  ");
+    assert.equal(await ai.getByRole("button", { name: "应用到当前页" }).count(), 0);
+    await b("恢复识别原文").click();
+    assert.equal(await review.inputValue(), "识别文字");
+    await review.fill("校订第一行\n第二行");
+    const actionBounds = await b("应用到当前页").boundingBox();
+    assert(actionBounds.y + actionBounds.height <= 870);
+    await snap("ai-review133");
+    assert.deepEqual(coords(await call("scene_get", { zoom: 1 })), coords(before));
+    const pasted = p.waitForResponse(
+      (r) => r.url().endsWith("/local_ai") && r.request().postData().includes("corrected_text"),
+    );
+    await b("应用到当前页").click();
+    await pasted;
+    const lines = await call("scene_get", { zoom: 1 });
+    assert.deepEqual(
+      lines.items.slice(-2).map((it) => it.raw_text),
+      ["校订第一行", "第二行"],
+    );
+    const undoText = p.waitForResponse((r) => r.url().endsWith("/undo"));
+    await b("撤销").click();
+    await undoText;
+    assert.deepEqual(coords(await call("scene_get", { zoom: 1 })), coords(before));
+    console.log("独立选图、缩放、替换、校订、恢复、写回和一步撤销通过");
     assert.deepEqual(errors, []);
   } catch (e) {
     await snap("ai-failure");

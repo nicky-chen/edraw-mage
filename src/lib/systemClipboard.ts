@@ -241,3 +241,17 @@ export async function copyEngineClipboardToSystem(): Promise<boolean> {
     return false;
   }
 }
+
+/** 识别结果按纯文本复制，不改引擎里的图形剪贴板。 */
+export async function copyPlainText(text: string): Promise<boolean> {
+  const clipboard = systemClipboard();
+  if (!clipboard) return false;
+  try {
+    return await withinTimeout(async () => {
+      await clipboard.writeText(text);
+      return true;
+    }, false, newDeadline());
+  } catch {
+    return false;
+  }
+}

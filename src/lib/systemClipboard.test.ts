@@ -8,6 +8,7 @@ import {
   CLIPBOARD_MIME,
   CLIPBOARD_SIGNATURE,
   copyEngineClipboardToSystem,
+  copyPlainText,
   describeClipboard,
   readSystemClipboard,
   unwrapEnvelope,
@@ -296,4 +297,13 @@ describe("systemClipboard · 调用一直不返回时的时限", () => {
       vi.useRealTimers();
     }
   });
+});
+
+it("复制校订结果只写入原文，失败时返回 false", async () => {
+  const clipboard = installClipboard();
+  expect(await copyPlainText("第一行\n第二行")).toBe(true);
+  expect(clipboard.writeText).toHaveBeenCalledWith("第一行\n第二行");
+  expect(clipboard.write).not.toHaveBeenCalled();
+  clipboard.writeText.mockRejectedValueOnce(new Error("denied"));
+  expect(await copyPlainText("重试")).toBe(false);
 });

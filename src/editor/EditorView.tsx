@@ -1133,7 +1133,9 @@ export function EditorView({
   );
 
   /** 超链接 / 注释对话框回显的对象：选择集末尾（最后选入）的元素。 */
-  const selectionFocus = selectionCaps(scene).focus;
+  const {focus: selectionFocus, count: selectionCount} = selectionCaps(scene);
+  const ocrImage = selectionCount === 1 && selectionFocus?.kind === "image" && !selectionFocus.locked
+    ? selectionFocus.href : undefined;
   /** 应用链接（null 是去掉）：命令一步撤销，随后重取场景；失败原样抛出，原因留在对话框里。 */
   const applyLink = useCallback(
     async (link: string | null, links?: LinkEntry[]) => {
@@ -1646,7 +1648,7 @@ export function EditorView({
                 refresh={()=>session.loadScene(zoom)} />
             )}
           </div>
-          {ai.task?<AiWorkspace key={ai.task} zoom={zoom}/>:<RightRail active={panel} resume={lastPanel} onSelect={changePanel} />}
+          {ai.task?<AiWorkspace key={ai.task} zoom={zoom} selectedImage={ocrImage}/>:<RightRail active={panel} resume={lastPanel} onSelect={changePanel} />}
           {commentsOpen && docId && (
             <div data-comments className="relative w-0 shrink-0">
               <CommentsPanel key={docId} docId={docId} close={() => setCommentsOpen(false)} />

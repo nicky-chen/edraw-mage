@@ -2144,5 +2144,19 @@
     "symbol": "Blue outline weather symbols",
     "sticker": "A kitten holding a cup of coffee",
     "other": "A watercolor of a valley in morning mist"
+  },
+  "aiReview": {
+    "pick": "Choose an image to recognize",
+    "source": "Source image",
+    "plus": "Zoom in",
+    "minus": "Zoom out",
+    "fit": "Fit to window",
+    "replace": "Replace image",
+    "copy": "Copy result",
+    "copied": "Copied",
+    "failed": "Could not copy. Select the text manually.",
+    "correct": "Review recognized text",
+    "restore": "Restore original",
+    "retry": "Regenerate"
   }
 }

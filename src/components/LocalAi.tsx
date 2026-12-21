@@ -22,6 +22,9 @@ import {
   type AiKind,
 } from "./AiHome";
 import type { TemplateCatalog } from "@/lib/types/bindings/TemplateCatalog";
+import { AiCopyText, AiImageReview } from "./AiImageReview";
+import { fileToDataUrl, ImageTooLargeError } from "@/lib/imageAssets";
+import { useImageAsset } from "@/lib/imageSources";
 import { localAi } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
 import type { AiConfig } from "@/lib/types/bindings/AiConfig";
@@ -249,10 +252,12 @@ export function AiWorkspace({
   home = false,
   zoom = 1,
   catalog,
+  selectedImage,
 }: {
   home?: boolean;
   zoom?: number;
   catalog?: TemplateCatalog | null;
+  selectedImage?: string;
 }) {
   const { t } = useTranslation();
   const { task: requestedTask, open, onApply, preview, initial } = useContext(AiContext);
@@ -269,6 +274,15 @@ export function AiWorkspace({
   const [options, setOptions] = useState(defaultImageOptions);
   const size = home ? pixelSize(options.ratio, options.level) : editorSize;
   const [attachment, setAttachment] = useState<string | null>(null);
+  const [correction, setCorrection] = useState("");
+  const [reviewImage, setReviewImage] = useState<string>();
+  const [removed, setRemoved] = useState<string>();
+  const [reading, setReading] = useState(false);
+  const readVersion = useRef(0);
+  const selectedAsset = useImageAsset(
+    task === "ocr" && selectedImage !== removed ? selectedImage : null,
+  );
+  const source = attachment ?? selectedAsset?.data_url;
   const [applying, setApplying] = useState(false);
   const job = useLocalAiJob();
   const { setError } = job;
@@ -303,7 +317,29 @@ export function AiWorkspace({
     if (next) input.current?.focus({ preventScroll: true });
     else input.current?.blur();
   };
-  const empty = home && !prompt.trim() && !attachment;
+  function changeFile(next: string | null) {
+    setResult(undefined);
+    job.setError("");
+    setEntries(null);
+    setAttachment(next);
+    setRemoved(next ? undefined : selectedImage);
+  }
+  async function readFile(f: File) {
+    if (job.busy || applying || !attach) return;
+    const version = ++readVersion.current;
+    setReading(true);
+    try {
+      if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(f.type)) throw Error();
+      const url = await fileToDataUrl(f);
+      if (version === readVersion.current) changeFile(url);
+    } catch (error) {
+      if (version === readVersion.current)
+        job.setError(error instanceof ImageTooLargeError ? "size" : "image");
+    } finally {
+      if (version === readVersion.current) setReading(false);
+    }
+  }
+  const empty = reading || (task === "ocr" ? !source : home && !prompt.trim() && !attachment);
   const send = async () => {
     if (job.busy || applying || empty) return;
     if (!model) {
@@ -313,14 +349,24 @@ export function AiWorkspace({
     setResult(undefined);
     setEntries(null);
     const content = kind ? t("aiHome.chosen", { type, prompt }) : prompt;
+    if (task === "ocr") setReviewImage(source);
     const ready = await job.run(task, content, home, attachment, size);
-    if (ready) setResult(ready);
+    if (ready) {
+      if (task === "ocr") setCorrection(ready.answer);
+      setResult(ready);
+    }
   };
   const apply = async (created: boolean) => {
     if (!result || applying) return;
     setApplying(true);
     try {
-      const reply = await localAi({ kind: "apply", id: result.id, new_document: created, zoom });
+      const reply = await localAi({
+        kind: "apply",
+        id: result.id,
+        new_document: created,
+        zoom,
+        ...(task === "ocr" ? { corrected_text: correction } : {}),
+      });
       if (reply.kind === "applied") {
         onApply(reply.scene, created);
         setResult(undefined);
@@ -341,18 +387,33 @@ export function AiWorkspace({
     }
   };
   const invalid = result?.diagram && !result.diagram.preview;
-  const canApply = result && !invalid && task !== "analyze" && task !== "help";
+  const canApply =
+    result &&
+    !reading &&
+    (task !== "ocr" || !!correction.trim()) &&
+    !invalid &&
+    task !== "analyze" &&
+    task !== "help";
   const canCreate = ["diagram", "agent", "generate", "ocr"].includes(task);
   const controls = (
     <div
       className={cn(
         "flex shrink-0 flex-col gap-2 rounded-xl border border-border bg-background p-3 focus-within:border-primary",
         home ? "ai-composer h-ai-input w-ai-home max-w-full self-center !p-4" : "w-full",
+        !home && task === "ocr" && result && "hidden",
       )}
     >
       <textarea
         aria-label={t("ai.prompt")}
         ref={input}
+        onPaste={(e) => {
+          const image = e.clipboardData.files[0];
+          if (attach && image?.type.startsWith("image/")) {
+            e.preventDefault();
+            e.stopPropagation();
+            void readFile(image);
+          }
+        }}
         placeholder={
           !home
             ? t("ai.prompt")
@@ -371,8 +432,12 @@ export function AiWorkspace({
           }
         }}
       />
-      {attachment && (
-        <button onClick={() => setAttachment(null)} className="flex items-center gap-1 text-xs">
+      {attachment && task !== "ocr" && (
+        <button
+          disabled={job.busy || applying || reading}
+          onClick={() => changeFile(null)}
+          className="flex items-center gap-1 text-xs"
+        >
           <img alt="" src={attachment} className="h-7 w-7 object-contain" />
           {t("ai.remove")}
         </button>
@@ -405,19 +470,13 @@ export function AiWorkspace({
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = "";
-                if (!f) return;
-                if (f.size > 20 * 1024 * 1024) {
-                  job.setError("size");
-                  return;
-                }
-                const reader = new FileReader();
-                reader.onload = () => setAttachment(String(reader.result));
-                reader.readAsDataURL(f);
+                if (f) void readFile(f);
               }}
             />
             <Button
               size="icon"
               variant="ghost"
+              disabled={job.busy || applying || reading}
               aria-label={t("ai.attach")}
               onClick={() => file.current?.click()}
             >
@@ -488,6 +547,7 @@ export function AiWorkspace({
         <Button
           variant="ghost"
           size="icon"
+          disabled={applying || reading}
           aria-label={t("ai.new")}
           onClick={() => {
             job.stop();
@@ -500,6 +560,7 @@ export function AiWorkspace({
             setResult(undefined);
             setEntries(null);
             setPrompt("");
+            setRemoved(undefined);
             setAttachment(null);
           }}
         >
@@ -508,6 +569,7 @@ export function AiWorkspace({
         <Button
           variant="ghost"
           size="icon"
+          disabled={applying || job.busy || reading}
           aria-label={t("ai.history")}
           onClick={() => (entries ? setEntries(null) : void history())}
         >
@@ -594,6 +656,7 @@ export function AiWorkspace({
                 onClick={() => {
                   setKind(undefined);
                   setResult(undefined);
+                  setRemoved(undefined);
                   setAttachment(null);
                   setOptions(defaultImageOptions);
                   open(e.task === "probe" ? "agent" : e.task, e.prompt);
@@ -608,12 +671,23 @@ export function AiWorkspace({
           </>
         ) : (
           <>
+            {task === "ocr" && (
+              <AiImageReview
+                key={attachment ? readVersion.current : selectedImage}
+                source={result || job.busy ? reviewImage : source}
+                disabled={job.busy || applying || reading}
+                pick={() => file.current?.click()}
+                remove={() => changeFile(null)}
+              />
+            )}
             {!home && !result && !job.busy && (
               <>
-                <div className="flex items-center justify-center gap-2 py-3 text-base font-semibold">
-                  <Sparkles className="text-primary" size={22} />
-                  {t("ai.welcome")}
-                </div>
+                {task !== "ocr" && (
+                  <div className="flex items-center justify-center gap-2 py-3 text-base font-semibold">
+                    <Sparkles className="text-primary" size={22} />
+                    {t("ai.welcome")}
+                  </div>
+                )}
                 {task === "agent" && (
                   <div className={cn("grid gap-3", home ? "grid-cols-4" : "grid-cols-2")}>
                     {AI_TASKS.slice(1, 5).map((item) => (
@@ -663,7 +737,18 @@ export function AiWorkspace({
                     {result.original}
                   </p>
                 )}
-                {result.diagram?.preview ? (
+                {task === "ocr" ? (
+                  <label className="flex shrink-0 flex-col gap-2 font-medium">
+                    {t("aiReview.correct")}
+                    <textarea
+                      className="min-h-32 resize-y rounded-md border border-border bg-background p-3 font-normal outline-none focus:border-primary"
+                      disabled={applying}
+                      value={correction}
+                      maxLength={64000}
+                      onChange={(e) => setCorrection(e.target.value)}
+                    />
+                  </label>
+                ) : result.diagram?.preview ? (
                   <div
                     className={cn("shrink-0 rounded-lg bg-background p-2", home ? "h-80" : "h-56")}
                   >
@@ -684,6 +769,27 @@ export function AiWorkspace({
                     {result.diagram?.issues.map((i) => i.line + " · " + i.message).join("\n")}
                   </p>
                 )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {!picture && <AiCopyText text={task === "ocr" ? correction : result.answer} />}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={applying || empty || (task === "ocr" && reviewImage !== source)}
+                    onClick={() => void send()}
+                  >
+                    {t("aiReview.retry")}
+                  </Button>
+                  {task === "ocr" && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={applying || correction === result.answer}
+                      onClick={() => setCorrection(result.answer)}
+                    >
+                      {t("aiReview.restore")}
+                    </Button>
+                  )}
+                </div>
                 {canApply && (
                   <div className="flex flex-wrap gap-2">
                     {!home && (
