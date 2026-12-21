@@ -495,6 +495,12 @@ type BinaryHandler = fn(&SharedState, Value) -> AppResult<Vec<u8>>;
 /// 塞进 JSON 数组体积要翻几倍）。与 [`routes`] 合起来必须覆盖 `COMMAND_NAMES` 的每一项（有测试断言）。
 pub fn binary_routes() -> &'static [(&'static str, BinaryHandler)] {
     &[
+        ("native_canvas", |state, mut body| {
+            let req = serde_json::from_value(body["req"].take())
+                .map_err(|err| AppError::InvalidInput(err.to_string()))?;
+            let items = commands::canvas::prepare(state, &req)?;
+            crate::canvas::draw(req, items)
+        }),
         ("export_svg", |state, body| {
             let req = body.get("req").cloned().unwrap_or(Value::Null);
             let req = serde_json::from_value(req).map_err(|err| {

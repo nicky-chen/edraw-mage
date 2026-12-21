@@ -683,7 +683,7 @@ pub(crate) fn content_extent(items: &[RenderItem], fixed: Option<Bounds>) -> Opt
         .fold(fixed, |bounds, item| Some(item.within_content(bounds)))
 }
 
-fn render_elements<'a>(
+pub(crate) fn render_elements<'a>(
     page: &Page,
     measurer: &dyn TextMeasurer,
     elements: impl Iterator<Item = &'a Element>,
@@ -2078,7 +2078,7 @@ pub fn item_thumbnail(page: &Page, measurer: &dyn TextMeasurer, id: &str) -> Opt
     Some(items_svg(vec![item], svg) + "</svg>")
 }
 
-fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
+pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
     let shadows: Vec<&RenderItem> = items.iter().filter(|item| item.shadow.is_some()).collect();
     let gradients: Vec<&RenderItem> = items
         .iter()

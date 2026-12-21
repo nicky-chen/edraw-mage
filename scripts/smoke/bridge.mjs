@@ -29,7 +29,7 @@ export async function withBridge(db, check, stencils) {
           body: JSON.stringify({ req }),
         });
         if (!res.ok) throw Error(command + " " + (await res.text()));
-        if (command.startsWith("export_")) return Buffer.from(await res.arrayBuffer());
+        if (command === "native_canvas" || command.startsWith("export_")) return Buffer.from(await res.arrayBuffer());
         return res.json();
       }
       return await check(call, "http://127.0.0.1:" + port);

@@ -4,6 +4,7 @@
 pub mod ai;
 pub mod arrange;
 pub mod attachments;
+pub mod canvas;
 pub mod comments;
 pub mod doc;
 pub mod edit;
@@ -136,6 +137,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "symbol_sheet",
     "path_edit",
     "ports_edit",
+    "native_canvas",
     "export_svg",
     "export_pdf",
     "file_save",

@@ -5,6 +5,7 @@
 //! 浏览器联调桥（`ipc_bridge`）复用同一批命令处理函数。
 
 mod bindings_export;
+mod canvas;
 mod commands;
 mod database;
 mod engine;
@@ -105,6 +106,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::symbol_sheet::symbol_sheet,
         commands::path_edit::path_edit,
         commands::ports::ports_edit,
+        commands::canvas::native_canvas,
         commands::export::export_svg,
         commands::export::export_pdf,
         commands::export::file_save,
@@ -620,6 +622,10 @@ mod tests {
                 json!({ "req": { "action": { "kind": "reset", "id": "" }, "zoom": 1.0 } }),
             ),
             // 导出：返回原始字节（不走 JSON）；`file_save` 给了 `path` 就不开对话框，直接写临时文件
+            (
+                "native_canvas",
+                json!({"req":{"width":1,"height":1,"left":0,"top":0,"scale":1,"ids":[]}}),
+            ),
             ("export_svg", json!({ "req": {} })),
             ("export_pdf", json!({})),
             (
@@ -708,7 +714,7 @@ mod tests {
                 assert_eq!(docs[0]["open"], true);
                 assert_eq!(docs.as_array().expect("文档列表").len(), 1);
             }
-            if *name == "scene_interaction" {
+            if matches!(*name, "scene_interaction" | "native_canvas") {
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
                 body["req"]["doc_id"] = scene["doc"]["id"].clone();
                 body["req"]["page_id"] = scene["page"]["id"].clone();
@@ -854,6 +860,12 @@ mod tests {
             assert!(res.is_ok(), "命令 {name} 未注册或调用失败: {res:?}");
             // 导出命令回的是原始字节（不走 JSON）：SVG 文件、PDF 文件
             match *name {
+                "native_canvas" => {
+                    let InvokeResponseBody::Raw(bytes) = res.unwrap() else {
+                        panic!("画布应返回像素")
+                    };
+                    assert_eq!(bytes, [0; 4]);
+                }
                 "export_svg" | "export_pdf" => {
                     let InvokeResponseBody::Raw(bytes) = res.expect("上面已断言成功") else {
                         panic!("{name} 应返回原始字节");

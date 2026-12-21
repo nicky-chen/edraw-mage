@@ -12,7 +12,7 @@ import type { AiRequest } from "@/lib/types/bindings/AiRequest";
 //
 // 桌面端（Tauri 壳）走 IPC；普通浏览器里走联调桥——`pnpm dev:webui` 在同源提供页面与
 // `POST /ipc/:command`。两条通道的入参、返回值、错误格式完全一致，业务代码不必区分。
-// 例外是导出文件的命令（`export_svg` / `export_pdf`）：回的是原始字节而不是 JSON
+// 导出与原生画布（`export_svg` / `export_pdf` / `native_canvas`）：回的是原始字节而不是 JSON
 // （桌面端是 `tauri::ipc::Response`，联调桥是 `application/octet-stream` 的响应体）。
 //
 // 新增命令：Rust 侧写好命令与联调桥路由后，在这里加一个带类型的包装函数；
@@ -101,6 +101,7 @@ import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import type { TextCommitRequest } from "@/lib/types/bindings/TextCommitRequest";
 import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
 import type { TextStyleRequest } from "@/lib/types/bindings/TextStyleRequest";
+import type { CanvasRequest } from "@/lib/types/bindings/CanvasRequest";
 import type { ExportSvgRequest } from "@/lib/types/bindings/ExportSvgRequest";
 import type { FileSaveRequest } from "@/lib/types/bindings/FileSaveRequest";
 import type { FileSaveResult } from "@/lib/types/bindings/FileSaveResult";
@@ -586,7 +587,7 @@ async function callBinaryBridge(
   return new Uint8Array(await response.arrayBuffer());
 }
 
-/** 返回原始字节的命令（导出文件）：桌面端回 `tauri::ipc::Response`，联调桥回 octet-stream 响应体。 */
+/** 返回原始字节的命令（导出文件、画布像素）：桌面端回 `tauri::ipc::Response`，联调桥回 octet-stream 响应体。 */
 async function callBinary(command: string, args?: Record<string, unknown>): Promise<Uint8Array> {
   try {
     return isTauri()
@@ -711,4 +712,8 @@ export function symbolSheet(req: SymbolSheetRequest): Promise<SymbolSheet> {
 
 export function shapeDataSet(req: import("./types/bindings/ShapeDataRequest").ShapeDataRequest): Promise<SceneDto> {
   return call<SceneDto>("shape_data_set", { req });
+}
+
+export function nativeCanvas(req: CanvasRequest): Promise<Uint8Array> {
+  return callBinary("native_canvas", { req });
 }
