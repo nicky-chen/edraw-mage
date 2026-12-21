@@ -63,6 +63,7 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 160));
 /** 关闭、重试和切走时同时结束请求与本地轮询。即使刚发起时还没有任务号也能取消。 */
 export function useLocalAiJob() {
   const [busy, setBusy] = useState(false);
+  const [partial, setPartial] = useState("");
   const [error, setError] = useState("");
   const current = useRef(0);
   const job = useRef("");
@@ -70,6 +71,7 @@ export function useLocalAiJob() {
     current.current++;
     if (job.current) void localAi({ kind: "stop", id: job.current }).catch(() => {});
     job.current = "";
+    setPartial("");
     setBusy(false);
   };
   useEffect(
@@ -98,6 +100,7 @@ export function useLocalAiJob() {
           return;
         }
         job.current = reply.id;
+        setPartial(reply.partial ?? "");
         await pause();
         if (serial !== current.current) return;
         reply = await localAi({ kind: "poll", id: reply.id });
@@ -108,10 +111,13 @@ export function useLocalAiJob() {
     } catch {
       if (serial === current.current) setError("connection");
     } finally {
-      if (serial === current.current) setBusy(false);
+      if (serial === current.current) {
+        setBusy(false);
+        setPartial("");
+      }
     }
   }
-  return { busy, error, setError, run, stop };
+  return { busy, partial, error, setError, run, stop };
 }
 
 export function AiPreferences({ changed }: { changed?: (config: AiConfig) => void }) {
@@ -734,6 +740,12 @@ export function AiWorkspace({
               </>
             )}
             {job.busy && <p role="status">{t("ai.working")}</p>}
+            {job.busy && job.partial && (
+              <pre data-ai-stream="" className="max-h-48 shrink-0 overflow-auto whitespace-pre-wrap break-words rounded-md bg-secondary p-3 text-xs"
+                ref={(node) => { if (node) node.scrollTop = node.scrollHeight; }}>
+                {job.partial}
+              </pre>
+            )}
             {result && (
               <>
                 {result.original && (

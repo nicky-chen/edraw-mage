@@ -17,6 +17,17 @@ const server = createServer(async (req, res) => {
   for await (const piece of req) bytes.push(piece);
   const body = Buffer.concat(bytes).toString();
   if (req.url.includes("/images/")) lastPicture = { path: req.url, body };
+  if (body.includes("stream-test")) {
+    if (!JSON.parse(body).stream) return res.writeHead(400).end();
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    const chunk = (content) =>
+      "data: " + JSON.stringify({ choices: [{ delta: { content } }] }) + "\r\n\r\n";
+    res.write(chunk("flowchart TD\n A[申请]"));
+    if (body.includes("truncated")) return res.end();
+    await delay(600);
+    res.end(chunk(" --> B[确认]") + "data: [DONE]\n\n");
+    return;
+  }
   if (body.includes("slow")) await delay(350);
   const answer =
     body.includes("LaTeX") && body.includes("image_url") && body.includes("vision")
@@ -102,6 +113,18 @@ try {
     assert.equal(lastPicture.path, "/v1/images/generations");
     assert.equal(JSON.parse(lastPicture.body).model, "img");
     assert.equal(JSON.parse(lastPicture.body).size, attached.size);
+    const draft = await start("diagram", "stream-test", true);
+    let partial;
+    for (let i = 0; i < 20 && !partial; i++) {
+      await delay(15);
+      partial = (await ai({ kind: "poll", id: draft })).partial;
+    }
+    assert.equal(partial, "flowchart TD\n A[申请]");
+    assert.equal((await apply(draft, true)).kind, "stopped");
+    assert.equal((await poll(draft)).diagram.preview.items.length, 3);
+    const broken = await start("diagram", "stream-test truncated", true);
+    assert.equal((await poll(broken)).kind, "failed");
+    assert.equal((await apply(broken, true)).kind, "stopped");
     const id = await start("diagram", "order", true);
     assert.equal((await poll(id)).diagram.preview.items.length, 3);
     const corrected = (id, corrected_text, new_document = false) =>

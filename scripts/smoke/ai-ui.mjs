@@ -32,6 +32,15 @@ export async function exercise(origin, url, call, png) {
     await b("移除流程图").waitFor();
     assert.match(await ai.locator("textarea").getAttribute("placeholder"), /葡萄酒/);
     assert(await ai.locator("textarea").evaluate((el) => el === document.activeElement));
+    await ai.locator("textarea").fill("stream-test");
+    await b("发送").click();
+    await ai.locator("[data-ai-stream]").waitFor();
+    assert.match(await ai.locator("[data-ai-stream]").innerText(), /申请/);
+    await ai.locator("[data-ai-stream]").waitFor({ state: "detached" });
+    await ai.getByRole("img", { name: "生成预览" }).waitFor();
+    await b("新对话").click();
+    await b("流程图").click();
+    await b("移除流程图").waitFor();
     await ai.locator("textarea").fill("draft");
     await b("流程图").click();
     await b("移除流程图").waitFor({ state: "detached" });

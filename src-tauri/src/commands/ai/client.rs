@@ -46,7 +46,76 @@ fn instruction(task: AiTask) -> &'static str {
  _=>"",
  }
 }
-pub async fn run(input: Input) -> Result<String, &'static str> {
+/// OpenAI 兼容服务的事件流。网络块可在任一 UTF-8 字符中间截断；只按完整事件解码。
+#[derive(Default)]
+struct ChatStream {
+    offset: usize,
+    data: Vec<u8>,
+    text: String,
+    finished: bool,
+    done: bool,
+}
+
+impl ChatStream {
+    fn feed(&mut self, body: &[u8]) -> Result<(), &'static str> {
+        while let Some(n) = body[self.offset..].iter().position(|b| *b == b'\n') {
+            let line = &body[self.offset..self.offset + n];
+            self.offset += n + 1;
+            let line = line.strip_suffix(b"\r").unwrap_or(line);
+            if line.is_empty() {
+                self.event()?;
+            } else if let Some(value) = line.strip_prefix(b"data:") {
+                if !self.data.is_empty() {
+                    self.data.push(b'\n');
+                }
+                self.data
+                    .extend_from_slice(value.strip_prefix(b" ").unwrap_or(value));
+            }
+        }
+        Ok(())
+    }
+    fn event(&mut self) -> Result<(), &'static str> {
+        if self.data.is_empty() {
+            return Ok(());
+        }
+        if self.done {
+            return Err("response");
+        }
+        if self.data == b"[DONE]" {
+            self.done = true;
+        } else {
+            let event: Value = serde_json::from_slice(&self.data).map_err(|_| "response")?;
+            if event.get("error").is_some_and(|e| !e.is_null()) {
+                return Err("response");
+            }
+            let choices = event["choices"].as_array().ok_or("response")?;
+            if let Some(choice) = choices.first() {
+                if let Some(text) = choice["delta"]["content"].as_str() {
+                    if self.finished || self.text.len() + text.len() > 64000 {
+                        return Err("response");
+                    }
+                    self.text.push_str(text);
+                }
+                if let Some(reason) = choice["finish_reason"].as_str() {
+                    if reason != "stop" {
+                        return Err("response");
+                    }
+                    self.finished = true;
+                }
+            }
+        }
+        self.data.clear();
+        Ok(())
+    }
+    fn complete(&self) -> Result<&str, &'static str> {
+        if !(self.done || self.finished) || !self.data.is_empty() {
+            return Err("response");
+        }
+        Ok(&self.text)
+    }
+}
+
+pub async fn run(input: Input, preview: &std::sync::Mutex<String>) -> Result<String, &'static str> {
     let Input {
         config,
         key,
@@ -107,7 +176,7 @@ pub async fn run(input: Input) -> Result<String, &'static str> {
         if model.trim().is_empty() {
             return Err("model");
         }
-        client.post(format!("{root}/v1/chat/completions")).json(&json!({"model":model,"stream":false,"messages":[{"role":"system","content":instruction(task)},{"role":"user","content":content}]}))
+        client.post(format!("{root}/v1/chat/completions")).json(&json!({"model":model,"stream":true,"messages":[{"role":"system","content":instruction(task)},{"role":"user","content":content}]}))
     };
     if !key.is_empty() && (!task.picture() || base(&config.url)? == root) {
         request = request.bearer_auth(key);
@@ -123,6 +192,20 @@ pub async fn run(input: Input) -> Result<String, &'static str> {
     if !response.status().is_success() {
         return Err("connection");
     }
+    let streaming = !task.picture()
+        && task != AiTask::Probe
+        && response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| {
+                v.split(';')
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .eq_ignore_ascii_case("text/event-stream")
+            });
+    let mut events = ChatStream::default();
     let mut body = Vec::new();
     let limit = if task.picture() {
         28_000_000
@@ -134,6 +217,26 @@ pub async fn run(input: Input) -> Result<String, &'static str> {
             return Err("size");
         }
         body.extend_from_slice(&bytes);
+        if streaming {
+            let before = events.text.len();
+            events.feed(&body)?;
+            if before != events.text.len() {
+                if let Ok(mut current) = preview.lock() {
+                    current.push_str(&events.text[before..]);
+                }
+            }
+            if events.done {
+                break;
+            }
+        }
+    }
+    if streaming {
+        if !body.ends_with(b"\n") {
+            body.push(b'\n');
+        }
+        body.push(b'\n');
+        events.feed(&body)?;
+        return checked_text(task, events.complete()?);
     }
     let value: Value = serde_json::from_slice(&body).map_err(|_| "response")?;
     if task == AiTask::Probe {
@@ -157,8 +260,12 @@ pub async fn run(input: Input) -> Result<String, &'static str> {
     }
     let text = value["choices"][0]["message"]["content"]
         .as_str()
-        .ok_or("response")?
-        .trim();
+        .ok_or("response")?;
+    checked_text(task, text)
+}
+
+fn checked_text(task: AiTask, text: &str) -> Result<String, &'static str> {
+    let text = text.trim();
     if text.is_empty() || text.len() > 64000 {
         return Err("response");
     }
@@ -180,6 +287,29 @@ pub async fn run(input: Input) -> Result<String, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn streamed_output_handles_split_characters_and_never_accepts_a_truncated_answer() {
+        let text=": heartbeat\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"测试中文字\"}}]}\r\n\r\n";
+        let mut events = ChatStream::default();
+        for n in 1..=text.len() {
+            events.feed(&text.as_bytes()[..n]).unwrap();
+        }
+        assert_eq!(events.text, "测试中文字");
+        assert!(events.complete().is_err());
+        events
+            .feed(format!("{text}data: [DONE]\n\n").as_bytes())
+            .unwrap();
+        assert_eq!(events.complete(), Ok("测试中文字"));
+        for bad in [
+            "{bad",
+            "{\"error\":{}}",
+            "{\"choices\":[{\"finish_reason\":\"length\"}]}",
+        ] {
+            assert!(ChatStream::default()
+                .feed(format!("data: {bad}\n\n").as_bytes())
+                .is_err());
+        }
+    }
     #[test]
     fn loopback_only() {
         assert_eq!(

@@ -119,6 +119,9 @@ pub enum AiReply {
     },
     Pending {
         id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        partial: Option<String>,
     },
     Failed {
         reason: String,
@@ -151,6 +154,7 @@ struct Job {
     snapshot: Option<Snapshot>,
     original: String,
     settings: AppSettings,
+    preview: Arc<std::sync::Mutex<String>>,
     result: Arc<OnceLock<Result<String, &'static str>>>,
     worker: tauri::async_runtime::JoinHandle<()>,
     recorded: bool,
@@ -320,8 +324,10 @@ fn start(
     let id = new_id();
     let result = Arc::new(OnceLock::new());
     let destination = result.clone();
+    let preview = Arc::new(std::sync::Mutex::new(String::new()));
+    let draft = preview.clone();
     let worker = tauri::async_runtime::spawn(async move {
-        let _ = destination.set(client::run(input).await);
+        let _ = destination.set(client::run(input, &draft).await);
     });
     state.ai.job = Some(Job {
         id: id.clone(),
@@ -331,17 +337,24 @@ fn start(
         original,
         settings: state.settings.clone(),
         result,
+        preview,
         worker,
         recorded: false,
     });
-    Ok(AiReply::Pending { id })
+    Ok(AiReply::Pending { id, partial: None })
 }
 fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
     let Some(job) = state.ai.job.as_mut().filter(|j| j.id == id) else {
         return Ok(AiReply::Stopped);
     };
     let Some(result) = job.result.get() else {
-        return Ok(AiReply::Pending { id });
+        let partial = job
+            .preview
+            .lock()
+            .ok()
+            .filter(|p| !p.is_empty())
+            .map(|p| p.clone());
+        return Ok(AiReply::Pending { id, partial });
     };
     let answer = match result {
         Err(reason) => return Ok(fail(reason)),
