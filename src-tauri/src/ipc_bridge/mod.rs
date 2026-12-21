@@ -595,7 +595,7 @@ async fn ipc(
         json_bytes(&state, &command, body).map(Reply::Json)
     })
     .await
-    .unwrap_or_else(|_| Err(AppError::StateLock));
+    .unwrap_or(Err(AppError::StateLock));
     match reply {
         Ok(Reply::Json(bytes)) => (
             [(axum::http::header::CONTENT_TYPE, "application/json")],
