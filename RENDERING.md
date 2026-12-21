@@ -1,6 +1,6 @@
 # 画布分层与交互协议
 
-桌面使用 Tauri 2。macOS 新配置默认启用原生 GPU。WebUI 保留作本地预览与自动化测试，默认 SVG，依赖本机 Rust 联调桥。已有用户的选择以本地偏好为准。编辑器底部可切换「SVG」和「原生 GPU（实验性）」。桌面正常启动无需运行 HTTP 服务。
+桌面使用 Tauri 2。macOS 与 Windows 新配置默认启用原生 GPU。WebUI 保留作本地预览与自动化测试，默认 SVG，依赖本机 Rust 联调桥。已有用户的选择以本地偏好为准。编辑器底部可切换「SVG」和「原生 GPU（实验性）」。桌面正常启动无需运行 HTTP 服务。
 
 ```text
 React + TypeScript   Ribbon、菜单、面板、模板、本地 AI
@@ -13,6 +13,7 @@ React + TypeScript   Ribbon、菜单、面板、模板、本地 AI
        ├─ database   SQLite 文档、页面、差量、资源、偏好
        └─ canvas     Vello → wgpu 纹理
                         ├─ macOS 窗口表面 → Metal
+                        ├─ Windows → DX12 → DirectComposition
                         └─ 离屏读回 → RGBA 二进制响应
 ```
 
@@ -25,22 +26,22 @@ React + TypeScript   Ribbon、菜单、面板、模板、本地 AI
 | 1. 常驻场景与空间索引 | `engine/scene.rs` 的 SceneGraph | 当前页保留渲染顺序、id 索引、绘制及内容包围盒树。增量帧更新叶与祖先，全量快照重建树 |
 | 2. 统一命中与裁剪 | `commands/edit.rs`、`commands/canvas.rs` | 原生模式由 Rust 查询候选并按层序精确命中，支持只读 scene_hit。SVG 模式仍可用 DOM 识别目标，选区由引擎计算 |
 | 3. 矢量编码与缓存 | `canvas/mod.rs`、`canvas/vector.rs` | 直接构建 Vello 场景，复用可见图元、字形、图片和输出纹理。轮廓仍传递路径字符串，缓存未命中时解析 d 段 |
-| 4. 桌面原生画布 | `canvas/metal.rs` | 主线程在 WKWebView 下安装 CAMetalLayer，按视口和像素密度定位。目前限 macOS |
+| 4. 桌面原生画布 | `canvas/metal.rs`、`canvas/composition.rs` | 宿主主线程管理 Metal 层或 Windows 合成树。WebView 处理输入，画布按视口和像素密度定位 |
 | 5. GPU 直接呈现 | `canvas/present.rs` | wgpu 在显卡内将纹理复制到窗口表面并 present。直呈成功返回空响应，无 CPU 像素读回。WebUI 的 GPU 模式需读回 |
 | 6. 手势与选区 | `CanvasStage.tsx`、`SceneSurface.tsx`、`canvas/vector.rs` | GPU 可在手势中绘制内容、选框与矩形框选，无普通图形命中 DOM。指针捕获、手柄、胶点、角标、文字输入及浮层仍在 WebView |
 | 7. 内容与特效 | `canvas/vector.rs` | 使用 Rust 字体度量和字形轮廓、资源解码、渐变、图案与阴影。部分图块和阴影蒙版在 CPU 上生成，再由 GPU 合成 |
 | 8. SQLite 增量写入与配置 | `engine/history.rs`、`database/dao`、`src/preferences` | 固定位置的小范围改动按图元写，结构变化按页或整份保存。偏好启动时从库读取，串行写入 |
-| 9. 大图验证 | `commands/canvas_scale.rs`、`scripts/smoke/render-performance.mjs` | 测量 1 万和 10 万带字矩形。复杂拓扑、特效密集场景和跨平台性能需另外验证 |
+| 9. 大图验证 | `commands/canvas_scale.rs`、`scripts/smoke/render-performance.mjs` | 覆盖 1 万和 10 万带字矩形、三千条避障线和 240 个带特效的图形。各平台性能需分别测量 |
 
-上表 Rust 文件均相对于 `src-tauri/src/`。macOS 桌面遇到背景图片、页面装饰或背景淡化时使用离屏路径。单边超过 4096 物理像素、面积超过 8,388,608 像素、设备不可用或绘制失败时回到 SVG。编码超过 256 项后检查 3 秒预算，设备初始化、取图元、渲染和传输另计。Windows 和 Linux 尚无窗口直呈实现。
+上表 Rust 文件均相对于 `src-tauri/src/`。两种桌面遇到背景图片、页面装饰或背景淡化时使用离屏路径。单边超过 4096 物理像素、面积超过 8,388,608 像素、设备不可用或绘制失败时回到 SVG。编码超过 256 项后检查 3 秒预算，设备初始化、取图元、渲染和传输另计。Windows 直呈请求失败后，该画布改用离屏 GPU，再失败时保留 SVG。Linux 仍走离屏或 SVG。
 
 ## 从打开文档到一次撤销
 
-1. 打开或切换文档取得完整 SceneDto。点击正处在启动恢复中的同一文档会复用读取。当前页超过 200 个渲染项且没有手势时保留 scene_key。初次建场、首次 IPC 和客户端内存仍随全页规模增长。
+1. 打开或切换文档取得完整逻辑场景。页面 JSON 达 8 MiB 后尝试分段解码，最多 6 个工作线程，分段失败退回整体解析。doc_open 和 doc_restore 请求 compact 时，至少 1,000 项的场景按样式样本和实例传输，最近 16 份样本按字段比较。前端按原顺序展开，未请求压缩的调用者沿用原协议。点击正处在启动恢复中的同一文档会复用读取。当前页超过 200 个渲染项且没有手势时保留 scene_key。初次建场、首次 IPC 和客户端内存仍随全页规模增长。
 2. GPU 请求通过 indexed 和视口变换让 Rust 选择可见项。SVG 按引擎下发的 paint_bounds 过滤，保留编辑中和交互中的图元。同一视口内的小批量更新复用可见集合。视口变化仍可能扫描完整客户端列表。
 3. 鼠标按下先捕获指针。GPU 下等待引擎命中时暂存最新移动和提前到达的松开。拾取、移动、缩放、旋转与框选等可用 scene_interaction，结构改变时按需使用完整命令。
 4. gesture_frame 通过手势标识隔离迟到的更新。绘制最多一个请求在途，后续保留最新请求。同一次拖动且视口不变时可先显示完成的离屏帧。切页、更换手势、松手或视口改变后丢弃过期读回。
-5. 无分组、锁定、连线、图层等依赖的大页可从兄弟子树合并静止范围，按行列查询吸附参照。关联边、绕障、跳线、编号和任务等使用通用更新路径。手势过程中不逐帧落库，取消时恢复起手状态。
+5. 无分组、锁定、连线、图层等依赖的大页可从兄弟子树合并静止范围，按行列查询吸附参照。含至少 200 个图元和 64 条连线的页面，单项平移可复用静止障碍索引，更新关联边、经过旧位置或新位置的避障线路和受影响的跳线。跳线的受影响集合超过 128 条、可见性改变或存在任务及编号依赖等情况回到通用路径。手势过程中不逐帧落库，取消时恢复起手状态。
 6. 松手回传变动项、历史摘要与新场景键。满足条件的单个独立图元平移可以增量撤销和重做，其他类型保留通用命令。页内超过 200 个元素、一次最多 256 个原位置替换且没有图片资源替换时，可按原下标写入 page_edits。重开时把差量叠加到页面，整页保存时合并差量。旧程序无法读取该表，避免用旧程序编辑已有差量的新库。
 7. view_preferences 保存界面偏好。启动仅迁移白名单内的旧键，以库内现值优先。迁移写入成功后再清理迁入的旧值，读取失败时只保留会话缓存。预览和桌面若使用不同数据库，各自保存配置。
 
@@ -53,18 +54,30 @@ React + TypeScript   Ribbon、菜单、面板、模板、本地 AI
 - 对单选、未成组且未锁定的有向连接形状，按入线和出线分别显示上、下收展控件。选中控件经 `ArrangeAction::SetBranchFold` 写入根节点方向，撤销和重开可恢复。共享汇合点仍有其他分支使用时保留。引擎重建隐藏集合，不把临时可见性写进文件。
 - 专用图种、无连线图形、组内子选择、受保护图形和复杂回环的表现仍需逐类与实机对照。当前做法没有把两枚三角强加给所有元素。
 
+### 原生模块的可核实调用
+
+在本机安装包中，地图页面的源码映射能定位到 `src/App.vue` 的搜索与插入。主画布的依据来自 `libObjectModule.dylib` 的 arm64 符号和调用指令。它们只能确认部分调用关系，无法据此恢复完整源代码、缓存策略或性能参数。
+
+| 观察到的调用 | 本项目的实现选择 |
+| --- | --- |
+| `EDDocument::loadStructureFrom` 调用页面结构构建与插入，`EDPage::onBuildChild` 调用 `parseConnects` | 文档读取、场景生成、跨进程传输分开测量，保留 SQLite 存储格式 |
+| `EDRouter::GenRightAngleRoutePoints2` 调用 `GenerateStaticOrthogonalVisGraph`、`AStarPath` 和按 id 取对象。构图涉及避障框与隐藏图层 | Rust 共享端点与障碍索引，在稀疏网格上用曼哈顿下界搜索 |
+| `EDPage::spawnJumps` 读取线路点，调用矩形求交与 `canAddJump` | 先分格筛选，再精确求交，保留跳线归属 |
+| `EDSelectTool::updateMoveDirtyRect` 调用 `EDTool::updateToolRect`，`EDImage::updateEffectCache` 调用 `ImageUtil::applyImageEffect` | 跟踪拖动沿途涉及的连线。阴影按局部轮廓、变换与样式缓存，复用表限 128 项和 32 MiB，独立图案表限 64 项。可见场景自身仍会持有引用 |
+
 ## 参考仓库与取舍
 
 | 本地仓库与入口 | 项目中的落点 |
 | --- | --- |
-| drawio，`mxgraph/src/view/mxGraphView.js` 的 invalidate、validateCellState | 受影响图元集合包含关联边。布线与形状计算保留在 Rust |
+| drawio，`src/main/webapp/mxgraph/src/view/mxGraphView.js` 的 invalidate、validateCellState | 受影响图元集合包含关联边。布线与形状计算保留在 Rust |
 | excalidraw，`packages/excalidraw/scene/Renderer.ts` 的可见集和交互偏移 | 视口过滤、拖动保留、内容和交互分层 |
 | drawnix，`packages/react-board/src/board.tsx` 与 `wrapper.tsx` | 视口和事件归编辑宿主，绘制后端不调度工具栏 |
 | next-ai-draw-io，`components/canvas/canvas-stage.tsx` 及 `lib/drawio/editor-bridge.ts` | 宿主和画布之间有明确接口，应用通过生成的 IPC 契约交换场景 |
+| gromang，`src/App.tsx`、`src/components/ui/dialog.tsx` 和 Windows 打包设置 | 主窗口采用其显式指定的黄、绿、红顺序。窗口控件留在左侧，标题栏其余空白区域允许拖动。MSVC x64 主线程栈预留 32 MiB |
 
 ## 实测与复现
 
-Apple M4，Metal，Rust 调试构建。样本是规则排列的带中文文字矩形。以下为单次运行观察值，不构成帧率保证。
+Apple M4，Metal。引擎专项使用调试构建。打开测试使用规则排列的带中文文字矩形。以下为单次运行观察值，不构成帧率保证。
 
 ### Rust 引擎和离屏 GPU
 
@@ -72,21 +85,37 @@ Apple M4，Metal，Rust 调试构建。样本是规则排列的带中文文字�
 
 | 图元 | 可见 | 建场 | 只读命中 | 视口查询 | 手势 P50 / P95 | 离屏 P50 | 收尾含保存 | 重开 |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 10,000 | 81 | 1.07 s | 1.79 µs | 80.5 µs | 3.28 / 3.51 ms | 5.43 ms | 3.87 ms | 211 ms |
-| 100,000 | 54 | 9.09 s | 1.47 µs | 50.7 µs | 4.22 / 4.46 ms | 4.14 ms | 7.38 ms | 2.14 s |
+| 10,000 | 81 | 336 ms | 1.66 µs | 86.33 µs | 3.09 / 3.49 ms | 4.32 ms | 3.66 ms | 226 ms |
+| 100,000 | 54 | 2.07 s | 1.45 µs | 51.23 µs | 4.19 / 4.46 ms | 3.92 ms | 7.44 ms | 623 ms |
 
-同一 10 万图元样本在单项移动优化前，手势更新中位数为 170.60 ms，收尾含保存为 446.85 ms。
+前一版 10 万图元建场约 9.09 秒，重开约 2.14 秒。四个硬件专项串行运行，字体与 GPU 已预热。
 
-### Chrome 与真实桌面
+### 高密度连线与特效
 
-Chrome 1440 × 900，临时 SQLite 文件，本地 HTTP。先以 SVG 打开，再切到 100% 并记录普通图元挂载数，随后切换 GPU，检查普通图元 DOM 为零。点选和移动包含真实输入、请求、响应解析和两次动画帧等待。移动首帧包括三步鼠标移动，撤销检查实际像素是否回到原位。启动恢复与点击标签可能重叠，两段时间应结合看。
+1,500 组，每组四个固定端口节点、一个障碍物和两条交叉的直角线。合计 10,500 图元。先关跳线，再开弧形跳线，第二次会复用预热资源。240 个混合特效图形交替使用渐变、图案以及外、内、透视阴影，先用一个图形预热设备。特效计时包含离屏读回。
 
-| 图元 | 启动至标签 | 点标签至总览 | 总览 / 100% 挂载 | 切换 GPU | 点选 | 移动首帧 | 松手 | 撤销 |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 10,000 | 1,860 ms | 473 ms | 8,000 / 108 | 868 ms | 66 ms | 84 ms | 39 ms | 35 ms |
-| 100,000 | 847 ms | 15,683 ms | 9,120 / 96 | 873 ms | 64 ms | 233 ms | 55 ms | 50 ms |
+| 专项 | 优化前 | 复测 |
+| --- | ---: | ---: |
+| 3,000 条直角避障线建场 | 10.95 s | 368 ms |
+| 同一页开启弧形跳线 | 10.73 s | 190 ms |
+| 特效整组首次绘制 | 1,468 ms | 18.65 ms |
+| 同组原位重绘 | 21.74 ms | 8.93 ms |
+| 整组平移 | 1,483 ms | 6.23 ms |
 
-1 万图元另测带吸附的单项更新，单帧 JSON 2,648 字节，12 次请求中位数 1.11 ms。10 万图元移动后撤销，改用增量命令前为 13,677 ms，改后两次分别为 61 和 50 ms。大图首次打开与首个交互帧仍有明显等待，下一步应分别测量排版、场景构建、初始传输和总览绘制。
+带吸附移动单个障碍，12 次引擎更新中位数 15.70 ms，每次至多返回 5 项。另有小样本逐帧与整页重算对照，包含移出障碍、取消和撤销。全页连线密集相交、每项阴影各不相同的场景仍可能失去复用收益。
+
+### Chrome 与发布版 WebUI
+
+Chrome 1440 × 900，临时 SQLite 文件，本地 HTTP。从页面导航开始计时，启动恢复和标签点击会重叠，统一记录到 SVG 总览可见为止。再切至 100% 和 GPU，检查普通图元 DOM 为零，并用鼠标拖动后撤销核对原位像素。移动首帧含三步输入和两次动画帧等待。
+
+| 构建与图元 | 启动到总览 | 恢复响应字节 | 总览 / 100% 挂载 | 切换 GPU | 点选 | 移动首帧 | 松手 | 撤销 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 原调试版 100,000 | 18,946 ms | 140,021,462 | 9,120 / 96 | 867 ms | 66 ms | 216 ms | 39 ms | 44 ms |
+| 新调试版 100,000 | 4,441 ms | 17,433,799 | 9,120 / 96 | 863 ms | 66 ms | 99 ms | 38 ms | 50 ms |
+| 发布版 100,000 | 1,734 ms | 17,433,799 | 9,120 / 96 | 359 ms | 66 ms | 83 ms | 37 ms | 49 ms |
+| 发布版 10,000 | 632 ms | 1,742,488 | 8,000 / 108 | 354 ms | 50 ms | 83 ms | 37 ms | 32 ms |
+
+同为调试构建，10 万样本总览等待减少约 77%，响应减少约 87.5%。发布版另一次为 1,861 ms。样本含大量重复样式，首次建场和客户端展开仍随图元总数增长。1 万样本带吸附的单项更新响应 2,648 字节，12 次往返中位数 0.34 ms。
 
 macOS 桌面用调试窗口、内存库和流程模板实测，确认文字、连线、选框与控件对齐，日志记录 1394 × 1292 直接呈现且无读回。Chrome 另测 1024 × 600 离屏输出，每次 2,457,600 字节，冷启动 454 ms、预热后中位数 6.7 ms，并验证服务报错回退。浏览器数据不能用于推算窗口直呈帧率。复杂文字、专用图种、输入法和其他系统仍需实机验证。
 
@@ -100,11 +129,35 @@ node scripts/smoke/preferences.mjs
 node scripts/smoke/selection-controls.mjs
 
 # 需要硬件 GPU 和足够的内存，单独运行
-cargo test --lib --locked hardware_ -- --ignored --nocapture
-cargo test --lib --locked large_canvas_pipeline -- --ignored --nocapture
+cargo test --lib --locked -- --ignored --nocapture --test-threads=1
+node scripts/smoke/window-controls.mjs
 node scripts/smoke/native-canvas.mjs
 EM_NATIVE=1 EM_GRID=100 EM_SNAP=1 node scripts/smoke/render-performance.mjs
 EM_NATIVE=1 EM_LARGE=1 node scripts/smoke/render-performance.mjs
+cargo build --release --locked
+EM_BIN=target/release/edraw-mage EM_NATIVE=1 EM_LARGE=1 node scripts/smoke/render-performance.mjs
 ```
 
 浏览器脚本使用本机 Chrome，创建临时库并在结束时关闭联调桥。桌面手工验证可用 `EDRAW_DESKTOP_SMOKE=1 pnpm dev` 启动调试环境，打开「画布验证」标签并检查选中、拖动和窗口缩放。
+
+## Windows x64 交付和验收
+
+- Windows 10 / 11 需要 WebView2 Runtime。便携包解压后让 `edraw-mage.exe` 和 `WebView2Loader.dll` 位于同一目录，运行前者。数据库仍存放在系统应用数据目录。
+- Windows 构建机安装 Visual Studio C++ 桌面工具、Windows SDK、Rust、Node 和 pnpm 后，在仓库根目录用 PowerShell 执行 `./scripts/build-windows.ps1`。脚本使用 MSVC x64 和锁定依赖，生成目录为 `target/x86_64-pc-windows-msvc/release/bundle/nsis/`。工作流 `.github/workflows/windows.yml` 同时运行测试并收集安装包。
+- macOS 已完成 MinGW x64 发布版交叉构建、Windows 全目标 Clippy 和 PE 导入表检查。Chromium 使用模拟窗口事件验过左侧三灯的尺寸、间距、颜色、组悬停和四种动作。Windows 真机的 WebView2 透明合成、拖窗、100% 与 150% 之间跨屏缩放、最大化还原、休眠恢复、输入法和 NSIS 安装卸载仍待验证。便携包未签名。
+- 直呈时合成目标挂在 WebView2 子窗口下方。UI 线程按物理像素定位，wgpu 选取与表面兼容的设备，提交交换链后再提交合成树。首帧成功前保留 SVG，背景图、页面装饰和淡化场景沿用离屏路径。Windows 上成功时可观察到 `data-present="dcomp"`，macOS 为 `metal`。
+
+在装有 MinGW-w64 的 macOS 上生成便携包可运行以下命令。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build:renderer
+rustup target add x86_64-pc-windows-gnu
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
+export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
+export AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
+export RC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-windres
+cargo clippy --target x86_64-pc-windows-gnu --all-targets --locked -- -D warnings
+cargo build --release --locked --target x86_64-pc-windows-gnu --features custom-protocol
+bash scripts/package-windows-gnu.sh
+```
