@@ -39,7 +39,7 @@ const start = async (cat, sub, name) => {
   return result;
 };
 const figure = (id) => p.locator('[data-element-id="' + id + '"]');
-let chartId;
+let chartId, ganttId;
 try {
   await withBridge(db, async (call, url) => {
     await p.goto(url);
@@ -157,6 +157,55 @@ try {
         assert.equal(added.items.length, doc.items.length + 1);
         assert.equal(added.items.find((e) => e.id === added.selection.ids[0]).height, 168);
       }
+      if (subcategory === "gantt") {
+        ganttId = doc.doc.id;
+        const bar = doc.items.find((e) => e.task);
+        assert.equal(doc.items.filter((e) => e.task).length, 7);
+        const task = (s) => s.items.find((e) => e.id === bar.id).task;
+        await figure(bar.id).click();
+        const toolbar = p.getByRole("toolbar", { name: "甘特图" });
+        const name = toolbar.getByLabel("任务名称");
+        await name.fill("计划调研");
+        const named = await fire("arrange", () => name.press("Enter"));
+        assert.equal(task(named).name, "计划调研");
+        assert(named.items.some((e) => e.raw_text === "计划调研"));
+        const progress = toolbar.getByLabel("进度", { exact: true });
+        await progress.fill("42");
+        const updated = await fire("arrange", () => progress.press("Enter"));
+        assert.equal(task(updated).progress, 42);
+        assert.notEqual(updated.items.find((e) => e.id === bar.id).marker_path, bar.marker_path);
+        await fire("arrange", () => toolbar.getByLabel("优先级").selectOption("2"));
+        await fire("arrange", () => btn("里程碑", toolbar).click());
+        await btn("任务日期", toolbar).click();
+        const duration = toolbar.getByLabel("工期", { exact: true });
+        await duration.fill("12");
+        const resized = await fire("arrange", () => duration.press("Enter"));
+        assert.equal(task(resized).duration, 12);
+        assert(resized.items.find((e) => e.id === bar.id).width < bar.width);
+        await shot("gantt-task");
+        await p.keyboard.press("Escape");
+        await duration.waitFor({ state: "detached" });
+        const undo = await fire("undo", () => p.keyboard.press("Control+z"));
+        assert.equal(task(undo).duration, bar.task.duration);
+        assert.equal(task(undo).priority, 2);
+        assert(task(undo).milestone);
+        await figure(bar.id).click();
+        await btn("任务日期", toolbar).click();
+        const height = toolbar.getByLabel("行高", { exact: true });
+        await height.fill("42");
+        const taller = await fire("arrange", () => height.press("Enter"));
+        assert.equal(task(taller).row_height, 42);
+        const copy = await fire("arrange", () => btn("复制到末行", toolbar).click());
+        assert.equal(copy.items.filter((e) => e.task).length, 8);
+        const copied = copy.items.find((e) => e.id === copy.selection.ids[0]);
+        assert.equal(copied.task.name, "计划调研");
+        assert(copied.y > Math.max(...taller.items.filter((e) => e.task).map((e) => e.y)));
+        const copiedName = toolbar.getByLabel("任务名称");
+        await copiedName.fill("复核计划");
+        const changed = await fire("arrange", () => copiedName.press("Enter"));
+        assert.equal(task(changed).name, "计划调研");
+        assert.equal(changed.items.find((e) => e.id === copied.id).task.name, "复核计划");
+      }
       if (subcategory === "security") {
         assert.equal(
           await group.locator("[draggable=true]").first().getAttribute("title"),
@@ -220,6 +269,10 @@ try {
     assert.deepEqual(errors, []);
   });
   await withBridge(db, async (call) => {
+    const gantt = await call("doc_open", { id: ganttId, zoom: 1 });
+    const saved = gantt.scene.items.find((e) => e.task?.name === "计划调研");
+    assert.equal(saved.task.progress, 42);
+    assert(saved.task.milestone);
     const { scene } = await call("doc_open", { id: chartId, zoom: 1 });
     assert.equal(scene.doc.workspace.subcategory, "line");
     const { data_url } = await call("asset_get", {

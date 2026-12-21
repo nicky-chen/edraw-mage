@@ -44,6 +44,11 @@ pub(crate) fn gesture_history_kind(req: &GestureBeginRequest) -> HistoryKind {
 pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind> {
     use crate::engine::lanes::LaneAction;
     match action {
+        ArrangeAction::Task {
+            action: crate::engine::gantt::TaskAction::Duplicate,
+            ..
+        } => Some(HistoryKind::Duplicate),
+        ArrangeAction::Task { .. } => Some(HistoryKind::Edit),
         ArrangeAction::Lane { action } => Some(match action {
             LaneAction::Duplicate => HistoryKind::Duplicate,
             LaneAction::Add => HistoryKind::Insert,

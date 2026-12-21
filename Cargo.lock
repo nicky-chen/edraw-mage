@@ -839,6 +839,7 @@ dependencies = [
  "tauri-plugin-log",
  "tauri-plugin-window-state",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tower",
  "tower-http",

@@ -1825,7 +1825,16 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
         .map(|element| {
             let mut copy = translate_element(element, dx, dy);
             let base = match &mut copy {
-                Element::Shape(shape) => &mut shape.base,
+                Element::Shape(shape) => {
+                    if let Some(task) = &mut shape.task {
+                        if let Some(header) = id_of.get(task.header.as_str()) {
+                            task.header = header.clone();
+                        }
+                        // 单独复制任务条不共享原任务名称。
+                        task.label = id_of.get(task.label.as_str()).cloned().unwrap_or_default();
+                    }
+                    &mut shape.base
+                }
                 Element::Connector(connector) => {
                     if let Element::Connector(original) = element {
                         let (start, end, _, _) =
@@ -1923,6 +1932,7 @@ mod tests {
                 ports: Vec::new(),
                 text_frame: None,
                 outline: None,
+                task: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2376,6 +2386,7 @@ mod tests {
                 ports: Vec::new(),
                 text_frame: None,
                 outline: None,
+                task: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2538,6 +2549,7 @@ mod tests {
                 ports: Vec::new(),
                 text_frame: None,
                 outline: None,
+                task: None,
             }));
         }
         (doc, "p1".to_string())

@@ -26,6 +26,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
+time = "0.3"
 log = "0.4"
 # Rust → TS 类型契约（生成物在 src/lib/types/bindings/，由 pnpm bindings:gen 导出）
 ts-rs = { version = "12", default-features = false, features = ["serde-compat", "serde-json-impl"] }

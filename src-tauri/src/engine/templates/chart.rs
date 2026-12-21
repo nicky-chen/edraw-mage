@@ -218,7 +218,7 @@ pub(super) fn chart_gantt() -> Sketch {
         32.0,
         t("项目进度甘特图").size(16.0).bold().left(),
     );
-    // 一个月 90pt
+    // 六个月，每格等宽，创建日期所在月放在第 4 列。
     const TASKS: [(&str, f64, f64, bool); 7] = [
         ("需求调研", 0.0, 1.2, false),
         ("方案设计", 1.0, 1.0, false),
@@ -229,36 +229,47 @@ pub(super) fn chart_gantt() -> Sketch {
         ("项目复盘", 5.5, 0.3, true),
     ];
     let left = 170.0;
-    let header: Vec<TextSpec> = ["1 月", "2 月", "3 月", "4 月", "5 月", "6 月"]
-        .iter()
-        .map(|month| t(*month).bold())
+    let current = crate::engine::gantt::parse_date(&crate::engine::decoration::today())
+        .unwrap_or(time::OffsetDateTime::UNIX_EPOCH.date());
+    let first = current.month().nth_prev(3);
+    let year = current.year() - i32::from(first > current.month());
+    let header: Vec<TextSpec> = (0..6)
+        .map(|i| t(format!("{} 月", first.nth_next(i) as u8)).bold())
         .collect();
-    b.table(left, 44.0, &[92.0; 6], &[28.0], 1, &header);
+    const CELL: f64 = 92.;
+    let cells = b.table(left, 44., &[CELL; 6], &[28.], 1, &header);
     for (index, (name, start, span, milestone)) in TASKS.iter().enumerate() {
-        let y = 72.0 + index as f64 * 36.0;
-        b.text(0.0, y + 4.0, 158.0, 20.0, t(name).right());
-        b.put_at(
+        let y = 72. + index as f64 * 36.;
+        let label = b.text(0., y + 4., 158., 20., t(name).right());
+        let bar = b.put_at(
             n(Rectangle, "")
-                .sized(span * 90.0, 22.0)
+                .sized(span * CELL, 22.)
                 .paint(if *milestone {
                     Paint::Strong
                 } else {
                     Paint::Accent
                 })
                 .unstroked(),
-            left + start * 90.0,
+            left + start * CELL,
             y,
         );
-        if *milestone {
-            // 里程碑画在任务条右端的外侧
-            b.put(
-                n(Diamond, "").sized(18.0, 18.0).deep(),
-                left + (start + span) * 90.0 + 14.0,
-                y + 11.0,
-            );
-        }
+        b.task(
+            bar,
+            crate::engine::gantt::TaskBar {
+                header: b.id(cells[0]),
+                label: b.id(label),
+                year,
+                month: first as u8,
+                progress: [100, 100, 75, 25, 0, 0, 0][index],
+                priority: if index == 2 { 2 } else { 1 },
+                milestone: *milestone,
+            },
+        );
     }
-    let today = left + 3.4 * 90.0;
+    let today = left
+        + CELL
+            * (3.
+                + f64::from(current.day() - 1) / f64::from(current.month().length(current.year())));
     b.line(today, 78.0, today, 324.0, 2.0, Paint::Deep);
     b.text(today - 20.0, 20.0, 40.0, 16.0, t("今天").bold());
     b

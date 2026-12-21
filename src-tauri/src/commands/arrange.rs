@@ -160,14 +160,21 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         // 对齐 / 分布与移动同形（都只改位置）：历史的种类得由命令给
         let kind = super::history::arrange_history_kind(&req.action);
         let boolean = matches!(req.action, ArrangeAction::Boolean { .. });
-        let lane = matches!(req.action, ArrangeAction::Lane { .. });
+        let select_first = matches!(
+            req.action,
+            ArrangeAction::Lane { .. }
+                | ArrangeAction::Task {
+                    action: crate::engine::gantt::TaskAction::Duplicate,
+                    ..
+                }
+        );
         let (change, merge_key) = plan_arrange(editor, &page, req.action)?;
-        let inserted: Vec<_> = if boolean || lane {
+        let inserted: Vec<_> = if boolean || select_first {
             change
                 .elements
                 .iter()
                 .filter(|c| c.before.is_none() && c.after.is_some())
-                .take(if lane { 1 } else { usize::MAX })
+                .take(if select_first { 1 } else { usize::MAX })
                 .map(|c| c.id.clone())
                 .collect()
         } else {
@@ -254,6 +261,13 @@ fn plan_arrange(
         .map(|element| element.base().id.as_str())
         .collect();
     let change = match action {
+        ArrangeAction::Task { ref id, ref action } => {
+            if selected == std::slice::from_ref(id) {
+                crate::engine::gantt::edit(page, &selected, action.clone()).unwrap_or_default()
+            } else {
+                ops::ChangeSet::default()
+            }
+        }
         ArrangeAction::Lane { action } => crate::engine::lanes::edit(page, &selected, action),
         ArrangeAction::Boolean { operation } => {
             crate::engine::boolean::apply(page, &selected, operation)?

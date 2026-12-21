@@ -2367,18 +2367,33 @@
       "pie": "Enter one row of values, name each category, and turn on labels to see percentages.",
       "compare": "Enter sales for one product per row. Keep column counts equal and list the product names in series order.",
       "flowchart": "Drag in a process and use its toolbar to add a decision or next step. Double-click a connector to label the branch.",
-      "swimlane": "Select a lane border to edit its title or text direction. Place steps in their lanes and drag between ports to connect departments.",
+      "swimlane": "Select the header to resize a lane or the whole column. Add an empty lane below or duplicate the lane with its shapes and internal connections.",
       "mindmap": "Select a topic. Tab adds a child, Enter a sibling, and Shift + Tab a parent. F2 edits text.",
       "org": "Select a position to add a manager, colleague or subordinate. Press F2 to rename it. Add staff details in Shape Data.",
       "network": "Select a device to add a linked node. Use the connection point tool to add ports. Alt-click a custom port to remove it.",
       "architecture": "Group services and databases in containers. Preview a layered layout or manage visibility in Layers.",
       "common": "Drag a shape from the library and double-click to enter text. Duplicate it, then Shift-drag to move along one axis.",
       "timeline": "Choose an orientation and marker style. After insertion, double-click node text to change dates and events.",
-      "gantt": "Drag a task bar to set its start and its right handle to adjust duration. Mark milestones with diamonds. Double-click a task name to edit it.",
+      "gantt": "Select a task bar to edit progress, priority or milestones. Open Task dates to change the schedule within the six displayed months. Duration includes both dates.",
       "layout": "Choose a direction and spacing. Apply the preview or undo to restore the previous positions.",
       "data": "Select a shape, define fields in Shape Data and enter values. Use the Advanced tab to summarize them.",
       "library": "Click a symbol to insert it or drag to a specific position. More Symbols changes the groups for this diagram type.",
       "connect": "Drag from one shape’s port to another with the connector tool. Attached endpoints follow their shapes."
     }
+  },
+  "task": {
+    "name": "Task name",
+    "start": "Start date",
+    "end": "End date",
+    "progress": "Progress",
+    "duration": "Duration",
+    "days": "days",
+    "priority": "Priority",
+    "low": "Low",
+    "normal": "Normal",
+    "high": "High",
+    "milestone": "Milestone",
+    "schedule": "Task dates",
+    "duplicate": "Duplicate at bottom"
   }
 }

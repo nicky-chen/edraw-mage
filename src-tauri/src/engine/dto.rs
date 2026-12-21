@@ -546,6 +546,10 @@ pub enum ArrangeAction {
     Lane {
         action: super::lanes::LaneAction,
     },
+    Task {
+        id: String,
+        action: super::gantt::TaskAction,
+    },
 }
 
 /// 排列的参照物：选择集的包围盒，或整页。

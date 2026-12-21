@@ -23,6 +23,7 @@ pub mod export;
 pub mod file_format;
 pub mod fill_tiles;
 pub mod freehand;
+pub mod gantt;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod history;
 pub mod history_kind;

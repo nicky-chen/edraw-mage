@@ -1,3 +1,4 @@
+import { TaskTools } from "./TaskTools";
 import { useTranslation } from "react-i18next";
 import { NumberField } from "@/components/ui/NumberField";
 import { useEditorActions } from "@/lib/editorActions";
@@ -20,6 +21,7 @@ export function DiagramTools({
   const a = useEditorActions();
   const ws = a.scene?.doc.workspace;
   if (!ws || item.locked || item.kind !== "shape") return null;
+  if (item.task) return <TaskTools key={item.id} item={item} task={item.task} />;
   const lane =
     ws.category === "flowchart" &&
     (["swimlane", "bpmn"].includes(ws.subcategory) || ws.template === "invoice") &&
@@ -92,7 +94,7 @@ export function DiagramTools({
       button("diagram.edit", edit);
       break;
     case "chart":
-      if (ws.subcategory === "gantt") {
+      if (ws.subcategory === "gantt" && !a.scene?.items.some((e) => e.task)) {
         change(item.shape === "diamond" ? "rectangle" : "diamond");
         properties();
         button("diagram.duplicate", () => a.clipboard("duplicate"));

@@ -502,7 +502,7 @@ impl Sketch {
             .expect("节点句柄只能来自同一个 Sketch")
     }
 
-    fn id(&self, node: Node) -> String {
+    pub(crate) fn id(&self, node: Node) -> String {
         self.placed(node).id.clone()
     }
 
@@ -791,6 +791,15 @@ impl Sketch {
             x += width + gap;
         }
         nodes
+    }
+
+    pub(crate) fn task(&mut self, node: Node, task: crate::engine::gantt::TaskBar) {
+        let id = self.id(node);
+        let stroke = self.color_of(Paint::Deep);
+        if let Some(Element::Shape(shape)) = self.elements.iter_mut().find(|e| e.base().id == id) {
+            shape.task = Some(Box::new(task));
+            shape.style.stroke.color = stroke;
+        }
     }
 
     /// 泳道标题带占泳道高度的这么些（与容器符号的细节线位置一致）。

@@ -1,0 +1,431 @@
+//! 任务以月表头为横轴，位置和宽度是时间的唯一真源。每个月占等宽一格，天数取公历实际值。
+use super::model::{Element, Page, ShapeElement, ShapeKind};
+use super::{layers, ops};
+use serde::{Deserialize, Serialize};
+use time::{Date, Duration, Month};
+use ts_rs::TS;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TaskBar.ts")]
+pub struct TaskBar {
+    pub header: String,
+    pub label: String,
+    pub year: i32,
+    pub month: u8,
+    pub progress: u8,
+    pub priority: u8,
+    pub milestone: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/TaskView.ts")]
+pub struct TaskView {
+    pub name: String,
+    pub editable_name: bool,
+    pub start: String,
+    pub end: String,
+    pub first: String,
+    pub last: String,
+    pub duration: u32,
+    pub max_days: u32,
+    pub latest_start: String,
+    pub row_height: f64,
+    pub progress: u8,
+    pub priority: u8,
+    pub milestone: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/TaskAction.ts")]
+pub enum TaskAction {
+    Name { value: String },
+    Start { value: String },
+    End { value: String },
+    Duration { days: u32 },
+    Priority { value: u8 },
+    Progress { value: u8 },
+    Milestone { on: bool },
+    RowHeight { value: f64 },
+    Duplicate,
+}
+
+pub fn parse_date(value: &str) -> Option<Date> {
+    if value.len() != 10 || !value.is_ascii() {
+        return None;
+    }
+    let mut parts = value.split('-');
+    let y = parts.next()?.parse().ok()?;
+    let m = Month::try_from(parts.next()?.parse::<u8>().ok()?).ok()?;
+    let d = parts.next()?.parse().ok()?;
+    let date = Date::from_calendar_date(y, m, d).ok()?;
+    (date.to_string() == value).then_some(date)
+}
+
+struct Axis {
+    left: f64,
+    cell: f64,
+    first: Date,
+    last: Date,
+}
+impl Axis {
+    fn of(page: &Page, task: &TaskBar) -> Option<Self> {
+        let header = page
+            .elements
+            .iter()
+            .find(|e| e.base().id == task.header && !layers::is_hidden(page, e))?
+            .base();
+        if header.width <= 0. || header.rotation != 0. || !(1..=9998).contains(&task.year) {
+            return None;
+        }
+        let month = Month::try_from(task.month).ok()?;
+        let first = Date::from_calendar_date(task.year, month, 1).ok()?;
+        let last =
+            Date::from_calendar_date(task.year + i32::from(task.month > 6), month.nth_next(6), 1)
+                .ok()?
+                .previous_day()?;
+        Some(Self {
+            left: header.x,
+            cell: header.width,
+            first,
+            last,
+        })
+    }
+
+    fn date(&self, x: f64) -> Option<Date> {
+        let n = ((x - self.left) / self.cell).clamp(0., 6.);
+        if n >= 6. {
+            return self.last.next_day();
+        }
+        let idx = n.floor() as u8;
+        let month = self.first.month().nth_next(idx);
+        let year = self.first.year() + i32::from(month < self.first.month());
+        let days = (n.fract() * f64::from(month.length(year))).round() as i64;
+        Date::from_calendar_date(year, month, 1)
+            .ok()?
+            .checked_add(Duration::days(days))
+    }
+
+    fn x(&self, day: Date) -> f64 {
+        let months =
+            (day.year() - self.first.year()) * 12 + day.month() as i32 - self.first.month() as i32;
+        self.left
+            + self.cell
+                * (f64::from(months)
+                    + f64::from(day.day() - 1) / f64::from(day.month().length(day.year())))
+    }
+
+    fn range(&self, shape: &ShapeElement) -> Option<(Date, Date)> {
+        let start = self.date(shape.base.x)?.min(self.last);
+        let end = self
+            .date(shape.base.x + shape.base.width)?
+            .previous_day()?
+            .max(start);
+        Some((start, end))
+    }
+}
+
+fn label<'a>(page: &'a Page, task: &TaskBar) -> Option<&'a Element> {
+    page.elements.iter().find(|e| {
+        e.base().id == task.label && matches!(e, Element::Text(_)) && !layers::is_hidden(page, e)
+    })
+}
+
+fn rows<'a>(page: &'a Page, task: &TaskBar) -> Vec<&'a Element> {
+    let mut bars: Vec<_> = page
+        .elements
+        .iter()
+        .filter(|e| {
+            matches!(e, Element::Shape(s) if s.task.as_ref().is_some_and(|t|t.header==task.header))
+                && !layers::is_hidden(page, e)
+        })
+        .collect();
+    bars.sort_by(|a, b| a.base().y.total_cmp(&b.base().y));
+    bars
+}
+
+fn row_height(page: &Page, task: &TaskBar) -> f64 {
+    let bars = rows(page, task);
+    bars.windows(2)
+        .map(|p| p[1].base().y - p[0].base().y)
+        .find(|d| *d > 1.)
+        .unwrap_or(36.)
+}
+
+fn resize_rows(page: &Page, task: &TaskBar, height: f64) -> Option<ops::ChangeSet> {
+    if !(24.0..=1024.).contains(&height) {
+        return None;
+    }
+    let bars = rows(page, task);
+    let top = bars.first()?.base().y;
+    let mut moved = Vec::new();
+    for (i, bar) in bars.into_iter().enumerate() {
+        let Element::Shape(s) = bar else { return None };
+        let text = label(page, s.task.as_ref()?)?;
+        if height < s.base.height.max(text.base().height) {
+            return None;
+        }
+        let dy = top + i as f64 * height - s.base.y;
+        if dy.abs() < 0.001 {
+            continue;
+        }
+        for e in [bar, text] {
+            if layers::is_locked(page, e) || e.base().group_id.is_some() || e.base().protection.y {
+                return None;
+            }
+            moved.push(ops::move_element(e, 0., dy));
+        }
+    }
+    ops::update_elements(page, &moved).ok()
+}
+
+pub fn view(page: &Page, shape: &ShapeElement) -> Option<TaskView> {
+    let task = shape.task.as_ref()?;
+    if shape.shape != ShapeKind::Rectangle || shape.stencil.is_some() || shape.outline.is_some() {
+        return None;
+    }
+    let axis = Axis::of(page, task)?;
+    let (start, end) = axis.range(shape)?;
+    let (name, editable_name) = match label(page, task) {
+        Some(e @ Element::Text(t)) => (
+            t.text.content.clone(),
+            !layers::is_locked(page, e) && !t.base.protection.text,
+        ),
+        _ => (String::new(), false),
+    };
+    Some(TaskView {
+        name,
+        editable_name,
+        start: start.to_string(),
+        end: end.to_string(),
+        first: axis.first.to_string(),
+        last: axis.last.to_string(),
+        duration: (end - start).whole_days() as u32 + 1,
+        max_days: (axis.last - start).whole_days() as u32 + 1,
+        latest_start: (axis.last - (end - start)).to_string(),
+        row_height: row_height(page, task),
+        progress: task.progress.min(100),
+        priority: task.priority.min(2),
+        milestone: task.milestone,
+    })
+}
+
+/// 进度条和里程碑都落在任务本身的框内，画布和导出使用同一条路径。
+pub fn marker(shape: &ShapeElement) -> Option<String> {
+    let task = shape.task.as_ref()?;
+    let (w, h) = (shape.base.width, shape.base.height);
+    let mut path = String::new();
+    if task.progress > 0 {
+        let width = w * f64::from(task.progress.min(100)) / 100.;
+        path = format!("M0 {} H{width} V{h} H0 Z", h * 0.72);
+    }
+    if task.milestone {
+        let d = w.min(h) * 0.32;
+        let (x, y) = (w - d, h * 0.36);
+        path.push_str(&format!(
+            "M{x} {} L{w} {y} L{x} {} L{} {y} Z",
+            y - d,
+            y + d,
+            x - d
+        ));
+    }
+    (!path.is_empty()).then_some(path)
+}
+
+pub fn edit(page: &Page, ids: &[String], action: TaskAction) -> Option<ops::ChangeSet> {
+    let [id] = ids else { return None };
+    let source = page.elements.iter().find(|e| e.base().id == *id)?;
+    if layers::is_hidden(page, source) || layers::is_locked(page, source) {
+        return None;
+    }
+    let Element::Shape(shape) = source else {
+        return None;
+    };
+    let mut updated = shape.clone();
+    let task = updated.task.as_mut()?;
+    let view = view(page, shape)?;
+    let p = &shape.base.protection;
+    match action {
+        TaskAction::Name { value } => {
+            if !view.editable_name || value.trim().is_empty() || value.chars().count() > 256 {
+                return None;
+            }
+            let Element::Text(mut text) = label(page, task)?.clone() else {
+                return None;
+            };
+            text.text.content = value;
+            return ops::update_elements(page, &[Element::Text(text)]).ok();
+        }
+        TaskAction::RowHeight { value } => return resize_rows(page, task, value),
+        TaskAction::Duplicate => {
+            let text = label(page, task)?;
+            if layers::is_locked(page, text)
+                || text.base().group_id.is_some()
+                || shape.base.group_id.is_some()
+            {
+                return None;
+            }
+            let last = rows(page, task).last()?.base();
+            let dy = last.y + view.row_height.max(last.height + 4.) - source.base().y;
+            let copies = ops::clone_elements(page, &[source.clone(), text.clone()], 0., dy);
+            return Some(ops::insert_elements(page, &copies));
+        }
+        TaskAction::Progress { value } => task.progress = value.min(100),
+        TaskAction::Priority { value } => task.priority = value.min(2),
+        TaskAction::Milestone { on } => task.milestone = on,
+        _ => {
+            if shape.base.rotation != 0. || shape.base.group_id.is_some() {
+                return None;
+            }
+            let axis = Axis::of(page, task)?;
+            let (mut start, _) = axis.range(shape)?;
+            let end;
+            match action {
+                TaskAction::Start { value } => {
+                    start = parse_date(&value)?;
+                    end = start.checked_add(Duration::days(i64::from(view.duration) - 1))?;
+                }
+                TaskAction::End { value } => end = parse_date(&value)?,
+                TaskAction::Duration { days } if (1..=184).contains(&days) => {
+                    end = start.checked_add(Duration::days(i64::from(days) - 1))?
+                }
+                _ => return None,
+            }
+            if start < axis.first || end < start || end > axis.last {
+                return None;
+            }
+            let x = axis.x(start);
+            let width = axis.x(end.next_day()?) - x;
+            if (p.x && (x - shape.base.x).abs() > 0.001)
+                || ((p.width || p.aspect) && (width - shape.base.width).abs() > 0.001)
+            {
+                return None;
+            }
+            updated.base.x = x;
+            updated.base.width = width;
+        }
+    }
+    ops::update_elements(page, &[Element::Shape(updated)]).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::{model::Document, templates};
+    fn sample() -> (Document, String) {
+        let mut doc = templates::document_of("chart_gantt").unwrap();
+        let bar = doc.pages[0]
+            .elements
+            .iter_mut()
+            .find_map(|e| match e {
+                Element::Shape(s) if s.task.is_some() => Some(s),
+                _ => None,
+            })
+            .unwrap();
+        let task = bar.task.as_mut().unwrap();
+        task.year = 2023;
+        task.month = 11;
+        let id = bar.base.id.clone();
+        (doc, id)
+    }
+    fn read(page: &Page, id: &str) -> TaskView {
+        let Element::Shape(s) = page.elements.iter().find(|e| e.base().id == id).unwrap() else {
+            panic!()
+        };
+        view(page, s).unwrap()
+    }
+    #[test]
+    fn dates_roundtrip_across_year_and_leap_day() {
+        let (mut doc, id) = sample();
+        let ids = [id.clone()];
+        let first = read(&doc.pages[0], &id);
+        assert_eq!((&*first.first, &*first.last), ("2023-11-01", "2024-04-30"));
+        for action in [
+            TaskAction::Start {
+                value: "2024-02-28".into(),
+            },
+            TaskAction::Duration { days: 3 },
+        ] {
+            edit(&doc.pages[0], &ids, action)
+                .unwrap()
+                .apply(&mut doc)
+                .unwrap();
+        }
+        let task = read(&doc.pages[0], &id);
+        assert_eq!(
+            (&*task.start, &*task.end, task.duration),
+            ("2024-02-28", "2024-03-01", 3)
+        );
+        let change = edit(
+            &doc.pages[0],
+            &ids,
+            TaskAction::End {
+                value: "2024-02-29".into(),
+            },
+        )
+        .unwrap();
+        change.apply(&mut doc).unwrap();
+        assert_eq!(read(&doc.pages[0], &id).duration, 2);
+        change.invert().apply(&mut doc).unwrap();
+        assert_eq!(read(&doc.pages[0], &id), task);
+        for value in ["2024-02-30", "2024-02-27", "2024-05-01", "文字"] {
+            assert!(edit(
+                &doc.pages[0],
+                &ids,
+                TaskAction::End {
+                    value: value.into()
+                }
+            )
+            .is_none());
+        }
+    }
+
+    #[test]
+    fn copies_refer_to_their_own_labels_and_protection_is_respected() {
+        let (mut doc, id) = sample();
+        let page = &doc.pages[0];
+        let mut copy = page.clone();
+        copy.elements = ops::clone_elements(page, &page.elements, 30., 15.);
+        let bar = copy
+            .elements
+            .iter()
+            .find(|e| matches!(e,Element::Shape(s) if s.task.is_some()))
+            .unwrap();
+        let ids = [bar.base().id.clone()];
+        assert_eq!(read(&copy, &ids[0]), read(page, &id));
+        let change = edit(
+            &copy,
+            &ids,
+            TaskAction::Name {
+                value: "样例".into(),
+            },
+        )
+        .unwrap();
+        ops::apply_elements(&mut copy.elements, &change.elements);
+        assert_eq!(read(&copy, &ids[0]).name, "样例");
+        assert_ne!(read(page, &id).name, "样例");
+        let page = &mut doc.pages[0];
+        for e in &mut page.elements {
+            if let Element::Shape(s) = e {
+                s.base.protection.width = true;
+            }
+            if let Element::Text(t) = e {
+                t.base.protection.text = true;
+            }
+        }
+        assert!(edit(
+            page,
+            std::slice::from_ref(&id),
+            TaskAction::Duration { days: 1 }
+        )
+        .is_none());
+        assert!(edit(
+            page,
+            &[id],
+            TaskAction::Name {
+                value: "受保护".into()
+            }
+        )
+        .is_none());
+    }
+}

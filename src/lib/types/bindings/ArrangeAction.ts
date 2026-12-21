@@ -10,6 +10,7 @@ import type { ProtectionAspect } from "./ProtectionAspect";
 import type { Reorder } from "./Reorder";
 import type { SameWhat } from "./SameWhat";
 import type { ShapeKind } from "./ShapeKind";
+import type { TaskAction } from "./TaskAction";
 
 /**
  * 排列类操作（`arrange`）：对当前选择集的一次性修改，每种各落一步撤销（微调连续合并）。
@@ -18,4 +19,4 @@ export type ArrangeAction = { "kind": "auto_layout", plan: LayoutPlan, } | { "ki
 /**
  * 换成符号包里的符号时给 `包/符号`；内置形状为 `None`。
  */
-stencil: string | null, } | { "kind": "set_size", width?: number, height?: number, keep_ratio?: boolean, } | { "kind": "set_position", x?: number, y?: number, } | { "kind": "set_rotation", degrees: number, } | { "kind": "make_same", what: SameWhat, } | { "kind": "set_protection", aspect: ProtectionAspect, on?: boolean, } | { "kind": "clear_protection" } | { "kind": "boolean", operation: BooleanOp, } | { "kind": "lane", action: LaneAction, };
+stencil: string | null, } | { "kind": "set_size", width?: number, height?: number, keep_ratio?: boolean, } | { "kind": "set_position", x?: number, y?: number, } | { "kind": "set_rotation", degrees: number, } | { "kind": "make_same", what: SameWhat, } | { "kind": "set_protection", aspect: ProtectionAspect, on?: boolean, } | { "kind": "clear_protection" } | { "kind": "boolean", operation: BooleanOp, } | { "kind": "lane", action: LaneAction, } | { "kind": "task", id: string, action: TaskAction, };

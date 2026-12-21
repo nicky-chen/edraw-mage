@@ -469,6 +469,7 @@ mod tests {
                 ports: Vec::new(),
                 text_frame: None,
                 outline: None,
+                task: None,
             }));
         }
         doc

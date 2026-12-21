@@ -315,6 +315,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             ports: vec![],
             text_frame: None,
             outline: None,
+            task: None,
         }))
     }
 }
