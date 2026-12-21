@@ -116,6 +116,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::element_meta::element_link_set,
         commands::element_meta::element_note_set,
         commands::attachments::element_attachments_set,
+        commands::shape_data::shape_data_set,
         commands::comments::doc_comments,
         commands::element_meta::link_open,
     ])
@@ -645,6 +646,10 @@ mod tests {
                 json!({ "req": { "id": "", "note": "冒烟注释", "zoom": 1.0 } }),
             ),
             (
+                "shape_data_set",
+                json!({"req":{"id":"","fields":[{"name":"site","kind":"text","value":"A","prompt":"","choices":[],"format":"decimal","decimals":0,"unit":"","grouping":false}],"zoom":1.0}}),
+            ),
+            (
                 "element_attachments_set",
                 json!({"req":{"id":"","files":[{"name":"file","file_name":"a.txt","data":"aGk="}],"zoom":1.0}}),
             ),
@@ -807,7 +812,10 @@ mod tests {
             }
             if matches!(
                 *name,
-                "element_link_set" | "element_note_set" | "element_attachments_set"
+                "element_link_set"
+                    | "element_note_set"
+                    | "element_attachments_set"
+                    | "shape_data_set"
             ) {
                 // 作用于页面上第一个元素：链接与注释各设一次（note 设的时候链接已经在了）
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
@@ -853,11 +861,17 @@ mod tests {
             }
             if matches!(
                 *name,
-                "element_link_set" | "element_note_set" | "element_attachments_set"
+                "element_link_set"
+                    | "element_note_set"
+                    | "element_attachments_set"
+                    | "shape_data_set"
             ) {
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
                 let first = &scene["items"].as_array().expect("渲染项")[0];
                 assert_eq!(first["link"], "https://example.com/smoke");
+                if *name == "shape_data_set" {
+                    assert_eq!(first["properties"][0]["value"], "A");
+                }
                 if *name == "element_attachments_set" {
                     assert_eq!(first["attachments"][0]["file_name"], "a.txt");
                 }

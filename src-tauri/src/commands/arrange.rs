@@ -769,6 +769,9 @@ pub fn handle_clipboard_import(
         }
     };
     for item in &imported {
+        if let Some(fields) = &item.base().properties {
+            crate::engine::shape_data::validate(fields)?;
+        }
         if let Some(files) = &item.base().attachments {
             use crate::engine::attachment;
             attachment::validate(files)?;

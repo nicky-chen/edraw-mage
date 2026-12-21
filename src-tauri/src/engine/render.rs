@@ -397,6 +397,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub attachments: Option<Vec<super::attachment::Attachment>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub properties: Option<Vec<super::shape_data::ShapeProperty>>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -593,6 +596,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         note_content: base.note_content.clone(),
         shape_number: base.shape_number,
         attachments: base.attachments.clone(),
+        properties: base.properties.clone(),
         links: base.link.as_ref().and_then(|link| link.links.clone()),
         line_cap: None,
         arrow_scale: None,
@@ -1773,6 +1777,29 @@ pub(super) fn page_svg_fragment_at(
     out.push_str(&super::decoration::decorations_svg(
         &context.decorations(page, measurer),
     ));
+    items_svg(items, out)
+}
+
+/// 属性表的图片列。按呈现外框留出描边空间，长宽比由 SVG 自身保持。
+pub fn item_thumbnail(page: &Page, measurer: &dyn TextMeasurer, id: &str) -> Option<String> {
+    let element = page
+        .elements
+        .iter()
+        .find(|e| e.base().id == id && !layers::is_hidden(page, e))?;
+    let item = render_element(page, element, measurer, &line_jump::PageJumps::of(page));
+    let bounds =
+        super::geom::element_bounds(&presented_base(page, element)).expand(item.stroke_width + 4.);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="80" viewBox="{} {} {} {}">"#,
+        num(bounds.min_x),
+        num(bounds.min_y),
+        num(bounds.width()),
+        num(bounds.height())
+    );
+    Some(items_svg(vec![item], svg) + "</svg>")
+}
+
+fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
     let shadows: Vec<&RenderItem> = items.iter().filter(|item| item.shadow.is_some()).collect();
     let gradients: Vec<&RenderItem> = items
         .iter()

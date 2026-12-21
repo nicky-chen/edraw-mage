@@ -312,6 +312,9 @@ pub struct ElementBase {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub attachments: Option<Vec<super::attachment::Attachment>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub properties: Option<Vec<super::shape_data::ShapeProperty>>,
 }
 
 /// 注释保留纯文本给角标。编辑器恢复时按受限格式解释排版片段，图片按下标取资源。
@@ -373,6 +376,7 @@ impl ElementBase {
             note_content: None,
             shape_number: None,
             attachments: None,
+            properties: None,
         }
     }
 }

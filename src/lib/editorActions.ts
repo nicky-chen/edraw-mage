@@ -237,7 +237,7 @@ export interface EditorActions {
   view: ViewSettings;
   setView: (patch: Partial<ViewSettings>) => void;
   /** 打开 / 收起右侧面板（样式 / 操作指南；标识与 `panels/RightRail` 的 `PanelId` 一致）。 */
-  openPanel: (panel: "style" | "guide" | "slides" | null) => void;
+  openPanel: (panel: "style" | "guide" | "slides" | "properties" | null) => void;
   /** 样式面板当前所在的页签。 */
   styleTab: StyleTab;
   /** 打开右侧样式面板并落到指定的页签（功能区弹层底部的「填充选项…」走这里）。 */
@@ -418,6 +418,7 @@ export interface EditorActions {
   newLibrary: () => void;
   symbolSheetOpen?: boolean;
   toggleSymbolSheet: () => void;
+  shapeDataOpen?: boolean;
   openVertical: () => void;
   editEmbeddedImage: (id:string, href?:string|null) => boolean;
 }

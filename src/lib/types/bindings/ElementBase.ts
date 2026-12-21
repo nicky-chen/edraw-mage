@@ -3,6 +3,7 @@ import type { Attachment } from "./Attachment";
 import type { ElementLink } from "./ElementLink";
 import type { NoteContent } from "./NoteContent";
 import type { Protection } from "./Protection";
+import type { ShapeProperty } from "./ShapeProperty";
 
 /**
  * 所有元素变体共有的几何与状态字段。
@@ -44,4 +45,4 @@ note?: string, note_content?: NoteContent,
 /**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
-shape_number?: number, attachments?: Array<Attachment>, };
+shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, };

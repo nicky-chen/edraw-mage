@@ -19,6 +19,7 @@ pub mod ports;
 pub mod project;
 pub mod qrcode;
 pub mod settings;
+pub mod shape_data;
 pub mod slideshow;
 pub mod style;
 pub mod symbol_sheet;
@@ -146,6 +147,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "element_link_set",
     "element_note_set",
     "element_attachments_set",
+    "shape_data_set",
     "doc_comments",
     "link_open",
 ];

@@ -37,6 +37,11 @@ pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResul
             doc.pages.len()
         ))
     })?;
+    if let Some(id) = req.thumbnail {
+        return crate::engine::render::item_thumbnail(page, &state.fonts, &id)
+            .map(String::into_bytes)
+            .ok_or(AppError::NotFound(id));
+    }
     let mut context = super::field_context(state, doc)?;
     context.index = index;
     Ok(export::page_svg_at(page, &state.fonts, req.transparent, context).into_bytes())
@@ -326,6 +331,7 @@ mod tests {
             ExportSvgRequest {
                 transparent: false,
                 page: Some(0),
+                thumbnail: None,
             },
         )
         .expect("svg");
@@ -337,6 +343,7 @@ mod tests {
             ExportSvgRequest {
                 transparent: false,
                 page: Some(5),
+                thumbnail: None,
             },
         )
         .expect_err("越界");

@@ -99,6 +99,9 @@ pub(super) fn validate(doc: &Document) -> AppResult<()> {
         let mut ids = HashSet::new();
         for e in &p.elements {
             let b = e.base();
+            if let Some(fields) = &b.properties {
+                super::shape_data::validate(fields)?;
+            }
             if let Some(files) = &b.attachments {
                 super::attachment::validate(files)?;
             }

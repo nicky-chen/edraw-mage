@@ -342,6 +342,14 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("doc_comments", |state, body| {
             bridge(state, body, "req", commands::comments::handle_doc_comments)
         }),
+        ("shape_data_set", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::shape_data::handle_shape_data_set,
+            )
+        }),
         ("element_attachments_set", |state, body| {
             bridge(
                 state,

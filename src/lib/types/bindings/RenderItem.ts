@@ -17,6 +17,7 @@ import type { Protection } from "./Protection";
 import type { RenderItemKind } from "./RenderItemKind";
 import type { Shadow } from "./Shadow";
 import type { ShapeKind } from "./ShapeKind";
+import type { ShapeProperty } from "./ShapeProperty";
 import type { TextLine } from "./TextLine";
 import type { TextStyle } from "./TextStyle";
 
@@ -174,4 +175,4 @@ arrow_scale?: number, links?: Array<LinkEntry>, note_content?: NoteContent,
 /**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
-shape_number?: number, attachments?: Array<Attachment>, };
+shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, };

@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import JSZip from "jszip";
+import { withBridge } from "./bridge.mjs";
+const dir = mkdtempSync(join(tmpdir(), "em-properties-"));
+const db = join(dir, "test.db");
+const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
+p.setDefaultTimeout(4500);
+const errors = [];
+p.on("pageerror", (e) => errors.push(e.message));
+const snap = async (name) => {
+  if (process.env.EM_SHOTS) await p.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
+};
+const button = (name, root = p) => root.getByRole("button", { name, exact: true }).first();
+const dialog = p.getByRole("dialog");
+const input = (name) =>
+  ["类型", "小数点位置", "格式"].includes(name)
+    ? dialog.getByRole("combobox", { name, exact: true })
+    : dialog.getByLabel(name, { exact: true });
+const panel = p.locator("[data-shape-data]");
+const set = async (action) => {
+  const result = p.waitForResponse((r) => r.url().endsWith("/shape_data_set"));
+  await action();
+  const response = await result;
+  assert.ok(response.ok(), await response.text());
+  return response.json();
+};
+try {
+  await withBridge(db, async (call, url) => {
+    await call("doc_new", {});
+    for (const x of [270, 450])
+      await call("element_insert", {
+        shape: "rectangle",
+        x,
+        y: 200,
+        width: 110,
+        height: 60,
+        zoom: 1,
+        exact: true,
+      });
+    await p.goto(url);
+    await p.getByRole("tab", { name: "未命名文档", exact: true }).click();
+    const figures = p.locator("[data-canvas=page] g[data-element-id]");
+    await figures.first().click();
+    await p.getByRole("tab", { name: "高级", exact: true }).click();
+    await button("形状数据").click();
+    await button("定义形状属性").click();
+    await input("名称").fill("位置");
+    await input("值").fill("C-1");
+    await button("新建", dialog).click();
+    await input("名称").fill("费用");
+    await input("类型").selectOption("number");
+    await input("值").fill("1234.56");
+    await input("单位/货币").fill("元");
+    await input("小数点位置").selectOption("2");
+    await input("使用千位分隔符").check();
+    await snap("properties-define");
+    await button("新建", dialog).click();
+    await input("名称").fill("尺寸");
+    await input("类型").selectOption("list");
+    await input("数据").fill("大；中；小");
+    await input("值").selectOption("中");
+    const saved = await set(() => button("确定", dialog).click());
+    assert.equal(saved.items[0].properties.length, 3);
+    await panel.getByText("1,234.56 元").waitFor();
+    await snap("properties-panel");
+    await panel.getByText("位置").click({ button: "right" });
+    const moved = await set(() => p.getByRole("menuitem", { name: "下移" }).click());
+    assert.equal(moved.items[0].properties[0].name, "费用");
+    await panel.getByText("C-1").click();
+    const inline = panel.getByRole("textbox", { name: "位置" });
+    await inline.fill("B-2");
+    await inline.press("Escape");
+    await panel.getByText("C-1").waitFor();
+    await panel.getByText("C-1").click();
+    await inline.fill("A-2");
+    await set(() => inline.press("Enter"));
+    await panel.getByText("A-2").waitFor();
+    await button("撤销").click();
+    await panel.getByText("C-1").waitFor();
+    await button("重做").click();
+    await panel.getByText("A-2").waitFor();
+    await figures.last().click();
+    await panel.getByText(/还没有属性/).waitFor();
+    await button("导出属性", panel).click();
+    await button("确定", dialog).click();
+    await dialog.getByRole("alert").waitFor();
+    await input("当前页").check();
+    await input("带图片导出").check();
+    await input("表头位置（行）").fill("3");
+    await snap("properties-export");
+    const download = async () => {
+      const result = p.waitForEvent("download");
+      await button("确定", dialog).click();
+      const file = await result;
+      return readFileSync(await file.path());
+    };
+    const zip = await JSZip.loadAsync(await download());
+    const sheet = await zip.file("xl/worksheets/sheet1.xml").async("string");
+    assert.ok(sheet.includes('r="A3"') && sheet.includes("A-2") && sheet.includes("1,234.56 元"));
+    assert.ok((await zip.file("xl/media/shape1.png").async("nodebuffer")).length > 100);
+    await figures.first().click();
+    for (const ext of ["csv", "txt"]) {
+      await button("导出属性", panel).click();
+      await input("格式").selectOption(ext);
+      const text = (await download()).toString();
+      assert.ok(text.includes("A-2") && text.includes(ext === "csv" ? '","' : '"\t"'));
+    }
+    await set(() => button("删除", panel).click());
+    await panel.getByText("费用").waitFor({ state: "hidden" });
+    await button("撤销").click();
+    await panel.getByText("费用").waitFor();
+    assert.deepEqual(errors, []);
+  });
+  await withBridge(db, async (call) =>
+    assert.equal((await call("doc_restore")).items[0].properties[1].value, "A-2"),
+  );
+  console.log("形状属性编辑、撤销重做、三种格式、跨重启恢复通过");
+} catch (e) {
+  await snap("properties-error");
+  console.error(errors);
+  throw e;
+} finally {
+  await browser.close();
+  rmSync(dir, { recursive: true, force: true });
+}

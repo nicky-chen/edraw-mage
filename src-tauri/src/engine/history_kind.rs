@@ -106,6 +106,7 @@ history_kinds! {
     PageRename => "page.rename",
     PageResize => "page.resize",
  PageSetup => "page.setup",
+    ShapeData => "shape_data",
     PageFields => "page.fields",
     PageBackground => "page.background",
     PageAutoExpand => "page.auto_expand",

@@ -687,3 +687,7 @@ import type { SymbolSheet } from "./types/bindings/SymbolSheet";
 export function symbolSheet(req: SymbolSheetRequest): Promise<SymbolSheet> {
   return call<SymbolSheet>("symbol_sheet", { req });
 }
+
+export function shapeDataSet(req: import("./types/bindings/ShapeDataRequest").ShapeDataRequest): Promise<SceneDto> {
+  return call<SceneDto>("shape_data_set", { req });
+}

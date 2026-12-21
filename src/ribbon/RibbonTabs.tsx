@@ -793,7 +793,7 @@ function SymbolsTab() {
 
 function AdvancedTab() {
   const { t } = useTranslation();
-  const { openFindReplace } = useEditorActions();
+  const { openFindReplace, openPanel, shapeDataOpen } = useEditorActions();
   const files = useContext(ProjectContext);
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
@@ -810,8 +810,8 @@ function AdvancedTab() {
         <BigButton icon="find" label={b("find")} onClick={openFindReplace} />
       </RibbonGroup>
       <RibbonGroup label={g("other")}>
-        {/* 形状数据要给元素加属性表；截取屏幕需要图片元素与系统截屏 */}
-        <PlannedButton icon="dataShapes" label={b("dataShapes")} />
+        <BigButton icon="dataShapes" label={b("dataShapes")} active={!!shapeDataOpen}
+          onClick={()=>openPanel(shapeDataOpen?null:"properties")} />
         <ShapeStatsMenu />
         <PlannedButton icon="screenshot" label={b("screenshot")} />
       </RibbonGroup>

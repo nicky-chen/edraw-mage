@@ -1668,6 +1668,10 @@ pub struct ExportSvgRequest {
     #[serde(default)]
     #[ts(optional)]
     pub page: Option<u32>,
+    /// 仅导出这一项的透明缩略图，仍按整页解析连接线。
+    #[serde(default)]
+    #[ts(optional)]
+    pub thumbnail: Option<String>,
 }
 
 /// `file_save` 入参：另存为对话框 + 写文件。桌面端才有对话框；浏览器联调桥下界面走下载、不调它。

@@ -89,13 +89,13 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 5、设计 0、视图 0、符号 13、高级 4", () => {
+  it("禁用项的数量：插入 5、设计 0、视图 0、符号 13、高级 3", () => {
     const expected: Record<string, number> = {
       insert: 5,
       design: 0,
       view: 0,
       symbols: 13,
-      advanced: 4,
+      advanced: 3,
     };
     for (const tab of OTHER_TABS) {
       const view = renderTab(tab);
@@ -952,9 +952,17 @@ describe("高级选项卡", () => {
     expect(files.recover).toHaveBeenCalledOnce();
   });
 
-  it("文件加密 / 拼写检查 / 形状数据 / 截取屏幕禁用", () => {
+  it("形状数据直接切换属性面板，不显示下拉", () => {
+    const {actions}=renderTab("advanced");
+    const button=screen.getByRole("button",{name:"形状数据"});
+    expect(button).not.toHaveAttribute("aria-haspopup");
+    fireEvent.click(button);
+    expect(actions.openPanel).toHaveBeenCalledWith("properties");
+  });
+
+  it("文件加密 / 拼写检查 / 截取屏幕禁用", () => {
     renderTab("advanced");
-    for (const name of ["文件加密", "拼写检查", "形状数据", "截取屏幕"]) {
+    for (const name of ["文件加密", "拼写检查", "截取屏幕"]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
     }
   });

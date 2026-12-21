@@ -125,7 +125,55 @@ export function officePackage(kind: "docx" | "xlsx", headers: string[]) {
     );
     return new Uint8Array(await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" }));
   };
-  return { add, finish };
+  // 属性表以列为单位，图像可选，首行可以预留给标题。
+  const addTable = (name: string, values: string[][], images: Uint8Array[], start: number) => {
+    if (word || sections.length || values.length + start > 1048576 || headers.length > 16384)
+      throw new RangeError("xlsx");
+    const sheet = "worksheets/sheet1.xml";
+    targets.push(sheet);
+    types.push(override("xl/" + sheet, "spreadsheetml.worksheet"));
+    sections.push(`<sheet name="${sheetName(name, used)}" sheetId="1" r:id="rId1"/>`);
+    const col = (n: number): string =>
+      n > 0 ? col(Math.floor((n - 1) / 26)) + String.fromCharCode(65 + ((n - 1) % 26)) : "";
+    const rows = [headers, ...values]
+      .map((row, i) => {
+        const cells = row
+          .map(
+            (value, j) =>
+              `<c r="${col(j + 1)}${start + i}" t="inlineStr"><is><t xml:space="preserve">${xml(value.slice(0, 32767))}</t></is></c>`,
+          )
+          .join("");
+        return `<row r="${start + i}"${images.length && i ? ' ht="48" customHeight="1"' : ""}>${cells}</row>`;
+      })
+      .join("");
+    zip.file(
+      "xl/" + sheet,
+      `<worksheet xmlns="${spreadsheet}" xmlns:r="${office}"><cols><col min="1" max="${headers.length}" width="20" customWidth="1"/></cols><sheetData>${rows}</sheetData><autoFilter ref="A${start}:${col(headers.length)}${start + values.length}"/>${images.length ? '<drawing r:id="rId1"/>' : ""}</worksheet>`,
+    );
+    if (!images.length) return;
+    types.push(override("xl/drawings/drawing1.xml", "drawing"));
+    zip.file("xl/worksheets/_rels/sheet1.xml.rels", rels("drawing", ["../drawings/drawing1.xml"]));
+    const files = images.map((png, i) => {
+      const file = "media/shape" + (i + 1) + ".png";
+      zip.file("xl/" + file, png);
+      return "../" + file;
+    });
+    zip.file("xl/drawings/_rels/drawing1.xml.rels", rels("image", files));
+    const anchors = images
+      .map(
+        (
+          _,
+          i,
+        ) => `<xdr:oneCellAnchor><xdr:from><xdr:col>${headers.length - 1}</xdr:col><xdr:colOff>19050</xdr:colOff><xdr:row>${start + i}</xdr:row><xdr:rowOff>19050</xdr:rowOff></xdr:from><xdr:ext cx="914400" cy="571500"/>
+      <xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${i + 1}" name="Shape ${i + 1}"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${i + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`,
+      )
+      .join("");
+    zip.file(
+      "xl/drawings/drawing1.xml",
+      `<xdr:wsDr xmlns:xdr="${drawing}/spreadsheetDrawing" xmlns:a="${drawing}/main" xmlns:r="${office}">${anchors}</xdr:wsDr>`,
+    );
+  };
+  return { add, addTable, finish };
 }
 
 // VSDX 按英寸描述页面及图片，图片的关系相对于各自的 pageN.xml。

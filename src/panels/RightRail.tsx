@@ -4,7 +4,7 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
 /** 右侧面板。 */
-export type PanelId = "style" | "guide" | "slides";
+export type PanelId = "style" | "guide" | "slides" | "properties";
 
 const ITEMS: readonly { id: PanelId; icon: IconName }[] = [
   { id: "style", icon: "stylePanel" },

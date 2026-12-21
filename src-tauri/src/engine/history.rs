@@ -460,6 +460,7 @@ mod tests {
                     note_content: None,
                     shape_number: None,
                     attachments: None,
+                    properties: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),

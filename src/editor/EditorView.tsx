@@ -4,6 +4,7 @@ import type {LinkEntry} from "@/lib/types/bindings/LinkEntry";
 import { FormulaDialog } from "@/ribbon/FormulaDialog";
 import { MapDialog } from "@/ribbon/MapDialog";
 import { TimelineDialog } from "@/ribbon/TimelineDialog";
+import { ShapeDataPanel } from "./ShapeDataPanel";
 import { SlidesPanel } from "./SlidesPanel";
 import { PagePreviewStrip } from "./PagePreviewStrip";
 import { readGridNumbers } from "@/lib/gridSettings";
@@ -17,7 +18,7 @@ import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDial
 import { BookDialog, ExportImageDialog } from "@/ribbon/ExportMenu";
 import { Button } from "@/components/ui/button";
 import { Ribbon } from "@/ribbon/Ribbon";
-import { docStats, mermaidInsert, mermaidParse, textFind, textReplace } from "@/lib/ipc";
+import { shapeDataSet, docStats, mermaidInsert, mermaidParse, textFind, textReplace } from "@/lib/ipc";
 import {
   exportErrorMessage,
   exportImages,
@@ -330,7 +331,7 @@ function persistPanel(id: PanelId) {
 function readLastPanel(): PanelId {
   try {
     const stored = window.localStorage.getItem(PANEL_MEMORY_KEY);
-    return stored === "style" || stored === "slides" ? stored : "guide";
+    return stored === "style" || stored === "slides" || stored === "properties" ? stored : "guide";
   } catch {
     return "guide";
   }
@@ -580,7 +581,7 @@ export function EditorView({
       }
       // 焦点落在图层浮窗里的按键归浮窗（Esc 关它、改名输入框自己收尾），不落到画布的快捷键上；
       // 浮窗开着、焦点在画布上时照常——它是非模态的
-      if (target instanceof Element && target.closest("[data-layers-dialog], [data-comments]")) return;
+      if (target instanceof Element && target.closest("[data-layers-dialog], [data-comments], [data-shape-data]")) return;
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       const mac = isMacPlatform();
@@ -1453,6 +1454,7 @@ export function EditorView({
       }
     },
     openTimeline: () => setTimelineOpen(true),
+    shapeDataOpen: !ai.task && panel==="properties",
     openVertical: () => setVerticalDoc({}),
     editEmbeddedImage: (id,href)=>{
       const url=loadedSvg(href);
@@ -1663,8 +1665,16 @@ export function EditorView({
             </div>
           )}
           {!ai.task && panel && (
-            <aside className={panel==="guide"?"flex w-right-panel shrink-0 flex-col border-l border-border bg-background":"flex w-style-panel shrink-0 flex-col border-l border-border bg-background"}>
-              {panel === "slides" && scene ? (
+            <aside className={panel==="guide"||panel==="properties"?"flex w-right-panel shrink-0 flex-col border-l border-border bg-background":"flex w-style-panel shrink-0 flex-col border-l border-border bg-background"}>
+              {panel === "properties" && scene ? (
+                <ShapeDataPanel scene={scene} item={selectionCount===1?selectionFocus:null}
+                  key={selectionCount===1?selectionFocus?.id:scene.page.id}
+                  close={()=>changePanel(null)}
+                  commit={async(id, fields)=>{
+                    await shapeDataSet({id,fields,zoom});
+                    await session.loadScene(zoom);
+                  }} />
+              ) : panel === "slides" && scene ? (
                 <SlidesPanel scene={scene} zoom={zoom} save={session.saveSlideshow}
                   remove={session.removeSlideshow} play={setSlideshow} />
               ) : panel === "guide" ? (

@@ -454,6 +454,13 @@ const COMMANDS: CommandEntry[] = [
     run: ({ actions }) => actions.openFindReplace(),
   },
   {
+    id: "advanced.dataShapes",
+    tab: "advanced",
+    groupKey: "ribbon.groups.other",
+    labelKey: "ribbon.dataShapes",
+    run: ({ actions }) => actions.openPanel("properties"),
+  },
+  {
     id: "advanced.shapeStats",
     tab: "advanced",
     groupKey: "ribbon.groups.other",
