@@ -69,6 +69,24 @@ def sdk(root):
             yield {"file": str(path.relative_to(root)), "source": name, "methods": methods}
 
 
+def embedded_pages(root):
+    # 位置按解码后的字符计数，缺失返回 null。命中词只用于回查上下文。
+    probes = {
+        "echartsdk": ["标签设置", "图例设置", "handleInitChartPreview",
+                      "handleRenferEchartOption", "handleRenferEchartOptionWithSize"],
+        "verticalsdk": ["window.app", "竖排文本", "toolbarKeys:[Mt.UNDO", "window.editor=",
+                        "window.toolbar=", "valueHtmlChange", "jsCallSetSvgHtmlData"],
+        "mathsdk": ["window.math", "MathML", "matrix"],
+    }
+    for folder, markers in probes.items():
+        for path in sorted((root / "config" / folder / "assets").glob("*.js")):
+            if "legacy" in path.name:
+                continue
+            body = path.read_text()
+            offsets = {key: (body.index(key) if key in body else None) for key in markers}
+            yield {"file": str(path.relative_to(root)), "offsets": offsets}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, required=True)
@@ -95,7 +113,8 @@ def main():
     ribbon = (project / "src/ribbon/RibbonTabs.tsx").read_text()
     planned = re.findall(r'<PlannedButton\b[^>]*?label=\{b\("([^"]+)"\)\}', ribbon)
     result = dict(version=version, functions=functions, search=search, contexts=contexts,
-                  catalogs=catalogs, themes=themes, map_sources=list(sdk(root)), planned=planned)
+                  catalogs=catalogs, themes=themes, map_sources=list(sdk(root)), planned=planned,
+                  embedded_pages=list(embedded_pages(root)))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     print(version, len(functions), len(search), len(contexts), sum(map(len, contexts.values())))
