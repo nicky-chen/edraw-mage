@@ -2038,5 +2038,19 @@
     "topRight": "右側頂部",
     "middleRight": "右側中間",
     "bottomCenter": "底部中間"
+  },
+  "vertical": {
+    "draw": "在畫布上繪製直排文字",
+    "direction": "切換橫排與直排",
+    "lr": "從左到右",
+    "rl": "從右到左",
+    "spacing": "間距",
+    "tracking": "字元間距",
+    "leading": "行距",
+    "add": "插入到畫布",
+    "update": "更新直排文字",
+    "area": "直排編輯區",
+    "invalid": "請減少文字或調整編輯框尺寸後重試",
+    "family": "微軟正黑體"
   }
 }

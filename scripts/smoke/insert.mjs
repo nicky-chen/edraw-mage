@@ -168,8 +168,73 @@ try {
         console.log("评论、回复、更新、解决、筛选、关闭重开与整条删除均不影响绘图历史");
       }
       {
-        const editor = p.locator("[data-canvas-viewport] [contenteditable=true]");
+        const dialog=control("dialog","竖排文本");
+        const btn=name=>dialog.getByRole("button",{name,exact:true});
         await press("竖排文本");
+        const field=dialog.getByRole("textbox",{name:"竖排编辑区"});
+        await field.waitFor();
+        const mode=()=>field.evaluate(el=>getComputedStyle(el).writingMode);
+        assert.equal(await mode(),"vertical-rl");
+        await field.click();
+        await p.keyboard.insertText("你好");
+        await p.keyboard.press("Enter");
+        await p.keyboard.insertText("画布");
+        assert.equal(await field.textContent(),"你好\n画布");
+        await btn("从左到右").click();
+        assert.equal(await mode(),"vertical-lr");
+        await btn("撤销").click();
+        assert.equal(await mode(),"vertical-rl");
+        await btn("重做").click();
+        await field.press("Shift+ArrowUp");
+        await btn("加粗").click();
+        await btn("字号").click();
+        await dialog.getByRole("option",{name:"24",exact:true}).click();
+        await btn("间距").click();
+        const spacing=control("menu","间距");
+        assert.equal((await spacing.boundingBox()).width,248);
+        const gap=spacing.getByRole("spinbutton",{name:"字间距"});
+        await gap.fill("8");
+        await gap.press("Enter");
+        await snap("vertical127");
+        await p.keyboard.press("Escape");
+        await spacing.waitFor({state:"hidden"});
+        const edge=p.locator('[data-vertical-edge="bottom-right"]');
+        const point=await edge.boundingBox();
+        await p.mouse.move(point.x+7,point.y+7);
+        await p.mouse.down();await p.mouse.move(point.x+27,point.y+37);await p.mouse.up();
+        const render=p.waitForRequest(r=>r.url().endsWith("/vertical_text_render"));
+        await btn("插入到画布").click();
+        const spec=(await render).postDataJSON().req;
+        assert.deepEqual([spec.width,spec.height,spec.rtl],[620,330,false]);
+        assert.deepEqual(spec.runs.map(r=>[r.text,r.bold,r.size,r.tracking]),[["你好\n画",false,12,2],["布",true,24,8]]);
+        await dialog.waitFor({state:"hidden"});
+        const before=(await scene()).items[0];
+        const image=p.locator('[data-canvas=page] g[data-element-id] image').first();
+        await image.waitFor();
+        const pos=await image.boundingBox();
+        await p.mouse.dblclick(pos.x+pos.width/2,pos.y+pos.height/2);
+        await field.waitFor();
+        assert.equal(await field.textContent(),"你好\n画布");
+        assert.equal(await mode(),"vertical-lr");
+        await btn("从右到左").click();
+        await btn("更新竖排文本").click();
+        await dialog.waitFor({state:"hidden"});
+        const updated=(await scene()).items[0];
+        assert.notEqual(updated.href,before.href);
+        for(const k of ["id","x","y","width","height"])assert.equal(updated[k],before[k]);
+        for(let i=0;i<2;i++){
+          const done=p.waitForResponse(r=>r.url().endsWith("/undo"));
+          await press("撤销");
+          await done;
+          if(!i)assert.equal((await scene()).items[0].href,before.href);
+        }
+        assert.equal((await scene()).items.length,0);
+        console.log("竖排编辑器列序、局部格式、间距、拖动、双击回编与撤销通过");
+      }
+      {
+        const editor = p.locator("[data-canvas-viewport] [contenteditable=true]");
+        await press("竖排文本更多选项");
+        await click("menuitem","在画布上绘制竖排文本");
         await p.mouse.click(660,400);
         await editor.waitFor();
         assert.equal(await editor.evaluate(el=>getComputedStyle(el).writingMode),"vertical-rl");
@@ -184,7 +249,8 @@ try {
         assert(item.text[0].y<item.text[1].y && item.height===160);
         await snap("vertical108");
         const changed=p.waitForResponse(r=>r.url().endsWith("/text_style_set"));
-        await press("竖排文本");
+        await press("竖排文本更多选项");
+        await click("menuitem","切换横排与竖排");
         await changed;
         assert.equal((await scene()).items[0].text_style.writing_mode,undefined);
         for(let i=0;i<3;i++){

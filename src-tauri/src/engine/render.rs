@@ -2050,7 +2050,7 @@ pub(super) fn text_svg(line: &TextLine) -> String {
     out
 }
 
-fn escape_xml(text: &str) -> String {
+pub(crate) fn escape_xml(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

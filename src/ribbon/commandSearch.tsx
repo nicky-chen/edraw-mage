@@ -233,7 +233,7 @@ const COMMANDS: CommandEntry[] = [
     tab: "insert",
     groupKey: "ribbon.groups.text",
     labelKey: "ribbon.verticalText",
-    run: ({ actions }) => actions.toggleVerticalText(),
+    run: ({ actions }) => actions.openVertical(),
   },
   {
     id: "insert.text",

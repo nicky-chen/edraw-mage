@@ -2038,5 +2038,19 @@
     "topRight": "右侧顶部",
     "middleRight": "右侧中间",
     "bottomCenter": "底部中间"
+  },
+  "vertical": {
+    "draw": "在画布上绘制竖排文本",
+    "direction": "切换横排与竖排",
+    "lr": "从左到右",
+    "rl": "从右到左",
+    "spacing": "间距",
+    "tracking": "字间距",
+    "leading": "行间距",
+    "add": "插入到画布",
+    "update": "更新竖排文本",
+    "area": "竖排编辑区",
+    "invalid": "请减少文字或调整编辑框尺寸后重试",
+    "family": "微软雅黑"
   }
 }

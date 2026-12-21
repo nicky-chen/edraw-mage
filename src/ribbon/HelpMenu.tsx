@@ -38,7 +38,7 @@ const insertion: Command[] = [
   ["timeline", "ribbon.timeline", (a) => a.openTimeline()],
   ["mermaid", "ribbon.codeDiagram", (a) => a.openMermaid()],
   ["vector", "ribbon.vectorText", (a) => a.openVectorText()],
-  ["vertical", "ribbon.verticalText", (a) => a.toggleVerticalText()],
+  ["vertical", "ribbon.verticalText", (a) => a.openVertical()],
   ["comment", "ribbon.comment", (a) => a.toggleComments()],
 ];
 const fixed = [

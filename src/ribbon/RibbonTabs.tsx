@@ -317,8 +317,11 @@ function InsertTab() {
       </RibbonGroup>
       <RibbonGroup label={g("text")}>
         <BigButton icon="insertVector" label={b("vectorText")} onClick={actions.openVectorText} />
-        <BigButton icon="insertVertical" label={b("verticalText")} active={actions.verticalTextActive}
-          onClick={actions.toggleVerticalText} />
+        <RibbonMenu icon="insertVertical" label={b("verticalText")} trigger={BigSplitTrigger}
+          triggerProps={{...split("verticalText", actions.openVertical),active:actions.verticalTextActive}}>
+          <RibbonMenuIconItem icon="insertVertical" label={b("verticalText")} onPick={actions.openVertical}/>
+          <RibbonMenuIconItem icon="verticalText" label={t(actions.scene?.selection?.ids.some(id=>actions.scene?.items.some(item=>item.id===id && item.kind!=="image")) ? "vertical.direction" : "vertical.draw")} onPick={actions.toggleVerticalText}/>
+        </RibbonMenu>
         <BigButton icon="formula" label={b("formula")} onClick={actions.openFormula} />
         <RibbonMenu
           icon="pageNumber"

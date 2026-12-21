@@ -2038,5 +2038,19 @@
     "topRight": "Top right",
     "middleRight": "Middle right",
     "bottomCenter": "Bottom center"
+  },
+  "vertical": {
+    "draw": "Draw vertical text on the canvas",
+    "direction": "Switch horizontal and vertical text",
+    "lr": "Left to right",
+    "rl": "Right to left",
+    "spacing": "Spacing",
+    "tracking": "Character spacing",
+    "leading": "Line spacing",
+    "add": "Insert into canvas",
+    "update": "Update vertical text",
+    "area": "Vertical text editor",
+    "invalid": "Shorten the text or resize the editor and try again",
+    "family": "Microsoft YaHei"
   }
 }

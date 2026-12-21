@@ -505,12 +505,12 @@ function SizeTrigger({
   );
 }
 
-function SizeList({ size, pick }: SizeProps) {
+function SizeList({ size, pick, options = FONT_SIZES }: SizeProps & {options?:number[]}) {
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
-  const sizes = FONT_SIZES.includes(size)
-    ? FONT_SIZES
-    : [...FONT_SIZES, size].sort((a, b) => a - b);
+  const sizes = options.includes(size)
+    ? options
+    : [...options, size].sort((a, b) => a - b);
   return (
     <div
       role="listbox"
@@ -541,10 +541,12 @@ function SizeList({ size, pick }: SizeProps) {
   );
 }
 export function FontSizeCombo({
+  options,
   value,
   onPick,
   disabled,
 }: {
+  options?:number[];
   value: number;
   onPick: (size: number) => void;
   disabled: boolean;
@@ -558,7 +560,7 @@ export function FontSizeCombo({
       triggerProps={{ size: value, pick: onPick }}
       popupClassName="!w-16 !min-w-0 h-font-sizes overflow-hidden px-1 py-0.5"
     >
-      <SizeList size={value} pick={onPick} />
+      <SizeList options={options} size={value} pick={onPick} />
     </RibbonMenu>
   );
 }

@@ -3,6 +3,7 @@
 
 pub mod system;
 pub mod vector;
+pub mod vertical;
 mod wrap;
 
 // render（阶段 2-6）会从这些路径取；命令层接入前非测试构建暂未使用

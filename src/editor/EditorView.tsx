@@ -126,10 +126,14 @@ import {
 import { MaterialPane } from "@/library/MaterialPane";
 import { LeftRail, type RailItemId } from "./LeftRail";
 import { PrintSheet } from "./PrintSheet";
+import { VerticalDialog } from "@/ribbon/VerticalDialog";
+import { readVertical } from "@/lib/verticalDraft";
+import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
+import type { PickedImage as EmbeddedImage } from "@/lib/types/bindings/PickedImage";
 import { EChartForm } from "@/library/EChartForm";
 import { readChart, type ChartSpec } from "@/lib/chartSpec";
 import { loadedSvg } from "@/lib/imageSources";
-import { insertImage as insertChartImage, replaceImage as replaceChartImage } from "@/lib/ipc";
+import { insertImage as insertEmbeddedImage, replaceImage as replaceEmbeddedImage } from "@/lib/ipc";
 import { SymbolData } from "./SymbolData";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
@@ -376,6 +380,7 @@ export function EditorView({
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [vectorOpen, setVectorOpen] = useState(false);
+  const [verticalDoc,setVerticalDoc]=useState<{id?:string;spec?:VerticalDraft}>();
   const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
   const [formulaOpen, setFormulaOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
@@ -1445,6 +1450,12 @@ export function EditorView({
       }
     },
     openTimeline: () => setTimelineOpen(true),
+    openVertical: () => setVerticalDoc({}),
+    editVertical: (id,href)=>{
+      const spec=readVertical(loadedSvg(href));
+      if(!spec)return false;
+      setVerticalDoc({id,spec});return true;
+    },
     editChart: (id,href)=>{
       const spec=readChart(loadedSvg(href));
       if(!spec)return false;
@@ -1475,19 +1486,21 @@ export function EditorView({
     },
   };
 
+  const saveEmbedded = (id?:string) => async ({name,data_url}:EmbeddedImage) => {
+    if(id) await replaceEmbeddedImage({id,name,data_url,zoom});
+    else {
+      const {x,y,within}=placeAtVisibleCenter(0,0);
+      await insertEmbeddedImage({name,data_url,x,y,zoom,...(within?{within}:{})});
+    }
+    await session.loadScene(zoom);
+  };
   /** 链接 / 注释对话框：正常视图与专注模式都要能开（画布右键菜单在两种视图里都在）。 */
   const metaDialogs = (
     <>
       {chart && <EChartForm initial={chart.spec} close={()=>setChart(undefined)}
-        save={async({name,data_url})=>{
-          if(chart.id){
-            await replaceChartImage({id:chart.id,name,data_url,zoom});
-          }else{
-            const {x,y,within}=placeAtVisibleCenter(0,0);
-            await insertChartImage({name,data_url,x,y,zoom,...(within?{within}:{})});
-          }
-          await session.loadScene(zoom);
-        }}/>}
+        save={saveEmbedded(chart.id)}/>}
+      {verticalDoc && <VerticalDialog initial={verticalDoc.spec} close={()=>setVerticalDoc(undefined)}
+        save={saveEmbedded(verticalDoc.id)}/>}
       {linkDialogOpen && (
         <LinkDialog
           initial={selectionFocus?.link ?? null}

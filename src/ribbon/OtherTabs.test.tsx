@@ -296,6 +296,9 @@ describe("插入选项卡", () => {
   it("竖排文本能切换工具，无选区时禁用元素操作", () => {
     const {actions}=renderTab("insert");
     fireEvent.click(screen.getByRole("button",{name:"竖排文本"}));
+    expect(actions.openVertical).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button",{name:"竖排文本更多选项"}));
+    fireEvent.click(screen.getByRole("menuitem",{name:"在画布上绘制竖排文本"}));
     expect(actions.toggleVerticalText).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button",{name:"评论"}));
     expect(actions.toggleComments).toHaveBeenCalledOnce();

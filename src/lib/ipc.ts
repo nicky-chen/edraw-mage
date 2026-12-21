@@ -1,3 +1,4 @@
+import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
 import type { VectorTextRun } from "@/lib/types/bindings/VectorTextRun";
 import type { StyleDefaultRequest } from "@/lib/types/bindings/StyleDefaultRequest";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
@@ -459,6 +460,9 @@ export function docStats(): Promise<PageStats[]> {
   return call<PageStats[]>("doc_stats");
 }
 
+export function renderVerticalText(req: VerticalDraft): Promise<PickedImage | null> {
+  return call<PickedImage | null>("vertical_text_render", { req });
+}
 export function renderVectorText(req: VectorTextRun[]): Promise<PickedImage | null> {
   return call<PickedImage | null>("vector_text_render", { req });
 }

@@ -21,6 +21,7 @@ use crate::engine::model::{new_id, Element, ElementBase, ImageElement, Page};
 use crate::engine::ops;
 use crate::engine::render;
 use crate::engine::text::vector::{outline_text, VectorTextRun};
+use crate::engine::text::vertical::{render_vertical, VerticalDraft};
 use crate::error::{AppError, AppResult};
 use crate::store::{EngineState, SharedState};
 
@@ -432,6 +433,21 @@ pub fn image_read_file(req: ImageReadFileRequest) -> AppResult<PickedImage> {
 // ---------------------------------------------------------------------------
 // Tauri 命令薄封装
 // ---------------------------------------------------------------------------
+
+pub fn handle_vertical_text_render(req: VerticalDraft) -> AppResult<Option<PickedImage>> {
+    Ok(render_vertical(&req).map(|image| PickedImage {
+        name: "vertical.svg".into(),
+        mime: "image/svg+xml".into(),
+        width: image.width,
+        height: image.height,
+        data_url: image::to_data_url("image/svg+xml", image.svg.as_bytes()),
+    }))
+}
+
+#[tauri::command]
+pub fn vertical_text_render(req: VerticalDraft) -> AppResult<Option<PickedImage>> {
+    handle_vertical_text_render(req)
+}
 
 /// 只生成矢量图，不写资源表。用户确认时走既有的图片插入与撤销。
 pub fn handle_vector_text_render(
