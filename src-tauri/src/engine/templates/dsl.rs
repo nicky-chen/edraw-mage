@@ -496,6 +496,23 @@ impl Sketch {
         Node(self.placed.len() - 1)
     }
 
+    pub(super) fn timeline_field(
+        &mut self,
+        series: &str,
+        index: usize,
+        count: usize,
+        role: crate::engine::timeline::TimelineRole,
+    ) {
+        let element = self.elements.last_mut().expect("时间线字段紧随节点创建");
+        crate::engine::protection::base_mut(element).timeline =
+            Some(Box::new(crate::engine::timeline::TimelineField {
+                series: series.to_owned(),
+                index: index as u8,
+                count: count as u8,
+                role,
+            }));
+    }
+
     fn placed(&self, node: Node) -> &Placed {
         self.placed
             .get(node.0)

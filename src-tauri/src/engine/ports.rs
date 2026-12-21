@@ -647,6 +647,7 @@ mod tests {
                 properties: None,
                 fold: None,
                 branch_hidden: false,
+                timeline: None,
             },
             shape: kind,
             style: Default::default(),
@@ -741,6 +742,7 @@ mod tests {
             properties: None,
             fold: None,
             branch_hidden: false,
+            timeline: None,
         };
         let points = glue_points(&base, ShapeKind::Rectangle);
         assert_eq!(points.len(), 4);
@@ -771,6 +773,7 @@ mod tests {
             properties: None,
             fold: None,
             branch_hidden: false,
+            timeline: None,
         };
         // 正右方 → 矩形右边中点；椭圆右顶点；菱形右顶点
         let right = Point::new(200.0, 25.0);
@@ -842,6 +845,7 @@ mod tests {
             properties: None,
             fold: None,
             branch_hidden: false,
+            timeline: None,
         };
         // 元素转 90° 后，文档坐标「正下方」对应局部坐标的「正左方」→ 左边中点 (0,25)
         // 转回文档：左边中点 (0,25) 绕中心 (50,25) 顺时针 90° → (50, 75)
@@ -1030,6 +1034,7 @@ mod tests {
             properties: None,
             fold: None,
             branch_hidden: false,
+            timeline: None,
         }
     }
 

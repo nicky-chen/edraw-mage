@@ -1869,6 +1869,7 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
         .iter()
         .map(|element| (element.base().id.as_str(), new_id()))
         .collect();
+    let mut series_of = HashMap::new();
     let group_of: HashMap<&str, String> = elements
         .iter()
         .filter_map(|element| element.base().group_id.as_deref())
@@ -1924,6 +1925,12 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
                 Element::Image(image) => &mut image.base,
             };
             base.id = id_of[element.base().id.as_str()].clone();
+            if let Some(field) = &mut base.timeline {
+                field.series = series_of
+                    .entry(field.series.clone())
+                    .or_insert_with(new_id)
+                    .clone();
+            }
             if let Some(new_group) = base
                 .group_id
                 .as_deref()
@@ -1988,6 +1995,7 @@ mod tests {
                     properties: None,
                     fold: None,
                     branch_hidden: false,
+                    timeline: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -2450,6 +2458,7 @@ mod tests {
                     properties: None,
                     fold: None,
                     branch_hidden: false,
+                    timeline: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -2621,6 +2630,7 @@ mod tests {
                     properties: None,
                     fold: None,
                     branch_hidden: false,
+                    timeline: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),

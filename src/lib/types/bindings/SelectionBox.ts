@@ -3,6 +3,7 @@ import type { FoldHandle } from "./FoldHandle";
 import type { Point } from "./Point";
 import type { SelectionGeometry } from "./SelectionGeometry";
 import type { SmartSelection } from "./SmartSelection";
+import type { TimelineData } from "./TimelineData";
 
 /**
  * 选择集的可视化：几何给前端画虚线框与手柄，`ids` 标明作用对象。
@@ -32,4 +33,4 @@ can_raise?: boolean, can_lower?: boolean,
 /**
  * 排列单元的相邻边界间距。不存在统一间距时省略。
  */
-horizontal_gap?: number, vertical_gap?: number, can_boolean?: boolean, smart?: SmartSelection, link_handles?: Array<Point>, fold_handles?: Array<FoldHandle>, bound_ends?: [boolean, boolean], bend_handle?: Point, };
+horizontal_gap?: number, vertical_gap?: number, can_boolean?: boolean, smart?: SmartSelection, link_handles?: Array<Point>, fold_handles?: Array<FoldHandle>, bound_ends?: [boolean, boolean], bend_handle?: Point, timeline?: TimelineData, };

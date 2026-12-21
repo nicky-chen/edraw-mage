@@ -583,6 +583,7 @@ mod tests {
                     properties: None,
                     fold: None,
                     branch_hidden: false,
+                    timeline: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),

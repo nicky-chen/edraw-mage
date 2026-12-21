@@ -407,6 +407,16 @@ fn plan_arrange(
             main_symbol.as_ref(),
         )
         .unwrap_or_default(),
+        ArrangeAction::Timeline { ref data } => {
+            let fields: Vec<_> = page
+                .elements
+                .iter()
+                .filter(|e| all_ids.contains(&e.base().id.as_str()))
+                .collect();
+            crate::engine::timeline::edit(page, &fields, data).ok_or_else(|| {
+                AppError::InvalidInput("时间线数据已变化、内容无效或字段受到保护".into())
+            })?
+        }
         ArrangeAction::TopicMark { mark } => {
             crate::engine::topic_numbers::mark(page, &selected, mark).unwrap_or_default()
         }

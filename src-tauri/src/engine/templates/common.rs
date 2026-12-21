@@ -118,6 +118,8 @@ pub(super) fn common_compare() -> Sketch {
 
 /// 项目时间线：一条主线上六个里程碑，上下交替标注；上方是三个阶段的首尾相接的箭头条。
 pub(super) fn common_timeline() -> Sketch {
+    use crate::engine::timeline::TimelineRole;
+    let series = crate::engine::model::new_id();
     let mut b = Sketch::landscape(THEME);
     let phase = |text, paint| n(ChevronRight, text).sized(240.0, 50.0).paint(paint);
     b.row(
@@ -149,7 +151,9 @@ pub(super) fn common_timeline() -> Sketch {
         };
         b.line(*x, tick_y, *x, tick_y * 1.6, 1.5, Paint::Accent);
         b.text(x - 40.0, date_y, 80.0, 18.0, t(date).bold());
+        b.timeline_field(&series, index, EVENTS.len(), TimelineRole::Date);
         b.text(x - 60.0, name_y, 120.0, 18.0, t(name));
+        b.timeline_field(&series, index, EVENTS.len(), TimelineRole::Event);
     }
     b
 }

@@ -64,5 +64,6 @@ pub mod templates;
 pub mod text;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod theme;
+pub mod timeline;
 pub mod topic_numbers;
 pub mod tree;

@@ -592,6 +592,7 @@ fn scene_frame(
             },
             can_boolean: Some(crate::engine::boolean::eligible(page, &selected)),
             smart: crate::engine::smart_shape::selection(page, &selected),
+            timeline: crate::engine::timeline::selection(page, &selected),
             can_raise: Some(can_raise),
             can_lower: Some(can_lower),
             horizontal_gap,

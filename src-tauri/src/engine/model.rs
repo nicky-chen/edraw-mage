@@ -326,6 +326,9 @@ pub struct ElementBase {
     #[serde(skip)]
     #[ts(skip)]
     pub branch_hidden: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub timeline: Option<Box<super::timeline::TimelineField>>,
 }
 
 /// 注释保留纯文本给角标。编辑器恢复时按受限格式解释排版片段，图片按下标取资源。
@@ -390,6 +393,7 @@ impl ElementBase {
             properties: None,
             fold: None,
             branch_hidden: false,
+            timeline: None,
         }
     }
 }

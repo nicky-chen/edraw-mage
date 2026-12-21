@@ -323,6 +323,9 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub bend_handle: Option<super::geom::Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub timeline: Option<super::timeline::TimelineData>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -656,6 +659,9 @@ pub enum ArrangeAction {
     Task {
         id: String,
         action: super::gantt::TaskAction,
+    },
+    Timeline {
+        data: super::timeline::TimelineData,
     },
     SmartShape {
         source: String,

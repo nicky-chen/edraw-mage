@@ -368,6 +368,7 @@ mod tests {
             properties: None,
             fold: None,
             branch_hidden: false,
+            timeline: None,
         }
     }
 

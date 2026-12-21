@@ -11,6 +11,7 @@ import {pageTarget} from "@/lib/linkRules";
 import type {LinkEntry} from "@/lib/types/bindings/LinkEntry";
 import { FormulaDialog } from "@/ribbon/FormulaDialog";
 import { MapDialog } from "@/ribbon/MapDialog";
+import { TimelineEditor } from "./TimelineEditor";
 import { TimelineDialog } from "@/ribbon/TimelineDialog";
 import { ShapeDataPanel } from "./ShapeDataPanel";
 import { SlidesPanel } from "./SlidesPanel";
@@ -416,6 +417,7 @@ export function EditorView({
   const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
   const [formulaOpen, setFormulaOpen] = useState<{id?:string;spec?:FormulaSpec}>();
   const [mapOpen, setMapOpen] = useState(false);
+  const [editTimeline, setEditTimeline] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [materialRevision, resetMaterials] = useState(0);
   const [materialMemory]=useState(()=>new Map<string,{query:string;offset:number;category:string;values:string}>());
@@ -1728,7 +1730,11 @@ export function EditorView({
                 select={(ids)=>session.select(ids,zoom,true)}
                 edit={(action)=>session.arrange({kind:"table",group:selectionFocus.group_id!,action},zoom)} />
             )}
-            {selectionCount===1 && selectionFocus && !selectionFocus.table_cell && !editingId && workspace && tool==="select" && (
+            {scene?.selection?.timeline && !editingId && tool==="select" && (
+              <Button size="sm" variant="outline" className="absolute inset-x-1 top-7 z-10 mx-auto w-fit"
+                onClick={() => setEditTimeline(true)}>{t("timeline.edit")}</Button>
+            )}
+            {selectionCount===1 && selectionFocus && !scene?.selection?.timeline && !selectionFocus.table_cell && !editingId && workspace && tool==="select" && (
               <DiagramTools item={selectionFocus}
                 arrange={action=>session.arrange(action,zoom)} branch={action=>void addBranch(selectionFocus.id,action)}
                 add={shape=>void session.quickAdd(selectionFocus.id,1,shape,zoom)}
@@ -1843,6 +1849,11 @@ export function EditorView({
             const spot = placeAtVisibleCenter(width, height);
             return !!(await insert(spot.x, spot.y, width, height, "rectangle", zoom, spot.within, "natural_earth/" + id));
           }} />
+        )}
+        {editTimeline && scene?.selection?.timeline && (
+          <TimelineEditor key={scene.selection.timeline.series} data={scene.selection.timeline}
+            apply={async data=>!!(await session.arrange({kind:"timeline",data},zoom))}
+            close={()=>setEditTimeline(false)} />
         )}
         {timelineOpen && <TimelineDialog close={() => setTimelineOpen(false)} />}
         <MermaidDialog

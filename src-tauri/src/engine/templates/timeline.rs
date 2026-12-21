@@ -13,6 +13,8 @@ const NOTES: [&str; 5] = [
 ];
 
 pub(super) fn timeline(kind: usize) -> Sketch {
+    use crate::engine::timeline::TimelineRole;
+    let series = crate::engine::model::new_id();
     let mut b = Sketch::landscape("business");
     if kind == 6 {
         for (i, step) in STEPS.iter().enumerate() {
@@ -24,6 +26,9 @@ pub(super) fn timeline(kind: usize) -> Sketch {
                 x,
                 0.,
             );
+            if i % 2 == 0 {
+                b.timeline_field(&series, i, STEPS.len(), TimelineRole::Event);
+            }
             b.text(
                 x - 60.,
                 39.,
@@ -31,12 +36,15 @@ pub(super) fn timeline(kind: usize) -> Sketch {
                 24.,
                 t(format!("2026-0{}-01", i + 1)).size(11.),
             );
+            b.timeline_field(&series, i, STEPS.len(), TimelineRole::Date);
             b.line(x, 21., x, 31., 1.5, Paint::Strong);
             if i % 2 == 1 {
                 b.line(x, -21., x, -83., 2., Paint::Strong);
                 b.put(n(Circle, "").sized(12., 12.).strong(), x, -83.);
                 b.text(x - 73., -133., 146., 22., t(step).bold());
+                b.timeline_field(&series, i, STEPS.len(), TimelineRole::Event);
                 b.text(x - 73., -111., 146., 20., t(NOTES[i]).size(11.));
+                b.timeline_field(&series, i, STEPS.len(), TimelineRole::Note);
             }
         }
         return b;
@@ -70,7 +78,9 @@ pub(super) fn timeline(kind: usize) -> Sketch {
         let (x, y) = pos(a, 0.);
         let (tx, ty) = pos(a, sign * if vertical { 145. } else { 98. });
         b.text(tx - 69., ty - 24., 138., 22., t(STEPS[i]).bold().size(14.));
+        b.timeline_field(&series, i, count, TimelineRole::Event);
         b.text(tx - 69., ty, 138., 22., t(NOTES[i]).size(12.));
+        b.timeline_field(&series, i, count, TimelineRole::Note);
         match style {
             0 => {
                 b.put(
@@ -83,6 +93,7 @@ pub(super) fn timeline(kind: usize) -> Sketch {
                     x,
                     0.,
                 );
+                b.timeline_field(&series, i, count, TimelineRole::Date);
                 b.line(x, 26. * sign, x, 62. * sign, 1.5, Paint::Strong);
                 b.put(n(Diamond, "").sized(12., 16.).strong(), x, 62. * sign);
             }
@@ -101,6 +112,7 @@ pub(super) fn timeline(kind: usize) -> Sketch {
                     x,
                     0.,
                 );
+                b.timeline_field(&series, i, count, TimelineRole::Date);
             }
             _ => {
                 b.put(n(Circle, "").sized(26., 26.).strong(), x, y);
@@ -109,6 +121,7 @@ pub(super) fn timeline(kind: usize) -> Sketch {
         if style == 2 || style == 3 {
             let (dx, dy) = pos(a, -sign * if vertical { 116. } else { 76. });
             b.text(dx - 40., dy - 12., 80., 24., t(DATES[i]).bold().size(15.));
+            b.timeline_field(&series, i, count, TimelineRole::Date);
             if style == 3 {
                 let (end_x, end_y) = pos(a, sign * if vertical { 64. } else { 55. });
                 b.line(x, y, end_x, end_y, 2., Paint::Strong);
@@ -126,6 +139,7 @@ pub(super) fn timeline(kind: usize) -> Sketch {
                     dx,
                     dy,
                 );
+                b.timeline_field(&series, i, count, TimelineRole::Date);
             }
             let (end_x, end_y) = pos(a, -sign * if vertical { 136. } else { 115. });
             let (sx, sy) = pos(
