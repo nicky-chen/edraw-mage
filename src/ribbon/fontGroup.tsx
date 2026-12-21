@@ -24,7 +24,12 @@ import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
 import type { VAlign } from "@/lib/types/bindings/VAlign";
 import { cn } from "@/lib/utils";
 
-import { RibbonMenu, SplitTrigger, type RibbonMenuTriggerProps, useCloseRibbonMenu } from "./RibbonMenu";
+import {
+  RibbonMenu,
+  SplitTrigger,
+  type RibbonMenuTriggerProps,
+  useCloseRibbonMenu,
+} from "./RibbonMenu";
 
 /** 行距倍数档位（竖排列表的顺序）。 */
 const LINE_HEIGHTS = [1, 1.15, 1.5, 2, 2.5, 3];
@@ -80,8 +85,17 @@ export function useTextFormat(): TextFormat {
 
 function PathLabelTrigger({ label, disabled, open, toggle }: RibbonMenuTriggerProps) {
   return (
-    <button type="button" title={label} aria-label={label} aria-haspopup="menu" aria-expanded={open} data-path-label
-      disabled={disabled} onClick={toggle} className={cn(ICON_BUTTON, buttonState(disabled,open))}>
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      data-path-label
+      disabled={disabled}
+      onClick={toggle}
+      className={cn(ICON_BUTTON, buttonState(disabled, open))}
+    >
       <TextOnPathGlyph />
       <Icon name="menuTriangle" size={10} className="text-tertiary" />
     </button>
@@ -89,36 +103,78 @@ function PathLabelTrigger({ label, disabled, open, toggle }: RibbonMenuTriggerPr
 }
 
 function PathLabelOptions() {
-  const {t}=useTranslation();
-  const close=useCloseRibbonMenu();
-  const {scene,setTextStyle}=useEditorActions();
-  const styles=selectionTextStyles(scene);
-  return <div className="min-w-40 text-menu">
-    {(["flat","center","above","below","reverse"] as const).map(mode=>{
-      const checked=styles.length>0 && styles.every(style=>(style?.text_path??"flat")===mode);
-      return <button key={mode} type="button" role="menuitemradio" aria-checked={checked}
-        data-autofocus={checked?"":undefined}
-        className={cn("flex h-tool-row w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-menu-hover focus-visible:bg-menu-hover",checked && "text-primary")}
-        onClick={()=>{setTextStyle(textStylePatch({text_path:mode}));close();}}>
-        <span className="w-4">{checked && <Icon name="check" size={14}/>}</span>
-        {t(`pathLabel.${mode}`)}
-        <svg className="ml-auto" aria-hidden width="42" height="26" viewBox="0 0 42 26">
-          <path d="M1 19Q21 5 41 19" fill="none" stroke="currentColor" className="text-tertiary"/>
-          <g transform={mode==="reverse"?"rotate(180 21 13)":undefined} fill="currentColor" fontSize="10" textAnchor="middle">
-            {Array.from("ABC").map((char,i)=>{
-              const x=10+11*i;
-              const y=mode==="flat"?10: (mode==="above"?8:mode==="below"?22:15)+(i===1?0:2);
-              return <text key={char} x={x} y={y} transform={mode==="flat"?undefined:`rotate(${(i-1)*20} ${x} ${y})`}>{char}</text>;
-            })}
-          </g>
-        </svg>
-      </button>
-    })}
-  </div>
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  const { scene, setTextStyle } = useEditorActions();
+  const styles = selectionTextStyles(scene);
+  return (
+    <div className="min-w-40 text-menu">
+      {(["flat", "center", "above", "below", "reverse"] as const).map((mode) => {
+        const checked =
+          styles.length > 0 && styles.every((style) => (style?.text_path ?? "flat") === mode);
+        return (
+          <button
+            key={mode}
+            type="button"
+            role="menuitemradio"
+            aria-checked={checked}
+            data-autofocus={checked ? "" : undefined}
+            className={cn(
+              "flex h-tool-row w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-menu-hover focus-visible:bg-menu-hover",
+              checked && "text-primary",
+            )}
+            onClick={() => {
+              setTextStyle(textStylePatch({ text_path: mode }));
+              close();
+            }}
+          >
+            <span className="w-4">{checked && <Icon name="check" size={14} />}</span>
+            {t(`pathLabel.${mode}`)}
+            <svg className="ml-auto" aria-hidden width="42" height="26" viewBox="0 0 42 26">
+              <path
+                d="M1 19Q21 5 41 19"
+                fill="none"
+                stroke="currentColor"
+                className="text-tertiary"
+              />
+              <g
+                transform={mode === "reverse" ? "rotate(180 21 13)" : undefined}
+                fill="currentColor"
+                fontSize="10"
+                textAnchor="middle"
+              >
+                {Array.from("ABC").map((char, i) => {
+                  const x = 10 + 11 * i;
+                  const y =
+                    mode === "flat"
+                      ? 10
+                      : (mode === "above" ? 8 : mode === "below" ? 22 : 15) + (i === 1 ? 0 : 2);
+                  return (
+                    <text
+                      key={char}
+                      x={x}
+                      y={y}
+                      transform={mode === "flat" ? undefined : `rotate(${(i - 1) * 20} ${x} ${y})`}
+                    >
+                      {char}
+                    </text>
+                  );
+                })}
+              </g>
+            </svg>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
-export function PathLabelMenu({label,disabled}:{label:string;disabled:boolean}){
-  return <RibbonMenu label={label} disabled={disabled} trigger={PathLabelTrigger}><PathLabelOptions/></RibbonMenu>
+export function PathLabelMenu({ label, disabled }: { label: string; disabled: boolean }) {
+  return (
+    <RibbonMenu label={label} disabled={disabled} trigger={PathLabelTrigger}>
+      <PathLabelOptions />
+    </RibbonMenu>
+  );
 }
 
 /** 「文本在路径上」的小图：一个字母立在一条起伏的路径上。颜色跟随按钮的文字色。 */
@@ -144,33 +200,40 @@ function TextOnPathGlyph() {
 }
 
 /** 宫格里的方向键按行列移动，边缘保留焦点；Home / End 交给菜单。 */
-function moveGridFocus(event: KeyboardEvent<HTMLDivElement>) {
-  const delta = { ArrowDown: 3, ArrowUp: -3, ArrowLeft: -1, ArrowRight: 1 }[event.key];
+function moveGridFocus(event: KeyboardEvent<HTMLDivElement>, columns = 3) {
+  const delta = { ArrowDown: columns, ArrowUp: -columns, ArrowLeft: -1, ArrowRight: 1 }[event.key];
   if (!delta) return;
   const cells = Array.from(event.currentTarget.querySelectorAll("button"));
   const index = cells.indexOf(document.activeElement as HTMLButtonElement);
   if (index < 0) return;
   event.preventDefault();
   event.stopPropagation();
-  if (Math.abs(delta) === 1 && Math.floor(index / 3) !== Math.floor((index + delta) / 3)) return;
+  if (
+    Math.abs(delta) === 1 &&
+    Math.floor(index / columns) !== Math.floor((index + delta) / columns)
+  )
+    return;
   cells[index + delta]?.focus();
 }
 
 // ---------------------------------------------------------------------------
-// 文本对齐：3×3 宫格
+// 文本对齐：3×4 宫格
 // ---------------------------------------------------------------------------
 
-/** 九个对齐方式：水平、垂直、词条名。顺序即宫格的行优先顺序（左上 → 底部右）。 */
+/** 十二个对齐方式：水平、垂直、词条名。顺序即宫格的行优先顺序（左上 → 底部右）。 */
 const ALIGN_GRID: ReadonlyArray<readonly [TextAlign, VAlign, string]> = [
   ["left", "top", "alignTopLeft"],
   ["center", "top", "alignTopCenter"],
   ["right", "top", "alignTopRight"],
+  ["justify", "top", "alignTopJustify"],
   ["left", "middle", "alignMiddleLeft"],
   ["center", "middle", "alignMiddleCenter"],
   ["right", "middle", "alignMiddleRight"],
+  ["justify", "middle", "alignMiddleJustify"],
   ["left", "bottom", "alignBottomLeft"],
   ["center", "bottom", "alignBottomCenter"],
   ["right", "bottom", "alignBottomRight"],
+  ["justify", "bottom", "alignBottomJustify"],
 ];
 
 /**
@@ -187,7 +250,7 @@ function AlignGlyph({
   size?: number;
 }) {
   // 三行的长度：首尾长、中间短，像一段文字；行距 3.5
-  const lengths = [10, 7, 10];
+  const lengths = align === "justify" ? [10, 10, 10] : [10, 7, 10];
   const shift = vAlign === "top" ? -1.5 : vAlign === "bottom" ? 1.5 : 0;
   return (
     <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true" className="shrink-0">
@@ -240,8 +303,15 @@ function AlignTrigger({
     >
       <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" className="shrink-0">
         <path
-          d={align === "right" ? "M1 3h13M6 8h8M1 13h13" : align === "center"
-            ? "M1 3h13M3.5 8h8M1 13h13" : "M1 3h13M1 8h8M1 13h13"}
+          d={
+            align === "justify"
+              ? "M1 3h13M1 8h13M1 13h13"
+              : align === "right"
+                ? "M1 3h13M6 8h8M1 13h13"
+                : align === "center"
+                  ? "M1 3h13M3.5 8h8M1 13h13"
+                  : "M1 3h13M1 8h8M1 13h13"
+          }
           stroke="currentColor"
           strokeWidth="2"
           strokeLinecap="round"
@@ -268,8 +338,20 @@ function AlignGrid({
     <div
       role="group"
       aria-label={t("ribbon.textAlign")}
-      onKeyDown={moveGridFocus}
-      className="grid grid-cols-3 gap-1 p-0.5"
+      onKeyDown={(event) => {
+        const cells = Array.from(event.currentTarget.querySelectorAll("button"));
+        if (
+          event.key === "ArrowDown" &&
+          cells.indexOf(document.activeElement as HTMLButtonElement) >= 8
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          (event.currentTarget.nextElementSibling as HTMLButtonElement)?.focus();
+          return;
+        }
+        moveGridFocus(event, 4);
+      }}
+      className="grid grid-cols-4 gap-1 p-0.5"
     >
       {ALIGN_GRID.map(([column, row, id]) => {
         const name = t(`ribbon.font.${id}`);
@@ -300,8 +382,27 @@ function AlignGrid({
   );
 }
 
-/** 「文本对齐」下拉：3×3 宫格（左上 → 底部右），当前格高亮。 */
+function MoreAlignment({ onMore }: { onMore: () => void }) {
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className="mt-1 flex h-tool-row w-full items-center border-t border-border px-2 text-menu hover:bg-menu-hover focus-visible:bg-menu-hover"
+      onClick={() => {
+        close();
+        onMore();
+      }}
+    >
+      {t("typeSpacing.more")}
+    </button>
+  );
+}
+
+/** 「文本对齐」下拉：3×4 宫格（左上 → 底部右），当前格高亮。 */
 export function TextAlignMenu({
+  onMore,
   align,
   vAlign,
   disabled,
@@ -310,18 +411,15 @@ export function TextAlignMenu({
   align: TextAlign | undefined;
   vAlign: VAlign | undefined;
   disabled: boolean;
+  onMore: () => void;
   onPick: (align: TextAlign, vAlign: VAlign) => void;
 }) {
   const { t } = useTranslation();
   const label = t("ribbon.textAlign");
   return (
-    <RibbonMenu
-      label={label}
-      disabled={disabled}
-      trigger={AlignTrigger}
-      triggerProps={{ align }}
-    >
+    <RibbonMenu label={label} disabled={disabled} trigger={AlignTrigger} triggerProps={{ align }}>
       <AlignGrid align={align} vAlign={vAlign} onPick={onPick} />
+      <MoreAlignment onMore={onMore} />
     </RibbonMenu>
   );
 }
@@ -566,7 +664,11 @@ function FontSearchList({
         const first = recent[0] ?? all[0];
         if (first) pick(first);
       })}
-      {fontsLoading && <p role="status" className="px-2 pt-2 text-tertiary">{t("ribbon.font.loading")}</p>}
+      {fontsLoading && (
+        <p role="status" className="px-2 pt-2 text-tertiary">
+          {t("ribbon.font.loading")}
+        </p>
+      )}
       <div
         ref={list}
         onKeyDown={onListKey}
@@ -581,9 +683,11 @@ function FontSearchList({
         {all.length > 0 ? (
           <FontSection title={t("ribbon.font.all")} names={all} value={value} onPick={pick} />
         ) : (
-          !fontsLoading && <div className="px-2 py-3 text-center text-xs text-tertiary">
-            {t("ribbon.font.noMatch", { query: query.trim() })}
-          </div>
+          !fontsLoading && (
+            <div className="px-2 py-3 text-center text-xs text-tertiary">
+              {t("ribbon.font.noMatch", { query: query.trim() })}
+            </div>
+          )
         )}
       </div>
     </div>
@@ -637,6 +741,20 @@ function LineSpacingOptions({
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
   const [custom, setCustom] = useState(false);
+  const { scene, setTextStyle } = useEditorActions();
+  const styles = selectionTextStyles(scene);
+  const distance = styles[0]?.letter_spacing ?? 0;
+  const same = styles.every((s) => (s?.letter_spacing ?? 0) === distance);
+  const [letters, setLetters] = useState(false);
+  const [letterDraft, setLetterDraft] = useState(String(distance));
+  const letterOption = useRef<HTMLButtonElement>(null);
+  const spacing = Number(letterDraft);
+  const spacingOk =
+    letterDraft.trim() !== "" && Number.isFinite(spacing) && spacing >= -20 && spacing <= 100;
+  const setDistance = (letter_spacing: number) => {
+    close();
+    setTextStyle(textStylePatch({ letter_spacing }));
+  };
   const [draft, setDraft] = useState(String(value ?? 1));
   const factor = Number(draft);
   const valid = Number.isFinite(factor) && factor >= 0.5 && factor <= 4;
@@ -650,6 +768,60 @@ function LineSpacingOptions({
     onPick(amount);
   };
   const extra = t("ribbon.menu.lineSpacingOptions");
+  if (letters) {
+    const cancel = () => {
+      setLetters(false);
+      requestAnimationFrame(() => letterOption.current?.focus());
+    };
+    return (
+      <form
+        className="flex w-56 flex-col gap-3 px-2 py-1 text-menu"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (spacingOk) setDistance(spacing);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            cancel();
+          }
+        }}
+      >
+        <label className="flex items-center justify-between gap-2">
+          {t("typeSpacing.heading")}
+          <input
+            autoFocus
+            type="number"
+            min={-20}
+            max={100}
+            step="any"
+            required
+            className="h-7 w-20 rounded-sm border border-border bg-background px-2 outline-none focus:border-primary invalid:border-destructive"
+            value={letterDraft}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setLetterDraft(e.target.value)}
+          />
+        </label>
+        <div
+          role="img"
+          aria-label={t("typeSpacing.preview")}
+          className="flex h-16 items-center justify-center overflow-hidden rounded-md border border-border text-base whitespace-nowrap"
+          style={{ letterSpacing: `${spacingOk ? spacing : distance}pt` }}
+        >
+          AaBbCc
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="secondary" type="button" onClick={cancel}>
+            {t("ribbon.dialog.cancel")}
+          </Button>
+          <Button size="sm" type="submit" disabled={!spacingOk}>
+            {t("ribbon.dialog.ok")}
+          </Button>
+        </div>
+      </form>
+    );
+  }
   if (custom)
     return (
       <form
@@ -708,6 +880,7 @@ function LineSpacingOptions({
     );
   return (
     <div className="min-w-40 text-menu">
+      <div className="px-2 py-1 text-xs text-tertiary">{t("ribbon.lineSpacing")}</div>
       <div role="group" aria-label={t("ribbon.lineSpacing")}>
         {LINE_HEIGHTS.map((height) => (
           <button
@@ -745,6 +918,48 @@ function LineSpacingOptions({
       >
         {extra}
       </button>
+      <div role="separator" className="my-1 border-t border-border" />
+      <div role="group" aria-label={t("typeSpacing.letters")}>
+        <div className="px-2 py-1 text-xs text-tertiary">{t("typeSpacing.letters")}</div>
+        {(
+          [
+            ["tight", -1],
+            ["normal", 0],
+            ["wide", 2],
+          ] as const
+        ).map(([name, amount]) => {
+          const checked = same && distance === amount;
+          return (
+            <button
+              type="button"
+              key={name}
+              role="menuitemradio"
+              aria-checked={checked}
+              onClick={() => setDistance(amount)}
+              className="flex h-tool-row w-full items-center gap-2 rounded-sm px-2 hover:bg-menu-hover focus-visible:bg-menu-hover aria-checked:text-primary"
+            >
+              <span className="w-4">{checked && <Icon name="check" size={14} />}</span>
+              {t(`typeSpacing.${name}`)}
+              <span
+                aria-hidden
+                className="ml-auto text-tertiary"
+                style={{ letterSpacing: `${amount}pt` }}
+              >
+                ABC
+              </span>
+            </button>
+          );
+        })}
+        <button
+          ref={letterOption}
+          type="button"
+          role="menuitem"
+          onClick={() => setLetters(true)}
+          className="flex h-tool-row w-full items-center rounded-sm px-2 hover:bg-menu-hover focus-visible:bg-menu-hover"
+        >
+          {t("typeSpacing.custom")}
+        </button>
+      </div>
     </div>
   );
 }
@@ -954,7 +1169,10 @@ function ColorBarTrigger({
         title={label}
         aria-label={label}
         disabled={disabled}
-        onClick={() => { if (open) toggle(); onMain(); }}
+        onClick={() => {
+          if (open) toggle();
+          onMain();
+        }}
         style={{ backgroundColor: look === "swatch" ? (value ?? undefined) : undefined }}
         className="relative flex h-6 w-5 shrink-0 items-center justify-center rounded-sm text-sm font-semibold hover:bg-border disabled:text-disabled"
       >

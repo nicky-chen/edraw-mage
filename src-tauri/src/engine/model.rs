@@ -662,6 +662,12 @@ pub enum TextPath {
 }
 
 impl TextStyle {
+    pub fn tracking(&self) -> f64 {
+        self.letter_spacing
+            .unwrap_or_default()
+            .clamp(-0.2 * self.font_size.max(0.), 100.)
+    }
+
     pub fn vertical(&self) -> bool {
         self.writing_mode == Some(WritingMode::VerticalRl)
     }
@@ -725,6 +731,9 @@ pub struct TextStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub text_path: Option<super::model::TextPath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub letter_spacing: Option<f64>,
 }
 
 impl Default for TextStyle {
@@ -753,6 +762,7 @@ impl Default for TextStyle {
             space_after: None,
             writing_mode: None,
             text_path: None,
+            letter_spacing: None,
         }
     }
 }
@@ -775,6 +785,7 @@ pub enum TextAlign {
     Left,
     Center,
     Right,
+    Justify,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

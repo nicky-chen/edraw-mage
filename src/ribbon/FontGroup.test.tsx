@@ -200,7 +200,7 @@ describe("功能区「字体和段落」分组", () => {
     expect(button("项目符号或编号选项")).toBeInTheDocument();
   });
 
-  it("文本对齐：3×3 宫格九项，当前格高亮，点一格同时定水平与垂直", () => {
+  it("文本对齐：3×4 宫格十二项，当前格高亮，点一格同时定水平与垂直", () => {
     const style = { ...TEXT_DEFAULTS, align: "center", v_align: "middle" };
     const { lastPatch } = renderHome(sceneOf([itemOf({ text_style: style })]));
     fireEvent.click(button("文本对齐"));
@@ -209,17 +209,19 @@ describe("功能区「字体和段落」分组", () => {
       "左上对齐",
       "顶部居中",
       "右上对齐",
+      "顶部两端对齐",
       "中间左对齐",
       "居中",
       "中间右对齐",
+      "中间两端对齐",
       "底部左对齐",
       "底部居中",
       "底部右对齐",
+      "底部两端对齐",
     ]);
     expect(within(grid).getByRole("menuitem", { name: "居中" })).toHaveAttribute("aria-pressed", "true");
     expect(within(grid).getByRole("menuitem", { name: "左上对齐" })).toHaveAttribute("aria-pressed", "false");
-    // 九个格都是 3 列 × 3 行的网格
-    expect(grid).toHaveClass("grid-cols-3");
+    expect(grid).toHaveClass("grid-cols-4");
 
     fireEvent.click(within(grid).getByRole("menuitem", { name: "左上对齐" }));
     expect(lastPatch()).toEqual(expect.objectContaining({ align: "left", v_align: "top" }));

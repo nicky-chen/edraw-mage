@@ -721,7 +721,7 @@ fn vertical_lines(
     );
     let left = TEXT_PADDING
         + match style.align {
-            TextAlign::Left => 0.,
+            TextAlign::Left | TextAlign::Justify => 0.,
             TextAlign::Center => (inner_w - laid.height) / 2.,
             TextAlign::Right => inner_w - laid.height,
         };
@@ -756,7 +756,7 @@ fn vertical_lines(
                     }),
                     style: run.clone(),
                 });
-                y += run.font_size;
+                y += run.font_size + style.tracking();
             }
         });
     }
@@ -795,7 +795,7 @@ fn text_lines(
             let x = TEXT_PADDING
                 + indent
                 + match style.align {
-                    TextAlign::Left => 0.0,
+                    TextAlign::Left | TextAlign::Justify => 0.0,
                     TextAlign::Center => (room - width) / 2.0,
                     TextAlign::Right => room - width,
                 };
@@ -820,6 +820,60 @@ fn text_lines(
                 style: style.clone(),
             }
         });
+    if style.tracking() != 0. || style.align == TextAlign::Justify {
+        use unicode_segmentation::UnicodeSegmentation;
+        let mut result = Vec::new();
+        for (index, row) in rows.enumerate() {
+            let room = inner_w - laid.indents[index] - style.indent_right.unwrap_or_default();
+            let spare = if style.align == TextAlign::Justify && laid.continued[index] {
+                (room - row.width).max(0.)
+            } else {
+                0.
+            };
+            let spaces = row
+                .content
+                .graphemes(true)
+                .filter(|s| s.trim().is_empty())
+                .count();
+            let count = if spaces > 0 {
+                spaces
+            } else {
+                row.content.graphemes(true).count().saturating_sub(1)
+            };
+            let extra = spare / (count.max(1) as f64);
+            let mut x = row.x;
+            super::text::visit_runs(&style, &row.content, |run, part| {
+                for g in part.graphemes(true) {
+                    let width = measurer.measure(run, g);
+                    let advance = width
+                        + style.tracking()
+                        + if spaces == 0 || g.trim().is_empty() {
+                            extra
+                        } else {
+                            0.
+                        };
+                    result.push(TextLine {
+                        content: g.into(),
+                        x,
+                        y: row.y,
+                        width,
+                        rotation: None,
+                        style: run.clone(),
+                        baseline_shift: shift,
+                        highlight: row.highlight.map(|mut rect| {
+                            rect.min_x = x - HIGHLIGHT_PAD;
+                            rect.max_x =
+                                (x + advance).min(row.x + row.width + spare).max(x + width)
+                                    + HIGHLIGHT_PAD;
+                            rect
+                        }),
+                    });
+                    x += advance;
+                }
+            });
+        }
+        return result;
+    }
     if style.western_font.is_none() {
         return rows.collect();
     }
@@ -1026,10 +1080,11 @@ fn path_label(
                 glyphs.push((g.to_owned(), advance, run.clone()));
             }
         });
+        width += style.tracking() * glyphs.len().saturating_sub(1) as f64;
         let gap = length - width - laid.indents[i] - style.indent_right.unwrap_or_default();
         let mut cursor = laid.indents[i]
             + match style.align {
-                TextAlign::Left => 0.,
+                TextAlign::Left | TextAlign::Justify => 0.,
                 TextAlign::Center => gap / 2.,
                 TextAlign::Right => gap,
             };
@@ -1060,7 +1115,7 @@ fn path_label(
                 }),
                 style,
             });
-            cursor += width;
+            cursor += width + text.style.tracking();
         }
     }
     Some(lines)
@@ -2314,6 +2369,24 @@ mod tests {
         assert_close(render(c.clone()).text[0].rotation.unwrap(), -135.);
         c.end = c.start.clone();
         assert!(render(c).text[0].rotation.is_none());
+    }
+
+    #[test]
+    fn justify_only_expands_continuations_and_tracking_changes_wrapping() {
+        let mut text = centered_text("甲乙丙丁\n戊己");
+        text.style.font_size = 10.;
+        text.style.align = TextAlign::Justify;
+        let lines = text_lines(35., 90., &text, &FakeMeasurer);
+        assert_eq!(lines.len(), 6);
+        assert_close(lines[1].x - lines[0].x, 17.);
+        assert_close(lines[3].x - lines[2].x, 10.);
+        assert_close(lines[5].x - lines[4].x, 10.);
+        text.style.letter_spacing = Some(3.);
+        text.style.align = TextAlign::Left;
+        let lines = text_lines(40., 90., &text, &FakeMeasurer);
+        assert_close(lines[1].x - lines[0].x, 13.);
+        assert!(lines[2].y > lines[1].y);
+        assert_close(lines[2].x, lines[0].x);
     }
 
     fn vertical_label(connector_text: Option<&str>) -> RenderItem {

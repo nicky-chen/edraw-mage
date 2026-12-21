@@ -39,7 +39,8 @@ use crate::store::{Editor, EngineState, SharedState};
 /// 排版输入发生变化时重新计算高度。着色、高光、装饰等操作不改文字框尺寸。
 fn refits_text(req: &TextStyleRequest) -> bool {
     let style = &req.style;
-    style.writing_mode.is_some()
+    style.letter_spacing.is_some()
+        || style.writing_mode.is_some()
         || req.wrap.is_some()
         || req.auto_fit.is_some()
         || style.font_size.is_some()
@@ -563,6 +564,10 @@ fn grow_shape(shape: &mut ShapeElement, height: f64) {
 /// 把字段级补丁套到一份文字样式上（`None` 的字段不改）：改选中元素的文字样式与插入带预置样式的
 /// 文本框（`text_insert`）共用，两处的取值范围（字号下限、行距范围）才是同一套。
 pub(crate) fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
+    if let Some(distance) = patch.letter_spacing {
+        style.letter_spacing =
+            (distance.is_finite() && distance != 0.).then_some(distance.clamp(-20., 100.));
+    }
     if let Some(path) = patch.text_path {
         style.text_path = (path != crate::engine::model::TextPath::Flat).then_some(path);
         if style.text_path.is_some() {
@@ -918,7 +923,7 @@ fn fit_box(text: &mut TextElement, height: f64) {
         let grown = height - text.base.width;
         text.base.width = height;
         text.base.x -= match text.text.style.align {
-            TextAlign::Left => 0.,
+            TextAlign::Left | TextAlign::Justify => 0.,
             TextAlign::Center => grown / 2.,
             TextAlign::Right => grown,
         };

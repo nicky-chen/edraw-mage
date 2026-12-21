@@ -290,7 +290,10 @@
       "spacingFactor": "行距倍數",
       "spacingPreview": "行距預覽",
       "loading": "正在讀取本機字型…",
-      "clear": "清空字型搜尋"
+      "clear": "清空字型搜尋",
+      "alignTopJustify": "靠上左右對齊",
+      "alignMiddleJustify": "置中左右對齊",
+      "alignBottomJustify": "靠下左右對齊"
     },
     "shapeStats": "圖形統計",
     "zoomPresets": "縮放預設",
@@ -1884,5 +1887,16 @@
     "above": "路徑上方",
     "below": "路徑下方",
     "reverse": "反向排列"
+  },
+  "typeSpacing": {
+    "justify": "左右對齊",
+    "more": "更多對齊方式",
+    "letters": "字元間距",
+    "custom": "自訂字元間距…",
+    "heading": "字元間距 (pt)",
+    "normal": "標準",
+    "tight": "緊縮",
+    "wide": "加寬",
+    "preview": "字元間距預覽"
   }
 }

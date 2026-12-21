@@ -94,7 +94,7 @@ function HomeTab() {
   const g = (id: string) => t(`ribbon.groups.${id}`);
   const m = (id: string) => t(`ribbon.menu.${id}`);
   const textTrigger = useRef<HTMLButtonElement>(null);
-  const [editingText, setEditingText] = useState(false);
+  const [editingText, setEditingText] = useState<"font" | "paragraph" | null>(null);
   const caps = selectionCaps(scene);
   const hasSelection = caps.count > caps.imageCount;
   // 文字的当前值：字体 / 字号取第一个选中元素的（它自己的文字样式，设了样式还没输入文字也给，
@@ -109,7 +109,7 @@ function HomeTab() {
         triggerRef: textTrigger,
         dialog: true,
         disabled: !hasSelection,
-        onClick: () => { loadFonts(); setEditingText(true); },
+        onClick: () => { loadFonts(); setEditingText("font"); },
       }}>
         <Stack className="home-fonts gap-2.5 pt-1">
           <Row>
@@ -141,11 +141,12 @@ function HomeTab() {
                 )
               }
             />
-            {/* 文本对齐：水平 × 垂直九宫格，一点同时定两个方向 */}
+            {/* 文本对齐：水平 × 垂直十二格，一点同时定两个方向 */}
             <TextAlignMenu
               align={align}
               vAlign={vAlign}
               disabled={!hasSelection}
+              onMore={() => { loadFonts(); setEditingText("paragraph"); }}
               onPick={(align, v_align) => text({ align, v_align })}
             />
             {/* 开关类按钮：全部选中元素都开着才亮；点一下取反（混合态按一下全开，再按全关）。
@@ -240,10 +241,11 @@ function HomeTab() {
       </RibbonGroup>
       {editingText && scene && hasSelection && (
         <TextSettingsDialog
+          initialPage={editingText}
           initial={textStyle ?? scene.text_defaults}
           fonts={fonts}
           onApply={text}
-          onClose={() => { setEditingText(false); textTrigger.current?.focus(); }}
+          onClose={() => { setEditingText(null); textTrigger.current?.focus(); }}
         />
       )}
       <ToolsGroup />

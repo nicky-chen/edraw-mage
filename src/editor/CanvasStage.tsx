@@ -1364,6 +1364,7 @@ function TextEditor({
           [style?.underline && "underline", style?.strike && "line-through", style?.overline && "overline"]
             .filter(Boolean)
             .join(" ") || undefined,
+        letterSpacing: style?.letter_spacing ? style.letter_spacing * zoom : undefined,
         textAlign: style?.align ?? "center",
         ...(vertical && {
           writingMode: "vertical-rl" as const,

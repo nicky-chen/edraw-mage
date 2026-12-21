@@ -290,7 +290,10 @@
       "spacingFactor": "Line spacing multiplier",
       "spacingPreview": "Line spacing preview",
       "loading": "Loading local fonts…",
-      "clear": "Clear font search"
+      "clear": "Clear font search",
+      "alignTopJustify": "Justify top",
+      "alignMiddleJustify": "Justify middle",
+      "alignBottomJustify": "Justify bottom"
     },
     "shapeStats": "Shape statistics",
     "zoomPresets": "Zoom presets",
@@ -1884,5 +1887,16 @@
     "above": "Above path",
     "below": "Below path",
     "reverse": "Reverse direction"
+  },
+  "typeSpacing": {
+    "justify": "Justify",
+    "more": "More alignment options",
+    "letters": "Letter spacing",
+    "custom": "Custom letter spacing…",
+    "heading": "Letter spacing (pt)",
+    "normal": "Normal",
+    "tight": "Tight",
+    "wide": "Loose",
+    "preview": "Letter spacing preview"
   }
 }

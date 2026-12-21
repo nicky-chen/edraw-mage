@@ -18,6 +18,8 @@ use crate::engine::model::{ListFormat, TextStyle};
 pub struct LaidOutText {
     pub lines: Vec<String>,
     pub widths: Vec<f64>,
+    /// 自动换行且后面仍有同段正文的行才参与两端对齐。
+    pub continued: Vec<bool>,
     /// 每行行盒顶部距文字块顶部的距离，包含显式段落的段前和段后间距。
     pub tops: Vec<f64>,
     /// 每一行左侧的缩进（列表续行与正文起点对齐）。
@@ -130,7 +132,7 @@ fn measure_text(measurer: &dyn TextMeasurer, font: &TextStyle, text: &str) -> f6
     visit_runs(font, text, |style, part| {
         width += measurer.measure(style, part)
     });
-    width
+    width + font.tracking() * text.graphemes(true).count().saturating_sub(1) as f64
 }
 
 fn make_unit(measurer: &dyn TextMeasurer, font: &TextStyle, text: &str, kind: Kind) -> Unit {
@@ -203,6 +205,7 @@ fn split_word<'a>(
     let mut end = 0;
     for (offset, c) in text.char_indices() {
         let char_width = measure_text(measurer, font, &text[offset..offset + c.len_utf8()]);
+        let char_width = char_width + if offset == 0 { 0. } else { font.tracking() };
         if offset > 0 && width + char_width > available {
             break;
         }
@@ -245,9 +248,10 @@ fn wrap_paragraph(
             continuation_width.max(0.0)
         };
         let oversized = unit.kind == Kind::Word && unit.width > max_width && max_width > 0.0;
-        if line_width + unit.width <= max_width {
+        let gap = if line.is_empty() { 0. } else { font.tracking() };
+        if line_width + gap + unit.width <= max_width {
             line.push(unit);
-            line_width += line.last().expect("刚推入").width;
+            line_width += gap + line.last().expect("刚推入").width;
             advance(&mut rest, &mut index);
         } else if oversized && !line.is_empty() {
             // 整行都放不下的词：先另起一行（编辑框的 overflow-wrap: break-word 也是先换行再拆）
@@ -264,7 +268,7 @@ fn wrap_paragraph(
                 let remainder = &unit.text[prefix.len()..];
                 rest = (!remainder.is_empty()).then(|| Unit {
                     text: remainder.to_string(),
-                    width: unit.width - prefix_width,
+                    width: unit.width - prefix_width - font.tracking(),
                     kind: Kind::Word,
                 });
             } else {
@@ -294,7 +298,8 @@ fn wrap_paragraph(
             lines.push(text.trim_end().to_string());
             // 行尾空白去掉后，宽度按留下的内容重算（开头标点已带走）
             line = carried;
-            line_width = line.iter().map(|unit| unit.width).sum();
+            line_width = line.iter().map(|unit| unit.width).sum::<f64>()
+                + font.tracking() * line.len().saturating_sub(1) as f64;
             // 折行处的空格直接丢弃：不留到新行行首，更不能单独占一行
             while let Some(next) = rest.clone().or_else(|| units.get(index).cloned()) {
                 if !line.is_empty() || !next.is_space() {
@@ -327,6 +332,7 @@ pub fn layout_text(
     let right = font.indent_right.unwrap_or_default();
     let first = font.indent_first.unwrap_or_default();
     let mut tops = Vec::new();
+    let mut continued = Vec::new();
     let mut height = 0.0;
     for (number, paragraph) in text.split('\n').enumerate() {
         // 列表：每段首行带标记（占一段缩进），续行从正文起点排。标记的种类与格式都取自样式：
@@ -336,7 +342,7 @@ pub fn layout_text(
         let mut wrapped = Vec::new();
         let hanging = marker
             .as_ref()
-            .map_or(0.0, |s| measure_text(measurer, font, s));
+            .map_or(0.0, |s| measure_text(measurer, font, s) + font.tracking());
         let body = if marker.is_some() {
             paragraph.trim_start()
         } else {
@@ -356,6 +362,7 @@ pub fn layout_text(
         }
         height += font.space_before.unwrap_or_default();
         for index in 0..wrapped.len() {
+            continued.push(index + 1 < wrapped.len());
             indents.push(left + if index == 0 { first } else { hanging });
             tops.push(height);
             height += line_height;
@@ -373,6 +380,7 @@ pub fn layout_text(
         .map(|(line_width, indent)| line_width + indent + right)
         .fold(0.0, f64::max);
     LaidOutText {
+        continued,
         tops,
         lines,
         widths,

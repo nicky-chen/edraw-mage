@@ -132,7 +132,7 @@ impl FieldContext {
             style.font_size *= scale;
             let width = measurer.measure(&style, &content);
             let x = match align {
-                TextAlign::Left => margin,
+                TextAlign::Left | TextAlign::Justify => margin,
                 TextAlign::Center => (size.width - width) / 2.,
                 TextAlign::Right => size.width - margin - width,
             };

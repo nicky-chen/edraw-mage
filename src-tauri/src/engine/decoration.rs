@@ -596,7 +596,7 @@ fn title_lines(
         top
     };
     let anchor = match align {
-        TextAlign::Left => left,
+        TextAlign::Left | TextAlign::Justify => left,
         TextAlign::Right => right,
         TextAlign::Center => (left + right) / 2.0,
     };
@@ -609,7 +609,7 @@ fn title_lines(
                 x: match align {
                     TextAlign::Center => anchor - width / 2.,
                     TextAlign::Right => anchor - width,
-                    TextAlign::Left => anchor,
+                    TextAlign::Left | TextAlign::Justify => anchor,
                 },
                 y: y + height / 2.0,
                 width,
@@ -1096,7 +1096,9 @@ mod tests {
             }
             // 水平方向：左对齐贴左边框内侧，右对齐贴右边框内侧，居中的落在页面中线上
             match position.align() {
-                TextAlign::Left => assert!((first.0 - (inset + TITLE_GAP)).abs() < 1e-6),
+                TextAlign::Left | TextAlign::Justify => {
+                    assert!((first.0 - (inset + TITLE_GAP)).abs() < 1e-6)
+                }
                 TextAlign::Right => {
                     assert!((first.2 - (A4.width - inset - TITLE_GAP)).abs() < 1e-6)
                 }

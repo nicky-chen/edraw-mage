@@ -95,18 +95,20 @@ function Presets({
 
 export function TextSettingsDialog({
   initial,
+  initialPage="font",
   fonts,
   onApply,
   onClose,
 }: {
   initial: TextStyle;
+  initialPage?: "font" | "paragraph";
   fonts: string[];
   onApply: (patch: Partial<TextStylePatch>) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const name = (key: string) => t(`ribbon.typeset.${key}`);
-  const [page, setPage] = useState<"font" | "paragraph">("font");
+  const [page, setPage] = useState<"font" | "paragraph">(initialPage);
   const [draft, setDraft] = useState<Changes>({});
   const change = (patch: Changes) => setDraft((prev) => ({ ...prev, ...patch }));
   const sample = useRef("AaBbYyZz");
@@ -369,6 +371,7 @@ export function TextSettingsDialog({
                     { id: "left", label: t("ribbon.menu.alignLeft") },
                     { id: "center", label: name("center") },
                     { id: "right", label: t("ribbon.menu.alignRight") },
+                    { id: "justify", label: t("typeSpacing.justify") },
                   ]}
                 />
               </div>

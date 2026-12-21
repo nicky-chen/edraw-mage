@@ -290,7 +290,10 @@
       "spacingFactor": "行距倍数",
       "spacingPreview": "行距预览",
       "loading": "正在读取本机字体…",
-      "clear": "清空字体搜索"
+      "clear": "清空字体搜索",
+      "alignTopJustify": "顶部两端对齐",
+      "alignMiddleJustify": "中间两端对齐",
+      "alignBottomJustify": "底部两端对齐"
     },
     "shapeStats": "形状统计",
     "zoomPresets": "缩放预设",
@@ -1884,5 +1887,16 @@
     "above": "路径上方",
     "below": "路径下方",
     "reverse": "反向排列"
+  },
+  "typeSpacing": {
+    "justify": "两端对齐",
+    "more": "更多对齐方式",
+    "letters": "字间距",
+    "custom": "自定义字间距…",
+    "heading": "字间距 (pt)",
+    "normal": "标准",
+    "tight": "紧缩",
+    "wide": "加宽",
+    "preview": "字间距预览"
   }
 }
