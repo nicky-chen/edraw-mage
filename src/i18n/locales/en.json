@@ -2448,5 +2448,18 @@
     "milestone": "Milestone",
     "schedule": "Task dates",
     "duplicate": "Duplicate at bottom"
+  },
+  "protect": {
+    "open": "Open encrypted copy",
+    "save": "Save encrypted copy",
+    "password": "Password",
+    "confirm": "Confirm password",
+    "unavailable": "Local encryption is unavailable here. Use the desktop app or a browser on this computer.",
+    "minimum": "Enter a password of at least 8 characters.",
+    "mismatch": "Passwords do not match.",
+    "failed": "Could not create the encrypted copy.",
+    "invalid": "Incorrect password or damaged file.",
+    "saveNotice": "Only the exported copy is encrypted. The original file, local drafts and history remain unencrypted. Use at least 8 characters. Passwords are case-sensitive and cannot be recovered.",
+    "openNotice": "Opening creates an unencrypted, autosaved local copy. To save another encrypted file, use File encryption in Advanced."
   }
 }

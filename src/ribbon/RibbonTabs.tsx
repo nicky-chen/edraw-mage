@@ -804,7 +804,7 @@ function AdvancedTab() {
       <RibbonGroup label={g("file")}>
         <BigButton icon="historyVersions" label={b("historyVersions")} disabled={!files} onClick={() => files?.manage(false)} />
         <BigButton icon="fileRecovery" label={b("fileRecovery")} disabled={!files} onClick={files?.recover} />
-        <PlannedButton icon="fileEncrypt" label={b("fileEncrypt")} />
+        <BigButton icon="fileEncrypt" label={b("fileEncrypt")} disabled={!files} onClick={files?.protect} />
       </RibbonGroup>
       <RibbonGroup label={g("proofread")}>
         {/* 拼写检查需要词典 */}

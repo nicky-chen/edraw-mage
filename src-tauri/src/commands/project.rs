@@ -18,6 +18,7 @@ use ts_rs::TS;
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/ProjectRequest.ts")]
 pub enum ProjectRequest {
+    SaveProtected { id: String, data: String },
     Export { id: String },
     Import { data: String },
     Open,
@@ -41,6 +42,9 @@ pub enum ProjectRequest {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/ProjectReply.ts")]
 pub enum ProjectReply {
+    Protected {
+        data: String,
+    },
     File {
         data: String,
         title: String,
@@ -81,7 +85,14 @@ fn capture(state: &EngineState, id: &str) -> AppResult<Project> {
     }
     Ok(Project { doc, assets, shows })
 }
+// 加密副本的密码只交给本机 Web Crypto，解密后按普通副本导入，绝不登记源文件的写回路径。
+const PROTECTED_HEADER: &[u8] = b"EMAGE01!";
 fn open_copy(state: &mut EngineState, bytes: &[u8], path: Option<&str>) -> AppResult<ProjectReply> {
+    if bytes.starts_with(PROTECTED_HEADER) {
+        return Ok(ProjectReply::Protected {
+            data: STANDARD.encode(bytes),
+        });
+    }
     // XML 只按副本打开，不能登记成原生工程的保存路径。
     if crate::engine::drawio::is_xml(bytes) {
         let (project, warnings) = crate::engine::drawio::decode(bytes)?;
@@ -229,7 +240,9 @@ pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult
             }
             ProjectReply::Done
         }
-        Open | Save { .. } | Location { .. } | Reveal { .. } => ProjectReply::Cancelled,
+        SaveProtected { .. } | Open | Save { .. } | Location { .. } | Reveal { .. } => {
+            ProjectReply::Cancelled
+        }
     })
 }
 
@@ -283,6 +296,36 @@ pub async fn project(
             }
             let bytes = std::fs::read(path).map_err(error)?;
             open_copy(&mut *lock()?, &bytes, Some(&path.to_string_lossy()))
+        }
+        SaveProtected { id, data } => {
+            if data.len() > LIMIT.div_ceil(3) * 4 {
+                return Err(AppError::InvalidInput("工程文件超过 50 MB".into()));
+            }
+            let bytes = STANDARD
+                .decode(data)
+                .map_err(|_| AppError::InvalidInput("工程文件编码无效".into()))?;
+            if !bytes.starts_with(PROTECTED_HEADER) || bytes.len() <= 52 || bytes.len() > LIMIT {
+                return Err(AppError::InvalidInput("加密副本格式无效".into()));
+            }
+            let title = lock()?.db.load_document(&id)?.ok_or_else(missing)?.title;
+            let name = format!("{}-protected.emage", title.replace(['/', '\\', ':'], "_"));
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .add_filter("emage", &["emage"])
+                .set_file_name(&name)
+                .save_file()
+                .await
+            else {
+                return Ok(ProjectReply::Cancelled);
+            };
+            let path = super::export::with_extension(file.path(), "emage");
+            let guard = lock()?;
+            if guard.db.linked_document(&path.to_string_lossy())?.is_some() {
+                return Err(AppError::InvalidInput(
+                    "请另选未关联原文档的副本路径".into(),
+                ));
+            }
+            super::export::write_file(&path, "emage", &bytes)?;
+            Ok(ProjectReply::Done)
         }
         Save { id, save_as } => {
             let (document, path) = {

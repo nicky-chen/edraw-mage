@@ -5,6 +5,8 @@ import { project } from "@/lib/ipc";
 import type { ProjectReply } from "@/lib/types/bindings/ProjectReply";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { Modal } from "./ui/Modal";
+import { ProjectPassword } from "./ProjectPassword";
+import { protectProject, unlockProject } from "@/lib/protectedProject";
 import { Button } from "./ui/button";
 
 type Row = Extract<ProjectReply, { kind: "records" }>["rows"][number];
@@ -13,6 +15,7 @@ type Projects = {
   pick: (copy: boolean) => void;
   manage: (templates: boolean) => void;
   recover: () => void;
+  protect: () => void;
   adopt: (reply: ProjectReply) => void;
 };
 export const ProjectContext = createContext<Projects | null>(null);
@@ -40,6 +43,7 @@ export function useProjectFiles(
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
+  const [protection, setProtection] = useState<{ id: string } | { data: string } | null>(null);
   const [manager, setManager] = useState<"templates" | "versions" | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [pending, setPending] = useState<{ id: string; title: string; proceed: () => void } | null>(
@@ -50,6 +54,10 @@ export function useProjectFiles(
     [],
   );
   const adopt = (reply: ProjectReply) => {
+    if (reply.kind === "protected") {
+      setProtection({ data: reply.data });
+      return;
+    }
     if (reply.kind !== "opened") return;
     setManager(null);
     open(reply.scene);
@@ -103,7 +111,29 @@ export function useProjectFiles(
       report(e);
     }
   }
+  const submitPassword = async (password: string) => {
+    if (!protection) return false;
+    if ("data" in protection) {
+      const data = await unlockProject(protection.data, password).catch(() => {
+        throw new Error(t("protect.invalid"));
+      });
+      const opened = await project({ kind: "import", data });
+      if (opened.kind !== "opened") throw new Error(t("protect.invalid"));
+      adopt(opened);
+      return true;
+    }
+    const archive = await project({ kind: "export", id: protection.id });
+    if (archive.kind !== "file") throw new Error(t("protect.failed"));
+    const data = await protectProject(archive.data, password);
+    if (isTauri())
+      return (await project({ kind: "save_protected", id: protection.id, data })).kind === "done";
+    download(data, archive.title + "-protected");
+    return true;
+  };
   const files: Projects = {
+    protect: () => {
+      if (scene) setProtection({ id: scene.doc.id });
+    },
     adopt,
     recover,
     save,
@@ -114,7 +144,7 @@ export function useProjectFiles(
     files,
     beforeClose,
     report,
-    saveTab: (id:string) => saveProject(id,true),
+    saveTab: (id: string) => saveProject(id, true),
     dialogs: (
       <>
         <input
@@ -169,6 +199,13 @@ export function useProjectFiles(
               <Button onClick={() => void decide(true)}>{t("qat.save")}</Button>
             </div>
           </Modal>
+        )}
+        {protection && (
+          <ProjectPassword
+            opening={"data" in protection}
+            close={() => setProtection(null)}
+            submit={submitPassword}
+          />
         )}
         {error && (
           <Modal title={t("project.notice")} className="w-96" onClose={() => setError("")}>

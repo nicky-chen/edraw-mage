@@ -23,7 +23,7 @@ function renderTab(tab: RibbonTabId, overrides: Record<string, unknown> = {}) {
   const actions = makeActions(overrides);
   const Content = RIBBON_TAB_CONTENT[tab];
   if (!Content) throw new Error(`选项卡 ${tab} 没有功能区内容`);
-  const files = { manage: vi.fn(), recover: vi.fn(), save: vi.fn(), adopt: vi.fn(), pick: vi.fn() };
+  const files = { protect:vi.fn(), manage: vi.fn(), recover: vi.fn(), save: vi.fn(), adopt: vi.fn(), pick: vi.fn() };
   const ai = {task: null, open: vi.fn(), onApply: vi.fn(), preview: () => null};
   const view = render(
     <AiContext.Provider value={ai}>
@@ -77,7 +77,7 @@ describe("五个选项卡不留空壳", () => {
       const before = callCount(actions);
       const scrolledBefore = vi.mocked(Element.prototype.scrollBy).mock.calls.length;
       fireEvent.click(enabledControls()[index]);
-      const acted = callCount(actions) > before || files.manage.mock.calls.length > 0 || files.recover.mock.calls.length > 0;
+      const acted = callCount(actions) > before || files.manage.mock.calls.length > 0 || files.recover.mock.calls.length > 0 || files.protect.mock.calls.length > 0;
       const openedMenu = screen.queryAllByRole("menu").length > 0;
       // 主题画廊两端的箭头是滚画廊（维持现状），不算空壳
       const scrolled = vi.mocked(Element.prototype.scrollBy).mock.calls.length > scrolledBefore;
@@ -89,13 +89,13 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 5、设计 0、视图 0、符号 13、高级 2", () => {
+  it("禁用项的数量：插入 5、设计 0、视图 0、符号 13、高级 1", () => {
     const expected: Record<string, number> = {
       insert: 5,
       design: 0,
       view: 0,
       symbols: 13,
-      advanced: 2,
+      advanced: 1,
     };
     for (const tab of OTHER_TABS) {
       const view = renderTab(tab);
@@ -972,10 +972,10 @@ describe("高级选项卡", () => {
     expect(actions.openCapture).toHaveBeenLastCalledWith(true);
   });
 
-  it("文件加密 / 拼写检查禁用", () => {
-    renderTab("advanced");
-    for (const name of ["文件加密", "拼写检查"]) {
-      expect(screen.getByRole("button", { name }), name).toBeDisabled();
-    }
+  it("文件加密请求保存受保护的副本，拼写检查禁用", () => {
+    const {files}=renderTab("advanced");
+    fireEvent.click(screen.getByRole("button",{name:"文件加密"}));
+    expect(files.protect).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button",{name:"拼写检查"})).toBeDisabled();
   });
 });
