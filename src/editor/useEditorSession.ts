@@ -1,4 +1,4 @@
-import { gestureScene } from "./gestureScene";
+import { gestureScene } from "@/rendering/gestureScene";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
 import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";

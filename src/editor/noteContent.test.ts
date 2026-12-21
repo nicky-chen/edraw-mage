@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { assetGet } from "@/lib/ipc";
-import { restoreNote, serializeNote } from "./noteContent";
+import { restoreNote, serializeNote } from "@/lib/noteContent";
 vi.mock("@/lib/ipc", () => ({ assetGet: vi.fn() }));
 
 it("保存注释只收录格式与图片引用，恢复时按引用取图", async () => {

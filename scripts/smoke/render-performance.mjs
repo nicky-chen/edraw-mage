@@ -206,9 +206,11 @@ with sqlite3.connect(sys.argv[1]) as db:
         else assert.equal(x, original.x + i);
       }
     }
-    metrics.roundTripMedianMs = +times
-      .sort((a, b) => a - b)
-      [Math.floor(times.length / 2)].toFixed(2);
+    times.sort((a, b) => a - b);
+    const middle = Math.floor(times.length / 2);
+    metrics.roundTripMedianMs = +((times[middle] + times[times.length - middle - 1]) / 2).toFixed(
+      2,
+    );
     await call("gesture_cancel", { zoom });
 
     if (!baseline) {

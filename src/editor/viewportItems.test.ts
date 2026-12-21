@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import { paintWindow } from "./layout";
-import { viewportItems } from "./viewportItems";
+import { viewportItems } from "@/rendering/viewportItems";
 
 const items = Array.from(
   { length: 500 },

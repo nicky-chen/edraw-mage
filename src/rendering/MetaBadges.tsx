@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { restoreNote } from "./noteContent";
+import { restoreNote } from "@/lib/noteContent";
 import { Icon } from "@/components/icons/Icon";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 

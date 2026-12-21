@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 
-import { ImageNode } from "./ImageNode";
+import { ImageNode } from "@/rendering/ImageNode";
 
 const { assetGetMock } = vi.hoisted(() => ({ assetGetMock: vi.fn() }));
 

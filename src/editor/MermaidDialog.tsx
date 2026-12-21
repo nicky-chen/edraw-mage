@@ -8,7 +8,7 @@ import type { MermaidParseResult } from "@/lib/types/bindings/MermaidParseResult
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 
-import { itemTransform } from "./CanvasStage";
+import { itemTransform } from "@/rendering/SvgScene";
 
 /** 输入停下来这么久之后才去解析（打字期间不发请求）。 */
 const PARSE_DELAY_MS = 300;

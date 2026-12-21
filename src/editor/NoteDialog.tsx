@@ -29,7 +29,7 @@ import { useEditorActions } from "@/lib/editorActions";
 import { chooseImage, readImagePick } from "@/lib/imageAssets";
 import { assetUpload } from "@/lib/ipc";
 import type { NoteContent } from "@/lib/types/bindings/NoteContent";
-import { restoreNote, serializeNote } from "./noteContent";
+import { restoreNote, serializeNote } from "@/lib/noteContent";
 
 function NoteTrigger({
   label,

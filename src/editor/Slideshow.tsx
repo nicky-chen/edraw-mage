@@ -9,7 +9,7 @@ import { pagesRender } from "@/lib/ipc";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import { cn } from "@/lib/utils";
 
-import { ItemDefs, ItemNode } from "./CanvasStage";
+import { ItemDefs, ItemNode } from "@/rendering/SvgScene";
 import { PageDecorations } from "./Decorations";
 import { PageBackground } from "./PageBackground";
 

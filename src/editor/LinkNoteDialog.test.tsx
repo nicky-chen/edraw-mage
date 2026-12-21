@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 
-import { ItemNode } from "./CanvasStage";
+import { ItemNode } from "@/rendering/SvgScene";
 import { LinkDialog } from "./LinkDialog";
 import { NoteDialog } from "./NoteDialog";
 

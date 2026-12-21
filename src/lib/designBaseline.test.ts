@@ -294,8 +294,8 @@ describe("设计基线 · 尺寸与间距", () => {
     const background = read("src/editor/PageBackground.tsx");
     expect(background).toContain("<pattern");
     expect(background).toContain("<image");
-    for (const name of ["CanvasStage", "MermaidDialog", "Decorations"])
-      expect(read("src/editor/" + name + ".tsx")).toContain('textAnchor="start"');
+    for (const name of ["rendering/SvgScene", "editor/MermaidDialog", "editor/Decorations"])
+      expect(read("src/" + name + ".tsx")).toContain('textAnchor="start"');
   });
 
   it("shellSizes 同时登记为宽度与高度刻度", () => {

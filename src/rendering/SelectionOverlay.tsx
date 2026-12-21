@@ -1,0 +1,343 @@
+import type { RenderItem } from "@/lib/types/bindings/RenderItem";
+import type { CustomPortDot } from "@/lib/types/bindings/CustomPortDot";
+import type { Handle } from "@/lib/types/bindings/Handle";
+import type { Point } from "@/lib/types/bindings/Point";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import { itemTransform } from "./SvgScene";
+/** 悬浮「+」离图形边的间距、半径与十字半长（屏幕 px，随缩放换算成文档单位）。 */
+const QUICK_ADD_GAP = 18;
+const QUICK_ADD_RADIUS = 9;
+/** 悬浮图形外围的「+」活动带：外接框向外扩这么宽（屏幕 px）之内指针仍算悬浮着。 */
+export const HOVER_MARGIN = QUICK_ADD_GAP + QUICK_ADD_RADIUS + 4;
+/** 渲染项的呈现外接框（文档坐标）：旋转过的元素按旋转后的占位算，「+」与悬浮带跟着视觉走。 */
+export function presentedBox(item: RenderItem) {
+  if (item.rotation % 360 === 0)
+    return { x: item.x, y: item.y, width: item.width, height: item.height };
+  const theta = (item.rotation * Math.PI) / 180;
+  const width = Math.abs(item.width * Math.cos(theta)) + Math.abs(item.height * Math.sin(theta));
+  const height = Math.abs(item.width * Math.sin(theta)) + Math.abs(item.height * Math.cos(theta));
+  return {
+    x: item.x + item.width / 2 - width / 2,
+    y: item.y + item.height / 2 - height / 2,
+    width,
+    height,
+  };
+}
+
+/** 胶点 ✕ 的半臂长（屏幕 px）。 */
+const GLUE_MARK = 3.5;
+/** 连接线端点手柄 / 拐点手柄的半径（屏幕 px）。 */
+const ENDPOINT_RADIUS = 5;
+const WAYPOINT_RADIUS = 4;
+/** 自由曲线采样点手柄的半径（屏幕 px）：采样点排得密，画小一号。 */
+const SAMPLE_RADIUS = 2.5;
+/** 连接点标记的半径（屏幕 px）。 */
+const PORT_MARK_RADIUS = 4;
+type ResizeHandle = Exclude<Handle, "rotate">;
+
+/** 缩放手柄在未旋转的选区上的拖动方向（度；屏幕坐标，顺时针为正）：
+ *  东西向 0°、西北—东南 45°、南北向 90°、东北—西南 135°。 */
+const RESIZE_DIRECTION: Record<ResizeHandle, number> = {
+  e: 0,
+  w: 0,
+  nw: 45,
+  se: 45,
+  n: 90,
+  s: 90,
+  ne: 135,
+  sw: 135,
+};
+
+/** 方向归到最近的 45° 之后的光标：横、左上—右下、竖、右上—左下。方向是一条线，180° 一循环。 */
+const DIRECTION_CURSORS = [
+  "cursor-ew-resize",
+  "cursor-nwse-resize",
+  "cursor-ns-resize",
+  "cursor-nesw-resize",
+];
+
+/** 手柄光标：按手柄的实际朝向取最近的 45°——选区转了多少度，手柄的拖动方向跟着转。 */
+function handleCursor(handle: Handle, rotation: number): string {
+  // 旋转手柄单独画、不在这张表里；真传进来也不给它定光标（维持现状）
+  if (handle === "rotate") return "";
+  const degrees = (((RESIZE_DIRECTION[handle] + rotation) % 180) + 180) % 180;
+  return DIRECTION_CURSORS[Math.round(degrees / 45) % 4];
+}
+
+export function canFrame(item: RenderItem | undefined): item is RenderItem {
+  return (
+    item?.kind === "shape" && !item.locked && !item.protection?.text && !item.protection?.select
+  );
+}
+export function TextFrameOverlay({ item, zoom }: { item: RenderItem; zoom: number }) {
+  const b = item.text_box;
+  return (
+    <g
+      data-text-frame={item.id}
+      transform={itemTransform(item, false)}
+      className="stroke-primary"
+      strokeWidth={1 / zoom}
+    >
+      <rect
+        x={b.min_x}
+        y={b.min_y}
+        width={b.max_x - b.min_x}
+        height={b.max_y - b.min_y}
+        fill="transparent"
+        strokeDasharray={`${4 / zoom} ${2 / zoom}`}
+        className="cursor-move"
+      />
+      {(
+        [
+          ["nw", b.min_x, b.min_y],
+          ["ne", b.max_x, b.min_y],
+          ["sw", b.min_x, b.max_y],
+          ["se", b.max_x, b.max_y],
+        ] as const
+      ).map(([handle, x, y]) => (
+        <circle
+          key={handle}
+          data-frame-handle={handle}
+          cx={x}
+          cy={y}
+          r={4 / zoom}
+          className={`fill-background ${handleCursor(handle, item.rotation)}`}
+        />
+      ))}
+    </g>
+  );
+}
+
+/** 选中框：虚线随元素旋转、8 个缩放手柄 + 旋转手柄（位置与屏幕恒定尺寸都来自 Rust）。
+ *  选区不可缩放（`resizable` 为假：选中有锁定的元素、或只有连接线）时不画缩放手柄；
+ *  不可旋转（`rotatable` 为假：全部锁定、或没有一个单元转得了——组里任一成员锁了旋转整组都算）
+ *  时不画旋转手柄。 */
+export function SelectionOverlay({ scene, zoom }: { scene: SceneDto; zoom: number }) {
+  const selection = scene.selection;
+  if (!selection) return null;
+  const { geometry } = selection;
+  const handleSize = 8 / zoom;
+  const points = geometry.corners.map((p) => `${p.x},${p.y}`).join(" ");
+  return (
+    <g data-selection aria-hidden="true">
+      <polygon
+        points={points}
+        fill="none"
+        className="stroke-primary"
+        strokeWidth={1 / zoom}
+        strokeDasharray={`${5 / zoom} ${3 / zoom}`}
+      />
+      {selection.resizable !== false &&
+        geometry.handles.map((handle) => (
+          <rect
+            key={handle.handle}
+            data-handle={handle.handle}
+            x={handle.x - handleSize / 2}
+            y={handle.y - handleSize / 2}
+            width={handleSize}
+            height={handleSize}
+            className={`fill-background stroke-primary ${handleCursor(handle.handle, geometry.rotation)}`}
+            strokeWidth={1 / zoom}
+          />
+        ))}
+      {selection.rotatable !== false && (
+        <circle
+          data-handle="rotate"
+          cx={geometry.rotate_handle.x}
+          cy={geometry.rotate_handle.y}
+          r={5 / zoom}
+          className="fill-background stroke-primary"
+          strokeWidth={1 / zoom}
+        />
+      )}
+    </g>
+  );
+}
+
+/** 胶点标记（✕）：从胶点按下即拉连接线。外圈透明的圆放大命中区。
+ *  `owner` 是胶点所属的元素：极速连接时悬浮着的图形也画胶点，按下要知道从谁拉线。 */
+export function GlueMarkers({
+  points,
+  zoom,
+  owner,
+}: {
+  points: Point[];
+  zoom: number;
+  owner?: string;
+}) {
+  const arm = GLUE_MARK / zoom;
+  return (
+    <g aria-hidden="true">
+      {points.map((point, index) => (
+        <g
+          key={index}
+          data-glue={index}
+          data-for={owner}
+          data-canvas="glue"
+          className="cursor-crosshair"
+        >
+          <line
+            x1={point.x - arm}
+            y1={point.y - arm}
+            x2={point.x + arm}
+            y2={point.y + arm}
+            className="stroke-primary"
+            strokeWidth={1.5 / zoom}
+          />
+          <line
+            x1={point.x - arm}
+            y1={point.y + arm}
+            x2={point.x + arm}
+            y2={point.y - arm}
+            className="stroke-primary"
+            strokeWidth={1.5 / zoom}
+          />
+          <circle cx={point.x} cy={point.y} r={10 / zoom} fill="transparent" />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+/** 连接线的端点手柄（拖 = 改接别的图形或拉成自由端）与拐点手柄（拖 = 改线形）。
+ *  自由曲线的「拐点」是采样点：比普通拐点密，手柄画小一号。 */
+export function ConnectorHandles({
+  item,
+  waypoints,
+  zoom,
+}: {
+  item: RenderItem;
+  waypoints: Point[];
+  zoom: number;
+}) {
+  const sample = item.connector_kind === "freehand";
+  return (
+    <g aria-hidden="true">
+      {item.connector_kind === "bezier" &&
+        item.ends.map((end, index) => {
+          const handle = waypoints[index];
+          return (
+            handle && (
+              <line
+                key={index}
+                x1={end.x}
+                y1={end.y}
+                x2={handle.x}
+                y2={handle.y}
+                className="pointer-events-none stroke-primary"
+                strokeDasharray="4 3"
+                vectorEffect="non-scaling-stroke"
+              />
+            )
+          );
+        })}
+      {item.ends.map((end, index) => (
+        <circle
+          key={`end${index}`}
+          data-endpoint={index}
+          cx={end.x}
+          cy={end.y}
+          r={ENDPOINT_RADIUS / zoom}
+          className="fill-background stroke-primary"
+          strokeWidth={1.5 / zoom}
+        />
+      ))}
+      {waypoints.map((point, index) => (
+        <circle
+          key={`way${index}`}
+          data-waypoint={index}
+          cx={point.x}
+          cy={point.y}
+          r={(sample ? SAMPLE_RADIUS : WAYPOINT_RADIUS) / zoom}
+          className="fill-primary stroke-background"
+          strokeWidth={1 / zoom}
+        />
+      ))}
+    </g>
+  );
+}
+
+/** 连接点工具画的自定义连接点标记：文档坐标直接来自场景（`scene.custom_ports`）。
+ *  `data-port` 是它在所属图形里的序号（拖动 / Alt 删除都靠它识别）。 */
+export function PortMarkers({ dots, zoom }: { dots: CustomPortDot[]; zoom: number }) {
+  const radius = PORT_MARK_RADIUS / zoom;
+  return (
+    <g data-canvas="ports" aria-hidden="true">
+      {dots.map((dot) => (
+        <g
+          key={`${dot.element}:${dot.index}`}
+          data-port={dot.index}
+          data-port-element={dot.element}
+          className="cursor-crosshair"
+        >
+          <circle
+            cx={dot.x}
+            cy={dot.y}
+            r={radius}
+            className="fill-background stroke-primary"
+            strokeWidth={1.5 / zoom}
+          />
+          <circle cx={dot.x} cy={dot.y} r={9 / zoom} fill="transparent" />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+/** 悬浮「+」：贴着图形四边中点外侧，点一下在该方向放一个相连的新图形。
+ *  位置随图形旋转（与引擎的胶点、快速添加的落点同一个转法）：图形转了 90°，原来看着在上边的「+」就在右边。 */
+export function QuickAdd({ item, zoom }: { item: RenderItem; zoom: number }) {
+  const gap = QUICK_ADD_GAP / zoom;
+  const radius = QUICK_ADD_RADIUS / zoom;
+  const arm = 4 / zoom;
+  // 顺序 = 胶点序号：0 上、1 右、2 下、3 左。先在元素框里写出「边中点往外 gap」，再绕中心转
+  const half = { x: item.width / 2, y: item.height / 2 };
+  const local: Array<[number, number]> = [
+    [half.x, -gap],
+    [item.width + gap, half.y],
+    [half.x, item.height + gap],
+    [-gap, half.y],
+  ];
+  const theta = (item.rotation * Math.PI) / 180;
+  const cos = Math.cos(theta);
+  const sin = Math.sin(theta);
+  const spots = local.map(([lx, ly]) => {
+    const dx = lx - half.x;
+    const dy = ly - half.y;
+    return [item.x + half.x + dx * cos - dy * sin, item.y + half.y + dx * sin + dy * cos] as [
+      number,
+      number,
+    ];
+  });
+  return (
+    <g aria-hidden="true">
+      {spots.map(([x, y], port) => (
+        <g key={port} data-quick-add={port} data-for={item.id} className="cursor-pointer">
+          <circle
+            cx={x}
+            cy={y}
+            r={radius}
+            className="fill-background stroke-muted-foreground/60"
+            strokeWidth={1 / zoom}
+          />
+          <line
+            x1={x - arm}
+            y1={y}
+            x2={x + arm}
+            y2={y}
+            className="stroke-foreground"
+            strokeWidth={1.2 / zoom}
+          />
+          <line
+            x1={x}
+            y1={y - arm}
+            x2={x}
+            y2={y + arm}
+            className="stroke-foreground"
+            strokeWidth={1.2 / zoom}
+          />
+        </g>
+      ))}
+    </g>
+  );
+}

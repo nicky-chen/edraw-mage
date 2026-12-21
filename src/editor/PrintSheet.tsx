@@ -4,14 +4,14 @@ import { createPortal } from "react-dom";
 import { pagesRender } from "@/lib/ipc";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 
-import { ItemNode, ShadowFilter } from "./CanvasStage";
+import { ItemNode, ItemDefs } from "@/rendering/SvgScene";
 import { PageBackground } from "./PageBackground";
 
 /**
  * 打印视图：调用系统打印前临时挂到 `document.body` 底下的一个独立层。
  *
  * - 每一页用引擎的只读渲染（`pages_render`，与幻灯片演示同一份）画成一个 `<svg>`，
- *   复用画布的渲染节点（`ItemNode` / `ShadowFilter`）：阴影滤镜的 id 按元素 id 生成，
+ *   复用画布的渲染节点（`ItemNode` / `ItemDefs`）：阴影滤镜的 id 按元素 id 生成，
  *   元素 id 在整份文档里唯一，与（打印时已藏起来的）画布同名滤镜也是同一份定义，不会串。
  * - 纸张尺寸跟随页面尺寸：每一页注册一个命名 `@page`（`size: 宽pt 高pt; margin: 0`），
  *   对应的页容器挂 `page: <名字>`，一页一张纸；页与页之间再强制分页一次。
@@ -116,7 +116,7 @@ ${pageRules}
           >
             <defs>
               {page.items.map((item) => (
-                <ShadowFilter key={item.id} item={item} />
+                <ItemDefs key={item.id} item={item} />
               ))}
             </defs>
             <PageBackground

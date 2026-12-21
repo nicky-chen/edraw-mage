@@ -6,7 +6,7 @@ import { pagesRender } from "@/lib/ipc";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { cn } from "@/lib/utils";
-import { ItemDefs, ItemNode } from "./CanvasStage";
+import { ItemDefs, ItemNode } from "@/rendering/SvgScene";
 import { PageBackground } from "./PageBackground";
 import { PageDecorations } from "./Decorations";
 
