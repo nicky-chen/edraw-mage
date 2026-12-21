@@ -1720,7 +1720,7 @@
       "selection": "Select one editable object of the appropriate type.",
       "model": "Configure a local model for this task."
     },
-    "symbol": "Create symbol with AI",
+    "symbol": "AI symbol",
     "symbolPrompt": "Generate exactly one standalone Mermaid flowchart node without edges. I will save it as a symbol after insertion. Description follows."
   },
   "autoLayout": {

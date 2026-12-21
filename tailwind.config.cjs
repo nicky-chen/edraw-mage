@@ -122,6 +122,7 @@ const shellSizes = {
   "cat-card-h": "52px",
   "thumb-h": "136px",
   rail: "56px",
+  "rail-en": "88px",
   library: "216px",
   ruler: "21px",
   scrollbar: "15px",

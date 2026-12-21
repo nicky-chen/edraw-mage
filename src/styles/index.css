@@ -128,6 +128,32 @@
   }
 }
 
+html:lang(en) nav.w-rail { @apply w-rail-en; }
+html:lang(en) .save-symbol-label { display: none; }
+
+/* 英文命令较长。先留出排列菜单所需空间，画廊按完整色块扩容。 */
+@media (max-width: 1179px) {
+  html:lang(en) [data-ribbon-tab="home"] > div { @apply px-0.5; }
+}
+@media (max-width: 1399px) {
+  html:lang(en) .arrange-actions > div > button > span.whitespace-nowrap,
+  html:lang(en) .arrange-actions > div > [data-split] > button > span.whitespace-nowrap {
+    display: none;
+  }
+}
+@media (min-width: 1400px) and (max-width: 1599px) {
+  html:lang(en) .quick-strip .gallery-track { @apply w-quick-three; }
+}
+@media (min-width: 1480px) and (max-width: 1599px) {
+  html:lang(en) .quick-strip .gallery-track { @apply w-quick-four; }
+}
+@media (min-width: 1520px) and (max-width: 1599px) {
+  html:lang(en) .quick-strip .gallery-track { @apply w-quick-five; }
+}
+@media (min-width: 1560px) and (max-width: 1599px) {
+  html:lang(en) .quick-strip .gallery-track { @apply w-quick-six; }
+}
+
 /* 排列区窄窗保留图标、提示和菜单，避免重复标签挤掉最后一组。 */
 .arrange-actions {
   grid-template-columns: repeat(4, max-content);

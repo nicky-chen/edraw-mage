@@ -492,12 +492,13 @@ export function LibraryPane({
               <button
                 type="button"
                 disabled={!canSave}
+                aria-label={t("library.saveSymbol")}
                 title={canSave ? t("library.saveSymbol") : t("library.saveSymbolHint")}
                 onClick={() => saveSelectionAsSymbol()}
                 className="ml-1 flex shrink-0 items-center gap-1 rounded-sm px-1 text-xs text-primary hover:underline disabled:text-disabled disabled:no-underline"
               >
                 <Icon name="saveSymbol" size={14} />
-                {t("library.saveSymbol")}
+                <span className="save-symbol-label">{t("library.saveSymbol")}</span>
               </button>
             }
           >
