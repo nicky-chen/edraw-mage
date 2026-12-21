@@ -104,6 +104,9 @@ try {
     assert.equal(JSON.parse(lastPicture.body).size, attached.size);
     const id = await start("diagram", "order", true);
     assert.equal((await poll(id)).diagram.preview.items.length, 3);
+    const corrected = (id, corrected_text, new_document = false) =>
+      ai({ kind: "apply", id, new_document, zoom: 1, corrected_text });
+    assert.equal((await corrected(id, "invalid override", true)).reason, "response");
     assert.equal((await apply(id, true)).scene.items.length, 3);
     assert.equal((await apply(id, true)).kind, "stopped");
     assert.equal((await call("undo", { zoom: 1 })).items.length, 0);
@@ -112,6 +115,13 @@ try {
     const next = await call("doc_new", {});
     await poll(late);
     assert.equal((await apply(late)).reason, "conflict");
+    const ocr = await ai({ ...attached, task: "ocr", home: false });
+    assert.equal((await poll(ocr.id)).answer, "识别文字");
+    assert.equal((await corrected(ocr.id, "   ", true)).reason, "response");
+    assert.equal((await call("scene_get", { zoom: 1 })).doc.id, next.doc.id);
+    await call("doc_new", {});
+    assert.equal((await corrected(ocr.id, "late")).reason, "conflict");
+    await call("doc_open", { id: next.doc.id, zoom: 1 });
     const canceled = await start("diagram", "slow");
     await ai({ kind: "stop", id: canceled });
     await delay(450);

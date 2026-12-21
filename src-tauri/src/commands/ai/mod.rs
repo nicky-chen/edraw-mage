@@ -101,6 +101,9 @@ pub enum AiRequest {
         id: String,
         new_document: bool,
         zoom: f64,
+        #[serde(default)]
+        #[ts(optional)]
+        corrected_text: Option<String>,
     },
 }
 #[derive(Serialize, TS)]
@@ -399,7 +402,23 @@ fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
         diagram,
     })
 }
-fn apply(state: &mut EngineState, id: String, new_document: bool, zoom: f64) -> AppResult<AiReply> {
+fn checked_correction(task: AiTask, text: &str) -> Result<(), &'static str> {
+    if task != AiTask::Ocr || text.trim().is_empty() {
+        return Err("response");
+    }
+    if text.len() > 64_000 {
+        return Err("size");
+    }
+    Ok(())
+}
+
+fn apply(
+    state: &mut EngineState,
+    id: String,
+    new_document: bool,
+    zoom: f64,
+    corrected_text: Option<String>,
+) -> AppResult<AiReply> {
     use AiTask::*;
     let Some(job) = state.ai.job.as_ref().filter(|j| j.id == id && j.recorded) else {
         return Ok(AiReply::Stopped);
@@ -407,8 +426,16 @@ fn apply(state: &mut EngineState, id: String, new_document: bool, zoom: f64) -> 
     let Some(Ok(answer)) = job.result.get() else {
         return Ok(AiReply::Stopped);
     };
-    let answer = answer.clone();
     let task = job.task;
+    // 校订只替换本次识别的输出，候选任务、文档和选区仍由原请求决定。
+    let answer = if let Some(text) = corrected_text {
+        if let Err(reason) = checked_correction(task, &text) {
+            return Ok(fail(reason));
+        }
+        text
+    } else {
+        answer.clone()
+    };
     if matches!(task, Probe | Analyze | Help)
         || new_document && !(task.diagram() || matches!(task, Generate | Ocr))
     {
@@ -563,11 +590,45 @@ pub fn handle_local_ai(state: &mut EngineState, req: AiRequest) -> AppResult<AiR
             id,
             new_document,
             zoom,
-        } => apply(state, id, new_document, zoom),
+            corrected_text,
+        } => apply(state, id, new_document, zoom, corrected_text),
     }
 }
+
 #[tauri::command]
 pub fn local_ai(state: tauri::State<'_, SharedState>, req: AiRequest) -> AppResult<AiReply> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     handle_local_ai(&mut guard, req)
+}
+
+#[cfg(test)]
+mod correction_tests {
+    use super::*;
+
+    #[test]
+    fn corrections_are_nonempty_bounded_and_only_for_ocr() {
+        assert_eq!(checked_correction(AiTask::Ocr, "订单\n明细"), Ok(()));
+        assert_eq!(checked_correction(AiTask::Ocr, " \n\t"), Err("response"));
+        assert_eq!(
+            checked_correction(AiTask::Ocr, &"图".repeat(22_000)),
+            Err("size")
+        );
+        for task in [AiTask::Generate, AiTask::Rewrite, AiTask::Diagram] {
+            assert_eq!(checked_correction(task, "text"), Err("response"));
+        }
+    }
+
+    #[test]
+    fn old_apply_requests_keep_the_model_output() {
+        let req: AiRequest =
+            serde_json::from_str(r#"{"kind":"apply","id":"x","new_document":false,"zoom":1}"#)
+                .unwrap();
+        assert!(matches!(
+            req,
+            AiRequest::Apply {
+                corrected_text: None,
+                ..
+            }
+        ));
+    }
 }

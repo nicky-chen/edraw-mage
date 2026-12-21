@@ -2,4 +2,4 @@
 import type { AiConfig } from "./AiConfig";
 import type { AiTask } from "./AiTask";
 
-export type AiRequest = { "kind": "preferences" } | { "kind": "configure", config: AiConfig, key: string | null, } | { "kind": "history" } | { "kind": "clear" } | { "kind": "start", task: AiTask, prompt: string, attachment: string | null, size: string | null, home: boolean, } | { "kind": "poll", id: string, } | { "kind": "stop", id: string, } | { "kind": "apply", id: string, new_document: boolean, zoom: number, };
+export type AiRequest = { "kind": "preferences" } | { "kind": "configure", config: AiConfig, key: string | null, } | { "kind": "history" } | { "kind": "clear" } | { "kind": "start", task: AiTask, prompt: string, attachment: string | null, size: string | null, home: boolean, } | { "kind": "poll", id: string, } | { "kind": "stop", id: string, } | { "kind": "apply", id: string, new_document: boolean, zoom: number, corrected_text?: string, };
