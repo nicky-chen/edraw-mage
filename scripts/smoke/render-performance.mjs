@@ -83,7 +83,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     assert.equal(await slider.inputValue(), "100");
     metrics.mounted = await nodes.count();
     const native = process.env.EM_NATIVE === "1";
-    const ready = () => p.locator('canvas[data-native-canvas="gpu"]').waitFor();
+    const ready = () => p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
     let paints = 0;
     if (native) {
       p.on("request", (request) => {
@@ -96,8 +96,23 @@ with sqlite3.connect(sys.argv[1]) as db:
       metrics.nativeSwitchMs = Math.round(performance.now() - first);
     }
     const viewport = p.locator("[data-canvas-viewport]");
-    const centerId = () =>
-      viewport.evaluate((el) => {
+    // GPU 模式不再挂载图形 DOM。通过夹具的网格位置取样，再由引擎核对命中。
+    const centerId = async () => {
+      if (native) {
+        const pt = await viewport.evaluate((el) => {
+          const page = el.querySelector('[data-canvas="page"]');
+          const m = page.getScreenCTM();
+          const rect = el.getBoundingClientRect();
+          const center = new DOMPoint(rect.x+rect.width/2,rect.y+rect.height/2).matrixTransform(m.inverse());
+          const u = Math.round((center.x-68)/144)*144+68, v = Math.round((center.y-44)/90)*90+44;
+          const {x,y} = new DOMPoint(u,v).matrixTransform(m);
+          return {x,y,u,v,origin:page.getBoundingClientRect().left};
+        });
+        const id = await call("scene_hit",{x:pt.u,y:pt.v,zoom:1,additive:false});
+        assert(id);
+        return {...pt,id};
+      }
+      return viewport.evaluate((el) => {
         const { left, top, width, height } = el.getBoundingClientRect();
         const bounds = el.querySelector('[data-canvas="page"]').getBoundingClientRect();
         for (const g of el.querySelectorAll('[data-canvas="content"] g[data-element-id]')) {
@@ -116,6 +131,7 @@ with sqlite3.connect(sys.argv[1]) as db:
             };
         }
       });
+    };
     const before = await centerId();
     assert(before, "viewport is empty");
     await p.mouse.move(before.x, before.y);
@@ -150,7 +166,21 @@ with sqlite3.connect(sys.argv[1]) as db:
       // 用真实指针走拾取、开拖、预览、松手、撤销。直接 IPC 的测量不包含这些耗时。
       const response = (command) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + command));
       const node = p.locator('[data-canvas="content"] g[data-element-id="' + hit.id + '"]');
-      const left = () => node.evaluate((e) => e.getBoundingClientRect().left);
+      const left = async () => {
+        if (!native) return node.evaluate((e) => e.getBoundingClientRect().left);
+        await ready();
+        assert.equal(await nodes.count(), 0);
+        return p.locator("canvas[data-native-canvas]").evaluate((el,hit) => {
+          const rect = el.getBoundingClientRect();
+          const ctx = el.getContext("2d");
+          const k = el.width/rect.width;
+          const x = Math.round((hit.x-rect.x)*k);
+          const y = Math.round((hit.y-rect.y+10)*k);
+          const row = ctx.getImageData(x-65,y,90,1).data;
+          for(let j=0;j<90;j++) if(row[j*4+3]>10) return j;
+          throw Error("图元没有出现在预期的像素区域");
+        },hit);
+      };
       const startX = await left();
       await p.mouse.move(hit.x, hit.y);
       const pick = response(baseline ? "selection_pick" : "scene_interaction");

@@ -30,7 +30,7 @@ import { Icon } from "@/components/icons/Icon";
 import { COLOR_BAND } from "@/lib/colorBand";
 import { solidFill } from "@/lib/styleOptions";
 import { isSymbolDrag, readSymbolDrop, type SymbolDragPayload } from "@/library/symbolDrag";
-import { insertShape, nativeCanvas } from "@/lib/ipc";
+import { insertShape, nativeCanvas, sceneHit } from "@/lib/ipc";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import {
   formatShortcutField,
@@ -1023,6 +1023,23 @@ export function CanvasStage({
   const pressInSelection = useRef<{ id: string; x: number; y: number } | null>(null);
   /** 最近一次按下的序号：等引擎往返的路上被新的按下 / 窗口失焦打断，旧流程就作废。 */
   const pressSeq = useRef(0);
+  const surface = useRef<SurfaceStatus>("svg");
+  const reportSurface = useCallback((status: SurfaceStatus) => {
+    surface.current = status;
+    onSurfaceStatus?.(status);
+  }, [onSurfaceStatus]);
+  // 图形命中等引擎返回。只缓存最新移动和松开，保留原始按下序号。
+  type PressQueue = { move?: ReactPointerEvent<HTMLDivElement>; up?: ReactPointerEvent<HTMLDivElement> };
+  const pressQueue = useRef<PressQueue | null>(null);
+  const pressHit = useRef<Promise<string | null> | null>(null);
+  const hoverSeq = useRef(0);
+  const hoverFrame = useRef<number | null>(null);
+  useLayoutEffect(() => () => {
+    pressSeq.current++;
+    hoverSeq.current++;
+    pressQueue.current = null;
+    if (hoverFrame.current !== null) cancelAnimationFrame(hoverFrame.current);
+  }, [session.scene?.page.id]);
   /** 最近一次右键按下：记下按下点（挪出拖动阈值再松开不弹）、按下的目标（之后的 contextmenu 目标
    *  可能是捕获了指针的视口本身）和按下时发起的拾取。 */
   const rightPress = useRef<RightPress | null>(null);
@@ -1100,6 +1117,7 @@ export function CanvasStage({
   /** 重画拖动预览：采样与最近应用的帧都不受约束，才按「指针领先已应用位置多少」给元素组位移，
    *  否则归零、只跟引擎帧——锁轴 / 吸附之后的落点本地推不出来，抢先画只会把元素带到引擎不会给的位置。 */
   const paintPreview = useCallback(() => {
+    if (surface.current === "gpu") return;
     const applied = appliedGesturePoint();
     const pointer = pointerDoc.current;
     const lead =
@@ -1220,6 +1238,7 @@ export function CanvasStage({
       const current = drag.current;
       drag.current = { kind: "idle" };
       pressSeq.current += 1;
+      pressQueue.current = null;
       releasedEarly.current = null;
       pressInSelection.current = null;
       setRubber(null);
@@ -1357,13 +1376,12 @@ export function CanvasStage({
 
   /** 工具态「连接线」的起点：压在图形 / 文本上就钉到它的自动端口，否则是自由点。 */
   /** 工具态「连接线」的起点：压在图形 / 文本 / 图片上就钉到它的自动端口，否则是自由点。 */
-  const freeStart = (target: EventTarget | null, point: Point): Endpoint => {
+  const freeStart = (target: EventTarget | null, point: Point, id: string | null): Endpoint => {
     if (target instanceof Element) {
       const index=dataAttr(target,"data-glue");
       const source=dataAttr(target,"data-for")??focusId;
       if(index!==null && source) return {kind:"port",element_id:source,port:{kind:"index",index:Number(index)}};
     }
-    const id = elementIdAt(target);
     const kind = id ? scene?.items.find((item) => item.id === id)?.kind : undefined;
     return id && (kind === "shape" || kind === "text" || kind === "image")
       ? { kind: "port", element_id: id, port: { kind: "auto" } }
@@ -1650,11 +1668,46 @@ export function CanvasStage({
     }
   };
 
+  const hit = (point: Point) => sceneHit({ x: point.x, y: point.y, zoom, additive: false, nested: nestedPick });
   const onPointerDown = async (event: ReactPointerEvent<HTMLDivElement>) => {
+    const target = event.target as Element;
+    const viewport = event.currentTarget;
+    hoverSeq.current++;
+    pressQueue.current = null;
+    pressHit.current = null;
+    const query = surface.current === "gpu" && event.button === 0 && !spaceHeld && !editing &&
+      (tool === "select" || frameTool || tool === "ports" || tool === "connector") &&
+      !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame]");
+    if (!query) return dispatchPress(event, viewport, elementIdAt(target));
+    capturePointer(viewport, event.pointerId);
+    pressTarget.current = target;
+    const queue: PressQueue = {};
+    pressQueue.current = queue;
+    const token = ++pressSeq.current;
+    try {
+      const result = hit(toDoc(event));
+      pressHit.current = result;
+      const id = await result;
+      if (pressSeq.current !== token || pressQueue.current !== queue) return;
+      await dispatchPress(event, viewport, id);
+      if (pressQueue.current !== queue) return;
+      pressQueue.current = null;
+      if (queue.move) onPointerMove(queue.move);
+      if (queue.up) onPointerUp(queue.up);
+    } catch (error) {
+      if (pressQueue.current === queue) {
+        pressQueue.current = null;
+        drag.current = { kind: "idle" };
+      }
+      console.error(error);
+    }
+  };
+
+  const dispatchPress = async (event: ReactPointerEvent<HTMLDivElement>, viewport: HTMLDivElement, hitId: string | null) => {
     // 平移视口：按住空格拖、或按鼠标中键拖（优先于一切画布手势）
     if (event.button === 1 || (event.button === 0 && spaceHeld)) {
       event.preventDefault();
-      capturePointer(event.currentTarget, event.pointerId);
+      capturePointer(viewport, event.pointerId);
       panDrag.current = { x: event.clientX, y: event.clientY, pan };
       drag.current = { kind: "pan" };
       stopAutoPan();
@@ -1693,7 +1746,10 @@ export function CanvasStage({
         clientY: event.clientY,
         target,
         dragged: false,
-        picked: settled ? null : session.pick(point.x, point.y, zoom, false),
+        picked: settled ? null : surface.current === "gpu"
+          ? hit(point).then((owner) => owner && scene.selection?.ids.includes(owner)
+            ? scene : session.pick(point.x, point.y, zoom, false)).catch(() => null)
+          : session.pick(point.x, point.y, zoom, false),
       };
       return;
     }
@@ -1731,7 +1787,7 @@ export function CanvasStage({
     if (frameTool) {
       if (editing) return;
       const frame=dataAttr(target,"data-text-frame");
-      const id=frame??elementIdAt(target);
+      const id=frame??hitId;
       const item=scene.items.find(el=>el.id===id);
       if(!canFrame(item)){
         if (!id) void pick(point.x,point.y,false);
@@ -1775,7 +1831,7 @@ export function CanvasStage({
     // Cmd / Ctrl + 点击带链接的元素：打开链接（不改选择集）。识别元素按按下时的目标——
     // 视口捕获指针后，随后的 click / dblclick 目标是视口本身。
     if ((event.metaKey || event.ctrlKey) && tool === "select") {
-      const linkedId = elementIdAt(target);
+      const linkedId = hitId;
       const linked = linkedId
         ? scene.items.find((candidate) => candidate.id === linkedId)
         : undefined;
@@ -1786,7 +1842,7 @@ export function CanvasStage({
       }
     }
 
-    capturePointer(event.currentTarget, event.pointerId);
+    capturePointer(viewport, event.pointerId);
 
     // 连接线端点手柄：改接 / 拉成自由端
     const endpoint = dataAttr(target, "data-endpoint");
@@ -1814,7 +1870,7 @@ export function CanvasStage({
       return;
     }
     if (tool === "draw" || tool === "connector") {
-      pending(tool === "draw" ? lineGesture(point) : connectGesture(freeStart(target, point)));
+      pending(tool === "draw" ? lineGesture(point) : connectGesture(freeStart(target, point, hitId)));
       return;
     }
     if (tool === "text") {
@@ -1826,7 +1882,7 @@ export function CanvasStage({
     // 连接点工具：压在标记上拖动（Alt 是删除）；压在图形上就在按下处加一个连接点；
     // 文本框 / 连接线 / 空白处不动——工具是「开着用」的，点空白不退出（Esc 退出）
     if (tool === "ports") {
-      const id = elementIdAt(target);
+      const id = hitId;
       const decision = portPressDecision(
         {
           portElement: dataAttr(target, "data-port-element"),
@@ -1874,7 +1930,7 @@ export function CanvasStage({
       pending(kind);
       return;
     }
-    const elementId = elementIdAt(target);
+    const elementId = hitId;
     if (elementId) {
       const selected = scene.selection?.ids.includes(elementId) ?? false;
       if (selected) {
@@ -1930,6 +1986,10 @@ export function CanvasStage({
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (pressQueue.current && event.button === 0) {
+      pressQueue.current.up = event;
+      return;
+    }
     // 右键松开：按下时挂起的菜单现在弹，位置在松开处；按住挪出过拖动阈值的那次不弹
     if (event.button === 2) {
       const press = rightPress.current;
@@ -2045,6 +2105,10 @@ export function CanvasStage({
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (pressQueue.current) {
+      if (!pressQueue.current.up) pressQueue.current.move = event;
+      return;
+    }
     // 按住右键挪出拖动阈值：松开不弹菜单
     const press = rightPress.current;
     if (
@@ -2118,6 +2182,20 @@ export function CanvasStage({
     }
     if (drag.current.kind !== "gesture") {
       trackHover(event);
+      if (surface.current === "gpu" && !editing && !event.buttons && drag.current.kind === "idle") {
+        const token = ++hoverSeq.current;
+        const point = toDoc(event);
+        if (hoverFrame.current !== null) cancelAnimationFrame(hoverFrame.current);
+        hoverFrame.current = requestAnimationFrame(() => {
+          hoverFrame.current = null;
+          void hit(point).then((id) => {
+            if (token === hoverSeq.current && id && id !== hovered) {
+              setHovered(id);
+              void session.glueOf(id).then((points) => setHoverGlue({ id, points }));
+            }
+          }).catch(() => undefined);
+        });
+      }
       return;
     }
     // 抬起没送到这里（捕获失败后在画布外松开）：无按键的移动视同抬起，手势不悬空
@@ -2172,7 +2250,9 @@ export function CanvasStage({
       )
     )
       return;
-    const id = elementIdAt(target);
+    const currentHit = pressHit.current;
+    const id = currentHit ? await currentHit.catch(() => undefined) : elementIdAt(target);
+    if (id === undefined || currentHit !== pressHit.current) return;
     if (id) {
       const item = scene.items.find((candidate) => candidate.id === id);
       // 图片没有文字：双击是换一张图（位置、尺寸、边框与阴影都不动）
@@ -2324,7 +2404,7 @@ export function CanvasStage({
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp}
               onPointerOver={onPointerOver}
-              onPointerLeave={() => setHovered(null)}
+              onPointerLeave={() => { hoverSeq.current++; setHovered(null); }}
               onDoubleClick={onDoubleClick}
               onKeyDown={(event) => {
                 if (event.key === " " || ARROW_KEYS.has(event.key) || PAGE_KEYS.has(event.key))
@@ -2421,7 +2501,7 @@ export function CanvasStage({
                 <SceneSurface frame={frame} docId={scene?.doc.id} pageId={scene?.page.id}
                   size={size} origin={origin} enabled={!!view.nativeCanvas}
                   interacting={pressedOnCanvas || !!scene?.gesture_token}
-                  paint={paintNative} onStatus={onSurfaceStatus} />
+                  paint={paintNative} onStatus={reportSurface} />
                 {view.actionButton &&
                   tool !== "ports" && !frameTool && !pathTool &&
                   scene &&

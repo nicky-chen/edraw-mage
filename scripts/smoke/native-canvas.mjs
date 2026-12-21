@@ -99,7 +99,7 @@ try {
         .last()
         .click();
     }
-    const gpu = () => p.locator('canvas[data-native-canvas="gpu"]').waitFor();
+    const gpu = () => p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
     const target = p.locator('[data-canvas="content"] [data-element-id="' + a + '"]');
     const path = target.locator("path").first();
     const opacity = () => path.evaluate((el) => getComputedStyle(el).opacity);
@@ -107,13 +107,18 @@ try {
     assert.equal(await opacity(), "1");
     await mode(true);
     await gpu();
-    assert.equal(await opacity(), "0");
-    const checkPixel = async () => {
+    assert.equal(await target.count(), 0);
+    const screen = (item) => p.locator('[data-canvas="page"]').evaluate((el, item) => {
+      const m = el.getScreenCTM();
+      const pt = new DOMPoint(item.x, item.y).matrixTransform(m);
+      return {x: pt.x, y: pt.y, width: m.a * item.width, height: m.d * item.height};
+    }, item);
+    const initial = scene.items.find(i => i.id === a);
+    const checkPixel = async (item = initial) => {
       await gpu();
-      const pixel = await target.evaluate((el) => {
+      const pixel = await p.evaluate((r) => {
         const canvas = document.querySelector("canvas[data-native-canvas]");
-        const cr = canvas.getBoundingClientRect(),
-          r = el.getBoundingClientRect();
+        const cr = canvas.getBoundingClientRect();
         return [
           ...canvas
             .getContext("2d")
@@ -124,7 +129,7 @@ try {
               1,
             ).data,
         ];
-      });
+      }, await screen(item));
       assert.deepEqual(pixel, [255, 204, 153, 255]);
     };
     await checkPixel();
@@ -132,10 +137,11 @@ try {
     await p.locator("input.status-zoom").focus();
     await p.keyboard.press("ArrowRight");
     await checkPixel();
-    await target.click();
+    const bounds = await screen(initial);
+    await p.mouse.click(bounds.x + 18, bounds.y + 18);
     await p.locator('[data-handle="rotate"]').waitFor();
     await checkPixel();
-    const bounds = await target.boundingBox();
+
     const cx = bounds.x + bounds.width / 2,
       cy = bounds.y + bounds.height / 2;
     const response = (cmd) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd));
@@ -144,18 +150,59 @@ try {
     const begin = response("gesture_begin");
     await p.mouse.move(cx + 40, cy + 20, { steps: 5 });
     await begin;
-    assert.equal(await opacity(), "1");
+    assert.equal(await target.count(), 0);
+    await gpu();
     const end = response("gesture_end");
     await p.mouse.up();
     const moved = await (await end).json();
     assert.notEqual(moved.items.find((i) => i.id === a).x, x);
-    await checkPixel();
+    await checkPixel(moved.items.find(i => i.id === a));
     const undo = response("undo");
     await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
     assert.equal((await (await undo).json()).items.find((i) => i.id === a).x, x);
     await checkPixel();
+    async function dragHandle(selector, dx, dy) {
+      const h = p.locator(selector).first();
+      await h.waitFor();
+      const r = await h.boundingBox();
+      const u = r.x + r.width / 2, v = r.y + r.height / 2;
+      await p.mouse.move(u,v);
+      await p.mouse.down();
+      const started = response("gesture_begin");
+      await p.mouse.move(u+dx,v+dy,{steps:4});
+      await started;
+      const done = response("gesture_end");
+      await p.mouse.up();
+      const result = await (await done).json();
+      await gpu();
+      assert.equal(await target.count(),0);
+      return result;
+    }
+    async function back() {
+      const reverted = response("undo");
+      await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+      await (await reverted).finished();
+      await checkPixel();
+      await p.mouse.click(cx,cy);
+    }
+    await p.mouse.click(cx,cy);
+    const resized = await dragHandle('[data-handle="se"]',26,22);
+    assert(resized.items.find(i => i.id===a).width > initial.width);
+    await back();
+    const rotated = await dragHandle('[data-handle="rotate"]',46,16);
+    assert.notEqual(rotated.items.find(i => i.id===a).rotation,0);
+    await back();
+    const linked = await dragHandle('[data-glue="1"][data-for="'+a+'"]',48,68);
+    assert.equal(linked.items.length,scene.items.length+1);
+    await back();
+    await p.mouse.move(bounds.x-30,bounds.y-30);
+    await p.mouse.down();
+    const boxEnd=response("gesture_end");
+    await p.mouse.move(bounds.x+bounds.width+25,bounds.y+bounds.height+30,{steps:6});
+    await p.mouse.up();
+    assert((await (await boxEnd).json()).selection.ids.includes(a));
     await tab("空白对照").click();
-    await target.waitFor({ state: "detached" });
+    await p.locator("canvas[data-native-canvas]").waitFor({state:"detached"});
     assert.equal(await p.locator("canvas[data-native-canvas]").count(), 0);
     await tab(title).click();
     await checkPixel();
@@ -173,7 +220,7 @@ try {
       .click();
     assert.deepEqual(errors, []);
     await p.close();
-    console.log("GPU 内容、透明度、层叠、文字、连线、缩放、拖动、撤销、切文档和回退通过");
+    console.log("GPU 内容、透明度、层叠、文字、连线、缩放、拖动、旋转、改尺寸、拉线、框选、撤销、切文档和回退通过");
   });
 } finally {
   await browser.close();

@@ -16,7 +16,7 @@ interface Props {
   onStatus?: (status: SurfaceStatus) => void;
 }
 
-/** 只在当前视口的完整像素就绪后切换。编辑、指针预览和等待期间 SVG 可立即使用。 */
+/** 只在当前视口的完整像素就绪后切换。更新期间保留已呈现的同页帧。 */
 export function SceneSurface({
   frame,
   docId,
@@ -32,7 +32,7 @@ export function SceneSurface({
   const { width, height } = size;
   const { x, y } = origin;
   const dpr = window.devicePixelRatio || 1;
-  const active = enabled && !interacting && !editing;
+  const active = enabled && !editing;
   const request = useMemo(() => {
     if (!active || !docId || !pageId || !visible.length || width <= 0 || height <= 0) return null;
     const w = Math.ceil(width * dpr);
@@ -86,17 +86,17 @@ export function SceneSurface({
         queued?.();
       }
     };
-    // 连续平移 / 缩放只交付停下来的最新视口，一次最多一次读回。
+    // 同一时刻只允许一个绘制任务。
     const timer = window.setTimeout(() => {
       if (busy.current) next.current = run;
       else void run();
-    }, 75);
+    }, interacting ? 0 : 12);
     return () => {
       current = false;
       window.clearTimeout(timer);
       next.current = null;
     };
-  }, [request, paint]);
+  }, [request, paint, interacting]);
 
   const status: SurfaceStatus =
     request === "unsupported"
@@ -105,7 +105,10 @@ export function SceneSurface({
         ? result.ok
           ? "gpu"
           : "fallback"
-        : "svg";
+        : request && result?.ok && result.request.doc_id === docId && result.request.page_id === pageId &&
+            request.width === result.request.width && request.height === result.request.height
+          ? "gpu"
+          : "svg";
   useLayoutEffect(() => {
     onStatus?.(status);
   }, [status, onStatus]);
@@ -125,13 +128,14 @@ export function SceneSurface({
           <canvas
             ref={canvas}
             data-native-canvas={status}
+            data-current={result?.request === request}
             width={request.width}
             height={request.height}
             className="block h-full w-full"
           />
         </foreignObject>
       )}
-      <SvgScene frame={frame} hitOnly={status === "gpu"} />
+      <SvgScene frame={frame} metadataOnly={status === "gpu"} />
     </>
   );
 }

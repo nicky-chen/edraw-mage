@@ -406,19 +406,25 @@ export function ItemNode({
 const CanvasItem = memo(ItemNode);
 const CanvasDefs = memo(ItemDefs);
 
-export const SvgScene = memo(function SvgScene({ frame, hitOnly }: { frame: PaintFrame; hitOnly?: boolean }) {
+export const SvgScene = memo(function SvgScene({ frame, metadataOnly }: { frame: PaintFrame; metadataOnly?: boolean }) {
   const { visible, zoom, editing, selected, expandedNotes, dimmed, showNote } = frame;
   return (
     <>
-      <defs>
+      {!metadataOnly && <defs>
         {visible.map((item) =>
           item.shadow || item.gradient || item.pattern || item.perspective ? (
             <CanvasDefs key={item.id} item={item} />
           ) : null,
         )}
-      </defs>
-      <g data-canvas="content" className={`${dimmed ? "opacity-20" : ""} ${hitOnly ? "[&>[data-element-id]>:not([data-meta-badges])]:opacity-0" : ""}`}>
-        {visible.map((item) => (
+      </defs>}
+      <g data-canvas="content" className={dimmed ? "opacity-20" : undefined}>
+        {metadataOnly ? visible.map((item) =>
+          item.attachments?.length || item.link || (item.note && showNote) ? (
+            <g key={item.id} data-element-id={item.id} transform={itemTransform(item, false)}>
+              <MetaBadges item={item} zoom={zoom} showNote={showNote} />
+            </g>
+          ) : null
+        ) : visible.map((item) => (
           <CanvasItem
             key={item.id}
             item={item}
