@@ -239,6 +239,10 @@ pub struct TextLine {
     #[serde(default)]
     pub highlight: Option<Bounds>,
     pub style: super::model::TextStyle,
+    /// 局部坐标，以行首 (x, y) 为旋转中心。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub rotation: Option<f64>,
 }
 impl TextLine {
     fn offset(&mut self, dx: f64, dy: f64) {
@@ -742,6 +746,7 @@ fn vertical_lines(
                     x: center - width / 2.,
                     y: y + run.font_size / 2.,
                     width,
+                    rotation: None,
                     baseline_shift: 0.,
                     highlight: style.highlight.as_ref().map(|_| Bounds {
                         min_x: center - laid.line_height / 2.,
@@ -800,6 +805,7 @@ fn text_lines(
                 x,
                 y,
                 width: *width,
+                rotation: None,
                 baseline_shift: shift,
                 highlight: text.style.highlight.as_ref().map(|_| {
                     // 色块跟着基线走：抬升 / 下沉多少，色块就挪多少
@@ -839,6 +845,7 @@ fn text_lines(
                     rect
                 }),
                 y: row.y,
+                rotation: None,
                 baseline_shift: row.baseline_shift,
             });
             x += width;
@@ -955,9 +962,108 @@ fn render_connector(
         for line in &mut lines {
             line.offset(block_x, block_y);
         }
-        item.text = lines;
+        item.text = text
+            .style
+            .text_path
+            .and_then(|mode| path_label(&route, origin, mode, text, measurer))
+            .unwrap_or(lines);
     }
     item
+}
+
+fn path_label(
+    route: &Route,
+    origin: Point,
+    mode: super::model::TextPath,
+    text: &TextProps,
+    measurer: &dyn TextMeasurer,
+) -> Option<Vec<TextLine>> {
+    use super::model::TextPath;
+    use unicode_segmentation::UnicodeSegmentation;
+    let mut points = routing::flatten(route, CONNECTOR_LABEL_SAMPLES);
+    let delta = points.last()?.sub(*points.first()?);
+    if (delta.x < 0. || (delta.x == 0. && delta.y < 0.)) != (mode == TextPath::Reverse) {
+        points.reverse();
+    }
+    let mut length = 0.;
+    let mut segments = Vec::new();
+    for pair in points.windows(2) {
+        let v = pair[1].sub(pair[0]);
+        let span = v.length();
+        if span > 1e-8 {
+            segments.push((length, pair[0].sub(origin), v.scale(1. / span)));
+            length += span;
+        }
+    }
+    if segments.is_empty() {
+        return None;
+    }
+    let (style, shift) = super::text::script_adjusted(&text.style);
+    let laid = layout_text(
+        measurer,
+        &style,
+        &text.content,
+        if text.wrap {
+            length.max(style.font_size)
+        } else {
+            f64::INFINITY
+        },
+    );
+    let top = match mode {
+        TextPath::Flat => return None,
+        TextPath::Center | TextPath::Reverse => -laid.height / 2.,
+        TextPath::Above => -laid.height - LABEL_SIDE_GAP,
+        TextPath::Below => LABEL_SIDE_GAP,
+    };
+    let mut lines = Vec::new();
+    for (i, row) in laid.lines.iter().enumerate() {
+        let mut glyphs = Vec::new();
+        let mut width = 0.;
+        super::text::visit_runs(&style, row, |run, part| {
+            for g in part.graphemes(true) {
+                let advance = measurer.measure(run, g);
+                width += advance;
+                glyphs.push((g.to_owned(), advance, run.clone()));
+            }
+        });
+        let gap = length - width - laid.indents[i] - style.indent_right.unwrap_or_default();
+        let mut cursor = laid.indents[i]
+            + match style.align {
+                TextAlign::Left => 0.,
+                TextAlign::Center => gap / 2.,
+                TextAlign::Right => gap,
+            };
+        let offset = top + laid.tops[i] + laid.line_height / 2.;
+        for (content, width, style) in glyphs {
+            let mid = cursor + width / 2.;
+            let index = segments
+                .partition_point(|(start, _, _)| *start <= mid)
+                .saturating_sub(1);
+            let (start, base, tangent) = segments[index];
+            let normal = Point::new(-tangent.y, tangent.x);
+            let Point { x, y } = base
+                .add(tangent.scale(cursor - start))
+                .add(normal.scale(offset));
+            let half = laid.line_height / 2.;
+            lines.push(TextLine {
+                x,
+                y,
+                width,
+                content,
+                baseline_shift: shift,
+                rotation: Some(super::geom::rad_to_deg(tangent.y.atan2(tangent.x))),
+                highlight: style.highlight.as_ref().map(|_| Bounds {
+                    min_x: x,
+                    max_x: x + width,
+                    min_y: y - shift - half,
+                    max_y: y - shift + half,
+                }),
+                style,
+            });
+            cursor += width;
+        }
+    }
+    Some(lines)
 }
 
 /// 连接线的布线：端点解析 + 绕开两端所在元素与途中障碍的呈现外接框（直角线用；自由端不带框）。
@@ -1879,6 +1985,14 @@ pub(super) fn text_svg(line: &TextLine) -> String {
         ));
     }
     out.push_str(&format!("{attrs}>{}</text>\n", escape_xml(&line.content)));
+    if let Some(angle) = line.rotation {
+        return format!(
+            r#"<g transform="rotate({} {} {})">{out}</g>"#,
+            num(angle),
+            num(line.x),
+            num(line.y)
+        );
+    }
     out
 }
 
@@ -2178,6 +2292,28 @@ mod tests {
         // 文字的中心落在路线的中点 (150, 25) 上
         assert_close(item.x + line.x + line.width / 2.0, 150.0);
         assert_close(item.y + line.y, 25.0);
+    }
+
+    #[test]
+    fn path_labels_use_local_tangents_and_preserve_graphemes() {
+        use super::super::model::TextPath;
+        let mut c = connector_between(free_endpoint(240., 280.), free_endpoint(140., 180.));
+        let mut text = centered_text("中e\u{301}");
+        text.style.text_path = Some(TextPath::Above);
+        text.style.highlight = Some("#ffeeee".into());
+        c.text = Some(text);
+        let render =
+            |c| render_page(&page_with(vec![Element::Connector(c)]), &FakeMeasurer).remove(0);
+        let a = render(c.clone());
+        assert_eq!(a.text.len(), 2);
+        assert_eq!(a.text[1].content, "e\u{301}");
+        assert_close(a.text[0].rotation.unwrap(), 45.);
+        assert!(a.text[0].y < a.text[0].x);
+        assert!(text_svg(&a.text[0]).starts_with(r#"<g transform="rotate(45 "#));
+        c.text.as_mut().unwrap().style.text_path = Some(TextPath::Reverse);
+        assert_close(render(c.clone()).text[0].rotation.unwrap(), -135.);
+        c.end = c.start.clone();
+        assert!(render(c).text[0].rotation.is_none());
     }
 
     fn vertical_label(connector_text: Option<&str>) -> RenderItem {

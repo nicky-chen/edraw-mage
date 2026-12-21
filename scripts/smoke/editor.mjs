@@ -1436,6 +1436,35 @@ try {
         await button("连接线").click();
         const line=(await draw(550,350,140,60)).items.at(-1);
         assert.deepEqual([line.connector_kind,line.stroke_width,line.dash,line.end_arrow],["curved",1.5,"dash","open"]);
+        await p.keyboard.press("Enter");
+        await p.locator("[data-canvas-viewport] [contenteditable=true]").waitFor();
+        await p.keyboard.insertText("沿线标注");
+        const labelCommit=p.waitForResponse(r=>r.url().endsWith("/text_commit"));
+        await p.keyboard.press("Escape");
+        await labelCommit;
+        await button("文本在路径上").click();
+        const labelOption = p.getByRole("menuitemradio",{name:"路径上方"});
+        const applyLabel=p.waitForResponse(r=>r.url().endsWith("/text_style_set"));
+        await labelOption.click();
+        await applyLabel;
+        await figures.first().locator("g[transform*=rotate] text").nth(3).waitFor();
+        const glyphs=(await call("scene_get",{zoom:1})).items[0].text;
+        assert.equal(glyphs.map(g=>g.content).join(""),"沿线标注");
+        assert(glyphs.some(g=>Math.abs(g.rotation)>1));
+        // 在屏幕坐标里核对每个字在线段的上方，防止把位移和局部旋转的顺序颠倒。
+        const offsets=await figures.first().locator("text").evaluateAll(nodes=>nodes.map(node=>{
+          const box=node.getBoundingClientRect();
+          const x=box.x+box.width/2, y=box.y+box.height/2;
+          return (y-350)-(x-550)*60/140;
+        }));
+        assert(offsets.length===4 && offsets.every(d=>d<0 && d>-24),JSON.stringify(offsets));
+        assert((await call("export_svg",{})).includes('<g transform="rotate('));
+        await button("文本在路径上").click();
+        assert.equal(await labelOption.getAttribute("aria-checked"),"true");
+        await snap("path111");
+        await p.keyboard.press("Escape");
+        await button("撤销").click();
+        await figures.first().locator("g[transform*=rotate] text").first().waitFor({state:"detached"});
         await (await open("连接线")).getByText("连接线",{exact:true}).click();
         assert.equal((await draw(550,460,140,60)).items.at(-1).connector_kind,"orthogonal");
         await button("文本").click();

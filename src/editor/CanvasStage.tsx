@@ -798,7 +798,10 @@ export function ItemNode({
       )}
       {!hideText &&
         item.text.map((line, index) => (
-          <g key={index}>
+          <g
+            key={index}
+            transform={line.rotation == null ? undefined : `${textTransform} rotate(${line.rotation} ${line.x} ${line.y})`}
+          >
             {/* 高光色块：垫在文字下面，跟着文字的位移与对齐 */}
             {line.highlight && (
               <rect
@@ -808,7 +811,7 @@ export function ItemNode({
                 width={line.highlight.max_x - line.highlight.min_x}
                 height={line.highlight.max_y - line.highlight.min_y}
                 fill={line.style.highlight ?? "none"}
-                transform={textTransform}
+                transform={line.rotation == null ? textTransform : undefined}
               />
             )}
             <text
@@ -816,7 +819,7 @@ export function ItemNode({
               y={line.y}
               // 上标 / 下标：基线位移向上为正，SVG 的 dy 向下为正
               dy={line.baseline_shift !== 0 ? -line.baseline_shift : undefined}
-              transform={textTransform}
+              transform={line.rotation == null ? textTransform : undefined}
               fontFamily={line.style.font_family}
               fontSize={line.style.font_size}
               fill={line.style.color}

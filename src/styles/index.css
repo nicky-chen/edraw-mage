@@ -211,7 +211,7 @@
   @apply text-disabled opacity-100;
 }
 .home-fonts > div:first-child { @apply gap-2; }
-.home-fonts > div:last-child > div > button[aria-haspopup] { @apply w-9; }
+.home-fonts > div:last-child > div > button[aria-haspopup]:not([data-path-label]) { @apply w-9; }
 .home-fonts > div:last-child > div > [data-split="small"] > button:first-child { @apply w-6; }
 .home-fonts .font-paint { @apply w-9; }
 .home-fonts .font-paint > button:first-child { @apply w-6 text-base; }

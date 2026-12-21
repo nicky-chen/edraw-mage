@@ -600,11 +600,18 @@ describe("功能区「字体和段落」分组", () => {
     expect(lastPatch()).toEqual(expect.objectContaining({ highlight: { color: null } }));
   });
 
-  it("「文本在路径上」是禁用的占位，带「即将推出」提示", () => {
+  it("普通形状禁用路径文字", () => {
     renderHome(sceneOf([itemOf()]));
-    const placeholder = button("文本在路径上");
-    expect(placeholder).toBeDisabled();
-    expect(placeholder.closest("[title]")).toHaveAttribute("title", "文本在路径上 · 即将推出");
+    expect(button("文本在路径上")).toBeDisabled();
+  });
+
+  it("连接线可选择路径文字，回显并在应用后收起", () => {
+    const {lastPatch}=renderHome(sceneOf([itemOf({kind:"connector", text_style:{...TEXT_DEFAULTS,text_path:"above"}})]));
+    fireEvent.click(button("文本在路径上"));
+    expect(screen.getByRole("menuitemradio",{name:"路径上方"})).toHaveAttribute("aria-checked","true");
+    fireEvent.click(screen.getByRole("menuitemradio",{name:"路径下方"}));
+    expect(lastPatch()).toMatchObject({text_path:"below"});
+    expect(screen.queryByRole("menuitemradio")).toBeNull();
   });
 
   it("没选中元素时整组禁用（不改默认文字样式）", () => {

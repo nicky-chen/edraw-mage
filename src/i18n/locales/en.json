@@ -1877,5 +1877,12 @@
     "newBody": "Search offline maps and adjust their size and colors on the canvas.",
     "toolsBody": "Use vertical text to create a text box or change the direction of selected text and shapes.",
     "aiBody": "Attach files to a shape. Reply to, resolve and reopen discussions stored on this device."
+  },
+  "pathLabel": {
+    "flat": "Horizontal",
+    "center": "On path",
+    "above": "Above path",
+    "below": "Below path",
+    "reverse": "Reverse direction"
   }
 }

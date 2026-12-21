@@ -148,6 +148,7 @@ impl FieldContext {
                 y,
                 width,
                 style,
+                rotation: None,
                 baseline_shift: 0.,
                 highlight: None,
             });

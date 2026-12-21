@@ -18,4 +18,8 @@ baseline_shift: number,
 /**
  * 高光色块（局部坐标）：铺在这一行文字的下面；没有高光为 `None`。
  */
-highlight: Bounds | null, style: TextStyle, };
+highlight: Bounds | null, style: TextStyle, 
+/**
+ * 局部坐标，以行首 (x, y) 为旋转中心。
+ */
+rotation?: number, };

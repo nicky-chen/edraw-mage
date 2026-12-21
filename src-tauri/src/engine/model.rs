@@ -650,6 +650,17 @@ pub enum WritingMode {
     VerticalRl,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/TextPath.ts")]
+pub enum TextPath {
+    Flat,
+    Center,
+    Above,
+    Below,
+    Reverse,
+}
+
 impl TextStyle {
     pub fn vertical(&self) -> bool {
         self.writing_mode == Some(WritingMode::VerticalRl)
@@ -711,6 +722,9 @@ pub struct TextStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub writing_mode: Option<super::model::WritingMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text_path: Option<super::model::TextPath>,
 }
 
 impl Default for TextStyle {
@@ -738,6 +752,7 @@ impl Default for TextStyle {
             space_before: None,
             space_after: None,
             writing_mode: None,
+            text_path: None,
         }
     }
 }

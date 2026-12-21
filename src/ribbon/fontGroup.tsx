@@ -3,12 +3,12 @@ import { Button } from "@/components/ui/button";
 import type { KeyboardEvent } from "react";
 import documentColors from "@/lib/documentColors.json";
 import { paletteThemeRows } from "@/components/PaletteGrid";
-import { useRef, useState, type ReactElement } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ColorMenu, type ColorMenuProps } from "@/components/ColorMenu";
 import { ColorPickerDialog } from "@/components/ColorPickerDialog";
-import { Icon, type IconName } from "@/components/icons/Icon";
+import { Icon } from "@/components/icons/Icon";
 import listFormats from "@/lib/listFormats.json";
 import {
   everyTextStyle,
@@ -78,35 +78,51 @@ export function useTextFormat(): TextFormat {
   };
 }
 
-/**
- * 占位按钮：还没做的功能。按钮禁用且不接指针事件，外面一层带着「即将推出」的提示
- * （禁用的按钮自己不响应悬停，提示挂在外层才弹得出来）。
- */
-export function PlaceholderButton({
-  label,
-  icon,
-}: {
-  label: string;
-  /** 图标：图标名，或自己画的小图。 */
-  icon: IconName | ReactElement;
-}) {
-  const { t } = useTranslation();
+function PathLabelTrigger({ label, disabled, open, toggle }: RibbonMenuTriggerProps) {
   return (
-    <span title={`${label} · ${t("ribbon.comingSoon")}`} className="inline-flex rounded-md">
-      <button
-        type="button"
-        aria-label={label}
-        disabled
-        className={cn(ICON_BUTTON, "pointer-events-none text-disabled")}
-      >
-        {typeof icon === "string" ? <Icon name={icon} size={16} className="opacity-50" /> : icon}
-      </button>
-    </span>
+    <button type="button" title={label} aria-label={label} aria-haspopup="menu" aria-expanded={open} data-path-label
+      disabled={disabled} onClick={toggle} className={cn(ICON_BUTTON, buttonState(disabled,open))}>
+      <TextOnPathGlyph />
+      <Icon name="menuTriangle" size={10} className="text-tertiary" />
+    </button>
   );
 }
 
+function PathLabelOptions() {
+  const {t}=useTranslation();
+  const close=useCloseRibbonMenu();
+  const {scene,setTextStyle}=useEditorActions();
+  const styles=selectionTextStyles(scene);
+  return <div className="min-w-40 text-menu">
+    {(["flat","center","above","below","reverse"] as const).map(mode=>{
+      const checked=styles.length>0 && styles.every(style=>(style?.text_path??"flat")===mode);
+      return <button key={mode} type="button" role="menuitemradio" aria-checked={checked}
+        data-autofocus={checked?"":undefined}
+        className={cn("flex h-tool-row w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-menu-hover focus-visible:bg-menu-hover",checked && "text-primary")}
+        onClick={()=>{setTextStyle(textStylePatch({text_path:mode}));close();}}>
+        <span className="w-4">{checked && <Icon name="check" size={14}/>}</span>
+        {t(`pathLabel.${mode}`)}
+        <svg className="ml-auto" aria-hidden width="42" height="26" viewBox="0 0 42 26">
+          <path d="M1 19Q21 5 41 19" fill="none" stroke="currentColor" className="text-tertiary"/>
+          <g transform={mode==="reverse"?"rotate(180 21 13)":undefined} fill="currentColor" fontSize="10" textAnchor="middle">
+            {Array.from("ABC").map((char,i)=>{
+              const x=10+11*i;
+              const y=mode==="flat"?10: (mode==="above"?8:mode==="below"?22:15)+(i===1?0:2);
+              return <text key={char} x={x} y={y} transform={mode==="flat"?undefined:`rotate(${(i-1)*20} ${x} ${y})`}>{char}</text>;
+            })}
+          </g>
+        </svg>
+      </button>
+    })}
+  </div>
+}
+
+export function PathLabelMenu({label,disabled}:{label:string;disabled:boolean}){
+  return <RibbonMenu label={label} disabled={disabled} trigger={PathLabelTrigger}><PathLabelOptions/></RibbonMenu>
+}
+
 /** 「文本在路径上」的小图：一个字母立在一条起伏的路径上。颜色跟随按钮的文字色。 */
-export function TextOnPathGlyph() {
+function TextOnPathGlyph() {
   return (
     <svg viewBox="0 0 16 16" width={16} height={16} aria-hidden="true" className="shrink-0">
       <path

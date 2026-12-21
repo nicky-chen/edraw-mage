@@ -921,7 +921,10 @@ impl<'a> PagePainter<'a> {
         if !item.text.is_empty() {
             let text_matrix = local_matrix(item, false).then(&placement);
             for line in &item.text {
-                self.text_line(line, text_matrix, measurer);
+                let matrix = line.rotation.map_or(text_matrix, |angle| {
+                    Affine::rotate(angle, line.x, line.y).then(&text_matrix)
+                });
+                self.text_line(line, matrix, measurer);
             }
         }
     }

@@ -563,7 +563,14 @@ fn grow_shape(shape: &mut ShapeElement, height: f64) {
 /// 把字段级补丁套到一份文字样式上（`None` 的字段不改）：改选中元素的文字样式与插入带预置样式的
 /// 文本框（`text_insert`）共用，两处的取值范围（字号下限、行距范围）才是同一套。
 pub(crate) fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
+    if let Some(path) = patch.text_path {
+        style.text_path = (path != crate::engine::model::TextPath::Flat).then_some(path);
+        if style.text_path.is_some() {
+            style.writing_mode = None;
+        }
+    }
     if let Some(mode) = patch.writing_mode {
+        style.text_path = None;
         style.writing_mode =
             (mode == crate::engine::model::WritingMode::VerticalRl).then_some(mode);
     }

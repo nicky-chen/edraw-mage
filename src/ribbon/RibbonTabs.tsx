@@ -39,9 +39,8 @@ import {
   FontSizeCombo,
   LineSpacingMenu,
   ListStyleSplitButton,
-  PlaceholderButton,
+  PathLabelMenu,
   TextAlignMenu,
-  TextOnPathGlyph,
   useTextFormat,
 } from "./fontGroup";
 import { ShapeStatsMenu } from "./ShapeStatsMenu";
@@ -209,8 +208,7 @@ function HomeTab() {
                 })
               }
             />
-            {/* 文本在路径上：还没做（参考软件里也是禁用占位） */}
-            <PlaceholderButton label={b("textOnPath")} icon={<TextOnPathGlyph />} />
+            <PathLabelMenu label={b("textOnPath")} disabled={!caps.connectorCount || caps.connectorCount !== caps.count} />
             <LineSpacingMenu
               value={lineHeight}
               disabled={!hasSelection}
