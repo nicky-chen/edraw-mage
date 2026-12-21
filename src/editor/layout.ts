@@ -361,3 +361,21 @@ export function rulerTicks(viewportSize: number, origin: number, zoom: number, s
   for (let i = first; i <= last; i++) ticks.push(i * step);
   return ticks;
 }
+
+/** 内容层的挂载窗口。每边预留至少一格屏幕像素，平移跨格才更新节点。 */
+export function paintWindow(
+  width: number,
+  height: number,
+  zoom: number,
+  origin: ViewportPoint,
+): Bounds | null {
+  if (width <= 0 || height <= 0 || zoom <= 0) return null;
+  const step = 128;
+  const unit = step / zoom;
+  return {
+    min_x: (Math.floor(-origin.x / step) - 1) * unit,
+    min_y: (Math.floor(-origin.y / step) - 1) * unit,
+    max_x: (Math.ceil((width - origin.x) / step) + 1) * unit,
+    max_y: (Math.ceil((height - origin.y) / step) + 1) * unit,
+  };
+}

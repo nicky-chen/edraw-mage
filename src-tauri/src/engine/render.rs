@@ -409,6 +409,10 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub lane_divider: Option<bool>,
+    // 文档坐标下保守的绘制范围，仅供视口裁剪，不改变选区、吸附与自适应页面。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub paint_bounds: Option<Bounds>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -535,18 +539,66 @@ impl GestureRenderPlan {
 impl RenderItem {
     // 与 presented_base 相同的呈现框。连接线已布过线，不再为内容范围重新布线。
     fn within_content(&self, current: Option<Bounds>) -> Bounds {
-        let mut bounds = Bounds::from_rect(self.x, self.y, self.width, self.height);
-        if self.rotation != 0.0 {
-            let center = Point::new(self.x + self.width / 2.0, self.y + self.height / 2.0);
-            bounds = Bounds::from_points(
-                bounds
-                    .corners()
-                    .map(|p| super::geom::rotate_point(p, center, self.rotation)),
-            )
-            .unwrap();
-        }
+        let bounds = rotate_bounds(
+            Bounds::from_rect(self.x, self.y, self.width, self.height),
+            Point::new(self.x + self.width / 2., self.y + self.height / 2.),
+            self.rotation,
+        );
         current.map_or(bounds, |b| b.union(bounds))
     }
+
+    fn paint_extent(&self, element: &Element) -> Bounds {
+        let origin = Point::new(self.x, self.y);
+        let mut bounds = self.within_content(None).expand(self.stroke_width);
+        if let Element::Connector(c) = element {
+            let arrow =
+                if c.style.begin_arrow != Arrowhead::None || c.style.end_arrow != Arrowhead::None {
+                    arrow_size(&c.style) * 1.2
+                } else {
+                    0.
+                };
+            bounds = bounds.expand(arrow.max(line_jump::JUMP_SIZE));
+        }
+        if let Some(shadow) = &self.shadow {
+            if let Some(perspective) = &self.perspective {
+                bounds = bounds.union(perspective.region.translate(origin));
+            } else if shadow.shadow_kind == ShadowKind::Outer {
+                let offset = Point::new(shadow.offset_x, shadow.offset_y);
+                bounds = bounds.union(bounds.translate(offset).expand(shadow.blur * 2.));
+            }
+        }
+        // 文字可能超出图形（关闭换行、路径标注、独立文字块）。先转行，再转整个元素。
+        let center = Point::new(self.width / 2., self.height / 2.);
+        for line in &self.text {
+            let em = line.style.font_size;
+            let mut rect = Bounds::from_rect(
+                line.x - em,
+                line.y - line.baseline_shift - em,
+                line.width + 2. * em,
+                2. * em,
+            );
+            if let Some(highlight) = line.highlight {
+                rect = rect.union(highlight);
+            }
+            if let Some(rotation) = line.rotation {
+                rect = rotate_bounds(rect, Point::new(line.x, line.y), rotation);
+            }
+            bounds = bounds.union(rotate_bounds(rect, center, self.rotation).translate(origin));
+        }
+        bounds
+    }
+}
+
+fn rotate_bounds(bounds: Bounds, center: Point, rotation: f64) -> Bounds {
+    if rotation == 0. {
+        return bounds;
+    }
+    Bounds::from_points(
+        bounds
+            .corners()
+            .map(|p| super::geom::rotate_point(p, center, rotation)),
+    )
+    .expect("四角构成包围盒")
 }
 
 pub(crate) fn content_extent(items: &[RenderItem], fixed: Option<Bounds>) -> Option<Bounds> {
@@ -586,7 +638,7 @@ pub fn render_element(
     prefix: Option<&str>,
 ) -> RenderItem {
     let base = element.base();
-    match element {
+    let mut item = match element {
         Element::Shape(shape) => {
             let mut item = base_item(base, RenderItemKind::Shape);
             // 轮廓 / 细节线 / 文字区取自元素的几何来源：内置符号，或它引用的符号包符号
@@ -665,7 +717,9 @@ pub fn render_element(
             item.lane_divider = connector.lane_divider;
             item
         }
-    }
+    };
+    item.paint_bounds = Some(item.paint_extent(element));
+    item
 }
 
 /// 图片：外框的矩形路径当边框（线宽 0 就看不见），图片本身按 `href` 取；`fill` 为空（图片没有填充）。
@@ -737,6 +791,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         task: None,
         numbering: None,
         lane_divider: None,
+        paint_bounds: None,
         links: base.link.as_ref().and_then(|link| link.links.clone()),
         line_cap: None,
         arrow_scale: None,
@@ -2262,6 +2317,24 @@ mod tests {
 
     fn assert_close(actual: f64, expected: f64) {
         assert!((actual - expected).abs() < 1e-9, "{actual} ≠ {expected}");
+    }
+
+    #[test]
+    fn paint_extent_keeps_overflow_text_and_rotation_out_of_page_sizing() {
+        let mut e = shape("a", 100., 100., 100., 40.);
+        if let Element::Shape(shape) = &mut e {
+            let mut text = centered_text("Outside the frame ".repeat(20).as_str());
+            text.wrap = false;
+            shape.text = Some(text);
+            shape.base.rotation = 90.;
+        }
+        let page = page_with(vec![e]);
+        let items = render_page(&page, &FakeMeasurer);
+        let frame = content_extent(&items, None).unwrap();
+        assert_eq!(Some(frame), super::super::ops::content_bounds(&page));
+        let paint = items[0].paint_bounds.unwrap();
+        assert!(paint.contains(frame));
+        assert!(paint.height() > frame.height() * 2.);
     }
 
     #[test]

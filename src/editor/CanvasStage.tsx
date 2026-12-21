@@ -1,3 +1,5 @@
+import { sceneItem } from "@/lib/sceneItems";
+import { viewportItems } from "./viewportItems";
 import { nextShape } from "@/lib/templateWorkspace";
 import { canSaveSymbol } from "@/lib/selectionCaps";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
@@ -6,6 +8,7 @@ import { AiContext } from "@/components/LocalAi";
 import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  memo,
   useContext,
   useCallback,
   useEffect,
@@ -57,6 +60,7 @@ import {
   fromRulerUnit,
   pageOrigin,
   pagePlacement,
+  paintWindow,
   rulerLabel,
   rulerScale,
   rulerTicks,
@@ -880,6 +884,9 @@ function handleCursor(handle: Handle, rotation: number): string {
 function canFrame(item: RenderItem | undefined): item is RenderItem {
   return item?.kind==="shape" && !item.locked && !item.protection?.text && !item.protection?.select;
 }
+const CanvasItem = memo(ItemNode);
+const CanvasDefs = memo(ItemDefs);
+
 function TextFrameOverlay({item,zoom}:{item:RenderItem;zoom:number}) {
   const b=item.text_box;
   return <g data-text-frame={item.id} transform={itemTransform(item,false)} className="stroke-primary" strokeWidth={1/zoom}>
@@ -1779,12 +1786,16 @@ export function CanvasStage({
       applied?.free && previewable.current && pointer
         ? { x: pointer.x - applied.x, y: pointer.y - applied.y }
         : { x: 0, y: 0 };
-    for (const id of previewIds.current) {
-      const node = svgRef.current?.querySelector<SVGGElement>(`g[data-element-id="${id}"]`);
-      node?.style.setProperty(
-        "transform",
-        lead.x === 0 && lead.y === 0 ? "none" : `translate(${lead.x}px, ${lead.y}px)`,
-      );
+    const transform = lead.x === 0 && lead.y === 0 ? "none" : `translate(${lead.x}px, ${lead.y}px)`;
+    const ids = previewIds.current;
+    if (ids.length === 1) {
+      const node = svgRef.current?.querySelector<SVGGElement>(`g[data-element-id="${ids[0]}"]`);
+      node?.style.setProperty("transform", transform);
+    } else if (ids.length) {
+      const moving = new Set(ids);
+      for (const node of svgRef.current?.querySelectorAll<SVGGElement>("g[data-element-id]") ?? []) {
+        if (moving.has(node.dataset.elementId ?? "")) node.style.setProperty("transform", transform);
+      }
     }
   }, [appliedGesturePoint]);
 
@@ -1820,7 +1831,7 @@ export function CanvasStage({
     if (previewIds.current.length === 0) return;
     // 被拖的元素没了（删除 / 撤销）：不再给它打预览
     previewIds.current = previewIds.current.filter((id) =>
-      scene?.items.some((item) => item.id === id),
+      scene && sceneItem(scene.items, id),
     );
     paintPreview();
   }, [scene, appliedGesturePoint, clearPreview, paintPreview, stopAutoPan]);
@@ -1959,8 +1970,8 @@ export function CanvasStage({
     return { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom };
   };
 
-  const hoveredItem = scene?.items.find((item) => item.id === hovered);
-  const editedItem = scene?.items.find((item) => item.id === editingId);
+  const hoveredItem = scene && hovered ? sceneItem(scene.items, hovered) : undefined;
+  const editedItem = scene && editingId ? sceneItem(scene.items, editingId) : undefined;
   // 被编辑的元素没了（删除 / 撤销）：编辑态自然结束
   const editing = editedItem ? editingId : null;
   const selectedIds = new Set(scene?.selection?.ids ?? []);
@@ -1968,20 +1979,26 @@ export function CanvasStage({
   const hollowSelected = (item: RenderItem) =>
     item.kind === "shape" && item.fill === null && selectedIds.has(item.id);
   const focusId = scene?.selection?.ids.length === 1 ? scene.selection.ids[0] : null;
+  const focus = scene && focusId ? sceneItem(scene.items, focusId) : undefined;
+  const windowBounds = paintWindow(size.width, size.height, zoom, origin);
+  const items = scene?.items;
+  const movingId = scene?.gesture_token ? focusId : null;
+  const visibleItems = useMemo(
+    () => viewportItems(items ?? [], windowBounds, [editing, hovered, movingId]),
+    [items, windowBounds?.min_x, windowBounds?.min_y, windowBounds?.max_x, windowBounds?.max_y,
+      editing, hovered, movingId],
+  );
   const pathTool = isPathTool(tool);
   const frameTool = tool==="textFrame" || tool==="shapeText" || tool==="textAdjust";
-  const frameTarget = frameTool && focusId ? scene?.items.find(item=>item.id===focusId) : undefined;
+  const frameTarget = frameTool ? focus : undefined;
   const enterFrame = (id:string) => {
     if (!repeatTool && tool!=="textAdjust") onToolChange(tool==="textFrame"?"textAdjust":"select");
     onEditingChange(id);
   };
-  const selectedConnector =
-    focusId !== null
-      ? scene?.items.find((item) => item.id === focusId && item.kind === "connector")
-      : undefined;
+  const selectedConnector = focus?.kind === "connector" ? focus : undefined;
 
   /** 色带的作用对象：选区里有图形 / 文本框才能设填充，只有连接线时只能改线条色。 */
-  const chosen = scene?.items.filter((item) => selectedIds.has(item.id)) ?? [];
+  const chosen = scene ? (scene.selection?.ids ?? []).flatMap((id) => sceneItem(scene.items, id) ?? []) : [];
   const colorTargets: ColorTargets = {
     fills: chosen.some((item) => item.kind !== "connector"),
     connectors: chosen.some((item) => item.kind === "connector"),
@@ -3046,9 +3063,11 @@ export function CanvasStage({
                 data-canvas="page"
               >
                 <defs>
-                  {scene?.items.map((item) => (
-                    <ItemDefs key={item.id} item={item} />
-                  ))}
+                  {visibleItems.map((item) =>
+                    item.shadow || item.gradient || item.pattern || item.perspective
+                      ? <CanvasDefs key={item.id} item={item} />
+                      : null,
+                  )}
                   {view.grid && (
                     <pattern
                       id={gridId}
@@ -3083,8 +3102,8 @@ export function CanvasStage({
                 {scene && <PageDecorations decorations={scene.page.decorations ?? []} />}
                 {/* 背景视图：淡化页面内容，只看页面背景 */}
                 <g data-canvas="content" className={view.background ? "opacity-20" : undefined}>
-                  {scene?.items.map((item) => (
-                    <ItemNode
+                  {visibleItems.map((item) => (
+                    <CanvasItem
                       key={item.id}
                       item={item}
                       zoom={zoom}

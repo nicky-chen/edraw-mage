@@ -177,4 +177,4 @@ arrow_scale?: number, links?: Array<LinkEntry>, note_content?: NoteContent,
 /**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
-shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, };
+shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, };

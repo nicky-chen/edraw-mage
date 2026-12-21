@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { withBridge } from "./bridge.mjs";
+
+const side = Number(process.env.EM_GRID ?? 50);
+assert(Number.isInteger(side) && side >= 25 && side <= 150);
+const root = mkdtempSync(join(tmpdir(), "em-render-"));
+const db = join(root, "render.db");
+const count = side ** 2;
+const baseline = process.env.EM_BASELINE === "1";
+const metrics = { count };
+const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+try {
+  // 从当前版本生成合法模型，联调桥退出后只批量写入临时测试库。
+  await withBridge(db, async (call) => {
+    await call("doc_new", { title: "大图回归" });
+    const page = await call("element_insert", {
+      shape: "rectangle",
+      x: 20,
+      y: 20,
+      width: 96,
+      height: 48,
+      zoom: 1,
+    });
+    await call("text_commit", { id: page.selection.ids[0], content: "步骤", zoom: 1 });
+  });
+  execFileSync("python3", [
+    "-c",
+    `
+import sys,json,sqlite3,copy
+n=int(sys.argv[2])
+with sqlite3.connect(sys.argv[1]) as db:
+    proto=json.loads(db.execute("select content from pages").fetchone()[0])[0]
+    shapes=[]
+    for i in range(n*n):
+        e=copy.deepcopy(proto)
+        e['base'].update(id=f"{i+1:032x}",x=20+(i%n)*144,y=20+(i//n)*90,shape_number=101+i)
+        e['text']['content']="步骤 "+str(i+1)
+        shapes.append(e)
+    db.execute("update pages set content=?,width=?,height=?",(json.dumps(shapes),144*n,90*n))
+`,
+    db,
+    String(side),
+  ]);
+  await withBridge(db, async (call, url) => {
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+    p.setDefaultTimeout(15000);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(url);
+    const tab = p.getByRole("tab", { name: "大图回归", exact: true });
+    await tab.waitFor();
+    const start = performance.now();
+    await tab.click();
+    const selector = '[data-canvas="content"] g[data-element-id]';
+    const nodes = p.locator(selector);
+    await nodes.first().waitFor({ state: "attached" });
+    const painted = () =>
+      p.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))),
+      );
+    await painted();
+    metrics.openMs = Math.round(performance.now() - start);
+    metrics.overviewMounted = await nodes.count();
+    const slider = p.locator("input.status-zoom");
+    const percent = await slider.inputValue();
+    if (percent !== "100") {
+      const loaded = p.waitForResponse((r) => r.url().endsWith("/scene_get"));
+      await p
+        .getByRole("button", { name: await slider.getAttribute("aria-label"), exact: true })
+        .filter({ hasText: percent + "%" })
+        .click();
+      await p.getByText("100%", { exact: true }).last().click();
+      await (await loaded).finished();
+      await painted();
+    }
+    assert.equal(await slider.inputValue(), "100");
+    metrics.mounted = await nodes.count();
+    const viewport = p.locator("[data-canvas-viewport]");
+    const centerId = () =>
+      viewport.evaluate((el) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        const bounds = el.querySelector('[data-canvas="page"]').getBoundingClientRect();
+        for (const g of el.querySelectorAll('[data-canvas="content"] g[data-element-id]')) {
+          const r = g.getBoundingClientRect();
+          if (
+            r.x > left + width / 4 &&
+            r.x < left + width * 0.68 &&
+            r.y > top + height / 4 &&
+            r.y < top + height * 0.68
+          )
+            return {
+              id: g.dataset.elementId,
+              x: r.x + r.width / 2,
+              y: r.y + r.height / 2,
+              origin: bounds.left,
+            };
+        }
+      });
+    const before = await centerId();
+    assert(before, "viewport is empty");
+    await p.mouse.move(before.x, before.y);
+    await p.mouse.wheel(1650, 1120);
+    await p.waitForFunction(
+      (x) => document.querySelector('[data-canvas="page"]').getBoundingClientRect().left !== x,
+      before.origin,
+    );
+    await painted();
+    await p.mouse.move(120, 120);
+    await painted();
+    const hit = await centerId();
+    assert(hit && hit.id !== before.id);
+    const page = await call("scene_get", { zoom: 1 });
+    const original = page.items.find((i) => i.id === hit.id);
+    assert.equal(page.items.length, count);
+    assert(original);
+    const zoom = 1;
+    await call("selection_set", { ids: [hit.id], zoom });
+    const begin = await call("gesture_begin", {
+      kind: { kind: "move" },
+      x: original.x,
+      y: original.y,
+      zoom,
+    });
+    const times = [];
+    for (let i = 1; i <= 14; i++) {
+      const req = { x: original.x + i, y: original.y + i, zoom, shift: false, snap: false };
+      const t = performance.now();
+      const frame = begin.gesture_token
+        ? await call("gesture_frame", { token: begin.gesture_token, point: req })
+        : await call("gesture_update", req);
+      const elapsed = performance.now() - t;
+      if (i > 2) times.push(elapsed);
+      if (i === 14) {
+        metrics.frameBytes = Buffer.byteLength(JSON.stringify(frame));
+        metrics.frameItems = frame.items.length;
+        assert.equal(frame.items.find((e) => e.id === hit.id).x, original.x + i);
+      }
+    }
+    metrics.roundTripMedianMs = +times
+      .sort((a, b) => a - b)
+      [Math.floor(times.length / 2)].toFixed(2);
+    await call("gesture_cancel", { zoom });
+
+    if (!baseline) {
+      assert(metrics.mounted < count / 2);
+      assert.equal(metrics.frameItems, 1);
+      assert(metrics.frameBytes < 50000);
+      assert.equal(
+        await nodes.evaluateAll(
+          (list, id) => list.some((e) => e.dataset.elementId === id),
+          before.id,
+        ),
+        false,
+      );
+      // 用真实指针走拾取、开拖、预览、松手、撤销。直接 IPC 的测量不包含这些耗时。
+      const response = (command) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + command));
+      const node = p.locator('[data-canvas="content"] g[data-element-id="' + hit.id + '"]');
+      const left = () => node.evaluate((e) => e.getBoundingClientRect().left);
+      const startX = await left();
+      await p.mouse.move(hit.x, hit.y);
+      const pick = response("selection_pick");
+      await p.mouse.down();
+      await (await pick).finished();
+      await painted();
+      const first = response("gesture_frame");
+      const down = performance.now();
+      await p.mouse.move(hit.x + 25, hit.y + 20, { steps: 3 });
+      const delta = await (await first).json();
+      assert.equal(delta.items[0].id, hit.id);
+      await painted();
+      metrics.firstFrameMs = Math.round(performance.now() - down);
+      const changed = response("gesture_frame");
+      await p.mouse.move(hit.x + 45, hit.y + 25, { steps: 5 });
+      await (await changed).finished();
+      await painted();
+      assert((await left()) > startX + 10, "拖动时内容层没有刷新");
+      const end = response("gesture_end");
+      await p.mouse.up();
+      await (await end).finished();
+      await painted();
+      assert((await left()) > startX + 30, "收尾丢失位移");
+      const undo = response("undo");
+      await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+      await (await undo).finished();
+      await painted();
+      assert(Math.abs((await left()) - startX) < 1, "撤销后位置错误");
+      metrics.pointerDragUndo = true;
+    }
+    assert.deepEqual(errors, []);
+    console.log(JSON.stringify(metrics));
+    await p.close();
+  });
+} finally {
+  await browser.close();
+  rmSync(root, { recursive: true, force: true });
+}
