@@ -33,6 +33,16 @@ describe("手势增量", () => {
     expect(next.doc.dirty).toBe(true);
     expect(gestureScene(base, { ...frame, items: [] })?.items).toBe(base.items);
   });
+  it("松手后切到新基准，历史和快捷按钮与引擎同步", () => {
+    const history = { undo: [{ kind: "move" as const, count: 1 }], redo: [], limit: 20 };
+    const result = gestureScene(base, { ...frame, scene_key: "idle", dirty: false, history })!;
+    expect(result.gesture_token).toBeUndefined();
+    expect(result.scene_key).toBe("idle");
+    expect(result.history).toBe(history);
+    expect(result.doc.can_undo).toBe(true);
+    expect(result.doc.can_redo).toBe(false);
+    expect(result.doc.dirty).toBe(false);
+  });
   it("拒绝串页、迟到或与基准图元不匹配的帧", () => {
     for (const invalid of [
       null,

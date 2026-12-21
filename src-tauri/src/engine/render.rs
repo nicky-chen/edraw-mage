@@ -477,6 +477,24 @@ pub(crate) struct SceneBase {
 }
 
 impl SceneBase {
+    // 只有图元数和顺序不变的手势可以复用。隐藏层不占可见下标。
+    pub fn advance(&mut self, page: &Page, replacements: &[RenderItem], content: Option<Bounds>) {
+        let visible = page.elements.iter().filter(|e| !layers::is_hidden(page, e));
+        let mut changed = replacements.iter().peekable();
+        for (element, slot) in visible.zip(&mut self.bounds) {
+            let Some(item) = changed.peek() else {
+                break;
+            };
+            if item.id == element.base().id {
+                *slot = item.within_content(None);
+                changed.next();
+            }
+        }
+        debug_assert!(changed.next().is_none());
+        self.key = super::model::new_id();
+        self.content = content;
+    }
+
     pub fn new(items: &[RenderItem], content: Option<Bounds>) -> Self {
         Self {
             key: super::model::new_id(),
@@ -493,6 +511,7 @@ pub(crate) struct GestureRenderPlan {
     fixed: Option<Bounds>,
     stationary: Vec<Bounds>,
     changing_edges: Vec<(usize, usize)>,
+    pub source: Option<SceneBase>,
 }
 
 impl GestureRenderPlan {
@@ -552,6 +571,7 @@ impl GestureRenderPlan {
             fixed,
             stationary,
             changing_edges,
+            source: None,
         }
     }
 

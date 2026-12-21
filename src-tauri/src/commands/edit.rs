@@ -766,6 +766,40 @@ pub fn handle_scene_interaction(
     if editor.doc.id != req.doc_id || page.id != req.page_id {
         return Err(AppError::InvalidInput("当前页面已切换".into()));
     }
+    if let InteractionAction::End(_) | InteractionAction::Cancel(_) = &req.action {
+        if editor.gesture.is_none() || req.key != editor.gesture_token {
+            return Ok(None);
+        }
+        let Some(mut base) = editor
+            .render_plan
+            .as_mut()
+            .and_then(|plan| plan.source.take())
+        else {
+            return Ok(None);
+        };
+        let (zoom, plan) = match req.action {
+            InteractionAction::End(r) => (r.zoom, complete_gesture(state, r)?),
+            InteractionAction::Cancel(r) => {
+                restore_gesture(editor);
+                (r.zoom, None)
+            }
+            _ => unreachable!(),
+        };
+        let editor = state.editor.as_ref().expect("收尾不切换编辑器");
+        let page = active_page(editor)?;
+        // 取消时前端直接恢复起手的数组。落位后只更新变过的呈现框。
+        let (items, content) = match plan {
+            Some(plan) => plan.frame(page, &state.fonts),
+            None => (Vec::new(), base.content),
+        };
+        base.advance(page, &items, content);
+        let mut frame = super::scene_frame(editor, page, zoom, items, content)?;
+        frame.token = req.key;
+        frame.history = Some(editor.history.summary());
+        frame.scene_key = Some(base.key.clone());
+        editor.scene_base.replace(Some(base));
+        return Ok(Some(frame));
+    }
     let Some(base) = editor
         .scene_base
         .get_mut()
@@ -798,9 +832,14 @@ pub fn handle_scene_interaction(
             let zoom = r.zoom;
             let base = editor.scene_base.get_mut().take().expect("已核对静止快照");
             start_gesture(state, r)?;
-            prepare_plan(editor_of_mut(state)?, base.bounds.into_iter())?;
+            let editor = editor_of_mut(state)?;
+            prepare_plan(editor, base.bounds.iter().copied())?;
+            if let Some(plan) = &mut editor.render_plan {
+                plan.source = Some(base);
+            }
             zoom
         }
+        InteractionAction::End(_) | InteractionAction::Cancel(_) => unreachable!(),
     };
     let editor = editor_of_mut(state)?;
     super::scene_frame(editor, active_page(editor)?, zoom, Vec::new(), content).map(Some)
@@ -842,6 +881,16 @@ pub fn handle_gesture_update(state: &mut EngineState, req: GesturePoint) -> AppR
 }
 
 pub fn handle_gesture_end(state: &mut EngineState, req: GesturePoint) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    complete_gesture(state, req)?;
+    scene_snapshot(state, zoom)
+}
+
+fn complete_gesture(
+    state: &mut EngineState,
+    req: GesturePoint,
+) -> AppResult<Option<render::GestureRenderPlan>> {
+    let plan;
     let modified = {
         let editor = editor_of_mut(state)?;
         apply_gesture_point(
@@ -850,7 +899,7 @@ pub fn handle_gesture_end(state: &mut EngineState, req: GesturePoint) -> AppResu
             req.zoom,
             Modifiers::of(&req),
         );
-        editor.render_plan = None;
+        plan = editor.render_plan.take();
         let gesture = editor.gesture.take();
         editor.guides.clear();
         editor.snap_glue.clear();
@@ -877,7 +926,7 @@ pub fn handle_gesture_end(state: &mut EngineState, req: GesturePoint) -> AppResu
     if modified {
         commit_autosave(state)?;
     }
-    scene_snapshot(state, req.zoom)
+    Ok(plan)
 }
 
 /// 新拉的连接线收尾：两头几乎重合、又没画出采样点的丢掉（误操作）；自由曲线去掉紧挨终点的
@@ -945,20 +994,21 @@ pub(crate) fn with_attached_connectors(page: &Page, ids: &[String]) -> Vec<Strin
 /// 取消进行中的手势（拖动中按 Esc）：文档回到手势开始时的样子，选择集与脏标记一并还原，
 /// 这一步不入撤销栈。没有手势在进行时什么都不做。
 pub fn handle_gesture_cancel(state: &mut EngineState, req: SceneRequest) -> AppResult<SceneDto> {
-    {
-        let editor = editor_of_mut(state)?;
-        editor.render_plan = None;
-        if editor.gesture.take().is_some() {
-            editor.history.restore_gesture(&mut editor.doc);
-            if let Some((selection, dirty)) = editor.gesture_before.take() {
-                editor.selection = selection;
-                editor.dirty = dirty;
-            }
-        }
-        editor.guides.clear();
-        editor.snap_glue.clear();
-    }
+    restore_gesture(editor_of_mut(state)?);
     scene_snapshot(state, req.zoom)
+}
+
+fn restore_gesture(editor: &mut Editor) {
+    editor.render_plan = None;
+    if editor.gesture.take().is_some() {
+        editor.history.restore_gesture(&mut editor.doc);
+        if let Some((selection, dirty)) = editor.gesture_before.take() {
+            editor.selection = selection;
+            editor.dirty = dirty;
+        }
+    }
+    editor.guides.clear();
+    editor.snap_glue.clear();
 }
 
 /// 放弃悬着的手势。前端没送来 `gesture_end`（松开早到、窗口失焦、中途出错）时，手势会带着
@@ -2443,8 +2493,52 @@ mod tests {
             .is_none());
         scene.gesture_token = Some(frame.token);
         assert_eq!(verify_frame(&mut state, &scene, 375., 188.).items.len(), 1);
-        let done = handle_gesture_end(&mut state, at(375., 188.)).unwrap();
+        let finish = SceneInteraction {
+            key: scene.gesture_token.clone().unwrap(),
+            action: InteractionAction::End(at(386., 195.)),
+            ..pick.clone()
+        };
+        let done = handle_scene_interaction(&mut state, finish.clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(done.items.len(), 1);
         assert_ne!(done.scene_key, scene.scene_key);
+        assert!(handle_scene_interaction(&mut state, finish)
+            .unwrap()
+            .is_none());
+        let next = SceneInteraction {
+            key: done.scene_key.clone().unwrap(),
+            ..start(false)
+        };
+        let restart = handle_scene_interaction(&mut state, next.clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(restart.content_bounds, ops::content_bounds(page(&state)));
+        let prev = page(&state).clone();
+        handle_gesture_frame(
+            &mut state,
+            GestureFrameRequest {
+                token: restart.token.clone(),
+                point: at(700., 350.),
+            },
+        )
+        .unwrap();
+        let canceled = handle_scene_interaction(
+            &mut state,
+            SceneInteraction {
+                key: restart.token,
+                action: InteractionAction::Cancel(SceneRequest { zoom: 1. }),
+                ..next
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(page(&state), &prev);
+        assert_eq!(done.history, canceled.history);
+        assert_eq!(done.content_bounds, canceled.content_bounds);
+        let full = scene_snapshot(&state, 1.).unwrap();
+        assert_eq!(done.history, full.history);
+        assert_eq!(done.items[0], full.items[1]);
         assert!(handle_scene_interaction(&mut state, pick)
             .unwrap()
             .is_none());

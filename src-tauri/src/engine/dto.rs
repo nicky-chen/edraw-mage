@@ -199,6 +199,8 @@ pub enum InteractionAction {
     Pick(PickRequest),
     Zoom(SceneRequest),
     Begin(GestureBeginRequest),
+    End(GesturePoint),
+    Cancel(SceneRequest),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
@@ -230,6 +232,13 @@ pub struct GestureFrame {
     pub waypoints: Vec<Point>,
     pub custom_ports: Vec<CustomPortDot>,
     pub content_bounds: Option<Bounds>,
+    // 只有成功落位或取消才携带新基准和历史。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub scene_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub history: Option<HistorySummary>,
 }
 
 /// 画布上的一个自定义连接点：属于哪个图形的第几个自定义连接点。

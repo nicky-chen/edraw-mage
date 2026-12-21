@@ -2,6 +2,7 @@
 import type { Bounds } from "./Bounds";
 import type { CustomPortDot } from "./CustomPortDot";
 import type { GuideLine } from "./GuideLine";
+import type { HistorySummary } from "./HistorySummary";
 import type { Point } from "./Point";
 import type { RenderItem } from "./RenderItem";
 import type { SelectionBox } from "./SelectionBox";
@@ -9,4 +10,4 @@ import type { SelectionBox } from "./SelectionBox";
 /**
  * 相对于起手快照的替换项。手势中途不增加、删除或重排图元。
  */
-export type GestureFrame = { token: string, doc_id: string, page_id: string, dirty: boolean, items: Array<RenderItem>, selection: SelectionBox | null, marquee: Bounds | null, lasso?: Array<Point>, guides: Array<GuideLine>, glue_points: Array<Point>, waypoints: Array<Point>, custom_ports: Array<CustomPortDot>, content_bounds: Bounds | null, };
+export type GestureFrame = { token: string, doc_id: string, page_id: string, dirty: boolean, items: Array<RenderItem>, selection: SelectionBox | null, marquee: Bounds | null, lasso?: Array<Point>, guides: Array<GuideLine>, glue_points: Array<Point>, waypoints: Array<Point>, custom_ports: Array<CustomPortDot>, content_bounds: Bounds | null, scene_key?: string, history?: HistorySummary, };

@@ -210,7 +210,6 @@ export function useEditorSession() {
       const next = gestureScene({ ...base, gesture_token: frame.token }, frame);
       if (!next) return getScene(action.request.zoom);
       next.gesture_token = frame.token || undefined;
-      if (action.kind === "begin") next.scene_key = undefined;
       return next;
     },
     [],
@@ -473,22 +472,40 @@ export function useEditorSession() {
     void pump();
   }, []);
 
-  /** 手势收尾：带着松开那一刻的修饰键把最终位置落下去，生成一条撤销记录。 */
-  const done = useCallback(
-    async (x: number, y: number, zoom: number, mods: GestureModifiers) => {
+  /** 普通大图手势沿用起手数组，结构变更走全量收尾。两条路径共用引擎历史和自动保存。 */
+  const finishGesture = useCallback(
+    (action: Extract<InteractionAction, { kind: "end" | "cancel" }>) => {
+      const base = gestureBase.current;
       dropGesture();
-      await apply(() => endGesture(gestureFrame(x, y, zoom, mods)), gestureEpoch.current);
+      return apply(async () => {
+        if (!base?.scene_key || !base.gesture_token) {
+          return action.kind === "end"
+            ? endGesture(action.request)
+            : cancelGesture(action.request.zoom);
+        }
+        const frame = await sceneInteraction({
+          key: base.gesture_token,
+          doc_id: base.doc.id,
+          page_id: base.page.id,
+          action,
+        });
+        // 手势可能已被别的命令收起，不再重复落位。
+        return gestureScene(base, frame) ?? getScene(action.request.zoom);
+      }, gestureEpoch.current);
     },
     [apply, dropGesture],
   );
 
-  /** 取消进行中的手势（拖动中按 Esc）：文档回到手势开始时的样子，不入撤销栈。 */
-  const cancel = useCallback(
-    async (zoom: number) => {
-      dropGesture();
-      return apply(() => cancelGesture(zoom), gestureEpoch.current);
+  const done = useCallback(
+    async (x: number, y: number, zoom: number, mods: GestureModifiers) => {
+      await finishGesture({ kind: "end", request: gestureFrame(x, y, zoom, mods) });
     },
-    [apply, dropGesture],
+    [finishGesture],
+  );
+
+  const cancel = useCallback(
+    (zoom: number) => finishGesture({ kind: "cancel", request: { zoom } }),
+    [finishGesture],
   );
 
   /** 是否正在手势中（已开始、还没结束或取消）。 */

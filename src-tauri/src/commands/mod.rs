@@ -564,6 +564,8 @@ fn scene_frame(
     }
 
     Ok(crate::engine::dto::GestureFrame {
+        scene_key: None,
+        history: None,
         token: editor
             .gesture
             .as_ref()

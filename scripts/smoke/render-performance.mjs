@@ -156,10 +156,15 @@ with sqlite3.connect(sys.argv[1]) as db:
       await (await changed).finished();
       await painted();
       assert((await left()) > startX + 10, "拖动时内容层没有刷新");
-      const end = response("gesture_end");
+      const end = response(baseline ? "gesture_end" : "scene_interaction");
       const release = performance.now();
       await p.mouse.up();
-      await (await end).finished();
+      const settled = await (await end).json();
+      if (!baseline) {
+        assert.equal(settled.items.length, 1);
+        assert(settled.scene_key);
+        assert.equal(settled.history.undo.length, 1);
+      }
       await painted();
       metrics.releaseMs = Math.round(performance.now() - release);
       assert((await left()) > startX + 30, "收尾丢失位移");

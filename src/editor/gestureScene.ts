@@ -16,7 +16,19 @@ export function gestureScene(base: SceneDto, frame: GestureFrame | null): SceneD
   return {
     ...base,
     items,
-    doc: base.doc.dirty === frame.dirty ? base.doc : { ...base.doc, dirty: frame.dirty },
+    doc: frame.history
+      ? {
+          ...base.doc,
+          dirty: frame.dirty,
+          can_undo: frame.history.undo.length > 0,
+          can_redo: frame.history.redo.length > 0,
+        }
+      : base.doc.dirty === frame.dirty
+        ? base.doc
+        : { ...base.doc, dirty: frame.dirty },
+    history: frame.history ?? base.history,
+    scene_key: frame.scene_key ?? base.scene_key,
+    gesture_token: frame.scene_key ? undefined : base.gesture_token,
     selection: frame.selection,
     marquee: frame.marquee,
     lasso: frame.lasso,
