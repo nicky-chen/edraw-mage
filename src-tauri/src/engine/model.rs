@@ -422,6 +422,10 @@ pub struct ShapeElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub text_frame: Option<super::geom::Bounds>,
+    /// 图形自带的单位框路径，优先于库符号和内置替身。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub outline: Option<String>,
 }
 
 /// 自定义连接点：落在元素单位框里的比例坐标（0–1，随元素的尺寸、旋转与镜像），可以带名称。
@@ -451,6 +455,7 @@ impl ShapeElement {
             stencil: None,
             ports: Vec::new(),
             text_frame: None,
+            outline: None,
         }
     }
 

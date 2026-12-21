@@ -1969,5 +1969,14 @@
     "frameHint": "在形状内拖出文字区，松开后输入文字",
     "shapeHint": "点击形状输入文字",
     "adjustHint": "拖动文字区移动，拖动角点调整大小，点击文字区编辑"
+  },
+  "booleanHint": {
+    "required": "请选择同层至少两个未组合、未保护的闭合图形",
+    "boolUnion": "合为一个图形，保留全部区域",
+    "boolCombine": "重叠偶数次的区域留空",
+    "boolClipTop": "用顶层图形裁去下方的重叠部分",
+    "boolSplit": "沿交界线拆成可独立编辑的图形",
+    "boolIntersect": "只保留所有图形的公共区域",
+    "boolClipBottom": "用底层图形裁去上方的重叠部分"
   }
 }

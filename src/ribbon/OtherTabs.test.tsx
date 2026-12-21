@@ -121,6 +121,10 @@ describe("五个选项卡不留空壳", () => {
         expect(control.parentElement?.getAttribute("title")).not.toBe("即将推出");
         continue;
       }
+      if(tab==="symbols" && ["联合","合并","剪裁顶层","拆分","相交","剪除底层"].includes(nameOf(control))){
+        expect(control.parentElement?.getAttribute("title")).toContain("闭合图形");
+        continue;
+      }
       // 提示挂在外层（禁用按钮自己的 title 在 WebKit 里不一定显示）
       expect(
         control.parentElement?.getAttribute("title"),
@@ -843,6 +847,15 @@ describe("符号选项卡", () => {
     const { actions } = renderTab("symbols", { scene });
     fireEvent.click(screen.getByRole("button", { name: "保存符号" }));
     expect(actions.saveSelectionAsSymbol).toHaveBeenCalledOnce();
+  });
+
+  it("闭合图形选区的六种运算分别交给引擎",()=>{
+    const scene = testScene({ selection:{ids:["e1","e2"],can_boolean:true} });
+    const {actions}=renderTab("symbols",{scene});
+    for(const [name,operation] of [["联合","union"],["合并","combine"],["剪裁顶层","clip_top"],["拆分","split"],["相交","intersect"],["剪除底层","clip_bottom"]]){
+      fireEvent.click(screen.getByRole("button",{name}));
+      expect(actions.arrange).toHaveBeenLastCalledWith({kind:"boolean",operation});
+    }
   });
 
   it("空选区钢笔 / 锚点、布尔操作六项、符号数据、创建智能形状、保存符号禁用", () => {

@@ -22,4 +22,8 @@ ports: Array<CustomPort>,
 /**
  * 自定义文字区，按未镜像的元素单位框保存。
  */
-text_frame?: Bounds, };
+text_frame?: Bounds, 
+/**
+ * 图形自带的单位框路径，优先于库符号和内置替身。
+ */
+outline?: string, };

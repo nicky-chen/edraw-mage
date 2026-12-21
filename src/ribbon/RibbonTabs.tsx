@@ -1,3 +1,4 @@
+import { SymbolBoolean } from "./SymbolBoolean";
 import { SymbolPorts } from "./SymbolPorts";
 import { NoteOptions } from "./NoteOptions";
 import { PageFieldMenu } from "./PageFieldMenu";
@@ -759,30 +760,7 @@ function SymbolsTab() {
         </div>
       </RibbonGroup>
       <RibbonGroup label={g("boolean")}>
-        {/* 布尔操作：引擎没有路径布尔运算 */}
-        <div className="grid grid-cols-3 content-start gap-0.5">
-          <PlannedButton icon="boolUnion" label={b("boolUnion")} variant="small" iconSize={18} />
-          <PlannedButton
-            icon="boolCombine"
-            label={b("boolCombine")}
-            variant="small"
-            iconSize={18}
-          />
-          <PlannedButton icon="boolClip" label={b("boolClipTop")} variant="small" iconSize={18} />
-          <PlannedButton icon="boolSplit" label={b("boolSplit")} variant="small" iconSize={18} />
-          <PlannedButton
-            icon="boolIntersect"
-            label={b("boolIntersect")}
-            variant="small"
-            iconSize={18}
-          />
-          <PlannedButton
-            icon="boolSubtract"
-            label={b("boolClipBottom")}
-            variant="small"
-            iconSize={18}
-          />
-        </div>
+        <SymbolBoolean />
       </RibbonGroup>
       <RibbonGroup label={g("symbolEdit")}>
         <RibbonMenu icon="textTool" label={b("textTool")} trigger={BigSplitTrigger}

@@ -43,6 +43,7 @@ pub(crate) fn gesture_history_kind(req: &GestureBeginRequest) -> HistoryKind {
 /// 其余排列操作按变更内容就判得出来（翻转、锁定、组合、层级……），返回 `None`。
 pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind> {
     match action {
+        ArrangeAction::Boolean { .. } => Some(HistoryKind::Edit),
         ArrangeAction::Align { .. } => Some(HistoryKind::ArrangeAlign),
         ArrangeAction::Distribute { .. } | ArrangeAction::SetGap { .. } => {
             Some(HistoryKind::ArrangeDistribute)

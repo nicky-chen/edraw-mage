@@ -202,6 +202,9 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub vertical_gap: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_boolean: Option<bool>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -523,6 +526,9 @@ pub enum ArrangeAction {
     },
     /// 取消所有保护：清掉选择集里全部元素的保护清单（`locked` 不动）。
     ClearProtection,
+    Boolean {
+        operation: super::boolean::BooleanOp,
+    },
 }
 
 /// 排列的参照物：选择集的包围盒，或整页。

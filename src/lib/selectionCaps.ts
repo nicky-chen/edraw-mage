@@ -54,6 +54,11 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
   };
 }
 
+/** 闭合轮廓、同层与保护状态由引擎一起判定。 */
+export function canBoolean(scene: SceneDto | null) {
+  return scene?.selection?.can_boolean === true;
+}
+
 /** 符号库只接受单个图形的轮廓。 */
 export function canSaveSymbol(scene: SceneDto | null) {
   const ids = scene?.selection?.ids;

@@ -1921,6 +1921,7 @@ mod tests {
                 stencil: None,
                 ports: Vec::new(),
                 text_frame: None,
+                outline: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2372,6 +2373,7 @@ mod tests {
                 stencil: None,
                 ports: Vec::new(),
                 text_frame: None,
+                outline: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2532,6 +2534,7 @@ mod tests {
                 stencil: None,
                 ports: Vec::new(),
                 text_frame: None,
+                outline: None,
             }));
         }
         (doc, "p1".to_string())

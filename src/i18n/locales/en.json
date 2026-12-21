@@ -1969,5 +1969,14 @@
     "frameHint": "Drag inside a shape to set its text area and start typing",
     "shapeHint": "Click a shape to enter text",
     "adjustHint": "Drag to move, drag a corner to resize, or click the text area to edit"
+  },
+  "booleanHint": {
+    "required": "Select at least two ungrouped, unprotected closed shapes on one layer",
+    "boolUnion": "Unite all regions in a single shape",
+    "boolCombine": "Cut out regions covered an even number of times",
+    "boolClipTop": "Cut the top shape out of the shapes below",
+    "boolSplit": "Split at intersections into individually editable shapes",
+    "boolIntersect": "Keep only the area common to all shapes",
+    "boolClipBottom": "Cut the bottom shape out of the shapes above"
   }
 }

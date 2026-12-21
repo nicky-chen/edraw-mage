@@ -1,3 +1,5 @@
+import { booleanActions } from "./booleanActions";
+import { canBoolean } from "@/lib/selectionCaps";
 import { MORE_FORMATS } from "@/lib/export";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -394,6 +396,12 @@ const COMMANDS: CommandEntry[] = [
     labelKey: "ribbon.select",
     run: ({ actions }) => actions.setTool("select"),
   },
+  ...booleanActions.map<CommandEntry>(([key,,operation])=>({
+    id:"symbols."+key, tab:"symbols", groupKey:"ribbon.groups.boolean",
+    labelKey:"ribbon."+key,run:({actions})=>{
+      if(canBoolean(actions.scene)) actions.arrange({kind:"boolean",operation});
+    },
+  })),
   {
     id: "symbols.textTool",
     tab: "symbols",

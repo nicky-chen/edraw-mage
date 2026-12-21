@@ -115,9 +115,10 @@ export function SmallButton({
   active,
   onClick,
   iconOnly = false,
+  iconSize = 16,
   expanded,
   description,
-}: RibbonButtonProps & { iconOnly?: boolean }) {
+}: RibbonButtonProps & { iconOnly?: boolean; iconSize?: number }) {
   return (
     <button
       type="button"
@@ -135,7 +136,7 @@ export function SmallButton({
         stateClass(disabled, active),
       )}
     >
-      <Icon name={icon} size={16} className={cn(disabled && "opacity-50")} />
+      <Icon name={icon} size={iconSize} className={cn(disabled && "opacity-50")} />
       {!iconOnly && <span className="whitespace-nowrap">{label}</span>}
       {menu && <Icon name="menuTriangle" size={10} className="text-tertiary" />}
     </button>

@@ -443,6 +443,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         let (can_raise, can_lower) = ops::reorder_limits(page, &selected);
         let (horizontal_gap, vertical_gap) = ops::selection_gaps(&bases);
         Some(SelectionBox {
+            can_boolean: Some(crate::engine::boolean::eligible(page, &selected)),
             can_raise: Some(can_raise),
             can_lower: Some(can_lower),
             horizontal_gap,

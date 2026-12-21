@@ -29,4 +29,4 @@ can_raise?: boolean, can_lower?: boolean,
 /**
  * 排列单元的相邻边界间距。不存在统一间距时省略。
  */
-horizontal_gap?: number, vertical_gap?: number, };
+horizontal_gap?: number, vertical_gap?: number, can_boolean?: boolean, };

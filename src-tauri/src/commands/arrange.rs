@@ -159,8 +159,22 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         // （各命令只动未锁定的元素），选中框也不画缩放手柄
         // 对齐 / 分布与移动同形（都只改位置）：历史的种类得由命令给
         let kind = super::history::arrange_history_kind(&req.action);
+        let boolean = matches!(req.action, ArrangeAction::Boolean { .. });
         let (change, merge_key) = plan_arrange(editor, &page, req.action)?;
+        let inserted: Vec<_> = if boolean {
+            change
+                .elements
+                .iter()
+                .filter(|c| c.before.is_none() && c.after.is_some())
+                .map(|c| c.id.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
         commit_change_with(editor, change, merge_key, kind)?;
+        if !inserted.is_empty() {
+            editor.selection = inserted;
+        }
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
@@ -238,6 +252,9 @@ fn plan_arrange(
         .map(|element| element.base().id.as_str())
         .collect();
     let change = match action {
+        ArrangeAction::Boolean { operation } => {
+            crate::engine::boolean::apply(page, &selected, operation)?
+        }
         ArrangeAction::AutoLayout { ref plan } => {
             crate::engine::layout::arrange(page, &selected, plan)?
         }
@@ -484,6 +501,7 @@ fn plan_arrange(
                     if let Element::Shape(target) = &mut element {
                         target.shape = *shape;
                         target.stencil = stencil.clone();
+                        target.outline = None;
                     }
                     element
                 })
@@ -1358,6 +1376,114 @@ mod tests {
 
     fn arrange(state: &mut EngineState, action: ArrangeAction) -> SceneDto {
         handle_arrange(state, ArrangeRequest { action, zoom: 1.0 }).expect("排列")
+    }
+
+    #[test]
+    fn boolean_regions_hit_test_and_undo() {
+        use crate::engine::{boolean::BooleanOp::*, geom::hit::hit_shape};
+        for (operation, count, hits) in [
+            (Union, 1, [true, true, true]),
+            (Combine, 1, [true, false, true]),
+            (Intersect, 1, [false, true, false]),
+            (Split, 3, [true, true, true]),
+            (ClipTop, 1, [true, false, false]),
+            (ClipBottom, 1, [false, false, true]),
+        ] {
+            let mut state = state_with_rects(2);
+            let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+            base_mut(&mut page.elements[1]).x = 30.0;
+            let before = page.elements.clone();
+            select(&mut state, &[1, 0]);
+            let scene = arrange(&mut state, ArrangeAction::Boolean { operation });
+            assert_eq!(scene.items.len(), count, "{operation:?}");
+            assert_eq!(scene.selection.unwrap().ids.len(), count);
+            let page = &state.editor.as_ref().unwrap().doc.pages[0];
+            for (x, expected) in [20., 40., 60.].into_iter().zip(hits) {
+                let inside = page
+                    .elements
+                    .iter()
+                    .filter(|e| {
+                        let Element::Shape(s) = e else { panic!() };
+                        hit_shape(
+                            &s.base,
+                            Geometry::of(s),
+                            0.0,
+                            Point::new(x, 25.0),
+                            true,
+                            0.0,
+                        )
+                    })
+                    .count();
+                assert_eq!(inside, usize::from(expected), "{operation:?} x={x}");
+            }
+            handle_undo(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+            assert_eq!(state.editor.as_ref().unwrap().doc.pages[0].elements, before);
+            let redone = handle_redo(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+            assert_eq!(redone.items.len(), count);
+        }
+    }
+    #[test]
+    fn boolean_hole_survives_save_and_connection_targets_result() {
+        use crate::engine::{boolean::BooleanOp, geom::hit::hit_shape, model::PortRef};
+        let mut state = state_with_rects(3);
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(30., 30.),
+                end: Point::new(130., 30.),
+                connector: ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .unwrap();
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        let base = base_mut(&mut page.elements[1]);
+        base.x = 20.;
+        base.y = 20.;
+        base.width = 20.;
+        base.height = 20.;
+        base.rotation = 45.;
+        let original = page.elements.clone();
+        select(&mut state, &[0, 1]);
+        let scene = arrange(
+            &mut state,
+            ArrangeAction::Boolean {
+                operation: BooleanOp::Combine,
+            },
+        );
+        let result = scene.selection.unwrap().ids[0].clone();
+        let page = &state.editor.as_ref().unwrap().doc.pages[0];
+        let saved: Page = serde_json::from_str(&serde_json::to_string(page).unwrap()).unwrap();
+        let Element::Shape(s) = &saved.elements[0] else {
+            panic!()
+        };
+        assert!(!hit_shape(
+            &s.base,
+            Geometry::of(s),
+            0.0,
+            Point::new(30., 30.),
+            true,
+            0.0
+        ));
+        assert!(hit_shape(
+            &s.base,
+            Geometry::of(s),
+            0.0,
+            Point::new(13., 13.),
+            true,
+            0.0
+        ));
+        let Element::Connector(line) = &saved.elements[2] else {
+            panic!()
+        };
+        assert!(
+            matches!(&line.start,Endpoint::Port{element_id,port:PortRef::Auto} if element_id==&result)
+        );
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+        assert_eq!(
+            state.editor.as_ref().unwrap().doc.pages[0].elements,
+            original
+        );
     }
 
     fn clipboard(state: &mut EngineState, action: ClipboardAction) -> SceneDto {

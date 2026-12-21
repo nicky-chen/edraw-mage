@@ -484,7 +484,7 @@ pub fn render_element(
                     perspective_shadow(base.width, base.height, shape.style.stroke.width, shadow)
                 });
             // 符号包里的符号不在内置形状里：当前值靠 `stencil` 标
-            item.shape = if shape.stencil.is_some() {
+            item.shape = if shape.stencil.is_some() || shape.outline.is_some() {
                 None
             } else {
                 Some(shape.shape)

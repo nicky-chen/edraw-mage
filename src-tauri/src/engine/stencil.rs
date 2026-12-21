@@ -1012,7 +1012,7 @@ fn unit(value: f64) -> String {
 }
 
 /// 把命令写回单位框路径：同 [`path::emit`]（只用大写命令），只是数字精度更高。
-fn emit_unit(cmds: &[PathCmd]) -> String {
+pub(crate) fn emit_unit(cmds: &[PathCmd]) -> String {
     let mut out = String::new();
     for cmd in cmds {
         if !out.is_empty() {

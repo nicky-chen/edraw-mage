@@ -147,6 +147,7 @@ impl SymbolCategory {
 #[derive(Debug, Clone)]
 pub enum Geometry {
     Builtin(ShapeKind),
+    Path(Arc<str>),
     /// 符号包里的符号，连同它在包里声明的连接点（单位框；没声明是空表）。连接点跟着符号走，
     /// 取轮廓与取连接点是同一次查库，端口解析不用再按 `包/符号` 回查。
     Stencil(Arc<StencilDef>, Arc<[StencilPort]>),
@@ -169,6 +170,9 @@ impl Geometry {
     /// 元素的几何来源：元素引用的符号包符号（已装载）优先，连同它声明的连接点；装载不到时
     /// 退回内置的 `shape`（按替身画，内容不丢）。没引用符号包的元素就是它自己的 `shape`。
     pub fn of(shape: &ShapeElement) -> Self {
+        if let Some(path) = &shape.outline {
+            return Self::Path(Arc::from(path.as_str()));
+        }
         match shape
             .stencil
             .as_deref()
@@ -182,14 +186,14 @@ impl Geometry {
     pub(crate) fn builtin(&self) -> Option<ShapeKind> {
         match self {
             Self::Builtin(kind) => Some(*kind),
-            Self::Stencil(_, _) => None,
+            Self::Stencil(_, _) | Self::Path(_) => None,
         }
     }
 
     /// 符号包里声明的连接点（单位框）；内置形状和没声明的符号是空表。
     pub fn declared_ports(&self) -> &[StencilPort] {
         match self {
-            Self::Builtin(_) => &[],
+            Self::Builtin(_) | Self::Path(_) => &[],
             Self::Stencil(_, ports) => ports,
         }
     }
@@ -197,7 +201,7 @@ impl Geometry {
     /// 声明的连接点换算到元素局部坐标（左上角为原点，没算镜像与旋转）；没声明返回空表。
     pub fn declared_port_points(&self, width: f64, height: f64) -> Vec<Point> {
         match self {
-            Self::Builtin(_) => Vec::new(),
+            Self::Builtin(_) | Self::Path(_) => Vec::new(),
             Self::Stencil(stencil, ports) => stencil
                 .port_points(ports, width, height)
                 .into_iter()
@@ -653,6 +657,7 @@ pub fn shape_path(geometry: impl Into<Geometry>, w: f64, h: f64) -> String {
     match geometry.into() {
         Geometry::Builtin(kind) => (kind.def().outline)(w, h),
         Geometry::Stencil(stencil, _) => stencil.paths(w, h).0,
+        Geometry::Path(d) => path::emit(&path::scale_translate(&path::parse(&d), w, h, 0.0, 0.0)),
     }
 }
 
@@ -661,6 +666,7 @@ pub fn shape_details(geometry: impl Into<Geometry>, w: f64, h: f64) -> String {
     match geometry.into() {
         Geometry::Builtin(kind) => (kind.def().details)(w, h),
         Geometry::Stencil(stencil, _) => stencil.paths(w, h).1,
+        Geometry::Path(_) => String::new(),
     }
 }
 
