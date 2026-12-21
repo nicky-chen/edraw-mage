@@ -13,6 +13,9 @@ pub struct TaskPlan {
     pub predecessors: Vec<String>,
     pub weekdays: bool,
     pub holidays: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub parent: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -24,6 +27,12 @@ pub struct TaskTiming {
     pub late: bool,
     pub critical: bool,
     pub conflict: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub outline: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub row: Option<u32>,
 }
 
 impl TaskPlan {
@@ -67,7 +76,41 @@ pub fn timing(task: &TaskBar, start: Date, end: Date) -> TaskTiming {
         late: false,
         critical: false,
         conflict: false,
+        outline: None,
+        row: None,
     }
+}
+
+// 编号按画布上的任务行顺序分配。父子关系与前置依赖独立。
+fn outline(ids: &[&str], plans: &[&TaskPlan]) -> Option<Vec<String>> {
+    let lookup: HashMap<_, _> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    let mut children = vec![Vec::new(); ids.len() + 1];
+    for (i, p) in plans.iter().enumerate() {
+        let parent = match p.parent.as_deref() {
+            None => ids.len(),
+            Some(id) => *lookup.get(id)?,
+        };
+        children[parent].push(i);
+    }
+    let mut numbers = vec![String::new(); ids.len()];
+    let mut queue = VecDeque::from([(ids.len(), 0)]);
+    let mut visited = 0;
+    while let Some((parent, depth)) = queue.pop_front() {
+        for (index, &id) in children[parent].iter().enumerate() {
+            if depth >= 16 {
+                return None;
+            }
+            let n = index + 1;
+            numbers[id] = if parent == ids.len() {
+                n.to_string()
+            } else {
+                format!("{}.{n}", numbers[parent])
+            };
+            visited += 1;
+            queue.push_back((id, depth + 1));
+        }
+    }
+    (visited == ids.len()).then_some(numbers)
 }
 
 struct Network {
@@ -142,11 +185,13 @@ pub fn annotate(items: &mut [RenderItem]) {
         t.late = task.progress < 100 && task.end.as_str() < now.as_str();
         groups.entry(t.header.clone()).or_default().push(i);
     }
-    for indices in groups.values() {
+    for indices in groups.values_mut() {
+        indices.sort_by(|a, b| items[*a].y.total_cmp(&items[*b].y));
         let task = |i: usize| items[indices[i]].task.as_ref().unwrap();
         let data = |i: usize| task(i).timing.as_ref().unwrap();
         let ids: Vec<_> = indices.iter().map(|&i| items[i].id.as_str()).collect();
         let plans: Vec<_> = (0..ids.len()).map(|i| &data(i).plan).collect();
+        let outline = outline(&ids, &plans);
         let mut conflict = vec![true; ids.len()];
         let mut critical = vec![false; ids.len()];
         if let Some(net) = Network::new(&ids, &plans) {
@@ -163,7 +208,9 @@ pub fn annotate(items: &mut [RenderItem]) {
         for (i, &slot) in indices.iter().enumerate() {
             let timing = items[slot].task.as_mut().unwrap().timing.as_mut().unwrap();
             timing.critical = critical[i];
-            timing.conflict = conflict[i];
+            timing.conflict = conflict[i] || outline.is_none();
+            timing.row = Some(i as u32);
+            timing.outline = outline.as_ref().map(|numbers| numbers[i].clone());
         }
     }
 }
@@ -209,7 +256,9 @@ pub fn edit(
         cells.push((e, shape));
         configs.push(current);
     }
-    let net = Network::new(&ids, &configs.iter().collect::<Vec<_>>())?;
+    let plans = configs.iter().collect::<Vec<_>>();
+    outline(&ids, &plans)?;
+    let net = Network::new(&ids, &plans)?;
     let mut changed = Vec::new();
     let mut affected = vec![false; ids.len()];
     for &i in &net.order {
@@ -256,6 +305,13 @@ pub fn edit(
     ops::update_elements(page, &changed).ok()
 }
 
+pub(super) fn validate(ids: &[&str], configs: &[TaskPlan]) -> Option<()> {
+    let plans = configs.iter().collect::<Vec<_>>();
+    outline(ids, &plans)?;
+    Network::new(ids, &plans)?;
+    Some(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,6 +320,19 @@ mod tests {
             predecessors: ids.iter().map(|id| id.to_string()).collect(),
             ..Default::default()
         }
+    }
+    #[test]
+    fn independent_outline_rejects_parent_cycles() {
+        let mut child = plan(&[]);
+        child.parent = Some("a".into());
+        let mut grandchild = plan(&[]);
+        grandchild.parent = Some("b".into());
+        let ids = ["a", "b", "c", "d"];
+        assert_eq!(
+            outline(&ids, &[&plan(&[]), &child, &grandchild, &child]).unwrap(),
+            ["1", "1.1", "1.1.1", "1.2"]
+        );
+        assert!(outline(&ids, &[&grandchild, &child, &plan(&[]), &child]).is_none());
     }
     #[test]
     fn longest_parallel_paths_and_cycles() {
@@ -287,6 +356,7 @@ mod tests {
             weekdays: true,
             holidays: vec!["2024-02-29".into()],
             predecessors: vec![],
+            parent: None,
         };
         let day = |s| parse_date(s).unwrap();
         assert_eq!(

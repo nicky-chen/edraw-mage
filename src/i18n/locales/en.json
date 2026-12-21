@@ -2546,6 +2546,13 @@
     }
   },
   "task": {
+    "parent": "Parent task",
+    "root": "No parent",
+    "exportPlan": "Export schedule",
+    "importPlan": "Import schedule",
+    "fileHint": "{{file}}, {{count}} tasks. Confirm to update rows from the top, keep remaining tasks and append extra rows.",
+    "fileError": "Choose a valid schedule JSON file with up to 512 tasks.",
+    "discardImport": "Cancel import",
     "plan": "Task plan",
     "previous": "Predecessor",
     "weekdays": "Exclude weekends",

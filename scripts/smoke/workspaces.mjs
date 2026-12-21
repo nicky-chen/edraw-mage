@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -271,6 +271,7 @@ try {
         const dialog = p.getByRole("dialog").filter({ hasText: "任务计划" });
         const check = (name) => dialog.getByRole("checkbox", { name, exact: true });
         assert(await check("复核计划").isDisabled());
+        await dialog.getByLabel("上级任务").selectOption(bar.id);
         await check("计划调研").check();
         await check("排除周末").check();
         await check("进度").uncheck();
@@ -289,8 +290,37 @@ try {
         await btn("任务计划", toolbar).click();
         assert(await check("计划调研").isChecked());
         assert(!(await check("进度").isChecked()));
+        assert.equal(await dialog.getByLabel("上级任务").inputValue(), bar.id);
+        assert.equal(follow(planned).timing.outline, "1.1");
         await shot("gantt-plan");
-        await btn("取消", dialog).click();
+        const download = p.waitForEvent("download");
+        await btn("导出排期", dialog).click();
+        const schedule = JSON.parse(readFileSync(await (await download).path(), "utf8"));
+        assert.equal(schedule.tasks.length, 8);
+        assert.equal(schedule.tasks[7].plan.parent, schedule.tasks[0].id);
+        const upload = (data) =>
+          dialog.locator("input[type=file]").setInputFiles({
+            name: "schedule.json",
+            mimeType: "application/json",
+            buffer: Buffer.from(JSON.stringify(data)),
+          });
+        await upload({ version: 0 });
+        await dialog.getByRole("alert").waitFor();
+        assert(await btn("确定", dialog).isDisabled());
+        schedule.tasks[7].name = "导入复核";
+        schedule.tasks[7].progress = 86;
+        await upload(schedule);
+        await btn("取消导入", dialog).click();
+        assert.equal(follow(await scene()).name, "复核计划");
+        await upload(schedule);
+        await btn("取消导入", dialog).waitFor();
+        await shot("gantt-file");
+        const imported = await fire("arrange", () => btn("确定", dialog).click());
+        assert.equal(follow(imported).name, "导入复核");
+        assert.equal(follow(imported).progress, 86);
+        assert.equal(follow(imported).timing.outline, "1.1");
+        const restored = await fire("undo", () => p.keyboard.press("Control+z"));
+        assert.deepEqual(follow(restored), follow(planned));
       }
       if (subcategory === "security") {
         assert.equal(
@@ -545,6 +575,7 @@ try {
     const review = gantt.scene.items.find((e) => e.task?.name === "复核计划");
     assert.deepEqual(review.task.timing.plan, {
       predecessors: [saved.id],
+      parent: saved.id,
       weekdays: true,
       holidays: [saved.task.end],
     });

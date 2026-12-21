@@ -430,7 +430,11 @@ fn plan_arrange(
             let change = (selected == std::slice::from_ref(id))
                 .then(|| crate::engine::gantt::edit(page, &selected, action.clone()))
                 .flatten();
-            if matches!(action, crate::engine::gantt::TaskAction::Plan { .. }) {
+            if matches!(
+                action,
+                crate::engine::gantt::TaskAction::Plan { .. }
+                    | crate::engine::gantt::TaskAction::Import { .. }
+            ) {
                 change.ok_or_else(|| {
                     AppError::InvalidInput(
                         "无法更新任务计划，请检查任务依赖、日期范围或保护状态".into(),

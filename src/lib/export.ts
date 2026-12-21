@@ -300,6 +300,7 @@ const MIME_TYPES: Record<string, string> = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   png: "image/png",
   jpg: "image/jpeg",
+  json: "application/json;charset=utf-8",
   csv: "text/csv;charset=utf-8",
   txt: "text/plain;charset=utf-8",
   tex: "text/plain;charset=utf-8",

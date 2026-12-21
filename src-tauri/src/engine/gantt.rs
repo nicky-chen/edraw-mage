@@ -1,5 +1,6 @@
 //! 任务以月表头为横轴，位置和宽度是时间的唯一真源。每个月占等宽一格，天数取公历实际值。
 mod plan;
+mod schedule;
 use super::model::{Element, Page, ShapeElement, ShapeKind};
 use super::{layers, ops};
 pub use plan::{annotate, TaskPlan, TaskTiming};
@@ -57,6 +58,7 @@ pub enum TaskAction {
     RowHeight { value: f64 },
     Duplicate,
     Plan { plan: TaskPlan, cascade: bool },
+    Import { schedule: schedule::ScheduleFile },
 }
 
 pub fn parse_date(value: &str) -> Option<Date> {
@@ -256,6 +258,7 @@ pub fn edit(page: &Page, ids: &[String], action: TaskAction) -> Option<ops::Chan
     let view = view(page, shape)?;
     let p = &shape.base.protection;
     match action {
+        TaskAction::Import { schedule } => return schedule::apply(page, task, schedule),
         TaskAction::Plan { plan, cascade } => return plan::edit(page, id, plan, cascade),
         TaskAction::Name { value } => {
             if !view.editable_name || value.trim().is_empty() || value.chars().count() > 256 {
@@ -403,6 +406,7 @@ mod tests {
         let action = |parent: usize, cascade: bool| TaskAction::Plan {
             plan: TaskPlan {
                 predecessors: vec![ids[parent].clone()],
+                parent: Some(ids[parent].clone()),
                 weekdays: true,
                 holidays: vec![],
             },

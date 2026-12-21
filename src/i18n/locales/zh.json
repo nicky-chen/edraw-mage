@@ -2546,6 +2546,13 @@
     }
   },
   "task": {
+    "parent": "上级任务",
+    "root": "无上级",
+    "exportPlan": "导出排期",
+    "importPlan": "导入排期",
+    "fileHint": "{{file}}，共 {{count}} 项。确定后从首行覆盖，保留未覆盖的任务，超出部分追加到末尾。",
+    "fileError": "请选择有效的排期 JSON 文件，最多 512 项。",
+    "discardImport": "取消导入",
     "plan": "任务计划",
     "previous": "前置任务",
     "weekdays": "排除周末",

@@ -2546,6 +2546,13 @@
     }
   },
   "task": {
+    "parent": "上層任務",
+    "root": "無上層",
+    "exportPlan": "匯出排程",
+    "importPlan": "匯入排程",
+    "fileHint": "{{file}}，共 {{count}} 項。確定後從首列覆蓋，保留未覆蓋的任務，超出部分附加到末尾。",
+    "fileError": "請選擇有效的排程 JSON 檔案，最多 512 項。",
+    "discardImport": "取消匯入",
     "plan": "任務計畫",
     "previous": "前置任務",
     "weekdays": "排除週末",

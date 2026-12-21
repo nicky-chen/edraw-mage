@@ -418,14 +418,25 @@ pub fn delete_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
                 continue;
             };
             if !plan
-                .predecessors
-                .iter()
-                .any(|id| removed.contains(id.as_str()))
+                .parent
+                .as_deref()
+                .is_some_and(|id| removed.contains(id))
+                && !plan
+                    .predecessors
+                    .iter()
+                    .any(|id| removed.contains(id.as_str()))
             {
                 continue;
             }
             let mut updated = s.clone();
             if let Some(plan) = updated.task.as_mut().and_then(|t| t.plan.as_mut()) {
+                if plan
+                    .parent
+                    .as_deref()
+                    .is_some_and(|id| removed.contains(id))
+                {
+                    plan.parent = None;
+                }
                 plan.predecessors
                     .retain(|id| !removed.contains(id.as_str()));
             }
@@ -1887,6 +1898,8 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
                             task.header = header.clone();
                         }
                         if let Some(plan) = &mut task.plan {
+                            plan.parent =
+                                plan.parent.as_deref().and_then(|id| id_of.get(id).cloned());
                             plan.predecessors = plan
                                 .predecessors
                                 .iter()
