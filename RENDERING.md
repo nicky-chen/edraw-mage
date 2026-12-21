@@ -2,14 +2,14 @@
 
 ## 当前实现
 
-桌面由 Tauri 2 承载，WebUI 通过本地 HTTP 联调桥运行。两个入口复用同一套 Rust 命令、引擎和 SQLite 数据访问。画布的生产后端是 SVG。第二阶段已经接入手势增量和视口裁剪，后续后端仍需单独实现。
+桌面由 Tauri 2 承载，WebUI 通过本地 HTTP 联调桥运行。两个入口复用同一套 Rust 命令、引擎和 SQLite 数据访问。两端默认用 SVG，在编辑器底部点「SVG → 原生 GPU（实验性）」可试用同一套 Rust 离屏画布。浏览器保留作本地预览和自动化测试入口，使用时需要启动本地 Rust 服务。正常桌面启动不监听 HTTP 端口。
 
 ```text
 React 应用壳、Ribbon、面板、模板、本地 AI
     │
     ├── editor/CanvasStage        视口、指针捕获、即时位移、编辑框
     │     ├── rendering/SelectionOverlay    手柄、端口和操作按钮
-    │     └── rendering/paintFrame ──→ rendering/SvgScene
+    │     └── rendering/paintFrame ──→ SceneSurface ──→ SvgScene 或 Canvas 像素层
     │
     └── editor/useEditorSession   场景同步、合并高频输入
           ├── rendering/gestureScene + lib/sceneItems
@@ -19,7 +19,8 @@ React 应用壳、Ribbon、面板、模板、本地 AI
                   │
             commands + EngineState
               ├── engine     模型、选择、历史、几何、布局、排版、布线、吸附、渲染列表
-              └── database   SQLite 文档、页面、素材、配置
+              ├── database   SQLite 文档、页面、素材、配置
+              └── canvas     Vello 矢量场景 → wgpu 纹理 → RGBA 二进制响应
 ```
 
 - 业务组件发动作。引擎负责文档坐标中的计算，输出按绘制顺序排列的渲染项。客户端只维护视口、界面和交互中的临时状态。AI 的修改也通过命令进入引擎。
@@ -76,8 +77,29 @@ node scripts/smoke/render-performance.mjs
 EM_GRID=100 EM_SNAP=1 node scripts/smoke/render-performance.mjs
 ```
 
-## 后续后端
+## 原生画布与 WebUI 的分工
 
-- 第二阶段仍有线性开销。帧合并浅复制数组，裁剪扫描绘制范围，初次建场仍下发整页。下一步可在 Rust 维护空间索引，按视口返回有序 id 和进入视口的图元，保留完整文档用于历史和导出。
-- 第三阶段可将内容层放在独立 Canvas 表面，保留 SVG 交互层和 HTML 输入框。先补上替代 DOM 元素命中的 Rust 拾取接口，再接入 WebGL 或 WebGPU。路径、文字、镜像、阴影、端口与导出均需跨后端对照。当前 `RenderItem` 仍含 SVG 路径和图案等表达，切换后端要补路径与字体资源适配。
-- 第四阶段按需要在 Tauri 宿主下接 Skia 或 wgpu 表面。引擎继续提供同一有序渲染列表，桌面端可直接消费 Rust 结构，WebUI 保留浏览器后端。原生表面和 WebView 的缩放、输入焦点、输入法与窗口合成需要单独验证。
+- `native_canvas` 的请求只带文档、页面、可见图元 ID、物理像素尺寸和视口变换。Rust 校验当前页面与手势，按页面顺序筛选可见图层，沿用引擎的文字、路径、布线和跨线记号。图元准备完成就释放文档锁。桌面端与本地 HTTP 服务调用同一绘制函数。
+- `src-tauri/src/canvas` 按进程延迟建立设备。引擎已有的 SVG 描述经 usvg 解析为矢量路径，Vello 逐项编码、按页面顺序组合，由 wgpu 执行栅格化。保留上一帧可见图元的矢量场景，尺寸不变时复用纹理与读回缓冲区。没有为浏览器再引入一套绘图引擎。
+- 纹理在 Rust 中读回为非预乘 RGBA，去掉行尾填充后通过二进制 IPC 或本地 HTTP 送到 WebView 或浏览器中的 Canvas。当前有读回和复制成本，尚未接入窗口表面直接呈现。保留 SVG 命中节点，原生画面可见时隐藏对应的 SVG 笔画与文字。标尺、角标、输入、选中控件和悬浮操作仍用现有界面。
+- 本机记住渲染选择，状态栏显示实际绘制方式。视口停稳 75 ms 后发出请求，只保留一个在途请求和最后一个待画视口。内容变化先显示 SVG，异步结果只在对应视口仍有效时替换画面。拖动、文字编辑期间用 SVG。视口内悬停不触发新的 GPU 请求。
+- 含图片、图案、纹理、阴影的可见集，超过 4096 单边或 8,388,608 像素的视口，缺少硬件适配器和请求异常时保留 SVG。大图从第 256 项编码完成后开始检查 3 秒的累计编码预算，超时保留部分编码缓存，界面继续显示整幅 SVG。这一预算不包含设备初始化、引擎取图元、GPU 执行和传输。
+
+### 可复现实测
+
+在 Apple M4 上实测 Metal。调试构建、临时数据库和本机 HTTP。三块带颜色的矩形、两行中文和一条直线，1024 × 600 物理像素每次返回 2,457,600 字节。多次独立启动首次请求约 235–660 ms，随后八次请求的中位数约 6–10 ms。仅测从请求到读完响应，不含显示。Chrome 另在双倍像素密度下检查实际像素、SVG 去重、选中、拖动、缩放、撤销、切文档和模拟服务错误。
+
+大图脚本在 100% 缩放后才切到原生模式。2,500 与 10,000 个带文字矩形分别挂载 96 与 108 个图元。两次从打开切换菜单到首次看到 GPU 内容都约 1.86 秒，等待时 SVG 已显示。脚本验证悬停不增加请求、平移后重绘和撤销恢复。拖动中仍走增量 SVG，这组数据不能证明 GPU 比 SVG 快。硬件测试单独运行，常规 CI 可以没有 GPU。
+
+```sh
+cargo test --locked --lib canvas -- --include-ignored --nocapture
+pnpm build:renderer
+cargo build --locked
+node scripts/smoke/native-canvas.mjs
+EM_NATIVE=1 node scripts/smoke/render-performance.mjs
+EM_NATIVE=1 EM_GRID=100 EM_SNAP=1 node scripts/smoke/render-performance.mjs
+```
+
+### 下一步
+
+先测量窗口直接呈现、消除像素读回和减少命中节点的收益。仍需分别验证 Tauri 真窗口的高分屏、输入法、窗口合成、其他操作系统、复杂文字及特效。视口裁剪仍扫描整页，首次建场仍传整页。手势收尾的历史差异和 SQLite 保存也需要单独测量。
