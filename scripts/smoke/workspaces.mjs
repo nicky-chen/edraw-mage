@@ -135,6 +135,18 @@ try {
         const row = lanes[0];
         await figure(row.id).click({ position: { x: 15, y: 10 } });
         await btn("复制泳道").waitFor();
+        const locked = await fire("arrange", () => btn("锁定标题").click());
+        assert(locked.items.find(i=>i.id===row.id).protection.text);
+        await fire("arrange", () => btn("解锁标题").click());
+        const turned = await fire("arrange", () => btn("竖向泳道").click());
+        assert.equal(turned.items.filter(i=>i.vertical_lane).length,lanes.length);
+        const extra = await fire("arrange", () => btn("右侧添加泳道").click());
+        assert.equal(extra.items.length,doc.items.length+1);
+        const merged = await fire("arrange", () => btn("合并到相邻泳道").click());
+        assert.equal(merged.items.length,doc.items.length);
+        for(let n=0;n<3;n++)await fire("undo",()=>p.keyboard.press("Control+z"));
+        await figure(row.id).click({ position: { x: 15, y: 10 } });
+        await btn("复制泳道").waitFor();
         await btn("分割线").click();
         await p.getByText(/点击泳道内部/).waitFor();
         await p.keyboard.press("Escape");

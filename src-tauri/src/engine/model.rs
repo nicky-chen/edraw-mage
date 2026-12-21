@@ -455,6 +455,9 @@ pub struct ShapeElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub table_cell: Option<Box<super::table::CellSpan>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub vertical_lane: Option<bool>,
 }
 
 /// 自定义连接点：落在元素单位框里的比例坐标（0–1，随元素的尺寸、旋转与镜像），可以带名称。
@@ -489,6 +492,7 @@ impl ShapeElement {
             numbering: None,
             smart: None,
             table_cell: None,
+            vertical_lane: None,
         }
     }
 

@@ -595,6 +595,7 @@ mod tests {
                 numbering: None,
                 smart: None,
                 table_cell: None,
+                vertical_lane: None,
             }));
         }
         doc

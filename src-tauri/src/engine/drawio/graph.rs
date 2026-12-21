@@ -321,6 +321,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             numbering: None,
             smart: None,
             table_cell: None,
+            vertical_lane: None,
         }))
     }
 }

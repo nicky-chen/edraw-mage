@@ -50,6 +50,7 @@ pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind
         } => Some(HistoryKind::Duplicate),
         ArrangeAction::Table { .. } | ArrangeAction::Task { .. } => Some(HistoryKind::Edit),
         ArrangeAction::Lane { action } => Some(match action {
+            LaneAction::Absorb | LaneAction::Transpose => HistoryKind::Edit,
             LaneAction::Duplicate => HistoryKind::Duplicate,
             LaneAction::Add | LaneAction::Divider { .. } => HistoryKind::Insert,
             _ => HistoryKind::Resize,

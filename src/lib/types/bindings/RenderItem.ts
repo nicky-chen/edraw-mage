@@ -179,4 +179,4 @@ arrow_scale?: number, links?: Array<LinkEntry>, note_content?: NoteContent,
 /**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
-shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, compound?: CompoundLine, stroke_gradient?: LinearGradient, stroke_outline?: string, table_cell?: CellSpan, };
+shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, compound?: CompoundLine, stroke_gradient?: LinearGradient, stroke_outline?: string, table_cell?: CellSpan, vertical_lane?: boolean, };

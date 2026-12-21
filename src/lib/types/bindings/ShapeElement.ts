@@ -30,4 +30,4 @@ text_frame?: Bounds,
 /**
  * 图形自带的单位框路径，优先于库符号和内置替身。
  */
-outline?: string, task?: TaskBar, numbering?: TopicNumbering, smart?: SmartMember, table_cell?: CellSpan, };
+outline?: string, task?: TaskBar, numbering?: TopicNumbering, smart?: SmartMember, table_cell?: CellSpan, vertical_lane?: boolean, };
