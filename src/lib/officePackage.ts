@@ -126,7 +126,13 @@ export function officePackage(kind: "docx" | "xlsx", headers: string[]) {
     return new Uint8Array(await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" }));
   };
   // 属性表以列为单位，图像可选，首行可以预留给标题。
-  const addTable = (name: string, values: string[][], images: Uint8Array[], start: number) => {
+  const addTable = (
+    name: string,
+    values: string[][],
+    images: Uint8Array[],
+    start: number,
+    titleRows: string[][] = [],
+  ) => {
     if (word || sections.length || values.length + start > 1048576 || headers.length > 16384)
       throw new RangeError("xlsx");
     const sheet = "worksheets/sheet1.xml";
@@ -135,15 +141,16 @@ export function officePackage(kind: "docx" | "xlsx", headers: string[]) {
     sections.push(`<sheet name="${sheetName(name, used)}" sheetId="1" r:id="rId1"/>`);
     const col = (n: number): string =>
       n > 0 ? col(Math.floor((n - 1) / 26)) + String.fromCharCode(65 + ((n - 1) % 26)) : "";
-    const rows = [headers, ...values]
-      .map((row, i) => {
+    const rows = [...titleRows, headers, ...values]
+      .map((row, index) => {
+        const i = index - titleRows.length;
         const cells = row
           .map(
             (value, j) =>
               `<c r="${col(j + 1)}${start + i}" t="inlineStr"><is><t xml:space="preserve">${xml(value.slice(0, 32767))}</t></is></c>`,
           )
           .join("");
-        return `<row r="${start + i}"${images.length && i ? ' ht="48" customHeight="1"' : ""}>${cells}</row>`;
+        return `<row r="${start + i}"${images.length && i > 0 ? ' ht="48" customHeight="1"' : ""}>${cells}</row>`;
       })
       .join("");
     zip.file(
@@ -243,4 +250,80 @@ export function visioPackage() {
     return new Uint8Array(await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" }));
   };
   return { add, finish };
+}
+
+// 只读模板的标题和表头。不继承宏、公式或外部链接。
+export async function readPropertyTemplate(
+  bytes: ArrayBuffer,
+  start: number,
+  headers: string[],
+  values: string[][],
+) {
+  if (bytes.byteLength > 5 * 1024 * 1024 || !Number.isInteger(start) || start < 1 || start > 1000)
+    throw Error("xlsx");
+  const zip = await JSZip.loadAsync(bytes);
+  async function read(file: string) {
+    const entry = zip.file(file);
+    if (!entry) throw Error("xlsx");
+    // 解压时限制 XML 大小，避免按文件声明分配内存。
+    const xmlText = await new Promise<string>((resolve, reject) => {
+      let size = 0;
+      const parts: string[] = [];
+      const stream = (
+        entry as typeof entry & {
+          internalStream(type: "string"): JSZip.JSZipStreamHelper<string>;
+        }
+      ).internalStream("string");
+      stream.on("data", (part) => {
+        size += part.length;
+        if (size > 8 * 1024 * 1024) {
+          stream.pause();
+          reject(Error("xlsx"));
+          return;
+        }
+        parts.push(part);
+      });
+      stream.on("error", reject);
+      stream.on("end", () => resolve(parts.join("")));
+      stream.resume();
+    });
+    if (xmlText.includes("<!DOCTYPE")) throw Error("xlsx");
+    const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+    if (doc.querySelector("parsererror")) throw Error("xlsx");
+    return doc;
+  }
+  const sheet = await read("xl/worksheets/sheet1.xml");
+  const shared = zip.file("xl/sharedStrings.xml")
+    ? Array.from(
+        (await read("xl/sharedStrings.xml")).getElementsByTagNameNS("*", "si"),
+        (v) => v.textContent ?? "",
+      )
+    : [];
+  const prefix: string[][] = Array.from({ length: start }, () => []);
+  for (const cell of sheet.getElementsByTagNameNS("*", "c")) {
+    if (cell.getElementsByTagNameNS("*", "f").length) continue;
+    const ref = /^([A-Z]{1,3})([0-9]+)$/.exec(cell.getAttribute("r") ?? "");
+    if (!ref || !prefix[Number(ref[2]) - 1]) continue;
+    const col = Array.from(ref[1]).reduce((v, ch) => v * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+    if (col > 1023) throw Error("xlsx");
+    const type = cell.getAttribute("t");
+    const value =
+      cell.getElementsByTagNameNS("*", type === "inlineStr" ? "is" : "v")[0]?.textContent ?? "";
+    prefix[Number(ref[2]) - 1][col] = type === "s" ? (shared[Number(value)] ?? "") : value;
+  }
+  const names = Array.from(prefix.pop()!, (v) => v?.trim() ?? "");
+  if (!names.some(Boolean)) throw Error("xlsx");
+  const used = new Set<number>();
+  const order = names.map((name) => {
+    const i = headers.findIndex((key, index) => name === key && !used.has(index));
+    if (i !== -1) used.add(i);
+    return i;
+  });
+  headers.forEach((key, i) => {
+    if (!used.has(i)) {
+      names.push(key);
+      order.push(i);
+    }
+  });
+  return { headers: names, values: values.map((row) => order.map((i) => row[i] ?? "")), prefix };
 }

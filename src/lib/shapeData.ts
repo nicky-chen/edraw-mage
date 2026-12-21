@@ -7,13 +7,34 @@ import type { RenderItem } from "./types/bindings/RenderItem";
 export const kinds = [
   "text",
   "number",
-  "list",
-  "boolean",
   "date_time",
   "duration",
+  "currency",
+  "boolean",
+  "list",
   "color",
+  "percent",
+  "scientific",
 ] as const;
-export function property(name: string, kind: PropertyType = "text"): ShapeProperty {
+type DisplayKind = (typeof kinds)[number];
+export function nextName(rows: ShapeProperty[], base: string) {
+  const names = new Set(rows.map((f) => f.name.toLowerCase()));
+  let n = 1;
+  while (names.has(base.toLowerCase() + n)) n++;
+  return base + n;
+}
+export function propertyKind(f: ShapeProperty): DisplayKind {
+  return f.kind === "number" && f.format !== "decimal" ? f.format : f.kind;
+}
+export function property(name: string, display: DisplayKind = "text"): ShapeProperty {
+  const format =
+    display === "currency" || display === "percent" || display === "scientific"
+      ? display
+      : "decimal";
+  const kind: PropertyType =
+    display === "currency" || display === "percent" || display === "scientific"
+      ? "number"
+      : display;
   const value = {
     text: "",
     number: "0",
@@ -31,8 +52,8 @@ export function property(name: string, kind: PropertyType = "text"): ShapeProper
     choices: [],
     unit: "",
     decimals: 0,
-    format: "decimal",
-    grouping: false,
+    format,
+    grouping: true,
   };
 }
 export function listChoices(text: string) {
@@ -43,6 +64,8 @@ export function listChoices(text: string) {
 }
 export function propertyValue(field: ShapeProperty, bool: (v: string) => string, locale: string) {
   const { kind, value, unit, format, decimals, grouping } = field;
+  if (kind === "text" && field.uppercase !== undefined)
+    return field.uppercase ? value.toLocaleUpperCase(locale) : value.toLocaleLowerCase(locale);
   if (kind === "boolean") return bool(value);
   if (kind === "date_time") return value.replace("T", " ");
   if (kind !== "number" && kind !== "duration") return value;

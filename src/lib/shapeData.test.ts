@@ -3,13 +3,17 @@ import type { PagePreview } from "./types/bindings/PagePreview";
 import type { RenderItem } from "./types/bindings/RenderItem";
 import {
   listChoices,
+  nextName,
+  kinds,
+  propertyKind,
   property,
   propertyValue,
   propertyTable,
   delimitedData,
   type DataScope,
 } from "./shapeData";
-import { officePackage } from "./officePackage";
+import { groupStatistics } from "./shapeStats";
+import { officePackage, readPropertyTemplate } from "./officePackage";
 import JSZip from "jszip";
 
 const label = (v: string) => v;
@@ -73,5 +77,40 @@ describe("形状属性", () => {
     expect(await zip.file("xl/drawings/drawing1.xml")!.async("string")).toContain(
       "<xdr:row>4</xdr:row>",
     );
+  });
+});
+
+describe("属性窗口与统计", () => {
+  it("十种选项映射可以还原，大小写不会改写原文，序号复用空缺", () => {
+    for (const kind of kinds) expect(propertyKind(property("x", kind))).toBe(kind);
+    const f = { ...property("x1"), value: "Mix", uppercase: true };
+    expect(propertyValue(f, label, "en")).toBe("MIX");
+    expect(f.value).toBe("Mix");
+    expect(nextName([f, property("X3")], "X")).toBe("X2");
+  });
+  it("按符号合并数量，不按坐标或尺寸拆分", () => {
+    const rows = groupStatistics([
+      { kind: "shape", shape: "rectangle", width: 8 },
+      { kind: "shape", shape: "rectangle", width: 15 },
+      { kind: "text" },
+    ] as RenderItem[]);
+    expect(rows.map((r) => r.count)).toEqual([2, 0, 1]);
+    expect(rows[0].rows[0].n).toBe(2);
+  });
+  it("按指定表头映射列，读取共享字符串并拒绝无表头模板", async () => {
+    const zip = new JSZip();
+    zip.file("xl/sharedStrings.xml", "<sst><si><t>cost</t></si></sst>");
+    zip.file(
+      "xl/worksheets/sheet1.xml",
+      '<worksheet><sheetData><row><c r="A1" t="inlineStr"><is><t>Title</t></is></c></row><row><c t="s" r="A2"><v>0</v></c><c r="B2"><f>2+2</f><v>4</v></c></row></sheetData></worksheet>',
+    );
+    const bytes = await zip.generateAsync({ type: "arraybuffer" });
+    const table = await readPropertyTemplate(bytes, 2, ["title", "cost"], [["A", "12"]]);
+    expect(table).toEqual({
+      headers: ["cost", "title"],
+      values: [["12", "A"]],
+      prefix: [["Title"]],
+    });
+    await expect(readPropertyTemplate(bytes, 3, [], [])).rejects.toThrow();
   });
 });

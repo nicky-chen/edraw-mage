@@ -8,7 +8,7 @@ import { delimitedData, propertyTable, type DataScope } from "@/lib/shapeData";
 import type { ShapeProperty } from "@/lib/types/bindings/ShapeProperty";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 
-const input = "h-8 min-w-0 flex-1 rounded-sm border border-border bg-background px-2";
+const line = "flex h-8 items-center gap-2";
 export function PropertyExport({
   scene,
   display,
@@ -23,8 +23,10 @@ export function PropertyExport({
   const ids = scene.selection?.ids ?? [];
   const [scope, setScope] = useState<DataScope>(ids.length ? "selected" : "page");
   const [extension, setExtension] = useState("xlsx");
-  const [merge, setMerge] = useState(false);
-  const [pictures, setPictures] = useState(false);
+  const [merge, setMerge] = useState(true);
+  const [pictures, setPictures] = useState(true);
+  const [custom, setCustom] = useState(false);
+  const [file, setFile] = useState<File>();
   const [start, setStart] = useState("1");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -52,9 +54,18 @@ export function PropertyExport({
       const values = rows.map((r) => r.cells);
       let data: Uint8Array<ArrayBuffer>;
       if (book) {
+        if (custom && (!file || file.size > 5 * 1024 * 1024)) {
+          setError(d("upload"));
+          return;
+        }
+        const { officePackage, readPropertyTemplate } = await import("@/lib/officePackage");
+        const table =
+          custom && file
+            ? await readPropertyTemplate(await file.arrayBuffer(), Number(start), headers, values)
+            : { headers, values, prefix: [] };
         const images: Uint8Array[] = [];
         if (pictures) {
-          headers.push(d("picture"));
+          table.headers.push(d("picture"));
           for (const { item, page } of rows) {
             const svg = await exportSvg({ page, transparent: true, thumbnail: item.id });
             images.push(
@@ -62,9 +73,8 @@ export function PropertyExport({
             );
           }
         }
-        const { officePackage } = await import("@/lib/officePackage");
-        const xlsx = officePackage("xlsx", headers);
-        xlsx.addTable(d("title"), values, images, Number(start));
+        const xlsx = officePackage("xlsx", table.headers);
+        xlsx.addTable(d("title"), table.values, images, custom ? Number(start) : 1, table.prefix);
         data = await xlsx.finish();
       } else data = delimitedData([headers, ...values], extension === "csv" ? "," : "\t");
       const untitled = d("title");
@@ -85,19 +95,40 @@ export function PropertyExport({
     }
   };
   return (
-    <Modal title={d("export")} onClose={cancel} className="w-sheet-dialog max-h-full max-w-full">
+    <Modal
+      centeredTitle
+      title={d("download")}
+      onClose={cancel}
+      className="w-statistics-width max-h-full max-w-full"
+    >
       <form
-        className="overflow-auto text-sm"
+        className="flex min-h-0 flex-col text-xs"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        <fieldset className="space-y-4 p-5" disabled={busy}>
-          <div className="flex flex-wrap items-center gap-4">
-            <span>{d("scope")}</span>
+        <fieldset
+          disabled={busy}
+          className="min-h-0 space-y-2 overflow-auto px-6"
+          onChange={() => setError("")}
+        >
+          <div>
+            <div className="flex h-8 items-center justify-between">
+              {d("scope")}
+              <select
+                className="h-6 rounded-sm border border-border bg-background px-2"
+                aria-label={d("format")}
+                value={extension}
+                onChange={(e) => setExtension(e.target.value)}
+              >
+                <option value="xlsx">Excel (*.xlsx)</option>
+                <option value="csv">CSV (*.csv)</option>
+                <option value="txt">TXT (*.txt)</option>
+              </select>
+            </div>
             {(["selected", "page", "document"] as const).map((key) => (
-              <label className="flex items-center gap-1" key={key}>
+              <label className={line} key={key}>
                 <input
                   type="radio"
                   disabled={key === "selected" && !ids.length}
@@ -109,63 +140,99 @@ export function PropertyExport({
               </label>
             ))}
           </div>
-          <label className="flex items-center gap-3">
-            {d("format")}
-            <select
-              className={input}
-              value={extension}
-              onChange={(e) => setExtension(e.target.value)}
-            >
-              <option value="xlsx">Excel (*.xlsx)</option>
-              <option value="csv">CSV (*.csv)</option>
-              <option value="txt">TXT (*.txt)</option>
-            </select>
-          </label>
           {book && (
-            <>
-              <div className="flex gap-5">
-                {[false, true].map((v) => (
-                  <label key={String(v)} className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      name="pictures"
-                      checked={pictures === v}
-                      onChange={() => setPictures(v)}
-                    />
-                    {d(v ? "pictures" : "plain")}
-                  </label>
-                ))}
-              </div>
-              <label className="flex items-center gap-3">
-                {d("header")}
-                <input
-                  className={input}
-                  type="number"
-                  required
-                  min="1"
-                  max="1048575"
-                  value={start}
-                  onChange={(e) => setStart(e.target.value)}
-                />
-              </label>
-            </>
+            <div>
+              <div className={line}>{d("options")}</div>
+              {[true, false].map((v) => (
+                <label key={String(v)} className={line}>
+                  <input
+                    type="radio"
+                    name="pictures"
+                    checked={pictures === v}
+                    onChange={() => setPictures(v)}
+                  />
+                  {d(v ? "pictures" : "plain")}
+                </label>
+              ))}
+            </div>
           )}
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={merge} onChange={(e) => setMerge(e.target.checked)} />
-            {d("merge")}
-          </label>
+          <div>
+            <div className={line}>{d("combine")}</div>
+            {[true, false].map((v) => (
+              <label key={String(v)} className={line}>
+                <input
+                  type="radio"
+                  name="merge"
+                  checked={merge === v}
+                  onChange={() => setMerge(v)}
+                />
+                {d(v ? "merge" : "no")}
+              </label>
+            ))}
+          </div>
+          {book && (
+            <div>
+              <div className={line}>{d("template")}</div>
+              {[false, true].map((v) => (
+                <label key={String(v)} className={line}>
+                  <input
+                    type="radio"
+                    name="template"
+                    checked={custom === v}
+                    onChange={() => setCustom(v)}
+                  />
+                  {d(v ? "custom" : "default")}
+                </label>
+              ))}
+              {custom && (
+                <>
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <label className="min-w-0 flex-1 cursor-pointer truncate text-primary">
+                      {file?.name ?? d("upload")}
+                      <input
+                        className="sr-only"
+                        type="file"
+                        accept=".xlsx"
+                        aria-label={d("upload")}
+                        onChange={(e) => setFile(e.target.files?.[0])}
+                      />
+                    </label>
+                    <label className={line}>
+                      {d("header")}
+                      <input
+                        className="h-7 w-16 rounded-sm border border-border bg-background px-2"
+                        type="number"
+                        required
+                        min="1"
+                        max="1000"
+                        value={start}
+                        onChange={(e) => setStart(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <p className="text-muted-foreground">{d("hint")}</p>
+                </>
+              )}
+            </div>
+          )}
           {error && (
             <p role="alert" className="text-destructive">
               {error}
             </p>
           )}
         </fieldset>
-        <footer className="flex justify-end gap-3 border-t border-border px-5 py-3">
-          <Button type="submit" disabled={busy}>
-            {busy ? d("busy") : t("common.confirm")}
-          </Button>
-          <Button variant="outline" disabled={busy} onClick={cancel}>
+        <footer className="flex justify-end gap-4 px-6 pb-6 pt-4">
+          <Button
+            size="sm"
+            variant="secondary"
+            className="w-selection-action"
+            disabled={busy}
+            onClick={cancel}
+          >
             {t("common.cancel")}
+          </Button>
+          <Button size="sm" className="min-w-selection-action" type="submit" disabled={busy}>
+            {busy ? d("busy") : t("common.confirm")}
           </Button>
         </footer>
       </form>

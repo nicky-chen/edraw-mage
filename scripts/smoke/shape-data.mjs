@@ -47,8 +47,20 @@ try {
     const figures = p.locator("[data-canvas=page] g[data-element-id]");
     await figures.first().click();
     await p.getByRole("tab", { name: "高级", exact: true }).click();
+    const bounds = await p
+      .locator("[data-ribbon-tab=advanced]>div")
+      .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().right));
+    assert.deepEqual(bounds, [202, 359, 569]);
+    await button("形状统计").click();
+    await dialog.getByText("当前选中部分图形数量总计：1").waitFor();
+    await snap("properties-count");
+    await p.keyboard.press("Escape");
     await button("形状数据").click();
-    await button("定义形状属性").click();
+    assert.equal((await panel.locator("..").boundingBox()).width, 399);
+    await button("形状属性", panel).click();
+    assert.equal(await input("名称").inputValue(), "属性1");
+    assert.equal(await input("类型").locator("option").count(), 10);
+    assert.equal((await dialog.boundingBox()).width, 642);
     await input("名称").fill("位置");
     await input("值").fill("C-1");
     await button("新建", dialog).click();
@@ -85,11 +97,22 @@ try {
     await button("重做").click();
     await panel.getByText("A-2").waitFor();
     await figures.last().click();
-    await panel.getByText(/还没有属性/).waitFor();
-    await button("导出属性", panel).click();
+    await panel.getByText("位置").waitFor({ state: "hidden" });
+    await button("导出数据", panel).click();
     await button("确定", dialog).click();
     await dialog.getByRole("alert").waitFor();
-    await input("当前页").check();
+    await input("导出整页形状数据").check();
+    await input("自定义表格模板").check();
+    const template = new JSZip();
+    template.file(
+      "xl/worksheets/sheet1.xml",
+      '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>现场清单</t></is></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>位置</t></is></c></row></sheetData></worksheet>',
+    );
+    await input("上传模板").setInputFiles({
+      name: "layout.xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer: await template.generateAsync({ type: "nodebuffer" }),
+    });
     await input("带图片导出").check();
     await input("表头位置（行）").fill("3");
     await snap("properties-export");
@@ -101,11 +124,16 @@ try {
     };
     const zip = await JSZip.loadAsync(await download());
     const sheet = await zip.file("xl/worksheets/sheet1.xml").async("string");
-    assert.ok(sheet.includes('r="A3"') && sheet.includes("A-2") && sheet.includes("1,234.56 元"));
+    assert.ok(
+      sheet.includes("现场清单") &&
+        sheet.includes('r="A3"') &&
+        sheet.includes("A-2") &&
+        sheet.includes("1,234.56 元"),
+    );
     assert.ok((await zip.file("xl/media/shape1.png").async("nodebuffer")).length > 100);
     await figures.first().click();
     for (const ext of ["csv", "txt"]) {
-      await button("导出属性", panel).click();
+      await button("导出数据", panel).click();
       await input("格式").selectOption(ext);
       const text = (await download()).toString();
       assert.ok(text.includes("A-2") && text.includes(ext === "csv" ? '","' : '"\t"'));

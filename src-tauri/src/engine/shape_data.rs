@@ -39,6 +39,10 @@ pub struct ShapeProperty {
     pub decimals: u8,
     pub grouping: bool,
     pub unit: String,
+    /// 字符显示格式只改变呈现，编辑和保存仍用原文。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub uppercase: Option<bool>,
 }
 
 fn valid_date(value: &str) -> bool {
@@ -86,6 +90,7 @@ pub fn validate(fields: &[ShapeProperty]) -> AppResult<()> {
             || field.prompt.len() > 1024
             || field.decimals > 6
             || field.unit.len() > 64
+            || field.kind != PropertyType::Text && field.uppercase.is_some()
             || field.choices.len() > 128
             || field.kind != PropertyType::List && !field.choices.is_empty()
         {
@@ -137,12 +142,16 @@ mod tests {
             decimals: 0,
             grouping: false,
             unit: String::new(),
+            uppercase: None,
         };
         let check = |f: &ShapeProperty| validate(std::slice::from_ref(f)).is_ok();
         assert!(check(&f));
         let mut other = f.clone();
         other.name = "state".into();
         assert!(validate(&[f.clone(), other]).is_err());
+        f.uppercase = Some(true);
+        assert!(!check(&f));
+        f.uppercase = None;
         f.value = "c".into();
         assert!(!check(&f));
         f.choices.clear();

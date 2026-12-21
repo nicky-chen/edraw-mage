@@ -922,7 +922,7 @@ describe("高级选项卡", () => {
     expect(actions.openFindReplace).toHaveBeenCalledTimes(1);
   });
 
-  it("形状统计：小浮层列出每一页的图形 / 连接线 / 文字 / 图片数量与合计（数字来自引擎）", async () => {
+  it("形状统计：独立对话框列出每一页的图形 / 连接线 / 文字 / 图片数量与合计（数字来自引擎）", async () => {
     const stats = [
       { index: 0, name: "页面-1", shapes: 3, connectors: 2, texts: 1, images: 2 },
       { index: 1, name: "页面-2", shapes: 1, connectors: 0, texts: 2, images: 0 },
@@ -930,7 +930,9 @@ describe("高级选项卡", () => {
     const { actions } = renderTab("advanced", { pageStats: vi.fn(() => Promise.resolve(stats)) });
     expect(actions.pageStats).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "形状统计" }));
-    const menu = await screen.findByRole("menu", { name: "形状统计" });
+    const menu = await screen.findByRole("dialog", { name: "形状数量统计" });
+    expect(screen.getByRole("button",{name:"形状统计"})).not.toHaveAttribute("aria-haspopup");
+    fireEvent.click(within(menu).getByRole("button",{name:"各页统计"}));
     expect(actions.pageStats).toHaveBeenCalledTimes(1);
     const table = within(menu).getByRole("table");
     const rows = within(table)

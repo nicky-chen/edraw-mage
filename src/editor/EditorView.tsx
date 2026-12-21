@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { VectorTextDialog } from "@/ribbon/VectorTextDialog";
 import {pageTarget} from "@/lib/linkRules";
 import type {LinkEntry} from "@/lib/types/bindings/LinkEntry";
@@ -1665,11 +1666,11 @@ export function EditorView({
             </div>
           )}
           {!ai.task && panel && (
-            <aside className={panel==="guide"||panel==="properties"?"flex w-right-panel shrink-0 flex-col border-l border-border bg-background":"flex w-style-panel shrink-0 flex-col border-l border-border bg-background"}>
+            <aside className={cn("flex shrink-0 flex-col border-l border-border bg-background",
+              panel === "properties" ? "w-properties-panel" : panel === "guide" ? "w-right-panel" : "w-style-panel")}>
               {panel === "properties" && scene ? (
                 <ShapeDataPanel scene={scene} item={selectionCount===1?selectionFocus:null}
                   key={selectionCount===1?selectionFocus?.id:scene.page.id}
-                  close={()=>changePanel(null)}
                   commit={async(id, fields)=>{
                     await shapeDataSet({id,fields,zoom});
                     await session.loadScene(zoom);

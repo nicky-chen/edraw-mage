@@ -263,6 +263,12 @@
 :is([data-ribbon-tab="symbols"], [data-ribbon-tab="advanced"]) button.h-14 {
   @apply gap-2 px-1.5;
 }
+[data-ribbon-tab="advanced"] > div { @apply px-2; }
+[data-ribbon-tab="advanced"] > div:first-child { @apply min-w-advanced-file pl-0.5; }
+[data-ribbon-tab="advanced"] > div:nth-child(2) { @apply min-w-advanced-proof; }
+[data-ribbon-tab="advanced"] > div:nth-child(3) { @apply min-w-advanced-other border-r; }
+[data-ribbon-tab="advanced"] > div > div:first-child { @apply gap-x-0; }
+[data-ribbon-tab="advanced"] button.h-14 { @apply min-w-16 px-2; }
 [data-ribbon-tab="advanced"] button.h-14 > svg:first-child {
   @apply h-5 w-5;
 }

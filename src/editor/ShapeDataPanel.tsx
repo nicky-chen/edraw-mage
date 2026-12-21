@@ -1,19 +1,26 @@
-import { ArrowDown, ArrowUp, Pencil, Trash2, X, FileOutput, ListPlus } from "lucide-react";
-import { useState } from "react";
+import { ArrowDown, ArrowUp, Pencil, Trash2, CirclePlus } from "lucide-react";
+import { useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, useContextMenuAnchor } from "@/components/ui/ContextMenu";
 import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/utils";
-import { property, propertyValue, kinds, listChoices } from "@/lib/shapeData";
+import {
+  property,
+  propertyValue,
+  kinds,
+  listChoices,
+  nextName,
+  propertyKind,
+} from "@/lib/shapeData";
 import type { ShapeProperty } from "@/lib/types/bindings/ShapeProperty";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import { PropertyExport } from "./PropertyExport";
 
 const control =
-  "h-8 w-full min-w-0 rounded-sm border border-border bg-background px-2 text-sm focus:border-primary focus:outline-none";
+  "h-6 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs focus:border-primary focus:outline-none";
 function useLabels() {
   const { t, i18n } = useTranslation();
   const d = (key: string) => t(`shapeData.${key}`);
@@ -86,29 +93,197 @@ function Definition({
   const { t, d, display } = useLabels();
   const [rows, setRows] = useState(() => [
     ...fields,
-    ...(index === fields.length ? [property("")] : []),
+    ...(index === fields.length ? [property(nextName(fields, d("base")))] : []),
   ]);
   const [at, setAt] = useState(index);
   const field = rows[at];
   const patch = (changes: Partial<ShapeProperty>) =>
     setRows(rows.map((v, i) => (i === at ? { ...v, ...changes } : v)));
   const numeric = field && (field.kind === "number" || field.kind === "duration");
+  const format = (f: ShapeProperty) =>
+    f.kind === "text"
+      ? f.uppercase === undefined
+        ? "@"
+        : d(f.uppercase ? "upper" : "lower")
+      : f.kind === "list"
+        ? f.choices.join("；")
+        : f.kind === "number"
+          ? d(f.format)
+          : d(f.kind);
+  const nameRef = useCallback((node: HTMLInputElement | null) => node?.select(), []);
   return (
-    <Modal title={d("define")} onClose={close} className="w-dialog-w max-w-full max-h-full">
+    <Modal
+      centeredTitle
+      title={d("define")}
+      onClose={close}
+      className="w-properties-width h-properties-height max-w-full max-h-full"
+    >
       <form
-        className="flex min-h-0 flex-col text-sm"
+        className="flex min-h-0 flex-1 flex-col px-6 pb-6 text-xs"
         onSubmit={async (e) => {
           e.preventDefault();
           if (await save(rows.map((f) => ({ ...f, name: f.name.trim() })))) close();
         }}
       >
-        <div className="flex min-h-0 flex-col gap-3 overflow-auto p-5">
-          <div className="h-40 shrink-0 overflow-auto border border-border">
-            <table className="w-full table-fixed text-left text-xs">
-              <thead className="sticky top-0 bg-secondary">
+        <div className="min-h-0 flex-1 overflow-auto">
+          {field && (
+            <fieldset key={at} className="flex min-w-0 gap-4 pt-2">
+              <div className="min-w-0 flex-1 space-y-4">
+                <label className="flex items-center">
+                  <span className="w-16 shrink-0">{d("name")}</span>
+                  <input
+                    ref={nameRef}
+                    className={control}
+                    required
+                    autoFocus
+                    value={field.name}
+                    onChange={(e) => patch({ name: e.target.value })}
+                  />
+                </label>
+                <label className="flex items-center">
+                  <span className="w-16 shrink-0">{d("type")}</span>
+                  <select
+                    className={control}
+                    value={propertyKind(field)}
+                    onChange={(e) => {
+                      const kind = kinds.find((k) => k === e.target.value);
+                      if (kind)
+                        patch({
+                          ...property(field.name, kind),
+                          uppercase: undefined,
+                          prompt: field.prompt,
+                        });
+                    }}
+                  >
+                    {kinds.map((k) => (
+                      <option key={k} value={k}>
+                        {d(k)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center">
+                  <span className="w-16 shrink-0">{d("format")}</span>
+                  {field.kind === "list" ? (
+                    <input
+                      aria-label={d("choices")}
+                      className={control}
+                      required
+                      placeholder={d("example")}
+                      defaultValue={field.choices.join("；")}
+                      onChange={(e) => {
+                        const choices = listChoices(e.target.value);
+                        patch({
+                          choices,
+                          value: choices.includes(field.value) ? field.value : (choices[0] ?? ""),
+                        });
+                      }}
+                    />
+                  ) : field.kind === "text" ? (
+                    <select
+                      className={control}
+                      value={
+                        field.uppercase === undefined
+                          ? "normal"
+                          : field.uppercase
+                            ? "upper"
+                            : "lower"
+                      }
+                      onChange={(e) =>
+                        patch({
+                          uppercase:
+                            e.target.value === "normal" ? undefined : e.target.value === "upper",
+                        })
+                      }
+                    >
+                      {["normal", "upper", "lower"].map((key) => (
+                        <option key={key} value={key}>
+                          {key === "normal" && field.uppercase === undefined ? "@" : d(key)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input className={control} readOnly value={format(field)} />
+                  )}
+                </label>
+                <label className="flex items-center">
+                  <span className="w-16 shrink-0">{d("value")}</span>
+                  <FieldValue field={field} change={(value) => patch({ value })} />
+                </label>
+              </div>
+              <fieldset
+                className="w-2/5 min-w-0 space-y-4 disabled:text-disabled"
+                disabled={!numeric}
+              >
+                <label className="flex h-6 items-center justify-between">
+                  {d("decimals")}
+                  <select
+                    className={cn(control, "w-16 disabled:bg-muted")}
+                    value={field.decimals}
+                    onChange={(e) => patch({ decimals: Number(e.target.value) })}
+                  >
+                    {[0, 1, 2, 3, 4, 5, 6].map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex h-6 items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={field.grouping}
+                    onChange={(e) => patch({ grouping: e.target.checked })}
+                  />
+                  {d("grouping")}
+                </label>
+                <label className="block">
+                  <span className="mb-4 flex h-6 items-center">{d("unit")}</span>
+                  <input
+                    className={cn(control, "disabled:bg-muted")}
+                    list="property-units"
+                    value={field.unit}
+                    onChange={(e) => patch({ unit: e.target.value })}
+                  />
+                </label>
+                <datalist id="property-units">
+                  {(field.format === "currency"
+                    ? ["¥", "$", "€", "£", "USD", "CNY"]
+                    : field.kind === "duration"
+                      ? ["s", "min", "h", "d"]
+                      : ["mm", "cm", "m", "km", "kg", "g", "pt"]
+                  ).map((unit) => (
+                    <option key={unit}>{unit}</option>
+                  ))}
+                </datalist>
+              </fieldset>
+            </fieldset>
+          )}
+          <div className="flex h-10 items-center pl-16 text-muted-foreground">
+            {numeric && (
+              <span className="truncate">
+                {d("preview")}　{display(field)}
+              </span>
+            )}
+          </div>
+          {field && (
+            <label className="flex items-center">
+              <span className="w-16 shrink-0">{d("prompt")}</span>
+              <textarea
+                className={cn(control, "h-16 resize-none py-1")}
+                value={field.prompt}
+                onChange={(e) => patch({ prompt: e.target.value })}
+              />
+            </label>
+          )}
+          <div className="flex h-10 items-center">{d("choices")}</div>
+          <div className="h-properties-list overflow-auto rounded-md border border-border">
+            <table className="w-full table-fixed text-center text-xs">
+              <thead className="sticky top-0 bg-background">
                 <tr>
-                  {["name", "type", "value", "prompt"].map((key) => (
-                    <th className="px-3 py-2 font-medium" key={key}>
+                  {["name", "type", "format", "value", "description"].map((key) => (
+                    <th
+                      className="h-7 border-b border-r border-border font-medium last:w-1/3 last:border-r-0"
+                      key={key}
+                    >
                       {d(key)}
                     </th>
                   ))}
@@ -120,183 +295,70 @@ function Definition({
                     key={i}
                     aria-selected={at === i}
                     onClick={() => setAt(i)}
-                    className={cn(
-                      "cursor-pointer border-t border-border hover:bg-menu-hover",
-                      i === at && "bg-accent text-primary",
-                    )}
+                    className={cn("cursor-pointer hover:bg-menu-hover", i === at && "bg-secondary")}
                   >
-                    {[f.name || d("new"), d(f.kind), display(f), f.prompt].map((text, j) => (
-                      <td className="truncate px-3 py-1.5" key={j} title={text}>
-                        {j === 0 ? (
-                          <button
-                            type="button"
-                            className="block w-full truncate text-left"
-                            onClick={() => setAt(i)}
-                          >
-                            {text}
-                          </button>
-                        ) : (
-                          text
-                        )}
-                      </td>
-                    ))}
+                    {[f.name, d(propertyKind(f)), format(f), display(f), f.prompt].map(
+                      (text, j) => (
+                        <td className="h-7 truncate px-1" key={j} title={text}>
+                          {j === 0 ? (
+                            <button
+                              type="button"
+                              className="block w-full truncate"
+                              onClick={() => setAt(i)}
+                            >
+                              {text}
+                            </button>
+                          ) : (
+                            text
+                          )}
+                        </td>
+                      ),
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <div className="flex gap-2">
+          <div className="flex h-10 items-center gap-2">
             <Button
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon"
+              title={d("new")}
+              aria-label={d("new")}
               disabled={rows.length >= 128}
               onClick={() => {
                 setAt(rows.length);
-                setRows([...rows, property("")]);
+                setRows([...rows, property(nextName(rows, d("base")))]);
               }}
             >
-              {d("new")}
+              <CirclePlus size={17} />
             </Button>
             <Button
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon"
+              aria-label={t("common.delete")}
+              title={t("common.delete")}
               disabled={!field}
               onClick={() => {
                 setRows(rows.filter((_, i) => i !== at));
                 setAt(Math.max(0, at - 1));
               }}
             >
-              {t("common.delete")}
+              <Trash2 size={16} />
             </Button>
           </div>
-          {field && (
-            <fieldset
-              key={at}
-              className="grid min-w-0 grid-cols-2 gap-x-6 gap-y-3 border-t border-border pt-3"
-            >
-              <label className="flex flex-col gap-1">
-                {d("name")}
-                <input
-                  className={control}
-                  required
-                  autoFocus={!field.name}
-                  value={field.name}
-                  onChange={(e) => patch({ name: e.target.value })}
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                {d("type")}
-                <select
-                  className={control}
-                  value={field.kind}
-                  onChange={(e) => {
-                    const kind = kinds.find((k) => k === e.target.value);
-                    if (kind) patch({ ...property(field.name, kind), prompt: field.prompt });
-                  }}
-                >
-                  {kinds.map((k) => (
-                    <option key={k} value={k}>
-                      {d(k)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {field.kind === "list" && (
-                <label className="col-span-2 flex flex-col gap-1">
-                  {d("choices")}
-                  <input
-                    className={control}
-                    required
-                    placeholder={d("example")}
-                    defaultValue={field.choices.join("；")}
-                    onChange={(e) => {
-                      const choices = listChoices(e.target.value);
-                      patch({
-                        choices,
-                        value: choices.includes(field.value) ? field.value : (choices[0] ?? ""),
-                      });
-                    }}
-                  />
-                </label>
-              )}
-              <label className="flex min-w-0 flex-col gap-1">
-                {d("value")}
-                <FieldValue field={field} change={(value) => patch({ value })} />
-              </label>
-              <label className="flex flex-col gap-1">
-                {d("prompt")}
-                <input
-                  className={control}
-                  value={field.prompt}
-                  onChange={(e) => patch({ prompt: e.target.value })}
-                />
-              </label>
-              {numeric && (
-                <>
-                  <label className="flex flex-col gap-1">
-                    {d("format")}
-                    <select
-                      className={control}
-                      value={field.format}
-                      onChange={(e) => patch({ format: e.target.value as ShapeProperty["format"] })}
-                    >
-                      {["decimal", "currency", "percent", "scientific"].map((k) => (
-                        <option value={k} key={k}>
-                          {d(k)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    {d("unit")}
-                    <input
-                      className={control}
-                      value={field.unit}
-                      onChange={(e) => patch({ unit: e.target.value })}
-                    />
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <label className="flex-1">
-                      {d("decimals")}
-                      <select
-                        className={control}
-                        value={field.decimals}
-                        onChange={(e) => patch({ decimals: Number(e.target.value) })}
-                      >
-                        {[0, 1, 2, 3, 4, 5, 6].map((v) => (
-                          <option key={v}>{v}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={field.grouping}
-                        onChange={(e) => patch({ grouping: e.target.checked })}
-                      />
-                      {d("grouping")}
-                    </label>
-                  </div>
-                  <div className="truncate text-muted-foreground">
-                    {d("preview")}
-                    <div className="truncate py-1 text-foreground">{display(field)}</div>
-                  </div>
-                </>
-              )}
-            </fieldset>
-          )}
         </div>
-        <footer className="flex items-center justify-end gap-3 border-t border-border px-5 py-3">
+        <footer className="flex items-center justify-end gap-4 pt-2">
           {error && (
             <span role="alert" className="mr-auto text-xs text-destructive">
               {error}
             </span>
           )}
-          <Button type="submit" disabled={busy}>
-            {t("common.confirm")}
-          </Button>
-          <Button variant="outline" onClick={close}>
+          <Button size="sm" className="w-selection-action" variant="secondary" onClick={close}>
             {t("common.cancel")}
+          </Button>
+          <Button size="sm" className="w-selection-action" type="submit" disabled={busy}>
+            {t("common.confirm")}
           </Button>
         </footer>
       </form>
@@ -308,12 +370,10 @@ export function ShapeDataPanel({
   scene,
   item,
   commit,
-  close,
 }: {
   scene: SceneDto;
   item: RenderItem | null;
   commit: (id: string, fields: ShapeProperty[]) => Promise<void>;
-  close: () => void;
 }) {
   const { t, d, display } = useLabels();
   const menu = useContextMenuAnchor();
@@ -353,7 +413,7 @@ export function ShapeDataPanel({
   const finishEdit = () => {
     const next = editing;
     setEditing(null);
-    if (next && next.value !== fields[at]?.value)
+    if (next && next.name === fields[at]?.name && next.value !== fields[at]?.value)
       void save(fields.map((f, i) => (i === at ? next : f)));
   };
   const actions = [
@@ -369,23 +429,21 @@ export function ShapeDataPanel({
   ];
   return (
     <section data-shape-data className="flex min-h-0 flex-1 flex-col text-sm">
-      <header className="flex items-center justify-between border-b border-border px-3 py-2">
-        <h2 className="font-medium">{d("title")}</h2>
-        <Button size="icon" variant="ghost" aria-label={t("common.close")} onClick={close}>
-          <X size={16} />
-        </Button>
+      <header className="flex h-8 shrink-0 items-center border-b border-border px-5 font-medium">
+        {d("heading")}
       </header>
-      <div className="flex items-center px-2 py-1">
+      <div className="flex justify-center py-3">
         <Button
-          size="sm"
-          variant="ghost"
+          variant="outline"
           disabled={readonly}
-          onClick={() => setDialog(fields.length ? at : 0)}
+          className="w-40 text-xs disabled:bg-secondary"
+          onClick={() => setDialog(at)}
         >
-          <ListPlus size={16} />
-          {d("define")}
+          {d("title")}
         </Button>
-        <div className="ml-auto flex">
+      </div>
+      {fields.length > 0 && (
+        <div className="flex justify-end px-4 pb-1">
           {actions.map(({ key, icon: Icon, disabled, run }) => {
             const title = key === "delete" ? t("common.delete") : d(key);
             return (
@@ -403,13 +461,9 @@ export function ShapeDataPanel({
             );
           })}
         </div>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto border-t border-border">
-        {(!item || item.locked || !fields.length) && (
-          <p className="p-4 text-xs text-muted-foreground">
-            {d(!item ? "choose" : item.locked ? "locked" : "empty")}
-          </p>
-        )}
+      )}
+      <div className="min-h-0 flex-1 overflow-auto px-5">
+        {item?.locked && <p className="p-4 text-xs text-muted-foreground">{d("locked")}</p>}
         {fields.map((f, i) => (
           <div
             key={f.name}
@@ -482,10 +536,9 @@ export function ShapeDataPanel({
           {error}
         </p>
       )}
-      <footer className="border-t border-border p-3">
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => setDialog("export")}>
-          <FileOutput size={15} />
-          {d("export")}
+      <footer className="border-t border-border px-6 py-3">
+        <Button className="w-full text-xs" disabled={busy} onClick={() => setDialog("export")}>
+          {d("download")}
         </Button>
       </footer>
       {menu.anchor && (

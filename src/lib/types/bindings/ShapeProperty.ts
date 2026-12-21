@@ -2,4 +2,8 @@
 import type { NumberFormat } from "./NumberFormat";
 import type { PropertyType } from "./PropertyType";
 
-export type ShapeProperty = { name: string, kind: PropertyType, value: string, prompt: string, choices: Array<string>, format: NumberFormat, decimals: number, grouping: boolean, unit: string, };
+export type ShapeProperty = { name: string, kind: PropertyType, value: string, prompt: string, choices: Array<string>, format: NumberFormat, decimals: number, grouping: boolean, unit: string, 
+/**
+ * 字符显示格式只改变呈现，编辑和保存仍用原文。
+ */
+uppercase?: boolean, };

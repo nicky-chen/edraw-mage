@@ -788,7 +788,8 @@
     "shadowKind": "Shadow kind",
     "shadowDistance": "Distance",
     "shadowAngle": "Angle",
-    "slides": "Slides"
+    "slides": "Slides",
+    "properties": "Property"
   },
   "status": {
     "pages": "Pages",
@@ -2163,9 +2164,6 @@
   "shapeData": {
     "title": "Shape properties",
     "define": "Define shape data",
-    "export": "Export properties",
-    "choose": "Select one shape to edit its properties.",
-    "empty": "Click Define shape data to add a property.",
     "locked": "This shape is locked. Its properties are read-only.",
     "new": "New",
     "edit": "Edit property",
@@ -2201,7 +2199,7 @@
     "document": "Entire document",
     "pictures": "Include pictures",
     "plain": "Without pictures",
-    "merge": "Merge and count identical shapes on each page",
+    "merge": "Yes, show counts for identical shapes",
     "noData": "No properties to export.",
     "header": "Header row",
     "pageName": "Page",
@@ -2211,6 +2209,30 @@
     "picture": "Picture",
     "failed": "Export failed. Check the file or select fewer shapes.",
     "busy": "Exporting…",
-    "preview": "Preview"
+    "preview": "Preview",
+    "heading": "Data properties",
+    "download": "Export data",
+    "base": "Property",
+    "description": "Description",
+    "stats": "Shape counts",
+    "pageTotal": "Shapes on this page: {{n}}",
+    "selectionTotal": "Selected shapes: {{n}}",
+    "total": "Total: {{n}}",
+    "shapes": "Shapes",
+    "lines": "Lines",
+    "texts": "Text",
+    "summary": "All pages",
+    "detail": "By type",
+    "normal": "Normal",
+    "upper": "Uppercase",
+    "lower": "Lowercase",
+    "options": "Export options",
+    "combine": "Merge identical shapes",
+    "no": "No",
+    "template": "Template settings",
+    "default": "Default template",
+    "custom": "Custom spreadsheet template",
+    "upload": "Upload template",
+    "hint": "Choose an XLSX up to 5 MB. Titles and matching columns on sheet 1 are used. Other columns are appended. Formatting and formulas are omitted."
   }
 }
