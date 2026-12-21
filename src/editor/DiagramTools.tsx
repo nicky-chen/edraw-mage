@@ -1,3 +1,4 @@
+import { connectedShapes } from "@/lib/templateWorkspace";
 import { useState, useRef } from "react";
 import { ChevronDown } from "lucide-react";
 import { ContextMenu, type ContextMenuEntry } from "@/components/ui/ContextMenu";
@@ -65,27 +66,16 @@ export function DiagramTools({
           a.arrange({ kind: "lane", action: { kind: "duplicate" } }),
         );
       } else {
-        connected("process");
-        connected("decision");
-        connected(ws.subcategory === "data" ? "stored_data" : "terminator");
+        connectedShapes(ws).forEach(connected);
         button("ribbon.connector", () => a.setTool("connector"));
       }
       break;
     case "network":
-      connected("network_switch");
-      connected(
-        ws.subcategory === "security"
-          ? "firewall"
-          : ws.subcategory === "wireless"
-            ? "wireless_ap"
-            : "workstation",
-      );
-      connected("server_rack");
+      connectedShapes(ws).forEach(connected);
       button("diagram.ports", () => a.setTool("ports"));
       break;
     case "architecture":
-      connected("rectangle");
-      connected("cylinder");
+      connectedShapes(ws).forEach(connected);
       layout();
       button("ribbon.layers", a.openLayers);
       break;
@@ -93,7 +83,8 @@ export function DiagramTools({
       if (ws.subcategory === "timeline") button("ribbon.timeline", a.openTimeline);
       if (ws.subcategory === "concept") layout();
       if (ws.subcategory === "kanban") properties();
-      if (item.shape) connected(item.shape);
+      if (connectedShapes(ws).length) connectedShapes(ws).forEach(connected);
+      else if (item.shape) connected(item.shape);
       button("diagram.duplicate", () => a.clipboard("duplicate"));
       button("diagram.edit", edit);
       break;
@@ -179,7 +170,7 @@ function TreeSelect({ topics }: { topics: boolean }) {
       items={(["branch", "peers", "level", "chart"] as const).map((scope) => ({
         kind: "item",
         id: scope,
-        label: t("diagram.scope." + (topics && scope === "peers" ? "topics" : scope)),
+        label: t(`diagram.scope.${topics && scope === "peers" ? "topics" : scope}`),
         onPick: () => a.selectByKind(["shape"], undefined, scope),
       }))}
     />
@@ -204,7 +195,7 @@ function TopicNumbers({ item }: { item: RenderItem }) {
       items: [0, 1, 2, 3, 4].map((levels) => ({
         kind: "checkbox",
         id: format + levels,
-        label: t("diagram.numbers." + levels),
+        label: t(`diagram.numbers.${levels}`),
         checked: item.numbering?.format === format && item.numbering.levels === levels,
         onPick: () => a.arrange({ kind: "topic_numbers", rule: { format, levels } }),
       })),

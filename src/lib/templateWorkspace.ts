@@ -347,11 +347,40 @@ export function defaultGroups(ws: TemplateWorkspace, ids: string[]) {
   );
 }
 
+// 浮栏提供可直接接出的后继节点。框架、分隔线和标题不作为普通步骤参与连接。
+const successors: Record<string, ShapeKind[]> = {
+  basic: ["process", "decision", "terminator"],
+  creative: ["chevron_right", "circle", "flag"],
+  data: ["process", "data", "stored_data"],
+  swimlane: ["process", "decision", "document"],
+  bpmn: ["process", "diamond", "circle"],
+  event: ["circle", "decision", "delay"],
+  idef: ["rectangle", "process", "data"],
+  sdl: ["manual_input", "process", "display"],
+  workflow: ["process", "predefined_process", "decision"],
+  audit: ["document", "decision", "stored_data"],
+  topology: ["network_switch", "network_router", "workstation"],
+  security: ["network_switch", "firewall", "server_rack"],
+  wireless: ["wireless_ap", "network_switch", "workstation"],
+  datacenter: ["server_rack", "network_switch", "cylinder"],
+  system: ["rectangle", "cylinder", "server_rack"],
+  layered: ["rectangle", "list_block", "cylinder"],
+  microservice: ["hexagon", "rounded_rectangle", "cylinder"],
+  deployment: ["server_rack", "workstation", "network_switch"],
+  cloud: ["cloud", "server_rack", "cylinder"],
+  concept: ["ellipse", "rounded_rectangle"],
+  fishbone: ["rectangle", "arrow_right"],
+};
+
+export function connectedShapes(ws: TemplateWorkspace) {
+  return successors[ws.subcategory] ?? [];
+}
+
 export function nextShape(ws?: TemplateWorkspace, current?: ShapeKind | null): ShapeKind {
   if (!ws) return "rounded_rectangle";
   switch (ws.category) {
     case "flowchart":
-      return "process";
+      return connectedShapes(ws)[0] ?? "process";
     case "org":
       return current?.startsWith("org_") ? current : "org_position";
     case "mindmap":
@@ -365,7 +394,7 @@ export function nextShape(ws?: TemplateWorkspace, current?: ShapeKind | null): S
             ? "workstation"
             : (current ?? "workstation");
     case "architecture":
-      return ws.subcategory === "microservice" ? "hexagon" : "rectangle";
+      return connectedShapes(ws)[0] ?? "rectangle";
     case "common":
       return current ?? palettes[ws.subcategory]?.[0] ?? "rectangle";
     default:

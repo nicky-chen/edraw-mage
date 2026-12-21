@@ -20,6 +20,28 @@ const sections = [
 ];
 const charts = ["line", "bar", "pie", "compare", "radar", "bubble"];
 const movies = ["chart", "mindmap", "flowchart"];
+function relatedTopics(section: string, sub: string) {
+  switch (section) {
+    case "flowchart":
+      if (sub === "bpmn") return ["swimlane", "connect"];
+      if (["audit", "workflow", "data"].includes(sub)) return ["data", "connect"];
+      return ["connect", "layout"];
+    case "network":
+      return ["ports", sub === "datacenter" ? "data" : "connect"];
+    case "architecture":
+      return ["layers", ["layered", "deployment"].includes(sub) ? "layout" : "connect"];
+    case "common":
+      if (sub === "concept" || sub === "fishbone") return ["connect", "layout"];
+      if (sub === "kanban" || sub === "list") return ["data", "layers"];
+      return ["timeline", "data"];
+    case "mindmap":
+      return ["layout", "connect"];
+    case "org":
+      return ["data", "layout"];
+    default:
+      return [];
+  }
+}
 export function WorkspaceGuide({
   ws,
   insertChart,
@@ -47,6 +69,10 @@ export function WorkspaceGuide({
         return t("autoLayout.title");
       case "connect":
         return t("ribbon.connector");
+      case "ports":
+        return t("diagram.ports");
+      case "layers":
+        return t("ribbon.layers");
       case "library":
         return t("library.more");
       case "data":
@@ -63,7 +89,17 @@ export function WorkspaceGuide({
   };
   const heading =
     section === initial && section !== "chart" ? t(`start.sub.${ws.subcategory}`) : title(section);
-  const tips = (id: string) => t(`guide.tips.${id}`);
+  // 子类名与图表或面板入口可能同名。子类提示单独取词条，动作仍按所在章节分派。
+  const tips = (id: string) => {
+    if (
+      section === initial &&
+      id === entries[0] &&
+      !["chart", "gantt"].includes(section) &&
+      !["classic", "company", "timeline", "swimlane"].includes(sub)
+    )
+      return t(`guide.sub.${sub}`);
+    return t(`guide.tips.${id}`);
+  };
   const entries =
     section === "chart"
       ? ["chart", ...new Set([sub || "line", "radar", "bubble"])]
@@ -72,13 +108,7 @@ export function WorkspaceGuide({
         : [
             ...new Set([
               ["swimlane", "timeline"].includes(sub) ? sub : section,
-              ...(section === "flowchart"
-                ? ["swimlane", "connect"]
-                : section === "common"
-                  ? ["timeline", "data"]
-                  : section === "network"
-                    ? ["connect", "layout"]
-                    : ["layout", "data"]),
+              ...relatedTopics(section, sub),
               "library",
             ]),
           ];
@@ -114,6 +144,8 @@ export function WorkspaceGuide({
         insertChart(templateChart("chart_" + id, t) ?? sampleChart(id as ChartKind)),
       );
     if (id === "chart") return button(t("insertMenu.echarts"), () => a.openMaterials("echarts"));
+    if (id === "ports") return button(title(id), () => a.setTool("ports"));
+    if (id === "layers") return button(title(id), a.openLayers);
     if (id === "layout") return button(title(id), a.openLayout);
     if (id === "data") return button(title(id), () => a.openPanel("properties"));
     if (id === "connect") return button(title(id), () => a.setTool("connector"));

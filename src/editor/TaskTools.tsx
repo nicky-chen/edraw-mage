@@ -43,7 +43,7 @@ export function TaskTools({ item, task }: { item: RenderItem; task: TaskView }) 
     <div
       role="toolbar"
       aria-label={t("start.sub.gantt")}
-      className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md border bg-background p-1 text-xs shadow-sm"
+      className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md border bg-background p-1 text-xs"
     >
       {task.editable_name && (
         <input
@@ -80,7 +80,7 @@ export function TaskTools({ item, task }: { item: RenderItem; task: TaskView }) 
         >
           {["low", "normal", "high"].map((v, i) => (
             <option key={v} value={i}>
-              {t("task." + v)}
+              {t(`task.${v}`)}
             </option>
           ))}
         </select>
@@ -113,11 +113,11 @@ export function TaskTools({ item, task }: { item: RenderItem; task: TaskView }) 
           <div
             role="group"
             aria-label={t("task.schedule")}
-            className="absolute inset-x-0 top-full mx-auto mt-1 grid w-64 max-w-full gap-2 rounded-md border bg-background p-3 shadow-md"
+            className="absolute inset-x-0 top-full mx-auto mt-1 grid w-64 max-w-full gap-2 rounded-md border bg-background p-3"
           >
             {(["start", "end"] as const).map((kind) => (
               <label key={kind + task[kind]} className="flex items-center justify-between gap-2">
-                {t("task." + kind)}
+                {t(`task.${kind}`)}
                 <input
                   className={field}
                   type="date"

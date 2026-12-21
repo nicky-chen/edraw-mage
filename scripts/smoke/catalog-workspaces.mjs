@@ -13,6 +13,7 @@ try {
   await withBridge(":memory:", async (call, url) => {
     const { categories } = await call("template_catalog", { zoom: 1 });
     await p.goto(url);
+    const tips = new Map();
     let count = 0,
       total = 0;
     for (const category of categories.filter((c) => c.id !== "featured")) {
@@ -54,6 +55,21 @@ try {
             const palette = p.locator('[data-library="workspace"] [draggable=true]');
             await palette.first().waitFor();
             assert.equal(await palette.count(), 8, sub.id);
+            await guide.locator("li button").first().click();
+            const text = await guide.locator("li p").first().textContent();
+            assert(text.length > 12 && !text.includes("guide."), sub.id);
+            assert(
+              !tips.has(text) || tips.get(text) === sub.id,
+              sub.id + " shares instructions with " + tips.get(text),
+            );
+            tips.set(text, sub.id);
+            assert((await guide.locator("li div button").count()) > 0, sub.id);
+            await guide.getByRole("searchbox").fill(text.slice(0, 6));
+            assert.equal(
+              await guide.locator("li button").first().textContent(),
+              zh.start.sub[sub.id],
+            );
+            await guide.getByRole("searchbox").fill("");
           }
           total++;
           await p.getByRole("tab", { name: "首页", exact: true }).click();
@@ -62,6 +78,7 @@ try {
       console.log(category.id, total);
     }
     assert.deepEqual(errors, []);
+    assert.equal(tips.size, 36);
     console.log("catalog OK", count, "subcategories", total, "templates");
   });
 } finally {
