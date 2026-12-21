@@ -183,8 +183,10 @@ with sqlite3.connect(sys.argv[1]) as db:
       zoom,
     });
     const times = [];
+    const snapping = process.env.EM_SNAP === "1";
+    metrics.snap = snapping;
     for (let i = 1; i <= 14; i++) {
-      const req = { x: original.x + i, y: original.y + i, zoom, shift: false, snap: false };
+      const req = { x: original.x + i, y: original.y + i, zoom, shift: false, snap: snapping };
       const t = performance.now();
       const frame = begin.gesture_token
         ? await call("gesture_frame", { token: begin.gesture_token, point: req })
@@ -194,7 +196,9 @@ with sqlite3.connect(sys.argv[1]) as db:
       if (i === 14) {
         metrics.frameBytes = Buffer.byteLength(JSON.stringify(frame));
         metrics.frameItems = frame.items.length;
-        assert.equal(frame.items.find((e) => e.id === hit.id).x, original.x + i);
+        const x = frame.items.find((e) => e.id === hit.id).x;
+        if (snapping) assert(Math.abs(x - original.x - i) <= 8);
+        else assert.equal(x, original.x + i);
       }
     }
     metrics.roundTripMedianMs = +times

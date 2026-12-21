@@ -1502,7 +1502,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
             let stationary = if modifiers.snap_allowed() {
                 stationary_bounds(editor, &originals)
             } else {
-                Vec::new()
+                Default::default()
             };
             let snap_result = snap::snap_move_if(
                 Some(modifiers.snap_allowed()),
@@ -1552,7 +1552,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 let stationary = if modifiers.snap_allowed() && !modifiers.shift {
                     stationary_bounds(editor, originals)
                 } else {
-                    Vec::new()
+                    Default::default()
                 };
                 snap::snap_resize(
                     Some(modifiers.snap_allowed()),
@@ -1858,10 +1858,13 @@ fn freehand_anchor(editor: &Editor, id: &str) -> Option<Point> {
 }
 
 /// 未选中、未锁定元素的呈现包围盒（吸附的静止参照）。
-fn stationary_bounds(editor: &Editor, moving: &[Element]) -> Vec<Bounds> {
+fn stationary_bounds<'a>(editor: &'a Editor, moving: &[Element]) -> std::borrow::Cow<'a, [Bounds]> {
     let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
-        return Vec::new();
+        return Default::default();
     };
+    if let Some(plan) = &editor.render_plan {
+        return plan.snap_bounds(page);
+    }
     let ids: std::collections::HashSet<_> = moving.iter().map(|e| &e.base().id).collect();
     page.elements
         .iter()
@@ -1875,7 +1878,8 @@ fn stationary_bounds(editor: &Editor, moving: &[Element]) -> Vec<Bounds> {
             Element::Connector(_) => element_bounds(&render::presented_base(page, element)),
             _ => element_bounds(element.base()),
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .into()
 }
 
 /// 按 id 找到页内元素的可变几何。

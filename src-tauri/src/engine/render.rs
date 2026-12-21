@@ -491,6 +491,8 @@ impl SceneBase {
 pub(crate) struct GestureRenderPlan {
     indices: Vec<usize>,
     fixed: Option<Bounds>,
+    stationary: Vec<Bounds>,
+    changing_edges: Vec<(usize, usize)>,
 }
 
 impl GestureRenderPlan {
@@ -501,6 +503,8 @@ impl GestureRenderPlan {
     ) -> Self {
         let mut indices = Vec::new();
         let mut fixed = None;
+        let mut stationary = Vec::new();
+        let mut changing_edges = Vec::new();
         // 编号随树的拓扑和兄弟顺序变化，断开分支时原来的编号也要消失。
         let numbered = page
             .elements
@@ -517,8 +521,9 @@ impl GestureRenderPlan {
             .enumerate()
             .filter(|(_, e)| !layers::is_hidden(page, e));
         for ((index, element), extent) in visible.zip(bounds) {
+            let direct = moving.contains(element.base().id.as_str());
             let affected = !moving.is_empty()
-                && (moving.contains(element.base().id.as_str())
+                && (direct
                     || match element {
                         Element::Shape(shape) => numbered || shape.task.is_some(),
                         // 非相邻障碍也能改变直角线路径。跳线还依赖其他线的交叉位置。
@@ -530,13 +535,34 @@ impl GestureRenderPlan {
                         }
                         _ => false,
                     });
+            if !moving.is_empty() && !direct && !layers::is_locked(page, element) {
+                if affected && matches!(element, Element::Connector(_)) {
+                    changing_edges.push((stationary.len(), index));
+                }
+                stationary.push(extent);
+            }
             if affected {
                 indices.push(index);
             } else {
                 fixed = Some(fixed.map_or(extent, |b: Bounds| b.union(extent)));
             }
         }
-        Self { indices, fixed }
+        Self {
+            indices,
+            fixed,
+            stationary,
+            changing_edges,
+        }
+    }
+
+    // 静止图形共用起手时的呈现框；随端点和障碍变化的线仍按当下的路线吸附。
+    pub fn snap_bounds(&self, page: &Page) -> std::borrow::Cow<'_, [Bounds]> {
+        let mut bounds = std::borrow::Cow::Borrowed(self.stationary.as_slice());
+        for &(slot, index) in &self.changing_edges {
+            bounds.to_mut()[slot] =
+                super::geom::element_bounds(&presented_base(page, &page.elements[index]));
+        }
+        bounds
     }
 
     pub fn frame(

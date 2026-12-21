@@ -421,10 +421,15 @@ fn snap_axis(
 
     let mut best: Option<(f64, f64)> = None;
 
-    // 点吸附：锚点对锚点
+    // 点吸附：点可以跨行跨列，不能使用下方的间距筛选。
+    let moving_anchors = anchors(moving);
     for stationary_bounds in stationary {
-        for moving_anchor in anchors(moving) {
-            for stationary_anchor in anchors(*stationary_bounds) {
+        let fixed_anchors = anchors(*stationary_bounds);
+        for moving_anchor in moving_anchors {
+            for stationary_anchor in fixed_anchors {
+                if moving_anchor == stationary_anchor && threshold >= 0. {
+                    return (0., Some(stationary_anchor));
+                }
                 consider(
                     &mut best,
                     stationary_anchor - moving_anchor,
@@ -435,6 +440,28 @@ fn snap_axis(
         }
     }
 
+    // 间距要求左框与移动框在另一轴重叠，右框只要求与左框重叠。
+    // 用全部可能左框的范围筛两端，避免漏掉跨行大容器另一侧的右框；保留原顺序以保证等距时的优先级。
+    let candidates;
+    let stationary = if stationary.len() > 64 {
+        let span = stationary
+            .iter()
+            .copied()
+            .filter(|&b| overlaps_other(moving, b))
+            .reduce(Bounds::union);
+        let Some(span) = span else {
+            return best.map_or((0., None), |(d, g)| (d, Some(g)));
+        };
+        candidates = stationary
+            .iter()
+            .copied()
+            .filter(|&b| overlaps_other(span, b))
+            .collect::<Vec<_>>();
+        candidates.as_slice()
+    } else {
+        stationary
+    };
+
     // 间距吸附：一对静止元素之间的空隙（另一轴区间要有重叠，空隙才看得见）
     for (i, first) in stationary.iter().enumerate() {
         for second in stationary.iter().skip(i + 1) {
@@ -443,10 +470,13 @@ fn snap_axis(
             } else {
                 (second, first)
             };
+            if !overlaps_other(moving, *left) || !overlaps_other(*left, *right) {
+                continue;
+            }
             let (left_max, right_min) = (max_of(*left), min_of(*right));
             let gap = right_min - left_max;
             // 该对自身要有看得见的空隙，移动框也要与它们在另一轴上同处一段（跟 excalidraw 一致）
-            if gap <= 0.0 || !overlaps_other(*left, *right) || !overlaps_other(moving, *left) {
+            if gap <= 0.0 {
                 continue;
             }
             // 空隙中置
@@ -558,6 +588,25 @@ mod tests {
         );
         assert!((result.delta.x - 6.0).abs() < 1e-9 && (result.delta.y - 6.0).abs() < 1e-9);
         assert_eq!(result.guides.len(), 2);
+    }
+
+    #[test]
+    fn large_page_gap_candidates_keep_the_far_end_of_a_spanning_neighbor() {
+        // 右框与移动框不相交，但与左框重叠，仍然应该吸到左侧等间距。
+        let moving = bounds(0., 0., 10., 10.);
+        let left = bounds(43., 0., 10., 100.);
+        let right = bounds(83., 90., 10., 10.);
+        let mut stationary = vec![right, left];
+        let expected = snap_axis(Axis::X, moving, &stationary, 8.);
+        assert_eq!(expected, (3., Some(13.)));
+        for i in 0..120 {
+            stationary.push(bounds(500. + i as f64 * 40., 500., 20., 20.));
+        }
+        assert_eq!(snap_axis(Axis::X, moving, &stationary, 8.), expected);
+        // 点对齐仍可引用远处元素；两个同距离的点按原顺序取第一个。
+        stationary.push(bounds(1., 700., 10., 10.));
+        stationary.push(bounds(-1., 800., 10., 10.));
+        assert_eq!(snap_axis(Axis::X, moving, &stationary, 8.), (1., Some(1.)));
     }
 
     #[test]
