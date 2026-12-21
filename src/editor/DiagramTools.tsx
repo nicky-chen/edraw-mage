@@ -2,7 +2,10 @@ import { connectedShapes, hasLanes } from "@/lib/templateWorkspace";
 import { useState, useRef } from "react";
 import { ChevronDown } from "lucide-react";
 import { ContextMenu, type ContextMenuEntry } from "@/components/ui/ContextMenu";
-import { TaskTools, type EditTask } from "./TaskTools";
+import { CardMapping } from "./CardMapping";
+import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import { TaskTools } from "./TaskTools";
 import { useTranslation } from "react-i18next";
 import { NumberField } from "@/components/ui/NumberField";
 import { dashArray, LINE_DASHES } from "@/lib/styleOptions";
@@ -14,21 +17,24 @@ import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 
 export function DiagramTools({
   item,
-  editTask,
+  arrange,
   branch,
   add,
   edit,
 }: {
   item: RenderItem;
-  editTask: EditTask;
+  arrange: (action: ArrangeAction) => Promise<SceneDto | null>;
   branch: (action: BranchAction) => void;
   add: (shape: ShapeKind) => void;
   edit: () => void;
 }) {
   const { t } = useTranslation();
   const a = useEditorActions();
+  const [mapping, setMapping] = useState(false);
   const ws = a.scene?.doc.workspace;
   if (!ws || item.locked) return null;
+  if (mapping && a.scene && ws.category === "org")
+    return <CardMapping scene={a.scene} apply={arrange} close={() => setMapping(false)} />;
   const toolbarStyle =
     "absolute inset-x-1 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs " +
     (hasLanes(ws) && a.view.pinLaneTitles ? "bottom-10" : "top-7");
@@ -72,7 +78,14 @@ export function DiagramTools({
   }
   if (item.kind !== "shape") return null;
   if (item.task)
-    return <TaskTools key={item.id} item={item} task={item.task} editTask={editTask} />;
+    return (
+      <TaskTools
+        key={item.id}
+        item={item}
+        task={item.task}
+        editTask={(action) => arrange({ kind: "task", id: item.id, action })}
+      />
+    );
   const lane = hasLanes(ws) && item.shape === "container" && item.rotation === 0;
   const tools: { label: string; click: () => void }[] = [];
   const button = (key: string, click: () => void) => tools.push({ label: t(key), click });
@@ -98,7 +111,10 @@ export function DiagramTools({
         }
       }
       layout();
-      if (ws.category === "org") properties();
+      if (ws.category === "org") {
+        properties();
+        button("cards.map", () => setMapping(true));
+      }
       break;
     case "flowchart":
       if (lane) {
@@ -180,6 +196,18 @@ export function DiagramTools({
             onCommit={(value) => a.arrange({ kind: "lane", action: { kind, value } })}
           />
         ))}
+      {ws.category === "org" && (
+        <DiagramMenu
+          label={t("cards.reflow")}
+          items={[false, true].map((right) => ({
+            kind: "item",
+            id: right ? "right" : "down",
+            label: t(right ? "cards.right" : "cards.down"),
+            disabled: !a.scene?.selection?.fold_handles?.some((h) => !h.upstream && !h.folded),
+            onPick: () => a.arrange({ kind: "reflow_branch", right }),
+          }))}
+        />
+      )}
       {ws.category === "org" && (
         <select
           aria-label={t("diagram.cardStyle")}

@@ -2377,6 +2377,23 @@
     "upload": "Upload template",
     "hint": "Choose an XLSX up to 5 MB. Titles and matching columns on sheet 1 are used. Other columns are appended. Formatting and formulas are omitted."
   },
+  "cards": {
+    "map": "Map fields",
+    "hint": "First row contains headers. Empty cells clear mapped text fields.",
+    "choose": "Open CSV / TSV",
+    "input": "Paste spreadsheet data with headers",
+    "column": "Match column",
+    "match": "Match against",
+    "title": "Card title",
+    "attribute": "Property name",
+    "skip": "Skip",
+    "preview": "{{n}} rows, showing up to 5",
+    "failed": "Check encoding, unique matches, property types and locked cards.",
+    "invalid": "Check columns and mappings. Choose at most one title column.",
+    "reflow": "Arrange branch",
+    "down": "Top to bottom",
+    "right": "Left to right"
+  },
   "diagram": {
     "org": {
       "child": "Add subordinate",

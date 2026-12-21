@@ -679,6 +679,13 @@ pub enum ArrangeAction {
     TopicRelation {
         target: String,
     },
+    MapCards {
+        property: Option<String>,
+        rows: Vec<super::org::CardUpdate>,
+    },
+    ReflowBranch {
+        right: bool,
+    },
 }
 
 /// 排列的参照物：选择集的包围盒，或整页。

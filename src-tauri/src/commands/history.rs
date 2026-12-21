@@ -55,6 +55,8 @@ pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind
             LaneAction::Add | LaneAction::Divider { .. } => HistoryKind::Insert,
             _ => HistoryKind::Resize,
         }),
+        ArrangeAction::MapCards { .. } => Some(HistoryKind::ShapeData),
+        ArrangeAction::ReflowBranch { .. } => Some(HistoryKind::Edit),
         ArrangeAction::TopicRelation { .. } => Some(HistoryKind::Insert),
         ArrangeAction::TopicMark { .. }
         | ArrangeAction::SetBranchFold { .. }

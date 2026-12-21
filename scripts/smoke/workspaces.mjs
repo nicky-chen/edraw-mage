@@ -39,7 +39,7 @@ const start = async (cat, sub, name) => {
   return result;
 };
 const figure = (id) => p.locator('[data-element-id="' + id + '"]');
-let chartId, ganttId, mindId;
+let chartId, ganttId, mindId, orgId;
 try {
   await withBridge(db, async (call, url) => {
     await p.goto(url);
@@ -319,6 +319,15 @@ try {
         await shot(category + "-tools");
         if (category === "org") {
           const toolbar = p.getByRole("toolbar", { name: "公司组织结构图" });
+          orgId = doc.doc.id;
+          await btn("重排分支", toolbar).click();
+          const reflow = await fire("arrange", () =>
+            p.getByRole("menuitem", { name: "向右排列", exact: true }).click(),
+          );
+          assert(reflow.items.some((e, i) => e.x !== doc.items[i].x));
+          const restore = await fire("undo", () => p.keyboard.press("Control+z"));
+          assert.deepEqual(restore.items, doc.items);
+          await figure(source.id).click();
           await btn("选择", toolbar).click();
           await shot("org-select");
           const branch = await fire("selection_by_kind", () =>
@@ -342,7 +351,23 @@ try {
             () => document.querySelector('select[aria-label="卡片样式"]')?.value === "org_card",
           );
           assert.equal((await scene()).items.find((e) => e.id === source.id).shape, "org_card");
-          await figure(source.id).click();
+          await btn("字段映射", toolbar).click();
+          const fields = p.getByRole("dialog").filter({ hasText: "字段映射" });
+          await fields
+            .getByRole("textbox", { name: /粘贴含表头/ })
+            .fill("部门\t负责人\t新标题\n开发组\t甲\t研发一组\n测试组\t乙\t质量组");
+          await fields.getByRole("combobox", { name: "新标题" }).selectOption("title");
+          await shot("org-fields");
+          const mapped = await fire("arrange", () => btn("应用", fields).click());
+          assert.equal(mapped.items.find((e) => e.raw_text === "质量组").properties[0].value, "乙");
+          const reset = await fire("undo", () => p.keyboard.press("Control+z"));
+          assert(reset.items.some((e) => e.raw_text === "测试组" && !e.properties));
+          await fire("redo", () => p.keyboard.press("Control+Shift+z"));
+          await p.keyboard.press("Escape");
+          await btn("添加下属", toolbar).waitFor({state:"detached"});
+          const picked = await fire("selection_pick", () => figure(source.id).click());
+          assert.deepEqual(picked.selection.ids, [source.id]);
+          await btn("添加下属", toolbar).waitFor();
         }
         if (category === "mindmap") {
           const tools = p.getByRole("toolbar", { name: "经典思维导图" });
@@ -423,6 +448,8 @@ try {
     assert.deepEqual(errors, []);
   });
   await withBridge(db, async (call) => {
+    const org = await call("doc_open", { id: orgId, zoom: 1 });
+    assert.equal(org.scene.items.find((e) => e.raw_text === "研发一组").properties[0].value, "甲");
     const mind = await call("doc_open", { id: mindId, zoom: 1 });
     assert(mind.scene.items.some((e) => e.topic_mark === "star" && e.raw_text === "渠道合作"));
     assert(mind.scene.items.some((e) => e.topic_relation));

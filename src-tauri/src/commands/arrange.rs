@@ -400,6 +400,13 @@ fn plan_arrange(
         ArrangeAction::Boolean { operation } => {
             crate::engine::boolean::apply(page, &selected, operation)?
         }
+        ArrangeAction::MapCards {
+            ref property,
+            ref rows,
+        } => crate::engine::org::update(page, property.as_deref(), rows)?,
+        ArrangeAction::ReflowBranch { right } => {
+            crate::engine::org::reflow(page, &selected, right)?
+        }
         ArrangeAction::AutoLayout { ref plan } => {
             crate::engine::layout::arrange(page, &selected, plan)?
         }
