@@ -38,7 +38,7 @@ export type StyleChange = Omit<StyleRequest, "zoom">;
 
 /** 画布工具：选择（默认）/ 绘图（「形状」工具：拖出矩形、椭圆或画一条线）/ 文本（点一下或拖出一个文本框）/
  *  连接线（拖一条线，可以是自由曲线）/ 连接点（给图形加 / 拖 / 删自定义连接点）。 */
-export type Tool = "select" | "lasso" | "draw" | "text" | "connector" | "ports" | "textFrame" | "shapeText" | "textAdjust" | "penTool" | "moveAnchor" | "addAnchor" | "deleteAnchor" | "convertAnchor";
+export type Tool = "select" | "laneDivider" | "lasso" | "draw" | "text" | "connector" | "ports" | "textFrame" | "shapeText" | "textAdjust" | "penTool" | "moveAnchor" | "addAnchor" | "deleteAnchor" | "convertAnchor";
 
 /** 「形状」工具当前画的东西；`line` 是线条工具（用不带箭头的直线承载）。 */
 export type DrawingShape = "rectangle" | "ellipse" | "rounded_rectangle" | "pentagon" | "star5" | "quarter_arc" | "spiral";

@@ -1259,6 +1259,7 @@ pub fn handle_connector_insert(
             text: None,
             avoid: true,
             added: None,
+            lane_divider: None,
             samples: Vec::new(),
         });
         // 新连接线进当前层
@@ -1372,6 +1373,7 @@ pub fn handle_connected_shape_insert(
             text: None,
             avoid: true,
             added: None,
+            lane_divider: None,
             samples: Vec::new(),
         };
         // 新图形和这条连接线都进当前层

@@ -231,6 +231,7 @@ mod tests {
             style: LineStyle::default(),
             text: None,
             added: None,
+            lane_divider: None,
             samples: Vec::new(),
             avoid: true,
         };

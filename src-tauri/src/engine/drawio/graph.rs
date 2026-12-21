@@ -430,6 +430,7 @@ impl Cell<'_, '_> {
             avoid: false,
             samples: vec![],
             added: None,
+            lane_divider: None,
             text: (!text.content.is_empty()).then_some(text),
             style: LineStyle {
                 color: line.color,

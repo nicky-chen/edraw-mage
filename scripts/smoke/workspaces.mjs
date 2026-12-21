@@ -135,6 +135,26 @@ try {
         const row = lanes[0];
         await figure(row.id).click({ position: { x: 15, y: 10 } });
         await btn("复制泳道").waitFor();
+        await btn("分割线").click();
+        await p.getByText(/点击泳道内部/).waitFor();
+        await p.keyboard.press("Escape");
+        await btn("分割线").click();
+        const divided = await fire("arrange", () =>
+          figure(row.id).click({ position: { x: 112, y: 8 } }),
+        );
+        const divider = divided.items.find((i) => i.lane_divider);
+        assert.equal(divider.dash, "dash");
+        assert.deepEqual(divided.selection.ids, [divider.id]);
+        await btn("分割线样式").click();
+        await shot("lane-divider");
+        const styled = await fire("element_style_set", () =>
+          p.getByRole("menuitemcheckbox", { name: "点线", exact: true }).click(),
+        );
+        assert.equal(styled.items.find((i) => i.id === divider.id).dash, "dot");
+        const deleted = await fire("element_delete", () => btn("删除分割线").click());
+        assert.deepEqual(deleted.items, doc.items);
+        await figure(row.id).click({ position: { x: 15, y: 10 } });
+
         const copy = await fire("arrange", () => btn("复制泳道").click());
         const selected = copy.items.find((e) => e.id === copy.selection.ids[0]);
         assert.equal(selected.shape, "container");

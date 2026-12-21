@@ -537,6 +537,7 @@ impl Builder<'_> {
                     .then(|| TextProps::new(message.label.clone(), self.style.text.clone())),
                 avoid: false,
                 added: None,
+                lane_divider: None,
                 samples: Vec::new(),
             }));
         }

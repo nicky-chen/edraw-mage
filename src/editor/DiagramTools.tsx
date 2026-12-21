@@ -5,7 +5,8 @@ import { ContextMenu, type ContextMenuEntry } from "@/components/ui/ContextMenu"
 import { TaskTools } from "./TaskTools";
 import { useTranslation } from "react-i18next";
 import { NumberField } from "@/components/ui/NumberField";
-import { useEditorActions } from "@/lib/editorActions";
+import { dashArray, LINE_DASHES } from "@/lib/styleOptions";
+import { strokePatch, styleChange, useEditorActions } from "@/lib/editorActions";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
@@ -24,7 +25,50 @@ export function DiagramTools({
   const { t } = useTranslation();
   const a = useEditorActions();
   const ws = a.scene?.doc.workspace;
-  if (!ws || item.locked || item.kind !== "shape") return null;
+  if (!ws || item.locked) return null;
+  if (item.kind === "connector" && item.lane_divider) {
+    return (
+      <div
+        role="toolbar"
+        aria-label={t("diagram.divider")}
+        className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs"
+      >
+        <DiagramMenu
+          label={t("diagram.dividerStyle")}
+          items={LINE_DASHES.map(({ id, value }) => ({
+            kind: "checkbox",
+            id,
+            label: (
+              <span className="flex items-center gap-3">
+                <svg width="70" height="14" aria-hidden>
+                  <path
+                    d="M1 7 H69"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.5}
+                    strokeDasharray={dashArray(value, 1.5) ?? undefined}
+                  />
+                </svg>
+                {t(`panel.option.dash${id}`)}
+              </span>
+            ),
+            disabled: item.protection?.style,
+            checked: item.dash === value,
+            onPick: () => a.setStyle(styleChange({ stroke: strokePatch({ dash: value }) })),
+          }))}
+        />
+        <button
+          type="button"
+          className="rounded-sm px-2 py-1 enabled:hover:bg-menu-hover disabled:text-disabled"
+          disabled={item.protection?.delete}
+          onClick={a.remove}
+        >
+          {t("diagram.dividerRemove")}
+        </button>
+      </div>
+    );
+  }
+  if (item.kind !== "shape") return null;
   if (item.task) return <TaskTools key={item.id} item={item} task={item.task} />;
   const lane =
     ws.category === "flowchart" &&
@@ -61,6 +105,8 @@ export function DiagramTools({
       if (lane) {
         if (!item.protection?.text) button("diagram.laneTitle", edit);
         button("diagram.vertical", a.toggleVerticalText);
+        if (!item.protection?.connect && !item.group_id)
+          button("diagram.divider", () => a.setTool("laneDivider"));
         button("diagram.addLane", () => a.arrange({ kind: "lane", action: { kind: "add" } }));
         button("diagram.copyLane", () =>
           a.arrange({ kind: "lane", action: { kind: "duplicate" } }),

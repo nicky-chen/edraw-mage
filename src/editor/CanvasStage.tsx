@@ -2344,6 +2344,15 @@ export function CanvasStage({
       }
     }
     const point = toDoc(event);
+    if (tool === "laneDivider") {
+      event.preventDefault();
+      if (event.button === 0) {
+        const result = await session.arrange({ kind: "lane", action: { kind: "divider", at: point } }, zoom);
+        if (!result?.items.some(item => item.lane_divider && result.selection?.ids.includes(item.id))) return;
+      }
+      onToolChange("select");
+      return;
+    }
     if (event.button === 2) {
       // 右键：先让选择集跟上指针下的元素（已在选择集里就不动——多选的右键菜单作用于整个选择集；
       // 空白处会清空选择）。菜单在随后的 contextmenu 里开，用的是这次拾取回来的场景
@@ -2909,7 +2918,7 @@ export function CanvasStage({
       ? "cursor-grab"
       : formatBrush !== null
         ? "cursor-copy"
-        : tool === "connector" || tool === "draw" || tool === "ports" || tool === "lasso" || pathTool || tool==="textFrame" || tool==="textAdjust"
+        : tool === "connector" || tool === "draw" || tool === "ports" || tool === "laneDivider" || tool === "lasso" || pathTool || tool==="textFrame" || tool==="textAdjust"
           ? "cursor-crosshair"
           : tool === "text" || tool==="shapeText"
             ? "cursor-text"

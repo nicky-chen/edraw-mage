@@ -2370,7 +2370,11 @@
       "3": "First three levels",
       "4": "First four levels",
       "remove": "Remove numbering"
-    }
+    },
+    "divider": "Divider",
+    "dividerPick": "Click inside a lane to add a divider. Press Esc to cancel.",
+    "dividerStyle": "Divider style",
+    "dividerRemove": "Delete divider"
   },
   "guide": {
     "video": "Video tutorials",

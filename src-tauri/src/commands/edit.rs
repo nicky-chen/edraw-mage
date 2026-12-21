@@ -564,6 +564,7 @@ pub fn handle_gesture_begin(
                     text: None,
                     avoid: avoid.unwrap_or(true),
                     added: Some(ops::next_connector_order(page)),
+                    lane_divider: None,
                     samples: Vec::new(),
                 });
                 // 新连接线进当前层
@@ -4891,6 +4892,7 @@ mod tests {
             style: Default::default(),
             text: None,
             added: None,
+            lane_divider: None,
             samples: vec![
                 Point::new(250.0, 150.0),
                 Point::new(300.0, 220.0),

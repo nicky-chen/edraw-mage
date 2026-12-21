@@ -406,6 +406,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub numbering: Option<super::topic_numbers::TopicNumbering>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub lane_divider: Option<bool>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -556,7 +559,11 @@ pub fn render_element(
             item
         }
         Element::Image(image) => render_image(base, image),
-        Element::Connector(connector) => render_connector(page, base, connector, measurer, jumps),
+        Element::Connector(connector) => {
+            let mut item = render_connector(page, base, connector, measurer, jumps);
+            item.lane_divider = connector.lane_divider;
+            item
+        }
     }
 }
 
@@ -628,6 +635,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         properties: base.properties.clone(),
         task: None,
         numbering: None,
+        lane_divider: None,
         links: base.link.as_ref().and_then(|link| link.links.clone()),
         line_cap: None,
         arrow_scale: None,
@@ -2311,6 +2319,7 @@ mod tests {
             text: None,
             avoid: true,
             added: None,
+            lane_divider: None,
             samples: Vec::new(),
         }
     }
@@ -3090,6 +3099,7 @@ mod tests {
             text: None,
             avoid: true,
             added: None,
+            lane_divider: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();
@@ -3175,6 +3185,7 @@ mod tests {
             text: None,
             avoid: true,
             added: None,
+            lane_divider: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();

@@ -723,6 +723,7 @@ impl Sketch {
             text,
             avoid: true,
             added: None,
+            lane_divider: None,
             samples: Vec::new(),
         }));
     }

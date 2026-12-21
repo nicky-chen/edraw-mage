@@ -553,6 +553,9 @@ pub struct ConnectorElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub added: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub lane_divider: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -1841,6 +1844,7 @@ mod tests {
             text: None,
             avoid: true,
             added: None,
+            lane_divider: None,
             samples: Vec::new(),
         });
         let json = serde_json::to_string(&connector).expect("serialize");
@@ -1899,6 +1903,7 @@ mod tests {
             text: None,
             avoid: false,
             added: None,
+            lane_divider: None,
             samples: Vec::new(),
         };
         let json = serde_json::to_value(&connector).expect("serialize");
@@ -2042,6 +2047,7 @@ mod tests {
                     text: None,
                     avoid: true,
                     added: None,
+                    lane_divider: None,
                     samples: Vec::new(),
                 }),
             ],
@@ -2230,6 +2236,7 @@ mod tests {
                 text: None,
                 avoid: true,
                 added: None,
+                lane_divider: None,
                 samples: Vec::new(),
             }),
         ] {

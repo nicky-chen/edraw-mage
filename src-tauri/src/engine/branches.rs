@@ -210,6 +210,7 @@ pub fn insert(
         avoid: true,
         samples: vec![],
         added: None,
+        lane_divider: None,
     };
     let mut elements = [Element::Shape(node), Element::Connector(line)];
     for e in &mut elements {

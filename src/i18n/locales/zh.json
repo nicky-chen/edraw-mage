@@ -2370,7 +2370,11 @@
       "3": "编号前三层",
       "4": "编号前四层",
       "remove": "移除编号"
-    }
+    },
+    "divider": "分割线",
+    "dividerPick": "点击泳道内部添加分割线，按 Esc 取消",
+    "dividerStyle": "分割线样式",
+    "dividerRemove": "删除分割线"
   },
   "guide": {
     "video": "视频教程",

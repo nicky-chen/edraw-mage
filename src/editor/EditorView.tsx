@@ -721,6 +721,7 @@ export function EditorView({
         setEditingId(editTarget);
       } else if (event.key === "Escape") {
         setTool("select");
+        if (tool === "laneDivider") return;
         setFormatBrush(null);
         setFormatBrushLocked(false);
         // 拖动中按 Esc：取消这次拖动（文档回到拖动之前），选择集保留
@@ -1705,6 +1706,11 @@ export function EditorView({
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
           <div className="relative flex min-w-0 flex-1 flex-col">
             {stage}
+            {tool === "laneDivider" && (
+              <div role="status" className="pointer-events-none absolute inset-x-1 top-7 z-10 mx-auto w-fit rounded-md border bg-background px-3 py-2 text-xs shadow-sm">
+                {t("diagram.dividerPick")}
+              </div>
+            )}
             {scene?.selection?.smart?.rule && !editingId && view.actionButton && tool === "select" && (
               <SmartShapeTools />
             )}

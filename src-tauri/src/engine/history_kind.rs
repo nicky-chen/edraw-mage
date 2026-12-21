@@ -568,6 +568,7 @@ mod tests {
             text: None,
             avoid: true,
             added: None,
+            lane_divider: None,
             samples: Vec::new(),
         };
         element.base.id = id.to_string();
