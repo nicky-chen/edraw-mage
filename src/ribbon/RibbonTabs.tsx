@@ -5,7 +5,7 @@ import { PageFieldMenu } from "./PageFieldMenu";
 import { PageSetupDialog } from "./PageSetupDialog";
 import { ProjectContext } from "@/components/Projects";
 import { TextSettingsDialog } from "./TextSettingsDialog";
-import { canSaveSymbol, selectionCaps } from "@/lib/selectionCaps";
+import { canSaveSymbol, selectionCaps, symbolEditCaps } from "@/lib/selectionCaps";
 import { DesignDefaults } from "./DesignDefaults";
 import {AiContext,AI_TASKS} from "@/components/LocalAi";
 import {Bot,Workflow,ImagePlus,ScanSearch,BookOpen,Scissors,Eraser,WandSparkles,TextCursor,ScanText} from "lucide-react";
@@ -720,9 +720,9 @@ function SymbolsTab() {
     <>
       <RibbonGroup label={g("library")}>
         <Stack>
-          <SmallButton icon="newLibrary" label={b("newLibrary")} onClick={newLibrary} />
+          <SmallButton iconSize={20} icon="newLibrary" label={b("newLibrary")} onClick={newLibrary} />
           {/* 预定义库 = 符号库目录对话框 */}
-          <SmallButton
+          <SmallButton iconSize={20}
             icon="predefinedLibrary"
             label={b("predefinedLibrary")}
             onClick={openLibraryDialog}
@@ -753,7 +753,9 @@ function SymbolsTab() {
               <button type="button" key={name} title={label} aria-label={label}
                 aria-pressed={selected} onClick={() => setDrawTool(name)}
                 className={cn("flex h-7 w-8 items-center justify-center rounded-sm hover:bg-menu-hover", selected && "bg-accent")}>
-                <DrawingGlyph name={name} size={20} />
+                {name === "line" ? (
+                  <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden><path d="M3 3 17 17" strokeLinecap="round"/></svg>
+                ) : <DrawingGlyph name={name} size={20} />}
               </button>
             );
           })}
@@ -764,6 +766,7 @@ function SymbolsTab() {
       </RibbonGroup>
       <RibbonGroup label={g("symbolEdit")}>
         <RibbonMenu icon="textTool" label={b("textTool")} trigger={BigSplitTrigger}
+          disabled={!symbolEditCaps(scene).text} description={t("symbolPorts.single")}
           triggerProps={{arrowLabel:t("ribbon.moreOptionsNamed",{name:b("textTool")}),
             active:["text","textFrame","shapeText","textAdjust"].includes(tool),
             onMain:()=>setTool(tool==="text"?"select":"text")}}>

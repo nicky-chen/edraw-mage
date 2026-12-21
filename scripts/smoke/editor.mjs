@@ -370,6 +370,15 @@ try {
         const tools = p.locator("[data-symbol-tools] button");
         assert.equal(await tools.count(), 8);
         assert(await button("保存符号").isDisabled());
+        const contextual = ["文本工具","文本工具更多选项","连接点工具","连接点工具更多选项","符号数据"];
+        for(const name of contextual) assert(await button(name).isDisabled(),name);
+        const boundaries = await p.locator('[data-ribbon-tab="symbols"] > div').evaluateAll(groups=>groups.map(g=>Math.round(g.getBoundingClientRect().right)));
+        if(p.viewportSize().width===1454){
+          const baseline=[105,740,985,1295,1375];
+          assert.equal(boundaries.length,baseline.length);
+          boundaries.forEach((x,i)=>assert(Math.abs(x-baseline[i])<8,JSON.stringify(boundaries)));
+        }
+        console.log("符号分组右界",boundaries);
         await snap("symbol-tools");
         await button("铅笔工具").click();
         const stroke = (await draw(540, 360, 165, 60)).items[0];
@@ -448,6 +457,7 @@ try {
               console.log("图形文字输入、重绘、缩放、移动和五步撤销通过");
             }
             if(kind==="pentagon"){
+              for(const name of contextual) assert(await button(name).isEnabled(),name);
               const arrow=button("连接点工具更多选项");
               await arrow.click();
               const auto=p.getByRole("menuitem",{name:"自动添加连接点"});

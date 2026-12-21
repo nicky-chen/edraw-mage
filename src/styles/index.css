@@ -266,7 +266,27 @@
 [data-ribbon-tab="advanced"] button.h-14 > svg:first-child {
   @apply h-5 w-5;
 }
+[data-ribbon-tab="symbols"] { --command-ink: var(--ribbon-ink); }
 [data-ribbon-tab="symbols"] button.h-6 { @apply h-8; }
+[data-ribbon-tab="symbols"] > div:nth-child(2) { @apply pr-5; }
+[data-ribbon-tab="symbols"] [data-big-command="select"] { @apply min-w-0; }
+[data-ribbon-tab="symbols"] > div:nth-child(3) { @apply pl-2 pr-1.5; }
+[data-ribbon-tab="symbols"] > div:nth-child(2) > div:first-child { @apply gap-x-1; }
+[data-ribbon-tab="symbols"] [data-big-command="pencil"] { @apply ml-2; }
+[data-ribbon-tab="symbols"] [data-big-command="pencil"]::before {
+  content: "";
+  @apply absolute -left-1.5 top-0 h-14 border-l border-border;
+}
+[data-ribbon-tab="symbols"] > div:nth-child(3) button { @apply gap-0.5 px-1; }
+[data-ribbon-tab="symbols"] > div:nth-child(3) .grid { @apply gap-x-0; }
+[data-ribbon-tab="symbols"] > div:nth-child(4) > div:first-child { @apply gap-x-0.5; }
+[data-ribbon-tab="symbols"] .design-split > button:first-child { @apply pt-1; }
+[data-ribbon-tab="symbols"] .design-split:has(button:disabled) { @apply bg-transparent; }
+[data-ribbon-tab="symbols"] button:disabled > svg.text-icon-ink { @apply opacity-40; }
+[data-ribbon-tab="symbols"] .design-split button:disabled > svg.text-tertiary { @apply text-disabled; }
+[data-ribbon-tab="symbols"] [data-symbol-tools] { @apply gap-y-0 pt-0.5; }
+[data-ribbon-tab="symbols"] [data-symbol-tools] svg { @apply stroke-ribbon-ink; }
+[data-ribbon-tab="symbols"] [data-symbol-tools] path { stroke-width: 2; }
 [data-ribbon-tab="symbols"] button[aria-pressed="true"] { @apply bg-menu-hover text-foreground; }
 
 .arrange-grid svg {

@@ -8290,6 +8290,7 @@ describe("自由曲线连接线与连接点工具", () => {
 
   it("连接点工具：提示与标记；点图形加连接点、Alt 点标记删除、拖标记开手势", async () => {
     const { container } = await openEditorWith({
+      selection: selectionOfRect,
       custom_ports: [{ element: "e1", index: 0, x: 130, y: 100 }],
     });
     // 「符号」选项卡里的「连接点工具」是切换按钮

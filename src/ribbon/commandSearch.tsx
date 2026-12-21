@@ -1,5 +1,5 @@
 import { booleanActions } from "./booleanActions";
-import { canBoolean, canSaveSymbol } from "@/lib/selectionCaps";
+import { canBoolean, canSaveSymbol, symbolEditCaps } from "@/lib/selectionCaps";
 import { MORE_FORMATS } from "@/lib/export";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -411,19 +411,19 @@ const COMMANDS: CommandEntry[] = [
     tab: "symbols",
     groupKey: "ribbon.groups.symbolEdit",
     labelKey: "ribbon.textTool",
-    run: ({ actions }) => actions.setTool("text"),
+    run: ({ actions }) => { if(symbolEditCaps(actions.scene).text) actions.setTool("text"); },
   },
   {
     id: "symbols.textFrame", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
-    labelKey:"symbolText.frame", run:({actions})=>actions.setTool("textFrame"),
+    labelKey:"symbolText.frame", run:({actions})=> { if(symbolEditCaps(actions.scene).text) actions.setTool("textFrame"); },
   },
   {
     id: "symbols.shapeText", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
-    labelKey:"symbolText.shape", run:({actions})=>actions.setTool("shapeText"),
+    labelKey:"symbolText.shape", run:({actions})=> { if(symbolEditCaps(actions.scene).text) actions.setTool("shapeText"); },
   },
   {
     id: "symbols.textAdjust", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
-    labelKey:"symbolText.adjust", run:({actions})=>actions.setTool("textAdjust"),
+    labelKey:"symbolText.adjust", run:({actions})=> { if(symbolEditCaps(actions.scene).text) actions.setTool("textAdjust"); },
   },
   {
     id:"symbols.symbolData",tab:"symbols",groupKey:"ribbon.groups.symbolEdit",

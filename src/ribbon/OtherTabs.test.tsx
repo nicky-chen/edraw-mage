@@ -89,12 +89,12 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 5、设计 0、视图 0、符号 9、高级 4", () => {
+  it("禁用项的数量：插入 5、设计 0、视图 0、符号 13、高级 4", () => {
     const expected: Record<string, number> = {
       insert: 5,
       design: 0,
       view: 0,
-      symbols: 9,
+      symbols: 13,
       advanced: 4,
     };
     for (const tab of OTHER_TABS) {
@@ -107,6 +107,11 @@ describe("五个选项卡不留空壳", () => {
   it.each(OTHER_TABS)("「%s」里禁用的控件都带统一提示（挂在外层），且不带下拉箭头", (tab) => {
     renderTab(tab);
     for (const control of disabledControls()) {
+      if(tab==="symbols" && ["文本工具","连接点工具","文本工具更多选项","连接点工具更多选项"].includes(nameOf(control))){
+        expect(control).toBeDisabled();
+        if(nameOf(control).endsWith("更多选项"))expect(control).toHaveAttribute("aria-haspopup","menu");
+        continue;
+      }
       if (tab === "insert" && ["超链接更多选项", "注释更多选项"].includes(nameOf(control))) {
         expect(control).toHaveAttribute("aria-haspopup","menu");
         expect(control).toBeDisabled();
@@ -794,8 +799,24 @@ describe("符号选项卡", () => {
     expect(screen.getByRole("button", { name: "选择" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("空选区及锁定时，符号工具的主体和下拉都不能触发",()=>{
+    for(const locked of [false,true]){
+      const scene=testScene({selection:locked?{ids:["e1"]}:null});
+      scene.items[0].locked=locked;
+      const {unmount,actions}=renderTab("symbols",{scene});
+      for(const name of ["文本工具","连接点工具","文本工具更多选项","连接点工具更多选项"]){
+        const control=screen.getByRole("button",{name});
+        expect(control).toBeDisabled();
+        fireEvent.click(control);
+      }
+      expect(actions.setTool).not.toHaveBeenCalled();
+      expect(screen.queryByRole("menu")).toBeNull();
+      unmount();
+    }
+  });
+
   it("文本工具切到文本工具", () => {
-    const { actions } = renderTab("symbols");
+    const { actions } = renderTab("symbols",{scene:testScene({selection:{ids:["e1"]}})});
     const text = screen.getByRole("button", { name: "文本工具" });
     expect(text).toHaveAttribute("aria-pressed", "false");
     expect(text).toBeEnabled();
@@ -804,7 +825,7 @@ describe("符号选项卡", () => {
   });
 
   it("文本工具箭头只打开三项菜单，选中后各自进入独立模式",()=>{
-    const {actions}=renderTab("symbols");
+    const {actions}=renderTab("symbols",{scene:testScene({selection:{ids:["e1"]}})});
     for(const [i,mode] of ["textFrame","shapeText","textAdjust"].entries()){
       fireEvent.click(screen.getByRole("button",{name:"文本工具更多选项"}));
       const rows=screen.getAllByRole("menuitem");
@@ -815,7 +836,7 @@ describe("符号选项卡", () => {
     }
   });
   it("连接点工具切换到连接点工具", () => {
-    const { actions } = renderTab("symbols");
+    const { actions } = renderTab("symbols",{scene:testScene({selection:{ids:["e1"]}})});
     const port = screen.getByRole("button", { name: "连接点工具" });
     expect(port).toHaveAttribute("aria-pressed", "false");
     expect(port).toBeEnabled();

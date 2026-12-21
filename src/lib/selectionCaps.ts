@@ -199,3 +199,10 @@ export function canReorder(scene:SceneDto|null,order:Reorder){
  if(!selection||selection.all_locked) return false;
  return (order==="to_front"||order==="forward"?selection.can_raise:selection.can_lower)??true;
 }
+
+/** 符号编辑区操作的是选中的图形。开始页工具可先激活再点画布。 */
+export function symbolEditCaps(scene: SceneDto | null) {
+  const { count, focus } = selectionCaps(scene);
+  const ports = count === 1 && focus?.kind === "shape" && !focus.locked;
+  return { ports, text: ports && !focus.protection?.text && !focus.protection?.select };
+}

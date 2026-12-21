@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CirclePlus, Trash2 } from "lucide-react";
 import { useEditorActions } from "@/lib/editorActions";
-import { selectionCaps } from "@/lib/selectionCaps";
+import { selectionCaps, symbolEditCaps } from "@/lib/selectionCaps";
 import { hoverRow } from "./branchHover";
 import { BigSplitTrigger } from "./designGroup";
 import { RibbonBranch } from "./RibbonBranch";
@@ -71,12 +71,14 @@ function PortChoices() {
 
 export function SymbolPorts() {
   const { t } = useTranslation();
-  const { tool, setTool } = useEditorActions();
+  const { tool, setTool, scene } = useEditorActions();
   const label = t("ribbon.portTool");
   return (
     <RibbonMenu
       icon="portTool"
       label={label}
+      disabled={!symbolEditCaps(scene).ports}
+      description={t("symbolPorts.single")}
       trigger={BigSplitTrigger}
       triggerProps={{
         arrowLabel: t("ribbon.moreOptionsNamed", { name: label }),

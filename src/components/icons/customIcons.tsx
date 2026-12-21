@@ -375,19 +375,13 @@ export const customIcons = {
     </>
   ),
 
-  // ---- 布尔操作：用两个圆的交叠表达结果 ----
-  boolUnion: () => (
-    <>
-      <circle cx="9.5" cy="12" r="5.5" className={`fill-icon-blue-light ${BOX}`} />
-      <circle cx="14.5" cy="12" r="5.5" className={`fill-icon-blue-light ${BOX}`} />
-    </>
-  ),
-  boolCombine: () => (
-    <>
-      <circle cx="9.5" cy="12" r="5.5" className={`fill-icon-blue-light ${BOX}`} />
-      {rect(13, 6.5, 8, 11, `fill-icon-blue-light ${BOX}`)}
-    </>
-  ),
+  // ---- 布尔操作：相同的两片轮廓，突出每项保留的区域 ----
+  boolUnion: () => <path stroke="currentColor" d="M4 4h10v6h6v10H10v-6H4z"/>,
+  boolCombine: () => <path stroke="currentColor" d="M4 4h10v10H4zm6 6h10v10H10z"/>,
+  boolIntersect: () => <g stroke="currentColor"><path opacity=".5" d="M4 4h10v10H4zm6 6h10v10H10z"/><path d="M10 10h4v4h-4z" fill="currentColor"/></g>,
+  boolSubtract: () => <path stroke="currentColor" d="M4 4h10v10H4zm13 6h3v10H10v-3h7z"/>,
+  boolSplit: () => <path stroke="currentColor" d="M3 3h10v4H7v6H3zm7 7h3v3h-3zm7 0h4v11H10v-4h7z"/>,
+  boolClip: () => <path stroke="currentColor" d="M10 10h10v10H10zM7 14H4V4h10v3H7z"/>,
   /** 自由曲线：随手画的一条波浪线，两端带连接点。 */
   freehand: () => (
     <>
@@ -400,33 +394,6 @@ export const customIcons = {
       {dot(19.5, 4, 1.8)}
     </>
   ),
-  boolIntersect: () => (
-    <>
-      <circle cx="9.5" cy="12" r="5.5" className={`fill-white ${BOX}`} />
-      <circle cx="14.5" cy="12" r="5.5" className={`fill-white ${BOX}`} />
-      <path d="M12 7.2a5.5 5.5 0 0 1 0 9.6 5.5 5.5 0 0 1 0-9.6Z" className="fill-icon-blue" />
-    </>
-  ),
-  boolSubtract: () => (
-    <>
-      <circle cx="10" cy="12" r="6" className={`fill-icon-blue-light ${BOX}`} />
-      <circle cx="15.5" cy="12" r="5" className="fill-white" />
-    </>
-  ),
-  boolSplit: () => (
-    <>
-      <path d="M12 3v18" className="stroke-icon-gray" strokeDasharray="2 2" />
-      <circle cx="7" cy="12" r="4.2" className={`fill-icon-blue-light ${BOX}`} />
-      <circle cx="17" cy="12" r="4.2" className={`fill-icon-blue-light ${BOX}`} />
-    </>
-  ),
-  boolClip: () => (
-    <>
-      {rect(4, 4, 16, 16, `fill-icon-blue-light ${BOX}`, 2)}
-      <circle cx="15" cy="15" r="4.5" className="fill-white" />
-    </>
-  ),
-
   // ---- 视图 ----
   viewFirst: () => <path stroke="currentColor" d="M1 3h22M3 3v14h18V3M12 17v5m-4 0h8M10 7l5 3-5 3z" />,
   viewCurrent: () => <><circle cx="12" cy="12" r="10" /><path d="M10 8l6 4-6 4z" /></>,

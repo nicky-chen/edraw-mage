@@ -1,7 +1,7 @@
+import { symbolIcons } from "./symbolIcons";
 import { designIcons } from "./designIcons";
 import type { LucideIcon } from "lucide-react";
 import {
-  Anchor,
   Baseline,
   Bold,
   Box,
@@ -17,12 +17,10 @@ import {
   ChevronsLeft,
   ChevronsRight,
   ChevronsUp,
-  CircleDot,
   CircleHelp,
   Clapperboard,
   Database,
   Download,
-  Eraser,
   Eye,
   EyeOff,
   File,
@@ -33,7 +31,6 @@ import {
   Files,
   FolderInput,
   FolderOpen,
-  FolderPlus,
   Frame,
   Fullscreen,
   GalleryHorizontal,
@@ -46,11 +43,9 @@ import {
   Image as ImageIcon,
   Import,
   Italic,
-  IterationCw,
   LayoutPanelLeft,
   LayoutTemplate,
   Layers,
-  Library,
   Link,
   ListOrdered,
   LockOpen,
@@ -61,11 +56,9 @@ import {
   MonitorPlay,
   MoreHorizontal,
   MousePointerClick,
-  Move,
   MoveHorizontal,
   Palette,
   Paperclip,
-  PenTool,
   Pencil,
   Pilcrow,
   Pin,
@@ -193,17 +186,8 @@ const lucideIcons = {
   fitPage: Maximize,
   pageFit: Scaling,
   // 符号
-  newLibrary: FolderPlus,
-  predefinedLibrary: Library,
-  penTool: PenTool,
   pencil: Pencil,
-  moveAnchor: Move,
-  addAnchor: Anchor,
-  deleteAnchor: Eraser,
-  convertAnchor: IterationCw,
-  portTool: CircleDot,
   symbolData: Database,
-  smartShape: Sparkles,
   saveSymbol: Save,
   // 高级
   historyVersions: History,
@@ -246,13 +230,14 @@ const registry: Record<string, IconDef> = {
   ...Object.fromEntries(
     Object.entries(lucideIcons).map(([name, icon]) => [name, { lucide: icon }]),
   ),
+  ...Object.fromEntries(Object.entries(symbolIcons).map(([name, draw]) => [name, { draw }])),
   ...Object.fromEntries(Object.entries(designIcons).map(([name, draw]) => [name, { draw }])),
   ...Object.fromEntries(Object.entries(customIcons).map(([name, draw]) => [name, { draw }])),
   ...Object.fromEntries(Object.entries(templateIcons).map(([name, draw]) => [name, { draw }])),
 };
 
 export type IconName =
-  keyof typeof designIcons | keyof typeof lucideIcons | keyof typeof customIcons | keyof typeof templateIcons;
+  keyof typeof symbolIcons | keyof typeof designIcons | keyof typeof lucideIcons | keyof typeof customIcons | keyof typeof templateIcons;
 
 export interface IconProps {
   name: IconName;
