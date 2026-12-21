@@ -1,8 +1,5 @@
-//! 二维码（QR Code Model 2）编码：Byte 模式、纠错等级 M、版本 1–10。
-//!
-//! 只产出模块矩阵，不画图、不碰文档：前端拿矩阵自己画 SVG（每模块一个 `<rect>`、留 4 模块静区），
-//! 再把 SVG 当一张图片经 `image_insert` 放进页面。版本按内容字节数取最小的一个（1–10），
-//! 超出第 10 版的容量就报 `invalid_input`。
+//! QR Code Model 2，UTF-8 Byte 模式，版本 1–40，四级纠错。
+//! 保留行优先矩阵，预览与插入共用一份编码结果。
 //!
 //! 算法按 ISO/IEC 18004 实现：数据编码（模式 / 长度 / 终止符 / 补位）→ Reed–Solomon 纠错
 //! （GF(256)，本原多项式 0x11D）→ 按版本分块与交错 → 矩阵布局（定位 / 分隔 / 定时 / 校正图案、
@@ -17,80 +14,90 @@ pub struct QrCode {
     pub modules: Vec<bool>,
 }
 
-/// 支持的版本范围（Byte 模式 + M 级在第 10 版最多 213 字节）。
-pub const MIN_VERSION: u8 = 1;
-pub const MAX_VERSION: u8 = 10;
-/// Byte 模式、纠错等级 M 在支持版本里的最大字节数（第 10 版）。
-pub const MAX_BYTES: usize = 213;
-
-/// 一种纠错块参数：每块的纠错码字数 + 若干组（块数, 每块数据码字数）。
-struct BlockSpec {
-    ec: usize,
-    groups: &'static [(usize, usize)],
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/QrLevel.ts")]
+pub enum QrLevel {
+    L,
+    #[default]
+    M,
+    Q,
+    H,
 }
 
-/// 各版本在纠错等级 M 下的分块参数（ISO/IEC 18004 表 9）。下标即版本号，第 0 项不用。
-const BLOCKS_M: [BlockSpec; 11] = [
-    BlockSpec { ec: 0, groups: &[] },
-    BlockSpec {
-        ec: 10,
-        groups: &[(1, 16)],
-    },
-    BlockSpec {
-        ec: 16,
-        groups: &[(1, 28)],
-    },
-    BlockSpec {
-        ec: 26,
-        groups: &[(1, 44)],
-    },
-    BlockSpec {
-        ec: 18,
-        groups: &[(2, 32)],
-    },
-    BlockSpec {
-        ec: 24,
-        groups: &[(2, 43)],
-    },
-    BlockSpec {
-        ec: 16,
-        groups: &[(4, 27)],
-    },
-    BlockSpec {
-        ec: 18,
-        groups: &[(4, 31)],
-    },
-    BlockSpec {
-        ec: 22,
-        groups: &[(2, 38), (2, 39)],
-    },
-    BlockSpec {
-        ec: 22,
-        groups: &[(3, 36), (2, 37)],
-    },
-    BlockSpec {
-        ec: 26,
-        groups: &[(4, 43), (1, 44)],
-    },
+// ISO/IEC 18004 的码字总数和各级纠错分块参数，以版本号为下标。
+const TOTAL: [usize; 41] = [
+    0, 26, 44, 70, 100, 134, 172, 196, 242, 292, 346, 404, 466, 532, 581, 655, 733, 815, 901, 991,
+    1085, 1156, 1258, 1364, 1474, 1588, 1706, 1828, 1921, 2051, 2185, 2323, 2465, 2611, 2761, 2876,
+    3034, 3196, 3362, 3532, 3706,
+];
+const PARITY: [[usize; 41]; 4] = [
+    [
+        0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28,
+        30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
+    ],
+    [
+        0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28,
+        28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28,
+    ],
+    [
+        0, 13, 22, 18, 26, 18, 24, 18, 22, 20, 24, 28, 26, 24, 20, 30, 24, 28, 28, 26, 30, 28, 30,
+        30, 30, 30, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
+    ],
+    [
+        0, 17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22, 24, 24, 30, 28, 28, 26, 28, 30, 24,
+        30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30,
+    ],
+];
+const BLOCKS: [[usize; 41]; 4] = [
+    [
+        0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13,
+        14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25,
+    ],
+    [
+        0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21,
+        23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49,
+    ],
+    [
+        0, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 10, 12, 16, 12, 17, 16, 18, 21, 20, 23, 23, 25, 27, 29,
+        34, 34, 35, 38, 40, 43, 45, 48, 51, 53, 56, 59, 62, 65, 68,
+    ],
+    [
+        0, 1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16, 16, 18, 16, 19, 21, 25, 25, 25, 34, 30, 32,
+        35, 37, 40, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70, 74, 77, 81,
+    ],
 ];
 
-/// 各版本校正图案的中心坐标（行 = 列，ISO/IEC 18004 附录 E）。下标即版本号。
-const ALIGNMENT: [&[usize]; 11] = [
-    &[],
-    &[],
-    &[6, 18],
-    &[6, 22],
-    &[6, 26],
-    &[6, 30],
-    &[6, 34],
-    &[6, 22, 38],
-    &[6, 24, 42],
-    &[6, 26, 46],
-    &[6, 28, 50],
-];
+impl QrLevel {
+    fn capacity(self, version: usize) -> usize {
+        TOTAL[version] - PARITY[self as usize][version] * BLOCKS[self as usize][version]
+    }
+    fn format(self) -> u16 {
+        match self {
+            Self::L => 1,
+            Self::M => 0,
+            Self::Q => 3,
+            Self::H => 2,
+        }
+    }
+}
 
-/// 纠错等级 M 在格式信息里的两位编码（L=01、M=00、Q=11、H=10）。
-const EC_LEVEL_M: u16 = 0b00;
+fn alignment(version: usize) -> Vec<usize> {
+    if version == 1 {
+        return vec![];
+    }
+    let count = version / 7 + 2;
+    let last = module_count(version) - 7;
+    // 除第一段外均为等长偶数间距。第 32 版按标准取 26。
+    let step = if version == 32 {
+        26
+    } else {
+        2 * (last - 6).div_ceil(2 * (count - 1))
+    };
+    let mut positions = vec![6];
+    positions.extend((0..count - 1).rev().map(|index| last - step * index));
+    positions
+}
+
 /// 格式信息 BCH 码的生成多项式（x^10 + x^8 + x^5 + x^4 + x^2 + x + 1）。
 const FORMAT_GENERATOR: u16 = 0x537;
 /// 格式信息的固定异或掩码（防止全零数据出全零格式串）。
@@ -98,26 +105,29 @@ const FORMAT_XOR: u16 = 0x5412;
 /// 版本信息 BCH 码的生成多项式（x^12 + x^11 + x^10 + x^9 + x^8 + x^5 + x^2 + 1）。
 const VERSION_GENERATOR: u16 = 0x1F25;
 
-/// 把一段文字编成二维码模块矩阵（Byte 模式，UTF-8 字节，纠错等级 M）。
-pub fn encode(text: &str) -> AppResult<QrCode> {
+/// 把一段文字编成二维码模块矩阵（Byte 模式，UTF-8 字节，按指定纠错等级）。
+pub fn encode_level(text: &str, level: QrLevel) -> AppResult<QrCode> {
     let bytes = text.as_bytes();
     if bytes.is_empty() {
         return Err(AppError::InvalidInput("二维码内容不能为空".to_string()));
     }
-    let version = (MIN_VERSION as usize..=MAX_VERSION as usize)
-        .find(|&version| fits(version, bytes.len()))
+    let max_bytes = level.capacity(40) - 3;
+    let version = (1..=40)
+        .find(|&version| {
+            bytes.len() <= level.capacity(version) - (4 + count_bits(version)).div_ceil(8)
+        })
         .ok_or_else(|| {
             AppError::InvalidInput(format!(
-                "二维码内容太长：最多 {MAX_BYTES} 字节（当前 {} 字节）",
+                "二维码内容太长：最多 {max_bytes} 字节（当前 {} 字节）",
                 bytes.len()
             ))
         })?;
-    let data = data_codewords(version, bytes);
-    let codewords = interleave(version, &data);
+    let data = data_codewords(version, bytes, level.capacity(version));
+    let codewords = interleave(version, &data, level);
     let mut grid = Grid::new(module_count(version));
     draw_function_patterns(&mut grid, version);
     draw_codewords(&mut grid, &codewords);
-    let modules = choose_mask(&grid);
+    let modules = choose_mask(&grid, level);
     Ok(QrCode {
         size: grid.size as u32,
         modules,
@@ -129,15 +139,6 @@ fn module_count(version: usize) -> usize {
     21 + 4 * (version - 1)
 }
 
-/// 该版本的数据码字总数。
-fn data_codeword_count(version: usize) -> usize {
-    BLOCKS_M[version]
-        .groups
-        .iter()
-        .map(|&(count, len)| count * len)
-        .sum()
-}
-
 /// 字符计数指示符的位数：版本 1–9 是 8 位，10 以上是 16 位。
 fn count_bits(version: usize) -> usize {
     if version <= 9 {
@@ -147,15 +148,9 @@ fn count_bits(version: usize) -> usize {
     }
 }
 
-/// 这么多字节放不放得下：模式（4 位）+ 长度 + 数据，再留终止符的余量不单独算
-/// （终止符最多 4 位，`<=` 的边界处由补位补零，容量表本身已经扣掉了）。
-fn fits(version: usize, len: usize) -> bool {
-    4 + count_bits(version) + 8 * len <= data_codeword_count(version) * 8
-}
-
 /// 数据码字：模式、长度、UTF-8 字节、终止符、补到整字节，再用 0xEC / 0x11 轮流补满。
-fn data_codewords(version: usize, bytes: &[u8]) -> Vec<u8> {
-    let capacity = data_codeword_count(version) * 8;
+fn data_codewords(version: usize, bytes: &[u8], count: usize) -> Vec<u8> {
+    let capacity = count * 8;
     let mut bits: Vec<bool> = Vec::with_capacity(capacity);
     push_bits(&mut bits, 0b0100, 4);
     push_bits(&mut bits, bytes.len(), count_bits(version));
@@ -175,7 +170,7 @@ fn data_codewords(version: usize, bytes: &[u8]) -> Vec<u8> {
         .collect();
     // 补位码字：0xEC、0x11 轮流
     let mut pad = [0xEC, 0x11].into_iter().cycle();
-    while codewords.len() < data_codeword_count(version) {
+    while codewords.len() < count {
         codewords.push(pad.next().unwrap_or(0xEC));
     }
     codewords
@@ -256,19 +251,20 @@ fn rs_encode(gf: &Galois, data: &[u8], len: usize) -> Vec<u8> {
 }
 
 /// 按版本分块、算纠错码字，再交错排成一串（数据码字逐列交错，纠错码字同样）。
-fn interleave(version: usize, data: &[u8]) -> Vec<u8> {
-    let spec = &BLOCKS_M[version];
+fn interleave(version: usize, data: &[u8], level: QrLevel) -> Vec<u8> {
+    let count = BLOCKS[level as usize][version];
+    let ec = PARITY[level as usize][version];
     let gf = Galois::new();
     let mut blocks: Vec<(&[u8], Vec<u8>)> = Vec::new();
     let mut offset = 0;
-    for &(count, len) in spec.groups {
-        for _ in 0..count {
-            let chunk = &data[offset..offset + len];
-            offset += len;
-            blocks.push((chunk, rs_encode(&gf, chunk, spec.ec)));
-        }
+    // 短块在前，剩余码字每个分给一个长块。
+    for index in 0..count {
+        let len = data.len() / count + usize::from(index >= count - data.len() % count);
+        let chunk = &data[offset..offset + len];
+        offset += len;
+        blocks.push((chunk, rs_encode(&gf, chunk, ec)));
     }
-    let mut out = Vec::with_capacity(data.len() + blocks.len() * spec.ec);
+    let mut out = Vec::with_capacity(data.len() + blocks.len() * ec);
     let longest = blocks
         .iter()
         .map(|(chunk, _)| chunk.len())
@@ -281,7 +277,7 @@ fn interleave(version: usize, data: &[u8]) -> Vec<u8> {
             }
         }
     }
-    for index in 0..spec.ec {
+    for index in 0..ec {
         for (_, ec) in &blocks {
             out.push(ec[index]);
         }
@@ -329,7 +325,7 @@ fn draw_function_patterns(grid: &mut Grid, version: usize) {
     draw_finder(grid, 0, size - 7);
     draw_finder(grid, size - 7, 0);
     // 校正图案：坐标列表的两两组合，跳过压着定位图案的三个角
-    let positions = ALIGNMENT[version];
+    let positions = alignment(version);
     let last = positions.len().saturating_sub(1);
     for (row_index, &row) in positions.iter().enumerate() {
         for (col_index, &col) in positions.iter().enumerate() {
@@ -343,7 +339,7 @@ fn draw_function_patterns(grid: &mut Grid, version: usize) {
         }
     }
     // 格式信息先占位（选好掩码后重画），第 8 版起右侧那个常量暗模块一起标上
-    draw_format(grid, 0);
+    draw_format(grid, 0, QrLevel::M);
     if version >= 7 {
         draw_version(grid, version);
     }
@@ -380,9 +376,9 @@ fn draw_alignment(grid: &mut Grid, row0: usize, col0: usize) {
 }
 
 /// 格式信息（15 位 BCH 码，两份）。
-fn draw_format(grid: &mut Grid, mask: u8) {
+fn draw_format(grid: &mut Grid, mask: u8, level: QrLevel) {
     let size = grid.size;
-    let bits = format_bits(mask);
+    let bits = format_bits(mask, level);
     let bit = |index: usize| (bits >> index) & 1 == 1;
     // 第一份：格子里紧贴左上角定位图案
     for index in 0..=5 {
@@ -420,8 +416,8 @@ fn draw_version(grid: &mut Grid, version: usize) {
 }
 
 /// 格式信息的 15 位码：2 位纠错等级 + 3 位掩码，BCH(15,5) 加固定异或掩码。
-fn format_bits(mask: u8) -> u16 {
-    let data = (EC_LEVEL_M << 3) | u16::from(mask);
+fn format_bits(mask: u8, level: QrLevel) -> u16 {
+    let data = (level.format() << 3) | u16::from(mask);
     let mut rem = data;
     for _ in 0..10 {
         let shifted = rem << 1;
@@ -497,7 +493,7 @@ fn mask_bit(mask: u8, row: usize, col: usize) -> bool {
 }
 
 /// 逐种掩码试一遍，取罚分最低的那一种（同分取下标小的），返回打好掩码、写好格式信息的矩阵。
-fn choose_mask(grid: &Grid) -> Vec<bool> {
+fn choose_mask(grid: &Grid, level: QrLevel) -> Vec<bool> {
     let mut best: Option<(i32, Vec<bool>)> = None;
     for mask in 0..8u8 {
         let mut candidate = grid.dark.clone();
@@ -515,7 +511,7 @@ fn choose_mask(grid: &Grid) -> Vec<bool> {
             dark: candidate,
             function: grid.function.clone(),
         };
-        draw_format(&mut full, mask);
+        draw_format(&mut full, mask, level);
         let score = penalty(&full.dark, full.size);
         if best
             .as_ref()
@@ -627,6 +623,38 @@ mod tests {
     use super::*;
 
     /// 把参考实现给出的矩阵（每行一串 0 / 1）展开成按行对比的样子。
+    fn encode(text: &str) -> AppResult<QrCode> {
+        encode_level(text, QrLevel::M)
+    }
+
+    #[test]
+    fn all_versions_reserve_the_exact_number_of_codewords() {
+        for (version, &total) in TOTAL.iter().enumerate().skip(1) {
+            let mut grid = Grid::new(module_count(version));
+            draw_function_patterns(&mut grid, version);
+            assert_eq!(
+                grid.function.iter().filter(|&&x| !x).count() / 8,
+                total,
+                "v{version}"
+            );
+        }
+    }
+    #[test]
+    fn levels_have_distinct_capacities_and_format_bits() {
+        use QrLevel::*;
+        for (level, first, last, bits) in [
+            (L, 17, 2953, 0x77c4),
+            (M, 14, 2331, 0x5412),
+            (Q, 11, 1663, 0x355f),
+            (H, 7, 1273, 0x1689),
+        ] {
+            assert_eq!(format_bits(0, level), bits);
+            for (n, width) in [(first, 21), (first + 1, 25), (last, 177)] {
+                assert_eq!(encode_level(&"x".repeat(n), level).unwrap().size, width);
+            }
+            assert!(encode_level(&"x".repeat(last + 1), level).is_err());
+        }
+    }
     fn rows_of(code: &QrCode) -> Vec<String> {
         let size = code.size as usize;
         (0..size)
@@ -753,8 +781,8 @@ mod tests {
     #[test]
     fn format_and_version_information_match_the_known_codes() {
         // 公开的格式信息表：M 级、掩码 0 / 1 的 15 位码
-        assert_eq!(format_bits(0), 0b101010000010010);
-        assert_eq!(format_bits(1), 0b101000100100101);
+        assert_eq!(format_bits(0, QrLevel::M), 0b101010000010010);
+        assert_eq!(format_bits(1, QrLevel::M), 0b101000100100101);
         // 公开的版本信息表：第 7–10 版的 18 位码
         for (version, expected) in [
             (7usize, 0b000111110010010100u32),
@@ -798,10 +826,10 @@ mod tests {
     fn empty_and_oversized_text_are_invalid_input() {
         let empty = encode("").expect_err("空文本");
         assert_eq!(empty.code(), "invalid_input");
-        let too_long = encode(&"A".repeat(MAX_BYTES + 1)).expect_err("超长");
+        let too_long = encode(&"A".repeat(2332)).expect_err("超长");
         assert_eq!(too_long.code(), "invalid_input");
-        // 多字节文本按 UTF-8 字节算容量：72 个汉字是 216 字节，放不进第 10 版
-        let cjk = "二".repeat(72);
+        // 多字节文本按 UTF-8 字节算容量：778 个汉字是 2334 字节，超过 M 级上限
+        let cjk = "二".repeat(778);
         assert!(encode(&cjk).is_err());
     }
 
@@ -993,9 +1021,9 @@ mod tests {
     }
 
     #[test]
-    fn matches_the_reference_matrix_at_max_capacity() {
+    fn matches_the_reference_matrix_at_version_ten() {
         // 213 字节：第 10 版（57×57，数据码字 216 个、五块交错）
-        let code = encode(&"A".repeat(MAX_BYTES)).expect("编码");
+        let code = encode(&"A".repeat(213)).expect("编码");
         assert_eq!(code.size, 57);
         let expected = &[
             "111111101001001111011101110001110001110001110111001111111",

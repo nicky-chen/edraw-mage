@@ -1099,7 +1099,6 @@ export function EditorView({
 
   // 二维码：前端把模块矩阵画成 SVG，再按图片插入的同一条路放进页面
   // 编码函数的身份要稳定：对话框按它做防抖，每次渲染换一个会把计时器一直重置
-  const encodeQrCode = useCallback((text: string) => qrcodeEncode({ text }), []);
   const insertQrCode = useQrCodeInsert({ session, zoom, placeAtVisibleCenter });
 
   // 图片：插入（功能区「图片」、拖文件进画布）与替换（双击图片、样式面板）
@@ -1695,7 +1694,7 @@ export function EditorView({
         )}
         {qrOpen && (
           <QrCodeDialog
-            encode={encodeQrCode}
+            encode={qrcodeEncode}
             insert={insertQrCode}
             onClose={() => setQrOpen(false)}
           />

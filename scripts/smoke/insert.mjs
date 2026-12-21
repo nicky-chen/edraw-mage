@@ -452,6 +452,58 @@ try {
       await control("menu", "空白页").waitFor({ state: "hidden" });
       await fieldText.filter({ hasText: "4/4" }).waitFor();
       await undo();
+      {
+        await press("二维码");
+        const dialog = control("dialog","插入二维码");
+        const image = control("img","二维码预览");
+        const choose = (name,value) => dialog.getByRole("combobox",{name}).selectOption(value);
+        const field = (name) => dialog.getByRole("textbox",{name,exact:true});
+        const shot = async (name) => {
+          await image.waitFor();
+          if(process.env.EM_SHOTS) await image.screenshot({path:join(process.env.EM_SHOTS,name+".png")});
+        };
+        await field("内容").fill("图".repeat(300));
+        await shot("qr-long");
+        await choose("内容类型","url");
+        await field("网页链接").fill("file:///a");
+        await dialog.getByRole("alert").waitFor();
+        assert(await dialog.getByRole("button",{name:"插入",exact:true}).isDisabled());
+        await field("网页链接").fill("https://example.org/demo");
+        await choose("容错","Q");
+        await choose("旋转","90");
+        await dialog.locator('input[type=color]').first().fill("#182e56");
+        await field("边界").fill("6");
+        await field("边界").press("Tab");
+        await shot("qr-blue");
+        const upload=async()=>{
+          const picking=p.waitForEvent("filechooser");
+          await press("上传 Logo");
+          await (await picking).setFiles({name:"logo.png",mimeType:"image/png",buffer:await control("button","上传 Logo").screenshot()});
+          await control("button","移除 Logo").waitFor();
+        };
+        await upload();
+        assert.equal(await dialog.getByRole("combobox",{name:"容错"}).inputValue(),"H");
+        await shot("qr-logo");
+        await press("移除 Logo");
+        assert.equal(await dialog.getByRole("combobox",{name:"容错"}).inputValue(),"Q");
+        await image.waitFor();
+        await upload();
+        await image.waitFor();
+        await snap("qr118");
+        const src=await image.getAttribute("src");
+        const svg=Buffer.from(src.split(",")[1],"base64").toString();
+        assert.match(svg,/rotate\(90 /);
+        assert.match(svg,/#182e56/);
+        assert.match(svg,/<image href="data:image\/png/);
+        await dialog.getByRole("button",{name:"插入",exact:true}).click();
+        await p.locator("[data-canvas=page] image").first().waitFor();
+        const current=await scene();
+        assert.equal(current.items.length,1);
+        const asset=await call("asset_get",{id:current.items[0].href.slice(6)});
+        assert.equal(asset.data_url,src);
+        await undo();
+        console.log("二维码、长文本、链接、容错、旋转、颜色、Logo、落库及撤销通过");
+      }
       await press("图片更多选项");
       await click("menuitem", "图片库");
       await p.locator("[data-pane=image]").waitFor();

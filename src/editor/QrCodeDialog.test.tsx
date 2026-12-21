@@ -1,6 +1,8 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { qrContent } from "./qrContent";
+import type { QrCodeRequest } from "@/lib/types/bindings/QrCodeRequest";
 import { changeLanguage } from "@/i18n";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { QrCodeDto } from "@/lib/types/bindings/QrCodeDto";
@@ -23,7 +25,9 @@ const sizeInput = () => screen.getByRole("textbox", { name: "显示尺寸" });
 const insertButton = () => screen.getByRole("button", { name: "插入" });
 
 /** 打开对话框；`encode` 可换成会失败的那种。 */
-function setup(encode = vi.fn<(text: string) => Promise<QrCodeDto>>(() => Promise.resolve(CODE))) {
+function setup(
+  encode = vi.fn<(req: QrCodeRequest) => Promise<QrCodeDto>>(() => Promise.resolve(CODE)),
+) {
   const insert = vi.fn<(dataUrl: string, sidePt: number) => Promise<void>>(() => Promise.resolve());
   const onClose = vi.fn();
   render(<QrCodeDialog encode={encode} insert={insert} onClose={onClose} />);
@@ -47,15 +51,16 @@ describe("插入二维码对话框", () => {
     const { encode, insert, onClose } = setup();
     expect(insertButton()).toBeDisabled();
     fireEvent.change(textInput(), { target: { value: "HELLO WORLD" } });
-    await waitFor(() => expect(encode).toHaveBeenCalledWith("HELLO WORLD"));
+    await waitFor(() => expect(encode).toHaveBeenCalledWith({ text: "HELLO WORLD", level: "M" }));
     // 预览：3×3 模块 + 四周各 4 模块静区 = 11×11
     const preview = await screen.findByRole("img", { name: "二维码预览" });
-    expect(preview).toHaveAttribute("viewBox", "0 0 11 11");
+    expect(svgOf(preview.getAttribute("src")!)).toContain('viewBox="0 0 11 11"');
     await waitFor(() => expect(insertButton()).toBeEnabled());
     fireEvent.click(insertButton());
     await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
     const [dataUrl, sidePt] = insert.mock.calls[0];
     expect(sidePt).toBe(120);
+    expect(preview).toHaveAttribute("src", dataUrl);
     const svg = svgOf(dataUrl);
     // 120pt 按 96 DPI 写成像素：160×160；静区里第一个模块落在 (4, 4)
     expect(svg).toContain('width="160"');
@@ -85,14 +90,14 @@ describe("插入二维码对话框", () => {
 
   it("内容超过容量：行内报错、不调编码、插入禁用", async () => {
     const { encode } = setup();
-    fireEvent.change(textInput(), { target: { value: "A".repeat(300) } });
+    fireEvent.change(textInput(), { target: { value: "A".repeat(301) } });
     expect(await screen.findByRole("alert")).toHaveTextContent("内容太长");
     expect(encode).not.toHaveBeenCalled();
     expect(insertButton()).toBeDisabled();
   });
 
   it("引擎拒收时把原因显示在行内，插入保持禁用", async () => {
-    const encode = vi.fn<(text: string) => Promise<QrCodeDto>>(() =>
+    const encode = vi.fn<(req: QrCodeRequest) => Promise<QrCodeDto>>(() =>
       Promise.reject(new Error("坏内容")),
     );
     setup(encode);
@@ -110,6 +115,34 @@ describe("插入二维码对话框", () => {
     fireEvent.click(insertButton());
     expect(await screen.findByRole("alert")).toHaveTextContent("图片存不下");
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("编码内容", () => {
+  it("网络名、密码的保留符号转义，切到无加密不带回旧密码", () => {
+    const values = { ssid: "a;b", password: "c:d" };
+    expect(qrContent("wifi", values).text).toBe("WIFI:T:WPA;S:a\\;b;P:c\\:d;;");
+    expect(qrContent("wifi", { ...values, auth: "nopass" }).text).toBe("WIFI:T:nopass;S:a\\;b;;");
+  });
+  it("网址、电话、邮件与名片各自编码", () => {
+    expect(qrContent("url", { url: "file:///a" }).error).toBe("badUrl");
+    expect(qrContent("tel", { tel: "+1 (123) 45-67" }).text).toBe("tel:+11234567");
+    expect(qrContent("email", { email: "abc@example.org" }).text).toBe("mailto:abc@example.org");
+    expect(
+      qrContent("contact", { given: "Amy", family: "Lee", company: "XYZ, Inc", city: "Boston" })
+        .text,
+    ).toBe(
+      "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Lee;Amy;;;\r\nFN:Amy Lee\r\nORG:XYZ\\, Inc\r\nADR;TYPE=WORK:;;;Boston;;;\r\nEND:VCARD\r\n",
+    );
+  });
+  it("容错变更直到新矩阵就绪才允许插入", async () => {
+    const { encode } = setup();
+    fireEvent.change(textInput(), { target: { value: "文".repeat(300) } });
+    await waitFor(() => expect(insertButton()).toBeEnabled());
+    fireEvent.change(screen.getByRole("combobox", { name: "容错" }), { target: { value: "Q" } });
+    expect(insertButton()).toBeDisabled();
+    await waitFor(() => expect(insertButton()).toBeEnabled());
+    expect(encode).toHaveBeenLastCalledWith({ text: "文".repeat(300), level: "Q" });
   });
 });
 

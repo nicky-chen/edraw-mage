@@ -1,230 +1,390 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/ui/NumberField";
 import documentColors from "@/lib/documentColors.json";
+import { fileToDataUrl } from "@/lib/imageAssets";
 import type { QrCodeDto } from "@/lib/types/bindings/QrCodeDto";
-
-/** 符号四周的静区（模块数）：扫码器要靠它认出符号，少了容易读不出。 */
-const QUIET_ZONE = 4;
-/** 默认显示边长（pt）与可选范围。 */
-const DEFAULT_SIZE = 120;
-const MIN_SIZE = 40;
-const MAX_SIZE = 600;
-/** 输入停下多久再调引擎（毫秒）：边打字边编码没有意义，也免得把旧结果画上去。 */
-const DEBOUNCE_MS = 250;
-/** 内容色：纯黑模块 + 纯白静区（扫码对比度最大）。这是符号内容，取自文档色板，不是界面配色。 */
-const INK: string = documentColors.qrcode.ink;
-const PAPER: string = documentColors.qrcode.paper;
+import type { QrCodeRequest } from "@/lib/types/bindings/QrCodeRequest";
+import type { QrLevel } from "@/lib/types/bindings/QrLevel";
+import { contactFields, qrContent, qrKinds, type QrKind } from "./qrContent";
 
 export interface QrCodeDialogProps {
-  /** 调引擎编码（`qrcode_encode`）；空文本与超长文本不调，直接在界面上拦下。 */
-  encode: (text: string) => Promise<QrCodeDto>;
-  /** 插入：把画好的 SVG（data URL）按给定边长（pt）放进页面。 */
+  encode: (req: QrCodeRequest) => Promise<QrCodeDto>;
   insert: (dataUrl: string, sidePt: number) => Promise<void>;
   onClose: () => void;
 }
-
-/** 文字的 UTF-8 字节数：与引擎的 Byte 模式容量同一口径。 */
-function utf8Bytes(text: string): number {
-  let bytes = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-  }
-  return bytes;
-}
-
-/**
- * 模块矩阵 → SVG 文本：每模块一个 `<rect>`，四周留 4 模块静区。
- * 宽高按显示边长乘以 96 / 72 写成像素（引擎按 96 DPI 换算回页面单位，插出来的就是用户选的 pt）。
- */
-function svgMarkup(code: QrCodeDto, sidePt: number): string {
-  const total = code.size + QUIET_ZONE * 2;
-  const sidePx = Math.round((sidePt * 96) / 72);
-  let modules = "";
-  for (let row = 0; row < code.size; row += 1) {
-    for (let col = 0; col < code.size; col += 1) {
-      if (!code.modules[row * code.size + col]) continue;
-      modules += `<rect x="${col + QUIET_ZONE}" y="${row + QUIET_ZONE}" width="1" height="1"/>`;
+type Paint = {
+  pixels: number;
+  quiet: number;
+  ink: string;
+  paper: string;
+  rotation: number;
+  logo: string;
+};
+const limits = { L: 2953, M: 2331, Q: 1663, H: 1273 };
+const fieldClass =
+  "min-w-0 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-primary";
+function qrImage(code: QrCodeDto, { pixels, quiet, ink, paper, rotation, logo }: Paint) {
+  const total = code.size + quiet * 2;
+  const center = total / 2;
+  const logoWidth = code.size * 0.16;
+  const pos = center - logoWidth / 2;
+  // 一行连续的深色模块合成一条，缩小大版本的图像资源。
+  const runs: string[] = [];
+  for (let y = 0; y < code.size; y++) {
+    let x = 0;
+    while (x < code.size) {
+      if (!code.modules[y * code.size + x]) {
+        x++;
+        continue;
+      }
+      const start = x++;
+      while (x < code.size && code.modules[y * code.size + x]) x++;
+      runs.push(`<rect x="${start + quiet}" y="${y + quiet}" width="${x - start}" height="1"/>`);
     }
   }
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${sidePx}" height="${sidePx}"` +
-    ` viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges">` +
-    `<rect width="${total}" height="${total}" fill="${PAPER}"/>` +
-    `<g fill="${INK}">${modules}</g></svg>`
-  );
+  const mark = logo
+    ? `<rect x="${pos - 0.5}" y="${pos - 0.5}" width="${logoWidth + 1}" height="${logoWidth + 1}" fill="${paper}"/><image href="${logo}" x="${pos}" y="${pos}" width="${logoWidth}" height="${logoWidth}"/>`
+    : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pixels}" height="${pixels}" viewBox="0 0 ${total} ${total}"><rect width="${total}" height="${total}" fill="${paper}"/><g transform="rotate(${rotation} ${center} ${center})"><g fill="${ink}" shape-rendering="crispEdges">${runs.join("")}</g>${mark}</g></svg>`;
+  return "data:image/svg+xml;base64," + btoa(svg);
+}
+function luminance(hex: string) {
+  const linear = (i: number) => {
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
 }
 
-/** SVG 文本 → `image_insert` 认的 base64 data URL。 */
-function svgDataUrl(svg: string): string {
-  return `data:image/svg+xml;base64,${btoa(svg)}`;
-}
-
-/** 预览：与插进去的 SVG 同一份矩阵，只是画在对话框里（宽高由外层容器定）。 */
-function QrPreview({ code, label }: { code: QrCodeDto; label: string }) {
-  const total = code.size + QUIET_ZONE * 2;
-  return (
-    <svg
-      role="img"
-      aria-label={label}
-      viewBox={`0 0 ${total} ${total}`}
-      shapeRendering="crispEdges"
-      className="h-full w-auto"
-    >
-      <rect width={total} height={total} fill={PAPER} />
-      {code.modules.map((dark, index) =>
-        dark ? (
-          <rect
-            key={index}
-            x={(index % code.size) + QUIET_ZONE}
-            y={Math.floor(index / code.size) + QUIET_ZONE}
-            width={1}
-            height={1}
-            fill={INK}
-          />
-        ) : null,
-      )}
-    </svg>
-  );
-}
-
-/**
- * 「插入二维码」对话框：输入文字，停一下就在本地画预览（编码在引擎里做），选显示尺寸后插入。
- * 引擎那边版本 / 纠错 / 容量都由编码器定；这里只管输入、防抖、预览与插入。
- * 文本为空或超过容量时不出预览、不能插入，原因写在同一行里。
- */
 export function QrCodeDialog({ encode, insert, onClose }: QrCodeDialogProps) {
   const { t } = useTranslation();
-  const [text, setText] = useState("");
-  const [sidePt, setSidePt] = useState(DEFAULT_SIZE);
-  /** 最近一次编码的结果；`encodedText` 是它对应的文字（文字改了、还没编完时不拿旧结果插入）。 */
-  const [code, setCode] = useState<QrCodeDto | null>(null);
-  const [encodedText, setEncodedText] = useState<string | null>(null);
-  /** 编码失败的原因，连同它对应的文字（文字一改就不算数了）。 */
-  const [encodeFailure, setEncodeFailure] = useState<{ text: string; message: string } | null>(
-    null,
-  );
-  /** 插入失败的原因，同样只对当前文字有效。 */
-  const [insertFailure, setInsertFailure] = useState<{ text: string; message: string } | null>(
-    null,
-  );
+  const label = (id: string) => t(`qrSettings.${id}`);
+  const [kind, setKind] = useState<QrKind>("text");
+  const [drafts, setDrafts] = useState<Partial<Record<QrKind, Record<string, string>>>>({});
+  const fields = drafts[kind] ?? {};
+  const set = (key: string, value: string) =>
+    setDrafts((prev) => ({ ...prev, [kind]: { ...prev[kind], [key]: value } }));
+  const [chosen, setChosen] = useState<QrLevel>("M");
+  const [paint, setPaint] = useState<Paint>({
+    pixels: 160,
+    quiet: 4,
+    ink: documentColors.qrcode.ink,
+    paper: documentColors.qrcode.paper,
+    rotation: 0,
+    logo: "",
+  });
+  const patch = (values: Partial<Paint>) => setPaint((prev) => ({ ...prev, ...values }));
+  const { pixels, quiet, ink, paper, rotation, logo } = paint;
+  const level = logo ? "H" : chosen;
+  const sidePt = pixels * 0.75;
+  const file = useRef<HTMLInputElement>(null);
+  const [loading, setLoading] = useState(false);
+  const [badLogo, setBadLogo] = useState(false);
+  const readLogo = async (f: File) => {
+    setLoading(true);
+    setBadLogo(false);
+    try {
+      if (f.size > 2 * 1024 * 1024 || !["image/png", "image/jpeg"].includes(f.type))
+        throw new Error();
+      const data = await fileToDataUrl(f);
+      if (!/^data:image\/(png|jpeg);base64,[\w+/]+=*$/.test(data)) throw new Error();
+      const img = new Image();
+      img.src = data;
+      await img.decode();
+      patch({ logo: data });
+    } catch {
+      setBadLogo(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+  const { text, error: validation } = qrContent(kind, fields);
+  const tooLong = new TextEncoder().encode(text).length > limits[level];
+  const [result, setResult] = useState<{
+    text: string;
+    level: QrLevel;
+    code?: QrCodeDto;
+    error?: string;
+  }>();
+  const current = result?.text === text && result.level === level ? result : undefined;
+  const code = current?.code;
   const [inserting, setInserting] = useState(false);
-  // 先发的请求后到时不能盖掉新结果：只认最后一次
-  const request = useRef(0);
-
-  const empty = text === "";
-  // 超长在本地按 UTF-8 字节数拦下：不必等引擎往返，提示也走当前语言
-  const tooLong = !empty && utf8Bytes(text) > 213;
-  const encodeError = tooLong
-    ? t("qrcode.tooLong", { max: 213 })
-    : encodeFailure?.text === text
-      ? encodeFailure.message
-      : null;
-  // 插入失败只提示、不放掉重试：改了尺寸再点一次还是走同一条路
-  const error = encodeError ?? (insertFailure?.text === text ? insertFailure.message : null);
-  // 预览与插入只认「这一份文字」编出来的结果
-  const shown = !empty && !tooLong && encodedText === text ? code : null;
-
+  const [failure, setFailure] = useState("");
+  const src = useMemo(() => (code ? qrImage(code, paint) : ""), [code, paint]);
   useEffect(() => {
-    if (empty || tooLong) return;
-    request.current += 1;
-    const seq = request.current;
-    const timer = window.setTimeout(() => {
-      encode(text)
+    if (!text || tooLong) return;
+    let active = true;
+    const id = window.setTimeout(() => {
+      encode({ text, level })
         .then((next) => {
-          if (seq !== request.current) return;
-          setCode(next);
-          setEncodedText(text);
-          setEncodeFailure(null);
+          if (active) setResult({ text, level, code: next });
         })
         .catch((reason: unknown) => {
-          if (seq !== request.current) return;
-          setEncodeFailure({
-            text,
-            message: reason instanceof Error ? reason.message : String(reason),
-          });
+          if (active)
+            setResult({
+              text,
+              level,
+              error: reason instanceof Error ? reason.message : String(reason),
+            });
         });
-    }, DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [empty, encode, text, tooLong]);
-
-  const ready = shown !== null && !encodeError && !inserting;
-
-  const onInsert = () => {
-    if (!ready || !shown) return;
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(id);
+    };
+  }, [encode, text, level, tooLong]);
+  const error = validation
+    ? label(validation)
+    : tooLong
+      ? t("qrcode.tooLong", { max: limits[level] })
+      : current?.error || failure;
+  const commit = async () => {
+    if (!src || inserting || loading) return;
     setInserting(true);
-    setInsertFailure(null);
-    insert(svgDataUrl(svgMarkup(shown, sidePt)), sidePt)
-      .then(onClose)
-      .catch((reason: unknown) => {
-        setInsertFailure({
-          text,
-          message: reason instanceof Error ? reason.message : String(reason),
-        });
-        setInserting(false);
-      });
+    try {
+      await insert(src, sidePt);
+      onClose();
+    } catch (reason) {
+      setFailure(reason instanceof Error ? reason.message : String(reason));
+      setInserting(false);
+    }
   };
-
-  const moduleSize = shown ? sidePt / (shown.size + QUIET_ZONE * 2) : 0;
-  const version = shown ? (shown.size - 17) / 4 : 0;
-
+  const field = (key: string, required = false) => (
+    <label className="flex min-w-0 flex-col gap-1" key={key}>
+      <span>
+        {label(key)}
+        {required ? " *" : ""}
+      </span>
+      <input
+        className={fieldClass}
+        aria-label={label(key)}
+        autoComplete="off"
+        type={key === "password" ? "password" : "text"}
+        value={fields[key] ?? ""}
+        onChange={(e) => set(key, e.target.value)}
+      />
+    </label>
+  );
+  const auth = fields.auth ?? "WPA";
+  const warning =
+    code &&
+    ((luminance(paper) + 0.05) / (luminance(ink) + 0.05) < 4.5 ||
+      quiet < 4 ||
+      pixels < 2 * (code.size + 2 * quiet));
   return (
-    <Modal title={t("qrcode.title")} onClose={onClose} className="w-96">
-      <div className="flex flex-col gap-3 p-4">
-        <label className="flex flex-col gap-1 text-xs text-foreground">
-          <span>{t("qrcode.text")}</span>
-          <textarea
-            value={text}
-            autoFocus
-            rows={4}
-            placeholder={t("qrcode.placeholder")}
-            aria-label={t("qrcode.text")}
-            onChange={(event) => setText(event.target.value)}
-            className="w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground outline-none placeholder:text-tertiary focus:border-primary"
-          />
-        </label>
-        <div className="flex items-center justify-between gap-2">
+    <Modal title={t("qrcode.title")} onClose={onClose} className="max-h-full w-dialog-w max-w-full">
+      <div
+        className="grid min-h-0 grid-cols-1 gap-5 overflow-auto p-5 text-xs text-foreground sm:grid-cols-2"
+        onChange={() => setFailure("")}
+      >
+        <div className="flex flex-col gap-3">
+          <label className="flex items-center gap-3 whitespace-nowrap">
+            {label("kind")}
+            <select
+              className={fieldClass}
+              value={kind}
+              onChange={(e) => setKind(e.target.value as QrKind)}
+            >
+              {qrKinds.map((k) => (
+                <option key={k} value={k}>
+                  {label(k)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {kind === "text" ? (
+            <label className="flex flex-col gap-1">
+              <span className="flex justify-between">
+                {t("qrcode.text")}
+                <span className="text-tertiary">{Array.from(fields.text ?? "").length}/300</span>
+              </span>
+              <textarea
+                autoFocus
+                aria-label={t("qrcode.text")}
+                value={fields.text ?? ""}
+                rows={4}
+                placeholder={t("qrcode.placeholder")}
+                className={fieldClass + " resize-none"}
+                onChange={(e) => set("text", e.target.value)}
+              />
+            </label>
+          ) : kind === "contact" ? (
+            <div className="grid grid-cols-2 gap-2">{contactFields.map((k) => field(k))}</div>
+          ) : kind === "wifi" ? (
+            <>
+              {field("ssid", true)}
+              <label className="flex flex-col gap-1">
+                {label("auth")}
+                <select
+                  className={fieldClass}
+                  value={auth}
+                  onChange={(e) => set("auth", e.target.value)}
+                >
+                  <option>WPA</option>
+                  <option>WEP</option>
+                  <option value="nopass">{label("open")}</option>
+                </select>
+              </label>
+              {auth !== "nopass" && (
+                <>
+                  {field("password", true)}
+                  <span className="text-muted-foreground">{label("sensitive")}</span>
+                </>
+              )}
+            </>
+          ) : (
+            field(kind, true)
+          )}
+          <h3 className="border-t border-border pt-3 font-medium">{label("basic")}</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex items-center gap-2 whitespace-nowrap">
+              {label("level")}
+              <select
+                className={fieldClass}
+                value={level}
+                disabled={!!logo}
+                onChange={(e) => setChosen(e.target.value as QrLevel)}
+              >
+                {(["L", "M", "Q", "H"] as const).map((l, i) => (
+                  <option key={l} value={l}>
+                    {l} · {[7, 15, 25, 30][i]}%
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 whitespace-nowrap">
+              {label("rotate")}
+              <select
+                className={fieldClass}
+                value={rotation}
+                onChange={(e) => patch({ rotation: Number(e.target.value) })}
+              >
+                {[0, 90, 180, 270].map((r) => (
+                  <option key={r} value={r}>
+                    {r}°
+                  </option>
+                ))}
+              </select>
+            </label>
+            <NumberField
+              label={label("quiet")}
+              min={0}
+              max={32}
+              precision={0}
+              value={quiet}
+              onCommit={(n) => patch({ quiet: n })}
+            />
+            <NumberField
+              label={label("pixels")}
+              min={54}
+              max={800}
+              precision={0}
+              value={pixels}
+              onCommit={(n) => patch({ pixels: n })}
+              suffix="px"
+            />
+          </div>
+          <h3 className="border-t border-border pt-3 font-medium">{label("colors")}</h3>
+          <div className="flex flex-wrap gap-4">
+            {(["ink", "paper"] as const).map((k) => (
+              <label key={k} className="flex items-center gap-2">
+                {label(k === "ink" ? "foreground" : "background")}
+                <input
+                  type="color"
+                  className="w-9 cursor-pointer bg-transparent"
+                  value={paint[k]}
+                  onChange={(e) => patch({ [k]: e.target.value })}
+                />
+                <span className="text-tertiary">{paint[k]}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-col items-center gap-3">
+          <div className="flex aspect-square w-full max-w-xs items-center justify-center rounded-md border border-border bg-muted p-3">
+            {src ? (
+              <img className="w-full" src={src} alt={t("qrcode.preview")} />
+            ) : (
+              <span className="text-tertiary">{t("qrcode.empty")}</span>
+            )}
+          </div>
+          {code && (
+            <p className="text-tertiary">
+              {t("qrcode.stats", {
+                modules: code.size,
+                version: (code.size - 17) / 4,
+                moduleSize: (sidePt / (code.size + 2 * quiet)).toFixed(2),
+              })}
+            </p>
+          )}
+          <div className="flex flex-wrap justify-center gap-2">
+            <input
+              ref={file}
+              hidden
+              type="file"
+              accept="image/png,image/jpeg"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void readLogo(f);
+              }}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={loading}
+              onClick={() => file.current?.click()}
+            >
+              {label("logo")}
+            </Button>
+            {logo && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={loading}
+                onClick={() => {
+                  patch({ logo: "" });
+                  setBadLogo(false);
+                }}
+              >
+                {label("remove")}
+              </Button>
+            )}
+          </div>
           <NumberField
             label={t("qrcode.size")}
             value={sidePt}
-            min={MIN_SIZE}
-            max={MAX_SIZE}
+            min={40}
+            max={600}
             step={10}
             suffix="pt"
-            onCommit={setSidePt}
+            onCommit={(n) => patch({ pixels: Math.round((n * 4) / 3) })}
           />
-        </div>
-        <div className="flex h-48 items-center justify-center rounded-md border border-border bg-background p-2">
-          {shown ? (
-            <QrPreview code={shown} label={t("qrcode.preview")} />
-          ) : (
-            <span className="text-xs text-tertiary">{t("qrcode.empty")}</span>
+          {warning && (
+            <p role="status" className="text-muted-foreground">
+              {label("warning")}
+            </p>
+          )}
+          {badLogo && (
+            <p role="alert" className="text-destructive">
+              {label("invalidLogo")}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-destructive">
+              {error}
+            </p>
           )}
         </div>
-        {shown ? (
-          <p className="text-xs text-tertiary">
-            {t("qrcode.stats", {
-              modules: shown.size,
-              version,
-              moduleSize: moduleSize.toFixed(2),
-            })}
-          </p>
-        ) : null}
-        {error ? (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        ) : null}
       </div>
       <div className="flex justify-end gap-2 border-t border-border p-3">
         <Button variant="outline" onClick={onClose}>
           {t("ribbon.dialog.cancel")}
         </Button>
-        <Button disabled={!ready} onClick={onInsert}>
+        <Button disabled={!src || loading || inserting} onClick={() => void commit()}>
           {t("qrcode.insert")}
         </Button>
       </div>
