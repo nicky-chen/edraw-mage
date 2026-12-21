@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
+import { isWindowsDesktop } from "@/lib/desktop";
+import { WindowControls } from "./WindowControls";
 import { project } from "@/lib/ipc";
 import { ContextMenu } from "@/components/ui/ContextMenu";
 import { buildDocMenu, type TabCommands } from "./docMenu";
@@ -131,7 +133,11 @@ export function TitleBar({
       data-tauri-drag-region=""
       className="flex h-chrome-title shrink-0 items-end bg-chrome-title"
     >
-      <div data-tauri-drag-region="" className="w-traffic-lights shrink-0 self-stretch" />
+      {isWindowsDesktop() ? (
+        <WindowControls />
+      ) : (
+        <div data-tauri-drag-region="" className="w-traffic-lights shrink-0 self-stretch" />
+      )}
       <div
         data-tauri-drag-region=""
         title={versionTip}

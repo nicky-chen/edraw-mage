@@ -6,6 +6,10 @@
     "openDown": "Expand downstream"
   },
   "app": {
+    "windowMinimize": "Minimize",
+    "windowMaximize": "Maximize",
+    "windowRestore": "Restore",
+    "windowClose": "Close window",
     "name": "edraw-mage",
     "version": "v{{version}} · {{os}} / {{arch}}"
   },

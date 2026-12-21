@@ -19,6 +19,12 @@
     --primary-foreground: 0 0% 100%;
     --secondary: 222 37% 96%; /* 框架色 #f2f4f9：快捷访问栏 / 状态栏 / 首页边栏 */
     --secondary-foreground: 0 0% 10%;
+    --window-minimize: #febc2e;
+    --window-minimize-icon: #6b4700;
+    --window-maximize: #28c840;
+    --window-maximize-icon: #145b23;
+    --window-close: #ff5f57;
+    --window-close-icon: #5f1714;
     --chrome-title: 216 9% 88%; /* 标题栏 #e0e2e5，比框架色略深 */
     --muted: 0 0% 97%; /* #f9f9f9 */
     --muted-foreground: 221 15% 37%; /* 次级文字 #515a6e */
@@ -463,4 +469,19 @@ body:has([data-present="metal"]),
 [data-canvas="page"]:has([data-present="metal"]) [data-canvas="grid"],
 [data-canvas="page"]:has([data-native-overlay="active"]) :is([data-selection] > polygon, [data-marquee]) {
   display: none;
+}
+
+[data-window-action="minimize"] {
+  color: var(--window-minimize-icon);
+  background: var(--window-minimize);
+}
+
+[data-window-action="maximize"] {
+  color: var(--window-maximize-icon);
+  background: var(--window-maximize);
+}
+
+[data-window-action="close"] {
+  color: var(--window-close-icon);
+  background: var(--window-close);
 }

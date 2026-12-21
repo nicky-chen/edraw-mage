@@ -6,6 +6,10 @@
     "openDown": "下方展開"
   },
   "app": {
+    "windowMinimize": "最小化",
+    "windowMaximize": "最大化",
+    "windowRestore": "還原",
+    "windowClose": "關閉視窗",
     "name": "edraw-mage",
     "version": "v{{version}} · {{os}} / {{arch}}"
   },
