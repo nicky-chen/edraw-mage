@@ -178,7 +178,24 @@ pub struct SceneDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub scene_key: Option<String>,
+    // 大图打开时由客户端显式请求。存在时 items 为样本表，按实例顺序展开后再交给会话。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub instances: Option<Vec<SceneInstance>>,
 }
+
+/// 样本下标、id、位置、绘制范围、页内编号、单行原文与排版结果。位置和文字宽度均由引擎提供。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/SceneInstance.ts")]
+pub struct SceneInstance(
+    pub u32,
+    pub String,
+    pub f64,
+    pub f64,
+    pub Option<Bounds>,
+    pub Option<u32>,
+    pub Option<(String, f64, f64, f64)>,
+);
 
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/SceneInteraction.ts")]

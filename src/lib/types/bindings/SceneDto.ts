@@ -8,6 +8,7 @@ import type { HistorySummary } from "./HistorySummary";
 import type { PageSummary } from "./PageSummary";
 import type { Point } from "./Point";
 import type { RenderItem } from "./RenderItem";
+import type { SceneInstance } from "./SceneInstance";
 import type { SelectionBox } from "./SelectionBox";
 import type { SlideshowSummary } from "./SlideshowSummary";
 import type { TextStyle } from "./TextStyle";
@@ -71,4 +72,4 @@ lasso?: Array<Point>,
 /**
  * 连接线工具与设计菜单回显同一份应用默认值。
  */
-connector_defaults?: DefaultConnectorSettings, date_labels?: Array<string>, gesture_token?: string, scene_key?: string, };
+connector_defaults?: DefaultConnectorSettings, date_labels?: Array<string>, gesture_token?: string, scene_key?: string, instances?: Array<SceneInstance>, };

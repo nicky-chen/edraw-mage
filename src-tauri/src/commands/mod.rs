@@ -444,6 +444,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         waypoints: frame.waypoints,
         gesture_token: editor.gesture.as_ref().map(|_| frame.token),
         scene_key,
+        instances: None,
         // 新文字的默认样式取应用设置（「选项」里的默认文字）
         text_defaults: state.settings.text.text_style(),
         connector_defaults: Some(state.settings.connector.clone()),
