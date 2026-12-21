@@ -10,7 +10,7 @@ use crate::commands::scene_snapshot;
 use crate::database::SOURCE_BLANK;
 use crate::engine::dto::{
     DocCloseRequest, DocCloseResult, DocOpenRequest, DocOpenResult, DocumentMeta, NewDocRequest,
-    PagePreview, SceneDto, SceneRequest,
+    PagePreview, SceneDto, SceneInstance, SceneRequest,
 };
 use crate::engine::model::Document;
 use crate::engine::render::render_page;
@@ -225,10 +225,62 @@ pub fn doc_list(state: State<'_, SharedState>) -> AppResult<Vec<DocumentMeta>> {
     handle_doc_list(&guard)
 }
 
+/// 只减少打开时的传输，不修改引擎的常驻场景。保留全部样式字段进行相等比较，
+/// 不用哈希代替相等。仅回看最近 16 个不同样本，样式全不同时也保持线性。
+pub(crate) fn pack_scene(scene: &mut SceneDto) {
+    if scene.items.len() < 1000 {
+        return;
+    }
+    let mut templates = Vec::new();
+    let mut instances = Vec::with_capacity(scene.items.len());
+    for mut item in std::mem::take(&mut scene.items) {
+        let id = std::mem::take(&mut item.id);
+        let x = std::mem::take(&mut item.x);
+        let y = std::mem::take(&mut item.y);
+        let bounds = item.paint_bounds.take();
+        let number = item.shape_number.take();
+        let text = match item.text.as_mut_slice() {
+            [line] if item.raw_text.as_ref() == Some(&line.content) => {
+                item.raw_text = None;
+                Some((
+                    std::mem::take(&mut line.content),
+                    std::mem::take(&mut line.x),
+                    std::mem::take(&mut line.y),
+                    std::mem::take(&mut line.width),
+                ))
+            }
+            _ => None,
+        };
+        let slot = templates
+            .iter()
+            .enumerate()
+            .rev()
+            .take(16)
+            .find(|(_, t)| **t == item)
+            .map(|(i, _)| i)
+            .unwrap_or_else(|| {
+                templates.push(item);
+                templates.len() - 1
+            });
+        instances.push(SceneInstance(slot as u32, id, x, y, bounds, number, text));
+    }
+    scene.items = templates;
+    scene.instances = Some(instances);
+}
+
 #[tauri::command]
-pub fn doc_open(state: State<'_, SharedState>, req: DocOpenRequest) -> AppResult<DocOpenResult> {
+pub fn doc_open(
+    state: State<'_, SharedState>,
+    req: DocOpenRequest,
+    compact: Option<bool>,
+) -> AppResult<DocOpenResult> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
-    handle_doc_open(&mut guard, req)
+    let mut result = handle_doc_open(&mut guard, req)?;
+    drop(guard);
+    if compact == Some(true) {
+        pack_scene(&mut result.scene);
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -250,9 +302,19 @@ pub fn scene_get(state: State<'_, SharedState>, req: SceneRequest) -> AppResult<
 }
 
 #[tauri::command]
-pub fn doc_restore(state: State<'_, SharedState>) -> AppResult<Option<SceneDto>> {
+pub fn doc_restore(
+    state: State<'_, SharedState>,
+    compact: Option<bool>,
+) -> AppResult<Option<SceneDto>> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
-    handle_doc_restore(&mut guard)
+    let mut result = handle_doc_restore(&mut guard)?;
+    drop(guard);
+    if compact == Some(true) {
+        if let Some(scene) = &mut result {
+            pack_scene(scene);
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(test)]

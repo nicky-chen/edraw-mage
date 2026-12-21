@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::database::{now_ms, Database};
 use crate::engine::dto::DocumentMeta;
 use crate::engine::model::{
-    AppliedTheme, DefaultLayer, Document, Layer, LineJumpStyle, Page, PageSize,
+    AppliedTheme, DefaultLayer, Document, Element, Layer, LineJumpStyle, Page, PageSize,
 };
 use crate::error::{AppError, AppResult};
 
@@ -210,6 +210,88 @@ fn json_column<T: serde::de::DeserializeOwned>(column: Option<String>, what: &st
         .ok()
 }
 
+// 大页仍按原来的 JSON 数组落库。按字节均分附近找可能的元素边界，只有每段都是完整
+// 元素数组才接受。嵌套 type、旧格式等切错边界时交回整页解析，不跳过任何原始内容。
+fn decode_elements(json: &str) -> serde_json::Result<Vec<Element>> {
+    let workers = (json.len() / (4 * 1024 * 1024)).min(6);
+    if workers > 1 {
+        let workers = workers.min(std::thread::available_parallelism().map_or(1, usize::from));
+        if let Some(elements) = decode_chunks(json, workers) {
+            return Ok(elements);
+        }
+    }
+    serde_json::from_str(json)
+}
+
+fn decode_chunks(json: &str, workers: usize) -> Option<Vec<Element>> {
+    let raw = json
+        .trim_matches([' ', '\n', '\t', '\r'])
+        .strip_prefix('[')?
+        .strip_suffix(']')?;
+    let mut start = 0;
+    let mut chunks = Vec::new();
+    for i in 1..workers {
+        let mut offset = (raw.len() / workers * i).max(start);
+        while !raw.is_char_boundary(offset) {
+            offset += 1;
+        }
+        let next = offset + raw[offset..].find(r#"{"type":"#)?;
+        let head = raw[start..next].trim_end_matches([' ', '\n', '\t', '\r']);
+        chunks.push(head.strip_suffix(',')?);
+        start = next;
+    }
+    if chunks.is_empty() {
+        return None;
+    }
+    chunks.push(&raw[start..]);
+    std::thread::scope(|scope| {
+        let jobs = chunks
+            .into_iter()
+            .map(|chunk| {
+                std::thread::Builder::new()
+                    .spawn_scoped(scope, move || {
+                        serde_json::from_str::<Vec<Element>>(&format!("[{chunk}]"))
+                    })
+                    .ok()
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let parts = jobs
+            .into_iter()
+            .map(|job| job.join().ok()?.ok())
+            .collect::<Option<Vec<_>>>()?;
+        if parts.iter().any(Vec::is_empty) {
+            return None;
+        }
+        let mut all = Vec::with_capacity(parts.iter().map(Vec::len).sum());
+        for part in parts {
+            all.extend(part);
+        }
+        Some(all)
+    })
+}
+
+#[test]
+fn ordered_decode_matches_whole_array() {
+    use crate::engine::model::{ShapeElement, ShapeKind, TextProps};
+    let expected: Vec<_> = (0..80)
+        .map(|i| {
+            let mut s = ShapeElement::new(i as f64, 0., 30., 40., ShapeKind::Rectangle);
+            s.text = Some(TextProps::new(
+                format!("测试 {i} }},{{\\\"type\\\": 😀"),
+                Default::default(),
+            ));
+            Element::Shape(s)
+        })
+        .collect();
+    let json = serde_json::to_string(&expected).unwrap();
+    assert_eq!(decode_chunks(&json, 5).unwrap(), expected);
+    assert_eq!(
+        decode_chunks(&json.replace(r#"},{"type":"#, r#"}, {"type":"#), 4).unwrap(),
+        expected
+    );
+    assert!(decode_chunks(&json.replace("},{", ",{"), 3).is_none());
+}
+
 impl PageRow {
     fn into_page(self) -> AppResult<Page> {
         let (layers, default_layer, active_layer) = match self.layers {
@@ -226,7 +308,7 @@ impl PageRow {
                 width: self.width,
                 height: self.height,
             },
-            elements: serde_json::from_str(&self.content)?,
+            elements: decode_elements(&self.content)?,
             background: self.background,
             auto_expand: self.auto_expand,
             layers,

@@ -62,9 +62,15 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             bridge(state, body, "req", commands::doc::handle_doc_new)
         }),
         ("doc_restore", |state, body| {
-            bridge(state, body, "", |state, ()| {
-                commands::doc::handle_doc_restore(state)
-            })
+            let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+            let mut result = commands::doc::handle_doc_restore(&mut guard)?;
+            drop(guard);
+            if body["compact"] == true {
+                if let Some(scene) = &mut result {
+                    commands::doc::pack_scene(scene);
+                }
+            }
+            Ok(serde_json::to_vec(&result)?)
         }),
         ("doc_list", |state, _body| {
             let guard = state.lock().map_err(|_| AppError::StateLock)?;
@@ -72,7 +78,15 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("doc_open", |state, body| {
-            bridge(state, body, "req", commands::doc::handle_doc_open)
+            let req = serde_json::from_value(body["req"].clone())
+                .map_err(|err| AppError::InvalidInput(err.to_string()))?;
+            let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+            let mut result = commands::doc::handle_doc_open(&mut guard, req)?;
+            drop(guard);
+            if body["compact"] == true {
+                commands::doc::pack_scene(&mut result.scene);
+            }
+            Ok(serde_json::to_vec(&result)?)
         }),
         ("doc_close", |state, body| {
             bridge(state, body, "req", commands::doc::handle_doc_close)

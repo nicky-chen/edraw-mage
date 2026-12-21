@@ -430,8 +430,28 @@ export function symbolRemove(req: SymbolRemoveRequest): Promise<void> {
 }
 
 /** 启动恢复：读回标签条上最后打开的那一份文档；没有开着（收起时留着）的文档返回 null。 */
-export function restoreDocument(): Promise<SceneDto | null> {
-  return call<SceneDto | null>("doc_restore");
+export async function restoreDocument(): Promise<SceneDto | null> {
+  const scene = await call<SceneDto | null>("doc_restore", { compact: true });
+  return scene ? expandScene(scene) : null;
+}
+
+// 只展开 Rust 提供的字段，渲染项的嵌套样式与其他场景快照一样只读。
+function expandScene(scene: SceneDto): SceneDto {
+  if (!scene.instances) return scene;
+  const { instances, items, ...header } = scene;
+  const expanded = instances.map(([slot, id, x, y, bounds, number, line]) => {
+    const template = items[slot];
+    const item = { ...template, id, x, y };
+    if (bounds) item.paint_bounds = bounds;
+    if (number != null) item.shape_number = number;
+    if (line) {
+      const [content, x, y, width] = line;
+      item.raw_text = content;
+      item.text = [{ ...template.text[0], content, x, y, width }];
+    }
+    return item;
+  });
+  return { ...header, items: expanded };
 }
 
 /**
@@ -446,8 +466,9 @@ export function docList(): Promise<DocumentMeta[]> {
  * 切到（或重新打开）一个文档：返回切过去之后的场景与最新的文档列表。
  * @public 同上：界面接入后由标签条 / 「打开」对话框调用。
  */
-export function docOpen(req: DocOpenRequest): Promise<DocOpenResult> {
-  return call<DocOpenResult>("doc_open", { req });
+export async function docOpen(req: DocOpenRequest): Promise<DocOpenResult> {
+  const result = await call<DocOpenResult>("doc_open", { req, compact: true });
+  return { ...result, scene: expandScene(result.scene) };
 }
 
 /**

@@ -75,6 +75,14 @@ pub struct SystemFonts {
     index: RefCell<Option<HashMap<String, Vec<IndexedFont>>>>,
     /// 请求名（小写）→ 已加载的字体；含「找不到」的哨兵。
     loaded: RefCell<HashMap<String, LoadedFont>>,
+    // 同一字体的原始步进与字号、粗体无关。按当前字体文件复用，切换语言也保留回退结果。
+    advances: RefCell<HashMap<String, Advances>>,
+}
+
+#[derive(Debug, Default)]
+struct Advances {
+    em: f64,
+    units: HashMap<char, f64>,
 }
 
 impl SystemFonts {
@@ -83,6 +91,7 @@ impl SystemFonts {
             dirs: default_font_dirs(),
             index: RefCell::new(None),
             loaded: RefCell::new(HashMap::new()),
+            advances: RefCell::default(),
         }
     }
 
@@ -92,6 +101,7 @@ impl SystemFonts {
             dirs,
             index: RefCell::new(None),
             loaded: RefCell::new(HashMap::new()),
+            advances: RefCell::default(),
         }
     }
 
@@ -158,13 +168,33 @@ impl SystemFonts {
 
 impl TextMeasurer for SystemFonts {
     fn measure(&self, font: &TextStyle, text: &str) -> f64 {
-        let metrics = self.metrics_for(&font.font_family);
-        let Some(face) = parse_face(&metrics) else {
-            return estimate(font, text);
+        let mut families = self.advances.borrow_mut();
+        let family = font.font_family.as_str();
+        if !families.contains_key(family) {
+            if families.len() >= 128 {
+                families.clear();
+            }
+            families.insert(family.to_owned(), Advances::default());
+        }
+        let cached = families.get_mut(family).unwrap();
+        let (units, em) = if cached.em > 0. {
+            let sum = text
+                .chars()
+                .try_fold(0., |sum, c| cached.units.get(&c).map(|n| sum + n));
+            (sum, cached.em)
+        } else {
+            (None, 0.)
         };
-        let units_per_em = face.units_per_em().max(1) as f64;
-        let units = self.advance_units(&face, units_per_em, text);
-        let width = units / units_per_em * font.font_size;
+        let width = if let Some(n) = units {
+            n / em * font.font_size
+        } else {
+            let metrics = self.metrics_for(family);
+            let Some(face) = parse_face(&metrics) else {
+                return estimate(font, text);
+            };
+            cached.em = face.units_per_em().max(1) as f64;
+            self.advance_units(&face, cached, text) / cached.em * font.font_size
+        };
         // 没做粗体字重匹配：按经验加宽一点，避免粗体换行过松
         if font.bold {
             width * 1.06
@@ -209,11 +239,15 @@ impl SystemFonts {
 
 impl SystemFonts {
     /// 一段文字的步进总和（字体单位）。主字体缺的字形去回退链里找，都没有的按类别估。
-    fn advance_units(&self, face: &ttf_parser::Face<'_>, units_per_em: f64, text: &str) -> f64 {
+    fn advance_units(&self, face: &ttf_parser::Face<'_>, cached: &mut Advances, text: &str) -> f64 {
         // 回退链的字体只在实际遇到缺字形时才加载一次
         let mut fallbacks: Option<Vec<LoadedFont>> = None;
         let mut units = 0.0;
         for c in text.chars() {
+            if let Some(n) = cached.units.get(&c) {
+                units += n;
+                continue;
+            }
             let advance = match glyph_advance(face, c) {
                 Some(advance) => advance,
                 None => {
@@ -228,9 +262,13 @@ impl SystemFonts {
                         .iter()
                         .filter_map(parse_face)
                         .find_map(|fallback| glyph_advance(&fallback, c))
-                        .unwrap_or_else(|| guess_em(c) * units_per_em)
+                        .unwrap_or_else(|| guess_em(c) * cached.em)
                 }
             };
+            if cached.units.len() >= 8192 {
+                cached.units.clear();
+            }
+            cached.units.insert(c, advance);
             units += advance;
         }
         units
@@ -433,6 +471,19 @@ mod tests {
             font_size: size,
             ..TextStyle::default()
         }
+    }
+
+    #[test]
+    fn cached_advances_preserve_sizes_weight_and_fallback() {
+        let cache = SystemFonts::new();
+        let mut style = font("Arial", 12.);
+        let line = "A字 1721";
+        let width = cache.measure(&style, line);
+        style.font_size = 24.;
+        style.bold = true;
+        assert_eq!(cache.measure(&style, line), width * 2. * 1.06);
+        let empty = SystemFonts::with_dirs(Vec::new());
+        assert_eq!(empty.measure(&style, line), estimate(&style, line));
     }
 
     /// 本机不是 macOS 时跳过（没有系统字体目录可扫）。
