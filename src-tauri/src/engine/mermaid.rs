@@ -9,6 +9,7 @@
 //! 命令层只管摆放与提交。
 
 mod flowchart;
+mod relations;
 use super::layered as layout;
 mod sequence;
 mod source;
@@ -81,10 +82,6 @@ const MAX_CODE_BYTES: usize = 100_000;
 const OTHER_DIAGRAMS: &[&str] = &[
     "pie",
     "gantt",
-    "classDiagram",
-    "stateDiagram",
-    "stateDiagram-v2",
-    "erDiagram",
     "journey",
     "gitGraph",
     "mindmap",
@@ -124,7 +121,7 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
                 .to_string(),
         }]);
     };
-    let header = source::header(head);
+    let header = source::header(head.split(';').next().unwrap_or(head));
     // 图类型声明之后、同一行里用分号隔开的语句
     let mut statements: Vec<Statement<'_>> = source::split_statements(head)
         .into_iter()
@@ -157,8 +154,28 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
                 issues,
             )
         }
+        Header::Other(name)
+            if matches!(
+                name.to_ascii_lowercase().as_str(),
+                "classdiagram" | "statediagram" | "statediagram-v2" | "erdiagram"
+            ) =>
+        {
+            for &(number, text) in &source.body {
+                if name.eq_ignore_ascii_case("erDiagram") {
+                    statements.push((number, text));
+                } else {
+                    statements.extend(
+                        source::split_statements(text)
+                            .into_iter()
+                            .map(|piece| (number, piece)),
+                    );
+                }
+            }
+            let graph = relations::parse(&name, &statements, style, &mut issues);
+            finish(flowchart::compile(&graph, measurer, style), issues)
+        }
         Header::Other(name) => {
-            let supported = "目前支持流程图（flowchart / graph）与时序图（sequenceDiagram）";
+            let supported = "目前支持流程图、时序图、类图、状态图与实体关系图（flowchart / graph、sequenceDiagram、classDiagram、stateDiagram-v2、erDiagram）";
             let message = if OTHER_DIAGRAMS.contains(&name.as_str()) {
                 format!("暂不支持「{name}」图：{supported}")
             } else {

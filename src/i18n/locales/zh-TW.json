@@ -1536,6 +1536,16 @@
     "fileFormat": "檔案格式"
   },
   "mermaid": {
+    "examples": "範例",
+    "flow": "流程圖",
+    "sequence": "時序圖",
+    "classes": "類別圖",
+    "states": "狀態圖",
+    "entities": "實體關聯圖",
+    "sequenceSample": "sequenceDiagram\n  客戶->>訂單: 查詢\n  訂單-->>客戶: 傳回",
+    "classesSample": "classDiagram\n  class 客戶 {\n    +String name\n    +submit()\n  }\n  客戶 \"1\" --> \"*\" 訂單 : 提交",
+    "statesSample": "stateDiagram-v2\n  [*] --> 審核\n  審核 --> Done : 通過\n  Done --> [*]",
+    "entitiesSample": "erDiagram\n  客戶 ||--o{ 訂單 : 提交\n  訂單 {\n    int id PK\n    string name\n  }",
     "title": "Mermaid 繪圖",
     "code": "Mermaid 程式碼",
     "preview": "預覽",

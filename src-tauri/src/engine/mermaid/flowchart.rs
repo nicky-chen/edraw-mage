@@ -35,8 +35,8 @@ const CLUSTER_PAD: f64 = 14.0;
 const TITLE_GAP: f64 = 6.0;
 const TITLE_PAD: f64 = 10.0;
 /// 上限：再多就不排了（对话框里手写的图到不了这个量级，再大布局与布线都会卡）。
-const MAX_NODES: usize = 400;
-const MAX_EDGES: usize = 800;
+pub(super) const MAX_NODES: usize = 400;
+pub(super) const MAX_EDGES: usize = 800;
 const MAX_CLUSTERS: usize = 60;
 
 /// 一个节点。

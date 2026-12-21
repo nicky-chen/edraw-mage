@@ -34,6 +34,15 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
   const { t } = useTranslation();
   // 第一次打开预置一段示例；关掉再打开还是刚才的代码
   const [code, setCode] = useState(() => t("mermaid.sample"));
+  const samples = [
+    [t("mermaid.flow"), t("mermaid.sample")],
+    [t("mermaid.sequence"), t("mermaid.sequenceSample")],
+    [t("mermaid.classes"), t("mermaid.classesSample")],
+    [t("mermaid.states"), t("mermaid.statesSample")],
+    [t("mermaid.entities"), t("mermaid.entitiesSample")],
+  ] as const;
+  const drafts = useRef(new Map<number, string>());
+  const [sample, setSample] = useState(0);
   const [result, setResult] = useState<MermaidParseResult | null>(null);
   /** 现在的结果是哪一份代码排出来的：改过代码、新的解析还没回来时不能插入。 */
   const [parsed, setParsed] = useState<string | null>(null);
@@ -87,7 +96,31 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
     <Modal title={t("mermaid.title")} onClose={onClose} className="h-dialog-h w-dialog-w">
       <div className="flex min-h-0 flex-1 gap-3 px-4 py-3">
         <div className="flex w-72 min-w-0 flex-col gap-2">
-          <div className="text-xs text-tertiary">{t("mermaid.code")}</div>
+          <div className="flex items-center justify-between text-xs text-tertiary">
+            {t("mermaid.code")}
+            <select
+              aria-label={t("mermaid.examples")}
+              className="rounded-sm border border-border bg-background px-2 py-1 text-foreground"
+              disabled={inserting}
+              value={sample}
+              onChange={(event) => {
+                const index = Number(event.currentTarget.value);
+                drafts.current.set(sample, code);
+                setSample(index);
+                setCode(drafts.current.get(index) ?? samples[index][1]);
+                setScrollTop(0);
+                setResult(null);
+                setParsed(null);
+                setError(null);
+              }}
+            >
+              {samples.map(([name], index) => (
+                <option key={index} value={index}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="flex min-h-0 flex-1 overflow-hidden rounded-sm border border-border">
             {/* 行号：与代码区同一套字号与行高，跟着代码区的滚动走 */}
             <div
@@ -101,6 +134,8 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
               </div>
             </div>
             <textarea
+              key={sample}
+              disabled={inserting}
               aria-label={t("mermaid.code")}
               value={code}
               spellCheck={false}
@@ -111,10 +146,7 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
             />
           </div>
           {issues.length > 0 && (
-            <ul
-              role="alert"
-              className="max-h-24 shrink-0 overflow-y-auto text-xs text-destructive"
-            >
+            <ul role="alert" className="max-h-24 shrink-0 overflow-y-auto text-xs text-destructive">
               {issues.map((issue, index) => (
                 <li key={`${issue.line}-${index}`}>
                   {t("mermaid.issue", { line: issue.line, message: issue.message })}

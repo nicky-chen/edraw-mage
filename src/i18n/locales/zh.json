@@ -1536,6 +1536,16 @@
     "fileFormat": "文件格式"
   },
   "mermaid": {
+    "examples": "示例",
+    "flow": "流程图",
+    "sequence": "时序图",
+    "classes": "类图",
+    "states": "状态图",
+    "entities": "实体关系图",
+    "sequenceSample": "sequenceDiagram\n  客户->>订单: 查询\n  订单-->>客户: 返回",
+    "classesSample": "classDiagram\n  class 客户 {\n    +String name\n    +submit()\n  }\n  客户 \"1\" --> \"*\" 订单 : 提交",
+    "statesSample": "stateDiagram-v2\n  [*] --> 审核\n  审核 --> Done : 通过\n  Done --> [*]",
+    "entitiesSample": "erDiagram\n  客户 ||--o{ 订单 : 提交\n  订单 {\n    int id PK\n    string name\n  }",
     "title": "Mermaid绘图",
     "code": "Mermaid 代码",
     "preview": "预览",
