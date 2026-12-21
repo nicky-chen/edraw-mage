@@ -46,6 +46,15 @@ try {
     await p.getByRole("tab", { name, exact: true }).click();
     const page = p.locator('[data-canvas="page"]');
     await page.waitFor();
+    const native = process.env.EM_NATIVE === "1";
+    if (native) {
+      await p.locator("[data-renderer]").click();
+      await p
+        .getByText(/原生 GPU/)
+        .last()
+        .click();
+      await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+    }
     const xy = async (dx, dy) =>
       page.evaluate(
         (node, [cx, cy]) => {
@@ -114,6 +123,23 @@ try {
     for (const axis of ["x", "y"])
       assert.equal(await guides.locator('line[data-axis="' + axis + '"]').count(), 3);
     assert.notEqual(await guides.evaluate((g) => getComputedStyle(g).stroke), "none");
+    await p.keyboard.down("Alt");
+    await guides.waitFor({ state: "hidden" });
+    await p.keyboard.up("Alt");
+    await guides.waitFor();
+    for (const axis of ["x", "y"])
+      assert.equal(await guides.locator('line[data-axis="' + axis + '"]').count(), 3);
+    const frame = async (act) => {
+      const next = p.waitForResponse((r) => /\/ipc\/gesture_(frame|update)$/.test(r.url()));
+      await act();
+      return (await (await next).json()).items.find((e) => e.id === id);
+    };
+    const free = await frame(async () => p.mouse.move(...(await xy(2, -14))));
+    const constrained = await frame(() => p.keyboard.down("Shift"));
+    assert(Math.abs(constrained.y - (y - 22)) < 0.001);
+    assert(Math.abs(free.y - constrained.y) > 8);
+    const unlocked = await frame(() => p.keyboard.up("Shift"));
+    assert.equal(unlocked.y, free.y);
     const cancel = response("gesture_cancel");
     await p.keyboard.press("Escape");
     await p.mouse.up();
@@ -121,7 +147,10 @@ try {
     await guides.waitFor({ state: "hidden" });
     assert.equal((await scene()).items.find((e) => e.id === id).x, x - 156);
     assert.deepEqual(errors, []);
-    console.log("画布单击、双击、标注、迟到拾取、双轴参考线与取消通过");
+    console.log(
+      native ? "GPU" : "SVG",
+      "画布单击、双击、标注、迟到拾取、双轴参考线、静止切换修饰键与取消通过",
+    );
   });
 } finally {
   await browser.close();

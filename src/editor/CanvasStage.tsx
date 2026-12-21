@@ -1032,7 +1032,7 @@ export function CanvasStage({
     onSurfaceStatus?.(status);
   }, [onSurfaceStatus]);
   // 图形命中等引擎返回。只缓存最新移动和松开，保留原始按下序号。
-  type PressQueue = { move?: ReactPointerEvent<HTMLDivElement>; up?: ReactPointerEvent<HTMLDivElement> };
+  type PressQueue = { keys?: Pick<PointerSample, "shift" | "alt">; move?: ReactPointerEvent<HTMLDivElement>; up?: ReactPointerEvent<HTMLDivElement> };
   const pressQueue = useRef<PressQueue | null>(null);
   const pressHit = useRef<Promise<string | null> | null>(null);
   const hoverSeq = useRef(0);
@@ -1223,6 +1223,40 @@ export function CanvasStage({
       window.removeEventListener("blur", reset);
     };
   }, []);
+
+  // 停在吸附点时没有 pointermove。按键变化也要把同一位置交回引擎，覆盖仍在等待拾取的采样。
+  const moveGesture = session.move;
+  useEffect(() => {
+    const refresh = (event: KeyboardEvent) => {
+      if (event.repeat || (event.key !== "Shift" && event.key !== "Alt")) return;
+      const keys = { shift: event.shiftKey, alt: event.altKey };
+      const queued = pressQueue.current;
+      if (queued) {
+        if (queued.move && !queued.up) queued.keys = keys;
+        return;
+      }
+      if (drag.current.kind === "starting" && startingMove.current && !releasedEarly.current) {
+        startingMove.current = { ...startingMove.current, ...keys };
+        return;
+      }
+      if (drag.current.kind !== "gesture" || libraryTarget.current) return;
+      event.preventDefault();
+      const last = lastPointer.current;
+      if (last.mods.shift === keys.shift && last.mods.alt === keys.alt) return;
+      const mods = { ...last.mods, ...keys };
+      last.mods = mods;
+      if (autoPan.current) autoPan.current.mods = mods;
+      previewable.current = unconstrained(mods);
+      paintPreview();
+      moveGesture(last.x, last.y, zoom, mods);
+    };
+    window.addEventListener("keydown", refresh, true);
+    window.addEventListener("keyup", refresh, true);
+    return () => {
+      window.removeEventListener("keydown", refresh, true);
+      window.removeEventListener("keyup", refresh, true);
+    };
+  }, [moveGesture, paintPreview, zoom]);
 
   // 滚轮 / 触控板：普通滚动平移画布；带 Ctrl / Cmd（触控板捏合）时围绕指针位置缩放。
   // React 的 onWheel 是被动监听、拦不住浏览器自己的缩放，所以挂原生的监听。
@@ -1553,7 +1587,7 @@ export function CanvasStage({
    *  盖掉其间的修改）。 */
   const startGesture = async (pending: PendingDrag, current: PointerSample) => {
     const seq = pressSeq.current;
-    startingMove.current = null;
+    startingMove.current = current;
     const moving = pending.gesture.kind === "move";
     const originPan = panRef.current;
     drag.current = { kind: "starting" };
@@ -1579,6 +1613,7 @@ export function CanvasStage({
     if (copy) previewIds.current = begun?.selection?.ids ?? [];
     const released = takeEarlyRelease();
     current = startingMove.current ?? current;
+    startingMove.current = null;
     const editAfter=pending.gesture.kind==="text_block" && pending.gesture.create ? pending.gesture.element : undefined;
     drag.current = released ? { kind: "idle" } : { kind: "gesture", moving, originPan, editAfter };
     if (moving) {
@@ -1592,6 +1627,7 @@ export function CanvasStage({
     const sample = released ?? current;
     const mods = modsOf(sample);
     const point = toDoc(sample);
+    lastPointer.current = { x: point.x, y: point.y, mods };
     pointerDoc.current = point;
     previewable.current = unconstrained(mods);
     if (released) {
@@ -1714,7 +1750,7 @@ export function CanvasStage({
       await dispatchPress(event, viewport, id);
       if (pressQueue.current !== queue) return;
       pressQueue.current = null;
-      if (queue.move) onPointerMove(queue.move);
+      if (queue.move) onPointerMove(queue.move, queue.keys);
       if (queue.up) onPointerUp(queue.up);
     } catch (error) {
       if (pressQueue.current === queue) {
@@ -2130,9 +2166,12 @@ export function CanvasStage({
     if (!inside) setHovered(null);
   };
 
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>, keys?: Pick<PointerSample, "shift" | "alt">) => {
     if (pressQueue.current) {
-      if (!pressQueue.current.up) pressQueue.current.move = event;
+      if (!pressQueue.current.up) {
+        pressQueue.current.move = event;
+        pressQueue.current.keys = undefined;
+      }
       return;
     }
     if (drag.current.kind === "starting" && event.buttons === 1) {
@@ -2200,7 +2239,7 @@ export function CanvasStage({
       )
         return;
       const point = toDoc(event);
-      const sample = sampleOf(event);
+      const sample = { ...sampleOf(event), ...keys };
       const mods = modsOf(sample);
       lastPointer.current = { x: point.x, y: point.y, mods };
       pointerDoc.current = point;
