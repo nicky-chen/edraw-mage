@@ -438,6 +438,34 @@ impl History {
         true
     }
 
+    /// 提交前核对历史两侧确实只差坐标，避免向前端发送不完整的结构或样式更新。
+    pub(crate) fn single_translation(&self, page: &Page, redo: bool) -> Option<usize> {
+        let entry = if redo {
+            self.redo.last()?
+        } else {
+            self.undo.last()?
+        };
+        if entry.theme.is_some()
+            || !entry.change.pages.is_empty()
+            || entry.change.page_id.as_ref() != Some(&page.id)
+        {
+            return None;
+        }
+        let [change] = entry.change.elements.as_slice() else {
+            return None;
+        };
+        let i = change.before_index?;
+        if Some(i) != change.after_index || page.elements.get(i)?.base().id != change.id {
+            return None;
+        }
+        let mut before = change.before.clone()?;
+        let after = change.after.as_ref()?;
+        let b = super::protection::base_mut(&mut before);
+        b.x = after.base().x;
+        b.y = after.base().y;
+        (&before == after).then_some(i)
+    }
+
     /// 撤销一步，返回被应用（已反转）的变更，命令层据此生成补丁；无可撤销返回 `None`。
     /// 应用失败（文档与历史脱节）时把条目放回栈顶并报错，不吞掉现场。
     pub fn undo(&mut self, doc: &mut Document) -> AppResult<Option<ChangeSet>> {

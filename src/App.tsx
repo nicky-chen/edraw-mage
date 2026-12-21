@@ -69,13 +69,18 @@ export default function App() {
   const session = useEditorSession();
   const restore = session.restore;
   const refreshDocs = session.refreshDocs;
+  const restoring = useRef<ReturnType<typeof restore> | null>(null);
   const scene = session.scene;
 
   useEffect(() => {
     let cancelled = false;
     // 把上次开着的那一份恢复出来（有就当当前文档，界面照旧先停在首页），文档列表一起取
-    void Promise.all([restore(), refreshDocs()]).then(([restored]) => {
-      if (!cancelled && restored) setCurrentId(restored.doc.id);
+    const pending = restore();
+    restoring.current = pending;
+    void refreshDocs();
+    void pending.then((restored) => {
+      if (restoring.current === pending) restoring.current = null;
+      if (!cancelled && restored && navSeq.current === 0) setCurrentId(restored.doc.id);
     });
     return () => {
       cancelled = true;
@@ -157,7 +162,11 @@ export default function App() {
   const showDoc = useCallback(
     async (id: string): Promise<boolean> => {
       const seq = ++navSeq.current;
-      if (scene?.doc.id === id) {
+      // 文档列表可能先于大场景到达。复用启动中的读取，避免同一页连续建树和传输两次。
+      const opening = scene ? null : restoring.current;
+      const current = opening ? await opening : scene;
+      if (seq !== navSeq.current) return false;
+      if (current?.doc.id === id) {
         setCurrentId(id);
         setMountedView(docViews.current[id]);
         // 停在首页时编辑器没挂着，记下 key 只是为了统一；已经在编辑器里看的就是它，换了会白白重挂

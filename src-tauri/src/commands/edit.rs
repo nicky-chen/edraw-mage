@@ -900,6 +900,41 @@ pub fn handle_scene_interaction(
     };
     let content = base.content;
     let zoom = match req.action {
+        InteractionAction::Undo(ref r) | InteractionAction::Redo(ref r) => {
+            let redo = matches!(&req.action, InteractionAction::Redo(_));
+            let page = active_page(editor)?;
+            if editor.gesture.is_some() || !editor.graph.borrow().independent(page) {
+                return Ok(None);
+            }
+            let Some(index) = editor.history.single_translation(page, redo) else {
+                return Ok(None);
+            };
+            let id = page.elements[index].base().id.clone();
+            let fixed = editor.graph.borrow().fixed(&id);
+            let mut base = editor.scene_base.get_mut().take().expect("已核对基准");
+            if redo {
+                editor.history.redo(&mut editor.doc)?;
+            } else {
+                editor.history.undo(&mut editor.doc)?;
+            }
+            editor.selection = vec![id];
+            editor.guides.clear();
+            editor.snap_glue.clear();
+            commit_autosave(state)?;
+            let editor = state.editor.as_ref().expect("同页历史不切换编辑器");
+            let page = active_page(editor)?;
+            let (items, content) =
+                render::GestureRenderPlan::single_move(index, fixed).frame(page, &state.fonts);
+            editor.graph.borrow_mut().patch(&items);
+            base.bounds[index] = items[0].within_content(None);
+            base.key = crate::engine::model::new_id();
+            base.content = content;
+            let mut frame = super::scene_frame(editor, page, r.zoom, items, content)?;
+            frame.history = Some(editor.history.summary());
+            frame.scene_key = Some(base.key.clone());
+            editor.scene_base.replace(Some(base));
+            return Ok(Some(frame));
+        }
         InteractionAction::Zoom(r) => r.zoom,
         InteractionAction::Pick(r) => {
             pick_selection(editor, &r)?;

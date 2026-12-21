@@ -261,8 +261,14 @@ export function useEditorSession() {
     [apply],
   );
   const remove = useCallback((zoom: number) => apply(() => deleteSelection({ zoom })), [apply]);
-  const undo = useCallback((zoom: number) => apply(() => undoScene(zoom)), [apply]);
-  const redo = useCallback((zoom: number) => apply(() => redoScene(zoom)), [apply]);
+  const undo = useCallback(
+    (zoom: number) => apply(() => interact({ kind: "undo", request: { zoom } }, () => undoScene(zoom))),
+    [apply, interact],
+  );
+  const redo = useCallback(
+    (zoom: number) => apply(() => interact({ kind: "redo", request: { zoom } }, () => redoScene(zoom))),
+    [apply, interact],
+  );
   /** 一次撤销 `steps` 步（撤销下拉里点某一行）：与 `undo` 走同一条场景状态与错误提示。 */
   const undoTo = useCallback(
     (steps: number, zoom: number) => apply(() => undoToScene({ steps, zoom })),

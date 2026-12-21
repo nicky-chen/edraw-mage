@@ -4,4 +4,4 @@ import type { GesturePoint } from "./GesturePoint";
 import type { PickRequest } from "./PickRequest";
 import type { SceneRequest } from "./SceneRequest";
 
-export type InteractionAction = { "kind": "pick", "request": PickRequest } | { "kind": "zoom", "request": SceneRequest } | { "kind": "begin", "request": GestureBeginRequest } | { "kind": "end", "request": GesturePoint } | { "kind": "cancel", "request": SceneRequest };
+export type InteractionAction = { "kind": "pick", "request": PickRequest } | { "kind": "zoom", "request": SceneRequest } | { "kind": "begin", "request": GestureBeginRequest } | { "kind": "end", "request": GesturePoint } | { "kind": "cancel", "request": SceneRequest } | { "kind": "undo", "request": SceneRequest } | { "kind": "redo", "request": SceneRequest };

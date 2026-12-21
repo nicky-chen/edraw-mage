@@ -201,6 +201,8 @@ pub enum InteractionAction {
     Begin(GestureBeginRequest),
     End(GesturePoint),
     Cancel(SceneRequest),
+    Undo(SceneRequest),
+    Redo(SceneRequest),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]

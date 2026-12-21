@@ -242,6 +242,16 @@ fn indexed_snap_cancel_and_history_match_full_page() {
             render::content_extent(&render::render_page(page, &state.fonts), None)
         );
     }
+    let delta = run(&mut state, &key, "undo", json!({"zoom":1}));
+    assert_eq!(delta.items, vec![scene.items[slot].clone()]);
+    let delta = run(
+        &mut state,
+        &delta.scene_key.unwrap(),
+        "redo",
+        json!({"zoom":1}),
+    );
+    assert_eq!(delta.items.len(), 1);
+    assert_eq!(delta.items[0].x, 451.);
     let restored = edit::handle_undo(&mut state, from_value(json!({"zoom":1})).unwrap()).unwrap();
     assert_eq!(restored.items, scene.items);
     let redone = edit::handle_redo(&mut state, from_value(json!({"zoom":1})).unwrap()).unwrap();

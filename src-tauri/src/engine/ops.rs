@@ -196,6 +196,18 @@ pub(crate) fn apply_elements(elements: &mut Vec<Element>, changes: &[ElementChan
     if changes.is_empty() {
         return;
     }
+    if let [change] = changes {
+        if let (Some(index), Some(after)) = (change.after_index, &change.after) {
+            if change.before_index == Some(index)
+                && elements
+                    .get(index)
+                    .is_some_and(|e| e.base().id == change.id)
+            {
+                elements[index].clone_from(after);
+                return;
+            }
+        }
+    }
     for change in changes {
         if let Some(index) = elements
             .iter()

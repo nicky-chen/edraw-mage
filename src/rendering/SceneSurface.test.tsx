@@ -1,3 +1,5 @@
+import { replaceItems, sceneShapeCount } from "@/lib/sceneItems";
+import { viewportItems } from "./viewportItems";
 import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
@@ -132,4 +134,29 @@ it("桌面 Surface 成功时不申请像素缓冲，失败后恢复图元", asyn
   });
   expect(container.querySelector("[data-present]")).toBeNull();
   expect(container.querySelector("[data-element-id]")).not.toBeNull();
+});
+
+it("视口增量能处理进入与离开的图元，保持层序和原来的快照", () => {
+  const before = viewportItems(items, area, []);
+  expect(sceneShapeCount(items)).toBe(250);
+  const moved = replaceItems(items, [
+    { ...items[20], paint_bounds: items[11].paint_bounds, kind: "connector" },
+    { ...items[11], paint_bounds: items[20].paint_bounds },
+  ])!;
+  expect(viewportItems(moved, area, []).map((i) => i.id)).toEqual([
+    "9",
+    "10",
+    "12",
+    "13",
+    "14",
+    "15",
+    "20",
+  ]);
+  expect(sceneShapeCount(moved)).toBe(249);
+  expect(before.map((i) => i.id)).toEqual(["9", "10", "11", "12", "13", "14", "15"]);
+  expect(viewportItems(moved, { ...area, min_x: 19, max_x: 20 }, []).map((i) => i.id)).toEqual([
+    "11",
+    "18",
+    "19",
+  ]);
 });

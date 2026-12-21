@@ -150,6 +150,7 @@ import { insertImage as insertEmbeddedImage, replaceImage as replaceEmbeddedImag
 import { SymbolData } from "./SymbolData";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
+import { sceneShapeCount } from "@/lib/sceneItems";
 import { isTauri } from "@tauri-apps/api/core";
 import { isMacPlatform, matchesShortcut as matchesEditorShortcut } from "./shortcuts";
 import { clipboardAction as clipboardRequest, qrcodeEncode, styleDefaultSet } from "@/lib/ipc";
@@ -1787,7 +1788,7 @@ export function EditorView({
           zoom={zoom}
           onZoomChange={changeZoom}
           // 形状数不含连接线：数的是图形与文本框
-          shapeCount={scene?.items.filter((item) => item.kind !== "connector").length ?? 0}
+          shapeCount={scene ? sceneShapeCount(scene.items) : 0}
           shapeNumber={scene?.selection?.ids.length === 1 ? selectionFocus?.shape_number : undefined}
           pages={pages}
           activePage={activePage}

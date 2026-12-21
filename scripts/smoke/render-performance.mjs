@@ -48,244 +48,265 @@ with sqlite3.connect(sys.argv[1]) as db:
     db.execute("update pages set content=?,width=?,height=?",(json.dumps(shapes),144*n,90*rows))
 `,
     db,
-    String(side),String(rows),
+    String(side),
+    String(rows),
   ]);
-  await withBridge(db, async (call, url) => {
-    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
-    p.setDefaultTimeout(large ? 90000 : 15000);
-    const restoreStart=performance.now();
-    const errors = [];
-    p.on("pageerror", (e) => errors.push(e.message));
-    await p.goto(url);
-    const tab = p.getByRole("tab", { name: "大图回归", exact: true });
-    await tab.waitFor();
-    metrics.startupMs=Math.round(performance.now()-restoreStart);
-    const start = performance.now();
-    await tab.click();
-    const selector = '[data-canvas="content"] g[data-element-id]';
-    const nodes = p.locator(selector);
-    await nodes.first().waitFor({ state: "attached" });
-    const painted = () =>
-      p.evaluate(
-        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))),
-      );
-    await painted();
-    metrics.openMs = Math.round(performance.now() - start);
-    metrics.overviewMounted = await nodes.count();
-    const slider = p.locator("input.status-zoom");
-    const percent = await slider.inputValue();
-    if (percent !== "100") {
-      const loaded = p.waitForResponse((r) =>
-        r.url().endsWith(baseline ? "/scene_get" : "/scene_interaction"),
-      );
-      await p
-        .getByRole("button", { name: await slider.getAttribute("aria-label"), exact: true })
-        .filter({ hasText: percent + "%" })
-        .click();
-      await p.getByText("100%", { exact: true }).last().click();
-      await (await loaded).finished();
+  await withBridge(
+    db,
+    async (call, url) => {
+      const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
+      p.setDefaultTimeout(large ? 90000 : 15000);
+      const restoreStart = performance.now();
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.goto(url);
+      const tab = p.getByRole("tab", { name: "大图回归", exact: true });
+      await tab.waitFor();
+      metrics.startupMs = Math.round(performance.now() - restoreStart);
+      const start = performance.now();
+      await tab.click();
+      const selector = '[data-canvas="content"] g[data-element-id]';
+      const nodes = p.locator(selector);
+      await nodes.first().waitFor({ state: "attached" });
+      const painted = () =>
+        p.evaluate(
+          () =>
+            new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true)))),
+        );
       await painted();
-    }
-    assert.equal(await slider.inputValue(), "100");
-    metrics.mounted = await nodes.count();
-    const native = process.env.EM_NATIVE === "1";
-    const ready = () => p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
-    let paints = 0;
-    if (native) {
-      p.on("request", (request) => {
-        if (request.url().endsWith("/native_canvas")) paints++;
-      });
-      const first = performance.now();
-      await p.locator("[data-renderer]").click();
-      await p.getByText(/原生 GPU/).last().click();
-      await ready();
-      metrics.nativeSwitchMs = Math.round(performance.now() - first);
-    }
-    const viewport = p.locator("[data-canvas-viewport]");
-    // GPU 模式不再挂载图形 DOM。通过夹具的网格位置取样，再由引擎核对命中。
-    const centerId = async () => {
+      metrics.openMs = Math.round(performance.now() - start);
+      metrics.overviewMounted = await nodes.count();
+      const slider = p.locator("input.status-zoom");
+      const percent = await slider.inputValue();
+      if (percent !== "100") {
+        const loaded = p.waitForResponse((r) =>
+          r.url().endsWith(baseline ? "/scene_get" : "/scene_interaction"),
+        );
+        await p
+          .getByRole("button", { name: await slider.getAttribute("aria-label"), exact: true })
+          .filter({ hasText: percent + "%" })
+          .click();
+        await p.getByText("100%", { exact: true }).last().click();
+        await (await loaded).finished();
+        await painted();
+      }
+      assert.equal(await slider.inputValue(), "100");
+      metrics.mounted = await nodes.count();
+      const native = process.env.EM_NATIVE === "1";
+      const ready = () =>
+        p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+      let paints = 0;
       if (native) {
-        const pt = await viewport.evaluate((el) => {
-          const page = el.querySelector('[data-canvas="page"]');
-          const m = page.getScreenCTM();
-          const rect = el.getBoundingClientRect();
-          const center = new DOMPoint(rect.x+rect.width/2,rect.y+rect.height/2).matrixTransform(m.inverse());
-          const u = Math.round((center.x-68)/144)*144+68, v = Math.round((center.y-44)/90)*90+44;
-          const {x,y} = new DOMPoint(u,v).matrixTransform(m);
-          return {x,y,u,v,origin:page.getBoundingClientRect().left};
+        p.on("request", (request) => {
+          if (request.url().endsWith("/native_canvas")) paints++;
         });
-        const id = await call("scene_hit",{x:pt.u,y:pt.v,zoom:1,additive:false});
-        assert(id);
-        return {...pt,id};
+        const first = performance.now();
+        await p.locator("[data-renderer]").click();
+        await p
+          .getByText(/原生 GPU/)
+          .last()
+          .click();
+        await ready();
+        metrics.nativeSwitchMs = Math.round(performance.now() - first);
       }
-      return viewport.evaluate((el) => {
-        const { left, top, width, height } = el.getBoundingClientRect();
-        const bounds = el.querySelector('[data-canvas="page"]').getBoundingClientRect();
-        for (const g of el.querySelectorAll('[data-canvas="content"] g[data-element-id]')) {
-          const r = g.getBoundingClientRect();
-          if (
-            r.x > left + width / 4 &&
-            r.x < left + width * 0.68 &&
-            r.y > top + height / 4 &&
-            r.y < top + height * 0.68
-          )
-            return {
-              id: g.dataset.elementId,
-              x: r.x + r.width / 2,
-              y: r.y + r.height / 2,
-              origin: bounds.left,
-            };
+      const viewport = p.locator("[data-canvas-viewport]");
+      // GPU 模式不再挂载图形 DOM。通过夹具的网格位置取样，再由引擎核对命中。
+      const centerId = async () => {
+        if (native) {
+          const pt = await viewport.evaluate((el) => {
+            const page = el.querySelector('[data-canvas="page"]');
+            const m = page.getScreenCTM();
+            const rect = el.getBoundingClientRect();
+            const center = new DOMPoint(
+              rect.x + rect.width / 2,
+              rect.y + rect.height / 2,
+            ).matrixTransform(m.inverse());
+            const u = Math.round((center.x - 68) / 144) * 144 + 68,
+              v = Math.round((center.y - 44) / 90) * 90 + 44;
+            const { x, y } = new DOMPoint(u, v).matrixTransform(m);
+            return { x, y, u, v, origin: page.getBoundingClientRect().left };
+          });
+          const id = await call("scene_hit", { x: pt.u, y: pt.v, zoom: 1, additive: false });
+          assert(id);
+          return { ...pt, id };
         }
-      });
-    };
-    const before = await centerId();
-    assert(before, "viewport is empty");
-    await p.mouse.move(before.x, before.y);
-    if (native) {
-      await painted();
-      assert.equal(await p.locator("[data-renderer]").getAttribute("data-renderer"), "gpu");
-      assert.equal(paints, 1);
-    }
-    await p.mouse.wheel(1650, 1120);
-    await p.waitForFunction(
-      (x) => document.querySelector('[data-canvas="page"]').getBoundingClientRect().left !== x,
-      before.origin,
-    );
-    await painted();
-    await p.mouse.move(120, 120);
-    await painted();
-    if (native) await ready();
-    const hit = await centerId();
-    assert(hit && hit.id !== before.id);
-    if (!baseline) {
-      assert(metrics.mounted < count / 2);
-
-      assert.equal(
-        await nodes.evaluateAll(
-          (list, id) => list.some((e) => e.dataset.elementId === id),
-          before.id,
-        ),
-        false,
-      );
-    }
-    {
-      // 用真实指针走拾取、开拖、预览、松手、撤销。直接 IPC 的测量不包含这些耗时。
-      const response = (command) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + command));
-      const node = p.locator('[data-canvas="content"] g[data-element-id="' + hit.id + '"]');
-      const left = async () => {
-        if (!native) return node.evaluate((e) => e.getBoundingClientRect().left);
-        await ready();
-        assert.equal(await nodes.count(), 0);
-        return p.locator("canvas[data-native-canvas]").evaluate((el,hit) => {
-          const rect = el.getBoundingClientRect();
-          const ctx = el.getContext("2d");
-          const k = el.width/rect.width;
-          const x = Math.round((hit.x-rect.x)*k);
-          const y = Math.round((hit.y-rect.y+10)*k);
-          const row = ctx.getImageData(x-65,y,90,1).data;
-          for(let j=0;j<90;j++) if(row[j*4+3]>10) return j;
-          throw Error("图元没有出现在预期的像素区域");
-        },hit);
+        return viewport.evaluate((el) => {
+          const { left, top, width, height } = el.getBoundingClientRect();
+          const bounds = el.querySelector('[data-canvas="page"]').getBoundingClientRect();
+          for (const g of el.querySelectorAll('[data-canvas="content"] g[data-element-id]')) {
+            const r = g.getBoundingClientRect();
+            if (
+              r.x > left + width / 4 &&
+              r.x < left + width * 0.68 &&
+              r.y > top + height / 4 &&
+              r.y < top + height * 0.68
+            )
+              return {
+                id: g.dataset.elementId,
+                x: r.x + r.width / 2,
+                y: r.y + r.height / 2,
+                origin: bounds.left,
+              };
+          }
+        });
       };
-      const startX = await left();
-      await p.mouse.move(hit.x, hit.y);
-      const pick = response(baseline ? "selection_pick" : "scene_interaction");
-      const press = performance.now();
-      await p.mouse.down();
-      assert.deepEqual((await (await pick).json()).selection.ids, [hit.id]);
-      await painted();
-      metrics.pickMs = Math.round(performance.now() - press);
-      const frameCommand = baseline ? "gesture_update" : "gesture_frame";
-      const first = response(frameCommand);
-      const opening = response(baseline ? "gesture_begin" : "scene_interaction");
-      const down = performance.now();
-      await p.mouse.move(hit.x + 25, hit.y + 20, { steps: 3 });
-      const opened = await (await opening).json();
-      if (!baseline) assert.deepEqual(opened.items, []);
-      const delta = await (await first).json();
-      assert(delta.items.some((item) => item.id === hit.id));
-      await painted();
-      metrics.firstFrameMs = Math.round(performance.now() - down);
-      const changed = response(frameCommand);
-      await p.mouse.move(hit.x + 45, hit.y + 25, { steps: 5 });
-      await (await changed).finished();
-      await painted();
-      assert((await left()) > startX + 10, "拖动时内容层没有刷新");
-      const end = response(baseline ? "gesture_end" : "scene_interaction");
-      const release = performance.now();
-      await p.mouse.up();
-      const settled = await (await end).json();
-      if (!baseline) {
-        assert.equal(settled.items.length, 1);
-        assert(settled.scene_key);
-        assert.equal(settled.history.undo.length, 1);
-      }
-      await painted();
-      metrics.releaseMs = Math.round(performance.now() - release);
-      assert((await left()) > startX + 30, "收尾丢失位移");
-      const undo = response("undo");
-      await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
-      await (await undo).finished();
-      await painted();
-      assert(Math.abs((await left()) - startX) < 1, "撤销后位置错误");
+      const before = await centerId();
+      assert(before, "viewport is empty");
+      await p.mouse.move(before.x, before.y);
       if (native) {
-        await ready();
-        metrics.nativeRequests = paints;
+        await painted();
+        assert.equal(await p.locator("[data-renderer]").getAttribute("data-renderer"), "gpu");
+        assert.equal(paints, 1);
       }
-      metrics.pointerDragUndo = true;
-    }
-    if(large){
-      assert.deepEqual(errors,[]);
+      await p.mouse.wheel(1650, 1120);
+      await p.waitForFunction(
+        (x) => document.querySelector('[data-canvas="page"]').getBoundingClientRect().left !== x,
+        before.origin,
+      );
+      await painted();
+      await p.mouse.move(120, 120);
+      await painted();
+      if (native) await ready();
+      const hit = await centerId();
+      assert(hit && hit.id !== before.id);
+      if (!baseline) {
+        assert(metrics.mounted < count / 2);
+
+        assert.equal(
+          await nodes.evaluateAll(
+            (list, id) => list.some((e) => e.dataset.elementId === id),
+            before.id,
+          ),
+          false,
+        );
+      }
+      {
+        // 用真实指针走拾取、开拖、预览、松手、撤销。直接 IPC 的测量不包含这些耗时。
+        const response = (command) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + command));
+        const node = p.locator('[data-canvas="content"] g[data-element-id="' + hit.id + '"]');
+        const left = async () => {
+          if (!native) return node.evaluate((e) => e.getBoundingClientRect().left);
+          await ready();
+          assert.equal(await nodes.count(), 0);
+          return p.locator("canvas[data-native-canvas]").evaluate((el, hit) => {
+            const rect = el.getBoundingClientRect();
+            const ctx = el.getContext("2d");
+            const k = el.width / rect.width;
+            const x = Math.round((hit.x - rect.x) * k);
+            const y = Math.round((hit.y - rect.y + 10) * k);
+            const row = ctx.getImageData(x - 65, y, 90, 1).data;
+            for (let j = 0; j < 90; j++) if (row[j * 4 + 3] > 10) return j;
+            throw Error("图元没有出现在预期的像素区域");
+          }, hit);
+        };
+        const startX = await left();
+        await p.mouse.move(hit.x, hit.y);
+        const pick = response(baseline ? "selection_pick" : "scene_interaction");
+        const press = performance.now();
+        await p.mouse.down();
+        assert.deepEqual((await (await pick).json()).selection.ids, [hit.id]);
+        await painted();
+        metrics.pickMs = Math.round(performance.now() - press);
+        const frameCommand = baseline ? "gesture_update" : "gesture_frame";
+        const first = response(frameCommand);
+        const opening = response(baseline ? "gesture_begin" : "scene_interaction");
+        const down = performance.now();
+        await p.mouse.move(hit.x + 25, hit.y + 20, { steps: 3 });
+        const opened = await (await opening).json();
+        if (!baseline) assert.deepEqual(opened.items, []);
+        const delta = await (await first).json();
+        assert(delta.items.some((item) => item.id === hit.id));
+        await painted();
+        metrics.firstFrameMs = Math.round(performance.now() - down);
+        const changed = response(frameCommand);
+        await p.mouse.move(hit.x + 45, hit.y + 25, { steps: 5 });
+        await (await changed).finished();
+        await painted();
+        assert((await left()) > startX + 10, "拖动时内容层没有刷新");
+        const end = response(baseline ? "gesture_end" : "scene_interaction");
+        const release = performance.now();
+        await p.mouse.up();
+        const settled = await (await end).json();
+        if (!baseline) {
+          assert.equal(settled.items.length, 1);
+          assert(settled.scene_key);
+          assert.equal(settled.history.undo.length, 1);
+        }
+        await painted();
+        metrics.releaseMs = Math.round(performance.now() - release);
+        assert((await left()) > startX + 30, "收尾丢失位移");
+        const undoStart = performance.now();
+        const undo = response(baseline ? "undo" : "scene_interaction");
+        await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+        const restored = await (await undo).json();
+        if (!baseline) {
+          assert.equal(restored.items.length,1);
+          assert.equal(restored.history.redo.length,1);
+        }
+        await painted();
+        assert(Math.abs((await left()) - startX) < 1, "撤销后位置错误");
+        metrics.undoMs = Math.round(performance.now() - undoStart);
+        if (native) {
+          await ready();
+          metrics.nativeRequests = paints;
+        }
+        metrics.pointerDragUndo = true;
+      }
+      if (large) {
+        assert.deepEqual(errors, []);
+        console.log(JSON.stringify(metrics));
+        await p.close();
+        return;
+      }
+      const page = await call("scene_get", { zoom: 1 });
+      const original = page.items.find((i) => i.id === hit.id);
+      assert.equal(page.items.length, count);
+      assert(original);
+      const zoom = 1;
+      await call("selection_set", { ids: [hit.id], zoom });
+      const begin = await call("gesture_begin", {
+        kind: { kind: "move" },
+        x: original.x,
+        y: original.y,
+        zoom,
+      });
+      const times = [];
+      const snapping = process.env.EM_SNAP === "1";
+      metrics.snap = snapping;
+      for (let i = 1; i <= 14; i++) {
+        const req = { x: original.x + i, y: original.y + i, zoom, shift: false, snap: snapping };
+        const t = performance.now();
+        const frame = begin.gesture_token
+          ? await call("gesture_frame", { token: begin.gesture_token, point: req })
+          : await call("gesture_update", req);
+        const elapsed = performance.now() - t;
+        if (i > 2) times.push(elapsed);
+        if (i === 14) {
+          metrics.frameBytes = Buffer.byteLength(JSON.stringify(frame));
+          metrics.frameItems = frame.items.length;
+          const x = frame.items.find((e) => e.id === hit.id).x;
+          if (snapping) assert(Math.abs(x - original.x - i) <= 8);
+          else assert.equal(x, original.x + i);
+        }
+      }
+      times.sort((a, b) => a - b);
+      const middle = Math.floor(times.length / 2);
+      metrics.roundTripMedianMs = +((times[middle] + times[times.length - middle - 1]) / 2).toFixed(
+        2,
+      );
+      await call("gesture_cancel", { zoom });
+
+      if (!baseline) {
+        assert.equal(metrics.frameItems, 1);
+        assert(metrics.frameBytes < 50000);
+      }
+      assert.deepEqual(errors, []);
       console.log(JSON.stringify(metrics));
       await p.close();
-      return;
-    }
-    const page = await call("scene_get", { zoom: 1 });
-    const original = page.items.find((i) => i.id === hit.id);
-    assert.equal(page.items.length, count);
-    assert(original);
-    const zoom = 1;
-    await call("selection_set", { ids: [hit.id], zoom });
-    const begin = await call("gesture_begin", {
-      kind: { kind: "move" },
-      x: original.x,
-      y: original.y,
-      zoom,
-    });
-    const times = [];
-    const snapping = process.env.EM_SNAP === "1";
-    metrics.snap = snapping;
-    for (let i = 1; i <= 14; i++) {
-      const req = { x: original.x + i, y: original.y + i, zoom, shift: false, snap: snapping };
-      const t = performance.now();
-      const frame = begin.gesture_token
-        ? await call("gesture_frame", { token: begin.gesture_token, point: req })
-        : await call("gesture_update", req);
-      const elapsed = performance.now() - t;
-      if (i > 2) times.push(elapsed);
-      if (i === 14) {
-        metrics.frameBytes = Buffer.byteLength(JSON.stringify(frame));
-        metrics.frameItems = frame.items.length;
-        const x = frame.items.find((e) => e.id === hit.id).x;
-        if (snapping) assert(Math.abs(x - original.x - i) <= 8);
-        else assert.equal(x, original.x + i);
-      }
-    }
-    times.sort((a, b) => a - b);
-    const middle = Math.floor(times.length / 2);
-    metrics.roundTripMedianMs = +((times[middle] + times[times.length - middle - 1]) / 2).toFixed(
-      2,
-    );
-    await call("gesture_cancel", { zoom });
-
-    if (!baseline) {
-      assert.equal(metrics.frameItems, 1);
-      assert(metrics.frameBytes < 50000);
-    }
-    assert.deepEqual(errors, []);
-    console.log(JSON.stringify(metrics));
-    await p.close();
-  },undefined,large?180000:60000);
+    },
+    undefined,
+    large ? 180000 : 60000,
+  );
 } finally {
   await browser.close();
   rmSync(root, { recursive: true, force: true });
