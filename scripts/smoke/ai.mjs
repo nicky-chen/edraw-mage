@@ -11,10 +11,12 @@ const dir = mkdtempSync(join(tmpdir(), "em-ai-"));
 const db = join(dir, "ai.db");
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+let lastPicture;
 const server = createServer(async (req, res) => {
   const bytes = [];
   for await (const piece of req) bytes.push(piece);
   const body = Buffer.concat(bytes).toString();
+  if (req.url.includes("/images/")) lastPicture = { path: req.url, body };
   if (body.includes("slow")) await delay(350);
   const answer =
     body.includes("LaTeX") && body.includes("image_url") && body.includes("vision")
@@ -74,6 +76,32 @@ try {
     };
     const apply = (id, new_document = false) => ai({ kind: "apply", id, new_document, zoom: 1 });
     assert.equal((await poll(await start("probe"))).answer, "local-test");
+    const attached = {
+      kind: "start",
+      task: "generate",
+      home: true,
+      prompt: "garden",
+      attachment: "data:image/png;base64," + png,
+      size: "1152x2048",
+    };
+    assert.equal((await ai({ ...attached, size: "1153x2048" })).reason, "size");
+    assert.equal((await ai({ ...attached, attachment: "broken" })).reason, "image");
+    const edited = await ai(attached);
+    assert.equal(edited.kind, "pending");
+    assert.equal((await poll(edited.id)).kind, "ready");
+    assert.equal(lastPicture.path, "/v1/images/edits");
+    for (const [name, value] of [
+      ["model", "edit"],
+      ["size", attached.size],
+    ]) {
+      assert(lastPicture.body.includes('name="' + name + '"\r\n\r\n' + value));
+    }
+    assert(lastPicture.body.includes('name="image"') && lastPicture.body.includes("garden"));
+    const generated = await ai({ ...attached, attachment: null });
+    assert.equal((await poll(generated.id)).kind, "ready");
+    assert.equal(lastPicture.path, "/v1/images/generations");
+    assert.equal(JSON.parse(lastPicture.body).model, "img");
+    assert.equal(JSON.parse(lastPicture.body).size, attached.size);
     const id = await start("diagram", "order", true);
     assert.equal((await poll(id)).diagram.preview.items.length, 3);
     assert.equal((await apply(id, true)).scene.items.length, 3);

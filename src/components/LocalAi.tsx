@@ -13,7 +13,14 @@ import {
   X,
   Settings2,
 } from "lucide-react";
-import { AiChoice, AiSuggestions, isPictureType, type AiKind } from "./AiHome";
+import {
+  AiChoice,
+  AiSuggestions,
+  isPictureType,
+  defaultImageOptions,
+  pixelSize,
+  type AiKind,
+} from "./AiHome";
 import type { TemplateCatalog } from "@/lib/types/bindings/TemplateCatalog";
 import { localAi } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
@@ -258,7 +265,9 @@ export function AiWorkspace({
   const [settings, setSettings] = useState(false);
   const [entries, setEntries] = useState<AiExchange[] | null>(null);
   const [result, setResult] = useState<Ready>();
-  const [size, setSize] = useState("1024x1024");
+  const [editorSize, setEditorSize] = useState("1024x1024");
+  const [options, setOptions] = useState(defaultImageOptions);
+  const size = home ? pixelSize(options.ratio, options.level) : editorSize;
   const [attachment, setAttachment] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const job = useLocalAiJob();
@@ -289,9 +298,10 @@ export function AiWorkspace({
     setKind(next);
     setEntries(null);
     setResult(undefined);
-    if (!isPictureType(kind) || !isPictureType(next)) setSize("1024x1024");
+    if (!isPictureType(kind) || !isPictureType(next)) setOptions(defaultImageOptions);
     if (home && requestedTask !== "agent") open("agent", prompt);
-    input.current?.focus({ preventScroll: true });
+    if (next) input.current?.focus({ preventScroll: true });
+    else input.current?.blur();
   };
   const empty = home && !prompt.trim() && !attachment;
   const send = async () => {
@@ -344,7 +354,11 @@ export function AiWorkspace({
         aria-label={t("ai.prompt")}
         ref={input}
         placeholder={
-          !home ? t("ai.prompt") : kind ? t("aiHome.prompt", { type }) : t("aiHome.hint")
+          !home
+            ? t("ai.prompt")
+            : kind
+              ? t("aiHome.prompt", { type, example: t(`aiSample.${kind}`) })
+              : t("aiHome.hint")
         }
         className="min-h-16 min-w-0 flex-1 resize-none bg-transparent p-1 text-sm outline-none"
         value={prompt}
@@ -365,7 +379,7 @@ export function AiWorkspace({
       )}
       <div className="flex items-center gap-2">
         {kind ? (
-          <AiChoice kind={kind} choose={choose} onSize={setSize} />
+          <AiChoice kind={kind} choose={choose} options={options} onOptions={setOptions} />
         ) : (
           <button
             disabled={job.busy || applying}
@@ -414,7 +428,9 @@ export function AiWorkspace({
         {home && <span className="mr-2 h-6 border-r border-border" />}
         <Button
           size="icon"
-          className={home ? "rounded-full disabled:bg-primary/35 disabled:opacity-100" : ""}
+          className={
+            home ? cn("rounded-full disabled:opacity-100", !kind && "disabled:bg-primary/35") : ""
+          }
           disabled={applying || (!job.busy && empty)}
           onClick={() => (job.busy ? job.stop() : void send())}
           aria-label={t(job.busy ? "ai.stop" : "ai.send")}
@@ -478,7 +494,7 @@ export function AiWorkspace({
             if (home) {
               setKind(undefined);
               open("agent");
-              setSize("1024x1024");
+              setOptions(defaultImageOptions);
             }
             job.setError("");
             setResult(undefined);
@@ -509,7 +525,7 @@ export function AiWorkspace({
       {home && (
         <>
           <div className="ai-home-intro flex flex-col items-center text-center">
-            <h1 className="flex items-center gap-4 text-3xl font-extrabold tracking-widest">
+            <h1 className="flex items-center gap-5 text-3xl font-extrabold tracking-widest">
               <span className="relative">
                 {t("aiHome.title")}
                 <svg
@@ -543,7 +559,7 @@ export function AiWorkspace({
                 type="button"
                 onClick={() => setSettings(true)}
                 disabled={job.busy || applying}
-                className="flex max-w-full items-center gap-2 rounded-full bg-gradient-to-r from-accent to-secondary px-4 text-xs font-semibold text-primary"
+                className="ai-model-badge flex max-w-full items-center gap-2 rounded-full px-4 text-xs font-semibold text-primary"
               >
                 <span className="ai-tag">New</span>
                 <span className="truncate">
@@ -579,7 +595,7 @@ export function AiWorkspace({
                   setKind(undefined);
                   setResult(undefined);
                   setAttachment(null);
-                  setSize("1024x1024");
+                  setOptions(defaultImageOptions);
                   open(e.task === "probe" ? "agent" : e.task, e.prompt);
                   setPrompt(e.prompt);
                   setEntries(null);
@@ -629,7 +645,7 @@ export function AiWorkspace({
                     className="rounded-md border border-border bg-background p-2"
                     aria-label={t("ai.size")}
                     value={size}
-                    onChange={(e) => setSize(e.target.value)}
+                    onChange={(e) => setEditorSize(e.target.value)}
                   >
                     {["1024x1024", "1024x1536", "1536x1024"].map((v) => (
                       <option key={v}>{v}</option>

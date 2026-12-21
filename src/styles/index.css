@@ -413,14 +413,23 @@
 .ai-home-intro h1 { font-size: 32px; }
 .ai-home-intro { padding-top: 64px; min-height: 141px; }
 .ai-composer { box-shadow: 0 1px 10px hsl(var(--icon-purple) / .1); }
-.ai-composer:focus-within { box-shadow: 0 4px 20px hsl(var(--icon-purple) / .16); }
+.ai-composer:hover, .ai-composer:focus-within {
+  border-color: transparent;
+  background:
+    linear-gradient(hsl(var(--background)), hsl(var(--background))) padding-box,
+    linear-gradient(110deg, hsl(var(--icon-purple) / .78), hsl(var(--hero-from))) border-box;
+  box-shadow: 0 4px 20px hsl(var(--icon-purple) / .16);
+}
+.ai-composer:focus-within { border-width: 2px; }
+.ai-model-badge {
+  background: linear-gradient(110deg, hsl(var(--icon-blue) / .12), hsl(var(--icon-purple) / .12), hsl(var(--badge) / .10));
+}
 .ai-tag {
   @apply rounded-md px-1.5 text-xs font-bold italic leading-4 text-white;
   background: linear-gradient(115deg, hsl(var(--icon-blue)), hsl(var(--icon-purple)), hsl(var(--badge)));
 }
-.ai-more-popup { max-height: min(332px, 48vh); }
-.ai-ratio-popup { left: -112px; max-width: calc(100vw - 260px); }
+.ai-tag.ai-hot { background: linear-gradient(115deg, hsl(var(--icon-purple)), hsl(var(--hero-from))); }
+.ai-ratio-popup { max-width: calc(100vw - 260px); }
 @media (max-width: 930px) {
-  .ai-ratio-popup { left: -120px; }
   .ai-home-intro h1 { @apply text-xl; }
 }

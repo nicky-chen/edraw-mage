@@ -30,6 +30,12 @@ export async function exercise(origin, url, call, png) {
     await snap("ai-landing130");
     await b("流程图").click();
     await b("移除流程图").waitFor();
+    assert.match(await ai.locator("textarea").getAttribute("placeholder"), /葡萄酒/);
+    assert(await ai.locator("textarea").evaluate((el) => el === document.activeElement));
+    await ai.locator("textarea").fill("draft");
+    await b("流程图").click();
+    await b("移除流程图").waitFor({ state: "detached" });
+    assert.equal(await ai.locator("textarea").inputValue(), "draft");
     await b("更多图示制作").click();
     await snap("ai-more130");
     await p.getByRole("menuitem", { name: "时间线" }).click();
@@ -42,6 +48,15 @@ export async function exercise(origin, url, call, png) {
     await snap("ai-ratios130");
     await p.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
+    await b("科研绘图").click();
+    assert.match(await b("图片比例").innerText(), /16:9/);
+    await b("流程图").click();
+    await b("房屋平面图").click();
+    assert.match(await b("图片比例").innerText(), /智能比例/);
+    await b("图片比例").click();
+    await menu.getByRole("menuitemradio", { name: "16:9" }).click();
+    await menu.getByRole("menuitemradio", { name: /^高清/ }).click();
+    await p.keyboard.press("Escape");
     await ai.locator("textarea").fill("garden");
     const sent = p.waitForRequest(
       (r) => r.url().includes("local_ai") && r.postData()?.includes("garden"),
@@ -60,6 +75,16 @@ export async function exercise(origin, url, call, png) {
     await p.setViewportSize({ width: 975, height: 720 });
     await snap("ai-narrow130");
     assert(await p.getByRole("main").evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await b("房屋平面图").click();
+    await p.getByRole("main").evaluate((el) => (el.scrollTop = 320));
+    await b("图片比例").click();
+    const popup = await menu.boundingBox();
+    const bounds = await p.getByRole("main").boundingBox();
+    assert(popup.y >= bounds.y && popup.y + popup.height <= bounds.y + bounds.height);
+    assert(popup.x >= bounds.x && popup.x + popup.width <= bounds.x + bounds.width);
+    await p.keyboard.press("Escape");
+    await b("移除房屋平面图").click();
+    await p.getByRole("main").evaluate((el) => (el.scrollTop = 0));
     await p.setViewportSize({ width: 1454, height: 902 });
     await ai.locator("textarea").fill("order review");
     await b("local-test").click();

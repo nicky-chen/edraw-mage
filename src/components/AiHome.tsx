@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Presentation,
@@ -92,6 +92,15 @@ const extra: AiKind[] = [
   "swot",
 ];
 const moreImages: AiKind[] = ["poster", "symbol", "sticker", "other"];
+const imageInk = [
+  "stroke-icon-red",
+  "stroke-icon-orange",
+  "stroke-icon-blue",
+  "stroke-icon-purple",
+  "stroke-icon-orange",
+  "stroke-icon-green",
+  "stroke-icon-green",
+];
 const ink = [
   "stroke-icon-blue",
   "stroke-icon-red",
@@ -123,7 +132,9 @@ const ratios = ["auto", "1:1", "3:4", "4:3", "9:16", "16:9"] as const;
 const levels = ["sd", "hd", "uhd"] as const;
 type Ratio = (typeof ratios)[number];
 type Quality = (typeof levels)[number];
-function pixelSize(ratio: Ratio, level: Quality) {
+export type ImageOptions = { ratio: Ratio; level: Quality };
+export const defaultImageOptions: ImageOptions = { ratio: "auto", level: "sd" };
+export function pixelSize(ratio: Ratio, level: Quality) {
   const edge = { sd: 1024, hd: 1536, uhd: 2048 }[level];
   const [w, h] = ratio === "auto" ? [1, 1] : ratio.split(":").map(Number);
   return [w, h].map((v) => (edge * v) / Math.max(w, h)).join("x");
@@ -143,6 +154,36 @@ function Pop({
   const root = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panel = menu.current;
+    const button = anchor.current;
+    const main = button?.closest("main");
+    if (!open || !panel || !button || !main) return;
+    const place = () => {
+      const area = main.getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      const above = rect.top - area.top - 8;
+      const below = area.bottom - rect.bottom - 8;
+      const up = above >= panel.scrollHeight || above >= below;
+      panel.style.bottom = up ? "calc(100% + 4px)" : "auto";
+      panel.style.top = up ? "auto" : "calc(100% + 4px)";
+      panel.style.maxHeight = Math.max(0, up ? above : below) + "px";
+      const left = wide
+        ? rect.left + (rect.width - panel.offsetWidth) / 2
+        : rect.right - panel.offsetWidth;
+      panel.style.left =
+        Math.max(area.left + 4, Math.min(left, area.right - panel.offsetWidth - 4)) -
+        rect.left +
+        "px";
+    };
+    place();
+    main.addEventListener("scroll", place);
+    window.addEventListener("resize", place);
+    return () => {
+      main.removeEventListener("scroll", place);
+      window.removeEventListener("resize", place);
+    };
+  }, [open, wide]);
   useEffect(() => {
     if (!open) return;
     const outside = (e: Event) => {
@@ -212,8 +253,8 @@ function Pop({
           role="menu"
           aria-label={label}
           className={cn(
-            "absolute bottom-full z-20 mb-1 overflow-y-auto rounded-lg bg-background text-left text-xs shadow-md",
-            wide ? "ai-ratio-popup w-ai-ratios p-3" : "ai-more-popup right-0 w-ai-menu p-1",
+            "absolute z-20 overflow-y-auto overscroll-contain rounded-lg bg-background text-left text-xs shadow-md",
+            wide ? "ai-ratio-popup w-ai-ratios p-3" : "w-ai-menu p-1",
           )}
         >
           {children(() => set(false))}
@@ -225,17 +266,18 @@ function Pop({
 export function AiChoice({
   kind,
   choose,
-  onSize,
+  options,
+  onOptions,
 }: {
   kind: AiKind;
   choose: (kind?: AiKind) => void;
-  onSize: (size: string) => void;
+  options: ImageOptions;
+  onOptions: (value: ImageOptions) => void;
 }) {
   const { t } = useTranslation();
   const Icon = icons[kind];
   const name = t(`aiKind.${kind}`);
-  const [ratio, setRatio] = useState<Ratio>("auto");
-  const [level, setLevel] = useState<Quality>("sd");
+  const { ratio, level } = options;
   return (
     <>
       <button
@@ -274,8 +316,7 @@ export function AiChoice({
                       aria-checked={r === ratio}
                       className="flex h-14 flex-col items-center justify-center gap-1 rounded-lg border border-border hover:bg-secondary aria-checked:border-primary"
                       onClick={() => {
-                        setRatio(r);
-                        onSize(pixelSize(r, level));
+                        onOptions({ ratio: r, level });
                       }}
                     >
                       <svg
@@ -315,8 +356,7 @@ export function AiChoice({
                     role="menuitemradio"
                     aria-checked={level === l}
                     onClick={() => {
-                      setLevel(l);
-                      onSize(pixelSize(ratio, l));
+                      onOptions({ ratio, level: l });
                     }}
                     className="flex h-ai-compact items-center justify-center gap-1 rounded-lg border border-border hover:bg-secondary aria-checked:border-primary"
                   >
@@ -341,7 +381,7 @@ export function AiSuggestions({
 }: {
   catalog?: TemplateCatalog | null;
   kind?: AiKind;
-  choose: (k: AiKind) => void;
+  choose: (k?: AiKind) => void;
   fill: (s: string) => void;
 }) {
   const { t } = useTranslation();
@@ -396,7 +436,7 @@ export function AiSuggestions({
         return (
           <div className="mb-3 flex flex-wrap items-center justify-center gap-3" key={title}>
             <div className="flex items-center gap-1.5 border-r border-border pr-3 text-xs">
-              {index === 1 && <span className="ai-tag">HOT</span>}
+              {index === 1 && <span className="ai-tag ai-hot">HOT</span>}
               {title}
             </div>
             {row.map((k, i) => {
@@ -407,12 +447,12 @@ export function AiSuggestions({
                   type="button"
                   onClick={() => {
                     search("");
-                    choose(k);
+                    choose(kind === k ? undefined : k);
                   }}
                   aria-pressed={kind === k}
                   className="relative flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-background px-4 text-sm hover:border-primary aria-pressed:border-primary aria-pressed:shadow-md"
                 >
-                  <Icon size={16} strokeWidth={1.6} className={ink[(i + index) % ink.length]} />
+                  <Icon size={16} strokeWidth={1.6} className={(index ? imageInk : ink)[i]} />
                   {t(`aiKind.${k}`)}
                   {(k === "floor" || k === "science") && (
                     <span aria-hidden className="ai-tag absolute -right-1 -top-2.5">
@@ -432,12 +472,16 @@ export function AiSuggestions({
                       <button
                         key={k}
                         role="menuitem"
-                        className="flex h-8 w-full items-center gap-1.5 rounded px-3 hover:bg-secondary focus:bg-secondary"
+                        aria-current={kind === k ? "true" : undefined}
+                        className={cn(
+                          "flex h-8 w-full items-center gap-1.5 rounded px-3 hover:bg-secondary focus:bg-secondary",
+                          kind === k && "bg-accent text-primary",
+                        )}
                         type="button"
                         onClick={() => {
                           close();
                           search("");
-                          choose(k);
+                          choose(kind === k ? undefined : k);
                         }}
                       >
                         <Icon size={15} />
