@@ -108,19 +108,19 @@ function ShadowFilter({ item }: { item: RenderItem }) {
 const gradientIdOf = (id: string) => `canvas-gradient-${id}`;
 
 /** 渐变填充的 SVG 定义：端点是元素局部坐标（引擎按 CSS 线性渐变的规则算好），旋转 / 镜像跟着元素走。 */
-function GradientDef({ item }: { item: RenderItem }) {
-  const gradient = item.gradient;
-  if (!gradient || item.fill === null) return null;
+function GradientDef({ item, line = false }: { item: RenderItem; line?: boolean }) {
+  const gradient = line ? item.stroke_gradient : item.gradient;
+  if (!gradient || (!line && item.fill === null)) return null;
   return (
     <linearGradient
-      id={gradientIdOf(item.id)}
+      id={line ? `canvas-ink-${item.id}` : gradientIdOf(item.id)}
       gradientUnits="userSpaceOnUse"
       x1={gradient.x1}
       y1={gradient.y1}
       x2={gradient.x2}
       y2={gradient.y2}
     >
-      <stop offset="0" stopColor={item.fill} />
+      <stop offset="0" stopColor={gradient.from} />
       <stop offset="1" stopColor={gradient.to} />
     </linearGradient>
   );
@@ -193,6 +193,7 @@ export function ItemDefs({ item }: { item: RenderItem }) {
     <>
       <ShadowFilter item={item} />
       <GradientDef item={item} />
+      {item.stroke_gradient && <GradientDef item={item} line />}
       <FadeDef item={item} />
       <PatternDef item={item} />
     </>
@@ -231,11 +232,16 @@ export function ItemNode({
       : (item.fill ?? "none");
   const fillOpacity = item.fill_opacity !== 1 ? item.fill_opacity : undefined;
   const strokeOpacity = item.stroke_opacity !== 1 ? item.stroke_opacity : undefined;
+  const ink = item.stroke_gradient ? `url(#canvas-ink-${item.id})` : item.stroke;
+  const border = item.stroke_outline ? "transparent" : ink;
+  const outline = (transform:string) => item.stroke_outline && (
+    <path d={item.stroke_outline} transform={transform} fill={ink} fillRule="evenodd" fillOpacity={strokeOpacity} stroke="none" />
+  );
   const pathProps = {
     d: item.path ?? undefined,
     fill: fillPaint,
     fillOpacity,
-    stroke: item.stroke,
+    stroke: border,
     strokeOpacity,
     strokeWidth: item.stroke_width,
     strokeDasharray: item.stroke_dasharray ?? undefined,
@@ -247,6 +253,7 @@ export function ItemNode({
     return (
       <g data-element-id={item.id}>
         <ImageNode
+          ink={ink}
           item={item}
           shapeTransform={shapeTransform}
           localTransform={itemLocalTransform(item, true)}
@@ -266,7 +273,7 @@ export function ItemNode({
     transform: textTransform,
     fill: item.fill === null ? "transparent" : fillPaint,
     fillOpacity,
-    stroke: boxStroke ? item.stroke : "none",
+    stroke: boxStroke ? border : "none",
     strokeOpacity,
     strokeWidth: boxStroke ? item.stroke_width : undefined,
     strokeLinecap: item.line_cap,
@@ -318,19 +325,21 @@ export function ItemNode({
         // 向外投影 / 内阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图形旋转
         <g transform={`translate(${item.x} ${item.y})`} filter={`url(#${shadowFilterId(item.id)})`}>
           <path {...pathProps} transform={itemLocalTransform(item, true)} />
+          {outline(itemLocalTransform(item, true))}
         </g>
       )}
       {item.path && (!item.shadow || item.perspective) && (
         // 没有阴影，或阴影已经画在透视副本上：图形自己照常画（位移写在路径上）
         <path {...pathProps} transform={shapeTransform} />
       )}
+      {(!item.shadow || item.perspective || !item.path) && outline(item.kind === "text" ? textTransform : shapeTransform)}
       {/* 形状的细节线（分隔线、折角）：只描边，跟随图形的位移、旋转与镜像 */}
       {item.detail_path && (
         <path
           d={item.detail_path}
           transform={shapeTransform}
           fill="none"
-          stroke={item.stroke}
+          stroke={ink}
           strokeOpacity={strokeOpacity}
           strokeWidth={item.stroke_width}
           strokeDasharray={item.stroke_dasharray ?? undefined}
@@ -342,7 +351,7 @@ export function ItemNode({
         <path
           d={item.marker_path}
           transform={shapeTransform}
-          fill={item.stroke}
+          fill={ink}
           fillOpacity={strokeOpacity}
           stroke="none"
         />
@@ -412,7 +421,7 @@ export const SvgScene = memo(function SvgScene({ frame, metadataOnly }: { frame:
     <>
       {!metadataOnly && <defs>
         {visible.map((item) =>
-          item.shadow || item.gradient || item.pattern || item.perspective ? (
+          item.shadow || item.gradient || item.stroke_gradient || item.pattern || item.perspective ? (
             <CanvasDefs key={item.id} item={item} />
           ) : null,
         )}

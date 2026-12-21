@@ -12,8 +12,7 @@
 //! - 阴影：高斯模糊没法在内容流里直接表达（要先栅格化成软蒙版）。降级成两层——偏移后的实心投影，
 //!   加一层同色、线宽等于模糊半径的圆角描边当柔边。投影方向不随图形旋转，与界面一致。
 //! - 虚线：照搬渲染项的 `stroke-dasharray`（渲染器已经按线宽缩放好）。
-//! - 渐变：当前的填充只有纯色 / 无填充两种，没有可还原的渐变；模型加了渐变后在这里按轴向 /
-//!   径向着色（PDF Shading）补上。
+//! - 线性渐变使用轴向着色。复合线用引擎产生的多层轮廓裁剪，间隙透出下层内容。
 //! - 线帽与转角是圆角，与画布一致（SVG 文件同理，见 `render::page_svg_fragment`）。
 
 use std::collections::HashMap;
@@ -723,6 +722,7 @@ struct PaintedPage {
     alphas: Vec<(usize, Ref)>,
     images: Vec<(usize, Ref)>,
     tile: Option<BackgroundTile>,
+    gradients: Vec<(Ref, super::render::LinearGradient)>,
 }
 
 /// 画一页。内容流用的是页面坐标（原点左上、y 向下，与文档一致），开头一个矩阵把它翻成 PDF 的 y 向上。
@@ -734,6 +734,7 @@ struct PagePainter<'a> {
     alphas: Vec<(usize, Ref)>,
     images: Vec<(usize, Ref)>,
     tile: Option<BackgroundTile>,
+    gradients: Vec<(Ref, super::render::LinearGradient)>,
     /// 这份文档里可用的图片（资源 id → 解好的图片）。
     raster: &'a HashMap<String, EmbeddedImage>,
 }
@@ -752,6 +753,7 @@ impl<'a> PagePainter<'a> {
             alphas: Vec::new(),
             images: Vec::new(),
             tile: None,
+            gradients: Vec::new(),
             raster,
         }
     }
@@ -914,13 +916,62 @@ impl<'a> PagePainter<'a> {
                 self.image(asset, image.size(), item.width, item.height, &matrix);
             }
         }
-        let stroke = stroke_style(item);
-        if let Some(path) = &item.path {
-            self.paint_path(path, matrix, color_of(item.fill.as_deref()), stroke);
+        let mut stroke = stroke_style(item);
+        if let Some((color, ..)) = &mut stroke {
+            color.a *= item.stroke_opacity as f32;
+        }
+        let text_rect;
+        let path = if item.kind == super::render::RenderItemKind::Text
+            && (item.fill.is_some() || stroke.is_some())
+        {
+            text_rect = format!("M0 0 H{} V{} H0 Z", item.width, item.height);
+            Some(text_rect.as_str())
+        } else {
+            item.path.as_deref()
+        };
+        if let Some(path) = path {
+            let mut fill = color_of(item.fill.as_deref());
+            if let Some(c) = &mut fill {
+                c.a *= item.fill_opacity as f32;
+            }
+            if let Some(g) = &item.gradient {
+                self.shade(path, matrix, g, item.fill_opacity, false);
+                fill = None;
+            }
+            let outline = item
+                .stroke_outline
+                .as_deref()
+                .map(std::borrow::Cow::Borrowed)
+                .or_else(|| {
+                    (item.stroke_gradient.is_some() && stroke.is_some())
+                        .then(|| super::render::stroke_outline(item))
+                        .flatten()
+                        .map(std::borrow::Cow::Owned)
+                });
+            self.paint_path(path, matrix, fill, stroke.filter(|_| outline.is_none()));
+            if let (Some(outline), Some((ink, ..))) = (outline, stroke) {
+                if let Some(g) = &item.stroke_gradient {
+                    self.shade(&outline, matrix, g, item.stroke_opacity, true);
+                } else {
+                    self.content.save_state();
+                    self.content.set_fill_rgb(ink.r, ink.g, ink.b);
+                    self.apply_alpha(ink.a);
+                    self.content.transform(matrix.to_pdf());
+                    write_path(&mut self.content, &outline);
+                    self.content.fill_even_odd().restore_state();
+                }
+            }
         }
         if let Some(marker) = &item.marker_path {
-            // 实心箭头：填充色就是线条色，不描边
-            self.fill_path(marker, matrix, parse_color(&item.stroke));
+            if let Some(g) = &item.stroke_gradient {
+                self.shade(marker, matrix, g, item.stroke_opacity, false);
+            } else {
+                self.fill_path(
+                    marker,
+                    matrix,
+                    parse_color(&with_opacity(&item.stroke, item.stroke_opacity)),
+                );
+            }
         }
         if let Some(details) = &item.detail_path {
             self.paint_path(details, matrix, None, stroke);
@@ -934,6 +985,31 @@ impl<'a> PagePainter<'a> {
                 self.text_line(line, matrix, measurer);
             }
         }
+    }
+
+    fn shade(
+        &mut self,
+        d: &str,
+        matrix: Affine,
+        g: &super::render::LinearGradient,
+        opacity: f64,
+        even_odd: bool,
+    ) {
+        let index = self.gradients.len();
+        self.gradients.push((self.alloc.bump(), g.clone()));
+        self.content.save_state();
+        self.apply_alpha(opacity as f32);
+        self.content.transform(matrix.to_pdf());
+        write_path(&mut self.content, d);
+        if even_odd {
+            self.content.clip_even_odd();
+        } else {
+            self.content.clip_nonzero();
+        }
+        self.content
+            .end_path()
+            .shading(Name(format!("Sh{index}").as_bytes()))
+            .restore_state();
     }
 
     /// 外阴影（降级，见模块说明）：先画偏移后的实心投影，再描一圈柔边。
@@ -1233,6 +1309,7 @@ impl<'a> PagePainter<'a> {
             alphas: self.alphas,
             images: self.images,
             tile: self.tile,
+            gradients: self.gradients,
         }
     }
 }
@@ -1382,6 +1459,23 @@ pub fn write_pdf_at(
                 .x_objects()
                 .pair(Name(b"Tile"), tile.image);
         }
+        for (id, g) in &painted.gradients {
+            let a = parse_color(&g.from);
+            let b = parse_color(&g.to);
+            let f = alloc.bump();
+            pdf.exponential_function(f)
+                .domain([0., 1.])
+                .c0([a.r, a.g, a.b])
+                .c1([b.r, b.g, b.b])
+                .n(1.);
+            let mut shading = pdf.function_shading(*id);
+            shading.shading_type(pdf_writer::types::FunctionShadingType::Axial);
+            shading.color_space().device_rgb();
+            shading
+                .coords([coord(g.x1), coord(g.y1), coord(g.x2), coord(g.y2)])
+                .function(f)
+                .extend([true, true]);
+        }
         let mut page_writer = pdf.page(*page_id);
         page_writer
             .parent(page_tree_id)
@@ -1390,6 +1484,12 @@ pub fn write_pdf_at(
         {
             // `/Resources` 只能写一次：两个子字典都从同一个写手取
             let mut resources = page_writer.resources();
+            if !painted.gradients.is_empty() {
+                let mut shades = resources.shadings();
+                for (index, (id, _)) in painted.gradients.iter().enumerate() {
+                    shades.pair(Name(format!("Sh{index}").as_bytes()), *id);
+                }
+            }
             if let Some(tile) = &painted.tile {
                 resources.patterns().pair(Name(b"Background"), tile.pattern);
             }
@@ -2079,6 +2179,33 @@ mod tests {
                 "1 0 0 1 100 25 cm 100 0 m 94 2.4 l 94 -2.4 l h f",
             ]),
         );
+    }
+
+    #[test]
+    fn pdf_uses_axial_shading_for_compound_borders_and_text_backgrounds() {
+        use crate::engine::model::{CompoundLine, Fill, LinearGradientFill};
+        let mut e = text_element("border", 10., 10., 200., 60., "A");
+        let Element::Text(text) = &mut e else {
+            unreachable!()
+        };
+        text.style.fill = Fill::gradient("#eeeeee", "#888888", 90.);
+        text.style.stroke.width = 9.;
+        text.style.stroke.opacity = 0.5;
+        text.style.stroke.compound = Some(CompoundLine::Double);
+        text.style.stroke.line_gradient = Some(LinearGradientFill {
+            to: "#0000ff".into(),
+            angle: 0.,
+        });
+        let pdf = write_pdf(
+            &document(vec![page_of(vec![e])]),
+            &BoxMeasurer,
+            false,
+            &HashMap::new(),
+        );
+        let result = String::from_utf8_lossy(&pdf);
+        assert_eq!(result.matches("/ShadingType 2").count(), 2);
+        assert!(result.contains("/Sh0 sh") && result.contains("/Sh1 sh") && result.contains("W*"));
+        assert!(result.contains("/ca 0.5"));
     }
 
     #[test]

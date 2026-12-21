@@ -106,6 +106,12 @@ fn validate_style_request(req: &StyleRequest) -> AppResult<()> {
         }
     }
     if let Some(stroke) = &req.stroke {
+        if let Some(g) = &stroke.line_gradient {
+            validate_color(&g.to, "线条渐变终止色")?;
+            if !g.angle.is_finite() {
+                return Err(AppError::InvalidInput("渐变角度无效".into()));
+            }
+        }
         if let Some(color) = &stroke.color {
             validate_color(color, "线条颜色")?;
         }
@@ -331,6 +337,8 @@ fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
     let mut stroke = Stroke {
         line_cap: line.line_cap,
         arrow_scale: line.arrow_scale,
+        compound: line.compound,
+        line_gradient: line.line_gradient.clone(),
         color: line.color.clone(),
         width: line.width,
         dash: line.dash,
@@ -342,6 +350,8 @@ fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
     line.dash = stroke.dash;
     line.opacity = stroke.opacity;
     line.line_cap = stroke.line_cap;
+    line.compound = stroke.compound;
+    line.line_gradient = stroke.line_gradient;
     if let Some(scale) = patch.arrow_scale.filter(|s| s.is_finite()) {
         line.arrow_scale = (scale != 1.0).then(|| scale.clamp(0.5, 3.0));
     }
@@ -349,6 +359,14 @@ fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
 
 /// 形状描边（与文本框边框）的字段级补丁：颜色 / 粗细 / 虚线 / 不透明度。
 fn patch_stroke(stroke: &mut Stroke, patch: &crate::engine::dto::StrokePatch) {
+    if let Some(compound) = patch.compound {
+        stroke.compound = (compound != Default::default()).then_some(compound);
+    }
+    if patch.clear_line_gradient == Some(true) {
+        stroke.line_gradient = None;
+    } else if let Some(g) = &patch.line_gradient {
+        stroke.line_gradient = Some(g.clone());
+    }
     if let Some(cap) = patch.line_cap {
         stroke.line_cap = (cap != Default::default()).then_some(cap);
     }
@@ -737,6 +755,8 @@ fn stroke_to_line(stroke: &Stroke, current: &LineStyle) -> LineStyle {
         dash: stroke.dash,
         opacity: stroke.opacity,
         line_cap: stroke.line_cap,
+        compound: stroke.compound,
+        line_gradient: stroke.line_gradient.clone(),
         ..current.clone()
     }
 }
@@ -746,6 +766,8 @@ fn line_to_stroke(line: &LineStyle) -> Stroke {
     Stroke {
         line_cap: line.line_cap,
         arrow_scale: None,
+        compound: line.compound,
+        line_gradient: line.line_gradient.clone(),
         color: line.color.clone(),
         width: line.width,
         dash: line.dash,
@@ -1051,6 +1073,9 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    compound: None,
+                    line_gradient: None,
+                    clear_line_gradient: None,
                     color: Some("#ff0000".to_string()),
                     width: None,
                     dash: Some(DashStyle::Dash),
@@ -1156,6 +1181,9 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    compound: None,
+                    line_gradient: None,
+                    clear_line_gradient: None,
                     color: Some("#00ff00".to_string()),
                     width: Some(3.0),
                     dash: None,
@@ -2011,6 +2039,47 @@ mod tests {
     }
 
     #[test]
+    fn compound_strokes_and_gradients_round_trip_and_undo_independently() {
+        use crate::engine::model::CompoundLine;
+        let (mut state, _) = state_with_connector();
+        let make = |value| {
+            let mut req = none_fill_request();
+            req.fill = None;
+            req.stroke = Some(serde_json::from_value(value).unwrap());
+            req
+        };
+        let json = serde_json::json!({"compound":"triple","width":6,"line_gradient":{"to":"#44cc55","angle":30}});
+        let scene = style(&mut state, make(json));
+        let line = &scene.items[2];
+        assert_eq!(line.compound, Some(CompoundLine::Triple));
+        assert_eq!(line.stroke_gradient.as_ref().unwrap().to, "#44cc55");
+        assert!(line
+            .stroke_outline
+            .as_deref()
+            .is_some_and(|d| d.matches('M').count() >= 3));
+        let loaded = state.db.load_document(&scene.doc.id).unwrap().unwrap();
+        let svg = crate::engine::render::page_svg_fragment(&loaded.pages[0], &state.fonts);
+        assert!(svg.contains("fill-rule=\"evenodd\"") && svg.contains("#44cc55"));
+        assert!(handle_element_style_set(
+            &mut state,
+            make(serde_json::json!({"line_gradient":{"to":"invalid"}}))
+        )
+        .is_err());
+        let reset = style(
+            &mut state,
+            make(serde_json::json!({"clear_line_gradient":true})),
+        );
+        assert_eq!(reset.items[2].stroke_gradient, None);
+        assert_eq!(reset.items[2].stroke_outline, line.stroke_outline);
+        let undo =
+            crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.items[2].stroke_gradient, line.stroke_gradient);
+        let single = style(&mut state, make(serde_json::json!({"compound":"single"})));
+        assert!(single.items[2].stroke_outline.is_none());
+        assert_eq!(single.items[2].stroke_gradient, line.stroke_gradient);
+    }
+
+    #[test]
     fn line_ends_follow_arrow_geometry_and_undo() {
         use crate::engine::model::LineCap;
         let (mut state, _) = state_with_connector();
@@ -2024,6 +2093,9 @@ mod tests {
                 opacity: None,
                 line_cap: Some(cap),
                 arrow_scale: Some(scale),
+                compound: None,
+                line_gradient: None,
+                clear_line_gradient: None,
             });
             req
         };
@@ -2138,6 +2210,9 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    compound: None,
+                    line_gradient: None,
+                    clear_line_gradient: None,
                     color: None,
                     width: None,
                     dash: None,
@@ -2264,6 +2339,9 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    compound: None,
+                    line_gradient: None,
+                    clear_line_gradient: None,
                     color: Some("#0b5ed7".to_string()),
                     width: Some(1.5),
                     dash: Some(DashStyle::Dash),
@@ -2384,6 +2462,9 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    compound: None,
+                    line_gradient: None,
+                    clear_line_gradient: None,
                     color: Some("#12345".to_string()),
                     width: None,
                     dash: None,
@@ -2450,6 +2531,9 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    compound: None,
+                    line_gradient: None,
+                    clear_line_gradient: None,
                     color: Some("#80123456".to_string()),
                     width: None,
                     dash: None,
@@ -2560,6 +2644,9 @@ mod tests {
                     stroke: Some(StrokePatch {
                         line_cap: None,
                         arrow_scale: None,
+                        compound: None,
+                        line_gradient: None,
+                        clear_line_gradient: None,
                         color: None,
                         width: None,
                         dash: Some(dash),
@@ -2588,6 +2675,9 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    compound: None,
+                    line_gradient: None,
+                    clear_line_gradient: None,
                     color: None,
                     width: Some(2.0),
                     dash: Some(DashStyle::DashDotDot),
@@ -3074,6 +3164,9 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    compound: None,
+                    line_gradient: None,
+                    clear_line_gradient: None,
                     color: Some("#ff0000".to_string()),
                     width: Some(3.0),
                     dash: Some(DashStyle::Dash),
@@ -3120,6 +3213,9 @@ mod tests {
             opacity: None,
             line_cap: None,
             arrow_scale: Some(2.0),
+            compound: None,
+            line_gradient: None,
+            clear_line_gradient: None,
         });
         style(&mut state, custom);
         let brush = |state: &mut EngineState, targets: &[String]| {

@@ -257,6 +257,9 @@ mod tests {
         StrokePatch {
             line_cap: None,
             arrow_scale: None,
+            compound: None,
+            line_gradient: None,
+            clear_line_gradient: None,
             color: color.map(str::to_string),
             width: None,
             dash: None,

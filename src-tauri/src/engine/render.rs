@@ -414,6 +414,15 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub paint_bounds: Option<Bounds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub compound: Option<super::model::CompoundLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stroke_gradient: Option<LinearGradient>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stroke_outline: Option<String>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -864,11 +873,7 @@ fn render_image(base: &ElementBase, image: &super::model::ImageElement) -> Rende
         num(base.width),
         num(base.height)
     ));
-    item.stroke = image.style.stroke.color.clone();
-    item.line_cap = image.style.stroke.line_cap;
-    item.stroke_width = image.style.stroke.width;
-    item.stroke_dasharray = dasharray(image.style.stroke.dash, image.style.stroke.width);
-    item.dash = image.style.stroke.dash;
+    paint_stroke(&mut item, &image.style.stroke);
     item.shadow = image.style.shadow.clone();
     item.href = Some(asset_href(&image.asset_id));
     item
@@ -929,6 +934,9 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         links: base.link.as_ref().and_then(|link| link.links.clone()),
         line_cap: None,
         arrow_scale: None,
+        compound: None,
+        stroke_gradient: None,
+        stroke_outline: None,
         fill_tone: None,
         fill_end_tone: None,
     }
@@ -995,6 +1003,75 @@ fn paint_stroke(item: &mut RenderItem, stroke: &Stroke) {
     item.stroke_opacity = stroke.opacity.clamp(0.0, 1.0);
     item.stroke_dasharray = dasharray(stroke.dash, stroke.width);
     item.dash = stroke.dash;
+    decorate_line(item, stroke.compound, stroke.line_gradient.as_ref());
+}
+
+// 同一条描边的多层轮廓用奇偶规则留出透明间隙。总宽和中心线不变，命中、箭头和选框沿用原路径。
+fn decorate_line(
+    item: &mut RenderItem,
+    compound: Option<super::model::CompoundLine>,
+    gradient: Option<&super::model::LinearGradientFill>,
+) {
+    item.compound = compound;
+    item.stroke_gradient = gradient.map(|g| {
+        let (x1, y1, x2, y2) = gradient_endpoints(item.width, item.height, g.angle);
+        LinearGradient {
+            from: item.stroke.clone(),
+            to: g.to.clone(),
+            angle: g.angle,
+            x1,
+            y1,
+            x2,
+            y2,
+        }
+    });
+    if compound.unwrap_or_default() != super::model::CompoundLine::Single && item.stroke_width > 0.
+    {
+        item.stroke_outline = stroke_outline(item);
+    }
+}
+
+pub(super) fn stroke_outline(item: &RenderItem) -> Option<String> {
+    use super::model::{CompoundLine, LineCap};
+    use kurbo::{BezPath, Cap, Join, Rect, Shape, Stroke, StrokeOpts};
+    let path = if let Some(d) = &item.path {
+        BezPath::from_svg(d).ok()?
+    } else if item.kind == RenderItemKind::Text {
+        Rect::new(0., 0., item.width, item.height).to_path(0.1)
+    } else {
+        return None;
+    };
+    let ratios: &[f64] = match item.compound.unwrap_or_default() {
+        CompoundLine::Single => &[1.],
+        CompoundLine::Double => &[1., 1. / 3.],
+        CompoundLine::Triple => &[1., 0.6, 0.2],
+    };
+    let cap = match item.line_cap.unwrap_or_default() {
+        LineCap::Butt => Cap::Butt,
+        LineCap::Round => Cap::Round,
+        LineCap::Square => Cap::Square,
+    };
+    let mut contours = BezPath::new();
+    for ratio in ratios {
+        let pen = Stroke::new(item.stroke_width * ratio)
+            .with_join(Join::Round)
+            .with_caps(cap)
+            .with_dashes(
+                0.,
+                item.stroke_dasharray
+                    .iter()
+                    .flat_map(|s| s.split([',', ' ']))
+                    .filter_map(|x| x.parse::<f64>().ok())
+                    .filter(|x| *x > 0.),
+            );
+        contours.extend(kurbo::stroke(
+            path.iter(),
+            &pen,
+            &StrokeOpts::default(),
+            0.05,
+        ));
+    }
+    (!contours.is_empty()).then(|| contours.to_svg())
 }
 
 /// 线性渐变两个端点的局部坐标：从元素中心沿 `angle` 方向各伸出一半渐变线。
@@ -1294,6 +1371,11 @@ fn render_connector(
     item.stroke_opacity = connector.style.opacity.clamp(0.0, 1.0);
     item.stroke_dasharray = dasharray(connector.style.dash, connector.style.width);
     item.dash = connector.style.dash;
+    decorate_line(
+        &mut item,
+        connector.style.compound,
+        connector.style.line_gradient.as_ref(),
+    );
     item.connector_kind = Some(connector.connector);
     item.begin_arrow = Some(connector.style.begin_arrow);
     item.end_arrow = Some(connector.style.end_arrow);
@@ -2239,60 +2321,52 @@ pub fn item_thumbnail(page: &Page, measurer: &dyn TextMeasurer, id: &str) -> Opt
 }
 
 pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
-    let shadows: Vec<&RenderItem> = items.iter().filter(|item| item.shadow.is_some()).collect();
-    let gradients: Vec<&RenderItem> = items
-        .iter()
-        .filter(|item| item.gradient.is_some())
-        .collect();
-    // 透视阴影的淡出渐变与图案 / 纹理的单元各有自己的 id 序列
-    let fades: Vec<&RenderItem> = items
-        .iter()
-        .filter(|item| item.perspective.is_some())
-        .collect();
-    let patterns: Vec<&RenderItem> = items.iter().filter(|item| item.pattern.is_some()).collect();
-    if !shadows.is_empty() || !gradients.is_empty() || !fades.is_empty() || !patterns.is_empty() {
+    // 定义和引用按相同次序编号，避免每个图形都在整页特效表里回查 id。
+    let mut defs = String::new();
+    let (mut shadows, mut gradients, mut fades, mut patterns) = (0.., 0.., 0.., 0..);
+    for item in &items {
+        if item.shadow.is_some() {
+            defs.push_str(&shadow_filter(shadows.next().unwrap(), item));
+        }
+        for g in [&item.gradient, &item.stroke_gradient]
+            .into_iter()
+            .flatten()
+        {
+            defs.push_str(&gradient_def(gradients.next().unwrap(), g));
+        }
+        if let (Some(p), Some(shadow)) = (&item.perspective, &item.shadow) {
+            defs.push_str(&fade_def(fades.next().unwrap(), p, shadow));
+        }
+        if let Some(p) = &item.pattern {
+            defs.push_str(&pattern_def(patterns.next().unwrap(), p));
+        }
+    }
+    if !defs.is_empty() {
         out.push_str("<defs>");
-        for (index, item) in shadows.iter().enumerate() {
-            out.push_str(&shadow_filter(index, item));
-        }
-        for (index, item) in gradients.iter().enumerate() {
-            out.push_str(&gradient_def(
-                index,
-                item.gradient.as_ref().expect("筛过：有渐变"),
-            ));
-        }
-        for (index, item) in fades.iter().enumerate() {
-            out.push_str(&fade_def(
-                index,
-                item.perspective.as_ref().expect("筛过：有透视阴影"),
-                item.shadow.as_ref().expect("透视阴影一定带着阴影参数"),
-            ));
-        }
-        for (index, item) in patterns.iter().enumerate() {
-            out.push_str(&pattern_def(
-                index,
-                item.pattern.as_ref().expect("筛过：有图案"),
-            ));
-        }
+        out.push_str(&defs);
         out.push_str("</defs>\n");
     }
+    let (mut shadows, mut gradients, mut fades, mut patterns) = (0.., 0.., 0.., 0..);
     for item in &items {
-        let shadow_index = shadows
-            .iter()
-            .position(|shadowed| shadowed.id == item.id)
-            .filter(|_| item.shadow.is_some());
-        let gradient_index = gradients
-            .iter()
-            .position(|tinted| tinted.id == item.id)
-            .filter(|_| item.gradient.is_some());
-        let fade_index = fades
-            .iter()
-            .position(|cast| cast.id == item.id)
-            .filter(|_| item.perspective.is_some());
-        let pattern_index = patterns
-            .iter()
-            .position(|tiled| tiled.id == item.id)
-            .filter(|_| item.pattern.is_some());
+        let shadow_index = item.shadow.as_ref().and_then(|_| shadows.next());
+        let gradient_index = item.gradient.as_ref().and_then(|_| gradients.next());
+        let stroke = item
+            .stroke_gradient
+            .as_ref()
+            .and_then(|_| gradients.next())
+            .map(|index| format!("url(#gradient-{index})"))
+            .unwrap_or_else(|| escape_xml(&item.stroke));
+        let border = if item.stroke_outline.is_some() {
+            "none"
+        } else {
+            &stroke
+        };
+        let fade_index = item
+            .perspective
+            .as_ref()
+            .and(item.shadow.as_ref())
+            .and_then(|_| fades.next());
+        let pattern_index = item.pattern.as_ref().and_then(|_| patterns.next());
         let local = item_local_transform(item, true);
         // 渐变 / 图案的填充写 `url(#…)`，其余写颜色；不透明度不是 1 时带上
         let fill = match (gradient_index, pattern_index) {
@@ -2352,7 +2426,7 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
                 "<path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\"{}{}{} transform=\"{}\"/>\n",
                 escape_xml(path),
                 escape_xml(&fill),
-                escape_xml(&item.stroke),
+                border,
                 num(item.stroke_width),
                 paint,
                 stroke_joins(item),
@@ -2367,7 +2441,7 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
                 num(item.width),
                 num(item.height),
                 escape_xml(&fill),
-                escape_xml(&item.stroke),
+                border,
                 num(item.stroke_width),
                 paint,
                 if item.line_cap.is_some() {stroke_joins(item)} else {""},
@@ -2375,12 +2449,19 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
                 item_transform(item, false),
             ));
         }
+        if let Some(outline) = &item.stroke_outline {
+            out.push_str(&format!(r#"<path d="{}" fill="{}" fill-rule="evenodd" fill-opacity="{}" stroke="none" transform="{}"/>"#,escape_xml(outline),stroke,num(item.stroke_opacity),shape_transform));
+        }
         if let Some(marker) = &item.marker_path {
             out.push_str(&format!(
                 "<path d=\"{}\" fill=\"{}\" stroke=\"none\"{} transform=\"{}\"/>\n",
                 escape_xml(marker),
-                escape_xml(&item.stroke),
-                paint,
+                stroke,
+                if item.stroke_opacity == 1.0 {
+                    String::new()
+                } else {
+                    format!(r#" fill-opacity="{}""#, num(item.stroke_opacity))
+                },
                 shape_transform,
             ));
         }
@@ -2388,7 +2469,7 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
             out.push_str(&format!(
                 "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}{}{} transform=\"{}\"/>\n",
                 escape_xml(details),
-                escape_xml(&item.stroke),
+                stroke,
                 num(item.stroke_width),
                 paint,
                 stroke_joins(item),
@@ -3925,6 +4006,8 @@ mod tests {
                 stroke: Stroke {
                     line_cap: None,
                     arrow_scale: None,
+                    compound: None,
+                    line_gradient: None,
                     color: "#0b5ed7".to_string(),
                     width: 1.5,
                     dash: DashStyle::Dash,

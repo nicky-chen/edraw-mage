@@ -98,7 +98,17 @@ impl Resources {
             }
             _ => BezPath::new(),
         };
-        let ink = color(&i.stroke, i.stroke_opacity)?;
+        let ink: vello::peniko::Brush = if let Some(g) = &i.stroke_gradient {
+            let stops = [
+                color(&g.from, i.stroke_opacity)?,
+                color(&g.to, i.stroke_opacity)?,
+            ];
+            Gradient::new_linear((g.x1, g.y1), (g.x2, g.y2))
+                .with_stops(stops.as_slice())
+                .into()
+        } else {
+            color(&i.stroke, i.stroke_opacity)?.into()
+        };
         let pen = Stroke::new(i.stroke_width)
             .with_join(Join::Round)
             .with_caps(match i.line_cap.unwrap_or_default() {
@@ -149,12 +159,22 @@ impl Resources {
             self.shadow(&mut scene, i, local, &path)?;
         }
         if i.stroke_width > 0. {
-            scene.stroke(&pen, t, ink, None, &path);
+            if let Some(outline) = &i.stroke_outline {
+                scene.fill(
+                    Fill::EvenOdd,
+                    t,
+                    &ink,
+                    None,
+                    &BezPath::from_svg(outline).map_err(unavailable)?,
+                );
+            } else {
+                scene.stroke(&pen, t, &ink, None, &path);
+            }
             if let Some(d) = &i.detail_path {
                 scene.stroke(
                     &pen,
                     t,
-                    ink,
+                    &ink,
                     None,
                     &BezPath::from_svg(d).map_err(unavailable)?,
                 );
@@ -164,7 +184,7 @@ impl Resources {
             scene.fill(
                 Fill::NonZero,
                 t,
-                ink,
+                &ink,
                 None,
                 &BezPath::from_svg(d).map_err(unavailable)?,
             );

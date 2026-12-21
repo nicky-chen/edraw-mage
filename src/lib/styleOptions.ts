@@ -180,8 +180,19 @@ export function fillOf(item: RenderItem | null): Fill | null {
 export const ARROW_SCALES = [0.5, 0.75, 1, 1.5, 2, 3] as const;
 export const LINE_CAPS = ["butt", "round", "square"] as const;
 
-function lineEnds({ line_cap, arrow_scale }: Pick<StrokePatch, "line_cap" | "arrow_scale">) {
+export const COMPOUND_LINES = ["single", "double", "triple"] as const;
+
+function lineEnds({
+  line_cap,
+  arrow_scale,
+  compound,
+  line_gradient,
+}: Pick<StrokePatch, "line_cap" | "arrow_scale" | "compound" | "line_gradient">) {
   return {
+    ...(compound ? { compound } : {}),
+    ...(line_gradient
+      ? { line_gradient: { to: line_gradient.to, angle: line_gradient.angle } }
+      : {}),
     ...(line_cap !== undefined ? { line_cap } : {}),
     ...(arrow_scale !== undefined ? { arrow_scale } : {}),
   };
@@ -195,7 +206,7 @@ export function strokeOf(item: RenderItem | null): StrokePatch {
     width: item.stroke_width,
     dash: item.dash,
     opacity: item.stroke_opacity,
-    ...lineEnds(item),
+    ...lineEnds({ ...item, line_gradient: item.stroke_gradient }),
   };
 }
 
@@ -243,6 +254,9 @@ export function sameStroke(a: StrokePatch | null, b: StrokePatch | null): boolea
   return (
     sameColor(a.color, b.color) &&
     round2(a.width ?? 0) === round2(b.width ?? 0) &&
+    (a.compound ?? "single") === (b.compound ?? "single") &&
+    sameColor(a.line_gradient?.to, b.line_gradient?.to) &&
+    a.line_gradient?.angle === b.line_gradient?.angle &&
     (a.line_cap ?? "round") === (b.line_cap ?? "round") &&
     (a.arrow_scale ?? 1) === (b.arrow_scale ?? 1) &&
     (a.dash ?? "solid") === (b.dash ?? "solid") &&
@@ -322,7 +336,13 @@ export function mergeStroke(current: StrokePatch | null, patch: Partial<StrokePa
     width: pick(patch.width, base.width),
     dash: pick(patch.dash, base.dash),
     opacity: patch.opacity ?? base.opacity ?? 1,
-    ...lineEnds({ ...current, ...patch }),
+    ...lineEnds({
+      ...current,
+      ...patch,
+      line_gradient: patch.clear_line_gradient
+        ? undefined
+        : (patch.line_gradient ?? current?.line_gradient),
+    }),
   };
 }
 
@@ -442,6 +462,20 @@ function readStroke(value: unknown): StrokePatch | null {
     color: value.color,
     width: value.width,
     dash: dash as DashStyle,
+    ...lineEnds({
+      line_cap: LINE_CAPS.find((v) => v === value.line_cap),
+      arrow_scale:
+        typeof value.arrow_scale === "number" && value.arrow_scale >= 0.5 && value.arrow_scale <= 3
+          ? value.arrow_scale
+          : undefined,
+      compound: COMPOUND_LINES.find((v) => v === value.compound),
+      line_gradient:
+        isRecord(value.line_gradient) &&
+        typeof value.line_gradient.to === "string" &&
+        /^#[0-9a-f]{6}$/i.test(value.line_gradient.to)
+          ? { to: value.line_gradient.to, angle: finite(value.line_gradient.angle, 0) }
+          : undefined,
+    }),
     opacity: Math.min(1, Math.max(0, finite(value.opacity, 1))),
   };
 }

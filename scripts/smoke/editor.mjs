@@ -1386,6 +1386,14 @@ try {
       await item.locator('path[stroke-linecap="square"]').first().waitFor();
       await snap("panel-line");
       assert.equal((await revertStyle()).line_cap,undefined);
+      const doubled=await editStyle(linePanel.getByRole("button",{name:"双线",exact:true}));
+      assert.equal(doubled.compound,"double");
+      assert(doubled.stroke_outline);
+      const shaded=await editStyle(linePanel.getByRole("button",{name:"渐变线",exact:true}));
+      assert.equal(shaded.stroke_gradient.angle,0);
+      await item.locator('path[fill-rule="evenodd"][fill^="url(#canvas-ink-"]').first().waitFor();
+      assert.equal((await revertStyle()).stroke_gradient,undefined);
+      assert.equal((await revertStyle()).compound,undefined);
       const transparency=linePanel.getByRole("slider",{name:"透明度"});
       for (const [key,opacity] of [["End",0],["Home",1]]) {
         const reply=p.waitForResponse(r=>r.url().endsWith("/element_style_set"));

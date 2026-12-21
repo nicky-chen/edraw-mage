@@ -560,9 +560,14 @@ describe("LineEditor", () => {
     expect(onChange).toHaveBeenLastCalledWith({ arrow_scale: 1.5 });
     fireEvent.click(screen.getByRole("button", { name: "#c0392b" }));
     expect(onChange).toHaveBeenLastCalledWith({ color: "#c0392b", opacity: 1 });
-    for (const label of ["复合样式", "渐变线"]) {
-      expect(screen.getByText(label)).toHaveAttribute("aria-disabled", "true");
-    }
+    fireEvent.click(screen.getByRole("button", { name: "双线" }));
+    expect(onChange).toHaveBeenLastCalledWith({ compound: "double" });
+    fireEvent.click(screen.getByRole("button", { name: "渐变线" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      line_gradient: { angle: 0, to: expect.any(String) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "单色线" }));
+    expect(onChange).toHaveBeenLastCalledWith({ clear_line_gradient: true });
   });
 });
 

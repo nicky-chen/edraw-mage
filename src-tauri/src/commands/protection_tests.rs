@@ -298,6 +298,9 @@ fn style(fill: Option<&str>, stroke: Option<&str>, text_color: Option<&str>) -> 
         stroke: stroke.map(|color| StrokePatch {
             line_cap: None,
             arrow_scale: None,
+            compound: None,
+            line_gradient: None,
+            clear_line_gradient: None,
             color: Some(color.to_string()),
             width: None,
             dash: None,

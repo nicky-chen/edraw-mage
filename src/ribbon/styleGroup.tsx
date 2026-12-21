@@ -475,6 +475,8 @@ export function StyleGroup() {
   const apply = (preset: QuickStyle) => {
     const stroke = strokePatchOf(preset.stroke);
     // 预设的缺省值也要覆盖选区里已自定义的线端。
+    if (sel.items.some((item) => item.compound)) stroke.compound ??= "single";
+    if (!stroke.line_gradient && sel.items.some((item) => item.stroke_gradient)) stroke.clear_line_gradient = true;
     if (sel.items.some((item) => item.line_cap)) stroke.line_cap ??= "round";
     if (sel.items.some((item) => item.arrow_scale)) stroke.arrow_scale ??= 1;
     // 一次下发填充、线条、文字色（连接线类还带两端的箭头）：一步撤销

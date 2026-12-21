@@ -11,11 +11,13 @@ import type { RenderItem } from "@/lib/types/bindings/RenderItem";
  */
 export function ImageNode({
   item,
+  ink = item.stroke,
   shapeTransform,
   localTransform,
   shadowFilter,
 }: {
   item: RenderItem;
+  ink?: string;
   /** 元素的变换（位移 + 旋转 + 镜像）。 */
   shapeTransform: string;
   /** 元素框内的变换（旋转 + 镜像，不含位移）。 */
@@ -24,12 +26,15 @@ export function ImageNode({
   shadowFilter: string | null;
 }) {
   const asset = useImageAsset(item.href);
-  const border = (transform: string): ReactNode => (
+  const border = (transform: string): ReactNode => item.stroke_outline ? (
+    <path d={item.stroke_outline} transform={transform} fill={ink} fillRule="evenodd" fillOpacity={item.stroke_opacity} stroke="none" />
+  ) : (
     <path
       d={item.path ?? undefined}
       transform={transform}
       fill="none"
-      stroke={item.stroke}
+      stroke={ink}
+      strokeOpacity={item.stroke_opacity}
       strokeWidth={item.stroke_width}
       strokeDasharray={item.stroke_dasharray ?? undefined}
       strokeLinejoin="round"

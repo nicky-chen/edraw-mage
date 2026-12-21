@@ -1161,6 +1161,9 @@ mod tests {
             Some(StrokePatch {
                 line_cap: None,
                 arrow_scale: None,
+                compound: None,
+                line_gradient: None,
+                clear_line_gradient: None,
                 color: Some("#00ff00".to_string()),
                 width: Some(3.0),
                 dash: Some(DashStyle::Dash),
@@ -1424,6 +1427,9 @@ mod tests {
             Some(StrokePatch {
                 line_cap: None,
                 arrow_scale: None,
+                compound: None,
+                line_gradient: None,
+                clear_line_gradient: None,
                 color: Some("#00ff00".to_string()),
                 width: Some(2.0),
                 dash: Some(DashStyle::Dash),
@@ -1447,6 +1453,9 @@ mod tests {
             Some(StrokePatch {
                 line_cap: None,
                 arrow_scale: None,
+                compound: None,
+                line_gradient: None,
+                clear_line_gradient: None,
                 color: None,
                 width: Some(0.0),
                 dash: None,
@@ -1482,6 +1491,9 @@ mod tests {
             Some(StrokePatch {
                 line_cap: None,
                 arrow_scale: None,
+                compound: None,
+                line_gradient: None,
+                clear_line_gradient: None,
                 color: Some("#0000ff".to_string()),
                 width: Some(5.0),
                 dash: None,

@@ -7,10 +7,12 @@ import { PaletteGrid } from "./PaletteGrid";
 import { NumberField } from "./ui/NumberField";
 
 export function PropertyColor({
+  label: customLabel,
   color,
   themeColors,
   onPick,
 }: {
+  label?: string;
   color: string;
   themeColors: readonly string[];
   onPick: (color: string, tone?: FillTone) => void;
@@ -19,7 +21,7 @@ export function PropertyColor({
   const [open, setOpen] = useState<"grid" | "dialog" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const label = t("ribbon.style.color");
+  const label = customLabel ?? t("ribbon.style.color");
   const close = useCallback(() => {
     setOpen(null);
     trigger.current?.focus({ preventScroll: true });

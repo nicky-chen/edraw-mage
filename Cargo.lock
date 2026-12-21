@@ -911,6 +911,7 @@ dependencies = [
  "base64 0.21.7",
  "i_overlay",
  "image",
+ "kurbo 0.12.0",
  "libc",
  "log",
  "miniz_oxide 0.8.9",

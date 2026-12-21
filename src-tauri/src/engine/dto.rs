@@ -726,6 +726,15 @@ pub struct StrokePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub arrow_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub compound: Option<super::model::CompoundLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line_gradient: Option<super::model::LinearGradientFill>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub clear_line_gradient: Option<bool>,
 }
 
 /// `element_style_set` 入参：对当前选择集改样式；为 `None` 的项不改。

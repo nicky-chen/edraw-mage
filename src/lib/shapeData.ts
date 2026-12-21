@@ -128,6 +128,8 @@ export function propertyTable(
           item.stroke_width,
           item.dash,
           item.line_cap,
+          item.compound,
+          item.stroke_gradient,
           item.shadow,
           item.text_style,
           item.begin_arrow,

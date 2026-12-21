@@ -12,6 +12,7 @@ import {
   ARROWHEADS,
   ARROW_SCALES,
   LINE_CAPS,
+  COMPOUND_LINES,
   GRADIENT_DEFAULT_ANGLE,
   LINE_DASHES,
   LINE_WIDTHS,
@@ -800,7 +801,10 @@ export function FillEditor({
                 min={-100}
                 value={tone?.percent ?? 0}
                 onCommit={(amount) =>
-                  pickColor(amount ? shadeColor(original, amount) : original, {base: original, percent: amount})
+                  pickColor(amount ? shadeColor(original, amount) : original, {
+                    base: original,
+                    percent: amount,
+                  })
                 }
               />
               <PropertyPercent
@@ -1074,10 +1078,71 @@ export function LineEditor({
           />
         </>
       )}
-      <div className="flex flex-wrap gap-1">
-        <ComingSoon label={t("ribbon.style.compound")} kind="chip" />
-        <ComingSoon label={t("ribbon.style.gradientLine")} kind="chip" />
-      </div>
+      <Caption>{t("ribbon.style.compound")}</Caption>
+      <ChoiceGroup
+        label={t("ribbon.style.compound")}
+        disabled={off || !on}
+        value={on ? (value.compound ?? "single") : null}
+        choices={COMPOUND_LINES.map((kind, index) => ({
+          value: kind,
+          label: [
+            t("ribbon.style.singleLine"),
+            t("ribbon.style.doubleLine"),
+            t("ribbon.style.tripleLine"),
+          ][index],
+          icon: (
+            <svg aria-hidden="true" width="36" height="16" viewBox="0 0 36 16">
+              <path
+                d={["M1 8H35", "M1 5H35 M1 11H35", "M1 4H35 M1 8H35 M1 12H35"][index]}
+                stroke="currentColor"
+                strokeWidth={[8, 3, 2][index]}
+              />
+            </svg>
+          ),
+        }))}
+        onPick={(compound) => stroke({ compound })}
+      />
+      <ChoiceGroup
+        label={t("ribbon.style.gradientLine")}
+        disabled={off || !on}
+        value={!on ? null : value.line_gradient ? "gradient" : "solid"}
+        choices={[
+          { value: "solid", label: t("ribbon.style.solidLine") },
+          { value: "gradient", label: t("ribbon.style.gradientLine") },
+        ]}
+        onPick={(kind) =>
+          stroke(
+            kind === "solid"
+              ? { clear_line_gradient: true }
+              : {
+                  line_gradient: value?.line_gradient ?? {
+                    to: themeColors.find((c) => c !== value?.color) ?? fallbackColor,
+                    angle: 0,
+                  },
+                },
+          )
+        }
+      />
+      {value?.line_gradient && on && (
+        <fieldset className="flex min-w-0 flex-col gap-2 px-1" disabled={off}>
+          <PropertyColor
+            label={t("ribbon.style.gradientTo")}
+            color={value.line_gradient.to}
+            themeColors={themeColors}
+            onPick={(to) => stroke({ line_gradient: { to, angle: value.line_gradient!.angle } })}
+          />
+          <NumberField
+            label={t("ribbon.style.gradientAngle")}
+            value={round2(value.line_gradient.angle)}
+            min={0}
+            max={359}
+            step={ROTATION_STEP}
+            suffix="°"
+            disabled={off}
+            onCommit={(angle) => stroke({ line_gradient: { angle, to: value.line_gradient!.to } })}
+          />
+        </fieldset>
+      )}
     </div>
   );
 }

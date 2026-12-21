@@ -595,6 +595,8 @@ impl Default for TextBoxStyle {
             stroke: Stroke {
                 line_cap: None,
                 arrow_scale: None,
+                compound: None,
+                line_gradient: None,
                 color: "#191919".to_string(),
                 width: 0.0,
                 dash: DashStyle::Solid,
@@ -856,6 +858,8 @@ impl Default for ShapeStyle {
             stroke: Stroke {
                 line_cap: None,
                 arrow_scale: None,
+                compound: None,
+                line_gradient: None,
                 color: "#191919".to_string(),
                 width: 1.0,
                 dash: DashStyle::Solid,
@@ -1390,6 +1394,22 @@ pub struct Stroke {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub arrow_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub compound: Option<CompoundLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line_gradient: Option<LinearGradientFill>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/CompoundLine.ts")]
+pub enum CompoundLine {
+    #[default]
+    Single,
+    Double,
+    Triple,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
@@ -1435,6 +1455,12 @@ pub struct LineStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub arrow_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub compound: Option<CompoundLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line_gradient: Option<LinearGradientFill>,
 }
 
 impl Default for LineStyle {
@@ -1442,6 +1468,8 @@ impl Default for LineStyle {
         Self {
             line_cap: None,
             arrow_scale: None,
+            compound: None,
+            line_gradient: None,
             color: "#191919".to_string(),
             width: 1.0,
             dash: DashStyle::Solid,
@@ -1548,6 +1576,8 @@ impl Default for ImageStyle {
             stroke: Stroke {
                 line_cap: None,
                 arrow_scale: None,
+                compound: None,
+                line_gradient: None,
                 color: "#191919".to_string(),
                 width: 0.0,
                 dash: DashStyle::Solid,
@@ -1647,6 +1677,8 @@ mod tests {
                 stroke: Stroke {
                     line_cap: None,
                     arrow_scale: None,
+                    compound: None,
+                    line_gradient: None,
                     color: "#00ff00".to_string(),
                     width: 2.0,
                     dash: DashStyle::Dash,
