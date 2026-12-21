@@ -543,6 +543,9 @@ pub enum ArrangeAction {
     Boolean {
         operation: super::boolean::BooleanOp,
     },
+    Lane {
+        action: super::lanes::LaneAction,
+    },
 }
 
 /// 排列的参照物：选择集的包围盒，或整页。

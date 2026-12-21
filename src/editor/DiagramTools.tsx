@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { NumberField } from "@/components/ui/NumberField";
 import { useEditorActions } from "@/lib/editorActions";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
@@ -19,6 +20,11 @@ export function DiagramTools({
   const a = useEditorActions();
   const ws = a.scene?.doc.workspace;
   if (!ws || item.locked || item.kind !== "shape") return null;
+  const lane =
+    ws.category === "flowchart" &&
+    (["swimlane", "bpmn"].includes(ws.subcategory) || ws.template === "invoice") &&
+    item.shape === "container" &&
+    item.rotation === 0;
   const tools: { label: string; click: () => void }[] = [];
   const button = (key: string, click: () => void) => tools.push({ label: t(key), click });
   const change = (shape: ShapeKind) =>
@@ -45,10 +51,13 @@ export function DiagramTools({
       if (ws.category === "org") properties();
       break;
     case "flowchart":
-      if (ws.subcategory === "swimlane" && item.shape === "container") {
-        button("diagram.laneTitle", edit);
+      if (lane) {
+        if (!item.protection?.text) button("diagram.laneTitle", edit);
         button("diagram.vertical", a.toggleVerticalText);
-        button("diagram.copyLane", () => a.clipboard("duplicate"));
+        button("diagram.addLane", () => a.arrange({ kind: "lane", action: { kind: "add" } }));
+        button("diagram.copyLane", () =>
+          a.arrange({ kind: "lane", action: { kind: "duplicate" } }),
+        );
       } else {
         connected("process");
         connected("decision");
@@ -96,6 +105,20 @@ export function DiagramTools({
       aria-label={t(`start.sub.${ws.subcategory}`)}
       className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs"
     >
+      {lane &&
+        (["height", "width"] as const).map((kind) => (
+          <NumberField
+            key={item.id + kind}
+            className="w-32"
+            label={t(kind === "height" ? "diagram.laneHeight" : "diagram.laneWidth")}
+            value={item[kind]}
+            min={kind === "height" ? 24 : 40}
+            max={10000}
+            suffix="pt"
+            disabled={item.protection?.[kind] || item.protection?.aspect}
+            onCommit={(value) => a.arrange({ kind: "lane", action: { kind, value } })}
+          />
+        ))}
       {ws.category === "org" && (
         <select
           aria-label={t("diagram.cardStyle")}

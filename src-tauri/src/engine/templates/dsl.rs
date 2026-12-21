@@ -816,6 +816,14 @@ impl Sketch {
                     .tint()
                     .stroke(Paint::Accent);
                 self.put_at(spec, x, top);
+                if let Some(Element::Shape(shape)) = self.elements.last_mut() {
+                    shape.text_frame = Some(crate::engine::geom::Bounds::from_rect(
+                        0.,
+                        0.,
+                        1.,
+                        Self::LANE_HEADER,
+                    ));
+                }
                 top + lane_height * (Self::LANE_HEADER + 1.0) / 2.0
             })
             .collect()

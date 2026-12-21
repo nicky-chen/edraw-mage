@@ -27,6 +27,7 @@ pub mod freehand;
 pub mod history;
 pub mod history_kind;
 pub mod image;
+pub mod lanes;
 mod layered;
 pub mod layers;
 pub mod layout;

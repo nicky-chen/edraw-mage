@@ -2349,7 +2349,10 @@
     "duplicate": "再製",
     "ports": "連接點工具",
     "edit": "編輯文字",
-    "cardStyle": "卡片樣式"
+    "cardStyle": "卡片樣式",
+    "addLane": "下方新增泳道",
+    "laneHeight": "列高",
+    "laneWidth": "泳道寬度"
   },
   "guide": {
     "video": "影片教學",

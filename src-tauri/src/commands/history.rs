@@ -42,7 +42,13 @@ pub(crate) fn gesture_history_kind(req: &GestureBeginRequest) -> HistoryKind {
 /// 排列操作落成的那一步是什么：对齐 / 分布与移动同形（都只改位置），得由命令给；
 /// 其余排列操作按变更内容就判得出来（翻转、锁定、组合、层级……），返回 `None`。
 pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind> {
+    use crate::engine::lanes::LaneAction;
     match action {
+        ArrangeAction::Lane { action } => Some(match action {
+            LaneAction::Duplicate => HistoryKind::Duplicate,
+            LaneAction::Add => HistoryKind::Insert,
+            _ => HistoryKind::Resize,
+        }),
         ArrangeAction::Boolean { .. } => Some(HistoryKind::Edit),
         ArrangeAction::Align { .. } => Some(HistoryKind::ArrangeAlign),
         ArrangeAction::Distribute { .. } | ArrangeAction::SetGap { .. } => {

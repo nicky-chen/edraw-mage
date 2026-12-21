@@ -2349,7 +2349,10 @@
     "duplicate": "Duplicate",
     "ports": "Connection points",
     "edit": "Edit text",
-    "cardStyle": "Card style"
+    "cardStyle": "Card style",
+    "addLane": "Add lane below",
+    "laneHeight": "Row height",
+    "laneWidth": "Lane width"
   },
   "guide": {
     "video": "Video tutorials",

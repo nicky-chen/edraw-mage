@@ -130,6 +130,33 @@ try {
       await group.waitFor();
       assert.equal(await group.locator("[draggable=true]").count(), 8);
       await shot(subcategory);
+      if (subcategory === "swimlane") {
+        const lanes = doc.items.filter((e) => e.shape === "container");
+        const row = lanes[0];
+        await figure(row.id).click({ position: { x: 15, y: 10 } });
+        await btn("复制泳道").waitFor();
+        const copy = await fire("arrange", () => btn("复制泳道").click());
+        const selected = copy.items.find((e) => e.id === copy.selection.ids[0]);
+        assert.equal(selected.shape, "container");
+        assert.equal(selected.x, row.x);
+        assert(Math.abs(selected.y - row.y - row.height) < 0.01);
+        assert.equal(copy.items.length, doc.items.length + 5);
+        assert(
+          Math.abs(copy.items.find((e) => e.id === lanes[1].id).y - lanes[1].y - row.height) < 0.01,
+        );
+        await shot("lane-copy");
+        const undo = await fire("undo", () => p.keyboard.press("Control+z"));
+        assert.deepEqual(undo.items, doc.items);
+        await figure(row.id).click({ position: { x: 15, y: 10 } });
+        const height = p.getByLabel("行高", { exact: true }).first();
+        await height.fill("168");
+        const resized = await fire("arrange", () => height.press("Enter"));
+        assert.equal(resized.items.find((e) => e.id === row.id).height, 168);
+        await height.blur();
+        const added = await fire("arrange", () => btn("下方添加泳道").click());
+        assert.equal(added.items.length, doc.items.length + 1);
+        assert.equal(added.items.find((e) => e.id === added.selection.ids[0]).height, 168);
+      }
       if (subcategory === "security") {
         assert.equal(
           await group.locator("[draggable=true]").first().getAttribute("title"),
