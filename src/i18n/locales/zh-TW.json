@@ -2052,5 +2052,12 @@
     "area": "直排編輯區",
     "invalid": "請減少文字或調整編輯框尺寸後重試",
     "family": "微軟正黑體"
+  },
+  "formulaEdit": {
+    "matrix": "自訂矩陣",
+    "row": "列",
+    "column": "欄",
+    "update": "更新公式",
+    "export": "匯出公式"
   }
 }

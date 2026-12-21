@@ -2831,7 +2831,7 @@ export function CanvasStage({
       const item = scene.items.find((candidate) => candidate.id === id);
       // 图片没有文字：双击是换一张图（位置、尺寸、边框与阴影都不动）
       if (item?.kind === "image") {
-        if (!actions.editChart(id,item.href) && !actions.editVertical(id,item.href)) replaceImage(id);
+        if (!actions.editEmbeddedImage(id,item.href)) replaceImage(id);
         return;
       }
       // 保护清单：锁了「编辑文本」的元素进不了文字编辑；「阻止选中」的对拾取而言等同于隐藏

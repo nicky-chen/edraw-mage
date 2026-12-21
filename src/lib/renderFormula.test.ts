@@ -1,5 +1,6 @@
 import { equations, recognizedFormula, symbolGroups, symbolSource } from "./formulaCatalog";
 import { expect, it } from "vitest";
+import { readFormula, mathColor, replaceMathColor, matrixSource } from "./formulaSpec";
 import { renderFormula, toMathML } from "./renderFormula";
 
 it("公式输出嵌入 SVG 路径，字号影响尺寸", async () => {
@@ -36,4 +37,27 @@ it("识别草稿去掉成对的代码块与数学定界符", () => {
   expect(recognizedFormula("\\[ x \\]")).toBe("x");
   expect(recognizedFormula("\\(x\\)")).toBe("x");
   expect(recognizedFormula("x+\\$")).toBe("x+\\$");
+});
+
+it("自定义矩阵行列上限及两种源码回编", async () => {
+  for (const mode of ["tex", "mathml"] as const) {
+    const text = matrixSource(10, 10, mode);
+    expect(text.length).toBeLessThan(4096);
+    const spec = { text, mode, size: 36, color: "#1256ab", inline: true };
+    const image = await renderFormula(text, mode, 36, spec.color, true);
+    expect(readFormula(image.data_url)).toEqual(spec);
+  }
+  for (const n of [0, 0.5, 11, Infinity]) {
+    expect(() => matrixSource(n, 1, "tex")).toThrow();
+    expect(() => matrixSource(1, n, "mathml")).toThrow();
+  }
+});
+it("MathML 根颜色允许六位色值，不能引入资源地址", async () => {
+  const text = '<math mathcolor="#126498"><mi>x</mi></math>';
+  expect(mathColor(text)).toBe("#126498");
+  const updated = replaceMathColor(text, "#123abc");
+  expect(mathColor(updated)).toBe("#123abc");
+  expect((await renderFormula(updated, "mathml", 36, "#123abc")).width).toBeGreaterThan(0);
+  expect(readFormula("data:image/svg+xml;base64,%%%")).toBeUndefined();
+  await expect(renderFormula(text.replace("#126498", "url(file)"), "mathml")).rejects.toThrow();
 });

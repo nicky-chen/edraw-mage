@@ -193,6 +193,7 @@ describe("设计基线 · 尺寸与间距", () => {
       "vertical-width": 880,
       "vertical-area": 420,
       "vertical-spacing": 248,
+      "formula-matrix": 250,
       "vector-width": 480,
       "vector-height": 388,
       "vector-action": 72,

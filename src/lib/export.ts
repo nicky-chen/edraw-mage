@@ -192,7 +192,7 @@ function blobBytes(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
   });
 }
 
-function canvasToPng(canvas: HTMLCanvasElement): Promise<Uint8Array<ArrayBuffer>> {
+function canvasBytes(canvas: HTMLCanvasElement,mime="image/png"): Promise<Uint8Array<ArrayBuffer>> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (!blob) {
@@ -200,7 +200,7 @@ function canvasToPng(canvas: HTMLCanvasElement): Promise<Uint8Array<ArrayBuffer>
         return;
       }
       blobBytes(blob).then(resolve, reject);
-    }, "image/png");
+    }, mime);
   });
 }
 
@@ -233,7 +233,17 @@ export async function inlineAssetImages(svg: string): Promise<string> {
 }
 
 export async function rasterizePage(svg: string, scale: number): Promise<Uint8Array<ArrayBuffer>> {
-  return canvasToPng(await rasterCanvas(svg, scale));
+  return canvasBytes(await rasterCanvas(svg, scale));
+}
+
+export async function rasterizeJpeg(svg:string):Promise<Uint8Array<ArrayBuffer>>{
+  const canvas=await rasterCanvas(svg,1);
+  const context=canvas.getContext("2d");
+  if(!context)throw new ExportError("rasterize");
+  context.globalCompositeOperation="destination-over";
+  context.fillStyle="white";
+  context.fillRect(0,0,canvas.width,canvas.height);
+  return canvasBytes(canvas,"image/jpeg");
 }
 
 async function rasterCanvas(svg: string, scale: number, limit = MAX_CANVAS_PIXELS) {
@@ -289,6 +299,9 @@ const MIME_TYPES: Record<string, string> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   png: "image/png",
+  jpg: "image/jpeg",
+  tex: "text/plain;charset=utf-8",
+  mml: "application/mathml+xml",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   pdf: "application/pdf",
   svg: "image/svg+xml;charset=utf-8",

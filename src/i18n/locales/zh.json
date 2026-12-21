@@ -2052,5 +2052,12 @@
     "area": "竖排编辑区",
     "invalid": "请减少文字或调整编辑框尺寸后重试",
     "family": "微软雅黑"
+  },
+  "formulaEdit": {
+    "matrix": "自定义矩阵",
+    "row": "行",
+    "column": "列",
+    "update": "更新公式",
+    "export": "导出公式"
   }
 }

@@ -2052,5 +2052,12 @@
     "area": "Vertical text editor",
     "invalid": "Shorten the text or resize the editor and try again",
     "family": "Microsoft YaHei"
+  },
+  "formulaEdit": {
+    "matrix": "Custom Matrix",
+    "row": "Row",
+    "column": "Column",
+    "update": "Update formula",
+    "export": "Export formula"
   }
 }

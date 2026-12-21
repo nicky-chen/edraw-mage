@@ -3,12 +3,14 @@ import { ScanText, X } from "lucide-react";
 import { fileToDataUrl } from "@/lib/imageAssets";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { isTauri } from "@tauri-apps/api/core";
+import { ChevronDown } from "lucide-react";
 import { FolderOpen, Save, Settings2, Search, Trash2, Undo2, Redo2 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/button";
-import { useEditorActions } from "@/lib/editorActions";
-import { fileSave } from "@/lib/ipc";
+import { RibbonMenu, useCloseRibbonMenu, type RibbonMenuTriggerProps } from "./RibbonMenu";
+import { ColorMenuButton, FontSizeCombo } from "./fontGroup";
+import { mathColor, replaceMathColor, matrixSource, type FormulaSpec } from "@/lib/formulaSpec";
+import { createFileSink, rasterizeJpeg, rasterizePage } from "@/lib/export";
 import { equations, recognizedFormula, symbolGroups, symbolSource } from "@/lib/formulaCatalog";
 import colors from "@/lib/documentColors.json";
 import type { FormulaMode } from "@/lib/renderFormula";
@@ -22,24 +24,100 @@ const tool =
   "flex h-7 shrink-0 items-center justify-center gap-1 rounded-sm px-1.5 text-menu hover:bg-menu-hover aria-pressed:bg-accent aria-pressed:text-primary disabled:text-disabled";
 const engine = () => import("@/lib/renderFormula");
 
-async function saveSource(text: string, mode: FormulaMode) {
-  const extension = mode === "tex" ? "tex" : "mml";
-  const filename = "formula." + extension;
-  if (isTauri()) {
-    await fileSave({
-      file_name: filename,
-      extension,
-      filter_name: mode === "tex" ? "LaTeX" : "MathML",
-      data: Array.from(new TextEncoder().encode(text)),
-      path: null,
-    });
-    return;
+const formulaSizes = [8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 42, 48, 60, 72, 96];
+type OutputFormat = "png" | "jpg" | "mml" | "tex" | "svg";
+async function saveFormula(
+  extension: OutputFormat,
+  text: string,
+  mode: FormulaMode,
+  image?: PickedImage,
+  color?: string,
+) {
+  let data: Uint8Array<ArrayBuffer>;
+  if (extension === "tex" || extension === "mml") {
+    let source = extension === "mml" && mode === "tex" ? (await engine()).toMathML(text) : text;
+    if (extension === "mml" && color && !mathColor(source) && color !== colors.palette[1]) {
+      source = source.replace(/<math\b/, '<math mathcolor="' + color + '"');
+    }
+    data = new TextEncoder().encode(source);
+  } else {
+    if (!image) throw Error("image");
+    const svg = Uint8Array.from(atob(image.data_url.split(",")[1]), (b) => b.charCodeAt(0));
+    const xml = new TextDecoder().decode(svg);
+    data =
+      extension === "png"
+        ? await rasterizePage(xml, 1)
+        : extension === "jpg"
+          ? await rasterizeJpeg(xml)
+          : svg;
   }
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-  link.download = filename;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  const sink = createFileSink({
+    untitled: "formula",
+    filterName: (ext) => (ext === "tex" ? "LaTeX" : ext === "mml" ? "MathML" : ext.toUpperCase()),
+  });
+  await sink.open({ stem: "formula", number: null, extension, data });
+}
+function FormulaTrigger({ label, toggle, open, disabled }: RibbonMenuTriggerProps) {
+  return (
+    <button
+      className={tool}
+      aria-label={label}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      disabled={disabled}
+      onClick={toggle}
+    >
+      {label}
+      <ChevronDown size={12} />
+    </button>
+  );
+}
+function Matrix({ add }: { add: (rows: number, cols: number) => void }) {
+  const { t } = useTranslation();
+  const close = useCloseRibbonMenu();
+  const [sizes, change] = useState(["2", "2"]);
+  const invalid = sizes.some(
+    (s) => !Number.isInteger(Number(s)) || Number(s) < 1 || Number(s) > 10,
+  );
+  return (
+    <form
+      className="flex flex-col gap-3 p-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!invalid) {
+          close();
+          add(Number(sizes[0]), Number(sizes[1]));
+        }
+      }}
+    >
+      <strong>{t("formulaEdit.matrix")}</strong>
+      {(["row", "column"] as const).map((key, i) => (
+        <label key={key} className="flex items-center justify-between gap-2">
+          {t(`formulaEdit.${key}`)}
+          <input
+            data-autofocus={!i ? "" : undefined}
+            className={cn(field, "w-28")}
+            type="number"
+            min={1}
+            max={10}
+            step={1}
+            value={sizes[i]}
+            onChange={(e) => {
+              const value = e.target.value;
+              change(
+                sizes.map((old, n) =>
+                  i === n ? (value ? String(Math.max(1, Math.min(10, Number(value)))) : "") : old,
+                ),
+              );
+            }}
+          />
+        </label>
+      ))}
+      <Button type="submit" size="sm" disabled={invalid}>
+        {t("common.confirm")}
+      </Button>
+    </form>
+  );
 }
 
 function usePreview(
@@ -155,18 +233,29 @@ function Recognition({ accept }: { accept: (text: string) => void }) {
   );
 }
 
-export function FormulaDialog({ close }: { close: () => void }) {
+export function FormulaDialog({
+  close,
+  initial,
+  save,
+}: {
+  close: () => void;
+  initial?: FormulaSpec;
+  save: (image: PickedImage) => Promise<void>;
+}) {
   const { t } = useTranslation();
-  const { insertImage } = useEditorActions();
+  const [busy, wait] = useState(false);
   const f = (id: string) => t(`formula.${id}`);
-  const [mode, selectMode] = useState<FormulaMode>("tex");
-  const [drafts, change] = useState({ tex: "", mathml: "" });
+  const [mode, selectMode] = useState<FormulaMode>(initial?.mode ?? "tex");
+  const [drafts, change] = useState({
+    tex: initial?.mode === "tex" ? initial.text : "",
+    mathml: initial?.mode === "mathml" ? initial.text : "",
+  });
   const [group, chooseGroup] = useState(symbolGroups[0]);
   const [category, filter] = useState("all");
   const [query, search] = useState("");
-  const [size, resize] = useState(24);
-  const [color, paint] = useState(colors.palette[1]);
-  const [inline, setInline] = useState(false);
+  const [size, resize] = useState(initial?.size ?? 24);
+  const [color, paint] = useState(initial?.color ?? colors.palette[1]);
+  const [inline, setInline] = useState(initial?.inline ?? false);
   const [settings, configure] = useState(false);
   const [fileError, report] = useState(false);
   const [cards, setCards] = useState<Record<string, string>>({});
@@ -201,6 +290,10 @@ export function FormulaDialog({ close }: { close: () => void }) {
   }, []);
   function update(next: string) {
     report(false);
+    if (mode === "mathml") {
+      const ink = mathColor(next);
+      if (ink) paint(ink);
+    }
     change((old) => ({ ...old, [mode]: next }));
   }
   function paste(value: string, replace = false) {
@@ -226,19 +319,7 @@ export function FormulaDialog({ close }: { close: () => void }) {
     try {
       const { toMathML } = await engine();
       const xml = toMathML(source);
-      if (replace || !text.trim()) paste(xml, true);
-      else {
-        const fragment = xml
-          .replace(/^<math[^>]*>/, "")
-          .replace(/<\/math>$/, "")
-          .trim();
-        const node = input.current;
-        if (node && node.selectionStart === node.value.length && node.value.includes("</math>")) {
-          const end = node.value.lastIndexOf("</math>");
-          node.setSelectionRange(end, end);
-        }
-        paste(fragment);
-      }
+      insertMathML(xml, replace);
     } catch {
       report(true);
     }
@@ -253,22 +334,63 @@ export function FormulaDialog({ close }: { close: () => void }) {
           ? "mathml"
           : "tex";
       selectMode(type);
+      if (type === "mathml") paint(mathColor(value) ?? colors.palette[1]);
       change((old) => ({ ...old, [type]: value }));
       report(false);
     } catch {
       report(true);
     }
   }
-  function insert() {
-    if (!image) return;
-    insertImage({ kind: "picked", picked: image });
-    close();
+  async function insert() {
+    if (!image || busy) return;
+    wait(true);
+    try {
+      await save(image);
+      close();
+    } catch {
+      report(true);
+    } finally {
+      wait(false);
+    }
+  }
+  function addMatrix(rows: number, cols: number) {
+    const source = matrixSource(rows, cols, mode);
+    if (mode === "tex" || !text.trim()) {
+      paste(source);
+      return;
+    }
+    insertMathML(source, false);
+  }
+  function insertMathML(source: string, replace: boolean) {
+    const node = input.current;
+    if (!node) return;
+    const start = node.value.indexOf(">") + 1;
+    const end = node.value.lastIndexOf("</math>");
+    if (
+      replace ||
+      !text.trim() ||
+      (node.selectionStart === 0 && node.selectionEnd === node.value.length)
+    ) {
+      paste(source, true);
+      return;
+    }
+    // 新打开文件的光标可能落在根标签之前，追加到根节点内部。
+    if (end >= start && (node.selectionStart < start || node.selectionEnd > end))
+      node.setSelectionRange(end, end);
+    paste(
+      source
+        .replace(/^<math[^>]*>/, "")
+        .replace(/<\/math>$/, "")
+        .trim(),
+    );
   }
   return (
     <Modal
       centeredTitle
       title={t("formula.title")}
-      onClose={close}
+      onClose={() => {
+        if (!busy) close();
+      }}
       className="h-formula-height max-h-full w-formula-width max-w-full overflow-hidden"
     >
       <div className="flex min-h-0 flex-1 border-t border-border">
@@ -292,11 +414,34 @@ export function FormulaDialog({ close }: { close: () => void }) {
             <button
               className={tool}
               disabled={!text.trim()}
-              onClick={() => void saveSource(text, mode).catch(() => report(true))}
+              onClick={() =>
+                void saveFormula(mode === "tex" ? "tex" : "mml", text, mode).catch(() =>
+                  report(true),
+                )
+              }
             >
               <Save size={16} />
               {t("formula.save")}
             </button>
+            <RibbonMenu
+              label={t("formulaEdit.export")}
+              trigger={FormulaTrigger}
+              disabled={!image}
+              items={(
+                [
+                  ["png", "PNG"],
+                  ["jpg", "JPG"],
+                  ["mml", "MathML"],
+                  ["tex", "LaTeX"],
+                  ["svg", "SVG"],
+                ] as const
+              ).map(([ext, label]) => ({
+                label,
+                disabled: ext === "tex" && mode !== "tex",
+                onPick: () =>
+                  void saveFormula(ext, text, mode, image, color).catch(() => report(true)),
+              }))}
+            />
             <button
               className={tool}
               title={t("formula.settings")}
@@ -331,7 +476,10 @@ export function FormulaDialog({ close }: { close: () => void }) {
                   className={tool}
                   key={key}
                   aria-pressed={mode === key}
-                  onClick={() => selectMode(key)}
+                  onClick={() => {
+                    selectMode(key);
+                    if (key === "mathml") paint(mathColor(drafts.mathml) ?? color);
+                  }}
                 >
                   {key === "tex" ? "LaTeX" : "MathML"}
                 </button>
@@ -390,24 +538,31 @@ export function FormulaDialog({ close }: { close: () => void }) {
                 </button>
               );
             })}
-            <select
-              aria-label={t("ribbon.fontSize")}
+            <FontSizeCombo
               value={size}
-              onChange={(e) => resize(Number(e.target.value))}
-              className={field}
-            >
-              {[12, 14, 16, 18, 20, 24, 28, 32, 36, 42, 48, 60, 72, 96].map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-            <input
-              type="color"
-              title={t("ribbon.fontColor")}
-              aria-label={t("ribbon.fontColor")}
-              value={color}
-              onChange={(e) => paint(e.target.value)}
-              className="h-6 w-7 cursor-pointer bg-transparent"
+              disabled={busy}
+              options={formulaSizes}
+              onPick={(n) => resize(Math.min(96, Math.max(8, n)))}
             />
+            <ColorMenuButton
+              label={t("ribbon.fontColor")}
+              value={color}
+              look="bar"
+              disabled={busy}
+              onChange={(ink) => {
+                if (ink) {
+                  paint(ink);
+                  if (mode === "mathml") update(replaceMathColor(text, ink));
+                }
+              }}
+            />
+            <RibbonMenu
+              trigger={FormulaTrigger}
+              label={t("formulaEdit.matrix")}
+              popupClassName="!w-formula-matrix"
+            >
+              <Matrix add={addMatrix} />
+            </RibbonMenu>
             <button
               className={cn(tool, "ml-auto")}
               disabled={!text}
@@ -513,11 +668,11 @@ export function FormulaDialog({ close }: { close: () => void }) {
         ) : (
           <span className="mr-auto text-xs text-tertiary">{t("formula.output")}</span>
         )}
-        <Button variant="secondary" size="sm" onClick={close}>
+        <Button variant="secondary" size="sm" disabled={busy} onClick={close}>
           {t("common.cancel")}
         </Button>
-        <Button size="sm" disabled={!image} onClick={insert}>
-          {t("formula.insert")}
+        <Button size="sm" disabled={!image || busy} onClick={() => void insert()}>
+          {t(initial ? "formulaEdit.update" : "formula.insert")}
         </Button>
       </div>
     </Modal>

@@ -55,6 +55,7 @@ const shellSizes = {
   "vertical-width": "880px",
   "vertical-area": "420px",
   "vertical-spacing": "248px",
+  "formula-matrix": "250px",
   "vector-width": "480px",
   "vector-height": "388px",
   "vector-action": "72px",

@@ -127,6 +127,7 @@ import { MaterialPane } from "@/library/MaterialPane";
 import { LeftRail, type RailItemId } from "./LeftRail";
 import { PrintSheet } from "./PrintSheet";
 import { VerticalDialog } from "@/ribbon/VerticalDialog";
+import { readFormula, type FormulaSpec } from "@/lib/formulaSpec";
 import { readVertical } from "@/lib/verticalDraft";
 import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
 import type { PickedImage as EmbeddedImage } from "@/lib/types/bindings/PickedImage";
@@ -382,7 +383,7 @@ export function EditorView({
   const [vectorOpen, setVectorOpen] = useState(false);
   const [verticalDoc,setVerticalDoc]=useState<{id?:string;spec?:VerticalDraft}>();
   const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
-  const [formulaOpen, setFormulaOpen] = useState(false);
+  const [formulaOpen, setFormulaOpen] = useState<{id?:string;spec?:FormulaSpec}>();
   const [mapOpen, setMapOpen] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [materialRevision, resetMaterials] = useState(0);
@@ -1437,7 +1438,7 @@ export function EditorView({
         return false;
       }
     },
-    openFormula: () => setFormulaOpen(true),
+    openFormula: () => setFormulaOpen({}),
     openMap: () => setMapOpen(true),
     verticalTextActive: tool === "text" ? drawingVertical : selectionFocus?.text_style?.writing_mode === "vertical_rl",
     toggleVerticalText: () => {
@@ -1451,15 +1452,15 @@ export function EditorView({
     },
     openTimeline: () => setTimelineOpen(true),
     openVertical: () => setVerticalDoc({}),
-    editVertical: (id,href)=>{
-      const spec=readVertical(loadedSvg(href));
-      if(!spec)return false;
-      setVerticalDoc({id,spec});return true;
-    },
-    editChart: (id,href)=>{
-      const spec=readChart(loadedSvg(href));
-      if(!spec)return false;
-      setChart({id,spec});return true;
+    editEmbeddedImage: (id,href)=>{
+      const url=loadedSvg(href);
+      const chartSpec=readChart(url);
+      if(chartSpec){setChart({id,spec:chartSpec});return true;}
+      const vertical=readVertical(url);
+      if(vertical){setVerticalDoc({id,spec:vertical});return true;}
+      const formula=readFormula(url);
+      if(formula){setFormulaOpen({id,spec:formula});return true;}
+      return false;
     },
     openMaterials: (pane) => {
       if (pane==="echarts"){setChart({});return;}
@@ -1715,7 +1716,7 @@ export function EditorView({
         />
         {layoutOpen&&<LayoutDialog close={()=>setLayoutOpen(false)}/>}
         {vectorOpen && <VectorTextDialog close={() => setVectorOpen(false)} />}
-        {formulaOpen && <FormulaDialog close={() => setFormulaOpen(false)} />}
+        {formulaOpen && <FormulaDialog initial={formulaOpen.spec} save={saveEmbedded(formulaOpen.id)} close={() => setFormulaOpen(undefined)} />}
         {mapOpen && (
           <MapDialog close={() => setMapOpen(false)} onInsert={async ({id, width, height}) => {
             const spot = placeAtVisibleCenter(width, height);

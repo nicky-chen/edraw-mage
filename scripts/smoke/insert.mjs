@@ -366,14 +366,42 @@ try {
         ).setFiles({
           name: "source.mml",
           mimeType: "text/plain",
-          buffer: Buffer.from("<math><msqrt><mi>x</mi></msqrt></math>"),
+          buffer: Buffer.from('<math mathcolor="#126498"><msqrt><mi>x</mi></msqrt></math>'),
         });
         await preview.waitFor();
         assert.equal(await btn("MathML").getAttribute("aria-pressed"), "true");
+        const mathSvg=Buffer.from((await preview.getAttribute("src")).split(",")[1],"base64").toString();
+        assert.match(mathSvg,/color="#126498"/);
+        await btn("自定义矩阵").click();
+        const matrix=control("menu","自定义矩阵");
+        assert.equal((await matrix.boundingBox()).width,250);
+        const rows=matrix.getByRole("spinbutton",{name:"行",exact:true});
+        assert.equal(await rows.inputValue(),"2");
+        await rows.fill("11");
+        assert.equal(await rows.inputValue(),"10");
+        await rows.fill("3");
+        await snap("matrix128");
+        await matrix.getByRole("button",{name:"确定"}).click();
+        assert.equal((await source.inputValue()).match(/<mtd>/g)?.length,6);
+        await preview.waitFor();
         await btn("LaTeX").click();
         assert.equal(await source.inputValue(), "\\frac{");
         await btn("重要极限").click();
-        await formula.getByRole("combobox", { name: "字号" }).selectOption("36");
+        await btn("字号").click();
+        await formula.getByRole("option",{name:"36",exact:true}).click();
+        await preview.waitFor();
+        for (const [format,ext,signature] of [["PNG","png","89504e47"],["JPG","jpg","ffd8ff"],["SVG","svg","3c737667"],["MathML","mml","3c6d617468"],["LaTeX","tex","5c6c696d"]]){
+          await btn("导出公式").click();
+          const dl=p.waitForEvent("download",{timeout:5000});
+          await control("menu","导出公式").getByRole("menuitem",{name:format,exact:true}).click();
+          const file=await dl;
+          assert.equal(file.suggestedFilename(),"formula."+ext);
+          const data=readFileSync(await file.path());
+          assert(data.toString("hex").startsWith(signature));
+          if(ext==="png"||ext==="jpg"||ext==="svg"){
+            assert(await p.evaluate(async src=>{const img=new Image();img.src=src;await img.decode();return img.naturalWidth>0},"data:"+(ext==="svg"?"image/svg+xml":ext==="jpg"?"image/jpeg":"image/png")+";base64,"+data.toString("base64")));
+          }
+        }
         await preview.waitFor();
         await btn("插入到画布").click();
         await formula.waitFor({ state: "detached" });
@@ -383,13 +411,28 @@ try {
         assert.equal(placed.history.undo.length, 1);
         const svg = await call("asset_get", { id: placed.items[0].href.slice(6) });
         assert.match(Buffer.from(svg.data_url.split(",")[1], "base64").toString(), /<path/);
+        const formulaBox=await p.locator("[data-canvas=page] image").first().boundingBox();
+        await p.mouse.dblclick(formulaBox.x+formulaBox.width/2,formulaBox.y+formulaBox.height/2);
+        await source.waitFor();
+        assert.equal(await source.inputValue(),limit);
+        assert.equal(await formula.getByRole("textbox",{name:"自定义字号"}).inputValue(),"36");
+        await source.fill("x^3");
+        await btn("更新公式").click();
+        await formula.waitFor({state:"hidden"});
+        const updated=(await scene()).items[0];
+        assert.equal(updated.id,placed.items[0].id);
+        assert.notEqual(updated.href,placed.items[0].href);
+        const back=p.waitForResponse(r=>r.url().endsWith("/undo"));
+        await press("撤销");
+        await back;
+        assert.equal((await scene()).items[0].href,placed.items[0].href);
         await press("撤销");
         await p.locator("[data-canvas=page] image").first().waitFor({ state: "hidden" });
         await press("公式");
         await source.fill("x^2");
         await p.keyboard.press("Escape");
         assert.equal((await scene()).items.length, 0);
-        console.log("公式按需排版、搜索、结构、源码下载、MathML、错误拦截、SVG 插入和撤销通过");
+        console.log("公式按需排版、矩阵、五种导出、带色 MathML、错误拦截、双击更新和撤销通过");
       }
       const fieldText = p.locator("[data-canvas=page] [data-decoration=title] text");
       const sub = async (name) => {

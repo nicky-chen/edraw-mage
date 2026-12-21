@@ -10,6 +10,7 @@ import { SVG } from "@mathjax/src/js/output/svg.js";
 import { MathJaxNewcmFont } from "@mathjax/mathjax-newcm-font/js/svg.js";
 import type { PickedImage } from "./types/bindings/PickedImage";
 import colors from "./documentColors.json";
+import { encodeFormula } from "./formulaSpec";
 
 const adaptor = liteAdaptor();
 RegisterHTMLHandler(adaptor);
@@ -48,6 +49,8 @@ function validateMathML(text: string) {
   for (const node of doc.querySelectorAll("*")) {
     if (!mmlTags.has(node.tagName)) throw Error("tag");
     for (const a of node.attributes) {
+      if (a.name === "mathcolor" && node === doc.documentElement && /^#[0-9a-f]{6}$/i.test(a.value))
+        continue;
       if (!mmlAttrs.has(a.name) || /[<>]|url\s*\(/i.test(a.value))
         throw Error("attribute " + a.name);
     }
@@ -69,7 +72,12 @@ export async function renderFormula(
   if (!source || source.length > 4096 || !Number.isFinite(size) || size < 8 || size > 96)
     throw Error("input");
   if (mode === "mathml") validateMathML(source);
-  const html = await session.convertPromise(source, {
+  // 根颜色统一走 SVG 的 currentColor，避免公式自带颜色遮住工具栏的取值。
+  const formula =
+    mode === "mathml"
+      ? source.replace(/^(<math\b[^>]*?)\smathcolor\s*=\s*["']#[a-f0-9]{6}["']/i, "$1")
+      : source;
+  const html = await session.convertPromise(formula, {
     format: mode === "tex" ? "TeX" : "MathML",
     display: !inline,
   });
@@ -93,6 +101,10 @@ export async function renderFormula(
   svg.removeAttribute("style");
   if (!/^#[0-9a-f]{6}$/i.test(color)) throw Error("color");
   svg.setAttribute("color", color);
+  const metadata = svg.ownerDocument.createElementNS(svg.namespaceURI, "metadata");
+  metadata.id = "local-formula-v1";
+  metadata.textContent = encodeFormula({ text, mode, size, color, inline });
+  svg.prepend(metadata);
   const data = new XMLSerializer().serializeToString(svg);
   if (data.length > 2000000) throw Error("size");
   return {
