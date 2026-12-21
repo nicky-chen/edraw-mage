@@ -34,6 +34,20 @@
     "hint": "拖动框选区域，或直接选择标注工具",
     "pin": "单击图片放置文字"
   },
+  "tabMenu": {
+    "duplicate": "创建副本",
+    "name": "拷贝文件名到剪贴板",
+    "path": "拷贝文件路径到剪贴板",
+    "folder": "打开文件所在目录",
+    "others": "关闭其他文件",
+    "left": "关闭左侧文件",
+    "right": "关闭右侧文件",
+    "all": "关闭所有文件",
+    "scrollLeft": "向左滚动文档标签",
+    "scrollRight": "向右滚动文档标签",
+    "copyTitle": "副本 - {{title}}",
+    "clipboardError": "无法写入剪贴板，请检查剪贴板权限。"
+  },
   "doc": {
     "untitled": "未命名文档",
     "newTab": "新建文档",

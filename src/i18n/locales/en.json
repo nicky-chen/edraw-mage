@@ -34,6 +34,20 @@
     "hint": "Drag to crop or select an annotation tool",
     "pin": "Click the image to place text"
   },
+  "tabMenu": {
+    "duplicate": "Create a copy",
+    "name": "Copy file name",
+    "path": "Copy file path",
+    "folder": "Open containing folder",
+    "others": "Close other files",
+    "left": "Close files to the left",
+    "right": "Close files to the right",
+    "all": "Close all files",
+    "scrollLeft": "Scroll document tabs left",
+    "scrollRight": "Scroll document tabs right",
+    "copyTitle": "Copy of {{title}}",
+    "clipboardError": "Could not write to the clipboard. Check clipboard permissions."
+  },
   "doc": {
     "untitled": "Untitled document",
     "newTab": "New document",

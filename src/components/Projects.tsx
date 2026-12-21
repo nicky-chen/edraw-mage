@@ -113,6 +113,8 @@ export function useProjectFiles(
   return {
     files,
     beforeClose,
+    report,
+    saveTab: (id:string) => saveProject(id,true),
     dialogs: (
       <>
         <input

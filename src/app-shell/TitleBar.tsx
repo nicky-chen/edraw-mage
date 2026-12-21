@@ -1,4 +1,9 @@
-import type { KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { isTauri } from "@tauri-apps/api/core";
+import { project } from "@/lib/ipc";
+import { ContextMenu } from "@/components/ui/ContextMenu";
+import { buildDocMenu, type TabCommands } from "./docMenu";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -24,6 +29,7 @@ export interface TitleBarProps {
   onMoveDoc?: (fromId: string, toId: string) => void;
   /** 应用版本提示（来自后端），拿不到时为 undefined。 */
   versionTip?: string;
+  commands?: TabCommands;
 }
 
 /** 标签的外形（DESIGN.md 第六节）：高 28、贴着标题栏底边、上圆角 4。 */
@@ -66,8 +72,60 @@ export function TitleBar({
   onNewDoc,
   onMoveDoc,
   versionTip,
+  commands,
 }: TitleBarProps) {
   const { t } = useTranslation();
+  const strip = useRef<HTMLDivElement>(null);
+  const [scroll, setScroll] = useState({ left: false, right: false });
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; path?: string }>();
+  const [editing, setEditing] = useState<string>();
+  const overflow = scroll.left || scroll.right;
+  const tabCount = docs.length;
+  const focusIndex = docs.findIndex((d) => d.id === (editing ?? (homeActive ? null : currentId)));
+  useLayoutEffect(() => {
+    const node = strip.current;
+    if (!node) return;
+    function measure() {
+      if (!node) return;
+      const remaining = node.scrollWidth - node.clientWidth;
+      const available = tabCount > 1 && remaining > (overflow ? 48 : 0);
+      const left = available && node.scrollLeft > 0;
+      const right = available && remaining - node.scrollLeft > 0.5;
+      setScroll((old) => (old.left === left && old.right === right ? old : { left, right }));
+    }
+    const reveal = () => {
+      const target = node.children.item(focusIndex);
+      if (target) {
+        const box = target.getBoundingClientRect(),
+          view = node.getBoundingClientRect();
+        if (box.right > view.right) node.scrollLeft += box.right - view.right;
+        else if (box.left < view.left) node.scrollLeft -= view.left - box.left;
+      }
+      measure();
+    };
+    reveal();
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(reveal);
+    resize?.observe(node);
+    node.addEventListener("scroll", measure);
+    return () => {
+      resize?.disconnect();
+      node.removeEventListener("scroll", measure);
+    };
+  }, [focusIndex, overflow, tabCount]);
+  function showMenu(id: string, x: number, y: number) {
+    const anchor = { id, x, y };
+    setMenu(anchor);
+    if (isTauri())
+      void project({ kind: "location", id }).then(
+        (reply) => {
+          if (reply.kind === "local_path" && reply.path)
+            setMenu((prev) =>
+              prev === anchor ? { ...anchor, path: reply.path ?? undefined } : prev,
+            );
+        },
+        () => {},
+      );
+  }
   return (
     <header
       data-tauri-drag-region=""
@@ -80,7 +138,9 @@ export function TitleBar({
         className="flex h-full shrink-0 items-center gap-1.5 pr-4"
       >
         <img src={mark} width={18} height={18} alt="" draggable={false} />
-        <span className="text-sm font-semibold text-foreground">{t("app.name")}</span>
+        <span className="hidden text-sm font-semibold text-foreground sm:inline">
+          {t("app.name")}
+        </span>
       </div>
 
       <div data-tauri-drag-region="" className="flex min-w-0 flex-1 items-end overflow-hidden">
@@ -96,71 +156,135 @@ export function TitleBar({
             <Icon name="home" size={14} />
             {t("doc.home")}
           </div>
-          {docs.map((doc) => {
-            // 停在首页时高亮的只有首页标签：引擎里的当前文档还开着，但没被选中
-            const active = !homeActive && doc.id === currentId;
-            return (
-              <div
-                key={doc.id}
-                role="tab"
-                aria-selected={active}
-                // 名称就取标题：里面的关闭按钮带着自己的可读名称，不要拼进标签的名字
-                aria-label={doc.title}
-                data-doc-id={doc.id}
-                tabIndex={0}
-                title={doc.title}
-                draggable
-                onDragStart={(event) => {
-                  event.dataTransfer.setData("text/x-edraw-doc", doc.id);
-                  event.dataTransfer.effectAllowed = "move";
-                }}
-                onDragOver={(event) => {
-                  if (event.dataTransfer.types.includes("text/x-edraw-doc")) {
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = "move";
-                  }
-                }}
-                onDrop={(event) => {
-                  const from = event.dataTransfer.getData("text/x-edraw-doc");
-                  if (!from || from === doc.id) return;
-                  event.preventDefault();
-                  onMoveDoc?.(from, doc.id);
-                }}
-                onClick={() => onShowDoc(doc.id)}
-                onKeyDown={activateTab}
-                className={cn(
-                  TAB_SHAPE,
-                  "group min-w-16 max-w-64 pl-3 pr-1.5",
-                  tabTone(active),
-                  TAB_FOCUS,
-                )}
-              >
-                <Icon name="doc" size={14} />
-                <span className="min-w-0 truncate" aria-hidden="true">
-                  {doc.title}
-                </span>
-                {/* 关闭：悬停、键盘聚焦到这个标签或它自己、当前标签时出现 */}
-                <button
-                  type="button"
-                  aria-label={t("doc.closeTab", { title: doc.title })}
-                  title={t("doc.closeTab", { title: doc.title })}
-                  onClick={(event) => {
-                    // 只关这一个标签，不要连带触发外面标签的「切过去」
-                    event.stopPropagation();
-                    onCloseDoc(doc.id);
+          {overflow && (
+            <button
+              type="button"
+              className="mb-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-sm hover:bg-background/60 disabled:text-disabled"
+              aria-label={t("tabMenu.scrollLeft")}
+              disabled={!scroll.left}
+              onClick={() => strip.current?.scrollBy({ left: -160 })}
+            >
+              <ChevronLeft size={15} />
+            </button>
+          )}
+          <div
+            ref={strip}
+            data-doc-strip=""
+            className="flex min-w-0 items-end overflow-hidden"
+            onWheel={(e) => {
+              if (overflow && !e.ctrlKey && !e.metaKey)
+                e.currentTarget.scrollLeft += e.deltaX || e.deltaY;
+            }}
+          >
+            {docs.map((doc) => {
+              // 停在首页时高亮的只有首页标签：引擎里的当前文档还开着，但没被选中
+              const active = !homeActive && doc.id === currentId;
+              return (
+                <div
+                  key={doc.id}
+                  role="tab"
+                  aria-selected={active}
+                  // 名称就取标题：里面的关闭按钮带着自己的可读名称，不要拼进标签的名字
+                  aria-label={doc.title}
+                  data-doc-id={doc.id}
+                  tabIndex={0}
+                  title={doc.title}
+                  draggable={editing !== doc.id}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("text/x-edraw-doc", doc.id);
+                    event.dataTransfer.effectAllowed = "move";
                   }}
+                  onDragOver={(event) => {
+                    if (event.dataTransfer.types.includes("text/x-edraw-doc")) {
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                    }
+                  }}
+                  onDrop={(event) => {
+                    const from = event.dataTransfer.getData("text/x-edraw-doc");
+                    if (!from || from === doc.id) return;
+                    event.preventDefault();
+                    onMoveDoc?.(from, doc.id);
+                  }}
+                  onContextMenu={(event) => {
+                    if (!commands || editing === doc.id) return;
+                    event.preventDefault();
+                    showMenu(doc.id, event.clientX, event.clientY);
+                  }}
+                  onClick={() => onShowDoc(doc.id)}
+                  onKeyDown={activateTab}
                   className={cn(
-                    "flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-tertiary hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    active
-                      ? "opacity-100"
-                      : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+                    TAB_SHAPE,
+                    "group min-w-28 max-w-64 pl-3 pr-1.5",
+                    tabTone(active),
+                    TAB_FOCUS,
                   )}
                 >
-                  <Icon name="close" size={10} />
-                </button>
-              </div>
-            );
-          })}
+                  <Icon name="doc" size={14} />
+                  {editing === doc.id ? (
+                    <input
+                      autoFocus
+                      aria-label={t("project.rename")}
+                      defaultValue={doc.title}
+                      maxLength={100}
+                      className="min-w-0 flex-1 rounded-sm border border-primary bg-background px-1 text-xs text-foreground outline-none"
+                      onFocus={(e) => e.target.select()}
+                      onClick={(e) => e.stopPropagation()}
+                      onBlur={(e) => {
+                        setEditing(undefined);
+                        const title = e.target.value.trim();
+                        if (title && title !== doc.title && e.target.dataset.cancel !== "1")
+                          commands?.run("rename", { ...doc, title });
+                      }}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.nativeEvent.isComposing) return;
+                        if (e.key === "Escape") e.currentTarget.dataset.cancel = "1";
+                        if (e.key === "Enter" || e.key === "Escape") {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        }
+                      }}
+                    />
+                  ) : (
+                    <span className="min-w-0 truncate" aria-hidden="true">
+                      {doc.title}
+                    </span>
+                  )}
+                  {/* 关闭：悬停、键盘聚焦到这个标签或它自己、当前标签时出现 */}
+                  <button
+                    type="button"
+                    aria-label={t("doc.closeTab", { title: doc.title })}
+                    title={t("doc.closeTab", { title: doc.title })}
+                    onClick={(event) => {
+                      // 只关这一个标签，不要连带触发外面标签的「切过去」
+                      event.stopPropagation();
+                      onCloseDoc(doc.id);
+                    }}
+                    className={cn(
+                      "flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-tertiary hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active
+                        ? "opacity-100"
+                        : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+                    )}
+                  >
+                    <Icon name="close" size={10} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          {overflow && (
+            <button
+              type="button"
+              className="mb-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-sm hover:bg-background/60 disabled:text-disabled"
+              aria-label={t("tabMenu.scrollRight")}
+              disabled={!scroll.right}
+              onClick={() => strip.current?.scrollBy({ left: 160 })}
+            >
+              <ChevronRight size={15} />
+            </button>
+          )}
         </div>
         <button
           type="button"
@@ -172,6 +296,26 @@ export function TitleBar({
           <Icon name="plus" size={14} />
         </button>
       </div>
+      {menu && commands && (
+        <ContextMenu
+          label={t("doc.tabs")}
+          anchor={menu}
+          onClose={() => setMenu(undefined)}
+          items={buildDocMenu(
+            t,
+            docs,
+            menu.id,
+            {
+              close: commands.close,
+              run: (action, doc, path) => {
+                if (action === "rename") setEditing(doc.id);
+                else commands.run(action, doc, path);
+              },
+            },
+            menu.path,
+          )}
+        />
+      )}
     </header>
   );
 }

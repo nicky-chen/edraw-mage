@@ -117,8 +117,8 @@ describe("标题栏 · 文档标签条", () => {
     for (const doc of docs) {
       const item = tab(doc.title);
       expect(item).not.toHaveClass("shrink-0");
-      // 能缩到 64（图标 + 关闭），标题在里面让位
-      expect(item).toHaveClass("min-w-16");
+      // 能缩到 112（图标 + 短标题 + 关闭），标题在里面让位
+      expect(item).toHaveClass("min-w-28");
       expect(item.querySelector("span")).toHaveClass("min-w-0", "truncate");
     }
   });
@@ -141,5 +141,43 @@ describe("标题栏 · 文档标签条", () => {
       }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New document" })).toBeInTheDocument();
+  });
+});
+
+describe("标签右键菜单", () => {
+  it("以标签的显示顺序划分左右，不切换当前文档", () => {
+    const commands = { run: vi.fn(), close: vi.fn() };
+    const { callbacks } = renderBar({ docs: [docs[1], docs[0]], commands });
+    fireEvent.contextMenu(tab(LONG_TITLE));
+    expect(callbacks.onShowDoc).not.toHaveBeenCalled();
+    expect(screen.getByRole("menuitem", { name: "关闭左侧文件" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("menuitem", { name: "打开文件所在目录" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "关闭右侧文件" }));
+    expect(commands.close).toHaveBeenCalledWith(["a"]);
+  });
+  it("行内改名允许取消、输入法组字及回车确认", () => {
+    const commands = { run: vi.fn(), close: vi.fn() };
+    renderBar({ commands });
+    const edit = () => {
+      fireEvent.contextMenu(tab("流程图一"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "重命名" }));
+      return screen.getByRole("textbox", { name: "重命名" });
+    };
+    const input = edit();
+    fireEvent.change(input, { target: { value: "测试" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(commands.run).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(commands.run).not.toHaveBeenCalled();
+    const next = edit();
+    fireEvent.change(next, { target: { value: " 新名称 " } });
+    fireEvent.keyDown(next, { key: "Enter" });
+    expect(commands.run).toHaveBeenCalledWith("rename", { id: "a", title: "新名称" });
   });
 });

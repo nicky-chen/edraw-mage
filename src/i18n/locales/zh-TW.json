@@ -34,6 +34,20 @@
     "hint": "拖曳框選區域，或直接選擇標註工具",
     "pin": "按一下圖片放置文字"
   },
+  "tabMenu": {
+    "duplicate": "建立副本",
+    "name": "複製檔名到剪貼簿",
+    "path": "複製檔案路徑到剪貼簿",
+    "folder": "開啟檔案所在資料夾",
+    "others": "關閉其他檔案",
+    "left": "關閉左側檔案",
+    "right": "關閉右側檔案",
+    "all": "關閉所有檔案",
+    "scrollLeft": "向左捲動文件標籤",
+    "scrollRight": "向右捲動文件標籤",
+    "copyTitle": "副本 - {{title}}",
+    "clipboardError": "無法寫入剪貼簿，請檢查剪貼簿權限。"
+  },
   "doc": {
     "untitled": "未命名檔案",
     "newTab": "新增檔案",

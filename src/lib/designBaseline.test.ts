@@ -472,7 +472,7 @@ describe("设计基线 · 文档标签条与「打开」对话框", () => {
       "关闭按钮的可读名称带上文档标题",
       "标签最宽 256，`max-w-64`",
       "不撑破标题栏",
-      "标签最窄 64，`min-w-16`",
+      "标签最窄 112，`min-w-28`",
       "未关联工程文件的草稿不弹保存确认",
       "每份文档记住自己的缩放与平移",
       "| 「打开」对话框 | `app-shell/OpenDialog.tsx`，同一个对话框基座、720×520",
@@ -508,9 +508,9 @@ describe("设计基线 · 文档标签条与「打开」对话框", () => {
     expect(titleBar).toMatch(
       /role="tab"\s+aria-selected=\{homeActive\}[\s\S]*?className=\{cn\(TAB_SHAPE, "shrink-0 px-3"/,
     );
-    // 能缩到 64（图标 + 关闭）：min-w-16；最宽 256：max-w-64
+    // 能缩到 112（图标 + 短标题 + 关闭）：min-w-28；最宽 256：max-w-64
     expect(titleBar).toMatch(
-      /role="tab"\s+aria-selected=\{active\}[\s\S]*?"group min-w-16 max-w-64 pl-3 pr-1\.5"/,
+      /role="tab"\s+aria-selected=\{active\}[\s\S]*?"group min-w-28 max-w-64 pl-3 pr-1\.5"/,
     );
     expect(titleBar).toContain('<span className="min-w-0 truncate" aria-hidden="true">');
     // 标签条的空白处仍是窗口拖拽区

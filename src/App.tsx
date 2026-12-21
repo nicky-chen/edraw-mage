@@ -6,6 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SettingsDialog } from "@/app-shell/SettingsDialog";
+import { project } from "@/lib/ipc";
+import { copyPlainText } from "@/lib/systemClipboard";
+import type { TabCommands } from "@/app-shell/docMenu";
 import { TitleBar } from "@/app-shell/TitleBar";
 import { useAppVersionTip } from "@/app-shell/useAppVersionTip";
 import { EditorView } from "@/editor/EditorView";
@@ -178,7 +181,7 @@ export default function App() {
    * 收起一个标签。关的是当前文档时引擎切到相邻的那一份：有接棒的，编辑器里就地换过去；
    * 一个都不剩就回首页。关的不是当前文档时现场不动。
    */
-  const { files, beforeClose, dialogs } = useProjectFiles(scene, (next) => {
+  const { files, beforeClose, dialogs, saveTab, report } = useProjectFiles(scene, (next) => {
     navSeq.current++;
     session.adoptScene(next);
     void session.refreshDocs();
@@ -195,7 +198,7 @@ export default function App() {
       const inEditor = view === "editor" && currentId === id;
       const result = await session.closeDoc(id, docViews.current[id]?.zoom ?? 1);
       // 引擎拒收（找不到这份文档等）：错误进会话的横幅，界面不动
-      if (!result) return;
+      if (!result) return false;
       // 标签收起了，这份文档的视口不再记着：再打开它时重新整页适配
       delete docViews.current[id];
       if (result.scene) {
@@ -209,6 +212,7 @@ export default function App() {
         setCurrentId((current) => (current === id ? null : current));
         if (inEditor) setView("start");
       }
+      return true;
     },
     [view, currentId, session],
   );
@@ -222,6 +226,60 @@ export default function App() {
       ),
     [orderedTabs, beforeClose, finishClose],
   );
+
+  // 先关后台标签，最后才切换编辑器。每一份关联工程都走原来的保存确认，取消即停止。
+  const closeTabs = (ids: string[]) => {
+    const queue = ids.filter((id) => id !== currentId);
+    if (currentId && ids.includes(currentId)) queue.push(currentId);
+    const next = () => {
+      const id = queue.shift();
+      if (!id) return;
+      void beforeClose(id, orderedTabs.find((d) => d.id === id)?.title ?? "", () => {
+        void finishClose(id).then((ok) => {
+          if (ok) next();
+        });
+      });
+    };
+    next();
+  };
+  const tabCommands: TabCommands = {
+    close: closeTabs,
+    run: (action, doc, path) => {
+      const id = doc.id;
+      const apply = async () => {
+        switch (action) {
+          case "rename":
+            await project({ kind: "rename_document", id, name: doc.title });
+            if (id === scene?.doc.id) await session.loadScene(docViews.current[id]?.zoom ?? 1);
+            await session.refreshDocs();
+            break;
+          case "saveAs":
+            await saveTab(id);
+            break;
+          case "duplicate":
+            files.adopt(
+              await project({
+                kind: "recover",
+                id,
+                name: Array.from(t("tabMenu.copyTitle", { title: doc.title }))
+                  .slice(0, 100)
+                  .join(""),
+              }),
+            );
+            break;
+          case "name":
+          case "path":
+            if (!(await copyPlainText(action === "name" ? doc.title : (path ?? ""))))
+              report(t("tabMenu.clipboardError"));
+            break;
+          case "folder":
+            await project({ kind: "reveal", id });
+            break;
+        }
+      };
+      void apply().catch(report);
+    },
+  };
   const saveProject = files.save;
   /** 编辑器回报视口：记在当前文档名下（只写 ref，不重渲染）。 */
   const rememberView = useCallback(
@@ -336,6 +394,7 @@ export default function App() {
         <div className="relative flex h-full flex-col overflow-hidden bg-background">
           <TitleBar
             docs={orderedTabs}
+            commands={tabCommands}
             currentId={currentId}
             homeActive={view === "start"}
             onShowHome={goHome}
