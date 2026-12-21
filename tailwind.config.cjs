@@ -42,6 +42,7 @@ const shellSizes = {
   "map-gap": "25px",
   "keys-width": "648px",
   "keys-height": "820px",
+  "map-suggestions": "300px",
   "vector-width": "480px",
   "vector-height": "388px",
   "vector-action": "72px",

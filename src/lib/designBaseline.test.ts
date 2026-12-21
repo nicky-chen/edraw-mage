@@ -180,6 +180,7 @@ describe("设计基线 · 尺寸与间距", () => {
       "map-gap": 25,
       "keys-width": 648,
       "keys-height": 820,
+      "map-suggestions": 300,
       "vector-width": 480,
       "vector-height": 388,
       "vector-action": 72,
@@ -319,6 +320,7 @@ describe("设计基线 · 海拔", () => {
       "src/ribbon/RibbonMenu.tsx": /^shadow-md$/,
       "src/components/PropertyFields.tsx": /^shadow-md$/,
       "src/ribbon/SheetCombo.tsx": /^shadow-md$/,
+      "src/ribbon/MapDialog.tsx": /^shadow-md$/, // 地名搜索候选浮层
       "src/ribbon/RibbonBranch.tsx": /^shadow-md$/,
       "src/ribbon/RibbonHint.tsx": /^shadow-sm$/,
       // 符号库面板里的下拉 / 右键菜单（library 不能依赖 ribbon，是一份局部实现）
