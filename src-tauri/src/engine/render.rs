@@ -403,6 +403,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub task: Option<super::gantt::TaskView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub numbering: Option<super::topic_numbers::TopicNumbering>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -453,10 +456,19 @@ const CONNECTOR_LABEL_SAMPLES: usize = 24;
 pub fn render_page(page: &Page, measurer: &dyn TextMeasurer) -> Vec<RenderItem> {
     // 跳线样式：整页只求一次交叉，每条连接线各取自己的跨线记号
     let jumps = line_jump::PageJumps::of(page);
+    let labels = super::topic_numbers::labels(page);
     page.elements
         .iter()
         .filter(|element| !layers::is_hidden(page, element))
-        .map(|element| render_element(page, element, measurer, &jumps))
+        .map(|element| {
+            render_element(
+                page,
+                element,
+                measurer,
+                &jumps,
+                labels.get(element.base().id.as_str()).map(String::as_str),
+            )
+        })
         .collect()
 }
 
@@ -467,6 +479,7 @@ pub fn render_element(
     element: &Element,
     measurer: &dyn TextMeasurer,
     jumps: &line_jump::PageJumps,
+    prefix: Option<&str>,
 ) -> RenderItem {
     let base = element.base();
     match element {
@@ -481,6 +494,7 @@ pub fn render_element(
             paint_fill(&mut item, &shape.style.fill, base.width, base.height);
             paint_stroke(&mut item, &shape.style.stroke);
             item.task = super::gantt::view(page, shape);
+            item.numbering = shape.numbering;
             if item.task.is_some() {
                 item.marker_path = super::gantt::marker(shape);
             }
@@ -513,6 +527,14 @@ pub fn render_element(
                 item.auto_fit = text.auto_fit;
             }
             if let Some(text) = shape.text.as_ref().filter(|text| !text.content.is_empty()) {
+                let mut display;
+                let text = if let Some(prefix) = prefix {
+                    display = text.clone();
+                    display.content.insert_str(0, prefix);
+                    &display
+                } else {
+                    text
+                };
                 let mut lines = text_lines(width, height, text, measurer);
                 for line in &mut lines {
                     line.offset(x, y);
@@ -605,6 +627,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         attachments: base.attachments.clone(),
         properties: base.properties.clone(),
         task: None,
+        numbering: None,
         links: base.link.as_ref().and_then(|link| link.links.clone()),
         line_cap: None,
         arrow_scale: None,
@@ -1794,7 +1817,15 @@ pub fn item_thumbnail(page: &Page, measurer: &dyn TextMeasurer, id: &str) -> Opt
         .elements
         .iter()
         .find(|e| e.base().id == id && !layers::is_hidden(page, e))?;
-    let item = render_element(page, element, measurer, &line_jump::PageJumps::of(page));
+    let item = render_element(
+        page,
+        element,
+        measurer,
+        &line_jump::PageJumps::of(page),
+        super::topic_numbers::labels(page)
+            .get(id)
+            .map(String::as_str),
+    );
     let bounds =
         super::geom::element_bounds(&presented_base(page, element)).expand(item.stroke_width + 4.);
     let svg = format!(

@@ -2361,6 +2361,15 @@
       "level": "Same level",
       "chart": "Entire chart",
       "topics": "Sibling topics"
+    },
+    "numbers": {
+      "title": "Numbering",
+      "0": "All levels",
+      "1": "First level",
+      "2": "First two levels",
+      "3": "First three levels",
+      "4": "First four levels",
+      "remove": "Remove numbering"
     }
   },
   "guide": {
@@ -2377,7 +2386,7 @@
       "compare": "Enter sales for one product per row. Keep column counts equal and list the product names in series order.",
       "flowchart": "Drag in a process and use its toolbar to add a decision or next step. Double-click a connector to label the branch.",
       "swimlane": "Select the header to resize a lane or the whole column. Add an empty lane below or duplicate the lane with its shapes and internal connections.",
-      "mindmap": "Select a topic. Tab adds a child, Enter a sibling, and Shift + Tab a parent. F2 edits text.",
+      "mindmap": "Select a topic. Tab adds a child, Enter a sibling and Shift + Tab a parent. Select the central topic and open Numbering to choose a format and depth. Press F2 to edit text.",
       "org": "Select a card to add a manager, colleague, subordinate or assistant. Use Select to choose a branch, peers or cards at the same level.",
       "network": "Select a device to add a linked node. Use the connection point tool to add ports. Alt-click a custom port to remove it.",
       "architecture": "Group services and databases in containers. Preview a layered layout or manage visibility in Layers.",

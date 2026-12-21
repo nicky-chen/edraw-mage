@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { ChevronDown } from "lucide-react";
-import { ContextMenu } from "@/components/ui/ContextMenu";
+import { ContextMenu, type ContextMenuEntry } from "@/components/ui/ContextMenu";
 import { TaskTools } from "./TaskTools";
 import { useTranslation } from "react-i18next";
 import { NumberField } from "@/components/ui/NumberField";
@@ -153,6 +153,9 @@ export function DiagramTools({
       {(ws.category === "org" || ws.category === "mindmap") && (
         <TreeSelect key={item.id} topics={ws.category === "mindmap"} />
       )}
+      {ws.category === "mindmap" && !item.protection?.text && (
+        <TopicNumbers key={"numbers" + item.id} item={item} />
+      )}
       {tools.map(({ label, click }) => (
         <button
           key={label}
@@ -170,6 +173,57 @@ export function DiagramTools({
 function TreeSelect({ topics }: { topics: boolean }) {
   const { t } = useTranslation();
   const a = useEditorActions();
+  return (
+    <DiagramMenu
+      label={t("diagram.select")}
+      items={(["branch", "peers", "level", "chart"] as const).map((scope) => ({
+        kind: "item",
+        id: scope,
+        label: t("diagram.scope." + (topics && scope === "peers" ? "topics" : scope)),
+        onPick: () => a.selectByKind(["shape"], undefined, scope),
+      }))}
+    />
+  );
+}
+
+function TopicNumbers({ item }: { item: RenderItem }) {
+  const a = useEditorActions();
+  const { t } = useTranslation();
+  const items: ContextMenuEntry[] = [];
+  for (const [format, label] of [
+    ["decimal", "1, 2, 3"],
+    ["upper_alpha", "A, B, C"],
+    ["lower_alpha", "a, b, c"],
+    ["upper_roman", "I, II, III"],
+    ["lower_roman", "i, ii, iii"],
+  ] as const) {
+    items.push({
+      kind: "submenu",
+      id: format,
+      label,
+      items: [0, 1, 2, 3, 4].map((levels) => ({
+        kind: "checkbox",
+        id: format + levels,
+        label: t("diagram.numbers." + levels),
+        checked: item.numbering?.format === format && item.numbering.levels === levels,
+        onPick: () => a.arrange({ kind: "topic_numbers", rule: { format, levels } }),
+      })),
+    });
+  }
+  items.push(
+    { kind: "separator" },
+    {
+      kind: "item",
+      id: "remove",
+      label: t("diagram.numbers.remove"),
+      disabled: !item.numbering,
+      onPick: () => a.arrange({ kind: "topic_numbers", rule: null }),
+    },
+  );
+  return <DiagramMenu label={t("diagram.numbers.title")} items={items} />;
+}
+
+function DiagramMenu({ label, items }: { label: string; items: ContextMenuEntry[] }) {
   const [anchor, setAnchor] = useState<{ x: number; y: number }>();
   const trigger = useRef<HTMLButtonElement>(null);
   return (
@@ -185,21 +239,16 @@ function TreeSelect({ topics }: { topics: boolean }) {
           setAnchor(anchor ? undefined : { x: rect.left, y: rect.bottom });
         }}
       >
-        {t("diagram.select")}
+        {label}
         <ChevronDown size={12} />
       </button>
       {anchor && (
         <ContextMenu
-          label={t("diagram.select")}
+          label={label}
           anchor={anchor}
           onClose={() => setAnchor(undefined)}
           returnFocusTo={trigger}
-          items={(["branch", "peers", "level", "chart"] as const).map((scope) => ({
-            kind: "item",
-            id: scope,
-            label: t("diagram.scope." + (topics && scope === "peers" ? "topics" : scope)),
-            onPick: () => a.selectByKind(["shape"], undefined, scope),
-          }))}
+          items={items}
         />
       )}
     </>

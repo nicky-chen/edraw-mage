@@ -550,6 +550,9 @@ pub enum ArrangeAction {
         id: String,
         action: super::gantt::TaskAction,
     },
+    TopicNumbers {
+        rule: Option<super::topic_numbers::TopicNumbering>,
+    },
 }
 
 /// 排列的参照物：选择集的包围盒，或整页。

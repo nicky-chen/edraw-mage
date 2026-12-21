@@ -278,6 +278,9 @@ fn plan_arrange(
         .map(|element| element.base().id.as_str())
         .collect();
     let change = match action {
+        ArrangeAction::TopicNumbers { rule } => {
+            crate::engine::topic_numbers::set(page, &selected, rule).unwrap_or_default()
+        }
         ArrangeAction::Task { ref id, ref action } => {
             if selected == std::slice::from_ref(id) {
                 crate::engine::gantt::edit(page, &selected, action.clone()).unwrap_or_default()

@@ -437,6 +437,9 @@ pub struct ShapeElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub task: Option<Box<super::gantt::TaskBar>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub numbering: Option<super::topic_numbers::TopicNumbering>,
 }
 
 /// 自定义连接点：落在元素单位框里的比例坐标（0–1，随元素的尺寸、旋转与镜像），可以带名称。
@@ -468,6 +471,7 @@ impl ShapeElement {
             text_frame: None,
             outline: None,
             task: None,
+            numbering: None,
         }
     }
 

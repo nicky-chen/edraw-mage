@@ -1933,6 +1933,7 @@ mod tests {
                 text_frame: None,
                 outline: None,
                 task: None,
+                numbering: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2387,6 +2388,7 @@ mod tests {
                 text_frame: None,
                 outline: None,
                 task: None,
+                numbering: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2550,6 +2552,7 @@ mod tests {
                 text_frame: None,
                 outline: None,
                 task: None,
+                numbering: None,
             }));
         }
         (doc, "p1".to_string())

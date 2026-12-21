@@ -21,6 +21,7 @@ import type { ShapeProperty } from "./ShapeProperty";
 import type { TaskView } from "./TaskView";
 import type { TextLine } from "./TextLine";
 import type { TextStyle } from "./TextStyle";
+import type { TopicNumbering } from "./TopicNumbering";
 
 /**
  * 单个元素的渲染项。路径与文字行是元素局部坐标（原点在左上角），
@@ -176,4 +177,4 @@ arrow_scale?: number, links?: Array<LinkEntry>, note_content?: NoteContent,
 /**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
-shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, };
+shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, };

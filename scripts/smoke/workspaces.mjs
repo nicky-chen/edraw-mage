@@ -258,6 +258,31 @@ try {
           assert.equal((await scene()).items.find((e) => e.id === source.id).shape, "org_card");
           await figure(source.id).click();
         }
+        if (category === "mindmap") {
+          const tools = p.getByRole("toolbar", { name: "经典思维导图" });
+          await btn("编号", tools).click();
+          await p.getByRole("menuitem", { name: "A, B, C", exact: true }).hover();
+          const all = p.getByRole("menuitemcheckbox", { name: "编号所有层", exact: true });
+          await all.waitFor();
+          await shot("mind-numbers");
+          const numbered = await fire("arrange", () => all.click());
+          assert.equal(
+            numbered.items.find((e) => e.id === source.id).numbering.format,
+            "upper_alpha",
+          );
+          assert(numbered.items.some((e) => e.text.some((l) => l.content.startsWith("A.A."))));
+          assert.deepEqual(
+            numbered.items.map((e) => e.raw_text),
+            doc.items.map((e) => e.raw_text),
+          );
+          await shot("mind-numbered");
+          await btn("编号", tools).click();
+          const cleared = await fire("arrange", () =>
+            p.getByRole("menuitem", { name: "移除编号" }).click(),
+          );
+          assert.deepEqual(cleared.items, doc.items);
+          await figure(source.id).click();
+        }
         const added = await fire("connected_shape_insert", () => p.keyboard.press("Tab"));
         assert.equal(added.items.length, doc.items.length + 2);
         assert.equal(added.items.at(-1).end_arrow, "none");

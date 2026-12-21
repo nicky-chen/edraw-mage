@@ -470,6 +470,7 @@ mod tests {
                 text_frame: None,
                 outline: None,
                 task: None,
+                numbering: None,
             }));
         }
         doc

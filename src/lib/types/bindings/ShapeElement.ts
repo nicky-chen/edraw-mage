@@ -6,6 +6,7 @@ import type { ShapeKind } from "./ShapeKind";
 import type { ShapeStyle } from "./ShapeStyle";
 import type { TaskBar } from "./TaskBar";
 import type { TextProps } from "./TextProps";
+import type { TopicNumbering } from "./TopicNumbering";
 
 export type ShapeElement = { base: ElementBase, shape: ShapeKind, style: ShapeStyle, text: TextProps | null, 
 /**
@@ -27,4 +28,4 @@ text_frame?: Bounds,
 /**
  * 图形自带的单位框路径，优先于库符号和内置替身。
  */
-outline?: string, task?: TaskBar, };
+outline?: string, task?: TaskBar, numbering?: TopicNumbering, };
