@@ -194,6 +194,10 @@ describe("设计基线 · 尺寸与间距", () => {
       "vertical-area": 420,
       "vertical-spacing": 248,
       "formula-matrix": 250,
+      "ai-ratios": 376,
+      "ai-search": 278,
+      "ai-compact": 34,
+      "ai-menu": 154,
       "vector-width": 480,
       "vector-height": 388,
       "vector-action": 72,
@@ -337,6 +341,7 @@ describe("设计基线 · 海拔", () => {
       "src/ribbon/RibbonBranch.tsx": /^shadow-md$/,
       "src/ribbon/RibbonHint.tsx": /^shadow-sm$/,
       // 符号库面板里的下拉 / 右键菜单（library 不能依赖 ribbon，是一份局部实现）
+      "src/components/AiHome.tsx": /^shadow-md$/,
       "src/library/Menu.tsx": /^shadow-lg$/,
       "src/library/EChartForm.tsx": /^shadow-md$/, // 标签及图例下拉
       "src/components/ui/ContextMenu.tsx": /^shadow-lg$/,

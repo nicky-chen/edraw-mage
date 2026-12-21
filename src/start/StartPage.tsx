@@ -2,6 +2,7 @@ import {ProjectContext,Records} from "@/components/Projects";
 import {AiContext,AiWorkspace} from "@/components/LocalAi";
 import {Sparkles,Ellipsis} from "lucide-react";
 import {
+  Fragment,
   useContext,
   useEffect,
   useMemo,
@@ -412,6 +413,7 @@ export function StartPage({
     }
   };
   const showExamples = () => {
+    ai.open(null);
     setPersonal(false);
     clearSearch();
     if (featuredRef.current) {
@@ -461,7 +463,7 @@ export function StartPage({
           {NAV_GROUPS.map((group, index) => (
             <div key={group[0].id} className={cn(index > 0 && "mt-2 border-t border-border pt-2")}>
               {group.map(({ id, icon, disabled }) => {
-                const active = id === "home";
+                const active = id === "home" && !ai.task;
                 return (
                   <button
                     key={id}
@@ -493,6 +495,14 @@ export function StartPage({
               })}
             </div>
           ))}
+          <div className="mt-2 border-t border-border pt-2">
+            <button type="button" aria-label={t("tabs.ai")} aria-current={ai.task?"page":undefined}
+              onClick={()=>ai.open("agent")}
+              className={cn("flex h-10 w-full items-center gap-2.5 rounded-md px-3 text-sm hover:bg-background/60",ai.task&&"bg-background font-medium text-primary")}>
+              <Sparkles className="stroke-icon-blue" size={18}/>{t("tabs.ai")}
+              <span className="rounded-full bg-badge px-1.5 text-xs font-bold text-white">HOT</span>
+            </button>
+          </div>
         </nav>
         <button
           type="button"
@@ -504,15 +514,15 @@ export function StartPage({
         </button>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-background">
+      <main key={ai.task?"ai":"home"} className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto",ai.task?"bg-secondary":"bg-background")}>
         <div className="mr-start-inset flex h-start-gap shrink-0 items-center justify-end gap-2">
-          <Button size="sm" variant="ghost" className="text-primary" onClick={()=>ai.open("agent")}><Sparkles size={16}/>{t("ai.task.agent")}</Button>
+          {!ai.task&&<Button size="sm" variant="ghost" className="text-primary" onClick={()=>ai.open("agent")}><Sparkles size={16}/>{t("ai.task.agent")}</Button>}
           <button type="button" aria-label={t("start.settingsShortcut")} title={t("start.settingsShortcut")} onClick={onOpenSettings}
             className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
             <Icon name="options" size={16} />
           </button>
         </div>
-        {ai.task&&<AiWorkspace home key={ai.task}/>}
+        {ai.task?<AiWorkspace home catalog={catalog}/>:<>
         <section
           className="relative mr-start-inset h-hero shrink-0 rounded-t-lg bg-gradient-to-r from-hero-from via-hero-mid to-hero-to pt-8"
           aria-label={t("start.searchPlaceholder")}
@@ -540,13 +550,12 @@ export function StartPage({
             <Button type="submit">{t("start.search")}</Button>
           </form>
           <div className="flex items-start justify-center gap-4 px-3 pt-7 xl:gap-8">
-            <button type="button" className="flex flex-col items-center gap-2 text-xs text-white" onClick={()=>ai.open("agent")}><span className="flex h-cat-icon w-cat-icon items-center justify-center rounded-full bg-background text-primary"><Sparkles size={25}/></span>{t("tabs.ai")}</button>
+            {visibleCategories[0]!=="featured"&&<AiCategory open={()=>ai.open("agent")}/>}
             {visibleCategories.slice(0,8).map((id) => {
               const selected = id === activeCategory;
               const name = categoryName(t, id);
               return (
-                <button
-                  key={id}
+                <Fragment key={id}><button
                   type="button"
                   aria-pressed={selected}
                   onClick={() => pickCategory(id)}
@@ -566,7 +575,7 @@ export function StartPage({
                   {selected && (
                     <span className="absolute -bottom-10 left-1/2 h-4 w-4 -translate-x-1/2 rotate-45 bg-background" />
                   )}
-                </button>
+                </button>{id==="featured"&&<AiCategory open={()=>ai.open("agent")}/>}</Fragment>
               );
             })}
             <label className="relative flex flex-col items-center gap-2 text-xs text-white">
@@ -734,7 +743,13 @@ export function StartPage({
             </>
           )}
         </div>
+        </>}
       </main>
     </div>
   );
+}
+
+function AiCategory({open}:{open:()=>void}){
+  const {t}=useTranslation();
+  return <button type="button" aria-label={t("tabs.ai")} className="relative flex flex-col items-center gap-2 text-xs text-white" onClick={open}><span className="flex h-cat-icon w-cat-icon items-center justify-center rounded-full bg-background text-primary"><Sparkles size={25}/></span>{t("tabs.ai")}<span className="absolute -right-4 -top-1 rounded-full bg-badge px-1 text-xs font-bold" aria-hidden>HOT</span></button>;
 }

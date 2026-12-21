@@ -68,7 +68,7 @@ pub async fn run(input: Input) -> Result<String, &'static str> {
     })?;
     let mut request = if task == AiTask::Probe {
         client.get(format!("{root}/v1/models"))
-    } else if task == AiTask::Generate {
+    } else if task == AiTask::Generate && attachment.is_none() {
         client.post(format!("{root}/v1/images/generations")).json(&json!({"model":config.image_model,"prompt":prompt,"size":size,"n":1,"response_format":"b64_json"}))
     } else if task.picture() {
         let (format, _, data) =
@@ -78,15 +78,19 @@ pub async fn run(input: Input) -> Result<String, &'static str> {
             .mime_str(format.mime)
             .map_err(|_| "image")?;
         let job = match task {
+            AiTask::Generate => "Use the attached image as a reference.",
             AiTask::Cutout => "Remove background and preserve foreground with transparency.",
             AiTask::Enhance => "Upscale and improve clarity.",
             _ => "Erase the specified object and fill naturally.",
         };
-        let form = multipart::Form::new()
+        let mut form = multipart::Form::new()
             .part("image", part)
             .text("model", config.edit_model)
             .text("prompt", format!("{job} {prompt}"))
             .text("response_format", "b64_json");
+        if task == AiTask::Generate {
+            form = form.text("size", size);
+        }
         client
             .post(format!("{root}/v1/images/edits"))
             .multipart(form)

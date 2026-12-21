@@ -1,8 +1,10 @@
+import { createPortal } from "react-dom";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   ArrowUp,
+  ArrowRight,
   History,
   Paperclip,
   Plus,
@@ -11,6 +13,8 @@ import {
   X,
   Settings2,
 } from "lucide-react";
+import { AiChoice, AiSuggestions, isPictureType, type AiKind } from "./AiHome";
+import type { TemplateCatalog } from "@/lib/types/bindings/TemplateCatalog";
 import { localAi } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
 import type { AiConfig } from "@/lib/types/bindings/AiConfig";
@@ -234,9 +238,21 @@ export function AiPreferences({ changed }: { changed?: (config: AiConfig) => voi
   );
 }
 
-export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?: number }) {
+export function AiWorkspace({
+  home = false,
+  zoom = 1,
+  catalog,
+}: {
+  home?: boolean;
+  zoom?: number;
+  catalog?: TemplateCatalog | null;
+}) {
   const { t } = useTranslation();
-  const { task, open, onApply, preview, initial } = useContext(AiContext);
+  const { task: requestedTask, open, onApply, preview, initial } = useContext(AiContext);
+  const [kind, setKind] = useState<AiKind>();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const task = kind ? (isPictureType(kind) ? "generate" : "diagram") : requestedTask;
+  const type = kind ? t(`aiKind.${kind}`) : "";
   const [prompt, setPrompt] = useState(initial ?? "");
   const [config, setConfig] = useState<AiConfig>();
   const [settings, setSettings] = useState(false);
@@ -258,23 +274,36 @@ export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?:
   if (!task) return null;
   const picture = ["cutout", "enhance", "erase", "generate"].includes(task);
   const model =
-    task === "generate"
+    task === "generate" && !attachment
       ? config?.image_model
       : picture
         ? config?.edit_model
         : task === "ocr" || attachment
           ? config?.vision_model
           : config?.model;
-  const attach = ["diagram", "agent", "analyze", "ocr"].includes(task);
-  const send = async () => {
+  const attach =
+    ["diagram", "agent", "analyze", "ocr"].includes(task) || (home && task === "generate");
+  const choose = (next?: AiKind) => {
     if (job.busy || applying) return;
+    job.setError("");
+    setKind(next);
+    setEntries(null);
+    setResult(undefined);
+    if (!isPictureType(kind) || !isPictureType(next)) setSize("1024x1024");
+    if (home && requestedTask !== "agent") open("agent", prompt);
+    input.current?.focus({ preventScroll: true });
+  };
+  const empty = home && !prompt.trim() && !attachment;
+  const send = async () => {
+    if (job.busy || applying || empty) return;
     if (!model) {
       setSettings(true);
       return;
     }
     setResult(undefined);
     setEntries(null);
-    const ready = await job.run(task, prompt, home, attachment, size);
+    const content = kind ? t("aiHome.chosen", { type, prompt }) : prompt;
+    const ready = await job.run(task, content, home, attachment, size);
     if (ready) setResult(ready);
   };
   const apply = async (created: boolean) => {
@@ -308,12 +337,15 @@ export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?:
     <div
       className={cn(
         "flex shrink-0 flex-col gap-2 rounded-xl border border-border bg-background p-3 focus-within:border-primary",
-        home ? "h-ai-input w-ai-home max-w-full self-center" : "w-full",
+        home ? "ai-composer h-ai-input w-ai-home max-w-full self-center !p-4" : "w-full",
       )}
     >
       <textarea
         aria-label={t("ai.prompt")}
-        placeholder={t("ai.prompt")}
+        ref={input}
+        placeholder={
+          !home ? t("ai.prompt") : kind ? t("aiHome.prompt", { type }) : t("aiHome.hint")
+        }
         className="min-h-16 min-w-0 flex-1 resize-none bg-transparent p-1 text-sm outline-none"
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
@@ -332,14 +364,22 @@ export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?:
         </button>
       )}
       <div className="flex items-center gap-2">
-        <button
-          disabled={job.busy || applying}
-          onClick={() => setSettings(true)}
-          className="flex min-w-0 items-center gap-1 text-xs text-primary"
-        >
-          <Settings2 size={15} />
-          <span className="truncate">{model || t("ai.configure")}</span>
-        </button>
+        {kind ? (
+          <AiChoice kind={kind} choose={choose} onSize={setSize} />
+        ) : (
+          <button
+            disabled={job.busy || applying}
+            onClick={() => setSettings(true)}
+            className={cn(
+              "flex min-w-0 items-center gap-1 text-xs text-primary",
+              home &&
+                "h-ai-compact rounded-md border border-primary/40 bg-secondary px-3 hover:border-primary",
+            )}
+          >
+            <Settings2 size={15} />
+            <span className="truncate">{model || t("ai.configure")}</span>
+          </button>
+        )}
         <div className="flex-1" />
         {attach && (
           <>
@@ -367,17 +407,25 @@ export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?:
               aria-label={t("ai.attach")}
               onClick={() => file.current?.click()}
             >
-              <Paperclip size={17} />
+              <Paperclip size={17} className={home ? "-rotate-45" : ""} />
             </Button>
           </>
         )}
+        {home && <span className="mr-2 h-6 border-r border-border" />}
         <Button
           size="icon"
-          disabled={applying}
+          className={home ? "rounded-full disabled:bg-primary/35 disabled:opacity-100" : ""}
+          disabled={applying || (!job.busy && empty)}
           onClick={() => (job.busy ? job.stop() : void send())}
           aria-label={t(job.busy ? "ai.stop" : "ai.send")}
         >
-          {job.busy ? <Square size={15} /> : <ArrowUp size={18} />}
+          {job.busy ? (
+            <Square size={15} />
+          ) : home ? (
+            <ArrowRight size={20} />
+          ) : (
+            <ArrowUp size={18} />
+          )}
         </Button>
       </div>
     </div>
@@ -386,26 +434,52 @@ export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?:
     <section
       data-local-ai=""
       className={cn(
-        "flex min-h-0 flex-col gap-4 bg-gradient-to-b from-accent to-background p-4 text-sm",
-        home ? "mr-start-inset shrink-0 rounded-lg" : "w-ai-panel shrink-0 border-l border-border",
+        "flex min-h-0 flex-col text-sm",
+        home
+          ? "ai-studio relative mr-start-inset grow shrink-0 rounded-t-lg bg-background px-6 pb-8"
+          : "w-ai-panel shrink-0 gap-4 bg-gradient-to-b from-accent to-background p-4 border-l border-border",
       )}
     >
-      <div className="flex items-center gap-1">
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label={t("ai.back")}
-          onClick={() => (entries ? setEntries(null) : open(task === "agent" ? null : "agent"))}
-        >
-          <ArrowLeft size={16} />
-        </Button>
-        <strong className="min-w-0 flex-1 truncate">{t(`ai.task.${task}`)}</strong>
+      <div
+        className={cn(
+          "flex items-center gap-1",
+          home && "absolute right-6 top-6 z-10 rounded-lg border border-border bg-background/80",
+        )}
+      >
+        {!home && (
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={t("ai.back")}
+            onClick={() => (entries ? setEntries(null) : open(task === "agent" ? null : "agent"))}
+          >
+            <ArrowLeft size={16} />
+          </Button>
+        )}
+        {!home && <strong className="min-w-0 flex-1 truncate">{t(`ai.task.${task}`)}</strong>}
+        {home && (
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={t("ai.configure")}
+            title={t("ai.configure")}
+            onClick={() => setSettings(true)}
+            disabled={job.busy || applying}
+          >
+            <Settings2 size={16} />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"
           aria-label={t("ai.new")}
           onClick={() => {
             job.stop();
+            if (home) {
+              setKind(undefined);
+              open("agent");
+              setSize("1024x1024");
+            }
             job.setError("");
             setResult(undefined);
             setEntries(null);
@@ -419,7 +493,7 @@ export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?:
           variant="ghost"
           size="icon"
           aria-label={t("ai.history")}
-          onClick={() => void history()}
+          onClick={() => (entries ? setEntries(null) : void history())}
         >
           <History size={16} />
         </Button>
@@ -432,8 +506,66 @@ export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?:
           <X size={17} />
         </Button>
       </div>
-      <div className={cn("flex flex-col gap-3", !home && "min-h-0 flex-1 overflow-y-auto")}>
-        {home && controls}
+      {home && (
+        <>
+          <div className="ai-home-intro flex flex-col items-center text-center">
+            <h1 className="flex items-center gap-4 text-3xl font-extrabold tracking-widest">
+              <span className="relative">
+                {t("aiHome.title")}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 132 18"
+                  className="pointer-events-none absolute -bottom-2 left-0 w-full overflow-visible"
+                >
+                  <defs>
+                    <linearGradient id="ai-underline">
+                      <stop stopColor="hsl(var(--icon-purple))" />
+                      <stop offset="1" stopColor="hsl(var(--hero-from))" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M-5 15 Q16 7 52 6 L22 16 Q74 5 135 11"
+                    fill="none"
+                    stroke="url(#ai-underline)"
+                    strokeWidth="3.5"
+                    opacity=".6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </span>
+              {t("aiHome.subtitle")}
+            </h1>
+            <p className="mt-5 text-muted-foreground">{t("aiHome.intro")}</p>
+          </div>
+          <div className="mb-1.5 flex h-8 w-ai-home max-w-full self-center">
+            {!kind && (
+              <button
+                type="button"
+                onClick={() => setSettings(true)}
+                disabled={job.busy || applying}
+                className="flex max-w-full items-center gap-2 rounded-full bg-gradient-to-r from-accent to-secondary px-4 text-xs font-semibold text-primary"
+              >
+                <span className="ai-tag">New</span>
+                <span className="truncate">
+                  {model ? t("aiHome.connected", { model }) : t("aiHome.model")}
+                </span>
+              </button>
+            )}
+          </div>
+          {controls}
+          <span className="mt-3 text-center text-xs text-tertiary">{t("aiHome.disclosure")}</span>
+        </>
+      )}
+      <div
+        className={cn(
+          "flex flex-col gap-3",
+          !home
+            ? "min-h-0 flex-1 overflow-y-auto"
+            : entries || result || job.busy || job.error
+              ? "mt-4 w-ai-home max-w-full self-center"
+              : "",
+        )}
+      >
         {entries ? (
           <>
             <Button variant="outline" size="sm" onClick={() => void history(true)}>
@@ -444,6 +576,10 @@ export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?:
                 key={index}
                 className="rounded-lg border border-border bg-background p-3 text-left"
                 onClick={() => {
+                  setKind(undefined);
+                  setResult(undefined);
+                  setAttachment(null);
+                  setSize("1024x1024");
                   open(e.task === "probe" ? "agent" : e.task, e.prompt);
                   setPrompt(e.prompt);
                   setEntries(null);
@@ -456,7 +592,7 @@ export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?:
           </>
         ) : (
           <>
-            {!result && !job.busy && (
+            {!home && !result && !job.busy && (
               <>
                 <div className="flex items-center justify-center gap-2 py-3 text-base font-semibold">
                   <Sparkles className="text-primary" size={22} />
@@ -560,19 +696,37 @@ export function AiWorkspace({ home = false, zoom = 1 }: { home?: boolean; zoom?:
           </p>
         )}
       </div>
-      {!home && controls}
-      {settings && (
-        <Modal title={t("ai.configure")} onClose={() => setSettings(false)} className="w-dialog-w">
-          <div className="max-h-dialog-h overflow-y-auto p-5">
-            <AiPreferences
-              changed={(next) => {
-                setConfig(next);
-                setResult(undefined);
-              }}
-            />
-          </div>
-        </Modal>
+      {home && !entries && !result && !job.busy && (
+        <AiSuggestions
+          catalog={catalog}
+          kind={kind}
+          choose={choose}
+          fill={(value) => {
+            setPrompt(value);
+            input.current?.focus();
+            input.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+          }}
+        />
       )}
+      {!home && controls}
+      {settings &&
+        createPortal(
+          <Modal
+            title={t("ai.configure")}
+            onClose={() => setSettings(false)}
+            className="w-dialog-w"
+          >
+            <div className="max-h-dialog-h overflow-y-auto p-5">
+              <AiPreferences
+                changed={(next) => {
+                  setConfig(next);
+                  setResult(undefined);
+                }}
+              />
+            </div>
+          </Modal>,
+          document.body,
+        )}
     </section>
   );
 }

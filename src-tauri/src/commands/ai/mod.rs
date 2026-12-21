@@ -208,17 +208,24 @@ fn start(
     if prompt.len() > 16000 || attachment.as_ref().is_some_and(|s| s.len() > 28_000_000) {
         return Ok(fail("size"));
     }
-    if task == Generate && config.image_model.trim().is_empty()
-        || task.picture() && task != Generate && config.edit_model.trim().is_empty()
+    let from_text = task == Generate && attachment.is_none();
+    if from_text && config.image_model.trim().is_empty()
+        || task.picture() && !from_text && config.edit_model.trim().is_empty()
     {
         return Ok(fail("model"));
     }
     let size = size.unwrap_or_else(|| "1024x1024".into());
-    if !matches!(size.as_str(), "1024x1024" | "1024x1536" | "1536x1024") {
+    if !matches!(size.as_str(), "1024x1536" | "1536x1024")
+        && ![1024, 1536, 2048].into_iter().any(|long| {
+            [long, long * 3 / 4, long * 9 / 16]
+                .into_iter()
+                .any(|short| size == format!("{long}x{short}") || size == format!("{short}x{long}"))
+        })
+    {
         return Ok(fail("size"));
     }
     if let Some(url) = &attachment {
-        if !matches!(task, Agent | Diagram | Ocr | Analyze)
+        if !matches!(task, Agent | Diagram | Generate | Ocr | Analyze)
             || crate::engine::image::parse_data_url(url).is_err()
         {
             return Ok(fail("image"));

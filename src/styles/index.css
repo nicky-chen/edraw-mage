@@ -400,3 +400,27 @@
   grid-auto-rows: 2.25rem;
   height: calc(5 * 2.25rem + 0.5rem);
 }
+
+/* AI 首页的三块淡色光晕止于输入区下沿，模板列表保持白底。 */
+.ai-studio {
+  background-image:
+    radial-gradient(ellipse 43% 91% at 58% 35%, hsl(var(--hero-from) / .18), transparent 76%),
+    radial-gradient(ellipse 36% 82% at 29% 41%, hsl(var(--icon-purple) / .09), transparent 75%),
+    radial-gradient(ellipse 24% 58% at 82% 9%, hsl(var(--icon-yellow) / .10), transparent 80%);
+  background-repeat: no-repeat;
+  background-size: 100% 400px;
+}
+.ai-home-intro h1 { font-size: 32px; }
+.ai-home-intro { padding-top: 64px; min-height: 141px; }
+.ai-composer { box-shadow: 0 1px 10px hsl(var(--icon-purple) / .1); }
+.ai-composer:focus-within { box-shadow: 0 4px 20px hsl(var(--icon-purple) / .16); }
+.ai-tag {
+  @apply rounded-md px-1.5 text-xs font-bold italic leading-4 text-white;
+  background: linear-gradient(115deg, hsl(var(--icon-blue)), hsl(var(--icon-purple)), hsl(var(--badge)));
+}
+.ai-more-popup { max-height: min(332px, 48vh); }
+.ai-ratio-popup { left: -112px; max-width: calc(100vw - 260px); }
+@media (max-width: 930px) {
+  .ai-ratio-popup { left: -120px; }
+  .ai-home-intro h1 { @apply text-xl; }
+}
