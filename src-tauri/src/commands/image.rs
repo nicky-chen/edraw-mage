@@ -409,6 +409,58 @@ pub async fn image_pick_file<R: tauri::Runtime>(
     Ok(picked)
 }
 
+/// 只使用系统交互式选区，按 Esc 后无图返回。测试和浏览器桥都不得启动系统截屏。
+#[cfg(all(target_os = "macos", not(test)))]
+fn capture_region() -> AppResult<Option<PickedImage>> {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("capture-{}", uuid::Uuid::new_v4()));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|err| AppError::Io(err.to_string()))?;
+    let path = dir.join("screenshot.png");
+    let result = match std::process::Command::new("/usr/sbin/screencapture")
+        .args(["-i", "-x", "-t", "png"])
+        .arg(&path)
+        .status()
+    {
+        Ok(status) if status.success() && path.is_file() => load_image_file(&path).map(Some),
+        Ok(_) if !path.exists() => Ok(None),
+        _ => Err(AppError::Io("无法截取所选区域".into())),
+    };
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_dir(dir);
+    result
+}
+
+#[tauri::command]
+pub async fn screen_capture<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    hide: bool,
+) -> AppResult<Option<PickedImage>> {
+    #[cfg(all(target_os = "macos", not(test)))]
+    {
+        use tauri::Manager;
+        let window = app
+            .get_webview_window("main")
+            .ok_or_else(|| AppError::Io("未找到主窗口".into()))?;
+        if hide {
+            window.hide().map_err(|err| AppError::Io(err.to_string()))?;
+        }
+        let result = tauri::async_runtime::spawn_blocking(capture_region).await;
+        if hide {
+            window.show().map_err(|err| AppError::Io(err.to_string()))?;
+        }
+        focus_window(&app);
+        result.map_err(|err| AppError::Io(err.to_string()))?
+    }
+    #[cfg(any(not(target_os = "macos"), test))]
+    {
+        let _ = (app, hide);
+        Ok(None)
+    }
+}
+
 /// 把焦点还给应用的窗口（它只有一个）：系统对话框关掉之后调。
 #[cfg(not(test))]
 fn focus_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {

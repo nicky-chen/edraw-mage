@@ -45,6 +45,7 @@ import {
   TextAlignMenu,
   useTextFormat,
 } from "./fontGroup";
+import { hideCaptureKey, nativeCapture } from "@/lib/screenCapture";
 import { ShapeStatsMenu } from "./ShapeStatsMenu";
 import { ArrangeGroup } from "./arrangeGroup";
 import {
@@ -793,7 +794,8 @@ function SymbolsTab() {
 
 function AdvancedTab() {
   const { t } = useTranslation();
-  const { openFindReplace, openPanel, shapeDataOpen } = useEditorActions();
+  const { openFindReplace, openPanel, shapeDataOpen, openCapture } = useEditorActions();
+  const [hide, setHide] = useState(()=>nativeCapture() && localStorage.getItem(hideCaptureKey)==="true");
   const files = useContext(ProjectContext);
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
@@ -813,7 +815,15 @@ function AdvancedTab() {
         <BigButton icon="dataShapes" label={b("dataShapes")} active={!!shapeDataOpen}
           onClick={()=>openPanel(shapeDataOpen?null:"properties")} />
         <ShapeStatsMenu />
-        <PlannedButton icon="screenshot" label={b("screenshot")} />
+        <RibbonMenu icon="screenshot" label={b("screenshot")} trigger={BigSplitTrigger}
+          triggerProps={{arrowLabel:t("ribbon.moreOptionsNamed",{name:b("screenshot")}),onMain:()=>openCapture()}}>
+          <RibbonMenuIconItem icon="screenshot" label={b("screenshot")} onPick={()=>openCapture()} />
+          {nativeCapture() && <RibbonMenuCheckItem label={t("capture.hide")} checked={hide} onPick={()=>{
+            setHide(!hide);
+            localStorage.setItem(hideCaptureKey,String(!hide));
+          }} />}
+          <RibbonMenuIconItem icon="insertImage" label={t("capture.fromFile")} onPick={()=>openCapture(true)} />
+        </RibbonMenu>
       </RibbonGroup>
     </>
   );

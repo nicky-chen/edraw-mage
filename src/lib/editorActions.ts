@@ -421,6 +421,7 @@ export interface EditorActions {
   shapeDataOpen?: boolean;
   openVertical: () => void;
   editEmbeddedImage: (id:string, href?:string|null) => boolean;
+  openCapture: (fromFile?:boolean) => void;
 }
 
 const noop = () => undefined;
@@ -560,6 +561,7 @@ const EMPTY_ACTIONS: EditorActions = {
   toggleSymbolSheet: noop,
   openVertical: noop,
   editEmbeddedImage: () => false,
+  openCapture: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

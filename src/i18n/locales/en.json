@@ -14,6 +14,26 @@
     "increment": "Increase {{field}}",
     "decrement": "Decrease {{field}}"
   },
+  "capture": {
+    "hide": "Hide the main window during capture",
+    "fromFile": "Annotate a local image…",
+    "crop": "Select area",
+    "rect": "Rectangle",
+    "ellipse": "Ellipse",
+    "arrow": "Arrow",
+    "line": "Line",
+    "text": "Text",
+    "width": "Line width",
+    "color": "Color",
+    "copy": "Copy",
+    "unavailable": "Could not capture the screen. Check permissions or choose a local image.",
+    "failed": "Could not complete the action. Try again or save as PNG.",
+    "copied": "Copied",
+    "saved": "Saved",
+    "large": "Image exceeds 20 MB. Crop it first.",
+    "hint": "Drag to crop or select an annotation tool",
+    "pin": "Click the image to place text"
+  },
   "doc": {
     "untitled": "Untitled document",
     "newTab": "New document",

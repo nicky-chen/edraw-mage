@@ -461,6 +461,13 @@ const COMMANDS: CommandEntry[] = [
     run: ({ actions }) => actions.openPanel("properties"),
   },
   {
+    id: "advanced.screenshot",
+    tab: "advanced",
+    groupKey: "ribbon.groups.other",
+    labelKey: "ribbon.screenshot",
+    run: ({ actions }) => actions.openCapture(),
+  },
+  {
     id: "advanced.shapeStats",
     tab: "advanced",
     groupKey: "ribbon.groups.other",

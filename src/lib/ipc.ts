@@ -487,6 +487,11 @@ export function assetGet(req: AssetRequest): Promise<ImageAsset> {
   return call<ImageAsset>("asset_get", { req });
 }
 
+/** macOS 桌面端的交互式选区。取消时无图片。 */
+export function captureScreen(hide: boolean): Promise<PickedImage | null> {
+  return call<PickedImage | null>("screen_capture", { hide });
+}
+
 /** 桌面端：弹出系统文件对话框选一张图片；用户取消返回 null。浏览器里没有这个命令（页面用自己的文件选择框）。 */
 export function pickImageFile(): Promise<PickedImage | null> {
   return call<PickedImage | null>("image_pick_file");

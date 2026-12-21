@@ -15,6 +15,8 @@ import { AiContext,AiWorkspace } from "@/components/LocalAi";
 import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { CaptureDialog } from "@/ribbon/CaptureDialog";
+import { pickFrame } from "@/lib/screenCapture";
 import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDialog";
 import { BookDialog, ExportImageDialog } from "@/ribbon/ExportMenu";
 import { Button } from "@/components/ui/button";
@@ -492,6 +494,7 @@ export function EditorView({
   const [pageNav, setPageNav] = useState(false);
   /** 「查找和替换」对话框是否打开（高级选项卡 / Cmd / Ctrl + F）。 */
   const [findOpen, setFindOpen] = useState(false);
+  const [capture,setCapture]=useState<Promise<HTMLCanvasElement|null>|null>(null);
   /** 图层对话框为哪份文档开着（null 是关着）：它跟的是这份文档，换了文档自己就收起来。 */
   const [symbolSheetOpen,setSymbolSheetOpen]=useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -735,6 +738,7 @@ export function EditorView({
     present,
   ]);
   const closeLibrary = useCallback(() => setLibraryOpen(false), []);
+  const closeCapture = useCallback(() => setCapture(null), []);
   const closeFind = useCallback(() => setFindOpen(false), []);
   const closeLayers = useCallback(() => setLayersDoc(null), []);
   const layersOpen = layersDoc !== null && layersDoc === docId;
@@ -1354,6 +1358,7 @@ export function EditorView({
     selectRibbonTab: setTab,
     openLibraryDialog: () => setLibraryOpen(true),
     openFindReplace: () => setFindOpen(true),
+    openCapture: (fromFile=false) => setCapture(pickFrame(fromFile)),
     newDocument: onNewDoc ?? (() => void session.createDoc()),
     closeDocument:
       onCloseDoc ??
@@ -1749,6 +1754,7 @@ export function EditorView({
             onClose={() => setSaveTarget(null)}
           />
         )}
+        {capture && <CaptureDialog frame={capture} close={closeCapture} />}
         <FindReplaceDialog
           open={findOpen}
           activePage={activePage}

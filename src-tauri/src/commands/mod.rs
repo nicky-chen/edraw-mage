@@ -122,6 +122,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "vertical_text_render",
     "vector_text_render",
     "asset_upload",
+    "screen_capture",
     "image_pick_file",
     "image_read_file",
     "layer_add",

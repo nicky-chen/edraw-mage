@@ -14,6 +14,26 @@
     "increment": "增加 {{field}}",
     "decrement": "減少 {{field}}"
   },
+  "capture": {
+    "hide": "擷取畫面時隱藏主視窗",
+    "fromFile": "標註本機圖片…",
+    "crop": "框選區域",
+    "rect": "矩形",
+    "ellipse": "橢圓",
+    "arrow": "箭頭",
+    "line": "線條",
+    "text": "文字",
+    "width": "線寬",
+    "color": "色彩",
+    "copy": "複製",
+    "unavailable": "無法擷取畫面，請檢查分享權限或選擇本機圖片。",
+    "failed": "操作失敗，請重試或另存為 PNG。",
+    "copied": "已複製",
+    "saved": "已儲存",
+    "large": "圖片超過 20 MB，請先裁剪。",
+    "hint": "拖曳框選區域，或直接選擇標註工具",
+    "pin": "按一下圖片放置文字"
+  },
   "doc": {
     "untitled": "未命名檔案",
     "newTab": "新增檔案",

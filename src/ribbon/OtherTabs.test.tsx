@@ -89,13 +89,13 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 5、设计 0、视图 0、符号 13、高级 3", () => {
+  it("禁用项的数量：插入 5、设计 0、视图 0、符号 13、高级 2", () => {
     const expected: Record<string, number> = {
       insert: 5,
       design: 0,
       view: 0,
       symbols: 13,
-      advanced: 3,
+      advanced: 2,
     };
     for (const tab of OTHER_TABS) {
       const view = renderTab(tab);
@@ -962,9 +962,19 @@ describe("高级选项卡", () => {
     expect(actions.openPanel).toHaveBeenCalledWith("properties");
   });
 
-  it("文件加密 / 拼写检查 / 截取屏幕禁用", () => {
+  it("截取屏幕分离按钮主区直接选屏，下拉独立选择本地图片",async()=>{
+    const {actions}=renderTab("advanced");
+    fireEvent.click(screen.getByRole("button",{name:"截取屏幕"}));
+    expect(actions.openCapture).toHaveBeenCalledWith();
+    fireEvent.click(screen.getByRole("button",{name:"截取屏幕更多选项"}));
+    expect(actions.openCapture).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByText("标注本地图片…"));
+    expect(actions.openCapture).toHaveBeenLastCalledWith(true);
+  });
+
+  it("文件加密 / 拼写检查禁用", () => {
     renderTab("advanced");
-    for (const name of ["文件加密", "拼写检查", "截取屏幕"]) {
+    for (const name of ["文件加密", "拼写检查"]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
     }
   });

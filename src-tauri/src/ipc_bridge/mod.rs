@@ -411,6 +411,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 commands::image::handle_asset_get(state, req)
             })
         }),
+        ("screen_capture", |_state, _body| {
+            Err(AppError::InvalidInput("请使用浏览器的屏幕选择器".into()))
+        }),
         // 系统文件对话框只在桌面端有：联调桥里的页面用浏览器自己的文件选择框读图片
         ("image_pick_file", |_state, _body| {
             Err(AppError::InvalidInput(
@@ -906,6 +909,12 @@ mod tests {
         let err =
             call(&state, "asset_get", json!({ "req": { "id": "nope" } })).expect_err("no such");
         assert_eq!(err.code(), "not_found");
+    }
+
+    #[test]
+    fn the_bridge_never_captures_the_host_screen() {
+        let err = call(&fresh(), "screen_capture", json!({"hide":true})).expect_err("unsupported");
+        assert_eq!(err.code(), "invalid_input");
     }
 
     #[test]

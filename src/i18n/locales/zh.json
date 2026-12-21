@@ -14,6 +14,26 @@
     "increment": "增加 {{field}}",
     "decrement": "减少 {{field}}"
   },
+  "capture": {
+    "hide": "截屏时隐藏主窗口",
+    "fromFile": "标注本地图片…",
+    "crop": "框选区域",
+    "rect": "矩形",
+    "ellipse": "椭圆",
+    "arrow": "箭头",
+    "line": "线条",
+    "text": "文本",
+    "width": "线宽",
+    "color": "颜色",
+    "copy": "复制",
+    "unavailable": "无法截取屏幕，请检查共享权限或选择本地图片。",
+    "failed": "操作失败，请重试或另存为 PNG。",
+    "copied": "已复制",
+    "saved": "已保存",
+    "large": "图片超过 20 MB，请先裁剪。",
+    "hint": "拖动框选区域，或直接选择标注工具",
+    "pin": "单击图片放置文字"
+  },
   "doc": {
     "untitled": "未命名文档",
     "newTab": "新建文档",
