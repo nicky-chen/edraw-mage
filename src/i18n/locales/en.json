@@ -1978,5 +1978,9 @@
     "boolSplit": "Split at intersections into individually editable shapes",
     "boolIntersect": "Keep only the area common to all shapes",
     "boolClipBottom": "Cut the bottom shape out of the shapes above"
+  },
+  "documentReady": {
+    "waiting": "Preparing canvas…",
+    "failed": "Unable to open canvas"
   }
 }

@@ -1978,5 +1978,9 @@
     "boolSplit": "沿交界線拆成可獨立編輯的圖形",
     "boolIntersect": "只保留所有圖形的共用區域",
     "boolClipBottom": "用底層圖形裁去上方的重疊部分"
+  },
+  "documentReady": {
+    "waiting": "正在準備畫布…",
+    "failed": "無法開啟畫布"
   }
 }

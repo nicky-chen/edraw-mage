@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 
 import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDialog";
 import { BookDialog, ExportImageDialog } from "@/ribbon/ExportMenu";
+import { Button } from "@/components/ui/button";
 import { Ribbon } from "@/ribbon/Ribbon";
 import { docStats, mermaidInsert, mermaidParse, textFind, textReplace } from "@/lib/ipc";
 import {
@@ -1493,7 +1494,14 @@ export function EditorView({
   );
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
-  const stage = (
+  const stage = !scene ? (
+    <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-canvas-workspace text-sm text-muted-foreground">
+      {session.error ? <>
+        <span>{t("documentReady.failed")}</span>
+        <Button variant="outline" onClick={actions.newDocument}>{t("start.new")}</Button>
+      </> : <span role="status" aria-busy="true">{t("documentReady.waiting")}</span>}
+    </div>
+  ) : (
     <div className="relative flex min-w-0 flex-1">
       <CanvasStage
         zoom={zoom}

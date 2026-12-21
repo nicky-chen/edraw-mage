@@ -24,7 +24,29 @@ try {
   await withBridge(db, async (call, url) => {
     await p.goto(url);
     await button("订单处理流程").waitFor();
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await p.route(
+      "**/ipc/doc_new",
+      async (route) => {
+        await gate;
+        await route.continue();
+      },
+      { times: 1 },
+    );
     await button("新建").click();
+    await p.getByText("正在准备画布…").waitFor();
+    assert.equal(await p.locator("[data-canvas=page]").count(), 0);
+    await p.getByRole("tab", { name: "符号", exact: true }).click();
+    await p.locator("[data-symbol-tools] button").first().click();
+    release();
+    await p.locator("[data-canvas=page]").waitFor();
+    assert.equal(
+      await p.locator("[data-symbol-tools] button").first().getAttribute("aria-pressed"),
+      "true",
+    );
     await p.getByRole("tab", { name: "未命名文档", exact: true }).waitFor();
     const figures = p.locator("[data-canvas=page] g[data-element-id]");
     await p.getByRole("tab", { name: "符号", exact: true }).click();
@@ -36,7 +58,7 @@ try {
       return scene();
     };
     const draw = async (index, x, y, w, h) => {
-      await p.locator("[data-symbol-tools] button").nth(index).click();
+      if (index !== 0) await p.locator("[data-symbol-tools] button").nth(index).click();
       await p.mouse.move(x, y);
       await p.mouse.down();
       await p.mouse.move(x + w, y + h, { steps: 8 });

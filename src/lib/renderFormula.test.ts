@@ -17,11 +17,14 @@ it("拒绝无效输入和包含外部内容的标记", async () => {
   ).rejects.toThrow();
   await expect(renderFormula("<math><img/></math>", "mathml")).rejects.toThrow();
 });
-it("所有预设及符号都能预览并转换为 MathML", async () => {
-  const sources = [
-    ...equations.map((e) => e[2]),
-    ...symbolGroups.flatMap((g) => g.items.map((s) => symbolSource(g.key, s))),
-  ];
+// 每组独立校验，避免把整本符号表共用一个用例的超时额度。
+it.each([
+  { name: "预设", sources: equations.map((e) => e[2]) },
+  ...symbolGroups.map((group) => ({
+    name: group.key,
+    sources: group.items.map((s) => symbolSource(group.key, s)),
+  })),
+])("公式预览与 MathML 回读 · $name", async ({ sources }) => {
   for (const s of sources) {
     await renderFormula(s, "tex");
     const mml = toMathML(s);

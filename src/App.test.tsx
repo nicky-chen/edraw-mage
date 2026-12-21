@@ -7204,6 +7204,10 @@ function fakeDocEngine() {
         current = id;
         return Promise.resolve(sceneOf(id) as unknown as LooseScene);
       });
+      // 纸面就绪后首次适配会按新缩放取场景，和真实引擎一样返回当前文档。
+      mocks.getScene.mockImplementation(() =>
+        current ? Promise.resolve(sceneOf(current) as unknown as LooseScene) : missing(""),
+      );
       mocks.docList.mockImplementation(() => Promise.resolve(list()));
       mocks.docOpen.mockImplementation((req) => {
         if (!all.has(req.id)) return missing(req.id);
