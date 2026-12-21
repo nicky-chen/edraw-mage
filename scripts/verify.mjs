@@ -22,10 +22,25 @@ const STEPS = [
   ["knip", pnpm, ["knip"]],
 ];
 
-function run(name, cmd, args) {
+if (process.env.EM_VERIFY_PERF === "1") {
+  STEPS.push(
+    ["性能测试前端", pnpm, ["exec", "vite", "build"]],
+    ["性能测试引擎", "cargo", ["build", "--release", "--locked"]],
+    ["5000 元素场景与吸附手势", "node", ["scripts/smoke/render-performance.mjs"], {
+      EM_GRID: "100", EM_ROWS: "50", EM_LARGE: "0", EM_SNAP: "1", EM_NATIVE: "0",
+      EM_BASELINE: "0", EM_PERF_GATE: "1", EDRAW_WEBUI_DIST: path.join(root, "dist"),
+      EM_BIN: path.join(root, "target/release", isWindows ? "edraw-mage.exe" : "edraw-mage"),
+    }],
+  );
+}
+
+function run(name, cmd, args, env) {
   process.stdout.write(`\n▶ ${name}\n  ${cmd} ${args.join(" ")}\n`);
   // Windows 的 pnpm.cmd 由 cmd.exe 解析。命令和参数仅取自上方固定列表。
-  const res = spawnSync(cmd, args, { cwd: root, stdio: "inherit", shell: isWindows && cmd === pnpm });
+  const res = spawnSync(cmd, args, {
+    cwd: root, stdio: "inherit", shell: isWindows && cmd === pnpm,
+    env: env ? { ...process.env, ...env } : process.env,
+  });
   if (res.error) {
     process.stderr.write(`✗ ${name}：无法启动 ${cmd}（${res.error.message}）\n`);
     return false;
@@ -104,8 +119,8 @@ function checkBindingsSync() {
 }
 
 const failed = [];
-for (const [name, cmd, args] of STEPS) {
-  if (!run(name, cmd, args)) failed.push(name);
+for (const [name, cmd, args, env] of STEPS) {
+  if (!run(name, cmd, args, env)) failed.push(name);
 }
 if (!checkBindingsSync()) failed.push("bindings 同步");
 if (!checkBindingsFresh()) failed.push("bindings 新鲜度");

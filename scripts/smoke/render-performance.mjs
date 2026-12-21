@@ -11,7 +11,8 @@ const side = large ? 400 : Number(process.env.EM_GRID ?? 50);
 assert(Number.isInteger(side) && side >= 25 && side <= 400);
 const root = mkdtempSync(join(tmpdir(), "em-render-"));
 const db = join(root, "render.db");
-const rows = large ? 250 : side;
+const rows = large ? 250 : Number(process.env.EM_ROWS ?? side);
+assert(Number.isInteger(rows) && rows >= 25 && rows <= 400);
 const count = side * rows;
 assert(count <= 100000);
 const baseline = process.env.EM_BASELINE === "1";
@@ -261,10 +262,17 @@ with sqlite3.connect(sys.argv[1]) as db:
       if (large) {
         assert.deepEqual(errors, []);
         console.log(JSON.stringify(metrics));
+      if (process.env.EM_PERF_GATE === "1") {
+        assert.equal(count, 5000);
+        assert(metrics.fullSceneMs <= 500, "5000 个元素的全量场景往返超过 500 ms");
+        assert(metrics.roundTripMedianMs <= 16, "增量手势帧往返中位数超过 16 ms");
+      }
         await p.close();
         return;
       }
+      const fullStart = performance.now();
       const page = await call("scene_get", { zoom: 1 });
+      metrics.fullSceneMs = Math.round(performance.now() - fullStart);
       const original = page.items.find((i) => i.id === hit.id);
       assert.equal(page.items.length, count);
       assert(original);

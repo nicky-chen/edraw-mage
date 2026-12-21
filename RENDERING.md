@@ -161,3 +161,7 @@ cargo clippy --target x86_64-pc-windows-gnu --all-targets --locked -- -D warning
 cargo build --release --locked --target x86_64-pc-windows-gnu --features custom-protocol
 bash scripts/package-windows-gnu.sh
 ```
+
+### 可选性能验收
+
+运行 `EM_VERIFY_PERF=1 pnpm verify` 会在常规检查后构建发布版与前端，用独立临时库和 Chrome 检查 100 列 × 50 行的文本图形。需要本机 Chrome 和 python3。默认使用 SVG，在 100% 下平移、拾取、拖动和撤销；随后单独测量本地 HTTP 请求到 JSON 解析完成的时间。全量 5000 项限 500 ms，开启吸附的增量帧预热 2 次，后 12 次中位数限 16 ms，末帧只含 1 项且小于 50 KB。该上限用于发现回归，不代表显示器帧率。基础校验仍可在没有浏览器的机器上运行。
