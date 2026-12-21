@@ -82,6 +82,9 @@ SmartShapeWidget SmartShapeDialog DMShapeDialog MapDataWidget FloatMapWidget
 FloatImageWidget ImagePropertyDialog FloatEChartWidget FloatChartWidget
 FloatFloorPlanWidget FloatGanttWidget FloatSwimLaneWidget FloatOrgChartWidget
 AIToolMenu AIFloatButton AIPage OCRDialog
+NewAIPage AIInputWidget AIStartWidget AIDrawingWidget AIMessageWidget AITemplateWidget
+HomeTemplateWidget CefAiDiagramGeneratorView CefAiImageDialog CefAiImgProcessDialog
+OCRImagePreviewWidget OCRSelectImageButton OCRSelectImageWidget
 """.split()
 
 
@@ -103,24 +106,103 @@ def qt_names(blob, pos, name):
             if end > len(blob) or blob[end - 1] != 0:
                 break
             value = blob[end - length - 1:end - 1]
-            if index and re.fullmatch(rb"[a-zA-Z_]\w*", value):
-                names.append(value.decode("ascii"))
+            names.append(value.decode("ascii", errors="replace"))
         else:
-            return names
+            return base, names
     return None
+
+
+def ui_segments(blob):
+    """只处理首个小端 64 位 Mach-O 中的普通段指针，其他布局保留名字表。"""
+    start = 0
+    if blob[:4] == b"\xca\xfe\xba\xbe" and len(blob) >= 28:
+        start = struct.unpack_from(">I", blob, 16)[0]
+    if start + 32 > len(blob) or blob[start:start + 4] != b"\xcf\xfa\xed\xfe":
+        return {}
+    count, size = struct.unpack_from("<II", blob, start + 16)
+    pos = start + 32
+    end = pos + size
+    segments = {}
+    if end > len(blob):
+        return {}
+    for _ in range(count):
+        if pos + 8 > end:
+            return {}
+        cmd, length = struct.unpack_from("<II", blob, pos)
+        if length < 8 or pos + length > end:
+            return {}
+        if cmd == 0x19 and length >= 72:
+            name, addr, _, off, span = struct.unpack_from("<16sQQQQ", blob, pos + 8)
+            if start + off + span <= len(blob):
+                segments[name.rstrip(b"\0")] = (start + off, addr, span)
+        pos += length
+    return segments
+
+
+def qt_methods(blob, offset, limit, names):
+    # Qt 5 revision 8。方法表索引指向完整字符串表，空串、重复名和类型名不可剔除。
+    if offset < 0 or offset + 56 > limit or limit > len(blob):
+        return None
+    header = struct.unpack_from("<14I", blob, offset)
+    count, first, signals = header[4], header[5], header[13]
+    if (header[:4] != (8, 0, 0, 0) or first != 14 or not signals <= count <= 1024
+            or offset + (first + 5 * count) * 4 > limit):
+        return None
+    methods = []
+    expected = first + 5 * count
+    for i in range(count):
+        name, argc, args, tag, flags = struct.unpack_from("<5I", blob, offset + (first + i * 5) * 4)
+        kind = {0: "method", 4: "signal", 8: "slot"}.get(flags & 12)
+        expected_end = expected + 1 + argc * 2
+        if (not kind or (kind == "signal") != (i < signals)
+                or name >= len(names) or tag >= len(names) or argc > 64
+                or not re.fullmatch(r"[A-Za-z_]\w*", names[name])
+                or args != expected or offset + expected_end * 4 > limit):
+            return None
+        labels = struct.unpack_from(f"<{argc}I", blob, offset + (args + 1 + argc) * 4)
+        if any(index >= len(names) for index in labels):
+            return None
+        methods.append(dict(kind=kind, name=names[name], parameters=[names[j] for j in labels]))
+        expected = expected_end
+    return methods
+
+
+def ui_methods(blob, segments, base, names):
+    # QMetaObject 的相邻两项分别引用字符串表和元数据。只用两表，不读函数体。
+    if b"__DATA" not in segments or b"__TEXT" not in segments:
+        return {}
+    data, addr, span = segments[b"__DATA"]
+    text, text_addr, text_span = segments[b"__TEXT"]
+    if not data <= base < data + span:
+        return {}
+    marker = struct.pack("<Q", addr + base - data)
+    pos = blob.find(marker, data, data + span)
+    while pos != -1 and pos + 16 <= data + span:
+        ptr = struct.unpack_from("<Q", blob, pos + 8)[0]
+        if text_addr <= ptr < text_addr + text_span:
+            offset = text + ptr - text_addr
+            methods = qt_methods(blob, offset, text + text_span, names)
+            if methods:
+                return dict(method_offset=offset, methods=methods)
+        pos = blob.find(marker, pos + 1, data + span)
+    return {}
 
 
 def native_ui(root, info):
     # 只读界面类的元对象名字，逐类限定，忽略函数体和资源。
     path = root / "MacOS" / info["CFBundleExecutable"]
     with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as blob:
+        segments = ui_segments(blob)
         for name in UI_CLASSES:
             marker = b"\0" + name.encode("ascii") + b"\0"
             pos = blob.find(marker)
             while pos != -1:
-                names = qt_names(blob, pos + 1, name)
-                if names is not None:
-                    yield name, dict(offset=pos + 1, identifiers=names)
+                table = qt_names(blob, pos + 1, name)
+                if table is not None:
+                    base, names = table
+                    ids = [s for s in names[1:] if re.fullmatch(r"[a-zA-Z_]\w*", s)]
+                    yield name, dict(offset=pos + 1, identifiers=ids,
+                                     **ui_methods(blob, segments, base, names))
                     break
                 pos = blob.find(marker, pos + 1)
 
@@ -158,7 +240,7 @@ def main():
     catalogs = {}
     for folder in ("config/max", "config/dic", "config/mxStencil", "config/mapsdk/mapdata",
                    "config/importSampleFile", "library", "templates", "texture", "iframe",
-                   "charts", "marks", "aitemplate"):
+                   "charts", "marks", "aitemplate", "config/aiexample"):
         catalogs[folder] = Counter(p.suffix for p in (root / folder).rglob("*") if p.is_file())
     themes = {}
     for file in sorted((root / "config/max").glob("*.xml")):
@@ -177,6 +259,8 @@ def main():
     print(version, len(functions), len(search), len(contexts), sum(map(len, contexts.values())))
     print("功能区占位", len(planned), ", ".join(planned))
     print("原生界面类名表", len(result["native_ui"]), "/", len(UI_CLASSES))
+    tables = [v["methods"] for v in result["native_ui"].values() if "methods" in v]
+    print("已核验方法表", len(tables), "方法条目", sum(map(len, tables)))
     print("索引已写入", args.out)
 
 
