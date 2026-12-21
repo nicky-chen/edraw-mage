@@ -499,26 +499,25 @@ function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guid
   return (
     <g aria-hidden="true">
       {guides && scene.guides.length > 0 && (
-        <g data-canvas="guides">
+        <g data-canvas="guides" pointerEvents="none" className="stroke-canvas-alignment"
+          strokeDasharray={`${5 / zoom} ${3 / zoom}`}>
           {scene.guides.map((guide, index) =>
             guide.axis === "x" ? (
               <line
                 key={index}
-                x1={guide.at}
+                data-axis="x" x1={guide.at}
                 y1={0}
                 x2={guide.at}
                 y2={scene.page.height}
-                className="stroke-primary"
                 strokeWidth={1 / zoom}
               />
             ) : (
               <line
                 key={index}
                 x1={0}
-                y1={guide.at}
+                data-axis="y" y1={guide.at}
                 x2={scene.page.width}
                 y2={guide.at}
-                className="stroke-primary"
                 strokeWidth={1 / zoom}
               />
             ),
@@ -665,7 +664,7 @@ function TextEditor({
       }}
       // 编辑文字时右键归浏览器：保留原生的「粘贴 / 复制 / 拼写检查」，不弹画布的右键菜单
       onContextMenu={(event) => event.stopPropagation()}
-      className="absolute flex min-w-0 flex-col overflow-visible whitespace-pre-wrap break-words outline-none ring-1 ring-primary"
+      className="absolute flex min-w-0 flex-col overflow-visible whitespace-pre-wrap break-words bg-canvas-paper outline-dashed outline-1 outline-canvas-selection"
       style={{
         pointerEvents:"auto",
         left: box.left,
@@ -1061,6 +1060,7 @@ export function CanvasStage({
   });
   /** 拾取 + 开拖还没完成就到了的松开：开拖一完成立刻按它收尾（见 `onPointerDown`）。 */
   const releasedEarly = useRef<PointerSample | null>(null);
+  const startingMove = useRef<PointerSample | null>(null);
   const clearPendingInput = useCallback(() => {
     pressSeq.current++;
     hoverSeq.current++;
@@ -1553,6 +1553,7 @@ export function CanvasStage({
    *  盖掉其间的修改）。 */
   const startGesture = async (pending: PendingDrag, current: PointerSample) => {
     const seq = pressSeq.current;
+    startingMove.current = null;
     const moving = pending.gesture.kind === "move";
     const originPan = panRef.current;
     drag.current = { kind: "starting" };
@@ -1577,6 +1578,7 @@ export function CanvasStage({
     }
     if (copy) previewIds.current = begun?.selection?.ids ?? [];
     const released = takeEarlyRelease();
+    current = startingMove.current ?? current;
     const editAfter=pending.gesture.kind==="text_block" && pending.gesture.create ? pending.gesture.element : undefined;
     drag.current = released ? { kind: "idle" } : { kind: "gesture", moving, originPan, editAfter };
     if (moving) {
@@ -1690,19 +1692,24 @@ export function CanvasStage({
     hoverSeq.current++;
     pressQueue.current = null;
     pressHit.current = null;
+    const localId = elementIdAt(target);
     const query = surface.current === "gpu" && event.button === 0 && !spaceHeld && !editing &&
       (tool === "select" || frameTool || tool === "ports" || tool === "connector") &&
-      !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame]");
-    if (!query) return dispatchPress(event, viewport, elementIdAt(target));
+      !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame],[data-bend-handle]");
+    // SVG 拾取也要往返引擎。与原生画布共用队列，保留最后一次移动及随后的松开。
+    const queuedPick = event.button === 0 && !spaceHeld && !editing && tool === "select" &&
+      !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-badge]") &&
+      !(localId && scene?.selection?.ids.includes(localId));
+    if (!query && !queuedPick) return dispatchPress(event, viewport, localId);
     capturePointer(viewport, event.pointerId);
     pressTarget.current = target;
     const queue: PressQueue = {};
     pressQueue.current = queue;
     const token = ++pressSeq.current;
     try {
-      const result = hit(toDoc(event));
+      const result = query ? hit(toDoc(event)) : null;
       pressHit.current = result;
-      const id = await result;
+      const id = result ? await result : localId;
       if (pressSeq.current !== token || pressQueue.current !== queue) return;
       await dispatchPress(event, viewport, id);
       if (pressQueue.current !== queue) return;
@@ -2087,7 +2094,7 @@ export function CanvasStage({
       void pick(point.x,point.y,additivePick(event));
       return;
     }
-    if (pending.gesture.kind !== "move" && pending.gesture.kind !== "marquee") return;
+    if (pending.gesture.kind !== "move" && pending.gesture.kind !== "marquee" && pending.gesture.kind !== "bend") return;
     if (press === null) return;
     const point = toDoc(event);
     if (additivePick(event)) {
@@ -2122,6 +2129,10 @@ export function CanvasStage({
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (pressQueue.current) {
       if (!pressQueue.current.up) pressQueue.current.move = event;
+      return;
+    }
+    if (drag.current.kind === "starting" && event.buttons === 1) {
+      startingMove.current = sampleOf(event);
       return;
     }
     // 按住右键挪出拖动阈值：松开不弹菜单
@@ -2276,7 +2287,7 @@ export function CanvasStage({
         return;
       }
       // 保护清单：锁了「编辑文本」的元素进不了文字编辑；「阻止选中」的对拾取而言等同于隐藏
-      if (!item?.protection?.text && !item?.protection?.select) onEditingChange(id);
+      if (item && !item.locked && !item.protection?.text && !item.protection?.select) onEditingChange(id);
       return;
     }
     const point = toDoc(event);
@@ -2518,7 +2529,7 @@ export function CanvasStage({
                   direct={!scene?.page.background_image && !scene?.page.decorations?.length && !frame.dimmed &&
                     (isWindowsDesktop() ? "dcomp" : isTauri() && isMacPlatform() && "metal")}
                   grid={view.grid ? step : undefined}
-                  overlay={!frameTool && !pathTool}
+                  overlay={!frameTool && !pathTool && !editing && !selectedConnector}
                   selection={scene?.selection}
                   marquee={scene?.marquee}
                   gestureToken={scene?.gesture_token}
@@ -2541,11 +2552,11 @@ export function CanvasStage({
                     pageBreak={view.pageBreak}
                   />
                 )}
-                {scene && !frameTool && !pathTool && <SelectionOverlay selection={scene.selection} showFolds={tool==="select" && !editing && view.actionButton} zoom={zoom} />}
+                {scene && !frameTool && !pathTool && !editing && !selectedConnector && <SelectionOverlay selection={scene.selection} showFolds={tool==="select" && !editing && view.actionButton} zoom={zoom} />}
                 {tool==="textAdjust" && !editing && canFrame(frameTarget) && <TextFrameOverlay item={frameTarget} zoom={zoom}/>}
                 {scene && tool === "ports" && <PortMarkers dots={scene.custom_ports} zoom={zoom} />}
                 {/* 连接点工具只管连接点：选中图形的胶点与悬浮快速添加箭头都收起来，免得点错 */}
-                {scene && !frameTool && !pathTool && tool !== "ports" && (
+                {scene && !editing && !frameTool && !pathTool && tool !== "ports" && (
                   <GlueMarkers
                     points={scene.selection?.link_handles ?? scene.glue_points}
                     round={!!scene.selection?.link_handles}
@@ -2553,7 +2564,7 @@ export function CanvasStage({
                     owner={focusId ?? undefined}
                   />
                 )}
-                {view.quickLink && !frameTool && !pathTool &&
+                {view.quickLink && !editing && !frameTool && !pathTool &&
                   tool !== "ports" &&
                   hoverGlue?.id === hovered &&
                   hovered !== focusId &&
@@ -2564,9 +2575,11 @@ export function CanvasStage({
                       owner={hovered ?? undefined}
                     />
                   )}
-                {scene && !frameTool && !pathTool && selectedConnector && (
+                {scene && !editing && !frameTool && !pathTool && selectedConnector && (
                   <ConnectorHandles
                     item={selectedConnector}
+                    bound={scene.selection?.bound_ends}
+                    midpoint={scene.selection?.bend_handle}
                     waypoints={scene.waypoints}
                     zoom={zoom}
                   />

@@ -255,10 +255,14 @@ export function GlueMarkers({
 export function ConnectorHandles({
   item,
   waypoints,
+  bound,
+  midpoint,
   zoom,
 }: {
   item: RenderItem;
   waypoints: Point[];
+  bound?: boolean[];
+  midpoint?: Point;
   zoom: number;
 }) {
   const sample = item.connector_kind === "freehand";
@@ -282,16 +286,36 @@ export function ConnectorHandles({
             )
           );
         })}
+      {midpoint && (
+        <g
+          data-element-id={item.id}
+          data-bend-handle=""
+          className="group cursor-move"
+          transform={`translate(${midpoint.x} ${midpoint.y}) scale(${1 / zoom})`}
+        >
+          <circle r={7} fill="transparent" />
+          <path
+            d="M0 -4 L4 0 L0 4 L-4 0 Z"
+            className="fill-canvas-paper stroke-canvas-selection group-hover:fill-canvas-selection"
+          />
+        </g>
+      )}
       {item.ends.map((end, index) => (
-        <circle
+        <g
           key={`end${index}`}
           data-endpoint={index}
-          cx={end.x}
-          cy={end.y}
-          r={ENDPOINT_RADIUS / zoom}
-          className="fill-background stroke-primary"
-          strokeWidth={1.5 / zoom}
-        />
+          data-bound={String(!!bound?.[index])}
+          transform={`translate(${end.x} ${end.y}) scale(${1 / zoom})`}
+          className={bound?.[index] ? "cursor-crosshair text-canvas-bound" : "cursor-crosshair text-canvas-selection"}
+        >
+          <circle r={7} fill="transparent" />
+          <circle r={ENDPOINT_RADIUS} className="fill-canvas-paper stroke-current" />
+          {index === 0 ? (
+            <rect x={-2.5} y={-2.5} width={5} height={5} className="fill-current" />
+          ) : (
+            <circle r={2.5} className="fill-current" />
+          )}
+        </g>
       ))}
       {waypoints.map((point, index) => (
         <circle

@@ -317,6 +317,12 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub fold_handles: Option<Vec<super::tree::FoldHandle>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bound_ends: Option<[bool; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bend_handle: Option<super::geom::Point>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。

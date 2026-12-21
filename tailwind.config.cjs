@@ -218,6 +218,8 @@ module.exports = {
           paper: "hsl(var(--canvas-paper))",
           grid: "hsl(var(--canvas-grid))",
           selection: "hsl(var(--canvas-selection))",
+          alignment: "hsl(var(--canvas-alignment))",
+          bound: "hsl(var(--canvas-bound))",
         },
       },
       borderRadius: {

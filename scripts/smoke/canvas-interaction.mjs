@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { withBridge } from "./bridge.mjs";
+
+const root = mkdtempSync(join(tmpdir(), "em-canvas-"));
+const db = join(root, "test.db");
+const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+try {
+  await withBridge(db, async (call, url) => {
+    const name = "画布拾取回归";
+    const doc = await call("doc_new", { title: name });
+    const x = doc.page.width / 2,
+      y = doc.page.height / 2;
+    const box = async (dx, dy) =>
+      (
+        await call("element_insert", {
+          shape: "rectangle",
+          x: x + dx - 36,
+          y: y + dy - 22,
+          width: 72,
+          height: 44,
+          exact: true,
+          zoom: 1,
+        })
+      ).selection.ids[0];
+    const id = await box(-120, 0);
+    await call("text_commit", { id, content: "审批", zoom: 1 });
+    await box(120, 0);
+    await box(0, 110);
+    const line = (
+      await call("connector_insert", {
+        start: { x: x - 84, y },
+        end: { x: x + 84, y },
+        connector: "straight",
+        zoom: 1,
+      })
+    ).selection.ids[0];
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1600, height: 960 } });
+    const errors = [];
+    p.setDefaultTimeout(5500);
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(url);
+    await p.getByRole("tab", { name, exact: true }).click();
+    const page = p.locator('[data-canvas="page"]');
+    await page.waitFor();
+    const xy = async (dx, dy) =>
+      page.evaluate(
+        (node, [cx, cy]) => {
+          const pt = new DOMPoint(cx, cy).matrixTransform(node.getScreenCTM());
+          return [pt.x, pt.y];
+        },
+        [x + dx, y + dy],
+      );
+    const click = async (dx, dy, count = 1) =>
+      p.mouse.click(...(await xy(dx, dy)), { clickCount: count });
+    const input = p.locator('[contenteditable="true"][role="textbox"]');
+    const handles = p.locator("[data-handle]");
+    const ends = p.locator("[data-endpoint]");
+    const mid = p.locator("[data-bend-handle]");
+    const guides = p.locator('[data-canvas="guides"]');
+    const response = (cmd) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd));
+    const scene = () => call("scene_get", { zoom: 1 });
+    await click(-120, 0);
+    await handles.first().waitFor();
+    assert.equal(await handles.count(), 9);
+    await click(-120, 0, 2);
+    await input.waitFor();
+    assert.equal(await input.innerText(), "审批");
+    assert.equal(await handles.count(), 0);
+    assert.equal(await p.locator("[data-glue]").count(), 0);
+    await p.keyboard.press("Escape");
+    await handles.first().waitFor();
+    await click(-24, 0);
+    await mid.waitFor();
+    assert.equal(await p.locator("[data-selection]").count(), 0);
+    assert.equal(await ends.count(), 2);
+    assert.equal(await p.locator('[data-bound="true"]').count(), 2);
+    assert.equal((await scene()).selection.ids[0], line);
+    await click(0, 0, 2);
+    await input.waitFor();
+    assert.equal(await ends.count(), 0);
+    await p.keyboard.insertText("核准");
+    const commit = response("text_commit");
+    await p.keyboard.press("Escape");
+    await commit;
+    await mid.waitFor();
+    assert.equal((await scene()).items.find((e) => e.id === line).raw_text, "核准");
+    await p.mouse.move(...(await xy(0, 0)));
+    await p.mouse.down();
+    const moved = response("gesture_begin");
+    await p.mouse.move(...(await xy(0, 45)));
+    await moved;
+    const dropped = response("gesture_end");
+    await p.mouse.up();
+    await dropped;
+    await p.locator("[data-waypoint]").first().waitFor();
+    assert.equal((await scene()).waypoints.length, 1);
+    // 拾取完成之前就已停在最终位置。
+
+    for (const cmd of ["selection_pick", "gesture_begin"]) {
+      await p.route("**/ipc/" + cmd, async (route) => {
+        await new Promise((r) => setTimeout(r, 90));
+        await route.continue();
+      });
+    }
+    await p.mouse.move(...(await xy(-120, 0)));
+    await p.mouse.down();
+    await p.mouse.move(...(await xy(-70, 55)));
+    await p.mouse.move(...(await xy(2, -2)));
+    await guides.waitFor();
+    for (const axis of ["x", "y"])
+      assert.equal(await guides.locator('line[data-axis="' + axis + '"]').count(), 3);
+    assert.notEqual(await guides.evaluate((g) => getComputedStyle(g).stroke), "none");
+    const cancel = response("gesture_cancel");
+    await p.keyboard.press("Escape");
+    await p.mouse.up();
+    await cancel;
+    await guides.waitFor({ state: "hidden" });
+    assert.equal((await scene()).items.find((e) => e.id === id).x, x - 156);
+    assert.deepEqual(errors, []);
+    console.log("画布单击、双击、标注、迟到拾取、双轴参考线与取消通过");
+  });
+} finally {
+  await browser.close();
+  rmSync(root, { recursive: true, force: true });
+}

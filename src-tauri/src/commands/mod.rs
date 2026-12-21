@@ -549,7 +549,39 @@ fn scene_frame(
             ops::reorder_limits(page, &selected)
         };
         let (horizontal_gap, vertical_gap) = ops::selection_gaps(&bases);
+        let (bound_ends, bend_handle) = match selected.as_slice() {
+            [Element::Connector(line)] => {
+                use crate::engine::model::{ConnectorKind, Endpoint};
+                use crate::engine::{render, routing};
+                let bound =
+                    [&line.start, &line.end].map(|end| matches!(end, Endpoint::Port { .. }));
+                let handle = if editor.gesture.is_none()
+                    && !crate::engine::layers::is_locked(page, selected[0])
+                    && !matches!(
+                        line.connector,
+                        ConnectorKind::Freehand | ConnectorKind::Bezier
+                    ) {
+                    let route = routing::flatten(&render::route_of(page, line), 24);
+                    routing::polyline_midpoint(&route)
+                        .map(|(p, _)| p)
+                        .filter(|p| {
+                            route
+                                .first()
+                                .into_iter()
+                                .chain(route.last())
+                                .chain(&line.waypoints)
+                                .all(|q| (p.x - q.x).hypot(p.y - q.y) * zoom > 12.)
+                        })
+                } else {
+                    None
+                };
+                (Some(bound), handle)
+            }
+            _ => (None, None),
+        };
         Some(SelectionBox {
+            bound_ends,
+            bend_handle,
             link_handles: None,
             fold_handles: match selected.as_slice() {
                 [element] if !independent && editor.gesture.is_none() => {

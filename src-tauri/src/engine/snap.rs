@@ -6,7 +6,7 @@
 //!   空隙中置（空隙装得下移动元素时让它居中）、贴右、贴左（保持同样的间距）；
 //! - 缩放吸附（[`snap_resize`]）：对边固定，只吸被拖动的边 / 角。
 //!
-//! 每根轴独立取「修正量最小」的候选；两轴修正量都为 0 时不产生参考线。
+//! 每根轴独立取「修正量最小」的候选；已经精确重合时也保留参考线。
 //! 静止元素集合由调用方给（不含正在动的元素自己），每一项是元素的**呈现外接框**：带旋转的元素
 //! 给旋转后的轴对齐包围盒，锚点就是它的边与中线（椭圆、圆的真实外接框与之相同）；连接线按路线。
 //! 沿吸附轴重叠、互相包含的静止元素对没有看得见的空隙，不出间距候选。
@@ -65,6 +65,46 @@ pub fn snap_move(moving: Bounds, stationary: &[Bounds], threshold: f64) -> SnapR
         delta: Point::new(dx, dy),
         guides,
     }
+}
+
+/// 按最终落点补齐同时对齐的边和中线。受保护或 Shift 约束的方向不得被吸附拉偏。
+pub fn constrain_move(
+    mut result: SnapResult,
+    moving: Bounds,
+    stationary: &[Bounds],
+    free: [bool; 2],
+) -> SnapResult {
+    if !free[0] {
+        result.delta.x = 0.;
+    }
+    if !free[1] {
+        result.delta.y = 0.;
+    }
+    result.guides.retain(|g| match g.axis {
+        Axis::X => free[0],
+        Axis::Y => free[1],
+    });
+    let placed = moving.translate(result.delta);
+    for axis in [Axis::X, Axis::Y] {
+        let anchors = |b: Bounds| match axis {
+            Axis::X => [b.min_x, center_x(b), b.max_x],
+            Axis::Y => [b.min_y, center_y(b), b.max_y],
+        };
+        for at in anchors(placed) {
+            let matches = |value: f64| (value - at).abs() < 1e-7;
+            if !result
+                .guides
+                .iter()
+                .any(|g| g.axis == axis && matches(g.at))
+                && stationary
+                    .iter()
+                    .any(|b| anchors(*b).into_iter().any(matches))
+            {
+                result.guides.push(GuideLine { axis, at });
+            }
+        }
+    }
+    result
 }
 
 /// 带开关的移动吸附。`snap` 是前端随手势帧传来的「这一帧吸不吸附」：
@@ -513,6 +553,20 @@ mod tests {
 
     fn bounds(x: f64, y: f64, w: f64, h: f64) -> Bounds {
         Bounds::from_rect(x, y, w, h)
+    }
+
+    #[test]
+    fn move_keeps_coincident_guides_without_overriding_axis_lock() {
+        let moving = bounds(0., 20., 60., 32.);
+        let stationary = [bounds(3., 100., 60., 32.), bounds(120., 20., 60., 32.)];
+        let snapped = snap_move(moving, &stationary, 5.);
+        let constrained = constrain_move(snapped.clone(), moving, &stationary, [false, true]);
+        assert_eq!(constrained.delta, Point::new(0., 0.));
+        assert_eq!(constrained.guides.len(), 3);
+        assert!(constrained.guides.iter().all(|g| g.axis == Axis::Y));
+        let both = constrain_move(snapped, moving, &stationary, [true, true]);
+        assert_eq!(both.delta, Point::new(3., 0.));
+        assert_eq!(both.guides.len(), 6);
     }
 
     #[test]

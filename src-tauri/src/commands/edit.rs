@@ -1728,6 +1728,15 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 &stationary,
                 tolerance,
             );
+            let snap_result = snap::constrain_move(
+                snap_result,
+                bounds.translate(delta),
+                &stationary,
+                [
+                    free_x && (!modifiers.shift || delta.x != 0.),
+                    free_y && (!modifiers.shift || delta.y != 0.),
+                ],
+            );
             let final_delta = delta.add(snap_result.delta);
             for (index, original) in originals.iter().enumerate() {
                 // 吸附修正按整个选区算，各单元只吃自己没被锁的那一分量
