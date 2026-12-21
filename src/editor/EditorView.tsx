@@ -1324,7 +1324,7 @@ export function EditorView({
       setFormatBrushLocked(false);
     },
     selectAll: () => void session.selectAll(zoom),
-    selectByKind: (kinds, layers) => void runThenRefresh(() => selectByKind({ kinds, zoom, ...(layers ? {layer_ids:layers} : {}) })),
+    selectByKind: (kinds, layers, scope) => void runThenRefresh(() => selectByKind({ kinds, zoom, ...(scope ? {scope} : {}), ...(layers ? {layer_ids:layers} : {}) })),
     openSelectByKind: () => setSelectByKindOpen(true),
     nestedPick,
     setNestedPick,

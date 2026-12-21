@@ -17,6 +17,7 @@ pub enum BranchAction {
     Sibling,
     Before,
     Parent,
+    Assistant,
 }
 
 pub fn link_style(ws: &TemplateWorkspace) -> (ConnectorKind, LineStyle) {
@@ -90,6 +91,10 @@ pub fn insert(
     if !matches!(ws.category.as_str(), "mindmap" | "org") {
         return Err(AppError::InvalidInput("当前文档不支持分支".into()));
     }
+    let assistant = action == BranchAction::Assistant;
+    if assistant && ws.category != "org" {
+        return Err(AppError::InvalidInput("当前文档不支持助理".into()));
+    }
     let id = &source.base.id;
     let incoming = page.elements.iter().find_map(|e| {
         let Element::Connector(c) = e else {
@@ -138,7 +143,10 @@ pub fn insert(
     );
     node.style = source.style.clone();
     node.stencil = source.stencil.clone();
-    if !sibling {
+    if assistant {
+        node.base.x += source.base.width + 36.;
+        node.base.y += source.base.height * 0.5;
+    } else if !sibling {
         let sign = if parent { -1. } else { 1. };
         if down {
             node.base.y += sign * (node.base.height + 46.);
@@ -159,6 +167,7 @@ pub fn insert(
     let new_id = node.base.id.clone();
     let mut changes = Vec::new();
     let (start, end) = match (action, incoming) {
+        (BranchAction::Assistant, _) => (port(source, 1), port(&node, 3)),
         (BranchAction::Parent, existing) => {
             if let Some((old, _)) = existing {
                 if layers::layer_locked(page, old.base.layer_id.as_deref())
@@ -186,6 +195,9 @@ pub fn insert(
         style.color.clone_from(&old.style.color);
         style.width = old.style.width;
         style.dash = old.style.dash;
+    }
+    if assistant {
+        style.dash = super::model::DashStyle::Dash;
     }
     let line = ConnectorElement {
         base: ElementBase::new(0., 0., 0., 0.),

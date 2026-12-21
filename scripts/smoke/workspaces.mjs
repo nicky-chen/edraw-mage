@@ -232,6 +232,24 @@ try {
         await btn(category === "org" ? "添加下属" : "子主题").waitFor();
         await shot(category + "-tools");
         if (category === "org") {
+          const toolbar = p.getByRole("toolbar", { name: "公司组织结构图" });
+          await btn("选择", toolbar).click();
+          await shot("org-select");
+          const branch = await fire("selection_by_kind", () =>
+            p.getByRole("menuitem", { name: "整个分支", exact: true }).click(),
+          );
+          assert.equal(branch.selection.ids.length, 15);
+          assert.equal(branch.history.undo.length, 0);
+          await p.keyboard.press("Escape");
+          await figure(source.id).click();
+          const assistant = await fire("connected_shape_insert", () =>
+            btn("插入助理", toolbar).click(),
+          );
+          assert.equal(assistant.items.at(-1).dash, "dash");
+          assert(assistant.items.at(-2).x > source.x);
+          await p.keyboard.press("Escape");
+          await fire("undo", () => p.keyboard.press("Control+z"));
+          await figure(source.id).click();
           const card = p.getByLabel("卡片样式", { exact: true });
           await card.selectOption("org_card");
           await p.waitForFunction(

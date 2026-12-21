@@ -1,3 +1,6 @@
+import { useState, useRef } from "react";
+import { ChevronDown } from "lucide-react";
+import { ContextMenu } from "@/components/ui/ContextMenu";
 import { TaskTools } from "./TaskTools";
 import { useTranslation } from "react-i18next";
 import { NumberField } from "@/components/ui/NumberField";
@@ -40,7 +43,8 @@ export function DiagramTools({
     case "mindmap":
     case "org":
       if (!item.protection?.connect) {
-        for (const action of ["child", "sibling", "before", "parent"] as const) {
+        for (const action of ["child", "sibling", "before", "parent", "assistant"] as const) {
+          if (action === "assistant" && ws.category !== "org") continue;
           if (action === "before" && ws.category === "org") continue;
           tools.push({
             label:
@@ -146,6 +150,9 @@ export function DiagramTools({
           ))}
         </select>
       )}
+      {(ws.category === "org" || ws.category === "mindmap") && (
+        <TreeSelect key={item.id} topics={ws.category === "mindmap"} />
+      )}
       {tools.map(({ label, click }) => (
         <button
           key={label}
@@ -158,4 +165,43 @@ export function DiagramTools({
       ))}
     </div>
   ) : null;
+}
+
+function TreeSelect({ topics }: { topics: boolean }) {
+  const { t } = useTranslation();
+  const a = useEditorActions();
+  const [anchor, setAnchor] = useState<{ x: number; y: number }>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        ref={trigger}
+        aria-haspopup="menu"
+        aria-expanded={!!anchor}
+        className="inline-flex items-center gap-1 rounded-sm px-2 py-1 hover:bg-menu-hover aria-expanded:bg-accent"
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          setAnchor(anchor ? undefined : { x: rect.left, y: rect.bottom });
+        }}
+      >
+        {t("diagram.select")}
+        <ChevronDown size={12} />
+      </button>
+      {anchor && (
+        <ContextMenu
+          label={t("diagram.select")}
+          anchor={anchor}
+          onClose={() => setAnchor(undefined)}
+          returnFocusTo={trigger}
+          items={(["branch", "peers", "level", "chart"] as const).map((scope) => ({
+            kind: "item",
+            id: scope,
+            label: t("diagram.scope." + (topics && scope === "peers" ? "topics" : scope)),
+            onPick: () => a.selectByKind(["shape"], undefined, scope),
+          }))}
+        />
+      )}
+    </>
+  );
 }

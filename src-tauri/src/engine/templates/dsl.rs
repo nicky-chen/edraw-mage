@@ -954,10 +954,23 @@ impl Sketch {
         // 叶子槽位从根的正前方铺开：整棵树对着根居中
         let leaves: usize = children.iter().map(count_leaves).sum();
         let mut cursor = -(leaves as f64) / 2.0;
-        children
+        let nodes: Vec<_> = children
             .iter()
             .map(|tree| self.place_tree(tree, 1, &mut cursor, &plan))
-            .collect()
+            .collect();
+        self.link_children(root, &nodes, &plan);
+        nodes
+    }
+
+    fn link_children(&mut self, parent: Node, children: &[Node], plan: &TreePlan) {
+        let from = match plan.dir {
+            Dir::Down => B,
+            Dir::Right => R,
+            Dir::Left => L,
+        };
+        for &kid in children {
+            self.link(parent, from, kid, from.opposite(), plan.line)
+        }
     }
 
     fn place_tree(&mut self, tree: &Tree, depth: usize, cursor: &mut f64, plan: &TreePlan) -> Node {
@@ -982,14 +995,7 @@ impl Sketch {
         let last = *cursor - 1.0;
         let point = spot((first + last + 1.0) / 2.0 * plan.cross_pitch);
         let node = self.put(tree.spec.clone(), point.x, point.y);
-        let from = match plan.dir {
-            Dir::Down => B,
-            Dir::Right => R,
-            Dir::Left => L,
-        };
-        for kid in kids {
-            self.link(node, from, kid, from.opposite(), plan.line);
-        }
+        self.link_children(node, &kids, plan);
         node
     }
 

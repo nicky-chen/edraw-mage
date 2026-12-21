@@ -2050,6 +2050,9 @@ pub struct SelectionKindRequest {
     #[serde(default)]
     #[ts(optional)]
     pub layer_ids: Option<Vec<Option<String>>>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub scope: Option<super::tree::TreeScope>,
 }
 
 /// `clipboard_import` 入参：把系统剪贴板上的内容交给引擎的剪贴板，随后等价于一次粘贴。

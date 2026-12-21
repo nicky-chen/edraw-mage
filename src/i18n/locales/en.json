@@ -2335,7 +2335,8 @@
     "org": {
       "child": "Add subordinate",
       "sibling": "Add colleague",
-      "parent": "Add manager"
+      "parent": "Add manager",
+      "assistant": "Add assistant"
     },
     "mindmap": {
       "child": "Subtopic",
@@ -2352,7 +2353,15 @@
     "cardStyle": "Card style",
     "addLane": "Add lane below",
     "laneHeight": "Row height",
-    "laneWidth": "Lane width"
+    "laneWidth": "Lane width",
+    "select": "Select",
+    "scope": {
+      "branch": "Entire branch",
+      "peers": "All colleagues in branch",
+      "level": "Same level",
+      "chart": "Entire chart",
+      "topics": "Sibling topics"
+    }
   },
   "guide": {
     "video": "Video tutorials",
@@ -2369,7 +2378,7 @@
       "flowchart": "Drag in a process and use its toolbar to add a decision or next step. Double-click a connector to label the branch.",
       "swimlane": "Select the header to resize a lane or the whole column. Add an empty lane below or duplicate the lane with its shapes and internal connections.",
       "mindmap": "Select a topic. Tab adds a child, Enter a sibling, and Shift + Tab a parent. F2 edits text.",
-      "org": "Select a position to add a manager, colleague or subordinate. Press F2 to rename it. Add staff details in Shape Data.",
+      "org": "Select a card to add a manager, colleague, subordinate or assistant. Use Select to choose a branch, peers or cards at the same level.",
       "network": "Select a device to add a linked node. Use the connection point tool to add ports. Alt-click a custom port to remove it.",
       "architecture": "Group services and databases in containers. Preview a layered layout or manage visibility in Layers.",
       "common": "Drag a shape from the library and double-click to enter text. Duplicate it, then Shift-drag to move along one axis.",

@@ -88,6 +88,19 @@ pub fn handle_selection_by_kind(
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
+        let related = if let Some(scope) = req.scope {
+            let departments = editor.doc.template.as_deref() == Some("org_dept");
+            let tree = crate::engine::tree::Tree::of(page, departments);
+            Some(
+                editor
+                    .selection
+                    .iter()
+                    .flat_map(|id| tree.related(id, scope))
+                    .collect::<std::collections::HashSet<_>>(),
+            )
+        } else {
+            None
+        };
         let ids: Vec<String> = page
             .elements
             .iter()
@@ -95,12 +108,16 @@ pub fn handle_selection_by_kind(
                 !layers::is_locked(page, element)
                     && !layers::is_hidden(page, element)
                     && !element.base().protection.select
-                    && match &req.layer_ids {
-                        None => req.kinds.contains(&ElementKindTag::of(element)),
-                        Some(ids) => {
-                            let layer =
-                                layers::layer_of(page, element).map(|layer| layer.id.as_str());
-                            ids.iter().any(|id| id.as_deref() == layer)
+                    && if let Some(related) = &related {
+                        related.contains(element.base().id.as_str())
+                    } else {
+                        match &req.layer_ids {
+                            None => req.kinds.contains(&ElementKindTag::of(element)),
+                            Some(ids) => {
+                                let layer =
+                                    layers::layer_of(page, element).map(|layer| layer.id.as_str());
+                                ids.iter().any(|id| id.as_deref() == layer)
+                            }
                         }
                     }
             })
@@ -4043,6 +4060,7 @@ mod tests {
         handle_selection_by_kind(
             state,
             crate::engine::dto::SelectionKindRequest {
+                scope: None,
                 layer_ids: None,
                 kinds: kinds.to_vec(),
                 zoom: 1.0,
@@ -4061,6 +4079,7 @@ mod tests {
             handle_selection_by_kind(
                 &mut state,
                 SelectionKindRequest {
+                    scope: None,
                     layer_ids: Some(layers),
                     kinds: vec![],
                     zoom: 1.0,

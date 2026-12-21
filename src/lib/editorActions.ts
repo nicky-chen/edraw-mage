@@ -1,3 +1,4 @@
+import type { TreeScope } from "@/lib/types/bindings/TreeScope";
 import { GRID_DEFAULTS } from "./gridSettings";
 import type { StyleDefaultRequest } from "@/lib/types/bindings/StyleDefaultRequest";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
@@ -296,7 +297,7 @@ export interface EditorActions {
   /** 全选当前页的未锁定元素（成组的按整组选）。 */
   selectAll: () => void;
   /** 按类型选择：选中当前页上指定种类的未锁定元素（成组的按整组选）。 */
-  selectByKind: (kinds: ElementKind[], layers?: (string|null)[]) => void;
+  selectByKind: (kinds: ElementKind[], layers?: (string|null)[], scope?:TreeScope) => void;
   /** 打开「按类型选择」对话框（勾选种类，确定后调 `selectByKind`）。 */
   openSelectByKind: () => void;
   /** 嵌套选择：点组成员 / 框到组成员只选成员，不扩成整组。 */
