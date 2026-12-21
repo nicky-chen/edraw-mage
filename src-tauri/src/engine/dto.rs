@@ -170,6 +170,41 @@ pub struct SceneDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub date_labels: Option<Vec<String>>,
+    // 手势基准帧的代号。切页、收尾或放弃手势后失效。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub gesture_token: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/GestureFrameRequest.ts"
+)]
+pub struct GestureFrameRequest {
+    pub token: String,
+    pub point: GesturePoint,
+}
+
+/// 相对于起手快照的替换项。手势中途不增加、删除或重排图元。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/GestureFrame.ts")]
+pub struct GestureFrame {
+    pub token: String,
+    pub doc_id: String,
+    pub page_id: String,
+    pub dirty: bool,
+    pub items: Vec<RenderItem>,
+    pub selection: Option<SelectionBox>,
+    pub marquee: Option<Bounds>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub lasso: Option<Vec<Point>>,
+    pub guides: Vec<GuideLine>,
+    pub glue_points: Vec<Point>,
+    pub waypoints: Vec<Point>,
+    pub custom_ports: Vec<CustomPortDot>,
+    pub content_bounds: Option<Bounds>,
 }
 
 /// 画布上的一个自定义连接点：属于哪个图形的第几个自定义连接点。

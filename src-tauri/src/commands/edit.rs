@@ -15,9 +15,9 @@ use crate::commands::{
     scene_snapshot,
 };
 use crate::engine::dto::{
-    DeleteRequest, ElementIdRequest, GestureBeginRequest, GestureKind, GesturePoint,
-    InsertShapeRequest, MarqueeRequest, PickRequest, SceneDto, SceneRequest, SelectionSetRequest,
-    TextInsertRequest,
+    DeleteRequest, ElementIdRequest, GestureBeginRequest, GestureFrame, GestureFrameRequest,
+    GestureKind, GesturePoint, InsertShapeRequest, MarqueeRequest, PickRequest, SceneDto,
+    SceneRequest, SelectionSetRequest, TextInsertRequest,
 };
 use crate::engine::geom::handles::{selection_geometry, Handle};
 use crate::engine::geom::hit::{
@@ -710,9 +710,55 @@ pub fn handle_gesture_begin(
             }
         };
         editor.gesture = gesture;
+        editor.gesture_token = crate::engine::model::new_id();
+        editor.render_plan = None;
         editor.history.set_gesture_kind(history_kind);
     }
-    scene_snapshot(state, req.zoom)
+    let scene = scene_snapshot(state, req.zoom)?;
+    let editor = editor_of_mut(state)?;
+    if let Some(gesture) = &editor.gesture {
+        let moving = match gesture {
+            Gesture::Move { originals, .. }
+            | Gesture::Rotate { originals, .. }
+            | Gesture::Resize { originals, .. } => {
+                originals.iter().map(|e| e.base().id.as_str()).collect()
+            }
+            Gesture::Marquee { .. } => std::collections::HashSet::new(),
+            Gesture::Connect { id, .. }
+            | Gesture::Endpoint { id, .. }
+            | Gesture::Bend { id, .. }
+            | Gesture::TextBlock { id, .. }
+            | Gesture::Port { id, .. } => [id.as_str()].into_iter().collect(),
+        };
+        editor.render_plan = Some(render::GestureRenderPlan::new(
+            active_page(editor)?,
+            &scene.items,
+            &moving,
+        ));
+    }
+    Ok(scene)
+}
+
+/// 先核对手势，再改文档。旧请求即使迟于下一次按下到达也不会移动新选区。
+pub fn handle_gesture_frame(
+    state: &mut EngineState,
+    req: GestureFrameRequest,
+) -> AppResult<Option<GestureFrame>> {
+    let Some(editor) = state.editor.as_mut() else {
+        return Ok(None);
+    };
+    if editor.gesture.is_none() || editor.gesture_token != req.token {
+        return Ok(None);
+    }
+    let p = req.point;
+    apply_gesture_point(editor, Point::new(p.x, p.y), p.zoom, Modifiers::of(&p));
+    let page = active_page(editor)?;
+    let plan = editor
+        .render_plan
+        .as_ref()
+        .expect("手势开始时已生成渲染计划");
+    let (items, bounds) = plan.frame(page, &state.fonts);
+    super::scene_frame(editor, page, p.zoom, items, bounds).map(Some)
 }
 
 pub fn handle_gesture_update(state: &mut EngineState, req: GesturePoint) -> AppResult<SceneDto> {
@@ -737,6 +783,7 @@ pub fn handle_gesture_end(state: &mut EngineState, req: GesturePoint) -> AppResu
             req.zoom,
             Modifiers::of(&req),
         );
+        editor.render_plan = None;
         let gesture = editor.gesture.take();
         editor.guides.clear();
         editor.snap_glue.clear();
@@ -833,6 +880,7 @@ pub(crate) fn with_attached_connectors(page: &Page, ids: &[String]) -> Vec<Strin
 pub fn handle_gesture_cancel(state: &mut EngineState, req: SceneRequest) -> AppResult<SceneDto> {
     {
         let editor = editor_of_mut(state)?;
+        editor.render_plan = None;
         if editor.gesture.take().is_some() {
             editor.history.restore_gesture(&mut editor.doc);
             if let Some((selection, dirty)) = editor.gesture_before.take() {
@@ -851,6 +899,7 @@ pub fn handle_gesture_cancel(state: &mut EngineState, req: SceneRequest) -> AppR
 /// 非手势命令、撤销 / 重做、页面操作、以及新手势开始之前都先走到这里：手势到此刻为止的
 /// 结果保留并落成一步历史，迟到的收尾请求就无事可做。
 pub(crate) fn abandon_gesture(editor: &mut Editor) {
+    editor.render_plan = None;
     let Some(gesture) = editor.gesture.take() else {
         return;
     };
@@ -963,6 +1012,7 @@ pub(crate) fn after_structural_change(editor: &mut Editor) {
     editor.selection.retain(|id| existing.contains(id));
     editor.guides.clear();
     editor.snap_glue.clear();
+    editor.render_plan = None;
     editor.gesture = None;
     editor.gesture_before = None;
 }
@@ -1382,7 +1432,11 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
             );
             // 吸附关着（参考线开关关了或按着 Alt）：指针在哪元素就在哪，不出参考线
             let tolerance = SNAP_TOLERANCE_SCREEN / zoom.max(f64::MIN_POSITIVE);
-            let stationary = stationary_bounds(editor, &originals);
+            let stationary = if modifiers.snap_allowed() {
+                stationary_bounds(editor, &originals)
+            } else {
+                Vec::new()
+            };
             let snap_result = snap::snap_move_if(
                 Some(modifiers.snap_allowed()),
                 bounds.translate(delta),
@@ -1428,7 +1482,11 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                     .pages
                     .get(editor.doc.active_page)
                     .map(|page| Bounds::from_rect(0.0, 0.0, page.size.width, page.size.height));
-                let stationary = stationary_bounds(editor, originals);
+                let stationary = if modifiers.snap_allowed() && !modifiers.shift {
+                    stationary_bounds(editor, originals)
+                } else {
+                    Vec::new()
+                };
                 snap::snap_resize(
                     Some(modifiers.snap_allowed()),
                     snap::ResizeSnapInput {
@@ -1737,15 +1795,19 @@ fn stationary_bounds(editor: &Editor, moving: &[Element]) -> Vec<Bounds> {
     let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
         return Vec::new();
     };
+    let ids: std::collections::HashSet<_> = moving.iter().map(|e| &e.base().id).collect();
     page.elements
         .iter()
         .filter(|element| {
             // 锁定的、藏着的层里的元素不当吸附参照
             !layers::is_locked(page, element)
                 && !layers::is_hidden(page, element)
-                && !moving.iter().any(|m| m.base().id == element.base().id)
+                && !ids.contains(&element.base().id)
         })
-        .map(|element| element_bounds(&render::presented_base(page, element)))
+        .map(|element| match element {
+            Element::Connector(_) => element_bounds(&render::presented_base(page, element)),
+            _ => element_bounds(element.base()),
+        })
         .collect()
 }
 
@@ -1966,6 +2028,15 @@ pub fn gesture_begin(
 ) -> AppResult<SceneDto> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     handle_gesture_begin(&mut guard, req)
+}
+
+#[tauri::command]
+pub fn gesture_frame(
+    state: State<'_, SharedState>,
+    req: GestureFrameRequest,
+) -> AppResult<Option<GestureFrame>> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_gesture_frame(&mut guard, req)
 }
 
 #[tauri::command]
@@ -2196,6 +2267,145 @@ mod tests {
             },
         )
         .expect("开手势");
+    }
+
+    fn verify_frame(state: &mut EngineState, base: &SceneDto, x: f64, y: f64) -> GestureFrame {
+        let frame = handle_gesture_frame(
+            state,
+            GestureFrameRequest {
+                token: base.gesture_token.clone().unwrap(),
+                point: at(x, y),
+            },
+        )
+        .unwrap()
+        .unwrap();
+        let full = scene_snapshot(state, 1.0).unwrap();
+        let mut merged = base.items.clone();
+        for item in &frame.items {
+            *merged.iter_mut().find(|e| e.id == item.id).unwrap() = item.clone();
+        }
+        assert_eq!(merged, full.items);
+        assert_eq!(frame.selection, full.selection);
+        assert_eq!(frame.marquee, full.marquee);
+        assert_eq!(frame.guides, full.guides);
+        assert_eq!(frame.glue_points, full.glue_points);
+        assert_eq!(frame.waypoints, full.waypoints);
+        assert_eq!(frame.lasso, full.lasso);
+        assert_eq!(frame.custom_ports, full.custom_ports);
+        assert_eq!(frame.content_bounds, ops::content_bounds(page(state)));
+        assert_eq!(frame.dirty, full.doc.dirty);
+        frame
+    }
+
+    #[test]
+    fn sparse_frames_refresh_attached_edges_and_reject_obsolete_tokens() {
+        let mut state = EngineState::in_memory();
+        let line = doc_with_a_line(&mut state);
+        let id = page(&state).elements[0].base().id.clone();
+        select_only(&mut state, &id);
+        begin(&mut state, GestureKind::Move, 150., 125.);
+        let base = scene_snapshot(&state, 1.).unwrap();
+        for (x, y) in [(180., 180.), (30., 20.), (150., 125.)] {
+            let frame = verify_frame(&mut state, &base, x, y);
+            assert_eq!(frame.items.len(), 2);
+            assert!(frame.items.iter().any(|i| i.id == line));
+        }
+        let old = GestureFrameRequest {
+            token: base.gesture_token.unwrap(),
+            point: at(500., 500.),
+        };
+        handle_gesture_cancel(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert!(handle_gesture_frame(&mut state, old.clone())
+            .unwrap()
+            .is_none());
+        begin(&mut state, GestureKind::Move, 150., 125.);
+        let next = scene_snapshot(&state, 1.).unwrap();
+        assert!(handle_gesture_frame(&mut state, old).unwrap().is_none());
+        assert_eq!(next, scene_snapshot(&state, 1.).unwrap());
+        handle_gesture_end(&mut state, at(170., 125.)).unwrap();
+        assert!(scene_snapshot(&state, 1.).unwrap().gesture_token.is_none());
+    }
+
+    #[test]
+    fn sparse_frames_use_post_insert_order_and_marquee_has_no_replacements() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        let base = handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Move,
+                x: 110.,
+                y: 125.,
+                zoom: 1.,
+                copy: Some(true),
+            },
+        )
+        .unwrap();
+        assert_eq!(base.items.len(), 2);
+        let copied = verify_frame(&mut state, &base, 280., 200.);
+        assert_eq!(copied.items.len(), 1);
+        assert_eq!(copied.items[0].id, base.items[1].id);
+        handle_gesture_end(&mut state, at(280., 200.)).unwrap();
+        begin_connect(
+            &mut state,
+            (65., 65.),
+            Some(ConnectorKind::Straight),
+            false,
+            None,
+        );
+        let base = scene_snapshot(&state, 1.).unwrap();
+        assert_eq!(verify_frame(&mut state, &base, 100., 125.).items.len(), 1);
+        handle_gesture_end(&mut state, at(100., 125.)).unwrap();
+        for kind in [
+            GestureKind::Marquee { nested: None },
+            GestureKind::Lasso { nested: None },
+        ] {
+            begin(&mut state, kind, 0., 0.);
+            let base = scene_snapshot(&state, 1.).unwrap();
+            assert!(verify_frame(&mut state, &base, 250., 250.).items.is_empty());
+            handle_gesture_cancel(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        }
+    }
+
+    #[test]
+    fn sparse_frames_include_nonlocal_avoidance_and_topic_dependencies() {
+        let mut state = EngineState::in_memory();
+        let line = doc_with_a_line(&mut state);
+        let mut obstacle = page(&state).elements[0].clone();
+        if let Element::Shape(shape) = &mut obstacle {
+            shape.base.id = "obstacle".into();
+            shape.base.y = 280.;
+        }
+        let p = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        p.elements.push(obstacle);
+        if let Element::Connector(c) = &mut p.elements[2] {
+            c.connector = ConnectorKind::Orthogonal;
+            c.avoid = true;
+        }
+        select_only(&mut state, "obstacle");
+        begin(&mut state, GestureKind::Move, 150., 305.);
+        let base = scene_snapshot(&state, 1.).unwrap();
+        let frame = verify_frame(&mut state, &base, 250., 125.);
+        assert!(frame.items.iter().any(|i| i.id == line));
+        handle_gesture_cancel(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        if let Element::Shape(shape) = &mut state.editor.as_mut().unwrap().doc.pages[0].elements[0]
+        {
+            shape.numbering = Some(crate::engine::topic_numbers::TopicNumbering {
+                format: crate::engine::topic_numbers::TopicFormat::Decimal,
+                levels: 0,
+            });
+        }
+        begin(
+            &mut state,
+            GestureKind::Endpoint {
+                connector: line,
+                start_side: false,
+            },
+            300.,
+            125.,
+        );
+        let base = scene_snapshot(&state, 1.).unwrap();
+        assert_eq!(verify_frame(&mut state, &base, 100., 305.).items.len(), 4);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import { sceneItem } from "./sceneItems";
 import type {Reorder} from "@/lib/types/bindings/Reorder";
 import type { ProtectionAspect } from "@/lib/types/bindings/ProtectionAspect";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
@@ -34,8 +35,7 @@ export interface SelectionCaps {
 /** 选择集里只有一个元素时它就是回显对象；多选取末尾（最后选入的）。 */
 export function selectionCaps(scene: SceneDto | null): SelectionCaps {
   const ids = scene?.selection?.ids ?? [];
-  const byId = new Map((scene?.items ?? []).map((item) => [item.id, item] as const));
-  const items = ids.flatMap((id) => byId.get(id) ?? []);
+  const items = scene ? ids.flatMap((id) => sceneItem(scene.items, id) ?? []) : [];
   const movable = items.filter((item) => !item.locked);
   const groups = new Set(items.flatMap((item) => (item.group_id ? [item.group_id] : [])));
   const loose = items.filter((item) => !item.group_id).length;
@@ -66,7 +66,7 @@ export function canBoolean(scene: SceneDto | null) {
 /** 符号库只接受单个图形的轮廓。 */
 export function canSaveSymbol(scene: SceneDto | null) {
   const ids = scene?.selection?.ids;
-  return !!scene && ids?.length === 1 && scene.items.some(item => item.id === ids[0] && item.kind === "shape");
+  return !!scene && ids?.length === 1 && sceneItem(scene.items, ids[0])?.kind === "shape";
 }
 
 /** 样式类按钮的可用条件（审计报告 2.1 的矩阵）。 */

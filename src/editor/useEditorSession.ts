@@ -1,3 +1,4 @@
+import { gestureScene } from "./gestureScene";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
 import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
@@ -65,6 +66,7 @@ import {
   undoScene,
   undoToScene,
   updateGesture,
+  updateGestureFrame,
   docClose,
   docList,
   docOpen,
@@ -142,6 +144,8 @@ export function useEditorSession() {
   }, []);
   // 手势期间的在途控制：单在途请求 + 最新坐标胜出
   const busy = useRef(false);
+  const gestureEpoch = useRef(0);
+  const gestureBase = useRef<SceneDto | null>(null);
   const queued = useRef<{
     x: number;
     y: number;
@@ -150,13 +154,15 @@ export function useEditorSession() {
   } | null>(null);
 
   /** 执行命令并替换场景；失败进 `error` 并返回 null。 */
-  const apply = useCallback(async (action: () => Promise<SceneDto>) => {
+  const apply = useCallback(async (action: () => Promise<SceneDto>, epoch?: number) => {
     try {
       const next = await action();
+      if (epoch !== undefined && epoch !== gestureEpoch.current) return null;
       setScene(next);
       setError(null);
       return next;
     } catch (err) {
+      if (epoch !== undefined && epoch !== gestureEpoch.current) return null;
       setError(err instanceof IpcError ? err.message : String(err));
       return null;
     }
@@ -251,8 +257,14 @@ export function useEditorSession() {
     [apply],
   );
   const insertTextBox = useCallback(
-    (x: number, y: number, width: number, height: number, zoom: number, defaults?: Pick<TextInsertRequest,"wrap"|"auto_fit"|"style">) =>
-      apply(() => insertText({ x, y, width, height, zoom, ...defaults })),
+    (
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+      zoom: number,
+      defaults?: Pick<TextInsertRequest, "wrap" | "auto_fit" | "style">,
+    ) => apply(() => insertText({ x, y, width, height, zoom, ...defaults })),
     [apply],
   );
   /** 插入表格：落点、尺寸与主题由调用方（编辑器）算好，这里只补上缩放并发命令。 */
@@ -280,7 +292,9 @@ export function useEditorSession() {
   /** 悬浮「+」快速添加：在来源图形的某个胶点外侧放一个相连的新图形。 */
   const quickAdd = useCallback(
     (source: string, port: number, shape: ShapeKind, zoom: number, branch?: BranchAction) =>
-      apply(() => connectedShapeInsert({ source, port, shape, zoom, ...(branch ? {branch} : {}) })),
+      apply(() =>
+        connectedShapeInsert({ source, port, shape, zoom, ...(branch ? { branch } : {}) }),
+      ),
     [apply],
   );
   const page = useCallback(
@@ -350,21 +364,31 @@ export function useEditorSession() {
    *  画布的拖动预览靠它算「指针领先已应用位置多少」；`free` 说明那一帧的位置是「跟着指针走」的，
    *  锁轴 / 吸附过的帧不是自由拖动的起点，不能接着按领先量往上推。 */
   const appliedPoint = useRef<{ x: number; y: number; free: boolean } | null>(null);
-  /** 手势代号：每开始 / 结束 / 取消一次加一。迟到的手势帧（结束之后才回来）按它认出来丢掉，
-   *  不然会把「已不在手势中」的状态改回去，拖动预览的位移就留在元素上了。 */
-  const gestureEpoch = useRef(0);
+  /** 收掉悬着的手势：之后才回来的手势帧一律作废，不会把刚换上的场景盖掉。 */
+  const dropGesture = useCallback(() => {
+    queued.current = null;
+    gestureBase.current = null;
+    gestureEpoch.current += 1;
+    appliedPoint.current = null;
+  }, []);
 
   /** 开手势。`copy`：按住 Ctrl / Cmd 在元素上拖动——引擎原地复制所选，被拖的是副本。返回开拖后的场景。 */
   const begin = useCallback(
     async (kind: GestureKind, x: number, y: number, zoom: number, copy = false) => {
-      gestureEpoch.current += 1;
+      dropGesture();
+      const epoch = gestureEpoch.current;
       // 开始时的场景就对应按下点（还没有位移，谈不上约束）
       appliedPoint.current = { x, y, free: true };
-      return apply(() =>
-        beginGesture(copy ? { kind, x, y, zoom, copy: true } : { kind, x, y, zoom }),
+      const base = await apply(
+        () => beginGesture(copy ? { kind, x, y, zoom, copy: true } : { kind, x, y, zoom }),
+        epoch,
       );
+      if (epoch !== gestureEpoch.current) return null;
+      gestureBase.current = base;
+      if (!base) appliedPoint.current = null;
+      return base;
     },
-    [apply],
+    [apply, dropGesture],
   );
 
   /** 手势帧：合并高频移动为「单在途请求、最新坐标胜出」。 */
@@ -372,18 +396,28 @@ export function useEditorSession() {
     queued.current = { x, y, zoom, mods };
     if (busy.current) return;
     busy.current = true;
-    const epoch = gestureEpoch.current;
     const pump = async () => {
       while (queued.current) {
+        // 每轮重新读代号，前一手势迟到时继续处理新手势排队的指针。
+        const epoch = gestureEpoch.current;
+        const base = gestureBase.current;
         const point = queued.current;
         queued.current = null;
         try {
-          const next = await updateGesture(gestureFrame(point.x, point.y, point.zoom, point.mods));
+          if (!base) continue;
+          const req = gestureFrame(point.x, point.y, point.zoom, point.mods);
+          const next = base.gesture_token
+            ? gestureScene(
+                base,
+                await updateGestureFrame({ token: base.gesture_token, point: req }),
+              )
+            : await updateGesture(req);
           // 等这一帧的时候手势已经结束 / 取消：它是迟到的，场景和状态都以收尾那次为准
-          if (gestureEpoch.current !== epoch) break;
+          if (gestureEpoch.current !== epoch || !next) continue;
           appliedPoint.current = { x: point.x, y: point.y, free: unconstrained(point.mods) };
-          setScene(next);
+          setScene((current) => (current?.gesture_token === base.gesture_token ? next : current));
         } catch (err) {
+          if (gestureEpoch.current !== epoch) continue;
           setError(err instanceof IpcError ? err.message : String(err));
           queued.current = null;
           break;
@@ -397,24 +431,19 @@ export function useEditorSession() {
   /** 手势收尾：带着松开那一刻的修饰键把最终位置落下去，生成一条撤销记录。 */
   const done = useCallback(
     async (x: number, y: number, zoom: number, mods: GestureModifiers) => {
-      gestureEpoch.current += 1;
-      appliedPoint.current = null;
-      // 排队的帧不用再发：收尾这一下带着最终位置
-      queued.current = null;
-      await apply(() => endGesture(gestureFrame(x, y, zoom, mods)));
+      dropGesture();
+      await apply(() => endGesture(gestureFrame(x, y, zoom, mods)), gestureEpoch.current);
     },
-    [apply],
+    [apply, dropGesture],
   );
 
   /** 取消进行中的手势（拖动中按 Esc）：文档回到手势开始时的样子，不入撤销栈。 */
   const cancel = useCallback(
     async (zoom: number) => {
-      gestureEpoch.current += 1;
-      appliedPoint.current = null;
-      queued.current = null;
-      return apply(() => cancelGesture(zoom));
+      dropGesture();
+      return apply(() => cancelGesture(zoom), gestureEpoch.current);
     },
-    [apply],
+    [apply, dropGesture],
   );
 
   /** 是否正在手势中（已开始、还没结束或取消）。 */
@@ -423,10 +452,8 @@ export function useEditorSession() {
   const close = useCallback(() => {
     setScene(null);
     setError(null);
-    queued.current = null;
-    gestureEpoch.current += 1;
-    appliedPoint.current = null;
-  }, []);
+    dropGesture();
+  }, [dropGesture]);
 
   /** 收起错误横幅（下一次命令失败会重新报错）。 */
   const clearError = useCallback(() => setError(null), []);
@@ -435,13 +462,6 @@ export function useEditorSession() {
   const appliedGesturePoint = useCallback(() => appliedPoint.current, []);
 
   // ---- 多文档：标签条的数据、切文档 / 关文档 -------------------------------------------------
-  /** 收掉悬着的手势：之后才回来的手势帧一律作废，不会把刚换上的场景盖掉。 */
-  const dropGesture = useCallback(() => {
-    queued.current = null;
-    gestureEpoch.current += 1;
-    appliedPoint.current = null;
-  }, []);
-
   /** 取回文档列表（标签条与「打开」对话框的数据）：失败进 `error`，列表保持上一份。 */
   const refreshDocs = useCallback(async () => {
     try {
@@ -559,7 +579,7 @@ export function useEditorSession() {
     setTextStyle,
     commitText,
     insertTextBox,
-    placeTemplate: (req:TemplateInsertRequest)=>apply(()=>insertTemplate(req)),
+    placeTemplate: (req: TemplateInsertRequest) => apply(() => insertTemplate(req)),
     insertTable,
     insertConnector,
     quickAdd,

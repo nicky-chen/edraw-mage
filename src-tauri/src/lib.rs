@@ -85,6 +85,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::image::image_read_file,
         commands::edit::gesture_begin,
         commands::edit::gesture_update,
+        commands::edit::gesture_frame,
         commands::edit::gesture_end,
         commands::edit::gesture_cancel,
         commands::edit::undo,
@@ -396,6 +397,10 @@ mod tests {
             (
                 "gesture_update",
                 json!({ "req": { "x": 40.0, "y": 20.0, "zoom": 1.0, "shift": false } }),
+            ),
+            (
+                "gesture_frame",
+                json!({"req":{"token":"expired","point":{"x":40.0,"y":20.0,"zoom":1.0}}}),
             ),
             (
                 "gesture_end",

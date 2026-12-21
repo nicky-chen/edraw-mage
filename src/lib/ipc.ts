@@ -42,6 +42,8 @@ import type { ElementIdRequest } from "@/lib/types/bindings/ElementIdRequest";
 import type { ElementLinkSetRequest } from "@/lib/types/bindings/ElementLinkSetRequest";
 import type { ElementNoteSetRequest } from "@/lib/types/bindings/ElementNoteSetRequest";
 import type { GestureBeginRequest } from "@/lib/types/bindings/GestureBeginRequest";
+import type { GestureFrame } from "@/lib/types/bindings/GestureFrame";
+import type { GestureFrameRequest } from "@/lib/types/bindings/GestureFrameRequest";
 import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
 import type { HistoryJumpRequest } from "@/lib/types/bindings/HistoryJumpRequest";
 import type { ImageAsset } from "@/lib/types/bindings/ImageAsset";
@@ -241,6 +243,11 @@ export function beginGesture(req: GestureBeginRequest): Promise<SceneDto> {
  */
 export function updateGesture(req: GesturePoint): Promise<SceneDto> {
   return call<SceneDto>("gesture_update", { req });
+}
+
+/** 返回相对起手快照的替换项，代号失效时返回 null。 */
+export function updateGestureFrame(req: GestureFrameRequest): Promise<GestureFrame | null> {
+  return call<GestureFrame | null>("gesture_frame", { req });
 }
 
 /** 手势结束：按这一帧（含修饰键）落位并生成一条撤销记录。 */

@@ -457,12 +457,113 @@ const CONNECTOR_LABEL_SAMPLES: usize = 24;
 /// 渲染整页（按绘制顺序）。页面元素按层分段（见 [`super::layers`]），上层的自然盖住下层的；
 /// 隐藏的层里的元素不画。
 pub fn render_page(page: &Page, measurer: &dyn TextMeasurer) -> Vec<RenderItem> {
+    render_elements(
+        page,
+        measurer,
+        page.elements.iter().filter(|e| !layers::is_hidden(page, e)),
+    )
+}
+
+/// 手势期间只替换可能变化的图元。索引在复制、新建线之后生成，在手势落位前有效。
+#[derive(Debug)]
+pub(crate) struct GestureRenderPlan {
+    indices: Vec<usize>,
+    fixed: Option<Bounds>,
+}
+
+impl GestureRenderPlan {
+    pub fn new(
+        page: &Page,
+        items: &[RenderItem],
+        moving: &std::collections::HashSet<&str>,
+    ) -> Self {
+        let mut indices = Vec::new();
+        let mut fixed = None;
+        // 编号随树的拓扑和兄弟顺序变化，断开分支时原来的编号也要消失。
+        let numbered = items.iter().any(|i| i.numbering.is_some());
+        let obstacle = items
+            .iter()
+            .any(|i| i.kind != RenderItemKind::Connector && moving.contains(i.id.as_str()));
+        let attached = |end: &Endpoint| matches!(end, Endpoint::Port {element_id, ..} if moving.contains(element_id.as_str()));
+        let visible = page
+            .elements
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| !layers::is_hidden(page, e));
+        for ((index, element), item) in visible.zip(items) {
+            debug_assert_eq!(item.id, element.base().id);
+            let affected = !moving.is_empty()
+                && (moving.contains(item.id.as_str())
+                    || match element {
+                        Element::Shape(shape) => numbered || shape.task.is_some(),
+                        // 非相邻障碍也能改变直角线路径。跳线还依赖其他线的交叉位置。
+                        Element::Connector(c) => {
+                            page.line_jump.is_some()
+                                || attached(&c.start)
+                                || attached(&c.end)
+                                || (obstacle && c.avoid && c.connector == ConnectorKind::Orthogonal)
+                        }
+                        _ => false,
+                    });
+            if affected {
+                indices.push(index);
+            } else {
+                fixed = Some(item.within_content(fixed));
+            }
+        }
+        Self { indices, fixed }
+    }
+
+    pub fn frame(
+        &self,
+        page: &Page,
+        measurer: &dyn TextMeasurer,
+    ) -> (Vec<RenderItem>, Option<Bounds>) {
+        if self.indices.is_empty() {
+            return (Vec::new(), self.fixed);
+        }
+        let items = render_elements(
+            page,
+            measurer,
+            self.indices.iter().map(|&i| &page.elements[i]),
+        );
+        let bounds = content_extent(&items, self.fixed);
+        (items, bounds)
+    }
+}
+
+impl RenderItem {
+    // 与 presented_base 相同的呈现框。连接线已布过线，不再为内容范围重新布线。
+    fn within_content(&self, current: Option<Bounds>) -> Bounds {
+        let mut bounds = Bounds::from_rect(self.x, self.y, self.width, self.height);
+        if self.rotation != 0.0 {
+            let center = Point::new(self.x + self.width / 2.0, self.y + self.height / 2.0);
+            bounds = Bounds::from_points(
+                bounds
+                    .corners()
+                    .map(|p| super::geom::rotate_point(p, center, self.rotation)),
+            )
+            .unwrap();
+        }
+        current.map_or(bounds, |b| b.union(bounds))
+    }
+}
+
+pub(crate) fn content_extent(items: &[RenderItem], fixed: Option<Bounds>) -> Option<Bounds> {
+    items
+        .iter()
+        .fold(fixed, |bounds, item| Some(item.within_content(bounds)))
+}
+
+fn render_elements<'a>(
+    page: &Page,
+    measurer: &dyn TextMeasurer,
+    elements: impl Iterator<Item = &'a Element>,
+) -> Vec<RenderItem> {
     // 跳线样式：整页只求一次交叉，每条连接线各取自己的跨线记号
     let jumps = line_jump::PageJumps::of(page);
     let labels = super::topic_numbers::labels(page);
-    page.elements
-        .iter()
-        .filter(|element| !layers::is_hidden(page, element))
+    elements
         .map(|element| {
             render_element(
                 page,
@@ -1187,7 +1288,7 @@ pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Ro
         }
     }
     // 关了自动避障：普通的肘形折线，不绕两端所在的元素、也不绕途中的图形
-    if !connector.avoid {
+    if !connector.avoid || connector.connector != ConnectorKind::Orthogonal {
         return routing::route(
             connector.connector,
             start,

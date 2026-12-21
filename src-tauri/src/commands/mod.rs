@@ -71,6 +71,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "element_delete",
     "gesture_begin",
     "gesture_update",
+    "gesture_frame",
     "gesture_end",
     "gesture_cancel",
     "undo",
@@ -385,14 +386,79 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
     let page = active_page(editor)?;
     let items = render_page(page, &state.fonts);
 
+    let content_bounds = crate::engine::render::content_extent(&items, None);
+    let frame = scene_frame(editor, page, zoom, items, content_bounds)?;
+    let context = field_context(state, &editor.doc)?;
+    let pages = editor
+        .doc
+        .pages
+        .iter()
+        .enumerate()
+        .map(|(index, page)| page_summary(page, index, &state.fonts, context))
+        .collect();
+
+    Ok(SceneDto {
+        doc: DocSummary {
+            id: editor.doc.id.clone(),
+            title: editor.doc.title.clone(),
+            page_count: editor.doc.pages.len() as u32,
+            active_page: editor.doc.active_page as u32,
+            can_undo: editor.history.can_undo(),
+            can_redo: editor.history.can_redo(),
+            dirty: editor.dirty,
+            can_paste: !editor.clipboard.is_empty(),
+            // 文档记住的当前主题：主题画廊照它标出「当前」，撤销套用时跟着回去
+            theme: editor.doc.theme.clone(),
+            workspace: editor
+                .doc
+                .template
+                .as_deref()
+                .and_then(crate::engine::templates::workspace),
+        },
+        page: page_summary(page, editor.doc.active_page, &state.fonts, context),
+        // 未启用时仍能展开日期样式查看示例。手势帧不为禁用的预览构造列表。
+        date_labels: {
+            let source = page.fields.as_ref().and_then(|fields| fields.date);
+            (source.is_some() || editor.gesture.is_none()).then(|| context.date_labels(source))
+        },
+        items: frame.items,
+        selection: frame.selection,
+        marquee: frame.marquee,
+        lasso: frame.lasso,
+        guides: frame.guides,
+        pages,
+        glue_points: frame.glue_points,
+        waypoints: frame.waypoints,
+        gesture_token: editor.gesture.as_ref().map(|_| frame.token),
+        // 新文字的默认样式取应用设置（「选项」里的默认文字）
+        text_defaults: state.settings.text.text_style(),
+        connector_defaults: Some(state.settings.connector.clone()),
+        content_bounds: frame.content_bounds,
+        // 撤销 / 重做下拉要的步骤清单：只是历史条目上的种类与数量，不碰快照
+        history: Some(editor.history.summary()),
+        // 页面上全部图形的自定义连接点：连接点工具照它画标记
+        custom_ports: frame.custom_ports,
+        // 自定义放映方案随场景下发：页面增删之后，方案里的页面下标总是当下有效的
+        slideshows: crate::engine::slideshow::summaries(&editor.doc, &editor.slideshows),
+    })
+}
+
+/// 全量快照和手势更新共用选择、吸附和控制点计算。
+fn scene_frame(
+    editor: &Editor,
+    page: &Page,
+    zoom: f64,
+    items: Vec<crate::engine::render::RenderItem>,
+    content_bounds: Option<Bounds>,
+) -> AppResult<crate::engine::dto::GestureFrame> {
     // 选择集里只有当前页上有的、看得见的元素才算数：别的页的 id（切页时没收干净的现场）画不出
     // 选中框，也不能让它把每一条命令都带失败；藏着的层里的元素不画选中框
+    let ids: HashSet<_> = editor.selection.iter().collect();
     let selected: Vec<_> = page
         .elements
         .iter()
         .filter(|element| {
-            editor.selection.contains(&element.base().id)
-                && !crate::engine::layers::is_hidden(page, element)
+            ids.contains(&element.base().id) && !crate::engine::layers::is_hidden(page, element)
         })
         .collect();
     let selection = if selected.is_empty() {
@@ -490,40 +556,12 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         glue_points = editor.snap_glue.clone();
     }
 
-    let context = field_context(state, &editor.doc)?;
-    let pages = editor
-        .doc
-        .pages
-        .iter()
-        .enumerate()
-        .map(|(index, page)| page_summary(page, index, &state.fonts, context))
-        .collect();
-
-    Ok(SceneDto {
-        doc: DocSummary {
-            id: editor.doc.id.clone(),
-            title: editor.doc.title.clone(),
-            page_count: editor.doc.pages.len() as u32,
-            active_page: editor.doc.active_page as u32,
-            can_undo: editor.history.can_undo(),
-            can_redo: editor.history.can_redo(),
-            dirty: editor.dirty,
-            can_paste: !editor.clipboard.is_empty(),
-            // 文档记住的当前主题：主题画廊照它标出「当前」，撤销套用时跟着回去
-            theme: editor.doc.theme.clone(),
-            workspace: editor
-                .doc
-                .template
-                .as_deref()
-                .and_then(crate::engine::templates::workspace),
-        },
-        page: page_summary(page, editor.doc.active_page, &state.fonts, context),
-        // 未启用时仍能展开日期样式查看示例。手势帧不为禁用的预览构造列表。
-        date_labels: {
-            let source = page.fields.as_ref().and_then(|fields| fields.date);
-            (source.is_some() || editor.gesture.is_none()).then(|| context.date_labels(source))
-        },
+    Ok(crate::engine::dto::GestureFrame {
+        token: editor.gesture_token.clone(),
+        doc_id: editor.doc.id.clone(),
+        page_id: page.id.clone(),
         items,
+        dirty: editor.dirty,
         selection,
         marquee,
         lasso: match &editor.gesture {
@@ -531,19 +569,10 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
             _ => None,
         },
         guides: editor.guides.clone(),
-        pages,
         glue_points,
         waypoints,
-        // 新文字的默认样式取应用设置（「选项」里的默认文字）
-        text_defaults: state.settings.text.text_style(),
-        connector_defaults: Some(state.settings.connector.clone()),
-        content_bounds: ops::content_bounds(page),
-        // 撤销 / 重做下拉要的步骤清单：只是历史条目上的种类与数量，不碰快照
-        history: Some(editor.history.summary()),
-        // 页面上全部图形的自定义连接点：连接点工具照它画标记
         custom_ports: custom_port_dots(page),
-        // 自定义放映方案随场景下发：页面增删之后，方案里的页面下标总是当下有效的
-        slideshows: crate::engine::slideshow::summaries(&editor.doc, &editor.slideshows),
+        content_bounds,
     })
 }
 
