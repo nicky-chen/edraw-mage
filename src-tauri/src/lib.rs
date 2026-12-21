@@ -98,6 +98,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::layers::layer_rename,
         commands::layers::layer_reorder,
         commands::layers::layer_remove,
+        commands::path_edit::path_edit,
         commands::ports::ports_edit,
         commands::export::export_svg,
         commands::export::export_pdf,
@@ -581,6 +582,10 @@ mod tests {
                 json!({ "req": { "id": "", "order": "down", "zoom": 1.0 } }),
             ),
             ("layer_remove", json!({ "req": { "id": "", "zoom": 1.0 } })),
+            (
+                "path_edit",
+                json!({"req":{"id":null,"page_id":"","op":{"kind":"draw","nodes":[],"closed":false},"commit":false}}),
+            ),
             // 连接点工具：重置页面上第一个图形的自定义连接点（模板里的图形没有，空修改）
             (
                 "ports_edit",
@@ -763,6 +768,10 @@ mod tests {
             }
             if matches!(*name, "layer_rename" | "layer_reorder" | "layer_remove") {
                 body["req"]["id"] = json!(layer_id);
+            }
+            if *name == "path_edit" {
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                body["req"]["page_id"] = scene["page"]["id"].clone();
             }
             if *name == "ports_edit" {
                 // 连接点工具只管图形：取当前页第一个图形

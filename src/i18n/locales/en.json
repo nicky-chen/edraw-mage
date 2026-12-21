@@ -1982,5 +1982,11 @@
   "documentReady": {
     "waiting": "Preparing canvas…",
     "failed": "Unable to open canvas"
+  },
+  "pathTool": {
+    "pen": "Click to add points, drag to curve. Click the first point to close, double-click or press Enter to finish, Backspace to remove, Esc to cancel.",
+    "select": "Select a shape to edit its outline",
+    "unsupported": "Select an unlocked, ungrouped basic shape with no internal details",
+    "failed": "Could not edit the path. Try again."
   }
 }

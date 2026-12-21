@@ -14,6 +14,7 @@ pub mod history;
 pub mod image;
 pub mod layers;
 pub mod mermaid;
+pub mod path_edit;
 pub mod ports;
 pub mod project;
 pub mod qrcode;
@@ -126,6 +127,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "layer_rename",
     "layer_reorder",
     "layer_remove",
+    "path_edit",
     "ports_edit",
     "export_svg",
     "export_pdf",

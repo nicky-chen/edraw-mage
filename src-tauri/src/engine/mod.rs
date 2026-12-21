@@ -37,6 +37,7 @@ pub mod model;
 pub mod ops;
 pub mod page_fields;
 #[cfg_attr(not(test), allow(dead_code))]
+pub mod path_edit;
 pub mod ports;
 pub mod protection;
 pub mod qrcode;

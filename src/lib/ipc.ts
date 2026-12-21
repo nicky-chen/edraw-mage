@@ -669,3 +669,10 @@ export function layoutPreview(req:LayoutPlan){
 export function project(req:ProjectRequest){
  return call<ProjectReply>("project",{req});
 }
+
+import type { PathEditRequest } from "./types/bindings/PathEditRequest";
+import type { PathPreview } from "./types/bindings/PathPreview";
+
+export function pathEdit(req: PathEditRequest): Promise<PathPreview> {
+  return call<PathPreview>("path_edit", { req });
+}

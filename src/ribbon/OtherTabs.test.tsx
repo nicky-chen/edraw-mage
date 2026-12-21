@@ -94,7 +94,7 @@ describe("五个选项卡不留空壳", () => {
       insert: 5,
       design: 0,
       view: 0,
-      symbols: 14,
+      symbols: 9,
       advanced: 4,
     };
     for (const tab of OTHER_TABS) {
@@ -858,14 +858,17 @@ describe("符号选项卡", () => {
     }
   });
 
-  it("空选区钢笔 / 锚点、布尔操作六项、符号数据、创建智能形状、保存符号禁用", () => {
+  it("钢笔与四种锚点工具可先选工具再点图形", () => {
+    const {actions} = renderTab("symbols");
+    for(const [name,tool] of [["钢笔工具","penTool"],["移动锚点","moveAnchor"],["添加锚点","addAnchor"],["删除锚点","deleteAnchor"],["转换锚点类型","convertAnchor"]]){
+      fireEvent.click(screen.getByRole("button",{name}));
+      expect(actions.setTool).toHaveBeenLastCalledWith(tool);
+    }
+  });
+
+  it("空选区布尔操作六项、符号数据、创建智能形状、保存符号禁用", () => {
     renderTab("symbols");
     for (const name of [
-      "钢笔工具",
-      "移动锚点",
-      "添加锚点",
-      "删除锚点",
-      "转换锚点类型",
       "联合",
       "合并",
       "剪裁顶层",

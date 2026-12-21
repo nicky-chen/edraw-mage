@@ -396,6 +396,10 @@ const COMMANDS: CommandEntry[] = [
     labelKey: "ribbon.select",
     run: ({ actions }) => actions.setTool("select"),
   },
+  ...(["penTool","moveAnchor","addAnchor","deleteAnchor","convertAnchor"] as const).map<CommandEntry>(tool=>({
+    id:"symbols."+tool, tab:"symbols", groupKey:"ribbon.groups.drawTools",
+    labelKey:"ribbon."+tool,run:({actions})=>actions.setTool(tool),
+  })),
   ...booleanActions.map<CommandEntry>(([key,,operation])=>({
     id:"symbols."+key, tab:"symbols", groupKey:"ribbon.groups.boolean",
     labelKey:"ribbon."+key,run:({actions})=>{

@@ -72,6 +72,7 @@ import { useModifier } from "./shortcuts";
 import { ImageNode } from "./ImageNode";
 import { ExpandedNotes, MetaBadges } from "./MetaBadges";
 import { useNativeImageDrop } from "./useNativeImageDrop";
+import { PathTool, isPathTool } from "./PathTool";
 import { portPressDecision } from "./portTool";
 import { unconstrained, type EditorSession, type GestureModifiers } from "./useEditorSession";
 
@@ -1966,6 +1967,7 @@ export function CanvasStage({
   const hollowSelected = (item: RenderItem) =>
     item.kind === "shape" && item.fill === null && selectedIds.has(item.id);
   const focusId = scene?.selection?.ids.length === 1 ? scene.selection.ids[0] : null;
+  const pathTool = isPathTool(tool);
   const frameTool = tool==="textFrame" || tool==="shapeText" || tool==="textAdjust";
   const frameTarget = frameTool && focusId ? scene?.items.find(item=>item.id===focusId) : undefined;
   const enterFrame = (id:string) => {
@@ -2384,6 +2386,10 @@ export function CanvasStage({
       return false;
     };
 
+    if(pathTool){
+      if(tool!=="penTool")void pick(point.x,point.y,false);
+      return;
+    }
     if (frameTool) {
       if (editing) return;
       const frame=dataAttr(target,"data-text-frame");
@@ -2902,7 +2908,7 @@ export function CanvasStage({
       ? "cursor-grab"
       : formatBrush !== null
         ? "cursor-copy"
-        : tool === "connector" || tool === "draw" || tool === "ports" || tool === "lasso" || tool==="textFrame" || tool==="textAdjust"
+        : tool === "connector" || tool === "draw" || tool === "ports" || tool === "lasso" || pathTool || tool==="textFrame" || tool==="textAdjust"
           ? "cursor-crosshair"
           : tool === "text" || tool==="shapeText"
             ? "cursor-text"
@@ -3083,7 +3089,7 @@ export function CanvasStage({
                   )}
                 </g>
                 {view.actionButton &&
-                  tool !== "ports" && !frameTool &&
+                  tool !== "ports" && !frameTool && !pathTool &&
                   scene &&
                   hoveredItem?.kind === "shape" &&
                   // 「阻止连接」的图形不显示「+」：不能从它拉出相连的新图形
@@ -3099,18 +3105,18 @@ export function CanvasStage({
                     pageBreak={view.pageBreak}
                   />
                 )}
-                {scene && !frameTool && <SelectionOverlay scene={scene} zoom={zoom} />}
+                {scene && !frameTool && !pathTool && <SelectionOverlay scene={scene} zoom={zoom} />}
                 {tool==="textAdjust" && !editing && canFrame(frameTarget) && <TextFrameOverlay item={frameTarget} zoom={zoom}/>}
                 {scene && tool === "ports" && <PortMarkers dots={scene.custom_ports} zoom={zoom} />}
                 {/* 连接点工具只管连接点：选中图形的胶点与悬浮「+」都收起来，免得点错 */}
-                {scene && !frameTool && tool !== "ports" && (
+                {scene && !frameTool && !pathTool && tool !== "ports" && (
                   <GlueMarkers
                     points={scene.glue_points}
                     zoom={zoom}
                     owner={focusId ?? undefined}
                   />
                 )}
-                {view.quickLink && !frameTool &&
+                {view.quickLink && !frameTool && !pathTool &&
                   tool !== "ports" &&
                   hoverGlue?.id === hovered &&
                   hovered !== focusId &&
@@ -3121,7 +3127,7 @@ export function CanvasStage({
                       owner={hovered ?? undefined}
                     />
                   )}
-                {scene && !frameTool && selectedConnector && (
+                {scene && !frameTool && !pathTool && selectedConnector && (
                   <ConnectorHandles
                     item={selectedConnector}
                     waypoints={scene.waypoints}
@@ -3129,6 +3135,15 @@ export function CanvasStage({
                   />
                 )}
                 {scene && <Overlays scene={scene} zoom={zoom} guides={view.guides} />}
+                {scene && pathTool && !editing && (
+                  <PathTool key={JSON.stringify([scene.page.id,tool,tool==="penTool"?null:focusId])}
+                    pageId={scene.page.id} zoom={zoom} tool={tool} panning={spaceHeld}
+                    target={tool==="penTool"?undefined:scene.items.find(item=>item.id===focusId)}
+                    toDoc={toDoc} onCommit={async()=>{
+                      await session.loadScene(zoom);
+                      if(tool==="penTool" && !repeatTool)onToolChange("select");
+                    }}/>
+                )}
                 {rubber && <DrawPreview band={rubber} zoom={zoom} />}
               </svg>
               {frameTool && !editing && (

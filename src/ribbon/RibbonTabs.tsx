@@ -738,13 +738,13 @@ function SymbolsTab() {
           onClick={() => setTool("select")}
         />
         {/* 钢笔 / 锚点需要可编辑路径 */}
-        <PlannedButton iconSize={20} icon="penTool" label={b("penTool")} />
+        <BigButton iconSize={20} icon="penTool" label={b("penTool")} active={tool === "penTool"} onClick={() => setTool("penTool")} />
         <BigButton iconSize={20} icon="pencil" label={b("pencil")}
           active={tool === "draw" && drawTool === "pencil"} onClick={() => setDrawTool("pencil")} />
-        <PlannedButton iconSize={20} icon="moveAnchor" label={b("moveAnchor")} />
-        <PlannedButton iconSize={20} icon="addAnchor" label={b("addAnchor")} />
-        <PlannedButton iconSize={20} icon="deleteAnchor" label={b("deleteAnchor")} />
-        <PlannedButton iconSize={20} icon="convertAnchor" label={b("convertAnchor")} />
+        <BigButton iconSize={20} icon="moveAnchor" label={b("moveAnchor")} active={tool === "moveAnchor"} onClick={() => setTool("moveAnchor")} />
+        <BigButton iconSize={20} icon="addAnchor" label={b("addAnchor")} active={tool === "addAnchor"} onClick={() => setTool("addAnchor")} />
+        <BigButton iconSize={20} icon="deleteAnchor" label={b("deleteAnchor")} active={tool === "deleteAnchor"} onClick={() => setTool("deleteAnchor")} />
+        <BigButton iconSize={20} icon="convertAnchor" label={b("convertAnchor")} active={tool === "convertAnchor"} onClick={() => setTool("convertAnchor")} />
         <div className="ml-2 grid grid-cols-4 gap-x-1" data-symbol-tools="">
           {symbolTools.map(name => {
             const label = t(name === "line" ? "ribbon.tools.line" : "shape." + name);
