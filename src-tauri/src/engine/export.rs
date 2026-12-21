@@ -124,6 +124,24 @@ pub fn embed_image(mime: &str, bytes: &[u8]) -> Option<EmbeddedImage> {
             gray,
         });
     }
+    let (width, height, rgba) = decode_rgba(mime, bytes)?;
+    let mut samples = Vec::with_capacity(rgba.len() / 4 * 3);
+    let mut mask = Vec::with_capacity(rgba.len() / 4);
+    for pixel in rgba.chunks_exact(4) {
+        samples.extend_from_slice(&pixel[..3]);
+        mask.push(pixel[3]);
+    }
+    let alpha = mask.iter().any(|&v| v != 255).then_some(mask);
+    Some(EmbeddedImage::Rgb {
+        width,
+        height,
+        samples,
+        alpha,
+    })
+}
+
+/// 导出与原生画布共用图片解码边界。外部资源一律禁用。
+pub(crate) fn decode_rgba(mime: &str, bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     const MAX_PIXELS: u64 = 24_000_000;
     let (width, height, rgba) = if mime == "image/svg+xml" {
         use resvg::{tiny_skia, usvg};
@@ -157,6 +175,7 @@ pub fn embed_image(mime: &str, bytes: &[u8]) -> Option<EmbeddedImage> {
     } else {
         use image::{ImageFormat, ImageReader, Limits};
         let format = match mime {
+            "image/jpeg" => ImageFormat::Jpeg,
             "image/png" => ImageFormat::Png,
             "image/gif" => ImageFormat::Gif,
             "image/webp" => ImageFormat::WebP,
@@ -174,19 +193,7 @@ pub fn embed_image(mime: &str, bytes: &[u8]) -> Option<EmbeddedImage> {
         let rgba = decoder.decode().ok()?.into_rgba8();
         (w, h, rgba.into_raw())
     };
-    let mut samples = Vec::with_capacity(rgba.len() / 4 * 3);
-    let mut mask = Vec::with_capacity(rgba.len() / 4);
-    for pixel in rgba.chunks_exact(4) {
-        samples.extend_from_slice(&pixel[..3]);
-        mask.push(pixel[3]);
-    }
-    let alpha = mask.iter().any(|&v| v != 255).then_some(mask);
-    Some(EmbeddedImage::Rgb {
-        width,
-        height,
-        samples,
-        alpha,
-    })
+    Some((width, height, rgba))
 }
 
 /// JPEG 的尺寸与通道数。基线、扩展顺序和渐进编码均由 PDF 阅读器解码。

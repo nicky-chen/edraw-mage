@@ -13,7 +13,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 zip = {version="4.6", default-features=false, features=["deflate"]}
 reqwest = { version = "0.13",default-features=false,features=["json","multipart"] }
-image = { version = "=0.25.10", default-features = false, features = ["png", "webp", "gif"] }
+image = { version = "=0.25.10", default-features = false, features = ["png", "webp", "gif", "jpeg"] }
 resvg = { version = "0.45.1", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 base64 = "0.21"
 pdf-writer = "0.16"
@@ -45,7 +45,7 @@ tauri-plugin-window-state = "2"
 tauri-plugin-log = "2"
 i_overlay = "4.5.2"
 wgpu = { version = "26.0.1", default-features = false, features = ["metal", "dx12", "vulkan"] }
-vello_svg = { version = "0.8", default-features = false, features = ["wgpu"] }
+vello = { version = "0.6", default-features = false, features = ["wgpu"] }
 pollster = "0.4"
 
 [features]

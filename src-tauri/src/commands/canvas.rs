@@ -57,18 +57,42 @@ pub fn handle_native_canvas(
         return Err(AppError::InvalidInput("视口图元过多".into()));
     }
     let items: Vec<_> = hits.into_iter().map(|(_, item)| item.clone()).collect();
-    if items
-        .iter()
-        .any(|item| item.href.is_some() || item.shadow.is_some() || item.pattern.is_some())
-    {
-        return Err(AppError::InvalidInput("当前内容需要 SVG 绘制".into()));
-    }
     Ok(items)
 }
 
-pub fn prepare(state: &SharedState, req: &CanvasRequest) -> AppResult<Vec<RenderItem>> {
+pub fn prepare(state: &SharedState, req: &CanvasRequest) -> AppResult<canvas::Batch> {
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex, Weak},
+    };
+    // 资源 ID 不可变。仅可见帧持有强引用，离屏后释放解码缓存与原始字节。
+    static CACHE: Mutex<Option<HashMap<String, Weak<crate::database::AssetRecord>>>> =
+        Mutex::new(None);
     let guard = state.lock().map_err(|_| AppError::StateLock)?;
-    handle_native_canvas(&guard, req)
+    let items = handle_native_canvas(&guard, req)?;
+    let mut assets = HashMap::new();
+    let mut lock = CACHE.lock().map_err(|_| AppError::StateLock)?;
+    let cache = lock.get_or_insert_with(HashMap::new);
+    cache.retain(|_, v| v.strong_count() > 0);
+    for href in items.iter().filter_map(|i| i.href.as_ref()) {
+        let Some(id) = href.strip_prefix("asset:") else {
+            return Err(AppError::InvalidInput("图片引用无效".into()));
+        };
+        let record = if let Some(a) = cache.get(id).and_then(Weak::upgrade) {
+            a
+        } else {
+            let a = Arc::new(
+                guard
+                    .db
+                    .load_asset(id)?
+                    .ok_or_else(|| AppError::NotFound(id.into()))?,
+            );
+            cache.insert(id.into(), Arc::downgrade(&a));
+            a
+        };
+        assets.insert(href.clone(), record);
+    }
+    Ok(canvas::Batch { items, assets })
 }
 
 #[tauri::command]
@@ -197,15 +221,95 @@ mod tests {
         };
         for offset in [0, 7] {
             req.left = offset as f64;
-            let frame = canvas::draw(req.clone(), items.clone()).unwrap();
+            let frame = canvas::draw(
+                req.clone(),
+                canvas::Batch {
+                    items: items.clone(),
+                    assets: Default::default(),
+                },
+            )
+            .unwrap();
             assert_eq!(frame.len(), 69 * 45 * 4);
             assert_eq!(at(&frame, offset + 1), [0; 4]);
             assert_eq!(at(&frame, offset + 10), [255, 0, 0, 255]);
             assert_eq!(at(&frame, offset + 25), [0, 0, 255, 255]);
         }
         items[1].fill_opacity = 0.5;
-        let frame = canvas::draw(req, items).unwrap();
+        let frame = canvas::draw(
+            req,
+            canvas::Batch {
+                items,
+                assets: Default::default(),
+            },
+        )
+        .unwrap();
         assert_eq!(at(&frame, 49)[2], 255);
         assert!(matches!(at(&frame, 49)[3], 127 | 128));
+    }
+
+    #[test]
+    #[ignore = "需要硬件 GPU"]
+    fn hardware_brushes_shadow_and_asset_pixels() {
+        use crate::engine::{
+            fill_tiles,
+            model::{FillKind, Shadow, ShadowKind, TileStyle},
+            render::LinearGradient,
+        };
+        let (state, req) = example();
+        let mut i = handle_native_canvas(&state, &req).unwrap().remove(0);
+        let render = |i: &RenderItem, assets| {
+            canvas::draw(
+                req.clone(),
+                canvas::Batch {
+                    items: vec![i.clone()],
+                    assets,
+                },
+            )
+            .unwrap()
+        };
+        let px = |bytes: &[u8], x: usize| -> [u8; 4] {
+            let n = (12 * 69 + x) * 4;
+            bytes[n..n + 4].try_into().unwrap()
+        };
+        i.gradient = Some(LinearGradient {
+            from: "#ff0000".into(),
+            to: "#0000ff".into(),
+            angle: 0.,
+            x1: 0.,
+            y1: 0.,
+            x2: 30.,
+            y2: 0.,
+        });
+        i.shadow = Some(Shadow {
+            color: "#000000".into(),
+            opacity: 0.8,
+            offset_x: 9.,
+            offset_y: 0.,
+            blur: 2.,
+            shadow_kind: ShadowKind::Outer,
+        });
+        let pixels = render(&i, Default::default());
+        assert!(px(&pixels, 8)[0] > 200 && px(&pixels, 30)[2] > 200 && px(&pixels, 38)[3] > 100);
+        i.gradient = None;
+        i.shadow = None;
+        i.pattern = Some(fill_tiles::paint(
+            FillKind::Pattern,
+            TileStyle::Vertical,
+            "#000000",
+            "#ffffff",
+        ));
+        let pixels = render(&i, Default::default());
+        assert!(
+            (6..32).any(|x| px(&pixels, x)[0] < 200) && (6..32).any(|x| px(&pixels, x)[0] > 240)
+        );
+        i.pattern = None;
+        i.fill = None;
+        i.href = Some("asset:fixture".into());
+        let asset=crate::database::AssetRecord{id:"fixture".into(),mime:"image/svg+xml".into(),width:4,height:4,data:br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="lime"/></svg>"#.to_vec()};
+        let pixels = render(
+            &i,
+            std::collections::HashMap::from([("asset:fixture".into(), std::sync::Arc::new(asset))]),
+        );
+        assert_eq!(px(&pixels, 18), [0, 255, 0, 255]);
     }
 }

@@ -40,8 +40,7 @@ export function SceneSurface({
     if (
       w > 4096 ||
       h > 4096 ||
-      w * h > 8388608 ||
-      visible.some((i) => i.kind === "image" || i.shadow || i.pattern)
+      w * h > 8388608
     )
       return "unsupported";
     return {

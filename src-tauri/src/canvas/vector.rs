@@ -1,0 +1,401 @@
+//! 把引擎的路径、笔刷和文字行编码成可重复提交的绘制指令。只有路径数据在缓存未命中时解析一次。
+use super::{unavailable, AppResult, HashMap, RenderItem};
+use crate::{
+    database::AssetRecord,
+    engine::{
+        export::decode_rgba,
+        model::{LineCap, ShadowKind},
+        render::{RenderItemKind, TextLine},
+        text::{OutlineCmd, SystemFonts, TextMeasurer},
+    },
+};
+use resvg::tiny_skia as sk;
+use std::sync::Arc;
+use vello::{
+    kurbo::{Affine, BezPath, Cap, Join, PathEl, Rect, Shape, Stroke},
+    peniko::{
+        Blob, Color, Extend, Fill, Gradient, ImageAlphaType, ImageBrush, ImageData, ImageFormat,
+    },
+    Scene,
+};
+
+fn color(s: &str, opacity: f64) -> AppResult<Color> {
+    let c = s.parse::<Color>().map_err(unavailable)?;
+    Ok(c.multiply_alpha(opacity as f32))
+}
+fn image(width: u32, height: u32, bytes: Vec<u8>, alpha_type: ImageAlphaType) -> ImageBrush {
+    ImageData {
+        width,
+        height,
+        data: Blob::new(Arc::new(bytes)),
+        format: ImageFormat::Rgba8,
+        alpha_type,
+    }
+    .into()
+}
+struct Glyph {
+    path: BezPath,
+    advance: f64,
+    em: f64,
+}
+pub(super) struct Resources {
+    fonts: SystemFonts,
+    glyphs: HashMap<(String, char), Option<Glyph>>,
+    images: HashMap<String, (Arc<AssetRecord>, ImageBrush)>,
+}
+impl Resources {
+    pub fn new() -> Self {
+        Self {
+            fonts: SystemFonts::new(),
+            glyphs: HashMap::new(),
+            images: HashMap::new(),
+        }
+    }
+    pub fn update(&mut self, assets: HashMap<String, Arc<AssetRecord>>) -> AppResult<()> {
+        self.images.retain(|k, _| assets.contains_key(k));
+        let mut pixels = 0u64;
+        for (k, a) in assets {
+            pixels += u64::from(a.width) * u64::from(a.height);
+            if pixels > 32_000_000 {
+                return Err(unavailable("图片缓存超限"));
+            }
+            if let std::collections::hash_map::Entry::Vacant(e) = self.images.entry(k) {
+                let (w, h, bytes) =
+                    decode_rgba(&a.mime, &a.data).ok_or_else(|| unavailable("图片解码失败"))?;
+                if w > 8192 || h > 8192 {
+                    return Err(unavailable("纹理过大"));
+                }
+                e.insert((a, image(w, h, bytes, ImageAlphaType::Alpha)));
+            }
+        }
+        Ok(())
+    }
+    pub fn encode(&mut self, i: &RenderItem) -> AppResult<Scene> {
+        let mut scene = Scene::new();
+        let pos = Affine::translate((i.x, i.y));
+        let base =
+            pos * Affine::rotate_about(i.rotation.to_radians(), (i.width / 2., i.height / 2.));
+        let mut t = base;
+        if i.flip_h {
+            t = t * Affine::translate((i.width, 0.)) * Affine::scale_non_uniform(-1., 1.);
+        }
+        if i.flip_v {
+            t = t * Affine::translate((0., i.height)) * Affine::scale_non_uniform(1., -1.);
+        }
+        let path = match &i.path {
+            Some(d) => BezPath::from_svg(d).map_err(unavailable)?,
+            None if matches!(i.kind, RenderItemKind::Text | RenderItemKind::Image) => {
+                Rect::new(0., 0., i.width, i.height).to_path(0.1)
+            }
+            _ => BezPath::new(),
+        };
+        let ink = color(&i.stroke, i.stroke_opacity)?;
+        let pen = Stroke::new(i.stroke_width)
+            .with_join(Join::Round)
+            .with_caps(match i.line_cap.unwrap_or_default() {
+                LineCap::Butt => Cap::Butt,
+                LineCap::Round => Cap::Round,
+                LineCap::Square => Cap::Square,
+            })
+            .with_dashes(
+                0.,
+                i.stroke_dasharray
+                    .iter()
+                    .flat_map(|s| s.split([',', ' ']))
+                    .filter_map(|s| s.parse::<f64>().ok())
+                    .filter(|x| *x > 0.),
+            );
+        let inner = i
+            .shadow
+            .as_ref()
+            .is_some_and(|s| s.shadow_kind == ShadowKind::Inner);
+        if !inner {
+            shadow(&mut scene, i, t, &path)?;
+        }
+        if let Some(k) = &i.href {
+            let (_, img) = self.images.get(k).ok_or_else(|| unavailable("图片缺失"))?;
+            scene.draw_image(
+                img,
+                t * Affine::scale_non_uniform(
+                    i.width / img.image.width as f64,
+                    i.height / img.image.height as f64,
+                ),
+            );
+        }
+        if let Some(g) = &i.gradient {
+            let colors = [
+                color(&g.from, i.fill_opacity)?,
+                color(&g.to, i.fill_opacity)?,
+            ];
+            let grad =
+                Gradient::new_linear((g.x1, g.y1), (g.x2, g.y2)).with_stops(colors.as_slice());
+            scene.fill(Fill::NonZero, t, &grad, None, &path);
+        } else if let Some(p) = &i.pattern {
+            let mut tile = sk::Pixmap::new(
+                (p.width * 4.).round() as u32,
+                (p.height * 4.).round() as u32,
+            )
+            .ok_or_else(|| unavailable("图块无效"))?;
+            tile.fill(sk_color(&p.background)?);
+            let mut paint = sk::Paint::default();
+            paint.set_color(sk_color(&p.foreground)?);
+            for s in &p.shapes {
+                let shape = sk_path(&BezPath::from_svg(&s.d).map_err(unavailable)?)?;
+                let scale = sk::Transform::from_scale(4., 4.);
+                if let Some(w) = s.stroke {
+                    tile.stroke_path(
+                        &shape,
+                        &paint,
+                        &sk::Stroke {
+                            width: w as f32,
+                            line_cap: sk::LineCap::Round,
+                            line_join: sk::LineJoin::Round,
+                            ..Default::default()
+                        },
+                        scale,
+                        None,
+                    );
+                } else {
+                    tile.fill_path(&shape, &paint, sk::FillRule::Winding, scale, None);
+                }
+            }
+            let brush = image(
+                tile.width(),
+                tile.height(),
+                tile.take(),
+                ImageAlphaType::AlphaPremultiplied,
+            )
+            .with_extend(Extend::Repeat)
+            .with_alpha(i.fill_opacity as f32);
+            scene.fill(Fill::NonZero, t, &brush, Some(Affine::scale(0.25)), &path);
+        } else if let Some(fill) = &i.fill {
+            scene.fill(Fill::NonZero, t, color(fill, i.fill_opacity)?, None, &path);
+        }
+        if inner {
+            shadow(&mut scene, i, t, &path)?;
+        }
+        if i.stroke_width > 0. {
+            scene.stroke(&pen, t, ink, None, &path);
+            if let Some(d) = &i.detail_path {
+                scene.stroke(
+                    &pen,
+                    t,
+                    ink,
+                    None,
+                    &BezPath::from_svg(d).map_err(unavailable)?,
+                );
+            }
+        }
+        if let Some(d) = &i.marker_path {
+            scene.fill(
+                Fill::NonZero,
+                t,
+                ink,
+                None,
+                &BezPath::from_svg(d).map_err(unavailable)?,
+            );
+        }
+        for line in &i.text {
+            self.text(&mut scene, base, line)?;
+        }
+        Ok(scene)
+    }
+    fn text(&mut self, scene: &mut Scene, base: Affine, l: &TextLine) -> AppResult<()> {
+        let s = &l.style;
+        let t =
+            base * Affine::rotate_about(l.rotation.unwrap_or_default().to_radians(), (l.x, l.y));
+        if let (Some(b), Some(c)) = (&l.highlight, &s.highlight) {
+            scene.fill(
+                Fill::NonZero,
+                t,
+                color(c, 1.)?,
+                None,
+                &Rect::new(b.min_x, b.min_y, b.max_x, b.max_y),
+            );
+        }
+        let em = s.font_size;
+        let baseline = l.y - l.baseline_shift
+            + em * self
+                .fonts
+                .font_metrics(s)
+                .map_or(0.35, |m| (m.ascender + m.descender) * 0.5 / m.units_per_em);
+        let ink = color(&s.color, 1.)?;
+        let mut x = l.x;
+        for ch in l.content.chars() {
+            if self.glyphs.len() >= 8192 {
+                self.glyphs.clear();
+            }
+            let g = self
+                .glyphs
+                .entry((s.font_family.clone(), ch))
+                .or_insert_with(|| {
+                    let glyph = self.fonts.glyph_outline(s, ch)?;
+                    let mut path = BezPath::new();
+                    let pt = |p: crate::engine::geom::Point| (p.x, -p.y);
+                    for c in glyph.cmds {
+                        match c {
+                            OutlineCmd::Move(p) => path.move_to(pt(p)),
+                            OutlineCmd::Line(p) => path.line_to(pt(p)),
+                            OutlineCmd::Quad(a, b) => path.quad_to(pt(a), pt(b)),
+                            OutlineCmd::Cubic(a, b, c) => path.curve_to(pt(a), pt(b), pt(c)),
+                            OutlineCmd::Close => path.close_path(),
+                        }
+                    }
+                    Some(Glyph {
+                        path,
+                        advance: glyph.advance,
+                        em: glyph.units_per_em.max(1.),
+                    })
+                });
+            let Some(g) = g else {
+                if !ch.is_whitespace() {
+                    return Err(unavailable("字形缺失"));
+                }
+                x += self.fonts.measure(s, &ch.to_string());
+                continue;
+            };
+            let k = em / g.em;
+            let tr = t * Affine::new([k, 0., if s.italic { -0.2 * k } else { 0. }, k, x, baseline]);
+            scene.fill(Fill::NonZero, tr, ink, None, &g.path);
+            if s.bold {
+                scene.stroke(
+                    &Stroke::new(g.em * 0.035).with_join(Join::Round),
+                    tr,
+                    ink,
+                    None,
+                    &g.path,
+                );
+            }
+            x += g.advance * k * if s.bold { 1.06 } else { 1. };
+        }
+        for (on, dy) in [
+            (s.underline, 0.2),
+            (s.strike, -0.3),
+            (s.overline.unwrap_or_default(), -0.88),
+        ] {
+            if on {
+                let y = baseline + em * dy;
+                scene.fill(
+                    Fill::NonZero,
+                    t,
+                    ink,
+                    None,
+                    &Rect::new(l.x, y, l.x + l.width, y + em * 0.06),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+fn sk_color(s: &str) -> AppResult<sk::Color> {
+    let c = color(s, 1.)?.to_rgba8();
+    Ok(sk::Color::from_rgba8(c.r, c.g, c.b, c.a))
+}
+fn sk_path(path: &BezPath) -> AppResult<sk::Path> {
+    let mut b = sk::PathBuilder::new();
+    for el in path.iter() {
+        match el {
+            PathEl::MoveTo(p) => b.move_to(p.x as _, p.y as _),
+            PathEl::LineTo(p) => b.line_to(p.x as _, p.y as _),
+            PathEl::QuadTo(a, p) => b.quad_to(a.x as _, a.y as _, p.x as _, p.y as _),
+            PathEl::CurveTo(a, c, p) => {
+                b.cubic_to(a.x as _, a.y as _, c.x as _, c.y as _, p.x as _, p.y as _)
+            }
+            PathEl::ClosePath => b.close(),
+        }
+    }
+    b.finish().ok_or_else(|| unavailable("空轮廓"))
+}
+
+// 任意轮廓的柔边先生成局部透明度蒙版，随图元场景缓存。平移视口不重新模糊。
+fn shadow(scene: &mut Scene, i: &RenderItem, t: Affine, path: &BezPath) -> AppResult<()> {
+    let Some(s) = &i.shadow else { return Ok(()) };
+    let inner = s.shadow_kind == ShadowKind::Inner;
+    let origin = Affine::translate((i.x, i.y));
+    let local = origin.inverse() * t;
+    let transform = if let Some(p) = &i.perspective {
+        let a: Vec<f64> = p
+            .matrix
+            .split_whitespace()
+            .filter_map(|v| v.parse().ok())
+            .collect();
+        Affine::new(a.try_into().map_err(|_| unavailable("投影矩阵无效"))?) * local
+    } else {
+        Affine::translate((s.offset_x, s.offset_y)) * local
+    };
+    let shape = transform * path;
+    let b = shape
+        .bounding_box()
+        .inflate(s.blur * 2. + 1., s.blur * 2. + 1.);
+    let b = if inner {
+        b.union((local * path).bounding_box())
+    } else {
+        b
+    };
+    let scale = 2f64.min(1536. / b.width().max(b.height()));
+    let (w, h) = (
+        (scale * b.width()).ceil() as u32,
+        (scale * b.height()).ceil() as u32,
+    );
+    let map = Affine::scale(scale) * Affine::translate((-b.x0, -b.y0));
+    let mut mask = sk::Pixmap::new(w, h).ok_or_else(|| unavailable("阴影尺寸无效"))?;
+    let mut paint = sk::Paint::default();
+    if let Some(p) = &i.perspective {
+        let grad = map * transform;
+        let point = |x, y| {
+            let q = grad * vello::kurbo::Point::new(x, y);
+            sk::Point::from_xy(q.x as _, q.y as _)
+        };
+        paint.shader = sk::LinearGradient::new(
+            point(p.x1, p.y1),
+            point(p.x2, p.y2),
+            vec![
+                sk::GradientStop::new(0., sk::Color::BLACK),
+                sk::GradientStop::new(1., sk::Color::TRANSPARENT),
+            ],
+            sk::SpreadMode::Pad,
+            sk::Transform::identity(),
+        )
+        .ok_or_else(|| unavailable("投影渐变无效"))?;
+    }
+    mask.fill_path(
+        &sk_path(&(map * shape))?,
+        &paint,
+        sk::FillRule::Winding,
+        sk::Transform::identity(),
+        None,
+    );
+    let alpha = image::GrayImage::from_fn(w, h, |x, y| {
+        image::Luma([mask.pixels()[(y * w + x) as usize].alpha()])
+    });
+    let alpha = if s.blur > 0. {
+        image::imageops::fast_blur(&alpha, (s.blur * scale * 0.5) as f32)
+    } else {
+        alpha
+    };
+    let c = color(&s.color, s.opacity)?.to_rgba8();
+    let bytes = alpha
+        .into_raw()
+        .into_iter()
+        .flat_map(|a| {
+            [
+                c.r,
+                c.g,
+                c.b,
+                ((if inner { 255 - a } else { a }) as u16 * c.a as u16 / 255) as u8,
+            ]
+        })
+        .collect();
+    if inner {
+        scene.push_clip_layer(t, path);
+    }
+    scene.draw_image(
+        &image(w, h, bytes, ImageAlphaType::Alpha),
+        origin * map.inverse(),
+    );
+    if inner {
+        scene.pop_layer();
+    }
+    Ok(())
+}

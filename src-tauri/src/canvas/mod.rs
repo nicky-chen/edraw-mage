@@ -1,17 +1,15 @@
 //! 原生离屏画布。引擎的矢量项逐个编码为可重用的 Vello 场景，缩放和平移只改变合成变换。
 //! GPU 资源按进程延迟建立，不持有编辑器、SQLite 连接或窗口句柄。
 use crate::{
-    engine::render::{items_svg, RenderItem},
+    engine::render::RenderItem,
     error::{AppError, AppResult},
 };
 use std::{
     collections::HashMap,
     sync::{mpsc, Mutex},
 };
-use vello_svg::{
-    usvg,
-    vello::{self, kurbo::Affine},
-};
+mod vector;
+use vello::kurbo::Affine;
 use wgpu::{Device, Queue, TextureUsages};
 
 #[derive(Debug, Clone, serde::Deserialize, ts_rs::TS)]
@@ -35,7 +33,12 @@ fn unavailable(err: impl std::fmt::Display) -> AppError {
     AppError::InvalidInput(format!("GPU 画布不可用: {err}"))
 }
 
-pub fn draw(req: CanvasRequest, items: Vec<RenderItem>) -> AppResult<Vec<u8>> {
+pub struct Batch {
+    pub items: Vec<RenderItem>,
+    pub assets: HashMap<String, std::sync::Arc<crate::database::AssetRecord>>,
+}
+
+pub fn draw(req: CanvasRequest, Batch { items, assets }: Batch) -> AppResult<Vec<u8>> {
     if items.is_empty() {
         return Ok(vec![0; (req.width * req.height * 4) as usize]);
     }
@@ -45,6 +48,7 @@ pub fn draw(req: CanvasRequest, items: Vec<RenderItem>) -> AppResult<Vec<u8>> {
         *gpu = Some(pollster::block_on(Canvas::new())?);
     }
     let canvas = gpu.as_mut().unwrap();
+    canvas.resources.update(assets)?;
     let scene = canvas.compose(&req, items)?;
     let result = canvas.paint(&req, &scene);
     if result.is_err() {
@@ -57,7 +61,7 @@ struct Canvas {
     device: Device,
     queue: Queue,
     renderer: vello::Renderer,
-    fonts: Option<std::sync::Arc<usvg::fontdb::Database>>,
+    resources: vector::Resources,
     visible: HashMap<String, (RenderItem, vello::Scene)>,
     target: Option<Target>,
 }
@@ -91,7 +95,7 @@ impl Canvas {
             device,
             queue,
             renderer,
-            fonts: None,
+            resources: vector::Resources::new(),
             visible: HashMap::new(),
             target: None,
         })
@@ -113,57 +117,13 @@ impl Canvas {
             }
             let part = match self.visible.remove(&item.id) {
                 Some((prior, part)) if prior == item => part,
-                _ => self.encode(&item)?,
+                _ => self.resources.encode(&item)?,
             };
             frame.append(&part, Some(transform));
             next.insert(item.id.clone(), (item, part));
         }
         self.visible = next;
         Ok(frame)
-    }
-
-    fn encode(&mut self, item: &RenderItem) -> AppResult<vello::Scene> {
-        let mut options = usvg::Options::default();
-        options.image_href_resolver.resolve_string = Box::new(|_, _| None);
-        if !item.text.is_empty() {
-            options.fontdb = self
-                .fonts
-                .get_or_insert_with(|| {
-                    let mut db = usvg::fontdb::Database::new();
-                    db.load_system_fonts();
-                    // 缺少文档指定字体时，优先选择可用的中文无衬线字体。
-                    for family in [
-                        "PingFang SC",
-                        "Microsoft YaHei",
-                        "Noto Sans CJK SC",
-                        "Arial",
-                        "DejaVu Sans",
-                    ] {
-                        if db
-                            .faces()
-                            .any(|face| face.families.iter().any(|(name, _)| name == family))
-                        {
-                            db.set_serif_family(family);
-                            break;
-                        }
-                    }
-                    std::sync::Arc::new(db)
-                })
-                .clone();
-        }
-        // 已有导出器负责描边、镜像、文字基线与渐变。这里不生成位图，路径由 GPU 栅格化。
-        let svg = items_svg(
-            vec![item.clone()],
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">"#.into(),
-        ) + "</svg>";
-        let tree = usvg::Tree::from_str(&svg, &options).map_err(unavailable)?;
-        let mut scene = vello::Scene::new();
-        let mut unsupported = false;
-        vello_svg::append_tree_with(&mut scene, &tree, &mut |_, _| unsupported = true);
-        if unsupported {
-            return Err(unavailable("图元需要 SVG"));
-        }
-        Ok(scene)
     }
 
     fn paint(&mut self, req: &CanvasRequest, scene: &vello::Scene) -> AppResult<Vec<u8>> {
