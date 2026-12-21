@@ -2534,7 +2534,7 @@ export function CanvasStage({
                 width={page.width * zoom}
                 height={page.height * zoom}
                 viewBox={`0 0 ${page.width} ${page.height}`}
-                className="absolute bg-canvas-paper shadow-md"
+                className="absolute select-none bg-canvas-paper shadow-md"
                 style={{
                   left: origin.x,
                   top: origin.y,

@@ -69,6 +69,19 @@ try {
         .click();
       await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
     }
+    const shot = async (state) => {
+      if (!process.env.EM_SHOTS) return;
+      const center = await xy(0, 0);
+      await p.screenshot({
+        path: join(process.env.EM_SHOTS, (native ? "gpu" : "svg") + "-" + state + ".png"),
+        clip: {
+          x: Math.round(center[0]) - 300,
+          y: Math.round(center[1]) - 162,
+          width: 600,
+          height: 324,
+        },
+      });
+    };
     const xy = async (dx, dy) =>
       page.evaluate(
         (node, [cx, cy]) => {
@@ -89,9 +102,12 @@ try {
     await click(-120, 0);
     await handles.first().waitFor();
     assert.equal(await handles.count(), 9);
+    await shot("selected");
     await click(-120, 0, 2);
     await input.waitFor();
     assert.equal(await input.innerText(), "审批");
+    await shot("editing");
+    assert.equal(await p.evaluate(() => window.getSelection()?.toString()), "审批");
     assert.equal(await handles.count(), 0);
     assert.equal(await p.locator("[data-glue]").count(), 0);
     await p.keyboard.press("Escape");
@@ -113,6 +129,7 @@ try {
     assert.equal(await ends.count(), 2);
     assert.equal(await p.locator('[data-bound="true"]').count(), 2);
     assert.equal((await scene()).selection.ids[0], line);
+    await shot("line");
     await click(0, 0, 2);
     await input.waitFor();
     assert.equal(await ends.count(), 0);
@@ -148,6 +165,12 @@ try {
     for (const axis of ["x", "y"])
       assert.equal(await guides.locator('line[data-axis="' + axis + '"]').count(), 3);
     assert.notEqual(await guides.evaluate((g) => getComputedStyle(g).stroke), "none");
+    await shot("guides");
+    assert.equal(
+      await p.evaluate(() => window.getSelection()?.toString()),
+      "",
+      "拖动图形时不应选中 SVG 原文",
+    );
     await p.keyboard.down("Alt");
     await guides.waitFor({ state: "hidden" });
     await p.keyboard.up("Alt");
