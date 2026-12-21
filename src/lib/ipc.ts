@@ -722,3 +722,7 @@ export function nativeCanvas(req: CanvasRequest): Promise<Uint8Array> {
 export function sceneHit(req: PickRequest): Promise<string | null> {
   return call<string | null>("scene_hit", { req });
 }
+
+export function viewPreferences(req: import("./types/bindings/ViewPreferences").ViewPreferences) {
+  return call<[string, string][]>("view_preferences", { req });
+}

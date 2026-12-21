@@ -1,3 +1,4 @@
+import { preferences } from "@/preferences";
 import { SpellDialog } from "@/ribbon/SpellDialog";
 import {branchShortcut} from "@/lib/shortcuts";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
@@ -211,7 +212,7 @@ const NOTHING_USED: LastUsedStyle = { fill: null, stroke: null, shadow: null };
 /** 读回「上次使用的值」：存坏了就当没用过。 */
 function readLastUsed(): LastUsedStyle {
   try {
-    return parseLastUsedStyle(JSON.parse(window.localStorage.getItem(LAST_USED_KEY) ?? "null"));
+    return parseLastUsedStyle(JSON.parse(preferences.getItem(LAST_USED_KEY) ?? "null"));
   } catch {
     return NOTHING_USED;
   }
@@ -219,7 +220,7 @@ function readLastUsed(): LastUsedStyle {
 
 function readKeepRatio(): boolean {
   try {
-    return window.localStorage.getItem(KEEP_RATIO_KEY) === "true";
+    return preferences.getItem(KEEP_RATIO_KEY) === "true";
   } catch {
     return false;
   }
@@ -255,7 +256,7 @@ function arrangeShortcut(event: KeyboardEvent, allLocked: boolean): ArrangeActio
 const REPEAT_TOOL_KEY = "editor.repeatTool";
 function readRepeatTool(): boolean {
   try {
-    return window.localStorage.getItem(REPEAT_TOOL_KEY) === "true";
+    return preferences.getItem(REPEAT_TOOL_KEY) === "true";
   } catch {
     return false;
   }
@@ -282,7 +283,7 @@ const LEGACY_SEEN_CATEGORIES = ["basic", "arrow", "flowchart", "callout", "frame
 const LIBRARY_MEMORY_KEY = "library.categories";
 function readLibraryMemory(key:string): LibraryMemory | null {
   try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
+    const stored: unknown = JSON.parse(preferences.getItem(key) ?? "null");
     const strings = (value: unknown): string[] =>
       Array.isArray(value) ? (value.filter((id) => typeof id === "string") as string[]) : [];
     // 旧格式：只有加入了的分类的数组，没记过的都当见过
@@ -312,7 +313,7 @@ const VIEW_KEY = "editor.view";
 function readViewSettings(): ViewSettings {
   const view = { ...DEFAULT_VIEW };
   try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(VIEW_KEY) ?? "null");
+    const stored: unknown = JSON.parse(preferences.getItem(VIEW_KEY) ?? "null");
     if (typeof stored !== "object" || stored === null) return view;
     const record = stored as Record<string, unknown>;
     view.gridNumbers = readGridNumbers(record.gridNumbers);
@@ -333,14 +334,14 @@ function readViewSettings(): ViewSettings {
 const PANEL_MEMORY_KEY = "editor.panel";
 function persistPanel(id: PanelId) {
   try {
-    window.localStorage.setItem(PANEL_MEMORY_KEY, id);
+    preferences.setItem(PANEL_MEMORY_KEY, id);
   } catch {
     // 存不下就只在本次会话里记得
   }
 }
 function readLastPanel(): PanelId {
   try {
-    const stored = window.localStorage.getItem(PANEL_MEMORY_KEY);
+    const stored = preferences.getItem(PANEL_MEMORY_KEY);
     return stored === "style" || stored === "slides" || stored === "properties" ? stored : "guide";
   } catch {
     return "guide";
@@ -565,7 +566,7 @@ export function EditorView({
   useEffect(() => writeRulerUnit(rulerUnit), [rulerUnit]);
   const [lastUsed, setLastUsed] = useState<LastUsedStyle>(readLastUsed);
   useEffect(() => {
-    window.localStorage.setItem(LAST_USED_KEY, JSON.stringify(lastUsed));
+    preferences.setItem(LAST_USED_KEY, JSON.stringify(lastUsed));
   }, [lastUsed]);
   const rememberLastUsed = useCallback(
     (patch: Partial<LastUsedStyle>) => setLastUsed((current) => ({ ...current, ...patch })),
@@ -573,7 +574,7 @@ export function EditorView({
   );
   const [keepRatio, setKeepRatioState] = useState(readKeepRatio);
   useEffect(() => {
-    window.localStorage.setItem(KEEP_RATIO_KEY, String(keepRatio));
+    preferences.setItem(KEEP_RATIO_KEY, String(keepRatio));
   }, [keepRatio]);
 
   // 样式面板所在的页签；功能区弹层底部的「填充选项…」经 openStyleTab 打开面板并落到对应页签
@@ -864,7 +865,7 @@ export function EditorView({
   // 画布显示开关：改了就记到本地，下次打开还是这样
   const [view, setViewState] = useState<ViewSettings>(readViewSettings);
   useEffect(() => {
-    window.localStorage.setItem(
+    preferences.setItem(
       VIEW_KEY,
       JSON.stringify({
         ...Object.fromEntries(PERSISTED_VIEW.map((key) => [key, view[key]])),
@@ -890,7 +891,7 @@ export function EditorView({
     (next: string[]) => {
       const memory = { added: next, seen: catalogIds };
       setLibraryMemory(memory);
-      window.localStorage.setItem(libraryKey, JSON.stringify(memory));
+      preferences.setItem(libraryKey, JSON.stringify(memory));
     },
     [catalogIds,libraryKey],
   );
@@ -998,7 +999,7 @@ export function EditorView({
   // 重复当前工具：改了就记到本地
   useEffect(() => {
     try {
-      window.localStorage.setItem(REPEAT_TOOL_KEY, JSON.stringify(repeatTool));
+      preferences.setItem(REPEAT_TOOL_KEY, JSON.stringify(repeatTool));
     } catch {
       // 存不进去（隐私模式 / 禁用了本地存储）：本次运行内照常生效
     }

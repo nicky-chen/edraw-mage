@@ -1,3 +1,4 @@
+import { preferences } from "@/preferences";
 import { templateChart } from "@/lib/chartSpec";
 import { ProjectContext, useProjectFiles } from "@/components/Projects";
 import { AiContext } from "@/components/LocalAi";
@@ -98,7 +99,7 @@ export default function App() {
    */
   const [tabOrder, setTabOrder] = useState<string[]>(() => {
     try {
-      const raw = window.localStorage.getItem("editor.tabOrder");
+      const raw = preferences.getItem("editor.tabOrder");
       const parsed: unknown = raw ? JSON.parse(raw) : [];
       return Array.isArray(parsed)
         ? parsed.filter((id): id is string => typeof id === "string")
@@ -108,7 +109,7 @@ export default function App() {
     }
   });
   useEffect(() => {
-    window.localStorage.setItem("editor.tabOrder", JSON.stringify(tabOrder));
+    preferences.setItem("editor.tabOrder", JSON.stringify(tabOrder));
   }, [tabOrder]);
   const orderedTabs = useMemo(() => {
     if (tabOrder.length === 0) return tabs;

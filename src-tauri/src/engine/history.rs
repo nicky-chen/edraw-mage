@@ -65,8 +65,39 @@ struct Gesture {
     kind: Option<HistoryKind>,
 }
 
+/// 与撤销合并无关，每次变更按实际写入的页和下标记录。
+#[derive(Debug)]
+pub(crate) enum Revision {
+    Document,
+    Page(String),
+    Elements(String, Vec<usize>),
+}
+
+impl Revision {
+    fn of(change: &ChangeSet) -> Self {
+        if let [p] = change.pages.as_slice() {
+            if p.before.is_some() && p.after.is_some() && p.before_index == p.after_index {
+                return Self::Page(p.id.clone());
+            }
+        }
+        let Some(id) = &change.page_id else {
+            return Self::Document;
+        };
+        if !change.pages.is_empty() {
+            return Self::Document;
+        }
+        if change.elements.len()<=256 && change.elements.iter().all(|e|
+            e.before.is_some() && e.after.is_some() && e.after_index.is_some() && e.before_index==e.after_index
+            && !matches!((&e.before,&e.after),(Some(Element::Image(a)),Some(Element::Image(b))) if a.asset_id!=b.asset_id)
+        ){
+            Self::Elements(id.clone(),change.elements.iter().filter_map(|e|e.after_index).collect())
+        }else{Self::Page(id.clone())}
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct History {
+    pub(crate) revision: Option<Revision>,
     undo: Vec<Entry>,
     redo: Vec<Entry>,
     gesture: Option<Gesture>,
@@ -83,8 +114,17 @@ fn system_millis() -> u128 {
 }
 
 impl History {
+    fn record_revision(&mut self, change: &ChangeSet) {
+        self.revision = Some(if self.revision.is_some() {
+            Revision::Document
+        } else {
+            Revision::of(change)
+        });
+    }
+
     pub fn new() -> Self {
         Self {
+            revision: None,
             undo: Vec::new(),
             redo: Vec::new(),
             gesture: None,
@@ -197,6 +237,7 @@ impl History {
         if (change.is_empty() || change.is_noop()) && !theme_changed {
             return;
         }
+        self.record_revision(&change);
         let (kind, count) =
             label.unwrap_or_else(|| (HistoryKind::of(&change), history_count(&change)));
         self.redo.clear();
@@ -240,6 +281,7 @@ impl History {
         self.redo.clear();
         self.gesture = None;
         let now = self.now();
+        self.record_revision(&change);
         let (kind, count) = (HistoryKind::of(&change), history_count(&change));
         let mut pending = Some(change);
         if let Some(top) = self.undo.last_mut() {
@@ -317,6 +359,7 @@ impl History {
         if change.is_empty() {
             return false;
         }
+        self.record_revision(&change);
         self.redo.clear();
         let count = history_count(&change);
         self.push(Entry {
@@ -364,6 +407,7 @@ impl History {
             doc.theme = theme.before.clone();
         }
         // 重做回去时不再参与合并：合并键只对「连续的同类新修改」有意义
+        self.record_revision(&inverted);
         self.redo.push(entry.carry(self.now()));
         Ok(Some(inverted))
     }
@@ -380,6 +424,7 @@ impl History {
         if let Some(theme) = &entry.theme {
             doc.theme = theme.after.clone();
         }
+        self.record_revision(&entry.change);
         let applied = entry.change.clone();
         self.undo.push(entry.carry(self.now()));
         Ok(Some(applied))

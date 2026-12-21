@@ -100,6 +100,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "theme_apply",
     "theme_catalog",
     "font_families",
+    "view_preferences",
     "app_settings_get",
     "app_settings_set",
     "style_default_set",
@@ -281,7 +282,10 @@ pub(crate) fn commit_autosave(state: &mut EngineState) -> AppResult<()> {
     editor.dirty = true;
     editor.numbers.update(&mut editor.doc);
     let doc = &editor.doc;
-    state.db.save_document(doc)?;
+    state
+        .db
+        .save_revision(doc, editor.history.revision.as_ref())?;
+    editor.history.revision = None;
     editor.dirty = false;
     Ok(())
 }

@@ -1,3 +1,4 @@
+import { preferences } from "@/preferences";
 /**
  * 「最近使用」列表的本地存储：一个键、一个上限。读出来的是去重后的字符串数组，新的在前。
  * 存储不可用（隐私模式、被禁用）或存坏了都按「还没有记录」处理，不影响主流程。
@@ -19,7 +20,7 @@ export function createRecentList(
 ): RecentList {
   const read = () => {
     try {
-      const stored: unknown = JSON.parse(window.localStorage.getItem(key) ?? "[]");
+      const stored: unknown = JSON.parse(preferences.getItem(key) ?? "[]");
       if (!Array.isArray(stored)) return [];
       const seen = new Set<string>();
       const items: string[] = [];
@@ -43,7 +44,7 @@ export function createRecentList(
       limit,
     );
     try {
-      window.localStorage.setItem(key, JSON.stringify(next));
+      preferences.setItem(key, JSON.stringify(next));
     } catch {
       // 存不进去就只在本次运行里记得
     }
@@ -51,7 +52,7 @@ export function createRecentList(
   };
   const clear = () => {
     try {
-      window.localStorage.removeItem(key);
+      preferences.removeItem(key);
     } catch {
       // 同上
     }

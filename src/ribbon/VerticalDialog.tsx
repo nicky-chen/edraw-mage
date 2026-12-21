@@ -1,3 +1,4 @@
+import { preferences } from "@/preferences";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -36,7 +37,7 @@ const directionKey = "editor.vertical.rtl";
 function defaultDraft(family: string): VerticalDraft {
   let rtl = true;
   try {
-    rtl = window.localStorage.getItem(directionKey) !== "false";
+    rtl = preferences.getItem(directionKey) !== "false";
   } catch {
     /* 浏览器可能禁用偏好存储 */
   }
@@ -321,7 +322,7 @@ export function VerticalDialog({
     if (doc.rtl === rtl) return;
     apply({ ...doc, rtl });
     try {
-      window.localStorage.setItem(directionKey, String(rtl));
+      preferences.setItem(directionKey, String(rtl));
     } catch {
       /* 只在当前窗口应用 */
     }

@@ -1,3 +1,4 @@
+import { preferences } from "@/preferences";
 import { isTauri } from "@tauri-apps/api/core";
 import { captureScreen } from "./ipc";
 import { chooseImage, readImagePick } from "./imageAssets";
@@ -47,7 +48,7 @@ export async function pickFrame(fromFile: boolean) {
   const pick = fromFile ? await chooseImage() : null;
   const source = fromFile
     ? pick && (await readImagePick(pick))
-    : await captureScreen(localStorage.getItem(hideCaptureKey) === "true");
+    : await captureScreen(preferences.getItem(hideCaptureKey) === "true");
   if (!source) return null;
   const img = new Image();
   img.src = source.data_url;

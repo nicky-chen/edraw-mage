@@ -91,7 +91,7 @@ pub(super) fn insert_rows(
     }
     Ok(())
 }
-pub(super) fn replace_pages(tx: &Connection, doc: &Document) -> AppResult<()> {
+fn update_header(tx: &Connection, doc: &Document) -> AppResult<()> {
     let (theme, theme_scheme) = theme_columns(doc);
 
     let touched = tx.execute(
@@ -110,6 +110,10 @@ pub(super) fn replace_pages(tx: &Connection, doc: &Document) -> AppResult<()> {
     if touched == 0 {
         return Err(missing(&doc.id));
     }
+    Ok(())
+}
+pub(super) fn replace_pages(tx: &Connection, doc: &Document) -> AppResult<()> {
+    update_header(tx, doc)?;
     tx.execute("DELETE FROM pages WHERE document_id = ?1", params![doc.id])?;
     for (position, page) in doc.pages.iter().enumerate() {
         insert_page(tx, &doc.id, position, page)?;
@@ -291,8 +295,45 @@ impl Database {
         Ok(())
     }
 
-    /// 全量落库文档当前状态（自动保存用）：更新文档行（含记住的主题），页面整组替换。
-    /// 页面通常很小（几十个元素），整组替换换来实现简单与绝对一致。
+    /// 固定下标的更新只写差量。插入、删除、层序变化合并该页，跨页变更重建文档。
+    pub(crate) fn save_revision(
+        &mut self,
+        doc: &Document,
+        revision: Option<&crate::engine::history::Revision>,
+    ) -> AppResult<()> {
+        use crate::engine::history::Revision;
+        let (id, slots) = match revision {
+            Some(Revision::Elements(id, slots)) => (id, Some(slots)),
+            Some(Revision::Page(id)) => (id, None),
+            _ => return self.save_document(doc),
+        };
+        let Some((position, page)) = doc.pages.iter().enumerate().find(|(_, p)| &p.id == id) else {
+            return self.save_document(doc);
+        };
+        let tx = self.conn.transaction()?;
+        update_header(&tx, doc)?;
+        if let Some(slots) = slots.filter(|_| page.elements.len() > 200) {
+            let mut stmt=tx.prepare("INSERT INTO page_edits(page_id,slot,element) VALUES (?1,?2,?3) ON CONFLICT(page_id,slot) DO UPDATE SET element=excluded.element")?;
+            for &slot in slots {
+                let element = page
+                    .elements
+                    .get(slot)
+                    .ok_or_else(|| AppError::Database("图元下标已变化".into()))?;
+                stmt.execute(params![id, slot as i64, serde_json::to_string(element)?])?;
+            }
+        } else {
+            tx.execute(
+                "DELETE FROM pages WHERE document_id=?1 AND id=?2",
+                params![doc.id, id],
+            )?;
+            insert_page(&tx, &doc.id, position, page)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 导入、跨页修改或缺少变更记录时，整组替换。
+
     pub fn save_document(&mut self, doc: &Document) -> AppResult<()> {
         let tx = self.conn.transaction()?;
         replace_pages(&tx, doc)?;
@@ -470,7 +511,23 @@ impl Database {
             .collect::<Result<Vec<_>, _>>()?;
         let mut pages = Vec::with_capacity(rows.len());
         for row in rows {
-            pages.push(row.into_page()?);
+            let mut page = row.into_page()?;
+            let mut edits = self.conn.prepare_cached(
+                "SELECT slot,element FROM page_edits WHERE page_id=?1 ORDER BY slot",
+            )?;
+            let mut changes = edits.query([&page.id])?;
+            while let Some(change) = changes.next()? {
+                let slot: usize = change.get(0)?;
+                let item: crate::engine::model::Element =
+                    serde_json::from_str(&change.get::<_, String>(1)?)?;
+                let current = page
+                    .elements
+                    .get_mut(slot)
+                    .filter(|old| old.base().id == item.base().id)
+                    .ok_or_else(|| AppError::Database("图元差量与原页不一致".into()))?;
+                *current = item;
+            }
+            pages.push(page);
         }
         Ok(Some(Document {
             id: id.to_string(),

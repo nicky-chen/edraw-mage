@@ -1,3 +1,4 @@
+import { preferences } from "@/preferences";
 import { HelpMenu } from "./HelpMenu";
 import { RibbonHint } from "./RibbonHint";
 import { ProjectContext } from "@/components/Projects";
@@ -135,14 +136,14 @@ function FileTrigger({ open, toggle }: RibbonMenuTriggerProps) {
 const COLLAPSED_KEY = "editor.ribbonCollapsed";
 function readCollapsed(): boolean {
   try {
-    return JSON.parse(window.localStorage.getItem(COLLAPSED_KEY) ?? "false") === true;
+    return JSON.parse(preferences.getItem(COLLAPSED_KEY) ?? "false") === true;
   } catch {
     return false;
   }
 }
 function writeCollapsed(collapsed: boolean) {
   try {
-    window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
+    preferences.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
   } catch {
     // 存不下就只在本次会话生效
   }

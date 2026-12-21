@@ -106,6 +106,42 @@ impl Database {
     }
 }
 
+impl Database {
+    /// 键级更新，避免两个窗口同时修改不同首选项时覆盖彼此。
+    pub fn view_preferences(
+        &mut self,
+        edits: &[(String, Option<String>)],
+    ) -> AppResult<Vec<(String, String)>> {
+        let tx = self.conn.transaction()?;
+        for (key, value) in edits {
+            if key.len() > 256
+                || !(key == "language"
+                    || key.starts_with("editor.")
+                    || key.starts_with("library.categories"))
+                || value.as_ref().is_some_and(|s| s.len() > 512 * 1024)
+            {
+                return Err(crate::error::AppError::InvalidInput(
+                    "视图偏好格式无效".into(),
+                ));
+            }
+            if let Some(value) = value {
+                tx.execute("INSERT INTO view_preferences VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,value])?;
+            } else {
+                tx.execute("DELETE FROM view_preferences WHERE key=?1", [key])?;
+            }
+        }
+        let rows = if edits.is_empty() {
+            tx.prepare("SELECT key,value FROM view_preferences ORDER BY key")?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            Vec::new()
+        };
+        tx.commit()?;
+        Ok(rows)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

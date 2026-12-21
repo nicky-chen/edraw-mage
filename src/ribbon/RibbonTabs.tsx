@@ -1,3 +1,4 @@
+import { preferences } from "@/preferences";
 import { SymbolBoolean } from "./SymbolBoolean";
 import { SymbolPorts } from "./SymbolPorts";
 import { NoteOptions } from "./NoteOptions";
@@ -796,7 +797,7 @@ function SymbolsTab() {
 function AdvancedTab() {
   const { t } = useTranslation();
   const { openFindReplace, openPanel, shapeDataOpen, openCapture, openSpelling } = useEditorActions();
-  const [hide, setHide] = useState(()=>nativeCapture() && localStorage.getItem(hideCaptureKey)==="true");
+  const [hide, setHide] = useState(()=>nativeCapture() && preferences.getItem(hideCaptureKey)==="true");
   const files = useContext(ProjectContext);
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
@@ -820,7 +821,7 @@ function AdvancedTab() {
           <RibbonMenuIconItem icon="screenshot" label={b("screenshot")} onPick={()=>openCapture()} />
           {nativeCapture() && <RibbonMenuCheckItem label={t("capture.hide")} checked={hide} onPick={()=>{
             setHide(!hide);
-            localStorage.setItem(hideCaptureKey,String(!hide));
+            preferences.setItem(hideCaptureKey,String(!hide));
           }} />}
           <RibbonMenuIconItem icon="insertImage" label={t("capture.fromFile")} onPick={()=>openCapture(true)} />
         </RibbonMenu>

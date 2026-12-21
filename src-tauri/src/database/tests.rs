@@ -926,3 +926,50 @@ fn page_only_edits_and_background_assets_survive_reopen_and_cleanup() {
     drop(db);
     std::fs::remove_dir_all(temp_root(&path)).unwrap();
 }
+
+#[test]
+fn sparse_writes_survive_reopen_abort_and_page_compaction() {
+    use crate::engine::history::Revision;
+    let mut db = Database::open_in_memory().unwrap();
+    let mut doc = sample_doc();
+    let page = &mut doc.pages[0];
+    for x in 0..250 {
+        page.elements.push(Element::Shape(ShapeElement::new(
+            x as f64,
+            0.,
+            1.,
+            1.,
+            ShapeKind::Rectangle,
+        )));
+    }
+    let id = page.id.clone();
+    db.insert_document(&doc, SOURCE_BLANK).unwrap();
+    let base = |db: &Database| {
+        db.conn
+            .query_row("SELECT content FROM pages WHERE id=?1", [&id], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap()
+    };
+    let snapshot = base(&db);
+    let write = Revision::Elements(id.clone(), vec![39]);
+    for x in [777., 888.] {
+        let Element::Shape(s) = &mut doc.pages[0].elements[39] else {
+            unreachable!()
+        };
+        s.base.x = x;
+        db.save_revision(&doc, Some(&write)).unwrap();
+        assert_eq!(db.load_document(&doc.id).unwrap().unwrap(), doc);
+        assert_eq!(base(&db), snapshot);
+    }
+    let before = doc.clone();
+    doc.title = "未提交".into();
+    db.conn.execute_batch("CREATE TRIGGER reject_delta BEFORE INSERT ON page_edits BEGIN SELECT RAISE(ABORT,'reject'); END;").unwrap();
+    assert!(db.save_revision(&doc, Some(&write)).is_err());
+    assert_eq!(db.load_document(&doc.id).unwrap().unwrap(), before);
+    doc.pages[0].elements.remove(2);
+    db.save_revision(&doc, Some(&Revision::Page(id.clone())))
+        .unwrap();
+    assert_ne!(base(&db), snapshot);
+    assert_eq!(db.load_document(&doc.id).unwrap().unwrap(), doc);
+}

@@ -1,3 +1,4 @@
+import { preferences } from "@/preferences";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 
@@ -10,7 +11,7 @@ export type Language = "zh" | "zh-TW" | "en";
 /** 支持的语言，顺序即语言选择器里的顺序。 */
 export const LANGUAGES: readonly Language[] = ["zh", "zh-TW", "en"];
 
-/** 语言偏好持久化键（localStorage）。 */
+/** 语言偏好持久化键。 */
 export const LANGUAGE_STORAGE_KEY = "language";
 
 const DEFAULT_LANGUAGE: Language = "zh";
@@ -38,9 +39,9 @@ function getInitialLanguage(): Language {
   let stored: unknown = null;
   try {
     stored =
-      typeof window === "undefined" ? null : window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+      typeof window === "undefined" ? null : preferences.getItem(LANGUAGE_STORAGE_KEY);
   } catch {
-    // localStorage 不可用（隐私模式等）时按系统语言走
+    // 偏好存储不可用（隐私模式等）时按系统语言走
   }
   const system =
     typeof navigator === "undefined"
@@ -73,7 +74,7 @@ i18n.on("languageChanged", applyDocumentLanguage);
 /** 切换语言并记住偏好；立即生效，不需要重启。 */
 export async function changeLanguage(language: Language): Promise<void> {
   try {
-    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    preferences.setItem(LANGUAGE_STORAGE_KEY, language);
   } catch {
     // 存不下就只在本次会话生效
   }

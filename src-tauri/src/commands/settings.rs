@@ -12,6 +12,32 @@ use crate::engine::dto::{AppSettings, StyleDefaultRequest};
 use crate::error::AppResult;
 use crate::store::{EngineState, SharedState};
 
+#[derive(serde::Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ViewPreferences.ts")]
+pub struct ViewPreferences {
+    pub edits: Vec<(String, Option<String>)>,
+}
+
+pub fn handle_view_preferences(
+    state: &mut EngineState,
+    req: ViewPreferences,
+) -> AppResult<Vec<(String, String)>> {
+    state.db.view_preferences(&req.edits)
+}
+
+#[tauri::command]
+pub fn view_preferences(
+    state: State<'_, SharedState>,
+    req: ViewPreferences,
+) -> AppResult<Vec<(String, String)>> {
+    handle_view_preferences(
+        &mut *state
+            .lock()
+            .map_err(|_| crate::error::AppError::StateLock)?,
+        req,
+    )
+}
+
 /// 当前生效的应用设置（状态里的缓存：打开库时从 `app_settings` 表读进来）。
 pub fn handle_app_settings_get(state: &EngineState) -> AppResult<AppSettings> {
     Ok(state.settings.clone())

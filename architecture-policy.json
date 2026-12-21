@@ -22,13 +22,14 @@
       "allowed": ["components", "i18n", "lib"]
     },
     "editor": {
-      "allowed": ["rendering", "components", "i18n", "lib", "library", "panels", "ribbon"]
+      "allowed": ["preferences", "rendering", "components", "i18n", "lib", "library", "panels", "ribbon"]
     },
+    "preferences": { "allowed": [] },
     "i18n": {
-      "allowed": []
+      "allowed": ["preferences"]
     },
     "lib": {
-      "allowed": ["types"]
+      "allowed": ["types", "preferences"]
     },
     "library": {
       "allowed": ["components", "i18n", "lib"]
@@ -37,7 +38,7 @@
       "allowed": ["components", "i18n", "lib"]
     },
     "ribbon": {
-      "allowed": ["components", "i18n", "lib"]
+      "allowed": ["preferences", "components", "i18n", "lib"]
     },
     "start": {
       "allowed": ["components", "i18n", "lib"]

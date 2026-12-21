@@ -104,6 +104,16 @@ CREATE INDEX IF NOT EXISTS comments_parent ON comments(parent_id);
 
 CREATE TABLE IF NOT EXISTS ai_history (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
 
+CREATE TABLE IF NOT EXISTS page_edits (
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    element TEXT NOT NULL,
+    PRIMARY KEY(page_id,slot)
+);
+CREATE TABLE IF NOT EXISTS view_preferences (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS app_settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

@@ -60,6 +60,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::theme::theme_apply,
         commands::theme::theme_catalog,
         commands::theme::font_families,
+        commands::settings::view_preferences,
         commands::settings::app_settings_get,
         commands::settings::app_settings_set,
         commands::settings::style_default_set,
@@ -487,6 +488,7 @@ mod tests {
                 json!({"req":{"document":"","action":{"kind":"list"}}}),
             ),
             ("local_ai", json!({"req":{"kind":"preferences"}})),
+            ("view_preferences", json!({"req":{"edits":[]}})),
             ("app_settings_get", json!({})),
             (
                 "style_default_set",

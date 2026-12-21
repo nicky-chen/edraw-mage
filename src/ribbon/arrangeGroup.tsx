@@ -1,3 +1,4 @@
+import { preferences } from "@/preferences";
 import { useState, type PointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -234,7 +235,7 @@ interface DisplayOptions {
 const DEFAULT_DISPLAY: DisplayOptions = { unit: "mm", precision: 2, remember: false };
 function readDisplay(): DisplayOptions {
   try {
-    const pref = JSON.parse(localStorage.getItem(SIZE_OPTIONS) ?? "null");
+    const pref = JSON.parse(preferences.getItem(SIZE_OPTIONS) ?? "null");
     if (
       pref?.remember === true &&
       RULER_UNITS.includes(pref.unit) &&
@@ -275,8 +276,8 @@ function SizePopup({
     const next = { ...options, ...patch };
     setOptions(next);
     try {
-      if (next.remember) localStorage.setItem(SIZE_OPTIONS, JSON.stringify(next));
-      else localStorage.removeItem(SIZE_OPTIONS);
+      if (next.remember) preferences.setItem(SIZE_OPTIONS, JSON.stringify(next));
+      else preferences.removeItem(SIZE_OPTIONS);
     } catch {
       /* 保留本次选择 */
     }

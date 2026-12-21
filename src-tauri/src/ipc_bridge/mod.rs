@@ -154,6 +154,14 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             let res = commands::theme::handle_font_families(&state)?;
             serde_json::to_vec(&res).map_err(AppError::from)
         }),
+        ("view_preferences", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::settings::handle_view_preferences,
+            )
+        }),
         ("app_settings_get", |state, _body| {
             let state = state.lock().map_err(|_| AppError::StateLock)?;
             let res = commands::settings::handle_app_settings_get(&state)?;

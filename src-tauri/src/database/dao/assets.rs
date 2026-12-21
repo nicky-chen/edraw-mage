@@ -28,7 +28,7 @@ const REFERENCE_TAIL: &str = "\"";
 const UNREFERENCED: &str = "NOT EXISTS (
         SELECT 1 FROM pages WHERE instr(pages.content, ?1 || assets.id || ?2) > 0
            OR instr(pages.background_image, ?1 || assets.id || ?2) > 0
-    )";
+    ) AND NOT EXISTS (SELECT 1 FROM page_edits WHERE instr(element, ?1 || assets.id || ?2) > 0)";
 
 pub(super) fn insert_asset(conn: &Connection, asset: &AssetRecord) -> AppResult<()> {
     conn.execute(
