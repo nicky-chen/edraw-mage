@@ -34,7 +34,7 @@ import { Icon } from "@/components/icons/Icon";
 import { COLOR_BAND } from "@/lib/colorBand";
 import { solidFill } from "@/lib/styleOptions";
 import { isSymbolDrag, readSymbolDrop, type SymbolDragPayload } from "@/library/symbolDrag";
-import { insertShape, nativeCanvas, sceneHit } from "@/lib/ipc";
+import { hoverGuides, insertShape, nativeCanvas, sceneHit } from "@/lib/ipc";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import {
   formatShortcutField,
@@ -498,6 +498,32 @@ function PageGuides({
 }
 
 /** 吸附参考线与框选橡皮筋。参考线可以关掉（视图选项卡的「显示」组）。 */
+/** 悬停提示只看当前图形。切页、重新布局或快速掠过时丢弃旧响应。 */
+function HoverAlignment({ id, zoom }: { id: string; zoom: number }) {
+  const [lines, setLines] = useState<[Point, Point][]>([]);
+  useEffect(() => {
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void hoverGuides({ id }).then((next) => {
+        if (live) setLines(next);
+      }).catch(() => undefined);
+    }, 180);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [id]);
+  if (!lines.length) return null;
+  return (
+    <g data-canvas="hover-guides" aria-hidden="true" pointerEvents="none"
+      className="stroke-canvas-alignment" strokeWidth={1 / zoom} strokeDasharray={`${4 / zoom} ${3 / zoom}`}>
+      {lines.map(([a, b], i) => (
+        <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
+      ))}
+    </g>
+  );
+}
+
 function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guides: boolean }) {
   return (
     <g aria-hidden="true">
@@ -1007,6 +1033,8 @@ export function CanvasStage({
   const [size, setSize] = useState({ width: 0, height: 0 });
   /** 悬浮中的图形：给它显示四向快速添加箭头。 */
   const [hovered, setHovered] = useState<string | null>(null);
+  // 快速添加在离开图形后的活动带内保留。对齐提示只在实际命中图形时显示。
+  const [guideTarget, setGuideTarget] = useState<string | null>(null);
   /** 悬浮着的图形的胶点（极速连接）：只在它还是悬浮元素时显示。 */
   const [hoverGlue, setHoverGlue] = useState<{ id: string; points: Point[] } | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -1367,6 +1395,17 @@ export function CanvasStage({
     return { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom };
   };
 
+  // 原先的命中取自旧视口。滚动、缩放或换页后，不能让迟到的 GPU 拾取恢复悬停。
+  const hoverView = useRef({ x: origin.x, y: origin.y, zoom, items: scene?.items });
+  useLayoutEffect(() => {
+    const previous = hoverView.current;
+    if (previous.x === origin.x && previous.y === origin.y && previous.zoom === zoom &&
+        previous.items === scene?.items) return;
+    hoverView.current = { x: origin.x, y: origin.y, zoom, items: scene?.items };
+    hoverSeq.current++;
+    setGuideTarget(null);
+    setHovered(null);
+  }, [origin.x, origin.y, zoom, scene?.items]);
   const hoveredItem = scene && hovered ? sceneItem(scene.items, hovered) : undefined;
   const editedItem = scene && editingId ? sceneItem(scene.items, editingId) : undefined;
   // 被编辑的元素没了（删除 / 撤销）：编辑态自然结束
@@ -1734,6 +1773,7 @@ export function CanvasStage({
   const onPointerDown = async (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.target as Element;
     const viewport = event.currentTarget;
+    setGuideTarget(null);
     hoverSeq.current++;
     pressQueue.current = null;
     pressHit.current = null;
@@ -2260,6 +2300,9 @@ export function CanvasStage({
     }
     if (drag.current.kind !== "gesture") {
       trackHover(event);
+      if (surface.current !== "gpu" && drag.current.kind === "idle" && !event.buttons) {
+        setGuideTarget(elementIdAt(event.target));
+      }
       if (surface.current === "gpu" && !editing && !event.buttons && drag.current.kind === "idle") {
         const token = ++hoverSeq.current;
         const point = toDoc(event);
@@ -2267,7 +2310,9 @@ export function CanvasStage({
         hoverFrame.current = requestAnimationFrame(() => {
           hoverFrame.current = null;
           void hit(point).then((id) => {
-            if (token === hoverSeq.current && id && id !== hovered) {
+            if (token !== hoverSeq.current) return;
+            setGuideTarget(id);
+            if (id && id !== hovered) {
               setHovered(id);
               void session.glueOf(id).then((points) => setHoverGlue({ id, points }));
             }
@@ -2482,7 +2527,7 @@ export function CanvasStage({
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp}
               onPointerOver={onPointerOver}
-              onPointerLeave={() => { hoverSeq.current++; setHovered(null); }}
+              onPointerLeave={() => { hoverSeq.current++; setHovered(null); setGuideTarget(null); }}
               onDoubleClick={onDoubleClick}
               onKeyDown={(event) => {
                 if (event.key === " " || ARROW_KEYS.has(event.key) || PAGE_KEYS.has(event.key))
@@ -2590,6 +2635,11 @@ export function CanvasStage({
                 {view.pinLaneTitles && hasLanes(scene?.doc.workspace) && !editing && !view.background && (
                   <PinnedLaneTitles items={frame.visible} viewport={viewportRect(size.width,size.height,zoom,origin)} />
                 )}
+                {scene && view.guides && tool === "select" && !spaceHeld && !editing &&
+                  !scene.gesture_token && guideTarget && hoveredItem?.kind === "shape" &&
+                  guideTarget === hoveredItem.id && (
+                    <HoverAlignment key={guideTarget} id={guideTarget} zoom={zoom} />
+                  )}
                 {view.actionButton &&
                   tool !== "ports" && !frameTool && !pathTool &&
                   scene &&

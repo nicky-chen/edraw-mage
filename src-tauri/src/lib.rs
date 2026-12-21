@@ -45,6 +45,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::arrange::selection_all,
         commands::edit::element_insert,
         commands::edit::selection_set,
+        commands::edit::hover_guides,
         commands::edit::scene_hit,
         commands::edit::selection_pick,
         commands::edit::selection_marquee,
@@ -490,6 +491,7 @@ mod tests {
                 json!({ "req": { "theme": "business", "zoom": 1.0 } }),
             ),
             ("theme_catalog", json!({})),
+            ("hover_guides", json!({ "req": { "id": "a" } })),
             ("glue_points_get", json!({ "req": { "id": "a" } })),
             ("font_families", json!({})),
             // 应用设置：写入的是默认值，不影响后面命令的断言
@@ -780,7 +782,11 @@ mod tests {
             }
             if matches!(
                 *name,
-                "connected_shape_insert" | "text_commit" | "style_copy" | "glue_points_get"
+                "connected_shape_insert"
+                    | "text_commit"
+                    | "style_copy"
+                    | "glue_points_get"
+                    | "hover_guides"
             ) {
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
                 let items = scene["items"].as_array().expect("渲染项");

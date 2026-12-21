@@ -171,6 +171,34 @@ impl SceneGraph {
         candidates.dedup_by_key(|entry| entry.0);
         candidates.into_iter().map(|(_, b)| b).collect()
     }
+    /// 仅访问与目标同排或同列的空间树节点。每个方向只留最近的一个同类锚点。
+    pub fn hover_guides(&self, id: &str) -> Vec<[super::geom::Point; 2]> {
+        use super::render::RenderItemKind;
+        let Some(&(index, ref item)) = self.get(id) else {
+            return vec![];
+        };
+        if item.kind != RenderItemKind::Shape {
+            return vec![];
+        }
+        let mut hints = super::snap::HoverHints::new(item.within_content(None));
+        let mut stack = vec![0];
+        while let Some(i) = stack.pop() {
+            let node = &self.nodes[i];
+            if !hints.reaches(node.content) {
+                continue;
+            }
+            if let Some(children) = node.children {
+                stack.extend(children);
+            } else {
+                let (slot, other) = &self.items[node.slot];
+                if *slot != index && other.kind == RenderItemKind::Shape {
+                    hints.consider(node.content);
+                }
+            }
+        }
+        hints.lines()
+    }
+
     pub fn matches(&self, page: &Page) -> bool {
         self.page == page.id && self.count == page.elements.len()
     }

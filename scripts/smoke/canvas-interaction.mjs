@@ -30,6 +30,7 @@ try {
     await call("text_commit", { id, content: "审批", zoom: 1 });
     await box(120, 0);
     await box(0, 110);
+    await box(-120, 110);
     const line = (
       await call("connector_insert", {
         start: { x: x - 84, y },
@@ -99,6 +100,58 @@ try {
     const guides = p.locator('[data-canvas="guides"]');
     const response = (cmd) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd));
     const scene = () => call("scene_get", { zoom: 1 });
+    const hover = p.locator('[data-canvas="hover-guides"]');
+    const beforeHover = await scene();
+    await p.mouse.move(...(await xy(-120, 110)));
+    await hover.waitFor();
+    const segments = await hover
+      .locator("line")
+      .evaluateAll((nodes) =>
+        nodes.map((l) => [
+          l.x1.baseVal.value,
+          l.y1.baseVal.value,
+          l.x2.baseVal.value,
+          l.y2.baseVal.value,
+        ]),
+      );
+    assert.equal(segments.length, 2);
+    assert(segments.some(([a, b, c, d]) => a === c && b > d));
+    assert(segments.some(([a, b, c, d]) => b === d && a < c));
+    await shot("hover");
+    const afterHover = await scene();
+    assert.deepEqual(afterHover.selection, beforeHover.selection);
+    assert.deepEqual(afterHover.history, beforeHover.history);
+    await p.mouse.move(...(await xy(-120, 78)));
+    await hover.waitFor({ state: "hidden" });
+    // 人为延迟悬停请求。鼠标移到画布空白处后才让它完成。
+    let resume;
+    const gate = new Promise((resolve) => {
+      resume = resolve;
+    });
+    const path = "**/ipc/hover_guides";
+    await p.route(
+      path,
+      async (route) => {
+        await gate;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const requested = p.waitForRequest(path);
+    await p.mouse.move(...(await xy(-120, 110)));
+    await requested;
+    await p.mouse.move(...(await xy(-240, 40)));
+    if (native) await p.locator("[data-quick-add]").first().waitFor({ state: "hidden" });
+    const late = response("hover_guides");
+    resume();
+    await late;
+    await p.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    assert.equal(await hover.count(), 0);
     await click(-120, 0);
     await handles.first().waitFor();
     assert.equal(await handles.count(), 9);
@@ -194,10 +247,21 @@ try {
     await cancel;
     await guides.waitFor({ state: "hidden" });
     assert.equal((await scene()).items.find((e) => e.id === id).x, x - 156);
+    await p.mouse.move(...(await xy(-120, 110)));
+    await hover.waitFor();
+    await p.mouse.wheel(0, 60);
+    await hover.waitFor({ state: "hidden" });
+    const newPage = response("page");
+    await p.getByRole("button", { name: "新建页面", exact: true }).first().click();
+    const blank = await (await newPage).json();
+    assert.notEqual(blank.page.id, doc.page.id);
+    assert.equal(blank.items.length, 0);
+    assert.equal(await hover.count(), 0);
+    assert.deepEqual(await call("hover_guides", { id }), []);
     assert.deepEqual(errors, []);
     console.log(
       native ? "GPU" : "SVG",
-      "画布单击、双击、标注、迟到拾取、双轴参考线、静止切换修饰键与取消通过",
+      "画布悬停、单击、双击、标注、迟到拾取、双轴参考线、静止切换修饰键与取消通过",
     );
   });
 } finally {

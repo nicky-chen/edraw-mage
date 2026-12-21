@@ -299,6 +299,28 @@ fn hit_at(editor: &Editor, page: &Page, point: Point, zoom: f64, interior: bool)
         .map(|e| e.base().id.clone())
 }
 
+pub fn handle_hover_guides(
+    state: &mut EngineState,
+    req: ElementIdRequest,
+) -> AppResult<Vec<[Point; 2]>> {
+    let editor = editor_of_mut(state)?;
+    let page = active_page(editor)?;
+    let graph = editor.graph.borrow();
+    Ok(if graph.matches(page) {
+        graph.hover_guides(&req.id)
+    } else {
+        vec![]
+    })
+}
+
+#[tauri::command]
+pub fn hover_guides(
+    state: State<'_, SharedState>,
+    req: ElementIdRequest,
+) -> AppResult<Vec<[Point; 2]>> {
+    handle_hover_guides(&mut *state.lock().map_err(|_| AppError::StateLock)?, req)
+}
+
 pub fn handle_scene_hit(state: &mut EngineState, req: PickRequest) -> AppResult<Option<String>> {
     let editor = editor_of_mut(state)?;
     Ok(hit_at(

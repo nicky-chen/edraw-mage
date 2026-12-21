@@ -248,6 +248,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("selection_set", |state, body| {
             bridge(state, body, "req", commands::edit::handle_selection_set)
         }),
+        ("hover_guides", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_hover_guides)
+        }),
         ("scene_hit", |state, body| {
             bridge(state, body, "req", commands::edit::handle_scene_hit)
         }),

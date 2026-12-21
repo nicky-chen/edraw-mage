@@ -42,6 +42,68 @@ pub enum Axis {
     Y,
 }
 
+/// 悬停不产生吸附。每一侧只在空隙中画一段，线的端点都在图形边界。
+pub(super) struct HoverHints {
+    source: Bounds,
+    nearest: [Option<(f64, [Point; 2])>; 4],
+}
+
+impl HoverHints {
+    pub fn new(source: Bounds) -> Self {
+        Self {
+            source,
+            nearest: [None; 4],
+        }
+    }
+    pub fn reaches(&self, b: Bounds) -> bool {
+        let a = self.source.expand(1e-7);
+        (a.min_x <= b.max_x && a.max_x >= b.min_x) || (a.min_y <= b.max_y && a.max_y >= b.min_y)
+    }
+    pub fn consider(&mut self, b: Bounds) {
+        let a = self.source;
+        let pairs = [
+            (a.min_x, b.max_x, true),
+            (a.max_x, b.min_x, true),
+            (a.min_y, b.max_y, false),
+            (a.max_y, b.min_y, false),
+        ];
+        for (i, (from, to, horizontal)) in pairs.into_iter().enumerate() {
+            let distance = if i % 2 == 0 { from - to } else { to - from };
+            if distance <= 1e-7 || self.nearest[i].is_some_and(|(gap, _)| gap <= distance) {
+                continue;
+            }
+            let anchors = |r: Bounds| {
+                if horizontal {
+                    [center_y(r), r.min_y, r.max_y]
+                } else {
+                    [center_x(r), r.min_x, r.max_x]
+                }
+            };
+            if let Some((at, _)) = anchors(a)
+                .into_iter()
+                .zip(anchors(b))
+                .find(|(x, y)| (x - y).abs() < 1e-7)
+            {
+                let segment = [from, to].map(|end| {
+                    if horizontal {
+                        Point::new(end, at)
+                    } else {
+                        Point::new(at, end)
+                    }
+                });
+                self.nearest[i] = Some((distance, segment));
+            }
+        }
+    }
+    pub fn lines(self) -> Vec<[Point; 2]> {
+        self.nearest
+            .into_iter()
+            .flatten()
+            .map(|(_, line)| line)
+            .collect()
+    }
+}
+
 /// 吸附结果：建议加到当前位置上的修正量，以及给前端画的参考线。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SnapResult {
@@ -553,6 +615,32 @@ mod tests {
 
     fn bounds(x: f64, y: f64, w: f64, h: f64) -> Bounds {
         Bounds::from_rect(x, y, w, h)
+    }
+
+    #[test]
+    fn hover_only_spans_the_nearest_exactly_aligned_gaps() {
+        let mut hints = HoverHints::new(bounds(20., 20., 10., 10.));
+        for b in [
+            bounds(0., 0., 80., 80.),
+            bounds(80., 20., 10., 10.),
+            bounds(40., 20., 10., 10.),
+            bounds(32., 20.5, 10., 10.),
+            bounds(20., 0., 15., 10.),
+            bounds(25., 25., 10., 10.),
+            bounds(0., 20., 10., 10.),
+            bounds(15., 50., 20., 10.),
+        ] {
+            hints.consider(b);
+        }
+        assert_eq!(
+            hints.lines(),
+            vec![
+                [Point::new(20., 25.), Point::new(10., 25.)],
+                [Point::new(30., 25.), Point::new(40., 25.)],
+                [Point::new(20., 20.), Point::new(20., 10.)],
+                [Point::new(25., 30.), Point::new(25., 50.)],
+            ]
+        );
     }
 
     #[test]

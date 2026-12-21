@@ -195,6 +195,7 @@ const { mocks, active } = vi.hoisted(() => {
         if (req.action.kind === "switch") active.page = req.action.index ?? 0;
         return Promise.resolve(sceneOf({ doc: { active_page: active.page } }));
       }),
+      hoverGuides: vi.fn(() => Promise.resolve([])),
       gluePointsOf: vi.fn(() => Promise.resolve([])),
       pagesRender: vi.fn(() =>
         Promise.resolve([

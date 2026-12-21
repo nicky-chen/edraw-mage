@@ -260,6 +260,7 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       setTextStyleOf: vi.fn(scene),
       commitElementText: vi.fn(scene),
       pageAction: vi.fn(scene),
+      hoverGuides: vi.fn(() => Promise.resolve([])),
       gluePointsOf: vi.fn(() => Promise.resolve<{ x: number; y: number }[]>([])),
       pagesRender: vi.fn(() =>
         Promise.resolve([

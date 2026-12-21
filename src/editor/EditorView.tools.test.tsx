@@ -127,6 +127,7 @@ const { mocks, sceneWithRect, selectionOfRect } = vi.hoisted(() => {
       setTextStyleOf: sceneCommand(),
       commitElementText: sceneCommand(),
       pageAction: sceneCommand(),
+      hoverGuides: vi.fn(() => Promise.resolve([])),
       gluePointsOf: vi.fn(() => Promise.resolve<{ x: number; y: number }[]>([])),
       copyStyle: sceneCommand(),
       applyTheme: sceneCommand(),

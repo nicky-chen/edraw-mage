@@ -208,6 +208,7 @@ const { mocks, decoratedScene } = vi.hoisted(() => {
       setTextStyleOf: vi.fn(() => Promise.resolve(sceneWithRect())),
       commitElementText: vi.fn(() => Promise.resolve(sceneWithRect())),
       pageAction: vi.fn(() => Promise.resolve(sceneWithRect())),
+      hoverGuides: vi.fn(() => Promise.resolve([])),
       gluePointsOf: vi.fn(() => Promise.resolve([])),
       pagesRender: vi.fn(() => Promise.resolve([])),
       copyStyle: vi.fn(() => Promise.resolve(sceneWithRect())),

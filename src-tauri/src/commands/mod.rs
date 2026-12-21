@@ -64,6 +64,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "scene_get",
     "element_insert",
     "selection_set",
+    "hover_guides",
     "scene_hit",
     "selection_pick",
     "selection_marquee",

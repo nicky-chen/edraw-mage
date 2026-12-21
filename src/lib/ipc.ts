@@ -400,6 +400,11 @@ export function pagesRender(): Promise<PagePreview[]> {
   return call<PagePreview[]>("pages_render");
 }
 
+/** 悬停图形与相邻图形之间已对齐的短线，每项包含两个文档坐标端点。 */
+export function hoverGuides(req: ElementIdRequest): Promise<[Point, Point][]> {
+  return call<[Point, Point][]>("hover_guides", { req });
+}
+
 /** 某个元素的胶点（文档坐标）：「极速连接」时悬浮到图形上直接拉线用。 */
 export function gluePointsOf(req: ElementIdRequest): Promise<Point[]> {
   return call<Point[]>("glue_points_get", { req });

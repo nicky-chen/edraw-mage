@@ -29,6 +29,7 @@ import {
   getAppInfo,
   getScene,
   gluePointsOf,
+  hoverGuides,
   imageReadFile,
   insertImage,
   insertText,
@@ -371,6 +372,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await setElementStyle(styleRequest);
     await setTextStyleOf({ style: { ...emptyStyle, bold: true }, zoom });
     await gluePointsOf({ id: "a" });
+    await hoverGuides({ id: "a" });
     await commitElementText({ id: "a", content: "你好", zoom });
     await pageAction({ action: { kind: "switch", index: 1 }, zoom });
     await pageAction({ action: { kind: "resize", width: 1000, height: 700 }, zoom });
@@ -421,6 +423,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["element_style_set", { req: styleRequest }],
       ["text_style_set", { req: { style: { ...emptyStyle, bold: true }, zoom } }],
       ["glue_points_get", { req: { id: "a" } }],
+      ["hover_guides", { req: { id: "a" } }],
       ["text_commit", { req: { id: "a", content: "你好", zoom } }],
       ["page", { req: { action: { kind: "switch", index: 1 }, zoom } }],
       ["page", { req: { action: { kind: "resize", width: 1000, height: 700 }, zoom } }],
