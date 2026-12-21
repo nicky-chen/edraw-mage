@@ -13,7 +13,12 @@ export async function withBridge(db, check, stencils) {
     ["--webui", String(port), "--db", db, ...(stencils ? ["--stencils", stencils] : [])],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
-  const timeout = setTimeout(() => proc.kill(), 60000);
+  // 未处理的浏览器超时可能直接结束 Node，来不及执行异步 finally。
+  const stopBridge = () => {
+    if (proc.exitCode === null && proc.signalCode === null) proc.kill();
+  };
+  process.once("exit", stopBridge);
+  const timeout = setTimeout(stopBridge, 60000);
   try {
     for await (const line of createInterface({ input: proc.stdout })) {
       if (!line.includes("http://127.0.0.1:" + port)) continue;
@@ -31,6 +36,7 @@ export async function withBridge(db, check, stencils) {
     }
     throw Error("联调桥启动失败");
   } finally {
+    process.off("exit", stopBridge);
     clearTimeout(timeout);
     if (proc.exitCode === null && proc.signalCode === null) {
       const done = once(proc, "exit");
