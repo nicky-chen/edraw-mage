@@ -111,6 +111,16 @@ pub enum ShapeKind {
     Grid,
     QuarterArc,
     Spiral,
+    NetworkSwitch,
+    NetworkRouter,
+    ServerRack,
+    WirelessAp,
+    Workstation,
+    Firewall,
+    OrgPosition,
+    OrgCard,
+    OrgPortrait,
+    OrgTeam,
 }
 
 /// 符号分类：符号库面板按它分组，界面按 `library.cat.<id>` 取名。
@@ -128,6 +138,8 @@ pub enum SymbolCategory {
     Callout,
     /// 标题栏、容器、表格框
     Frame,
+    Equipment,
+    Organization,
 }
 
 impl SymbolCategory {
@@ -139,6 +151,8 @@ impl SymbolCategory {
             SymbolCategory::Flowchart => "flowchart",
             SymbolCategory::Callout => "callout",
             SymbolCategory::Frame => "frame",
+            SymbolCategory::Equipment => "equipment",
+            SymbolCategory::Organization => "organization",
         }
     }
 }
@@ -493,6 +507,16 @@ symbol_table! {
     Grid => (Frame, 180.0, 120.0, rect_path, |w, h| format!("M{} 0 V{} M{} 0 V{} M0 {} H{} M0 {} H{}", num(w / 3.0), num(h), num(2.0 * w / 3.0), num(h), num(h / 3.0), num(w), num(2.0 * h / 3.0), num(w)), [0.0, 0.0, 0.0, 0.0], true),
     QuarterArc => (Basic, 120.0, 120.0, quarter_arc_path, no_details, [0.0, 0.0, 0.0, 0.0], false),
     Spiral => (Basic, 120.0, 120.0, spiral_path, no_details, [0.0, 0.0, 0.0, 0.0], false),
+    NetworkSwitch => (Equipment, 130.0, 52.0, rect_path, |w,h| drawing(w,h,"M0 68 H100 M6 78 H16 V91 H6 Z M20 78 H30 V91 H20 Z M34 78 H44 V91 H34 Z M48 78 H58 V91 H48 Z M62 78 H72 V91 H62 Z M84 84 H87 M91 84 H94"), [0.02,0.0,0.02,0.32],true),
+    NetworkRouter => (Equipment, 120.0, 64.0, |w,h| drawing(w,h,"M0 20 Q0 0 50 0 Q100 0 100 20 V80 Q100 100 50 100 Q0 100 0 80 Z"), |w,h| drawing(w,h,"M0 20 Q0 40 50 40 Q100 40 100 20 M15 20 H45 L39 12 M45 20 L39 28 M85 20 H55 L61 12 M55 20 L61 28"), [0.06,0.4,0.06,0.08],true),
+    ServerRack => (Equipment, 102.0, 110.0, rect_path, |w,h| drawing(w,h,"M6 5 H94 V24 H6 Z M6 29 H94 V48 H6 Z M6 53 H94 V72 H6 Z M12 14 H18 M12 38 H18 M12 62 H18 M64 14 H87 M64 38 H87 M64 62 H87"), [0.0,0.72,0.0,0.0],true),
+    WirelessAp => (Equipment, 80.0, 80.0, ellipse_path, |w,h| drawing(w,h,"M18 34 Q50 1 82 34 M28 42 Q50 20 72 42 M38 50 Q50 38 62 50 M47 57 H53"), [0.12,0.57,0.12,0.12],true),
+    Workstation => (Equipment, 110.0, 76.0, |w,h|drawing(w,h,"M0 0 H100 V75 H60 V90 H77 V100 H23 V90 H40 V75 H0 Z"), |w,h|drawing(w,h,"M5 7 H95 V66 H5 Z"),[0.05,0.07,0.05,0.34],true),
+    Firewall => (Equipment, 110.0, 76.0, rect_path, |w,h|drawing(w,h,"M0 20 H100 M0 40 H100 M0 60 H100 M20 0 V20 M60 0 V20 M40 20 V40 M80 20 V40 M20 40 V60 M60 40 V60"),[0.02,0.6,0.02,0.0],true),
+    OrgPosition => (Organization, 132.0, 52.0, rect_path, |w,h|drawing(w,h,"M6 0 V100"),[0.06,0.0,0.0,0.0],true),
+    OrgCard => (Organization, 172.0, 76.0, rect_path, |w,h|drawing(w,h,"M32 0 V100 M10 34 C10 15 22 15 22 34 C22 53 10 53 10 34 Z M4 78 C4 46 28 46 28 78 Z"),[0.32,0.0,0.0,0.0],true),
+    OrgPortrait => (Organization, 104.0, 140.0, rect_path, |w,h|drawing(w,h,"M0 55 H100 M36 19 C36 5 64 5 64 19 C64 33 36 33 36 19 Z M20 48 C20 25 80 25 80 48 Z"),[0.0,0.55,0.0,0.0],true),
+    OrgTeam => (Organization, 144.0, 58.0, |w,h|drawing(w,h,"M0 0 H44 L52 15 H100 V100 H0 Z"), |w,h| drawing(w,h,"M0 15 H52"),[0.0,0.15,0.0,0.0],true),
 }
 
 #[cfg(test)]
@@ -542,6 +566,8 @@ pub fn catalog() -> Vec<SymbolGroup> {
         SymbolCategory::Flowchart,
         SymbolCategory::Callout,
         SymbolCategory::Frame,
+        SymbolCategory::Equipment,
+        SymbolCategory::Organization,
     ];
     CATEGORIES
         .iter()
@@ -648,6 +674,16 @@ impl ShapeKind {
             ShapeKind::Grid => "grid",
             ShapeKind::QuarterArc => "quarter_arc",
             ShapeKind::Spiral => "spiral",
+            ShapeKind::NetworkSwitch => "network_switch",
+            ShapeKind::NetworkRouter => "network_router",
+            ShapeKind::ServerRack => "server_rack",
+            ShapeKind::WirelessAp => "wireless_ap",
+            ShapeKind::Workstation => "workstation",
+            ShapeKind::Firewall => "firewall",
+            ShapeKind::OrgPosition => "org_position",
+            ShapeKind::OrgCard => "org_card",
+            ShapeKind::OrgPortrait => "org_portrait",
+            ShapeKind::OrgTeam => "org_team",
         }
     }
 }
@@ -673,6 +709,17 @@ pub fn shape_details(geometry: impl Into<Geometry>, w: f64, h: f64) -> String {
 /// 没有细节线。
 fn no_details(_: f64, _: f64) -> String {
     String::new()
+}
+
+/// 自绘设备和卡片以 100×100 的局部坐标描述。
+fn drawing(w: f64, h: f64, d: &str) -> String {
+    path::emit(&path::scale_translate(
+        &path::parse(d),
+        w / 100.,
+        h / 100.,
+        0.,
+        0.,
+    ))
 }
 
 fn quarter_arc_path(w: f64, h: f64) -> String {

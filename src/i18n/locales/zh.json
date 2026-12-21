@@ -706,7 +706,9 @@
       "arrow": "箭头",
       "flowchart": "流程图",
       "callout": "标注",
-      "frame": "标题栏与容器"
+      "frame": "标题栏与容器",
+      "equipment": "网络设备",
+      "organization": "组织结构图"
     },
     "menuAdd": "添加符号库…",
     "menuImport": "导入符号…",
@@ -1189,7 +1191,17 @@
     "list_block": "列表",
     "grid": "网格",
     "quarter_arc": "弧线",
-    "spiral": "螺旋线"
+    "spiral": "螺旋线",
+    "network_switch": "网络交换机",
+    "network_router": "路由器",
+    "server_rack": "服务器机柜",
+    "wireless_ap": "无线接入点",
+    "workstation": "工作站",
+    "firewall": "防火墙",
+    "org_position": "职位",
+    "org_card": "信息卡片",
+    "org_portrait": "竖排信息卡片",
+    "org_team": "部门"
   },
   "color": {
     "themeColors": "主题颜色",
@@ -2332,7 +2344,8 @@
     "copyLane": "复制泳道",
     "duplicate": "再制",
     "ports": "连接点工具",
-    "edit": "编辑文字"
+    "edit": "编辑文字",
+    "cardStyle": "卡片样式"
   },
   "guide": {
     "video": "视频教程",

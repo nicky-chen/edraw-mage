@@ -3,4 +3,4 @@
 /**
  * 符号分类：符号库面板按它分组，界面按 `library.cat.<id>` 取名。
  */
-export type SymbolCategory = "basic" | "arrow" | "flowchart" | "callout" | "frame";
+export type SymbolCategory = "basic" | "arrow" | "flowchart" | "callout" | "frame" | "equipment" | "organization";

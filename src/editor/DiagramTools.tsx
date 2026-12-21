@@ -57,9 +57,15 @@ export function DiagramTools({
       }
       break;
     case "network":
-      connected("cloud");
-      connected(ws.subcategory === "security" ? "shield" : "display");
-      connected("cylinder");
+      connected("network_switch");
+      connected(
+        ws.subcategory === "security"
+          ? "firewall"
+          : ws.subcategory === "wireless"
+            ? "wireless_ap"
+            : "workstation",
+      );
+      connected("server_rack");
       button("diagram.ports", () => a.setTool("ports"));
       break;
     case "architecture":
@@ -90,6 +96,31 @@ export function DiagramTools({
       aria-label={t(`start.sub.${ws.subcategory}`)}
       className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs"
     >
+      {ws.category === "org" && (
+        <select
+          aria-label={t("diagram.cardStyle")}
+          className="max-w-28 rounded-sm border bg-background px-1"
+          value={item.shape ?? ""}
+          onChange={(e) =>
+            a.arrange({ kind: "replace_shape", shape: e.target.value as ShapeKind, stencil: null })
+          }
+        >
+          {[
+            ...new Set([
+              item.shape ?? "rectangle",
+              "org_position",
+              "org_card",
+              "org_portrait",
+              "org_team",
+              "rectangle",
+            ]),
+          ].map((id) => (
+            <option key={id} value={id}>
+              {t(`shape.${id}`)}
+            </option>
+          ))}
+        </select>
+      )}
       {tools.map(({ label, click }) => (
         <button
           key={label}

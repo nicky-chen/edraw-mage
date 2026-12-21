@@ -703,7 +703,9 @@
       "arrow": "Arrows",
       "flowchart": "Flowchart",
       "callout": "Callouts",
-      "frame": "Frames"
+      "frame": "Frames",
+      "equipment": "Network devices",
+      "organization": "Organization chart"
     },
     "importDone": "Imported “{{name}}”: {{count}} symbols",
     "importFailed": "Couldn’t import the symbol pack: {{reason}}",
@@ -1189,7 +1191,17 @@
     "list_block": "List",
     "grid": "Grid",
     "quarter_arc": "Arc",
-    "spiral": "Spiral"
+    "spiral": "Spiral",
+    "network_switch": "Network switch",
+    "network_router": "Router",
+    "server_rack": "Server rack",
+    "wireless_ap": "Wireless access point",
+    "workstation": "Workstation",
+    "firewall": "Firewall",
+    "org_position": "Position",
+    "org_card": "Staff card",
+    "org_portrait": "Vertical staff card",
+    "org_team": "Department"
   },
   "color": {
     "themeColors": "Theme Colors",
@@ -2332,7 +2344,8 @@
     "copyLane": "Duplicate lane",
     "duplicate": "Duplicate",
     "ports": "Connection points",
-    "edit": "Edit text"
+    "edit": "Edit text",
+    "cardStyle": "Card style"
   },
   "guide": {
     "video": "Video tutorials",

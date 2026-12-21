@@ -130,6 +130,13 @@ try {
       await group.waitFor();
       assert.equal(await group.locator("[draggable=true]").count(), 8);
       await shot(subcategory);
+      if (subcategory === "security") {
+        assert.equal(
+          await group.locator("[draggable=true]").first().getAttribute("title"),
+          "防火墙",
+        );
+        assert(doc.items.some((e) => e.shape === "server_rack"));
+      }
       if (subcategory === "bubble") {
         assert.equal(doc.items.length, 0);
         await fire("element_insert", () => group.locator("[draggable=true]").first().click());
@@ -148,6 +155,15 @@ try {
         await figure(source.id).click();
         await btn(category === "org" ? "添加下属" : "子主题").waitFor();
         await shot(category + "-tools");
+        if (category === "org") {
+          const card = p.getByLabel("卡片样式", { exact: true });
+          await card.selectOption("org_card");
+          await p.waitForFunction(
+            () => document.querySelector('select[aria-label="卡片样式"]')?.value === "org_card",
+          );
+          assert.equal((await scene()).items.find((e) => e.id === source.id).shape, "org_card");
+          await figure(source.id).click();
+        }
         const added = await fire("connected_shape_insert", () => p.keyboard.press("Tab"));
         assert.equal(added.items.length, doc.items.length + 2);
         assert.equal(added.items.at(-1).end_arrow, "none");

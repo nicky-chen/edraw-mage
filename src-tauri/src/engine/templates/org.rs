@@ -20,7 +20,7 @@ fn unit(text: &'static str) -> NodeSpec {
 
 /// 一层的主管：高一点、深一档。树里每个节点都不比 `unit` 宽，同层的节距才撑不开。
 fn chief(text: &'static str) -> NodeSpec {
-    n(Rectangle, text).sized(96.0, 40.0).deep()
+    n(OrgPosition, text).sized(96.0, 40.0).deep()
 }
 
 /// 公司组织结构图：自上而下的五层，监事会以虚线挂在董事会边上。

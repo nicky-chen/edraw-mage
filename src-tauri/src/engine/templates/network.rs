@@ -1,6 +1,6 @@
 //! 网络图模板：办公网络拓扑、安全区域、数据中心分层、无线覆盖。
 //!
-//! 设备用方框（显示器、圆柱这类带形状语的符号照常用），防火墙用盾牌，连线不带箭头。
+//! 设备使用对应的内置符号，防火墙用盾牌，连线不带箭头。
 
 use super::dsl::*;
 use crate::engine::model::ShapeKind::*;
@@ -14,8 +14,8 @@ fn wire() -> LineSpec {
 }
 
 /// 一台设备。
-fn device(text: &'static str) -> NodeSpec {
-    n(Rectangle, text).sized(110.0, 40.0)
+fn device(kind: crate::engine::model::ShapeKind, text: &'static str) -> NodeSpec {
+    n(kind, text).sized(110.0, if kind == ServerRack { 66. } else { 40. })
 }
 
 /// 防火墙。
@@ -29,7 +29,7 @@ pub(super) fn net_topology() -> Sketch {
     let internet = b.put(n(Cloud, "互联网").sized(150.0, 74.0).tint(), 0.0, 0.0);
     let gate = b.put(firewall(), 0.0, 126.0);
     let core = b.put(
-        n(Rectangle, "核心交换机").sized(130.0, 44.0).deep(),
+        n(NetworkSwitch, "核心交换机").sized(130.0, 44.0).deep(),
         0.0,
         212.0,
     );
@@ -40,24 +40,24 @@ pub(super) fn net_topology() -> Sketch {
         Dir::Down,
         [
             branch(
-                device("接入交换机 A"),
+                device(NetworkSwitch, "接入交换机 A"),
                 [
-                    leaf(n(Display, "办公电脑").sized(110.0, 52.0)),
-                    leaf(device("网络打印机")),
+                    leaf(n(Workstation, "办公电脑").sized(110.0, 52.0)),
+                    leaf(device(Rectangle, "网络打印机")),
                 ],
             ),
             branch(
-                device("接入交换机 B"),
+                device(NetworkSwitch, "接入交换机 B"),
                 [
-                    leaf(device("IP 电话")),
+                    leaf(device(Rectangle, "IP 电话")),
                     leaf(n(Cylinder, "文件服务器").sized(64.0, 84.0).soft()),
                 ],
             ),
             branch(
-                device("无线控制器"),
+                device(Rectangle, "无线控制器"),
                 [
-                    leaf(n(Circle, "AP-1").sized(48.0, 48.0).soft()),
-                    leaf(n(Circle, "AP-2").sized(48.0, 48.0).soft()),
+                    leaf(n(WirelessAp, "AP-1").sized(48.0, 48.0).soft()),
+                    leaf(n(WirelessAp, "AP-2").sized(48.0, 48.0).soft()),
                 ],
             ),
         ],
@@ -90,11 +90,11 @@ pub(super) fn net_security() -> Sketch {
     let outside = |text| n(Ellipse, text).sized(130.0, 46.0).soft();
     let customer = b.put(outside("外部用户"), 95.0, 70.0);
     let partner = b.put(outside("合作伙伴"), 95.0, 230.0);
-    let web = b.put(device("Web 服务器"), 375.0, 70.0);
-    let mail = b.put(device("邮件网关"), 375.0, 150.0);
-    let dns = b.put(device("DNS 服务器"), 375.0, 230.0);
-    let desk = b.put(device("办公终端"), 655.0, 70.0);
-    let app = b.put(device("应用服务器"), 655.0, 150.0);
+    let web = b.put(device(ServerRack, "Web 服务器"), 375.0, 70.0);
+    let mail = b.put(device(NetworkRouter, "邮件网关"), 375.0, 150.0);
+    let dns = b.put(device(ServerRack, "DNS 服务器"), 375.0, 230.0);
+    let desk = b.put(device(Workstation, "办公终端"), 655.0, 70.0);
+    let app = b.put(device(ServerRack, "应用服务器"), 655.0, 150.0);
     let data = b.put(n(Cylinder, "业务库").sized(64.0, 84.0).soft(), 655.0, 236.0);
     b.link(customer, R, gate_out, L, wire());
     b.link(partner, R, gate_out, L, wire());
@@ -119,23 +119,23 @@ pub(super) fn net_datacenter() -> Sketch {
         &["出口层", "核心层", "汇聚层", "接入层"],
     );
     let (edge, core, aggregate, access) = (lanes[0], lanes[1], lanes[2], lanes[3]);
-    let router = b.put(device("出口路由器"), 230.0, edge);
-    let balancer = b.put(device("负载均衡"), 590.0, edge);
+    let router = b.put(device(NetworkRouter, "出口路由器"), 230.0, edge);
+    let balancer = b.put(device(Rectangle, "负载均衡"), 590.0, edge);
     let core_a = b.put(
-        n(Rectangle, "核心交换机 A").sized(130.0, 44.0).deep(),
+        n(NetworkSwitch, "核心交换机 A").sized(130.0, 44.0).deep(),
         300.0,
         core,
     );
     let core_b = b.put(
-        n(Rectangle, "核心交换机 B").sized(130.0, 44.0).deep(),
+        n(NetworkSwitch, "核心交换机 B").sized(130.0, 44.0).deep(),
         540.0,
         core,
     );
-    let aggregate_a = b.put(device("汇聚交换机 A"), 300.0, aggregate);
-    let aggregate_b = b.put(device("汇聚交换机 B"), 540.0, aggregate);
-    let access_1 = b.put(device("接入交换机 01"), 170.0, access);
-    let access_2 = b.put(device("接入交换机 02"), 420.0, access);
-    let access_3 = b.put(device("接入交换机 03"), 670.0, access);
+    let aggregate_a = b.put(device(NetworkSwitch, "汇聚交换机 A"), 300.0, aggregate);
+    let aggregate_b = b.put(device(NetworkSwitch, "汇聚交换机 B"), 540.0, aggregate);
+    let access_1 = b.put(device(NetworkSwitch, "接入交换机 01"), 170.0, access);
+    let access_2 = b.put(device(NetworkSwitch, "接入交换机 02"), 420.0, access);
+    let access_3 = b.put(device(NetworkSwitch, "接入交换机 03"), 670.0, access);
     b.link(access_1, T, aggregate_a, B, wire());
     b.link(access_2, T, aggregate_a, B, wire());
     b.link(access_2, T, aggregate_b, B, wire());
@@ -171,10 +171,10 @@ pub(super) fn net_wireless() -> Sketch {
             x,
             150.0,
         );
-        access_points.push(b.put(n(Circle, name).sized(52.0, 52.0).strong(), x, 150.0));
+        access_points.push(b.put(n(WirelessAp, name).sized(52.0, 52.0).strong(), x, 150.0));
     }
     let switch = b.put(
-        n(Rectangle, "POE 交换机").sized(130.0, 44.0).soft(),
+        n(NetworkSwitch, "POE 交换机").sized(130.0, 44.0).soft(),
         295.0,
         330.0,
     );

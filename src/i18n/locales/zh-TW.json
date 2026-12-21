@@ -703,7 +703,9 @@
       "arrow": "箭頭",
       "flowchart": "流程圖",
       "callout": "標註",
-      "frame": "標題欄與容器"
+      "frame": "標題欄與容器",
+      "equipment": "網路設備",
+      "organization": "組織結構圖"
     },
     "importDone": "已匯入「{{name}}」：{{count}} 個符號",
     "importFailed": "符號包匯入失敗：{{reason}}",
@@ -1189,7 +1191,17 @@
     "list_block": "清單",
     "grid": "網格",
     "quarter_arc": "弧線",
-    "spiral": "螺旋線"
+    "spiral": "螺旋線",
+    "network_switch": "網路交換器",
+    "network_router": "路由器",
+    "server_rack": "伺服器機櫃",
+    "wireless_ap": "無線存取點",
+    "workstation": "工作站",
+    "firewall": "防火牆",
+    "org_position": "職位",
+    "org_card": "資訊卡片",
+    "org_portrait": "直式資訊卡片",
+    "org_team": "部門"
   },
   "color": {
     "themeColors": "主題色彩",
@@ -2332,7 +2344,8 @@
     "copyLane": "複製泳道",
     "duplicate": "再製",
     "ports": "連接點工具",
-    "edit": "編輯文字"
+    "edit": "編輯文字",
+    "cardStyle": "卡片樣式"
   },
   "guide": {
     "video": "影片教學",
