@@ -587,6 +587,7 @@ mod tests {
             pages,
             active_page: 0,
             theme: None,
+            template: None,
         }
     }
 

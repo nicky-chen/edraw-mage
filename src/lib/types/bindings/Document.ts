@@ -6,4 +6,4 @@ export type Document = { id: string, title: string, pages: Array<Page>, active_p
 /**
  * 最近套用的主题；没套过（旧文档）是 `None`。
  */
-theme?: AppliedTheme, };
+theme?: AppliedTheme, template?: string, };

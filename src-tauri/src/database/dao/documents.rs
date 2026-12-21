@@ -55,6 +55,11 @@ pub(super) fn insert_rows(
     opened_at: i64,
 ) -> AppResult<()> {
     let now = now_ms();
+    let source = doc
+        .template
+        .as_deref()
+        .filter(|id| crate::engine::templates::workspace(id).is_some())
+        .unwrap_or(source);
 
     let (theme, theme_scheme) = theme_columns(doc);
 
@@ -411,10 +416,10 @@ impl Database {
 
     /// 按 id 读回完整文档；不存在返回 `None`。
     pub fn load_document(&self, id: &str) -> AppResult<Option<Document>> {
-        let Some((title, active_page, theme, theme_scheme)) = self
+        let Some((title, active_page, theme, theme_scheme, source)) = self
             .conn
             .query_row(
-                "SELECT title, active_page, theme, theme_scheme FROM documents WHERE id = ?1",
+                "SELECT title, active_page, theme, theme_scheme,source FROM documents WHERE id = ?1",
                 params![id],
                 |row| {
                     Ok((
@@ -422,6 +427,7 @@ impl Database {
                         row.get::<_, i64>(1)?,
                         row.get::<_, Option<String>>(2)?,
                         row.get::<_, i64>(3)?,
+                        row.get::<_, String>(4)?,
                     ))
                 },
             )
@@ -465,6 +471,7 @@ impl Database {
             pages,
             active_page: active_page as usize,
             theme: theme_from_columns(theme, theme_scheme),
+            template: crate::engine::templates::workspace(&source).map(|w| w.template),
         }))
     }
 }

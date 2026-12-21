@@ -45,6 +45,20 @@ pub struct DocSummary {
     #[serde(default)]
     #[ts(optional)]
     pub theme: Option<super::model::AppliedTheme>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workspace: Option<TemplateWorkspace>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/TemplateWorkspace.ts"
+)]
+pub struct TemplateWorkspace {
+    pub category: String,
+    pub subcategory: String,
+    pub template: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -951,6 +965,9 @@ pub struct NewFromTemplateRequest {
     #[serde(default)]
     #[ts(optional)]
     pub title: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub chart_svg: Option<String>,
 }
 
 /// 文档在库里的元信息（标签条 / 「打开」对话框用）：不含内容，列表一次取回。

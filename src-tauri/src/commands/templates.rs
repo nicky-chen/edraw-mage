@@ -46,6 +46,55 @@ pub fn handle_doc_new_from_template(
     {
         doc.title = title.to_string();
     }
+    if let Some(data_url) = req.chart_svg {
+        use crate::engine::model::{Element, ElementBase, ImageElement};
+        if !matches!(
+            req.template.as_str(),
+            "chart_line" | "chart_bar" | "chart_pie" | "chart_compare"
+        ) {
+            return Err(AppError::InvalidInput("该模板不支持嵌入数据图表".into()));
+        }
+        let (format, size, bytes) = crate::engine::image::parse_data_url(&data_url)?;
+        if format.mime != "image/svg+xml"
+            || !std::str::from_utf8(&bytes)
+                .is_ok_and(|s| s.contains(r#"<metadata id="local-chart-v1">"#))
+        {
+            return Err(AppError::InvalidInput("缺少图表数据".into()));
+        }
+        let page = &mut doc.pages[0];
+        let scale = ((page.size.width - 80.) / f64::from(size.width))
+            .min((page.size.height - 120.) / f64::from(size.height));
+        let (width, height) = (
+            f64::from(size.width) * scale,
+            f64::from(size.height) * scale,
+        );
+        let base = ElementBase::new(
+            (page.size.width - width) / 2.,
+            (page.size.height - height) / 2. + 24.,
+            width,
+            height,
+        );
+        let id = crate::engine::model::new_id();
+        let image = ImageElement::new(
+            base,
+            id.clone(),
+            format.mime,
+            size.width,
+            size.height,
+            format!("{}.svg", req.template),
+        );
+        // 保留标题可单独改字，图表内容整体支持回编，初始状态不占撤销栈。
+        page.elements.retain(|el| matches!(el, Element::Text(_)));
+        page.elements.truncate(1);
+        page.elements.push(Element::Image(image));
+        state.db.insert_asset(&crate::database::AssetRecord {
+            id,
+            mime: format.mime.into(),
+            width: size.width,
+            height: size.height,
+            data: bytes,
+        })?;
+    }
     // 新文档占住编辑器；原来的文档还开着，留在标签条上
     state.db.insert_document(&doc, &req.template)?;
     state.editor = Some(crate::commands::doc::new_editor(state, doc));
@@ -115,6 +164,7 @@ mod tests {
         let scene = handle_doc_new_from_template(
             &mut state,
             NewFromTemplateRequest {
+                chart_svg: None,
                 template: template.to_string(),
                 zoom: 1.0,
                 title: None,
@@ -253,6 +303,7 @@ mod tests {
         let scene = handle_doc_new_from_template(
             &mut state,
             NewFromTemplateRequest {
+                chart_svg: None,
                 template: "order".to_string(),
                 zoom: 1.0,
                 title: Some("Order processing".to_string()),
@@ -279,6 +330,7 @@ mod tests {
             let scene = handle_doc_new_from_template(
                 &mut state,
                 NewFromTemplateRequest {
+                    chart_svg: None,
                     template: "order".to_string(),
                     zoom: 1.0,
                     title: title.clone(),
@@ -303,6 +355,7 @@ mod tests {
         let err = handle_doc_new_from_template(
             &mut state,
             NewFromTemplateRequest {
+                chart_svg: None,
                 template: "no_such_template".to_string(),
                 zoom: 1.0,
                 title: None,
@@ -321,6 +374,7 @@ mod tests {
         let err = handle_doc_new_from_template(
             &mut fresh,
             NewFromTemplateRequest {
+                chart_svg: None,
                 template: String::new(),
                 zoom: 1.0,
                 title: None,
@@ -330,4 +384,40 @@ mod tests {
         assert_eq!(err.code(), "not_found");
         assert!(fresh.editor.is_none());
     }
+}
+
+#[test]
+fn template_workspace_follows_category_and_survives_copy() {
+    use crate::engine::templates::workspace;
+    for (template, category, sub) in [
+        ("order", "flowchart", "basic"),
+        ("purchase", "flowchart", "swimlane"),
+        ("mind_tree", "mindmap", "tree"),
+        ("org_matrix", "org", "matrix"),
+        ("net_security", "network", "security"),
+        ("arch_cloud", "architecture", "cloud"),
+        ("common_table", "common", "list"),
+        ("chart_line", "chart", "line"),
+    ] {
+        let mut state = EngineState::in_memory();
+        let scene = handle_doc_new_from_template(
+            &mut state,
+            NewFromTemplateRequest {
+                template: template.into(),
+                zoom: 1.,
+                title: Some("same".into()),
+                chart_svg: None,
+            },
+        )
+        .unwrap();
+        let w = scene.doc.workspace.unwrap();
+        assert_eq!(
+            (w.category.as_str(), w.subcategory.as_str()),
+            (category, sub)
+        );
+        let copy = state.db.recover_document(&scene.doc.id, "copy").unwrap();
+        let reopened = state.db.load_document(&copy.id).unwrap().unwrap();
+        assert_eq!(reopened.template.as_deref().and_then(workspace), Some(w));
+    }
+    assert!(workspace("unknown").is_none());
 }

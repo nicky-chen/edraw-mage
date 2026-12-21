@@ -4,4 +4,4 @@ export type NewFromTemplateRequest = { template: string, zoom: number,
 /**
  * 文档标题：首页按当前界面语言把模板名翻译好传进来。`None` 或空串时用引擎里的模板名。
  */
-title?: string, };
+title?: string, chart_svg?: string, };

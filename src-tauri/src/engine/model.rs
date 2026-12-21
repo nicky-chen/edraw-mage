@@ -60,6 +60,9 @@ pub struct Document {
     #[serde(default)]
     #[ts(optional)]
     pub theme: Option<AppliedTheme>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub template: Option<String>,
 }
 
 impl Document {
@@ -70,6 +73,7 @@ impl Document {
             pages: vec![Page::new("页面-1", size)],
             active_page: 0,
             theme: None,
+            template: None,
         }
     }
 }

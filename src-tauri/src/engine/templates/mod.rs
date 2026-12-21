@@ -183,6 +183,22 @@ pub(crate) fn catalog_sheet() -> serde_json::Value {
     )
 }
 
+/// 精选和全部只是入口，工作区取原始分类。未知来源按普通绘图打开。
+pub fn workspace(id: &str) -> Option<crate::engine::dto::TemplateWorkspace> {
+    for category in CATEGORIES.iter().filter(|c| c.id != "featured") {
+        for sub in category.subs {
+            if sub.templates.contains(&id) {
+                return Some(crate::engine::dto::TemplateWorkspace {
+                    category: category.id.into(),
+                    subcategory: sub.id.into(),
+                    template: id.into(),
+                });
+            }
+        }
+    }
+    None
+}
+
 /// 从模板生成一份全新的文档：标题取模板名，内容重新搭一遍（元素、页面、文档的 id 都是新发的）。
 /// 模板标识不存在返回 `None`。
 pub fn document_of(id: &str) -> Option<Document> {
@@ -195,5 +211,6 @@ pub fn document_of(id: &str) -> Option<Document> {
         active_page: 0,
         // 模板不声明用的是哪套主题：文档先不记，用户在画廊里套用后才记
         theme: None,
+        template: Some(id.to_string()),
     })
 }

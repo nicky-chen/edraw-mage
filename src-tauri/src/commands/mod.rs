@@ -509,6 +509,11 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
             can_paste: !editor.clipboard.is_empty(),
             // 文档记住的当前主题：主题画廊照它标出「当前」，撤销套用时跟着回去
             theme: editor.doc.theme.clone(),
+            workspace: editor
+                .doc
+                .template
+                .as_deref()
+                .and_then(crate::engine::templates::workspace),
         },
         page: page_summary(page, editor.doc.active_page, &state.fonts, context),
         // 未启用时仍能展开日期样式查看示例。手势帧不为禁用的预览构造列表。
