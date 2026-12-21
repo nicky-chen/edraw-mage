@@ -259,3 +259,139 @@ fn indexed_snap_cancel_and_history_match_full_page() {
     let loaded = state.db.load_document(&scene.doc.id).unwrap().unwrap();
     assert_eq!(loaded.pages[0].elements[slot].base().x, 451.);
 }
+
+// 每组四个带固定端口的节点、两条相交的避障线和一个需要绕开的障碍。
+#[test]
+#[ignore = "大规模连接线、跳线与复杂特效专项"]
+fn dense_routes_and_effects() {
+    use crate::engine::model::*;
+    let mut state = EngineState::in_memory();
+    commands::doc::handle_doc_new(&mut state, from_value(json!({})).unwrap()).unwrap();
+    let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+    for i in 0..1500 {
+        let (x, y) = ((i % 50) as f64 * 520., (i / 50) as f64 * 420.);
+        let mut node = |dx, dy, port| {
+            let s = ShapeElement::new(x + dx, y + dy, 40., 32., ShapeKind::Rectangle);
+            let element_id = s.base.id.clone();
+            page.elements.push(Element::Shape(s));
+            Endpoint::Port {
+                element_id,
+                port: PortRef::Index { index: port },
+            }
+        };
+        let a = node(0., 160., 1);
+        let b = node(360., 160., 3);
+        let c = node(180., 0., 2);
+        let d = node(180., 320., 0);
+        node(80., 160., 0);
+        for (start, end) in [(a, b), (c, d)] {
+            page.elements.push(Element::Connector(ConnectorElement {
+                base: ElementBase::new(0., 0., 0., 0.),
+                connector: ConnectorKind::Orthogonal,
+                start,
+                end,
+                waypoints: Vec::new(),
+                style: LineStyle::default(),
+                text: None,
+                avoid: true,
+                added: None,
+                lane_divider: None,
+                samples: Vec::new(),
+            }));
+        }
+    }
+    for jump in [None, Some(LineJumpStyle::Arc)] {
+        page.line_jump = jump;
+        let start = Instant::now();
+        let items = crate::engine::render::render_page(page, &state.fonts);
+        let elapsed = start.elapsed();
+        assert_eq!(items.len(), 10500);
+        let paths: Vec<_> = items
+            .iter()
+            .filter(|i| i.kind == crate::engine::render::RenderItemKind::Connector)
+            .map(|i| i.path.as_deref().unwrap())
+            .collect();
+        assert_eq!(paths.len(), 3000);
+        assert!(paths.iter().all(|p| !p.is_empty()));
+        let sample = paths.iter().take(2).collect::<Vec<_>>();
+        eprintln!("routes=3000 jump={jump:?} elapsed={elapsed:?} sample={sample:?}");
+    }
+    page.elements.clear();
+    page.line_jump = None;
+    for i in 0..240 {
+        let mut s = ShapeElement::new(
+            (i % 20) as f64 * 64. + 6.,
+            (i / 20) as f64 * 60. + 6.,
+            50.,
+            40.,
+            ShapeKind::Rectangle,
+        );
+        s.style.shadow = Some(Shadow {
+            shadow_kind: [
+                ShadowKind::Outer,
+                ShadowKind::Perspective,
+                ShadowKind::Inner,
+            ][i % 3],
+            ..Default::default()
+        });
+        let fill = &mut s.style.fill;
+        fill.color = Some("#3366cc".into());
+        if i % 2 == 0 {
+            fill.kind = FillKind::Gradient;
+            fill.gradient = Some(LinearGradientFill {
+                to: "#66ccff".into(),
+                angle: 35.,
+            });
+        } else {
+            fill.kind = FillKind::Pattern;
+            fill.tile = Some(TileFill {
+                style: TileStyle::Vertical,
+                background: "#ffffff".into(),
+            });
+        }
+        page.elements.push(Element::Shape(s));
+    }
+    let items = crate::engine::render::render_page(page, &state.fonts);
+    let req = CanvasRequest {
+        doc_id: String::new(),
+        page_id: String::new(),
+        ids: vec![],
+        width: 1280,
+        height: 720,
+        left: 0.,
+        top: 0.,
+        scale: 1.,
+        indexed: None,
+        surface: None,
+        editing: None,
+        overlay: None,
+    };
+    let draw = |items| {
+        canvas::draw(
+            req.clone(),
+            canvas::Batch {
+                items,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    draw(vec![items[0].clone()]);
+    let start = Instant::now();
+    let pixels = draw(items.clone());
+    let cold = start.elapsed();
+    assert!(pixels.chunks_exact(4).filter(|p| p[3] > 0).count() > 400000);
+    let start = Instant::now();
+    let again = draw(items.clone());
+    let warm = start.elapsed();
+    assert_eq!(pixels, again);
+    let mut moved = items;
+    for item in &mut moved {
+        item.x += 2.;
+    }
+    let start = Instant::now();
+    let changed = draw(moved);
+    let moved = start.elapsed();
+    assert_ne!(pixels, changed);
+    eprintln!("effects=240 cold={cold:?} warm={warm:?} moved={moved:?}");
+}
