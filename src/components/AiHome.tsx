@@ -373,6 +373,43 @@ export function AiChoice({
   );
 }
 
+/** 控件始终挂载，折叠的项脱离文档流，宽度仍可用于下次扩窗和切换语言。 */
+function useTypeRows() {
+  const root = useRef<HTMLDivElement>(null);
+  const [counts, setCounts] = useState([diagram.length, image.length]);
+  useLayoutEffect(() => {
+    const rows = Array.from(root.current?.querySelectorAll<HTMLElement>(".ai-type-row") ?? []);
+    const measure = () => {
+      const visible = rows.map((row) => {
+        const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+        const children = Array.from(row.children);
+        let available =
+          row.clientWidth -
+          children[0].getBoundingClientRect().width -
+          children[children.length - 1].getBoundingClientRect().width -
+          gap;
+        let count = 0;
+        for (const button of children.slice(1, -1)) {
+          available -= button.getBoundingClientRect().width + gap;
+          if (available < -0.5) break;
+          count++;
+        }
+        return count;
+      });
+      setCounts((previous) => (previous.every((n, i) => visible[i] === n) ? previous : visible));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    for (const row of rows) {
+      observer.observe(row);
+      for (const item of row.children) observer.observe(item);
+    }
+    return () => observer.disconnect();
+  }, []);
+  return { root, counts };
+}
+
 export function AiSuggestions({
   catalog,
   kind,
@@ -386,6 +423,7 @@ export function AiSuggestions({
 }) {
   const { t } = useTranslation();
   const [query, search] = useState("");
+  const { root, counts } = useTypeRows();
   const items = useMemo(() => {
     const all = new Map<string, TemplateSummary>();
     const groups = catalog?.categories ?? [];
@@ -430,12 +468,16 @@ export function AiSuggestions({
     .filter(({ name }) => name.toLowerCase().includes(query.trim().toLowerCase()))
     .slice(0, 18);
   return (
-    <div className="mt-8">
+    <div className="mt-8" ref={root}>
       {([diagram, image] as const).map((row, index) => {
         const title = t(index ? "ai.task.generate" : "ai.task.diagram");
+        const overflow = [...row.slice(counts[index]), ...(index ? moreImages : extra)];
         return (
-          <div className="mb-3 flex flex-wrap items-center justify-center gap-3" key={title}>
-            <div className="flex items-center gap-1.5 border-r border-border pr-3 text-xs">
+          <div
+            className="ai-type-row relative mb-3 flex items-center justify-center gap-3"
+            key={index}
+          >
+            <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap border-r border-border pr-3 text-xs">
               {index === 1 && <span className="ai-tag ai-hot">HOT</span>}
               {title}
             </div>
@@ -450,7 +492,10 @@ export function AiSuggestions({
                     choose(kind === k ? undefined : k);
                   }}
                   aria-pressed={kind === k}
-                  className="relative flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-background px-4 text-sm hover:border-primary aria-pressed:border-primary aria-pressed:shadow-md"
+                  className={cn(
+                    "flex h-9 w-max shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-background px-4 text-sm hover:border-primary aria-pressed:border-primary aria-pressed:shadow-md",
+                    i >= counts[index] ? "invisible absolute left-0 top-0" : "relative",
+                  )}
                 >
                   <Icon size={16} strokeWidth={1.6} className={(index ? imageInk : ink)[i]} />
                   {t(`aiKind.${k}`)}
@@ -462,11 +507,19 @@ export function AiSuggestions({
                 </button>
               );
             })}
-            <Pop label={t("aiHome.more", { type: title })} trigger={<Ellipsis size={16} />}>
+            <Pop
+              label={t("aiHome.more", { type: title })}
+              trigger={
+                <Ellipsis
+                  size={16}
+                  className={kind && overflow.includes(kind) ? "text-primary" : undefined}
+                />
+              }
+            >
               {(close) => (
                 <>
                   <div className="px-3 py-2 text-tertiary">{t("aiHome.types")}</div>
-                  {(index ? moreImages : extra).map((k) => {
+                  {overflow.map((k) => {
                     const Icon = icons[k];
                     return (
                       <button

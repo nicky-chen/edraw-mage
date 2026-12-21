@@ -279,6 +279,7 @@ export function AiWorkspace({
   const [removed, setRemoved] = useState<string>();
   const [reading, setReading] = useState(false);
   const readVersion = useRef(0);
+  const [imageVersion, setImageVersion] = useState(0);
   const selectedAsset = useImageAsset(
     task === "ocr" && selectedImage !== removed ? selectedImage : null,
   );
@@ -331,7 +332,10 @@ export function AiWorkspace({
     try {
       if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(f.type)) throw Error();
       const url = await fileToDataUrl(f);
-      if (version === readVersion.current) changeFile(url);
+      if (version === readVersion.current) {
+        setImageVersion(version);
+        changeFile(url);
+      }
     } catch (error) {
       if (version === readVersion.current)
         job.setError(error instanceof ImageTooLargeError ? "size" : "image");
@@ -673,7 +677,7 @@ export function AiWorkspace({
           <>
             {task === "ocr" && (
               <AiImageReview
-                key={attachment ? readVersion.current : selectedImage}
+                key={attachment ? imageVersion : selectedImage}
                 source={result || job.busy ? reviewImage : source}
                 disabled={job.busy || applying || reading}
                 pick={() => file.current?.click()}

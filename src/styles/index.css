@@ -403,6 +403,7 @@
 
 /* AI 首页的三块淡色光晕止于输入区下沿，模板列表保持白底。 */
 .ai-studio {
+  container-type: inline-size;
   background-image:
     radial-gradient(ellipse 43% 91% at 58% 35%, hsl(var(--hero-from) / .18), transparent 76%),
     radial-gradient(ellipse 36% 82% at 29% 41%, hsl(var(--icon-purple) / .09), transparent 75%),
@@ -432,4 +433,9 @@
 .ai-ratio-popup { max-width: calc(100vw - 260px); }
 @media (max-width: 930px) {
   .ai-home-intro h1 { @apply text-xl; }
+}
+
+@container (max-width: 1100px) {
+  .ai-type-row { @apply gap-2; }
+  .ai-type-row > button { @apply px-2.5; }
 }

@@ -72,7 +72,16 @@ export async function exercise(origin, url, call, png) {
     await p.getByRole("search").waitFor();
     await p.getByRole("main").getByRole("button", { name: "AI", exact: true }).click();
     await ai.locator("textarea").waitFor();
+    await p.setViewportSize({ width: 1280, height: 720 });
+    await b("UML时序图").waitFor();
+    await b("生物医疗图").waitFor();
+    assert((await ai.getByRole("heading", { name: "智能模板推荐" }).boundingBox()).y < 670);
+    await snap("ai-1280");
     await p.setViewportSize({ width: 975, height: 720 });
+    await b("UML时序图").waitFor({ state: "hidden" });
+    await b("更多图示制作").click();
+    await ai.getByRole("menuitem", { name: "UML时序图" }).click();
+    await b("移除UML时序图").click();
     await snap("ai-narrow130");
     assert(await p.getByRole("main").evaluate((el) => el.scrollWidth <= el.clientWidth));
     await b("房屋平面图").click();
@@ -86,6 +95,7 @@ export async function exercise(origin, url, call, png) {
     await b("移除房屋平面图").click();
     await p.getByRole("main").evaluate((el) => (el.scrollTop = 0));
     await p.setViewportSize({ width: 1454, height: 902 });
+    await b("UML时序图").waitFor();
     await ai.locator("textarea").fill("order review");
     await b("local-test").click();
     const dialog = p.getByRole("dialog");
