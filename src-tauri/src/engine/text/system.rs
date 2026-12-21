@@ -18,6 +18,16 @@ use crate::engine::model::TextStyle;
 
 /// 请求的 family 不存在时的回退链（顺序即优先级）。
 const FAMILY_FALLBACKS: &[&str] = &[
+    #[cfg(windows)]
+    "Microsoft YaHei",
+    #[cfg(windows)]
+    "Microsoft JhengHei",
+    #[cfg(windows)]
+    "SimSun",
+    #[cfg(windows)]
+    "Segoe UI",
+    #[cfg(windows)]
+    "Segoe UI Symbol",
     "PingFang SC",
     "PingFang TC",
     "Hiragino Sans GB",
@@ -26,7 +36,29 @@ const FAMILY_FALLBACKS: &[&str] = &[
     "Arial",
 ];
 
-/// 扫描的字体目录（macOS）。
+#[cfg(windows)]
+fn default_font_dirs() -> Vec<PathBuf> {
+    windows_font_dirs(
+        std::env::var_os("WINDIR")
+            .or_else(|| std::env::var_os("SystemRoot"))
+            .map(PathBuf::from),
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+    )
+}
+
+#[cfg(any(windows, test))]
+fn windows_font_dirs(system: Option<PathBuf>, local: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(local) = local {
+        dirs.push(local.join("Microsoft").join("Windows").join("Fonts"));
+    }
+    if let Some(system) = system {
+        dirs.push(system.join("Fonts"));
+    }
+    dirs
+}
+
+#[cfg(not(windows))]
 fn default_font_dirs() -> Vec<PathBuf> {
     let mut dirs = vec![
         PathBuf::from("/System/Library/Fonts/Supplemental"),
@@ -399,6 +431,14 @@ fn load_font(indexed: &IndexedFont) -> Option<LoadedFont> {
     })
 }
 
+fn is_font_file(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        ["ttf", "otf", "ttc", "otc"]
+            .iter()
+            .any(|suffix| ext.eq_ignore_ascii_case(suffix))
+    })
+}
+
 /// 扫描目录建索引：family（小写）→ 候选字体列表。读不了的文件直接跳过。
 fn scan_fonts(dirs: &[PathBuf]) -> HashMap<String, Vec<IndexedFont>> {
     let mut index: HashMap<String, Vec<IndexedFont>> = HashMap::new();
@@ -408,11 +448,7 @@ fn scan_fonts(dirs: &[PathBuf]) -> HashMap<String, Vec<IndexedFont>> {
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            let is_font = matches!(
-                path.extension().and_then(|ext| ext.to_str()),
-                Some("ttf" | "otf" | "ttc" | "otc")
-            );
-            if !is_font {
+            if !is_font_file(&path) {
                 continue;
             }
             let Ok(data) = std::fs::read(&path) else {
@@ -471,6 +507,22 @@ mod tests {
             font_size: size,
             ..TextStyle::default()
         }
+    }
+
+    #[test]
+    fn windows_font_locations_and_extensions() {
+        let dirs = windows_font_dirs(Some("OS".into()), Some("用户".into()));
+        assert_eq!(
+            dirs,
+            vec![
+                PathBuf::from("用户/Microsoft/Windows/Fonts"),
+                PathBuf::from("OS/Fonts")
+            ]
+        );
+        assert!(windows_font_dirs(None, None).is_empty());
+        assert!(is_font_file("MSYH.TTC".as_ref()));
+        assert!(is_font_file("中文.OtF".as_ref()));
+        assert!(!is_font_file("font.otf.tmp".as_ref()));
     }
 
     #[test]

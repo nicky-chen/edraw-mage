@@ -1,0 +1,33 @@
+name: Windows x64
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/**"
+      - "src-tauri/**"
+      - "scripts/**"
+      - ".github/workflows/windows.yml"
+      - "Cargo.*"
+      - "package.json"
+      - "pnpm-lock.yaml"
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: rustup show
+      - run: ./scripts/build-windows.ps1
+      - run: cargo test --lib --locked --target x86_64-pc-windows-msvc
+      - run: pnpm exec vitest run src/app-shell/WindowControls.test.tsx src/app-shell/TitleBar.test.tsx src/rendering/SceneSurface.test.tsx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows-x64
+          path: target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

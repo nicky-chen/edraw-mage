@@ -7,7 +7,7 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
 const isWindows = process.platform === "win32";
-const pnpm = isWindows ? "pnpm.cmd" : "pnpm";
+const pnpm = "pnpm";
 
 /** [名称, 命令, 参数] */
 const STEPS = [
@@ -24,7 +24,8 @@ const STEPS = [
 
 function run(name, cmd, args) {
   process.stdout.write(`\n▶ ${name}\n  ${cmd} ${args.join(" ")}\n`);
-  const res = spawnSync(cmd, args, { cwd: root, stdio: "inherit" });
+  // Windows 的 pnpm.cmd 由 cmd.exe 解析。命令和参数仅取自上方固定列表。
+  const res = spawnSync(cmd, args, { cwd: root, stdio: "inherit", shell: isWindows && cmd === pnpm });
   if (res.error) {
     process.stderr.write(`✗ ${name}：无法启动 ${cmd}（${res.error.message}）\n`);
     return false;
