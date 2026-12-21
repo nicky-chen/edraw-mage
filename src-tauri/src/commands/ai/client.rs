@@ -115,6 +115,48 @@ impl ChatStream {
     }
 }
 
+// 只在本机服务明确拒绝流式参数时重发。认证失败、网络中断、生成中途断流不重试。
+async fn refuses_stream(response: &mut reqwest::Response) -> bool {
+    if !matches!(response.status().as_u16(), 400 | 422 | 501) {
+        return false;
+    }
+    let mut reason = Vec::new();
+    loop {
+        match response.chunk().await {
+            Ok(Some(bytes)) if reason.len() + bytes.len() <= 8192 => {
+                reason.extend_from_slice(&bytes)
+            }
+            Ok(None) => break,
+            _ => return false,
+        }
+    }
+    let reason = String::from_utf8_lossy(&reason).to_ascii_lowercase();
+    let mentions_stream = reason
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| matches!(w, "stream" | "streaming"))
+        || reason.contains("流式");
+    mentions_stream
+        && [
+            "unsupported",
+            "not supported",
+            "does not support",
+            "not implemented",
+            "not allowed",
+            "not permitted",
+            "forbidden",
+            "unknown",
+            "unrecognized",
+            "unexpected",
+            "must be false",
+            "only false",
+            "不支持",
+            "不允许",
+            "未知参数",
+        ]
+        .iter()
+        .any(|s| reason.contains(s))
+}
+
 pub async fn run(input: Input, preview: &std::sync::Mutex<String>) -> Result<String, &'static str> {
     let Input {
         config,
@@ -124,10 +166,11 @@ pub async fn run(input: Input, preview: &std::sync::Mutex<String>) -> Result<Str
         attachment,
         size,
     } = input;
+    let timeout = Duration::from_secs(config.timeout.clamp(3, 600) as u64);
     let client = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(config.timeout.clamp(3, 600) as u64))
+        .timeout(timeout)
         .build()
         .map_err(|_| "connection")?;
     let root = base(if task.picture() {
@@ -135,6 +178,7 @@ pub async fn run(input: Input, preview: &std::sync::Mutex<String>) -> Result<Str
     } else {
         &config.url
     })?;
+    let mut chat = None;
     let mut request = if task == AiTask::Probe {
         client.get(format!("{root}/v1/models"))
     } else if task == AiTask::Generate && attachment.is_none() {
@@ -176,10 +220,15 @@ pub async fn run(input: Input, preview: &std::sync::Mutex<String>) -> Result<Str
         if model.trim().is_empty() {
             return Err("model");
         }
-        client.post(format!("{root}/v1/chat/completions")).json(&json!({"model":model,"stream":true,"messages":[{"role":"system","content":instruction(task)},{"role":"user","content":content}]}))
+        let body = json!({"model":model,"stream":true,"messages":[{"role":"system","content":instruction(task)},{"role":"user","content":content}]});
+        let request = client
+            .post(format!("{root}/v1/chat/completions"))
+            .json(&body);
+        chat = Some(body);
+        request
     };
     if !key.is_empty() && (!task.picture() || base(&config.url)? == root) {
-        request = request.bearer_auth(key);
+        request = request.bearer_auth(&key);
     }
     let fail = |e: reqwest::Error| {
         if e.is_timeout() {
@@ -188,7 +237,22 @@ pub async fn run(input: Input, preview: &std::sync::Mutex<String>) -> Result<Str
             "connection"
         }
     };
+    let started = std::time::Instant::now();
     let mut response = request.send().await.map_err(fail)?;
+    if let Some(mut body) = chat {
+        if refuses_stream(&mut response).await {
+            let remaining = timeout.checked_sub(started.elapsed()).ok_or("timeout")?;
+            body.as_object_mut().ok_or("response")?.remove("stream");
+            let mut retry = client
+                .post(format!("{root}/v1/chat/completions"))
+                .timeout(remaining)
+                .json(&body);
+            if !key.is_empty() {
+                retry = retry.bearer_auth(&key);
+            }
+            response = retry.send().await.map_err(fail)?;
+        }
+    }
     if !response.status().is_success() {
         return Err("connection");
     }
@@ -257,6 +321,13 @@ pub async fn run(input: Input, preview: &std::sync::Mutex<String>) -> Result<Str
             return Err("response");
         }
         return Ok(image::to_data_url(format.mime, &bytes));
+    }
+    if value.get("error").is_some_and(|v| !v.is_null())
+        || value["choices"][0]["finish_reason"]
+            .as_str()
+            .is_some_and(|reason| reason != "stop")
+    {
+        return Err("response");
     }
     let text = value["choices"][0]["message"]["content"]
         .as_str()

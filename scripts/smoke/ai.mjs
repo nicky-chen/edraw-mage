@@ -12,11 +12,27 @@ const db = join(dir, "ai.db");
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 let lastPicture;
+const chatAttempts = [];
 const server = createServer(async (req, res) => {
   const bytes = [];
   for await (const piece of req) bytes.push(piece);
   const body = Buffer.concat(bytes).toString();
   if (req.url.includes("/images/")) lastPicture = { path: req.url, body };
+  if (body.includes("json-only")) {
+    const msg = JSON.parse(body);
+    chatAttempts.push([msg.stream, req.headers.authorization === "Bearer temporary-test-token"]);
+    if (body.includes("unrelated")) return res.writeHead(400).end("upstream model unavailable");
+    if (body.includes("unauthorized"))
+      return res.writeHead(401).end("streaming requires authorization");
+    if (body.includes("cut-short"))
+      return res.end(
+        JSON.stringify({
+          choices: [{ finish_reason: "length", message: { content: "flowchart TD\n A-->B" } }],
+        }),
+      );
+    if (msg.stream)
+      return res.writeHead(422).end('{"error":{"param":"stream","message":"unsupported"}}');
+  }
   if (body.includes("stream-test")) {
     if (!JSON.parse(body).stream) return res.writeHead(400).end();
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -113,6 +129,19 @@ try {
     assert.equal(lastPicture.path, "/v1/images/generations");
     assert.equal(JSON.parse(lastPicture.body).model, "img");
     assert.equal(JSON.parse(lastPicture.body).size, attached.size);
+    const fallback = await start("diagram", "json-only", true);
+    assert.equal((await poll(fallback)).diagram.preview.items.length, 3);
+    assert.deepEqual(chatAttempts, [
+      [true, true],
+      [undefined, true],
+    ]);
+    for (const reason of ["unrelated", "unauthorized", "cut-short"]) {
+      const count = chatAttempts.length;
+      const denied = await start("diagram", "json-only " + reason, true);
+      assert.equal((await poll(denied)).kind, "failed");
+      assert.equal(chatAttempts.length, count + 1);
+      assert.equal((await apply(denied, true)).kind, "stopped");
+    }
     const draft = await start("diagram", "stream-test", true);
     let partial;
     for (let i = 0; i < 20 && !partial; i++) {
