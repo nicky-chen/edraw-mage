@@ -137,7 +137,7 @@ import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
 import type { PickedImage as EmbeddedImage } from "@/lib/types/bindings/PickedImage";
 import { EChartForm } from "@/library/EChartForm";
 import { readChart, type ChartSpec } from "@/lib/chartSpec";
-import { loadedSvg } from "@/lib/imageSources";
+import { loadedSvg, useImageAsset } from "@/lib/imageSources";
 import { insertImage as insertEmbeddedImage, replaceImage as replaceEmbeddedImage } from "@/lib/ipc";
 import { SymbolData } from "./SymbolData";
 import { StatusBar } from "./StatusBar";
@@ -1171,6 +1171,8 @@ export function EditorView({
   const {focus: selectionFocus, count: selectionCount} = selectionCaps(scene);
   const ocrImage = selectionCount === 1 && selectionFocus?.kind === "image" && !selectionFocus.locked
     ? selectionFocus.href : undefined;
+  const selectedAsset = useImageAsset(ocrImage);
+  const selectedChart = useMemo(() => readChart(selectedAsset?.data_url), [selectedAsset]);
   /** 应用链接（null 是去掉）：命令一步撤销，随后重取场景；失败原样抛出，原因留在对话框里。 */
   const applyLink = useCallback(
     async (link: string | null, links?: LinkEntry[]) => {
@@ -1676,8 +1678,19 @@ export function EditorView({
             ) : railActive==="symbols"? (
               <LibraryPane onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="relative flex min-w-0 flex-1 flex-col">
             {stage}
+            {selectedChart && selectionFocus && !chart && (
+              <div role="toolbar" aria-label={t("chartEdit.type")}
+                className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs">
+                {(["edit","line","bar"] as const).map(action => (
+                  <button key={action} type="button" className="rounded-sm px-2 py-1 hover:bg-menu-hover"
+                    onClick={()=>setChart({id:selectionFocus.id,spec:action==="edit"?selectedChart:{...selectedChart,kind:action,stacked:false}})}>
+                    {t(`chartEdit.${action}`)}
+                  </button>
+                ))}
+              </div>
+            )}
             {symbolSheetOpen&&scene&&(
               <SymbolData key={scene.page.id+selectionFocus?.id}
                 item={scene.selection?.ids.length===1&&selectionFocus?.kind==="shape"?selectionFocus:undefined}

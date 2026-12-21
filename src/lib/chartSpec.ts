@@ -13,6 +13,8 @@ export const kinds = [
   "scatter",
   "rose",
   "funnel",
+  "radar",
+  "bubble",
 ] as const;
 export type ChartKind = (typeof kinds)[number];
 export const labelPositions = ["hidden", "top", "inside", "bottom"] as const;
@@ -63,7 +65,7 @@ export function chartData(spec: ChartSpec) {
   const n = rows[0].length;
   if (
     !spec.data.trim() ||
-    n < 2 ||
+    n < (spec.kind === "radar" ? 3 : 2) ||
     n > 100 ||
     rows.length > (isSingle(spec.kind) ? 1 : 8) ||
     !rows.every(
@@ -138,5 +140,39 @@ export function readChart(url?: string): ChartSpec | undefined {
     return chartData(spec) ? spec : undefined;
   } catch {
     return;
+  }
+}
+
+/** 仅在创建新文档时生成。重新打开时以资源里保存的数据为准。 */
+export function templateChart(template: string, t: (key: string) => string): ChartSpec | undefined {
+  switch (template) {
+    case "chart_pie":
+      return {
+        ...sampleChart("pie"),
+        data: "50 25 25",
+        categories: t("chartEdit.budget"),
+        legend: "middleRight",
+        labels: "inside",
+      };
+    case "chart_compare":
+      return {
+        ...sampleChart("bar"),
+        data: "120 180 210 260\n150 140 230 200",
+        categories: "Q1,Q2,Q3,Q4",
+        names: t("chartEdit.products"),
+        legend: "topCenter",
+        labels: "top",
+      };
+    case "chart_line":
+    case "chart_bar": {
+      const line = template === "chart_line";
+      return {
+        ...sampleChart(line ? "line" : "bar"),
+        data: line
+          ? "120 160 140 200 250 230 280 310 290 340 380 430"
+          : "120 180 150 210 260 240 300 280 320 360 310 420",
+        categories: t("chartEdit.months"),
+      };
+    }
   }
 }

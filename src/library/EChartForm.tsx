@@ -188,7 +188,7 @@ export function EChartForm({
             <button
               type="button"
               className={tool}
-              disabled={isSingle(spec.kind) || spec.kind === "scatter"}
+              disabled={isSingle(spec.kind) || ["scatter", "radar", "bubble"].includes(spec.kind)}
               aria-pressed={spec.stacked}
               onClick={() =>
                 update({
@@ -208,13 +208,13 @@ export function EChartForm({
               {t("chartEdit.reset")}
             </button>
           </div>
-          <div className="flex min-h-0 flex-1">
+          <div className="flex min-h-0 flex-1 max-sm:flex-col">
             <div className="flex min-w-0 flex-1 items-center justify-center p-4">
               <Preview spec={spec} ready={setImage} />
             </div>
             <fieldset
               disabled={busy}
-              className="flex w-chart-controls min-w-0 flex-col gap-3 overflow-auto border-l p-4"
+              className="flex w-chart-controls max-sm:w-full max-sm:flex-1 min-w-0 flex-col gap-3 overflow-auto border-l p-4"
             >
               <h3 className="font-medium">{t("chartEdit.edit")}</h3>
               <select
@@ -239,7 +239,9 @@ export function EChartForm({
                   onChange={(e) => update({ data: e.target.value })}
                 />
               </label>
-              <p className="text-xs text-muted-foreground">{t("chartEdit.hint")}</p>
+              <p className="text-xs text-muted-foreground">
+                {t("chartEdit.hint")} {spec.kind === "bubble" && t("chartEdit.sizeHint")}
+              </p>
               <label>
                 {t("chartEdit.categories")}
                 <input

@@ -1,3 +1,4 @@
+import { templateChart } from "@/lib/chartSpec";
 import { ProjectContext, useProjectFiles } from "@/components/Projects";
 import { AiContext } from "@/components/LocalAi";
 import type { AiTask } from "@/lib/types/bindings/AiTask";
@@ -335,7 +336,11 @@ export default function App() {
   const openFromTemplate = useCallback(
     async (template: string) => {
       // 文档标题按当前界面语言取模板名（引擎只存建文档时给它的那一份）
+      const spec = templateChart(template, t);
+      const chart = spec && (await import("@/library/renderChart"))
+        .renderChart(spec, (index) => t("chartEdit.name", { index }));
       const next = await createFromTemplate({
+        ...(chart ? { chart_svg: chart.data_url } : {}),
         template,
         zoom: 1,
         title: t(`template.${template}`, { defaultValue: template }),

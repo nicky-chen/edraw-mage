@@ -1,11 +1,20 @@
 import { init, use } from "echarts/core";
-import { BarChart, LineChart, PieChart, ScatterChart, FunnelChart } from "echarts/charts";
-import { GridComponent, LegendComponent } from "echarts/components";
+import {
+  RadarChart,
+  BarChart,
+  LineChart,
+  PieChart,
+  ScatterChart,
+  FunnelChart,
+} from "echarts/charts";
+import { RadarComponent, GridComponent, LegendComponent } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
 import type { PickedImage } from "@/lib/types/bindings/PickedImage";
 import { chartData, encodeChart, isSingle, type ChartSpec } from "@/lib/chartSpec";
 
 use([
+  RadarChart,
+  RadarComponent,
   BarChart,
   LineChart,
   PieChart,
@@ -31,6 +40,7 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
     const bottom = legend === "bottomCenter";
     const horizontal = kind === "horizontal";
     const axis = { type: "category", data: categories, axisLabel: { hideOverlap: true } };
+    const maximum = Math.max(...rows.flat());
     const series = rows.map((row, i) => {
       const name = names[i] || seriesName(i + 1);
       const label = {
@@ -45,6 +55,21 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
         rotate: spec.angle,
         distance: spec.distance,
       };
+      if (kind === "radar")
+        return {
+          type: "radar",
+          name,
+          label,
+          data: [{ name, value: row }],
+          areaStyle: { opacity: 0.15 },
+        };
+      if (kind === "bubble")
+        return {
+          type: "scatter",
+          name,
+          label,
+          data: row.map((value) => ({ value, symbolSize: Math.sqrt(value / maximum) * 42 })),
+        };
       if (single) {
         const data = row.map((value, index) => ({ value, name: categories[index] }));
         if (kind === "funnel")
@@ -95,19 +120,27 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
             ? { left: "center", top: 4 }
             : { left: "center", bottom: 2 }),
       },
-      ...(single
-        ? {}
-        : {
-            grid: {
-              left: 64,
-              right: side ? 140 : 36,
-              top: top ? 62 : 28,
-              bottom: bottom ? 68 : 42,
-              containLabel: true,
+      ...(kind === "radar"
+        ? {
+            radar: {
+              indicator: categories.map((name) => ({ name, max: maximum * 1.1 })),
+              center: [side ? "40%" : "50%", bottom ? "46%" : top ? "54%" : "50%"],
+              radius: "66%",
             },
-            xAxis: horizontal ? { type: "value" } : axis,
-            yAxis: horizontal ? axis : { type: "value" },
-          }),
+          }
+        : single
+          ? {}
+          : {
+              grid: {
+                left: 64,
+                right: side ? 140 : 36,
+                top: top ? 62 : 28,
+                bottom: bottom ? 68 : 42,
+                containLabel: true,
+              },
+              xAxis: horizontal ? { type: "value" } : axis,
+              yAxis: horizontal ? axis : { type: "value" },
+            }),
       series,
     });
     const svg = chart

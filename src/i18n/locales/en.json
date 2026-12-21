@@ -2068,11 +2068,17 @@
     "names": "Series names",
     "name": "Series {{index}}",
     "hint": "One series per line. Separate numbers with spaces or commas and names with commas.",
-    "invalid": "Use 2–100 non-negative values per row, with equal column counts. Pie, ring, rose and funnel charts accept one series.",
+    "invalid": "Use 2–100 non-negative values per row, with equal column counts. Pie, ring, rose and funnel charts accept one series. Radar charts require at least three categories.",
     "color": "Series color",
     "update": "Update chart",
     "empty": "No matching charts",
-    "type": "Chart type"
+    "type": "Chart type",
+    "radar": "Radar chart",
+    "bubble": "Bubble chart",
+    "budget": "Staff,Marketing,Operations",
+    "products": "Product A,Product B",
+    "months": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
+    "sizeHint": "Bubble area is proportional to the value."
   },
   "chartPosition": {
     "labelPosition": "Label position",
