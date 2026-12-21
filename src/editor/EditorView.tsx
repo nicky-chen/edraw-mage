@@ -1751,6 +1751,7 @@ export function EditorView({
         )}
         <FindReplaceDialog
           open={findOpen}
+          activePage={activePage}
           onClose={closeFind}
           find={textFind}
           replace={replaceText}

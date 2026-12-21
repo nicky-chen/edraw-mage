@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ export type ReplaceRequest = Omit<TextReplaceRequest, "zoom">;
 
 export interface FindReplaceDialogProps {
   open: boolean;
+  activePage?: number;
   onClose: () => void;
   /** 查找：引擎在全部页面的原文里搜，返回按页序、元素顺序排好的命中。 */
   find: (req: TextFindRequest) => Promise<TextHit[]>;
@@ -28,13 +29,25 @@ export interface FindReplaceDialogProps {
  * 搜索与替换都在引擎里做（`RenderItem.text` 是排版后的行，不能拿它搜）；这里只管输入、
  * 发请求和展示。`open` 为假时不渲染，但输入与选项留着——关掉再打开还是刚才的内容。
  */
-export function FindReplaceDialog({ open, onClose, find, replace, goTo }: FindReplaceDialogProps) {
+export function FindReplaceDialog({
+  open,
+  activePage = 0,
+  onClose,
+  find,
+  replace,
+  goTo,
+}: FindReplaceDialogProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
-  const [hits, setHits] = useState<TextHit[]>([]);
+  const [allPages, setAllPages] = useState(true);
+  const [results, setHits] = useState<TextHit[]>([]);
+  const [busy, setBusy] = useState(false);
+  const forScope = (found: TextHit[]) =>
+    allPages ? found : found.filter((h) => h.page_index === activePage);
+  const hits = forScope(results);
   /** 当前命中在 `hits` 里的下标。 */
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -51,17 +64,44 @@ export function FindReplaceDialog({ open, onClose, find, replace, goTo }: FindRe
     };
     request.current += 1;
     const seq = request.current;
-    if (!req.query) {
-      setHits([]);
-      setIndex(0);
-      return [];
-    }
-    const found = await find(req);
-    if (seq !== request.current) return found;
-    setHits(found);
+    setHits([]);
     setIndex(0);
-    return found;
+    if (!req.query) return [];
+    try {
+      const found = await find(req);
+      if (seq !== request.current) return null;
+      setHits(found);
+      return forScope(found);
+    } catch (err) {
+      if (seq !== request.current) return null;
+      throw err;
+    }
   };
+
+  // 关闭后内容可能已在画布上变更。下次打开沿用输入，但重新获取命中。
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    setNotice(null);
+    setError(null);
+    setHits([]);
+    setIndex(0);
+  }
+  const lastOpen = useRef(open);
+  useEffect(() => {
+    if (lastOpen.current === open) return;
+    lastOpen.current = open;
+    const seq = ++request.current;
+    if (!open || !query) return;
+    void find({ query, case_sensitive: caseSensitive, whole_word: wholeWord }).then(
+      (found) => {
+        if (request.current === seq) setHits(found);
+      },
+      (err: unknown) => {
+        if (request.current === seq) setError(err instanceof Error ? err.message : String(err));
+      },
+    );
+  }, [open, query, find, caseSensitive, wholeWord]);
 
   const onQueryChange = (value: string) => {
     setQuery(value);
@@ -89,6 +129,9 @@ export function FindReplaceDialog({ open, onClose, find, replace, goTo }: FindRe
   };
   /** 替换之后：重查，视口落到剩下命中的第一个，并报一声还剩多少处。 */
   const afterReplace = async (scope: ReplaceScope, target: TextHit | undefined) => {
+    if (busy) return;
+    let seq = ++request.current;
+    setBusy(true);
     setError(null);
     try {
       await replace({
@@ -99,7 +142,11 @@ export function FindReplaceDialog({ open, onClose, find, replace, goTo }: FindRe
         scope,
         ...(target ? { element_id: target.element_id, start: target.start } : {}),
       });
-      const found = await refetch();
+      if (seq !== request.current) return;
+      const pending = refetch();
+      seq = request.current;
+      const found = await pending;
+      if (!found) return;
       setNotice(
         found.length === 0 ? t("find.replacedAll") : t("find.remaining", { count: found.length }),
       );
@@ -107,13 +154,16 @@ export function FindReplaceDialog({ open, onClose, find, replace, goTo }: FindRe
       setIndex(found.length === 0 ? 0 : next);
       if (found[next]) void goTo(found[next]);
     } catch (err) {
+      if (seq !== request.current) return;
       // 最常见的是「这一处文字已经变了」：重查一遍，计数回到现状
       setError(err instanceof Error ? err.message : String(err));
       void refetch().catch(() => undefined);
+    } finally {
+      setBusy(false);
     }
   };
   const onFindKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
       step(event.shiftKey ? -1 : 1);
     }
@@ -129,7 +179,10 @@ export function FindReplaceDialog({ open, onClose, find, replace, goTo }: FindRe
 
   return (
     <Modal title={t("find.title")} onClose={onClose} className="w-96">
-      <div className="flex flex-col gap-2 px-4 py-3 text-xs text-foreground">
+      <fieldset
+        disabled={busy}
+        className="flex min-w-0 flex-col gap-2 px-4 py-3 text-xs text-foreground"
+      >
         <label className="flex items-center gap-2">
           <span className="w-14 shrink-0">{t("find.find")}</span>
           <input
@@ -146,12 +199,30 @@ export function FindReplaceDialog({ open, onClose, find, replace, goTo }: FindRe
           <input
             type="text"
             value={replacement}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && hit) {
+                event.preventDefault();
+                void afterReplace("current", hit);
+              }
+            }}
             onChange={(event) => setReplacement(event.currentTarget.value)}
             className="h-6 min-w-0 flex-1 rounded-sm border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-primary"
           />
         </label>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={allPages}
+                onChange={(e) => {
+                  setAllPages(e.currentTarget.checked);
+                  setIndex(0);
+                  setNotice(null);
+                }}
+              />
+              {t("sheet.all")}
+            </label>
             <label className="flex items-center gap-1">
               <input
                 type="checkbox"
@@ -193,25 +264,27 @@ export function FindReplaceDialog({ open, onClose, find, replace, goTo }: FindRe
           <Button
             size="sm"
             variant="outline"
-            disabled={hits.length === 0}
+            disabled={!hits.some((h) => h.page_index === activePage)}
             onClick={() => void afterReplace("page", undefined)}
           >
             {t("find.replacePage")}
           </Button>
-          <Button
-            size="sm"
-            disabled={hits.length === 0}
-            onClick={() => void afterReplace("all", undefined)}
-          >
-            {t("find.replaceAll")}
-          </Button>
+          {allPages && (
+            <Button
+              size="sm"
+              disabled={hits.length === 0}
+              onClick={() => void afterReplace("all", undefined)}
+            >
+              {t("find.replaceAll")}
+            </Button>
+          )}
         </div>
         {(error || notice) && (
           <div className={error ? "text-destructive" : "text-muted-foreground"}>
             {error ?? notice}
           </div>
         )}
-      </div>
+      </fieldset>
     </Modal>
   );
 }

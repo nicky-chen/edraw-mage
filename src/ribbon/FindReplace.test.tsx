@@ -204,3 +204,44 @@ describe("查找和替换对话框", () => {
     expect(findInput()).toHaveValue("节点");
   });
 });
+
+it("只查当前页时不跨页，替换框回车使用这一页的命中，组字回车不替换", async () => {
+  const replace = vi.fn().mockResolvedValue(undefined);
+  const goTo = vi.fn();
+  render(
+    <FindReplaceDialog
+      open
+      activePage={1}
+      find={vi.fn().mockResolvedValue(HITS)}
+      replace={replace}
+      goTo={goTo}
+      onClose={vi.fn()}
+    />,
+  );
+  fireEvent.change(findInput(), { target: { value: "节点" } });
+  await waitFor(() => expect(status()).toHaveTextContent("第 1 / 3 个"));
+  fireEvent.click(screen.getByRole("checkbox", { name: "所有页面" }));
+  expect(status()).toHaveTextContent("第 1 / 1 个");
+  expect(screen.queryByRole("button", { name: "全部替换" })).toBeNull();
+  fireEvent.keyDown(findInput(), { key: "Enter" });
+  expect(goTo).toHaveBeenLastCalledWith(HITS[2]);
+  fireEvent.change(replaceInput(), { target: { value: "流程" } });
+  fireEvent.keyDown(replaceInput(), { key: "Enter", isComposing: true });
+  expect(replace).not.toHaveBeenCalled();
+  fireEvent.keyDown(replaceInput(), { key: "Enter" });
+  expect(replace).toHaveBeenCalledWith(
+    expect.objectContaining({ element_id: "e3", start: 4, replacement: "流程", scope: "current" }),
+  );
+  await screen.findByText("替换完成，剩余 1 处");
+});
+it("等待新查询期间不可替换旧命中", async () => {
+  const find = vi
+    .fn()
+    .mockResolvedValueOnce(HITS)
+    .mockReturnValueOnce(new Promise(() => {}));
+  render(<FindReplaceDialog open find={find} replace={vi.fn()} goTo={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.change(findInput(), { target: { value: "节" } });
+  await waitFor(() => expect(status()).toHaveTextContent("第 1 / 3 个"));
+  fireEvent.change(findInput(), { target: { value: "节点" } });
+  expect(screen.getByRole("button", { name: "替换" })).toBeDisabled();
+});
