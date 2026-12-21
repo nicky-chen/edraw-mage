@@ -42,6 +42,50 @@ const field = async (name, n) => {
 };
 let final;
 try {
+  await withBridge(join(dir, "gallery.db"), async (call, url) => {
+    await call("doc_new", {});
+    await call("element_insert", {
+      shape: "rectangle",
+      x: 300,
+      y: 320,
+      width: 84,
+      height: 52,
+      zoom: 1,
+    });
+    const before = await open(url);
+    const gallery = dialog.getByRole("complementary");
+    const drag = async () => {
+      await after("smart_preview", () => btn("创建智能形状").click());
+      const preview = await after("smart_preview", () =>
+        gallery
+          .getByRole("button", { name: "椭圆", exact: true })
+          .dragTo(dialog.getByRole("button", { name: "主要元素（选填）" })),
+      );
+      assert.equal(preview.items.length, 5);
+      assert.equal(preview.items.at(-1).shape, "ellipse");
+      await click("重复元素（必填）");
+      await after("smart_preview", () =>
+        gallery.getByRole("button", { name: "菱形", exact: true }).click(),
+      );
+    };
+    await drag();
+    const reset = await after("smart_preview", () => click("恢复原图形"));
+    assert.deepEqual(
+      reset.items.map((i) => i.shape),
+      Array(4).fill("rectangle"),
+    );
+    await click("取消");
+    assert.deepEqual((await call("scene_get", { zoom: 1 })).items, before.items);
+    await drag();
+    await shot("gallery");
+    const grouped = await ok();
+    assert.deepEqual(
+      grouped.items.map((i) => i.shape),
+      [...Array(4).fill("diamond"), "ellipse"],
+    );
+    assert.equal(grouped.items[0].id, before.items[0].id);
+    assert.deepEqual((await after("undo", () => btn("撤销").click())).items, before.items);
+  });
   await withBridge(db, async (call, url) => {
     await call("doc_new", {});
     for (const [shape, x] of [

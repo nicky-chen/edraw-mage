@@ -2599,6 +2599,8 @@
     "failed": "Cannot check spelling. Try again."
   },
   "smart": {
+    "drop": "Drag a symbol here or select a slot and click a symbol",
+    "reset": "Restore original shapes",
     "edit": "Edit smart shape",
     "hint": "Select one or two ungrouped shapes on the same layer, or an existing smart shape.",
     "source": "Repeating shape (required)",

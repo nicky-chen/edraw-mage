@@ -138,7 +138,13 @@ pub fn handle_smart_preview(
     state: &mut EngineState,
     req: ArrangeAction,
 ) -> AppResult<Option<crate::engine::dto::PagePreview>> {
-    let ArrangeAction::SmartShape { source, rule } = req else {
+    let ArrangeAction::SmartShape {
+        source,
+        rule,
+        repeated_symbol,
+        main_symbol,
+    } = req
+    else {
         return Ok(None);
     };
     let editor = state
@@ -146,9 +152,14 @@ pub fn handle_smart_preview(
         .as_ref()
         .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
     let mut page = active_page(editor)?.clone();
-    let Some(changes) =
-        crate::engine::smart_shape::edit(&page, &expanded_selection(&page, editor), &source, rule)
-    else {
+    let Some(changes) = crate::engine::smart_shape::edit(
+        &page,
+        &expanded_selection(&page, editor),
+        &source,
+        rule,
+        repeated_symbol.as_ref(),
+        main_symbol.as_ref(),
+    ) else {
         return Ok(None);
     };
     ops::apply_elements(&mut page.elements, &changes.elements);
@@ -385,8 +396,17 @@ fn plan_arrange(
         ArrangeAction::SmartShape {
             ref source,
             ref rule,
-        } => crate::engine::smart_shape::edit(page, &selected, source, rule.clone())
-            .unwrap_or_default(),
+            ref repeated_symbol,
+            ref main_symbol,
+        } => crate::engine::smart_shape::edit(
+            page,
+            &selected,
+            source,
+            rule.clone(),
+            repeated_symbol.as_ref(),
+            main_symbol.as_ref(),
+        )
+        .unwrap_or_default(),
         ArrangeAction::TopicMark { mark } => {
             crate::engine::topic_numbers::mark(page, &selected, mark).unwrap_or_default()
         }
@@ -1591,6 +1611,8 @@ mod tests {
         use crate::engine::smart_shape::{SmartLayout, SmartRule};
         ArrangeAction::SmartShape {
             source: source.into(),
+            main_symbol: None,
+            repeated_symbol: None,
             rule: SmartRule {
                 layout: SmartLayout::Linear,
                 count,
@@ -1606,6 +1628,55 @@ mod tests {
                 even: None,
             },
         }
+    }
+
+    #[test]
+    fn smart_gallery_adds_main_and_replaces_copies_atomically() {
+        use crate::engine::smart_shape::SmartSymbol;
+        let mut state = state_with_rects(1);
+        let before = snapshot(&state);
+        let id = &before[0].id;
+        let action = |stencil| {
+            let mut req = smart(id, 3);
+            if let ArrangeAction::SmartShape {
+                repeated_symbol,
+                main_symbol,
+                ..
+            } = &mut req
+            {
+                *repeated_symbol = Some(SmartSymbol {
+                    shape: ShapeKind::Diamond,
+                    stencil: None,
+                });
+                *main_symbol = Some(SmartSymbol {
+                    shape: ShapeKind::Ellipse,
+                    stencil,
+                });
+            }
+            req
+        };
+        assert!(
+            handle_smart_preview(&mut state, action(Some("missing/symbol".into())))
+                .unwrap()
+                .is_none()
+        );
+        let preview = handle_smart_preview(&mut state, action(None))
+            .unwrap()
+            .unwrap();
+        assert_eq!(preview.items.len(), 4);
+        assert_eq!(snapshot(&state), before);
+        let result = arrange(&mut state, action(None));
+        assert_eq!(result.selection.unwrap().ids.len(), 4);
+        assert_eq!(&result.items[0].id, id);
+        assert!(result.items[..3]
+            .iter()
+            .all(|item| item.shape == Some(ShapeKind::Diamond)));
+        assert_eq!(result.items[3].shape, Some(ShapeKind::Ellipse));
+        assert!(handle_smart_preview(&mut state, action(None))
+            .unwrap()
+            .is_none());
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(snapshot(&state), before);
     }
 
     #[test]

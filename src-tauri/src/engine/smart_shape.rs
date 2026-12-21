@@ -211,7 +211,53 @@ pub fn selection(page: &Page, selected: &[&Element]) -> Option<SmartSelection> {
     })
 }
 
-pub fn edit(page: &Page, ids: &[String], source: &str, rule: SmartRule) -> Option<ops::ChangeSet> {
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/SmartSymbol.ts")]
+pub struct SmartSymbol {
+    pub shape: super::model::ShapeKind,
+    pub stencil: Option<String>,
+}
+
+impl SmartSymbol {
+    fn instantiate(&self, anchor: Point) -> Option<ShapeElement> {
+        let mut s = if let Some(key) = &self.stencil {
+            let def = super::stencil::lookup(key)?;
+            ShapeElement::from_stencil(0., 0., def.width, def.height, key, def.filled)
+        } else {
+            let def = self.shape.def();
+            ShapeElement::new(0., 0., def.width, def.height, self.shape)
+        };
+        s.base.x = anchor.x - s.base.width * 0.5;
+        s.base.y = anchor.y - s.base.height * 0.5;
+        Some(s)
+    }
+
+    fn replace(&self, page: &Page, target: &mut ShapeElement) -> Option<()> {
+        let protection = &target.base.protection;
+        if protection.style
+            || protection.group_style
+            || protection.group_fill
+            || target.photo.is_some()
+            || attached(page, &target.base.id)
+        {
+            return None;
+        }
+        let replacement = self.instantiate(element_center(&target.base))?;
+        target.shape = replacement.shape;
+        target.stencil = replacement.stencil;
+        target.outline = None;
+        Some(())
+    }
+}
+
+pub fn edit(
+    page: &Page,
+    ids: &[String],
+    source: &str,
+    rule: SmartRule,
+    repeated_symbol: Option<&SmartSymbol>,
+    main_symbol: Option<&SmartSymbol>,
+) -> Option<ops::ChangeSet> {
     let selected: Vec<_> = page
         .elements
         .iter()
@@ -249,14 +295,31 @@ pub fn edit(page: &Page, ids: &[String], source: &str, rule: SmartRule) -> Optio
     }
     copies.sort_by_key(|(slot, _)| *slot);
     let anchor = element_center(main.as_ref().map_or(seed.base(), |s| &s.base));
+    // 图库编辑只发生在创建阶段，预览与提交都基于这批局部副本。
+    if info.rule.is_some() && (repeated_symbol.is_some() || main_symbol.is_some()) {
+        return None;
+    }
+    if let Some(symbol) = repeated_symbol {
+        symbol.replace(page, &mut copies.first_mut()?.1)?;
+    }
+    if let Some(symbol) = main_symbol {
+        if let Some(target) = main.as_mut() {
+            symbol.replace(page, target)?;
+        } else {
+            let mut target = symbol.instantiate(anchor)?;
+            target.base.layer_id.clone_from(&seed.base().layer_id);
+            main = Some(target);
+        }
+    }
     let mut cell = (0_f64, 0_f64);
     for (_, s) in &copies {
         let bounds = element_bounds(&s.base);
         cell = (cell.0.max(bounds.width()), cell.1.max(bounds.height()));
     }
+    let prototype = Element::Shape(copies.first()?.1.clone());
     while copies.len() < rule.count as usize {
         let Element::Shape(mut copy) =
-            ops::clone_elements(page, std::slice::from_ref(seed), 0., 0.).pop()?
+            ops::clone_elements(page, std::slice::from_ref(&prototype), 0., 0.).pop()?
         else {
             return None;
         };

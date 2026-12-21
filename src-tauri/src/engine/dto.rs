@@ -660,6 +660,12 @@ pub enum ArrangeAction {
     SmartShape {
         source: String,
         rule: super::smart_shape::SmartRule,
+        #[serde(default)]
+        #[ts(optional)]
+        repeated_symbol: Option<super::smart_shape::SmartSymbol>,
+        #[serde(default)]
+        #[ts(optional)]
+        main_symbol: Option<super::smart_shape::SmartSymbol>,
     },
     TopicNumbers {
         rule: Option<super::topic_numbers::TopicNumbering>,
