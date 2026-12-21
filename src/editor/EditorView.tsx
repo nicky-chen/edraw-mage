@@ -126,6 +126,7 @@ import {
 import { MaterialPane } from "@/library/MaterialPane";
 import { LeftRail, type RailItemId } from "./LeftRail";
 import { PrintSheet } from "./PrintSheet";
+import { SymbolData } from "./SymbolData";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
 import { isMacPlatform, matchesShortcut as matchesEditorShortcut } from "./shortcuts";
@@ -461,6 +462,7 @@ export function EditorView({
   /** 「查找和替换」对话框是否打开（高级选项卡 / Cmd / Ctrl + F）。 */
   const [findOpen, setFindOpen] = useState(false);
   /** 图层对话框为哪份文档开着（null 是关着）：它跟的是这份文档，换了文档自己就收起来。 */
+  const [symbolSheetOpen,setSymbolSheetOpen]=useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [layersDoc, setLayersDoc] = useState<string | null>(null);
   /** 「导出为图片」的选项浮层是否打开。 */
@@ -1300,6 +1302,8 @@ export function EditorView({
     },
     saveSelectionAsSymbol: (library) => setSaveTarget(library??MY_LIBRARY_CATEGORY),
     newLibrary:()=>void newLibrary(),
+    symbolSheetOpen,
+    toggleSymbolSheet:()=>setSymbolSheetOpen(value=>!value),
     saveSymbol,
     removeLibrarySymbol,
     // 「背景视图」这类入口要把功能区带到某个选项卡
@@ -1502,7 +1506,7 @@ export function EditorView({
       </> : <span role="status" aria-busy="true">{t("documentReady.waiting")}</span>}
     </div>
   ) : (
-    <div className="relative flex min-w-0 flex-1">
+    <div className="relative flex min-h-0 min-w-0 flex-1">
       <CanvasStage
         zoom={zoom}
         pan={pan}
@@ -1598,7 +1602,15 @@ export function EditorView({
             ) : railActive==="symbols"? (
               <LibraryPane onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
-          {stage}
+          <div className="flex min-w-0 flex-1 flex-col">
+            {stage}
+            {symbolSheetOpen&&scene&&(
+              <SymbolData key={scene.page.id+selectionFocus?.id}
+                item={scene.selection?.ids.length===1&&selectionFocus?.kind==="shape"?selectionFocus:undefined}
+                page={scene.page.id} close={()=>setSymbolSheetOpen(false)}
+                refresh={()=>session.loadScene(zoom)} />
+            )}
+          </div>
           {ai.task?<AiWorkspace key={ai.task} zoom={zoom}/>:<RightRail active={panel} resume={lastPanel} onSelect={changePanel} />}
           {commentsOpen && docId && (
             <div data-comments className="relative w-0 shrink-0">

@@ -56,6 +56,10 @@
     --icon-red: 4 78% 56%;
 
     /* 编辑器画布 */
+    --sheet-group: 210 29% 47%;
+    --sheet-column: 196 68% 89%;
+    --sheet-label: 0 94% 34%;
+    --sheet-accept: 107 85% 32%;
     --canvas-workspace: 250 18% 93%; /* 页面外的工作区 #ecebf1 */
     --canvas-paper: 0 0% 100%; /* 页面 #ffffff */
     --canvas-grid: 0 0% 86%; /* 网格 #dcdcdc */

@@ -433,6 +433,14 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("layer_remove", |state, body| {
             bridge(state, body, "req", commands::layers::handle_layer_remove)
         }),
+        ("symbol_sheet", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::symbol_sheet::handle_symbol_sheet,
+            )
+        }),
         ("path_edit", |state, body| {
             bridge(state, body, "req", commands::path_edit::handle_path_edit)
         }),

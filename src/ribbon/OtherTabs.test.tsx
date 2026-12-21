@@ -89,7 +89,7 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 5、设计 0、视图 0、符号 14、高级 4", () => {
+  it("禁用项的数量：插入 5、设计 0、视图 0、符号 9、高级 4", () => {
     const expected: Record<string, number> = {
       insert: 5,
       design: 0,
@@ -117,7 +117,7 @@ describe("五个选项卡不留空壳", () => {
         `禁用的「${nameOf(control)}」不该带下拉箭头`,
       ).toBe(false);
       // 超链接 / 注释是真按钮：只是没选中元素时禁用，提示不是「即将推出」
-      if ((tab === "insert" && ["超链接", "注释", "附件"].includes(nameOf(control))) || (tab === "symbols" && nameOf(control) === "保存符号")) {
+      if ((tab === "insert" && ["超链接", "注释", "附件"].includes(nameOf(control))) || (tab === "symbols" && ["保存符号","符号数据"].includes(nameOf(control)))) {
         expect(control.parentElement?.getAttribute("title")).not.toBe("即将推出");
         continue;
       }
@@ -840,6 +840,13 @@ describe("符号选项卡", () => {
     for (const node of tools) fireEvent.click(node);
     fireEvent.click(screen.getByRole("button", { name: "铅笔工具" }));
     expect(vi.mocked(actions.setDrawTool).mock.calls.flat()).toEqual(["rectangle","pentagon","star5","line","rounded_rectangle","ellipse","quarter_arc","spiral","pencil"]);
+  });
+
+  it("单选图形能展开底部工作表",()=>{
+    const scene=testScene({selection:{ids:["e1"]}});
+    const {actions}=renderTab("symbols",{scene});
+    fireEvent.click(screen.getByRole("button",{name:"符号数据"}));
+    expect(actions.toggleSymbolSheet).toHaveBeenCalledOnce();
   });
 
   it("单选图形从符号页存到我的库", () => {

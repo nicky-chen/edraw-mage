@@ -1988,5 +1988,13 @@
     "select": "Select a shape to edit its outline",
     "unsupported": "Select an unlocked, ungrouped basic shape with no internal details",
     "failed": "Could not edit the path. Try again."
+  },
+  "symbolSheet": {
+    "choose": "Select a single shape",
+    "apply": "Accept edit",
+    "cancel": "Cancel edit",
+    "formula": "Edit formula",
+    "invalid": "Invalid formula or value",
+    "close": "Close symbol data"
   }
 }

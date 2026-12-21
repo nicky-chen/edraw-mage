@@ -713,7 +713,7 @@ function ViewTab() {
 
 function SymbolsTab() {
   const { t } = useTranslation();
-  const { tool, setTool, openLibraryDialog, newLibrary, setDrawTool, drawTool, saveSelectionAsSymbol, scene } = useEditorActions();
+  const { tool, setTool, openLibraryDialog, newLibrary, toggleSymbolSheet, symbolSheetOpen, setDrawTool, drawTool, saveSelectionAsSymbol, scene } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   return (
@@ -772,7 +772,8 @@ function SymbolsTab() {
           <RibbonMenuIconItem icon="size" label={t("symbolText.adjust")} onPick={()=>setTool("textAdjust")} />
         </RibbonMenu>
         <SymbolPorts />
-        <PlannedButton iconSize={20} icon="symbolData" label={b("symbolData")} />
+        <BigButton iconSize={20} icon="symbolData" label={b("symbolData")} active={!!symbolSheetOpen}
+          onClick={toggleSymbolSheet} disabled={!symbolSheetOpen&&!canSaveSymbol(scene)} description={t("symbolSheet.choose")} />
         <PlannedButton iconSize={20} icon="smartShape" label={b("smartShape")} />
       </RibbonGroup>
       <RibbonGroup label={g("save")}>

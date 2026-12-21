@@ -98,6 +98,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::layers::layer_rename,
         commands::layers::layer_reorder,
         commands::layers::layer_remove,
+        commands::symbol_sheet::symbol_sheet,
         commands::path_edit::path_edit,
         commands::ports::ports_edit,
         commands::export::export_svg,
@@ -586,6 +587,10 @@ mod tests {
                 "path_edit",
                 json!({"req":{"id":null,"page_id":"","op":{"kind":"draw","nodes":[],"closed":false},"commit":false}}),
             ),
+            (
+                "symbol_sheet",
+                json!({"req":{"id":"","page_id":"","edit":null}}),
+            ),
             // 连接点工具：重置页面上第一个图形的自定义连接点（模板里的图形没有，空修改）
             (
                 "ports_edit",
@@ -773,7 +778,7 @@ mod tests {
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
                 body["req"]["page_id"] = scene["page"]["id"].clone();
             }
-            if *name == "ports_edit" {
+            if matches!(*name, "symbol_sheet" | "ports_edit") {
                 // 连接点工具只管图形：取当前页第一个图形
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
                 let id = scene["items"]
@@ -784,7 +789,12 @@ mod tests {
                     .expect("页面上有图形")["id"]
                     .as_str()
                     .expect("元素 id");
-                body["req"]["action"]["id"] = json!(id);
+                if *name == "symbol_sheet" {
+                    body["req"]["page_id"] = scene["page"]["id"].clone();
+                    body["req"]["id"] = json!(id);
+                } else {
+                    body["req"]["action"]["id"] = json!(id);
+                }
             }
             if *name == "doc_comments" {
                 let scene = invoke(&webview, "scene_get", json!({"req":{"zoom":1.0}}));

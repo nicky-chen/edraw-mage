@@ -21,6 +21,7 @@ pub mod qrcode;
 pub mod settings;
 pub mod slideshow;
 pub mod style;
+pub mod symbol_sheet;
 pub mod symbols;
 pub mod table;
 pub mod templates;
@@ -127,6 +128,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "layer_rename",
     "layer_reorder",
     "layer_remove",
+    "symbol_sheet",
     "path_edit",
     "ports_edit",
     "export_svg",

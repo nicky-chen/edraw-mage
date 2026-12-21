@@ -676,3 +676,10 @@ import type { PathPreview } from "./types/bindings/PathPreview";
 export function pathEdit(req: PathEditRequest): Promise<PathPreview> {
   return call<PathPreview>("path_edit", { req });
 }
+
+import type { SymbolSheetRequest } from "./types/bindings/SymbolSheetRequest";
+import type { SymbolSheet } from "./types/bindings/SymbolSheet";
+
+export function symbolSheet(req: SymbolSheetRequest): Promise<SymbolSheet> {
+  return call<SymbolSheet>("symbol_sheet", { req });
+}

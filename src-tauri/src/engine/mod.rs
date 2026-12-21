@@ -50,6 +50,7 @@ pub mod slideshow;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod snap;
 pub mod stencil;
+pub mod symbol_sheet;
 pub mod table;
 pub mod templates;
 #[cfg_attr(not(test), allow(dead_code))]

@@ -1,5 +1,5 @@
 import { booleanActions } from "./booleanActions";
-import { canBoolean } from "@/lib/selectionCaps";
+import { canBoolean, canSaveSymbol } from "@/lib/selectionCaps";
 import { MORE_FORMATS } from "@/lib/export";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -424,6 +424,12 @@ const COMMANDS: CommandEntry[] = [
   {
     id: "symbols.textAdjust", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
     labelKey:"symbolText.adjust", run:({actions})=>actions.setTool("textAdjust"),
+  },
+  {
+    id:"symbols.symbolData",tab:"symbols",groupKey:"ribbon.groups.symbolEdit",
+    labelKey:"ribbon.symbolData",run:({actions})=>{
+      if(actions.symbolSheetOpen||canSaveSymbol(actions.scene))actions.toggleSymbolSheet();
+    },
   },
   {
     id: "symbols.newLibrary",
