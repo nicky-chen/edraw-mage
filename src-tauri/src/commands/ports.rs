@@ -30,6 +30,14 @@ pub fn handle_ports_edit(state: &mut EngineState, req: PortsEditRequest) -> AppR
 /// 一次连接点修改的变更：图形自己，加上钉在它的自定义连接点上的连接线（删除 / 重置时要改写端点）。
 pub(crate) fn plan_ports_edit(page: &Page, action: &PortsAction) -> AppResult<ops::ChangeSet> {
     match action {
+        PortsAction::Distribute { id, count } => {
+            if !(2..=128).contains(count) {
+                return Err(AppError::InvalidInput("连接点等分数须在 2–128 之间".into()));
+            }
+            let mut shape = editable_shape(page, id)?.clone();
+            ports::distribute_custom_ports(&mut shape, *count);
+            ops::update_elements(page, &[Element::Shape(shape)])
+        }
         PortsAction::Add { id, point } => {
             let mut shape = editable_shape(page, id)?.clone();
             let ratio = ports::ratio_of(&shape.base, *point);
@@ -59,9 +67,14 @@ pub(crate) fn plan_ports_edit(page: &Page, action: &PortsAction) -> AppResult<op
 /// 目标图形：必须是当前页上未锁定的图形。连接点工具只管图形——文本框、连接线没有自定义连接点。
 fn editable_shape<'a>(page: &'a Page, id: &str) -> AppResult<&'a ShapeElement> {
     match ports::find_element(page, id) {
-        Some(Element::Shape(shape)) if shape.base.locked => Err(AppError::InvalidInput(
-            "图形已锁定，不能改它的连接点".to_string(),
-        )),
+        Some(element @ Element::Shape(_))
+            if crate::engine::layers::is_locked(page, element)
+                || crate::engine::layers::is_hidden(page, element) =>
+        {
+            Err(AppError::InvalidInput(
+                "图形已锁定，不能改它的连接点".to_string(),
+            ))
+        }
         Some(Element::Shape(shape)) => Ok(shape),
         Some(_) => Err(AppError::InvalidInput(format!(
             "元素 {id} 不是图形，没有自定义连接点"
@@ -712,6 +725,23 @@ mod tests {
             render::route_of(&page(&state), &connector_of(&state, &line)),
             before
         );
+    }
+
+    #[test]
+    fn distribute_respects_existing_ports_and_undo() {
+        let (mut state, id) = doc_with_rect();
+        let action = PortsAction::Distribute {
+            id: id.clone(),
+            count: 6,
+        };
+        let first = edit(&mut state, action.clone());
+        // 200×100 周长 600，顶部与底部中点已有，六个等分位置新增四角。
+        assert_eq!(shape_of(&state, &id).ports.len(), 4);
+        let repeat = edit(&mut state, action);
+        assert_eq!(first.history, repeat.history);
+        assert_eq!(first.custom_ports, repeat.custom_ports);
+        undo(&mut state);
+        assert!(shape_of(&state, &id).ports.is_empty());
     }
 
     #[test]

@@ -1898,5 +1898,12 @@
     "tight": "Tight",
     "wide": "Loose",
     "preview": "Letter spacing preview"
+  },
+  "symbolPorts": {
+    "auto": "Auto-add connection points",
+    "remove": "Delete all connection points",
+    "divide": "Divide into {{count}} parts",
+    "single": "Select one unlocked shape",
+    "fixed": "Remove custom points and keep built-in points"
   }
 }

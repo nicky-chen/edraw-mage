@@ -393,6 +393,31 @@ try {
             await figures.first().waitFor();
             const item = (await call("scene_get", { zoom: 1 })).items[0];
             assert.equal(item.shape, kind);
+            if(kind==="pentagon"){
+              const arrow=button("连接点工具更多选项");
+              await arrow.click();
+              const auto=p.getByRole("menuitem",{name:"自动添加连接点"});
+              await auto.focus();
+              await auto.press("ArrowRight");
+              const points=p.getByRole("menuitem",{name:"添加 8 等分连接点"});
+              await points.waitFor();
+              await snap("ports115");
+              const portEdit=async control=>{
+                const saved=p.waitForResponse(r=>r.url().endsWith("/ports_edit"));
+                await control.click();
+                assert((await saved).ok());
+                return call("scene_get",{zoom:1});
+              };
+              const added=await portEdit(points);
+              assert(added.custom_ports.length>=4);
+              await arrow.click();
+              const cleared=await portEdit(p.getByRole("menuitem",{name:"删除全部连接点"}));
+              assert.equal(cleared.custom_ports.length,0);
+              await revertStyle();
+              assert.deepEqual((await call("scene_get",{zoom:1})).custom_ports,added.custom_ports);
+              await revertStyle();
+              await button("选择").click();
+            }
             if (kind === "rectangle") {
               const target = p.locator("[data-symbol-target]");
               const box = await target.boundingBox();

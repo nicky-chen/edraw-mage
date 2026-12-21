@@ -1044,6 +1044,8 @@ pub enum PortsAction {
     Remove { id: String, index: u32 },
     /// 重置连接点：清空这个图形的全部自定义连接点（钉在它们上面的连接线同样留在原地）。
     Reset { id: String },
+    /// 沿最长轮廓等分添加，不替换已经存在的点。
+    Distribute { id: String, count: u32 },
 }
 
 /// `ports_edit` 入参。

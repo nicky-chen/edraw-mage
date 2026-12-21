@@ -797,6 +797,16 @@ describe("符号选项卡", () => {
     expect(actions.setTool).toHaveBeenCalledWith("ports");
   });
 
+  it("连接点下拉可以按轮廓等分，删除只对已有的自定义点可用", () => {
+    const scene = testScene({ selection: { ids: ["e1"] } });
+    const { actions } = renderTab("symbols", {scene});
+    fireEvent.click(screen.getByRole("button",{name:"连接点工具更多选项"}));
+    expect(screen.getByRole("menuitem",{name:"删除全部连接点"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("menuitem",{name:"自动添加连接点"}));
+    fireEvent.click(screen.getByRole("menuitem",{name:"添加 8 等分连接点"}));
+    expect(actions.editPorts).toHaveBeenCalledWith({kind:"distribute", id:"e1", count:8});
+  });
+
   it("两排工具依次能选择对应形状，铅笔独立于连接线", () => {
     const { actions } = renderTab("symbols");
     const tools = screen.getByRole("tabpanel").querySelectorAll<HTMLButtonElement>("[data-symbol-tools] button");

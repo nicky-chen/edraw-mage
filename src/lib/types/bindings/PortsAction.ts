@@ -4,4 +4,4 @@ import type { Point } from "./Point";
 /**
  * 连接点工具对某个图形的自定义连接点做的一次修改（`ports_edit`）。每种各是一步撤销。
  */
-export type PortsAction = { "kind": "add", id: string, point: Point, } | { "kind": "move", id: string, index: number, point: Point, } | { "kind": "remove", id: string, index: number, } | { "kind": "reset", id: string, };
+export type PortsAction = { "kind": "add", id: string, point: Point, } | { "kind": "move", id: string, index: number, point: Point, } | { "kind": "remove", id: string, index: number, } | { "kind": "reset", id: string, } | { "kind": "distribute", id: string, count: number, };

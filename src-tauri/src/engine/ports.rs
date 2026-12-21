@@ -182,6 +182,58 @@ fn base_count(geometry: &Geometry) -> usize {
     PortTable::of_geometry(geometry.clone()).base_count()
 }
 
+/// 取最长子路径的等分点。模型坐标中计算，让已有的镜像、旋转和端点协议照常生效。
+pub fn distribute_custom_ports(shape: &mut ShapeElement, count: u32) {
+    let (w, h) = (shape.base.width, shape.base.height);
+    if !(2..=128).contains(&count) || w <= 0. || h <= 0. {
+        return;
+    }
+    let paths = super::shapes::outline_subpaths(Geometry::of(shape), w, h);
+    let Some((path, length)) = paths
+        .iter()
+        .map(|path| {
+            let length = path.segments().map(|(a, b)| a.dist(b)).sum::<f64>();
+            (path, length)
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+    else {
+        return;
+    };
+    if !length.is_finite() || length <= 1e-6 {
+        return;
+    }
+    let table = PortTable::of(shape);
+    let mut used: Vec<_> = (0..port_count(table.clone()) as u32)
+        .filter_map(|i| fixed_port(table.clone(), w, h, i))
+        .collect();
+    let mut index = 0;
+    let limit = if path.closed { count } else { count + 1 };
+    let mut start = 0.;
+    for (a, b) in path.segments() {
+        let span = a.dist(b);
+        if span <= 1e-9 {
+            continue;
+        }
+        while index < limit {
+            let at = length * index as f64 / count as f64;
+            if at > start + span + 1e-7 {
+                break;
+            }
+            index += 1;
+            let pos = a.lerp(b, ((at - start) / span).clamp(0., 1.));
+            let x = (pos.x / w).clamp(0., 1.);
+            let y = (pos.y / h).clamp(0., 1.);
+            let point = Point::new(x * w, y * h);
+            if used.iter().any(|other| other.dist(point) < 1e-4) {
+                continue;
+            }
+            used.push(point);
+            shape.ports.push(CustomPort { x, y, name: None });
+        }
+        start += span;
+    }
+}
+
 /// 元素的全部固定端口（文档坐标，随旋转与镜像；第 i 个就是 `PortRef::Index { index: i }`）。
 /// 内置形状顺序固定为上、右、下、左；声明了连接点的符号包符号按声明顺序；元素的自定义连接点
 /// 排在它们后面。拖连接线时前端画胶点标记用。

@@ -1,3 +1,4 @@
+import { SymbolPorts } from "./SymbolPorts";
 import { NoteOptions } from "./NoteOptions";
 import { PageFieldMenu } from "./PageFieldMenu";
 import { PageSetupDialog } from "./PageSetupDialog";
@@ -795,13 +796,7 @@ function SymbolsTab() {
           active={tool === "text"}
           onClick={() => setTool("text")}
         />
-        {/* 连接点工具：给图形加 / 拖 / 删自定义连接点（开着用，Esc 或再点一下退出） */}
-        <BigButton iconSize={20}
-          icon="portTool"
-          label={b("portTool")}
-          active={tool === "ports"}
-          onClick={() => setTool(tool === "ports" ? "select" : "ports")}
-        />
+        <SymbolPorts />
         <PlannedButton iconSize={20} icon="symbolData" label={b("symbolData")} />
         <PlannedButton iconSize={20} icon="smartShape" label={b("smartShape")} />
       </RibbonGroup>
