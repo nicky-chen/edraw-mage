@@ -69,6 +69,7 @@ impl Database {
     pub fn load_app_settings(&self) -> AppResult<AppSettings> {
         let mut settings = AppSettings::default();
         let mut merged = serde_json::to_value(&settings)?;
+        merged["key_bindings"] = Value::Null;
         for (key, raw) in setting_rows(&self.conn)? {
             // 值不是合法 JSON：当成没有这一行
             let Ok(value) = serde_json::from_str::<Value>(&raw) else {
@@ -136,6 +137,7 @@ mod tests {
                 orientation: PageOrientation::Portrait,
             },
             history_limit: 120,
+            key_bindings: None,
         }
     }
 
@@ -170,6 +172,17 @@ mod tests {
             db.load_app_settings().expect("load"),
             AppSettings::default()
         );
+    }
+
+    #[test]
+    fn custom_keys_are_saved_together_and_can_be_reset() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut settings = changed();
+        settings.key_bindings = Some(vec![("map".into(), "mod+alt+m".into())]);
+        db.save_app_settings(&settings).unwrap();
+        assert_eq!(db.load_app_settings().unwrap(), settings);
+        db.save_app_settings(&changed()).unwrap();
+        assert_eq!(db.load_app_settings().unwrap(), changed());
     }
 
     #[test]

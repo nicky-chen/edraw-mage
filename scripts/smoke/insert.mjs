@@ -97,6 +97,43 @@ try {
         console.log("表格鼠标与键盘共同选择、选项返回、九格插入与撤销、形状按列导航通过");
       }
       {
+        const help=async()=>{
+          await press("帮助");
+          const menu=control("menu","帮助");
+          await menu.getByRole("menuitem",{name:"键盘快捷键"}).click();
+          const sheet=control("dialog","键盘快捷键");
+          await sheet.waitFor();
+          const rect=await sheet.boundingBox();
+          assert.deepEqual([rect.width,rect.height],[648,820]);
+          await snap("keys110");
+          await sheet.getByRole("button",{name:"自定义快捷键"}).click();
+          return control("dialog","自定义快捷键");
+        };
+        const keys=await help();
+        const button=name=>keys.getByRole("button",{name,exact:true});
+        await button("地图").click();
+        await p.keyboard.press("Control+s");
+        await keys.getByText("快捷键已被占用").waitFor();
+        await p.keyboard.press("Control+Alt+m");
+        await snap("custom110");
+        await button("保存").click();
+        const view=control("dialog","键盘快捷键");
+        await view.waitFor();
+        await p.keyboard.press("Escape");
+        await view.waitFor({state:"hidden"});
+        assert.deepEqual((await call("app_settings_get")).key_bindings,[["map","mod+alt+m"]]);
+        await p.keyboard.press("Control+Alt+m");
+        await control("dialog","插入地图").waitFor();
+        await p.keyboard.press("Escape");
+        await help();
+        await button("地图").press("Backspace");
+        await button("保存").click();
+        await view.waitFor();
+        await p.keyboard.press("Escape");
+        assert.equal((await call("app_settings_get")).key_bindings,undefined);
+        console.log("帮助下拉、键盘窗口、冲突拦截、自定义按键执行与清除通过");
+      }
+      {
         const dialog=control("dialog","评论");
         const act=name=>dialog.getByRole("button",{name,exact:true}).click();
         const before=(await scene()).history;

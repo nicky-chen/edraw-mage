@@ -1,3 +1,4 @@
+import { HelpMenu } from "./HelpMenu";
 import { RibbonHint } from "./RibbonHint";
 import { ProjectContext } from "@/components/Projects";
 import { useCallback, useContext, useEffect, useRef, useState, type MouseEvent } from "react";
@@ -424,10 +425,7 @@ export function Ribbon({
             disabled={!onOpenSettings}
             onClick={onOpenSettings}
           />
-          {/* 外观（深色主题）属路线图 */}
-          <PlannedControl>
-            <QatButton icon="themeToggle" label={t("qat.appearance")} disabled />
-          </PlannedControl>
+          <HelpMenu />
           <button
             type="button"
             data-ribbon-collapse

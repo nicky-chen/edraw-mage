@@ -28,4 +28,8 @@ page: DefaultPageSettings,
 /**
  * 撤销层数：撤销栈最多留多少步，超出的旧步骤丢掉（1–1000，见 `MIN_HISTORY_LIMIT` / `MAX_HISTORY_LIMIT`）。
  */
-history_limit: number, };
+history_limit: number, 
+/**
+ * 可选快捷键，存命令标识与按键组合。未绑定时兼容旧设置。
+ */
+key_bindings?: Array<[string, string]>, };

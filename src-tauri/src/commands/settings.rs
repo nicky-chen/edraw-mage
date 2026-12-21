@@ -122,6 +122,7 @@ mod tests {
                 orientation: PageOrientation::Portrait,
             },
             history_limit: 120,
+            key_bindings: None,
         }
     }
 

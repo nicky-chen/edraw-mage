@@ -33,7 +33,6 @@
     "share": "Share",
     "send": "Send",
     "settings": "Settings",
-    "appearance": "Appearance",
     "collapseRibbon": "Collapse the ribbon",
     "expandRibbon": "Expand the ribbon",
     "tabs": "Ribbon tabs",
@@ -1857,5 +1856,26 @@
     "error": "Could not load or save comments. Try again.",
     "local": "Stored locally and excluded from project exports",
     "cancel": "Cancel"
+  },
+  "helpMenu": {
+    "title": "Help",
+    "keys": "Keyboard shortcuts",
+    "guide": "Illustrated guide",
+    "news": "What’s new",
+    "customize": "Customize shortcuts",
+    "defaults": "Restore defaults",
+    "back": "Back",
+    "save": "Save",
+    "basic": "Basics",
+    "slides": "Slideshow",
+    "insert": "Insert",
+    "how": "Select a command, then press a shortcut.",
+    "remove": "Press Backspace to remove a shortcut.",
+    "conflict": "This shortcut is already in use",
+    "invalid": "Use a modifier with a letter or number, or a function key",
+    "error": "Unable to load or save shortcuts. Try again.",
+    "newBody": "Search offline maps and adjust their size and colors on the canvas.",
+    "toolsBody": "Use vertical text to create a text box or change the direction of selected text and shapes.",
+    "aiBody": "Attach files to a shape. Reply to, resolve and reopen discussions stored on this device."
   }
 }

@@ -259,9 +259,9 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
     expect(view.onOpenSettings).toHaveBeenCalledTimes(1);
   });
 
-  it("右上「导出」是下拉：图片 / PDF / SVG / 打印都接到动作；分享 / 发送 / 外观与快捷栏的保存、更多保存选项仍禁用", async () => {
+  it("右上「导出」是下拉：图片 / PDF / SVG / 打印都接到动作；分享 / 发送与快捷栏的保存、更多保存选项仍禁用", async () => {
     const view = renderRibbon();
-    for (const name of ["分享", "发送", "外观", "保存", "更多保存选项"]) {
+    for (const name of ["分享", "发送", "保存", "更多保存选项"]) {
       const button = screen.getByRole("button", { name });
       expect(button, name).toBeDisabled();
       expect(button.parentElement?.getAttribute("title"), name).toBe("即将推出");
@@ -280,6 +280,16 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
     const again = await screen.findByRole("menu", { name: "导出" });
     fireEvent.click(within(again).getByRole("menuitem", { name: "SVG/EMF" }));
     expect(view.actions.openExport).toHaveBeenCalledWith("svg");
+  });
+
+  it("帮助切换到操作指南或展示本机快捷键", async () => {
+    const view = renderRibbon();
+    fireEvent.click(screen.getByRole("button", {name:"帮助"}));
+    fireEvent.click(await screen.findByRole("menuitem",{name:"图文教程"}));
+    expect(view.actions.openPanel).toHaveBeenCalledWith("guide");
+    fireEvent.click(screen.getByRole("button", {name:"帮助"}));
+    fireEvent.click(await screen.findByRole("menuitem",{name:"键盘快捷键"}));
+    expect(screen.getByRole("dialog",{name:"键盘快捷键"})).toBeInTheDocument();
   });
 
   it("撤销 / 重做与返回首页照常", () => {

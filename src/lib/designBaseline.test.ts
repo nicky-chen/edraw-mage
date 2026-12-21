@@ -178,6 +178,8 @@ describe("设计基线 · 尺寸与间距", () => {
       "map-list": 402,
       "map-nav": 160,
       "map-gap": 25,
+      "keys-width": 648,
+      "keys-height": 820,
       "vector-width": 480,
       "vector-height": 388,
       "vector-action": 72,

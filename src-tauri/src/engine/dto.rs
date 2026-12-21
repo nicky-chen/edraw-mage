@@ -1403,6 +1403,10 @@ pub struct AppSettings {
     pub page: DefaultPageSettings,
     /// 撤销层数：撤销栈最多留多少步，超出的旧步骤丢掉（1–1000，见 `MIN_HISTORY_LIMIT` / `MAX_HISTORY_LIMIT`）。
     pub history_limit: u32,
+    /// 可选快捷键，存命令标识与按键组合。未绑定时兼容旧设置。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub key_bindings: Option<Vec<(String, String)>>,
 }
 
 impl Default for AppSettings {
@@ -1413,6 +1417,7 @@ impl Default for AppSettings {
             connector: DefaultConnectorSettings::default(),
             page: DefaultPageSettings::default(),
             history_limit: super::history::DEFAULT_HISTORY_LIMIT as u32,
+            key_bindings: None,
         }
     }
 }
@@ -1423,6 +1428,13 @@ impl AppSettings {
     pub fn normalized(mut self) -> Self {
         let defaults = Self::default();
         self.text = self.text.normalized();
+        self.key_bindings = self.key_bindings.filter(|keys| {
+            !keys.is_empty()
+                && keys.len() <= 128
+                && keys
+                    .iter()
+                    .all(|(id, combo)| id.len() <= 64 && combo.len() <= 48)
+        });
         if !is_hex_color(&self.shape.fill_color) {
             self.shape.fill_color = defaults.shape.fill_color;
         }
@@ -1791,6 +1803,7 @@ mod app_settings_tests {
                 orientation: PageOrientation::Portrait,
             },
             history_limit: 99_999,
+            key_bindings: None,
         };
         let defaults = AppSettings::default();
         let normalized = settings.normalized();
