@@ -641,6 +641,10 @@ export function elementNoteSet(req: ElementNoteSetRequest): Promise<SceneDto> {
   return call<SceneDto>("element_note_set", { req });
 }
 
+export function elementAttachmentsSet(req: import("./types/bindings/AttachmentsRequest").AttachmentsRequest): Promise<SceneDto> {
+  return call<SceneDto>("element_attachments_set", { req });
+}
+
 /** 交给系统的默认浏览器打开一个链接（只认 http / https / mailto）。 */
 export function linkOpen(req: LinkOpenRequest): Promise<void> {
   return call<void>("link_open", { req });

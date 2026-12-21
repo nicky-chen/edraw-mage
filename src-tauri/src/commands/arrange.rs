@@ -750,6 +750,21 @@ pub fn handle_clipboard_import(
             ));
         }
     };
+    for item in &imported {
+        if let Some(files) = &item.base().attachments {
+            use crate::engine::attachment;
+            attachment::validate(files)?;
+            for f in files {
+                if !state
+                    .db
+                    .load_asset(&f.asset_id)?
+                    .is_some_and(|a| a.mime == attachment::MIME && a.data.len() == f.size as usize)
+                {
+                    return Err(AppError::InvalidInput("剪贴板中的附件缺失".into()));
+                }
+            }
+        }
+    }
     let modified = {
         let editor = editor_of_mut(state)?;
         if editor.clipboard != imported {

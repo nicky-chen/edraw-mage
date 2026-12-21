@@ -33,6 +33,17 @@ fn bad() -> AppError {
 }
 
 pub fn references(doc: &Document) -> BTreeSet<String> {
+    let mut ids = image_ids(doc);
+    ids.extend(attachments(doc).map(|f| f.asset_id.clone()));
+    ids
+}
+fn attachments(doc: &Document) -> impl Iterator<Item = &super::attachment::Attachment> {
+    doc.pages
+        .iter()
+        .flat_map(|p| &p.elements)
+        .flat_map(|e| e.base().attachments.iter().flatten())
+}
+fn image_ids(doc: &Document) -> BTreeSet<String> {
     let mut ids = BTreeSet::new();
     for page in &doc.pages {
         if let Some(bg) = &page.background_image {
@@ -88,6 +99,9 @@ pub(super) fn validate(doc: &Document) -> AppResult<()> {
         let mut ids = HashSet::new();
         for e in &p.elements {
             let b = e.base();
+            if let Some(files) = &b.attachments {
+                super::attachment::validate(files)?;
+            }
             if b.id.is_empty()
                 || !ids.insert(&b.id)
                 || [b.x, b.y, b.width, b.height, b.rotation]
@@ -108,8 +122,22 @@ pub(super) fn validate(doc: &Document) -> AppResult<()> {
     Ok(())
 }
 impl Project {
+    pub fn attachment_ids(&self) -> AppResult<BTreeSet<String>> {
+        let images = image_ids(&self.doc);
+        let mut files = BTreeSet::new();
+        for file in attachments(&self.doc) {
+            if images.contains(&file.asset_id)
+                || self.assets.get(&file.asset_id).map(Vec::len) != Some(file.size as usize)
+            {
+                return Err(bad());
+            }
+            files.insert(file.asset_id.clone());
+        }
+        Ok(files)
+    }
     pub fn encode(&self) -> AppResult<Vec<u8>> {
         validate(&self.doc)?;
+        self.attachment_ids()?;
         let ids = references(&self.doc);
         if self.assets.len() > MAX_ASSETS || self.assets.keys().ne(ids.iter()) {
             return Err(bad());
@@ -199,7 +227,7 @@ impl Project {
         let mut assets = BTreeMap::new();
         for (i, id) in manifest.assets.into_iter().enumerate() {
             let data = files.remove(&format!("assets/{i}")).ok_or_else(bad)?;
-            image::image_bytes(&data)?;
+
             if assets.insert(id, data).is_some() {
                 return Err(bad());
             }
@@ -207,12 +235,26 @@ impl Project {
         if !files.is_empty() || assets.keys().ne(references(&doc).iter()) {
             return Err(bad());
         }
-        Ok(Self { doc, shows, assets })
+        let project = Self { doc, shows, assets };
+        let files = project.attachment_ids()?;
+        for (id, bytes) in &project.assets {
+            if !files.contains(id) {
+                image::image_bytes(bytes)?;
+            }
+        }
+        Ok(project)
     }
     /// 导入永远新建副本。层、组、端点、图片和自定义放映引用随之迁移。
     pub fn remap(&mut self, resources: &HashMap<String, String>) -> AppResult<()> {
         for page in &mut self.doc.pages {
             for element in &mut page.elements {
+                for file in super::protection::base_mut(element)
+                    .attachments
+                    .iter_mut()
+                    .flatten()
+                {
+                    file.asset_id = resources.get(&file.asset_id).ok_or_else(bad)?.clone();
+                }
                 if let Some(note) = &mut super::protection::base_mut(element).note_content {
                     for picture in &mut note.pictures {
                         picture.asset_id =

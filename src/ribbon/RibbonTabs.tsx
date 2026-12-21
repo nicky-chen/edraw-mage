@@ -332,7 +332,7 @@ function InsertTab() {
           <RibbonMenuIconItem icon="hyperlink" label={b("hyperlink")} onPick={actions.openLinkDialog}/>
           <RibbonMenuIconItem icon="actionButton" label={t("link.mapping")} disabled={!focus?.link} onPick={actions.openLinkMapping}/>
         </RibbonMenu>
-        <PlannedButton icon="attachment" label={b("attachment")} />
+        <BigButton icon="attachment" label={b("attachment")} disabled={!hasSelection} onClick={() => actions.openAttachments()} />
         <RibbonMenu icon="insertNote" label={b("annotation")} disabled={!hasSelection}
           trigger={BigSplitTrigger} triggerProps={split("annotation",actions.openNoteDialog)}>
           <NoteOptions />

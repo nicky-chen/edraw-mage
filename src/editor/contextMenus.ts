@@ -47,6 +47,7 @@ export interface ElementMenuActions {
   openLinkDialog?: () => void;
   /** 打开「注释」对话框；没有这个动作时不出这一项。 */
   openNoteDialog?: () => void;
+  openAttachments?: () => void;
   /** 内置符号目录：「替换形状」的子菜单照它列。 */
   symbols: SymbolGroup[];
 }
@@ -310,6 +311,10 @@ export function buildElementMenu({
           ["cutout","erase","enhance","ocr"].includes(task)&&(locked||only?.kind!=="image"),
         onPick:()=>actions.openAi?.(task)
       })),
+    },
+    actions.openAttachments && {
+      kind: "item", id: "attachments", label: t("ribbon.attachment"), icon: "attachment",
+      onPick: () => actions.openAttachments?.(),
     },
     actions.openNoteDialog && {
       kind: "item",

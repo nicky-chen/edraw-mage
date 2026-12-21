@@ -409,6 +409,7 @@ export interface EditorActions {
   openFormula: () => void;
   /** 打开矢量文本输入窗口。 */
   openVectorText: () => void;
+  openAttachments: (id?: string) => void;
 }
 
 const noop = () => undefined;
@@ -540,6 +541,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openLinkMapping: noop,
   openFormula: noop,
   openVectorText: noop,
+  openAttachments: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

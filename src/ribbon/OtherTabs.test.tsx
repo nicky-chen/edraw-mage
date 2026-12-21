@@ -113,7 +113,7 @@ describe("五个选项卡不留空壳", () => {
         `禁用的「${nameOf(control)}」不该带下拉箭头`,
       ).toBe(false);
       // 超链接 / 注释是真按钮：只是没选中元素时禁用，提示不是「即将推出」
-      if ((tab === "insert" && ["超链接", "注释"].includes(nameOf(control))) || (tab === "symbols" && nameOf(control) === "保存符号")) {
+      if ((tab === "insert" && ["超链接", "注释", "附件"].includes(nameOf(control))) || (tab === "symbols" && nameOf(control) === "保存符号")) {
         expect(control.parentElement?.getAttribute("title")).not.toBe("即将推出");
         continue;
       }
@@ -295,6 +295,8 @@ describe("插入选项卡", () => {
     scene.items[0].link="https://example.com";
     scene.items[0].note="测试";
     const {actions}=renderTab("insert",{scene});
+    fireEvent.click(screen.getByRole("button",{name:"附件"}));
+    expect(actions.openAttachments).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button",{name:"超链接更多选项"}));
     fireEvent.click(screen.getByRole("menuitem",{name:"鼠标点击事件映射"}));
     expect(actions.openLinkMapping).toHaveBeenCalledOnce();

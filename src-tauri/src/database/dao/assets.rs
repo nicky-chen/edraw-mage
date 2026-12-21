@@ -55,6 +55,18 @@ fn row_to_asset(id: String, row: &rusqlite::Row<'_>) -> rusqlite::Result<AssetRe
 }
 
 impl Database {
+    pub fn insert_attachments(&mut self, records: &[AssetRecord]) -> AppResult<()> {
+        if records.is_empty() {
+            return Ok(());
+        }
+        let tx = self.conn.transaction()?;
+        for record in records {
+            insert_asset(&tx, record)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// 存一个图片资源（`id` 由调用方给：新插入的图片是新发的 id，恢复 / 导入的沿用原来的）。
     /// 同一个 id 已存在时报 `database` 错误，不覆盖。
     pub fn insert_asset(&mut self, asset: &AssetRecord) -> AppResult<()> {

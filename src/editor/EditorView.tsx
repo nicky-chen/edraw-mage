@@ -64,6 +64,7 @@ import {
   clipboardImport,
   elementLinkSet,
   elementNoteSet,
+  elementAttachmentsSet,
   insertText as insertTextRequest,
   linkOpen,
   quickStyleCatalog,
@@ -96,6 +97,7 @@ import { WatermarkDialog } from "./WatermarkDialog";
 import { MermaidDialog } from "./MermaidDialog";
 import { LinkDialog } from "./LinkDialog";
 import type { NoteContent } from "@/lib/types/bindings/NoteContent";
+import { AttachmentDialog } from "./AttachmentDialog";
 import { NoteDialog } from "./NoteDialog";
 import { PageNavigator } from "./PageNavigator";
 import { Slideshow, type SlideshowState } from "./Slideshow";
@@ -375,6 +377,7 @@ export function EditorView({
   const [saveSymbolOpen, setSaveSymbolOpen] = useState(false);
   /** 「超链接」「注释」对话框：右键菜单与「插入 → 其他」都经动作上下文打开它们。 */
   const [linkDialogOpen, setLinkDialogOpen] = useState<false | "links" | "mapping">(false);
+  const [attachmentId, setAttachmentId] = useState<string>();
   const [noteDialogOpen, setNoteDialogOpen] = useState(false);
   /** 编辑器自己直接调后端的动作（插入带样式的文本框）出的错：会话的 `error` 管不到，单独出横幅。 */
   const [actionError, setActionError] = useState<string | null>(null);
@@ -545,7 +548,7 @@ export function EditorView({
     const onKey = (event: KeyboardEvent) => {
       // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
-      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || vectorOpen || formulaOpen || timelineOpen || linkDialogOpen || noteDialogOpen) return;
+      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || vectorOpen || formulaOpen || timelineOpen || linkDialogOpen || noteDialogOpen || attachmentId) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
       if (document.querySelector('[data-context-menu], [role="dialog"][aria-modal="true"]')) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
@@ -681,6 +684,7 @@ export function EditorView({
     timelineOpen,
     linkDialogOpen,
     noteDialogOpen,
+    attachmentId,
     focusMode,
     present,
   ]);
@@ -1381,6 +1385,7 @@ export function EditorView({
     },
     openLinkDialog: () => setLinkDialogOpen("links"),
     openLinkMapping: () => setLinkDialogOpen("mapping"),
+    openAttachments: (id) => setAttachmentId(id ?? selectionFocus?.id),
     openNoteDialog: () => setNoteDialogOpen(true),
     openLayout:()=>setLayoutOpen(true),
     textDefaults, setTextDefaults,
@@ -1434,6 +1439,16 @@ export function EditorView({
           mapping={linkDialogOpen==="mapping"}
           onApply={applyLink}
           onClose={() => setLinkDialogOpen(false)}
+        />
+      )}
+      {attachmentId && (
+        <AttachmentDialog
+          initial={scene?.items.find((item) => item.id === attachmentId)?.attachments}
+          onClose={() => setAttachmentId(undefined)}
+          onApply={async (files) => {
+            await elementAttachmentsSet({ id: attachmentId, files, zoom });
+            await session.loadScene(zoom);
+          }}
         />
       )}
       {noteDialogOpen && (

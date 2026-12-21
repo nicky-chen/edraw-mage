@@ -3,6 +3,7 @@
 
 pub mod ai;
 pub mod arrange;
+pub mod attachments;
 pub mod doc;
 pub mod edit;
 pub mod element_meta;
@@ -137,6 +138,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "qrcode_encode",
     "element_link_set",
     "element_note_set",
+    "element_attachments_set",
     "link_open",
 ];
 

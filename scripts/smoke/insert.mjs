@@ -448,6 +448,33 @@ try {
       assert.equal((await linkedItem()).link, "https://example.com");
       await press("撤销");
       await p.locator("[data-canvas=page] [data-badge=link]").first().waitFor({ state: "hidden" });
+      {
+        await press("附件");
+        const dialog = control("dialog", "插入附件");
+        const button = (name) => dialog.getByRole("button",{ name,exact:true }).click();
+        assert.equal((await dialog.boundingBox()).height,426);
+        const upload=dialog.locator("input[type=file]");
+        await upload.setInputFiles({ name:"plan.txt",mimeType:"text/plain",buffer:Buffer.from("附件内容") });
+        await dialog.locator("#attachment-name").fill("说明");
+        await button("添加附件");
+        await upload.setInputFiles({ name:"binary.bin",mimeType:"application/octet-stream",buffer:Buffer.from([0,9,255]) });
+        await snap("attachment106");
+        await button("确定");
+        const clip=p.locator("[data-canvas=page] [data-badge=attachment]").first();
+        await clip.waitFor();
+        assert.deepEqual((await linkedItem()).attachments.map(f=>f.name),["说明","binary.bin"]);
+        await clip.click();
+        await button("打开文件");
+        await control("dialog","plan.txt").getByText("附件内容").waitFor();
+        await p.keyboard.press("Escape");
+        await button("删除附件");
+        await button("取消");
+        assert.equal((await linkedItem()).attachments.length,2);
+        await press("撤销");
+        await clip.waitFor({state:"hidden"});
+        assert.equal((await linkedItem()).attachments,undefined);
+        console.log("附件列表、角标、回读、取消和整批撤销通过");
+      }
       await press("注释更多选项");
       const display = await sub("注释显示设置");
       assert.deepEqual(await display.allTextContents(), [

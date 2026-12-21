@@ -25,12 +25,12 @@ export function MetaBadges({
   zoom: number;
   showNote?: boolean;
 }) {
-  if (!item.link && (!item.note || !showNote)) return null;
+  if (!item.attachments?.length && !item.link && (!item.note || !showNote)) return null;
   const size = BADGE_SIZE / zoom;
   const margin = BADGE_MARGIN / zoom;
   const icon = size * ICON_RATIO;
   const inset = (size - icon) / 2;
-  const badge = (at: { x: number; y: number }, kind: "note" | "link", title: string) => (
+  const badge = (at: { x: number; y: number }, kind: "note" | "link" | "attachment", title: string) => (
     <g data-badge={kind} transform={`translate(${at.x} ${at.y})`}>
       <title>{title}</title>
       <circle
@@ -41,7 +41,7 @@ export function MetaBadges({
         strokeWidth={1 / zoom}
       />
       <g transform={`translate(${inset} ${inset})`}>
-        <Icon name={kind === "note" ? "noteBadge" : "linkBadge"} size={icon} />
+        <Icon name={kind === "attachment" ? "attachment" : kind === "note" ? "noteBadge" : "linkBadge"} size={icon} />
       </g>
     </g>
   );
@@ -50,6 +50,9 @@ export function MetaBadges({
       {showNote &&
         item.note &&
         badge({ x: item.x + margin, y: item.y + margin }, "note", item.note)}
+      {!!item.attachments?.length &&
+        badge({ x: item.x + item.width - size - margin, y: item.y + margin },
+          "attachment", item.attachments.map((file) => file.name).join("\n"))}
       {item.link &&
         badge(
           {

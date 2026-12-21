@@ -11,30 +11,38 @@ use crate::{
 use rusqlite::{params, OptionalExtension};
 use std::collections::HashMap;
 
+fn metadata(is_file: bool, bytes: &[u8]) -> AppResult<(&'static str, u32, u32)> {
+    if is_file {
+        return Ok((crate::engine::attachment::MIME, 0, 0));
+    }
+    let (format, size) = image::image_bytes(bytes)?;
+    Ok((format.mime, size.width, size.height))
+}
 impl Database {
     /// 资源去重、引用重映射、文档及方案共用事务。失败时不产生可见的半份副本。
     pub fn import_project(&mut self, project: &mut Project, path: Option<&str>) -> AppResult<()> {
         let order = self.next_opened_at()?;
         let tx = self.conn.transaction()?;
         let mut map = HashMap::new();
+        let files = project.attachment_ids()?;
         for (id, bytes) in &project.assets {
+            let (mime, width, height) = metadata(files.contains(id), bytes)?;
             let existing = tx
                 .query_row(
-                    "SELECT id FROM assets WHERE data=?1 LIMIT 1",
-                    [bytes],
+                    "SELECT id FROM assets WHERE mime=?1 AND data=?2 LIMIT 1",
+                    params![mime, bytes],
                     |row| row.get::<_, String>(0),
                 )
                 .optional()?;
             let target = if let Some(id) = existing {
                 id
             } else {
-                let (format, size) = image::image_bytes(bytes)?;
                 let record = AssetRecord {
                     id: new_id(),
                     data: bytes.clone(),
-                    mime: format.mime.into(),
-                    width: size.width,
-                    height: size.height,
+                    mime: mime.into(),
+                    width,
+                    height,
                 };
                 assets::insert_asset(&tx, &record)?;
                 record.id
@@ -90,11 +98,12 @@ impl Database {
             return Err(AppError::InvalidInput("版本与文档不匹配".into()));
         }
         let tx = self.conn.transaction()?;
+        let files = archive.attachment_ids()?;
         for (asset_id, data) in archive.assets {
-            let (format, size) = image::image_bytes(&data)?;
+            let (mime, width, height) = metadata(files.contains(&asset_id), &data)?;
             tx.execute(
                 "INSERT OR IGNORE INTO assets(id,mime,data,width,height) VALUES(?1,?2,?3,?4,?5)",
-                params![asset_id, format.mime, data, size.width, size.height],
+                params![asset_id, mime, data, width, height],
             )?;
         }
         documents::replace_pages(&tx, &archive.doc)?;

@@ -12,6 +12,7 @@
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod geom;
 
+pub mod attachment;
 pub mod decoration;
 pub mod drawio;
 pub mod dto;

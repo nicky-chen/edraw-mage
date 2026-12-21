@@ -111,6 +111,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::qrcode::qrcode_encode,
         commands::element_meta::element_link_set,
         commands::element_meta::element_note_set,
+        commands::attachments::element_attachments_set,
         commands::element_meta::link_open,
     ])
 }
@@ -619,6 +620,10 @@ mod tests {
                 json!({ "req": { "id": "", "note": "冒烟注释", "zoom": 1.0 } }),
             ),
             (
+                "element_attachments_set",
+                json!({"req":{"id":"","files":[{"name":"file","file_name":"a.txt","data":"aGk="}],"zoom":1.0}}),
+            ),
+            (
                 "link_open",
                 json!({ "req": { "url": "https://example.com/smoke" } }),
             ),
@@ -762,7 +767,10 @@ mod tests {
                     .expect("元素 id");
                 body["req"]["action"]["id"] = json!(id);
             }
-            if matches!(*name, "element_link_set" | "element_note_set") {
+            if matches!(
+                *name,
+                "element_link_set" | "element_note_set" | "element_attachments_set"
+            ) {
                 // 作用于页面上第一个元素：链接与注释各设一次（note 设的时候链接已经在了）
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
                 let id = scene["items"].as_array().expect("渲染项")[0]["id"]
@@ -805,10 +813,16 @@ mod tests {
                 }
                 _ => {}
             }
-            if matches!(*name, "element_link_set" | "element_note_set") {
+            if matches!(
+                *name,
+                "element_link_set" | "element_note_set" | "element_attachments_set"
+            ) {
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
                 let first = &scene["items"].as_array().expect("渲染项")[0];
                 assert_eq!(first["link"], "https://example.com/smoke");
+                if *name == "element_attachments_set" {
+                    assert_eq!(first["attachments"][0]["file_name"], "a.txt");
+                }
                 if *name == "element_note_set" {
                     assert_eq!(first["note"], "冒烟注释");
                 }

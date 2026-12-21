@@ -2290,6 +2290,14 @@ export function CanvasStage({
     }
     if (!scene) return;
     const target = event.target as Element;
+    if (event.button === 0 && target.closest('[data-badge="attachment"]')) {
+      const owner = contextElementId(target);
+      if (owner) {
+        event.preventDefault();
+        actions.openAttachments(owner);
+        return;
+      }
+    }
     const point = toDoc(event);
     if (event.button === 2) {
       // 右键：先让选择集跟上指针下的元素（已在选择集里就不动——多选的右键菜单作用于整个选择集；

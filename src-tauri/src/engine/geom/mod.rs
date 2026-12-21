@@ -443,6 +443,7 @@ mod tests {
             note: None,
             note_content: None,
             shape_number: None,
+            attachments: None,
         }
     }
 

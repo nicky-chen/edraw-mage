@@ -1805,5 +1805,21 @@
     "add": "Add text",
     "missing": "Some glyphs have no outline. Try another font or edit the text.",
     "limit": "Enter up to 2048 characters."
+  },
+  "attachments": {
+    "title": "Insert attachment",
+    "name": "Name",
+    "path": "Path",
+    "open": "Open file",
+    "copy": "Copy to",
+    "nameColumn": "Name",
+    "pathColumn": "Path",
+    "add": "Add attachment",
+    "remove": "Delete attachment",
+    "choose": "Choose file path",
+    "untitled": "New attachment",
+    "unsupported": "Copy this file to your device to open it",
+    "limit": "Attachments per item must total 20 MB or less",
+    "error": "Check the file and attachment name and try again"
   }
 }

@@ -754,6 +754,57 @@ mod tests {
         std::env::temp_dir().join(format!("edraw-image-{tag}-{}", new_id()))
     }
 
+    #[test]
+    fn attachments_survive_save_import_and_do_not_alias_images() {
+        use crate::commands::attachments::handle_element_attachments_set;
+        use crate::engine::file_format::{references, Project};
+        use serde_json::json;
+        let mut state = EngineState::in_memory();
+        let scene = doc_with_image(&mut state, 100., 100.);
+        let (id, asset) = one_image(&state);
+        let request =
+            |files| serde_json::from_value(json!({"id":id,"zoom":1,"files":files})).unwrap();
+        let data = png_url(400, 300);
+        let same = data.split_once(',').unwrap().1;
+        assert!(handle_element_attachments_set(
+            &mut state,
+            request(json!([{"name":"a","file_name":"../b","data":same}]))
+        )
+        .is_err());
+        assert!(handle_element_attachments_set(
+            &mut state,
+            request(json!([{"name":"a","file_name":"b","asset_id":asset}]))
+        )
+        .is_err());
+        handle_element_attachments_set(&mut state,request(json!([{"name":"a","file_name":"a.png","data":same},{"name":"b","file_name":"b.txt","data":"YWJj"}]))).unwrap();
+        let doc = state.db.load_document(&scene.doc.id).unwrap().unwrap();
+        let assets = references(&doc)
+            .into_iter()
+            .map(|id| {
+                let bytes = state.db.load_asset(&id).unwrap().unwrap().data;
+                (id, bytes)
+            })
+            .collect();
+        let project = Project {
+            doc,
+            assets,
+            shows: vec![],
+        };
+        let mut copy = Project::decode(&project.encode().unwrap()).unwrap();
+        state.db.import_project(&mut copy, None).unwrap();
+        assert_eq!(copy.assets.len(), 3);
+        let mut changed = copy.doc.pages[0].elements[0].clone();
+        let files = crate::engine::protection::base_mut(&mut changed)
+            .attachments
+            .as_mut()
+            .unwrap();
+        assert_ne!(files[0].asset_id, asset);
+        assert_eq!(&copy.assets[&files[1].asset_id], b"abc");
+        files[0].asset_id = asset;
+        copy.doc.pages[0].elements[0] = changed;
+        assert!(copy.attachment_ids().is_err());
+    }
+
     // ---- 插入 ----
 
     #[test]
