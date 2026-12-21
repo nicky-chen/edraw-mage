@@ -774,7 +774,7 @@ fn local_date_from(secs: u64) -> Option<[i32; 6]> {
     // SAFETY: 同上，`localtime_s` 是 `_s` 后缀的可重入版本，只写传入的那块内存。
     unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
-        let time: libc::time_t = i64::try_from(secs).ok()?.try_into().ok()?;
+        let time: libc::time_t = secs.try_into().ok()?;
         if libc::localtime_s(&mut tm, &time) != 0 {
             return None;
         }

@@ -8,6 +8,8 @@ use std::{
     collections::HashMap,
     sync::{mpsc, Mutex},
 };
+#[cfg(windows)]
+pub(crate) mod composition;
 #[cfg(target_os = "macos")]
 pub(crate) mod metal;
 mod present;
@@ -80,8 +82,13 @@ pub fn render(req: CanvasRequest, mut batch: Batch, screen: Option<Screen>) -> A
     }
     static GPU: Mutex<Option<Canvas>> = Mutex::new(None);
     let mut gpu = GPU.lock().map_err(|_| unavailable("设备状态异常"))?;
-    if gpu.is_none() {
-        *gpu = Some(pollster::block_on(Canvas::new())?);
+    // 离屏渲染可能先选了 Vulkan。首次连接窗口时按交换链要求重新选卡。
+    if gpu.as_ref().is_none_or(|cached| {
+        screen
+            .as_ref()
+            .is_some_and(|s| !cached.adapter.is_surface_supported(s))
+    }) {
+        *gpu = Some(pollster::block_on(Canvas::new(screen.as_deref()))?);
     }
     let canvas = gpu.as_mut().unwrap();
     canvas.resources.update(std::mem::take(&mut batch.assets))?;
@@ -106,9 +113,12 @@ struct Canvas {
 }
 
 impl Canvas {
-    async fn new() -> AppResult<Self> {
+    async fn new(compatible_surface: Option<&wgpu::Surface<'_>>) -> AppResult<Self> {
         let adapter = instance()
-            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                compatible_surface,
+                ..Default::default()
+            })
             .await
             .map_err(unavailable)?;
         let info = adapter.get_info();

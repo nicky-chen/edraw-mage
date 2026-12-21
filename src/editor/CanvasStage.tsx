@@ -1,5 +1,6 @@
 import { isMacPlatform } from "./shortcuts";
 import { isTauri } from "@tauri-apps/api/core";
+import { isWindowsDesktop } from "@/lib/desktop";
 import { sceneItem } from "@/lib/sceneItems";
 import { SceneSurface, type SurfaceStatus } from "@/rendering/SceneSurface";
 import { usePaintFrame } from "@/rendering/paintFrame";
@@ -2514,8 +2515,8 @@ export function CanvasStage({
                 {scene && <PageDecorations decorations={scene.page.decorations ?? []} />}
                 <SceneSurface key={String(!!view.nativeCanvas)} frame={frame} docId={scene?.doc.id} pageId={scene?.page.id}
                   size={size} origin={origin} enabled={!!view.nativeCanvas}
-                  direct={isTauri() && isMacPlatform() && !scene?.page.background_image &&
-                    !scene?.page.decorations?.length && !frame.dimmed}
+                  direct={!scene?.page.background_image && !scene?.page.decorations?.length && !frame.dimmed &&
+                    (isWindowsDesktop() ? "dcomp" : isTauri() && isMacPlatform() && "metal")}
                   grid={view.grid ? step : undefined}
                   overlay={!frameTool && !pathTool}
                   selection={scene?.selection}

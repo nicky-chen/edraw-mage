@@ -14,7 +14,7 @@ interface Props {
   enabled: boolean;
   interacting: boolean;
   gestureToken?: string;
-  direct?: boolean;
+  direct?: false | "metal" | "dcomp";
   grid?: { x: number; y: number };
   overlay?: boolean;
   selection?: SceneDto["selection"];
@@ -33,7 +33,7 @@ export function SceneSurface({
   enabled,
   interacting,
   gestureToken,
-  direct = false,
+  direct: target = false,
   grid,
   overlay,
   selection,
@@ -46,6 +46,9 @@ export function SceneSurface({
   const { x, y } = origin;
   const dpr = window.devicePixelRatio || 1;
   const active = enabled;
+  // 远程桌面或旧驱动可能拒绝合成交换链。当前画布只试一次，随后继续走离屏 GPU。
+  const [compositionFailed, setCompositionFailed] = useState(false);
+  const direct = target === "dcomp" && compositionFailed ? false : target;
   const anchor = useRef<SVGGElement>(null);
   const gridX = grid?.x,
     gridY = grid?.y;
@@ -91,7 +94,11 @@ export function SceneSurface({
     marquee,
   ]);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [result, setResult] = useState<{ request: CanvasRequest; ok: boolean; direct?: boolean }>();
+  const [result, setResult] = useState<{
+    request: CanvasRequest;
+    ok: boolean;
+    direct?: Props["direct"];
+  }>();
   const busy = useRef(false);
   const next = useRef<(() => void) | null>(null);
 
@@ -142,7 +149,10 @@ export function SceneSurface({
         ctx.putImageData(new ImageData(data, request.width, request.height), 0, 0);
         setResult({ request, ok: true });
       } catch {
-        if (current) setResult({ request, ok: false });
+        if (current) {
+          if (direct === "dcomp") setCompositionFailed(true);
+          setResult({ request, ok: false });
+        }
       } finally {
         busy.current = false;
         const queued = next.current;
@@ -175,7 +185,7 @@ export function SceneSurface({
           : "fallback"
         : request &&
             result?.ok &&
-            !!result.direct === direct &&
+            (result.direct ?? false) === direct &&
             result.request.doc_id === docId &&
             result.request.page_id === pageId &&
             request.width === result.request.width &&
@@ -189,7 +199,7 @@ export function SceneSurface({
     <>
       <g
         ref={anchor}
-        data-present={status === "gpu" && direct ? "metal" : undefined}
+        data-present={status === "gpu" && direct ? direct : undefined}
         data-native-overlay={status === "gpu" && overlay ? "active" : undefined}
       />
       {!direct && request && request !== "unsupported" && (

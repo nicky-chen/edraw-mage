@@ -459,14 +459,14 @@
 }
 
 /* 仅在原生帧提交成功后露出纸面。外圈仍由工作区遮挡，菜单和手柄留在 WebView。 */
-body:has([data-present="metal"]),
-#root :is(div, main, section, svg):has([data-present="metal"]) {
+body:has([data-present]),
+#root :is(div, main, section, svg):has([data-present]) {
   background-color: transparent !important;
 }
-[data-canvas="page"]:has([data-present="metal"]) {
+[data-canvas="page"]:has([data-present]) {
   box-shadow: 0 0 0 100vmax hsl(var(--canvas-workspace));
 }
-[data-canvas="page"]:has([data-present="metal"]) [data-canvas="grid"],
+[data-canvas="page"]:has([data-present]) [data-canvas="grid"],
 [data-canvas="page"]:has([data-native-overlay="active"]) :is([data-selection] > polygon, [data-marquee]) {
   display: none;
 }

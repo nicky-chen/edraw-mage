@@ -86,7 +86,7 @@ it("仅保留一个在途请求和最新视口，过期帧和错误字节都不�
   expect(status.mock.calls.flat()).toEqual(["svg", "fallback"]);
 });
 
-it("桌面 Surface 成功时不申请像素缓冲，失败后恢复图元", async () => {
+it.each(["metal", "dcomp"] as const)("%s 成功时不申请像素缓冲，失败后恢复图元", async (backend) => {
   vi.useFakeTimers();
   const paint = vi
     .fn()
@@ -110,7 +110,7 @@ it("桌面 Surface 成功时不申请像素缓冲，失败后恢复图元", asyn
           pageId="b"
           size={{ width: 100, height: 60 }}
           origin={{ x, y: 0 }}
-          direct
+          direct={backend}
           enabled
           interacting
           paint={paint}
@@ -125,7 +125,7 @@ it("桌面 Surface 成功时不申请像素缓冲，失败后恢复图元", asyn
   expect(paint).toHaveBeenCalledWith(
     expect.objectContaining({ surface: { x: 0, y: 0, dpr: 1, grid: null } }),
   );
-  expect(container.querySelector('[data-present="metal"]')).not.toBeNull();
+  expect(container.querySelector('[data-present="' + backend + '"]')).not.toBeNull();
   expect(container.querySelector("canvas,[data-element-id]")).toBeNull();
   expect(ctx).not.toHaveBeenCalled();
   rerender(view(12));
@@ -134,6 +134,15 @@ it("桌面 Surface 成功时不申请像素缓冲，失败后恢复图元", asyn
   });
   expect(container.querySelector("[data-present]")).toBeNull();
   expect(container.querySelector("[data-element-id]")).not.toBeNull();
+  if (backend === "dcomp") {
+    paint.mockRejectedValueOnce(Error("offline GPU unavailable"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12);
+    });
+    expect(paint).toHaveBeenCalledTimes(3);
+    expect(paint.mock.calls.at(-1)?.[0].surface).toBeUndefined();
+    expect(container.querySelector("[data-element-id]")).not.toBeNull();
+  }
 });
 
 it("视口增量能处理进入与离开的图元，保持层序和原来的快照", () => {

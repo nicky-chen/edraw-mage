@@ -125,12 +125,20 @@ pub async fn native_canvas<R: tauri::Runtime>(
     let items = prepare(&state, &req)?;
     #[cfg(target_os = "macos")]
     let screen = canvas::metal::attach(&window, &req).await?;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    let screen = canvas::composition::attach(&window, &req).await?;
+    #[cfg(not(any(target_os = "macos", windows)))]
     let screen = None;
-    tauri::async_runtime::spawn_blocking(move || canvas::render(req, items, screen))
+    #[cfg(windows)]
+    let pending = screen.clone();
+    let pixels = tauri::async_runtime::spawn_blocking(move || canvas::render(req, items, screen))
         .await
-        .map_err(|e| AppError::Io(e.to_string()))?
-        .map(tauri::ipc::Response::new)
+        .map_err(|e| AppError::Io(e.to_string()))??;
+    #[cfg(windows)]
+    if let Some(surface) = pending {
+        canvas::composition::commit(&window, surface).await?;
+    }
+    Ok(tauri::ipc::Response::new(pixels))
 }
 
 #[cfg(test)]
