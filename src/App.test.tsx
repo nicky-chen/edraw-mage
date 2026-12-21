@@ -2182,11 +2182,11 @@ describe("编辑会话接线", () => {
 
     fireEvent.pointerOver(item);
     await waitFor(() => expect(plus()).not.toBeNull());
-    // 图形右边 18px 的间隙里（e1 右边在 x = 220）：「+」与间隙都在活动带内，保持
+    // 图形右边 40px 的间隙里（e1 右边在 x = 220）：「+」与间隙都在活动带内，保持
     fireEvent.pointerMove(viewport, { clientX: 238, clientY: 140, pointerId: 7 });
     expect(plus()).not.toBeNull();
-    // 出了活动带（外接框外扩 31px）：收起
-    fireEvent.pointerMove(viewport, { clientX: 260, clientY: 140, pointerId: 7 });
+    // 出了活动带（外接框外扩 52px）：收起
+    fireEvent.pointerMove(viewport, { clientX: 280, clientY: 140, pointerId: 7 });
     expect(plus()).toBeNull();
 
     // 再次悬浮后直接离开画布：收起
@@ -3903,45 +3903,16 @@ describe("编辑会话接线", () => {
     });
   });
 
-  it("悬浮「+」随图形旋转：贴在旋转后各边中点的外侧（胶点序号 0 上、1 右、2 下、3 左）", async () => {
+  it.each([0,45,90])("悬浮箭头复用形状的局部坐标变换（%i°）",async rotation=>{
     const base = sceneWithRect();
-    const open = (rotation: number) => openEditorWith({ items: [{ ...base.items[0], rotation }] });
-    const spot = (container: HTMLElement, port: number) => {
-      const circle = container.querySelector(`[data-quick-add="${port}"] circle`);
-      return circle ? [Number(circle.getAttribute("cx")), Number(circle.getAttribute("cy"))] : null;
-    };
-    const near = (actual: number[] | null, x: number, y: number) => {
-      expect(actual?.[0]).toBeCloseTo(x, 9);
-      expect(actual?.[1]).toBeCloseTo(y, 9);
-    };
-
-    // 没转：照旧在四边中点外 18px
-    const plain = await open(0);
-    fireEvent.pointerOver(canvasNodes(plain.container).item);
-    await waitFor(() => expect(spot(plain.container, 0)).not.toBeNull());
-    expect(spot(plain.container, 0)).toEqual([160, 82]);
-    expect(spot(plain.container, 1)).toEqual([238, 140]);
-    plain.unmount();
-
-    // 转 90°：原来的上边转到了右边——「上」的「+」在中心右侧 40 + 18 处，其余依次跟着转
-    const quarter = await open(90);
-    fireEvent.pointerOver(canvasNodes(quarter.container).item);
-    await waitFor(() => expect(spot(quarter.container, 0)).not.toBeNull());
-    near(spot(quarter.container, 0), 218, 140);
-    near(spot(quarter.container, 1), 160, 218);
-    near(spot(quarter.container, 2), 102, 140);
-    near(spot(quarter.container, 3), 160, 62);
-    quarter.unmount();
-
-    // 转 45°：沿旋转后的法向斜着放在边外
-    const tilted = await open(45);
-    fireEvent.pointerOver(canvasNodes(tilted.container).item);
-    await waitFor(() => expect(spot(tilted.container, 0)).not.toBeNull());
-    // 「上」离中心「半高 + 间距」= 58；「右」离中心「半宽 + 间距」= 78
-    const across = 58 * Math.SQRT1_2;
-    near(spot(tilted.container, 0), 160 + across, 140 - across);
-    const sideways = 78 * Math.SQRT1_2;
-    near(spot(tilted.container, 1), 160 + sideways, 140 + sideways);
+    const {container}=await openEditorWith({items:[{...base.items[0],rotation}]});
+    fireEvent.pointerOver(canvasNodes(container).item);
+    await waitFor(()=>expect(container.querySelectorAll("[data-quick-add]")).toHaveLength(4));
+    expect(container.querySelector("[data-quick-ring]")).toHaveAttribute("transform",
+      "translate(100 100)" + (rotation ? ` rotate(${rotation} 60 40)` : ""));
+    const positions=Array.from(container.querySelectorAll("[data-quick-add] circle"),
+      c=>[Number(c.getAttribute("cx")),Number(c.getAttribute("cy"))]);
+    expect(positions).toEqual([[60,-40],[160,40],[60,120],[-40,40]]);
   });
 
   it("已选中且无填充的图形：内部垫一块透明命中区（外观不变），从图形内部也能拖动", async () => {

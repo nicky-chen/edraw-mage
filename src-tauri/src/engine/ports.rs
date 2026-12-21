@@ -246,6 +246,38 @@ pub fn glue_points(base: &ElementBase, table: impl Into<PortTable>) -> Vec<Point
         .collect()
 }
 
+/// 从实际端口位置出发，按最近的框边向外放置拉线控件；数组下标始终是原端口号。
+/// 自定义点和声明点保留沿边的位置，靠近框中心的内部端口仍在原位。
+pub fn link_handles(base: &ElementBase, glue: &[Point], zoom: f64) -> Vec<Point> {
+    let gap = 12.0
+        / if zoom.is_finite() && zoom > 0.0 {
+            zoom
+        } else {
+            1.0
+        };
+    glue.iter()
+        .map(|&point| {
+            let mut p = to_local(base, point);
+            let distances = [p.y, base.width - p.x, base.height - p.y, p.x];
+            let (side, distance) = distances
+                .iter()
+                .enumerate()
+                .min_by(|a, b| a.1.total_cmp(b.1))
+                .unwrap();
+            if *distance > gap {
+                return point;
+            }
+            match side {
+                0 => p.y = -gap,
+                1 => p.x = base.width + gap,
+                2 => p.y = base.height + gap,
+                _ => p.x = -gap,
+            }
+            to_document(base, p)
+        })
+        .collect()
+}
+
 /// 元素上自定义连接点的文档坐标（第 i 个就是表里的第 `base_count() + i` 个）：连接点工具画标记用。
 pub fn custom_port_points(base: &ElementBase, ports: &[CustomPort]) -> Vec<Point> {
     let view = flip_view(base);
@@ -663,6 +695,20 @@ mod tests {
             25.0,
         );
         assert!(fixed_port(ShapeKind::Rectangle, 100.0, 50.0, 4).is_none());
+    }
+
+    #[test]
+    fn link_handles_keep_model_order_and_screen_distance() {
+        let mut b = element_base(10., 10., 68., 38., 90.);
+        b.flip_h = true;
+        let glue = glue_points(&b, ShapeKind::Rectangle);
+        let controls = link_handles(&b, &glue, 2.);
+        assert_eq!(controls.len(), 4);
+        for (i, p) in controls.iter().enumerate() {
+            assert!((p.dist(glue[i]) - 6.).abs() < EPS);
+        }
+        assert_point(controls[0], 69., 29.);
+        assert_point(controls[1], 44., -11.);
     }
 
     #[test]

@@ -468,7 +468,7 @@ fn scene_frame(
             ids.contains(&element.base().id) && !crate::engine::layers::is_hidden(page, element)
         })
         .collect();
-    let selection = if selected.is_empty() {
+    let mut selection = if selected.is_empty() {
         None
     } else {
         let bases: Vec<_> = selected
@@ -525,6 +525,7 @@ fn scene_frame(
         let (can_raise, can_lower) = ops::reorder_limits(page, &selected);
         let (horizontal_gap, vertical_gap) = ops::selection_gaps(&bases);
         Some(SelectionBox {
+            link_handles: None,
             can_boolean: Some(crate::engine::boolean::eligible(page, &selected)),
             smart: crate::engine::smart_shape::selection(page, &selected),
             can_raise: Some(can_raise),
@@ -561,6 +562,14 @@ fn scene_frame(
         Some(Gesture::Connect { .. } | Gesture::Endpoint { .. })
     ) {
         glue_points = editor.snap_glue.clone();
+    } else if let (Some(selection), [source]) = (&mut selection, selected.as_slice()) {
+        if !glue_points.is_empty() {
+            selection.link_handles = Some(port_geometry::link_handles(
+                source.base(),
+                &glue_points,
+                zoom,
+            ));
+        }
     }
 
     Ok(crate::engine::dto::GestureFrame {

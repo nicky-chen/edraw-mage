@@ -1,7 +1,7 @@
 import { sceneItem } from "@/lib/sceneItems";
 import { SvgScene } from "@/rendering/SvgScene";
 import { usePaintFrame } from "@/rendering/paintFrame";
-import { canFrame, TextFrameOverlay, SelectionOverlay, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, HOVER_MARGIN, presentedBox } from "@/rendering/SelectionOverlay";
+import { canFrame, TextFrameOverlay, SelectionOverlay, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, HOVER_MARGIN } from "@/rendering/SelectionOverlay";
 import { nextShape } from "@/lib/templateWorkspace";
 import { canSaveSymbol } from "@/lib/selectionCaps";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
@@ -996,7 +996,7 @@ export function CanvasStage({
   const { insertImage, replaceImage } = actions;
 
   const [size, setSize] = useState({ width: 0, height: 0 });
-  /** 悬浮中的图形：给它显示四向「+」。 */
+  /** 悬浮中的图形：给它显示四向快速添加箭头。 */
   const [hovered, setHovered] = useState<string | null>(null);
   /** 悬浮着的图形的胶点（极速连接）：只在它还是悬浮元素时显示。 */
   const [hoverGlue, setHoverGlue] = useState<{ id: string; points: Point[] } | null>(null);
@@ -1354,6 +1354,11 @@ export function CanvasStage({
   /** 工具态「连接线」的起点：压在图形 / 文本上就钉到它的自动端口，否则是自由点。 */
   /** 工具态「连接线」的起点：压在图形 / 文本 / 图片上就钉到它的自动端口，否则是自由点。 */
   const freeStart = (target: EventTarget | null, point: Point): Endpoint => {
+    if (target instanceof Element) {
+      const index=dataAttr(target,"data-glue");
+      const source=dataAttr(target,"data-for")??focusId;
+      if(index!==null && source) return {kind:"port",element_id:source,port:{kind:"index",index:Number(index)}};
+    }
     const id = elementIdAt(target);
     const kind = id ? scene?.items.find((item) => item.id === id)?.kind : undefined;
     return id && (kind === "shape" || kind === "text" || kind === "image")
@@ -1740,7 +1745,7 @@ export function CanvasStage({
       pending({kind:"lasso",nested:nestedPick});
       return;
     }
-    // 悬浮「+」：快速添加相连图形（不是手势）
+    // 悬浮快速添加箭头：快速添加相连图形（不是手势）
     const quickAdd = target.closest("[data-quick-add]");
     if (quickAdd) {
       const source = quickAdd.getAttribute("data-for");
@@ -1748,7 +1753,7 @@ export function CanvasStage({
         void session.quickAdd(
           source,
           Number(quickAdd.getAttribute("data-quick-add")),
-          nextShape(scene.doc.workspace,scene.items.find(item=>item.id===source)?.shape),
+          nextShape(scene.doc.workspace,sceneItem(scene.items,source)?.shape),
           zoom,
         );
       }
@@ -2009,20 +2014,20 @@ export function CanvasStage({
     if (clicked) void session.select([clicked.id], zoom);
   };
 
-  /** 悬浮态的收起：指针离开悬浮图形外围的「+」活动带才收起。「+」画在元素组之外，
-   *  只看 pointerover 的话，指针往「+」移动的路上（间隙、「+」本身）悬浮态就没了。 */
+  /** 悬浮态的收起：指针离开悬浮图形外围的快速添加箭头活动带才收起。快速添加箭头画在元素组之外，
+   *  只看 pointerover 的话，指针往快速添加箭头移动的路上（间隙、快速添加箭头本身）悬浮态就没了。 */
   const trackHover = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (editing || hovered === null) return;
-    const item = scene?.items.find((candidate) => candidate.id === hovered);
+    const item = hoveredItem;
     if (!item) return;
-    const box = presentedBox(item);
+    const box = item.paint_bounds;
     const point = toDoc(event);
     const margin = HOVER_MARGIN / zoom;
     const inside =
-      point.x >= box.x - margin &&
-      point.x <= box.x + box.width + margin &&
-      point.y >= box.y - margin &&
-      point.y <= box.y + box.height + margin;
+      point.x >= (box?.min_x ?? item.x) - margin &&
+      point.x <= (box?.max_x ?? item.x + item.width) + margin &&
+      point.y >= (box?.min_y ?? item.y) - margin &&
+      point.y <= (box?.max_y ?? item.y + item.height) + margin;
     if (!inside) setHovered(null);
   };
 
@@ -2127,8 +2132,7 @@ export function CanvasStage({
     trackAutoPan(sample);
   };
 
-  /** 悬浮在图形上：显示四向「+」。手势与文字编辑期间不显示。 */
-  /** 悬浮到图形上：显示四向「+」。只负责进入；收起见 `trackHover` 与离开画布。 */
+  /** 悬浮到图形上：显示四向快速添加箭头。只负责进入；收起见 `trackHover` 与离开画布。 */
   const onPointerOver = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (drag.current.kind !== "idle" || editing) return;
     const id = elementIdAt(event.target);
@@ -2146,7 +2150,7 @@ export function CanvasStage({
     // 刚用绘图 / 文本工具画过：紧跟着的双击是那一下点快了，不再放文本框 / 进文字编辑
     if (Date.now() - placedAt.current < AFTER_PLACE_DBLCLICK_MS) return;
     const target = pressTarget.current;
-    // 按在手柄 / 胶点 / 「+」 / 端点 / 拐点上：那是在操作选区与连线（连点两下多半是手快），
+    // 按在手柄 / 胶点 / 快速添加箭头 / 端点 / 拐点上：那是在操作选区与连线（连点两下多半是手快），
     // 不是双击编辑文字，更不能当成点了空白去放文本框
     if (
       target instanceof Element &&
@@ -2402,7 +2406,7 @@ export function CanvasStage({
                   tool !== "ports" && !frameTool && !pathTool &&
                   scene &&
                   hoveredItem?.kind === "shape" &&
-                  // 「阻止连接」的图形不显示「+」：不能从它拉出相连的新图形
+                  // 「阻止连接」的图形不显示快速添加箭头：不能从它拉出相连的新图形
                   !hoveredItem.protection?.connect &&
                   !editing && <QuickAdd item={hoveredItem} zoom={zoom} />}
                 {scene && (
@@ -2418,10 +2422,11 @@ export function CanvasStage({
                 {scene && !frameTool && !pathTool && <SelectionOverlay scene={scene} zoom={zoom} />}
                 {tool==="textAdjust" && !editing && canFrame(frameTarget) && <TextFrameOverlay item={frameTarget} zoom={zoom}/>}
                 {scene && tool === "ports" && <PortMarkers dots={scene.custom_ports} zoom={zoom} />}
-                {/* 连接点工具只管连接点：选中图形的胶点与悬浮「+」都收起来，免得点错 */}
+                {/* 连接点工具只管连接点：选中图形的胶点与悬浮快速添加箭头都收起来，免得点错 */}
                 {scene && !frameTool && !pathTool && tool !== "ports" && (
                   <GlueMarkers
-                    points={scene.glue_points}
+                    points={scene.selection?.link_handles ?? scene.glue_points}
+                    round={!!scene.selection?.link_handles}
                     zoom={zoom}
                     owner={focusId ?? undefined}
                   />

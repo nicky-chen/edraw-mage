@@ -4,25 +4,9 @@ import type { Handle } from "@/lib/types/bindings/Handle";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { itemTransform } from "./SvgScene";
-/** 悬浮「+」离图形边的间距、半径与十字半长（屏幕 px，随缩放换算成文档单位）。 */
-const QUICK_ADD_GAP = 18;
-const QUICK_ADD_RADIUS = 9;
-/** 悬浮图形外围的「+」活动带：外接框向外扩这么宽（屏幕 px）之内指针仍算悬浮着。 */
+const QUICK_ADD_GAP = 40;
+const QUICK_ADD_RADIUS = 8;
 export const HOVER_MARGIN = QUICK_ADD_GAP + QUICK_ADD_RADIUS + 4;
-/** 渲染项的呈现外接框（文档坐标）：旋转过的元素按旋转后的占位算，「+」与悬浮带跟着视觉走。 */
-export function presentedBox(item: RenderItem) {
-  if (item.rotation % 360 === 0)
-    return { x: item.x, y: item.y, width: item.width, height: item.height };
-  const theta = (item.rotation * Math.PI) / 180;
-  const width = Math.abs(item.width * Math.cos(theta)) + Math.abs(item.height * Math.sin(theta));
-  const height = Math.abs(item.width * Math.sin(theta)) + Math.abs(item.height * Math.cos(theta));
-  return {
-    x: item.x + item.width / 2 - width / 2,
-    y: item.y + item.height / 2 - height / 2,
-    width,
-    height,
-  };
-}
 
 /** 胶点 ✕ 的半臂长（屏幕 px）。 */
 const GLUE_MARK = 3.5;
@@ -123,7 +107,7 @@ export function SelectionOverlay({ scene, zoom }: { scene: SceneDto; zoom: numbe
       <polygon
         points={points}
         fill="none"
-        className="stroke-primary"
+        className="pointer-events-none stroke-canvas-selection"
         strokeWidth={1 / zoom}
         strokeDasharray={`${5 / zoom} ${3 / zoom}`}
       />
@@ -136,19 +120,26 @@ export function SelectionOverlay({ scene, zoom }: { scene: SceneDto; zoom: numbe
             y={handle.y - handleSize / 2}
             width={handleSize}
             height={handleSize}
-            className={`fill-background stroke-primary ${handleCursor(handle.handle, geometry.rotation)}`}
+            className={`fill-primary-foreground stroke-canvas-selection ${handleCursor(handle.handle, geometry.rotation)}`}
             strokeWidth={1 / zoom}
           />
         ))}
       {selection.rotatable !== false && (
-        <circle
+        <g
           data-handle="rotate"
-          cx={geometry.rotate_handle.x}
-          cy={geometry.rotate_handle.y}
-          r={5 / zoom}
-          className="fill-background stroke-primary"
-          strokeWidth={1 / zoom}
-        />
+          className="cursor-grab text-canvas-selection active:cursor-grabbing"
+          transform={`translate(${geometry.rotate_handle.x} ${geometry.rotate_handle.y}) rotate(${geometry.rotation}) scale(${1 / zoom})`}
+        >
+          <circle r={6.5} fill="transparent" />
+          <path
+            d="M0 -4 A4 4 0 1 0 3.7 -1.5 M1.8 .25 L3.7 -2.25 L6 .05"
+            stroke="currentColor"
+            strokeWidth={1}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        </g>
       )}
     </g>
   );
@@ -160,7 +151,9 @@ export function GlueMarkers({
   points,
   zoom,
   owner,
+  round = false,
 }: {
+  round?: boolean;
   points: Point[];
   zoom: number;
   owner?: string;
@@ -168,33 +161,52 @@ export function GlueMarkers({
   const arm = GLUE_MARK / zoom;
   return (
     <g aria-hidden="true">
-      {points.map((point, index) => (
-        <g
-          key={index}
-          data-glue={index}
-          data-for={owner}
-          data-canvas="glue"
-          className="cursor-crosshair"
-        >
-          <line
-            x1={point.x - arm}
-            y1={point.y - arm}
-            x2={point.x + arm}
-            y2={point.y + arm}
-            className="stroke-primary"
-            strokeWidth={1.5 / zoom}
-          />
-          <line
-            x1={point.x - arm}
-            y1={point.y + arm}
-            x2={point.x + arm}
-            y2={point.y - arm}
-            className="stroke-primary"
-            strokeWidth={1.5 / zoom}
-          />
-          <circle cx={point.x} cy={point.y} r={10 / zoom} fill="transparent" />
-        </g>
-      ))}
+      {points.map((point, index) =>
+        round ? (
+          <g
+            key={index}
+            data-glue={index}
+            data-for={owner}
+            data-canvas="glue"
+            className="group cursor-crosshair"
+          >
+            <circle cx={point.x} cy={point.y} r={6 / zoom} fill="transparent" />
+            <circle
+              cx={point.x}
+              cy={point.y}
+              r={arm}
+              className="fill-primary-foreground stroke-canvas-selection group-hover:fill-canvas-selection"
+              strokeWidth={1 / zoom}
+            />
+          </g>
+        ) : (
+          <g
+            key={index}
+            data-glue={index}
+            data-for={owner}
+            data-canvas="glue"
+            className="cursor-crosshair"
+          >
+            <line
+              x1={point.x - arm}
+              y1={point.y - arm}
+              x2={point.x + arm}
+              y2={point.y + arm}
+              className="stroke-primary"
+              strokeWidth={1.5 / zoom}
+            />
+            <line
+              x1={point.x - arm}
+              y1={point.y + arm}
+              x2={point.x + arm}
+              y2={point.y - arm}
+              className="stroke-primary"
+              strokeWidth={1.5 / zoom}
+            />
+            <circle cx={point.x} cy={point.y} r={10 / zoom} fill="transparent" />
+          </g>
+        ),
+      )}
     </g>
   );
 }
@@ -284,57 +296,29 @@ export function PortMarkers({ dots, zoom }: { dots: CustomPortDot[]; zoom: numbe
   );
 }
 
-/** 悬浮「+」：贴着图形四边中点外侧，点一下在该方向放一个相连的新图形。
- *  位置随图形旋转（与引擎的胶点、快速添加的落点同一个转法）：图形转了 90°，原来看着在上边的「+」就在右边。 */
+/** 使用内容相同的局部变换，方向号交给引擎解析成实际端口。 */
 export function QuickAdd({ item, zoom }: { item: RenderItem; zoom: number }) {
   const gap = QUICK_ADD_GAP / zoom;
-  const radius = QUICK_ADD_RADIUS / zoom;
-  const arm = 4 / zoom;
-  // 顺序 = 胶点序号：0 上、1 右、2 下、3 左。先在元素框里写出「边中点往外 gap」，再绕中心转
-  const half = { x: item.width / 2, y: item.height / 2 };
-  const local: Array<[number, number]> = [
-    [half.x, -gap],
-    [item.width + gap, half.y],
-    [half.x, item.height + gap],
-    [-gap, half.y],
+  const anchors = [
+    [item.width / 2, -gap],
+    [item.width + gap, item.height / 2],
+    [item.width / 2, item.height + gap],
+    [-gap, item.height / 2],
   ];
-  const theta = (item.rotation * Math.PI) / 180;
-  const cos = Math.cos(theta);
-  const sin = Math.sin(theta);
-  const spots = local.map(([lx, ly]) => {
-    const dx = lx - half.x;
-    const dy = ly - half.y;
-    return [item.x + half.x + dx * cos - dy * sin, item.y + half.y + dx * sin + dy * cos] as [
-      number,
-      number,
-    ];
-  });
   return (
-    <g aria-hidden="true">
-      {spots.map(([x, y], port) => (
-        <g key={port} data-quick-add={port} data-for={item.id} className="cursor-pointer">
+    <g aria-hidden="true" transform={itemTransform(item, false)} data-quick-ring="">
+      {anchors.map(([x, y], side) => (
+        <g key={side} data-quick-add={side} data-for={item.id} className="group cursor-pointer">
           <circle
             cx={x}
             cy={y}
-            r={radius}
-            className="fill-background stroke-muted-foreground/60"
-            strokeWidth={1 / zoom}
+            r={QUICK_ADD_RADIUS / zoom}
+            className="fill-muted-foreground/30 group-hover:fill-primary"
           />
-          <line
-            x1={x - arm}
-            y1={y}
-            x2={x + arm}
-            y2={y}
-            className="stroke-foreground"
-            strokeWidth={1.2 / zoom}
-          />
-          <line
-            x1={x}
-            y1={y - arm}
-            x2={x}
-            y2={y + arm}
-            className="stroke-foreground"
-            strokeWidth={1.2 / zoom}
+          <path
+            className="fill-primary-foreground"
+            d="M0 -4.5 L4 3 L-4 3 Z"
+            transform={`translate(${x} ${y}) rotate(${side * 90}) scale(${1 / zoom})`}
           />
         </g>
       ))}

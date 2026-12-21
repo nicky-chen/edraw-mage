@@ -11,12 +11,10 @@ use crate::engine::model::ElementBase;
 
 /// 缩放手柄的屏幕边长（px）。
 pub const HANDLE_SIZE: f64 = 8.0;
-/// 旋转手柄与选区上边缘的间距（屏幕 px，不含手柄自身）。
-pub const ROTATE_HANDLE_GAP: f64 = 16.0;
-/// 选区虚线框与元素边界之间的间距（屏幕 px）。
-pub const SELECTION_MARGIN: f64 = 4.0;
+/// 旋转图标中心离上边中点的屏幕距离。
+pub const ROTATE_HANDLE_GAP: f64 = 25.0;
 /// 选区某条边短于「这么多倍手柄宽」时不显示该边的中点手柄，免得挤在一起。
-const MIN_SIZE_FOR_SIDE_HANDLES: f64 = 5.0 * HANDLE_SIZE;
+const MIN_SIZE_FOR_SIDE_HANDLES: f64 = 3.0 * HANDLE_SIZE;
 
 /// 选区上的手柄。`Rotate` 是旋转手柄，其余八个用于缩放。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -126,7 +124,7 @@ pub struct SelectionGeometry {
 
 impl SelectionGeometry {
     /// 缩放手柄对应的选区矩形上的点（文档坐标，随选区旋转）：角手柄是角，边手柄是边中点。
-    /// 手柄画在它的外侧，所以缩放要按「指针 − 抓取偏移」贴回这个点，而不是贴到指针本身。
+    /// 即使从手柄边缘抓起，缩放也保留指针与中心的偏移。
     pub fn anchor_of(&self, handle: Handle) -> Point {
         let anchor = handle.anchor();
         // 选区矩形是平行四边形：点 = 左上 + ax·(右上 − 左上) + ay·(左下 − 左上)
@@ -181,14 +179,6 @@ pub fn selection_geometry(bases: &[ElementBase], zoom: f64) -> Option<SelectionG
         .map(|corner| rotate_point(corner, center, rotation));
     let bounds = Bounds::from_points(corners).expect("四个角总能构成包围盒");
 
-    // 手柄中心落在「选区四边外扩（虚线框间距 + 半个手柄）」的矩形上
-    let outset = (SELECTION_MARGIN + HANDLE_SIZE / 2.0) / zoom;
-    let outline = Rect {
-        x: rect.x - outset,
-        y: rect.y - outset,
-        width: rect.width + 2.0 * outset,
-        height: rect.height + 2.0 * outset,
-    };
     let min_side = MIN_SIZE_FOR_SIDE_HANDLES / zoom;
     let mut handles = Vec::with_capacity(Handle::RESIZE.len());
     for handle in Handle::RESIZE {
@@ -203,8 +193,8 @@ pub fn selection_geometry(bases: &[ElementBase], zoom: f64) -> Option<SelectionG
         let anchor = handle.anchor();
         let position = rotate_point(
             Point::new(
-                outline.x + anchor.x * outline.width,
-                outline.y + anchor.y * outline.height,
+                rect.x + anchor.x * rect.width,
+                rect.y + anchor.y * rect.height,
             ),
             center,
             rotation,
@@ -218,10 +208,7 @@ pub fn selection_geometry(bases: &[ElementBase], zoom: f64) -> Option<SelectionG
 
     // 旋转手柄：上边缘中点再往外一个间距（沿选区自身的「上」方向，随选区旋转）
     let rotate_handle = rotate_point(
-        Point::new(
-            outline.x + outline.width / 2.0,
-            outline.y - ROTATE_HANDLE_GAP / zoom,
-        ),
+        Point::new(rect.x + rect.width / 2.0, rect.y - ROTATE_HANDLE_GAP / zoom),
         center,
         rotation,
     );
@@ -323,14 +310,15 @@ mod tests {
         assert_eq!(g.rotation, 0.0);
         assert_point(g.corners[2], 110.0, 60.0);
         assert_eq!(g.handles.len(), 8);
-        // 手柄中心 = 选区外扩 4（虚线框间距）+ 4（半个手柄）
-        assert_point(position(&g, Handle::Nw), 2.0, 2.0);
-        assert_point(position(&g, Handle::N), 60.0, 2.0);
-        assert_point(position(&g, Handle::E), 118.0, 35.0);
-        assert_point(position(&g, Handle::Se), 118.0, 68.0);
-        assert_point(position(&g, Handle::Sw), 2.0, 68.0);
-        // 旋转手柄在上边中点再往上 16
-        assert_point(g.rotate_handle, 60.0, -14.0);
+        // 方块骑在虚线上，边中点手柄与连接控件分开。
+        assert_point(position(&g, Handle::Nw), 10.0, 10.0);
+        assert_point(position(&g, Handle::N), 60.0, 10.0);
+        assert_point(position(&g, Handle::E), 110.0, 35.0);
+        assert_point(position(&g, Handle::Se), 110.0, 60.0);
+        assert_point(position(&g, Handle::Sw), 10.0, 60.0);
+        assert_point(g.rotate_handle, 60.0, -15.0);
+        let compact = selection_geometry(&[base(0.0, 0.0, 68.0, 38.0, 0.0)], 1.0).unwrap();
+        assert_eq!(compact.handles.len(), 8);
     }
 
     #[test]
@@ -350,16 +338,16 @@ mod tests {
     fn zoom_keeps_handle_spacing_constant_on_screen() {
         let items = [base(10.0, 10.0, 100.0, 50.0, 0.0)];
         let g = selection_geometry(&items, 2.0).expect("geometry");
-        // 放大两倍：屏幕上同样的 8px 间距只占 4 个文档单位
-        assert_point(position(&g, Handle::Nw), 6.0, 6.0);
-        assert_point(g.rotate_handle, 60.0, -2.0);
+        // 放大两倍：缩放手柄仍贴边，旋转间距折半
+        assert_point(position(&g, Handle::Nw), 10.0, 10.0);
+        assert_point(g.rotate_handle, 60.0, -2.5);
         // 放大后 10pt 宽的元素在屏幕上够宽，边中点手柄出现
         let small =
             selection_geometry(&[base(0.0, 0.0, 10.0, 10.0, 0.0)], 100.0).expect("geometry");
         assert_eq!(small.handles.len(), 8);
         // 非法缩放按 1 处理
         let fallback = selection_geometry(&items, 0.0).expect("geometry");
-        assert_point(position(&fallback, Handle::Nw), 2.0, 2.0);
+        assert_point(position(&fallback, Handle::Nw), 10.0, 10.0);
     }
 
     #[test]
@@ -373,10 +361,10 @@ mod tests {
         // 包围盒是竖条的（旋转带浮点误差，按容差比较）
         assert_point(g.bounds.corners()[0], 35.0, -15.0);
         assert_point(g.bounds.corners()[2], 85.0, 85.0);
-        // E 手柄（未旋转时在右边中点外 8：(118,35)）绕中心转 90° 后到了下边中点外
-        assert_point(position(&g, Handle::E), 60.0, 93.0);
-        // 旋转手柄（未旋转时在上边中点上方 16+8：(60,-14)）跟着转到右边
-        assert_point(g.rotate_handle, 109.0, 35.0);
+        // E 手柄（未旋转时在右边中点：(110,35)）绕中心转 90° 后到了下边中点
+        assert_point(position(&g, Handle::E), 60.0, 85.0);
+        // 旋转手柄（未旋转时在上边中点上方 25：(60,-15)）跟着转到右边
+        assert_point(g.rotate_handle, 110.0, 35.0);
     }
 
     #[test]
@@ -397,7 +385,7 @@ mod tests {
     #[test]
     fn anchor_of_is_the_point_on_the_selection_rect() {
         let g = selection_geometry(&[base(10.0, 10.0, 100.0, 50.0, 0.0)], 1.0).expect("geometry");
-        // 角手柄的锚点就是选区的角（手柄画在它外 8），边手柄是边中点
+        // 角手柄的锚点就是选区的角，边手柄是边中点
         assert_point(g.anchor_of(Handle::Se), 110.0, 60.0);
         assert_point(g.anchor_of(Handle::Nw), 10.0, 10.0);
         assert_point(g.anchor_of(Handle::N), 60.0, 10.0);
@@ -424,15 +412,15 @@ mod tests {
         );
         // 手柄方块（8px）边缘以内都算
         assert_eq!(
-            hit_handle(&g, Point::new(121.5, 71.5), 1.0),
+            hit_handle(&g, Point::new(113.5, 63.5), 1.0),
             Some(Handle::Se)
         );
         assert_eq!(hit_handle(&g, g.rotate_handle, 1.0), Some(Handle::Rotate));
         assert_eq!(hit_handle(&g, Point::new(60.0, 35.0), 1.0), None);
         // 缩放 4 倍时手柄在文档坐标里只有 2 个单位宽
-        assert_eq!(hit_handle(&g, Point::new(121.5, 71.5), 4.0), None);
+        assert_eq!(hit_handle(&g, Point::new(113.5, 63.5), 4.0), None);
         assert_eq!(
-            hit_handle(&g, Point::new(118.5, 68.5), 4.0),
+            hit_handle(&g, Point::new(110.5, 60.5), 4.0),
             Some(Handle::Se)
         );
     }
