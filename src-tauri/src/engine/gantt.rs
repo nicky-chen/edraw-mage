@@ -1,6 +1,8 @@
 //! 任务以月表头为横轴，位置和宽度是时间的唯一真源。每个月占等宽一格，天数取公历实际值。
+mod plan;
 use super::model::{Element, Page, ShapeElement, ShapeKind};
 use super::{layers, ops};
+pub use plan::{annotate, TaskPlan, TaskTiming};
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration, Month};
 use ts_rs::TS;
@@ -15,6 +17,9 @@ pub struct TaskBar {
     pub progress: u8,
     pub priority: u8,
     pub milestone: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub plan: Option<TaskPlan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -33,6 +38,9 @@ pub struct TaskView {
     pub progress: u8,
     pub priority: u8,
     pub milestone: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub timing: Option<Box<TaskTiming>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
@@ -48,6 +56,7 @@ pub enum TaskAction {
     Milestone { on: bool },
     RowHeight { value: f64 },
     Duplicate,
+    Plan { plan: TaskPlan, cascade: bool },
 }
 
 pub fn parse_date(value: &str) -> Option<Date> {
@@ -207,6 +216,7 @@ pub fn view(page: &Page, shape: &ShapeElement) -> Option<TaskView> {
         progress: task.progress.min(100),
         priority: task.priority.min(2),
         milestone: task.milestone,
+        timing: Some(Box::new(plan::timing(task, start, end))),
     })
 }
 
@@ -246,6 +256,7 @@ pub fn edit(page: &Page, ids: &[String], action: TaskAction) -> Option<ops::Chan
     let view = view(page, shape)?;
     let p = &shape.base.protection;
     match action {
+        TaskAction::Plan { plan, cascade } => return plan::edit(page, id, plan, cascade),
         TaskAction::Name { value } => {
             if !view.editable_name || value.trim().is_empty() || value.chars().count() > 256 {
                 return None;
@@ -381,6 +392,69 @@ mod tests {
     }
 
     #[test]
+    fn dependencies_cascade_atomically_remap_and_survive_undo() {
+        let mut doc = templates::document_of("chart_gantt").unwrap();
+        let ids: Vec<_> = doc.pages[0]
+            .elements
+            .iter()
+            .filter(|e| matches!(e,Element::Shape(s) if s.task.is_some()))
+            .map(|e| e.base().id.clone())
+            .collect();
+        let action = |parent: usize, cascade: bool| TaskAction::Plan {
+            plan: TaskPlan {
+                predecessors: vec![ids[parent].clone()],
+                weekdays: true,
+                holidays: vec![],
+            },
+            cascade,
+        };
+        let original = doc.pages[0].clone();
+        let mut locked = original.clone();
+        if let Some(Element::Shape(s)) = locked.elements.iter_mut().find(|e| e.base().id == ids[0])
+        {
+            s.base.protection.x = true;
+        }
+        assert!(edit(&locked, &ids[..1], action(1, true)).is_none());
+        let change = edit(&original, &ids[..1], action(1, true)).unwrap();
+        change.apply(&mut doc).unwrap();
+        let page = &doc.pages[0];
+        assert!(read(page, &ids[0]).start > read(page, &ids[1]).end);
+        assert!(edit(page, &ids[1..2], action(0, false)).is_none());
+        let snapshot = page.clone();
+        let copy = ops::clone_elements(page, &page.elements, 0., 0.);
+        let copied: Vec<_> = copy
+            .iter()
+            .filter_map(|e| match e {
+                Element::Shape(s) if s.task.is_some() => Some(s),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            copied[0]
+                .task
+                .as_ref()
+                .unwrap()
+                .plan
+                .as_ref()
+                .unwrap()
+                .predecessors,
+            [copied[1].base.id.clone()]
+        );
+        let delete = ops::delete_elements(page, &[&ids[1]]).unwrap();
+        delete.apply(&mut doc).unwrap();
+        assert!(read(&doc.pages[0], &ids[0])
+            .timing
+            .unwrap()
+            .plan
+            .predecessors
+            .is_empty());
+        delete.invert().apply(&mut doc).unwrap();
+        assert_eq!(doc.pages[0], snapshot);
+        change.invert().apply(&mut doc).unwrap();
+        assert_eq!(doc.pages[0], original);
+    }
+
+    #[test]
     fn copies_refer_to_their_own_labels_and_protection_is_respected() {
         let (mut doc, id) = sample();
         let page = &doc.pages[0];
@@ -392,7 +466,19 @@ mod tests {
             .find(|e| matches!(e,Element::Shape(s) if s.task.is_some()))
             .unwrap();
         let ids = [bar.base().id.clone()];
-        assert_eq!(read(&copy, &ids[0]), read(page, &id));
+        let original = read(page, &id);
+        let mut copied = read(&copy, &ids[0]);
+        assert_ne!(
+            copied.timing.as_ref().unwrap().header,
+            original.timing.as_ref().unwrap().header
+        );
+        copied
+            .timing
+            .as_mut()
+            .unwrap()
+            .header
+            .clone_from(&original.timing.as_ref().unwrap().header);
+        assert_eq!(copied, original);
         let change = edit(
             &copy,
             &ids,

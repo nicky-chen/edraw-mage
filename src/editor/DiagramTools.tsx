@@ -2,7 +2,7 @@ import { connectedShapes } from "@/lib/templateWorkspace";
 import { useState, useRef } from "react";
 import { ChevronDown } from "lucide-react";
 import { ContextMenu, type ContextMenuEntry } from "@/components/ui/ContextMenu";
-import { TaskTools } from "./TaskTools";
+import { TaskTools, type EditTask } from "./TaskTools";
 import { useTranslation } from "react-i18next";
 import { NumberField } from "@/components/ui/NumberField";
 import { dashArray, LINE_DASHES } from "@/lib/styleOptions";
@@ -13,11 +13,13 @@ import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 
 export function DiagramTools({
   item,
+  editTask,
   branch,
   add,
   edit,
 }: {
   item: RenderItem;
+  editTask: EditTask;
   branch: (action: BranchAction) => void;
   add: (shape: ShapeKind) => void;
   edit: () => void;
@@ -69,7 +71,8 @@ export function DiagramTools({
     );
   }
   if (item.kind !== "shape") return null;
-  if (item.task) return <TaskTools key={item.id} item={item} task={item.task} />;
+  if (item.task)
+    return <TaskTools key={item.id} item={item} task={item.task} editTask={editTask} />;
   const lane =
     ws.category === "flowchart" &&
     (["swimlane", "bpmn"].includes(ws.subcategory) || ws.template === "invoice") &&
@@ -111,12 +114,15 @@ export function DiagramTools({
         button(item.vertical_lane ? "diagram.horizontalLanes" : "diagram.verticalLanes", () =>
           a.arrange({ kind: "lane", action: { kind: "transpose" } }),
         );
-        if (!item.protection?.delete) button("diagram.absorbLane", () =>
-          a.arrange({ kind: "lane", action: { kind: "absorb" } }),
-        );
+        if (!item.protection?.delete)
+          button("diagram.absorbLane", () =>
+            a.arrange({ kind: "lane", action: { kind: "absorb" } }),
+          );
         if (!item.protection?.connect && !item.group_id)
           button("diagram.divider", () => a.setTool("laneDivider"));
-        button(item.vertical_lane ? "diagram.addRight" : "diagram.addLane", () => a.arrange({ kind: "lane", action: { kind: "add" } }));
+        button(item.vertical_lane ? "diagram.addRight" : "diagram.addLane", () =>
+          a.arrange({ kind: "lane", action: { kind: "add" } }),
+        );
         button("diagram.copyLane", () =>
           a.arrange({ kind: "lane", action: { kind: "duplicate" } }),
         );
@@ -162,9 +168,15 @@ export function DiagramTools({
           <NumberField
             key={item.id + kind}
             className="w-32"
-            label={t(item.vertical_lane
-              ? kind === "height" ? "diagram.columnHeight" : "diagram.columnWidth"
-              : kind === "height" ? "diagram.laneHeight" : "diagram.laneWidth")}
+            label={t(
+              item.vertical_lane
+                ? kind === "height"
+                  ? "diagram.columnHeight"
+                  : "diagram.columnWidth"
+                : kind === "height"
+                  ? "diagram.laneHeight"
+                  : "diagram.laneWidth",
+            )}
             value={item[kind]}
             min={(kind === "height") !== !!item.vertical_lane ? 24 : 40}
             max={10000}

@@ -372,10 +372,17 @@ fn plan_arrange(
             crate::engine::topic_numbers::set(page, &selected, rule).unwrap_or_default()
         }
         ArrangeAction::Task { ref id, ref action } => {
-            if selected == std::slice::from_ref(id) {
-                crate::engine::gantt::edit(page, &selected, action.clone()).unwrap_or_default()
+            let change = (selected == std::slice::from_ref(id))
+                .then(|| crate::engine::gantt::edit(page, &selected, action.clone()))
+                .flatten();
+            if matches!(action, crate::engine::gantt::TaskAction::Plan { .. }) {
+                change.ok_or_else(|| {
+                    AppError::InvalidInput(
+                        "无法更新任务计划，请检查任务依赖、日期范围或保护状态".into(),
+                    )
+                })?
             } else {
-                ops::ChangeSet::default()
+                change.unwrap_or_default()
             }
         }
         ArrangeAction::Table {

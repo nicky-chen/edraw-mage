@@ -1729,7 +1729,8 @@ export function EditorView({
                 edit={(action)=>session.arrange({kind:"table",group:selectionFocus.group_id!,action},zoom)} />
             )}
             {selectionCount===1 && selectionFocus && !selectionFocus.table_cell && !editingId && workspace && tool==="select" && (
-              <DiagramTools item={selectionFocus} branch={action=>void addBranch(selectionFocus.id,action)}
+              <DiagramTools item={selectionFocus}
+                editTask={action=>session.arrange({kind:"task",id:selectionFocus.id,action},zoom)} branch={action=>void addBranch(selectionFocus.id,action)}
                 add={shape=>void session.quickAdd(selectionFocus.id,1,shape,zoom)}
                 edit={()=>setEditingId(selectionFocus.id)}/>
             )}

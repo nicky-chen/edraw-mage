@@ -401,6 +401,43 @@ pub fn delete_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
             after_index: None,
         });
     }
+    // 同一笔撤销恢复已删除的任务及其后继的前置关系。更新元素的下标要扣除前面的删除项。
+    if changes
+        .iter()
+        .any(|change| matches!(&change.before,Some(Element::Shape(s)) if s.task.is_some()))
+    {
+        let removed: HashSet<_> = ids.iter().copied().collect();
+        let mut skipped = 0;
+        for (index, e) in page.elements.iter().enumerate() {
+            if removed.contains(e.base().id.as_str()) {
+                skipped += 1;
+                continue;
+            }
+            let Element::Shape(s) = e else { continue };
+            let Some(plan) = s.task.as_ref().and_then(|t| t.plan.as_ref()) else {
+                continue;
+            };
+            if !plan
+                .predecessors
+                .iter()
+                .any(|id| removed.contains(id.as_str()))
+            {
+                continue;
+            }
+            let mut updated = s.clone();
+            if let Some(plan) = updated.task.as_mut().and_then(|t| t.plan.as_mut()) {
+                plan.predecessors
+                    .retain(|id| !removed.contains(id.as_str()));
+            }
+            changes.push(ElementChange {
+                id: s.base.id.clone(),
+                before: Some(e.clone()),
+                after: Some(Element::Shape(updated)),
+                before_index: Some(index),
+                after_index: Some(index - skipped),
+            });
+        }
+    }
     Ok(ChangeSet {
         page_id: (!changes.is_empty()).then(|| page.id.clone()),
         pages: Vec::new(),
@@ -1847,6 +1884,13 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
                     if let Some(task) = &mut shape.task {
                         if let Some(header) = id_of.get(task.header.as_str()) {
                             task.header = header.clone();
+                        }
+                        if let Some(plan) = &mut task.plan {
+                            plan.predecessors = plan
+                                .predecessors
+                                .iter()
+                                .filter_map(|id| id_of.get(id.as_str()).cloned())
+                                .collect();
                         }
                         // 单独复制任务条不共享原任务名称。
                         task.label = id_of.get(task.label.as_str()).cloned().unwrap_or_default();

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, Diamond } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { NumberField } from "@/components/ui/NumberField";
-import { useEditorActions } from "@/lib/editorActions";
+import { TaskPlanDialog } from "./TaskPlanDialog";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { TaskView } from "@/lib/types/bindings/TaskView";
 import type { TaskAction } from "@/lib/types/bindings/TaskAction";
@@ -11,13 +12,22 @@ const field = "h-7 min-w-0 rounded border border-input bg-background px-1 focus:
 const button =
   "inline-flex items-center gap-1 rounded px-2 py-1 hover:bg-menu-hover aria-expanded:bg-accent aria-pressed:bg-accent aria-pressed:text-primary";
 
-export function TaskTools({ item, task }: { item: RenderItem; task: TaskView }) {
+export type EditTask = (action: TaskAction) => Promise<SceneDto | null>;
+export function TaskTools({
+  item,
+  task,
+  editTask,
+}: {
+  item: RenderItem;
+  task: TaskView;
+  editTask: EditTask;
+}) {
   const { t } = useTranslation();
-  const a = useEditorActions();
+  const [planning, setPlanning] = useState(false);
   const [open, toggle] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const send = (action: TaskAction) => a.arrange({ kind: "task", id: item.id, action });
+  const send = (action: TaskAction) => void editTask(action);
   const fixed = item.rotation !== 0 || item.protection?.width || item.protection?.aspect;
   useEffect(() => {
     if (!open) return;
@@ -39,6 +49,16 @@ export function TaskTools({ item, task }: { item: RenderItem; task: TaskView }) 
       window.removeEventListener("keydown", escape, true);
     };
   }, [open]);
+  if (planning && task.timing)
+    return (
+      <TaskPlanDialog
+        id={item.id}
+        task={task}
+        timing={task.timing}
+        editTask={editTask}
+        close={() => setPlanning(false)}
+      />
+    );
   return (
     <div
       role="toolbar"
@@ -172,6 +192,18 @@ export function TaskTools({ item, task }: { item: RenderItem; task: TaskView }) 
         <Diamond size={13} fill={task.milestone ? "currentColor" : "none"} />
         {t("task.milestone")}
       </button>
+      {task.timing && (
+        <button
+          type="button"
+          className={button}
+          onClick={() => {
+            toggle(false);
+            setPlanning(true);
+          }}
+        >
+          {t("task.plan")}
+        </button>
+      )}
     </div>
   );
 }

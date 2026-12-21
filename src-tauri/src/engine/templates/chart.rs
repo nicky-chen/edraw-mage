@@ -263,6 +263,7 @@ pub(super) fn chart_gantt() -> Sketch {
                 progress: [100, 100, 75, 25, 0, 0, 0][index],
                 priority: if index == 2 { 2 } else { 1 },
                 milestone: *milestone,
+                plan: None,
             },
         );
     }

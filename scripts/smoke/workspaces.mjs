@@ -136,15 +136,15 @@ try {
         await figure(row.id).click({ position: { x: 15, y: 10 } });
         await btn("复制泳道").waitFor();
         const locked = await fire("arrange", () => btn("锁定标题").click());
-        assert(locked.items.find(i=>i.id===row.id).protection.text);
+        assert(locked.items.find((i) => i.id === row.id).protection.text);
         await fire("arrange", () => btn("解锁标题").click());
         const turned = await fire("arrange", () => btn("竖向泳道").click());
-        assert.equal(turned.items.filter(i=>i.vertical_lane).length,lanes.length);
+        assert.equal(turned.items.filter((i) => i.vertical_lane).length, lanes.length);
         const extra = await fire("arrange", () => btn("右侧添加泳道").click());
-        assert.equal(extra.items.length,doc.items.length+1);
+        assert.equal(extra.items.length, doc.items.length + 1);
         const merged = await fire("arrange", () => btn("合并到相邻泳道").click());
-        assert.equal(merged.items.length,doc.items.length);
-        for(let n=0;n<3;n++)await fire("undo",()=>p.keyboard.press("Control+z"));
+        assert.equal(merged.items.length, doc.items.length);
+        for (let n = 0; n < 3; n++) await fire("undo", () => p.keyboard.press("Control+z"));
         await figure(row.id).click({ position: { x: 15, y: 10 } });
         await btn("复制泳道").waitFor();
         await btn("分割线").click();
@@ -237,6 +237,30 @@ try {
         const changed = await fire("arrange", () => copiedName.press("Enter"));
         assert.equal(task(changed).name, "计划调研");
         assert.equal(changed.items.find((e) => e.id === copied.id).task.name, "复核计划");
+        await btn("任务计划", toolbar).click();
+        const dialog = p.getByRole("dialog").filter({ hasText: "任务计划" });
+        const check = (name) => dialog.getByRole("checkbox", { name, exact: true });
+        assert(await check("复核计划").isDisabled());
+        await check("计划调研").check();
+        await check("排除周末").check();
+        await check("进度").uncheck();
+        await dialog.getByLabel("休息日", { exact: true }).fill(bar.task.end);
+        await btn("添加休息日", dialog).click();
+        await check("将当前任务及后续任务顺延至可用工作日").check();
+        const planned = await fire("arrange", () => btn("确定", dialog).click());
+        const follow = (s) => s.items.find((e) => e.id === copied.id).task;
+        assert(follow(planned).start > task(planned).end);
+        assert.deepEqual(follow(planned).timing.plan.predecessors, [bar.id]);
+        assert.equal(follow(planned).timing.conflict, false);
+        const reverted = await fire("undo", () => p.keyboard.press("Control+z"));
+        assert.deepEqual(follow(reverted), follow(changed));
+        await fire("redo", () => p.keyboard.press("Control+Shift+z"));
+        await figure(copied.id).click();
+        await btn("任务计划", toolbar).click();
+        assert(await check("计划调研").isChecked());
+        assert(!(await check("进度").isChecked()));
+        await shot("gantt-plan");
+        await btn("取消", dialog).click();
       }
       if (subcategory === "security") {
         assert.equal(
@@ -348,6 +372,13 @@ try {
     const saved = gantt.scene.items.find((e) => e.task?.name === "计划调研");
     assert.equal(saved.task.progress, 42);
     assert(saved.task.milestone);
+    const review = gantt.scene.items.find((e) => e.task?.name === "复核计划");
+    assert.deepEqual(review.task.timing.plan, {
+      predecessors: [saved.id],
+      weekdays: true,
+      holidays: [saved.task.end],
+    });
+    assert(review.task.start > saved.task.end);
     const { scene } = await call("doc_open", { id: chartId, zoom: 1 });
     assert.equal(scene.doc.workspace.subcategory, "line");
     const { data_url } = await call("asset_get", {

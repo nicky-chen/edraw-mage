@@ -477,11 +477,19 @@ const CONNECTOR_LABEL_SAMPLES: usize = 24;
 /// 渲染整页（按绘制顺序）。页面元素按层分段（见 [`super::layers`]），上层的自然盖住下层的；
 /// 隐藏的层里的元素不画。
 pub fn render_page(page: &Page, measurer: &dyn TextMeasurer) -> Vec<RenderItem> {
-    render_elements(
+    let mut tasks = false;
+    let mut items = render_elements(
         page,
         measurer,
-        page.elements.iter().filter(|e| !layers::is_hidden(page, e)),
-    )
+        page.elements
+            .iter()
+            .filter(|e| !layers::is_hidden(page, e))
+            .inspect(|e| tasks |= matches!(e,Element::Shape(s) if s.task.is_some())),
+    );
+    if tasks {
+        super::gantt::annotate(&mut items);
+    }
+    items
 }
 
 /// 只保留上一次大图快照的呈现框，不复制页面、文字、路径或图片。
