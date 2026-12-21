@@ -123,12 +123,16 @@ export function zoomIn(zoom: number): number {
   return clampZoom((Math.round(zoom * 100) + ZOOM_STEP_PERCENT) / 100);
 }
 
+function pageMarginX(width:number){
+  return Math.min(VIEWPORT_MARGIN.x,Math.max(24,24+(width-250)*(VIEWPORT_MARGIN.x-24)/150));
+}
+
 /** 让整页带留白放进视口的缩放。 */
 export function fitZoom(viewportWidth: number, viewportHeight: number, page: PageSize): number {
   if (viewportWidth <= 0 || viewportHeight <= 0) return 1;
   return clampZoom(
     Math.min(
-      (viewportWidth - VIEWPORT_MARGIN.x) / page.width,
+      (viewportWidth - pageMarginX(viewportWidth)) / page.width,
       (viewportHeight - VIEWPORT_MARGIN.y) / page.height,
     ),
   );
@@ -141,7 +145,7 @@ export function fitWidthZoom(
   page: PageSize,
 ): number {
   if (viewportWidth <= 0 || viewportHeight <= 0) return 1;
-  return clampZoom((viewportWidth - VIEWPORT_MARGIN.x) / page.width);
+  return clampZoom((viewportWidth - pageMarginX(viewportWidth)) / page.width);
 }
 
 /** 视口里的一个点（屏幕 px）。 */

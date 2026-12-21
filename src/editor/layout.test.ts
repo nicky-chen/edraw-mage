@@ -116,6 +116,12 @@ describe("缩放", () => {
     expect(zoomIn(4)).toBe(4);
   });
 
+  it("窄窗整页与页宽共用收紧后的留白，恢复宽度时保留原边距",()=>{
+    expect(fitZoom(200,500,PAGE)).toBeCloseTo(176/842);
+    expect(fitWidthZoom(200,500,PAGE)).toBeCloseTo(176/842);
+    expect(fitWidthZoom(400,500,PAGE)).toBeCloseTo(250/842);
+  });
+
   it("fitWidthZoom 只按页面宽度适配，没量出视口时是 100%", () => {
     // (1000 − 150) / 842
     expect(fitWidthZoom(1000, 700, PAGE)).toBeCloseTo(1.0095, 4);

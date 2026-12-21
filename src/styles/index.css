@@ -445,3 +445,9 @@
   .ai-type-row { @apply gap-2; }
   .ai-type-row > button { @apply px-2.5; }
 }
+
+@media (max-width: 719px) {
+  [data-editor-panel="properties"], [data-editor-panel="guide"] { max-width: 45vw; }
+  [data-view="editor"] [data-local-ai] { max-width: 60vw; }
+  [data-shape-data] > footer { @apply px-3; }
+}

@@ -142,6 +142,23 @@ try {
     await panel.getByText("费用").waitFor({ state: "hidden" });
     await button("撤销").click();
     await panel.getByText("费用").waitFor();
+    await p.setViewportSize({ width: 595, height: 740 });
+    await button("展开侧栏").waitFor();
+    assert.ok((await panel.boundingBox()).width < 270);
+    await button("整页").click();
+    const paper = p.locator("[data-canvas=page]");
+    await p.waitForFunction(
+      () => document.querySelector("[data-canvas=page]").getBoundingClientRect().width > 120,
+    );
+    assert.ok((await paper.boundingBox()).width < 250);
+    await snap("properties-narrow");
+    await button("展开侧栏").click();
+    await panel.waitFor({ state: "hidden" });
+    await button("形状数据").click();
+    await panel.waitFor();
+    await p.setViewportSize({ width: 1454, height: 902 });
+    await button("收起侧栏").waitFor();
+    assert.equal((await panel.locator("..").boundingBox()).width, 399);
     assert.deepEqual(errors, []);
   });
   await withBridge(db, async (call) =>

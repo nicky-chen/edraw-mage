@@ -382,6 +382,20 @@ export function EditorView({
   const [layoutOpen,setLayoutOpen]=useState(false);
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [compact,setCompact]=useState(()=>window.matchMedia?.("(max-width: 959px)").matches??false);
+  useEffect(()=>{
+    const query=window.matchMedia?.("(max-width: 959px)");
+    if(!query)return;
+    const update=()=>setCompact(query.matches);
+    query.addEventListener?.("change",update);
+    return ()=>query.removeEventListener?.("change",update);
+  },[]);
+  const [preferRight,setPreferRight]=useState(false);
+  const revealLeft=()=>{
+    setSidebarOpen(true);
+    setPreferRight(false);
+    if(compact&&ai.task)ai.open(null);
+  };
   const [vectorOpen, setVectorOpen] = useState(false);
   const [verticalDoc,setVerticalDoc]=useState<{id?:string;spec?:VerticalDraft}>();
   const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
@@ -403,8 +417,11 @@ export function EditorView({
   const [panel, setPanel] = useState<PanelId | null>(readLastPanel);
   /** 上次打开的面板：收起后再展开回到它。 */
   const [lastPanel, setLastPanel] = useState<PanelId>(readLastPanel);
+  const visiblePanel=compact&&!preferRight?null:panel;
+  const visibleSidebar=sidebarOpen&&!(compact&&(ai.task||visiblePanel));
   const changePanel = useCallback((id: PanelId | null) => {
     setPanel(id);
+    setPreferRight(!!id);
     if (id) {
       setLastPanel(id);
       persistPanel(id);
@@ -416,6 +433,7 @@ export function EditorView({
   if (showPanel && showPanel !== handledRequest) {
     setHandledRequest(showPanel);
     setPanel(showPanel.panel);
+    setPreferRight(true);
     setLastPanel(showPanel.panel);
   }
   useEffect(() => {
@@ -549,6 +567,7 @@ export function EditorView({
   const openStyleTab = useCallback((tab: StyleTab) => {
     setStyleTab(tab);
     setPanel("style");
+    setPreferRight(true);
   }, []);
 
   // 演放哪些页：从首页开始 / 从当前页开始（放到最后一页）/ 只预览当前页。
@@ -732,7 +751,7 @@ export function EditorView({
       while(symbols.some(group=>group.name===`${title} (${i})`))i++;
       const id=await libraryEdit({kind:"create",name:`${title} (${i})`});
       await refreshCatalog();
-      setSidebarOpen(true);
+      revealLeft();
       setRailActive("symbols");
       setNaming(id);
     }catch{
@@ -885,6 +904,16 @@ export function EditorView({
     fitted.current = true;
     setZoom(fitZoom(viewport.width, viewport.height, pageSize));
   }, [viewport, pageSize]);
+  const previousSize=useRef({viewport,compact});
+  useEffect(()=>{
+    const last=previousSize.current;
+    previousSize.current={viewport,compact};
+    if(!(compact||last.compact)||last.viewport.width<=0||viewport.width<=0||
+      last.viewport.width===viewport.width||pan.x!==0||pan.y!==0)return;
+    if(zoom===fitZoom(last.viewport.width,last.viewport.height,pageSize)){
+      setZoom(fitZoom(viewport.width,viewport.height,pageSize));
+    }
+  },[viewport,zoom,pan,compact,pageSize]);
   // 视口变了就回报给外壳（按文档记住）；整页适配落定之前的中间值不算
   useEffect(() => {
     if (fitted.current) onViewChange?.({ zoom, pan });
@@ -1455,7 +1484,7 @@ export function EditorView({
       }
     },
     openTimeline: () => setTimelineOpen(true),
-    shapeDataOpen: !ai.task && panel==="properties",
+    shapeDataOpen: !ai.task && visiblePanel==="properties",
     openVertical: () => setVerticalDoc({}),
     editEmbeddedImage: (id,href)=>{
       const url=loadedSvg(href);
@@ -1484,7 +1513,7 @@ export function EditorView({
       } else {
         setRailActive(pane);
       }
-      setSidebarOpen(true);
+      revealLeft();
     },
     insertTemplate:(template,at,values)=>{
       const {x,y}=placeAtVisibleCenter(0,0);
@@ -1628,15 +1657,15 @@ export function EditorView({
         <div className="flex min-h-0 flex-1">
           <LeftRail
             active={railActive}
-            collapsed={!sidebarOpen}
+            collapsed={!visibleSidebar}
             onSelect={(id) => {
               setRailActive(id);
-              setSidebarOpen(true);
+              revealLeft();
             }}
-            onToggleCollapse={() => setSidebarOpen((open) => !open)}
+            onToggleCollapse={() => visibleSidebar ? setSidebarOpen(false) : revealLeft()}
             onOpenSettings={onOpenSettings}
           />
-          {sidebarOpen &&
+          {visibleSidebar &&
             (railActive === "text" ? (
               <TextPane />
             ) : railActive==="symbols"? (
@@ -1651,7 +1680,7 @@ export function EditorView({
                 refresh={()=>session.loadScene(zoom)} />
             )}
           </div>
-          {ai.task?<AiWorkspace key={ai.task} zoom={zoom} selectedImage={ocrImage}/>:<RightRail active={panel} resume={lastPanel} onSelect={changePanel} />}
+          {ai.task?<AiWorkspace key={ai.task} zoom={zoom} selectedImage={ocrImage}/>:<RightRail active={visiblePanel} resume={lastPanel} onSelect={changePanel} />}
           {commentsOpen && docId && (
             <div data-comments className="relative w-0 shrink-0">
               <CommentsPanel key={docId} docId={docId} close={() => setCommentsOpen(false)} />
@@ -1665,8 +1694,8 @@ export function EditorView({
               <LayersDialog className="right-6 top-8 w-72" onClose={closeLayers} />
             </div>
           )}
-          {!ai.task && panel && (
-            <aside className={cn("flex shrink-0 flex-col border-l border-border bg-background",
+          {!ai.task && visiblePanel && (
+            <aside data-editor-panel={panel} className={cn("flex shrink-0 flex-col border-l border-border bg-background",
               panel === "properties" ? "w-properties-panel" : panel === "guide" ? "w-right-panel" : "w-style-panel")}>
               {panel === "properties" && scene ? (
                 <ShapeDataPanel scene={scene} item={selectionCount===1?selectionFocus:null}

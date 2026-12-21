@@ -558,18 +558,18 @@ export function StatusBar({
         />
       </div>
 
-      <div className="ml-auto flex shrink-0 items-center gap-2 pr-4">
+      <div className="ml-auto flex shrink-0 items-center gap-0 pr-1 sm:gap-2 sm:pr-4">
         {/* 形状数：图形与文本框，不含连接线 */}
         <div
           title={t("status.shapeCount")}
-          className="flex h-6 items-center whitespace-nowrap px-1 text-menu"
+          className="hidden h-6 items-center whitespace-nowrap px-1 text-menu md:flex"
         >
           {t("status.shapeCount")}: {shapeCount}
         </div>
         {shapeNumber !== undefined && (
           <div
             title={t("status.shapeId")}
-            className="whitespace-nowrap border-l border-border pl-2 text-menu"
+            className="hidden whitespace-nowrap border-l border-border pl-2 text-menu md:block"
           >
             {t("status.shapeId")}: {shapeNumber}
           </div>
@@ -609,7 +609,7 @@ export function StatusBar({
             value={percent}
             aria-label={t("status.zoom")}
             onChange={(event) => onZoomChange(Number(event.target.value) / 100)}
-            className="status-zoom h-palette-chip w-24 cursor-pointer appearance-none bg-transparent"
+            className="status-zoom hidden sm:block h-palette-chip w-24 cursor-pointer appearance-none bg-transparent"
             style={
               {
                 "--progress":
