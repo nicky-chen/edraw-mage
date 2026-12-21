@@ -2990,6 +2990,7 @@ mod tests {
             text: None,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
             avoid: true,
         };

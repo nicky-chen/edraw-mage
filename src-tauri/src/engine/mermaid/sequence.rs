@@ -538,6 +538,7 @@ impl Builder<'_> {
                 avoid: false,
                 added: None,
                 lane_divider: None,
+                topic_relation: None,
                 samples: Vec::new(),
             }));
         }

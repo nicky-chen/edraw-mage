@@ -2418,6 +2418,21 @@
       "chart": "整个图表",
       "topics": "同级主题"
     },
+    "marks": {
+      "title": "标记",
+      "link": "关系线",
+      "empty": "无可用主题",
+      "untitled": "未命名主题",
+      "high": "优先级一",
+      "medium": "优先级二",
+      "low": "优先级三",
+      "todo": "待办",
+      "ongoing": "进行中",
+      "done": "已完成",
+      "star": "星标",
+      "question": "疑问",
+      "clear": "移除标记"
+    },
     "numbers": {
       "title": "编号",
       "0": "编号所有层",

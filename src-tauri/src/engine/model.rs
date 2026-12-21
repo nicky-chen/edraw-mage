@@ -458,6 +458,9 @@ pub struct ShapeElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub vertical_lane: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub topic_mark: Option<super::topic_numbers::TopicMark>,
 }
 
 /// 自定义连接点：落在元素单位框里的比例坐标（0–1，随元素的尺寸、旋转与镜像），可以带名称。
@@ -493,6 +496,7 @@ impl ShapeElement {
             smart: None,
             table_cell: None,
             vertical_lane: None,
+            topic_mark: None,
         }
     }
 
@@ -573,6 +577,9 @@ pub struct ConnectorElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub lane_divider: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub topic_relation: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -1894,6 +1901,7 @@ mod tests {
             avoid: true,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
         });
         let json = serde_json::to_string(&connector).expect("serialize");
@@ -1953,6 +1961,7 @@ mod tests {
             avoid: false,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
         };
         let json = serde_json::to_value(&connector).expect("serialize");
@@ -2097,6 +2106,7 @@ mod tests {
                     avoid: true,
                     added: None,
                     lane_divider: None,
+                    topic_relation: None,
                     samples: Vec::new(),
                 }),
             ],
@@ -2286,6 +2296,7 @@ mod tests {
                 avoid: true,
                 added: None,
                 lane_divider: None,
+                topic_relation: None,
                 samples: Vec::new(),
             }),
         ] {

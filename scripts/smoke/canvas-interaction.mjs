@@ -38,6 +38,20 @@ try {
         zoom: 1,
       })
     ).selection.ids[0];
+    const upright = (
+      await call("connector_insert", {
+        start: { x: x + 215, y: y - 75 },
+        end: { x: x + 215, y: y + 75 },
+        connector: "straight",
+        zoom: 1,
+      })
+    ).selection.ids[0];
+    const labeled = await call("text_commit", { id: upright, content: "右侧标注", zoom: 1 });
+    const vertical = labeled.items.find((e) => e.id === upright);
+    const label = vertical.text[0];
+    const labelX = vertical.x + label.x + label.width / 2 - x;
+    const labelY = vertical.y + label.y - y;
+    assert(labelX > 225);
     const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1600, height: 960 } });
     const errors = [];
     p.setDefaultTimeout(5500);
@@ -82,7 +96,18 @@ try {
     assert.equal(await p.locator("[data-glue]").count(), 0);
     await p.keyboard.press("Escape");
     await handles.first().waitFor();
+    const pickLabel = response("selection_pick");
+    await click(labelX, labelY);
+    assert.deepEqual((await (await pickLabel).json()).selection.ids, [upright]);
+    await ends.first().waitFor();
+    await click(labelX, labelY, 2);
+    await input.waitFor();
+    assert.equal(await input.innerText(), "右侧标注");
+    await p.keyboard.press("Escape");
+    await ends.first().waitFor();
+    const pickLine = response("selection_pick");
     await click(-24, 0);
+    await pickLine;
     await mid.waitFor();
     assert.equal(await p.locator("[data-selection]").count(), 0);
     assert.equal(await ends.count(), 2);

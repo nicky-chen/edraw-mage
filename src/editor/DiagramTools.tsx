@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { NumberField } from "@/components/ui/NumberField";
 import { dashArray, LINE_DASHES } from "@/lib/styleOptions";
 import { strokePatch, styleChange, useEditorActions } from "@/lib/editorActions";
+import type { TopicMark } from "@/lib/types/bindings/TopicMark";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
@@ -33,11 +34,7 @@ export function DiagramTools({
     (hasLanes(ws) && a.view.pinLaneTitles ? "bottom-10" : "top-7");
   if (item.kind === "connector" && item.lane_divider) {
     return (
-      <div
-        role="toolbar"
-        aria-label={t("diagram.divider")}
-        className={toolbarStyle}
-      >
+      <div role="toolbar" aria-label={t("diagram.divider")} className={toolbarStyle}>
         <DiagramMenu
           label={t("diagram.dividerStyle")}
           items={LINE_DASHES.map(({ id, value }) => ({
@@ -76,10 +73,7 @@ export function DiagramTools({
   if (item.kind !== "shape") return null;
   if (item.task)
     return <TaskTools key={item.id} item={item} task={item.task} editTask={editTask} />;
-  const lane =
-    hasLanes(ws) &&
-    item.shape === "container" &&
-    item.rotation === 0;
+  const lane = hasLanes(ws) && item.shape === "container" && item.rotation === 0;
   const tools: { label: string; click: () => void }[] = [];
   const button = (key: string, click: () => void) => tools.push({ label: t(key), click });
   const change = (shape: ShapeKind) =>
@@ -163,11 +157,7 @@ export function DiagramTools({
       break;
   }
   return tools.length ? (
-    <div
-      role="toolbar"
-      aria-label={t(`start.sub.${ws.subcategory}`)}
-      className={toolbarStyle}
-    >
+    <div role="toolbar" aria-label={t(`start.sub.${ws.subcategory}`)} className={toolbarStyle}>
       {lane &&
         (["height", "width"] as const).map((kind) => (
           <NumberField
@@ -221,6 +211,7 @@ export function DiagramTools({
       {ws.category === "mindmap" && !item.protection?.text && (
         <TopicNumbers key={"numbers" + item.id} item={item} />
       )}
+      {ws.category === "mindmap" && <TopicTools key={"mark" + item.id} item={item} />}
       {tools.map(({ label, click }) => (
         <button
           key={label}
@@ -233,6 +224,77 @@ export function DiagramTools({
       ))}
     </div>
   ) : null;
+}
+
+const marks: Record<TopicMark, string> = {
+  high: "❶",
+  medium: "❷",
+  low: "❸",
+  todo: "□",
+  ongoing: "◐",
+  done: "✓",
+  star: "★",
+  question: "?",
+};
+
+function TopicTools({ item }: { item: RenderItem }) {
+  const { t } = useTranslation();
+  const a = useEditorActions();
+  const options = (): ContextMenuEntry[] => [
+    ...(Object.keys(marks) as TopicMark[]).map((mark) => ({
+      kind: "checkbox" as const,
+      id: mark,
+      label: marks[mark] + "  " + t(`diagram.marks.${mark}`),
+      checked: item.topic_mark === mark,
+      onPick: () => a.arrange({ kind: "topic_mark", mark }),
+    })),
+    { kind: "separator" },
+    {
+      kind: "item",
+      id: "clear",
+      label: t("diagram.marks.clear"),
+      disabled: !item.topic_mark,
+      onPick: () => a.arrange({ kind: "topic_mark", mark: null }),
+    },
+  ];
+  const targets = (): ContextMenuEntry[] => {
+    const entries: ContextMenuEntry[] = [];
+    for (const e of a.scene?.items ?? []) {
+      if (
+        e.kind !== "shape" ||
+        e.id === item.id ||
+        e.locked ||
+        e.protection?.connect ||
+        e.protection?.select
+      )
+        continue;
+      const title = e.raw_text?.trim().replace(/\s+/g, " ").slice(0, 72);
+      entries.push({
+        kind: "item",
+        id: e.id,
+        label:
+          (title || t("diagram.marks.untitled")) + "  #" + (e.shape_number ?? entries.length + 1),
+        onPick: () => a.arrange({ kind: "topic_relation", target: e.id }),
+      });
+    }
+    return entries.length
+      ? entries
+      : [
+          {
+            kind: "item",
+            label: t("diagram.marks.empty"),
+            id: "empty",
+            disabled: true,
+            onPick: () => {},
+          },
+        ];
+  };
+  return (
+    <>
+      {!item.protection?.text && <DiagramMenu label={t("diagram.marks.title")} items={options} />}
+      {!item.protection?.connect && <DiagramMenu label={t("diagram.marks.link")} items={targets} />}
+    </>
+  );
 }
 
 function TreeSelect({ topics }: { topics: boolean }) {
@@ -288,7 +350,13 @@ function TopicNumbers({ item }: { item: RenderItem }) {
   return <DiagramMenu label={t("diagram.numbers.title")} items={items} />;
 }
 
-function DiagramMenu({ label, items }: { label: string; items: ContextMenuEntry[] }) {
+function DiagramMenu({
+  label,
+  items,
+}: {
+  label: string;
+  items: ContextMenuEntry[] | (() => ContextMenuEntry[]);
+}) {
   const [anchor, setAnchor] = useState<{ x: number; y: number }>();
   const trigger = useRef<HTMLButtonElement>(null);
   return (
@@ -313,7 +381,7 @@ function DiagramMenu({ label, items }: { label: string; items: ContextMenuEntry[
           anchor={anchor}
           onClose={() => setAnchor(undefined)}
           returnFocusTo={trigger}
-          items={items}
+          items={typeof items === "function" ? items() : items}
         />
       )}
     </>

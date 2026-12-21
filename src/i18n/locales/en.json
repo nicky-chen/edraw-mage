@@ -2418,6 +2418,21 @@
       "chart": "Entire chart",
       "topics": "Sibling topics"
     },
+    "marks": {
+      "title": "Markers",
+      "link": "Relationship",
+      "empty": "No available topics",
+      "untitled": "Untitled topic",
+      "high": "Priority 1",
+      "medium": "Priority 2",
+      "low": "Priority 3",
+      "todo": "To do",
+      "ongoing": "In progress",
+      "done": "Done",
+      "star": "Star",
+      "question": "Question",
+      "clear": "Remove marker"
+    },
     "numbers": {
       "title": "Numbering",
       "0": "All levels",

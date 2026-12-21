@@ -16,6 +16,53 @@ pub enum TopicFormat {
     LowerRoman,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/TopicMark.ts")]
+pub enum TopicMark {
+    High,
+    Medium,
+    Low,
+    Todo,
+    Ongoing,
+    Done,
+    Star,
+    Question,
+}
+
+impl TopicMark {
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::High => "❶ ",
+            Self::Medium => "❷ ",
+            Self::Low => "❸ ",
+            Self::Todo => "□ ",
+            Self::Ongoing => "◐ ",
+            Self::Done => "✓ ",
+            Self::Star => "★ ",
+            Self::Question => "? ",
+        }
+    }
+}
+
+pub fn mark(page: &Page, ids: &[String], mark: Option<TopicMark>) -> Option<ops::ChangeSet> {
+    let [id] = ids else { return None };
+    let e = page.elements.iter().find(|e| &e.base().id == id)?;
+    let Element::Shape(shape) = e else {
+        return None;
+    };
+    if layers::is_hidden(page, e)
+        || layers::is_locked(page, e)
+        || shape.base.protection.text
+        || shape.topic_mark == mark
+    {
+        return None;
+    }
+    let mut updated = shape.clone();
+    updated.topic_mark = mark;
+    ops::update_elements(page, &[Element::Shape(updated)]).ok()
+}
+
 /// `levels` 为 0 时对所有层编号。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/TopicNumbering.ts")]

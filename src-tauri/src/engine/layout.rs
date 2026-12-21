@@ -142,7 +142,7 @@ pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops:
     let mut links = Vec::new();
     for e in &page.elements {
         if let Element::Connector(c) = e {
-            if layers::is_hidden(page, e) {
+            if c.topic_relation == Some(true) || layers::is_hidden(page, e) {
                 continue;
             }
             if let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =

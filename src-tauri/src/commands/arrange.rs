@@ -236,6 +236,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         let select_first = matches!(
             req.action,
             ArrangeAction::Lane { .. }
+                | ArrangeAction::TopicRelation { .. }
                 | ArrangeAction::Task {
                     action: crate::engine::gantt::TaskAction::Duplicate,
                     ..
@@ -368,6 +369,12 @@ fn plan_arrange(
             ref rule,
         } => crate::engine::smart_shape::edit(page, &selected, source, rule.clone())
             .unwrap_or_default(),
+        ArrangeAction::TopicMark { mark } => {
+            crate::engine::topic_numbers::mark(page, &selected, mark).unwrap_or_default()
+        }
+        ArrangeAction::TopicRelation { ref target } => {
+            crate::engine::branches::relate(page, &selected, target).unwrap_or_default()
+        }
         ArrangeAction::TopicNumbers { rule } => {
             crate::engine::topic_numbers::set(page, &selected, rule).unwrap_or_default()
         }
@@ -1288,6 +1295,7 @@ pub fn handle_connector_insert(
             avoid: true,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
         });
         // 新连接线进当前层
@@ -1402,6 +1410,7 @@ pub fn handle_connected_shape_insert(
             avoid: true,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
         };
         // 新图形和这条连接线都进当前层

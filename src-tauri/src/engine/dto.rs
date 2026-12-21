@@ -673,6 +673,12 @@ pub enum ArrangeAction {
         group: String,
         action: super::table::TableAction,
     },
+    TopicMark {
+        mark: Option<super::topic_numbers::TopicMark>,
+    },
+    TopicRelation {
+        target: String,
+    },
 }
 
 /// 排列的参照物：选择集的包围盒，或整页。

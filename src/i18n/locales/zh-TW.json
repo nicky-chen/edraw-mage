@@ -2418,6 +2418,21 @@
       "chart": "整個圖表",
       "topics": "同層主題"
     },
+    "marks": {
+      "title": "標記",
+      "link": "關係線",
+      "empty": "沒有可用主題",
+      "untitled": "未命名主題",
+      "high": "優先順序一",
+      "medium": "優先順序二",
+      "low": "優先順序三",
+      "todo": "待辦",
+      "ongoing": "進行中",
+      "done": "已完成",
+      "star": "星號",
+      "question": "疑問",
+      "clear": "移除標記"
+    },
     "numbers": {
       "title": "編號",
       "0": "編號所有層",

@@ -429,6 +429,12 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub vertical_lane: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub topic_mark: Option<super::topic_numbers::TopicMark>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub topic_relation: Option<bool>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -694,6 +700,32 @@ impl GestureRenderPlan {
 }
 
 impl RenderItem {
+    /// 透明图形的标签和偏离线身的标注仍是可见内容。反转两层旋转，沿真实行宽而非整个文字框命中。
+    pub(crate) fn hits_text(&self, point: Point) -> bool {
+        if self.text.is_empty() {
+            return false;
+        }
+        let center = Point::new(self.width / 2., self.height / 2.);
+        let local = super::geom::rotate_point(
+            Point::new(point.x - self.x, point.y - self.y),
+            center,
+            -self.rotation,
+        );
+        self.text.iter().any(|line| {
+            let p = if let Some(angle) = line.rotation {
+                super::geom::rotate_point(local, Point::new(line.x, line.y), -angle)
+            } else {
+                local
+            };
+            let em = line.style.font_size;
+            (line.width > 0.
+                && p.x >= line.x
+                && p.x <= line.x + line.width
+                && (p.y - line.y + line.baseline_shift).abs() <= em * 0.55)
+                || line.highlight.is_some_and(|h| h.contains_point(p))
+        })
+    }
+
     // 与 presented_base 相同的呈现框。连接线已布过线，不再为内容范围重新布线。
     pub(crate) fn within_content(&self, current: Option<Bounds>) -> Bounds {
         let bounds = rotate_bounds(
@@ -807,6 +839,7 @@ pub fn render_element(
             paint_fill(&mut item, &shape.style.fill, base.width, base.height);
             paint_stroke(&mut item, &shape.style.stroke);
             item.vertical_lane = shape.vertical_lane;
+            item.topic_mark = shape.topic_mark;
             item.table_cell = super::table::CellSpan::of(shape).map(Box::new);
             item.task = super::gantt::view(page, shape);
             item.numbering = shape.numbering;
@@ -841,11 +874,22 @@ pub fn render_element(
                 item.text_wrap = text.wrap;
                 item.auto_fit = text.auto_fit;
             }
-            if let Some(text) = shape.text.as_ref().filter(|text| !text.content.is_empty()) {
+            let marker = shape.topic_mark.map(|m| m.prefix()).unwrap_or_default();
+            let empty;
+            let content = if !marker.is_empty() && shape.text.is_none() {
+                empty = TextProps::new("", TextStyle::default());
+                Some(&empty)
+            } else {
+                shape.text.as_ref()
+            };
+            if let Some(text) =
+                content.filter(|text| !text.content.is_empty() || !marker.is_empty())
+            {
                 let mut display;
-                let text = if let Some(prefix) = prefix {
+                let text = if prefix.is_some() || !marker.is_empty() {
                     display = text.clone();
-                    display.content.insert_str(0, prefix);
+                    display.content =
+                        format!("{marker}{}{}", prefix.unwrap_or_default(), text.content);
                     &display
                 } else {
                     text
@@ -874,6 +918,7 @@ pub fn render_element(
         Element::Connector(connector) => {
             let mut item = render_connector(page, base, connector, measurer, jumps);
             item.lane_divider = connector.lane_divider;
+            item.topic_relation = connector.topic_relation;
             item
         }
     };
@@ -946,6 +991,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         task: None,
         numbering: None,
         lane_divider: None,
+        topic_relation: None,
         paint_bounds: None,
         links: base.link.as_ref().and_then(|link| link.links.clone()),
         line_cap: None,
@@ -955,6 +1001,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         stroke_outline: None,
         table_cell: None,
         vertical_lane: None,
+        topic_mark: None,
         fill_tone: None,
         fill_end_tone: None,
     }
@@ -2829,6 +2876,7 @@ mod tests {
             avoid: true,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
         }
     }
@@ -3609,6 +3657,7 @@ mod tests {
             avoid: true,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();
@@ -3695,6 +3744,7 @@ mod tests {
             avoid: true,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();

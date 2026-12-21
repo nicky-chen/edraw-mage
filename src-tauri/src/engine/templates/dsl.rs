@@ -728,6 +728,7 @@ impl Sketch {
             avoid: true,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
         }));
     }

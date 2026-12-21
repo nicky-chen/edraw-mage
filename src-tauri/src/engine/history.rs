@@ -596,6 +596,7 @@ mod tests {
                 smart: None,
                 table_cell: None,
                 vertical_lane: None,
+                topic_mark: None,
             }));
         }
         doc

@@ -109,7 +109,7 @@ pub fn insert(
         else {
             return None;
         };
-        if to != id || from == id || layers::is_hidden(page, e) {
+        if c.topic_relation == Some(true) || to != id || from == id || layers::is_hidden(page, e) {
             return None;
         }
         let parent = ports::find_element(page, from)?;
@@ -211,6 +211,7 @@ pub fn insert(
         samples: vec![],
         added: None,
         lane_divider: None,
+        topic_relation: None,
     };
     let mut elements = [Element::Shape(node), Element::Connector(line)];
     for e in &mut elements {
@@ -226,10 +227,127 @@ pub fn insert(
     Ok((change, new_id))
 }
 
+/// 关系线随两端移动，层级树忽略它。普通连线的外观即使一样也不能推断成关系线。
+pub fn relate(page: &Page, ids: &[String], target: &str) -> Option<ops::ChangeSet> {
+    let [source] = ids else { return None };
+    if source == target {
+        return None;
+    }
+    let endpoint = |id: &str| {
+        let e = ports::find_element(page, id)?;
+        if !matches!(e, Element::Shape(_))
+            || layers::is_hidden(page, e)
+            || layers::is_locked(page, e)
+            || e.base().protection.connect
+            || e.base().protection.select
+        {
+            return None;
+        }
+        Some(Endpoint::Port {
+            element_id: id.to_owned(),
+            port: PortRef::Auto,
+        })
+    };
+    let start = endpoint(source)?;
+    let end = endpoint(target)?;
+    let duplicate = page.elements.iter().any(|e| {
+        matches!(e,Element::Connector(c) if c.topic_relation==Some(true) && c.start==start && c.end==end)
+    });
+    if duplicate {
+        return None;
+    }
+    let mut line = Element::Connector(ConnectorElement {
+        base: ElementBase::new(0., 0., 0., 0.),
+        connector: ConnectorKind::Curved,
+        start,
+        end,
+        style: LineStyle {
+            dash: super::model::DashStyle::Dash,
+            end_arrow: Arrowhead::Open,
+            ..Default::default()
+        },
+        text: None,
+        avoid: false,
+        waypoints: vec![],
+        samples: vec![],
+        added: None,
+        lane_divider: None,
+        topic_relation: Some(true),
+    });
+    layers::assign_target(page, &mut line);
+    Some(ops::insert_elements(page, &[line]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::templates;
+    #[test]
+    fn cross_branch_lines_do_not_change_numbering_folds_or_parents() {
+        use crate::engine::{render, text::FakeMeasurer, topic_numbers as topics, tree};
+        let mut doc = templates::document_of("mind_plan").unwrap();
+        let original = doc.clone();
+        let find = |title: &str| {
+            doc.pages[0]
+                .elements
+                .iter()
+                .find_map(|e| match e {
+                    Element::Shape(s) if s.text.as_ref()?.content == title => {
+                        Some(s.base.id.clone())
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let root = find("年度经营计划");
+        let branch = find("市场拓展");
+        let a = find("渠道合作");
+        let b = find("新版上线");
+        let ids = std::slice::from_ref(&a);
+        let rule = topics::TopicNumbering {
+            format: topics::TopicFormat::Decimal,
+            levels: 0,
+        };
+        let numbers = topics::set(&doc.pages[0], &[root], Some(rule)).unwrap();
+        numbers.apply(&mut doc).unwrap();
+        let flag = topics::mark(&doc.pages[0], ids, Some(topics::TopicMark::Star)).unwrap();
+        flag.apply(&mut doc).unwrap();
+        let prefix = topics::labels(&doc.pages[0])[a.as_str()].clone();
+        let line = relate(&doc.pages[0], ids, &b).unwrap();
+        line.apply(&mut doc).unwrap();
+        let page = &doc.pages[0];
+        assert!(relate(page, ids, &b).is_none() && relate(page, ids, &a).is_none());
+        assert_eq!(
+            tree::Tree::of(page, false)
+                .related(&a, tree::TreeScope::Branch)
+                .len(),
+            1
+        );
+        assert_eq!(topics::labels(page)[a.as_str()], prefix);
+        let scene = render::render_page(page, &FakeMeasurer);
+        let marked = scene.iter().find(|e| e.id == a).unwrap();
+        assert_eq!(marked.raw_text.as_deref(), Some("渠道合作"));
+        let first = &marked.text[0];
+        let at = Point::new(marked.x + first.x + first.width / 2., marked.y + first.y);
+        assert!(marked.hits_text(at));
+        assert!(!marked.hits_text(Point::new(marked.x - 30., at.y)));
+        assert!(marked.text[0].content.starts_with(&format!("★ {prefix}")));
+        let fold =
+            tree::set_fold(page, std::slice::from_ref(&branch), &branch, false, true).unwrap();
+        let mut collapsed = doc.clone();
+        fold.apply(&mut collapsed).unwrap();
+        tree::refresh_folds(&mut collapsed.pages[0]);
+        let items = render::render_page(&collapsed.pages[0], &FakeMeasurer);
+        assert!(items.iter().any(|e| e.id == b));
+        assert!(!items
+            .iter()
+            .any(|e| e.id == a || e.topic_relation == Some(true)));
+        for change in [line, flag, numbers] {
+            change.invert().apply(&mut doc).unwrap();
+        }
+        assert_eq!(doc, original);
+    }
+
     #[test]
     fn branches_share_parents_and_undo_in_one_change() {
         for template in ["org_company", "mind_plan", "mind_tree", "mind_brainstorm"] {

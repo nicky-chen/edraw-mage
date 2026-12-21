@@ -23,6 +23,7 @@ import type { ShapeProperty } from "./ShapeProperty";
 import type { TaskView } from "./TaskView";
 import type { TextLine } from "./TextLine";
 import type { TextStyle } from "./TextStyle";
+import type { TopicMark } from "./TopicMark";
 import type { TopicNumbering } from "./TopicNumbering";
 
 /**
@@ -179,4 +180,4 @@ arrow_scale?: number, links?: Array<LinkEntry>, note_content?: NoteContent,
 /**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
-shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, compound?: CompoundLine, stroke_gradient?: LinearGradient, stroke_outline?: string, table_cell?: CellSpan, vertical_lane?: boolean, };
+shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, compound?: CompoundLine, stroke_gradient?: LinearGradient, stroke_outline?: string, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, topic_relation?: boolean, };

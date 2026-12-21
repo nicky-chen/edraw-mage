@@ -58,6 +58,9 @@ impl<'a> Tree<'a> {
             let Element::Connector(line) = e else {
                 continue;
             };
+            if line.topic_relation == Some(true) {
+                continue;
+            }
             if let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =
                 (&line.start, &line.end)
             {
@@ -197,7 +200,7 @@ pub fn fold_handles(page: &Page, element: &Element, zoom: f64) -> Option<Vec<Fol
         let Element::Connector(line) = e else {
             continue;
         };
-        if layers::is_hidden(page, e) {
+        if line.topic_relation == Some(true) || layers::is_hidden(page, e) {
             continue;
         }
         if let (Some(a), Some(z)) = (endpoint_id(&line.start), endpoint_id(&line.end)) {
@@ -350,7 +353,7 @@ pub fn refresh_folds(page: &mut Page) {
             let (a, b) = (endpoint_id(&c.start), endpoint_id(&c.end));
             a.is_some_and(|id| hidden.contains(id))
                 || b.is_some_and(|id| hidden.contains(id))
-                || matches!((a,b), (Some(a),Some(b)) if a != b && (down.contains(a) || up.contains(b)))
+                || (c.topic_relation!=Some(true) && matches!((a,b), (Some(a),Some(b)) if a != b && (down.contains(a) || up.contains(b))))
         }).collect::<Vec<_>>()
     };
     for (e, hide) in page.elements.iter_mut().zip(mask) {

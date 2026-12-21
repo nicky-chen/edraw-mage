@@ -2001,6 +2001,7 @@ mod tests {
                 smart: None,
                 table_cell: None,
                 vertical_lane: None,
+                topic_mark: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2461,6 +2462,7 @@ mod tests {
                 smart: None,
                 table_cell: None,
                 vertical_lane: None,
+                topic_mark: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2630,6 +2632,7 @@ mod tests {
                 smart: None,
                 table_cell: None,
                 vertical_lane: None,
+                topic_mark: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2651,6 +2654,7 @@ mod tests {
             avoid: true,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
         })
     }
@@ -2928,6 +2932,7 @@ mod tests {
             avoid: true,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
         })
     }

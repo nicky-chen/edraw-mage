@@ -8,6 +8,7 @@ import type { ShapeStyle } from "./ShapeStyle";
 import type { SmartMember } from "./SmartMember";
 import type { TaskBar } from "./TaskBar";
 import type { TextProps } from "./TextProps";
+import type { TopicMark } from "./TopicMark";
 import type { TopicNumbering } from "./TopicNumbering";
 
 export type ShapeElement = { base: ElementBase, shape: ShapeKind, style: ShapeStyle, text: TextProps | null, 
@@ -30,4 +31,4 @@ text_frame?: Bounds,
 /**
  * 图形自带的单位框路径，优先于库符号和内置替身。
  */
-outline?: string, task?: TaskBar, numbering?: TopicNumbering, smart?: SmartMember, table_cell?: CellSpan, vertical_lane?: boolean, };
+outline?: string, task?: TaskBar, numbering?: TopicNumbering, smart?: SmartMember, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, };

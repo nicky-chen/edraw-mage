@@ -269,7 +269,17 @@ fn hit_at(editor: &Editor, page: &Page, point: Point, zoom: f64, interior: bool)
                 }
             }
         }
-        hit_element(page, el, point, zoom)
+        if hit_element(page, el, point, zoom) {
+            return true;
+        }
+        // 拾取与悬停复用上一次真正呈现的行，不为指针移动重新排版或布线。
+        let protection = &el.base().protection;
+        !protection.select
+            && !protection.edge_pick
+            && graph.matches(page)
+            && graph
+                .get(&el.base().id)
+                .is_some_and(|(_, item)| item.hits_text(point))
     };
     if page.elements.len() > 32 && graph.matches(page) {
         let b = Bounds::from_rect(point.x, point.y, 0., 0.)
@@ -654,6 +664,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     avoid: avoid.unwrap_or(true),
                     added: Some(ops::next_connector_order(page)),
                     lane_divider: None,
+                    topic_relation: None,
                     samples: Vec::new(),
                 });
                 // 新连接线进当前层
@@ -5546,6 +5557,7 @@ mod tests {
             text: None,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: vec![
                 Point::new(250.0, 150.0),
                 Point::new(300.0, 220.0),

@@ -397,6 +397,7 @@ fn connect_groups(page: &mut crate::engine::model::Page, count: usize) {
                 avoid: true,
                 added: None,
                 lane_divider: None,
+                topic_relation: None,
                 samples: Vec::new(),
             }));
         }

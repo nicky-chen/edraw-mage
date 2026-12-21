@@ -322,6 +322,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             smart: None,
             table_cell: None,
             vertical_lane: None,
+            topic_mark: None,
         }))
     }
 }
@@ -435,6 +436,7 @@ impl Cell<'_, '_> {
             samples: vec![],
             added: None,
             lane_divider: None,
+            topic_relation: None,
             text: (!text.content.is_empty()).then_some(text),
             style: LineStyle {
                 color: line.color,

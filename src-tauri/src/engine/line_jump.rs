@@ -697,6 +697,7 @@ mod tests {
             avoid: true,
             added: None,
             lane_divider: None,
+            topic_relation: None,
             samples: Vec::new(),
         });
         if let Element::Connector(connector) = &mut element {

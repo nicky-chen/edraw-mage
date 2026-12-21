@@ -39,7 +39,7 @@ const start = async (cat, sub, name) => {
   return result;
 };
 const figure = (id) => p.locator('[data-element-id="' + id + '"]');
-let chartId, ganttId;
+let chartId, ganttId, mindId;
 try {
   await withBridge(db, async (call, url) => {
     await p.goto(url);
@@ -148,7 +148,7 @@ try {
         assert.equal((await pinned.textContent()).trim(), row.raw_text);
         const pos = await pinned.boundingBox();
         const tools = await btn("取消固定标题").boundingBox();
-        assert(tools.y>pos.y+pos.height, "工具栏应让开固定标题");
+        assert(tools.y > pos.y + pos.height, "工具栏应让开固定标题");
         const beforeScroll = await paper.boundingBox();
         await scroll(12);
         await p.waitForFunction(
@@ -367,10 +367,35 @@ try {
             p.getByRole("menuitem", { name: "移除编号" }).click(),
           );
           assert.deepEqual(cleared.items, doc.items);
-          await figure(source.id).click();
+          mindId = doc.doc.id;
+          const leaf = doc.items.find((e) => e.raw_text === "渠道合作");
+          await figure(leaf.id).click();
+          await btn("标记", tools).click();
+          const marked = await fire("arrange", () =>
+            p.getByRole("menuitemcheckbox", { name: /星标/ }).click(),
+          );
+          const flagged = marked.items.find((e) => e.id === leaf.id);
+          assert.equal(flagged.raw_text, "渠道合作");
+          assert.equal(flagged.topic_mark, "star");
+          assert(flagged.text[0].content.startsWith("★ "));
+          await btn("关系线", tools).click();
+          const linked = await fire("arrange", () =>
+            p.getByRole("menuitem", { name: /新版上线/ }).click(),
+          );
+          const relation = linked.items.find((e) => e.topic_relation);
+          assert.equal(relation.connector_kind, "curved");
+          assert.equal(relation.end_arrow, "open");
+          assert.equal(relation.dash, "dash");
+          assert.equal(linked.selection.ids[0], relation.id);
+          const undone = await fire("undo", () => p.keyboard.press("Control+z"));
+          assert.deepEqual(undone.items, marked.items);
+          await fire("redo", () => p.keyboard.press("Control+Shift+z"));
+          const picked = await fire("selection_pick", () => figure(source.id).click());
+          assert.deepEqual(picked.selection.ids, [source.id]);
+          await btn("子主题", tools).waitFor();
         }
         const added = await fire("connected_shape_insert", () => p.keyboard.press("Tab"));
-        assert.equal(added.items.length, doc.items.length + 2);
+        assert.equal(added.items.length, doc.items.length + (category === "mindmap" ? 3 : 2));
         assert.equal(added.items.at(-1).end_arrow, "none");
         assert.equal(
           added.items.at(-1).connector_kind,
@@ -398,6 +423,9 @@ try {
     assert.deepEqual(errors, []);
   });
   await withBridge(db, async (call) => {
+    const mind = await call("doc_open", { id: mindId, zoom: 1 });
+    assert(mind.scene.items.some((e) => e.topic_mark === "star" && e.raw_text === "渠道合作"));
+    assert(mind.scene.items.some((e) => e.topic_relation));
     const gantt = await call("doc_open", { id: ganttId, zoom: 1 });
     const saved = gantt.scene.items.find((e) => e.task?.name === "计划调研");
     assert.equal(saved.task.progress, 42);
