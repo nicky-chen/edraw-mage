@@ -25,6 +25,8 @@ import {
   rulerTicks,
   toRulerUnit,
   viewportRect,
+  scrolledPan,
+  pinnedTitleY,
   visibleRect,
   writeRulerUnit,
   zoomIn,
@@ -363,4 +365,25 @@ describe("画布视图中的网格和边距", () => {
     expect(values).toMatchObject({ columns: 1, rows: 2, top: 0, bottom: 1000, left: 10 });
     expect(marginGuide({width: 20, height: 50}, values)).toMatchObject({width:0, height:0});
   });
+});
+
+it("滚轮正向浏览右下方，滚到边缘后反向滚动立即生效", () => {
+  const view = {width:900,height:540};
+  const start = {x:0,y:0};
+  const move = (pan:typeof start, x:number,y:number) => scrolledPan(view,1,PAGE,pan,{x,y});
+  const place = (pan:typeof start) => pagePlacement(view.width,view.height,1,PAGE,pan);
+  const first=place(start);
+  const next=place(move(start,40,60));
+  expect(next.origin).toEqual({x:first.origin.x-40,y:first.origin.y-60});
+  const end=move(start,5000,5000);
+  expect(end).toEqual(first.reach);
+  expect(move(end,-1,-2)).toEqual({x:end.x-1,y:end.y-2});
+});
+
+it("固定标题在本行下边界退场，下一行接替", () => {
+  const visible = viewportRect(400,300,2,{x:0,y:-120});
+  expect(pinnedTitleY(visible,80,200,12)).toBeNull();
+  expect(pinnedTitleY(visible,0,120,12)).toBe(60);
+  expect(pinnedTitleY(visible,0,68,12)).toBe(56);
+  expect(pinnedTitleY(visible,0,60,12)).toBeNull();
 });

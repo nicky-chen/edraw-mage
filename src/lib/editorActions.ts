@@ -124,6 +124,7 @@ export interface ViewSettings {
   gridNumbers: typeof GRID_DEFAULTS;
   noteDisplay: "icon" | "expand" | "hide";
   nativeCanvas?: boolean;
+  pinLaneTitles?: boolean;
 }
 
 /** 显示开关的默认值：除网格线外都开着（与参考软件的默认一致）。 */
@@ -141,6 +142,7 @@ export const DEFAULT_VIEW: ViewSettings = {
   gridNumbers: GRID_DEFAULTS,
   noteDisplay: "icon",
   nativeCanvas: false,
+  pinLaneTitles: false,
 };
 
 /** 记到本地的显示开关；背景视图是临时状态，不记。 */
@@ -155,6 +157,7 @@ export const PERSISTED_VIEW = [
   "quickLink",
   "gridAuto",
   "nativeCanvas",
+  "pinLaneTitles",
 ] as const satisfies readonly (keyof ViewSettings)[];
 
 /**

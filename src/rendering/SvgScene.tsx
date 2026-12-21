@@ -356,8 +356,16 @@ export function ItemNode({
           stroke="none"
         />
       )}
-      {!hideText &&
-        item.text.map((line, index) => (
+      {!hideText && renderItemText(item,textTransform)}
+      {/* 链接 / 注释角标：画在元素组里，点角标等于点元素 */}
+      {showMeta && <MetaBadges item={item} zoom={zoom} showNote={showNote} />}
+    </g>
+  );
+}
+
+/** 文字使用引擎排版的局部坐标。固定标题时只移动视图，不创建第二份图形。 */
+export function renderItemText(item: RenderItem, textTransform: string) {
+  return item.text.map((line, index) => (
           <g
             key={index}
             transform={
@@ -405,11 +413,7 @@ export function ItemNode({
               {line.content}
             </text>
           </g>
-        ))}
-      {/* 链接 / 注释角标：画在元素组里，点角标等于点元素 */}
-      {showMeta && <MetaBadges item={item} zoom={zoom} showNote={showNote} />}
-    </g>
-  );
+        ));
 }
 
 const CanvasItem = memo(ItemNode);

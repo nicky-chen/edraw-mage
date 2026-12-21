@@ -1,4 +1,4 @@
-import { connectedShapes } from "@/lib/templateWorkspace";
+import { connectedShapes, hasLanes } from "@/lib/templateWorkspace";
 import { useState, useRef } from "react";
 import { ChevronDown } from "lucide-react";
 import { ContextMenu, type ContextMenuEntry } from "@/components/ui/ContextMenu";
@@ -28,12 +28,15 @@ export function DiagramTools({
   const a = useEditorActions();
   const ws = a.scene?.doc.workspace;
   if (!ws || item.locked) return null;
+  const toolbarStyle =
+    "absolute inset-x-1 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs " +
+    (hasLanes(ws) && a.view.pinLaneTitles ? "bottom-10" : "top-7");
   if (item.kind === "connector" && item.lane_divider) {
     return (
       <div
         role="toolbar"
         aria-label={t("diagram.divider")}
-        className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs"
+        className={toolbarStyle}
       >
         <DiagramMenu
           label={t("diagram.dividerStyle")}
@@ -74,8 +77,7 @@ export function DiagramTools({
   if (item.task)
     return <TaskTools key={item.id} item={item} task={item.task} editTask={editTask} />;
   const lane =
-    ws.category === "flowchart" &&
-    (["swimlane", "bpmn"].includes(ws.subcategory) || ws.template === "invoice") &&
+    hasLanes(ws) &&
     item.shape === "container" &&
     item.rotation === 0;
   const tools: { label: string; click: () => void }[] = [];
@@ -110,6 +112,9 @@ export function DiagramTools({
         button("diagram.vertical", a.toggleVerticalText);
         button(item.protection?.text ? "diagram.unlockTitle" : "diagram.lockTitle", () =>
           a.arrange({ kind: "set_protection", aspect: "text", on: !item.protection?.text }),
+        );
+        button(a.view.pinLaneTitles ? "diagram.unpinTitles" : "diagram.pinTitles", () =>
+          a.setView({ pinLaneTitles: !a.view.pinLaneTitles }),
         );
         button(item.vertical_lane ? "diagram.horizontalLanes" : "diagram.verticalLanes", () =>
           a.arrange({ kind: "lane", action: { kind: "transpose" } }),
@@ -161,7 +166,7 @@ export function DiagramTools({
     <div
       role="toolbar"
       aria-label={t(`start.sub.${ws.subcategory}`)}
-      className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs"
+      className={toolbarStyle}
     >
       {lane &&
         (["height", "width"] as const).map((kind) => (

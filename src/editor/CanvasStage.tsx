@@ -5,7 +5,8 @@ import { sceneItem } from "@/lib/sceneItems";
 import { SceneSurface, type SurfaceStatus } from "@/rendering/SceneSurface";
 import { usePaintFrame } from "@/rendering/paintFrame";
 import { canFrame, TextFrameOverlay, SelectionOverlay, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, HOVER_MARGIN } from "@/rendering/SelectionOverlay";
-import { nextShape } from "@/lib/templateWorkspace";
+import { PinnedLaneTitles } from "./PinnedLaneTitles";
+import { hasLanes, nextShape } from "@/lib/templateWorkspace";
 import { canSaveSymbol } from "@/lib/selectionCaps";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 import {materialDrop} from "@/library/materialDrag";
@@ -64,6 +65,8 @@ import {
   pageOrigin,
   pagePlacement,
   paintWindow,
+  viewportRect,
+  scrolledPan,
   rulerLabel,
   rulerScale,
   rulerTicks,
@@ -1274,11 +1277,17 @@ export function CanvasStage({
         });
         return;
       }
-      onPanChange({ x: pan.x - event.deltaX * unit, y: pan.y - event.deltaY * unit });
+      event.preventDefault();
+      const next = scrolledPan(size, zoom, scene?.page ?? PAGE, panRef.current, {
+        x: event.deltaX * unit,
+        y: event.deltaY * unit,
+      });
+      panRef.current = next;
+      onPanChange(next);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [zoom, pan, onZoomAt, onPanChange]);
+  }, [zoom, size, scene?.page, onZoomAt, onPanChange]);
 
   // 拖动途中窗口失焦 / 页面被切到后台（Cmd+Tab、切桌面）：抬起事件再也等不到。按最后已知的
   // 指针位置把手势收掉，免得它悬在引擎里、拖动预览的位移留在元素上；还没拖起来的按下作废。
@@ -1345,10 +1354,10 @@ export function CanvasStage({
   // 页面左上角：居中位置减去平移偏移（限制在能滚到的范围内）；标尺、文字编辑层、滚动条都按它算
   const home = pageOrigin(size.width, size.height, zoom, page);
   const { origin, reach } = pagePlacement(size.width, size.height, zoom, page, pan);
-  /** 滚动条的位置（0–1）→ 平移偏移：偏移 = 可滚范围的一半 − 位置 × 可滚范围。 */
+  /** 滚动条的位置（0–1）→ 平移偏移：偏移 = 位置 × 可滚范围 − 可滚范围的一半。 */
   const panFor = (axis: "x" | "y", fraction: number) => ({
     ...pan,
-    [axis]: reach[axis] - fraction * 2 * reach[axis],
+    [axis]: fraction * 2 * reach[axis] - reach[axis],
   });
 
   /** 指针事件 → 文档坐标（页面左上角为原点；页面外的灰色工作区给出负坐标或超页坐标）。 */
@@ -2578,6 +2587,9 @@ export function CanvasStage({
                   gestureToken={scene?.gesture_token}
                   interacting={pressedOnCanvas || !!scene?.gesture_token}
                   paint={paintNative} onStatus={reportSurface} />
+                {view.pinLaneTitles && hasLanes(scene?.doc.workspace) && !editing && !view.background && (
+                  <PinnedLaneTitles items={frame.visible} viewport={viewportRect(size.width,size.height,zoom,origin)} />
+                )}
                 {view.actionButton &&
                   tool !== "ports" && !frameTool && !pathTool &&
                   scene &&
@@ -2675,7 +2687,7 @@ export function CanvasStage({
               track={size.height}
               visible={size.height}
               range={2 * reach.y}
-              fraction={(reach.y - (home.y - origin.y)) / (2 * reach.y)}
+              fraction={(reach.y + (home.y - origin.y)) / (2 * reach.y)}
               label={t("editor.scrollVertical")}
               onChange={(fraction) => onPanChange(panFor("y", fraction))}
             />
@@ -2687,7 +2699,7 @@ export function CanvasStage({
           track={size.width}
           visible={size.width}
           range={2 * reach.x}
-          fraction={(reach.x - (home.x - origin.x)) / (2 * reach.x)}
+          fraction={(reach.x + (home.x - origin.x)) / (2 * reach.x)}
           label={t("editor.scrollHorizontal")}
           onChange={(fraction) => onPanChange(panFor("x", fraction))}
         />

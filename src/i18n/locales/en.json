@@ -2391,6 +2391,8 @@
       "parent": "Parent topic"
     },
     "addRight": "Add lane on right",
+    "pinTitles": "Pin lane titles",
+    "unpinTitles": "Unpin lane titles",
     "lockTitle": "Lock title",
     "unlockTitle": "Unlock title",
     "horizontalLanes": "Horizontal lanes",

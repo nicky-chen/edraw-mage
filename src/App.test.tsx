@@ -1200,7 +1200,7 @@ describe("编辑会话接线", () => {
 
       // 滚轮往下滚 120px：页面跟着往上走
       fireEvent.wheel(viewport, { deltaY: 120 });
-      expect(parseFloat(page.style.top)).toBeCloseTo(65 + 120, 3);
+      expect(parseFloat(page.style.top)).toBeCloseTo(65 - 120, 3);
       expect(mocks.beginGesture).not.toHaveBeenCalled();
 
       // 空格 + 拖拽：指针往右、往上走，页面跟着走
@@ -1216,7 +1216,7 @@ describe("编辑会话接线", () => {
       fireEvent.pointerUp(viewport, { button: 0, clientX: 150, clientY: 40, pointerId: 3 });
       fireEvent.keyUp(window, { key: " " });
       expect(parseFloat(page.style.left)).toBeCloseTo(homeX + 50, 3);
-      expect(parseFloat(page.style.top)).toBeCloseTo(65 + 120 - 60, 3);
+      expect(parseFloat(page.style.top)).toBeCloseTo(65 - 120 - 60, 3);
       expect(mocks.beginGesture).not.toHaveBeenCalled();
 
       // 中键拖拽同理
@@ -1237,7 +1237,7 @@ describe("编辑会话接线", () => {
       fireEvent.pointerDown(bar, { button: 0, clientY: 600, pointerId: 5 });
       fireEvent.pointerMove(bar, { buttons: 1, clientY: 640, pointerId: 5 });
       fireEvent.pointerUp(bar, { clientY: 640, pointerId: 5 });
-      expect(parseFloat(page.style.top)).toBeCloseTo(65 + PAN_OVERSCROLL, 3);
+      expect(parseFloat(page.style.top)).toBeCloseTo(65 - PAN_OVERSCROLL, 3);
       expect(bar).toHaveAttribute("aria-valuenow", "100");
 
       // 整页适配：平移也归零

@@ -2391,6 +2391,8 @@
       "parent": "父主题"
     },
     "addRight": "右侧添加泳道",
+    "pinTitles": "固定标题视图",
+    "unpinTitles": "取消固定标题",
     "lockTitle": "锁定标题",
     "unlockTitle": "解锁标题",
     "horizontalLanes": "横向泳道",

@@ -135,6 +135,36 @@ try {
         const row = lanes[0];
         await figure(row.id).click({ position: { x: 15, y: 10 } });
         await btn("复制泳道").waitFor();
+        await btn("固定标题视图").click();
+        const pinned = p.locator('[data-pinned-lane="' + row.id + '"]');
+        const paper = p.locator('[data-canvas="page"]');
+        const scroll = async (delta) => {
+          const box = await paper.boundingBox();
+          await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await p.mouse.wheel(0, delta);
+        };
+        await scroll(148);
+        await pinned.waitFor();
+        assert.equal((await pinned.textContent()).trim(), row.raw_text);
+        const pos = await pinned.boundingBox();
+        const tools = await btn("取消固定标题").boundingBox();
+        assert(tools.y>pos.y+pos.height, "工具栏应让开固定标题");
+        const beforeScroll = await paper.boundingBox();
+        await scroll(12);
+        await p.waitForFunction(
+          (before) =>
+            document.querySelector('[data-canvas="page"]').getBoundingClientRect().y < before - 8,
+          beforeScroll.y,
+        );
+        assert(
+          Number(await p.locator('[data-scrollbar="vertical"]').getAttribute("aria-valuenow")) > 50,
+        );
+        await shot("pinned-lanes");
+        assert(Math.abs((await pinned.boundingBox()).y - pos.y) < 1);
+        await btn("取消固定标题").click();
+        await pinned.waitFor({ state: "detached" });
+        await scroll(-160);
+        assert.equal((await scene()).history.undo.length, doc.history.undo.length);
         const locked = await fire("arrange", () => btn("锁定标题").click());
         assert(locked.items.find((i) => i.id === row.id).protection.text);
         await fire("arrange", () => btn("解锁标题").click());

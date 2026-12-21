@@ -2,6 +2,11 @@ import type { ShapeKind } from "./types/bindings/ShapeKind";
 import type { SymbolGroup } from "./types/bindings/SymbolGroup";
 import type { TemplateWorkspace } from "./types/bindings/TemplateWorkspace";
 
+export function hasLanes(ws?: TemplateWorkspace | null) {
+  return ws?.category === "flowchart" &&
+    (["swimlane", "bpmn"].includes(ws.subcategory) || ws.template === "invoice");
+}
+
 // 仅引用目录中已有的形状。预览、点击、拖放都用原始符号，搜索仍只检索原始目录。
 const palettes: Record<string, ShapeKind[]> = {
   basic: [

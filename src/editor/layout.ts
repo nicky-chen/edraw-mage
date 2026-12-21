@@ -379,3 +379,16 @@ export function paintWindow(
     max_y: (Math.ceil((height - origin.y) / step) + 1) * unit,
   };
 }
+
+/** 标题带随视口顶边移动，下一行接近时被本行下缘推出视口。 */
+export function pinnedTitleY(viewport: Bounds, top: number, bottom: number, height: number) {
+  if (top >= viewport.min_y || bottom <= viewport.min_y || height <= 0 || bottom - top <= height)
+    return null;
+  return Math.min(viewport.min_y, bottom - height);
+}
+
+export function scrolledPan(viewport: PageSize, zoom: number, page: PageSize, pan: Pan, delta: Pan): Pan {
+  const {home,origin,reach} = pagePlacement(viewport.width,viewport.height,zoom,page,pan);
+  const next = (axis:"x"|"y") => Math.max(-reach[axis],Math.min(reach[axis],home[axis]-origin[axis]+delta[axis]));
+  return { x: next("x"), y: next("y") };
+}
