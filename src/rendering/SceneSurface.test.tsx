@@ -160,3 +160,58 @@ it("视口增量能处理进入与离开的图元，保持层序和原来的快�
     "19",
   ]);
 });
+
+it("连续拖动及时展示同视口中间帧，松手、换手势和切页后丢弃未完成帧", async () => {
+  vi.useFakeTimers();
+  const pending: Array<(pixels: Uint8Array) => void> = [];
+  const paint = vi.fn(() => new Promise<Uint8Array>((resolve) => pending.push(resolve)));
+  const putImageData = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    putImageData,
+  } as unknown as CanvasRenderingContext2D);
+  vi.stubGlobal("ImageData", vi.fn());
+  const surface = (pageId: string, gestureToken?: string) => (
+    <svg>
+      <SceneSurface
+        frame={{
+          visible: items.slice(0, 1),
+          selected: new Set(),
+          zoom: 1,
+          editing: null,
+          dimmed: false,
+          showNote: false,
+          expandedNotes: null,
+        }}
+        docId="a"
+        pageId={pageId}
+        gestureToken={gestureToken}
+        origin={{ x: 0, y: 0 }}
+        size={{ width: 2, height: 1 }}
+        enabled
+        interacting={!!gestureToken}
+        paint={paint}
+      />
+    </svg>
+  );
+  try {
+    const { container, rerender } = render(surface("p1", "g1"));
+    act(() => vi.advanceTimersByTime(20));
+    const advance = async (page: string, gesture?: string) => {
+      rerender(surface(page, gesture));
+      act(() => vi.advanceTimersByTime(20));
+      await act(async () => pending.shift()!(new Uint8Array(8)));
+    };
+    await advance("p1", "g1");
+    expect(putImageData).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("canvas")?.dataset.current).toBe("false");
+    await advance("p1", "g2");
+    await advance("p2", "g2");
+    await advance("p2");
+    expect(putImageData).toHaveBeenCalledTimes(1);
+    await act(async () => pending.shift()!(new Uint8Array(8)));
+    expect(putImageData).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("canvas")?.dataset.current).toBe("true");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

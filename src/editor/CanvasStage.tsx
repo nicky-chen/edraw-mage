@@ -1037,12 +1037,6 @@ export function CanvasStage({
   const pressHit = useRef<Promise<string | null> | null>(null);
   const hoverSeq = useRef(0);
   const hoverFrame = useRef<number | null>(null);
-  useLayoutEffect(() => () => {
-    pressSeq.current++;
-    hoverSeq.current++;
-    pressQueue.current = null;
-    if (hoverFrame.current !== null) cancelAnimationFrame(hoverFrame.current);
-  }, [session.scene?.page.id]);
   /** 最近一次右键按下：记下按下点（挪出拖动阈值再松开不弹）、按下的目标（之后的 contextmenu 目标
    *  可能是捕获了指针的视口本身）和按下时发起的拾取。 */
   const rightPress = useRef<RightPress | null>(null);
@@ -1066,6 +1060,23 @@ export function CanvasStage({
   });
   /** 拾取 + 开拖还没完成就到了的松开：开拖一完成立刻按它收尾（见 `onPointerDown`）。 */
   const releasedEarly = useRef<PointerSample | null>(null);
+  const clearPendingInput = useCallback(() => {
+    pressSeq.current++;
+    hoverSeq.current++;
+    pressQueue.current = null;
+    pressHit.current = null;
+    pressTarget.current = null;
+    rightPress.current = null;
+    pendingMenu.current = null;
+    releasedEarly.current = null;
+    pressInSelection.current = null;
+    if (hoverFrame.current !== null) cancelAnimationFrame(hoverFrame.current);
+    hoverFrame.current = null;
+  }, []);
+  const activePageId = session.scene?.page.id;
+  useLayoutEffect(() => {
+    if (activePageId) return clearPendingInput;
+  }, [activePageId, clearPendingInput]);
   /** 取走早到的松开（取过即清）。经函数读，免得被同一流程里的赋值收窄成 null。 */
   const takeEarlyRelease = () => {
     const release = releasedEarly.current;
@@ -2509,6 +2520,7 @@ export function CanvasStage({
                   overlay={!frameTool && !pathTool}
                   selection={scene?.selection}
                   marquee={scene?.marquee}
+                  gestureToken={scene?.gesture_token}
                   interacting={pressedOnCanvas || !!scene?.gesture_token}
                   paint={paintNative} onStatus={reportSurface} />
                 {view.actionButton &&

@@ -13,6 +13,7 @@ interface Props {
   origin: { x: number; y: number };
   enabled: boolean;
   interacting: boolean;
+  gestureToken?: string;
   direct?: boolean;
   grid?: { x: number; y: number };
   overlay?: boolean;
@@ -31,6 +32,7 @@ export function SceneSurface({
   origin,
   enabled,
   interacting,
+  gestureToken,
   direct = false,
   grid,
   overlay,
@@ -93,10 +95,20 @@ export function SceneSurface({
   const busy = useRef(false);
   const next = useRef<(() => void) | null>(null);
 
+  // 同一手势中，图元可以比 GPU 读回更新得更快。用视口和手势区分仍可展示的中间帧。
+  const stream = useMemo(
+    () =>
+      gestureToken && active && !direct
+        ? { gestureToken, docId, pageId, width, height, dpr, x, y, zoom, editing, overlay }
+        : null,
+    [gestureToken, active, direct, docId, pageId, width, height, dpr, x, y, zoom, editing, overlay],
+  );
+  const liveStream = useRef<typeof stream>(null);
   useLayoutEffect(() => {
     if (!request || request === "unsupported") {
       return;
     }
+    liveStream.current = stream;
     let current = true;
     const run = async () => {
       busy.current = true;
@@ -119,7 +131,7 @@ export function SceneSurface({
           return;
         }
         const pixels = await paint(request);
-        if (!current) return;
+        if (!current && (!stream || liveStream.current !== stream)) return;
         const ctx = canvas.current?.getContext("2d");
         if (!ctx || pixels.byteLength !== request.width * request.height * 4) throw Error("RGBA");
         const data = new Uint8ClampedArray(
@@ -148,10 +160,11 @@ export function SceneSurface({
     );
     return () => {
       current = false;
+      liveStream.current = null;
       window.clearTimeout(timer);
       next.current = null;
     };
-  }, [request, paint, interacting, direct]);
+  }, [request, paint, interacting, direct, stream]);
 
   const status: SurfaceStatus =
     request === "unsupported"
