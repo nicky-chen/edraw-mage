@@ -53,6 +53,11 @@ fn image_ids(doc: &Document) -> BTreeSet<String> {
             if let Some(note) = &e.base().note_content {
                 ids.extend(note.pictures.iter().map(|picture| picture.asset_id.clone()));
             }
+            if let Element::Shape(card) = e {
+                if let Some(photo) = &card.photo {
+                    ids.insert(photo.asset_id.clone());
+                }
+            }
             if let Element::Image(i) = e {
                 ids.insert(i.asset_id.clone());
             }
@@ -262,6 +267,15 @@ impl Project {
                     for picture in &mut note.pictures {
                         picture.asset_id =
                             resources.get(&picture.asset_id).ok_or_else(bad)?.clone();
+                    }
+                }
+                if let Element::Shape(card) = element {
+                    if let Some(photo) = &mut card.photo {
+                        let (_, size) =
+                            image::image_bytes(self.assets.get(&photo.asset_id).ok_or_else(bad)?)?;
+                        photo.width = size.width;
+                        photo.height = size.height;
+                        photo.asset_id = resources.get(&photo.asset_id).ok_or_else(bad)?.clone();
                     }
                 }
                 if let Element::Image(i) = element {

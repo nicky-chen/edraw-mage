@@ -85,6 +85,14 @@ impl Database {
         }
     }
 
+    /// 校验图片引用时只读取元数据，避免成组粘贴时反复加载原图。
+    pub(crate) fn matches_image(&self, id: &str, width: u32, height: u32) -> AppResult<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM assets WHERE id=?1 AND mime LIKE 'image/%' AND width=?2 AND height=?3)",
+            params![id,width,height], |row|row.get(0),
+        )?)
+    }
+
     pub(crate) fn has_asset(&self, id: &str) -> AppResult<bool> {
         Ok(self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM assets WHERE id=?1)",

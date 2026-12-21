@@ -80,3 +80,12 @@ export function ImageNode({
     </>
   );
 }
+
+export function CardImage({ item, transform }: { item: RenderItem; transform: string }) {
+  const asset = useImageAsset(item.href);
+  if (!item.photo_rect || !asset) return null;
+  const [x, y, width, height] = item.photo_rect;
+  return (
+    <image href={asset.data_url} x={x} y={y} width={width} height={height} transform={transform} />
+  );
+}

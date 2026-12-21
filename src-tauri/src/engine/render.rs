@@ -343,7 +343,7 @@ pub struct RenderItem {
     /// 文本框大小随不随文字走；没有文字的元素按不调整。
     #[serde(default, skip_serializing_if = "is_auto_fit_none")]
     pub auto_fit: AutoFit,
-    /// 图片的引用（只有图片有）：`asset:<资源 id>`，不是能直接画的地址——前端第一次见到一个资源时
+    /// 图片元素或组织图卡片照片的引用：`asset:<资源 id>`，不是能直接画的地址——前端第一次见到一个资源时
     /// 经 `asset_get` 取回字节，之后按这个 id 复用。渲染项里只带引用，手势帧就不必反复传图片数据。
     /// 旧数据没有这个字段时按 `None`。
     #[serde(default)]
@@ -435,6 +435,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub topic_relation: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub photo_rect: Option<[f64; 4]>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -838,6 +841,15 @@ pub fn render_element(
             // 文字排在形状的文字区里；没有文字（设了文字样式但还没输入）不排行
             paint_fill(&mut item, &shape.style.fill, base.width, base.height);
             paint_stroke(&mut item, &shape.style.stroke);
+            if let Some(photo) = &shape.photo {
+                if let Some((rect, divider)) =
+                    Geometry::of(shape).photo_slot(base.width, base.height, photo)
+                {
+                    item.photo_rect = Some([rect.min_x, rect.min_y, rect.width(), rect.height()]);
+                    item.detail_path = Some(divider);
+                    item.href = Some(asset_href(&photo.asset_id));
+                }
+            }
             item.vertical_lane = shape.vertical_lane;
             item.topic_mark = shape.topic_mark;
             item.table_cell = super::table::CellSpan::of(shape).map(Box::new);
@@ -1002,6 +1014,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         table_cell: None,
         vertical_lane: None,
         topic_mark: None,
+        photo_rect: None,
         fill_tone: None,
         fill_end_tone: None,
     }
@@ -2528,6 +2541,17 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
                     format!(r#" fill-opacity="{}""#, num(item.stroke_opacity))
                 },
                 shape_transform,
+            ));
+        }
+        if let (Some([x, y, w, h]), Some(href)) = (item.photo_rect, &item.href) {
+            out.push_str(&format!(
+                r#"<image href="{}" x="{}" y="{}" width="{}" height="{}" transform="{}"/>"#,
+                escape_xml(href),
+                num(x),
+                num(y),
+                num(w),
+                num(h),
+                shape_transform
             ));
         }
         if let Some(details) = &item.detail_path {

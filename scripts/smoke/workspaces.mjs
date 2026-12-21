@@ -39,7 +39,7 @@ const start = async (cat, sub, name) => {
   return result;
 };
 const figure = (id) => p.locator('[data-element-id="' + id + '"]');
-let chartId, ganttId, mindId, orgId;
+let chartId, ganttId, mindId, orgId, exportedPhoto;
 try {
   await withBridge(db, async (call, url) => {
     await p.goto(url);
@@ -351,6 +351,70 @@ try {
             () => document.querySelector('select[aria-label="卡片样式"]')?.value === "org_card",
           );
           assert.equal((await scene()).items.find((e) => e.id === source.id).shape, "org_card");
+          const photoMenu = async (label) => {
+            assert.equal(
+              await toolbar.getByRole("button", { name: "照片", exact: true }).count(),
+              1,
+            );
+            await btn("照片", toolbar).click();
+            await p.getByRole("menuitem", { name: label, exact: true }).click();
+          };
+          const uploadPhoto = async (label, width) => {
+            const [chooser] = await Promise.all([
+              p.waitForEvent("filechooser", { timeout: 8500 }),
+              photoMenu(label),
+            ]);
+            return fire("arrange", async () =>
+              chooser.setFiles({
+                name: "card.svg",
+                mimeType: "image/svg+xml",
+                buffer: Buffer.from(
+                  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="40"><rect width="100%" height="100%" fill="#85c5e3"/><circle r="9" cx="20" cy="14" fill="#fbdbba"/><path d="M4 40Q20 7 36 40" fill="#25476c"/></svg>`,
+                ),
+              }),
+            );
+          };
+          const cardOf = (s) => s.items.find((e) => e.id === source.id);
+          const firstPhoto = cardOf(await uploadPhoto("添加照片", 80));
+          assert(Math.abs(firstPhoto.photo_rect[2] / firstPhoto.photo_rect[3] - 2) < 1e-6);
+          await figure(source.id).locator("image").waitFor();
+          const photo = cardOf(await uploadPhoto("更换照片", 40));
+          assert.notEqual(photo.href, firstPhoto.href);
+          assert(Math.abs(photo.photo_rect[2] - photo.photo_rect[3]) < 1e-6);
+          await shot("org-photo");
+          if (process.env.EM_NATIVE === "1") {
+            const pixels = await call("native_canvas", {
+              doc_id: doc.doc.id,
+              page_id: doc.page.id,
+              ids: [source.id],
+              scale: 2,
+              left: 10 - source.x * 2,
+              top: 10 - source.y * 2,
+              width: 300,
+              height: 160,
+            });
+            const [x, y, w, h] = photo.photo_rect;
+            const offset =
+              4 * (300 * Math.floor(10 + 2 * (y + h * 0.35)) + Math.floor(10 + 2 * (x + w / 2)));
+            const rgba = [...pixels.subarray(offset, offset + 4)];
+            assert(
+              rgba[0] > 225 && rgba[1] > 195 && rgba[2] > 160 && rgba[3] === 255,
+              JSON.stringify(rgba),
+            );
+          }
+          const removed = await fire("arrange", () => photoMenu("移除照片"));
+          assert(!cardOf(removed).photo_rect);
+          const withPhoto = await fire("undo", () => p.keyboard.press("Control+z"));
+          assert.equal(cardOf(withPhoto).href, photo.href);
+          await figure(source.id).locator("image").waitFor();
+          const hidden = await fire("arrange", () => card.selectOption("rectangle"));
+          assert(!cardOf(hidden).photo_rect);
+          const back = await fire("arrange", () => card.selectOption("org_portrait"));
+          assert.equal(cardOf(back).href, photo.href);
+          assert(cardOf(back).photo_rect[3] < source.height * 0.55);
+          await fire("arrange", () => card.selectOption("org_card"));
+          assert((await call("export_svg", {})).includes(photo.href));
+          assert((await call("export_pdf")).includes("/Subtype/Image"));
           await btn("字段映射", toolbar).click();
           const fields = p.getByRole("dialog").filter({ hasText: "字段映射" });
           await fields
@@ -364,7 +428,7 @@ try {
           assert(reset.items.some((e) => e.raw_text === "测试组" && !e.properties));
           await fire("redo", () => p.keyboard.press("Control+Shift+z"));
           await p.keyboard.press("Escape");
-          await btn("添加下属", toolbar).waitFor({state:"detached"});
+          await btn("添加下属", toolbar).waitFor({ state: "detached" });
           const picked = await fire("selection_pick", () => figure(source.id).click());
           assert.deepEqual(picked.selection.ids, [source.id]);
           await btn("添加下属", toolbar).waitFor();
@@ -450,6 +514,27 @@ try {
   await withBridge(db, async (call) => {
     const org = await call("doc_open", { id: orgId, zoom: 1 });
     assert.equal(org.scene.items.find((e) => e.raw_text === "研发一组").properties[0].value, "甲");
+    const card = org.scene.items.find((e) => e.photo_rect);
+    assert(card && card.raw_text === "股东大会");
+    const original = await call("asset_get", { id: card.href.slice(6) });
+    const file = await call("project", { kind: "export", id: orgId });
+    const copy = await call("project", { kind: "import", data: file.data });
+    const copied = copy.scene.items.find((e) => e.photo_rect);
+    assert.equal(copied.href, card.href); // 同库导入按字节去重
+    assert.notEqual(copied.id, card.id);
+    exportedPhoto = { file, card, original };
+    assert.equal(
+      (await call("asset_get", { id: copied.href.slice(6) })).data_url,
+      original.data_url,
+    );
+    await call("selection_pick", {
+      x: copied.x + copied.width / 2,
+      y: copied.y + copied.height / 2,
+      zoom: 1,
+      additive: false,
+    });
+    const dupe = await call("clipboard", { action: "duplicate", zoom: 1 });
+    assert.equal(dupe.items.filter((e) => e.href === copied.href).length, 2);
     const mind = await call("doc_open", { id: mindId, zoom: 1 });
     assert(mind.scene.items.some((e) => e.topic_mark === "star" && e.raw_text === "渠道合作"));
     assert(mind.scene.items.some((e) => e.topic_relation));
@@ -470,6 +555,13 @@ try {
       id: scene.items.find((e) => e.kind === "image").href.slice(6),
     });
     assert(Buffer.from(data_url.split(",")[1], "base64").toString().includes("local-chart-v1"));
+  });
+  await withBridge(join(root, "independent.db"), async (call) => {
+    const { file, card, original } = exportedPhoto;
+    const imported = await call("project", { kind: "import", data: file.data });
+    const copy = imported.scene.items.find((e) => e.photo_rect);
+    assert.notEqual(copy.href, card.href);
+    assert.equal((await call("asset_get", { id: copy.href.slice(6) })).data_url, original.data_url);
   });
   console.log("workspace smoke passed");
 } catch (e) {

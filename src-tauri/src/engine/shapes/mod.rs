@@ -181,6 +181,38 @@ impl From<Arc<StencilDef>> for Geometry {
 }
 
 impl Geometry {
+    pub fn supports_photo(&self) -> bool {
+        matches!(
+            self,
+            Self::Builtin(ShapeKind::OrgCard | ShapeKind::OrgPortrait)
+        )
+    }
+
+    /// 照片与外框一起变换，局部位置取符号表中预留的非文字区域。
+    pub fn photo_slot(
+        &self,
+        w: f64,
+        h: f64,
+        photo: &super::org::CardPhoto,
+    ) -> Option<(Bounds, String)> {
+        if !self.supports_photo() || photo.width == 0 || photo.height == 0 {
+            return None;
+        }
+        let [left, top, ..] = self.builtin()?.def().text_inset;
+        let (width, height, divider) = if left > 0.0 {
+            (left * w, h, format!("M{} 0 V{}", num(left * w), num(h)))
+        } else {
+            (w, top * h, format!("M0 {} H{}", num(top * h), num(w)))
+        };
+        let (pw, ph) = (f64::from(photo.width), f64::from(photo.height));
+        let scale = (width / pw).min(height / ph) * 0.90;
+        let (x, y) = (pw * scale, ph * scale);
+        Some((
+            Bounds::from_rect((width - x) / 2., (height - y) / 2., x, y),
+            divider,
+        ))
+    }
+
     /// 元素的几何来源：元素引用的符号包符号（已装载）优先，连同它声明的连接点；装载不到时
     /// 退回内置的 `shape`（按替身画，内容不丢）。没引用符号包的元素就是它自己的 `shape`。
     pub fn of(shape: &ShapeElement) -> Self {

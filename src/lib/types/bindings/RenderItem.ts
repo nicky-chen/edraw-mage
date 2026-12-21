@@ -141,7 +141,7 @@ text_wrap?: boolean,
  */
 auto_fit?: AutoFit, 
 /**
- * 图片的引用（只有图片有）：`asset:<资源 id>`，不是能直接画的地址——前端第一次见到一个资源时
+ * 图片元素或组织图卡片照片的引用：`asset:<资源 id>`，不是能直接画的地址——前端第一次见到一个资源时
  * 经 `asset_get` 取回字节，之后按这个 id 复用。渲染项里只带引用，手势帧就不必反复传图片数据。
  * 旧数据没有这个字段时按 `None`。
  */
@@ -180,4 +180,4 @@ arrow_scale?: number, links?: Array<LinkEntry>, note_content?: NoteContent,
 /**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
-shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, compound?: CompoundLine, stroke_gradient?: LinearGradient, stroke_outline?: string, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, topic_relation?: boolean, };
+shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, compound?: CompoundLine, stroke_gradient?: LinearGradient, stroke_outline?: string, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, topic_relation?: boolean, photo_rect?: [number, number, number, number], };

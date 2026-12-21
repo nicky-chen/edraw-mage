@@ -215,8 +215,26 @@ pub fn layout_preview(
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     handle_layout_preview(&mut guard, req)
 }
+fn check_photo(state: &EngineState, photo: &crate::engine::org::CardPhoto) -> AppResult<()> {
+    if photo.width == 0
+        || photo.height == 0
+        || !state
+            .db
+            .matches_image(&photo.asset_id, photo.width, photo.height)?
+    {
+        return Err(AppError::InvalidInput("无效的卡片照片".into()));
+    }
+    Ok(())
+}
+
 pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
+    if let ArrangeAction::SetCardPhoto {
+        photo: Some(photo), ..
+    } = &req.action
+    {
+        check_photo(state, photo)?;
+    }
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?.clone();
@@ -399,6 +417,9 @@ fn plan_arrange(
         ArrangeAction::Lane { action } => crate::engine::lanes::edit(page, &selected, action),
         ArrangeAction::Boolean { operation } => {
             crate::engine::boolean::apply(page, &selected, operation)?
+        }
+        ArrangeAction::SetCardPhoto { ref id, ref photo } => {
+            crate::engine::org::set_photo(page, &movable, id, photo.clone())?
         }
         ArrangeAction::MapCards {
             ref property,
@@ -921,6 +942,11 @@ pub fn handle_clipboard_import(
         }
     };
     for item in &imported {
+        if let Element::Shape(card) = item {
+            if let Some(photo) = &card.photo {
+                check_photo(state, photo)?;
+            }
+        }
         if let Some(fields) = &item.base().properties {
             crate::engine::shape_data::validate(fields)?;
         }

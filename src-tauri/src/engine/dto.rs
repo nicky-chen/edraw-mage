@@ -679,6 +679,10 @@ pub enum ArrangeAction {
     TopicRelation {
         target: String,
     },
+    SetCardPhoto {
+        id: String,
+        photo: Option<super::org::CardPhoto>,
+    },
     MapCards {
         property: Option<String>,
         rows: Vec<super::org::CardUpdate>,

@@ -907,11 +907,11 @@ impl<'a> PagePainter<'a> {
         // 先元素框内的变换、再平移到页面位置（与界面 `translate(x y) rotate(…)` 的作用顺序一致）
         let matrix = local.then(&placement);
         // 图片元素：把资源按元素框铺满（图片的 y 轴在 PDF 里朝上，局部矩阵再翻一次）
-        if let Some(asset) = item
+        let image_asset = item
             .href
             .as_deref()
-            .and_then(|href| href.strip_prefix("asset:"))
-        {
+            .and_then(|href| href.strip_prefix("asset:"));
+        if let (Some(asset), None) = (image_asset, item.photo_rect) {
             if let Some(image) = self.raster.get(asset) {
                 self.image(asset, image.size(), item.width, item.height, &matrix);
             }
@@ -970,6 +970,17 @@ impl<'a> PagePainter<'a> {
                     marker,
                     matrix,
                     parse_color(&with_opacity(&item.stroke, item.stroke_opacity)),
+                );
+            }
+        }
+        if let (Some(asset), Some([x, y, w, h])) = (image_asset, item.photo_rect) {
+            if let Some(image) = self.raster.get(asset) {
+                self.image(
+                    asset,
+                    image.size(),
+                    w,
+                    h,
+                    &Affine::translate(x, y).then(&matrix),
                 );
             }
         }

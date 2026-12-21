@@ -2378,6 +2378,11 @@
     "hint": "Choose an XLSX up to 5 MB. Titles and matching columns on sheet 1 are used. Other columns are appended. Formatting and formulas are omitted."
   },
   "cards": {
+    "photo": "Photo",
+    "addPhoto": "Add photo",
+    "changePhoto": "Replace photo",
+    "removePhoto": "Remove photo",
+    "photoError": "Could not load photo. Check its format and size.",
     "map": "Map fields",
     "hint": "First row contains headers. Empty cells clear mapped text fields.",
     "choose": "Open CSV / TSV",

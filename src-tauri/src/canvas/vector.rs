@@ -131,7 +131,7 @@ impl Resources {
         if !inner {
             self.shadow(&mut scene, i, local, &path)?;
         }
-        if let Some(k) = &i.href {
+        if let (Some(k), None) = (&i.href, i.photo_rect) {
             let (_, img) = self.images.get(k).ok_or_else(|| unavailable("图片缺失"))?;
             scene.draw_image(
                 img,
@@ -154,6 +154,17 @@ impl Resources {
             scene.fill(Fill::NonZero, t, &brush, Some(Affine::scale(0.25)), &path);
         } else if let Some(fill) = &i.fill {
             scene.fill(Fill::NonZero, t, color(fill, i.fill_opacity)?, None, &path);
+        }
+        if let (Some(k), Some([x, y, w, h])) = (&i.href, i.photo_rect) {
+            let (_, img) = self.images.get(k).ok_or_else(|| unavailable("照片缺失"))?;
+            scene.draw_image(
+                img,
+                t * Affine::translate((x, y))
+                    * Affine::scale_non_uniform(
+                        w / img.image.width as f64,
+                        h / img.image.height as f64,
+                    ),
+            );
         }
         if inner {
             self.shadow(&mut scene, i, local, &path)?;

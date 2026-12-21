@@ -2,6 +2,8 @@ import { connectedShapes, hasLanes } from "@/lib/templateWorkspace";
 import { useState, useRef } from "react";
 import { ChevronDown } from "lucide-react";
 import { ContextMenu, type ContextMenuEntry } from "@/components/ui/ContextMenu";
+import { chooseImage, readImagePick } from "@/lib/imageAssets";
+import { assetUpload } from "@/lib/ipc";
 import { CardMapping } from "./CardMapping";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
@@ -233,6 +235,9 @@ export function DiagramTools({
           ))}
         </select>
       )}
+      {ws.category === "org" && (item.shape === "org_card" || item.shape === "org_portrait") && (
+        <PhotoMenu key={"photo" + item.id} item={item} arrange={arrange} />
+      )}
       {(ws.category === "org" || ws.category === "mindmap") && (
         <TreeSelect key={item.id} topics={ws.category === "mindmap"} />
       )}
@@ -376,6 +381,67 @@ function TopicNumbers({ item }: { item: RenderItem }) {
     },
   );
   return <DiagramMenu label={t("diagram.numbers.title")} items={items} />;
+}
+
+function PhotoMenu({
+  item,
+  arrange,
+}: {
+  item: RenderItem;
+  arrange: (action: ArrangeAction) => Promise<SceneDto | null>;
+}) {
+  const { t } = useTranslation();
+  const [pending, wait] = useState(false);
+  const [error, fail] = useState(false);
+  const change = async (remove: boolean) => {
+    if (pending) return;
+    wait(true);
+    fail(false);
+    try {
+      let photo = null;
+      if (!remove) {
+        const pick = await chooseImage();
+        if (!pick) return;
+        const { id, width, height } = await assetUpload(await readImagePick(pick));
+        photo = { asset_id: id, width, height };
+      }
+      const result = await arrange({ kind: "set_card_photo", id: item.id, photo });
+      if (!result) fail(true);
+    } catch {
+      fail(true);
+    } finally {
+      wait(false);
+    }
+  };
+  const disabled = pending || item.protection?.style;
+  return (
+    <>
+      <DiagramMenu
+        label={t("cards.photo")}
+        items={[
+          {
+            kind: "item",
+            id: "choose",
+            label: t(item.photo_rect ? "cards.changePhoto" : "cards.addPhoto"),
+            disabled,
+            onPick: () => void change(false),
+          },
+          {
+            kind: "item",
+            id: "remove",
+            label: t("cards.removePhoto"),
+            disabled: disabled || !item.photo_rect,
+            onPick: () => void change(true),
+          },
+        ]}
+      />
+      {error && (
+        <span className="self-center px-1 text-destructive" role="alert">
+          {t("cards.photoError")}
+        </span>
+      )}
+    </>
+  );
 }
 
 function DiagramMenu({

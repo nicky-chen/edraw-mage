@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { ImageNode } from "./ImageNode";
+import { CardImage, ImageNode } from "./ImageNode";
 import { ExpandedNotes, MetaBadges } from "./MetaBadges";
 import type { PaintFrame } from "./paintFrame";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
@@ -334,6 +334,7 @@ export function ItemNode({
       )}
       {(!item.shadow || item.perspective || !item.path) && outline(item.kind === "text" ? textTransform : shapeTransform)}
       {/* 形状的细节线（分隔线、折角）：只描边，跟随图形的位移、旋转与镜像 */}
+      {item.photo_rect && <CardImage item={item} transform={shapeTransform} />}
       {item.detail_path && (
         <path
           d={item.detail_path}

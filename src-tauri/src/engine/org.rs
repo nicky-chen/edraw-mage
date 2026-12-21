@@ -19,6 +19,34 @@ pub struct CardUpdate {
     pub fields: Vec<(String, String)>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/CardPhoto.ts")]
+pub struct CardPhoto {
+    pub asset_id: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub fn set_photo(
+    page: &Page,
+    selected: &[Element],
+    id: &str,
+    photo: Option<CardPhoto>,
+) -> AppResult<ops::ChangeSet> {
+    let [Element::Shape(card)] = selected else {
+        return Ok(Default::default());
+    };
+    if card.base.id != id
+        || card.base.protection.style
+        || !super::shapes::Geometry::of(card).supports_photo()
+    {
+        return Ok(Default::default());
+    }
+    let mut card = card.clone();
+    card.photo = photo.map(Box::new);
+    ops::update_elements(page, &[Element::Shape(card)])
+}
+
 pub fn update(
     page: &Page,
     property: Option<&str>,
@@ -129,6 +157,46 @@ pub fn reflow(page: &Page, selected: &[String], right: bool) -> AppResult<ops::C
 mod tests {
     use super::*;
     use crate::engine::templates;
+
+    #[test]
+    fn photos_respect_card_layout_and_protection() {
+        use crate::engine::shapes::{Geometry, ShapeKind};
+        let mut doc = templates::document_of("org_company").unwrap();
+        let page = &mut doc.pages[0];
+        let Element::Shape(card) = &mut page.elements[0] else {
+            panic!()
+        };
+        let id = card.base.id.clone();
+        let photo = CardPhoto {
+            asset_id: "local".into(),
+            width: 640,
+            height: 320,
+        };
+        assert!(!Geometry::of(card).supports_photo());
+        card.shape = ShapeKind::OrgCard;
+        let (rect, _) = Geometry::of(card).photo_slot(100., 80., &photo).unwrap();
+        assert!(rect.max_x < 32. && rect.min_x > 0.);
+        assert!((rect.width() / rect.height() - 2.).abs() < 1e-8);
+        card.shape = ShapeKind::OrgPortrait;
+        let (rect, _) = Geometry::of(card).photo_slot(100., 80., &photo).unwrap();
+        assert!(rect.max_y < 44. && rect.min_y > 0.);
+        let change = set_photo(page, &page.elements[..1], &id, Some(photo.clone())).unwrap();
+        assert_eq!(change.elements.len(), 1);
+        assert!(
+            set_photo(page, &page.elements[..1], "changed", Some(photo.clone()))
+                .unwrap()
+                .elements
+                .is_empty()
+        );
+        let Element::Shape(card) = &mut page.elements[0] else {
+            panic!()
+        };
+        card.base.protection.style = true;
+        assert!(set_photo(page, &page.elements[..1], &id, Some(photo))
+            .unwrap()
+            .elements
+            .is_empty());
+    }
 
     fn row(key: &str, name: &str) -> CardUpdate {
         CardUpdate {

@@ -79,6 +79,10 @@ fn embedded_images(state: &EngineState, doc: &Document) -> HashMap<String, Embed
         for element in &page.elements {
             if let Element::Image(image) = element {
                 add(&image.asset_id);
+            } else if let Element::Shape(card) = element {
+                if let Some(photo) = &card.photo {
+                    add(&photo.asset_id);
+                }
             }
         }
         if let Some(image) = &page.background_image {

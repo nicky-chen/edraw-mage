@@ -2002,6 +2002,7 @@ mod tests {
                 table_cell: None,
                 vertical_lane: None,
                 topic_mark: None,
+                photo: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2463,6 +2464,7 @@ mod tests {
                 table_cell: None,
                 vertical_lane: None,
                 topic_mark: None,
+                photo: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2633,6 +2635,7 @@ mod tests {
                 table_cell: None,
                 vertical_lane: None,
                 topic_mark: None,
+                photo: None,
             }));
         }
         (doc, "p1".to_string())
