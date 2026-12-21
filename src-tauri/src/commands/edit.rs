@@ -959,8 +959,19 @@ pub fn handle_scene_interaction(
             start_gesture(state, r)?;
             let editor = editor_of_mut(state)?;
             prepare_plan(editor, base.bounds.iter().copied())?;
-            if let Some(plan) = &mut editor.render_plan {
+            if let Some(mut plan) = editor.render_plan.take() {
+                if let Some(Gesture::Move { originals, .. }) = &editor.gesture {
+                    if let [one] = originals.as_slice() {
+                        plan.track_edges(
+                            active_page(editor)?,
+                            &editor.graph.borrow(),
+                            &one.base().id,
+                            &base,
+                        );
+                    }
+                }
                 plan.source = Some(base);
+                editor.render_plan = Some(plan);
             }
             zoom
         }

@@ -320,6 +320,15 @@ mod tests {
         });
         let pixels = render(&i, Default::default());
         assert!(px(&pixels, 8)[0] > 200 && px(&pixels, 30)[2] > 200 && px(&pixels, 38)[3] > 100);
+        let original = i.shadow.clone();
+        i.shadow.as_mut().unwrap().opacity = 0.;
+        let cleared = render(&i, Default::default());
+        assert_eq!(px(&cleared, 38)[3], 0);
+        i.shadow = original;
+        i.x += 3.;
+        let moved = render(&i, Default::default());
+        assert_eq!(px(&moved, 41), px(&pixels, 38));
+        i.x -= 3.;
         i.gradient = None;
         i.shadow = None;
         i.pattern = Some(fill_tiles::paint(
@@ -332,6 +341,11 @@ mod tests {
         assert!(
             (6..32).any(|x| px(&pixels, x)[0] < 200) && (6..32).any(|x| px(&pixels, x)[0] > 240)
         );
+        let tile = i.pattern.as_mut().unwrap();
+        tile.background = "#ff0000".into();
+        tile.foreground = "#ff0000".into();
+        let changed = render(&i, Default::default());
+        assert_eq!(px(&changed, 18), [255, 0, 0, 255]);
         i.pattern = None;
         i.fill = None;
         i.href = Some("asset:fixture".into());

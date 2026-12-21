@@ -268,38 +268,7 @@ fn dense_routes_and_effects() {
     let mut state = EngineState::in_memory();
     commands::doc::handle_doc_new(&mut state, from_value(json!({})).unwrap()).unwrap();
     let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
-    for i in 0..1500 {
-        let (x, y) = ((i % 50) as f64 * 520., (i / 50) as f64 * 420.);
-        let mut node = |dx, dy, port| {
-            let s = ShapeElement::new(x + dx, y + dy, 40., 32., ShapeKind::Rectangle);
-            let element_id = s.base.id.clone();
-            page.elements.push(Element::Shape(s));
-            Endpoint::Port {
-                element_id,
-                port: PortRef::Index { index: port },
-            }
-        };
-        let a = node(0., 160., 1);
-        let b = node(360., 160., 3);
-        let c = node(180., 0., 2);
-        let d = node(180., 320., 0);
-        node(80., 160., 0);
-        for (start, end) in [(a, b), (c, d)] {
-            page.elements.push(Element::Connector(ConnectorElement {
-                base: ElementBase::new(0., 0., 0., 0.),
-                connector: ConnectorKind::Orthogonal,
-                start,
-                end,
-                waypoints: Vec::new(),
-                style: LineStyle::default(),
-                text: None,
-                avoid: true,
-                added: None,
-                lane_divider: None,
-                samples: Vec::new(),
-            }));
-        }
-    }
+    connect_groups(page, 1500);
     for jump in [None, Some(LineJumpStyle::Arc)] {
         page.line_jump = jump;
         let start = Instant::now();
@@ -316,6 +285,8 @@ fn dense_routes_and_effects() {
         let sample = paths.iter().take(2).collect::<Vec<_>>();
         eprintln!("routes=3000 jump={jump:?} elapsed={elapsed:?} sample={sample:?}");
     }
+    check_edge_move(&mut state, 4, true);
+    let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
     page.elements.clear();
     page.line_jump = None;
     for i in 0..240 {
@@ -394,4 +365,140 @@ fn dense_routes_and_effects() {
     let moved = start.elapsed();
     assert_ne!(pixels, changed);
     eprintln!("effects=240 cold={cold:?} warm={warm:?} moved={moved:?}");
+}
+
+fn connect_groups(page: &mut crate::engine::model::Page, count: usize) {
+    use crate::engine::model::*;
+    for i in 0..count {
+        let (x, y) = ((i % 50) as f64 * 520., (i / 50) as f64 * 420.);
+        let mut node = |dx, dy, port| {
+            let s = ShapeElement::new(x + dx, y + dy, 40., 32., ShapeKind::Rectangle);
+            let element_id = s.base.id.clone();
+            page.elements.push(Element::Shape(s));
+            Endpoint::Port {
+                element_id,
+                port: PortRef::Index { index: port },
+            }
+        };
+        let a = node(0., 160., 1);
+        let b = node(360., 160., 3);
+        let c = node(180., 0., 2);
+        let d = node(180., 320., 0);
+        node(80., 160., 0);
+        for (start, end) in [(a, b), (c, d)] {
+            page.elements.push(Element::Connector(ConnectorElement {
+                base: ElementBase::new(0., 0., 0., 0.),
+                connector: ConnectorKind::Orthogonal,
+                start,
+                end,
+                waypoints: Vec::new(),
+                style: LineStyle::default(),
+                text: None,
+                avoid: true,
+                added: None,
+                lane_divider: None,
+                samples: Vec::new(),
+            }));
+        }
+    }
+}
+
+fn check_edge_move(state: &mut EngineState, slot: usize, large: bool) {
+    use crate::engine::render;
+    let editor = state.editor.as_mut().unwrap();
+    editor.selection = vec![editor.doc.pages[0].elements[slot].base().id.clone()];
+    editor.numbers.update(&mut editor.doc);
+    state.db.save_document(&editor.doc).unwrap();
+    let scene = commands::scene_snapshot(state, 1.).unwrap();
+    let run = |state: &mut EngineState, key: &str, kind: &str, request| {
+        edit::handle_scene_interaction(state,from_value(json!({"key":key,"doc_id":scene.doc.id,"page_id":scene.page.id,"action":{"kind":kind,"request":request}})).unwrap()).unwrap().unwrap()
+    };
+    let mut key = scene.scene_key.unwrap();
+    let mut times = Vec::new();
+    let mut largest = 0;
+    for cancel in [true, false] {
+        let start = run(
+            state,
+            &key,
+            "begin",
+            json!({"kind":{"kind":"move"},"x":80,"y":160,"zoom":1}),
+        );
+        let mut point = json!({});
+        for (x, y) in [
+            (80, 48),
+            (610, 175),
+            (715, 155),
+            (90, 130),
+            (83, 157),
+            (90, 60),
+        ] {
+            point = json!({"x":x,"y":y,"zoom":1,"snap":true});
+            let t = Instant::now();
+            let delta = edit::handle_gesture_frame(
+                state,
+                from_value(json!({"token":start.token,"point":point})).unwrap(),
+            )
+            .unwrap()
+            .unwrap();
+            times.push(t.elapsed());
+            largest = largest.max(delta.items.len());
+            assert!(
+                delta.items.len() < 12,
+                "局部移动回传了 {} 个图元",
+                delta.items.len()
+            );
+            let editor = state.editor.as_ref().unwrap();
+            if !large || x == 610 {
+                let all = render::render_page(&editor.doc.pages[0], &state.fonts);
+                assert_eq!(delta.content_bounds, render::content_extent(&all, None));
+                let graph = editor.graph.borrow();
+                for (initial, item) in scene.items.iter().zip(&all) {
+                    assert_eq!(
+                        delta
+                            .items
+                            .iter()
+                            .find(|e| e.id == item.id)
+                            .unwrap_or(initial),
+                        item
+                    );
+                    assert_eq!(&graph.get(&item.id).unwrap().1, item);
+                }
+            }
+        }
+        let done = if cancel {
+            run(state, &start.token, "cancel", json!({"zoom":1}))
+        } else {
+            run(state, &start.token, "end", point)
+        };
+        key = done.scene_key.unwrap();
+        let editor = state.editor.as_ref().unwrap();
+        let all = render::render_page(&editor.doc.pages[0], &state.fonts);
+        let graph = editor.graph.borrow();
+        for item in &all {
+            assert_eq!(&graph.get(&item.id).unwrap().1, item);
+        }
+    }
+    times.sort();
+    eprintln!(
+        "edge_drag frames={} p50={:?} largest={largest}",
+        times.len(),
+        times[times.len() / 2]
+    );
+    let restored = edit::handle_undo(state, from_value(json!({"zoom":1})).unwrap()).unwrap();
+    assert!(restored.items == scene.items);
+}
+
+#[test]
+fn local_route_updates_match_full_repaint() {
+    use crate::engine::model::LineJumpStyle;
+    for jump in [None, Some(LineJumpStyle::Arc), Some(LineJumpStyle::Gap)] {
+        for slot in [0, 4] {
+            let mut state = EngineState::in_memory();
+            commands::doc::handle_doc_new(&mut state, from_value(json!({})).unwrap()).unwrap();
+            let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+            connect_groups(page, 36);
+            page.line_jump = jump;
+            check_edge_move(&mut state, slot, false);
+        }
+    }
 }

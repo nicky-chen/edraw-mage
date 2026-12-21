@@ -57,6 +57,11 @@ with sqlite3.connect(sys.argv[1]) as db:
       const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
       p.setDefaultTimeout(large ? 90000 : 15000);
       const restoreStart = performance.now();
+      p.on("response", (response) => {
+        if (!response.url().endsWith("/ipc/doc_restore")) return;
+        const length = Number(response.headers()["content-length"]);
+        if (length > 0) metrics.restoreBytes = length;
+      });
       const errors = [];
       p.on("pageerror", (e) => errors.push(e.message));
       await p.goto(url);
@@ -75,6 +80,7 @@ with sqlite3.connect(sys.argv[1]) as db:
         );
       await painted();
       metrics.openMs = Math.round(performance.now() - start);
+      metrics.startToOverviewMs = Math.round(performance.now() - restoreStart);
       metrics.overviewMounted = await nodes.count();
       const slider = p.locator("input.status-zoom");
       const percent = await slider.inputValue();

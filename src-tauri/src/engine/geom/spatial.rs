@@ -2,6 +2,7 @@
 //! 保持等距障碍、跨线归属的优先级。长线和容器各存一份。
 use super::Bounds;
 
+#[derive(Debug)]
 struct Node {
     area: Bounds,
     start: usize,
@@ -9,6 +10,7 @@ struct Node {
     children: Option<[usize; 2]>,
 }
 
+#[derive(Debug)]
 pub(crate) struct BoxIndex {
     entries: Vec<(usize, Bounds)>,
     nodes: Vec<Node>,

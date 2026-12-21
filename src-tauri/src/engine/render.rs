@@ -7,6 +7,7 @@
 //! 前端对整个渲染项套 `translate(x, y) rotate(角度, w/2, h/2)`，镜像再加 scale。
 //! 文字行不参与镜像——翻转图形时文字保持可读。
 
+mod edge_move;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -507,6 +508,7 @@ impl SceneBase {
 /// 手势期间只替换可能变化的图元。索引在复制、新建线之后生成，在手势落位前有效。
 #[derive(Debug)]
 pub(crate) struct GestureRenderPlan {
+    edges: Option<edge_move::EdgeMove>,
     pub indexed_move: Option<usize>,
     indices: Vec<usize>,
     fixed: Option<Bounds>,
@@ -526,8 +528,20 @@ pub(crate) fn follows_selection(e: &Element, moving: &std::collections::HashSet<
 }
 
 impl GestureRenderPlan {
+    pub(crate) fn track_edges(
+        &mut self,
+        page: &Page,
+        graph: &super::scene::SceneGraph,
+        id: &str,
+        base: &SceneBase,
+    ) {
+        if self.indexed_move.is_none() {
+            self.edges = edge_move::EdgeMove::new(page, graph, id, base);
+        }
+    }
     pub fn single_move(index: usize, fixed: Option<Bounds>) -> Self {
         Self {
+            edges: None,
             indexed_move: Some(index),
             indices: vec![index],
             fixed,
@@ -587,6 +601,7 @@ impl GestureRenderPlan {
             }
         }
         Self {
+            edges: None,
             indexed_move: None,
             indices,
             fixed,
@@ -598,6 +613,13 @@ impl GestureRenderPlan {
 
     // 静止图形共用起手时的呈现框；被障碍改道的其他线仍按当下的路线吸附。
     pub fn snap_bounds(&self, page: &Page) -> std::borrow::Cow<'_, [Bounds]> {
+        if let Some(edges) = &self.edges {
+            return std::borrow::Cow::Owned(edges.snap(
+                page,
+                &self.stationary,
+                &self.changing_edges,
+            ));
+        }
         let mut bounds = std::borrow::Cow::Borrowed(self.stationary.as_slice());
         let routes = (!self.changing_edges.is_empty())
             .then(|| RouteIndex::build(page))
@@ -617,6 +639,13 @@ impl GestureRenderPlan {
         page: &Page,
         measurer: &dyn TextMeasurer,
     ) -> (Vec<RenderItem>, Option<Bounds>) {
+        if let Some(result) = self
+            .edges
+            .as_ref()
+            .and_then(|edges| edges.frame(page, measurer, self))
+        {
+            return result;
+        }
         if self.indices.is_empty() {
             return (Vec::new(), self.fixed);
         }
@@ -1432,7 +1461,9 @@ fn path_label(
 }
 
 /// 同一批线路共用端点表和可见障碍。表只在该页不可变期间有效。
+#[derive(Debug)]
 pub(super) struct RouteIndex {
+    moving: Option<usize>,
     ids: std::collections::HashMap<String, usize>,
     obstacles: super::geom::spatial::BoxIndex,
 }
@@ -1458,6 +1489,7 @@ impl RouteIndex {
         }
         Some(Self {
             ids,
+            moving: None,
             obstacles: super::geom::spatial::BoxIndex::new(boxes),
         })
     }
@@ -1480,6 +1512,12 @@ impl RouteIndex {
             } else {
                 self.obstacles.query(routing::corridor(a, b))
             };
+        if let Some(slot) = self.moving {
+            candidates.retain(|e| e.0 != slot);
+            let b = super::geom::element_bounds(page.elements[slot].base());
+            let at = candidates.partition_point(|e| e.0 < slot);
+            candidates.insert(at, (slot, b));
+        }
         candidates.retain(|(i,_)|![&c.start,&c.end].iter().any(|e|matches!(e,Endpoint::Port{element_id,..} if element_id==&page.elements[*i].base().id)));
         candidates.into_iter().map(|(_, b)| b).collect()
     }

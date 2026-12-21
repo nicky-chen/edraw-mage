@@ -34,13 +34,13 @@ use super::shapes::num;
 /// 记号的尺寸（pt）：弧的半径；断口在交叉点每一侧让开的距离。
 pub const JUMP_SIZE: f64 = 4.0;
 /// 两处交叉点相距不到这么多（pt）算同一处：一处只画一个记号。
-const SAME_CROSSING: f64 = 0.5;
+pub(super) const SAME_CROSSING: f64 = 0.5;
 /// 弧摊平成折线时的段数（命中与标注位置按它算）。
 const ARC_CHORDS: usize = 12;
 
 /// 整页的跨线记号：渲染一页前求一次（[`PageJumps::of`]），页面上每条连接线各取自己的。
 pub struct PageJumps {
-    pub(super) index: Option<render::RouteIndex>,
+    pub(super) index: Option<std::sync::Arc<render::RouteIndex>>,
     /// 页面的跳线样式；`None`（不画）时什么都不求。
     style: Option<LineJumpStyle>,
     /// 页面上每条连接线的路线（按元素 id）。求交叉得把全页的线都布出来，渲染连接线时就复用
@@ -82,12 +82,27 @@ impl PageJumps {
     /// 逐条与别的折线求交（先按外接框粗筛）。
     pub fn of(page: &Page) -> Self {
         let index = page.line_jump.and_then(|_| render::RouteIndex::build(page));
-        Self::build(page, index)
+        Self::build(page, index.map(std::sync::Arc::new), None)
     }
     pub(super) fn batch(page: &Page) -> Self {
-        Self::build(page, render::RouteIndex::build(page))
+        Self::build(
+            page,
+            render::RouteIndex::build(page).map(std::sync::Arc::new),
+            None,
+        )
     }
-    fn build(page: &Page, index: Option<render::RouteIndex>) -> Self {
+    pub(super) fn subset(
+        page: &Page,
+        index: std::sync::Arc<render::RouteIndex>,
+        slots: &std::collections::BTreeSet<usize>,
+    ) -> Self {
+        Self::build(page, Some(index), Some(slots))
+    }
+    fn build(
+        page: &Page,
+        index: Option<std::sync::Arc<render::RouteIndex>>,
+        slots: Option<&std::collections::BTreeSet<usize>>,
+    ) -> Self {
         let Some(style) = page.line_jump else {
             return Self {
                 index,
@@ -101,9 +116,10 @@ impl PageJumps {
         let routes: Vec<Option<Route>> = page
             .elements
             .iter()
-            .map(|element| match element {
-                Element::Connector(connector) => {
-                    Some(render::indexed_route(page, connector, index.as_ref()))
+            .enumerate()
+            .map(|(i, element)| match element {
+                Element::Connector(connector) if slots.is_none_or(|set| set.contains(&i)) => {
+                    Some(render::indexed_route(page, connector, index.as_deref()))
                 }
                 _ => None,
             })
@@ -159,7 +175,7 @@ impl PageJumps {
         self.routes
             .get(connector.base.id.as_str())
             .cloned()
-            .unwrap_or_else(|| render::indexed_route(page, connector, self.index.as_ref()))
+            .unwrap_or_else(|| render::indexed_route(page, connector, self.index.as_deref()))
     }
 
     /// 这条连接线画出来的样子：有记号的直角折线把记号并进路线，其余就是路线本身。
