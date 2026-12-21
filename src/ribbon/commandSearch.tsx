@@ -402,6 +402,18 @@ const COMMANDS: CommandEntry[] = [
     run: ({ actions }) => actions.setTool("text"),
   },
   {
+    id: "symbols.textFrame", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
+    labelKey:"symbolText.frame", run:({actions})=>actions.setTool("textFrame"),
+  },
+  {
+    id: "symbols.shapeText", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
+    labelKey:"symbolText.shape", run:({actions})=>actions.setTool("shapeText"),
+  },
+  {
+    id: "symbols.textAdjust", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
+    labelKey:"symbolText.adjust", run:({actions})=>actions.setTool("textAdjust"),
+  },
+  {
     id: "symbols.newLibrary",
     tab: "symbols",
     groupKey: "ribbon.groups.library",

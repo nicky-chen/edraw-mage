@@ -418,6 +418,10 @@ pub struct ShapeElement {
     /// 引擎下发的数据总带着它。）
     #[serde(default)]
     pub ports: Vec<CustomPort>,
+    /// 自定义文字区，按未镜像的元素单位框保存。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text_frame: Option<super::geom::Bounds>,
 }
 
 /// 自定义连接点：落在元素单位框里的比例坐标（0–1，随元素的尺寸、旋转与镜像），可以带名称。
@@ -446,6 +450,7 @@ impl ShapeElement {
             text: None,
             stencil: None,
             ports: Vec::new(),
+            text_frame: None,
         }
     }
 

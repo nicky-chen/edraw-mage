@@ -12,6 +12,46 @@ use crate::engine::protection::ProtectionAspect;
 /// 缩放后的最小尺寸（pt）。
 pub const MIN_SIZE: f64 = 1.0;
 
+/// 在图形的局部矩形内重画、平移或拉伸文字区。始终以按下时的文字区计算，防止连续更新累积误差。
+pub fn text_frame(
+    b: &ElementBase,
+    frame: super::Bounds,
+    anchor: Point,
+    point: Point,
+    create: bool,
+    handle: Option<Handle>,
+) -> super::Bounds {
+    let end = crate::engine::geom::to_local(b, point);
+    let (dx, dy) = handle.map(Handle::drag_direction).unwrap_or_default();
+    let axis = |a: f64, z: f64, start: f64, stop: f64, max: f64, dir: Option<f64>| {
+        let min = 8.0_f64.min(max);
+        if create {
+            let left = start.min(stop).clamp(0.0, max - min);
+            (left, start.max(stop).clamp(left + min, max.max(left + min)))
+        } else if let Some(sign) = dir {
+            let min = min.min(z - a);
+            if sign < 0.0 {
+                ((a + stop - start).clamp(0.0, (z - min).max(0.0)), z)
+            } else {
+                (a, (z + stop - start).clamp((a + min).min(max), max))
+            }
+        } else if handle.is_none() {
+            let delta = (stop - start).clamp(-a, (max - z).max(-a));
+            (a + delta, z + delta)
+        } else {
+            (a, z)
+        }
+    };
+    let (min_x, max_x) = axis(frame.min_x, frame.max_x, anchor.x, end.x, b.width, dx);
+    let (min_y, max_y) = axis(frame.min_y, frame.max_y, anchor.y, end.y, b.height, dy);
+    super::Bounds {
+        min_x,
+        min_y,
+        max_x,
+        max_y,
+    }
+}
+
 /// 等比缩放的倍率：取指针在「固定角 → 原对角」方向上的投影，让新矩形仍贴着这条对角线。
 /// 调用方保证 `width` / `height` 不小于 [`MIN_SIZE`]。
 fn fit_diagonal(pointer: Point, width: f64, height: f64, dir_x: f64, dir_y: f64) -> f64 {

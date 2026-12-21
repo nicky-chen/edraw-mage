@@ -27,4 +27,4 @@ avoid?: boolean,
  * 自由曲线：为真时这条连接线按自由曲线画（采样指针经过的位置，连成平滑曲线）。
  * 不给或为假按应用设置的「默认连接线」线型。旧调用不带这个字段。
  */
-freehand?: boolean, } | { "kind": "endpoint", connector: string, start_side: boolean, } | { "kind": "bend", connector: string, index: number | null, } | { "kind": "port", element: string, index: number, };
+freehand?: boolean, } | { "kind": "endpoint", connector: string, start_side: boolean, } | { "kind": "bend", connector: string, index: number | null, } | { "kind": "port", element: string, index: number, } | { "kind": "text_block", element: string, create: boolean, handle: Handle | null, };

@@ -439,6 +439,7 @@ mod tests {
     /// 符号包符号（直接构造，不走装载校验）：默认 100×100，轮廓写在单位框里。
     fn stencil(outline: &str) -> Geometry {
         Geometry::from(std::sync::Arc::new(crate::engine::stencil::StencilDef {
+            text_frame: None,
             id: "s".to_string(),
             name: "s".to_string(),
             width: 100.0,

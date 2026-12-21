@@ -72,6 +72,8 @@ struct StencilJson {
     details: String,
     #[serde(default)]
     filled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text_frame: Option<super::geom::Bounds>,
     /// 轮廓的填充规则；不写按 nonzero。
     #[serde(default)]
     fill: FillRule,
@@ -107,6 +109,7 @@ impl From<PackJson> for StencilPack {
                     outline: stencil.outline.clone(),
                     details: stencil.details.clone(),
                     filled: stencil.filled,
+                    text_frame: stencil.text_frame,
                 }
             })
             .collect();
@@ -140,6 +143,7 @@ impl Serialize for StencilPack {
                 outline: def.outline.clone(),
                 details: def.details.clone(),
                 filled: def.filled,
+                text_frame: def.text_frame,
                 fill: FILL_RULE,
                 connections: declared_ports(&self.source.id, def).to_vec(),
             })
@@ -596,6 +600,8 @@ pub struct StencilDef {
     /// 轮廓是否填充。
     #[serde(default)]
     pub filled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_frame: Option<super::geom::Bounds>,
 }
 
 /// 读入或校验符号包时发现的问题。
@@ -673,6 +679,7 @@ impl StencilPack {
                 || !stencil.height.is_finite()
                 || stencil.width <= 0.0
                 || stencil.height <= 0.0
+                || stencil.text_frame.is_some_and(|b| !shapes::valid_frame(b))
             {
                 return Err(StencilError::BadSize(stencil.id.clone()));
             }
@@ -965,6 +972,12 @@ pub fn symbol_from_shape(shape: &ShapeElement, name: &str) -> StencilDef {
         outline,
         details,
         filled: shape.style.fill.kind != FillKind::None,
+        text_frame: Some(shapes::relative_frame(
+            shapes::shape_text_box(shape),
+            &shape.base,
+            false,
+        ))
+        .filter(|f| shapes::valid_frame(*f)),
     }
 }
 
@@ -1167,6 +1180,7 @@ mod tests {
 
     fn stencil(id: &str, outline: &str, details: &str) -> StencilDef {
         StencilDef {
+            text_frame: None,
             id: id.to_string(),
             name: id.to_string(),
             width: 100.0,
@@ -1785,6 +1799,7 @@ mod tests {
                 notice: String::new(),
             },
             stencils: vec![StencilDef {
+                text_frame: None,
                 id: "card".to_string(),
                 name: "Card".to_string(),
                 width: 50.0,

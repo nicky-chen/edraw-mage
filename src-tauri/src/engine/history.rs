@@ -466,6 +466,7 @@ mod tests {
                 text: None,
                 stencil: None,
                 ports: Vec::new(),
+                text_frame: None,
             }));
         }
         doc

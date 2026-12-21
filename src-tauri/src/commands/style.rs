@@ -30,7 +30,7 @@ use crate::engine::model::{
 use crate::engine::ops;
 use crate::engine::protection::ProtectionAspect;
 use crate::engine::render;
-use crate::engine::shapes::Geometry;
+use crate::engine::shapes::shape_text_box;
 use crate::engine::text::TextMeasurer;
 use crate::engine::theme::validate_color;
 use crate::error::{AppError, AppResult};
@@ -533,11 +533,14 @@ fn shape_height_for_text(measurer: &dyn TextMeasurer, shape: &ShapeElement) -> O
         return None;
     }
     let base = &shape.base;
-    let (_, _, area_width, area_height) = Geometry::of(shape)
-        .flipped(base.flip_h, base.flip_v)
-        .text_rect(base.width, base.height);
+    let area = shape_text_box(shape);
+    let (area_width, area_height) = (area.width(), area.height());
     let block = render::text_block_height(measurer, text, area_width);
-    let needed = block + (base.height - area_height).max(0.0);
+    let needed = if shape.text_frame.is_some() && area_height > 0.0 {
+        block * base.height / area_height
+    } else {
+        block + (base.height - area_height).max(0.0)
+    };
     (needed > base.height + 0.5).then_some(needed)
 }
 

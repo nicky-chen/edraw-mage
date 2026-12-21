@@ -328,6 +328,11 @@ pub enum GestureKind {
         element: String,
         index: u32,
     },
+    TextBlock {
+        element: String,
+        create: bool,
+        handle: Option<Handle>,
+    },
 }
 
 /// `gesture_begin` 入参。

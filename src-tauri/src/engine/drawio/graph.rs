@@ -313,6 +313,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             },
             stencil: None,
             ports: vec![],
+            text_frame: None,
         }))
     }
 }

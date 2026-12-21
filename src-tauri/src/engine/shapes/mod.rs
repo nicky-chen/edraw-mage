@@ -1447,6 +1447,16 @@ pub(crate) fn outline_signed_distance(
 /// [`Geometry::flipped`] 得到的视图上的 [`Flipped::text_rect`]。
 pub fn text_rect(geometry: impl Into<Geometry>, width: f64, height: f64) -> (f64, f64, f64, f64) {
     let geometry = geometry.into();
+    if let Geometry::Stencil(def, _) = &geometry {
+        if let Some(frame) = def.text_frame {
+            return (
+                frame.min_x * width,
+                frame.min_y * height,
+                frame.width() * width,
+                frame.height() * height,
+            );
+        }
+    }
     // 符号包里的符号不知道哪里留得住文字：四周各让出一成
     let [left, top, right, bottom] = match geometry.builtin() {
         Some(kind) => kind.def().text_inset,
@@ -1461,6 +1471,63 @@ pub fn text_rect(geometry: impl Into<Geometry>, width: f64, height: f64) -> (f64
         (box_width - right * box_width - inset_x).max(0.0),
         (box_height - bottom * box_height - inset_y).max(0.0),
     )
+}
+
+pub fn valid_frame(b: Bounds) -> bool {
+    b.min_x >= 0.0
+        && b.min_y >= 0.0
+        && b.max_x <= 1.0
+        && b.max_y <= 1.0
+        && b.max_x > b.min_x
+        && b.max_y > b.min_y
+}
+
+pub fn relative_frame(b: Bounds, base: &super::model::ElementBase, unflip: bool) -> Bounds {
+    let w = b.width() / base.width;
+    let h = b.height() / base.height;
+    let x = if unflip && base.flip_h {
+        1.0 - b.max_x / base.width
+    } else {
+        b.min_x / base.width
+    };
+    let y = if unflip && base.flip_v {
+        1.0 - b.max_y / base.height
+    } else {
+        b.min_y / base.height
+    };
+    Bounds {
+        min_x: x.max(0.0),
+        min_y: y.max(0.0),
+        max_x: (x + w).min(1.0),
+        max_y: (y + h).min(1.0),
+    }
+}
+
+/// 文字区是局部显示坐标，和渲染项、编辑控件及符号保存共用。
+pub fn shape_text_box(shape: &ShapeElement) -> Bounds {
+    let b = &shape.base;
+    if let Some(frame) = shape.text_frame.filter(|f| valid_frame(*f)) {
+        let x = if b.flip_h {
+            1.0 - frame.max_x
+        } else {
+            frame.min_x
+        };
+        let y = if b.flip_v {
+            1.0 - frame.max_y
+        } else {
+            frame.min_y
+        };
+        return Bounds::from_rect(
+            x * b.width,
+            y * b.height,
+            frame.width() * b.width,
+            frame.height() * b.height,
+        );
+    }
+    let (x, y, w, h) = Geometry::of(shape)
+        .flipped(b.flip_h, b.flip_v)
+        .text_rect(b.width, b.height);
+    Bounds::from_rect(x, y, w, h)
 }
 
 #[cfg(test)]
@@ -1739,6 +1806,7 @@ mod tests {
     /// 等比的符号包符号（蝴蝶结：默认 80×100，路径写在单位框里；放进别的框时等比缩放后居中）。
     fn bow_tie() -> Geometry {
         Geometry::from(std::sync::Arc::new(super::StencilDef {
+            text_frame: None,
             id: "bow".to_string(),
             name: "bow".to_string(),
             width: 80.0,

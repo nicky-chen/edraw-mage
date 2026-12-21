@@ -126,6 +126,15 @@ pub enum Gesture {
         index: usize,
         grab_offset: Point,
     },
+    /// 在局部坐标中绘制、移动或缩放图形文字框。
+    TextBlock {
+        id: String,
+        original: Option<Bounds>,
+        anchor: Point,
+        frame: Bounds,
+        create: bool,
+        handle: Option<Handle>,
+    },
     /// 拖动图形上第 `index` 个自定义连接点（连接点工具）：`id` 是图形。`grab_offset` 同拐点，
     /// 连接点按「指针 − 偏移」走，按在标记的边上起拖不跳。
     Port {

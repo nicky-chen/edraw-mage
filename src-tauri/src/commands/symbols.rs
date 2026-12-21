@@ -322,6 +322,7 @@ mod tests {
                 notice: String::new(),
             },
             stencils: vec![crate::engine::stencil::StencilDef {
+                text_frame: None,
                 id: "hex".to_string(),
                 name: "六边形".to_string(),
                 width: 100.0,

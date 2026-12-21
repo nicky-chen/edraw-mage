@@ -875,6 +875,20 @@ function handleCursor(handle: Handle, rotation: number): string {
   return DIRECTION_CURSORS[Math.round(degrees / 45) % 4];
 }
 
+function canFrame(item: RenderItem | undefined): item is RenderItem {
+  return item?.kind==="shape" && !item.locked && !item.protection?.text && !item.protection?.select;
+}
+function TextFrameOverlay({item,zoom}:{item:RenderItem;zoom:number}) {
+  const b=item.text_box;
+  return <g data-text-frame={item.id} transform={itemTransform(item,false)} className="stroke-primary" strokeWidth={1/zoom}>
+    <rect x={b.min_x} y={b.min_y} width={b.max_x-b.min_x} height={b.max_y-b.min_y}
+      fill="transparent" strokeDasharray={`${4/zoom} ${2/zoom}`} className="cursor-move"/>
+    {([["nw",b.min_x,b.min_y],["ne",b.max_x,b.min_y],["sw",b.min_x,b.max_y],["se",b.max_x,b.max_y]] as const).map(([handle,x,y])=>
+      <circle key={handle} data-frame-handle={handle} cx={x} cy={y} r={4/zoom}
+       className={`fill-background ${handleCursor(handle,item.rotation)}`}/>)}
+  </g>;
+}
+
 /** 选中框：虚线随元素旋转、8 个缩放手柄 + 旋转手柄（位置与屏幕恒定尺寸都来自 Rust）。
  *  选区不可缩放（`resizable` 为假：选中有锁定的元素、或只有连接线）时不画缩放手柄；
  *  不可旋转（`rotatable` 为假：全部锁定、或没有一个单元转得了——组里任一成员锁了旋转整组都算）
@@ -1323,6 +1337,7 @@ function TextEditor({
       onContextMenu={(event) => event.stopPropagation()}
       className="absolute flex min-w-0 flex-col overflow-visible whitespace-pre-wrap break-words outline-none ring-1 ring-primary"
       style={{
+        pointerEvents:"auto",
         left: box.left,
         ...(hug
           ? {
@@ -1411,7 +1426,7 @@ function textBoxPlacement(item: RenderItem, zoom: number, origin: ViewportPoint)
 
 type Drag =
   | { kind: "idle" }
-  | { kind: "gesture"; moving: boolean; originPan: Point }
+  | { kind: "gesture"; moving: boolean; originPan: Point; editAfter?: string }
   /** 平移视口（空格 / 中键拖拽）：不发手势，只改前端的平移偏移。 */
   | { kind: "pan" }
   /** 绘图 / 文本工具按下了：拖出橡皮筋预览（纯视图，不等引擎往返），松手才落图形 / 文本框。
@@ -1951,6 +1966,12 @@ export function CanvasStage({
   const hollowSelected = (item: RenderItem) =>
     item.kind === "shape" && item.fill === null && selectedIds.has(item.id);
   const focusId = scene?.selection?.ids.length === 1 ? scene.selection.ids[0] : null;
+  const frameTool = tool==="textFrame" || tool==="shapeText" || tool==="textAdjust";
+  const frameTarget = frameTool && focusId ? scene?.items.find(item=>item.id===focusId) : undefined;
+  const enterFrame = (id:string) => {
+    if (!repeatTool && tool!=="textAdjust") onToolChange(tool==="textFrame"?"textAdjust":"select");
+    onEditingChange(id);
+  };
   const selectedConnector =
     focusId !== null
       ? scene?.items.find((item) => item.id === focusId && item.kind === "connector")
@@ -2192,7 +2213,8 @@ export function CanvasStage({
     }
     if (copy) previewIds.current = begun?.selection?.ids ?? [];
     const released = takeEarlyRelease();
-    drag.current = released ? { kind: "idle" } : { kind: "gesture", moving, originPan };
+    const editAfter=pending.gesture.kind==="text_block" && pending.gesture.create ? pending.gesture.element : undefined;
+    drag.current = released ? { kind: "idle" } : { kind: "gesture", moving, originPan, editAfter };
     if (moving) {
       const target = libraryAt(released ?? current);
       if (target) {
@@ -2208,6 +2230,7 @@ export function CanvasStage({
     previewable.current = unconstrained(mods);
     if (released) {
       await finish(point, mods);
+      if(editAfter && !released.canceled && seq===pressSeq.current) enterFrame(editAfter);
       return;
     }
     paintPreview();
@@ -2361,6 +2384,23 @@ export function CanvasStage({
       return false;
     };
 
+    if (frameTool) {
+      if (editing) return;
+      const frame=dataAttr(target,"data-text-frame");
+      const id=frame??elementIdAt(target);
+      const item=scene.items.find(el=>el.id===id);
+      if(!canFrame(item)){
+        if (!id) void pick(point.x,point.y,false);
+        return;
+      }
+      if(tool==="textFrame" || (tool==="textAdjust" && frame)){
+        pending({kind:"text_block",element:item.id,create:tool==="textFrame",handle:dataAttr(target,"data-frame-handle") as Handle|null});
+        return;
+      }
+      const next=await pick(point.x,point.y,false);
+      if(seq===pressSeq.current && tool==="shapeText" && next?.selection?.ids.includes(item.id))enterFrame(item.id);
+      return;
+    }
     if (tool === "lasso") {
       pending({kind:"lasso",nested:nestedPick});
       return;
@@ -2594,7 +2634,12 @@ export function CanvasStage({
     const point = toDoc(event);
     const mods = modsOf(sampleOf(event));
     lastPointer.current = { x: point.x, y: point.y, mods };
+    const seq=pressSeq.current;
     void finish(point, mods).then(() => {
+      if(frameTool){
+        if(current.editAfter && event.type!=="pointercancel" && seq===pressSeq.current)enterFrame(current.editAfter);
+        return;
+      }
       if (tool !== "select" && tool !== "ports" && tool !== "lasso" && !repeatTool) onToolChange("select");
     });
   };
@@ -2604,6 +2649,10 @@ export function CanvasStage({
   const releaseClick = (pending: PendingDrag, event: ReactPointerEvent<HTMLDivElement>) => {
     const press = pressInSelection.current;
     pressInSelection.current = null;
+    if(pending.gesture.kind==="text_block"){
+      if(event.type!=="pointercancel")enterFrame(pending.gesture.element);
+      return;
+    }
     if (tool !== "select" && tool !== "ports" && tool !== "lasso" && !repeatTool) onToolChange("select");
     if (pending.gesture.kind === "lasso") {
       const point=toDoc(event);
@@ -2853,9 +2902,9 @@ export function CanvasStage({
       ? "cursor-grab"
       : formatBrush !== null
         ? "cursor-copy"
-        : tool === "connector" || tool === "draw" || tool === "ports" || tool === "lasso"
+        : tool === "connector" || tool === "draw" || tool === "ports" || tool === "lasso" || tool==="textFrame" || tool==="textAdjust"
           ? "cursor-crosshair"
-          : tool === "text"
+          : tool === "text" || tool==="shapeText"
             ? "cursor-text"
             : "";
 
@@ -3034,9 +3083,7 @@ export function CanvasStage({
                   )}
                 </g>
                 {view.actionButton &&
-                  tool !== "ports" &&
-                  scene &&
-                  hoveredItem?.kind === "shape" &&
+                  tool !== "ports" && !frameTool &&
                   scene &&
                   hoveredItem?.kind === "shape" &&
                   // 「阻止连接」的图形不显示「+」：不能从它拉出相连的新图形
@@ -3052,17 +3099,18 @@ export function CanvasStage({
                     pageBreak={view.pageBreak}
                   />
                 )}
-                {scene && <SelectionOverlay scene={scene} zoom={zoom} />}
+                {scene && !frameTool && <SelectionOverlay scene={scene} zoom={zoom} />}
+                {tool==="textAdjust" && !editing && canFrame(frameTarget) && <TextFrameOverlay item={frameTarget} zoom={zoom}/>}
                 {scene && tool === "ports" && <PortMarkers dots={scene.custom_ports} zoom={zoom} />}
                 {/* 连接点工具只管连接点：选中图形的胶点与悬浮「+」都收起来，免得点错 */}
-                {scene && tool !== "ports" && (
+                {scene && !frameTool && tool !== "ports" && (
                   <GlueMarkers
                     points={scene.glue_points}
                     zoom={zoom}
                     owner={focusId ?? undefined}
                   />
                 )}
-                {view.quickLink &&
+                {view.quickLink && !frameTool &&
                   tool !== "ports" &&
                   hoverGlue?.id === hovered &&
                   hovered !== focusId &&
@@ -3073,7 +3121,7 @@ export function CanvasStage({
                       owner={hovered ?? undefined}
                     />
                   )}
-                {scene && selectedConnector && (
+                {scene && !frameTool && selectedConnector && (
                   <ConnectorHandles
                     item={selectedConnector}
                     waypoints={scene.waypoints}
@@ -3083,6 +3131,11 @@ export function CanvasStage({
                 {scene && <Overlays scene={scene} zoom={zoom} guides={view.guides} />}
                 {rubber && <DrawPreview band={rubber} zoom={zoom} />}
               </svg>
+              {frameTool && !editing && (
+                <p className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 rounded-md bg-background px-3 py-1 text-xs text-muted-foreground shadow">
+                  {t(tool==="textFrame"?"symbolText.frameHint":tool==="shapeText"?"symbolText.shapeHint":"symbolText.adjustHint")}
+                </p>
+              )}
               {tool === "ports" && (
                 <p
                   data-canvas="ports-hint"
@@ -3092,6 +3145,10 @@ export function CanvasStage({
                 </p>
               )}
               {editedItem && (
+                <div className="pointer-events-none absolute inset-0" style={editedItem.rotation?{
+                  transformOrigin:`${origin.x+(editedItem.x+editedItem.width/2)*zoom}px ${origin.y+(editedItem.y+editedItem.height/2)*zoom}px`,
+                  transform:`rotate(${editedItem.rotation}deg)`,
+                }:undefined}>
                 <TextEditor
                   key={editedItem.id}
                   item={editedItem}
@@ -3102,6 +3159,7 @@ export function CanvasStage({
                     onEditingChange(null);
                   }}
                 />
+                </div>
               )}
             </div>
             <Scrollbar

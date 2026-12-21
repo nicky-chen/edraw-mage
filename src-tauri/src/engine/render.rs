@@ -492,10 +492,9 @@ pub fn render_element(
             item.stencil = shape.stencil.clone();
             item.raw_text = shape.text.as_ref().map(|text| text.content.clone());
             // 文字区跟着翻转：路径是镜像画的，不对称的形状翻过去后文字区还在它自己的那一侧
-            let (x, y, width, height) = Geometry::of(shape)
-                .flipped(base.flip_h, base.flip_v)
-                .text_rect(base.width, base.height);
-            item.text_box = Bounds::from_rect(x, y, width, height);
+            let frame = super::shapes::shape_text_box(shape);
+            let (x, y, width, height) = (frame.min_x, frame.min_y, frame.width(), frame.height());
+            item.text_box = frame;
             // 空文字（设了文字样式但还没输入）不排行；文字排在形状的文字区里
             // 文字样式不论有没有内容都带出去：功能区回显靠它（设了样式还没输入文字时 `text` 是空的）
             item.text_style = shape.text.as_ref().map(|text| text.style.clone());

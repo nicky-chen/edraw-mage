@@ -799,6 +799,17 @@ describe("符号选项卡", () => {
     expect(actions.setTool).toHaveBeenCalledWith("text");
   });
 
+  it("文本工具箭头只打开三项菜单，选中后各自进入独立模式",()=>{
+    const {actions}=renderTab("symbols");
+    for(const [i,mode] of ["textFrame","shapeText","textAdjust"].entries()){
+      fireEvent.click(screen.getByRole("button",{name:"文本工具更多选项"}));
+      const rows=screen.getAllByRole("menuitem");
+      expect(rows.map(row=>row.textContent)).toEqual(["添加带有控制点的文本框","在形状上添加文本框","文本框调整工具"]);
+      fireEvent.click(rows[i]);
+      expect(actions.setTool).toHaveBeenCalledTimes(i+1);
+      expect(actions.setTool).toHaveBeenLastCalledWith(mode);
+    }
+  });
   it("连接点工具切换到连接点工具", () => {
     const { actions } = renderTab("symbols");
     const port = screen.getByRole("button", { name: "连接点工具" });

@@ -644,6 +644,43 @@ pub fn handle_gesture_begin(
                     grab_offset,
                 })
             }
+            GestureKind::TextBlock {
+                element,
+                create,
+                handle,
+            } => {
+                let page = active_page(editor)?;
+                let target = ports::find_element(page, &element)
+                    .ok_or_else(|| AppError::NotFound(element.clone()))?;
+                if let Element::Shape(shape) = target {
+                    if layers::is_locked(page, target)
+                        || layers::is_hidden(page, target)
+                        || shape.base.protects(ProtectionAspect::Text)
+                        || shape.base.protects(ProtectionAspect::Select)
+                        || handle == Some(Handle::Rotate)
+                        || shape.base.width <= 0.0
+                        || shape.base.height <= 0.0
+                    {
+                        None
+                    } else {
+                        let frame = crate::engine::shapes::shape_text_box(shape);
+                        let original = shape.text_frame;
+                        let anchor = crate::engine::geom::to_local(&shape.base, point);
+                        begin_history_gesture(editor)?;
+                        editor.selection = vec![element.clone()];
+                        Some(Gesture::TextBlock {
+                            id: element,
+                            original,
+                            frame,
+                            anchor,
+                            create,
+                            handle,
+                        })
+                    }
+                } else {
+                    None
+                }
+            }
             GestureKind::Port { element, index } => {
                 // 连接点工具：拖动图形上的一个自定义连接点
                 let page = active_page(editor)?;
@@ -1612,6 +1649,37 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 *target = snapped;
             }
             editor.dirty = true;
+        }
+        Gesture::TextBlock {
+            id,
+            original,
+            anchor,
+            frame,
+            create,
+            handle,
+        } => {
+            if let Some(Element::Shape(shape)) =
+                page_mut_of(editor).and_then(|p| p.elements.iter_mut().find(|e| e.base().id == id))
+            {
+                let next = crate::engine::geom::resize::text_frame(
+                    &shape.base,
+                    frame,
+                    anchor,
+                    point,
+                    create,
+                    handle,
+                );
+                shape.text_frame = if next == frame {
+                    original
+                } else {
+                    Some(crate::engine::shapes::relative_frame(
+                        next,
+                        &shape.base,
+                        true,
+                    ))
+                };
+                editor.dirty = true;
+            }
         }
         Gesture::Port {
             id,
@@ -3928,6 +3996,54 @@ mod tests {
     }
 
     // ---- 绘图工具（exact / square 落点）、连接线线型与线条、嵌套选择 ----
+
+    #[test]
+    fn text_frame_respects_transform_protection_cancel_and_stencil_roundtrip() {
+        use crate::engine::{geom::to_document, shapes::shape_text_box, stencil};
+        let mut state = empty_doc();
+        let id = put_rect(&mut state, 100.0, 100.0, 200.0, 100.0);
+        let Element::Shape(shape) = &mut page_mut(&mut state).elements[0] else {
+            panic!()
+        };
+        let base = &mut shape.base;
+        base.rotation = 90.0;
+        base.flip_h = true;
+        let from = to_document(base, Point::new(110.0, 60.0));
+        let to = to_document(base, Point::new(10.0, 20.0));
+        let action = GestureKind::TextBlock {
+            element: id,
+            create: true,
+            handle: None,
+        };
+        begin(&mut state, action.clone(), from.x, from.y);
+        handle_gesture_update(&mut state, at(to.x, to.y)).unwrap();
+        handle_gesture_cancel(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+        let Element::Shape(target) = &page_mut(&mut state).elements[0] else {
+            panic!()
+        };
+        assert_eq!(target.text_frame, None);
+        begin(&mut state, action.clone(), from.x, from.y);
+        let scene = handle_gesture_end(&mut state, at(to.x, to.y)).unwrap();
+        let b = scene.items[0].text_box;
+        assert!((b.min_x - 10.0).abs() < 1e-8 && (b.min_y - 20.0).abs() < 1e-8);
+        assert!((b.width() - 100.0).abs() < 1e-8 && (b.height() - 40.0).abs() < 1e-8);
+        let Element::Shape(target) = &mut page_mut(&mut state).elements[0] else {
+            panic!()
+        };
+        let mut pack = stencil::my_library();
+        pack.upsert(stencil::symbol_from_shape(target, "Example"));
+        let saved = stencil::StencilPack::parse(&serde_json::to_string(&pack).unwrap()).unwrap();
+        let geometry = Geometry::from(std::sync::Arc::new(saved.stencils[0].clone()));
+        let (x, y, w, h) = crate::engine::shapes::text_rect(geometry, 400.0, 200.0);
+        for (value, expected) in [(x, 20.0), (y, 40.0), (w, 200.0), (h, 80.0)] {
+            assert!((value - expected).abs() < 1e-8);
+        }
+        target.base.flip_h = false;
+        assert!((shape_text_box(target).min_x - 90.0).abs() < 1e-8);
+        target.base.protection.text = true;
+        begin(&mut state, action, from.x, from.y);
+        assert!(state.editor.as_ref().unwrap().gesture.is_none());
+    }
 
     /// 新建一个空文档。
     fn empty_doc() -> EngineState {

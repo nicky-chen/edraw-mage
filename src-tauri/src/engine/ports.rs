@@ -618,6 +618,7 @@ mod tests {
             text: None,
             stencil: None,
             ports: Vec::new(),
+            text_frame: None,
         })
     }
 
@@ -966,6 +967,7 @@ mod tests {
     /// 等比的符号包符号（蝴蝶结：默认 80×100，路径写在单位框里；放进别的框时等比缩放后居中）。
     fn bow_tie() -> Geometry {
         Geometry::from(std::sync::Arc::new(crate::engine::stencil::StencilDef {
+            text_frame: None,
             id: "bow".to_string(),
             name: "bow".to_string(),
             width: 80.0,
@@ -1310,6 +1312,7 @@ mod tests {
     /// 声明了连接点的符号包符号：可拉伸的方框，五个声明点（四个角的方向外加一个带绝对偏移的点）。
     fn declared_box() -> Geometry {
         let stencil = std::sync::Arc::new(crate::engine::stencil::StencilDef {
+            text_frame: None,
             id: "box".to_string(),
             name: "box".to_string(),
             width: 100.0,

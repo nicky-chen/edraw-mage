@@ -36,6 +36,7 @@ fn maps() -> &'static HashMap<String, Arc<StencilDef>> {
                 let p = &paths[&entry.id];
                 let outline = &paths[p.parent.as_ref().unwrap_or(&entry.id)].outline;
                 let def = StencilDef {
+                    text_frame: None,
                     id: entry.id.clone(),
                     name: entry.names[0].clone(),
                     width: entry.width,

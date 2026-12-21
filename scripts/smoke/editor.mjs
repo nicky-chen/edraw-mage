@@ -393,6 +393,60 @@ try {
             await figures.first().waitFor();
             const item = (await call("scene_get", { zoom: 1 })).items[0];
             assert.equal(item.shape, kind);
+            if(kind==="ellipse"){
+              const mode=async name=>{
+                await button("文本工具更多选项").click();
+                await p.getByRole("menuitem",{name,exact:true}).click();
+              };
+              const editor=p.getByRole("textbox",{name:"文字编辑"});
+              const commit=async value=>{
+                await editor.waitFor();
+                await editor.fill(value);
+                const saved=p.waitForResponse(r=>r.url().endsWith("/text_commit"));
+                await p.keyboard.press("Escape");
+                assert((await saved).ok());
+                return (await call("scene_get",{zoom:1})).items[0];
+              };
+              const dragFrame=async (x,y,dx,dy)=>{
+                const saved=p.waitForResponse(r=>r.url().endsWith("/gesture_end"));
+                await p.mouse.move(x,y);
+                await p.mouse.down();
+                await p.mouse.move(x+dx,y+dy,{steps:5});
+                await p.mouse.up();
+                assert((await saved).ok());
+                return (await call("scene_get",{zoom:1})).items[0];
+              };
+              await mode("在形状上添加文本框");
+              await p.mouse.click(640,400);
+              const label=await commit("First");
+              assert.equal(label.raw_text,"First");
+              await mode("添加带有控制点的文本框");
+              const placed=await dragFrame(590,379,94,42);
+              assert.equal(placed.raw_text,"First");
+              const typed=await commit("Second");
+              assert.equal(typed.raw_text,"Second");
+              assert.notDeepEqual(typed.text_box,item.text_box);
+              await mode("文本框调整工具");
+              const handle=p.locator('[data-frame-handle=se]');
+              await handle.waitFor();
+              await snap("frame119");
+              const h=await handle.boundingBox();
+              const scaled=await dragFrame(h.x+h.width/2,h.y+h.height/2,12,9);
+              assert(scaled.text_box.max_x>typed.text_box.max_x);
+              assert.equal(scaled.width,item.width);
+              const moved=await dragFrame(626,400,15,8);
+              assert(moved.text_box.min_x>scaled.text_box.min_x);
+              assert.equal(moved.x,item.x);
+              await button("选择").click();
+              for(const next of [scaled,typed,placed,label,item]){
+                await revertStyle();
+                const result=await call("scene_get",{zoom:1});
+                assert.equal(result.items.length,1);
+                assert.deepEqual(result.items[0].text_box,next.text_box);
+                assert.equal(result.items[0].raw_text,next.raw_text);
+              }
+              console.log("图形文字输入、重绘、缩放、移动和五步撤销通过");
+            }
             if(kind==="pentagon"){
               const arrow=button("连接点工具更多选项");
               await arrow.click();

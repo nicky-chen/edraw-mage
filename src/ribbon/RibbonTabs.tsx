@@ -785,13 +785,14 @@ function SymbolsTab() {
         </div>
       </RibbonGroup>
       <RibbonGroup label={g("symbolEdit")}>
-        {/* 文本工具与「开始」里的「文本」同一个工具 */}
-        <BigButton iconSize={20}
-          icon="textTool"
-          label={b("textTool")}
-          active={tool === "text"}
-          onClick={() => setTool("text")}
-        />
+        <RibbonMenu icon="textTool" label={b("textTool")} trigger={BigSplitTrigger}
+          triggerProps={{arrowLabel:t("ribbon.moreOptionsNamed",{name:b("textTool")}),
+            active:["text","textFrame","shapeText","textAdjust"].includes(tool),
+            onMain:()=>setTool(tool==="text"?"select":"text")}}>
+          <RibbonMenuIconItem icon="textTool" label={t("symbolText.frame")} onPick={()=>setTool("textFrame")} />
+          <RibbonMenuIconItem icon="vectorText" label={t("symbolText.shape")} onPick={()=>setTool("shapeText")} />
+          <RibbonMenuIconItem icon="size" label={t("symbolText.adjust")} onPick={()=>setTool("textAdjust")} />
+        </RibbonMenu>
         <SymbolPorts />
         <PlannedButton iconSize={20} icon="symbolData" label={b("symbolData")} />
         <PlannedButton iconSize={20} icon="smartShape" label={b("smartShape")} />
