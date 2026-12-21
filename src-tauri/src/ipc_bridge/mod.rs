@@ -331,6 +331,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 commands::element_meta::handle_element_link_set,
             )
         }),
+        ("doc_comments", |state, body| {
+            bridge(state, body, "req", commands::comments::handle_doc_comments)
+        }),
         ("element_attachments_set", |state, body| {
             bridge(
                 state,

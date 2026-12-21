@@ -112,6 +112,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::element_meta::element_link_set,
         commands::element_meta::element_note_set,
         commands::attachments::element_attachments_set,
+        commands::comments::doc_comments,
         commands::element_meta::link_open,
     ])
 }
@@ -453,6 +454,10 @@ mod tests {
             // 应用设置：写入的是默认值，不影响后面命令的断言
             ("project", json!({"req":{"kind":"list","owner":null}})),
             ("layout_preview", json!({"req":{"mode":"grid","gap":32}})),
+            (
+                "doc_comments",
+                json!({"req":{"document":"","action":{"kind":"list"}}}),
+            ),
             ("local_ai", json!({"req":{"kind":"preferences"}})),
             ("app_settings_get", json!({})),
             (
@@ -766,6 +771,10 @@ mod tests {
                     .as_str()
                     .expect("元素 id");
                 body["req"]["action"]["id"] = json!(id);
+            }
+            if *name == "doc_comments" {
+                let scene = invoke(&webview, "scene_get", json!({"req":{"zoom":1.0}}));
+                body["req"]["document"] = scene["doc"]["id"].clone();
             }
             if matches!(
                 *name,

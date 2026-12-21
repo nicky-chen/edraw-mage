@@ -4,6 +4,7 @@
 pub mod ai;
 pub mod arrange;
 pub mod attachments;
+pub mod comments;
 pub mod doc;
 pub mod edit;
 pub mod element_meta;
@@ -139,6 +140,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "element_link_set",
     "element_note_set",
     "element_attachments_set",
+    "doc_comments",
     "link_open",
 ];
 

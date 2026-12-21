@@ -85,6 +85,17 @@ CREATE TABLE IF NOT EXISTS saved_styles (
     UNIQUE (family, preset)
 );
 CREATE TABLE IF NOT EXISTS ai_preferences (id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS comments (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    parent_id TEXT REFERENCES comments(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    resolved INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS comments_document ON comments(document_id);
+CREATE INDEX IF NOT EXISTS comments_parent ON comments(parent_id);
+
 CREATE TABLE IF NOT EXISTS ai_history (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
 
 CREATE TABLE IF NOT EXISTS app_settings (

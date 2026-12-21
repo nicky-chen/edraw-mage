@@ -367,6 +367,8 @@ impl Database {
             .query_row(
                 "SELECT source = ?2 AND edited = 0 AND NOT EXISTS (
                 SELECT 1 FROM slideshows WHERE document_id = ?1
+             ) AND NOT EXISTS (
+                SELECT 1 FROM comments WHERE document_id = ?1
              ) FROM documents WHERE id = ?1",
                 params![id, SOURCE_BLANK],
                 |row| row.get(0),

@@ -413,6 +413,8 @@ export interface EditorActions {
   openMap: () => void;
   verticalTextActive?: boolean;
   toggleVerticalText: () => void;
+  commentsOpen?: boolean;
+  toggleComments: () => void;
 }
 
 const noop = () => undefined;
@@ -547,6 +549,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openAttachments: noop,
   openMap: noop,
   toggleVerticalText: noop,
+  toggleComments: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

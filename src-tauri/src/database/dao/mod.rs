@@ -4,6 +4,7 @@
 
 mod ai;
 mod assets;
+mod comments;
 pub(super) mod documents;
 mod projects;
 mod saved_styles;

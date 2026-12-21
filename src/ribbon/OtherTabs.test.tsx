@@ -85,9 +85,9 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 6、设计 0、视图 0、符号 15、高级 4", () => {
+  it("禁用项的数量：插入 5、设计 0、视图 0、符号 15、高级 4", () => {
     const expected: Record<string, number> = {
-      insert: 6,
+      insert: 5,
       design: 0,
       view: 0,
       symbols: 15,
@@ -278,11 +278,12 @@ describe("插入选项卡", () => {
     const {actions}=renderTab("insert");
     fireEvent.click(screen.getByRole("button",{name:"竖排文本"}));
     expect(actions.toggleVerticalText).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button",{name:"评论"}));
+    expect(actions.toggleComments).toHaveBeenCalledOnce();
     for (const name of [
       "超链接",
       "附件",
       "注释",
-      "评论",
     ]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
     }

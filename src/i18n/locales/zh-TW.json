@@ -1838,5 +1838,24 @@
     "insert": "插入",
     "empty": "找不到相符的地圖",
     "error": "地圖插入失敗"
+  },
+  "comments": {
+    "all": "全部",
+    "active": "未解決",
+    "done": "已解決",
+    "empty": "暫無評論",
+    "input": "新增評論",
+    "submit": "傳送",
+    "reply": "回覆",
+    "edit": "編輯",
+    "resolve": "解決",
+    "reopen": "重新開啟",
+    "remove": "刪除",
+    "removeThread": "刪除整個討論及回覆？",
+    "confirm": "確認刪除",
+    "save": "儲存",
+    "error": "評論讀寫失敗，請重試",
+    "local": "僅儲存在本機，不隨工程匯出",
+    "cancel": "取消"
   }
 }

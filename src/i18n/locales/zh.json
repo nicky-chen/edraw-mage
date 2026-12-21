@@ -1838,5 +1838,24 @@
     "insert": "插入",
     "empty": "未找到匹配的地图",
     "error": "地图插入失败"
+  },
+  "comments": {
+    "all": "全部",
+    "active": "未解决",
+    "done": "已解决",
+    "empty": "暂无评论",
+    "input": "添加评论",
+    "submit": "发送",
+    "reply": "回复",
+    "edit": "编辑",
+    "resolve": "解决",
+    "reopen": "重新打开",
+    "remove": "删除",
+    "removeThread": "删除整条讨论及其回复？",
+    "confirm": "确认删除",
+    "save": "保存",
+    "error": "评论读写失败，请重试",
+    "local": "仅保存在本机，不随工程导出",
+    "cancel": "取消"
   }
 }

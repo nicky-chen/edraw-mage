@@ -220,6 +220,13 @@ const COMMANDS: CommandEntry[] = [
     labelKey: "ribbon.container",
   },
   {
+    id: "insert.comments",
+    tab: "insert",
+    groupKey: "ribbon.groups.other",
+    labelKey: "ribbon.comment",
+    run: ({ actions }) => actions.toggleComments(),
+  },
+  {
     id: "insert.vertical",
     tab: "insert",
     groupKey: "ribbon.groups.text",

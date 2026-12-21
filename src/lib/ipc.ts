@@ -641,6 +641,10 @@ export function elementNoteSet(req: ElementNoteSetRequest): Promise<SceneDto> {
   return call<SceneDto>("element_note_set", { req });
 }
 
+export function docComments(req: import("./types/bindings/CommentsRequest").CommentsRequest) {
+  return call<import("./types/bindings/DocComment").DocComment[]>("doc_comments", { req });
+}
+
 export function elementAttachmentsSet(req: import("./types/bindings/AttachmentsRequest").AttachmentsRequest): Promise<SceneDto> {
   return call<SceneDto>("element_attachments_set", { req });
 }

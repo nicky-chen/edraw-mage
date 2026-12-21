@@ -97,6 +97,40 @@ try {
         console.log("表格鼠标与键盘共同选择、选项返回、九格插入与撤销、形状按列导航通过");
       }
       {
+        const dialog=control("dialog","评论");
+        const act=name=>dialog.getByRole("button",{name,exact:true}).click();
+        const before=(await scene()).history;
+        await press("评论");
+        await dialog.getByText("暂无评论").waitFor();
+        const draft=dialog.getByRole("textbox",{name:"添加评论"});
+        await draft.fill("只保存在本机");
+        await draft.press("Control+Enter");
+        await act("回复");
+        await dialog.getByRole("textbox",{name:"回复"}).fill("已核实");
+        await dialog.locator("article").getByRole("button",{name:"发送"}).click();
+        await dialog.getByText("已核实").waitFor();
+        await dialog.getByRole("button",{name:"编辑"}).last().click();
+        await dialog.getByRole("textbox",{name:"编辑"}).fill("本地回复");
+        await act("保存");
+        await dialog.getByText("本地回复").waitFor();
+        await act("解决");
+        await act("未解决");
+        await dialog.getByText("暂无评论").waitFor();
+        await act("已解决");
+        await snap("comments109");
+        await act("关闭");
+        await press("评论");
+        await act("重新打开");
+        await act("回复");
+        await dialog.getByRole("textbox",{name:"回复"}).press("Escape");
+        await dialog.getByRole("button",{name:"删除",exact:true}).first().click();
+        await act("确认删除");
+        await dialog.getByText("暂无评论").waitFor();
+        await act("关闭");
+        assert.deepEqual((await scene()).history,before);
+        console.log("评论、回复、更新、解决、筛选、关闭重开与整条删除均不影响绘图历史");
+      }
+      {
         const editor = p.locator("[data-canvas-viewport] [contenteditable=true]");
         await press("竖排文本");
         await p.mouse.click(660,400);

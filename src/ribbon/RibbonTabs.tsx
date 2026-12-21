@@ -338,7 +338,7 @@ function InsertTab() {
           trigger={BigSplitTrigger} triggerProps={split("annotation",actions.openNoteDialog)}>
           <NoteOptions />
         </RibbonMenu>
-        <PlannedButton icon="comment" label={b("comment")} />
+        <BigButton icon="comment" label={b("comment")} active={actions.commentsOpen} onClick={actions.toggleComments} />
         {/* 二维码：对话框里输入文字、本地画 SVG，再按图片插入 */}
         <BigButton icon="qr" label={b("qr")} onClick={() => actions.openQrCode()} />
       </RibbonGroup>

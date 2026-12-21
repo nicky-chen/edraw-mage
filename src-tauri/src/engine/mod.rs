@@ -13,6 +13,7 @@
 pub mod geom;
 
 pub mod attachment;
+pub mod comments;
 pub mod decoration;
 pub mod drawio;
 pub mod dto;

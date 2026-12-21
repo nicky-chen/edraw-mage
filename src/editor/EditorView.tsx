@@ -30,6 +30,7 @@ import { LibraryPane } from "@/library/LibraryPane";
 import { SaveSymbolDialog } from "@/library/SaveSymbolDialog";
 import { TextPane } from "@/library/TextPane";
 import { RightRail, type PanelId } from "@/panels/RightRail";
+import { CommentsPanel } from "@/panels/CommentsPanel";
 import { LayersDialog } from "@/panels/LayersDialog";
 import { GuidePanel, StylePanel } from "@/panels/panels";
 import { PasteSpecialDialog, type PasteSpecialDialogState } from "@/components/PasteSpecialDialog";
@@ -459,6 +460,7 @@ export function EditorView({
   /** 「查找和替换」对话框是否打开（高级选项卡 / Cmd / Ctrl + F）。 */
   const [findOpen, setFindOpen] = useState(false);
   /** 图层对话框为哪份文档开着（null 是关着）：它跟的是这份文档，换了文档自己就收起来。 */
+  const [commentsOpen, setCommentsOpen] = useState(false);
   const [layersDoc, setLayersDoc] = useState<string | null>(null);
   /** 「导出为图片」的选项浮层是否打开。 */
   const [book,setBook]=useState<BookKind|null>(null);
@@ -564,7 +566,7 @@ export function EditorView({
       }
       // 焦点落在图层浮窗里的按键归浮窗（Esc 关它、改名输入框自己收尾），不落到画布的快捷键上；
       // 浮窗开着、焦点在画布上时照常——它是非模态的
-      if (target instanceof Element && target.closest("[data-layers-dialog]")) return;
+      if (target instanceof Element && target.closest("[data-layers-dialog], [data-comments]")) return;
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       const mac = isMacPlatform();
@@ -1309,7 +1311,9 @@ export function EditorView({
     openDocument: onOpenDialog ?? null,
     insertImage,
     replaceImage,
-    openLayers: () => setLayersDoc(docId ?? null),
+    openLayers: () => { setCommentsOpen(false); setLayersDoc(docId ?? null); },
+    commentsOpen,
+    toggleComments: () => { closeLayers(); setCommentsOpen(open => !open); },
     layers: scene?.page.layers ?? [],
     currentLayer: scene?.page.active_layer ?? null,
     layerAction,
@@ -1582,6 +1586,11 @@ export function EditorView({
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
           {stage}
           {ai.task?<AiWorkspace key={ai.task} zoom={zoom}/>:<RightRail active={panel} resume={lastPanel} onSelect={changePanel} />}
+          {commentsOpen && docId && (
+            <div data-comments className="relative w-0 shrink-0">
+              <CommentsPanel key={docId} docId={docId} close={() => setCommentsOpen(false)} />
+            </div>
+          )}
           {layersOpen && (
             // 零宽的定位锚点：图层浮窗贴着画布右上角（让开标尺与滚动条）、压在画布内容之上；
             // 非模态，画布照常可以点。`data-layers-dialog` 让编辑器的按键处理认得出「这一下

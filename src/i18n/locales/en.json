@@ -1838,5 +1838,24 @@
     "insert": "Insert",
     "empty": "No matching maps",
     "error": "Unable to insert map"
+  },
+  "comments": {
+    "all": "All",
+    "active": "Open",
+    "done": "Resolved",
+    "empty": "No comments",
+    "input": "Add a comment",
+    "submit": "Send",
+    "reply": "Reply",
+    "edit": "Edit",
+    "resolve": "Resolve",
+    "reopen": "Reopen",
+    "remove": "Delete",
+    "removeThread": "Delete this discussion and all replies?",
+    "confirm": "Confirm deletion",
+    "save": "Save",
+    "error": "Could not load or save comments. Try again.",
+    "local": "Stored locally and excluded from project exports",
+    "cancel": "Cancel"
   }
 }
