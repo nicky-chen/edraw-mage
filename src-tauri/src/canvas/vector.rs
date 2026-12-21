@@ -4,13 +4,14 @@ use crate::{
     database::AssetRecord,
     engine::{
         export::decode_rgba,
-        model::{LineCap, ShadowKind},
-        render::{RenderItemKind, TextLine},
+        fill_tiles::PatternPaint,
+        model::{LineCap, Shadow, ShadowKind},
+        render::{PerspectiveShadow, RenderItemKind, TextLine},
         text::{OutlineCmd, SystemFonts, TextMeasurer},
     },
 };
 use resvg::tiny_skia as sk;
-use std::sync::Arc;
+use std::{collections::VecDeque, sync::Arc};
 use vello::{
     kurbo::{Affine, BezPath, Cap, Join, PathEl, Rect, Shape, Stroke},
     peniko::{
@@ -39,6 +40,9 @@ struct Glyph {
     em: f64,
 }
 pub(super) struct Resources {
+    tiles: VecDeque<(PatternPaint, ImageBrush)>,
+    shadows: VecDeque<ShadowMask>,
+    shadow_bytes: usize,
     fonts: SystemFonts,
     glyphs: HashMap<(String, char), Option<Glyph>>,
     images: HashMap<String, (Arc<AssetRecord>, ImageBrush)>,
@@ -46,6 +50,9 @@ pub(super) struct Resources {
 impl Resources {
     pub fn new() -> Self {
         Self {
+            tiles: VecDeque::new(),
+            shadows: VecDeque::new(),
+            shadow_bytes: 0,
             fonts: SystemFonts::new(),
             glyphs: HashMap::new(),
             images: HashMap::new(),
@@ -73,15 +80,17 @@ impl Resources {
     pub fn encode(&mut self, i: &RenderItem) -> AppResult<Scene> {
         let mut scene = Scene::new();
         let pos = Affine::translate((i.x, i.y));
-        let base =
-            pos * Affine::rotate_about(i.rotation.to_radians(), (i.width / 2., i.height / 2.));
-        let mut t = base;
+        let rotation = Affine::rotate_about(i.rotation.to_radians(), (i.width / 2., i.height / 2.));
+        let base = pos * rotation;
+        let mut t = rotation;
         if i.flip_h {
             t = t * Affine::translate((i.width, 0.)) * Affine::scale_non_uniform(-1., 1.);
         }
         if i.flip_v {
             t = t * Affine::translate((0., i.height)) * Affine::scale_non_uniform(1., -1.);
         }
+        let local = t;
+        let t = pos * local;
         let path = match &i.path {
             Some(d) => BezPath::from_svg(d).map_err(unavailable)?,
             None if matches!(i.kind, RenderItemKind::Text | RenderItemKind::Image) => {
@@ -110,7 +119,7 @@ impl Resources {
             .as_ref()
             .is_some_and(|s| s.shadow_kind == ShadowKind::Inner);
         if !inner {
-            shadow(&mut scene, i, t, &path)?;
+            self.shadow(&mut scene, i, local, &path)?;
         }
         if let Some(k) = &i.href {
             let (_, img) = self.images.get(k).ok_or_else(|| unavailable("图片缺失"))?;
@@ -131,48 +140,13 @@ impl Resources {
                 Gradient::new_linear((g.x1, g.y1), (g.x2, g.y2)).with_stops(colors.as_slice());
             scene.fill(Fill::NonZero, t, &grad, None, &path);
         } else if let Some(p) = &i.pattern {
-            let mut tile = sk::Pixmap::new(
-                (p.width * 4.).round() as u32,
-                (p.height * 4.).round() as u32,
-            )
-            .ok_or_else(|| unavailable("图块无效"))?;
-            tile.fill(sk_color(&p.background)?);
-            let mut paint = sk::Paint::default();
-            paint.set_color(sk_color(&p.foreground)?);
-            for s in &p.shapes {
-                let shape = sk_path(&BezPath::from_svg(&s.d).map_err(unavailable)?)?;
-                let scale = sk::Transform::from_scale(4., 4.);
-                if let Some(w) = s.stroke {
-                    tile.stroke_path(
-                        &shape,
-                        &paint,
-                        &sk::Stroke {
-                            width: w as f32,
-                            line_cap: sk::LineCap::Round,
-                            line_join: sk::LineJoin::Round,
-                            ..Default::default()
-                        },
-                        scale,
-                        None,
-                    );
-                } else {
-                    tile.fill_path(&shape, &paint, sk::FillRule::Winding, scale, None);
-                }
-            }
-            let brush = image(
-                tile.width(),
-                tile.height(),
-                tile.take(),
-                ImageAlphaType::AlphaPremultiplied,
-            )
-            .with_extend(Extend::Repeat)
-            .with_alpha(i.fill_opacity as f32);
+            let brush = self.tile(p)?.with_alpha(i.fill_opacity as f32);
             scene.fill(Fill::NonZero, t, &brush, Some(Affine::scale(0.25)), &path);
         } else if let Some(fill) = &i.fill {
             scene.fill(Fill::NonZero, t, color(fill, i.fill_opacity)?, None, &path);
         }
         if inner {
-            shadow(&mut scene, i, t, &path)?;
+            self.shadow(&mut scene, i, local, &path)?;
         }
         if i.stroke_width > 0. {
             scene.stroke(&pen, t, ink, None, &path);
@@ -308,12 +282,106 @@ fn sk_path(path: &BezPath) -> AppResult<sk::Path> {
     b.finish().ok_or_else(|| unavailable("空轮廓"))
 }
 
-// 任意轮廓的柔边先生成局部透明度蒙版，随图元场景缓存。平移视口不重新模糊。
-fn shadow(scene: &mut Scene, i: &RenderItem, t: Affine, path: &BezPath) -> AppResult<()> {
-    let Some(s) = &i.shadow else { return Ok(()) };
+// 额外复用最近的笔刷。字节预算只统计复用表，正在显示的场景持有自己的纹理引用。
+struct ShadowMask {
+    path: BezPath,
+    local: Affine,
+    style: Shadow,
+    perspective: Option<PerspectiveShadow>,
+    image: ImageBrush,
+    placement: Affine,
+    bytes: usize,
+}
+
+impl Resources {
+    fn tile(&mut self, p: &PatternPaint) -> AppResult<ImageBrush> {
+        if let Some((_, brush)) = self.tiles.iter().rev().find(|(prior, _)| prior == p) {
+            return Ok(brush.clone());
+        }
+        let mut tile = sk::Pixmap::new(
+            (p.width * 4.).round() as u32,
+            (p.height * 4.).round() as u32,
+        )
+        .ok_or_else(|| unavailable("图块无效"))?;
+        tile.fill(sk_color(&p.background)?);
+        let mut paint = sk::Paint::default();
+        paint.set_color(sk_color(&p.foreground)?);
+        for s in &p.shapes {
+            let shape = sk_path(&BezPath::from_svg(&s.d).map_err(unavailable)?)?;
+            let scale = sk::Transform::from_scale(4., 4.);
+            if let Some(w) = s.stroke {
+                tile.stroke_path(
+                    &shape,
+                    &paint,
+                    &sk::Stroke {
+                        width: w as f32,
+                        line_cap: sk::LineCap::Round,
+                        line_join: sk::LineJoin::Round,
+                        ..Default::default()
+                    },
+                    scale,
+                    None,
+                );
+            } else {
+                tile.fill_path(&shape, &paint, sk::FillRule::Winding, scale, None);
+            }
+        }
+        let brush = image(
+            tile.width(),
+            tile.height(),
+            tile.take(),
+            ImageAlphaType::AlphaPremultiplied,
+        )
+        .with_extend(Extend::Repeat);
+        if self.tiles.len() >= 64 {
+            self.tiles.pop_front();
+        }
+        self.tiles.push_back((p.clone(), brush.clone()));
+        Ok(brush)
+    }
+
+    fn shadow(
+        &mut self,
+        scene: &mut Scene,
+        i: &RenderItem,
+        local: Affine,
+        path: &BezPath,
+    ) -> AppResult<()> {
+        let Some(s) = &i.shadow else {
+            return Ok(());
+        };
+        let mask = if let Some(hit) = self.shadows.iter().rev().find(|k| {
+            k.local == local && &k.style == s && k.perspective == i.perspective && &k.path == path
+        }) {
+            hit
+        } else {
+            let mask = shadow_mask(s, i, local, path)?;
+            const LIMIT: usize = 32 * 1024 * 1024;
+            while self.shadows.len() >= 128 || self.shadow_bytes + mask.bytes > LIMIT {
+                let Some(old) = self.shadows.pop_front() else {
+                    break;
+                };
+                self.shadow_bytes -= old.bytes;
+            }
+            self.shadow_bytes += mask.bytes;
+            self.shadows.push_back(mask);
+            self.shadows.back().unwrap()
+        };
+        let origin = Affine::translate((i.x, i.y));
+        let inner = s.shadow_kind == ShadowKind::Inner;
+        if inner {
+            scene.push_clip_layer(origin * local, path);
+        }
+        scene.draw_image(&mask.image, origin * mask.placement);
+        if inner {
+            scene.pop_layer();
+        }
+        Ok(())
+    }
+}
+
+fn shadow_mask(s: &Shadow, i: &RenderItem, local: Affine, path: &BezPath) -> AppResult<ShadowMask> {
     let inner = s.shadow_kind == ShadowKind::Inner;
-    let origin = Affine::translate((i.x, i.y));
-    let local = origin.inverse() * t;
     let transform = if let Some(p) = &i.perspective {
         let a: Vec<f64> = p
             .matrix
@@ -366,38 +434,28 @@ fn shadow(scene: &mut Scene, i: &RenderItem, t: Affine, path: &BezPath) -> AppRe
         sk::Transform::identity(),
         None,
     );
-    let alpha = image::GrayImage::from_fn(w, h, |x, y| {
-        image::Luma([mask.pixels()[(y * w + x) as usize].alpha()])
-    });
+    let alpha = image::GrayImage::from_raw(w, h, mask.pixels().iter().map(|p| p.alpha()).collect())
+        .ok_or_else(|| unavailable("阴影蒙版无效"))?;
     let alpha = if s.blur > 0. {
         image::imageops::fast_blur(&alpha, (s.blur * scale * 0.5) as f32)
     } else {
         alpha
     };
     let c = color(&s.color, s.opacity)?.to_rgba8();
-    let bytes = alpha
-        .into_raw()
-        .into_iter()
-        .flat_map(|a| {
-            [
-                c.r,
-                c.g,
-                c.b,
-                ((if inner { 255 - a } else { a }) as u16 * c.a as u16 / 255) as u8,
-            ]
-        })
-        .collect();
-    if inner {
-        scene.push_clip_layer(t, path);
+    let mut bytes = Vec::with_capacity(w as usize * h as usize * 4);
+    for a in alpha.into_raw() {
+        let a = if inner { 255 - a } else { a };
+        bytes.extend_from_slice(&[c.r, c.g, c.b, (a as u16 * c.a as u16 / 255) as u8]);
     }
-    scene.draw_image(
-        &image(w, h, bytes, ImageAlphaType::Alpha),
-        origin * map.inverse(),
-    );
-    if inner {
-        scene.pop_layer();
-    }
-    Ok(())
+    Ok(ShadowMask {
+        path: path.clone(),
+        local,
+        style: s.clone(),
+        perspective: i.perspective.clone(),
+        bytes: bytes.len(),
+        image: image(w, h, bytes, ImageAlphaType::Alpha),
+        placement: map.inverse(),
+    })
 }
 
 pub(super) fn decorate(
