@@ -22,7 +22,7 @@ export function SpellDialog({
   const { t } = useTranslation();
   const { scene } = useEditorActions();
   const [language, setLanguage] = useState("en");
-  const [hits, setHits] = useState<Hit[]>();
+  const [hits, updateHits] = useState<Hit[]>();
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -39,7 +39,6 @@ export function SpellDialog({
     setHits(undefined);
     setError("");
     setBusy(false);
-    setOptions([]);
   };
   useEffect(
     () => () => {
@@ -48,12 +47,14 @@ export function SpellDialog({
     },
     [],
   );
-  useEffect(() => {
+  function setHits(next?: Hit[]) {
+    const word = next?.[0]?.word;
+    updateHits(next);
     setOptions([]);
-    pendingWord.current = current?.word;
-    setEdit(current?.word ?? "");
-    if (current) worker.current?.postMessage({ word: current.word });
-  }, [current]);
+    pendingWord.current = word;
+    setEdit(word ?? "");
+    if (word) worker.current?.postMessage({ word });
+  }
   async function check() {
     stop();
     if (!scene) return;
