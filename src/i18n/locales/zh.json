@@ -2287,5 +2287,24 @@
     "custom": "自定义表格模板",
     "upload": "上传模板",
     "hint": "选取 5 MB 以内的 XLSX，读取第一张表的标题和列名。同名属性按列填入，其余列追加到右侧。样式和公式不会复制。"
+  },
+  "diagram": {
+    "org": {
+      "child": "添加下属",
+      "sibling": "添加同事",
+      "parent": "添加上级"
+    },
+    "mindmap": {
+      "child": "子主题",
+      "sibling": "同级主题",
+      "before": "在前面插入主题",
+      "parent": "父主题"
+    },
+    "laneTitle": "泳道标题",
+    "vertical": "切换文字方向",
+    "copyLane": "复制泳道",
+    "duplicate": "再制",
+    "ports": "连接点工具",
+    "edit": "编辑文字"
   }
 }

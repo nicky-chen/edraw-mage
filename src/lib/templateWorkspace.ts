@@ -337,3 +337,23 @@ export function defaultGroups(ws: TemplateWorkspace, ids: string[]) {
     (id) => preferred.includes(id) || id === "pack/my_library" || id.startsWith("pack/userlib_"),
   );
 }
+
+export function nextShape(ws?: TemplateWorkspace, current?: ShapeKind | null): ShapeKind {
+  if (!ws) return "rounded_rectangle";
+  switch (ws.category) {
+    case "flowchart":
+      return "process";
+    case "org":
+      return "rectangle";
+    case "mindmap":
+      return ws.subcategory === "bubble" ? "ellipse" : "rounded_rectangle";
+    case "network":
+      return current === "cloud" ? "display" : (current ?? "display");
+    case "architecture":
+      return ws.subcategory === "microservice" ? "hexagon" : "rectangle";
+    case "common":
+      return current ?? palettes[ws.subcategory]?.[0] ?? "rectangle";
+    default:
+      return "rectangle";
+  }
+}

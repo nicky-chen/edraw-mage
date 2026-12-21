@@ -1,3 +1,4 @@
+import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
 import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -278,8 +279,8 @@ export function useEditorSession() {
   }, []);
   /** 悬浮「+」快速添加：在来源图形的某个胶点外侧放一个相连的新图形。 */
   const quickAdd = useCallback(
-    (source: string, port: number, shape: ShapeKind, zoom: number) =>
-      apply(() => connectedShapeInsert({ source, port, shape, zoom })),
+    (source: string, port: number, shape: ShapeKind, zoom: number, branch?: BranchAction) =>
+      apply(() => connectedShapeInsert({ source, port, shape, zoom, ...(branch ? {branch} : {}) })),
     [apply],
   );
   const page = useCallback(

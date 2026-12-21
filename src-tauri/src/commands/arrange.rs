@@ -1171,6 +1171,7 @@ pub fn handle_connected_shape_insert(
     let zoom = req.zoom;
     {
         let editor = editor_of_mut(state)?;
+        abandon_gesture(editor);
         let page = active_page(editor)?.clone();
         let Some(Element::Shape(source)) = ports::find_element(&page, &req.source) else {
             return Err(AppError::NotFound(format!(
@@ -1179,10 +1180,27 @@ pub fn handle_connected_shape_insert(
             )));
         };
         // 「阻止连接」：不能从它身上拉出新连接线（界面上不显示它的「+」，这里是给程序调用的兜底）
-        if source.base.protection.connect {
+        if source.base.protects(ProtectionAspect::Connect)
+            || layers::layer_locked(&page, source.base.layer_id.as_deref())
+        {
             return Err(AppError::InvalidInput(
                 "这个图形设置了「阻止连接」，不能从它拉出连接线".to_string(),
             ));
+        }
+        let workspace = editor
+            .doc
+            .template
+            .as_deref()
+            .and_then(crate::engine::templates::workspace);
+        if let Some(action) = req.branch {
+            let ws = workspace
+                .as_ref()
+                .ok_or_else(|| AppError::InvalidInput("缺少图种".into()))?;
+            let (change, id) = crate::engine::branches::insert(&page, ws, source, action)?;
+            commit_change(editor, change, None)?;
+            editor.selection = vec![id];
+            commit_autosave(state)?;
+            return scene_snapshot(state, zoom);
         }
         let _geometry = Geometry::of(source);
         // 来源的固定端口表（几何来源 + 自定义连接点）：端口与胶点都从它取
@@ -1218,10 +1236,16 @@ pub fn handle_connected_shape_insert(
         );
         // 样式跟来源一致，连出来的图颜色统一
         shape.style = source.style.clone();
+        let (connector, style) = if let Some(ws) = workspace {
+            crate::engine::branches::find_slot(&page, &mut shape, side, 1.);
+            crate::engine::branches::link_style(&ws)
+        } else {
+            (ConnectorKind::Orthogonal, LineStyle::default())
+        };
         let shape_id = shape.base.id.clone();
         let connector = ConnectorElement {
             base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
-            connector: ConnectorKind::Orthogonal,
+            connector,
             start: Endpoint::Port {
                 element_id: req.source.clone(),
                 port: PortRef::Index { index: port },
@@ -1234,7 +1258,7 @@ pub fn handle_connected_shape_insert(
                 },
             },
             waypoints: Vec::new(),
-            style: LineStyle::default(),
+            style,
             text: None,
             avoid: true,
             added: None,
@@ -2597,6 +2621,7 @@ mod tests {
         let scene = handle_connected_shape_insert(
             &mut state,
             ConnectedInsertRequest {
+                branch: None,
                 source,
                 port: 1,
                 shape: ShapeKind::RoundedRectangle,
@@ -3022,6 +3047,7 @@ mod tests {
         handle_connected_shape_insert(
             &mut state,
             ConnectedInsertRequest {
+                branch: None,
                 source,
                 port: 1,
                 shape: ShapeKind::RoundedRectangle,
@@ -3072,6 +3098,7 @@ mod tests {
         handle_connected_shape_insert(
             &mut state,
             ConnectedInsertRequest {
+                branch: None,
                 source,
                 port: 1,
                 shape: ShapeKind::Rectangle,
@@ -3115,6 +3142,7 @@ mod tests {
         handle_connected_shape_insert(
             &mut state,
             ConnectedInsertRequest {
+                branch: None,
                 source,
                 port: 2,
                 shape: ShapeKind::Rectangle,
@@ -3168,6 +3196,7 @@ mod tests {
         handle_connected_shape_insert(
             &mut state,
             ConnectedInsertRequest {
+                branch: None,
                 source,
                 port: 1,
                 shape: ShapeKind::Rectangle,

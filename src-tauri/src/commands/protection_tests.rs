@@ -1494,6 +1494,7 @@ fn protected_connect_has_no_glue_points_and_pulls_no_new_line() {
     let err = handle_connected_shape_insert(
         &mut state,
         ConnectedInsertRequest {
+            branch: None,
             source: a.clone(),
             port: 1,
             shape: ShapeKind::Rectangle,

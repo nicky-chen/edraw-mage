@@ -2287,5 +2287,24 @@
     "custom": "自訂表格範本",
     "upload": "上傳範本",
     "hint": "選取 5 MB 以內的 XLSX，讀取第一張表的標題和欄名。同名屬性按欄填入，其餘欄位附加至右側。樣式與公式不會複製。"
+  },
+  "diagram": {
+    "org": {
+      "child": "新增下屬",
+      "sibling": "新增同事",
+      "parent": "新增上級"
+    },
+    "mindmap": {
+      "child": "子主題",
+      "sibling": "同級主題",
+      "before": "在前面插入主題",
+      "parent": "父主題"
+    },
+    "laneTitle": "泳道標題",
+    "vertical": "切換文字方向",
+    "copyLane": "複製泳道",
+    "duplicate": "再製",
+    "ports": "連接點工具",
+    "edit": "編輯文字"
   }
 }

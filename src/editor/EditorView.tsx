@@ -1,3 +1,5 @@
+import type { BranchAction } from "@/lib/types/bindings/BranchAction";
+import { DiagramTools } from "./DiagramTools";
 import { defaultGroups, workspaceLibrary } from "@/lib/templateWorkspace";
 import { cn } from "@/lib/utils";
 import { VectorTextDialog } from "@/ribbon/VectorTextDialog";
@@ -590,6 +592,11 @@ export function EditorView({
     },
     [scene, activePage],
   );
+  const addBranch = useCallback(async (source:string,branch:BranchAction)=>{
+    const next=await session.quickAdd(source,1,"rounded_rectangle",zoom,branch);
+    const id=next?.selection?.ids[0];
+    if (id) setEditingId(id);
+  },[session,zoom]);
   // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合、文字格式快捷键、
   // 回车 / F2 进入文字编辑（输入框里不拦截）；排列类快捷键（层级、锁定、旋转、对齐 / 等间距、翻转）
   // 要选中了元素才响应
@@ -626,7 +633,14 @@ export function EditorView({
       const editKind = editTarget
         ? session.scene?.items.find((item) => item.id === editTarget)?.kind
         : undefined;
-      if (event.key === "Delete" || event.key === "Backspace") {
+      if (editTarget && editKind==="shape" && (workspace?.category==="mindmap" || workspace?.category==="org")
+        && !mod && !event.altKey && !event.isComposing && !event.defaultPrevented
+        && (event.key==="Tab" || event.key==="Enter")
+        && (!(target instanceof Element) || target===document.body || target.closest("[data-canvas-viewport]"))
+        && !selectionCaps(session.scene).focus?.protection?.connect && !selectionCaps(session.scene).allLocked) {
+        event.preventDefault();
+        if(!event.repeat)void addBranch(editTarget,event.key==="Tab"?(event.shiftKey?"parent":"child"):(event.shiftKey?"before":"sibling"));
+      } else if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         void session.remove(zoom);
       } else if (arrangeAction) {
@@ -721,6 +735,8 @@ export function EditorView({
     return () => window.removeEventListener("keydown", onKey);
   }, [
     session,
+    addBranch,
+    workspace,
     zoom,
     slideshow,
     findOpen,
@@ -1680,6 +1696,11 @@ export function EditorView({
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
           <div className="relative flex min-w-0 flex-1 flex-col">
             {stage}
+            {selectionCount===1 && selectionFocus && !editingId && workspace && tool==="select" && (
+              <DiagramTools item={selectionFocus} branch={action=>void addBranch(selectionFocus.id,action)}
+                add={shape=>void session.quickAdd(selectionFocus.id,1,shape,zoom)}
+                edit={()=>setEditingId(selectionFocus.id)}/>
+            )}
             {selectedChart && selectionFocus && !chart && (
               <div role="toolbar" aria-label={t("chartEdit.type")}
                 className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs">

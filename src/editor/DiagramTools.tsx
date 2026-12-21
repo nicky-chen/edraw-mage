@@ -1,0 +1,105 @@
+import { useTranslation } from "react-i18next";
+import { useEditorActions } from "@/lib/editorActions";
+import type { BranchAction } from "@/lib/types/bindings/BranchAction";
+import type { RenderItem } from "@/lib/types/bindings/RenderItem";
+import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
+
+export function DiagramTools({
+  item,
+  branch,
+  add,
+  edit,
+}: {
+  item: RenderItem;
+  branch: (action: BranchAction) => void;
+  add: (shape: ShapeKind) => void;
+  edit: () => void;
+}) {
+  const { t } = useTranslation();
+  const a = useEditorActions();
+  const ws = a.scene?.doc.workspace;
+  if (!ws || item.locked || item.kind !== "shape") return null;
+  const tools: { label: string; click: () => void }[] = [];
+  const button = (key: string, click: () => void) => tools.push({ label: t(key), click });
+  const change = (shape: ShapeKind) =>
+    button("shape." + shape, () => a.arrange({ kind: "replace_shape", shape, stencil: null }));
+  const connected = (shape: ShapeKind) => {
+    if (!item.protection?.connect) button("shape." + shape, () => add(shape));
+  };
+  const layout = () => button("autoLayout.title", a.openLayout);
+  const properties = () => button("ribbon.dataShapes", () => a.openPanel("properties"));
+  switch (ws.category) {
+    case "mindmap":
+    case "org":
+      if (!item.protection?.connect) {
+        for (const action of ["child", "sibling", "before", "parent"] as const) {
+          if (action === "before" && ws.category === "org") continue;
+          tools.push({
+            label:
+              ws.category === "org" ? t(`diagram.org.${action}`) : t(`diagram.mindmap.${action}`),
+            click: () => branch(action),
+          });
+        }
+      }
+      layout();
+      if (ws.category === "org") properties();
+      break;
+    case "flowchart":
+      if (ws.subcategory === "swimlane" && item.shape === "container") {
+        button("diagram.laneTitle", edit);
+        button("diagram.vertical", a.toggleVerticalText);
+        button("diagram.copyLane", () => a.clipboard("duplicate"));
+      } else {
+        connected("process");
+        connected("decision");
+        connected(ws.subcategory === "data" ? "stored_data" : "terminator");
+        button("ribbon.connector", () => a.setTool("connector"));
+      }
+      break;
+    case "network":
+      connected("cloud");
+      connected(ws.subcategory === "security" ? "shield" : "display");
+      connected("cylinder");
+      button("diagram.ports", () => a.setTool("ports"));
+      break;
+    case "architecture":
+      connected("rectangle");
+      connected("cylinder");
+      layout();
+      button("ribbon.layers", a.openLayers);
+      break;
+    case "common":
+      if (ws.subcategory === "timeline") button("ribbon.timeline", a.openTimeline);
+      if (ws.subcategory === "concept") layout();
+      if (ws.subcategory === "kanban") properties();
+      if (item.shape) connected(item.shape);
+      button("diagram.duplicate", () => a.clipboard("duplicate"));
+      button("diagram.edit", edit);
+      break;
+    case "chart":
+      if (ws.subcategory === "gantt") {
+        change(item.shape === "diamond" ? "rectangle" : "diamond");
+        properties();
+        button("diagram.duplicate", () => a.clipboard("duplicate"));
+      }
+      break;
+  }
+  return tools.length ? (
+    <div
+      role="toolbar"
+      aria-label={t(`start.sub.${ws.subcategory}`)}
+      className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs"
+    >
+      {tools.map(({ label, click }) => (
+        <button
+          key={label}
+          type="button"
+          className="rounded-sm px-2 py-1 hover:bg-menu-hover"
+          onClick={click}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  ) : null;
+}

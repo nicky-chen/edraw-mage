@@ -1050,6 +1050,9 @@ pub struct ConnectedInsertRequest {
     pub port: u32,
     pub shape: ShapeKind,
     pub zoom: f64,
+    #[serde(default)]
+    #[ts(optional)]
+    pub branch: Option<super::branches::BranchAction>,
 }
 
 // ---- 连接点工具（自定义连接点） ----

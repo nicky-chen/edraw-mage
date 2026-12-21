@@ -2287,5 +2287,24 @@
     "custom": "Custom spreadsheet template",
     "upload": "Upload template",
     "hint": "Choose an XLSX up to 5 MB. Titles and matching columns on sheet 1 are used. Other columns are appended. Formatting and formulas are omitted."
+  },
+  "diagram": {
+    "org": {
+      "child": "Add subordinate",
+      "sibling": "Add colleague",
+      "parent": "Add manager"
+    },
+    "mindmap": {
+      "child": "Subtopic",
+      "sibling": "Sibling topic",
+      "before": "Topic before",
+      "parent": "Parent topic"
+    },
+    "laneTitle": "Lane title",
+    "vertical": "Text direction",
+    "copyLane": "Duplicate lane",
+    "duplicate": "Duplicate",
+    "ports": "Connection points",
+    "edit": "Edit text"
   }
 }

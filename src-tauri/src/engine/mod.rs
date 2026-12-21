@@ -14,6 +14,7 @@ pub mod geom;
 
 pub mod attachment;
 pub mod boolean;
+pub mod branches;
 pub mod comments;
 pub mod decoration;
 pub mod drawio;

@@ -1,3 +1,4 @@
+import { nextShape } from "@/lib/templateWorkspace";
 import { canSaveSymbol } from "@/lib/selectionCaps";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 import {materialDrop} from "@/library/materialDrag";
@@ -2419,7 +2420,7 @@ export function CanvasStage({
         void session.quickAdd(
           source,
           Number(quickAdd.getAttribute("data-quick-add")),
-          "rounded_rectangle",
+          nextShape(scene.doc.workspace,scene.items.find(item=>item.id===source)?.shape),
           zoom,
         );
       }

@@ -11,7 +11,18 @@ import { MermaidPreview } from "./MermaidDialog";
 export function LayoutDialog({ close }: { close: () => void }) {
   const { t } = useTranslation();
   const { scene, arrange } = useEditorActions();
-  const [plan, setPlan] = useState<LayoutPlan>({ mode: "tree_down", gap: 32 });
+  const ws = scene?.doc.workspace;
+  const [plan, setPlan] = useState<LayoutPlan>({
+    mode:
+      ws?.category === "architecture"
+        ? "layered"
+        : ws?.category === "network" || ws?.subcategory === "bubble"
+          ? "circle"
+          : ws?.category === "mindmap" && ws.subcategory !== "tree"
+            ? "tree_right"
+            : "tree_down",
+    gap: 32,
+  });
   const [response, setResponse] = useState<{
     plan: LayoutPlan;
     scene: typeof scene;

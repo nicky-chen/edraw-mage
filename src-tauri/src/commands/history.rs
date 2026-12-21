@@ -589,6 +589,7 @@ mod tests {
         handle_connected_shape_insert(
             &mut state,
             ConnectedInsertRequest {
+                branch: None,
                 source: a.clone(),
                 port: 1,
                 shape: ShapeKind::Ellipse,
