@@ -250,7 +250,7 @@ export function useEditorSession() {
     [apply],
   );
   const insertTextBox = useCallback(
-    (x: number, y: number, width: number, height: number, zoom: number, defaults?: Pick<TextInsertRequest,"wrap"|"auto_fit">) =>
+    (x: number, y: number, width: number, height: number, zoom: number, defaults?: Pick<TextInsertRequest,"wrap"|"auto_fit"|"style">) =>
       apply(() => insertText({ x, y, width, height, zoom, ...defaults })),
     [apply],
   );

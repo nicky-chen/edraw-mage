@@ -411,6 +411,8 @@ export interface EditorActions {
   openVectorText: () => void;
   openAttachments: (id?: string) => void;
   openMap: () => void;
+  verticalTextActive?: boolean;
+  toggleVerticalText: () => void;
 }
 
 const noop = () => undefined;
@@ -544,6 +546,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openVectorText: noop,
   openAttachments: noop,
   openMap: noop,
+  toggleVerticalText: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

@@ -11,9 +11,8 @@ use crate::engine::dto::{
 };
 use crate::engine::history_kind::HistoryKind;
 use crate::engine::layers;
-use crate::engine::model::{Document, Element, Page, TextElement, TextProps, VAlign};
+use crate::engine::model::{Document, Element, Page, TextProps};
 use crate::engine::ops::{self, ChangeSet, PageChange};
-use crate::engine::render::text_block_height;
 use crate::engine::text::TextMeasurer;
 use crate::error::{AppError, AppResult};
 use crate::store::{EngineState, SharedState};
@@ -116,18 +115,6 @@ fn replace_matches(text: &[char], matches: &[Match], replacement: &str) -> Strin
     out
 }
 
-/// 文本框按内容定高度（与提交文字时一致）：顶对齐往下长、底对齐往上长、居中的两边一起长。
-fn fit_text_height(measurer: &dyn TextMeasurer, text: &mut TextElement) {
-    let height = text_block_height(measurer, &text.text, text.base.width);
-    let grown = height - text.base.height;
-    text.base.height = height;
-    match text.text.style.v_align {
-        VAlign::Top => {}
-        VAlign::Middle => text.base.y -= grown / 2.0,
-        VAlign::Bottom => text.base.y -= grown,
-    }
-}
-
 /// 替换元素文字里的匹配，返回改过的元素；没有匹配返回 `None`。
 /// `only` 给出起始字符时只认这一处（当前命中）。
 /// 保护清单里「阻止编辑文本」的元素不替换（查找照样找得到它）。
@@ -157,9 +144,7 @@ fn replace_element(
     let content = replace_matches(&chars, &matches, replacement);
     let mut updated = element.clone();
     text_mut(&mut updated)?.content = content;
-    if let Element::Text(text) = &mut updated {
-        fit_text_height(measurer, text);
-    }
+    super::style::fit_to_text(measurer, std::slice::from_mut(&mut updated));
     Some(updated)
 }
 

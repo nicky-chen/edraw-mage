@@ -1244,7 +1244,8 @@ function TextEditor({
   const ref = useRef<HTMLDivElement>(null);
   const style = item.text[0]?.style ?? item.text_style;
   const shift = item.text[0]?.baseline_shift;
-  const hug = item.kind === "connector";
+  const vertical = style?.writing_mode === "vertical_rl";
+  const hug = item.kind === "connector" && !vertical;
   // 进入编辑那一刻的文字：只在挂载时写进输入框一次，之后的场景刷新不该重写正在输入的内容。
   // 用原始文字，不用排版后的行——折行是排版推出来的，拿行拼回去会把折行写成真实换行
   const initialText = useRef(item.raw_text ?? item.text.map((line) => line.content).join("\n"));
@@ -1361,6 +1362,15 @@ function TextEditor({
             .filter(Boolean)
             .join(" ") || undefined,
         textAlign: style?.align ?? "center",
+        ...(vertical && {
+          writingMode: "vertical-rl" as const,
+          textOrientation: "upright" as const,
+          width: "max-content",
+          minWidth: box.width,
+          height: box.height,
+          justifyContent: style.align === "left" ? "flex-end" : style.align === "right" ? "flex-start" : "center",
+          textAlign: style.v_align === "top" ? "start" as const : style.v_align === "bottom" ? "end" as const : "center" as const,
+        }),
         // 上下标：渲染项里的字号已是缩小后的，这里只补上基线位移；高光在编辑期间先铺满整个文字框
         transform:
           [hug && "translateY(-50%)", (shift ?? 0) !== 0 && `translateY(${-(shift ?? 0) * zoom}px)`]
@@ -2064,6 +2074,8 @@ export function CanvasStage({
     if (!repeatTool) onToolChange("select");
     placedAt.current = Date.now();
     if (drawing.tool === "text") {
+      const vertical = actions.verticalTextActive;
+      const size = vertical ? { width: TEXT_BOX.height, height: TEXT_BOX.width } : TEXT_BOX;
       const box = dragged
         ? {
             x: Math.min(drawing.press.x, point.x),
@@ -2072,11 +2084,14 @@ export function CanvasStage({
             height: Math.max(1, Math.abs(dy)),
           }
         : {
-            x: drawing.press.x - TEXT_BOX.width / 2,
-            y: drawing.press.y - TEXT_BOX.height / 2,
-            ...TEXT_BOX,
+            x: drawing.press.x - size.width / 2,
+            y: drawing.press.y - size.height / 2,
+            ...size,
           };
-      const next = await session.insertTextBox(box.x, box.y, box.width, box.height, zoom, actions.textDefaults);
+      const next = await session.insertTextBox(box.x, box.y, box.width, box.height, zoom, {
+        ...actions.textDefaults,
+        ...(vertical && { style: textStylePatch({writing_mode: "vertical_rl"}) }),
+      });
       onEditingChange(next?.selection?.ids[0] ?? null);
       return;
     }

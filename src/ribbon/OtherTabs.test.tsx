@@ -85,9 +85,9 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 7、设计 0、视图 0、符号 15、高级 4", () => {
+  it("禁用项的数量：插入 6、设计 0、视图 0、符号 15、高级 4", () => {
     const expected: Record<string, number> = {
-      insert: 7,
+      insert: 6,
       design: 0,
       view: 0,
       symbols: 15,
@@ -274,10 +274,11 @@ describe("插入选项卡", () => {
     expect(actions.page).toHaveBeenCalledWith({kind:"set_page_fields",fields:{...fields,date:"created"}});
   });
 
-  it("竖排文本与「其他」四项禁用（二维码已接线）", () => {
-    renderTab("insert");
+  it("竖排文本能切换工具，无选区时禁用元素操作", () => {
+    const {actions}=renderTab("insert");
+    fireEvent.click(screen.getByRole("button",{name:"竖排文本"}));
+    expect(actions.toggleVerticalText).toHaveBeenCalledOnce();
     for (const name of [
-      "竖排文本",
       "超链接",
       "附件",
       "注释",

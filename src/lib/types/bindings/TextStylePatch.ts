@@ -5,6 +5,7 @@ import type { ListStyle } from "./ListStyle";
 import type { Script } from "./Script";
 import type { TextAlign } from "./TextAlign";
 import type { VAlign } from "./VAlign";
+import type { WritingMode } from "./WritingMode";
 
 /**
  * 文字样式的字段级补丁。
@@ -37,4 +38,4 @@ list_format?: ListFormat,
 /**
  * 西文字体（空字符串恢复跟随主字体）。缩进和段间距用 pt，首行为相对左缩进。
  */
-western_font?: string, overline?: boolean, indent_left?: number, indent_right?: number, indent_first?: number, space_before?: number, space_after?: number, };
+western_font?: string, overline?: boolean, indent_left?: number, indent_right?: number, indent_first?: number, space_before?: number, space_after?: number, writing_mode?: WritingMode, };

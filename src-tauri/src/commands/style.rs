@@ -39,7 +39,8 @@ use crate::store::{Editor, EngineState, SharedState};
 /// 排版输入发生变化时重新计算高度。着色、高光、装饰等操作不改文字框尺寸。
 fn refits_text(req: &TextStyleRequest) -> bool {
     let style = &req.style;
-    req.wrap.is_some()
+    style.writing_mode.is_some()
+        || req.wrap.is_some()
         || req.auto_fit.is_some()
         || style.font_size.is_some()
         || style.font_family.is_some()
@@ -59,7 +60,12 @@ fn refits_text(req: &TextStyleRequest) -> bool {
 
 fn allows_auto_height(element: &Element) -> bool {
     let base = element.base();
-    !base.protects(ProtectionAspect::Height) && !base.protects(ProtectionAspect::Aspect)
+    let dimension = if matches!(element, Element::Text(t) if t.text.style.vertical()) {
+        ProtectionAspect::Width
+    } else {
+        ProtectionAspect::Height
+    };
+    !base.protects(dimension) && !base.protects(ProtectionAspect::Aspect)
 }
 
 /// 校验样式请求里的色值：填充（单色或渐变的两色）、线条、阴影、文字色。
@@ -492,7 +498,7 @@ fn apply_text_style(
 /// 「根据文字调整文本框大小」的元素按当前文字重新定高（空文字不动）：
 /// - 文本框：高度等于文字块的高——顶对齐顶边不动、底对齐底边不动、居中的中线不动；
 /// - 图形：只在文字装不下时长高，同样的锚点；装得下不动。
-fn fit_to_text(measurer: &dyn TextMeasurer, updated: &mut [Element]) {
+pub(super) fn fit_to_text(measurer: &dyn TextMeasurer, updated: &mut [Element]) {
     for element in updated {
         if !allows_auto_height(element) {
             continue;
@@ -504,8 +510,8 @@ fn fit_to_text(measurer: &dyn TextMeasurer, updated: &mut [Element]) {
                 if text.text.auto_fit == AutoFit::ResizeShape
                     && !text.text.content.trim().is_empty()
                 {
-                    let height = render::text_block_height(measurer, &text.text, text.base.width);
-                    grow_to_height(text, height);
+                    let extent = box_extent(measurer, &text.text, &text.base);
+                    fit_box(text, extent);
                 }
             }
             Element::Shape(shape) => {
@@ -557,6 +563,10 @@ fn grow_shape(shape: &mut ShapeElement, height: f64) {
 /// 把字段级补丁套到一份文字样式上（`None` 的字段不改）：改选中元素的文字样式与插入带预置样式的
 /// 文本框（`text_insert`）共用，两处的取值范围（字号下限、行距范围）才是同一套。
 pub(crate) fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
+    if let Some(mode) = patch.writing_mode {
+        style.writing_mode =
+            (mode == crate::engine::model::WritingMode::VerticalRl).then_some(mode);
+    }
     if let Some(font_family) = &patch.font_family {
         style.font_family = font_family.clone();
     }
@@ -806,11 +816,7 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
             Element::Text(text) if !empty && text.text.auto_fit == AutoFit::ResizeShape => {
                 let mut props = text.text.clone();
                 props.content = content.to_string();
-                Some(Fit::TextBox(render::text_block_height(
-                    &state.fonts,
-                    &props,
-                    text.base.width,
-                )))
+                Some(Fit::TextBox(box_extent(&state.fonts, &props, &text.base)))
             }
             Element::Shape(shape) if !empty => {
                 let mut next = shape.clone();
@@ -868,7 +874,7 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
                 Element::Text(text) => {
                     text.text.content = content.to_string();
                     if let Some(Fit::TextBox(height)) = fitted {
-                        grow_to_height(text, height);
+                        fit_box(text, height);
                     }
                 }
                 Element::Image(_) => {}
@@ -887,8 +893,30 @@ enum Fit {
     Shape(f64),
 }
 
-/// 把文本框的高度改成 `height`：顶对齐时顶边不动，底对齐时底边不动，居中的中线不动。
-fn grow_to_height(text: &mut TextElement, height: f64) {
+/// 竖排文本框按列数定宽，横排文本框按行数定高。
+fn box_extent(
+    measurer: &dyn TextMeasurer,
+    props: &TextProps,
+    base: &crate::engine::model::ElementBase,
+) -> f64 {
+    if props.style.vertical() {
+        render::vertical_width(props, base.height)
+    } else {
+        render::text_block_height(measurer, props, base.width)
+    }
+}
+fn fit_box(text: &mut TextElement, height: f64) {
+    if text.text.style.vertical() {
+        use crate::engine::model::TextAlign;
+        let grown = height - text.base.width;
+        text.base.width = height;
+        text.base.x -= match text.text.style.align {
+            TextAlign::Left => 0.,
+            TextAlign::Center => grown / 2.,
+            TextAlign::Right => grown,
+        };
+        return;
+    }
     let grown = height - text.base.height;
     text.base.height = height;
     match text.text.style.v_align {

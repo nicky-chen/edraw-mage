@@ -687,6 +687,77 @@ pub fn gradient_endpoints(width: f64, height: f64, angle: f64) -> (f64, f64, f64
 }
 
 /// 在给定盒子里排文字（图形内嵌文字与独立文本框共用）：内边距 + 对齐 + 垂直对齐。
+// 复用横排的换行、缩进、列表和段落规则，竖排沿列按字素等距前进。
+struct VerticalAdvance;
+impl TextMeasurer for VerticalAdvance {
+    fn measure(&self, font: &TextStyle, content: &str) -> f64 {
+        use unicode_segmentation::UnicodeSegmentation;
+        content.graphemes(true).count() as f64 * font.font_size
+    }
+}
+pub(crate) fn vertical_width(text: &TextProps, height: f64) -> f64 {
+    let (style, _) = super::text::script_adjusted(&text.style);
+    let limit = wrap_width(text, (height - 2. * TEXT_PADDING).max(0.));
+    layout_text(&VerticalAdvance, &style, &text.content, limit).height + 2. * TEXT_PADDING
+}
+
+fn vertical_lines(
+    inner_w: f64,
+    inner_h: f64,
+    text: &TextProps,
+    measurer: &dyn TextMeasurer,
+) -> Vec<TextLine> {
+    use unicode_segmentation::UnicodeSegmentation;
+    let (style, shift) = super::text::script_adjusted(&text.style);
+    let laid = layout_text(
+        &VerticalAdvance,
+        &style,
+        &text.content,
+        wrap_width(text, inner_h),
+    );
+    let left = TEXT_PADDING
+        + match style.align {
+            TextAlign::Left => 0.,
+            TextAlign::Center => (inner_w - laid.height) / 2.,
+            TextAlign::Right => inner_w - laid.height,
+        };
+    let mut result = Vec::new();
+    for (i, col) in laid.lines.iter().enumerate() {
+        let center = left + laid.height - laid.tops[i] - laid.line_height / 2. + shift;
+        let extra =
+            (inner_h - laid.widths[i] - laid.indents[i] - style.indent_right.unwrap_or_default())
+                .max(0.);
+        let mut y = TEXT_PADDING
+            + laid.indents[i]
+            + match style.v_align {
+                VAlign::Top => 0.,
+                VAlign::Middle => extra / 2.,
+                VAlign::Bottom => extra,
+            };
+        super::text::visit_runs(&style, col, |run, part| {
+            for glyph in part.graphemes(true) {
+                let width = measurer.measure(run, glyph);
+                result.push(TextLine {
+                    content: glyph.into(),
+                    x: center - width / 2.,
+                    y: y + run.font_size / 2.,
+                    width,
+                    baseline_shift: 0.,
+                    highlight: style.highlight.as_ref().map(|_| Bounds {
+                        min_x: center - laid.line_height / 2.,
+                        max_x: center + laid.line_height / 2.,
+                        min_y: y,
+                        max_y: y + run.font_size,
+                    }),
+                    style: run.clone(),
+                });
+                y += run.font_size;
+            }
+        });
+    }
+    result
+}
+
 fn text_lines(
     box_width: f64,
     box_height: f64,
@@ -695,6 +766,9 @@ fn text_lines(
 ) -> Vec<TextLine> {
     let inner_w = (box_width - 2.0 * TEXT_PADDING).max(0.0);
     let inner_h = (box_height - 2.0 * TEXT_PADDING).max(0.0);
+    if text.style.vertical() {
+        return vertical_lines(inner_w, inner_h, text, measurer);
+    }
     // 上下标：字号缩小、基线抬升 / 下沉；排版与渲染项都用缩小后的样式
     let (style, shift) = super::text::script_adjusted(&text.style);
     let laid = layout_text(measurer, &style, &text.content, wrap_width(text, inner_w));
@@ -777,6 +851,10 @@ fn text_lines(
 /// 至少是一行（空内容也是一行）。与 [`text_lines`] 用同一个排版，提交文字后按它定高度。
 pub(crate) fn text_block_height(measurer: &dyn TextMeasurer, text: &TextProps, width: f64) -> f64 {
     let (style, _) = super::text::script_adjusted(&text.style);
+    if style.vertical() {
+        return layout_text(&VerticalAdvance, &style, &text.content, f64::INFINITY).width
+            + 2. * TEXT_PADDING;
+    }
     let inner_w = (width - 2.0 * TEXT_PADDING).max(0.0);
     layout_text(measurer, &style, &text.content, wrap_width(text, inner_w)).height
         + 2.0 * TEXT_PADDING
@@ -842,8 +920,9 @@ fn render_connector(
     let (center, vertical) = drawn
         .label_anchor(CONNECTOR_LABEL_SAMPLES)
         .unwrap_or_else(|| (bounds.center(), false));
+    let upright = label_style.vertical();
     let laid = layout_text(
-        measurer,
+        if upright { &VerticalAdvance } else { measurer },
         &label_style,
         label.map(|text| text.content.as_str()).unwrap_or(""),
         // 关了自动换行的标注每段一行（宽度无限）；开着就在标注块的宽度里折行
@@ -851,8 +930,8 @@ fn render_connector(
             .map(|text| wrap_width(text, label_width))
             .unwrap_or(label_width),
     );
-    let block_w = laid.width + 2.0 * TEXT_PADDING;
-    let block_h = laid.height + 2.0 * TEXT_PADDING;
+    let block_w = (if upright { laid.height } else { laid.width }) + 2.0 * TEXT_PADDING;
+    let block_h = (if upright { laid.width } else { laid.height }) + 2.0 * TEXT_PADDING;
     let side = if vertical {
         LABEL_SIDE_GAP + block_w / 2.0
     } else {
@@ -863,7 +942,12 @@ fn render_connector(
     item.text_box = Bounds {
         min_x: block_x,
         min_y: block_y,
-        max_x: block_x + label_width + 2.0 * TEXT_PADDING,
+        max_x: block_x
+            + if upright {
+                block_w
+            } else {
+                label_width + 2.0 * TEXT_PADDING
+            },
         max_y: block_y + block_h,
     };
     if let Some(text) = label {
@@ -3184,6 +3268,24 @@ mod tests {
         });
         let svg = page_to_svg(&page_with(vec![plain]), &FakeMeasurer);
         assert!(!svg.contains("<rect x=\"0\""), "{svg}");
+    }
+
+    #[test]
+    fn vertical_text_keeps_graphemes_upright_and_wraps_right_to_left() {
+        let mut text = centered_text("甲e\u{301}乙\n丙");
+        text.style.writing_mode = Some(super::super::model::WritingMode::VerticalRl);
+        text.style.highlight = Some("#ababab".into());
+        let height = 20. + 2. * TEXT_PADDING;
+        let width = vertical_width(&text, height);
+        let lines = text_lines(width, height, &text, &FakeMeasurer);
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[1].content, "e\u{301}");
+        let center = |i: usize| lines[i].x + lines[i].width / 2.;
+        assert_eq!(center(0), center(1));
+        assert!(lines[0].y < lines[1].y && center(1) > center(2) && center(2) > center(3));
+        assert!(lines.iter().all(|line| line.highlight.is_some()));
+        text.wrap = false;
+        assert!(vertical_width(&text, height) < width);
     }
 
     #[test]

@@ -410,7 +410,12 @@ export function EditorView({
   const [zoom, setZoom] = useState(rememberedView?.zoom ?? 1);
   /** 平移偏移（px，相对页面居中的位置）：滚轮、空格 / 中键拖拽、拖滚动条都会改它。 */
   const [pan, setPan] = useState<Pan>(rememberedView?.pan ?? { x: 0, y: 0 });
-  const [tool, setTool] = useState<Tool>("select");
+  const [tool, chooseTool] = useState<Tool>("select");
+  const [drawingVertical, setDrawingVertical] = useState(false);
+  const setTool = useCallback((next: Tool) => {
+    setDrawingVertical(false);
+    chooseTool(next);
+  }, []);
   /** 连接线工具接下来画的是不是自由曲线（「开始」选项卡的「自由曲线」开关；会话内状态，不落库）。 */
   const [freehandConnector, setFreehandConnectorState] = useState(false);
   /** 正在编辑文字的元素；null 表示没在编辑。双击与回车 / F2 进入，提交 / Esc 退出。 */
@@ -688,6 +693,7 @@ export function EditorView({
     linkDialogOpen,
     noteDialogOpen,
     attachmentId,
+    setTool,
     focusMode,
     present,
   ]);
@@ -1408,6 +1414,16 @@ export function EditorView({
     },
     openFormula: () => setFormulaOpen(true),
     openMap: () => setMapOpen(true),
+    verticalTextActive: tool === "text" ? drawingVertical : selectionFocus?.text_style?.writing_mode === "vertical_rl",
+    toggleVerticalText: () => {
+      if (selectionFocus && selectionFocus.kind !== "image") {
+        const vertical = selectionFocus.text_style?.writing_mode === "vertical_rl";
+        void session.setTextStyle(textStylePatch({writing_mode: vertical ? "horizontal" : "vertical_rl"}), zoom);
+      } else {
+        chooseTool(drawingVertical ? "select" : "text");
+        setDrawingVertical(!drawingVertical);
+      }
+    },
     openTimeline: () => setTimelineOpen(true),
     openMaterials: (pane) => {
       if (pane === "echarts" || pane === "chart") {

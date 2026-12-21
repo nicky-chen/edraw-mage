@@ -642,6 +642,20 @@ pub enum AutoFit {
     ResizeShape,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/WritingMode.ts")]
+pub enum WritingMode {
+    Horizontal,
+    VerticalRl,
+}
+
+impl TextStyle {
+    pub fn vertical(&self) -> bool {
+        self.writing_mode == Some(WritingMode::VerticalRl)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/TextStyle.ts")]
 pub struct TextStyle {
@@ -694,6 +708,9 @@ pub struct TextStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub space_after: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub writing_mode: Option<super::model::WritingMode>,
 }
 
 impl Default for TextStyle {
@@ -720,6 +737,7 @@ impl Default for TextStyle {
             indent_first: None,
             space_before: None,
             space_after: None,
+            writing_mode: None,
         }
     }
 }

@@ -684,6 +684,9 @@ pub struct TextStylePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub space_after: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub writing_mode: Option<super::model::WritingMode>,
 }
 
 /// 高光的改动（包一层才能区分「不改」与 `highlight: null` 的取消高光）。

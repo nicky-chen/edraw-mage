@@ -97,6 +97,35 @@ try {
         console.log("表格鼠标与键盘共同选择、选项返回、九格插入与撤销、形状按列导航通过");
       }
       {
+        const editor = p.locator("[data-canvas-viewport] [contenteditable=true]");
+        await press("竖排文本");
+        await p.mouse.click(660,400);
+        await editor.waitFor();
+        assert.equal(await editor.evaluate(el=>getComputedStyle(el).writingMode),"vertical-rl");
+        await p.keyboard.insertText("文字ABC");
+        const committed=p.waitForResponse(r=>r.url().endsWith("/text_commit"));
+        await p.keyboard.press("Escape");
+        await committed;
+        const item=(await scene()).items[0];
+        assert.equal(item.text_style.writing_mode,"vertical_rl");
+        assert.equal(item.raw_text,"文字ABC");
+        assert.equal(item.text.length,5);
+        assert(item.text[0].y<item.text[1].y && item.height===160);
+        await snap("vertical108");
+        const changed=p.waitForResponse(r=>r.url().endsWith("/text_style_set"));
+        await press("竖排文本");
+        await changed;
+        assert.equal((await scene()).items[0].text_style.writing_mode,undefined);
+        for(let i=0;i<3;i++){
+          const done=p.waitForResponse(r=>r.url().endsWith("/undo"));
+          await press("撤销");
+          await done;
+          if(!i)assert.equal((await scene()).items[0].text_style.writing_mode,"vertical_rl");
+        }
+        assert.equal((await scene()).items.length,0);
+        console.log("竖排工具、原生编辑、方向切换和撤销通过");
+      }
+      {
         const vector=control("dialog","添加矢量文本");
         const text=control("textbox","添加文本");
         const btn=name=>vector.getByRole("button",{name,exact:true});
