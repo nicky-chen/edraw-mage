@@ -99,6 +99,7 @@ import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 
 import type { TextHit } from "@/lib/types/bindings/TextHit";
+import type { SurfaceStatus } from "@/rendering/SceneSurface";
 import { CanvasStage } from "./CanvasStage";
 import { useImageActions } from "./imageActions";
 import { CustomSlideshow } from "./CustomSlideshow";
@@ -451,6 +452,7 @@ export function EditorView({
   }, [showPanel]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   /** 带着这份文档上次的视口进来（多文档：切走再切回来照旧）；没有就从 1 倍、页面居中开始。 */
+  const [surface, setSurface] = useState<SurfaceStatus>("svg");
   const [zoom, setZoom] = useState(rememberedView?.zoom ?? 1);
   /** 平移偏移（px，相对页面居中的位置）：滚轮、空格 / 中键拖拽、拖滚动条都会改它。 */
   const [pan, setPan] = useState<Pan>(rememberedView?.pan ?? { x: 0, y: 0 });
@@ -1610,6 +1612,7 @@ export function EditorView({
   ) : (
     <div className="relative flex min-h-0 min-w-0 flex-1">
       <CanvasStage
+        onSurfaceStatus={setSurface}
         zoom={zoom}
         pan={pan}
         onPanChange={setPan}
@@ -1777,6 +1780,7 @@ export function EditorView({
             choose={(index) => void session.page({kind:"switch", index}, zoom)} />
         )}
         <StatusBar
+          surface={surface}
           zoom={zoom}
           onZoomChange={changeZoom}
           // 形状数不含连接线：数的是图形与文本框

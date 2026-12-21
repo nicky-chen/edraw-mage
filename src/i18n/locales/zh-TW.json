@@ -838,6 +838,12 @@
     "properties": "屬性"
   },
   "status": {
+    "renderer": "畫布算繪",
+    "rendererFallback": "目前檢視無法使用 GPU，已切回 SVG",
+    "svgMode": "相容模式（SVG）",
+    "gpuMode": "原生 GPU（實驗性）",
+    "gpu": "GPU",
+    "svg": "SVG",
     "pages": "頁面",
     "addPage": "新增頁面",
     "pageName": "頁面",

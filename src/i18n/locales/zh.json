@@ -838,6 +838,12 @@
     "properties": "属性"
   },
   "status": {
+    "renderer": "画布渲染",
+    "rendererFallback": "当前视图无法使用 GPU，已回退到 SVG",
+    "svgMode": "兼容模式（SVG）",
+    "gpuMode": "原生 GPU（实验性）",
+    "gpu": "GPU",
+    "svg": "SVG",
     "pages": "页面",
     "addPage": "新建页面",
     "pageName": "页面",

@@ -21,6 +21,7 @@ import {
   menuSeparator,
   useContextMenuAnchor,
 } from "@/components/ui/ContextMenu";
+import type { SurfaceStatus } from "@/rendering/SceneSurface";
 import { useEditorActions } from "@/lib/editorActions";
 import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 import { ZOOM_PRESETS, zoomOfPreset } from "@/lib/zoomPresets";
@@ -408,6 +409,7 @@ function PageTabs({
 
 /** 状态栏：左侧页面管理（页面下拉、新建、页面标签），右侧形状数、专注模式、放映、缩放、页面导航、整页。 */
 export function StatusBar({
+  surface = "svg",
   zoom,
   onZoomChange,
   shapeCount = 0,
@@ -433,6 +435,7 @@ export function StatusBar({
   onFitPage: () => void;
   /** 页宽适配（缩放下拉里的「页宽」）。 */
   onFitWidth?: () => void;
+  surface?: SurfaceStatus;
   shapeCount?: number;
   shapeNumber?: number;
   /** 全部页面（按顺序）。 */
@@ -458,7 +461,9 @@ export function StatusBar({
   const percent = Math.round(zoom * 100);
   const pagesMenu = useContextMenuAnchor();
   const pagesButton = useRef<HTMLButtonElement>(null);
-  const { openLayers } = useEditorActions();
+  const { openLayers, view, setView } = useEditorActions();
+  const rendererMenu = useContextMenuAnchor();
+  const rendererButton = useRef<HTMLButtonElement>(null);
   const zoomMenu = useContextMenuAnchor();
   const zoomButton = useRef<HTMLButtonElement>(null);
   const currentPage = pages[activePage];
@@ -559,6 +564,33 @@ export function StatusBar({
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-0 pr-1 sm:gap-2 sm:pr-4">
+        <button
+          type="button"
+          ref={rendererButton}
+          aria-label={t("status.renderer")}
+          title={t(surface === "fallback" ? "status.rendererFallback" : "status.renderer")}
+          aria-haspopup="menu"
+          aria-expanded={rendererMenu.open}
+          data-renderer={surface}
+          onPointerDown={rendererMenu.onPress}
+          onClick={(event) => rendererMenu.toggle(event.currentTarget)}
+          className="flex h-6 items-center gap-1 rounded-sm px-1 text-menu text-foreground hover:bg-background"
+        >
+          {t(surface === "gpu" ? "status.gpu" : "status.svg")}
+          <Icon name="menuTriangle" size={10} className="text-tertiary" />
+        </button>
+        {rendererMenu.anchor && (
+          <ContextMenu
+            label={t("status.renderer")}
+            anchor={rendererMenu.anchor}
+            items={[
+              checkbox("canvas-svg", t("status.svgMode"), !view.nativeCanvas, () => setView({nativeCanvas:false})),
+              checkbox("canvas-gpu", t("status.gpuMode"), !!view.nativeCanvas, () => setView({nativeCanvas:true})),
+            ]}
+            onClose={rendererMenu.close}
+            returnFocusTo={rendererButton}
+          />
+        )}
         {/* 形状数：图形与文本框，不含连接线 */}
         <div
           title={t("status.shapeCount")}

@@ -1,5 +1,5 @@
 import { sceneItem } from "@/lib/sceneItems";
-import { SvgScene } from "@/rendering/SvgScene";
+import { SceneSurface, type SurfaceStatus } from "@/rendering/SceneSurface";
 import { usePaintFrame } from "@/rendering/paintFrame";
 import { canFrame, TextFrameOverlay, SelectionOverlay, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, HOVER_MARGIN } from "@/rendering/SelectionOverlay";
 import { nextShape } from "@/lib/templateWorkspace";
@@ -30,7 +30,7 @@ import { Icon } from "@/components/icons/Icon";
 import { COLOR_BAND } from "@/lib/colorBand";
 import { solidFill } from "@/lib/styleOptions";
 import { isSymbolDrag, readSymbolDrop, type SymbolDragPayload } from "@/library/symbolDrag";
-import { insertShape } from "@/lib/ipc";
+import { insertShape, nativeCanvas } from "@/lib/ipc";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import {
   formatShortcutField,
@@ -918,7 +918,9 @@ type OpenMenu =
   | { kind: "element"; x: number; y: number; at: Point; scene: SceneDto }
   | { kind: "canvas"; x: number; y: number; at: Point };
 
+const paintNative: typeof nativeCanvas = (request) => nativeCanvas(request);
 export interface CanvasStageProps {
+  onSurfaceStatus?: (status: SurfaceStatus) => void;
   /** 缩放是编辑器的状态（视口归前端管），画布只读。 */
   zoom: number;
   /** 平移偏移（px，相对页面居中）：滚轮、空格 / 中键拖拽、滚动条经 `onPanChange` 改它。 */
@@ -961,6 +963,7 @@ export interface CanvasStageProps {
 
 /** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带 + 右键菜单。 */
 export function CanvasStage({
+  onSurfaceStatus,
   zoom,
   pan,
   onPanChange,
@@ -1294,6 +1297,7 @@ export function CanvasStage({
   const focusId = scene?.selection?.ids.length === 1 ? scene.selection.ids[0] : null;
   const focus = scene && focusId ? sceneItem(scene.items, focusId) : undefined;
   const windowBounds = paintWindow(size.width, size.height, zoom, origin);
+  const [pressedOnCanvas, setPressedOnCanvas] = useState(false);
   const frame = usePaintFrame(scene?.items, windowBounds, scene?.selection?.ids, zoom,
     editing, hovered, scene?.gesture_token ? focusId : null, view.noteDisplay, view.background);
   const pathTool = isPathTool(tool);
@@ -2311,6 +2315,10 @@ export function CanvasStage({
               // 聚焦与方向键都不能把它滚走（老 WebKit 不认 clip，退回 hidden 并在按键里拦住滚动键）
               tabIndex={-1}
               className={`relative min-w-0 flex-1 touch-none overflow-hidden overflow-clip bg-canvas-workspace outline-none ${canvasCursor}`}
+              onPointerDownCapture={() => { if (view.nativeCanvas) setPressedOnCanvas(true); }}
+              onPointerUpCapture={() => setPressedOnCanvas(false)}
+              onPointerCancelCapture={() => setPressedOnCanvas(false)}
+              onLostPointerCapture={() => setPressedOnCanvas(false)}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
@@ -2410,7 +2418,10 @@ export function CanvasStage({
                 )}
                 {/* 页面装饰（水印 → 边框与标题）：背景与网格之上、元素之下；不是元素，不响应指针 */}
                 {scene && <PageDecorations decorations={scene.page.decorations ?? []} />}
-                <SvgScene frame={frame} />
+                <SceneSurface frame={frame} docId={scene?.doc.id} pageId={scene?.page.id}
+                  size={size} origin={origin} enabled={!!view.nativeCanvas}
+                  interacting={pressedOnCanvas || !!scene?.gesture_token}
+                  paint={paintNative} onStatus={onSurfaceStatus} />
                 {view.actionButton &&
                   tool !== "ports" && !frameTool && !pathTool &&
                   scene &&

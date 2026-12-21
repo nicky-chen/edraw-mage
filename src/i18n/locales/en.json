@@ -838,6 +838,12 @@
     "properties": "Property"
   },
   "status": {
+    "renderer": "Canvas rendering",
+    "rendererFallback": "GPU unavailable for this view. Using SVG.",
+    "svgMode": "Compatibility (SVG)",
+    "gpuMode": "Native GPU (experimental)",
+    "gpu": "GPU",
+    "svg": "SVG",
     "pages": "Pages",
     "addPage": "New page",
     "pageName": "Page",
