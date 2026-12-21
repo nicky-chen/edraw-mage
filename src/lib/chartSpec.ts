@@ -25,7 +25,99 @@ export const legendPositions = [
   "middleRight",
   "bottomCenter",
 ] as const;
+export const symbols = ["emptyCircle", "circle", "rect", "triangle", "diamond", "none"] as const;
+export const orders = ["original", "ascending", "descending"] as const;
+export const seriesTypes = ["default", "bar", "line", "smooth", "area", "scatter"] as const;
+type SeriesStyle = {
+  symbol: (typeof symbols)[number];
+  size: number;
+  type: (typeof seriesTypes)[number];
+};
+export const defaultSeries: SeriesStyle = { symbol: "emptyCircle", size: 6, type: "default" };
+interface ChartDisplay {
+  order: (typeof orders)[number];
+  grid: boolean;
+  axisLine: boolean;
+  axisLabels: boolean;
+  xTitle: string;
+  yTitle: string;
+  unit: string;
+  maximum: number;
+  radarShape: boolean;
+  inner: number;
+  round: number;
+  series: SeriesStyle[];
+}
+export const defaultDisplay: ChartDisplay = {
+  order: "original",
+  grid: true,
+  axisLine: true,
+  axisLabels: true,
+  xTitle: "",
+  yTitle: "",
+  unit: "",
+  maximum: 0,
+  radarShape: false,
+  inner: 55,
+  round: 0,
+  series: [],
+};
+
+// 旧图表没有显示设置。只接受已知字段，系列的大小和枚举也要逐项验证。
+function displayOptions(value: unknown): ChartDisplay | undefined {
+  if (!value || typeof value !== "object") return;
+  const d = value as ChartDisplay;
+  const valid = (v: number, max: number) => Number.isInteger(v) && v >= 0 && v <= max;
+  if (
+    !orders.includes(d.order) ||
+    ![d.grid, d.axisLine, d.axisLabels, d.radarShape].every((v) => typeof v === "boolean") ||
+    ![d.xTitle, d.yTitle, d.unit].every((v) => typeof v === "string" && v.length <= 48) ||
+    !valid(d.maximum, 1e9) ||
+    !valid(d.inner, 90) ||
+    !valid(d.round, 32) ||
+    !Array.isArray(d.series) ||
+    d.series.length > 8 ||
+    !d.series.every(
+      (v) =>
+        v &&
+        symbols.includes(v.symbol) &&
+        seriesTypes.includes(v.type) &&
+        valid(v.size, 48) &&
+        v.size > 0,
+    )
+  )
+    return;
+  const {
+    order,
+    grid,
+    axisLine,
+    axisLabels,
+    xTitle,
+    yTitle,
+    unit,
+    maximum,
+    radarShape,
+    inner,
+    round,
+  } = d;
+  return {
+    order,
+    grid,
+    axisLine,
+    axisLabels,
+    xTitle,
+    yTitle,
+    unit,
+    maximum,
+    radarShape,
+    inner,
+    round,
+    series: d.series.map(({ symbol, size, type }) => ({ symbol, size, type })),
+  };
+}
+
 export interface ChartSpec {
+  display?: ChartDisplay;
   kind: ChartKind;
   data: string;
   categories: string;
@@ -78,10 +170,14 @@ export function chartData(spec: ChartSpec) {
   const names = list(spec.names);
   const categories = list(spec.categories);
   if (categories.length > n || names.length > rows.length) return null;
+  const order = spec.display?.order ?? "original";
+  const indices = rows[0].map((_, i) => i);
+  if (order !== "original")
+    indices.sort((a, b) => (rows[0][a] - rows[0][b]) * (order === "ascending" ? 1 : -1));
   return {
-    rows,
+    rows: rows.map((row) => indices.map((i) => row[i])),
     names,
-    categories: rows[0].map((_, index) => categories[index] || String(index + 1)),
+    categories: indices.map((index) => categories[index] || String(index + 1)),
   };
 }
 export function encodeChart(spec: ChartSpec) {
@@ -125,7 +221,10 @@ export function readChart(url?: string): ChartSpec | undefined {
       !colors.every((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))
     )
       return;
+    const display = displayOptions(raw.display);
+    if (raw.display !== undefined && !display) return;
     const spec = {
+      ...(display ? { display } : {}),
       kind,
       data,
       categories,
@@ -175,4 +274,14 @@ export function templateChart(template: string, t: (key: string) => string): Cha
       };
     }
   }
+}
+
+export function changeChartType(spec: ChartSpec, kind: ChartKind): ChartSpec {
+  const next = { ...spec, kind, stacked: kind === "stacked" };
+  if (spec.display)
+    next.display = {
+      ...spec.display,
+      series: spec.display.series.map((s) => ({ ...s, type: "default" })),
+    };
+  return next;
 }

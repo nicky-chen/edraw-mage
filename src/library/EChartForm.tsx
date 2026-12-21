@@ -5,6 +5,12 @@ import { ChevronDown, ArrowLeft, RotateCcw, Search } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/button";
 import {
+  defaultDisplay,
+  changeChartType,
+  defaultSeries,
+  symbols,
+  orders,
+  seriesTypes,
   labelPositions,
   legendPositions,
   chartData,
@@ -54,8 +60,8 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
         {t("chartEdit.invalid")}
       </p>
     );
-  if (result?.spec !== spec) return <p role="status">{t("rail.loading")}</p>;
-  return result.image ? (
+  if (result?.spec !== spec && !result?.image) return <p role="status">{t("rail.loading")}</p>;
+  return result?.image ? (
     <img
       src={result.image.data_url}
       draggable={false}
@@ -104,7 +110,7 @@ export function EChartForm({
     if (spec) select({ ...spec, ...patch });
   }
   function change(kind: ChartKind) {
-    update({ kind, stacked: kind === "stacked" });
+    if (spec) select(changeChartType(spec, kind));
   }
   function open(next: ChartSpec) {
     reset.current = initial ?? next;
@@ -302,11 +308,11 @@ function DisplaySettings({
   update: (patch: Partial<ChartSpec>) => void;
 }) {
   const { t } = useTranslation();
-  const [open, toggle] = useState<"labels" | "legend" | null>(null);
+  const [open, toggle] = useState<"labels" | "legend" | "axes" | "series" | null>(null);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    root.current?.querySelector("select")?.focus();
+    root.current?.querySelector<HTMLElement>('[role="group"] input,[role="group"] select')?.focus();
     function outside(e: PointerEvent) {
       if (!root.current?.contains(e.target as Node)) toggle(null);
     }
@@ -326,8 +332,9 @@ function DisplaySettings({
     };
   }, [open]);
   return (
-    <div ref={root} className="relative flex gap-1">
-      {(["labels", "legend"] as const).map((k) => {
+    <div ref={root} className="relative flex flex-wrap gap-1">
+      {(["labels", "legend", "axes", "series"] as const).map((k) => {
+        if (k === "axes" && isSingle(spec.kind)) return null;
         const label = t(`chartEdit.${k}`);
         return (
           <button
@@ -346,47 +353,242 @@ function DisplaySettings({
         <div
           role="group"
           aria-label={t(`chartEdit.${open}`)}
-          className="absolute left-0 top-full z-10 mt-1 flex w-56 flex-col gap-3 rounded-md border bg-background p-3 shadow-md"
+          className="absolute left-0 top-full z-10 mt-1 flex max-h-72 w-64 flex-col gap-3 overflow-y-auto rounded-md border bg-background p-3 shadow-md"
         >
-          <label className="flex items-center gap-2 whitespace-nowrap">
-            {t(open === "labels" ? "chartPosition.labelPosition" : "chartPosition.legendPosition")}
-            <select
-              className={field}
-              value={spec[open]}
-              onChange={(e) => update({ [open]: e.target.value })}
-            >
-              {(open === "labels" ? labelPositions : legendPositions).map((pos) => (
-                <option key={pos} value={pos}>
-                  {t(`chartPosition.${pos}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {open === "labels" && (
+          {open === "axes" || open === "series" ? (
+            <ChartOptions spec={spec} mode={open} update={update} />
+          ) : (
             <>
-              <NumberField
-                label={t("chartPosition.angle")}
-                precision={0}
-                min={-90}
-                max={90}
-                suffix="°"
-                disabled={spec.labels === "hidden"}
-                value={spec.angle}
-                onCommit={(angle) => update({ angle })}
-              />
-              <NumberField
-                label={t("chartPosition.distance")}
-                precision={0}
-                min={0}
-                max={20}
-                disabled={spec.labels === "hidden"}
-                value={spec.distance}
-                onCommit={(distance) => update({ distance })}
-              />
+              <label className="flex items-center gap-2 whitespace-nowrap">
+                {t(
+                  open === "labels"
+                    ? "chartPosition.labelPosition"
+                    : "chartPosition.legendPosition",
+                )}
+                <select
+                  className={field}
+                  value={spec[open]}
+                  onChange={(e) => update({ [open]: e.target.value })}
+                >
+                  {(open === "labels" ? labelPositions : legendPositions).map((pos) => (
+                    <option key={pos} value={pos}>
+                      {t(`chartPosition.${pos}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {open === "labels" && (
+                <>
+                  <NumberField
+                    label={t("chartPosition.angle")}
+                    precision={0}
+                    min={-90}
+                    max={90}
+                    suffix="°"
+                    disabled={spec.labels === "hidden"}
+                    value={spec.angle}
+                    onCommit={(angle) => update({ angle })}
+                  />
+                  <NumberField
+                    label={t("chartPosition.distance")}
+                    precision={0}
+                    min={0}
+                    max={20}
+                    disabled={spec.labels === "hidden"}
+                    value={spec.distance}
+                    onCommit={(distance) => update({ distance })}
+                  />
+                </>
+              )}
             </>
-          )}
+          )}{" "}
         </div>
       )}
     </div>
+  );
+}
+
+function ChartOptions({
+  spec,
+  mode,
+  update,
+}: {
+  spec: ChartSpec;
+  mode: "axes" | "series";
+  update: (patch: Partial<ChartSpec>) => void;
+}) {
+  const { t } = useTranslation();
+  const [index, choose] = useState(0);
+  const d = spec.display ?? defaultDisplay;
+  const set = (patch: Partial<typeof d>) => update({ display: { ...d, ...patch } });
+  const count = Math.min(8, spec.data.trim().split(/[\r\n]+/).length);
+  const current = Math.min(index, count - 1);
+  const names = spec.names.split(/[,，]/);
+  const base =
+    spec.kind === "bubble"
+      ? { ...defaultSeries, symbol: "circle" as const, size: 42 }
+      : defaultSeries;
+  const active = d.series[current] ?? base;
+  function edit(patch: Partial<typeof defaultSeries>) {
+    const series = Array.from(
+      { length: Math.max(d.series.length, current + 1) },
+      (_, i) => d.series[i] ?? base,
+    );
+    series[current] = { ...active, ...patch };
+    set({ series });
+  }
+  const radar = spec.kind === "radar";
+  const single = isSingle(spec.kind);
+  const bar = ["bar", "stacked", "horizontal"].includes(spec.kind);
+  return mode === "axes" ? (
+    <>
+      {!radar &&
+        (["xTitle", "yTitle", "unit"] as const).map((key) => (
+          <label key={key} className="flex items-center gap-2 whitespace-nowrap">
+            {t(`chartEdit.${key}`)}
+            <input
+              className={field}
+              maxLength={48}
+              value={d[key]}
+              onChange={(e) => set({ [key]: e.target.value })}
+            />
+          </label>
+        ))}
+      <NumberField
+        label={t("chartEdit.maximum")}
+        min={0}
+        max={1e9}
+        precision={0}
+        value={d.maximum}
+        onCommit={(maximum) => set({ maximum })}
+      />
+      {(["axisLine", "grid", "axisLabels", "radarShape"] as const).map(
+        (key) =>
+          (radar || key !== "radarShape") && (
+            <label key={key} className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={d[key]}
+                onChange={(e) => set({ [key]: e.target.checked })}
+              />
+              {t(`chartEdit.${key}`)}
+            </label>
+          ),
+      )}
+    </>
+  ) : (
+    <>
+      <label className="flex items-center gap-2 whitespace-nowrap">
+        {t("chartEdit.order")}
+        <select
+          className={field}
+          value={d.order}
+          onChange={(e) => set({ order: e.target.value as typeof d.order })}
+        >
+          {orders.map((o) => (
+            <option key={o} value={o}>
+              {t(`chartEdit.${o}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {spec.kind === "ring" && (
+        <NumberField
+          label={t("chartEdit.inner")}
+          suffix="%"
+          min={0}
+          max={90}
+          precision={0}
+          value={d.inner}
+          onCommit={(inner) => set({ inner })}
+        />
+      )}
+      {!single && (
+        <>
+          <select
+            className={field}
+            aria-label={t("chartEdit.series")}
+            value={current}
+            onChange={(e) => choose(Number(e.target.value))}
+          >
+            {Array.from({ length: count }, (_, i) => (
+              <option key={i} value={i}>
+                {names[i] || t("chartEdit.name", { index: i + 1 })}
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-2 whitespace-nowrap">
+            {t("chartEdit.seriesName")}
+            <input
+              className={field}
+              value={names[current] ?? ""}
+              maxLength={60}
+              onChange={(e) => {
+                const next = [...names];
+                next[current] = e.target.value.replace(/[,，]/g, "");
+                const value = next.join(",");
+                if (value.length <= 512) update({ names: value });
+              }}
+            />
+          </label>
+          {!radar && !["bubble", "horizontal"].includes(spec.kind) && (
+            <label className="flex items-center gap-2 whitespace-nowrap">
+              {t("chartEdit.seriesType")}
+              <select
+                className={field}
+                value={active.type}
+                onChange={(e) => edit({ type: e.target.value as typeof active.type })}
+              >
+                {seriesTypes.map((k) => (
+                  <option key={k} value={k}>
+                    {k === "line" || k === "bar"
+                      ? t(`rail.${k}`)
+                      : k === "area"
+                        ? t("insertMenu.area")
+                        : t(`chartEdit.${k}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {(bar && active.type === "default") || active.type === "bar" ? (
+            <NumberField
+              label={t("chartEdit.round")}
+              min={0}
+              max={32}
+              precision={0}
+              value={d.round}
+              onCommit={(round) => set({ round })}
+            />
+          ) : (
+            <>
+              <label className="flex items-center gap-2 whitespace-nowrap">
+                {t("chartEdit.point")}
+                <select
+                  className={field}
+                  value={active.symbol}
+                  onChange={(e) => edit({ symbol: e.target.value as typeof active.symbol })}
+                >
+                  {symbols.map((k) => (
+                    <option key={k} value={k}>
+                      {t(`chartEdit.${k}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <NumberField
+                label={t("chartEdit.size")}
+                min={1}
+                max={48}
+                precision={0}
+                disabled={active.symbol === "none"}
+                value={active.size}
+                onCommit={(size) => edit({ size })}
+              />
+            </>
+          )}
+        </>
+      )}
+    </>
   );
 }

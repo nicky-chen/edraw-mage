@@ -10,7 +10,7 @@ import {
 import { RadarComponent, GridComponent, LegendComponent } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
 import type { PickedImage } from "@/lib/types/bindings/PickedImage";
-import { chartData, encodeChart, isSingle, type ChartSpec } from "@/lib/chartSpec";
+import { defaultDisplay, chartData, encodeChart, isSingle, type ChartSpec } from "@/lib/chartSpec";
 
 use([
   RadarChart,
@@ -29,7 +29,7 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
   const parsed = chartData(spec);
   if (!parsed) throw new Error("Invalid data");
   const { rows, names, categories } = parsed;
-  const { kind, legend, labels, stacked } = spec;
+  const { kind, legend, labels, stacked, display: d = defaultDisplay } = spec;
   const width = 640,
     height = 380;
   const chart = init(null, undefined, { renderer: "svg", ssr: true, width, height });
@@ -39,12 +39,28 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
     const top = legend === "topCenter";
     const bottom = legend === "bottomCenter";
     const horizontal = kind === "horizontal";
-    const axis = { type: "category", data: categories, axisLabel: { hideOverlap: true } };
+    const axis = {
+      type: "category",
+      data: categories,
+      axisLine: { show: d.axisLine },
+      axisTick: { show: d.axisLine },
+      axisLabel: { show: d.axisLabels, hideOverlap: true },
+    };
+    const values = {
+      type: "value",
+      max: d.maximum || undefined,
+      axisLine: { show: spec.display ? d.axisLine : false },
+      splitLine: { show: d.grid },
+      axisLabel: { show: d.axisLabels, formatter: (value: number) => String(value) + d.unit },
+    };
     const maximum = Math.max(...rows.flat());
     const series = rows.map((row, i) => {
+      const overrides = d.series[i];
+      const markers = overrides ? { symbol: overrides.symbol, symbolSize: overrides.size } : {};
       const name = names[i] || seriesName(i + 1);
       const label = {
         show: labels !== "hidden",
+        ...(d.unit ? { formatter: (p: { value: number }) => String(p.value) + d.unit } : {}),
         position: single
           ? labels === "inside"
             ? "inside"
@@ -58,6 +74,7 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
       if (kind === "radar")
         return {
           type: "radar",
+          ...markers,
           name,
           label,
           data: [{ name, value: row }],
@@ -66,15 +83,20 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
       if (kind === "bubble")
         return {
           type: "scatter",
+          symbol: overrides?.symbol ?? "circle",
           name,
           label,
-          data: row.map((value) => ({ value, symbolSize: Math.sqrt(value / maximum) * 42 })),
+          data: row.map((value) => ({
+            value,
+            symbolSize: Math.sqrt(value / maximum) * (overrides?.size ?? 42),
+          })),
         };
       if (single) {
         const data = row.map((value, index) => ({ value, name: categories[index] }));
         if (kind === "funnel")
           return {
             type: "funnel",
+            sort: "none",
             name,
             data,
             label,
@@ -88,13 +110,15 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
           data,
           label: { ...label, formatter: "{b}: {d}%" },
           center: [side ? "40%" : "50%", bottom ? "44%" : top ? "56%" : "50%"],
-          radius: kind === "ring" ? ["40%", "72%"] : "72%",
+          radius: kind === "ring" ? [String((72 * d.inner) / 100) + "%", "72%"] : "72%",
           roseType: kind === "rose" ? "area" : undefined,
         };
       }
-      const type = ["bar", "horizontal", "stacked"].includes(kind)
+      const actual =
+        overrides && overrides.type !== "default" && !horizontal ? overrides.type : kind;
+      const type = ["bar", "horizontal", "stacked"].includes(actual)
         ? "bar"
-        : kind === "scatter"
+        : actual === "scatter"
           ? "scatter"
           : "line";
       return {
@@ -102,10 +126,11 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
         name,
         label,
         data: row,
+        ...(type === "bar" ? { itemStyle: { borderRadius: d.round } } : markers),
         stack: stacked && type !== "scatter" ? "total" : undefined,
-        smooth: kind === "smooth",
-        step: kind === "step" ? "middle" : undefined,
-        areaStyle: kind === "area" ? {} : undefined,
+        smooth: actual === "smooth",
+        step: actual === "step" ? "middle" : undefined,
+        areaStyle: actual === "area" ? {} : undefined,
       };
     });
     chart.setOption({
@@ -123,7 +148,12 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
       ...(kind === "radar"
         ? {
             radar: {
-              indicator: categories.map((name) => ({ name, max: maximum * 1.1 })),
+              shape: d.radarShape ? "circle" : "polygon",
+              splitLine: { show: d.grid },
+              splitArea: { show: d.grid },
+              axisName: { show: d.axisLabels },
+              axisLine: { show: d.axisLine },
+              indicator: categories.map((name) => ({ name, max: d.maximum || maximum * 1.1 })),
               center: [side ? "40%" : "50%", bottom ? "46%" : top ? "54%" : "50%"],
               radius: "66%",
             },
@@ -132,14 +162,24 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
           ? {}
           : {
               grid: {
-                left: 64,
+                left: d.yTitle ? 84 : 64,
                 right: side ? 140 : 36,
                 top: top ? 62 : 28,
-                bottom: bottom ? 68 : 42,
+                bottom: (bottom ? 68 : 42) + (d.xTitle ? 20 : 0),
                 containLabel: true,
               },
-              xAxis: horizontal ? { type: "value" } : axis,
-              yAxis: horizontal ? axis : { type: "value" },
+              xAxis: {
+                ...(horizontal ? values : axis),
+                name: d.xTitle,
+                nameLocation: "middle",
+                nameGap: 32,
+              },
+              yAxis: {
+                ...(horizontal ? axis : values),
+                name: d.yTitle,
+                nameLocation: "middle",
+                nameGap: 55,
+              },
             }),
       series,
     });

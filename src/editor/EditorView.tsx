@@ -139,7 +139,7 @@ import { readVertical } from "@/lib/verticalDraft";
 import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
 import type { PickedImage as EmbeddedImage } from "@/lib/types/bindings/PickedImage";
 import { EChartForm } from "@/library/EChartForm";
-import { readChart, type ChartSpec } from "@/lib/chartSpec";
+import { changeChartType, readChart, type ChartSpec } from "@/lib/chartSpec";
 import { loadedSvg, useImageAsset } from "@/lib/imageSources";
 import { insertImage as insertEmbeddedImage, replaceImage as replaceEmbeddedImage } from "@/lib/ipc";
 import { SymbolData } from "./SymbolData";
@@ -1706,7 +1706,7 @@ export function EditorView({
                 className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs">
                 {(["edit","line","bar"] as const).map(action => (
                   <button key={action} type="button" className="rounded-sm px-2 py-1 hover:bg-menu-hover"
-                    onClick={()=>setChart({id:selectionFocus.id,spec:action==="edit"?selectedChart:{...selectedChart,kind:action,stacked:false}})}>
+                    onClick={()=>setChart({id:selectionFocus.id,spec:action==="edit"?selectedChart:changeChartType(selectedChart,action)})}>
                     {t(`chartEdit.${action}`)}
                   </button>
                 ))}

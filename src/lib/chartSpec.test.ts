@@ -45,3 +45,33 @@ describe("本地图表", () => {
     ]);
   });
 });
+
+it("排序以第一系列为准，类别和其它系列跟随，原始值不改写", async () => {
+  const { defaultDisplay, defaultSeries, changeChartType } = await import("./chartSpec");
+  const spec: ChartSpec = {
+    ...sampleChart("line"),
+    categories: "一,二,三",
+    data: "20 15 40\n2 3 4",
+    display: {
+      ...defaultDisplay,
+      order: "descending",
+      series: [{ ...defaultSeries, type: "bar", size: 16 }],
+    },
+  };
+  expect(chartData(spec)).toMatchObject({
+    categories: ["三", "一", "二"],
+    rows: [
+      [40, 20, 15],
+      [4, 2, 3],
+    ],
+  });
+  expect(readChart(asset(spec))).toEqual(spec);
+  expect(changeChartType(spec, "line").display?.series[0].type).toBe("default");
+  expect(spec.data).toBe("20 15 40\n2 3 4");
+  expect(readChart(asset({ ...spec, display: { ...defaultDisplay, inner: 300 } }))).toBeUndefined();
+  expect(
+    readChart(
+      asset({ ...spec, display: { ...defaultDisplay, series: [{ ...defaultSeries, size: -1 }] } }),
+    ),
+  ).toBeUndefined();
+});
