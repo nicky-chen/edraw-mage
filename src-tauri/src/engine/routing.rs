@@ -188,6 +188,11 @@ const OUTER_REACH: f64 = 40.0;
 const MAX_OBSTACLES: usize = 24;
 /// 途中障碍离「两端包围盒」超过这个距离（pt）就不再纳入：合理的路线用不着绕到那么外面。
 const CORRIDOR_REACH: f64 = 48.0;
+pub(super) fn corridor(from: Point, to: Point) -> Bounds {
+    Bounds::from_points([from, to])
+        .unwrap()
+        .expand(CORRIDOR_REACH + BOX_MARGIN)
+}
 const EPS: f64 = 1e-6;
 
 /// 四个轴向：右、左、下、上。
@@ -257,7 +262,7 @@ fn route_around(
     // 途中的障碍只留「两端包围盒附近」的那些，太多时按离两端中点的远近取最近的一批
     let mut near: Vec<Bounds> = Vec::new();
     if !others.is_empty() {
-        let corridor = Bounds::from_points([from, to])?.expand(CORRIDOR_REACH + BOX_MARGIN);
+        let corridor = corridor(from, to);
         let middle = from.lerp(to, 0.5);
         let mut candidates: Vec<(f64, Bounds)> = others
             .iter()
@@ -442,24 +447,29 @@ fn route_with_clearance(
         !obstacles.iter().any(|o| crosses(pa, pb, o))
     };
 
-    // 带方向的 Dijkstra：状态 = (网格点, 进入方向)；拐弯加代价，不许原路折回
+    // 带方向的 A*，曼哈顿距离是剩余路程下界。同估价按累计代价、原下标排，保留等价路径次序。
+    // 状态 = (网格点, 进入方向)；拐弯加代价，不许原路折回
     let (cols, rows) = (xs.len(), ys.len());
     let state = |i: usize, j: usize, d: usize| (i * rows + j) * 4 + d;
     let goal_dir = d1.map(|dir| dir_index(Point::new(-dir.x, -dir.y)));
     let search = |constrained: bool| -> Option<Vec<Point>> {
         let mut cost = vec![f64::INFINITY; cols * rows * 4];
         let mut parent = vec![None::<usize>; cols * rows * 4];
-        let mut queue: BinaryHeap<(Reverse<Ordered>, usize)> = BinaryHeap::new();
+        let mut queue = BinaryHeap::new();
+        let priority = |g: f64, i: usize, j: usize| {
+            let lower = (xs[gi] - xs[i]).abs() + (ys[gj] - ys[j]).abs();
+            (Reverse(Ordered(g + lower)), Reverse(Ordered(g)))
+        };
         let initial: Vec<usize> = match d0 {
             Some(dir) if constrained => vec![dir_index(dir)],
             _ => (0..4).collect(),
         };
         for d in initial {
             cost[state(si, sj, d)] = 0.0;
-            queue.push((Reverse(Ordered(0.0)), state(si, sj, d)));
+            queue.push((priority(0., si, sj), state(si, sj, d)));
         }
         let mut best: Option<usize> = None;
-        while let Some((Reverse(Ordered(c)), current)) = queue.pop() {
+        while let Some(((_, Reverse(Ordered(c))), current)) = queue.pop() {
             let d = current % 4;
             let cell = current / 4;
             let (i, j) = (cell / rows, cell % rows);
@@ -492,7 +502,7 @@ fn route_with_clearance(
                 if next_cost < cost[target] {
                     cost[target] = next_cost;
                     parent[target] = Some(current);
-                    queue.push((Reverse(Ordered(next_cost)), target));
+                    queue.push((priority(next_cost, ni, nj), target));
                 }
             }
         }

@@ -40,6 +40,7 @@ const ARC_CHORDS: usize = 12;
 
 /// 整页的跨线记号：渲染一页前求一次（[`PageJumps::of`]），页面上每条连接线各取自己的。
 pub struct PageJumps {
+    pub(super) index: Option<render::RouteIndex>,
     /// 页面的跳线样式；`None`（不画）时什么都不求。
     style: Option<LineJumpStyle>,
     /// 页面上每条连接线的路线（按元素 id）。求交叉得把全页的线都布出来，渲染连接线时就复用
@@ -80,8 +81,16 @@ impl PageJumps {
     /// 求整页的交叉。页面没开跳线样式时是空的；开了就把全页的连接线布出来，能画记号的线
     /// 逐条与别的折线求交（先按外接框粗筛）。
     pub fn of(page: &Page) -> Self {
+        let index = page.line_jump.and_then(|_| render::RouteIndex::build(page));
+        Self::build(page, index)
+    }
+    pub(super) fn batch(page: &Page) -> Self {
+        Self::build(page, render::RouteIndex::build(page))
+    }
+    fn build(page: &Page, index: Option<render::RouteIndex>) -> Self {
         let Some(style) = page.line_jump else {
             return Self {
+                index,
                 style: None,
                 routes: HashMap::new(),
                 marks: HashMap::new(),
@@ -93,7 +102,9 @@ impl PageJumps {
             .elements
             .iter()
             .map(|element| match element {
-                Element::Connector(connector) => Some(render::route_of(page, connector)),
+                Element::Connector(connector) => {
+                    Some(render::indexed_route(page, connector, index.as_ref()))
+                }
                 _ => None,
             })
             .collect();
@@ -136,6 +147,7 @@ impl PageJumps {
             .filter_map(|(element, route)| route.map(|route| (element.base().id.clone(), route)))
             .collect();
         Self {
+            index,
             style: Some(style),
             routes,
             marks,
@@ -147,7 +159,7 @@ impl PageJumps {
         self.routes
             .get(connector.base.id.as_str())
             .cloned()
-            .unwrap_or_else(|| render::route_of(page, connector))
+            .unwrap_or_else(|| render::indexed_route(page, connector, self.index.as_ref()))
     }
 
     /// 这条连接线画出来的样子：有记号的直角折线把记号并进路线，其余就是路线本身。
@@ -183,6 +195,13 @@ fn jumpable(connector: &ConnectorElement) -> bool {
 /// 能画记号的线与页面上别的折线的真正交叉（先按外接框粗筛）。交叉点离这条线段的任一端不到
 /// [`JUMP_SIZE`] 时画不下记号，这条线不认领它。
 fn crossings_of(polylines: &[Polyline<'_>], rule: Option<JumpRule>) -> Vec<Crossing> {
+    let tree = super::geom::spatial::BoxIndex::new(
+        polylines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| (i, l.bounds))
+            .collect(),
+    );
     let mut crossings = Vec::new();
     for line in polylines.iter().filter(|line| line.jumpable) {
         for (segment, pair) in line.points.windows(2).enumerate() {
@@ -194,7 +213,9 @@ fn crossings_of(polylines: &[Polyline<'_>], rule: Option<JumpRule>) -> Vec<Cross
                 continue;
             }
             let length = a.dist(b);
-            for other in polylines {
+            let window = Bounds::from_points([a, b]).unwrap();
+            for (other_id, _) in tree.query(window) {
+                let other = &polylines[other_id];
                 // 粗筛：外接框不相交的两条线不可能有交叉
                 if other.index == line.index || !line.bounds.intersects(other.bounds) {
                     continue;
@@ -234,11 +255,25 @@ fn spans_by_owner(
     // 同一处交叉：代表点与它目前的归属（下标是这一处的编号）
     let mut groups: Vec<(Point, usize)> = Vec::new();
     let mut group_of = Vec::with_capacity(crossings.len());
+    let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for crossing in &crossings {
-        let group = match groups
-            .iter_mut()
-            .position(|(center, _)| center.dist(crossing.point) <= SAME_CROSSING)
-        {
+        // 相邻九格内寻找最早出现的代表点，跨格同一交点仍只认领一次。
+        let cell = |v: f64| (v / SAME_CROSSING).floor() as i64;
+        let (x, y) = (cell(crossing.point.x), cell(crossing.point.y));
+        let mut matched = None;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                if let Some(ids) = cells.get(&(x.saturating_add(dx), y.saturating_add(dy))) {
+                    for &id in ids {
+                        if groups[id].0.dist(crossing.point) <= SAME_CROSSING {
+                            matched = Some(matched.map_or(id, |old: usize| old.min(id)));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        let group = match matched {
             Some(group) => {
                 let owner = &mut groups[group].1;
                 let earlier = matches!(rule, Some(JumpRule::Earlier));
@@ -248,6 +283,7 @@ fn spans_by_owner(
                 group
             }
             None => {
+                cells.entry((x, y)).or_default().push(groups.len());
                 groups.push((crossing.point, crossing.owner));
                 groups.len() - 1
             }

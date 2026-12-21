@@ -804,11 +804,12 @@ pub const CONTENT_MARGIN: f64 = 20.0;
 /// 页面上全部内容的呈现外接框（连接线按路线算）；空页返回 `None`。
 /// 隐藏的层里的东西不算（它们不参与页面自动扩展与「适应到绘图」）。
 pub fn content_bounds(page: &Page) -> Option<Bounds> {
+    let routes = super::render::RouteIndex::build(page);
     page.elements
         .iter()
         .filter(|element| !layers::is_hidden(page, element))
         .fold(None, |bounds, element| {
-            let next = element_bounds(&crate::engine::render::presented_base(page, element));
+            let next = element_bounds(&super::render::indexed_base(page, element, routes.as_ref()));
             Some(match bounds {
                 Some(current) => current.union(next),
                 None => next,

@@ -599,9 +599,15 @@ impl GestureRenderPlan {
     // 静止图形共用起手时的呈现框；被障碍改道的其他线仍按当下的路线吸附。
     pub fn snap_bounds(&self, page: &Page) -> std::borrow::Cow<'_, [Bounds]> {
         let mut bounds = std::borrow::Cow::Borrowed(self.stationary.as_slice());
+        let routes = (!self.changing_edges.is_empty())
+            .then(|| RouteIndex::build(page))
+            .flatten();
         for &(slot, index) in &self.changing_edges {
-            bounds.to_mut()[slot] =
-                super::geom::element_bounds(&presented_base(page, &page.elements[index]));
+            bounds.to_mut()[slot] = super::geom::element_bounds(&indexed_base(
+                page,
+                &page.elements[index],
+                routes.as_ref(),
+            ));
         }
         bounds
     }
@@ -712,7 +718,7 @@ pub(crate) fn render_elements<'a>(
     elements: impl Iterator<Item = &'a Element>,
 ) -> Vec<RenderItem> {
     // 跳线样式：整页只求一次交叉，每条连接线各取自己的跨线记号
-    let jumps = line_jump::PageJumps::of(page);
+    let jumps = line_jump::PageJumps::batch(page);
     let labels = super::topic_numbers::labels(page);
     elements
         .map(|element| {
@@ -1226,7 +1232,14 @@ fn render_connector(
     measurer: &dyn TextMeasurer,
     jumps: &line_jump::PageJumps,
 ) -> RenderItem {
-    let (start, end, _, _) = connector_ends(&page.elements, connector);
+    let (start, end, _, _) = match &jumps.index {
+        Some(idx) => resolve_ends(
+            idx.targets(page, &connector.start),
+            idx.targets(page, &connector.end),
+            connector,
+        ),
+        None => connector_ends(&page.elements, connector),
+    };
     // 跳线样式：页面开了，自动布线的直角折线就在与别的连接线交叉处画跨线记号（弧 / 断口）。
     // 路径与标注位置都按画出来的线（`line_jump`）；位置与尺寸仍取路线的包围盒——记号最多探出
     // 路线一点，选中框、框选、吸附照旧按不带记号的路线算
@@ -1418,10 +1431,75 @@ fn path_label(
     Some(lines)
 }
 
+/// 同一批线路共用端点表和可见障碍。表只在该页不可变期间有效。
+pub(super) struct RouteIndex {
+    ids: std::collections::HashMap<String, usize>,
+    obstacles: super::geom::spatial::BoxIndex,
+}
+impl RouteIndex {
+    pub(super) fn build(page: &Page) -> Option<Self> {
+        if page.elements.len() < 128
+            || !page
+                .elements
+                .iter()
+                .any(|e| matches!(e, Element::Connector(_)))
+        {
+            return None;
+        }
+        let mut ids = std::collections::HashMap::with_capacity(page.elements.len());
+        let mut boxes = Vec::new();
+        for (i, e) in page.elements.iter().enumerate() {
+            ids.entry(e.base().id.clone()).or_insert(i);
+            if !matches!(e, Element::Connector(_)) && !layers::is_hidden(page, e) {
+                if let Some(b) = Bounds::from_points(super::geom::element_corners(e.base())) {
+                    boxes.push((i, b));
+                }
+            }
+        }
+        Some(Self {
+            ids,
+            obstacles: super::geom::spatial::BoxIndex::new(boxes),
+        })
+    }
+    fn targets<'a>(&self, page: &'a Page, end: &Endpoint) -> &'a [Element] {
+        if let Endpoint::Port { element_id, .. } = end {
+            if let Some(&slot) = self.ids.get(element_id) {
+                return &page.elements[slot..=slot];
+            }
+        }
+        &[]
+    }
+    fn near(&self, page: &Page, c: &ConnectorElement, a: Point, b: Point) -> Vec<Bounds> {
+        let mut candidates =
+            if let (Some(&first), Some(&last)) = (c.waypoints.first(), c.waypoints.last()) {
+                let mut both = self.obstacles.query(routing::corridor(a, first));
+                both.extend(self.obstacles.query(routing::corridor(last, b)));
+                both.sort_unstable_by_key(|e| e.0);
+                both.dedup_by_key(|e| e.0);
+                both
+            } else {
+                self.obstacles.query(routing::corridor(a, b))
+            };
+        candidates.retain(|(i,_)|![&c.start,&c.end].iter().any(|e|matches!(e,Endpoint::Port{element_id,..} if element_id==&page.elements[*i].base().id)));
+        candidates.into_iter().map(|(_, b)| b).collect()
+    }
+}
+
 /// 连接线的布线：端点解析 + 绕开两端所在元素与途中障碍的呈现外接框（直角线用；自由端不带框）。
 /// 连接线关了自动避障（[`ConnectorElement::avoid`]）就只是普通的肘形折线。
 pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Route {
-    let (start, end, start_dir, end_dir) = connector_ends(&page.elements, connector);
+    indexed_route(page, connector, None)
+}
+
+pub(super) fn indexed_route(
+    page: &Page,
+    connector: &ConnectorElement,
+    index: Option<&RouteIndex>,
+) -> Route {
+    let targets =
+        |end: &Endpoint| index.map_or(page.elements.as_slice(), |idx| idx.targets(page, end));
+    let (a, b) = (targets(&connector.start), targets(&connector.end));
+    let (start, end, start_dir, end_dir) = resolve_ends(a, b, connector);
     // 自由曲线：经过采样点的平滑曲线，不布线也不避障（当作关闭）
     if connector.connector == ConnectorKind::Freehand {
         return Route::Cubic(super::freehand::segments(start, end, &connector.samples));
@@ -1436,7 +1514,7 @@ pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Ro
         && connector.waypoints.is_empty()
     {
         if let (Some(a), Some(b), Some(bounds)) =
-            (start_dir, end_dir, endpoint_box(page, &connector.start))
+            (start_dir, end_dir, endpoint_box(page, a, &connector.start))
         {
             return routing::Route::Polyline(routing::self_loop(start, a, end, b, bounds));
         }
@@ -1452,20 +1530,24 @@ pub(crate) fn route_of(page: &Page, connector: &ConnectorElement) -> routing::Ro
             &connector.waypoints,
         );
     }
+    let obstacles = match index {
+        Some(idx) => idx.near(page, connector, start, end),
+        None => routing_obstacles(page, connector),
+    };
     routing::route_around_boxes(
         connector.connector,
         routing::RouteEnd {
             point: start,
             dir: start_dir,
-            obstacle: endpoint_box(page, &connector.start),
+            obstacle: endpoint_box(page, a, &connector.start),
         },
         routing::RouteEnd {
             point: end,
             dir: end_dir,
-            obstacle: endpoint_box(page, &connector.end),
+            obstacle: endpoint_box(page, b, &connector.end),
         },
         &connector.waypoints,
-        &routing_obstacles(page, connector),
+        &obstacles,
     )
 }
 
@@ -1495,12 +1577,11 @@ fn routing_obstacles(page: &Page, connector: &ConnectorElement) -> Vec<Bounds> {
 
 /// 端点所在形状 / 文本的呈现外接框（随旋转）；自由端、钉在连接线上、元素不存在或藏着时为 `None`
 /// （藏着的元素看不见，线不必绕开它的框；端点的位置与出线方向照旧从它解析）。
-fn endpoint_box(page: &Page, endpoint: &Endpoint) -> Option<Bounds> {
+fn endpoint_box(page: &Page, elements: &[Element], endpoint: &Endpoint) -> Option<Bounds> {
     let Endpoint::Port { element_id, .. } = endpoint else {
         return None;
     };
-    let element = page
-        .elements
+    let element = elements
         .iter()
         .find(|element| element.base().id == *element_id)?;
     if layers::is_hidden(page, element) {
@@ -1522,6 +1603,14 @@ pub(crate) fn connector_ends(
     elements: &[Element],
     connector: &super::model::ConnectorElement,
 ) -> (Point, Point, Option<Point>, Option<Point>) {
+    resolve_ends(elements, elements, connector)
+}
+
+fn resolve_ends(
+    a: &[Element],
+    b: &[Element],
+    connector: &ConnectorElement,
+) -> (Point, Point, Option<Point>, Option<Point>) {
     let path: &[Point] = if connector.connector == ConnectorKind::Freehand {
         &connector.samples
     } else {
@@ -1530,16 +1619,15 @@ pub(crate) fn connector_ends(
     let start_toward = path
         .first()
         .copied()
-        .unwrap_or_else(|| endpoint_or_center(elements, &connector.end));
+        .unwrap_or_else(|| endpoint_or_center(b, &connector.end));
     let end_toward = path
         .last()
         .copied()
-        .unwrap_or_else(|| endpoint_or_center(elements, &connector.start));
-    let start =
-        ports::resolve_endpoint(elements, &connector.start, start_toward).unwrap_or(start_toward);
-    let end = ports::resolve_endpoint(elements, &connector.end, end_toward).unwrap_or(end_toward);
-    let start_dir = ports::endpoint_direction(elements, &connector.start, start_toward);
-    let end_dir = ports::endpoint_direction(elements, &connector.end, end_toward);
+        .unwrap_or_else(|| endpoint_or_center(a, &connector.start));
+    let start = ports::resolve_endpoint(a, &connector.start, start_toward).unwrap_or(start_toward);
+    let end = ports::resolve_endpoint(b, &connector.end, end_toward).unwrap_or(end_toward);
+    let start_dir = ports::endpoint_direction(a, &connector.start, start_toward);
+    let end_dir = ports::endpoint_direction(b, &connector.end, end_toward);
     (start, end, start_dir, end_dir)
 }
 
@@ -1552,10 +1640,21 @@ pub fn connector_bounds(page: &Page, connector: &ConnectorElement) -> Bounds {
 /// 元素的呈现几何：形状 / 文本就是 base；连接线取路线包围盒（不旋转、不翻转）。
 /// 位置 / 尺寸类的判定一律用它，而不是 `base()`。
 pub fn presented_base(page: &Page, element: &Element) -> ElementBase {
+    indexed_base(page, element, None)
+}
+
+pub(super) fn indexed_base(
+    page: &Page,
+    element: &Element,
+    index: Option<&RouteIndex>,
+) -> ElementBase {
     let Element::Connector(connector) = element else {
         return element.base().clone();
     };
-    let bounds = connector_bounds(page, connector);
+    let bounds = match index {
+        Some(idx) => route_bounds(&indexed_route(page, connector, Some(idx))),
+        None => connector_bounds(page, connector),
+    };
     ElementBase {
         x: bounds.min_x,
         y: bounds.min_y,

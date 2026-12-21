@@ -6,6 +6,7 @@
 pub mod handles;
 pub mod hit;
 pub mod resize;
+pub(crate) mod spatial;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
