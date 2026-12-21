@@ -12,6 +12,8 @@ struct Node {
 
 #[derive(Debug, Default)]
 pub(crate) struct SceneGraph {
+    pub corners: Option<[super::geom::Point; 4]>,
+    pub marquee: Option<Bounds>,
     page: String,
     count: usize,
     nodes: Vec<Node>,
@@ -27,6 +29,8 @@ fn area(item: &RenderItem) -> Bounds {
 impl SceneGraph {
     pub fn build(page: &Page, items: &[RenderItem]) -> Self {
         let mut tree = Self {
+            corners: None,
+            marquee: None,
             page: page.id.clone(),
             count: page.elements.len(),
             items: page

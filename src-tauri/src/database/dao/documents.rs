@@ -333,7 +333,6 @@ impl Database {
     }
 
     /// 导入、跨页修改或缺少变更记录时，整组替换。
-
     pub fn save_document(&mut self, doc: &Document) -> AppResult<()> {
         let tx = self.conn.transaction()?;
         replace_pages(&tx, doc)?;

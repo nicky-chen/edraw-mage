@@ -16,6 +16,14 @@ pub fn handle_native_canvas(
         || !(0.001..=128.).contains(&req.scale)
         || !(-1e8..=1e8).contains(&req.left)
         || !(-1e8..=1e8).contains(&req.top)
+        || req.overlay.is_some_and(|d| !(0.5..=8.).contains(&d))
+        || req.surface.as_ref().is_some_and(|p| {
+            !(0.5..=8.).contains(&p.dpr)
+                || !(-1e5..=1e5).contains(&p.x)
+                || !(-1e5..=1e5).contains(&p.y)
+                || p.grid
+                    .is_some_and(|g| g.iter().any(|n| !(0.001..=1e6).contains(n)))
+        })
         || req.ids.len() > 20000
     {
         return Err(AppError::InvalidInput("画布视口超出范围".into()));
@@ -69,7 +77,12 @@ pub fn prepare(state: &SharedState, req: &CanvasRequest) -> AppResult<canvas::Ba
     static CACHE: Mutex<Option<HashMap<String, Weak<crate::database::AssetRecord>>>> =
         Mutex::new(None);
     let guard = state.lock().map_err(|_| AppError::StateLock)?;
-    let items = handle_native_canvas(&guard, req)?;
+    let mut items = handle_native_canvas(&guard, req)?;
+    if let Some(id) = &req.editing {
+        if let Some(item) = items.iter_mut().find(|i| &i.id == id) {
+            item.text.clear();
+        }
+    }
     let mut assets = HashMap::new();
     let mut lock = CACHE.lock().map_err(|_| AppError::StateLock)?;
     let cache = lock.get_or_insert_with(HashMap::new);
@@ -92,16 +105,29 @@ pub fn prepare(state: &SharedState, req: &CanvasRequest) -> AppResult<canvas::Ba
         };
         assets.insert(href.clone(), record);
     }
-    Ok(canvas::Batch { items, assets })
+    let editor = guard.editor.as_ref().unwrap();
+    let graph = editor.graph.borrow();
+    Ok(canvas::Batch {
+        items,
+        assets,
+        background: super::active_page(editor)?.background.clone(),
+        corners: graph.corners,
+        marquee: graph.marquee,
+    })
 }
 
 #[tauri::command]
-pub async fn native_canvas(
+pub async fn native_canvas<R: tauri::Runtime>(
+    #[allow(unused_variables)] window: tauri::WebviewWindow<R>,
     state: tauri::State<'_, SharedState>,
     req: CanvasRequest,
 ) -> AppResult<tauri::ipc::Response> {
     let items = prepare(&state, &req)?;
-    tauri::async_runtime::spawn_blocking(move || canvas::draw(req, items))
+    #[cfg(target_os = "macos")]
+    let screen = canvas::metal::attach(&window, &req).await?;
+    #[cfg(not(target_os = "macos"))]
+    let screen = None;
+    tauri::async_runtime::spawn_blocking(move || canvas::render(req, items, screen))
         .await
         .map_err(|e| AppError::Io(e.to_string()))?
         .map(tauri::ipc::Response::new)
@@ -140,6 +166,9 @@ mod tests {
                 top: 0.,
                 scale: 1.,
                 indexed: None,
+                surface: None,
+                overlay: None,
+                editing: None,
             },
         )
     }
@@ -225,7 +254,7 @@ mod tests {
                 req.clone(),
                 canvas::Batch {
                     items: items.clone(),
-                    assets: Default::default(),
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -239,7 +268,7 @@ mod tests {
             req,
             canvas::Batch {
                 items,
-                assets: Default::default(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -263,6 +292,7 @@ mod tests {
                 canvas::Batch {
                     items: vec![i.clone()],
                     assets,
+                    ..Default::default()
                 },
             )
             .unwrap()
@@ -313,3 +343,7 @@ mod tests {
         assert_eq!(px(&pixels, 18), [0, 255, 0, 255]);
     }
 }
+
+#[cfg(test)]
+#[path = "canvas_scale.rs"]
+mod scale;

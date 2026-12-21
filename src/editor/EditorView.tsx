@@ -150,6 +150,7 @@ import { insertImage as insertEmbeddedImage, replaceImage as replaceEmbeddedImag
 import { SymbolData } from "./SymbolData";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
+import { isTauri } from "@tauri-apps/api/core";
 import { isMacPlatform, matchesShortcut as matchesEditorShortcut } from "./shortcuts";
 import { clipboardAction as clipboardRequest, qrcodeEncode, styleDefaultSet } from "@/lib/ipc";
 
@@ -311,7 +312,7 @@ function visibleLibraryCategories(
 /** 画布显示开关（视图选项卡的「显示」组）：记在本地，下次打开还是这样。 */
 const VIEW_KEY = "editor.view";
 function readViewSettings(): ViewSettings {
-  const view = { ...DEFAULT_VIEW };
+  const view = { ...DEFAULT_VIEW, nativeCanvas: isTauri() && isMacPlatform() };
   try {
     const stored: unknown = JSON.parse(preferences.getItem(VIEW_KEY) ?? "null");
     if (typeof stored !== "object" || stored === null) return view;

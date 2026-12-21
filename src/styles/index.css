@@ -451,3 +451,16 @@
   [data-view="editor"] [data-local-ai] { max-width: 60vw; }
   [data-shape-data] > footer { @apply px-3; }
 }
+
+/* 仅在原生帧提交成功后露出纸面。外圈仍由工作区遮挡，菜单和手柄留在 WebView。 */
+body:has([data-present="metal"]),
+#root :is(div, main, section, svg):has([data-present="metal"]) {
+  background-color: transparent !important;
+}
+[data-canvas="page"]:has([data-present="metal"]) {
+  box-shadow: 0 0 0 100vmax hsl(var(--canvas-workspace));
+}
+[data-canvas="page"]:has([data-present="metal"]) [data-canvas="grid"],
+[data-canvas="page"]:has([data-native-overlay="active"]) :is([data-selection] > polygon, [data-marquee]) {
+  display: none;
+}

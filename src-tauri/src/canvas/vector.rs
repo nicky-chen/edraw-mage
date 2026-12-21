@@ -399,3 +399,80 @@ fn shadow(scene: &mut Scene, i: &RenderItem, t: Affine, path: &BezPath) -> AppRe
     }
     Ok(())
 }
+
+pub(super) fn decorate(
+    scene: &mut Scene,
+    req: &super::CanvasRequest,
+    batch: &super::Batch,
+) -> AppResult<()> {
+    let t = Affine::translate((req.left, req.top)) * Affine::scale(req.scale);
+    if let Some(placement) = &req.surface {
+        let mut paper = Scene::new();
+        let bounds = Rect::new(0., 0., req.width as _, req.height as _);
+        paper.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            color(batch.background.as_deref().unwrap_or("#ffffff"), 1.)?,
+            None,
+            &bounds,
+        );
+        if let Some([x, y]) = placement.grid {
+            let mut lines = BezPath::new();
+            let mut axis = |offset: f64, step: f64, length: f64, vertical: bool| {
+                let step = (step * req.scale).max(1.);
+                let mut v = offset.rem_euclid(step);
+                while v < length {
+                    if vertical {
+                        lines.move_to((v, 0.));
+                        lines.line_to((v, bounds.height()));
+                    } else {
+                        lines.move_to((0., v));
+                        lines.line_to((bounds.width(), v));
+                    }
+                    v += step;
+                }
+            };
+            axis(req.left, x, bounds.width(), true);
+            axis(req.top, y, bounds.height(), false);
+            paper.stroke(
+                &Stroke::new(placement.dpr),
+                Affine::IDENTITY,
+                color("#dcdcdc", 1.)?,
+                None,
+                &lines,
+            );
+        }
+        paper.append(scene, None);
+        *scene = paper;
+    }
+    if let Some(dpr) = req.overlay {
+        let k = dpr / req.scale;
+        if let Some(corners) = batch.corners {
+            let mut outline = BezPath::new();
+            outline.move_to((corners[0].x, corners[0].y));
+            for p in &corners[1..] {
+                outline.line_to((p.x, p.y));
+            }
+            outline.close_path();
+            scene.stroke(
+                &Stroke::new(k).with_dashes(0., [5. * k, 3. * k]),
+                t,
+                color("#0077ff", 1.)?,
+                None,
+                &outline,
+            );
+        }
+        if let Some(b) = batch.marquee {
+            let r = Rect::new(b.min_x, b.min_y, b.max_x, b.max_y);
+            scene.fill(Fill::NonZero, t, color("#017fff", 0.1)?, None, &r);
+            scene.stroke(
+                &Stroke::new(k).with_dashes(0., [4. * k, 3. * k]),
+                t,
+                color("#017fff", 1.)?,
+                None,
+                &r,
+            );
+        }
+    }
+    Ok(())
+}

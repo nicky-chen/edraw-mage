@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CanvasRequest } from "@/lib/types/bindings/CanvasRequest";
+import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { PaintFrame } from "./paintFrame";
 import { SvgScene } from "./SvgScene";
 
@@ -12,6 +13,11 @@ interface Props {
   origin: { x: number; y: number };
   enabled: boolean;
   interacting: boolean;
+  direct?: boolean;
+  grid?: { x: number; y: number };
+  overlay?: boolean;
+  selection?: SceneDto["selection"];
+  marquee?: SceneDto["marquee"];
   paint: (request: CanvasRequest) => Promise<Uint8Array>;
   onStatus?: (status: SurfaceStatus) => void;
 }
@@ -25,6 +31,11 @@ export function SceneSurface({
   origin,
   enabled,
   interacting,
+  direct = false,
+  grid,
+  overlay,
+  selection,
+  marquee,
   paint,
   onStatus,
 }: Props) {
@@ -32,40 +43,81 @@ export function SceneSurface({
   const { width, height } = size;
   const { x, y } = origin;
   const dpr = window.devicePixelRatio || 1;
-  const active = enabled && !editing;
+  const active = enabled;
+  const anchor = useRef<SVGGElement>(null);
+  const gridX = grid?.x,
+    gridY = grid?.y;
   const request = useMemo(() => {
-    if (!active || !docId || !pageId || !visible.length || width <= 0 || height <= 0) return null;
+    if (!active || !docId || !pageId || (!visible.length && !marquee) || width <= 0 || height <= 0)
+      return null;
     const w = Math.ceil(width * dpr);
     const h = Math.ceil(height * dpr);
-    if (
-      w > 4096 ||
-      h > 4096 ||
-      w * h > 8388608
-    )
-      return "unsupported";
+    if (w > 4096 || h > 4096 || w * h > 8388608) return "unsupported";
     return {
       doc_id: docId,
       page_id: pageId,
       ids: [],
       indexed: true,
+      surface: direct
+        ? { x: 0, y: 0, dpr, grid: gridX && gridY ? ([gridX, gridY] as [number, number]) : null }
+        : undefined,
+      editing: editing ?? undefined,
+      overlay: overlay && (selection || marquee) ? dpr : undefined,
       width: w,
       height: h,
       scale: zoom * dpr,
       left: x * dpr,
       top: y * dpr,
     };
-  }, [active, docId, pageId, visible, zoom, dpr, x, y, width, height]);
+  }, [
+    active,
+    docId,
+    pageId,
+    visible,
+    zoom,
+    dpr,
+    x,
+    y,
+    width,
+    height,
+    editing,
+    direct,
+    gridX,
+    gridY,
+    overlay,
+    selection,
+    marquee,
+  ]);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [result, setResult] = useState<{ request: CanvasRequest; ok: boolean }>();
+  const [result, setResult] = useState<{ request: CanvasRequest; ok: boolean; direct?: boolean }>();
   const busy = useRef(false);
   const next = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => {
-    if (!request || request === "unsupported") return;
+    if (!request || request === "unsupported") {
+      return;
+    }
     let current = true;
     const run = async () => {
       busy.current = true;
       try {
+        if (request.surface) {
+          const viewport = anchor.current
+            ?.closest("[data-canvas-viewport]")
+            ?.getBoundingClientRect();
+          if (!viewport) throw Error("viewport");
+          const result = await paint({
+            ...request,
+            surface: {
+              ...request.surface,
+              x: viewport.x,
+              y: viewport.y,
+            },
+          });
+          if (result.byteLength) throw Error("surface");
+          if (current) setResult({ request, ok: true, direct });
+          return;
+        }
         const pixels = await paint(request);
         if (!current) return;
         const ctx = canvas.current?.getContext("2d");
@@ -87,16 +139,19 @@ export function SceneSurface({
       }
     };
     // 同一时刻只允许一个绘制任务。
-    const timer = window.setTimeout(() => {
-      if (busy.current) next.current = run;
-      else void run();
-    }, interacting ? 0 : 12);
+    const timer = window.setTimeout(
+      () => {
+        if (busy.current) next.current = run;
+        else void run();
+      },
+      interacting || direct ? 0 : 12,
+    );
     return () => {
       current = false;
       window.clearTimeout(timer);
       next.current = null;
     };
-  }, [request, paint, interacting]);
+  }, [request, paint, interacting, direct]);
 
   const status: SurfaceStatus =
     request === "unsupported"
@@ -105,8 +160,13 @@ export function SceneSurface({
         ? result.ok
           ? "gpu"
           : "fallback"
-        : request && result?.ok && result.request.doc_id === docId && result.request.page_id === pageId &&
-            request.width === result.request.width && request.height === result.request.height
+        : request &&
+            result?.ok &&
+            !!result.direct === direct &&
+            result.request.doc_id === docId &&
+            result.request.page_id === pageId &&
+            request.width === result.request.width &&
+            request.height === result.request.height
           ? "gpu"
           : "svg";
   useLayoutEffect(() => {
@@ -114,7 +174,12 @@ export function SceneSurface({
   }, [status, onStatus]);
   return (
     <>
-      {request && request !== "unsupported" && (
+      <g
+        ref={anchor}
+        data-present={status === "gpu" && direct ? "metal" : undefined}
+        data-native-overlay={status === "gpu" && overlay ? "active" : undefined}
+      />
+      {!direct && request && request !== "unsupported" && (
         <foreignObject
           x={-x / zoom}
           y={-y / zoom}

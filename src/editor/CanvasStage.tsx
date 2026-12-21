@@ -1,3 +1,5 @@
+import { isMacPlatform } from "./shortcuts";
+import { isTauri } from "@tauri-apps/api/core";
 import { sceneItem } from "@/lib/sceneItems";
 import { SceneSurface, type SurfaceStatus } from "@/rendering/SceneSurface";
 import { usePaintFrame } from "@/rendering/paintFrame";
@@ -534,6 +536,7 @@ function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guid
       )}
       {scene.marquee && (
         <rect
+          data-marquee=""
           x={scene.marquee.min_x}
           y={scene.marquee.min_y}
           width={scene.marquee.max_x - scene.marquee.min_x}
@@ -2498,8 +2501,14 @@ export function CanvasStage({
                 )}
                 {/* 页面装饰（水印 → 边框与标题）：背景与网格之上、元素之下；不是元素，不响应指针 */}
                 {scene && <PageDecorations decorations={scene.page.decorations ?? []} />}
-                <SceneSurface frame={frame} docId={scene?.doc.id} pageId={scene?.page.id}
+                <SceneSurface key={String(!!view.nativeCanvas)} frame={frame} docId={scene?.doc.id} pageId={scene?.page.id}
                   size={size} origin={origin} enabled={!!view.nativeCanvas}
+                  direct={isTauri() && isMacPlatform() && !scene?.page.background_image &&
+                    !scene?.page.decorations?.length && !frame.dimmed}
+                  grid={view.grid ? step : undefined}
+                  overlay={!frameTool && !pathTool}
+                  selection={scene?.selection}
+                  marquee={scene?.marquee}
                   interacting={pressedOnCanvas || !!scene?.gesture_token}
                   paint={paintNative} onStatus={reportSurface} />
                 {view.actionButton &&

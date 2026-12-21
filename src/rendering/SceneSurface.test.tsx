@@ -83,3 +83,53 @@ it("仅保留一个在途请求和最新视口，过期帧和错误字节都不�
   await act(async () => pending.shift()!(new Uint8Array(1)));
   expect(status.mock.calls.flat()).toEqual(["svg", "fallback"]);
 });
+
+it("桌面 Surface 成功时不申请像素缓冲，失败后恢复图元", async () => {
+  vi.useFakeTimers();
+  const paint = vi
+    .fn()
+    .mockResolvedValueOnce(new Uint8Array())
+    .mockRejectedValueOnce(Error("lost"));
+  const ctx = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
+  const view = (x: number) => (
+    <div data-canvas-viewport>
+      <svg>
+        <SceneSurface
+          frame={{
+            visible: items.slice(0, 1),
+            selected: new Set(),
+            editing: null,
+            zoom: 1,
+            dimmed: false,
+            expandedNotes: null,
+            showNote: false,
+          }}
+          docId="a"
+          pageId="b"
+          size={{ width: 100, height: 60 }}
+          origin={{ x, y: 0 }}
+          direct
+          enabled
+          interacting
+          paint={paint}
+        />
+      </svg>
+    </div>
+  );
+  const { container, rerender } = render(view(0));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(paint).toHaveBeenCalledWith(
+    expect.objectContaining({ surface: { x: 0, y: 0, dpr: 1, grid: null } }),
+  );
+  expect(container.querySelector('[data-present="metal"]')).not.toBeNull();
+  expect(container.querySelector("canvas,[data-element-id]")).toBeNull();
+  expect(ctx).not.toHaveBeenCalled();
+  rerender(view(12));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(container.querySelector("[data-present]")).toBeNull();
+  expect(container.querySelector("[data-element-id]")).not.toBeNull();
+});

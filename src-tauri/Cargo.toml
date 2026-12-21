@@ -56,3 +56,9 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri = { version = "2", features = ["test"] }
 # 联调桥的 HTTP 层测试：不监听端口，直接向 router 发请求
 tower = { version = "0.5", features = ["util"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSView", "objc2-quartz-core"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSGeometry"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["CALayer", "CAMetalLayer", "CATransaction", "objc2-core-foundation"] }

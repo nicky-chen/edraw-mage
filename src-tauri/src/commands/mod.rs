@@ -588,6 +588,11 @@ fn scene_frame(
         }
     }
 
+    {
+        let mut graph = editor.graph.borrow_mut();
+        graph.corners = selection.as_ref().map(|s| s.geometry.corners);
+        graph.marquee = marquee;
+    }
     Ok(crate::engine::dto::GestureFrame {
         scene_key: None,
         history: None,

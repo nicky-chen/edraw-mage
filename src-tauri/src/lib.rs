@@ -140,6 +140,18 @@ fn manage_engine<R: tauri::Runtime>(app: &impl tauri::Manager<R>, state: EngineS
 /// 桌面版状态：库文件放在应用数据目录（`<应用数据目录>/edraw-mage.db`），
 /// 导入的符号包落在它下面的 `stencils/`（启动时也从这里装载）。
 fn desktop_state(app: &tauri::AppHandle) -> Result<EngineState, Box<dyn std::error::Error>> {
+    // 隔离桌面画布冒烟：不打开用户文档库。
+    #[cfg(debug_assertions)]
+    if std::env::var_os("EDRAW_DESKTOP_SMOKE").is_some() {
+        let mut state = EngineState::in_memory();
+        commands::templates::handle_doc_new_from_template(
+            &mut state,
+            serde_json::from_value(
+                serde_json::json!({"template":"order","title":"画布验证","zoom":1}),
+            )?,
+        )?;
+        return Ok(state);
+    }
     let dir = app.path().app_data_dir()?;
     Ok(EngineState::new(Database::open(dir.join(DB_FILE_NAME))?)
         .with_stencils_dir(dir.join("stencils")))
@@ -147,6 +159,10 @@ fn desktop_state(app: &tauri::AppHandle) -> Result<EngineState, Box<dyn std::err
 
 /// 完整的桌面应用 builder：插件 + 引擎。
 fn build_app() -> tauri::Builder<tauri::Wry> {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("EDRAW_DESKTOP_SMOKE").is_some() {
+        return register_engine(tauri::Builder::default());
+    }
     register_engine(
         tauri::Builder::default()
             .plugin(tauri_plugin_log::Builder::new().build())
