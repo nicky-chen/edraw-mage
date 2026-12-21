@@ -69,10 +69,12 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
 const samples = kinds.map(sampleChart);
 export function EChartForm({
   initial,
+  editing = !!initial,
   close,
   save,
 }: {
   initial?: ChartSpec;
+  editing?: boolean;
   close: () => void;
   save: (image: PickedImage) => Promise<void>;
 }) {
@@ -283,7 +285,7 @@ export function EChartForm({
               </p>
             )}
             <Button disabled={!image || busy} onClick={() => void submit()}>
-              {t(initial ? "chartEdit.update" : "chartEdit.apply")}
+              {t(editing ? "chartEdit.update" : "chartEdit.apply")}
             </Button>
           </div>
         </>

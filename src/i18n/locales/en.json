@@ -2306,5 +2306,32 @@
     "duplicate": "Duplicate",
     "ports": "Connection points",
     "edit": "Edit text"
+  },
+  "guide": {
+    "video": "Video tutorials",
+    "chart": "Common charts",
+    "insert": "Insert {{name}}",
+    "tips": {
+      "chart": "Double-click a chart to edit values, one series per line. Set category names and a legend, then choose Update chart.",
+      "line": "Enter values in time order and separate category names with commas. Try a smooth or stepped line.",
+      "radar": "Use at least three categories, one per axis. Add a row of the same length to compare two profiles.",
+      "bubble": "Each column is a category. Bubble height and area reflect its value. Use series colors to distinguish groups.",
+      "bar": "Enter one category per column and one series per row. Switch between grouped and stacked bars.",
+      "pie": "Enter one row of values, name each category, and turn on labels to see percentages.",
+      "compare": "Enter sales for one product per row. Keep column counts equal and list the product names in series order.",
+      "flowchart": "Drag in a process and use its toolbar to add a decision or next step. Double-click a connector to label the branch.",
+      "swimlane": "Select a lane border to edit its title or text direction. Place steps in their lanes and drag between ports to connect departments.",
+      "mindmap": "Select a topic. Tab adds a child, Enter a sibling, and Shift + Tab a parent. F2 edits text.",
+      "org": "Select a position to add a manager, colleague or subordinate. Press F2 to rename it. Add staff details in Shape Data.",
+      "network": "Select a device to add a linked node. Use the connection point tool to add ports. Alt-click a custom port to remove it.",
+      "architecture": "Group services and databases in containers. Preview a layered layout or manage visibility in Layers.",
+      "common": "Drag a shape from the library and double-click to enter text. Duplicate it, then Shift-drag to move along one axis.",
+      "timeline": "Choose an orientation and marker style. After insertion, double-click node text to change dates and events.",
+      "gantt": "Drag a task bar to set its start and its right handle to adjust duration. Mark milestones with diamonds. Double-click a task name to edit it.",
+      "layout": "Choose a direction and spacing. Apply the preview or undo to restore the previous positions.",
+      "data": "Select a shape, define fields in Shape Data and enter values. Use the Advanced tab to summarize them.",
+      "library": "Click a symbol to insert it or drag to a specific position. More Symbols changes the groups for this diagram type.",
+      "connect": "Drag from one shape’s port to another with the connector tool. Attached endpoints follow their shapes."
+    }
   }
 }

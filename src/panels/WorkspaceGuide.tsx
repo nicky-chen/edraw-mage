@@ -1,0 +1,244 @@
+import { useState, type ComponentType } from "react";
+import { useTranslation } from "react-i18next";
+import { Icon } from "@/components/icons/Icon";
+import { useEditorActions } from "@/lib/editorActions";
+import { workspaceLibrary } from "@/lib/templateWorkspace";
+import { symbolName } from "@/lib/symbolNames";
+import type { TemplateWorkspace } from "@/lib/types/bindings/TemplateWorkspace";
+import { sampleChart, templateChart, type ChartKind, type ChartSpec } from "@/lib/chartSpec";
+
+const sections = [
+  "flowchart",
+  "mindmap",
+  "org",
+  "network",
+  "architecture",
+  "common",
+  "chart",
+  "gantt",
+  "shortcuts",
+];
+const charts = ["line", "bar", "pie", "compare", "radar", "bubble"];
+const movies = ["chart", "mindmap", "flowchart"];
+export function WorkspaceGuide({
+  ws,
+  insertChart,
+  Shortcuts,
+}: {
+  ws: TemplateWorkspace;
+  insertChart: (spec: ChartSpec) => void;
+  Shortcuts: ComponentType<{ needle: string }>;
+}) {
+  const { t } = useTranslation();
+  const a = useEditorActions();
+  const [video, setVideo] = useState(false);
+  const initial = ws.subcategory === "gantt" ? "gantt" : ws.category;
+  const [section, setSection] = useState(initial);
+  const [open, setOpen] = useState("");
+  const [query, search] = useState("");
+  const sub = section === initial ? ws.subcategory : "";
+  const title = (id: string) => {
+    switch (id) {
+      case "chart":
+        return t("guide.chart");
+      case "shortcuts":
+        return t("panel.shortcuts");
+      case "layout":
+        return t("autoLayout.title");
+      case "connect":
+        return t("ribbon.connector");
+      case "library":
+        return t("library.more");
+      case "data":
+        return t("ribbon.dataShapes");
+      case "radar":
+        return t("chartEdit.radar");
+      case "bubble":
+        return t("chartEdit.bubble");
+      default:
+        return sections.includes(id) && id !== "gantt"
+          ? t(`start.category.${id}`)
+          : t(`start.sub.${id}`);
+    }
+  };
+  const heading =
+    section === initial && section !== "chart" ? t(`start.sub.${ws.subcategory}`) : title(section);
+  const tips = (id: string) => t(`guide.tips.${id}`);
+  const entries =
+    section === "chart"
+      ? ["chart", ...new Set([sub || "line", "radar", "bubble"])]
+      : section === "gantt"
+        ? ["gantt", "data", "library"]
+        : [
+            ...new Set([
+              ["swimlane", "timeline"].includes(sub) ? sub : section,
+              ...(section === "flowchart"
+                ? ["swimlane", "connect"]
+                : section === "common"
+                  ? ["timeline", "data"]
+                  : section === "network"
+                    ? ["connect", "layout"]
+                    : ["layout", "data"]),
+              "library",
+            ]),
+          ];
+  const needle = query.trim().toLowerCase();
+  const match = (s: string) => s.toLowerCase().includes(needle);
+  const navigate = (next: string) => {
+    setSection(next);
+    setOpen("");
+    search("");
+  };
+  const tab = (next: boolean) => {
+    setVideo(next);
+    navigate(next ? "" : initial);
+  };
+  const list = video ? movies : section === "" ? sections : entries;
+  const rows = list.filter(
+    (id) =>
+      match(title(id)) ||
+      (!video && section !== "" && (match(tips(id)) || (id === entries[0] && match(heading)))),
+  );
+  const action = (id: string) => {
+    const button = (label: string, click: () => void) => (
+      <button
+        type="button"
+        onClick={click}
+        className="mr-3 mt-2 text-xs text-primary hover:underline"
+      >
+        {label}
+      </button>
+    );
+    if (charts.includes(id))
+      return button(t("guide.insert", { name: title(id) }), () =>
+        insertChart(templateChart("chart_" + id, t) ?? sampleChart(id as ChartKind)),
+      );
+    if (id === "chart") return button(t("insertMenu.echarts"), () => a.openMaterials("echarts"));
+    if (id === "layout") return button(title(id), a.openLayout);
+    if (id === "data") return button(title(id), () => a.openPanel("properties"));
+    if (id === "connect") return button(title(id), () => a.setTool("connector"));
+    if (id === "library") return button(title(id), a.openLibraryDialog);
+    if (id === "timeline") return button(title(id), a.openTimeline);
+    if (section !== initial) return null;
+    const group = workspaceLibrary(a.symbols, ws, t)[0];
+    return group?.symbols
+      .slice(0, 3)
+      .map((symbol) => (
+        <span key={symbol.id}>
+          {button(t("guide.insert", { name: symbolName(t, symbol) }), () =>
+            a.insertSymbol(symbol.id),
+          )}
+        </span>
+      ));
+  };
+  return (
+    <div className="flex min-h-0 w-full flex-col text-xs">
+      <div role="tablist" className="grid h-8 shrink-0 grid-cols-2 border-b">
+        {[false, true].map((next) => (
+          <button
+            type="button"
+            role="tab"
+            key={String(next)}
+            aria-selected={video === next}
+            className="aria-selected:font-semibold aria-selected:text-primary hover:bg-menu-hover"
+            onClick={() => tab(next)}
+            onKeyDown={(e) => {
+              if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+                e.preventDefault();
+                e.stopPropagation();
+                tab(!next);
+                e.currentTarget.parentElement?.querySelectorAll("button")[next ? 0 : 1]?.focus();
+              }
+            }}
+          >
+            {t(next ? "guide.video" : "panel.guide")}
+          </button>
+        ))}
+      </div>
+      <div className="px-4 pt-4">
+        <label className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2 text-tertiary focus-within:border-primary">
+          <Icon name="search" size={14} />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            aria-label={t("panel.search")}
+            placeholder={t("panel.search")}
+            className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-tertiary"
+          />
+        </label>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-4" key={section + String(video)}>
+        <div className="px-4">
+          <div className="mt-4 flex h-6 items-center gap-1">
+            <button
+              type="button"
+              aria-label={t("panel.home")}
+              className="flex h-6 w-6 items-center justify-center rounded-sm hover:bg-secondary"
+              onClick={() => navigate("")}
+            >
+              <Icon name="home" size={17} />
+            </button>
+            {section && (
+              <>
+                <Icon name="chevronRight" size={10} className="text-tertiary" />
+                <span>{heading}</span>
+              </>
+            )}
+          </div>
+          <h3 className="mt-4 text-sm font-semibold">
+            {video ? t("guide.video") : section ? heading : t("panel.guide")}
+          </h3>
+          {section !== "shortcuts" && (
+            <ul className="mt-3">
+              {rows.map((id) => {
+                const expanded = open === id && (video || !!section);
+                const label =
+                  !video && section === initial && section !== "chart" && id === entries[0]
+                    ? heading
+                    : title(id);
+                return (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      className="flex h-8 w-full items-center gap-1.5 rounded-sm pl-0.5 text-left hover:bg-secondary hover:text-primary"
+                      aria-expanded={section || video ? expanded : undefined}
+                      onClick={() => {
+                        if (!section && !video) navigate(id);
+                        else setOpen(expanded ? "" : id);
+                      }}
+                    >
+                      <span className="h-1 w-1 shrink-0 rounded-full bg-foreground" />
+                      {label}
+                    </button>
+                    {expanded &&
+                      (video ? (
+                        <video
+                          className="w-full"
+                          controls
+                          playsInline
+                          autoPlay
+                          muted
+                          aria-label={label}
+                          src={`/tutorials/${id}.mp4`}
+                        />
+                      ) : (
+                        <div className="ml-3 py-1 leading-5">
+                          <p>{tips(id)}</p>
+                          {action(id)}
+                        </div>
+                      ))}
+                  </li>
+                );
+              })}
+              {rows.length === 0 && (
+                <li className="text-muted-foreground">{t("panel.noResults", { query })}</li>
+              )}
+            </ul>
+          )}
+        </div>
+        {section === "shortcuts" && <Shortcuts needle={needle} />}
+      </div>
+    </div>
+  );
+}

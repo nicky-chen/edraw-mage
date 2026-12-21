@@ -1,3 +1,5 @@
+import {WorkspaceGuide} from "./WorkspaceGuide";
+import type {ChartSpec} from "@/lib/chartSpec";
 import { PropertyColor, PropertyPercent } from "@/components/PropertyFields";
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -171,7 +173,18 @@ function ShortcutList({ shortcuts }: { shortcuts: readonly Shortcut[] }) {
  * 指南条目点一下在面板里展开自写的分步说明，再点收起（一次只展开一条）；面包屑的首页图标
  * 回到顶层列表。搜索框按标题与步骤文字过滤，没有结果给空态。
  */
-export function GuidePanel() {
+function WorkspaceShortcuts({needle}:{needle:string}) {
+  const {t}=useTranslation();
+  const rows=[...EDITOR_SHORTCUTS,...SLIDESHOW_SHORTCUTS].filter(row=>hit(needle,t(`panel.shortcut.${row.id}`)));
+  return rows.length?<ShortcutList shortcuts={rows}/>:<p className="p-4">{t("panel.noResults",{query:needle})}</p>;
+}
+
+export function GuidePanel({insertChart}:{insertChart?:(spec:ChartSpec)=>void}={}) {
+  const ws=useEditorActions().scene?.doc?.workspace;
+  if(ws&&insertChart)return <WorkspaceGuide ws={ws} insertChart={insertChart} Shortcuts={WorkspaceShortcuts}/>;
+  return <DefaultGuide/>;
+}
+function DefaultGuide() {
   const { t } = useTranslation();
   const [tab, setTab] = useState<"guide" | "shortcuts">("guide");
   const [query, setQuery] = useState("");

@@ -34,7 +34,8 @@ interface LibraryGroup {
 function LibraryDialogBody({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const { scene,symbols:catalog, libraryCategories, setLibraryCategories } = useEditorActions();
-  const symbols=useMemo(()=>workspaceLibrary(catalog,scene?.doc.workspace,t),[catalog,scene?.doc.workspace,t]);
+  const workspace = scene?.doc?.workspace;
+  const symbols=useMemo(()=>workspaceLibrary(catalog,workspace,t),[catalog,workspace,t]);
   const searchId = useId();
   const [checked, setChecked] = useState<readonly string[]>(libraryCategories);
   const [query, setQuery] = useState("");

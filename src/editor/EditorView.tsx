@@ -1555,7 +1555,7 @@ export function EditorView({
   /** 链接 / 注释对话框：正常视图与专注模式都要能开（画布右键菜单在两种视图里都在）。 */
   const metaDialogs = (
     <>
-      {chart && <EChartForm initial={chart.spec} close={()=>setChart(undefined)}
+      {chart && <EChartForm initial={chart.spec} editing={!!chart.id} close={()=>setChart(undefined)}
         save={saveEmbedded(chart.id)}/>}
       {verticalDoc && <VerticalDialog initial={verticalDoc.spec} close={()=>setVerticalDoc(undefined)}
         save={saveEmbedded(verticalDoc.id)}/>}
@@ -1735,7 +1735,7 @@ export function EditorView({
           )}
           {!ai.task && visiblePanel && (
             <aside data-editor-panel={panel} className={cn("flex shrink-0 flex-col border-l border-border bg-background",
-              panel === "properties" ? "w-properties-panel" : panel === "guide" ? "w-right-panel" : "w-style-panel")}>
+              panel === "properties" || (workspace && panel==="guide") ? "w-properties-panel" : panel === "guide" ? "w-right-panel" : "w-style-panel")}>
               {panel === "properties" && scene ? (
                 <ShapeDataPanel scene={scene} item={selectionCount===1?selectionFocus:null}
                   key={selectionCount===1?selectionFocus?.id:scene.page.id}
@@ -1747,7 +1747,7 @@ export function EditorView({
                 <SlidesPanel scene={scene} zoom={zoom} save={session.saveSlideshow}
                   remove={session.removeSlideshow} play={setSlideshow} />
               ) : panel === "guide" ? (
-                <GuidePanel />
+                <GuidePanel insertChart={spec=>setChart({spec})} />
               ) : (
                 <StylePanel tab={styleTab} onTabChange={setStyleTab} />
               )}

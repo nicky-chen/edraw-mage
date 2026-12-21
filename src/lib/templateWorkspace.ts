@@ -311,7 +311,7 @@ const palettes: Record<string, ShapeKind[]> = {
     "delay",
   ],
 };
-export const WORKSPACE_GROUP = "workspace";
+const WORKSPACE_GROUP = "workspace";
 export function workspaceLibrary(
   catalog: SymbolGroup[],
   ws: TemplateWorkspace | undefined,

@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { withBridge } from "./bridge.mjs";
+const root = mkdtempSync(join(tmpdir(), "workspace-test-"));
+const db = join(root, "test.db");
+const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1536, height: 940 } });
+const errors = [];
+p.on("pageerror", (err) => errors.push(err.message));
+p.setDefaultTimeout(4800);
+const shot = async (name) => {
+  if (process.env.EM_SHOTS)
+    await p.screenshot({ path: join(process.env.EM_SHOTS, "workspace-" + name + ".png") });
+};
+const btn = (name, parent = p) => parent.getByRole("button", { name, exact: true }).first();
+const tab = (name) => p.getByRole("tab", { name, exact: true }).first();
+const guide = p.locator('[data-editor-panel="guide"]');
+const lib = p.locator('aside[aria-label="符号"]');
+const group = lib.locator('[data-library="workspace"]');
+const fire = async (endpoint, action) => {
+  const result = p.waitForResponse((r) => r.url().endsWith("/" + endpoint));
+  await action();
+  const response = await result;
+  assert(response.ok(), await response.text());
+  return response.json();
+};
+const start = async (cat, sub, name) => {
+  if (await guide.isVisible()) await tab("首页").click();
+  await btn(cat).click();
+  await btn(sub).click();
+  const result = await fire(name === "新建空白绘图" ? "doc_new" : "doc_new_from_template", () =>
+    p.getByRole("button", { name, exact: true }).last().click(),
+  );
+  await guide.waitFor();
+  await lib.waitFor();
+  return result;
+};
+const figure = (id) => p.locator('[data-element-id="' + id + '"]');
+let chartId;
+try {
+  await withBridge(db, async (call, url) => {
+    await p.goto(url);
+    const scene = () => call("scene_get", { zoom: 1 });
+    const chart = await start("图表", "折线图", "网站访问量趋势图");
+    chartId = chart.doc.id;
+    assert.equal(chart.history.undo.length, 0);
+    assert.equal(chart.items.length, 2);
+    const src = chart.items.find((el) => el.kind === "image");
+    const image = figure(src.id).locator("image");
+    await image.waitFor();
+    await shot("line");
+    assert.equal(await group.count(), 0);
+    assert.deepEqual(await guide.locator("li button").allTextContents(), [
+      "常用图表",
+      "折线图",
+      "雷达图",
+      "气泡图",
+    ]);
+    const search = guide.getByRole("searchbox");
+    await search.fill("雷达");
+    assert.equal(await guide.locator("li button").count(), 1);
+    await search.fill("");
+    await tab("视频教程").click();
+    for (const label of ["常用图表", "思维导图", "流程图"]) {
+      await btn(label, guide).click();
+      await p.waitForFunction(() => document.querySelector("video")?.currentTime > 0);
+    }
+    await tab("操作指南").click();
+    await btn("首页", guide).click();
+    await btn("常用图表", guide).click();
+    await btn("雷达图", guide).click();
+    await btn("插入雷达图", guide).click();
+    const form = p.getByRole("dialog");
+    await form.locator("img").first().waitFor();
+    assert.equal(await form.getByLabel("图表类型").inputValue(), "radar");
+    await p.keyboard.press("Escape");
+    await form.waitFor({ state: "detached" });
+    await btn("雷达图", guide).click();
+    await figure(src.id).dblclick();
+    await form.waitFor();
+    const data = form.locator("textarea");
+    assert.match(await data.inputValue(), /^120 160/);
+    await data.fill("210 200 90 160 210 320 200 230 140 300 320 370");
+    await form.getByLabel("图表类型").selectOption("bubble");
+    await form.locator("img").first().waitFor();
+    await shot("edit");
+    await fire("image_replace", () => btn("更新图表", form).click());
+    await form.waitFor({ state: "detached" });
+    assert.notEqual((await scene()).items.find((e) => e.kind === "image").href, src.href);
+    await fire("undo", () => p.keyboard.press("Control+z"));
+    assert.equal((await scene()).items.find((e) => e.kind === "image").href, src.href);
+    for (const [cat, sub, name] of [
+      ["流程图", "基本流程图", "订单处理流程"],
+      ["流程图", "泳道图", "采购申请泳道图"],
+      ["组织结构图", "公司组织结构图", "公司组织结构图"],
+      ["思维导图", "经典思维导图", "年度计划思维导图"],
+      ["网络图", "网络安全图", "网络安全区域图"],
+      ["架构图", "云架构图", "云上架构图"],
+      ["常用图示", "看板", "任务看板"],
+      ["图表", "甘特图", "项目进度甘特图"],
+      ["思维导图", "气泡图", "新建空白绘图"],
+    ]) {
+      const doc = await start(cat, sub, name);
+      const { category, subcategory } = doc.doc.workspace;
+      console.log(category, subcategory);
+      assert.equal(await guide.locator("h3").textContent(), sub);
+      await group.waitFor();
+      assert.equal(await group.locator("[draggable=true]").count(), 8);
+      await shot(subcategory);
+      if (subcategory === "bubble") {
+        assert.equal(doc.items.length, 0);
+        await fire("element_insert", () => group.locator("[draggable=true]").first().click());
+        assert.equal((await scene()).items[0].shape, "circle");
+        const viewport = p.locator("[data-canvas-viewport]");
+        await fire("element_insert", () =>
+          group
+            .locator("[draggable=true]")
+            .nth(1)
+            .dragTo(viewport, { targetPosition: { x: 200, y: 290 } }),
+        );
+        assert.equal((await scene()).items.at(-1).shape, "ellipse");
+      }
+      if (["org", "mindmap"].includes(category) && subcategory !== "bubble") {
+        const source = doc.items.find((e) => e.kind === "shape");
+        await figure(source.id).click();
+        await btn(category === "org" ? "添加下属" : "子主题").waitFor();
+        await shot(category + "-tools");
+        const added = await fire("connected_shape_insert", () => p.keyboard.press("Tab"));
+        assert.equal(added.items.length, doc.items.length + 2);
+        assert.equal(added.items.at(-1).end_arrow, "none");
+        assert.equal(
+          added.items.at(-1).connector_kind,
+          category === "org" ? "orthogonal" : "curved",
+        );
+        await p.keyboard.press("Escape");
+      }
+    }
+    await tab("网站访问量趋势图").click();
+    await guide.getByText("常用图表").first().waitFor();
+    await p.setViewportSize({ width: 595, height: 740 });
+    await guide.waitFor({ state: "detached" });
+    await lib.waitFor();
+    await shot("compact");
+    assert.deepEqual(errors, []);
+  });
+  await withBridge(db, async (call) => {
+    const { scene } = await call("doc_open", { id: chartId, zoom: 1 });
+    assert.equal(scene.doc.workspace.subcategory, "line");
+    const { data_url } = await call("asset_get", {
+      id: scene.items.find((e) => e.kind === "image").href.slice(6),
+    });
+    assert(Buffer.from(data_url.split(",")[1], "base64").toString().includes("local-chart-v1"));
+  });
+  console.log("workspace smoke passed");
+} catch (e) {
+  await shot("fail");
+  console.warn(errors);
+  throw e;
+} finally {
+  await browser.close();
+  rmSync(root, { recursive: true, force: true });
+}
