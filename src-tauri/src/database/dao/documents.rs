@@ -84,7 +84,7 @@ pub(super) fn replace_pages(tx: &Connection, doc: &Document) -> AppResult<()> {
 
     let touched = tx.execute(
             "UPDATE documents
-             SET edited = 1, title = ?2, active_page = ?3, updated_at = ?4, theme = ?5, theme_scheme = ?6
+             SET edited = 1, recovery_hidden = 0, title = ?2, active_page = ?3, updated_at = MAX(updated_at + 1, ?4), theme = ?5, theme_scheme = ?6
              WHERE id = ?1",
             params![
                 doc.id,
@@ -309,18 +309,40 @@ impl Database {
     /// 全部文档的元信息：开着的那几个按打开先后排在前面（标签条的顺序），
     /// 收起的跟在后面、最近修改的在前（「打开」对话框的顺序）。
     pub fn list_documents(&self) -> AppResult<Vec<DocumentMeta>> {
+        self.document_rows(false)
+    }
+
+    pub fn recovery_list(&self) -> AppResult<Vec<DocumentMeta>> {
+        self.document_rows(true)
+    }
+
+    /// 只移除恢复入口。列表打开后被改过的文档不能被旧勾选误移除。
+    pub fn dismiss_recovery(&mut self, entries: &[(String, f64)]) -> AppResult<()> {
+        let tx = self.conn.transaction()?;
+        for (id, timestamp) in entries {
+            if tx.execute("UPDATE documents SET recovery_hidden=1 WHERE id=?1 AND updated_at=?2 AND recovery_hidden=0",
+                params![id,timestamp])? != 1 {
+                return Err(AppError::InvalidInput("恢复列表已改变，请重新打开".into()));
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn document_rows(&self, recovery_only: bool) -> AppResult<Vec<DocumentMeta>> {
         let mut stmt = self.conn.prepare(
             "SELECT d.id, d.title,
                     (SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id),
                     d.updated_at, d.open
              FROM documents d
+             WHERE ?1 = 0 OR d.recovery_hidden = 0
              ORDER BY d.open DESC,
                       CASE WHEN d.open != 0 THEN d.opened_at ELSE 0 END,
                       CASE WHEN d.open != 0 THEN d.created_at ELSE 0 END,
                       CASE WHEN d.open != 0 THEN 0 ELSE d.updated_at END DESC",
         )?;
         let docs = stmt
-            .query_map([], |row| {
+            .query_map([recovery_only], |row| {
                 Ok(DocumentMeta {
                     id: row.get(0)?,
                     title: row.get(1)?,

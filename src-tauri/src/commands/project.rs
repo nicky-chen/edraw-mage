@@ -30,6 +30,9 @@ pub enum ProjectRequest {
     Delete { id: String },
     Restore { id: String },
     Recover { id: String, name: String },
+    RecoveryList,
+    DismissRecovery { entries: Vec<(String, f64)> },
+    RecoverMany { copies: Vec<(String, String)> },
 }
 #[derive(Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -51,6 +54,9 @@ pub enum ProjectReply {
     },
     Done,
     Cancelled,
+    RecoveryRows {
+        docs: Vec<crate::engine::dto::DocumentMeta>,
+    },
 }
 fn missing() -> AppError {
     AppError::NotFound("找不到文档或资源".into())
@@ -168,6 +174,20 @@ pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult
         Delete { id } => {
             state.db.change_record(&id, None)?;
             ProjectReply::Done
+        }
+        RecoveryList => ProjectReply::RecoveryRows {
+            docs: state.db.recovery_list()?,
+        },
+        DismissRecovery { entries } => {
+            state.db.dismiss_recovery(&entries)?;
+            ProjectReply::Done
+        }
+        RecoverMany { copies } => {
+            for (_, name) in &copies {
+                check_name(name)?;
+            }
+            let copy = state.db.recover_many(&copies)?;
+            open_document(state, copy, vec![])?
         }
         Recover { id, name } => {
             let copy = state.db.recover_document(&id, check_name(&name)?)?;

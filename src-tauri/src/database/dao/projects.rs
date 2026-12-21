@@ -67,26 +67,36 @@ impl Database {
     }
     /// 恢复同一数据库内的自动保存。资源按引用共享，避免把整套图片装进内存。
     pub fn recover_document(&mut self, id: &str, name: &str) -> AppResult<Document> {
-        let mut doc = self
-            .load_document(id)?
-            .ok_or_else(|| AppError::NotFound("没有可恢复的文档".into()))?;
-        let mut shows = self.load_slideshows(id)?;
-        doc.title = name.into();
-        file_format::reidentify(&mut doc, &mut shows);
+        self.recover_many(&[(id.into(), name.into())])
+    }
+
+    /// 全部副本共用一个事务。逐个加载，最后一份成为当前文档。
+    pub fn recover_many(&mut self, copies: &[(String, String)]) -> AppResult<Document> {
         let order = self.next_opened_at()?;
-        let tx = self.conn.transaction()?;
-        for asset in file_format::references(&doc) {
-            if !tx
-                .prepare_cached("SELECT 1 FROM assets WHERE id=?1")?
-                .exists([asset])?
-            {
-                return Err(AppError::NotFound("缺少文档资源".into()));
+        let tx = self.conn.unchecked_transaction()?;
+        let mut last = None;
+        for (offset, (id, name)) in copies.iter().enumerate() {
+            let mut doc = self
+                .load_document(id)?
+                .ok_or_else(|| AppError::NotFound("没有可恢复的文档".into()))?;
+            let mut shows = self.load_slideshows(id)?;
+            doc.title = name.trim().into();
+            file_format::reidentify(&mut doc, &mut shows);
+            for asset in file_format::references(&doc) {
+                if !tx
+                    .prepare_cached("SELECT 1 FROM assets WHERE id=?1")?
+                    .exists([asset])?
+                {
+                    return Err(AppError::NotFound("缺少文档资源".into()));
+                }
             }
+            documents::insert_rows(&tx, &doc, "import", order + offset as i64)?;
+            slideshows::insert_plans(&tx, &doc.id, &shows)?;
+            last = Some(doc);
         }
-        documents::insert_rows(&tx, &doc, "import", order)?;
-        slideshows::insert_plans(&tx, &doc.id, &shows)?;
+        let last = last.ok_or_else(|| AppError::InvalidInput("请选择恢复项".into()))?;
         tx.commit()?;
-        Ok(doc)
+        Ok(last)
     }
 
     pub fn restore_linked(&mut self, id: &str) -> AppResult<()> {
@@ -264,4 +274,49 @@ fn restore_linked_project_recovers_background_and_slide_sequence() {
     assert_eq!(db.load_document(&id).unwrap().unwrap(), project.doc);
     assert!(db.recover_document("missing", "copy").is_err());
     assert_eq!(db.list_documents().unwrap().len(), 2);
+}
+
+#[test]
+fn recovery_dismissal_preserves_originals_and_rolls_back_stale_batches() {
+    use crate::engine::model::PageSize;
+    let mut db = Database::open_in_memory().unwrap();
+    let doc = Document::new(
+        "source",
+        PageSize {
+            width: 500.,
+            height: 300.,
+        },
+    );
+    db.insert_document(&doc, "import").unwrap();
+    let another = db.recover_document(&doc.id, "second").unwrap();
+    let rows = db.recovery_list().unwrap();
+    let entries: Vec<_> = rows
+        .iter()
+        .map(|r| (r.id.clone(), r.updated_at as f64))
+        .collect();
+    db.save_document(&another).unwrap();
+    assert!(db.dismiss_recovery(&entries).is_err());
+    assert_eq!(db.recovery_list().unwrap().len(), 2);
+    db.dismiss_recovery(&entries[..1]).unwrap();
+    assert_eq!(db.recovery_list().unwrap()[0].id, another.id);
+    assert_eq!(db.list_documents().unwrap().len(), 2);
+    assert_eq!(db.load_document(&doc.id).unwrap().unwrap(), doc);
+    db.remember_page(&doc.id, 0).unwrap();
+    assert_eq!(db.recovery_list().unwrap().len(), 1);
+    db.save_document(&doc).unwrap();
+    assert_eq!(db.recovery_list().unwrap().len(), 2);
+    let mut copies = vec![
+        (doc.id.clone(), "one".into()),
+        ("missing".into(), "two".into()),
+    ];
+    assert!(db.recover_many(&copies).is_err());
+    assert_eq!(db.list_documents().unwrap().len(), 2);
+    copies[1].0 = another.id;
+    let current = db.recover_many(&copies).unwrap();
+    let rows = db.list_documents().unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[2].title, "one");
+    assert_eq!(rows[3].title, "two");
+    assert_eq!(rows[3].id, current.id);
+    assert_eq!(db.latest_open_document().unwrap().unwrap().id, current.id);
 }
