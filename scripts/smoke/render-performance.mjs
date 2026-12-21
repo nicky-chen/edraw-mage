@@ -6,11 +6,14 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { withBridge } from "./bridge.mjs";
 
-const side = Number(process.env.EM_GRID ?? 50);
-assert(Number.isInteger(side) && side >= 25 && side <= 150);
+const large = process.env.EM_LARGE === "1";
+const side = large ? 400 : Number(process.env.EM_GRID ?? 50);
+assert(Number.isInteger(side) && side >= 25 && side <= 400);
 const root = mkdtempSync(join(tmpdir(), "em-render-"));
 const db = join(root, "render.db");
-const count = side ** 2;
+const rows = large ? 250 : side;
+const count = side * rows;
+assert(count <= 100000);
 const baseline = process.env.EM_BASELINE === "1";
 const metrics = { count };
 const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
@@ -33,27 +36,30 @@ try {
     `
 import sys,json,sqlite3,copy
 n=int(sys.argv[2])
+rows=int(sys.argv[3])
 with sqlite3.connect(sys.argv[1]) as db:
     proto=json.loads(db.execute("select content from pages").fetchone()[0])[0]
     shapes=[]
-    for i in range(n*n):
+    for i in range(n*rows):
         e=copy.deepcopy(proto)
         e['base'].update(id=f"{i+1:032x}",x=20+(i%n)*144,y=20+(i//n)*90,shape_number=101+i)
         e['text']['content']="步骤 "+str(i+1)
         shapes.append(e)
-    db.execute("update pages set content=?,width=?,height=?",(json.dumps(shapes),144*n,90*n))
+    db.execute("update pages set content=?,width=?,height=?",(json.dumps(shapes),144*n,90*rows))
 `,
     db,
-    String(side),
+    String(side),String(rows),
   ]);
   await withBridge(db, async (call, url) => {
     const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
-    p.setDefaultTimeout(15000);
+    p.setDefaultTimeout(large ? 90000 : 15000);
+    const restoreStart=performance.now();
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
     await p.goto(url);
     const tab = p.getByRole("tab", { name: "大图回归", exact: true });
     await tab.waitFor();
+    metrics.startupMs=Math.round(performance.now()-restoreStart);
     const start = performance.now();
     await tab.click();
     const selector = '[data-canvas="content"] g[data-element-id]';
@@ -228,6 +234,12 @@ with sqlite3.connect(sys.argv[1]) as db:
       }
       metrics.pointerDragUndo = true;
     }
+    if(large){
+      assert.deepEqual(errors,[]);
+      console.log(JSON.stringify(metrics));
+      await p.close();
+      return;
+    }
     const page = await call("scene_get", { zoom: 1 });
     const original = page.items.find((i) => i.id === hit.id);
     assert.equal(page.items.length, count);
@@ -273,7 +285,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     assert.deepEqual(errors, []);
     console.log(JSON.stringify(metrics));
     await p.close();
-  });
+  },undefined,large?180000:60000);
 } finally {
   await browser.close();
   rmSync(root, { recursive: true, force: true });

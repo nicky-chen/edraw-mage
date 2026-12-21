@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 import { createInterface } from "node:readline";
 
-export async function withBridge(db, check, stencils) {
+export async function withBridge(db, check, stencils, timeoutMs = 60000) {
   const server = createServer().listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address();
@@ -18,7 +18,7 @@ export async function withBridge(db, check, stencils) {
     if (proc.exitCode === null && proc.signalCode === null) proc.kill();
   };
   process.once("exit", stopBridge);
-  const timeout = setTimeout(stopBridge, 60000);
+  const timeout = setTimeout(stopBridge, timeoutMs);
   try {
     for await (const line of createInterface({ input: proc.stdout })) {
       if (!line.includes("http://127.0.0.1:" + port)) continue;

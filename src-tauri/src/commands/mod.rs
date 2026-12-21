@@ -280,7 +280,12 @@ pub(crate) fn commit_autosave(state: &mut EngineState) -> AppResult<()> {
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
     editor.scene_base.get_mut().take();
     editor.dirty = true;
-    editor.numbers.update(&mut editor.doc);
+    if !matches!(
+        editor.history.revision,
+        Some(crate::engine::history::Revision::Elements(_, _))
+    ) {
+        editor.numbers.update(&mut editor.doc);
+    }
     let doc = &editor.doc;
     state
         .db
@@ -316,20 +321,12 @@ pub(crate) fn expand_groups(page: &Page, ids: &[String]) -> Vec<String> {
 
 /// 唯一选中元素的胶点（形状四边中点 / 文本框四边中点）或拐点（连接线）。
 fn focus_decorations(
-    page: &Page,
-    selection: &[String],
+    selected: &[&Element],
 ) -> (
     Vec<crate::engine::geom::Point>,
     Vec<crate::engine::geom::Point>,
 ) {
-    let [only] = selection else {
-        return (Vec::new(), Vec::new());
-    };
-    let Some(element) = page
-        .elements
-        .iter()
-        .find(|element| element.base().id == *only)
-    else {
+    let [element] = selected else {
         return (Vec::new(), Vec::new());
     };
     // 「阻止连接」的元素不显示胶点：不能从它身上拉出新连接线（已有的连接线照常）
@@ -470,14 +467,26 @@ fn scene_frame(
 ) -> AppResult<crate::engine::dto::GestureFrame> {
     // 选择集里只有当前页上有的、看得见的元素才算数：别的页的 id（切页时没收干净的现场）画不出
     // 选中框，也不能让它把每一条命令都带失败；藏着的层里的元素不画选中框
-    let ids: HashSet<_> = editor.selection.iter().collect();
-    let selected: Vec<_> = page
-        .elements
-        .iter()
-        .filter(|element| {
-            ids.contains(&element.base().id) && !crate::engine::layers::is_hidden(page, element)
-        })
-        .collect();
+    let graph = editor.graph.borrow();
+    let independent = graph.independent(page);
+    let selected: Vec<_> = if independent {
+        let mut slots: Vec<_> = editor
+            .selection
+            .iter()
+            .filter_map(|id| graph.get(id).map(|e| e.0))
+            .collect();
+        slots.sort_unstable();
+        slots.dedup();
+        slots.into_iter().map(|i| &page.elements[i]).collect()
+    } else {
+        let ids: HashSet<_> = editor.selection.iter().collect();
+        page.elements
+            .iter()
+            .filter(|element| {
+                ids.contains(&element.base().id) && !crate::engine::layers::is_hidden(page, element)
+            })
+            .collect()
+    };
     let mut selection = if selected.is_empty() {
         None
     } else {
@@ -532,12 +541,17 @@ fn scene_frame(
             .iter()
             .enumerate()
             .any(|(index, _)| unit_allows(&movable, index, ProtectionAspect::Rotation));
-        let (can_raise, can_lower) = ops::reorder_limits(page, &selected);
+        let (can_raise, can_lower) = if independent && selected.len() == 1 {
+            let slot = graph.get(&selected[0].base().id).unwrap().0;
+            (slot + 1 < page.elements.len(), slot > 0)
+        } else {
+            ops::reorder_limits(page, &selected)
+        };
         let (horizontal_gap, vertical_gap) = ops::selection_gaps(&bases);
         Some(SelectionBox {
             link_handles: None,
             fold_handles: match selected.as_slice() {
-                [element] if editor.gesture.is_none() => {
+                [element] if !independent && editor.gesture.is_none() => {
                     crate::engine::tree::fold_handles(page, element, zoom)
                 }
                 _ => None,
@@ -562,6 +576,7 @@ fn scene_frame(
             rotatable,
         })
     };
+    drop(graph);
     let marquee = match &editor.gesture {
         Some(Gesture::Marquee {
             start,
@@ -572,7 +587,7 @@ fn scene_frame(
         _ => None,
     };
     // 连接线手势期间：吸附目标元素的胶点（前端画 ✕ 标记）优先于选中元素的装饰
-    let (mut glue_points, waypoints) = focus_decorations(page, &editor.selection);
+    let (mut glue_points, waypoints) = focus_decorations(&selected);
     if matches!(
         editor.gesture,
         Some(Gesture::Connect { .. } | Gesture::Endpoint { .. })
@@ -614,7 +629,11 @@ fn scene_frame(
         guides: editor.guides.clone(),
         glue_points,
         waypoints,
-        custom_ports: custom_port_dots(page),
+        custom_ports: if independent {
+            Vec::new()
+        } else {
+            custom_port_dots(page)
+        },
         content_bounds,
     })
 }

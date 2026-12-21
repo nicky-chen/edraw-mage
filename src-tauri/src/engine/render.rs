@@ -507,6 +507,7 @@ impl SceneBase {
 /// 手势期间只替换可能变化的图元。索引在复制、新建线之后生成，在手势落位前有效。
 #[derive(Debug)]
 pub(crate) struct GestureRenderPlan {
+    pub indexed_move: Option<usize>,
     indices: Vec<usize>,
     fixed: Option<Bounds>,
     stationary: Vec<Bounds>,
@@ -525,6 +526,16 @@ pub(crate) fn follows_selection(e: &Element, moving: &std::collections::HashSet<
 }
 
 impl GestureRenderPlan {
+    pub fn single_move(index: usize, fixed: Option<Bounds>) -> Self {
+        Self {
+            indexed_move: Some(index),
+            indices: vec![index],
+            fixed,
+            stationary: Vec::new(),
+            changing_edges: Vec::new(),
+            source: None,
+        }
+    }
     pub fn new(
         page: &Page,
         bounds: impl Iterator<Item = Bounds>,
@@ -576,6 +587,7 @@ impl GestureRenderPlan {
             }
         }
         Self {
+            indexed_move: None,
             indices,
             fixed,
             stationary,
@@ -601,6 +613,17 @@ impl GestureRenderPlan {
     ) -> (Vec<RenderItem>, Option<Bounds>) {
         if self.indices.is_empty() {
             return (Vec::new(), self.fixed);
+        }
+        if let Some(i) = self.indexed_move {
+            let item = render_element(
+                page,
+                &page.elements[i],
+                measurer,
+                &line_jump::PageJumps::of(page),
+                None,
+            );
+            let bounds = item.within_content(self.fixed);
+            return (vec![item], Some(bounds));
         }
         let items = render_elements(
             page,

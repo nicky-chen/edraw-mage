@@ -145,3 +145,107 @@ fn large_canvas_pipeline() {
         eprintln!("N={n} visible={visible} sqlite_initial={save:?} scene={build:?} hit={hit:?} crop={crop:?} select={pick:?} begin={begin:?} frame_p50={:?} frame_p95={:?} gpu_read_p50={:?} end_save={release:?} reopen={reopen:?}",frames[7],frames[14],gpu[7]);
     }
 }
+
+#[test]
+fn indexed_snap_cancel_and_history_match_full_page() {
+    use crate::engine::{render, snap};
+    let mut state = EngineState::in_memory();
+    commands::doc::handle_doc_new(&mut state, from_value(json!({})).unwrap()).unwrap();
+    let editor = state.editor.as_mut().unwrap();
+    let page = &mut editor.doc.pages[0];
+    page.elements = (0..260)
+        .map(|i| {
+            let mut e = ShapeElement::new(
+                (i % 20) as f64 * 40.,
+                (i / 20) as f64 * 35.,
+                22.,
+                if i % 33 == 0 { 117. } else { 17. },
+                ShapeKind::Rectangle,
+            );
+            if i % 17 == 0 {
+                e.base.rotation = 30.;
+            }
+            Element::Shape(e)
+        })
+        .collect();
+    let slot = 90;
+    editor.selection = vec![page.elements[slot].base().id.clone()];
+    editor.numbers.update(&mut editor.doc);
+    state.db.save_document(&editor.doc).unwrap();
+    let scene = commands::scene_snapshot(&state, 1.).unwrap();
+    let stationary: Vec<_> = scene
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != slot)
+        .map(|(_, e)| e.within_content(None))
+        .collect();
+    let id = &scene.items[slot].id;
+    {
+        let graph = state.editor.as_ref().unwrap().graph.borrow();
+        assert_eq!(
+            graph.fixed(id),
+            stationary
+                .iter()
+                .copied()
+                .reduce(crate::engine::geom::Bounds::union)
+        );
+        for i in 0..35 {
+            let b = crate::engine::geom::Bounds::from_rect(
+                (i * 91 % 707) as f64,
+                (i * 63 % 313) as f64,
+                51.,
+                26.,
+            );
+            let candidates = graph.snap_candidates(slot, b, 5.);
+            assert_eq!(
+                snap::snap_move(b, &candidates, 5.),
+                snap::snap_move(b, &stationary, 5.)
+            );
+        }
+    }
+    let run = |state: &mut EngineState, key: &str, kind: &str, request| {
+        edit::handle_scene_interaction(state,from_value(json!({"key":key,"doc_id":scene.doc.id,"page_id":scene.page.id,"action":{"kind":kind,"request":request}})).unwrap()).unwrap().unwrap()
+    };
+    let mut key = scene.scene_key.unwrap();
+    for cancel in [true, false] {
+        let start = run(
+            &mut state,
+            &key,
+            "begin",
+            json!({"kind":{"kind":"move"},"x":400,"y":140,"zoom":1}),
+        );
+        let point = json!({"x":451,"y":175,"zoom":1,"snap":false});
+        let delta = edit::handle_gesture_frame(
+            &mut state,
+            from_value(json!({"token":start.token,"point":point})).unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(delta.items[0].x, 451.);
+        let done = if cancel {
+            run(&mut state, &start.token, "cancel", json!({"zoom":1}))
+        } else {
+            run(&mut state, &start.token, "end", point)
+        };
+        key = done.scene_key.unwrap();
+        let editor = state.editor.as_ref().unwrap();
+        let page = &editor.doc.pages[0];
+        assert_eq!(page.elements.len(), 260);
+        assert_eq!(editor.history.can_undo(), !cancel);
+        assert_eq!(
+            editor.graph.borrow().get(id).unwrap().1.x,
+            if cancel { 400. } else { 451. }
+        );
+        assert_eq!(
+            done.content_bounds,
+            render::content_extent(&render::render_page(page, &state.fonts), None)
+        );
+    }
+    let restored = edit::handle_undo(&mut state, from_value(json!({"zoom":1})).unwrap()).unwrap();
+    assert_eq!(restored.items, scene.items);
+    let redone = edit::handle_redo(&mut state, from_value(json!({"zoom":1})).unwrap()).unwrap();
+    assert_eq!(redone.items[slot].x, 451.);
+    let loaded = state.db.load_document(&scene.doc.id).unwrap().unwrap();
+    assert_eq!(loaded.pages[0].elements[slot].base().x, 451.);
+}

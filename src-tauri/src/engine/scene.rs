@@ -5,6 +5,7 @@ use std::collections::HashMap;
 #[derive(Debug)]
 struct Node {
     area: Bounds,
+    content: Bounds,
     parent: Option<usize>,
     children: Option<[usize; 2]>,
     slot: usize,
@@ -14,6 +15,7 @@ struct Node {
 pub(crate) struct SceneGraph {
     pub corners: Option<[super::geom::Point; 4]>,
     pub marquee: Option<Bounds>,
+    independent: bool,
     page: String,
     count: usize,
     nodes: Vec<Node>,
@@ -31,6 +33,27 @@ impl SceneGraph {
         let mut tree = Self {
             corners: None,
             marquee: None,
+            independent: page.elements.len() > 200
+                && page.layers.is_empty()
+                && page.line_jump.is_none()
+                && page.elements.iter().all(|e| {
+                    use super::model::Element;
+                    let b = e.base();
+                    !b.locked
+                        && b.fold.is_none()
+                        && !b.branch_hidden
+                        && !layers::is_locked(page, e)
+                        && !layers::is_hidden(page, e)
+                        && b.group_id.is_none()
+                        && b.layer_id.is_none()
+                        && match e {
+                            Element::Connector(_) => false,
+                            Element::Shape(s) => {
+                                s.ports.is_empty() && s.numbering.is_none() && s.task.is_none()
+                            }
+                            _ => true,
+                        }
+                }),
             page: page.id.clone(),
             count: page.elements.len(),
             items: page
@@ -59,6 +82,7 @@ impl SceneGraph {
             .unwrap();
         self.nodes.push(Node {
             area: bounds,
+            content: self.items[slot].1.within_content(None),
             parent,
             children: None,
             slot,
@@ -78,10 +102,74 @@ impl SceneGraph {
             let mid = slots.len() / 2;
             slots.select_nth_unstable_by(mid, |a, b| center(a).total_cmp(&center(b)));
             let (left, right) = slots.split_at_mut(mid);
-            self.nodes[i].children =
-                Some([self.branch(left, Some(i)), self.branch(right, Some(i))]);
+            let (a, b) = (self.branch(left, Some(i)), self.branch(right, Some(i)));
+            self.nodes[i].children = Some([a, b]);
+            self.nodes[i].content = self.nodes[a].content.union(self.nodes[b].content);
         }
         i
+    }
+    pub fn independent(&self, page: &Page) -> bool {
+        self.independent && self.matches(page)
+    }
+    // 仅移动单个独立图元时，兄弟子树并集就是静止内容的完整范围。
+    pub fn fixed(&self, id: &str) -> Option<Bounds> {
+        let mut child = *self.leaves.get(id)?;
+        let mut fixed = None;
+        while let Some(parent) = self.nodes[child].parent {
+            let [a, b] = self.nodes[parent].children?;
+            let area = self.nodes[if a == child { b } else { a }].content;
+            fixed = Some(fixed.map_or(area, |v: Bounds| v.union(area)));
+            child = parent;
+        }
+        fixed
+    }
+
+    // 对齐点可跨整行 / 列，间距候选还可能落在横跨多行的容器另一边。
+    // 先找同一行列的所有元素，再按其并集查询第二次；始终按原层序交给吸附算法。
+    pub fn snap_candidates(&self, excluded: usize, moving: Bounds, tolerance: f64) -> Vec<Bounds> {
+        let mut candidates = Vec::new();
+        for horizontal in [true, false] {
+            let extent = self.nodes[0].content;
+            let stripe = |b: Bounds| {
+                if horizontal {
+                    Bounds {
+                        min_x: extent.min_x,
+                        max_x: extent.max_x,
+                        ..b
+                    }
+                } else {
+                    Bounds {
+                        min_y: extent.min_y,
+                        max_y: extent.max_y,
+                        ..b
+                    }
+                }
+            };
+            let mut window = stripe(moving.expand(tolerance));
+            for pass in 0..2 {
+                let mut span = window;
+                let mut stack = vec![0];
+                while let Some(idx) = stack.pop() {
+                    let node = &self.nodes[idx];
+                    if !node.content.intersects(window) {
+                        continue;
+                    }
+                    if let Some(children) = node.children {
+                        stack.extend(children);
+                    } else if self.items[node.slot].0 != excluded {
+                        if pass == 0 {
+                            span = span.union(node.content);
+                        } else {
+                            candidates.push((node.slot, node.content));
+                        }
+                    }
+                }
+                window = stripe(span);
+            }
+        }
+        candidates.sort_unstable_by_key(|entry| entry.0);
+        candidates.dedup_by_key(|entry| entry.0);
+        candidates.into_iter().map(|(_, b)| b).collect()
     }
     pub fn matches(&self, page: &Page) -> bool {
         self.page == page.id && self.count == page.elements.len()
@@ -94,14 +182,17 @@ impl SceneGraph {
             };
             self.items[self.nodes[leaf].slot].1.clone_from(item);
             self.nodes[leaf].area = area(item);
+            self.nodes[leaf].content = item.within_content(None);
             let mut parent = self.nodes[leaf].parent;
             while let Some(index) = parent {
                 let [a, b] = self.nodes[index].children.unwrap();
                 let union = self.nodes[a].area.union(self.nodes[b].area);
-                if self.nodes[index].area == union {
+                let content = self.nodes[a].content.union(self.nodes[b].content);
+                if self.nodes[index].area == union && self.nodes[index].content == content {
                     break;
                 }
                 self.nodes[index].area = union;
+                self.nodes[index].content = content;
                 parent = self.nodes[index].parent;
             }
         }

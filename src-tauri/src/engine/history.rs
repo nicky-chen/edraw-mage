@@ -60,6 +60,7 @@ impl Entry {
 struct Gesture {
     page_id: String,
     before: Vec<Element>,
+    single: Option<usize>,
     /// 手势的种类（拖动 / 缩放 / 旋转……）：命令层在手势开始后记下，结束时那一步按它归类；
     /// 没记就按整页 diff 的内容判定。
     kind: Option<HistoryKind>,
@@ -322,11 +323,21 @@ impl History {
     pub fn begin_gesture(&mut self, page: &Page) {
         self.gesture = Some(Gesture {
             page_id: page.id.clone(),
+            single: None,
             before: page.elements.clone(),
             kind: None,
         });
     }
 
+    /// 非复制、无依赖的单个图元移动不会改变次序，只保存这一项。
+    pub(crate) fn begin_move(&mut self, page: &Page, index: usize) {
+        self.gesture = Some(Gesture {
+            page_id: page.id.clone(),
+            single: Some(index),
+            before: vec![page.elements[index].clone()],
+            kind: None,
+        });
+    }
     /// 给进行中的手势记下种类（手势开始之后、结束之前）：手势结束落成的那一步按它归类。
     /// 手势 diff 出来的是「多了几个元素」时，是插入还是拖动复制只有命令层知道。没有手势就什么都不做。
     pub fn set_gesture_kind(&mut self, kind: HistoryKind) {
@@ -355,7 +366,32 @@ impl History {
         if gesture.page_id != page_after.id {
             return false;
         }
-        let change = ops::diff_elements(&gesture.page_id, &gesture.before, &page_after.elements);
+        let change = if let Some(index) = gesture.single {
+            let before = &gesture.before[0];
+            let Some(after) = page_after
+                .elements
+                .get(index)
+                .filter(|e| e.base().id == before.base().id)
+            else {
+                return false;
+            };
+            if before == after {
+                return false;
+            }
+            ChangeSet {
+                page_id: Some(gesture.page_id),
+                pages: vec![],
+                elements: vec![ops::ElementChange {
+                    id: before.base().id.clone(),
+                    before: Some(before.clone()),
+                    after: Some(after.clone()),
+                    before_index: Some(index),
+                    after_index: Some(index),
+                }],
+            }
+        } else {
+            ops::diff_elements(&gesture.page_id, &gesture.before, &page_after.elements)
+        };
         if change.is_empty() {
             return false;
         }
@@ -387,7 +423,18 @@ impl History {
         let Some(page) = doc.pages.iter_mut().find(|page| page.id == gesture.page_id) else {
             return false;
         };
-        page.elements = gesture.before;
+        if let Some(index) = gesture.single {
+            let Some(slot) = page
+                .elements
+                .get_mut(index)
+                .filter(|e| e.base().id == gesture.before[0].base().id)
+            else {
+                return false;
+            };
+            *slot = gesture.before.into_iter().next().unwrap();
+        } else {
+            page.elements = gesture.before;
+        }
         true
     }
 

@@ -309,7 +309,8 @@ fn pick_selection(editor: &mut Editor, req: &PickRequest) -> AppResult<()> {
                 // 组里的成员等于整组：点一个成员就是选整组。选区已经在这个组里面时再点一个
                 // 成员，就是进到组里只选那个成员——二次点击进组。嵌套选择模式下不扩组：
                 // 点到哪个成员就只选它
-                let members = if req.nested.unwrap_or(false)
+                let members = if editor.graph.borrow().independent(page)
+                    || req.nested.unwrap_or(false)
                     || selection_inside_the_group_of(page, &editor.selection, &id)
                 {
                     vec![id.clone()]
@@ -505,7 +506,23 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     None
                 } else {
                     let copy_page = copy.then(|| page.clone());
-                    begin_history_gesture(editor)?;
+                    if let [original] = originals.as_slice() {
+                        let index = editor.graph.borrow().get(&original.base().id).map(|e| e.0);
+                        if let Some(index) = index.filter(|_| {
+                            !copy
+                                && editor.gesture.is_none()
+                                && editor.graph.borrow().independent(page)
+                        }) {
+                            editor
+                                .history
+                                .begin_move(&editor.doc.pages[editor.doc.active_page], index);
+                            editor.gesture_before = Some((editor.selection.clone(), editor.dirty));
+                        } else {
+                            begin_history_gesture(editor)?;
+                        }
+                    } else {
+                        begin_history_gesture(editor)?;
+                    }
                     // 拖动复制：选中的原地留一份副本（钉在元素上的连接线也复制，并改钉到
                     // 副本上），之后拖的是副本
                     let originals = if let Some(page) = copy_page {
@@ -782,6 +799,19 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
 
 fn prepare_plan(editor: &mut Editor, bounds: impl Iterator<Item = Bounds>) -> AppResult<()> {
     if let Some(gesture) = &editor.gesture {
+        if let Gesture::Move { originals, .. } = gesture {
+            let graph = editor.graph.borrow();
+            if graph.independent(active_page(editor)?) && originals.len() == 1 {
+                let id = &originals[0].base().id;
+                if let Some((index, _)) = graph.get(id) {
+                    editor.render_plan = Some(render::GestureRenderPlan::single_move(
+                        *index,
+                        graph.fixed(id),
+                    ));
+                    return Ok(());
+                }
+            }
+        }
         let moving = match gesture {
             Gesture::Move { originals, .. }
             | Gesture::Rotate { originals, .. }
@@ -829,27 +859,30 @@ pub fn handle_scene_interaction(
         let (zoom, plan) = match req.action {
             InteractionAction::End(r) => (r.zoom, complete_gesture(state, r)?),
             InteractionAction::Cancel(r) => {
+                let plan = editor.render_plan.take();
                 restore_gesture(editor);
-                (r.zoom, None)
+                (r.zoom, plan)
             }
             _ => unreachable!(),
         };
         let editor = state.editor.as_ref().expect("收尾不切换编辑器");
         let page = active_page(editor)?;
         // 取消时前端直接恢复起手的数组。落位后只更新变过的呈现框。
-        let (items, content) = match plan {
+        let (mut items, content) = match &plan {
             Some(plan) => plan.frame(page, &state.fonts),
             None => (Vec::new(), base.content),
         };
-        if cancelled {
-            let restored = render::render_page(page, &state.fonts);
-            editor
-                .graph
-                .replace(crate::engine::scene::SceneGraph::build(page, &restored));
+        editor.graph.borrow_mut().patch(&items);
+        if let Some(index) = plan.as_ref().and_then(|p| p.indexed_move) {
+            base.bounds[index] = items[0].within_content(None);
+            base.key = crate::engine::model::new_id();
+            base.content = content;
         } else {
-            editor.graph.borrow_mut().patch(&items);
+            base.advance(page, &items, content);
         }
-        base.advance(page, &items, content);
+        if cancelled {
+            items.clear();
+        }
         let mut frame = super::scene_frame(editor, page, zoom, items, content)?;
         frame.token = req.key;
         frame.history = Some(editor.history.summary());
@@ -1225,6 +1258,16 @@ fn selected_bases(page: &Page, editor: &Editor) -> Vec<ElementBase> {
 /// 选中的、可动的元素（手势与排列操作的参与者），按页面顺序：自己没锁定、也不在锁定的层里；
 /// 藏着的层里的元素不算（选不中，就算选择集里留着它的 id 也不动它）。
 pub(crate) fn movable_selected(page: &Page, editor: &Editor) -> Vec<Element> {
+    let graph = editor.graph.borrow();
+    if let [id] = editor.selection.as_slice() {
+        if graph.independent(page) {
+            if let Some((i, _)) = graph.get(id) {
+                if page.elements[*i].base().id == *id {
+                    return vec![page.elements[*i].clone()];
+                }
+            }
+        }
+    }
     page.elements
         .iter()
         .filter(|element| {
@@ -1312,6 +1355,16 @@ fn presented(page: &Page, elements: &[Element]) -> Vec<ElementBase> {
 /// 把元素整体写回当前页（按 id 替换）。
 fn store_element(editor: &mut Editor, element: Element) {
     let id = element.base().id.clone();
+    if let Some(index) = editor.render_plan.as_ref().and_then(|p| p.indexed_move) {
+        if let Some(slot) = active_page_mut(editor)
+            .ok()
+            .and_then(|p| p.elements.get_mut(index))
+            .filter(|e| e.base().id == id)
+        {
+            *slot = element;
+            return;
+        }
+    }
     if let Some(slot) = active_page_mut(editor)
         .ok()
         .and_then(|page| page.elements.iter_mut().find(|e| e.base().id == id))
@@ -1611,7 +1664,15 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
             // 吸附关着（参考线开关关了或按着 Alt）：指针在哪元素就在哪，不出参考线
             let tolerance = SNAP_TOLERANCE_SCREEN / zoom.max(f64::MIN_POSITIVE);
             let stationary = if modifiers.snap_allowed() {
-                stationary_bounds(editor, &originals)
+                if let Some(index) = editor.render_plan.as_ref().and_then(|p| p.indexed_move) {
+                    std::borrow::Cow::Owned(editor.graph.borrow().snap_candidates(
+                        index,
+                        bounds.translate(delta),
+                        tolerance,
+                    ))
+                } else {
+                    stationary_bounds(editor, &originals)
+                }
             } else {
                 Default::default()
             };
