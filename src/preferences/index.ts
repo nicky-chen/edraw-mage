@@ -1,7 +1,26 @@
 // 启动时载入本地库，之后同步读内存，串行提交变动的键。
 type Edit = [string, string | null];
-let cache: Map<string, string> | undefined;
-let save: (edits: Edit[]) => Promise<unknown>;
+// 旧版本曾把这些键写进本地存储。只迁移明确归属编辑器的键。
+const knownKeys = new Set([
+  "language",
+  "library.categories",
+  "editor.style.lastUsed",
+  "editor.size.keepRatio",
+  "editor.repeatTool",
+  "editor.view",
+  "editor.panel",
+  "editor.tabOrder",
+  "editor.recentColors",
+  "editor.recentFonts",
+  "editor.hideWhileCapturing",
+  "editor.rulerUnit",
+  "editor.vertical.rtl",
+  "editor.ribbonCollapsed",
+  "editor.size.display",
+]);
+let cache: Map<string, string> | undefined =
+  import.meta.env.MODE === "test" ? undefined : new Map();
+let save: ((edits: Edit[]) => Promise<unknown>) | undefined;
 let queue = Promise.resolve();
 function change(key: string, value: string | null) {
   if (!cache) {
@@ -12,9 +31,11 @@ function change(key: string, value: string | null) {
   if ((cache.get(key) ?? null) === value) return;
   if (value === null) cache.delete(key);
   else cache.set(key, value);
+  const write = save;
+  if (!write) return;
   queue = queue
     .then(async () => {
-      await save([[key, value]]);
+      await write([[key, value]]);
     })
     .catch((error) => console.error(error));
 }
@@ -26,12 +47,15 @@ export const preferences = {
 };
 
 export async function initPreferences(sync: (edits: Edit[]) => Promise<[string, string][]>) {
+  cache = new Map();
+  save = undefined;
+  const stored = await sync([]);
+  cache = new Map(stored);
   save = sync;
-  cache = new Map(await sync([]));
   const legacy: Edit[] = [];
   try {
     for (const key of Object.keys(window.localStorage)) {
-      if (key === "language" || key.startsWith("editor.") || key.startsWith("library.categories")) {
+      if (knownKeys.has(key) || key.startsWith("library.categories.")) {
         const value = window.localStorage.getItem(key);
         if (value !== null && !cache.has(key)) legacy.push([key, value]);
       }
