@@ -831,12 +831,12 @@ impl Sketch {
                     .stroke(Paint::Accent);
                 self.put_at(spec, x, top);
                 if let Some(Element::Shape(shape)) = self.elements.last_mut() {
-                    shape.text_frame = Some(crate::engine::geom::Bounds::from_rect(
+                    shape.text_frame = Some(Box::new(crate::engine::geom::Bounds::from_rect(
                         0.,
                         0.,
                         1.,
                         Self::LANE_HEADER,
-                    ));
+                    )));
                 }
                 top + lane_height * (Self::LANE_HEADER + 1.0) / 2.0
             })
@@ -899,6 +899,8 @@ impl Sketch {
         cells: &[TextSpec],
     ) -> Vec<Node> {
         let columns = col_widths.len();
+        // 单行的月份轴属于甘特任务，不能当普通表格编辑。
+        let group = (row_heights.len() > 1).then(crate::engine::model::new_id);
         assert_eq!(
             cells.len(),
             columns * row_heights.len(),
@@ -916,6 +918,12 @@ impl Sketch {
                     spec.text.bold = true;
                 }
                 out.push(self.put_at(spec, left, top));
+                if let (Some(group), Some(Element::Shape(shape))) =
+                    (&group, self.elements.last_mut())
+                {
+                    shape.base.group_id = Some(group.clone());
+                    shape.table_cell = Some(crate::engine::table::CellSpan::single(row, column));
+                }
                 left += width;
             }
             top += height;

@@ -896,6 +896,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![a.clone(), b.clone()],
                 zoom: 1.0,
             },

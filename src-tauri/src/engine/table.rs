@@ -7,6 +7,9 @@
 //! 表头的上色只用主题里的颜色：底色取主题填充序列的第一档（默认主题只有白色，退成主色提亮
 //! 82% 的浅底），字色按底色深浅选主题文字色或给定的墨色。
 
+mod grid;
+pub use grid::{edit, CellSpan, TableAction};
+
 use super::geom::Bounds;
 use super::theme::{parse_color, tint_shade, Theme};
 use crate::error::{AppError, AppResult};

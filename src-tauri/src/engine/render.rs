@@ -423,6 +423,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub stroke_outline: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub table_cell: Option<Box<super::table::CellSpan>>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -792,6 +795,7 @@ pub fn render_element(
             // 文字排在形状的文字区里；没有文字（设了文字样式但还没输入）不排行
             paint_fill(&mut item, &shape.style.fill, base.width, base.height);
             paint_stroke(&mut item, &shape.style.stroke);
+            item.table_cell = super::table::CellSpan::of(shape).map(Box::new);
             item.task = super::gantt::view(page, shape);
             item.numbering = shape.numbering;
             if item.task.is_some() {
@@ -937,6 +941,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         compound: None,
         stroke_gradient: None,
         stroke_outline: None,
+        table_cell: None,
         fill_tone: None,
         fill_end_tone: None,
     }

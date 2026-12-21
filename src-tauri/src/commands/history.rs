@@ -48,7 +48,7 @@ pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind
             action: crate::engine::gantt::TaskAction::Duplicate,
             ..
         } => Some(HistoryKind::Duplicate),
-        ArrangeAction::Task { .. } => Some(HistoryKind::Edit),
+        ArrangeAction::Table { .. } | ArrangeAction::Task { .. } => Some(HistoryKind::Edit),
         ArrangeAction::Lane { action } => Some(match action {
             LaneAction::Duplicate => HistoryKind::Duplicate,
             LaneAction::Add | LaneAction::Divider { .. } => HistoryKind::Insert,
@@ -210,6 +210,7 @@ mod tests {
         handle_selection_set(
             state,
             SelectionSetRequest {
+                nested: None,
                 ids: ids.iter().map(|id| id.to_string()).collect(),
                 zoom: 1.0,
             },

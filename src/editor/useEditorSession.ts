@@ -241,7 +241,7 @@ export function useEditorSession() {
     [apply],
   );
   const select = useCallback(
-    (ids: string[], zoom: number) => apply(() => setSelection({ ids, zoom })),
+    (ids: string[], zoom: number, nested = false) => apply(() => setSelection({ ids, zoom, ...(nested ? {nested} : {}) })),
     [apply],
   );
   /** 指针拾取：返回新场景（没点中任何元素时 selection 为空）。 */

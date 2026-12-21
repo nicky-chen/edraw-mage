@@ -320,6 +320,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             task: None,
             numbering: None,
             smart: None,
+            table_cell: None,
         }))
     }
 }

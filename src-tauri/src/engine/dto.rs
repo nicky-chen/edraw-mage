@@ -509,6 +509,9 @@ pub struct SceneRequest {
 pub struct SelectionSetRequest {
     pub ids: Vec<String>,
     pub zoom: f64,
+    #[serde(default)]
+    #[ts(optional)]
+    pub nested: Option<bool>,
 }
 
 /// `element_delete` 入参。
@@ -665,6 +668,10 @@ pub enum ArrangeAction {
         source: String,
         upstream: bool,
         folded: bool,
+    },
+    Table {
+        group: String,
+        action: super::table::TableAction,
     },
 }
 

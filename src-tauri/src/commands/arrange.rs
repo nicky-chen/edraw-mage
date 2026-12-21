@@ -224,6 +224,10 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         // （各命令只动未锁定的元素），选中框也不画缩放手柄
         // 对齐 / 分布与移动同形（都只改位置）：历史的种类得由命令给
         let kind = super::history::arrange_history_kind(&req.action);
+        let table_group = match &req.action {
+            ArrangeAction::Table { group, .. } => Some(group.clone()),
+            _ => None,
+        };
         let smart_source = match &req.action {
             ArrangeAction::SmartShape { source, .. } => Some(source.clone()),
             _ => None,
@@ -250,6 +254,14 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             Vec::new()
         };
         commit_change_with(editor, change, merge_key, kind)?;
+        if let Some(group) = table_group {
+            editor.selection = active_page(editor)?
+                .elements
+                .iter()
+                .filter(|el| el.base().group_id.as_ref() == Some(&group))
+                .map(|el| el.base().id.clone())
+                .collect();
+        }
         if let Some(id) = smart_source {
             let page = active_page(editor)?;
             if let Some(group) = page
@@ -366,6 +378,10 @@ fn plan_arrange(
                 ops::ChangeSet::default()
             }
         }
+        ArrangeAction::Table {
+            ref group,
+            ref action,
+        } => crate::engine::table::edit(page, &selected, group, action.clone())?,
         ArrangeAction::Lane { action } => crate::engine::lanes::edit(page, &selected, action),
         ArrangeAction::Boolean { operation } => {
             crate::engine::boolean::apply(page, &selected, operation)?

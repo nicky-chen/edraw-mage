@@ -2,6 +2,7 @@ import { preferences } from "@/preferences";
 import { SpellDialog } from "@/ribbon/SpellDialog";
 import {branchShortcut} from "@/lib/shortcuts";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
+import { TableTools } from "./TableTools";
 import { DiagramTools, SmartShapeTools } from "./DiagramTools";
 import { defaultGroups, workspaceLibrary } from "@/lib/templateWorkspace";
 import { cn } from "@/lib/utils";
@@ -1722,7 +1723,12 @@ export function EditorView({
             {scene?.selection?.smart?.rule && !editingId && view.actionButton && tool === "select" && (
               <SmartShapeTools />
             )}
-            {selectionCount===1 && selectionFocus && !editingId && workspace && tool==="select" && (
+            {scene && selectionFocus?.table_cell && selectionFocus.group_id && !editingId && tool==="select" && (
+              <TableTools key={selectionFocus.group_id} group={selectionFocus.group_id} scene={scene}
+                select={(ids)=>session.select(ids,zoom,true)}
+                edit={(action)=>session.arrange({kind:"table",group:selectionFocus.group_id!,action},zoom)} />
+            )}
+            {selectionCount===1 && selectionFocus && !selectionFocus.table_cell && !editingId && workspace && tool==="select" && (
               <DiagramTools item={selectionFocus} branch={action=>void addBranch(selectionFocus.id,action)}
                 add={shape=>void session.quickAdd(selectionFocus.id,1,shape,zoom)}
                 edit={()=>setEditingId(selectionFocus.id)}/>

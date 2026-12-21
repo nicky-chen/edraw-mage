@@ -3,4 +3,4 @@
 /**
  * `selection_set` 入参。
  */
-export type SelectionSetRequest = { ids: Array<string>, zoom: number, };
+export type SelectionSetRequest = { ids: Array<string>, zoom: number, nested?: boolean, };

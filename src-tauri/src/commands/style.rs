@@ -1551,6 +1551,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![source.clone()],
                 zoom: 1.0,
             },
@@ -1652,6 +1653,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![source.clone()],
                 zoom: 1.0,
             },
@@ -3671,6 +3673,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![source.clone()],
                 zoom: 1.0,
             },
@@ -3762,6 +3765,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![target.clone()],
                 zoom: 1.0,
             },

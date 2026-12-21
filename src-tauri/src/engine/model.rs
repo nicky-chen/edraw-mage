@@ -438,7 +438,7 @@ pub struct ShapeElement {
     /// 自定义文字区，按未镜像的元素单位框保存。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub text_frame: Option<super::geom::Bounds>,
+    pub text_frame: Option<Box<super::geom::Bounds>>,
     /// 图形自带的单位框路径，优先于库符号和内置替身。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -452,6 +452,9 @@ pub struct ShapeElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub smart: Option<Box<super::smart_shape::SmartMember>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub table_cell: Option<Box<super::table::CellSpan>>,
 }
 
 /// 自定义连接点：落在元素单位框里的比例坐标（0–1，随元素的尺寸、旋转与镜像），可以带名称。
@@ -485,6 +488,7 @@ impl ShapeElement {
             task: None,
             numbering: None,
             smart: None,
+            table_cell: None,
         }
     }
 

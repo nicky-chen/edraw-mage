@@ -235,7 +235,16 @@ pub fn handle_selection_set(
                 None => return Err(AppError::NotFound(format!("元素 {id} 不存在"))),
             }
         }
-        editor.selection = expand_groups(page, &req.ids);
+        editor.selection = if req.nested.unwrap_or(false) {
+            let requested: std::collections::HashSet<_> = req.ids.iter().collect();
+            page.elements
+                .iter()
+                .filter(|e| requested.contains(&e.base().id) && !e.base().protection.select)
+                .map(|e| e.base().id.clone())
+                .collect()
+        } else {
+            expand_groups(page, &req.ids)
+        };
     }
     scene_snapshot(state, req.zoom)
 }
@@ -745,7 +754,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                         None
                     } else {
                         let frame = crate::engine::shapes::shape_text_box(shape);
-                        let original = shape.text_frame;
+                        let original = shape.text_frame.as_deref().copied();
                         let anchor = crate::engine::geom::to_local(&shape.base, point);
                         begin_history_gesture(editor)?;
                         editor.selection = vec![element.clone()];
@@ -2022,7 +2031,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                     create,
                     handle,
                 );
-                shape.text_frame = if next == frame {
+                shape.text_frame = (if next == frame {
                     original
                 } else {
                     Some(crate::engine::shapes::relative_frame(
@@ -2030,7 +2039,8 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                         &shape.base,
                         true,
                     ))
-                };
+                })
+                .map(Box::new);
                 editor.dirty = true;
             }
         }
@@ -2429,6 +2439,7 @@ mod tests {
         handle_selection_set(
             state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![id.to_string()],
                 zoom: 1.0,
             },
@@ -3549,6 +3560,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![moving_id],
                 zoom: 1.0,
             },
@@ -4119,6 +4131,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![shape.clone(), line.clone()],
                 zoom: 1.0,
             },
@@ -4145,6 +4158,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![shape.clone(), line.clone()],
                 zoom: 1.0,
             },
@@ -4181,6 +4195,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![tilted.clone(), plain.clone()],
                 zoom: 1.0,
             },
@@ -4489,6 +4504,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: all.clone(),
                 zoom: 1.0,
             },
@@ -4552,6 +4568,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![a.clone(), b.clone()],
                 zoom: 1.0,
             },
@@ -4582,6 +4599,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: Vec::new(),
                 zoom: 1.0,
             },
@@ -5580,6 +5598,7 @@ mod tests {
         handle_selection_set(
             &mut state,
             SelectionSetRequest {
+                nested: None,
                 ids: vec![shape.clone(), line.clone()],
                 zoom: 1.0,
             },

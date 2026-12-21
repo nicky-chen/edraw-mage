@@ -370,6 +370,7 @@ mod tests {
         handle_selection_set(
             state,
             SelectionSetRequest {
+                nested: None,
                 ids: ids.iter().map(|id| id.to_string()).collect(),
                 zoom: ZOOM,
             },
@@ -381,6 +382,7 @@ mod tests {
         handle_selection_set(
             state,
             SelectionSetRequest {
+                nested: None,
                 ids: ids.iter().map(|id| id.to_string()).collect(),
                 zoom: ZOOM,
             },

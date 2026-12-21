@@ -1559,7 +1559,12 @@ pub fn relative_frame(b: Bounds, base: &super::model::ElementBase, unflip: bool)
 /// 文字区是局部显示坐标，和渲染项、编辑控件及符号保存共用。
 pub fn shape_text_box(shape: &ShapeElement) -> Bounds {
     let b = &shape.base;
-    if let Some(frame) = shape.text_frame.filter(|f| valid_frame(*f)) {
+    if let Some(frame) = shape
+        .text_frame
+        .as_deref()
+        .copied()
+        .filter(|f| valid_frame(*f))
+    {
         let x = if b.flip_h {
             1.0 - frame.max_x
         } else {

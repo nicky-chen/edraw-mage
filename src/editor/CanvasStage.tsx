@@ -2106,7 +2106,11 @@ export function CanvasStage({
       (scene?.selection?.ids.length ?? 0) > 1
         ? press
         : null;
-    if (clicked) void session.select([clicked.id], zoom);
+    if (clicked) {
+      const member = scene?.items && sceneItem(scene.items, clicked.id);
+      const withinGroup = !!member?.group_id && chosen.every(item=>item.group_id===member.group_id);
+      void session.select([clicked.id], zoom, withinGroup);
+    }
   };
 
   /** 悬浮态的收起：指针离开悬浮图形外围的快速添加箭头活动带才收起。快速添加箭头画在元素组之外，

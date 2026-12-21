@@ -96,6 +96,10 @@ pub fn handle_table_insert(
         }
         shape.text = Some(TextProps::new("", style));
         shape.base.group_id = Some(group.clone());
+        shape.table_cell = Some(table::CellSpan::single(
+            cell.row as usize,
+            cell.col as usize,
+        ));
         let mut element = Element::Shape(shape);
         // 新表格进当前层
         layers::assign_target(page, &mut element);
@@ -277,5 +281,209 @@ mod tests {
                 .code(),
             "invalid_input"
         );
+    }
+    fn edit_grid(
+        state: &mut EngineState,
+        group: &str,
+        action: table::TableAction,
+    ) -> AppResult<SceneDto> {
+        use crate::engine::dto::{ArrangeAction, ArrangeRequest};
+        crate::commands::arrange::handle_arrange(
+            state,
+            ArrangeRequest {
+                action: ArrangeAction::Table {
+                    group: group.into(),
+                    action,
+                },
+                zoom: 1.,
+            },
+        )
+    }
+
+    #[test]
+    fn spanning_columns_keep_sizes_and_reject_partial_edits_atomically() {
+        use table::TableAction::*;
+        let mut state = state();
+        let initial = handle_table_insert(&mut state, request(2, 3, false)).unwrap();
+        let group = initial.items[0].group_id.as_deref().unwrap();
+        edit_grid(
+            &mut state,
+            group,
+            Size {
+                column: true,
+                index: 1,
+                value: 104.,
+            },
+        )
+        .unwrap();
+        let merged = edit_grid(
+            &mut state,
+            group,
+            Merge {
+                row: 0,
+                col: 0,
+                bottom: 1,
+                right: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(merged.items.len(), 3);
+        assert_eq!(merged.items[0].width, 194.);
+        for action in [
+            Merge {
+                row: 0,
+                col: 1,
+                bottom: 0,
+                right: 2,
+            },
+            Paste {
+                row: 0,
+                col: 0,
+                text: "A\tB".into(),
+            },
+            Size {
+                column: false,
+                index: 3,
+                value: 20.,
+            },
+            Insert {
+                column: true,
+                index: 200,
+            },
+        ] {
+            assert!(edit_grid(&mut state, group, action).is_err());
+            assert_eq!(scene_snapshot(&state, 1.).unwrap().items, merged.items);
+        }
+        let expanded = edit_grid(
+            &mut state,
+            group,
+            Insert {
+                column: true,
+                index: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(expanded.items[0].width, 298.);
+        let split = edit_grid(&mut state, group, Split { row: 0, col: 0 }).unwrap();
+        assert_eq!(split.items.len(), 8);
+        assert_eq!(split.items[0].width, 90.);
+        assert_eq!(
+            handle_undo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            expanded.items
+        );
+    }
+
+    #[test]
+    fn protected_table_is_unchanged_and_header_is_preserved() {
+        use table::TableAction::*;
+        let mut state = state();
+        let initial = handle_table_insert(&mut state, request(2, 2, true)).unwrap();
+        let group = initial.items[0].group_id.as_deref().unwrap();
+        let editor = state.editor.as_mut().unwrap();
+        let Element::Shape(b) = &mut editor.doc.pages[0].elements[1] else {
+            panic!()
+        };
+        b.base.protection.text = true;
+        b.base.protection.width = true;
+        let before = scene_snapshot(&state, 1.).unwrap();
+        for action in [
+            Size {
+                column: true,
+                index: 1,
+                value: 130.,
+            },
+            Paste {
+                row: 0,
+                col: 0,
+                text: "A\tB".into(),
+            },
+            Delete {
+                column: true,
+                index: 1,
+            },
+        ] {
+            assert!(edit_grid(&mut state, group, action).is_err());
+            assert_eq!(scene_snapshot(&state, 1.).unwrap().items, before.items);
+        }
+        let inserted = edit_grid(
+            &mut state,
+            group,
+            Insert {
+                column: false,
+                index: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(inserted.items.len(), 6);
+        assert_eq!(inserted.items[0].fill, initial.items[0].fill);
+    }
+
+    #[test]
+    fn merging_retargets_an_external_edge_and_row_removal_frees_only_that_end() {
+        use crate::engine::dto::ConnectorInsertRequest;
+        use crate::engine::geom::Point;
+        use crate::engine::model::{ConnectorKind, Endpoint};
+        use table::TableAction::*;
+        let mut state = state();
+        let initial = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+        let group = initial.items[0].group_id.as_deref().unwrap();
+        crate::commands::arrange::handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(200., 48.),
+                end: Point::new(200., 84.),
+                connector: ConnectorKind::Straight,
+                zoom: 1.,
+            },
+        )
+        .unwrap();
+        state.editor.as_mut().unwrap().selection = initial.selection.unwrap().ids;
+        let edge = |state: &EngineState| {
+            state.editor.as_ref().unwrap().doc.pages[0]
+                .elements
+                .iter()
+                .find_map(|e| match e {
+                    Element::Connector(c) => Some((c.start.clone(), c.end.clone())),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let original = edge(&state);
+        assert!(
+            matches!(&original.0,Endpoint::Port{element_id,..} if element_id==&initial.items[1].id)
+        );
+        edit_grid(
+            &mut state,
+            group,
+            Merge {
+                row: 0,
+                col: 0,
+                bottom: 0,
+                right: 1,
+            },
+        )
+        .unwrap();
+        let merged = edge(&state);
+        assert!(
+            matches!(&merged.0,Endpoint::Port{element_id,..} if element_id==&initial.items[0].id)
+        );
+        edit_grid(
+            &mut state,
+            group,
+            Delete {
+                column: false,
+                index: 0,
+            },
+        )
+        .unwrap();
+        let after = edge(&state);
+        assert!(matches!(after.0, Endpoint::Free { .. }));
+        assert_eq!(after.1, original.1);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(edge(&state), merged);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(edge(&state), original);
     }
 }

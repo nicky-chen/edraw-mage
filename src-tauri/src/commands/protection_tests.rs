@@ -158,6 +158,7 @@ fn select(state: &mut EngineState, ids: &[&str]) {
     handle_selection_set(
         state,
         SelectionSetRequest {
+            nested: None,
             ids: ids.iter().map(|id| id.to_string()).collect(),
             zoom: 1.0,
         },
