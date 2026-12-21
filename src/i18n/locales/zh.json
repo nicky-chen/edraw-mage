@@ -1,4 +1,10 @@
 {
+  "branchFold": {
+    "up": "上方收起",
+    "openUp": "上方展开",
+    "down": "下方收起",
+    "openDown": "下方展开"
+  },
   "app": {
     "name": "edraw-mage",
     "version": "v{{version}} · {{os}} / {{arch}}"

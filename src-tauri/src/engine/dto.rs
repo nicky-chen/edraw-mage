@@ -295,6 +295,9 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link_handles: Option<Vec<Point>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fold_handles: Option<Vec<super::tree::FoldHandle>>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -632,6 +635,11 @@ pub enum ArrangeAction {
     },
     TopicNumbers {
         rule: Option<super::topic_numbers::TopicNumbering>,
+    },
+    SetBranchFold {
+        source: String,
+        upstream: bool,
+        folded: bool,
     },
 }
 

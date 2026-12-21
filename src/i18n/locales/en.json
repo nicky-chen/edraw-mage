@@ -1,4 +1,10 @@
 {
+  "branchFold": {
+    "up": "Collapse upstream",
+    "openUp": "Expand upstream",
+    "down": "Collapse downstream",
+    "openDown": "Expand downstream"
+  },
   "app": {
     "name": "edraw-mage",
     "version": "v{{version}} · {{os}} / {{arch}}"

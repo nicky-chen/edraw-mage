@@ -67,6 +67,10 @@ fn state_of(page: &Page, id: Option<&str>) -> (bool, bool) {
 
 /// 元素是不是藏着（所在的层隐藏）。藏着的元素不渲染，也不参与任何交互与几何。
 pub fn is_hidden(page: &Page, element: &Element) -> bool {
+    element.base().branch_hidden || layer_hidden(page, element)
+}
+
+pub(super) fn layer_hidden(page: &Page, element: &Element) -> bool {
     !state_of(page, element.base().layer_id.as_deref()).0
 }
 

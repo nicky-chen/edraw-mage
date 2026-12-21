@@ -899,7 +899,7 @@ const contextElementId = (target: EventTarget | null): string | null => {
  *  菜单作用于当前的选择集，不重新拾取。 */
 const onSelectionDecoration = (target: EventTarget | null) =>
   target instanceof Element &&
-  target.closest("[data-handle], [data-endpoint], [data-waypoint]") !== null;
+  target.closest("[data-fold], [data-handle], [data-endpoint], [data-waypoint]") !== null;
 
 /** 最近一次右键按下（见 `rightPress`）。 */
 interface RightPress {
@@ -1745,7 +1745,15 @@ export function CanvasStage({
       pending({kind:"lasso",nested:nestedPick});
       return;
     }
-    // 悬浮快速添加箭头：快速添加相连图形（不是手势）
+    const fold = target.closest("[data-fold]");
+    if (fold && focusId && tool==="select") {
+      event.preventDefault();
+      await session.arrange({kind:"set_branch_fold",source:focusId,
+        upstream:fold.getAttribute("data-fold")==="up",
+        folded:fold.getAttribute("data-folded")!=="true"},zoom);
+      return;
+    }
+    // 悬浮箭头快速添加相连图形。
     const quickAdd = target.closest("[data-quick-add]");
     if (quickAdd) {
       const source = quickAdd.getAttribute("data-for");
@@ -1963,7 +1971,8 @@ export function CanvasStage({
       releaseClick(current, event);
       return;
     }
-    if (current.kind !== "gesture") return;
+    // Esc 已在会话中取消，但回包可能晚于鼠标松开。
+    if (current.kind !== "gesture" || !session.inGesture()) return;
     const dropTarget=current.moving && libraryAt(sampleOf(event));
     if (dropTarget) {
       void dropInLibrary(current.originPan, pressSeq.current, dropTarget, event.type === "pointercancel");
@@ -2155,7 +2164,7 @@ export function CanvasStage({
     if (
       target instanceof Element &&
       target.closest(
-        "[data-handle], [data-glue], [data-quick-add], [data-endpoint], [data-waypoint]",
+        "[data-fold], [data-handle], [data-glue], [data-quick-add], [data-endpoint], [data-waypoint]",
       )
     )
       return;
@@ -2419,7 +2428,7 @@ export function CanvasStage({
                     pageBreak={view.pageBreak}
                   />
                 )}
-                {scene && !frameTool && !pathTool && <SelectionOverlay scene={scene} zoom={zoom} />}
+                {scene && !frameTool && !pathTool && <SelectionOverlay selection={scene.selection} showFolds={tool==="select" && !editing && view.actionButton} zoom={zoom} />}
                 {tool==="textAdjust" && !editing && canFrame(frameTarget) && <TextFrameOverlay item={frameTarget} zoom={zoom}/>}
                 {scene && tool === "ports" && <PortMarkers dots={scene.custom_ports} zoom={zoom} />}
                 {/* 连接点工具只管连接点：选中图形的胶点与悬浮快速添加箭头都收起来，免得点错 */}

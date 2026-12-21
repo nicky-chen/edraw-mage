@@ -1,5 +1,11 @@
 //! 总是从当前页的连接端点还原上下级。跨分支连线和回环不会造成重复选择。
-use super::geom::element_bounds;
+use super::geom::{element_bounds, to_document, Point};
+use super::ops::{self, ChangeSet};
+use super::protection::base_mut;
+use crate::error::AppResult;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
 use super::layers;
 use super::model::{Element, Endpoint, Page};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -29,7 +35,13 @@ impl<'a> Tree<'a> {
         }
     }
     pub fn of(page: &'a Page, departments: bool) -> Self {
-        let visible = |e: &&Element| !layers::is_hidden(page, e);
+        Self::build(page, departments, false)
+    }
+
+    fn build(page: &'a Page, departments: bool, include_folded: bool) -> Self {
+        let visible = |e: &&Element| {
+            !layers::layer_hidden(page, e) && (include_folded || !e.base().branch_hidden)
+        };
         let shapes: Vec<_> = page
             .elements
             .iter()
@@ -147,10 +159,262 @@ impl<'a> Tree<'a> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/BranchFold.ts")]
+pub struct BranchFold {
+    pub upstream: bool,
+    pub downstream: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/FoldHandle.ts")]
+pub struct FoldHandle {
+    pub center: Point,
+    pub upstream: bool,
+    pub folded: bool,
+}
+
+fn endpoint_id(end: &Endpoint) -> Option<&str> {
+    match end {
+        Endpoint::Port { element_id, .. } => Some(element_id),
+        _ => None,
+    }
+}
+
+/// 操作入口属于单个有连线的形状。即使折叠范围内的连线已隐藏，也必须保留展开入口。
+pub fn fold_handles(page: &Page, element: &Element, zoom: f64) -> Option<Vec<FoldHandle>> {
+    let b = element.base();
+    if !matches!(element, Element::Shape(_))
+        || b.group_id.is_some()
+        || layers::is_locked(page, element)
+        || layers::is_hidden(page, element)
+    {
+        return None;
+    }
+    let fold = b.fold.unwrap_or_default();
+    let (mut up, mut down) = (fold.upstream, fold.downstream);
+    for e in &page.elements {
+        let Element::Connector(line) = e else {
+            continue;
+        };
+        if layers::is_hidden(page, e) {
+            continue;
+        }
+        if let (Some(a), Some(z)) = (endpoint_id(&line.start), endpoint_id(&line.end)) {
+            if a != z {
+                up |= z == b.id;
+                down |= a == b.id;
+            }
+        }
+        if up && down {
+            break;
+        }
+    }
+    if !up && !down {
+        return None;
+    }
+    let px = 1.0
+        / if zoom.is_finite() && zoom > 0. {
+            zoom
+        } else {
+            1.
+        };
+    let x = if b.width >= 52. * px {
+        b.width - 9. * px
+    } else {
+        b.width + 10. * px
+    };
+    let mut controls = Vec::with_capacity(2);
+    for (upstream, enabled, folded, y) in [
+        (true, up, fold.upstream, -8. * px),
+        (false, down, fold.downstream, b.height + 8. * px),
+    ] {
+        if enabled {
+            controls.push(FoldHandle {
+                center: to_document(b, Point::new(x, y)),
+                upstream,
+                folded,
+            });
+        }
+    }
+    Some(controls)
+}
+
+pub fn set_fold(
+    page: &Page,
+    selected: &[String],
+    source: &str,
+    upstream: bool,
+    folded: bool,
+) -> AppResult<ChangeSet> {
+    if selected.len() != 1 || selected[0] != source {
+        return Ok(ChangeSet::default());
+    }
+    let Some(e) = page.elements.iter().find(|e| e.base().id == source) else {
+        return Ok(ChangeSet::default());
+    };
+    if !fold_handles(page, e, 1.).is_some_and(|hs| {
+        hs.iter()
+            .any(|h| h.upstream == upstream && h.folded != folded)
+    }) {
+        return Ok(ChangeSet::default());
+    }
+    let mut updated = e.clone();
+    let mut fold = e.base().fold.unwrap_or_default();
+    if upstream {
+        fold.upstream = folded;
+    } else {
+        fold.downstream = folded;
+    }
+    base_mut(&mut updated).fold = (fold.upstream || fold.downstream).then_some(fold);
+    ops::update_elements(page, &[updated])
+}
+
+/// 向一个方向遍历，遇到其他分支仍在使用的汇合点就停止。每个节点只入队一次。
+fn folded_nodes<'a>(
+    edges: &HashMap<&'a str, Vec<&'a str>>,
+    reverse: &HashMap<&'a str, Vec<&'a str>>,
+    roots: &HashSet<&'a str>,
+) -> HashSet<&'a str> {
+    if roots.is_empty() {
+        return HashSet::new();
+    }
+    // 嵌套折叠时，外层收起后内层入口一起隐藏。对没有天然起点的环保留展开入口。
+    let mut reached = HashSet::new();
+    let mut starts: VecDeque<_> = edges
+        .keys()
+        .copied()
+        .filter(|id| !reverse.contains_key(id))
+        .collect();
+    while let Some(node) = starts.pop_front() {
+        if reached.insert(node) {
+            starts.extend(edges.get(node).into_iter().flatten().copied());
+        }
+    }
+    let mut queue: VecDeque<_> = roots.iter().copied().collect();
+    let mut hidden = HashSet::new();
+    let mut pending = HashMap::new();
+    while let Some(node) = queue.pop_front() {
+        for &next in edges.get(node).into_iter().flatten() {
+            if (roots.contains(next) && !reached.contains(next)) || hidden.contains(next) {
+                continue;
+            }
+            let n = pending
+                .entry(next)
+                .or_insert_with(|| reverse.get(next).map_or(1, Vec::len));
+            *n -= 1;
+            if *n == 0 {
+                hidden.insert(next);
+                if !roots.contains(next) {
+                    queue.push_back(next);
+                }
+            }
+        }
+    }
+    hidden
+}
+
+/// 文档只持久化收起方向。重开、换层、删节点、改接、撤销后均按当前图重新计算可见性。
+pub fn refresh_folds(page: &mut Page) {
+    if !page
+        .elements
+        .iter()
+        .any(|e| e.base().fold.is_some() || e.base().branch_hidden)
+    {
+        return;
+    }
+    let mask = {
+        let tree = Tree::build(page, false, true);
+        let (mut up, mut down) = (HashSet::new(), HashSet::new());
+        for e in &page.elements {
+            let Some(fold) = e.base().fold else { continue };
+            if layers::layer_hidden(page, e) {
+                continue;
+            }
+            if fold.upstream {
+                up.insert(e.base().id.as_str());
+            }
+            if fold.downstream {
+                down.insert(e.base().id.as_str());
+            }
+        }
+        let mut hidden = folded_nodes(&tree.children, &tree.parents, &down);
+        hidden.retain(|id| !up.contains(id));
+        hidden.extend(
+            folded_nodes(&tree.parents, &tree.children, &up)
+                .into_iter()
+                .filter(|id| !down.contains(id)),
+        );
+        page.elements.iter().map(|e| {
+            let Element::Connector(c) = e else { return hidden.contains(e.base().id.as_str()) };
+            let (a, b) = (endpoint_id(&c.start), endpoint_id(&c.end));
+            a.is_some_and(|id| hidden.contains(id))
+                || b.is_some_and(|id| hidden.contains(id))
+                || matches!((a,b), (Some(a),Some(b)) if a != b && (down.contains(a) || up.contains(b)))
+        }).collect::<Vec<_>>()
+    };
+    for (e, hide) in page.elements.iter_mut().zip(mask) {
+        base_mut(e).branch_hidden = hide;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::templates;
+    #[test]
+    fn folds_preserve_joins_nested_state_and_a_way_out_of_cycles() {
+        let mut tree = Tree::default();
+        for (a, b) in [
+            ("a", "b"),
+            ("b", "c"),
+            ("c", "d"),
+            ("e", "d"),
+            ("p", "q"),
+            ("q", "p"),
+        ] {
+            tree.connect(a, b);
+        }
+        let down = |ids: &HashSet<&'static str>| folded_nodes(&tree.children, &tree.parents, ids);
+        assert_eq!(down(&HashSet::from(["a", "b"])), HashSet::from(["b", "c"]));
+        assert_eq!(down(&HashSet::from(["b"])), HashSet::from(["c"]));
+        assert_eq!(down(&HashSet::from(["p"])), HashSet::from(["q"]));
+        assert_eq!(
+            folded_nodes(&tree.parents, &tree.children, &HashSet::from(["b"])),
+            HashSet::from(["a"])
+        );
+    }
+    #[test]
+    fn removing_fold_anchor_restores_its_children_without_serializing_visibility() {
+        let mut doc = templates::document_of("org_company").unwrap();
+        let page = &mut doc.pages[0];
+        let tree = Tree::of(page, false);
+        let source = tree
+            .nodes
+            .iter()
+            .find(|id| !tree.parents.contains_key(**id))
+            .unwrap()
+            .to_string();
+        let root = page
+            .elements
+            .iter_mut()
+            .find(|e| e.base().id == source)
+            .unwrap();
+        base_mut(root).fold = Some(BranchFold {
+            upstream: false,
+            downstream: true,
+        });
+        refresh_folds(page);
+        assert!(page.elements.iter().any(|e| e.base().branch_hidden));
+        let json = serde_json::to_string(page).unwrap();
+        assert!(!json.contains("branch_hidden"));
+        let mut restored: Page = serde_json::from_str(&json).unwrap();
+        refresh_folds(&mut restored);
+        assert_eq!(page.elements, restored.elements);
+        restored.elements.retain(|e| e.base().id != source);
+        refresh_folds(&mut restored);
+        assert!(restored.elements.iter().all(|e| !e.base().branch_hidden));
+    }
     #[test]
     fn chart_level_branch_and_peers_are_different() {
         let doc = templates::document_of("org_company").unwrap();

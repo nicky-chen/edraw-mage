@@ -47,6 +47,7 @@ impl Editor {
         // 从库里读回来的、别的途径进来的文档都保证满足图层约定（见 `engine::layers`）
         for page in &mut doc.pages {
             layers::normalize(page);
+            crate::engine::tree::refresh_folds(page);
         }
         let mut numbers = crate::engine::shape_numbers::ShapeNumbers::default();
         numbers.update(&mut doc);

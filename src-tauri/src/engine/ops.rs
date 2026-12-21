@@ -106,6 +106,7 @@ impl ChangeSet {
         if let Some(page_id) = &self.page_id {
             let page = page_of_mut(doc, page_id)?;
             apply_elements(&mut page.elements, &self.elements);
+            super::tree::refresh_folds(page);
         }
         Ok(())
     }
@@ -179,7 +180,8 @@ fn apply_pages(doc: &mut Document, changes: &[PageChange]) -> AppResult<()> {
         .collect();
     insertions.sort_by_key(|change| change.after_index.unwrap_or(usize::MAX));
     for change in insertions {
-        let page = change.after.clone().expect("已过滤");
+        let mut page = change.after.clone().expect("已过滤");
+        super::tree::refresh_folds(&mut page);
         let index = change
             .after_index
             .unwrap_or(doc.pages.len())
@@ -1927,6 +1929,8 @@ mod tests {
                     shape_number: None,
                     attachments: None,
                     properties: None,
+                    fold: None,
+                    branch_hidden: false,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -2383,6 +2387,8 @@ mod tests {
                     shape_number: None,
                     attachments: None,
                     properties: None,
+                    fold: None,
+                    branch_hidden: false,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -2548,6 +2554,8 @@ mod tests {
                     shape_number: None,
                     attachments: None,
                     properties: None,
+                    fold: None,
+                    branch_hidden: false,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),

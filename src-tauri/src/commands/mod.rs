@@ -526,6 +526,12 @@ fn scene_frame(
         let (horizontal_gap, vertical_gap) = ops::selection_gaps(&bases);
         Some(SelectionBox {
             link_handles: None,
+            fold_handles: match selected.as_slice() {
+                [element] if editor.gesture.is_none() => {
+                    crate::engine::tree::fold_handles(page, element, zoom)
+                }
+                _ => None,
+            },
             can_boolean: Some(crate::engine::boolean::eligible(page, &selected)),
             smart: crate::engine::smart_shape::selection(page, &selected),
             can_raise: Some(can_raise),

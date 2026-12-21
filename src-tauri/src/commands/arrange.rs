@@ -346,6 +346,11 @@ fn plan_arrange(
         .map(|element| element.base().id.as_str())
         .collect();
     let change = match action {
+        ArrangeAction::SetBranchFold {
+            ref source,
+            upstream,
+            folded,
+        } => crate::engine::tree::set_fold(page, &selected, source, upstream, folded)?,
         ArrangeAction::SmartShape {
             ref source,
             ref rule,

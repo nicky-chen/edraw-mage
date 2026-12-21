@@ -294,6 +294,8 @@ mod tests {
             shape_number: None,
             attachments: None,
             properties: None,
+            fold: None,
+            branch_hidden: false,
         }
     }
 

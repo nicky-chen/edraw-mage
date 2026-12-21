@@ -319,6 +319,13 @@ pub struct ElementBase {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub properties: Option<Vec<super::shape_data::ShapeProperty>>,
+    // 只存节点自己的收起方向。隐藏集合随连线、图层和历史重建。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fold: Option<super::tree::BranchFold>,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub branch_hidden: bool,
 }
 
 /// 注释保留纯文本给角标。编辑器恢复时按受限格式解释排版片段，图片按下标取资源。
@@ -381,6 +388,8 @@ impl ElementBase {
             shape_number: None,
             attachments: None,
             properties: None,
+            fold: None,
+            branch_hidden: false,
         }
     }
 }

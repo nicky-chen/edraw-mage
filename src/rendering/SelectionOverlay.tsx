@@ -2,7 +2,8 @@ import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { CustomPortDot } from "@/lib/types/bindings/CustomPortDot";
 import type { Handle } from "@/lib/types/bindings/Handle";
 import type { Point } from "@/lib/types/bindings/Point";
-import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import type { SelectionBox } from "@/lib/types/bindings/SelectionBox";
+import { useTranslation } from "react-i18next";
 import { itemTransform } from "./SvgScene";
 const QUICK_ADD_GAP = 40;
 const QUICK_ADD_RADIUS = 8;
@@ -96,8 +97,16 @@ export function TextFrameOverlay({ item, zoom }: { item: RenderItem; zoom: numbe
  *  选区不可缩放（`resizable` 为假：选中有锁定的元素、或只有连接线）时不画缩放手柄；
  *  不可旋转（`rotatable` 为假：全部锁定、或没有一个单元转得了——组里任一成员锁了旋转整组都算）
  *  时不画旋转手柄。 */
-export function SelectionOverlay({ scene, zoom }: { scene: SceneDto; zoom: number }) {
-  const selection = scene.selection;
+export function SelectionOverlay({
+  selection,
+  zoom,
+  showFolds,
+}: {
+  selection: SelectionBox | null;
+  zoom: number;
+  showFolds: boolean;
+}) {
+  const { t } = useTranslation();
   if (!selection) return null;
   const { geometry } = selection;
   const handleSize = 8 / zoom;
@@ -111,6 +120,36 @@ export function SelectionOverlay({ scene, zoom }: { scene: SceneDto; zoom: numbe
         strokeWidth={1 / zoom}
         strokeDasharray={`${5 / zoom} ${3 / zoom}`}
       />
+      {showFolds &&
+        selection.fold_handles?.map(({ center, upstream, folded }) => (
+          <g
+            key={String(upstream)}
+            data-fold={upstream ? "up" : "down"}
+            data-folded={String(folded)}
+            className="group cursor-pointer"
+            transform={`translate(${center.x} ${center.y}) rotate(${geometry.rotation}) scale(${1 / zoom})`}
+          >
+            <title>
+              {upstream
+                ? folded
+                  ? t("branchFold.openUp")
+                  : t("branchFold.up")
+                : folded
+                  ? t("branchFold.openDown")
+                  : t("branchFold.down")}
+            </title>
+            <circle
+              r={7}
+              strokeWidth={2}
+              className="fill-primary-foreground stroke-foreground/40 group-hover:stroke-primary"
+            />
+            <path
+              d="M-4 -2 H4 L0 4 Z"
+              transform={upstream === folded ? "rotate(180)" : undefined}
+              className="fill-foreground/40 group-hover:fill-primary"
+            />
+          </g>
+        ))}
       {selection.resizable !== false &&
         geometry.handles.map((handle) => (
           <rect

@@ -514,6 +514,16 @@ pub(crate) struct GestureRenderPlan {
     pub source: Option<SceneBase>,
 }
 
+/// 随选区一起走的线不能吸回自己的上一帧。
+pub(crate) fn follows_selection(e: &Element, moving: &std::collections::HashSet<&str>) -> bool {
+    let Element::Connector(c) = e else {
+        return false;
+    };
+    [&c.start, &c.end].into_iter().any(
+        |end| matches!(end,Endpoint::Port {element_id,..} if moving.contains(element_id.as_str())),
+    )
+}
+
 impl GestureRenderPlan {
     pub fn new(
         page: &Page,
@@ -533,7 +543,6 @@ impl GestureRenderPlan {
             .elements
             .iter()
             .any(|e| !matches!(e, Element::Connector(_)) && moving.contains(e.base().id.as_str()));
-        let attached = |end: &Endpoint| matches!(end, Endpoint::Port {element_id, ..} if moving.contains(element_id.as_str()));
         let visible = page
             .elements
             .iter()
@@ -541,6 +550,7 @@ impl GestureRenderPlan {
             .filter(|(_, e)| !layers::is_hidden(page, e));
         for ((index, element), extent) in visible.zip(bounds) {
             let direct = moving.contains(element.base().id.as_str());
+            let follows = follows_selection(element, moving);
             let affected = !moving.is_empty()
                 && (direct
                     || match element {
@@ -548,13 +558,12 @@ impl GestureRenderPlan {
                         // 非相邻障碍也能改变直角线路径。跳线还依赖其他线的交叉位置。
                         Element::Connector(c) => {
                             page.line_jump.is_some()
-                                || attached(&c.start)
-                                || attached(&c.end)
+                                || follows
                                 || (obstacle && c.avoid && c.connector == ConnectorKind::Orthogonal)
                         }
                         _ => false,
                     });
-            if !moving.is_empty() && !direct && !layers::is_locked(page, element) {
+            if !moving.is_empty() && !direct && !follows && !layers::is_locked(page, element) {
                 if affected && matches!(element, Element::Connector(_)) {
                     changing_edges.push((stationary.len(), index));
                 }
@@ -575,7 +584,7 @@ impl GestureRenderPlan {
         }
     }
 
-    // 静止图形共用起手时的呈现框；随端点和障碍变化的线仍按当下的路线吸附。
+    // 静止图形共用起手时的呈现框；被障碍改道的其他线仍按当下的路线吸附。
     pub fn snap_bounds(&self, page: &Page) -> std::borrow::Cow<'_, [Bounds]> {
         let mut bounds = std::borrow::Cow::Borrowed(self.stationary.as_slice());
         for &(slot, index) in &self.changing_edges {

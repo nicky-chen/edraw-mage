@@ -54,7 +54,9 @@ pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind
             LaneAction::Add | LaneAction::Divider { .. } => HistoryKind::Insert,
             _ => HistoryKind::Resize,
         }),
-        ArrangeAction::SmartShape { .. } | ArrangeAction::Boolean { .. } => Some(HistoryKind::Edit),
+        ArrangeAction::SetBranchFold { .. }
+        | ArrangeAction::SmartShape { .. }
+        | ArrangeAction::Boolean { .. } => Some(HistoryKind::Edit),
         ArrangeAction::Align { .. } => Some(HistoryKind::ArrangeAlign),
         ArrangeAction::Distribute { .. } | ArrangeAction::SetGap { .. } => {
             Some(HistoryKind::ArrangeDistribute)

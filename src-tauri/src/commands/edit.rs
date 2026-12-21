@@ -484,7 +484,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 if !resizable {
                     None
                 } else {
-                    // 手柄画在选区外侧：记下指针相对「手柄对应的选区角 / 边中点」的偏移，
+                    // 记下指针相对「手柄对应的选区角 / 边中点」的偏移，
                     // 缩放时扣掉——按住手柄不动就不会把角贴到指针而改动尺寸
                     let frame = selected_bases(page, editor);
                     let grab_offset = selection_geometry(&frame, req.zoom)
@@ -957,6 +957,9 @@ pub(crate) fn finish_gesture(editor: &mut Editor) -> bool {
         return false;
     };
     let recorded = editor.history.end_gesture(page);
+    if recorded {
+        crate::engine::tree::refresh_folds(&mut editor.doc.pages[editor.doc.active_page]);
+    }
     // 原地按下不动、或拖回起点：文档没变，不脏也不必落库
     editor.dirty = recorded;
     editor.gesture_before = None;
@@ -1915,14 +1918,15 @@ fn stationary_bounds<'a>(editor: &'a Editor, moving: &[Element]) -> std::borrow:
     if let Some(plan) = &editor.render_plan {
         return plan.snap_bounds(page);
     }
-    let ids: std::collections::HashSet<_> = moving.iter().map(|e| &e.base().id).collect();
+    let ids: std::collections::HashSet<_> = moving.iter().map(|e| e.base().id.as_str()).collect();
     page.elements
         .iter()
         .filter(|element| {
             // 锁定的、藏着的层里的元素不当吸附参照
             !layers::is_locked(page, element)
                 && !layers::is_hidden(page, element)
-                && !ids.contains(&element.base().id)
+                && !ids.contains(element.base().id.as_str())
+                && !render::follows_selection(element, &ids)
         })
         .map(|element| match element {
             Element::Connector(_) => element_bounds(&render::presented_base(page, element)),
