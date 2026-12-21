@@ -631,20 +631,24 @@ mod tests {
     use crate::engine::model::{Element, ShapeKind, TextAlign, TextStyle, VAlign};
     use crate::engine::stencil;
 
-    /// 动「我的库」的用例先拿这把锁并清场：包与库都是进程级的，两个用例同时存 / 删会互相清场。
-    fn my_library_guard() -> std::sync::MutexGuard<'static, ()> {
-        let guard = stencil::library_test_lock()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        for def in stencil::my_library().stencils {
-            handle_symbol_remove(
-                &mut EngineState::in_memory(),
-                SymbolRemoveRequest {
-                    symbol: stencil::key_of(stencil::MY_LIBRARY_ID, &def.id),
-                },
-            )
-            .expect("清场");
+    /// 持锁期间独占进程内的「我的库」。必须在解锁之前卸载，避免并行用例看到残留符号。
+    struct MyLibraryGuard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Drop for MyLibraryGuard {
+        fn drop(&mut self) {
+            stencil::unregister(stencil::MY_LIBRARY_ID);
         }
+    }
+
+    fn my_library_guard() -> MyLibraryGuard {
+        let guard = MyLibraryGuard {
+            _lock: stencil::library_test_lock()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        };
+        assert!(stencil::my_library().stencils.is_empty());
         guard
     }
 
