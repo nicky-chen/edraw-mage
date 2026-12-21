@@ -2,6 +2,8 @@
 import argparse
 from collections import Counter, defaultdict
 import json
+import mmap
+import struct
 from pathlib import Path
 import plistlib
 import re
@@ -69,6 +71,60 @@ def sdk(root):
             yield {"file": str(path.relative_to(root)), "source": name, "methods": methods}
 
 
+UI_CLASSES = """
+TextAlignMenu TextPathMenu ShadowMenu ShadowPage LineColorPage LineStylePage
+LineStyleDialog NewLineStyleDialog FillPage FillStylePage ThemeConnectorMenu
+ThemeColorMenu ThemeTextMenu HandDrawStyleMenu FontDialog EDFontComboBox
+LeftDockSettingDialog RightDockSettingDialog ShapeFloatMenu LibraryWidget
+ScreenToolBar ScreenShotWidget SpellCheckWidget DefineFieldDialog PropertyPage
+DefinePropertyDialog ExportPropertyDialog ShapeDataDialog SmartShapePage
+SmartShapeWidget SmartShapeDialog DMShapeDialog MapDataWidget FloatMapWidget
+FloatImageWidget ImagePropertyDialog FloatEChartWidget FloatChartWidget
+FloatFloorPlanWidget FloatGanttWidget FloatSwimLaneWidget FloatOrgChartWidget
+AIToolMenu AIFloatButton AIPage OCRDialog
+""".split()
+
+
+def qt_names(blob, pos, name):
+    # Qt 5 的 64 位静态字符串表。首项指向类名，之后的每项必须紧接前一个 NUL。
+    stride = 24
+    for count in range(2, min(pos // stride, 1024) + 1):
+        base = pos - count * stride
+        if struct.unpack_from("<iiI4xq", blob, base) != (-1, len(name), 0, count * stride):
+            continue
+        end = pos
+        names = []
+        for index in range(count):
+            at = base + index * stride
+            ref, length, capacity, offset = struct.unpack_from("<iiI4xq", blob, at)
+            if ref != -1 or capacity or length < 0 or at + offset != end:
+                break
+            end += length + 1
+            if end > len(blob) or blob[end - 1] != 0:
+                break
+            value = blob[end - length - 1:end - 1]
+            if index and re.fullmatch(rb"[a-zA-Z_]\w*", value):
+                names.append(value.decode("ascii"))
+        else:
+            return names
+    return None
+
+
+def native_ui(root, info):
+    # 只读界面类的元对象名字，逐类限定，忽略函数体和资源。
+    path = root / "MacOS" / info["CFBundleExecutable"]
+    with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as blob:
+        for name in UI_CLASSES:
+            marker = b"\0" + name.encode("ascii") + b"\0"
+            pos = blob.find(marker)
+            while pos != -1:
+                names = qt_names(blob, pos + 1, name)
+                if names is not None:
+                    yield name, dict(offset=pos + 1, identifiers=names)
+                    break
+                pos = blob.find(marker, pos + 1)
+
+
 def embedded_pages(root):
     # 位置按解码后的字符计数，缺失返回 null。命中词只用于回查上下文。
     probes = {
@@ -93,7 +149,8 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("design/ref/extracted/offline-audit.json"))
     args = parser.parse_args()
     root = args.app / "Contents"
-    version = plistlib.loads((root / "Info.plist").read_bytes())["CFBundleShortVersionString"]
+    info = plistlib.loads((root / "Info.plist").read_bytes())
+    version = info["CFBundleShortVersionString"]
     functions = [{"id": e.attrib["FunctionId"], "name": e.attrib["Name"]}
                  for e in ET.parse(root / "config/fun_metadata_keywords.xml").getroot()]
     search = list(leaves(json.loads((root / "config/search.json").read_text("utf-8-sig"))))
@@ -114,11 +171,12 @@ def main():
     planned = re.findall(r'<PlannedButton\b[^>]*?label=\{b\("([^"]+)"\)\}', ribbon)
     result = dict(version=version, functions=functions, search=search, contexts=contexts,
                   catalogs=catalogs, themes=themes, map_sources=list(sdk(root)), planned=planned,
-                  embedded_pages=list(embedded_pages(root)))
+                  embedded_pages=list(embedded_pages(root)), native_ui=dict(native_ui(root, info)))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     print(version, len(functions), len(search), len(contexts), sum(map(len, contexts.values())))
     print("功能区占位", len(planned), ", ".join(planned))
+    print("原生界面类名表", len(result["native_ui"]), "/", len(UI_CLASSES))
     print("索引已写入", args.out)
 
 
