@@ -258,6 +258,7 @@ function HomeTab() {
 
 /** 插入选项卡。分体按钮的主区执行默认命令，箭头只打开下拉。 */
 function InsertTab() {
+  const ai = useContext(AiContext);
   const { t } = useTranslation();
   const actions = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
@@ -293,6 +294,7 @@ function InsertTab() {
           triggerProps={split("image", () => actions.insertImage())}>
           <RibbonMenuIconItem icon="insertImage" label={t("rail.insertImage")} onPick={() => actions.insertImage()} />
           <RibbonMenuIconItem icon="insertTemplate" label={t("insertMenu.images")} onPick={() => actions.openMaterials("image")} />
+          <RibbonMenuIconItem icon="sparkles" label={t("insertAi.generate")} onPick={() => ai.open("generate")} />
         </RibbonMenu>
         <RibbonMenu icon="insertChart" label={b("chart")} trigger={BigSplitTrigger}
           triggerProps={split("chart", () => actions.openMaterials("chart"))}>

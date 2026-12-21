@@ -1,3 +1,4 @@
+import { AiContext } from "@/components/LocalAi";
 import { ProjectContext } from "@/components/Projects";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,16 +24,19 @@ function renderTab(tab: RibbonTabId, overrides: Record<string, unknown> = {}) {
   const Content = RIBBON_TAB_CONTENT[tab];
   if (!Content) throw new Error(`选项卡 ${tab} 没有功能区内容`);
   const files = { manage: vi.fn(), recover: vi.fn(), save: vi.fn(), adopt: vi.fn(), pick: vi.fn() };
+  const ai = {task: null, open: vi.fn(), onApply: vi.fn(), preview: () => null};
   const view = render(
+    <AiContext.Provider value={ai}>
     <ProjectContext.Provider value={files}>
     <EditorActionsContext.Provider value={actions}>
       <div role="tabpanel">
         <Content />
       </div>
     </EditorActionsContext.Provider>
-    </ProjectContext.Provider>,
+    </ProjectContext.Provider>
+    </AiContext.Provider>,
   );
-  return { actions, files, ...view };
+  return { actions, files, ai, ...view };
 }
 
 type Control = HTMLButtonElement | HTMLElement;
@@ -128,7 +132,7 @@ describe("五个选项卡不留空壳", () => {
 
 describe("插入选项卡", () => {
   it("箭头只开菜单，菜单执行选中的命令", async () => {
-    const {actions} = renderTab("insert");
+    const {actions,ai} = renderTab("insert");
     const menu = (name: string) => fireEvent.click(screen.getByRole("button",{name:name+"更多选项"}));
     menu("空白页");
     expect(actions.addPage).not.toHaveBeenCalled();
@@ -139,6 +143,12 @@ describe("插入选项卡", () => {
     expect(actions.insertImage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("menuitem",{name:"图片库"}));
     expect(actions.openMaterials).toHaveBeenCalledWith("image");
+    menu("图片");
+    expect(ai.open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("menuitem",{name:"AI 图片生成"}));
+    expect(ai.open).toHaveBeenCalledWith("generate");
+    expect(actions.insertImage).not.toHaveBeenCalled();
+    expect(screen.queryByRole("menu")).toBeNull();
     menu("图表");
     const charts = await screen.findAllByRole("menuitem");
     expect(charts.map(item => item.textContent)).toEqual(["图示图表", "Apache ECharts图表"]);

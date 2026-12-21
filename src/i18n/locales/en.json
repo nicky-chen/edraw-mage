@@ -1917,5 +1917,8 @@
     "error": "Could not update library",
     "removeSymbol": "Remove from this library",
     "removeConfirm": "Remove “{{name}}” from this library? References will display as rectangles."
+  },
+  "insertAi": {
+    "generate": "Generate image with AI"
   }
 }

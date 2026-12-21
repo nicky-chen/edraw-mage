@@ -1917,5 +1917,8 @@
     "error": "無法更新符號庫",
     "removeSymbol": "從目前的庫刪除",
     "removeConfirm": "從目前的庫刪除「{{name}}」？引用此符號的圖形將顯示為矩形。"
+  },
+  "insertAi": {
+    "generate": "AI 圖片生成"
   }
 }
