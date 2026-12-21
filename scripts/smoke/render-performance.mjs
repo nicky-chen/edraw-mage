@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { checkSceneTimings } from "../performanceLimits.mjs";
 import { withBridge } from "./bridge.mjs";
 
 const large = process.env.EM_LARGE === "1";
@@ -16,6 +17,9 @@ assert(Number.isInteger(rows) && rows >= 25 && rows <= 400);
 const count = side * rows;
 assert(count <= 100000);
 const baseline = process.env.EM_BASELINE === "1";
+const gate = process.env.EM_PERF_GATE === "1";
+if (gate)
+  assert(!large && !baseline && count === 5000 && process.env.EM_SNAP === "1", "性能验收参数不符");
 const metrics = { count };
 const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
 try {
@@ -160,6 +164,27 @@ with sqlite3.connect(sys.argv[1]) as db:
       const before = await centerId();
       assert(before, "viewport is empty");
       await p.mouse.move(before.x, before.y);
+      if (!baseline) {
+        const hover = p.locator('[data-canvas="hover-guides"] line');
+        await hover.first().waitFor({ state: "attached" });
+        assert.equal(await hover.count(), 4, "网格内部四个方向都应有短线");
+        const samples = [];
+        for (let i = 0; i < 11; i++) {
+          const start = performance.now();
+          const lines = await call("hover_guides", { id: before.id });
+          samples.push(performance.now() - start);
+          assert.equal(lines.length, 4);
+          assert(
+            lines.every(
+              ([a, b]) =>
+                (a.x === b.x && Math.abs(a.y - b.y) === 42) ||
+                (a.y === b.y && Math.abs(a.x - b.x) === 48),
+            ),
+            "提示线应停在最近的相邻图形边界",
+          );
+        }
+        metrics.hoverMedianMs = +samples.sort((a, b) => a - b)[5].toFixed(2);
+      }
       if (native) {
         await painted();
         assert.equal(await p.locator("[data-renderer]").getAttribute("data-renderer"), "gpu");
@@ -172,6 +197,7 @@ with sqlite3.connect(sys.argv[1]) as db:
       );
       await painted();
       await p.mouse.move(120, 120);
+      if (!baseline) await p.locator('[data-canvas="hover-guides"]').waitFor({ state: "hidden" });
       await painted();
       if (native) await ready();
       const hit = await centerId();
@@ -247,8 +273,8 @@ with sqlite3.connect(sys.argv[1]) as db:
         await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
         const restored = await (await undo).json();
         if (!baseline) {
-          assert.equal(restored.items.length,1);
-          assert.equal(restored.history.redo.length,1);
+          assert.equal(restored.items.length, 1);
+          assert.equal(restored.history.redo.length, 1);
         }
         await painted();
         assert(Math.abs((await left()) - startX) < 1, "撤销后位置错误");
@@ -262,17 +288,13 @@ with sqlite3.connect(sys.argv[1]) as db:
       if (large) {
         assert.deepEqual(errors, []);
         console.log(JSON.stringify(metrics));
-      if (process.env.EM_PERF_GATE === "1") {
-        assert.equal(count, 5000);
-        assert(metrics.fullSceneMs <= 500, "5000 个元素的全量场景往返超过 500 ms");
-        assert(metrics.roundTripMedianMs <= 16, "增量手势帧往返中位数超过 16 ms");
-      }
         await p.close();
         return;
       }
       const fullStart = performance.now();
       const page = await call("scene_get", { zoom: 1 });
-      metrics.fullSceneMs = Math.round(performance.now() - fullStart);
+      const fullSceneMs = performance.now() - fullStart;
+      metrics.fullSceneMs = Math.round(fullSceneMs);
       const original = page.items.find((i) => i.id === hit.id);
       assert.equal(page.items.length, count);
       assert(original);
@@ -305,9 +327,8 @@ with sqlite3.connect(sys.argv[1]) as db:
       }
       times.sort((a, b) => a - b);
       const middle = Math.floor(times.length / 2);
-      metrics.roundTripMedianMs = +((times[middle] + times[times.length - middle - 1]) / 2).toFixed(
-        2,
-      );
+      const roundTripMedianMs = (times[middle] + times[times.length - middle - 1]) / 2;
+      metrics.roundTripMedianMs = +roundTripMedianMs.toFixed(2);
       await call("gesture_cancel", { zoom });
 
       if (!baseline) {
@@ -316,6 +337,7 @@ with sqlite3.connect(sys.argv[1]) as db:
       }
       assert.deepEqual(errors, []);
       console.log(JSON.stringify(metrics));
+      if (gate) checkSceneTimings({ count, snap: snapping, fullSceneMs, roundTripMedianMs });
       await p.close();
     },
     undefined,
