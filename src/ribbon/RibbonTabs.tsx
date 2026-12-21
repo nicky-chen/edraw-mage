@@ -794,7 +794,7 @@ function SymbolsTab() {
 
 function AdvancedTab() {
   const { t } = useTranslation();
-  const { openFindReplace, openPanel, shapeDataOpen, openCapture } = useEditorActions();
+  const { openFindReplace, openPanel, shapeDataOpen, openCapture, openSpelling } = useEditorActions();
   const [hide, setHide] = useState(()=>nativeCapture() && localStorage.getItem(hideCaptureKey)==="true");
   const files = useContext(ProjectContext);
   const b = (id: string) => t(`ribbon.${id}`);
@@ -807,8 +807,7 @@ function AdvancedTab() {
         <BigButton icon="fileEncrypt" label={b("fileEncrypt")} disabled={!files} onClick={files?.protect} />
       </RibbonGroup>
       <RibbonGroup label={g("proofread")}>
-        {/* 拼写检查需要词典 */}
-        <PlannedButton icon="spellCheck" label={b("spellCheck")} />
+        <BigButton icon="spellCheck" label={b("spellCheck")} onClick={openSpelling} />
         <BigButton icon="find" label={b("find")} onClick={openFindReplace} />
       </RibbonGroup>
       <RibbonGroup label={g("other")}>

@@ -89,13 +89,13 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 5、设计 0、视图 0、符号 13、高级 1", () => {
+  it("禁用项的数量：插入 5、设计 0、视图 0、符号 13、高级 0", () => {
     const expected: Record<string, number> = {
       insert: 5,
       design: 0,
       view: 0,
       symbols: 13,
-      advanced: 1,
+      advanced: 0,
     };
     for (const tab of OTHER_TABS) {
       const view = renderTab(tab);
@@ -972,10 +972,11 @@ describe("高级选项卡", () => {
     expect(actions.openCapture).toHaveBeenLastCalledWith(true);
   });
 
-  it("文件加密请求保存受保护的副本，拼写检查禁用", () => {
-    const {files}=renderTab("advanced");
+  it("文件加密和拼写检查分别打开对应工具", () => {
+    const {files,actions}=renderTab("advanced");
     fireEvent.click(screen.getByRole("button",{name:"文件加密"}));
     expect(files.protect).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button",{name:"拼写检查"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("button",{name:"拼写检查"}));
+    expect(actions.openSpelling).toHaveBeenCalledTimes(1);
   });
 });

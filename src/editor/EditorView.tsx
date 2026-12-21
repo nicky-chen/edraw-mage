@@ -1,3 +1,4 @@
+import { SpellDialog } from "@/ribbon/SpellDialog";
 import {branchShortcut} from "@/lib/shortcuts";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import { DiagramTools } from "./DiagramTools";
@@ -497,6 +498,7 @@ export function EditorView({
   /** 页面导航器（画布右下角的小窗）开着没有。 */
   const [pagePreview, setPagePreview] = useState(false);
   const [pageNav, setPageNav] = useState(false);
+  const [spelling, setSpelling] = useState(false);
   /** 「查找和替换」对话框是否打开（高级选项卡 / Cmd / Ctrl + F）。 */
   const [findOpen, setFindOpen] = useState(false);
   const [capture,setCapture]=useState<Promise<HTMLCanvasElement|null>|null>(null);
@@ -605,7 +607,7 @@ export function EditorView({
     const onKey = (event: KeyboardEvent) => {
       // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
-      if (slideshow || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || vectorOpen || formulaOpen || mapOpen || timelineOpen || linkDialogOpen || noteDialogOpen || attachmentId) return;
+      if (slideshow || spelling || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || vectorOpen || formulaOpen || mapOpen || timelineOpen || linkDialogOpen || noteDialogOpen || attachmentId) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
       if (document.querySelector('[data-context-menu], [role="dialog"][aria-modal="true"]')) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
@@ -742,6 +744,7 @@ export function EditorView({
     zoom,
     slideshow,
     findOpen,
+    spelling,
     selectByKindOpen,
     pasteSpecial,
     decorationDialog,
@@ -1378,6 +1381,7 @@ export function EditorView({
     selectRibbonTab: setTab,
     openLibraryDialog: () => setLibraryOpen(true),
     openFindReplace: () => setFindOpen(true),
+    openSpelling: () => setSpelling(true),
     openCapture: (fromFile=false) => setCapture(pickFrame(fromFile)),
     newDocument: onNewDoc ?? (() => void session.createDoc()),
     closeDocument:
@@ -1791,6 +1795,7 @@ export function EditorView({
           />
         )}
         {capture && <CaptureDialog frame={capture} close={closeCapture} />}
+        {spelling && <SpellDialog replace={replaceText} close={() => setSpelling(false)} />}
         <FindReplaceDialog
           open={findOpen}
           activePage={activePage}

@@ -32,4 +32,4 @@ history_limit: number,
 /**
  * 可选快捷键，存命令标识与按键组合。未绑定时兼容旧设置。
  */
-key_bindings?: Array<[string, string]>, };
+key_bindings?: Array<[string, string]>, dictionary?: Array<[string, string]>, };

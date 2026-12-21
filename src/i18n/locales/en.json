@@ -2461,5 +2461,31 @@
     "invalid": "Incorrect password or damaged file.",
     "saveNotice": "Only the exported copy is encrypted. The original file, local drafts and history remain unencrypted. Use at least 8 characters. Passwords are case-sensitive and cannot be recovered.",
     "openNotice": "Opening creates an unencrypted, autosaved local copy. To save another encrypted file, use File encryption in Advanced."
+  },
+  "spell": {
+    "dictionary": "Dictionary",
+    "page": "Current page",
+    "lang": {
+      "en": "English (US)",
+      "en-gb": "English (UK)",
+      "de": "German",
+      "es": "Spanish",
+      "fr": "French",
+      "it": "Italian"
+    },
+    "start": "Start",
+    "stop": "Stop",
+    "checking": "Checking spelling…",
+    "unknown": "Not in dictionary",
+    "left": "{{n}} remaining",
+    "edit": "Edit text",
+    "skip": "Ignore once",
+    "ignore": "Ignore all",
+    "add": "Add to dictionary",
+    "accept": "Accept",
+    "done": "Check complete. No words left to review.",
+    "locked": "This text is protected from editing.",
+    "full": "Your personal dictionary is full.",
+    "failed": "Cannot check spelling. Try again."
   }
 }

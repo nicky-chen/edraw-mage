@@ -1,9 +1,51 @@
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import type { Plugin } from "vite";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+// 原样分发独立的 Hunspell 数据文件、上游说明和许可。开发模式只提供清单中的固定资源。
+function dictionaries(): Plugin {
+  const require = createRequire(import.meta.url);
+  const packages = {
+    en: require.resolve("dictionary-en"),
+    "en-gb": require.resolve("dictionary-en-gb"),
+    de: require.resolve("dictionary-de"),
+    es: require.resolve("dictionary-es"),
+    fr: require.resolve("dictionary-fr"),
+    it: require.resolve("dictionary-it"),
+  };
+  const files = new Map<string, string>();
+  for (const [language, entry] of Object.entries(packages)) {
+    for (const name of ["index.aff", "index.dic", "license", "readme.md"]) {
+      files.set("dictionaries/" + language + "/" + name, path.join(path.dirname(entry), name));
+    }
+  }
+  const hunspell = path.dirname(require.resolve("hunspell-wasm"));
+  for (const name of ["COPYING", "COPYING.LESSER", "COPYING.MPL", "README.md"]) {
+    files.set("dictionaries/hunspell/" + name, path.join(hunspell, "..", name));
+  }
+  return {
+    name: "offline-dictionaries",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const file = files.get(req.url?.slice(1) ?? "");
+        if (!file) return next();
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        res.end(readFileSync(file));
+      });
+    },
+    generateBundle() {
+      for (const [fileName, file] of files)
+        this.emitFile({ type: "asset", fileName, source: readFileSync(file) });
+    },
+  };
+}
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), dictionaries()],
+  worker: { format: "es" },
+  optimizeDeps: { exclude: ["hunspell-wasm"] },
   clearScreen: false,
   resolve: {
     alias: {

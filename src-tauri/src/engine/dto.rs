@@ -1469,6 +1469,10 @@ pub struct AppSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub key_bindings: Option<Vec<(String, String)>>,
+    // 个人词条按词典语言分开记录。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub dictionary: Option<Vec<(String, String)>>,
 }
 
 impl Default for AppSettings {
@@ -1480,6 +1484,7 @@ impl Default for AppSettings {
             page: DefaultPageSettings::default(),
             history_limit: super::history::DEFAULT_HISTORY_LIMIT as u32,
             key_bindings: None,
+            dictionary: None,
         }
     }
 }
@@ -1490,6 +1495,18 @@ impl AppSettings {
     pub fn normalized(mut self) -> Self {
         let defaults = Self::default();
         self.text = self.text.normalized();
+        if let Some(entries) = &mut self.dictionary {
+            entries.retain(|(lang, word)| {
+                matches!(lang.as_str(), "en" | "en-gb" | "fr" | "it" | "es" | "de")
+                    && !word.is_empty()
+                    && word.chars().count() <= 64
+                    && !word.chars().any(char::is_whitespace)
+            });
+            entries.sort();
+            entries.dedup();
+            entries.truncate(5000);
+        }
+        self.dictionary = self.dictionary.filter(|v| !v.is_empty());
         self.key_bindings = self.key_bindings.filter(|keys| {
             !keys.is_empty()
                 && keys.len() <= 128
@@ -1870,6 +1887,7 @@ mod app_settings_tests {
             },
             history_limit: 99_999,
             key_bindings: None,
+            dictionary: None,
         };
         let defaults = AppSettings::default();
         let normalized = settings.normalized();
