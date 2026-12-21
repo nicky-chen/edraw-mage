@@ -107,6 +107,26 @@ try {
       const min = pixels(pdf).reduce((a, b) => Math.min(a, b), 255);
       assert(Math.abs(min - 179) <= 3, "水印灰阶 " + min);
     }
+    // 单独导出带字的水平线，实际栅格化后检查字、留白和线身三个区域。
+    await call("doc_new", {});
+    const line = await call("connector_insert", {
+      start: { x: 180, y: 350 },
+      end: { x: 400, y: 350 },
+      connector: "straight",
+      zoom: 1,
+    });
+    await call("text_commit", { id: line.selection.ids[0], content: "Approved", zoom: 1 });
+    for (const pdf of [
+      await call("export_pdf"),
+      render("rsvg-convert", ["--format=pdf", "--dpi-x=72", "--dpi-y=72"], await call("export_svg", {})),
+    ]) {
+      const raster = pixels(pdf);
+      const stride = Math.ceil(line.page.width);
+      const inkAt = (y) => raster.subarray(stride * y, stride * (y + 1)).some((v) => v < 240);
+      assert(Array.from({ length: 30 }, (_, i) => 312 + i).some(inkAt), "标注文字缺失");
+      assert(![344, 345, 346].some(inkAt), "横线与文字间没有留白");
+      assert([349, 350].some(inkAt), "横线缺失");
+    }
     console.log(ids.size + " 个模板、PDF 中文、图文混排、三种背景、撤销重做和水印灰阶通过");
   });
 } finally {

@@ -478,7 +478,7 @@ pub const TEXT_PADDING: f64 = 4.0;
 pub const HIGHLIGHT_PAD: f64 = 1.0;
 /// 连接线标注的换行宽度下限（pt）：竖线自身的宽度是 0，不能按它折行。
 const LABEL_MIN_WIDTH: f64 = 120.0;
-/// 连接线标注在竖着的线段上时离线这么远（pt），放在线的右侧。
+/// 连接线普通标注的最小留白（pt）。
 const LABEL_SIDE_GAP: f64 = 6.0;
 /// 连接线的路线按弧长取中点时的采样数（曲线）。
 const CONNECTOR_LABEL_SAMPLES: usize = 24;
@@ -1475,8 +1475,7 @@ fn render_connector(
         .filter(|text| !text.content.is_empty());
     let label_style = label.map(|text| text.style.clone()).unwrap_or_default();
     let label_width = bounds.width().max(LABEL_MIN_WIDTH);
-    // 标注放在路线的正中间（按弧长，折线拐了弯也在线上）。横着的线段上文字居中压在线上；
-    // 竖着的线段上放到线的右侧，免得线从字中间穿过去
+    // 沿实际路线取弧长中点。横段上方和竖段右侧留出线宽，空编辑框也用同一侧。
     let (center, vertical) = drawn
         .label_anchor(CONNECTOR_LABEL_SAMPLES)
         .unwrap_or_else(|| (bounds.center(), false));
@@ -1492,13 +1491,13 @@ fn render_connector(
     );
     let block_w = (if upright { laid.height } else { laid.width }) + 2.0 * TEXT_PADDING;
     let block_h = (if upright { laid.width } else { laid.height }) + 2.0 * TEXT_PADDING;
-    let side = if vertical {
-        LABEL_SIDE_GAP + block_w / 2.0
+    let gap = LABEL_SIDE_GAP.max(item.stroke_width * 0.5);
+    let anchor = center.sub(origin);
+    let (block_x, block_y) = if vertical {
+        (anchor.x + gap, anchor.y - block_h / 2.0)
     } else {
-        0.0
+        (anchor.x - block_w / 2.0, anchor.y - block_h - gap)
     };
-    let block_x = center.x - block_w / 2.0 + side - origin.x;
-    let block_y = center.y - block_h / 2.0 - origin.y;
     item.text_box = Bounds {
         min_x: block_x,
         min_y: block_y,
@@ -2988,8 +2987,17 @@ mod tests {
     }
 
     #[test]
-    fn label_on_a_horizontal_line_is_centred_on_it() {
+    fn label_above_a_horizontal_line_keeps_its_editing_anchor() {
         let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        let blank = render_page(
+            &page_with(vec![
+                shape("a", 0., 0., 100., 50.),
+                shape("b", 200., 0., 100., 50.),
+                Element::Connector(connector.clone()),
+            ]),
+            &FakeMeasurer,
+        )
+        .remove(2);
         connector.text = Some(centered_text("关联"));
         let page = page_with(vec![
             shape("a", 0.0, 0.0, 100.0, 50.0),
@@ -2999,9 +3007,11 @@ mod tests {
         let item = &render_page(&page, &FakeMeasurer)[2];
         assert_eq!(item.text.len(), 1, "{:?}", item.text);
         let line = &item.text[0];
-        // 文字的中心落在路线的中点 (150, 25) 上
+        // 编辑前后文字块下缘稳定，不会压住中点折线手柄。
         assert_close(item.x + line.x + line.width / 2.0, 150.0);
-        assert_close(item.y + line.y, 25.0);
+        assert_close(item.y + item.text_box.max_y, 25. - LABEL_SIDE_GAP);
+        assert_close(blank.y + blank.text_box.max_y, item.y + item.text_box.max_y);
+        assert!(item.y + line.y < 25. - LABEL_SIDE_GAP);
     }
 
     #[test]
@@ -3090,7 +3100,7 @@ mod tests {
     #[test]
     fn text_box_of_a_label_starts_at_the_label_and_spans_the_wrap_width() {
         // 折线：从 a 的右边出来，沿用户定的路向右、再向下进到 b 的顶边——弧长中点落在横段上，
-        // 标注居中压在线上（渲染项的包围盒中心不在弧长中点上，旧实现把编辑框摆在包围盒上）
+        // 标注放在横段上方（渲染项的包围盒中心不在弧长中点上，旧实现把编辑框摆在包围盒上）
         let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 0));
         connector.connector = ConnectorKind::Orthogonal;
         connector.waypoints = vec![Point::new(300.0, 25.0), Point::new(350.0, 25.0)];
@@ -3106,20 +3116,17 @@ mod tests {
         let (midpoint, vertical) = routing::polyline_midpoint(&flat).expect("路线有中点");
         assert!(!vertical, "弧长中点在横段上");
         let line = &item.text[0];
-        // 文字块的左缘就是标注块的左缘（编辑框从这里往右长）；标注居中在弧长中点上
+        // 文字块的左缘就是标注块的左缘（编辑框从这里往右长）；标注横向居中，整块在线上方
         let label_left = item.x + item.text_box.min_x + TEXT_PADDING;
         assert_close(label_left, item.x + line.x);
         assert_close(label_left + line.width / 2.0, midpoint.x);
-        assert_close(item.y + line.y, midpoint.y);
+        assert!(item.y + line.y < midpoint.y - LABEL_SIDE_GAP);
         // 块的宽度是排版宽度（路线包围盒的宽度，不小于换行下限）——编辑框在这里面折行
         assert_close(
             item.text_box.width(),
             item.width.max(LABEL_MIN_WIDTH) + 2.0 * TEXT_PADDING,
         );
-        assert_close(
-            item.y + item.text_box.min_y + item.text_box.height() / 2.0,
-            midpoint.y,
-        );
+        assert_close(item.y + item.text_box.max_y, midpoint.y - LABEL_SIDE_GAP);
     }
 
     #[test]
@@ -4448,7 +4455,7 @@ mod tests {
     }
 
     #[test]
-    fn label_of_a_freehand_connector_sits_on_the_curve() {
+    fn freehand_label_clears_the_curve_at_its_arc_midpoint() {
         // 标注放在曲线的弧长中点：曲线拱到 y = 100 附近，标注跟着上去，不留在两端的连线 (y = 200) 上
         let mut connector =
             connector_between(free_endpoint(100.0, 200.0), free_endpoint(300.0, 200.0));
@@ -4466,17 +4473,21 @@ mod tests {
             (item.x, item.y, line.x, line.y, line.width)
         );
         assert!(item.y + line.y < 130.0, "{item:?}");
-        // 文字中心到曲线不到一个字高：确实压在线上
+        // 用高采样率的曲线复核标注块下缘与实际曲线的间距。
         let Route::Cubic(segments) = route_of(&page, connector_of(&page)) else {
             panic!("自由曲线是贝塞尔链")
         };
         let flat = routing::flatten(&Route::Cubic(segments), 400);
-        let center = Point::new(item.x + line.x + line.width / 2.0, item.y + line.y);
+        let bottom = Point::new(
+            item.x + line.x + line.width / 2.0,
+            item.y + item.text_box.max_y,
+        );
+        assert!(item.y + line.y < bottom.y);
         let nearest = flat
             .windows(2)
-            .map(|segment| crate::engine::geom::hit::distance_to_polyline(center, segment))
+            .map(|segment| crate::engine::geom::hit::distance_to_polyline(bottom, segment))
             .fold(f64::INFINITY, f64::min);
-        assert!(nearest < 1.0, "{nearest}");
+        assert!((nearest - LABEL_SIDE_GAP).abs() < 0.5, "{nearest}");
     }
 
     #[test]
