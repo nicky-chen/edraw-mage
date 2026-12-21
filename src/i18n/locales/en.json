@@ -2512,6 +2512,9 @@
     "reverse": "Reverse",
     "odd": "Odd fill",
     "even": "Even fill",
-    "limit": "At least {{n}} items are required to keep connected or protected shapes."
+    "limit": "At least {{n}} items are required to keep connected or protected shapes.",
+    "add": "Add shape",
+    "remove": "Remove last shape",
+    "settings": "Layout settings"
   }
 }

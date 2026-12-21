@@ -121,6 +121,10 @@ describe("五个选项卡不留空壳", () => {
         control.hasAttribute("aria-haspopup"),
         `禁用的「${nameOf(control)}」不该带下拉箭头`,
       ).toBe(false);
+      if (tab === "symbols" && nameOf(control) === "创建智能形状") {
+        expect(control.getAttribute("aria-description")).toContain("同一图层");
+        continue;
+      }
       // 超链接 / 注释是真按钮：只是没选中元素时禁用，提示不是「即将推出」
       if ((tab === "insert" && ["超链接", "注释", "附件"].includes(nameOf(control))) || (tab === "symbols" && ["保存符号","符号数据"].includes(nameOf(control)))) {
         expect(control.parentElement?.getAttribute("title")).not.toBe("即将推出");

@@ -1,5 +1,7 @@
+import type { ContextType } from "react";
+import type { ProjectContext } from "@/components/Projects";
 import { booleanActions } from "./booleanActions";
-import { canBoolean, canSaveSymbol, symbolEditCaps } from "@/lib/selectionCaps";
+import { canBoolean, canSmartShape, canSaveSymbol, symbolEditCaps } from "@/lib/selectionCaps";
 import { MORE_FORMATS } from "@/lib/export";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,6 +22,7 @@ export interface CommandContext {
   openSettings: () => void;
   /** 回到首页（模板在首页）。 */
   goHome: () => void;
+  files?: ContextType<typeof ProjectContext>;
 }
 
 /** 顶部搜索框里的一条命令：标识、所在选项卡、分组、文案键、关键词与执行函数。 */
@@ -432,6 +435,14 @@ const COMMANDS: CommandEntry[] = [
     },
   },
   {
+    id: "symbols.smartShape",
+    tab: "symbols",
+    groupKey: "ribbon.groups.symbolEdit",
+    labelKey: "ribbon.smartShape",
+    keywords: ["编辑智能形状","編輯智慧圖形","edit smart shape"],
+    run: ({actions}) => { if (canSmartShape(actions.scene)) actions.openSmartShape(); },
+  },
+  {
     id: "symbols.newLibrary",
     tab: "symbols",
     groupKey: "ribbon.groups.library",
@@ -446,6 +457,34 @@ const COMMANDS: CommandEntry[] = [
     run: ({ actions }) => actions.openLibraryDialog(),
   },
   // 高级
+  {
+    id: "advanced.spellCheck",
+    tab: "advanced",
+    groupKey: "ribbon.groups.proofread",
+    labelKey: "ribbon.spellCheck",
+    run: ({actions}) => actions.openSpelling(),
+  },
+  {
+    id: "advanced.historyVersions",
+    tab: "advanced",
+    groupKey: "ribbon.groups.file",
+    labelKey: "ribbon.historyVersions",
+    run: ({files}) => files?.manage(false),
+  },
+  {
+    id: "advanced.fileRecovery",
+    tab: "advanced",
+    groupKey: "ribbon.groups.file",
+    labelKey: "ribbon.fileRecovery",
+    run: ({files}) => files?.recover(),
+  },
+  {
+    id: "advanced.fileEncrypt",
+    tab: "advanced",
+    groupKey: "ribbon.groups.file",
+    labelKey: "ribbon.fileEncrypt",
+    run: ({files}) => files?.protect(),
+  },
   {
     id: "advanced.find",
     tab: "advanced",

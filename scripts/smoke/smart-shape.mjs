@@ -111,6 +111,18 @@ try {
     const line = await ok();
     assert.equal(line.items.length, 6);
     assert.equal(new Set(line.items.map((i) => i.x)).size, 1);
+    const tools = p.getByRole("toolbar", { name: "编辑智能形状" });
+    const pick = (name) => tools.getByRole("button", { name, exact: true }).click();
+    const more = await after("arrange", () => pick("添加形状"));
+    assert.equal(more.items.length, 7);
+    const fewer = await after("arrange", () => pick("删除末项"));
+    assert.equal(fewer.items.length, 6);
+    await pick("直线型排列");
+    await shot("menu");
+    const radial = await after("arrange", () => p.getByText("弧形排列", { exact: true }).click());
+    assert.equal(radial.selection.smart.rule.layout, "arc");
+    await pick("排列设置");
+    await click("取消");
     console.log("智能形状预览、取消、交换主体、四种排列、交替颜色、增减、撤销、重开通过");
   });
 } catch (e) {

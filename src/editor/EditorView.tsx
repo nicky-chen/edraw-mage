@@ -1,7 +1,7 @@
 import { SpellDialog } from "@/ribbon/SpellDialog";
 import {branchShortcut} from "@/lib/shortcuts";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
-import { DiagramTools } from "./DiagramTools";
+import { DiagramTools, SmartShapeTools } from "./DiagramTools";
 import { defaultGroups, workspaceLibrary } from "@/lib/templateWorkspace";
 import { cn } from "@/lib/utils";
 import { VectorTextDialog } from "@/ribbon/VectorTextDialog";
@@ -1705,6 +1705,9 @@ export function EditorView({
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
           <div className="relative flex min-w-0 flex-1 flex-col">
             {stage}
+            {scene?.selection?.smart?.rule && !editingId && view.actionButton && tool === "select" && (
+              <SmartShapeTools />
+            )}
             {selectionCount===1 && selectionFocus && !editingId && workspace && tool==="select" && (
               <DiagramTools item={selectionFocus} branch={action=>void addBranch(selectionFocus.id,action)}
                 add={shape=>void session.quickAdd(selectionFocus.id,1,shape,zoom)}

@@ -6,7 +6,7 @@ import { EditorActionsContext, type RibbonTabId } from "@/lib/editorActions";
 import { changeLanguage } from "@/i18n";
 
 import { Ribbon } from "./Ribbon";
-import { makeActions, type TestActions } from "./testActions";
+import { makeActions, testScene, type TestActions } from "./testActions";
 
 const COLLAPSED_KEY = "editor.ribbonCollapsed";
 const SEARCH_PLACEHOLDER = "搜索功能、素材和帮助…";
@@ -319,6 +319,25 @@ describe("功能区顶部 · 命令搜索", () => {
     expect(list).toBeInTheDocument();
     fireEvent.keyDown(input,{key:"Enter"});
     expect(view.actions.openFormula).toHaveBeenCalledOnce();
+  });
+  it("搜索打开拼写检查，智能形状只在引擎允许编辑时启动", async () => {
+    const view = renderRibbon();
+    const execute = async (value: string) => {
+      fireEvent.change(search(), {target:{value}});
+      await screen.findByRole("listbox");
+      fireEvent.keyDown(search(),{key:"Enter"});
+    };
+    await execute("拼写检查");
+    expect(view.actions.openSpelling).toHaveBeenCalledOnce();
+    await execute("创建智能形状");
+    expect(view.actions.openSmartShape).not.toHaveBeenCalled();
+    view.unmount();
+    const scene = testScene();
+    const enabled = renderRibbon({
+      scene: testScene({selection: {ids: [scene.items[0].id],smart:{source:scene.items[0].id}}}),
+    });
+    await execute("编辑智能形状");
+    expect(enabled.actions.openSmartShape).toHaveBeenCalledOnce();
   });
   it("按导出格式与扩展名进入相同的设置", async () => {
     const view=renderRibbon();

@@ -406,6 +406,7 @@ export function Ribbon({
               actions,
               openSettings: () => onOpenSettings?.(),
               goHome: onBack,
+              files,
             }}
           />
         </div>

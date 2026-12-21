@@ -245,3 +245,70 @@ function DiagramMenu({ label, items }: { label: string; items: ContextMenuEntry[
     </>
   );
 }
+
+export function SmartShapeTools() {
+  const { t } = useTranslation();
+  const { scene, arrange, openSmartShape } = useEditorActions();
+  const info = scene?.selection?.smart;
+  const rule = info?.rule;
+  if (!info || !rule) return null;
+  const change = (patch: Partial<typeof rule>) =>
+    arrange({ kind: "smart_shape", source: info.source, rule: { ...rule, ...patch } });
+  return (
+    <div
+      role="toolbar"
+      aria-label={t("smart.edit")}
+      className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs"
+    >
+      <DiagramMenu
+        label={t(`smart.${rule.layout}`)}
+        items={[
+          ...(["linear", "grid", "snake", "arc"] as const).map((layout) => ({
+            kind: "checkbox" as const,
+            id: layout,
+            checked: layout === rule.layout,
+            label: t(`smart.${layout}`),
+            onPick: () => change({ layout }),
+          })),
+          { kind: "separator" },
+          {
+            kind: "checkbox",
+            id: "reverse",
+            checked: rule.reverse,
+            label: t("smart.reverse"),
+            onPick: () => change({ reverse: !rule.reverse }),
+          },
+          ...(rule.layout === "linear"
+            ? [
+                {
+                  kind: "checkbox" as const,
+                  id: "vertical",
+                  checked: rule.vertical,
+                  label: t("smart.vertical"),
+                  onPick: () => change({ vertical: !rule.vertical }),
+                },
+              ]
+            : []),
+        ]}
+      />
+      {(["add", "remove"] as const).map((id) => (
+        <button
+          key={id}
+          type="button"
+          className="rounded-sm px-2 py-1 enabled:hover:bg-menu-hover disabled:text-disabled"
+          disabled={id === "add" ? rule.count >= 64 : rule.count <= info.minimum}
+          onClick={() => change({ count: rule.count + (id === "add" ? 1 : -1) })}
+        >
+          {t(`smart.${id}`)}
+        </button>
+      ))}
+      <button
+        type="button"
+        className="rounded-sm px-2 py-1 hover:bg-menu-hover"
+        onClick={openSmartShape}
+      >
+        {t("smart.settings")}
+      </button>
+    </div>
+  );
+}
