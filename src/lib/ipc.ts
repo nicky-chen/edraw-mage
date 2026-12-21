@@ -717,3 +717,8 @@ export function shapeDataSet(req: import("./types/bindings/ShapeDataRequest").Sh
 export function nativeCanvas(req: CanvasRequest): Promise<Uint8Array> {
   return callBinary("native_canvas", { req });
 }
+
+/** 命中查询只返回最上层可选元素，不改变选择或撤销历史。 */
+export function sceneHit(req: PickRequest): Promise<string | null> {
+  return call<string | null>("scene_hit", { req });
+}

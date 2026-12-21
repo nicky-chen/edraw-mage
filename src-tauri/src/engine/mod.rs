@@ -45,6 +45,7 @@ pub mod ports;
 pub mod protection;
 pub mod qrcode;
 pub mod render;
+pub(crate) mod scene;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod routing;
 pub mod shape_data;

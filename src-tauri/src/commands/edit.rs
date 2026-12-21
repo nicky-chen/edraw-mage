@@ -245,17 +245,65 @@ pub fn handle_selection_pick(state: &mut EngineState, req: PickRequest) -> AppRe
     scene_snapshot(state, req.zoom)
 }
 
+fn hit_at(editor: &Editor, page: &Page, point: Point, zoom: f64, interior: bool) -> Option<String> {
+    let graph = editor.graph.borrow();
+    let test = |el: &Element| {
+        if layers::is_hidden(page, el) {
+            return false;
+        }
+        if interior && !el.base().protection.select && editor.selection.contains(&el.base().id) {
+            if let Element::Shape(shape) = el {
+                if shape.style.fill.kind == FillKind::None
+                    && hit_shape(el.base(), Geometry::of(shape), 0., point, true, 0.)
+                {
+                    return true;
+                }
+            }
+        }
+        hit_element(page, el, point, zoom)
+    };
+    if page.elements.len() > 32 && graph.matches(page) {
+        let b = Bounds::from_rect(point.x, point.y, 0., 0.)
+            .expand(6. / if zoom > 0. { zoom } else { 1. } + 1.);
+        return graph
+            .query(b)
+            .into_iter()
+            .rev()
+            .map(|(i, _)| &page.elements[*i])
+            .find(|e| test(e))
+            .map(|e| e.base().id.clone());
+    }
+    page.elements
+        .iter()
+        .rev()
+        .find(|e| test(e))
+        .map(|e| e.base().id.clone())
+}
+
+pub fn handle_scene_hit(state: &mut EngineState, req: PickRequest) -> AppResult<Option<String>> {
+    let editor = editor_of_mut(state)?;
+    Ok(hit_at(
+        editor,
+        active_page(editor)?,
+        Point::new(req.x, req.y),
+        req.zoom,
+        true,
+    ))
+}
+
+#[tauri::command]
+pub fn scene_hit(
+    state: tauri::State<'_, crate::store::SharedState>,
+    req: PickRequest,
+) -> AppResult<Option<String>> {
+    handle_scene_hit(&mut *state.lock().map_err(|_| AppError::StateLock)?, req)
+}
+
 fn pick_selection(editor: &mut Editor, req: &PickRequest) -> AppResult<()> {
     {
         let page = active_page(editor)?;
         let point = Point::new(req.x, req.y);
-        let hit_id = page
-            .elements
-            .iter()
-            .rev()
-            .filter(|element| !layers::is_hidden(page, element))
-            .find(|element| hit_element(page, element, point, req.zoom))
-            .map(|element| element.base().id.clone());
+        let hit_id = hit_at(editor, page, point, req.zoom, false);
         match hit_id {
             Some(id) => {
                 // 组里的成员等于整组：点一个成员就是选整组。选区已经在这个组里面时再点一个
@@ -777,6 +825,7 @@ pub fn handle_scene_interaction(
         else {
             return Ok(None);
         };
+        let cancelled = matches!(&req.action, InteractionAction::Cancel(_));
         let (zoom, plan) = match req.action {
             InteractionAction::End(r) => (r.zoom, complete_gesture(state, r)?),
             InteractionAction::Cancel(r) => {
@@ -792,6 +841,14 @@ pub fn handle_scene_interaction(
             Some(plan) => plan.frame(page, &state.fonts),
             None => (Vec::new(), base.content),
         };
+        if cancelled {
+            let restored = render::render_page(page, &state.fonts);
+            editor
+                .graph
+                .replace(crate::engine::scene::SceneGraph::build(page, &restored));
+        } else {
+            editor.graph.borrow_mut().patch(&items);
+        }
         base.advance(page, &items, content);
         let mut frame = super::scene_frame(editor, page, zoom, items, content)?;
         frame.token = req.key;
@@ -864,6 +921,7 @@ pub fn handle_gesture_frame(
         .as_ref()
         .expect("手势开始时已生成渲染计划");
     let (items, bounds) = plan.frame(page, &state.fonts);
+    editor.graph.borrow_mut().patch(&items);
     super::scene_frame(editor, page, p.zoom, items, bounds).map(Some)
 }
 
@@ -1983,7 +2041,7 @@ fn hit_element_geometry(page: &Page, element: &Element, point: Point, zoom: f64)
     match element {
         Element::Shape(shape) => {
             let filled = shape.style.fill.color.is_some()
-                && matches!(shape.style.fill.kind, FillKind::Solid);
+                && !matches!(shape.style.fill.kind, FillKind::None);
             // 圆角半径以几何为准（`Geometry::corner_radius`），这个实参不再参与判定
             hit_shape(
                 base,
@@ -2035,7 +2093,7 @@ pub(crate) fn hit_element(page: &Page, element: &Element, point: Point, zoom: f6
     match element {
         Element::Shape(shape) => {
             let filled = shape.style.fill.color.is_some()
-                && matches!(shape.style.fill.kind, FillKind::Solid);
+                && !matches!(shape.style.fill.kind, FillKind::None);
             // 空心图形只能点线，没有「内部」可收：照旧
             if filled {
                 hit_shape_interior(

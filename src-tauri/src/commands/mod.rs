@@ -64,6 +64,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "scene_get",
     "element_insert",
     "selection_set",
+    "scene_hit",
     "selection_pick",
     "selection_marquee",
     "selection_by_kind",
@@ -389,6 +390,9 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
     let page = active_page(editor)?;
     let items = render_page(page, &state.fonts);
+    editor
+        .graph
+        .replace(crate::engine::scene::SceneGraph::build(page, &items));
 
     let content_bounds = crate::engine::render::content_extent(&items, None);
     let baseline = (items.len() > 200 && editor.gesture.is_none())

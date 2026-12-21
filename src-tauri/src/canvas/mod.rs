@@ -26,6 +26,9 @@ pub struct CanvasRequest {
     pub left: f64,
     pub top: f64,
     pub scale: f64,
+    #[serde(default)]
+    #[ts(optional)]
+    pub indexed: Option<bool>,
 }
 
 fn unavailable(err: impl std::fmt::Display) -> AppError {

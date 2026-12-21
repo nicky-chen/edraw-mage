@@ -47,7 +47,8 @@ export function SceneSurface({
     return {
       doc_id: docId,
       page_id: pageId,
-      ids: visible.map((i) => i.id),
+      ids: [],
+      indexed: true,
       width: w,
       height: h,
       scale: zoom * dpr,

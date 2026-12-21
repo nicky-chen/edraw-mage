@@ -45,6 +45,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::arrange::selection_all,
         commands::edit::element_insert,
         commands::edit::selection_set,
+        commands::edit::scene_hit,
         commands::edit::selection_pick,
         commands::edit::selection_marquee,
         commands::arrange::selection_by_kind,
@@ -373,6 +374,10 @@ mod tests {
             (
                 "selection_set",
                 json!({ "req": { "ids": [], "zoom": 1.0 } }),
+            ),
+            (
+                "scene_hit",
+                json!({"req":{"x":0,"y":0,"zoom":1,"additive":false}}),
             ),
             (
                 "selection_pick",

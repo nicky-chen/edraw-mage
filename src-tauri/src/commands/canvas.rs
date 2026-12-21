@@ -1,14 +1,10 @@
 //! 视口请求只含页面标识、可见集与屏幕变换。文档内容始终取自当前引擎。
 use crate::{
     canvas::{self, CanvasRequest},
-    engine::{
-        layers,
-        render::{self, RenderItem},
-    },
+    engine::{geom::Bounds, render::RenderItem},
     error::{AppError, AppResult},
     store::{EngineState, SharedState},
 };
-use std::collections::HashSet;
 
 pub fn handle_native_canvas(
     state: &EngineState,
@@ -29,19 +25,41 @@ pub fn handle_native_canvas(
         .as_ref()
         .ok_or_else(|| AppError::NotFound(req.doc_id.clone()))?;
     let page = super::active_page(editor)?;
-    if editor.doc.id != req.doc_id || page.id != req.page_id || editor.gesture.is_some() {
+    if editor.doc.id != req.doc_id || page.id != req.page_id {
         return Err(AppError::InvalidInput("画布已变化".into()));
     }
-    let ids: HashSet<_> = req.ids.iter().map(String::as_str).collect();
-    let visible = page
-        .elements
-        .iter()
-        .filter(|e| ids.contains(e.base().id.as_str()) && !layers::is_hidden(page, e));
-    let items = render::render_elements(page, &state.fonts, visible);
-    if items.len() != req.ids.len()
-        || items
+    let graph = editor.graph.borrow();
+    if !graph.matches(page) {
+        return Err(AppError::InvalidInput("场景已过期".into()));
+    }
+    let hits = if req.indexed.unwrap_or(false) {
+        let b = Bounds::from_rect(
+            -req.left / req.scale,
+            -req.top / req.scale,
+            req.width as f64 / req.scale,
+            req.height as f64 / req.scale,
+        );
+        graph.query(b.expand(1. / req.scale))
+    } else {
+        let mut hits = req
+            .ids
             .iter()
-            .any(|item| item.href.is_some() || item.shadow.is_some() || item.pattern.is_some())
+            .filter_map(|id| graph.get(id))
+            .collect::<Vec<_>>();
+        hits.sort_unstable_by_key(|e| e.0);
+        hits.dedup_by_key(|e| e.0);
+        if hits.len() != req.ids.len() {
+            return Err(AppError::InvalidInput("图元已过期".into()));
+        }
+        hits
+    };
+    if hits.len() > 20000 {
+        return Err(AppError::InvalidInput("视口图元过多".into()));
+    }
+    let items: Vec<_> = hits.into_iter().map(|(_, item)| item.clone()).collect();
+    if items
+        .iter()
+        .any(|item| item.href.is_some() || item.shadow.is_some() || item.pattern.is_some())
     {
         return Err(AppError::InvalidInput("当前内容需要 SVG 绘制".into()));
     }
@@ -97,6 +115,7 @@ mod tests {
                 left: 0.,
                 top: 0.,
                 scale: 1.,
+                indexed: None,
             },
         )
     }
@@ -126,6 +145,43 @@ mod tests {
         req.doc_id.pop();
         req.ids.push("missing".into());
         assert!(handle_native_canvas(&state, &req).is_err());
+    }
+
+    #[test]
+    fn indexed_window_and_pick_follow_replacements_and_z_order() {
+        let (mut state, mut req) = example();
+        req.indexed = Some(true);
+        req.ids.clear();
+        let items = handle_native_canvas(&state, &req).unwrap();
+        assert_eq!(items.len(), 2);
+        let selected = state.editor.as_ref().unwrap().selection.clone();
+        let hit = crate::commands::edit::handle_scene_hit(
+            &mut state,
+            from_value(json!({"x":26,"y":15,"zoom":1,"additive":false})).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(hit, Some(items[1].id.clone()));
+        assert_eq!(state.editor.as_ref().unwrap().selection, selected);
+        req.left = -1000.;
+        assert!(handle_native_canvas(&state, &req).unwrap().is_empty());
+        let mut moved = items[0].clone();
+        moved.x += 1000.;
+        moved.paint_bounds = Some(Bounds::from_rect(
+            moved.x,
+            moved.y,
+            moved.width,
+            moved.height,
+        ));
+        state
+            .editor
+            .as_ref()
+            .unwrap()
+            .graph
+            .borrow_mut()
+            .patch(std::slice::from_ref(&moved));
+        assert_eq!(handle_native_canvas(&state, &req).unwrap(), vec![moved]);
+        req.left = 0.;
+        assert_eq!(handle_native_canvas(&state, &req).unwrap(), items[1..]);
     }
 
     #[test]

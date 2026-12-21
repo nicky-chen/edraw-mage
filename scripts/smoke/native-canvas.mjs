@@ -48,6 +48,8 @@ try {
       width: 1024,
       height: 600,
     };
+    assert.equal(await call("scene_hit",{x:x+16,y:y+16,zoom:1,additive:false}),a);
+    assert.equal(await call("scene_hit",{x:x-24,y:y-24,zoom:1,additive:false}),null);
     const times = [];
     for (let i = 0; i < 9; i++) {
       const t = performance.now();
