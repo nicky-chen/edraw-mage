@@ -264,7 +264,7 @@ function EmptyState({ icon, text }: { icon: IconName; text: string }) {
 
 export interface StartPageProps {
   /** 新建空白文档。 */
-  onNew: () => void;
+  onNew: (preset?:string) => void;
   onOpenSettings: () => void;
   /** 打开内置模板：成功后由外壳切到编辑器；失败时 reject，消息可直接展示。 */
   onOpenTemplate: (template: string) => Promise<void>;
@@ -364,9 +364,10 @@ export function StartPage({
       for (const item of group.subcategories) {
         for (const summary of item.templates) {
           if (seen.has(summary.id)) continue;
-          seen.add(summary.id);
-          if (categoryHit || hit(templateName(t, summary.id)))
+          if (categoryHit || (item.id !== ALL && hit(subName(t,item.id))) || hit(templateName(t, summary.id))) {
+            seen.add(summary.id);
             out.push({ id: summary.id, summary });
+          }
         }
       }
     }
@@ -444,7 +445,7 @@ export function StartPage({
         <Button
           size="lg"
           className="w-start-btn bg-foreground text-background hover:bg-foreground/90"
-          onClick={onNew}
+          onClick={() => onNew()}
         >
           <span className="flex h-4 w-4 items-center justify-center rounded-sm bg-background text-foreground"><Icon name="plus" size={14} /></span>
           {t("start.new")}
@@ -671,7 +672,10 @@ export function StartPage({
                         key={item.id}
                         type="button"
                         aria-pressed={selected}
-                        onClick={() => setSub(item.id)}
+                        onClick={(event) => {
+                          setSub(item.id);
+                          event.currentTarget.scrollIntoView?.({block:"nearest",inline:"center"});
+                        }}
                         className={cn(
                           "flex h-cat-card-h items-center gap-3 rounded-md border bg-background px-4 text-left text-xs text-foreground hover:border-primary/60",
                           selected
@@ -711,7 +715,7 @@ export function StartPage({
                     <Card
                       label={t("start.blankDrawing")}
                       boxClassName="bg-background"
-                      onClick={onNew}
+                      onClick={() => onNew(currentSub?.id === ALL ? undefined : templates[0]?.id)}
                     >
                       <Icon name="plus" size={32} className="text-tertiary" />
                     </Card>

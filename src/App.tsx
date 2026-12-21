@@ -426,7 +426,17 @@ export default function App() {
             />
           ) : (
             <StartPage
-              onNew={newDoc}
+              onNew={(preset) => {
+                if (!preset) return newDoc();
+                const seq = ++navSeq.current;
+                void createDoc({template:"blank/"+preset,title:t("doc.untitled")}).then(next=>{
+                  if (!next || seq!==navSeq.current) return;
+                  setCurrentId(next.doc.id);
+                  setEditorKey(next.doc.id);
+                  setMountedView(undefined);
+                  setView("editor");
+                });
+              }}
               onOpenSettings={openSettings}
               onOpenTemplate={openFromTemplate}
               onHelpCenter={openHelpCenter}

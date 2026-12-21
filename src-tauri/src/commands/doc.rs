@@ -38,14 +38,18 @@ fn missing(id: &str) -> AppError {
 
 pub fn handle_doc_new(state: &mut EngineState, req: NewDocRequest) -> AppResult<SceneDto> {
     let template = req.template.as_deref().unwrap_or("blank");
-    if template != "blank" {
+    let preset = template
+        .strip_prefix("blank/")
+        .and_then(crate::engine::templates::workspace);
+    if template != "blank" && preset.is_none() {
         return Err(AppError::InvalidInput(format!(
             "暂不支持的模板: {template}"
         )));
     }
     let title = req.title.unwrap_or_else(|| "未命名文档".to_string());
     // 首页的尺寸取「选项」里的默认页面
-    let doc = Document::new(title, state.settings.page.page_size());
+    let mut doc = Document::new(title, state.settings.page.page_size());
+    doc.template = preset.map(|w| w.template);
     // 新建即落库（草稿语义）；写库失败时内存里不留半成品
     state.db.insert_document(&doc, SOURCE_BLANK)?;
     // 新文档占住编辑器；原来的文档还开着，留在标签条上
@@ -314,6 +318,33 @@ mod tests {
         assert!(!scene.doc.dirty);
         assert!(scene.items.is_empty());
         assert!(scene.selection.is_none());
+    }
+
+    #[test]
+    fn typed_blank_has_no_sample_content_and_can_be_closed() {
+        let mut state = EngineState::in_memory();
+        let scene = handle_doc_new(
+            &mut state,
+            NewDocRequest {
+                template: Some("blank/chart_line".into()),
+                title: None,
+            },
+        )
+        .unwrap();
+        assert!(scene.items.is_empty());
+        assert_eq!(scene.doc.workspace.unwrap().subcategory, "line");
+        let id = &scene.doc.id;
+        assert!(state.db.blank_document_is_untouched(id).unwrap());
+        assert_eq!(
+            state
+                .db
+                .load_document(id)
+                .unwrap()
+                .unwrap()
+                .template
+                .as_deref(),
+            Some("chart_line")
+        );
     }
 
     #[test]

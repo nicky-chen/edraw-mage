@@ -72,6 +72,10 @@ def sdk(root):
 
 
 UI_CLASSES = """
+UserGuidePage GuideWidget DrawGuideWidget OperateGuideDialog GifGuideWidget
+MindMapPage OrgChartPage OrgChartImportDialog OrgChartWizard OrgChartTextStyleDialog
+GanttPage GanttChartWizard GanttExceptDateDialog GanttInsertColumnDialog
+GanttMangeColummnDialog GanttOptionDialog GanttOptionWidget GanttShowWidget
 TextAlignMenu TextPathMenu ShadowMenu ShadowPage LineColorPage LineStylePage
 LineStyleDialog NewLineStyleDialog FillPage FillStylePage ThemeConnectorMenu
 ThemeColorMenu ThemeTextMenu HandDrawStyleMenu FontDialog EDFontComboBox

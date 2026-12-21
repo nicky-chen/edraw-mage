@@ -55,11 +55,18 @@ pub(super) fn insert_rows(
     opened_at: i64,
 ) -> AppResult<()> {
     let now = now_ms();
-    let source = doc
+    let preset = doc
         .template
         .as_deref()
         .filter(|id| crate::engine::templates::workspace(id).is_some())
-        .unwrap_or(source);
+        .map(|id| {
+            if source == SOURCE_BLANK {
+                format!("blank/{id}")
+            } else {
+                id.to_owned()
+            }
+        });
+    let source = preset.as_deref().unwrap_or(source);
 
     let (theme, theme_scheme) = theme_columns(doc);
 
@@ -402,7 +409,7 @@ impl Database {
     pub fn blank_document_is_untouched(&self, id: &str) -> AppResult<bool> {
         self.conn
             .query_row(
-                "SELECT source = ?2 AND edited = 0 AND NOT EXISTS (
+                "SELECT (source = ?2 OR source LIKE 'blank/%') AND edited = 0 AND NOT EXISTS (
                 SELECT 1 FROM slideshows WHERE document_id = ?1
              ) AND NOT EXISTS (
                 SELECT 1 FROM comments WHERE document_id = ?1
@@ -471,7 +478,10 @@ impl Database {
             pages,
             active_page: active_page as usize,
             theme: theme_from_columns(theme, theme_scheme),
-            template: crate::engine::templates::workspace(&source).map(|w| w.template),
+            template: crate::engine::templates::workspace(
+                source.strip_prefix("blank/").unwrap_or(&source),
+            )
+            .map(|w| w.template),
         }))
     }
 }

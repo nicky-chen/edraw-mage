@@ -1,3 +1,4 @@
+import { defaultGroups, workspaceLibrary } from "@/lib/templateWorkspace";
 import { cn } from "@/lib/utils";
 import { VectorTextDialog } from "@/ribbon/VectorTextDialog";
 import {pageTarget} from "@/lib/linkRules";
@@ -273,9 +274,9 @@ interface LibraryMemory {
 const LEGACY_SEEN_CATEGORIES = ["basic", "arrow", "flowchart", "callout", "frame"];
 
 const LIBRARY_MEMORY_KEY = "library.categories";
-function readLibraryMemory(): LibraryMemory | null {
+function readLibraryMemory(key:string): LibraryMemory | null {
   try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(LIBRARY_MEMORY_KEY) ?? "null");
+    const stored: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
     const strings = (value: unknown): string[] =>
       Array.isArray(value) ? (value.filter((id) => typeof id === "string") as string[]) : [];
     // 旧格式：只有加入了的分类的数组，没记过的都当见过
@@ -416,9 +417,10 @@ export function EditorView({
   /** 编辑器自己直接调后端的动作（插入带样式的文本框）出的错：会话的 `error` 管不到，单独出横幅。 */
   const [actionError, setActionError] = useState<string | null>(null);
   /** 右侧面板：null 表示收起。没记过时默认打开操作指南。 */
-  const [panel, setPanel] = useState<PanelId | null>(readLastPanel);
+  const workspace = session.scene?.doc.workspace;
+  const [panel, setPanel] = useState<PanelId | null>(()=>workspace ? "guide" : readLastPanel());
   /** 上次打开的面板：收起后再展开回到它。 */
-  const [lastPanel, setLastPanel] = useState<PanelId>(readLastPanel);
+  const [lastPanel, setLastPanel] = useState<PanelId>(()=>panel??"guide");
   const visiblePanel=compact&&!preferRight?null:panel;
   const visibleSidebar=sidebarOpen&&!(compact&&(ai.task||visiblePanel));
   const changePanel = useCallback((id: PanelId | null) => {
@@ -426,9 +428,9 @@ export function EditorView({
     setPreferRight(!!id);
     if (id) {
       setLastPanel(id);
-      persistPanel(id);
+      if(!workspace)persistPanel(id);
     }
-  }, []);
+  }, [workspace]);
   /** 处理过的外壳请求（`showPanel`）：还没处理过、或请求对象换新了，就切一次面板
    *  （初值不是 `showPanel`：带着请求挂载时也要切，不能被上次记住的面板盖掉）。 */
   const [handledRequest, setHandledRequest] = useState<EditorViewProps["showPanel"]>(null);
@@ -851,22 +853,20 @@ export function EditorView({
   );
 
   // 符号库面板显示的分类：改了就记到本地，下次打开还在；新装的符号包默认加进来
-  const [libraryMemory, setLibraryMemory] = useState<LibraryMemory | null>(readLibraryMemory);
+  const libraryKey = workspace ? LIBRARY_MEMORY_KEY+"."+workspace.category+"."+workspace.subcategory : LIBRARY_MEMORY_KEY;
+  const [libraryMemory, setLibraryMemory] = useState<LibraryMemory | null>(()=>readLibraryMemory(libraryKey));
+  const catalogIds = useMemo(()=>workspaceLibrary(symbols,workspace,t).map(group=>group.category),[symbols,workspace,t]);
   const libraryCategories = useMemo(
-    () =>
-      visibleLibraryCategories(
-        libraryMemory,
-        symbols.map((group) => group.category),
-      ),
-    [libraryMemory, symbols],
+    () => workspace && !libraryMemory ? defaultGroups(workspace,catalogIds) : visibleLibraryCategories(libraryMemory,catalogIds),
+    [libraryMemory, catalogIds, workspace],
   );
   const changeLibraryCategories = useCallback(
     (next: string[]) => {
-      const memory = { added: next, seen: symbols.map((group) => group.category) };
+      const memory = { added: next, seen: catalogIds };
       setLibraryMemory(memory);
-      window.localStorage.setItem(LIBRARY_MEMORY_KEY, JSON.stringify(memory));
+      window.localStorage.setItem(libraryKey, JSON.stringify(memory));
     },
-    [symbols],
+    [catalogIds,libraryKey],
   );
   /** 导入符号包：成功后把它加进面板（之前在目录对话框里移出去过的也重新加进来）。 */
   const importSymbolPack = useCallback(

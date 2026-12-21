@@ -51,7 +51,7 @@ export function MapDialog({
   }, [cursor, popup, suggestionId]);
   useLayoutEffect(() => {
     if (active)
-      grid.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+      grid.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "center" });
   }, [active]);
   function reset(tab: string, value = "") {
     setKind(tab);

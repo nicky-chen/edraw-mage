@@ -1,3 +1,4 @@
+import { workspaceLibrary } from "@/lib/templateWorkspace";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -32,7 +33,8 @@ interface LibraryGroup {
  */
 function LibraryDialogBody({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
-  const { symbols, libraryCategories, setLibraryCategories } = useEditorActions();
+  const { scene,symbols:catalog, libraryCategories, setLibraryCategories } = useEditorActions();
+  const symbols=useMemo(()=>workspaceLibrary(catalog,scene?.doc.workspace,t),[catalog,scene?.doc.workspace,t]);
   const searchId = useId();
   const [checked, setChecked] = useState<readonly string[]>(libraryCategories);
   const [query, setQuery] = useState("");

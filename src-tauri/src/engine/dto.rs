@@ -19,7 +19,7 @@ use super::protection::ProtectionAspect;
 use super::render::RenderItem;
 use super::snap::GuideLine;
 
-/// `doc_new` 入参。`template` 暂只支持 `blank`（空白页，尺寸取「选项」里的默认页面）。
+/// `doc_new` 入参。`template` 支持 `blank` 及 `blank/<模板标识>`（空白页，尺寸取「选项」里的默认页面）。
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/NewDocRequest.ts")]
 pub struct NewDocRequest {

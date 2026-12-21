@@ -1,3 +1,4 @@
+import { workspaceLibrary } from "@/lib/templateWorkspace";
 import { libraryEdit } from "@/lib/ipc";
 import { canSaveSymbol } from "@/lib/selectionCaps";
 import { AiContext } from "@/components/LocalAi";
@@ -208,7 +209,7 @@ export function LibraryPane({
     .reverse();
   const groups = useMemo(
     () =>
-      symbols
+      (searching ? symbols : workspaceLibrary(symbols,scene?.doc.workspace,t))
         // 搜索时在全部目录里找（包括移出面板的分类），命中的分类临时显示
         .filter((group) => searching || libraryCategories.includes(group.category))
         .filter((group) => searching || (!isMyLibrary(group) && !isNamedLibrary(group)))
@@ -220,7 +221,7 @@ export function LibraryPane({
             : group.symbols,
         }))
         .filter((group) => group.symbols.length > 0),
-    [symbols, libraryCategories, searching, needle, t],
+    [symbols, libraryCategories, searching, needle, t, scene?.doc.workspace],
   );
   // 「我的库」固定在最上面：没搜索时才单独成节（搜索时它和别的分类一样按命中列出）。
   // 目录里有它的时候跟着库目录对话框的勾选走；还没有符号时总是给一句引导。
@@ -526,6 +527,7 @@ export function LibraryPane({
         {groups.map((group) => (
           <Section
             key={group.category}
+            category={group.category}
             title={categoryName(t, group)}
             count={group.symbols.length}
             open={!collapsed.includes(group.category)}
