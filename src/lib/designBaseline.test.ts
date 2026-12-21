@@ -187,6 +187,9 @@ describe("设计基线 · 尺寸与间距", () => {
       "sheet-cell": 160,
       "sheet-name": 140,
       "sheet-coord": 200,
+      "chart-editor": 900,
+      "chart-height": 600,
+      "chart-controls": 284,
       "vector-width": 480,
       "vector-height": 388,
       "vector-action": 72,
@@ -331,6 +334,7 @@ describe("设计基线 · 海拔", () => {
       "src/ribbon/RibbonHint.tsx": /^shadow-sm$/,
       // 符号库面板里的下拉 / 右键菜单（library 不能依赖 ribbon，是一份局部实现）
       "src/library/Menu.tsx": /^shadow-lg$/,
+      "src/library/EChartForm.tsx": /^shadow-md$/, // 标签及图例下拉
       "src/components/ui/ContextMenu.tsx": /^shadow-lg$/,
       "src/editor/CanvasStage.tsx": /^shadow-md$/,
       // 幻灯片演示里放大的那一页也是「画布上的页面」

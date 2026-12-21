@@ -57,3 +57,10 @@ export function useImageAsset(href: string | null | undefined): ImageAsset | nul
   }, [id]);
   return asset;
 }
+
+/** 双击时同步检查画布已经装载的 SVG，普通图片仍在同一用户手势内打开文件选择器。 */
+export function loadedSvg(href?:string | null){
+ const id=assetIdOfHref(href);
+ const image=id?loaded.get(id):null;
+ return image?.mime==="image/svg+xml"?image.data_url:undefined;
+}

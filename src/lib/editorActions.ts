@@ -418,6 +418,7 @@ export interface EditorActions {
   newLibrary: () => void;
   symbolSheetOpen?: boolean;
   toggleSymbolSheet: () => void;
+  editChart: (id:string, href?:string|null) => boolean;
 }
 
 const noop = () => undefined;
@@ -555,6 +556,7 @@ const EMPTY_ACTIONS: EditorActions = {
   toggleComments: noop,
   newLibrary: noop,
   toggleSymbolSheet: noop,
+  editChart: () => false,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

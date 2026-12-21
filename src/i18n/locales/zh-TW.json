@@ -1720,7 +1720,6 @@
     "ring": "環圈圖",
     "area": "區域圖",
     "values": "圖表資料",
-    "svg": "插入 SVG 圖片",
     "failed": "無法產生圖表"
   },
   "timeline": {
@@ -1996,5 +1995,48 @@
     "formula": "編輯公式",
     "invalid": "無效的公式或數值",
     "close": "關閉符號資料"
+  },
+  "chartEdit": {
+    "search": "搜尋圖表",
+    "find": "搜尋",
+    "home": "返回首頁",
+    "apply": "插入到畫布",
+    "edit": "編輯資料",
+    "reset": "重設圖形",
+    "labels": "標籤設定",
+    "legend": "圖例設定",
+    "stack": "轉換為堆疊",
+    "line": "轉換為折線圖",
+    "bar": "轉換為柱狀圖",
+    "horizontal": "條形圖",
+    "smooth": "平滑折線圖",
+    "step": "階梯折線圖",
+    "rose": "南丁格爾玫瑰圖",
+    "scatter": "散佈圖",
+    "funnel": "漏斗圖",
+    "stacked": "堆疊柱狀圖",
+    "categories": "類別名稱",
+    "names": "系列名稱",
+    "name": "系列 {{index}}",
+    "hint": "每行一個系列，數值用空格或逗號分隔。名稱用逗號分隔。",
+    "invalid": "每行填寫 2–100 個非負數，欄數需一致。圓餅圖、環形圖、玫瑰圖和漏斗圖只接受一個系列。",
+    "color": "系列顏色",
+    "update": "更新圖表",
+    "empty": "找不到符合的圖表",
+    "type": "圖表類型"
+  },
+  "chartPosition": {
+    "labelPosition": "標籤位置",
+    "angle": "標籤角度",
+    "distance": "標籤間距",
+    "legendPosition": "圖例位置",
+    "hidden": "隱藏",
+    "top": "頂部",
+    "inside": "內部",
+    "bottom": "底部",
+    "topCenter": "頂部中間",
+    "topRight": "右側頂部",
+    "middleRight": "右側中間",
+    "bottomCenter": "底部中間"
   }
 }

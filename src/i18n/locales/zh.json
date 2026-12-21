@@ -1720,7 +1720,6 @@
     "ring": "环形图",
     "area": "面积图",
     "values": "图表数据",
-    "svg": "插入 SVG 图片",
     "failed": "无法生成图表"
   },
   "timeline": {
@@ -1996,5 +1995,48 @@
     "formula": "编辑公式",
     "invalid": "无效的公式或数值",
     "close": "关闭符号数据"
+  },
+  "chartEdit": {
+    "search": "搜索图表",
+    "find": "搜索",
+    "home": "返回首页",
+    "apply": "插入到画布",
+    "edit": "编辑数据",
+    "reset": "重置图形",
+    "labels": "标签设置",
+    "legend": "图例设置",
+    "stack": "转化为堆叠",
+    "line": "转化为折线图",
+    "bar": "转化为柱状图",
+    "horizontal": "条形图",
+    "smooth": "平滑折线图",
+    "step": "阶梯折线图",
+    "rose": "南丁格尔玫瑰图",
+    "scatter": "散点图",
+    "funnel": "漏斗图",
+    "stacked": "堆叠柱状图",
+    "categories": "类别名称",
+    "names": "系列名称",
+    "name": "系列 {{index}}",
+    "hint": "每行一个系列，数值用空格或逗号分隔。名称用逗号分隔。",
+    "invalid": "每行填写 2–100 个非负数，列数需一致。饼图、环形图、玫瑰图和漏斗图只接受一个系列。",
+    "color": "系列颜色",
+    "update": "更新图表",
+    "empty": "未找到匹配的图表",
+    "type": "图表类型"
+  },
+  "chartPosition": {
+    "labelPosition": "标签位置",
+    "angle": "标签角度",
+    "distance": "标签间距",
+    "legendPosition": "图例位置",
+    "hidden": "隐藏",
+    "top": "顶部",
+    "inside": "内部",
+    "bottom": "底部",
+    "topCenter": "顶部中间",
+    "topRight": "右侧顶部",
+    "middleRight": "右侧中间",
+    "bottomCenter": "底部中间"
   }
 }

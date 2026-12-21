@@ -126,6 +126,10 @@ import {
 import { MaterialPane } from "@/library/MaterialPane";
 import { LeftRail, type RailItemId } from "./LeftRail";
 import { PrintSheet } from "./PrintSheet";
+import { EChartForm } from "@/library/EChartForm";
+import { readChart, type ChartSpec } from "@/lib/chartSpec";
+import { loadedSvg } from "@/lib/imageSources";
+import { insertImage as insertChartImage, replaceImage as replaceChartImage } from "@/lib/ipc";
 import { SymbolData } from "./SymbolData";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
@@ -372,6 +376,7 @@ export function EditorView({
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [vectorOpen, setVectorOpen] = useState(false);
+  const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
   const [formulaOpen, setFormulaOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -1440,12 +1445,18 @@ export function EditorView({
       }
     },
     openTimeline: () => setTimelineOpen(true),
+    editChart: (id,href)=>{
+      const spec=readChart(loadedSvg(href));
+      if(!spec)return false;
+      setChart({id,spec});return true;
+    },
     openMaterials: (pane) => {
-      if (pane === "echarts" || pane === "chart") {
+      if (pane==="echarts"){setChart({});return;}
+      if (pane === "chart") {
         const previous = materialMemory.get("chart");
         materialMemory.set("chart", {
           values: previous?.values ?? "12 25 18 39 26 45", query: "", offset: 0,
-          category: pane === "echarts" ? pane : "",
+          category: "",
         });
         resetMaterials((revision) => revision + 1);
         setRailActive("chart");
@@ -1467,6 +1478,16 @@ export function EditorView({
   /** 链接 / 注释对话框：正常视图与专注模式都要能开（画布右键菜单在两种视图里都在）。 */
   const metaDialogs = (
     <>
+      {chart && <EChartForm initial={chart.spec} close={()=>setChart(undefined)}
+        save={async({name,data_url})=>{
+          if(chart.id){
+            await replaceChartImage({id:chart.id,name,data_url,zoom});
+          }else{
+            const {x,y,within}=placeAtVisibleCenter(0,0);
+            await insertChartImage({name,data_url,x,y,zoom,...(within?{within}:{})});
+          }
+          await session.loadScene(zoom);
+        }}/>}
       {linkDialogOpen && (
         <LinkDialog
           initial={selectionFocus?.link ?? null}

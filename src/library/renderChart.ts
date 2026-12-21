@@ -1,44 +1,121 @@
 import { init, use } from "echarts/core";
-import { BarChart, LineChart, PieChart } from "echarts/charts";
-import { GridComponent } from "echarts/components";
+import { BarChart, LineChart, PieChart, ScatterChart, FunnelChart } from "echarts/charts";
+import { GridComponent, LegendComponent } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
 import type { PickedImage } from "@/lib/types/bindings/PickedImage";
-import type { ChartKind } from "./EChartForm";
+import { chartData, encodeChart, isSingle, type ChartSpec } from "@/lib/chartSpec";
 
-use([BarChart, LineChart, PieChart, GridComponent, SVGRenderer]);
+use([
+  BarChart,
+  LineChart,
+  PieChart,
+  ScatterChart,
+  FunnelChart,
+  GridComponent,
+  LegendComponent,
+  SVGRenderer,
+]);
 
-// 仅加载本地图表渲染器，用数值和序号生成静态矢量素材，插入尺寸沿用图片引擎。
-export function renderChart(kind: ChartKind, values: number[]): PickedImage {
+export function renderChart(spec: ChartSpec, seriesName: (index: number) => string): PickedImage {
+  const parsed = chartData(spec);
+  if (!parsed) throw new Error("Invalid data");
+  const { rows, names, categories } = parsed;
+  const { kind, legend, labels, stacked } = spec;
   const width = 640,
     height = 380;
   const chart = init(null, undefined, { renderer: "svg", ssr: true, width, height });
   try {
-    const round = kind === "pie" || kind === "ring";
+    const single = isSingle(kind);
+    const side = legend === "topRight" || legend === "middleRight";
+    const top = legend === "topCenter";
+    const bottom = legend === "bottomCenter";
+    const horizontal = kind === "horizontal";
+    const axis = { type: "category", data: categories, axisLabel: { hideOverlap: true } };
+    const series = rows.map((row, i) => {
+      const name = names[i] || seriesName(i + 1);
+      const label = {
+        show: labels !== "hidden",
+        position: single
+          ? labels === "inside"
+            ? "inside"
+            : "outside"
+          : labels === "hidden"
+            ? "top"
+            : labels,
+        rotate: spec.angle,
+        distance: spec.distance,
+      };
+      if (single) {
+        const data = row.map((value, index) => ({ value, name: categories[index] }));
+        if (kind === "funnel")
+          return {
+            type: "funnel",
+            name,
+            data,
+            label,
+            top: top ? 46 : 20,
+            right: side ? 145 : 55,
+            bottom: bottom ? 50 : 20,
+          };
+        return {
+          type: "pie",
+          name,
+          data,
+          label: { ...label, formatter: "{b}: {d}%" },
+          center: [side ? "40%" : "50%", bottom ? "44%" : top ? "56%" : "50%"],
+          radius: kind === "ring" ? ["40%", "72%"] : "72%",
+          roseType: kind === "rose" ? "area" : undefined,
+        };
+      }
+      const type = ["bar", "horizontal", "stacked"].includes(kind)
+        ? "bar"
+        : kind === "scatter"
+          ? "scatter"
+          : "line";
+      return {
+        type,
+        name,
+        label,
+        data: row,
+        stack: stacked && type !== "scatter" ? "total" : undefined,
+        smooth: kind === "smooth",
+        step: kind === "step" ? "middle" : undefined,
+        areaStyle: kind === "area" ? {} : undefined,
+      };
+    });
     chart.setOption({
       animation: false,
-      ...(round
+      color: spec.colors,
+      legend: {
+        show: legend !== "hidden",
+        orient: side ? "vertical" : "horizontal",
+        ...(side
+          ? { right: 6, top: legend === "middleRight" ? "middle" : 6 }
+          : top
+            ? { left: "center", top: 4 }
+            : { left: "center", bottom: 2 }),
+      },
+      ...(single
         ? {}
         : {
-            grid: { left: 64, right: 28, top: 28, bottom: 48 },
-            xAxis: { type: "category", data: values.map((_, i) => String(i + 1)) },
-            yAxis: { type: "value" },
-          }),
-      series: [
-        round
-          ? {
-              type: "pie",
-              radius: kind === "pie" ? "76%" : ["42%", "76%"],
-              label: { formatter: "{d}%" },
-              data: values,
-            }
-          : {
-              type: kind === "bar" ? "bar" : "line",
-              areaStyle: kind === "area" ? {} : undefined,
-              data: values,
+            grid: {
+              left: 64,
+              right: side ? 140 : 36,
+              top: top ? 62 : 28,
+              bottom: bottom ? 68 : 42,
+              containLabel: true,
             },
-      ],
+            xAxis: horizontal ? { type: "value" } : axis,
+            yAxis: horizontal ? axis : { type: "value" },
+          }),
+      series,
     });
-    const svg = chart.renderToSVGString();
+    const svg = chart
+      .renderToSVGString()
+      .replace(
+        "</svg>",
+        '<metadata id="local-chart-v1">' + encodeChart(spec) + "</metadata></svg>",
+      );
     const bytes = new TextEncoder().encode(svg);
     return {
       name: kind + ".svg",

@@ -1,4 +1,3 @@
-import { EChartForm } from "./EChartForm";
 import { timelineTemplates } from "@/lib/timeline";
 import { useState, useRef, useLayoutEffect, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -189,8 +188,7 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
   const [categories, setCategories] = useState<TemplateCategory[]>();
   const [error, setError] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
-  const echarts = pane === "chart" && view.category === "echarts";
-  const catalog = pane === "template" || (pane === "chart" && !echarts);
+  const catalog = pane === "template" || pane === "chart";
   useEffect(() => {
     if (!catalog) return;
     let active = true;
@@ -235,18 +233,18 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
     >
       <h2 className="pl-1 text-sm font-medium">{name}</h2>
       {pane === "chart" && <select aria-label={t("insertMenu.chartType")} className="h-7 shrink-0 rounded-sm border border-border bg-background"
-        value={view.category} onChange={e => setView({...view,category:e.target.value,offset:0})}>
+        value="" onChange={e => { if(e.target.value==="echarts")actions.openMaterials("echarts"); }}>
         <option value="">{t("insertMenu.chart")}</option>
         <option value="echarts">{t("insertMenu.echarts")}</option>
       </select>}
-      {!echarts && <input
+      <input
         className="h-8 shrink-0 rounded-md bg-secondary px-2 outline-none focus:ring-1 focus:ring-primary"
         type="search"
         aria-label={t("rail.searchMaterial", { name })}
         placeholder={t("rail.searchMaterial", { name })}
         value={view.query}
         onChange={(e) => setView({ ...view, query: e.target.value, offset: 0 })}
-      />}
+      />
       {pane === "template" && (
         <select
           className="h-7 shrink-0 rounded-sm border border-border bg-background"
@@ -268,8 +266,7 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
         onScroll={(e) => memory.set(pane, { ...view, offset: e.currentTarget.scrollTop })}
         className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-3"
       >
-        {echarts && <EChartForm values={view.values} change={(values) => setView({...view,values})}/>}
-        {pane === "chart" && !echarts && (
+        {pane === "chart" && (
           <DataChart values={view.values} change={(values) => setView({ ...view, values })} />
         )}
         {catalog &&

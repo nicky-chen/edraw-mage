@@ -1720,7 +1720,6 @@
     "ring": "Doughnut",
     "area": "Area",
     "values": "Chart data",
-    "svg": "Insert SVG image",
     "failed": "Could not render chart"
   },
   "timeline": {
@@ -1996,5 +1995,48 @@
     "formula": "Edit formula",
     "invalid": "Invalid formula or value",
     "close": "Close symbol data"
+  },
+  "chartEdit": {
+    "search": "Search charts",
+    "find": "Search",
+    "home": "Back to gallery",
+    "apply": "Insert into canvas",
+    "edit": "Edit data",
+    "reset": "Reset chart",
+    "labels": "Label settings",
+    "legend": "Legend settings",
+    "stack": "Stack series",
+    "line": "Switch to line",
+    "bar": "Switch to bars",
+    "horizontal": "Horizontal bars",
+    "smooth": "Smooth line",
+    "step": "Step line",
+    "rose": "Nightingale rose",
+    "scatter": "Scatter plot",
+    "funnel": "Funnel",
+    "stacked": "Stacked bars",
+    "categories": "Categories",
+    "names": "Series names",
+    "name": "Series {{index}}",
+    "hint": "One series per line. Separate numbers with spaces or commas and names with commas.",
+    "invalid": "Use 2–100 non-negative values per row, with equal column counts. Pie, ring, rose and funnel charts accept one series.",
+    "color": "Series color",
+    "update": "Update chart",
+    "empty": "No matching charts",
+    "type": "Chart type"
+  },
+  "chartPosition": {
+    "labelPosition": "Label position",
+    "angle": "Label angle",
+    "distance": "Label spacing",
+    "legendPosition": "Legend position",
+    "hidden": "Hidden",
+    "top": "Top",
+    "inside": "Inside",
+    "bottom": "Bottom",
+    "topCenter": "Top center",
+    "topRight": "Top right",
+    "middleRight": "Middle right",
+    "bottomCenter": "Bottom center"
   }
 }
