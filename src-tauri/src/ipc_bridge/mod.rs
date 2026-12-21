@@ -27,7 +27,7 @@ use crate::{
 use crate::commands::COMMAND_NAMES;
 
 /// 命令处理函数：拿状态锁、解析入参、调与桌面端相同的处理函数。
-type Handler = fn(&SharedState, Value) -> AppResult<Value>;
+type Handler = fn(&SharedState, Value) -> AppResult<Vec<u8>>;
 
 /// 与 Tauri `invoke(cmd, args)` 同一约定：`body` 是「参数名 → 值」的对象，按参数名取出真正的入参。
 /// 参数名必须与 `#[tauri::command]` 函数的形参名一致；没有入参的命令传空串。
@@ -36,17 +36,19 @@ fn bridge<Req: DeserializeOwned, Res: Serialize>(
     body: Value,
     arg: &str,
     handle: fn(&mut EngineState, Req) -> AppResult<Res>,
-) -> AppResult<Value> {
+) -> AppResult<Vec<u8>> {
+    let mut body = body;
     let raw = if arg.is_empty() {
         Value::Null
     } else {
-        body.get(arg).cloned().unwrap_or(Value::Null)
+        body.get_mut(arg).map(Value::take).unwrap_or(Value::Null)
     };
     let req = serde_json::from_value(raw)
         .map_err(|err| AppError::InvalidInput(format!("参数 {arg} 缺失或格式不正确: {err}")))?;
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     let res = handle(&mut guard, req)?;
-    Ok(serde_json::to_value(res)?)
+    drop(guard);
+    Ok(serde_json::to_vec(&res)?)
 }
 
 /// 路由表：命令名 → 处理函数。必须覆盖 `COMMAND_NAMES` 的每一项（有测试断言）。
@@ -54,7 +56,7 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
     &[
         ("app_info", |_state, _body| {
             let res = commands::handle_app_info()?;
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("doc_new", |state, body| {
             bridge(state, body, "req", commands::doc::handle_doc_new)
@@ -67,7 +69,7 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("doc_list", |state, _body| {
             let guard = state.lock().map_err(|_| AppError::StateLock)?;
             let res = commands::doc::handle_doc_list(&guard)?;
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("doc_open", |state, body| {
             bridge(state, body, "req", commands::doc::handle_doc_open)
@@ -115,7 +117,7 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 AppError::InvalidInput(format!("参数 req 缺失或格式不正确: {err}"))
             })?;
             let res = commands::theme::handle_quick_style_catalog(req)?;
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("clipboard", |state, body| {
             bridge(state, body, "req", commands::arrange::handle_clipboard)
@@ -145,17 +147,17 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         }),
         ("theme_catalog", |_state, _body| {
             let res = commands::theme::handle_theme_catalog();
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("font_families", |state, _body| {
             let state = state.lock().map_err(|_| AppError::StateLock)?;
             let res = commands::theme::handle_font_families(&state)?;
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("app_settings_get", |state, _body| {
             let state = state.lock().map_err(|_| AppError::StateLock)?;
             let res = commands::settings::handle_app_settings_get(&state)?;
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("style_default_set", |state, body| {
             bridge(
@@ -176,12 +178,12 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("pages_render", |state, _body| {
             let state = state.lock().map_err(|_| AppError::StateLock)?;
             let res = commands::doc::handle_pages_render(&state)?;
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("slideshow_list", |state, _body| {
             let state = state.lock().map_err(|_| AppError::StateLock)?;
             let res = commands::slideshow::handle_slideshow_list(&state)?;
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("slideshow_save", |state, body| {
             bridge(
@@ -204,7 +206,7 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         }),
         ("symbol_catalog", |_state, _body| {
             let res = commands::symbols::handle_symbol_catalog();
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("stencil_import", |state, body| {
             bridge(state, body, "req", commands::symbols::handle_stencil_import)
@@ -241,7 +243,7 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("clipboard_export", |state, _body| {
             let mut state = state.lock().map_err(|_| AppError::StateLock)?;
             let res = commands::arrange::handle_clipboard_export(&mut state)?;
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("clipboard_import", |state, body| {
             bridge(
@@ -287,7 +289,7 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("doc_stats", |state, _body| {
             let state = state.lock().map_err(|_| AppError::StateLock)?;
             let res = commands::text_find::handle_doc_stats(&state)?;
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("template_insert", |state, body| {
             bridge(
@@ -376,7 +378,7 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 AppError::InvalidInput(format!("参数 req 缺失或格式不正确: {err}"))
             })?;
             commands::element_meta::handle_link_open(req)?;
-            serde_json::to_value(()).map_err(AppError::from)
+            serde_json::to_vec(&()).map_err(AppError::from)
         }),
         ("project", |state, body| {
             bridge(state, body, "req", commands::project::handle_project)
@@ -478,7 +480,7 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         // 图案 / 纹理的样式目录：只读、不碰引擎状态
         ("fill_tile_catalog", |_state, _body| {
             let res = commands::fill_tiles::handle_fill_tile_catalog();
-            serde_json::to_value(res).map_err(AppError::from)
+            serde_json::to_vec(&res).map_err(AppError::from)
         }),
     ]
 }
@@ -505,8 +507,8 @@ pub fn binary_routes() -> &'static [(&'static str, BinaryHandler)] {
     ]
 }
 
-/// 同步分发：桌面端不走这里，测试与 axum handler 共用。
-pub fn call(state: &SharedState, command: &str, body: Value) -> AppResult<Value> {
+/// 直接生成 HTTP 响应的 JSON 字节，避免在锁内构造整页 Value、再到异步线程编码一次。
+fn json_bytes(state: &SharedState, command: &str, body: Value) -> AppResult<Vec<u8>> {
     let (_, handler) = routes()
         .iter()
         .find(|(name, _)| *name == command)
@@ -514,7 +516,13 @@ pub fn call(state: &SharedState, command: &str, body: Value) -> AppResult<Value>
     handler(state, body)
 }
 
+#[cfg(test)]
+pub fn call(state: &SharedState, command: &str, body: Value) -> AppResult<Value> {
+    Ok(serde_json::from_slice(&json_bytes(state, command, body)?)?)
+}
+
 /// 同步分发返回原始字节的命令（见 [`binary_routes`]）；不是这类命令返回 `None`。
+#[cfg(test)]
 pub fn call_binary(state: &SharedState, command: &str, body: Value) -> AppResult<Option<Vec<u8>>> {
     match binary_routes().iter().find(|(name, _)| *name == command) {
         Some((_, handler)) => handler(state, body).map(Some),
@@ -565,7 +573,7 @@ pub async fn serve(
 
 /// 一次 IPC 的应答：JSON，或者导出文件的原始字节。
 enum Reply {
-    Json(Value),
+    Json(Vec<u8>),
     Bytes(Vec<u8>),
 }
 
@@ -578,15 +586,19 @@ async fn ipc(
     let body = body.map(|Json(body)| body).unwrap_or_else(|| json!({}));
     // 引擎是同步代码且可能较重（布线、排版），放到阻塞线程池，避免卡住异步调度。
     let reply = tokio::task::spawn_blocking(move || {
-        call_binary(&state, &command, body.clone()).and_then(|bytes| match bytes {
-            Some(bytes) => Ok(Reply::Bytes(bytes)),
-            None => call(&state, &command, body).map(Reply::Json),
-        })
+        if let Some((_, handler)) = binary_routes().iter().find(|(name, _)| *name == command) {
+            return handler(&state, body).map(Reply::Bytes);
+        }
+        json_bytes(&state, &command, body).map(Reply::Json)
     })
     .await
     .unwrap_or_else(|_| Err(AppError::StateLock));
     match reply {
-        Ok(Reply::Json(json)) => Json(json).into_response(),
+        Ok(Reply::Json(bytes)) => (
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            bytes,
+        )
+            .into_response(),
         Ok(Reply::Bytes(bytes)) => (
             [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
             bytes,
