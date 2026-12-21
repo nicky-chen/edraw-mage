@@ -16,8 +16,8 @@ use crate::commands::{
 };
 use crate::engine::dto::{
     DeleteRequest, ElementIdRequest, GestureBeginRequest, GestureFrame, GestureFrameRequest,
-    GestureKind, GesturePoint, InsertShapeRequest, MarqueeRequest, PickRequest, SceneDto,
-    SceneRequest, SelectionSetRequest, TextInsertRequest,
+    GestureKind, GesturePoint, InsertShapeRequest, InteractionAction, MarqueeRequest, PickRequest,
+    SceneDto, SceneInteraction, SceneRequest, SelectionSetRequest, TextInsertRequest,
 };
 use crate::engine::geom::handles::{selection_geometry, Handle};
 use crate::engine::geom::hit::{
@@ -241,16 +241,20 @@ pub fn handle_selection_set(
 }
 
 pub fn handle_selection_pick(state: &mut EngineState, req: PickRequest) -> AppResult<SceneDto> {
+    pick_selection(editor_of_mut(state)?, &req)?;
+    scene_snapshot(state, req.zoom)
+}
+
+fn pick_selection(editor: &mut Editor, req: &PickRequest) -> AppResult<()> {
     {
-        let editor = editor_of_mut(state)?;
-        let page = active_page(editor)?.clone();
+        let page = active_page(editor)?;
         let point = Point::new(req.x, req.y);
         let hit_id = page
             .elements
             .iter()
             .rev()
-            .filter(|element| !layers::is_hidden(&page, element))
-            .find(|element| hit_element(&page, element, point, req.zoom))
+            .filter(|element| !layers::is_hidden(page, element))
+            .find(|element| hit_element(page, element, point, req.zoom))
             .map(|element| element.base().id.clone());
         match hit_id {
             Some(id) => {
@@ -258,11 +262,11 @@ pub fn handle_selection_pick(state: &mut EngineState, req: PickRequest) -> AppRe
                 // 成员，就是进到组里只选那个成员——二次点击进组。嵌套选择模式下不扩组：
                 // 点到哪个成员就只选它
                 let members = if req.nested.unwrap_or(false)
-                    || selection_inside_the_group_of(&page, &editor.selection, &id)
+                    || selection_inside_the_group_of(page, &editor.selection, &id)
                 {
                     vec![id.clone()]
                 } else {
-                    expand_groups(&page, std::slice::from_ref(&id))
+                    expand_groups(page, std::slice::from_ref(&id))
                 };
                 if req.additive {
                     if editor.selection.contains(&id) {
@@ -287,7 +291,7 @@ pub fn handle_selection_pick(state: &mut EngineState, req: PickRequest) -> AppRe
             }
         }
     }
-    scene_snapshot(state, req.zoom)
+    Ok(())
 }
 
 /// 选区是不是已经落在 `id` 所在的组里面：`id` 属于某个组，且当前选中的（非空）全是这个组的成员。
@@ -423,6 +427,17 @@ pub fn handle_gesture_begin(
     state: &mut EngineState,
     req: GestureBeginRequest,
 ) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    start_gesture(state, req)?;
+    let scene = scene_snapshot(state, zoom)?;
+    prepare_plan(
+        editor_of_mut(state)?,
+        scene.items.iter().map(|i| i.within_content(None)),
+    )?;
+    Ok(scene)
+}
+
+fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult<()> {
     // 新拉的连接线取应用设置的「默认连接线」（线型、终点箭头、线宽、虚线）
     let connector_defaults = state.settings.connector.clone();
     // 历史栈给这一步记下种类：手势 diff 出来只是「元素变了 / 多了几个」，是拖动还是拖动复制
@@ -434,17 +449,18 @@ pub fn handle_gesture_begin(
         let point = Point::new(req.x, req.y);
         let gesture = match req.kind {
             GestureKind::Move => {
-                let page = active_page(editor)?.clone();
+                let page = active_page(editor)?;
                 let copy = req.copy.unwrap_or(false);
                 // 两头都钉在元素上的连接线不算可动：只选了它就没有手势，也不留撤销记录
-                let originals = movable_for_a_drag(&page, editor);
+                let originals = movable_for_a_drag(page, editor);
                 if originals.is_empty() && !copy {
                     None
                 } else {
+                    let copy_page = copy.then(|| page.clone());
                     begin_history_gesture(editor)?;
                     // 拖动复制：选中的原地留一份副本（钉在元素上的连接线也复制，并改钉到
                     // 副本上），之后拖的是副本
-                    let originals = if copy {
+                    let originals = if let Some(page) = copy_page {
                         duplicate_in_place(editor, &page, &movable_selected(&page, editor))?
                     } else {
                         originals
@@ -458,10 +474,10 @@ pub fn handle_gesture_begin(
                 }
             }
             GestureKind::Resize { handle } => {
-                let page = active_page(editor)?.clone();
+                let page = active_page(editor)?;
                 // 选了多个时整组缩放：形状与文本改几何，连接线的自由端点与拐点跟着映射走；
                 // 只选了连接线（没有形状 / 文本）就没有可拖的缩放手柄
-                let originals = movable_selected(&page, editor);
+                let originals = movable_selected(page, editor);
                 let resizable = originals
                     .iter()
                     .any(|element| !matches!(element, Element::Connector(_)));
@@ -470,7 +486,7 @@ pub fn handle_gesture_begin(
                 } else {
                     // 手柄画在选区外侧：记下指针相对「手柄对应的选区角 / 边中点」的偏移，
                     // 缩放时扣掉——按住手柄不动就不会把角贴到指针而改动尺寸
-                    let frame = selected_bases(&page, editor);
+                    let frame = selected_bases(page, editor);
                     let grab_offset = selection_geometry(&frame, req.zoom)
                         .map(|geometry| point.sub(geometry.anchor_of(handle)))
                         .unwrap_or(Point::ZERO);
@@ -484,8 +500,8 @@ pub fn handle_gesture_begin(
                 }
             }
             GestureKind::Rotate => {
-                let page = active_page(editor)?.clone();
-                let movable = movable_selected(&page, editor);
+                let page = active_page(editor)?;
+                let movable = movable_selected(page, editor);
                 // 保护清单：旋转被锁的单元不跟着转（整组操作的口径），一个都转不了就没有手势；
                 // 旋转中心照旧按全部可动元素的包围盒算
                 let originals: Vec<Element> = movable
@@ -494,8 +510,7 @@ pub fn handle_gesture_begin(
                     .filter(|(index, _)| unit_allows(&movable, *index, ProtectionAspect::Rotation))
                     .map(|(_, element)| element.clone())
                     .collect();
-                let center =
-                    union_bounds(&presented(&page, &movable)).map(|bounds| bounds.center());
+                let center = union_bounds(&presented(page, &movable)).map(|bounds| bounds.center());
                 match center {
                     Some(center) if !originals.is_empty() => {
                         begin_history_gesture(editor)?;
@@ -535,7 +550,7 @@ pub fn handle_gesture_begin(
                         // （它的胶点本来就不显示）
                         Some(source) if source.base().protection.connect => {
                             editor.gesture = None;
-                            return scene_snapshot(state, req.zoom);
+                            return Ok(());
                         }
                         Some(_) => {}
                     }
@@ -714,8 +729,10 @@ pub fn handle_gesture_begin(
         editor.render_plan = None;
         editor.history.set_gesture_kind(history_kind);
     }
-    let scene = scene_snapshot(state, req.zoom)?;
-    let editor = editor_of_mut(state)?;
+    Ok(())
+}
+
+fn prepare_plan(editor: &mut Editor, bounds: impl Iterator<Item = Bounds>) -> AppResult<()> {
     if let Some(gesture) = &editor.gesture {
         let moving = match gesture {
             Gesture::Move { originals, .. }
@@ -732,11 +749,61 @@ pub fn handle_gesture_begin(
         };
         editor.render_plan = Some(render::GestureRenderPlan::new(
             active_page(editor)?,
-            &scene.items,
+            bounds,
             &moving,
         ));
     }
-    Ok(scene)
+    Ok(())
+}
+
+/// 只复用同一页最近的静止快照。返回 None 表示未执行，调用方可以安全改走全量命令。
+pub fn handle_scene_interaction(
+    state: &mut EngineState,
+    req: SceneInteraction,
+) -> AppResult<Option<GestureFrame>> {
+    let editor = editor_of_mut(state)?;
+    let page = active_page(editor)?;
+    if editor.doc.id != req.doc_id || page.id != req.page_id {
+        return Err(AppError::InvalidInput("当前页面已切换".into()));
+    }
+    let Some(base) = editor
+        .scene_base
+        .get_mut()
+        .as_ref()
+        .filter(|b| b.key == req.key)
+    else {
+        return Ok(None);
+    };
+    let content = base.content;
+    let zoom = match req.action {
+        InteractionAction::Zoom(r) => r.zoom,
+        InteractionAction::Pick(r) => {
+            pick_selection(editor, &r)?;
+            r.zoom
+        }
+        InteractionAction::Begin(r) => {
+            // 复制、新线、编辑拐点等可能改变起手快照的内容，必须走完整建场。
+            if r.copy.unwrap_or(false)
+                || !matches!(
+                    r.kind,
+                    GestureKind::Move
+                        | GestureKind::Rotate
+                        | GestureKind::Resize { .. }
+                        | GestureKind::Marquee { .. }
+                        | GestureKind::Lasso { .. }
+                )
+            {
+                return Ok(None);
+            }
+            let zoom = r.zoom;
+            let base = editor.scene_base.get_mut().take().expect("已核对静止快照");
+            start_gesture(state, r)?;
+            prepare_plan(editor_of_mut(state)?, base.bounds.into_iter())?;
+            zoom
+        }
+    };
+    let editor = editor_of_mut(state)?;
+    super::scene_frame(editor, active_page(editor)?, zoom, Vec::new(), content).map(Some)
 }
 
 /// 先核对手势，再改文档。旧请求即使迟于下一次按下到达也不会移动新选区。
@@ -2031,6 +2098,15 @@ pub fn gesture_begin(
 }
 
 #[tauri::command]
+pub fn scene_interaction(
+    state: State<'_, SharedState>,
+    req: SceneInteraction,
+) -> AppResult<Option<GestureFrame>> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_scene_interaction(&mut guard, req)
+}
+
+#[tauri::command]
 pub fn gesture_frame(
     state: State<'_, SharedState>,
     req: GestureFrameRequest,
@@ -2295,6 +2371,79 @@ mod tests {
         assert_eq!(frame.content_bounds, ops::content_bounds(page(state)));
         assert_eq!(frame.dirty, full.doc.dirty);
         frame
+    }
+
+    #[test]
+    fn reusable_scene_pick_zoom_and_begin_share_only_the_same_idle_page() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        let p = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        for i in 1..=220 {
+            let mut e = p.elements[0].clone();
+            if let Element::Shape(s) = &mut e {
+                s.base.x += 150. * i as f64;
+                s.base.id = format!("s{i}");
+            }
+            p.elements.push(e);
+        }
+        let mut scene = scene_snapshot(&state, 1.).unwrap();
+        let key = scene.scene_key.clone().unwrap();
+        let request = |action| SceneInteraction {
+            key: key.clone(),
+            doc_id: scene.doc.id.clone(),
+            page_id: scene.page.id.clone(),
+            action,
+        };
+        let pick = request(InteractionAction::Pick(PickRequest {
+            x: 280.,
+            y: 120.,
+            zoom: 1.,
+            additive: false,
+            nested: None,
+        }));
+        let mut wrong = pick.clone();
+        wrong.page_id = "other".into();
+        assert!(handle_scene_interaction(&mut state, wrong).is_err());
+        let selected = handle_scene_interaction(&mut state, pick.clone())
+            .unwrap()
+            .unwrap();
+        assert!(selected.items.is_empty());
+        assert_eq!(selected.selection.unwrap().ids, vec!["s1"]);
+        let zoom = handle_scene_interaction(
+            &mut state,
+            request(InteractionAction::Zoom(SceneRequest { zoom: 2. })),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(zoom.content_bounds, scene.content_bounds);
+        let start = |copy| {
+            request(InteractionAction::Begin(GestureBeginRequest {
+                kind: GestureKind::Move,
+                x: 280.,
+                y: 120.,
+                zoom: 1.,
+                copy: Some(copy),
+            }))
+        };
+        assert!(handle_scene_interaction(&mut state, start(true))
+            .unwrap()
+            .is_none());
+        assert_eq!(page(&state).elements.len(), 221);
+        let frame = handle_scene_interaction(&mut state, start(false))
+            .unwrap()
+            .unwrap();
+        assert!(frame.items.is_empty());
+        assert!(!frame.token.is_empty());
+        assert!(handle_scene_interaction(&mut state, pick.clone())
+            .unwrap()
+            .is_none());
+        scene.gesture_token = Some(frame.token);
+        assert_eq!(verify_frame(&mut state, &scene, 375., 188.).items.len(), 1);
+        let done = handle_gesture_end(&mut state, at(375., 188.)).unwrap();
+        assert_ne!(done.scene_key, scene.scene_key);
+        assert!(handle_scene_interaction(&mut state, pick)
+            .unwrap()
+            .is_none());
     }
 
     #[test]

@@ -468,6 +468,24 @@ pub fn render_page(page: &Page, measurer: &dyn TextMeasurer) -> Vec<RenderItem> 
     )
 }
 
+/// 只保留上一次大图快照的呈现框，不复制页面、文字、路径或图片。
+#[derive(Debug)]
+pub(crate) struct SceneBase {
+    pub key: String,
+    pub bounds: Vec<Bounds>,
+    pub content: Option<Bounds>,
+}
+
+impl SceneBase {
+    pub fn new(items: &[RenderItem], content: Option<Bounds>) -> Self {
+        Self {
+            key: super::model::new_id(),
+            bounds: items.iter().map(|item| item.within_content(None)).collect(),
+            content,
+        }
+    }
+}
+
 /// 手势期间只替换可能变化的图元。索引在复制、新建线之后生成，在手势落位前有效。
 #[derive(Debug)]
 pub(crate) struct GestureRenderPlan {
@@ -478,26 +496,29 @@ pub(crate) struct GestureRenderPlan {
 impl GestureRenderPlan {
     pub fn new(
         page: &Page,
-        items: &[RenderItem],
+        bounds: impl Iterator<Item = Bounds>,
         moving: &std::collections::HashSet<&str>,
     ) -> Self {
         let mut indices = Vec::new();
         let mut fixed = None;
         // 编号随树的拓扑和兄弟顺序变化，断开分支时原来的编号也要消失。
-        let numbered = items.iter().any(|i| i.numbering.is_some());
-        let obstacle = items
+        let numbered = page
+            .elements
             .iter()
-            .any(|i| i.kind != RenderItemKind::Connector && moving.contains(i.id.as_str()));
+            .any(|e| matches!(e,Element::Shape(s) if s.numbering.is_some()));
+        let obstacle = page
+            .elements
+            .iter()
+            .any(|e| !matches!(e, Element::Connector(_)) && moving.contains(e.base().id.as_str()));
         let attached = |end: &Endpoint| matches!(end, Endpoint::Port {element_id, ..} if moving.contains(element_id.as_str()));
         let visible = page
             .elements
             .iter()
             .enumerate()
             .filter(|(_, e)| !layers::is_hidden(page, e));
-        for ((index, element), item) in visible.zip(items) {
-            debug_assert_eq!(item.id, element.base().id);
+        for ((index, element), extent) in visible.zip(bounds) {
             let affected = !moving.is_empty()
-                && (moving.contains(item.id.as_str())
+                && (moving.contains(element.base().id.as_str())
                     || match element {
                         Element::Shape(shape) => numbered || shape.task.is_some(),
                         // 非相邻障碍也能改变直角线路径。跳线还依赖其他线的交叉位置。
@@ -512,7 +533,7 @@ impl GestureRenderPlan {
             if affected {
                 indices.push(index);
             } else {
-                fixed = Some(item.within_content(fixed));
+                fixed = Some(fixed.map_or(extent, |b: Bounds| b.union(extent)));
             }
         }
         Self { indices, fixed }
@@ -538,7 +559,7 @@ impl GestureRenderPlan {
 
 impl RenderItem {
     // 与 presented_base 相同的呈现框。连接线已布过线，不再为内容范围重新布线。
-    fn within_content(&self, current: Option<Bounds>) -> Bounds {
+    pub(crate) fn within_content(&self, current: Option<Bounds>) -> Bounds {
         let bounds = rotate_bounds(
             Bounds::from_rect(self.x, self.y, self.width, self.height),
             Point::new(self.x + self.width / 2., self.y + self.height / 2.),

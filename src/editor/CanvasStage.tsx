@@ -29,7 +29,7 @@ import { Icon } from "@/components/icons/Icon";
 import { COLOR_BAND } from "@/lib/colorBand";
 import { solidFill } from "@/lib/styleOptions";
 import { isSymbolDrag, readSymbolDrop, type SymbolDragPayload } from "@/library/symbolDrag";
-import { insertShape, pickAt } from "@/lib/ipc";
+import { insertShape } from "@/lib/ipc";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { CustomPortDot } from "@/lib/types/bindings/CustomPortDot";
 import {
@@ -1949,7 +1949,7 @@ export function CanvasStage({
     const first = zoomed.current === zoom;
     zoomed.current = zoom;
     if (first || !scene) return;
-    loadScene(zoom);
+    loadScene(zoom, true);
   }, [zoom, scene, loadScene]);
 
   // 页面尺寸以场景为准（页面可以改大小）；场景还没到时用默认的 A4 横向垫底
@@ -2071,14 +2071,8 @@ export function CanvasStage({
     plain: true,
     ...(!avoidObstacles ? { avoid: false } : {}),
   });
-  /** 拾取。嵌套选择时点组成员只选该成员：会话的拾取没有这个开关，直接发带 `nested` 的命令再重取场景
-   *  （场景要经会话才会换掉画布手里的那份）。引擎不收时退回会话的拾取，出错由会话报出来。 */
-  const pick = (x: number, y: number, additive: boolean): Promise<SceneDto | null> => {
-    if (!nestedPick) return session.pick(x, y, zoom, additive);
-    return pickAt({ x, y, zoom, additive, nested: true })
-      .catch(() => session.pick(x, y, zoom, additive))
-      .then(() => session.loadScene(zoom));
-  };
+  const pick = (x: number, y: number, additive: boolean) =>
+    session.pick(x, y, zoom, additive, nestedPick);
   /** 用绘图工具落一个图形：`exact` 让引擎就按给定矩形落、不找空位。会话的插入没有这两个开关，
    *  同样是直接发命令再重取场景。 */
   const drawShape = async (

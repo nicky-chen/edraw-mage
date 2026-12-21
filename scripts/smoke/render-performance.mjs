@@ -69,7 +69,9 @@ with sqlite3.connect(sys.argv[1]) as db:
     const slider = p.locator("input.status-zoom");
     const percent = await slider.inputValue();
     if (percent !== "100") {
-      const loaded = p.waitForResponse((r) => r.url().endsWith("/scene_get"));
+      const loaded = p.waitForResponse((r) =>
+        r.url().endsWith(baseline ? "/scene_get" : "/scene_interaction"),
+      );
       await p
         .getByRole("button", { name: await slider.getAttribute("aria-label"), exact: true })
         .filter({ hasText: percent + "%" })
@@ -114,6 +116,60 @@ with sqlite3.connect(sys.argv[1]) as db:
     await painted();
     const hit = await centerId();
     assert(hit && hit.id !== before.id);
+    if (!baseline) {
+      assert(metrics.mounted < count / 2);
+
+      assert.equal(
+        await nodes.evaluateAll(
+          (list, id) => list.some((e) => e.dataset.elementId === id),
+          before.id,
+        ),
+        false,
+      );
+    }
+    {
+      // 用真实指针走拾取、开拖、预览、松手、撤销。直接 IPC 的测量不包含这些耗时。
+      const response = (command) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + command));
+      const node = p.locator('[data-canvas="content"] g[data-element-id="' + hit.id + '"]');
+      const left = () => node.evaluate((e) => e.getBoundingClientRect().left);
+      const startX = await left();
+      await p.mouse.move(hit.x, hit.y);
+      const pick = response(baseline ? "selection_pick" : "scene_interaction");
+      const press = performance.now();
+      await p.mouse.down();
+      assert.deepEqual((await (await pick).json()).selection.ids, [hit.id]);
+      await painted();
+      metrics.pickMs = Math.round(performance.now() - press);
+      const frameCommand = baseline ? "gesture_update" : "gesture_frame";
+      const first = response(frameCommand);
+      const opening = response(baseline ? "gesture_begin" : "scene_interaction");
+      const down = performance.now();
+      await p.mouse.move(hit.x + 25, hit.y + 20, { steps: 3 });
+      const opened = await (await opening).json();
+      if (!baseline) assert.deepEqual(opened.items, []);
+      const delta = await (await first).json();
+      assert(delta.items.some((item) => item.id === hit.id));
+      await painted();
+      metrics.firstFrameMs = Math.round(performance.now() - down);
+      const changed = response(frameCommand);
+      await p.mouse.move(hit.x + 45, hit.y + 25, { steps: 5 });
+      await (await changed).finished();
+      await painted();
+      assert((await left()) > startX + 10, "拖动时内容层没有刷新");
+      const end = response("gesture_end");
+      const release = performance.now();
+      await p.mouse.up();
+      await (await end).finished();
+      await painted();
+      metrics.releaseMs = Math.round(performance.now() - release);
+      assert((await left()) > startX + 30, "收尾丢失位移");
+      const undo = response("undo");
+      await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+      await (await undo).finished();
+      await painted();
+      assert(Math.abs((await left()) - startX) < 1, "撤销后位置错误");
+      metrics.pointerDragUndo = true;
+    }
     const page = await call("scene_get", { zoom: 1 });
     const original = page.items.find((i) => i.id === hit.id);
     assert.equal(page.items.length, count);
@@ -147,49 +203,8 @@ with sqlite3.connect(sys.argv[1]) as db:
     await call("gesture_cancel", { zoom });
 
     if (!baseline) {
-      assert(metrics.mounted < count / 2);
       assert.equal(metrics.frameItems, 1);
       assert(metrics.frameBytes < 50000);
-      assert.equal(
-        await nodes.evaluateAll(
-          (list, id) => list.some((e) => e.dataset.elementId === id),
-          before.id,
-        ),
-        false,
-      );
-      // 用真实指针走拾取、开拖、预览、松手、撤销。直接 IPC 的测量不包含这些耗时。
-      const response = (command) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + command));
-      const node = p.locator('[data-canvas="content"] g[data-element-id="' + hit.id + '"]');
-      const left = () => node.evaluate((e) => e.getBoundingClientRect().left);
-      const startX = await left();
-      await p.mouse.move(hit.x, hit.y);
-      const pick = response("selection_pick");
-      await p.mouse.down();
-      await (await pick).finished();
-      await painted();
-      const first = response("gesture_frame");
-      const down = performance.now();
-      await p.mouse.move(hit.x + 25, hit.y + 20, { steps: 3 });
-      const delta = await (await first).json();
-      assert.equal(delta.items[0].id, hit.id);
-      await painted();
-      metrics.firstFrameMs = Math.round(performance.now() - down);
-      const changed = response("gesture_frame");
-      await p.mouse.move(hit.x + 45, hit.y + 25, { steps: 5 });
-      await (await changed).finished();
-      await painted();
-      assert((await left()) > startX + 10, "拖动时内容层没有刷新");
-      const end = response("gesture_end");
-      await p.mouse.up();
-      await (await end).finished();
-      await painted();
-      assert((await left()) > startX + 30, "收尾丢失位移");
-      const undo = response("undo");
-      await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
-      await (await undo).finished();
-      await painted();
-      assert(Math.abs((await left()) - startX) < 1, "撤销后位置错误");
-      metrics.pointerDragUndo = true;
     }
     assert.deepEqual(errors, []);
     console.log(JSON.stringify(metrics));

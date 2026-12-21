@@ -86,6 +86,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::edit::gesture_begin,
         commands::edit::gesture_update,
         commands::edit::gesture_frame,
+        commands::edit::scene_interaction,
         commands::edit::gesture_end,
         commands::edit::gesture_cancel,
         commands::edit::undo,
@@ -399,6 +400,10 @@ mod tests {
                 json!({ "req": { "x": 40.0, "y": 20.0, "zoom": 1.0, "shift": false } }),
             ),
             (
+                "scene_interaction",
+                json!({"req":{"key":"expired","doc_id":"d","page_id":"p","action":{"kind":"zoom","request":{"zoom":1.0}}}}),
+            ),
+            (
                 "gesture_frame",
                 json!({"req":{"token":"expired","point":{"x":40.0,"y":20.0,"zoom":1.0}}}),
             ),
@@ -702,6 +707,11 @@ mod tests {
                 assert_eq!(docs[0]["title"], "桌面文档");
                 assert_eq!(docs[0]["open"], true);
                 assert_eq!(docs.as_array().expect("文档列表").len(), 1);
+            }
+            if *name == "scene_interaction" {
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                body["req"]["doc_id"] = scene["doc"]["id"].clone();
+                body["req"]["page_id"] = scene["page"]["id"].clone();
             }
             if *name == "doc_open" {
                 // 先新建第二份（它占住编辑器，第一份留在标签条上），再切回第一份

@@ -28,6 +28,7 @@ pub struct Editor {
     /// 进行中的手势（拖动 / 缩放 / 旋转 / 框选 / 连接线）。
     pub gesture: Option<Gesture>,
     pub(crate) gesture_token: String,
+    pub(crate) scene_base: std::cell::RefCell<Option<crate::engine::render::SceneBase>>,
     pub(crate) render_plan: Option<crate::engine::render::GestureRenderPlan>,
     /// 手势开始前的选择集与脏标记：取消手势（拖动中按 Esc）时一并还原。
     pub gesture_before: Option<(Vec<String>, bool)>,
@@ -59,6 +60,7 @@ impl Editor {
             paste_count: 0,
             gesture: None,
             gesture_token: String::new(),
+            scene_base: Default::default(),
             render_plan: None,
             gesture_before: None,
             guides: Vec::new(),

@@ -2,13 +2,14 @@ import { gestureScene } from "./gestureScene";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
 import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { ConnectorInsertRequest } from "@/lib/types/bindings/ConnectorInsertRequest";
+import type { InteractionAction } from "@/lib/types/bindings/InteractionAction";
 import type { GestureKind } from "@/lib/types/bindings/GestureKind";
 import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
@@ -67,6 +68,7 @@ import {
   undoToScene,
   updateGesture,
   updateGestureFrame,
+  sceneInteraction,
   docClose,
   docList,
   docOpen,
@@ -187,7 +189,44 @@ export function useEditorSession() {
     setError(null);
     return next;
   }, []);
-  const loadScene = useCallback((zoom: number) => apply(() => getScene(zoom)), [apply]);
+  const idleScene = useRef<SceneDto | null>(null);
+  useLayoutEffect(() => {
+    idleScene.current = scene?.scene_key && !scene.gesture_token ? scene : null;
+  }, [scene]);
+
+  const interact = useCallback(
+    async (action: InteractionAction, fallback: () => Promise<SceneDto>) => {
+      const base = idleScene.current;
+      if (!base?.scene_key) return fallback();
+      const epoch = gestureEpoch.current;
+      const frame = await sceneInteraction({
+        key: base.scene_key,
+        doc_id: base.doc.id,
+        page_id: base.page.id,
+        action,
+      });
+      if (epoch !== gestureEpoch.current) return base;
+      if (!frame) return fallback();
+      const next = gestureScene({ ...base, gesture_token: frame.token }, frame);
+      if (!next) return getScene(action.request.zoom);
+      next.gesture_token = frame.token || undefined;
+      if (action.kind === "begin") next.scene_key = undefined;
+      return next;
+    },
+    [],
+  );
+
+  // 只有缩放能复用旧图元。其他调用方重取场景可能是为同步会话外发生的修改。
+  const loadScene = useCallback(
+    (zoom: number, zoomOnly = false) =>
+      zoomOnly
+        ? apply(
+            () => interact({ kind: "zoom", request: { zoom } }, () => getScene(zoom)),
+            gestureEpoch.current,
+          )
+        : apply(() => getScene(zoom)),
+    [apply, interact],
+  );
   /** 插入图形。`within` 是当前可视区（页面坐标）：引擎找空位时不出它的范围；null 表示不限。 */
   const insert = useCallback(
     (
@@ -208,9 +247,14 @@ export function useEditorSession() {
   );
   /** 指针拾取：返回新场景（没点中任何元素时 selection 为空）。 */
   const pick = useCallback(
-    (x: number, y: number, zoom: number, additive: boolean) =>
-      apply(() => pickAt({ x, y, zoom, additive })),
-    [apply],
+    (x: number, y: number, zoom: number, additive: boolean, nested = false) => {
+      const request = { x, y, zoom, additive, ...(nested ? { nested: true } : {}) };
+      return apply(
+        () => interact({ kind: "pick", request }, () => pickAt(request)),
+        gestureEpoch.current,
+      );
+    },
+    [apply, interact],
   );
   const marquee = useCallback(
     (x: number, y: number, width: number, height: number, contains: boolean, zoom: number) =>
@@ -379,8 +423,9 @@ export function useEditorSession() {
       const epoch = gestureEpoch.current;
       // 开始时的场景就对应按下点（还没有位移，谈不上约束）
       appliedPoint.current = { x, y, free: true };
+      const request = copy ? { kind, x, y, zoom, copy: true } : { kind, x, y, zoom };
       const base = await apply(
-        () => beginGesture(copy ? { kind, x, y, zoom, copy: true } : { kind, x, y, zoom }),
+        () => interact({ kind: "begin", request }, () => beginGesture(request)),
         epoch,
       );
       if (epoch !== gestureEpoch.current) return null;
@@ -388,7 +433,7 @@ export function useEditorSession() {
       if (!base) appliedPoint.current = null;
       return base;
     },
-    [apply, dropGesture],
+    [apply, dropGesture, interact],
   );
 
   /** 手势帧：合并高频移动为「单在途请求、最新坐标胜出」。 */

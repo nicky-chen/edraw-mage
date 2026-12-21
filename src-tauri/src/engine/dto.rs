@@ -174,6 +174,31 @@ pub struct SceneDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub gesture_token: Option<String>,
+    // 大图静止时的内容基准，允许拾取、缩放和非结构性手势复用图元表。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub scene_key: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/SceneInteraction.ts")]
+pub struct SceneInteraction {
+    pub key: String,
+    pub doc_id: String,
+    pub page_id: String,
+    pub action: InteractionAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(tag = "kind", content = "request", rename_all = "snake_case")]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/InteractionAction.ts"
+)]
+pub enum InteractionAction {
+    Pick(PickRequest),
+    Zoom(SceneRequest),
+    Begin(GestureBeginRequest),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]

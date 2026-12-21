@@ -72,6 +72,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "gesture_begin",
     "gesture_update",
     "gesture_frame",
+    "scene_interaction",
     "gesture_end",
     "gesture_cancel",
     "undo",
@@ -273,6 +274,7 @@ pub(crate) fn commit_autosave(state: &mut EngineState) -> AppResult<()> {
         .editor
         .as_mut()
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
+    editor.scene_base.get_mut().take();
     editor.dirty = true;
     editor.numbers.update(&mut editor.doc);
     let doc = &editor.doc;
@@ -387,6 +389,10 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
     let items = render_page(page, &state.fonts);
 
     let content_bounds = crate::engine::render::content_extent(&items, None);
+    let baseline = (items.len() > 200 && editor.gesture.is_none())
+        .then(|| crate::engine::render::SceneBase::new(&items, content_bounds));
+    let scene_key = baseline.as_ref().map(|b| b.key.clone());
+    editor.scene_base.replace(baseline);
     let frame = scene_frame(editor, page, zoom, items, content_bounds)?;
     let context = field_context(state, &editor.doc)?;
     let pages = editor
@@ -430,6 +436,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         glue_points: frame.glue_points,
         waypoints: frame.waypoints,
         gesture_token: editor.gesture.as_ref().map(|_| frame.token),
+        scene_key,
         // 新文字的默认样式取应用设置（「选项」里的默认文字）
         text_defaults: state.settings.text.text_style(),
         connector_defaults: Some(state.settings.connector.clone()),
@@ -557,7 +564,11 @@ fn scene_frame(
     }
 
     Ok(crate::engine::dto::GestureFrame {
-        token: editor.gesture_token.clone(),
+        token: editor
+            .gesture
+            .as_ref()
+            .map(|_| editor.gesture_token.clone())
+            .unwrap_or_default(),
         doc_id: editor.doc.id.clone(),
         page_id: page.id.clone(),
         items,

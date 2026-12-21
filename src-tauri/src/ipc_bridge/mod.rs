@@ -259,6 +259,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("gesture_begin", |state, body| {
             bridge(state, body, "req", commands::edit::handle_gesture_begin)
         }),
+        ("scene_interaction", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_scene_interaction)
+        }),
         ("gesture_frame", |state, body| {
             bridge(state, body, "req", commands::edit::handle_gesture_frame)
         }),
