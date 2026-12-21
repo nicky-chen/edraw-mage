@@ -1663,6 +1663,19 @@
       "circle": "Circle"
     }
   },
+  "recovery": {
+    "search": "Search files",
+    "empty": "No files to recover",
+    "all": "Select all results",
+    "remove": "Remove from list",
+    "removeName": "Remove “{{name}}”",
+    "select": "Select “{{name}}”",
+    "count": "{{n}} selected",
+    "open": "Open selected",
+    "confirm": "Remove {{n}} items from recovery? Original documents and version history will be kept. They will reappear after the next edit.",
+    "confirmOne": "Remove “{{name}}” from recovery? The original document and version history will be kept. It will reappear after the next edit.",
+    "stale": "The list may have changed. Refresh and try again."
+  },
   "project": {
     "open": "Open project…",
     "name": "Name",

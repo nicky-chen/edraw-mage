@@ -1,3 +1,4 @@
+import { RecoveryDialog } from "./RecoveryDialog";
 import { ProjectContext } from "@/components/Projects";
 import {
   useContext,
@@ -14,7 +15,7 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "@/components/icons/Icon";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
-import { docList, project } from "@/lib/ipc";
+import { docList } from "@/lib/ipc";
 import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
 
 export interface OpenDialogProps {
@@ -49,15 +50,15 @@ function formatTime(millis: number, locale: string): string {
 export function OpenDialog({ open, onClose, onOpen, onNew, recovery }: OpenDialogProps) {
   // 关着就不渲染：每次打开都重新挂载下面的主体，重新取列表，过滤词从头来
   if (!open) return null;
-  return <OpenDialogBody recovery={recovery} onClose={onClose} onOpen={onOpen} onNew={onNew} />;
+  if (recovery) return <RecoveryDialog onClose={onClose} formatTime={formatTime} />;
+  return <OpenDialogBody onClose={onClose} onOpen={onOpen} onNew={onNew} />;
 }
 
 function OpenDialogBody({
   onClose,
   onOpen,
   onNew,
-  recovery,
-}: Pick<OpenDialogProps, "recovery" | "onClose" | "onOpen" | "onNew">) {
+}: Pick<OpenDialogProps, "onClose" | "onOpen" | "onNew">) {
   const { t, i18n } = useTranslation();
   const files = useContext(ProjectContext);
   const searchId = useId();
@@ -97,10 +98,8 @@ function OpenDialogBody({
   // 收起的在前、开着的在后；两组各自保持引擎给的顺序（收起的按最近修改、开着的按打开先后）
   const rows = useMemo(
     () =>
-      recovery
-        ? (docs ?? [])
-        : [...(docs ?? []).filter((doc) => !doc.open), ...(docs ?? []).filter((doc) => doc.open)],
-    [docs, recovery],
+      [...(docs ?? []).filter((doc) => !doc.open), ...(docs ?? []).filter((doc) => doc.open)],
+    [docs],
   );
   const visible =
     needle === "" ? rows : rows.filter((doc) => doc.title.toLowerCase().includes(needle));
@@ -115,17 +114,7 @@ function OpenDialogBody({
     setBusy(true);
     setOpenFailed(false);
     try {
-      if (recovery) {
-        const doc = docs?.find((row) => row.id === id);
-        if (!doc || !files) return setOpenFailed(true);
-        const name = Array.from(t("project.recovered", { title: doc.title }))
-          .slice(0, 100)
-          .join("");
-        const result = await project({ kind: "recover", id, name });
-        if (result.kind !== "opened") return setOpenFailed(true);
-        files.adopt(result);
-        onClose();
-      } else if (await onOpen(id)) onClose();
+      if (await onOpen(id)) onClose();
       else setOpenFailed(true);
     } catch {
       setOpenFailed(true);
@@ -179,7 +168,6 @@ function OpenDialogBody({
           <span className="min-w-0 flex-1">{t("openDialog.name")}</span>
           <span className="w-14 shrink-0 text-right">{t("openDialog.pages")}</span>
           <span className="w-40 shrink-0">{t("openDialog.modified")}</span>
-          {recovery && <span className="w-28 shrink-0" />}
         </div>
         <ul>
           {visible.map((doc) => (
@@ -207,7 +195,6 @@ function OpenDialogBody({
                 <span className="w-40 shrink-0 text-muted-foreground">
                   {formatTime(Number(doc.updated_at), i18n.language)}
                 </span>
-                {recovery && <span className="w-28 shrink-0 text-right text-primary">{t("project.copy")}</span>}
               </button>
             </li>
           ))}
@@ -218,15 +205,12 @@ function OpenDialogBody({
 
   return (
     <Modal
-      title={t(recovery ? "ribbon.fileRecovery" : "openDialog.title")}
+      title={t("openDialog.title")}
       onClose={() => {
         if (!busy) onClose();
       }}
       className="h-dialog-h w-dialog-w"
     >
-      {recovery && (
-        <p className="px-4 pt-3 text-xs text-muted-foreground">{t("project.recoverHint")}</p>
-      )}
       <div className="flex gap-3 shrink-0 border-b border-border px-4 py-3">
         <label
           htmlFor={searchId}
@@ -244,7 +228,7 @@ function OpenDialogBody({
             className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
           />
         </label>
-        {files && !recovery && (
+        {files && (
           <Button variant="outline" onClick={() => files.pick(false)}>
             {t("project.open")}
           </Button>
