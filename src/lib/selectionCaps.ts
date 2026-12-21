@@ -54,6 +54,10 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
   };
 }
 
+export function canSmartShape(scene: SceneDto | null) {
+  return !!scene?.selection?.smart;
+}
+
 /** 闭合轮廓、同层与保护状态由引擎一起判定。 */
 export function canBoolean(scene: SceneDto | null) {
   return scene?.selection?.can_boolean === true;

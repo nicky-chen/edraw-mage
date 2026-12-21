@@ -671,6 +671,9 @@ export function localAi(req: AiRequest) {
   return call<AiReply>("local_ai", { req });
 }
 
+export function smartPreview(req: Extract<ArrangeRequest["action"], { kind: "smart_shape" }>) {
+  return call<PagePreview | null>("smart_preview", { req });
+}
 export function layoutPreview(req:LayoutPlan){
  return call<LayoutPreview>("layout_preview",{req});
 }

@@ -139,6 +139,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "file_save",
     "fill_tile_catalog",
     "project",
+    "smart_preview",
     "layout_preview",
     "local_ai",
     "mermaid_parse",
@@ -452,6 +453,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         let (horizontal_gap, vertical_gap) = ops::selection_gaps(&bases);
         Some(SelectionBox {
             can_boolean: Some(crate::engine::boolean::eligible(page, &selected)),
+            smart: crate::engine::smart_shape::selection(page, &selected),
             can_raise: Some(can_raise),
             can_lower: Some(can_lower),
             horizontal_gap,

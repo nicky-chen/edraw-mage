@@ -134,6 +134,54 @@ pub struct LayoutPreview {
     pub page: crate::engine::dto::PagePreview,
     pub count: u32,
 }
+pub fn handle_smart_preview(
+    state: &mut EngineState,
+    req: ArrangeAction,
+) -> AppResult<Option<crate::engine::dto::PagePreview>> {
+    let ArrangeAction::SmartShape { source, rule } = req else {
+        return Ok(None);
+    };
+    let editor = state
+        .editor
+        .as_ref()
+        .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
+    let mut page = active_page(editor)?.clone();
+    let Some(changes) =
+        crate::engine::smart_shape::edit(&page, &expanded_selection(&page, editor), &source, rule)
+    else {
+        return Ok(None);
+    };
+    ops::apply_elements(&mut page.elements, &changes.elements);
+    let Some(group) = page
+        .elements
+        .iter()
+        .find(|e| e.base().id == source)
+        .and_then(|e| e.base().group_id.clone())
+    else {
+        return Ok(None);
+    };
+    page.elements
+        .retain(|e| e.base().group_id.as_ref() == Some(&group));
+    if let Some(fitted) = ops::fit_page_to_content(&page) {
+        page = fitted;
+    }
+    Ok(Some(super::doc::page_preview(
+        state,
+        editor.doc.active_page,
+        &page,
+        super::field_context(state, &editor.doc)?,
+    )))
+}
+
+#[tauri::command]
+pub fn smart_preview(
+    state: State<'_, SharedState>,
+    req: ArrangeAction,
+) -> AppResult<Option<crate::engine::dto::PagePreview>> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_smart_preview(&mut guard, req)
+}
+
 pub fn handle_layout_preview(
     state: &mut EngineState,
     req: crate::engine::layout::LayoutPlan,
@@ -176,6 +224,10 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         // （各命令只动未锁定的元素），选中框也不画缩放手柄
         // 对齐 / 分布与移动同形（都只改位置）：历史的种类得由命令给
         let kind = super::history::arrange_history_kind(&req.action);
+        let smart_source = match &req.action {
+            ArrangeAction::SmartShape { source, .. } => Some(source.clone()),
+            _ => None,
+        };
         let boolean = matches!(req.action, ArrangeAction::Boolean { .. });
         let select_first = matches!(
             req.action,
@@ -198,6 +250,22 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             Vec::new()
         };
         commit_change_with(editor, change, merge_key, kind)?;
+        if let Some(id) = smart_source {
+            let page = active_page(editor)?;
+            if let Some(group) = page
+                .elements
+                .iter()
+                .find(|e| e.base().id == id && editor.selection.contains(&id))
+                .and_then(|e| e.base().group_id.as_ref())
+            {
+                editor.selection = page
+                    .elements
+                    .iter()
+                    .filter(|e| e.base().group_id.as_ref() == Some(group))
+                    .map(|e| e.base().id.clone())
+                    .collect();
+            }
+        }
         if !inserted.is_empty() {
             editor.selection = inserted;
         }
@@ -278,6 +346,11 @@ fn plan_arrange(
         .map(|element| element.base().id.as_str())
         .collect();
     let change = match action {
+        ArrangeAction::SmartShape {
+            ref source,
+            ref rule,
+        } => crate::engine::smart_shape::edit(page, &selected, source, rule.clone())
+            .unwrap_or_default(),
         ArrangeAction::TopicNumbers { rule } => {
             crate::engine::topic_numbers::set(page, &selected, rule).unwrap_or_default()
         }
@@ -1440,6 +1513,99 @@ mod tests {
 
     fn arrange(state: &mut EngineState, action: ArrangeAction) -> SceneDto {
         handle_arrange(state, ArrangeRequest { action, zoom: 1.0 }).expect("排列")
+    }
+
+    fn smart(source: &str, count: u8) -> ArrangeAction {
+        use crate::engine::smart_shape::{SmartLayout, SmartRule};
+        ArrangeAction::SmartShape {
+            source: source.into(),
+            rule: SmartRule {
+                layout: SmartLayout::Linear,
+                count,
+                columns: 2,
+                vertical: false,
+                reverse: false,
+                gap_x: 10.,
+                gap_y: 20.,
+                angle: 0.,
+                sweep: 360.,
+                diameter: 200.,
+                odd: Some("#aabbcc".into()),
+                even: None,
+            },
+        }
+    }
+
+    #[test]
+    fn smart_preview_is_read_only_and_members_survive_reflow() {
+        let mut state = state_with_rects(1);
+        let before = snapshot(&state);
+        let id = &before[0].id;
+        let preview = handle_smart_preview(&mut state, smart(id, 4))
+            .unwrap()
+            .unwrap();
+        assert_eq!(preview.items.len(), 4);
+        assert_eq!(snapshot(&state), before);
+        let result = arrange(&mut state, smart(id, 4));
+        let ids = result.selection.unwrap().ids;
+        assert_eq!(ids.len(), 4);
+        assert_eq!(result.items[0].fill.as_deref(), Some("#aabbcc"));
+        assert_xy(&snapshot(&state)[3], 160., 10.);
+        let mut update = smart(id, 5);
+        if let ArrangeAction::SmartShape { rule, .. } = &mut update {
+            rule.odd = None;
+        }
+        let edited = arrange(&mut state, update);
+        assert_eq!(edited.selection.unwrap().ids[..4], ids);
+        assert_eq!(edited.items[0].fill, edited.items[1].fill);
+        assert_eq!(edited.items[0].fill, edited.items[4].fill);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(snapshot(&state).len(), 4);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(snapshot(&state), before);
+        handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        select(&mut state, &[0, 1, 2, 3]);
+        arrange(&mut state, ArrangeAction::Ungroup);
+        assert!(state.editor.unwrap().doc.pages[0].elements.iter().all(
+            |e| matches!(e,Element::Shape(s) if s.smart.is_none() && s.base.group_id.is_none())
+        ));
+    }
+
+    #[test]
+    fn smart_rejects_protected_sources_and_keeps_connected_members() {
+        use crate::engine::model::PortRef;
+        let mut state = state_with_rects(1);
+        let id = snapshot(&state)[0].id.clone();
+        arrange(&mut state, smart(&id, 65));
+        arrange(&mut state, smart(&id, 1));
+        arrange(&mut state, ArrangeAction::Lock);
+        arrange(&mut state, smart(&id, 4));
+        assert_eq!(page_len(&state), 1);
+        arrange(&mut state, ArrangeAction::Unlock);
+        arrange(&mut state, smart(&id, 4));
+        let last = snapshot(&state)[3].id.clone();
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(180., 30.),
+                end: Point::new(250., 30.),
+                connector: ConnectorKind::Straight,
+                zoom: 1.,
+            },
+        )
+        .unwrap();
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        let Element::Connector(c) = &mut page.elements[4] else {
+            panic!()
+        };
+        c.start = Endpoint::Port {
+            element_id: last,
+            port: PortRef::Auto,
+        };
+        select(&mut state, &[0, 1, 2, 3]);
+        let result = arrange(&mut state, smart(&id, 2));
+        assert_eq!(result.selection.unwrap().smart.unwrap().minimum, 4);
+        assert_eq!(page_len(&state), 5);
     }
 
     #[test]

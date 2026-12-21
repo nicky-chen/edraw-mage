@@ -471,6 +471,7 @@ mod tests {
                 outline: None,
                 task: None,
                 numbering: None,
+                smart: None,
             }));
         }
         doc

@@ -2487,5 +2487,31 @@
     "locked": "This text is protected from editing.",
     "full": "Your personal dictionary is full.",
     "failed": "Cannot check spelling. Try again."
+  },
+  "smart": {
+    "edit": "Edit smart shape",
+    "hint": "Select one or two ungrouped shapes on the same layer, or an existing smart shape.",
+    "source": "Repeating shape (required)",
+    "main": "Main shape (optional)",
+    "swap": "Swap main and repeating shapes",
+    "empty": "Select two shapes to include a main shape",
+    "preview": "Layout preview",
+    "failed": "Cannot preview this selection. Select the shapes again.",
+    "linear": "Linear",
+    "arc": "Arc",
+    "grid": "Grid",
+    "snake": "S-shaped",
+    "count": "Count",
+    "columns": "Columns",
+    "gap_x": "Horizontal gap",
+    "gap_y": "Vertical gap",
+    "diameter": "Diameter",
+    "angle": "Start angle",
+    "sweep": "Arc angle",
+    "vertical": "Vertical",
+    "reverse": "Reverse",
+    "odd": "Odd fill",
+    "even": "Even fill",
+    "limit": "At least {{n}} items are required to keep connected or protected shapes."
   }
 }

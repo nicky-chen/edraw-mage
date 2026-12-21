@@ -108,6 +108,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::export::file_save,
         commands::fill_tiles::fill_tile_catalog,
         commands::project::project,
+        commands::arrange::smart_preview,
         commands::arrange::layout_preview,
         commands::ai::local_ai,
         commands::mermaid::mermaid_parse,
@@ -459,6 +460,10 @@ mod tests {
             ("font_families", json!({})),
             // 应用设置：写入的是默认值，不影响后面命令的断言
             ("project", json!({"req":{"kind":"list","owner":null}})),
+            (
+                "smart_preview",
+                json!({"req":{"kind":"smart_shape","source":"","rule":{"layout":"grid","count":4,"columns":2,"vertical":false,"reverse":false,"gap_x":20,"gap_y":20,"sweep":360,"angle":0,"diameter":300}}}),
+            ),
             ("layout_preview", json!({"req":{"mode":"grid","gap":32}})),
             (
                 "doc_comments",

@@ -423,7 +423,8 @@ export interface EditorActions {
   openVertical: () => void;
   editEmbeddedImage: (id:string, href?:string|null) => boolean;
   openCapture: (fromFile?:boolean) => void;
-  openSpelling:()=>void;
+  openSpelling: () => void;
+  openSmartShape: () => void;
 }
 
 const noop = () => undefined;
@@ -564,7 +565,8 @@ const EMPTY_ACTIONS: EditorActions = {
   openVertical: noop,
   editEmbeddedImage: () => false,
   openCapture: noop,
-  openSpelling:noop,
+  openSpelling: noop,
+  openSmartShape: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

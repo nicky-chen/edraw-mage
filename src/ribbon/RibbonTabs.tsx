@@ -5,7 +5,7 @@ import { PageFieldMenu } from "./PageFieldMenu";
 import { PageSetupDialog } from "./PageSetupDialog";
 import { ProjectContext } from "@/components/Projects";
 import { TextSettingsDialog } from "./TextSettingsDialog";
-import { canSaveSymbol, selectionCaps, symbolEditCaps } from "@/lib/selectionCaps";
+import { canSaveSymbol, canSmartShape, selectionCaps, symbolEditCaps } from "@/lib/selectionCaps";
 import { DesignDefaults } from "./DesignDefaults";
 import {AiContext,AI_TASKS} from "@/components/LocalAi";
 import {Bot,Workflow,ImagePlus,ScanSearch,BookOpen,Scissors,Eraser,WandSparkles,TextCursor,ScanText} from "lucide-react";
@@ -22,7 +22,6 @@ import { cn } from "@/lib/utils";
 import { GridMenu } from "./GridSetup";
 import { toggleSolidBackground } from "./commandSearch";
 import { PageSetupButtons } from "./PageSettings";
-import { PlannedButton } from "./PlannedButton";
 import { BigButton, RibbonGroup, SmallButton } from "./RibbonControls";
 import {
   BigButtonTrigger,
@@ -717,7 +716,7 @@ function ViewTab() {
 
 function SymbolsTab() {
   const { t } = useTranslation();
-  const { tool, setTool, openLibraryDialog, newLibrary, toggleSymbolSheet, symbolSheetOpen, setDrawTool, drawTool, saveSelectionAsSymbol, scene } = useEditorActions();
+  const { tool, setTool, openLibraryDialog, newLibrary, toggleSymbolSheet, symbolSheetOpen, setDrawTool, drawTool, saveSelectionAsSymbol, openSmartShape, scene } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   return (
@@ -781,7 +780,9 @@ function SymbolsTab() {
         <SymbolPorts />
         <BigButton iconSize={20} icon="symbolData" label={b("symbolData")} active={!!symbolSheetOpen}
           onClick={toggleSymbolSheet} disabled={!symbolSheetOpen&&!canSaveSymbol(scene)} description={t("symbolSheet.choose")} />
-        <PlannedButton iconSize={20} icon="smartShape" label={b("smartShape")} />
+        <BigButton iconSize={20} icon="smartShape"
+          label={scene?.selection?.smart?.rule ? t("smart.edit") : b("smartShape")}
+          description={t("smart.hint")} disabled={!canSmartShape(scene)} onClick={openSmartShape} />
       </RibbonGroup>
       <RibbonGroup label={g("save")}>
         <BigButton iconSize={20} icon="saveSymbol" label={b("saveSymbol")}

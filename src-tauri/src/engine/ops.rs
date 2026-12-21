@@ -1798,7 +1798,10 @@ pub fn ungroup_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
 /// 改元素的组归属。
 pub fn set_group(element: &mut Element, group_id: Option<String>) {
     match element {
-        Element::Shape(shape) => shape.base.group_id = group_id,
+        Element::Shape(shape) => {
+            shape.smart = None;
+            shape.base.group_id = group_id;
+        }
         Element::Connector(connector) => connector.base.group_id = group_id,
         Element::Text(text) => text.base.group_id = group_id,
         Element::Image(image) => image.base.group_id = group_id,
@@ -1934,6 +1937,7 @@ mod tests {
                 outline: None,
                 task: None,
                 numbering: None,
+                smart: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2389,6 +2393,7 @@ mod tests {
                 outline: None,
                 task: None,
                 numbering: None,
+                smart: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2553,6 +2558,7 @@ mod tests {
                 outline: None,
                 task: None,
                 numbering: None,
+                smart: None,
             }));
         }
         (doc, "p1".to_string())

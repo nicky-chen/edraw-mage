@@ -317,6 +317,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             outline: None,
             task: None,
             numbering: None,
+            smart: None,
         }))
     }
 }

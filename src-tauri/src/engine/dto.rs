@@ -219,6 +219,9 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub can_boolean: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub smart: Option<super::smart_shape::SmartSelection>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -549,6 +552,10 @@ pub enum ArrangeAction {
     Task {
         id: String,
         action: super::gantt::TaskAction,
+    },
+    SmartShape {
+        source: String,
+        rule: super::smart_shape::SmartRule,
     },
     TopicNumbers {
         rule: Option<super::topic_numbers::TopicNumbering>,

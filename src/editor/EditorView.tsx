@@ -15,6 +15,7 @@ import { SlidesPanel } from "./SlidesPanel";
 import { PagePreviewStrip } from "./PagePreviewStrip";
 import { readGridNumbers } from "@/lib/gridSettings";
 import { GridSetupDialog } from "@/ribbon/GridSetup";
+import { SmartShapeDialog } from "./SmartShapeDialog";
 import {LayoutDialog} from "./LayoutDialog";
 import { AiContext,AiWorkspace } from "@/components/LocalAi";
 import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -386,6 +387,7 @@ export function EditorView({
 }: EditorViewProps) {
   const { t } = useTranslation();
   const ai=useContext(AiContext);
+  const [smartOpen, setSmartOpen] = useState(false);
   const [layoutOpen,setLayoutOpen]=useState(false);
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -1484,6 +1486,7 @@ export function EditorView({
     openLinkMapping: () => setLinkDialogOpen("mapping"),
     openAttachments: (id) => setAttachmentId(id ?? selectionFocus?.id),
     openNoteDialog: () => setNoteDialogOpen(true),
+    openSmartShape: () => setSmartOpen(true),
     openLayout:()=>setLayoutOpen(true),
     textDefaults, setTextDefaults,
     saveStyleDefault: async (req) => {
@@ -1804,6 +1807,9 @@ export function EditorView({
           replace={replaceText}
           goTo={goToHit}
         />
+        {smartOpen && scene?.selection?.smart && (
+          <SmartShapeDialog info={scene.selection.smart} close={() => setSmartOpen(false)} />
+        )}
         {layoutOpen&&<LayoutDialog close={()=>setLayoutOpen(false)}/>}
         {vectorOpen && <VectorTextDialog close={() => setVectorOpen(false)} />}
         {formulaOpen && <FormulaDialog initial={formulaOpen.spec} save={saveEmbedded(formulaOpen.id)} close={() => setFormulaOpen(undefined)} />}

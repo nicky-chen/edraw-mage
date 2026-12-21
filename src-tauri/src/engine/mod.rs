@@ -52,6 +52,7 @@ pub(crate) mod shape_numbers;
 pub mod shapes;
 pub mod slideshow;
 #[cfg_attr(not(test), allow(dead_code))]
+pub mod smart_shape;
 pub mod snap;
 pub mod stencil;
 pub mod symbol_sheet;

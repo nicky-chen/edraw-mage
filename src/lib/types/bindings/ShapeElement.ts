@@ -4,6 +4,7 @@ import type { CustomPort } from "./CustomPort";
 import type { ElementBase } from "./ElementBase";
 import type { ShapeKind } from "./ShapeKind";
 import type { ShapeStyle } from "./ShapeStyle";
+import type { SmartMember } from "./SmartMember";
 import type { TaskBar } from "./TaskBar";
 import type { TextProps } from "./TextProps";
 import type { TopicNumbering } from "./TopicNumbering";
@@ -28,4 +29,4 @@ text_frame?: Bounds,
 /**
  * 图形自带的单位框路径，优先于库符号和内置替身。
  */
-outline?: string, task?: TaskBar, numbering?: TopicNumbering, };
+outline?: string, task?: TaskBar, numbering?: TopicNumbering, smart?: SmartMember, };

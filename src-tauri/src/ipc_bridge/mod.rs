@@ -378,6 +378,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("project", |state, body| {
             bridge(state, body, "req", commands::project::handle_project)
         }),
+        ("smart_preview", |state, body| {
+            bridge(state, body, "req", commands::arrange::handle_smart_preview)
+        }),
         ("layout_preview", |state, body| {
             bridge(state, body, "req", commands::arrange::handle_layout_preview)
         }),

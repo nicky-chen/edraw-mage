@@ -1,5 +1,6 @@
 {
   "_doc": "文档内容用的颜色（图形填充、线条、文字色、阴影）。这是文档数据而不是界面配色：不走 Tailwind 令牌，默认值与主题色取自 DESIGN.md。界面颜色一律走令牌，不从这里取。主题颜色由引擎随主题下发（ThemeSummary.colors），不在这里。",
+  "smartShape": { "odd": "#CFE5FF", "even": "#D8F4EE" },
   "palette": [
     "#ffffff",
     "#191919",
