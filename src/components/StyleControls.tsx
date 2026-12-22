@@ -885,6 +885,59 @@ export interface ArrowValues {
   end: Arrowhead | null;
 }
 
+/** 选择作用端只改变本地显示，点倍率时才发对应字段的补丁。 */
+export function ArrowSizePicker({ value, onPick, disabled }: {
+  value: StrokePatch | null;
+  onPick: (patch: Partial<StrokePatch>) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const after = useAfterPick();
+  const [scope, setScope] = useState<"arrow_scale" | "begin_arrow_scale" | "end_arrow_scale">("arrow_scale");
+  const start = value?.begin_arrow_scale ?? value?.arrow_scale ?? 1;
+  const end = value?.end_arrow_scale ?? value?.arrow_scale ?? 1;
+  const active = !value ? null : scope === "begin_arrow_scale" ? start
+    : scope === "end_arrow_scale" ? end : start === end ? start : null;
+  return (
+    <div role="group" aria-label={t("ribbon.style.arrowSize")} className="space-y-1.5">
+      <div role="group" aria-label={t("ribbon.style.arrowScope")}
+        className="grid grid-cols-3 rounded-md bg-muted p-0.5">
+        {([
+          ["arrow_scale", t("ribbon.style.arrowBoth")],
+          ["begin_arrow_scale", t("ribbon.style.arrowStart")],
+          ["end_arrow_scale", t("ribbon.style.arrowEnd")],
+        ] as const).map(([field, label]) => (
+          <button key={field} type="button" disabled={disabled} aria-pressed={scope === field}
+            onClick={() => setScope(field)}
+            className={cn("h-6 rounded-sm text-menu hover:text-primary disabled:text-disabled",
+              scope === field && "bg-background text-primary ring-1 ring-border")}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-3 gap-1">
+        {ARROW_SCALES.map(scale => (
+          <button key={scale} type="button" disabled={disabled} aria-pressed={active === scale}
+            className={cn("flex flex-col items-center rounded-sm border py-1 text-xs tabular-nums hover:border-primary disabled:text-disabled",
+              active === scale ? "border-primary bg-accent text-primary" : "border-border")}
+            onClick={() => { onPick({ [scope]: scale }); after(); }}>
+            <svg aria-hidden="true" width="40" height="16" viewBox="0 0 40 16">
+              <path d="M2 8H38" stroke="currentColor" />
+              {scope !== "end_arrow_scale" && (
+                <path d="M0 0 5 -2.4 5 2.4Z" fill="currentColor" transform={`translate(2 8) scale(${scale})`} />
+              )}
+              {scope !== "begin_arrow_scale" && (
+                <path d="M0 0 -5 -2.4 -5 2.4Z" fill="currentColor" transform={`translate(38 8) scale(${scale})`} />
+              )}
+            </svg>
+            {scale * 100}%
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /**
  * 线条编辑：无线条 / 线条 → 颜色 → 粗细 → 线型 → 透明度（选择集里有连接线时再多出两端的箭头）。
  * 每次改动只给出改动的字段（多选时各个元素自己的颜色不会被别的元素覆盖）。
@@ -1069,13 +1122,7 @@ export function LineEditor({
             disabled={off}
           />
           <Caption>{t("ribbon.style.arrowSize")}</Caption>
-          <ChoiceGroup
-            label={t("ribbon.style.arrowSize")}
-            choices={ARROW_SCALES.map((scale) => ({ value: scale, label: scale * 100 + "%" }))}
-            value={arrows ? (value?.arrow_scale ?? 1) : null}
-            onPick={(arrow_scale) => stroke({ arrow_scale })}
-            disabled={off}
-          />
+          <ArrowSizePicker value={arrows ? value : null} onPick={stroke} disabled={off} />
         </>
       )}
       <Caption>{t("ribbon.style.compound")}</Caption>

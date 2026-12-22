@@ -438,6 +438,13 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub photo_rect: Option<[f64; 4]>,
+    // 独立设置时优先于两端共用的倍率。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub begin_arrow_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub end_arrow_scale: Option<f64>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -745,7 +752,7 @@ impl RenderItem {
         if let Element::Connector(c) = element {
             let arrow =
                 if c.style.begin_arrow != Arrowhead::None || c.style.end_arrow != Arrowhead::None {
-                    arrow_size(&c.style) * 1.2
+                    arrow_sizes(&c.style).into_iter().fold(0., f64::max) * 1.2
                 } else {
                     0.
                 };
@@ -1017,6 +1024,8 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         links: base.link.as_ref().and_then(|link| link.links.clone()),
         line_cap: None,
         arrow_scale: None,
+        begin_arrow_scale: None,
+        end_arrow_scale: None,
         compound: None,
         stroke_gradient: None,
         stroke_outline: None,
@@ -1468,6 +1477,8 @@ fn render_connector(
     item.stroke = connector.style.color.clone();
     item.line_cap = connector.style.line_cap;
     item.arrow_scale = connector.style.arrow_scale;
+    item.begin_arrow_scale = connector.style.begin_arrow_scale;
+    item.end_arrow_scale = connector.style.end_arrow_scale;
     item.stroke_width = connector.style.width;
     item.stroke_opacity = connector.style.opacity.clamp(0.0, 1.0);
     item.stroke_dasharray = dasharray(connector.style.dash, connector.style.width);
@@ -1932,7 +1943,7 @@ pub(crate) fn route_paths(
 ) -> (String, Option<String>) {
     let mut line = String::new();
     let mut marker = String::new();
-    let size = arrow_size(style);
+    let size = arrow_sizes(style);
     match route {
         Route::Polyline(points) => {
             if points.len() == 1 {
@@ -2011,8 +2022,9 @@ fn direction(a: Point, b: Point) -> Point {
 }
 
 /// 箭头尺寸随线宽微调（pt）。
-pub(crate) fn arrow_size(style: &super::model::LineStyle) -> f64 {
-    (style.width * 3.0).clamp(6.0, 12.0) * style.arrow_scale.unwrap_or(1.0).clamp(0.5, 3.0)
+pub(crate) fn arrow_sizes(style: &super::model::LineStyle) -> [f64; 2] {
+    let base = (style.width * 3.0).clamp(6.0, 12.0);
+    style.arrow_scales().map(|scale| base * scale)
 }
 
 /// 追加两端的箭头：实心的进 marker（填充绘制），开口的并入 line（描边绘制）。
@@ -2021,9 +2033,9 @@ pub(crate) fn append_arrows(
     marker: &mut String,
     begin: (Arrowhead, Point, Point),
     end: (Arrowhead, Point, Point),
-    size: f64,
+    sizes: [f64; 2],
 ) {
-    for (kind, tip, dir) in [begin, end] {
+    for ((kind, tip, dir), size) in [begin, end].into_iter().zip(sizes) {
         match kind {
             Arrowhead::None => {}
             Arrowhead::Open => {
@@ -4142,6 +4154,8 @@ mod tests {
                 stroke: Stroke {
                     line_cap: None,
                     arrow_scale: None,
+                    begin_arrow_scale: None,
+                    end_arrow_scale: None,
                     compound: None,
                     line_gradient: None,
                     color: "#0b5ed7".to_string(),

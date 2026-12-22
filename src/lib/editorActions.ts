@@ -609,6 +609,8 @@ export function strokePatch(patch: Partial<StrokePatch>): StrokePatch {
     ...(patch.clear_line_gradient ? { clear_line_gradient: true } : {}),
     ...(patch.line_cap !== undefined ? { line_cap: patch.line_cap } : {}),
     ...(patch.arrow_scale !== undefined ? { arrow_scale: patch.arrow_scale } : {}),
+    ...(patch.begin_arrow_scale !== undefined ? { begin_arrow_scale: patch.begin_arrow_scale } : {}),
+    ...(patch.end_arrow_scale !== undefined ? { end_arrow_scale: patch.end_arrow_scale } : {}),
     ...(patch.opacity !== undefined ? { opacity: patch.opacity } : {}),
   };
 }

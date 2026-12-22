@@ -660,6 +660,8 @@ pub fn capture_style(element: &Element, default_text: &str) -> Option<(&'static 
             let stroke = Stroke {
                 line_cap: l.line_cap,
                 arrow_scale: l.arrow_scale,
+                begin_arrow_scale: l.begin_arrow_scale,
+                end_arrow_scale: l.end_arrow_scale,
                 compound: l.compound,
                 line_gradient: l.line_gradient.clone(),
                 color: l.color.clone(),
@@ -687,6 +689,8 @@ fn ink(color: &str, width: f64, dash: DashStyle) -> Stroke {
     Stroke {
         line_cap: None,
         arrow_scale: None,
+        begin_arrow_scale: None,
+        end_arrow_scale: None,
         compound: None,
         line_gradient: None,
         color: color.to_string(),

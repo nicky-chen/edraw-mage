@@ -215,6 +215,20 @@ describe("styleOptions · 回显与合并", () => {
     });
   });
 
+  it("单端倍率沿用另一端，记忆两端后统一设置能清除独立值", () => {
+    const current = { color: "#191919", width: 1, dash: "solid" as const, arrow_scale: 2 };
+    const split = mergeStroke(current, { begin_arrow_scale: 0.75 });
+    expect(sameStroke(split, current)).toBe(false);
+    const read = parseLastUsedStyle({ stroke: split }).stroke;
+    expect(sameStroke(read, { ...current, arrow_scale: 1, begin_arrow_scale: 0.75, end_arrow_scale: 2 })).toBe(true);
+    const reset = mergeStroke(read, { arrow_scale: 1 });
+    expect(reset.begin_arrow_scale).toBeUndefined();
+    expect(reset.end_arrow_scale).toBeUndefined();
+    expect(strokePatch({ end_arrow_scale: 3 })).toEqual({
+      color: null, width: null, dash: null, end_arrow_scale: 3,
+    });
+  });
+
   it("在现有线条上改几个字段，补成整套", () => {
     const current = { color: "#191919", width: 1, dash: "solid" as const, opacity: 1 };
     expect(mergeStroke(current, { dash: "dash" })).toEqual({

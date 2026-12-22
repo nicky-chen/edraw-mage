@@ -344,6 +344,33 @@ try {
       const enlarged=await editStyle(twice);
       assert.equal(enlarged.arrow_scale,2);
       assert.notEqual(enlarged.marker_path,curve.marker_path);
+      {
+        const arrowSizes = async () => {
+          const menu = await paletteMenu("线条");
+          await menu.getByRole("menuitem", { name: "箭头", exact: true }).hover();
+          const group = menu.getByRole("group", { name: "箭头大小" });
+          await group.waitFor();
+          return (name) => group.getByRole("button", { name, exact: true });
+        };
+        const single = await arrowSizes();
+        await single("终点").click();
+        assert.equal(await single("200%").getAttribute("aria-pressed"), "true");
+        await snap("arrow-end");
+        const resized = await editStyle(single("75%"));
+        assert.equal(resized.begin_arrow_scale, 2);
+        assert.equal(resized.end_arrow_scale, 0.75);
+        assert.notEqual(resized.marker_path, enlarged.marker_path);
+        const check = await arrowSizes();
+        assert.equal(await check("两端").getAttribute("aria-pressed"), "true");
+        assert.equal(await check("75%").getAttribute("aria-pressed"), "false");
+        await check("起点").click();
+        assert.equal(await check("200%").getAttribute("aria-pressed"), "true");
+        await check("终点").click();
+        assert.equal(await check("75%").getAttribute("aria-pressed"), "true");
+        await p.keyboard.press("Escape");
+        await p.keyboard.press("Escape");
+        assert.equal((await revertStyle()).marker_path, enlarged.marker_path);
+      }
       assert.equal((await revertStyle()).marker_path,curve.marker_path);
       await clearDrawing();
       const shapes = await open("形状");

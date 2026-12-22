@@ -2,7 +2,7 @@ import { RibbonBranch } from "./RibbonBranch";
 import type { FillTone } from "@/lib/types/bindings/FillTone";
 import { useState, useRef, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { WidthGlyph, DashGlyph, ArrowGlyph } from "@/components/StyleControls";
+import { WidthGlyph, DashGlyph, ArrowGlyph, ArrowSizePicker } from "@/components/StyleControls";
 import { NumberField } from "@/components/ui/NumberField";
 import {
   LINE_WIDTHS,
@@ -10,7 +10,6 @@ import {
   LINE_WIDTH_MAX,
   LINE_DASHES,
   ARROWHEADS,
-  ARROW_SCALES,
 } from "@/lib/styleOptions";
 import { styleChange, useEditorActions } from "@/lib/editorActions";
 import { cn } from "@/lib/utils";
@@ -98,23 +97,16 @@ function Cascade({
           );
         })}
       {family === "arrows" && (
-        <div role="group" aria-label={t("ribbon.style.arrowSize")}>
-          <p className="px-2 py-1 text-tertiary">{t("ribbon.style.arrowSize")}</p>
-          {ARROW_SCALES.map((scale) =>
-            option(
-              scale * 100 + "%",
-              <svg aria-hidden="true" width="40" height="20" viewBox="0 0 40 20">
-                <path d="M2 10h35" stroke="currentColor" />
-                <path
-                  d="M0 0 -6 -3 -6 3Z"
-                  fill="currentColor"
-                  transform={"translate(38 10) scale(" + scale + ")"}
-                />
-              </svg>,
-              sel.focus?.kind === "connector" && (stroke.arrow_scale ?? 1) === scale,
-              () => patchStroke({ arrow_scale: scale }),
-            ),
-          )}
+        <div className="px-1 pb-1">
+          <p className="px-1 py-1 text-tertiary">{t("ribbon.style.arrowSize")}</p>
+          <ArrowSizePicker
+            value={sel.focus?.kind === "connector" ? stroke : null}
+            onPick={patch => {
+              patchStroke(patch);
+              dismiss();
+              close();
+            }}
+          />
         </div>
       )}
     </>

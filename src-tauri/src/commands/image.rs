@@ -1163,6 +1163,8 @@ mod tests {
             Some(StrokePatch {
                 line_cap: None,
                 arrow_scale: None,
+                begin_arrow_scale: None,
+                end_arrow_scale: None,
                 compound: None,
                 line_gradient: None,
                 clear_line_gradient: None,
@@ -1429,6 +1431,8 @@ mod tests {
             Some(StrokePatch {
                 line_cap: None,
                 arrow_scale: None,
+                begin_arrow_scale: None,
+                end_arrow_scale: None,
                 compound: None,
                 line_gradient: None,
                 clear_line_gradient: None,
@@ -1455,6 +1459,8 @@ mod tests {
             Some(StrokePatch {
                 line_cap: None,
                 arrow_scale: None,
+                begin_arrow_scale: None,
+                end_arrow_scale: None,
                 compound: None,
                 line_gradient: None,
                 clear_line_gradient: None,
@@ -1493,6 +1499,8 @@ mod tests {
             Some(StrokePatch {
                 line_cap: None,
                 arrow_scale: None,
+                begin_arrow_scale: None,
+                end_arrow_scale: None,
                 compound: None,
                 line_gradient: None,
                 clear_line_gradient: None,

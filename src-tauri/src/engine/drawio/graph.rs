@@ -225,6 +225,8 @@ impl<'a, 'i> Cell<'a, 'i> {
                 * (self.num("opacity", 100.)? / 100.).clamp(0., 1.),
             line_cap: None,
             arrow_scale: None,
+            begin_arrow_scale: None,
+            end_arrow_scale: None,
             compound: None,
             line_gradient: None,
         })

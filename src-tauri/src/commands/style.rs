@@ -337,6 +337,8 @@ fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
     let mut stroke = Stroke {
         line_cap: line.line_cap,
         arrow_scale: line.arrow_scale,
+        begin_arrow_scale: line.begin_arrow_scale,
+        end_arrow_scale: line.end_arrow_scale,
         compound: line.compound,
         line_gradient: line.line_gradient.clone(),
         color: line.color.clone(),
@@ -352,8 +354,16 @@ fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
     line.line_cap = stroke.line_cap;
     line.compound = stroke.compound;
     line.line_gradient = stroke.line_gradient;
-    if let Some(scale) = patch.arrow_scale.filter(|s| s.is_finite()) {
-        line.arrow_scale = (scale != 1.0).then(|| scale.clamp(0.5, 3.0));
+    let valid = |value: Option<f64>| value.filter(|n| n.is_finite()).map(|n| n.clamp(0.5, 3.));
+    let both = valid(patch.arrow_scale);
+    let begin = valid(patch.begin_arrow_scale).or(both);
+    let end = valid(patch.end_arrow_scale).or(both);
+    if begin.is_some() || end.is_some() {
+        let [a, b] = line.arrow_scales();
+        let (a, b) = (begin.unwrap_or(a), end.unwrap_or(b));
+        line.arrow_scale = (a == b && a != 1.).then_some(a);
+        line.begin_arrow_scale = (a != b).then_some(a);
+        line.end_arrow_scale = (a != b).then_some(b);
     }
 }
 
@@ -766,6 +776,8 @@ fn line_to_stroke(line: &LineStyle) -> Stroke {
     Stroke {
         line_cap: line.line_cap,
         arrow_scale: None,
+        begin_arrow_scale: None,
+        end_arrow_scale: None,
         compound: line.compound,
         line_gradient: line.line_gradient.clone(),
         color: line.color.clone(),
@@ -1073,6 +1085,8 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    begin_arrow_scale: None,
+                    end_arrow_scale: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -1181,6 +1195,8 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    begin_arrow_scale: None,
+                    end_arrow_scale: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -2082,6 +2098,55 @@ mod tests {
     }
 
     #[test]
+    fn independent_arrow_scales_preserve_the_other_end_and_round_trip() {
+        let (mut state, _) = state_with_connector();
+        let change = |stroke| {
+            let mut req = none_fill_request();
+            req.fill = None;
+            req.stroke = Some(serde_json::from_value(stroke).unwrap());
+            req.begin_arrow = Some(crate::engine::model::Arrowhead::Triangle);
+            req
+        };
+        let both = style(&mut state, change(serde_json::json!({"arrow_scale": 2})));
+        let split = style(
+            &mut state,
+            change(serde_json::json!({"begin_arrow_scale": 0.25})),
+        );
+        let line = &split.items[2];
+        assert_eq!(line.begin_arrow_scale, Some(0.5));
+        assert_eq!(line.end_arrow_scale, Some(2.));
+        assert_eq!(line.arrow_scale, None);
+        let markers = |i: &crate::engine::render::RenderItem| {
+            i.marker_path
+                .as_ref()
+                .unwrap()
+                .split('M')
+                .skip(1)
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let first = markers(&both.items[2]);
+        let second = markers(line);
+        assert_ne!(first[0], second[0]);
+        assert_eq!(first[1], second[1]);
+        let loaded = state.db.load_document(&split.doc.id).unwrap().unwrap();
+        let svg = crate::engine::render::page_svg_fragment(&loaded.pages[0], &state.fonts);
+        assert!(svg.contains(line.marker_path.as_ref().unwrap()));
+        let other = style(
+            &mut state,
+            change(serde_json::json!({"end_arrow_scale": 3})),
+        );
+        assert_eq!(markers(&other.items[2])[0], second[0]);
+        assert_ne!(markers(&other.items[2])[1], second[1]);
+        let reset = style(&mut state, change(serde_json::json!({"arrow_scale": 1})));
+        assert_eq!(reset.items[2].begin_arrow_scale, None);
+        assert_eq!(reset.items[2].end_arrow_scale, None);
+        let undo =
+            crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.items[2].marker_path, other.items[2].marker_path);
+    }
+
+    #[test]
     fn line_ends_follow_arrow_geometry_and_undo() {
         use crate::engine::model::LineCap;
         let (mut state, _) = state_with_connector();
@@ -2095,6 +2160,8 @@ mod tests {
                 opacity: None,
                 line_cap: Some(cap),
                 arrow_scale: Some(scale),
+                begin_arrow_scale: None,
+                end_arrow_scale: None,
                 compound: None,
                 line_gradient: None,
                 clear_line_gradient: None,
@@ -2212,6 +2279,8 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    begin_arrow_scale: None,
+                    end_arrow_scale: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -2341,6 +2410,8 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    begin_arrow_scale: None,
+                    end_arrow_scale: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -2464,6 +2535,8 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    begin_arrow_scale: None,
+                    end_arrow_scale: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -2533,6 +2606,8 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    begin_arrow_scale: None,
+                    end_arrow_scale: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -2646,6 +2721,8 @@ mod tests {
                     stroke: Some(StrokePatch {
                         line_cap: None,
                         arrow_scale: None,
+                        begin_arrow_scale: None,
+                        end_arrow_scale: None,
                         compound: None,
                         line_gradient: None,
                         clear_line_gradient: None,
@@ -2677,6 +2754,8 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    begin_arrow_scale: None,
+                    end_arrow_scale: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -3167,6 +3246,8 @@ mod tests {
                 stroke: Some(StrokePatch {
                     line_cap: None,
                     arrow_scale: None,
+                    begin_arrow_scale: None,
+                    end_arrow_scale: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -3216,6 +3297,8 @@ mod tests {
             opacity: None,
             line_cap: None,
             arrow_scale: Some(2.0),
+            begin_arrow_scale: None,
+            end_arrow_scale: None,
             compound: None,
             line_gradient: None,
             clear_line_gradient: None,

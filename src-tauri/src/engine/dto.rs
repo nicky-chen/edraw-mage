@@ -790,6 +790,13 @@ pub struct StrokePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub clear_line_gradient: Option<bool>,
+    // 独立设置时优先于两端共用的倍率。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub begin_arrow_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub end_arrow_scale: Option<f64>,
 }
 
 /// `element_style_set` 入参：对当前选择集改样式；为 `None` 的项不改。

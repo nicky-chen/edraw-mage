@@ -586,6 +586,8 @@ impl Sketch {
         shape.style.stroke = Stroke {
             line_cap: None,
             arrow_scale: None,
+            begin_arrow_scale: None,
+            end_arrow_scale: None,
             compound: None,
             line_gradient: None,
             color: spec
@@ -728,6 +730,8 @@ impl Sketch {
             style: LineStyle {
                 line_cap: None,
                 arrow_scale: None,
+                begin_arrow_scale: None,
+                end_arrow_scale: None,
                 compound: None,
                 line_gradient: None,
                 color: self.theme.default_scheme().connector.to_string(),

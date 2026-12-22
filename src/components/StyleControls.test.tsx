@@ -558,6 +558,14 @@ describe("LineEditor", () => {
     expect(onChange).toHaveBeenLastCalledWith({ line_cap: "square" });
     fireEvent.click(screen.getByRole("button", { name: "150%" }));
     expect(onChange).toHaveBeenLastCalledWith({ arrow_scale: 1.5 });
+    const sizes = within(screen.getByRole("group", { name: "箭头大小" }));
+    fireEvent.click(sizes.getByRole("button", { name: "起点" }));
+    expect(onChange).toHaveBeenCalledTimes(2);
+    fireEvent.click(sizes.getByRole("button", { name: "75%" }));
+    expect(onChange).toHaveBeenLastCalledWith({ begin_arrow_scale: 0.75 });
+    fireEvent.click(sizes.getByRole("button", { name: "终点" }));
+    fireEvent.click(sizes.getByRole("button", { name: "300%" }));
+    expect(onChange).toHaveBeenLastCalledWith({ end_arrow_scale: 3 });
     fireEvent.click(screen.getByRole("button", { name: "#c0392b" }));
     expect(onChange).toHaveBeenLastCalledWith({ color: "#c0392b", opacity: 1 });
     fireEvent.click(screen.getByRole("button", { name: "双线" }));

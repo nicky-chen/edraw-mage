@@ -185,9 +185,11 @@ export const COMPOUND_LINES = ["single", "double", "triple"] as const;
 function lineEnds({
   line_cap,
   arrow_scale,
+  begin_arrow_scale,
+  end_arrow_scale,
   compound,
   line_gradient,
-}: Pick<StrokePatch, "line_cap" | "arrow_scale" | "compound" | "line_gradient">) {
+}: Pick<StrokePatch, "line_cap" | "arrow_scale" | "begin_arrow_scale" | "end_arrow_scale" | "compound" | "line_gradient">) {
   return {
     ...(compound ? { compound } : {}),
     ...(line_gradient
@@ -195,6 +197,8 @@ function lineEnds({
       : {}),
     ...(line_cap !== undefined ? { line_cap } : {}),
     ...(arrow_scale !== undefined ? { arrow_scale } : {}),
+    ...(begin_arrow_scale !== undefined ? { begin_arrow_scale } : {}),
+    ...(end_arrow_scale !== undefined ? { end_arrow_scale } : {}),
   };
 }
 
@@ -258,7 +262,8 @@ export function sameStroke(a: StrokePatch | null, b: StrokePatch | null): boolea
     sameColor(a.line_gradient?.to, b.line_gradient?.to) &&
     a.line_gradient?.angle === b.line_gradient?.angle &&
     (a.line_cap ?? "round") === (b.line_cap ?? "round") &&
-    (a.arrow_scale ?? 1) === (b.arrow_scale ?? 1) &&
+    (a.begin_arrow_scale ?? a.arrow_scale ?? 1) === (b.begin_arrow_scale ?? b.arrow_scale ?? 1) &&
+    (a.end_arrow_scale ?? a.arrow_scale ?? 1) === (b.end_arrow_scale ?? b.arrow_scale ?? 1) &&
     (a.dash ?? "solid") === (b.dash ?? "solid") &&
     toOpacityPercent(a.opacity ?? 1) === toOpacityPercent(b.opacity ?? 1)
   );
@@ -339,6 +344,10 @@ export function mergeStroke(current: StrokePatch | null, patch: Partial<StrokePa
     ...lineEnds({
       ...current,
       ...patch,
+      ...(patch.arrow_scale === undefined ? {} : {
+        begin_arrow_scale: patch.begin_arrow_scale,
+        end_arrow_scale: patch.end_arrow_scale,
+      }),
       line_gradient: patch.clear_line_gradient
         ? undefined
         : (patch.line_gradient ?? current?.line_gradient),
@@ -452,6 +461,10 @@ function readFill(value: unknown): Fill | null {
   };
 }
 
+function readArrowScale(value: unknown) {
+  return typeof value === "number" && value >= 0.5 && value <= 3 ? value : undefined;
+}
+
 /** 读回一份线条：颜色与粗细缺一不可。 */
 function readStroke(value: unknown): StrokePatch | null {
   if (!isRecord(value) || typeof value.color !== "string") return null;
@@ -464,10 +477,9 @@ function readStroke(value: unknown): StrokePatch | null {
     dash: dash as DashStyle,
     ...lineEnds({
       line_cap: LINE_CAPS.find((v) => v === value.line_cap),
-      arrow_scale:
-        typeof value.arrow_scale === "number" && value.arrow_scale >= 0.5 && value.arrow_scale <= 3
-          ? value.arrow_scale
-          : undefined,
+      arrow_scale: readArrowScale(value.arrow_scale),
+      begin_arrow_scale: readArrowScale(value.begin_arrow_scale),
+      end_arrow_scale: readArrowScale(value.end_arrow_scale),
       compound: COMPOUND_LINES.find((v) => v === value.compound),
       line_gradient:
         isRecord(value.line_gradient) &&
