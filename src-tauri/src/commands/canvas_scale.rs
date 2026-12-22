@@ -510,3 +510,113 @@ fn local_route_updates_match_full_repaint() {
         }
     }
 }
+
+#[test]
+fn flow_preview_matches_settled_page_through_interaction_and_full_update() {
+    use crate::engine::{model::LineJumpStyle, render};
+    for jump in [None, Some(LineJumpStyle::Arc), Some(LineJumpStyle::Gap)] {
+        let mut state = EngineState::in_memory();
+        commands::templates::handle_doc_new_from_template(
+            &mut state,
+            from_value(json!({"template":"order","zoom":1})).unwrap(),
+        )
+        .unwrap();
+        let editor = state.editor.as_mut().unwrap();
+        let page = &mut editor.doc.pages[0];
+        page.line_jump = jump;
+        page.auto_expand = false;
+        let original_count = page.elements.len();
+        connect_groups(page, 36);
+        for e in &mut page.elements[original_count..] {
+            crate::engine::protection::base_mut(e).y += 1200.;
+        }
+        let pay = &page.elements[2].base();
+        let (x, y) = (pay.x, pay.y);
+        editor.selection = vec![pay.id.clone()];
+        editor.numbers.update(&mut editor.doc);
+        state.db.save_document(&editor.doc).unwrap();
+        let scene = commands::scene_snapshot(&state, 1.).unwrap();
+        let run = |state: &mut EngineState, key: &str, kind: &str, request| {
+            edit::handle_scene_interaction(state,from_value(json!({"key":key,"doc_id":scene.doc.id,"page_id":scene.page.id,"action":{"kind":kind,"request":request}})).unwrap()).unwrap().unwrap()
+        };
+        let mut key = scene.scene_key.unwrap();
+        for finish in ["cancel", "end"] {
+            let start = run(
+                &mut state,
+                &key,
+                "begin",
+                json!({"kind":{"kind":"move"},"x":x,"y":y,"zoom":1}),
+            );
+            let frame = |state: &mut EngineState, point| {
+                edit::handle_gesture_frame(
+                    state,
+                    from_value(json!({"token":start.token,"point":point})).unwrap(),
+                )
+                .unwrap()
+                .unwrap()
+            };
+            let point = json!({"x":354,"y":585,"zoom":1,"snap":false});
+            let initial = frame(&mut state, point.clone());
+            assert!(initial.items.len() < original_count);
+            let home = frame(&mut state, json!({"x":x,"y":y,"zoom":1,"snap":false}));
+            for item in &home.items {
+                assert_eq!(item, scene.items.iter().find(|e| e.id == item.id).unwrap());
+            }
+            let last = frame(&mut state, point.clone());
+            assert_eq!(last.items, initial.items);
+            let editor = state.editor.as_ref().unwrap();
+            let live = render::render_page(&editor.doc.pages[0], &state.fonts);
+            assert!(
+                last.items.iter().any(|item| live
+                    .iter()
+                    .any(|old| old.id == item.id && old.ends != item.ends)),
+                "测试落点必须触发换边"
+            );
+            let done = run(&mut state, &start.token, finish, point.clone());
+            key = done.scene_key.unwrap();
+            let after =
+                render::render_page(&state.editor.as_ref().unwrap().doc.pages[0], &state.fonts);
+            if finish == "cancel" {
+                assert!(done.items.is_empty());
+                assert_eq!(after, scene.items);
+            } else {
+                assert_eq!(last.items, done.items);
+                assert_eq!(last.content_bounds, done.content_bounds);
+                for (original, item) in scene.items.iter().zip(after) {
+                    assert_eq!(
+                        last.items
+                            .iter()
+                            .find(|v| v.id == item.id)
+                            .unwrap_or(original),
+                        &item
+                    );
+                }
+                assert_eq!(done.history.unwrap().undo[0].count, 1);
+            }
+        }
+        let restored =
+            edit::handle_undo(&mut state, from_value(json!({"zoom":1})).unwrap()).unwrap();
+        assert_eq!(restored.items, scene.items);
+        for kind in [
+            json!({"kind":"move"}),
+            json!({"kind":"resize","handle":"se"}),
+            json!({"kind":"rotate"}),
+        ] {
+            edit::handle_gesture_begin(
+                &mut state,
+                from_value(json!({"kind":kind,"x":x,"y":y,"zoom":1})).unwrap(),
+            )
+            .unwrap();
+            let point = json!({"x":354,"y":585,"zoom":1,"snap":false});
+            let preview =
+                edit::handle_gesture_update(&mut state, from_value(point.clone()).unwrap())
+                    .unwrap();
+            let settled = edit::handle_gesture_end(&mut state, from_value(point).unwrap()).unwrap();
+            assert_ne!(scene.items, settled.items);
+            assert_eq!(preview.items, settled.items);
+            let restored =
+                edit::handle_undo(&mut state, from_value(json!({"zoom":1})).unwrap()).unwrap();
+            assert_eq!(restored.items, scene.items);
+        }
+    }
+}

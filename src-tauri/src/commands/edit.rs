@@ -1083,16 +1083,7 @@ pub fn handle_gesture_frame(
         .render_plan
         .as_ref()
         .expect("手势开始时已生成渲染计划");
-    // 预览不写回页面。图形位置及原始端口仍是下一帧吸附与最终提交的唯一输入。
-    let draft = match editor.gesture {
-        Some(Gesture::Move { .. }) => editor
-            .history
-            .gesture_snapshot()
-            .and_then(|before| crate::engine::flow_routing::preview(page, before)),
-        _ => None,
-    };
-    let page = draft.as_ref().unwrap_or(page);
-    let (items, bounds) = plan.frame(page, &state.fonts);
+    let (items, bounds) = plan.preview_frame(page, &state.fonts, editor.history.gesture_snapshot());
     editor.graph.borrow_mut().patch(&items);
     super::scene_frame(editor, page, p.zoom, items, bounds).map(Some)
 }

@@ -44,7 +44,7 @@ pub struct PageJumps {
     /// 页面的跳线样式；`None`（不画）时什么都不求。
     style: Option<LineJumpStyle>,
     /// 页面上每条连接线的路线（按元素 id）。求交叉得把全页的线都布出来，渲染连接线时就复用
-    /// 这一份、不再各布一遍；页面没开跳线样式时为空。
+    /// 这一份、不再各布一遍；没开跳线时只保存自动选边的预览路线。
     routes: HashMap<String, Route>,
     /// 要画记号的连接线（按元素 id）与它的记号。
     marks: HashMap<String, Vec<Span>>,
@@ -82,32 +82,40 @@ impl PageJumps {
     /// 逐条与别的折线求交（先按外接框粗筛）。
     pub fn of(page: &Page) -> Self {
         let index = page.line_jump.and_then(|_| render::RouteIndex::build(page));
-        Self::build(page, index.map(std::sync::Arc::new), None)
+        Self::build(page, index.map(std::sync::Arc::new), None, HashMap::new())
     }
-    pub(super) fn batch(page: &Page) -> Self {
-        Self::build(
-            page,
-            render::RouteIndex::build(page).map(std::sync::Arc::new),
-            None,
-        )
+    pub(super) fn batch(
+        page: &Page,
+        preview: Option<(&super::flow_routing::Preview, &[Element])>,
+    ) -> Self {
+        let index = render::RouteIndex::build(page).map(std::sync::Arc::new);
+        let routes = preview
+            .map(|(plan, before)| plan.routes(page, before, index.as_deref()))
+            .unwrap_or_default();
+        Self::build(page, index, None, routes)
     }
     pub(super) fn subset(
         page: &Page,
         index: std::sync::Arc<render::RouteIndex>,
         routes: Vec<(usize, Route)>,
     ) -> Self {
-        Self::build(page, Some(index), Some(routes))
+        Self::build(page, Some(index), Some(routes), HashMap::new())
     }
     fn build(
         page: &Page,
         index: Option<std::sync::Arc<render::RouteIndex>>,
         subset: Option<Vec<(usize, Route)>>,
+        mut preview: HashMap<usize, Route>,
     ) -> Self {
         let Some(style) = page.line_jump else {
             return Self {
                 index,
                 style: None,
-                routes: HashMap::new(),
+                routes: preview
+                    .into_iter()
+                    .chain(subset.into_iter().flatten())
+                    .map(|(i, r)| (page.elements[i].base().id.clone(), r))
+                    .collect(),
                 marks: HashMap::new(),
             };
         };
@@ -120,7 +128,12 @@ impl PageJumps {
                     let Element::Connector(c) = e else {
                         return None;
                     };
-                    Some((slot, render::indexed_route(page, c, index.as_deref())))
+                    Some((
+                        slot,
+                        preview
+                            .remove(&slot)
+                            .unwrap_or_else(|| render::indexed_route(page, c, index.as_deref())),
+                    ))
                 })
                 .collect()
         });

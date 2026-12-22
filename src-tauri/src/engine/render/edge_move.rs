@@ -101,12 +101,16 @@ impl EdgeMove {
         page: &Page,
         measurer: &dyn TextMeasurer,
         plan: &GestureRenderPlan,
+        preview: Option<(&crate::engine::flow_routing::Preview, &[Element])>,
     ) -> Option<(Vec<RenderItem>, Option<Bounds>)> {
         let mut dirty = self.touched.borrow_mut();
         let window = super::super::geom::element_bounds(page.elements[self.node].base());
         dirty.extend(self.corridors.query(window).into_iter().map(|e| e.0));
         // 跳线可能换归属。把旧路线与新路线相交的邻居一起纳入，并求相交关系的闭包。
         // 极密的连通图直接退回全页的批量路径，限制求闭包的开销。
+        let mut preview = preview
+            .map(|(flow, before)| flow.routes(page, before, Some(&self.index)))
+            .unwrap_or_default();
         let mut routes = Vec::new();
         if page.line_jump.is_some() {
             if dirty.len() > 128 {
@@ -119,7 +123,9 @@ impl EdgeMove {
                 .collect();
             for &i in dirty.iter() {
                 if let Element::Connector(c) = &page.elements[i] {
-                    let route = indexed_route(page, c, Some(&self.index));
+                    let route = preview
+                        .remove(&i)
+                        .unwrap_or_else(|| indexed_route(page, c, Some(&self.index)));
                     pending.push(route_bounds(&route));
                     routes.push((i, route));
                 }
@@ -138,6 +144,7 @@ impl EdgeMove {
                 }
             }
         }
+        routes.extend(preview);
         routes.sort_unstable_by_key(|(slot, _)| *slot);
         let jumps = line_jump::PageJumps::subset(page, self.index.clone(), routes);
         let items: Vec<_> = dirty

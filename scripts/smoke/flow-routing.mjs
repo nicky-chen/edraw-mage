@@ -6,17 +6,26 @@ import { chromium } from "playwright-core";
 import { withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-route-"));
-const db = join(root, "flow.db");
 const native = process.env.EM_NATIVE === "1";
 const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
 const paths = (scene) => scene.items.filter((e) => e.kind === "connector")
-  .map(({ id, ends, path, raw_text }) => ({ id, ends, path, raw_text }));
+  .map(({ id, x, y, ends, path, marker_path, raw_text, text_box }) =>
+    ({ id, x, y, ends, path, marker_path, raw_text, text_box }));
 const node = (scene, text) => scene.items.find((e) => e.raw_text === text);
 const zoom = 1;
-try {
+async function check(large) {
+  const db = join(root, large ? "large.db" : "flow.db");
   const expected = await withBridge(db, async (call, url) => {
     const title = "流程图移动回归";
     let state = await call("doc_new_from_template", { template: "order", title, zoom });
+    if (large) {
+      // 13 组独立的图，超过轻量手势和局部连线索引的两个门槛。
+      for (let i = 1; i <= 12; i++) {
+        state = await call("template_insert", { template: "order", at: { x: 297.5 + (i % 5) * 680, y: 421 + Math.floor(i / 5) * 900 }, zoom });
+      }
+      assert.equal(state.items.length, 208);
+      assert.equal(paths(state).length, 104);
+    }
     async function place(text, x, y) {
       const e = node(state, text);
       await call("selection_set", { ids: [e.id], zoom });
@@ -48,6 +57,16 @@ try {
       return [pt.x, pt.y];
     }, [x, y]);
     const response = (cmd) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd));
+    const finish = (kind) => large
+      ? p.waitForResponse((r) => r.url().endsWith("/ipc/scene_interaction") &&
+          r.request().postDataJSON().req.action.kind === kind)
+      : response("gesture_" + kind);
+    const merge = (frame) => {
+      if (!large) return frame;
+      assert(frame && frame.items.length < 16, "大图拖动只应返回局部变化");
+      const updates = new Map(frame.items.map((e) => [e.id, e]));
+      return { ...frame, items: state.items.map((e) => updates.get(e.id) ?? e) };
+    };
     const drag = async () => {
       await p.mouse.move(...await xy(pay.x + 45, pay.y + 22));
       await p.mouse.down();
@@ -67,27 +86,27 @@ try {
         return g && !g.closest("[data-move-preview]") &&
           [...g.querySelectorAll("path")].some(el => el.getAttribute("d") === path);
       }), changed);
-      return paths(frame);
+      return paths(merge(frame));
     };
     await drag();
-    const cancelled = response("gesture_cancel");
+    const cancelled = finish("cancel");
     await p.keyboard.press("Escape");
     await p.mouse.up();
     await p.keyboard.up("Alt");
-    assert.deepEqual(paths(await (await cancelled).json()), before);
+    assert.deepEqual(paths(merge(await (await cancelled).json())), before);
     await p.locator("[data-move-preview]").waitFor({ state: "detached" });
     assert.equal(await p.locator("[data-route-preview]").count(), 0);
     const preview = await drag();
     const shot = async (phase) => {
       if (process.env.EM_SHOTS) await page.screenshot({
-        path: join(process.env.EM_SHOTS, (native ? "gpu-" : "svg-") + phase + ".png"),
+        path: join(process.env.EM_SHOTS, (native ? "gpu-" : "svg-") + (large ? "large-" : "") + phase + ".png"),
       });
     };
     await shot("rerouting");
-    const released = response("gesture_end");
+    const released = finish("end");
     await p.mouse.up();
     await p.keyboard.up("Alt");
-    const after = await (await released).json();
+    const after = merge(await (await released).json());
     assert.equal(after.history.undo.length, state.history.undo.length + 1);
     assert.equal(after.history.undo[0].count, 1);
     const moved = node(after, "在线支付");
@@ -98,18 +117,20 @@ try {
     if (native) await gpu.waitFor();
     await shot("routed");
     assert.deepEqual(lines.map((e) => e.id), before.map((e) => e.id));
-    const up = lines.find(({ ends: [a,b] }) =>
-      Math.abs(a.y - moved.y) < 0.01 && Math.abs(b.y - pick.y - pick.height) < 0.01);
-    assert(up && up.ends[0].y > up.ends[1].y);
-    assert.equal(up.path.split("L").length, 4);
-    assert.equal(node(after, "到货后").path.split("L").length, 2);
-    const notice = node(after, "到货后").ends[1];
-    const delivery = node(after, "物流配送");
-    const outgoing = lines.find(({ ends: [a, b] }) =>
-      Math.abs(a.x - pick.x - pick.width) < 0.01 &&
-      Math.abs(b.x - delivery.x - delivery.width) < 0.01);
-    assert(outgoing && outgoing.ends[0].y - notice.y >= 12, "进线与出线分开");
-    assert.equal(outgoing.path.split("L").length, 4);
+    if (!large) {
+      const up = lines.find(({ ends: [a,b] }) =>
+        Math.abs(a.y - moved.y) < 0.01 && Math.abs(b.y - pick.y - pick.height) < 0.01);
+      assert(up && up.ends[0].y > up.ends[1].y);
+      assert.equal(up.path.split("L").length, 4);
+      assert.equal(node(after, "到货后").path.split("L").length, 2);
+      const notice = node(after, "到货后").ends[1];
+      const delivery = node(after, "物流配送");
+      const outgoing = lines.find(({ ends: [a, b] }) =>
+        Math.abs(a.x - pick.x - pick.width) < 0.01 &&
+        Math.abs(b.x - delivery.x - delivery.width) < 0.01);
+      assert(outgoing && outgoing.ends[0].y - notice.y >= 12, "进线与出线分开");
+      assert.equal(outgoing.path.split("L").length, 4);
+    }
     const undo = response("undo");
     await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
     assert.deepEqual(paths(await (await undo).json()), before);
@@ -124,7 +145,11 @@ try {
   await withBridge(db, async (call) => {
     assert.deepEqual(paths(await call("doc_restore", { zoom })), expected);
   });
-  console.log(native ? "GPU" : "SVG", "流程图换位、取消、撤销、重做和重启恢复通过");
+  console.log(native ? "GPU" : "SVG", large ? 208 : 16, "流程图换位、取消、撤销、重做和重启恢复通过");
+}
+try {
+  await check(false);
+  await check(true);
 } finally {
   await browser.close();
   rmSync(root, { recursive: true, force: true });

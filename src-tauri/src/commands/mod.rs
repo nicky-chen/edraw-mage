@@ -47,7 +47,7 @@ use crate::engine::model::{Document, Element, Page, ShapeKind};
 use crate::engine::ops::{self, apply_elements, ChangeSet, PageChange};
 use crate::engine::ports as port_geometry;
 use crate::engine::protection::{unit_permissions, ProtectionAspect};
-use crate::engine::render::{presented_base, render_page};
+use crate::engine::render::{presented_base, render_preview};
 use crate::engine::text::TextMeasurer;
 use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, Gesture};
@@ -404,7 +404,12 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         .as_ref()
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
     let page = active_page(editor)?;
-    let items = render_page(page, &state.fonts);
+    let items = render_preview(
+        page,
+        &state.fonts,
+        editor.render_plan.as_ref(),
+        editor.history.gesture_snapshot(),
+    );
     editor
         .graph
         .replace(crate::engine::scene::SceneGraph::build(page, &items));

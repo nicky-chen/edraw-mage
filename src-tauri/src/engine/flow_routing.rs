@@ -1,5 +1,5 @@
 //! 流程图的自动端口。只改变连接点，不重建边，箭头、标注、关系仍属于原线。
-//! 预览只改副本，落位时写入文档，渲染、命中、导出和撤销都读取同一对端口。
+//! 预览只返回路线，落位时写入文档，渲染、命中、导出和撤销都读取同一对端口。
 use super::{
     geom::{hit, Point},
     layers,
@@ -109,23 +109,105 @@ pub(super) fn automatic(e: &Element) -> bool {
     matches!(e, Element::Connector(c) if [&c.start,&c.end].iter().all(|end| matches!(end, Endpoint::Port {port:PortRef::Flow{..},..})))
 }
 
-// 与落位共用小页全局选边。拖回起点时必须恢复原端口，不能因预览改变撤销内容。
-// 大页不复制整页，继续使用增量布线计划，收尾时再优化局部端口。
 const LOCAL_THRESHOLD: usize = 200;
-pub(crate) fn preview(page: &Page, before: &[Element]) -> Option<Page> {
-    if page.elements.len() >= LOCAL_THRESHOLD
-        || before.len() != page.elements.len()
-        || !page.elements.iter().any(automatic)
-        || !before.iter().zip(&page.elements).any(|(a, b)| {
-            matches!((a, b), (Element::Shape(_), Element::Shape(_)))
-                && a.base().id == b.base().id
-                && geometry(a) != geometry(b)
-        })
-    {
-        return None;
+
+fn touches(c: &ConnectorElement, ids: &HashSet<&str>) -> bool {
+    [&c.start, &c.end].into_iter().any(
+        |end| matches!(end, Endpoint::Port{element_id,..} if ids.contains(element_id.as_str())),
+    )
+}
+
+// 预览与提交都按页面顺序考虑候选。大页只保留关联边及与其共享节点的占位线。
+fn scope(
+    page: &Page,
+    local: Option<&HashSet<&str>>,
+    slots: impl Iterator<Item = usize> + Clone,
+) -> Vec<usize> {
+    let mut neighbors = HashSet::new();
+    for i in slots.clone() {
+        let e = &page.elements[i];
+        let Element::Connector(c) = e else { continue };
+        if automatic(e) && local.is_none_or(|ids| touches(c, ids)) {
+            if local.is_none() {
+                return slots
+                    .filter(|&i| matches!(page.elements[i], Element::Connector(_)))
+                    .collect();
+            }
+            for endpoint in [&c.start, &c.end] {
+                if let Endpoint::Port { element_id, .. } = endpoint {
+                    neighbors.insert(element_id.as_str());
+                }
+            }
+        }
     }
-    let mut draft = page.clone();
-    reroute(&mut draft, None).then_some(draft)
+    if neighbors.is_empty() {
+        return Vec::new();
+    }
+    slots
+        .filter(|&i| matches!(&page.elements[i],Element::Connector(c) if touches(c,&neighbors)))
+        .collect()
+}
+
+#[derive(Debug)]
+pub(super) struct Preview {
+    nodes: Vec<usize>,
+    edges: Vec<usize>,
+}
+
+impl Preview {
+    pub(super) fn new(page: &Page, moving: &HashSet<&str>) -> Option<Self> {
+        let nodes: Vec<_> = page
+            .elements
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, e)| {
+                (matches!(e, Element::Shape(_)) && moving.contains(e.base().id.as_str()))
+                    .then_some(slot)
+            })
+            .collect();
+        if nodes.is_empty() {
+            return None;
+        }
+        let local = (page.elements.len() >= LOCAL_THRESHOLD).then_some(moving);
+        let edges = scope(page, local, 0..page.elements.len());
+        (!edges.is_empty()).then_some(Self { nodes, edges })
+    }
+
+    // 多选中有的节点受保护或拖回原点。这一帧只按真正变化的几何选边。
+    pub(super) fn routes(
+        &self,
+        page: &Page,
+        before: &[Element],
+        index: Option<&RouteIndex>,
+    ) -> HashMap<usize, Route> {
+        if before.len() != page.elements.len() {
+            return HashMap::new();
+        }
+        let moved: HashSet<_> = self
+            .nodes
+            .iter()
+            .filter_map(|&slot| {
+                let (a, b) = (&before[slot], &page.elements[slot]);
+                (a.base().id == b.base().id && geometry(a) != geometry(b))
+                    .then_some(b.base().id.as_str())
+            })
+            .collect();
+        if moved.is_empty() {
+            return HashMap::new();
+        }
+        let local = (page.elements.len() >= LOCAL_THRESHOLD).then_some(&moved);
+        let subset;
+        let slots = if local.is_some() && moved.len() != self.nodes.len() {
+            subset = scope(page, local, self.edges.iter().copied());
+            &subset
+        } else {
+            &self.edges
+        };
+        solve(page, local, slots, index)
+            .into_iter()
+            .map(|(i, c)| (i, Route::Polyline(c.points)))
+            .collect()
+    }
 }
 
 pub(crate) fn settle(page: &mut Page, change: &ChangeSet) -> bool {
@@ -284,50 +366,47 @@ fn reroute(page: &mut Page, change: Option<&ChangeSet>) -> bool {
                 .map(|e| e.id.as_str())
                 .collect::<HashSet<_>>()
         });
-    let touches = |c: &ConnectorElement, ids: &HashSet<&str>| {
-        [&c.start, &c.end].into_iter().any(
-            |end| matches!(end, Endpoint::Port{element_id,..} if ids.contains(element_id.as_str())),
-        )
-    };
-    let affected = |c: &ConnectorElement| local.as_ref().is_none_or(|ids| touches(c, ids));
-    // 共享端口的邻边保留为已占用通道。无需把大图中每条无关边再布一次。
-    let mut neighbors = HashSet::new();
-    for e in &page.elements {
-        let Element::Connector(c) = e else { continue };
-        if automatic(e) && affected(c) {
-            for endpoint in [&c.start, &c.end] {
-                if let Endpoint::Port { element_id, .. } = endpoint {
-                    neighbors.insert(element_id.as_str());
-                }
-            }
-        }
-    }
-    if neighbors.is_empty() {
+    let slots = scope(page, local.as_ref(), 0..page.elements.len());
+    if slots.is_empty() {
         return false;
     }
-    let mut direct = Vec::new();
     let index = RouteIndex::build(page);
+    let mut changed = false;
+    for (i, choice) in solve(page, local.as_ref(), &slots, index.as_ref()) {
+        if let Element::Connector(c) = &mut page.elements[i] {
+            changed |= set_ports(c, choice.ports);
+        }
+    }
+    changed
+}
+
+fn solve(
+    page: &Page,
+    local: Option<&HashSet<&str>>,
+    slots: &[usize],
+    index: Option<&RouteIndex>,
+) -> Vec<(usize, Choice)> {
+    let mut direct = Vec::new();
+
     let mut edges = Vec::new();
     let mut reserved = Vec::new();
-    for (i, e) in page.elements.iter().enumerate() {
+    for &i in slots {
+        let e = &page.elements[i];
         let Element::Connector(c) = e else { continue };
-        if automatic(e) && affected(c) && eligible(page, e) {
-            if let Some(choices) = candidates(page, c, index.as_ref()) {
+        if automatic(e) && local.is_none_or(|ids| touches(c, ids)) && eligible(page, e) {
+            if let Some(choices) = candidates(page, c, index) {
                 if choices.len() == 1 {
                     let direct_line = choices.into_iter().next().unwrap();
-                    direct.push((i, direct_line.ports));
-                    reserved.push(direct_line.points);
+                    reserved.push(direct_line.points.clone());
+                    direct.push((i, direct_line));
                 } else {
                     edges.push((i, choices));
                 }
                 continue;
             }
         }
-        if (local.is_none() || touches(c, &neighbors))
-            && !layers::is_hidden(page, e)
-            && c.connector == ConnectorKind::Orthogonal
-        {
-            if let Route::Polyline(points) = indexed_route(page, c, index.as_ref()) {
+        if !layers::is_hidden(page, e) && c.connector == ConnectorKind::Orthogonal {
+            if let Route::Polyline(points) = indexed_route(page, c, index) {
                 reserved.push(points)
             }
         }
@@ -343,15 +422,19 @@ fn reroute(page: &mut Page, change: Option<&ChangeSet>) -> bool {
         }
     }
     if best.0 >= CROSSING {
-        separate(page, index.as_ref(), &mut best.1, &reserved);
+        separate(page, index, &mut best.1, &reserved);
     }
-    let mut changed = false;
-    for (i, ports) in best.1.into_iter().map(|s| (s.slot, s.ports)).chain(direct) {
-        if let Element::Connector(c) = &mut page.elements[i] {
-            changed |= set_ports(c, ports);
-        }
-    }
-    changed
+    direct.extend(best.1.into_iter().map(|s| {
+        (
+            s.slot,
+            Choice {
+                ports: s.ports,
+                points: s.points.into_owned(),
+                cost: s.cost,
+            },
+        )
+    }));
+    direct
 }
 
 struct Selected<'a> {
@@ -568,24 +651,56 @@ mod tests {
         let mut doc = order();
         initialize(&mut doc);
         let mut page = doc.pages.remove(0);
-        let original = page.clone();
-        assert!(preview(&page, &original.elements).is_none());
-        swapped(&mut page);
-        let moved = page.clone();
-        let draft = preview(&page, &original.elements).unwrap();
-        assert_eq!(page, moved);
-        let change =
-            crate::engine::ops::diff_elements(&page.id, &original.elements, &page.elements);
-        assert!(settle(&mut page, &change));
-        assert_eq!(draft, page);
-        assert_eq!(route(&draft, 15).len(), 2);
-        let mut large = moved;
-        large
-            .elements
-            .resize(LOCAL_THRESHOLD, original.elements[0].clone());
-        let mut before = original.elements;
-        before.resize(LOCAL_THRESHOLD, before[0].clone());
-        assert!(preview(&large, &before).is_none());
+        for count in [
+            16,
+            LOCAL_THRESHOLD - 1,
+            LOCAL_THRESHOLD,
+            LOCAL_THRESHOLD + 1,
+        ] {
+            while page.elements.len() < count {
+                let mut node = page.elements[0].clone();
+                let base = base_mut(&mut node);
+                base.id = super::super::model::new_id();
+                base.x = 3000. + 200. * page.elements.len() as f64;
+                page.elements.push(node);
+            }
+            let original = page.clone();
+            let moving = [2, 3, 12, 0]
+                .map(|i| original.elements[i].base().id.as_str())
+                .into_iter()
+                .collect();
+            let plan = Preview::new(&page, &moving).unwrap();
+            assert!(plan.routes(&page, &original.elements, None).is_empty());
+            swapped(&mut page);
+            let moved = page.clone();
+            let index = RouteIndex::build(&page);
+            let routes = plan.routes(&page, &original.elements, index.as_ref());
+            assert_eq!(page, moved);
+            let change =
+                crate::engine::ops::diff_elements(&page.id, &original.elements, &page.elements);
+            assert!(settle(&mut page, &change));
+            assert!(!routes.is_empty());
+            for (i, e) in page
+                .elements
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| automatic(e))
+            {
+                let shown = routes
+                    .get(&i)
+                    .cloned()
+                    .unwrap_or_else(|| indexed_route(&moved, line(&moved, i), None));
+                assert_eq!(
+                    shown,
+                    indexed_route(&page, line(&page, i), None),
+                    "count={count} slot={i}"
+                );
+                if !routes.contains_key(&i) {
+                    assert_eq!(*e, moved.elements[i]);
+                }
+            }
+            page = original;
+        }
     }
 
     #[test]

@@ -493,10 +493,20 @@ const CONNECTOR_LABEL_SAMPLES: usize = 24;
 /// 渲染整页（按绘制顺序）。页面元素按层分段（见 [`super::layers`]），上层的自然盖住下层的；
 /// 隐藏的层里的元素不画。
 pub fn render_page(page: &Page, measurer: &dyn TextMeasurer) -> Vec<RenderItem> {
+    render_preview(page, measurer, None, None)
+}
+
+pub(crate) fn render_preview(
+    page: &Page,
+    measurer: &dyn TextMeasurer,
+    plan: Option<&GestureRenderPlan>,
+    before: Option<&[Element]>,
+) -> Vec<RenderItem> {
     let mut tasks = false;
     let mut items = render_elements(
         page,
         measurer,
+        plan.and_then(|plan| plan.flow.as_ref()).zip(before),
         page.elements
             .iter()
             .filter(|e| !layers::is_hidden(page, e))
@@ -548,6 +558,7 @@ impl SceneBase {
 #[derive(Debug)]
 pub(crate) struct GestureRenderPlan {
     edges: Option<edge_move::EdgeMove>,
+    flow: Option<super::flow_routing::Preview>,
     pub indexed_move: Option<usize>,
     indices: Vec<usize>,
     fixed: Option<Bounds>,
@@ -581,6 +592,7 @@ impl GestureRenderPlan {
     pub fn single_move(index: usize, fixed: Option<Bounds>) -> Self {
         Self {
             edges: None,
+            flow: None,
             indexed_move: Some(index),
             indices: vec![index],
             fixed,
@@ -641,6 +653,7 @@ impl GestureRenderPlan {
         }
         Self {
             edges: None,
+            flow: super::flow_routing::Preview::new(page, moving),
             indexed_move: None,
             indices,
             fixed,
@@ -678,10 +691,19 @@ impl GestureRenderPlan {
         page: &Page,
         measurer: &dyn TextMeasurer,
     ) -> (Vec<RenderItem>, Option<Bounds>) {
+        self.preview_frame(page, measurer, None)
+    }
+    pub(crate) fn preview_frame(
+        &self,
+        page: &Page,
+        measurer: &dyn TextMeasurer,
+        before: Option<&[Element]>,
+    ) -> (Vec<RenderItem>, Option<Bounds>) {
+        let preview = self.flow.as_ref().zip(before);
         if let Some(result) = self
             .edges
             .as_ref()
-            .and_then(|edges| edges.frame(page, measurer, self))
+            .and_then(|edges| edges.frame(page, measurer, self, preview))
         {
             return result;
         }
@@ -702,6 +724,7 @@ impl GestureRenderPlan {
         let items = render_elements(
             page,
             measurer,
+            preview,
             self.indices.iter().map(|&i| &page.elements[i]),
         );
         let bounds = content_extent(&items, self.fixed);
@@ -806,13 +829,14 @@ pub(crate) fn content_extent(items: &[RenderItem], fixed: Option<Bounds>) -> Opt
         .fold(fixed, |bounds, item| Some(item.within_content(bounds)))
 }
 
-pub(crate) fn render_elements<'a>(
+fn render_elements<'a>(
     page: &Page,
     measurer: &dyn TextMeasurer,
+    preview: Option<(&super::flow_routing::Preview, &[Element])>,
     elements: impl Iterator<Item = &'a Element>,
 ) -> Vec<RenderItem> {
     // 跳线样式：整页只求一次交叉，每条连接线各取自己的跨线记号
-    let jumps = line_jump::PageJumps::batch(page);
+    let jumps = line_jump::PageJumps::batch(page, preview);
     let labels = super::topic_numbers::labels(page);
     elements
         .map(|element| {
@@ -1448,18 +1472,25 @@ fn render_connector(
     measurer: &dyn TextMeasurer,
     jumps: &line_jump::PageJumps,
 ) -> RenderItem {
-    let (start, end, _, _) = match &jumps.index {
-        Some(idx) => resolve_ends(
-            idx.targets(page, &connector.start),
-            idx.targets(page, &connector.end),
-            connector,
-        ),
-        None => connector_ends(&page.elements, connector),
+    // 自动线在预览时只替换绘制路线，端点和标注也必须跟随这条路线。
+    let route = jumps.route_of(page, connector);
+    let (start, end) = match &route {
+        Route::Polyline(points) if points.len() >= 2 => (points[0], points[points.len() - 1]),
+        _ => {
+            let (start, end, _, _) = match &jumps.index {
+                Some(idx) => resolve_ends(
+                    idx.targets(page, &connector.start),
+                    idx.targets(page, &connector.end),
+                    connector,
+                ),
+                None => connector_ends(&page.elements, connector),
+            };
+            (start, end)
+        }
     };
     // 跳线样式：页面开了，自动布线的直角折线就在与别的连接线交叉处画跨线记号（弧 / 断口）。
     // 路径与标注位置都按画出来的线（`line_jump`）；位置与尺寸仍取路线的包围盒——记号最多探出
     // 路线一点，选中框、框选、吸附照旧按不带记号的路线算
-    let route = jumps.route_of(page, connector);
     let bounds = route_bounds(&route);
     let origin = Point::new(bounds.min_x, bounds.min_y);
     let drawn = jumps.drawn(connector, &route);
