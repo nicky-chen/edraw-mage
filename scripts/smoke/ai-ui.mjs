@@ -1,3 +1,4 @@
+import { useSvgFixture } from "./bridge.mjs";
 import { chromium } from "playwright-core";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -14,6 +15,7 @@ export async function exercise(origin, url, call, png) {
       await p.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
   };
   try {
+    await useSvgFixture(call);
     await p.goto(origin);
     await p.getByRole("tab", { name: "首页", exact: true }).click();
     await p.getByRole("navigation").getByRole("button", { name: "AI", exact: true }).click();

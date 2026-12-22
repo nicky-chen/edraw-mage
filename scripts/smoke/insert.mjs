@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 const dir = mkdtempSync(join(tmpdir(), "em-insert-"));
 const db = join(dir, "sheet.db");
 try {
@@ -26,6 +26,7 @@ try {
         if (process.env.EM_SHOTS)
           await p.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
       };
+      await useSvgFixture(call);
       await p.goto(url);
       await press("新建");
 

@@ -142,7 +142,7 @@ export const DEFAULT_VIEW: ViewSettings = {
   gridAuto: true,
   gridNumbers: GRID_DEFAULTS,
   noteDisplay: "icon",
-  nativeCanvas: false,
+  nativeCanvas: true,
   pinLaneTitles: false,
 };
 

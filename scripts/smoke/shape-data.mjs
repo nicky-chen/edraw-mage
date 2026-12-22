@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import JSZip from "jszip";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 const dir = mkdtempSync(join(tmpdir(), "em-properties-"));
 const db = join(dir, "test.db");
 const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
@@ -42,6 +42,7 @@ try {
         zoom: 1,
         exact: true,
       });
+    await useSvgFixture(call);
     await p.goto(url);
     await p.getByRole("tab", { name: "未命名文档", exact: true }).click();
     const figures = p.locator("[data-canvas=page] g[data-element-id]");

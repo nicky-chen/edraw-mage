@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
 try {
@@ -15,6 +15,7 @@ try {
     p.on("request", (req) => {
       if (req.postData()?.includes(secret)) sent = true;
     });
+    await useSvgFixture(call);
     await p.goto(url);
     await b("订单处理流程").click();
     await p.locator("[data-element-id]").first().waitFor();

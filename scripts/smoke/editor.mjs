@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 const dir = mkdtempSync(join(tmpdir(), "em-editor-"));
 try {
   await withBridge(join(dir, "test.db"), async (call, url) => {
@@ -22,6 +22,7 @@ try {
         if (process.env.EM_SHOTS)
           await p.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
       };
+      await useSvgFixture(call);
       await p.goto(url);
       await button("订单处理流程").waitFor();
       const hero = await p.locator("[data-view=start] main section").first().boundingBox();

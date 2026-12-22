@@ -103,6 +103,11 @@ try {
     const target = p.locator('[data-canvas="content"] [data-element-id="' + a + '"]');
     const path = target.locator("path").first();
     const opacity = () => path.evaluate((el) => getComputedStyle(el).opacity);
+    // 首次启动不手动切换，确认 GPU 已真正呈现，且没有隐藏的普通图形副本。
+    await gpu();
+    assert.equal(await control.getAttribute("data-renderer"), "gpu");
+    assert.equal(await target.count(), 0);
+    await mode(false);
     await target.waitFor();
     assert.equal(await opacity(), "1");
     await mode(true);
@@ -207,11 +212,16 @@ try {
     await p.mouse.up();
     assert((await (await boxEnd).json()).selection.ids.includes(a));
     await tab("空白对照").click();
+    await p.locator('[data-renderer="idle"]').waitFor();
     await p.locator("canvas[data-native-canvas]").waitFor({ state: "detached" });
     assert.equal(await p.locator("canvas[data-native-canvas]").count(), 0);
     await tab(title).click();
     await checkPixel();
     await mode(false);
+    assert.equal(await opacity(), "1");
+    await p.reload();
+    await tab(title).click();
+    await p.locator('[data-renderer="svg"]').waitFor();
     assert.equal(await opacity(), "1");
     await p.route("**/ipc/native_canvas", (route) =>
       route.fulfill({ status: 503, body: "unavailable" }),
@@ -223,6 +233,11 @@ try {
       .locator('[data-element-id="' + b + '"]')
       .first()
       .click();
+    assert.match(await control.innerText(), /SVG 回退/);
+    await p.unroute("**/ipc/native_canvas");
+    await p.reload();
+    await tab(title).click();
+    await gpu();
     assert.deepEqual(errors, []);
     await p.close();
     console.log(

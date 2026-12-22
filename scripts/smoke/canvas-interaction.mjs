@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-canvas-"));
 const db = join(root, "test.db");
@@ -57,17 +57,13 @@ try {
     const errors = [];
     p.setDefaultTimeout(5500);
     p.on("pageerror", (e) => errors.push(e.message));
+    const native = process.env.EM_NATIVE === "1";
+    if (!native) await useSvgFixture(call);
     await p.goto(url);
     await p.getByRole("tab", { name, exact: true }).click();
     const page = p.locator('[data-canvas="page"]');
     await page.waitFor();
-    const native = process.env.EM_NATIVE === "1";
     if (native) {
-      await p.locator("[data-renderer]").click();
-      await p
-        .getByText(/原生 GPU/)
-        .last()
-        .click();
       await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
     }
     const shot = async (state) => {

@@ -83,7 +83,7 @@ it("仅保留一个在途请求和最新视口，过期帧和错误字节都不�
   expect(paint).toHaveBeenCalledTimes(2);
   expect(paint).toHaveBeenLastCalledWith(expect.objectContaining({ left: 2 }));
   await act(async () => pending.shift()!(new Uint8Array(1)));
-  expect(status.mock.calls.flat()).toEqual(["svg", "fallback"]);
+  expect(status.mock.calls).toEqual([["pending", false], ["fallback", false]]);
 });
 
 it.each(["metal", "dcomp"] as const)("%s 成功时不申请像素缓冲，失败后恢复图元", async (backend) => {
@@ -134,15 +134,13 @@ it.each(["metal", "dcomp"] as const)("%s 成功时不申请像素缓冲，失败
   });
   expect(container.querySelector("[data-present]")).toBeNull();
   expect(container.querySelector("[data-element-id]")).not.toBeNull();
-  if (backend === "dcomp") {
-    paint.mockRejectedValueOnce(Error("offline GPU unavailable"));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(12);
-    });
-    expect(paint).toHaveBeenCalledTimes(3);
-    expect(paint.mock.calls.at(-1)?.[0].surface).toBeUndefined();
-    expect(container.querySelector("[data-element-id]")).not.toBeNull();
-  }
+  paint.mockRejectedValueOnce(Error("offline GPU unavailable"));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(12);
+  });
+  expect(paint).toHaveBeenCalledTimes(3);
+  expect(paint.mock.calls.at(-1)?.[0].surface).toBeUndefined();
+  expect(container.querySelector("[data-element-id]")).not.toBeNull();
 });
 
 it("视口增量能处理进入与离开的图元，保持层序和原来的快照", () => {
@@ -223,4 +221,50 @@ it("连续拖动及时展示同视口中间帧，松手、换手势和切页后�
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("空视口待命，大图首帧先走引擎命中，慢帧恢复矢量显示，超限直接回退", async () => {
+  vi.useFakeTimers();
+  const paint = vi.fn(() => new Promise<Uint8Array>(() => {}));
+  const report = vi.fn();
+  const view = (visible: RenderItem[], width: number, enabled = true) => (
+    <svg>
+      <SceneSurface
+        frame={{
+          visible,
+          selected: new Set(),
+          editing: null,
+          zoom: 1,
+          dimmed: false,
+          expandedNotes: null,
+          showNote: false,
+        }}
+        docId="doc"
+        pageId="page"
+        size={{ width, height: 50 }}
+        origin={{ x: 0, y: 0 }}
+        enabled={enabled}
+        interacting={false}
+        paint={paint}
+        onStatus={report}
+      />
+    </svg>
+  );
+  const { container, rerender } = render(view([], 300));
+  expect(report).toHaveBeenLastCalledWith("idle", false);
+  expect(paint).not.toHaveBeenCalled();
+  rerender(view(items, 300));
+  act(() => vi.advanceTimersByTime(499));
+  expect(paint).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenLastCalledWith("pending", true);
+  expect(container.querySelector("[data-element-id]")).toBeNull();
+  act(() => vi.advanceTimersByTime(1));
+  expect(report).toHaveBeenLastCalledWith("pending", false);
+  expect(container.querySelectorAll("[data-element-id]")).toHaveLength(items.length);
+  rerender(view(items, 4097));
+  expect(report).toHaveBeenLastCalledWith("fallback", false);
+  expect(container.querySelector("canvas")).toBeNull();
+  rerender(view(items, 300, false));
+  expect(report).toHaveBeenLastCalledWith("svg", false);
+  expect(paint).toHaveBeenCalledTimes(1);
 });

@@ -1091,9 +1091,9 @@ export function CanvasStage({
     if (repeatTimer.current !== undefined) cancelRepeat();
     if (cycled.current?.scene !== session.scene || tool !== "select" || editingId) cycled.current = null;
   }, [cancelRepeat, session.scene, tool, editingId]);
-  const surface = useRef<SurfaceStatus>("svg");
-  const reportSurface = useCallback((status: SurfaceStatus) => {
-    surface.current = status;
+  const engineHit = useRef(false);
+  const reportSurface = useCallback((status: SurfaceStatus, useEngineHit: boolean) => {
+    engineHit.current = useEngineHit;
     onSurfaceStatus?.(status);
   }, [onSurfaceStatus]);
   // 图形命中等引擎返回。只缓存最新移动和松开，保留原始按下序号。
@@ -1211,7 +1211,7 @@ export function CanvasStage({
       preview.style.setProperty("transform", transform);
       return;
     }
-    if (surface.current === "gpu") return;
+    if (engineHit.current) return;
     const ids = previewIds.current;
     if (ids.length === 1) {
       const node = svgRef.current?.querySelector<SVGGElement>(`g[data-element-id="${ids[0]}"]`);
@@ -1859,7 +1859,7 @@ export function CanvasStage({
       }
     }
     cycled.current = null;
-    const query = surface.current === "gpu" && event.button === 0 && !spaceHeld && !editing &&
+    const query = engineHit.current && event.button === 0 && !spaceHeld && !editing &&
       (tool === "select" || frameTool || tool === "ports" || tool === "connector") &&
       !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame],[data-bend-handle]");
     // SVG 拾取也要往返引擎。与原生画布共用队列，保留最后一次移动及随后的松开。
@@ -1934,7 +1934,7 @@ export function CanvasStage({
         clientY: event.clientY,
         target,
         dragged: false,
-        picked: settled ? null : surface.current === "gpu"
+        picked: settled ? null : engineHit.current
           ? hit(point).then((owner) => owner && scene.selection?.ids.includes(owner)
             ? scene : session.pick(point.x, point.y, zoom, false)).catch(() => null)
           : session.pick(point.x, point.y, zoom, false),
@@ -2403,12 +2403,12 @@ export function CanvasStage({
     }
     if (drag.current.kind !== "gesture") {
       trackHover(event);
-      if (surface.current !== "gpu" && drag.current.kind === "idle" && !event.buttons) {
+      if (!engineHit.current && drag.current.kind === "idle" && !event.buttons) {
         const id = elementIdAt(event.target);
         setGuideTarget(id);
         if (id && !editing) setHovered(id);
       }
-      if (surface.current === "gpu" && !editing && !event.buttons && drag.current.kind === "idle") {
+      if (engineHit.current && !editing && !event.buttons && drag.current.kind === "idle") {
         const token = ++hoverSeq.current;
         const point = toDoc(event);
         if (hoverFrame.current !== null) cancelAnimationFrame(hoverFrame.current);

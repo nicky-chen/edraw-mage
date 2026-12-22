@@ -4,7 +4,7 @@ import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { PaintFrame } from "./paintFrame";
 import { SvgScene } from "./SvgScene";
 
-export type SurfaceStatus = "svg" | "gpu" | "fallback";
+export type SurfaceStatus = "svg" | "idle" | "pending" | "gpu" | "fallback";
 interface Props {
   frame: PaintFrame;
   docId?: string;
@@ -21,7 +21,7 @@ interface Props {
   selection?: SceneDto["selection"];
   marquee?: SceneDto["marquee"];
   paint: (request: CanvasRequest) => Promise<Uint8Array>;
-  onStatus?: (status: SurfaceStatus) => void;
+  onStatus?: (status: SurfaceStatus, engineHit: boolean) => void;
 }
 
 /** 只在当前视口的完整像素就绪后切换。更新期间保留已呈现的同页帧。 */
@@ -50,7 +50,7 @@ export function SceneSurface({
   const active = enabled;
   // 远程桌面或旧驱动可能拒绝合成交换链。当前画布只试一次，随后继续走离屏 GPU。
   const [compositionFailed, setCompositionFailed] = useState(false);
-  const direct = target === "dcomp" && compositionFailed ? false : target;
+  const direct = compositionFailed ? false : target;
   const anchor = useRef<SVGGElement>(null);
   const gridX = grid?.x,
     gridY = grid?.y;
@@ -153,7 +153,7 @@ export function SceneSurface({
         setResult({ request, ok: true, selection });
       } catch {
         if (current) {
-          if (direct === "dcomp") setCompositionFailed(true);
+          if (direct) setCompositionFailed(true);
           setResult({ request, ok: false });
         }
       } finally {
@@ -190,25 +190,36 @@ export function SceneSurface({
       result.selection.ids.length === selection.ids.length &&
       result.selection.ids.every((id, index) => id === selection.ids[index])));
 
-  const status: SurfaceStatus =
-    frozen ? (retained ? "gpu" : "svg") : request === "unsupported"
-      ? "fallback"
-      : result?.request === request
-        ? result.ok
-          ? "gpu"
-          : "fallback"
-        : request &&
-            result?.ok &&
-            (result.direct ?? false) === direct &&
-            result.request.doc_id === docId &&
-            result.request.page_id === pageId &&
-            request.width === result.request.width &&
-            request.height === result.request.height
-          ? "gpu"
-          : "svg";
+  function currentStatus(): SurfaceStatus {
+    if (!active) return "svg";
+    if (request === "unsupported") return "fallback";
+    if (!request) return "idle";
+    if (frozen) return retained ? "gpu" : "svg";
+    if (result?.request === request) return result.ok ? "gpu" : "fallback";
+    // 同一页仍有可用帧时沿用它，不在连续更新时反复切换状态。
+    if (result?.ok && (result.direct ?? false) === direct &&
+        result.request.doc_id === docId && result.request.page_id === pageId &&
+        request.width === result.request.width && request.height === result.request.height) {
+      return "gpu";
+    }
+    return "pending";
+  }
+  const status = currentStatus();
+  // 大图首次绘制避免先挂一整套 SVG 再卸载。驱动初始化过慢时先显示矢量内容。
+  const waiting = status === "pending" && !result && visible.length > 200;
+  const [slow, setSlow] = useState(false);
   useLayoutEffect(() => {
-    onStatus?.(status);
-  }, [status, onStatus]);
+    if (!waiting) {
+      setSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlow(true), 500);
+    return () => window.clearTimeout(timer);
+  }, [waiting, docId, pageId]);
+  const engineHit = status === "gpu" || (waiting && !slow);
+  useLayoutEffect(() => {
+    onStatus?.(status, engineHit);
+  }, [status, engineHit, onStatus]);
   return (
     <>
       <g
@@ -237,7 +248,7 @@ export function SceneSurface({
           />
         </foreignObject>
       )}
-      <SvgScene frame={frame} metadataOnly={status === "gpu"} />
+      <SvgScene frame={frame} metadataOnly={engineHit} />
     </>
   );
 }

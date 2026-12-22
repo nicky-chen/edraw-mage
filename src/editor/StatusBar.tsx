@@ -462,6 +462,13 @@ export function StatusBar({
   const pagesMenu = useContextMenuAnchor();
   const pagesButton = useRef<HTMLButtonElement>(null);
   const { openLayers, view, setView } = useEditorActions();
+  const rendererLabel = {
+    gpu: t("status.gpu"),
+    idle: t("status.gpuIdle"),
+    pending: t("status.gpuPending"),
+    fallback: t("status.svgFallback"),
+    svg: t("status.svg"),
+  }[surface];
   const rendererMenu = useContextMenuAnchor();
   const rendererButton = useRef<HTMLButtonElement>(null);
   const zoomMenu = useContextMenuAnchor();
@@ -576,7 +583,7 @@ export function StatusBar({
           onClick={(event) => rendererMenu.toggle(event.currentTarget)}
           className="flex h-6 items-center gap-1 rounded-sm px-1 text-menu text-foreground hover:bg-background"
         >
-          {t(surface === "gpu" ? "status.gpu" : "status.svg")}
+          {rendererLabel}
           <Icon name="menuTriangle" size={10} className="text-tertiary" />
         </button>
         {rendererMenu.anchor && (
@@ -584,8 +591,8 @@ export function StatusBar({
             label={t("status.renderer")}
             anchor={rendererMenu.anchor}
             items={[
-              checkbox("canvas-svg", t("status.svgMode"), !view.nativeCanvas, () => setView({nativeCanvas:false})),
               checkbox("canvas-gpu", t("status.gpuMode"), !!view.nativeCanvas, () => setView({nativeCanvas:true})),
+              checkbox("canvas-svg", t("status.svgMode"), !view.nativeCanvas, () => setView({nativeCanvas:false})),
             ]}
             onClose={rendererMenu.close}
             returnFocusTo={rendererButton}

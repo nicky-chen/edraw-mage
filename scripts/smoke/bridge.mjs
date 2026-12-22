@@ -45,3 +45,12 @@ export async function withBridge(db, check, stencils, timeoutMs = 60000) {
     }
   }
 }
+
+// 依赖 SVG 元素、路径或层序的用例显式选择兼容模式。其余用例走产品默认值。
+export async function useSvgFixture(call) {
+  const prefs = new Map(await call("view_preferences", { edits: [] }));
+  const view = JSON.parse(prefs.get("editor.view") ?? "{}");
+  await call("view_preferences", {
+    edits: [["editor.view", JSON.stringify({ ...view, nativeCanvas: false })]],
+  });
+}

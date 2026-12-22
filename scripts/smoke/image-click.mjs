@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-image-click-"));
 const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
@@ -40,16 +40,12 @@ try {
       const errors = [];
       p.on("pageerror", (e) => errors.push(e.message));
       p.on("filechooser", () => errors.push("编辑时出现文件选择框"));
+      if (!native) await useSvgFixture(call);
       await p.goto(url);
       await p.getByRole("tab", { name, exact: true }).click();
       const page = p.locator('[data-canvas="page"]');
       await page.waitFor();
       if (native) {
-        await p.locator("[data-renderer]").click();
-        await p
-          .getByText(/原生 GPU/)
-          .last()
-          .click();
         await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
       }
       const click = async (dx, count = 1) => {

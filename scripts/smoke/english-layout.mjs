@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 
-await withBridge(":memory:", async (_, url) => {
+await withBridge(":memory:", async (call, url) => {
   const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
   try {
     const p = await browser.newPage({ locale: "en-US" });
     p.setDefaultTimeout(4000);
     const button = (name) => p.getByRole("button", { name, exact: true }).first();
+    await useSvgFixture(call);
     await p.goto(url);
     await button("New").click();
     const bar = p.locator('[data-ribbon-tab="home"]');

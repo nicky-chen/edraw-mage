@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "em-library-"));
 const db = join(dir, "test.db");
@@ -23,6 +23,7 @@ p.on("pageerror", (e) => errors.push(e.message));
 let id;
 try {
   await withBridge(db, async (call, url) => {
+    await useSvgFixture(call);
     await p.goto(url);
     await button("订单处理流程").waitFor();
     await button("新建").click();
@@ -94,6 +95,7 @@ try {
     "2",
   );
   await withBridge(db, async (call, url) => {
+    await useSvgFixture(call);
     await p.goto(url);
     await p.getByRole("tab", { name: "未命名文档", exact: true }).click();
     const saved = button("笔记卡");

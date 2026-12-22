@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "em-path-"));
 const db = join(dir, "test.db");
@@ -22,6 +22,7 @@ p.on("pageerror", (e) => errors.push(e.message));
 let final;
 try {
   await withBridge(db, async (call, url) => {
+    await useSvgFixture(call);
     await p.goto(url);
     await button("订单处理流程").waitFor();
     await button("新建").click();
@@ -119,6 +120,7 @@ try {
     console.log("钢笔闭合与开放、退格、Esc、双击、四种锚点与曲柄、连续撤销通过");
   });
   await withBridge(db, async (call, url) => {
+    await useSvgFixture(call);
     await p.goto(url);
     await p.getByRole("tab", { name: "未命名文档", exact: true }).click();
     await p.locator("[data-canvas=page] g[data-element-id]").first().waitFor();

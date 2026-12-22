@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 const dir = mkdtempSync(join(tmpdir(), "em-files-"));
 const db = join(dir, "test.db");
 try {
@@ -15,6 +15,7 @@ try {
       const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
       p.setDefaultTimeout(5000);
       const b = (name) => p.getByRole("button", { name, exact: true }).first();
+      await useSvgFixture(call);
       await p.goto(url);
       await b("订单处理流程").click();
       await p.locator("[data-canvas=page] g[data-element-id]").first().waitFor();
@@ -181,6 +182,7 @@ try {
     try {
       const p = await browser.newPage({locale:"zh-CN"});
       p.setDefaultTimeout(5000);
+      await useSvgFixture(call);
       await p.goto(url);
       const chooser = p.waitForEvent("filechooser");
       await p.getByRole("button", {name:"导入", exact:true}).first().click();

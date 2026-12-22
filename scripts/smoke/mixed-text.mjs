@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
 try {
@@ -22,6 +22,7 @@ try {
       await run();
       return (await response).json();
     };
+    await useSvgFixture(call);
     await p.goto(url);
     await p.getByRole("tab", { name: doc.title, exact: true }).click();
     await p.locator("[data-canvas=page] g[data-element-id]").first().click();

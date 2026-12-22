@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-table-"));
 const db = join(root, "test.db");
@@ -28,6 +28,7 @@ try {
     p.setDefaultTimeout(5000);
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
+    await useSvgFixture(call);
     await p.goto(url);
     await p.getByRole("tab", { name, exact: true }).click();
     const item = p.locator(
@@ -173,6 +174,7 @@ try {
     p.setDefaultTimeout(6000);
     const errors = [];
     p.on("pageerror", (err) => errors.push(err.message));
+    await useSvgFixture(call);
     await p.goto(url);
     await p.getByRole("tab", { name, exact: true }).click();
     await p

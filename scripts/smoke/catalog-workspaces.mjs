@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const zh = JSON.parse(readFileSync("src/i18n/locales/zh.json", "utf8"));
 const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
@@ -12,6 +12,7 @@ try {
   p.on("pageerror", (e) => errors.push(e.message));
   await withBridge(":memory:", async (call, url) => {
     const { categories } = await call("template_catalog", { zoom: 1 });
+    await useSvgFixture(call);
     await p.goto(url);
     const tips = new Map();
     let count = 0,

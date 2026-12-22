@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 const root = mkdtempSync(join(tmpdir(), "workspace-test-"));
 const db = join(root, "test.db");
 const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
@@ -42,6 +42,7 @@ const figure = (id) => p.locator('[data-element-id="' + id + '"]');
 let chartId, ganttId, mindId, orgId, exportedPhoto;
 try {
   await withBridge(db, async (call, url) => {
+    await useSvgFixture(call);
     await p.goto(url);
     const scene = () => call("scene_get", { zoom: 1 });
     const chart = await start("图表", "折线图", "网站访问量趋势图");

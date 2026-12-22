@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-control-"));
 const db = join(root, "test.db");
@@ -65,6 +65,7 @@ try {
     const response = (cmd) =>
       p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd), { timeout: 6000 });
     const scene = () => call("scene_get", { zoom: 1 });
+    await useSvgFixture(call);
     await p.goto(url);
     await p.getByRole("tab", { name, exact: true }).click();
     const target = p.locator('[data-canvas="content"] [data-element-id="' + id + '"]');
