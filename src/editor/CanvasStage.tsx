@@ -3,6 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { isWindowsDesktop } from "@/lib/desktop";
 import { sceneItem } from "@/lib/sceneItems";
 import { SceneSurface, type SurfaceStatus } from "@/rendering/SceneSurface";
+import { moveRoutes } from "@/rendering/viewportItems";
 import { usePaintFrame } from "@/rendering/paintFrame";
 import { canFrame, TextFrameOverlay, SelectionOverlay, MovePreview, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, HOVER_MARGIN } from "@/rendering/SelectionOverlay";
 import { PinnedLaneTitles } from "./PinnedLaneTitles";
@@ -2791,7 +2792,8 @@ export function CanvasStage({
                 )}
                 {scene && <Overlays scene={scene} zoom={zoom} guides={view.guides} />}
                 {original && scene?.selection && (
-                  <MovePreview items={chosen} selection={scene.selection} points={scene.glue_points} zoom={zoom} />
+                  <MovePreview items={chosen} selection={scene.selection} points={scene.glue_points} zoom={zoom}
+                    routes={moveRoutes(original.items, scene.items, windowBounds, frame.selected)} />
                 )}
                 {scene && pathTool && !editing && (
                   <PathTool key={JSON.stringify([scene.page.id,tool,tool==="penTool"?null:focusId])}

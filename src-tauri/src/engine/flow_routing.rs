@@ -1,5 +1,5 @@
 //! 流程图的自动端口。只改变连接点，不重建边，箭头、标注、关系仍属于原线。
-//! 在落位时求一次，渲染、命中、导出和撤销都读取同一对端口。
+//! 预览只改副本，落位时写入文档，渲染、命中、导出和撤销都读取同一对端口。
 use super::{
     geom::{hit, Point},
     layers,
@@ -107,6 +107,25 @@ pub(crate) fn initialize(doc: &mut Document) -> bool {
 
 pub(super) fn automatic(e: &Element) -> bool {
     matches!(e, Element::Connector(c) if [&c.start,&c.end].iter().all(|end| matches!(end, Endpoint::Port {port:PortRef::Flow{..},..})))
+}
+
+// 与落位共用小页全局选边。拖回起点时必须恢复原端口，不能因预览改变撤销内容。
+// 大页不复制整页，继续使用增量布线计划，收尾时再优化局部端口。
+const LOCAL_THRESHOLD: usize = 200;
+pub(crate) fn preview(page: &Page, before: &[Element]) -> Option<Page> {
+    if page.elements.len() >= LOCAL_THRESHOLD
+        || before.len() != page.elements.len()
+        || !page.elements.iter().any(automatic)
+        || !before.iter().zip(&page.elements).any(|(a, b)| {
+            matches!((a, b), (Element::Shape(_), Element::Shape(_)))
+                && a.base().id == b.base().id
+                && geometry(a) != geometry(b)
+        })
+    {
+        return None;
+    }
+    let mut draft = page.clone();
+    reroute(&mut draft, None).then_some(draft)
 }
 
 pub(crate) fn settle(page: &mut Page, change: &ChangeSet) -> bool {
@@ -257,12 +276,14 @@ fn conflict(a: &[Point], b: &[Point]) -> f64 {
 
 fn reroute(page: &mut Page, change: Option<&ChangeSet>) -> bool {
     // 大页仅对移动节点关联的自动边做组合搜索，其他边继续按原端口避障。
-    let local = change.filter(|_| page.elements.len() >= 200).map(|c| {
-        c.elements
-            .iter()
-            .map(|e| e.id.as_str())
-            .collect::<HashSet<_>>()
-    });
+    let local = change
+        .filter(|_| page.elements.len() >= LOCAL_THRESHOLD)
+        .map(|c| {
+            c.elements
+                .iter()
+                .map(|e| e.id.as_str())
+                .collect::<HashSet<_>>()
+        });
     let touches = |c: &ConnectorElement, ids: &HashSet<&str>| {
         [&c.start, &c.end].into_iter().any(
             |end| matches!(end, Endpoint::Port{element_id,..} if ids.contains(element_id.as_str())),
@@ -540,6 +561,31 @@ mod tests {
         assert_eq!(back.len(), 2);
         assert!(back[0].x > back[1].x);
         assert!(!initialize(&mut doc));
+    }
+
+    #[test]
+    fn preview_matches_release_without_changing_ports_or_history() {
+        let mut doc = order();
+        initialize(&mut doc);
+        let mut page = doc.pages.remove(0);
+        let original = page.clone();
+        assert!(preview(&page, &original.elements).is_none());
+        swapped(&mut page);
+        let moved = page.clone();
+        let draft = preview(&page, &original.elements).unwrap();
+        assert_eq!(page, moved);
+        let change =
+            crate::engine::ops::diff_elements(&page.id, &original.elements, &page.elements);
+        assert!(settle(&mut page, &change));
+        assert_eq!(draft, page);
+        assert_eq!(route(&draft, 15).len(), 2);
+        let mut large = moved;
+        large
+            .elements
+            .resize(LOCAL_THRESHOLD, original.elements[0].clone());
+        let mut before = original.elements;
+        before.resize(LOCAL_THRESHOLD, before[0].clone());
+        assert!(preview(&large, &before).is_none());
     }
 
     #[test]

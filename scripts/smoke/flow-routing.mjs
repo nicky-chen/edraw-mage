@@ -52,8 +52,22 @@ try {
       await p.mouse.move(...await xy(pay.x + 45, pay.y + 22));
       await p.mouse.down();
       await p.keyboard.down("Alt");
+      const finalFrame = p.waitForResponse((r) => r.url().endsWith("/ipc/gesture_frame") &&
+        Math.abs(r.request().postDataJSON().req.point.x - 149.3) < 1.5);
       await p.mouse.move(...await xy(104.3 + 45, 449 + 22), { steps: 6 });
+      const frame = await (await finalFrame).json();
+      const changed = paths(frame).filter(item => {
+        const old = before.find(prev => prev.id === item.id);
+        return old.path !== item.path || JSON.stringify(old.ends) !== JSON.stringify(item.ends);
+      });
+      assert(changed.length >= 2);
       await p.locator("[data-move-preview]").waitFor();
+      await p.waitForFunction((lines) => lines.every(({ id, path }) => {
+        const g = document.querySelector('[data-route-preview="' + id + '"]');
+        return g && !g.closest("[data-move-preview]") &&
+          [...g.querySelectorAll("path")].some(el => el.getAttribute("d") === path);
+      }), changed);
+      return paths(frame);
     };
     await drag();
     const cancelled = response("gesture_cancel");
@@ -62,7 +76,14 @@ try {
     await p.keyboard.up("Alt");
     assert.deepEqual(paths(await (await cancelled).json()), before);
     await p.locator("[data-move-preview]").waitFor({ state: "detached" });
-    await drag();
+    assert.equal(await p.locator("[data-route-preview]").count(), 0);
+    const preview = await drag();
+    const shot = async (phase) => {
+      if (process.env.EM_SHOTS) await page.screenshot({
+        path: join(process.env.EM_SHOTS, (native ? "gpu-" : "svg-") + phase + ".png"),
+      });
+    };
+    await shot("rerouting");
     const released = response("gesture_end");
     await p.mouse.up();
     await p.keyboard.up("Alt");
@@ -72,6 +93,10 @@ try {
     const moved = node(after, "在线支付");
     assert(Math.abs(moved.x - 104.3) < 1.5);
     const lines = paths(after);
+    assert.deepEqual(preview, lines, "松手不能改变预览的端口、路径、箭头指向或标注");
+    await p.locator("[data-route-preview]").first().waitFor({ state: "detached" });
+    if (native) await gpu.waitFor();
+    await shot("routed");
     assert.deepEqual(lines.map((e) => e.id), before.map((e) => e.id));
     const up = lines.find(({ ends: [a,b] }) =>
       Math.abs(a.y - moved.y) < 0.01 && Math.abs(b.y - pick.y - pick.height) < 0.01);

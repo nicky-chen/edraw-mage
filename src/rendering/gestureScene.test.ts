@@ -3,6 +3,7 @@ import { sceneItem } from "@/lib/sceneItems";
 import type { GestureFrame } from "@/lib/types/bindings/GestureFrame";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
+import { moveRoutes } from "./viewportItems";
 import { gestureScene } from "./gestureScene";
 
 const a = { id: "a", x: 20 } as RenderItem;
@@ -32,6 +33,18 @@ describe("手势增量", () => {
     expect(sceneItem(base.items, "b")?.x).toBe(40);
     expect(next.doc.dirty).toBe(true);
     expect(gestureScene(base, { ...frame, items: [] })?.items).toBe(base.items);
+  });
+  it.each([2, 10000])("只预览视口内改道的线，排除移动层中的选中线（%i 项）", (count) => {
+    const items = Array.from({ length: count }, (_, i) => ({
+      ...a, id: String(i), kind: "connector" as const, path: "M0 0 L10 0",
+    }));
+    const view = { min_x: 0, max_x: 50, min_y: 0, max_y: 50 };
+    const changed = { ...items[0], path: "M0 0 L0 10" };
+    const offscreen = { ...items[1], x: 100, paint_bounds: { ...view, min_x: 100, max_x: 120 } };
+    const next = gestureScene({ ...base, items }, { ...frame, items: [changed, offscreen] })!;
+    expect(moveRoutes(items, next.items, view, new Set())).toEqual([changed]);
+    expect(moveRoutes(items, next.items, view, new Set(["0"]))).toEqual([]);
+    expect(moveRoutes(items, items, view, new Set())).toEqual([]);
   });
   it("松手后切到新基准，历史和快捷按钮与引擎同步", () => {
     const history = { undo: [{ kind: "move" as const, count: 1 }], redo: [], limit: 20 };

@@ -1,4 +1,4 @@
-import { positions, sceneChanges } from "@/lib/sceneItems";
+import { positions, sceneChanges, sceneItem } from "@/lib/sceneItems";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 
@@ -85,4 +85,23 @@ export function viewportItems(
     result.splice(at < 0 ? result.length : at, 0, items[i]);
   }
   return result;
+}
+
+/** 原件留在内容层。只补画当前帧中更改位置或形状的线，已选中的线由移动层呈现。 */
+export function moveRoutes(
+  base: RenderItem[],
+  items: RenderItem[],
+  window: Bounds | null,
+  selected: ReadonlySet<string>,
+) {
+  if (base === items || !window) return [];
+  const delta = sceneChanges(items);
+  const updates = delta?.base === base ? delta.updates : viewportItems(items, window, []);
+  return updates.filter(item => {
+    if (item.kind !== "connector" || selected.has(item.id) ||
+        (item.paint_bounds && !overlaps(item.paint_bounds, window))) return false;
+    const old = sceneItem(base, item.id);
+    return old && (old.x !== item.x || old.y !== item.y || old.path !== item.path ||
+      old.marker_path !== item.marker_path);
+  });
 }

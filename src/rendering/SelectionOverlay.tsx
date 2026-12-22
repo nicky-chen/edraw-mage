@@ -393,32 +393,45 @@ export function QuickAdd({ item, zoom, compact = false }: { item: RenderItem; zo
 }
 
 /** 起手页继续呈现原件和原连线，只有落点使用当前手势帧。预览资源与原件的 SVG id 隔离。 */
-export function MovePreview({ items, selection, points, zoom }: {
+export function MovePreview({ items, routes, selection, points, zoom }: {
   items: RenderItem[];
+  routes: RenderItem[];
   selection: SelectionBox;
   points: Point[];
   zoom: number;
 }) {
   return (
-    <g data-move-preview="" pointerEvents="none" aria-hidden="true">
-      <g opacity={0.68} className="mix-blend-darken">
-        {items.map((item) => {
-          const preview = { ...item, id: "move-" + item.id };
-          return (
-            <g key={item.id} data-moving-id={item.id}>
-              <defs><ItemDefs item={preview} /></defs>
-              <ItemNode item={preview} zoom={zoom} hideText={false} />
-            </g>
-          );
-        })}
+    <g pointerEvents="none" aria-hidden="true">
+      {/* 路线只用引擎帧。指针领先时只移动落点，整条线跟着平移会扯开静止端。 */}
+      {routes.map(item => {
+        const preview = { ...item, id: "route-" + item.id };
+        return (
+          <g key={item.id} data-route-preview={item.id} opacity={0.54}>
+            <defs><ItemDefs item={preview} /></defs>
+            <ItemNode item={preview} zoom={zoom} hideText={false} />
+          </g>
+        );
+      })}
+      <g data-move-preview="">
+        <g opacity={0.68} className="mix-blend-darken">
+          {items.map((item) => {
+            const preview = { ...item, id: "move-" + item.id };
+            return (
+              <g key={item.id} data-moving-id={item.id}>
+                <defs><ItemDefs item={preview} /></defs>
+                <ItemNode item={preview} zoom={zoom} hideText={false} />
+              </g>
+            );
+          })}
+        </g>
+        <polygon points={selection.geometry.corners.map(({x,y}) => x + "," + y).join(" ")}
+          fill="none" className="stroke-canvas-destination"
+          strokeWidth={1 / zoom} strokeDasharray={`${5 / zoom} ${3 / zoom}`} />
+        {points.map(({x,y}, i) => (
+          <circle key={i} cx={x} cy={y} r={3.5 / zoom} fill="none"
+            className="stroke-canvas-alignment" strokeWidth={1 / zoom} />
+        ))}
       </g>
-      <polygon points={selection.geometry.corners.map(({x,y}) => x + "," + y).join(" ")}
-        fill="none" className="stroke-canvas-destination"
-        strokeWidth={1 / zoom} strokeDasharray={`${5 / zoom} ${3 / zoom}`} />
-      {points.map(({x,y}, i) => (
-        <circle key={i} cx={x} cy={y} r={3.5 / zoom} fill="none"
-          className="stroke-canvas-alignment" strokeWidth={1 / zoom} />
-      ))}
     </g>
   );
 }
