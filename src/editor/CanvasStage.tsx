@@ -498,8 +498,17 @@ function PageGuides({
   );
 }
 
-/** 吸附参考线与框选橡皮筋。参考线可以关掉（视图选项卡的「显示」组）。 */
 /** 悬停提示只看当前图形。切页、重新布局或快速掠过时丢弃旧响应。 */
+function HoverGlue({ id, glueOf, zoom }: { id: string; glueOf: EditorSession["glueOf"]; zoom: number }) {
+  const [points, setPoints] = useState<Point[]>([]);
+  useEffect(() => {
+    let active = true;
+    void glueOf(id).then(next => { if (active) setPoints(next); });
+    return () => { active = false; };
+  }, [id, glueOf]);
+  return points.length ? <GlueMarkers points={points} zoom={zoom} owner={id} /> : null;
+}
+
 function HoverAlignment({ id, zoom }: { id: string; zoom: number }) {
   const [lines, setLines] = useState<[Point, Point][]>([]);
   useEffect(() => {
@@ -525,6 +534,7 @@ function HoverAlignment({ id, zoom }: { id: string; zoom: number }) {
   );
 }
 
+/** 吸附参考线与框选橡皮筋。参考线可以关掉（视图选项卡的「显示」组）。 */
 function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guides: boolean }) {
   return (
     <g aria-hidden="true">
@@ -1036,8 +1046,6 @@ export function CanvasStage({
   const [hovered, setHovered] = useState<string | null>(null);
   // 快速添加在离开图形后的活动带内保留。对齐提示只在实际命中图形时显示。
   const [guideTarget, setGuideTarget] = useState<string | null>(null);
-  /** 悬浮着的图形的胶点（极速连接）：只在它还是悬浮元素时显示。 */
-  const [hoverGlue, setHoverGlue] = useState<{ id: string; points: Point[] } | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   /** 网格线图案的 id：同一文档里可能同时挂着不止一个画布（比如测试），要各自唯一。 */
@@ -1428,25 +1436,38 @@ export function CanvasStage({
   };
 
   // 原先的命中取自旧视口。滚动、缩放或换页后，不能让迟到的 GPU 拾取恢复悬停。
-  const hoverView = useRef({ x: origin.x, y: origin.y, zoom, items: scene?.items });
+  const focusId = scene?.selection?.ids.length === 1 ? scene.selection.ids[0] : null;
+  const hoverView = useRef({ x: origin.x, y: origin.y, zoom, items: scene?.items, page: activePageId });
   useLayoutEffect(() => {
     const previous = hoverView.current;
-    if (previous.x === origin.x && previous.y === origin.y && previous.zoom === zoom &&
-        previous.items === scene?.items) return;
-    hoverView.current = { x: origin.x, y: origin.y, zoom, items: scene?.items };
+    const sameView = previous.x === origin.x && previous.y === origin.y &&
+      previous.zoom === zoom && previous.page === activePageId;
+    if (sameView && previous.items === scene?.items) return;
+    hoverView.current = { x: origin.x, y: origin.y, zoom, items: scene?.items, page: activePageId };
     hoverSeq.current++;
     setGuideTarget(null);
-    setHovered(null);
-  }, [origin.x, origin.y, zoom, scene?.items]);
+    // 拾取也可能换掉整个渲染列表。图形没动时保留指针命中，避免静止单击后方向按钮闪退。
+    setHovered(id => {
+      if (!sameView || !id || id !== focusId || scene?.gesture_token || !previous.items || !scene) return null;
+      const before = sceneItem(previous.items, id);
+      const after = sceneItem(scene.items, id);
+      return before && after && before.x === after.x && before.y === after.y &&
+        before.width === after.width && before.height === after.height && before.rotation === after.rotation ? id : null;
+    });
+  }, [origin.x, origin.y, zoom, activePageId, scene, focusId]);
   const hoveredItem = scene && hovered ? sceneItem(scene.items, hovered) : undefined;
   const editedItem = scene && editingId ? sceneItem(scene.items, editingId) : undefined;
   // 被编辑的元素没了（删除 / 撤销）：编辑态自然结束
   const editing = editedItem ? editingId : null;
-  const focusId = scene?.selection?.ids.length === 1 ? scene.selection.ids[0] : null;
   const focus = scene && focusId ? sceneItem(scene.items, focusId) : undefined;
   const connecting = !!connectionId && focusId === connectionId && tool === "select" && !editing && !scene?.gesture_token;
   if (connectionId && !connecting) setConnectionId(null);
+  const pathTool = isPathTool(tool);
+  const frameTool = tool==="textFrame" || tool==="shapeText" || tool==="textAdjust";
   const quickTarget = connecting ? focus : hoveredItem;
+  // 选中对象的胶点已在场景内。悬停只取当前目标，旧请求晚到不能覆盖新目标。
+  const glueOwner = view.quickLink && !editing && !connecting && !scene?.gesture_token &&
+    !frameTool && !pathTool && tool !== "ports" && hovered !== focusId ? hovered : null;
   const original = moveBase && session.inGesture() && scene?.page.id === moveBase.page.id &&
     (!moveBase.gesture_token || scene.gesture_token === moveBase.gesture_token) ? moveBase : null;
   if (moveBase && !original) setMoveBase(null);
@@ -1455,8 +1476,6 @@ export function CanvasStage({
   const [pressedOnCanvas, setPressedOnCanvas] = useState(false);
   const frame = usePaintFrame(original?.items ?? scene?.items, windowBounds, original?.selection?.ids ?? scene?.selection?.ids, zoom,
     editing, hovered, scene?.gesture_token ? focusId : null, view.noteDisplay, view.background);
-  const pathTool = isPathTool(tool);
-  const frameTool = tool==="textFrame" || tool==="shapeText" || tool==="textAdjust";
   const frameTarget = frameTool ? focus : undefined;
   const enterFrame = (id:string) => {
     if (!repeatTool && tool!=="textAdjust") onToolChange(tool==="textFrame"?"textAdjust":"select");
@@ -1929,7 +1948,7 @@ export function CanvasStage({
     pendingMenu.current = null;
     const additive = additivePick(event);
     const sample = sampleOf(event);
-    setHovered(null);
+    setHovered(tool === "select" && !additive && !editing ? hitId : null);
     // 最近一次按下的目标：双击靠它识别元素与手柄（见 `onDoubleClick`）
     pressTarget.current = target;
     pressInSelection.current = null;
@@ -2384,7 +2403,9 @@ export function CanvasStage({
     if (drag.current.kind !== "gesture") {
       trackHover(event);
       if (surface.current !== "gpu" && drag.current.kind === "idle" && !event.buttons) {
-        setGuideTarget(elementIdAt(event.target));
+        const id = elementIdAt(event.target);
+        setGuideTarget(id);
+        if (id && !editing) setHovered(id);
       }
       if (surface.current === "gpu" && !editing && !event.buttons && drag.current.kind === "idle") {
         const token = ++hoverSeq.current;
@@ -2395,10 +2416,7 @@ export function CanvasStage({
           void hit(point).then((id) => {
             if (token !== hoverSeq.current) return;
             setGuideTarget(id);
-            if (id && id !== hovered) {
-              setHovered(id);
-              void session.glueOf(id).then((points) => setHoverGlue({ id, points }));
-            }
+            if (id) setHovered(id);
           }).catch(() => undefined);
         });
       }
@@ -2435,8 +2453,6 @@ export function CanvasStage({
     const id = elementIdAt(event.target);
     if (!id || id === hovered) return;
     setHovered(id);
-    // 顺手取它的胶点：开着「极速连接」时悬浮就能拉线
-    void session.glueOf(id).then((points) => setHoverGlue({ id, points }));
   };
 
   /** 双击：图形 / 文本 / 连接线 → 编辑文字；空白处 → 放一个文本框并直接输入。
@@ -2732,10 +2748,9 @@ export function CanvasStage({
                     <HoverAlignment key={guideTarget} id={guideTarget} zoom={zoom} />
                   )}
                 {view.actionButton &&
-                  tool !== "ports" && !frameTool && !pathTool &&
-                  scene &&
+                  tool === "select" && !spaceHeld && scene &&
                   quickTarget?.kind === "shape" && !scene.gesture_token &&
-                  !quickTarget.protection?.connect &&
+                  !quickTarget.locked && !quickTarget.table_cell && !quickTarget.protection?.connect &&
                   !editing && <QuickAdd item={quickTarget} compact={connecting} zoom={zoom} />}
                 {scene && (
                   <PageGuides
@@ -2762,17 +2777,9 @@ export function CanvasStage({
                     owner={focusId ?? undefined}
                   />
                 )}
-                {view.quickLink && !editing && !frameTool && !pathTool &&
-                  tool !== "ports" &&
-                  hoverGlue?.id === hovered &&
-                  hovered !== focusId &&
-                  hoverGlue.points.length > 0 && (
-                    <GlueMarkers
-                      points={hoverGlue.points}
-                      zoom={zoom}
-                      owner={hovered ?? undefined}
-                    />
-                  )}
+                {glueOwner && (
+                  <HoverGlue key={"glue-" + glueOwner} id={glueOwner} glueOf={session.glueOf} zoom={zoom} />
+                )}
                 {scene && !editing && !frameTool && !pathTool && selectedConnector && (
                   <ConnectorHandles
                     item={selectedConnector}

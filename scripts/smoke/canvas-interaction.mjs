@@ -28,7 +28,7 @@ try {
       ).selection.ids[0];
     const id = await box(-120, 0);
     await call("text_commit", { id, content: "审批", zoom: 1 });
-    await box(120, 0);
+    const other = await box(120, 0);
     await box(0, 110);
     await box(-120, 110);
     const line = (
@@ -152,10 +152,37 @@ try {
         ),
     );
     assert.equal(await hover.count(), 0);
+    // A 的胶点晚于 B 返回，仍只显示 B 的胶点。
+    const gluePath = "**/ipc/glue_points_get";
+    const glueGate = new Promise((resolve) => { resume = resolve; });
+    await p.route(gluePath, async (route) => {
+      await glueGate;
+      await route.continue();
+    }, { times: 1 });
+    const pendingGlue = p.waitForRequest(gluePath);
+    await p.mouse.move(...(await xy(-120, 0)));
+    await pendingGlue;
+    await p.mouse.move(...(await xy(120, 0)));
+    const otherGlue = p.locator('[data-glue][data-for="' + other + '"]');
+    await otherGlue.first().waitFor();
+    const oldGlue = response("glue_points_get");
+    resume();
+    await oldGlue;
+    await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await otherGlue.count(), 4);
     await click(-120, 0);
     await handles.first().waitFor();
     assert.equal(await handles.count(), 9);
+    const quick = p.locator("[data-quick-add]");
+    assert.equal(await quick.count(), 4);
+    assert.equal(await quick.first().getAttribute("data-for"), id);
+    assert.deepEqual((await scene()).history, beforeHover.history);
     await shot("selected");
+    await p.mouse.move(...(await xy(120, 0)));
+    await p.locator('[data-quick-add][data-for="' + other + '"]').first().waitFor();
+    assert.equal(await quick.count(), 4);
+    await p.mouse.move(...(await xy(-240, 40)));
+    await quick.first().waitFor({ state: "hidden" });
     const connection = p.locator("[data-connection-mode]");
     const preview = p.locator("[data-move-preview]");
     const paper = p.locator("[data-paper-preview]");
@@ -179,6 +206,7 @@ try {
     await click(-120, 0, 2);
     await input.waitFor();
     assert.equal(await input.innerText(), "审批");
+    assert.equal(await quick.count(), 0);
     await shot("editing");
     assert.equal(await p.evaluate(() => window.getSelection()?.toString()), "审批");
     assert.equal(await handles.count(), 0);
