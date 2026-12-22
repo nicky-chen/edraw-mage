@@ -2242,8 +2242,9 @@ fn hit_element_geometry(page: &Page, element: &Element, point: Point, zoom: f64)
     let base = element.base();
     match element {
         Element::Shape(shape) => {
-            let filled = shape.style.fill.color.is_some()
-                && !matches!(shape.style.fill.kind, FillKind::None);
+            let filled = shape.table_cell.is_some()
+                || (shape.style.fill.color.is_some()
+                    && !matches!(shape.style.fill.kind, FillKind::None));
             // 圆角半径以几何为准（`Geometry::corner_radius`），这个实参不再参与判定
             hit_shape(
                 base,
@@ -2294,8 +2295,9 @@ pub(crate) fn hit_element(page: &Page, element: &Element, point: Point, zoom: f6
     let base = element.base();
     match element {
         Element::Shape(shape) => {
-            let filled = shape.style.fill.color.is_some()
-                && !matches!(shape.style.fill.kind, FillKind::None);
+            let filled = shape.table_cell.is_some()
+                || (shape.style.fill.color.is_some()
+                    && !matches!(shape.style.fill.kind, FillKind::None));
             // 空心图形只能点线，没有「内部」可收：照旧
             if filled {
                 hit_shape_interior(

@@ -1614,6 +1614,16 @@ pub fn shape_text_box(shape: &ShapeElement) -> Bounds {
             frame.height() * b.height,
         );
     }
+    // 排版与画布文字编辑共用 4pt 内边距，表格仅对文字区作差值补偿。
+    if let Some(padding) = shape.table_cell.as_ref().and_then(|s| s.padding) {
+        let delta = f64::from(padding.min(8)) - super::table::CELL_PADDING;
+        return Bounds::from_rect(
+            delta,
+            delta,
+            (b.width - 2. * delta).max(0.),
+            (b.height - 2. * delta).max(0.),
+        );
+    }
     let (x, y, w, h) = Geometry::of(shape)
         .flipped(b.flip_h, b.flip_v)
         .text_rect(b.width, b.height);

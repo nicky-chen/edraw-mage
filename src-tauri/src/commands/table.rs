@@ -438,6 +438,92 @@ mod tests {
     }
 
     #[test]
+    fn formatting_uses_range_edges_and_keeps_cell_interior_pickable() {
+        use table::{TableAction::Format, TableFormat as FormatMode};
+        let mut state = state();
+        let initial = handle_table_insert(&mut state, request(3, 3, false)).unwrap();
+        let group = initial.items[0].group_id.as_deref().unwrap();
+        let action = |mode| Format {
+            row: 0,
+            col: 0,
+            bottom: 2,
+            right: 2,
+            mode,
+            color: "#eedddd".into(),
+        };
+        let outside = edit_grid(&mut state, group, action(FormatMode::Outside)).unwrap();
+        let edges: Vec<_> = outside
+            .items
+            .iter()
+            .map(|i| i.table_cell.as_ref().unwrap().edges.unwrap())
+            .collect();
+        assert_eq!(edges, [9, 1, 3, 8, 0, 2, 12, 4, 6]);
+        assert_eq!(outside.items[4].stroke_width, 0.);
+        assert!(outside.items[0].stroke_outline.is_some());
+        let page = &state.editor.as_ref().unwrap().doc.pages[0];
+        let middle = &page.elements[4];
+        assert!(crate::commands::edit::hit_element(
+            page,
+            middle,
+            crate::engine::geom::element_center(middle.base()),
+            1.
+        ));
+        let diagonal = edit_grid(&mut state, group, action(FormatMode::DiagonalUp)).unwrap();
+        assert!(diagonal.items[4].stroke_outline.is_some());
+        let wide = edit_grid(&mut state, group, action(FormatMode::PadWide)).unwrap();
+        assert_eq!(wide.items[4].text_box.min_x, 4.);
+        let padded = edit_grid(&mut state, group, action(FormatMode::PadNone)).unwrap();
+        assert_eq!(padded.items[4].text_box.min_x, -4.);
+        let bands = edit_grid(&mut state, group, action(FormatMode::BandColumns)).unwrap();
+        assert_eq!(bands.items[0].fill.as_deref(), Some("#eedddd"));
+        assert_eq!(bands.items[1].fill, None);
+        assert_eq!(bands.items[2].fill, bands.items[0].fill);
+        let header = edit_grid(&mut state, group, action(FormatMode::Header)).unwrap();
+        assert!(header.items[1].text_style.as_ref().unwrap().bold);
+        assert!(!header.items[4].text_style.as_ref().unwrap().bold);
+        assert_eq!(
+            handle_undo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            bands.items
+        );
+    }
+
+    #[test]
+    fn removing_shared_edges_checks_neighbour_protection() {
+        let mut state = state();
+        let initial = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+        let group = initial.items[0].group_id.as_deref().unwrap();
+        let clear = table::TableAction::Format {
+            row: 0,
+            col: 0,
+            bottom: 0,
+            right: 0,
+            mode: table::TableFormat::None,
+            color: String::new(),
+        };
+        crate::engine::protection::base_mut(
+            &mut state.editor.as_mut().unwrap().doc.pages[0].elements[1],
+        )
+        .protection
+        .style = true;
+        assert!(edit_grid(&mut state, group, clear.clone()).is_err());
+        assert_eq!(scene_snapshot(&state, 1.).unwrap().history, initial.history);
+        crate::engine::protection::base_mut(
+            &mut state.editor.as_mut().unwrap().doc.pages[0].elements[1],
+        )
+        .protection
+        .style = false;
+        let changed = edit_grid(&mut state, group, clear).unwrap();
+        assert_eq!(changed.items[1].table_cell.as_ref().unwrap().edges, Some(7));
+        assert_eq!(
+            changed.items[2].table_cell.as_ref().unwrap().edges,
+            Some(14)
+        );
+        assert_eq!(changed.items[3].table_cell.as_ref().unwrap().edges, None);
+    }
+
+    #[test]
     fn rotated_grid_preserves_local_origin_and_cell_directions() {
         use crate::engine::dto::{ArrangeAction, ArrangeRequest};
         use crate::engine::geom::{to_document, Point};

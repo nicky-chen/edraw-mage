@@ -230,9 +230,25 @@ try {
           ),
         );
     }
+    const imported = await scene();
+    await btn("整张表格").click();
+    await modal.getByRole("button", { name: "样式", exact: true }).click();
+    const edges = await apply("外侧框线");
+    assert(edges.items.every((c) => c.stroke_outline));
+    assert.equal(edges.items[0].table_cell.edges, 9);
+    const padded = await apply("宽");
+    assert(padded.items.every((c) => c.text_box.min_x === 4));
+    const bands = await apply("水平交替");
+    for (const cell of bands.items) assert.equal(!!cell.fill, cell.table_cell.row % 2 === 0);
+    await btn("B3").click();
+    const diagonal = await apply("斜下框线");
+    const changed = diagonal.items.find((c) => c.table_cell.row === 2 && c.table_cell.col === 1);
+    assert.equal(changed.table_cell.edges, 18);
+    assert((await call("export_svg", {})).toString().includes(changed.stroke_outline));
+    await shot("table-style");
     await p.keyboard.press("Escape");
     await p.getByRole("dialog").waitFor({ state: "hidden" });
-    for (const expected of [null, summary, written, before]) {
+    for (const expected of [bands, padded, edges, imported, null, summary, written, before]) {
       const undo = await call("undo", { zoom: 1 });
       if (expected) assert.deepEqual(undo.items, expected.items);
     }

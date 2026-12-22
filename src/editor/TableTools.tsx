@@ -9,6 +9,8 @@ import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { TableAction } from "@/lib/types/bindings/TableAction";
 
 import type { TableAggregate } from "@/lib/types/bindings/TableAggregate";
+import { TableStyles } from "./TableStyles";
+import { COLOR_BAND } from "@/lib/colorBand";
 import { readTableFile, saveTableFile } from "./tableFiles";
 
 const address = (row: number, col: number) => String.fromCharCode(65 + col) + (row + 1);
@@ -24,6 +26,8 @@ interface Props {
 
 export function TableTools({ scene, group, edit, select }: Props) {
   const { t } = useTranslation();
+  const [styling, setStyling] = useState(false);
+  const [color, setColor] = useState(COLOR_BAND[45]);
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState("");
   const [extent, setExtent] = useState("");
@@ -44,6 +48,7 @@ export function TableTools({ scene, group, edit, select }: Props) {
             ...item.table_cell,
             id: item.id,
             value: item.raw_text,
+            item,
             locked: item.locked,
             rotation: item.rotation,
           },
@@ -147,7 +152,7 @@ export function TableTools({ scene, group, edit, select }: Props) {
           setExtent(
             cellAt(action.row + action.values.length - 1, action.col + action.values[0].length - 1),
           );
-        } else if (action.kind !== "distribute") setExtent("");
+        } else if (action.kind !== "distribute" && action.kind !== "format") setExtent("");
         if (action.kind === "paste") setText("");
         if (action.kind === "merge") {
           setAnchor(chosen.find((c) => c.row === row && c.col === col)?.id ?? "");
@@ -172,6 +177,7 @@ export function TableTools({ scene, group, edit, select }: Props) {
         className="absolute inset-x-1 top-7 z-10 mx-auto w-fit"
         onClick={() => {
           setOpen(true);
+          setStyling(false);
           const selected = cells.filter((c) => selection.includes(c.id));
           // 只恢复完整矩形，离散多选不能误将其间的未选格作为写入目标。
           const top = Math.min(...selected.map((c) => c.row)),
@@ -343,6 +349,23 @@ export function TableTools({ scene, group, edit, select }: Props) {
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
+              <div className="flex rounded-md bg-secondary p-0.5">
+                {[false, true].map((style) => (
+                  <Button
+                    key={String(style)}
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={styling === style}
+                    className="aria-pressed:bg-background aria-pressed:text-primary"
+                    onClick={() => {
+                      setStyling(style);
+                      setError("");
+                    }}
+                  >
+                    {t(style ? "table.style" : "table.layout")}
+                  </Button>
+                ))}
+              </div>
               <input
                 hidden
                 ref={fileInput}
@@ -460,13 +483,25 @@ export function TableTools({ scene, group, edit, select }: Props) {
                     }}
                     aria-pressed={chosen.includes(c)}
                     title={c.value ?? undefined}
-                    className="scroll-m-10 truncate bg-background px-2 text-left outline-none hover:bg-menu-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary aria-pressed:bg-menu-hover aria-pressed:text-primary aria-pressed:ring-1 aria-pressed:ring-primary"
+                    className="relative scroll-m-10 truncate bg-background px-2 text-left outline-none hover:bg-menu-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary aria-pressed:bg-menu-hover aria-pressed:text-primary aria-pressed:ring-1 aria-pressed:ring-primary"
                     style={{
+                      backgroundColor: styling ? (c.item.fill ?? undefined) : undefined,
+                      fontWeight: styling && c.item.text_style?.bold ? "bold" : undefined,
                       gridRow: c.row + 2 + " / span " + c.heights.length,
                       gridColumn: c.col + 2 + " / span " + c.widths.length,
                     }}
                     onClick={(event) => pick(c.id, event.shiftKey)}
                   >
+                    {styling && c.item.stroke_outline && (
+                      <svg
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 h-full w-full"
+                        preserveAspectRatio="none"
+                        viewBox={`0 0 ${c.item.width} ${c.item.height}`}
+                      >
+                        <path d={c.item.stroke_outline} fill={c.item.stroke} fillRule="evenodd" />
+                      </svg>
+                    )}
                     {c.value || (
                       <span className="opacity-60">
                         {String.fromCharCode(65 + c.col)}
@@ -477,82 +512,111 @@ export function TableTools({ scene, group, edit, select }: Props) {
                 ))}
               </div>
             </div>
-            {controls(false)}
-            {controls(true)}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!complete || chosen.length < 2}
-                onClick={() => void run({ kind: "merge", row, col, bottom, right })}
-              >
-                {t("table.merge")}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={
-                  chosen.length !== 1 || (active.widths.length === 1 && active.heights.length === 1)
-                }
-                onClick={() => void run({ kind: "split", row, col })}
-              >
-                {t("table.split")}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  void select(chosen.map((c) => c.id)).then((s) => {
-                    if (s) close();
-                  })
-                }
-              >
-                {t("table.select")}
-              </Button>
-              <select
-                className="ml-auto h-7 rounded-md border bg-background px-2"
-                aria-label={t("table.operation")}
-                value={operation}
-                onChange={(e) => setOperation(e.target.value as TableAggregate)}
-              >
-                {(["sum", "average", "min", "max"] as const).map((value) => (
-                  <option key={value} value={value}>
-                    {t(`table.${value}`)}
-                  </option>
-                ))}
-              </select>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={
-                  rows >= 20 || chosen.some((c) => c.widths.length > 1 || c.heights.length > 1)
-                }
-                onClick={() => void run({ kind: "aggregate", row, col, bottom, right, operation })}
-              >
-                {t("table.aggregate")}
-              </Button>
-            </div>
-            <textarea
-              rows={2}
-              className="shrink-0 resize-none rounded-sm border p-2"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              aria-label={t("table.input")}
-              placeholder={t("table.input")}
-            />
+            {styling ? (
+              <fieldset disabled={!complete} className="min-w-0">
+                <TableStyles
+                  color={color}
+                  pick={setColor}
+                  padding={
+                    chosen.every((c) => (c.padding ?? 4) === (active.padding ?? 4))
+                      ? (active.padding ?? 4)
+                      : undefined
+                  }
+                  apply={(mode) =>
+                    void run({ kind: "format", mode, row, col, bottom, right, color })
+                  }
+                />
+                {!complete && (
+                  <p role="alert" className="text-destructive">
+                    {t("table.conflict")}
+                  </p>
+                )}
+              </fieldset>
+            ) : (
+              <>
+                {controls(false)}
+                {controls(true)}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!complete || chosen.length < 2}
+                    onClick={() => void run({ kind: "merge", row, col, bottom, right })}
+                  >
+                    {t("table.merge")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      chosen.length !== 1 ||
+                      (active.widths.length === 1 && active.heights.length === 1)
+                    }
+                    onClick={() => void run({ kind: "split", row, col })}
+                  >
+                    {t("table.split")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void select(chosen.map((c) => c.id)).then((s) => {
+                        if (s) close();
+                      })
+                    }
+                  >
+                    {t("table.select")}
+                  </Button>
+                  <select
+                    className="ml-auto h-7 rounded-md border bg-background px-2"
+                    aria-label={t("table.operation")}
+                    value={operation}
+                    onChange={(e) => setOperation(e.target.value as TableAggregate)}
+                  >
+                    {(["sum", "average", "min", "max"] as const).map((value) => (
+                      <option key={value} value={value}>
+                        {t(`table.${value}`)}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      rows >= 20 || chosen.some((c) => c.widths.length > 1 || c.heights.length > 1)
+                    }
+                    onClick={() =>
+                      void run({ kind: "aggregate", row, col, bottom, right, operation })
+                    }
+                  >
+                    {t("table.aggregate")}
+                  </Button>
+                </div>
+                <textarea
+                  rows={2}
+                  className="shrink-0 resize-none rounded-sm border p-2"
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  aria-label={t("table.input")}
+                  placeholder={t("table.input")}
+                />
+              </>
+            )}
             {error && (
               <p role="alert" className="text-destructive">
                 {error}
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <Button
-                variant="outline"
-                disabled={!text}
-                onClick={() => void run({ kind: "paste", row, col, text })}
-              >
-                {t("table.paste")}
-              </Button>
+              {!styling && (
+                <Button
+                  variant="outline"
+                  disabled={!text}
+                  onClick={() => void run({ kind: "paste", row, col, text })}
+                >
+                  {t("table.paste")}
+                </Button>
+              )}
               <Button onClick={close}>{t("common.close")}</Button>
             </div>
           </>

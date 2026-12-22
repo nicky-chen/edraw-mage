@@ -853,6 +853,15 @@ pub fn render_element(
             item.vertical_lane = shape.vertical_lane;
             item.topic_mark = shape.topic_mark;
             item.table_cell = super::table::CellSpan::of(shape).map(Box::new);
+            if let Some(span) = item.table_cell.as_ref().filter(|s| s.edges.is_some()) {
+                let path = span.border_path(base.width, base.height);
+                item.stroke_outline = if path.is_empty() || item.stroke_width <= 0. {
+                    item.stroke_width = 0.;
+                    None
+                } else {
+                    outline_with_pen(&item, &path, item.compound.unwrap_or_default())
+                };
+            }
             item.task = super::gantt::view(page, shape);
             item.numbering = shape.numbering;
             if item.task.is_some() {

@@ -283,7 +283,7 @@ export function ItemNode({
     <g data-element-id={item.id}>
       {/* 已选中且无填充的图形：轮廓以内垫一块透明命中区。没填充时内部点不中（引擎也只认描边），
           从图形里面就拖不动它；这块不描边、全透明，除了能点中什么都没画出来 */}
-      {hitInterior && item.path && (
+      {(hitInterior || item.table_cell) && item.path && (
         <path
           data-hit="interior"
           d={item.path}

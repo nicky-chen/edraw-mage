@@ -1,9 +1,11 @@
 //! 单元格仍是可独立设样式的矩形。只在编辑时还原占位网格，合并区每个位置引用同一形状。
+mod format;
 use super::MAX_SIZE;
 use crate::engine::geom::{element_center, rotate_vector, to_document, Point};
 use crate::engine::model::{Element, Endpoint, Page, PortRef, ShapeElement, ShapeKind, TextProps};
 use crate::engine::{layers, ops, render};
 use crate::error::{AppError, AppResult};
+pub use format::TableFormat;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use ts_rs::TS;
@@ -17,6 +19,12 @@ pub struct CellSpan {
     // 仅存本格跨越的行高与列宽比例。整组缩放后按实际尺寸还原。
     pub heights: Vec<f64>,
     pub widths: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub edges: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub padding: Option<u8>,
 }
 impl CellSpan {
     pub fn single(row: usize, col: usize) -> Box<Self> {
@@ -25,6 +33,8 @@ impl CellSpan {
             col,
             heights: vec![1.],
             widths: vec![1.],
+            edges: None,
+            padding: None,
         })
     }
     pub fn of(shape: &ShapeElement) -> Option<Self> {
@@ -49,6 +59,8 @@ impl CellSpan {
             col: data.col,
             heights: scale(data.row, &data.heights, shape.base.height)?,
             widths: scale(data.col, &data.widths, shape.base.width)?,
+            edges: data.edges,
+            padding: data.padding,
         })
     }
 }
@@ -84,6 +96,14 @@ pub enum TableAction {
         column: bool,
         start: usize,
         end: usize,
+    },
+    Format {
+        row: usize,
+        col: usize,
+        bottom: usize,
+        right: usize,
+        mode: TableFormat,
+        color: String,
     },
     Write {
         row: usize,
@@ -229,6 +249,7 @@ impl Grid {
         cell.base.layer_id = src.base.layer_id.clone();
         cell.base.rotation = self.angle;
         cell.style = src.style.clone();
+        cell.table_cell = src.table_cell.clone();
         cell.text = src.text.clone();
         if let Some(text) = &mut cell.text {
             text.content.clear();
@@ -343,6 +364,7 @@ impl Grid {
         {
             return Err(invalid());
         }
+        let original_count = self.cells.len();
         let bottom = row + values.len();
         let right = col + width;
         while self.heights.len() < bottom {
@@ -355,7 +377,9 @@ impl Grid {
         for (dr, line) in values.into_iter().enumerate() {
             for (dc, value) in line.into_iter().enumerate() {
                 let id = self.slots[row + dr][col + dc];
-                if let Some(span) = &self.cells[id].table_cell {
+                // 新补的格子只继承样式，不复用原格的行列地址。
+                if id < original_count {
+                    let span = self.cells[id].table_cell.as_ref().ok_or_else(invalid)?;
                     if span.row < row
                         || span.col < col
                         || span.row + span.heights.len() > bottom
@@ -439,6 +463,14 @@ impl Grid {
     }
     fn apply(&mut self, action: TableAction) -> AppResult<()> {
         match action {
+            TableAction::Format {
+                row,
+                col,
+                bottom,
+                right,
+                mode,
+                color,
+            } => self.format(row, col, bottom, right, mode, &color)?,
             TableAction::Write { row, col, values } => self.write(row, col, values)?,
             TableAction::Aggregate {
                 row,
@@ -556,6 +588,8 @@ impl Grid {
                         col: c,
                         heights: self.heights[r..r + rows].to_vec(),
                         widths: self.widths[c..c + cols].to_vec(),
+                        edges: cell.table_cell.as_ref().and_then(|s| s.edges),
+                        padding: cell.table_cell.as_ref().and_then(|s| s.padding),
                     };
                     // 格子本身绕中心旋转。先放置局部中心，再还原模型未旋转时的左上角。
                     let width: f64 = span.widths.iter().sum();
