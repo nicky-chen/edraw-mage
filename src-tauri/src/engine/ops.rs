@@ -15,7 +15,7 @@ use crate::engine::geom::{
 };
 use crate::engine::layers;
 use crate::engine::model::{new_id, Document, Element, ElementBase, Endpoint, Page, PageSize};
-use crate::engine::protection::{locked_ends, unit_allows, ProtectionAspect};
+use crate::engine::protection::{locked_ends, unit_permissions, ProtectionAspect};
 use crate::error::{AppError, AppResult};
 
 /// 单个元素的前后快照。`before` / `after` 为 `None` 表示删除 / 插入。
@@ -196,31 +196,53 @@ pub(crate) fn apply_elements(elements: &mut Vec<Element>, changes: &[ElementChan
     if changes.is_empty() {
         return;
     }
-    if let [change] = changes {
-        if let (Some(index), Some(after)) = (change.after_index, &change.after) {
-            if change.before_index == Some(index)
-                && elements
-                    .get(index)
-                    .is_some_and(|e| e.base().id == change.id)
-            {
-                elements[index].clone_from(after);
-                return;
-            }
+    // 整组移动与改样式没有增删和重排。先全部核对，避免部分写入后再回退。
+    if changes.iter().all(|change| {
+        change.after.is_some()
+            && change.before_index == change.after_index
+            && change
+                .after_index
+                .and_then(|i| elements.get(i))
+                .is_some_and(|e| e.base().id == change.id)
+    }) {
+        for change in changes {
+            elements[change.after_index.unwrap()].clone_from(change.after.as_ref().unwrap());
         }
+        return;
     }
-    for change in changes {
-        if let Some(index) = elements
-            .iter()
-            .position(|element| element.base().id == change.id)
-        {
+    if let [change] = changes {
+        if let Some(index) = elements.iter().position(|e| e.base().id == change.id) {
             elements.remove(index);
         }
+    } else {
+        let removed: HashSet<_> = changes.iter().map(|c| c.id.as_str()).collect();
+        elements.retain(|e| !removed.contains(e.base().id.as_str()));
     }
     let mut insertions: Vec<&ElementChange> = changes
         .iter()
         .filter(|change| change.after.is_some())
         .collect();
     insertions.sort_by_key(|change| change.after_index.unwrap_or(usize::MAX));
+    // 批量插回时按最终槽位归并。相同下标按原有逐项插入语义处理。
+    if insertions.len() > 8
+        && insertions.windows(2).all(|pair| {
+            pair[0].after_index.unwrap_or(usize::MAX) < pair[1].after_index.unwrap_or(usize::MAX)
+        })
+    {
+        let mut merged = Vec::with_capacity(elements.len() + insertions.len());
+        let mut rest = elements.drain(..);
+        for change in insertions {
+            let count = change
+                .after_index
+                .unwrap_or(usize::MAX)
+                .saturating_sub(merged.len());
+            merged.extend(rest.by_ref().take(count));
+            merged.push(change.after.clone().unwrap());
+        }
+        merged.extend(rest);
+        *elements = merged;
+        return;
+    }
     for change in insertions {
         let element = change.after.clone().expect("已过滤");
         let index = change
@@ -362,13 +384,10 @@ pub fn insert_elements(page: &Page, new: &[Element]) -> ChangeSet {
 
 /// 更新元素（新版本数组；旧版本取自页面当前状态）。
 pub fn update_elements(page: &Page, updated: &[Element]) -> AppResult<ChangeSet> {
+    let locate = batch_lookup(page, updated.len());
     let mut changes = Vec::with_capacity(updated.len());
     for element in updated {
-        let index = page
-            .elements
-            .iter()
-            .position(|existing| existing.base().id == element.base().id)
-            .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", element.base().id)))?;
+        let index = locate(&element.base().id)?;
         changes.push(ElementChange {
             id: element.base().id.clone(),
             before: Some(page.elements[index].clone()),
@@ -386,13 +405,10 @@ pub fn update_elements(page: &Page, updated: &[Element]) -> AppResult<ChangeSet>
 
 /// 删除元素（按 id）。
 pub fn delete_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
+    let locate = batch_lookup(page, ids.len());
     let mut changes = Vec::with_capacity(ids.len());
     for id in ids {
-        let index = page
-            .elements
-            .iter()
-            .position(|element| element.base().id == *id)
-            .ok_or_else(|| AppError::NotFound(format!("元素 {id} 不存在")))?;
+        let index = locate(id)?;
         changes.push(ElementChange {
             id: (*id).to_string(),
             before: Some(page.elements[index].clone()),
@@ -1578,6 +1594,7 @@ pub fn position_elements(page: &Page, ids: &[&str], x: Option<f64>, y: Option<f6
     if x.is_none() && y.is_none() {
         return ChangeSet::default();
     }
+    let ids: HashSet<_> = ids.iter().copied().collect();
     let selected: Vec<ElementBase> = page
         .elements
         .iter()
@@ -1598,21 +1615,15 @@ pub fn position_elements(page: &Page, ids: &[&str], x: Option<f64>, y: Option<f6
         .filter(|element| ids.contains(&element.base().id.as_str()))
         .cloned()
         .collect();
+    let allow_x = unit_permissions(&selected, ProtectionAspect::X);
+    let allow_y = unit_permissions(&selected, ProtectionAspect::Y);
     let moved: Vec<Element> = selected
         .iter()
         .enumerate()
         .filter_map(|(index, element)| {
             let step = Point::new(
-                if unit_allows(&selected, index, ProtectionAspect::X) {
-                    dx
-                } else {
-                    0.0
-                },
-                if unit_allows(&selected, index, ProtectionAspect::Y) {
-                    dy
-                } else {
-                    0.0
-                },
+                if allow_x(index) { dx } else { 0.0 },
+                if allow_y(index) { dy } else { 0.0 },
             );
             (step.x != 0.0 || step.y != 0.0).then(|| move_element(element, step.x, step.y))
         })
@@ -1970,16 +1981,31 @@ fn collect_selected<'a>(
     page: &'a Page,
     ids: &[&str],
 ) -> AppResult<Vec<(&'a Element, &'a ElementBase)>> {
+    let locate = batch_lookup(page, ids.len());
     ids.iter()
         .map(|id| {
-            let element = page
-                .elements
-                .iter()
-                .find(|element| element.base().id == *id)
-                .ok_or_else(|| AppError::NotFound(format!("元素 {id} 不存在")))?;
+            let element = &page.elements[locate(id)?];
             Ok((element, element.base()))
         })
         .collect()
+}
+
+// 少量修改直接找，批量操作只建一次索引。调用方仍按请求顺序生成变更和历史。
+fn batch_lookup(page: &Page, count: usize) -> impl Fn(&str) -> AppResult<usize> + '_ {
+    let positions = (count > 8).then(|| {
+        page.elements
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.base().id.as_str(), i))
+            .collect::<HashMap<_, _>>()
+    });
+    move |id| {
+        match &positions {
+            Some(index) => index.get(id).copied(),
+            None => page.elements.iter().position(|e| e.base().id == id),
+        }
+        .ok_or_else(|| AppError::NotFound(format!("元素 {id} 不存在")))
+    }
 }
 
 #[cfg(test)]
@@ -1988,6 +2014,45 @@ mod tests {
     use crate::engine::model::{
         ConnectorElement, ConnectorKind, Document, PortRef, ShapeElement, ShapeKind,
     };
+
+    #[test]
+    fn batch_edits_preserve_request_order_and_fail_on_missing_elements() {
+        let ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+        let (doc, _) = doc_with(&ids);
+        let page = &doc.pages[0];
+        let reversed: Vec<_> = ids.iter().copied().rev().collect();
+        let selected = collect_selected(page, &reversed).unwrap();
+        let updates: Vec<_> = selected
+            .iter()
+            .map(|(e, _)| super::move_element(e, 1., 2.))
+            .collect();
+        for changes in [
+            update_elements(page, &updates).unwrap(),
+            delete_elements(page, &reversed).unwrap(),
+        ] {
+            for (i, change) in changes.elements.iter().enumerate() {
+                assert_eq!(change.id, reversed[i]);
+                assert_eq!(change.before_index, Some(ids.len() - 1 - i));
+            }
+        }
+        let mut elements = page.elements.clone();
+        apply_elements(
+            &mut elements,
+            &update_elements(page, &updates).unwrap().elements,
+        );
+        assert!(elements
+            .iter()
+            .all(|e| e.base().x == 1. && e.base().y == 2.));
+        let mut reordered = page.elements.clone();
+        reordered.rotate_left(3);
+        let diff = diff_elements(&page.id, &elements, &reordered);
+        apply_elements(&mut elements, &diff.elements);
+        assert_eq!(elements, reordered);
+        let mut bad = reversed;
+        bad[5] = "missing";
+        assert!(collect_selected(page, &bad).is_err());
+        assert!(delete_elements(page, &bad).is_err());
+    }
 
     /// 造一个带 3 个矩形（a、b、c，按此顺序）的文档。
     fn doc_with(elements: &[&str]) -> (Document, String) {

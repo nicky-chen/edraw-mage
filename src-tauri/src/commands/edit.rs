@@ -36,7 +36,7 @@ use crate::engine::model::{
 };
 use crate::engine::ops;
 use crate::engine::ports::{self, PortTable};
-use crate::engine::protection::{locked_ends, unit_allows, ProtectionAspect};
+use crate::engine::protection::{locked_ends, unit_permissions, ProtectionAspect};
 use crate::engine::shapes::Geometry;
 use crate::engine::snap;
 use crate::engine::{freehand, render, routing};
@@ -646,10 +646,11 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 let movable = movable_selected(page, editor);
                 // 保护清单：旋转被锁的单元不跟着转（整组操作的口径），一个都转不了就没有手势；
                 // 旋转中心照旧按全部可动元素的包围盒算
+                let rotates = unit_permissions(&movable, ProtectionAspect::Rotation);
                 let originals: Vec<Element> = movable
                     .iter()
                     .enumerate()
-                    .filter(|(index, _)| unit_allows(&movable, *index, ProtectionAspect::Rotation))
+                    .filter(|(index, _)| rotates(*index))
                     .map(|(_, element)| element.clone())
                     .collect();
                 let center = union_bounds(&presented(page, &movable)).map(|bounds| bounds.center());
@@ -1402,10 +1403,11 @@ pub(crate) fn movable_selected(page: &Page, editor: &Editor) -> Vec<Element> {
             }
         }
     }
+    let selected: std::collections::HashSet<_> = editor.selection.iter().collect();
     page.elements
         .iter()
         .filter(|element| {
-            editor.selection.contains(&element.base().id)
+            selected.contains(&element.base().id)
                 && !layers::is_locked(page, element)
                 && !layers::is_hidden(page, element)
         })
@@ -1489,7 +1491,13 @@ fn presented(page: &Page, elements: &[Element]) -> Vec<ElementBase> {
 /// 把元素整体写回当前页（按 id 替换）。
 fn store_element(editor: &mut Editor, element: Element) {
     let id = element.base().id.clone();
-    if let Some(index) = editor.render_plan.as_ref().and_then(|p| p.indexed_move) {
+    // 多选时复用场景索引，结构改变后仍须核对 id，失配再回退扫描。
+    let index = editor
+        .render_plan
+        .as_ref()
+        .and_then(|p| p.indexed_move)
+        .or_else(|| editor.graph.borrow().get(&id).map(|entry| entry.0));
+    if let Some(index) = index {
         if let Some(slot) = active_page_mut(editor)
             .ok()
             .and_then(|p| p.elements.get_mut(index))
@@ -1780,13 +1788,10 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
             }
             // 保护清单：水平 / 垂直位置被锁的单元（自己锁了，或同组任一成员锁了）在那一维不动。
             // 参与的元素全都两维都锁着：怎么拖都不会动，不吸附、不出参考线
-            let allows = |aspect| {
-                originals
-                    .iter()
-                    .enumerate()
-                    .any(|(index, _)| unit_allows(&originals, index, aspect))
-            };
-            let (free_x, free_y) = (allows(ProtectionAspect::X), allows(ProtectionAspect::Y));
+            let allow_x = unit_permissions(&originals, ProtectionAspect::X);
+            let allow_y = unit_permissions(&originals, ProtectionAspect::Y);
+            let free_x = (0..originals.len()).any(&allow_x);
+            let free_y = (0..originals.len()).any(&allow_y);
             if !free_x && !free_y {
                 editor.guides.clear();
                 return;
@@ -1829,16 +1834,8 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
             for (index, original) in originals.iter().enumerate() {
                 // 吸附修正按整个选区算，各单元只吃自己没被锁的那一分量
                 let step = Point::new(
-                    if unit_allows(&originals, index, ProtectionAspect::X) {
-                        final_delta.x
-                    } else {
-                        0.0
-                    },
-                    if unit_allows(&originals, index, ProtectionAspect::Y) {
-                        final_delta.y
-                    } else {
-                        0.0
-                    },
+                    if allow_x(index) { final_delta.x } else { 0.0 },
+                    if allow_y(index) { final_delta.y } else { 0.0 },
                 );
                 store_element(editor, ops::move_element(original, step.x, step.y));
             }

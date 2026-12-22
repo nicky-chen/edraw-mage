@@ -46,7 +46,7 @@ use crate::engine::history_kind::{history_count, HistoryKind};
 use crate::engine::model::{Document, Element, Page, ShapeKind};
 use crate::engine::ops::{self, apply_elements, ChangeSet, PageChange};
 use crate::engine::ports as port_geometry;
-use crate::engine::protection::{unit_allows, ProtectionAspect};
+use crate::engine::protection::{unit_permissions, ProtectionAspect};
 use crate::engine::render::{presented_base, render_page};
 use crate::engine::text::TextMeasurer;
 use crate::error::{AppError, AppResult};
@@ -303,6 +303,14 @@ pub(crate) fn commit_autosave(state: &mut EngineState) -> AppResult<()> {
 /// 把选择集扩展成整组：选中组里任何一个成员等于选中整组。结果按页面顺序（绘制顺序），
 /// 没有成组的元素原样保留。
 pub(crate) fn expand_groups(page: &Page, ids: &[String]) -> Vec<String> {
+    expand_groups_where(page, ids, |_| true)
+}
+
+fn expand_groups_where(
+    page: &Page,
+    ids: &[String],
+    include: impl Fn(&Element) -> bool,
+) -> Vec<String> {
     let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
     let groups: HashSet<&str> = page
         .elements
@@ -320,6 +328,7 @@ pub(crate) fn expand_groups(page: &Page, ids: &[String]) -> Vec<String> {
                     .as_deref()
                     .is_some_and(|group| groups.contains(group))
         })
+        .filter(|element| include(element))
         .map(|element| element.base().id.clone())
         .collect()
 }
@@ -545,10 +554,8 @@ fn scene_frame(
             .filter(|element| !element.base().locked)
             .cloned()
             .collect();
-        let rotatable = movable
-            .iter()
-            .enumerate()
-            .any(|(index, _)| unit_allows(&movable, index, ProtectionAspect::Rotation));
+        let rotatable =
+            (0..movable.len()).any(unit_permissions(&movable, ProtectionAspect::Rotation));
         let (can_raise, can_lower) = if flat && selected.len() == 1 {
             let slot = graph.get(&selected[0].base().id).unwrap().0;
             (slot + 1 < page.elements.len(), slot > 0)

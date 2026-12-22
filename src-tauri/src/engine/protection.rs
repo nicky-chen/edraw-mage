@@ -29,7 +29,7 @@
 //!
 //! 整组操作的口径分两类：
 //! - **几何整体操作**（平移、对齐、分布、旋转、整组缩放）：组合是一个单元，单元里任一成员的
-//!   某一方面被保护，整个单元在这一方面不动（见 [`unit_allows`]）；没成组的元素各算各的。
+//!   某一方面被保护，整个单元在这一方面不动（见 [`unit_permissions`]）；没成组的元素各算各的。
 //! - **逐个元素的操作**（删除、剪切、复制、样式、文字、主题、拾取、连接）：只看这个元素自己。
 
 use serde::{Deserialize, Serialize};
@@ -229,27 +229,34 @@ pub fn base_mut(element: &mut Element) -> &mut ElementBase {
     }
 }
 
-/// 一批一起动的元素里，第 `index` 个在某一方面还能不能动（整组操作的口径）：自己被保护就不动；
-/// 成组的元素是一个单元——这批里同组的任一成员被保护，整个组在这一方面都不动。
-pub fn unit_allows(elements: &[Element], index: usize, aspect: ProtectionAspect) -> bool {
-    let Some(element) = elements.get(index) else {
-        return false;
-    };
-    let base = element.base();
-    if base.protects(aspect) {
-        return false;
-    }
-    match base.group_id.as_deref() {
-        Some(group) => !elements.iter().any(|other| {
-            other.base().group_id.as_deref() == Some(group) && other.base().protects(aspect)
-        }),
-        None => true,
+/// 一次收集受保护的组，供同一批手势或排列按原顺序查询。未成组的元素单独判断。
+pub fn unit_permissions(
+    elements: &[Element],
+    aspect: ProtectionAspect,
+) -> impl Fn(usize) -> bool + '_ {
+    let blocked: std::collections::HashSet<_> = elements
+        .iter()
+        .filter(|e| e.base().protects(aspect))
+        .filter_map(|e| e.base().group_id.as_deref())
+        .collect();
+    move |index| {
+        elements.get(index).is_some_and(|e| {
+            let base = e.base();
+            !base.protects(aspect)
+                && !base
+                    .group_id
+                    .as_deref()
+                    .is_some_and(|g| blocked.contains(g))
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn unit_allows(elements: &[Element], index: usize, aspect: ProtectionAspect) -> bool {
+        unit_permissions(elements, aspect)(index)
+    }
     use crate::engine::model::{
         ConnectorElement, ConnectorKind, Endpoint, Page, ShapeElement, ShapeKind,
     };

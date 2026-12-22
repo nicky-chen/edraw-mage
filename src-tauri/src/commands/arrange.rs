@@ -15,6 +15,7 @@
 //! 取消组合看整个组（任一成员开着就不行）；删除、剪切只跳过被保护的那个元素。
 //! `SetProtection` / `ClearProtection` 设置与清掉保护清单，走 `commit_change`、一步撤销。
 
+use std::collections::HashSet;
 use tauri::State;
 
 use crate::commands::edit::{
@@ -39,7 +40,7 @@ use crate::engine::model::{
 };
 use crate::engine::ops;
 use crate::engine::ports;
-use crate::engine::protection::{base_mut, unit_allows, Protection, ProtectionAspect};
+use crate::engine::protection::{base_mut, unit_permissions, Protection, ProtectionAspect};
 use crate::engine::render;
 use crate::engine::shapes::Geometry;
 use crate::engine::stencil;
@@ -248,7 +249,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
     }
     {
         let editor = editor_of_mut(state)?;
-        let page = active_page(editor)?.clone();
+        let page = active_page(editor)?;
         // 锁定之后选择集保留：功能区要据此显示「解除锁定」。锁定的东西不参与拖动 / 缩放 / 排列
         // （各命令只动未锁定的元素），选中框也不画缩放手柄
         // 对齐 / 分布与移动同形（都只改位置）：历史的种类得由命令给
@@ -271,7 +272,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                     ..
                 }
         );
-        let (change, merge_key) = plan_arrange(editor, &page, req.action)?;
+        let (change, merge_key) = plan_arrange(editor, page, req.action)?;
         let inserted: Vec<_> = if boolean || select_first {
             change
                 .elements
@@ -319,46 +320,34 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
 /// `ids` 里可以整块动的元素：没成组的直接算；成组的要全组都在 `ids` 里（层级调整与取消组合以组
 /// 为单位，组里有成员动不了就整组不动）。
 fn whole_units<'a>(page: &Page, ids: &[&'a str]) -> Vec<&'a str> {
-    let in_ids = |element: &Element| ids.contains(&element.base().id.as_str());
-    ids.iter()
-        .copied()
-        .filter(|id| {
-            let Some(element) = page
-                .elements
-                .iter()
-                .find(|element| element.base().id == *id)
-            else {
-                return false;
-            };
-            match element.base().group_id.as_deref() {
-                None => true,
-                Some(group) => page
-                    .elements
-                    .iter()
-                    .filter(|member| member.base().group_id.as_deref() == Some(group))
-                    .all(in_ids),
-            }
+    let wanted: HashSet<_> = ids.iter().copied().collect();
+    let blocked: HashSet<_> = page
+        .elements
+        .iter()
+        .filter(|e| !wanted.contains(e.base().id.as_str()))
+        .filter_map(|e| e.base().group_id.as_deref())
+        .collect();
+    page.elements
+        .iter()
+        .filter(|e| {
+            !e.base()
+                .group_id
+                .as_deref()
+                .is_some_and(|g| blocked.contains(g))
         })
+        .filter_map(|e| wanted.get(e.base().id.as_str()).copied())
         .collect()
 }
 
-/// `elements` 里在某一方面还能动的元素（整组操作的口径，见 [`unit_allows`]）：自己被保护、或同组
-/// 任一成员被保护的，整个单元都不算。返回它们的 id（页面顺序）。
+/// 组内任一成员被保护时整个单元不动。
 fn units_allowing(elements: &[Element], aspect: ProtectionAspect) -> Vec<&str> {
+    let allows = unit_permissions(elements, aspect);
     elements
         .iter()
         .enumerate()
-        .filter(|(index, _)| unit_allows(elements, *index, aspect))
+        .filter(|(index, _)| allows(*index))
         .map(|(_, element)| element.base().id.as_str())
         .collect()
-}
-
-/// 组里任一成员的保护清单开着这一项（锁定不算：锁定的成员由 `whole_units` 把关）。
-fn group_protected(page: &Page, group: &str, aspect: ProtectionAspect) -> bool {
-    page.elements
-        .iter()
-        .filter(|element| element.base().group_id.as_deref() == Some(group))
-        .any(|element| element.base().protection.has(aspect))
 }
 
 /// 算出排列操作的变更；第二个返回值是撤销合并键（连续微调并成一步）。
@@ -370,7 +359,7 @@ fn plan_arrange(
     // 选择集先扩成整组：拾取时已经扩过，这里是兜底——程序设的、只含某个成员的选择集
     // 也要让排列作用到整组
     let selected = expanded_selection(page, editor);
-    let all_ids: Vec<&str> = selected.iter().map(String::as_str).collect();
+    let all_ids: HashSet<&str> = selected.iter().map(String::as_str).collect();
     let movable: Vec<Element> = page
         .elements
         .iter()
@@ -470,6 +459,8 @@ fn plan_arrange(
             // 没有可动元素时静默忽略：方向键在空选区上不该弹错误。两头都钉在元素上的
             // 连接线不算可动（走向由两端的元素决定）：只选了它时微调什么都不发生。
             // 保护清单：水平 / 垂直位置被锁的单元在那一维不动（另一维照常）
+            let allow_x = unit_permissions(&movable, ProtectionAspect::X);
+            let allow_y = unit_permissions(&movable, ProtectionAspect::Y);
             let nudged: Vec<Element> = movable
                 .iter()
                 .enumerate()
@@ -479,16 +470,8 @@ fn plan_arrange(
                 })
                 .filter_map(|(index, element)| {
                     let (dx, dy) = (
-                        if unit_allows(&movable, index, ProtectionAspect::X) {
-                            dx
-                        } else {
-                            0.0
-                        },
-                        if unit_allows(&movable, index, ProtectionAspect::Y) {
-                            dy
-                        } else {
-                            0.0
-                        },
+                        if allow_x(index) { dx } else { 0.0 },
+                        if allow_y(index) { dy } else { 0.0 },
                     );
                     (dx != 0.0 || dy != 0.0).then(|| ops::move_element(element, dx, dy))
                 })
@@ -532,11 +515,12 @@ fn plan_arrange(
                     .collect::<Vec<_>>(),
             )
             .map(|bounds| bounds.center());
+            let rotates = unit_permissions(&movable, ProtectionAspect::Rotation);
             let rotated: Vec<Element> = match center {
                 Some(center) => movable
                     .iter()
                     .enumerate()
-                    .filter(|(index, _)| unit_allows(&movable, *index, ProtectionAspect::Rotation))
+                    .filter(|(index, _)| rotates(*index))
                     .map(|(_, element)| ops::rotate_element(element, center, degrees))
                     .collect(),
                 None => Vec::new(),
@@ -578,20 +562,16 @@ fn plan_arrange(
         // 取消组合：选中的组里只要有一个锁定的成员就整组不动；选中的都没成组就什么都不做。
         // 保护清单的「阻止取消组合」同理：组里任一成员开着，这个组就不能取消组合
         ArrangeAction::Ungroup => {
-            let ungroupable = whole_units(page, &movable_ids)
+            let candidates = units_allowing(&movable, ProtectionAspect::Ungroup);
+            let grouped: HashSet<_> = movable
+                .iter()
+                .filter(|e| e.base().group_id.is_some())
+                .map(|e| e.base().id.as_str())
+                .collect();
+            let ungroupable: Vec<_> = whole_units(page, &candidates)
                 .into_iter()
-                .filter(|id| {
-                    page.elements.iter().any(|element| {
-                        element.base().id == *id
-                            && element.base().group_id.is_some()
-                            && !group_protected(
-                                page,
-                                element.base().group_id.as_deref().expect("上面确认成组"),
-                                ProtectionAspect::Ungroup,
-                            )
-                    })
-                })
-                .collect::<Vec<_>>();
+                .filter(|id| grouped.contains(id))
+                .collect();
             if ungroupable.is_empty() {
                 ops::ChangeSet::default()
             } else {
@@ -741,7 +721,7 @@ fn plan_arrange(
         }
         // 基准是选区里最后选中的那个（页面顺序最上）；它是连接线时没有宽高角度可言，什么都不做
         ArrangeAction::MakeSame { what } => {
-            let reference = all_ids.last().and_then(|id| {
+            let reference = selected.last().and_then(|id| {
                 page.elements
                     .iter()
                     .find(|element| element.base().id == *id)
@@ -808,14 +788,9 @@ fn plan_arrange(
 
 /// 选择集扩成整组之后、当前页上还有的元素 id（页面顺序）。排列一律以它为准。
 fn expanded_selection(page: &Page, editor: &Editor) -> Vec<String> {
-    expand_groups(page, &editor.selection)
-        .into_iter()
-        .filter(|id| {
-            page.elements
-                .iter()
-                .any(|element| element.base().id == *id && !layers::is_hidden(page, element))
-        })
-        .collect()
+    super::expand_groups_where(page, &editor.selection, |element| {
+        !layers::is_hidden(page, element)
+    })
 }
 
 pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppResult<SceneDto> {
