@@ -32,7 +32,19 @@ export async function withBridge(db, check, stencils, timeoutMs = 60000) {
         if (command === "native_canvas" || command.startsWith("export_")) return Buffer.from(await res.arrayBuffer());
         return res.json();
       }
-      return await check(call, "http://127.0.0.1:" + port);
+      const url = "http://127.0.0.1:" + port;
+      if (process.env.EM_DEV !== "1") return await check(call, url);
+      // 在开发模式直接测试当前源码。临时 Vite 只代理本次独立数据库的 IPC。
+      const { createServer: createVite } = await import("vite");
+      const dev = await createVite({
+        server: { port: 0, strictPort: false, proxy: { "/ipc": url } },
+      });
+      try {
+        await dev.listen();
+        return await check(call, dev.resolvedUrls.local[0]);
+      } finally {
+        await dev.close();
+      }
     }
     throw Error("联调桥启动失败");
   } finally {

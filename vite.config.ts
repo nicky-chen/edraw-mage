@@ -44,6 +44,9 @@ function dictionaries(): Plugin {
 }
 export default defineConfig({
   plugins: [react(), dictionaries()],
+  define: {
+    "import.meta.env.EDRAW_DESKTOP_SMOKE": JSON.stringify(process.env.EDRAW_DESKTOP_SMOKE === "1"),
+  },
   worker: { format: "es" },
   optimizeDeps: { exclude: ["hunspell-wasm"] },
   clearScreen: false,

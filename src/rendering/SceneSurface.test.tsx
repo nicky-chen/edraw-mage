@@ -83,7 +83,10 @@ it("仅保留一个在途请求和最新视口，过期帧和错误字节都不�
   expect(paint).toHaveBeenCalledTimes(2);
   expect(paint).toHaveBeenLastCalledWith(expect.objectContaining({ left: 2 }));
   await act(async () => pending.shift()!(new Uint8Array(1)));
-  expect(status.mock.calls).toEqual([["pending", false], ["fallback", false]]);
+  expect(status.mock.calls).toEqual([
+    ["pending", false],
+    ["fallback", false],
+  ]);
 });
 
 it.each(["metal", "dcomp"] as const)("%s 成功时不申请像素缓冲，失败后恢复图元", async (backend) => {
@@ -129,8 +132,10 @@ it.each(["metal", "dcomp"] as const)("%s 成功时不申请像素缓冲，失败
   expect(container.querySelector("canvas,[data-element-id]")).toBeNull();
   expect(ctx).not.toHaveBeenCalled();
   rerender(view(12));
+  expect(container.querySelector("[data-present]")).toBeNull();
+  expect(container.querySelector("[data-element-id]")).not.toBeNull();
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(48);
   });
   expect(container.querySelector("[data-present]")).toBeNull();
   expect(container.querySelector("[data-element-id]")).not.toBeNull();
@@ -268,3 +273,73 @@ it("空视口待命，大图首帧先走引擎命中，慢帧恢复矢量显示�
   expect(report).toHaveBeenLastCalledWith("svg", false);
   expect(paint).toHaveBeenCalledTimes(1);
 });
+
+it.each([false, "metal", "dcomp"] as const)(
+  "平移、缩放和折返不露出过期帧（%s）",
+  async (direct) => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      putImageData: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.stubGlobal("ImageData", vi.fn());
+    const pending: Array<(data: Uint8Array) => void> = [];
+    const paint = vi.fn(() => new Promise<Uint8Array>((resolve) => pending.push(resolve)));
+    const view = (x: number, y: number, zoom: number) => (
+      <div data-canvas-viewport>
+        <svg>
+          <SceneSurface
+            frame={{
+              visible: items.slice(0, 1),
+              selected: new Set(),
+              zoom,
+              editing: null,
+              dimmed: false,
+              showNote: false,
+              expandedNotes: null,
+            }}
+            size={{ width: 2, height: 1 }}
+            docId="doc"
+            pageId="page"
+            origin={{ x, y }}
+            direct={direct}
+            enabled
+            interacting={false}
+            paint={paint}
+            overlay
+            marquee={area}
+          />
+        </svg>
+      </div>
+    );
+    const finish = () => act(async () => pending.shift()!(new Uint8Array(direct ? 0 : 8)));
+    try {
+      const { container, rerender } = render(view(0, 0, 1));
+      const check = (ready: boolean) => {
+        expect(!!container.querySelector("[data-native-overlay]")).toBe(ready);
+        expect(!!container.querySelector("[data-element-id]")).toBe(!ready);
+        if (direct) expect(!!container.querySelector("[data-present]")).toBe(ready);
+        else
+          expect(container.querySelector("foreignObject")?.getAttribute("visibility")).toBe(
+            ready ? "visible" : "hidden",
+          );
+      };
+      act(() => vi.advanceTimersByTime(60));
+      await finish();
+      check(true);
+      for (const next of [view(8, 0, 1), view(0, -3, 1), view(0, 0, 1.37)]) {
+        rerender(next);
+        check(false);
+        act(() => vi.advanceTimersByTime(60));
+        rerender(view(0, 0, 1));
+        check(false);
+        await finish();
+        check(false);
+        act(() => vi.advanceTimersByTime(60));
+        await finish();
+        check(true);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);

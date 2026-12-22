@@ -142,7 +142,80 @@ try {
       assert.deepEqual(pixel, [255, 204, 153, 255]);
     };
     await checkPixel();
+    // 非整数缩放下，截取屏幕上的文字与原始物理像素比较，避免浏览器二次平滑。
+    async function checkTextPixels() {
+      const r = await screen(initial);
+      const clip = {
+        x: Math.floor(r.x + r.width * 0.25),
+        y: Math.floor(r.y + r.height * 0.32),
+        width: Math.floor(r.width * 0.5),
+        height: Math.floor(r.height * 0.36),
+      };
+      const png = (await p.screenshot({ clip })).toString("base64");
+      const difference = await p.evaluate(async ({ clip, png }) => {
+        const canvas = document.querySelector("canvas[data-native-canvas]");
+        const box = canvas.getBoundingClientRect();
+        const image = await createImageBitmap(
+          new Blob([Uint8Array.from(atob(png), (ch) => ch.charCodeAt(0))], { type: "image/png" }),
+        );
+        const { width, height } = image;
+        const ctx = new OffscreenCanvas(width, height).getContext("2d");
+        ctx.drawImage(image, 0, 0);
+        image.close();
+        const actual = ctx.getImageData(0, 0, width, height).data;
+        const source = canvas.getContext("2d").getImageData(
+          Math.round((clip.x - box.x) * devicePixelRatio),
+          Math.round((clip.y - box.y) * devicePixelRatio),
+          width, height,
+        ).data;
+        let ink = 0, delta = 0;
+        for (let i = 0; i < source.length; i += 4) {
+          if (source[i] < 240) {
+            ink++;
+            for (let c = i; c < i + 3; c++) delta += Math.abs(source[c] - actual[c]);
+          }
+        }
+        return { ink, error: delta / (ink * 3) };
+      }, { clip, png });
+      console.log("文字像素", difference);
+      assert(difference.ink > 30 && difference.error < 3, "文字发生二次采样");
+    }
+    await checkTextPixels();
     if (process.env.EM_GPU_SCREENSHOT) await p.screenshot({ path: process.env.EM_GPU_SCREENSHOT });
+    // 延迟第一张平移帧，继续纵移、横移和折返。每次纸面变化后立即检查
+    // 同步预览与纸面坐标，旧像素和旧选框在等待期间都不能透出来。
+    const beforePan = await screen(initial);
+    const page = p.locator('[data-canvas="page"]');
+    const gate = Promise.withResolvers();
+    const blocked = p.waitForRequest("**/ipc/native_canvas");
+    const delayFrame = async (route) => {
+      await gate.promise;
+      await route.continue();
+    };
+    await p.route("**/ipc/native_canvas", delayFrame, { times: 1 });
+    try {
+      await p.mouse.move(beforePan.x + 10, beforePan.y + 10);
+      for (const [dx, dy] of [[72, 0], [0, 64], [-72, 0], [0, -64]]) {
+        const prior = await page.boundingBox();
+        await p.mouse.wheel(dx, dy);
+        await p.waitForFunction(({ x, y }) => {
+          const r = document.querySelector('[data-canvas="page"]').getBoundingClientRect();
+          return Math.abs(r.x - x) + Math.abs(r.y - y) > 2;
+        }, prior);
+        await target.waitFor();
+        assert.equal(await p.locator("[data-present],[data-native-overlay]").count(), 0);
+        assert.equal(await p.locator("canvas[data-native-canvas]").isVisible(), false);
+        const expected = await screen(initial);
+        const actual = await path.boundingBox();
+        assert(Math.abs(actual.x - expected.x) < 1 && Math.abs(actual.y - expected.y) < 1);
+        if (dx > 0) await blocked;
+      }
+    } finally {
+      gate.resolve();
+    }
+    await checkPixel();
+    const afterPan = await screen(initial);
+    assert(Math.abs(afterPan.x - beforePan.x) < 1 && Math.abs(afterPan.y - beforePan.y) < 1);
     await p.locator("input.status-zoom").focus();
     await p.keyboard.press("ArrowRight");
     await checkPixel();

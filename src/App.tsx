@@ -80,7 +80,11 @@ export default function App() {
     void refreshDocs();
     void pending.then((restored) => {
       if (restoring.current === pending) restoring.current = null;
-      if (!cancelled && restored && navSeq.current === 0) setCurrentId(restored.doc.id);
+      if (!cancelled && restored && navSeq.current === 0) {
+        setCurrentId(restored.doc.id);
+        // 隔离桌面冒烟直接进入内存中的订单模板，正常启动仍停留在首页。
+        if (import.meta.env.DEV && import.meta.env.EDRAW_DESKTOP_SMOKE) setView("editor");
+      }
     });
     return () => {
       cancelled = true;
