@@ -127,7 +127,24 @@ try {
       assert(![344, 345, 346].some(inkAt), "横线与文字间没有留白");
       assert([349, 350].some(inkAt), "横线缺失");
     }
-    console.log(ids.size + " 个模板、PDF 中文、图文混排、三种背景、撤销重做和水印灰阶通过");
+    await call("doc_new", {});
+    await call("element_insert", { shape: "predefined_process", x: 100, y: 100, width: 200, height: 100, exact: true, zoom: 1 });
+    await call("element_style_set", {
+      stroke: { color: "#ff0000", width: 8, compound: "double", line_gradient: { to: "#0000ff", angle: 0 } },
+      zoom: 1,
+    });
+    for (const pdf of [
+      await call("export_pdf"),
+      render("rsvg-convert", ["--format=pdf", "--dpi-x=72", "--dpi-y=72"], await call("export_svg", {})),
+    ]) {
+      const ppm = render("pdftoppm", ["-singlefile", "-r", "72", "-"], pdf);
+      const [, header, width] = ppm.toString("ascii", 0, 40).match(/^(P6\s+(\d+)\s+\d+\s+255\s)/);
+      const at = (x) => header.length + 3 * (Number(width) * 150 + x);
+      // 两条分隔线分别在 15% 和 85% 处。内线要连续，不能跟随双线边框镂空。
+      assert(ppm[at(130)] > 185 && ppm[at(130) + 2] < 70);
+      assert(ppm[at(270) + 2] > 185 && ppm[at(270)] < 70);
+    }
+    console.log(ids.size + " 个模板、PDF 中文、图文混排、三种背景、撤销重做、水印和渐变细节线通过");
   });
 } finally {
   rmSync(dir, { recursive: true, force: true });

@@ -1110,8 +1110,7 @@ fn decorate_line(
 }
 
 pub(super) fn stroke_outline(item: &RenderItem) -> Option<String> {
-    use super::model::{CompoundLine, LineCap};
-    use kurbo::{BezPath, Cap, Join, Rect, Shape, Stroke, StrokeOpts};
+    use kurbo::{BezPath, Rect, Shape};
     let path = if let Some(d) = &item.path {
         BezPath::from_svg(d).ok()?
     } else if item.kind == RenderItemKind::Text {
@@ -1119,7 +1118,22 @@ pub(super) fn stroke_outline(item: &RenderItem) -> Option<String> {
     } else {
         return None;
     };
-    let ratios: &[f64] = match item.compound.unwrap_or_default() {
+    outline_with_pen(item, &path, item.compound.unwrap_or_default())
+}
+
+pub(super) fn detail_outline(item: &RenderItem, d: &str) -> Option<String> {
+    let path = kurbo::BezPath::from_svg(d).ok()?;
+    outline_with_pen(item, &path, super::model::CompoundLine::Single)
+}
+
+fn outline_with_pen(
+    item: &RenderItem,
+    path: &kurbo::BezPath,
+    compound: super::model::CompoundLine,
+) -> Option<String> {
+    use super::model::{CompoundLine, LineCap};
+    use kurbo::{BezPath, Cap, Join, Stroke, StrokeOpts};
+    let ratios: &[f64] = match compound {
         CompoundLine::Single => &[1.],
         CompoundLine::Double => &[1., 1. / 3.],
         CompoundLine::Triple => &[1., 0.6, 0.2],

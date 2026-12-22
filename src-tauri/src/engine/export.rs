@@ -985,7 +985,17 @@ impl<'a> PagePainter<'a> {
             }
         }
         if let Some(details) = &item.detail_path {
-            self.paint_path(details, matrix, None, stroke);
+            // PDF 不能直接用轴向渐变描边。用细节线自身的单线轮廓裁剪，渐变仍在整张符号的坐标中。
+            let gradient = item
+                .stroke_gradient
+                .as_ref()
+                .filter(|_| stroke.is_some())
+                .and_then(|g| Some((g, super::render::detail_outline(item, details)?)));
+            if let Some((g, outline)) = gradient {
+                self.shade(&outline, matrix, g, item.stroke_opacity, false);
+            } else {
+                self.paint_path(details, matrix, None, stroke);
+            }
         }
         if !item.text.is_empty() {
             let text_matrix = local_matrix(item, false).then(&placement);
@@ -2218,6 +2228,33 @@ mod tests {
         assert_eq!(result.matches("/ShadingType 2").count(), 2);
         assert!(result.contains("/Sh0 sh") && result.contains("/Sh1 sh") && result.contains("W*"));
         assert!(result.contains("/ca 0.5"));
+    }
+
+    #[test]
+    fn detail_lines_share_the_gradient_and_opacity_of_the_rotated_symbol() {
+        use crate::engine::model::{CompoundLine, LinearGradientFill};
+        let mut element = shape_of("process", 80., 50., 120., 80., ShapeKind::PredefinedProcess);
+        let Element::Shape(shape) = &mut element else {
+            unreachable!()
+        };
+        shape.base.rotation = 35.;
+        shape.style.stroke.width = 6.;
+        shape.style.stroke.opacity = 0.375;
+        shape.style.stroke.compound = Some(CompoundLine::Double);
+        shape.style.stroke.line_gradient = Some(LinearGradientFill {
+            to: "#0000ff".into(),
+            angle: 0.,
+        });
+        let pdf = write_pdf(
+            &document(vec![page_of(vec![element])]),
+            &BoxMeasurer,
+            false,
+            &HashMap::new(),
+        );
+        let pdf = String::from_utf8_lossy(&pdf);
+        assert!(pdf.contains("/Sh0 sh") && pdf.contains("/Sh1 sh"));
+        assert_eq!(pdf.matches("/Coords[0 40 120 40]").count(), 2);
+        assert!(pdf.contains("/ca 0.375"));
     }
 
     #[test]
