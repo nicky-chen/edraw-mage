@@ -259,6 +259,10 @@ fn auto_expand(doc: &Document, change: &mut ChangeSet) {
     };
     let mut after = doc.pages[index].clone();
     apply_elements(&mut after.elements, &change.elements);
+    if crate::engine::flow_routing::settle(&mut after, change) {
+        change.elements =
+            ops::diff_elements(&page_id, &doc.pages[index].elements, &after.elements).elements;
+    }
     let Some(expanded) = ops::expand_page_to_content(&after) else {
         return;
     };

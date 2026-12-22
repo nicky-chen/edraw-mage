@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { withBridge } from "./bridge.mjs";
+
+const root = mkdtempSync(join(tmpdir(), "em-route-"));
+const db = join(root, "flow.db");
+const native = process.env.EM_NATIVE === "1";
+const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const paths = (scene) => scene.items.filter((e) => e.kind === "connector")
+  .map(({ id, ends, path, raw_text }) => ({ id, ends, path, raw_text }));
+const node = (scene, text) => scene.items.find((e) => e.raw_text === text);
+const zoom = 1;
+try {
+  const expected = await withBridge(db, async (call, url) => {
+    const title = "流程图移动回归";
+    let state = await call("doc_new_from_template", { template: "order", title, zoom });
+    async function place(text, x, y) {
+      const e = node(state, text);
+      await call("selection_set", { ids: [e.id], zoom });
+      await call("gesture_begin", { kind: { kind: "move" }, x: e.x, y: e.y, zoom });
+      state = await call("gesture_end", { x, y, zoom, shift: false, snap: false });
+    }
+    await place("在线支付", 350.7, 449);
+    await place("仓库拣货", 90.3, 314.6);
+    await place("通知客户预计发货时间", 350.7, 314.6);
+    const before = paths(state);
+    const pay = node(state, "在线支付");
+    const pick = node(state, "仓库拣货");
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1540, height: 1220 } });
+    p.setDefaultTimeout(8000);
+    const errors = [];
+    p.on("pageerror", (error) => errors.push(error.message));
+    await p.goto(url);
+    await p.locator('[data-doc-id="' + state.doc.id + '"]').click();
+    const page = p.locator('[data-canvas="page"]');
+    await page.waitFor();
+    const gpu = p.locator('canvas[data-native-canvas="gpu"][data-current="true"]');
+    if (native) {
+      await p.locator("[data-renderer]").click();
+      await p.getByText(/原生 GPU/).last().click();
+      await gpu.waitFor();
+    }
+    const xy = (x, y) => page.evaluate((n, [a, b]) => {
+      const pt = new DOMPoint(a, b).matrixTransform(n.getScreenCTM());
+      return [pt.x, pt.y];
+    }, [x, y]);
+    const response = (cmd) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd));
+    const drag = async () => {
+      await p.mouse.move(...await xy(pay.x + 45, pay.y + 22));
+      await p.mouse.down();
+      await p.keyboard.down("Alt");
+      await p.mouse.move(...await xy(104.3 + 45, 449 + 22), { steps: 6 });
+      await p.locator("[data-move-preview]").waitFor();
+    };
+    await drag();
+    const cancelled = response("gesture_cancel");
+    await p.keyboard.press("Escape");
+    await p.mouse.up();
+    await p.keyboard.up("Alt");
+    assert.deepEqual(paths(await (await cancelled).json()), before);
+    await p.locator("[data-move-preview]").waitFor({ state: "detached" });
+    await drag();
+    const released = response("gesture_end");
+    await p.mouse.up();
+    await p.keyboard.up("Alt");
+    const after = await (await released).json();
+    assert.equal(after.history.undo.length, state.history.undo.length + 1);
+    assert.equal(after.history.undo[0].count, 1);
+    const moved = node(after, "在线支付");
+    assert(Math.abs(moved.x - 104.3) < 1.5);
+    const lines = paths(after);
+    assert.deepEqual(lines.map((e) => e.id), before.map((e) => e.id));
+    const up = lines.find(({ ends: [a,b] }) =>
+      Math.abs(a.y - moved.y) < 0.01 && Math.abs(b.y - pick.y - pick.height) < 0.01);
+    assert(up && up.ends[0].y > up.ends[1].y);
+    assert.equal(up.path.split("L").length, 4);
+    assert.equal(node(after, "到货后").path.split("L").length, 2);
+    const undo = response("undo");
+    await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+    assert.deepEqual(paths(await (await undo).json()), before);
+    const redo = response("redo");
+    await p.keyboard.press(process.platform === "darwin" ? "Meta+Shift+z" : "Control+Shift+z");
+    assert.deepEqual(paths(await (await redo).json()), lines);
+    if (native) await gpu.waitFor();
+    assert.deepEqual(errors, []);
+    await p.close();
+    return lines;
+  });
+  await withBridge(db, async (call) => {
+    assert.deepEqual(paths(await call("doc_restore", { zoom })), expected);
+  });
+  console.log(native ? "GPU" : "SVG", "流程图换位、取消、撤销、重做和重启恢复通过");
+} finally {
+  await browser.close();
+  rmSync(root, { recursive: true, force: true });
+}

@@ -507,7 +507,7 @@ fn port_position(element: &Element, port: &PortRef, toward: Point) -> Option<Poi
     let view = table.geometry.clone().flipped(base.flip_h, base.flip_v);
     Some(match port {
         PortRef::Auto => perimeter_point(base, table.geometry.clone(), toward),
-        PortRef::Index { index } => to_document(
+        PortRef::Index { index } | PortRef::Flow { index, .. } => to_document(
             base,
             port_of(&view, table.custom(), base.width, base.height, *index)?,
         ),

@@ -413,6 +413,22 @@ fn route_with_clearance(
         return Some(vec![to]);
     }
 
+    // 两端相向且中间通道畅通时，折线居中。只检查引线之外的部分，
+    // 两段引线已由 exit 按框和净空截短。中段受阻仍由网格寻路。
+    if let (Some(a), Some(b)) = (d0, d1) {
+        let room = q0.sub(p0).dot(a);
+        if a.dot(b) < -0.999 && room >= 0. {
+            let p = p0.add(a.scale(room * 0.5));
+            let q = q0.add(b.scale(room * 0.5));
+            if obstacles
+                .iter()
+                .all(|o| !crosses(p0, p, o) && !crosses(p, q, o) && !crosses(q, q0, o))
+            {
+                return Some(vec![p, q, to]);
+            }
+        }
+    }
+
     // 稀疏网格：两端出线点的坐标、出线方向上再往外的坐标（保证进 / 出的那一步存在）+ 各障碍的边
     let mut xs = vec![p0.x, q0.x];
     let mut ys = vec![p0.y, q0.y];

@@ -37,6 +37,10 @@ impl EdgeMove {
             let Element::Connector(c) = e else {
                 continue;
             };
+            // 落位选边可能改变同一通道中的其他自动线，保留其余边的空间裁剪。
+            if crate::engine::flow_routing::automatic(e) {
+                attached.push(i);
+            }
             edges.push((i, base.bounds[i]));
             if [&c.start, &c.end]
                 .iter()

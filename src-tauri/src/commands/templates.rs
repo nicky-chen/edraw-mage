@@ -96,8 +96,10 @@ pub fn handle_doc_new_from_template(
         })?;
     }
     // 新文档占住编辑器；原来的文档还开着，留在标签条上
-    state.db.insert_document(&doc, &req.template)?;
-    state.editor = Some(crate::commands::doc::new_editor(state, doc));
+    let mut editor = crate::commands::doc::new_editor(state, doc);
+    state.db.insert_document(&editor.doc, &req.template)?;
+    editor.history.revision = None;
+    state.editor = Some(editor);
 
     // 换了打开的文档、撤销栈是空的：此刻没人引用的图片资源可以放心收走
     crate::commands::image::prune_orphan_assets(state);

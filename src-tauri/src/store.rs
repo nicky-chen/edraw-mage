@@ -52,10 +52,15 @@ impl Editor {
         }
         let mut numbers = crate::engine::shape_numbers::ShapeNumbers::default();
         numbers.update(&mut doc);
+        let mut history = History::new();
+        if crate::engine::flow_routing::initialize(&mut doc) {
+            // 第一次编辑时连同旧模板的端口一起落库。只打开时不写回。
+            history.revision = Some(crate::engine::history::Revision::Document);
+        }
         Self {
             doc,
             numbers,
-            history: History::new(),
+            history,
             selection: Vec::new(),
             dirty: false,
             clipboard: Vec::new(),

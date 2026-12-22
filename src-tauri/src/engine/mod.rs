@@ -22,6 +22,7 @@ pub mod dto;
 pub mod export;
 pub mod file_format;
 pub mod fill_tiles;
+pub(crate) mod flow_routing;
 pub mod freehand;
 pub mod gantt;
 #[cfg_attr(not(test), allow(dead_code))]

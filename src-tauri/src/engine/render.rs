@@ -1494,7 +1494,21 @@ fn render_connector(
     let gap = LABEL_SIDE_GAP.max(item.stroke_width * 0.5);
     let anchor = center.sub(origin);
     let (block_x, block_y) = if vertical {
-        (anchor.x + gap, anchor.y - block_h / 2.0)
+        // 从两个端点左侧绕行时，文字放在外侧，给框内文字和内侧的并行线留出空间。
+        let outside = center.x < start.x.min(end.x) - 1e-6
+            && matches!(
+                connector.start,
+                Endpoint::Port {
+                    port: super::model::PortRef::Flow { .. },
+                    ..
+                }
+            );
+        let x = if outside && center.x >= block_w + gap {
+            anchor.x - gap - block_w
+        } else {
+            anchor.x + gap
+        };
+        (x, anchor.y - block_h / 2.0)
     } else {
         (anchor.x - block_w / 2.0, anchor.y - block_h - gap)
     };
@@ -1652,7 +1666,7 @@ impl RouteIndex {
             obstacles: super::geom::spatial::BoxIndex::new(boxes),
         })
     }
-    fn targets<'a>(&self, page: &'a Page, end: &Endpoint) -> &'a [Element] {
+    pub(super) fn targets<'a>(&self, page: &'a Page, end: &Endpoint) -> &'a [Element] {
         if let Endpoint::Port { element_id, .. } = end {
             if let Some(&slot) = self.ids.get(element_id) {
                 return &page.elements[slot..=slot];

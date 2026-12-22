@@ -2,6 +2,6 @@
 import type { Point } from "./Point";
 
 /**
- * 连接点引用：自动选最近边、按序号，或图形内的归一化坐标（0–1）。
+ * 连接点引用：自动投影、固定端口、局部比例点或流程图自动选边。
  */
-export type PortRef = { "kind": "auto" } | { "kind": "index", index: number, } | { "kind": "ratio", point: Point, };
+export type PortRef = { "kind": "auto" } | { "kind": "index", index: number, } | { "kind": "ratio", point: Point, } | { "kind": "flow", index: number, preferred: number, };

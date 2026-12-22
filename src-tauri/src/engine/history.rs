@@ -397,6 +397,10 @@ impl History {
         }
         let count = history_count(&change);
         let kind = gesture.kind.unwrap_or_else(|| HistoryKind::of(&change));
+        // 自动连接点是移动的结果，历史数量只统计用户实际操作的元素。
+        if gesture.single.is_none() && super::flow_routing::settle(page_after, &change) {
+            change = ops::diff_elements(&page_after.id, &gesture.before, &page_after.elements);
+        }
         // 只由本次越界触发扩展。页内平移无需扫描或重新布线整幅大图。
         let may_grow = page_after.auto_expand
             && change

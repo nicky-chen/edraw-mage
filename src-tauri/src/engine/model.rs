@@ -555,14 +555,23 @@ pub enum Endpoint {
     Port { element_id: String, port: PortRef },
 }
 
-/// 连接点引用：自动选最近边、按序号，或图形内的归一化坐标（0–1）。
+/// 连接点引用：自动投影、固定端口、局部比例点或流程图自动选边。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/PortRef.ts")]
 pub enum PortRef {
     Auto,
-    Index { index: u32 },
-    Ratio { point: Point },
+    Index {
+        index: u32,
+    },
+    Ratio {
+        point: Point,
+    },
+    /// 当前连接点与模板偏好都引用同一张端口表。手工重接后改回固定端口。
+    Flow {
+        index: u32,
+        preferred: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
