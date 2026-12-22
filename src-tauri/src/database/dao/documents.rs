@@ -320,6 +320,7 @@ impl PageRow {
             frame: json_column(self.frame, "frame"),
             watermark: json_column(self.watermark, "watermark"),
             background_image: json_column(self.background_image, "background_image"),
+            expansion_offset: None,
         })
     }
 }

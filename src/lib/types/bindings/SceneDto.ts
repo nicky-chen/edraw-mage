@@ -72,4 +72,4 @@ lasso?: Array<Point>,
 /**
  * 连接线工具与设计菜单回显同一份应用默认值。
  */
-connector_defaults?: DefaultConnectorSettings, date_labels?: Array<string>, gesture_token?: string, scene_key?: string, instances?: Array<SceneInstance>, };
+connector_defaults?: DefaultConnectorSettings, date_labels?: Array<string>, gesture_token?: string, scene_key?: string, instances?: Array<SceneInstance>, paper_preview?: Bounds, };

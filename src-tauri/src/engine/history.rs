@@ -359,14 +359,14 @@ impl History {
 
     /// 手势结束：与快照 diff 出一步入栈，返回是否落成了一步（原地按下不动、或拖回起点
     /// 都不算修改）。页面对不上（比如手势中页面被删）就丢弃。
-    pub fn end_gesture(&mut self, page_after: &Page) -> bool {
+    pub fn end_gesture(&mut self, page_after: &mut Page, page_index: usize) -> bool {
         let Some(gesture) = self.gesture.take() else {
             return false;
         };
         if gesture.page_id != page_after.id {
             return false;
         }
-        let change = if let Some(index) = gesture.single {
+        let mut change = if let Some(index) = gesture.single {
             let before = &gesture.before[0];
             let Some(after) = page_after
                 .elements
@@ -395,11 +395,42 @@ impl History {
         if change.is_empty() {
             return false;
         }
+        let count = history_count(&change);
+        let kind = gesture.kind.unwrap_or_else(|| HistoryKind::of(&change));
+        // 只由本次越界触发扩展。页内平移无需扫描或重新布线整幅大图。
+        let may_grow = page_after.auto_expand
+            && change
+                .elements
+                .iter()
+                .filter_map(|entry| entry.after.as_ref())
+                .any(|e| {
+                    let bounds =
+                        super::geom::element_bounds(&super::render::presented_base(page_after, e));
+                    ops::expansion_bounds(page_after, bounds).is_some()
+                });
+        if let Some(expanded) = may_grow
+            .then(|| ops::expand_page_to_content(page_after))
+            .flatten()
+        {
+            let mut before = std::mem::replace(page_after, expanded);
+            if let Some(index) = gesture.single {
+                before.elements[index] = gesture.before[0].clone();
+            } else {
+                before.elements = gesture.before;
+            }
+            change.elements.clear();
+            change.pages.push(ops::PageChange {
+                id: page_after.id.clone(),
+                before: Some(before),
+                after: Some(page_after.clone()),
+                before_index: Some(page_index),
+                after_index: Some(page_index),
+            });
+        }
         self.record_revision(&change);
         self.redo.clear();
-        let count = history_count(&change);
         self.push(Entry {
-            kind: gesture.kind.unwrap_or_else(|| HistoryKind::of(&change)),
+            kind,
             count,
             change,
             merge_key: None,
@@ -761,7 +792,7 @@ mod tests {
         }
         assert_eq!(history.depth(), 0);
 
-        history.end_gesture(&doc.pages[0]);
+        history.end_gesture(&mut doc.pages[0], 0);
         assert_eq!(history.depth(), 1, "手势结束落成一步");
         assert_eq!(x_of(&doc, "a"), 10.0);
         history.undo(&mut doc).expect("撤销").expect("一步");
@@ -812,7 +843,7 @@ mod tests {
         assert!(!history.in_gesture());
         assert_eq!(history.depth(), 1);
         // 之后 end_gesture 是空操作
-        history.end_gesture(&doc.pages[0]);
+        history.end_gesture(&mut doc.pages[0], 0);
         assert_eq!(history.depth(), 1);
     }
 
@@ -1171,7 +1202,7 @@ mod summary_tests {
         history.set_gesture_kind(HistoryKind::Duplicate);
         let copies = page_of(&doc).elements.clone();
         page(&mut doc).elements.extend(copies);
-        assert!(history.end_gesture(page_of(&doc)));
+        assert!(history.end_gesture(page(&mut doc), 0));
         let summary = history.summary();
         assert_eq!(kinds(&summary).0, vec![HistoryKind::Duplicate]);
         assert_eq!(summary.undo[0].count, 2);
@@ -1184,7 +1215,7 @@ mod summary_tests {
         if let Element::Shape(shape) = &mut page(&mut doc).elements[0] {
             shape.base.x += 7.0;
         }
-        assert!(history.end_gesture(page_of(&doc)));
+        assert!(history.end_gesture(page(&mut doc), 0));
         let summary = history.summary();
         assert_eq!(
             kinds(&summary).0,

@@ -156,6 +156,26 @@ try {
     await handles.first().waitFor();
     assert.equal(await handles.count(), 9);
     await shot("selected");
+    const connection = p.locator("[data-connection-mode]");
+    const preview = p.locator("[data-move-preview]");
+    const paper = p.locator("[data-paper-preview]");
+    // 第二次单击后指针停在原地，不能依赖下一次 pointerover 才出现连接控件。
+    await click(-120, 0);
+    await connection.waitFor();
+    assert.equal(await handles.count(), 0);
+    assert.equal(await p.locator("[data-glue]").count(), 4);
+    assert.equal(await p.locator("[data-quick-add]").count(), 4);
+    assert.equal(await connection.locator("[data-fold]").count(), 1);
+    const linked = await scene();
+    assert.deepEqual(linked.selection.ids, [id]);
+    const dots = await p.locator("[data-glue] circle:last-child").evaluateAll((nodes) =>
+      nodes.map((n) => ({ x: n.cx.baseVal.value, y: n.cy.baseVal.value })),
+    );
+    assert.deepEqual(dots, linked.glue_points);
+    await shot("connected");
+    await click(-120, 0);
+    await handles.first().waitFor();
+    assert.equal(await connection.count(), 0);
     await click(-120, 0, 2);
     await input.waitFor();
     assert.equal(await input.innerText(), "审批");
@@ -235,8 +255,23 @@ try {
     await p.mouse.move(...(await xy(2, -2)));
     await guides.waitFor();
     for (const axis of ["x", "y"])
-      assert.equal(await guides.locator('line[data-axis="' + axis + '"]').count(), 3);
-    assert.notEqual(await guides.evaluate((g) => getComputedStyle(g).stroke), "none");
+      assert.equal(await guides.locator('line[data-axis="' + axis + '"]').count(), 1);
+    assert.equal(Number(await guides.locator('[data-axis="x"]').getAttribute("x1")), x - 36);
+    assert.equal(Number(await guides.locator('[data-axis="y"]').getAttribute("y1")), y - 22);
+    assert.equal(await guides.evaluate((g) => getComputedStyle(g).stroke), "rgb(0, 147, 255)");
+    assert(await guides.locator("line").evaluateAll((lines) => lines.every((l) =>
+      l.x1.baseVal.value > 0 && l.y1.baseVal.value > 0)));
+    await preview.waitFor();
+    assert.equal(await preview.locator("circle").count(), 4);
+    assert.equal(await preview.locator("polygon").evaluate((g) => getComputedStyle(g).stroke), "rgb(0, 255, 0)");
+    assert.equal(await preview.locator("text").first().textContent(), "审批");
+    const centers = await p.evaluate(() =>
+      ["[data-selection] polygon", "[data-move-preview] polygon"].map((selector) => {
+        const { points } = document.querySelector(selector);
+        return (points[0].x + points[2].x) / 2;
+      }),
+    );
+    assert.deepEqual(centers, [x - 120, x]);
     await shot("guides");
     assert.equal(
       await p.evaluate(() => window.getSelection()?.toString()),
@@ -248,7 +283,7 @@ try {
     await p.keyboard.up("Alt");
     await guides.waitFor();
     for (const axis of ["x", "y"])
-      assert.equal(await guides.locator('line[data-axis="' + axis + '"]').count(), 3);
+      assert.equal(await guides.locator('line[data-axis="' + axis + '"]').count(), 1);
     const frame = async (act) => {
       const next = p.waitForResponse((r) => /\/ipc\/gesture_(frame|update)$/.test(r.url()));
       await act();
@@ -266,6 +301,34 @@ try {
     await cancel;
     await guides.waitFor({ state: "hidden" });
     assert.equal((await scene()).items.find((e) => e.id === id).x, x - 156);
+    assert.equal(await preview.count(), 0);
+    // 每个方向都压过纸边，原图中心的屏幕位置不随新的纸张尺寸改变。
+    for (const [dx, dy] of [[x - 4, 0], [4 - x, 0], [0, y - 4], [0, 4 - y]]) {
+      const anchor = await xy(120, 0);
+      await p.mouse.move(...(await xy(-120, 0)));
+      await p.mouse.down();
+      await p.mouse.move(...(await xy(dx, dy)));
+      await paper.waitFor();
+      const release = response("gesture_end");
+      await p.mouse.up();
+      const result = await (await release).json();
+      await paper.waitFor({ state: "detached" });
+      assert.equal(await preview.count(), 0);
+      const axis = dx ? "width" : "height";
+      assert(result.page[axis] > doc.page[axis]);
+      const offset = result.page.expansion_offset;
+      const after = await xy(120 + offset.x, offset.y);
+      assert(Math.hypot(after[0] - anchor[0], after[1] - anchor[1]) < 1.5);
+      const undo = response("undo");
+      await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+      const restored = await (await undo).json();
+      assert.equal(restored.page[axis], doc.page[axis]);
+      assert.equal(restored.items.find((e) => e.id === id).x, x - 156);
+      await p.waitForFunction(([axis, size]) => {
+        const page = document.querySelector('[data-canvas="page"]');
+        return page.viewBox.baseVal[axis] === size;
+      }, [axis, doc.page[axis]]);
+    }
     await p.mouse.move(...(await xy(-120, 110)));
     await hover.waitFor();
     await p.mouse.wheel(0, 60);
@@ -280,7 +343,7 @@ try {
     assert.deepEqual(errors, []);
     console.log(
       native ? "GPU" : "SVG",
-      "画布悬停、单击、双击、标注、迟到拾取、双轴参考线、静止切换修饰键与取消通过",
+      "画布悬停、连接态、双击、标注、迟到拾取、原位拖影、双轴参考线、四向扩页和撤销通过",
     );
   });
 } finally {

@@ -10,6 +10,7 @@ import {
   RULER_MIN_MINOR_PX,
   RULER_UNITS,
   clampZoom,
+  expansionPan,
   fitBounds,
   fitWidthZoom,
   fitZoom,
@@ -121,12 +122,12 @@ describe("缩放", () => {
   it("窄窗整页与页宽共用收紧后的留白，恢复宽度时保留原边距",()=>{
     expect(fitZoom(200,500,PAGE)).toBeCloseTo(176/842);
     expect(fitWidthZoom(200,500,PAGE)).toBeCloseTo(176/842);
-    expect(fitWidthZoom(400,500,PAGE)).toBeCloseTo(250/842);
+    expect(fitWidthZoom(400,500,PAGE)).toBeCloseTo(348/842);
   });
 
   it("fitWidthZoom 只按页面宽度适配，没量出视口时是 100%", () => {
-    // (1000 − 150) / 842
-    expect(fitWidthZoom(1000, 700, PAGE)).toBeCloseTo(1.0095, 4);
+    // (1000 − 52) / 842
+    expect(fitWidthZoom(1000, 700, PAGE)).toBeCloseTo(948 / 842, 4);
     expect(fitWidthZoom(0, 0, PAGE)).toBe(1);
     // 窄到放不下：压到下限
     expect(fitWidthZoom(100, 700, PAGE)).toBe(0.1);
@@ -134,6 +135,16 @@ describe("缩放", () => {
 });
 
 describe("视口平移", () => {
+  it("向四周扩展后旧内容保持屏幕位置，撤销恢复原平移", () => {
+    const grown = { width: PAGE.width + 90, height: PAGE.height + 70, expansion_offset: { x: 60, y: 10 } };
+    const pan = { x: 12, y: -13 };
+    const next = expansionPan(PAGE, grown, 2, pan);
+    const at = pagePlacement(1000, 700, 2, PAGE, pan).origin;
+    const to = pagePlacement(1000, 700, 2, grown, next).origin;
+    expect({ x: to.x + 120, y: to.y + 20 }).toEqual(at);
+    expect(expansionPan(grown, PAGE, 2, next)).toEqual(pan);
+  });
+
   it("没有平移时页面居中；页面比视口小时最多各平移一段工作区", () => {
     expect(pagePlacement(1000, 700, 1, PAGE, { x: 0, y: 0 }).origin).toEqual({ x: 79, y: 52.5 });
     // 超出范围的部分被收回来

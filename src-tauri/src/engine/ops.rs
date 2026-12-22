@@ -889,32 +889,41 @@ pub fn expand_page_to_content(page: &Page) -> Option<Page> {
     if !page.auto_expand {
         return None;
     }
-    let content = content_bounds(page)?;
-    let shift_x = if content.min_x < 0.0 {
-        CONTENT_MARGIN - content.min_x
-    } else {
-        0.0
-    };
-    let shift_y = if content.min_y < 0.0 {
-        CONTENT_MARGIN - content.min_y
-    } else {
-        0.0
-    };
-    let width = (content.max_x + shift_x + CONTENT_MARGIN).max(page.size.width);
-    let height = (content.max_y + shift_y + CONTENT_MARGIN).max(page.size.height);
-    let grew = width > page.size.width || height > page.size.height;
-    if shift_x == 0.0 && shift_y == 0.0 && !grew {
-        return None;
-    }
+    let bounds = expansion_bounds(page, content_bounds(page)?)?;
     let mut after = page.clone();
-    if shift_x > 0.0 || shift_y > 0.0 {
-        after.elements = translate_page_elements(page, shift_x, shift_y);
+    let shift = Point::new(-bounds.min_x, -bounds.min_y);
+    if shift != Point::ZERO {
+        after.elements = translate_page_elements(page, shift.x, shift.y);
     }
+    after.expansion_offset = Some(page.expansion_offset.unwrap_or(Point::ZERO).add(shift));
     after.size = PageSize {
-        width: width.ceil(),
-        height: height.ceil(),
+        width: bounds.width(),
+        height: bounds.height(),
     };
     Some(after)
+}
+
+/// 起手坐标系中的新纸面。边缘仍在纸内时不加边距，左上扩展也保留原来的右下边界。
+pub fn expansion_bounds(page: &Page, content: Bounds) -> Option<Bounds> {
+    let axis = |lo: f64, hi: f64, size: f64| {
+        let start = if lo < 0. { lo - CONTENT_MARGIN } else { 0. };
+        let end = if hi > size { hi + CONTENT_MARGIN } else { size };
+        if start == 0. && end == size {
+            (0., size)
+        } else {
+            (start, start + (end - start).ceil())
+        }
+    };
+    let (min_x, max_x) = axis(content.min_x, content.max_x, page.size.width);
+    let (min_y, max_y) = axis(content.min_y, content.max_y, page.size.height);
+    (page.auto_expand
+        && (min_x < 0. || min_y < 0. || max_x > page.size.width || max_y > page.size.height))
+        .then_some(Bounds {
+            min_x,
+            min_y,
+            max_x,
+            max_y,
+        })
 }
 
 fn translate_page_elements(page: &Page, dx: f64, dy: f64) -> Vec<Element> {

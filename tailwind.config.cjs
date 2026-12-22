@@ -220,6 +220,8 @@ module.exports = {
           grid: "hsl(var(--canvas-grid))",
           selection: "hsl(var(--canvas-selection))",
           alignment: "hsl(var(--canvas-alignment))",
+          destination: "hsl(var(--canvas-destination))",
+          action: "hsl(var(--canvas-action))",
           bound: "hsl(var(--canvas-bound))",
         },
       },

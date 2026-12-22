@@ -32,6 +32,20 @@ pub struct GuideLine {
     /// 轴：`X` 表示竖线（x = at），`Y` 表示横线（y = at）。
     pub axis: Axis,
     pub at: f64,
+    // 另一轴上参与对齐的图元范围，视图另加固定像素的端部留白。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub span: Option<[f64; 2]>,
+}
+
+impl GuideLine {
+    fn new(axis: Axis, at: f64) -> Self {
+        Self {
+            axis,
+            at,
+            span: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -118,10 +132,10 @@ pub fn snap_move(moving: Bounds, stationary: &[Bounds], threshold: f64) -> SnapR
     let (dy, guide_y) = snap_axis(Axis::Y, moving, stationary, threshold);
     let mut guides = Vec::new();
     if let Some(at) = guide_x {
-        guides.push(GuideLine { axis: Axis::X, at });
+        guides.push(GuideLine::new(Axis::X, at));
     }
     if let Some(at) = guide_y {
-        guides.push(GuideLine { axis: Axis::Y, at });
+        guides.push(GuideLine::new(Axis::Y, at));
     }
     SnapResult {
         delta: Point::new(dx, dy),
@@ -129,7 +143,7 @@ pub fn snap_move(moving: Bounds, stationary: &[Bounds], threshold: f64) -> SnapR
     }
 }
 
-/// 按最终落点补齐同时对齐的边和中线。受保护或 Shift 约束的方向不得被吸附拉偏。
+/// 按最终落点为每个方向保留一个对齐提示。受保护或 Shift 约束的方向不得被吸附拉偏。
 pub fn constrain_move(
     mut result: SnapResult,
     moving: Bounds,
@@ -152,17 +166,39 @@ pub fn constrain_move(
             Axis::X => [b.min_x, center_x(b), b.max_x],
             Axis::Y => [b.min_y, center_y(b), b.max_y],
         };
-        for at in anchors(placed) {
+        let span = |b: Bounds| match axis {
+            Axis::X => [b.min_y, b.max_y],
+            Axis::Y => [b.min_x, b.max_x],
+        };
+        // 同宽或同高时边和中心同时重合。保留引起吸附的那一条；
+        // 锁轴下没有修正量时，按左 / 上、中心、右 / 下的优先级补一条。
+        let snapped = result.guides.iter_mut().find(|g| g.axis == axis);
+        let mut candidates = anchors(placed);
+        if let Some(guide) = &snapped {
+            candidates[0] = guide.at;
+        }
+        for at in candidates {
             let matches = |value: f64| (value - at).abs() < 1e-7;
-            if !result
-                .guides
-                .iter()
-                .any(|g| g.axis == axis && matches(g.at))
-                && stationary
-                    .iter()
-                    .any(|b| anchors(*b).into_iter().any(matches))
-            {
-                result.guides.push(GuideLine { axis, at });
+            let mut extent = span(placed);
+            let mut aligned = false;
+            for b in stationary {
+                if anchors(*b).into_iter().any(matches) {
+                    aligned = true;
+                    let [lo, hi] = span(*b);
+                    extent = [extent[0].min(lo), extent[1].max(hi)];
+                }
+            }
+            if let Some(guide) = snapped {
+                guide.span = Some(extent);
+                break;
+            }
+            if aligned {
+                result.guides.push(GuideLine {
+                    axis,
+                    at,
+                    span: Some(extent),
+                });
+                break;
             }
         }
     }
@@ -286,7 +322,7 @@ fn snap_resize_selection(
                     Axis::X => Point::new(at, moved.y),
                     Axis::Y => Point::new(moved.x, at),
                 };
-                guides.push(GuideLine { axis, at });
+                guides.push(GuideLine::new(axis, at));
             }
         }
     }
@@ -402,7 +438,7 @@ fn snap_resize_side(
                     || (distance == best_distance && travel.abs() < best_travel)
             });
             if better {
-                best = Some((distance, travel.abs(), next, GuideLine { axis, at: line }));
+                best = Some((distance, travel.abs(), next, GuideLine::new(axis, line)));
             }
         }
     }
@@ -436,7 +472,7 @@ fn snap_resize_corner(
         let candidate = next.add(rotate_vector(shift, -rotation));
         if sizes_ok(candidate) {
             next = candidate;
-            guides.push(GuideLine { axis, at: line });
+            guides.push(GuideLine::new(axis, line));
         }
     }
     (next, guides)
@@ -650,11 +686,18 @@ mod tests {
         let snapped = snap_move(moving, &stationary, 5.);
         let constrained = constrain_move(snapped.clone(), moving, &stationary, [false, true]);
         assert_eq!(constrained.delta, Point::new(0., 0.));
-        assert_eq!(constrained.guides.len(), 3);
+        assert_eq!(constrained.guides.len(), 1);
+        assert_eq!(constrained.guides[0].at, 20.);
+        assert!(constrained
+            .guides
+            .iter()
+            .all(|g| g.span == Some([0., 180.])));
         assert!(constrained.guides.iter().all(|g| g.axis == Axis::Y));
         let both = constrain_move(snapped, moving, &stationary, [true, true]);
         assert_eq!(both.delta, Point::new(3., 0.));
-        assert_eq!(both.guides.len(), 6);
+        assert_eq!(both.guides.len(), 2);
+        assert_eq!(both.guides[0].at, 3.);
+        assert_eq!(both.guides[1].at, 20.);
     }
 
     #[test]
@@ -681,13 +724,7 @@ mod tests {
         );
         assert!((result.delta.x - 6.0).abs() < 1e-9, "{:?}", result.delta);
         assert_eq!(result.delta.y, 0.0);
-        assert_eq!(
-            result.guides,
-            [GuideLine {
-                axis: Axis::X,
-                at: 156.0
-            }]
-        );
+        assert_eq!(result.guides, [GuideLine::new(Axis::X, 156.0)]);
 
         // 超出容差不吸
         let result = snap_move(
@@ -711,13 +748,7 @@ mod tests {
         );
         assert!((result.delta.x - 2.0).abs() < 1e-9, "{:?}", result.delta);
         // 127 与 152 都是差 2 的候选：并列时取先出现的那条（迭代顺序稳定）
-        assert_eq!(
-            result.guides,
-            [GuideLine {
-                axis: Axis::X,
-                at: 127.0
-            }]
-        );
+        assert_eq!(result.guides, [GuideLine::new(Axis::X, 127.0)]);
     }
 
     #[test]
@@ -763,13 +794,7 @@ mod tests {
         // 移动框中心 120 → 修正 +5 到 125
         assert!((result.delta.x - 5.0).abs() < 1e-9, "{:?}", result.delta);
         assert_eq!(result.delta.y, 0.0);
-        assert_eq!(
-            result.guides,
-            [GuideLine {
-                axis: Axis::X,
-                at: 125.0
-            }]
-        );
+        assert_eq!(result.guides, [GuideLine::new(Axis::X, 125.0)]);
     }
 
     #[test]
@@ -782,15 +807,9 @@ mod tests {
         );
         // x：等距候选修正 +2（120 − 118），优于点吸附（|110 − 118| = 8）
         assert!((result.delta.x - 2.0).abs() < 1e-9, "{:?}", result.delta);
-        assert!(result.guides.contains(&GuideLine {
-            axis: Axis::X,
-            at: 120.0
-        }));
+        assert!(result.guides.contains(&GuideLine::new(Axis::X, 120.0)));
         // y：移动框中心 0 与静止框上边 0 对齐（点吸附）
-        assert!(result.guides.contains(&GuideLine {
-            axis: Axis::Y,
-            at: 0.0
-        }));
+        assert!(result.guides.contains(&GuideLine::new(Axis::Y, 0.0)));
     }
 
     #[test]
@@ -814,13 +833,7 @@ mod tests {
             8.0,
         );
         assert!((result.delta.y - 6.0).abs() < 1e-9, "{:?}", result.delta);
-        assert_eq!(
-            result.guides,
-            [GuideLine {
-                axis: Axis::Y,
-                at: 156.0
-            }]
-        );
+        assert_eq!(result.guides, [GuideLine::new(Axis::Y, 156.0)]);
     }
 
     #[test]
@@ -856,13 +869,7 @@ mod tests {
         // 要是退回「未旋转的元素框」(100..260)，吸到的会是左边 100（−6）
         let result = snap_move(bounds(106.0, 100.0, 50.0, 50.0), &stationary, 8.0);
         assert_eq!(result.delta, Point::new(4.0, 0.0));
-        assert_eq!(
-            result.guides,
-            [GuideLine {
-                axis: Axis::X,
-                at: 160.0
-            }]
-        );
+        assert_eq!(result.guides, [GuideLine::new(Axis::X, 160.0)]);
     }
 
     #[test]
@@ -963,13 +970,7 @@ mod tests {
             resize_input(&originals, Handle::E, pointer, &stationary),
         );
         assert_eq!(result.delta, Point::new(6.0, 0.0), "边手柄只吸被拖的那一轴");
-        assert_eq!(
-            result.guides,
-            [GuideLine {
-                axis: Axis::X,
-                at: 156.0
-            }]
-        );
+        assert_eq!(result.guides, [GuideLine::new(Axis::X, 156.0)]);
         // 交给缩放：右边落到 156，对边（左边）与另一根轴纹丝不动
         let resized = resize_element(element, Handle::E, pointer.add(result.delta), false);
         assert_close(resized.x, 10.0, "左边不动");
@@ -1003,14 +1004,8 @@ mod tests {
         assert_eq!(
             result.guides,
             [
-                GuideLine {
-                    axis: Axis::X,
-                    at: 116.0
-                },
-                GuideLine {
-                    axis: Axis::Y,
-                    at: 100.0
-                }
+                GuideLine::new(Axis::X, 116.0),
+                GuideLine::new(Axis::Y, 100.0)
             ]
         );
         let resized = resize_element(element, Handle::Se, pointer.add(result.delta), false);
@@ -1037,13 +1032,7 @@ mod tests {
         input.page = Some(page);
         let result = snap_resize(None, input);
         assert_eq!(result.delta, Point::new(3.0, 0.0));
-        assert_eq!(
-            result.guides,
-            [GuideLine {
-                axis: Axis::X,
-                at: 200.0
-            }]
-        );
+        assert_eq!(result.guides, [GuideLine::new(Axis::X, 200.0)]);
         // 左上角吸到页面左上角 (0, 0)
         let mut input = resize_input(&originals, Handle::Nw, Point::new(-5.0, -3.0), &[]);
         input.page = Some(page);
@@ -1137,13 +1126,7 @@ mod tests {
         );
         assert_close(result.delta.x, 0.0, "指针不横着走");
         assert_close(result.delta.y, 6.0, "指针往下走 6");
-        assert_eq!(
-            result.guides,
-            [GuideLine {
-                axis: Axis::Y,
-                at: 101.0
-            }]
-        );
+        assert_eq!(result.guides, [GuideLine::new(Axis::Y, 101.0)]);
         // 交给缩放后，手柄正好落在参考线上
         let resized = resize_element(element, Handle::E, pointer.add(result.delta), false);
         let landed = to_document(&resized, Point::new(resized.width, resized.height / 2.0));

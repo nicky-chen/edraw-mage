@@ -105,6 +105,9 @@ pub struct PageSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub fields: Option<super::page_fields::PageFields>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub expansion_offset: Option<Point>,
 }
 
 /// 页面背景图（下发用）：资源引用与摆放方式；宽高是原始显示尺寸（pt）。
@@ -182,6 +185,9 @@ pub struct SceneDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub instances: Option<Vec<SceneInstance>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub paper_preview: Option<Bounds>,
 }
 
 /// 样本下标、id、位置、绘制范围、页内编号、单行原文与排版结果。位置和文字宽度均由引擎提供。
@@ -258,6 +264,9 @@ pub struct GestureFrame {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub history: Option<HistorySummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub paper_preview: Option<Bounds>,
 }
 
 /// 画布上的一个自定义连接点：属于哪个图形的第几个自定义连接点。

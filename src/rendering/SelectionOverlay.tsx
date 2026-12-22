@@ -4,7 +4,7 @@ import type { Handle } from "@/lib/types/bindings/Handle";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { SelectionBox } from "@/lib/types/bindings/SelectionBox";
 import { useTranslation } from "react-i18next";
-import { itemTransform } from "./SvgScene";
+import { ItemDefs, ItemNode, itemTransform } from "./SvgScene";
 const QUICK_ADD_GAP = 40;
 const QUICK_ADD_RADIUS = 8;
 export const HOVER_MARGIN = QUICK_ADD_GAP + QUICK_ADD_RADIUS + 4;
@@ -101,7 +101,9 @@ export function SelectionOverlay({
   selection,
   zoom,
   showFolds,
+  connecting = false,
 }: {
+  connecting?: boolean;
   selection: SelectionBox | null;
   zoom: number;
   showFolds: boolean;
@@ -112,14 +114,14 @@ export function SelectionOverlay({
   const handleSize = 8 / zoom;
   const points = geometry.corners.map((p) => `${p.x},${p.y}`).join(" ");
   return (
-    <g data-selection aria-hidden="true">
-      <polygon
+    <g data-selection={connecting ? undefined : true} data-connection-mode={connecting || undefined} aria-hidden="true">
+      {!connecting && <polygon
         points={points}
         fill="none"
         className="pointer-events-none stroke-canvas-selection"
         strokeWidth={1 / zoom}
         strokeDasharray={`${5 / zoom} ${3 / zoom}`}
-      />
+      />}
       {showFolds &&
         selection.fold_handles?.map(({ center, upstream, folded }) => (
           <g
@@ -150,7 +152,7 @@ export function SelectionOverlay({
             />
           </g>
         ))}
-      {selection.resizable !== false &&
+      {!connecting && selection.resizable !== false &&
         geometry.handles.map((handle) => (
           <rect
             key={handle.handle}
@@ -163,7 +165,7 @@ export function SelectionOverlay({
             strokeWidth={1 / zoom}
           />
         ))}
-      {selection.rotatable !== false && (
+      {!connecting && selection.rotatable !== false && (
         <g
           data-handle="rotate"
           className="cursor-grab text-canvas-selection active:cursor-grabbing"
@@ -360,13 +362,14 @@ export function PortMarkers({ dots, zoom }: { dots: CustomPortDot[]; zoom: numbe
 }
 
 /** 使用内容相同的局部变换，方向号交给引擎解析成实际端口。 */
-export function QuickAdd({ item, zoom }: { item: RenderItem; zoom: number }) {
+export function QuickAdd({ item, zoom, compact = false }: { item: RenderItem; zoom: number; compact?: boolean }) {
   const gap = QUICK_ADD_GAP / zoom;
+  const sideGap = compact ? 22 / zoom : gap;
   const anchors = [
     [item.width / 2, -gap],
-    [item.width + gap, item.height / 2],
+    [item.width + sideGap, item.height / 2],
     [item.width / 2, item.height + gap],
-    [-gap, item.height / 2],
+    [-sideGap, item.height / 2],
   ];
   return (
     <g aria-hidden="true" transform={itemTransform(item, false)} data-quick-ring="">
@@ -376,7 +379,7 @@ export function QuickAdd({ item, zoom }: { item: RenderItem; zoom: number }) {
             cx={x}
             cy={y}
             r={QUICK_ADD_RADIUS / zoom}
-            className="fill-muted-foreground/30 group-hover:fill-primary"
+            className="fill-canvas-action group-hover:fill-primary"
           />
           <path
             className="fill-primary-foreground"
@@ -384,6 +387,37 @@ export function QuickAdd({ item, zoom }: { item: RenderItem; zoom: number }) {
             transform={`translate(${x} ${y}) rotate(${side * 90}) scale(${1 / zoom})`}
           />
         </g>
+      ))}
+    </g>
+  );
+}
+
+/** 起手页继续呈现原件和原连线，只有落点使用当前手势帧。预览资源与原件的 SVG id 隔离。 */
+export function MovePreview({ items, selection, points, zoom }: {
+  items: RenderItem[];
+  selection: SelectionBox;
+  points: Point[];
+  zoom: number;
+}) {
+  return (
+    <g data-move-preview="" pointerEvents="none" aria-hidden="true">
+      <g opacity={0.68} className="mix-blend-darken">
+        {items.map((item) => {
+          const preview = { ...item, id: "move-" + item.id };
+          return (
+            <g key={item.id} data-moving-id={item.id}>
+              <defs><ItemDefs item={preview} /></defs>
+              <ItemNode item={preview} zoom={zoom} hideText={false} />
+            </g>
+          );
+        })}
+      </g>
+      <polygon points={selection.geometry.corners.map(({x,y}) => x + "," + y).join(" ")}
+        fill="none" className="stroke-canvas-destination"
+        strokeWidth={1 / zoom} strokeDasharray={`${5 / zoom} ${3 / zoom}`} />
+      {points.map(({x,y}, i) => (
+        <circle key={i} cx={x} cy={y} r={3.5 / zoom} fill="none"
+          className="stroke-canvas-alignment" strokeWidth={1 / zoom} />
       ))}
     </g>
   );

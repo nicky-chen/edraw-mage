@@ -67,6 +67,7 @@ fn preview_of(state: &EngineState, elements: &[Element], width: f64, height: f64
         height: height + 2.0 * PREVIEW_MARGIN,
     };
     let page = Page {
+        expansion_offset: None,
         id: new_id(),
         name: String::new(),
         size,
@@ -177,6 +178,7 @@ pub(super) fn insert_diagram(
 /// 一组元素（还没进页面）的包围盒中心：先摆进一张临时页，连接线的端点才解析得出。
 fn elements_center(elements: &[Element]) -> Option<Point> {
     let page = Page {
+        expansion_offset: None,
         id: String::new(),
         name: String::new(),
         size: PageSize {

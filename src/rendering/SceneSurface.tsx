@@ -13,6 +13,7 @@ interface Props {
   origin: { x: number; y: number };
   enabled: boolean;
   interacting: boolean;
+  frozen?: boolean;
   gestureToken?: string;
   direct?: false | "metal" | "dcomp";
   grid?: { x: number; y: number };
@@ -32,6 +33,7 @@ export function SceneSurface({
   origin,
   enabled,
   interacting,
+  frozen,
   gestureToken,
   direct: target = false,
   grid,
@@ -96,6 +98,7 @@ export function SceneSurface({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [result, setResult] = useState<{
     request: CanvasRequest;
+    selection?: Props["selection"];
     ok: boolean;
     direct?: Props["direct"];
   }>();
@@ -112,7 +115,7 @@ export function SceneSurface({
   );
   const liveStream = useRef<typeof stream>(null);
   useLayoutEffect(() => {
-    if (!request || request === "unsupported") {
+    if (frozen || !request || request === "unsupported") {
       return;
     }
     liveStream.current = stream;
@@ -134,7 +137,7 @@ export function SceneSurface({
             },
           });
           if (result.byteLength) throw Error("surface");
-          if (current) setResult({ request, ok: true, direct });
+          if (current) setResult({ request, ok: true, direct, selection });
           return;
         }
         const pixels = await paint(request);
@@ -147,7 +150,7 @@ export function SceneSurface({
           pixels.byteLength,
         );
         ctx.putImageData(new ImageData(data, request.width, request.height), 0, 0);
-        setResult({ request, ok: true });
+        setResult({ request, ok: true, selection });
       } catch {
         if (current) {
           if (direct === "dcomp") setCompositionFailed(true);
@@ -174,10 +177,21 @@ export function SceneSurface({
       window.clearTimeout(timer);
       next.current = null;
     };
-  }, [request, paint, interacting, direct, stream]);
+  }, [request, paint, interacting, direct, stream, frozen, selection]);
+
+  // 原件与连线沿用起手时已提交的 GPU 像素。自动平移后退回视口内的起手矢量，
+  // 不能再从已移动的引擎场景请求旧位置。
+  const retained = frozen && request && request !== "unsupported" && result?.ok &&
+    result.request.doc_id === docId && result.request.page_id === pageId &&
+    result.request.width === request.width && result.request.height === request.height &&
+    result.request.left === request.left && result.request.top === request.top &&
+    result.request.scale === request.scale && (result.direct ?? false) === direct &&
+    (!result.request.overlay || (selection && result.selection &&
+      result.selection.ids.length === selection.ids.length &&
+      result.selection.ids.every((id, index) => id === selection.ids[index])));
 
   const status: SurfaceStatus =
-    request === "unsupported"
+    frozen ? (retained ? "gpu" : "svg") : request === "unsupported"
       ? "fallback"
       : result?.request === request
         ? result.ok
@@ -200,7 +214,7 @@ export function SceneSurface({
       <g
         ref={anchor}
         data-present={status === "gpu" && direct ? direct : undefined}
-        data-native-overlay={status === "gpu" && overlay ? "active" : undefined}
+        data-native-overlay={status === "gpu" && result?.request.overlay ? "active" : undefined}
       />
       {!direct && request && request !== "unsupported" && (
         <foreignObject
@@ -216,7 +230,7 @@ export function SceneSurface({
           <canvas
             ref={canvas}
             data-native-canvas={status}
-            data-current={result?.request === request}
+            data-current={!!retained || result?.request === request}
             width={request.width}
             height={request.height}
             className="block h-full w-full"

@@ -1,4 +1,5 @@
 import type { ViewSettings } from "@/lib/editorActions";
+import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 
 /** 页面尺寸（pt）。 */
@@ -97,8 +98,8 @@ export function rulerLabel(value: number): string {
   return String(Number(value.toFixed(4)));
 }
 
-/** 页面四周至少留出的工作区留白（pt）。 */
-const VIEWPORT_MARGIN = { x: 150, y: 130 } as const;
+/** 适配时两侧工作区的总留白（屏幕 px）。 */
+const VIEWPORT_MARGIN = { x: 52, y: 64 } as const;
 
 /** 可视区四周让开的屏幕像素（滚动条、面板边缘）。 */
 const VISIBLE_INSET_PX = 16;
@@ -169,6 +170,21 @@ export function pageOrigin(
 
 /** 平移偏移（px，向右 / 向下为正）：相对「页面居中」的位置。 */
 export type Pan = ViewportPoint;
+
+/** 扩页会改变居中位置，左上扩页还会平移页面内容。这两项都从视口抵消。 */
+export function expansionPan(
+  before: Pick<PageSummary, "width" | "height" | "expansion_offset">,
+  after: Pick<PageSummary, "width" | "height" | "expansion_offset">,
+  zoom: number,
+  pan: Pan,
+): Pan {
+  const shift = (axis: "x" | "y") =>
+    (after.expansion_offset?.[axis] ?? 0) - (before.expansion_offset?.[axis] ?? 0);
+  return {
+    x: pan.x + (shift("x") - (after.width - before.width) / 2) * zoom,
+    y: pan.y + (shift("y") - (after.height - before.height) / 2) * zoom,
+  };
+}
 
 /** 一份文档的视口（缩放 + 平移）：外壳按文档记住，切走再切回来照旧。 */
 export interface DocView {

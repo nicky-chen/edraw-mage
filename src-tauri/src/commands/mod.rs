@@ -450,6 +450,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         text_defaults: state.settings.text.text_style(),
         connector_defaults: Some(state.settings.connector.clone()),
         content_bounds: frame.content_bounds,
+        paper_preview: frame.paper_preview,
         // 撤销 / 重做下拉要的步骤清单：只是历史条目上的种类与数量，不碰快照
         history: Some(editor.history.summary()),
         // 页面上全部图形的自定义连接点：连接点工具照它画标记
@@ -643,6 +644,13 @@ fn scene_frame(
         graph.corners = selection.as_ref().map(|s| s.geometry.corners);
         graph.marquee = marquee;
     }
+    let paper_preview = match (&editor.gesture, &selection) {
+        (None | Some(Gesture::Marquee { .. }), _) => None,
+        (_, Some(s)) if ops::expansion_bounds(page, s.geometry.bounds).is_some() => {
+            content_bounds.and_then(|b| ops::expansion_bounds(page, b))
+        }
+        _ => None,
+    };
     Ok(crate::engine::dto::GestureFrame {
         scene_key: None,
         history: None,
@@ -670,6 +678,7 @@ fn scene_frame(
             custom_port_dots(page)
         },
         content_bounds,
+        paper_preview,
     })
 }
 
@@ -710,6 +719,7 @@ fn page_summary(
         height: page.size.height,
         background: page.background.clone(),
         auto_expand: page.auto_expand,
+        expansion_offset: page.expansion_offset,
         layers: LayerSummary::of_page(page),
         active_layer: page.active_layer.clone(),
         line_jump: page.line_jump,

@@ -1180,13 +1180,13 @@ describe("编辑会话接线", () => {
       await openEditor();
       const viewport = document.querySelector("[data-canvas-viewport]") as HTMLElement;
       const page = document.querySelector("[data-canvas='page']") as SVGSVGElement;
-      // 整页适配后缩放 95.8%：页面 806.6×570，横向居中
+      // 整页适配后缩放 约 107%：页面高度 636，横向居中
       const homeX = (1000 - 842 * fitZoom(1000, 700, PAGE)) / 2;
-      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(65, 3));
+      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(32, 3));
 
       // Ctrl + 滚轮围绕指针位置缩放：指针底下的文档点不动（页面不再居中）
       const zoomBefore = parseFloat(page.getAttribute("width") ?? "0") / 842;
-      const anchorDoc = (y: number) => (y - 65) / zoomBefore;
+      const anchorDoc = (y: number) => (y - 32) / zoomBefore;
       fireEvent.wheel(viewport, { deltaY: -100, ctrlKey: true, clientX: 400, clientY: 200 });
       const zoomAfter = parseFloat(page.getAttribute("width") ?? "0") / 842;
       expect(zoomAfter).toBeGreaterThan(zoomBefore);
@@ -1196,12 +1196,12 @@ describe("编辑会话接线", () => {
 
       // 整页适配：缩放回去、页面回到居中
       fireEvent.click(screen.getByRole("button", { name: "整页" }));
-      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(65, 3));
+      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(32, 3));
       expect(parseFloat(page.style.left)).toBeCloseTo(homeX, 3);
 
       // 滚轮往下滚 120px：页面跟着往上走
       fireEvent.wheel(viewport, { deltaY: 120 });
-      expect(parseFloat(page.style.top)).toBeCloseTo(65 - 120, 3);
+      expect(parseFloat(page.style.top)).toBeCloseTo(32 - 120, 3);
       expect(mocks.beginGesture).not.toHaveBeenCalled();
 
       // 空格 + 拖拽：指针往右、往上走，页面跟着走
@@ -1217,7 +1217,7 @@ describe("编辑会话接线", () => {
       fireEvent.pointerUp(viewport, { button: 0, clientX: 150, clientY: 40, pointerId: 3 });
       fireEvent.keyUp(window, { key: " " });
       expect(parseFloat(page.style.left)).toBeCloseTo(homeX + 50, 3);
-      expect(parseFloat(page.style.top)).toBeCloseTo(65 - 120 - 60, 3);
+      expect(parseFloat(page.style.top)).toBeCloseTo(32 - 120 - 60, 3);
       expect(mocks.beginGesture).not.toHaveBeenCalled();
 
       // 中键拖拽同理
@@ -1238,12 +1238,12 @@ describe("编辑会话接线", () => {
       fireEvent.pointerDown(bar, { button: 0, clientY: 600, pointerId: 5 });
       fireEvent.pointerMove(bar, { buttons: 1, clientY: 640, pointerId: 5 });
       fireEvent.pointerUp(bar, { clientY: 640, pointerId: 5 });
-      expect(parseFloat(page.style.top)).toBeCloseTo(65 - PAN_OVERSCROLL, 3);
+      expect(parseFloat(page.style.top)).toBeCloseTo(32 - PAN_OVERSCROLL, 3);
       expect(bar).toHaveAttribute("aria-valuenow", "100");
 
       // 整页适配：平移也归零
       fireEvent.click(screen.getByRole("button", { name: "整页" }));
-      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(65, 3));
+      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(32, 3));
       expect(parseFloat(page.style.left)).toBeCloseTo(homeX, 3);
     } finally {
       width.mockRestore();
@@ -1531,20 +1531,20 @@ describe("编辑会话接线", () => {
     try {
       await openEditor();
       const percent = () => screen.getByRole("button", { name: "缩放" });
-      // 打开时整页适配：min((1000−150)/842, (700−130)/595) → 96%
-      await waitFor(() => expect(percent()).toHaveTextContent(/^96%/));
+      // 打开时整页适配：min((1000−52)/842, (700−64)/595) → 107%
+      await waitFor(() => expect(percent()).toHaveTextContent(/^107%/));
 
       fireEvent.click(screen.getByRole("tab", { name: "视图" }));
       fireEvent.click(screen.getByRole("button", { name: "页宽" }));
-      // 只按宽度适配：(1000−150)/842 → 101%
-      await waitFor(() => expect(percent()).toHaveTextContent(/^101%/));
+      // 只按宽度适配：(1000−52)/842 → 113%
+      await waitFor(() => expect(percent()).toHaveTextContent(/^113%/));
       // 状态栏仍有单步缩小，功能区打开预设菜单
       fireEvent.click(screen.getAllByRole("button", { name: "缩小" })[0]);
-      // 101% 减五个百分点 → 96%
-      await waitFor(() => expect(percent()).toHaveTextContent(/^96%/));
+      // 113% 减五个百分点 → 108%
+      await waitFor(() => expect(percent()).toHaveTextContent(/^108%/));
       // 「整页」也是功能区、状态栏各一个
       fireEvent.click(screen.getAllByRole("button", { name: "整页" })[0]);
-      await waitFor(() => expect(percent()).toHaveTextContent(/^96%/));
+      await waitFor(() => expect(percent()).toHaveTextContent(/^107%/));
     } finally {
       width.mockRestore();
       height.mockRestore();
@@ -2326,7 +2326,13 @@ describe("编辑会话接线", () => {
     expect(mocks.beginGesture).not.toHaveBeenCalled();
     expect(mocks.endGesture).not.toHaveBeenCalled();
   });
-  it("拖动即时预览：场景回来前元素组先按指针领先量位移，回来后校正，收尾后清掉", async () => {
+  // 即时位移只施加在落点预览层，原件和原连线保留起手位置。
+  function previewTransform(group: SVGGElement) {
+    expect(group.style.transform).toBe("");
+    return group.ownerSVGElement?.querySelector<SVGGElement>("[data-move-preview]")?.style.transform ?? "";
+  }
+
+  it("拖动即时预览：场景回来前落点先按指针领先量位移，回来后校正，收尾后清掉", async () => {
     // 吸附开着时引擎会把元素吸到别的位置，预览不敢抢先（见后面「只跟引擎帧」的用例）；
     // 这里关掉吸附，看不受约束的拖动怎样打预览
     disableSnap();
@@ -2344,14 +2350,14 @@ describe("编辑会话接线", () => {
     });
     // 开拖的场景还没回来，指针已经走了 +40：先按领先量位移
     fireEvent.pointerMove(viewport, { buttons: 1, clientX: 190, clientY: 125, pointerId: 7 });
-    expect(group.style.transform).toBe("translate(40px)");
+    expect(previewTransform(group)).toBe("translate(40px)");
     // 手势帧的场景回来（已应用点追上指针）：预览校正为无位移
     await waitFor(() => expect(mocks.updateGesture).toHaveBeenCalled());
-    await waitFor(() => expect(group.style.transform).toBe("none"));
+    await waitFor(() => expect(previewTransform(group)).toBe("none"));
 
     fireEvent.pointerUp(viewport, { button: 0, clientX: 190, clientY: 125, pointerId: 7 });
     await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
-    await waitFor(() => expect(group.style.transform).toBe(""));
+    await waitFor(() => expect(previewTransform(group)).toBe(""));
   });
 
   it("悬浮图形出现四向「+」，点一下快速添加相连图形；从胶点按下即拉连接线", async () => {
@@ -2541,14 +2547,14 @@ describe("编辑会话接线", () => {
 
     pointer(viewport, "down", group, 150, 125);
     pointer(viewport, "move", undefined, 190, 125);
-    expect(group.style.transform).toBe("translate(40px)");
+    expect(previewTransform(group)).toBe("translate(40px)");
     await waitFor(() => expect(mocks.beginGesture).toHaveBeenCalled());
 
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(mocks.cancelGesture).toHaveBeenCalledWith(1));
     expect(mocks.endGesture).not.toHaveBeenCalled();
     expect(mocks.setSelection).not.toHaveBeenCalled();
-    await waitFor(() => expect(group.style.transform).toBe(""));
+    await waitFor(() => expect(previewTransform(group)).toBe(""));
 
     // 按钮还按着、之后再松开：手势已经取消，不再发收尾
     pointer(viewport, "up", undefined, 190, 125);
@@ -2574,7 +2580,7 @@ describe("编辑会话接线", () => {
     await waitFor(() =>
       expect(mocks.endGesture).toHaveBeenCalledWith({ x: 210, y: 125, zoom: 1, shift: false }),
     );
-    await waitFor(() => expect(group.style.transform).toBe(""));
+    await waitFor(() => expect(previewTransform(group)).toBe(""));
   });
 
   it("手势结束后才回来的手势帧作废：不会把「拖动中」的状态和预览位移带回来", async () => {
@@ -2590,9 +2596,9 @@ describe("编辑会话接线", () => {
 
     pointer(viewport, "down", group, 150, 125);
     pointer(viewport, "move", undefined, 190, 125);
-    expect(group.style.transform).toBe("translate(40px)");
+    expect(previewTransform(group)).toBe("translate(40px)");
     await waitFor(() => expect(mocks.updateGesture).toHaveBeenCalled());
-    expect(group.style.transform).toBe("translate(40px)");
+    expect(previewTransform(group)).toBe("translate(40px)");
     pointer(viewport, "up", undefined, 190, 125);
     await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
 
@@ -2601,7 +2607,7 @@ describe("编辑会话接线", () => {
       finishFrame(sceneWithRect({ selection: selectionOfRect }));
     });
     await settle();
-    await waitFor(() => expect(group.style.transform).toBe(""));
+    await waitFor(() => expect(previewTransform(group)).toBe(""));
     // 也不算「还在手势中」：Esc 走的是取消选择
     fireEvent.keyDown(window, { key: "Escape" });
     expect(mocks.cancelGesture).not.toHaveBeenCalled();
@@ -3391,9 +3397,9 @@ describe("编辑会话接线", () => {
     let viewport = viewportOf(snapped.container);
     pointer(viewport, "down", group, 150, 125);
     pointer(viewport, "move", undefined, 190, 125);
-    expect(group.style.transform).not.toContain("translate");
+    expect(previewTransform(group)).not.toContain("translate");
     await waitFor(() => expect(mocks.updateGesture).toHaveBeenCalled());
-    await waitFor(() => expect(group.style.transform).not.toContain("translate"));
+    await waitFor(() => expect(previewTransform(group)).not.toContain("translate"));
     pointer(viewport, "up", undefined, 190, 125);
     await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
     snapped.unmount();
@@ -3404,9 +3410,9 @@ describe("编辑会话接线", () => {
     viewport = viewportOf(locked.container);
     pointer(viewport, "down", group, 150, 125, { shiftKey: true });
     pointer(viewport, "move", undefined, 190, 125, { shiftKey: true });
-    expect(group.style.transform).not.toContain("translate");
+    expect(previewTransform(group)).not.toContain("translate");
     await waitFor(() => expect(mocks.updateGesture).toHaveBeenCalled());
-    await waitFor(() => expect(group.style.transform).not.toContain("translate"));
+    await waitFor(() => expect(previewTransform(group)).not.toContain("translate"));
     locked.unmount();
 
     // 关掉吸附、不按 Shift：没有约束了，预览照常按指针领先量位移
@@ -3416,7 +3422,7 @@ describe("编辑会话接线", () => {
     viewport = viewportOf(free.container);
     pointer(viewport, "down", group, 150, 125);
     pointer(viewport, "move", undefined, 190, 125);
-    expect(group.style.transform).toBe("translate(40px)");
+    expect(previewTransform(group)).toBe("translate(40px)");
   });
 
   it("拖动中途按住 Shift：立即撤掉预览；松开后要等不受约束的引擎帧回来才恢复预览", async () => {
@@ -3436,27 +3442,27 @@ describe("编辑会话接线", () => {
 
     pointer(viewport, "down", group, 150, 125);
     pointer(viewport, "move", undefined, 190, 125);
-    expect(group.style.transform).toBe("translate(40px)");
+    expect(previewTransform(group)).toBe("translate(40px)");
     // 开拖的往返结束后第一帧才发出去：等它挂上再放回来
     await waitFor(() => expect(mocks.updateGesture).toHaveBeenCalledTimes(1));
     await releaseFrame();
-    expect(group.style.transform).toBe("none");
+    expect(previewTransform(group)).toBe("none");
 
     // 按住 Shift 斜着拖：锁轴后的落点本地推不出来，不打预览
     pointer(viewport, "move", undefined, 230, 165, { shiftKey: true });
-    expect(group.style.transform).toBe("none");
+    expect(previewTransform(group)).toBe("none");
     await waitFor(() => expect(mocks.updateGesture).toHaveBeenCalledTimes(2));
     await releaseFrame();
-    expect(group.style.transform).toBe("none");
+    expect(previewTransform(group)).toBe("none");
 
     // 松开 Shift：画面上是锁轴帧的位置，不是「自由拖动」的起点——仍不预览
     pointer(viewport, "move", undefined, 250, 165);
-    expect(group.style.transform).toBe("none");
+    expect(previewTransform(group)).toBe("none");
     await waitFor(() => expect(mocks.updateGesture).toHaveBeenCalledTimes(3));
     // 不受约束的帧回来：之后才接着按领先量预览
     await releaseFrame();
     pointer(viewport, "move", undefined, 270, 165);
-    expect(group.style.transform).toBe("translate(20px)");
+    expect(previewTransform(group)).toBe("translate(20px)");
   });
 
   it("手柄手势期间按着 Alt：手势帧带 alt: true（以中心为锚缩放），松开 Alt 后的帧不带", async () => {
@@ -6905,23 +6911,23 @@ describe("右键菜单与状态栏", () => {
     const restore = mockViewport(1000, 700);
     const first = await openEditor();
     try {
-      // 视口 1000×700：打开时整页适配到 95.8%
+      // 视口 1000×700：打开时整页适配到 约 107%
       const labels = () =>
         [...first.container.querySelectorAll('[data-canvas="ruler-h"] text')].map(
           (node) => node.textContent,
         );
       const unitButton = screen.getByRole("button", { name: "标尺单位" });
       expect(unitButton).toHaveTextContent("mm");
-      // 毫米：数字每 50 一格；A4 横向 842pt ≈ 297mm，最后一个数字不超过 300
+      // 毫米：数字每 20 一格；A4 横向 842pt ≈ 297mm，最后一个数字不超过 300
       expect(labels().at(-1)).toBe("300");
-      expect(labels().at(-2)).toBe("250");
+      expect(labels().at(-2)).toBe("280");
       expect(window.localStorage.getItem("editor.rulerUnit")).toBe("mm");
 
       // 切到英寸：数字每 1 英寸一格
       fireEvent.click(unitButton);
       fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "英寸" }));
       expect(unitButton).toHaveTextContent("in");
-      expect(labels().at(-1)).toBe("13");
+      expect(labels().at(-1)).toBe("12");
       expect(window.localStorage.getItem("editor.rulerUnit")).toBe("in");
       // 竖标尺：数字旋转 90°
       const vertical = first.container.querySelector('[data-canvas="ruler-v"] text');

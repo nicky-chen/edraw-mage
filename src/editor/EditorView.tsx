@@ -121,6 +121,7 @@ import { Slideshow, type SlideshowState } from "./Slideshow";
 import {
   PAGE,
   clampZoom,
+  expansionPan,
   fitWidthZoom,
   fitZoom,
   insertArea,
@@ -854,6 +855,16 @@ export function EditorView({
   );
   /** 插入符号：按符号的默认尺寸放到「页面 ∩ 可视区」的正中；与已有元素挨着时引擎只在那个范围里找空位。 */
   const pageSize = scene?.page ?? PAGE;
+  const previousPaper = useRef(scene?.page);
+  useLayoutEffect(() => {
+    const before = previousPaper.current;
+    const after = scene?.page;
+    previousPaper.current = after;
+    if (!before || !after || before.id !== after.id ||
+        (before.width === after.width && before.height === after.height) ||
+        (!before.expansion_offset && !after.expansion_offset)) return;
+    setPan((pan) => expansionPan(before, after, zoom, pan));
+  }, [scene?.page, zoom]);
   /** 页面此刻在视口里的位置（含平移）：可视范围、缩放锚点都按它算。 */
   const placement = pagePlacement(viewport.width, viewport.height, zoom, pageSize, pan);
 

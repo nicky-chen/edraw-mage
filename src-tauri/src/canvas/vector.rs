@@ -546,7 +546,7 @@ pub(super) fn decorate(
             scene.stroke(
                 &Stroke::new(k).with_dashes(0., [5. * k, 3. * k]),
                 t,
-                color("#0077ff", 1.)?,
+                color("#0081ff", 1.)?,
                 None,
                 &outline,
             );

@@ -190,6 +190,7 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
 /// 平移量取整，元素的坐标落在整数上。
 fn finish(elements: Vec<Element>, issues: Vec<MermaidIssue>) -> MermaidDiagram {
     let page = Page {
+        expansion_offset: None,
         id: String::new(),
         name: String::new(),
         size: PageSize {

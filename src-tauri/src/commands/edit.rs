@@ -370,6 +370,17 @@ fn pick_selection(editor: &mut Editor, req: &PickRequest) -> AppResult<()> {
             }
         }
         let hit_id = hit_at(editor, page, point, req.zoom, false, after);
+        // 单独命中的图形再次点按时保留焦点，供连接点、分支操作使用。
+        // 从叠放对象轮选到底时仍按原顺序退出。
+        if let (None, Some(id)) = (&hit_id, after) {
+            if hit_at(editor, page, point, req.zoom, true, None).as_deref() == Some(id)
+                && editor.graph.borrow().get(id).is_some_and(|(index, _)| {
+                    matches!(page.elements.get(*index), Some(Element::Shape(_)))
+                })
+            {
+                return Ok(());
+            }
+        }
         match hit_id {
             Some(id) => {
                 // 组里的成员等于整组：点一个成员就是选整组。选区已经在这个组里面时再点一个
@@ -901,7 +912,7 @@ fn prepare_plan(editor: &mut Editor, bounds: impl Iterator<Item = Bounds>) -> Ap
     Ok(())
 }
 
-/// 只复用同一页最近的静止快照。返回 None 表示未执行，调用方可以安全改走全量命令。
+/// 起手和拾取返回 None 时可改走全量命令。收尾返回 None 时只重读场景，不能重复落位。
 pub fn handle_scene_interaction(
     state: &mut EngineState,
     req: SceneInteraction,
@@ -915,6 +926,7 @@ pub fn handle_scene_interaction(
         if editor.gesture.is_none() || req.key != editor.gesture_token {
             return Ok(None);
         }
+        let old_size = page.size;
         let Some(mut base) = editor
             .render_plan
             .as_mut()
@@ -934,6 +946,10 @@ pub fn handle_scene_interaction(
         };
         let editor = state.editor.as_ref().expect("收尾不切换编辑器");
         let page = active_page(editor)?;
+        // 扩展可能整体平移所有元素，原增量基准和空间索引均已失效。
+        if page.size != old_size {
+            return Ok(None);
+        }
         // 取消时前端直接恢复起手的数组。落位后只更新变过的呈现框。
         let (mut items, content) = match &plan {
             Some(plan) => plan.frame(page, &state.fonts),
@@ -1157,10 +1173,15 @@ fn settle_new_connector(editor: &mut Editor, id: &str) {
 
 /// 手势收尾：整页 diff 落成一步撤销；返回文档是否真的变了。
 pub(crate) fn finish_gesture(editor: &mut Editor) -> bool {
-    let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
+    let index = editor.doc.active_page;
+    let Some(page) = editor.doc.pages.get_mut(index) else {
         return false;
     };
-    let recorded = editor.history.end_gesture(page);
+    let old_size = page.size;
+    let recorded = editor.history.end_gesture(page, index);
+    if old_size != page.size {
+        *editor.graph.get_mut() = Default::default();
+    }
     if recorded {
         crate::engine::tree::refresh_folds(&mut editor.doc.pages[editor.doc.active_page]);
     }
@@ -2675,6 +2696,60 @@ mod tests {
     }
 
     #[test]
+    fn expanded_indexed_move_invalidates_old_frame_and_restores_all_items() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        let p = page_mut(&mut state);
+        for i in 0..210 {
+            let mut e = ShapeElement::new(
+                250. + (i % 15) as f64 * 12.,
+                20. + (i / 15) as f64 * 12.,
+                10.,
+                10.,
+                crate::engine::model::ShapeKind::Rectangle,
+            );
+            e.base.id = format!("fixed{i}");
+            p.elements.push(Element::Shape(e));
+        }
+        let scene = scene_snapshot(&state, 1.).unwrap();
+        let request = |key: String, action| SceneInteraction {
+            key,
+            doc_id: scene.doc.id.clone(),
+            page_id: scene.page.id.clone(),
+            action,
+        };
+        let start = handle_scene_interaction(
+            &mut state,
+            request(
+                scene.scene_key.clone().unwrap(),
+                InteractionAction::Begin(GestureBeginRequest {
+                    kind: GestureKind::Move,
+                    x: 150.,
+                    y: 125.,
+                    zoom: 1.,
+                    copy: None,
+                }),
+            ),
+        )
+        .unwrap()
+        .unwrap();
+        let end = request(start.token, InteractionAction::End(at(20., 125.)));
+        assert!(handle_scene_interaction(&mut state, end.clone())
+            .unwrap()
+            .is_none());
+        let full = scene_snapshot(&state, 1.).unwrap();
+        assert_ne!(full.scene_key, scene.scene_key);
+        assert_eq!(full.page.width, scene.page.width + 50.);
+        assert_eq!(full.items[0].x, 20.);
+        assert_eq!(full.items[1].x, 300.);
+        assert!(handle_scene_interaction(&mut state, end).unwrap().is_none());
+        let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.page.width, scene.page.width);
+        assert_eq!(undo.items[0].x, 100.);
+        assert_eq!(undo.items[1].x, 250.);
+    }
+
+    #[test]
     fn reusable_scene_pick_zoom_and_begin_share_only_the_same_idle_page() {
         let mut state = EngineState::in_memory();
         doc_with_rect(&mut state);
@@ -3610,6 +3685,87 @@ mod tests {
     }
 
     #[test]
+    fn second_pick_of_a_single_shape_keeps_the_connection_controls() {
+        let mut state = EngineState::in_memory();
+        let first = doc_with_rect(&mut state);
+        let next = handle_selection_pick(
+            &mut state,
+            PickRequest {
+                x: 150.,
+                y: 125.,
+                zoom: 1.,
+                additive: false,
+                nested: None,
+                cycle_after: Some(first.items[0].id.clone()),
+            },
+        )
+        .unwrap();
+        assert_eq!(next.selection, first.selection);
+        assert_eq!(next.glue_points.len(), 4);
+        assert_eq!(next.history, first.history);
+    }
+
+    #[test]
+    fn move_expands_paper_and_undo_restores_both_in_one_step() {
+        for (x, y, enabled) in [
+            (-15., -10., true),
+            (1200., 1300., true),
+            (-40., 1200., false),
+        ] {
+            let mut state = EngineState::in_memory();
+            let initial = doc_with_rect(&mut state);
+            page_mut(&mut state).auto_expand = enabled;
+            let size = page(&state).size;
+            handle_gesture_begin(
+                &mut state,
+                GestureBeginRequest {
+                    kind: GestureKind::Move,
+                    x: 150.,
+                    y: 125.,
+                    zoom: 1.,
+                    copy: None,
+                },
+            )
+            .unwrap();
+            let point = GesturePoint {
+                x,
+                y,
+                zoom: 1.,
+                shift: false,
+                alt: None,
+                snap: Some(false),
+            };
+            let preview = handle_gesture_update(&mut state, point.clone()).unwrap();
+            assert_eq!(preview.paper_preview.is_some(), enabled);
+            assert_eq!(page(&state).size, size);
+            let done = handle_gesture_end(&mut state, point).unwrap();
+            let grown = page(&state).size;
+            assert_eq!(
+                grown.width > size.width && grown.height > size.height,
+                enabled
+            );
+            assert!(done.paper_preview.is_none());
+            if let Some(bounds) = preview.paper_preview {
+                assert_eq!(
+                    (bounds.width(), bounds.height()),
+                    (grown.width, grown.height)
+                );
+                assert_eq!(done.items[0].x, x - 50. - bounds.min_x);
+                assert_eq!(done.items[0].y, y - 25. - bounds.min_y);
+            }
+            let stored = state.db.load_document(&initial.doc.id).unwrap().unwrap();
+            assert_eq!(stored.pages[0].size, grown);
+            assert_eq!(stored.pages[0].elements, page(&state).elements);
+            let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(page(&state).size, size);
+            assert_eq!(undo.items[0].x, 100.);
+            let redo = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(page(&state).size, grown);
+            assert_eq!(redo.items[0].x, done.items[0].x);
+        }
+    }
+
+    #[test]
     fn move_snaps_to_a_stationary_edge() {
         let mut state = EngineState::in_memory();
         handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
@@ -3678,10 +3834,12 @@ mod tests {
         );
         // 两元素 y 相同：x 吸附与 y 对齐各给一条参考线
         assert!(
-            scene.guides.contains(&crate::engine::snap::GuideLine {
-                axis: crate::engine::snap::Axis::X,
-                at: 100.0
-            }),
+            scene
+                .guides
+                .iter()
+                .any(|g| g.axis == crate::engine::snap::Axis::X
+                    && g.at == 100.
+                    && g.span.is_some()),
             "{:?}",
             scene.guides
         );

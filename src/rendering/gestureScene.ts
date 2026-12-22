@@ -37,5 +37,6 @@ export function gestureScene(base: SceneDto, frame: GestureFrame | null): SceneD
     waypoints: frame.waypoints,
     custom_ports: frame.custom_ports,
     content_bounds: frame.content_bounds,
+    paper_preview: frame.paper_preview,
   };
 }

@@ -69,9 +69,11 @@
     --canvas-workspace: 250 18% 93%; /* 页面外的工作区 #ecebf1 */
     --canvas-paper: 0 0% 100%; /* 页面 #ffffff */
     --canvas-grid: 0 0% 86%; /* 网格 #dcdcdc */
-    --canvas-alignment: 318 89% 51%;
+    --canvas-alignment: 205.4 100% 50%;
+    --canvas-destination: 120 100% 50%;
+    --canvas-action: 0 0% 86%;
     --canvas-bound: 358 93% 40%;
-    --canvas-selection: 212 100% 50%; /* 选中框与手柄 */
+    --canvas-selection: 209.65 100% 50%; /* 选中框与手柄 */
   }
 
   html,

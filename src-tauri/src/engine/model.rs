@@ -152,6 +152,10 @@ pub struct Page {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub fields: Option<super::page_fields::PageFields>,
+    /// 本次打开后因向左、上扩展而累积的坐标平移，随历史恢复，重开时视口重新建立。
+    #[serde(skip)]
+    #[ts(skip)]
+    pub expansion_offset: Option<Point>,
 }
 
 impl Page {
@@ -172,6 +176,7 @@ impl Page {
             frame: None,
             watermark: None,
             background_image: None,
+            expansion_offset: None,
         }
     }
 }

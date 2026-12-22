@@ -8,4 +8,4 @@ export type GuideLine = {
 /**
  * 轴：`X` 表示竖线（x = at），`Y` 表示横线（y = at）。
  */
-axis: Axis, at: number, };
+axis: Axis, at: number, span?: [number, number], };

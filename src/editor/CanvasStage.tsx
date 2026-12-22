@@ -4,7 +4,7 @@ import { isWindowsDesktop } from "@/lib/desktop";
 import { sceneItem } from "@/lib/sceneItems";
 import { SceneSurface, type SurfaceStatus } from "@/rendering/SceneSurface";
 import { usePaintFrame } from "@/rendering/paintFrame";
-import { canFrame, TextFrameOverlay, SelectionOverlay, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, HOVER_MARGIN } from "@/rendering/SelectionOverlay";
+import { canFrame, TextFrameOverlay, SelectionOverlay, MovePreview, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, HOVER_MARGIN } from "@/rendering/SelectionOverlay";
 import { PinnedLaneTitles } from "./PinnedLaneTitles";
 import { hasLanes, nextShape } from "@/lib/templateWorkspace";
 import { canSaveSymbol } from "@/lib/selectionCaps";
@@ -530,23 +530,23 @@ function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guid
     <g aria-hidden="true">
       {guides && scene.guides.length > 0 && (
         <g data-canvas="guides" pointerEvents="none" className="stroke-canvas-alignment"
-          strokeDasharray={`${5 / zoom} ${3 / zoom}`}>
+          strokeDasharray={`${7 / zoom} ${1 / zoom}`}>
           {scene.guides.map((guide, index) =>
             guide.axis === "x" ? (
               <line
                 key={index}
                 data-axis="x" x1={guide.at}
-                y1={0}
+                y1={guide.span ? guide.span[0] - 12 / zoom : 0}
                 x2={guide.at}
-                y2={scene.page.height}
+                y2={guide.span ? guide.span[1] + 12 / zoom : scene.page.height}
                 strokeWidth={1 / zoom}
               />
             ) : (
               <line
                 key={index}
-                x1={0}
+                x1={guide.span ? guide.span[0] - 12 / zoom : 0}
                 data-axis="y" y1={guide.at}
-                x2={scene.page.width}
+                x2={guide.span ? guide.span[1] + 12 / zoom : scene.page.width}
                 y2={guide.at}
                 strokeWidth={1 / zoom}
               />
@@ -1059,6 +1059,7 @@ export function CanvasStage({
   /** 最近一次按下的序号：等引擎往返的路上被新的按下 / 窗口失焦打断，旧流程就作废。 */
   const pressSeq = useRef(0);
   // 首次选择不等待。仅延后已选对象的再次单击，给原生 dblclick 让路。
+  const [connectionId, setConnectionId] = useState<string | null>(null);
   const repeatTimer = useRef<number | undefined>(undefined);
   const doubled = useRef(false);
   const cycled = useRef<{ scene: SceneDto; at: Point } | null>(null);
@@ -1142,6 +1143,7 @@ export function CanvasStage({
   };
   /** 拖动即时预览：引擎的场景要等一次往返，先给被拖的元素组打 translate，场景回来后再校正。
    *  只做位移，几何仍全在 Rust。只有不受约束的帧敢抢先（见 `paintPreview`）。 */
+  const [moveBase, setMoveBase] = useState<SceneDto | null>(null);
   const previewIds = useRef<string[]>([]);
   // 视口捕获指针后 event.target 一直是视口，实际落点要重新命中 DOM。
   const libraryTarget = useRef<HTMLElement | null>(null);
@@ -1188,7 +1190,6 @@ export function CanvasStage({
   /** 重画拖动预览：采样与最近应用的帧都不受约束，才按「指针领先已应用位置多少」给元素组位移，
    *  否则归零、只跟引擎帧——锁轴 / 吸附之后的落点本地推不出来，抢先画只会把元素带到引擎不会给的位置。 */
   const paintPreview = useCallback(() => {
-    if (surface.current === "gpu") return;
     const applied = appliedGesturePoint();
     const pointer = pointerDoc.current;
     const lead =
@@ -1196,6 +1197,12 @@ export function CanvasStage({
         ? { x: pointer.x - applied.x, y: pointer.y - applied.y }
         : { x: 0, y: 0 };
     const transform = lead.x === 0 && lead.y === 0 ? "none" : `translate(${lead.x}px, ${lead.y}px)`;
+    const preview = svgRef.current?.querySelector<SVGGElement>("[data-move-preview]");
+    if (preview) {
+      preview.style.setProperty("transform", transform);
+      return;
+    }
+    if (surface.current === "gpu") return;
     const ids = previewIds.current;
     if (ids.length === 1) {
       const node = svgRef.current?.querySelector<SVGGElement>(`g[data-element-id="${ids[0]}"]`);
@@ -1237,13 +1244,13 @@ export function CanvasStage({
       clearPreview();
       return;
     }
-    if (previewIds.current.length === 0) return;
+    if (!moveBase && previewIds.current.length === 0) return;
     // 被拖的元素没了（删除 / 撤销）：不再给它打预览
     previewIds.current = previewIds.current.filter((id) =>
       scene && sceneItem(scene.items, id),
     );
     paintPreview();
-  }, [scene, appliedGesturePoint, clearPreview, paintPreview, stopAutoPan]);
+  }, [scene, moveBase, appliedGesturePoint, clearPreview, paintPreview, stopAutoPan]);
 
   useLayoutEffect(() => {
     const el = viewportRef.current;
@@ -1437,9 +1444,16 @@ export function CanvasStage({
   const editing = editedItem ? editingId : null;
   const focusId = scene?.selection?.ids.length === 1 ? scene.selection.ids[0] : null;
   const focus = scene && focusId ? sceneItem(scene.items, focusId) : undefined;
+  const connecting = !!connectionId && focusId === connectionId && tool === "select" && !editing && !scene?.gesture_token;
+  if (connectionId && !connecting) setConnectionId(null);
+  const quickTarget = connecting ? focus : hoveredItem;
+  const original = moveBase && session.inGesture() && scene?.page.id === moveBase.page.id &&
+    (!moveBase.gesture_token || scene.gesture_token === moveBase.gesture_token) ? moveBase : null;
+  if (moveBase && !original) setMoveBase(null);
+  const paper = scene?.paper_preview;
   const windowBounds = paintWindow(size.width, size.height, zoom, origin);
   const [pressedOnCanvas, setPressedOnCanvas] = useState(false);
-  const frame = usePaintFrame(scene?.items, windowBounds, scene?.selection?.ids, zoom,
+  const frame = usePaintFrame(original?.items ?? scene?.items, windowBounds, original?.selection?.ids ?? scene?.selection?.ids, zoom,
     editing, hovered, scene?.gesture_token ? focusId : null, view.noteDisplay, view.background);
   const pathTool = isPathTool(tool);
   const frameTool = tool==="textFrame" || tool==="shapeText" || tool==="textAdjust";
@@ -1667,8 +1681,12 @@ export function CanvasStage({
     // 拖出副本：按下时按着 Ctrl / Cmd 在元素上。拖的是引擎新复制的元素，原元素不动——
     // 开拖的场景回来前谁也不打位移，回来后预览跟着被选中的副本走
     const copy = pending.copy && pending.gesture.kind === "move";
-    // 先登记要预览的元素：`begin` 一调用「已应用点」就有了，跨过阈值的那一下立刻画得出位移
-    if (pending.gesture.kind === "move" && !copy) previewIds.current = pending.selection;
+    // 普通移动只在落点层做即时位移，不能提前移走起手图形。
+    const showOriginal = moving && !copy && pending.selection.some((id) =>
+      scene && sceneItem(scene.items, id)?.kind !== "connector");
+    if (showOriginal && scene?.selection && scene.selection.ids === pending.selection) {
+      setMoveBase(scene);
+    }
     const begun = await session.begin(
       pending.gesture,
       pending.press.x,
@@ -1683,7 +1701,8 @@ export function CanvasStage({
       clearPreview();
       return;
     }
-    if (copy) previewIds.current = begun?.selection?.ids ?? [];
+    if (moving && !showOriginal) previewIds.current = begun.selection?.ids ?? [];
+    if (showOriginal) setMoveBase(begun);
     const released = takeEarlyRelease();
     current = startingMove.current ?? current;
     startingMove.current = null;
@@ -1704,6 +1723,10 @@ export function CanvasStage({
     pointerDoc.current = point;
     previewable.current = unconstrained(mods);
     if (released) {
+      if (released.canceled) {
+        await cancelMovement(zoom);
+        return;
+      }
       await finish(point, mods);
       if(editAfter && !released.canceled && seq===pressSeq.current) enterFrame(editAfter);
       return;
@@ -2182,6 +2205,12 @@ export function CanvasStage({
     }
     // Esc 已在会话中取消，但回包可能晚于鼠标松开。
     if (current.kind !== "gesture" || !session.inGesture()) return;
+    if (event.type === "pointercancel") {
+      markLibrary(null);
+      pressInSelection.current = null;
+      void cancelMovement(zoom);
+      return;
+    }
     const dropTarget=current.moving && libraryAt(sampleOf(event));
     if (dropTarget) {
       void dropInLibrary(current.originPan, pressSeq.current, dropTarget, event.type === "pointercancel");
@@ -2225,16 +2254,19 @@ export function CanvasStage({
       return;
     }
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= DRAG_THRESHOLD) return;
+    if (connecting && focusId === press.id) {
+      setConnectionId(null);
+      return;
+    }
     if (tool === "select" && focusId === press.id && !doubled.current && !event.altKey) {
       const seq = pressSeq.current;
       repeatTimer.current = window.setTimeout(async () => {
         if (seq !== pressSeq.current || doubled.current) return;
         const next = await session.pick(point.x, point.y, zoom, false, nestedPick, press.id);
         if (seq !== pressSeq.current || next?.selection?.ids.length !== 1) return;
-        // 热更新页面时旧的联调桥会忽略 cycle_after 并返回原对象。
-        // 新引擎只可能选到它下方的另一个对象，或返回空选择。
         if (next.selection.ids[0] === press.id) {
-          await session.selectNone(zoom);
+          if (focus?.kind === "shape") setConnectionId(press.id);
+          else await session.selectNone(zoom); // 兼容忽略 cycle_after 的旧联调桥
           return;
         }
         cycled.current = { scene: next, at: point };
@@ -2636,6 +2668,7 @@ export function CanvasStage({
                 style={{
                   left: origin.x,
                   top: origin.y,
+                  overflow: paper || original ? "visible" : undefined,
                   // 页面背景色是文档数据；没设（null）就是纸面白
                   backgroundColor: scene?.page.background ?? undefined,
                 }}
@@ -2658,6 +2691,11 @@ export function CanvasStage({
                     </pattern>
                   )}
                 </defs>
+                {paper && (
+                  <path data-paper-preview="" pointerEvents="none" className="fill-canvas-paper"
+                    style={{ fill: scene?.page.background ?? undefined }} fillRule="evenodd"
+                    d={`M${paper.min_x} ${paper.min_y}H${paper.max_x}V${paper.max_y}H${paper.min_x}Z M0 0H${page.width}V${page.height}H0Z`} />
+                )}
                 {/* 页面背景图：背景色之上、网格与装饰之下 */}
                 <PageBackground
                   image={scene?.page.background_image}
@@ -2675,12 +2713,12 @@ export function CanvasStage({
                 {/* 页面装饰（水印 → 边框与标题）：背景与网格之上、元素之下；不是元素，不响应指针 */}
                 {scene && <PageDecorations decorations={scene.page.decorations ?? []} />}
                 <SceneSurface key={String(!!view.nativeCanvas)} frame={frame} docId={scene?.doc.id} pageId={scene?.page.id}
-                  size={size} origin={origin} enabled={!!view.nativeCanvas}
+                  size={size} origin={origin} enabled={!!view.nativeCanvas} frozen={!!original}
                   direct={!scene?.page.background_image && !scene?.page.decorations?.length && !frame.dimmed &&
                     (isWindowsDesktop() ? "dcomp" : isTauri() && isMacPlatform() && "metal")}
                   grid={view.grid ? step : undefined}
-                  overlay={!frameTool && !pathTool && !editing && !selectedConnector}
-                  selection={scene?.selection}
+                  overlay={!frameTool && !pathTool && !editing && !selectedConnector && !connecting}
+                  selection={original?.selection ?? scene?.selection}
                   marquee={scene?.marquee}
                   gestureToken={scene?.gesture_token}
                   interacting={pressedOnCanvas || !!scene?.gesture_token}
@@ -2696,10 +2734,9 @@ export function CanvasStage({
                 {view.actionButton &&
                   tool !== "ports" && !frameTool && !pathTool &&
                   scene &&
-                  hoveredItem?.kind === "shape" &&
-                  // 「阻止连接」的图形不显示快速添加箭头：不能从它拉出相连的新图形
-                  !hoveredItem.protection?.connect &&
-                  !editing && <QuickAdd item={hoveredItem} zoom={zoom} />}
+                  quickTarget?.kind === "shape" && !scene.gesture_token &&
+                  !quickTarget.protection?.connect &&
+                  !editing && <QuickAdd item={quickTarget} compact={connecting} zoom={zoom} />}
                 {scene && (
                   <PageGuides
                     scene={scene}
@@ -2710,14 +2747,17 @@ export function CanvasStage({
                     pageBreak={view.pageBreak}
                   />
                 )}
-                {scene && !frameTool && !pathTool && !editing && !selectedConnector && <SelectionOverlay selection={scene.selection} showFolds={tool==="select" && !editing && view.actionButton} zoom={zoom} />}
+                {scene && !frameTool && !pathTool && !editing && !selectedConnector && (
+                  <SelectionOverlay selection={original?.selection ?? scene.selection} connecting={connecting}
+                    showFolds={tool==="select" && !original && view.actionButton} zoom={zoom} />
+                )}
                 {tool==="textAdjust" && !editing && canFrame(frameTarget) && <TextFrameOverlay item={frameTarget} zoom={zoom}/>}
                 {scene && tool === "ports" && <PortMarkers dots={scene.custom_ports} zoom={zoom} />}
                 {/* 连接点工具只管连接点：选中图形的胶点与悬浮快速添加箭头都收起来，免得点错 */}
-                {scene && !editing && !frameTool && !pathTool && tool !== "ports" && (
+                {scene && !original && !editing && !frameTool && !pathTool && tool !== "ports" && (
                   <GlueMarkers
-                    points={scene.selection?.link_handles ?? scene.glue_points}
-                    round={!!scene.selection?.link_handles}
+                    points={connecting ? scene.glue_points : scene.selection?.link_handles ?? scene.glue_points}
+                    round={connecting || !!scene.selection?.link_handles}
                     zoom={zoom}
                     owner={focusId ?? undefined}
                   />
@@ -2743,6 +2783,9 @@ export function CanvasStage({
                   />
                 )}
                 {scene && <Overlays scene={scene} zoom={zoom} guides={view.guides} />}
+                {original && scene?.selection && (
+                  <MovePreview items={chosen} selection={scene.selection} points={scene.glue_points} zoom={zoom} />
+                )}
                 {scene && pathTool && !editing && (
                   <PathTool key={JSON.stringify([scene.page.id,tool,tool==="penTool"?null:focusId])}
                     pageId={scene.page.id} zoom={zoom} tool={tool} panning={spaceHeld}
