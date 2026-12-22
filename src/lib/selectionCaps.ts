@@ -32,26 +32,50 @@ export interface SelectionCaps {
   allLocked: boolean;
 }
 
-/** 选择集里只有一个元素时它就是回显对象；多选取末尾（最后选入的）。 */
+// 同一帧的工具栏、右栏和快捷键共用摘要。渲染项或选中顺序变化就重新计算。
+// 只保留各场景数组最近的一组 id，避免框选过程中累积旧范围。
+const summaries = new WeakMap<RenderItem[], { ids: string[]; caps: SelectionCaps }>();
+
 export function selectionCaps(scene: SceneDto | null): SelectionCaps {
-  const ids = scene?.selection?.ids ?? [];
-  const items = scene ? ids.flatMap((id) => sceneItem(scene.items, id) ?? []) : [];
-  const movable = items.filter((item) => !item.locked);
-  const groups = new Set(items.flatMap((item) => (item.group_id ? [item.group_id] : [])));
-  const loose = items.filter((item) => !item.group_id).length;
-  return {
+  const ids = scene?.selection?.ids;
+  if (scene && ids) {
+    const cached = summaries.get(scene.items);
+    if (cached?.ids === ids) return cached.caps;
+  }
+  const items: RenderItem[] = [];
+  const groups = new Set<string>();
+  let loose = 0, movableCount = 0, shapeCount = 0, connectorCount = 0, textCount = 0, imageCount = 0;
+  if (scene && ids) {
+    for (const id of ids) {
+      const item = sceneItem(scene.items, id);
+      if (!item) continue;
+      items.push(item);
+      if (item.group_id) groups.add(item.group_id);
+      else loose++;
+      if (!item.locked) movableCount++;
+      switch (item.kind) {
+        case "shape": shapeCount++; break;
+        case "connector": connectorCount++; break;
+        case "text": textCount++; break;
+        case "image": imageCount++; break;
+      }
+    }
+  }
+  const caps = {
     items,
     focus: items.at(-1) ?? null,
     count: items.length,
-    shapeCount: items.filter((item) => item.kind === "shape").length,
-    connectorCount: items.filter((item) => item.kind === "connector").length,
-    textCount: items.filter((item) => item.kind === "text").length,
-    imageCount: items.filter((item) => item.kind === "image").length,
-    movableCount: movable.length,
+    shapeCount,
+    connectorCount,
+    textCount,
+    imageCount,
+    movableCount,
     unitCount: loose + groups.size,
     hasGroup: groups.size > 0,
-    allLocked: items.length > 0 && movable.length === 0,
+    allLocked: items.length > 0 && movableCount === 0,
   };
+  if (scene && ids) summaries.set(scene.items, { ids, caps });
+  return caps;
 }
 
 export function canSmartShape(scene: SceneDto | null) {

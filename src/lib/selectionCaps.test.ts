@@ -129,6 +129,21 @@ describe("selectionCaps · 选择集里有什么", () => {
     expect(caps.allLocked).toBe(false);
   });
 
+  it("同一帧复用摘要，选择顺序、锁定及渲染项更新时重算", () => {
+    const items = [shape({ id: "a" }), connector({ id: "b", locked: true })];
+    const scene = sceneOf(items, ["a", "missing", "b"]);
+    const first = selectionCaps(scene);
+    expect(selectionCaps({ ...scene })).toBe(first);
+    expect(first.count).toBe(2);
+    expect(first.focus?.id).toBe("b");
+    const updated = { ...scene, items: [shape({ id: "a", locked: true }), items[1]] };
+    expect(selectionCaps(updated).allLocked).toBe(true);
+    const reverse = sceneOf(items, ["b", "a"]);
+    expect(selectionCaps(reverse).focus?.id).toBe("a");
+    expect(selectionCaps(scene).focus?.id).toBe("b");
+    expect(selectionCaps(sceneOf(items, [])).count).toBe(0);
+  });
+
   it("全部锁定才算 allLocked", () => {
     const items = [shape({ id: "a", locked: true }), shape({ id: "b", x: 300 })];
     expect(selectionCaps(sceneOf(items)).allLocked).toBe(false);
