@@ -271,7 +271,7 @@ try {
         const dialog = p.getByRole("dialog").filter({ hasText: "任务计划" });
         const check = (name) => dialog.getByRole("checkbox", { name, exact: true });
         assert(await check("复核计划").isDisabled());
-        await dialog.getByLabel("上级任务").selectOption(bar.id);
+        await dialog.getByRole("combobox", { name: "上级任务" }).selectOption(bar.id);
         await check("计划调研").check();
         await check("排除周末").check();
         await check("进度").uncheck();
@@ -290,7 +290,7 @@ try {
         await btn("任务计划", toolbar).click();
         assert(await check("计划调研").isChecked());
         assert(!(await check("进度").isChecked()));
-        assert.equal(await dialog.getByLabel("上级任务").inputValue(), bar.id);
+        assert.equal(await dialog.getByRole("combobox", { name: "上级任务" }).inputValue(), bar.id);
         assert.equal(follow(planned).timing.outline, "1.1");
         await shot("gantt-plan");
         const download = p.waitForEvent("download");
