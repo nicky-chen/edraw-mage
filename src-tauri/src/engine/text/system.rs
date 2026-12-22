@@ -71,6 +71,44 @@ fn default_font_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// 新版 macOS 将系统中文字体放在带版本号和动态目录名的资源包里。
+/// 只探测指定文件，整份 TTC 在排版、导出与 GPU 字形缓存间共用。
+#[cfg(target_os = "macos")]
+fn pingfang_asset() -> Option<&'static (PathBuf, Arc<[u8]>)> {
+    type Asset = (PathBuf, Arc<[u8]>);
+    static FONT: std::sync::OnceLock<Option<Asset>> = std::sync::OnceLock::new();
+    FONT.get_or_init(|| {
+        if std::path::Path::new("/System/Library/Fonts/PingFang.ttc").is_file() {
+            return None;
+        }
+        let mut roots = std::fs::read_dir("/System/Library/AssetsV2")
+            .ok()?
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("com_apple_MobileAsset_Font")
+            })
+            .map(|entry| entry.path())
+            .collect::<Vec<_>>();
+        roots.sort();
+        roots
+            .into_iter()
+            .rev()
+            .filter_map(|dir| std::fs::read_dir(dir).ok())
+            .flatten()
+            .flatten()
+            .find_map(|entry| {
+                let path = entry.path().join("AssetData/PingFang.ttc");
+                let data = std::fs::read(&path).ok()?;
+                ttf_parser::Face::parse(&data, 0).ok()?;
+                Some((path, data.into()))
+            })
+    })
+    .as_ref()
+}
+
 /// 索引到的一个字体：文件路径 + 在 collection 里的序号（普通字体为 0）。
 #[derive(Debug, Clone)]
 struct IndexedFont {
@@ -87,6 +125,14 @@ struct IndexedFont {
 struct LoadedFont {
     data: Arc<[u8]>,
     collection_index: u32,
+}
+
+/// 与排版使用同一字体、字形和步进。画布可据此按输出分辨率微调字形。
+pub(crate) struct ResolvedGlyph {
+    pub data: Arc<[u8]>,
+    pub collection_index: u32,
+    pub id: u16,
+    pub advance_em: f64,
 }
 
 impl Default for LoadedFont {
@@ -241,39 +287,46 @@ impl TextMeasurer for SystemFonts {
     }
 
     fn glyph_outline(&self, font: &TextStyle, ch: char) -> Option<GlyphOutline> {
-        // 主字体有这个字就用它的；缺字（选了 Arial 却输入汉字）走与度量同一条回退链
-        for metrics in self.fonts_for(font) {
+        self.with_glyph(Some(&font.font_family), ch, |_, face, glyph| {
+            outline_of(face, glyph)
+        })
+    }
+}
+
+impl SystemFonts {
+    pub(crate) fn resolve_glyph(&self, font: &TextStyle, ch: char) -> Option<ResolvedGlyph> {
+        self.with_glyph(Some(&font.font_family), ch, |metrics, face, glyph| {
+            ResolvedGlyph {
+                data: Arc::clone(&metrics.data),
+                collection_index: metrics.collection_index,
+                id: glyph.0,
+                advance_em: f64::from(face.glyph_hor_advance(glyph).unwrap_or_default())
+                    / f64::from(face.units_per_em().max(1)),
+            }
+        })
+    }
+
+    fn with_glyph<T>(
+        &self,
+        primary: Option<&str>,
+        ch: char,
+        visit: impl FnOnce(&LoadedFont, &ttf_parser::Face<'_>, ttf_parser::GlyphId) -> T,
+    ) -> Option<T> {
+        // 逐字回退，命中主字体时不读入整条回退链。
+        for family in primary.into_iter().chain(FAMILY_FALLBACKS.iter().copied()) {
+            let metrics = self.metrics_for(family);
             let Some(face) = parse_face(&metrics) else {
                 continue;
             };
             if let Some(glyph) = face.glyph_index(ch) {
-                return Some(outline_of(&face, glyph));
+                return Some(visit(&metrics, &face, glyph));
             }
         }
         None
     }
-}
 
-impl SystemFonts {
-    /// 请求的字体，后面跟着回退链里实际装了的字体（找不到的 family 是空数据，被滤掉）。
-    fn fonts_for(&self, font: &TextStyle) -> Vec<LoadedFont> {
-        std::iter::once(self.metrics_for(&font.font_family))
-            .chain(
-                FAMILY_FALLBACKS
-                    .iter()
-                    .map(|family| self.metrics_for(family))
-                    .filter(|font| !font.data.is_empty()),
-            )
-            .filter(|font| !font.data.is_empty())
-            .collect()
-    }
-}
-
-impl SystemFonts {
     /// 一段文字的步进总和（字体单位）。主字体缺的字形去回退链里找，都没有的按类别估。
     fn advance_units(&self, face: &ttf_parser::Face<'_>, cached: &mut Advances, text: &str) -> f64 {
-        // 回退链的字体只在实际遇到缺字形时才加载一次
-        let mut fallbacks: Option<Vec<LoadedFont>> = None;
         let mut units = 0.0;
         for c in text.chars() {
             if let Some(n) = cached.units.get(&c) {
@@ -282,20 +335,13 @@ impl SystemFonts {
             }
             let advance = match glyph_advance(face, c) {
                 Some(advance) => advance,
-                None => {
-                    let fonts = fallbacks.get_or_insert_with(|| {
-                        FAMILY_FALLBACKS
-                            .iter()
-                            .map(|family| self.metrics_for(family))
-                            .filter(|font| !font.data.is_empty())
-                            .collect()
-                    });
-                    fonts
-                        .iter()
-                        .filter_map(parse_face)
-                        .find_map(|fallback| glyph_advance(&fallback, c))
-                        .unwrap_or_else(|| guess_em(c) * cached.em)
-                }
+                // 缓存的步进单位属于主字体。按回退字体自己的每 em 单位数换算。
+                None => self
+                    .with_glyph(None, c, |_, fallback, glyph| {
+                        f64::from(fallback.glyph_hor_advance(glyph).unwrap_or_default()) * cached.em
+                            / f64::from(fallback.units_per_em().max(1))
+                    })
+                    .unwrap_or_else(|| guess_em(c) * cached.em),
             };
             if cached.units.len() >= 8192 {
                 cached.units.clear();
@@ -423,6 +469,13 @@ impl ttf_parser::OutlineBuilder for OutlineSink {
 
 /// 读取一个字体文件；解析不了（损坏、不是字体）的跳过。
 fn load_font(indexed: &IndexedFont) -> Option<LoadedFont> {
+    #[cfg(target_os = "macos")]
+    if let Some((_, data)) = pingfang_asset().filter(|(path, _)| *path == indexed.path) {
+        return Some(LoadedFont {
+            data: Arc::clone(data),
+            collection_index: indexed.collection_index,
+        });
+    }
     let data = std::fs::read(&indexed.path).ok()?;
     ttf_parser::Face::parse(&data, indexed.collection_index).ok()?;
     Some(LoadedFont {
@@ -454,25 +507,39 @@ fn scan_fonts(dirs: &[PathBuf]) -> HashMap<String, Vec<IndexedFont>> {
             let Ok(data) = std::fs::read(&path) else {
                 continue;
             };
-            let face_count = ttf_parser::fonts_in_collection(&data).unwrap_or(1);
-            for collection_index in 0..face_count {
-                let Ok(face) = ttf_parser::Face::parse(&data, collection_index) else {
-                    continue;
-                };
-                if let Some(family) = family_name(&face) {
-                    index
-                        .entry(family.to_lowercase())
-                        .or_default()
-                        .push(IndexedFont {
-                            family,
-                            path: path.clone(),
-                            collection_index,
-                        });
-                }
-            }
+            index_file(&mut index, &path, &data);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if dirs
+        .iter()
+        .any(|dir| dir == std::path::Path::new("/System/Library/Fonts"))
+        && !index.contains_key("pingfang sc")
+    {
+        if let Some((path, data)) = pingfang_asset() {
+            index_file(&mut index, path, data);
         }
     }
     index
+}
+
+fn index_file(index: &mut HashMap<String, Vec<IndexedFont>>, path: &std::path::Path, data: &[u8]) {
+    let face_count = ttf_parser::fonts_in_collection(data).unwrap_or(1);
+    for collection_index in 0..face_count {
+        let Ok(face) = ttf_parser::Face::parse(data, collection_index) else {
+            continue;
+        };
+        if let Some(family) = family_name(&face) {
+            index
+                .entry(family.to_lowercase())
+                .or_default()
+                .push(IndexedFont {
+                    family,
+                    path: path.to_owned(),
+                    collection_index,
+                });
+        }
+    }
 }
 
 /// 取字体的 family 名（保留原始大小写）。取第一条能解析的记录——macOS 字体的首条
@@ -507,6 +574,28 @@ mod tests {
             font_size: size,
             ..TextStyle::default()
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn chinese_asset_is_shared_and_matches_layout() {
+        let Some((_, data)) = pingfang_asset() else {
+            return;
+        };
+        let fonts = SystemFonts::new();
+        let style = font("PingFang SC", 13.);
+        let glyph = fonts.resolve_glyph(&style, '订').unwrap();
+        assert!(Arc::ptr_eq(data, &glyph.data));
+        let face = ttf_parser::Face::parse(data, glyph.collection_index).unwrap();
+        assert_eq!(family_name(&face).as_deref(), Some("PingFang SC"));
+        assert_eq!(face.weight().to_number(), 400);
+        assert_eq!(
+            glyph.advance_em * style.font_size,
+            fonts.measure(&style, "订")
+        );
+        assert!(SystemFonts::with_dirs(vec![])
+            .resolve_glyph(&style, '订')
+            .is_none());
     }
 
     #[test]
@@ -600,6 +689,13 @@ mod tests {
         // Arial 没有汉字：浏览器逐字回退到中文字体、按 1 em 排；不能按空格宽度算
         let cjk = measurer.measure(&font("Arial", 10.0), "流程");
         assert!((cjk - 20.0).abs() < 2.0, "两个全角字 ≈ 20pt，实际 {cjk}");
+        let style = font("Arial", 13.5);
+        let mixed = "A订12单";
+        let glyph_width: f64 = mixed
+            .chars()
+            .map(|ch| measurer.resolve_glyph(&style, ch).unwrap().advance_em * style.font_size)
+            .sum();
+        assert!((glyph_width - measurer.measure(&style, mixed)).abs() < 1e-8);
         // Arial 自己有的字母照旧按它自己的步进
         let latin = measurer.measure(&font("Arial", 10.0), "ii");
         assert!(latin > 0.0 && latin < cjk, "窄字母应比全角字窄：{latin}");

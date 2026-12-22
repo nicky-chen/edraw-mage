@@ -2667,7 +2667,8 @@ mod tests {
         assert!(streams[0].contains(" Do"), "{}", streams[0]);
         for form in &streams[1..] {
             assert!(
-                form.lines().any(|line| line.ends_with(" c")),
+                // PDF 用空白分隔运算符，同一行的曲线后面还可能有直线或闭合命令。
+                form.split_ascii_whitespace().any(|token| token == "c"),
                 "字形里要有曲线：{form}"
             );
         }

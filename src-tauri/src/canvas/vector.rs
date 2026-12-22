@@ -7,7 +7,7 @@ use crate::{
         fill_tiles::PatternPaint,
         model::{LineCap, Shadow, ShadowKind},
         render::{PerspectiveShadow, RenderItemKind, TextLine},
-        text::{OutlineCmd, SystemFonts, TextMeasurer},
+        text::{SystemFonts, TextMeasurer},
     },
 };
 use resvg::tiny_skia as sk;
@@ -15,7 +15,8 @@ use std::{collections::VecDeque, sync::Arc};
 use vello::{
     kurbo::{Affine, BezPath, Cap, Join, PathEl, Rect, Shape, Stroke},
     peniko::{
-        Blob, Color, Extend, Fill, Gradient, ImageAlphaType, ImageBrush, ImageData, ImageFormat,
+        Blob, Color, Extend, Fill, FontData, Gradient, ImageAlphaType, ImageBrush, ImageData,
+        ImageFormat,
     },
     Scene,
 };
@@ -35,15 +36,17 @@ fn image(width: u32, height: u32, bytes: Vec<u8>, alpha_type: ImageAlphaType) ->
     .into()
 }
 struct Glyph {
-    path: BezPath,
-    advance: f64,
-    em: f64,
+    font: FontData,
+    id: u32,
+    advance_em: f64,
 }
 pub(super) struct Resources {
     tiles: VecDeque<(PatternPaint, ImageBrush)>,
     shadows: VecDeque<ShadowMask>,
     shadow_bytes: usize,
     fonts: SystemFonts,
+    // 同一字体文件共享 Blob 标识，Vello 才能跨图元、跨帧复用同字号的字形。
+    font_files: HashMap<usize, Blob<u8>>,
     glyphs: HashMap<(String, char), Option<Glyph>>,
     images: HashMap<String, (Arc<AssetRecord>, ImageBrush)>,
 }
@@ -54,6 +57,7 @@ impl Resources {
             shadows: VecDeque::new(),
             shadow_bytes: 0,
             fonts: SystemFonts::new(),
+            font_files: HashMap::new(),
             glyphs: HashMap::new(),
             images: HashMap::new(),
         }
@@ -226,6 +230,29 @@ impl Resources {
                 .map_or(0.35, |m| (m.ascender + m.descender) * 0.5 / m.units_per_em);
         let ink = color(&s.color, 1.)?;
         let mut x = l.x;
+        let mut run = Vec::new();
+        let mut current: Option<FontData> = None;
+        let flush = |scene: &mut Scene, font: &FontData, run: &[vello::Glyph]| {
+            // 只对等比、未旋转的文字启用设备像素微调（Vello 在合成时判断）。
+            // 模拟粗体的描边宽度需要跟随视口缩放，填充与描边都保留相同变换。
+            let draw = |scene: &mut Scene, style: vello::peniko::StyleRef<'_>| {
+                scene
+                    .draw_glyphs(font)
+                    .font_size(em as f32)
+                    .transform(t)
+                    .glyph_transform(s.italic.then(|| Affine::skew(0.2, 0.)))
+                    .hint(!s.bold)
+                    .brush(ink)
+                    .draw(style, run.iter().copied());
+            };
+            draw(scene, Fill::NonZero.into());
+            if s.bold {
+                draw(
+                    scene,
+                    (&Stroke::new(em * 0.035).with_join(Join::Round)).into(),
+                );
+            }
+        };
         for ch in l.content.chars() {
             if self.glyphs.len() >= 8192 {
                 self.glyphs.clear();
@@ -234,22 +261,16 @@ impl Resources {
                 .glyphs
                 .entry((s.font_family.clone(), ch))
                 .or_insert_with(|| {
-                    let glyph = self.fonts.glyph_outline(s, ch)?;
-                    let mut path = BezPath::new();
-                    let pt = |p: crate::engine::geom::Point| (p.x, -p.y);
-                    for c in glyph.cmds {
-                        match c {
-                            OutlineCmd::Move(p) => path.move_to(pt(p)),
-                            OutlineCmd::Line(p) => path.line_to(pt(p)),
-                            OutlineCmd::Quad(a, b) => path.quad_to(pt(a), pt(b)),
-                            OutlineCmd::Cubic(a, b, c) => path.curve_to(pt(a), pt(b), pt(c)),
-                            OutlineCmd::Close => path.close_path(),
-                        }
-                    }
+                    let glyph = self.fonts.resolve_glyph(s, ch)?;
+                    // Blob 持有 Arc，缓存存续期间地址不会被分配给其他字体。
+                    let data = self
+                        .font_files
+                        .entry(glyph.data.as_ptr() as usize)
+                        .or_insert_with(|| Blob::new(Arc::new(glyph.data)));
                     Some(Glyph {
-                        path,
-                        advance: glyph.advance,
-                        em: glyph.units_per_em.max(1.),
+                        font: FontData::new(data.clone(), glyph.collection_index),
+                        id: u32::from(glyph.id),
+                        advance_em: glyph.advance_em,
                     })
                 });
             let Some(g) = g else {
@@ -259,19 +280,22 @@ impl Resources {
                 x += self.fonts.measure(s, &ch.to_string());
                 continue;
             };
-            let k = em / g.em;
-            let tr = t * Affine::new([k, 0., if s.italic { -0.2 * k } else { 0. }, k, x, baseline]);
-            scene.fill(Fill::NonZero, tr, ink, None, &g.path);
-            if s.bold {
-                scene.stroke(
-                    &Stroke::new(g.em * 0.035).with_join(Join::Round),
-                    tr,
-                    ink,
-                    None,
-                    &g.path,
-                );
+            if current.as_ref() != Some(&g.font) {
+                if let Some(font) = &current {
+                    flush(scene, font, &run);
+                    run.clear();
+                }
+                current = Some(g.font.clone());
             }
-            x += g.advance * k * if s.bold { 1.06 } else { 1. };
+            run.push(vello::Glyph {
+                id: g.id,
+                x: x as f32,
+                y: baseline as f32,
+            });
+            x += g.advance_em * em * if s.bold { 1.06 } else { 1. };
+        }
+        if let Some(font) = &current {
+            flush(scene, font, &run);
         }
         for (on, dy) in [
             (s.underline, 0.2),

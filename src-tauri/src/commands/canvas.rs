@@ -246,6 +246,80 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "需要硬件 GPU 和中英文字体"]
+    fn hardware_text_follows_viewport_and_layer_order() {
+        use crate::engine::{model::TextStyle, render::TextLine};
+        let (state, mut req) = example();
+        let mut item = handle_native_canvas(&state, &req).unwrap().remove(0);
+        req.width = 240;
+        req.height = 112;
+        item.fill = None;
+        item.stroke_width = 0.;
+        item.text = vec![TextLine {
+            content: "A订单42".into(),
+            x: 2.,
+            y: 12.,
+            width: 60.,
+            baseline_shift: 0.,
+            highlight: None,
+            rotation: None,
+            style: TextStyle {
+                font_family: "Arial".into(),
+                font_size: 12.,
+                ..Default::default()
+            },
+        }];
+        let render = |req: &CanvasRequest, items| {
+            canvas::draw(
+                req.clone(),
+                canvas::Batch {
+                    items,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        };
+        for (scale, bold, italic, angle) in [
+            (1., false, false, None),
+            (1.625, false, false, None),
+            (2., true, true, Some(12.)),
+        ] {
+            req.scale = scale;
+            req.left = 0.;
+            req.top = 0.;
+            item.text[0].style.bold = bold;
+            item.text[0].style.italic = italic;
+            item.text[0].rotation = angle;
+            let first = render(&req, vec![item.clone()]);
+            let ink = |pixels: &[u8]| {
+                pixels
+                    .chunks_exact(4)
+                    .enumerate()
+                    .filter(|(_, p)| p[3] > 96)
+                    .map(|(n, _)| n)
+                    .collect::<Vec<_>>()
+            };
+            let original = ink(&first);
+            assert!(original.len() > 45);
+            req.left = 13.;
+            req.top = 9.;
+            let moved = render(&req, vec![item.clone()]);
+            let shifted = ink(&moved);
+            assert_eq!(shifted[0], original[0] + 9 * 240 + 13);
+            assert!(shifted.len().abs_diff(original.len()) < 5);
+        }
+        let mut cover = item.clone();
+        cover.id.push_str("-cover");
+        cover.text.clear();
+        cover.path = Some("M0 0H100V50H0Z".into());
+        cover.fill = Some("#ffffff".into());
+        let covered = render(&req, vec![item, cover]);
+        assert!(covered
+            .chunks_exact(4)
+            .all(|p| p[3] == 0 || p[..3] == [255; 3]));
+    }
+
+    #[test]
     #[ignore = "需要硬件 GPU"]
     fn hardware_canvas_draws_ordered_rgba_and_reuses_paths() {
         let (state, mut req) = example();
