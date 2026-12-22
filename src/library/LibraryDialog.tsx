@@ -1,4 +1,5 @@
-import { symbolLists, saveSymbolPins } from "@/lib/symbolDiscovery";
+import { LANGUAGES } from "@/i18n";
+import { symbolLists, saveSymbolPins, searchSymbols } from "@/lib/symbolDiscovery";
 import { workspaceLibrary } from "@/lib/templateWorkspace";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -33,7 +34,7 @@ interface LibraryGroup {
  * 点左列的某一行（不碰复选框）只是换成预览那个库。
  */
 function LibraryDialogBody({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { scene, symbols: catalog, libraryCategories, setLibraryCategories } = useEditorActions();
   const workspace = scene?.doc?.workspace;
   const symbols = useMemo(() => workspaceLibrary(catalog, workspace, t), [catalog, workspace, t]);
@@ -77,15 +78,40 @@ function LibraryDialogBody({ onClose }: { onClose: () => void }) {
   }, [symbols, t]);
 
   const needle = query.trim().toLowerCase();
+  const hits = useMemo(() => {
+    if (!needle) return new Map<string, SymbolSummary[]>();
+    // 每个库单独过滤，工作区推荐的图形在原库中仍然能被搜到。
+    return new Map(
+      symbols.map((group) => [
+        group.category,
+        searchSymbols(
+          [group],
+          needle,
+          (s) => (s.name ? [s.name] : LANGUAGES.map((lng) => i18n.t("shape." + s.id, { lng }))),
+          [],
+        )[0]?.symbols ?? [],
+      ]),
+    );
+  }, [symbols, needle, i18n]);
   const visible = groups
     .map((group) => ({
       ...group,
-      libraries: group.libraries.filter((library) => library.name.toLowerCase().includes(needle)),
+      libraries: group.libraries.filter(
+        (library) => library.name.toLowerCase().includes(needle) || hits.get(library.id)?.length,
+      ),
     }))
     .filter((group) => group.libraries.length > 0);
   const libraries = visible.flatMap((group) => group.libraries);
   // 预览的库：点过的那个；它被搜索滤掉了就退回看得见的第一个
-  const previewed = libraries.find((library) => library.id === selected) ?? libraries[0] ?? null;
+  const previewed =
+    libraries.find((library) => library.id === selected) ??
+    libraries.find((library) => library.name.toLowerCase().includes(needle)) ??
+    libraries[0] ??
+    null;
+  const matchingSymbols =
+    previewed && !previewed.name.toLowerCase().includes(needle)
+      ? hits.get(previewed.id)
+      : undefined;
 
   /** 勾 / 取消勾：给一个库就是它自己；给一组的几个库（组头的复选框）是全勾着才取消整组，
    *  否则（一个没勾、或只勾了一部分）一律整组勾上。 */
@@ -123,7 +149,7 @@ function LibraryDialogBody({ onClose }: { onClose: () => void }) {
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder={t("library.dialogSearch")}
+                placeholder={t("explore.searchCatalog")}
                 aria-label={t("library.dialogSearch")}
                 className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
               />
@@ -231,16 +257,23 @@ function LibraryDialogBody({ onClose }: { onClose: () => void }) {
             <section aria-label={previewed.name} className="rounded-lg border border-border p-3">
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="text-sm font-medium text-foreground">{previewed.name}</h3>
-                <span className="text-xs text-muted-foreground">{previewed.symbols.length}</span>
+                <span className="text-xs text-muted-foreground">
+                  {matchingSymbols
+                    ? `${matchingSymbols.length} / ${previewed.symbols.length}`
+                    : previewed.symbols.length}
+                </span>
               </div>
               <p className="mb-2 text-xs text-muted-foreground">
                 {previewed.id === "workspace"
                   ? t("explore.recommend", { name: previewed.name }) + " "
                   : ""}
+                {matchingSymbols && (
+                  <span className="block text-foreground">{t("explore.wholeLibrary")}</span>
+                )}
                 {t("explore.pinHint")}
               </p>
               <SymbolPreviewGrid
-                symbols={previewed.symbols}
+                symbols={matchingSymbols ?? previewed.symbols}
                 pinned={pins}
                 toggle={(id) =>
                   setPins((ids) => (ids.includes(id) ? ids.filter((k) => k !== id) : [id, ...ids]))

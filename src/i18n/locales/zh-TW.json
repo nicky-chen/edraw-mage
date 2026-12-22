@@ -637,7 +637,9 @@
     },
     "pagePreview": "頁面預覽",
     "moreView": "更多檢視選項",
-    "previewError": "部分頁面預覽無法載入"
+    "previewError": "部分頁面預覽無法載入",
+    "viewScrollBack": "向左捲動檢視工具",
+    "viewScrollNext": "向右捲動檢視工具"
   },
   "rail": {
     "collapse": "收合側邊欄",
@@ -2757,7 +2759,15 @@
     "recommend": "依「{{name}}」的常用節點和連接方式推薦。",
     "tier": "可插入層級、調整層序和編輯說明",
     "board": "可跨欄移動任務，優先級隨卡片移動",
-    "dataChart": "資料圖 · {{name}}"
+    "dataChart": "資料圖 · {{name}}",
+    "dragStructure": "按一下插入或拖到畫布預覽落點",
+    "recommended": "本圖常用",
+    "eventSymbol": "事件標記，可編輯文字與連接線",
+    "taskSymbol": "任務圖形，可編輯步驟說明與連接線",
+    "rackSymbol": "裝置圖形。若要放入裝置，請在結構圖形中選擇機櫃。",
+    "searchCatalog": "搜尋庫名、圖形或別名",
+    "wholeLibrary": "僅顯示符合的圖形。勾選左側會啟用整個圖庫。",
+    "artwork": "圖片素材"
   },
   "interaction": {
     "contains": "只框選完全包含的物件",

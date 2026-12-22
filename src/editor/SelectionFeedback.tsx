@@ -39,6 +39,8 @@ export function RelatedPaths({
   if (!lines.length) return null;
   const ids = new Set(lines);
   const dense = ids.size > 120;
+  // 缩小页面时给短连线和箭头留出空间，极小比例下仍保留可见的亮点。
+  const pulseScale = Math.min(1, Math.max(0.65, (1 + zoom) / 2));
   return (
     <g data-canvas="related-paths" pointerEvents="none" aria-hidden="true" fill="none">
       {scene.items.map(
@@ -51,7 +53,7 @@ export function RelatedPaths({
                 strokeOpacity={play ? 0.18 : 0.32}
                 d={line.path}
                 vectorEffect="non-scaling-stroke"
-                strokeWidth={6}
+                strokeWidth={play ? 3 * pulseScale : 6}
               />
               {line.marker_path && (
                 <path
@@ -63,7 +65,7 @@ export function RelatedPaths({
               {play && (
                 <FlowPulse
                   path={line.path}
-                  zoom={zoom}
+                  unit={pulseScale / zoom}
                   dense={dense}
                   reverse={
                     !!line.begin_arrow &&
@@ -81,12 +83,12 @@ export function RelatedPaths({
 /** 沿渲染器生成的真实路径播放。紧凑模式限制大型页面的动画节点数。 */
 function FlowPulse({
   path,
-  zoom,
+  unit,
   reverse,
   dense,
 }: {
   path: string;
-  zoom: number;
+  unit: number;
   reverse: boolean;
   dense: boolean;
 }) {
@@ -98,7 +100,7 @@ function FlowPulse({
         className="flow-direction stroke-primary"
         pathLength={100}
         d={path}
-        strokeWidth={3.5 / zoom}
+        strokeWidth={2 * unit}
         strokeLinecap="round"
         strokeDasharray="12 88"
       >
@@ -114,9 +116,9 @@ function FlowPulse({
         <circle
           key={i}
           data-flow-head={i === 0 ? "" : undefined}
-          r={(i === 0 ? 4.6 : 3.7 - i * 0.45) / zoom}
+          r={(i === 0 ? 2.6 : 1.6 - i * 0.2) * unit}
           className={i === 0 ? "fill-primary stroke-background" : "fill-primary"}
-          strokeWidth={1.6 / zoom}
+          strokeWidth={0.8 * unit}
           opacity={i === 0 ? 1 : 1 - i * 0.15}
         >
           <animateMotion

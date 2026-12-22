@@ -30,22 +30,43 @@ export function SymbolPreview({
   const [point, setPoint] = useState({ left: 0, top: 0 });
   const { button, symbol, source, category } = target;
   useLayoutEffect(() => {
-    const rect = button.getBoundingClientRect();
-    const grid = button.closest('[role="group"]')?.getBoundingClientRect() ?? rect;
-    const box = panel.current!.getBoundingClientRect();
-    const left =
-      grid.right + box.width + 16 <= window.innerWidth ? grid.right + 8 : grid.left - box.width - 8;
-    setPoint({
-      left: Math.max(8, Math.min(left, window.innerWidth - box.width - 8)),
-      top: Math.max(
-        8,
-        Math.min(rect.top + rect.height / 2 - box.height / 2, window.innerHeight - box.height - 8),
-      ),
-    });
+    const position = () => {
+      const rect = button.getBoundingClientRect();
+      const grid = button.closest('[role="group"]')?.getBoundingClientRect() ?? rect;
+      const box = panel.current!.getBoundingClientRect();
+      const left =
+        grid.right + box.width + 16 <= window.innerWidth
+          ? grid.right + 8
+          : grid.left - box.width - 8;
+      setPoint({
+        left: Math.max(8, Math.min(left, window.innerWidth - box.width - 8)),
+        top: Math.max(
+          8,
+          Math.min(
+            rect.top + rect.height / 2 - box.height / 2,
+            window.innerHeight - box.height - 8,
+          ),
+        ),
+      });
+    };
+    position();
+    const scroll = (e: Event) => {
+      // 搜索框内长文字的滚动不影响锚点。方向键让列表自动滚动时，跟随仍可见的焦点。
+      if (!(e.target instanceof Node) || !e.target.contains(button)) return;
+      if (document.activeElement === button && e.target instanceof Element) {
+        const list = e.target.getBoundingClientRect();
+        const rect = button.getBoundingClientRect();
+        if (rect.bottom > list.top && rect.top < list.bottom) {
+          position();
+          return;
+        }
+      }
+      close();
+    };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         close();
       }
     };
@@ -54,13 +75,13 @@ export function SymbolPreview({
     window.addEventListener("symbol-preview-open", other);
     window.addEventListener("keydown", key, true);
     window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("scroll", scroll, true);
     window.addEventListener("pointerdown", close, true);
     return () => {
       window.removeEventListener("symbol-preview-open", other);
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", scroll, true);
       window.removeEventListener("pointerdown", close, true);
     };
   }, [button, close]);
@@ -81,7 +102,15 @@ export function SymbolPreview({
       <div className="break-words text-xs text-muted-foreground">
         {source} · {symbol.width} × {symbol.height} pt
       </div>
-      <div className="text-xs">{t(symbol.id==="bpmn_exclusive"?"structure.gatewayX":symbol.id==="bpmn_parallel"?"structure.gatewayAll":`explore.${symbolCapability(symbol.id, category)}`)}</div>
+      <div className="text-xs">
+        {t(
+          symbol.id === "bpmn_exclusive"
+            ? "structure.gatewayX"
+            : symbol.id === "bpmn_parallel"
+              ? "structure.gatewayAll"
+              : `explore.${symbolCapability(symbol.id, category)}`,
+        )}
+      </div>
     </div>,
     document.body,
   );

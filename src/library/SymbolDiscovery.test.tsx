@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { changeLanguage } from "@/i18n";
 import { EditorActionsContext, useEditorActions } from "@/lib/editorActions";
 import {
+  matchesSymbolLabel,
   rememberSymbol,
   searchSymbols,
   symbolLists,
@@ -82,6 +83,16 @@ it("searches hidden groups across languages, pins without inserting and keeps co
   expect(within(section).getByRole("button", { name: /无线接入点/ })).toBeVisible();
   expect(insert).not.toHaveBeenCalled();
   expect(symbolLists().pinned).toEqual(["wireless_ap"]);
+});
+it("recognizes standalone device codes and leaves unrelated names out of the results", () => {
+  expect(matchesSymbolLabel("ＡＰ-1", "ap")).toBe(true);
+  expect(matchesSymbolLabel("办公 AP", "AP")).toBe(true);
+  expect(matchesSymbolLabel("API Gateway", "ap")).toBe(false);
+  expect(matchesSymbolLabel("Trapezoid", "ap")).toBe(false);
+  expect(matchesSymbolLabel("Server Rack", "er")).toBe(false);
+  expect(matchesSymbolLabel("Wireless AP", "Wireless")).toBe(true);
+  expect(matchesSymbolLabel("Wi-Fi", "wifi")).toBe(true);
+  expect(matchesSymbolLabel("flowchart/process", "_")).toBe(false);
 });
 it("deduplicates alias hits and keeps only the latest eight successes", () => {
   const found = searchSymbols([...symbols, ...symbols], "判定", () => [], ["decision"]);

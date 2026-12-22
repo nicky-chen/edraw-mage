@@ -119,6 +119,28 @@ describe("「添加符号库」对话框", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("支持按别名筛选库内图形，预览与整库勾选独立", () => {
+    const equipment = {
+      category: "equipment",
+      name: "",
+      symbols: [symbol("wireless_ap", ""), symbol("firewall", "")],
+    };
+    const { setLibraryCategories } = renderDialog([BASIC, equipment], ["basic"]);
+    const search = screen.getByRole("searchbox", { name: "搜索想要的符号库" });
+    for (const value of ["Wi-Fi", "无线", "無線", "Wireless AP"]) {
+      fireEvent.change(search, { target: { value } });
+      const section = screen.getByRole("region", { name: "网络设备" });
+      expect(within(section).getByText("无线接入点")).toBeVisible();
+      expect(within(section).queryByText("防火墙")).toBeNull();
+      expect(within(tree()).getByRole("checkbox", { name: "网络设备" })).not.toBeChecked();
+    }
+    fireEvent.click(within(tree()).getByRole("checkbox", { name: "网络设备" }));
+    fireEvent.change(search, { target: { value: "" } });
+    expect(within(tree()).getByRole("checkbox", { name: "网络设备" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(setLibraryCategories).not.toHaveBeenCalled();
+  });
+
   it("组头的复选框：全选 → 半选 → 点一下整组勾上、全勾时点一下整组勾掉；折叠组头藏起各行", () => {
     const { setLibraryCategories } = renderDialog([BASIC, FLOW], ["basic", "flowchart"]);
     const group = () => within(tree()).getByRole("checkbox", { name: "内置符号库" });

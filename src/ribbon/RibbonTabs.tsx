@@ -14,6 +14,7 @@ import { useContext,useRef,useState, type ComponentType, type ReactNode } from "
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
+import { ViewGroups } from "./ViewGroups";
 import { ThemeGallery } from "./ThemeGallery";
 import documentColors from "@/lib/documentColors.json";
 import { textStylePatch, useEditorActions, type RibbonTabId } from "@/lib/editorActions";
@@ -582,128 +583,130 @@ function ViewTab() {
   const playable = slideshows.filter((plan) => plan.pages.length > 0);
   return (
     <>
-      <RibbonGroup label={g("slideshow")} launcher={{
-        label: b("view.showSlides"),
-        onClick: () => actions.openPanel("slides"),
-      }}>
-        <BigButton
-          icon="viewFirst"
-          label={b("slideshowFromFirst")}
-          onClick={() => present("first")}
-        />
-        <BigButton
-          icon="viewCurrent"
-          label={b("slideshowFromCurrent")}
-          onClick={() => present("current")}
-        />
-        {/* 保存过的自定义放映方案：有才出现这个下拉，选一套直接放映；一套都没存过时不出现 */}
-        {playable.length > 0 && (
-          <RibbonMenu
-            icon="pagePreview"
-            label={t("ribbon.view.slideshowPlans")}
-            trigger={BigButtonTrigger}
-          >
-            {playable.map((plan) => (
-              <RibbonMenuIconItem
-                key={plan.id}
-                label={plan.name}
-                icon="slideshow"
-                onPick={() => presentSlideshow(plan.pages)}
-              />
-            ))}
-          </RibbonMenu>
-        )}
-        <BigButton
-          icon="viewCustom"
-          label={b("slideshowCustom")}
-          onClick={openCustomSlideshow}
-        />
-      </RibbonGroup>
-      <RibbonGroup label={g("view")}>
-        <BigButton
-          icon="viewNormal"
-          label={b("normalView")}
-          active={!view.background}
-          onClick={() => setView({ background: false })}
-        />
-        {/* 背景视图：淡化页面内容，并把功能区带到「设计」——背景颜色与页面设置都在那里 */}
-        <BigButton
-          icon="viewBackground"
-          label={b("backgroundView")}
-          active={view.background}
-          onClick={() => {
-            setView({ background: true });
-            selectRibbonTab("design");
-          }}
-        />
-      </RibbonGroup>
-      <RibbonGroup label={g("display")} launcher={{
-        label: b("gridSettings.open"),
-        dialog: true,
-        onClick: actions.openGridSetup,
-      }}>
-        <GridMenu />
-        <div className="view-checks grid grid-cols-4 content-start">
-          <CheckItem
-            label={b("showRuler")}
-            checked={view.ruler}
-            onToggle={() => setView({ ruler: !view.ruler })}
+      <ViewGroups>
+        <RibbonGroup label={g("slideshow")} launcher={{
+          label: b("view.showSlides"),
+          onClick: () => actions.openPanel("slides"),
+        }}>
+          <BigButton
+            icon="viewFirst"
+            label={b("slideshowFromFirst")}
+            onClick={() => present("first")}
           />
-          <CheckItem
-            label={b("pageBreak")}
-            checked={view.pageBreak}
-            onToggle={() => setView({ pageBreak: !view.pageBreak })}
+          <BigButton
+            icon="viewCurrent"
+            label={b("slideshowFromCurrent")}
+            onClick={() => present("current")}
           />
-          <CheckItem
-            label={b("guides")}
-            checked={view.guides}
-            onToggle={() => setView({ guides: !view.guides })}
+          {/* 保存过的自定义放映方案：有才出现这个下拉，选一套直接放映；一套都没存过时不出现 */}
+          {playable.length > 0 && (
+            <RibbonMenu
+              icon="pagePreview"
+              label={t("ribbon.view.slideshowPlans")}
+              trigger={BigButtonTrigger}
+            >
+              {playable.map((plan) => (
+                <RibbonMenuIconItem
+                  key={plan.id}
+                  label={plan.name}
+                  icon="slideshow"
+                  onPick={() => presentSlideshow(plan.pages)}
+                />
+              ))}
+            </RibbonMenu>
+          )}
+          <BigButton
+            icon="viewCustom"
+            label={b("slideshowCustom")}
+            onClick={openCustomSlideshow}
           />
-          <CheckItem
-            label={b("margins")}
-            checked={view.margins}
-            onToggle={() => setView({ margins: !view.margins })}
+        </RibbonGroup>
+        <RibbonGroup label={g("view")}>
+          <BigButton
+            icon="viewNormal"
+            label={b("normalView")}
+            active={!view.background}
+            onClick={() => setView({ background: false })}
           />
-          <CheckItem
-            label={b("gridlines")}
-            checked={view.grid}
-            onToggle={() => setView({ grid: !view.grid })}
+          {/* 背景视图：淡化页面内容，并把功能区带到「设计」——背景颜色与页面设置都在那里 */}
+          <BigButton
+            icon="viewBackground"
+            label={b("backgroundView")}
+            active={view.background}
+            onClick={() => {
+              setView({ background: true });
+              selectRibbonTab("design");
+            }}
           />
-          {/* 自动扩展是页面属性（跟着文档走），不是显示开关 */}
-          <CheckItem
-            label={b("autoExpand")}
-            checked={!!current?.auto_expand}
-            onToggle={() => page({ kind: "set_auto_expand", enabled: !current?.auto_expand })}
-          />
-          <CheckItem
-            label={b("actionButton")}
-            checked={view.actionButton}
-            onToggle={() => setView({ actionButton: !view.actionButton })}
-          />
-          <CheckItem
-            label={b("quickLink")}
-            checked={view.quickLink}
-            onToggle={() => setView({ quickLink: !view.quickLink })}
-          />
-        </div>
-      </RibbonGroup>
-      <RibbonGroup label={g("zoom")}>
-        <div className="view-zoom grid grid-cols-2">
-          <RibbonMenu trigger={ZoomTrigger} label={b("zoomPresets")} popupClassName="view-zoom-list">
-            <RibbonMenuList
-              options={ZOOM_PRESETS.map((percent) => ({ value: percent, label: String(percent) + "%" }))}
-              value={zoomPresetOf(zoom) ?? undefined}
-              onPick={(percent) => setZoom(zoomOfPreset(percent))}
+        </RibbonGroup>
+        <RibbonGroup label={g("display")} launcher={{
+          label: b("gridSettings.open"),
+          dialog: true,
+          onClick: actions.openGridSetup,
+        }}>
+          <GridMenu />
+          <div className="view-checks grid grid-cols-4 content-start">
+            <CheckItem
+              label={b("showRuler")}
+              checked={view.ruler}
+              onToggle={() => setView({ ruler: !view.ruler })}
             />
-          </RibbonMenu>
-          <SmallButton icon="viewPreview" label={b("pagePreview")} active={actions.pagePreview} onClick={actions.togglePagePreview} />
-          <SmallButton icon="viewWidth" label={b("fitWidth")} onClick={fitWidth} />
-          <SmallButton icon="viewPage" label={b("fitPage")} onClick={fitPage} />
-        </div>
-      </RibbonGroup>
-      <RibbonGroup label={g("pageSetup")}>
-        <PageSetupButtons />
-      </RibbonGroup>
+            <CheckItem
+              label={b("pageBreak")}
+              checked={view.pageBreak}
+              onToggle={() => setView({ pageBreak: !view.pageBreak })}
+            />
+            <CheckItem
+              label={b("guides")}
+              checked={view.guides}
+              onToggle={() => setView({ guides: !view.guides })}
+            />
+            <CheckItem
+              label={b("margins")}
+              checked={view.margins}
+              onToggle={() => setView({ margins: !view.margins })}
+            />
+            <CheckItem
+              label={b("gridlines")}
+              checked={view.grid}
+              onToggle={() => setView({ grid: !view.grid })}
+            />
+            {/* 自动扩展是页面属性（跟着文档走），不是显示开关 */}
+            <CheckItem
+              label={b("autoExpand")}
+              checked={!!current?.auto_expand}
+              onToggle={() => page({ kind: "set_auto_expand", enabled: !current?.auto_expand })}
+            />
+            <CheckItem
+              label={b("actionButton")}
+              checked={view.actionButton}
+              onToggle={() => setView({ actionButton: !view.actionButton })}
+            />
+            <CheckItem
+              label={b("quickLink")}
+              checked={view.quickLink}
+              onToggle={() => setView({ quickLink: !view.quickLink })}
+            />
+          </div>
+        </RibbonGroup>
+        <RibbonGroup label={g("zoom")}>
+          <div className="view-zoom grid grid-cols-2">
+            <RibbonMenu trigger={ZoomTrigger} label={b("zoomPresets")} popupClassName="view-zoom-list">
+              <RibbonMenuList
+                options={ZOOM_PRESETS.map((percent) => ({ value: percent, label: String(percent) + "%" }))}
+                value={zoomPresetOf(zoom) ?? undefined}
+                onPick={(percent) => setZoom(zoomOfPreset(percent))}
+              />
+            </RibbonMenu>
+            <SmallButton icon="viewPreview" label={b("pagePreview")} active={actions.pagePreview} onClick={actions.togglePagePreview} />
+            <SmallButton icon="viewWidth" label={b("fitWidth")} onClick={fitWidth} />
+            <SmallButton icon="viewPage" label={b("fitPage")} onClick={fitPage} />
+          </div>
+        </RibbonGroup>
+        <RibbonGroup label={g("pageSetup")}>
+          <PageSetupButtons />
+        </RibbonGroup>
+      </ViewGroups>
       <div className="view-more">
         <RibbonMenu label={b("moreView")} icon="more" align="end">
           <RibbonMenuCheckItem label={b("snap")} checked={view.snap} onPick={() => setView({ snap: !view.snap })} />

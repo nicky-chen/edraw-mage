@@ -637,7 +637,9 @@
     },
     "pagePreview": "Page preview",
     "moreView": "More view options",
-    "previewError": "Some page previews could not be loaded"
+    "previewError": "Some page previews could not be loaded",
+    "viewScrollBack": "Scroll view tools left",
+    "viewScrollNext": "Scroll view tools right"
   },
   "rail": {
     "collapse": "Collapse sidebar",
@@ -2757,7 +2759,15 @@
     "recommend": "Suggested for the nodes and connections in {{name}}.",
     "tier": "Insert and reorder levels, edit notes",
     "board": "Drag tasks across columns with their priority labels",
-    "dataChart": "Data chart · {{name}}"
+    "dataChart": "Data chart · {{name}}",
+    "dragStructure": "Click to insert or drag onto the canvas to preview placement",
+    "recommended": "For this diagram",
+    "eventSymbol": "Event marker with editable text and connectors",
+    "taskSymbol": "Task shape with editable step text and connectors",
+    "rackSymbol": "Device symbol. To place equipment in slots, use the rack under Structured shapes.",
+    "searchCatalog": "Search libraries, symbols or aliases",
+    "wholeLibrary": "Showing matching symbols. Checking a library on the left enables the entire library.",
+    "artwork": "Image assets"
   },
   "interaction": {
     "contains": "Select fully enclosed objects only",

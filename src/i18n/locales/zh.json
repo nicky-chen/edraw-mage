@@ -636,6 +636,8 @@
       "bottom": "页边距（下）"
     },
     "pagePreview": "页面预览",
+    "viewScrollBack": "向左滚动视图工具",
+    "viewScrollNext": "向右滚动视图工具",
     "moreView": "更多视图选项",
     "previewError": "部分页面预览无法加载"
   },
@@ -2757,7 +2759,15 @@
     "recommend": "按「{{name}}」的常用节点和连接方式推荐。",
     "tier": "可插入层级、调整层序和编辑说明",
     "board": "可跨列移动任务，优先级随卡片移动",
-    "dataChart": "数据图 · {{name}}"
+    "dataChart": "数据图 · {{name}}",
+    "dragStructure": "单击插入或拖到画布预览落点",
+    "recommended": "本图常用",
+    "eventSymbol": "事件标记，可编辑文字和连接线",
+    "taskSymbol": "任务图形，可编辑步骤说明和连接线",
+    "rackSymbol": "设备图形。要放入设备，请在结构图形中选择机柜。",
+    "searchCatalog": "搜索库名、图形或别名",
+    "wholeLibrary": "仅显示匹配的图形。左侧勾选会启用整个库。",
+    "artwork": "图片素材"
   },
   "interaction": {
     "contains": "仅框选完全包含的对象",

@@ -117,6 +117,31 @@ try {
       await p.getByRole("tab", { name: "视图", exact: true }).click();
       for (const width of [595, 960, 1454]) {
         await p.setViewportSize({ width, height: 950 });
+        const right = btn("向右滚动视图工具");
+        const left = btn("向左滚动视图工具");
+        if (width < 1000) {
+          await right.click();
+          const checks = p.locator(".view-checks");
+          const visible = (node) =>
+            node.evaluate((el) => {
+              const b = el.getBoundingClientRect();
+              return [b.left + 1, b.right - 1].every((x) =>
+                el.contains(document.elementFromPoint(x, b.y + b.height / 2)),
+              );
+            });
+          assert(await visible(checks), "翻页后显示组应完整可见");
+          await left.click();
+          assert(await visible(btn("从首页开始")));
+          const last = p.getByRole("checkbox", { name: "极速连接模式", exact: true });
+          await p.getByRole("checkbox", { name: "动作按钮", exact: true }).focus();
+          await p.keyboard.press("Tab");
+          assert(await last.evaluate((el) => document.activeElement === el));
+          assert(await visible(last), "键盘焦点不能被流向开关遮住");
+          await btn("从首页开始").focus();
+          assert(await visible(btn("从首页开始")));
+        } else {
+          await right.waitFor({ state: "hidden" });
+        }
         for (const node of [btn("更多视图选项"), p.getByRole("checkbox", { name: "流向动效" })]) {
           const [x, y] = await center(node);
           assert(x < width && x > 0 && y > 0);
@@ -151,6 +176,25 @@ try {
       await fire("selection_pick", () => figure(level.id).click());
       await movingHead(3);
       assert.equal(await pulses.count(), 3);
+      // 实测屏幕上的外径（含描边）和引线宽度，缩小后亮点不能盖住整段短线。
+      for (const [percent, diameter] of [[25, 3.9], [50, 4.5], [100, 6], [200, 6]]) {
+        await btn("缩放预设").click();
+        await p.getByRole("option", { name: percent + "%", exact: true }).click();
+        await p.waitForFunction(
+          (value) => document.querySelector('[data-flow-head]')?.getScreenCTM()?.a === value,
+          percent / 100,
+        );
+        const dims = await head.evaluate((el) => {
+          const scale = el.getScreenCTM().a;
+          const trail = el.parentNode.querySelector(".flow-direction");
+          return [
+            (2 * el.r.baseVal.value + parseFloat(getComputedStyle(el).strokeWidth)) * scale,
+            parseFloat(getComputedStyle(trail).strokeWidth) * scale,
+          ];
+        });
+        assert(Math.abs(dims[0] - diameter) < 0.05, String(dims));
+        assert(Math.abs(dims[1] - diameter / 3) < 0.05, String(dims));
+      }
       await p.getByRole("combobox", { name: "追踪路径" }).selectOption({ index: 1 });
       await toggle.click();
       await head.waitFor({ state: "detached" });

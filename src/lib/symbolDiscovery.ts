@@ -14,6 +14,11 @@ const aliases: Record<string, string[]> = {
   server_rack: ["服务器", "伺服器", "机柜", "機櫃", "server"],
   firewall: ["fw"],
   cloud: ["云服务", "雲端", "cloud service"],
+  bpmn_start: ["start event", "启动事件", "啟動事件"],
+  bpmn_end: ["end event", "终止事件", "終止事件"],
+  bpmn_intermediate: ["intermediate event", "中间捕获", "中間捕獲"],
+  bpmn_user: ["user task", "人工任务", "人工任務"],
+  bpmn_service: ["service task", "自动任务", "自動任務"],
   bpmn_exclusive: ["xor", "排他", "互斥"],
   bpmn_parallel: ["and", "并行", "平行"],
   load_balancer: ["lb", "slb", "elb"],
@@ -28,6 +33,40 @@ const normalized = (s: string) =>
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[\s_-]/g, "");
+const acronyms = new Set([
+  "ap",
+  "er",
+  "fk",
+  "pk",
+  "db",
+  "lb",
+  "fw",
+  "mq",
+  "iam",
+  "sso",
+  "uml",
+  "erd",
+  "xor",
+  "api",
+  "slb",
+  "elb",
+  "sql",
+  "san",
+  "nas",
+]);
+/** 缩写按完整词匹配，保留 AP-1 等设备编号，避免命中 Trapezoid 或 API。 */
+export function matchesSymbolLabel(label: string, query: string) {
+  const term = normalized(query);
+  if (!term) return false;
+  return acronyms.has(term)
+    ? normalized(label) === term ||
+        label
+          .normalize("NFKC")
+          .toLowerCase()
+          .split(/[^a-z]+/)
+          .includes(term)
+    : normalized(label).includes(term);
+}
 export function searchSymbols(
   groups: SymbolGroup[],
   query: string,
@@ -41,10 +80,12 @@ export function searchSymbols(
     const symbols = group.symbols
       .flatMap((symbol) => {
         if (seen.has(symbol.id)) return [];
-        const words = [...labels(symbol), symbol.id, ...(aliases[symbol.id] ?? [])].map(normalized);
-        if (!words.some((word) => word.includes(term))) return [];
+        const words = [...labels(symbol), symbol.id, ...(aliases[symbol.id] ?? [])];
+        if (!words.some((word) => matchesSymbolLabel(word, term))) return [];
         seen.add(symbol.id);
-        const rank = (words.includes(term) ? 0 : 2) + (primary.has(symbol.id) ? 0 : 1);
+        const rank =
+          (words.some((word) => normalized(word) === term) ? 0 : 2) +
+          (primary.has(symbol.id) ? 0 : 1);
         return [{ symbol, rank }];
       })
       .sort((a, b) => a.rank - b.rank);
@@ -97,6 +138,9 @@ export function templateCapability(id: string) {
 }
 export function symbolCapability(id: string, category: string) {
   if (id === "decision" || id === "bpmn_exclusive" || id === "bpmn_parallel") return "branch";
+  if (id === "bpmn_start" || id === "bpmn_end" || id === "bpmn_intermediate") return "eventSymbol";
+  if (id === "bpmn_user" || id === "bpmn_service") return "taskSymbol";
+  if (id === "server_rack") return "rackSymbol";
   if (category === "equipment") return "device";
   if (id === "org_card" || id === "org_portrait") return "card";
   return "standard";

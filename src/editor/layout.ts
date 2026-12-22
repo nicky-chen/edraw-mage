@@ -2,6 +2,12 @@ import type { ViewSettings } from "@/lib/editorActions";
 import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 
+/** 库中符号以指针为中心。空位偏移交给插入和预览共用的引擎函数。 */
+export function symbolAtPointer(x: number, y: number, size?: PageSize) {
+  const { width, height } = size ?? { width: 120, height: 80 };
+  return { x: Math.round(x - width / 2), y: Math.round(y - height / 2), width, height };
+}
+
 /** 页面尺寸（pt）。 */
 export interface PageSize {
   width: number;

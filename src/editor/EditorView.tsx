@@ -140,6 +140,7 @@ import {
   readRulerUnit,
   writeRulerUnit,
   type RulerUnit,
+  symbolAtPointer,
 } from "./layout";
 import { MaterialPane } from "@/library/MaterialPane";
 import { LeftRail, type RailItemId } from "./LeftRail";
@@ -921,16 +922,14 @@ export function EditorView({
   /** 从符号库拖到画布上松开：落点 (x, y) 就是符号的中心；不限定找空位的范围。 */
   const insertSymbolAt = useCallback(
     (shape: ShapeKind, stencil: string | null, x: number, y: number) => {
-      const symbol = symbolOf(stencil ?? shape);
-      const width = symbol?.width ?? 120;
-      const height = symbol?.height ?? 80;
+      const spot = symbolAtPointer(x,y,symbolOf(stencil ?? shape));
       // 落点是用户定的：不限定找空位的范围（`within` 为 null）；落点压着已有元素时引擎仍会把新图形
       // 挪到旁边的空位（与从符号库点选插入一致——「落点即原位、不级联错开」只给绘图工具用）。
       void insert(
-        Math.round(x - width / 2),
-        Math.round(y - height / 2),
-        width,
-        height,
+        spot.x,
+        spot.y,
+        spot.width,
+        spot.height,
         shape,
         zoom,
         null,

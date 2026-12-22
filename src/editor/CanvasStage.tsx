@@ -1,5 +1,6 @@
 import {ChartPoints} from "./ChartPoints";
-import {StructureLayer,DefaultFlow,WorkspaceHover,RelationLabels} from "./StructureTools";
+import {useLibraryDrop} from "./useLibraryDrop";
+import {StructureLayer,DefaultFlow,WorkspaceHover,RelationLabels,PreviewOverlay} from "./StructureTools";
 import {BoardPreview,BranchPreview,CausePreview,LinkedItems,TaskHint} from "./SelectionFeedback";
 import { isMacPlatform } from "./shortcuts";
 import { isTauri } from "@tauri-apps/api/core";
@@ -37,7 +38,7 @@ import {
 import { Icon } from "@/components/icons/Icon";
 import { COLOR_BAND } from "@/lib/colorBand";
 import { solidFill } from "@/lib/styleOptions";
-import { isSymbolDrag, readSymbolDrop, type SymbolDragPayload } from "@/library/symbolDrag";
+import { isSymbolDrag, isStructureDrag, readStructureDrop, readSymbolDrop, type SymbolDragPayload } from "@/library/symbolDrag";
 import { hoverGuides, insertShape, nativeCanvas, sceneHit } from "@/lib/ipc";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import {
@@ -1144,6 +1145,7 @@ export function CanvasStage({
     hoverFrame.current = null;
   }, []);
   const activePageId = session.scene?.page.id;
+  const libraryDrop = useLibraryDrop(zoom, activePageId);
   useLayoutEffect(() => {
     if (activePageId) return clearPendingInput;
   }, [activePageId, clearPendingInput]);
@@ -2657,11 +2659,22 @@ export function CanvasStage({
                   event.dataTransfer.dropEffect = "copy";
                   return;
                 }
-                if (!materialDrop(event) && !isSymbolDrag(event)) return;
+                if (isSymbolDrag(event) || isStructureDrag(event.dataTransfer)) {
+                  libraryDrop.over(toDoc(event));
+                } else if (!materialDrop(event)) return;
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "copy";
               }}
+              onDragLeave={(event) => {
+                if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) libraryDrop.clear();
+              }}
               onDrop={(event) => {
+                const role = readStructureDrop(event.dataTransfer);
+                if (role) {
+                  event.preventDefault();
+                  actions.arrange({kind:"structure",action:{kind:"symbol",role,at:toDoc(event)}});
+                  return;
+                }
                 if (isFileDrag(event.dataTransfer?.types)) {
                   event.preventDefault();
                   const files = Array.from(event.dataTransfer.files);
@@ -2835,6 +2848,7 @@ export function CanvasStage({
                     }}/>
                 )}
                 {rubber && <DrawPreview band={rubber} zoom={zoom} />}
+                {libraryDrop.ghost && <g data-canvas="library-drop" pointerEvents="none"><PreviewOverlay library ghost={libraryDrop.ghost}/></g>}
               </svg>
               {!editing&&tool==="select"&&!view.background&&((scene?.gesture_token?focus:hoveredItem)?.task)&&
                 <TaskHint task={(scene?.gesture_token?focus:hoveredItem)!.task!}/>}

@@ -1,4 +1,25 @@
 import type { DragEvent } from "react";
+import type { PartRole } from "@/lib/types/bindings/PartRole";
+
+const STRUCTURE_MIME = "application/x-edraw-structure";
+export type LibraryStructure = Extract<PartRole, "entity" | "class" | "lifeline" | "rack">;
+
+export function writeStructureDrag(transfer: DataTransfer, role: LibraryStructure) {
+  transfer.setData(STRUCTURE_MIME, role);
+  transfer.effectAllowed = "copy";
+}
+
+export function isStructureDrag(transfer: DataTransfer) {
+  return Array.from(transfer.types).includes(STRUCTURE_MIME);
+}
+
+export function readStructureDrop(transfer: DataTransfer): LibraryStructure | null {
+  if (!isStructureDrag(transfer)) return null;
+  const role = transfer.getData(STRUCTURE_MIME);
+  return role === "entity" || role === "class" || role === "lifeline" || role === "rack"
+    ? role
+    : null;
+}
 
 /** 从符号库往画布拖符号时写进 `dataTransfer` 的自定类型（内容是一段 JSON，见 [`SymbolDragPayload`]）。 */
 const SYMBOL_MIME = "application/x-edraw-symbol";

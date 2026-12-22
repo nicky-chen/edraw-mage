@@ -12,6 +12,7 @@ import type { TemplateSummary } from "@/lib/types/bindings/TemplateSummary";
 import { draggableMaterial } from "./materialDrag";
 import { SymbolGrid } from "./SymbolGrid";
 import { artwork } from "./vectorArt";
+import { ArtworkTile } from "./ArtworkTile";
 
 type Pane = "template" | "chart" | "component" | "icon" | "sticker" | "image";
 type View = { query: string; category: string; offset: number; values: string };
@@ -283,32 +284,7 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
         {(pane === "icon" || pane === "sticker") &&
           (art.length ? (
             <div className="grid grid-cols-4 gap-1">
-              {art.map((a) => {
-                const label = t(`rail.icons.${a.id}`);
-                return (
-                  <Tile
-                    key={a.id}
-                    name={label}
-                    insert={(at) =>
-                      actions.insertImage(
-                        {
-                          kind: "picked",
-                          picked: {
-                            name: label + ".svg",
-                            mime: "image/svg+xml",
-                            width: 96,
-                            height: 96,
-                            data_url: a.data_url,
-                          },
-                        },
-                        at,
-                      )
-                    }
-                  >
-                    <img src={a.data_url} alt="" draggable={false} className="h-9 w-9" />
-                  </Tile>
-                );
-              })}
+              {art.map((a) => <ArtworkTile key={a.id} item={a} />)}
             </div>
           ) : (
             empty

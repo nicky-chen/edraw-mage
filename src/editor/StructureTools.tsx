@@ -306,13 +306,21 @@ function Frame({ box, label, active }: { box: Bounds; label?: string; active?: b
     </g>
   );
 }
-function PreviewOverlay({ ghost }: { ghost: StructurePreview }) {
+export function PreviewOverlay({
+  ghost,
+  library = false,
+}: {
+  ghost: StructurePreview;
+  library?: boolean;
+}) {
   return (
     <>
       {ghost?.target && <Frame active box={ghost.target} label={ghost.target_name ?? undefined} />}
       {ghost && (
         <g data-canvas="operation-preview" pointerEvents="none">
-          {ghost.new_area && !ghost.lines.length && <Frame active box={ghost.new_area} />}
+          {!library && ghost.new_area && !ghost.lines.length && (
+            <Frame active box={ghost.new_area} />
+          )}
           {ghost.outlines?.map(([d, transform], i) => (
             <path
               key={i}
@@ -339,9 +347,26 @@ function PreviewOverlay({ ghost }: { ghost: StructurePreview }) {
           ))}
         </g>
       )}
-      {ghost?.boxes.map(([b, title], i) => (
-        <Frame key={i} box={b} label={title} />
-      ))}
+      {library
+        ? ghost.boxes.map(
+            ([b, title], i) =>
+              title && (
+                <text
+                  key={i}
+                  x={b.min_x}
+                  y={b.min_y}
+                  dx="0.5em"
+                  dy="1.6em"
+                  className="fill-primary stroke-background text-xs"
+                  strokeWidth={3}
+                  paintOrder="stroke"
+                  pointerEvents="none"
+                >
+                  {title}
+                </text>
+              ),
+          )
+        : ghost.boxes.map(([b, title], i) => <Frame key={i} box={b} label={title} />)}
     </>
   );
 }

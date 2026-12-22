@@ -31,6 +31,7 @@ const chartSamples = {
 import { useLayoutEffect, useCallback } from "react";
 import { LANGUAGES } from "@/i18n";
 import {
+  matchesSymbolLabel,
   observeSymbolLists,
   searchSymbols,
   symbolLists,
@@ -65,6 +66,9 @@ import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DropdownMenu, MenuPopup, type MenuItem } from "./Menu";
+import { artwork } from "./vectorArt";
+import { ArtworkTile } from "./ArtworkTile";
+import { writeStructureDrag } from "./symbolDrag";
 import { SymbolGrid } from "./SymbolGrid";
 
 /** 导入成功的提示停这么久（毫秒）后自己消失；失败的留着，直到下一次导入或手动关掉。 */
@@ -130,6 +134,13 @@ function Section({
  * 点一个符号：按默认尺寸插到可视区正中的空位上；拖到画布上：落在松开的位置。
  * 「我的库」是把画布上的图形存成符号的地方：恰好选中一个图形时可以「存为符号」，右键符号可以删除。
  */
+const structureAliases = {
+  entity: ["ERD", "主外键", "主外鍵", "PK", "FK"],
+  class: ["UML", "类图", "類別圖"],
+  lifeline: ["UML", "顺序图", "順序圖", "生命线", "生命線", "sequence diagram"],
+  rack: ["6U", "机架", "機架", "rack"],
+};
+const choiceSelector = "button[data-symbol-id],button[data-library-choice]";
 const deviceGroups: Record<string, string[]> = {
   networking: ["network_router", "network_switch", "load_balancer", "api_gateway"],
   equipment: ["server_rack", "workstation"],
@@ -175,6 +186,7 @@ export function LibraryPane({
   const [detail, setDetail] = useState<HTMLButtonElement | null>(null);
   const dismiss = useCallback(() => setDetail(null), []);
   const list = useRef<HTMLDivElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
   const position = useRef(0);
   useEffect(() => observeSymbolLists(() => setLists(symbolLists())), []);
   /** 最近一次导入的结果（成功的一句说明，或失败原因）。 */
@@ -283,12 +295,20 @@ export function LibraryPane({
     if (searching) {
       const recommended =
         catalog.find((g) => g.category === "workspace")?.symbols.map((s) => s.id) ?? [];
-      return searchSymbols(
+      const found = searchSymbols(
         symbols,
         needle,
         (s) => (s.name ? [s.name] : LANGUAGES.map((lng) => i18n.t(`shape.${s.id}`, { lng }))),
         recommended,
       );
+      const matched = found.flatMap((g) => g.symbols).filter((s) => recommended.includes(s.id));
+      if (!matched.length) return found;
+      return [
+        { category: "recommended", name: t("explore.recommended"), symbols: matched },
+        ...found
+          .map((g) => ({ ...g, symbols: g.symbols.filter((s) => !recommended.includes(s.id)) }))
+          .filter((g) => g.symbols.length),
+      ];
     }
     const normal = catalog.filter(
       (g) =>
@@ -338,24 +358,46 @@ export function LibraryPane({
     ? (["entity", "class", "lifeline", "rack"] as const).filter(
         (k) =>
           !searching ||
-          (t("structure." + k) + " " + k + " " + (k === "lifeline" ? "UML" : ""))
-            .toLowerCase()
-            .includes(needle.toLowerCase()),
+          [
+            k,
+            ...LANGUAGES.map((lng) => i18n.t("structure." + k, { lng })),
+            ...structureAliases[k],
+          ].some((label) => matchesSymbolLabel(label, needle)),
       )
     : [];
   const chartKinds = onChart
     ? kinds.filter((kind) =>
         searching
           ? [kind, ...LANGUAGES.map((lng) => i18n.t(chartLabelKey(kind), { lng }))].some((name) =>
-              name.toLowerCase().includes(needle),
+              matchesSymbolLabel(name, needle),
             )
           : workspace?.category === "chart" &&
             workspace.subcategory !== "gantt" &&
             ["bar", "line", "pie", "ring"].includes(kind),
       )
     : [];
+  const art = useMemo(() => {
+    if (!searching) return [];
+    return (["icon", "sticker"] as const).flatMap((source) => {
+      const all = LANGUAGES.some((lng) =>
+        matchesSymbolLabel(i18n.t("rail." + source, { lng }), needle),
+      );
+      return artwork(source === "sticker")
+        .filter(
+          (item) =>
+            all ||
+            matchesSymbolLabel(item.id, needle) ||
+            LANGUAGES.some((lng) =>
+              matchesSymbolLabel(i18n.t("rail.icons." + item.id, { lng }), needle),
+            ),
+        )
+        .map((item) => ({ source, item }));
+    });
+  }, [searching, needle, i18n]);
   const shown = [
+    ...(art.length ? ["artwork"] : []),
     ...(chartKinds.length ? ["dataCharts"] : []),
+    ...(structures.length ? ["structures"] : []),
     ...(!searching ? named.map((g) => g.category) : []),
     ...(showMine ? [MY_LIBRARY_CATEGORY] : []),
     ...groups.map((group) => group.category),
@@ -439,6 +481,16 @@ export function LibraryPane({
           <Icon name="search" size={16} className="text-tertiary" />
           <input
             type="search"
+            ref={searchField}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowDown" || event.nativeEvent.isComposing) return;
+              const first = list.current?.querySelector<HTMLButtonElement>(choiceSelector);
+              if (first) {
+                event.preventDefault();
+                event.stopPropagation();
+                first.focus();
+              }
+            }}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -495,6 +547,45 @@ export function LibraryPane({
 
       <div
         ref={list}
+        onKeyDown={(event) => {
+          if (
+            !(event.target instanceof HTMLButtonElement) ||
+            !event.target.matches(choiceSelector) ||
+            event.altKey ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+          )
+            return;
+          event.preventDefault();
+          event.stopPropagation();
+          const all = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>(choiceSelector),
+          );
+          const current = event.target;
+          const index = all.indexOf(current);
+          const grid = current.parentElement!;
+          const columns = getComputedStyle(grid).gridTemplateColumns.split(" ").length;
+          const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
+          const delta = ["ArrowUp", "ArrowDown"].includes(event.key) ? columns : 1;
+          const neighbor = all[index + (forward ? delta : -delta)];
+          const next =
+            event.key === "Home"
+              ? all[0]
+              : event.key === "End"
+                ? all.at(-1)
+                : neighbor?.parentElement === grid
+                  ? neighbor
+                  : forward
+                    ? all.slice(index + 1).find((el) => el.parentElement !== grid)
+                    : all
+                        .slice(0, index)
+                        .reverse()
+                        .find((el) => el.parentElement !== grid);
+          if (next) next.focus();
+          else if (!forward) searchField.current?.focus();
+        }}
         onScroll={(e) => {
           if (!searching) position.current = e.currentTarget.scrollTop;
         }}
@@ -532,6 +623,7 @@ export function LibraryPane({
                 return (
                   <button
                     key={kind}
+                    data-library-choice=""
                     type="button"
                     aria-label={t("explore.dataChart", { name })}
                     title={name + " · " + t("explore.chart")}
@@ -733,13 +825,22 @@ export function LibraryPane({
           </Section>
         ))}
         {!!structures.length && (
-          <section aria-label={t("structure.open")} className="mx-3 my-2 space-y-1 border-t pt-2">
-            <h3 className="text-xs font-medium">{t("structure.open")}</h3>
+          <Section
+            title={t("structure.open")}
+            category="structures"
+            count={structures.length}
+            open={!collapsed.includes("structures")}
+            onToggle={() => toggle("structures")}
+          >
             <div className="grid grid-cols-2 gap-1">
               {structures.map((k) => (
                 <button
                   type="button"
                   key={k}
+                  data-library-choice=""
+                  draggable
+                  onDragStart={(event) => writeStructureDrag(event.dataTransfer, k)}
+                  title={t("explore.dragStructure")}
                   className="flex flex-col items-center rounded-sm px-1 py-1 text-xs hover:bg-menu-hover"
                   onClick={() => onStructure?.(k)}
                 >
@@ -772,13 +873,32 @@ export function LibraryPane({
                 </button>
               ))}
             </div>
-          </section>
+          </Section>
         )}
-        {searching && !structures.length && !chartKinds.length && groups.length === 0 && (
-          <p className="px-1 py-6 text-center text-xs text-muted-foreground">
-            {t("library.noSymbolResults")}
-          </p>
+        {!!art.length && (
+          <Section
+            category="artwork"
+            title={t("explore.artwork")}
+            count={art.length}
+            open={!collapsed.includes("artwork")}
+            onToggle={() => toggle("artwork")}
+          >
+            <div className="grid grid-cols-4 gap-1">
+              {art.map(({ source, item }) => (
+                <ArtworkTile key={source + item.id} source={source} item={item} />
+              ))}
+            </div>
+          </Section>
         )}
+        {searching &&
+          !art.length &&
+          !structures.length &&
+          !chartKinds.length &&
+          groups.length === 0 && (
+            <p className="px-1 py-6 text-center text-xs text-muted-foreground">
+              {t("library.noSymbolResults")}
+            </p>
+          )}
       </div>
 
       <div className="py-3 px-4">
