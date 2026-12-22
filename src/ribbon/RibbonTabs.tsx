@@ -100,10 +100,10 @@ function HomeTab() {
   const [editingText, setEditingText] = useState<"font" | "paragraph" | null>(null);
   const caps = selectionCaps(scene);
   const hasSelection = caps.count > caps.imageCount;
-  // 文字的当前值：字体 / 字号取第一个选中元素的（它自己的文字样式，设了样式还没输入文字也给，
+  // 文字的当前值：字体 / 字号各自混合时留空，增减按第一项（它自己的文字样式，设了样式还没输入文字也给，
   // 都没有就显示新文字的默认值）；开关类按钮要对全部选中元素都成立才亮（混合态不亮），
   // 对齐方式要全部一致才标当前格
-  const { style: textStyle, fontFamily, fontSize, every, align, vAlign, lineHeight, text } = useTextFormat();
+  const { style: textStyle, fontFamily, fontSize, mixedSize, every, align, vAlign, lineHeight, text } = useTextFormat();
   return (
     <>
       <ClipboardGroup />
@@ -123,7 +123,7 @@ function HomeTab() {
               onOpen={loadFonts}
               onPick={(font_family) => text({ font_family })}
             />
-            <FontSizeCombo value={fontSize} disabled={!hasSelection} onPick={(font_size) => text({ font_size })} />
+            <FontSizeCombo value={mixedSize ? null : fontSize} disabled={!hasSelection} onPick={(font_size) => text({ font_size })} />
             <SmallButton
               icon="fontUp"
               label={b("fontIncrease")}

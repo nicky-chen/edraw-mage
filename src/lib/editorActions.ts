@@ -1,4 +1,5 @@
 import type { TreeScope } from "@/lib/types/bindings/TreeScope";
+import { sceneItem } from "./sceneItems";
 import { GRID_DEFAULTS } from "./gridSettings";
 import type { StyleDefaultRequest } from "@/lib/types/bindings/StyleDefaultRequest";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
@@ -633,14 +634,16 @@ export function textStylePatch(patch: Partial<TextStylePatch>): TextStylePatch {
 
 /**
  * 选中元素的文字样式（按选中顺序）：取渲染项自带的 `text_style`——元素设了样式还没输入
- * 文字时也给；没有时退回第一行的样式（旧场景数据）。没有文字样式的元素是 `undefined`。
+ * 文字时也给；没有时退回第一行的样式（旧场景数据）。图片不参与文字格式，其他缺少文字样式的元素返回 `undefined`。
  */
 export function selectionTextStyles(scene: SceneDto | null): Array<TextStyle | undefined> {
   const items = scene?.items ?? [];
-  return (scene?.selection?.ids ?? []).map((id) => {
-    const item = items.find((candidate) => candidate.id === id);
-    return item?.text_style ?? item?.text[0]?.style;
-  });
+  const styles = [];
+  for (const id of scene?.selection?.ids ?? []) {
+    const item = sceneItem(items, id);
+    if (item && item.kind !== "image") styles.push(item.text_style ?? item.text[0]?.style);
+  }
+  return styles;
 }
 
 /**

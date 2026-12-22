@@ -1,6 +1,6 @@
 import { pageFontOptions, useFontFilter } from "./useFontFilter";
 import { Button } from "@/components/ui/button";
-import type { KeyboardEvent } from "react";
+import { moveGridFocus } from "@/components/SwatchGrid";
 import documentColors from "@/lib/documentColors.json";
 import { paletteThemeRows } from "@/components/PaletteGrid";
 import { useRef, useState } from "react";
@@ -49,6 +49,7 @@ export interface TextFormat {
   /** 没选中、或选中元素没有文字样式时，字体 / 字号显示新文字的默认值。 */
   fontFamily: string;
   fontSize: number;
+  mixedSize: boolean;
   /** 全部选中元素都满足才为真（多选的混合态不亮）；切换样式的目标值取它的反面。 */
   every: (predicate: (style: TextStyle) => boolean) => boolean;
   /** 全部选中元素一致的对齐方式；不一致（或没选中）为 undefined——对齐宫格里就不标当前格。 */
@@ -64,6 +65,10 @@ export function useTextFormat(): TextFormat {
   const { scene, setTextStyle } = useEditorActions();
   const styles = selectionTextStyles(scene);
   const style = styles[0];
+  const family = style?.font_family ?? scene?.text_defaults.font_family ?? "";
+  const size = style?.font_size ?? scene?.text_defaults.font_size ?? 10;
+  const mixedFamily = styles.some(s => (s?.font_family ?? scene?.text_defaults.font_family ?? "").toLowerCase() !== family.toLowerCase());
+  const mixedSize = styles.some(s => (s?.font_size ?? scene?.text_defaults.font_size ?? 10) !== size);
   // 第一个选中元素有这个值，且其余的都跟它一样，才算「当前值」
   const sameForAll = (key: "align" | "v_align") =>
     style !== undefined && everyTextStyle(styles, (item) => item[key] === style[key]);
@@ -74,8 +79,9 @@ export function useTextFormat(): TextFormat {
       styles.every((item) => (item?.line_height ?? 1) === (style?.line_height ?? 1))
         ? (style?.line_height ?? 1)
         : undefined,
-    fontFamily: style?.font_family ?? scene?.text_defaults.font_family ?? "",
-    fontSize: style?.font_size ?? scene?.text_defaults.font_size ?? 10,
+    fontFamily: mixedFamily ? "" : family,
+    fontSize: size,
+    mixedSize,
     every: (predicate) => everyTextStyle(styles, predicate),
     align: style && sameForAll("align") ? style.align : undefined,
     vAlign: style && sameForAll("v_align") ? style.v_align : undefined,
@@ -197,23 +203,6 @@ function TextOnPathGlyph() {
       />
     </svg>
   );
-}
-
-/** 宫格里的方向键按行列移动，边缘保留焦点；Home / End 交给菜单。 */
-function moveGridFocus(event: KeyboardEvent<HTMLDivElement>, columns = 3) {
-  const delta = { ArrowDown: columns, ArrowUp: -columns, ArrowLeft: -1, ArrowRight: 1 }[event.key];
-  if (!delta) return;
-  const cells = Array.from(event.currentTarget.querySelectorAll("button"));
-  const index = cells.indexOf(document.activeElement as HTMLButtonElement);
-  if (index < 0) return;
-  event.preventDefault();
-  event.stopPropagation();
-  if (
-    Math.abs(delta) === 1 &&
-    Math.floor(index / columns) !== Math.floor((index + delta) / columns)
-  )
-    return;
-  cells[index + delta]?.focus();
 }
 
 // ---------------------------------------------------------------------------
@@ -431,7 +420,7 @@ export function TextAlignMenu({
 const FONT_SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 48, 60, 72];
 export const MAX_FONT_SIZE = 400;
 
-type SizeProps = { size: number; pick: (size: number) => void };
+type SizeProps = { size: number | null; pick: (size: number) => void };
 
 /** 输入框和展开箭头分开，直接输入时无需打开列表。 */
 function SizeTrigger({
@@ -469,7 +458,7 @@ function SizeTrigger({
         type="text"
         inputMode="decimal"
         className="h-full min-w-0 flex-1 bg-transparent pl-1.5 text-center tabular-nums outline-none"
-        value={draft ?? String(size)}
+        value={draft ?? (size === null ? "" : String(size))}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
@@ -508,7 +497,7 @@ function SizeTrigger({
 function SizeList({ size, pick, options = FONT_SIZES }: SizeProps & {options?:number[]}) {
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
-  const sizes = options.includes(size)
+  const sizes = size === null || options.includes(size)
     ? options
     : [...options, size].sort((a, b) => a - b);
   return (
@@ -547,7 +536,7 @@ export function FontSizeCombo({
   disabled,
 }: {
   options?:number[];
-  value: number;
+  value: number | null;
   onPick: (size: number) => void;
   disabled: boolean;
 }) {

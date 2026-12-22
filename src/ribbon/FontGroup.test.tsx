@@ -496,6 +496,36 @@ describe("功能区「字体和段落」分组", () => {
     expect(lastPatch()).toEqual(expect.objectContaining({ underline: false }));
   });
 
+  it("与图片一起选中时保留可编辑文字的字体、字号和加粗状态", () => {
+    renderHome(sceneOf([
+      itemOf({ id: "photo", kind: "image" }),
+      itemOf({ text_style: { ...TEXT_DEFAULTS, font_family: "Arial", font_size: 16, bold: true } }),
+    ], ["photo", "e1"]));
+    expect(button("字体")).toHaveTextContent("Arial");
+    expect(screen.getByRole("textbox", { name: "自定义字号" })).toHaveValue("16");
+    expect(button("加粗")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("字号与字体混合时分别留空，输入首项字号仍统一多选内容", () => {
+    const multi = (family: string, size: number) => renderHome(sceneOf([
+      itemOf({ text_style: { ...TEXT_DEFAULTS, font_family: "Arial", font_size: 10 } }),
+      itemOf({ id: "e2", text_style: { ...TEXT_DEFAULTS, font_family: family, font_size: size } }),
+    ], ["e1", "e2"]));
+    const first = multi("Georgia", 14);
+    expect(button("字体").textContent).toBe("");
+    const input = screen.getByRole("textbox", {name:"自定义字号"});
+    expect(input).toHaveValue("");
+    fireEvent.change(input, {target:{value:"10"}});
+    fireEvent.blur(input);
+    expect(first.lastPatch()).toMatchObject({font_size:10});
+    fireEvent.click(button("字号"));
+    expect(screen.queryAllByRole("option",{selected:true})).toHaveLength(0);
+    first.unmount();
+    multi("Georgia",10);
+    expect(button("字体").textContent).toBe("");
+    expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("10");
+  });
+
   it("回显：图形还没有文字时，字号框与加粗按它挂着的文字样式显示", () => {
     renderHome(sceneOf([itemOf({ text: [], text_style: { ...TEXT_DEFAULTS, font_size: 20, bold: true } })]));
     expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("20");

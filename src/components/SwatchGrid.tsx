@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, KeyboardEvent } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -52,6 +52,24 @@ export function ColorSwatch({
   );
 }
 
+/** 网格内的方向键按行列移动。色板上下跨出边界后可继续在父菜单中移动。 */
+export function moveGridFocus(event: KeyboardEvent<HTMLDivElement>, columns = 3, exit = false) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const delta = { ArrowDown: columns, ArrowUp: -columns, ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  if (!delta) return;
+  const cells = Array.from(event.currentTarget.querySelectorAll("button"));
+  const index = cells.indexOf(document.activeElement as HTMLButtonElement);
+  if (index < 0) return;
+  const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
+  let next = index + delta;
+  while (cells[next]?.matches(':disabled,[aria-disabled="true"]')) next += delta;
+  if (exit && !horizontal && !cells[next]) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (horizontal && Math.floor(index / columns) !== Math.floor(next / columns)) return;
+  cells[next]?.focus();
+}
+
 /** 色块网格：列数随色板变（运行时才知道），所以写在行内 style 里；`count` 个格子按行填。 */
 export function SwatchGrid({
   columns,
@@ -67,6 +85,7 @@ export function SwatchGrid({
   return (
     <div
       className="grid gap-1"
+      onKeyDown={event => moveGridFocus(event, cols, true)}
       style={{
         gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
         gridTemplateRows: rows === undefined ? undefined : `repeat(${rows}, auto)`,
