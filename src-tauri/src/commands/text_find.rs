@@ -337,7 +337,7 @@ pub fn handle_text_replace(
     scene_snapshot(state, zoom)
 }
 
-/// 形状统计：每一页的图形 / 连接线 / 文本框 / 图片个数（成组的成员各算一个，锁定的也算）。
+/// 形状统计：只统计每页可见的图形 / 连接线 / 文本框 / 图片个数（成组的成员各算一个，锁定的也算）。
 pub fn handle_doc_stats(state: &EngineState) -> AppResult<Vec<PageStats>> {
     let editor = state.editor.as_ref().ok_or_else(no_document)?;
     Ok(editor
@@ -355,6 +355,9 @@ pub fn handle_doc_stats(state: &EngineState) -> AppResult<Vec<PageStats>> {
                 images: 0,
             };
             for element in &page.elements {
+                if layers::is_hidden(page, element) {
+                    continue;
+                }
                 match element {
                     Element::Shape(_) => stats.shapes += 1,
                     Element::Connector(_) => stats.connectors += 1,
@@ -1049,6 +1052,16 @@ mod tests {
             ),
             (1, 1, 0, 0)
         );
+        let pages = &mut state.editor.as_mut().unwrap().doc.pages;
+        pages[0].default_layer.locked = true;
+        crate::engine::protection::base_mut(&mut pages[0].elements[0]).branch_hidden = true;
+        pages[1].default_layer.visible = false;
+        let visible = handle_doc_stats(&state).unwrap();
+        assert_eq!(
+            (visible[0].shapes, visible[0].connectors, visible[0].texts),
+            (0, 1, 2)
+        );
+        assert_eq!(visible[1].shapes, 0);
         // 只读：不动活动页，也不入撤销栈
         assert_eq!(state.editor.as_ref().expect("编辑器").doc.active_page, 1);
     }
