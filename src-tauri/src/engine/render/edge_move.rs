@@ -37,10 +37,7 @@ impl EdgeMove {
             let Element::Connector(c) = e else {
                 continue;
             };
-            // 落位选边可能改变同一通道中的其他自动线，保留其余边的空间裁剪。
-            if crate::engine::flow_routing::automatic(e) {
-                attached.push(i);
-            }
+            // 大页落位只重选移动节点关联的端口，其他自动线沿用原有的避障范围。
             edges.push((i, base.bounds[i]));
             if [&c.start, &c.end]
                 .iter()
@@ -110,6 +107,7 @@ impl EdgeMove {
         dirty.extend(self.corridors.query(window).into_iter().map(|e| e.0));
         // 跳线可能换归属。把旧路线与新路线相交的邻居一起纳入，并求相交关系的闭包。
         // 极密的连通图直接退回全页的批量路径，限制求闭包的开销。
+        let mut routes = Vec::new();
         if page.line_jump.is_some() {
             if dirty.len() > 128 {
                 return None;
@@ -121,7 +119,9 @@ impl EdgeMove {
                 .collect();
             for &i in dirty.iter() {
                 if let Element::Connector(c) = &page.elements[i] {
-                    pending.push(route_bounds(&indexed_route(page, c, Some(&self.index))));
+                    let route = indexed_route(page, c, Some(&self.index));
+                    pending.push(route_bounds(&route));
+                    routes.push((i, route));
                 }
             }
             while let Some(b) = pending.pop() {
@@ -130,12 +130,16 @@ impl EdgeMove {
                         if dirty.len() > 128 {
                             return None;
                         }
+                        if let Element::Connector(c) = &page.elements[i] {
+                            routes.push((i, indexed_route(page, c, Some(&self.index))));
+                        }
                         pending.push(area);
                     }
                 }
             }
         }
-        let jumps = line_jump::PageJumps::subset(page, self.index.clone(), &dirty);
+        routes.sort_unstable_by_key(|(slot, _)| *slot);
+        let jumps = line_jump::PageJumps::subset(page, self.index.clone(), routes);
         let items: Vec<_> = dirty
             .iter()
             .map(|&i| render_element(page, &page.elements[i], measurer, &jumps, None))

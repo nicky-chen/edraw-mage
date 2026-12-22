@@ -450,7 +450,14 @@ fn check_edge_move(state: &mut EngineState, slot: usize, large: bool) {
             );
             let editor = state.editor.as_ref().unwrap();
             if !large || x == 610 {
-                let all = render::render_page(&editor.doc.pages[0], &state.fonts);
+                let page = &editor.doc.pages[0];
+                let all = render::render_page(page, &state.fonts);
+                let selection = delta.selection.as_ref().unwrap();
+                assert_eq!(
+                    (selection.can_raise.unwrap(), selection.can_lower.unwrap()),
+                    crate::engine::ops::reorder_limits(page, &[&page.elements[slot]])
+                );
+                assert_eq!(delta.custom_ports, commands::custom_port_dots(page));
                 assert_eq!(delta.content_bounds, render::content_extent(&all, None));
                 let graph = editor.graph.borrow();
                 for (initial, item) in scene.items.iter().zip(&all) {

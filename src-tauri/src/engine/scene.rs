@@ -16,6 +16,7 @@ pub(crate) struct SceneGraph {
     pub corners: Option<[super::geom::Point; 4]>,
     pub marquee: Option<Bounds>,
     independent: bool,
+    flat: bool,
     page: String,
     count: usize,
     nodes: Vec<Node>,
@@ -30,30 +31,36 @@ fn area(item: &RenderItem) -> Bounds {
 
 impl SceneGraph {
     pub fn build(page: &Page, items: &[RenderItem]) -> Self {
+        // 有线的单层页面仍可按下标取选区和层序，只是移动时还要更新连接线。
+        let mut connected = false;
+        let flat = page.elements.len() > 200
+            && page.layers.is_empty()
+            && page.elements.iter().all(|e| {
+                use super::model::Element;
+                let b = e.base();
+                !b.locked
+                    && b.fold.is_none()
+                    && !b.branch_hidden
+                    && !layers::is_locked(page, e)
+                    && !layers::is_hidden(page, e)
+                    && b.group_id.is_none()
+                    && b.layer_id.is_none()
+                    && match e {
+                        Element::Connector(_) => {
+                            connected = true;
+                            true
+                        }
+                        Element::Shape(s) => {
+                            s.ports.is_empty() && s.numbering.is_none() && s.task.is_none()
+                        }
+                        _ => true,
+                    }
+            });
         let mut tree = Self {
             corners: None,
             marquee: None,
-            independent: page.elements.len() > 200
-                && page.layers.is_empty()
-                && page.line_jump.is_none()
-                && page.elements.iter().all(|e| {
-                    use super::model::Element;
-                    let b = e.base();
-                    !b.locked
-                        && b.fold.is_none()
-                        && !b.branch_hidden
-                        && !layers::is_locked(page, e)
-                        && !layers::is_hidden(page, e)
-                        && b.group_id.is_none()
-                        && b.layer_id.is_none()
-                        && match e {
-                            Element::Connector(_) => false,
-                            Element::Shape(s) => {
-                                s.ports.is_empty() && s.numbering.is_none() && s.task.is_none()
-                            }
-                            _ => true,
-                        }
-                }),
+            independent: flat && !connected && page.line_jump.is_none(),
+            flat,
             page: page.id.clone(),
             count: page.elements.len(),
             items: page
@@ -107,6 +114,9 @@ impl SceneGraph {
             self.nodes[i].content = self.nodes[a].content.union(self.nodes[b].content);
         }
         i
+    }
+    pub fn flat(&self, page: &Page) -> bool {
+        self.flat && self.matches(page)
     }
     pub fn independent(&self, page: &Page) -> bool {
         self.independent && self.matches(page)

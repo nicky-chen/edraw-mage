@@ -94,14 +94,14 @@ impl PageJumps {
     pub(super) fn subset(
         page: &Page,
         index: std::sync::Arc<render::RouteIndex>,
-        slots: &std::collections::BTreeSet<usize>,
+        routes: Vec<(usize, Route)>,
     ) -> Self {
-        Self::build(page, Some(index), Some(slots))
+        Self::build(page, Some(index), Some(routes))
     }
     fn build(
         page: &Page,
         index: Option<std::sync::Arc<render::RouteIndex>>,
-        slots: Option<&std::collections::BTreeSet<usize>>,
+        subset: Option<Vec<(usize, Route)>>,
     ) -> Self {
         let Some(style) = page.line_jump else {
             return Self {
@@ -111,28 +111,26 @@ impl PageJumps {
                 marks: HashMap::new(),
             };
         };
-        // 全页的连接线各布一遍（与 `page.elements` 同下标，别的元素是 `None`）：求交叉要看全页的线，
-        // 渲染连接线时就复用这一份
-        let routes: Vec<Option<Route>> = page
-            .elements
+        // 保留页面真实下标来决定跨线归属。手势帧只访问变化集合，复用查询相交邻居时算出的路线。
+        let routes = subset.unwrap_or_else(|| {
+            page.elements
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, e)| {
+                    let Element::Connector(c) = e else {
+                        return None;
+                    };
+                    Some((slot, render::indexed_route(page, c, index.as_deref())))
+                })
+                .collect()
+        });
+        let polylines: Vec<Polyline<'_>> = routes
             .iter()
-            .enumerate()
-            .map(|(i, element)| match element {
-                Element::Connector(connector) if slots.is_none_or(|set| set.contains(&i)) => {
-                    Some(render::indexed_route(page, connector, index.as_deref()))
-                }
-                _ => None,
-            })
-            .collect();
-        let polylines: Vec<Polyline<'_>> = page
-            .elements
-            .iter()
-            .enumerate()
-            .filter_map(|(index, element)| {
-                let Element::Connector(connector) = element else {
+            .filter_map(|&(index, ref route)| {
+                let Element::Connector(connector) = &page.elements[index] else {
                     return None;
                 };
-                let Route::Polyline(points) = routes[index].as_ref()? else {
+                let Route::Polyline(points) = route else {
                     return None;
                 };
                 Some(Polyline {
@@ -156,11 +154,9 @@ impl PageJumps {
                 })
                 .collect()
         };
-        let routes = page
-            .elements
-            .iter()
-            .zip(routes)
-            .filter_map(|(element, route)| route.map(|route| (element.base().id.clone(), route)))
+        let routes = routes
+            .into_iter()
+            .map(|(slot, route)| (page.elements[slot].base().id.clone(), route))
             .collect();
         Self {
             index,

@@ -476,7 +476,8 @@ fn scene_frame(
     // 选中框，也不能让它把每一条命令都带失败；藏着的层里的元素不画选中框
     let graph = editor.graph.borrow();
     let independent = graph.independent(page);
-    let selected: Vec<_> = if independent {
+    let flat = graph.flat(page);
+    let selected: Vec<_> = if flat {
         let mut slots: Vec<_> = editor
             .selection
             .iter()
@@ -548,7 +549,7 @@ fn scene_frame(
             .iter()
             .enumerate()
             .any(|(index, _)| unit_allows(&movable, index, ProtectionAspect::Rotation));
-        let (can_raise, can_lower) = if independent && selected.len() == 1 {
+        let (can_raise, can_lower) = if flat && selected.len() == 1 {
             let slot = graph.get(&selected[0].base().id).unwrap().0;
             (slot + 1 < page.elements.len(), slot > 0)
         } else {
@@ -676,7 +677,7 @@ fn scene_frame(
         guides: editor.guides.clone(),
         glue_points,
         waypoints,
-        custom_ports: if independent {
+        custom_ports: if flat {
             Vec::new()
         } else {
             custom_port_dots(page)
