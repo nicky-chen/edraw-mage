@@ -152,6 +152,22 @@ try {
       await p.keyboard.press("ControlOrMeta+z");
       await expectScene((s) => s.items[0].href, original.href);
       assert.deepEqual(await pic(), original);
+      // 页面已更新但旧进程还在运行时，模拟旧版命令忽略扩展字段。
+      const legacy = "**/ipc/selection_pick";
+      let omitted = false;
+      await p.route(legacy, (route) => {
+        const data = route.request().postDataJSON();
+        if (data.req.cycle_after) {
+          omitted = true;
+          delete data.req.cycle_after;
+        }
+        return route.continue({ postData: JSON.stringify(data) });
+      });
+      await selected(id);
+      await click(-125);
+      await selected(null);
+      assert(omitted);
+      await p.unroute(legacy);
       assert.deepEqual(errors, []);
       console.log(
         native ? "GPU" : "SVG",

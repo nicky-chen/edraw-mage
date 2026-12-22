@@ -2230,9 +2230,14 @@ export function CanvasStage({
       repeatTimer.current = window.setTimeout(async () => {
         if (seq !== pressSeq.current || doubled.current) return;
         const next = await session.pick(point.x, point.y, zoom, false, nestedPick, press.id);
-        if (seq === pressSeq.current && next?.selection?.ids.length === 1) {
-          cycled.current = { scene: next, at: point };
+        if (seq !== pressSeq.current || next?.selection?.ids.length !== 1) return;
+        // 热更新页面时旧的联调桥会忽略 cycle_after 并返回原对象。
+        // 新引擎只可能选到它下方的另一个对象，或返回空选择。
+        if (next.selection.ids[0] === press.id) {
+          await session.selectNone(zoom);
+          return;
         }
+        cycled.current = { scene: next, at: point };
       }, REPEAT_CLICK_MS);
       return;
     }
