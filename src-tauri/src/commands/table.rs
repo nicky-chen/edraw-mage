@@ -301,6 +301,87 @@ mod tests {
     }
 
     #[test]
+    fn rotated_grid_preserves_local_origin_and_cell_directions() {
+        use crate::engine::dto::{ArrangeAction, ArrangeRequest};
+        use crate::engine::geom::{to_document, Point};
+        use table::TableAction::*;
+        for degrees in [37., 90., 180., 270.] {
+            let mut state = state();
+            // 在页内检查锚点，避免向左或向上扩页引起整页平移。
+            let initial = handle_table_insert(
+                &mut state,
+                TableInsertRequest {
+                    x: 150.,
+                    y: 350.,
+                    ..request(2, 3, false)
+                },
+            )
+            .unwrap();
+            let group = initial.items[0].group_id.as_deref().unwrap();
+            crate::commands::arrange::handle_arrange(
+                &mut state,
+                ArrangeRequest {
+                    action: ArrangeAction::Rotate { degrees },
+                    zoom: 1.,
+                },
+            )
+            .unwrap();
+            let origin = |state: &EngineState| {
+                let page = &state.editor.as_ref().unwrap().doc.pages[0];
+                to_document(page.elements[0].base(), Point::ZERO)
+            };
+            let anchor = origin(&state);
+            for action in [
+                Merge {
+                    row: 0,
+                    col: 0,
+                    bottom: 1,
+                    right: 1,
+                },
+                Split { row: 0, col: 0 },
+                Insert {
+                    column: true,
+                    index: 1,
+                },
+                Size {
+                    column: false,
+                    index: 0,
+                    value: 64.,
+                },
+                Paste {
+                    row: 0,
+                    col: 0,
+                    text: "a\tb\nc\td".into(),
+                },
+                Delete {
+                    column: true,
+                    index: 2,
+                },
+            ] {
+                let updated = edit_grid(&mut state, group, action).unwrap();
+                assert!(updated
+                    .items
+                    .iter()
+                    .all(|i| (i.rotation - degrees).abs() < 1e-6));
+                assert!(origin(&state).dist(anchor) < 1e-6);
+            }
+            crate::engine::protection::base_mut(
+                &mut state.editor.as_mut().unwrap().doc.pages[0].elements[1],
+            )
+            .rotation += 5.;
+            assert!(edit_grid(
+                &mut state,
+                group,
+                Insert {
+                    column: false,
+                    index: 1
+                }
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
     fn spanning_columns_keep_sizes_and_reject_partial_edits_atomically() {
         use table::TableAction::*;
         let mut state = state();

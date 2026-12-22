@@ -1,5 +1,6 @@
 //! 单元格仍是可独立设样式的矩形。只在编辑时还原占位网格，合并区每个位置引用同一形状。
 use super::MAX_SIZE;
+use crate::engine::geom::{element_center, rotate_vector, to_document, Point};
 use crate::engine::model::{Element, Endpoint, Page, PortRef, ShapeElement, ShapeKind, TextProps};
 use crate::engine::{layers, ops, render};
 use crate::error::{AppError, AppResult};
@@ -87,7 +88,9 @@ pub enum TableAction {
 }
 
 fn invalid() -> AppError {
-    AppError::InvalidInput("请选中完整、未锁定且未旋转的表格，并检查行列范围和合并区域".into())
+    AppError::InvalidInput(
+        "请选中完整、未锁定且各单元格方向一致的表格，并检查行列范围和合并区域".into(),
+    )
 }
 
 struct Grid {
@@ -95,8 +98,8 @@ struct Grid {
     slots: Vec<Vec<usize>>,
     widths: Vec<f64>,
     heights: Vec<f64>,
-    x: f64,
-    y: f64,
+    anchor: Point,
+    angle: f64,
     redirects: HashMap<String, String>,
 }
 
@@ -116,7 +119,7 @@ impl Grid {
                 return Err(invalid());
             };
             let b = &shape.base;
-            if b.rotation != 0.
+            if !b.rotation.is_finite()
                 || shape.shape != ShapeKind::Rectangle
                 || layers::is_locked(page, e)
                 || layers::is_hidden(page, e)
@@ -158,8 +161,8 @@ impl Grid {
         }
         let origin = &cells[slots[0][0]].base;
         let grid = Self {
-            x: origin.x,
-            y: origin.y,
+            anchor: to_document(origin, Point::ZERO),
+            angle: origin.rotation,
             cells,
             slots,
             widths,
@@ -169,17 +172,18 @@ impl Grid {
         for cell in &grid.cells {
             let span = CellSpan::of(cell).ok_or_else(invalid)?;
             let ok = |actual: f64, expected: f64| (actual - expected).abs() < 1e-4;
-            if !ok(
-                cell.base.x,
-                grid.x + grid.widths[..span.col].iter().sum::<f64>(),
-            ) || !ok(
-                cell.base.y,
-                grid.y + grid.heights[..span.row].iter().sum::<f64>(),
-            ) || !span
-                .heights
-                .iter()
-                .zip(&grid.heights[span.row..])
-                .all(|(a, b)| ok(*a, *b))
+            let local = rotate_vector(
+                to_document(&cell.base, Point::ZERO).sub(grid.anchor),
+                -grid.angle,
+            );
+            if !ok(cell.base.rotation, grid.angle)
+                || !ok(local.x, grid.widths[..span.col].iter().sum())
+                || !ok(local.y, grid.heights[..span.row].iter().sum())
+                || !span
+                    .heights
+                    .iter()
+                    .zip(&grid.heights[span.row..])
+                    .all(|(a, b)| ok(*a, *b))
                 || !span
                     .widths
                     .iter()
@@ -196,6 +200,7 @@ impl Grid {
         let mut cell = ShapeElement::new(0., 0., 1., 1., ShapeKind::Rectangle);
         cell.base.group_id = src.base.group_id.clone();
         cell.base.layer_id = src.base.layer_id.clone();
+        cell.base.rotation = self.angle;
         cell.style = src.style.clone();
         cell.text = src.text.clone();
         if let Some(text) = &mut cell.text {
@@ -385,9 +390,9 @@ impl Grid {
     fn finish(mut self, page: &Page, group: &str) -> AppResult<ops::ChangeSet> {
         let mut placed = HashMap::new();
         let mut ordered = Vec::new();
-        let mut y = self.y;
+        let mut y = 0.;
         for (r, line) in self.slots.iter().enumerate() {
-            let mut x = self.x;
+            let mut x = 0.;
             for (c, &idx) in line.iter().enumerate() {
                 if (r == 0 || self.slots[r - 1][c] != idx) && (c == 0 || line[c - 1] != idx) {
                     let cell = &mut self.cells[idx];
@@ -399,10 +404,23 @@ impl Grid {
                         heights: self.heights[r..r + rows].to_vec(),
                         widths: self.widths[c..c + cols].to_vec(),
                     };
-                    cell.base.x = x;
-                    cell.base.y = y;
-                    cell.base.width = span.widths.iter().sum();
-                    cell.base.height = span.heights.iter().sum();
+                    // 格子本身绕中心旋转。先放置局部中心，再还原模型未旋转时的左上角。
+                    let width: f64 = span.widths.iter().sum();
+                    let height: f64 = span.heights.iter().sum();
+                    let half = Point::new(width / 2., height / 2.);
+                    let center = self
+                        .anchor
+                        .add(rotate_vector(Point::new(x, y).add(half), self.angle));
+                    if center.dist(element_center(&cell.base)) > 1e-8
+                        || cell.base.width != width
+                        || cell.base.height != height
+                    {
+                        let position = center.sub(half);
+                        cell.base.x = position.x;
+                        cell.base.y = position.y;
+                        cell.base.width = width;
+                        cell.base.height = height;
+                    }
                     cell.table_cell = Some(Box::new(span));
                     ordered.push(cell.base.id.clone());
                     placed.insert(cell.base.id.clone(), cell.clone());

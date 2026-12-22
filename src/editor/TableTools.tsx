@@ -31,14 +31,15 @@ export function TableTools({ scene, group, edit, select }: Props) {
             ...item.table_cell,
             id: item.id,
             value: item.raw_text,
-            locked: item.locked || !!item.rotation,
+            locked: item.locked,
+            rotation: item.rotation,
           },
         ]
       : [],
   );
   if (
     !cells.length ||
-    cells.some((c) => c.locked) ||
+    cells.some((c) => c.locked || c.rotation !== cells[0].rotation) ||
     !selection.every((id) => cells.some((c) => c.id === id))
   )
     return null;
