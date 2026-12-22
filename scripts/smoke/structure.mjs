@@ -32,7 +32,10 @@ const start = async (category, sub, template) => {
   console.log(template);
   await p.getByRole("tab", { name: "首页", exact: true }).click();
   await btn(category).click();
-  await btn(sub).click();
+  await p
+    .getByRole("button", { name: new RegExp("^" + sub + "( NEW)?$") })
+    .first()
+    .click();
   const doc = await fire("doc_new_from_template", () =>
     p.getByRole("button", { name: template, exact: true }).last().click(),
   );
@@ -169,6 +172,13 @@ try {
         (i) => i.timeline_field?.role === "date" && i.timeline_field.index === 1,
       );
       await figure(date.id).click();
+      const mid = await center(grip("range"));
+      const shifted = await drag("range", [mid[0] + 17, mid[1]]);
+      const dates = shifted.selection.timeline.rows;
+      assert.notEqual(dates[1].date, "2026-02-01");
+      assert.equal(Date.parse(dates[2].date) - Date.parse(dates[1].date), 28 * 86400000);
+      assert.deepEqual((await undo()).items, range.items);
+      await figure(date.id).click();
       const end = await center(grip("end"));
       const changed = await drag("end", [end[0] + 24, end[1]]);
       assert.notEqual(changed.selection.timeline.rows[2].date, "2026-03-01");
@@ -178,6 +188,60 @@ try {
       assert.equal(added.selection.timeline.rows.length, 6);
       assert.equal(added.selection.timeline.rows[2].event, "新事件");
       assert.deepEqual((await undo()).items, range.items);
+      const arrow = await start("常用图示", "时间线", "箭头时间线");
+      const firstStep = arrow.items.find((i) => i.raw_text === "项目启动");
+      await figure(firstStep.id).click();
+      await btn("反转时间轴").hover();
+      await p.locator("[data-canvas=operation-preview]").waitFor({ state: "attached" });
+      const reversed = await fire("arrange", () => btn("反转时间轴").click());
+      assert(
+        reversed.items.find((i) => i.id === firstStep.id).x >
+          reversed.items.find((i) => i.raw_text === "持续运营").x,
+      );
+      assert.deepEqual((await undo()).items, arrow.items);
+      const fish = await start("常用图示", "鱼骨图", "交期延误鱼骨图");
+      await figure(fish.items.find((i) => i.raw_text === "交期延误").id).click();
+      const extended = await fire("arrange", () => btn("上方添加类别").click());
+      assert(extended.items.length > fish.items.length);
+      assert.deepEqual((await undo()).items, fish.items);
+      const table = await start("常用图示", "清单与表格", "项目成员信息表");
+      const cell = table.items.find((i) => i.table_cell);
+      await figure(cell.id).click();
+      const gripAt = await center(p.locator("[data-table-move]"));
+      await p.mouse.move(...gripAt);
+      await fire("selection_set", () => p.mouse.down());
+      await fire("gesture_begin", () => p.mouse.move(gripAt[0] + 38, gripAt[1] + 25, { steps: 7 }));
+      await fire("gesture_end", () => p.mouse.up());
+      const movedCells = (await scene()).items.filter((i) => i.table_cell);
+      const offset = movedCells[0].x - cell.x;
+      assert(offset > 0);
+      assert(
+        movedCells.every(
+          (i) => Math.abs(i.x - table.items.find((j) => j.id === i.id).x - offset) < 0.01,
+        ),
+      );
+      assert.deepEqual((await undo()).items, table.items);
+      const creative = await start("流程图", "创意流程图", "创意筛选流程");
+      const line = creative.items.find((i) => i.kind === "connector" && !i.raw_text);
+      const atLine = await figure(line.id)
+        .locator("path")
+        .first()
+        .evaluate((path) => {
+          const pt = path
+            .getPointAtLength(path.getTotalLength() / 2)
+            .matrixTransform(path.getScreenCTM());
+          return [pt.x, pt.y];
+        });
+      await p.mouse.move(...atLine);
+      const gap = p.locator("[data-insert-gap=splice]");
+      await gap.hover();
+      await p
+        .locator("[data-canvas=workspace-hover] [data-canvas=operation-preview]")
+        .waitFor({ state: "attached" });
+      assert.deepEqual((await scene()).items, creative.items);
+      const inserted = await fire("arrange", () => gap.click());
+      assert.equal(inserted.items.length, creative.items.length + 2);
+      assert.deepEqual((await undo()).items, creative.items);
       const pinDoc = await start("常用图示", "时间线", "水平标注时间线");
       const first = (doc, role) =>
         doc.items.find((e) => e.timeline_field?.role === role && e.timeline_field.index === 0);

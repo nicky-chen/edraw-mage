@@ -49,7 +49,7 @@ const palettes: Record<string, ShapeKind[]> = {
     "data",
     "connector",
   ],
-  bpmn: ["circle", "bpmn_user", "bpmn_service", "bpmn_exclusive", "bpmn_parallel", "bpmn_intermediate", "document", "container"],
+  bpmn: ["bpmn_start", "bpmn_user", "bpmn_service", "bpmn_exclusive", "bpmn_parallel", "bpmn_intermediate", "bpmn_end", "container"],
   event: ["circle", "decision", "process", "delay", "connector", "or", "merge", "terminator"],
   idef: [
     "rectangle",
@@ -370,7 +370,12 @@ const successors: Record<string, ShapeKind[]> = {
   fishbone: ["rectangle", "arrow_right"],
 };
 
-export function connectedShapes(ws: TemplateWorkspace) {
+export function connectedShapes(ws: TemplateWorkspace, current?: ShapeKind|null) {
+  if (ws.subcategory==="sdl" && current) {
+    if (current==="manual_input"||current==="data") return ["process","decision","display"] as const;
+    if (current==="process") return ["display","decision","manual_input"] as const;
+    if (current==="display") return ["manual_input","terminator","process"] as const;
+  }
   return successors[ws.subcategory] ?? [];
 }
 
@@ -378,7 +383,7 @@ export function nextShape(ws?: TemplateWorkspace, current?: ShapeKind | null): S
   if (!ws) return "rounded_rectangle";
   switch (ws.category) {
     case "flowchart":
-      return connectedShapes(ws)[0] ?? "process";
+      return connectedShapes(ws,current)[0] ?? "process";
     case "org":
       return current?.startsWith("org_") ? current : "org_position";
     case "mindmap":

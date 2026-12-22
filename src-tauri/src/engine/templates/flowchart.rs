@@ -63,7 +63,10 @@ pub(super) fn leave() -> Sketch {
         ],
     );
     b.link(submit, B, manager, T, l(""));
-    b.link(manager, B, days, T, l(""));
+    b.link(manager, B, days, T, l("批准"));
+    let revise = b.beside(n(Process, "补充请假材料").soft(), manager, L, SIDE);
+    b.link(manager, L, revise, R, l("退回"));
+    b.link(revise, T, submit, L, l(""));
     b.link(days, B, record, T, l("是"));
     b.link(record, B, done, T, l(""));
     let boss = b.beside(n(Process, "分管领导审批"), days, R, SIDE);
@@ -92,6 +95,12 @@ pub(super) fn signup() -> Sketch {
     b.link(valid, B, setup, T, l("是"));
     b.link(setup, B, done, T, l(""));
     let retry = b.beside(n(Process, "提示错误并重新发送"), valid, R, SIDE);
+    b.part(
+        retry,
+        &crate::engine::model::new_id(),
+        crate::engine::diagram_parts::PartRole::RetryStep,
+        None,
+    );
     b.link(valid, R, retry, L, l("否"));
     b.link(retry, T, form, R, l(""));
     b
@@ -112,6 +121,12 @@ pub(super) fn weekly() -> Sketch {
         ],
     );
     b.link(remind, B, collect, T, l(""));
+    b.part(
+        merge,
+        &crate::engine::model::new_id(),
+        crate::engine::diagram_parts::PartRole::ReportSummary,
+        None,
+    );
     b.link(collect, B, merge, T, l(""));
     b.link(merge, B, risk, T, l(""));
     let plan = b.beside(n(Process, "制定应对措施"), risk, R, SIDE);
@@ -163,6 +178,14 @@ pub(super) fn release() -> Sketch {
     b.link(verify, B, prod, T, l("是"));
     b.link(prod, B, watch, T, l(""));
     b.link(watch, B, done, T, l(""));
+    for node in [fix, rollback] {
+        b.part(
+            node,
+            &crate::engine::model::new_id(),
+            crate::engine::diagram_parts::PartRole::RetryStep,
+            None,
+        );
+    }
     b.link(review, R, fix, L, l("否"));
     b.link(fix, T, submit, R, l(""));
     b.link(verify, R, rollback, L, l("否"));
@@ -284,12 +307,12 @@ pub(super) fn invoice() -> Sketch {
     let mut b = Sketch::landscape(THEME);
     let lanes = b.lanes(40.0, 0.0, 760.0, 120.0, &["客户", "销售部", "财务部"]);
     let (customer, sales, finance) = (lanes[0], lanes[1], lanes[2]);
-    let start = b.put(n(Circle, "").sized(28.0, 28.0), 70.0, finance);
+    let start = b.put(n(BpmnStart, "").sized(28.0, 28.0), 70.0, finance);
     let issue = b.put(n(BpmnUser, "开具发票").sized(120., 60.), 170.0, finance);
     let gate = b.put(n(BpmnExclusive, "").sized(44.0, 44.0), 330.0, finance);
     let deliver = b.put(n(Process, "交付客户"), 490.0, finance);
     let received = b.put(n(Process, "确认收款"), 650.0, finance);
-    let end = b.put(n(Circle, "").sized(28.0, 28.0).strong(), 756.0, finance);
+    let end = b.put(n(BpmnEnd, "").sized(28.0, 28.0).strong(), 756.0, finance);
     let sign = b.put(n(Process, "签收发票"), 490.0, customer);
     let pay = b.put(n(Process, "支付款项"), 650.0, customer);
     let apply = b.put(n(Process, "提交开票申请"), 170.0, sales);

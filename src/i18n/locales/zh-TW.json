@@ -1247,7 +1247,9 @@
     "message_queue": "訊息佇列",
     "api_gateway": "API 閘道",
     "identity_service": "身分驗證服務",
-    "cache_service": "快取服務"
+    "cache_service": "快取服務",
+    "bpmn_start": "開始事件",
+    "bpmn_end": "結束事件"
   },
   "color": {
     "themeColors": "主題色彩",
@@ -2866,6 +2868,30 @@
     "cascade": "後續任務預計調整",
     "chain": "插入箭頭步驟",
     "callout": "拖曳引線，調整標註位置或換邊",
-    "moveKeys": "方向鍵移動，Shift 加速，Enter 確認，Esc 取消"
+    "moveKeys": "方向鍵移動，Shift 加速，Enter 確認，Esc 取消",
+    "range": "平移日期區間",
+    "dateOrder": "日期須依先後排列，且不能越過相鄰事件",
+    "reverse": "反轉時間軸",
+    "categoryAbove": "上方新增類別",
+    "categoryBelow": "下方新增類別",
+    "newCategory": "新類別",
+    "previous": "流入",
+    "next": "流出",
+    "background": "僅背景",
+    "withMembers": "容器與成員",
+    "networking": "網路與路由",
+    "equipment": "運算與設備",
+    "security": "安全與身分",
+    "storage": "儲存與快取",
+    "wireless": "無線接取",
+    "service": "應用與訊息",
+    "gatewayX": "僅選擇一個符合條件的出口",
+    "gatewayAll": "同時啟動所有出口",
+    "gatewayIf": "按條件選擇後續步驟",
+    "auditDoc": "憑證或稽核紀錄",
+    "auditReview": "檢查與複核",
+    "auditStore": "儲存稽核依據",
+    "rowMove": "移動整張表",
+    "comparePoint": "比較資料點"
   }
 }

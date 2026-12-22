@@ -25,14 +25,21 @@ fn pair(page: &Page, source: &Element) -> Option<(Point, Point, bool)> {
     let vertical = span.y.abs() > span.x.abs();
     let a = get(f.index)?;
     let b = get(f.index + 1)?;
-    if (if vertical { b.y - a.y } else { b.x - a.x }) < 4. {
+    if (if vertical {
+        b.y - a.y
+    } else if arrow_tip(page, &f.series).is_some() {
+        (b.x - a.x).abs()
+    } else {
+        b.x - a.x
+    }) < 4.
+    {
         return None;
     }
     Some((a, b, vertical))
 }
 pub(crate) fn handles(page: &Page, e: &Element, out: &mut Info) {
     if let Some(f) = &e.base().timeline {
-        out.reverse_timeline=arrow_tip(page,&f.series).is_some();
+        out.reverse_timeline = arrow_tip(page, &f.series).is_some();
         out.pin = page
             .elements
             .iter()
@@ -54,7 +61,7 @@ pub(crate) fn handles(page: &Page, e: &Element, out: &mut Info) {
     };
     if !vertical && iso(f.index).is_some() && iso(f.index + 1).is_some() {
         out.dates = Some((a, b));
-        out.range=Some(a.lerp(b,0.5));
+        out.range = Some(a.lerp(b, 0.5));
     }
     if f.count < 64 {
         out.gap = Some(a.lerp(b, 0.5));
@@ -93,40 +100,65 @@ pub(crate) fn drag_date(
     edit(page, &[source], &data)
 }
 /// 拖动中点时两端一起移动，保持时间跨度和相邻事件的顺序。
-pub(crate) fn shift_range(page:&Page,source:&Element,at:Point)->Option<ops::ChangeSet>{
-    let mut data=selection(page,&[source])?;
-    let i=usize::from(data.focus_row?);
-    let (a,b,vertical)=pair(page,source)?;
-    if vertical {return None;}
-    let start=parse_date(&data.rows[i].date)?;
-    let end=parse_date(&data.rows[i+1].date)?;
-    let span=(end-start).whole_days();
-    if span<=0 {return None;}
-    let shift=time::Duration::days(((at.x-a.lerp(b,0.5).x)/(b.x-a.x)*span as f64).round().clamp(-36500.,36500.) as i64);
-    let left=start.checked_add(shift)?;
-    let right=end.checked_add(shift)?;
-    if left.year()<1 || right.year()>9999 || i>0 && left<=parse_date(&data.rows[i-1].date)? || i+2<data.rows.len() && right>=parse_date(&data.rows[i+2].date)? {return None;}
-    data.rows[i].date=left.to_string();
-    data.rows[i+1].date=right.to_string();
-    edit(page,&[source],&data)
+pub(crate) fn shift_range(page: &Page, source: &Element, at: Point) -> Option<ops::ChangeSet> {
+    let mut data = selection(page, &[source])?;
+    let i = usize::from(data.focus_row?);
+    let (a, b, vertical) = pair(page, source)?;
+    if vertical {
+        return None;
+    }
+    let start = parse_date(&data.rows[i].date)?;
+    let end = parse_date(&data.rows[i + 1].date)?;
+    let span = (end - start).whole_days();
+    if span <= 0 {
+        return None;
+    }
+    let shift = time::Duration::days(
+        ((at.x - a.lerp(b, 0.5).x) / (b.x - a.x) * span as f64)
+            .round()
+            .clamp(-36500., 36500.) as i64,
+    );
+    let left = start.checked_add(shift)?;
+    let right = end.checked_add(shift)?;
+    if left.year() < 1
+        || right.year() > 9999
+        || i > 0 && left <= parse_date(&data.rows[i - 1].date)?
+        || i + 2 < data.rows.len() && right >= parse_date(&data.rows[i + 2].date)?
+    {
+        return None;
+    }
+    data.rows[i].date = left.to_string();
+    data.rows[i + 1].date = right.to_string();
+    edit(page, &[source], &data)
 }
-fn arrow_tip<'a>(page:&'a Page, series:&str)->Option<&'a Element>{
+fn arrow_tip<'a>(page: &'a Page, series: &str) -> Option<&'a Element> {
     page.elements.iter().find(|e|matches!(e,Element::Shape(s) if s.shape==super::super::model::ShapeKind::Triangle && s.base.timeline.as_ref().is_some_and(|f|f.series==series && f.role==TimelineRole::Marker)))
 }
 /// 按实际轴线反射整组位置，保留对象身份、文字朝向和与事件关联的连线。
-pub(crate) fn reverse_arrow(page:&Page,source:&Element)->Option<ops::ChangeSet>{
-    let data=selection(page,&[source])?;
-    let tip=arrow_tip(page,&data.series)?;
-    let first=element_center(date(page,&data.series,0)?.base());
-    let last=element_center(date(page,&data.series,(data.rows.len()-1) as u8)?.base());
-    let mut changes=vec![];
-    for el in page.elements.iter().filter(|el|el.base().timeline.as_ref().is_some_and(|f|f.series==data.series)){
-        if layers::is_locked(page,el)||!el.base().protection.is_empty(){return None;}
-        let mut n=ops::translate_element(el, first.x+last.x-2.*element_center(el.base()).x,0.);
-        if el.base().id==tip.base().id {let b=base_mut(&mut n); b.rotation=(b.rotation+180.).rem_euclid(360.);}
+pub(crate) fn reverse_arrow(page: &Page, source: &Element) -> Option<ops::ChangeSet> {
+    let data = selection(page, &[source])?;
+    let tip = arrow_tip(page, &data.series)?;
+    let first = element_center(date(page, &data.series, 0)?.base());
+    let last = element_center(date(page, &data.series, (data.rows.len() - 1) as u8)?.base());
+    let mut changes = vec![];
+    for el in page.elements.iter().filter(|el| {
+        el.base()
+            .timeline
+            .as_ref()
+            .is_some_and(|f| f.series == data.series)
+    }) {
+        if layers::is_locked(page, el) || !el.base().protection.is_empty() {
+            return None;
+        }
+        let mut n =
+            ops::translate_element(el, first.x + last.x - 2. * element_center(el.base()).x, 0.);
+        if el.base().id == tip.base().id {
+            let b = base_mut(&mut n);
+            b.rotation = (b.rotation + 180.).rem_euclid(360.);
+        }
         changes.push(n);
     }
-    ops::update_elements(page,&changes).ok()
+    ops::update_elements(page, &changes).ok()
 }
 pub(crate) fn insert_after(page: &Page, source: &Element, name: &str) -> Option<ops::ChangeSet> {
     let data = selection(page, &[source])?;

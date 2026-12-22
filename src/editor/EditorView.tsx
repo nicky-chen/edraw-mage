@@ -1,4 +1,4 @@
-import { StructureProvider } from "./StructureTools";
+import { StructureProvider, TimelineDirection } from "./StructureTools";
 import {SelectionFilter,PageInspector} from "./SelectionFeedback";
 import {rememberSymbol} from "@/lib/symbolDiscovery";
 import { preferences } from "@/preferences";
@@ -150,7 +150,8 @@ import { readVertical } from "@/lib/verticalDraft";
 import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
 import type { ImageContent } from "@/lib/imageAssets";
 import { EChartForm } from "@/library/EChartForm";
-import { chartVariants,chartLabelKey,sampleChart,changeChartType, readChart, type ChartSpec } from "@/lib/chartSpec";
+import { ChartVariantTools } from "./ChartVariantTools";
+import { sampleChart, readChart, type ChartSpec } from "@/lib/chartSpec";
 import { loadImageAsset, useImageAsset } from "@/lib/imageSources";
 import { insertImage as insertEmbeddedImage, replaceImage as replaceEmbeddedImage } from "@/lib/ipc";
 import { SymbolData } from "./SymbolData";
@@ -708,6 +709,7 @@ export function EditorView({
         && (!(target instanceof Element) || target===document.body || target.closest("[data-canvas-viewport]"))
         && !selectionCaps(session.scene).focus?.protection?.connect && !selectionCaps(session.scene).allLocked) {
         event.preventDefault();
+        if((branch==="sibling"||branch==="before")&&!session.scene?.selection?.structure?.parent) return;
         if(!event.repeat)void addBranch(editTarget,branch);
       } else if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
@@ -1805,8 +1807,10 @@ export function EditorView({
             {scene?.selection?.timeline && !scene.gesture_token && !editingId && tool==="select" && (
               <div role="toolbar" aria-label={t("timeline.edit")} className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md border bg-background p-1 text-xs">
                 <Button size="sm" variant="ghost" onClick={() => setEditTimeline(true)}>{t("timeline.edit")}</Button>
+                {scene.selection.structure?.reverse_timeline && <TimelineDirection />}
                 {selectionCount===1&&selectionFocus?.timeline_field?.role==="photo"&&!selectionFocus.locked&&
                   <PhotoMenu key={selectionFocus.id} item={selectionFocus} arrange={action=>session.arrange(action,zoom)}/>}
+                {selectionFocus?.timeline_field?.role==="icon" && selectionFocus.shape && <span className="px-1 text-muted-foreground">{t("shape."+selectionFocus.shape)}</span>}
                 {selectionCount===1&&selectionFocus?.timeline_field?.role==="icon"&&!selectionFocus.locked&&!selectionFocus.protection?.style&&
                   <DiagramMenu label={t("interaction.icon")} items={(["star5","diamond","rectangle","star6","circle","flag","hexagon"] as const).map(shape=>({
                     id:shape,kind:"checkbox",checked:selectionFocus.shape===shape,label:t("shape."+shape),
@@ -1835,15 +1839,7 @@ export function EditorView({
               </div>
             )}
             {selectedChart && selectionFocus && !scene?.gesture_token && !editingId && tool==="select" && !chart && !selectionFocus.protection?.style && (
-              <div role="toolbar" aria-label={t("chartEdit.type")}
-                className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs">
-                {(["edit",...chartVariants(selectedChart.kind)] as const).map(action => (
-                  <button key={action} type="button" className="rounded-sm px-2 py-1 hover:bg-menu-hover"
-                    onClick={()=>setChart({id:selectionFocus.id,spec:action==="edit"?selectedChart:changeChartType(selectedChart,action)})}>
-                    {t(action==="edit"||action==="line"||action==="bar"?`chartEdit.${action}`:chartLabelKey(action))}
-                  </button>
-                ))}
-              </div>
+              <ChartVariantTools key={selectionFocus.id} spec={selectedChart} open={spec=>setChart({id:selectionFocus.id,spec})} />
             )}
             {symbolSheetOpen&&scene&&(
               <SymbolData key={scene.page.id+selectionFocus?.id}

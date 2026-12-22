@@ -421,3 +421,102 @@ fn adding_a_leaf_changes_only_its_own_brace() {
     change.invert().apply(&mut d).unwrap();
     assert_eq!(d, original);
 }
+
+#[test]
+fn retry_cues_end_at_the_original_path() {
+    for (key, name, count) in [("signup", "验证码正确？", 2), ("release", "验证通过？", 3)]
+    {
+        let d = doc(key);
+        let page = &d.pages[0];
+        let cue = info(page, &[by_name(page, name)], false, "flowchart").unwrap();
+        assert_eq!(cue.retry_lines.len(), count);
+        let success = cue.paths.iter().find(|p| p.label == "是").unwrap();
+        assert!(!cue.retry_lines.contains(&success.lines[0]));
+    }
+    let d = doc("leave");
+    let page = &d.pages[0];
+    let cue = info(page, &[by_name(page, "部门经理审批")], false, "flowchart").unwrap();
+    assert!(cue.paths.iter().any(|p| p.label == "批准" && !p.incoming));
+    assert!(cue.paths.iter().any(|p| p.label == "退回" && !p.incoming));
+}
+
+#[test]
+fn move_interval_preserves_duration_and_rejects_crossing() {
+    let mut d = doc("timeline_h_range");
+    let page = &d.pages[0];
+    let source = by_name(page, "2026-02-01");
+    let (a, b) = info(page, &[source], false, "common")
+        .unwrap()
+        .dates
+        .unwrap();
+    let ids = [source.base().id.clone()];
+    assert!(plan(page, &ids, &Action::Range { at: a.lerp(b, 2.) }).is_none());
+    let new = round_trip(
+        &mut d,
+        &ids,
+        Action::Range {
+            at: a.lerp(b, 0.75),
+        },
+    );
+    let page = &new.pages[0];
+    let rows = timeline::selection(page, &[ports::find_element(page, &ids[0]).unwrap()])
+        .unwrap()
+        .rows;
+    assert_eq!(rows[1].date, "2026-02-08");
+    assert_eq!(rows[2].date, "2026-03-08");
+}
+#[test]
+fn arrow_reversal_keeps_identity_and_inserts_in_new_direction() {
+    let mut d = doc("timeline_h_arrow");
+    let ids = [by_name(&d.pages[0], "项目启动").base().id.clone()];
+    let ghost = preview(&d.pages[0], &ids, &Action::ReverseTimeline).unwrap();
+    assert!(ghost
+        .outlines
+        .iter()
+        .any(|(_, transform)| transform.contains("rotate(270 ")));
+    let mut reversed = round_trip(&mut d, &ids, Action::ReverseTimeline);
+    let p = &reversed.pages[0];
+    assert_eq!(by_name(p, "项目启动").base().id, ids[0]);
+    assert!(center(by_name(p, "项目启动").base()).x > center(by_name(p, "持续运营").base()).x);
+    let next = round_trip(
+        &mut reversed,
+        &ids,
+        Action::Event {
+            title: "Extra".into(),
+        },
+    );
+    let x = |s| center(by_name(&next.pages[0], s).base()).x;
+    assert!(x("项目启动") > x("Extra") && x("Extra") > x("原型验证"));
+}
+#[test]
+fn both_sides_of_spine_accept_new_categories_and_causes() {
+    let mut d = doc("common_fishbone");
+    let ids = [by_name(&d.pages[0], "交期延误").base().id.clone()];
+    for above in [true, false] {
+        let mut next = round_trip(
+            &mut d,
+            &ids,
+            Action::AddCategory {
+                above,
+                title: "Extra".into(),
+                cause: "Example".into(),
+            },
+        );
+        let page = &next.pages[0];
+        let heading = by_name(page, "Extra");
+        let head = by_name(page, "交期延误");
+        assert_eq!(center(heading.base()).y < center(head.base()).y, above);
+        assert_ne!(
+            part(heading).unwrap().series,
+            part(by_name(page, "人员")).unwrap().series
+        );
+        let change = super::super::diagram_parts::add_cause(
+            page,
+            std::slice::from_ref(&heading.base().id),
+            "Cause",
+        )
+        .unwrap();
+        change.apply(&mut next).unwrap();
+        assert_eq!(title(by_name(&next.pages[0], "Cause")), "Cause");
+    }
+}

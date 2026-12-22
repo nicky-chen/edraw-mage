@@ -130,6 +130,15 @@ function Section({
  * 点一个符号：按默认尺寸插到可视区正中的空位上；拖到画布上：落在松开的位置。
  * 「我的库」是把画布上的图形存成符号的地方：恰好选中一个图形时可以「存为符号」，右键符号可以删除。
  */
+const deviceGroups: Record<string, string[]> = {
+  networking: ["network_router", "network_switch", "load_balancer", "api_gateway"],
+  equipment: ["server_rack", "workstation"],
+  security: ["firewall", "identity_service"],
+  storage: ["storage_array", "cache_service"],
+  wireless: ["wireless_ap"],
+  service: ["message_queue"],
+};
+
 export function LibraryPane({
   onStructure,
   onChart,
@@ -301,7 +310,25 @@ export function LibraryPane({
     return [
       ...normal.filter((g) => g.category === "workspace"),
       ...extra,
-      ...normal.filter((g) => g.category !== "workspace"),
+      ...normal
+        .filter((g) => g.category !== "workspace")
+        .flatMap((g) => {
+          if (
+            g.category !== "equipment" ||
+            !workspace ||
+            !["network", "architecture"].includes(workspace.category)
+          )
+            return [g];
+          const parts = Object.entries(deviceGroups)
+            .map(([key, ids]) => ({
+              category: "devices/" + key,
+              name: t("structure." + key),
+              symbols: g.symbols.filter((s) => ids.includes(s.id)),
+            }))
+            .filter((p) => p.symbols.length);
+          const rest = g.symbols.filter((s) => !parts.some((p) => p.symbols.includes(s)));
+          return rest.length ? [...parts, { ...g, symbols: rest }] : parts;
+        }),
     ];
   }, [symbols, libraryCategories, searching, needle, t, i18n, workspace, lists]);
   // 「我的库」固定在最上面：没搜索时才单独成节（搜索时它和别的分类一样按命中列出）。

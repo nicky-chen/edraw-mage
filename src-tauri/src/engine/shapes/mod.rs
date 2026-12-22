@@ -132,6 +132,8 @@ pub enum ShapeKind {
     ApiGateway,
     IdentityService,
     CacheService,
+    BpmnStart,
+    BpmnEnd,
 }
 
 /// 符号分类：符号库面板按它分组，界面按 `library.cat.<id>` 取名。
@@ -571,6 +573,8 @@ symbol_table! {
     ApiGateway => (Equipment, 110.0, 78.0, rect_path, |w,h| drawing(w,h,"M28 48 V10 H72 V48 M6 30 H45 M37 20 L45 30 L37 40 M55 30 H94 M86 20 L94 30 L86 40"),[0.04,0.48,0.04,0.01],true),
     IdentityService => (Equipment, 104.0, 80.0, rounded_rect_path, |w,h| drawing(w,h,"M40 24 V19 C40 1 60 1 60 19 V24 M34 24 H66 V51 H34 Z M50 34 V43"),[0.04,0.5,0.04,0.01],true),
     CacheService => (Equipment, 102.0, 74.0, rounded_rect_path, |w,h| drawing(w,h,"M52 5 L32 31 H47 L42 50 L68 20 H53 Z M12 16 H30 M10 26 H23 M14 36 H29"),[0.02,0.51,0.02,0.01],true),
+    BpmnStart => (Flowchart, 52.0, 52.0, ellipse_path, no_details,[0.19,0.19,0.19,0.19],true),
+    BpmnEnd => (Flowchart, 52.0, 52.0, ellipse_path, |w,h| drawing(w,h,"M50 2 C114 2 114 98 50 98 C-14 98 -14 2 50 2 Z M50 4 C111 4 111 96 50 96 C-11 96 -11 4 50 4 Z"),[0.21,0.21,0.21,0.21],true),
 }
 
 #[cfg(test)]
@@ -755,6 +759,8 @@ impl ShapeKind {
             ShapeKind::BpmnParallel => "bpmn_parallel",
             ShapeKind::BpmnUser => "bpmn_user",
             ShapeKind::BpmnService => "bpmn_service",
+            ShapeKind::BpmnStart => "bpmn_start",
+            ShapeKind::BpmnEnd => "bpmn_end",
             ShapeKind::BpmnIntermediate => "bpmn_intermediate",
             ShapeKind::LoadBalancer => "load_balancer",
             ShapeKind::StorageArray => "storage_array",

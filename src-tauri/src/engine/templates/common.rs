@@ -374,12 +374,12 @@ pub(super) fn common_fishbone() -> Sketch {
     let fish = new_id();
     b.part(spine, &fish, PartRole::Spine, None);
     // 鱼头：块状箭头，文字写在箭身里
-    let head=b.put(
+    let head = b.put(
         n(ArrowRight, "交期延误").sized(150.0, 78.0).deep().bold(),
         650.0,
         0.0,
     );
-    b.part(head,&fish,PartRole::FishHead,None);
+    b.part(head, &fish, PartRole::FishHead, None);
     // 大骨：(类别, [原因, 原因])；前三根在上、后三根在下
     const BONES: [(&str, [&str; 2]); 6] = [
         ("人员", ["人手不足", "技能不熟"]),

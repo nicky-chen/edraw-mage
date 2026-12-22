@@ -204,23 +204,78 @@ pub fn smart_preview(
     handle_smart_preview(&mut guard, req)
 }
 
-use crate::engine::structure::{self, StructureAction, StructurePreview};
+use crate::engine::structure::{
+    self, StructureAction, StructureHint, StructurePreview, StructureProbe,
+};
 pub fn handle_structure_preview(
     state: &mut EngineState,
-    req: StructureAction,
+    req: StructureProbe,
 ) -> AppResult<Option<StructurePreview>> {
     let editor = editor_of_mut(state)?;
     let page = active_page(editor)?;
-    Ok(structure::preview(
-        page,
-        &expanded_selection(page, editor),
-        &req,
-    ))
+    let ids = expanded_selection(page, editor);
+    let change = match req {
+        StructureProbe::Action(action) => return Ok(structure::preview(page, &ids, &action)),
+        StructureProbe::Hint(hint) => match hint {
+            StructureHint::Candidate { request } => {
+                if ids.as_slice() != std::slice::from_ref(&request.source) {
+                    return Ok(None);
+                }
+                connected_change(editor, &request)?.0
+            }
+            StructureHint::InsertCell {
+                group,
+                column,
+                index,
+            } => crate::engine::table::edit(
+                page,
+                &ids,
+                &group,
+                crate::engine::table::TableAction::Insert { column, index },
+            )?,
+            StructureHint::Reflow { right } => crate::engine::org::reflow(page, &ids, right)?,
+            StructureHint::AtSource { id, action } => {
+                return Ok(structure::preview(page, &[id], &action));
+            }
+            StructureHint::Inspect { id } => {
+                let Some(node) =
+                    ports::find_element(page, &id).filter(|e| !layers::is_hidden(page, e))
+                else {
+                    return Ok(None);
+                };
+                let ws = editor
+                    .doc
+                    .template
+                    .as_deref()
+                    .and_then(crate::engine::templates::workspace);
+                let inspection = structure::info(
+                    page,
+                    &[node],
+                    false,
+                    ws.as_ref().map_or("", |w| &w.category),
+                );
+                let target = ws
+                    .as_ref()
+                    .filter(|w| matches!(w.category.as_str(), "network" | "architecture"))
+                    .filter(|_| {
+                        node.base().group_id.is_some()
+                            || crate::engine::diagram_parts::enclosed(page, &[node]).is_some()
+                    })
+                    .map(|_| crate::engine::geom::element_bounds(node.base()));
+                return Ok(Some(StructurePreview {
+                    target,
+                    inspection,
+                    ..Default::default()
+                }));
+            }
+        },
+    };
+    Ok(structure::preview_change(page, &change))
 }
 #[tauri::command]
 pub fn structure_preview(
     state: State<'_, SharedState>,
-    req: StructureAction,
+    req: StructureProbe,
 ) -> AppResult<Option<StructurePreview>> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     handle_structure_preview(&mut guard, req)
@@ -1421,110 +1476,115 @@ pub fn handle_connected_shape_insert(
     {
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
-        let page = active_page(editor)?.clone();
-        let Some(Element::Shape(source)) = ports::find_element(&page, &req.source) else {
-            return Err(AppError::NotFound(format!(
-                "元素 {} 不存在或不是图形",
-                req.source
-            )));
-        };
-        // 「阻止连接」：不能从它身上拉出新连接线（界面上不显示它的「+」，这里是给程序调用的兜底）
-        if source.base.protects(ProtectionAspect::Connect)
-            || layers::layer_locked(&page, source.base.layer_id.as_deref())
-        {
-            return Err(AppError::InvalidInput(
-                "这个图形设置了「阻止连接」，不能从它拉出连接线".to_string(),
-            ));
-        }
-        let workspace = editor
-            .doc
-            .template
-            .as_deref()
-            .and_then(crate::engine::templates::workspace);
-        if let Some(action) = req.branch {
-            let ws = workspace
-                .as_ref()
-                .ok_or_else(|| AppError::InvalidInput("缺少图种".into()))?;
-            let (change, id) = crate::engine::branches::insert(&page, ws, source, action)?;
-            commit_change(editor, change, None)?;
-            editor.selection = vec![id];
-            commit_autosave(state)?;
-            return scene_snapshot(state, zoom);
-        }
-        let _geometry = Geometry::of(source);
-        // 来源的固定端口表（几何来源 + 自定义连接点）：端口与胶点都从它取
-        let table = ports::PortTable::of(source);
-        // 「+」所在的边是按图形画出来的样子数的：朝外方向就是这个方向随来源旋转
-        let side = req.port % ports::DEFAULT_PORT_COUNT;
-        let outward = match side {
-            0 => Point::new(0.0, -1.0),
-            1 => Point::new(1.0, 0.0),
-            2 => Point::new(0.0, 1.0),
-            _ => Point::new(-1.0, 0.0),
-        };
-        let normal = rotate_vector(outward, source.base.rotation);
-        // 来源上的端口：朝这条边最对得上的那个固定端口（内置形状就是这条边自己的胶点；镜像过的
-        // 元素按翻转之后的端口算，声明了连接点或加了自定义连接点的取最朝向这一侧的那个）
-        let port = ports::port_facing(&source.base, table.clone(), normal).unwrap_or(side);
-        let glue = ports::glue_points(&source.base, table)
-            .get(port as usize)
-            .copied()
-            .unwrap_or_else(|| element_center(&source.base));
-        // 新图形不旋转、与来源同尺寸：中心在胶点外「间距 + 沿法向的半宽」处
-        let (half_w, half_h) = (source.base.width / 2.0, source.base.height / 2.0);
-        let reach = (half_w / normal.x.abs()).min(half_h / normal.y.abs());
-        let gap = QUICK_ADD_GAP.max(QUICK_ADD_CLEAR_SCREEN / zoom.max(f64::MIN_POSITIVE));
-        let center = glue.add(normal.scale(gap + reach));
-
-        let mut shape = ShapeElement::new(
-            center.x - half_w,
-            center.y - half_h,
-            source.base.width,
-            source.base.height,
-            req.shape,
-        );
-        // 样式跟来源一致，连出来的图颜色统一
-        shape.style = source.style.clone();
-        let (connector, style) = if let Some(ws) = workspace {
-            crate::engine::branches::find_slot(&page, &mut shape, side, 1.);
-            crate::engine::branches::link_style(&ws)
-        } else {
-            (ConnectorKind::Orthogonal, LineStyle::default())
-        };
-        let shape_id = shape.base.id.clone();
-        let connector = ConnectorElement {
-            base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
-            connector,
-            start: Endpoint::Port {
-                element_id: req.source.clone(),
-                port: PortRef::Index { index: port },
-            },
-            // 新图形不旋转也不镜像：连回来的是它正对着来源的那条边
-            end: Endpoint::Port {
-                element_id: shape_id.clone(),
-                port: PortRef::Index {
-                    index: (side + 2) % ports::DEFAULT_PORT_COUNT,
-                },
-            },
-            waypoints: Vec::new(),
-            style,
-            text: None,
-            avoid: true,
-            added: None,
-            lane_divider: None,
-            topic_relation: None,
-            samples: Vec::new(),
-        };
-        // 新图形和这条连接线都进当前层
-        let mut new = [Element::Shape(shape), Element::Connector(connector)];
-        for element in &mut new {
-            layers::assign_target(&page, element);
-        }
-        commit_change(editor, ops::insert_elements(&page, &new), None)?;
+        let (change, shape_id) = connected_change(editor, &req)?;
+        commit_change(editor, change, None)?;
         editor.selection = vec![shape_id];
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
+}
+
+fn connected_change(
+    editor: &Editor,
+    req: &ConnectedInsertRequest,
+) -> AppResult<(ops::ChangeSet, String)> {
+    let zoom = req.zoom;
+    let page = active_page(editor)?;
+    let Some(Element::Shape(source)) = ports::find_element(page, &req.source) else {
+        return Err(AppError::NotFound(format!(
+            "元素 {} 不存在或不是图形",
+            req.source
+        )));
+    };
+    // 「阻止连接」：不能从它身上拉出新连接线（界面上不显示它的「+」，这里是给程序调用的兜底）
+    if source.base.protects(ProtectionAspect::Connect)
+        || layers::layer_locked(page, source.base.layer_id.as_deref())
+    {
+        return Err(AppError::InvalidInput(
+            "这个图形设置了「阻止连接」，不能从它拉出连接线".to_string(),
+        ));
+    }
+    let workspace = editor
+        .doc
+        .template
+        .as_deref()
+        .and_then(crate::engine::templates::workspace);
+    if let Some(action) = req.branch {
+        let ws = workspace
+            .as_ref()
+            .ok_or_else(|| AppError::InvalidInput("缺少图种".into()))?;
+        return crate::engine::branches::insert(page, ws, source, action);
+    }
+    let _geometry = Geometry::of(source);
+    // 来源的固定端口表（几何来源 + 自定义连接点）：端口与胶点都从它取
+    let table = ports::PortTable::of(source);
+    // 「+」所在的边是按图形画出来的样子数的：朝外方向就是这个方向随来源旋转
+    let side = req.port % ports::DEFAULT_PORT_COUNT;
+    let outward = match side {
+        0 => Point::new(0.0, -1.0),
+        1 => Point::new(1.0, 0.0),
+        2 => Point::new(0.0, 1.0),
+        _ => Point::new(-1.0, 0.0),
+    };
+    let normal = rotate_vector(outward, source.base.rotation);
+    // 来源上的端口：朝这条边最对得上的那个固定端口（内置形状就是这条边自己的胶点；镜像过的
+    // 元素按翻转之后的端口算，声明了连接点或加了自定义连接点的取最朝向这一侧的那个）
+    let port = ports::port_facing(&source.base, table.clone(), normal).unwrap_or(side);
+    let glue = ports::glue_points(&source.base, table)
+        .get(port as usize)
+        .copied()
+        .unwrap_or_else(|| element_center(&source.base));
+    // 新图形不旋转、与来源同尺寸：中心在胶点外「间距 + 沿法向的半宽」处
+    let (half_w, half_h) = (source.base.width / 2.0, source.base.height / 2.0);
+    let reach = (half_w / normal.x.abs()).min(half_h / normal.y.abs());
+    let gap = QUICK_ADD_GAP.max(QUICK_ADD_CLEAR_SCREEN / zoom.max(f64::MIN_POSITIVE));
+    let center = glue.add(normal.scale(gap + reach));
+
+    let mut shape = ShapeElement::new(
+        center.x - half_w,
+        center.y - half_h,
+        source.base.width,
+        source.base.height,
+        req.shape,
+    );
+    // 样式跟来源一致，连出来的图颜色统一
+    shape.style = source.style.clone();
+    let (connector, style) = if let Some(ws) = workspace {
+        crate::engine::branches::find_slot(page, &mut shape, side, 1.);
+        crate::engine::branches::link_style(&ws)
+    } else {
+        (ConnectorKind::Orthogonal, LineStyle::default())
+    };
+    let shape_id = shape.base.id.clone();
+    let connector = ConnectorElement {
+        base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
+        connector,
+        start: Endpoint::Port {
+            element_id: req.source.clone(),
+            port: PortRef::Index { index: port },
+        },
+        // 新图形不旋转也不镜像：连回来的是它正对着来源的那条边
+        end: Endpoint::Port {
+            element_id: shape_id.clone(),
+            port: PortRef::Index {
+                index: (side + 2) % ports::DEFAULT_PORT_COUNT,
+            },
+        },
+        waypoints: Vec::new(),
+        style,
+        text: None,
+        avoid: true,
+        added: None,
+        lane_divider: None,
+        topic_relation: None,
+        samples: Vec::new(),
+    };
+    // 新图形和这条连接线都进当前层
+    let mut new = [Element::Shape(shape), Element::Connector(connector)];
+    for element in &mut new {
+        layers::assign_target(page, element);
+    }
+    Ok((ops::insert_elements(page, &new), shape_id))
 }
 
 // ---------------------------------------------------------------------------

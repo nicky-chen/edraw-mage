@@ -330,4 +330,4 @@ mod tests {
 }
 
 mod interval;
-pub(crate) use interval::{callout, drag_date, handles, insert_after, shift_range,reverse_arrow};
+pub(crate) use interval::{callout, drag_date, handles, insert_after, reverse_arrow, shift_range};

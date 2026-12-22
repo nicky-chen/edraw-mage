@@ -526,7 +526,7 @@ body:has([data-present]),
   .flow-pulse, .flow-direction { display: none; animation: none; }
 }
 
-[data-canvas="branch-preview"] { display: none; }
+[data-canvas="branch-preview"]:not([data-brace]) { display: none; }
 [data-editor-stage]:has([data-branch-preview]:is(:hover, :focus-visible, [aria-expanded="true"])) [data-canvas="branch-preview"] {
   display: inline;
 }

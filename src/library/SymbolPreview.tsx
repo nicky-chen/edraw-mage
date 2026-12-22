@@ -81,7 +81,7 @@ export function SymbolPreview({
       <div className="break-words text-xs text-muted-foreground">
         {source} · {symbol.width} × {symbol.height} pt
       </div>
-      <div className="text-xs">{t(`explore.${symbolCapability(symbol.id, category)}`)}</div>
+      <div className="text-xs">{t(symbol.id==="bpmn_exclusive"?"structure.gatewayX":symbol.id==="bpmn_parallel"?"structure.gatewayAll":`explore.${symbolCapability(symbol.id, category)}`)}</div>
     </div>,
     document.body,
   );

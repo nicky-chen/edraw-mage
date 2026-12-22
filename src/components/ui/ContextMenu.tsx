@@ -23,6 +23,7 @@ export interface MenuItem {
   /** 右端的快捷键提示（已按平台格式化好，如「⌘C」）。 */
   shortcut?: string;
   disabled?: boolean;
+  onPreview?: (active: boolean) => void;
   onPick: () => void;
 }
 
@@ -193,7 +194,13 @@ function MenuRow({
       aria-expanded={submenu ? opened : undefined}
       data-menu-id={row.id}
       tabIndex={-1}
-      onPointerEnter={(event) => onHover(row, event.currentTarget)}
+      onPointerEnter={(event) => {
+        onHover(row, event.currentTarget);
+        if (row.kind === "item" && !disabled) row.onPreview?.(true);
+      }}
+      onPointerLeave={() => { if (row.kind === "item") row.onPreview?.(false); }}
+      onFocus={() => { if (row.kind === "item" && !disabled) row.onPreview?.(true); }}
+      onBlur={() => { if (row.kind === "item") row.onPreview?.(false); }}
       onClick={(event) => {
         event.stopPropagation();
         onPick(row, event.currentTarget);

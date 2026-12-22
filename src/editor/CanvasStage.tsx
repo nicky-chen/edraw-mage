@@ -1,5 +1,5 @@
 import {ChartPoints} from "./ChartPoints";
-import {StructureLayer,DefaultFlow} from "./StructureTools";
+import {StructureLayer,DefaultFlow,WorkspaceHover,RelationLabels} from "./StructureTools";
 import {BoardPreview,BranchPreview,CausePreview,LinkedItems,TaskHint} from "./SelectionFeedback";
 import { isMacPlatform } from "./shortcuts";
 import { isTauri } from "@tauri-apps/api/core";
@@ -2035,6 +2035,17 @@ export function CanvasStage({
 
     capturePointer(viewport, event.pointerId);
 
+    const tableGroup=dataAttr(target,"data-table-move");
+    if (tableGroup && tool==="select") {
+      const ids=scene.items.filter(i=>i.group_id===tableGroup&&i.table_cell).map(i=>i.id);
+      drag.current={kind:"starting"};
+      const table=await session.select(ids,zoom,true);
+      if(waitOver())return;
+      if(!table?.selection || table.selection.ids.length!==ids.length){drag.current={kind:"idle"};return;}
+      pending({kind:"move"},table.selection.ids);
+      return;
+    }
+
     // 连接线端点手柄：改接 / 拉成自由端
     const endpoint = dataAttr(target, "data-endpoint");
     if (endpoint !== null && selectedConnector) {
@@ -2741,6 +2752,15 @@ export function CanvasStage({
                   gestureToken={scene?.gesture_token}
                   interacting={pressedOnCanvas || !!scene?.gesture_token}
                   paint={paintNative} onStatus={reportSurface} />
+                {scene?.doc.workspace && tool==="select"&&!editing&&!pressedOnCanvas&&!scene.gesture_token&&!view.background&&<>
+                  {hoveredItem && <WorkspaceHover key={hoveredItem.id} item={hoveredItem} scene={scene} zoom={zoom}
+                    insert={action=>{const source=hoveredItem.id;void session.select([source],zoom,true).then(next=>{
+                      if(next?.selection?.ids[0]===source)void session.arrange({kind:"structure",action},zoom);
+                    });}}/>}
+                  {scene.doc.workspace.subcategory==="concept"&&<RelationLabels scene={scene} edit={id=>void session.select([id],zoom,true).then(next=>{
+                    if(next?.selection?.ids[0]===id)onEditingChange(id);
+                  })}/>}
+                </>}
                 {hoveredItem?.kind==="image"&&tool==="select"&&!editing&&!scene?.gesture_token&&!view.background&&<ChartPoints key={hoveredItem.id} item={hoveredItem}/>}
                 {scene && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
                   <LinkedItems scene={scene} item={hoveredItem??focus}/>}

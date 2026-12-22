@@ -1,6 +1,8 @@
+import { SymbolThumb } from "@/components/SymbolThumb";
 import { PhotoCrop } from "./PhotoCrop";
 import type { ImageContent } from "@/lib/imageAssets";
-import { StructureTools } from "./StructureTools";
+import type { StructureProbe } from "@/lib/types/bindings/StructureProbe";
+import { StructureTools, useStructurePreview } from "./StructureTools";
 import { funnelDraft, type ChartSpec } from "@/lib/chartSpec";
 import { connectedShapes, hasLanes } from "@/lib/templateWorkspace";
 import { useState, useRef } from "react";
@@ -43,6 +45,7 @@ export function DiagramTools({
 }) {
   const { t } = useTranslation();
   const a = useEditorActions();
+  const { hint: previewEvents, preview, run } = useStructurePreview();
   const [sizes, setSizes] = useState(false);
   const [mapping, setMapping] = useState(false);
   const ws = a.scene?.doc.workspace;
@@ -138,6 +141,36 @@ export function DiagramTools({
       />
     );
   const part = item.diagram_part;
+  if (part?.role === "spine" || part?.role === "fish_head") {
+    return (
+      <div role="toolbar" aria-label={t("start.sub.fishbone")} className={toolbarStyle}>
+        {[true, false].map((above) => {
+          const action = {
+            kind: "add_category",
+            above,
+            title: t("structure.newCategory"),
+            cause: t("interaction.newCause"),
+          } as const;
+          return (
+            <button
+              type="button"
+              key={String(above)}
+              className="rounded-sm px-2 py-1 hover:bg-menu-hover"
+              {...previewEvents(action)}
+              onClick={() => run(action)}
+            >
+              {t(above ? "structure.categoryAbove" : "structure.categoryBelow")}
+            </button>
+          );
+        })}
+        {part.role === "fish_head" && !item.protection?.text && (
+          <button type="button" className="rounded-sm px-2 py-1 hover:bg-menu-hover" onClick={edit}>
+            {t("diagram.edit")}
+          </button>
+        )}
+      </div>
+    );
+  }
   if (part?.role === "cause_group" || part?.role === "stem") {
     const canAdd = !!a.scene?.selection?.cause_preview;
     return (
@@ -261,7 +294,7 @@ export function DiagramTools({
     );
   }
   const lane = hasLanes(ws) && item.shape === "container" && item.rotation === 0;
-  const tools: { label: string; click: () => void; hint?: string }[] = [];
+  const tools: { label: string; click: () => void; hint?: string; probe?: StructureProbe }[] = [];
   const secondary: typeof tools = [];
   const button = (key: string, click: () => void) => {
     const extra =
@@ -284,6 +317,7 @@ export function DiagramTools({
       tools.push({
         label,
         click: () => add(shape),
+        probe: { kind: "candidate", request: { source: item.id, shape, port: 1, zoom: a.zoom } },
         hint: t("interaction.adjacent", { name: label }),
       });
     }
@@ -302,11 +336,26 @@ export function DiagramTools({
       if (!item.protection?.connect) {
         for (const action of ["child", "sibling", "before", "parent", "assistant"] as const) {
           if (action === "assistant" && ws.category !== "org") continue;
+          if (
+            (action === "sibling" || action === "before") &&
+            !a.scene?.selection?.structure?.parent
+          )
+            continue;
           if (action === "before" && ws.category === "org") continue;
           tools.push({
             label:
               ws.category === "org" ? t(`diagram.org.${action}`) : t(`diagram.mindmap.${action}`),
             click: () => branch(action),
+            probe: {
+              kind: "candidate",
+              request: {
+                source: item.id,
+                shape: "rounded_rectangle",
+                port: 1,
+                zoom: a.zoom,
+                branch: action,
+              },
+            },
           });
         }
       }
@@ -342,7 +391,7 @@ export function DiagramTools({
           a.arrange({ kind: "lane", action: { kind: "duplicate" } }),
         );
       } else {
-        connectedShapes(ws).forEach(connected);
+        connectedShapes(ws,item.shape).forEach(connected);
         button("ribbon.connector", () => a.setTool("connector"));
       }
       break;
@@ -433,7 +482,11 @@ export function DiagramTools({
               kind: "checkbox",
               id: shape,
               checked: item.shape === shape,
-              label: t(`shape.${shape}`),
+              label: <span className="flex items-center gap-2">
+                {a.symbols.find(g=>g.category==="flowchart")?.symbols.filter(s=>s.id===shape).map(s=><SymbolThumb key={s.id} symbol={s} width={28} height={28}/>)}
+                <span className="flex flex-col">{t(`shape.${shape}`)}
+                  <span className="text-xs text-muted-foreground">{t(shape==="decision"?"structure.gatewayIf":shape==="bpmn_exclusive"?"structure.gatewayX":"structure.gatewayAll")}</span>
+                </span></span>,
               onPick: () => a.arrange({ kind: "replace_shape", shape, stencil: null }),
             }))}
           />
@@ -447,6 +500,7 @@ export function DiagramTools({
             id: right ? "right" : "down",
             label: t(right ? "cards.right" : "cards.down"),
             disabled: !a.scene?.selection?.fold_handles?.some((h) => !h.upstream && !h.folded),
+            onPreview: (active: boolean) => preview(active ? { kind: "reflow", right } : undefined),
             onPick: () => a.arrange({ kind: "reflow_branch", right }),
           }))}
         />
@@ -486,10 +540,11 @@ export function DiagramTools({
         <TopicNumbers key={"numbers" + item.id} item={item} />
       )}
       {ws.category === "mindmap" && <TopicTools key={"mark" + item.id} item={item} />}
-      {tools.map(({ label, click, hint }) => (
+      {tools.map(({ label, click, hint, probe }) => (
         <button
           key={label}
           title={hint}
+          {...previewEvents(probe)}
           type="button"
           className="rounded-sm px-2 py-1 hover:bg-menu-hover"
           onClick={click}
@@ -730,6 +785,7 @@ export function DiagramMenu({
 }) {
   const [anchor, setAnchor] = useState<{ x: number; y: number }>();
   const trigger = useRef<HTMLButtonElement>(null);
+  const { preview } = useStructurePreview();
   return (
     <>
       <button
@@ -751,7 +807,10 @@ export function DiagramMenu({
         <ContextMenu
           label={label}
           anchor={anchor}
-          onClose={() => setAnchor(undefined)}
+          onClose={() => {
+            if (branchPreview) preview();
+            setAnchor(undefined);
+          }}
           returnFocusTo={trigger}
           items={typeof items === "function" ? items() : items}
         />

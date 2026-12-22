@@ -2336,6 +2336,14 @@ fn pattern_def(id: usize, pattern: &PatternPaint) -> String {
     out
 }
 
+/// 预演使用正式绘制的轮廓、内部记号及旋转镜像，省去文字排版和样式计算。
+pub(super) fn preview_outline(shape: &super::model::ShapeElement) -> (String, String) {
+    let item = base_item(&shape.base, RenderItemKind::Shape);
+    let path = shape_path(Geometry::of(shape), item.width, item.height);
+    let details = super::shapes::shape_details(Geometry::of(shape), item.width, item.height);
+    (format!("{path} {details}"), item_transform(&item, true))
+}
+
 /// 渲染项元素框内的变换串：绕中心旋转 + 镜像，不含位移。
 fn item_local_transform(item: &RenderItem, with_flip: bool) -> String {
     let mut transform = String::new();

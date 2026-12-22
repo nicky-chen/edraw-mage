@@ -1247,7 +1247,9 @@
     "message_queue": "消息队列",
     "api_gateway": "API 网关",
     "identity_service": "身份认证服务",
-    "cache_service": "缓存服务"
+    "cache_service": "缓存服务",
+    "bpmn_start": "开始事件",
+    "bpmn_end": "结束事件"
   },
   "color": {
     "themeColors": "主题颜色",
@@ -2866,6 +2868,30 @@
     "cascade": "后续任务预计调整",
     "chain": "插入箭头步骤",
     "callout": "拖动引线，调整标注位置或换边",
-    "moveKeys": "方向键移动，Shift 加速，回车确认，Esc 取消"
+    "moveKeys": "方向键移动，Shift 加速，回车确认，Esc 取消",
+    "range": "平移日期区间",
+    "dateOrder": "日期须按先后排列，且不能越过相邻事件",
+    "reverse": "反转时间轴",
+    "categoryAbove": "上方添加类别",
+    "categoryBelow": "下方添加类别",
+    "newCategory": "新类别",
+    "previous": "流入",
+    "next": "流出",
+    "background": "仅背景",
+    "withMembers": "容器与成员",
+    "networking": "网络与路由",
+    "equipment": "计算与设备",
+    "security": "安全与身份",
+    "storage": "存储与缓存",
+    "wireless": "无线接入",
+    "service": "应用与消息",
+    "gatewayX": "只选择一个满足条件的出口",
+    "gatewayAll": "同时启动所有出口",
+    "gatewayIf": "按条件选择后续步骤",
+    "auditDoc": "凭证或审计记录",
+    "auditReview": "检查与复核",
+    "auditStore": "保存审计依据",
+    "rowMove": "移动整张表",
+    "comparePoint": "对比数据点"
   }
 }

@@ -9,6 +9,7 @@ import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { TableAction } from "@/lib/types/bindings/TableAction";
 
 import type { TableAggregate } from "@/lib/types/bindings/TableAggregate";
+import { useStructurePreview } from "./StructureTools";
 import { TableStyles } from "./TableStyles";
 import { COLOR_BAND } from "@/lib/colorBand";
 import { readTableFile, saveTableFile } from "@/lib/tableFiles";
@@ -26,6 +27,7 @@ interface Props {
 
 export function TableTools({ scene, group, edit, select }: Props) {
   const { t } = useTranslation();
+  const {hint}=useStructurePreview();
   const [styling, setStyling] = useState(false);
   const [color, setColor] = useState(COLOR_BAND[45]);
   const [open, setOpen] = useState(false);
@@ -215,6 +217,7 @@ export function TableTools({ scene, group, edit, select }: Props) {
         {t("table.edit")}
       </Button>
       {cell&&[false,true].map(column=><Button key={String(column)} size="sm" variant="ghost"
+        {...hint({kind:"insert_cell",group,column,index:column?cell.col+cell.widths.length:cell.row+cell.heights.length})}
         disabled={busy||(column?cols:rows)>=20}
         onClick={()=>void run({kind:"insert",column,index:column?cell.col+cell.widths.length:cell.row+cell.heights.length})}>
         {t(column?"table.right":"table.below")}</Button>)}

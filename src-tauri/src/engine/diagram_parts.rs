@@ -34,6 +34,8 @@ pub enum PartRole {
     Completed,
     Doing,
     Pending,
+    ReportSummary,
+    RetryStep,
     AlarmLevel,
     AlarmCritical,
     AlarmGeneral,
@@ -211,6 +213,104 @@ pub fn add_cause(page: &Page, ids: &[String], title: &str) -> Option<ops::Change
     };
     note.text.content = title.into();
     Some(ops::insert_elements(page, &added))
+}
+
+/// 沿主轴尾端向外延伸。只复制同侧的一个带文字短骨，不改已有类别或原因。
+pub fn add_category(
+    page: &Page,
+    source: &Element,
+    above: bool,
+    title: &str,
+    cause: &str,
+) -> Option<ops::ChangeSet> {
+    if [title, cause]
+        .iter()
+        .any(|s| s.trim().is_empty() || s.chars().count() > 64 || s.chars().any(char::is_control))
+    {
+        return None;
+    }
+    let (_, fish) =
+        member(source, PartRole::Spine).or_else(|| member(source, PartRole::FishHead))?;
+    let spine = page
+        .elements
+        .iter()
+        .find(|e| member(e, PartRole::Spine).is_some_and(|(_, k)| k == fish))?;
+    let free = |e: &Element| {
+        !layers::is_locked(page, e)
+            && !layers::is_hidden(page, e)
+            && e.base().protection.is_empty()
+            && e.base().layer_id == spine.base().layer_id
+    };
+    if !free(spine) || spine.base().rotation != 0. || spine.base().group_id.is_some() {
+        return None;
+    }
+    let axis = element_bounds(spine.base());
+    let (stem, key) = page
+        .elements
+        .iter()
+        .filter_map(|e| {
+            let (_, key) = member(e, PartRole::Stem)?;
+            let anchor = super::geom::to_document(
+                e.base(),
+                super::geom::Point::new(0., e.base().height / 2.),
+            );
+            (axis.expand(1.).contains_point(anchor)
+                && (element_center(e.base()).y < axis.center().y) == above
+                && free(e))
+            .then_some((e, key))
+        })
+        .min_by(|(a, _), (b, _)| a.base().x.total_cmp(&b.base().x))?;
+    let item = |role| {
+        page.elements
+            .iter()
+            .find(|e| member(e, role).is_some_and(|(_, k)| k == key))
+    };
+    let heading = item(PartRole::CauseGroup)?;
+    let twig = item(PartRole::Twig)?;
+    let group = twig.base().group_id.as_ref()?;
+    let note = page
+        .elements
+        .iter()
+        .find(|e| matches!(e, Element::Text(_)) && e.base().group_id.as_ref() == Some(group))?;
+    let originals = [stem, heading, twig, note];
+    if !originals.iter().all(|e| free(e)) {
+        return None;
+    }
+    let outer = originals
+        .iter()
+        .map(|e| element_bounds(e.base()))
+        .reduce(Bounds::union)?;
+    let dx = outer.min_x.min(axis.min_x) - outer.max_x - 16.;
+    if dx >= 0.
+        || page.elements.iter().any(|e| {
+            !layers::is_hidden(page, e)
+                && !matches!(e, Element::Connector(_))
+                && outer
+                    .translate(super::geom::Point::new(dx, 0.))
+                    .intersects(element_bounds(e.base()))
+        })
+    {
+        return None;
+    }
+    let mut added = ops::clone_elements(page, &originals.map(Clone::clone), dx, 0.);
+    let Element::Shape(h) = &mut added[1] else {
+        return None;
+    };
+    h.text.as_mut()?.content = title.into();
+    let Element::Text(t) = &mut added[3] else {
+        return None;
+    };
+    t.text.content = cause.into();
+    let mut elements = page.elements.clone();
+    let b = base_mut(
+        elements
+            .iter_mut()
+            .find(|e| e.base().id == spine.base().id)?,
+    );
+    b.x += dx;
+    b.width -= dx;
+    ops::apply_elements(&mut elements, &ops::insert_elements(page, &added).elements);
+    Some(ops::diff_elements(&page.id, &page.elements, &elements))
 }
 
 fn movable(page: &Page, e: &Element) -> bool {

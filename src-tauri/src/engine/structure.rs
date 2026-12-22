@@ -25,20 +25,52 @@ use symbols::insert;
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/StructureAction.ts")]
 pub enum StructureAction {
-    Fork { yes: String, no: String },
-    Splice { title: String },
-    Chain { title: String },
-    Parent { at: Point, down: bool },
-    Place { at: Point },
-    Radius { at: Point },
-    Callout { at: Point },
-    Event { title: String },
-    Date { at: Point, end: bool },
-    Symbol { role: Role, at: Point },
-    Field { title: String },
-    Range { at: Point },
+    Fork {
+        yes: String,
+        no: String,
+    },
+    Splice {
+        title: String,
+    },
+    Chain {
+        title: String,
+    },
+    Parent {
+        at: Point,
+        down: bool,
+    },
+    Place {
+        at: Point,
+    },
+    Radius {
+        at: Point,
+    },
+    Callout {
+        at: Point,
+    },
+    Event {
+        title: String,
+    },
+    Date {
+        at: Point,
+        end: bool,
+    },
+    Symbol {
+        role: Role,
+        at: Point,
+    },
+    Field {
+        title: String,
+    },
+    Range {
+        at: Point,
+    },
     ReverseTimeline,
-    AddCategory { above:bool, title:String, cause:String },
+    AddCategory {
+        above: bool,
+        title: String,
+        cause: String,
+    },
 }
 /// 只读查询不进入 ArrangeAction。老的操作请求仍直接按原协议读取。
 #[derive(Debug, Deserialize, TS)]
@@ -49,21 +81,38 @@ pub enum StructureProbe {
     Hint(StructureHint),
 }
 #[derive(Debug, Deserialize, TS)]
-#[serde(tag="kind",rename_all="snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/StructureHint.ts")]
 pub enum StructureHint {
-    Candidate { request: super::dto::ConnectedInsertRequest },
-    InsertCell { group:String, column:bool, index:usize },
-    Reflow { right:bool },
-    Inspect { id:String }
+    Candidate {
+        request: super::dto::ConnectedInsertRequest,
+    },
+    InsertCell {
+        group: String,
+        column: bool,
+        index: usize,
+    },
+    Reflow {
+        right: bool,
+    },
+    AtSource {
+        id: String,
+        action: StructureAction,
+    },
+    Inspect {
+        id: String,
+    },
 }
 #[derive(Debug, Default, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/StructurePreview.ts")]
 pub struct StructurePreview {
     pub boxes: Vec<(Bounds, String)>,
     pub target: Option<Bounds>,
-    pub lines: Vec<(String,Option<String>)>,
+    pub lines: Vec<(String, Option<String>)>,
     pub new_area: Option<Bounds>,
+    pub inspection: Option<StructureInfo>,
+    pub target_name: Option<String>,
+    pub outlines: Vec<(String, String)>,
 }
 #[derive(Debug, Default, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/StructureInfo.ts")]
@@ -84,7 +133,12 @@ pub struct StructureInfo {
     pub dates: Option<(Point, Point)>,
     pub range: Option<Point>,
     pub reverse_timeline: bool,
+    pub endpoints: Vec<Bounds>,
+    pub splice: Option<Point>,
+    pub table_origin: Option<Point>,
     pub cascade: Vec<(Bounds, String)>,
+    pub retry_lines: Vec<String>,
+    pub landing_name: Option<String>,
 }
 pub type Info = StructureInfo;
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -220,6 +274,23 @@ fn describe(page: &Page, source: &Element, info: &mut Info) {
     {
         let incoming = b == id;
         let next = if incoming { a } else { b };
+        // 失败分支只走到重新汇入主线的节点，不沿回路再把成功分支点亮。
+        if !incoming && role(nodes[next]) == Some(Role::RetryStep) {
+            info.retry_lines.push(c.base.id.clone());
+            let mut pending = vec![next];
+            let mut visited = HashSet::from([id]);
+            while let Some(key) = pending.pop() {
+                if !visited.insert(key) {
+                    continue;
+                }
+                for &(to, line) in outbound.get(key).into_iter().flatten() {
+                    info.retry_lines.push(line.base.id.clone());
+                    if role(nodes[to]) == Some(Role::RetryStep) {
+                        pending.push(to);
+                    }
+                }
+            }
+        }
         let graph = if incoming { &inbound } else { &outbound };
         let mut trace = Trace {
             label: title(nodes[c.base.id.as_str()]),
@@ -275,12 +346,34 @@ fn describe(page: &Page, source: &Element, info: &mut Info) {
 
 pub fn info(page: &Page, selected: &[&Element], gesture: bool, category: &str) -> Option<Info> {
     let mut out = Info::default();
+    if !gesture {
+        if let Some(first) = selected
+            .first()
+            .filter(|e| matches!(e,Element::Shape(s) if s.table_cell.is_some()))
+        {
+            let group = first.base().group_id.as_ref()?;
+            let cells = page
+                .elements
+                .iter()
+                .filter(|e| e.base().group_id.as_ref() == Some(group));
+            if cells.clone().all(|e| editable(page, e)) {
+                let area = cells.map(|e| bounds(e.base())).reduce(Bounds::union)?;
+                out.table_origin = Some(Point::new(area.min_x, area.min_y));
+            }
+            return (out != Info::default()).then_some(out);
+        }
+    }
     let [e] = selected else { return None };
     if gesture {
         if is_device(page, e) {
             let at = center(e.base());
-            if let Some((change, target)) = plan(page, std::slice::from_ref(&e.base().id), &Action::Place { at }) {
+            if let Some((change, target)) = plan(
+                page,
+                std::slice::from_ref(&e.base().id),
+                &Action::Place { at },
+            ) {
                 out.landing = target;
+                out.landing_name = target.and_then(|b| target_name(page, b));
                 out.slot = change
                     .elements
                     .first()?
@@ -316,6 +409,27 @@ pub fn info(page: &Page, selected: &[&Element], gesture: bool, category: &str) -
             }
         }
     } else {
+        if let Element::Connector(line) = e {
+            if !matches!(category, "common" | "flowchart") {
+                return None;
+            }
+            if let Some((a, b)) = ends(line) {
+                out.endpoints = [a, b]
+                    .into_iter()
+                    .filter_map(|key| ports::find_element(page, key))
+                    .filter(|el| !layers::is_hidden(page, el))
+                    .map(|el| bounds(el.base()))
+                    .collect();
+                if category == "flowchart" && editable(page, e) && line.text.is_none() {
+                    if let super::routing::Route::Polyline(points) =
+                        super::render::route_of(page, line)
+                    {
+                        out.splice = super::routing::polyline_midpoint(&points).map(|(p, _)| p);
+                    }
+                }
+            }
+            return (out != Info::default()).then_some(out);
+        }
         if let Some((p, _)) = chain(page, e) {
             out.chain = Some(p);
         }
@@ -354,36 +468,61 @@ pub fn info(page: &Page, selected: &[&Element], gesture: bool, category: &str) -
     (out != Info::default()).then_some(out)
 }
 
+fn target_name(page: &Page, area: Bounds) -> Option<String> {
+    page.elements
+        .iter()
+        .rev()
+        .find(|e| matches!(e, Element::Shape(_)) && editable(page, e) && bounds(e.base()) == area)
+        .map(title)
+}
+
 pub fn preview(page: &Page, ids: &[String], action: &Action) -> Option<StructurePreview> {
     let (change, target) = plan(page, ids, action)?;
     let mut result = preview_change(page, &change)?;
-    result.target=target;
-    if let Action::Fork{yes,no} = action {
-        for ((_,text),label) in result.boxes.iter_mut().zip([yes,no]) { text.clone_from(label); }
+    result.target = target;
+    result.target_name = target.and_then(|b| target_name(page, b));
+    if let Action::Fork { yes, no } = action {
+        for ((_, text), label) in result.boxes.iter_mut().zip([yes, no]) {
+            text.clone_from(label);
+        }
     }
     Some(result)
 }
 
-pub fn preview_change(page:&Page, change:&ops::ChangeSet)->Option<StructurePreview>{
-    if change.is_empty() {return None;}
-    let mut result=StructurePreview::default();
-    let mut updated=None;
+pub fn preview_change(page: &Page, change: &ops::ChangeSet) -> Option<StructurePreview> {
+    if change.is_empty() {
+        return None;
+    }
+    let mut result = StructurePreview::default();
+    let mut updated = None;
     for c in &change.elements {
-        let Some(e) = c.after.as_ref() else {continue};
-        if let Element::Connector(line)=e {
-            let scene=updated.get_or_insert_with(||{
-                let mut copy=page.clone();
-                ops::apply_elements(&mut copy.elements,&change.elements);
+        let Some(e) = c.after.as_ref() else { continue };
+        if c.before.as_ref() == Some(e) {
+            continue;
+        }
+        if let Element::Connector(line) = e {
+            let scene = updated.get_or_insert_with(|| {
+                let mut copy = page.clone();
+                ops::apply_elements(&mut copy.elements, &change.elements);
                 copy
             });
-            let route=super::render::route_of(scene,line);
-            result.lines.push(super::render::route_paths(&route,Point::new(0.,0.),&line.style));
+            let route = super::render::route_of(scene, line);
+            result.lines.push(super::render::route_paths(
+                &route,
+                Point::new(0., 0.),
+                &line.style,
+            ));
         } else {
-            let area=bounds(e.base());
-            if c.before.is_none() {
-                result.new_area=Some(result.new_area.map_or(area,|old|old.union(area)));
+            let area = bounds(e.base());
+            if let Element::Shape(s) = e {
+                if c.before.is_none() || s.base.timeline.is_some() {
+                    result.outlines.push(super::render::preview_outline(s));
+                }
             }
-            result.boxes.push((area,title(e)));
+            if c.before.is_none() {
+                result.new_area = Some(result.new_area.map_or(area, |old| old.union(area)));
+            }
+            result.boxes.push((area, title(e)));
         }
     }
     Some(result)
@@ -418,9 +557,13 @@ pub fn plan(
         Action::Radius { at } => radius(page, source, *at)?,
         Action::Callout { at } => super::timeline::callout(page, source, *at)?,
         Action::Event { title } => super::timeline::insert_after(page, source, title)?,
-        Action::Range {at} => super::timeline::shift_range(page,source,*at)?,
-        Action::ReverseTimeline => super::timeline::reverse_arrow(page,source)?,
-        Action::AddCategory{above,title,cause}=>super::diagram_parts::add_category(page,source,*above,title,cause)?,
+        Action::Range { at } => super::timeline::shift_range(page, source, *at)?,
+        Action::ReverseTimeline => super::timeline::reverse_arrow(page, source)?,
+        Action::AddCategory {
+            above,
+            title,
+            cause,
+        } => super::diagram_parts::add_category(page, source, *above, title, cause)?,
         Action::Date { at, end } => super::timeline::drag_date(page, source, *at, *end)?,
         Action::Field { .. } => return None,
         Action::Symbol { .. } => return None,

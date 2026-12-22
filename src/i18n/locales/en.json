@@ -1247,7 +1247,9 @@
     "message_queue": "Message queue",
     "api_gateway": "API gateway",
     "identity_service": "Identity service",
-    "cache_service": "Cache service"
+    "cache_service": "Cache service",
+    "bpmn_start": "Start event",
+    "bpmn_end": "End event"
   },
   "color": {
     "themeColors": "Theme Colors",
@@ -2866,6 +2868,30 @@
     "cascade": "Projected changes to successors",
     "chain": "Insert arrow step",
     "callout": "Drag to reposition or flip the callout",
-    "moveKeys": "Use arrows to move, Shift for larger steps, Enter to apply, Esc to cancel"
+    "moveKeys": "Use arrows to move, Shift for larger steps, Enter to apply, Esc to cancel",
+    "range": "Move date range",
+    "dateOrder": "Dates must stay in order between neighboring events",
+    "reverse": "Reverse timeline",
+    "categoryAbove": "Add upper category",
+    "categoryBelow": "Add lower category",
+    "newCategory": "New category",
+    "previous": "Incoming",
+    "next": "Outgoing",
+    "background": "Background only",
+    "withMembers": "Container and members",
+    "networking": "Networking",
+    "equipment": "Compute and devices",
+    "security": "Security and identity",
+    "storage": "Storage and cache",
+    "wireless": "Wireless",
+    "service": "Applications and messaging",
+    "gatewayX": "Take one matching branch",
+    "gatewayAll": "Take all branches in parallel",
+    "gatewayIf": "Choose a step by condition",
+    "auditDoc": "Evidence or audit record",
+    "auditReview": "Review and validation",
+    "auditStore": "Archive evidence",
+    "rowMove": "Move entire table",
+    "comparePoint": "Compare data point"
   }
 }

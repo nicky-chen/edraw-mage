@@ -16,6 +16,9 @@ import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { StructureAction } from "@/lib/types/bindings/StructureAction";
+import type { StructureInfo } from "@/lib/types/bindings/StructureInfo";
+import { itemTransform } from "@/rendering/SvgScene";
+import type { StructureProbe } from "@/lib/types/bindings/StructureProbe";
 import type { StructurePreview } from "@/lib/types/bindings/StructurePreview";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import { RelatedPaths } from "./SelectionFeedback";
@@ -25,7 +28,8 @@ type State = {
   follow?: Follow;
   trace: (next?: Follow) => void;
   ghost?: StructurePreview | null;
-  preview: (action?: StructureAction) => void;
+  requested?: StructureProbe;
+  preview: (action?: StructureProbe) => void;
   run: (action: StructureAction) => void;
 };
 const Context = createContext<State>({ trace: () => {}, preview: () => {}, run: () => {} });
@@ -50,14 +54,18 @@ export function StructureProvider({
   );
   const requests = useRef({ epoch: 0, frame: 0 });
   const [selection, setFollow] = useState<{ scope: typeof scope; value: Follow }>();
-  const [pending, set] = useState<{ scope: typeof scope; value: StructurePreview | null }>();
+  const [pending, set] = useState<{
+    scope: typeof scope;
+    action: StructureProbe;
+    value: StructurePreview | null;
+  }>();
   const follow = selection?.scope === scope ? selection.value : undefined;
   const ghost = pending?.scope === scope ? pending.value : undefined;
   const trace = (next?: Follow) =>
     setFollow((prev) =>
       next ? { scope, value: { ...next, nonce: (prev?.value.nonce ?? 0) + 1 } } : undefined,
     );
-  const preview = (action?: StructureAction) => {
+  const preview = (action?: StructureProbe) => {
     const ticket = ++requests.current.epoch;
     cancelAnimationFrame(requests.current.frame);
     if (!action) {
@@ -67,10 +75,10 @@ export function StructureProvider({
     requests.current.frame = requestAnimationFrame(() => {
       void structurePreview(action)
         .then((value) => {
-          if (ticket === requests.current.epoch) set({ scope, value });
+          if (ticket === requests.current.epoch) set({ scope, action, value });
         })
         .catch(() => {
-          if (ticket === requests.current.epoch) set({ scope, value: null });
+          if (ticket === requests.current.epoch) set({ scope, action, value: null });
         });
     });
   };
@@ -87,7 +95,44 @@ export function StructureProvider({
     };
   }, []);
   return (
-    <Context.Provider value={{ follow, trace, ghost, preview, run }}>{children}</Context.Provider>
+    <Context.Provider
+      value={{
+        follow,
+        trace,
+        ghost,
+        preview,
+        run,
+        requested: pending?.scope === scope ? pending.action : undefined,
+      }}
+    >
+      {children}
+    </Context.Provider>
+  );
+}
+
+export function useStructurePreview() {
+  const { preview, run } = useContext(Context);
+  const hint = (action?: StructureProbe) =>
+    action
+      ? {
+          onPointerEnter: () => preview(action),
+          onPointerLeave: () => preview(),
+          onFocus: () => preview(action),
+          onBlur: () => preview(),
+          onPointerDown: () => preview(),
+        }
+      : {};
+  return { preview, run, hint };
+}
+
+export function TimelineDirection() {
+  const { t } = useTranslation();
+  const { hint, run } = useStructurePreview();
+  const action = { kind: "reverse_timeline" } as const;
+  return (
+    <button type="button" {...hint(action)} className={button} onClick={() => run(action)}>
+      {t("structure.reverse")}
+    </button>
   );
 }
 
@@ -120,6 +165,8 @@ export function StructureTools({ item }: { item: RenderItem }) {
     </button>
   );
   const options = info?.paths ?? [];
+  const audit = ws.subcategory === "audit";
+  const members = scene.selection?.members;
   const play = (key: string) => {
     if (key === "") {
       trace();
@@ -134,6 +181,28 @@ export function StructureTools({ item }: { item: RenderItem }) {
   };
   return (
     <>
+      {members?.length && (category === "architecture" || category === "network") ? (
+        <span className="self-center px-2 text-muted-foreground">
+          {t(item.group_id ? "structure.withMembers" : "structure.background")}
+        </span>
+      ) : null}
+      {audit && item.kind === "shape" && (
+        <span className="self-center px-2 text-muted-foreground">
+          {t(
+            item.shape === "document" || item.shape === "multi_document"
+              ? "structure.auditDoc"
+              : item.shape === "stored_data" || item.shape === "cylinder"
+                ? "structure.auditStore"
+                : "structure.auditReview",
+          )}
+        </span>
+      )}
+      {ws.subcategory === "data" && options.length > 0 && (
+        <span className="self-center px-1 text-primary">
+          {item.raw_text} · {t("structure.previous")} {options.filter((p) => p.incoming).length} /{" "}
+          {t("structure.next")} {options.filter((p) => !p.incoming).length}
+        </span>
+      )}
       {flow &&
         item.kind === "connector" &&
         scene.selection?.bound_ends?.every(Boolean) &&
@@ -237,7 +306,238 @@ function Frame({ box, label, active }: { box: Bounds; label?: string; active?: b
     </g>
   );
 }
-type HandleKind = "place" | "parent" | "radius" | "callout" | "start" | "end" | "event" | "chain";
+function PreviewOverlay({ ghost }: { ghost: StructurePreview }) {
+  return (
+    <>
+      {ghost?.target && <Frame active box={ghost.target} label={ghost.target_name ?? undefined} />}
+      {ghost && (
+        <g data-canvas="operation-preview" pointerEvents="none">
+          {ghost.new_area && !ghost.lines.length && <Frame active box={ghost.new_area} />}
+          {ghost.outlines?.map(([d, transform], i) => (
+            <path
+              key={i}
+              d={d}
+              transform={transform}
+              className="fill-primary stroke-primary"
+              fillOpacity={0.08}
+              strokeWidth={1.5}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {ghost.lines.map(([line, arrow], i) => (
+            <g key={i}>
+              <path
+                d={line}
+                className="stroke-primary"
+                fill="none"
+                strokeDasharray="5 3"
+                strokeWidth={2}
+                vectorEffect="non-scaling-stroke"
+              />
+              {arrow && <path d={arrow} className="fill-primary stroke-primary" />}
+            </g>
+          ))}
+        </g>
+      )}
+      {ghost?.boxes.map(([b, title], i) => (
+        <Frame key={i} box={b} label={title} />
+      ))}
+    </>
+  );
+}
+
+/** 只向引擎查询当前停留的对象。移出或开始手势时忽略迟到的响应。 */
+export function WorkspaceHover({
+  scene,
+  item,
+  zoom,
+  insert,
+}: {
+  scene: SceneDto;
+  item: RenderItem;
+  zoom: number;
+  insert: (action: StructureAction) => void;
+}) {
+  const { t } = useTranslation();
+  const { follow, ghost } = useContext(Context);
+  const { view, nestedPick } = useEditorActions();
+  const ws = scene.doc.workspace;
+  const [inspection, show] = useState<StructurePreview>();
+  const info = inspection?.inspection;
+  const [intent, setIntent] = useState<StructureAction>();
+  const [landing, setLanding] = useState<StructurePreview>();
+  useEffect(() => {
+    if (!intent) return;
+    let active = true;
+    const cancel = () => {
+      setIntent(undefined);
+      setLanding(undefined);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        cancel();
+      }
+    };
+    window.addEventListener("keydown", esc, true);
+    void structurePreview({ kind: "at_source", id: item.id, action: intent })
+      .then((value) => {
+        if (active) setLanding(value ?? undefined);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      window.removeEventListener("keydown", esc, true);
+    };
+  }, [item.id, intent]);
+  const enabled =
+    ws &&
+    (ws.category === "flowchart" ||
+      item.timeline_field ||
+      ws.category === "architecture" ||
+      ws.category === "network");
+  useEffect(() => {
+    if (!enabled || !ws) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void structurePreview({ kind: "inspect", id: item.id })
+        .then((v) => {
+          if (live) show(v ?? undefined);
+        })
+        .catch(() => {});
+    }, 180);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [item, ws, enabled]);
+  if (!info || !ws || follow || ghost || scene.selection?.ids.includes(item.id)) return null;
+  const gate = ws.template === "assemble" && item.shape === "process";
+  const out = info.paths.filter((p) => !p.incoming);
+  const wiring = ws.category === "network" || ws.category === "architecture";
+  const hot = ws.subcategory === "creative" ? info.splice : null;
+  const gap = hot ?? info.chain ?? info.gap;
+  const add: StructureAction = hot
+    ? { kind: "splice", title: t("structure.step") }
+    : info.chain
+      ? { kind: "chain", title: t("structure.step") }
+      : { kind: "event", title: t("structure.newEvent") };
+  return (
+    <g data-canvas="workspace-hover" pointerEvents="none">
+      {inspection?.target && !nestedPick && (
+        <Frame
+          box={inspection.target}
+          label={t(item.group_id ? "structure.withMembers" : "structure.background")}
+        />
+      )}
+      {!view.animateFlow && (wiring || out.length > 0) && (
+        <RelatedPaths
+          scene={scene}
+          zoom={zoom}
+          idsOverride={(wiring ? info.paths : out).map((p) => p.lines[0])}
+        />
+      )}
+      {ws.category === "flowchart" &&
+        out.length > 1 &&
+        out.map((p) => <Frame key={p.lines[0]} box={p.target} label={p.label} />)}
+      {gate &&
+        info.ports.slice(0, 4).map(([p], i) => (
+          <g key={i} transform={`translate(${p.x} ${p.y}) scale(${1 / zoom})`}>
+            <text
+              textAnchor="middle"
+              x={[0, 38, 0, -38][i]}
+              y={[-23, 4, 31, 4][i]}
+              className="fill-primary stroke-background text-xs font-medium"
+              strokeWidth={3}
+              paintOrder="stroke"
+            >
+              {t("structure." + ["control", "output", "mechanism", "input"][i])}
+            </text>
+          </g>
+        ))}
+      {landing && <PreviewOverlay ghost={landing} />}
+      {gap && !item.locked && !item.protection && (
+        <g
+          data-element-id={item.id}
+          data-insert-gap={add.kind}
+          onPointerEnter={() => setIntent(add)}
+          onPointerLeave={() => {
+            setIntent(undefined);
+            setLanding(undefined);
+          }}
+          onPointerMove={(e) => {
+            if (!e.buttons) e.stopPropagation();
+          }}
+          transform={`translate(${gap.x} ${gap.y}) scale(${1 / zoom})`}
+          pointerEvents="all"
+          className="cursor-pointer"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            if (e.button === 0) insert(add);
+          }}
+        >
+          <title>{t("structure." + add.kind)}</title>
+          <circle r={11} className="fill-background stroke-primary" strokeWidth={2} />
+          <Plus className="text-primary" size={15} x={-7.5} y={-7.5} />
+        </g>
+      )}
+    </g>
+  );
+}
+
+export function RelationLabels({ scene, edit }: { scene: SceneDto; edit: (id: string) => void }) {
+  return (
+    <g data-canvas="relation-words">
+      {scene.items
+        .filter(
+          (e) =>
+            e.kind === "connector" &&
+            e.raw_text &&
+            !e.locked &&
+            !e.protection?.text &&
+            !e.protection?.select,
+        )
+        .map((e) => (
+          <g key={e.id} transform={itemTransform(e, true)}>
+            {e.text.map((line, i) => (
+              <rect
+                key={i}
+                role="button"
+                tabIndex={0}
+                aria-label={e.raw_text ?? undefined}
+                data-element-id={e.id}
+                x={line.x}
+                y={line.y}
+                width={line.width}
+                height={line.style.font_size}
+                transform={`translate(0 ${-line.style.font_size / 2})`}
+                className="cursor-text fill-transparent hover:fill-primary/10 focus:stroke-primary"
+                onPointerDown={(ev) => {
+                  if (ev.button === 0 && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
+                    ev.stopPropagation();
+                    ev.preventDefault();
+                    edit(e.id);
+                  }
+                }}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter") {
+                    ev.stopPropagation();
+                    ev.preventDefault();
+                    edit(e.id);
+                  }
+                }}
+              />
+            ))}
+          </g>
+        ))}
+    </g>
+  );
+}
+
+type HandleKind =
+  "range" | "place" | "parent" | "radius" | "callout" | "start" | "end" | "event" | "chain";
 export function StructureLayer({
   scene,
   zoom,
@@ -248,7 +548,8 @@ export function StructureLayer({
   toDoc: (p: { clientX: number; clientY: number }) => Point;
 }) {
   const { t } = useTranslation();
-  const { trace, follow, ghost, preview, run } = useContext(Context);
+  const { view } = useEditorActions();
+  const { trace, follow, ghost, preview, run, requested } = useContext(Context);
   const sel = scene.selection;
   const info = sel?.structure;
   const ws = scene.doc.workspace;
@@ -351,7 +652,11 @@ export function StructureLayer({
         onPointerLeave={() => {
           if (!drag.current) preview();
         }}
+        onFocus={() => {
+          if (kind === "event" || kind === "chain") preview(action(kind, p));
+        }}
         onBlur={() => {
+          if (kind === "event" || kind === "chain") preview();
           if (cursor?.kind === kind) {
             moveCursor(undefined);
             preview();
@@ -386,7 +691,7 @@ export function StructureLayer({
             run(action(kind, p));
           }
           if (
-            ["start", "end", "radius"].includes(kind) &&
+            ["start", "end", "radius", "range"].includes(kind) &&
             ["ArrowLeft", "ArrowRight"].includes(e.key)
           ) {
             e.stopPropagation();
@@ -397,6 +702,10 @@ export function StructureLayer({
       >
         <title>
           {t("structure." + kind)}
+          {(kind === "start" || kind === "end") &&
+            " · " +
+              (sel.timeline?.rows[(sel.timeline.focus_row ?? 0) + (kind === "end" ? 1 : 0)]?.date ??
+                "")}
           {movable ? " · " + t("structure.moveKeys") : ""}
         </title>
         <circle className="fill-primary stroke-background" strokeWidth={2} r={11} />
@@ -409,6 +718,27 @@ export function StructureLayer({
   const show = !scene.gesture_token && !sel.all_locked && !item?.protection;
   return (
     <>
+      {!view.highlightFlow && !follow && !ghost && !scene.gesture_token && item && info && (
+        <SelectionCues scene={scene} info={info} item={item} zoom={zoom} />
+      )}
+      {show && info?.table_origin && item?.group_id && (
+        <g
+          data-table-move={item.group_id}
+          className="cursor-move"
+          transform={`translate(${info.table_origin.x} ${info.table_origin.y}) scale(${1 / zoom}) translate(-15 -15)`}
+        >
+          <title>{t("structure.rowMove")}</title>
+          <circle r={11} className="fill-background stroke-primary" />
+          <Move size={14} x={-7} y={-7} className="text-primary" pointerEvents="none" />
+        </g>
+      )}
+      {ws?.subcategory === "concept" &&
+        info?.endpoints.map((b, i) => <Frame key={i} box={b} active />)}
+      {!follow &&
+        ws?.category === "flowchart" &&
+        info?.paths
+          .filter((p) => !p.incoming && p.label)
+          .map((path) => <Frame key={path.lines[0]} box={path.target} label={path.label} />)}
       {follow && (
         <RelatedPaths key={follow.nonce} scene={scene} zoom={zoom} idsOverride={follow.ids} play />
       )}
@@ -423,12 +753,9 @@ export function StructureLayer({
           />
         ))}
       {follow?.box && <Frame active box={follow.box} />}
-      {info?.landing && <Frame active box={info.landing} />}
+      {info?.landing && <Frame active box={info.landing} label={info.landing_name ?? undefined} />}
       {info?.slot && <Frame box={info.slot} />}
-      {ghost?.target && <Frame active box={ghost.target} />}
-      {ghost?.boxes.map(([b, title], i) => (
-        <Frame key={i} box={b} label={title} />
-      ))}
+      {ghost && <PreviewOverlay ghost={ghost} />}
       {ghost === null && (
         <text
           pointerEvents="none"
@@ -440,7 +767,11 @@ export function StructureLayer({
           dy="-2em"
           textAnchor="middle"
         >
-          {t("structure.refused")}
+          {t(
+            requested?.kind === "range" || requested?.kind === "date"
+              ? "structure.dateOrder"
+              : "structure.refused",
+          )}
         </text>
       )}
       {!!info?.cascade.length && (
@@ -482,6 +813,7 @@ export function StructureLayer({
         ))}
       {show && info?.chain && grip("chain", info.chain)}
       {show && info?.gap && grip("event", info.gap)}
+      {show && info?.range && grip("range", { x: info.range.x, y: info.range.y + 26 / zoom })}
       {show &&
         info?.dates &&
         info.dates.map((p, i) => grip(i ? "end" : "start", { x: p.x, y: p.y + 19 / zoom }))}
@@ -491,6 +823,39 @@ export function StructureLayer({
         (info?.place || (info?.parent && (ws?.category === "org" || ws?.category === "mindmap"))) &&
         grip(info.place ? "place" : "parent", { x: handle.x + 16 / zoom, y: handle.y - 16 / zoom })}
     </>
+  );
+}
+
+function SelectionCues({
+  scene,
+  info,
+  item,
+  zoom,
+}: {
+  scene: SceneDto;
+  info: StructureInfo;
+  item: RenderItem;
+  zoom: number;
+}) {
+  const [expired, expire] = useState(false);
+  const summary = item.diagram_part?.role === "report_summary";
+  const template = scene.doc.workspace?.template;
+  useEffect(() => {
+    if (!summary) return;
+    const timer = window.setTimeout(() => expire(true), 2200);
+    return () => window.clearTimeout(timer);
+  }, [summary]);
+  let ids = info.retry_lines ?? [];
+  if (summary && !expired) ids = info.paths.filter((p) => p.incoming).flatMap((p) => p.lines);
+  else if (template === "arch_microservice" || item.diagram_part?.role === "matrix_member")
+    ids = info.paths.map((p) => p.lines[0]);
+  else if (template === "net_security" && (item.shape === "shield" || item.shape === "firewall"))
+    ids = info.crossing;
+  if (!ids.length) return null;
+  return (
+    <g data-canvas="selection-cues">
+      <RelatedPaths scene={scene} idsOverride={ids} zoom={zoom} play={summary} />
+    </g>
   );
 }
 

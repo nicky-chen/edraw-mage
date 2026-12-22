@@ -738,9 +738,9 @@ export function localAi(req: AiRequest) {
 export function smartPreview(req: Extract<ArrangeRequest["action"], { kind: "smart_shape" }>) {
   return call<PagePreview | null>("smart_preview", { req });
 }
-import type { StructureAction } from "./types/bindings/StructureAction";
+import type { StructureProbe } from "./types/bindings/StructureProbe";
 import type { StructurePreview } from "./types/bindings/StructurePreview";
-export function structurePreview(req:StructureAction){
+export function structurePreview(req:StructureProbe){
  return call<StructurePreview|null>("structure_preview",{req});
 }
 export function layoutPreview(req:LayoutPlan){

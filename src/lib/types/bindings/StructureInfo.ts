@@ -3,4 +3,4 @@ import type { Bounds } from "./Bounds";
 import type { Point } from "./Point";
 import type { Trace } from "./Trace";
 
-export type StructureInfo = { paths: Array<Trace>, crossing: Array<string>, ports: Array<[Point, boolean]>, slots: Array<[Bounds, boolean]>, parent: boolean, place: boolean, owner: string | null, radius: Point | null, pin: Point | null, gap: Point | null, chain: Point | null, landing: Bounds | null, slot: Bounds | null, dates: [Point, Point] | null, cascade: Array<[Bounds, string]>, };
+export type StructureInfo = { paths: Array<Trace>, crossing: Array<string>, ports: Array<[Point, boolean]>, slots: Array<[Bounds, boolean]>, parent: boolean, place: boolean, owner: string | null, radius: Point | null, pin: Point | null, gap: Point | null, chain: Point | null, landing: Bounds | null, slot: Bounds | null, dates: [Point, Point] | null, range: Point | null, reverse_timeline: boolean, endpoints: Array<Bounds>, splice: Point | null, table_origin: Point | null, cascade: Array<[Bounds, string]>, retry_lines: Array<string>, landing_name: string | null, };

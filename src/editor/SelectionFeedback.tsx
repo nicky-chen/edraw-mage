@@ -192,6 +192,7 @@ export function BranchPreview({ scene }: { scene: SceneDto }) {
   return (
     <g
       data-canvas="branch-preview"
+      data-brace={scene.doc.workspace?.template === "mind_brace" ? "" : undefined}
       pointerEvents="none"
       aria-hidden
       className="stroke-primary fill-primary"

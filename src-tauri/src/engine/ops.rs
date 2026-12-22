@@ -1913,6 +1913,8 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
             matches!(
                 part.role,
                 PartRole::Column
+                    | PartRole::Spine
+                    | PartRole::Stem
                     | PartRole::Tier
                     | PartRole::Host
                     | PartRole::Coverage
