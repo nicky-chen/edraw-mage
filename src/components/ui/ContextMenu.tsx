@@ -36,6 +36,7 @@ export interface MenuCheckbox {
   shortcut?: string;
   disabled?: boolean;
   checked: boolean;
+  onPreview?: (active: boolean) => void;
   /** 选中后要做的动作；没有就只是收起菜单（状态由调用方的数据决定）。 */
   onPick?: () => void;
 }
@@ -196,11 +197,11 @@ function MenuRow({
       tabIndex={-1}
       onPointerEnter={(event) => {
         onHover(row, event.currentTarget);
-        if (row.kind === "item" && !disabled) row.onPreview?.(true);
+        if (!submenu && !disabled) row.onPreview?.(true);
       }}
-      onPointerLeave={() => { if (row.kind === "item") row.onPreview?.(false); }}
-      onFocus={() => { if (row.kind === "item" && !disabled) row.onPreview?.(true); }}
-      onBlur={() => { if (row.kind === "item") row.onPreview?.(false); }}
+      onPointerLeave={() => { if (!submenu) row.onPreview?.(false); }}
+      onFocus={() => { if (!submenu && !disabled) row.onPreview?.(true); }}
+      onBlur={() => { if (!submenu) row.onPreview?.(false); }}
       onClick={(event) => {
         event.stopPropagation();
         onPick(row, event.currentTarget);

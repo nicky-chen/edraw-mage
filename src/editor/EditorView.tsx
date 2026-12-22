@@ -6,7 +6,7 @@ import { SpellDialog } from "@/ribbon/SpellDialog";
 import {branchShortcut} from "@/lib/shortcuts";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import { TableTools } from "./TableTools";
-import { DiagramTools, SmartShapeTools, PhotoMenu,DiagramMenu } from "./DiagramTools";
+import { DiagramTools, SmartShapeTools, PhotoMenu, TimelineIconMenu } from "./DiagramTools";
 import { defaultGroups, workspaceLibrary } from "@/lib/templateWorkspace";
 import { cn } from "@/lib/utils";
 import { VectorTextDialog } from "@/ribbon/VectorTextDialog";
@@ -1811,10 +1811,7 @@ export function EditorView({
                   <PhotoMenu key={selectionFocus.id} item={selectionFocus} arrange={action=>session.arrange(action,zoom)}/>}
                 {selectionFocus?.timeline_field?.role==="icon" && selectionFocus.shape && <span className="px-1 text-muted-foreground">{t("shape."+selectionFocus.shape)}</span>}
                 {selectionCount===1&&selectionFocus?.timeline_field?.role==="icon"&&!selectionFocus.locked&&!selectionFocus.protection?.style&&
-                  <DiagramMenu label={t("interaction.icon")} items={(["star5","diamond","rectangle","star6","circle","flag","hexagon"] as const).map(shape=>({
-                    id:shape,kind:"checkbox",checked:selectionFocus.shape===shape,label:t("shape."+shape),
-                    onPick:()=>void session.arrange({kind:"replace_shape",shape,stencil:null},zoom)
-                  }))}/>}
+                  <TimelineIconMenu item={selectionFocus} />}
               </div>
             )}
             {selectionCount===1 && selectionFocus && !scene?.selection?.smart?.rule && !scene?.gesture_token && !scene?.selection?.timeline && !selectionFocus.table_cell && !editingId && workspace && tool==="select" && (
@@ -1941,7 +1938,7 @@ export function EditorView({
           }} />
         )}
         {editTimeline && scene?.selection?.timeline && (
-          <TimelineEditor key={scene.selection.timeline.series} data={scene.selection.timeline}
+          <TimelineEditor key={scene.selection.timeline.series} data={scene.selection.timeline} role={selectionFocus?.timeline_field?.role}
             apply={async data=>!!(await session.arrange({kind:"timeline",data},zoom))}
             close={()=>setEditTimeline(false)} />
         )}

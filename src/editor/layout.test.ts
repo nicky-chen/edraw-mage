@@ -1,6 +1,6 @@
 import { DEFAULT_VIEW } from "@/lib/editorActions";
 import { readGridNumbers } from "@/lib/gridSettings";
-import { gridSpacing, marginGuide } from "./layout";
+import { gridSpacing, marginGuide, roomForHoverPorts } from "./layout";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -397,4 +397,12 @@ it("固定标题在本行下边界退场，下一行接替", () => {
   expect(pinnedTitleY(visible,0,120,12)).toBe(60);
   expect(pinnedTitleY(visible,0,68,12)).toBe(56);
   expect(pinnedTitleY(visible,0,60,12)).toBeNull();
+});
+
+it("小图形的悬停胶点给中心点选让位，放大后恢复", () => {
+  const icon = { width: 32, height: 30 };
+  expect(roomForHoverPorts(icon, 0.27)).toBe(false);
+  expect(roomForHoverPorts(icon, 0.42)).toBe(false);
+  expect(roomForHoverPorts(icon, 1)).toBe(true);
+  expect(roomForHoverPorts({ width: 14, height: 60 }, 2)).toBe(true);
 });

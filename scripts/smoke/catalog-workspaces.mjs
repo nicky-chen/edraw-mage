@@ -102,7 +102,19 @@ async function checkSample(p, scene, call) {
       await p.keyboard.press("Escape");
       await compare.waitFor({ state: "detached" });
     } else if (subcategory === "timeline") {
-      await btn("编辑时间线").waitFor();
+      await btn("编辑时间线").click();
+      const dialog = p.getByRole("dialog", { name: "编辑时间线" });
+      const previewPane = dialog.getByRole("region", { name: "时间线预览" });
+      const date = dialog.getByLabel("日期 2", { exact: true });
+      assert(await date.evaluate((input) => document.activeElement === input), template);
+      const dates = previewPane.locator('[data-timeline-field="date"]');
+      await dates.first().waitFor();
+      assert.equal(await dates.count(), node.timeline_field.count, template);
+      const draft = dialog.getByLabel("事件 2", { exact: true });
+      await draft.fill("预览");
+      await previewPane.locator("svg").getByText("预览", { exact: true }).waitFor();
+      await dialog.getByRole("button", { name: "取消" }).click();
+      await dialog.waitFor({ state: "hidden" });
       probe = stage.locator("[data-structure=event]");
     } else if (table) {
       await toolbar.waitFor();

@@ -408,7 +408,7 @@ export default function App() {
           },
         }}
       >
-        <div className="relative flex h-full flex-col overflow-hidden bg-background">
+        <div className="relative flex h-full flex-col overflow-clip bg-background">
           <TitleBar
             docs={orderedTabs}
             commands={tabCommands}

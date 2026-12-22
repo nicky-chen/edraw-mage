@@ -1933,7 +1933,10 @@
     "title": "Insert timeline",
     "h": "Horizontal timelines",
     "v": "Vertical timelines",
-    "library": "Also open the timeline library"
+    "library": "Also open the timeline library",
+    "preview": "Timeline preview",
+    "detail": "Actual size",
+    "fit": "Fit to view"
   },
   "fields": {
     "number": "Page number format",

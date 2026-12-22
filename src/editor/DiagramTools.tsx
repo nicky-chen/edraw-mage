@@ -774,12 +774,47 @@ export function PhotoMenu({
   );
 }
 
+export function TimelineIconMenu({item}: {item: RenderItem}) {
+  const { t } = useTranslation();
+  const { symbols, arrange } = useEditorActions();
+  const { preview } = useStructurePreview();
+  const catalog = symbols.flatMap((group) => group.symbols);
+  const choices = ["star5", "diamond", "rectangle", "star6", "circle", "flag", "hexagon"] as const;
+  return (
+    <DiagramMenu
+      clearPreview
+      label={t("interaction.icon")}
+      items={choices.map((shape) => {
+        const symbol = catalog.find((entry) => entry.id === shape);
+        return {
+          id: shape,
+          kind: "checkbox",
+          checked: item.shape === shape,
+          label: (
+            <span className="flex items-center gap-2">
+              {symbol && <SymbolThumb symbol={symbol} width={22} height={18} />}
+              {t("shape." + shape)}
+            </span>
+          ),
+          onPreview: (active: boolean) =>
+            preview(active && item.shape !== shape ? {kind: "timeline_icon", shape} : undefined),
+          onPick: () => {
+            if (item.shape !== shape) arrange({kind: "replace_shape", shape, stencil: null});
+          },
+        };
+      })}
+    />
+  );
+}
+
 export function DiagramMenu({
   branchPreview,
+  clearPreview = branchPreview,
   label,
   items,
 }: {
   branchPreview?: boolean;
+  clearPreview?: boolean;
   label: string;
   items: ContextMenuEntry[] | (() => ContextMenuEntry[]);
 }) {
@@ -808,7 +843,7 @@ export function DiagramMenu({
           label={label}
           anchor={anchor}
           onClose={() => {
-            if (branchPreview) preview();
+            if (clearPreview) preview();
             setAnchor(undefined);
           }}
           returnFocusTo={trigger}

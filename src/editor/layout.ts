@@ -8,6 +8,11 @@ export function symbolAtPointer(x: number, y: number, size?: PageSize) {
   return { x: Math.round(x - width / 2), y: Math.round(y - height / 2), width, height };
 }
 
+/** 悬停胶点的热区半径为 10 屏幕像素，中心至少留出 8 像素用于直接点选。 */
+export function roomForHoverPorts(item: PageSize, zoom: number): boolean {
+  return Math.min(item.width, item.height) * zoom >= 28;
+}
+
 /** 页面尺寸（pt）。 */
 export interface PageSize {
   width: number;

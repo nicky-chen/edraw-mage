@@ -50,6 +50,18 @@ try {
     await btn("下移事件 1").click();
     assert.equal(await field("事件 2").inputValue(), "取消测试");
     assert.equal(await field("日期 1").inputValue(), "2028-02-29");
+    const draft = modal.getByRole("region", { name: "时间线预览" });
+    await draft.locator("svg").getByText("取消测试", { exact: true }).waitFor();
+    assert(await field("事件 2").evaluate((input) => input === document.activeElement));
+    await draft.locator('[data-timeline-field="event"]').nth(3).click();
+    assert(await field("事件 4").evaluate((input) => input === document.activeElement));
+    await draft.locator('[data-timeline-field="date"]').nth(2).click();
+    assert(await field("日期 3").evaluate((input) => input === document.activeElement));
+    await btn("查看原尺寸").click();
+    await btn("显示全图").click();
+    const unchanged = await call("scene_get", { zoom: 1 });
+    assert.deepEqual(unchanged.items, first.items);
+    assert.deepEqual(unchanged.history, first.history);
     await btn("取消").click();
     await edit();
     assert.equal(await field("事件 1").inputValue(), before.rows[0].event);
@@ -65,6 +77,7 @@ try {
     assert.equal(await field("备注 2").inputValue(), "评估");
     await btn("上移事件 8").click();
     assert.equal(await field("日期 7").inputValue(), "2028-08-31");
+    await draft.locator("svg").getByText("启动会", { exact: true }).waitFor();
     if (process.env.EM_SHOTS)
       await page.screenshot({ path: join(process.env.EM_SHOTS, "timeline-data.png") });
     const changed = await after("arrange", () =>

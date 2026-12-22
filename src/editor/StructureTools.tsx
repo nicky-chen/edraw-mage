@@ -125,6 +125,12 @@ export function useStructurePreview() {
   return { preview, run, hint };
 }
 
+/** 小图标试换期间让出原位置，收起菜单后选区和手柄原样恢复。 */
+export function SelectionDuringPreview({ children }: { children: ReactNode }) {
+  const { requested, ghost } = useContext(Context);
+  return requested?.kind === "timeline_icon" && ghost ? null : <>{children}</>;
+}
+
 export function TimelineDirection() {
   const { t } = useTranslation();
   const { hint, run } = useStructurePreview();
@@ -587,7 +593,11 @@ export function StructureLayer({
       preview();
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || (!drag.current && !cursor && !follow && ghost === undefined))
+      if (
+        e.key !== "Escape" ||
+        (e.target instanceof Element && e.target.closest('[role="menu"]')) ||
+        (!drag.current && !cursor && !follow && ghost === undefined)
+      )
         return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -780,7 +790,21 @@ export function StructureLayer({
       {follow?.box && <Frame active box={follow.box} />}
       {info?.landing && <Frame active box={info.landing} label={info.landing_name ?? undefined} />}
       {info?.slot && <Frame box={info.slot} />}
-      {ghost && <PreviewOverlay ghost={ghost} />}
+      {ghost && requested?.kind === "timeline_icon" && item ? (
+        <g data-canvas="icon-preview" pointerEvents="none">
+          <rect
+            width={item.width}
+            height={item.height}
+            transform={itemTransform(item, true)}
+            className="fill-canvas-paper"
+          />
+          {ghost.outlines.map(([d, transform], i) => (
+            <path key={i} d={d} transform={transform} fill={item.fill ?? "none"}
+              stroke={item.stroke} strokeWidth={item.stroke_width}
+              fillOpacity={item.fill_opacity} strokeOpacity={item.stroke_opacity} />
+          ))}
+        </g>
+      ) : ghost && <PreviewOverlay ghost={ghost} />}
       {ghost === null && (
         <text
           pointerEvents="none"

@@ -149,41 +149,57 @@ pub fn handle_smart_preview(
     state: &mut EngineState,
     req: ArrangeAction,
 ) -> AppResult<Option<crate::engine::dto::PagePreview>> {
-    let ArrangeAction::SmartShape {
-        source,
-        rule,
-        repeated_symbol,
-        main_symbol,
-    } = req
-    else {
-        return Ok(None);
-    };
     let editor = state
         .editor
         .as_ref()
         .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
     let mut page = active_page(editor)?.clone();
-    let Some(changes) = crate::engine::smart_shape::edit(
-        &page,
-        &expanded_selection(&page, editor),
-        &source,
-        rule,
-        repeated_symbol.as_ref(),
-        main_symbol.as_ref(),
-    ) else {
-        return Ok(None);
-    };
-    ops::apply_elements(&mut page.elements, &changes.elements);
-    let Some(group) = page
-        .elements
-        .iter()
-        .find(|e| e.base().id == source)
-        .and_then(|e| e.base().group_id.clone())
-    else {
-        return Ok(None);
-    };
-    page.elements
-        .retain(|e| e.base().group_id.as_ref() == Some(&group));
+    match req {
+        ArrangeAction::Timeline { ref data } => {
+            // 与确认共用字段校验、文字和图像换行逻辑。只取本系列，不混入同页其他时间线。
+            let series = data.series.clone();
+            let (changes, _) = plan_arrange(editor, &page, req)?;
+            ops::apply_elements(&mut page.elements, &changes.elements);
+            page.elements.retain(|e| {
+                e.base()
+                    .timeline
+                    .as_ref()
+                    .is_some_and(|field| field.series == series)
+            });
+            page.background_image = None;
+            page.frame = None;
+            page.watermark = None;
+        }
+        ArrangeAction::SmartShape {
+            source,
+            rule,
+            repeated_symbol,
+            main_symbol,
+        } => {
+            let Some(changes) = crate::engine::smart_shape::edit(
+                &page,
+                &expanded_selection(&page, editor),
+                &source,
+                rule,
+                repeated_symbol.as_ref(),
+                main_symbol.as_ref(),
+            ) else {
+                return Ok(None);
+            };
+            ops::apply_elements(&mut page.elements, &changes.elements);
+            let Some(group) = page
+                .elements
+                .iter()
+                .find(|e| e.base().id == source)
+                .and_then(|e| e.base().group_id.clone())
+            else {
+                return Ok(None);
+            };
+            page.elements
+                .retain(|e| e.base().group_id.as_ref() == Some(&group));
+        }
+        _ => return Ok(None),
+    }
     if let Some(fitted) = ops::fit_page_to_content(&page) {
         page = fitted;
     }
@@ -217,6 +233,30 @@ pub fn handle_structure_preview(
     let change = match req {
         StructureProbe::Action(action) => return Ok(structure::preview(page, &ids, &action)),
         StructureProbe::Hint(hint) => match hint {
+            StructureHint::TimelineIcon { shape } => {
+                let [id] = ids.as_slice() else {
+                    return Ok(None);
+                };
+                let Some(item) = ports::find_element(page, id) else {
+                    return Ok(None);
+                };
+                if item.base().protection.style
+                    || !item.base().timeline.as_ref().is_some_and(|field| {
+                        field.role == crate::engine::timeline::TimelineRole::Icon
+                    })
+                {
+                    return Ok(None);
+                }
+                plan_arrange(
+                    editor,
+                    page,
+                    ArrangeAction::ReplaceShape {
+                        shape,
+                        stencil: None,
+                    },
+                )?
+                .0
+            }
             StructureHint::Library { request } => {
                 let shape = super::edit::shape_at_insert_position(page, &request)?;
                 let mut element = Element::Shape(shape);
@@ -1792,6 +1832,59 @@ mod tests {
             .is_none());
         handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
         assert_eq!(snapshot(&state), before);
+    }
+
+    #[test]
+    fn timeline_previews_use_only_the_selected_series_and_leave_the_page_intact() {
+        use crate::engine::{templates, timeline};
+        let mut state = EngineState::in_memory();
+        let mut doc = templates::document_of("timeline_h_icon").unwrap();
+        let page = &mut doc.pages[0];
+        let index = page
+            .elements
+            .iter()
+            .position(|e| {
+                e.base()
+                    .timeline
+                    .as_ref()
+                    .is_some_and(|f| f.role == timeline::TimelineRole::Icon)
+            })
+            .unwrap();
+        let mut data = timeline::selection(page, &[&page.elements[index]]).unwrap();
+        data.rows.swap(0, 1);
+        data.rows[1].event = "核验预览".into();
+        let count = page.elements.len();
+        page.elements.extend(
+            templates::document_of("timeline_v_photo")
+                .unwrap()
+                .pages
+                .remove(0)
+                .elements,
+        );
+        state.editor = Some(Editor::new(doc));
+        select(&mut state, &[index]);
+        let doc = state.editor.as_ref().unwrap().doc.clone();
+        let preview =
+            handle_smart_preview(&mut state, ArrangeAction::Timeline { data: data.clone() })
+                .unwrap()
+                .unwrap();
+        assert_eq!(preview.items.len(), count);
+        assert!(preview
+            .items
+            .iter()
+            .any(|i| i.raw_text.as_deref() == Some("核验预览")));
+        let icon = handle_structure_preview(
+            &mut state,
+            StructureProbe::Hint(StructureHint::TimelineIcon {
+                shape: ShapeKind::Rectangle,
+            }),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(icon.outlines.len(), 1);
+        data.series = "other".into();
+        assert!(handle_smart_preview(&mut state, ArrangeAction::Timeline { data }).is_err());
+        assert_eq!(state.editor.as_ref().unwrap().doc, doc);
     }
 
     #[test]

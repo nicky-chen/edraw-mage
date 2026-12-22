@@ -1,5 +1,5 @@
 import type { SlideRegion } from "@/lib/types/bindings/SlideRegion";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "@/components/icons/Icon";
 import { pagesRender } from "@/lib/ipc";
@@ -45,7 +45,15 @@ export function usePagePreviews(scene: SceneDto) {
 }
 
 /** 每个预览独占 SVG 定义的标识，避免与画布或演示窗口的渐变和阴影冲突。 */
-export function PreviewPaper({ page, region }: { page: PagePreview; region?: SlideRegion | null }) {
+export function PreviewPaper({
+  page,
+  region,
+  children,
+}: {
+  page: PagePreview;
+  region?: SlideRegion | null;
+  children?: ReactNode;
+}) {
   const box = region ?? { x: 0, y: 0, width: page.width, height: page.height };
   const prefix = useId();
   const items = page.items.map((item) => ({ ...item, id: prefix + item.id }));
@@ -69,6 +77,7 @@ export function PreviewPaper({ page, region }: { page: PagePreview; region?: Sli
       {items.map((item) => (
         <ItemNode key={item.id} item={item} zoom={1} hideText={false} />
       ))}
+      {children}
     </svg>
   );
 }

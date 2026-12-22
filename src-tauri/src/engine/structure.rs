@@ -84,6 +84,9 @@ pub enum StructureProbe {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/StructureHint.ts")]
 pub enum StructureHint {
+    TimelineIcon {
+        shape: ShapeKind,
+    },
     Library {
         request: super::dto::InsertShapeRequest,
     },

@@ -228,10 +228,49 @@ try {
         const item = doc.items.find(
           (e) => e.timeline_field?.role === role && e.timeline_field.index === 1,
         );
-        await figure(item.id).click();
+        if (role === "icon") {
+          const zoom = p.getByRole("slider", { name: "缩放", exact: true });
+          const initial = await zoom.inputValue();
+          const previousSize = p.viewportSize();
+          await zoom.fill("27");
+          await p.setViewportSize({ width: 594, height: 740 });
+          const icon = p.locator('g[data-element-id="' + item.id + '"]:not([data-insert-gap])');
+          await icon.hover();
+          await p.locator('[data-canvas="linked-items"]').waitFor();
+          assert(
+            await icon.evaluate((el) => {
+              const b = el.getBoundingClientRect();
+              return (
+                b.width < 12 &&
+                el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+              );
+            }),
+          );
+          await icon.click();
+          await btn("更换图标").waitFor();
+          assert.equal((await p.getByRole("banner").boundingBox()).y, 0);
+          await p.setViewportSize(previousSize);
+          await zoom.fill(initial);
+        } else await figure(item.id).click();
         await p.locator('[data-canvas="linked-items"]').waitFor();
         if (role === "icon") {
           await btn("更换图标").click();
+          const rectangle = p.getByRole("menuitemcheckbox", { name: "矩形", exact: true });
+          await rectangle.hover();
+          const ghost = p.locator('[data-canvas="icon-preview"]');
+          await ghost.locator("path").first().waitFor();
+          assert.equal(await p.locator("[data-handle=rotate]").count(), 0);
+          assert.deepEqual((await scene()).items, doc.items);
+          if (process.env.EM_SHOTS)
+            await p.screenshot({ path: join(process.env.EM_SHOTS, "timeline-icon-preview.png") });
+          await p.keyboard.press("Escape");
+          await ghost.waitFor({ state: "detached" });
+          await rectangle.waitFor({ state: "detached" });
+          await p.locator("[data-handle=rotate]").waitFor();
+          assert.deepEqual((await scene()).history, doc.history);
+          await btn("更换图标").click();
+          await rectangle.focus();
+          await ghost.locator("path").first().waitFor();
           const changed = await fire("arrange", () =>
             p.getByRole("menuitemcheckbox", { name: "矩形", exact: true }).click(),
           );

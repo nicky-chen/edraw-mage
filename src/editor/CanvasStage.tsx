@@ -1,6 +1,6 @@
 import {ChartPoints} from "./ChartPoints";
 import {useLibraryDrop} from "./useLibraryDrop";
-import {StructureLayer,DefaultFlow,WorkspaceHover,RelationLabels,PreviewOverlay} from "./StructureTools";
+import {SelectionDuringPreview,StructureLayer,DefaultFlow,WorkspaceHover,RelationLabels,PreviewOverlay} from "./StructureTools";
 import {BoardPreview,BranchPreview,CausePreview,LinkedItems,TaskHint} from "./SelectionFeedback";
 import { isMacPlatform } from "./shortcuts";
 import { isTauri } from "@tauri-apps/api/core";
@@ -63,6 +63,7 @@ import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { imageFilesOf, isFileDrag, isImageFile, type ImagePick } from "@/lib/imageAssets";
 import {
   gridSpacing,
+  roomForHoverPorts,
   PAGE,
   marginGuide,
   RULER_UNITS,
@@ -1470,9 +1471,12 @@ export function CanvasStage({
   if (connectionId && !connecting) setConnectionId(null);
   const pathTool = isPathTool(tool);
   const frameTool = tool==="textFrame" || tool==="shapeText" || tool==="textAdjust";
-  const quickTarget = connecting ? focus : hoveredItem;
+  // 小图形不能让悬停热区盖住自身。主动拉线和选中后的外置手柄不受影响。
+  const directPick = tool === "select" && hoveredItem &&
+    (hoveredItem.timeline_field || !roomForHoverPorts(hoveredItem, zoom));
+  const quickTarget = connecting ? focus : directPick ? undefined : hoveredItem;
   // 选中对象的胶点已在场景内。悬停只取当前目标，旧请求晚到不能覆盖新目标。
-  const glueOwner = view.quickLink && !editing && !connecting && !scene?.gesture_token &&
+  const glueOwner = view.quickLink && !directPick && !editing && !connecting && !scene?.gesture_token &&
     !frameTool && !pathTool && tool !== "ports" && hovered !== focusId ? hovered : null;
   const original = moveBase && session.inGesture() && scene?.page.id === moveBase.page.id &&
     (!moveBase.gesture_token || scene.gesture_token === moveBase.gesture_token) ? moveBase : null;
@@ -2803,19 +2807,23 @@ export function CanvasStage({
                   />
                 )}
                 {scene && !frameTool && !pathTool && !editing && !selectedConnector && (
-                  <SelectionOverlay selection={original?.selection ?? scene.selection} connecting={connecting}
-                    showFolds={tool==="select" && !original && view.actionButton} zoom={zoom} />
+                  <SelectionDuringPreview>
+                    <SelectionOverlay selection={original?.selection ?? scene.selection} connecting={connecting}
+                      showFolds={tool==="select" && !original && view.actionButton} zoom={zoom} />
+                  </SelectionDuringPreview>
                 )}
                 {tool==="textAdjust" && !editing && canFrame(frameTarget) && <TextFrameOverlay item={frameTarget} zoom={zoom}/>}
                 {scene && tool === "ports" && <PortMarkers dots={scene.custom_ports} zoom={zoom} />}
                 {/* 连接点工具只管连接点：选中图形的胶点与悬浮快速添加箭头都收起来，免得点错 */}
                 {scene && !original && !editing && !frameTool && !pathTool && tool !== "ports" && (
-                  <GlueMarkers
-                    points={connecting ? scene.glue_points : scene.selection?.link_handles ?? scene.glue_points}
-                    round={connecting || !!scene.selection?.link_handles}
-                    zoom={zoom}
-                    owner={focusId ?? undefined}
-                  />
+                  <SelectionDuringPreview>
+                    <GlueMarkers
+                      points={connecting ? scene.glue_points : scene.selection?.link_handles ?? scene.glue_points}
+                      round={connecting || !!scene.selection?.link_handles}
+                      zoom={zoom}
+                      owner={focusId ?? undefined}
+                    />
+                  </SelectionDuringPreview>
                 )}
                 {glueOwner && (
                   <HoverGlue key={"glue-" + glueOwner} id={glueOwner} glueOf={session.glueOf} zoom={zoom} />
