@@ -2,7 +2,8 @@ import {templateCapability} from "@/lib/symbolDiscovery";
 import {ProjectContext,Records} from "@/components/Projects";
 import {AiContext,AiWorkspace} from "@/components/LocalAi";
 import { Modal } from "@/components/ui/Modal";
-import {Sparkles,Ellipsis,ZoomIn,ChevronLeft,ChevronRight} from "lucide-react";
+import { createRecentList } from "@/lib/recentList";
+import {Star, History, Columns2, ZoomOut, Sparkles,Ellipsis,ZoomIn,ChevronLeft,ChevronRight} from "lucide-react";
 import {
   Fragment,
   useContext,
@@ -234,7 +235,7 @@ function moveCard(event: KeyboardEvent<HTMLDivElement>) {
   const keys = ["Home", "End", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
   if (!keys.includes(event.key)) return;
   const cards = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(
-    'button:not(:disabled):not([data-preview]):not([aria-disabled="true"])',
+    'button:not(:disabled):not([data-star]):not([data-preview]):not([aria-disabled="true"])',
   ));
   const current = cards.indexOf(event.target);
   if (current < 0) return;
@@ -250,7 +251,22 @@ function moveCard(event: KeyboardEvent<HTMLDivElement>) {
   cards[Math.max(0, Math.min(next, cards.length - 1))].focus();
 }
 
-function TemplateCard({ item, name, busy, onOpen, onPreview }: {
+const favorites = createRecentList("start.favoriteTemplates", Number.MAX_SAFE_INTEGER);
+const recentTemplates = createRecentList("start.recentTemplates", 12);
+
+function StarButton({name, saved, toggle}: {name:string; saved:boolean; toggle:()=>void}) {
+  const { t } = useTranslation();
+  const label = saved ? t("studio.remove", { name }) : t("studio.save", { name });
+  return <button data-star type="button" aria-label={label} title={label}
+    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground transition-colors hover:bg-accent hover:text-primary"
+    onClick={toggle}>
+    <Star size={16} className={saved ? "fill-primary text-primary" : ""} aria-hidden/>
+  </button>;
+}
+
+function TemplateCard({ item, name, busy, onOpen, onPreview, saved, toggle }: {
+  saved: boolean;
+  toggle: () => void;
   item: CardItem;
   name: string;
   busy: boolean;
@@ -294,6 +310,9 @@ function TemplateCard({ item, name, busy, onOpen, onPreview }: {
         }}>
         <ZoomIn size={17} />
       </button>}
+      {item.summary && (hover || focus || saved) && <div className="absolute left-3 top-3">
+        <StarButton name={name} saved={saved} toggle={toggle}/>
+      </div>}
     </div>
   );
 }
@@ -342,6 +361,13 @@ export function StartPage({
   const [query, setQuery] = useState("");
   /** 用来匹配的搜索词（输入法组字期间不跟着变，免得拼音把结果筛空）。 */
   const [needle, setNeedle] = useState("");
+  const [shelf, setShelf] = useState<"saved" | "recent" | null>(null);
+  const [saved, setSaved] = useState(favorites.read);
+  const [recents, setRecents] = useState(recentTemplates.read);
+  const toggleFavorite = (id: string) => setSaved(saved.includes(id) ? favorites.remove(id) : favorites.push(id));
+  const [compare, setCompare] = useState<TemplateSummary | null>(null);
+  const [large, setLarge] = useState(false);
+  const [previewSet, setPreviewSet] = useState<CardItem[]>([]);
   const [personal, setPersonal] = useState(false);
   /** 正在打开的模板；null 表示没有在打开。 */
   const [previewId,setPreviewId] = useState<string | null>(null);
@@ -396,7 +422,7 @@ export function StartPage({
 
   /** 搜索结果：跨分类，按模板名或分类名（当前语言）做包含匹配，同一个模板只出现一次。 */
   const results = useMemo<CardItem[]>(() => {
-    if (needle === "") return [];
+    if (needle === "" && !shelf) return [];
     const hit = (text: string) => text.toLowerCase().includes(needle);
     if (!catalog) {
       return PLACEHOLDER_TEMPLATES.filter((id) => hit(templateName(t, id))).map((id) => ({
@@ -418,15 +444,26 @@ export function StartPage({
         }
       }
     }
-    return out;
-  }, [needle, catalog, t]);
+    if (!shelf || needle) return out;
+    const byId = new Map(out.map((item) => [item.id, item]));
+    return (shelf === "saved" ? saved : recents)
+      .map((id) => byId.get(id)).filter((item): item is CardItem => !!item);
+  }, [needle, catalog, t, shelf, saved, recents]);
   const searching = needle !== "";
-  const gallery = searching ? results : templates;
+  // 预览期间保留浏览顺序，在收藏夹中取消收藏不会关掉弹窗或跳到下一张。
+  const gallery = previewId ? previewSet : searching || shelf ? results : templates;
   const previewIndex = previewId ? gallery.findIndex(item => item.id === previewId) : -1;
   const preview = gallery[previewIndex]?.summary;
-  const previousId = gallery[previewIndex - 1]?.id;
-  const nextId = gallery[previewIndex + 1]?.id;
+  const adjacent = (step:number) => {
+    const other = gallery[previewIndex + step];
+    return compare && other?.id === compare.id ? gallery[previewIndex + step*2]?.id : other?.id;
+  };
+  const previousId = adjacent(-1);
+  const nextId = adjacent(1);
   const showPreview = (id:string,button:HTMLButtonElement) => {
+    setPreviewSet(gallery);
+    setLarge(false);
+    setCompare(null);
     previewTrigger.current = button;
     setPreviewId(id);
   };
@@ -454,6 +491,7 @@ export function StartPage({
   const pickCategory = (id: string) => {
     setCategory(id);
     setSub(null);
+    setShelf(null);
     setPersonal(false);
     clearSearch();
   };
@@ -474,6 +512,7 @@ export function StartPage({
     setOpenError(null);
     try {
       await onOpenTemplate(id);
+      setRecents(recentTemplates.push(id));
     } catch (error) {
       setOpenError(
         t("start.openTemplateFailed", {
@@ -487,6 +526,7 @@ export function StartPage({
   };
   const showExamples = () => {
     ai.open(null);
+    setShelf(null);
     setPersonal(false);
     clearSearch();
     if (featuredRef.current) {
@@ -500,6 +540,7 @@ export function StartPage({
     ai.open(null);
     setCategory(DEFAULT_CATEGORY);
     setSub(null);
+    setShelf(null);
     setPersonal(false);
     clearSearch();
   };
@@ -513,7 +554,7 @@ export function StartPage({
 
   return (
     <div className="flex min-h-0 flex-1" data-view="start">
-      <aside ref={node => { if(node) node.inert = !!preview; }} className="flex w-start-sidebar shrink-0 flex-col bg-secondary px-5 pb-4 pt-4">
+      <aside ref={node => { if(node) node.inert = !!preview; }} className="start-nav flex w-start-sidebar shrink-0 flex-col bg-secondary px-5 pb-4 pt-4">
         <Button
           size="lg"
           className="w-start-btn bg-foreground text-background hover:bg-foreground/90"
@@ -589,6 +630,17 @@ export function StartPage({
 
       <main ref={node => { if(node) node.inert = !!preview; }} key={ai.task?"ai":"home"} className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto",ai.task?"bg-secondary":"bg-background")}>
         <div className="mr-start-inset flex h-start-gap shrink-0 items-center justify-end gap-2">
+          {!ai.task && catalog && <div className="mr-auto flex items-center gap-1 pl-2">
+            {(["saved", "recent"] as const).map((key) => {
+              const Icon = key === "saved" ? Star : History;
+              const active = !searching && shelf === key;
+              return <button key={key} type="button" aria-current={active ? "page" : undefined}
+                className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs hover:bg-accent", active ? "bg-accent text-primary" : "text-foreground")}
+                onClick={() => { clearSearch(); setPersonal(false); setShelf(active ? null : key); }}>
+                <Icon size={15} aria-hidden/>{t(`studio.${key}`)}
+              </button>;
+            })}
+          </div>}
           {!ai.task&&<Button size="sm" variant="ghost" className="text-primary" onClick={()=>ai.open("agent")}><Sparkles size={16}/>{t("ai.task.agent")}</Button>}
           <button type="button" aria-label={t("start.settingsShortcut")} title={t("start.settingsShortcut")} onClick={onOpenSettings}
             className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent">
@@ -597,11 +649,11 @@ export function StartPage({
         </div>
         {ai.task?<AiWorkspace home catalog={catalog}/>:<>
         <section
-          className="relative mr-start-inset h-hero shrink-0 rounded-t-lg bg-gradient-to-r from-hero-from via-hero-mid to-hero-to pt-8"
+          className="start-hero relative mr-start-inset h-hero shrink-0 rounded-t-lg bg-gradient-to-r from-hero-from via-hero-mid to-hero-to pt-8"
           aria-label={t("start.searchPlaceholder")}
         >
           <form
-            className="mx-auto flex h-10 w-hero-search items-center gap-2 rounded-md bg-background/90 pl-3 pr-1"
+            className="mx-auto flex h-10 w-hero-search max-w-full focus-within:ring-2 focus-within:ring-foreground/30 items-center gap-2 rounded-md bg-background/90 pl-3 pr-1"
             role="search"
             onSubmit={(event) => {
               event.preventDefault();
@@ -632,7 +684,7 @@ export function StartPage({
             />
             <Button type="submit">{t("start.search")}</Button>
           </form>
-          <div onKeyDown={moveCard} className="flex items-start justify-center gap-4 px-3 pt-7 xl:gap-8">
+          <div onKeyDown={moveCard} className="start-categories flex items-start justify-center gap-4 px-3 pt-7 xl:gap-8">
             {visibleCategories[0]!=="featured"&&<AiCategory open={()=>ai.open("agent")}/>}
             {visibleCategories.slice(0,8).map((id) => {
               const selected = id === activeCategory;
@@ -656,7 +708,7 @@ export function StartPage({
                   </span>
                   <span className="w-full truncate text-center text-xs drop-shadow">{name}</span>
                   {selected && (
-                    <span className="absolute -bottom-10 left-1/2 h-4 w-4 -translate-x-1/2 rotate-45 bg-background" />
+                    <span className="start-pointer absolute -bottom-10 left-1/2 h-4 w-4 -translate-x-1/2 rotate-45 bg-background" />
                   )}
                 </button>{id==="featured"&&<AiCategory open={()=>ai.open("agent")}/>}</Fragment>
               );
@@ -668,7 +720,7 @@ export function StartPage({
           </div>
         </section>
 
-        <div className="px-6 pb-8 pt-9">
+        <div className="start-content px-6 pb-8 pt-9">
           {failed && (
             <div
               role="alert"
@@ -698,13 +750,14 @@ export function StartPage({
             </div>
           )}
 
-          {searching ? (
+          {searching || shelf ? (
             <div ref={resultsRef}>
               <h2 className="text-base font-semibold text-foreground">
-                {t("start.searchResults")}
+                {shelf && !searching ? t(`studio.${shelf}`) : t("start.searchResults")}
+                {shelf && !searching && <button type="button" onClick={()=>setShelf(null)} className="ml-3 text-xs font-normal text-primary hover:underline">{t("studio.browse")}</button>}
               </h2>
               {results.length > 0 ? (
-                <div onKeyDown={moveCard} className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
+                <div onKeyDown={moveCard} className="start-grid mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
                   {results.map((item) => (
                     <TemplateCard
                       key={item.id}
@@ -713,13 +766,14 @@ export function StartPage({
                       busy={opening === item.id}
                       onOpen={openTemplate}
                       onPreview={showPreview}
+                      saved={saved.includes(item.id)} toggle={()=>toggleFavorite(item.id)}
                     />
                   ))}
                 </div>
               ) : (
                 <EmptyState
                   icon="search"
-                  text={t("start.noSearchResults", { query: query.trim() })}
+                  text={shelf && !searching ? t(shelf === "saved" ? "studio.noSaved" : "studio.noRecent") : t("start.noSearchResults", { query: query.trim() })}
                 />
               )}
             </div>
@@ -747,7 +801,7 @@ export function StartPage({
             <>
               <h2 className="text-base font-semibold text-foreground">{activeCategoryName}</h2>
               {subs.length > 0 && (
-                <div onKeyDown={moveCard} className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
+                <div onKeyDown={moveCard} className="start-grid mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
                   {subs.map((item) => {
                     const selected = item.id === currentSub?.id;
                     return (
@@ -755,12 +809,13 @@ export function StartPage({
                         key={item.id}
                         type="button"
                         aria-pressed={selected}
+                        title={subName(t, item.id)}
                         onClick={(event) => {
                           setSub(item.id);
                           event.currentTarget.scrollIntoView?.({block:"nearest",inline:"center"});
                         }}
                         className={cn(
-                          "flex h-cat-card-h items-center gap-3 rounded-md border bg-background px-4 text-left text-xs text-foreground hover:border-primary/60",
+                          "start-sub flex h-cat-card-h items-center gap-3 rounded-md border bg-background px-4 text-left text-xs text-foreground hover:border-primary/60",
                           selected
                             ? "border-primary ring-1 ring-primary"
                             : "border-border",
@@ -793,7 +848,7 @@ export function StartPage({
                 </button>
               </div>
               {withEnds || templates.length > 0 ? (
-                <div onKeyDown={moveCard} className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
+                <div onKeyDown={moveCard} className="start-grid mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
                   {withEnds && (
                     <Card
                       label={t("start.blankDrawing")}
@@ -811,6 +866,7 @@ export function StartPage({
                       busy={opening === item.id}
                       onOpen={openTemplate}
                       onPreview={showPreview}
+                      saved={saved.includes(item.id)} toggle={()=>toggleFavorite(item.id)}
                     />
                   ))}
                   {withEnds && (
@@ -835,21 +891,44 @@ export function StartPage({
       </main>
       {preview && <Modal title={templateName(t,preview.id)} onClose={closePreview}
         className="h-5/6 max-h-full w-4/5 max-w-5xl">
-        <div className="flex min-h-0 flex-1 items-center gap-3 bg-secondary p-4">
+        <div className="flex items-center justify-end gap-2 border-b border-border px-3 py-2">
+          <StarButton name={templateName(t,preview.id)} saved={saved.includes(preview.id)} toggle={()=>toggleFavorite(preview.id)}/>
+          {gallery.length > 1 && <Button size="sm" variant="outline" aria-pressed={!!compare}
+            onClick={()=>{
+              setLarge(false);
+              if(compare) setCompare(null);
+              else { setCompare(preview); setPreviewId(nextId ?? previousId ?? preview.id); }
+            }}>
+            <Columns2 size={15}/>{t(compare ? "studio.exitCompare" : "studio.compare")}
+          </Button>}
+          {!compare && <Button size="sm" variant="outline" aria-pressed={large} onClick={()=>setLarge(!large)}>
+            {large ? <ZoomOut size={15}/> : <ZoomIn size={15}/>}{t(large ? "studio.resetPreview" : "studio.magnify")}
+          </Button>}
+        </div>
+        <div className="flex min-h-0 flex-1 items-center gap-2 bg-secondary p-2 sm:gap-3 sm:p-4">
           <Button size="sm" variant="outline" aria-label={t("start.previousTemplate")}
             disabled={!previousId} onClick={() => setPreviewId(previousId)}>
             <ChevronLeft size={18} />
           </Button>
-          <div className="h-full min-w-0 flex-1 rounded-md bg-background p-3">
-            <Thumbnail summary={preview}/>
+          <div className="flex h-full min-w-0 flex-1 flex-col gap-2 md:flex-row">
+            {[...(compare ? [compare] : []),preview].map((summary,index)=>(
+              <div key={index} className="flex min-h-0 min-w-0 flex-1 flex-col rounded-md bg-background p-2">
+                {compare && <div className="text-center text-xs font-medium">{templateName(t,summary.id)}</div>}
+                <div key={summary.id} tabIndex={large ? 0 : undefined} className="min-h-0 flex-1 overflow-auto">
+                  <div className={large ? "template-magnified" : "h-full"}>
+                    <Thumbnail summary={summary}/>
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
           <Button size="sm" variant="outline" aria-label={t("start.nextTemplate")}
             disabled={!nextId} onClick={() => setPreviewId(nextId)}>
             <ChevronRight size={18} />
           </Button>
         </div>
-        <div className="flex items-center justify-between gap-3 px-5 py-3">
-          <span aria-live="polite" className="text-sm text-muted-foreground">{templateName(t,preview.id)} · {previewIndex + 1} / {gallery.length}<span className="block text-xs">{t(`explore.${templateCapability(preview.id)}`)}</span></span>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3">
+          <span aria-live="polite" className="min-w-0 flex-1 text-sm text-muted-foreground">{templateName(t,preview.id)} · {previewIndex + 1} / {gallery.length}<span className="block text-xs">{t(`explore.${templateCapability(preview.id)}`)}</span></span>
           <Button onClick={() => {setPreviewId(null); void openTemplate(preview.id);}}>{t("start.useTemplate")}</Button>
         </div>
       </Modal>}

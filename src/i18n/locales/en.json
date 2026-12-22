@@ -2954,5 +2954,18 @@
     "auditStore": "Archive evidence",
     "rowMove": "Move entire table",
     "comparePoint": "Compare data point"
+  },
+  "studio": {
+    "saved": "Favorites",
+    "recent": "Recent",
+    "save": "Save {{name}}",
+    "remove": "Remove {{name}} from favorites",
+    "noSaved": "Star a template to find it here.",
+    "noRecent": "Templates you use will appear here.",
+    "compare": "Compare",
+    "exitCompare": "Stop comparing",
+    "browse": "Browse",
+    "magnify": "Zoom in",
+    "resetPreview": "Fit preview"
   }
 }

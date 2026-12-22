@@ -9,6 +9,7 @@ export interface RecentList {
   /** 记下一项：挪到最前，重复的去掉，超出上限的丢掉。返回记录后的列表。 */
   push: (item: string) => string[];
   /** 清空（测试或用户重置时用）。 */
+  remove: (item: string) => string[];
   clear: () => void;
 }
 
@@ -57,5 +58,15 @@ export function createRecentList(
       // 同上
     }
   };
-  return { read, push, clear };
+  const remove = (item: string) => {
+    const identity = normalize(item);
+    const next = read().filter((entry) => normalize(entry) !== identity);
+    try {
+      preferences.setItem(key, JSON.stringify(next));
+    } catch {
+      // 与 push 一致，存储不可用时仍返回本次操作的结果。
+    }
+    return next;
+  };
+  return { read, push, remove, clear };
 }

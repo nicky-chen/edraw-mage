@@ -123,6 +123,8 @@ describe("首页", () => {
   beforeEach(async () => {
     await changeLanguage("zh");
     window.localStorage.setItem("language", "zh");
+    window.localStorage.removeItem("start.favoriteTemplates");
+    window.localStorage.removeItem("start.recentTemplates");
     for (const fn of Object.values(callbacks)) fn.mockReset();
     callbacks.onOpenTemplate.mockResolvedValue(undefined);
     mocks.templateCatalog.mockReset();
@@ -185,6 +187,32 @@ describe("首页", () => {
     expect(callbacks.onOpenTemplate).not.toHaveBeenCalled();
     await act(async () => fireEvent.click(screen.getByRole("button",{name:"使用模板"})));
     expect(callbacks.onOpenTemplate).toHaveBeenCalledExactlyOnceWith("fx_basic");
+  });
+
+  it("收藏支持跨分类取回，预览和比较不写入最近使用", async () => {
+    renderPage();
+    const first = await loaded();
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.keyDown(first, { key: " " });
+    click("收藏「fx_basic」");
+    click("放大预览");
+    expect(document.querySelector(".template-magnified")).not.toBeNull();
+    click("对比模板");
+    const compare = screen.getByRole("dialog", { name: "fx_swim" });
+    expect(within(compare).getByText("fx_basic")).toBeVisible();
+    click("结束对比");
+    fireEvent.keyDown(window, {key:"Escape"});
+    expect(callbacks.onOpenTemplate).not.toHaveBeenCalled();
+    click("最近使用");
+    expect(screen.getByText("使用过的模板会显示在这里。")).toBeVisible();
+    click("收藏模板");
+    expect(screen.queryByRole("button", { name:"fx_swim" })).toBeNull();
+    await act(async () => { click("fx_basic"); });
+    click("最近使用");
+    expect(screen.getByRole("button",{name:"fx_basic"})).toBeVisible();
+    click("收藏模板");
+    click("取消收藏「fx_basic」");
+    expect(screen.getByText(/在模板上点击星标/)).toBeVisible();
   });
 
   it("分类与子分类卡片是带选中态的按钮", async () => {

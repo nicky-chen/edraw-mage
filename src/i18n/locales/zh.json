@@ -2954,5 +2954,18 @@
     "auditStore": "保存审计依据",
     "rowMove": "移动整张表",
     "comparePoint": "对比数据点"
+  },
+  "studio": {
+    "saved": "收藏模板",
+    "recent": "最近使用",
+    "save": "收藏「{{name}}」",
+    "remove": "取消收藏「{{name}}」",
+    "noSaved": "在模板上点击星标，即可在这里快速打开。",
+    "noRecent": "使用过的模板会显示在这里。",
+    "compare": "对比模板",
+    "exitCompare": "结束对比",
+    "browse": "浏览分类",
+    "magnify": "放大预览",
+    "resetPreview": "完整预览"
   }
 }

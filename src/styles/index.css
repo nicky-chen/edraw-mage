@@ -530,3 +530,54 @@ body:has([data-present]),
 [data-editor-stage]:has([data-branch-preview]:is(:hover, :focus-visible, [aria-expanded="true"])) [data-canvas="branch-preview"] {
   display: inline;
 }
+
+/* 首页按可用宽度排分类，保留完整的检索入口和模板缩略图。 */
+.start-nav { overflow-y: auto; }
+.start-hero { padding-inline: 1rem; }
+.start-categories > :is(button, label) { min-width: 0; flex: 1 1 0; max-width: 6rem; }
+.start-categories > :is(button, label):focus-within { @apply outline outline-2 outline-offset-2 outline-background rounded-md; }
+.start-categories > button > .truncate { white-space: normal; line-height: 1.2; overflow-wrap: anywhere; }
+.start-grid > :is(button, div) { min-width: 0; }
+.start-sub > svg { flex: none; }
+.start-sub > .truncate { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+.start-sub { height: auto; min-height: 3.25rem; padding-block: .375rem; }
+.start-hero .start-categories { column-gap: clamp(.25rem, 1vw, 1.5rem); }
+@media (max-width: 1250px) {
+  .start-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: .875rem; }
+  .start-grid:has(.start-sub) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
+  .start-sub { padding-inline: .75rem; gap: .5rem; }
+}
+@media (max-width: 1050px) {
+  .start-hero { height: auto; padding-block: 1.25rem; margin-right: .75rem; }
+  .start-hero .start-categories { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); padding: 1rem 0 0; gap: .5rem; }
+  .start-categories > :is(button, label) {
+    @apply flex-row justify-start rounded-md bg-background px-2 py-1.5 text-left text-foreground;
+    max-width: none; min-height: 2.75rem; gap: .25rem;
+  }
+  .start-categories > :is(button, label) > span:first-child { width: 1.5rem; height: 1.5rem; flex-shrink: 0; box-shadow: none; background: transparent; }
+  .start-categories svg { width: 1.25rem; height: 1.25rem; }
+  .start-categories > button > .truncate { text-align: left; filter: none; }
+  .start-categories > button:hover { @apply bg-secondary; }
+  .start-categories > button[aria-pressed="true"] { @apply bg-accent ring-2 ring-background font-semibold; }
+  .start-categories .start-pointer, .start-categories .bg-badge { display: none; }
+  .start-content { padding: 1.25rem .875rem; }
+  .start-content .mt-10 { margin-top: 1.5rem; }
+}
+@media (max-width: 850px) {
+  .start-nav { width: 5.25rem; padding-inline: .375rem; }
+  .start-nav button { padding: .5rem .125rem; flex-direction: column; gap: .25rem; width: 100%; height: auto; min-height: 3.25rem; white-space: normal; font-size: .75rem; text-align: center; line-height: 1.25; }
+  .start-nav .bg-badge { display: none; }
+  .start-hero { padding: 1rem .75rem; border-radius: .625rem; }
+  .start-hero .start-categories { padding-top: .75rem; gap: .375rem; }
+  .start-categories > :is(button, label) { flex-direction: column; padding-inline: .125rem; text-align: center; gap: .125rem; }
+  .start-categories > button > .truncate { text-align: center; }
+  .start-grid { gap: .625rem; }
+  .start-content { padding-inline: .75rem; }
+  .start-grid:has(.start-sub) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); }
+}
+@media (max-width: 580px) {
+  .start-hero .start-categories { grid-template-columns: repeat(auto-fit, minmax(min(100%,4.25rem),1fr)); }
+  [data-view="start"] main > .h-start-gap { height: auto; flex-wrap: wrap; margin: .5rem; }
+  .start-content .mt-10 { flex-wrap: wrap; gap: .5rem; }
+}
+.template-magnified { width: 200%; height: 200%; }

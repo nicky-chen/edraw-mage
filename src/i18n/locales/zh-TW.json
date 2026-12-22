@@ -2954,5 +2954,18 @@
     "auditStore": "儲存稽核依據",
     "rowMove": "移動整張表",
     "comparePoint": "比較資料點"
+  },
+  "studio": {
+    "saved": "收藏範本",
+    "recent": "最近使用",
+    "save": "收藏「{{name}}」",
+    "remove": "取消收藏「{{name}}」",
+    "noSaved": "在範本上點選星號，即可在這裡快速開啟。",
+    "noRecent": "使用過的範本會顯示在這裡。",
+    "compare": "比較範本",
+    "exitCompare": "結束比較",
+    "browse": "瀏覽分類",
+    "magnify": "放大預覽",
+    "resetPreview": "完整預覽"
   }
 }
