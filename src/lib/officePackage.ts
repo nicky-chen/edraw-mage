@@ -252,15 +252,8 @@ export function visioPackage() {
   return { add, finish };
 }
 
-// 只读模板的标题和表头。不继承宏、公式或外部链接。
-export async function readPropertyTemplate(
-  bytes: ArrayBuffer,
-  start: number,
-  headers: string[],
-  values: string[][],
-) {
-  if (bytes.byteLength > 5 * 1024 * 1024 || !Number.isInteger(start) || start < 1 || start > 1000)
-    throw Error("xlsx");
+async function firstSheet(bytes: ArrayBuffer) {
+  if (bytes.byteLength > 5 * 1024 * 1024) throw Error("xlsx");
   const zip = await JSZip.loadAsync(bytes);
   async function read(file: string) {
     const entry = zip.file(file);
@@ -299,6 +292,49 @@ export async function readPropertyTemplate(
         (v) => v.textContent ?? "",
       )
     : [];
+  return { sheet, shared };
+}
+
+function cellValue(cell: Element, shared: string[]) {
+  const type = cell.getAttribute("t");
+  const value =
+    cell.getElementsByTagNameNS("*", type === "inlineStr" ? "is" : "v")[0]?.textContent ?? "";
+  if (type !== "s") return value;
+  if (!/^\d+$/.test(value) || shared[Number(value)] === undefined) throw Error("xlsx");
+  return shared[Number(value)];
+}
+
+// 按地址补齐空行和空列，不让格式化文本或公式的缓存结果代替原值。
+export async function readTableSheet(bytes: ArrayBuffer) {
+  const { sheet, shared } = await firstSheet(bytes);
+  const rows: string[][] = [];
+  let width = 0;
+  for (const cell of sheet.getElementsByTagNameNS("*", "c")) {
+    const ref = /^([A-T])([1-9]|1[0-9]|20)$/.exec(cell.getAttribute("r") ?? "");
+    if (!ref || cell.getElementsByTagNameNS("*", "f").length) throw Error("xlsx");
+    const index = Number(ref[2]) - 1;
+    const col = ref[1].charCodeAt(0) - 65;
+    const row = (rows[index] ??= []);
+    const value = cellValue(cell, shared);
+    if (row[col] !== undefined || value.length > 32767) throw Error("xlsx");
+    row[col] = value;
+    width = Math.max(width, col + 1);
+  }
+  if (!width) throw Error("xlsx");
+  return Array.from({ length: rows.length }, (_, i) =>
+    Array.from({ length: width }, (_, j) => rows[i]?.[j] ?? ""),
+  );
+}
+
+// 只读模板的标题和表头。不继承宏、公式或外部链接。
+export async function readPropertyTemplate(
+  bytes: ArrayBuffer,
+  start: number,
+  headers: string[],
+  values: string[][],
+) {
+  if (!Number.isInteger(start) || start < 1 || start > 1000) throw Error("xlsx");
+  const { sheet, shared } = await firstSheet(bytes);
   const prefix: string[][] = Array.from({ length: start }, () => []);
   for (const cell of sheet.getElementsByTagNameNS("*", "c")) {
     if (cell.getElementsByTagNameNS("*", "f").length) continue;
@@ -306,10 +342,7 @@ export async function readPropertyTemplate(
     if (!ref || !prefix[Number(ref[2]) - 1]) continue;
     const col = Array.from(ref[1]).reduce((v, ch) => v * 26 + ch.charCodeAt(0) - 64, 0) - 1;
     if (col > 1023) throw Error("xlsx");
-    const type = cell.getAttribute("t");
-    const value =
-      cell.getElementsByTagNameNS("*", type === "inlineStr" ? "is" : "v")[0]?.textContent ?? "";
-    prefix[Number(ref[2]) - 1][col] = type === "s" ? (shared[Number(value)] ?? "") : value;
+    prefix[Number(ref[2]) - 1][col] = cellValue(cell, shared);
   }
   const names = Array.from(prefix.pop()!, (v) => v?.trim() ?? "");
   if (!names.some(Boolean)) throw Error("xlsx");

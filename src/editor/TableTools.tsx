@@ -1,11 +1,19 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Table2 } from "lucide-react";
+import { ArrowDownToLine, FileUp, Table2 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/button";
 import { NumberField } from "@/components/ui/NumberField";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { TableAction } from "@/lib/types/bindings/TableAction";
+
+import type { TableAggregate } from "@/lib/types/bindings/TableAggregate";
+import { readTableFile, saveTableFile } from "./tableFiles";
+
+const address = (row: number, col: number) => String.fromCharCode(65 + col) + (row + 1);
+const rangeLabel = (row: number, col: number, bottom: number, right: number) =>
+  address(row, col) + (row === bottom && col === right ? "" : ":" + address(bottom, right));
 
 interface Props {
   scene: SceneDto;
@@ -20,7 +28,12 @@ export function TableTools({ scene, group, edit, select }: Props) {
   const [anchor, setAnchor] = useState("");
   const [extent, setExtent] = useState("");
   const [text, setText] = useState("");
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
+  const [preview, setPreview] = useState<{ name: string; values: string[][] } | null>(null);
+  const [scope, setScope] = useState("all");
+  const [operation, setOperation] = useState<TableAggregate>("sum");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const selection = scene.selection?.ids ?? [];
   if (scene.gesture_token || !selection.length) return null;
@@ -59,14 +72,82 @@ export function TableTools({ scene, group, edit, select }: Props) {
       c.row + c.heights.length > row &&
       c.col + c.widths.length > col,
   );
+  const complete = chosen.every(
+    (c) =>
+      c.row >= row &&
+      c.col >= col &&
+      c.row + c.heights.length <= bottom + 1 &&
+      c.col + c.widths.length <= right + 1,
+  );
+  const at = (r: number, k: number) =>
+    cells.find(
+      (c) =>
+        c.row <= r && c.col <= k && c.row + c.heights.length > r && c.col + c.widths.length > k,
+    );
+  const pick = (id: string, extend: boolean) => {
+    setError("");
+    if (extend) setExtent(id);
+    else {
+      setAnchor(id);
+      setExtent("");
+    }
+  };
+  const loadFile = async (file: File) => {
+    setBusy(true);
+    setError("");
+    try {
+      const values = await readTableFile(file);
+      if (row + values.length > 20 || col + values[0].length > 20) setError(t("table.conflict"));
+      else setPreview({ name: file.name, values });
+    } catch {
+      setError(t("table.badFile"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveFile = async (extension: "csv" | "xlsx") => {
+    const partial = scope === "range";
+    const startRow = partial ? row : 0,
+      startCol = partial ? col : 0;
+    const values = Array.from({ length: partial ? bottom - row + 1 : rows }, () =>
+      Array<string>(partial ? right - col + 1 : cols).fill(""),
+    );
+    for (const c of partial ? chosen : cells)
+      values[c.row - startRow][c.col - startCol] = c.value ?? "";
+    setBusy(true);
+    setError("");
+    try {
+      await saveTableFile(extension, values, scene.doc.title, t("table.sheet"));
+    } catch {
+      setError(t("table.exportFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
   const run = async (action: TableAction) => {
     if (busy) return;
     setBusy(true);
     try {
       const result = await edit(action);
-      setError(!result);
+      setError(result ? "" : t(action.kind === "aggregate" ? "table.noNumbers" : "table.conflict"));
       if (result) {
-        setExtent("");
+        if (action.kind === "write") {
+          setPreview(null);
+          const cellAt = (r: number, k: number) =>
+            result.items.find(
+              (i) =>
+                i.group_id === group &&
+                i.table_cell &&
+                i.table_cell.row <= r &&
+                i.table_cell.col <= k &&
+                i.table_cell.row + i.table_cell.heights.length > r &&
+                i.table_cell.col + i.table_cell.widths.length > k,
+            )?.id ?? "";
+          setAnchor(cellAt(action.row, action.col));
+          setExtent(
+            cellAt(action.row + action.values.length - 1, action.col + action.values[0].length - 1),
+          );
+        } else if (action.kind !== "distribute") setExtent("");
         if (action.kind === "paste") setText("");
         if (action.kind === "merge") {
           setAnchor(chosen.find((c) => c.row === row && c.col === col)?.id ?? "");
@@ -76,7 +157,13 @@ export function TableTools({ scene, group, edit, select }: Props) {
       setBusy(false);
     }
   };
-  const close = () => setOpen(false);
+  const close = () => {
+    if (busy) return;
+    if (preview) {
+      setPreview(null);
+      setError("");
+    } else setOpen(false);
+  };
   if (!open)
     return (
       <Button
@@ -85,9 +172,26 @@ export function TableTools({ scene, group, edit, select }: Props) {
         className="absolute inset-x-1 top-7 z-10 mx-auto w-fit"
         onClick={() => {
           setOpen(true);
-          setAnchor(selection.length === 1 ? selection[0] : "");
-          setExtent("");
-          setError(false);
+          const selected = cells.filter((c) => selection.includes(c.id));
+          // 只恢复完整矩形，离散多选不能误将其间的未选格作为写入目标。
+          const top = Math.min(...selected.map((c) => c.row)),
+            left = Math.min(...selected.map((c) => c.col));
+          const last = Math.max(...selected.map((c) => c.row + c.heights.length)) - 1;
+          const far = Math.max(...selected.map((c) => c.col + c.widths.length)) - 1;
+          const rectangular =
+            selected.length < cells.length &&
+            selected.reduce((sum, c) => sum + c.widths.length * c.heights.length, 0) ===
+              (last - top + 1) * (far - left + 1);
+          setAnchor(
+            rectangular
+              ? (at(top, left)?.id ?? "")
+              : selection.length === cells.length
+                ? ""
+                : selection[0],
+          );
+          setExtent(rectangular ? (at(last, far)?.id ?? "") : "");
+          setScope(rectangular ? "range" : "all");
+          setError("");
         }}
       >
         <Table2 size={15} />
@@ -98,6 +202,8 @@ export function TableTools({ scene, group, edit, select }: Props) {
     const index = column ? active.col : active.row;
     const parts = column ? active.widths : active.heights;
     const count = column ? cols : rows;
+    const start = column ? col : row,
+      end = column ? right : bottom;
     const label = t(column ? "table.width" : "table.height");
     const size = (value: number) => {
       if (Math.abs(parts[0] - value) > 0.001) void run({ kind: "size", column, index, value });
@@ -128,6 +234,14 @@ export function TableTools({ scene, group, edit, select }: Props) {
         >
           {t(column ? "table.deleteColumn" : "table.deleteRow")}
         </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={start === end}
+          onClick={() => void run({ kind: "distribute", column, start, end })}
+        >
+          {t(column ? "table.equalWidth" : "table.equalHeight")}
+        </Button>
         <NumberField
           label={label}
           value={parts[0]}
@@ -150,7 +264,12 @@ export function TableTools({ scene, group, edit, select }: Props) {
       </div>
     );
   };
-  return (
+  const selectRange = (firstRow: number, firstCol: number, lastRow: number, lastCol: number) => {
+    setError("");
+    setAnchor(at(firstRow, firstCol)?.id ?? "");
+    setExtent(at(lastRow, lastCol)?.id ?? "");
+  };
+  return createPortal(
     <Modal
       title={t("table.edit")}
       onClose={close}
@@ -158,106 +277,288 @@ export function TableTools({ scene, group, edit, select }: Props) {
     >
       <fieldset
         disabled={busy}
-        className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-auto px-4 pb-4 text-xs"
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-auto p-4 text-xs"
       >
-        <p className="text-tertiary">{t("table.hint")}</p>
-        <div className="min-h-24 flex-1 overflow-auto rounded-md border bg-secondary p-2">
-          <div
-            className="grid min-w-full gap-px bg-border p-px"
-            style={{
-              gridTemplateColumns: "repeat(" + cols + ", minmax(5rem,1fr))",
-              gridAutoRows: "2rem",
-              width: "max-content",
-            }}
-          >
-            {cells.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                aria-label={String.fromCharCode(65 + c.col) + (c.row + 1)}
-                aria-pressed={chosen.includes(c)}
-                title={c.value ?? undefined}
-                className="truncate bg-background px-2 text-left hover:bg-menu-hover aria-pressed:bg-primary/10 aria-pressed:text-primary aria-pressed:ring-1 aria-pressed:ring-primary"
-                style={{
-                  gridRow: c.row + 1 + " / span " + c.heights.length,
-                  gridColumn: c.col + 1 + " / span " + c.widths.length,
+        {preview ? (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <strong className="truncate">{preview.name}</strong>
+              <span className="shrink-0 text-primary">
+                {t("table.destination", {
+                  target: rangeLabel(
+                    row,
+                    col,
+                    row + preview.values.length - 1,
+                    col + preview.values[0].length - 1,
+                  ),
+                  rows: preview.values.length,
+                  cols: preview.values[0].length,
+                })}
+              </span>
+            </div>
+            <div className="min-h-24 flex-1 overflow-auto rounded-md border">
+              <table className="min-w-full border-collapse text-left">
+                <thead className="sticky top-0 bg-secondary">
+                  <tr>
+                    <th />
+                    {preview.values[0].map((_, j) => (
+                      <th key={j} className="px-3 py-2">
+                        {String.fromCharCode(65 + col + j)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {preview.values.map((line, i) => (
+                    <tr key={i}>
+                      <th className="border bg-secondary p-2">{row + i + 1}</th>
+                      {line.map((v, j) => (
+                        <td
+                          key={j}
+                          className="min-w-20 max-w-64 whitespace-pre-wrap break-words border p-2"
+                        >
+                          {v}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-tertiary">{t("table.overwrite")}</p>
+            {error && (
+              <p role="alert" className="text-destructive">
+                {error}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={close}>
+                {t("common.cancel")}
+              </Button>
+              <Button onClick={() => void run({ kind: "write", row, col, values: preview.values })}>
+                {t("table.confirmImport")}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                hidden
+                ref={fileInput}
+                type="file"
+                accept=".csv,.tsv,.xlsx"
+                aria-label={t("table.importFile")}
+                onChange={(e) => {
+                  const file = e.currentTarget.files?.[0];
+                  e.currentTarget.value = "";
+                  if (file) void loadFile(file);
                 }}
-                onClick={(event) => {
-                  setError(false);
-                  if (event.shiftKey) setExtent(c.id);
-                  else {
-                    setAnchor(c.id);
-                    setExtent("");
-                  }
+              />
+              <Button size="sm" variant="outline" onClick={() => fileInput.current?.click()}>
+                <FileUp size={14} />
+                {t("table.importFile")}
+              </Button>
+              <select
+                className="ml-auto h-7 rounded-md border bg-background px-2"
+                aria-label={t("table.scope")}
+                value={scope}
+                onChange={(e) => setScope(e.target.value)}
+              >
+                <option value="all">{t("table.all")}</option>
+                <option value="range">
+                  {t("table.range")} {rangeLabel(row, col, bottom, right)}
+                </option>
+              </select>
+              {(["csv", "xlsx"] as const).map((extension) => (
+                <Button
+                  key={extension}
+                  size="sm"
+                  variant="outline"
+                  disabled={scope === "range" && !complete}
+                  onClick={() => void saveFile(extension)}
+                >
+                  <ArrowDownToLine size={14} />
+                  {t("table.exportFile", { format: extension.toUpperCase() })}
+                </Button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between gap-2 text-tertiary">
+              <span>{t("table.hint")}</span>
+              <strong className="text-primary" aria-live="polite">
+                {rangeLabel(row, col, bottom, right)}
+              </strong>
+            </div>
+            <div className="min-h-24 flex-1 overflow-auto rounded-md border bg-secondary">
+              <div
+                ref={grid}
+                className="grid min-w-full gap-px bg-border p-px"
+                style={{
+                  gridTemplateColumns: "2rem repeat(" + cols + ", minmax(5rem,1fr))",
+                  gridAutoRows: "2rem",
+                  width: "max-content",
                 }}
               >
-                {c.value || (
-                  <span className="opacity-60">
-                    {String.fromCharCode(65 + c.col)}
-                    {c.row + 1}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-        {controls(false)}
-        {controls(true)}
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={chosen.length < 2}
-            onClick={() => void run({ kind: "merge", row, col, bottom, right })}
-          >
-            {t("table.merge")}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={
-              chosen.length !== 1 || (active.widths.length === 1 && active.heights.length === 1)
-            }
-            onClick={() => void run({ kind: "split", row, col })}
-          >
-            {t("table.split")}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              void select(chosen.map((c) => c.id)).then((s) => {
-                if (s) close();
-              })
-            }
-          >
-            {t("table.select")}
-          </Button>
-        </div>
-        <textarea
-          rows={2}
-          className="resize-none rounded-sm border p-2"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          aria-label={t("table.input")}
-          placeholder={t("table.input")}
-        />
-        {error && (
-          <p role="alert" className="text-destructive">
-            {t("table.conflict")}
-          </p>
+                <button
+                  type="button"
+                  className="sticky left-0 top-0 z-20 bg-secondary text-tertiary hover:bg-menu-hover"
+                  aria-label={t("table.all")}
+                  onClick={() => selectRange(0, 0, rows - 1, cols - 1)}
+                >
+                  ↘
+                </button>
+                {Array.from({ length: cols }, (_, j) => (
+                  <button
+                    type="button"
+                    key={j}
+                    className="sticky top-0 z-10 bg-secondary text-tertiary hover:bg-menu-hover"
+                    style={{ gridColumn: j + 2, gridRow: 1 }}
+                    onClick={() => selectRange(0, j, rows - 1, j)}
+                  >
+                    {String.fromCharCode(65 + j)}
+                  </button>
+                ))}
+                {Array.from({ length: rows }, (_, i) => (
+                  <button
+                    type="button"
+                    key={i}
+                    className="sticky left-0 z-10 bg-secondary text-tertiary hover:bg-menu-hover"
+                    style={{ gridRow: i + 2, gridColumn: 1 }}
+                    onClick={() => selectRange(i, 0, i, cols - 1)}
+                  >
+                    {i + 1}
+                  </button>
+                ))}
+                {cells.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-label={address(c.row, c.col)}
+                    data-cell={c.id}
+                    tabIndex={end.id === c.id ? 0 : -1}
+                    onKeyDown={(event) => {
+                      if (event.altKey || event.metaKey || event.ctrlKey) return;
+                      const key = event.key;
+                      if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key))
+                        return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const next = at(
+                        c.row +
+                          (key === "ArrowDown" ? c.heights.length : key === "ArrowUp" ? -1 : 0),
+                        c.col +
+                          (key === "ArrowRight" ? c.widths.length : key === "ArrowLeft" ? -1 : 0),
+                      );
+                      if (next) {
+                        pick(next.id, event.shiftKey);
+                        grid.current
+                          ?.querySelector<HTMLButtonElement>(
+                            '[data-cell="' + CSS.escape(next.id) + '"]',
+                          )
+                          ?.focus();
+                      }
+                    }}
+                    aria-pressed={chosen.includes(c)}
+                    title={c.value ?? undefined}
+                    className="scroll-m-10 truncate bg-background px-2 text-left outline-none hover:bg-menu-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary aria-pressed:bg-menu-hover aria-pressed:text-primary aria-pressed:ring-1 aria-pressed:ring-primary"
+                    style={{
+                      gridRow: c.row + 2 + " / span " + c.heights.length,
+                      gridColumn: c.col + 2 + " / span " + c.widths.length,
+                    }}
+                    onClick={(event) => pick(c.id, event.shiftKey)}
+                  >
+                    {c.value || (
+                      <span className="opacity-60">
+                        {String.fromCharCode(65 + c.col)}
+                        {c.row + 1}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {controls(false)}
+            {controls(true)}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!complete || chosen.length < 2}
+                onClick={() => void run({ kind: "merge", row, col, bottom, right })}
+              >
+                {t("table.merge")}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={
+                  chosen.length !== 1 || (active.widths.length === 1 && active.heights.length === 1)
+                }
+                onClick={() => void run({ kind: "split", row, col })}
+              >
+                {t("table.split")}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void select(chosen.map((c) => c.id)).then((s) => {
+                    if (s) close();
+                  })
+                }
+              >
+                {t("table.select")}
+              </Button>
+              <select
+                className="ml-auto h-7 rounded-md border bg-background px-2"
+                aria-label={t("table.operation")}
+                value={operation}
+                onChange={(e) => setOperation(e.target.value as TableAggregate)}
+              >
+                {(["sum", "average", "min", "max"] as const).map((value) => (
+                  <option key={value} value={value}>
+                    {t(`table.${value}`)}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={
+                  rows >= 20 || chosen.some((c) => c.widths.length > 1 || c.heights.length > 1)
+                }
+                onClick={() => void run({ kind: "aggregate", row, col, bottom, right, operation })}
+              >
+                {t("table.aggregate")}
+              </Button>
+            </div>
+            <textarea
+              rows={2}
+              className="shrink-0 resize-none rounded-sm border p-2"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              aria-label={t("table.input")}
+              placeholder={t("table.input")}
+            />
+            {error && (
+              <p role="alert" className="text-destructive">
+                {error}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="outline"
+                disabled={!text}
+                onClick={() => void run({ kind: "paste", row, col, text })}
+              >
+                {t("table.paste")}
+              </Button>
+              <Button onClick={close}>{t("common.close")}</Button>
+            </div>
+          </>
         )}
-        <div className="flex justify-end gap-2">
-          <Button
-            variant="outline"
-            disabled={!text}
-            onClick={() => void run({ kind: "paste", row, col, text })}
-          >
-            {t("table.paste")}
-          </Button>
-          <Button onClick={close}>{t("common.close")}</Button>
-        </div>
       </fieldset>
-    </Modal>
+    </Modal>,
+    document.body,
   );
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import JSZip from "jszip";
 import { encodeEmf } from "./emf";
-import { officePackage, visioPackage } from "./officePackage";
+import { officePackage, visioPackage, readTableSheet } from "./officePackage";
 import type { PagePreview } from "./types/bindings/PagePreview";
 
 const read = async (zip: JSZip, path: string) => {
@@ -76,5 +76,35 @@ it("EMF 保留纸张尺寸，像素按白底、从下到上 BGRX 存储", () => 
   expect(at(108 + at(112))).toBe(14);
   expect(Array.from(bytes.slice(228, -20))).toEqual([
     255, 255, 255, 0, 0, 0, 255, 0, 3, 2, 1, 0, 127, 127, 127, 0,
+  ]);
+});
+
+it("表格工作表按原地址读取空格、共享文本和数字，拒绝公式、重复或越界地址", async () => {
+  const sheet = async (cells: string) => {
+    const zip = new JSZip();
+    zip.file("xl/sharedStrings.xml", "<sst><si><t>001</t></si></sst>");
+    zip.file(
+      "xl/worksheets/sheet1.xml",
+      "<worksheet><sheetData>" + cells + "</sheetData></worksheet>",
+    );
+    return readTableSheet(await zip.generateAsync({ type: "arraybuffer" }));
+  };
+  expect(await sheet('<c r="B2" t="s"><v>0</v></c><c r="C1"><v>12</v></c>')).toEqual([
+    ["", "", "12"],
+    ["", "001", ""],
+  ]);
+  for (const bad of [
+    '<c r="A1"><f>1+2</f><v>3</v></c>',
+    '<c r="A1"/><c r="A1"/>',
+    '<c r="U1"/>',
+    '<c r="A21"/>',
+    '<c r="A2" t="s"><v>9</v></c>',
+  ])
+    await expect(sheet(bad)).rejects.toThrow();
+  const book = officePackage("xlsx", ["003", "heading"]);
+  book.addTable("data", [['a,"\t\nb', "=1+2"]], [], 1);
+  expect(await readTableSheet((await book.finish()).buffer)).toEqual([
+    ["003", "heading"],
+    ['a,"\t\nb', "=1+2"],
   ]);
 });

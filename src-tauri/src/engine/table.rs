@@ -8,6 +8,8 @@
 //! 82% 的浅底），字色按底色深浅选主题文字色或给定的墨色。
 
 mod grid;
+#[cfg(test)]
+pub use grid::TableAggregate;
 pub use grid::{edit, CellSpan, TableAction};
 
 use super::geom::Bounds;

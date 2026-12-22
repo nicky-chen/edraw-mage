@@ -301,6 +301,143 @@ mod tests {
     }
 
     #[test]
+    fn range_operations_expand_single_selection_and_keep_history_atomic() {
+        use table::{TableAction::*, TableAggregate::*};
+        let mut state = state();
+        let initial = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+        let group = initial.items[0].group_id.as_deref().unwrap();
+        state.editor.as_mut().unwrap().selection = vec![initial.items[1].id.clone()];
+        let data = edit_grid(
+            &mut state,
+            group,
+            Write {
+                row: 0,
+                col: 0,
+                values: vec![
+                    vec!["a\tb\n001".into(), "0.1".into()],
+                    vec!["".into(), " 0.2 ".into()],
+                    vec!["end".into(), "8".into()],
+                ],
+            },
+        )
+        .unwrap();
+        assert_eq!(data.items.len(), 6);
+        for (operation, expected) in [(Sum, "0.3"), (Average, "0.15"), (Min, "0.1"), (Max, "0.2")] {
+            let result = edit_grid(
+                &mut state,
+                group,
+                Aggregate {
+                    row: 0,
+                    col: 0,
+                    bottom: 1,
+                    right: 1,
+                    operation,
+                },
+            )
+            .unwrap();
+            assert_eq!(result.items.len(), 8);
+            assert!(result.items.iter().any(|item| item
+                .table_cell
+                .as_ref()
+                .is_some_and(|s| s.row == 2 && s.col == 1)
+                && item.raw_text.as_deref() == Some(expected)));
+            let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(undo.items, data.items);
+            state.editor.as_mut().unwrap().selection = vec![initial.items[1].id.clone()];
+        }
+        let before = edit_grid(
+            &mut state,
+            group,
+            Size {
+                column: true,
+                index: 0,
+                value: 110.,
+            },
+        )
+        .unwrap();
+        let equal = edit_grid(
+            &mut state,
+            group,
+            Distribute {
+                column: true,
+                start: 0,
+                end: 1,
+            },
+        )
+        .unwrap();
+        assert!(equal.items.iter().all(|i| i.width == 100.));
+        assert_eq!(
+            handle_undo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            before.items
+        );
+    }
+
+    #[test]
+    fn range_conflicts_cannot_partially_write_cells() {
+        use table::{TableAction::*, TableAggregate};
+        let mut state = state();
+        let initial = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+        let group = initial.items[0].group_id.as_deref().unwrap();
+        edit_grid(
+            &mut state,
+            group,
+            Merge {
+                row: 0,
+                col: 0,
+                bottom: 0,
+                right: 1,
+            },
+        )
+        .unwrap();
+        let matrix = |s: &str| Write {
+            row: 0,
+            col: 0,
+            values: vec![vec!["001".into(), s.into()]],
+        };
+        let written = edit_grid(&mut state, group, matrix("")).unwrap();
+        assert_eq!(written.items[0].raw_text.as_deref(), Some("001"));
+        for action in [
+            matrix("unexpected"),
+            Write {
+                row: 0,
+                col: 0,
+                values: vec![vec!["x".into()]],
+            },
+            Write {
+                row: 1,
+                col: 1,
+                values: vec![vec![String::new(); 20]],
+            },
+            Aggregate {
+                row: 0,
+                col: 0,
+                bottom: 0,
+                right: 1,
+                operation: TableAggregate::Sum,
+            },
+            Aggregate {
+                row: 1,
+                col: 0,
+                bottom: 1,
+                right: 1,
+                operation: TableAggregate::Max,
+            },
+            Distribute {
+                column: true,
+                start: 0,
+                end: usize::MAX,
+            },
+        ] {
+            assert!(edit_grid(&mut state, group, action).is_err());
+        }
+        let scene = scene_snapshot(&state, 1.).unwrap();
+        assert_eq!(scene.items, written.items);
+        assert_eq!(scene.history, written.history);
+    }
+
+    #[test]
     fn rotated_grid_preserves_local_origin_and_cell_directions() {
         use crate::engine::dto::{ArrangeAction, ArrangeRequest};
         use crate::engine::geom::{to_document, Point};
@@ -347,6 +484,23 @@ mod tests {
                     column: false,
                     index: 0,
                     value: 64.,
+                },
+                Distribute {
+                    column: false,
+                    start: 0,
+                    end: 1,
+                },
+                Write {
+                    row: 0,
+                    col: 0,
+                    values: vec![vec!["5".into()]],
+                },
+                Aggregate {
+                    row: 0,
+                    col: 0,
+                    bottom: 0,
+                    right: 0,
+                    operation: table::TableAggregate::Sum,
                 },
                 Paste {
                     row: 0,

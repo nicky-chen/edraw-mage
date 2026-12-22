@@ -70,12 +70,34 @@ try {
     const single = await command(() => btn("选中单元格").click(), "selection_set");
     assert.equal(single.selection.ids.length, 1);
     assert.equal(single.items.find((i) => i.id === single.selection.ids[0]).raw_text, "12");
+    await btn("编辑表格").click();
+    assert.equal(await btn("B2").getAttribute("aria-pressed"), "true");
+    await btn("B2").press("Shift+ArrowDown");
+    assert.equal(
+      (await command(() => btn("选中单元格").click(), "selection_set")).selection.ids.length,
+      2,
+    );
+    await btn("编辑表格").click();
+    for (const cell of ["B2", "B3"])
+      assert.equal(await btn(cell).getAttribute("aria-pressed"), "true");
+    await btn("B2").click();
+    await command(() => btn("选中单元格").click(), "selection_set");
     await p.close();
     const styled = await call("element_style_set", {
       fill: { kind: "solid", color: "#ffaabb" },
       zoom: 1,
     });
     assert.equal(styled.items.filter((i) => i.fill === "#ffaabb").length, 1);
+    const edited = await call("arrange", {
+      zoom: 1,
+      action: {
+        kind: "table",
+        group: styled.items[0].group_id,
+        action: { kind: "distribute", start: 0, end: 1, column: true },
+      },
+    });
+    assert(edited.items.every((i) => i.width === 100.5));
+    assert.deepEqual((await call("undo", { zoom: 1 })).items, styled.items);
     await call("undo", { zoom: 1 });
     assert.equal((await call("undo", { zoom: 1 })).items[0].width, 100);
     await call("redo", { zoom: 1 });
@@ -86,7 +108,9 @@ try {
     view.setDefaultTimeout(5000);
     await view.goto(url);
     await view.locator('[data-doc-id="' + doc.doc.id + '"]').click();
-    await view.locator('[data-canvas="content"] [data-element-id="' + rotated.items[0].id + '"]').click();
+    await view
+      .locator('[data-canvas="content"] [data-element-id="' + rotated.items[0].id + '"]')
+      .click();
     const button = (name) => view.getByRole("button", { name, exact: true });
     await button("编辑表格").click();
     const pending = view.waitForResponse((r) => r.url().endsWith("/ipc/arrange"));
@@ -108,6 +132,113 @@ try {
     const svg = await call("export_svg", {});
     assert(svg.toString().includes("钢笔"));
     console.log("旋转表格、跨格、增删、分列、尺寸、单格样式、历史、重启与导出通过");
+  });
+  await withBridge(join(root, "files.db"), async (call, url) => {
+    const name = "表格交换";
+    const doc = await call("doc_new", { title: name });
+    const initial = await call("table_insert", {
+      rows: 2,
+      cols: 2,
+      header: true,
+      x: doc.page.width / 2 - 100,
+      y: doc.page.height / 2 - 44,
+      width: 200,
+      height: 88,
+      zoom: 1,
+    });
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1100, height: 760 } });
+    p.setDefaultTimeout(6000);
+    const errors = [];
+    p.on("pageerror", (err) => errors.push(err.message));
+    await p.goto(url);
+    await p.getByRole("tab", { name, exact: true }).click();
+    await p
+      .locator('[data-canvas="content"] [data-element-id="' + initial.items[0].id + '"]')
+      .click();
+    const btn = (name) => p.getByRole("button", { name, exact: true });
+    const scene = () => call("scene_get", { zoom: 1 });
+    const apply = async (name) => {
+      const pending = p.waitForResponse((r) => r.url().endsWith("/ipc/arrange"));
+      await btn(name).click();
+      const result = await pending;
+      assert(result.ok(), await result.text());
+      return result.json();
+    };
+    const shot = async (name) => {
+      if (process.env.EM_SHOTS)
+        await p.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
+    };
+    await btn("编辑表格").click();
+    await btn("B").click();
+    assert.equal(await p.locator("[data-cell][aria-pressed=true]").count(), 2);
+    await btn("整张表格").click();
+    assert.equal(await p.locator("[data-cell][aria-pressed=true]").count(), 4);
+    await btn("A1").click();
+    const upload = p.getByRole("dialog").locator('input[type="file"]');
+    const file = {
+      name: "清单.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from('\uFEFF编码,数量\r\n"001,\t""甲""\n乙",12\r\n002,3\r\n'),
+    };
+    const before = await scene();
+    await upload.setInputFiles(file);
+    await p.getByText("写入 A1:B3", { exact: false }).waitFor();
+    await shot("table-import");
+    await btn("取消").click();
+    assert.deepEqual((await scene()).history, before.history);
+    assert.deepEqual((await scene()).items, before.items);
+    await upload.setInputFiles(file);
+    const written = await apply("确认导入");
+    assert.equal(written.items.length, 6);
+    assert.equal(
+      written.items.find((i) => i.table_cell.row === 1 && i.table_cell.col === 0).raw_text,
+      '001,\t"甲"\n乙',
+    );
+    await btn("B2").click();
+    await p.keyboard.press("Shift+ArrowDown");
+    assert.equal(await btn("B3").getAttribute("aria-pressed"), "true");
+    const modal = p.getByRole("dialog", { name: "编辑表格" });
+    assert((await modal.boundingBox()).width >= 680);
+    assert(await modal.locator("textarea").evaluate((e) => e.clientHeight >= e.scrollHeight));
+    await shot("table-range");
+    const summary = await apply("插入汇总行");
+    assert.equal(summary.items.length, 8);
+    assert(summary.items.some((i) => i.raw_text === "15" && i.table_cell.row === 3));
+    await btn("B2").click();
+    await p.keyboard.press("Shift+ArrowDown");
+    await p.getByLabel("导出范围").selectOption("range");
+    const saved = [];
+    for (const format of ["CSV", "XLSX"]) {
+      const download = p.waitForEvent("download");
+      await btn("导出 " + format).click();
+      const path = join(root, "data." + format.toLowerCase());
+      await (await download).saveAs(path);
+      saved.push(path);
+    }
+    assert.deepEqual((await scene()).history, summary.history);
+    for (const [i, path] of saved.entries()) {
+      await btn(i === 0 ? "A1" : "A3").click();
+      await upload.setInputFiles(path);
+      const updated = await apply("确认导入");
+      for (const [j, value] of ["12", "3"].entries())
+        assert(
+          updated.items.some(
+            (cell) =>
+              cell.table_cell.row === i * 2 + j &&
+              cell.table_cell.col === 0 &&
+              cell.raw_text === value,
+          ),
+        );
+    }
+    await p.keyboard.press("Escape");
+    await p.getByRole("dialog").waitFor({ state: "hidden" });
+    for (const expected of [null, summary, written, before]) {
+      const undo = await call("undo", { zoom: 1 });
+      if (expected) assert.deepEqual(undo.items, expected.items);
+    }
+    assert.deepEqual(errors, []);
+    await p.close();
+    console.log("表格选区重开、键盘扩选、文件预览、取消、汇总、CSV 和 XLSX 往返、逐步撤销通过");
   });
 } finally {
   await browser.close();

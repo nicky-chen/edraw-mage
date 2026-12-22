@@ -53,6 +53,16 @@ impl CellSpan {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/TableAggregate.ts")]
+pub enum TableAggregate {
+    Sum,
+    Average,
+    Min,
+    Max,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/TableAction.ts")]
@@ -69,6 +79,23 @@ pub enum TableAction {
         column: bool,
         index: usize,
         value: f64,
+    },
+    Distribute {
+        column: bool,
+        start: usize,
+        end: usize,
+    },
+    Write {
+        row: usize,
+        col: usize,
+        values: Vec<Vec<String>>,
+    },
+    Aggregate {
+        row: usize,
+        col: usize,
+        bottom: usize,
+        right: usize,
+        operation: TableAggregate,
     },
     Merge {
         row: usize,
@@ -304,8 +331,134 @@ impl Grid {
             .get_or_insert_with(|| TextProps::new("", Default::default()))
             .content = value;
     }
+    fn write(&mut self, row: usize, col: usize, values: Vec<Vec<String>>) -> AppResult<()> {
+        let width = values.first().map_or(0, Vec::len);
+        if row >= self.heights.len()
+            || col >= self.widths.len()
+            || width == 0
+            || values.len() > LIMIT - row
+            || width > LIMIT - col
+            || values.iter().any(|line| line.len() != width)
+            || values.iter().flatten().map(String::len).sum::<usize>() > 1024 * 1024
+        {
+            return Err(invalid());
+        }
+        let bottom = row + values.len();
+        let right = col + width;
+        while self.heights.len() < bottom {
+            self.insert(false, self.heights.len())?;
+        }
+        while self.widths.len() < right {
+            self.insert(true, self.widths.len())?;
+        }
+        // 合并区域必须完整覆盖，非左上角的空占位不覆盖文字。
+        for (dr, line) in values.into_iter().enumerate() {
+            for (dc, value) in line.into_iter().enumerate() {
+                let id = self.slots[row + dr][col + dc];
+                if let Some(span) = &self.cells[id].table_cell {
+                    if span.row < row
+                        || span.col < col
+                        || span.row + span.heights.len() > bottom
+                        || span.col + span.widths.len() > right
+                    {
+                        return Err(invalid());
+                    }
+                    if (span.row, span.col) != (row + dr, col + dc) {
+                        if value.is_empty() {
+                            continue;
+                        }
+                        return Err(invalid());
+                    }
+                }
+                self.set_text(id, value);
+            }
+        }
+        Ok(())
+    }
+    fn aggregate(
+        &mut self,
+        row: usize,
+        col: usize,
+        bottom: usize,
+        right: usize,
+        operation: TableAggregate,
+    ) -> AppResult<()> {
+        if row > bottom || col > right || bottom >= self.heights.len() || right >= self.widths.len()
+        {
+            return Err(invalid());
+        }
+        let mut results = Vec::new();
+        for c in col..=right {
+            let mut numbers = Vec::new();
+            for line in &self.slots[row..=bottom] {
+                let cell = &self.cells[line[c]];
+                let span = cell.table_cell.as_ref().ok_or_else(invalid)?;
+                if span.widths.len() != 1 || span.heights.len() != 1 {
+                    return Err(invalid());
+                }
+                if let Some(n) = cell
+                    .text
+                    .as_ref()
+                    .and_then(|t| t.content.trim().parse::<f64>().ok())
+                {
+                    if !n.is_finite() {
+                        return Err(invalid());
+                    }
+                    numbers.push(n);
+                }
+            }
+            if numbers.is_empty() {
+                continue;
+            }
+            let value = match operation {
+                TableAggregate::Sum => numbers.iter().sum(),
+                TableAggregate::Average => numbers.iter().sum::<f64>() / numbers.len() as f64,
+                TableAggregate::Min => numbers.into_iter().fold(f64::INFINITY, f64::min),
+                TableAggregate::Max => numbers.into_iter().fold(f64::NEG_INFINITY, f64::max),
+            };
+            if !value.is_finite() {
+                return Err(invalid());
+            }
+            // 消除 0.1 + 0.2 这类二进制尾差。极大值和整数保留原精度。
+            let rounded = format!("{value:.14e}").parse::<f64>().unwrap_or(value);
+            let display = if value.fract() == 0. || !rounded.is_finite() {
+                value
+            } else {
+                rounded
+            };
+            results.push((c, display.to_string()));
+        }
+        if results.is_empty() {
+            return Err(invalid());
+        }
+        self.insert(false, bottom + 1)?;
+        for (c, value) in results {
+            self.set_text(self.slots[bottom + 1][c], value);
+        }
+        Ok(())
+    }
     fn apply(&mut self, action: TableAction) -> AppResult<()> {
         match action {
+            TableAction::Write { row, col, values } => self.write(row, col, values)?,
+            TableAction::Aggregate {
+                row,
+                col,
+                bottom,
+                right,
+                operation,
+            } => self.aggregate(row, col, bottom, right, operation)?,
+            TableAction::Distribute { column, start, end } => {
+                let axis = self.axis(column);
+                if start >= end || end >= axis.len() {
+                    return Err(invalid());
+                }
+                let parts = &mut axis[start..=end];
+                let average = parts.iter().sum::<f64>() / parts.len() as f64;
+                if !average.is_finite() {
+                    return Err(invalid());
+                }
+                parts.fill(average);
+            }
             TableAction::Size {
                 column,
                 index,
