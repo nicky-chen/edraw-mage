@@ -61,15 +61,21 @@ React + TypeScript   Ribbon、菜单、面板、模板、本地 AI
 | 观察到的调用 | 本项目的实现选择 |
 | --- | --- |
 | `EDDocument::loadStructureFrom` 调用页面结构构建与插入，`EDPage::onBuildChild` 调用 `parseConnects` | 文档读取、场景生成、跨进程传输分开测量，保留 SQLite 存储格式 |
+| `EDItem::dragUpEvent` 与 `lastMoveEvent` 的调用点均先出现 `updateAutoConPoint2`，再出现 `EDRouter::GenOrthogonalPoints`。另有 `EDSelectTool::processHandler` 调用 `spawnFixedRoutePoints` | 模板自动线在落位后选端口，再按端口法线布线。手工指定端口和手动折点优先。调用顺序不能确定选边的精确权重 |
 | `EDRouter::GenRightAngleRoutePoints2` 调用 `GenerateStaticOrthogonalVisGraph`、`AStarPath` 和按 id 取对象。构图涉及避障框与隐藏图层 | Rust 共享端点与障碍索引，在稀疏网格上用曼哈顿下界搜索 |
 | `EDPage::spawnJumps` 读取线路点，调用矩形求交与 `canAddJump` | 先分格筛选，再精确求交，保留跳线归属 |
 | `EDSelectTool::updateMoveDirtyRect` 调用 `EDTool::updateToolRect`，`EDImage::updateEffectCache` 调用 `ImageUtil::applyImageEffect` | 跟踪拖动沿途涉及的连线。阴影按局部轮廓、变换与样式缓存，复用表限 128 项和 32 MiB，独立图案表限 64 项。可见场景自身仍会持有引用 |
+
+### 流程图连接点
+
+`engine/flow_routing.rs` 以端口表解析当前点和模板偏好。候选路线复用普通直角线的障碍索引与寻路器。默认端口能直连时保留，其余路线分别按短线优先和长线优先分配，选择重叠、交叉、折点及总长度代价较低的方案。移动、缩放和旋转收尾时才比较候选，端口变化与节点几何记为同一历史步骤。达到 200 个图元时仅为移动节点的关联自动线重选端口，保留共享节点的相邻线路作为参照。其它直角线继续按原有障碍索引避开移动后的图形。
 
 ## 参考仓库与取舍
 
 | 本地仓库与入口 | 项目中的落点 |
 | --- | --- |
 | drawio，`src/main/webapp/mxgraph/src/view/mxGraphView.js` 的 invalidate、validateCellState | 受影响图元集合包含关联边。布线与形状计算保留在 Rust |
+| drawio，`src/main/webapp/mxgraph/src/view/mxEdgeStyle.js` 的端口方向约束 | 区分固定端口和可调整端口，实际连接点与方向仍取 Rust 端口表 |
 | excalidraw，`packages/excalidraw/scene/Renderer.ts` 的可见集和交互偏移 | 视口过滤、拖动保留、内容和交互分层 |
 | drawnix，`packages/react-board/src/board.tsx` 与 `wrapper.tsx` | 视口和事件归编辑宿主，绘制后端不调度工具栏 |
 | next-ai-draw-io，`components/canvas/canvas-stage.tsx` 及 `lib/drawio/editor-bridge.ts` | 宿主和画布之间有明确接口，应用通过生成的 IPC 契约交换场景 |
