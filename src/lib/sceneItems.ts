@@ -22,7 +22,7 @@ export function sceneChanges(items: RenderItem[]) {
   if (base && delta) return { base, updates: delta.updates, index: positions(items) };
 }
 
-function positions(items: RenderItem[]) {
+export function positions(items: RenderItem[]) {
   let index = indices.get(items);
   if (!index) {
     const entries = new Map<string, number>();
