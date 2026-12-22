@@ -255,7 +255,14 @@ with sqlite3.connect(sys.argv[1]) as db:
         await p.mouse.move(hit.x + 45, hit.y + 25, { steps: 5 });
         await (await changed).finished();
         await painted();
-        assert((await left()) > startX + 10, "拖动时内容层没有刷新");
+        if (baseline) {
+          assert((await left()) > startX + 10, "拖动时内容层没有刷新");
+        } else {
+          const preview = p.locator('[data-move-preview] [data-moving-id="' + hit.id + '"]');
+          const box = await preview.boundingBox();
+          assert(box && box.x + box.width / 2 > hit.x + 10, "拖动时落点预览没有刷新");
+          assert(Math.abs((await left()) - startX) < 2, "落位前原图不应移动");
+        }
         const end = response(baseline ? "gesture_end" : "scene_interaction");
         const release = performance.now();
         await p.mouse.up();
@@ -268,6 +275,7 @@ with sqlite3.connect(sys.argv[1]) as db:
         await painted();
         metrics.releaseMs = Math.round(performance.now() - release);
         assert((await left()) > startX + 30, "收尾丢失位移");
+        assert.equal(await p.locator("[data-move-preview]").count(), 0);
         const undoStart = performance.now();
         const undo = response(baseline ? "undo" : "scene_interaction");
         await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
