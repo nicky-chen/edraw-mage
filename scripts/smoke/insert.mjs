@@ -53,10 +53,20 @@ try {
         await p.keyboard.press("Escape");
         await list.waitFor({state:"hidden"});
         assert.equal(await find.inputValue(),"");
+        assert(await find.evaluate(el=>el===document.activeElement), "清空查询后仍可直接连续输入");
         await p.keyboard.type("vsdx");
         await p.keyboard.press("Enter");
         await control("dialog","导出为 Visio").waitFor();
         await p.keyboard.press("Escape");
+        await find.fill("视图");
+        await p.keyboard.press("Escape");
+        await list.waitFor({state:"hidden"});
+        await p.keyboard.press("ArrowDown");
+        await list.waitFor();
+        assert.equal(await find.getAttribute("aria-activedescendant"),await list.getByRole("option").first().getAttribute("id"));
+        await p.keyboard.press("Escape");
+        await list.waitFor({state:"hidden"});
+        assert(await p.locator("[data-canvas-viewport]").evaluate(el=>el===document.activeElement));
         console.log("顶栏命令搜索连续输入、跨语言执行、滚动、Esc 和导出通过");
       }
       await click("tab", "插入");

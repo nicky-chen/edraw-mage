@@ -668,7 +668,8 @@ function SearchTrigger({
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             event.stopPropagation();
-            onMove(event.key === "ArrowDown" ? 1 : -1);
+            if (!open) toggle();
+            if (open || event.key === "ArrowUp") onMove(event.key === "ArrowDown" ? 1 : -1);
           } else if (event.key === "Enter") {
             // 输入框里的回车不能冒泡成「进入文字编辑」或激活别的控件
             event.preventDefault();
@@ -682,7 +683,10 @@ function SearchTrigger({
             event.stopPropagation();
             if (open) toggle();
             onChange("");
-            document.querySelector<HTMLElement>("[data-canvas-viewport]")?.focus({preventScroll:true});
+            // 有输入时保留光标，方便紧接着搜下一条。空搜索再退出到画布。
+            if (!value) {
+              document.querySelector<HTMLElement>("[data-canvas-viewport]")?.focus({ preventScroll: true });
+            }
           }
         }}
         className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
