@@ -571,6 +571,10 @@ pub enum PortRef {
     Flow {
         index: u32,
         preferred: u32,
+        /// 同侧分流时取中点两侧的轮廓点，旧文档仍用中点。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        lane: Option<i8>,
     },
 }
 

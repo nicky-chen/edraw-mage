@@ -4,4 +4,8 @@ import type { Point } from "./Point";
 /**
  * 连接点引用：自动投影、固定端口、局部比例点或流程图自动选边。
  */
-export type PortRef = { "kind": "auto" } | { "kind": "index", index: number, } | { "kind": "ratio", point: Point, } | { "kind": "flow", index: number, preferred: number, };
+export type PortRef = { "kind": "auto" } | { "kind": "index", index: number, } | { "kind": "ratio", point: Point, } | { "kind": "flow", index: number, preferred: number, 
+/**
+ * 同侧分流时取中点两侧的轮廓点，旧文档仍用中点。
+ */
+lane?: number, };

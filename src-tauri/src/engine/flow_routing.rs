@@ -92,6 +92,7 @@ pub(crate) fn initialize(doc: &mut Document) -> bool {
                         *port = PortRef::Flow {
                             index,
                             preferred: index,
+                            lane: None,
                         };
                     }
                 }
@@ -116,22 +117,28 @@ pub(crate) fn settle(page: &mut Page, change: &ChangeSet) -> bool {
     moved && reroute(page, Some(change))
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct Pair {
+    indices: [u32; 2],
+    lanes: [Option<i8>; 2],
+}
 struct Choice {
-    ports: [u32; 2],
+    ports: Pair,
     points: Vec<Point>,
     cost: f64,
 }
 
-fn set_ports(c: &mut ConnectorElement, ports: [u32; 2]) -> bool {
+fn set_ports(c: &mut ConnectorElement, ports: Pair) -> bool {
     let mut changed = false;
-    for (end, value) in [&mut c.start, &mut c.end].into_iter().zip(ports) {
+    for (k, end) in [&mut c.start, &mut c.end].into_iter().enumerate() {
         if let Endpoint::Port {
-            port: PortRef::Flow { index, .. },
+            port: PortRef::Flow { index, lane, .. },
             ..
         } = end
         {
-            changed |= *index != value;
-            *index = value;
+            changed |= *index != ports.indices[k] || *lane != ports.lanes[k];
+            *index = ports.indices[k];
+            *lane = ports.lanes[k];
         }
     }
     changed
@@ -175,16 +182,18 @@ fn candidates(
     let (b, ends) = ports_of(&c.end)?;
     let mut trial = c.clone();
 
-    let mut consider = |ports: [u32; 2]| {
+    let mut consider = |indices: [u32; 2]| {
+        let ports = Pair {
+            indices,
+            lanes: [None; 2],
+        };
         set_ports(&mut trial, ports);
         let Route::Polyline(points) = indexed_route(page, &trial, index) else {
             return None;
         };
-        let length: f64 = points.windows(2).map(|s| s[0].dist(s[1])).sum();
-        let bends = points.len().saturating_sub(2);
-        let changes = u32::from(ports[0] != a) + u32::from(ports[1] != b);
+        let changes = u32::from(indices[0] != a) + u32::from(indices[1] != b);
         // 少一个弯值得多走两段短引线。端口偏好用来稳定小幅移动。
-        let cost = length + 32. * bends as f64 + 18. * f64::from(changes);
+        let cost = path_cost(&points) + 18. * f64::from(changes);
         Some(Choice {
             ports,
             points,
@@ -212,6 +221,8 @@ fn candidates(
     Some(choices)
 }
 
+const CROSSING: f64 = 160.;
+
 // 重叠会让两条线看上去像一条。优先避免共用一段，其次减少交叉。
 fn conflict(a: &[Point], b: &[Point]) -> f64 {
     let mut cost = 0.;
@@ -237,7 +248,7 @@ fn conflict(a: &[Point], b: &[Point]) -> f64 {
                     };
                 }
             } else if hit::segment_intersection(x[0], x[1], y[0], y[1]).is_some() {
-                cost += 160.;
+                cost += CROSSING;
             }
         }
     }
@@ -310,8 +321,11 @@ fn reroute(page: &mut Page, change: Option<&ChangeSet>) -> bool {
             best = reverse;
         }
     }
+    if best.0 >= CROSSING {
+        separate(page, index.as_ref(), &mut best.1, &reserved);
+    }
     let mut changed = false;
-    for (i, ports) in best.1.into_iter().chain(direct) {
+    for (i, ports) in best.1.into_iter().map(|s| (s.slot, s.ports)).chain(direct) {
         if let Element::Connector(c) = &mut page.elements[i] {
             changed |= set_ports(c, ports);
         }
@@ -319,12 +333,95 @@ fn reroute(page: &mut Page, change: Option<&ChangeSet>) -> bool {
     changed
 }
 
-type Assignment = Vec<(usize, [u32; 2])>;
+struct Selected<'a> {
+    slot: usize,
+    choices: &'a [Choice],
+    ports: Pair,
+    points: std::borrow::Cow<'a, [Point]>,
+    cost: f64,
+}
+
+// 常规路线仍然冲突时，仅对已有线占用的端口试两侧分流。
+// 取整组代价确实降低的结果，避免普通拖动生成额外的轮廓点。
+fn separate(
+    page: &Page,
+    index: Option<&RouteIndex>,
+    selected: &mut [Selected],
+    fixed: &[Vec<Point>],
+) {
+    for slot in 0..selected.len() {
+        let edge = &selected[slot];
+        let neighbors = || {
+            fixed.iter().map(Vec::as_slice).chain(
+                selected
+                    .iter()
+                    .enumerate()
+                    .filter(|(k, _)| *k != slot)
+                    .map(|(_, v)| v.points.as_ref()),
+            )
+        };
+        let conflicts =
+            |path: &[Point]| neighbors().map(|other| conflict(path, other)).sum::<f64>();
+        let penalty = conflicts(&edge.points);
+        if penalty < CROSSING {
+            continue;
+        }
+        let Element::Connector(c) = &page.elements[edge.slot] else {
+            continue;
+        };
+        let mut trial = c.clone();
+        let mut score = edge.cost + penalty;
+        let mut replacement = None;
+        for choice in edge.choices.iter().take(4) {
+            let points = &choice.points;
+            for (k, end) in [points.first(), points.last()].into_iter().enumerate() {
+                let Some(p) = end else { continue };
+                if !neighbors().any(|other| {
+                    [other.first(), other.last()]
+                        .into_iter()
+                        .flatten()
+                        .any(|q| p.dist(*q) < 1e-6)
+                }) {
+                    continue;
+                }
+                for side in [-1, 1] {
+                    let mut split = choice.ports;
+                    split.lanes[k] = Some(side);
+                    set_ports(&mut trial, split);
+                    let Route::Polyline(path) = indexed_route(page, &trial, index) else {
+                        continue;
+                    };
+                    let Some(new) = (if k == 0 { path.first() } else { path.last() }) else {
+                        continue;
+                    };
+                    if new.dist(*p) < 12. {
+                        continue;
+                    }
+                    let cost = choice.cost - path_cost(points) + path_cost(&path) + 64.;
+                    let total = cost + conflicts(&path);
+                    if total < score {
+                        score = total;
+                        replacement = Some((split, path));
+                    }
+                }
+            }
+        }
+        if let Some((split, path)) = replacement {
+            selected[slot].ports = split;
+            selected[slot].points = path.into();
+        }
+    }
+}
+
+fn path_cost(points: &[Point]) -> f64 {
+    points.windows(2).map(|s| s[0].dist(s[1])).sum::<f64>()
+        + 32. * points.len().saturating_sub(2) as f64
+}
 
 fn assign<'a>(
     edges: impl Iterator<Item = &'a (usize, Vec<Choice>)>,
     fixed: &'a [Vec<Point>],
-) -> (f64, Assignment) {
+) -> (f64, Vec<Selected<'a>>) {
     let mut reserved: Vec<_> = fixed.iter().map(Vec::as_slice).collect();
     let mut chosen = Vec::new();
     let mut penalty = 0.;
@@ -346,7 +443,13 @@ fn assign<'a>(
             }
         }
         penalty += score - choices[0].cost;
-        chosen.push((*i, best.ports));
+        chosen.push(Selected {
+            slot: *i,
+            choices,
+            ports: best.ports,
+            points: best.points.as_slice().into(),
+            cost: best.cost,
+        });
         reserved.push(&best.points);
     }
     (penalty, chosen)
@@ -419,10 +522,15 @@ mod tests {
             }
             assert!(paths
                 .iter()
-                .all(|other: &Vec<Point>| conflict(&points, other) < 450.));
+                .all(|other: &Vec<Point>| conflict(&points, other) < CROSSING));
             paths.push(points);
         }
-        assert!(bends <= 7, "{bends}");
+        assert!(bends <= 6, "{bends}");
+        let out = route(page, 9);
+        let incoming = route(page, 15);
+        assert!((out[0].x - incoming[1].x).abs() < 1e-6);
+        assert!(out[0].y - incoming[1].y >= 12.);
+        assert!(!reroute(&mut doc.pages[0].clone(), None));
         let up = route(page, 8);
         assert_eq!(up.len(), 4);
         assert!((up[0].y - 449.).abs() < 1e-5);
@@ -456,6 +564,34 @@ mod tests {
         }
         assert!(history.end_gesture(&mut doc.pages[0], 0));
         assert_eq!(doc.pages[0], original);
+    }
+
+    #[test]
+    fn split_exit_tracks_rotation_mirroring_and_old_midpoints() {
+        let mut doc = order();
+        let node = &mut doc.pages[0].elements[3];
+        let b = base_mut(node);
+        b.flip_h = true;
+        b.rotation = 90.;
+        let center = super::super::geom::element_center(b);
+        let (w, h) = (b.width, b.height);
+        let endpoint = |port| Endpoint::Port {
+            element_id: node.base().id.clone(),
+            port,
+        };
+        let resolve = |port| {
+            ports::resolve_endpoint(std::slice::from_ref(node), &endpoint(port), Point::ZERO)
+                .unwrap()
+        };
+        let old: PortRef =
+            serde_json::from_str(r#"{"kind":"flow","index":1,"preferred":2}"#).unwrap();
+        assert!(resolve(old).dist(center.add(Point::new(0., -w / 2.))) < 1e-6);
+        let side = PortRef::Flow {
+            index: 1,
+            preferred: 2,
+            lane: Some(1),
+        };
+        assert!(resolve(side).dist(center.add(Point::new(-h / 4., -w / 2.))) < 1e-6);
     }
 
     #[test]

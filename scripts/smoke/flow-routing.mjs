@@ -78,6 +78,13 @@ try {
     assert(up && up.ends[0].y > up.ends[1].y);
     assert.equal(up.path.split("L").length, 4);
     assert.equal(node(after, "到货后").path.split("L").length, 2);
+    const notice = node(after, "到货后").ends[1];
+    const delivery = node(after, "物流配送");
+    const outgoing = lines.find(({ ends: [a, b] }) =>
+      Math.abs(a.x - pick.x - pick.width) < 0.01 &&
+      Math.abs(b.x - delivery.x - delivery.width) < 0.01);
+    assert(outgoing && outgoing.ends[0].y - notice.y >= 12, "进线与出线分开");
+    assert.equal(outgoing.path.split("L").length, 4);
     const undo = response("undo");
     await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
     assert.deepEqual(paths(await (await undo).json()), before);

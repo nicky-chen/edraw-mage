@@ -507,6 +507,28 @@ fn port_position(element: &Element, port: &PortRef, toward: Point) -> Option<Poi
     let view = table.geometry.clone().flipped(base.flip_h, base.flip_v);
     Some(match port {
         PortRef::Auto => perimeter_point(base, table.geometry.clone(), toward),
+        PortRef::Flow {
+            index,
+            lane: Some(side),
+            ..
+        } if *side != 0 => {
+            // 模型坐标中沿边错开四分之一边长，投影回实际轮廓。镜像和旋转各应用一次。
+            let normal = *PORT_DIRECTIONS.get(*index as usize)?;
+            let center = Point::new(base.width / 2., base.height / 2.);
+            let turn = f64::from(side.signum()) * 0.5;
+            let ray = Point::new(
+                center.x * (normal.x - normal.y * turn),
+                center.y * (normal.y + normal.x * turn),
+            );
+            let hit = super::shapes::outline_hit(
+                view.geometry().clone(),
+                base.width,
+                base.height,
+                center,
+                ray,
+            );
+            to_document(base, view.map(base.width, base.height, hit))
+        }
         PortRef::Index { index } | PortRef::Flow { index, .. } => to_document(
             base,
             port_of(&view, table.custom(), base.width, base.height, *index)?,
