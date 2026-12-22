@@ -117,20 +117,22 @@ async function check(large) {
     if (native) await gpu.waitFor();
     await shot("routed");
     assert.deepEqual(lines.map((e) => e.id), before.map((e) => e.id));
-    if (!large) {
-      const up = lines.find(({ ends: [a,b] }) =>
-        Math.abs(a.y - moved.y) < 0.01 && Math.abs(b.y - pick.y - pick.height) < 0.01);
-      assert(up && up.ends[0].y > up.ends[1].y);
-      assert.equal(up.path.split("L").length, 4);
-      assert.equal(node(after, "到货后").path.split("L").length, 2);
-      const notice = node(after, "到货后").ends[1];
-      const delivery = node(after, "物流配送");
-      const outgoing = lines.find(({ ends: [a, b] }) =>
-        Math.abs(a.x - pick.x - pick.width) < 0.01 &&
-        Math.abs(b.x - delivery.x - delivery.width) < 0.01);
-      assert(outgoing && outgoing.ends[0].y - notice.y >= 12, "进线与出线分开");
-      assert.equal(outgoing.path.split("L").length, 4);
-    }
+    const up = lines.find(({ ends: [a,b] }) =>
+      Math.abs(a.y - moved.y) < 0.01 && Math.abs(b.y - pick.y - pick.height) < 0.01);
+    assert(up && up.ends[0].y > up.ends[1].y);
+    assert.equal(up.path.split("L").length, 4);
+    assert.equal(node(after, "到货后").path.split("L").length, 2);
+    const notice = node(after, "到货后").ends[1];
+    const delivery = node(after, "物流配送");
+    const outgoing = lines.find(({ ends: [a, b] }) =>
+      Math.abs(a.x - pick.x - pick.width) < 0.01 &&
+      Math.abs(b.x - delivery.x - delivery.width) < 0.01);
+    assert(outgoing && outgoing.ends[0].y - notice.y >= 12, "进线与出线分开");
+    assert.equal(outgoing.path.split("L").length, 4);
+    const branch = node(after, "是");
+    assert.equal(branch.path.split("L").length, 4);
+    assert(Math.abs(branch.ends[1].x - moved.x) < 0.01, "从左侧进入支付，给拣货方向留出空间");
+    if (large) assert.deepEqual(lines.slice(8), before.slice(8), "其余十二组订单的路线保持不变");
     const undo = response("undo");
     await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
     assert.deepEqual(paths(await (await undo).json()), before);

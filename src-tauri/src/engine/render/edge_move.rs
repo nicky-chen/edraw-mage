@@ -37,7 +37,7 @@ impl EdgeMove {
             let Element::Connector(c) = e else {
                 continue;
             };
-            // 大页落位只重选移动节点关联的端口，其他自动线沿用原有的避障范围。
+            // 起手先纳入直接相连的线，自动线的相邻分支由选边计划补齐。
             edges.push((i, base.bounds[i]));
             if [&c.start, &c.end]
                 .iter()
@@ -104,6 +104,10 @@ impl EdgeMove {
         preview: Option<(&crate::engine::flow_routing::Preview, &[Element])>,
     ) -> Option<(Vec<RenderItem>, Option<Bounds>)> {
         let mut dirty = self.touched.borrow_mut();
+        // 邻接分支可能换边，即使它的旧路线远离移动图形。取消和落位也要更新同一集合。
+        if let Some(flow) = &plan.flow {
+            dirty.extend(flow.affected());
+        }
         let window = super::super::geom::element_bounds(page.elements[self.node].base());
         dirty.extend(self.corridors.query(window).into_iter().map(|e| e.0));
         // 跳线可能换归属。把旧路线与新路线相交的邻居一起纳入，并求相交关系的闭包。

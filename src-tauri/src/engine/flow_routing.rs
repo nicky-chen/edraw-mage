@@ -117,45 +117,91 @@ fn touches(c: &ConnectorElement, ids: &HashSet<&str>) -> bool {
     )
 }
 
-// 预览与提交都按页面顺序考虑候选。大页只保留关联边及与其共享节点的占位线。
-fn scope(
-    page: &Page,
-    local: Option<&HashSet<&str>>,
-    slots: impl Iterator<Item = usize> + Clone,
-) -> Vec<usize> {
-    let mut neighbors = HashSet::new();
-    for i in slots.clone() {
-        let e = &page.elements[i];
-        let Element::Connector(c) = e else { continue };
-        if automatic(e) && local.is_none_or(|ids| touches(c, ids)) {
-            if local.is_none() {
-                return slots
-                    .filter(|&i| matches!(page.elements[i], Element::Connector(_)))
-                    .collect();
-            }
-            for endpoint in [&c.start, &c.end] {
-                if let Endpoint::Port { element_id, .. } = endpoint {
-                    neighbors.insert(element_id.as_str());
+// 把相邻步骤的进出线一起考虑，才有机会把被占的出口让给更合适的分支。
+// 限制的是额外扩展，直接关联的线始终参与。不按层序截取部分分支。
+const NEIGHBOR_LIMIT: usize = 12;
+
+#[derive(Debug)]
+struct ScopedEdge {
+    slot: usize,
+    optimize: bool,
+}
+
+fn scope(page: &Page, local: Option<&HashSet<&str>>) -> Vec<ScopedEdge> {
+    let lines = page.elements.iter().enumerate().filter_map(|(slot, e)| {
+        let Element::Connector(c) = e else {
+            return None;
+        };
+        (c.connector == ConnectorKind::Orthogonal && !layers::is_hidden(page, e))
+            .then_some((slot, c))
+    });
+    let can_change = |i: usize| automatic(&page.elements[i]) && eligible(page, &page.elements[i]);
+    let Some(local) = local else {
+        if !lines.clone().any(|(i, _)| can_change(i)) {
+            return Vec::new();
+        }
+        return lines
+            .map(|(slot, _)| ScopedEdge {
+                slot,
+                optimize: can_change(slot),
+            })
+            .collect();
+    };
+    let endpoints = |slots: &HashSet<usize>| {
+        let mut ids = HashSet::new();
+        for &slot in slots {
+            let Element::Connector(c) = &page.elements[slot] else {
+                continue;
+            };
+            for end in [&c.start, &c.end] {
+                if let Endpoint::Port { element_id, .. } = end {
+                    ids.insert(element_id.as_str());
                 }
             }
         }
-    }
-    if neighbors.is_empty() {
+        ids
+    };
+    let mut active: HashSet<_> = lines
+        .clone()
+        .filter_map(|(i, c)| (can_change(i) && touches(c, local)).then_some(i))
+        .collect();
+    if active.is_empty() {
         return Vec::new();
     }
-    slots
-        .filter(|&i| matches!(&page.elements[i],Element::Connector(c) if touches(c,&neighbors)))
+    let mut neighbors = endpoints(&active);
+    if active.len() < NEIGHBOR_LIMIT {
+        let expanded: HashSet<_> = lines
+            .clone()
+            .filter_map(|(i, c)| (can_change(i) && touches(c, &neighbors)).then_some(i))
+            .take(NEIGHBOR_LIMIT + 1)
+            .collect();
+        if expanded.len() <= NEIGHBOR_LIMIT && expanded.len() > active.len() {
+            active = expanded;
+            neighbors = endpoints(&active);
+        }
+    }
+    // 按页面原序求解，非候选线只保留所占通道，不变更用户端口。
+    lines
+        .filter_map(|(slot, c)| {
+            touches(c, &neighbors).then_some(ScopedEdge {
+                slot,
+                optimize: active.contains(&slot),
+            })
+        })
         .collect()
 }
 
 #[derive(Debug)]
 pub(super) struct Preview {
     nodes: Vec<usize>,
-    edges: Vec<usize>,
+    edges: Vec<ScopedEdge>,
 }
 
 impl Preview {
     pub(super) fn new(page: &Page, moving: &HashSet<&str>) -> Option<Self> {
+        if moving.is_empty() {
+            return None;
+        }
         let nodes: Vec<_> = page
             .elements
             .iter()
@@ -169,8 +215,15 @@ impl Preview {
             return None;
         }
         let local = (page.elements.len() >= LOCAL_THRESHOLD).then_some(moving);
-        let edges = scope(page, local, 0..page.elements.len());
+        let edges = scope(page, local);
         (!edges.is_empty()).then_some(Self { nodes, edges })
+    }
+
+    pub(super) fn affected(&self) -> impl Iterator<Item = usize> + '_ {
+        self.edges
+            .iter()
+            .filter(|edge| edge.optimize)
+            .map(|edge| edge.slot)
     }
 
     // 多选中有的节点受保护或拖回原点。这一帧只按真正变化的几何选边。
@@ -198,12 +251,13 @@ impl Preview {
         let local = (page.elements.len() >= LOCAL_THRESHOLD).then_some(&moved);
         let subset;
         let slots = if local.is_some() && moved.len() != self.nodes.len() {
-            subset = scope(page, local, self.edges.iter().copied());
+            // 实际变动子集可能重新满足扩展上限，不能只过滤原集合。
+            subset = scope(page, local);
             &subset
         } else {
             &self.edges
         };
-        solve(page, local, slots, index)
+        solve(page, slots, index)
             .into_iter()
             .map(|(i, c)| (i, Route::Polyline(c.points)))
             .collect()
@@ -357,7 +411,7 @@ fn conflict(a: &[Point], b: &[Point]) -> f64 {
 }
 
 fn reroute(page: &mut Page, change: Option<&ChangeSet>) -> bool {
-    // 大页仅对移动节点关联的自动边做组合搜索，其他边继续按原端口避障。
+    // 模板迁移保留全局选边。大页上的交互和编辑只处理局部区域。
     let local = change
         .filter(|_| page.elements.len() >= LOCAL_THRESHOLD)
         .map(|c| {
@@ -366,13 +420,13 @@ fn reroute(page: &mut Page, change: Option<&ChangeSet>) -> bool {
                 .map(|e| e.id.as_str())
                 .collect::<HashSet<_>>()
         });
-    let slots = scope(page, local.as_ref(), 0..page.elements.len());
+    let slots = scope(page, local.as_ref());
     if slots.is_empty() {
         return false;
     }
     let index = RouteIndex::build(page);
     let mut changed = false;
-    for (i, choice) in solve(page, local.as_ref(), &slots, index.as_ref()) {
+    for (i, choice) in solve(page, &slots, index.as_ref()) {
         if let Element::Connector(c) = &mut page.elements[i] {
             changed |= set_ports(c, choice.ports);
         }
@@ -380,20 +434,15 @@ fn reroute(page: &mut Page, change: Option<&ChangeSet>) -> bool {
     changed
 }
 
-fn solve(
-    page: &Page,
-    local: Option<&HashSet<&str>>,
-    slots: &[usize],
-    index: Option<&RouteIndex>,
-) -> Vec<(usize, Choice)> {
+fn solve(page: &Page, slots: &[ScopedEdge], index: Option<&RouteIndex>) -> Vec<(usize, Choice)> {
     let mut direct = Vec::new();
 
     let mut edges = Vec::new();
     let mut reserved = Vec::new();
-    for &i in slots {
+    for &ScopedEdge { slot: i, optimize } in slots {
         let e = &page.elements[i];
         let Element::Connector(c) = e else { continue };
-        if automatic(e) && local.is_none_or(|ids| touches(c, ids)) && eligible(page, e) {
+        if optimize {
             if let Some(choices) = candidates(page, c, index) {
                 if choices.len() == 1 {
                     let direct_line = choices.into_iter().next().unwrap();
@@ -405,10 +454,8 @@ fn solve(
                 continue;
             }
         }
-        if !layers::is_hidden(page, e) && c.connector == ConnectorKind::Orthogonal {
-            if let Route::Polyline(points) = indexed_route(page, c, index) {
-                reserved.push(points)
-            }
+        if let Route::Polyline(points) = indexed_route(page, c, index) {
+            reserved.push(points)
         }
     }
     // 对同一分支，先选短线可能会把唯一可用的出口占掉。顺逆各排一次，
@@ -753,6 +800,41 @@ mod tests {
             lane: Some(1),
         };
         assert!(resolve(side).dist(center.add(Point::new(-h / 4., -w / 2.))) < 1e-6);
+    }
+
+    #[test]
+    fn adjacent_branches_share_exit_choices_but_hubs_keep_all_direct_edges() {
+        let mut doc = order();
+        initialize(&mut doc);
+        let page = &mut doc.pages[0];
+        let pay = page.elements[2].base().id.clone();
+        let pick = page.elements[3].base().id.clone();
+        let selected = |page: &Page, id: &str| {
+            scope(page, Some(&HashSet::from([id])))
+                .into_iter()
+                .filter(|edge| edge.optimize)
+                .map(|edge| edge.slot)
+                .collect::<Vec<_>>()
+        };
+        // 拣货的出线和通知分支也要一起参与，不能沿用上一次占据的入口。
+        assert_eq!(selected(page, &pay), [6, 7, 8, 9, 13, 15]);
+        base_mut(&mut page.elements[9]).locked = true;
+        assert_eq!(selected(page, &pay), [6, 7, 8, 13, 15]);
+        assert!(scope(page, Some(&HashSet::from([pay.as_str()])))
+            .iter()
+            .any(|e| e.slot == 9 && !e.optimize));
+        base_mut(&mut page.elements[9]).locked = false;
+        for n in 1..=NEIGHBOR_LIMIT {
+            let mut branch = page.elements[9].clone();
+            base_mut(&mut branch).id = super::super::model::new_id();
+            page.elements.push(branch);
+            if n + 6 <= NEIGHBOR_LIMIT {
+                assert_eq!(selected(page, &pay).len(), 6 + n);
+            } else {
+                assert_eq!(selected(page, &pay), [7, 8]);
+            }
+        }
+        assert_eq!(selected(page, &pick).len(), NEIGHBOR_LIMIT + 3);
     }
 
     #[test]
