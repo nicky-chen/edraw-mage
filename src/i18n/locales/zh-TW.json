@@ -1936,7 +1936,8 @@
     "library": "同時開啟時間線相關圖庫",
     "preview": "時間軸預覽",
     "detail": "檢視原始尺寸",
-    "fit": "顯示全圖"
+    "fit": "顯示全圖",
+    "selectionChanged": "目前文件或選取範圍已變更，請重新選取時間軸。"
   },
   "fields": {
     "number": "頁碼樣式",

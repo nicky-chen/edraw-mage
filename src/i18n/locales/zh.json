@@ -1913,6 +1913,7 @@
   },
   "timeline": {
     "preview": "时间线预览",
+    "selectionChanged": "当前文档或选择已变化，请重新选中时间线。",
     "detail": "查看原尺寸",
     "fit": "显示全图",
     "count": "节点数",

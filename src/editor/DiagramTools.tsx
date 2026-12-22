@@ -797,9 +797,9 @@ export function TimelineIconMenu({item}: {item: RenderItem}) {
             </span>
           ),
           onPreview: (active: boolean) =>
-            preview(active && item.shape !== shape ? {kind: "timeline_icon", shape} : undefined),
+            preview(active && item.shape !== shape ? { kind: "timeline_icon", id: item.id, shape } : undefined),
           onPick: () => {
-            if (item.shape !== shape) arrange({kind: "replace_shape", shape, stencil: null});
+            if (item.shape !== shape) arrange({kind: "structure", action: {kind: "timeline_icon", id: item.id, shape}});
           },
         };
       })}

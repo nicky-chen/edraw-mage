@@ -66,6 +66,10 @@ pub enum StructureAction {
         at: Point,
     },
     ReverseTimeline,
+    TimelineIcon {
+        id: String,
+        shape: ShapeKind,
+    },
     AddCategory {
         above: bool,
         title: String,
@@ -84,9 +88,6 @@ pub enum StructureProbe {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/StructureHint.ts")]
 pub enum StructureHint {
-    TimelineIcon {
-        shape: ShapeKind,
-    },
     Library {
         request: super::dto::InsertShapeRequest,
     },
@@ -550,6 +551,35 @@ pub fn plan(
     }
     let [id] = ids else { return None };
     let source = ports::find_element(page, id)?;
+    if let Action::TimelineIcon {
+        id: expected,
+        shape,
+    } = action
+    {
+        // 图标菜单可能在另一窗口换图后才提交，必须仍然选中最初那一个图标。
+        let Element::Shape(icon) = source else {
+            return None;
+        };
+        if id != expected
+            || icon.base.group_id.is_some()
+            || icon.base.protection.style
+            || layers::is_hidden(page, source)
+            || layers::is_locked(page, source)
+            || !icon
+                .base
+                .timeline
+                .as_ref()
+                .is_some_and(|field| field.role == super::timeline::TimelineRole::Icon)
+        {
+            return None;
+        }
+        let mut updated = icon.clone();
+        updated.shape = *shape;
+        updated.stencil = None;
+        updated.outline = None;
+        let change = ops::update_elements(page, &[Element::Shape(updated)]).ok()?;
+        return (!change.is_empty()).then_some((change, None));
+    }
     if !editable(page, source) || source.base().group_id.is_some() {
         return None;
     }
@@ -571,7 +601,7 @@ pub fn plan(
             cause,
         } => super::diagram_parts::add_category(page, source, *above, title, cause)?,
         Action::Date { at, end } => super::timeline::drag_date(page, source, *at, *end)?,
-        Action::Field { .. } => return None,
+        Action::Field { .. } | Action::TimelineIcon { .. } => return None,
         Action::Symbol { .. } => return None,
     };
     (!change.is_empty()).then_some((change, target))

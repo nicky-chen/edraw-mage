@@ -1936,7 +1936,8 @@
     "library": "Also open the timeline library",
     "preview": "Timeline preview",
     "detail": "Actual size",
-    "fit": "Fit to view"
+    "fit": "Fit to view",
+    "selectionChanged": "The document or selection has changed. Select the timeline again."
   },
   "fields": {
     "number": "Page number format",

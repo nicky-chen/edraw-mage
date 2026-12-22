@@ -18,27 +18,19 @@ import {
   type Interval,
 } from "./timelineDraft";
 
-/** 每次只展示当前草稿的预览。等候排版时保留上帧，连续输入不会闪白。 */
-function TimelinePreview({
-  draft,
-  active,
-  focusField,
-}: {
-  draft: TimelineData;
-  active: number;
-  focusField: (index: number, column: TimelineRole) => void;
-}) {
-  const { t } = useTranslation();
-  const [actual, setActual] = useState(false);
-  const [result, setResult] = useState<{ draft: TimelineData; page: PagePreview | null }>();
-  const scroll = useRef<HTMLDivElement>(null);
+type PreviewResult = { draft: TimelineData; page: PagePreview | null; failed?: boolean };
+
+function useTimelinePreview(draft: TimelineData) {
+  const [result, setResult] = useState<PreviewResult>();
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
       void smartPreview({ kind: "timeline", data: draft })
-        .catch(() => null)
         .then((page) => {
           if (live) setResult({ draft, page });
+        })
+        .catch(() => {
+          if (live) setResult({ draft, page: null, failed: true });
         });
     }, 90);
     return () => {
@@ -46,15 +38,35 @@ function TimelinePreview({
       clearTimeout(timer);
     };
   }, [draft]);
+  return result;
+}
+
+/** 每次只展示当前草稿的预览。等候排版时保留上帧，连续输入不会闪白。 */
+function TimelinePreview({
+  result,
+  draft,
+  active,
+  focusField,
+}: {
+  result?: PreviewResult;
+  draft: TimelineData;
+  active: number;
+  focusField: (index: number, column: TimelineRole) => void;
+}) {
+  const { t } = useTranslation();
+  const [actual, setActual] = useState(false);
+  const scroll = useRef<HTMLDivElement>(null);
   const page = result?.page;
   const row = draft.rows[active];
   const available = !!page;
   useEffect(() => {
     if (!actual || !available) return;
-    scroll.current?.querySelector('[data-timeline-field="event"][data-active]')?.scrollIntoView?.({
-      block: "center",
-      inline: "center",
-    });
+    scroll.current
+      ?.querySelector(`[data-timeline-field="event"][data-index="${active}"]`)
+      ?.scrollIntoView?.({
+        block: "center",
+        inline: "center",
+      });
   }, [actual, active, available]);
   return (
     <section
@@ -98,7 +110,7 @@ function TimelinePreview({
                   <rect
                     key={item.id}
                     data-timeline-field={field.role}
-                    data-active={selected ? "" : undefined}
+                    data-index={field.index}
                     transform={itemTransform(item, false)}
                     width={item.width}
                     height={item.height}
@@ -120,7 +132,7 @@ function TimelinePreview({
         ) : (
           result && (
             <span className="m-auto text-xs text-destructive" role="alert">
-              {t("timeline.failure")}
+              {t(result.failed ? "timeline.failure" : "timeline.selectionChanged")}
             </span>
           )
         )}
@@ -144,6 +156,7 @@ export function TimelineEditor({
   const [rows, setRows] = useState(data.rows);
   const [active, setActive] = useState(data.focus_row ?? 0);
   const draft = useMemo(() => ({ ...data, rows }), [data, rows]);
+  const result = useTimelinePreview(draft);
   const [start, setStart] = useState(/^\d{4}-\d{2}-\d{2}$/.test(rows[0].date) ? rows[0].date : "");
   const [interval, setInterval] = useState<Interval>("month");
   const [failed, setFailed] = useState(false);
@@ -209,7 +222,7 @@ export function TimelineEditor({
             {t("timeline.generate")}
           </Button>
         </div>
-        <TimelinePreview draft={draft} active={active} focusField={focusField} />
+        <TimelinePreview result={result} draft={draft} active={active} focusField={focusField} />
         <div className="max-h-64 overflow-auto scroll-pt-8">
           <table className="w-full text-left">
             <thead className="sticky top-0 bg-background">
@@ -303,7 +316,10 @@ export function TimelineEditor({
         <Button variant="outline" onClick={close}>
           {t("common.cancel")}
         </Button>
-        <Button disabled={pending} onClick={() => void save()}>
+        <Button
+          disabled={pending || result?.draft !== draft || !result.page}
+          onClick={() => void save()}
+        >
           {t("common.confirm")}
         </Button>
       </div>

@@ -156,7 +156,14 @@ pub fn handle_smart_preview(
     let mut page = active_page(editor)?.clone();
     match req {
         ArrangeAction::Timeline { ref data } => {
-            // 与确认共用字段校验、文字和图像换行逻辑。只取本系列，不混入同页其他时间线。
+            // 与确认共用字段校验、文字和图像重排逻辑。只取本系列，不混入同页其他时间线。
+            if !editor.selection.iter().any(|id| {
+                ports::find_element(&page, id)
+                    .and_then(|e| e.base().timeline.as_ref())
+                    .is_some_and(|f| f.series == data.series)
+            }) {
+                return Ok(None);
+            }
             let series = data.series.clone();
             let (changes, _) = plan_arrange(editor, &page, req)?;
             ops::apply_elements(&mut page.elements, &changes.elements);
@@ -233,30 +240,6 @@ pub fn handle_structure_preview(
     let change = match req {
         StructureProbe::Action(action) => return Ok(structure::preview(page, &ids, &action)),
         StructureProbe::Hint(hint) => match hint {
-            StructureHint::TimelineIcon { shape } => {
-                let [id] = ids.as_slice() else {
-                    return Ok(None);
-                };
-                let Some(item) = ports::find_element(page, id) else {
-                    return Ok(None);
-                };
-                if item.base().protection.style
-                    || !item.base().timeline.as_ref().is_some_and(|field| {
-                        field.role == crate::engine::timeline::TimelineRole::Icon
-                    })
-                {
-                    return Ok(None);
-                }
-                plan_arrange(
-                    editor,
-                    page,
-                    ArrangeAction::ReplaceShape {
-                        shape,
-                        stencil: None,
-                    },
-                )?
-                .0
-            }
             StructureHint::Library { request } => {
                 let shape = super::edit::shape_at_insert_position(page, &request)?;
                 let mut element = Element::Shape(shape);
@@ -1875,7 +1858,8 @@ mod tests {
             .any(|i| i.raw_text.as_deref() == Some("核验预览")));
         let icon = handle_structure_preview(
             &mut state,
-            StructureProbe::Hint(StructureHint::TimelineIcon {
+            StructureProbe::Action(StructureAction::TimelineIcon {
+                id: doc.pages[0].elements[index].base().id.clone(),
                 shape: ShapeKind::Rectangle,
             }),
         )
@@ -1883,7 +1867,26 @@ mod tests {
         .unwrap();
         assert_eq!(icon.outlines.len(), 1);
         data.series = "other".into();
-        assert!(handle_smart_preview(&mut state, ArrangeAction::Timeline { data }).is_err());
+        assert!(
+            handle_smart_preview(&mut state, ArrangeAction::Timeline { data })
+                .unwrap()
+                .is_none()
+        );
+        let stale = StructureAction::TimelineIcon {
+            id: "other".into(),
+            shape: ShapeKind::Rectangle,
+        };
+        assert!(
+            handle_structure_preview(&mut state, StructureProbe::Action(stale.clone()))
+                .unwrap()
+                .is_none()
+        );
+        assert!(structure::plan(
+            &doc.pages[0],
+            &state.editor.as_ref().unwrap().selection,
+            &stale
+        )
+        .is_none());
         assert_eq!(state.editor.as_ref().unwrap().doc, doc);
     }
 

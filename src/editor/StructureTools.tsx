@@ -819,7 +819,7 @@ export function StructureLayer({
           {t(
             requested?.kind === "range" || requested?.kind === "date"
               ? "structure.dateOrder"
-              : "structure.refused",
+              : requested?.kind === "timeline_icon" ? "timeline.selectionChanged" : "structure.refused",
           )}
         </text>
       )}

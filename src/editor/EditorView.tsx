@@ -1810,7 +1810,7 @@ export function EditorView({
                 {selectionCount===1&&selectionFocus?.timeline_field?.role==="photo"&&!selectionFocus.locked&&
                   <PhotoMenu key={selectionFocus.id} item={selectionFocus} arrange={action=>session.arrange(action,zoom)}/>}
                 {selectionFocus?.timeline_field?.role==="icon" && selectionFocus.shape && <span className="px-1 text-muted-foreground">{t("shape."+selectionFocus.shape)}</span>}
-                {selectionCount===1&&selectionFocus?.timeline_field?.role==="icon"&&!selectionFocus.locked&&!selectionFocus.protection?.style&&
+                {selectionCount===1&&selectionFocus?.timeline_field?.role==="icon"&&!selectionFocus.group_id&&!selectionFocus.locked&&!selectionFocus.protection?.style&&
                   <TimelineIconMenu item={selectionFocus} />}
               </div>
             )}
