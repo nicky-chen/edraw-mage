@@ -61,6 +61,12 @@ with sqlite3.connect(sys.argv[1]) as db:
     async (call, url) => {
       const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
       p.setDefaultTimeout(large ? 90000 : 15000);
+      let restores = 0;
+      let opens = 0;
+      p.on("request", (request) => {
+        if (request.url().endsWith("/ipc/doc_restore")) restores++;
+        if (request.url().endsWith("/ipc/doc_open")) opens++;
+      });
       const restoreStart = performance.now();
       p.on("response", (response) => {
         if (!response.url().endsWith("/ipc/doc_restore")) return;
@@ -71,13 +77,17 @@ with sqlite3.connect(sys.argv[1]) as db:
       p.on("pageerror", (e) => errors.push(e.message));
       await p.goto(url);
       const tab = p.getByRole("tab", { name: "大图回归", exact: true });
-      await tab.waitFor();
+      // 按浏览器绘制帧采样，避免定位器重试间隔给首屏或 GPU 切换计时附加约半秒。
+      await p.waitForFunction(() =>
+        document.querySelector('[data-doc-id][aria-label="大图回归"]')?.getClientRects().length,
+      );
+      assert(await tab.isVisible());
       metrics.startupMs = Math.round(performance.now() - restoreStart);
       const start = performance.now();
       await tab.click();
       const selector = '[data-canvas="content"] g[data-element-id]';
       const nodes = p.locator(selector);
-      await nodes.first().waitFor({ state: "attached" });
+      await p.waitForFunction((css) => document.querySelector(css) !== null, selector);
       const painted = () =>
         p.evaluate(
           () =>
@@ -87,6 +97,7 @@ with sqlite3.connect(sys.argv[1]) as db:
       metrics.openMs = Math.round(performance.now() - start);
       metrics.startToOverviewMs = Math.round(performance.now() - restoreStart);
       metrics.overviewMounted = await nodes.count();
+      if (!baseline) assert.deepEqual({restores, opens}, {restores: 1, opens: 0});
       const slider = p.locator("input.status-zoom");
       const percent = await slider.inputValue();
       if (percent !== "100") {
@@ -105,7 +116,9 @@ with sqlite3.connect(sys.argv[1]) as db:
       metrics.mounted = await nodes.count();
       const native = process.env.EM_NATIVE === "1";
       const ready = () =>
-        p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+        p.waitForFunction(() =>
+          !!document.querySelector('canvas[data-native-canvas="gpu"][data-current="true"]')?.getClientRects().length,
+        );
       let paints = 0;
       if (native) {
         p.on("request", (request) => {
