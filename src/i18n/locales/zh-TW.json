@@ -2994,6 +2994,18 @@
     "previewError": "暫時無法預覽，請重試。",
     "previewRetry": "重試",
     "previewOnly": "僅預覽，套用後只變更目前頁面的配色。",
-    "emptyTheme": "目前頁面沒有圖形，套用後可使用這套主題的快速樣式。"
+    "emptyTheme": "目前頁面沒有圖形，套用後可使用這套主題的快速樣式。",
+    "filter": "篩選圖形",
+    "allSymbols": "全部",
+    "pinned": "常用",
+    "used": "本頁",
+    "latest": "最近",
+    "showNames": "顯示圖形名稱",
+    "onPage": "本頁用過的圖形",
+    "emptyPinned": "停留預覽時點選固定按鈕，或聚焦圖形後按 P。",
+    "emptyRecent": "插入過的圖形會顯示在這裡。",
+    "emptyUsed": "本頁可重複使用的圖形會顯示在這裡。",
+    "allResults": "在全部圖庫中尋找",
+    "ports": "{{count}} 個連接點"
   }
 }

@@ -1,5 +1,6 @@
 import { chartLabelKey, kinds, type ChartKind } from "@/lib/chartSpec";
 import {
+  Captions,
   ChartColumn,
   ChartLine,
   ChartPie,
@@ -34,6 +35,8 @@ import {
   matchesSymbolLabel,
   observeSymbolLists,
   searchSymbols,
+  showSymbolLabels,
+  saveSymbolLabels,
   symbolLists,
   toggleSymbolPin,
 } from "@/lib/symbolDiscovery";
@@ -118,7 +121,15 @@ function Section({
               className={open ? "text-tertiary" : "-rotate-90 text-tertiary"}
             />
             <span className="truncate">{title}</span>
-            <span className="sr-only">{count}</span>
+            <span
+              className={
+                category?.startsWith("filter/")
+                  ? "ml-auto shrink-0 text-muted-foreground"
+                  : "sr-only"
+              }
+            >
+              {count}
+            </span>
           </button>
         )}
         {actions}
@@ -140,9 +151,18 @@ const structureAliases = {
   lifeline: ["UML", "顺序图", "順序圖", "生命线", "生命線", "sequence diagram"],
   rack: ["6U", "机架", "機架", "rack"],
 };
+const scopes = ["allSymbols", "pinned", "latest", "used"] as const;
+type Scope = (typeof scopes)[number];
 const choiceSelector = "button[data-symbol-id],button[data-library-choice]";
 const deviceGroups: Record<string, string[]> = {
-  networking: ["network_router", "network_switch", "load_balancer", "api_gateway", "dns_server", "optical_terminal"],
+  networking: [
+    "network_router",
+    "network_switch",
+    "load_balancer",
+    "api_gateway",
+    "dns_server",
+    "optical_terminal",
+  ],
   equipment: ["server_rack", "workstation", "edge_node"],
   security: ["firewall", "identity_service", "vpn_gateway", "intrusion_sensor"],
   storage: ["storage_array", "cache_service"],
@@ -160,7 +180,7 @@ export function LibraryPane({
   onNaming,
   refresh,
 }: {
-  search?: {query:string} | null;
+  search?: { query: string } | null;
   onSearchHandled?: () => void;
   onStructure?: (role: "entity" | "class" | "lifeline" | "rack") => void;
   onChart?: (kind: ChartKind) => void;
@@ -186,6 +206,10 @@ export function LibraryPane({
   /** 收起了的分区（分类标识或「我的库」）。搜索时一律展开。 */
   const [normalClosed, setNormalClosed] = useState<readonly string[]>([]);
   const [searchClosed, setSearchClosed] = useState<readonly string[]>([]);
+  const [filter, setFilter] = useState<Scope>("allSymbols");
+  const [labels, setLabels] = useState(showSymbolLabels);
+  const scope = naming ? "allSymbols" : filter;
+  const limited = scope !== "allSymbols";
   const [lists, setLists] = useState(symbolLists);
   const [detail, setDetail] = useState<HTMLButtonElement | null>(null);
   const dismiss = useCallback(() => setDetail(null), []);
@@ -196,6 +220,7 @@ export function LibraryPane({
   if (search !== lastSearch) {
     setLastSearch(search);
     if (search) {
+      setFilter("allSymbols");
       setQuery(search.query);
       setSearchClosed([]);
     }
@@ -299,16 +324,55 @@ export function LibraryPane({
     .filter((g) => isNamedLibrary(g) && libraryCategories.includes(g.category))
     .reverse();
   const workspace = scene?.doc?.workspace;
-  const collapsed = searching ? searchClosed : normalClosed;
-  const setCollapsed = searching ? setSearchClosed : setNormalClosed;
+  const collapsed = searching || limited ? searchClosed : normalClosed;
+  const setCollapsed = searching || limited ? setSearchClosed : setNormalClosed;
   useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = searching ? 0 : position.current;
-  }, [searching]);
+    if (list.current)
+      list.current.scrollTop = searching || scope !== "allSymbols" ? 0 : position.current;
+  }, [searching, scope]);
   const sources = useMemo(
     () => new Map(symbols.flatMap((g) => g.symbols.map((s) => [s.id, g] as const))),
     [symbols],
   );
+  const byId = useMemo(
+    () => new Map(symbols.flatMap((group) => group.symbols.map((s) => [s.id, s] as const))),
+    [symbols],
+  );
+  // 当前页只从可见渲染项提取符号标识，始终从目录插入新符号，不复制原元素的数据。
+  const pageItems = scope === "used" ? scene?.items : undefined;
   const groups = useMemo(() => {
+    if (scope !== "allSymbols") {
+      const ids =
+        scope === "used"
+          ? [
+              ...new Set(
+                pageItems?.flatMap((item) =>
+                  item.kind === "shape" ? (item.stencil ?? item.shape ?? []) : [],
+                ),
+              ),
+            ]
+          : lists[scope === "latest" ? "recent" : "pinned"];
+      const group = {
+        category: "filter/" + scope,
+        name: t(
+          scope === "used"
+            ? "studio.onPage"
+            : scope === "latest"
+              ? "explore.recent"
+              : "explore.pinned",
+        ),
+        symbols: ids.flatMap((id) => byId.get(id) ?? []),
+      };
+      if (!group.symbols.length) return [];
+      return searching
+        ? searchSymbols(
+            [group],
+            needle,
+            (s) => (s.name ? [s.name] : LANGUAGES.map((lng) => i18n.t("shape." + s.id, { lng }))),
+            [],
+          )
+        : [group];
+    }
     const catalog = workspaceLibrary(symbols, workspace, t);
     if (searching) {
       const recommended =
@@ -335,7 +399,6 @@ export function LibraryPane({
         !isNamedLibrary(g) &&
         g.symbols.length,
     );
-    const byId = new Map(symbols.flatMap((g) => g.symbols.map((s) => [s.id, s] as const)));
     const extra = (["pinned", "recent"] as const)
       .map((category) => ({
         category,
@@ -368,34 +431,49 @@ export function LibraryPane({
           return rest.length ? [...parts, { ...g, symbols: rest }] : parts;
         }),
     ];
-  }, [symbols, libraryCategories, searching, needle, t, i18n, workspace, lists]);
+  }, [
+    symbols,
+    libraryCategories,
+    searching,
+    needle,
+    t,
+    i18n,
+    workspace,
+    lists,
+    scope,
+    pageItems,
+    byId,
+  ]);
   // 「我的库」固定在最上面：没搜索时才单独成节（搜索时它和别的分类一样按命中列出）。
   // 目录里有它的时候跟着库目录对话框的勾选走；还没有符号时总是给一句引导。
-  const showMine = !searching && (!mine || libraryCategories.includes(MY_LIBRARY_CATEGORY));
-  const structures = onStructure
-    ? (["entity", "class", "lifeline", "rack"] as const).filter(
-        (k) =>
-          !searching ||
-          [
-            k,
-            ...LANGUAGES.map((lng) => i18n.t("structure." + k, { lng })),
-            ...structureAliases[k],
-          ].some((label) => matchesSymbolLabel(label, needle)),
-      )
-    : [];
-  const chartKinds = onChart
-    ? kinds.filter((kind) =>
-        searching
-          ? [kind, ...LANGUAGES.map((lng) => i18n.t(chartLabelKey(kind), { lng }))].some((name) =>
-              matchesSymbolLabel(name, needle),
-            )
-          : workspace?.category === "chart" &&
-            workspace.subcategory !== "gantt" &&
-            ["bar", "line", "pie", "ring"].includes(kind),
-      )
-    : [];
+  const showMine =
+    !limited && !searching && (!mine || libraryCategories.includes(MY_LIBRARY_CATEGORY));
+  const structures =
+    !limited && onStructure
+      ? (["entity", "class", "lifeline", "rack"] as const).filter(
+          (k) =>
+            !searching ||
+            [
+              k,
+              ...LANGUAGES.map((lng) => i18n.t("structure." + k, { lng })),
+              ...structureAliases[k],
+            ].some((label) => matchesSymbolLabel(label, needle)),
+        )
+      : [];
+  const chartKinds =
+    !limited && onChart
+      ? kinds.filter((kind) =>
+          searching
+            ? [kind, ...LANGUAGES.map((lng) => i18n.t(chartLabelKey(kind), { lng }))].some((name) =>
+                matchesSymbolLabel(name, needle),
+              )
+            : workspace?.category === "chart" &&
+              workspace.subcategory !== "gantt" &&
+              ["bar", "line", "pie", "ring"].includes(kind),
+        )
+      : [];
   const art = useMemo(() => {
-    if (!searching) return [];
+    if (!searching || limited) return [];
     return (["icon", "sticker"] as const).flatMap((source) => {
       const all = LANGUAGES.some((lng) =>
         matchesSymbolLabel(i18n.t("rail." + source, { lng }), needle),
@@ -411,15 +489,20 @@ export function LibraryPane({
         )
         .map((item) => ({ source, item }));
     });
-  }, [searching, needle, i18n]);
+  }, [searching, needle, i18n, limited]);
   const shown = [
     ...(art.length ? ["artwork"] : []),
     ...(chartKinds.length ? ["dataCharts"] : []),
     ...(structures.length ? ["structures"] : []),
-    ...(!searching ? named.map((g) => g.category) : []),
+    ...(!searching && !limited ? named.map((g) => g.category) : []),
     ...(showMine ? [MY_LIBRARY_CATEGORY] : []),
     ...groups.map((group) => group.category),
   ];
+  const chooseScope = (next: Scope) => {
+    setFilter(next);
+    setSearchClosed([]);
+    dismiss();
+  };
   const allOpen = shown.every((id) => !collapsed.includes(id));
   const toggle = (id: string) =>
     setCollapsed((current) =>
@@ -495,13 +578,25 @@ export function LibraryPane({
       aria-label={t("library.title")}
     >
       <div className="px-4">
-        <label className="mt-4 flex h-8 items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary focus-within:border-primary">
+        <label className="mt-3 flex h-8 items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary focus-within:border-primary">
           <Icon name="search" size={16} className="text-tertiary" />
           <input
             type="search"
             ref={searchField}
             onKeyDown={(event) => {
-              if (event.key !== "ArrowDown" || event.nativeEvent.isComposing) return;
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                if (query) setQuery("");
+                else if (limited) chooseScope("allSymbols");
+                else
+                  document
+                    .querySelector<HTMLElement>("[data-canvas-viewport]")
+                    ?.focus({ preventScroll: true });
+                return;
+              }
+              if (event.key !== "ArrowDown") return;
               const first = list.current?.querySelector<HTMLButtonElement>(choiceSelector);
               if (first) {
                 event.preventDefault();
@@ -520,7 +615,7 @@ export function LibraryPane({
             className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
           />
         </label>
-        <div className="mt-3 flex h-6 items-center justify-between">
+        <div className="mt-1.5 flex h-6 items-center justify-between">
           <h2 className="text-sm font-medium text-foreground">{t("library.title")}</h2>
           <button
             type="button"
@@ -529,6 +624,37 @@ export function LibraryPane({
           >
             <Icon name="sparkles" size={14} className="text-primary" />
             {t("ai.symbol")}
+          </button>
+        </div>
+        <div
+          className="symbol-filters -mx-2 mt-1 flex items-center gap-1"
+          role="group"
+          aria-label={t("studio.filter")}
+        >
+          {scopes.map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={scope === key}
+              data-symbol-scope={key}
+              className="h-7 flex-1 rounded-sm px-0.5 text-xs text-muted-foreground hover:bg-secondary focus-visible:outline focus-visible:outline-primary aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-primary"
+              onClick={() => chooseScope(key)}
+            >
+              {t(`studio.${key}`)}
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-label={t("studio.showNames")}
+            title={t("studio.showNames")}
+            aria-pressed={labels}
+            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-secondary aria-pressed:bg-accent aria-pressed:text-primary"
+            onClick={() => {
+              saveSymbolLabels(!labels);
+              setLabels(!labels);
+            }}
+          >
+            <Captions size={16} aria-hidden />
           </button>
         </div>
         <input
@@ -605,13 +731,14 @@ export function LibraryPane({
           else if (!forward) searchField.current?.focus();
         }}
         onScroll={(e) => {
-          if (!searching) position.current = e.currentTarget.scrollTop;
+          if (!searching && !limited) position.current = e.currentTarget.scrollTop;
         }}
         className="mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-border px-4"
       >
         <div className="-mx-4 mb-1 flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
           <button
             type="button"
+            disabled={!shown.length}
             aria-expanded={allOpen}
             onClick={() => setCollapsed(allOpen ? shown : [])}
             className="flex items-center gap-1 rounded-sm px-1 text-xs text-foreground hover:bg-secondary"
@@ -656,6 +783,7 @@ export function LibraryPane({
           </Section>
         )}
         {!searching &&
+          !limited &&
           named.map((group) => {
             const category = group.category;
             const id = category.slice(5);
@@ -761,6 +889,8 @@ export function LibraryPane({
                 ) : (
                   <SymbolGrid
                     sources={sources}
+                    labels={labels}
+                    pinned={lists.pinned}
                     detail={detail}
                     onDismiss={dismiss}
                     symbols={group.symbols}
@@ -796,6 +926,8 @@ export function LibraryPane({
             {mine && mine.symbols.length > 0 ? (
               <SymbolGrid
                 sources={sources}
+                labels={labels}
+                pinned={lists.pinned}
                 detail={detail}
                 onDismiss={dismiss}
                 symbols={mine.symbols}
@@ -831,6 +963,8 @@ export function LibraryPane({
           >
             <SymbolGrid
               sources={sources}
+              labels={labels}
+              pinned={lists.pinned}
               detail={detail}
               onDismiss={dismiss}
               prefix={
@@ -908,7 +1042,33 @@ export function LibraryPane({
             </div>
           </Section>
         )}
+        {limited && !groups.length && (
+          <div className="px-1 py-5 text-center text-xs text-muted-foreground" role="status">
+            <p>
+              {t(
+                searching
+                  ? "library.noSymbolResults"
+                  : scope === "used"
+                    ? "studio.emptyUsed"
+                    : scope === "latest"
+                      ? "studio.emptyRecent"
+                      : "studio.emptyPinned",
+              )}
+            </p>
+            <button
+              type="button"
+              className="mt-2 rounded-md p-1 text-primary hover:bg-accent"
+              onClick={() => {
+                chooseScope("allSymbols");
+                searchField.current?.focus();
+              }}
+            >
+              {t("studio.allResults")}
+            </button>
+          </div>
+        )}
         {searching &&
+          !limited &&
           !art.length &&
           !structures.length &&
           !chartKinds.length &&

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { Pin, PinOff } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { SymbolThumb } from "@/components/SymbolThumb";
@@ -14,12 +15,16 @@ export interface PreviewTarget {
 }
 export function SymbolPreview({
   target,
+  onPin,
+  pinned,
   close,
   hold,
   leave,
   id,
 }: {
   target: PreviewTarget;
+  onPin?: () => void;
+  pinned?: boolean;
   close: () => void;
   hold: () => void;
   leave: () => void;
@@ -70,47 +75,65 @@ export function SymbolPreview({
         close();
       }
     };
+    const outside = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !panel.current?.contains(event.target)) close();
+    };
     const other = () => close();
     window.dispatchEvent(new Event("symbol-preview-open"));
     window.addEventListener("symbol-preview-open", other);
     window.addEventListener("keydown", key, true);
     window.addEventListener("resize", close);
     window.addEventListener("scroll", scroll, true);
-    window.addEventListener("pointerdown", close, true);
+    window.addEventListener("pointerdown", outside, true);
     return () => {
       window.removeEventListener("symbol-preview-open", other);
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("resize", close);
       window.removeEventListener("scroll", scroll, true);
-      window.removeEventListener("pointerdown", close, true);
+      window.removeEventListener("pointerdown", outside, true);
     };
   }, [button, close]);
   return createPortal(
     <div
       ref={panel}
-      role="tooltip"
-      id={id}
       onMouseEnter={hold}
       onMouseLeave={leave}
       style={point}
       className="fixed z-50 flex w-48 max-w-full flex-col gap-2 rounded-md border border-border bg-background p-3 shadow-lg"
     >
-      <div className="flex h-24 items-center justify-center rounded-sm bg-secondary">
-        <SymbolThumb showPorts symbol={symbol} width={132} height={74} />
+      <div role="tooltip" id={id} className="flex flex-col gap-2">
+        <div className="flex h-24 items-center justify-center rounded-sm bg-secondary">
+          <SymbolThumb showPorts symbol={symbol} width={132} height={74} />
+        </div>
+        <div className="break-words text-sm font-medium">{symbolName(t, symbol)}</div>
+        <div className="break-words text-xs text-muted-foreground">
+          {source} · {symbol.width} × {symbol.height} pt
+          {!!symbol.ports?.length && <div>{t("studio.ports", { count: symbol.ports.length })}</div>}
+        </div>
+        <div className="text-xs">
+          {t(
+            symbol.id === "bpmn_exclusive"
+              ? "structure.gatewayX"
+              : symbol.id === "bpmn_parallel"
+                ? "structure.gatewayAll"
+                : `explore.${symbolCapability(symbol.id, category)}`,
+          )}
+        </div>
       </div>
-      <div className="break-words text-sm font-medium">{symbolName(t, symbol)}</div>
-      <div className="break-words text-xs text-muted-foreground">
-        {source} · {symbol.width} × {symbol.height} pt
-      </div>
-      <div className="text-xs">
-        {t(
-          symbol.id === "bpmn_exclusive"
-            ? "structure.gatewayX"
-            : symbol.id === "bpmn_parallel"
-              ? "structure.gatewayAll"
-              : `explore.${symbolCapability(symbol.id, category)}`,
-        )}
-      </div>
+      {onPin && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onMouseDown={(event) => event.preventDefault()}
+          aria-label={t(pinned ? "explore.unpin" : "explore.pin")}
+          className="flex h-7 items-center gap-1.5 rounded-md bg-secondary px-2 text-xs hover:bg-accent hover:text-primary"
+          onClick={onPin}
+        >
+          {pinned ? <PinOff size={14} /> : <Pin size={14} />}
+          {t(pinned ? "explore.unpin" : "explore.pin")}
+          <kbd className="ml-auto">P</kbd>
+        </button>
+      )}
     </div>,
     document.body,
   );

@@ -118,6 +118,14 @@ export function searchSymbols(
     .sort((a, b) => a.rank - b.rank)
     .map((x) => x.group);
 }
+const labelPreference = "editor.symbolLabels";
+export function showSymbolLabels() {
+  return preferences.getItem(labelPreference) === "true";
+}
+export function saveSymbolLabels(visible: boolean) {
+  preferences.setItem(labelPreference, String(visible));
+}
+
 const listeners = new Set<() => void>();
 const recent = createRecentList("editor.recentSymbols", 8);
 const key = "editor.pinnedSymbols";

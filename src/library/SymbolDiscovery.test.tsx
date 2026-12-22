@@ -104,3 +104,28 @@ it("deduplicates alias hits and keeps only the latest eight successes", () => {
   expect(templateCapability("chart_gantt")).toBe("task");
   expect(templateCapability("chart_compare")).toBe("chart");
 });
+
+it("按 P 固定和取消，筛选沿用关键词，显示名称的偏好在重开图库后保留", () => {
+  const insert = vi.fn();
+  const panel = render(<Sample insert={insert} />);
+  const filter = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, { target: { value: "判定" } });
+  fireEvent.keyDown(screen.getByRole("button", { name: "判断" }), { key: "p" });
+  filter("常用");
+  filter("显示图形名称");
+  const choice = screen.getByRole("button", { name: "判断" });
+  expect(choice).toHaveTextContent("判断");
+  fireEvent.keyDown(choice, { key: "p" });
+  expect(screen.getByRole("status")).toHaveTextContent("在全部图库中查找");
+  filter("在全部图库中查找");
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("判定");
+  expect(insert).not.toHaveBeenCalled();
+  panel.unmount();
+  render(<Sample insert={insert} />);
+  expect(screen.getByRole("button", { name: "显示图形名称" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});

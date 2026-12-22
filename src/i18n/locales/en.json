@@ -2994,6 +2994,18 @@
     "previewError": "Preview unavailable. Try again.",
     "previewRetry": "Retry",
     "previewOnly": "Preview only. Applying changes the colors on this page.",
-    "emptyTheme": "This page is empty. Apply to use these quick styles."
+    "emptyTheme": "This page is empty. Apply to use these quick styles.",
+    "filter": "Filter shapes",
+    "allSymbols": "All",
+    "pinned": "Pinned",
+    "used": "Page",
+    "latest": "Recent",
+    "showNames": "Show shape names",
+    "onPage": "Shapes on this page",
+    "emptyPinned": "Pin from the preview or focus a shape and press P.",
+    "emptyRecent": "Shapes you insert will appear here.",
+    "emptyUsed": "Reusable shapes from this page will appear here.",
+    "allResults": "Search all libraries",
+    "ports": "Ports: {{count}}"
   }
 }

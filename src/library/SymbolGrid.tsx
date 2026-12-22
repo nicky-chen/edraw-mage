@@ -9,7 +9,9 @@ import {
 } from "react";
 import { SymbolPreview, type PreviewTarget } from "./SymbolPreview";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
-import { categoryName } from "@/lib/symbolNames";
+import { Pin } from "lucide-react";
+import { toggleSymbolPin } from "@/lib/symbolDiscovery";
+import { categoryName, isMyLibrary, isNamedLibrary } from "@/lib/symbolNames";
 import { useTranslation } from "react-i18next";
 
 import { SymbolThumb } from "@/components/SymbolThumb";
@@ -29,6 +31,8 @@ export function SymbolGrid({
   symbols,
   columns = 4,
   sources,
+  labels,
+  pinned,
   prefix,
   detail,
   onDismiss,
@@ -39,6 +43,8 @@ export function SymbolGrid({
   symbols: readonly SymbolSummary[];
   columns?: keyof typeof GRID_COLUMNS;
   prefix?: string;
+  labels?: boolean;
+  pinned?: readonly string[];
   sources?: Map<string, SymbolGroup>;
   detail?: HTMLButtonElement | null;
   onDismiss?: () => void;
@@ -84,12 +90,23 @@ export function SymbolGrid({
     const open = window.setTimeout(() => show(symbol, detail, 0), 0);
     return () => window.clearTimeout(open);
   }, [detail, symbols, show]);
+  const canPin = (id: string) => {
+    const group = sources?.get(id);
+    return pinned && group && !isMyLibrary(group) && !isNamedLibrary(group);
+  };
+  const pin = (id: string) => {
+    close();
+    toggleSymbolPin(id);
+  };
   return (
     <div
       ref={grid}
       role="group"
       aria-label={ariaLabel}
-      className={cn("grid gap-x-2 gap-y-2 pb-2 pt-1", GRID_COLUMNS[columns])}
+      className={cn(
+        "grid gap-x-2 gap-y-2 pb-2 pt-1",
+        labels ? "grid-cols-2" : GRID_COLUMNS[columns],
+      )}
     >
       {symbols.map((symbol) => {
         const label = symbolName(t, symbol);
@@ -101,6 +118,22 @@ export function SymbolGrid({
             aria-label={prefix ? prefix + " · " + label : label}
             title={sources ? undefined : label}
             data-symbol-id={symbol.id}
+            aria-keyshortcuts={canPin(symbol.id) ? "p" : undefined}
+            onKeyDown={(event) => {
+              if (
+                event.key.toLowerCase() !== "p" ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.altKey ||
+                event.shiftKey ||
+                event.nativeEvent.isComposing ||
+                !canPin(symbol.id)
+              )
+                return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (!event.repeat) pin(symbol.id);
+            }}
             aria-describedby={target?.symbol === symbol ? tooltip : undefined}
             onMouseEnter={(e) => show(symbol, e.currentTarget, 200)}
             onMouseLeave={leave}
@@ -124,14 +157,33 @@ export function SymbolGrid({
               close();
               onContextMenu?.(symbol, event);
             }}
-            className="flex h-10 min-w-0 items-center justify-center rounded-sm bg-secondary/60 hover:bg-accent"
+            className={cn(
+              "relative flex min-w-0 items-center justify-center rounded-sm bg-secondary/60 hover:bg-accent focus-visible:outline focus-visible:outline-primary",
+              labels ? "min-h-16 flex-col gap-1 px-1 py-2" : "h-10",
+            )}
           >
             <SymbolThumb symbol={symbol} width={34} height={26} className="max-w-full" />
+            {labels && <span className="w-full truncate text-xs">{label}</span>}
+            {pinned?.includes(symbol.id) && (
+              <Pin
+                aria-hidden
+                size={11}
+                className="absolute right-0 top-0 fill-primary text-primary"
+              />
+            )}
           </button>
         );
       })}
       {target && symbols.includes(target.symbol) && target.button.isConnected && (
-        <SymbolPreview id={tooltip} target={target} close={close} hold={hold} leave={leave} />
+        <SymbolPreview
+          onPin={canPin(target.symbol.id) ? () => pin(target.symbol.id) : undefined}
+          pinned={pinned?.includes(target.symbol.id)}
+          id={tooltip}
+          target={target}
+          close={close}
+          hold={hold}
+          leave={leave}
+        />
       )}
     </div>
   );

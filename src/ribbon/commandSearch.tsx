@@ -299,6 +299,13 @@ const COMMANDS: CommandEntry[] = [
     tab: "design",
     groupKey: "ribbon.groups.beautify",
     labelKey: "ribbon.theme",
+  },
+  {
+    id: "design.tryTheme",
+    tab: "design",
+    groupKey: "ribbon.groups.beautify",
+    labelKey: "studio.tryTheme",
+    available: ({scene, themes}) => !!scene && themes.length > 0,
     keywords: ["试色", "試色", "配色预览", "配色預覽", "theme preview", "compare colors"],
     run: ({actions}) => actions.openThemeStudio(),
   },
@@ -821,7 +828,7 @@ export function CommandSearch({
       return entries;
     }
     const choices = new Set(["home.editTimeline", "view.fitSelection", "view.previous", "view.outline",
-      ...recent, "view.fitContent", "view.flow", "view.snap", "design.theme", "view.focus", "symbols.library", "view.style"]);
+      ...recent, "view.fitContent", "view.flow", "view.snap", "design.tryTheme", "view.focus", "symbols.library", "view.style"]);
     return [...choices].flatMap(id=>entries.find(e=>e.id===id) ?? []).slice(0,8);
   },[matches, suggested, recent, library, context.actions, query, t]);
   const current = Math.min(highlight, Math.max(results.length - 1, 0));

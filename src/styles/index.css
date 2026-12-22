@@ -377,6 +377,11 @@ html:lang(en) .save-symbol-label { display: none; }
 [data-ribbon-tab="design"] .design-defaults { @apply ml-2.5 gap-0 pt-1; }
 [data-ribbon-tab="design"] .design-defaults button.h-6 { @apply h-5 gap-0.5 px-0.5; }
 [data-ribbon-tab="design"] .design-defaults button.h-6 > svg:first-child { @apply h-3.5 w-3.5; }
+@media (min-width: 1100px) and (max-width: 1499px) {
+  [data-ribbon-tab="design"] :is([data-big-command], .design-split > button:first-child) { @apply px-1; }
+  [data-ribbon-tab="design"] > div:nth-child(2) { @apply pr-2; }
+  [data-ribbon-tab="design"] > div:nth-child(3) { @apply px-2; }
+}
 .theme-track { @apply w-16; }
 @media (min-width: 1150px) { .theme-track { @apply w-theme-two; } }
 @media (min-width: 1220px) { .theme-track { @apply w-theme-three; } }

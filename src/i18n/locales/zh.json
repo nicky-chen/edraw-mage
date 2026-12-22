@@ -2994,6 +2994,18 @@
     "previewError": "暂时无法预览，请重试。",
     "previewRetry": "重试",
     "previewOnly": "仅预览，应用后只更改当前页的配色。",
-    "emptyTheme": "当前页没有图形，应用后可使用这套主题的快速样式。"
+    "emptyTheme": "当前页没有图形，应用后可使用这套主题的快速样式。",
+    "filter": "筛选图形",
+    "allSymbols": "全部",
+    "pinned": "常用",
+    "used": "本页",
+    "latest": "最近",
+    "showNames": "显示图形名称",
+    "onPage": "本页用过的图形",
+    "emptyPinned": "悬停预览时点击固定按钮，或聚焦图形后按 P。",
+    "emptyRecent": "插入过的图形会显示在这里。",
+    "emptyUsed": "本页可复用的图形会显示在这里。",
+    "allResults": "在全部图库中查找",
+    "ports": "{{count}} 个连接点"
   }
 }

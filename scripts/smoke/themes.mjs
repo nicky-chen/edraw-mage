@@ -72,7 +72,10 @@ try {
       const original = await scene();
       assert.deepEqual(original.items, doc.items);
       assert.deepEqual(original.history, doc.history);
-      await open();
+      const command = p.getByRole("searchbox", { name: labels.qat.searchPlaceholder });
+      await command.fill(labels.studio.tryTheme);
+      await p.getByRole("option").filter({ hasText: labels.studio.tryTheme }).first().waitFor();
+      await command.press("Enter");
       await choose("violet");
       const prepared = response("theme_preview");
       await popup.getByRole("combobox").selectOption("1");
