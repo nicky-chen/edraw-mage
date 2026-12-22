@@ -5,6 +5,7 @@ import type { FoldHandle } from "./FoldHandle";
 import type { Point } from "./Point";
 import type { SelectionGeometry } from "./SelectionGeometry";
 import type { SmartSelection } from "./SmartSelection";
+import type { StructureInfo } from "./StructureInfo";
 import type { TimelineData } from "./TimelineData";
 
 /**
@@ -39,4 +40,4 @@ horizontal_gap?: number, vertical_gap?: number, can_boolean?: boolean, smart?: S
 /**
  * 与当前节点相关的连接线。第二项为是否直接相邻。
  */
-related_lines?: Array<[string, boolean]>, tier?: [number, number], board_target?: BoardTarget, members?: Array<string>, board_pair?: [string, string], cause_preview?: Bounds, branch_members?: Array<string>, };
+related_lines?: Array<[string, boolean]>, tier?: [number, number], board_target?: BoardTarget, members?: Array<string>, board_pair?: [string, string], cause_preview?: Bounds, branch_members?: Array<string>, structure?: StructureInfo, };

@@ -122,7 +122,13 @@ pub(super) fn org_matrix() -> Sketch {
         for (column, &member) in MEMBERS[row].iter().enumerate() {
             if member {
                 let cell = table[(row + 1) * (COLUMNS.len() + 1) + column + 1];
-                b.put(n(Circle, "").sized(16.0, 16.0).deep(), b.x(cell), b.y(cell));
+                let dot = b.put(n(Circle, "").sized(16.0, 16.0).deep(), b.x(cell), b.y(cell));
+                b.part(
+                    dot,
+                    &crate::engine::model::new_id(),
+                    crate::engine::diagram_parts::PartRole::MatrixMember,
+                    None,
+                );
             }
         }
     }
@@ -154,6 +160,19 @@ pub(super) fn org_project() -> Sketch {
             ],
         );
         // 从办公室左下绕到每个项目的经理，不穿过上面几条泳道里的节点
+        for (i, node) in roles.iter().enumerate() {
+            use crate::engine::diagram_parts::PartRole;
+            b.part(
+                *node,
+                &crate::engine::model::new_id(),
+                if i == 0 {
+                    PartRole::Manager
+                } else {
+                    PartRole::Member
+                },
+                None,
+            );
+        }
         b.link(office, B, roles[0], L, rule());
     }
     b

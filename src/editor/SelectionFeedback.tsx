@@ -17,14 +17,28 @@ export function RelatedPaths({
   scene,
   all,
   play,
+  zoom = 1,
+  idsOverride,
 }: {
   scene: SceneDto;
   all?: boolean;
   play?: boolean;
+  zoom?: number;
+  idsOverride?: string[];
 }) {
   const related = scene.selection?.related_lines;
-  if (!related) return null;
-  const ids = new Set(related.filter(([, near]) => all || near).map(([id]) => id));
+  const selected = new Set(scene.selection?.ids);
+  const lines =
+    idsOverride ??
+    related?.filter(([, near]) => all || near).map(([id]) => id) ??
+    scene.items
+      .filter(
+        (item) => item.kind === "connector" && (selected.has(item.id) || (play && !selected.size)),
+      )
+      .map((item) => item.id);
+  if (!lines.length) return null;
+  const ids = new Set(lines);
+  const dense = ids.size > 120;
   return (
     <g data-canvas="related-paths" pointerEvents="none" aria-hidden="true" fill="none">
       {scene.items.map(
@@ -34,7 +48,7 @@ export function RelatedPaths({
             <g key={line.id} transform={itemTransform(line, true)}>
               <path
                 className="stroke-primary"
-                strokeOpacity={0.32}
+                strokeOpacity={play ? 0.18 : 0.32}
                 d={line.path}
                 vectorEffect="non-scaling-stroke"
                 strokeWidth={6}
@@ -47,13 +61,15 @@ export function RelatedPaths({
                 />
               )}
               {play && (
-                <path
-                  className="flow-direction stroke-primary"
-                  pathLength={100}
-                  d={line.path}
-                  strokeWidth={4}
-                  strokeLinecap="round"
-                  strokeDasharray="1 24"
+                <FlowPulse
+                  path={line.path}
+                  zoom={zoom}
+                  dense={dense}
+                  reverse={
+                    !!line.begin_arrow &&
+                    line.begin_arrow !== "none" &&
+                    (!line.end_arrow || line.end_arrow === "none")
+                  }
                 />
               )}
             </g>
@@ -62,6 +78,62 @@ export function RelatedPaths({
     </g>
   );
 }
+/** 沿渲染器生成的真实路径播放。紧凑模式限制大型页面的动画节点数。 */
+function FlowPulse({
+  path,
+  zoom,
+  reverse,
+  dense,
+}: {
+  path: string;
+  zoom: number;
+  reverse: boolean;
+  dense: boolean;
+}) {
+  const direction = reverse ? "1;0" : "0;1";
+  const duration = "1.6s";
+  return (
+    <g className="flow-pulse" pointerEvents="none">
+      <path
+        className="flow-direction stroke-primary"
+        pathLength={100}
+        d={path}
+        strokeWidth={3.5 / zoom}
+        strokeLinecap="round"
+        strokeDasharray="12 88"
+      >
+        <animate
+          attributeName="stroke-dashoffset"
+          from={reverse ? -88 : 12}
+          to={reverse ? 12 : -88}
+          dur={duration}
+          repeatCount="indefinite"
+        />
+      </path>
+      {(dense ? [0] : [5, 4, 3, 2, 1, 0]).map((i) => (
+        <circle
+          key={i}
+          data-flow-head={i === 0 ? "" : undefined}
+          r={(i === 0 ? 4.6 : 3.7 - i * 0.45) / zoom}
+          className={i === 0 ? "fill-primary stroke-background" : "fill-primary"}
+          strokeWidth={1.6 / zoom}
+          opacity={i === 0 ? 1 : 1 - i * 0.15}
+        >
+          <animateMotion
+            dur={duration}
+            repeatCount="indefinite"
+            path={path}
+            begin={String(i * 0.042) + "s"}
+            calcMode="linear"
+            keyTimes="0;1"
+            keyPoints={direction}
+          />
+        </circle>
+      ))}
+    </g>
+  );
+}
+
 /** 仅描出同一行或同一显式组合中的渲染项。 */
 export function LinkedItems({ scene, item }: { scene: SceneDto; item?: RenderItem }) {
   const cell = item?.table_cell,
@@ -229,6 +301,41 @@ export function SelectionFilter({
   const kinds = (["connector", "shape", "text", "image"] as const).filter(
     (k) => caps[`${k}Count`] > 0,
   );
+  const [field, setField] = useState("");
+  const header = caps.items.find((item) =>
+    ["entity", "class"].includes(item.diagram_part?.role ?? ""),
+  );
+  if (
+    header &&
+    caps.items.every(
+      (item) => !item.locked && item.diagram_part?.series === header.diagram_part?.series,
+    )
+  ) {
+    return (
+      <form
+        className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md border bg-background p-1 text-xs"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (field.trim()) {
+            arrange({ kind: "structure", action: { kind: "field", title: field.trim() } });
+            setField("");
+          }
+        }}
+      >
+        <input
+          className="h-7 rounded-sm border bg-background px-2"
+          placeholder={t("structure.field")}
+          aria-label={t("structure.field")}
+          value={field}
+          maxLength={80}
+          onChange={(e) => setField(e.target.value)}
+        />
+        <Button size="sm" type="submit" variant="ghost" disabled={!field.trim()}>
+          {t("structure.addField")}
+        </Button>
+      </form>
+    );
+  }
   const pair = scene.selection?.board_pair;
   const spatial =
     ["network", "architecture"].includes(scene.doc.workspace?.category ?? "") &&
@@ -248,6 +355,14 @@ export function SelectionFilter({
         aria-label={t("start.sub.kanban")}
         className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs"
       >
+        <span className="self-center px-2 text-primary">
+          {t("structure.status")} ·{" "}
+          {
+            caps.items
+              .find((item) => item.id === pair[0])
+              ?.properties?.find((p) => p.prompt === "kanban.status")?.value
+          }
+        </span>
         {pair.map((id, i) => (
           <Button
             key={id}

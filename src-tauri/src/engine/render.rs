@@ -951,10 +951,14 @@ pub fn render_element(
                 content.filter(|text| !text.content.is_empty() || !marker.is_empty())
             {
                 let mut display;
-                let text = if prefix.is_some() || !marker.is_empty() {
+                let count = super::diagram_parts::count_in(page, element);
+                let text = if prefix.is_some() || !marker.is_empty() || count.is_some() {
                     display = text.clone();
                     display.content =
                         format!("{marker}{}{}", prefix.unwrap_or_default(), text.content);
+                    if let Some(n) = count {
+                        display.content.push_str(&format!("  ·  {n}"));
+                    }
                     &display
                 } else {
                     text

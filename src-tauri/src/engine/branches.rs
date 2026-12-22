@@ -3,7 +3,7 @@ use super::dto::TemplateWorkspace;
 use super::geom::{element_bounds, element_center, Point};
 use super::model::{
     Arrowhead, ConnectorElement, ConnectorKind, Element, ElementBase, Endpoint, LineStyle, Page,
-    PortRef, ShapeElement,
+    PortRef, ShapeElement, ShapeKind,
 };
 use super::{layers, ops, ports, protection::ProtectionAspect};
 use crate::error::{AppError, AppResult};
@@ -66,7 +66,7 @@ pub fn find_slot(page: &Page, shape: &mut ShapeElement, side: u32, sign: f64) {
     }
 }
 
-fn port(shape: &ShapeElement, side: u32) -> Endpoint {
+pub(super) fn port(shape: &ShapeElement, side: u32) -> Endpoint {
     let normal = match side {
         0 => Point::new(0., -1.),
         1 => Point::new(1., 0.),
@@ -134,16 +134,50 @@ pub fn insert(
     let parent = action == BranchAction::Parent;
     let sibling =
         matches!(action, BranchAction::Before | BranchAction::Sibling) && incoming.is_some();
+    // 括号是分支的连接部件，新增子项沿用已有条目的列宽和外观。
+    let child = if action == BranchAction::Child
+        && ws.subcategory == "brace"
+        && source.shape == ShapeKind::BraceLeft
+    {
+        let tree = super::tree::Tree::of(page, false);
+        tree.children
+            .get(id.as_str())
+            .into_iter()
+            .flatten()
+            .filter_map(|key| match ports::find_element(page, key)? {
+                Element::Shape(s) if s.shape != ShapeKind::BraceLeft => Some(s),
+                _ => None,
+            })
+            .max_by(|a, b| a.base.y.total_cmp(&b.base.y))
+    } else {
+        None
+    };
+    let sample = child.unwrap_or(source);
     let mut node = ShapeElement::new(
-        source.base.x,
-        source.base.y,
-        source.base.width,
-        source.base.height,
-        source.shape,
+        sample.base.x,
+        sample.base.y,
+        sample.base.width,
+        sample.base.height,
+        sample.shape,
     );
-    node.style = source.style.clone();
-    node.stencil = source.stencil.clone();
-    if assistant {
+    if ws.category == "org" {
+        use super::diagram_parts::{DiagramPart, PartRole};
+        node.part = Some(Box::new(DiagramPart {
+            series: super::model::new_id(),
+            role: if assistant {
+                PartRole::Assistant
+            } else if parent {
+                PartRole::Manager
+            } else {
+                PartRole::Member
+            },
+        }));
+    }
+    node.style = sample.style.clone();
+    node.stencil = sample.stencil.clone();
+    if child.is_some() {
+        node.base.y += sample.base.height + 12.;
+    } else if assistant {
         node.base.x += source.base.width + 36.;
         node.base.y += source.base.height * 0.5;
     } else if !sibling {
@@ -223,6 +257,19 @@ pub fn insert(
         ops::apply_elements(&mut after, &changes);
         ops::apply_elements(&mut after, &change.elements);
         change = ops::diff_elements(&page.id, &page.elements, &after);
+    }
+    if ws.subcategory == "brace" {
+        let mut updated = page.clone();
+        ops::apply_elements(&mut updated.elements, &change.elements);
+        let changed_parent = if sibling || parent {
+            incoming.map(|(_, p)| p.base().id.as_str())
+        } else {
+            Some(id.as_str())
+        };
+        if let Some(key) = changed_parent {
+            super::structure::braces(&mut updated, &[key]);
+        }
+        change = ops::diff_elements(&page.id, &page.elements, &updated.elements);
     }
     Ok((change, new_id))
 }

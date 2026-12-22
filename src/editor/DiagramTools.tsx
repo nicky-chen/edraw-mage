@@ -1,9 +1,13 @@
+import { PhotoCrop } from "./PhotoCrop";
+import type { ImageContent } from "@/lib/imageAssets";
+import { StructureTools } from "./StructureTools";
 import { funnelDraft, type ChartSpec } from "@/lib/chartSpec";
 import { connectedShapes, hasLanes } from "@/lib/templateWorkspace";
 import { useState, useRef } from "react";
 import { ChevronDown } from "lucide-react";
 import { ContextMenu, type ContextMenuEntry } from "@/components/ui/ContextMenu";
 import { chooseImage, readImagePick } from "@/lib/imageAssets";
+import { loadImageAsset } from "@/lib/imageSources";
 import { assetUpload } from "@/lib/ipc";
 import { CardMapping } from "./CardMapping";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
@@ -93,6 +97,7 @@ export function DiagramTools({
     const style = "rounded-sm px-2 py-1 enabled:hover:bg-menu-hover disabled:text-disabled";
     return (
       <div role="toolbar" aria-label={t("ribbon.connector")} className={toolbarStyle}>
+        <StructureTools item={item} />
         <button type="button" className={style} disabled={item.protection?.text} onClick={edit}>
           {t("interaction.edgeLabel")}
         </button>
@@ -369,6 +374,7 @@ export function DiagramTools({
   }
   return tools.length ? (
     <div role="toolbar" aria-label={t(`start.sub.${ws.subcategory}`)} className={toolbarStyle}>
+      {!lane && <StructureTools item={item} />}
       {lane && (
         <button
           type="button"
@@ -629,16 +635,31 @@ export function PhotoMenu({
   const { t } = useTranslation();
   const [pending, wait] = useState(false);
   const [error, fail] = useState(false);
-  const change = async (remove: boolean) => {
+  const [crop, setCrop] = useState<ImageContent>();
+  const change = async (remove: boolean, mode?: "crop" | ImageContent) => {
     if (pending) return;
     wait(true);
     fail(false);
     try {
       let photo = null;
       if (!remove) {
-        const pick = await chooseImage();
-        if (!pick) return;
-        const { id, width, height } = await assetUpload(await readImagePick(pick));
+        let file: ImageContent;
+        if (mode && mode !== "crop") file = mode;
+        else if (mode === "crop" && item.photo_rect && item.href) {
+          const current = await loadImageAsset(item.href);
+          if (current) setCrop({ name: "photo", data_url: current.data_url });
+          else fail(true);
+          return;
+        } else {
+          const pick = await chooseImage();
+          if (!pick) return;
+          file = await readImagePick(pick);
+          if (mode === "crop") {
+            setCrop(file);
+            return;
+          }
+        }
+        const { id, width, height } = await assetUpload(file);
         photo = { asset_id: id, width, height };
       }
       const result = await arrange({ kind: "set_card_photo", id: item.id, photo });
@@ -652,6 +673,17 @@ export function PhotoMenu({
   const disabled = pending || item.protection?.style;
   return (
     <>
+      {crop && (
+        <PhotoCrop
+          item={item}
+          source={crop}
+          close={() => setCrop(undefined)}
+          apply={(file) => {
+            setCrop(undefined);
+            void change(false, file);
+          }}
+        />
+      )}
       <DiagramMenu
         label={t("cards.photo")}
         items={[
@@ -661,6 +693,13 @@ export function PhotoMenu({
             label: t(item.photo_rect ? "cards.changePhoto" : "cards.addPhoto"),
             disabled,
             onPick: () => void change(false),
+          },
+          {
+            kind: "item",
+            id: "crop",
+            disabled,
+            label: t("structure.crop"),
+            onPick: () => void change(false, "crop"),
           },
           {
             kind: "item",

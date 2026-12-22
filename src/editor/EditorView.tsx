@@ -1,3 +1,4 @@
+import { StructureProvider } from "./StructureTools";
 import {SelectionFilter,PageInspector} from "./SelectionFeedback";
 import {rememberSymbol} from "@/lib/symbolDiscovery";
 import { preferences } from "@/preferences";
@@ -1781,8 +1782,9 @@ export function EditorView({
             (railActive === "text" ? (
               <TextPane />
             ) : railActive==="symbols"? (
-              <LibraryPane onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
+              <LibraryPane onStructure={role=>{const {x,y}=placeAtVisibleCenter(0,0);void session.arrange({kind:"structure",action:{kind:"symbol",role,at:{x,y}}},zoom)}} onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
+          <StructureProvider scene={scene}>
           <div data-editor-stage="" className="relative flex min-w-0 flex-1 flex-col">
             {stage}
             {tool === "laneDivider" && (
@@ -1850,6 +1852,7 @@ export function EditorView({
                 refresh={()=>session.loadScene(zoom)} />
             )}
           </div>
+          </StructureProvider>
           {ai.task?<AiWorkspace key={ai.task} zoom={zoom} selectedImage={ocrImage}/>:<RightRail active={visiblePanel} resume={lastPanel} onSelect={changePanel} />}
           {commentsOpen && docId && (
             <div data-comments className="relative w-0 shrink-0">

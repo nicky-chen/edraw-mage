@@ -1,4 +1,6 @@
-import {BoardPreview,BranchPreview,CausePreview,LinkedItems,RelatedPaths,TaskHint} from "./SelectionFeedback";
+import {ChartPoints} from "./ChartPoints";
+import {StructureLayer,DefaultFlow} from "./StructureTools";
+import {BoardPreview,BranchPreview,CausePreview,LinkedItems,TaskHint} from "./SelectionFeedback";
 import { isMacPlatform } from "./shortcuts";
 import { isTauri } from "@tauri-apps/api/core";
 import { isWindowsDesktop } from "@/lib/desktop";
@@ -2739,10 +2741,11 @@ export function CanvasStage({
                   gestureToken={scene?.gesture_token}
                   interacting={pressedOnCanvas || !!scene?.gesture_token}
                   paint={paintNative} onStatus={reportSurface} />
+                {hoveredItem?.kind==="image"&&tool==="select"&&!editing&&!scene?.gesture_token&&!view.background&&<ChartPoints key={hoveredItem.id} item={hoveredItem}/>}
                 {scene && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
                   <LinkedItems scene={scene} item={hoveredItem??focus}/>}
                 {scene && view.highlightFlow && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
-                    <RelatedPaths key={focusId} scene={scene} all={view.fullFlow} play={view.animateFlow}/>}
+                    <DefaultFlow zoom={zoom} key={focusId} scene={scene} all={view.fullFlow} play={view.animateFlow}/>}
                 {view.pinLaneTitles && hasLanes(scene?.doc.workspace) && !editing && !view.background && (
                   <PinnedLaneTitles items={frame.visible} viewport={viewportRect(size.width,size.height,zoom,origin)} />
                 )}
@@ -2800,6 +2803,7 @@ export function CanvasStage({
                 )}
                 {scene?.selection?.branch_members && !editing && tool==="select"&& <BranchPreview scene={scene}/>}
                 {scene?.selection?.cause_preview && !scene.gesture_token && !editing && tool==="select"&& <CausePreview box={scene.selection.cause_preview}/>}
+                {scene?.selection && tool==="select"&&!editing&&!view.background&&<StructureLayer key={"structure-"+scene.selection.ids.join(",")} scene={scene} zoom={zoom} toDoc={toDoc}/>}
                 {scene?.selection?.board_target && <BoardPreview target={scene.selection.board_target} zoom={zoom}/>}
                 {scene && pathTool && !editing && (
                   <PathTool key={JSON.stringify([scene.page.id,tool,tool==="penTool"?null:focusId])}

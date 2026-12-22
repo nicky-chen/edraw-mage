@@ -705,7 +705,7 @@ function ViewTab() {
         <PageSetupButtons />
       </RibbonGroup>
       <div className="view-more">
-        <RibbonMenu label={b("moreView")} icon="more" iconOnly align="end">
+        <RibbonMenu label={b("moreView")} icon="more" align="end">
           <RibbonMenuCheckItem label={b("snap")} checked={view.snap} onPick={() => setView({ snap: !view.snap })} />
           <RibbonMenuCheckItem label={t("ribbon.tools.nestedPick")} checked={actions.nestedPick} onPick={() => actions.setNestedPick(!actions.nestedPick)} />
           <RibbonMenuCheckItem label={t("interaction.contains")} checked={!!view.containsOnly} onPick={()=>setView({containsOnly:!view.containsOnly})}/>
@@ -714,6 +714,16 @@ function ViewTab() {
           <RibbonMenuCheckItem label={t("interaction.play")} checked={!!view.animateFlow} onPick={()=>setView({animateFlow:!view.animateFlow,highlightFlow:true})}/>
           <RibbonMenuCheckItem label={b("pageNav")} checked={pageNav} onPick={() => setPageNav(!pageNav)} />
         </RibbonMenu>
+        <CheckItem
+          label={t("interaction.play")}
+          checked={!!view.animateFlow}
+          onToggle={() => setView({ animateFlow: !view.animateFlow, highlightFlow: true })}
+        />
+        {view.animateFlow && (
+          <span role="status" className="hidden text-muted-foreground motion-reduce:block">
+            {t("interaction.reducedFlow")}
+          </span>
+        )}
       </div>
     </>
   );

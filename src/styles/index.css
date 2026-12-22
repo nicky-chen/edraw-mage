@@ -406,13 +406,18 @@ html:lang(en) .save-symbol-label { display: none; }
 .view-zoom > button > svg { @apply h-4 w-4; }
 .view-zoom-list [role="option"] { @apply h-tool-row text-menu; }
 .view-zoom-list [role="option"][aria-selected="true"] { @apply bg-menu-hover; }
-.view-more { @apply ml-auto shrink-0 px-1 pt-2; }
-@media (min-width: 1312px) {
+@media (max-width: 1200px) {
+  html:not(:lang(en)) [data-ribbon-tab="view"] [data-big-command] { @apply gap-1; }
+  html:not(:lang(en)) [data-ribbon-tab="view"] [data-big-command] > span { @apply max-w-12 whitespace-normal text-balance text-xs leading-tight; }
+  [data-ribbon-tab="view"] .view-more { @apply px-1; }
+}
+.view-more { @apply sticky right-0 z-10 ml-auto flex shrink-0 flex-col items-start gap-2 border-l border-border bg-background px-2 pt-2 text-xs; }
+@media (min-width: 1430px) {
   [data-ribbon-tab="view"] > div:nth-child(3) { @apply pr-5; }
   [data-ribbon-tab="view"] > div:nth-child(4) { @apply px-3.5; }
   [data-ribbon-tab="view"] > div:nth-child(5) { @apply px-1; }
 }
-@media (max-width: 1299px) {
+@media (max-width: 1429px) {
   [data-ribbon-tab="view"] > div:not(.view-more) { @apply px-0.5; }
   [data-ribbon-tab="view"] [data-big-command] { @apply px-1; }
   .view-checks { @apply gap-x-0 pr-0; }
@@ -516,15 +521,9 @@ body:has([data-present]),
   background: var(--window-close);
 }
 
-/* 只在选中之后短暂演示，减弱动态模式保留静态描边。 */
-@keyframes flow-direction {
-  from {stroke-dashoffset: 0;}
-  to {stroke-dashoffset: -100;}
-}
-@keyframes flow-fade { to { opacity: 0; } }
-.flow-direction { animation: flow-direction 2.4s linear forwards, flow-fade 0.15s 2.25s forwards; }
+/* 流动短线与亮点同速，静态模式只保留路径底色与方向箭头。 */
 @media (prefers-reduced-motion: reduce) {
-  .flow-direction { display: none; animation: none; }
+  .flow-pulse, .flow-direction { display: none; animation: none; }
 }
 
 [data-canvas="branch-preview"] { display: none; }

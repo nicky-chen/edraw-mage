@@ -204,6 +204,27 @@ pub fn smart_preview(
     handle_smart_preview(&mut guard, req)
 }
 
+use crate::engine::structure::{self, StructureAction, StructurePreview};
+pub fn handle_structure_preview(
+    state: &mut EngineState,
+    req: StructureAction,
+) -> AppResult<Option<StructurePreview>> {
+    let editor = editor_of_mut(state)?;
+    let page = active_page(editor)?;
+    Ok(structure::preview(
+        page,
+        &expanded_selection(page, editor),
+        &req,
+    ))
+}
+#[tauri::command]
+pub fn structure_preview(
+    state: State<'_, SharedState>,
+    req: StructureAction,
+) -> AppResult<Option<StructurePreview>> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_structure_preview(&mut guard, req)
+}
 pub fn handle_layout_preview(
     state: &mut EngineState,
     req: crate::engine::layout::LayoutPlan,
@@ -273,9 +294,19 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             _ => None,
         };
         let boolean = matches!(req.action, ArrangeAction::Boolean { .. });
+        let structured = matches!(
+            req.action,
+            ArrangeAction::Structure {
+                action: StructureAction::Symbol { .. } | StructureAction::Field { .. }
+            }
+        );
         let select_first = matches!(
             req.action,
-            ArrangeAction::AddCause { .. }
+            ArrangeAction::Structure {
+                action: StructureAction::Symbol { .. }
+                    | StructureAction::Event { .. }
+                    | StructureAction::Splice { .. }
+            } | ArrangeAction::AddCause { .. }
                 | ArrangeAction::Pyramid { .. }
                 | ArrangeAction::Lane { .. }
                 | ArrangeAction::TopicRelation { .. }
@@ -323,6 +354,9 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         }
         if !inserted.is_empty() {
             editor.selection = inserted;
+        }
+        if structured {
+            editor.selection = expanded_selection(active_page(editor)?, editor);
         }
     }
     commit_autosave(state)?;
@@ -408,6 +442,9 @@ fn plan_arrange(
             main_symbol.as_ref(),
         )
         .unwrap_or_default(),
+        ArrangeAction::Structure { ref action } => structure::plan(page, &selected, action)
+            .map(|(change, _)| change)
+            .unwrap_or_default(),
         ArrangeAction::AddCause { ref title } => {
             crate::engine::diagram_parts::add_cause(page, &selected, title).unwrap_or_default()
         }

@@ -1,0 +1,423 @@
+use super::*;
+use crate::engine::{gantt, model::Document, templates, timeline};
+fn doc(key: &str) -> Document {
+    templates::document_of(key).unwrap()
+}
+fn by_name<'a>(page: &'a Page, name: &str) -> &'a Element {
+    page.elements.iter().find(|e| title(e) == name).unwrap()
+}
+fn round_trip(doc: &mut Document, ids: &[String], action: Action) -> Document {
+    let original = doc.clone();
+    let preview = preview(&doc.pages[0], ids, &action).unwrap();
+    let change = plan(&doc.pages[0], ids, &action).unwrap().0;
+    assert!(!preview.boxes.is_empty());
+    assert_eq!(original, *doc);
+    change.apply(doc).unwrap();
+    let saved = serde_json::to_string(doc).unwrap();
+    let loaded = serde_json::from_str::<Document>(&saved).unwrap();
+    change.invert().apply(doc).unwrap();
+    assert_eq!(original, *doc);
+    loaded
+}
+#[test]
+fn conditional_exits_trace_and_splice() {
+    let mut d = doc("order");
+    let p = &d.pages[0];
+    let gateway = by_name(p, "库存充足？");
+    let id = gateway.base().id.clone();
+    let routes = info(p, &[gateway], false, "flowchart").unwrap();
+    let branches: Vec<_> = routes.paths.iter().filter(|r| !r.incoming).collect();
+    assert_eq!(branches.len(), 2);
+    assert!(!branches[0].lines.contains(&branches[1].lines[0]));
+    let line = branches[0].lines[0].clone();
+    let old = p.elements.len();
+    let forked = round_trip(
+        &mut d,
+        &[id],
+        Action::Fork {
+            yes: "OK".into(),
+            no: "Retry".into(),
+        },
+    );
+    assert_eq!(forked.pages[0].elements.len(), old + 4);
+    for name in ["OK", "Retry"] {
+        assert!(matches!(
+            by_name(&forked.pages[0], name),
+            Element::Connector(_)
+        ));
+    }
+    let spliced = round_trip(
+        &mut d,
+        &[line],
+        Action::Splice {
+            title: "Review".into(),
+        },
+    );
+    assert_eq!(spliced.pages[0].elements.len(), old + 2);
+    assert!(
+        by_name(&spliced.pages[0], "在线支付").base().y > by_name(&d.pages[0], "在线支付").base().y
+    );
+    let mut arrows = doc("common_timeline");
+    let first = by_name(&arrows.pages[0], "规划").base().id.clone();
+    let result = round_trip(
+        &mut arrows,
+        &[first],
+        Action::Chain {
+            title: "Test".into(),
+        },
+    );
+    assert_eq!(
+        by_name(&result.pages[0], "Test").base().x,
+        by_name(&arrows.pages[0], "交付").base().x
+    );
+}
+
+#[test]
+fn reparent_is_ordered_and_cycle_safe() {
+    let mut d = doc("mind_tree");
+    let p = &d.pages[0];
+    let child = by_name(p, "注册登录");
+    let new_parent = by_name(p, "协同办公");
+    let ids = [child.base().id.clone()];
+    let at = Point::new(new_parent.base().x + 1., center(new_parent.base()).y);
+    let parent_id = new_parent.base().id.clone();
+    assert!(plan(
+        p,
+        &[by_name(p, "账号体系").base().id.clone()],
+        &Action::Parent {
+            at: center(child.base()),
+            down: true
+        }
+    )
+    .is_none());
+    let result = round_trip(&mut d, &ids, Action::Parent { at, down: true });
+    let page = &result.pages[0];
+    assert!(Tree::of(page, false).children[parent_id.as_str()].contains(&ids[0].as_str()));
+    assert!(by_name(page, "注册登录").base().x < by_name(page, "文档协作").base().x);
+    assert_eq!(
+        by_name(page, "数据导出").base().x,
+        by_name(&d.pages[0], "数据导出").base().x
+    );
+}
+
+#[test]
+fn host_and_coverage_track_identity() {
+    let mut d = doc("arch_deploy");
+    let instance = by_name(&d.pages[0], "Web 1").base().id.clone();
+    let host = by_name(&d.pages[0], "可用区 B");
+    let at = center(host.base());
+    let moved = round_trip(&mut d, &[instance], Action::Place { at });
+    let p = &moved.pages[0];
+    assert_eq!(
+        part(by_name(p, "Web 1")).unwrap().series,
+        part(by_name(p, "可用区 B")).unwrap().series
+    );
+    let mut wireless = doc("net_wireless");
+    let ap = by_name(&wireless.pages[0], "AP-1");
+    let c = center(ap.base());
+    let ids = [ap.base().id.clone()];
+    let grown = round_trip(
+        &mut wireless,
+        &ids,
+        Action::Radius {
+            at: Point::new(c.x + 195., c.y),
+        },
+    );
+    let e = grown.pages[0]
+        .elements
+        .iter()
+        .find(|e| role(e) == Some(Role::Coverage))
+        .unwrap();
+    assert!(center(e.base()).dist(c) < 1e-6);
+    assert_eq!(e.base().width, 390.);
+    let security = doc("net_security");
+    let p = &security.pages[0];
+    let traces = info(p, &[by_name(p, "Web 服务器")], false, "network").unwrap();
+    assert_eq!(traces.crossing.len(), 8);
+}
+#[test]
+fn rack_rejects_occupied_slot_and_protection() {
+    let mut d = doc("net_datacenter");
+    let mut result = round_trip(
+        &mut d,
+        &[],
+        Action::Symbol {
+            role: Role::Rack,
+            at: Point::new(910., 200.),
+        },
+    );
+    let page = &result.pages[0];
+    let rack = page
+        .elements
+        .iter()
+        .find(|e| role(e) == Some(Role::Rack))
+        .unwrap();
+    let at = slots(page, rack)[1].0.center();
+    let ids = [by_name(page, "核心交换机 A").base().id.clone()];
+    let mut next = round_trip(&mut result, &ids, Action::Place { at });
+    let p = &mut next.pages[0];
+    let ids = [by_name(p, "核心交换机 B").base().id.clone()];
+    assert!(plan(p, &ids, &Action::Place { at }).is_none());
+    let rack = p
+        .elements
+        .iter_mut()
+        .find(|e| role(e) == Some(Role::Rack))
+        .unwrap();
+    base_mut(rack).locked = true;
+    assert!(plan(
+        p,
+        &ids,
+        &Action::Place {
+            at: Point::new(at.x, at.y + 42.)
+        }
+    )
+    .is_none());
+}
+
+#[test]
+fn insert_every_timeline_preserves_existing_ids_and_dates() {
+    for name in [
+        "common_timeline",
+        "timeline_h_arrow",
+        "timeline_h_step",
+        "timeline_h_dot",
+        "timeline_h_pin",
+        "timeline_h_icon",
+        "timeline_h_photo",
+        "timeline_h_range",
+        "timeline_v_dot",
+        "timeline_v_pin",
+        "timeline_v_icon",
+        "timeline_v_photo",
+    ] {
+        let mut d = doc(name);
+        let p = &d.pages[0];
+        let field = p
+            .elements
+            .iter()
+            .find(|e| {
+                e.base()
+                    .timeline
+                    .as_ref()
+                    .is_some_and(|f| f.index == 1 && f.role == timeline::TimelineRole::Date)
+            })
+            .unwrap();
+        let rows = timeline::selection(p, &[field]).unwrap().rows;
+        let ids = [field.base().id.clone()];
+        if name == "timeline_h_range" {
+            let (a, b) = info(p, &[field], false, "common").unwrap().dates.unwrap();
+            for end in [true, false] {
+                let shifted = round_trip(
+                    &mut d,
+                    &ids,
+                    Action::Date {
+                        at: a.lerp(b, 0.5),
+                        end,
+                    },
+                );
+                let page = &shifted.pages[0];
+                let data =
+                    timeline::selection(page, &[ports::find_element(page, &ids[0]).unwrap()])
+                        .unwrap();
+                assert_ne!(
+                    data.rows[1 + usize::from(end)].date,
+                    rows[1 + usize::from(end)].date
+                );
+            }
+        }
+        let next = round_trip(
+            &mut d,
+            &ids,
+            Action::Event {
+                title: "Added".into(),
+            },
+        );
+        let page = &next.pages[0];
+        assert!(d.pages[0]
+            .elements
+            .iter()
+            .all(|e| ports::find_element(page, &e.base().id).is_some()));
+        let data =
+            timeline::selection(page, &[ports::find_element(page, &ids[0]).unwrap()]).unwrap();
+        assert_eq!(data.rows.len(), rows.len() + 1, "{name}");
+        assert_eq!(data.rows[2].event, "Added");
+        assert_eq!(data.rows[3].event, rows[2].event);
+        let mut blocked = d.pages[0].clone();
+        let last = blocked
+            .elements
+            .iter_mut()
+            .find(|e| e.base().timeline.is_some())
+            .unwrap();
+        base_mut(last).protection.x = true;
+        assert!(plan(
+            &blocked,
+            &ids,
+            &Action::Event {
+                title: "Denied".into()
+            }
+        )
+        .is_none());
+    }
+}
+
+#[test]
+fn structured_shapes_keep_relationships_and_add_rows() {
+    let mut d = doc("order");
+    for role_kind in [Role::Class, Role::Entity, Role::Lifeline] {
+        let mut added = round_trip(
+            &mut d,
+            &[],
+            Action::Symbol {
+                role: role_kind,
+                at: Point::new(900., 400.),
+            },
+        );
+        let p = &added.pages[0];
+        let items = &p.elements[d.pages[0].elements.len()..];
+        let copy = ops::clone_elements(p, items, 0., 0.);
+        for e in &copy {
+            if let Element::Connector(c) = e {
+                let (a, b) = ends(c).unwrap();
+                for k in [a, b] {
+                    assert!(copy.iter().any(|e| e.base().id == k));
+                }
+            }
+        }
+        if role_kind != Role::Lifeline {
+            let id = items[0].base().id.clone();
+            let details = round_trip(
+                &mut added,
+                &[id],
+                Action::Field {
+                    title: "FK region : int".into(),
+                },
+            );
+            assert_eq!(
+                role(by_name(&details.pages[0], "FK region : int")),
+                Some(Role::Field)
+            );
+        }
+    }
+}
+#[test]
+fn forecasts_do_not_mutate_successors() {
+    let mut d = doc("chart_gantt");
+    let ids: Vec<_> = d.pages[0]
+        .elements
+        .iter()
+        .filter(|e| matches!(e,Element::Shape(s) if s.task.is_some()))
+        .map(|e| e.base().id.clone())
+        .collect();
+    let step = gantt::TaskAction::Plan {
+        plan: gantt::TaskPlan {
+            predecessors: vec![ids[1].clone()],
+            ..Default::default()
+        },
+        cascade: false,
+    };
+    gantt::edit(&d.pages[0], &ids[..1], step)
+        .unwrap()
+        .apply(&mut d)
+        .unwrap();
+    let before = d.clone();
+    let p = &d.pages[0];
+    let preview = info(
+        p,
+        &[ports::find_element(p, &ids[1]).unwrap()],
+        true,
+        "charts",
+    )
+    .unwrap();
+    assert_eq!(preview.cascade.len(), 1);
+    assert_eq!(before, d);
+}
+
+#[test]
+fn pin_flips_with_its_text_and_dates_and_matrix_displays_both_relations() {
+    use timeline::TimelineRole;
+    for name in ["timeline_h_pin", "timeline_v_pin"] {
+        let mut d = doc(name);
+        let before = &d.pages[0];
+        let position = |p: &Page, role: TimelineRole| {
+            center(
+                p.elements
+                    .iter()
+                    .find(|el| {
+                        el.base()
+                            .timeline
+                            .as_ref()
+                            .is_some_and(|f| f.index == 0 && f.role == role)
+                    })
+                    .unwrap()
+                    .base(),
+            )
+        };
+        let origin = position(before, TimelineRole::Marker);
+        let pin = position(before, TimelineRole::Pin);
+        let id = by_name(before, "项目启动").base().id.clone();
+        let flipped = round_trip(
+            &mut d,
+            &[id],
+            Action::Callout {
+                at: origin.sub(pin.sub(origin).scale(1.4)),
+            },
+        );
+        let page = &flipped.pages[0];
+        let new = position(page, TimelineRole::Pin);
+        assert!(new.sub(origin).dot(pin.sub(origin)) < 0.);
+        assert!(
+            new.sub(origin)
+                .dot(position(page, TimelineRole::Date).sub(origin))
+                < 0.
+        );
+        assert!(
+            new.sub(origin)
+                .dot(position(page, TimelineRole::Event).sub(origin))
+                > 0.
+        );
+        assert!(position(page, TimelineRole::Leader).dist(new.lerp(origin, 0.5)) < 1e-5);
+    }
+    let d = doc("org_matrix");
+    let p = &d.pages[0];
+    let dot = p
+        .elements
+        .iter()
+        .find(|e| role(e) == Some(Role::MatrixMember))
+        .unwrap();
+    let paths = info(p, &[dot], false, "org").unwrap().paths;
+    assert_eq!(paths.len(), 2);
+    assert_ne!(paths[0].collaboration, paths[1].collaboration);
+}
+
+#[test]
+fn adding_a_leaf_changes_only_its_own_brace() {
+    use crate::engine::branches::{insert, BranchAction};
+    let mut d = doc("mind_brace");
+    let p = &d.pages[0];
+    let original = d.clone();
+    let leaf = by_name(p, "智能决策");
+    let key = edges(p)
+        .find(|(_, _, to)| *to == leaf.base().id)
+        .unwrap()
+        .1
+        .to_owned();
+    let Element::Shape(brace) = ports::find_element(p, &key).unwrap() else {
+        unreachable!()
+    };
+    let (change, new_id) = insert(
+        p,
+        &templates::workspace("mind_brace").unwrap(),
+        brace,
+        BranchAction::Child,
+    )
+    .unwrap();
+    let height = brace.base.height;
+    assert_eq!(change.elements.len(), 3);
+    change.apply(&mut d).unwrap();
+    let p = &d.pages[0];
+    let new = ports::find_element(p, &new_id).unwrap();
+    assert!(matches!(new, Element::Shape(s) if s.shape==ShapeKind::Rectangle));
+    assert!(ports::find_element(p, &key).unwrap().base().height > height);
+    change.invert().apply(&mut d).unwrap();
+    assert_eq!(d, original);
+}

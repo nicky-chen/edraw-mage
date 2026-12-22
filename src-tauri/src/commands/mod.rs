@@ -147,6 +147,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "fill_tile_catalog",
     "project",
     "smart_preview",
+    "structure_preview",
     "layout_preview",
     "local_ai",
     "mermaid_parse",
@@ -224,6 +225,14 @@ pub(crate) fn commit_change_with(
     // 种类与数量在自动扩展把变更折成整页快照之前算：折过之后就只剩「整页都变了」
     let kind = kind.unwrap_or_else(|| HistoryKind::of(&change));
     let count = history_count(&change);
+    if change.pages.is_empty() && change.elements.iter().any(|c|[c.before.as_ref(),c.after.as_ref()].into_iter().flatten().any(|e|matches!(e,Element::Shape(s) if s.part.as_ref().is_some_and(|p|matches!(p.role,crate::engine::diagram_parts::PartRole::Column|crate::engine::diagram_parts::PartRole::Card))))) {
+        let page=active_page(editor)?;
+        let mut updated=page.clone();
+        apply_elements(&mut updated.elements,&change.elements);
+        if crate::engine::diagram_parts::sync_status(&mut updated){
+            change=ops::diff_elements(&page.id,&page.elements,&updated.elements);
+        }
+    }
     auto_expand(&editor.doc, &mut change);
     change.apply(&mut editor.doc)?;
     editor.history.commit_as(change, merge_key, kind, count);
@@ -627,6 +636,18 @@ fn scene_frame(
             } else {
                 None
             },
+            structure: crate::engine::structure::info(
+                page,
+                &selected,
+                editor.gesture.is_some(),
+                editor
+                    .doc
+                    .template
+                    .as_deref()
+                    .and_then(crate::engine::templates::workspace)
+                    .as_ref()
+                    .map_or("", |ws| &ws.category),
+            ),
             branch_members: match selected.as_slice() {
                 [Element::Shape(shape)]
                     if editor.gesture.is_none()

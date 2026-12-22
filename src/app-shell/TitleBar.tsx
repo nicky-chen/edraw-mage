@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "@/components/icons/Icon";
 import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
 import { cn } from "@/lib/utils";
-import mark from "@/mark.svg";
+import mark from "@/mark.png";
 
 export interface TitleBarProps {
   /** 标签条上的文档：开着的那几个，按打开先后（只要标识与标题）。 */

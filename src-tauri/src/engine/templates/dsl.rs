@@ -1095,6 +1095,7 @@ impl Sketch {
         }
         let mut page = Page::new("页面-1", self.size);
         page.elements = self.elements;
+        crate::engine::diagram_parts::sync_status(&mut page);
         page
     }
 

@@ -163,6 +163,7 @@ pub(super) fn common_timeline() -> Sketch {
         ],
     );
     b.line(30.0, 0.0, 740.0, 0.0, 3.0, Paint::Deep);
+    b.timeline_field(&series, 0, 6, TimelineRole::Axis);
     const EVENTS: [(f64, &str, &str); 6] = [
         (60.0, "1 月", "立项启动"),
         (185.0, "3 月", "需求评审通过"),
@@ -181,6 +182,7 @@ pub(super) fn common_timeline() -> Sketch {
             (12.0, 34.0, 56.0)
         };
         b.line(*x, tick_y, *x, tick_y * 1.6, 1.5, Paint::Accent);
+        b.timeline_field(&series, index, EVENTS.len(), TimelineRole::Marker);
         b.text(x - 40.0, date_y, 80.0, 18.0, t(date).bold());
         b.timeline_field(&series, index, EVENTS.len(), TimelineRole::Date);
         b.text(x - 60.0, name_y, 120.0, 18.0, t(name));
@@ -368,13 +370,16 @@ pub(super) fn common_table() -> Sketch {
 /// 交期延误鱼骨图：主骨通向鱼头，上下各三根大骨，大骨上挂着原因。
 pub(super) fn common_fishbone() -> Sketch {
     let mut b = Sketch::landscape(THEME);
-    b.line(0.0, 0.0, 575.0, 0.0, 3.0, Paint::Deep);
+    let spine = b.line(0.0, 0.0, 575.0, 0.0, 3.0, Paint::Deep);
+    let fish = new_id();
+    b.part(spine, &fish, PartRole::Spine, None);
     // 鱼头：块状箭头，文字写在箭身里
-    b.put(
+    let head=b.put(
         n(ArrowRight, "交期延误").sized(150.0, 78.0).deep().bold(),
         650.0,
         0.0,
     );
+    b.part(head,&fish,PartRole::FishHead,None);
     // 大骨：(类别, [原因, 原因])；前三根在上、后三根在下
     const BONES: [(&str, [&str; 2]); 6] = [
         ("人员", ["人手不足", "技能不熟"]),

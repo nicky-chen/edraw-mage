@@ -373,6 +373,9 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub branch_members: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub structure: Option<super::structure::Info>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -713,6 +716,9 @@ pub enum ArrangeAction {
     Task {
         id: String,
         action: super::gantt::TaskAction,
+    },
+    Structure {
+        action: super::structure::Action,
     },
     AddCause {
         title: String,

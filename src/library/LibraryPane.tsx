@@ -131,12 +131,14 @@ function Section({
  * 「我的库」是把画布上的图形存成符号的地方：恰好选中一个图形时可以「存为符号」，右键符号可以删除。
  */
 export function LibraryPane({
+  onStructure,
   onChart,
   onOpenDialog,
   naming,
   onNaming,
   refresh,
 }: {
+  onStructure?: (role: "entity" | "class" | "lifeline" | "rack") => void;
   onChart?: (kind: ChartKind) => void;
   onOpenDialog: () => void;
   naming?: string | null;
@@ -305,6 +307,15 @@ export function LibraryPane({
   // 「我的库」固定在最上面：没搜索时才单独成节（搜索时它和别的分类一样按命中列出）。
   // 目录里有它的时候跟着库目录对话框的勾选走；还没有符号时总是给一句引导。
   const showMine = !searching && (!mine || libraryCategories.includes(MY_LIBRARY_CATEGORY));
+  const structures = onStructure
+    ? (["entity", "class", "lifeline", "rack"] as const).filter(
+        (k) =>
+          !searching ||
+          (t("structure." + k) + " " + k + " " + (k === "lifeline" ? "UML" : ""))
+            .toLowerCase()
+            .includes(needle.toLowerCase()),
+      )
+    : [];
   const chartKinds = onChart
     ? kinds.filter((kind) =>
         searching
@@ -694,7 +705,49 @@ export function LibraryPane({
             />
           </Section>
         ))}
-        {searching && !chartKinds.length && groups.length === 0 && (
+        {!!structures.length && (
+          <section aria-label={t("structure.open")} className="mx-3 my-2 space-y-1 border-t pt-2">
+            <h3 className="text-xs font-medium">{t("structure.open")}</h3>
+            <div className="grid grid-cols-2 gap-1">
+              {structures.map((k) => (
+                <button
+                  type="button"
+                  key={k}
+                  className="flex flex-col items-center rounded-sm px-1 py-1 text-xs hover:bg-menu-hover"
+                  onClick={() => onStructure?.(k)}
+                >
+                  <svg
+                    width={54}
+                    height={30}
+                    viewBox="0 0 54 30"
+                    aria-hidden="true"
+                    fill="none"
+                    stroke="currentColor"
+                  >
+                    {k === "lifeline" ? (
+                      <>
+                        <path d="M3 2h16v6H3z M35 2h16v6H35z M11 14h32l-4 -3 M43 22H11l4 -3" />
+                        <path strokeDasharray="3 2" d="M11 8v20M43 8v20" />
+                      </>
+                    ) : k === "rack" ? (
+                      <path d="M12 2h30v26H12zM12 9h30M12 15h30M12 21h30M15 6h3M15 12h3M15 18h3M15 24h3" />
+                    ) : (
+                      <path
+                        d={
+                          k === "entity"
+                            ? "M2 2h18v19H2z M34 8h18v19H34z M2 8h18M34 14h18M20 12h7v6h7"
+                            : "M10 2h34v26H10zM10 10h34M10 19h34M14 14h16M14 23h22"
+                        }
+                      />
+                    )}
+                  </svg>
+                  {t("structure." + k)}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        {searching && !structures.length && !chartKinds.length && groups.length === 0 && (
           <p className="px-1 py-6 text-center text-xs text-muted-foreground">
             {t("library.noSymbolResults")}
           </p>

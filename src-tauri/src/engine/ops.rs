@@ -1910,8 +1910,19 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
                 return None;
             };
             let part = shape.part.as_ref()?;
-            matches!(part.role, PartRole::Column | PartRole::Tier)
-                .then(|| (part.series.clone(), new_id()))
+            matches!(
+                part.role,
+                PartRole::Column
+                    | PartRole::Tier
+                    | PartRole::Host
+                    | PartRole::Coverage
+                    | PartRole::Zone
+                    | PartRole::Rack
+                    | PartRole::Entity
+                    | PartRole::Class
+                    | PartRole::Lifeline
+            )
+            .then(|| (part.series.clone(), new_id()))
         })
         .collect();
     let group_of: HashMap<&str, String> = elements

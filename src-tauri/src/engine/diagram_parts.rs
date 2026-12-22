@@ -24,6 +24,8 @@ pub enum PartRole {
     Column,
     Card,
     Priority,
+    Spine,
+    FishHead,
     Stem,
     CauseGroup,
     Twig,
@@ -32,6 +34,24 @@ pub enum PartRole {
     Completed,
     Doing,
     Pending,
+    AlarmLevel,
+    AlarmCritical,
+    AlarmGeneral,
+    Zone,
+    Host,
+    Instance,
+    Coverage,
+    AccessPoint,
+    Rack,
+    RackUnit,
+    MatrixMember,
+    Manager,
+    Assistant,
+    Member,
+    Entity,
+    Class,
+    Lifeline,
+    Field,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, TS)]
@@ -512,7 +532,86 @@ pub fn settle_board(page: &mut Page, ids: &[String]) -> bool {
             b.height = h
         }
     }
+    sync_status(page);
     true
+}
+
+pub fn count_in(page: &Page, e: &Element) -> Option<usize> {
+    let (col, key) = member(e, PartRole::Column)?;
+    let outer = element_bounds(&col.base);
+    Some(
+        page.elements
+            .iter()
+            .filter(|item| {
+                member(item, PartRole::Card).is_some_and(|(card, k)| {
+                    k == key && outer.contains_point(element_center(&card.base))
+                }) && !layers::is_hidden(page, item)
+            })
+            .count(),
+    )
+}
+/// 状态是模板管理的字段。改列名、拖放和复制与字段更新共用撤销记录。
+pub fn sync_status(page: &mut Page) -> bool {
+    use super::shape_data::{NumberFormat, PropertyType, ShapeProperty};
+    let cols: Vec<_> = page
+        .elements
+        .iter()
+        .filter_map(|e| {
+            let (s, key) = member(e, PartRole::Column)?;
+            Some((
+                key.to_owned(),
+                element_bounds(&s.base),
+                s.text
+                    .as_ref()?
+                    .content
+                    .chars()
+                    .take(80)
+                    .collect::<String>(),
+            ))
+        })
+        .collect();
+    if cols.is_empty() {
+        return false;
+    }
+    let mut changed = false;
+    for i in 0..page.elements.len() {
+        let e = &page.elements[i];
+        let Some((s, key)) = member(e, PartRole::Card) else {
+            continue;
+        };
+        if !movable(page, e) {
+            continue;
+        }
+        let value = cols
+            .iter()
+            .find(|(k, b, _)| k == key && b.contains_point(element_center(&s.base)))
+            .map(|(_, _, name)| name.clone())
+            .unwrap_or_default();
+        let fields = base_mut(&mut page.elements[i])
+            .properties
+            .get_or_insert_with(Vec::new);
+        if let Some(field) = fields.iter_mut().find(|p| p.name == "状态") {
+            if field.prompt == "kanban.status" && field.value != value {
+                field.value = value;
+                changed = true;
+            }
+        } else if fields.len() < 64 {
+            fields.push(ShapeProperty {
+                name: "状态".into(),
+                kind: PropertyType::Text,
+                value,
+                prompt: "kanban.status".into(),
+                choices: vec![],
+                format: NumberFormat::Decimal,
+                decimals: 0,
+                grouping: false,
+                unit: String::new(),
+                uppercase: None,
+            });
+            changed = true;
+        }
+    }
+    changed
 }
 
 #[cfg(test)]

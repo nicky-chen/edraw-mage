@@ -116,6 +116,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::fill_tiles::fill_tile_catalog,
         commands::project::project,
         commands::arrange::smart_preview,
+        commands::arrange::structure_preview,
         commands::arrange::layout_preview,
         commands::ai::local_ai,
         commands::mermaid::mermaid_parse,
@@ -499,6 +500,10 @@ mod tests {
             (
                 "smart_preview",
                 json!({"req":{"kind":"smart_shape","source":"","rule":{"layout":"grid","count":4,"columns":2,"vertical":false,"reverse":false,"gap_x":20,"gap_y":20,"sweep":360,"angle":0,"diameter":300}}}),
+            ),
+            (
+                "structure_preview",
+                json!({"req":{"kind":"fork","yes":"Y","no":"N"}}),
             ),
             ("layout_preview", json!({"req":{"mode":"grid","gap":32}})),
             (

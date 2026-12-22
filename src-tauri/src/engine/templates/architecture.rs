@@ -194,6 +194,17 @@ pub(super) fn arch_deploy() -> Sketch {
         560.0,
         336.0,
     );
+    for (host, instances) in [
+        (zone_a, vec![web1, web2, app1, app2, primary]),
+        (zone_b, vec![web3, app3, replica]),
+    ] {
+        use crate::engine::diagram_parts::PartRole;
+        let series = crate::engine::model::new_id();
+        b.part(host, &series, PartRole::Host, None);
+        for node in instances {
+            b.part(node, &series, PartRole::Instance, None);
+        }
+    }
     b.link(balancer, R, web1, L, l(""));
     b.link(balancer, R, web3, L, l(""));
     b.link(web1, R, app1, L, l(""));

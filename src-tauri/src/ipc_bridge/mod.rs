@@ -417,6 +417,14 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("smart_preview", |state, body| {
             bridge(state, body, "req", commands::arrange::handle_smart_preview)
         }),
+        ("structure_preview", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::arrange::handle_structure_preview,
+            )
+        }),
         ("layout_preview", |state, body| {
             bridge(state, body, "req", commands::arrange::handle_layout_preview)
         }),

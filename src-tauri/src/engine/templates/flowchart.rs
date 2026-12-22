@@ -324,14 +324,33 @@ pub(super) fn alarm() -> Sketch {
             n(Process, "关闭告警"),
         ],
     );
+    b.part(
+        major,
+        &crate::engine::model::new_id(),
+        crate::engine::diagram_parts::PartRole::AlarmLevel,
+        None,
+    );
     b.link(fire, B, rank, T, l(""));
     b.link(rank, B, major, T, l(""));
     b.link(major, B, call, T, l("是"));
     b.link(call, B, diagnose, T, l(""));
     b.link(diagnose, B, recover, T, l(""));
     b.link(recover, B, close, T, l("是"));
-    let watch = b.beside(n(Process, "记录并持续观察").soft(), major, R, SIDE);
-    let dispatch = b.beside(n(Process, "派单现场处理"), recover, L, SIDE);
+    let watch = b.beside(n(Delay, "记录并持续观察").soft(), major, R, SIDE);
+    let dispatch = b.beside(n(PredefinedProcess, "派单现场处理"), recover, L, SIDE);
+    use crate::engine::diagram_parts::PartRole;
+    b.part(
+        call,
+        &crate::engine::model::new_id(),
+        PartRole::AlarmCritical,
+        None,
+    );
+    b.part(
+        watch,
+        &crate::engine::model::new_id(),
+        PartRole::AlarmGeneral,
+        None,
+    );
     b.link(major, R, watch, L, l("否"));
     b.link(watch, B, close, R, l(""));
     b.link(recover, L, dispatch, R, l("否"));

@@ -65,8 +65,10 @@ fn build(kind: usize, count: usize) -> Sketch {
             );
             b.timeline_field(&series, i, count, TimelineRole::Date);
             b.line(x, 21., x, 31., 1.5, Paint::Strong);
+            b.timeline_field(&series, i, count, TimelineRole::Marker);
             if i % 2 == 1 {
                 b.line(x, -21., x, -83., 2., Paint::Strong);
+                b.timeline_field(&series, i, count, TimelineRole::Marker);
                 b.put(n(Circle, "").sized(12., 12.).strong(), x, -83.);
                 b.timeline_field(&series, i, count, TimelineRole::Marker);
                 b.text(x - 73., -133., 146., 22., t(step).bold());
@@ -101,9 +103,11 @@ fn build(kind: usize, count: usize) -> Sketch {
             0.,
         );
         b.rotate(tip, 90.);
+        b.timeline_field(&series, count - 1, count, TimelineRole::Marker);
     } else if style > 1 {
         let (x, y) = pos(last, 0.);
         b.line(0., 0., x, y, 5., Paint::Accent);
+        b.timeline_field(&series, 0, count, TimelineRole::Axis);
     }
     for i in 0..count {
         let a = i as f64 * pitch;
@@ -142,6 +146,7 @@ fn build(kind: usize, count: usize) -> Sketch {
                 );
                 b.timeline_field(&series, i, count, TimelineRole::Date);
                 b.line(x, 26. * sign, x, 62. * sign, 1.5, Paint::Strong);
+                b.timeline_field(&series, i, count, TimelineRole::Marker);
                 b.put(n(Diamond, "").sized(12., 16.).strong(), x, 62. * sign);
                 b.timeline_field(&series, i, count, TimelineRole::Marker);
             }
@@ -180,8 +185,9 @@ fn build(kind: usize, count: usize) -> Sketch {
             if style == 3 {
                 let (end_x, end_y) = pos(a, sign * if vertical { 64. } else { 55. });
                 b.line(x, y, end_x, end_y, 2., Paint::Strong);
+                b.timeline_field(&series, i, count, TimelineRole::Leader);
                 b.put(n(Circle, "").sized(10., 10.).strong(), end_x, end_y);
-                b.timeline_field(&series, i, count, TimelineRole::Marker);
+                b.timeline_field(&series, i, count, TimelineRole::Pin);
             }
         } else if style == 1 || style >= 4 {
             if style >= 4 {
@@ -210,6 +216,7 @@ fn build(kind: usize, count: usize) -> Sketch {
                     },
             );
             b.line(sx, sy, end_x, end_y, 2., Paint::Accent);
+            b.timeline_field(&series, i, count, TimelineRole::Marker);
             b.put(
                 n(Circle, "").sized(68., 68.).stroke(Paint::Strong),
                 end_x,

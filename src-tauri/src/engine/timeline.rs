@@ -18,6 +18,9 @@ pub enum TimelineRole {
     Marker,
     Icon,
     Photo,
+    Axis,
+    Leader,
+    Pin,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -89,7 +92,10 @@ pub fn selection(page: &Page, selected: &[&Element]) -> Option<TimelineData> {
         if f.count != first.count || layers::is_hidden(page, e) {
             return None;
         }
-        if f.role == TimelineRole::Marker {
+        if matches!(
+            f.role,
+            TimelineRole::Marker | TimelineRole::Axis | TimelineRole::Leader | TimelineRole::Pin
+        ) {
             continue;
         }
         if matches!(f.role, TimelineRole::Icon | TimelineRole::Photo) {
@@ -158,7 +164,10 @@ pub fn edit(page: &Page, selected: &[&Element], data: &TimelineData) -> Option<o
             TimelineRole::Date => &row.date,
             TimelineRole::Event => &row.event,
             TimelineRole::Note => row.note.as_ref()?,
-            TimelineRole::Marker => continue,
+            TimelineRole::Marker
+            | TimelineRole::Axis
+            | TimelineRole::Leader
+            | TimelineRole::Pin => continue,
             TimelineRole::Icon | TimelineRole::Photo => {
                 let from = row.media_index.unwrap_or(f.index);
                 if from == f.index {
@@ -319,3 +328,6 @@ mod tests {
         }
     }
 }
+
+mod interval;
+pub(crate) use interval::{callout, drag_date, handles, insert_after, shift_range,reverse_arrow};

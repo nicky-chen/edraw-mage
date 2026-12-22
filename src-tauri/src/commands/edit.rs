@@ -1148,6 +1148,13 @@ fn complete_gesture(
                 finish_gesture(editor)
             }
             Some(Gesture::Move { ref originals, .. }) => {
+                if crate::engine::structure::settle_device(
+                    &mut editor.doc.pages[editor.doc.active_page],
+                    originals,
+                ) {
+                    plan = None;
+                    *editor.graph.get_mut() = Default::default();
+                }
                 if originals.len() == 2
                     && editor
                         .history

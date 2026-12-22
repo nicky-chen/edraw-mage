@@ -4,6 +4,7 @@
 
 use super::dsl::*;
 use crate::engine::model::ShapeKind::*;
+use crate::engine::{diagram_parts::PartRole, model::new_id};
 
 /// 网络图模板的配色：紫罗兰。
 const THEME: &str = "violet";
@@ -70,8 +71,9 @@ pub(super) fn net_topology() -> Sketch {
 /// 网络安全区域：互联网、DMZ、内网三块分区，中间各隔一道防火墙。
 pub(super) fn net_security() -> Sketch {
     let mut b = Sketch::landscape(THEME);
+    let security = new_id();
     let mut zone = |title, x| {
-        b.put_at(
+        let frame = b.put_at(
             n(Rectangle, title)
                 .sized(190.0, 300.0)
                 .tint()
@@ -80,7 +82,8 @@ pub(super) fn net_security() -> Sketch {
                 .top(),
             x,
             0.0,
-        )
+        );
+        b.part(frame, &security, PartRole::Zone, None);
     };
     zone("互联网", 0.0);
     zone("DMZ 区", 280.0);
@@ -162,7 +165,7 @@ pub(super) fn net_wireless() -> Sketch {
     let mut access_points = Vec::new();
     for (x, name) in COVERAGE {
         // 覆盖范围是标注：空心、虚线，压在平面图上
-        b.put(
+        let coverage = b.put(
             n(Ellipse, "")
                 .sized(250.0, 180.0)
                 .hollow()
@@ -171,7 +174,11 @@ pub(super) fn net_wireless() -> Sketch {
             x,
             150.0,
         );
-        access_points.push(b.put(n(WirelessAp, name).sized(52.0, 52.0).strong(), x, 150.0));
+        let ap = b.put(n(WirelessAp, name).sized(52.0, 52.0).strong(), x, 150.0);
+        let series = new_id();
+        b.part(coverage, &series, PartRole::Coverage, None);
+        b.part(ap, &series, PartRole::AccessPoint, None);
+        access_points.push(ap);
     }
     let switch = b.put(
         n(NetworkSwitch, "POE 交换机").sized(130.0, 44.0).soft(),

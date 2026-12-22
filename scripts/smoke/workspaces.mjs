@@ -147,7 +147,7 @@ try {
           await btn("更多视图选项").click();
           await p.getByRole("menuitemcheckbox", { name: label, exact: true }).click();
         };
-        await flow("短暂播放流向");
+        await flow("流向动效");
         const related = p.locator('[data-canvas="related-paths"]');
         await related.waitFor();
         const count = await related.locator(".flow-direction").count();
@@ -253,6 +253,15 @@ try {
           );
           const slot = changed.items.find((e) => e.id === item.id).photo_rect;
           assert(Math.abs(slot[2] / slot[3] - 2) < 0.001);
+          await btn("照片").click();
+          await p.getByRole("menuitem", { name: "裁切照片" }).click();
+          const crop = p.getByRole("dialog", { name: "裁切照片" });
+          await crop.getByRole("slider").first().fill("150");
+          const cropped = await fire("arrange", () => btn("应用裁切", crop).click());
+          const photo = (scene) => scene.items.find((e) => e.id === item.id);
+          assert.notEqual(photo(cropped).href, photo(changed).href);
+          const restored = await fire("undo", () => btn("撤销").click());
+          assert.equal(photo(restored).href, photo(changed).href);
         }
         await btn("编辑时间线").click();
         const timeline = p.getByRole("dialog", { name: "编辑时间线" });

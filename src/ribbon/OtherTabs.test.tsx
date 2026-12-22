@@ -709,11 +709,14 @@ describe("视图选项卡", () => {
     expect(actions.fitPage).toHaveBeenCalledTimes(1);
   });
 
-  it("显示组的八项顺序与预览和页面导航器的分工", () => {
+  it("显示组八项、流向开关与预览和页面导航器的分工", () => {
     const { actions } = renderTab("view");
     expect(screen.getAllByRole("checkbox").map(el=>el.textContent)).toEqual([
-      "标尺","分页符","参考线","页边距","网格线","自动扩展","动作按钮","极速连接模式"
+      "标尺","分页符","参考线","页边距","网格线","自动扩展","动作按钮","极速连接模式","流向动效"
     ]);
+    fireEvent.click(screen.getByRole("checkbox",{name:"流向动效"}));
+    expect(actions.setView).toHaveBeenCalledWith({animateFlow:true,highlightFlow:true});
+    expect(screen.getByRole("button",{name:"更多视图选项"})).toHaveTextContent("更多视图选项");
     fireEvent.click(screen.getByRole("button", { name: "页面预览" }));
     expect(actions.togglePagePreview).toHaveBeenCalledOnce();
     expect(actions.setPageNav).not.toHaveBeenCalled();
