@@ -2182,6 +2182,9 @@
     "close": "關閉符號資料"
   },
   "chartEdit": {
+    "fileHint": "首列是數列名稱，首欄是類別。匯入後可預覽，確認插入或更新後生效。",
+    "badFile": "請檢查標題、類別、數值及數列數量。僅支援 UTF-8 CSV、TSV 和不含公式的 XLSX。",
+    "loaded": "已載入 {{file}}，共 {{count}} 個類別。",
     "search": "搜尋圖表",
     "find": "搜尋",
     "home": "返回首頁",

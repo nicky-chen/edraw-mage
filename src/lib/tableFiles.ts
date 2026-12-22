@@ -2,14 +2,15 @@ import { createFileSink, fileStem } from "@/lib/export";
 import { delimitedData } from "@/lib/shapeData";
 import { readTableText } from "./parseCardRows";
 
-export async function readTableFile(file: File) {
+export async function readTableFile(file: File, limits = { rows: 20, cols: 20 }) {
   if (file.size > 5 * 1024 * 1024 || !/\.(csv|tsv|xlsx)$/i.test(file.name)) throw Error("table");
   const bytes = await file.arrayBuffer();
   const values = /\.xlsx$/i.test(file.name)
-    ? await (await import("@/lib/officePackage")).readTableSheet(bytes)
+    ? await (await import("@/lib/officePackage")).readTableSheet(bytes, limits)
     : readTableText(
         new TextDecoder("utf-8", { fatal: true }).decode(bytes),
         /\.tsv$/i.test(file.name) ? "\t" : ",",
+        limits,
       );
   if (!values || new TextEncoder().encode(values.flat().join("")).length > 1024 * 1024)
     throw Error("table");

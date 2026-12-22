@@ -636,6 +636,33 @@ try {
       await dataField.fill("5 10 20\n10 15 30");
       await chartDialog.getByRole("textbox",{name:"类别名称"}).fill("一季度,二季度,三季度");
       await chartDialog.getByRole("textbox",{name:"系列名称"}).fill("线上,线下");
+      const sheetInput=chartDialog.locator('input[type="file"]');
+      const fileHistory=(await scene()).history;
+      await sheetInput.setInputFiles({name:"empty.csv",mimeType:"text/csv",buffer:Buffer.from("类别,线上\nA,\nB,20")});
+      await chartDialog.getByRole("alert").waitFor();
+      assert.equal(await dataField.inputValue(),"5 10 20\n10 15 30");
+      for(const format of ["CSV","XLSX"]){
+        const download=p.waitForEvent("download");
+        await chartButton("导出 "+format).click();
+        const path=join(dir,"series."+format.toLowerCase());
+        await (await download).saveAs(path);
+        await dataField.fill("1 2 3\n2 3 4");
+        await sheetInput.setInputFiles(path);
+        await chartDialog.getByText("已载入 series."+format.toLowerCase(),{exact:false}).waitFor();
+        assert.equal(await dataField.inputValue(),"5 10 20\n10 15 30");
+        assert.equal(await chartDialog.getByRole("textbox",{name:"系列名称"}).inputValue(),"线上,线下");
+        assert.equal(await chartDialog.getByRole("textbox",{name:"类别名称"}).inputValue(),"一季度,二季度,三季度");
+      }
+      const chartPreview = control("img","图表预览");
+      await chartPreview.waitFor();
+      const dataUrl=await chartPreview.getAttribute("src");
+      const metadata=Buffer.from(dataUrl.split(",")[1],"base64").toString().match(/<metadata id="local-chart-v1">([^<]+)<\/metadata>/);
+      assert(metadata);
+      const loaded=JSON.parse(Buffer.from(metadata[1],"base64").toString());
+      assert.equal(loaded.kind,"line");
+      assert.equal(loaded.data,"5 10 20\n10 15 30");
+      await snap("chart-files");
+      assert.deepEqual((await scene()).history,fileHistory);
       await chartButton("转化为堆叠").click();
       await chartButton("标签设置").click();
       const placement=chartDialog.getByRole("combobox",{name:"标签位置"});

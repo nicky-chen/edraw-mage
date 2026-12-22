@@ -285,3 +285,46 @@ export function changeChartType(spec: ChartSpec, kind: ChartKind): ChartSpec {
     };
   return next;
 }
+
+/** 文件以类别为行、系列为列。显示排序不改变源数据的行序。 */
+export function chartSheet(
+  spec: ChartSpec,
+  categoryLabel: string,
+  seriesName: (n: number) => string,
+) {
+  const data = chartData({ ...spec, display: undefined });
+  if (!data) return null;
+  return [
+    [categoryLabel, ...data.rows.map((_, i) => data.names[i] || seriesName(i + 1))],
+    ...data.categories.map((name, j) => [name, ...data.rows.map((series) => String(series[j]))]),
+  ];
+}
+
+export function chartFromSheet(spec: ChartSpec, values: string[][]): ChartSpec | null {
+  const [headers, ...body] = values;
+  if (
+    !headers ||
+    headers.length < 2 ||
+    headers.length > 9 ||
+    body.length < 2 ||
+    body.length > 100 ||
+    body.some((row) => row.length !== headers.length)
+  )
+    return null;
+  // 图表名称在编辑框内按中英文逗号分隔，不能静默拆分文件里的同名字段。
+  const labels = headers.slice(1).map((name) => name.trim());
+  const classes = body.map((row) => row[0].trim());
+  if ([...classes, ...labels].some((name) => /[,，\r\n]/.test(name))) return null;
+  if (
+    body.some((row) =>
+      row.slice(1).some((s) => !/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(s.trim())),
+    )
+  )
+    return null;
+  const data = labels.map((_, i) => body.map((row) => row[i + 1].trim()).join(" ")).join("\n");
+  const categories = classes.join(",");
+  const names = labels.join(",");
+  if (data.length > 12000 || categories.length > 1024 || names.length > 512) return null;
+  const next = { ...spec, data, categories, names };
+  return chartData(next) ? next : null;
+}

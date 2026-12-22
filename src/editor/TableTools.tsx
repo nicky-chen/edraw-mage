@@ -11,7 +11,7 @@ import type { TableAction } from "@/lib/types/bindings/TableAction";
 import type { TableAggregate } from "@/lib/types/bindings/TableAggregate";
 import { TableStyles } from "./TableStyles";
 import { COLOR_BAND } from "@/lib/colorBand";
-import { readTableFile, saveTableFile } from "./tableFiles";
+import { readTableFile, saveTableFile } from "@/lib/tableFiles";
 
 const address = (row: number, col: number) => String.fromCharCode(65 + col) + (row + 1);
 const rangeLabel = (row: number, col: number, bottom: number, right: number) =>

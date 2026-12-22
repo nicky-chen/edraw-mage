@@ -1,5 +1,5 @@
 /** 表格粘贴优先用制表符。引号内允许换行及分隔符，两个引号表示一个字面引号。 */
-function parseDelimited(input: string, separator: string, grid: boolean) {
+function parseDelimited(input: string, separator: string, grid?: { rows: number; cols: number }) {
   const text = input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   if (!text || text.length > 2_000_000) return null;
   const rows: string[][] = [];
@@ -21,13 +21,13 @@ function parseDelimited(input: string, separator: string, grid: boolean) {
         }
       } else field += c;
     } else if (c === separator || c === "\n") {
-      if (field.length > (grid ? 32767 : 4096) || row.length >= (grid ? 20 : 129)) return null;
+      if (field.length > (grid ? 32767 : 4096) || row.length >= (grid?.cols ?? 129)) return null;
       row.push(field);
       field = "";
       closed = false;
       if (c === "\n") {
         if (grid || row.length > 1 || row[0].trim()) rows.push(row);
-        if (rows.length > (grid ? 20 : 5001)) return null;
+        if (rows.length > (grid?.rows ?? 5001)) return null;
         row = [];
       }
     } else if (closed) return null;
@@ -37,19 +37,19 @@ function parseDelimited(input: string, separator: string, grid: boolean) {
   return quoted ? null : rows;
 }
 
-export function readTableText(input: string, separator: "," | "\t") {
-  const rows = parseDelimited(input, separator, true);
+export function readTableText(
+  input: string,
+  separator: "," | "\t",
+  limits = { rows: 20, cols: 20 },
+) {
+  const rows = parseDelimited(input, separator, limits);
   if (!rows?.length) return null;
   const width = Math.max(...rows.map((r) => r.length));
   return rows.map((row) => Array.from({ length: width }, (_, i) => row[i] ?? ""));
 }
 
 export function readCards(input: string) {
-  const rows = parseDelimited(
-    input,
-    input.split(/\r?\n|\r/, 1)[0].includes("\t") ? "\t" : ",",
-    false,
-  );
+  const rows = parseDelimited(input, input.split(/\r?\n|\r/, 1)[0].includes("\t") ? "\t" : ",");
   if (!rows || rows.length < 2) return null;
   const headers = rows.shift()!.map((h) => h.trim());
   if (

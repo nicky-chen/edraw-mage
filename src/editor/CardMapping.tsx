@@ -4,7 +4,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/button";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
-import { readCards } from "./parseCardRows";
+import { readCards } from "@/lib/parseCardRows";
 
 const field = "min-w-0 h-7 border rounded-sm bg-background px-1";
 type Mode = "attribute" | "title" | "skip";

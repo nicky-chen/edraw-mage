@@ -305,15 +305,16 @@ function cellValue(cell: Element, shared: string[]) {
 }
 
 // 按地址补齐空行和空列，不让格式化文本或公式的缓存结果代替原值。
-export async function readTableSheet(bytes: ArrayBuffer) {
+export async function readTableSheet(bytes: ArrayBuffer, limits = { rows: 20, cols: 20 }) {
   const { sheet, shared } = await firstSheet(bytes);
   const rows: string[][] = [];
   let width = 0;
   for (const cell of sheet.getElementsByTagNameNS("*", "c")) {
-    const ref = /^([A-T])([1-9]|1[0-9]|20)$/.exec(cell.getAttribute("r") ?? "");
+    const ref = /^([A-Z])([1-9][0-9]{0,2})$/.exec(cell.getAttribute("r") ?? "");
     if (!ref || cell.getElementsByTagNameNS("*", "f").length) throw Error("xlsx");
     const index = Number(ref[2]) - 1;
     const col = ref[1].charCodeAt(0) - 65;
+    if (index >= limits.rows || col >= limits.cols) throw Error("xlsx");
     const row = (rows[index] ??= []);
     const value = cellValue(cell, shared);
     if (row[col] !== undefined || value.length > 32767) throw Error("xlsx");

@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { sampleChart, encodeChart, readChart, kinds, chartData, type ChartSpec } from "./chartSpec";
+import {
+  chartSheet,
+  chartFromSheet,
+  defaultDisplay,
+  sampleChart,
+  encodeChart,
+  readChart,
+  kinds,
+  chartData,
+  type ChartSpec,
+} from "./chartSpec";
 
 function asset(spec: ChartSpec) {
   return (
@@ -74,4 +84,45 @@ it("排序以第一系列为准，类别和其它系列跟随，原始值不改�
       asset({ ...spec, display: { ...defaultDisplay, series: [{ ...defaultSeries, size: -1 }] } }),
     ),
   ).toBeUndefined();
+});
+
+it("图表导出采用源顺序，导入不覆盖图种、排序和配色", () => {
+  const spec: ChartSpec = {
+    ...sampleChart("line"),
+    display: { ...defaultDisplay, order: "descending" },
+    data: "1 3 2\n8 7 6",
+    names: "甲,乙",
+    categories: "001,002,003",
+  };
+  const sheet = chartSheet(spec, "季度", String)!;
+  expect(sheet).toEqual([
+    ["季度", "甲", "乙"],
+    ["001", "1", "8"],
+    ["002", "3", "7"],
+    ["003", "2", "6"],
+  ]);
+  expect(chartFromSheet(spec, sheet)).toEqual(spec);
+  expect(chartFromSheet({ ...spec, kind: "pie" }, sheet)).toBeNull();
+  for (const bad of ["", "a", "-1", "Infinity", "=1+1", "1 2", "1,3"])
+    expect(
+      chartFromSheet(spec, [
+        ["", "A"],
+        ["一", bad],
+        ["二", "5"],
+      ]),
+    ).toBeNull();
+  expect(
+    chartFromSheet(spec, [
+      ["", "A"],
+      ["一,二", "1"],
+      ["三", "2"],
+    ]),
+  ).toBeNull();
+  expect(chartFromSheet(spec, [["", "A"], ["一"], ["二", "1"]])).toBeNull();
+  expect(
+    chartFromSheet(spec, [
+      ["", "A"],
+      ...Array.from({ length: 100 }, () => ["月", "1"]),
+    ])?.data.split(" "),
+  ).toHaveLength(100);
 });

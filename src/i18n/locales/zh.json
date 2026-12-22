@@ -2182,6 +2182,9 @@
     "close": "关闭符号数据"
   },
   "chartEdit": {
+    "fileHint": "首行是系列名，首列是类别。导入后可预览，确认插入或更新后生效。",
+    "badFile": "请检查表头、类别、数值及系列数量。仅支持 UTF-8 CSV、TSV 和不含公式的 XLSX。",
+    "loaded": "已载入 {{file}}，共 {{count}} 个类别。",
     "search": "搜索图表",
     "find": "搜索",
     "home": "返回首页",

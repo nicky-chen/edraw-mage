@@ -14,6 +14,8 @@ import {
   labelPositions,
   legendPositions,
   chartData,
+  chartFromSheet,
+  chartSheet,
   isSingle,
   kinds,
   sampleChart,
@@ -21,6 +23,7 @@ import {
   type ChartKind,
 } from "@/lib/chartSpec";
 import type { PickedImage } from "@/lib/types/bindings/PickedImage";
+import { readTableFile, saveTableFile } from "@/lib/tableFiles";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -60,7 +63,7 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
         {t("chartEdit.invalid")}
       </p>
     );
-  if (result?.spec !== spec && !result?.image) return <p role="status">{t("rail.loading")}</p>;
+  if (result?.spec !== spec) return <p role="status">{t("rail.loading")}</p>;
   return result?.image ? (
     <img
       src={result.image.data_url}
@@ -90,6 +93,9 @@ export function EChartForm({
   const [busy, setBusy] = useState(false);
   const [failed, fail] = useState(false);
   const [image, setImage] = useState<PickedImage>();
+  const sheetInput = useRef<HTMLInputElement>(null);
+  const [fileError, setFileError] = useState("");
+  const [notice, setNotice] = useState("");
   const reset = useRef(initial);
   const input = useRef<HTMLInputElement>(null);
   const label = (kind: ChartKind) =>
@@ -103,6 +109,8 @@ export function EChartForm({
   );
   function select(next?: ChartSpec) {
     setImage(undefined);
+    setFileError("");
+    setNotice("");
     choose(next ? { ...next } : undefined);
     fail(false);
   }
@@ -115,6 +123,38 @@ export function EChartForm({
   function open(next: ChartSpec) {
     reset.current = initial ?? next;
     select(next);
+  }
+  async function importSheet(file: File) {
+    if (!spec || busy) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const values = await readTableFile(file, { rows: 101, cols: 9 });
+      const next = chartFromSheet(spec, values);
+      if (!next) throw Error("chart");
+      select(next);
+      setNotice(t("chartEdit.loaded", { file: file.name, count: values.length - 1 }));
+    } catch {
+      setFileError(t("chartEdit.badFile"));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function exportSheet(extension: "csv" | "xlsx") {
+    if (!spec || busy) return;
+    const values = chartSheet(spec, t("chartEdit.categories"), (index) =>
+      t("chartEdit.name", { index }),
+    );
+    if (!values) return;
+    setFileError("");
+    setBusy(true);
+    try {
+      await saveTableFile(extension, values, label(spec.kind), t("insertMenu.values"));
+    } catch {
+      setFileError(t("table.exportFailed"));
+    } finally {
+      setBusy(false);
+    }
   }
   async function submit() {
     if (!image || busy) return;
@@ -181,7 +221,10 @@ export function EChartForm({
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
+          <fieldset
+            disabled={busy}
+            className="flex min-w-0 flex-wrap items-center gap-2 border-b px-4 py-2"
+          >
             <button type="button" className={tool} onClick={() => select()}>
               <ArrowLeft size={15} />
               {t("chartEdit.home")}
@@ -215,7 +258,7 @@ export function EChartForm({
               <RotateCcw size={14} />
               {t("chartEdit.reset")}
             </button>
-          </div>
+          </fieldset>
           <div className="flex min-h-0 flex-1 max-sm:flex-col">
             <div className="flex min-w-0 flex-1 items-center justify-center p-4">
               <Preview spec={spec} ready={setImage} />
@@ -225,6 +268,46 @@ export function EChartForm({
               className="flex w-chart-controls max-sm:w-full max-sm:flex-1 min-w-0 flex-col gap-3 overflow-auto border-l p-4"
             >
               <h3 className="font-medium">{t("chartEdit.edit")}</h3>
+              <div className="flex flex-wrap items-center gap-1">
+                <input
+                  type="file"
+                  hidden
+                  aria-label={t("table.importFile")}
+                  ref={sheetInput}
+                  accept=".csv,.tsv,.xlsx"
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = "";
+                    if (file) void importSheet(file);
+                  }}
+                />
+                <Button size="sm" variant="outline" onClick={() => sheetInput.current?.click()}>
+                  {t("table.importFile")}
+                </Button>
+                {(["csv", "xlsx"] as const).map((ext) => (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    key={ext}
+                    disabled={!chartData(spec)}
+                    onClick={() => void exportSheet(ext)}
+                  >
+                    {t("table.exportFile", { format: ext.toUpperCase() })}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">{t("chartEdit.fileHint")}</p>
+              {fileError ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {fileError}
+                </p>
+              ) : (
+                notice && (
+                  <p role="status" className="break-words text-xs text-primary">
+                    {notice}
+                  </p>
+                )
+              )}
               <select
                 className={cn(field, "shrink-0")}
                 value={spec.kind}
