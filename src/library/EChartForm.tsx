@@ -34,7 +34,34 @@ const tool =
 function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) => void }) {
   const { t } = useTranslation();
   const [result, set] = useState<{ spec: ChartSpec; image?: PickedImage }>();
-  const valid = !!chartData(spec);
+  const data = chartData(spec);
+  const valid = !!data;
+  const [activeSeries, focusSeries] = useState<number>();
+  const [highlighted, setHighlighted] = useState<{ spec: ChartSpec; index: number; src: string }>();
+  useEffect(() => {
+    if (!ready || !valid || activeSeries === undefined) return;
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void import("./renderChart")
+        .then(({ renderChart }) => {
+          if (!alive) return;
+          const preview = renderChart(
+            spec,
+            (index) => t("chartEdit.name", { index }),
+            activeSeries,
+          );
+          // 临时强调独立于 ready，绝不把淡化状态写入文档。
+          setHighlighted({ spec, index: activeSeries, src: preview.data_url });
+        })
+        .catch(() => {
+          if (alive) setHighlighted(undefined);
+        });
+    }, 60);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [activeSeries, ready, spec, t, valid]);
   useEffect(() => {
     if (!valid) return;
     let active = true;
@@ -66,12 +93,67 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
     );
   if (result?.spec !== spec) return <p role="status">{t("rail.loading")}</p>;
   return result?.image ? (
-    <img
-      src={result.image.data_url}
-      draggable={false}
-      alt={ready ? t("insertMenu.preview") : ""}
-      className="max-h-full w-full object-contain"
-    />
+    <div className="flex h-full min-h-0 w-full flex-col justify-center">
+      <img
+        src={
+          highlighted?.spec === spec && highlighted.index === activeSeries
+            ? highlighted.src
+            : result.image.data_url
+        }
+        draggable={false}
+        alt={ready ? t("insertMenu.preview") : ""}
+        className="min-h-0 max-h-full w-full object-contain"
+      />
+      {ready && data.rows.length > 1 && (
+        <div
+          className="mt-2 flex shrink-0 flex-wrap justify-center gap-1 text-xs"
+          role="group"
+          aria-label={t("chartEdit.series")}
+        >
+          {data.rows.map((row, index) => {
+            const label = data.names[index] || t("chartEdit.name", { index: index + 1 });
+            return (
+              <button
+                type="button"
+                key={index}
+                className="inline-flex max-w-full items-center gap-1 rounded-sm border px-2 py-1 aria-pressed:bg-accent"
+                aria-pressed={activeSeries === index}
+                onMouseEnter={() => focusSeries(index)}
+                onMouseLeave={() => focusSeries(undefined)}
+                onFocus={() => focusSeries(index)}
+                onBlur={() => focusSeries(undefined)}
+                onClick={() => focusSeries(index)}
+                aria-label={
+                  label +
+                  " · " +
+                  row
+                    .map(
+                      (value, i) => data.categories[i] + " " + value + (spec.display?.unit ?? ""),
+                    )
+                    .join(", ")
+                }
+              >
+                <span
+                  aria-hidden
+                  className="size-2 rounded-full"
+                  style={{ backgroundColor: spec.colors[index % spec.colors.length] }}
+                />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+          <div
+            className="h-6 w-full overflow-x-auto whitespace-nowrap text-center tabular-nums"
+            tabIndex={activeSeries === undefined ? -1 : 0}
+          >
+            {activeSeries !== undefined &&
+              data.rows[activeSeries]
+                ?.map((value, i) => data.categories[i] + " " + value + (spec.display?.unit ?? ""))
+                .join(" · ")}
+          </div>
+        </div>
+      )}
+    </div>
   ) : (
     <p role="alert">{t("insertMenu.failed")}</p>
   );

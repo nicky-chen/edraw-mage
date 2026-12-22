@@ -1005,22 +1005,26 @@ export function EditorView({
   // 首次拿到视口尺寸时按整页适配；用户之后调整缩放不再被覆盖。
   // 带着记住的视图进来的（多文档切回来）不适配。
   const fitted = useRef(rememberedView !== undefined);
+  const autoFitTemplate=useRef(!!workspace && !rememberedView);
   // 与画布测量同在布局阶段完成，首帧可点击时插入命令就能读到正确缩放。
   useLayoutEffect(() => {
     if (fitted.current || viewport.width === 0 || viewport.height === 0) return;
     fitted.current = true;
-    setZoom(fitZoom(viewport.width, viewport.height, pageSize));
+    const fit=fitZoom(viewport.width,viewport.height,pageSize);
+    setZoom(autoFitTemplate.current?Math.min(1,fit):fit);
   }, [viewport, pageSize]);
   const previousSize=useRef({viewport,compact});
   useEffect(()=>{
     const last=previousSize.current;
     previousSize.current={viewport,compact};
-    if(!(compact||last.compact)||last.viewport.width<=0||viewport.width<=0||
-      last.viewport.width===viewport.width||pan.x!==0||pan.y!==0)return;
-    if(zoom===fitZoom(last.viewport.width,last.viewport.height,pageSize)){
-      setZoom(fitZoom(viewport.width,viewport.height,pageSize));
+    if(!(workspace||compact||last.compact)||last.viewport.width<=0||viewport.width<=0||
+      (last.viewport.width===viewport.width&&last.viewport.height===viewport.height)||pan.x!==0||pan.y!==0)return;
+    const before=fitZoom(last.viewport.width,last.viewport.height,pageSize);
+    if(zoom===(autoFitTemplate.current?Math.min(before,1):before)){
+      const fit=fitZoom(viewport.width,viewport.height,pageSize);
+      setZoom(autoFitTemplate.current?Math.min(fit,1):fit);
     }
-  },[viewport,zoom,pan,compact,pageSize]);
+  },[viewport,zoom,pan,compact,pageSize,workspace]);
   // 视口变了就回报给外壳（按文档记住）；整页适配落定之前的中间值不算
   useEffect(() => {
     if (fitted.current) onViewChange?.({ zoom, pan });
@@ -1029,6 +1033,7 @@ export function EditorView({
   /** 缩放到 `next`，保持 `anchor`（视口 px）处的文档点不动。 */
   const zoomAt = useCallback(
     (next: number, anchor: ViewportPoint) => {
+      autoFitTemplate.current=false;
       const target = clampZoom(next);
       if (target === zoom) return;
       setPan(zoomedPan(viewport.width, viewport.height, zoom, target, pageSize, pan, anchor));
@@ -1038,10 +1043,12 @@ export function EditorView({
   );
   /** 整页 / 页宽适配后页面回到居中。 */
   const fitPage = useCallback(() => {
+    autoFitTemplate.current=false;
     setPan({ x: 0, y: 0 });
     setZoom(fitZoom(viewport.width, viewport.height, pageSize));
   }, [viewport, pageSize]);
   const fitWidth = useCallback(() => {
+    autoFitTemplate.current=false;
     setPan({ x: 0, y: 0 });
     setZoom(fitWidthZoom(viewport.width, viewport.height, pageSize));
   }, [viewport, pageSize]);
@@ -1776,7 +1783,7 @@ export function EditorView({
             ) : railActive==="symbols"? (
               <LibraryPane onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
-          <div className="relative flex min-w-0 flex-1 flex-col">
+          <div data-editor-stage="" className="relative flex min-w-0 flex-1 flex-col">
             {stage}
             {tool === "laneDivider" && (
               <div role="status" className="pointer-events-none absolute inset-x-1 top-7 z-10 mx-auto w-fit rounded-md border bg-background px-3 py-2 text-xs">
@@ -1806,7 +1813,7 @@ export function EditorView({
               </div>
             )}
             {selectionCount===1 && selectionFocus && !scene?.selection?.smart?.rule && !scene?.gesture_token && !scene?.selection?.timeline && !selectionFocus.table_cell && !editingId && workspace && tool==="select" && (
-              <DiagramTools key={selectionFocus.id} chart={spec=>setChart({spec})} item={selectionFocus} select={ids=>void session.select(ids,zoom)}
+              <DiagramTools key={selectionFocus.id} dockBelow={!!scene?.selection&&placement.origin.y+scene.selection.geometry.center.y*zoom<viewport.height/2} chart={spec=>setChart({spec})} item={selectionFocus} select={ids=>void session.select(ids,zoom)}
                 arrange={action=>session.arrange(action,zoom)} branch={action=>void addBranch(selectionFocus.id,action)}
                 add={shape=>void session.quickAdd(selectionFocus.id,1,shape,zoom)}
                 edit={()=>setEditingId(selectionFocus.id)}/>

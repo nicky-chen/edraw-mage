@@ -360,13 +360,10 @@ export default function App() {
         title: t(`template.${template}`, { defaultValue: template }),
       });
       navSeq.current += 1;
-      // 窄窗里让编辑器按实际剩余画布整页适配，宽窗保留 100%。
-      const initial = window.matchMedia?.("(max-width: 959px)").matches
-        ? undefined : { zoom: 1, pan: { x: 0, y: 0 } };
-      if (initial) docViews.current[next.doc.id] = initial;
+      // 新模板等画布实际尺寸就绪后再适配。已有文档回切仍使用各自的视口。
       setCurrentId(next.doc.id);
       setEditorKey(next.doc.id);
-      setMountedView(initial);
+      setMountedView(undefined);
       setView("editor");
     },
     [createFromTemplate, t],

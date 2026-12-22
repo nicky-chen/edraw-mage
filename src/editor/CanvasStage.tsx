@@ -1,4 +1,4 @@
-import {BoardPreview,CausePreview,LinkedItems,RelatedPaths,TaskHint} from "./SelectionFeedback";
+import {BoardPreview,BranchPreview,CausePreview,LinkedItems,RelatedPaths,TaskHint} from "./SelectionFeedback";
 import { isMacPlatform } from "./shortcuts";
 import { isTauri } from "@tauri-apps/api/core";
 import { isWindowsDesktop } from "@/lib/desktop";
@@ -2798,6 +2798,7 @@ export function CanvasStage({
                   <MovePreview items={chosen} selection={scene.selection} points={scene.glue_points} zoom={zoom}
                     routes={moveRoutes(original.items, scene.items, windowBounds, frame.selected)} />
                 )}
+                {scene?.selection?.branch_members && !editing && tool==="select"&& <BranchPreview scene={scene}/>}
                 {scene?.selection?.cause_preview && !scene.gesture_token && !editing && tool==="select"&& <CausePreview box={scene.selection.cause_preview}/>}
                 {scene?.selection?.board_target && <BoardPreview target={scene.selection.board_target} zoom={zoom}/>}
                 {scene && pathTool && !editing && (

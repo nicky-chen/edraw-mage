@@ -593,7 +593,7 @@ describe("首页模板接线", () => {
     expect(mocks.newDocument).not.toHaveBeenCalled();
     // 场景交给了会话：文档标签的标题取自引擎返回的场景
     expect(screen.getByRole("tab", { name: /基本流程图/ })).toBeInTheDocument();
-    // 模板按 100% 打开（不自动整页适配）
+    // 视口尚无尺寸时先保持 100%，实际适配由工作区浏览器测试覆盖。
     expect(screen.getByRole("button", { name: "缩放" })).toHaveTextContent("100%");
     await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
   });

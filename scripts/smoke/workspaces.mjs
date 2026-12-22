@@ -137,6 +137,65 @@ try {
       await group.waitFor();
       assert.equal(await group.locator("[draggable=true]").count(), 8);
       await shot(subcategory);
+      if (subcategory === "basic") {
+        await btn("收起操作指南", guide).click();
+        await guide.waitFor({ state: "detached" });
+        const node = doc.items.find((e) => e.raw_text === "在线支付");
+        await figure(node.id).click();
+        await tab("视图").click();
+        const flow = async (label) => {
+          await btn("更多视图选项").click();
+          await p.getByRole("menuitemcheckbox", { name: label, exact: true }).click();
+        };
+        await flow("短暂播放流向");
+        const related = p.locator('[data-canvas="related-paths"]');
+        await related.waitFor();
+        const count = await related.locator(".flow-direction").count();
+        assert(count > 0);
+        await flow("沿路径扩展到全部上下游");
+        assert((await related.locator(".flow-direction").count()) > count);
+        await p.emulateMedia({ reducedMotion: "reduce" });
+        // 水平、垂直路径的边界框可能没有面积，检查笔画和实际路径长度。
+        await p.waitForFunction(
+          () => getComputedStyle(document.querySelector(".flow-direction")).display === "none",
+        );
+        assert(
+          await related
+            .locator("path[stroke-opacity]")
+            .first()
+            .evaluate((path) => {
+              const style = getComputedStyle(path);
+              return (
+                style.display !== "none" &&
+                style.visibility === "visible" &&
+                style.stroke !== "none" &&
+                Number(style.strokeOpacity) > 0 &&
+                path.getTotalLength() > 0
+              );
+            }),
+        );
+        await p.emulateMedia({ reducedMotion: "no-preference" });
+        await flow("突出关联路径");
+        await related.waitFor({ state: "detached" });
+        await tab("开始").click();
+        await figure(node.id).click();
+        await fire("selection_all", () => p.keyboard.press("Control+a"));
+        await btn("从选区移除").click();
+        const filtered = await fire("selection_by_kind", () =>
+          p.getByRole("menuitem", { name: /^连线/ }).click(),
+        );
+        assert.deepEqual(
+          filtered.selection.ids.sort(),
+          doc.items
+            .filter((i) => i.kind !== "connector")
+            .map((i) => i.id)
+            .sort(),
+        );
+        assert.equal(filtered.history.undo.length, 0);
+        assert.deepEqual(filtered.items, doc.items);
+        await btn("操作指南").click();
+        await guide.waitFor();
+      }
       if (subcategory === "list") {
         await figure(
           doc.items.find((e) => e.diagram_part?.role === "check" && e.raw_text === "○").id,
@@ -252,8 +311,12 @@ try {
       if (subcategory === "swimlane") {
         const lanes = doc.items.filter((e) => e.shape === "container");
         const row = lanes[0];
+        const more = async () => {
+          const trigger = btn("更多操作", p.getByRole("toolbar", { name: sub }));
+          if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+        };
         await figure(row.id).click({ position: { x: 15, y: 10 } });
-        await btn("复制泳道").waitFor();
+        await btn("固定标题视图").waitFor();
         await btn("固定标题视图").click();
         const pinned = p.locator('[data-pinned-lane="' + row.id + '"]');
         const paper = p.locator('[data-canvas="page"]');
@@ -284,6 +347,7 @@ try {
         await pinned.waitFor({ state: "detached" });
         await scroll(-160);
         assert.equal((await scene()).history.undo.length, doc.history.undo.length);
+        await more();
         const locked = await fire("arrange", () => btn("锁定标题").click());
         assert(locked.items.find((i) => i.id === row.id).protection.text);
         await fire("arrange", () => btn("解锁标题").click());
@@ -291,14 +355,17 @@ try {
         assert.equal(turned.items.filter((i) => i.vertical_lane).length, lanes.length);
         const extra = await fire("arrange", () => btn("右侧添加泳道").click());
         assert.equal(extra.items.length, doc.items.length + 1);
+        await more();
         const merged = await fire("arrange", () => btn("合并到相邻泳道").click());
         assert.equal(merged.items.length, doc.items.length);
         for (let n = 0; n < 3; n++) await fire("undo", () => p.keyboard.press("Control+z"));
         await figure(row.id).click({ position: { x: 15, y: 10 } });
+        await more();
         await btn("复制泳道").waitFor();
         await btn("分割线").click();
         await p.getByText(/点击泳道内部/).waitFor();
         await p.keyboard.press("Escape");
+        await more();
         await btn("分割线").click();
         const divided = await fire("arrange", () =>
           figure(row.id).click({ position: { x: 112, y: 8 } }),
@@ -316,6 +383,7 @@ try {
         assert.deepEqual(deleted.items, doc.items);
         await figure(row.id).click({ position: { x: 15, y: 10 } });
 
+        await more();
         const copy = await fire("arrange", () => btn("复制泳道").click());
         const selected = copy.items.find((e) => e.id === copy.selection.ids[0]);
         assert.equal(selected.shape, "container");
@@ -329,7 +397,7 @@ try {
         const undo = await fire("undo", () => p.keyboard.press("Control+z"));
         assert.deepEqual(undo.items, doc.items);
         await figure(row.id).click({ position: { x: 15, y: 10 } });
-        await btn("泳道尺寸").click();
+        await more();
         const height = p.getByLabel("行高", { exact: true }).first();
         await height.fill("168");
         const resized = await fire("arrange", () => height.press("Enter"));
@@ -489,6 +557,8 @@ try {
         if (category === "org") {
           const toolbar = p.getByRole("toolbar", { name: "公司组织结构图" });
           orgId = doc.doc.id;
+          await btn("重排分支", toolbar).hover();
+          await p.locator('[data-canvas="branch-preview"]').waitFor();
           await btn("重排分支", toolbar).click();
           const reflow = await fire("arrange", () =>
             p.getByRole("menuitem", { name: "向右排列", exact: true }).click(),
@@ -733,6 +803,72 @@ try {
     assert.notEqual(copy.href, card.href);
     assert.equal((await call("asset_get", { id: copy.href.slice(6) })).data_url, original.data_url);
   });
+  for (const lang of ["zh", "zh-TW", "en"]) {
+    await withBridge(":memory:", async (call, url) => {
+      await useSvgFixture(call);
+      const labels = JSON.parse(readFileSync("src/i18n/locales/" + lang + ".json", "utf8"));
+      const view = await browser.newPage({
+        locale: lang === "zh" ? "zh-CN" : lang,
+        viewport: { width: 1454, height: 902 },
+      });
+      view.setDefaultTimeout(5500);
+      await view.goto(url);
+      const openCategory = (name) =>
+        view.getByRole("button", { name, exact: true }).first().click();
+      await openCategory(labels.start.category.flowchart);
+      await openCategory(labels.start.sub.swimlane);
+      const response = view.waitForResponse((r) => r.url().endsWith("/doc_new_from_template"));
+      await view.locator('button[data-template="purchase"]').last().click();
+      const documentScene = await (await response).json();
+      const id = documentScene.items.find((e) => e.shape === "container").id;
+      const row = view.locator('[data-element-id="' + id + '"]').first();
+      await row.click({ position: { x: 15, y: 10 } });
+      const toolbar = view.getByRole("toolbar", { name: labels.start.sub.swimlane });
+      const more = toolbar.getByRole("button", { name: labels.interaction.more, exact: true });
+      await more.waitFor();
+      for (const width of [1454, 960, 595]) {
+        await view.setViewportSize({ width, height: width === 595 ? 740 : 902 });
+        for (const expanded of [false, true]) {
+          if ((await more.getAttribute("aria-expanded")) !== String(expanded)) await more.click();
+          await view.evaluate(
+            () =>
+              new Promise((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))),
+              ),
+          );
+          const selected = await row.boundingBox();
+          const area = await toolbar.boundingBox();
+          assert(
+            area.y + area.height <= selected.y || area.y >= selected.y + selected.height,
+            lang + " " + width + " 工具栏覆盖了选中的泳道",
+          );
+          const ok = await toolbar.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return (
+              box.width > 0 &&
+              box.left >= 0 &&
+              box.right <= innerWidth &&
+              box.bottom <= innerHeight &&
+              el.scrollWidth <= el.clientWidth + 1 &&
+              [...el.querySelectorAll("button,input")].every((button) => {
+                const b = button.getBoundingClientRect();
+                return (
+                  b.left >= box.left - 1 && b.right <= box.right + 1 && b.bottom <= box.bottom + 1
+                );
+              })
+            );
+          });
+          assert(ok, lang + " " + width + " " + expanded + " 泳道控件超出工具栏");
+          if (expanded && process.env.EM_SHOTS)
+            await view.screenshot({
+              path: join(process.env.EM_SHOTS, "lanes-" + lang + "-" + width + ".png"),
+            });
+        }
+      }
+      await view.close();
+      console.log(lang, "lane controls fit 595 / 960 / 1454");
+    });
+  }
   console.log("workspace smoke passed");
 } catch (e) {
   await shot("fail");

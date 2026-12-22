@@ -19,6 +19,7 @@ import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 
 export function DiagramTools({
+  dockBelow,
   item,
   arrange,
   branch,
@@ -27,6 +28,7 @@ export function DiagramTools({
   add,
   edit,
 }: {
+  dockBelow?: boolean;
   item: RenderItem;
   arrange: (action: ArrangeAction) => Promise<SceneDto | null>;
   chart?: (spec: ChartSpec) => void;
@@ -44,8 +46,8 @@ export function DiagramTools({
   if (mapping && a.scene && ws.category === "org")
     return <CardMapping scene={a.scene} apply={arrange} close={() => setMapping(false)} />;
   const toolbarStyle =
-    "absolute inset-x-1 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs " +
-    (hasLanes(ws) && a.view.pinLaneTitles ? "bottom-10" : "top-7");
+    "absolute inset-x-0 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs " +
+    (dockBelow || (hasLanes(ws) && a.view.pinLaneTitles) ? "bottom-10" : "top-7");
   if (item.kind === "connector" && item.lane_divider) {
     return (
       <div role="toolbar" aria-label={t("diagram.divider")} className={toolbarStyle}>
@@ -81,6 +83,42 @@ export function DiagramTools({
         >
           {t("diagram.dividerRemove")}
         </button>
+      </div>
+    );
+  }
+  if (
+    item.kind === "connector" &&
+    (["architecture", "network", "flowchart"].includes(ws.category) || ws.subcategory === "concept")
+  ) {
+    const style = "rounded-sm px-2 py-1 enabled:hover:bg-menu-hover disabled:text-disabled";
+    return (
+      <div role="toolbar" aria-label={t("ribbon.connector")} className={toolbarStyle}>
+        <button type="button" className={style} disabled={item.protection?.text} onClick={edit}>
+          {t("interaction.edgeLabel")}
+        </button>
+        <button type="button" className={style} onClick={() => a.openStyleTab("line")}>
+          {t("ribbon.line")}
+        </button>
+        {ws.subcategory === "bpmn" &&
+          ([false, true] as const).map((message) => (
+            <button
+              type="button"
+              key={String(message)}
+              className={style}
+              disabled={item.protection?.style}
+              onClick={() =>
+                a.setStyle(
+                  styleChange({
+                    stroke: strokePatch({ dash: message ? "dash" : "solid" }),
+                    begin_arrow: message ? "circle" : "none",
+                    end_arrow: message ? "open" : "triangle",
+                  }),
+                )
+              }
+            >
+              {t(message ? "interaction.message" : "interaction.sequence")}
+            </button>
+          ))}
       </div>
     );
   }
@@ -219,7 +257,20 @@ export function DiagramTools({
   }
   const lane = hasLanes(ws) && item.shape === "container" && item.rotation === 0;
   const tools: { label: string; click: () => void; hint?: string }[] = [];
-  const button = (key: string, click: () => void) => tools.push({ label: t(key), click });
+  const secondary: typeof tools = [];
+  const button = (key: string, click: () => void) => {
+    const extra =
+      lane &&
+      [
+        "diagram.absorbLane",
+        "diagram.divider",
+        "diagram.copyLane",
+        "diagram.vertical",
+        "diagram.unlockTitle",
+        "diagram.lockTitle",
+      ].includes(key);
+    (extra ? secondary : tools).push({ label: t(key), click });
+  };
   const change = (shape: ShapeKind) =>
     button("shape." + shape, () => a.arrange({ kind: "replace_shape", shape, stencil: null }));
   const connected = (shape: ShapeKind) => {
@@ -325,12 +376,23 @@ export function DiagramTools({
           aria-expanded={sizes}
           onClick={() => setSizes(!sizes)}
         >
-          {t("interaction.dimensions")}
+          {t("interaction.more")}
           <ChevronDown size={12} />
         </button>
       )}
       {lane && sizes && (
         <div className="order-last flex w-full flex-wrap justify-center gap-x-4 gap-y-1 border-t border-border p-1">
+          {secondary.map(({ label, click }) => (
+            <button
+              key={label}
+              type="button"
+              className="rounded-sm px-2 py-1 hover:bg-menu-hover"
+              onClick={click}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="self-center font-medium">{t("interaction.dimensions")}</span>
           {(["height", "width"] as const).map((kind) => (
             <NumberField
               key={item.id + kind}
@@ -372,6 +434,7 @@ export function DiagramTools({
         )}
       {(ws.category === "org" || ws.category === "mindmap") && (
         <DiagramMenu
+          branchPreview
           label={t("cards.reflow")}
           items={[false, true].map((right) => ({
             kind: "item",
@@ -618,9 +681,11 @@ export function PhotoMenu({
 }
 
 export function DiagramMenu({
+  branchPreview,
   label,
   items,
 }: {
+  branchPreview?: boolean;
   label: string;
   items: ContextMenuEntry[] | (() => ContextMenuEntry[]);
 }) {
@@ -630,6 +695,7 @@ export function DiagramMenu({
     <>
       <button
         type="button"
+        data-branch-preview={branchPreview}
         ref={trigger}
         aria-haspopup="menu"
         aria-expanded={!!anchor}

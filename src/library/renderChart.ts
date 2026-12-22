@@ -25,7 +25,11 @@ use([
   SVGRenderer,
 ]);
 
-export function renderChart(spec: ChartSpec, seriesName: (index: number) => string): PickedImage {
+export function renderChart(
+  spec: ChartSpec,
+  seriesName: (index: number) => string,
+  highlight?: number,
+): PickedImage {
   const parsed = chartData(spec);
   if (!parsed) throw new Error("Invalid data");
   const { rows, names, categories } = parsed;
@@ -181,7 +185,21 @@ export function renderChart(spec: ChartSpec, seriesName: (index: number) => stri
                 nameGap: 55,
               },
             }),
-      series,
+      series:
+        highlight === undefined
+          ? series
+          : series.map((item, index) =>
+              index === highlight
+                ? item
+                : {
+                    ...item,
+                    itemStyle: { ...("itemStyle" in item ? item.itemStyle : {}), opacity: 0.18 },
+                    lineStyle: { opacity: 0.18 },
+                    areaStyle:
+                      "areaStyle" in item && item.areaStyle ? { opacity: 0.04 } : undefined,
+                    label: { ...item.label, show: false },
+                  },
+            ),
     });
     const svg = chart
       .renderToSVGString()

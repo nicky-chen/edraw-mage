@@ -637,6 +637,13 @@ try {
       await dataField.fill("5 10 20\n10 15 30");
       await chartDialog.getByRole("textbox",{name:"类别名称"}).fill("一季度,二季度,三季度");
       await chartDialog.getByRole("textbox",{name:"系列名称"}).fill("线上,线下");
+      const seriesPreview=chartDialog.getByRole("button",{name:/^线上 · 一季度 5/});
+      await seriesPreview.focus();
+      await chartDialog.getByText("一季度 5 · 二季度 10 · 三季度 20",{exact:true}).waitFor();
+      const normalChart=await control("img","图表预览").getAttribute("src");
+      await p.waitForFunction((url)=>document.querySelector('[role=dialog] img')?.getAttribute("src")!==url,normalChart);
+      await dataField.focus();
+      assert.equal(await control("img","图表预览").getAttribute("src"),normalChart);
       const sheetInput=chartDialog.locator('input[type="file"]');
       const fileHistory=(await scene()).history;
       await sheetInput.setInputFiles({name:"empty.csv",mimeType:"text/csv",buffer:Buffer.from("类别,线上\nA,\nB,20")});

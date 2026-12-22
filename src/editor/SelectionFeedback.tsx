@@ -115,6 +115,32 @@ export function LinkedItems({ scene, item }: { scene: SceneDto; item?: RenderIte
     </g>
   );
 }
+export function BranchPreview({ scene }: { scene: SceneDto }) {
+  const members = new Set(scene.selection?.branch_members);
+  return (
+    <g
+      data-canvas="branch-preview"
+      pointerEvents="none"
+      aria-hidden
+      className="stroke-primary fill-primary"
+      fillOpacity={0.09}
+    >
+      {scene.items.map(
+        (e) =>
+          members.has(e.id) &&
+          e.path && (
+            <path
+              key={e.id}
+              d={e.path}
+              transform={itemTransform(e, true)}
+              strokeWidth={2}
+              vectorEffect="non-scaling-stroke"
+            />
+          ),
+      )}
+    </g>
+  );
+}
 export function CausePreview({ box }: { box: BoardTarget["row"] }) {
   return (
     <rect

@@ -526,3 +526,8 @@ body:has([data-present]),
 @media (prefers-reduced-motion: reduce) {
   .flow-direction { display: none; animation: none; }
 }
+
+[data-canvas="branch-preview"] { display: none; }
+[data-editor-stage]:has([data-branch-preview]:is(:hover, :focus-visible, [aria-expanded="true"])) [data-canvas="branch-preview"] {
+  display: inline;
+}
