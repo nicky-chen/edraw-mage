@@ -86,11 +86,17 @@ pub enum TableAction {
     Delete {
         column: bool,
         index: usize,
+        #[serde(default)]
+        #[ts(optional)]
+        end: Option<usize>,
     },
     Size {
         column: bool,
         index: usize,
         value: f64,
+        #[serde(default)]
+        #[ts(optional)]
+        end: Option<usize>,
     },
     Distribute {
         column: bool,
@@ -495,25 +501,30 @@ impl Grid {
                 column,
                 index,
                 value,
+                end,
             } => {
-                if !(4.0..=4096.0).contains(&value) {
+                let last = end.unwrap_or(index);
+                let axis = self.axis(column);
+                if index > last || last >= axis.len() || !(4.0..=4096.0).contains(&value) {
                     return Err(invalid());
                 }
-                *self.axis(column).get_mut(index).ok_or_else(invalid)? = value;
+                axis[index..=last].fill(value);
             }
             TableAction::Insert { column, index } => self.insert(column, index)?,
-            TableAction::Delete { column, index } => {
+            TableAction::Delete { column, index, end } => {
+                let last = end.unwrap_or(index);
                 let axis = self.axis(column);
-                if axis.len() <= 1 || axis.len() <= index {
+                if index > last || last >= axis.len() || (index == 0 && last + 1 == axis.len()) {
                     return Err(invalid());
                 }
-                axis.remove(index);
+                // 先缩短槽位，最后一次性重建跨格、检查保护并解除被删端点。
+                axis.drain(index..=last);
                 if column {
                     for line in &mut self.slots {
-                        line.remove(index);
+                        line.drain(index..=last);
                     }
                 } else {
-                    self.slots.remove(index);
+                    self.slots.drain(index..=last);
                 }
             }
             TableAction::Merge {

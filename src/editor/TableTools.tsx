@@ -136,8 +136,7 @@ export function TableTools({ scene, group, edit, select }: Props) {
       const result = await edit(action);
       setError(result ? "" : t(action.kind === "aggregate" ? "table.noNumbers" : "table.conflict"));
       if (result) {
-        if (action.kind === "write") {
-          setPreview(null);
+        if (action.kind === "write" || action.kind === "delete") {
           const cellAt = (r: number, k: number) =>
             result.items.find(
               (i) =>
@@ -148,11 +147,21 @@ export function TableTools({ scene, group, edit, select }: Props) {
                 i.table_cell.row + i.table_cell.heights.length > r &&
                 i.table_cell.col + i.table_cell.widths.length > k,
             )?.id ?? "";
-          setAnchor(cellAt(action.row, action.col));
-          setExtent(
-            cellAt(action.row + action.values.length - 1, action.col + action.values[0].length - 1),
-          );
-        } else if (action.kind !== "distribute" && action.kind !== "format") setExtent("");
+          if (action.kind === "write") {
+            setPreview(null);
+            setAnchor(cellAt(action.row, action.col));
+            setExtent(
+              cellAt(action.row + action.values.length - 1, action.col + action.values[0].length - 1),
+            );
+          } else {
+            const nextRow = !action.column && bottom === rows - 1 ? row - 1 : row;
+            const nextCol = action.column && right === cols - 1 ? col - 1 : col;
+            setAnchor(cellAt(nextRow, nextCol));
+            setExtent("");
+          }
+        } else if (action.kind !== "distribute" && action.kind !== "format" && action.kind !== "size") {
+          setExtent("");
+        }
         if (action.kind === "paste") setText("");
         if (action.kind === "merge") {
           setAnchor(chosen.find((c) => c.row === row && c.col === col)?.id ?? "");
@@ -205,14 +214,20 @@ export function TableTools({ scene, group, edit, select }: Props) {
       </Button>
     );
   const controls = (column: boolean) => {
-    const index = column ? active.col : active.row;
     const parts = column ? active.widths : active.heights;
     const count = column ? cols : rows;
     const start = column ? col : row,
       end = column ? right : bottom;
     const label = t(column ? "table.width" : "table.height");
+    const mixed = chosen.some(cell => {
+      const offset = column ? cell.col : cell.row;
+      return (column ? cell.widths : cell.heights).some((v, i) =>
+        offset + i >= start && offset + i <= end && Math.abs(v - parts[0]) > 0.001);
+    });
     const size = (value: number) => {
-      if (Math.abs(parts[0] - value) > 0.001) void run({ kind: "size", column, index, value });
+      if (mixed || Math.abs(parts[0] - value) > 0.001) {
+        void run({ kind: "size", column, index: start, end, value });
+      }
     };
     return (
       <div className="flex flex-wrap items-center gap-2" key={String(column)}>
@@ -220,7 +235,7 @@ export function TableTools({ scene, group, edit, select }: Props) {
           size="sm"
           variant="outline"
           disabled={count >= 20}
-          onClick={() => void run({ kind: "insert", column, index })}
+          onClick={() => void run({ kind: "insert", column, index: start })}
         >
           {t(column ? "table.left" : "table.above")}
         </Button>
@@ -228,15 +243,15 @@ export function TableTools({ scene, group, edit, select }: Props) {
           size="sm"
           variant="outline"
           disabled={count >= 20}
-          onClick={() => void run({ kind: "insert", column, index: index + parts.length })}
+          onClick={() => void run({ kind: "insert", column, index: end + 1 })}
         >
           {t(column ? "table.right" : "table.below")}
         </Button>
         <Button
           size="sm"
           variant="ghost"
-          disabled={count === 1}
-          onClick={() => void run({ kind: "delete", column, index })}
+          disabled={end - start + 1 === count}
+          onClick={() => void run({ kind: "delete", column, index: start, end })}
         >
           {t(column ? "table.deleteColumn" : "table.deleteRow")}
         </Button>
@@ -251,6 +266,7 @@ export function TableTools({ scene, group, edit, select }: Props) {
         <NumberField
           label={label}
           value={parts[0]}
+          mixed={mixed}
           min={4}
           max={4096}
           onCommit={size}
@@ -260,12 +276,16 @@ export function TableTools({ scene, group, edit, select }: Props) {
           type="range"
           aria-label={label}
           className="min-w-0 flex-1 accent-primary"
-          key={active.id + parts[0]}
+          key={[active.id, start, end, parts[0]].join(":")}
           min={4}
           max={Math.max(column ? 400 : 200, Math.ceil(parts[0]))}
           defaultValue={parts[0]}
           onPointerUp={(e) => size(e.currentTarget.valueAsNumber)}
-          onKeyUp={(e) => size(e.currentTarget.valueAsNumber)}
+          onKeyUp={(e) => {
+            if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) {
+              size(e.currentTarget.valueAsNumber);
+            }
+          }}
         />
       </div>
     );

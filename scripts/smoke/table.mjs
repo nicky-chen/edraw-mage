@@ -118,7 +118,30 @@ try {
     const grown = await (await pending).json();
     assert.equal(grown.items.length, 8);
     assert(grown.items.every((i) => i.rotation === 37));
+    // 从右下向左上扩选，范围大小与按下顺序无关。不能删光一个方向。
+    await button("B4").click();
+    await button("A3").click({ modifiers: ["Shift"] });
+    assert(await button("删除列").isDisabled());
+    const heights = view.getByRole("textbox", { name: "行高" });
+    const widths = view.getByRole("textbox", { name: "列宽" });
+    assert.equal(await widths.inputValue(), "");
+    await heights.fill("63");
+    const sizing = view.waitForResponse((r) => r.url().endsWith("/ipc/arrange"));
+    await heights.press("Enter");
+    const sized = await (await sizing).json();
+    assert.equal(sized.items.filter(i => i.height === 63).length, 4);
+    assert.equal(await view.locator("[data-cell][aria-pressed=true]").count(), 4);
+    if (process.env.EM_SHOTS)
+      await view.screenshot({ path: join(process.env.EM_SHOTS, "table-resize.png") });
+    const deleting = view.waitForResponse((r) => r.url().endsWith("/ipc/arrange"));
+    await button("删除行").click();
+    const smaller = await (await deleting).json();
+    assert.equal(smaller.items.length, 4);
+    assert(smaller.items.every((i) => i.rotation === 37 && i.table_cell.row < 2));
+    await view.locator('[data-cell][aria-pressed="true"][aria-label="A2"]').waitFor();
     await view.close();
+    assert.deepEqual((await call("undo", { zoom: 1 })).items, sized.items);
+    assert.deepEqual((await call("undo", { zoom: 1 })).items, grown.items);
     const undo = await call("undo", { zoom: 1 });
     assert.deepEqual(undo.items, rotated.items);
     assert.deepEqual(errors, []);
@@ -173,6 +196,8 @@ try {
     assert.equal(await p.locator("[data-cell][aria-pressed=true]").count(), 2);
     await btn("整张表格").click();
     assert.equal(await p.locator("[data-cell][aria-pressed=true]").count(), 4);
+    assert(await btn("删除行").isDisabled());
+    assert(await btn("删除列").isDisabled());
     await btn("A1").click();
     const upload = p.getByRole("dialog").locator('input[type="file"]');
     const file = {

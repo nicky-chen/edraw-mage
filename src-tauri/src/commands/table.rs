@@ -349,6 +349,7 @@ mod tests {
             &mut state,
             group,
             Size {
+                end: None,
                 column: true,
                 index: 0,
                 value: 110.,
@@ -567,6 +568,7 @@ mod tests {
                     index: 1,
                 },
                 Size {
+                    end: None,
                     column: false,
                     index: 0,
                     value: 64.,
@@ -594,6 +596,7 @@ mod tests {
                     text: "a\tb\nc\td".into(),
                 },
                 Delete {
+                    end: None,
                     column: true,
                     index: 2,
                 },
@@ -622,6 +625,83 @@ mod tests {
     }
 
     #[test]
+    fn ranges_resize_delete_and_undo_in_one_step() {
+        use table::TableAction::*;
+        let mut state = state();
+        let initial = handle_table_insert(&mut state, request(3, 4, false)).unwrap();
+        let group = initial.items[0].group_id.as_deref().unwrap();
+        let merged = edit_grid(
+            &mut state,
+            group,
+            Merge {
+                row: 0,
+                col: 0,
+                bottom: 0,
+                right: 2,
+            },
+        )
+        .unwrap();
+        let sized = edit_grid(
+            &mut state,
+            group,
+            Size {
+                column: true,
+                index: 1,
+                end: Some(2),
+                value: 122.,
+            },
+        )
+        .unwrap();
+        assert_eq!(sized.items[0].width, merged.items[0].width / 3. + 244.);
+        for action in [
+            Delete {
+                column: true,
+                index: 0,
+                end: Some(3),
+            },
+            Delete {
+                column: false,
+                index: 1,
+                end: Some(usize::MAX),
+            },
+            Size {
+                column: true,
+                index: 2,
+                end: Some(1),
+                value: 40.,
+            },
+        ] {
+            assert!(edit_grid(&mut state, group, action).is_err());
+            assert_eq!(scene_snapshot(&state, 1.).unwrap().items, sized.items);
+        }
+        let result = edit_grid(
+            &mut state,
+            group,
+            Delete {
+                column: true,
+                index: 1,
+                end: Some(2),
+            },
+        )
+        .unwrap();
+        assert_eq!(result.items.len(), 6);
+        assert_eq!(result.items[0].id, merged.items[0].id);
+        assert_eq!(result.items[0].width, merged.items[0].width / 3.);
+        assert_eq!(
+            handle_undo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            sized.items
+        );
+        assert_eq!(
+            handle_undo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            merged.items
+        );
+    }
+
+    #[test]
     fn spanning_columns_keep_sizes_and_reject_partial_edits_atomically() {
         use table::TableAction::*;
         let mut state = state();
@@ -631,6 +711,7 @@ mod tests {
             &mut state,
             group,
             Size {
+                end: None,
                 column: true,
                 index: 1,
                 value: 104.,
@@ -663,6 +744,7 @@ mod tests {
                 text: "A\tB".into(),
             },
             Size {
+                end: None,
                 column: false,
                 index: 3,
                 value: 20.,
@@ -711,6 +793,7 @@ mod tests {
         let before = scene_snapshot(&state, 1.).unwrap();
         for action in [
             Size {
+                end: None,
                 column: true,
                 index: 1,
                 value: 130.,
@@ -721,6 +804,7 @@ mod tests {
                 text: "A\tB".into(),
             },
             Delete {
+                end: None,
                 column: true,
                 index: 1,
             },
@@ -794,6 +878,7 @@ mod tests {
             &mut state,
             group,
             Delete {
+                end: None,
                 column: false,
                 index: 0,
             },
