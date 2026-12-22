@@ -1030,6 +1030,15 @@ impl Sketch {
         node
     }
 
+    /// 用户指定的时间线可以长于一页。先扩充临时页面，再复用模板的居中逻辑。
+    pub(super) fn finish_expanded(mut self) -> Page {
+        if let Some(bounds) = self.content_box() {
+            self.size.width = self.size.width.max(bounds.width + 2. * PAGE_MARGIN);
+            self.size.height = self.size.height.max(bounds.height + 2. * PAGE_MARGIN);
+        }
+        self.finish()
+    }
+
     /// 收尾：内容不够撑满页面的先等比放大（最多 [`MAX_SCALE`] 倍），再整体平移到页边距之内
     /// （水平、垂直都居中），返回页面。内容超出页面是模板写错了：调试构建里直接报出来。
     pub(crate) fn finish(mut self) -> Page {

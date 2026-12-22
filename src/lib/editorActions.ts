@@ -404,7 +404,7 @@ export interface EditorActions {
   setRulerUnit: (unit: RulerUnit) => void;
   openLayout: () => void;
   openMaterials: (pane: "template" | "chart" | "image" | "timeline" | "echarts") => void;
-  insertTemplate: (id: string, at?: Point, values?: TemplateInsertRequest["values"]) => void;
+  insertTemplate: (id: string, at?: Point, values?: TemplateInsertRequest["values"], timelineCount?: TemplateInsertRequest["timeline_count"]) => void;
   textDefaults?: Pick<TextInsertRequest, "wrap" | "auto_fit">;
   setTextDefaults?: (next: Pick<TextInsertRequest, "wrap" | "auto_fit">) => void;
   saveStyleDefault: (request: StyleDefaultRequest) => Promise<boolean>;

@@ -127,6 +127,9 @@ pub struct TemplateInsertRequest {
     #[serde(default)]
     #[ts(optional)]
     pub values: Option<Vec<f64>>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub timeline_count: Option<u8>,
 }
 
 pub fn handle_template_insert(
@@ -135,6 +138,14 @@ pub fn handle_template_insert(
 ) -> AppResult<SceneDto> {
     use crate::engine::templates::{data_chart, document_of};
     let page = match req.values {
+        None if req.timeline_count.is_some() => crate::engine::templates::timeline_with_count(
+            &req.template,
+            req.timeline_count.unwrap_or_default(),
+        )
+        .ok_or_else(|| AppError::InvalidInput("时间线样式或节点数无效".into()))?,
+        Some(_) if req.timeline_count.is_some() => {
+            return Err(AppError::InvalidInput("时间线不能带图表数列".into()))
+        }
         Some(values) if matches!(req.template.as_str(), "chart_line" | "chart_bar") => {
             data_chart(&values, req.template == "chart_line")
                 .ok_or_else(|| AppError::InvalidInput("无效的图表数据".into()))?

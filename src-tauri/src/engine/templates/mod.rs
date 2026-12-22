@@ -21,6 +21,7 @@ mod network;
 mod org;
 mod registry;
 mod timeline;
+pub use timeline::with_count as timeline_with_count;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;

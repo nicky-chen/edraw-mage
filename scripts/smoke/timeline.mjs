@@ -27,18 +27,29 @@ try {
     await btn("时间线").click();
     const picker = page.getByRole("dialog", { name: "插入时间线" });
     await picker.getByRole("radio").first().waitFor();
+    const count = picker.getByLabel("节点数");
+    assert.equal(await count.inputValue(), "5");
+    await picker.getByRole("radio").last().check();
+    assert.equal(await count.inputValue(), "3");
+    await picker.getByRole("radio").first().check();
+    await count.fill("65");
+    assert(await picker.getByRole("button", { name: "确定" }).isDisabled());
+    await count.fill("8");
     const first = await after("template_insert", () =>
       picker.getByRole("button", { name: "确定" }).click(),
     );
     doc = first.doc.id;
     const before = first.selection.timeline;
     series = before.series;
-    assert.equal(before.rows.length, 5);
+    assert.equal(before.rows.length, 8);
     await edit();
     await field("起始日期").fill("2028-01-31");
     await btn("填充日期").click();
     assert.equal(await field("日期 2").inputValue(), "2028-02-29");
     await field("事件 1").fill("取消测试");
+    await btn("下移事件 1").click();
+    assert.equal(await field("事件 2").inputValue(), "取消测试");
+    assert.equal(await field("日期 1").inputValue(), "2028-02-29");
     await btn("取消").click();
     await edit();
     assert.equal(await field("事件 1").inputValue(), before.rows[0].event);
@@ -52,6 +63,8 @@ try {
       );
     });
     assert.equal(await field("备注 2").inputValue(), "评估");
+    await btn("上移事件 8").click();
+    assert.equal(await field("日期 7").inputValue(), "2028-08-31");
     if (process.env.EM_SHOTS)
       await page.screenshot({ path: join(process.env.EM_SHOTS, "timeline-data.png") });
     const changed = await after("arrange", () =>
@@ -77,6 +90,8 @@ try {
     await call("doc_open", { id: doc, zoom: 1 });
     const current = await call("selection_all", { zoom: 1 });
     assert.equal(current.selection.timeline.series, series);
+    assert.equal(current.selection.timeline.rows.length, 8);
+    assert.equal(current.selection.timeline.rows[6].date, "2028-08-31");
     assert.equal(current.selection.timeline.rows[1].date, "2028-02-29");
     console.log("时间线填充、粘贴、取消、撤销重做、重开通过");
   });

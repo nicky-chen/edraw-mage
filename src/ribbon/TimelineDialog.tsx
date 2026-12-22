@@ -18,6 +18,8 @@ function TimelinePicker({ close, retry }: { close: () => void; retry: () => void
   const actions = useEditorActions();
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
   const [selected, select] = useState("");
+  const [count, setCount] = useState<string | null>(null);
+  const valid = count === null || (Number.isInteger(Number(count)) && Number(count) >= 2 && Number(count) <= 64);
   const [related, setRelated] = useState(true);
   const [error, setError] = useState(false);
   const initialFocus = useRef(document.activeElement);
@@ -46,8 +48,9 @@ function TimelinePicker({ close, retry }: { close: () => void; retry: () => void
   }, []);
 
   function insert(id: string) {
-    if (!id) return;
-    actions.insertTemplate(id);
+    if (!id || !valid) return;
+    if (count === null) actions.insertTemplate(id);
+    else actions.insertTemplate(id, undefined, undefined, Number(count));
     if (related) actions.openMaterials("timeline");
     close();
   }
@@ -127,7 +130,20 @@ function TimelinePicker({ close, retry }: { close: () => void; retry: () => void
             ))
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-4 px-6 pb-6 pt-5 text-xs">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 px-6 pb-5 pt-3 text-xs">
+          <label className="flex items-center gap-1">
+            {t("timeline.count")}
+            <input
+              type="number"
+              className="h-7 w-14 rounded border border-input bg-background px-1 focus:border-primary aria-invalid:border-destructive"
+              min={2}
+              max={64}
+              required
+              aria-invalid={!valid}
+              value={count ?? (selected.startsWith("timeline_v_") ? 3 : 5)}
+              onChange={e => setCount(e.target.value)}
+            />
+          </label>
           <label className="mr-auto flex items-center gap-2">
             <input
               type="checkbox"
@@ -137,7 +153,7 @@ function TimelinePicker({ close, retry }: { close: () => void; retry: () => void
             />
             {t("timeline.library")}
           </label>
-          <Button type="submit" size="sm" className="w-selection-action" disabled={!selected}>
+          <Button type="submit" size="sm" className="w-selection-action" disabled={!selected || !valid}>
             {t("common.confirm")}
           </Button>
           <Button

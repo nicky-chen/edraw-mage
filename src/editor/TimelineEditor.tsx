@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/button";
 import type { TimelineData } from "@/lib/types/bindings/TimelineData";
 import {
   dateSeries,
+  swapEvents,
   intervals,
   pasteTimeline,
   timelineColumns,
@@ -78,6 +80,7 @@ export function TimelineEditor({
         <table className="w-full text-left">
           <thead>
             <tr>
+              <th className="w-16 px-1 font-medium">{t("timeline.order")}</th>
               {cols.map((key) => (
                 <th className="p-1 font-medium" key={key}>
                   {t(`timeline.${key}`)}
@@ -88,6 +91,26 @@ export function TimelineEditor({
           <tbody>
             {rows.map((row, i) => (
               <tr key={i}>
+                <td className="whitespace-nowrap">
+                  {([-1, 1] as const).map(step => {
+                    const label = t(step === -1 ? "timeline.up" : "timeline.down", { n: i + 1 });
+                    const Icon = step === -1 ? ChevronUp : ChevronDown;
+                    const other = rows[i + step];
+                    return (
+                      <button
+                        type="button"
+                        key={step}
+                        title={label}
+                        aria-label={label}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-menu-hover disabled:text-disabled"
+                        disabled={pending || !other || (other.note === null && !!row.note) || (row.note === null && !!other.note)}
+                        onClick={() => change(swapEvents(rows, i, step))}
+                      >
+                        <Icon size={15} />
+                      </button>
+                    );
+                  })}
+                </td>
                 {cols.map((key, j) => (
                   <td key={key} className="p-1">
                     {row[key] !== null && (

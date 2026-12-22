@@ -2,7 +2,27 @@
 use super::dsl::*;
 use crate::engine::model::ShapeKind::*;
 
-const DATES: [&str; 5] = ["2025", "2026", "2027", "2028", "2029"];
+pub(super) const IDS: [&str; 11] = [
+    "timeline_h_arrow",
+    "timeline_h_step",
+    "timeline_h_dot",
+    "timeline_h_pin",
+    "timeline_h_icon",
+    "timeline_h_photo",
+    "timeline_h_range",
+    "timeline_v_dot",
+    "timeline_v_pin",
+    "timeline_v_icon",
+    "timeline_v_photo",
+];
+
+pub fn with_count(id: &str, count: u8) -> Option<crate::engine::model::Page> {
+    if !(2..=64).contains(&count) {
+        return None;
+    }
+    let kind = IDS.iter().position(|&key| key == id)?;
+    Some(build(kind, usize::from(count)).finish_expanded())
+}
 const STEPS: [&str; 5] = ["项目启动", "原型验证", "试点上线", "区域推广", "持续运营"];
 const NOTES: [&str; 5] = [
     "明确范围和目标",
@@ -13,11 +33,16 @@ const NOTES: [&str; 5] = [
 ];
 
 pub(super) fn timeline(kind: usize) -> Sketch {
+    build(kind, if kind >= 7 { 3 } else { 5 })
+}
+
+fn build(kind: usize, count: usize) -> Sketch {
     use crate::engine::timeline::TimelineRole;
     let series = crate::engine::model::new_id();
     let mut b = Sketch::landscape("business");
     if kind == 6 {
-        for (i, step) in STEPS.iter().enumerate() {
+        for i in 0..count {
+            let step = STEPS.get(i).copied().unwrap_or("新事件");
             let x = i as f64 * 144.;
             b.put(
                 n(Rectangle, if i % 2 == 0 { step } else { "" })
@@ -27,31 +52,36 @@ pub(super) fn timeline(kind: usize) -> Sketch {
                 0.,
             );
             if i % 2 == 0 {
-                b.timeline_field(&series, i, STEPS.len(), TimelineRole::Event);
+                b.timeline_field(&series, i, count, TimelineRole::Event);
             }
             b.text(
                 x - 60.,
                 39.,
                 120.,
                 24.,
-                t(format!("2026-0{}-01", i + 1)).size(11.),
+                t(format!("{}-{:02}-01", 2026 + i / 12, i % 12 + 1)).size(11.),
             );
-            b.timeline_field(&series, i, STEPS.len(), TimelineRole::Date);
+            b.timeline_field(&series, i, count, TimelineRole::Date);
             b.line(x, 21., x, 31., 1.5, Paint::Strong);
             if i % 2 == 1 {
                 b.line(x, -21., x, -83., 2., Paint::Strong);
                 b.put(n(Circle, "").sized(12., 12.).strong(), x, -83.);
                 b.text(x - 73., -133., 146., 22., t(step).bold());
-                b.timeline_field(&series, i, STEPS.len(), TimelineRole::Event);
-                b.text(x - 73., -111., 146., 20., t(NOTES[i]).size(11.));
-                b.timeline_field(&series, i, STEPS.len(), TimelineRole::Note);
+                b.timeline_field(&series, i, count, TimelineRole::Event);
+                b.text(
+                    x - 73.,
+                    -111.,
+                    146.,
+                    20.,
+                    t(NOTES.get(i).copied().unwrap_or("")).size(11.),
+                );
+                b.timeline_field(&series, i, count, TimelineRole::Note);
             }
         }
         return b;
     }
     let vertical = kind >= 7;
     let style = if vertical { kind - 5 } else { kind };
-    let count = if vertical { 3 } else { 5 };
     let pos = |a: f64, v: f64| if vertical { (v, a) } else { (a, v) };
     let pitch = if vertical {
         128.
@@ -77,14 +107,28 @@ pub(super) fn timeline(kind: usize) -> Sketch {
         let sign = if i % 2 == 0 { 1. } else { -1. };
         let (x, y) = pos(a, 0.);
         let (tx, ty) = pos(a, sign * if vertical { 145. } else { 98. });
-        b.text(tx - 69., ty - 24., 138., 22., t(STEPS[i]).bold().size(14.));
+        b.text(
+            tx - 69.,
+            ty - 24.,
+            138.,
+            22.,
+            t(STEPS.get(i).copied().unwrap_or("新事件"))
+                .bold()
+                .size(14.),
+        );
         b.timeline_field(&series, i, count, TimelineRole::Event);
-        b.text(tx - 69., ty, 138., 22., t(NOTES[i]).size(12.));
+        b.text(
+            tx - 69.,
+            ty,
+            138.,
+            22.,
+            t(NOTES.get(i).copied().unwrap_or("")).size(12.),
+        );
         b.timeline_field(&series, i, count, TimelineRole::Note);
         match style {
             0 => {
                 b.put(
-                    n(Rectangle, DATES[i])
+                    n(Rectangle, (2025 + i).to_string())
                         .sized(pitch, 52.)
                         .strong()
                         .unstroked()
@@ -99,7 +143,7 @@ pub(super) fn timeline(kind: usize) -> Sketch {
             }
             1 => {
                 b.put(
-                    n(NotchedArrow, DATES[i])
+                    n(NotchedArrow, (2025 + i).to_string())
                         .bold()
                         .font(13.)
                         .unstroked()
@@ -120,7 +164,13 @@ pub(super) fn timeline(kind: usize) -> Sketch {
         }
         if style == 2 || style == 3 {
             let (dx, dy) = pos(a, -sign * if vertical { 116. } else { 76. });
-            b.text(dx - 40., dy - 12., 80., 24., t(DATES[i]).bold().size(15.));
+            b.text(
+                dx - 40.,
+                dy - 12.,
+                80.,
+                24.,
+                t((2025 + i).to_string()).bold().size(15.),
+            );
             b.timeline_field(&series, i, count, TimelineRole::Date);
             if style == 3 {
                 let (end_x, end_y) = pos(a, sign * if vertical { 64. } else { 55. });
@@ -131,7 +181,7 @@ pub(super) fn timeline(kind: usize) -> Sketch {
             if style >= 4 {
                 let (dx, dy) = pos(a, -sign * if vertical { 51. } else { 47. });
                 b.put(
-                    n(Rectangle, DATES[i])
+                    n(Rectangle, (2025 + i).to_string())
                         .sized(65., 24.)
                         .unstroked()
                         .bold()
@@ -162,7 +212,7 @@ pub(super) fn timeline(kind: usize) -> Sketch {
             let symbol = if style == 5 {
                 Triangle
             } else {
-                [Star5, Diamond, Rectangle, Star6, Circle][i]
+                [Star5, Diamond, Rectangle, Star6, Circle][i % 5]
             };
             b.put(
                 n(symbol, "").sized(32., 30.).paint(if style == 5 {
@@ -176,4 +226,23 @@ pub(super) fn timeline(kind: usize) -> Sketch {
         }
     }
     b
+}
+
+#[test]
+fn editable_count_for_each_timeline_preset() {
+    use crate::engine::timeline::selection;
+    for id in IDS {
+        for count in [2, 8, 64] {
+            let p = with_count(id, count).unwrap();
+            let series = selection(&p, &p.elements.iter().collect::<Vec<_>>()).expect(id);
+            assert_eq!(series.rows.len(), usize::from(count));
+            if id == "timeline_h_range" && count == 64 {
+                assert_eq!(series.rows[12].date, "2027-01-01");
+            }
+        }
+        for count in [0, 1, 65, 255] {
+            assert!(with_count(id, count).is_none());
+        }
+    }
+    assert!(with_count("chart_gantt", 4).is_none());
 }

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { dateSeries, pasteTimeline } from "./timelineDraft";
+import { dateSeries, pasteTimeline, swapEvents } from "./timelineDraft";
 const rows = [
   { date: "A", event: "1", note: null },
   { date: "B", event: "2", note: "test" },
@@ -24,4 +24,15 @@ it("粘贴从焦点起整块更新，越界或缺少备注位置时保留原表"
   expect(pasteTimeline(rows, 0, 1, "标题\t备注")).toBeNull();
   expect(pasteTimeline(rows, 2, 0, "a\nb")).toBeNull();
   expect(rows[0].event).toBe("1");
+});
+
+it("移动事件、日期及备注，不把文字挪到没有备注框的位置", () => {
+  expect(swapEvents(rows, 0, -1)).toBeNull();
+  expect(swapEvents(rows, 1, -1)).toBeNull();
+  expect(swapEvents(rows, 1, 1)).toEqual([rows[0], rows[2], rows[1]]);
+  const empty = [rows[0], rows[2]];
+  expect(swapEvents(empty, 1, -1)).toEqual([
+    { ...rows[2], note: null }, { ...rows[0], note: "" },
+  ]);
+  expect(rows[1].note).toBe("test");
 });

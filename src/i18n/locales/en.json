@@ -1845,6 +1845,10 @@
     "failed": "Could not render chart"
   },
   "timeline": {
+    "count": "Nodes",
+    "order": "Order",
+    "up": "Move event {{n}} up",
+    "down": "Move event {{n}} down",
     "edit": "Edit timeline",
     "start": "Start date",
     "interval": "Date interval",

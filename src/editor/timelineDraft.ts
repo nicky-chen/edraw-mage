@@ -44,3 +44,14 @@ export function pasteTimeline(rows: TimelineRow[], row: number, column: number, 
   }
   return result;
 }
+
+// 交换整行内容，保留各位置既有的图形和备注框。区间模板只有部分位置带备注。
+export function swapEvents(rows: TimelineRow[], index: number, step: -1 | 1) {
+  const other = index + step;
+  const a = rows[index], b = rows[other];
+  if (!a || !b || (a.note === null && b.note) || (b.note === null && a.note)) return null;
+  const draft = rows.slice();
+  draft[index] = { ...b, note: a.note === null ? null : (b.note ?? "") };
+  draft[other] = { ...a, note: b.note === null ? null : (a.note ?? "") };
+  return draft;
+}
