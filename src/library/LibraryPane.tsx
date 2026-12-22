@@ -142,11 +142,11 @@ const structureAliases = {
 };
 const choiceSelector = "button[data-symbol-id],button[data-library-choice]";
 const deviceGroups: Record<string, string[]> = {
-  networking: ["network_router", "network_switch", "load_balancer", "api_gateway"],
-  equipment: ["server_rack", "workstation"],
-  security: ["firewall", "identity_service"],
+  networking: ["network_router", "network_switch", "load_balancer", "api_gateway", "dns_server", "optical_terminal"],
+  equipment: ["server_rack", "workstation", "edge_node"],
+  security: ["firewall", "identity_service", "vpn_gateway", "intrusion_sensor"],
   storage: ["storage_array", "cache_service"],
-  wireless: ["wireless_ap"],
+  wireless: ["wireless_ap", "radio_tower"],
   service: ["message_queue"],
 };
 

@@ -134,6 +134,24 @@ pub enum ShapeKind {
     CacheService,
     BpmnStart,
     BpmnEnd,
+    VpnGateway,
+    DnsServer,
+    IntrusionSensor,
+    OpticalTerminal,
+    RadioTower,
+    EdgeNode,
+    CloudVm,
+    ObjectStorage,
+    CloudFunction,
+    ContainerCluster,
+    ContentDelivery,
+    ManagedDatabase,
+    UmlActor,
+    UmlUseCase,
+    UmlComponent,
+    UmlPackage,
+    UmlNode,
+    UmlState,
 }
 
 /// 符号分类：符号库面板按它分组，界面按 `library.cat.<id>` 取名。
@@ -153,6 +171,8 @@ pub enum SymbolCategory {
     Frame,
     Equipment,
     Organization,
+    CloudServices,
+    Uml,
 }
 
 impl SymbolCategory {
@@ -166,6 +186,8 @@ impl SymbolCategory {
             SymbolCategory::Frame => "frame",
             SymbolCategory::Equipment => "equipment",
             SymbolCategory::Organization => "organization",
+            SymbolCategory::CloudServices => "cloud_services",
+            SymbolCategory::Uml => "uml",
         }
     }
 }
@@ -575,6 +597,24 @@ symbol_table! {
     CacheService => (Equipment, 102.0, 74.0, rounded_rect_path, |w,h| drawing(w,h,"M52 5 L32 31 H47 L42 50 L68 20 H53 Z M12 16 H30 M10 26 H23 M14 36 H29"),[0.02,0.51,0.02,0.01],true),
     BpmnStart => (Flowchart, 52.0, 52.0, ellipse_path, no_details,[0.19,0.19,0.19,0.19],true),
     BpmnEnd => (Flowchart, 52.0, 52.0, ellipse_path, |w,h| drawing(w,h,"M50 2 C114 2 114 98 50 98 C-14 98 -14 2 50 2 Z M50 4 C111 4 111 96 50 96 C-11 96 -11 4 50 4 Z"),[0.21,0.21,0.21,0.21],true),
+    VpnGateway => (Equipment, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M8 28 H32 M68 28 H92 M24 18 L34 28 L24 38 M76 18 L66 28 L76 38 M40 25 V16 C40 3 60 3 60 16 V25 M34 25 H66 V51 H34 Z M50 34 V43"), [0.03, 0.55, 0.03, 0.01], true),
+    DnsServer => (Equipment, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M48 8 C22 8 22 52 48 52 C74 52 74 8 48 8 Z M48 8 Q30 30 48 52 Q66 30 48 8 M29 30 H67 M14 20 H27 M70 40 H83 M78 34 L84 40 L78 46"), [0.03, 0.55, 0.03, 0.01], true),
+    IntrusionSensor => (Equipment, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M10 29 Q50 -14 90 29 Q50 72 10 29 Z M50 14 C32 14 32 44 50 44 C68 44 68 14 50 14 Z M50 20 V32 M50 35 V38"), [0.03, 0.55, 0.03, 0.01], true),
+    OpticalTerminal => (Equipment, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M6 13 H94 V48 H6 Z M14 21 H32 V39 H14 Z M39 21 H57 V39 H39 Z M65 26 H71 M75 26 H81 M65 34 H81"), [0.03, 0.55, 0.03, 0.01], true),
+    RadioTower => (Equipment, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M36 52 L50 16 L64 52 M41 38 H59 M31 52 H69 M40 12 Q29 22 40 32 M60 12 Q71 22 60 32 M32 5 Q14 22 32 39 M68 5 Q86 22 68 39"), [0.03, 0.55, 0.03, 0.01], true),
+    EdgeNode => (Equipment, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M38 17 H62 V43 H38 Z M38 30 H20 V13 H10 M62 30 H80 V47 H90 M50 17 V6 M50 43 V54 M44 24 H56 V36 H44 Z"), [0.03, 0.55, 0.03, 0.01], true),
+    CloudVm => (CloudServices, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M23 9 H77 V42 H23 Z M50 42 V51 M34 51 H66 M36 19 L44 25 L36 31 M48 32 H61"), [0.03, 0.55, 0.03, 0.01], true),
+    ObjectStorage => (CloudServices, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M28 14 C28 2 72 2 72 14 C72 24 28 24 28 14 Z M28 14 L33 46 Q50 55 67 46 L72 14 M44 28 H56 V40 H44 Z"), [0.03, 0.55, 0.03, 0.01], true),
+    CloudFunction => (CloudServices, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M28 14 L14 29 L28 44 M72 14 L86 29 L72 44 M56 6 L39 31 H50 L44 53 L63 25 H52 Z"), [0.03, 0.55, 0.03, 0.01], true),
+    ContainerCluster => (CloudServices, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M39 6 H61 V23 H39 Z M11 35 H33 V52 H11 Z M67 35 H89 V52 H67 Z M50 23 V29 M22 35 V29 H78 V35 M45 12 V18 M51 12 V18 M57 12 V18"), [0.03, 0.55, 0.03, 0.01], true),
+    ContentDelivery => (CloudServices, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M41 20 L50 14 L59 20 V34 L50 40 L41 34 Z M41 26 H21 M59 26 H79 M50 40 V46 M10 20 H21 V32 H10 Z M79 20 H90 V32 H79 Z M44 46 H56 V55 H44 Z M50 14 V5"), [0.03, 0.55, 0.03, 0.01], true),
+    ManagedDatabase => (CloudServices, 116.0, 82.0, rounded_rect_path, |w,h| drawing(w,h,"M27 14 C27 2 73 2 73 14 C73 26 27 26 27 14 Z M27 14 V42 C27 54 73 54 73 42 V14 M27 28 C27 40 73 40 73 28"), [0.03, 0.55, 0.03, 0.01], true),
+    UmlActor => (Uml, 76.0, 116.0, rect_path, |w,h| drawing(w,h,"M50 4 C32 4 32 24 50 24 C68 24 68 4 50 4 Z M50 24 V45 M18 30 H82 M25 62 L50 45 L75 62"), [0.0, 0.66, 0.0, 0.0], false),
+    UmlUseCase => (Uml, 120.0, 66.0, ellipse_path, no_details, [0.13, 0.15, 0.13, 0.15], true),
+    UmlComponent => (Uml, 126.0, 80.0, rect_path, |w,h| drawing(w,h,"M73 7 H94 V43 H73 Z M68 13 H79 V20 H68 Z M68 28 H79 V35 H68 Z"), [0.03, 0.26, 0.03, 0.0], true),
+    UmlPackage => (Uml, 130.0, 86.0, |w,h| drawing(w,h,"M0 0 H42 V23 H100 V100 H0 Z"), |w,h| drawing(w,h,"M0 23 H42"), [0.03, 0.25, 0.03, 0.0], true),
+    UmlNode => (Uml, 114.0, 84.0, |w,h| drawing(w,h,"M0 18 L16 0 H100 V82 L84 100 H0 Z"), |w,h| drawing(w,h,"M0 18 H84 V100 M84 18 L100 0"), [0.02, 0.2, 0.18, 0.0], true),
+    UmlState => (Uml, 122.0, 74.0, rounded_rect_path, |w,h| drawing(w,h,"M0 32 H100"), [0.04, 0.32, 0.04, 0.0], true),
 }
 
 #[cfg(test)]
@@ -638,6 +678,8 @@ pub fn catalog() -> Vec<SymbolGroup> {
         SymbolCategory::Frame,
         SymbolCategory::Equipment,
         SymbolCategory::Organization,
+        SymbolCategory::CloudServices,
+        SymbolCategory::Uml,
     ];
     CATEGORIES
         .iter()
@@ -768,6 +810,24 @@ impl ShapeKind {
             ShapeKind::ApiGateway => "api_gateway",
             ShapeKind::IdentityService => "identity_service",
             ShapeKind::CacheService => "cache_service",
+            ShapeKind::VpnGateway => "vpn_gateway",
+            ShapeKind::DnsServer => "dns_server",
+            ShapeKind::IntrusionSensor => "intrusion_sensor",
+            ShapeKind::OpticalTerminal => "optical_terminal",
+            ShapeKind::RadioTower => "radio_tower",
+            ShapeKind::EdgeNode => "edge_node",
+            ShapeKind::CloudVm => "cloud_vm",
+            ShapeKind::ObjectStorage => "object_storage",
+            ShapeKind::CloudFunction => "cloud_function",
+            ShapeKind::ContainerCluster => "container_cluster",
+            ShapeKind::ContentDelivery => "content_delivery",
+            ShapeKind::ManagedDatabase => "managed_database",
+            ShapeKind::UmlActor => "uml_actor",
+            ShapeKind::UmlUseCase => "uml_use_case",
+            ShapeKind::UmlComponent => "uml_component",
+            ShapeKind::UmlPackage => "uml_package",
+            ShapeKind::UmlNode => "uml_node",
+            ShapeKind::UmlState => "uml_state",
         }
     }
 }

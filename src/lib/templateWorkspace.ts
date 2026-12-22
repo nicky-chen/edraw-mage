@@ -339,6 +339,7 @@ export function defaultGroups(ws: TemplateWorkspace, ids: string[]) {
     preferred.push("frame");
   if (ws.category === "network") preferred.push("arrow");
   if (["architecture","network"].includes(ws.category)) preferred.push("equipment");
+  if(ws.category==="architecture") preferred.push("cloud_services", "uml");
   if(ws.category==="org")preferred.push("organization");
   return ids.filter(
     (id) => preferred.includes(id) || id === "pack/my_library" || id.startsWith("pack/userlib_"),

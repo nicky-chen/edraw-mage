@@ -327,6 +327,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             topic_mark: None,
             photo: None,
             part: None,
+            branch_restore: None,
         }))
     }
 }

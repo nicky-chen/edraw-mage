@@ -1,6 +1,8 @@
 import { useCallback, useState, useRef, useEffect, useMemo } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { NumberField } from "@/components/ui/NumberField";
+import type { TimelineSide } from "@/lib/types/bindings/TimelineSide";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/button";
 import { smartPreview } from "@/lib/ipc";
@@ -132,7 +134,13 @@ function TimelinePreview({
         ) : (
           result && (
             <span className="m-auto text-xs text-destructive" role="alert">
-              {t(result.failed ? "timeline.failure" : "timeline.selectionChanged")}
+              {t(
+                result.failed
+                  ? draft.layout
+                    ? "timeline.collision"
+                    : "timeline.failure"
+                  : "timeline.selectionChanged",
+              )}
             </span>
           )
         )}
@@ -155,7 +163,11 @@ export function TimelineEditor({
   const { t } = useTranslation();
   const [rows, setRows] = useState(data.rows);
   const [active, setActive] = useState(data.focus_row ?? 0);
-  const draft = useMemo(() => ({ ...data, rows }), [data, rows]);
+  const [layout, setLayout] = useState(data.layout);
+  const draft = useMemo(
+    () => ({ ...data, rows, ...(layout ? { layout } : {}) }),
+    [data, rows, layout],
+  );
   const result = useTimelinePreview(draft);
   const [start, setStart] = useState(/^\d{4}-\d{2}-\d{2}$/.test(rows[0].date) ? rows[0].date : "");
   const [interval, setInterval] = useState<Interval>("month");
@@ -222,6 +234,48 @@ export function TimelineEditor({
             {t("timeline.generate")}
           </Button>
         </div>
+        {layout && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3">
+            <label className="flex items-center gap-2">
+              {t("timeline.side")}
+              <select
+                className={input}
+                value={layout.side}
+                onChange={(e) => setLayout({ ...layout, side: e.target.value as TimelineSide })}
+              >
+                <option value="keep">{t("timeline.keep")}</option>
+                <option value="alternate">{t("timeline.alternate")}</option>
+                <option value="before">
+                  {t(layout.vertical ? "timeline.leftSide" : "timeline.above")}
+                </option>
+                <option value="after">
+                  {t(layout.vertical ? "timeline.rightSide" : "timeline.below")}
+                </option>
+              </select>
+            </label>
+            <NumberField
+              label={t("timeline.spacing")}
+              value={layout.spacing}
+              min={1}
+              max={4096}
+              suffix="pt"
+              step={4}
+              onCommit={(spacing) => setLayout((current) => current && { ...current, spacing })}
+            />
+            <NumberField
+              label={t("timeline.weight")}
+              value={layout.weight}
+              min={0.25}
+              max={64}
+              suffix="pt"
+              step={0.5}
+              onCommit={(weight) => setLayout((current) => current && { ...current, weight })}
+            />
+            <Button variant="ghost" size="sm" onClick={() => setLayout(data.layout)}>
+              {t("timeline.resetLayout")}
+            </Button>
+          </div>
+        )}
         <TimelinePreview result={result} draft={draft} active={active} focusField={focusField} />
         <div className="max-h-64 overflow-auto scroll-pt-8">
           <table className="w-full text-left">

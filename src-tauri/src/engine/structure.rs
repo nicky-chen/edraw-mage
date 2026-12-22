@@ -14,6 +14,8 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+mod branch_layout;
+pub use branch_layout::{BranchPattern, BranchRestore};
 mod placement;
 pub use StructureAction as Action;
 mod symbols;
@@ -25,6 +27,10 @@ use symbols::insert;
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/StructureAction.ts")]
 pub enum StructureAction {
+    BranchLayout {
+        id: String,
+        pattern: BranchPattern,
+    },
     Fork {
         yes: String,
         no: String,
@@ -146,6 +152,9 @@ pub struct StructureInfo {
     pub cascade: Vec<(Bounds, String)>,
     pub retry_lines: Vec<String>,
     pub landing_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch_pattern: Option<BranchPattern>,
 }
 pub type Info = StructureInfo;
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -470,6 +479,9 @@ pub fn info(page: &Page, selected: &[&Element], gesture: bool, category: &str) -
                 }
             }
         }
+        if let Element::Shape(shape) = e {
+            out.branch_pattern = shape.branch_restore.as_ref().map(|saved| saved.pattern);
+        }
         out.place = is_device(page, e);
     }
     (out != Info::default()).then_some(out)
@@ -585,6 +597,18 @@ pub fn plan(
     }
     let mut target = None;
     let change = match action {
+        Action::BranchLayout {
+            id: expected,
+            pattern,
+        } => {
+            let Element::Shape(root) = source else {
+                return None;
+            };
+            if expected != id {
+                return None;
+            }
+            branch_layout::plan(page, root, *pattern)?
+        }
         Action::Fork { yes, no } => fork(page, source, yes, no)?,
         Action::Chain { title } => insert_arrow(page, source, title)?,
         Action::Splice { title } => splice(page, source, title)?,

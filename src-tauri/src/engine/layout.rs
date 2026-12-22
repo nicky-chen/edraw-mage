@@ -29,7 +29,7 @@ pub struct LayoutPlan {
     pub gap: f64,
 }
 
-fn positions(
+pub(super) fn positions(
     mode: LayoutMode,
     sizes: &[(f64, f64)],
     edges: &[(usize, usize)],

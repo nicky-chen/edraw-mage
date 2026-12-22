@@ -6,6 +6,8 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+mod layout;
+pub use layout::TimelineLayout;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -52,6 +54,9 @@ pub struct TimelineData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub focus_row: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub layout: Option<TimelineLayout>,
 }
 
 pub fn photo_slot(shape: &super::model::ShapeElement) -> bool {
@@ -123,6 +128,7 @@ pub fn selection(page: &Page, selected: &[&Element]) -> Option<TimelineData> {
         .collect::<Option<_>>()?;
     Some(TimelineData {
         series: first.series.clone(),
+        layout: layout::read(page, &first.series, first.count),
         focus_row: (selected.len() == 1 && first.index < first.count).then_some(first.index),
         rows,
     })
@@ -219,6 +225,12 @@ pub fn edit(page: &Page, selected: &[&Element], data: &TimelineData) -> Option<o
         };
         text.content.clone_from(value);
         changes.push(updated);
+    }
+    if let Some(next) = data.layout {
+        let previous = before.layout?;
+        if previous != next {
+            layout::apply(page, data, previous, next, &mut changes)?;
+        }
     }
     ops::update_elements(page, &changes).ok()
 }

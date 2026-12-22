@@ -620,3 +620,117 @@ fn outline_rejects_stale_and_locked_targets() {
     .locked = true;
     assert!(outline_level(p, &ws, &source, &target, false).is_none());
 }
+
+#[test]
+fn branch_patterns_preview_commit_and_restore_all_map_templates() {
+    use BranchPattern::*;
+    for template in [
+        "mind_tree",
+        "mind_plan",
+        "mind_brace",
+        "mind_brainstorm",
+        "mind_logic",
+    ] {
+        let original = doc(template);
+        let page = &original.pages[0];
+        let tree = Tree::of(page, false);
+        for &source in tree.children.keys() {
+            let members = tree.related(source, TreeScope::Branch);
+            let ids = [source.to_string()];
+            let mut current = original.clone();
+            for pattern in [Fishbone, Timeline, Matrix, TreeTable, Right, Brace, Down] {
+                let action = Action::BranchLayout {
+                    id: source.to_string(),
+                    pattern,
+                };
+                let before = current.clone();
+                let drawing = preview(&current.pages[0], &ids, &action).unwrap();
+                assert_eq!(current, before);
+                let change = plan(&current.pages[0], &ids, &action).unwrap().0;
+                change.apply(&mut current).unwrap();
+                let after = &current.pages[0];
+                assert_eq!(after.elements.len(), page.elements.len());
+                let mut rectangles = vec![];
+                for (index, (a, b)) in page.elements.iter().zip(&after.elements).enumerate() {
+                    assert_eq!(title(a), title(b));
+                    assert_eq!(a.base().id, b.base().id);
+                    if let Element::Connector(line) = a {
+                        let Element::Connector(edited) = b else {
+                            panic!()
+                        };
+                        assert_eq!(ends(line), ends(edited));
+                        if !ends(line).is_some_and(|(from, to)| {
+                            members.contains(from) && members.contains(to)
+                        }) {
+                            assert_eq!(a, b);
+                        }
+                    } else if !members.contains(a.base().id.as_str()) {
+                        assert_eq!(a, b);
+                    } else {
+                        let area = bounds(b.base());
+                        if before.pages[0].elements[index] != *b {
+                            assert!(drawing.boxes.iter().any(|(r, _)| *r == area));
+                        }
+                        for other in &rectangles {
+                            assert!(!area.intersects(*other), "{template} {pattern:?}");
+                        }
+                        rectangles.push(area);
+                    }
+                }
+                let mut reverse = current.clone();
+                change.invert().apply(&mut reverse).unwrap();
+                assert_eq!(reverse, before);
+            }
+            let serialized = serde_json::to_string(&current).unwrap();
+            let mut reopened: Document = serde_json::from_str(&serialized).unwrap();
+            let reset = Action::BranchLayout {
+                id: source.to_string(),
+                pattern: Reset,
+            };
+            plan(&reopened.pages[0], &ids, &reset)
+                .unwrap()
+                .0
+                .apply(&mut reopened)
+                .unwrap();
+            assert_eq!(original, reopened, "{template}");
+        }
+    }
+}
+
+#[test]
+fn branch_reset_preserves_later_text_and_respects_protection() {
+    let mut d = doc("mind_tree");
+    let p = &mut d.pages[0];
+    let id = by_name(p, "账号体系").base().id.clone();
+    let child = by_name(p, "注册登录").base().id.clone();
+    let action = |pattern| Action::BranchLayout {
+        id: id.clone(),
+        pattern,
+    };
+    let ids = [id.clone()];
+    let index = p
+        .elements
+        .iter()
+        .position(|e| e.base().id == child)
+        .unwrap();
+    base_mut(&mut p.elements[index]).locked = true;
+    assert!(plan(p, &ids, &action(BranchPattern::Matrix)).is_none());
+    base_mut(&mut p.elements[index]).locked = false;
+    assert!(plan(p, &[child], &action(BranchPattern::Matrix)).is_none());
+    plan(p, &ids, &action(BranchPattern::Fishbone))
+        .unwrap()
+        .0
+        .apply(&mut d)
+        .unwrap();
+    let p = &mut d.pages[0];
+    let Element::Shape(s) = &mut p.elements[index] else {
+        panic!()
+    };
+    s.text.as_mut().unwrap().content = "统一登录".into();
+    plan(p, &ids, &action(BranchPattern::Reset))
+        .unwrap()
+        .0
+        .apply(&mut d)
+        .unwrap();
+    assert_eq!(title(&d.pages[0].elements[index]), "统一登录");
+}

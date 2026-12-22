@@ -1939,6 +1939,11 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
             let mut copy = translate_element(element, dx, dy);
             let base = match &mut copy {
                 Element::Shape(shape) => {
+                    if let Some(saved) = &mut shape.branch_restore {
+                        if saved.remap(&id_of).is_none() {
+                            shape.branch_restore = None;
+                        }
+                    }
                     if let Some(part) = &mut shape.part {
                         if let Some(series) = part_series.get(&part.series) {
                             part.series = series.clone();
@@ -2130,6 +2135,7 @@ mod tests {
                 topic_mark: None,
                 photo: None,
                 part: None,
+                branch_restore: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2594,6 +2600,7 @@ mod tests {
                 topic_mark: None,
                 photo: None,
                 part: None,
+                branch_restore: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2767,6 +2774,7 @@ mod tests {
                 topic_mark: None,
                 photo: None,
                 part: None,
+                branch_restore: None,
             }));
         }
         (doc, "p1".to_string())

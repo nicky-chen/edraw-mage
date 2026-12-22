@@ -27,6 +27,24 @@ const aliases: Record<string, string[]> = {
   identity_service: ["iam", "sso", "身份", "身分"],
   cache_service: ["redis", "缓存", "快取"],
   storage_array: ["san", "nas"],
+  vpn_gateway: ["vpn", "虚拟专用网络", "虚拟专网", "虛擬私人網路"],
+  dns_server: ["dns", "域名解析", "網域名稱解析"],
+  intrusion_sensor: ["ids", "ips", "入侵防御", "入侵防禦"],
+  optical_terminal: ["ont", "onu", "光纤", "光纖", "光猫"],
+  radio_tower: ["bts", "5g", "天线", "天線", "基站"],
+  edge_node: ["边缘计算", "邊緣運算", "edge computing"],
+  cloud_vm: ["vm", "ecs", "虚拟机", "虛擬機", "云服务器", "雲端伺服器"],
+  object_storage: ["oss", "s3", "blob", "对象桶", "物件儲存桶"],
+  cloud_function: ["faas", "serverless", "无服务器", "無伺服器"],
+  container_cluster: ["k8s", "kubernetes", "容器编排", "容器編排"],
+  content_delivery: ["cdn", "内容分发", "內容分發"],
+  managed_database: ["rds", "db", "sql", "托管数据库", "雲端資料庫"],
+  uml_actor: ["角色", "参与者", "參與者"],
+  uml_use_case: ["用例图", "使用案例圖", "use case"],
+  uml_component: ["构件", "元件圖", "组件图"],
+  uml_package: ["包图", "套件圖"],
+  uml_node: ["部署图", "部署圖"],
+  uml_state: ["状态机", "狀態機", "state machine"],
 };
 const normalized = (s: string) =>
   s
@@ -53,6 +71,7 @@ const acronyms = new Set([
   "sql",
   "san",
   "nas",
+  "ids", "ips", "ont", "onu", "vm", "ecs", "oss", "cdn", "dns", "vpn", "rds", "bts", "s3", "k8s",
 ]);
 /** 缩写按完整词匹配，保留 AP-1 等设备编号，避免命中 Trapezoid 或 API。 */
 export function matchesSymbolLabel(label: string, query: string) {
@@ -141,7 +160,7 @@ export function symbolCapability(id: string, category: string) {
   if (id === "bpmn_start" || id === "bpmn_end" || id === "bpmn_intermediate") return "eventSymbol";
   if (id === "bpmn_user" || id === "bpmn_service") return "taskSymbol";
   if (id === "server_rack") return "rackSymbol";
-  if (category === "equipment") return "device";
+  if (category === "equipment" || category === "cloud_services") return "device";
   if (id === "org_card" || id === "org_portrait") return "card";
   return "standard";
 }

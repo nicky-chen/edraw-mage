@@ -6,7 +6,7 @@ import { StructureTools, useStructurePreview } from "./StructureTools";
 import { funnelDraft, type ChartSpec } from "@/lib/chartSpec";
 import { connectedShapes, hasLanes } from "@/lib/templateWorkspace";
 import { useState, useRef } from "react";
-import { ChevronDown } from "lucide-react";
+import { ArrowDown, ArrowRight, Braces, ChevronDown, Fish, GitCommitHorizontal, Grid2X2, ListTree, RotateCcw } from "lucide-react";
 import { ContextMenu, type ContextMenuEntry } from "@/components/ui/ContextMenu";
 import { chooseImage, readImagePick } from "@/lib/imageAssets";
 import { loadImageAsset } from "@/lib/imageSources";
@@ -495,14 +495,50 @@ export function DiagramTools({
         <DiagramMenu
           branchPreview
           label={t("cards.reflow")}
-          items={[false, true].map((right) => ({
-            kind: "item",
-            id: right ? "right" : "down",
-            label: t(right ? "cards.right" : "cards.down"),
-            disabled: !a.scene?.selection?.fold_handles?.some((h) => !h.upstream && !h.folded),
-            onPreview: (active: boolean) => preview(active ? { kind: "reflow", right } : undefined),
-            onPick: () => a.arrange({ kind: "reflow_branch", right }),
-          }))}
+          items={() => {
+            const disabled = !a.scene?.selection?.fold_handles?.some((h) => !h.upstream && !h.folded);
+            if (ws.category === "org") {
+              return [false, true].map((right) => ({
+                kind: "item" as const,
+                id: right ? "right" : "down",
+                label: t(right ? "cards.right" : "cards.down"),
+                disabled,
+                onPreview: (active) => preview(active ? { kind: "reflow", right } : undefined),
+                onPick: () => a.arrange({ kind: "reflow_branch", right }),
+              }));
+            }
+            const current = a.scene?.selection?.structure?.branch_pattern;
+            const patterns = [
+              ["down", ArrowDown, t("cards.down")],
+              ["right", ArrowRight, t("cards.right")],
+              ["brace", Braces, t("branchPattern.brace")],
+              ["fishbone", Fish, t("branchPattern.fishbone")],
+              ["timeline", GitCommitHorizontal, t("branchPattern.timeline")],
+              ["matrix", Grid2X2, t("branchPattern.matrix")],
+              ["tree_table", ListTree, t("branchPattern.tree_table")],
+              ["reset", RotateCcw, t("branchPattern.reset")],
+            ] as const;
+            const items: ContextMenuEntry[] = [];
+            for (const [pattern, Icon, label] of patterns) {
+              if (pattern === "reset") items.push({ kind: "separator" });
+              const action = { kind: "branch_layout", id: item.id, pattern } as const;
+              items.push({
+                id: pattern,
+                kind: "item",
+                disabled: disabled || (pattern === "reset" && !current),
+                label: (
+                  <span className="flex items-center gap-2">
+                    <Icon aria-hidden size={15} />
+                    {label}
+                    {pattern === current && <span className="ml-auto text-primary" aria-hidden>✓</span>}
+                  </span>
+                ),
+                onPreview: (active) => preview(active ? action : undefined),
+                onPick: () => run(action),
+              });
+            }
+            return items;
+          }}
         />
       )}
       {ws.category === "org" && (
