@@ -803,7 +803,10 @@
       "treeChild": "Add child or subordinate",
       "treeParent": "Insert parent or manager",
       "treeSibling": "Add sibling or colleague",
-      "treeBefore": "Add sibling before"
+      "treeBefore": "Add sibling before",
+      "fitContent": "Fit content",
+      "fitSelection": "Zoom to selection",
+      "quickSearch": "Search commands"
     },
     "option": {
       "dashSolid": "Solid",
@@ -2966,6 +2969,21 @@
     "exitCompare": "Stop comparing",
     "browse": "Browse",
     "magnify": "Zoom in",
-    "resetPreview": "Fit preview"
+    "resetPreview": "Fit preview",
+    "fitContent": "Fit content",
+    "fitSelection": "Zoom to selection",
+    "previousView": "Restore view",
+    "quickSearch": "Search commands",
+    "suggested": "Quick actions",
+    "commandHint": "↑ ↓ Select · Enter Run · Esc Close",
+    "snapped": "Aligned",
+    "freeMove": "Free move",
+    "snapPause": "Hold Alt to bypass snap",
+    "connector": "Drag to a port · Esc to cancel",
+    "openOutline": "Open outline",
+    "statusStyle": "Open style panel",
+    "symbolResult": "Find “{{query}}” in symbols",
+    "enabled": "On",
+    "disabled": "Off"
   }
 }

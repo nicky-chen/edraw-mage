@@ -803,7 +803,10 @@
       "treeChild": "新增子主題或下屬",
       "treeParent": "插入父主題或上級",
       "treeSibling": "新增同級主題或同事",
-      "treeBefore": "在目前節點前插入同級"
+      "treeBefore": "在目前節點前插入同級",
+      "fitContent": "符合全部內容",
+      "fitSelection": "縮放至選取範圍",
+      "quickSearch": "搜尋指令"
     },
     "option": {
       "dashSolid": "實線",
@@ -2966,6 +2969,21 @@
     "exitCompare": "結束比較",
     "browse": "瀏覽分類",
     "magnify": "放大預覽",
-    "resetPreview": "完整預覽"
+    "resetPreview": "完整預覽",
+    "fitContent": "符合全部內容",
+    "fitSelection": "縮放至選取範圍",
+    "previousView": "返回原視角",
+    "quickSearch": "搜尋指令",
+    "suggested": "常用操作",
+    "commandHint": "↑ ↓ 選取，Enter 執行，Esc 退出",
+    "snapped": "已對齊",
+    "freeMove": "自由移動",
+    "snapPause": "按住 Alt 暫停吸附",
+    "connector": "拖曳至連接點，Esc 取消",
+    "openOutline": "開啟大綱",
+    "statusStyle": "開啟樣式面板",
+    "symbolResult": "在圖庫檢視「{{query}}」",
+    "enabled": "已開啟",
+    "disabled": "已關閉"
   }
 }

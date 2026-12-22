@@ -1,4 +1,4 @@
-import { CirclePlay, Map, Minus, Plus, PanelLeft, Scan, Layers2, Maximize } from "lucide-react";
+import { ScanSearch, Undo2, CirclePlay, Map, Minus, Plus, PanelLeft, Scan, Layers2, Maximize } from "lucide-react";
 import {
   Fragment,
   useCallback,
@@ -37,6 +37,8 @@ const statusIcons = {
   zoomOut: Minus,
   zoomIn: Plus,
   focus: Scan,
+  selection: ScanSearch,
+  restore: Undo2,
   layers: Layers2,
 };
 
@@ -461,7 +463,7 @@ export function StatusBar({
   const percent = Math.round(zoom * 100);
   const pagesMenu = useContextMenuAnchor();
   const pagesButton = useRef<HTMLButtonElement>(null);
-  const { openLayers, view, setView,scene } = useEditorActions();
+  const { openLayers, view, setView,scene,frameView,canRestoreView } = useEditorActions();
   const rendererLabel = {
     gpu: t("status.gpu"),
     idle: t("status.gpuIdle"),
@@ -510,6 +512,9 @@ export function StatusBar({
     item("page-add", t("status.addPage"), onPageAdd, "plus"),
   ];
   const zoomItems: ContextMenuEntry[] = [
+    ...(scene?.selection ? [{...item("zoom-selection", t("studio.fitSelection"), () => frameView("selection")), shortcut: shortcutLabel("fitSelection", mod)}] : []),
+    ...(scene?.content_bounds ? [{...item("zoom-content", t("studio.fitContent"), () => frameView("content")), shortcut: shortcutLabel("fitContent", mod)}] : []),
+    ...(canRestoreView ? [item("zoom-previous", t("studio.previousView"), () => frameView("previous"))] : []),
     // 档位与功能区「缩放」下拉共用一张表（`lib/zoomPresets`）
     ...ZOOM_PRESETS.map((preset) =>
       checkbox(`zoom-${preset}`, `${preset}%`, preset === percent, () =>
@@ -693,6 +698,11 @@ export function StatusBar({
           pressed={pageNav}
           onClick={() => onPageNavChange?.(!pageNav)}
         />
+        {canRestoreView ? (
+          <StatusButton label={t("studio.previousView")} title={t("studio.previousView")} icon="restore" onClick={()=>frameView("previous")} />
+        ) : scene?.selection ? (
+          <StatusButton label={t("studio.fitSelection")} title={t("studio.fitSelection")+" · "+shortcutLabel("fitSelection",mod)} icon="selection" onClick={()=>frameView("selection")} />
+        ) : null}
         <StatusButton label={t("status.fitWhole")} icon="fitWhole" onClick={onFitPage} />
       </div>
     </footer>

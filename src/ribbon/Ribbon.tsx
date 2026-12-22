@@ -295,7 +295,7 @@ export function Ribbon({
   return (
     <div ref={rootRef} className="shrink-0" onClick={onActionClick}>
       <RibbonHint host={rootRef} />
-      <div className="flex h-8 items-center whitespace-nowrap bg-secondary">
+      <div className="editor-commands flex h-8 items-center whitespace-nowrap bg-secondary">
         <QatButton icon="back" label={t("qat.back")} onClick={afterAction(onBack)} />
         <RibbonMenu label={t("qat.file")} trigger={FileTrigger} popupClassName="p-0 text-menu">
           <FileMenu onOpenSettings={onOpenSettings} onBack={onBack} />
@@ -400,7 +400,7 @@ export function Ribbon({
           })}
         </div>
 
-        <div className="ml-3 min-w-14 max-w-search-box flex-1">
+        <div className="command-slot ml-3 min-w-14 max-w-search-box flex-1">
           <CommandSearch
             onNavigate={navigateFromSearch}
             context={{

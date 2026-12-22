@@ -10,6 +10,7 @@ import {
   RULER_MIN_MINOR_PX,
   RULER_UNITS,
   clampZoom,
+  framedView,
   expansionPan,
   fitBounds,
   fitWidthZoom,
@@ -405,4 +406,19 @@ it("小图形的悬停胶点给中心点选让位，放大后恢复", () => {
   expect(roomForHoverPorts(icon, 0.42)).toBe(false);
   expect(roomForHoverPorts(icon, 1)).toBe(true);
   expect(roomForHoverPorts({ width: 14, height: 60 }, 2)).toBe(true);
+});
+
+describe("定位内容和选区", () => {
+  const viewport = {width: 800, height: 600};
+  const page = {width: 1200, height: 900};
+  it("为工具条留白并居中内容", () => {
+    const view = framedView({min_x: 200, min_y: 150, max_x: 1000, max_y: 750}, viewport, page);
+    expect(view.zoom).toBeCloseTo((600 - 192) / 600);
+    expect(view.pan).toEqual({x: 0, y: 0});
+  });
+  it("聚焦点状选区也不会无限放大", () => {
+    const view = framedView({min_x: 350, min_y: 400, max_x: 350, max_y: 400}, viewport, page);
+    expect(view.zoom).toBe(2);
+    expect(view.pan).toEqual(panCenteredAt(800, 600, 2, page, {x: 350, y: 400}));
+  });
 });

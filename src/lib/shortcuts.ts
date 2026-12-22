@@ -44,6 +44,9 @@ export const EDITOR_SHORTCUTS: readonly Shortcut[] = [
   { id: "editText", combo: ["enter"] },
   { id: "editText", combo: ["f2"] },
   { id: "deselect", combo: ["escape"] },
+  { id: "quickSearch", combo: ["mod", "k"] },
+  { id: "fitContent", combo: ["shift", "1"] },
+  { id: "fitSelection", combo: ["shift", "2"] },
 ];
 
 /** 幻灯片演示里的快捷键。 */

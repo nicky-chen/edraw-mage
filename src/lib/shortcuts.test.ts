@@ -31,6 +31,8 @@ describe("快捷键清单", () => {
   it("清单里的动作都有对应的词条，按键记号都是认识的", () => {
     const known = new Set([
       "mod",
+      "1",
+      "2",
       "shift",
       "alt",
       "enter",
@@ -72,6 +74,8 @@ describe("快捷键清单", () => {
 
 describe("按键写法", () => {
   it("macOS 用符号，其余平台用文字", () => {
+    expect(formatCombo(["shift", "2"], true)).toBe("⇧ 2");
+    expect(formatCombo(["shift", "1"], false)).toBe("Shift 1");
     expect(formatCombo(["mod", "shift", "z"], true)).toBe("⇧ ⌘ Z");
     expect(formatCombo(["mod", "shift", "z"], false)).toBe("Ctrl Shift Z");
     expect(formatCombo(["shift", "mod", "g"], false)).toBe("Ctrl Shift G");

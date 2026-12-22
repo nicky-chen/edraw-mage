@@ -248,6 +248,7 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     keepRatio: false,
     // 专注模式、页面导航小窗（状态栏 / 视图选项卡的开关）
     focusMode: false,
+    canRestoreView: false,
     pageNav: false,
     pagePreview: false,
     layers: [],
@@ -351,6 +352,10 @@ const ACTION_NAMES: Record<string, true> = {
   openCapture: true,
   openSpelling: true,
   openSmartShape: true,
+  frameView: true,
+  openOutline: true,
+  editTimeline: true,
+  searchLibrary: true,
 };
 
 /** 替身里全部函数的调用次数之和：点了一个控件，它没长就是没接任何动作。 */

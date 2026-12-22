@@ -4905,7 +4905,7 @@ describe("设置 / 操作指南 / 放映", () => {
         // 把每种按法拆成按键事件：mod = ⌘ / Ctrl，shift = Shift
         const keys = combo.filter((token) => token !== "mod" && token !== "shift");
         expect(keys, `${row.id} 的组合里只能有一个主键`).toHaveLength(1);
-        fireEvent.keyDown(window, {
+        const unhandled = fireEvent.keyDown(window, {
           key: keyOf[keys[0]] ?? keys[0].toUpperCase(),
           metaKey: combo.includes("mod"),
           shiftKey: combo.includes("shift"),
@@ -4958,6 +4958,17 @@ describe("设置 / 操作指南 / 放映", () => {
             );
             break;
           }
+          case "quickSearch": {
+            const field = screen.getByRole("searchbox", { name: /搜索功能/ });
+            expect(field).toHaveFocus();
+            fireEvent.keyDown(field, {key:"Escape"});
+            break;
+          }
+          case "fitContent":
+          case "fitSelection":
+            // jsdom 没有可测视口，缩放和还原在真实浏览器专项中验证。
+            expect(unhandled).toBe(false);
+            break;
           case "deselect":
             expect(mocks.setSelection).toHaveBeenLastCalledWith({ ids: [], zoom: 1 });
             break;

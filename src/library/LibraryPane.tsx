@@ -151,6 +151,8 @@ const deviceGroups: Record<string, string[]> = {
 };
 
 export function LibraryPane({
+  search,
+  onSearchHandled,
   onStructure,
   onChart,
   onOpenDialog,
@@ -158,6 +160,8 @@ export function LibraryPane({
   onNaming,
   refresh,
 }: {
+  search?: {query:string} | null;
+  onSearchHandled?: () => void;
   onStructure?: (role: "entity" | "class" | "lifeline" | "rack") => void;
   onChart?: (kind: ChartKind) => void;
   onOpenDialog: () => void;
@@ -178,7 +182,7 @@ export function LibraryPane({
     saveSelectionAsSymbol,
     removeLibrarySymbol,
   } = useEditorActions();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(search?.query ?? "");
   /** 收起了的分区（分类标识或「我的库」）。搜索时一律展开。 */
   const [normalClosed, setNormalClosed] = useState<readonly string[]>([]);
   const [searchClosed, setSearchClosed] = useState<readonly string[]>([]);
@@ -188,6 +192,20 @@ export function LibraryPane({
   const list = useRef<HTMLDivElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const position = useRef(0);
+  const [lastSearch, setLastSearch] = useState(search);
+  if (search !== lastSearch) {
+    setLastSearch(search);
+    if (search) {
+      setQuery(search.query);
+      setSearchClosed([]);
+    }
+  }
+  useLayoutEffect(() => {
+    if (!search) return;
+    if (list.current) list.current.scrollTop = 0;
+    searchField.current?.focus();
+    onSearchHandled?.();
+  }, [search, onSearchHandled]);
   useEffect(() => observeSymbolLists(() => setLists(symbolLists())), []);
   /** 最近一次导入的结果（成功的一句说明，或失败原因）。 */
   const [importNote, setImportNote] = useState<{ failed: boolean; text: string } | null>(null);

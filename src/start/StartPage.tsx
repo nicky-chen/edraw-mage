@@ -469,7 +469,13 @@ export function StartPage({
   };
   const closePreview = () => {
     setPreviewId(null);
-    requestAnimationFrame(() => previewTrigger.current?.focus({ preventScroll:true }));
+    requestAnimationFrame(() => {
+      const trigger = previewTrigger.current;
+      const target = trigger?.isConnected ? trigger :
+        resultsRef.current?.querySelector<HTMLButtonElement>("button[data-template]") ??
+        document.querySelector<HTMLInputElement>('[data-view="start"] input[type="search"]');
+      target?.focus({ preventScroll: true });
+    });
   };
   useEffect(() => {
     if (!preview) return;

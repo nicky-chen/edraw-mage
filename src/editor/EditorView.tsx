@@ -126,6 +126,7 @@ import {
   clampZoom,
   expansionPan,
   fitWidthZoom,
+  framedView,
   fitZoom,
   insertArea,
   pagePlacement,
@@ -426,6 +427,7 @@ export function EditorView({
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [materialRevision, resetMaterials] = useState(0);
   const [materialMemory]=useState(()=>new Map<string,{query:string;offset:number;category:string;values:string}>());
+  const [symbolSearch,setSymbolSearch] = useState<{query:string} | null>(null);
   const [railActive, setRailActive] = useState<RailItemId>("symbols");
   /** 「存为符号」对话框开没开（符号库面板的按钮与画布右键菜单都经 `saveSelectionAsSymbol` 打开它）。 */
   const [saveTarget,setSaveTarget]=useState<string|null>(null);
@@ -537,6 +539,28 @@ export function EditorView({
   const [qrOpen, setQrOpen] = useState(false);
 
   const scene = session.scene;
+  const autoFitTemplate = useRef(!!workspace && !rememberedView);
+  const [previousView, setPreviousView] = useState<(DocView & { page: string; auto: boolean }) | null>(null);
+  const canRestoreView = !!previousView && previousView.page === scene?.page.id;
+  const frameView = useCallback((target: "selection" | "content" | "previous") => {
+    if (!scene || session.inGesture() || !viewport.width || !viewport.height) return;
+    if (target === "previous") {
+      if (!previousView || previousView.page !== scene.page.id) return;
+      autoFitTemplate.current = previousView.auto;
+      setZoom(previousView.zoom);
+      setPan(previousView.pan);
+      setPreviousView(null);
+      return;
+    }
+    const bounds = target === "selection" ? scene.selection?.geometry.bounds : scene.content_bounds;
+    if (!bounds) return;
+    const next = framedView(bounds, viewport, scene.page);
+    if (next.zoom === zoom && next.pan.x === pan.x && next.pan.y === pan.y) return;
+    setPreviousView({ zoom, pan, page: scene.page.id, auto: autoFitTemplate.current });
+    autoFitTemplate.current = false;
+    setZoom(next.zoom);
+    setPan(next.pan);
+  }, [session, scene, previousView, viewport, zoom, pan]);
   const [bitmapEdit, setBitmapEdit] = useState<{
     id: string; href: string; frame: Promise<HTMLCanvasElement | null>;
   }>();
@@ -690,6 +714,26 @@ export function EditorView({
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       const mac = isMacPlatform();
+      if (!event.defaultPrevented && !event.altKey && !event.isComposing && !session.inGesture()
+          && !(target instanceof Element && target.closest("select,[role=listbox],[role=menu]"))) {
+        if (!focusMode && matchesEditorShortcut(event, "quickSearch", mac)) {
+          event.preventDefault();
+          const field = document.querySelector<HTMLInputElement>("[data-command-search]");
+          field?.focus();
+          field?.select();
+          return;
+        }
+        // Shift + 数字键的 key 随键盘布局变化（如 ! 和 @）。
+        const numeric = /^Digit[12]$/.test(event.code) ? {
+          key: event.code.slice(-1), shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
+        } : event;
+        const fitContent = matchesEditorShortcut(numeric, "fitContent", mac);
+        if (fitContent || matchesEditorShortcut(numeric, "fitSelection", mac)) {
+          event.preventDefault();
+          if (!event.repeat) frameView(fitContent ? "content" : "selection");
+          return;
+        }
+      }
       const nudge = !mod && ARROW_NUDGES[event.key];
       // 文字格式快捷键（Cmd / Ctrl + B / I / U）改的字段；有选中元素时才管（不改默认文字样式）
       const formatField = session.scene?.selection?.ids.length
@@ -834,6 +878,7 @@ export function EditorView({
     attachmentId,
     setTool,
     focusMode,
+    frameView,
     present,
   ]);
   const closeLibrary = useCallback(() => setLibraryOpen(false), []);
@@ -867,7 +912,6 @@ export function EditorView({
   );
   /** 插入符号：按符号的默认尺寸放到「页面 ∩ 可视区」的正中；与已有元素挨着时引擎只在那个范围里找空位。 */
   const pageSize = scene?.page ?? PAGE;
-  const autoFitTemplate = useRef(!!workspace && !rememberedView);
   const previousPaper = useRef(scene?.page);
   useLayoutEffect(() => {
     const before = previousPaper.current;
@@ -1599,6 +1643,19 @@ export function EditorView({
     openAttachments: (id) => setAttachmentId(id ?? selectionFocus?.id),
     openNoteDialog: () => setNoteDialogOpen(true),
     openSmartShape: () => setSmartOpen(true),
+    frameView,
+    canRestoreView,
+    openOutline: () => {
+      if (!scene?.outline) return;
+      setRailActive("outline");
+      revealLeft();
+    },
+    searchLibrary: (query) => {
+      setSymbolSearch({query});
+      setRailActive("symbols");
+      revealLeft();
+    },
+    editTimeline: () => { if (scene?.selection?.timeline) setEditTimeline(true); },
     openLayout:()=>setLayoutOpen(true),
     textDefaults, setTextDefaults,
     saveStyleDefault: async (req) => {
@@ -1816,10 +1873,10 @@ export function EditorView({
             ) : railActive === "text" ? (
               <TextPane />
             ) : railActive==="symbols"? (
-              <LibraryPane onStructure={role=>{const {x,y}=placeAtVisibleCenter(0,0);void session.arrange({kind:"structure",action:{kind:"symbol",role,at:{x,y}}},zoom)}} onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
+              <LibraryPane search={symbolSearch} onSearchHandled={()=>setSymbolSearch(null)} onStructure={role=>{const {x,y}=placeAtVisibleCenter(0,0);void session.arrange({kind:"structure",action:{kind:"symbol",role,at:{x,y}}},zoom)}} onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
           <StructureProvider scene={scene}>
-          <div data-editor-stage="" className="relative flex min-w-0 flex-1 flex-col">
+          <div data-editor-stage="" data-dock-bottom={!!scene?.selection && placement.origin.y+scene.selection.geometry.center.y*zoom < viewport.height/2 || undefined} className="relative flex min-w-0 flex-1 flex-col">
             {stage}
             {tool === "laneDivider" && (
               <div role="status" className="pointer-events-none absolute inset-x-1 top-7 z-10 mx-auto w-fit rounded-md border bg-background px-3 py-2 text-xs">

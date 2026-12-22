@@ -1063,6 +1063,8 @@ export function CanvasStage({
   const [rubber, setRubber] = useState<RubberBand | null>(null);
   /** 上一次用绘图 / 文本工具落下东西的时刻（`Date.now()`），给双击识别当冷却。 */
   const placedAt = useRef(0);
+  const [gestureAlt, setGestureAlt] = useState(false);
+  const [measuring, setMeasuring] = useState<GestureKind["kind"] | null>(null);
   const [panning, setPanning] = useState(false);
   /** 平移拖拽起点：按下时的指针位置与当时的平移偏移。 */
   const panDrag = useRef<{ x: number; y: number; pan: Pan } | null>(null);
@@ -1323,6 +1325,7 @@ export function CanvasStage({
       if (last.mods.shift === keys.shift && last.mods.alt === keys.alt) return;
       const mods = { ...last.mods, ...keys };
       last.mods = mods;
+      setGestureAlt(mods.alt);
       if (autoPan.current) autoPan.current.mods = mods;
       previewable.current = unconstrained(mods);
       paintPreview();
@@ -1353,9 +1356,11 @@ export function CanvasStage({
         return;
       }
       event.preventDefault();
+      // 浏览器可能已把 Shift+滚轮转换到横轴，不重复换轴。
+      const horizontal = event.shiftKey && event.deltaX === 0;
       const next = scrolledPan(size, zoom, scene?.page ?? PAGE, panRef.current, {
-        x: event.deltaX * unit,
-        y: event.deltaY * unit,
+        x: (horizontal ? event.deltaY : event.deltaX) * unit,
+        y: horizontal ? 0 : event.deltaY * unit,
       });
       panRef.current = next;
       onPanChange(next);
@@ -1716,6 +1721,8 @@ export function CanvasStage({
     if (showOriginal && scene?.selection && scene.selection.ids === pending.selection) {
       setMoveBase(scene);
     }
+    setGestureAlt(current.alt);
+    setMeasuring(pending.gesture.kind);
     const begun = await session.begin(
       pending.gesture,
       pending.press.x,
@@ -1748,6 +1755,7 @@ export function CanvasStage({
     const sample = released ?? current;
     const mods = modsOf(sample);
     const point = toDoc(sample);
+    if (lastPointer.current.mods.alt !== mods.alt) setGestureAlt(mods.alt);
     lastPointer.current = { x: point.x, y: point.y, mods };
     pointerDoc.current = point;
     previewable.current = unconstrained(mods);
@@ -2457,6 +2465,7 @@ export function CanvasStage({
     }
     const point = toDoc(event);
     const mods = modsOf(sample);
+    if (lastPointer.current.mods.alt !== mods.alt) setGestureAlt(mods.alt);
     lastPointer.current = { x: point.x, y: point.y, mods };
     pointerDoc.current = point;
     previewable.current = unconstrained(mods);
@@ -2858,6 +2867,10 @@ export function CanvasStage({
                 {rubber && <DrawPreview band={rubber} zoom={zoom} />}
                 {libraryDrop.ghost && <g data-canvas="library-drop" pointerEvents="none"><PreviewOverlay library ghost={libraryDrop.ghost}/></g>}
               </svg>
+              {scene?.gesture_token && !editing && !focus?.task && measuring && (
+                <GestureReadout scene={scene} kind={measuring} item={focus} unit={rulerUnit}
+                  scale={scale} snap={snap} alt={gestureAlt} showHints={size.width >= 450}/>
+              )}
               {!editing&&tool==="select"&&!view.background&&((scene?.gesture_token?focus:hoveredItem)?.task)&&
                 <TaskHint task={(scene?.gesture_token?focus:hoveredItem)!.task!}/>}
               {frameTool && !editing && (
@@ -2925,4 +2938,34 @@ export function CanvasStage({
       )}
     </div>
   );
+}
+
+/** 数值来自最新引擎帧；不从指针推算尺寸或吸附结果。 */
+function GestureReadout({scene,kind,item,unit,scale,snap,alt,showHints}: {
+  scene:SceneDto; kind:GestureKind["kind"]; item?:RenderItem; unit:RulerUnit;
+  scale:number; snap:boolean; alt:boolean; showHints:boolean;
+}) {
+  const {t}=useTranslation();
+  const box=scene.marquee ?? scene.selection?.geometry.bounds;
+  const value=(n:number)=>Number(toRulerUnit(n*scale,unit).toFixed(unit==="in"?3:2));
+  let text: string;
+  if (kind === "connect" || kind === "endpoint") {
+    text=t("studio.connector");
+  } else if (!box) return null;
+  else if (kind==="rotate") text=Number(scene.selection?.geometry.rotation.toFixed(1))+"°";
+  else if (kind==="resize" || kind==="marquee") {
+    const width=kind==="resize" && scene.selection?.ids.length === 1 && item ? item.width : box.max_x-box.min_x;
+    const height=kind==="resize" && scene.selection?.ids.length === 1 && item ? item.height : box.max_y-box.min_y;
+    text=value(width)+" × "+value(height)+" "+unit;
+  } else if (kind==="move") {
+    text="X "+value(box.min_x)+"   Y "+value(box.min_y)+" "+unit;
+  } else return null;
+  const aligned = (kind==="move" || kind==="resize") && scene.guides.length>0;
+  return <div data-canvas="gesture-readout" aria-hidden="true"
+    className="pointer-events-none absolute inset-x-1 bottom-3 z-10 mx-auto flex w-fit max-w-full items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs tabular-nums shadow-md">
+    <span className="whitespace-pre-wrap font-medium">{text}</span>
+    {aligned ? <span className="font-medium text-primary">{t("studio.snapped")}</span>
+      : kind==="move" && (alt || !snap || showHints) ?
+        <span className="text-muted-foreground">{t(alt||!snap?"studio.freeMove":"studio.snapPause")}</span> : null}
+  </div>;
 }

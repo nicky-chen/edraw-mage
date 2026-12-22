@@ -47,6 +47,7 @@ export function DiagramTools({
   const a = useEditorActions();
   const { hint: previewEvents, preview, run } = useStructurePreview();
   const [sizes, setSizes] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [mapping, setMapping] = useState(false);
   const ws = a.scene?.doc.workspace;
   if (!ws || item.locked) return null;
@@ -422,8 +423,10 @@ export function DiagramTools({
       break;
   }
   return tools.length ? (
-    <div role="toolbar" aria-label={t(`start.sub.${ws.subcategory}`)} className={toolbarStyle}>
-      {!lane && <StructureTools item={item} />}
+    <div role="toolbar" aria-label={t(`start.sub.${ws.subcategory}`)} className={toolbarStyle}
+      data-lane={lane || undefined}
+      data-topics={ws.category === "mindmap" || ws.category === "org" ? (expanded ? "all" : "main") : undefined}>
+      {!lane && <div className="contents topic-secondary"><StructureTools item={item} /></div>}
       {lane && (
         <button
           type="button"
@@ -432,7 +435,7 @@ export function DiagramTools({
           onClick={() => setSizes(!sizes)}
         >
           {t("interaction.more")}
-          <ChevronDown size={12} />
+          <ChevronDown size={12} className={sizes ? "rotate-180" : undefined} />
         </button>
       )}
       {lane && sizes && (
@@ -541,6 +544,13 @@ export function DiagramTools({
           }}
         />
       )}
+      {(ws.category === "mindmap" || ws.category === "org") && (
+        <button type="button" className="topic-disclosure hidden items-center gap-1 rounded-sm px-2 py-1 hover:bg-menu-hover aria-expanded:bg-accent"
+          aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+          {t("interaction.more")}<ChevronDown size={12} className={expanded?"rotate-180":undefined}/>
+        </button>
+      )}
+      <div className="contents topic-secondary">
       {ws.category === "org" && (
         <select
           aria-label={t("diagram.cardStyle")}
@@ -576,10 +586,12 @@ export function DiagramTools({
         <TopicNumbers key={"numbers" + item.id} item={item} />
       )}
       {ws.category === "mindmap" && <TopicTools key={"mark" + item.id} item={item} />}
+      </div>
       {tools.map(({ label, click, hint, probe }) => (
         <button
           key={label}
           title={hint}
+          data-main-branch={probe?.kind==="candidate" && (probe.request.branch==="child" || probe.request.branch==="sibling") || undefined}
           {...previewEvents(probe)}
           type="button"
           className="rounded-sm px-2 py-1 hover:bg-menu-hover"

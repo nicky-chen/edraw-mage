@@ -301,6 +301,21 @@ export function fitBounds(
   };
 }
 
+/** 仅换算引擎给出的包围盒。窄窗仍给浮动工具条留出上下边距。 */
+export function framedView(bounds: Bounds, viewport: PageSize, page: PageSize): DocView {
+  const inset = Math.min(36, viewport.width / 6, viewport.height / 6);
+  const vertical = Math.min(96, viewport.height / 4);
+  const fit = fitBounds(bounds, viewport.width, viewport.height - 2 * (vertical - inset), inset);
+  const zoom = clampZoom(Math.min(2, fit.scale));
+  return {
+    zoom,
+    pan: panCenteredAt(viewport.width, viewport.height, zoom, page, {
+      x: (bounds.min_x + bounds.max_x) / 2,
+      y: (bounds.min_y + bounds.max_y) / 2,
+    }),
+  };
+}
+
 /** 视口中心落在页面坐标 `center` 上时的平移偏移（能不能滚到那里由 `pagePlacement` 限制）。 */
 export function panCenteredAt(
   viewportWidth: number,

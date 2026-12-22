@@ -6,6 +6,9 @@ import { MORE_FORMATS } from "@/lib/export";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { createRecentList } from "@/lib/recentList";
+import { searchSymbols } from "@/lib/symbolDiscovery";
+import { isMacPlatform } from "@/lib/shortcuts";
 import { Icon } from "@/components/icons/Icon";
 import documentColors from "@/lib/documentColors.json";
 import type { EditorActions, RibbonTabId, ViewSettings } from "@/lib/editorActions";
@@ -35,6 +38,10 @@ export interface CommandEntry {
   labelKey: string;
   /** 语言包里没有的额外说法。 */
   keywords?: string[];
+  label?: string;
+  available?: (actions: EditorActions) => boolean;
+  checked?: (actions: EditorActions) => boolean;
+  shortcut?: string;
   /** 执行；导航型命令（要用户再选一步的，如主题画廊）只切到所在选项卡，这里留空。 */
   run?: (ctx: CommandContext) => void;
 }
@@ -76,7 +83,30 @@ const VIEW_SWITCHES = [
 ] as const;
 
 /** 命令表：功能区上每一个入口。关键词是三种界面语言里的叫法；要用户再选一步的入口是导航型。 */
+const recentCommands = createRecentList("editor.recentCommands", 4);
 const COMMANDS: CommandEntry[] = [
+  { id: "view.fitContent", tab: "view", groupKey: "ribbon.groups.zoom", labelKey: "studio.fitContent",
+    available: a => !!a.scene?.content_bounds, shortcut:"Shift+1", keywords:["全图","全部图形","zoom all"],
+    run: ({actions})=>actions.frameView("content") },
+  { id: "view.fitSelection", tab: "view", groupKey: "ribbon.groups.zoom", labelKey: "studio.fitSelection",
+    available: a => !!a.scene?.selection, shortcut:"Shift+2", keywords:["聚焦","选中","zoom selection"],
+    run: ({actions})=>actions.frameView("selection") },
+  { id: "view.previous", tab: "view", groupKey: "ribbon.groups.zoom", labelKey: "studio.previousView",
+    available: a => a.canRestoreView, run: ({actions})=>actions.frameView("previous") },
+  { id: "view.flow", tab: "view", groupKey: "ribbon.moreView", labelKey: "interaction.play",
+    keywords:["播放流向","引线","flow animation","动态流程","流动"], checked: a => !!a.view.animateFlow,
+    run: ({actions})=>actions.setView({animateFlow:!actions.view.animateFlow,highlightFlow:true}) },
+  { id: "view.fullFlow", tab: "view", groupKey: "ribbon.moreView", labelKey: "interaction.all",
+    keywords:["全路径","上下游","full flow"], checked: a => !!a.view.fullFlow,
+    run: ({actions})=>actions.setView({fullFlow:!actions.view.fullFlow,highlightFlow:true}) },
+  { id:"view.focus",tab:"view",groupKey:"ribbon.groups.view",labelKey:"status.focus",
+    keywords:["沉浸","专注绘图","zen mode"],run:({actions})=>actions.setFocusMode(true) },
+  { id:"view.outline",tab:"view",groupKey:"ribbon.groups.view",labelKey:"studio.openOutline",
+    available:a=>!!a.scene?.outline,run:({actions})=>actions.openOutline() },
+  { id:"view.style",tab:"home",groupKey:"ribbon.groups.arrange",labelKey:"studio.statusStyle",
+    run:({actions})=>actions.openPanel("style") },
+  { id:"home.editTimeline",tab:"home",groupKey:"ribbon.groups.arrange",labelKey:"timeline.edit",
+    available:a=>!!a.scene?.selection?.timeline,run:({actions})=>actions.editTimeline() },
   // 开始
   {
     id: "home.select",
@@ -357,6 +387,7 @@ const COMMANDS: CommandEntry[] = [
     tab: "view",
     groupKey: "ribbon.groups.display",
     labelKey: `ribbon.${label}`,
+    checked: actions => !!actions.view[setting],
     run: ({ actions }) => {
       const patch: Partial<ViewSettings> = {};
       patch[setting] = !actions.view[setting];
@@ -599,10 +630,14 @@ function SearchTrigger({
 }: RibbonMenuTriggerProps & SearchTriggerExtra) {
   const { t } = useTranslation();
   return (
-    <div className="flex h-6 w-full items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary">
+    <div className="command-field flex h-6 w-full items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-muted-foreground focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
       <Icon name="search" size={14} />
       <input
         type="search"
+        data-command-search=""
+        autoComplete="off"
+        aria-keyshortcuts="Control+k Meta+k"
+        title={t("studio.quickSearch") + " · " + (isMacPlatform() ? "⌘K" : "Ctrl+K")}
         aria-autocomplete="list"
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? activeId : undefined}
@@ -612,12 +647,10 @@ function SearchTrigger({
         onChange={(event) => {
           const next = event.currentTarget.value;
           onChange(next);
-          // 输入即筛：有关键字就展开结果，清空就收起
-          if (next.trim() ? !open : open) toggle();
+          if (!open) toggle();
         }}
-        onFocus={() => {
-          if (value.trim() && !open) toggle();
-        }}
+        onFocus={() => { if (!open) toggle(); }}
+        onClick={() => { if (!open) toggle(); }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) {
             event.stopPropagation();
@@ -636,18 +669,24 @@ function SearchTrigger({
               onEnter();
             }
           } else if (event.key === "Escape") {
-            // Esc：清空输入。这里不拦事件——浮层由菜单自己的 Esc 处理收起
+            event.preventDefault();
+            event.stopPropagation();
+            if (open) toggle();
             onChange("");
+            document.querySelector<HTMLElement>("[data-canvas-viewport]")?.focus({preventScroll:true});
           }
         }}
         className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
       />
+      {!value && <kbd aria-hidden className="command-keys text-xs">{isMacPlatform() ? "⌘K" : "Ctrl+K"}</kbd>}
     </div>
   );
 }
 
 /** 结果浮层：一行一条命令，右侧标它所在的选项卡与分组；点击执行。 */
 function SearchResults({
+  actions,
+  suggested,
   listId,
   results,
   highlight,
@@ -655,6 +694,8 @@ function SearchResults({
   onPick,
 }: {
   listId: string;
+  actions: EditorActions;
+  suggested: boolean;
   results: CommandEntry[];
   highlight: number;
   onHighlight: (index: number) => void;
@@ -674,8 +715,11 @@ function SearchResults({
       ref={list}
       role="listbox"
       aria-label={t("qat.searchPlaceholder")}
-      className="max-h-72 w-search-box overflow-y-auto"
+      className="command-list max-h-80 w-search-box overflow-y-auto"
     >
+      {suggested && <div className="flex justify-between gap-3 border-b border-border px-2 pb-2 text-xs text-muted-foreground">
+        <strong>{t("studio.suggested")}</strong><span>{t("studio.commandHint")}</span>
+      </div>}
       {results.length === 0 && <div className="px-2 py-2 text-tertiary">{t("qat.searchNone")}</div>}
       {results.map((entry, index) => (
         <button
@@ -698,9 +742,11 @@ function SearchResults({
             index === highlight ? "bg-accent text-primary" : "hover:bg-accent hover:text-primary",
           )}
         >
-          <span className="flex-1 truncate">{t(entry.labelKey)}</span>
-          <span className="shrink-0 text-tertiary">
-            {t(`tabs.${entry.tab}`)} · {t(entry.groupKey)}
+          <span className="min-w-0 flex-1 truncate py-1">{entry.label ?? t(entry.labelKey)}</span>
+          {entry.checked && <span role="img" className={cn("h-2 w-2 rounded-full border border-current", entry.checked(actions) && "bg-primary")} aria-label={entry.checked(actions) ? t("studio.enabled") : t("studio.disabled")} />}
+          {entry.shortcut && <kbd className="text-muted-foreground">{entry.shortcut}</kbd>}
+          <span className="shrink-0 text-muted-foreground">
+            {[...new Set([t(`tabs.${entry.tab}`), t(entry.groupKey)])].join(" · ")}
           </span>
         </button>
       ))}
@@ -741,9 +787,9 @@ export function CommandSearch({
       return { entry, labels, texts };
     });
   }, [i18n]);
-  const results = useMemo(() => {
+  const matches = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
+    if (!words.length) return COMMANDS;
     const phrase = words.join(" ");
     const rank = (labels: string[]) => {
       if (labels.includes(phrase)) return 0;
@@ -757,10 +803,33 @@ export function CommandSearch({
       .sort((a, b) => a.rank - b.rank)
       .map((item) => item.entry);
   }, [query, index]);
+  const [recent, setRecent] = useState(recentCommands.read);
+  const suggested = !query.trim();
+  const library = useMemo(() => {
+    if (!query.trim()) return false;
+    return searchSymbols(context.actions.symbols, query.trim(),
+      s => s.name ? [s.name] : LANGUAGES.map(lng => i18n.t(`shape.${s.id}`,{lng})), []).length > 0;
+  }, [query, context.actions.symbols, i18n]);
+  const results = useMemo(() => {
+    const entries = matches.filter(e => !e.available || e.available(context.actions));
+    if (!suggested) {
+      if (library) entries.push({ id:"symbols.results",tab:"symbols",groupKey:"ribbon.groups.library",
+        labelKey:"library.search",label:t("studio.symbolResult",{query:query.trim()}),
+        run:({actions})=>actions.searchLibrary(query.trim()) });
+      return entries;
+    }
+    const choices = new Set(["home.editTimeline", "view.fitSelection", "view.previous", "view.outline",
+      ...recent, "view.fitContent", "view.flow", "view.snap", "view.focus", "symbols.library", "view.style"]);
+    return [...choices].flatMap(id=>entries.find(e=>e.id===id) ?? []).slice(0,8);
+  },[matches, suggested, recent, library, context.actions, query, t]);
   const current = Math.min(highlight, Math.max(results.length - 1, 0));
 
   const execute = (entry: CommandEntry) => {
     setQuery("");
+    setHighlight(0);
+    if (entry.id !== "symbols.results" && !entry.id.startsWith("file.") && entry.run)
+      setRecent(recentCommands.push(entry.id));
+    document.querySelector<HTMLElement>("[data-canvas-viewport]")?.focus({preventScroll:true});
     onNavigate(entry.tab);
     entry.run?.(context);
   };
@@ -790,6 +859,8 @@ export function CommandSearch({
       }}
     >
       <SearchResults
+        actions={context.actions}
+        suggested={suggested}
         listId={listId}
         results={results}
         highlight={current}

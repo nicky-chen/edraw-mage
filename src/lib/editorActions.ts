@@ -437,6 +437,11 @@ export interface EditorActions {
   openCapture: (fromFile?:boolean) => void;
   openSpelling: () => void;
   openSmartShape: () => void;
+  frameView: (target: "selection" | "content" | "previous") => void;
+  canRestoreView: boolean;
+  openOutline: () => void;
+  editTimeline: () => void;
+  searchLibrary: (query: string) => void;
 }
 
 const noop = () => undefined;
@@ -579,6 +584,11 @@ const EMPTY_ACTIONS: EditorActions = {
   openCapture: noop,
   openSpelling: noop,
   openSmartShape: noop,
+  frameView: noop,
+  canRestoreView: false,
+  openOutline: noop,
+  editTimeline: noop,
+  searchLibrary: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);
