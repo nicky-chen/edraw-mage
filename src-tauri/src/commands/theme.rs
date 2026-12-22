@@ -12,6 +12,45 @@ use crate::engine::theme::{self, ThemeSummary};
 use crate::error::{AppError, AppResult};
 use crate::store::{EngineState, SharedState};
 
+fn requested_scheme(
+    req: &ThemeRequest,
+    current: Option<&AppliedTheme>,
+) -> AppResult<(&'static theme::Scheme, u32)> {
+    let theme = theme::find(&req.theme)
+        .ok_or_else(|| AppError::InvalidInput(format!("没有名为 {} 的主题", req.theme)))?;
+    theme::resolve_scheme(theme, current, req.scheme)
+}
+
+/// 仅读取当前页。使用与正式套用相同的配色及保护规则，不动选择、历史与数据库。
+pub fn handle_theme_preview(
+    state: &mut EngineState,
+    req: ThemeRequest,
+) -> AppResult<crate::engine::dto::PagePreview> {
+    let editor = state
+        .editor
+        .as_ref()
+        .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
+    let (scheme, _) = requested_scheme(&req, editor.doc.theme.as_ref())?;
+    let mut page = super::active_page(editor)?.clone();
+    let changes = theme::apply(&page, scheme);
+    crate::engine::ops::apply_elements(&mut page.elements, &changes.elements);
+    Ok(super::doc::page_preview(
+        state,
+        editor.doc.active_page,
+        &page,
+        super::field_context(state, &editor.doc)?,
+    ))
+}
+
+#[tauri::command]
+pub fn theme_preview(
+    state: State<'_, SharedState>,
+    req: ThemeRequest,
+) -> AppResult<crate::engine::dto::PagePreview> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_theme_preview(&mut guard, req)
+}
+
 /// 给当前页套用内置主题的某一组配色方案（可撤销）：形状填充按先后轮换取色，描边 / 文字 / 连接线
 /// 换成方案的颜色。方案不给时沿用文档当前记的（换了主题就用第 0 组）。
 /// 文档同时记住这次的主题与方案：与页面颜色是同一步撤销，也随文档落库。
@@ -19,10 +58,7 @@ pub fn handle_theme_apply(state: &mut EngineState, req: ThemeRequest) -> AppResu
     let zoom = req.zoom;
     {
         let editor = editor_of_mut(state)?;
-        let theme = theme::find(&req.theme)
-            .ok_or_else(|| AppError::InvalidInput(format!("没有名为 {} 的主题", req.theme)))?;
-        let (scheme, scheme_index) =
-            theme::resolve_scheme(theme, editor.doc.theme.as_ref(), req.scheme)?;
+        let (scheme, scheme_index) = requested_scheme(&req, editor.doc.theme.as_ref())?;
         let page = editor
             .doc
             .pages
@@ -180,6 +216,29 @@ mod tests {
             .theme
             .as_ref()
             .map(|theme| (theme.id.clone(), theme.scheme))
+    }
+
+    #[test]
+    fn preview_matches_apply_without_altering_the_editor() {
+        let mut state = state_with_rect();
+        let before = serde_json::to_value(scene_of(&state)).unwrap();
+        let request = |scheme| ThemeRequest {
+            theme: "business".into(),
+            scheme: Some(scheme),
+            zoom: 1.0,
+        };
+        let preview = handle_theme_preview(&mut state, request(1)).unwrap();
+        assert!(handle_theme_preview(&mut state, request(999)).is_err());
+        assert_eq!(serde_json::to_value(scene_of(&state)).unwrap(), before);
+        let applied = handle_theme_apply(&mut state, request(1)).unwrap();
+        assert_eq!(
+            serde_json::to_value(preview.items).unwrap(),
+            serde_json::to_value(applied.items).unwrap()
+        );
+        assert_eq!(
+            applied.history.unwrap().undo.len(),
+            before["history"]["undo"].as_array().unwrap().len() + 1
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@ import {
   appSettingsGet,
   appSettingsSet,
   applyTheme,
+  previewTheme,
   arrangeElements,
   assetGet,
   clipboardAction,
@@ -410,6 +411,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await pageAction({ action: { kind: "resize", width: 1000, height: 700 }, zoom });
     await pageAction({ action: { kind: "background", color: "#fff8ef" }, zoom });
     await copyStyle({ source: "a", targets: ["b"], zoom });
+    await previewTheme({ theme: "business", zoom, scheme: 1 });
     await applyTheme({ theme: "business", zoom });
     await themeCatalog();
     await fontFamilies();
@@ -461,6 +463,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["page", { req: { action: { kind: "resize", width: 1000, height: 700 }, zoom } }],
       ["page", { req: { action: { kind: "background", color: "#fff8ef" }, zoom } }],
       ["style_copy", { req: { source: "a", targets: ["b"], zoom } }],
+      ["theme_preview", { req: { theme: "business", zoom, scheme: 1 } }],
       ["theme_apply", { req: { theme: "business", zoom } }],
       ["theme_catalog", undefined],
       ["font_families", undefined],

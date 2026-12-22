@@ -18,6 +18,7 @@ import { TimelineEditor } from "./TimelineEditor";
 import { TimelineDialog } from "@/ribbon/TimelineDialog";
 import { ShapeDataPanel } from "./ShapeDataPanel";
 import { SlidesPanel } from "./SlidesPanel";
+import { ThemeStudio } from "./ThemeStudio";
 import { PagePreviewStrip } from "./PagePreviewStrip";
 import { readGridNumbers } from "@/lib/gridSettings";
 import { GridSetupDialog } from "@/ribbon/GridSetup";
@@ -423,6 +424,7 @@ export function EditorView({
   const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
   const [formulaOpen, setFormulaOpen] = useState<{id?:string;spec?:FormulaSpec}>();
   const [mapOpen, setMapOpen] = useState(false);
+  const [themeStudio, setThemeStudio] = useState(false);
   const [editTimeline, setEditTimeline] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [materialRevision, resetMaterials] = useState(0);
@@ -1650,6 +1652,7 @@ export function EditorView({
       setRailActive("outline");
       revealLeft();
     },
+    openThemeStudio: () => setThemeStudio(true),
     searchLibrary: (query) => {
       setSymbolSearch({query});
       setRailActive("symbols");
@@ -2017,6 +2020,9 @@ export function EditorView({
         />
         {smartOpen && scene?.selection?.smart && (
           <SmartShapeDialog info={scene.selection.smart} close={() => setSmartOpen(false)} />
+        )}
+        {themeStudio && scene && themes.length > 0 && (
+          <ThemeStudio key={scene.page.id} scene={scene} close={() => setThemeStudio(false)} />
         )}
         {layoutOpen&&<LayoutDialog close={()=>setLayoutOpen(false)}/>}
         {vectorOpen && <VectorTextDialog close={() => setVectorOpen(false)} />}

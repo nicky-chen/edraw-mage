@@ -2984,6 +2984,16 @@
     "statusStyle": "開啟樣式面板",
     "symbolResult": "在圖庫檢視「{{query}}」",
     "enabled": "已開啟",
-    "disabled": "已關閉"
+    "disabled": "已關閉",
+    "tryTheme": "主題試色",
+    "compareTheme": "並排比較",
+    "keepTheme": "固定為對照",
+    "restorePaper": "對照原圖",
+    "original": "原圖",
+    "previewLoading": "正在試色…",
+    "previewError": "暫時無法預覽，請重試。",
+    "previewRetry": "重試",
+    "previewOnly": "僅預覽，套用後只變更目前頁面的配色。",
+    "emptyTheme": "目前頁面沒有圖形，套用後可使用這套主題的快速樣式。"
   }
 }

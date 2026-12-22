@@ -2984,6 +2984,16 @@
     "statusStyle": "Open style panel",
     "symbolResult": "Find “{{query}}” in symbols",
     "enabled": "On",
-    "disabled": "Off"
+    "disabled": "Off",
+    "tryTheme": "Try themes",
+    "compareTheme": "Compare",
+    "keepTheme": "Pin for comparison",
+    "restorePaper": "Compare with original",
+    "original": "Original",
+    "previewLoading": "Preparing preview…",
+    "previewError": "Preview unavailable. Try again.",
+    "previewRetry": "Retry",
+    "previewOnly": "Preview only. Applying changes the colors on this page.",
+    "emptyTheme": "This page is empty. Apply to use these quick styles."
   }
 }

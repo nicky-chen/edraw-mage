@@ -2984,6 +2984,16 @@
     "statusStyle": "打开样式面板",
     "symbolResult": "在图库查看「{{query}}」",
     "enabled": "已开启",
-    "disabled": "已关闭"
+    "disabled": "已关闭",
+    "tryTheme": "主题试色",
+    "compareTheme": "并排对比",
+    "keepTheme": "固定为对照",
+    "restorePaper": "对照原图",
+    "original": "原图",
+    "previewLoading": "正在试色…",
+    "previewError": "暂时无法预览，请重试。",
+    "previewRetry": "重试",
+    "previewOnly": "仅预览，应用后只更改当前页的配色。",
+    "emptyTheme": "当前页没有图形，应用后可使用这套主题的快速样式。"
   }
 }

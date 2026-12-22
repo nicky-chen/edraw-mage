@@ -58,6 +58,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::style::text_commit,
         commands::style::text_style_set,
         commands::style::style_copy,
+        commands::theme::theme_preview,
         commands::theme::theme_apply,
         commands::theme::theme_catalog,
         commands::theme::font_families,
@@ -486,6 +487,10 @@ mod tests {
             (
                 "style_copy",
                 json!({ "req": { "source": "", "targets": [], "zoom": 1.0 } }),
+            ),
+            (
+                "theme_preview",
+                json!({ "req": { "theme": "business", "zoom": 1.0 } }),
             ),
             (
                 "theme_apply",

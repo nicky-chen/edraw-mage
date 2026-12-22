@@ -545,11 +545,58 @@ pub fn tint_shade(color: &str, amount: f64) -> Option<String> {
     Some(format!("#{:02x}{:02x}{:02x}", mix(r), mix(g), mix(b)))
 }
 
+/// sRGB 的相对亮度。这里只对已知、不透明的背景判断，渐变、图案和图片不猜底色。
+fn luminance(color: &str) -> Option<f64> {
+    let (r, g, b, 255) = parse_color(color)? else {
+        return None;
+    };
+    let linear = |byte: u8| {
+        let c = f64::from(byte) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    Some(0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b))
+}
+
+fn contrast(a: f64, b: f64) -> f64 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// 普通文字对比度达到 4.5 时沿用主题色，否则选对比度较高的黑或白。
+pub(super) fn readable_ink<'a>(preferred: &'a str, background: &str) -> &'a str {
+    let (Some(ink), Some(paper)) = (luminance(preferred), luminance(background)) else {
+        return preferred;
+    };
+    if contrast(ink, paper) >= 4.5 {
+        preferred
+    } else if contrast(0.0, paper) > contrast(1.0, paper) {
+        "#000000"
+    } else {
+        "#ffffff"
+    }
+}
+
+fn fill_ink<'a>(preferred: &'a str, fill: &Fill, paper: Option<&str>) -> &'a str {
+    let background = match fill.kind {
+        FillKind::Solid if fill.opacity == 1.0 => fill.color.as_deref(),
+        FillKind::None => paper,
+        _ => None,
+    };
+    background.map_or(preferred, |bg| readable_ink(preferred, bg))
+}
+
 /// 给整页套用主题，返回变更集（没有任何变化时为空变更）。
 ///
 /// 保护清单里锁了「主题」的元素不重新着色（照原样留在变更集里，撤销时不受影响），也不占形状的
 /// 取色序号——其余形状的取色顺序与它不在时一样。
 pub fn apply(page: &Page, theme: &Scheme) -> ChangeSet {
+    let paper = page
+        .background_image
+        .is_none()
+        .then(|| page.background.as_deref().unwrap_or("#ffffff"));
     let mut shape_index = 0usize;
     let updated: Vec<Element> = page
         .elements
@@ -584,16 +631,22 @@ pub fn apply(page: &Page, theme: &Scheme) -> ChangeSet {
                     shape_index += 1;
                     shape.style.stroke.color = theme.line.to_string();
                     if let Some(text) = &mut shape.text {
-                        text.style.color = theme.text.to_string();
+                        text.style.color =
+                            fill_ink(theme.text, &shape.style.fill, paper).to_string();
                     }
                 }
                 super::model::Element::Connector(connector) => {
                     connector.style.color = theme.connector.to_string();
                     if let Some(text) = &mut connector.text {
-                        text.style.color = theme.text.to_string();
+                        text.style.color = paper
+                            .map_or(theme.text, |bg| readable_ink(theme.text, bg))
+                            .to_string();
                     }
                 }
-                super::model::Element::Text(text) => text.text.style.color = theme.text.to_string(),
+                super::model::Element::Text(text) => {
+                    text.text.style.color =
+                        fill_ink(theme.text, &text.style.fill, paper).to_string()
+                }
                 // 图片有边框才跟着主题的线条色走（没边框的不留一笔看不见的改动）
                 super::model::Element::Image(image) => {
                     if image.style.stroke.width > 0.0 {
@@ -955,7 +1008,7 @@ pub fn quick_styles(scheme: &Scheme) -> QuickStyleCatalog {
 
     // 文本框的边框：线宽 0 = 没有边框
     let no_border = || ink(main, 0.0, DashStyle::Solid);
-    let text_styles = vec![
+    let mut text_styles = vec![
         quick_style("plain", Fill::none(), no_border(), text, None),
         quick_style(
             "tint",
@@ -1023,6 +1076,10 @@ pub fn quick_styles(scheme: &Scheme) -> QuickStyleCatalog {
         ),
     ];
 
+    // 仅修正内置预设；用户手动保存的样式由 capture_style 原样保留。
+    for style in shape.iter_mut().chain(&mut text_styles) {
+        style.text = fill_ink(&style.text, &style.fill, None).to_owned();
+    }
     QuickStyleCatalog {
         shape,
         connector,
@@ -1072,6 +1129,29 @@ mod tests {
             Element::Shape(shape) => shape,
             _ => panic!("不是形状"),
         }
+    }
+
+    #[test]
+    fn solid_theme_and_quick_style_text_is_readable() {
+        let check = |text: &str, fill: &str| {
+            let ratio = contrast(luminance(text).unwrap(), luminance(fill).unwrap());
+            assert!(ratio >= 4.5, "{text} on {fill}: {ratio}");
+        };
+        for scheme in THEMES.iter().flat_map(|theme| theme.schemes) {
+            for color in scheme.fills {
+                check(readable_ink(scheme.text, color), color);
+            }
+            let styles = quick_styles(scheme);
+            for style in styles.shape.iter().chain(&styles.text) {
+                if style.fill.kind == FillKind::Solid && style.fill.opacity == 1.0 {
+                    check(&style.text, style.fill.color.as_deref().unwrap());
+                }
+            }
+        }
+        assert_eq!(readable_ink("#1f2d3d", "#e8f1fd"), "#1f2d3d");
+        assert_eq!(readable_ink("#1f2d3d", "#0b5ed7"), "#ffffff");
+        assert_eq!(readable_ink("#1f2d3d", "#800b5ed7"), "#1f2d3d");
+        assert_eq!(readable_ink("#ffffff", "#ffffff"), "#000000");
     }
 
     #[test]
@@ -1404,6 +1484,17 @@ mod tests {
                     let Some(fill) = preset.fill.flat_color() else {
                         continue;
                     };
+                    // 纯色按相对亮度比验证。直接累加 RGB 会把黑字配绿色误判成难读。
+                    if preset.fill.kind == FillKind::Solid && preset.fill.opacity == 1.0 {
+                        assert!(
+                            contrast(luminance(fill).unwrap(), luminance(&preset.text).unwrap())
+                                >= 4.5,
+                            "{name} {kind} {}: {} on {fill}",
+                            preset.id,
+                            preset.text
+                        );
+                        continue;
+                    }
                     // 渐变取两端亮度的平均（文字压在渐变的中间）
                     let fill_luma = match &preset.fill.gradient {
                         Some(gradient) => (luma(fill) + luma(&gradient.to)) / 2,

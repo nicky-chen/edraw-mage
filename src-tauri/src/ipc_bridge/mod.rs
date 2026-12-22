@@ -156,6 +156,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("style_copy", |state, body| {
             bridge(state, body, "req", commands::style::handle_style_copy)
         }),
+        ("theme_preview", |state, body| {
+            bridge(state, body, "req", commands::theme::handle_theme_preview)
+        }),
         ("theme_apply", |state, body| {
             bridge(state, body, "req", commands::theme::handle_theme_apply)
         }),

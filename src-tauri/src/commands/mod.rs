@@ -98,6 +98,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "doc_open",
     "doc_close",
     "style_copy",
+    "theme_preview",
     "theme_apply",
     "theme_catalog",
     "font_families",

@@ -442,6 +442,7 @@ export interface EditorActions {
   openOutline: () => void;
   editTimeline: () => void;
   searchLibrary: (query: string) => void;
+  openThemeStudio: () => void;
 }
 
 const noop = () => undefined;
@@ -589,6 +590,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openOutline: noop,
   editTimeline: noop,
   searchLibrary: noop,
+  openThemeStudio: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

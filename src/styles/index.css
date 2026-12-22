@@ -639,3 +639,13 @@ body:has([data-present]),
   [data-editor-stage] > [role="toolbar"] button { transition: background-color 150ms ease, color 150ms ease; }
 }
 @keyframes tool-appear { from { opacity: .35; } to { opacity: 1; } }
+
+.theme-studio { width: min(72rem, 95vw); height: min(46rem, 90vh); }
+.theme-choices { width: 10rem; }
+.theme-papers [data-color-paper] > svg { @apply w-full shadow-sm; }
+.theme-studio :is(select,button):focus-visible { @apply outline outline-2 outline-primary outline-offset-1; }
+@media (max-width: 850px) {
+  .theme-papers { flex-direction: column; }
+  .theme-choices { width: 6rem; }
+  .theme-choices button { flex-direction: column; gap: .125rem; text-align: center; }
+}

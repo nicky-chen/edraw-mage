@@ -357,6 +357,11 @@ export function copyStyle(req: StyleCopyRequest): Promise<SceneDto> {
   return call<SceneDto>("style_copy", { req });
 }
 
+/** 使用与套用主题一致的引擎结果预览当前页，不改变文档。 */
+export function previewTheme(req: ThemeRequest): Promise<PagePreview> {
+  return call<PagePreview>("theme_preview", { req });
+}
+
 /** 给当前页套用内置主题（按 id）。 */
 export function applyTheme(req: ThemeRequest): Promise<SceneDto> {
   return call<SceneDto>("theme_apply", { req });

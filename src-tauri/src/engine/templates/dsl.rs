@@ -77,13 +77,6 @@ pub(crate) enum Paint {
     None,
 }
 
-impl Paint {
-    /// 压在深色填充上的文字要反白。
-    fn is_dark(self) -> bool {
-        matches!(self, Self::Strong | Self::Deep)
-    }
-}
-
 /// 一段文字：内容加样式。图形里的文字、独立文字框、表格格子共用。
 #[derive(Debug, Clone)]
 pub(crate) struct TextSpec {
@@ -466,12 +459,11 @@ impl Sketch {
             style.v_align = v_align;
         }
         style.list = spec.list;
-        // 压在深色填充上的文字反白，其余用主题的文字色
-        style.color = if background.is_dark() {
-            self.color_of(Paint::Default)
-        } else {
-            self.theme.default_scheme().text.to_string()
+        let paper = match background {
+            Paint::None => self.color_of(Paint::Default),
+            _ => self.color_of(background),
         };
+        style.color = theme::readable_ink(self.theme.default_scheme().text, &paper).to_owned();
         style
     }
 
