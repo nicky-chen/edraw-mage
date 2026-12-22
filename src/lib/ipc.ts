@@ -442,7 +442,7 @@ export function preloadDocument() {
   if (startupDocument) return;
   // 两个请求共用引擎锁。先读取轻量的标签列表，避免它排在整页解码之后。
   startupList = call<DocumentMeta[]>("doc_list");
-  const restore = () => call<SceneDto | null>("doc_restore", { compact: true });
+  const restore = () => call<SceneDto | null>("doc_restore", { compact: true, flat: true });
   startupDocument = startupList.then(restore, restore);
   // 模块可能在请求失败后才加载完成，保留原 Promise 让会话照常处理错误。
   void startupDocument.catch(() => {});
@@ -452,7 +452,7 @@ export function preloadDocument() {
 export async function restoreDocument(): Promise<SceneDto | null> {
   const pending = startupDocument;
   startupDocument = undefined;
-  const scene = await (pending ?? call<SceneDto | null>("doc_restore", { compact: true }));
+  const scene = await (pending ?? call<SceneDto | null>("doc_restore", { compact: true, flat: true }));
   return scene ? expandScene(scene) : null;
 }
 
@@ -460,7 +460,13 @@ export async function restoreDocument(): Promise<SceneDto | null> {
 function expandScene(scene: SceneDto): SceneDto {
   if (!scene.instances) return scene;
   const { instances, items, ...header } = scene;
-  const expanded = instances.map(([slot, id, x, y, bounds, number, line]) => {
+  const expanded = instances.map((row) => {
+    const [slot, id, x, y] = row;
+    const bounds = row.length === 10
+      ? { min_x: row[4], min_y: row[5], max_x: row[6], max_y: row[7] }
+      : row[4];
+    const number = row.length === 10 ? row[8] : row[5];
+    const line = row.length === 10 ? row[9] : row[6];
     const template = items[slot];
     const item = { ...template, id, x, y };
     if (bounds) item.paint_bounds = bounds;
@@ -490,7 +496,7 @@ export function docList(): Promise<DocumentMeta[]> {
  * @public 同上：界面接入后由标签条 / 「打开」对话框调用。
  */
 export async function docOpen(req: DocOpenRequest): Promise<DocOpenResult> {
-  const result = await call<DocOpenResult>("doc_open", { req, compact: true });
+  const result = await call<DocOpenResult>("doc_open", { req, compact: true, flat: true });
   return { ...result, scene: expandScene(result.scene) };
 }
 

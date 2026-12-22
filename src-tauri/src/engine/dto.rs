@@ -193,15 +193,31 @@ pub struct SceneDto {
 /// 样本下标、id、位置、绘制范围、页内编号、单行原文与排版结果。位置和文字宽度均由引擎提供。
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/SceneInstance.ts")]
-pub struct SceneInstance(
-    pub u32,
-    pub String,
-    pub f64,
-    pub f64,
-    pub Option<Bounds>,
-    pub Option<u32>,
-    pub Option<(String, f64, f64, f64)>,
-);
+#[serde(untagged)]
+pub enum SceneInstance {
+    Classic(
+        u32,
+        String,
+        f64,
+        f64,
+        Option<Bounds>,
+        Option<u32>,
+        Option<(String, f64, f64, f64)>,
+    ),
+    // 有绘制范围时，把四个坐标直接放进同一行，保留全部浮点精度。
+    Flat(
+        u32,
+        String,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        Option<u32>,
+        Option<(String, f64, f64, f64)>,
+    ),
+}
 
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/SceneInteraction.ts")]

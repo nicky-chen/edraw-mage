@@ -227,7 +227,7 @@ pub fn doc_list(state: State<'_, SharedState>) -> AppResult<Vec<DocumentMeta>> {
 
 /// 只减少打开时的传输，不修改引擎的常驻场景。保留全部样式字段进行相等比较，
 /// 不用哈希代替相等。仅回看最近 16 个不同样本，样式全不同时也保持线性。
-pub(crate) fn pack_scene(scene: &mut SceneDto) {
+pub(crate) fn pack_scene(scene: &mut SceneDto, flat: bool) {
     if scene.items.len() < 1000 {
         return;
     }
@@ -262,7 +262,13 @@ pub(crate) fn pack_scene(scene: &mut SceneDto) {
                 templates.push(item);
                 templates.len() - 1
             });
-        instances.push(SceneInstance(slot as u32, id, x, y, bounds, number, text));
+        let slot = slot as u32;
+        instances.push(match bounds {
+            Some(b) if flat => SceneInstance::Flat(
+                slot, id, x, y, b.min_x, b.min_y, b.max_x, b.max_y, number, text,
+            ),
+            _ => SceneInstance::Classic(slot, id, x, y, bounds, number, text),
+        });
     }
     scene.items = templates;
     scene.instances = Some(instances);
@@ -273,12 +279,13 @@ pub fn doc_open(
     state: State<'_, SharedState>,
     req: DocOpenRequest,
     compact: Option<bool>,
+    flat: Option<bool>,
 ) -> AppResult<DocOpenResult> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     let mut result = handle_doc_open(&mut guard, req)?;
     drop(guard);
     if compact == Some(true) {
-        pack_scene(&mut result.scene);
+        pack_scene(&mut result.scene, flat == Some(true));
     }
     Ok(result)
 }
@@ -305,13 +312,14 @@ pub fn scene_get(state: State<'_, SharedState>, req: SceneRequest) -> AppResult<
 pub fn doc_restore(
     state: State<'_, SharedState>,
     compact: Option<bool>,
+    flat: Option<bool>,
 ) -> AppResult<Option<SceneDto>> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     let mut result = handle_doc_restore(&mut guard)?;
     drop(guard);
     if compact == Some(true) {
         if let Some(scene) = &mut result {
-            pack_scene(scene);
+            pack_scene(scene, flat == Some(true));
         }
     }
     Ok(result)
@@ -322,6 +330,49 @@ mod tests {
     use super::*;
     use crate::engine::dto::{InsertShapeRequest, PageAction, PageRequest};
     use crate::engine::model::ShapeKind;
+
+    #[test]
+    fn flat_instances_keep_bounds_and_fall_back_for_missing_bounds() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let mut scene = crate::commands::edit::handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x: 11.125,
+                y: 17.25,
+                width: 42.5,
+                height: 31.,
+                zoom: 1.,
+                stencil: None,
+                within: None,
+                exact: None,
+                square: None,
+            },
+        )
+        .unwrap();
+        let sample = scene.items[0].clone();
+        let b = sample.paint_bounds.unwrap();
+        scene.items.resize(1000, sample.clone());
+        scene.items[1].paint_bounds = None;
+        let mut old = scene.clone();
+        pack_scene(&mut old, false);
+        pack_scene(&mut scene, true);
+        assert_eq!(scene.items, old.items);
+        assert_eq!(scene.items.len(), 1);
+        let rows = serde_json::to_value(&scene.instances).unwrap();
+        let classic = serde_json::to_value(&old.instances).unwrap();
+        assert_eq!(rows[1], classic[1]);
+        assert_eq!(rows[0].as_array().unwrap().len(), 10);
+        assert_eq!(classic[0][4], serde_json::to_value(b).unwrap());
+        assert_eq!(rows[0][1], sample.id);
+        assert_eq!(rows[0][4], b.min_x);
+        assert_eq!(rows[0][5], b.min_y);
+        assert_eq!(rows[0][6], b.max_x);
+        assert_eq!(rows[0][7], b.max_y);
+        assert_eq!(rows[0][8], classic[0][5]);
+        assert_eq!(rows[0][9], classic[0][6]);
+    }
 
     #[test]
     fn pages_render_previews_every_page_without_switching() {

@@ -4,4 +4,4 @@ import type { Bounds } from "./Bounds";
 /**
  * 样本下标、id、位置、绘制范围、页内编号、单行原文与排版结果。位置和文字宽度均由引擎提供。
  */
-export type SceneInstance = [number, string, number, number, Bounds | null, number | null, [string, number, number, number] | null];
+export type SceneInstance = [number, string, number, number, Bounds | null, number | null, [string, number, number, number] | null] | [number, string, number, number, number, number, number, number, number | null, [string, number, number, number] | null];

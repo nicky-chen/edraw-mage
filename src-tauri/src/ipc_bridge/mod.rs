@@ -67,7 +67,7 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             drop(guard);
             if body["compact"] == true {
                 if let Some(scene) = &mut result {
-                    commands::doc::pack_scene(scene);
+                    commands::doc::pack_scene(scene, body["flat"] == true);
                 }
             }
             Ok(serde_json::to_vec(&result)?)
@@ -84,7 +84,7 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             let mut result = commands::doc::handle_doc_open(&mut guard, req)?;
             drop(guard);
             if body["compact"] == true {
-                commands::doc::pack_scene(&mut result.scene);
+                commands::doc::pack_scene(&mut result.scene, body["flat"] == true);
             }
             Ok(serde_json::to_vec(&result)?)
         }),

@@ -119,7 +119,7 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
     expect(next).not.toHaveBeenCalled();
     expect(await restoreDocument()).toBeNull();
     expect(next).toHaveBeenCalledTimes(1);
-    expect(sentBody(next)).toEqual({ compact: true });
+    expect(sentBody(next)).toEqual({ compact: true, flat: true });
     const list = stubFetch(true, 200, []);
     expect(await docList()).toEqual([]);
     expect(list).toHaveBeenCalledTimes(1);
@@ -141,7 +141,7 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
         { text: [{ content: "换" }, { content: "行" }], raw_text: "换\n行" },
       ],
       instances: [
-        [0, "a", 80, 3, null, 0, ["甲", 2, 1, 12]],
+        [0, "a", 80, 3, -1.25, 0, 82.375, 14, 0, ["甲", 2, 1, 12]],
         [1, "b", 40, 4, null, null, null],
         [0, "c", 30, 5, { min_x: 7 }, 101, ["乙", 4, 5, 19]],
       ],
@@ -152,6 +152,8 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
     expect(scene?.items.map((i) => [i.id, i.x, i.shape_number, i.raw_text])).toEqual([
       ["a", 80, 0, "甲"], ["b", 40, undefined, "换\n行"], ["c", 30, 101, "乙"],
     ]);
+    expect(scene?.items[0].paint_bounds).toEqual({ min_x: -1.25, min_y: 0, max_x: 82.375, max_y: 14 });
+    expect(scene?.items[1].paint_bounds).toBeUndefined();
     expect(scene?.items[2]).toMatchObject({
       fill: "#215b77", paint_bounds: { min_x: 7 },
       text: [{ content: "乙", x: 4, y: 5, width: 19, style: { bold: true } }],
@@ -159,7 +161,7 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
     const fetchMock = stubFetch(true, 200, { scene: packed, docs: [] });
     const req = { id: "doc", zoom: 1 };
     expect((await docOpen(req)).scene).toEqual(scene);
-    expect(sentBody(fetchMock)).toEqual({ req, compact: true });
+    expect(sentBody(fetchMock)).toEqual({ req, compact: true, flat: true });
   });
 
   it("按 Tauri invoke 的参数约定 POST /ipc/:command", async () => {
@@ -468,7 +470,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["library_edit",{req:{kind:"create",name:"图库"}}],
       ["symbol_save", { req: { ids: ["a"], name: "方框" } }],
       ["symbol_remove", { req: { symbol: "my_library/box" } }],
-      ["doc_restore", { compact: true }],
+      ["doc_restore", { compact: true, flat: true }],
     ]);
   });
 
