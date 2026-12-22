@@ -20,6 +20,7 @@ import {
   connectedShapeInsert,
   connectorInsert,
   copyStyle,
+  docList,
   docOpen,
   docStats,
   exportPdf,
@@ -45,6 +46,7 @@ import {
   redoToScene,
   pickImageFile,
   replaceImage,
+  preloadDocument,
   restoreDocument,
   selectAllElements,
   selectByKind,
@@ -102,6 +104,34 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("启动预读只消费一次，后续恢复重新读取当前状态", async () => {
+    const first = stubFetch(true, 200, { items: [], doc: { id: "first" } });
+    first.mockResolvedValueOnce({ ok: true, status: 200, json: async () => [{ id: "first" }] });
+    preloadDocument();
+    preloadDocument();
+    expect(await docList()).toEqual([{ id: "first" }]);
+    expect(first).toHaveBeenCalledTimes(2);
+    expect(first.mock.calls.map(c => c[0])).toEqual(["/ipc/doc_list", "/ipc/doc_restore"]);
+    const next = stubFetch(true, 200, null);
+    expect((await restoreDocument())?.doc.id).toBe("first");
+    expect(next).not.toHaveBeenCalled();
+    expect(await restoreDocument()).toBeNull();
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(sentBody(next)).toEqual({ compact: true });
+    const list = stubFetch(true, 200, []);
+    expect(await docList()).toEqual([]);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("预读失败交给会话报告，下一次恢复能重试", async () => {
+    stubFetch(false, 400, { code: "invalid_input", message: "读取失败" });
+    preloadDocument();
+    await expect(docList()).rejects.toBeInstanceOf(IpcError);
+    await expect(restoreDocument()).rejects.toBeInstanceOf(IpcError);
+    stubFetch(true, 200, null);
+    expect(await restoreDocument()).toBeNull();
   });
 
   it("打开和恢复按实例顺序还原样式、编号、文字与独立位置", async () => {

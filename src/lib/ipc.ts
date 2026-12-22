@@ -434,9 +434,25 @@ export function symbolRemove(req: SymbolRemoveRequest): Promise<void> {
   return call<void>("symbol_remove", { req });
 }
 
-/** 启动恢复：读回标签条上最后打开的那一份文档；没有开着（收起时留着）的文档返回 null。 */
+let startupDocument: Promise<SceneDto | null> | undefined;
+let startupList: Promise<DocumentMeta[]> | undefined;
+
+/** 读取偏好后，趁语言和界面模块还在加载时启动引擎恢复。由首次会话接管结果和错误。 */
+export function preloadDocument() {
+  if (startupDocument) return;
+  // 两个请求共用引擎锁。先读取轻量的标签列表，避免它排在整页解码之后。
+  startupList = call<DocumentMeta[]>("doc_list");
+  const restore = () => call<SceneDto | null>("doc_restore", { compact: true });
+  startupDocument = startupList.then(restore, restore);
+  // 模块可能在请求失败后才加载完成，保留原 Promise 让会话照常处理错误。
+  void startupDocument.catch(() => {});
+}
+
+/** 只消费一次预读，后续恢复重新向引擎取当前文档。 */
 export async function restoreDocument(): Promise<SceneDto | null> {
-  const scene = await call<SceneDto | null>("doc_restore", { compact: true });
+  const pending = startupDocument;
+  startupDocument = undefined;
+  const scene = await (pending ?? call<SceneDto | null>("doc_restore", { compact: true }));
   return scene ? expandScene(scene) : null;
 }
 
@@ -464,7 +480,9 @@ function expandScene(scene: SceneDto): SceneDto {
  * @public 文档标签的 IPC 包装先随基线提供，界面接入前还没有调用方（knip 认 @public）。
  */
 export function docList(): Promise<DocumentMeta[]> {
-  return call<DocumentMeta[]>("doc_list");
+  const pending = startupList;
+  startupList = undefined;
+  return pending ?? call<DocumentMeta[]>("doc_list");
 }
 
 /**

@@ -75,21 +75,23 @@ impl SceneGraph {
             leaves: HashMap::with_capacity(items.len()),
         };
         if !items.is_empty() {
-            tree.branch(&mut (0..items.len()).collect::<Vec<_>>(), None);
+            // 分区会反复比较候选范围。只在建树时连续存放边界，避免来回访问大渲染项。
+            let mut slots: Vec<_> = items.iter().map(area).enumerate().collect();
+            tree.branch(&mut slots, None);
         }
         tree
     }
-    fn branch(&mut self, slots: &mut [usize], parent: Option<usize>) -> usize {
+    fn branch(&mut self, slots: &mut [(usize, Bounds)], parent: Option<usize>) -> usize {
         let i = self.nodes.len();
-        let slot = slots[0];
-        let bounds = slots
-            .iter()
-            .map(|&s| area(&self.items[s].1))
-            .reduce(Bounds::union)
-            .unwrap();
+        let slot = slots[0].0;
+        let bounds = slots.iter().map(|&(_, b)| b).reduce(Bounds::union).unwrap();
         self.nodes.push(Node {
             area: bounds,
-            content: self.items[slot].1.within_content(None),
+            content: if slots.len() == 1 {
+                self.items[slot].1.within_content(None)
+            } else {
+                bounds
+            },
             parent,
             children: None,
             slot,
@@ -98,8 +100,7 @@ impl SceneGraph {
             self.leaves.insert(self.items[slot].1.id.clone(), i);
         } else {
             let horizontal = bounds.width() >= bounds.height();
-            let center = |&s: &usize| {
-                let b = area(&self.items[s].1);
+            let center = |&(_, b): &(usize, Bounds)| {
                 if horizontal {
                     b.min_x + b.max_x
                 } else {
