@@ -889,6 +889,10 @@
     "searchPlaceholder": "搜尋範本名稱、標題或關鍵字",
     "search": "搜尋",
     "newBadge": "NEW",
+    "previewTemplate": "預覽{{name}}",
+    "previousTemplate": "上一個範本",
+    "nextTemplate": "下一個範本",
+    "useTemplate": "使用範本",
     "featuredTemplates": "精選範本",
     "personalTemplates": "個人範本",
     "category": {

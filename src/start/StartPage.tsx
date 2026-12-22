@@ -1,6 +1,7 @@
 import {ProjectContext,Records} from "@/components/Projects";
 import {AiContext,AiWorkspace} from "@/components/LocalAi";
-import {Sparkles,Ellipsis} from "lucide-react";
+import { Modal } from "@/components/ui/Modal";
+import {Sparkles,Ellipsis,ZoomIn,ChevronLeft,ChevronRight} from "lucide-react";
 import {
   Fragment,
   useContext,
@@ -10,6 +11,7 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type ChangeEvent,
+  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -224,32 +226,74 @@ interface CardItem {
   summary: TemplateSummary | null;
 }
 
-function TemplateCard({
-  item,
-  name,
-  busy,
-  onOpen,
-}: {
+// 用实际排布确定上下行，响应式列数改变时也能保留相同的列。
+function moveCard(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
+  if (!(event.target instanceof HTMLButtonElement)) return;
+  const keys = ["Home", "End", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+  if (!keys.includes(event.key)) return;
+  const cards = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(
+    'button:not(:disabled):not([data-preview]):not([aria-disabled="true"])',
+  ));
+  const current = cards.indexOf(event.target);
+  if (current < 0) return;
+  const firstRow = cards[0].getBoundingClientRect().top;
+  const nextRow = cards.findIndex((b) => b.getBoundingClientRect().top > firstRow + 1);
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    event.preventDefault();
+    if (nextRow < 0 || (event.key === "ArrowUp" ? current < nextRow : current >= cards.length - (cards.length % nextRow || nextRow))) return;
+  }
+  const columns = nextRow < 0 ? cards.length : nextRow;
+  const next = [0, cards.length - 1, current - 1, current + 1, current - columns, current + columns][keys.indexOf(event.key)];
+  event.preventDefault();
+  cards[Math.max(0, Math.min(next, cards.length - 1))].focus();
+}
+
+function TemplateCard({ item, name, busy, onOpen, onPreview }: {
   item: CardItem;
   name: string;
   busy: boolean;
   onOpen: (id: string) => void;
+  onPreview: (id: string, button: HTMLButtonElement) => void;
 }) {
+  const {t} = useTranslation();
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
   const placeholder = PLACEHOLDER_TEMPLATES.findIndex((id) => id === item.id);
+  const label = t("start.previewTemplate",{name});
   return (
-    <Card
-      label={name}
-      title={name}
-      onClick={() => onOpen(item.id)}
-      disabled={busy}
-      aria-busy={busy || undefined}
-    >
-      {item.summary ? (
-        <Thumbnail summary={item.summary} />
-      ) : (
-        <PlaceholderThumb variant={placeholder} />
-      )}
-    </Card>
+    <div className="relative min-w-0"
+      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      onFocus={() => setFocus(true)} onBlur={e => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false);
+      }}>
+      <Card
+        label={name}
+        title={name}
+        className="w-full"
+        data-template={item.summary?.id}
+        onKeyDown={e => {
+          if (e.key === " " && item.summary) {
+            e.preventDefault();
+            if (!e.repeat) onPreview(item.id,e.currentTarget);
+          }
+        }}
+        onClick={() => onOpen(item.id)}
+        disabled={busy}
+        aria-busy={busy || undefined}
+      >
+        {item.summary ? <Thumbnail summary={item.summary} /> : <PlaceholderThumb variant={placeholder} />}
+      </Card>
+      {item.summary && (hover || focus) && <button type="button" data-preview
+        disabled={busy} title={label} aria-label={label} aria-haspopup="dialog"
+        className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-primary"
+        onClick={e => {
+          const card = e.currentTarget.previousElementSibling;
+          if (card instanceof HTMLButtonElement) onPreview(item.id,card);
+        }}>
+        <ZoomIn size={17} />
+      </button>}
+    </div>
   );
 }
 
@@ -299,6 +343,8 @@ export function StartPage({
   const [needle, setNeedle] = useState("");
   const [personal, setPersonal] = useState(false);
   /** 正在打开的模板；null 表示没有在打开。 */
+  const [previewId,setPreviewId] = useState<string | null>(null);
+  const previewTrigger = useRef<HTMLButtonElement | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const featuredRef = useRef<HTMLDivElement>(null);
@@ -374,6 +420,31 @@ export function StartPage({
     return out;
   }, [needle, catalog, t]);
   const searching = needle !== "";
+  const gallery = searching ? results : templates;
+  const previewIndex = previewId ? gallery.findIndex(item => item.id === previewId) : -1;
+  const preview = gallery[previewIndex]?.summary;
+  const previousId = gallery[previewIndex - 1]?.id;
+  const nextId = gallery[previewIndex + 1]?.id;
+  const showPreview = (id:string,button:HTMLButtonElement) => {
+    previewTrigger.current = button;
+    setPreviewId(id);
+  };
+  const closePreview = () => {
+    setPreviewId(null);
+    requestAnimationFrame(() => previewTrigger.current?.focus({ preventScroll:true }));
+  };
+  useEffect(() => {
+    if (!preview) return;
+    const turn = (e:globalThis.KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const next = e.key === "ArrowLeft" ? previousId : nextId;
+      if (next) setPreviewId(next);
+    };
+    window.addEventListener("keydown",turn);
+    return () => window.removeEventListener("keydown",turn);
+  }, [previousId, preview, nextId]);
 
   const clearSearch = () => {
     setQuery("");
@@ -441,7 +512,7 @@ export function StartPage({
 
   return (
     <div className="flex min-h-0 flex-1" data-view="start">
-      <aside className="flex w-start-sidebar shrink-0 flex-col bg-secondary px-5 pb-4 pt-4">
+      <aside ref={node => { if(node) node.inert = !!preview; }} className="flex w-start-sidebar shrink-0 flex-col bg-secondary px-5 pb-4 pt-4">
         <Button
           size="lg"
           className="w-start-btn bg-foreground text-background hover:bg-foreground/90"
@@ -515,7 +586,7 @@ export function StartPage({
         </button>
       </aside>
 
-      <main key={ai.task?"ai":"home"} className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto",ai.task?"bg-secondary":"bg-background")}>
+      <main ref={node => { if(node) node.inert = !!preview; }} key={ai.task?"ai":"home"} className={cn("flex min-w-0 flex-1 flex-col overflow-y-auto",ai.task?"bg-secondary":"bg-background")}>
         <div className="mr-start-inset flex h-start-gap shrink-0 items-center justify-end gap-2">
           {!ai.task&&<Button size="sm" variant="ghost" className="text-primary" onClick={()=>ai.open("agent")}><Sparkles size={16}/>{t("ai.task.agent")}</Button>}
           <button type="button" aria-label={t("start.settingsShortcut")} title={t("start.settingsShortcut")} onClick={onOpenSettings}
@@ -541,6 +612,16 @@ export function StartPage({
               type="search"
               value={query}
               onChange={onInput}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "ArrowDown" && results.length) {
+                  event.preventDefault();
+                  resultsRef.current?.querySelector<HTMLButtonElement>("button[data-template]")?.focus();
+                } else if (event.key === "Escape" && query) {
+                  event.preventDefault();
+                  clearSearch();
+                }
+              }}
               onCompositionEnd={(event) =>
                 setNeedle(event.currentTarget.value.trim().toLowerCase())
               }
@@ -550,7 +631,7 @@ export function StartPage({
             />
             <Button type="submit">{t("start.search")}</Button>
           </form>
-          <div className="flex items-start justify-center gap-4 px-3 pt-7 xl:gap-8">
+          <div onKeyDown={moveCard} className="flex items-start justify-center gap-4 px-3 pt-7 xl:gap-8">
             {visibleCategories[0]!=="featured"&&<AiCategory open={()=>ai.open("agent")}/>}
             {visibleCategories.slice(0,8).map((id) => {
               const selected = id === activeCategory;
@@ -622,7 +703,7 @@ export function StartPage({
                 {t("start.searchResults")}
               </h2>
               {results.length > 0 ? (
-                <div className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
+                <div onKeyDown={moveCard} className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
                   {results.map((item) => (
                     <TemplateCard
                       key={item.id}
@@ -630,6 +711,7 @@ export function StartPage({
                       name={templateName(t, item.id)}
                       busy={opening === item.id}
                       onOpen={openTemplate}
+                      onPreview={showPreview}
                     />
                   ))}
                 </div>
@@ -664,7 +746,7 @@ export function StartPage({
             <>
               <h2 className="text-base font-semibold text-foreground">{activeCategoryName}</h2>
               {subs.length > 0 && (
-                <div className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
+                <div onKeyDown={moveCard} className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
                   {subs.map((item) => {
                     const selected = item.id === currentSub?.id;
                     return (
@@ -710,7 +792,7 @@ export function StartPage({
                 </button>
               </div>
               {withEnds || templates.length > 0 ? (
-                <div className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
+                <div onKeyDown={moveCard} className="mt-4 grid grid-cols-4 gap-x-5 xl:grid-cols-5 xl:gap-x-7 gap-y-4">
                   {withEnds && (
                     <Card
                       label={t("start.blankDrawing")}
@@ -727,6 +809,7 @@ export function StartPage({
                       name={templateName(t, item.id)}
                       busy={opening === item.id}
                       onOpen={openTemplate}
+                      onPreview={showPreview}
                     />
                   ))}
                   {withEnds && (
@@ -749,6 +832,26 @@ export function StartPage({
         </div>
         </>}
       </main>
+      {preview && <Modal title={templateName(t,preview.id)} onClose={closePreview}
+        className="h-5/6 max-h-full w-4/5 max-w-5xl">
+        <div className="flex min-h-0 flex-1 items-center gap-3 bg-secondary p-4">
+          <Button size="sm" variant="outline" aria-label={t("start.previousTemplate")}
+            disabled={!previousId} onClick={() => setPreviewId(previousId)}>
+            <ChevronLeft size={18} />
+          </Button>
+          <div className="h-full min-w-0 flex-1 rounded-md bg-background p-3">
+            <Thumbnail summary={preview}/>
+          </div>
+          <Button size="sm" variant="outline" aria-label={t("start.nextTemplate")}
+            disabled={!nextId} onClick={() => setPreviewId(nextId)}>
+            <ChevronRight size={18} />
+          </Button>
+        </div>
+        <div className="flex items-center justify-between gap-3 px-5 py-3">
+          <span aria-live="polite" className="text-sm text-muted-foreground">{templateName(t,preview.id)} · {previewIndex + 1} / {gallery.length}</span>
+          <Button onClick={() => {setPreviewId(null); void openTemplate(preview.id);}}>{t("start.useTemplate")}</Button>
+        </div>
+      </Modal>}
     </div>
   );
 }

@@ -889,6 +889,10 @@
     "searchPlaceholder": "Search template names, titles or keywords",
     "search": "Search",
     "newBadge": "NEW",
+    "previewTemplate": "Preview {{name}}",
+    "previousTemplate": "Previous template",
+    "nextTemplate": "Next template",
+    "useTemplate": "Use template",
     "featuredTemplates": "Featured templates",
     "personalTemplates": "My templates",
     "category": {

@@ -889,6 +889,10 @@
     "searchPlaceholder": "搜索模板名称、标题或关键词",
     "search": "搜索",
     "newBadge": "NEW",
+    "previewTemplate": "预览{{name}}",
+    "previousTemplate": "上一张模板",
+    "nextTemplate": "下一张模板",
+    "useTemplate": "使用模板",
     "featuredTemplates": "精选模板",
     "personalTemplates": "个人模板",
     "category": {

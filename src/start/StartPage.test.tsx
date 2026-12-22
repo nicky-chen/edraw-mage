@@ -163,6 +163,30 @@ describe("首页", () => {
     expect(screen.queryByRole("button", { name: "fx_creative" })).not.toBeInTheDocument();
   });
 
+  it("模板聚焦、预览翻页和搜索键盘操作不会提前创建文档", async () => {
+    renderPage();
+    const first = await loaded();
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    const second = screen.getByRole("button", {name:"fx_swim"});
+    expect(second).toHaveFocus();
+    fireEvent.keyDown(second, {key:" "});
+    expect(screen.getByRole("dialog",{name:"fx_swim"})).toBeInTheDocument();
+    fireEvent.keyDown(window,{key:"ArrowRight"});
+    const last = screen.getByRole("dialog",{name:"fx_event"});
+    expect(within(last).getByRole("button",{name:"下一张模板"})).toBeDisabled();
+    fireEvent.keyDown(window,{key:"Escape"});
+    await waitFor(() => expect(second).toHaveFocus());
+    const search=screen.getByRole("searchbox");
+    fireEvent.change(search,{target:{value:"fx_"}});
+    fireEvent.keyDown(search,{key:"ArrowDown"});
+    expect(screen.getByRole("button",{name:"fx_basic"})).toHaveFocus();
+    fireEvent.click(screen.getByRole("button",{name:"预览fx_basic"}));
+    expect(callbacks.onOpenTemplate).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole("button",{name:"使用模板"})));
+    expect(callbacks.onOpenTemplate).toHaveBeenCalledExactlyOnceWith("fx_basic");
+  });
+
   it("分类与子分类卡片是带选中态的按钮", async () => {
     renderPage();
     await loaded();
