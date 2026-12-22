@@ -59,6 +59,7 @@ pub enum TaskAction {
     Duplicate,
     Plan { plan: TaskPlan, cascade: bool },
     Import { schedule: schedule::ScheduleFile },
+    Rollup { plan: TaskPlan },
 }
 
 pub fn parse_date(value: &str) -> Option<Date> {
@@ -259,7 +260,8 @@ pub fn edit(page: &Page, ids: &[String], action: TaskAction) -> Option<ops::Chan
     let p = &shape.base.protection;
     match action {
         TaskAction::Import { schedule } => return schedule::apply(page, task, schedule),
-        TaskAction::Plan { plan, cascade } => return plan::edit(page, id, plan, cascade),
+        TaskAction::Plan { plan, cascade } => return plan::edit(page, id, plan, cascade, false),
+        TaskAction::Rollup { plan } => return plan::edit(page, id, plan, false, true),
         TaskAction::Name { value } => {
             if !view.editable_name || value.trim().is_empty() || value.chars().count() > 256 {
                 return None;
@@ -392,6 +394,59 @@ mod tests {
             )
             .is_none());
         }
+    }
+
+    #[test]
+    fn rollup_spans_leaf_dates_and_is_atomic() {
+        let mut doc = templates::document_of("chart_gantt").unwrap();
+        let ids: Vec<_> = doc.pages[0]
+            .elements
+            .iter()
+            .filter_map(|e| match e {
+                Element::Shape(s) if s.task.is_some() => Some(s.base.id.clone()),
+                _ => None,
+            })
+            .collect();
+        let child = |parent: usize| TaskPlan {
+            parent: Some(ids[parent].clone()),
+            ..Default::default()
+        };
+        for (i, parent) in [(1, 0), (2, 1)] {
+            edit(
+                &doc.pages[0],
+                &ids[i..=i],
+                TaskAction::Plan {
+                    plan: child(parent),
+                    cascade: false,
+                },
+            )
+            .unwrap()
+            .apply(&mut doc)
+            .unwrap();
+        }
+        let before = doc.pages[0].clone();
+        let rollup = |page: &Page, plan| edit(page, &ids[4..=4], TaskAction::Rollup { plan });
+        let mut locked = before.clone();
+        let bar = locked
+            .elements
+            .iter_mut()
+            .find(|e| e.base().id == ids[0])
+            .unwrap();
+        crate::engine::protection::base_mut(bar).locked = true;
+        assert!(rollup(&locked, child(0)).is_none());
+        let mut conflict = child(0);
+        conflict.predecessors = vec![ids[0].clone()];
+        assert!(rollup(&before, conflict).is_none());
+        let change = rollup(&before, child(0)).unwrap();
+        change.apply(&mut doc).unwrap();
+        let start = read(&before, &ids[2]).start;
+        let end = read(&before, &ids[4]).end;
+        assert_eq!(read(&doc.pages[0], &ids[0]).start, start);
+        assert_eq!(read(&doc.pages[0], &ids[0]).end, end);
+        assert_eq!(read(&doc.pages[0], &ids[1]).end, read(&before, &ids[2]).end);
+        assert_eq!(read(&doc.pages[0], &ids[2]), read(&before, &ids[2]));
+        change.invert().apply(&mut doc).unwrap();
+        assert_eq!(doc.pages[0], before);
     }
 
     #[test]

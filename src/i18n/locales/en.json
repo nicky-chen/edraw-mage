@@ -2569,6 +2569,7 @@
     "weekdays": "Exclude weekends",
     "holidays": "Days off",
     "addDay": "Add day off",
+    "rollup": "Set all parent dates from their subtasks",
     "cascade": "Reschedule this task and its successors on available workdays",
     "workdays": "Workdays",
     "status": "Status",

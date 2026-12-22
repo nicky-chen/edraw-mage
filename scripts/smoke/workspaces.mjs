@@ -321,6 +321,19 @@ try {
         assert.equal(follow(imported).timing.outline, "1.1");
         const restored = await fire("undo", () => p.keyboard.press("Control+z"));
         assert.deepEqual(follow(restored), follow(planned));
+        await figure(copied.id).click();
+        await btn("任务计划", toolbar).click();
+        await check("计划调研").uncheck();
+        await check("按子任务汇总所有上级任务的起止日期").check();
+        assert(await check("将当前任务及后续任务顺延至可用工作日").isDisabled());
+        const summary = await fire("arrange", () => btn("确定", dialog).click());
+        assert.equal(task(summary).start, follow(planned).start);
+        assert.equal(task(summary).end, follow(planned).end);
+        assert.equal(task(summary).progress, 42);
+        assert.equal(summary.history.undo.length, restored.history.undo.length + 1);
+        const manual = await fire("undo", () => p.keyboard.press("Control+z"));
+        assert.deepEqual(task(manual), task(planned));
+        assert.deepEqual(follow(manual), follow(planned));
       }
       if (subcategory === "security") {
         assert.equal(

@@ -2569,6 +2569,7 @@
     "weekdays": "排除週末",
     "holidays": "休息日",
     "addDay": "新增休息日",
+    "rollup": "依子任務彙總所有上層任務的起訖日期",
     "cascade": "將目前及後續任務順延至可用工作日",
     "workdays": "工作日",
     "status": "狀態",

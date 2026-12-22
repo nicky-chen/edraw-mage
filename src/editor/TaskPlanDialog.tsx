@@ -34,6 +34,7 @@ export function TaskPlanDialog({
   }, []);
   const [plan, setPlan] = useState(timing.plan);
   const [cascade, setCascade] = useState(false);
+  const [rollup, setRollup] = useState(false);
   const [date, setDate] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<{ file: string; schedule: ScheduleFile }>();
@@ -120,7 +121,9 @@ export function TaskPlanDialog({
         await editTask(
           pending
             ? { kind: "import", schedule: pending.schedule }
-            : { kind: "plan", plan, cascade },
+            : rollup
+              ? { kind: "rollup", plan }
+              : { kind: "plan", plan, cascade },
         )
       ) {
         preferences.setItem(key, hidden.join(","));
@@ -365,10 +368,20 @@ export function TaskPlanDialog({
             <label className="inline-flex items-center gap-1">
               <input
                 type="checkbox"
+                disabled={rollup}
                 checked={cascade}
                 onChange={(e) => setCascade(e.target.checked)}
               />
               {t("task.cascade")}
+            </label>
+            <label className="inline-flex items-center gap-1">
+              <input
+                type="checkbox"
+                disabled={cascade}
+                checked={rollup}
+                onChange={(e) => setRollup(e.target.checked)}
+              />
+              {t("task.rollup")}
             </label>
           </>
         )}

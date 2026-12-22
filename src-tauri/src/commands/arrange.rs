@@ -434,6 +434,7 @@ fn plan_arrange(
                 action,
                 crate::engine::gantt::TaskAction::Plan { .. }
                     | crate::engine::gantt::TaskAction::Import { .. }
+                    | crate::engine::gantt::TaskAction::Rollup { .. }
             ) {
                 change.ok_or_else(|| {
                     AppError::InvalidInput(

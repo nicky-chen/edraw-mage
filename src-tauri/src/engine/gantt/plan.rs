@@ -220,6 +220,7 @@ pub fn edit(
     source: &str,
     mut plan: TaskPlan,
     cascade: bool,
+    rollup: bool,
 ) -> Option<ops::ChangeSet> {
     let Element::Shape(item) = page.elements.iter().find(|e| e.base().id == source)? else {
         return None;
@@ -257,12 +258,54 @@ pub fn edit(
         configs.push(current);
     }
     let plans = configs.iter().collect::<Vec<_>>();
-    outline(&ids, &plans)?;
+    let numbers = outline(&ids, &plans)?;
     let net = Network::new(&ids, &plans)?;
+    let original = dates.clone();
+    if rollup {
+        // 不能用部分可见任务缩短上级工期，也不能把不同月份的坐标混在一起算。
+        if !ids.contains(&source)
+            || page.elements.iter().any(|e| {
+                matches!(e, Element::Shape(s) if s.task.as_ref().is_some_and(|t|
+                t.header == base.header && (layers::is_hidden(page, e) || t.year != base.year
+                    || t.month != base.month || s.base.rotation != 0.)))
+            })
+        {
+            return None;
+        }
+        let lookup: HashMap<_, _> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+        let mut order: Vec<_> = (0..ids.len()).collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(numbers[i].matches('.').count()));
+        let mut seen = vec![false; ids.len()];
+        for i in order {
+            let Some(parent) = plans[i].parent.as_deref() else {
+                continue;
+            };
+            let p = *lookup.get(parent)?;
+            dates[p] = if seen[p] {
+                (dates[p].0.min(dates[i].0), dates[p].1.max(dates[i].1))
+            } else {
+                dates[i]
+            };
+            seen[p] = true;
+        }
+        // 保留手工排期，拒绝汇总新引入的前置冲突。
+        for (i, previous) in net.previous.iter().enumerate() {
+            if previous.iter().any(|&p| {
+                dates[p].1 >= dates[i].0
+                    && (original[p].1 < original[i].0
+                        || dates[p] != original[p]
+                        || dates[i] != original[i])
+            }) {
+                return None;
+            }
+        }
+    }
     let mut changed = Vec::new();
     let mut affected = vec![false; ids.len()];
     for &i in &net.order {
-        affected[i] = ids[i] == source || (cascade && net.previous[i].iter().any(|&p| affected[p]));
+        affected[i] = ids[i] == source
+            || dates[i] != original[i]
+            || (cascade && net.previous[i].iter().any(|&p| affected[p]));
         if !affected[i] {
             continue;
         }
@@ -277,23 +320,22 @@ pub fn edit(
                 start = start.max(dates[p].1.next_day()?);
             }
             let duration = configs[i].days(dates[i].0, dates[i].1).max(1);
-            let next = configs[i].schedule(start, duration, axis.last)?;
-            if next != dates[i] {
-                let b = &mut updated.base;
-                let x = axis.x(next.0);
-                let width = axis.x(next.1.next_day()?) - x;
-                if b.rotation != 0.
-                    || b.group_id.is_some()
-                    || (b.protection.x && (b.x - x).abs() > 0.001)
-                    || ((b.protection.width || b.protection.aspect)
-                        && (b.width - width).abs() > 0.001)
-                {
-                    return None;
-                }
-                b.x = x;
-                b.width = width;
-                dates[i] = next;
+            dates[i] = configs[i].schedule(start, duration, axis.last)?;
+        }
+        let next = dates[i];
+        if next != original[i] {
+            let b = &mut updated.base;
+            let x = axis.x(next.0);
+            let width = axis.x(next.1.next_day()?) - x;
+            if b.rotation != 0.
+                || b.group_id.is_some()
+                || (b.protection.x && (b.x - x).abs() > 0.001)
+                || ((b.protection.width || b.protection.aspect) && (b.width - width).abs() > 0.001)
+            {
+                return None;
             }
+            b.x = x;
+            b.width = width;
         }
         if &updated != shape {
             if layers::is_locked(page, el) {
