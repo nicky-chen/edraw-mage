@@ -520,3 +520,103 @@ fn both_sides_of_spine_accept_new_categories_and_causes() {
         assert_eq!(title(by_name(&next.pages[0], "Cause")), "Cause");
     }
 }
+
+#[test]
+fn outline_levels_keep_each_topic_unique_and_clear_of_neighbors() {
+    for template in [
+        "mind_tree",
+        "mind_plan",
+        "mind_logic",
+        "mind_brace",
+        "mind_brainstorm",
+        "org_company",
+        "org_project",
+        "org_matrix",
+        "org_dept",
+    ] {
+        let ws = templates::workspace(template).unwrap();
+        let mut d = doc(template);
+        let rows = crate::engine::tree::outline(&d.pages[0], &ws).unwrap();
+        let before = d.clone();
+        let ids: std::collections::HashSet<_> = rows.iter().map(|r| &r.id).collect();
+        assert_eq!(ids.len(), rows.len());
+        assert_eq!(
+            ids.len(),
+            d.pages[0]
+                .elements
+                .iter()
+                .filter(|e| matches!(e, Element::Shape(_)))
+                .count()
+        );
+        for row in &rows {
+            for (promote, target) in [(true, &row.outdent), (false, &row.indent)] {
+                let Some(target) = target else {
+                    continue;
+                };
+                assert!(!matches!(
+                    template,
+                    "org_project" | "org_matrix" | "org_dept"
+                ));
+                let change = outline_level(&d.pages[0], &ws, &row.id, target, promote).unwrap();
+                change.apply(&mut d).unwrap();
+                let page = &d.pages[0];
+                let after = crate::engine::tree::outline(page, &ws).unwrap();
+                let changed = after.iter().find(|r| r.id == row.id).unwrap();
+                assert_eq!(changed.parent.as_ref(), Some(target));
+                assert_eq!(
+                    changed.depth,
+                    if promote {
+                        row.depth - 1
+                    } else {
+                        row.depth + 1
+                    }
+                );
+                assert_eq!(
+                    after
+                        .iter()
+                        .map(|r| &r.id)
+                        .collect::<std::collections::HashSet<_>>(),
+                    ids
+                );
+                let shapes: Vec<_> = page
+                    .elements
+                    .iter()
+                    .filter(|e| matches!(e, Element::Shape(_)))
+                    .collect();
+                for (i, a) in shapes.iter().enumerate() {
+                    for b in &shapes[i + 1..] {
+                        let (a_box, b_box) = (bounds(a.base()), bounds(b.base()));
+                        if a_box.min_x < b_box.max_x - 0.01
+                            && a_box.max_x > b_box.min_x + 0.01
+                            && a_box.min_y < b_box.max_y - 0.01
+                            && a_box.max_y > b_box.min_y + 0.01
+                        {
+                            panic!("{template}: {} / {}", title(a), title(b));
+                        }
+                    }
+                }
+                change.invert().apply(&mut d).unwrap();
+                assert_eq!(d, before);
+            }
+        }
+    }
+}
+
+#[test]
+fn outline_rejects_stale_and_locked_targets() {
+    let mut d = doc("mind_tree");
+    let p = &mut d.pages[0];
+    let ws = templates::workspace("mind_tree").unwrap();
+    let source = by_name(p, "权限管理").base().id.clone();
+    let target = by_name(p, "注册登录").base().id.clone();
+    assert!(outline_level(p, &ws, &source, &target, false).is_some());
+    assert!(outline_level(p, &ws, &source, &by_name(p, "任务看板").base().id, false).is_none());
+    base_mut(
+        p.elements
+            .iter_mut()
+            .find(|e| e.base().id == target)
+            .unwrap(),
+    )
+    .locked = true;
+    assert!(outline_level(p, &ws, &source, &target, false).is_none());
+}

@@ -143,6 +143,7 @@ import {
   symbolAtPointer,
 } from "./layout";
 import { MaterialPane } from "@/library/MaterialPane";
+import { OutlinePane } from "./OutlinePane";
 import { LeftRail, type RailItemId } from "./LeftRail";
 import { PrintSheet } from "./PrintSheet";
 import { VerticalDialog } from "@/ribbon/VerticalDialog";
@@ -1196,9 +1197,12 @@ export function EditorView({
       await session.page({ kind: "switch", index: hit.page_index }, zoom);
     }
     const next = await session.select([hit.element_id], zoom);
-    const item = next?.items.find((candidate) => candidate.id === hit.element_id);
+    if (next) revealElement(hit.element_id, next);
+  };
+  const revealElement = (id: string, next: NonNullable<typeof scene>) => {
+    const item = next.items.find((candidate) => candidate.id === id);
     if (!item) return;
-    const placement = pagePlacement(viewport.width, viewport.height, zoom, pageSize, pan);
+    const placement = pagePlacement(viewport.width, viewport.height, zoom, next.page, pan);
     const left = placement.origin.x + item.x * zoom;
     const top = placement.origin.y + item.y * zoom;
     const inside =
@@ -1212,6 +1216,20 @@ export function EditorView({
       x: placement.home.x - (viewport.width / 2 - (item.x + item.width / 2) * zoom),
       y: placement.home.y - (viewport.height / 2 - (item.y + item.height / 2) * zoom),
     });
+  };
+  // 窄窗整图适配时主题只有几像素高。进入编辑再放大，浏览大纲、手动缩放时保留原来的视点。
+  const editOutlineItem = (id: string, next: NonNullable<typeof scene>) => {
+    const item = next.items.find(candidate => candidate.id === id);
+    if (!item || item.locked || item.protection?.text) return;
+    if (autoFitTemplate.current && zoom < 0.65) {
+      setZoom(1);
+      setPan(panCenteredAt(viewport.width, viewport.height, 1, next.page, {
+        x: item.x + item.width / 2, y: item.y + item.height / 2,
+      }));
+    } else {
+      revealElement(id, next);
+    }
+    setEditingId(id);
   };
   /** 替换：引擎一步替换（可撤销），回来后重取场景（替换可能改了别的页，以引擎为准）。 */
   const replaceText = async (req: ReplaceRequest) => {
@@ -1771,6 +1789,7 @@ export function EditorView({
         <div className="flex min-h-0 flex-1">
           <LeftRail
             active={railActive}
+            outline={!!scene?.outline}
             collapsed={!visibleSidebar}
             onSelect={(id) => {
               setRailActive(id);
@@ -1780,7 +1799,15 @@ export function EditorView({
             onOpenSettings={onOpenSettings}
           />
           {visibleSidebar &&
-            (railActive === "text" ? (
+            (railActive === "outline" ? (
+              scene && <OutlinePane scene={scene} session={session} zoom={zoom} reveal={revealElement}
+                edit={id => editOutlineItem(id, scene)}
+                add={async id => {
+                  const next = await session.quickAdd(id, 1, "rounded_rectangle", zoom, "child");
+                  const child = next?.selection?.ids[0];
+                  if (child && child !== id) editOutlineItem(child, next);
+                }} />
+            ) : railActive === "text" ? (
               <TextPane />
             ) : railActive==="symbols"? (
               <LibraryPane onStructure={role=>{const {x,y}=placeAtVisibleCenter(0,0);void session.arrange({kind:"structure",action:{kind:"symbol",role,at:{x,y}}},zoom)}} onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />

@@ -20,6 +20,110 @@ pub enum TreeScope {
     Chart,
 }
 
+/// 大纲与画布共享同一棵可见主题树。只传标识，标题和保护状态取当前渲染项。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/OutlineRow.ts")]
+pub struct OutlineRow {
+    pub id: String,
+    pub depth: usize,
+    pub parent: Option<String>,
+    pub folded: Option<bool>,
+    pub indent: Option<String>,
+    pub outdent: Option<String>,
+}
+
+pub fn outline(page: &Page, ws: &super::dto::TemplateWorkspace) -> Option<Vec<OutlineRow>> {
+    if !matches!(ws.category.as_str(), "org" | "mindmap") {
+        return None;
+    }
+    let departments = ws.template == "org_dept";
+    let down = ws.category == "org" || ws.template == "mind_tree";
+    let mut tree = Tree::of(page, departments);
+    let nodes: HashMap<_, _> = page
+        .elements
+        .iter()
+        .map(|e| (e.base().id.as_str(), e))
+        .collect();
+    // 新增、换序后的连线顺序不一定等于阅读顺序。
+    for children in tree.children.values_mut() {
+        children.sort_by(|a, b| {
+            let coord = |id: &str| {
+                let at = element_bounds(nodes[id].base()).center();
+                if down {
+                    at.x
+                } else {
+                    at.y
+                }
+            };
+            coord(a).total_cmp(&coord(b))
+        });
+    }
+    let mut rows = Vec::new();
+    let mut seen = HashSet::new();
+    // 先取根，再补无根的环和独立组件。多上级节点只显示一次。
+    for &root in tree
+        .nodes
+        .iter()
+        .filter(|id| !tree.parents.contains_key(**id))
+        .chain(&tree.nodes)
+    {
+        let mut stack = vec![(root, None::<&str>, 0, None::<&str>)];
+        while let Some((id, parent, depth, previous)) = stack.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let item = nodes[id];
+            let base = item.base();
+            let children = tree.children.get(id).map(Vec::as_slice).unwrap_or_default();
+            let folded = base.fold.is_some_and(|f| f.downstream);
+            let unlocked = !layers::is_locked(page, item) && base.group_id.is_none();
+            let unique = |key: &str| match tree.parents.get(key)?.as_slice() {
+                [only] => Some(*only),
+                _ => None,
+            };
+            // 部门框推断出的归属以及矩阵交叉关系不能当成普通父子连线改写。
+            let movable = unlocked
+                && !folded
+                && base.protection.is_empty()
+                && parent.is_some()
+                && unique(id) == parent
+                && !departments
+                && !matches!(ws.template.as_str(), "org_matrix" | "org_project");
+            let target = |key: &str| {
+                let e = nodes[key];
+                movable
+                    && !layers::is_locked(page, e)
+                    && e.base().group_id.is_none()
+                    && e.base().protection.is_empty()
+                    && !e.base().fold.is_some_and(|f| f.downstream)
+                    && e.base().layer_id == base.layer_id
+                    && key != id
+            };
+            rows.push(OutlineRow {
+                id: id.into(),
+                depth,
+                parent: parent.map(str::to_owned),
+                folded: (unlocked && (folded || (!departments && !children.is_empty())))
+                    .then_some(folded),
+                indent: previous.filter(|k| target(k)).map(str::to_owned),
+                outdent: parent
+                    .and_then(unique)
+                    .filter(|k| target(k))
+                    .map(str::to_owned),
+            });
+            for (i, &child) in children.iter().enumerate().rev() {
+                stack.push((
+                    child,
+                    Some(id),
+                    depth + 1,
+                    i.checked_sub(1).map(|j| children[j]),
+                ));
+            }
+        }
+    }
+    Some(rows)
+}
+
 #[derive(Default)]
 pub struct Tree<'a> {
     pub children: HashMap<&'a str, Vec<&'a str>>,

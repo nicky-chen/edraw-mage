@@ -4,11 +4,12 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
 export type RailItemId =
-  "template" | "symbols" | "text" | "image" | "icon" | "sticker" | "chart" | "component";
+  "outline" | "template" | "symbols" | "text" | "image" | "icon" | "sticker" | "chart" | "component";
 
 const RAIL_ITEMS: readonly { id: RailItemId; icon: IconName }[] = [
   { id: "template", icon: "railTemplate" },
   { id: "symbols", icon: "railSymbols" },
+  { id: "outline", icon: "numbering" },
   { id: "text", icon: "railText" },
   { id: "image", icon: "railImage" },
   { id: "icon", icon: "railIcon" },
@@ -19,12 +20,14 @@ const RAIL_ITEMS: readonly { id: RailItemId; icon: IconName }[] = [
 
 export function LeftRail({
   active,
+  outline,
   collapsed,
   onSelect,
   onToggleCollapse,
   onOpenSettings,
 }: {
   active: RailItemId;
+  outline?: boolean;
   collapsed?: boolean;
   onSelect: (id: RailItemId) => void;
   onToggleCollapse: () => void;
@@ -49,6 +52,7 @@ export function LeftRail({
       </button>
       <div className="flex min-h-0 max-h-rail-list w-full flex-1 flex-col items-center justify-between gap-1 overflow-y-auto">
         {RAIL_ITEMS.map(({ id, icon }) => {
+          if (id === "outline" && !outline) return null;
           const selected = id === active;
           const label = t(`rail.${id}`);
           return (

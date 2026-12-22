@@ -5,6 +5,7 @@ import type { DefaultConnectorSettings } from "./DefaultConnectorSettings";
 import type { DocSummary } from "./DocSummary";
 import type { GuideLine } from "./GuideLine";
 import type { HistorySummary } from "./HistorySummary";
+import type { OutlineRow } from "./OutlineRow";
 import type { PageSummary } from "./PageSummary";
 import type { Point } from "./Point";
 import type { RenderItem } from "./RenderItem";
@@ -72,4 +73,4 @@ lasso?: Array<Point>,
 /**
  * 连接线工具与设计菜单回显同一份应用默认值。
  */
-connector_defaults?: DefaultConnectorSettings, date_labels?: Array<string>, gesture_token?: string, scene_key?: string, instances?: Array<SceneInstance>, paper_preview?: Bounds, };
+connector_defaults?: DefaultConnectorSettings, date_labels?: Array<string>, gesture_token?: string, scene_key?: string, instances?: Array<SceneInstance>, paper_preview?: Bounds, outline?: Array<OutlineRow>, };

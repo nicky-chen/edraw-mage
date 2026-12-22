@@ -438,7 +438,15 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         .map(|(index, page)| page_summary(page, index, &state.fonts, context))
         .collect();
 
+    let workspace = editor
+        .doc
+        .template
+        .as_deref()
+        .and_then(crate::engine::templates::workspace);
     Ok(SceneDto {
+        outline: workspace
+            .as_ref()
+            .and_then(|ws| crate::engine::tree::outline(page, ws)),
         doc: DocSummary {
             id: editor.doc.id.clone(),
             title: editor.doc.title.clone(),
@@ -450,11 +458,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
             can_paste: !editor.clipboard.is_empty(),
             // 文档记住的当前主题：主题画廊照它标出「当前」，撤销套用时跟着回去
             theme: editor.doc.theme.clone(),
-            workspace: editor
-                .doc
-                .template
-                .as_deref()
-                .and_then(crate::engine::templates::workspace),
+            workspace,
         },
         page: page_summary(page, editor.doc.active_page, &state.fonts, context),
         // 未启用时仍能展开日期样式查看示例。手势帧不为禁用的预览构造列表。

@@ -118,17 +118,75 @@ pub(super) fn reparent(
     down: bool,
     target: &mut Option<Bounds>,
 ) -> Option<ops::ChangeSet> {
+    let parent = page.elements.iter().rev().find(|e| {
+        matches!(e, Element::Shape(_))
+            && bounds(e.base()).contains_point(at)
+            && !layers::is_hidden(page, e)
+    })?;
+    let p = bounds(parent.base());
+    *target = Some(p);
+    let fraction = if down {
+        (at.x - p.min_x) / p.width()
+    } else {
+        (at.y - p.min_y) / p.height()
+    };
+    move_under(
+        page,
+        source,
+        parent,
+        down,
+        Order::Fraction(fraction.clamp(0., 1.)),
+    )
+}
+
+/// 大纲按标识换上级，不能用模拟点击穿过重叠卡片。操作前再核对上下级，拒绝过期的行。
+pub(crate) fn outline_level(
+    page: &Page,
+    ws: &crate::engine::dto::TemplateWorkspace,
+    id: &str,
+    pid: &str,
+    promote: bool,
+) -> Option<ops::ChangeSet> {
+    let rows = crate::engine::tree::outline(page, ws)?;
+    let row = rows.iter().find(|r| r.id == id)?;
+    let expected = if promote { &row.outdent } else { &row.indent };
+    if expected.as_deref() != Some(pid) {
+        return None;
+    }
+    let order = if promote {
+        Order::After(row.parent.as_deref()?)
+    } else {
+        Order::Last
+    };
+    move_under(
+        page,
+        ports::find_element(page, id)?,
+        ports::find_element(page, pid)?,
+        ws.category == "org" || ws.template == "mind_tree",
+        order,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Order<'a> {
+    Fraction(f64),
+    Last,
+    After(&'a str),
+}
+
+fn move_under(
+    page: &Page,
+    source: &Element,
+    parent: &Element,
+    down: bool,
+    order: Order<'_>,
+) -> Option<ops::ChangeSet> {
     let Element::Shape(child) = source else {
         return None;
     };
     let id = child.base.id.as_str();
     let tree = Tree::of(page, false);
     let moved = tree.related(id, TreeScope::Branch);
-    let parent = page.elements.iter().rev().find(|e| {
-        matches!(e, Element::Shape(_))
-            && bounds(e.base()).contains_point(at)
-            && !layers::is_hidden(page, e)
-    })?;
     let Element::Shape(node) = parent else {
         return None;
     };
@@ -150,18 +208,41 @@ pub(super) fn reparent(
     {
         return None;
     }
-    let p = bounds(parent.base());
-    *target = Some(p);
     let mut new = page.elements.clone();
-    let side = if down { 2 } else { 1 };
+    // 左右分布的导图保留另一侧原位。提升后与原上级同侧，降级跟随新上级。
+    let outline = !matches!(order, Order::Fraction(_));
+    let old_parent = ports::find_element(page, old)?;
+    let left = outline
+        && !down
+        && match order {
+            Order::After(_) => center(old_parent.base()).x < center(parent.base()).x,
+            _ => center(old_parent.base()).x > center(parent.base()).x,
+        };
+    let side = if down {
+        2
+    } else if left {
+        3
+    } else {
+        1
+    };
     let Element::Connector(link) = new.iter_mut().find(|e| e.base().id == line.base.id)? else {
         return None;
     };
     link.start = port(node, side);
     link.end = port(child, (side + 2) % 4);
     link.waypoints.clear();
-    // 只平移两组直属分支，保持每组内部的相对位置。
-    for root in [old, pid] {
+    // 按新连线收集子树。调整层级时先排内层，再用内层最新的范围给同级让位。
+    let mut linked = page.clone();
+    linked.elements = new;
+    let mut new = linked.elements.clone();
+    let tree = Tree::of(&linked, false);
+    let roots = if matches!(order, Order::Last) {
+        [pid, old]
+    } else {
+        [old, pid]
+    };
+    for root in roots {
+        let parent = bounds(new.iter().find(|e| e.base().id == root)?.base());
         let mut groups = Vec::new();
         for &member in tree
             .children
@@ -171,36 +252,36 @@ pub(super) fn reparent(
             .filter(|m| **m != id)
             .chain((root == pid).then_some(&id))
         {
+            if outline
+                && !down
+                && member != id
+                && (center(ports::find_element(page, member)?.base()).x
+                    < center(ports::find_element(page, root)?.base()).x)
+                    != left
+            {
+                continue;
+            }
             let branch = tree.related(member, TreeScope::Branch);
-            if branch.contains(root)
+            if branch.is_empty()
+                || branch.contains(root)
                 || branch.iter().any(|k| {
                     *k != member
-                        && edges(page).any(|(c, a, b)| {
+                        && edges(&linked).any(|(c, a, b)| {
                             b == *k && !branch.contains(a) && c.topic_relation != Some(true)
                         })
                 })
             {
                 return None;
             }
-            let outer = page
-                .elements
+            let outer = new
                 .iter()
                 .filter(|e| branch.contains(e.base().id.as_str()))
                 .map(|e| bounds(e.base()))
                 .reduce(Bounds::union)?;
-            let pos = if member == id {
-                let t = if down {
-                    (at.x - p.min_x) / p.width()
-                } else {
-                    (at.y - p.min_y) / p.height()
-                };
-                t.clamp(0., 1.)
+            let pos = if down {
+                outer.center().x
             } else {
-                if down {
-                    outer.center().x
-                } else {
-                    outer.center().y
-                }
+                outer.center().y
             };
             groups.push((member, branch, outer, pos));
         }
@@ -210,9 +291,13 @@ pub(super) fn reparent(
         groups.sort_by(|a, b| a.3.total_cmp(&b.3));
         if let Some(i) = groups.iter().position(|g| g.0 == id) {
             let g = groups.remove(i);
-            groups.insert((g.3 * groups.len() as f64).round() as usize, g);
+            let at = match order {
+                Order::Fraction(t) => (t * groups.len() as f64).round() as usize,
+                Order::Last => groups.len(),
+                Order::After(previous) => groups.iter().position(|g| g.0 == previous)? + 1,
+            };
+            groups.insert(at, g);
         }
-        let parent = bounds(ports::find_element(page, root)?.base());
         let extent = |b: Bounds| if down { b.width() } else { b.height() };
         let total = groups.iter().map(|g| extent(g.2) + 16.).sum::<f64>() - 16.;
         let mut cursor = if down {
@@ -220,26 +305,33 @@ pub(super) fn reparent(
         } else {
             parent.center().y
         } - total / 2.;
+        let mut affected = std::collections::HashSet::new();
         for (_, branch, outer, _) in groups {
+            if outline && root == roots[1] {
+                affected.extend(branch.iter().copied());
+            }
             let (dx, dy) = if down {
                 (cursor - outer.min_x, parent.max_y + 48. - outer.min_y)
+            } else if left {
+                (parent.min_x - 48. - outer.max_x, cursor - outer.min_y)
             } else {
                 (parent.max_x + 48. - outer.min_x, cursor - outer.min_y)
             };
             cursor += extent(outer) + 16.;
             for (e, n) in page.elements.iter().zip(&mut new) {
-                if branch.contains(e.base().id.as_str()) && !moved.contains(e.base().id.as_str())
-                    || branch.contains(id) && moved.contains(e.base().id.as_str())
-                {
+                if branch.contains(e.base().id.as_str()) {
                     if !editable(page, e)
                         || e.base().group_id.is_some()
                         || e.base().fold.is_some_and(|f| f.downstream)
                     {
                         return None;
                     }
-                    *n = ops::translate_element(e, dx, dy);
+                    *n = ops::translate_element(n, dx, dy);
                 }
             }
+        }
+        if !affected.is_empty() {
+            avoid_neighbors(&linked, &mut new, &affected, down);
         }
         if old == pid {
             break;
@@ -253,6 +345,64 @@ pub(super) fn reparent(
         &page.elements,
         &updated.elements,
     ))
+}
+
+/// 放射状图的旁支可能挡在重排位置。把整个受影响的分支集合移到最近的空档，
+/// 不改其内部顺序，也不挪无关分支。每个相交的投影给出一段不可用的偏移量。
+fn avoid_neighbors(
+    page: &Page,
+    new: &mut [Element],
+    affected: &std::collections::HashSet<&str>,
+    down: bool,
+) {
+    let mut blocked = Vec::new();
+    let fixed: Vec<_> = new
+        .iter()
+        .filter(|e| {
+            matches!(e, Element::Shape(_))
+                && !affected.contains(e.base().id.as_str())
+                && !layers::is_hidden(page, e)
+        })
+        .map(|e| bounds(e.base()))
+        .collect();
+    for e in new
+        .iter()
+        .filter(|e| affected.contains(e.base().id.as_str()))
+    {
+        let a = bounds(e.base());
+        for b in &fixed {
+            if down && a.max_y > b.min_y && b.max_y > a.min_y {
+                blocked.push((b.min_x - a.max_x - 8., b.max_x - a.min_x + 8.));
+            } else if !down && a.max_x > b.min_x && b.max_x > a.min_x {
+                blocked.push((b.min_y - a.max_y - 8., b.max_y - a.min_y + 8.));
+            }
+        }
+    }
+    blocked.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut hi = 0.;
+    for &(a, b) in &blocked {
+        if a < hi && hi < b {
+            hi = b;
+        }
+    }
+    if hi == 0. {
+        return;
+    }
+    blocked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut lo = 0.;
+    for &(a, b) in &blocked {
+        if a < lo && lo < b {
+            lo = a;
+        }
+    }
+    let delta = if hi < -lo { hi } else { lo };
+    let (dx, dy) = if down { (delta, 0.) } else { (0., delta) };
+    for e in new
+        .iter_mut()
+        .filter(|e| affected.contains(e.base().id.as_str()))
+    {
+        *e = ops::translate_element(e, dx, dy);
+    }
 }
 
 pub(crate) fn braces(page: &mut Page, parents: &[&str]) {

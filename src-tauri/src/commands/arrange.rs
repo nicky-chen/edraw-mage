@@ -592,6 +592,18 @@ fn plan_arrange(
             ref property,
             ref rows,
         } => crate::engine::org::update(page, property.as_deref(), rows)?,
+        ArrangeAction::OutlineLevel {
+            ref id,
+            ref parent,
+            promote,
+        } => editor
+            .doc
+            .template
+            .as_deref()
+            .and_then(crate::engine::templates::workspace)
+            .filter(|_| selected.len() == 1 && selected[0] == *id)
+            .and_then(|ws| structure::outline_level(page, &ws, id, parent, promote))
+            .unwrap_or_default(),
         ArrangeAction::ReflowBranch { right } => {
             crate::engine::org::reflow(page, &selected, right)?
         }

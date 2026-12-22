@@ -641,7 +641,15 @@
     "viewScrollBack": "向左捲動檢視工具",
     "viewScrollNext": "向右捲動檢視工具"
   },
+  "outline": {
+    "promote": "提升一級",
+    "demote": "降低一級",
+    "expand": "展開「{{name}}」",
+    "collapse": "收合「{{name}}」",
+    "help": "↑ ↓ 選取，← → 收合或展開，Enter 編輯。Alt + ← → 調整階層，Esc 返回畫布。"
+  },
   "rail": {
+    "outline": "大綱",
     "collapse": "收合側邊欄",
     "expand": "展開側邊欄",
     "template": "範本",

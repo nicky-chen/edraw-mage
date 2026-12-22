@@ -641,7 +641,15 @@
     "moreView": "更多视图选项",
     "previewError": "部分页面预览无法加载"
   },
+  "outline": {
+    "promote": "提升一级",
+    "demote": "降低一级",
+    "expand": "展开「{{name}}」",
+    "collapse": "收起「{{name}}」",
+    "help": "↑ ↓ 选择，← → 收起或展开，回车编辑。Alt + ← → 调整层级，Esc 返回画布。"
+  },
   "rail": {
+    "outline": "大纲",
     "collapse": "收起侧栏",
     "expand": "展开侧栏",
     "template": "模板",

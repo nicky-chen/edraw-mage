@@ -17,7 +17,7 @@ use ts_rs::TS;
 mod placement;
 pub use StructureAction as Action;
 mod symbols;
-pub(crate) use placement::braces;
+pub(crate) use placement::{braces, outline_level};
 use placement::{place, radius, reparent, slots};
 use symbols::insert;
 

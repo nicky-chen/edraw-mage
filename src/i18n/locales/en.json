@@ -641,7 +641,15 @@
     "viewScrollBack": "Scroll view tools left",
     "viewScrollNext": "Scroll view tools right"
   },
+  "outline": {
+    "promote": "Promote",
+    "demote": "Demote",
+    "expand": "Expand {{name}}",
+    "collapse": "Collapse {{name}}",
+    "help": "↑ ↓ Select · ← → Collapse or expand · Enter Edit · Alt + ← → Change level · Esc Return to canvas"
+  },
   "rail": {
+    "outline": "Outline",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
     "template": "Templates",

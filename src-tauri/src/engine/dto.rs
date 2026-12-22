@@ -188,6 +188,9 @@ pub struct SceneDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub paper_preview: Option<Bounds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub outline: Option<Vec<super::tree::OutlineRow>>,
 }
 
 /// 样本下标、id、位置、绘制范围、页内编号、单行原文与排版结果。位置和文字宽度均由引擎提供。
@@ -770,6 +773,11 @@ pub enum ArrangeAction {
     },
     ReflowBranch {
         right: bool,
+    },
+    OutlineLevel {
+        id: String,
+        parent: String,
+        promote: bool,
     },
 }
 
