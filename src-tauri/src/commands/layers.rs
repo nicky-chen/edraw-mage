@@ -540,6 +540,7 @@ mod tests {
             &mut state,
             PickRequest {
                 nested: None,
+                cycle_after: None,
                 x: hidden.x,
                 y: hidden.y,
                 zoom: ZOOM,
@@ -679,6 +680,7 @@ mod tests {
             &mut state,
             PickRequest {
                 nested: None,
+                cycle_after: None,
                 x: centre.x,
                 y: centre.y,
                 zoom: ZOOM,

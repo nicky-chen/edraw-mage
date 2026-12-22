@@ -5,7 +5,7 @@ const { assetGetMock } = vi.hoisted(() => ({ assetGetMock: vi.fn() }));
 
 vi.mock("@/lib/ipc", () => ({ assetGet: assetGetMock }));
 
-import { useImageAsset } from "@/lib/imageSources";
+import { loadImageAsset, useImageAsset } from "@/lib/imageSources";
 
 /** 缓存是页面级的（跨用例留着）：每条用例用自己的资源 id。 */
 const asset = (id: string) => ({ id, mime: "image/png", width: 4, height: 3, data_url: `data:${id}` });
@@ -54,6 +54,17 @@ describe("图片资源缓存", () => {
     view.unmount();
     const later = renderHook(() => useImageAsset("asset:missing-1"));
     expect(later.result.current).toBeNull();
+    expect(assetGetMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("编辑器等待在途的原图，原生画布没有订阅者也能载入", async () => {
+    const image = asset("edit-1");
+    assetGetMock.mockResolvedValue(image);
+    const first = loadImageAsset("asset:edit-1");
+    const second = loadImageAsset("asset:edit-1");
+    expect(await first).toEqual(image);
+    expect(await second).toEqual(image);
+    expect(await loadImageAsset("asset:edit-1")).toEqual(image);
     expect(assetGetMock).toHaveBeenCalledTimes(1);
   });
 

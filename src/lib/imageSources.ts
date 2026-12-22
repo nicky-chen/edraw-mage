@@ -58,9 +58,10 @@ export function useImageAsset(href: string | null | undefined): ImageAsset | nul
   return asset;
 }
 
-/** 双击时同步检查画布已经装载的 SVG，普通图片仍在同一用户手势内打开文件选择器。 */
-export function loadedSvg(href?:string | null){
- const id=assetIdOfHref(href);
- const image=id?loaded.get(id):null;
- return image?.mime==="image/svg+xml"?image.data_url:undefined;
+/** 原生画布不一定挂载 SVG 图片节点，编辑要等资源就绪再区分普通图片和内嵌内容。 */
+export async function loadImageAsset(href: string) {
+  const id = assetIdOfHref(href);
+  if (!id) return;
+  if (!loaded.has(id)) await load(id);
+  return loaded.get(id);
 }

@@ -230,6 +230,7 @@ fn pick(state: &mut EngineState, x: f64, y: f64) -> SceneDto {
             zoom: 1.0,
             additive: false,
             nested: None,
+            cycle_after: None,
         },
     )
     .expect("拾取")
@@ -1272,6 +1273,7 @@ fn edge_pick_only_hits_the_interior_beyond_the_edge_band() {
             zoom: 2.0,
             additive: false,
             nested: None,
+            cycle_after: None,
         },
     )
     .expect("拾取");
@@ -1284,6 +1286,7 @@ fn edge_pick_only_hits_the_interior_beyond_the_edge_band() {
             zoom: 2.0,
             additive: false,
             nested: None,
+            cycle_after: None,
         },
     )
     .expect("拾取");

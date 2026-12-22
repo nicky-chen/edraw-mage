@@ -339,7 +339,7 @@ export interface EditorActions {
    * 可视区正中。图片画多大由引擎按像素尺寸定（比可视区大就等比缩到装得下）。
    */
   insertImage: (pick?: ImagePick | ImagePick[], at?: Point) => void;
-  /** 换掉一张图片的内容（双击图片、样式面板的「替换图片」）：位置、尺寸、旋转、边框与阴影都不动。 */
+  /** 换掉一张图片的内容（图片工具条、样式面板的「替换图片」）：位置、尺寸、旋转、边框与阴影都不动。 */
   replaceImage: (id: string) => void;
   /** 打开「图层」对话框（视图选项卡的「图层」）：非模态的浮窗，开着的时候画布照常可用。 */
   openLayers: () => void;

@@ -1450,6 +1450,13 @@
     "shape_data": "设置形状数据"
   },
   "image": {
+    "edit": "编辑图片",
+    "light": "亮度",
+    "contrast": "对比度",
+    "transparency": "透明度",
+    "reset": "重置",
+    "applyHint": "应用后将以静态 PNG 保存到原图框，可撤销。",
+    "loadFailed": "无法加载原图，请重试。",
     "stats": "图片",
     "section": "图片",
     "size": "原始尺寸：{{width}} × {{height}} 像素",

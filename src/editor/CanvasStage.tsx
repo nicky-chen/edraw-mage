@@ -428,6 +428,7 @@ const DRAW_DEFAULTS = {
 const DRAG_THRESHOLD = 4;
 /** 画完一个图形 / 文本框之后这么久之内（毫秒）的双击不算数：那是画的那一下点快了，不是要编辑文字或再放文本框。 */
 const AFTER_PLACE_DBLCLICK_MS = 500;
+const REPEAT_CLICK_MS = 320;
 
 /** 视口拿到焦点后会滚动它的按键（方向键 / 空格 / 翻页键）：拦下来，滚动归平移状态管。 */
 const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
@@ -1027,8 +1028,8 @@ export function CanvasStage({
   const actions = useEditorActions();
   /** 快捷键提示里的主修饰键（⌘ / Ctrl）。 */
   const mod = useModifier();
-  // 图片的插入与替换（拖文件进画布、双击图片）与功能区走同一个动作
-  const { insertImage, replaceImage } = actions;
+  // 拖文件进画布与功能区插入走同一个动作
+  const { insertImage } = actions;
 
   const [size, setSize] = useState({ width: 0, height: 0 });
   /** 悬浮中的图形：给它显示四向快速添加箭头。 */
@@ -1057,6 +1058,29 @@ export function CanvasStage({
   const pressInSelection = useRef<{ id: string; x: number; y: number } | null>(null);
   /** 最近一次按下的序号：等引擎往返的路上被新的按下 / 窗口失焦打断，旧流程就作废。 */
   const pressSeq = useRef(0);
+  // 首次选择不等待。仅延后已选对象的再次单击，给原生 dblclick 让路。
+  const repeatTimer = useRef<number | undefined>(undefined);
+  const doubled = useRef(false);
+  const cycled = useRef<{ scene: SceneDto; at: Point } | null>(null);
+  const cancelRepeat = useCallback(() => {
+    window.clearTimeout(repeatTimer.current);
+    repeatTimer.current = undefined;
+  }, []);
+  useLayoutEffect(() => {
+    window.addEventListener("pointerdown", cancelRepeat, true);
+    window.addEventListener("keydown", cancelRepeat, true);
+    window.addEventListener("blur", cancelRepeat);
+    return () => {
+      cancelRepeat();
+      window.removeEventListener("pointerdown", cancelRepeat, true);
+      window.removeEventListener("keydown", cancelRepeat, true);
+      window.removeEventListener("blur", cancelRepeat);
+    };
+  }, [cancelRepeat]);
+  useLayoutEffect(() => {
+    if (repeatTimer.current !== undefined) cancelRepeat();
+    if (cycled.current?.scene !== session.scene || tool !== "select" || editingId) cycled.current = null;
+  }, [cancelRepeat, session.scene, tool, editingId]);
   const surface = useRef<SurfaceStatus>("svg");
   const reportSurface = useCallback((status: SurfaceStatus) => {
     surface.current = status;
@@ -1098,6 +1122,7 @@ export function CanvasStage({
     pressQueue.current = null;
     pressHit.current = null;
     pressTarget.current = null;
+    cycled.current = null;
     rightPress.current = null;
     pendingMenu.current = null;
     releasedEarly.current = null;
@@ -1777,7 +1802,20 @@ export function CanvasStage({
     hoverSeq.current++;
     pressQueue.current = null;
     pressHit.current = null;
+    doubled.current = false;
     const localId = elementIdAt(target);
+    // 轮选到底层后，上层仍挡着鼠标。原位继续按下时沿用引擎刚选中的对象。
+    const previous = cycled.current;
+    if (previous && previous.scene === scene && focusId && tool === "select" &&
+        event.button === 0 && !editing && !spaceHeld && !additivePick(event) &&
+        !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-badge]")) {
+      const at = toDoc(event);
+      if (Math.hypot(at.x - previous.at.x, at.y - previous.at.y) * zoom < DRAG_THRESHOLD) {
+        pressHit.current = Promise.resolve(focusId);
+        return dispatchPress(event, viewport, focusId);
+      }
+    }
+    cycled.current = null;
     const query = surface.current === "gpu" && event.button === 0 && !spaceHeld && !editing &&
       (tool === "select" || frameTool || tool === "ports" || tool === "connector") &&
       !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame],[data-bend-handle]");
@@ -2180,18 +2218,26 @@ export function CanvasStage({
       return;
     }
     if (pending.gesture.kind !== "move" && pending.gesture.kind !== "marquee" && pending.gesture.kind !== "bend") return;
-    if (press === null) return;
+    if (press === null || event.type === "pointercancel") return;
     const point = toDoc(event);
     if (additivePick(event)) {
       void pick(point.x, point.y, true);
       return;
     }
-    const clicked =
-      Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_THRESHOLD &&
-      (scene?.selection?.ids.length ?? 0) > 1
-        ? press
-        : null;
-    if (clicked) {
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= DRAG_THRESHOLD) return;
+    if (tool === "select" && focusId === press.id && !doubled.current && !event.altKey) {
+      const seq = pressSeq.current;
+      repeatTimer.current = window.setTimeout(async () => {
+        if (seq !== pressSeq.current || doubled.current) return;
+        const next = await session.pick(point.x, point.y, zoom, false, nestedPick, press.id);
+        if (seq === pressSeq.current && next?.selection?.ids.length === 1) {
+          cycled.current = { scene: next, at: point };
+        }
+      }, REPEAT_CLICK_MS);
+      return;
+    }
+    if ((scene?.selection?.ids.length ?? 0) > 1) {
+      const clicked = press;
       const member = scene?.items && sceneItem(scene.items, clicked.id);
       const withinGroup = !!member?.group_id && chosen.every(item=>item.group_id===member.group_id);
       void session.select([clicked.id], zoom, withinGroup);
@@ -2360,6 +2406,8 @@ export function CanvasStage({
    *  按下时视口捕获了指针，随后的 click / dblclick 目标是视口容器本身而不是图形，
    *  所以不信任 `event.target`，按最近一次按下的目标识别；编辑中或工具态下的双击不处理。 */
   const onDoubleClick = async (event: ReactPointerEvent<HTMLDivElement>) => {
+    doubled.current = true;
+    cancelRepeat();
     if (!scene || editing || tool !== "select") return;
     // 刚用绘图 / 文本工具画过：紧跟着的双击是那一下点快了，不再放文本框 / 进文字编辑
     if (Date.now() - placedAt.current < AFTER_PLACE_DBLCLICK_MS) return;
@@ -2377,10 +2425,10 @@ export function CanvasStage({
     const id = currentHit ? await currentHit.catch(() => undefined) : elementIdAt(target);
     if (id === undefined || currentHit !== pressHit.current) return;
     if (id) {
-      const item = scene.items.find((candidate) => candidate.id === id);
-      // 图片没有文字：双击是换一张图（位置、尺寸、边框与阴影都不动）
+      const item = sceneItem(scene.items, id);
       if (item?.kind === "image") {
-        if (!actions.editEmbeddedImage(id,item.href)) replaceImage(id);
+        if (!item.locked && !item.protection?.select && !item.protection?.style)
+          actions.editEmbeddedImage(id, item.href);
         return;
       }
       // 保护清单：锁了「编辑文本」的元素进不了文字编辑；「阻止选中」的对拾取而言等同于隐藏

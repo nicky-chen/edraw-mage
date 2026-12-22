@@ -722,6 +722,7 @@ mod tests {
             state,
             PickRequest {
                 nested: None,
+                cycle_after: None,
                 x,
                 y,
                 zoom: 1.0,

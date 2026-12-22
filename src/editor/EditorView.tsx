@@ -25,7 +25,7 @@ import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, u
 import { useTranslation } from "react-i18next";
 
 import { CaptureDialog } from "@/ribbon/CaptureDialog";
-import { pickFrame } from "@/lib/screenCapture";
+import { imageFrame, pickFrame } from "@/lib/screenCapture";
 import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDialog";
 import { BookDialog, ExportImageDialog } from "@/ribbon/ExportMenu";
 import { Button } from "@/components/ui/button";
@@ -144,15 +144,15 @@ import { VerticalDialog } from "@/ribbon/VerticalDialog";
 import { readFormula, type FormulaSpec } from "@/lib/formulaSpec";
 import { readVertical } from "@/lib/verticalDraft";
 import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
-import type { PickedImage as EmbeddedImage } from "@/lib/types/bindings/PickedImage";
+import type { ImageContent } from "@/lib/imageAssets";
 import { EChartForm } from "@/library/EChartForm";
 import { changeChartType, readChart, type ChartSpec } from "@/lib/chartSpec";
-import { loadedSvg, useImageAsset } from "@/lib/imageSources";
+import { loadImageAsset, useImageAsset } from "@/lib/imageSources";
 import { insertImage as insertEmbeddedImage, replaceImage as replaceEmbeddedImage } from "@/lib/ipc";
 import { SymbolData } from "./SymbolData";
 import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
-import { sceneShapeCount } from "@/lib/sceneItems";
+import { sceneItem, sceneShapeCount } from "@/lib/sceneItems";
 import { isTauri } from "@tauri-apps/api/core";
 import { isWindowsDesktop } from "@/lib/desktop";
 import { isMacPlatform, matchesShortcut as matchesEditorShortcut } from "./shortcuts";
@@ -530,6 +530,52 @@ export function EditorView({
   const [qrOpen, setQrOpen] = useState(false);
 
   const scene = session.scene;
+  const [bitmapEdit, setBitmapEdit] = useState<{
+    id: string; href: string; frame: Promise<HTMLCanvasElement | null>;
+  }>();
+  const closeBitmap = useCallback(() => setBitmapEdit(undefined), []);
+  const imageEpoch = useRef(0);
+  const currentScene = useRef(scene);
+  useLayoutEffect(() => {
+    if (scene?.page.id !== currentScene.current?.page.id) imageEpoch.current++;
+    currentScene.current = scene;
+  }, [scene]);
+  useLayoutEffect(() => {
+    const cancel = () => { imageEpoch.current++; };
+    window.addEventListener("pointerdown", cancel, true);
+    window.addEventListener("keydown", cancel, true);
+    return () => {
+      cancel();
+      window.removeEventListener("pointerdown", cancel, true);
+      window.removeEventListener("keydown", cancel, true);
+    };
+  }, []);
+  const requestImageEdit = useCallback((id: string, href?: string | null) => {
+    if (!href) return false;
+    const token = ++imageEpoch.current;
+    void loadImageAsset(href).then(async asset => {
+      if (token !== imageEpoch.current) return;
+      const latest = currentScene.current;
+      const item = latest && sceneItem(latest.items, id);
+      if (item?.kind !== "image" || item.href !== href || item.locked ||
+          item.protection?.select || item.protection?.style) return;
+      if (!asset) {
+        setActionError(t("image.loadFailed"));
+        return;
+      }
+      const url = asset.data_url;
+      const spec = readChart(url);
+      if (spec) return setChart({ id, spec });
+      const vertical = readVertical(url);
+      if (vertical) return setVerticalDoc({ id, spec: vertical });
+      const formula = readFormula(url);
+      if (formula) return setFormulaOpen({ id, spec: formula });
+      const frame = imageFrame(url).catch(() => null);
+      await frame;
+      if (token === imageEpoch.current) setBitmapEdit({ id, href, frame });
+    });
+    return true;
+  }, [t]);
   const connectorKind = connectorOverride ?? scene?.connector_defaults?.kind ?? "orthogonal";
   /** 当前文档的 id：图层浮窗与「当前主题」都按它认文档。 */
   const docId = scene?.doc.id;
@@ -618,6 +664,7 @@ export function EditorView({
     const onKey = (event: KeyboardEvent) => {
       // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
+      if (bitmapEdit || chart || verticalDoc || capture) return;
       if (slideshow || spelling || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || vectorOpen || formulaOpen || mapOpen || timelineOpen || linkDialogOpen || noteDialogOpen || attachmentId) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
       if (document.querySelector('[data-context-menu], [role="dialog"][aria-modal="true"]')) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
@@ -637,16 +684,15 @@ export function EditorView({
         ? formatShortcutField(event)
         : undefined;
       // 回车 / F2 进入文字编辑的对象：唯一选中的那个元素（图形 / 文字 / 连接线都能带文字；
-      // 图片没有文字，不进文字编辑——换图是双击）
+      // 图片走各自的编辑器）
       const selected = session.scene?.selection?.ids;
       const editTarget = selected?.length === 1 ? selected[0] : null;
       const arrangeAction =
         selected && selected.length > 0
           ? arrangeShortcut(event, selectionCaps(session.scene).allLocked)
           : null;
-      const editKind = editTarget
-        ? session.scene?.items.find((item) => item.id === editTarget)?.kind
-        : undefined;
+      const currentItem = editTarget && session.scene ? sceneItem(session.scene.items, editTarget) : undefined;
+      const editKind = currentItem?.kind;
       const branch = branchShortcut(workspace?.category,event.key,event.shiftKey);
       if (branch && editTarget && editKind==="shape" && tool==="select" && !session.inGesture()
         && !mod && !event.altKey && !event.isComposing && !event.defaultPrevented
@@ -719,15 +765,15 @@ export function EditorView({
       } else if (
         (event.key === "Enter" || event.key === "F2") &&
         !mod &&
-        editTarget &&
-        editKind !== "image"
+        editTarget
       ) {
         // 回车落在按钮 / 链接等控件上是「激活它」，不抢；F2 没有默认动作，哪里按都算。
         // 默认动作一并拦下：这一下回车不能被刚聚焦的输入框当成换行
         if (event.key === "Enter" && target instanceof Element && target.closest(ACTIVATABLE))
           return;
         event.preventDefault();
-        setEditingId(editTarget);
+        if (editKind === "image") requestImageEdit(editTarget, currentItem?.href);
+        else setEditingId(editTarget);
       } else if (event.key === "Escape") {
         setTool("select");
         if (tool === "laneDivider") return;
@@ -750,6 +796,11 @@ export function EditorView({
     return () => window.removeEventListener("keydown", onKey);
   }, [
     session,
+    requestImageEdit,
+    bitmapEdit,
+    chart,
+    verticalDoc,
+    capture,
     addBranch,
     tool,
     workspace,
@@ -1184,7 +1235,7 @@ export function EditorView({
   // 编码函数的身份要稳定：对话框按它做防抖，每次渲染换一个会把计时器一直重置
   const insertQrCode = useQrCodeInsert({ session, zoom, placeAtVisibleCenter });
 
-  // 图片：插入（功能区「图片」、拖文件进画布）与替换（双击图片、样式面板）
+  // 图片：插入（功能区「图片」、拖文件进画布）与替换（图片工具条、样式面板）
   const { insertImage, replaceImage } = useImageActions({
     session,
     zoom,
@@ -1529,16 +1580,7 @@ export function EditorView({
     openTimeline: () => setTimelineOpen(true),
     shapeDataOpen: !ai.task && visiblePanel==="properties",
     openVertical: () => setVerticalDoc({}),
-    editEmbeddedImage: (id,href)=>{
-      const url=loadedSvg(href);
-      const chartSpec=readChart(url);
-      if(chartSpec){setChart({id,spec:chartSpec});return true;}
-      const vertical=readVertical(url);
-      if(vertical){setVerticalDoc({id,spec:vertical});return true;}
-      const formula=readFormula(url);
-      if(formula){setFormulaOpen({id,spec:formula});return true;}
-      return false;
-    },
+    editEmbeddedImage: requestImageEdit,
     openMaterials: (pane) => {
       if (pane==="echarts"){setChart({});return;}
       if (pane === "chart") {
@@ -1564,7 +1606,7 @@ export function EditorView({
     },
   };
 
-  const saveEmbedded = (id?:string) => async ({name,data_url}:EmbeddedImage) => {
+  const saveEmbedded = (id?:string) => async ({name,data_url}:ImageContent) => {
     if(id) await replaceEmbeddedImage({id,name,data_url,zoom});
     else {
       const {x,y,within}=placeAtVisibleCenter(0,0);
@@ -1575,6 +1617,8 @@ export function EditorView({
   /** 链接 / 注释对话框：正常视图与专注模式都要能开（画布右键菜单在两种视图里都在）。 */
   const metaDialogs = (
     <>
+      {bitmapEdit && scene && sceneItem(scene.items, bitmapEdit.id)?.href === bitmapEdit.href && <CaptureDialog frame={bitmapEdit.frame}
+        close={closeBitmap} applyEdit={saveEmbedded(bitmapEdit.id)} />}
       {chart && <EChartForm initial={chart.spec} editing={!!chart.id} close={()=>setChart(undefined)}
         save={saveEmbedded(chart.id)}/>}
       {verticalDoc && <VerticalDialog initial={verticalDoc.spec} close={()=>setVerticalDoc(undefined)}
@@ -1740,7 +1784,21 @@ export function EditorView({
                 add={shape=>void session.quickAdd(selectionFocus.id,1,shape,zoom)}
                 edit={()=>setEditingId(selectionFocus.id)}/>
             )}
-            {selectedChart && selectionFocus && !chart && (
+            {ocrImage && selectionFocus && !selectedChart && !selectionFocus.protection?.style &&
+              !selectionFocus.protection?.select && !bitmapEdit && !verticalDoc &&
+              !formulaOpen && !scene?.gesture_token && tool === "select" && view.actionButton && (
+              <div role="toolbar" aria-label={t("image.section")}
+                className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full items-center gap-1 rounded-md border bg-background p-1">
+                <Button size="sm" variant="ghost" onClick={() => requestImageEdit(selectionFocus.id, ocrImage)}>
+                  {t("image.edit")}
+                </Button>
+                <span className="h-4 border-l" />
+                <Button size="sm" variant="ghost" onClick={() => replaceImage(selectionFocus.id)}>
+                  {t("image.replace")}
+                </Button>
+              </div>
+            )}
+            {selectedChart && selectionFocus && !chart && !selectionFocus.protection?.style && (
               <div role="toolbar" aria-label={t("chartEdit.type")}
                 className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs">
                 {(["edit","line","bar"] as const).map(action => (

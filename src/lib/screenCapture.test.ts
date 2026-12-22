@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { pickFrame, pixelAt, region, lastCrop, type Mark } from "./screenCapture";
+import {
+  adjustPixels,
+  originalTone,
+  pickFrame,
+  pixelAt,
+  region,
+  lastCrop,
+  type Mark,
+} from "./screenCapture";
 import colors from "./documentColors.json";
 
 afterEach(() => {
@@ -44,4 +52,13 @@ describe("屏幕取帧与临时选区", () => {
     expect(lastCrop(marks)).toBe(marks[2]);
     expect(lastCrop(marks.slice(0, 2))).toBe(mark);
   });
+});
+
+it("图片调整保留透明像素并按预览顺序叠加，默认值不改变原图", () => {
+  const values = [0, 100, 200, 140, 255, 255, 255, 0];
+  const pixels = new Uint8ClampedArray(values);
+  adjustPixels(pixels, originalTone);
+  expect(Array.from(pixels)).toEqual(values);
+  adjustPixels(pixels, { light: 150, contrast: 50, transparency: 25 });
+  expect(Array.from(pixels)).toEqual([64, 139, 191, 105, 191, 191, 191, 0]);
 });

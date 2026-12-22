@@ -2111,6 +2111,7 @@ mod tests {
                 zoom: 1.0,
                 additive: false,
                 nested: None,
+                cycle_after: None,
             },
         )
         .expect("拾取");
@@ -2125,6 +2126,7 @@ mod tests {
                 zoom: 1.0,
                 additive: false,
                 nested: None,
+                cycle_after: None,
             },
         )
         .expect("拾取");
@@ -4823,6 +4825,7 @@ mod tests {
                 zoom: 1.0,
                 additive: false,
                 nested: None,
+                cycle_after: None,
             },
         )
         .expect("拾取");

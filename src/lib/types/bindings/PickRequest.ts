@@ -7,4 +7,4 @@ export type PickRequest = { x: number, y: number, zoom: number, additive: boolea
 /**
  * 嵌套选择：点组成员只选这个成员，不扩成整组。不给按默认（点组成员等于选整组）。
  */
-nested?: boolean, };
+nested?: boolean, cycle_after?: string, };

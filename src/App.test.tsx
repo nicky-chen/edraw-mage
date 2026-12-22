@@ -7794,7 +7794,7 @@ describe("图片元素", () => {
       const found = [...document.querySelectorAll<HTMLInputElement>("input[type='file']")].find(
         (candidate) => candidate.accept.includes("image/png"),
       );
-      expect(found).not.toBeNull();
+      expect(found).toBeDefined();
       return found as HTMLInputElement;
     });
     Object.defineProperty(input, "files", { value: [file], configurable: true });
@@ -7931,7 +7931,10 @@ describe("图片元素", () => {
     expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
   });
 
-  it("双击图片是换一张图：选完文件走 image_replace（只换内容），不进文字编辑", async () => {
+  it("双击原图进入图片编辑，取消后只有显式替换才选文件", async () => {
+    const frames = await import("@/lib/screenCapture");
+    const decode = vi.spyOn(frames, "imageFrame").mockResolvedValue(document.createElement("canvas"));
+    const paint = vi.spyOn(frames, "renderFrame").mockImplementation(() => {});
     mocks.assetGet.mockImplementation(() => Promise.resolve(asset("a2")));
     const { container } = await openEditorWith({
       items: [imageItem({ href: "asset:a2" })],
@@ -7947,6 +7950,19 @@ describe("图片元素", () => {
       pointerId: 7,
     });
     fireEvent.doubleClick(viewportOf(container), { clientX: 160, clientY: 140 });
+    try {
+      const dialog = await screen.findByRole("dialog", { name: "编辑图片" });
+      expect(decode).toHaveBeenCalledWith(PNG_DATA_URL);
+      expect(mocks.replaceImage).not.toHaveBeenCalled();
+      expect(document.querySelector('input[type="file"][accept*="image/png"]')).toBeNull();
+      fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+      expect(mocks.replaceImage).not.toHaveBeenCalled();
+    } finally {
+      decode.mockRestore();
+      paint.mockRestore();
+    }
+    const toolbar = screen.getByRole("toolbar", { name: "图片" });
+    fireEvent.click(within(toolbar).getByRole("button", { name: "替换图片…" }));
     await chooseInDialog(new File([PNG_BYTES], "new.png", { type: "image/png" }));
     await waitFor(() => expect(mocks.replaceImage).toHaveBeenCalledTimes(1));
     expect(mocks.replaceImage).toHaveBeenCalledWith({
@@ -7986,7 +8002,8 @@ describe("图片元素", () => {
     fireEvent.click(screen.getByRole("tab", { name: "阴影" }));
     expect(screen.getAllByRole("button", { name: "无阴影" }).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("tab", { name: "填充" }));
-    fireEvent.click(screen.getByRole("button", { name: "替换图片…" }));
+    const section = screen.getByRole("heading", { name: "图片" }).closest("section")!;
+    fireEvent.click(within(section).getByRole("button", { name: "替换图片…" }));
     await chooseInDialog(new File([PNG_BYTES], "new.png", { type: "image/png" }));
     await waitFor(() =>
       expect(mocks.replaceImage).toHaveBeenCalledWith({

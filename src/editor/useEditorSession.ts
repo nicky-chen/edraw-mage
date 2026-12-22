@@ -246,8 +246,9 @@ export function useEditorSession() {
   );
   /** 指针拾取：返回新场景（没点中任何元素时 selection 为空）。 */
   const pick = useCallback(
-    (x: number, y: number, zoom: number, additive: boolean, nested = false) => {
-      const request = { x, y, zoom, additive, ...(nested ? { nested: true } : {}) };
+    (x: number, y: number, zoom: number, additive: boolean, nested = false, cycleAfter?: string) => {
+      const request = { x, y, zoom, additive, ...(nested ? { nested: true } : {}),
+        ...(cycleAfter ? { cycle_after: cycleAfter } : {}) };
       return apply(
         () => interact({ kind: "pick", request }, () => pickAt(request)),
         gestureEpoch.current,

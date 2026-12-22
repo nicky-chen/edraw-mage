@@ -254,7 +254,14 @@ pub fn handle_selection_pick(state: &mut EngineState, req: PickRequest) -> AppRe
     scene_snapshot(state, req.zoom)
 }
 
-fn hit_at(editor: &Editor, page: &Page, point: Point, zoom: f64, interior: bool) -> Option<String> {
+fn hit_at(
+    editor: &Editor,
+    page: &Page,
+    point: Point,
+    zoom: f64,
+    interior: bool,
+    after: Option<&str>,
+) -> Option<String> {
     let graph = editor.graph.borrow();
     let test = |el: &Element| {
         if layers::is_hidden(page, el) {
@@ -281,6 +288,17 @@ fn hit_at(editor: &Editor, page: &Page, point: Point, zoom: f64, interior: bool)
                 .get(&el.base().id)
                 .is_some_and(|(_, item)| item.hits_text(point))
     };
+    // 两条检索路径都从顶向下，越过刚才选中的对象再返回第一个有效命中。
+    let mut skipping = after.is_some();
+    let mut next_hit = |el: &Element| {
+        if skipping {
+            if Some(el.base().id.as_str()) == after {
+                skipping = false;
+            }
+            return false;
+        }
+        test(el)
+    };
     if page.elements.len() > 32 && graph.matches(page) {
         let b = Bounds::from_rect(point.x, point.y, 0., 0.)
             .expand(6. / if zoom > 0. { zoom } else { 1. } + 1.);
@@ -289,13 +307,13 @@ fn hit_at(editor: &Editor, page: &Page, point: Point, zoom: f64, interior: bool)
             .into_iter()
             .rev()
             .map(|(i, _)| &page.elements[*i])
-            .find(|e| test(e))
+            .find(|e| next_hit(e))
             .map(|e| e.base().id.clone());
     }
     page.elements
         .iter()
         .rev()
-        .find(|e| test(e))
+        .find(|e| next_hit(e))
         .map(|e| e.base().id.clone())
 }
 
@@ -329,6 +347,7 @@ pub fn handle_scene_hit(state: &mut EngineState, req: PickRequest) -> AppResult<
         Point::new(req.x, req.y),
         req.zoom,
         true,
+        None,
     ))
 }
 
@@ -344,7 +363,13 @@ fn pick_selection(editor: &mut Editor, req: &PickRequest) -> AppResult<()> {
     {
         let page = active_page(editor)?;
         let point = Point::new(req.x, req.y);
-        let hit_id = hit_at(editor, page, point, req.zoom, false);
+        let after = req.cycle_after.as_deref().filter(|_| !req.additive);
+        if let Some(id) = after {
+            if editor.selection.as_slice() != [id] {
+                return Ok(());
+            }
+        }
+        let hit_id = hit_at(editor, page, point, req.zoom, false, after);
         match hit_id {
             Some(id) => {
                 // 组里的成员等于整组：点一个成员就是选整组。选区已经在这个组里面时再点一个
@@ -2676,6 +2701,7 @@ mod tests {
             zoom: 1.,
             additive: false,
             nested: None,
+            cycle_after: None,
         }));
         let mut wrong = pick.clone();
         wrong.page_id = "other".into();
@@ -3390,10 +3416,26 @@ mod tests {
                 zoom: 1.0,
                 additive: false,
                 nested: None,
+                cycle_after: None,
             },
         )
         .expect("拾取");
         assert_eq!(scene.selection.expect("选中框").ids, [top_id]);
+
+        let again = |id: &str| PickRequest {
+            x: 50.,
+            y: 50.,
+            zoom: 1.,
+            additive: false,
+            nested: None,
+            cycle_after: Some(id.to_owned()),
+        };
+        let lower = handle_selection_pick(&mut state, again(&stacked[1].base().id)).unwrap();
+        assert_eq!(lower.selection.unwrap().ids, [stacked[0].base().id.clone()]);
+        let stale = handle_selection_pick(&mut state, again(&stacked[1].base().id)).unwrap();
+        assert_eq!(stale.selection.unwrap().ids, [stacked[0].base().id.clone()]);
+        let empty = handle_selection_pick(&mut state, again(&stacked[0].base().id)).unwrap();
+        assert!(empty.selection.is_none());
 
         // 点空白处：清空选择
         let scene = handle_selection_pick(
@@ -3404,6 +3446,7 @@ mod tests {
                 zoom: 1.0,
                 additive: false,
                 nested: None,
+                cycle_after: None,
             },
         )
         .expect("拾取");
@@ -3418,6 +3461,7 @@ mod tests {
                 zoom: 1.0,
                 additive: false,
                 nested: None,
+                cycle_after: None,
             },
         )
         .expect("选下面的");
@@ -3429,6 +3473,7 @@ mod tests {
                 zoom: 1.0,
                 additive: true,
                 nested: None,
+                cycle_after: None,
             },
         )
         .expect("加选");
@@ -3441,6 +3486,7 @@ mod tests {
                 zoom: 1.0,
                 additive: true,
                 nested: None,
+                cycle_after: None,
             },
         )
         .expect("再点取消");
@@ -4624,6 +4670,7 @@ mod tests {
                     zoom: 1.0,
                     additive: false,
                     nested: None,
+                    cycle_after: None,
                 },
             )
             .expect("拾取");
@@ -5137,6 +5184,7 @@ mod tests {
                         zoom: 1.0,
                         additive,
                         nested,
+                        cycle_after: None,
                     },
                 )
                 .expect("拾取");

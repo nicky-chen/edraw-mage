@@ -50,8 +50,12 @@ export async function pickFrame(fromFile: boolean) {
     ? pick && (await readImagePick(pick))
     : await captureScreen(preferences.getItem(hideCaptureKey) === "true");
   if (!source) return null;
+  return imageFrame(source.data_url);
+}
+
+export async function imageFrame(dataUrl: string) {
   const img = new Image();
-  img.src = source.data_url;
+  img.src = dataUrl;
   await img.decode();
   const frame = document.createElement("canvas");
   frame.width = img.naturalWidth;
@@ -166,4 +170,32 @@ export function framePng(canvas: HTMLCanvasElement) {
   return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(Error("png"))), "image/png"),
   );
+}
+
+export const originalTone = { light: 100, contrast: 100, transparency: 0 };
+export type ImageTone = typeof originalTone;
+
+// 与预览的 CSS brightness → contrast → opacity 顺序一致，兼容没有 Canvas filter 的 WebView。
+export function adjustPixels(pixels: Uint8ClampedArray, tone: ImageTone) {
+  const gain = tone.light / 100;
+  const slope = tone.contrast / 100;
+  const alpha = 1 - tone.transparency / 100;
+  for (let i = 0; i < pixels.length; i += 4) {
+    for (let c = i; c < i + 3; c++)
+      pixels[c] = (Math.min(255, pixels[c] * gain) - 127.5) * slope + 127.5;
+    pixels[i + 3] *= alpha;
+  }
+}
+
+export function adjustedFrame(frame: HTMLCanvasElement, tone: ImageTone) {
+  if (tone.light === 100 && tone.contrast === 100 && tone.transparency === 0) return frame;
+  const result = document.createElement("canvas");
+  result.width = frame.width;
+  result.height = frame.height;
+  const ctx = result.getContext("2d");
+  const data = frame.getContext("2d")?.getImageData(0, 0, frame.width, frame.height);
+  if (!ctx || !data) throw Error("canvas");
+  adjustPixels(data.data, tone);
+  ctx.putImageData(data, 0, 0);
+  return result;
 }

@@ -1450,6 +1450,13 @@
     "shape_data": "Set shape data"
   },
   "image": {
+    "edit": "Edit image",
+    "light": "Brightness",
+    "contrast": "Contrast",
+    "transparency": "Transparency",
+    "reset": "Reset",
+    "applyHint": "Apply saves a still PNG in the original frame. You can undo this change.",
+    "loadFailed": "Unable to load the image. Please try again.",
     "stats": "Images",
     "section": "Image",
     "size": "Original size: {{width}} × {{height}} px",

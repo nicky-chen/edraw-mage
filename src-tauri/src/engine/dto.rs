@@ -372,6 +372,10 @@ pub struct PickRequest {
     #[serde(default)]
     #[ts(optional)]
     pub nested: Option<bool>,
+    // 原地再次单击时从这个单选对象往下找。若选区已变，丢弃这次延迟拾取。
+    #[serde(default)]
+    #[ts(optional)]
+    pub cycle_after: Option<String>,
 }
 
 /// 框选入参。`mode` 决定「完全包住」还是「碰到即选」。

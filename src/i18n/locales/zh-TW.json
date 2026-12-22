@@ -1450,6 +1450,13 @@
     "shape_data": "設定圖形資料"
   },
   "image": {
+    "edit": "編輯圖片",
+    "light": "亮度",
+    "contrast": "對比度",
+    "transparency": "透明度",
+    "reset": "重設",
+    "applyHint": "套用後將以靜態 PNG 儲存到原圖框，可復原。",
+    "loadFailed": "無法載入原圖，請重試。",
     "stats": "圖片",
     "section": "圖片",
     "size": "原始尺寸：{{width}} × {{height}} 像素",
