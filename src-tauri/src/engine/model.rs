@@ -473,6 +473,9 @@ pub struct ShapeElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub photo: Option<Box<super::org::CardPhoto>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub part: Option<Box<super::diagram_parts::DiagramPart>>,
 }
 
 /// 自定义连接点：落在元素单位框里的比例坐标（0–1，随元素的尺寸、旋转与镜像），可以带名称。
@@ -510,6 +513,7 @@ impl ShapeElement {
             vertical_lane: None,
             topic_mark: None,
             photo: None,
+            part: None,
         }
     }
 

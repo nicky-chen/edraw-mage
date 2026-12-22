@@ -53,6 +53,8 @@ fn build(kind: usize, count: usize) -> Sketch {
             );
             if i % 2 == 0 {
                 b.timeline_field(&series, i, count, TimelineRole::Event);
+            } else {
+                b.timeline_field(&series, i, count, TimelineRole::Marker);
             }
             b.text(
                 x - 60.,
@@ -66,6 +68,7 @@ fn build(kind: usize, count: usize) -> Sketch {
             if i % 2 == 1 {
                 b.line(x, -21., x, -83., 2., Paint::Strong);
                 b.put(n(Circle, "").sized(12., 12.).strong(), x, -83.);
+                b.timeline_field(&series, i, count, TimelineRole::Marker);
                 b.text(x - 73., -133., 146., 22., t(step).bold());
                 b.timeline_field(&series, i, count, TimelineRole::Event);
                 b.text(
@@ -140,6 +143,7 @@ fn build(kind: usize, count: usize) -> Sketch {
                 b.timeline_field(&series, i, count, TimelineRole::Date);
                 b.line(x, 26. * sign, x, 62. * sign, 1.5, Paint::Strong);
                 b.put(n(Diamond, "").sized(12., 16.).strong(), x, 62. * sign);
+                b.timeline_field(&series, i, count, TimelineRole::Marker);
             }
             1 => {
                 b.put(
@@ -160,6 +164,7 @@ fn build(kind: usize, count: usize) -> Sketch {
             }
             _ => {
                 b.put(n(Circle, "").sized(26., 26.).strong(), x, y);
+                b.timeline_field(&series, i, count, TimelineRole::Marker);
             }
         }
         if style == 2 || style == 3 {
@@ -176,6 +181,7 @@ fn build(kind: usize, count: usize) -> Sketch {
                 let (end_x, end_y) = pos(a, sign * if vertical { 64. } else { 55. });
                 b.line(x, y, end_x, end_y, 2., Paint::Strong);
                 b.put(n(Circle, "").sized(10., 10.).strong(), end_x, end_y);
+                b.timeline_field(&series, i, count, TimelineRole::Marker);
             }
         } else if style == 1 || style >= 4 {
             if style >= 4 {
@@ -209,19 +215,27 @@ fn build(kind: usize, count: usize) -> Sketch {
                 end_x,
                 end_y,
             );
-            let symbol = if style == 5 {
-                Triangle
-            } else {
-                [Star5, Diamond, Rectangle, Star6, Circle][i % 5]
-            };
+            b.timeline_field(&series, i, count, TimelineRole::Marker);
+            let symbol = [Star5, Diamond, Rectangle, Star6, Circle][i % 5];
             b.put(
-                n(symbol, "").sized(32., 30.).paint(if style == 5 {
-                    Paint::Soft
-                } else {
-                    Paint::Tint
-                }),
+                n(if style == 5 { Rectangle } else { symbol }, "")
+                    .sized(
+                        if style == 5 { 44. } else { 32. },
+                        if style == 5 { 40. } else { 30. },
+                    )
+                    .paint(if style == 5 { Paint::Soft } else { Paint::Tint }),
                 end_x,
                 end_y,
+            );
+            b.timeline_field(
+                &series,
+                i,
+                count,
+                if style == 5 {
+                    TimelineRole::Photo
+                } else {
+                    TimelineRole::Icon
+                },
             );
         }
     }

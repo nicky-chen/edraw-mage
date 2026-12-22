@@ -14,6 +14,10 @@ pub enum TimelineRole {
     Date,
     Event,
     Note,
+    /// 关联定位，不占用文字字段，也不参与内容改写。
+    Marker,
+    Icon,
+    Photo,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -31,6 +35,10 @@ pub struct TimelineRow {
     pub date: String,
     pub event: String,
     pub note: Option<String>,
+    /// 行交换时携带原位置，在本系列内调换图标或照片。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub media_index: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -38,8 +46,18 @@ pub struct TimelineRow {
 pub struct TimelineData {
     pub series: String,
     pub rows: Vec<TimelineRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub focus_row: Option<u8>,
 }
 
+pub fn photo_slot(shape: &super::model::ShapeElement) -> bool {
+    shape
+        .base
+        .timeline
+        .as_ref()
+        .is_some_and(|f| f.role == TimelineRole::Photo)
+}
 fn content(element: &Element) -> Option<&str> {
     match element {
         Element::Shape(s) => Some(s.text.as_ref().map_or("", |text| text.content.as_str())),
@@ -57,6 +75,7 @@ pub fn selection(page: &Page, selected: &[&Element]) -> Option<TimelineData> {
     {
         return None;
     }
+    let mut media = vec![None; first.count as usize];
     let mut cells = vec![[None; 3]; first.count as usize];
     for e in &page.elements {
         let Some(f) = e
@@ -70,6 +89,15 @@ pub fn selection(page: &Page, selected: &[&Element]) -> Option<TimelineData> {
         if f.count != first.count || layers::is_hidden(page, e) {
             return None;
         }
+        if f.role == TimelineRole::Marker {
+            continue;
+        }
+        if matches!(f.role, TimelineRole::Icon | TimelineRole::Photo) {
+            if media.get_mut(f.index as usize)?.replace(f.index).is_some() {
+                return None;
+            }
+            continue;
+        }
         let slot = &mut cells.get_mut(f.index as usize)?[f.role as usize];
         if slot.replace(content(e)?).is_some() {
             return None;
@@ -77,8 +105,10 @@ pub fn selection(page: &Page, selected: &[&Element]) -> Option<TimelineData> {
     }
     let rows = cells
         .into_iter()
-        .map(|[date, event, note]| {
+        .zip(media)
+        .map(|([date, event, note], media_index)| {
             Some(TimelineRow {
+                media_index,
                 date: date?.into(),
                 event: event?.into(),
                 note: note.map(str::to_owned),
@@ -87,6 +117,7 @@ pub fn selection(page: &Page, selected: &[&Element]) -> Option<TimelineData> {
         .collect::<Option<_>>()?;
     Some(TimelineData {
         series: first.series.clone(),
+        focus_row: (selected.len() == 1 && first.index < first.count).then_some(first.index),
         rows,
     })
 }
@@ -103,6 +134,15 @@ pub fn edit(page: &Page, selected: &[&Element], data: &TimelineData) -> Option<o
     {
         return None;
     }
+    let mut order = vec![false; before.rows.len()];
+    for (i, r) in data.rows.iter().enumerate() {
+        let from = r.media_index.map(usize::from).unwrap_or(i);
+        if std::mem::replace(order.get_mut(from)?, true)
+            || before.rows[from].media_index.is_some() != before.rows[i].media_index.is_some()
+        {
+            return None;
+        }
+    }
     let mut changes = Vec::new();
     for e in &page.elements {
         let Some(f) = e
@@ -118,6 +158,37 @@ pub fn edit(page: &Page, selected: &[&Element], data: &TimelineData) -> Option<o
             TimelineRole::Date => &row.date,
             TimelineRole::Event => &row.event,
             TimelineRole::Note => row.note.as_ref()?,
+            TimelineRole::Marker => continue,
+            TimelineRole::Icon | TimelineRole::Photo => {
+                let from = row.media_index.unwrap_or(f.index);
+                if from == f.index {
+                    continue;
+                }
+                let Element::Shape(target) = e else {
+                    return None;
+                };
+                let Element::Shape(source) = page.elements.iter().find(|el| {
+                    el.base().timeline.as_ref().is_some_and(|candidate| {
+                        candidate.series == data.series
+                            && candidate.index == from
+                            && candidate.role == f.role
+                    })
+                })?
+                else {
+                    return None;
+                };
+                if layers::is_locked(page, e) || e.base().protection.style {
+                    return None;
+                }
+                let mut updated = target.clone();
+                updated.shape = source.shape;
+                updated.outline = source.outline.clone();
+                updated.stencil = source.stencil.clone();
+                updated.photo = source.photo.clone();
+                updated.style = source.style.clone();
+                changes.push(Element::Shape(updated));
+                continue;
+            }
         };
         if value == content(e)? {
             continue;
@@ -148,6 +219,27 @@ mod tests {
     use super::*;
     use crate::engine::{protection::base_mut, templates};
     #[test]
+    fn media_moves_only_with_a_permutation_of_this_series() {
+        for id in ["timeline_h_icon", "timeline_v_photo"] {
+            let mut doc = templates::document_of(id).unwrap();
+            let old = doc.clone();
+            let page = &doc.pages[0];
+            let fields = page.elements.iter().collect::<Vec<_>>();
+            let mut data = selection(page, &fields).unwrap();
+            data.rows[0].media_index = Some(1);
+            assert!(edit(page, &fields, &data).is_none());
+            data.rows[0].media_index = Some(0);
+            data.rows.swap(0, 1);
+            let change = edit(page, &fields, &data).unwrap();
+            change.apply(&mut doc).unwrap();
+            let after = &doc.pages[0];
+            let updated = selection(after, &after.elements.iter().collect::<Vec<_>>()).unwrap();
+            assert_eq!(updated.rows[0].event, data.rows[0].event);
+            change.invert().apply(&mut doc).unwrap();
+            assert_eq!(doc, old);
+        }
+    }
+    #[test]
     fn all_presets_have_distinct_editable_events() {
         for id in [
             "common_timeline",
@@ -175,6 +267,21 @@ mod tests {
                     5
                 }
             );
+            for marker in page.elements.iter().filter(|e| {
+                e.base().timeline.as_ref().is_some_and(|f| {
+                    matches!(
+                        f.role,
+                        TimelineRole::Marker | TimelineRole::Icon | TimelineRole::Photo
+                    )
+                })
+            }) {
+                let view = selection(&page, &[marker]).unwrap();
+                assert_eq!(
+                    view.focus_row,
+                    Some(marker.base().timeline.as_ref().unwrap().index)
+                );
+                assert_eq!(view.rows, data.rows);
+            }
             let copy = ops::clone_elements(&page, &page.elements, 0., 0.);
             let copied = selection(
                 &Page {
@@ -205,6 +312,7 @@ mod tests {
             assert!(edit(&page, &[&page.elements[field]], &changed).is_none());
             base_mut(&mut page.elements[field]).protection.text = false;
             ops::apply_elements(&mut page.elements, &changes.elements);
+            changed.focus_row = Some(1);
             assert_eq!(selection(&page, &[&page.elements[field]]).unwrap(), changed);
             page.elements.remove(field);
             assert!(selection(&page, &page.elements.iter().collect::<Vec<_>>()).is_none());

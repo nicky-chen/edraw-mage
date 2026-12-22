@@ -1901,6 +1901,19 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
         .map(|element| (element.base().id.as_str(), new_id()))
         .collect();
     let mut series_of = HashMap::new();
+    use super::diagram_parts::PartRole;
+    // 单独再制卡片仍可拖回原看板。连列复制时副本独立。
+    let part_series: HashMap<_, _> = elements
+        .iter()
+        .filter_map(|e| {
+            let Element::Shape(shape) = e else {
+                return None;
+            };
+            let part = shape.part.as_ref()?;
+            matches!(part.role, PartRole::Column | PartRole::Tier)
+                .then(|| (part.series.clone(), new_id()))
+        })
+        .collect();
     let group_of: HashMap<&str, String> = elements
         .iter()
         .filter_map(|element| element.base().group_id.as_deref())
@@ -1913,6 +1926,11 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
             let mut copy = translate_element(element, dx, dy);
             let base = match &mut copy {
                 Element::Shape(shape) => {
+                    if let Some(part) = &mut shape.part {
+                        if let Some(series) = part_series.get(&part.series) {
+                            part.series = series.clone();
+                        }
+                    }
                     if let Some(task) = &mut shape.task {
                         if let Some(header) = id_of.get(task.header.as_str()) {
                             task.header = header.clone();
@@ -2098,6 +2116,7 @@ mod tests {
                 vertical_lane: None,
                 topic_mark: None,
                 photo: None,
+                part: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2561,6 +2580,7 @@ mod tests {
                 vertical_lane: None,
                 topic_mark: None,
                 photo: None,
+                part: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2733,6 +2753,7 @@ mod tests {
                 vertical_lane: None,
                 topic_mark: None,
                 photo: None,
+                part: None,
             }));
         }
         (doc, "p1".to_string())

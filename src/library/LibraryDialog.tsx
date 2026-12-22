@@ -1,3 +1,4 @@
+import { symbolLists, saveSymbolPins } from "@/lib/symbolDiscovery";
 import { workspaceLibrary } from "@/lib/templateWorkspace";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -33,9 +34,10 @@ interface LibraryGroup {
  */
 function LibraryDialogBody({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
-  const { scene,symbols:catalog, libraryCategories, setLibraryCategories } = useEditorActions();
+  const { scene, symbols: catalog, libraryCategories, setLibraryCategories } = useEditorActions();
   const workspace = scene?.doc?.workspace;
-  const symbols=useMemo(()=>workspaceLibrary(catalog,workspace,t),[catalog,workspace,t]);
+  const symbols = useMemo(() => workspaceLibrary(catalog, workspace, t), [catalog, workspace, t]);
+  const [pins, setPins] = useState(() => symbolLists().pinned);
   const searchId = useId();
   const [checked, setChecked] = useState<readonly string[]>(libraryCategories);
   const [query, setQuery] = useState("");
@@ -98,6 +100,7 @@ function LibraryDialogBody({ onClose }: { onClose: () => void }) {
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
     );
   const confirm = () => {
+    saveSymbolPins(pins);
     setLibraryCategories([...checked]);
     onClose();
   };
@@ -230,7 +233,19 @@ function LibraryDialogBody({ onClose }: { onClose: () => void }) {
                 <h3 className="text-sm font-medium text-foreground">{previewed.name}</h3>
                 <span className="text-xs text-muted-foreground">{previewed.symbols.length}</span>
               </div>
-              <SymbolPreviewGrid symbols={previewed.symbols} />
+              <p className="mb-2 text-xs text-muted-foreground">
+                {previewed.id === "workspace"
+                  ? t("explore.recommend", { name: previewed.name }) + " "
+                  : ""}
+                {t("explore.pinHint")}
+              </p>
+              <SymbolPreviewGrid
+                symbols={previewed.symbols}
+                pinned={pins}
+                toggle={(id) =>
+                  setPins((ids) => (ids.includes(id) ? ids.filter((k) => k !== id) : [id, ...ids]))
+                }
+              />
             </section>
           ) : (
             <p className="py-8 text-center text-xs text-muted-foreground">

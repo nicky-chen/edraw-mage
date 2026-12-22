@@ -9,4 +9,8 @@ export type SelectionKindRequest = { kinds: Array<ElementKindTag>, zoom: number,
 /**
  * 给了列表只按层选，列表里的 null 表示默认图层。
  */
-layer_ids?: Array<string | null>, scope?: TreeScope, };
+layer_ids?: Array<string | null>, scope?: TreeScope, 
+/**
+ * 仅移除选区中对应类型，保留其余项目及选择顺序。
+ */
+subtract?: boolean, nested?: boolean, };

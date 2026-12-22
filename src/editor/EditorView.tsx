@@ -1,9 +1,11 @@
+import {SelectionFilter,PageInspector} from "./SelectionFeedback";
+import {rememberSymbol} from "@/lib/symbolDiscovery";
 import { preferences } from "@/preferences";
 import { SpellDialog } from "@/ribbon/SpellDialog";
 import {branchShortcut} from "@/lib/shortcuts";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import { TableTools } from "./TableTools";
-import { DiagramTools, SmartShapeTools } from "./DiagramTools";
+import { DiagramTools, SmartShapeTools, PhotoMenu,DiagramMenu } from "./DiagramTools";
 import { defaultGroups, workspaceLibrary } from "@/lib/templateWorkspace";
 import { cn } from "@/lib/utils";
 import { VectorTextDialog } from "@/ribbon/VectorTextDialog";
@@ -147,7 +149,7 @@ import { readVertical } from "@/lib/verticalDraft";
 import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
 import type { ImageContent } from "@/lib/imageAssets";
 import { EChartForm } from "@/library/EChartForm";
-import { changeChartType, readChart, type ChartSpec } from "@/lib/chartSpec";
+import { chartVariants,chartLabelKey,sampleChart,changeChartType, readChart, type ChartSpec } from "@/lib/chartSpec";
 import { loadImageAsset, useImageAsset } from "@/lib/imageSources";
 import { insertImage as insertEmbeddedImage, replaceImage as replaceEmbeddedImage } from "@/lib/ipc";
 import { SymbolData } from "./SymbolData";
@@ -431,19 +433,21 @@ export function EditorView({
   const [actionError, setActionError] = useState<string | null>(null);
   /** 右侧面板：null 表示收起。没记过时默认打开操作指南。 */
   const workspace = session.scene?.doc.workspace;
-  const [panel, setPanel] = useState<PanelId | null>(()=>workspace ? "guide" : readLastPanel());
+  const guideKey=workspace ? "editor.guideCollapsed."+workspace.template : undefined;
+  const [panel, setPanel] = useState<PanelId | null>(()=>guideKey ? (preferences.getItem(guideKey)==="true"?null:"guide") : readLastPanel());
   /** 上次打开的面板：收起后再展开回到它。 */
   const [lastPanel, setLastPanel] = useState<PanelId>(()=>panel??"guide");
   const visiblePanel=compact&&!preferRight?null:panel;
   const visibleSidebar=sidebarOpen&&!(compact&&(ai.task||visiblePanel));
   const changePanel = useCallback((id: PanelId | null) => {
+    if(guideKey && (id==="guide" || (id===null && panel==="guide"))) preferences.setItem(guideKey,String(id===null));
     setPanel(id);
     setPreferRight(!!id);
     if (id) {
       setLastPanel(id);
       if(!workspace)persistPanel(id);
     }
-  }, [workspace]);
+  }, [workspace,guideKey,panel]);
   /** 处理过的外壳请求（`showPanel`）：还没处理过、或请求对象换新了，就切一次面板
    *  （初值不是 `showPanel`：带着请求挂载时也要切，不能被上次记住的面板盖掉）。 */
   const [handledRequest, setHandledRequest] = useState<EditorViewProps["showPanel"]>(null);
@@ -629,12 +633,17 @@ export function EditorView({
   }, [keepRatio]);
 
   // 样式面板所在的页签；功能区弹层底部的「填充选项…」经 openStyleTab 打开面板并落到对应页签
-  const [styleTab, setStyleTab] = useState<StyleTab>("fill");
+  const {focus: selectionFocus, count: selectionCount,connectorCount} = selectionCaps(scene);
+  const linesOnly=selectionCount>0&&selectionCount===connectorCount;
+  const [shapeTab,setShapeTab] = useState<StyleTab>("fill");
+  const [lineTab,setLineTab] = useState<StyleTab>("line");
+  const styleTab=linesOnly?lineTab:shapeTab;
+  const setStyleTab=linesOnly?setLineTab:setShapeTab;
   const openStyleTab = useCallback((tab: StyleTab) => {
     setStyleTab(tab);
     setPanel("style");
     setPreferRight(true);
-  }, []);
+  }, [setStyleTab]);
 
   // 演放哪些页：从首页开始 / 从当前页开始（放到最后一页）/ 只预览当前页。
   // 定义在快捷键之前：F5 的按键处理要用它
@@ -902,7 +911,7 @@ export function EditorView({
       const spot = placeAtVisibleCenter(width, height);
       // `包/符号` 是符号包里的符号；其余是内置形状
       const { shape, stencil } = splitSymbolId(id);
-      void insert(spot.x, spot.y, width, height, shape, zoom, spot.within, stencil);
+      void insert(spot.x, spot.y, width, height, shape, zoom, spot.within, stencil).then(next=>{if(next)rememberSymbol(id)});
     },
     [insert, symbolOf, zoom, placeAtVisibleCenter],
   );
@@ -923,7 +932,7 @@ export function EditorView({
         zoom,
         null,
         stencil,
-      );
+      ).then(next=>{if(next)rememberSymbol(stencil??shape)});
     },
     [insert, symbolOf, zoom],
   );
@@ -941,7 +950,7 @@ export function EditorView({
     );
   }, [view]);
   const setView = useCallback(
-    (patch: Partial<ViewSettings>) => setViewState((current) => ({ ...current, ...patch })),
+    (patch: Partial<ViewSettings>) => setViewState((current) => ({ ...current, ...patch, ...(patch.highlightFlow===false ? {fullFlow:false,animateFlow:false} : {}) })),
     [],
   );
 
@@ -1262,7 +1271,6 @@ export function EditorView({
   );
 
   /** 超链接 / 注释对话框回显的对象：选择集末尾（最后选入）的元素。 */
-  const {focus: selectionFocus, count: selectionCount} = selectionCaps(scene);
   const ocrImage = selectionCount === 1 && selectionFocus?.kind === "image" && !selectionFocus.locked
     ? selectionFocus.href : undefined;
   const selectedAsset = useImageAsset(ocrImage);
@@ -1766,7 +1774,7 @@ export function EditorView({
             (railActive === "text" ? (
               <TextPane />
             ) : railActive==="symbols"? (
-              <LibraryPane onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
+              <LibraryPane onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
           <div className="relative flex min-w-0 flex-1 flex-col">
             {stage}
@@ -1775,6 +1783,8 @@ export function EditorView({
                 {t("diagram.dividerPick")}
               </div>
             )}
+            {scene&&selectionCount>1&&!scene.gesture_token&&!editingId&&!selectionFocus?.table_cell&&!scene.selection?.timeline&&!scene.selection?.smart?.rule&&tool==="select"&&
+              <SelectionFilter scene={scene} edit={setEditingId} subtract={kind=>void runThenRefresh(()=>selectByKind({kinds:[kind],subtract:true,nested:nestedPick,zoom}))}/>}
             {scene?.selection?.smart?.rule && !editingId && view.actionButton && tool === "select" && (
               <SmartShapeTools />
             )}
@@ -1783,12 +1793,20 @@ export function EditorView({
                 select={(ids)=>session.select(ids,zoom,true)}
                 edit={(action)=>session.arrange({kind:"table",group:selectionFocus.group_id!,action},zoom)} />
             )}
-            {scene?.selection?.timeline && !editingId && tool==="select" && (
-              <Button size="sm" variant="outline" className="absolute inset-x-1 top-7 z-10 mx-auto w-fit"
-                onClick={() => setEditTimeline(true)}>{t("timeline.edit")}</Button>
+            {scene?.selection?.timeline && !scene.gesture_token && !editingId && tool==="select" && (
+              <div role="toolbar" aria-label={t("timeline.edit")} className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md border bg-background p-1 text-xs">
+                <Button size="sm" variant="ghost" onClick={() => setEditTimeline(true)}>{t("timeline.edit")}</Button>
+                {selectionCount===1&&selectionFocus?.timeline_field?.role==="photo"&&!selectionFocus.locked&&
+                  <PhotoMenu key={selectionFocus.id} item={selectionFocus} arrange={action=>session.arrange(action,zoom)}/>}
+                {selectionCount===1&&selectionFocus?.timeline_field?.role==="icon"&&!selectionFocus.locked&&!selectionFocus.protection?.style&&
+                  <DiagramMenu label={t("interaction.icon")} items={(["star5","diamond","rectangle","star6","circle","flag","hexagon"] as const).map(shape=>({
+                    id:shape,kind:"checkbox",checked:selectionFocus.shape===shape,label:t("shape."+shape),
+                    onPick:()=>void session.arrange({kind:"replace_shape",shape,stencil:null},zoom)
+                  }))}/>}
+              </div>
             )}
-            {selectionCount===1 && selectionFocus && !scene?.selection?.timeline && !selectionFocus.table_cell && !editingId && workspace && tool==="select" && (
-              <DiagramTools item={selectionFocus}
+            {selectionCount===1 && selectionFocus && !scene?.selection?.smart?.rule && !scene?.gesture_token && !scene?.selection?.timeline && !selectionFocus.table_cell && !editingId && workspace && tool==="select" && (
+              <DiagramTools key={selectionFocus.id} chart={spec=>setChart({spec})} item={selectionFocus} select={ids=>void session.select(ids,zoom)}
                 arrange={action=>session.arrange(action,zoom)} branch={action=>void addBranch(selectionFocus.id,action)}
                 add={shape=>void session.quickAdd(selectionFocus.id,1,shape,zoom)}
                 edit={()=>setEditingId(selectionFocus.id)}/>
@@ -1807,13 +1825,13 @@ export function EditorView({
                 </Button>
               </div>
             )}
-            {selectedChart && selectionFocus && !chart && !selectionFocus.protection?.style && (
+            {selectedChart && selectionFocus && !scene?.gesture_token && !editingId && tool==="select" && !chart && !selectionFocus.protection?.style && (
               <div role="toolbar" aria-label={t("chartEdit.type")}
                 className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs">
-                {(["edit","line","bar"] as const).map(action => (
+                {(["edit",...chartVariants(selectedChart.kind)] as const).map(action => (
                   <button key={action} type="button" className="rounded-sm px-2 py-1 hover:bg-menu-hover"
                     onClick={()=>setChart({id:selectionFocus.id,spec:action==="edit"?selectedChart:changeChartType(selectedChart,action)})}>
-                    {t(`chartEdit.${action}`)}
+                    {t(action==="edit"||action==="line"||action==="bar"?`chartEdit.${action}`:chartLabelKey(action))}
                   </button>
                 ))}
               </div>
@@ -1855,7 +1873,7 @@ export function EditorView({
               ) : panel === "guide" ? (
                 <GuidePanel insertChart={spec=>setChart({spec})} />
               ) : (
-                <StylePanel tab={styleTab} onTabChange={setStyleTab} />
+                scene&&selectionCount===0?<PageInspector/>:<StylePanel tab={styleTab} onTabChange={setStyleTab} />
               )}
             </aside>
           )}

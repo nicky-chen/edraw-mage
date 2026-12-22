@@ -1,0 +1,103 @@
+import { preferences } from "@/preferences";
+import { createRecentList } from "./recentList";
+import type { SymbolGroup } from "./types/bindings/SymbolGroup";
+import type { SymbolSummary } from "./types/bindings/SymbolSummary";
+
+const aliases: Record<string, string[]> = {
+  decision: ["判定", "条件", "條件", "分支", "branch"],
+  process: ["步骤", "步驟", "处理", "處理", "step"],
+  terminator: ["开始", "開始", "结束", "結束", "start", "end"],
+  cylinder: ["数据库", "資料庫", "数据库表", "database", "db", "sql"],
+  wireless_ap: ["ap", "wifi", "无线", "無線", "接入点", "存取點"],
+  network_router: ["路由", "router"],
+  network_switch: ["交换", "交換", "switch"],
+  server_rack: ["服务器", "伺服器", "机柜", "機櫃", "server"],
+  firewall: ["fw"],
+  cloud: ["云服务", "雲端", "cloud service"],
+  bpmn_exclusive: ["xor", "排他", "互斥"],
+  bpmn_parallel: ["and", "并行", "平行"],
+  load_balancer: ["lb", "slb", "elb"],
+  message_queue: ["mq"],
+  api_gateway: ["api", "gateway", "网关", "閘道"],
+  identity_service: ["iam", "sso", "身份", "身分"],
+  cache_service: ["redis", "缓存", "快取"],
+  storage_array: ["san", "nas"],
+};
+const normalized = (s: string) =>
+  s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s_-]/g, "");
+export function searchSymbols(
+  groups: SymbolGroup[],
+  query: string,
+  labels: (s: SymbolSummary) => string[],
+  recommended: string[],
+) {
+  const term = normalized(query);
+  const primary = new Set(recommended);
+  const seen = new Set<string>();
+  const found = groups.map((group) => {
+    const symbols = group.symbols
+      .flatMap((symbol) => {
+        if (seen.has(symbol.id)) return [];
+        const words = [...labels(symbol), symbol.id, ...(aliases[symbol.id] ?? [])].map(normalized);
+        if (!words.some((word) => word.includes(term))) return [];
+        seen.add(symbol.id);
+        const rank = (words.includes(term) ? 0 : 2) + (primary.has(symbol.id) ? 0 : 1);
+        return [{ symbol, rank }];
+      })
+      .sort((a, b) => a.rank - b.rank);
+    return {
+      group: { ...group, symbols: symbols.map((v) => v.symbol) },
+      rank: symbols[0]?.rank ?? 4,
+    };
+  });
+  return found
+    .filter((x) => x.group.symbols.length)
+    .sort((a, b) => a.rank - b.rank)
+    .map((x) => x.group);
+}
+const listeners = new Set<() => void>();
+const recent = createRecentList("editor.recentSymbols", 8);
+const key = "editor.pinnedSymbols";
+const pins = createRecentList(key, Number.MAX_SAFE_INTEGER);
+export function symbolLists() {
+  return { pinned: pins.read(), recent: recent.read() };
+}
+export function observeSymbolLists(update: () => void) {
+  listeners.add(update);
+  return () => {
+    listeners.delete(update);
+  };
+}
+export function rememberSymbol(id: string) {
+  recent.push(id);
+  listeners.forEach((fn) => fn());
+}
+export function saveSymbolPins(ids: string[]) {
+  preferences.setItem(key, JSON.stringify([...new Set(ids)]));
+  listeners.forEach((fn) => fn());
+}
+export function toggleSymbolPin(id: string) {
+  const current = pins.read();
+  saveSymbolPins(current.includes(id) ? current.filter((k) => k !== id) : [id, ...current]);
+}
+export function templateCapability(id: string) {
+  if (id === "common_pyramid") return "tier";
+  if (id === "common_kanban") return "board";
+  if (id.startsWith("timeline_") || id === "common_timeline") return "events";
+  if (id === "common_table" || id === "common_compare") return "table";
+  if (id === "chart_gantt") return "task";
+  if (id.startsWith("chart_")) return "chart";
+  if (id.startsWith("mind_")) return "tree";
+  if (id.startsWith("org_")) return "org";
+  if (id === "invoice" || id === "purchase") return "swim";
+  return "basic";
+}
+export function symbolCapability(id: string, category: string) {
+  if (id === "decision" || id === "bpmn_exclusive" || id === "bpmn_parallel") return "branch";
+  if (category === "equipment") return "device";
+  if (id === "org_card" || id === "org_portrait") return "card";
+  return "standard";
+}

@@ -238,21 +238,18 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - 文案走 i18n：`src/i18n/locales/zh.json` 是基准语言包（单一真源），`en.json` 与 `zh-TW.json` 由 `pnpm i18n:sync` 按基准结构补齐——新词条先写成 `[待翻译]:<zh 原文>` 占位，再人工翻译。禁止在组件里硬编码中文；新文案先入表再用 `t()`，动态键用模板前缀（`t(\`start.sub.${id}\`)`）。五道门禁（键覆盖、结构完整、无未引用词条、无硬编码中文、繁体用字）随 `pnpm test:unit` 运行，全部零基线。
 
 <!-- gromang:project-memory:start -->
-
 ## gromang 项目记忆纪律
 
 本项目检测到以下代码知识索引，按需取用（详细规则见各工具自己的块/技能）：
 -（本机未检测到任何索引工具——本块由 gromang 记忆体系维护）
-
 - 跨会话经验（偏好/约定）优先 memory_recall/memory_store（gromang 全局记忆）
 
 ### 本项目已沉淀记忆（最近 5 条，全量用 memory_recall 带 project 查）
-
+- edraw-mage 的简体中文产品名使用「句芒图示」，繁体中文使用「句芒圖示」。
 - edraw-mage 对照参考实现做审计时的导航：/Users/chenxing/Documents/work/edraw/drawio 是新版 mxgraph 命名空间包——单元素缩放/旋转在 mxgraph/src/handler/mx…
 - edraw-mage 的对照审计参考实现在 /Users/chenxing/Documents/work/edraw/（excalidraw、drawio、drawnix、next-ai-draw-io）：drawio 的撤销 / 重做实现…
 - edraw-mage 直角连接线避障（`routing::route_around_boxes`，只在没有用户拐点时启用）：两端所在元素的外接框照绕（出线方向与另一端相反时不再穿过自己的图形），途中障碍取其他图形 / 文字的呈现外接框、包含…
 - edraw-mage 视口平移与页面长大的约定：平移是前端状态（CanvasStage 的 pan），页面在视口里居中、页外四周各留 PAN_OVERSCROLL 可滚，`pagePlacement` 算原点、`zoomedPan` 以指针…
-- edraw-mage 在真实浏览器里冒烟的工具经验（内置浏览器 + node_repl）：每次 js 调用都是新内核，先 bootstrap 再按 id `tabs.get`；内置浏览器不支持系统文件选择框，选文件用 DataTransfe…
 
 （受管块：gromang 自动维护，手改会被覆盖）
 <!-- gromang:project-memory:end -->

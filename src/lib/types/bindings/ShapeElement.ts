@@ -3,6 +3,7 @@ import type { Bounds } from "./Bounds";
 import type { CardPhoto } from "./CardPhoto";
 import type { CellSpan } from "./CellSpan";
 import type { CustomPort } from "./CustomPort";
+import type { DiagramPart } from "./DiagramPart";
 import type { ElementBase } from "./ElementBase";
 import type { ShapeKind } from "./ShapeKind";
 import type { ShapeStyle } from "./ShapeStyle";
@@ -32,4 +33,4 @@ text_frame?: Bounds,
 /**
  * 图形自带的单位框路径，优先于库符号和内置替身。
  */
-outline?: string, task?: TaskBar, numbering?: TopicNumbering, smart?: SmartMember, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, photo?: CardPhoto, };
+outline?: string, task?: TaskBar, numbering?: TopicNumbering, smart?: SmartMember, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, photo?: CardPhoto, part?: DiagramPart, };

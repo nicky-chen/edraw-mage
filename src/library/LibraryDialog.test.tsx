@@ -6,6 +6,7 @@ import { changeLanguage } from "@/i18n";
 import { EditorActionsContext, useEditorActions, type EditorActions } from "@/lib/editorActions";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 
+import { symbolLists, saveSymbolPins } from "@/lib/symbolDiscovery";
 import { LibraryDialog } from "./LibraryDialog";
 
 const symbol = (id: string, name: string, width = 100, height = 80) => ({
@@ -86,10 +87,27 @@ describe("「添加符号库」对话框", () => {
     for (const name of ["基本形状", "流程图", "演示符号", "我的库"]) {
       expect(within(tree()).getByRole("checkbox", { name })).toBeChecked();
     }
-    // 默认预览第一个库；右侧只看不点：没有任何按钮
+    // 预览区只有固定复选框，不提供插入按钮
     const preview = screen.getByRole("region", { name: "基本形状" });
     expect(preview.querySelectorAll("svg")).toHaveLength(3);
     expect(within(preview).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("单项固定与整库启用分开，取消不落盘", () => {
+    const initial = symbolLists().pinned;
+    try {
+      saveSymbolPins([]);
+      const { setLibraryCategories } = renderDialog([BASIC, FLOW], ["flowchart"]);
+      fireEvent.click(
+        within(screen.getByRole("region", { name: "基本形状" })).getAllByRole("checkbox")[0],
+      );
+      expect(symbolLists().pinned).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "取消" }));
+      expect(symbolLists().pinned).toEqual([]);
+      expect(setLibraryCategories).not.toHaveBeenCalled();
+    } finally {
+      saveSymbolPins(initial);
+    }
   });
 
   it("「我的库」里一个符号都没有时，对话框里没有它；没装过符号包就没有「已导入的符号库」这一组", () => {

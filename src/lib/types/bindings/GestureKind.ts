@@ -10,7 +10,7 @@ export type GestureKind = { "kind": "move" } | { "kind": "resize", handle: Handl
 /**
  * 嵌套选择：框到组成员只选成员，不扩成整组。不给按默认。
  */
-nested?: boolean, } | { "kind": "lasso", nested?: boolean, } | { "kind": "connect", start: Endpoint, 
+nested?: boolean, contains?: boolean, } | { "kind": "lasso", nested?: boolean, } | { "kind": "connect", start: Endpoint, 
 /**
  * 线型（直线 / 曲线 / 直角）；不给就是直角。
  */

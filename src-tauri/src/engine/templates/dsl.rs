@@ -133,12 +133,6 @@ impl TextSpec {
         self.v_align = Some(VAlign::Top);
         self
     }
-
-    /// 逐行加项目符号。
-    pub(crate) fn bullets(mut self) -> Self {
-        self.list = ListStyle::Bullet;
-        self
-    }
 }
 
 /// 节点规格：形状、文字、尺寸、配色。是值，可以随便复制、链式改。
@@ -494,6 +488,28 @@ impl Sketch {
         self.elements.push(element);
         self.placed.push(placed);
         Node(self.placed.len() - 1)
+    }
+
+    pub(super) fn part(
+        &mut self,
+        node: Node,
+        series: &str,
+        role: crate::engine::diagram_parts::PartRole,
+        group: Option<String>,
+    ) {
+        let id = self.id(node);
+        if let Some(Element::Shape(shape)) = self.elements.iter_mut().find(|e| e.base().id == id) {
+            shape.part = Some(Box::new(crate::engine::diagram_parts::DiagramPart {
+                series: series.into(),
+                role,
+            }));
+            shape.base.group_id = group;
+        }
+    }
+
+    pub(super) fn group_last(&mut self, group: String) {
+        let e = self.elements.last_mut().expect("组成员须紧随元素创建");
+        ops::set_group(e, Some(group));
     }
 
     pub(super) fn timeline_field(

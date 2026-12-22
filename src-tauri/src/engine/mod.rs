@@ -17,6 +17,7 @@ pub mod boolean;
 pub mod branches;
 pub mod comments;
 pub mod decoration;
+pub mod diagram_parts;
 pub mod drawio;
 pub mod dto;
 pub mod export;

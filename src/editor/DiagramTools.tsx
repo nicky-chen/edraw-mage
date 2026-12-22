@@ -1,3 +1,4 @@
+import { funnelDraft, type ChartSpec } from "@/lib/chartSpec";
 import { connectedShapes, hasLanes } from "@/lib/templateWorkspace";
 import { useState, useRef } from "react";
 import { ChevronDown } from "lucide-react";
@@ -21,17 +22,22 @@ export function DiagramTools({
   item,
   arrange,
   branch,
+  chart,
+  select,
   add,
   edit,
 }: {
   item: RenderItem;
   arrange: (action: ArrangeAction) => Promise<SceneDto | null>;
+  chart?: (spec: ChartSpec) => void;
+  select?: (ids: string[]) => void;
   branch: (action: BranchAction) => void;
   add: (shape: ShapeKind) => void;
   edit: () => void;
 }) {
   const { t } = useTranslation();
   const a = useEditorActions();
+  const [sizes, setSizes] = useState(false);
   const [mapping, setMapping] = useState(false);
   const ws = a.scene?.doc.workspace;
   if (!ws || item.locked) return null;
@@ -88,16 +94,152 @@ export function DiagramTools({
         editTask={(action) => arrange({ kind: "task", id: item.id, action })}
       />
     );
+  const part = item.diagram_part;
+  if (part?.role === "cause_group" || part?.role === "stem") {
+    const canAdd = !!a.scene?.selection?.cause_preview;
+    return (
+      <div role="toolbar" aria-label={t("start.sub.fishbone")} className={toolbarStyle}>
+        <button
+          type="button"
+          className="rounded-sm px-2 py-1 enabled:hover:bg-menu-hover disabled:text-disabled"
+          disabled={!canAdd}
+          onClick={() => void arrange({ kind: "add_cause", title: t("interaction.newCause") })}
+        >
+          {t("interaction.cause")}
+        </button>
+        {part.role === "cause_group" && !item.protection?.text && (
+          <button type="button" className="rounded-sm px-2 py-1 hover:bg-menu-hover" onClick={edit}>
+            {t("diagram.edit")}
+          </button>
+        )}
+        {!canAdd && <span className="px-2 py-1">{t("interaction.noRoom")}</span>}
+      </div>
+    );
+  }
+  if (part?.role === "check") {
+    return (
+      <div role="toolbar" aria-label={t("interaction.progress")} className={toolbarStyle}>
+        {(["done", "doing", "todo"] as const).map((key, state) => (
+          <button
+            key={key}
+            type="button"
+            className="rounded-sm px-2 py-1 hover:bg-menu-hover aria-pressed:bg-accent aria-pressed:font-medium"
+            aria-pressed={item.raw_text === ["✓", "…", "○"][state]}
+            disabled={item.protection?.text}
+            onClick={() => void arrange({ kind: "check_item", state })}
+          >
+            {t(`interaction.${key}`)}
+          </button>
+        ))}
+      </div>
+    );
+  }
+  if (part?.role === "funnel_stage" && chart) {
+    const draft = funnelDraft(
+      a.scene?.items
+        .filter(
+          (e) => e.diagram_part?.role === "funnel_stage" && e.diagram_part.series === part.series,
+        )
+        .map((e) => e.raw_text ?? "") ?? [],
+    );
+    return (
+      <div role="toolbar" aria-label={t("start.sub.funnel")} className={toolbarStyle}>
+        <button
+          type="button"
+          className="rounded-sm px-2 py-1 hover:bg-menu-hover"
+          disabled={item.protection?.text}
+          onClick={edit}
+        >
+          {t("diagram.edit")}
+        </button>
+        {draft ? (
+          <button
+            type="button"
+            className="rounded-sm px-2 py-1 hover:bg-menu-hover"
+            onClick={() => chart(draft)}
+          >
+            {t("interaction.funnel")}
+          </button>
+        ) : (
+          <span className="px-2 py-1">{t("interaction.invalidStage")}</span>
+        )}
+      </div>
+    );
+  }
+  const tier = a.scene?.selection?.tier;
+  if (tier) {
+    const [index, n] = tier;
+    const style = "rounded-sm px-2 py-1 enabled:hover:bg-menu-hover disabled:text-disabled";
+    return (
+      <div role="toolbar" aria-label={t("start.sub.pyramid")} className={toolbarStyle}>
+        <span className="px-2 py-1 tabular-nums">
+          {t("interaction.tier", { index: index + 1, n })}
+        </span>
+        {(["above", "below"] as const).map((side) => (
+          <button
+            key={side}
+            type="button"
+            className={style}
+            disabled={n >= 12}
+            onClick={() =>
+              void arrange({
+                kind: "pyramid",
+                action: {
+                  kind: "insert",
+                  above: side === "above",
+                  title: t("interaction.newTier"),
+                },
+              })
+            }
+          >
+            {t(`interaction.${side}`)}
+          </button>
+        ))}
+        {(["up", "down"] as const).map((direction) => (
+          <button
+            key={direction}
+            type="button"
+            className={style}
+            disabled={direction === "up" ? index === 0 : index === n - 1}
+            onClick={() =>
+              void arrange({ kind: "pyramid", action: { kind: "move", up: direction === "up" } })
+            }
+          >
+            {t(`interaction.${direction}`)}
+          </button>
+        ))}
+        <button type="button" className={style} disabled={item.protection?.text} onClick={edit}>
+          {t("diagram.edit")}
+        </button>
+        <button type="button" className={style} onClick={() => a.openStyleTab("fill")}>
+          {t("ribbon.fill")}
+        </button>
+      </div>
+    );
+  }
   const lane = hasLanes(ws) && item.shape === "container" && item.rotation === 0;
-  const tools: { label: string; click: () => void }[] = [];
+  const tools: { label: string; click: () => void; hint?: string }[] = [];
   const button = (key: string, click: () => void) => tools.push({ label: t(key), click });
   const change = (shape: ShapeKind) =>
     button("shape." + shape, () => a.arrange({ kind: "replace_shape", shape, stencil: null }));
   const connected = (shape: ShapeKind) => {
-    if (!item.protection?.connect) button("shape." + shape, () => add(shape));
+    if (!item.protection?.connect) {
+      const label = t(`shape.${shape}`);
+      tools.push({
+        label,
+        click: () => add(shape),
+        hint: t("interaction.adjacent", { name: label }),
+      });
+    }
   };
   const layout = () => button("autoLayout.title", a.openLayout);
   const properties = () => button("ribbon.dataShapes", () => a.openPanel("properties"));
+  const members = a.scene?.selection?.members;
+  if (members && select)
+    tools.push({
+      label: t("interaction.inside", { n: members.length }),
+      click: () => select([item.id, ...members]),
+    });
   switch (ws.category) {
     case "mindmap":
     case "org":
@@ -176,29 +318,59 @@ export function DiagramTools({
   }
   return tools.length ? (
     <div role="toolbar" aria-label={t(`start.sub.${ws.subcategory}`)} className={toolbarStyle}>
-      {lane &&
-        (["height", "width"] as const).map((kind) => (
-          <NumberField
-            key={item.id + kind}
-            className="w-32"
-            label={t(
-              item.vertical_lane
-                ? kind === "height"
-                  ? "diagram.columnHeight"
-                  : "diagram.columnWidth"
-                : kind === "height"
-                  ? "diagram.laneHeight"
-                  : "diagram.laneWidth",
-            )}
-            value={item[kind]}
-            min={(kind === "height") !== !!item.vertical_lane ? 24 : 40}
-            max={10000}
-            suffix="pt"
-            disabled={item.protection?.[kind] || item.protection?.aspect}
-            onCommit={(value) => a.arrange({ kind: "lane", action: { kind, value } })}
+      {lane && (
+        <button
+          type="button"
+          className="flex items-center gap-1 rounded-sm px-2 py-1 hover:bg-menu-hover aria-expanded:bg-accent"
+          aria-expanded={sizes}
+          onClick={() => setSizes(!sizes)}
+        >
+          {t("interaction.dimensions")}
+          <ChevronDown size={12} />
+        </button>
+      )}
+      {lane && sizes && (
+        <div className="order-last flex w-full flex-wrap justify-center gap-x-4 gap-y-1 border-t border-border p-1">
+          {(["height", "width"] as const).map((kind) => (
+            <NumberField
+              key={item.id + kind}
+              className="shrink-0"
+              label={t(
+                item.vertical_lane
+                  ? kind === "height"
+                    ? "diagram.columnHeight"
+                    : "diagram.columnWidth"
+                  : kind === "height"
+                    ? "diagram.laneHeight"
+                    : "diagram.laneWidth",
+              )}
+              value={item[kind]}
+              min={(kind === "height") !== !!item.vertical_lane ? 24 : 40}
+              max={10000}
+              suffix="pt"
+              disabled={item.protection?.[kind] || item.protection?.aspect}
+              onCommit={(value) => a.arrange({ kind: "lane", action: { kind, value } })}
+            />
+          ))}
+        </div>
+      )}
+      {(item.shape === "decision" ||
+        item.shape === "bpmn_exclusive" ||
+        item.shape === "bpmn_parallel") &&
+        !item.protection?.style &&
+        !item.group_id && (
+          <DiagramMenu
+            label={t("interaction.changes")}
+            items={(["decision", "bpmn_exclusive", "bpmn_parallel"] as const).map((shape) => ({
+              kind: "checkbox",
+              id: shape,
+              checked: item.shape === shape,
+              label: t(`shape.${shape}`),
+              onPick: () => a.arrange({ kind: "replace_shape", shape, stencil: null }),
+            }))}
           />
-        ))}
-      {ws.category === "org" && (
+        )}
+      {(ws.category === "org" || ws.category === "mindmap") && (
         <DiagramMenu
           label={t("cards.reflow")}
           items={[false, true].map((right) => ({
@@ -245,9 +417,10 @@ export function DiagramTools({
         <TopicNumbers key={"numbers" + item.id} item={item} />
       )}
       {ws.category === "mindmap" && <TopicTools key={"mark" + item.id} item={item} />}
-      {tools.map(({ label, click }) => (
+      {tools.map(({ label, click, hint }) => (
         <button
           key={label}
+          title={hint}
           type="button"
           className="rounded-sm px-2 py-1 hover:bg-menu-hover"
           onClick={click}
@@ -383,7 +556,7 @@ function TopicNumbers({ item }: { item: RenderItem }) {
   return <DiagramMenu label={t("diagram.numbers.title")} items={items} />;
 }
 
-function PhotoMenu({
+export function PhotoMenu({
   item,
   arrange,
 }: {
@@ -444,7 +617,7 @@ function PhotoMenu({
   );
 }
 
-function DiagramMenu({
+export function DiagramMenu({
   label,
   items,
 }: {

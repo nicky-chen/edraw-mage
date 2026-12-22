@@ -515,3 +515,14 @@ body:has([data-present]),
   color: var(--window-close-icon);
   background: var(--window-close);
 }
+
+/* 只在选中之后短暂演示，减弱动态模式保留静态描边。 */
+@keyframes flow-direction {
+  from {stroke-dashoffset: 0;}
+  to {stroke-dashoffset: -100;}
+}
+@keyframes flow-fade { to { opacity: 0; } }
+.flow-direction { animation: flow-direction 2.4s linear forwards, flow-fade 0.15s 2.25s forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .flow-direction { display: none; animation: none; }
+}

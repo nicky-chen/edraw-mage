@@ -445,6 +445,12 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub end_arrow_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub timeline_field: Option<Box<super::timeline::TimelineField>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub diagram_part: Option<Box<super::diagram_parts::DiagramPart>>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -873,7 +879,13 @@ pub fn render_element(
             paint_fill(&mut item, &shape.style.fill, base.width, base.height);
             paint_stroke(&mut item, &shape.style.stroke);
             if let Some(photo) = &shape.photo {
-                if let Some((rect, divider)) =
+                if super::timeline::photo_slot(shape) && photo.width > 0 && photo.height > 0 {
+                    let (w, h) = (f64::from(photo.width), f64::from(photo.height));
+                    let scale = (base.width / w).min(base.height / h);
+                    let (w, h) = (w * scale, h * scale);
+                    item.photo_rect = Some([(base.width - w) / 2., (base.height - h) / 2., w, h]);
+                    item.href = Some(asset_href(&photo.asset_id));
+                } else if let Some((rect, divider)) =
                     Geometry::of(shape).photo_slot(base.width, base.height, photo)
                 {
                     item.photo_rect = Some([rect.min_x, rect.min_y, rect.width(), rect.height()]);
@@ -883,6 +895,7 @@ pub fn render_element(
             }
             item.vertical_lane = shape.vertical_lane;
             item.topic_mark = shape.topic_mark;
+            item.diagram_part = shape.part.clone();
             item.table_cell = super::table::CellSpan::of(shape).map(Box::new);
             if let Some(span) = item.table_cell.as_ref().filter(|s| s.edges.is_some()) {
                 let path = span.border_path(base.width, base.height);
@@ -1050,6 +1063,8 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         arrow_scale: None,
         begin_arrow_scale: None,
         end_arrow_scale: None,
+        timeline_field: base.timeline.clone(),
+        diagram_part: None,
         compound: None,
         stroke_gradient: None,
         stroke_outline: None,

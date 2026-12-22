@@ -708,6 +708,10 @@ function ViewTab() {
         <RibbonMenu label={b("moreView")} icon="more" iconOnly align="end">
           <RibbonMenuCheckItem label={b("snap")} checked={view.snap} onPick={() => setView({ snap: !view.snap })} />
           <RibbonMenuCheckItem label={t("ribbon.tools.nestedPick")} checked={actions.nestedPick} onPick={() => actions.setNestedPick(!actions.nestedPick)} />
+          <RibbonMenuCheckItem label={t("interaction.contains")} checked={!!view.containsOnly} onPick={()=>setView({containsOnly:!view.containsOnly})}/>
+          <RibbonMenuCheckItem label={t("interaction.flow")} checked={!!view.highlightFlow} onPick={()=>setView({highlightFlow:!view.highlightFlow})}/>
+          <RibbonMenuCheckItem label={t("interaction.all")} checked={!!view.fullFlow} onPick={()=>setView({fullFlow:!view.fullFlow,highlightFlow:true})}/>
+          <RibbonMenuCheckItem label={t("interaction.play")} checked={!!view.animateFlow} onPick={()=>setView({animateFlow:!view.animateFlow,highlightFlow:true})}/>
           <RibbonMenuCheckItem label={b("pageNav")} checked={pageNav} onPick={() => setPageNav(!pageNav)} />
         </RibbonMenu>
       </div>

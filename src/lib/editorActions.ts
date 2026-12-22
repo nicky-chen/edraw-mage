@@ -126,6 +126,10 @@ export interface ViewSettings {
   noteDisplay: "icon" | "expand" | "hide";
   nativeCanvas?: boolean;
   pinLaneTitles?: boolean;
+  containsOnly?: boolean;
+  highlightFlow?: boolean;
+  fullFlow?: boolean;
+  animateFlow?: boolean;
 }
 
 /** 显示开关的默认值：除网格线外都开着（与参考软件的默认一致）。 */
@@ -159,6 +163,7 @@ export const PERSISTED_VIEW = [
   "gridAuto",
   "nativeCanvas",
   "pinLaneTitles",
+  "containsOnly","highlightFlow","fullFlow","animateFlow",
 ] as const satisfies readonly (keyof ViewSettings)[];
 
 /**

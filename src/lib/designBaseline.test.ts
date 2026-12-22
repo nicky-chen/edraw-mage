@@ -347,6 +347,8 @@ describe("设计基线 · 海拔", () => {
       "src/library/EChartForm.tsx": /^shadow-md$/, // 标签及图例下拉
       "src/components/ui/ContextMenu.tsx": /^shadow-lg$/,
       "src/editor/CanvasStage.tsx": /^shadow-md$/,
+      "src/library/SymbolPreview.tsx": /^shadow-lg$/,
+      "src/editor/SelectionFeedback.tsx": /^shadow-md$/,
       // 幻灯片演示里放大的那一页也是「画布上的页面」
       "src/editor/Slideshow.tsx": /^shadow-md$/,
     };

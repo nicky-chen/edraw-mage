@@ -326,6 +326,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             vertical_lane: None,
             topic_mark: None,
             photo: None,
+            part: None,
         }))
     }
 }

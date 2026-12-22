@@ -17,6 +17,25 @@ export const kinds = [
   "bubble",
 ] as const;
 export type ChartKind = (typeof kinds)[number];
+export function chartLabelKey(kind: ChartKind) {
+  if (kind === "bar" || kind === "line") return `rail.${kind}`;
+  if (kind === "pie") return "insertMenu.pie";
+  if (kind === "ring") return "insertMenu.ring";
+  if (kind === "area") return "insertMenu.area";
+  return `chartEdit.${kind}`;
+}
+
+const families: ChartKind[][] = [
+  ["bar", "horizontal", "stacked"],
+  ["line", "smooth", "step", "area"],
+  ["pie", "ring", "rose", "funnel"],
+  ["scatter", "bubble"],
+  ["radar"],
+];
+export function chartVariants(kind: ChartKind) {
+  const family = families.find((set) => set.includes(kind)) ?? [];
+  return [...new Set([...family.filter((k) => k !== kind), "line" as const, "bar" as const])];
+}
 export const labelPositions = ["hidden", "top", "inside", "bottom"] as const;
 export const legendPositions = [
   "hidden",
@@ -142,6 +161,19 @@ export function sampleChart(kind: ChartKind): ChartSpec {
     stacked: kind === "stacked",
     colors: [8, 11, 14, 18, 16, 6, 12, 17].map((i) => colors.palette[i]),
   };
+}
+/** 只解析模板明确标出的阶段，不用手绘形状的位置猜测数据。 */
+export function funnelDraft(labels: string[]): ChartSpec | null {
+  const names: string[] = [],
+    values: string[] = [];
+  for (const label of labels) {
+    const match = /^([^,，\n]+?)\s+(\d+(?:\.\d+)?)$/.exec(label.trim());
+    if (!match) return null;
+    names.push(match[1]);
+    values.push(match[2]);
+  }
+  const spec = { ...sampleChart("funnel"), categories: names.join(","), data: values.join(" ") };
+  return chartData(spec) ? spec : null;
 }
 export const isSingle = (kind: ChartKind) => ["ring", "rose", "pie", "funnel"].includes(kind);
 export function chartData(spec: ChartSpec) {

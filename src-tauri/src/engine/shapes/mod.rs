@@ -121,6 +121,17 @@ pub enum ShapeKind {
     OrgCard,
     OrgPortrait,
     OrgTeam,
+    BpmnExclusive,
+    BpmnParallel,
+    BpmnUser,
+    BpmnService,
+    BpmnIntermediate,
+    LoadBalancer,
+    StorageArray,
+    MessageQueue,
+    ApiGateway,
+    IdentityService,
+    CacheService,
 }
 
 /// 符号分类：符号库面板按它分组，界面按 `library.cat.<id>` 取名。
@@ -549,6 +560,17 @@ symbol_table! {
     OrgCard => (Organization, 172.0, 76.0, rect_path, |w,h|drawing(w,h,"M32 0 V100 M10 34 C10 15 22 15 22 34 C22 53 10 53 10 34 Z M4 78 C4 46 28 46 28 78 Z"),[0.32,0.0,0.0,0.0],true),
     OrgPortrait => (Organization, 104.0, 140.0, rect_path, |w,h|drawing(w,h,"M0 55 H100 M36 19 C36 5 64 5 64 19 C64 33 36 33 36 19 Z M20 48 C20 25 80 25 80 48 Z"),[0.0,0.55,0.0,0.0],true),
     OrgTeam => (Organization, 144.0, 58.0, |w,h|drawing(w,h,"M0 0 H44 L52 15 H100 V100 H0 Z"), |w,h| drawing(w,h,"M0 15 H52"),[0.0,0.15,0.0,0.0],true),
+    BpmnExclusive => (Flowchart, 64.0, 64.0, diamond_path, |w,h| drawing(w,h,"M34 34 L66 66 M34 66 L66 34"),[0.25,0.22,0.25,0.22],true),
+    BpmnParallel => (Flowchart, 64.0, 64.0, diamond_path, |w,h| drawing(w,h,"M28 50 H72 M50 28 V72"),[0.25,0.22,0.25,0.22],true),
+    BpmnUser => (Flowchart, 134.0, 66.0, rounded_rect_path, |w,h| drawing(w,h,"M9 20 C9 9 15 9 15 20 C15 30 9 30 9 20 Z M6 40 Q6 28 12 28 Q18 28 18 40 Z"),[0.19,0.05,0.02,0.05],true),
+    BpmnService => (Flowchart, 134.0, 66.0, rounded_rect_path, |w,h| drawing(w,h,"M6 13 H10 V8 H14 V13 H18 V20 H21 V28 H18 V35 H14 V40 H10 V35 H6 V28 H3 V20 H6 Z M9 24 C9 16 15 16 15 24 C15 32 9 32 9 24 Z"),[0.22,0.05,0.02,0.05],true),
+    BpmnIntermediate => (Flowchart, 52.0, 52.0, ellipse_path, |w,h| drawing(w,h,"M50 9 C105 9 105 91 50 91 C-5 91 -5 9 50 9 Z"),[0.21,0.21,0.21,0.21],true),
+    LoadBalancer => (Equipment, 110.0, 80.0, rounded_rect_path, |w,h| drawing(w,h,"M50 8 V24 M17 40 V24 H83 V40 M50 24 V40 M11 40 H23 V50 H11 Z M44 40 H56 V50 H44 Z M77 40 H89 V50 H77 Z"),[0.03,0.51,0.03,0.0],true),
+    StorageArray => (Equipment, 120.0, 84.0, rect_path, |w,h| drawing(w,h,"M0 22 H100 M0 44 H100 M6 6 H18 V16 H6 Z M6 28 H18 V38 H6 Z M75 11 H82 M86 11 H93 M75 33 H82 M86 33 H93"),[0.02,0.45,0.02,0.02],true),
+    MessageQueue => (Equipment, 120.0, 72.0, rounded_rect_path, |w,h| drawing(w,h,"M5 27 H24 M16 17 L24 27 L16 37 M30 11 H40 V43 H30 Z M45 11 H55 V43 H45 Z M60 11 H70 V43 H60 Z M76 27 H95 M87 17 L95 27 L87 37"),[0.03,0.44,0.03,0.0],true),
+    ApiGateway => (Equipment, 110.0, 78.0, rect_path, |w,h| drawing(w,h,"M28 48 V10 H72 V48 M6 30 H45 M37 20 L45 30 L37 40 M55 30 H94 M86 20 L94 30 L86 40"),[0.04,0.48,0.04,0.01],true),
+    IdentityService => (Equipment, 104.0, 80.0, rounded_rect_path, |w,h| drawing(w,h,"M40 24 V19 C40 1 60 1 60 19 V24 M34 24 H66 V51 H34 Z M50 34 V43"),[0.04,0.5,0.04,0.01],true),
+    CacheService => (Equipment, 102.0, 74.0, rounded_rect_path, |w,h| drawing(w,h,"M52 5 L32 31 H47 L42 50 L68 20 H53 Z M12 16 H30 M10 26 H23 M14 36 H29"),[0.02,0.51,0.02,0.01],true),
 }
 
 #[cfg(test)]
@@ -588,6 +610,18 @@ pub struct SymbolSummary {
     pub details: String,
     /// 默认有没有填充（括号、大括号这类线形符号没有）。
     pub filled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ports: Option<Vec<Point>>,
+}
+
+pub fn preview_ports(geometry: Geometry, width: f64, height: f64) -> Option<Vec<Point>> {
+    let n = super::ports::port_count(&geometry);
+    Some(
+        (0..n)
+            .filter_map(|i| super::ports::fixed_port(&geometry, width, height, i as u32))
+            .collect(),
+    )
 }
 
 /// 符号目录：全部内置符号按分类分组，分类顺序固定。
@@ -617,6 +651,7 @@ pub fn catalog() -> Vec<SymbolGroup> {
                     path: (def.outline)(def.width, def.height),
                     details: (def.details)(def.width, def.height),
                     filled: def.filled,
+                    ports: preview_ports(def.kind.into(), def.width, def.height),
                 })
                 .collect(),
         })
@@ -716,6 +751,17 @@ impl ShapeKind {
             ShapeKind::OrgCard => "org_card",
             ShapeKind::OrgPortrait => "org_portrait",
             ShapeKind::OrgTeam => "org_team",
+            ShapeKind::BpmnExclusive => "bpmn_exclusive",
+            ShapeKind::BpmnParallel => "bpmn_parallel",
+            ShapeKind::BpmnUser => "bpmn_user",
+            ShapeKind::BpmnService => "bpmn_service",
+            ShapeKind::BpmnIntermediate => "bpmn_intermediate",
+            ShapeKind::LoadBalancer => "load_balancer",
+            ShapeKind::StorageArray => "storage_array",
+            ShapeKind::MessageQueue => "message_queue",
+            ShapeKind::ApiGateway => "api_gateway",
+            ShapeKind::IdentityService => "identity_service",
+            ShapeKind::CacheService => "cache_service",
         }
     }
 }
@@ -1768,6 +1814,7 @@ mod tests {
                     "目录里的默认尺寸要与符号表一致"
                 );
                 assert_eq!(symbol.filled, def.filled);
+                assert_eq!(symbol.ports.as_ref().unwrap().len(), 4);
                 assert!(symbol.name.is_empty());
             }
         }

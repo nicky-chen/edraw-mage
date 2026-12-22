@@ -461,7 +461,7 @@ export function StatusBar({
   const percent = Math.round(zoom * 100);
   const pagesMenu = useContextMenuAnchor();
   const pagesButton = useRef<HTMLButtonElement>(null);
-  const { openLayers, view, setView } = useEditorActions();
+  const { openLayers, view, setView,scene } = useEditorActions();
   const rendererLabel = {
     gpu: t("status.gpu"),
     idle: t("status.gpuIdle"),
@@ -600,10 +600,10 @@ export function StatusBar({
         )}
         {/* 形状数：图形与文本框，不含连接线 */}
         <div
-          title={t("status.shapeCount")}
+          title={scene?.selection?[t("interaction.total",{selected:scene.selection.ids.length,total:scene.items.length}),t("interaction.breakdown",{objects:shapeCount,lines:scene.items.length-shapeCount})].join(" · "):t("status.shapeCount")}
           className="hidden h-6 items-center whitespace-nowrap px-1 text-menu md:flex"
         >
-          {t("status.shapeCount")}: {shapeCount}
+          {scene?.selection&&scene.selection.ids.length>1?t("interaction.selected",{selected:scene.selection.ids.length,total:scene.items.length}):<>{t("status.shapeCount")}: {shapeCount}</>}
         </div>
         {shapeNumber !== undefined && (
           <div

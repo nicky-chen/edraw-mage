@@ -1,3 +1,4 @@
+import {BoardPreview,CausePreview,LinkedItems,RelatedPaths,TaskHint} from "./SelectionFeedback";
 import { isMacPlatform } from "./shortcuts";
 import { isTauri } from "@tauri-apps/api/core";
 import { isWindowsDesktop } from "@/lib/desktop";
@@ -2162,9 +2163,7 @@ export function CanvasStage({
       kind: "pending",
       // 嵌套选择：框到组成员只选成员（引擎扩组前先看这个开关）
       gesture: marqueeing
-        ? nestedPick
-          ? { kind: "marquee", nested: true }
-          : { kind: "marquee" }
+        ? {kind:"marquee",...(nestedPick?{nested:true}:{}),...(view.containsOnly?{contains:true}:{})}
         : { kind: "move" },
       copy: false,
       press: point,
@@ -2740,6 +2739,10 @@ export function CanvasStage({
                   gestureToken={scene?.gesture_token}
                   interacting={pressedOnCanvas || !!scene?.gesture_token}
                   paint={paintNative} onStatus={reportSurface} />
+                {scene && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
+                  <LinkedItems scene={scene} item={hoveredItem??focus}/>}
+                {scene && view.highlightFlow && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
+                    <RelatedPaths key={focusId} scene={scene} all={view.fullFlow} play={view.animateFlow}/>}
                 {view.pinLaneTitles && hasLanes(scene?.doc.workspace) && !editing && !view.background && (
                   <PinnedLaneTitles items={frame.visible} viewport={viewportRect(size.width,size.height,zoom,origin)} />
                 )}
@@ -2795,6 +2798,8 @@ export function CanvasStage({
                   <MovePreview items={chosen} selection={scene.selection} points={scene.glue_points} zoom={zoom}
                     routes={moveRoutes(original.items, scene.items, windowBounds, frame.selected)} />
                 )}
+                {scene?.selection?.cause_preview && !scene.gesture_token && !editing && tool==="select"&& <CausePreview box={scene.selection.cause_preview}/>}
+                {scene?.selection?.board_target && <BoardPreview target={scene.selection.board_target} zoom={zoom}/>}
                 {scene && pathTool && !editing && (
                   <PathTool key={JSON.stringify([scene.page.id,tool,tool==="penTool"?null:focusId])}
                     pageId={scene.page.id} zoom={zoom} tool={tool} panning={spaceHeld}
@@ -2806,6 +2811,8 @@ export function CanvasStage({
                 )}
                 {rubber && <DrawPreview band={rubber} zoom={zoom} />}
               </svg>
+              {!editing&&tool==="select"&&!view.background&&((scene?.gesture_token?focus:hoveredItem)?.task)&&
+                <TaskHint task={(scene?.gesture_token?focus:hoveredItem)!.task!}/>}
               {frameTool && !editing && (
                 <p className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 rounded-md bg-background px-3 py-1 text-xs text-muted-foreground shadow">
                   {t(tool==="textFrame"?"symbolText.frameHint":tool==="shapeText"?"symbolText.shapeHint":"symbolText.adjustHint")}

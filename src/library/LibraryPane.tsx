@@ -1,3 +1,41 @@
+import { chartLabelKey, kinds, type ChartKind } from "@/lib/chartSpec";
+import {
+  ChartColumn,
+  ChartLine,
+  ChartPie,
+  ChartScatter,
+  ChartArea,
+  ChartColumnStacked,
+  ChartBar,
+  ChartSpline,
+  ChartNetwork,
+  ChartBarDecreasing,
+  Donut,
+} from "lucide-react";
+const chartSamples = {
+  bar: ChartColumn,
+  line: ChartLine,
+  pie: ChartPie,
+  ring: Donut,
+  rose: ChartPie,
+  funnel: ChartBarDecreasing,
+  area: ChartArea,
+  stacked: ChartColumnStacked,
+  horizontal: ChartBar,
+  smooth: ChartSpline,
+  step: ChartLine,
+  radar: ChartNetwork,
+  bubble: ChartScatter,
+  scatter: ChartScatter,
+};
+import { useLayoutEffect, useCallback } from "react";
+import { LANGUAGES } from "@/i18n";
+import {
+  observeSymbolLists,
+  searchSymbols,
+  symbolLists,
+  toggleSymbolPin,
+} from "@/lib/symbolDiscovery";
 import { workspaceLibrary } from "@/lib/templateWorkspace";
 import { libraryEdit } from "@/lib/ipc";
 import { canSaveSymbol } from "@/lib/selectionCaps";
@@ -93,18 +131,20 @@ function Section({
  * 「我的库」是把画布上的图形存成符号的地方：恰好选中一个图形时可以「存为符号」，右键符号可以删除。
  */
 export function LibraryPane({
+  onChart,
   onOpenDialog,
   naming,
   onNaming,
   refresh,
 }: {
+  onChart?: (kind: ChartKind) => void;
   onOpenDialog: () => void;
   naming?: string | null;
   onNaming?: (id: string | null) => void;
   refresh?: () => Promise<void>;
 }) {
   const ai = useContext(AiContext);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const {
     scene,
     symbols,
@@ -118,13 +158,23 @@ export function LibraryPane({
   } = useEditorActions();
   const [query, setQuery] = useState("");
   /** 收起了的分区（分类标识或「我的库」）。搜索时一律展开。 */
-  const [collapsed, setCollapsed] = useState<readonly string[]>([]);
+  const [normalClosed, setNormalClosed] = useState<readonly string[]>([]);
+  const [searchClosed, setSearchClosed] = useState<readonly string[]>([]);
+  const [lists, setLists] = useState(symbolLists);
+  const [detail, setDetail] = useState<HTMLButtonElement | null>(null);
+  const dismiss = useCallback(() => setDetail(null), []);
+  const list = useRef<HTMLDivElement>(null);
+  const position = useRef(0);
+  useEffect(() => observeSymbolLists(() => setLists(symbolLists())), []);
   /** 最近一次导入的结果（成功的一句说明，或失败原因）。 */
   const [importNote, setImportNote] = useState<{ failed: boolean; text: string } | null>(null);
   /** 右键「我的库」里的符号弹出的菜单：是哪个符号、指针在哪（视口 px）。 */
-  const [menu, setMenu] = useState<{ symbol: SymbolSummary; left: number; top: number } | null>(
-    null,
-  );
+  const [menu, setMenu] = useState<{
+    symbol: SymbolSummary;
+    left: number;
+    top: number;
+    target: HTMLButtonElement;
+  } | null>(null);
   /** 被右键的那个缩略图：菜单收起后焦点回到它。 */
   const menuTrigger = useRef<HTMLButtonElement | null>(null);
   /** 等着确认删除的符号。 */
@@ -208,26 +258,66 @@ export function LibraryPane({
     .filter((g) => isNamedLibrary(g) && libraryCategories.includes(g.category))
     .reverse();
   const workspace = scene?.doc?.workspace;
-  const groups = useMemo(
-    () =>
-      (searching ? symbols : workspaceLibrary(symbols,workspace,t))
-        // 搜索时在全部目录里找（包括移出面板的分类），命中的分类临时显示
-        .filter((group) => searching || libraryCategories.includes(group.category))
-        .filter((group) => searching || (!isMyLibrary(group) && !isNamedLibrary(group)))
-        .map((group) => ({
-          category: group.category,
-          name: group.name,
-          symbols: searching
-            ? group.symbols.filter((symbol) => symbolName(t, symbol).toLowerCase().includes(needle))
-            : group.symbols,
-        }))
-        .filter((group) => group.symbols.length > 0),
-    [symbols, libraryCategories, searching, needle, t, workspace],
+  const collapsed = searching ? searchClosed : normalClosed;
+  const setCollapsed = searching ? setSearchClosed : setNormalClosed;
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = searching ? 0 : position.current;
+  }, [searching]);
+  const sources = useMemo(
+    () => new Map(symbols.flatMap((g) => g.symbols.map((s) => [s.id, g] as const))),
+    [symbols],
   );
+  const groups = useMemo(() => {
+    const catalog = workspaceLibrary(symbols, workspace, t);
+    if (searching) {
+      const recommended =
+        catalog.find((g) => g.category === "workspace")?.symbols.map((s) => s.id) ?? [];
+      return searchSymbols(
+        symbols,
+        needle,
+        (s) => (s.name ? [s.name] : LANGUAGES.map((lng) => i18n.t(`shape.${s.id}`, { lng }))),
+        recommended,
+      );
+    }
+    const normal = catalog.filter(
+      (g) =>
+        libraryCategories.includes(g.category) &&
+        !isMyLibrary(g) &&
+        !isNamedLibrary(g) &&
+        g.symbols.length,
+    );
+    const byId = new Map(symbols.flatMap((g) => g.symbols.map((s) => [s.id, s] as const)));
+    const extra = (["pinned", "recent"] as const)
+      .map((category) => ({
+        category,
+        name: t(`explore.${category}`),
+        symbols: lists[category]
+          .filter((id) => category === "pinned" || !lists.pinned.includes(id))
+          .flatMap((id) => byId.get(id) ?? []),
+      }))
+      .filter((g) => g.symbols.length);
+    return [
+      ...normal.filter((g) => g.category === "workspace"),
+      ...extra,
+      ...normal.filter((g) => g.category !== "workspace"),
+    ];
+  }, [symbols, libraryCategories, searching, needle, t, i18n, workspace, lists]);
   // 「我的库」固定在最上面：没搜索时才单独成节（搜索时它和别的分类一样按命中列出）。
   // 目录里有它的时候跟着库目录对话框的勾选走；还没有符号时总是给一句引导。
   const showMine = !searching && (!mine || libraryCategories.includes(MY_LIBRARY_CATEGORY));
+  const chartKinds = onChart
+    ? kinds.filter((kind) =>
+        searching
+          ? [kind, ...LANGUAGES.map((lng) => i18n.t(chartLabelKey(kind), { lng }))].some((name) =>
+              name.toLowerCase().includes(needle),
+            )
+          : workspace?.category === "chart" &&
+            workspace.subcategory !== "gantt" &&
+            ["bar", "line", "pie", "ring"].includes(kind),
+      )
+    : [];
   const shown = [
+    ...(chartKinds.length ? ["dataCharts"] : []),
     ...(!searching ? named.map((g) => g.category) : []),
     ...(showMine ? [MY_LIBRARY_CATEGORY] : []),
     ...groups.map((group) => group.category),
@@ -261,6 +351,7 @@ export function LibraryPane({
     { id: "expand", label: t("library.expandAll"), onSelect: () => setCollapsed([]) },
   ];
 
+  const personal = menu && /^(my_library|userlib_[^/]+)\//.test(menu.symbol.id);
   const symbolMenu: MenuItem[] | null = menu
     ? [
         {
@@ -269,16 +360,27 @@ export function LibraryPane({
           icon: "plus",
           onSelect: () => insertSymbol(menu.symbol.id),
         },
-        {
-          id: "remove",
-          label: t(
-            menu.symbol.id.startsWith("userlib_")
-              ? "localLibrary.removeSymbol"
-              : "library.removeFromMyLib",
-          ),
-          icon: "trash",
-          onSelect: () => setDoomed(menu.symbol),
-        },
+        ...(!personal
+          ? [
+              { id: "preview", label: t("explore.detail"), onSelect: () => setDetail(menu.target) },
+              {
+                id: "pin",
+                label: t(lists.pinned.includes(menu.symbol.id) ? "explore.unpin" : "explore.pin"),
+                onSelect: () => toggleSymbolPin(menu.symbol.id),
+              },
+            ]
+          : [
+              {
+                id: "remove",
+                label: t(
+                  menu.symbol.id.startsWith("userlib_")
+                    ? "localLibrary.removeSymbol"
+                    : "library.removeFromMyLib",
+                ),
+                icon: "trash" as const,
+                onSelect: () => setDoomed(menu.symbol),
+              },
+            ]),
       ]
     : null;
 
@@ -286,7 +388,7 @@ export function LibraryPane({
   const openSymbolMenu = (symbol: SymbolSummary, event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     menuTrigger.current = event.currentTarget;
-    setMenu({ symbol, left: event.clientX, top: event.clientY });
+    setMenu({ symbol, target: event.currentTarget, left: event.clientX, top: event.clientY });
   };
 
   return (
@@ -300,7 +402,11 @@ export function LibraryPane({
           <input
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setSearchClosed([]);
+              if (searching && list.current) list.current.scrollTop = 0;
+            }}
             placeholder={t("library.search")}
             aria-label={t("library.search")}
             className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
@@ -349,7 +455,13 @@ export function LibraryPane({
         )}
       </div>
 
-      <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-border px-4">
+      <div
+        ref={list}
+        onScroll={(e) => {
+          if (!searching) position.current = e.currentTarget.scrollTop;
+        }}
+        className="mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-border px-4"
+      >
         <div className="-mx-4 mb-1 flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
           <button
             type="button"
@@ -367,6 +479,34 @@ export function LibraryPane({
           <DropdownMenu label={t("library.manage")} icon="settings" items={manageItems} />
         </div>
 
+        {chartKinds.length > 0 && (
+          <Section
+            category="dataCharts"
+            title={t("chartEdit.type")}
+            count={chartKinds.length}
+            open={!collapsed.includes("dataCharts")}
+            onToggle={() => toggle("dataCharts")}
+          >
+            <div className="grid grid-cols-4 gap-1 pb-2">
+              {chartKinds.map((kind) => {
+                const Glyph = chartSamples[kind];
+                const name = t(chartLabelKey(kind));
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    aria-label={t("explore.dataChart", { name })}
+                    title={name + " · " + t("explore.chart")}
+                    onClick={() => onChart?.(kind)}
+                    className="flex h-11 items-center justify-center rounded-sm bg-secondary/60 text-primary hover:bg-accent"
+                  >
+                    <Glyph size={24} />
+                  </button>
+                );
+              })}
+            </div>
+          </Section>
+        )}
         {!searching &&
           named.map((group) => {
             const category = group.category;
@@ -472,6 +612,9 @@ export function LibraryPane({
                   </div>
                 ) : (
                   <SymbolGrid
+                    sources={sources}
+                    detail={detail}
+                    onDismiss={dismiss}
                     symbols={group.symbols}
                     onInsert={(symbol) => insertSymbol(symbol.id)}
                     onContextMenu={openSymbolMenu}
@@ -504,6 +647,9 @@ export function LibraryPane({
           >
             {mine && mine.symbols.length > 0 ? (
               <SymbolGrid
+                sources={sources}
+                detail={detail}
+                onDismiss={dismiss}
                 symbols={mine.symbols}
                 onInsert={(symbol) => insertSymbol(symbol.id)}
                 onContextMenu={openSymbolMenu}
@@ -536,15 +682,19 @@ export function LibraryPane({
             onToggle={() => toggle(group.category)}
           >
             <SymbolGrid
+              sources={sources}
+              detail={detail}
+              onDismiss={dismiss}
+              prefix={
+                group.category === "pinned" || group.category === "recent" ? group.name : undefined
+              }
               symbols={group.symbols}
               onInsert={(symbol) => insertSymbol(symbol.id)}
-              onContextMenu={
-                isMyLibrary(group) || isNamedLibrary(group) ? openSymbolMenu : undefined
-              }
+              onContextMenu={openSymbolMenu}
             />
           </Section>
         ))}
-        {searching && groups.length === 0 && (
+        {searching && !chartKinds.length && groups.length === 0 && (
           <p className="px-1 py-6 text-center text-xs text-muted-foreground">
             {t("library.noSymbolResults")}
           </p>

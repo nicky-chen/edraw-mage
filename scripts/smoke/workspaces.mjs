@@ -120,6 +120,12 @@ try {
       ["思维导图", "经典思维导图", "年度计划思维导图"],
       ["网络图", "网络安全图", "网络安全区域图"],
       ["架构图", "云架构图", "云上架构图"],
+      ["常用图示", "清单与表格", "本周待办清单"],
+      ["常用图示", "漏斗图", "销售转化漏斗"],
+      ["常用图示", "鱼骨图", "交期延误鱼骨图"],
+      ["常用图示", "时间线", "水平图标时间线"],
+      ["常用图示", "时间线", "水平图片时间线"],
+      ["常用图示", "金字塔图", "需求层次金字塔"],
       ["常用图示", "看板", "任务看板"],
       ["图表", "甘特图", "项目进度甘特图"],
       ["思维导图", "气泡图", "新建空白绘图"],
@@ -131,6 +137,118 @@ try {
       await group.waitFor();
       assert.equal(await group.locator("[draggable=true]").count(), 8);
       await shot(subcategory);
+      if (subcategory === "list") {
+        await figure(
+          doc.items.find((e) => e.diagram_part?.role === "check" && e.raw_text === "○").id,
+        ).click();
+        const updated = await fire("arrange", () => btn("✓ 已完成").click());
+        assert(updated.items.some((e) => e.raw_text === "已完成 4 项"));
+        const restored = await fire("undo", () => p.keyboard.press("Control+z"));
+        assert.deepEqual(restored.items, doc.items);
+      }
+      if (subcategory === "funnel") {
+        await figure(doc.items.find((e) => e.raw_text === "注册 4800").id).click();
+        await btn("预览为新数据图").click();
+        await form.waitFor();
+        assert.equal(await form.locator("textarea").inputValue(), "12000 4800 1440 864");
+        await p.keyboard.press("Escape");
+        await form.waitFor({ state: "detached" });
+        assert.deepEqual((await scene()).items, doc.items);
+      }
+      if (subcategory === "fishbone") {
+        await figure(doc.items.find((e) => e.raw_text === "设备").id).click();
+        await p.locator('[data-canvas="cause-preview"]').waitFor();
+        const updated = await fire("arrange", () => btn("添加原因").click());
+        assert.equal(updated.items.length, doc.items.length + 2);
+        assert(updated.items.some((e) => e.raw_text === "新原因"));
+        const restored = await fire("undo", () => p.keyboard.press("Control+z"));
+        assert.deepEqual(restored.items, doc.items);
+      }
+      if (subcategory === "timeline") {
+        const role = doc.doc.workspace.template === "timeline_h_icon" ? "icon" : "photo";
+        const item = doc.items.find(
+          (e) => e.timeline_field?.role === role && e.timeline_field.index === 1,
+        );
+        await figure(item.id).click();
+        await p.locator('[data-canvas="linked-items"]').waitFor();
+        if (role === "icon") {
+          await btn("更换图标").click();
+          const changed = await fire("arrange", () =>
+            p.getByRole("menuitemcheckbox", { name: "矩形", exact: true }).click(),
+          );
+          assert.equal(changed.items.find((e) => e.id === item.id).shape, "rectangle");
+        } else {
+          await btn("照片").click();
+          const [chooser] = await Promise.all([
+            p.waitForEvent("filechooser"),
+            p.getByRole("menuitem", { name: "添加照片" }).click(),
+          ]);
+          const changed = await fire("arrange", () =>
+            chooser.setFiles({
+              name: "timeline.svg",
+              mimeType: "image/svg+xml",
+              buffer: Buffer.from(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="teal"/></svg>',
+              ),
+            }),
+          );
+          const slot = changed.items.find((e) => e.id === item.id).photo_rect;
+          assert(Math.abs(slot[2] / slot[3] - 2) < 0.001);
+        }
+        await btn("编辑时间线").click();
+        const timeline = p.getByRole("dialog", { name: "编辑时间线" });
+        await btn("下移事件 2", timeline).click();
+        const reordered = await fire("arrange", () => btn("确定", timeline).click());
+        const next = reordered.items.find(
+          (e) => e.timeline_field?.role === role && e.timeline_field.index === 2,
+        );
+        if (role === "photo") assert(next.photo_rect);
+        else assert.equal(next.shape, "rectangle");
+        await fire("undo", () => p.keyboard.press("Control+z"));
+        const restored = await fire("undo", () => p.keyboard.press("Control+z"));
+        assert.deepEqual(restored.items, doc.items);
+      }
+      if (subcategory === "pyramid") {
+        const middle = doc.items.find((e) => e.raw_text === "尊重需求");
+        await figure(middle.id).click();
+        const tools = p.getByRole("toolbar", { name: sub });
+        const expanded = await fire("arrange", () => btn("下方插层", tools).click());
+        assert.deepEqual(expanded.selection.tier, [2, 4]);
+        assert.equal(expanded.items.length, doc.items.length + 1);
+        const moved = await fire("arrange", () => btn("上移一层", tools).click());
+        assert.deepEqual(moved.selection.tier, [1, 4]);
+        await fire("undo", () => p.keyboard.press("Control+z"));
+        const restored = await fire("undo", () => p.keyboard.press("Control+z"));
+        assert.deepEqual(restored.items, doc.items);
+      }
+      if (subcategory === "kanban") {
+        const task = doc.items.find((e) => e.raw_text === "整理客户反馈");
+        const other = doc.items.find((e) => e.raw_text === "首页改版开发");
+        const from = await figure(task.id).boundingBox();
+        const to = await figure(other.id).boundingBox();
+        const drag = async () => {
+          await p.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+          await p.mouse.down();
+          await p.mouse.move(to.x + to.width / 2, to.y + to.height, { steps: 10 });
+          await p
+            .locator('[data-canvas="board-target"]')
+            .filter({ hasText: "本列 4 项" })
+            .waitFor();
+        };
+        await drag();
+        await p.keyboard.press("Escape");
+        await p.mouse.up();
+        await p.locator('[data-canvas="board-target"]').waitFor({ state: "detached" });
+        assert.deepEqual((await scene()).items, doc.items);
+        await drag();
+        await p.mouse.up();
+        await btn("编辑优先级").waitFor();
+        const moved = await scene();
+        assert.equal(moved.history.undo.length, 1);
+        assert(Math.abs(moved.items.find((e) => e.id === task.id).x - other.x) < 0.01);
+        const restored = await fire("undo", () => p.keyboard.press("Control+z"));
+        assert.deepEqual(restored.items, doc.items);
+      }
       if (subcategory === "swimlane") {
         const lanes = doc.items.filter((e) => e.shape === "container");
         const row = lanes[0];
@@ -211,6 +329,7 @@ try {
         const undo = await fire("undo", () => p.keyboard.press("Control+z"));
         assert.deepEqual(undo.items, doc.items);
         await figure(row.id).click({ position: { x: 15, y: 10 } });
+        await btn("泳道尺寸").click();
         const height = p.getByLabel("行高", { exact: true }).first();
         await height.fill("168");
         const resized = await fire("arrange", () => height.press("Enter"));
@@ -338,9 +457,15 @@ try {
       }
       if (subcategory === "security") {
         assert.equal(
-          await group.locator("[draggable=true]").first().getAttribute("title"),
+          await group.locator("[draggable=true]").first().getAttribute("aria-label"),
           "防火墙",
         );
+        await group.locator("[draggable=true]").first().hover();
+        const preview = p.getByRole("tooltip").filter({ hasText: "防火墙" });
+        await preview.waitFor();
+        assert.equal(await preview.locator("circle").count(), 4);
+        await p.keyboard.press("Escape");
+        await preview.waitFor({ state: "detached" });
         assert(doc.items.some((e) => e.shape === "server_rack"));
       }
       if (subcategory === "bubble") {

@@ -1,4 +1,4 @@
-# edraw-mage
+# 句芒图示（edraw-mage）
 
 使用 Rust、Tauri 2、React 和 TypeScript 构建的桌面图示编辑器。几何、排版、布线等计算全部在 Rust 引擎里完成，React 只负责渲染与输入转发。
 
@@ -10,7 +10,7 @@
 - **两条通道、一套处理函数**：桌面端经 Tauri IPC，浏览器里经联调桥（`POST /ipc/:command`）。
 - **类型契约**：命令入参与返回类型由 ts-rs 生成到 `src/lib/types/bindings/`，前端不手写镜像类型。
 
-项目约定见 `AGENTS.md`，设计契约见 `DESIGN.md`。界面文案支持简体中文、繁体中文与英文（`src/i18n/`）。
+项目约定见 `AGENTS.md`，设计契约见 `DESIGN.md`，后续计划见 `PLAN.md`。界面文案支持简体中文、繁体中文与英文（`src/i18n/`）。
 
 ## 当前功能
 

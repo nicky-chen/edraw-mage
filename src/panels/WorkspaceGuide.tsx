@@ -165,7 +165,8 @@ export function WorkspaceGuide({
   };
   return (
     <div className="flex min-h-0 w-full flex-col text-xs">
-      <div role="tablist" className="grid h-8 shrink-0 grid-cols-2 border-b">
+      <div className="flex shrink-0 border-b">
+      <div role="tablist" className="grid h-8 flex-1 grid-cols-2">
         {[false, true].map((next) => (
           <button
             type="button"
@@ -186,6 +187,9 @@ export function WorkspaceGuide({
             {t(next ? "guide.video" : "panel.guide")}
           </button>
         ))}
+      </div>
+      <button type="button" className="flex size-8 items-center justify-center rounded-sm hover:bg-menu-hover" onClick={()=>a.openPanel(null)}
+        aria-label={t("interaction.hideGuide")} title={t("interaction.hideGuide")}><Icon name="chevronsRight" size={16}/></button>
       </div>
       <div className="px-4 pt-4">
         <label className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2 text-tertiary focus-within:border-primary">

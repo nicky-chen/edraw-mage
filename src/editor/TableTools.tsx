@@ -178,12 +178,14 @@ export function TableTools({ scene, group, edit, select }: Props) {
       setError("");
     } else setOpen(false);
   };
-  if (!open)
+  if (!open) {
+    const cell=selection.length===1?cells.find(c=>c.id===selection[0]):undefined;
     return (
+      <div role="toolbar" aria-label={t("table.edit")} className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md border bg-background p-1">
       <Button
         variant="outline"
         size="sm"
-        className="absolute inset-x-1 top-7 z-10 mx-auto w-fit"
+
         onClick={() => {
           setOpen(true);
           setStyling(false);
@@ -212,7 +214,14 @@ export function TableTools({ scene, group, edit, select }: Props) {
         <Table2 size={15} />
         {t("table.edit")}
       </Button>
+      {cell&&[false,true].map(column=><Button key={String(column)} size="sm" variant="ghost"
+        disabled={busy||(column?cols:rows)>=20}
+        onClick={()=>void run({kind:"insert",column,index:column?cell.col+cell.widths.length:cell.row+cell.heights.length})}>
+        {t(column?"table.right":"table.below")}</Button>)}
+      {error&&<span role="alert" className="text-xs">{error}</span>}
+      </div>
     );
+  }
   const controls = (column: boolean) => {
     const parts = column ? active.widths : active.heights;
     const count = column ? cols : rows;

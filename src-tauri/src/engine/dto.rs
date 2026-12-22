@@ -351,6 +351,28 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub timeline: Option<super::timeline::TimelineData>,
+    /// 与当前节点相关的连接线。第二项为是否直接相邻。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub related_lines: Option<Vec<(String, bool)>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tier: Option<(usize, usize)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub board_target: Option<super::diagram_parts::BoardTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub members: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub board_pair: Option<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cause_preview: Option<super::geom::Bounds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch_members: Option<Vec<String>>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -436,6 +458,9 @@ pub enum GestureKind {
         #[serde(default)]
         #[ts(optional)]
         nested: Option<bool>,
+        #[serde(default)]
+        #[ts(optional)]
+        contains: Option<bool>,
     },
     /// 套索选择与框选共用加选、取消、嵌套和扩组规则。
     Lasso {
@@ -688,6 +713,15 @@ pub enum ArrangeAction {
     Task {
         id: String,
         action: super::gantt::TaskAction,
+    },
+    AddCause {
+        title: String,
+    },
+    CheckItem {
+        state: u8,
+    },
+    Pyramid {
+        action: super::diagram_parts::TierAction,
     },
     Timeline {
         data: super::timeline::TimelineData,
@@ -2268,6 +2302,13 @@ pub struct SelectionKindRequest {
     #[serde(default)]
     #[ts(optional)]
     pub scope: Option<super::tree::TreeScope>,
+    /// 仅移除选区中对应类型，保留其余项目及选择顺序。
+    #[serde(default)]
+    #[ts(optional)]
+    pub subtract: Option<bool>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub nested: Option<bool>,
 }
 
 /// `clipboard_import` 入参：把系统剪贴板上的内容交给引擎的剪贴板，随后等价于一次粘贴。

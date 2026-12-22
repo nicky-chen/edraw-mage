@@ -6,11 +6,13 @@ import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
  */
 export function SymbolThumb({
   symbol,
+  showPorts=false,
   width = 40,
   height = 28,
   className,
 }: {
   symbol: SymbolSummary;
+  showPorts?:boolean;
   width?: number;
   height?: number;
   className?: string;
@@ -20,7 +22,7 @@ export function SymbolThumb({
       viewBox={`0 0 ${symbol.width} ${symbol.height}`}
       width={width}
       height={height}
-      className={className}
+      className={showPorts?"overflow-visible":className}
       aria-hidden="true"
     >
       <path
@@ -37,6 +39,7 @@ export function SymbolThumb({
           className="fill-none stroke-icon-gray"
         />
       )}
+      {showPorts&&symbol.ports?.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r="1.8%" vectorEffect="non-scaling-stroke" className="stroke-primary fill-background" strokeWidth={1.5}/>)}
     </svg>
   );
 }

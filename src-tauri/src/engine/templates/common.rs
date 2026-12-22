@@ -1,6 +1,8 @@
 //! 常用图示模板：清单（待办、对比）、时间线、概念图、金字塔、漏斗、表格、鱼骨图、看板。
 
 use super::dsl::*;
+use crate::engine::diagram_parts::PartRole;
+use crate::engine::model::new_id;
 use crate::engine::model::ShapeKind::*;
 
 /// 常用图示模板的配色：紫罗兰。
@@ -27,39 +29,67 @@ pub(super) fn common_list() -> Sketch {
     };
     b.put_at(panel("今天"), 0.0, 60.0);
     b.put_at(panel("本周"), 380.0, 60.0);
-    b.text(
-        16.0,
-        94.0,
-        308.0,
-        200.0,
-        t("提交第三季度预算表\n评审需求文档 v2\n回访三家重点客户\n整理上线检查单\n确认会议室预订")
-            .bullets()
-            .left()
-            .top(),
-    );
-    b.text(
-        396.0,
-        94.0,
-        308.0,
-        200.0,
-        t(
-            "完成供应商年度评估\n更新产品路线图\n组织新员工培训\n准备月度经营复盘\n确认下季度招聘计划",
-        )
-        .bullets()
-        .left()
-        .top(),
-    );
+    let series = new_id();
+    for (col, tasks) in [
+        [
+            "提交第三季度预算表",
+            "评审需求文档 v2",
+            "回访三家重点客户",
+            "整理上线检查单",
+            "确认会议室预订",
+        ],
+        [
+            "完成供应商年度评估",
+            "更新产品路线图",
+            "组织新员工培训",
+            "准备月度经营复盘",
+            "确认下季度招聘计划",
+        ],
+    ]
+    .iter()
+    .enumerate()
+    {
+        for (row, task) in tasks.iter().enumerate() {
+            let i = col * 5 + row;
+            let x = col as f64 * 380. + 16.;
+            let y = 98. + row as f64 * 40.;
+            let mark = if i < 3 {
+                "✓"
+            } else if i < 8 {
+                "…"
+            } else {
+                "○"
+            };
+            let check = b.put_at(
+                n(RoundedRectangle, mark)
+                    .sized(28., 28.)
+                    .font(12.)
+                    .paint(Paint::Soft),
+                x,
+                y,
+            );
+            b.part(check, &series, PartRole::Check, None);
+            b.text(x + 40., y, 266., 28., t(task).left());
+        }
+    }
     let chip = |text, paint| n(RoundedRectangle, text).sized(160.0, 46.0).paint(paint);
-    b.row(
+    let totals = b.row(
         370.0,
         90.0,
         40.0,
         [
             chip("已完成 3 项", Paint::Soft),
             chip("进行中 5 项", Paint::Accent),
-            chip("未开始 7 项", Paint::Soft),
+            chip("未开始 2 项", Paint::Soft),
         ],
     );
+    for (node, role) in
+        totals
+            .into_iter()
+            .zip([PartRole::Completed, PartRole::Doing, PartRole::Pending])
+    {
+        b.part(node, &series, role, None);
+    }
     b
 }
 
@@ -143,6 +173,7 @@ pub(super) fn common_timeline() -> Sketch {
     ];
     for (index, (x, date, name)) in EVENTS.iter().enumerate() {
         b.put(n(Circle, "").sized(20.0, 20.0).strong(), *x, 0.0);
+        b.timeline_field(&series, index, EVENTS.len(), TimelineRole::Marker);
         // 标注在主线上下交替：日期加粗，下面是事件
         let (tick_y, date_y, name_y) = if index % 2 == 0 {
             (-12.0, -72.0, -50.0)
@@ -249,6 +280,10 @@ pub(super) fn common_pyramid() -> Sketch {
         0.0,
         148.0,
     );
+    let series = new_id();
+    for layer in [top, middle, base] {
+        b.part(layer, &series, PartRole::Tier, None);
+    }
     const NOTES: [&str; 3] = [
         "发挥潜能、追求成长与创造",
         "被认可、被尊重，有成就感",
@@ -273,8 +308,9 @@ pub(super) fn common_funnel() -> Sketch {
         ("下单 1440", 144.0, Paint::Tint),
         ("支付 864", 86.0, Paint::Deep),
     ];
+    let series = new_id();
     for (index, (text, width, paint)) in STAGES.iter().enumerate() {
-        b.put(
+        let stage = b.put(
             n(Trapezoid, text)
                 .sized(*width, 66.0)
                 .flipped()
@@ -282,6 +318,7 @@ pub(super) fn common_funnel() -> Sketch {
             0.0,
             index as f64 * 66.0,
         );
+        b.part(stage, &series, PartRole::FunnelStage, None);
     }
     const RATES: [&str; 3] = ["转化率 40%", "转化率 30%", "转化率 60%"];
     for (index, rate) in RATES.iter().enumerate() {
@@ -352,8 +389,10 @@ pub(super) fn common_fishbone() -> Sketch {
         let spine_x = 150.0 + (index % 3) as f64 * 160.0;
         // 大骨从脊柱斜向后上方（下方的那三根斜向后下方）
         let (foot_x, foot_y) = (spine_x - 70.0, side * 170.0);
-        b.line(spine_x, 0.0, foot_x, foot_y, 2.0, Paint::Deep);
-        b.put(
+        let series = new_id();
+        let stem = b.line(spine_x, 0.0, foot_x, foot_y, 2.0, Paint::Deep);
+        b.part(stem, &series, PartRole::Stem, None);
+        let heading = b.put(
             n(Rectangle, category)
                 .sized(90.0, 34.0)
                 .paint(Paint::Soft)
@@ -361,12 +400,16 @@ pub(super) fn common_fishbone() -> Sketch {
             foot_x,
             foot_y + side * 24.0,
         );
+        b.part(heading, &series, PartRole::CauseGroup, None);
         // 原因：沿大骨挂两根短横线，文字写在横线靠鱼尾的一侧
         for (row, cause) in causes.iter().enumerate() {
             let ratio = if row == 0 { 0.78 } else { 0.42 };
             let (x, y) = (spine_x + (foot_x - spine_x) * ratio, foot_y * ratio);
-            b.line(x, y, x - 34.0, y, 1.5, Paint::Accent);
+            let twig = b.line(x, y, x - 34.0, y, 1.5, Paint::Accent);
+            let group = new_id();
+            b.part(twig, &series, PartRole::Twig, Some(group.clone()));
             b.text(x - 146.0, y - 9.0, 108.0, 18.0, t(cause).right());
+            b.group_last(group);
         }
     }
     b
@@ -401,9 +444,10 @@ pub(super) fn common_kanban() -> Sketch {
             ],
         ),
     ];
+    let board = new_id();
     for (index, (title, cards)) in COLUMNS.iter().enumerate() {
         let x = index as f64 * 260.0;
-        b.put_at(
+        let column = b.put_at(
             n(Rectangle, title)
                 .sized(230.0, 330.0)
                 .paint(Paint::Tint)
@@ -414,14 +458,17 @@ pub(super) fn common_kanban() -> Sketch {
             x,
             0.0,
         );
+        b.part(column, &board, PartRole::Column, None);
         for (row, (card, priority)) in cards.iter().enumerate() {
             let top = 52.0 + row as f64 * 90.0;
-            b.put_at(
+            let pair = new_id();
+            let task = b.put_at(
                 n(Rectangle, card).sized(190.0, 66.0).left().top(),
                 x + 20.0,
                 top,
             );
-            b.put_at(
+            b.part(task, &board, PartRole::Card, Some(pair.clone()));
+            let badge = b.put_at(
                 n(RoundedRectangle, priority)
                     .sized(34.0, 16.0)
                     .paint(if *priority == "P1" {
@@ -433,6 +480,7 @@ pub(super) fn common_kanban() -> Sketch {
                 x + 28.0,
                 top + 42.0,
             );
+            b.part(badge, &board, PartRole::Priority, Some(pair));
         }
     }
     b

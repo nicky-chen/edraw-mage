@@ -49,7 +49,7 @@ const palettes: Record<string, ShapeKind[]> = {
     "data",
     "connector",
   ],
-  bpmn: ["circle", "process", "diamond", "document", "container", "data", "or", "merge"],
+  bpmn: ["circle", "bpmn_user", "bpmn_service", "bpmn_exclusive", "bpmn_parallel", "bpmn_intermediate", "document", "container"],
   event: ["circle", "decision", "process", "delay", "connector", "or", "merge", "terminator"],
   idef: [
     "rectangle",
@@ -198,8 +198,8 @@ const palettes: Record<string, ShapeKind[]> = {
     "network_switch",
     "network_router",
     "firewall",
-    "workstation",
-    "cloud",
+    "load_balancer",
+    "storage_array",
     "container",
   ],
   wireless: [
@@ -232,16 +232,7 @@ const palettes: Record<string, ShapeKind[]> = {
     "arrow_down",
     "arrow_up",
   ],
-  microservice: [
-    "hexagon",
-    "rounded_rectangle",
-    "cloud",
-    "cylinder",
-    "data",
-    "shield",
-    "container",
-    "display",
-  ],
+  microservice: ["hexagon","api_gateway","message_queue","cache_service","cylinder","identity_service","container","load_balancer"],
   deployment: [
     "server_rack",
     "cloud",
@@ -257,10 +248,10 @@ const palettes: Record<string, ShapeKind[]> = {
     "server_rack",
     "cylinder",
     "firewall",
-    "network_router",
-    "container",
-    "display",
-    "hexagon",
+    "load_balancer",
+    "identity_service",
+    "cache_service",
+    "message_queue",
   ],
   list: ["list_block", "grid", "title_block", "card", "note", "square", "flag", "circle"],
   timeline: [
@@ -347,6 +338,8 @@ export function defaultGroups(ws: TemplateWorkspace, ids: string[]) {
   if (["architecture", "org", "common"].includes(ws.category) || ws.subcategory === "gantt")
     preferred.push("frame");
   if (ws.category === "network") preferred.push("arrow");
+  if (["architecture","network"].includes(ws.category)) preferred.push("equipment");
+  if(ws.category==="org")preferred.push("organization");
   return ids.filter(
     (id) => preferred.includes(id) || id === "pack/my_library" || id.startsWith("pack/userlib_"),
   );
@@ -358,7 +351,7 @@ const successors: Record<string, ShapeKind[]> = {
   creative: ["chevron_right", "circle", "flag"],
   data: ["process", "data", "stored_data"],
   swimlane: ["process", "decision", "document"],
-  bpmn: ["process", "diamond", "circle"],
+  bpmn: ["bpmn_user", "bpmn_exclusive", "bpmn_parallel"],
   event: ["circle", "decision", "delay"],
   idef: ["rectangle", "process", "data"],
   sdl: ["manual_input", "process", "display"],
@@ -370,7 +363,7 @@ const successors: Record<string, ShapeKind[]> = {
   datacenter: ["server_rack", "network_switch", "cylinder"],
   system: ["rectangle", "cylinder", "server_rack"],
   layered: ["rectangle", "list_block", "cylinder"],
-  microservice: ["hexagon", "rounded_rectangle", "cylinder"],
+  microservice: ["hexagon", "message_queue", "cylinder"],
   deployment: ["server_rack", "workstation", "network_switch"],
   cloud: ["cloud", "server_rack", "cylinder"],
   concept: ["ellipse", "rounded_rectangle"],

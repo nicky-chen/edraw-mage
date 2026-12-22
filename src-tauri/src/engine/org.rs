@@ -38,7 +38,8 @@ pub fn set_photo(
     };
     if card.base.id != id
         || card.base.protection.style
-        || !super::shapes::Geometry::of(card).supports_photo()
+        || !(super::shapes::Geometry::of(card).supports_photo()
+            || super::timeline::photo_slot(card))
     {
         return Ok(Default::default());
     }

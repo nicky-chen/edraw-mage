@@ -1,3 +1,4 @@
+import {templateCapability} from "@/lib/symbolDiscovery";
 import {ProjectContext,Records} from "@/components/Projects";
 import {AiContext,AiWorkspace} from "@/components/LocalAi";
 import { Modal } from "@/components/ui/Modal";
@@ -848,7 +849,7 @@ export function StartPage({
           </Button>
         </div>
         <div className="flex items-center justify-between gap-3 px-5 py-3">
-          <span aria-live="polite" className="text-sm text-muted-foreground">{templateName(t,preview.id)} · {previewIndex + 1} / {gallery.length}</span>
+          <span aria-live="polite" className="text-sm text-muted-foreground">{templateName(t,preview.id)} · {previewIndex + 1} / {gallery.length}<span className="block text-xs">{t(`explore.${templateCapability(preview.id)}`)}</span></span>
           <Button onClick={() => {setPreviewId(null); void openTemplate(preview.id);}}>{t("start.useTemplate")}</Button>
         </div>
       </Modal>}

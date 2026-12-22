@@ -666,13 +666,20 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     _ => None,
                 }
             }
-            GestureKind::Marquee { nested } | GestureKind::Lasso { nested } => {
+            GestureKind::Marquee { nested, .. } | GestureKind::Lasso { nested } => {
                 // 框选不入历史，但取消时同样回到开始前的选择集
                 editor.gesture_before = Some((editor.selection.clone(), editor.dirty));
                 Some(Gesture::Marquee {
                     start: point,
                     current: point,
                     lasso: matches!(req.kind, GestureKind::Lasso { .. }).then(|| vec![point]),
+                    contains: matches!(
+                        req.kind,
+                        GestureKind::Marquee {
+                            contains: Some(true),
+                            ..
+                        }
+                    ),
                     nested: nested.unwrap_or(false),
                 })
             }
@@ -948,7 +955,7 @@ pub fn handle_scene_interaction(
         let editor = state.editor.as_ref().expect("收尾不切换编辑器");
         let page = active_page(editor)?;
         // 扩展可能整体平移所有元素，原增量基准和空间索引均已失效。
-        if page.size != old_size {
+        if page.size != old_size || plan.is_none() {
             return Ok(None);
         }
         // 取消时前端直接恢复起手的数组。落位后只更新变过的呈现框。
@@ -1111,7 +1118,7 @@ fn complete_gesture(
     state: &mut EngineState,
     req: GesturePoint,
 ) -> AppResult<Option<render::GestureRenderPlan>> {
-    let plan;
+    let mut plan;
     let modified = {
         let editor = editor_of_mut(state)?;
         apply_gesture_point(
@@ -1138,6 +1145,22 @@ fn complete_gesture(
             }
             Some(Gesture::Bend { ref id, index, .. }) => {
                 drop_redundant_waypoint(editor, id, index);
+                finish_gesture(editor)
+            }
+            Some(Gesture::Move { ref originals, .. }) => {
+                if originals.len() == 2
+                    && editor
+                        .history
+                        .gesture_snapshot()
+                        .is_some_and(|before| before.len() > 1)
+                    && crate::engine::diagram_parts::settle_board(
+                        &mut editor.doc.pages[editor.doc.active_page],
+                        &editor.selection,
+                    )
+                {
+                    plan = None;
+                    *editor.graph.get_mut() = Default::default();
+                }
                 finish_gesture(editor)
             }
             // 连接点跟着指针落位：整页 diff 就是一步撤销
@@ -1993,6 +2016,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
         Gesture::Marquee {
             start,
             nested,
+            contains,
             mut lasso,
             ..
         } => {
@@ -2013,7 +2037,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                     lasso_selection(page, points, nested)
                 } else {
                     let rect = Bounds::from_points([start, point]).unwrap();
-                    marquee_selection(page, rect, false, nested)
+                    marquee_selection(page, rect, contains, nested)
                 };
                 // 按住 Shift 框选是加选：手势开始前选中的留着，框到的添上去
                 if modifiers.shift {
@@ -2926,7 +2950,10 @@ mod tests {
         assert_eq!(verify_frame(&mut state, &base, 100., 125.).items.len(), 1);
         handle_gesture_end(&mut state, at(100., 125.)).unwrap();
         for kind in [
-            GestureKind::Marquee { nested: None },
+            GestureKind::Marquee {
+                nested: None,
+                contains: None,
+            },
             GestureKind::Lasso { nested: None },
         ] {
             begin(&mut state, kind, 0., 0.);
@@ -4053,7 +4080,10 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Marquee { nested: None },
+                kind: GestureKind::Marquee {
+                    nested: None,
+                    contains: None,
+                },
                 x: 50.0,
                 y: 50.0,
                 zoom: 1.0,
@@ -4596,6 +4626,37 @@ mod tests {
     }
 
     #[test]
+    fn marquee_preview_and_release_agree_on_partial_overlap() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let first = put_rect(&mut state, 10., 10., 30., 30.);
+        put_rect(&mut state, 60., 10., 30., 30.);
+        for contains in [false, true] {
+            begin(
+                &mut state,
+                GestureKind::Marquee {
+                    nested: None,
+                    contains: Some(contains),
+                },
+                0.,
+                0.,
+            );
+            let preview = handle_gesture_update(&mut state, at(70., 50.))
+                .unwrap()
+                .selection
+                .unwrap()
+                .ids;
+            let final_ids = handle_gesture_end(&mut state, at(70., 50.))
+                .unwrap()
+                .selection
+                .unwrap()
+                .ids;
+            assert_eq!(preview, final_ids);
+            assert!(preview.contains(&first));
+            assert_eq!(preview.len(), if contains { 1 } else { 2 });
+        }
+    }
+    #[test]
     fn shift_marquee_adds_to_the_selection_instead_of_replacing_it() {
         let mut state = EngineState::in_memory();
         handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
@@ -4606,7 +4667,10 @@ mod tests {
         // 按住 Shift 框住第二个：原来选中的第一个留着
         begin(
             &mut state,
-            GestureKind::Marquee { nested: None },
+            GestureKind::Marquee {
+                nested: None,
+                contains: None,
+            },
             280.0,
             -20.0,
         );
@@ -4618,7 +4682,10 @@ mod tests {
         // 不按 Shift：换成框到的
         begin(
             &mut state,
-            GestureKind::Marquee { nested: None },
+            GestureKind::Marquee {
+                nested: None,
+                contains: None,
+            },
             280.0,
             -20.0,
         );
@@ -5204,7 +5271,7 @@ mod tests {
             panic!("应是连接线手势");
         };
         assert!(connector.is_none() && plain.is_none() && avoid.is_none());
-        let GestureKind::Marquee { nested } =
+        let GestureKind::Marquee { nested, .. } =
             serde_json::from_str(r#"{"kind":"marquee"}"#).expect("旧格式的框选")
         else {
             panic!("应是框选");
@@ -5426,7 +5493,10 @@ mod tests {
             handle_gesture_begin(
                 state,
                 GestureBeginRequest {
-                    kind: GestureKind::Marquee { nested },
+                    kind: GestureKind::Marquee {
+                        nested,
+                        contains: None,
+                    },
                     x: -10.0,
                     y: -10.0,
                     zoom: 1.0,

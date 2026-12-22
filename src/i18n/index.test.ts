@@ -62,9 +62,11 @@ describe("i18n 注册与切换", () => {
 
     await changeLanguage("zh-TW");
     expect(document.documentElement.lang).toBe("zh-TW");
+    expect(document.title).toBe("句芒圖示");
 
     await changeLanguage("zh");
     expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("zh");
     expect(document.documentElement.lang).toBe("zh-CN");
+    expect(document.title).toBe("句芒图示");
   });
 });

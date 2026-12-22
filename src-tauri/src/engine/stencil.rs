@@ -378,6 +378,15 @@ impl StencilLibrary {
                             path,
                             details,
                             filled: stencil.filled,
+                            ports: shapes::preview_ports(
+                                shapes::Geometry::Stencil(
+                                    Arc::clone(stencil),
+                                    self.ports(&key_of(&pack.source.id, &stencil.id))
+                                        .unwrap_or_default(),
+                                ),
+                                stencil.width,
+                                stencil.height,
+                            ),
                         }
                     })
                     .collect(),

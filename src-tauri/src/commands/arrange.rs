@@ -89,6 +89,16 @@ pub fn handle_selection_by_kind(
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
+        if req.subtract == Some(true) {
+            let selection = crate::engine::tree::subtract_kinds(
+                page,
+                &editor.selection,
+                &req.kinds,
+                req.nested.unwrap_or(false),
+            );
+            editor.selection = selection;
+            return scene_snapshot(state, req.zoom);
+        }
         let related = if let Some(scope) = req.scope {
             let departments = editor.doc.template.as_deref() == Some("org_dept");
             let tree = crate::engine::tree::Tree::of(page, departments);
@@ -265,7 +275,9 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         let boolean = matches!(req.action, ArrangeAction::Boolean { .. });
         let select_first = matches!(
             req.action,
-            ArrangeAction::Lane { .. }
+            ArrangeAction::AddCause { .. }
+                | ArrangeAction::Pyramid { .. }
+                | ArrangeAction::Lane { .. }
                 | ArrangeAction::TopicRelation { .. }
                 | ArrangeAction::Task {
                     action: crate::engine::gantt::TaskAction::Duplicate,
@@ -396,6 +408,16 @@ fn plan_arrange(
             main_symbol.as_ref(),
         )
         .unwrap_or_default(),
+        ArrangeAction::AddCause { ref title } => {
+            crate::engine::diagram_parts::add_cause(page, &selected, title).unwrap_or_default()
+        }
+        ArrangeAction::CheckItem { state } => {
+            crate::engine::diagram_parts::check_item(page, &selected, state).unwrap_or_default()
+        }
+        ArrangeAction::Pyramid { ref action } => {
+            crate::engine::diagram_parts::pyramid(page, &selected, action.clone())
+                .unwrap_or_default()
+        }
         ArrangeAction::Timeline { ref data } => {
             let fields: Vec<_> = page
                 .elements
@@ -4357,6 +4379,49 @@ mod tests {
         all[all.len() - count..].to_vec()
     }
 
+    #[test]
+    fn selection_subtraction_only_narrows_the_current_selection() {
+        let mut state = state_with_rects(3);
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(30., 30.),
+                end: Point::new(80., 30.),
+                connector: ConnectorKind::Straight,
+                zoom: 1.,
+            },
+        )
+        .unwrap();
+        let filter = |state: &mut EngineState, nested| {
+            handle_selection_by_kind(
+                state,
+                SelectionKindRequest {
+                    scope: None,
+                    layer_ids: None,
+                    zoom: 1.,
+                    kinds: vec![ElementKindTag::Connector],
+                    subtract: Some(true),
+                    nested: Some(nested),
+                },
+            )
+            .unwrap()
+        };
+        select(&mut state, &[0, 3]);
+        let after = filter(&mut state, false);
+        assert_eq!(
+            after.selection.unwrap().ids,
+            vec![after.items[0].id.clone()]
+        );
+        assert_eq!(after.items.len(), 4);
+        select(&mut state, &[0, 3]);
+        arrange(&mut state, ArrangeAction::Group);
+        let normal = filter(&mut state, false);
+        assert_eq!(normal.selection.unwrap().ids.len(), 2);
+        let nested = filter(&mut state, true);
+        assert_eq!(nested.selection.unwrap().ids.len(), 1);
+        assert_eq!(normal.history, nested.history);
+    }
+
     fn select_kinds(
         state: &mut EngineState,
         kinds: &[crate::engine::dto::ElementKindTag],
@@ -4364,6 +4429,8 @@ mod tests {
         handle_selection_by_kind(
             state,
             crate::engine::dto::SelectionKindRequest {
+                subtract: None,
+                nested: None,
                 scope: None,
                 layer_ids: None,
                 kinds: kinds.to_vec(),
@@ -4383,6 +4450,8 @@ mod tests {
             handle_selection_by_kind(
                 &mut state,
                 SelectionKindRequest {
+                    subtract: None,
+                    nested: None,
                     scope: None,
                     layer_ids: Some(layers),
                     kinds: vec![],

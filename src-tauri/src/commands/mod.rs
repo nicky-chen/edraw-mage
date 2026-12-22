@@ -611,6 +611,59 @@ fn scene_frame(
             can_boolean: Some(crate::engine::boolean::eligible(page, &selected)),
             smart: crate::engine::smart_shape::selection(page, &selected),
             timeline: crate::engine::timeline::selection(page, &selected),
+            tier: crate::engine::diagram_parts::tier_selection(page, &selected),
+            members: if editor.gesture.is_none()
+                && matches!(
+                    editor
+                        .doc
+                        .template
+                        .as_deref()
+                        .and_then(crate::engine::templates::workspace)
+                        .as_ref()
+                        .map(|w| w.category.as_str()),
+                    Some("architecture" | "network")
+                ) {
+                crate::engine::diagram_parts::enclosed(page, &selected)
+            } else {
+                None
+            },
+            branch_members: match selected.as_slice() {
+                [Element::Shape(shape)]
+                    if editor.gesture.is_none()
+                        && !independent
+                        && editor
+                            .doc
+                            .template
+                            .as_deref()
+                            .and_then(crate::engine::templates::workspace)
+                            .is_some_and(|w| matches!(w.category.as_str(), "mindmap" | "org")) =>
+                {
+                    let tree = crate::engine::tree::Tree::of(page, false);
+                    let branch =
+                        tree.related(&shape.base.id, crate::engine::tree::TreeScope::Branch);
+                    (branch.len() > 1).then(|| {
+                        page.elements
+                            .iter()
+                            .filter(|e| branch.contains(e.base().id.as_str()))
+                            .map(|e| e.base().id.clone())
+                            .collect()
+                    })
+                }
+                _ => None,
+            },
+            cause_preview: crate::engine::diagram_parts::cause_preview(page, &selected),
+            board_pair: crate::engine::diagram_parts::board_pair(&selected),
+            board_target: if matches!(editor.gesture, Some(Gesture::Move { .. })) {
+                crate::engine::diagram_parts::board_target(page, &selected)
+            } else {
+                None
+            },
+            related_lines: match selected.as_slice() {
+                [Element::Shape(shape)] if !independent && editor.gesture.is_none() => {
+                    crate::engine::tree::related_lines(page, &shape.base.id)
+                }
+                _ => None,
+            },
             can_raise: Some(can_raise),
             can_lower: Some(can_lower),
             horizontal_gap,

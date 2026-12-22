@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "edraw-mage",
+  "productName": "句芒图示",
   "identifier": "com.edraw-mage.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev:renderer",
@@ -11,7 +11,7 @@
   "app": {
     "windows": [
       {
-        "title": "edraw-mage",
+        "title": "句芒图示",
         "width": 1440,
         "height": 900,
         "minWidth": 1100,

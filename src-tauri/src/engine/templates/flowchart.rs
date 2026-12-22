@@ -285,8 +285,8 @@ pub(super) fn invoice() -> Sketch {
     let lanes = b.lanes(40.0, 0.0, 760.0, 120.0, &["客户", "销售部", "财务部"]);
     let (customer, sales, finance) = (lanes[0], lanes[1], lanes[2]);
     let start = b.put(n(Circle, "").sized(28.0, 28.0), 70.0, finance);
-    let issue = b.put(n(Process, "开具发票"), 170.0, finance);
-    let gate = b.put(n(Decision, "×").sized(44.0, 44.0).bold(), 330.0, finance);
+    let issue = b.put(n(BpmnUser, "开具发票").sized(120., 60.), 170.0, finance);
+    let gate = b.put(n(BpmnExclusive, "").sized(44.0, 44.0), 330.0, finance);
     let deliver = b.put(n(Process, "交付客户"), 490.0, finance);
     let received = b.put(n(Process, "确认收款"), 650.0, finance);
     let end = b.put(n(Circle, "").sized(28.0, 28.0).strong(), 756.0, finance);

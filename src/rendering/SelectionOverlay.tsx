@@ -123,7 +123,7 @@ export function SelectionOverlay({
         strokeDasharray={`${5 / zoom} ${3 / zoom}`}
       />}
       {showFolds &&
-        selection.fold_handles?.map(({ center, upstream, folded }) => (
+        selection.fold_handles?.map(({ center, upstream, folded,hidden_count }) => (
           <g
             key={String(upstream)}
             data-fold={upstream ? "up" : "down"}
@@ -150,6 +150,10 @@ export function SelectionOverlay({
               transform={upstream === folded ? "rotate(180)" : undefined}
               className="fill-foreground/40 group-hover:fill-primary"
             />
+            {folded&&!!hidden_count&&<g transform="translate(18 0)">
+              <rect x={-10} y={-8} width={hidden_count>99?34:22} height={16} rx={8} className="fill-primary"/>
+              <text className="fill-primary-foreground text-xs tabular-nums" x={hidden_count>99?7:1} y={4} textAnchor="middle">{hidden_count>999?"999+":hidden_count}</text>
+            </g>}
           </g>
         ))}
       {!connecting && selection.resizable !== false &&
@@ -199,6 +203,7 @@ export function GlueMarkers({
   zoom: number;
   owner?: string;
 }) {
+  const {t}=useTranslation();
   const arm = GLUE_MARK / zoom;
   return (
     <g aria-hidden="true">
@@ -211,6 +216,7 @@ export function GlueMarkers({
             data-canvas="glue"
             className="group cursor-crosshair"
           >
+            <title>{t("interaction.linkHere")}</title>
             <circle cx={point.x} cy={point.y} r={6 / zoom} fill="transparent" />
             <circle
               cx={point.x}
@@ -228,6 +234,7 @@ export function GlueMarkers({
             data-canvas="glue"
             className="cursor-crosshair"
           >
+            <title>{t("interaction.linkHere")}</title>
             <line
               x1={point.x - arm}
               y1={point.y - arm}
@@ -311,11 +318,11 @@ export function ConnectorHandles({
           className={bound?.[index] ? "cursor-crosshair text-canvas-bound" : "cursor-crosshair text-canvas-selection"}
         >
           <circle r={7} fill="transparent" />
-          <circle r={ENDPOINT_RADIUS} className="fill-canvas-paper stroke-current" />
+          <circle r={ENDPOINT_RADIUS} className={bound?.[index]?"fill-current stroke-current":"fill-canvas-paper stroke-current"} />
           {index === 0 ? (
-            <rect x={-2.5} y={-2.5} width={5} height={5} className="fill-current" />
+            <rect x={-2.5} y={-2.5} width={5} height={5} className={bound?.[index]?"fill-canvas-paper":"fill-current"} />
           ) : (
-            <circle r={2.5} className="fill-current" />
+            <circle r={2.5} className={bound?.[index]?"fill-canvas-paper":"fill-current"} />
           )}
         </g>
       ))}
@@ -363,6 +370,7 @@ export function PortMarkers({ dots, zoom }: { dots: CustomPortDot[]; zoom: numbe
 
 /** 使用内容相同的局部变换，方向号交给引擎解析成实际端口。 */
 export function QuickAdd({ item, zoom, compact = false }: { item: RenderItem; zoom: number; compact?: boolean }) {
+  const {t}=useTranslation();
   const gap = QUICK_ADD_GAP / zoom;
   const sideGap = compact ? 22 / zoom : gap;
   const anchors = [
@@ -375,6 +383,7 @@ export function QuickAdd({ item, zoom, compact = false }: { item: RenderItem; zo
     <g aria-hidden="true" transform={itemTransform(item, false)} data-quick-ring="">
       {anchors.map(([x, y], side) => (
         <g key={side} data-quick-add={side} data-for={item.id} className="group cursor-pointer">
+          <title>{t("interaction.addHere")}</title>
           <circle
             cx={x}
             cy={y}

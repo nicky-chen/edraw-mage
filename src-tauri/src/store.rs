@@ -126,6 +126,7 @@ pub enum Gesture {
         current: Point,
         nested: bool,
         lasso: Option<Vec<Point>>,
+        contains: bool,
     },
     /// 新拉一条连接线：手势开始时就把它插进页面（`id`），起点固定，终点跟指针。
     /// `plain` 是线条工具画的直线：终点不钉到图形上。

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState,useRef,useEffect } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Modal } from "@/components/ui/Modal";
@@ -41,6 +41,12 @@ export function TimelineEditor({
       setFailed(true);
     }
   };
+  const focus=useRef<HTMLTableRowElement>(null)
+  useEffect(()=>{
+    if(data.focus_row===undefined)return
+    focus.current?.scrollIntoView?.({block:"nearest"})
+    focus.current?.querySelector("input")?.focus({preventScroll:true})
+  },[data.focus_row])
   const cols = timelineColumns.filter((key) => rows.some((r) => r[key] !== null));
   const input = "h-8 rounded-sm border bg-background px-2 text-menu focus:border-primary";
   return (
@@ -90,7 +96,7 @@ export function TimelineEditor({
           </thead>
           <tbody>
             {rows.map((row, i) => (
-              <tr key={i}>
+              <tr key={i} ref={data.focus_row===i?focus:null} className={data.focus_row===i?"bg-accent":undefined} aria-current={data.focus_row===i?"true":undefined} title={data.focus_row===i?t("interaction.focus"):undefined}>
                 <td className="whitespace-nowrap">
                   {([-1, 1] as const).map(step => {
                     const label = t(step === -1 ? "timeline.up" : "timeline.down", { n: i + 1 });

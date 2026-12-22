@@ -13,6 +13,7 @@ import {
   seriesTypes,
   labelPositions,
   legendPositions,
+  chartLabelKey,
   chartData,
   chartFromSheet,
   chartSheet,
@@ -98,12 +99,7 @@ export function EChartForm({
   const [notice, setNotice] = useState("");
   const reset = useRef(initial);
   const input = useRef<HTMLInputElement>(null);
-  const label = (kind: ChartKind) =>
-    kind === "bar" || kind === "line"
-      ? t(`rail.${kind}`)
-      : kind === "pie" || kind === "ring" || kind === "area"
-        ? t(`insertMenu.${kind}`)
-        : t(`chartEdit.${kind}`);
+  const label = (kind: ChartKind) => t(chartLabelKey(kind));
   const shown = samples.filter((s) =>
     (label(s.kind) + " " + s.kind).toLowerCase().includes(query.trim().toLowerCase()),
   );

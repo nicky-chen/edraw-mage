@@ -175,6 +175,96 @@ pub struct FoldHandle {
     pub center: Point,
     pub upstream: bool,
     pub folded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hidden_count: Option<usize>,
+}
+
+pub fn subtract_kinds(
+    page: &Page,
+    selection: &[String],
+    kinds: &[super::dto::ElementKindTag],
+    nested: bool,
+) -> Vec<String> {
+    let selected: HashSet<_> = selection.iter().map(String::as_str).collect();
+    let candidates: Vec<_> = page
+        .elements
+        .iter()
+        .filter(|e| {
+            let b = e.base();
+            selected.contains(b.id.as_str())
+                && !layers::is_hidden(page, e)
+                && !layers::is_locked(page, e)
+                && !b.protection.select
+        })
+        .collect();
+    let mut keep = HashSet::new();
+    let mut groups = HashSet::new();
+    for e in &candidates {
+        if !kinds.contains(&super::dto::ElementKindTag::of(e)) {
+            keep.insert(e.base().id.as_str());
+            if !nested {
+                groups.extend(e.base().group_id.as_deref());
+            }
+        }
+    }
+    for e in candidates {
+        if e.base()
+            .group_id
+            .as_deref()
+            .is_some_and(|group| groups.contains(group))
+        {
+            keep.insert(e.base().id.as_str());
+        }
+    }
+    selection
+        .iter()
+        .filter(|id| keep.contains(id.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// 上游与下游分别遍历，避免沿共同上级误入相邻分支。
+pub fn related_lines(page: &Page, source: &str) -> Option<Vec<(String, bool)>> {
+    let mut forward: HashMap<&str, Vec<(&str, &str)>> = HashMap::new();
+    let mut backward: HashMap<&str, Vec<(&str, &str)>> = HashMap::new();
+    let visible: HashSet<_> = page
+        .elements
+        .iter()
+        .filter(|e| !layers::is_hidden(page, e))
+        .map(|e| e.base().id.as_str())
+        .collect();
+    for e in &page.elements {
+        let Element::Connector(line) = e else {
+            continue;
+        };
+        if !visible.contains(line.base.id.as_str()) || line.topic_relation == Some(true) {
+            continue;
+        }
+        if let (Some(a), Some(b)) = (endpoint_id(&line.start), endpoint_id(&line.end)) {
+            if visible.contains(a) && visible.contains(b) {
+                forward.entry(a).or_default().push((b, &line.base.id));
+                backward.entry(b).or_default().push((a, &line.base.id));
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    let mut emitted = HashSet::new();
+    for graph in [forward, backward] {
+        let mut queue = VecDeque::from([source]);
+        let mut seen = HashSet::from([source]);
+        while let Some(current) = queue.pop_front() {
+            for &(to, line) in graph.get(current).into_iter().flatten() {
+                if emitted.insert(line) {
+                    lines.push((line.to_owned(), current == source || to == source))
+                }
+                if seen.insert(to) {
+                    queue.push_back(to)
+                }
+            }
+        }
+    }
+    (!lines.is_empty()).then_some(lines)
 }
 
 fn endpoint_id(end: &Endpoint) -> Option<&str> {
@@ -237,6 +327,20 @@ pub fn fold_handles(page: &Page, element: &Element, zoom: f64) -> Option<Vec<Fol
                 center: to_document(b, Point::new(x, y)),
                 upstream,
                 folded,
+                hidden_count: folded.then(|| {
+                    let tree = Tree::build(page, false, true);
+                    let roots = HashSet::from([b.id.as_str()]);
+                    let (edges, reverse) = if upstream {
+                        (&tree.parents, &tree.children)
+                    } else {
+                        (&tree.children, &tree.parents)
+                    };
+                    let ids = folded_nodes(edges, reverse, &roots);
+                    page.elements
+                        .iter()
+                        .filter(|e| e.base().branch_hidden && ids.contains(e.base().id.as_str()))
+                        .count()
+                }),
             });
         }
     }
@@ -366,6 +470,59 @@ mod tests {
     use super::*;
     use crate::engine::templates;
     #[test]
+    fn related_path_deduplicates_cycles_and_ignores_sibling_edges() {
+        let mut page = templates::document_of("org_company")
+            .unwrap()
+            .pages
+            .remove(0);
+        let ids: Vec<_> = page
+            .elements
+            .iter()
+            .filter(|e| matches!(e, Element::Shape(_)))
+            .map(|e| e.base().id.clone())
+            .collect();
+        let proto = page
+            .elements
+            .iter()
+            .find(|e| matches!(e, Element::Connector(_)))
+            .unwrap()
+            .clone();
+        page.elements.retain(|e| matches!(e, Element::Shape(_)));
+        let endpoint = |i: usize| Endpoint::Port {
+            element_id: ids[i].clone(),
+            port: crate::engine::model::PortRef::Auto,
+        };
+        for (a, b, key) in [
+            (0, 1, "in"),
+            (0, 2, "sibling"),
+            (1, 3, "out"),
+            (3, 4, "next"),
+            (4, 1, "cycle"),
+            (1, 2, "relation"),
+        ] {
+            let Element::Connector(mut line) = proto.clone() else {
+                unreachable!()
+            };
+            line.start = endpoint(a);
+            line.end = endpoint(b);
+            line.base.id = key.into();
+            line.topic_relation = (key == "relation").then_some(true);
+            page.elements.push(Element::Connector(line));
+        }
+        let mut lines = related_lines(&page, &ids[1]).unwrap();
+        lines.sort();
+        assert_eq!(
+            lines,
+            vec![
+                ("cycle".into(), true),
+                ("in".into(), true),
+                ("next".into(), false),
+                ("out".into(), true)
+            ]
+        );
+    }
+
+    #[test]
     fn folds_preserve_joins_nested_state_and_a_way_out_of_cycles() {
         let mut tree = Tree::default();
         for (a, b) in [
@@ -409,6 +566,26 @@ mod tests {
         });
         refresh_folds(page);
         assert!(page.elements.iter().any(|e| e.base().branch_hidden));
+        let anchor = page
+            .elements
+            .iter()
+            .find(|e| e.base().id == source)
+            .unwrap();
+        let hidden = page
+            .elements
+            .iter()
+            .filter(|e| matches!(e, Element::Shape(_)) && e.base().branch_hidden)
+            .count();
+        assert!(hidden > 0);
+        assert_eq!(
+            fold_handles(page, anchor, 1.)
+                .unwrap()
+                .iter()
+                .find(|h| !h.upstream)
+                .unwrap()
+                .hidden_count,
+            Some(hidden)
+        );
         let json = serde_json::to_string(page).unwrap();
         assert!(!json.contains("branch_hidden"));
         let mut restored: Page = serde_json::from_str(&json).unwrap();
