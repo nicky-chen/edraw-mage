@@ -279,6 +279,7 @@ mod tests {
             arrow_scale: None,
             begin_arrow_scale: None,
             end_arrow_scale: None,
+            sketch: None,
             compound: None,
             line_gradient: None,
             clear_line_gradient: None,

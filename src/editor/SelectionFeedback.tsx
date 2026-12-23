@@ -2,7 +2,7 @@ import documentColors from "@/lib/documentColors.json";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { itemTransform } from "@/rendering/SvgScene";
-import { arrangeCaps, selectionCaps } from "@/lib/selectionCaps";
+import { selectionCaps } from "@/lib/selectionCaps";
 import { useEditorActions, type ElementKind } from "@/lib/editorActions";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
@@ -12,7 +12,7 @@ import type { LineJumpStyle } from "@/lib/types/bindings/LineJumpStyle";
 import { Button } from "@/components/ui/button";
 import { PageSetupDialog } from "@/ribbon/PageSetupDialog";
 import { ACTUAL_SIZE } from "./layout";
-import { DiagramMenu } from "./DiagramTools";
+import { SelectionToolbar, type ToolbarPlacement } from "./SelectionToolbar";
 
 /** 删除清空选区时保持暂停，直到主动点空白、重新选择或切换动效。
  * 在渲染子树前同步判断，避免先为全页创建一帧动画。缩放和悬停不解除暂停。 */
@@ -113,12 +113,12 @@ function FlowPulse({
         d={path}
         strokeWidth={width}
         strokeLinecap="round"
-        strokeDasharray="12 88"
+        strokeDasharray="12 200"
       >
         <animate
           attributeName="stroke-dashoffset"
-          from={reverse ? -88 : 12}
-          to={reverse ? 12 : -88}
+          from={reverse ? -100 : 12}
+          to={reverse ? 0 : -88}
           dur={duration}
           repeatCount="indefinite"
         />
@@ -286,20 +286,21 @@ export function TaskHint({ task }: { task: TaskView }) {
   );
 }
 export function SelectionFilter({
+  bar, updateBar, dockBelow,
   scene,
   subtract,
   edit,
 }: {
+  bar: ToolbarPlacement;
+  updateBar: (value: ToolbarPlacement) => void;
+  dockBelow: boolean;
   edit: (id: string) => void;
   scene: SceneDto;
   subtract: (kind: ElementKind) => void;
 }) {
   const { t } = useTranslation();
-  const { nestedPick, arrange, clipboard, openPanel, view, setView } = useEditorActions();
+  const { arrange, clipboard, openPanel } = useEditorActions();
   const caps = selectionCaps(scene);
-  const kinds = (["connector", "shape", "text", "image"] as const).filter(
-    (k) => caps[`${k}Count`] > 0,
-  );
   const [field, setField] = useState("");
   const header = caps.items.find((item) =>
     ["entity", "class"].includes(item.diagram_part?.role ?? ""),
@@ -336,21 +337,6 @@ export function SelectionFilter({
     );
   }
   const pair = scene.selection?.board_pair;
-  const spatial =
-    ["network", "architecture"].includes(scene.doc.workspace?.category ?? "") &&
-    !caps.connectorCount &&
-    caps.movableCount === caps.count;
-  const together = spatial && !caps.hasGroup && caps.shapeCount > 0;
-  const separate =
-    spatial &&
-    caps.hasGroup &&
-    caps.unitCount === 1 &&
-    !caps.items.some((item) => item.protection?.ungroup);
-  const actions = arrangeCaps(caps);
-  const alignments = [
-    ["left", "alignLeft"], ["center", "alignCenterH"], ["right", "alignRight"],
-    ["top", "alignTop"], ["middle", "alignMiddle"], ["bottom", "alignBottom"],
-  ] as const;
   if (pair)
     return (
       <div
@@ -387,69 +373,8 @@ export function SelectionFilter({
         </Button>
       </div>
     );
-  return (
-    <div
-      role="toolbar"
-      data-selection-tools=""
-      aria-label={t("interaction.selected", { selected: caps.count, total: scene.items.length })}
-      className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md border bg-background p-1 text-xs"
-    >
-      <span className="px-2 tabular-nums">
-        {t("interaction.selected", { selected: caps.count, total: scene.items.length })}
-      </span>
-      {together && (
-        <Button size="sm" variant="ghost" onClick={() => arrange({ kind: "group" })}>
-          {t(
-            caps.shapeCount === 1 && caps.textCount === 1
-              ? "interaction.attach"
-              : "interaction.combine",
-          )}
-        </Button>
-      )}
-      {separate && (
-        <Button size="sm" variant="ghost" onClick={() => arrange({ kind: "ungroup" })}>
-          {t("interaction.detach")}
-        </Button>
-      )}
-      {!together && actions.group && (
-        <Button size="sm" variant="ghost" onClick={() => arrange({kind: "group"})}>
-          {t("ribbon.menu.group")}
-        </Button>
-      )}
-      {!separate && actions.grouped && (
-        <Button size="sm" variant="ghost" onClick={() => arrange({kind: "ungroup"})}>
-          {t("ribbon.menu.ungroup")}
-        </Button>
-      )}
-      {actions.alignToSelection && (
-        <DiagramMenu label={t("ribbon.align")} items={alignments.map(([alignment, key]) => ({
-          kind: "item", id: alignment, label: t(`ribbon.menu.${key}`),
-          onPick: () => arrange({kind: "align", alignment, target: "selection"}),
-        }))} />
-      )}
-      {!!caps.connectorCount && (
-        <Button size="sm" variant="ghost" aria-pressed={!!view.animateFlow}
-          className="aria-pressed:bg-accent aria-pressed:text-primary"
-          onClick={() => setView({animateFlow: !view.animateFlow, highlightFlow: true})}>
-          {t("interaction.play")}
-        </Button>
-      )}
-      {kinds.length > 1 && (
-        <DiagramMenu
-          label={t("interaction.remove")}
-          items={kinds.map((kind) => ({
-            kind: "item",
-            id: kind,
-            label: t(`interaction.${kind}`) + " · " + caps[`${kind}Count`],
-            onPick: () => subtract(kind),
-          }))}
-        />
-      )}
-      {kinds.length > 1 && caps.hasGroup && !nestedPick && (
-        <span className="px-2 text-muted-foreground">{t("interaction.group")}</span>
-      )}
-    </div>
-  );
+  return <SelectionToolbar scene={scene} subtract={subtract}
+    bar={bar} updateBar={updateBar} dockBelow={dockBelow}/>;
 }
 const jumps: LineJumpStyle[] = ["arc", "gap", "square", "two_side", "three_side", "dot"];
 export function PageInspector() {

@@ -2931,6 +2931,12 @@
     "edgeLabel": "Edit connector label",
     "message": "Message flow style",
     "sequence": "Sequence flow style",
+    "pinTools": "Pin toolbar",
+    "unpinTools": "Unpin toolbar",
+    "minimizeTools": "Minimize toolbar",
+    "expandTools": "Expand toolbar",
+    "sketch": "Sketch style",
+    "deselect": "Deselect all",
     "reducedFlow": "Reduced motion is on"
   },
   "structure": {

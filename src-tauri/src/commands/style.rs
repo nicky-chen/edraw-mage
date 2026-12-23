@@ -271,6 +271,9 @@ fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
             }
             if let Some(patch) = &req.stroke {
                 patch_stroke(&mut shape.style.stroke, patch);
+                if let Some(on) = patch.sketch {
+                    shape.style.stroke.sketch = on.then_some(true);
+                }
             }
             match &req.shadow {
                 Some(ShadowPatch::None) => shape.style.shadow = None,
@@ -339,6 +342,7 @@ fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
         arrow_scale: line.arrow_scale,
         begin_arrow_scale: line.begin_arrow_scale,
         end_arrow_scale: line.end_arrow_scale,
+        sketch: line.sketch,
         compound: line.compound,
         line_gradient: line.line_gradient.clone(),
         color: line.color.clone(),
@@ -352,6 +356,9 @@ fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
     line.dash = stroke.dash;
     line.opacity = stroke.opacity;
     line.line_cap = stroke.line_cap;
+    if let Some(on) = patch.sketch {
+        line.sketch = on.then_some(true);
+    }
     line.compound = stroke.compound;
     line.line_gradient = stroke.line_gradient;
     let valid = |value: Option<f64>| value.filter(|n| n.is_finite()).map(|n| n.clamp(0.5, 3.));
@@ -766,6 +773,7 @@ fn stroke_to_line(stroke: &Stroke, current: &LineStyle) -> LineStyle {
         opacity: stroke.opacity,
         line_cap: stroke.line_cap,
         compound: stroke.compound,
+        sketch: stroke.sketch,
         line_gradient: stroke.line_gradient.clone(),
         ..current.clone()
     }
@@ -778,6 +786,7 @@ fn line_to_stroke(line: &LineStyle) -> Stroke {
         arrow_scale: None,
         begin_arrow_scale: None,
         end_arrow_scale: None,
+        sketch: line.sketch,
         compound: line.compound,
         line_gradient: line.line_gradient.clone(),
         color: line.color.clone(),
@@ -1087,6 +1096,7 @@ mod tests {
                     arrow_scale: None,
                     begin_arrow_scale: None,
                     end_arrow_scale: None,
+                    sketch: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -1197,6 +1207,7 @@ mod tests {
                     arrow_scale: None,
                     begin_arrow_scale: None,
                     end_arrow_scale: None,
+                    sketch: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -2162,6 +2173,7 @@ mod tests {
                 arrow_scale: Some(scale),
                 begin_arrow_scale: None,
                 end_arrow_scale: None,
+                sketch: None,
                 compound: None,
                 line_gradient: None,
                 clear_line_gradient: None,
@@ -2281,6 +2293,7 @@ mod tests {
                     arrow_scale: None,
                     begin_arrow_scale: None,
                     end_arrow_scale: None,
+                    sketch: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -2412,6 +2425,7 @@ mod tests {
                     arrow_scale: None,
                     begin_arrow_scale: None,
                     end_arrow_scale: None,
+                    sketch: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -2537,6 +2551,7 @@ mod tests {
                     arrow_scale: None,
                     begin_arrow_scale: None,
                     end_arrow_scale: None,
+                    sketch: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -2608,6 +2623,7 @@ mod tests {
                     arrow_scale: None,
                     begin_arrow_scale: None,
                     end_arrow_scale: None,
+                    sketch: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -2723,6 +2739,7 @@ mod tests {
                         arrow_scale: None,
                         begin_arrow_scale: None,
                         end_arrow_scale: None,
+                        sketch: None,
                         compound: None,
                         line_gradient: None,
                         clear_line_gradient: None,
@@ -2756,6 +2773,7 @@ mod tests {
                     arrow_scale: None,
                     begin_arrow_scale: None,
                     end_arrow_scale: None,
+                    sketch: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -3248,6 +3266,7 @@ mod tests {
                     arrow_scale: None,
                     begin_arrow_scale: None,
                     end_arrow_scale: None,
+                    sketch: None,
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
@@ -3299,6 +3318,7 @@ mod tests {
             arrow_scale: Some(2.0),
             begin_arrow_scale: None,
             end_arrow_scale: None,
+            sketch: None,
             compound: None,
             line_gradient: None,
             clear_line_gradient: None,

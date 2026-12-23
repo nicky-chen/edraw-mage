@@ -457,6 +457,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub segments: Option<Vec<routing::edit::SegmentHandle>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sketch: Option<bool>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -890,6 +893,11 @@ pub fn render_element(
                 base.width,
                 base.height,
             );
+            item.sketch = shape.style.stroke.sketch;
+            if item.sketch == Some(true) {
+                super::sketch::draw(&mut item.path);
+                super::sketch::draw(&mut item.detail_path);
+            }
             paint_stroke(&mut item, &shape.style.stroke);
             if let Some(photo) = &shape.photo {
                 if super::timeline::photo_slot(shape) && photo.width > 0 && photo.height > 0 {
@@ -1080,6 +1088,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         arrow_scale: None,
         begin_arrow_scale: None,
         end_arrow_scale: None,
+        sketch: None,
         timeline_field: base.timeline.clone(),
         diagram_part: None,
         data_rule: None,
@@ -1538,6 +1547,10 @@ fn render_connector(
     item.height = bounds.height().max(1.0);
     item.rotation = 0.0;
     item.path = (!line.is_empty()).then_some(line);
+    item.sketch = connector.style.sketch;
+    if item.sketch == Some(true) {
+        super::sketch::draw(&mut item.path);
+    }
     item.marker_path = marker;
     item.stroke = connector.style.color.clone();
     item.line_cap = connector.style.line_cap;
@@ -4232,6 +4245,7 @@ mod tests {
                     arrow_scale: None,
                     begin_arrow_scale: None,
                     end_arrow_scale: None,
+                    sketch: None,
                     compound: None,
                     line_gradient: None,
                     color: "#0b5ed7".to_string(),

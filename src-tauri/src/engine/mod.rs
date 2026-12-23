@@ -55,6 +55,7 @@ pub(crate) mod scene;
 pub mod shape_data;
 pub(crate) mod shape_numbers;
 pub mod shapes;
+mod sketch;
 pub mod slideshow;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod smart_shape;

@@ -855,7 +855,7 @@ export function TimelineIconMenu({item}: {item: RenderItem}) {
   );
 }
 
-export function DiagramMenu({
+function DiagramMenu({
   branchPreview,
   clearPreview = branchPreview,
   label,

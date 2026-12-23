@@ -180,7 +180,8 @@ try {
         await tab("开始").click();
         await figure(node.id).click();
         await fire("selection_all", () => p.keyboard.press("Control+a"));
-        await btn("从选区移除").click();
+        await p.locator("[data-selection-tools]").getByRole("button", { name: "选择", exact: true }).click();
+        await p.getByRole("menuitem", { name: "从选区移除" }).click();
         const filtered = await fire("selection_by_kind", () =>
           p.getByRole("menuitem", { name: /^连线/ }).click(),
         );

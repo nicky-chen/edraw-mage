@@ -2931,6 +2931,12 @@
     "edgeLabel": "編輯連線標註",
     "message": "訊息流樣式",
     "sequence": "順序流樣式",
+    "pinTools": "固定工具列",
+    "unpinTools": "取消固定",
+    "minimizeTools": "縮小工具列",
+    "expandTools": "展開工具列",
+    "sketch": "手繪風格",
+    "deselect": "取消選取",
     "reducedFlow": "系統已減少動態效果"
   },
   "structure": {

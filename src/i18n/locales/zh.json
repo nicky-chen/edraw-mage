@@ -2931,6 +2931,12 @@
     "edgeLabel": "编辑连线标注",
     "message": "消息流样式",
     "sequence": "顺序流样式",
+    "pinTools": "固定工具栏",
+    "unpinTools": "取消固定",
+    "minimizeTools": "缩小工具栏",
+    "expandTools": "展开工具栏",
+    "sketch": "手绘风格",
+    "deselect": "取消选择",
     "reducedFlow": "系统已减弱动效"
   },
   "structure": {

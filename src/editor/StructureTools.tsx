@@ -106,6 +106,19 @@ export function StructureProvider({
   );
 }
 
+/** 多选浮条沿用追踪层，换选区时自动停播，不切换整页播放偏好。 */
+export function useSelectionFlow() {
+  const { follow, trace } = useContext(Context);
+  const { view, setView } = useEditorActions();
+  return {
+    playing: !!follow || !!view.animateFlow,
+    toggle: (ids: string[]) => {
+      if (view.animateFlow) setView({ animateFlow: false, highlightFlow: false });
+      else trace(follow ? undefined : { ids });
+    },
+  };
+}
+
 export function useStructurePreview() {
   const { preview, run } = useContext(Context);
   const hint = (action?: StructureProbe) =>

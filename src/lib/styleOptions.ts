@@ -183,14 +183,16 @@ export const LINE_CAPS = ["butt", "round", "square"] as const;
 export const COMPOUND_LINES = ["single", "double", "triple"] as const;
 
 function lineEnds({
+  sketch,
   line_cap,
   arrow_scale,
   begin_arrow_scale,
   end_arrow_scale,
   compound,
   line_gradient,
-}: Pick<StrokePatch, "line_cap" | "arrow_scale" | "begin_arrow_scale" | "end_arrow_scale" | "compound" | "line_gradient">) {
+}: Pick<StrokePatch, "sketch" | "line_cap" | "arrow_scale" | "begin_arrow_scale" | "end_arrow_scale" | "compound" | "line_gradient">) {
   return {
+    ...(sketch !== undefined ? { sketch } : {}),
     ...(compound ? { compound } : {}),
     ...(line_gradient
       ? { line_gradient: { to: line_gradient.to, angle: line_gradient.angle } }
@@ -263,6 +265,7 @@ export function sameStroke(a: StrokePatch | null, b: StrokePatch | null): boolea
     a.line_gradient?.angle === b.line_gradient?.angle &&
     (a.line_cap ?? "round") === (b.line_cap ?? "round") &&
     (a.begin_arrow_scale ?? a.arrow_scale ?? 1) === (b.begin_arrow_scale ?? b.arrow_scale ?? 1) &&
+    !!a.sketch === !!b.sketch &&
     (a.end_arrow_scale ?? a.arrow_scale ?? 1) === (b.end_arrow_scale ?? b.arrow_scale ?? 1) &&
     (a.dash ?? "solid") === (b.dash ?? "solid") &&
     toOpacityPercent(a.opacity ?? 1) === toOpacityPercent(b.opacity ?? 1)
@@ -480,6 +483,7 @@ function readStroke(value: unknown): StrokePatch | null {
       arrow_scale: readArrowScale(value.arrow_scale),
       begin_arrow_scale: readArrowScale(value.begin_arrow_scale),
       end_arrow_scale: readArrowScale(value.end_arrow_scale),
+      sketch: value.sketch === true ? true : undefined,
       compound: COMPOUND_LINES.find((v) => v === value.compound),
       line_gradient:
         isRecord(value.line_gradient) &&

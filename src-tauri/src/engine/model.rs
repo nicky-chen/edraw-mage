@@ -650,6 +650,7 @@ impl Default for TextBoxStyle {
                 arrow_scale: None,
                 begin_arrow_scale: None,
                 end_arrow_scale: None,
+                sketch: None,
                 compound: None,
                 line_gradient: None,
                 color: "#191919".to_string(),
@@ -915,6 +916,7 @@ impl Default for ShapeStyle {
                 arrow_scale: None,
                 begin_arrow_scale: None,
                 end_arrow_scale: None,
+                sketch: None,
                 compound: None,
                 line_gradient: None,
                 color: "#191919".to_string(),
@@ -1464,6 +1466,9 @@ pub struct Stroke {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub end_arrow_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sketch: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
@@ -1532,6 +1537,9 @@ pub struct LineStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub end_arrow_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sketch: Option<bool>,
 }
 
 impl LineStyle {
@@ -1548,6 +1556,7 @@ impl Default for LineStyle {
             arrow_scale: None,
             begin_arrow_scale: None,
             end_arrow_scale: None,
+            sketch: None,
             compound: None,
             line_gradient: None,
             color: "#191919".to_string(),
@@ -1658,6 +1667,7 @@ impl Default for ImageStyle {
                 arrow_scale: None,
                 begin_arrow_scale: None,
                 end_arrow_scale: None,
+                sketch: None,
                 compound: None,
                 line_gradient: None,
                 color: "#191919".to_string(),
@@ -1761,6 +1771,7 @@ mod tests {
                     arrow_scale: None,
                     begin_arrow_scale: None,
                     end_arrow_scale: None,
+                    sketch: None,
                     compound: None,
                     line_gradient: None,
                     color: "#00ff00".to_string(),

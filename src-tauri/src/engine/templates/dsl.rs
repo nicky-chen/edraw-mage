@@ -596,6 +596,7 @@ impl Sketch {
             arrow_scale: None,
             begin_arrow_scale: None,
             end_arrow_scale: None,
+            sketch: None,
             compound: None,
             line_gradient: None,
             color: spec
@@ -740,6 +741,7 @@ impl Sketch {
                 arrow_scale: None,
                 begin_arrow_scale: None,
                 end_arrow_scale: None,
+                sketch: None,
                 compound: None,
                 line_gradient: None,
                 color: self.theme.default_scheme().connector.to_string(),

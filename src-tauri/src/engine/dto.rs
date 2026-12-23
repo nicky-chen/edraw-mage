@@ -877,6 +877,9 @@ pub struct StrokePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub end_arrow_scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sketch: Option<bool>,
 }
 
 /// `element_style_set` 入参：对当前选择集改样式；为 `None` 的项不改。

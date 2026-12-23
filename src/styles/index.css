@@ -657,3 +657,15 @@ body:has([data-present]),
   .theme-choices { width: 6rem; }
   .theme-choices button { flex-direction: column; gap: .125rem; text-align: center; }
 }
+
+[data-selection-tools] [data-selection-action]:first-child svg { @apply stroke-icon-purple fill-accent; }
+[data-selection-tools] [data-selection-action]:first-child svg :is(path, circle):first-child { @apply stroke-icon-blue fill-icon-blue; }
+[data-selection-tools][data-compact="true"] [data-selection-action] { @apply px-1; }
+[data-selection-tools][data-compact="true"] [data-selection-action] > span { display: none; }
+[data-selection-tools][data-compact="true"] [data-selection-controls] { flex-direction: row; }
+@container (max-width: 32rem) {
+  [data-selection-tools] [data-selection-action],
+  [data-selection-tools] [data-selection-controls] button { @apply px-1; }
+  [data-selection-tools] [data-selection-action] > span { display: none; }
+  [data-selection-tools] [data-selection-controls] { flex-direction: row; }
+}

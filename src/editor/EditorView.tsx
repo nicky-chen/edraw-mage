@@ -546,6 +546,7 @@ export function EditorView({
 
   const scene = session.scene;
   const [flowPaused, setFlowPaused] = usePageFlow(scene);
+  const [selectionBar, setSelectionBar] = useState<{compact:boolean; pinnedBelow?:boolean}>({compact:false});
   const autoFitTemplate = useRef(!!workspace && !!scene?.items.length && !rememberedView);
   const [previousView, setPreviousView] = useState<(DocView & { page: string; auto: boolean }) | null>(null);
   const canRestoreView = !!previousView && previousView.page === scene?.page.id;
@@ -936,6 +937,7 @@ export function EditorView({
   }, [scene?.page, zoom, pan, viewport]);
   /** 页面此刻在视口里的位置（含平移）：可视范围、缩放锚点都按它算。 */
   const placement = pagePlacement(viewport.width, viewport.height, zoom, pageSize, pan);
+  const dockBelow=!!scene?.selection && placement.origin.y+scene.selection.geometry.center.y*zoom < viewport.height/2;
 
   /** 在「页面 ∩ 可视区」的正中放一个给定尺寸的东西：返回它的左上角与找空位的范围。 */
   const placeAtVisibleCenter = useCallback(
@@ -1893,7 +1895,7 @@ export function EditorView({
               <LibraryPane search={symbolSearch} onSearchHandled={()=>setSymbolSearch(null)} onStructure={role=>{const {x,y}=placeAtVisibleCenter(0,0);void session.arrange({kind:"structure",action:{kind:"symbol",role,at:{x,y}}},zoom)}} onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
           <StructureProvider scene={scene}>
-          <div data-editor-stage="" data-dock-bottom={!!scene?.selection && placement.origin.y+scene.selection.geometry.center.y*zoom < viewport.height/2 || undefined} className="relative flex min-w-0 flex-1 flex-col">
+          <div data-editor-stage="" data-dock-bottom={dockBelow || undefined} className="relative flex min-w-0 flex-1 flex-col">
             {stage}
             {tool === "laneDivider" && (
               <div role="status" className="pointer-events-none absolute inset-x-1 top-7 z-10 mx-auto w-fit rounded-md border bg-background px-3 py-2 text-xs">
@@ -1901,7 +1903,7 @@ export function EditorView({
               </div>
             )}
             {scene&&selectionCount>1&&!scene.gesture_token&&!editingId&&!selectionFocus?.table_cell&&!scene.selection?.timeline&&!scene.selection?.smart?.rule&&tool==="select"&&
-              <SelectionFilter scene={scene} edit={setEditingId} subtract={kind=>void runThenRefresh(()=>selectByKind({kinds:[kind],subtract:true,nested:nestedPick,zoom}))}/>}
+              <SelectionFilter bar={selectionBar} updateBar={setSelectionBar} dockBelow={dockBelow} scene={scene} edit={setEditingId} subtract={kind=>void runThenRefresh(()=>selectByKind({kinds:[kind],subtract:true,nested:nestedPick,zoom}))}/>}
             {scene?.selection?.smart?.rule && !editingId && view.actionButton && tool === "select" && (
               <SmartShapeTools />
             )}
@@ -1924,7 +1926,7 @@ export function EditorView({
               </div>
             )}
             {selectionCount===1 && selectionFocus && !scene?.selection?.smart?.rule && !scene?.gesture_token && !scene?.selection?.timeline && !selectionFocus.table_cell && !editingId && workspace && tool==="select" && (
-              <DiagramTools key={selectionFocus.id} dockBelow={!!scene?.selection&&placement.origin.y+scene.selection.geometry.center.y*zoom<viewport.height/2} chart={spec=>setChart({spec})} item={selectionFocus} select={ids=>void session.select(ids,zoom)}
+              <DiagramTools key={selectionFocus.id} dockBelow={dockBelow} chart={spec=>setChart({spec})} item={selectionFocus} select={ids=>void session.select(ids,zoom)}
                 arrange={action=>session.arrange(action,zoom)} branch={action=>void addBranch(selectionFocus.id,action)}
                 add={shape=>void session.quickAdd(selectionFocus.id,1,shape,zoom)}
                 edit={()=>setEditingId(selectionFocus.id)}/>

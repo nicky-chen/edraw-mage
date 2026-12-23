@@ -302,6 +302,7 @@ fn style(fill: Option<&str>, stroke: Option<&str>, text_color: Option<&str>) -> 
             arrow_scale: None,
             begin_arrow_scale: None,
             end_arrow_scale: None,
+            sketch: None,
             compound: None,
             line_gradient: None,
             clear_line_gradient: None,
