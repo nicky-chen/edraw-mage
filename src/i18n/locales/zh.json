@@ -660,6 +660,11 @@
     "help": "↑ ↓ 选择，← → 收起或展开，回车编辑。Alt + ← → 调整层级，Esc 返回画布。"
   },
   "rail": {
+    "manageLeft": "管理左侧面板",
+    "manageRight": "管理右侧面板",
+    "restore": "恢复默认",
+    "keepPanel": "请至少保留一个可展开的面板。",
+
     "outline": "大纲",
     "collapse": "收起侧栏",
     "expand": "展开侧栏",

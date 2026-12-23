@@ -1,3 +1,4 @@
+import { SlidersHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
@@ -14,7 +15,7 @@ export type RailItemId =
   | "chart"
   | "component";
 
-const RAIL_ITEMS: readonly { id: RailItemId; icon: IconName }[] = [
+export const RAIL_ITEMS: readonly { id: RailItemId; icon: IconName }[] = [
   { id: "template", icon: "railTemplate" },
   { id: "symbols", icon: "railSymbols" },
   { id: "outline", icon: "numbering" },
@@ -33,6 +34,8 @@ export function LeftRail({
   onSelect,
   onToggleCollapse,
   onOpenSettings,
+  visible,
+  onManage,
 }: {
   active: RailItemId;
   outline?: boolean;
@@ -41,6 +44,8 @@ export function LeftRail({
   onToggleCollapse: () => void;
   /** 打开「选项」对话框（底部齿轮）。 */
   onOpenSettings: () => void;
+  visible?: readonly RailItemId[];
+  onManage: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -98,7 +103,8 @@ export function LeftRail({
       </button>
       <div className="flex min-h-0 max-h-rail-list w-full flex-1 flex-col items-center justify-between gap-1 overflow-y-auto">
         {RAIL_ITEMS.map(({ id, icon }) => {
-          if (id === "outline" && !outline) return null;
+          if (id === "outline" ? !outline : visible && !visible.includes(id) && id !== active)
+            return null;
           const selected = id === active;
           const label = t(`rail.${id}`);
           return (
@@ -127,15 +133,26 @@ export function LeftRail({
           );
         })}
       </div>
-      <button
-        type="button"
-        title={t("tabs.options")}
-        aria-label={t("tabs.options")}
-        onClick={onOpenSettings}
-        className="mb-2 mt-auto flex shrink-0 h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-secondary"
-      >
-        <Icon name="settings" size={20} strokeWidth={2.4} className="text-current" />
-      </button>
+      <div className="mb-2 mt-auto flex h-8 w-full shrink-0 items-center justify-center">
+        <button
+          type="button"
+          onClick={onManage}
+          title={t("rail.manageLeft")}
+          aria-label={t("rail.manageLeft")}
+          className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-secondary"
+        >
+          <SlidersHorizontal size={16} />
+        </button>
+        <button
+          type="button"
+          title={t("tabs.options")}
+          aria-label={t("tabs.options")}
+          onClick={onOpenSettings}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-foreground hover:bg-secondary"
+        >
+          <Icon name="settings" size={17} strokeWidth={2.4} className="text-current" />
+        </button>
+      </div>
     </nav>
   );
 }

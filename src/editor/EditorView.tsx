@@ -1,3 +1,5 @@
+import { ProjectContext } from "@/components/Projects";
+import { RailDialog, readRails, saveRails, type RailSide } from "./RailDialog";
 import { StructureProvider, TimelineDirection, TimelineEvents } from "./StructureTools";
 import {SelectionFilter,PageInspector,usePageFlow} from "./SelectionFeedback";
 import {rememberSymbol} from "@/lib/symbolDiscovery";
@@ -434,7 +436,12 @@ export function EditorView({
   const [materialRevision, resetMaterials] = useState(0);
   const [materialMemory]=useState(()=>new Map<string,{query:string;offset:number;category:string;values:string}>());
   const [symbolSearch,setSymbolSearch] = useState<{query:string} | null>(null);
-  const [railActive, setRailActive] = useState<RailItemId>("symbols");
+  const projects = useContext(ProjectContext);
+  const [rails, setRails] = useState(readRails);
+  const [manageRail, setManageRail] = useState<{side: RailSide; properties?: boolean}>();
+  const [railActive, setRailActive] = useState<RailItemId>(() =>
+    rails.left && !rails.left.includes("symbols") ? rails.left[0] : "symbols"
+  );
   /** 「存为符号」对话框开没开（符号库面板的按钮与画布右键菜单都经 `saveSelectionAsSymbol` 打开它）。 */
   const [saveTarget,setSaveTarget]=useState<string|null>(null);
   /** 「超链接」「注释」对话框：右键菜单与「插入 → 其他」都经动作上下文打开它们。 */
@@ -446,7 +453,10 @@ export function EditorView({
   /** 右侧面板：null 表示收起。没记过时默认打开操作指南。 */
   const workspace = session.scene?.doc.workspace;
   const guideKey=workspace ? "editor.guideCollapsed."+workspace.template : undefined;
-  const [panel, setPanel] = useState<PanelId | null>(()=>guideKey ? (preferences.getItem(guideKey)==="true"?null:"guide") : readLastPanel());
+  const [panel, setPanel] = useState<PanelId | null>(() => {
+    const initial = guideKey ? (preferences.getItem(guideKey)==="true"?null:"guide") : readLastPanel();
+    return initial && rails.right && !rails.right.includes(initial) ? null : initial;
+  });
   /** 上次打开的面板：收起后再展开回到它。 */
   const [lastPanel, setLastPanel] = useState<PanelId>(()=>panel??"guide");
   const visiblePanel=compact&&!preferRight?null:panel;
@@ -1878,6 +1888,8 @@ export function EditorView({
         />
         <div className="flex min-h-0 flex-1">
           <LeftRail
+            visible={rails.left}
+            onManage={() => setManageRail({side:"left"})}
             active={railActive}
             outline={!!scene?.outline}
             collapsed={!visibleSidebar}
@@ -1964,7 +1976,9 @@ export function EditorView({
             )}
           </div>
           </StructureProvider>
-          {ai.task?<AiWorkspace key={ai.task} zoom={zoom} selectedImage={ocrImage}/>:<RightRail active={visiblePanel} resume={lastPanel} onSelect={changePanel} />}
+          {ai.task?<AiWorkspace key={ai.task} zoom={zoom} selectedImage={ocrImage}/>:<RightRail active={visiblePanel} resume={lastPanel} onSelect={changePanel}
+            visible={rails.right} onManage={properties=>setManageRail({side:"right", properties})}
+            onVersions={projects ? ()=>projects.manage(false) : undefined} />}
           {commentsOpen && docId && (
             <div data-comments className="relative w-0 shrink-0">
               <CommentsPanel key={docId} docId={docId} close={() => setCommentsOpen(false)} />
@@ -2046,6 +2060,20 @@ export function EditorView({
         />
         {smartOpen && scene?.selection?.smart && (
           <SmartShapeDialog info={scene.selection.smart} close={() => setSmartOpen(false)} />
+        )}
+        {manageRail && (
+          <RailDialog {...manageRail} rails={rails} close={()=>setManageRail(undefined)}
+            apply={next => {
+              saveRails(next);
+              setRails(next);
+              if (manageRail.side==="left" && next.left && railActive!=="outline" && !next.left.includes(railActive)) {
+                setRailActive(next.left[0]);
+              }
+              if (manageRail.side==="right" && next.right && panel && !next.right.includes(panel)) {
+                changePanel(null);
+              }
+              setManageRail(undefined);
+            }}/>
         )}
         {replacingColors && scene && (
           <ReplaceColorsDialog key={scene.page.id} scene={scene} close={() => setReplacingColors(false)} />

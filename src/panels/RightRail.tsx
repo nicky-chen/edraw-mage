@@ -1,3 +1,4 @@
+import { History, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -7,7 +8,7 @@ import { cn } from "@/lib/utils";
 /** 右侧面板。 */
 export type PanelId = "style" | "guide" | "slides" | "properties";
 
-const ITEMS: readonly { id: PanelId; icon: IconName }[] = [
+export const PANEL_ITEMS: readonly { id: PanelId; icon: IconName }[] = [
   { id: "style", icon: "stylePanel" },
   { id: "properties", icon: "propertySheet" },
   { id: "slides", icon: "viewFirst" },
@@ -23,25 +24,53 @@ export function RightRail({
   active,
   resume,
   onSelect,
+  visible,
+  onManage,
+  onVersions,
 }: {
   active: PanelId | null;
   /** 收起状态下再展开时打开的面板。 */
   resume: PanelId;
   onSelect: (id: PanelId | null) => void;
+  visible?: readonly (PanelId | "versions")[];
+  onManage?: (properties: boolean) => void;
+  onVersions?: () => void;
 }) {
   const { t } = useTranslation();
   const [showData, setShowData] = useState(resume === "properties");
   if (active === "properties" && !showData) setShowData(true);
-  const toggle = () => onSelect(active === null ? resume : null);
+  const fallback = PANEL_ITEMS.find((item) => visible?.includes(item.id))?.id;
+  const expand = visible && !visible.includes(resume) ? (fallback ?? resume) : resume;
+  const toggle = () => onSelect(active === null ? expand : null);
   return (
-    <nav className="flex w-right-strip shrink-0 flex-col items-center border-l border-border bg-background">
+    <nav
+      onKeyDown={(event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return;
+        if (["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+          const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+          const index = buttons.findIndex((el) => el === event.target);
+          if (index < 0) return;
+          event.stopPropagation();
+          event.preventDefault();
+          const n = buttons.length;
+          const step = event.key === "ArrowDown" ? 1 : -1;
+          buttons[
+            event.key === "Home" ? 0 : event.key === "End" ? n - 1 : (index + step + n) % n
+          ]?.focus();
+        } else if (
+          ["ArrowLeft", "ArrowRight", " ", "Enter", "Delete", "Backspace"].includes(event.key)
+        )
+          event.stopPropagation();
+      }}
+      className="flex w-right-strip shrink-0 flex-col items-center border-l border-border bg-background"
+    >
       <button
         type="button"
         title={active === null ? t("panel.expand") : t("panel.collapse")}
         aria-label={active === null ? t("panel.expand") : t("panel.collapse")}
         aria-expanded={active !== null}
         onClick={toggle}
-        className="flex h-8 w-full items-center justify-center text-foreground hover:text-primary"
+        className="flex h-8 shrink-0 w-full items-center justify-center text-foreground hover:text-primary"
       >
         <Icon
           name={active === null ? "chevronsLeft" : "chevronsRight"}
@@ -49,9 +78,10 @@ export function RightRail({
           strokeWidth={2.5}
         />
       </button>
-      <div className="flex w-full flex-col gap-2.5 pt-1.5">
-        {ITEMS.map(({ id, icon }) => {
-          if (id === "properties" && !showData) return null;
+      <div className="flex min-h-0 w-full flex-col gap-2.5 overflow-y-auto pt-1.5">
+        {PANEL_ITEMS.map(({ id, icon }) => {
+          if (visible ? !visible.includes(id) && id !== active : id === "properties" && !showData)
+            return null;
           const selected = id === active;
           return (
             <button
@@ -62,7 +92,7 @@ export function RightRail({
               aria-pressed={selected}
               onClick={() => onSelect(selected ? null : id)}
               className={cn(
-                "flex h-strip-item w-full items-center justify-center",
+                "flex h-strip-item shrink-0 w-full items-center justify-center",
                 selected
                   ? "bg-primary text-primary-foreground"
                   : "text-foreground hover:text-primary",
@@ -77,7 +107,29 @@ export function RightRail({
             </button>
           );
         })}
+        {visible?.includes("versions") && onVersions && (
+          <button
+            type="button"
+            onClick={onVersions}
+            title={t("project.versions")}
+            aria-label={t("project.versions")}
+            className="flex h-strip-item w-full shrink-0 items-center justify-center hover:text-primary"
+          >
+            <History size={20} />
+          </button>
+        )}
       </div>
+      {onManage && (
+        <button
+          type="button"
+          onClick={() => onManage(showData)}
+          title={t("rail.manageRight")}
+          aria-label={t("rail.manageRight")}
+          className="mb-2 mt-auto flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-secondary"
+        >
+          <SlidersHorizontal size={16} />
+        </button>
+      )}
     </nav>
   );
 }

@@ -660,6 +660,11 @@
     "help": "↑ ↓ Select · ← → Collapse or expand · Enter Edit · Alt + ← → Change level · Esc Return to canvas"
   },
   "rail": {
+    "manageLeft": "Manage left panels",
+    "manageRight": "Manage right panels",
+    "restore": "Reset to defaults",
+    "keepPanel": "Keep at least one expandable panel.",
+
     "outline": "Outline",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",

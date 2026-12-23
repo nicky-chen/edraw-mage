@@ -660,6 +660,11 @@
     "help": "↑ ↓ 選取，← → 收合或展開，Enter 編輯。Alt + ← → 調整階層，Esc 返回畫布。"
   },
   "rail": {
+    "manageLeft": "管理左側面板",
+    "manageRight": "管理右側面板",
+    "restore": "還原預設",
+    "keepPanel": "請至少保留一個可展開的面板。",
+
     "outline": "大綱",
     "collapse": "收合側邊欄",
     "expand": "展開側邊欄",
