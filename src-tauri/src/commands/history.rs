@@ -63,7 +63,10 @@ pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind
             LaneAction::Add | LaneAction::Divider { .. } => HistoryKind::Insert,
             _ => HistoryKind::Resize,
         }),
-        ArrangeAction::PackContainer { .. } => Some(HistoryKind::Edit),
+        ArrangeAction::PackContainer { .. }
+        | ArrangeAction::BindContents
+        | ArrangeAction::ReleaseContents
+        | ArrangeAction::DetachMember => Some(HistoryKind::Edit),
         ArrangeAction::SetCardPhoto { .. } => Some(HistoryKind::Edit),
         ArrangeAction::SetDataRule { .. } | ArrangeAction::MapCards { .. } => {
             Some(HistoryKind::ShapeData)

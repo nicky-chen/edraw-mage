@@ -2703,6 +2703,7 @@ mod tests {
                         fold: None,
                         branch_hidden: false,
                         timeline: None,
+                        container_id: None,
                     };
                     for filled in [true, false] {
                         for direction in directions {

@@ -594,7 +594,14 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     // 拖动复制：选中的原地留一份副本（钉在元素上的连接线也复制，并改钉到
                     // 副本上），之后拖的是副本
                     let originals = if let Some(page) = copy_page {
-                        duplicate_in_place(editor, &page, &movable_selected(&page, editor))?
+                        duplicate_in_place(
+                            editor,
+                            &page,
+                            &crate::engine::containers::with_contents(
+                                &page,
+                                movable_selected(&page, editor),
+                            ),
+                        )?
                     } else {
                         originals
                     };
@@ -1527,7 +1534,7 @@ pub(crate) fn can_translate_line(
 }
 
 fn movable_for_a_drag(page: &Page, editor: &Editor) -> Vec<Element> {
-    let movable = movable_selected(page, editor);
+    let movable = crate::engine::containers::with_contents(page, movable_selected(page, editor));
     if movable.iter().all(|e| matches!(e, Element::Connector(_))) {
         return movable;
     }

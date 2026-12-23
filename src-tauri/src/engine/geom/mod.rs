@@ -449,6 +449,7 @@ mod tests {
             fold: None,
             branch_hidden: false,
             timeline: None,
+            container_id: None,
         }
     }
 

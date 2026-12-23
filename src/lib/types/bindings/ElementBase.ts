@@ -47,4 +47,4 @@ note?: string, note_content?: NoteContent,
 /**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
-shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, fold?: BranchFold, timeline?: TimelineField, };
+shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, fold?: BranchFold, timeline?: TimelineField, container_id?: string, };

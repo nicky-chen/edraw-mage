@@ -16,6 +16,7 @@ pub mod attachment;
 pub mod boolean;
 pub mod branches;
 pub mod comments;
+pub(crate) mod containers;
 pub mod decoration;
 pub mod diagram_parts;
 pub mod drawio;

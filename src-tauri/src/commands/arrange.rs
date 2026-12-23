@@ -542,6 +542,11 @@ fn plan_arrange(
         })
         .cloned()
         .collect();
+    let movable = if matches!(action, ArrangeAction::Nudge { .. }) {
+        crate::engine::containers::with_contents(page, movable)
+    } else {
+        movable
+    };
     let movable_ids: Vec<&str> = movable
         .iter()
         .map(|element| element.base().id.as_str())
@@ -642,6 +647,9 @@ fn plan_arrange(
         ArrangeAction::SetCardPhoto { ref id, ref photo } => {
             crate::engine::org::set_photo(page, &movable, id, photo.clone())?
         }
+        ArrangeAction::BindContents
+        | ArrangeAction::ReleaseContents
+        | ArrangeAction::DetachMember => crate::engine::containers::edit(page, &selected, &action)?,
         ArrangeAction::PackContainer { mode } => {
             crate::engine::layout::pack_container(page, &selected, mode)?
         }
@@ -1026,7 +1034,10 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
         match req.action {
             ClipboardAction::Copy => {
                 // 锁定的元素不复制：锁定的意思是「别动它」，多选里带着它复制时只带走没锁的
-                let copied = movable_selected(&page, editor);
+                let copied = crate::engine::containers::with_contents(
+                    &page,
+                    movable_selected(&page, editor),
+                );
                 if !copied.is_empty() {
                     editor.clipboard = copied;
                     editor.paste_count = 0;
@@ -1070,7 +1081,10 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
             }
             ClipboardAction::Paste => paste_clipboard(editor, req.at)?,
             ClipboardAction::Duplicate => {
-                let originals: Vec<Element> = movable_selected(&page, editor);
+                let originals: Vec<Element> = crate::engine::containers::with_contents(
+                    &page,
+                    movable_selected(&page, editor),
+                );
                 if originals.is_empty() {
                     false
                 } else {

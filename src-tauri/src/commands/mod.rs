@@ -617,7 +617,14 @@ fn scene_frame(
         } else {
             (None, None)
         };
+        let (bound_members, can_detach) = if editor.gesture.is_none() {
+            crate::engine::containers::options(page, &selected)
+        } else {
+            (None, None)
+        };
         Some(SelectionBox {
+            bound_members,
+            can_detach,
             parallel_count,
             can_reset_route,
             bound_ends,

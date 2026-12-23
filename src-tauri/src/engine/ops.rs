@@ -417,11 +417,11 @@ pub fn delete_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
             after_index: None,
         });
     }
-    // 同一笔撤销恢复已删除的任务及其后继的前置关系。更新元素的下标要扣除前面的删除项。
-    if changes
-        .iter()
-        .any(|change| matches!(&change.before,Some(Element::Shape(s)) if s.task.is_some()))
-    {
+    // 同一笔撤销恢复已删除的任务和容器及其相关的前置、父子关系。更新元素的下标要扣除前面的删除项。
+    if changes.iter().any(|change| {
+        matches!(&change.before, Some(Element::Shape(s))
+            if s.task.is_some() || s.shape == super::model::ShapeKind::Container)
+    }) {
         let removed: HashSet<_> = ids.iter().copied().collect();
         let mut skipped = 0;
         for (index, e) in page.elements.iter().enumerate() {
@@ -429,37 +429,38 @@ pub fn delete_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
                 skipped += 1;
                 continue;
             }
-            let Element::Shape(s) = e else { continue };
-            let Some(plan) = s.task.as_ref().and_then(|t| t.plan.as_ref()) else {
-                continue;
-            };
-            if !plan
-                .parent
+            let detach = e
+                .base()
+                .container_id
                 .as_deref()
-                .is_some_and(|id| removed.contains(id))
-                && !plan
-                    .predecessors
-                    .iter()
-                    .any(|id| removed.contains(id.as_str()))
-            {
+                .is_some_and(|id| removed.contains(id));
+            let task = matches!(e,Element::Shape(s) if s.task.as_ref().and_then(|t|t.plan.as_ref()).is_some_and(|plan|
+                plan.parent.as_deref().is_some_and(|id| removed.contains(id)) ||
+                plan.predecessors.iter().any(|id|removed.contains(id.as_str()))));
+            if !detach && !task {
                 continue;
             }
-            let mut updated = s.clone();
-            if let Some(plan) = updated.task.as_mut().and_then(|t| t.plan.as_mut()) {
-                if plan
-                    .parent
-                    .as_deref()
-                    .is_some_and(|id| removed.contains(id))
-                {
-                    plan.parent = None;
+            let mut updated = e.clone();
+            if detach {
+                super::protection::base_mut(&mut updated).container_id = None;
+            }
+            if let Element::Shape(updated) = &mut updated {
+                if let Some(plan) = updated.task.as_mut().and_then(|t| t.plan.as_mut()) {
+                    if plan
+                        .parent
+                        .as_deref()
+                        .is_some_and(|id| removed.contains(id))
+                    {
+                        plan.parent = None;
+                    }
+                    plan.predecessors
+                        .retain(|id| !removed.contains(id.as_str()));
                 }
-                plan.predecessors
-                    .retain(|id| !removed.contains(id.as_str()));
             }
             changes.push(ElementChange {
-                id: s.base.id.clone(),
+                id: e.base().id.clone(),
                 before: Some(e.clone()),
-                after: Some(Element::Shape(updated)),
+                after: Some(updated),
                 before_index: Some(index),
                 after_index: Some(index - skipped),
             });
@@ -1999,6 +2000,10 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
                 Element::Image(image) => &mut image.base,
             };
             base.id = id_of[element.base().id.as_str()].clone();
+            base.container_id = base
+                .container_id
+                .as_deref()
+                .and_then(|id| id_of.get(id).cloned());
             if let Some(field) = &mut base.timeline {
                 field.series = series_of
                     .entry(field.series.clone())
@@ -2124,6 +2129,7 @@ mod tests {
                     fold: None,
                     branch_hidden: false,
                     timeline: None,
+                    container_id: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -2591,6 +2597,7 @@ mod tests {
                     fold: None,
                     branch_hidden: false,
                     timeline: None,
+                    container_id: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -2767,6 +2774,7 @@ mod tests {
                     fold: None,
                     branch_hidden: false,
                     timeline: None,
+                    container_id: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
