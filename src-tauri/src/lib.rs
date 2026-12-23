@@ -1074,7 +1074,7 @@ mod tests {
                 panic!("应进入联调桥模式: {args:?}")
             }
         };
-        let default = "127.0.0.1:20178".parse().unwrap();
+        let default = "127.0.0.1:4213".parse().unwrap();
 
         assert_eq!(webui(&["--webui"]), (default, None));
         assert_eq!(

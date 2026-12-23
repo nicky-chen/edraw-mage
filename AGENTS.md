@@ -183,8 +183,9 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 
 ## 浏览器联调桥
 
-`pnpm dev:webui`（先构建前端，再以 `--webui --stencils design/stencils` 启动后端）在 `http://127.0.0.1:20178` 同时提供页面与 `POST /ipc/:command`，处理函数与桌面端相同。用途是不装桌面壳的调试，以及将来的 Playwright e2e；只监听本机，不是产品功能。
+`pnpm dev:webui`（先构建前端，再以 `--webui --stencils design/stencils` 启动后端）在 `http://127.0.0.1:4213` 同时提供页面与 `POST /ipc/:command`，处理函数与桌面端相同。用途是不装桌面壳的调试，以及将来的 Playwright e2e；只监听本机，不是产品功能。
 
+- 日常预览统一使用 `http://127.0.0.1:4213/`。启动前先检查并复用已有实例。更新后端时保留原数据库、符号库和前端目录，在原端口重启。端口被其他服务占用时报告冲突，不另开预览地址。隔离自动化测试结束时关闭测试进程。
 - 数据库：不带 `--db` 时用内存库，每次启动都是干净现场（e2e 要的就是可重复）；要跨重启保留数据就指定库文件：`cargo run -p edraw-mage -- --webui [port] --stencils design/stencils --db <path>`。
 - 多文档（`doc_list` / `doc_open` / `doc_close`）与启动恢复（`doc_restore`：开着的那几份里最近打开的一份）在联调桥里走同一条 `POST /ipc/:command`；内存库每次启动都是空的，要试跨重启的恢复就带 `--db`。
 - 前端改完只要 `pnpm exec vite build`（联调桥按请求读 `dist/`，再刷新页面）；改了 Rust 才要重启联调桥。`pnpm build` 是桌面打包，不要拿它重建前端。

@@ -578,8 +578,8 @@ pub fn call_binary(state: &SharedState, command: &str, body: Value) -> AppResult
     }
 }
 
-/// 默认监听端口。不用 20168——同机的其他开发工具占着它，沿用会导致联调桥起不来。
-pub const DEFAULT_WEBUI_PORT: u16 = 20178;
+/// 日常 WebUI 预览固定使用此端口。绑定失败时不探测或切换到其他端口。
+pub const DEFAULT_WEBUI_PORT: u16 = 4213;
 
 /// 前端构建产物目录：仓库根的 `dist/`。
 pub fn dist_dir() -> PathBuf {
