@@ -29,6 +29,42 @@ try {
       await p.goto(url);
       await press("新建");
       await click("tab", "视图");
+      // 从 DOM 实测纸张、横纵标尺的主刻度和零点，避免只改状态栏百分比。
+      const checkPaper = async (percent, step) => {
+        const paper = p.locator('[data-canvas="page"]');
+        await paper.waitFor();
+        const ratio = (percent / 100) * (96 / 72);
+        await p.waitForFunction(
+          (w) => Math.abs(document.querySelector('[data-canvas="page"]').getBoundingClientRect().width - w) < 0.1,
+          842 * ratio,
+        );
+        const bounds = await paper.boundingBox();
+        assert(Math.abs(bounds.height - 595 * ratio) < 0.1);
+        for (const axis of ["x", "y"]) {
+          const bar = p.locator(axis === "x" ? '[data-canvas="ruler-h"]' : '[data-canvas="ruler-v"]');
+          const box = await bar.boundingBox();
+          assert.equal(axis === "x" ? box.height : box.width, 18);
+          const ticks = await bar.locator("svg text").evaluateAll((labels, axis) =>
+            labels.map((label) => {
+              const mark = label.parentElement.querySelector("line");
+              return [Number(label.textContent), mark.getBoundingClientRect()[axis]];
+            }), axis);
+          assert(ticks.length > 4);
+          assert.equal(ticks[1][0] - ticks[0][0], step);
+          for (const [mm, position] of ticks) {
+            const expected = bounds[axis] + (mm * 72 / 25.4) * ratio;
+            assert(Math.abs(position - expected) < 0.1, JSON.stringify({axis, percent, mm, position, expected}));
+          }
+        }
+      };
+      assert.equal(await control("slider", "缩放").inputValue(), "100");
+      await checkPaper(100, 10);
+      for (const [percent, step] of [[25, 50], [200, 5], [100, 10]]) {
+        await press("缩放预设");
+        await click("option", percent + "%");
+        await checkPaper(percent, step);
+      }
+      console.log("横向 A4、默认实际大小、两轴零点、25/100/200% 毫米刻度通过");
       const gridTitle = "网格和页边距";
       const quick = control("menu", gridTitle);
       const gridDialog = control("dialog", gridTitle);

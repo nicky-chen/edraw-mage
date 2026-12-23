@@ -11,6 +11,7 @@ import type { TaskView } from "@/lib/types/bindings/TaskView";
 import type { LineJumpStyle } from "@/lib/types/bindings/LineJumpStyle";
 import { Button } from "@/components/ui/button";
 import { PageSetupDialog } from "@/ribbon/PageSetupDialog";
+import { ACTUAL_SIZE } from "./layout";
 import { DiagramMenu } from "./DiagramTools";
 
 /** 删除清空选区时保持暂停，直到主动点空白、重新选择或切换动效。
@@ -58,7 +59,7 @@ export function RelatedPaths({
   const ids = new Set(lines);
   const dense = ids.size > 120;
   // 缩小页面时给短连线和箭头留出空间，极小比例下仍保留可见的亮点。
-  const pulseScale = Math.min(1, Math.max(0.65, (1 + zoom) / 2));
+  const pulseScale = Math.min(1, Math.max(0.65, (1 + zoom / ACTUAL_SIZE) / 2));
   return (
     <g data-canvas="related-paths" pointerEvents="none" aria-hidden="true" fill="none">
       {scene.items.map(

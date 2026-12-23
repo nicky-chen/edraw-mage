@@ -4,6 +4,8 @@ import { gridSpacing, marginGuide, roomForHoverPorts } from "./layout";
 import { describe, expect, it } from "vitest";
 
 import {
+  ACTUAL_SIZE,
+  canvasZoom,
   PAGE,
   PAN_OVERSCROLL,
   RULER_MIN_LABEL_PX,
@@ -129,9 +131,9 @@ describe("缩放", () => {
   it("fitWidthZoom 只按页面宽度适配，没量出视口时是 100%", () => {
     // (1000 − 52) / 842
     expect(fitWidthZoom(1000, 700, PAGE)).toBeCloseTo(948 / 842, 4);
-    expect(fitWidthZoom(0, 0, PAGE)).toBe(1);
+    expect(fitWidthZoom(0, 0, PAGE)).toBe(ACTUAL_SIZE);
     // 窄到放不下：压到下限
-    expect(fitWidthZoom(100, 700, PAGE)).toBe(0.1);
+    expect(fitWidthZoom(100, 700, PAGE)).toBe(canvasZoom(0.1));
   });
 });
 
@@ -218,13 +220,13 @@ describe("标尺 · 单位", () => {
       const ticks = rulerTicks(PAGE.width * zoom, 0, zoom, fromRulerUnit(scale.label, unit));
       return toRulerUnit(ticks.at(-1) ?? 0, unit);
     };
-    expect(lastLabel("mm", 1)).toBe(250);
+    expect(lastLabel("mm", 1)).toBe(280);
     for (const zoom of [0.1, 0.36, 0.73, 1, 1.5, 2, 4]) {
       expect(lastLabel("mm", zoom), `毫米 ${zoom}`).toBeLessThanOrEqual(300);
       // 缩得不那么小的时候，页面上不止两三个数字
       if (zoom >= 0.36) expect(lastLabel("mm", zoom)).toBeGreaterThan(150);
     }
-    expect(lastLabel("in", 1)).toBe(11);
+    expect(lastLabel("in", 1)).toBe(11.5);
     // 放大到 200%：数字每半英寸一个
     expect(lastLabel("in", 2)).toBe(11.5);
   });
@@ -256,7 +258,7 @@ describe("标尺 · 自适应刻度", () => {
     expect(px("pt", 0.1, rulerScale("pt", 0.1).minor)).toBeGreaterThanOrEqual(6);
   });
 
-  it("数字间隔是 1 / 2 / 5 × 10ⁿ，屏幕上不小于 60px；细刻度整除粗刻度、粗刻度整除数字间隔", () => {
+  it("数字间隔是 1 / 2 / 5 × 10ⁿ，屏幕上不小于 36px；细刻度整除粗刻度、粗刻度整除数字间隔", () => {
     for (const unit of RULER_UNITS) {
       for (const zoom of [0.1, 0.25, 0.5, 0.73, 1, 1.4, 2, 3, 4]) {
         const scale = rulerScale(unit, zoom);
@@ -279,16 +281,15 @@ describe("标尺 · 自适应刻度", () => {
     }
   });
 
-  it("放大时刻度变密、缩小时变疏", () => {
-    // 毫米：100% 时 1mm 才 2.8px，细刻度取 5mm（14px）、数字每 50mm；
-    // 400% 时 1mm 有 11px，细刻度 1mm、数字每 10mm
-    expect(rulerScale("mm", 1)).toEqual({ minor: 5, major: 10, label: 50 });
-    expect(rulerScale("mm", 4)).toEqual({ minor: 1, major: 5, label: 10 });
-    expect(rulerScale("mm", 0.1).minor).toBeGreaterThan(rulerScale("mm", 1).minor);
-    // 英寸：100% 时数字每 1 英寸（72px），细刻度 0.1 英寸（7.2px）
-    expect(rulerScale("in", 1)).toEqual({ minor: 0.1, major: 0.5, label: 1 });
-    // 文档单位 pt：100% 时数字每 100pt，细刻度 10pt
-    expect(rulerScale("pt", 1)).toEqual({ minor: 10, major: 50, label: 100 });
+  it("100% 按每英寸 96px 显示，整页、缩小与放大的公制刻度与纸张同步", () => {
+    expect(px("in", canvasZoom(1), 1)).toBe(96);
+    expect(px("mm", canvasZoom(1), 10)).toBeCloseTo(37.795, 3);
+    expect(Math.round(fitZoom(752, 653, PAGE) / ACTUAL_SIZE * 100)).toBe(62);
+    for (const [percent, minor, label] of [[25, 10, 50], [62, 5, 20], [100, 5, 10], [200, 2.5, 5]]) {
+      const scale = canvasZoom(percent / 100);
+      expect(rulerScale("mm", scale)).toEqual({ minor, major: label, label });
+      expect(rulerScale("cm", scale).minor).toBeCloseTo(minor / 10);
+    }
   });
 
   it("刻度位置：页面原点为 0、向左 / 上为负，按新步长取整", () => {
@@ -297,10 +298,9 @@ describe("标尺 · 自适应刻度", () => {
       rulerTicks(length, origin, 1, fromRulerUnit(scale.label, "mm")).map((pt) =>
         rulerLabel(toRulerUnit(pt, "mm")),
       );
-    // 页面左上角在 (79, ·)：往左不到 50mm，所以从 0 起往右数到 250
-    expect(labels(800, 79)).toEqual(["0", "50", "100", "150", "200", "250"]);
+    expect(labels(800, 79)).toEqual(Array.from({ length: 14 }, (_, i) => String((i - 1) * 20)));
     // 原点在正中：两边都有数字，向左为负
-    expect(labels(800, 400)).toEqual(["-100", "-50", "0", "50", "100"]);
+    expect(labels(800, 400)).toEqual(Array.from({ length: 15 }, (_, i) => String((i - 7) * 20)));
     expect(rulerLabel(toRulerUnit(0.1 + 0.2, "pt"))).toBe("0.3");
     expect(rulerLabel(2.0000000000000004)).toBe("2");
   });
@@ -418,7 +418,7 @@ describe("定位内容和选区", () => {
   });
   it("聚焦点状选区也不会无限放大", () => {
     const view = framedView({min_x: 350, min_y: 400, max_x: 350, max_y: 400}, viewport, page);
-    expect(view.zoom).toBe(2);
-    expect(view.pan).toEqual(panCenteredAt(800, 600, 2, page, {x: 350, y: 400}));
+    expect(view.zoom).toBe(canvasZoom(2));
+    expect(view.pan).toEqual(panCenteredAt(800, 600, canvasZoom(2), page, {x: 350, y: 400}));
   });
 });

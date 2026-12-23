@@ -124,7 +124,8 @@ import { PageNavigator } from "./PageNavigator";
 import { Slideshow, type SlideshowState } from "./Slideshow";
 import {
   PAGE,
-  clampZoom,
+  ACTUAL_SIZE,
+  canvasZoom,
   expansionPan,
   fitWidthZoom,
   framedView,
@@ -471,7 +472,10 @@ export function EditorView({
   const [libraryOpen, setLibraryOpen] = useState(false);
   /** 带着这份文档上次的视口进来（多文档：切走再切回来照旧）；没有就从 1 倍、页面居中开始。 */
   const [surface, setSurface] = useState<SurfaceStatus>("svg");
-  const [zoom, setZoom] = useState(rememberedView?.zoom ?? 1);
+  const [canvasScale, setZoom] = useState(rememberedView?.zoom);
+  // 首次测量之前沿用场景初始比例，控件显示默认 100%。
+  const zoom = canvasScale ?? 1;
+  const viewZoom = (canvasScale ?? ACTUAL_SIZE) / ACTUAL_SIZE;
   /** 平移偏移（px，相对页面居中的位置）：滚轮、空格 / 中键拖拽、拖滚动条都会改它。 */
   const [pan, setPan] = useState<Pan>(rememberedView?.pan ?? { x: 0, y: 0 });
   const [tool, chooseTool] = useState<Tool>("select");
@@ -542,7 +546,7 @@ export function EditorView({
 
   const scene = session.scene;
   const [flowPaused, setFlowPaused] = usePageFlow(scene);
-  const autoFitTemplate = useRef(!!workspace && !rememberedView);
+  const autoFitTemplate = useRef(!!workspace && !!scene?.items.length && !rememberedView);
   const [previousView, setPreviousView] = useState<(DocView & { page: string; auto: boolean }) | null>(null);
   const canRestoreView = !!previousView && previousView.page === scene?.page.id;
   const frameView = useCallback((target: "selection" | "content" | "previous") => {
@@ -927,7 +931,7 @@ export function EditorView({
         (!before.expansion_offset && !after.expansion_offset)) return;
     // 整页自动适配时页面中心不动。只有手动操作过视口才补偿扩页产生的偏移。
     if (autoFitTemplate.current && pan.x === 0 && pan.y === 0 &&
-        zoom === Math.min(1, fitZoom(viewport.width, viewport.height, before))) return;
+        zoom === Math.min(ACTUAL_SIZE, fitZoom(viewport.width, viewport.height, before))) return;
     setPan((pan) => expansionPan(before, after, zoom, pan));
   }, [scene?.page, zoom, pan, viewport]);
   /** 页面此刻在视口里的位置（含平移）：可视范围、缩放锚点都按它算。 */
@@ -1064,7 +1068,7 @@ export function EditorView({
     [refreshCatalog],
   );
 
-  // 首次拿到视口尺寸时按整页适配；用户之后调整缩放不再被覆盖。
+  // 空白图以实际大小居中，模板保留全图概览。
   // 带着记住的视图进来的（多文档切回来）不适配。
   const fitted = useRef(rememberedView !== undefined);
   // 与画布测量同在布局阶段完成，首帧可点击时插入命令就能读到正确缩放。
@@ -1072,7 +1076,7 @@ export function EditorView({
     if (fitted.current || viewport.width === 0 || viewport.height === 0) return;
     fitted.current = true;
     const fit=fitZoom(viewport.width,viewport.height,pageSize);
-    setZoom(autoFitTemplate.current?Math.min(1,fit):fit);
+    setZoom(autoFitTemplate.current ? Math.min(ACTUAL_SIZE, fit) : ACTUAL_SIZE);
   }, [viewport, pageSize]);
   const previousSize=useRef({viewport,compact,pageSize});
   useEffect(()=>{
@@ -1084,9 +1088,9 @@ export function EditorView({
     if(!(workspace||compact||last.compact)||last.viewport.width<=0||viewport.width<=0||
       (!pageChanged&&last.viewport.width===viewport.width&&last.viewport.height===viewport.height)||pan.x!==0||pan.y!==0)return;
     const before=fitZoom(last.viewport.width,last.viewport.height,last.pageSize);
-    if(zoom===(autoFitTemplate.current?Math.min(before,1):before)){
+    if(zoom===(autoFitTemplate.current?Math.min(before,ACTUAL_SIZE):before)){
       const fit=fitZoom(viewport.width,viewport.height,pageSize);
-      setZoom(autoFitTemplate.current?Math.min(fit,1):fit);
+      setZoom(autoFitTemplate.current?Math.min(fit,ACTUAL_SIZE):fit);
     }
   },[viewport,zoom,pan,compact,pageSize,workspace]);
   // 视口变了就回报给外壳（按文档记住）；整页适配落定之前的中间值不算
@@ -1098,7 +1102,7 @@ export function EditorView({
   const zoomAt = useCallback(
     (next: number, anchor: ViewportPoint) => {
       autoFitTemplate.current=false;
-      const target = clampZoom(next);
+      const target = canvasZoom(next / ACTUAL_SIZE);
       if (target === zoom) return;
       setPan(zoomedPan(viewport.width, viewport.height, zoom, target, pageSize, pan, anchor));
       setZoom(target);
@@ -1243,11 +1247,11 @@ export function EditorView({
 
   // 缩放一律先限制到范围内：功能区、状态栏、快捷入口都走这里，以视口中心为锚点
   const changeZoom = useCallback(
-    (next: number) => zoomAt(next, { x: viewport.width / 2, y: viewport.height / 2 }),
+    (next: number) => zoomAt(canvasZoom(next), { x: viewport.width / 2, y: viewport.height / 2 }),
     [zoomAt, viewport.width, viewport.height],
   );
-  const zoomOut = useCallback(() => changeZoom(zoomOutStep(zoom)), [changeZoom, zoom]);
-  const zoomIn = useCallback(() => changeZoom(zoomInStep(zoom)), [changeZoom, zoom]);
+  const zoomOut = useCallback(() => changeZoom(zoomOutStep(viewZoom)), [changeZoom, viewZoom]);
+  const zoomIn = useCallback(() => changeZoom(zoomInStep(viewZoom)), [changeZoom, viewZoom]);
 
   /**
    * 「查找和替换」跳到一处命中：命中在别的页就先切页（走已有的 `page` 命令），选中它所在的元素，
@@ -1282,9 +1286,9 @@ export function EditorView({
   const editOutlineItem = (id: string, next: NonNullable<typeof scene>) => {
     const item = next.items.find(candidate => candidate.id === id);
     if (!item || item.locked || item.protection?.text) return;
-    if (autoFitTemplate.current && zoom < 0.65) {
-      setZoom(1);
-      setPan(panCenteredAt(viewport.width, viewport.height, 1, next.page, {
+    if (autoFitTemplate.current && zoom < 0.65 * ACTUAL_SIZE) {
+      setZoom(ACTUAL_SIZE);
+      setPan(panCenteredAt(viewport.width, viewport.height, ACTUAL_SIZE, next.page, {
         x: item.x + item.width / 2, y: item.y + item.height / 2,
       }));
     } else {
@@ -1474,7 +1478,7 @@ export function EditorView({
     setKeepRatio: setKeepRatioState,
     present,
     openCustomSlideshow: () => setCustomSlideshow(true),
-    zoom,
+    zoom: viewZoom,
     setZoom: changeZoom,
     zoomOut,
     zoomIn,
@@ -1628,7 +1632,7 @@ export function EditorView({
       if (target) {
         const to=scene?.pages.find(page=>page.id===target.page);
         if(!to){setActionError(t("link.missing"));return}
-        const scale=target.zoom?Number(target.zoom)/100:zoom;
+        const scale=target.zoom?canvasZoom(Number(target.zoom)/100):zoom;
         void (async()=>{
           const jumped=to.id===scene?.page.id?scene:await session.page({kind:"switch",index:to.index},scale);
           if(jumped?.page.id!==target.page)return;
@@ -1991,7 +1995,7 @@ export function EditorView({
         )}
         <StatusBar
           surface={surface}
-          zoom={zoom}
+          zoom={viewZoom}
           onZoomChange={changeZoom}
           // 形状数不含连接线：数的是图形与文本框
           shapeCount={scene ? sceneShapeCount(scene.items) : 0}

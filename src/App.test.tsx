@@ -409,6 +409,7 @@ import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { TemplateCatalog } from "@/lib/types/bindings/TemplateCatalog";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import {
+  ACTUAL_SIZE,
   PAGE,
   PAN_OVERSCROLL,
   fitBounds,
@@ -974,8 +975,8 @@ describe("编辑会话接线", () => {
       expect(visible!.min_y).toBeLessThan(request!.y);
       expect(visible!.max_x).toBeGreaterThan(request!.x + request!.width);
       expect(visible!.max_y).toBeGreaterThan(request!.y + request!.height);
-      // 缩放跟着视口整页适配
-      expect(request!.zoom).toBe(fitZoom(1000, 700, PAGE));
+      // 空白页按实际大小插入
+      expect(request!.zoom).toBe(ACTUAL_SIZE);
     } finally {
       width.mockRestore();
       height.mockRestore();
@@ -1180,7 +1181,8 @@ describe("编辑会话接线", () => {
       await openEditor();
       const viewport = document.querySelector("[data-canvas-viewport]") as HTMLElement;
       const page = document.querySelector("[data-canvas='page']") as SVGSVGElement;
-      // 整页适配后缩放 约 107%：页面高度 636，横向居中
+      // 主动适配整页后页面高度 636，横向居中
+      fireEvent.click(screen.getByRole("button", { name: "整页" }));
       const homeX = (1000 - 842 * fitZoom(1000, 700, PAGE)) / 2;
       await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(32, 3));
 
@@ -1531,20 +1533,20 @@ describe("编辑会话接线", () => {
     try {
       await openEditor();
       const percent = () => screen.getByRole("button", { name: "缩放" });
-      // 打开时整页适配：min((1000−52)/842, (700−64)/595) → 107%
-      await waitFor(() => expect(percent()).toHaveTextContent(/^107%/));
+      // 空白页以 96 CSS px 为一英寸
+      await waitFor(() => expect(percent()).toHaveTextContent(/^100%/));
 
       fireEvent.click(screen.getByRole("tab", { name: "视图" }));
       fireEvent.click(screen.getByRole("button", { name: "页宽" }));
-      // 只按宽度适配：(1000−52)/842 → 113%
-      await waitFor(() => expect(percent()).toHaveTextContent(/^113%/));
+      // 只按宽度适配：(1000−52)/842 × 72/96 → 84%
+      await waitFor(() => expect(percent()).toHaveTextContent(/^84%/));
       // 状态栏仍有单步缩小，功能区打开预设菜单
       fireEvent.click(screen.getAllByRole("button", { name: "缩小" })[0]);
-      // 113% 减五个百分点 → 108%
-      await waitFor(() => expect(percent()).toHaveTextContent(/^108%/));
+      // 84% 减五个百分点 → 79%
+      await waitFor(() => expect(percent()).toHaveTextContent(/^79%/));
       // 「整页」也是功能区、状态栏各一个
       fireEvent.click(screen.getAllByRole("button", { name: "整页" })[0]);
-      await waitFor(() => expect(percent()).toHaveTextContent(/^107%/));
+      await waitFor(() => expect(percent()).toHaveTextContent(/^80%/));
     } finally {
       width.mockRestore();
       height.mockRestore();
@@ -3637,8 +3639,8 @@ describe("编辑会话接线", () => {
       const { item } = canvasNodes(container);
       const viewport = viewportOf(container);
       const page = container.querySelector("svg[data-canvas='page']") as SVGSVGElement;
-      // 打开时整页适配：缩放与居中位置按 1000×700 的视口算
-      const zoom = fitZoom(1000, 700, PAGE);
+      // 打开时按实际大小居中
+      const zoom = ACTUAL_SIZE;
       await waitFor(() =>
         expect(parseFloat(page.getAttribute("width") ?? "0") / PAGE.width).toBeCloseTo(zoom, 6),
       );
@@ -3693,7 +3695,7 @@ describe("编辑会话接线", () => {
       const { item } = canvasNodes(container);
       const viewport = viewportOf(container);
       const page = container.querySelector("svg[data-canvas='page']") as SVGSVGElement;
-      const zoom = fitZoom(1000, 700, PAGE);
+      const zoom = ACTUAL_SIZE;
       await waitFor(() =>
         expect(parseFloat(page.getAttribute("width") ?? "0") / PAGE.width).toBeCloseTo(zoom, 6),
       );
@@ -3760,7 +3762,7 @@ describe("编辑会话接线", () => {
       const { container } = await openEditor();
       const viewport = viewportOf(container);
       const page = container.querySelector("svg[data-canvas='page']") as SVGSVGElement;
-      const zoom = fitZoom(1000, 700, PAGE);
+      const zoom = ACTUAL_SIZE;
       await waitFor(() =>
         expect(parseFloat(page.getAttribute("width") ?? "0") / PAGE.width).toBeCloseTo(zoom, 6),
       );
@@ -4170,8 +4172,8 @@ describe("左栏与符号库", () => {
       );
       expect(started.effectAllowed).toBe("copy");
 
-      // 页面画在视口的 (100, 50) 处；缩放跟着整页适配
-      const zoom = fitZoom(1000, 700, PAGE);
+      // 页面画在视口的 (100, 50) 处；按实际大小显示
+      const zoom = ACTUAL_SIZE;
       const page = container.querySelector("svg[data-canvas='page']") as SVGElement;
       page.getBoundingClientRect = () =>
         ({ left: 100, top: 50, width: 842 * zoom, height: 595 * zoom }) as DOMRect;
@@ -6922,23 +6924,24 @@ describe("右键菜单与状态栏", () => {
     const restore = mockViewport(1000, 700);
     const first = await openEditor();
     try {
-      // 视口 1000×700：打开时整页适配到 约 107%
+      // 视口 1000×700：实际大小下两侧各裁去约 16mm
       const labels = () =>
         [...first.container.querySelectorAll('[data-canvas="ruler-h"] text')].map(
           (node) => node.textContent,
         );
       const unitButton = screen.getByRole("button", { name: "标尺单位" });
       expect(unitButton).toHaveTextContent("mm");
-      // 毫米：数字每 20 一格；A4 横向 842pt ≈ 297mm，最后一个数字不超过 300
-      expect(labels().at(-1)).toBe("300");
-      expect(labels().at(-2)).toBe("280");
+      // 毫米：数字每 10 一格，显示 20 到 280 毫米
+      expect(labels()[0]).toBe("20");
+      expect(labels().at(-1)).toBe("280");
+      expect(labels().at(-2)).toBe("270");
       expect(window.localStorage.getItem("editor.rulerUnit")).toBe("mm");
 
-      // 切到英寸：数字每 1 英寸一格
+      // 切到英寸：数字每半英寸一格
       fireEvent.click(unitButton);
       fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "英寸" }));
       expect(unitButton).toHaveTextContent("in");
-      expect(labels().at(-1)).toBe("12");
+      expect(labels().at(-1)).toBe("11");
       expect(window.localStorage.getItem("editor.rulerUnit")).toBe("in");
       // 竖标尺：数字旋转 90°
       const vertical = first.container.querySelector('[data-canvas="ruler-v"] text');
@@ -6989,7 +6992,7 @@ describe("右键菜单与状态栏", () => {
     const restore = mockViewport(1000, 700);
     const { container } = await openEditor({ selection: selectionOfRect });
     try {
-      const zoom = fitZoom(1000, 700, PAGE);
+      const zoom = ACTUAL_SIZE;
       const home = pagePlacement(1000, 700, zoom, PAGE, { x: 0, y: 0 }).origin;
       const page = container.querySelector("svg[data-canvas='page']") as SVGSVGElement;
       expect(document.querySelector("[data-page-navigator]")).toBeNull();
@@ -7464,7 +7467,7 @@ describe("多文档标签条", () => {
     const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
     try {
       await newDocs(1);
-      const fitted = fitZoom(1000, 700, { width: 842, height: 595 });
+      const fitted = 1;
       await waitFor(() =>
         expect(screen.getByText(`${Math.round(fitted * 100)}%`)).toBeInTheDocument(),
       );
@@ -7476,7 +7479,7 @@ describe("多文档标签条", () => {
         expect(screen.getByText(`${Math.round(zoomed * 100)}%`)).toBeInTheDocument(),
       );
 
-      // 新建第二份：它没有记录过，进来按整页适配
+      // 新建第二份：它没有记录过，进来按实际大小显示
       await newDoc();
       await waitFor(() =>
         expect(screen.getByText(`${Math.round(fitted * 100)}%`)).toBeInTheDocument(),
@@ -7487,12 +7490,12 @@ describe("多文档标签条", () => {
       await waitFor(() =>
         expect(screen.getByText(`${Math.round(zoomed * 100)}%`)).toBeInTheDocument(),
       );
-      expect(mocks.docOpen).toHaveBeenCalledWith({ id: "d1", zoom: zoomed });
+      expect(mocks.docOpen).toHaveBeenCalledWith({ id: "d1", zoom: zoomed * ACTUAL_SIZE });
 
-      // 关当前文档时带的也是它记住的缩放；接棒的 d2 回到它自己的整页适配
+      // 关当前文档时带的也是它记住的缩放；接棒的 d2 回到它自己的实际大小
       fireEvent.click(closeOn(docTab(1)));
       await waitFor(() =>
-        expect(mocks.docClose).toHaveBeenCalledWith({ id: "d1", zoom: zoomed }),
+        expect(mocks.docClose).toHaveBeenCalledWith({ id: "d1", zoom: zoomed * ACTUAL_SIZE }),
       );
       await waitFor(() =>
         expect(screen.getByText(`${Math.round(fitted * 100)}%`)).toBeInTheDocument(),

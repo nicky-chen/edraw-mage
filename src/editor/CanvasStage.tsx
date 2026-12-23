@@ -225,125 +225,53 @@ function ColorStrip({
 }
 
 /** 标尺刻度：单位刻度随缩放自适应；页面原点为 0，向左 / 上为负。 */
-function useRuler(length: number, origin: number, zoom: number, unit: RulerUnit) {
-  const scale = rulerScale(unit, zoom);
-  return {
-    minor: rulerTicks(length, origin, zoom, fromRulerUnit(scale.minor, unit)),
-    major: rulerTicks(length, origin, zoom, fromRulerUnit(scale.major, unit)),
-    labels: rulerTicks(length, origin, zoom, fromRulerUnit(scale.label, unit)),
-  };
-}
-
-function HRuler({
-  width,
-  origin,
-  zoom,
-  unit,
-}: {
-  width: number;
+function Ruler({ length, origin, zoom, unit, vertical = false }: {
+  length: number;
   origin: number;
   zoom: number;
   unit: RulerUnit;
+  vertical?: boolean;
 }) {
-  const { minor, major, labels } = useRuler(width, origin, zoom, unit);
+  const { minor, label } = rulerScale(unit, zoom);
+  const step = fromRulerUnit(minor, unit);
+  const divisions = Math.round(label / minor);
   return (
-    <svg width={width} height={21} className="shrink-0 block" aria-hidden="true">
-      <rect width={width} height={21} className="fill-background" />
-      {minor.map((v) => {
-        const x = origin + v * zoom;
+    <svg
+      width={vertical ? 17 : length}
+      height={vertical ? length : 17}
+      className="block shrink-0 bg-background"
+      aria-hidden="true"
+    >
+      {rulerTicks(length, origin, zoom, step).map((value) => {
+        const index = Math.round(value / step);
+        const main = index % divisions === 0;
+        const at = origin + value * zoom;
+        const start = main ? 0 : 10;
+        const text = rulerLabel(toRulerUnit(value, unit));
+        // 大比例尺下数字可能很长，按整倍数跳过标注，零点始终保留。
+        const stride = Math.ceil((text.length * 7 + 3) / (step * divisions * zoom));
         return (
-          <line
-            key={`m${v}`}
-            x1={x}
-            x2={x}
-            y1={12}
-            y2={21}
-            className="stroke-icon-gray"
-            strokeWidth={0.5}
-          />
-        );
-      })}
-      {major.map((v) => {
-        const x = origin + v * zoom;
-        return (
-          <line
-            key={`M${v}`}
-            x1={x}
-            x2={x}
-            y1={8}
-            y2={21}
-            className="stroke-icon-gray"
-            strokeWidth={0.5}
-          />
-        );
-      })}
-      {labels.map((v) => (
-        <text key={`l${v}`} x={origin + v * zoom + 3} y={10} fontSize={9} className="fill-tertiary">
-          {rulerLabel(toRulerUnit(v, unit))}
-        </text>
-      ))}
-    </svg>
-  );
-}
-
-function VRuler({
-  height,
-  origin,
-  zoom,
-  unit,
-}: {
-  height: number;
-  origin: number;
-  zoom: number;
-  unit: RulerUnit;
-}) {
-  const { minor, major, labels } = useRuler(height, origin, zoom, unit);
-  return (
-    <svg width={21} height={height} className="block shrink-0" aria-hidden="true">
-      <rect width={21} height={height} className="fill-background" />
-      {minor.map((v) => {
-        const y = origin + v * zoom;
-        return (
-          <line
-            key={`m${v}`}
-            x1={12}
-            x2={21}
-            y1={y}
-            y2={y}
-            className="stroke-icon-gray"
-            strokeWidth={0.5}
-          />
-        );
-      })}
-      {major.map((v) => {
-        const y = origin + v * zoom;
-        return (
-          <line
-            key={`M${v}`}
-            x1={8}
-            x2={21}
-            y1={y}
-            y2={y}
-            className="stroke-icon-gray"
-            strokeWidth={0.5}
-          />
-        );
-      })}
-      {/* 数字旋转 90° 竖着排：标尺只有 21 宽，三位数横排放不下，负数更放不下 */}
-      {labels.map((v) => {
-        const y = origin + v * zoom;
-        return (
-          <text
-            key={`l${v}`}
-            x={10}
-            y={y}
-            fontSize={9}
-            textAnchor="middle"
-            transform={`rotate(-90 10 ${y})`}
-            className="fill-tertiary"
-          >
-            {rulerLabel(toRulerUnit(v, unit))}
-          </text>
+          <g key={index}>
+            <line
+              x1={vertical ? start : at}
+              x2={vertical ? 17 : at}
+              y1={vertical ? at : start}
+              y2={vertical ? at : 17}
+              className="stroke-border"
+            />
+            {main && index % (divisions * stride) === 0 && (
+              <text
+                x={vertical ? 10 : at + 2}
+                y={vertical ? at + 2 : 10}
+                fontSize={11}
+                textAnchor={vertical ? "end" : "start"}
+                transform={vertical ? `rotate(-90 10 ${at + 2})` : undefined}
+                className="fill-tertiary"
+              >
+                {text}
+              </text>
+            )}
+          </g>
         );
       })}
     </svg>
@@ -2644,13 +2572,13 @@ export function CanvasStage({
                 returnFocusTo={unitButton}
               />
             )}
-            <VRuler height={size.height} origin={origin.y} zoom={zoom / scale} unit={rulerUnit} />
+            <Ruler vertical length={size.height} origin={origin.y} zoom={zoom / scale} unit={rulerUnit} />
           </div>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           {view.ruler && (
             <div data-canvas="ruler-h" className="shrink-0 overflow-hidden border-b border-border">
-              <HRuler width={size.width} origin={origin.x} zoom={zoom / scale} unit={rulerUnit} />
+              <Ruler length={size.width} origin={origin.x} zoom={zoom / scale} unit={rulerUnit} />
             </div>
           )}
           <div className="flex min-h-0 flex-1">

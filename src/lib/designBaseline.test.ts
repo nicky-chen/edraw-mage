@@ -145,7 +145,7 @@ describe("设计基线 · 尺寸与间距", () => {
       "rail-item": 48,
       "rail-list": 496,
       library: 216,
-      ruler: 21,
+      ruler: 18,
       scrollbar: 15,
       colorstrip: 16,
       "right-strip": 35,
@@ -251,7 +251,7 @@ describe("设计基线 · 尺寸与间距", () => {
       "| 功能区内容 | 高 100",
       "宽 56，白底",
       "| 符号库面板 | 宽 216",
-      "| 标尺 | 厚 21",
+      "| 标尺 | 厚 18",
       "| 滚动条 | 15",
       "| 取色色带 | 高 16",
       "| 右侧图标条 | 宽 35",
@@ -523,7 +523,7 @@ describe("设计基线 · 文档标签条与「打开」对话框", () => {
   });
 
   it("每份文档记住自己的视口：编辑器带 rememberedView 进来就不整页适配，视口变了经 onViewChange 回报", () => {
-    expect(editorView).toContain("useState(rememberedView?.zoom ?? 1)");
+    expect(editorView).toContain("useState(rememberedView?.zoom)");
     expect(editorView).toContain("useState<Pan>(rememberedView?.pan ?? { x: 0, y: 0 })");
     expect(editorView).toContain("useRef(rememberedView !== undefined)");
     expect(editorView).toContain("onViewChange?.({ zoom, pan })");

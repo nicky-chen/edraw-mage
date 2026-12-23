@@ -181,8 +181,8 @@ try {
         await btn("缩放预设").click();
         await p.getByRole("option", { name: percent + "%", exact: true }).click();
         await p.waitForFunction(
-          (value) => document.querySelector('[data-flow-head]')?.getScreenCTM()?.a === value,
-          percent / 100,
+          (value) => Math.abs(document.querySelector('[data-flow-head]')?.getScreenCTM()?.a - value) < 0.00005,
+          (percent / 100) * (96 / 72),
         );
         const dims = await head.evaluate((el) => {
           const scale = el.getScreenCTM().a;
@@ -385,6 +385,8 @@ try {
     await p.goto(url);
     await p.getByRole("tab", { name: "容器整理", exact: true }).click();
     const paper = p.locator("[data-canvas=page]");
+    // 实际大小下右侧容器边缘可能在面板后，先让整页可见。
+    await btn("整页").click();
     // 在已有五个节点、五条连接线的密集容器内，正常尺寸的圆角矩形放不下。
     const librarySearch = p.getByRole("searchbox", { name: "搜索符号" });
     await librarySearch.fill("圆角矩形");

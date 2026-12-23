@@ -35,7 +35,7 @@ export {toRulerUnit,fromRulerUnit} from "@/lib/rulerUnits";
 /** 相邻细刻度在屏幕上至少这么多像素（再密就糊成一片）。 */
 export const RULER_MIN_MINOR_PX = 6;
 /** 相邻两个数字在屏幕上至少这么多像素（三位数的数字约 20 像素宽，再密就叠在一起）。 */
-export const RULER_MIN_LABEL_PX = 60;
+export const RULER_MIN_LABEL_PX = 36;
 
 export interface RulerScale {
   /** 细刻度的间隔（单位）。 */
@@ -60,25 +60,12 @@ function mantissaOf(step: number): number {
   return Math.round(step / 10 ** Math.floor(Math.log10(step) + 1e-9));
 }
 
-/** 粗刻度（1 / 2 / 5 × 10ⁿ）的整数等分里能当细刻度的几档，从小到大。 */
-function minorCandidates(major: number): number[] {
-  const base = 10 ** Math.floor(Math.log10(major) + 1e-9);
-  return [base / 10, base / 5, mantissaOf(major) === 1 ? base / 2 : base];
-}
-
-/**
- * 标尺刻度：随缩放自适应。数字间隔取屏幕上不小于 [`RULER_MIN_LABEL_PX`] 的最小「1 / 2 / 5 × 10ⁿ」，
- * 粗刻度是它的一半（1 和 2 结尾）或五分之一（5 结尾），细刻度是粗刻度里屏幕上不小于
- * [`RULER_MIN_MINOR_PX`] 的最大整数等分——缩得很小不会挤成一片，放得很大数字也不会隔着半屏。
- */
+/** 每个数字对应一条长线。公制按毫米分格，让毫米与厘米只改变读数。 */
 export function rulerScale(unit: RulerUnit, zoom: number): RulerScale {
   const label = niceStep(RULER_MIN_LABEL_PX / (UNIT_PT[unit] * zoom));
-  const major = mantissaOf(label) === 5 ? label / 5 : label / 2;
-  const minor =
-    minorCandidates(major)
-      .filter((step) => step * UNIT_PT[unit] * zoom >= RULER_MIN_MINOR_PX * (1 - 1e-9))
-      .at(-1) ?? major;
-  return { minor, major, label };
+  const mm = unit === "cm" ? label * 10 : label;
+  const divisions = mantissaOf(label) === 2 ? 4 : mantissaOf(label) === 5 && mm > 5 ? 5 : 2;
+  return { minor: label / divisions, major: label, label };
 }
 
 /** 显示用的网格周期。自动跟随标尺，手动按横纵两组间距和细分绘制。 */
@@ -115,6 +102,14 @@ const VIEWPORT_MARGIN = { x: 52, y: 64 } as const;
 /** 可视区四周让开的屏幕像素（滚动条、面板边缘）。 */
 const VISIBLE_INSET_PX = 16;
 
+/** 纸面 100% 时每磅占用的 CSS 像素。设备像素比只由栅格渲染器处理。 */
+export const ACTUAL_SIZE = 96 / 72;
+
+/** 界面倍率转画布比例（px/pt）。手势、命中、标尺和引擎均使用画布比例。 */
+export function canvasZoom(ratio: number): number {
+  return clampZoom(ratio) * ACTUAL_SIZE;
+}
+
 /** 缩放范围：10%–400%。 */
 export const ZOOM_LIMITS = { min: 0.1, max: 4 } as const;
 
@@ -141,12 +136,12 @@ function pageMarginX(width:number){
 
 /** 让整页带留白放进视口的缩放。 */
 export function fitZoom(viewportWidth: number, viewportHeight: number, page: PageSize): number {
-  if (viewportWidth <= 0 || viewportHeight <= 0) return 1;
-  return clampZoom(
+  if (viewportWidth <= 0 || viewportHeight <= 0) return ACTUAL_SIZE;
+  return canvasZoom(
     Math.min(
       (viewportWidth - pageMarginX(viewportWidth)) / page.width,
       (viewportHeight - VIEWPORT_MARGIN.y) / page.height,
-    ),
+    ) / ACTUAL_SIZE,
   );
 }
 
@@ -156,8 +151,8 @@ export function fitWidthZoom(
   viewportHeight: number,
   page: PageSize,
 ): number {
-  if (viewportWidth <= 0 || viewportHeight <= 0) return 1;
-  return clampZoom((viewportWidth - pageMarginX(viewportWidth)) / page.width);
+  if (viewportWidth <= 0 || viewportHeight <= 0) return ACTUAL_SIZE;
+  return canvasZoom((viewportWidth - pageMarginX(viewportWidth)) / page.width / ACTUAL_SIZE);
 }
 
 /** 视口里的一个点（屏幕 px）。 */
@@ -306,7 +301,7 @@ export function framedView(bounds: Bounds, viewport: PageSize, page: PageSize): 
   const inset = Math.min(36, viewport.width / 6, viewport.height / 6);
   const vertical = Math.min(96, viewport.height / 4);
   const fit = fitBounds(bounds, viewport.width, viewport.height - 2 * (vertical - inset), inset);
-  const zoom = clampZoom(Math.min(2, fit.scale));
+  const zoom = canvasZoom(Math.min(2, fit.scale / ACTUAL_SIZE));
   return {
     zoom,
     pan: panCenteredAt(viewport.width, viewport.height, zoom, page, {
