@@ -282,7 +282,7 @@ describe("插入选项卡", () => {
     for (const name of ["样式","位置"]) {
       const parent=screen.getByRole("menuitem",{name});
       expect(isDisabled(parent)).toBe(false);
-      fireEvent.mouseEnter(parent);
+      fireEvent.mouseMove(parent);
       const rows = within(screen.getByRole("group",{name})).getAllByRole("menuitemradio");
       expect(rows.length).toBe(name==="样式"?2:6);
       for (const row of rows) {
@@ -292,7 +292,7 @@ describe("插入选项卡", () => {
       }
       expect(actions.page).not.toHaveBeenCalled();
     }
-    fireEvent.mouseEnter(screen.getByRole("menuitem",{name:"类型"}));
+    fireEvent.mouseMove(screen.getByRole("menuitem",{name:"类型"}));
     fireEvent.click(await screen.findByRole("menuitemradio",{name:"创建日期"}));
     expect(actions.page).toHaveBeenCalledWith({kind:"set_page_fields",fields:{...fields,date:"created"}});
   });

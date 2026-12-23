@@ -157,7 +157,7 @@ describe("功能区顶部 · 「文件」弹层", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "文件" }));
     const second = await screen.findByRole("menu", { name: "文件" });
-    fireEvent.mouseEnter(within(second).getByRole("menuitem", { name: "新建" }));
+    fireEvent.mouseMove(within(second).getByRole("menuitem", { name: "新建" }));
     const sub2 = await within(second).findByRole("group", { name: "新建" });
     fireEvent.click(within(sub2).getByRole("menuitem", { name: "从模板…" }));
     expect(view.onBack).toHaveBeenCalledTimes(1);
@@ -238,15 +238,29 @@ describe("功能区顶部 · 「文件」弹层", () => {
     expect(within(menu).getByRole("menuitem", { name: "打开" })).toBeEnabled();
   });
 
+  it("键盘从末项打开时忽略静止指针下的新建，随后在原行移动可打开分支", () => {
+    renderRibbon();
+    const file = screen.getByRole("button", { name: "文件" });
+    fireEvent.keyDown(file, { key: "ArrowUp" });
+    const row = screen.getByRole("menuitem", { name: "新建" });
+    const focused = document.activeElement;
+    fireEvent.mouseEnter(row);
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(focused);
+    fireEvent.mouseMove(row);
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(row).toHaveFocus();
+  });
+
   it("文件分支互斥，悬停后点击保持展开，退一级归焦，Mermaid 打开后收起", async () => {
     const view = renderRibbon();
     fireEvent.click(screen.getByRole("button", { name: "文件" }));
     const root = await screen.findByRole("menu", { name: "文件" });
     const row = (name: string) => within(root).getByRole("menuitem", { name });
-    fireEvent.mouseEnter(row("新建"));
+    fireEvent.mouseMove(row("新建"));
     fireEvent.click(row("新建"));
     expect(row("新建")).toHaveAttribute("aria-expanded","true");
-    fireEvent.mouseEnter(row("导出为更多格式"));
+    fireEvent.mouseMove(row("导出为更多格式"));
     expect(row("新建")).toHaveAttribute("aria-expanded","false");
     fireEvent.keyDown(row("SVG/EMF"),{key:"Escape"});
     expect(row("导出为更多格式")).toHaveFocus();

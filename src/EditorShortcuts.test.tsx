@@ -525,7 +525,7 @@ describe("编辑器 · 文件弹层里的新建与关闭", () => {
 
       // 「从模板…」回首页：模板在首页
       const third = await fileMenu();
-      fireEvent.mouseEnter(within(third).getByRole("menuitem", { name: "新建" }));
+      fireEvent.mouseMove(within(third).getByRole("menuitem", { name: "新建" }));
       const sub3 = await within(third).findByRole("group", { name: "新建" });
       fireEvent.click(within(sub3).getByRole("menuitem", { name: "从模板…" }));
       expect(onBack).toHaveBeenCalledTimes(1);

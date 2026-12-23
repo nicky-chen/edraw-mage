@@ -53,7 +53,8 @@ export function FileMenu({
   return (
     <div
       className="min-w-file-popup px-2 py-1.5"
-      onMouseOver={(event) => {
+      onMouseMove={(event) => {
+        if (!current || event.buttons) return;
         const target = event.target as HTMLElement;
         const row = target.closest("button");
         if (!row || target.closest("[data-branch]")) return;

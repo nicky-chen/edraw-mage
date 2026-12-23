@@ -102,7 +102,7 @@ function FieldOptions({ kind }: { kind: "number" | "date" }) {
         </>
       )}
       <RibbonMenuSeparator />
-      <div onMouseEnter={(event) => hoverRow(event, event.currentTarget, () => setActive(null))}>
+      <div onMouseMove={(event) => hoverRow(event, event.currentTarget, () => setActive(null))}>
         <RibbonMenuIconItem
           icon="trash"
           label={label(kind === "number" ? "removeNumber" : "removeDate")}

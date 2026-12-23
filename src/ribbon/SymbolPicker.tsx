@@ -45,7 +45,7 @@ export function SymbolPicker({
                   aria-label={label}
                   aria-pressed={active}
                   data-autofocus={active ? "" : undefined}
-                  onMouseEnter={(event) => event.currentTarget.focus({ preventScroll: true })}
+                  onMouseMove={(event) => event.currentTarget.focus({ preventScroll: true })}
                   onClick={() => {
                     onPick(symbol.id);
                     close();

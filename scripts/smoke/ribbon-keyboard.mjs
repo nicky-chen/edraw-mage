@@ -64,7 +64,27 @@ try {
         p.keyboard.press(process.platform === "darwin" ? "Meta+a" : "Control+a"),
       ]);
       const before = await res.json();
-      await checkMenu(p.getByRole("button", { name: t.qat.file, exact: true }));
+      const file = p.getByRole("button", { name: t.qat.file, exact: true });
+      await checkMenu(file);
+      // 先测出新建的位置，再把指针停在那里，用键盘重新打开同一个菜单。
+      await file.press("ArrowDown");
+      const branch = menu.locator("[data-branch] > button").first();
+      const box = await branch.boundingBox();
+      await key("Escape");
+      await menu.waitFor({ state: "hidden" });
+      await p.mouse.move(box.x + 14, box.y + 8);
+      await file.press(height >= 620 ? "ArrowUp" : "ArrowDown");
+      await menu.waitFor();
+      await p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      assert.equal(await branch.getAttribute("aria-expanded"), "false");
+      if (height >= 620) assert(!(await branch.evaluate(el => el === document.activeElement)));
+      await p.mouse.move(box.x + 18, box.y + 8);
+      await menu.locator("[data-cascade]").waitFor();
+      await key("Escape");
+      await focused(branch, "new");
+      await key("Escape");
+      await focused(file, "file");
+      await p.mouse.move(1, 1);
       await tab("home").press("ArrowLeft");
       await focused(tab("ai"), "wrap");
       for (const id of ["home", "insert", "design", "view", "symbols", "advanced", "ai"]) {

@@ -81,8 +81,10 @@ export function RibbonBranch({
   return (
     <div
       data-branch=""
-      onMouseEnter={(event) => {
+      onMouseMove={(event) => {
+        // 菜单刚弹到静止的指针下也会收到 mouseenter，真正移动才接管键盘焦点。
         cancelLeave?.();
+        if (visible || event.buttons) return;
         const anchor = event.currentTarget;
         hoverRow(event, anchor, () => {
           const menu = anchor.closest('[role="menu"]');

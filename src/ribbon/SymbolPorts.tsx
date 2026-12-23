@@ -25,7 +25,7 @@ function PortChoices({
   const [expanded, expand] = useState(false);
   return (
     <div className="min-w-44">
-      <div onMouseEnter={(event) => hoverRow(event, event.currentTarget, () => expand(false))}>
+      <div onMouseMove={(event) => hoverRow(event, event.currentTarget, () => expand(false))}>
         <RibbonMenuIconItem
           icon="portTool"
           label={t("ribbon.portTool")}
@@ -58,7 +58,7 @@ function PortChoices({
         ))}
       </RibbonBranch>
       <div
-        onMouseEnter={(event) => hoverRow(event, event.currentTarget, () => expand(false))}
+        onMouseMove={(event) => hoverRow(event, event.currentTarget, () => expand(false))}
         title={t("symbolPorts.fixed")}
       >
         <RibbonMenuRow

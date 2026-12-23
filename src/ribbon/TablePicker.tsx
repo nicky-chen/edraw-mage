@@ -70,7 +70,7 @@ export function TablePicker({
               type="button"
               aria-label={`${rows} × ${cols}`}
               title={`${rows} × ${cols}`}
-              onMouseEnter={(event) => event.currentTarget.focus({ preventScroll: true })}
+              onMouseMove={(event) => event.currentTarget.focus({ preventScroll: true })}
               onFocus={(event) => {
                 lastCell.current = event.currentTarget;
                 setHover({ rows, cols });

@@ -633,7 +633,7 @@ describe("线条弹层", () => {
     const actions = setup([connector({ stroke: "#0b5ed7" })]);
     fireEvent.click(button("线条：更多选项"));
     expect(inGroup("主题颜色", "#0b5ed7")).toHaveAttribute("aria-pressed", "true");
-    fireEvent.mouseEnter(menuItem("粗细"));
+    fireEvent.mouseMove(menuItem("粗细"));
     expect(inGroup("粗细", "1 pt")).toHaveAttribute("aria-pressed", "true");
     // 粗细：只下发宽度；「上次使用的线条」记回显对象改完的整套
     fireEvent.click(inGroup("粗细", "3 pt"));

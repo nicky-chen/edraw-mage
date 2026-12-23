@@ -32,7 +32,7 @@ describe("表格网格选择器", () => {
     render(<TablePicker onInsert={vi.fn()} onOpenOptions={vi.fn()} />);
     // 默认停在 1×1
     expect(screen.getByText("1 × 1")).toBeInTheDocument();
-    fireEvent.mouseEnter(screen.getByRole("button", { name: "3 × 2" }));
+    fireEvent.mouseMove(screen.getByRole("button", { name: "3 × 2" }));
     expect(screen.getByText("3 × 2")).toBeInTheDocument();
     // 左上 3×2 里的格子亮着，右边 / 下边的没亮
     for (const name of ["1 × 1", "2 × 2", "3 × 1", "3 × 2"]) {
@@ -118,7 +118,7 @@ describe("插入选项卡里的表格入口", () => {
     expect(trigger).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.click(trigger);
     const menu = await screen.findByRole("menu", { name: "表格" });
-    fireEvent.mouseEnter(within(menu).getByRole("button", { name: "3 × 2" }));
+    fireEvent.mouseMove(within(menu).getByRole("button", { name: "3 × 2" }));
     fireEvent.click(within(menu).getByRole("button", { name: "3 × 2" }));
     expect(actions.insertTable).toHaveBeenCalledWith(3, 2, false);
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());

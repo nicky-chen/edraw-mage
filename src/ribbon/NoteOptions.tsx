@@ -12,7 +12,7 @@ export function NoteOptions() {
   const [opened, open] = useState(false);
   return (
     <div className="min-w-36">
-      <div onMouseEnter={(event) => hoverRow(event, event.currentTarget, () => open(false))}>
+      <div onMouseMove={(event) => hoverRow(event, event.currentTarget, () => open(false))}>
         <RibbonMenuIconItem icon="insertNote" label={t("note.insert")} onPick={openNoteDialog} />
       </div>
       <RibbonBranch
