@@ -1340,7 +1340,10 @@ try {
         assert(await weight.isVisible(),"向左移动到线宽子菜单时保留粗细列表");
         await p.mouse.move(start.x+start.width/2,start.y+start.height/2);
         const crossX=start.x+start.width/2+(targetX-start.x-start.width/2)*0.8;
-        const crossY=start.y+start.height/2+(targetY-start.y-start.height/2)*0.8;
+        // 矮窗的 3pt 位于父行上方。第二次明确朝子层底部走，并确认确实经过虚线行。
+        const crossY=start.y+start.height/2+(sub.y+sub.height-10-start.y-start.height/2)*0.8;
+        const dashRow=await branch("虚线").boundingBox();
+        assert(crossY>dashRow.y && crossY<dashRow.y+dashRow.height);
         await p.mouse.move(crossX,crossY);
         assert(await weight.isVisible(),"朝左下子层经过虚线行时保持父项");
         await weight.waitFor({state:"hidden"});

@@ -64,6 +64,11 @@ export function followBranch(event: MouseEvent<HTMLElement>) {
     }
     clear(menu);
     activate();
+  } else if (trail && !branch) {
+    // 矮窗中子层会上移，途中经过的色板行没有 data-branch，也不能抢走焦点。
+    const popup = trail.trigger.querySelector("[data-cascade]");
+    if (popup && aiming(trail, popup, event)) return true;
+    clear(menu);
   } else if (branch) {
     clear(menu);
     trails.set(menu, { trigger: branch, x: event.clientX, y: event.clientY });
