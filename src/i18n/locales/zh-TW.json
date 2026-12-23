@@ -2732,6 +2732,16 @@
     "axis": "擴充時間軸",
     "months": "{{n}} 個月",
     "axisError": "無法擴充。請檢查工作鎖定狀態與表頭右側空間。",
+    "axisFirst": "起始月",
+    "axisScale": "時間刻度",
+    "axisShift": "工作和例外日期隨起始月平移",
+    "axisApply": "套用時間軸",
+    "axisConflict": "請檢查表頭和鎖定狀態。日期超出範圍時，請先擴充時間軸或勾選平移。",
+    "ticks": {
+      "month": "月",
+      "week": "週（週一）",
+      "day": "日（週一加長）"
+    },
     "parent": "上層任務",
     "root": "無上層",
     "exportPlan": "匯出排程",

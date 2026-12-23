@@ -2732,6 +2732,16 @@
     "axis": "Extend timeline",
     "months": "{{n}} months",
     "axisError": "Check locked tasks and space to the right of the header.",
+    "axisFirst": "Start month",
+    "axisScale": "Time scale",
+    "axisShift": "Shift tasks and exceptions with the start month",
+    "axisApply": "Apply timeline",
+    "axisConflict": "Check headers and locks. If dates fall outside the timeline, extend it or shift tasks.",
+    "ticks": {
+      "month": "Month",
+      "week": "Week (Monday)",
+      "day": "Day (longer Mondays)"
+    },
     "parent": "Parent task",
     "root": "No parent",
     "exportPlan": "Export schedule",

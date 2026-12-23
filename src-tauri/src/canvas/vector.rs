@@ -102,7 +102,10 @@ impl Resources {
             }
             _ => BezPath::new(),
         };
-        let ink: vello::peniko::Brush = if let Some(g) = &i.stroke_gradient {
+        // 无描边模板允许空色值。零宽的任务条仍需描边色来填充进度和里程碑。
+        let ink: vello::peniko::Brush = if i.stroke_width == 0. && i.marker_path.is_none() {
+            Color::TRANSPARENT.into()
+        } else if let Some(g) = &i.stroke_gradient {
             let stops = [
                 color(&g.from, i.stroke_opacity)?,
                 color(&g.to, i.stroke_opacity)?,
@@ -588,4 +591,26 @@ pub(super) fn decorate(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::{render, templates, text::FakeMeasurer};
+
+    #[test]
+    fn unstroked_gantt_marker_does_not_require_an_unused_color() {
+        let doc = templates::document_of("chart_gantt").unwrap();
+        let mut line = render::render_page(&doc.pages[0], &FakeMeasurer)
+            .into_iter()
+            .find(|item| item.rotation == 90. && item.stroke_width == 0.)
+            .unwrap();
+        line.stroke.clear();
+        let mut resources = Resources::new();
+        resources.encode(&line).unwrap();
+        line.marker_path = Some("M0 0 H1 V1 Z".into());
+        assert!(resources.encode(&line).is_err());
+        line.stroke = "#abcdef".into();
+        resources.encode(&line).unwrap();
+    }
 }

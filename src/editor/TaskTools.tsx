@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, Diamond } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import type { GanttScale } from "@/lib/types/bindings/GanttScale";
 import { NumberField } from "@/components/ui/NumberField";
 import { TaskPlanDialog } from "./TaskPlanDialog";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
@@ -24,14 +26,27 @@ export function TaskTools({
 }) {
   const { t } = useTranslation();
   const [planning, setPlanning] = useState(false);
-  const [extending, setExtending] = useState(false);
-  const [axisError, setAxisError] = useState(false);
-  const months = task.months ?? 6;
   const [open, toggle] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const send = (action: TaskAction) => void editTask(action);
   const fixed = item.rotation !== 0 || item.protection?.width || item.protection?.aspect;
+  const popup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panel = popup.current;
+    const toolbar = root.current?.parentElement;
+    const stage = toolbar?.parentElement;
+    if (!open || !panel || !toolbar || !stage) return;
+    const fit = () => {
+      const bottom = Math.min(stage.getBoundingClientRect().bottom, window.innerHeight);
+      panel.style.maxHeight = Math.max(0, bottom - panel.getBoundingClientRect().top - 4) + "px";
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(stage);
+    observer.observe(toolbar);
+    return () => observer.disconnect();
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     function close(e: PointerEvent) {
@@ -134,32 +149,11 @@ export function TaskTools({
         </button>
         {open && (
           <div
+            ref={popup}
             role="group"
             aria-label={t("task.schedule")}
-            className="absolute inset-x-0 top-full mx-auto mt-1 grid w-64 max-w-full gap-2 rounded-md border bg-background p-3"
+            className="absolute inset-x-0 top-full mx-auto mt-1 grid w-72 max-w-full grid-cols-1 gap-2 overflow-auto overscroll-contain rounded-md border bg-background p-3"
           >
-            <label className="flex items-center justify-between gap-2">
-              {t("task.axis")}
-              <select className={field} value={months} disabled={extending || months >= 24}
-                onChange={async e=>{
-                  const target=Number(e.target.value);
-                  setExtending(true);
-                  setAxisError(false);
-                  try {
-                    const result=await editTask({kind:"extend",months:target});
-                    setAxisError(!result);
-                  } catch {
-                    setAxisError(true);
-                  } finally {
-                    setExtending(false);
-                  }
-                }}>
-                {[6,9,12,18,24].filter(n=>n>=months).map(n=>(
-                  <option key={n} value={n}>{t("task.months",{n})}</option>
-                ))}
-              </select>
-            </label>
-            {axisError && <p role="alert" className="text-destructive">{t("task.axisError")}</p>}
             {(["start", "end"] as const).map((kind) => (
               <label key={kind + task[kind]} className="flex items-center justify-between gap-2">
                 {t(`task.${kind}`)}
@@ -183,6 +177,7 @@ export function TaskTools({
               </label>
             ))}
             <NumberField
+              className="flex-wrap"
               label={t("task.duration")}
               value={task.duration}
               suffix={t("task.days")}
@@ -193,6 +188,7 @@ export function TaskTools({
               onCommit={(days) => send({ kind: "duration", days })}
             />
             <NumberField
+              className="flex-wrap"
               label={t("diagram.laneHeight")}
               value={task.row_height}
               min={24}
@@ -205,6 +201,7 @@ export function TaskTools({
                 {t("task.duplicate")}
               </button>
             )}
+            <AxisForm key={task.first + task.scale} task={task} editTask={editTask} />
           </div>
         )}
       </div>
@@ -230,5 +227,111 @@ export function TaskTools({
         </button>
       )}
     </div>
+  );
+}
+
+function AxisForm({ task, editTask }: { task: TaskView; editTask: EditTask }) {
+  const { t } = useTranslation();
+  const months = task.months ?? 6;
+  const current = task.first.slice(0, 7);
+  const [first, setFirst] = useState(current);
+  const [scale, setScale] = useState<GanttScale>(task.scale ?? "month");
+  const [shift, setShift] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const changed = first !== current;
+  const apply = async (action: Extract<TaskAction, { kind: "axis" | "extend" }>) => {
+    setBusy(true);
+    setError("");
+    const message = action.kind === "axis" ? t("task.axisConflict") : t("task.axisError");
+    try {
+      if (!(await editTask(action))) setError(message);
+    } catch {
+      setError(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="grid grid-cols-1 gap-2 border-t pt-2"
+      onChange={() => setError("")}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy && (changed || scale !== (task.scale ?? "month")))
+          void apply({ kind: "axis", first, scale, shift: changed && shift });
+      }}
+    >
+      <label className="flex items-center justify-between gap-2">
+        {t("task.axis")}
+        <select
+          className={field}
+          value={months}
+          disabled={busy || months >= 24}
+          onChange={(event) => void apply({ kind: "extend", months: Number(event.target.value) })}
+        >
+          {[6, 9, 12, 18, 24]
+            .filter((n) => n >= months)
+            .map((n) => (
+              <option key={n} value={n}>
+                {t("task.months", { n })}
+              </option>
+            ))}
+        </select>
+      </label>
+      <label className="flex items-center justify-between gap-2">
+        {t("task.axisFirst")}
+        <input
+          className={field}
+          type="month"
+          required
+          min="0001-01"
+          max="9998-12"
+          placeholder="YYYY-MM"
+          pattern="[0-9]{4}-[0-9]{2}"
+          value={first}
+          disabled={busy}
+          onChange={(event) => setFirst(event.target.value)}
+        />
+      </label>
+      <label className="flex items-center justify-between gap-2">
+        {t("task.axisScale")}
+        <select
+          className={field}
+          value={scale}
+          disabled={busy}
+          onChange={(event) => setScale(event.target.value as GanttScale)}
+        >
+          {(["month", "week", "day"] as const).map((unit) => (
+            <option key={unit} value={unit}>
+              {t("task.ticks." + unit)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {changed && (
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            disabled={busy}
+            checked={shift}
+            onChange={(event) => setShift(event.target.checked)}
+          />
+          {t("task.axisShift")}
+        </label>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+      <Button
+        type="submit"
+        size="sm"
+        disabled={busy || !first || (!changed && scale === (task.scale ?? "month"))}
+      >
+        {t("task.axisApply")}
+      </Button>
+    </form>
   );
 }

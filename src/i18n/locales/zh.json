@@ -2732,6 +2732,16 @@
     "axis": "扩展时间轴",
     "months": "{{n}} 个月",
     "axisError": "无法扩展。请检查任务锁定状态和表头右侧空间。",
+    "axisFirst": "起始月",
+    "axisScale": "时间刻度",
+    "axisShift": "任务和例外日期随起始月平移",
+    "axisApply": "应用时间轴",
+    "axisConflict": "请检查表头和锁定状态。日期越界时，请先扩展时间轴或勾选平移。",
+    "ticks": {
+      "month": "月",
+      "week": "周（周一）",
+      "day": "日（周一加长）"
+    },
     "parent": "上级任务",
     "root": "无上级",
     "exportPlan": "导出排期",
