@@ -38,18 +38,54 @@ try {
     await p.goto(url);
     await tab.click();
     await bar.waitFor();
-    for (const width of [1440, 820, 1100, 1440]) {
-      await p.setViewportSize({ width, height: 900 });
-      const b = await bar.boundingBox();
-      const c = await canvas.boundingBox();
+    // 侧栏跨过收展断点时可能正好重排。必须在同一帧测量两个矩形，还要检查中间帧。
+    const bounds = () =>
+      bar.evaluate((el) => {
+        const viewport = document.querySelector("[data-canvas-viewport]").getBoundingClientRect();
+        const rect = el.getBoundingClientRect();
+        return {
+          width: rect.width,
+          height: rect.height,
+          left: rect.left - viewport.left,
+          right: viewport.right - rect.right,
+          top: rect.top - viewport.top,
+          bottom: viewport.bottom - rect.bottom,
+        };
+      });
+    const check = (b, width) => {
       assert.equal(b.width, 89);
       assert.equal(b.height, 40);
       assert.ok(
-        b.x >= c.x &&
-          b.y >= c.y &&
-          b.x + b.width < c.x + c.width &&
-          b.y + b.height < c.y + c.height,
+        b.left >= 0 && b.top >= 0 && b.right > 0 && b.bottom > 0,
+        JSON.stringify({ width, b }),
       );
+    };
+    for (const width of [1440, 820, 959, 960, 1100, 440, 480, 595, 1440, 820, 1440]) {
+      await p.setViewportSize({ width, height: 900 });
+      const first = await bounds();
+      if (first.width) check(first, width);
+      await p.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      if (width === 440) {
+        await bar.waitFor({ state: "hidden" });
+        assert.equal(await bar.count(), 1);
+        continue;
+      }
+      await bar.waitFor({ state: "visible" });
+      check(await bounds(), width);
+      if (width === 480 || width === 595) {
+        await assistant.hover();
+        const tip = assistant.locator("span");
+        await tip.waitFor({ state: "visible" });
+        assert(
+          await tip.evaluate(
+            (el) =>
+              el.getBoundingClientRect().left >=
+              document.querySelector("[data-canvas-viewport]").getBoundingClientRect().left,
+          ),
+        );
+      }
     }
     await wand.hover();
     await wand.locator("span").waitFor();

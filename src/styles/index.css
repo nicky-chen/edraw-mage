@@ -689,3 +689,14 @@ body:has([data-present]),
 [data-editor-stage][data-dock-bottom]:has(> [role="toolbar"].top-7) [data-canvas-quick-tools] {
   display: none;
 }
+
+/* 侧栏随媒体查询收起前，画布可能先缩窄一帧。标尺、右侧间距及按钮都要放得下。 */
+@container (max-width: 9rem) {
+  [data-canvas-quick-tools] { display: none; }
+}
+@container (max-width: 17rem) {
+  .canvas-quick-action > span {
+    max-width: calc(100cqw - 4rem);
+    overflow-wrap: anywhere;
+  }
+}
