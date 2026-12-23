@@ -426,7 +426,8 @@ pub fn pyramid(page: &Page, ids: &[String], action: TierAction) -> Option<ops::C
             ShapeKind::Trapezoid
         };
         let inset = increment / (2. * width);
-        s.outline = (i > 0).then(|| format!("M{inset:.6} 0 H{:.6} L1 1 H0 Z", 1. - inset));
+        s.outline =
+            (i > 0).then(|| format!("M{inset:.6} 0 H{:.6} L1 1 H0 Z", 1. - inset).into_boxed_str());
         for e in &page.elements {
             let Element::Connector(line) = e else {
                 continue;

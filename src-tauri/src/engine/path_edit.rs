@@ -432,7 +432,7 @@ pub fn plan(
         let local = view.map(w, h, geom::to_local(b, p));
         Point::new(local.x / w, local.y / h)
     });
-    result.outline = Some(stencil::emit_unit(&normalized));
+    result.outline = Some(stencil::emit_unit(&normalized).into_boxed_str());
     result.stencil = None;
     result.shape = ShapeKind::Rectangle;
     Ok((preview, Some(result)))

@@ -451,7 +451,7 @@ pub struct ShapeElement {
     /// 图形自带的单位框路径，优先于库符号和内置替身。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub outline: Option<String>,
+    pub outline: Option<Box<str>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub task: Option<Box<super::gantt::TaskBar>>,

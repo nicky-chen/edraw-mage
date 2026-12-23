@@ -371,7 +371,7 @@ fn edit_coordinate(s: &mut ShapeElement, key: &str, v: f64) -> AppResult<()> {
         } else {
             p.y = value
         }
-        s.outline = Some(stencil::emit_unit(&cmds));
+        s.outline = Some(stencil::emit_unit(&cmds).into_boxed_str());
     } else {
         return Err(invalid());
     }

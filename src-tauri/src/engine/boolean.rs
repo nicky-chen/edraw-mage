@@ -149,7 +149,7 @@ fn shape_for(result: Region, source: &ShapeElement, with_text: bool) -> Option<S
         shape.base.note_content = source.base.note_content.clone();
         shape.base.attachments = source.base.attachments.clone();
     }
-    shape.outline = Some(stencil::emit_unit(&cmds));
+    shape.outline = Some(stencil::emit_unit(&cmds).into_boxed_str());
     Some(shape)
 }
 

@@ -368,7 +368,7 @@ impl Geometry {
     /// 退回内置的 `shape`（按替身画，内容不丢）。没引用符号包的元素就是它自己的 `shape`。
     pub fn of(shape: &ShapeElement) -> Self {
         if let Some(path) = &shape.outline {
-            return Self::Path(Arc::from(path.as_str()));
+            return Self::Path(Arc::from(path.as_ref()));
         }
         match shape
             .stencil
