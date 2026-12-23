@@ -1580,6 +1580,7 @@ pub fn handle_connector_insert(
             lane_divider: None,
             topic_relation: None,
             detached_dirs: None,
+            parallel: None,
             samples: Vec::new(),
         });
         // 新连接线进当前层
@@ -1705,6 +1706,7 @@ fn connected_change(
         lane_divider: None,
         topic_relation: None,
         detached_dirs: None,
+        parallel: None,
         samples: Vec::new(),
     };
     // 新图形和这条连接线都进当前层

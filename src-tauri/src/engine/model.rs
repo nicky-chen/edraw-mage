@@ -636,6 +636,18 @@ pub struct ConnectorElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub detached_dirs: Option<[Option<Point>; 2]>,
+    // 仅显式分线时写入。普通手工折点没有自动布局关系。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub parallel: Option<ParallelLane>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ParallelLane.ts")]
+pub struct ParallelLane {
+    pub bundle: String,
+    pub order: u32,
+    pub spacing: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -2001,6 +2013,7 @@ mod tests {
             lane_divider: None,
             topic_relation: None,
             detached_dirs: None,
+            parallel: None,
             samples: Vec::new(),
         });
         let json = serde_json::to_string(&connector).expect("serialize");
@@ -2062,6 +2075,7 @@ mod tests {
             lane_divider: None,
             topic_relation: None,
             detached_dirs: None,
+            parallel: None,
             samples: Vec::new(),
         };
         let json = serde_json::to_value(&connector).expect("serialize");
@@ -2208,6 +2222,7 @@ mod tests {
                     lane_divider: None,
                     topic_relation: None,
                     detached_dirs: None,
+                    parallel: None,
                     samples: Vec::new(),
                 }),
             ],
@@ -2399,6 +2414,7 @@ mod tests {
                 lane_divider: None,
                 topic_relation: None,
                 detached_dirs: None,
+                parallel: None,
                 samples: Vec::new(),
             }),
         ] {

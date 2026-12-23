@@ -1,4 +1,5 @@
-//! 显式整理同端连线。只生成普通可编辑折点，不引入第二套显示路径。
+//! 显式整理同端连线。自动布局与手工路线共用可编辑折点。
+mod follow;
 use super::{axis_dir, edit::RouteDrag, flatten, Bounds, ConnectorKind, Point};
 use crate::{
     engine::{
@@ -9,6 +10,7 @@ use crate::{
     },
     error::{AppError, AppResult},
 };
+pub(crate) use follow::{settle, Plan};
 
 fn editable<'a>(page: &Page, e: &'a Element) -> Option<&'a ConnectorElement> {
     let Element::Connector(c) = e else {
@@ -24,9 +26,16 @@ fn editable<'a>(page: &Page, e: &'a Element) -> Option<&'a ConnectorElement> {
     .then_some(c)
 }
 
+fn same_terminals(first: &ConnectorElement, c: &ConnectorElement) -> bool {
+    c.base.layer_id == first.base.layer_id
+        && c.connector == first.connector
+        && ((c.start == first.start && c.end == first.end)
+            || (c.start == first.end && c.end == first.start))
+}
+
 fn bundle<'a>(page: &'a Page, selected: &[&'a Element]) -> Option<Vec<&'a ConnectorElement>> {
     let first = editable(page, selected.first()?)?;
-    if !first.waypoints.is_empty() {
+    if first.parallel.is_none() && !first.waypoints.is_empty() {
         return None;
     }
     let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =
@@ -39,16 +48,22 @@ fn bundle<'a>(page: &'a Page, selected: &[&'a Element]) -> Option<Vec<&'a Connec
     }
     let same = |e: &'a Element| {
         editable(page, e).filter(|c| {
-            c.base.layer_id == first.base.layer_id
-                && c.connector == first.connector
-                && c.waypoints.is_empty()
-                && ((c.start == first.start && c.end == first.end)
-                    || (c.start == first.end && c.end == first.start))
+            same_terminals(first, c)
+                && match (&first.parallel, &c.parallel) {
+                    (Some(a), Some(b)) => a.bundle == b.bundle,
+                    (None, None) => c.waypoints.is_empty(),
+                    _ => false,
+                }
         })
     };
     // 单选可以解开完全重叠、无法逐条点取的线。多选只处理显式选中的同一束。
-    let lines: Vec<_> = if selected.len() == 1 {
-        page.elements.iter().filter_map(same).collect()
+    let mut lines: Vec<_> = if selected.len() == 1 {
+        if let Some(lane) = &first.parallel {
+            // 单选已分开的线时按整束改间距，不能把锁住的同伴落下。
+            page.elements.iter().filter(|e| matches!(e,Element::Connector(c) if c.parallel.as_ref().is_some_and(|p|p.bundle == lane.bundle))).map(same).collect::<Option<_>>()?
+        } else {
+            page.elements.iter().filter_map(same).collect()
+        }
     } else {
         selected.iter().map(|e| same(e)).collect::<Option<_>>()?
     };
@@ -63,6 +78,9 @@ fn bundle<'a>(page: &'a Page, selected: &[&'a Element]) -> Option<Vec<&'a Connec
     {
         return None;
     }
+    if first.parallel.is_some() {
+        lines.sort_by_key(|line| line.parallel.as_ref().map(|p| p.order));
+    }
     Some(lines)
 }
 
@@ -71,7 +89,9 @@ pub(crate) fn options(page: &Page, selected: &[&Element]) -> (Option<u32>, Optio
         return (None, None);
     }
     let reset = selected.iter().any(|e| {
-        editable(page, e).is_some_and(|c| !c.waypoints.is_empty() || c.detached_dirs.is_some())
+        editable(page, e).is_some_and(|c| {
+            c.parallel.is_some() || !c.waypoints.is_empty() || c.detached_dirs.is_some()
+        })
     });
     (
         bundle(page, selected).map(|lines| lines.len() as u32),
@@ -88,11 +108,14 @@ pub(crate) fn edit(
         let updated: Vec<_> = selected
             .iter()
             .filter_map(|e| editable(page, e))
-            .filter(|c| !c.waypoints.is_empty() || c.detached_dirs.is_some())
+            .filter(|c| {
+                c.parallel.is_some() || !c.waypoints.is_empty() || c.detached_dirs.is_some()
+            })
             .map(|c| {
                 let mut copy = c.clone();
                 copy.waypoints.clear();
                 copy.detached_dirs = None;
+                copy.parallel = None;
                 Element::Connector(copy)
             })
             .collect();
@@ -104,14 +127,31 @@ pub(crate) fn edit(
     let Some(lines) = bundle(page, selected) else {
         return Ok(ops::ChangeSet::default());
     };
-    let changes = layout(page, &lines, f64::from(spacing)).ok_or_else(|| {
+    let mut changes = layout(page, &lines, f64::from(spacing)).ok_or_else(|| {
         AppError::InvalidInput("没有足够空间分开连线，请减小间距或移开障碍".into())
     })?;
+    if changes.iter().zip(&lines).all(|(e,old)| matches!(e,Element::Connector(c)
+        if c.parallel.as_ref().is_some_and(|lane|lane.spacing==spacing) && c.waypoints == old.waypoints)) {
+        return Ok(ops::ChangeSet::default());
+    }
+    let id = crate::engine::model::new_id();
+    for (i, element) in changes.iter_mut().enumerate() {
+        if let Element::Connector(c) = element {
+            c.parallel = Some(crate::engine::model::ParallelLane {
+                bundle: id.clone(),
+                order: i as u32,
+                spacing,
+            });
+        }
+    }
     ops::update_elements(page, &changes)
 }
 
 fn layout(page: &Page, lines: &[&ConnectorElement], spacing: f64) -> Option<Vec<Element>> {
-    let first = lines[0];
+    // 用当前两端重新布一条基准线。上次分线的折点不能再作为偏移基准。
+    let mut guide = lines[0].clone();
+    guide.waypoints.clear();
+    let first = &guide;
     let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =
         (&first.start, &first.end)
     else {
@@ -189,9 +229,7 @@ fn layout(page: &Page, lines: &[&ConnectorElement], spacing: f64) -> Option<Vec<
                 complete = false;
                 break;
             }
-            if !keep_auto {
-                updated.push(Element::Connector(copy));
-            }
+            updated.push(Element::Connector(copy));
         }
         if complete && !updated.is_empty() {
             return Some(updated);
@@ -282,6 +320,7 @@ mod tests {
                 lane_divider: None,
                 topic_relation: None,
                 detached_dirs: None,
+                parallel: None,
                 samples: vec![],
             };
             if n % 2 == 1 {
@@ -304,6 +343,182 @@ mod tests {
     fn path(page: &Page, idx: usize) -> Vec<Point> {
         flatten(&render::route_of(page, line(&page.elements[idx])), 33)
     }
+    fn separated(kind: ConnectorKind) -> Document {
+        let mut doc = sample(kind, 3);
+        let page = &doc.pages[0];
+        edit(page, &[&page.elements[2]], Some(16))
+            .unwrap()
+            .apply(&mut doc)
+            .unwrap();
+        doc
+    }
+
+    #[test]
+    fn preview_matches_saved_lanes_after_moving_one_end_and_undo() {
+        use crate::engine::{flow_routing::Preview, history::History};
+        for kind in [
+            ConnectorKind::Orthogonal,
+            ConnectorKind::Straight,
+            ConnectorKind::Curved,
+            ConnectorKind::Bezier,
+        ] {
+            let mut doc = separated(kind);
+            let mut history = History::new();
+            let page = &mut doc.pages[0];
+            let before = page.clone();
+            history.begin_gesture(page);
+            let plan = Preview::new(page, &["b"].into_iter().collect()).unwrap();
+            let Element::Shape(node) = &mut page.elements[1] else {
+                panic!()
+            };
+            node.base.x += 80.;
+            node.base.y += 100.;
+            let routes = plan.routes(page, &before.elements, None);
+            assert_eq!(routes.len(), 3, "{kind:?}");
+            assert!(history.end_gesture(page, 0));
+            for (slot, route) in routes {
+                assert_eq!(flatten(&route, 33), path(page, slot));
+            }
+            assert_ne!(
+                line(&page.elements[2]).waypoints,
+                line(&before.elements[2]).waypoints
+            );
+            let mid = |slot| {
+                super::super::polyline_midpoint(&path(page, slot))
+                    .unwrap()
+                    .0
+            };
+            for slot in [2, 4] {
+                // 折线中间是竖直平行段，按垂直于该段的距离量间距。两条线的弧长中点会错开。
+                let distance = if kind == ConnectorKind::Orthogonal {
+                    let points = path(page, slot);
+                    assert_eq!(points[1].x, points[2].x);
+                    (points[1].x - path(page, 3)[1].x).abs()
+                } else {
+                    mid(slot).dist(mid(3))
+                };
+                assert!(
+                    (distance - 16.).abs() < 0.1,
+                    "{kind:?} {:?} {:?}",
+                    path(page, slot),
+                    path(page, 3)
+                );
+            }
+            let expected = page.clone();
+            history.undo(&mut doc).unwrap();
+            assert_eq!(doc.pages[0], before);
+            history.redo(&mut doc).unwrap();
+            assert_eq!(doc.pages[0], expected);
+        }
+    }
+
+    #[test]
+    fn moving_custom_port_recomputes_the_bundle_without_moving_the_node() {
+        use crate::engine::{history::History, model::CustomPort};
+        let mut doc = sample(ConnectorKind::Straight, 3);
+        let page = &mut doc.pages[0];
+        let Element::Shape(a) = &mut page.elements[0] else {
+            panic!()
+        };
+        a.ports.push(CustomPort {
+            x: 1.,
+            y: 0.5,
+            name: None,
+        });
+        for e in &mut page.elements[2..] {
+            let Element::Connector(c) = e else { panic!() };
+            c.start = port("a", 4);
+            c.end = port("b", 3);
+        }
+        edit(page, &[&page.elements[2]], Some(16))
+            .unwrap()
+            .apply(&mut doc)
+            .unwrap();
+        let page = &mut doc.pages[0];
+        let mut history = History::new();
+        history.begin_gesture(page);
+        let Element::Shape(a) = &mut page.elements[0] else {
+            panic!()
+        };
+        a.ports[0].y = 0.9;
+        assert!(history.end_gesture(page, 0));
+        let p = line(&page.elements[2]).waypoints[0];
+        let q = line(&page.elements[4]).waypoints[0];
+        assert!((p.dist(q) - 32.).abs() < 0.01);
+        assert!(p.lerp(q, 0.5).dist(Point::new(240., 116.)) < 0.01);
+    }
+
+    #[test]
+    fn manual_route_changes_release_only_edited_line() {
+        use crate::engine::history::History;
+        for action in 0..4 {
+            let mut doc = separated(ConnectorKind::Orthogonal);
+            let page = &mut doc.pages[0];
+            let mut history = History::new();
+            history.begin_gesture(page);
+            let Element::Connector(c) = &mut page.elements[2] else {
+                panic!()
+            };
+            match action {
+                0 => c.waypoints = vec![Point::new(170., 220.)],
+                1 => c.end = port("b", 2),
+                2 => {
+                    c.start = Endpoint::Free {
+                        point: Point::new(90., 210.),
+                    }
+                }
+                _ => c.connector = ConnectorKind::Straight,
+            }
+            assert!(history.end_gesture(page, 0));
+            let manual = page.elements[2].clone();
+            assert!(line(&manual).parallel.is_none());
+            assert!(line(&page.elements[3]).parallel.is_some());
+            history.begin_gesture(page);
+            let Element::Shape(node) = &mut page.elements[1] else {
+                panic!()
+            };
+            node.base.x += 80.;
+            history.end_gesture(page, 0);
+            assert_eq!(manual, page.elements[2]);
+            history.undo(&mut doc).unwrap();
+            history.undo(&mut doc).unwrap();
+            assert!(line(&doc.pages[0].elements[2]).parallel.is_some());
+        }
+    }
+
+    #[test]
+    fn copy_and_respace_keep_bundles_independent_and_skip_locked_lines() {
+        let mut doc = separated(ConnectorKind::Straight);
+        let page = &mut doc.pages[0];
+        assert!(edit(page, &[&page.elements[3]], Some(16))
+            .unwrap()
+            .is_empty());
+        let copies = ops::clone_elements(page, &page.elements, 0., 220.);
+        let group = |e: &Element| line(e).parallel.as_ref().unwrap().bundle.clone();
+        assert_ne!(group(&page.elements[2]), group(&copies[2]));
+        assert_eq!(group(&copies[2]), group(&copies[4]));
+        let loose = ops::clone_elements(page, &page.elements[2..], 0., 120.);
+        assert!(loose.iter().all(|e| line(e).parallel.is_none()));
+        page.elements.extend(copies);
+        let change = edit(page, &[&page.elements[4]], Some(24)).unwrap();
+        change.apply(&mut doc).unwrap();
+        let page = &mut doc.pages[0];
+        assert_eq!(
+            line(&page.elements[2]).parallel.as_ref().unwrap().spacing,
+            24
+        );
+        assert_eq!(
+            line(&page.elements[7]).parallel.as_ref().unwrap().spacing,
+            16
+        );
+        let Element::Connector(c) = &mut page.elements[4] else {
+            panic!()
+        };
+        c.base.locked = true;
+        assert_eq!(options(page, &[&page.elements[2]]).0, None);
+        assert!(Plan::new(page, &["a"].into_iter().collect()).is_empty());
+    }
+
     #[test]
     fn reverse_lines_separate_in_screen_order_and_undo_together() {
         for kind in [
@@ -322,6 +537,7 @@ mod tests {
             for i in 2..5 {
                 let mut after = line(&page.elements[i]).clone();
                 after.waypoints.clear();
+                assert!(after.parallel.take().is_some());
                 assert_eq!(&after, line(&before.elements[i]));
                 let points = path(page, i);
                 let center = super::super::polyline_midpoint(&points).unwrap().0;
@@ -331,7 +547,7 @@ mod tests {
                 );
             }
             let chosen: Vec<_> = page.elements[2..].iter().collect();
-            assert_eq!(options(page, &chosen), (None, Some(true)));
+            assert_eq!(options(page, &chosen), (Some(3), Some(true)));
             let reset = edit(page, &chosen, None).unwrap();
             reset.apply(&mut doc).unwrap();
             assert_eq!(doc.pages[0], before);
@@ -391,10 +607,11 @@ mod tests {
             let plan = edit(page, &[&page.elements[2]], Some(16));
             if y == 70. {
                 let change = plan.unwrap();
-                assert_eq!(change.elements.len(), 1);
-                assert!(line(change.elements[0].after.as_ref().unwrap())
-                    .waypoints
+                assert_eq!(change.elements.len(), 2);
+                assert!(change
+                    .elements
                     .iter()
+                    .flat_map(|entry| line(entry.after.as_ref().unwrap()).waypoints.iter())
                     .any(|p| p.y > 110.));
             } else {
                 assert!(plan.is_err());

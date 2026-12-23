@@ -3,6 +3,7 @@ import type { ConnectorKind } from "./ConnectorKind";
 import type { ElementBase } from "./ElementBase";
 import type { Endpoint } from "./Endpoint";
 import type { LineStyle } from "./LineStyle";
+import type { ParallelLane } from "./ParallelLane";
 import type { Point } from "./Point";
 import type { TextProps } from "./TextProps";
 
@@ -23,4 +24,4 @@ samples: Array<Point>,
 /**
  * 新插入的连接线在页面上的添加次序。旧线没有次序时按绘制顺序。
  */
-added?: number, lane_divider?: boolean, topic_relation?: boolean, detached_dirs?: [Point | null, Point | null], };
+added?: number, lane_divider?: boolean, topic_relation?: boolean, detached_dirs?: [Point | null, Point | null], parallel?: ParallelLane, };

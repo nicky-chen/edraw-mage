@@ -447,6 +447,7 @@ impl Cell<'_, '_> {
             lane_divider: None,
             topic_relation: None,
             detached_dirs: None,
+            parallel: None,
             text: (!text.content.is_empty()).then_some(text),
             style: LineStyle {
                 color: line.color,

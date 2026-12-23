@@ -1907,6 +1907,7 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
         .map(|element| (element.base().id.as_str(), new_id()))
         .collect();
     let mut series_of = HashMap::new();
+    let mut bundles = HashMap::new();
     use super::diagram_parts::PartRole;
     // 单独再制卡片仍可拖回原看板。连列复制时副本独立。
     let part_series: HashMap<_, _> = elements
@@ -1991,6 +1992,19 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
                                     }
                                 }
                             }
+                        }
+                    }
+                    if let Some(lane) = &mut connector.parallel {
+                        if matches!(
+                            (&connector.start, &connector.end),
+                            (Endpoint::Port { .. }, Endpoint::Port { .. })
+                        ) {
+                            lane.bundle = bundles
+                                .entry(lane.bundle.clone())
+                                .or_insert_with(new_id)
+                                .clone();
+                        } else {
+                            connector.parallel = None;
                         }
                     }
                     &mut connector.base
@@ -2820,6 +2834,7 @@ mod tests {
             lane_divider: None,
             topic_relation: None,
             detached_dirs: None,
+            parallel: None,
             samples: Vec::new(),
         })
     }
@@ -3099,6 +3114,7 @@ mod tests {
             lane_divider: None,
             topic_relation: None,
             detached_dirs: None,
+            parallel: None,
             samples: Vec::new(),
         })
     }

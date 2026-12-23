@@ -7,7 +7,7 @@ use super::{
     ops::ChangeSet,
     ports::{self, PortTable},
     render::{indexed_route, RouteIndex},
-    routing::Route,
+    routing::{parallel, Route},
     shape_numbers::ShapeNumbers,
     templates,
 };
@@ -15,13 +15,19 @@ use std::collections::{HashMap, HashSet};
 
 fn eligible(page: &Page, e: &Element) -> bool {
     matches!(e, Element::Connector(c)
-        if c.connector == ConnectorKind::Orthogonal && c.avoid && c.waypoints.is_empty()
+        if c.connector == ConnectorKind::Orthogonal && c.avoid && c.waypoints.is_empty() && c.parallel.is_none()
         && c.base.protection.is_empty() && !layers::is_locked(page, e) && !layers::is_hidden(page, e))
 }
 
 fn geometry(e: &Element) -> (f64, f64, f64, f64, f64, bool, bool) {
     let b = e.base();
     (b.x, b.y, b.width, b.height, b.rotation, b.flip_h, b.flip_v)
+}
+
+fn endpoint_changed(a: &Element, b: &Element) -> bool {
+    geometry(a) != geometry(b)
+        || matches!((a,b),(Element::Shape(x),Element::Shape(y))
+        if x.ports != y.ports || x.shape != y.shape || x.stencil != y.stencil || x.outline != y.outline)
 }
 
 // 旧模板用固定端口表示默认走向。仅认原编号、原起终点、原端口完全相符的线。
@@ -195,6 +201,7 @@ fn scope(page: &Page, local: Option<&HashSet<&str>>) -> Vec<ScopedEdge> {
 pub(super) struct Preview {
     nodes: Vec<usize>,
     edges: Vec<ScopedEdge>,
+    parallel: parallel::Plan,
 }
 
 impl Preview {
@@ -207,16 +214,28 @@ impl Preview {
             .iter()
             .enumerate()
             .filter_map(|(slot, e)| {
-                (matches!(e, Element::Shape(_)) && moving.contains(e.base().id.as_str()))
+                (!matches!(e, Element::Connector(_)) && moving.contains(e.base().id.as_str()))
                     .then_some(slot)
             })
             .collect();
         if nodes.is_empty() {
             return None;
         }
+        let parallel = parallel::Plan::new(page, moving);
         let local = (page.elements.len() >= LOCAL_THRESHOLD).then_some(moving);
-        let edges = scope(page, local);
-        (!edges.is_empty()).then_some(Self { nodes, edges })
+        let edges = if nodes
+            .iter()
+            .any(|&i| matches!(page.elements[i], Element::Shape(_)))
+        {
+            scope(page, local)
+        } else {
+            Vec::new()
+        };
+        (!edges.is_empty() || !parallel.is_empty()).then_some(Self {
+            nodes,
+            edges,
+            parallel,
+        })
     }
 
     pub(super) fn affected(&self) -> impl Iterator<Item = usize> + '_ {
@@ -241,12 +260,21 @@ impl Preview {
             .iter()
             .filter_map(|&slot| {
                 let (a, b) = (&before[slot], &page.elements[slot]);
-                (a.base().id == b.base().id && geometry(a) != geometry(b))
+                (a.base().id == b.base().id && endpoint_changed(a, b))
                     .then_some(b.base().id.as_str())
             })
             .collect();
         if moved.is_empty() {
             return HashMap::new();
+        }
+        let mut preview: HashMap<_, _> = self
+            .parallel
+            .updates(page, &moved)
+            .into_iter()
+            .map(|(i, c)| (i, indexed_route(page, &c, index)))
+            .collect();
+        if self.edges.is_empty() {
+            return preview;
         }
         let local = (page.elements.len() >= LOCAL_THRESHOLD).then_some(&moved);
         let subset;
@@ -257,19 +285,28 @@ impl Preview {
         } else {
             &self.edges
         };
-        solve(page, slots, index)
-            .into_iter()
-            .map(|(i, c)| (i, Route::Polyline(c.points)))
-            .collect()
+        preview.extend(
+            solve(page, slots, index)
+                .into_iter()
+                .map(|(i, c)| (i, Route::Polyline(c.points))),
+        );
+        preview
     }
 }
 
 pub(crate) fn settle(page: &mut Page, change: &ChangeSet) -> bool {
-    let moved = change.elements.iter().any(|entry| {
-        matches!((&entry.before,&entry.after),
-        (Some(a @ Element::Shape(_)),Some(b @ Element::Shape(_))) if geometry(a)!=geometry(b))
-    });
-    moved && reroute(page, Some(change))
+    let mut shape_moved = false;
+    let mut moved = HashSet::new();
+    for entry in &change.elements {
+        if let (Some(a), Some(b)) = (&entry.before, &entry.after) {
+            if !matches!(b, Element::Connector(_)) && endpoint_changed(a, b) {
+                shape_moved |= matches!(b, Element::Shape(_));
+                moved.insert(entry.id.as_str());
+            }
+        }
+    }
+    let ports_changed = shape_moved && reroute(page, Some(change));
+    parallel::settle(page, change, &moved) || ports_changed
 }
 
 #[derive(Clone, Copy, PartialEq)]

@@ -3068,6 +3068,7 @@ mod tests {
             lane_divider: None,
             topic_relation: None,
             detached_dirs: None,
+            parallel: None,
             samples: Vec::new(),
         }
     }
@@ -3858,6 +3859,7 @@ mod tests {
             lane_divider: None,
             topic_relation: None,
             detached_dirs: None,
+            parallel: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();
@@ -3946,6 +3948,7 @@ mod tests {
             lane_divider: None,
             topic_relation: None,
             detached_dirs: None,
+            parallel: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();

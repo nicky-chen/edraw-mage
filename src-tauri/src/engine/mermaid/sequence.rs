@@ -540,6 +540,7 @@ impl Builder<'_> {
                 lane_divider: None,
                 topic_relation: None,
                 detached_dirs: None,
+                parallel: None,
                 samples: Vec::new(),
             }));
         }
