@@ -135,6 +135,7 @@ fn divider(page: &Page, rows: &[&ElementBase], at: Point) -> Option<ops::ChangeS
         added: Some(ops::next_connector_order(page)),
         lane_divider: Some(true),
         topic_relation: None,
+        detached_dirs: None,
     });
     let mut after = page.elements.clone();
     let last = after

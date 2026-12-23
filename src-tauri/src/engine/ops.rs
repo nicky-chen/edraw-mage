@@ -1762,6 +1762,11 @@ pub fn rotate_element(element: &Element, center: Point, degrees: f64) -> Element
             map_connector_points(connector, true, |point| {
                 rotate_point(point, center, degrees)
             });
+            if let Some(dirs) = &mut connector.detached_dirs {
+                for direction in dirs.iter_mut().flatten() {
+                    *direction = rotate_point(*direction, Point::ZERO, degrees);
+                }
+            }
         }
         Element::Image(image) => rotate_base(&mut image.base, center, degrees),
     }
@@ -2800,6 +2805,7 @@ mod tests {
             added: None,
             lane_divider: None,
             topic_relation: None,
+            detached_dirs: None,
             samples: Vec::new(),
         })
     }
@@ -3078,6 +3084,7 @@ mod tests {
             added: None,
             lane_divider: None,
             topic_relation: None,
+            detached_dirs: None,
             samples: Vec::new(),
         })
     }

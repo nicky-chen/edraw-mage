@@ -618,6 +618,10 @@ pub struct ConnectorElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub topic_relation: Option<bool>,
+    // 整线平移后的自由线保留原有布线。曲线保存原端口切向，折线的转角放在 waypoints。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub detached_dirs: Option<[Option<Point>; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -1982,6 +1986,7 @@ mod tests {
             added: None,
             lane_divider: None,
             topic_relation: None,
+            detached_dirs: None,
             samples: Vec::new(),
         });
         let json = serde_json::to_string(&connector).expect("serialize");
@@ -2042,6 +2047,7 @@ mod tests {
             added: None,
             lane_divider: None,
             topic_relation: None,
+            detached_dirs: None,
             samples: Vec::new(),
         };
         let json = serde_json::to_value(&connector).expect("serialize");
@@ -2187,6 +2193,7 @@ mod tests {
                     added: None,
                     lane_divider: None,
                     topic_relation: None,
+                    detached_dirs: None,
                     samples: Vec::new(),
                 }),
             ],
@@ -2377,6 +2384,7 @@ mod tests {
                 added: None,
                 lane_divider: None,
                 topic_relation: None,
+                detached_dirs: None,
                 samples: Vec::new(),
             }),
         ] {

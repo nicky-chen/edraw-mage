@@ -246,6 +246,7 @@ pub fn insert(
         added: None,
         lane_divider: None,
         topic_relation: None,
+        detached_dirs: None,
     };
     let mut elements = [Element::Shape(node), Element::Connector(line)];
     for e in &mut elements {
@@ -320,6 +321,7 @@ pub fn relate(page: &Page, ids: &[String], target: &str) -> Option<ops::ChangeSe
         added: None,
         lane_divider: None,
         topic_relation: Some(true),
+        detached_dirs: None,
     });
     layers::assign_target(page, &mut line);
     Some(ops::insert_elements(page, &[line]))

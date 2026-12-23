@@ -179,6 +179,13 @@ try {
     }
     const reverted = await drag([-35, 86], [-12, 140], true);
     assert.deepEqual(item(reverted).ends, item(detached).ends);
+    // 单独抓端点仍能接回，整线即使压回两个连接点也不会重连。
+    const reconnected = await drag([-91, 86], [-120, 0]);
+    assert.deepEqual(reconnected.selection.bound_ends, [true, false]);
+    await key(mod + "+z", "undo");
+    const exact = await drag([-35, 86], [-64, 0]);
+    assert.deepEqual(exact.selection.bound_ends, [false, false]);
+    await key(mod + "+z", "undo");
     const restored = await drag([-35, 86], [-63, 2]);
     assert.deepEqual(restored.selection.bound_ends, [false, false]);
     for (const [i, from] of [start, end].entries()) {

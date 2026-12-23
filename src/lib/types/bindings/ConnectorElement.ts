@@ -23,4 +23,4 @@ samples: Array<Point>,
 /**
  * 新插入的连接线在页面上的添加次序。旧线没有次序时按绘制顺序。
  */
-added?: number, lane_divider?: boolean, topic_relation?: boolean, };
+added?: number, lane_divider?: boolean, topic_relation?: boolean, detached_dirs?: [Point | null, Point | null], };

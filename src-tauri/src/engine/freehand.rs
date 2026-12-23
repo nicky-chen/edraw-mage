@@ -156,6 +156,7 @@ pub fn change_kind(
         }
         _ => {}
     }
+    connector.detached_dirs = None;
     connector.connector = kind;
 }
 

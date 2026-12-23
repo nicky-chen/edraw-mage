@@ -722,6 +722,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     added: Some(ops::next_connector_order(page)),
                     lane_divider: None,
                     topic_relation: None,
+                    detached_dirs: None,
                     samples: Vec::new(),
                 });
                 // 新连接线进当前层
@@ -1472,7 +1473,7 @@ pub(crate) fn translate_wire(page: &Page, original: &Element, delta: Point) -> E
     if delta == Point::ZERO || locked == [true, true] {
         return original.clone();
     }
-    let (start, end, _, _) = render::connector_ends(&page.elements, line);
+    let (start, end, first, last) = render::connector_ends(&page.elements, line);
     let mut moved = ops::move_element(original, delta.x, delta.y);
     let Element::Connector(wire) = &mut moved else {
         unreachable!()
@@ -1487,18 +1488,24 @@ pub(crate) fn translate_wire(page: &Page, original: &Element, delta: Point) -> E
             point: end.add(delta),
         };
     }
-    if wire.connector == ConnectorKind::Orthogonal
-        && locked == [false, false]
-        && (matches!(line.start, Endpoint::Port { .. })
-            || matches!(line.end, Endpoint::Port { .. }))
-    {
-        if let routing::Route::Polyline(points) = render::route_of(page, line) {
-            if points.len() > 2 {
-                wire.waypoints = points[1..points.len() - 1]
-                    .iter()
-                    .map(|point| point.add(delta))
-                    .collect();
+    if locked == [false, false] && line.detached_dirs.is_none() {
+        match line.connector {
+            ConnectorKind::Curved if first.is_some() || last.is_some() => {
+                wire.detached_dirs = Some([first, last]);
             }
+            ConnectorKind::Orthogonal => {
+                // 空的折点列表也可能是一条跨过新障碍的水平线，应原样移动。
+                if let routing::Route::Polyline(points) = render::route_of(page, line) {
+                    if points.len() >= 2 {
+                        wire.detached_dirs = Some([None, None]);
+                        wire.waypoints = points[1..points.len() - 1]
+                            .iter()
+                            .map(|point| point.add(delta))
+                            .collect();
+                    }
+                }
+            }
+            _ => {}
         }
     }
     moved
@@ -2183,6 +2190,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 .flatten();
             let creating = matches!(gesture, Gesture::Connect { .. });
             if let Some(connector) = connector_of_mut(editor, id) {
+                connector.detached_dirs = None;
                 if creating && connector.connector == ConnectorKind::Bezier {
                     if let Endpoint::Free { point: start } = connector.start {
                         connector.waypoints = routing::bezier_controls(start, point).to_vec();
@@ -2208,6 +2216,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 0.
             };
             if let Some(line) = connector_of_mut(editor, &id) {
+                line.detached_dirs = None;
                 line.waypoints = drag.waypoints(point, tolerance);
                 editor.dirty = true;
             }
@@ -4927,6 +4936,40 @@ mod tests {
     }
 
     #[test]
+    fn translating_a_curve_or_orthogonal_wire_preserves_the_drawn_route() {
+        for kind in [ConnectorKind::Curved, ConnectorKind::Orthogonal] {
+            let mut state = EngineState::in_memory();
+            let id = doc_with_a_line(&mut state);
+            let mut line = connector_element_of(&state, &id);
+            line.connector = kind;
+            if kind == ConnectorKind::Curved {
+                line.waypoints = vec![Point::new(250., 105.)];
+            }
+            // 平移后新障碍正好落入原线段的中间。
+            put_rect(&mut state, 235., 205., 30., 40.);
+            let page = page(&state);
+            let points = |c: &ConnectorElement| match render::route_of(page, c) {
+                routing::Route::Polyline(points) => points,
+                routing::Route::Cubic(parts) => parts.into_iter().flatten().collect(),
+            };
+            let expected = points(&line);
+            let mut element = Element::Connector(line);
+            for step in 1..=2 {
+                element = translate_wire(page, &element, Point::new(0., 100.));
+                let Element::Connector(moved) = &element else {
+                    unreachable!()
+                };
+                assert_eq!(moved.connector, kind);
+                let got = points(moved);
+                assert_eq!(got.len(), expected.len());
+                for (a, b) in got.iter().zip(&expected) {
+                    assert!(a.dist(b.add(Point::new(0., 100. * step as f64))) < 1e-6);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn moving_wire_never_snaps_but_dragging_each_endpoint_reconnects() {
         let mut state = EngineState::in_memory();
         let id = doc_with_a_line(&mut state);
@@ -6069,6 +6112,7 @@ mod tests {
             added: None,
             lane_divider: None,
             topic_relation: None,
+            detached_dirs: None,
             samples: vec![
                 Point::new(250.0, 150.0),
                 Point::new(300.0, 220.0),

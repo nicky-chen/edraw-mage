@@ -1826,6 +1826,33 @@ pub(super) fn indexed_route(
         |end: &Endpoint| index.map_or(page.elements.as_slice(), |idx| idx.targets(page, end));
     let (a, b) = (targets(&connector.start), targets(&connector.end));
     let (start, end, start_dir, end_dir) = resolve_ends(a, b, connector);
+    if let (Some([first, last]), Endpoint::Free { .. }, Endpoint::Free { .. }) =
+        (connector.detached_dirs, &connector.start, &connector.end)
+    {
+        match connector.connector {
+            ConnectorKind::Curved => {
+                return routing::route(
+                    ConnectorKind::Curved,
+                    start,
+                    first,
+                    end,
+                    last,
+                    &connector.waypoints,
+                )
+            }
+            ConnectorKind::Orthogonal => {
+                return routing::route(
+                    ConnectorKind::Orthogonal,
+                    start,
+                    None,
+                    end,
+                    None,
+                    &connector.waypoints,
+                )
+            }
+            _ => {}
+        }
+    }
     // 自由曲线：经过采样点的平滑曲线，不布线也不避障（当作关闭）
     if connector.connector == ConnectorKind::Freehand {
         return Route::Cubic(super::freehand::segments(start, end, &connector.samples));
@@ -3038,6 +3065,7 @@ mod tests {
             added: None,
             lane_divider: None,
             topic_relation: None,
+            detached_dirs: None,
             samples: Vec::new(),
         }
     }
@@ -3827,6 +3855,7 @@ mod tests {
             added: None,
             lane_divider: None,
             topic_relation: None,
+            detached_dirs: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();
@@ -3914,6 +3943,7 @@ mod tests {
             added: None,
             lane_divider: None,
             topic_relation: None,
+            detached_dirs: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();

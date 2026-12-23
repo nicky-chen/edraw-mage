@@ -570,6 +570,7 @@ mod tests {
             added: None,
             lane_divider: None,
             topic_relation: None,
+            detached_dirs: None,
             samples: Vec::new(),
         };
         element.base.id = id.to_string();

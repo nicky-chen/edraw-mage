@@ -328,6 +328,9 @@ fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
                 connector.style.end_arrow = arrow;
             }
             if let Some(avoid) = req.avoid {
+                if connector.connector == crate::engine::model::ConnectorKind::Orthogonal {
+                    connector.detached_dirs = None;
+                }
                 connector.avoid = avoid;
             }
         }
@@ -3088,6 +3091,7 @@ mod tests {
             added: None,
             lane_divider: None,
             topic_relation: None,
+            detached_dirs: None,
             samples: Vec::new(),
             avoid: true,
         };
