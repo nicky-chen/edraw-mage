@@ -165,6 +165,30 @@ describe("首页", () => {
     expect(screen.queryByRole("button", { name: "fx_creative" })).not.toBeInTheDocument();
   });
 
+  it("从分类行末可聚焦更多，选中外溢分类后显示当前名称且不创建文档", async () => {
+    const categories = Array.from({ length: 9 }, (_, i) => ({
+      id: i === 0 ? "flowchart" : "绘图类别" + i,
+      subcategories: [
+        { id: "all", templates: [{ id: "sample" + i, width: 200, height: 100, thumbnail: "<rect/>" }] },
+      ],
+    }));
+    mocks.templateCatalog.mockResolvedValueOnce({ categories });
+    renderPage();
+    const last = await screen.findByRole("button", { name: "绘图类别7" });
+    const more = screen.getByRole("combobox");
+    act(() => last.focus());
+    fireEvent.keyDown(last, { key: "ArrowRight" });
+    expect(more).toHaveFocus();
+    expect(fireEvent.keyDown(more, { key: "ArrowDown" })).toBe(true);
+    fireEvent.change(more, { target: { value: "绘图类别8" } });
+    expect(more.parentElement).toHaveAttribute("title", "绘图类别8");
+    expect(screen.getByRole("button", { name: "sample8" })).toBeInTheDocument();
+    expect(callbacks.onNew).not.toHaveBeenCalled();
+    expect(callbacks.onOpenTemplate).not.toHaveBeenCalled();
+    fireEvent.click(last);
+    expect(more.parentElement).not.toHaveAttribute("title", "绘图类别8");
+  });
+
   it("模板聚焦、预览翻页和搜索键盘操作不会提前创建文档", async () => {
     renderPage();
     const first = await loaded();

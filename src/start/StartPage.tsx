@@ -234,8 +234,10 @@ function moveCard(event: KeyboardEvent<HTMLDivElement>) {
   if (!(event.target instanceof HTMLButtonElement)) return;
   const keys = ["Home", "End", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
   if (!keys.includes(event.key)) return;
-  const cards = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(
-    'button:not(:disabled):not([data-star]):not([data-preview]):not([aria-disabled="true"])',
+  // 方向键也能走到分类行末的「更多」。聚焦后保留下拉框原生按键，首尾键只定位卡片。
+  const buttons = 'button:not(:disabled):not([data-star]):not([data-preview]):not([aria-disabled="true"])';
+  const cards = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
+    event.key.startsWith("Arrow") ? buttons + ", select:not(:disabled)" : buttons,
   ));
   const current = cards.indexOf(event.target);
   if (current < 0) return;
@@ -410,6 +412,8 @@ export function StartPage({
     ? category
     : (visibleCategories[0] ?? DEFAULT_CATEGORY);
   const activeCategoryName = categoryName(t, activeCategory);
+  const categoryButtons = visibleCategories.slice(0, 8);
+  const overflowCategory = visibleCategories.length > categoryButtons.length && !categoryButtons.includes(activeCategory);
 
   const entry = catalog?.categories.find((group) => group.id === activeCategory) ?? null;
   /** 当前分类下的子分类卡片；目录没拿到时只有流程图用固定的占位卡片。 */
@@ -719,7 +723,7 @@ export function StartPage({
           </form>
           <div onKeyDown={moveCard} className="start-categories flex items-start justify-center gap-4 px-3 pt-7 xl:gap-8">
             {visibleCategories[0]!=="featured"&&<AiCategory open={()=>ai.open("agent")}/>}
-            {visibleCategories.slice(0,8).map((id) => {
+            {categoryButtons.map((id) => {
               const selected = id === activeCategory;
               const name = categoryName(t, id);
               return (
@@ -746,8 +750,10 @@ export function StartPage({
                 </button>{id==="featured"&&<AiCategory open={()=>ai.open("agent")}/>}</Fragment>
               );
             })}
-            <label className="relative flex flex-col items-center gap-2 text-xs text-white">
-              <span className="flex h-cat-icon w-cat-icon items-center justify-center rounded-full bg-background text-primary"><Ellipsis size={24}/></span>{t("ai.more")}
+            <label className="relative flex flex-col items-center gap-2 text-xs text-white"
+              title={overflowCategory ? activeCategoryName : t("ai.more")}>
+              <span className={cn("flex h-cat-icon w-cat-icon items-center justify-center rounded-full bg-background text-primary", overflowCategory && "ring-2 ring-background/60")}><Ellipsis size={24}/></span>
+              <span className="min-w-0 max-w-full truncate">{overflowCategory ? activeCategoryName : t("ai.more")}</span>
               <select aria-label={t("ai.more")} value={activeCategory} className="absolute inset-0 cursor-pointer opacity-0" onChange={e=>pickCategory(e.target.value)}>{visibleCategories.map(id=><option key={id} value={id}>{categoryName(t,id)}</option>)}</select>
             </label>
           </div>
