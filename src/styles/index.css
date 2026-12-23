@@ -73,6 +73,7 @@
     --canvas-destination: 120 100% 50%;
     --canvas-action: 0 0% 86%;
     --canvas-bound: 358 93% 40%;
+    --canvas-member: 320 100% 45%;
     --canvas-selection: 209.65 100% 50%; /* 选中框与手柄 */
   }
 
@@ -526,8 +527,10 @@ body:has([data-present]),
   background: var(--window-close);
 }
 
-/* 流动短线与亮点同速，静态模式只保留路径底色与方向箭头。 */
+/* 仅减少动态效果时用原宽静态提示代替移动亮点。 */
+.flow-static { display: none; }
 @media (prefers-reduced-motion: reduce) {
+  .flow-static { display: inline; }
   .flow-pulse, .flow-direction { display: none; animation: none; }
 }
 

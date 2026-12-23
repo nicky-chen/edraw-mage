@@ -5251,7 +5251,11 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
         selection: { ...selectionOfRect, ids: ["e1", "e2"] },
       }),
     );
-    expect(screen.getByRole("button", { name: "取消组合" })).toHaveAttribute(
+    const tools = within(screen.getByRole("toolbar", { name: "已选 2 / 2" }));
+    expect(tools.getByRole("button", { name: "取消组合" })).toBeEnabled();
+    expect(document.querySelectorAll("[data-selection-member]")).toHaveLength(2);
+    const ribbon = within(screen.getByRole("tabpanel"));
+    expect(ribbon.getByRole("button", { name: "取消组合" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

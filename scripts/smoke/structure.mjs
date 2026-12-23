@@ -177,7 +177,7 @@ try {
       await movingHead(3);
       assert.equal(await pulses.count(), 3);
       // 实测屏幕上的外径（含描边）和引线宽度，缩小后亮点不能盖住整段短线。
-      for (const [percent, diameter] of [[25, 3.9], [50, 4.5], [100, 6], [200, 6]]) {
+      for (const [percent, diameter] of [[25, 3.25], [50, 3.75], [100, 5], [200, 5]]) {
         await btn("缩放预设").click();
         await p.getByRole("option", { name: percent + "%", exact: true }).click();
         await p.waitForFunction(
@@ -190,10 +190,12 @@ try {
           return [
             (2 * el.r.baseVal.value + parseFloat(getComputedStyle(el).strokeWidth)) * scale,
             parseFloat(getComputedStyle(trail).strokeWidth) * scale,
+            parseFloat(getComputedStyle(el.parentNode.parentNode.querySelector(".flow-static")).strokeWidth) * scale,
           ];
         });
         assert(Math.abs(dims[0] - diameter) < 0.05, String(dims));
-        assert(Math.abs(dims[1] - diameter / 3) < 0.05, String(dims));
+        assert(dims[1] > 0 && Math.abs(dims[1] - Math.min(dims[2], diameter / 4)) < 0.05, String(dims));
+        assert.equal(await p.locator(".flow-static:visible").count(), 0);
       }
       await p.getByRole("combobox", { name: "追踪路径" }).selectOption({ index: 1 });
       await toggle.click();

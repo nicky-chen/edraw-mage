@@ -173,9 +173,10 @@ try {
       return scene();
     };
     const shape = (s) => s.items.find((i) => i.id === id);
-    near(shape(await drag(handle("e"), 32, 0)).width, 100);
+    const scale = 96 / 72; // 100% 时每个文档点对应的 CSS 像素。
+    near(shape(await drag(handle("e"), 32 * scale, 0)).width, 100);
     near(shape(await undo()).width, 68);
-    const rotated = shape(await drag(handle("rotate"), 45, 40));
+    const rotated = shape(await drag(handle("rotate"), 45, 19 * scale + 25));
     assert(Math.abs(rotated.rotation) > 65);
     await target.hover();
     const arrow = p.locator('[data-quick-add="0"][data-for="' + id + '"]');
@@ -183,8 +184,8 @@ try {
     const [midX, midY] = await center(target);
     const angle = (rotated.rotation * Math.PI) / 180;
     const [ax, ay] = await center(arrow);
-    near(ax, midX + 59 * Math.sin(angle));
-    near(ay, midY - 59 * Math.cos(angle));
+    near(ax, midX + (40 + 19 * scale) * Math.sin(angle));
+    near(ay, midY - (40 + 19 * scale) * Math.cos(angle));
     await p.mouse.move(120, 120);
     await undo();
     await controls();

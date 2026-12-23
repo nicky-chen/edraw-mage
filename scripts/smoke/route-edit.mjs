@@ -30,6 +30,10 @@ try {
         zoom,
       });
     }
+    // 额外图形留在框外，区分部分选择和全选。
+    const outside = (await call("element_insert", {
+      shape: "rectangle", x: x - 36, y: y - 140, width: 72, height: 44, exact: true, zoom,
+    })).selection.ids[0];
     const start = { x: x - 120, y },
       end = { x: x + 120, y };
     const line = (await call("connector_insert", { start, end, connector: "orthogonal", zoom }))
@@ -76,6 +80,72 @@ try {
       return scene();
     };
     const initial = await scene();
+    const memberCount = async (count) => p.waitForFunction(
+      n => document.querySelectorAll("[data-selection-member]").length === n, count,
+      { timeout: 3000 },
+    );
+    const click = async (dx, dy) => {
+      const picked = response("selection_pick");
+      await p.mouse.click(...(await xy(dx, dy)));
+      await picked;
+    };
+    await p.mouse.move(...(await xy(-155, 0)));
+    await p.locator("[data-hover-frame]").waitFor();
+    await p.locator("[data-glue]").nth(3).waitFor();
+    assert.equal(await p.locator("[data-glue] line").count(), 0);
+    assert.equal(await p.locator("[data-glue] circle:last-child").count(), 4);
+    assert.equal(await p.locator("[data-quick-add]").count(), 4);
+    await click(-155, 0);
+    await p.keyboard.down("Shift");
+    await p.mouse.move(...(await xy(132, -44)));
+    await p.mouse.down();
+    await p.mouse.move(...(await xy(218, 48)), { steps: 6 });
+    await p.locator("[data-marquee]").waitFor({state: "attached"});
+    await memberCount(2);
+    const finish = response("gesture_end");
+    await p.mouse.up();
+    await finish;
+    await p.keyboard.up("Shift");
+    const tools = p.locator("[data-selection-tools]");
+    await tools.waitFor();
+    assert.deepEqual((await scene()).items, initial.items);
+    assert.equal((await scene()).selection.ids.length, 2);
+    await p.mouse.move(...(await xy(155, 0)));
+    assert.equal(await p.locator("[data-glue],[data-quick-add]").count(), 0);
+    await p.keyboard.down("Shift");
+    await click(155, 0);
+    await p.keyboard.up("Shift");
+    await memberCount(0);
+    assert.equal((await scene()).selection.ids.length, 1);
+    const partial = await drag([-210, -48], [204, 48]);
+    await memberCount(3);
+    assert(!partial.selection.ids.includes(outside));
+    assert.equal(await p.locator("path[data-selection-member]").count(), 1);
+    assert.equal(await p.locator("[data-route-index]").count(), 0);
+    const play = tools.getByRole("button", { name: "流向动效" });
+    await play.click();
+    await p.locator("[data-flow-head]").waitFor();
+    assert.equal(await p.locator("[data-flow-head]").count(), 1);
+    await play.click();
+    await p.locator("[data-flow-head]").waitFor({ state: "detached" });
+    const border = p.locator("[data-selection-border]");
+    await border.waitFor();
+    const top = partial.selection.geometry.bounds.min_y - y;
+    for (const [dx, dy] of [[-156, 0], [33, 0], [57, top]]) {
+      const translated = await drag([dx, dy], [dx + 28, dy + 36]);
+      assert.deepEqual(translated.selection.ids, partial.selection.ids);
+      assert.deepEqual(translated.items.find(i => i.id === outside), initial.items.find(i => i.id === outside));
+      for (const [index, original] of [start, end].entries()) {
+        const pt = item(translated).ends[index];
+        assert(Math.abs(pt.x - original.x - 28) < 2 && Math.abs(pt.y - original.y - 36) < 2);
+      }
+      await key(mod + "+z", "undo");
+      assert.deepEqual((await scene()).items, initial.items);
+      await drag([-210, -48], [204, 48]);
+      await memberCount(3);
+    }
+    await click(-224, 0);
+    await memberCount(0);
     await p.mouse.move(...(await xy(-64, 0)));
     await p.locator('[data-connector-highlight="hover"]').waitFor({ state: "attached" });
     assert.equal(await segments.count(), 1);
@@ -127,7 +197,8 @@ try {
     await key(mod + "+a", "selection_all");
     await corners.first().waitFor({ state: "hidden" });
     const moved = await drag([mid.x - x, mid.y - y], [mid.x - x + 32, mid.y - y + 38]);
-    assert.equal(moved.selection.ids.length, 3);
+    assert.equal(moved.selection.ids.length, 4);
+    await memberCount(4);
     const delta = item(moved).ends[0].x - start.x;
     assert(Math.abs(delta - 32) < 2);
     assert(Math.abs(item(moved).segments[2].start.x - c.x - delta) < 0.01);
@@ -142,7 +213,7 @@ try {
   });
   console.log(
     (native ? "GPU" : "SVG") +
-      " 直角线悬停、线身、菱形、方角、取消、撤销重做、全选拖动与重启恢复通过",
+      " 空心胶点、Shift 框选与减选、多选拖动、直角线悬停、线身、菱形、方角、取消、撤销重做、全选拖动与重启恢复通过",
   );
 } finally {
   await browser.close();

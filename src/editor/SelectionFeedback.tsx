@@ -2,7 +2,7 @@ import documentColors from "@/lib/documentColors.json";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { itemTransform } from "@/rendering/SvgScene";
-import { selectionCaps } from "@/lib/selectionCaps";
+import { arrangeCaps, selectionCaps } from "@/lib/selectionCaps";
 import { useEditorActions, type ElementKind } from "@/lib/editorActions";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
@@ -57,7 +57,6 @@ export function RelatedPaths({
       .map((item) => item.id);
   if (!lines.length) return null;
   const ids = new Set(lines);
-  const dense = ids.size > 120;
   // 缩小页面时给短连线和箭头留出空间，极小比例下仍保留可见的亮点。
   const pulseScale = Math.min(1, Math.max(0.65, (1 + zoom / ACTUAL_SIZE) / 2));
   return (
@@ -68,24 +67,17 @@ export function RelatedPaths({
           line.path && (
             <g key={line.id} transform={itemTransform(line, true)}>
               <path
-                className="stroke-primary"
-                strokeOpacity={play ? 0.18 : 0.32}
+                className={play ? "flow-static stroke-primary" : "stroke-primary"}
+                strokeOpacity={0.85}
                 d={line.path}
-                vectorEffect="non-scaling-stroke"
-                strokeWidth={play ? 3 * pulseScale : 6}
+                strokeDasharray={line.stroke_dasharray ?? undefined}
+                strokeWidth={line.stroke_width}
               />
-              {line.marker_path && (
-                <path
-                  d={line.marker_path}
-                  className="fill-primary stroke-primary"
-                  strokeWidth={1}
-                />
-              )}
               {play && (
                 <FlowPulse
                   path={line.path}
                   unit={pulseScale / zoom}
-                  dense={dense}
+                  width={Math.min(line.stroke_width, 1.25 * pulseScale / zoom)}
                   reverse={
                     !!line.begin_arrow &&
                     line.begin_arrow !== "none" &&
@@ -99,17 +91,17 @@ export function RelatedPaths({
     </g>
   );
 }
-/** 沿渲染器生成的真实路径播放。紧凑模式限制大型页面的动画节点数。 */
+/** 沿真实路径播放，仅移动一段短引线和一个亮点。 */
 function FlowPulse({
   path,
   unit,
   reverse,
-  dense,
+  width,
 }: {
   path: string;
   unit: number;
   reverse: boolean;
-  dense: boolean;
+  width: number;
 }) {
   const direction = reverse ? "1;0" : "0;1";
   const duration = "1.6s";
@@ -119,7 +111,7 @@ function FlowPulse({
         className="flow-direction stroke-primary"
         pathLength={100}
         d={path}
-        strokeWidth={2 * unit}
+        strokeWidth={width}
         strokeLinecap="round"
         strokeDasharray="12 88"
       >
@@ -131,26 +123,11 @@ function FlowPulse({
           repeatCount="indefinite"
         />
       </path>
-      {(dense ? [0] : [5, 4, 3, 2, 1, 0]).map((i) => (
-        <circle
-          key={i}
-          data-flow-head={i === 0 ? "" : undefined}
-          r={(i === 0 ? 2.6 : 1.6 - i * 0.2) * unit}
-          className={i === 0 ? "fill-primary stroke-background" : "fill-primary"}
-          strokeWidth={0.8 * unit}
-          opacity={i === 0 ? 1 : 1 - i * 0.15}
-        >
-          <animateMotion
-            dur={duration}
-            repeatCount="indefinite"
-            path={path}
-            begin={String(i * 0.042) + "s"}
-            calcMode="linear"
-            keyTimes="0;1"
-            keyPoints={direction}
-          />
-        </circle>
-      ))}
+      <circle data-flow-head="" r={2.1 * unit} className="fill-primary stroke-background"
+        strokeWidth={0.8 * unit}>
+        <animateMotion dur={duration} repeatCount="indefinite" path={path}
+          calcMode="linear" keyTimes="0;1" keyPoints={direction} />
+      </circle>
     </g>
   );
 }
@@ -318,7 +295,7 @@ export function SelectionFilter({
   subtract: (kind: ElementKind) => void;
 }) {
   const { t } = useTranslation();
-  const { nestedPick, arrange, clipboard, openPanel } = useEditorActions();
+  const { nestedPick, arrange, clipboard, openPanel, view, setView } = useEditorActions();
   const caps = selectionCaps(scene);
   const kinds = (["connector", "shape", "text", "image"] as const).filter(
     (k) => caps[`${k}Count`] > 0,
@@ -369,7 +346,11 @@ export function SelectionFilter({
     caps.hasGroup &&
     caps.unitCount === 1 &&
     !caps.items.some((item) => item.protection?.ungroup);
-  if (!pair && !together && !separate && kinds.length < 2) return null;
+  const actions = arrangeCaps(caps);
+  const alignments = [
+    ["left", "alignLeft"], ["center", "alignCenterH"], ["right", "alignRight"],
+    ["top", "alignTop"], ["middle", "alignMiddle"], ["bottom", "alignBottom"],
+  ] as const;
   if (pair)
     return (
       <div
@@ -409,7 +390,8 @@ export function SelectionFilter({
   return (
     <div
       role="toolbar"
-      aria-label={t("interaction.remove")}
+      data-selection-tools=""
+      aria-label={t("interaction.selected", { selected: caps.count, total: scene.items.length })}
       className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md border bg-background p-1 text-xs"
     >
       <span className="px-2 tabular-nums">
@@ -427,6 +409,29 @@ export function SelectionFilter({
       {separate && (
         <Button size="sm" variant="ghost" onClick={() => arrange({ kind: "ungroup" })}>
           {t("interaction.detach")}
+        </Button>
+      )}
+      {!together && actions.group && (
+        <Button size="sm" variant="ghost" onClick={() => arrange({kind: "group"})}>
+          {t("ribbon.menu.group")}
+        </Button>
+      )}
+      {!separate && actions.grouped && (
+        <Button size="sm" variant="ghost" onClick={() => arrange({kind: "ungroup"})}>
+          {t("ribbon.menu.ungroup")}
+        </Button>
+      )}
+      {actions.alignToSelection && (
+        <DiagramMenu label={t("ribbon.align")} items={alignments.map(([alignment, key]) => ({
+          kind: "item", id: alignment, label: t(`ribbon.menu.${key}`),
+          onPick: () => arrange({kind: "align", alignment, target: "selection"}),
+        }))} />
+      )}
+      {!!caps.connectorCount && (
+        <Button size="sm" variant="ghost" aria-pressed={!!view.animateFlow}
+          className="aria-pressed:bg-accent aria-pressed:text-primary"
+          onClick={() => setView({animateFlow: !view.animateFlow, highlightFlow: true})}>
+          {t("interaction.play")}
         </Button>
       )}
       {kinds.length > 1 && (

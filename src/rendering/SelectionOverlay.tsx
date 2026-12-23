@@ -9,7 +9,7 @@ const QUICK_ADD_GAP = 40;
 const QUICK_ADD_RADIUS = 8;
 export const HOVER_MARGIN = QUICK_ADD_GAP + QUICK_ADD_RADIUS + 4;
 
-/** 胶点 ✕ 的半臂长（屏幕 px）。 */
+/** 空心胶点的半径（屏幕 px）。 */
 const GLUE_MARK = 3.5;
 /** 连接线端点手柄 / 拐点手柄的半径（屏幕 px）。 */
 const ENDPOINT_RADIUS = 5;
@@ -102,8 +102,10 @@ export function SelectionOverlay({
   zoom,
   showFolds,
   connecting = false,
+  movableBorder = false,
 }: {
   connecting?: boolean;
+  movableBorder?: boolean;
   selection: SelectionBox | null;
   zoom: number;
   showFolds: boolean;
@@ -122,6 +124,10 @@ export function SelectionOverlay({
         strokeWidth={1 / zoom}
         strokeDasharray={`${5 / zoom} ${3 / zoom}`}
       />}
+      {movableBorder && selection.ids.length > 1 && !selection.all_locked && (
+        <path data-selection-border="" d={`M${points}Z`} fill="none" stroke="transparent"
+          strokeWidth={8 / zoom} className="cursor-move" pointerEvents="stroke" />
+      )}
       {showFolds &&
         selection.fold_handles?.map(({ center, upstream, folded,hidden_count }) => (
           <g
@@ -190,71 +196,47 @@ export function SelectionOverlay({
   );
 }
 
-/** 胶点标记（✕）：从胶点按下即拉连接线。外圈透明的圆放大命中区。
- *  `owner` 是胶点所属的元素：极速连接时悬浮着的图形也画胶点，按下要知道从谁拉线。 */
-export function GlueMarkers({
-  points,
-  zoom,
-  owner,
-  round = false,
-}: {
-  round?: boolean;
+/** 使用引擎给出的图元局部框与真实连线路径，独立于底层 SVG / 原生画布。 */
+export function SelectionMembers({ items, primary, zoom }: {
+  items: RenderItem[];
+  primary?: string;
+  zoom: number;
+}) {
+  return (
+    <g fill="none" className="stroke-canvas-member" pointerEvents="none" aria-hidden="true">
+      {items.map(item => item.kind === "connector" ? (
+        <path key={item.id} data-selection-member={item.id} d={item.path ?? undefined}
+          transform={itemTransform(item, true)} strokeLinejoin="round"
+          strokeWidth={Math.min(item.stroke_width, 1 / zoom)} />
+      ) : (
+        <rect key={item.id} data-selection-member={item.id}
+          transform={itemTransform(item, false)} width={item.width} height={item.height}
+          strokeWidth={(item.id === primary ? 3 : 1) / zoom} />
+      ))}
+    </g>
+  );
+}
+
+/** 白心圆在悬停与连接态使用同一尺寸，透明热区不改变视觉大小。 */
+export function GlueMarkers({ points, zoom, owner, compact = false }: {
+  compact?: boolean;
   points: Point[];
   zoom: number;
   owner?: string;
 }) {
-  const {t}=useTranslation();
-  const arm = GLUE_MARK / zoom;
+  const { t } = useTranslation();
   return (
     <g aria-hidden="true">
-      {points.map((point, index) =>
-        round ? (
-          <g
-            key={index}
-            data-glue={index}
-            data-for={owner}
-            data-canvas="glue"
-            className="group cursor-crosshair"
-          >
-            <title>{t("interaction.linkHere")}</title>
-            <circle cx={point.x} cy={point.y} r={6 / zoom} fill="transparent" />
-            <circle
-              cx={point.x}
-              cy={point.y}
-              r={arm}
-              className="fill-primary-foreground stroke-canvas-selection group-hover:fill-canvas-selection"
-              strokeWidth={1 / zoom}
-            />
-          </g>
-        ) : (
-          <g
-            key={index}
-            data-glue={index}
-            data-for={owner}
-            data-canvas="glue"
-            className="cursor-crosshair"
-          >
-            <title>{t("interaction.linkHere")}</title>
-            <line
-              x1={point.x - arm}
-              y1={point.y - arm}
-              x2={point.x + arm}
-              y2={point.y + arm}
-              className="stroke-primary"
-              strokeWidth={1.5 / zoom}
-            />
-            <line
-              x1={point.x - arm}
-              y1={point.y + arm}
-              x2={point.x + arm}
-              y2={point.y - arm}
-              className="stroke-primary"
-              strokeWidth={1.5 / zoom}
-            />
-            <circle cx={point.x} cy={point.y} r={10 / zoom} fill="transparent" />
-          </g>
-        ),
-      )}
+      {points.map((point, index) => (
+        <g key={index} data-glue={index} data-for={owner} data-canvas="glue"
+          className="group cursor-crosshair">
+          <title>{t("interaction.linkHere")}</title>
+          <circle cx={point.x} cy={point.y} r={(compact ? 6 : 10) / zoom} fill="transparent" />
+          <circle cx={point.x} cy={point.y} r={GLUE_MARK / zoom}
+            className="fill-canvas-paper stroke-canvas-selection group-hover:fill-canvas-selection"
+            strokeWidth={1 / zoom} />
+        </g>
+      ))}
     </g>
   );
 }
@@ -287,7 +269,7 @@ export function ConnectorHandles({
           fill="none"
           className="pointer-events-none stroke-canvas-selection"
           strokeLinejoin="round"
-          strokeWidth={hover ? 1.75 : 1.25}
+          strokeWidth={Math.min(item.stroke_width * zoom, 1)}
           strokeOpacity={hover ? 0.75 : 0.55}
           vectorEffect="non-scaling-stroke"
         />

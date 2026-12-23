@@ -9,7 +9,8 @@ import { sceneItem } from "@/lib/sceneItems";
 import { SceneSurface, type SurfaceStatus } from "@/rendering/SceneSurface";
 import { moveRoutes } from "@/rendering/viewportItems";
 import { usePaintFrame } from "@/rendering/paintFrame";
-import { canFrame, TextFrameOverlay, SelectionOverlay, MovePreview, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, HOVER_MARGIN } from "@/rendering/SelectionOverlay";
+import { itemTransform } from "@/rendering/SvgScene";
+import { canFrame, TextFrameOverlay, SelectionOverlay, SelectionMembers, MovePreview, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, HOVER_MARGIN } from "@/rendering/SelectionOverlay";
 import { PinnedLaneTitles } from "./PinnedLaneTitles";
 import { hasLanes, nextShape } from "@/lib/templateWorkspace";
 import { canSaveSymbol } from "@/lib/selectionCaps";
@@ -876,7 +877,7 @@ const contextElementId = (target: EventTarget | null): string | null => {
  *  菜单作用于当前的选择集，不重新拾取。 */
 const onSelectionDecoration = (target: EventTarget | null) =>
   target instanceof Element &&
-  target.closest("[data-fold], [data-handle], [data-endpoint], [data-waypoint]") !== null;
+  target.closest("[data-selection-border], [data-fold], [data-handle], [data-endpoint], [data-waypoint]") !== null;
 
 /** 最近一次右键按下（见 `rightPress`）。 */
 interface RightPress {
@@ -1408,8 +1409,9 @@ export function CanvasStage({
   const pathTool = isPathTool(tool);
   const frameTool = tool==="textFrame" || tool==="shapeText" || tool==="textAdjust";
   // 小图形不能让悬停热区盖住自身。主动拉线和选中后的外置手柄不受影响。
+  const multi = (scene?.selection?.ids.length ?? 0) > 1;
   const directPick = tool === "select" && hoveredItem &&
-    (hoveredItem.timeline_field || !roomForHoverPorts(hoveredItem, zoom));
+    (multi || hoveredItem.timeline_field || !roomForHoverPorts(hoveredItem, zoom));
   const quickTarget = connecting ? focus : directPick ? undefined : hoveredItem;
   // 选中对象的胶点已在场景内。悬停只取当前目标，旧请求晚到不能覆盖新目标。
   const glueOwner = view.quickLink && !directPick && !editing && !connecting && !scene?.gesture_token &&
@@ -1807,7 +1809,9 @@ export function CanvasStage({
       }
     }
     cycled.current = null;
-    const query = engineHit.current && event.button === 0 && !spaceHeld && !editing &&
+    // Shift 加框前只查询命中。点空白时 selection_pick 会原样返回已有选区，无法区分命中与否。
+    const checkBlank = event.shiftKey && !localId && scene?.selection && tool === "select";
+    const query = (engineHit.current || checkBlank) && event.button === 0 && !spaceHeld && !editing &&
       (tool === "select" || frameTool || tool === "ports" || tool === "connector") &&
       !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame],[data-bend-handle],[data-route-owner]");
     // SVG 拾取也要往返引擎。与原生画布共用队列，保留最后一次移动及随后的松开。
@@ -2067,6 +2071,10 @@ export function CanvasStage({
       return;
     }
 
+    if (target.closest("[data-selection-border]") && scene.selection) {
+      pending({ kind: "move" }, scene.selection.ids, duplicatePick(event));
+      return;
+    }
     // 手柄优先：拖起来就开始缩放 / 旋转手势
     const handleAttr = dataAttr(target, "data-handle");
     if (handleAttr) {
@@ -2119,6 +2127,10 @@ export function CanvasStage({
         const single = picked && ids.length === 1 && ids[0] === elementId ? sceneItem(picked.items, elementId) : undefined;
         pending(routeGesture(single, picked?.selection?.bound_ends) ?? { kind: "move" }, ids, duplicatePick(event));
       }
+      return;
+    }
+    if (event.shiftKey && scene.selection) {
+      pending({ kind: "marquee", nested: nestedPick, contains: view.containsOnly });
       return;
     }
     // 空白处：清空选择（按着加选键不清），拖起来再框选；引擎按容差命中了东西（细线等）就按移动处理
@@ -2532,7 +2544,9 @@ export function CanvasStage({
           ? "cursor-crosshair"
           : tool === "text" || tool==="shapeText"
             ? "cursor-text"
-            : "";
+            : multi && guideTarget && frame.selected.has(guideTarget) && !scene?.selection?.all_locked
+              ? "cursor-move"
+              : "";
 
   return (
     <div className="flex min-w-0 flex-1 flex-col border-l border-border bg-background">
@@ -2721,12 +2735,26 @@ export function CanvasStage({
                   interacting={pressedOnCanvas || !!scene?.gesture_token}
                   paint={paintNative} onStatus={reportSurface} />
                 {scene && tool === "select" && !editing && !view.background && !scene.gesture_token &&
-                  hoveredItem?.kind === "connector" && hoveredItem.id === guideTarget &&
+                  !multi && hoveredItem?.kind === "connector" && hoveredItem.id === guideTarget &&
                   !scene.selection?.ids.includes(hoveredItem.id) && !hoveredItem.protection?.select && (
                     <ConnectorHandles item={hoveredItem} hover waypoints={[]} zoom={zoom} />
                   )}
+                {scene && tool === "select" && !editing && !view.background && (
+                  <>
+                    {(multi || scene.marquee || scene.lasso) && (
+                      <SelectionMembers zoom={zoom} items={frame.visible.filter(item => frame.selected.has(item.id))}
+                        primary={chosen.filter(item => item.kind !== "connector").at(-1)?.id} />
+                    )}
+                    {glueOwner && hoveredItem?.kind === "shape" && !hoveredItem.locked &&
+                      !hoveredItem.protection?.connect && !hoveredItem.table_cell && (
+                        <rect data-hover-frame={glueOwner} transform={itemTransform(hoveredItem, false)}
+                          fill="none" className="stroke-canvas-selection" pointerEvents="none"
+                          width={hoveredItem.width} height={hoveredItem.height} strokeWidth={1 / zoom} />
+                    )}
+                  </>
+                )}
                 {scene?.doc.workspace && tool==="select"&&!editing&&!pressedOnCanvas&&!scene.gesture_token&&!view.background&&<>
-                  {hoveredItem && <WorkspaceHover key={hoveredItem.id} item={hoveredItem} scene={scene} zoom={zoom}
+                  {!multi && hoveredItem && <WorkspaceHover key={hoveredItem.id} item={hoveredItem} scene={scene} zoom={zoom}
                     insert={action=>{const source=hoveredItem.id;void session.select([source],zoom,true).then(next=>{
                       if(next?.selection?.ids[0]===source)void session.arrange({kind:"structure",action},zoom);
                     });}}/>}
@@ -2735,14 +2763,14 @@ export function CanvasStage({
                   })}/>}
                 </>}
                 {hoveredItem?.kind==="image"&&tool==="select"&&!editing&&!scene?.gesture_token&&!view.background&&<ChartPoints key={hoveredItem.id} item={hoveredItem}/>}
-                {scene && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
+                {scene && !multi && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
                   <LinkedItems scene={scene} item={hoveredItem??focus}/>}
                 {scene && view.highlightFlow && !onResumeFlow && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
                     <DefaultFlow zoom={zoom} key={focusId} scene={scene} all={view.fullFlow} play={view.animateFlow}/>}
                 {view.pinLaneTitles && hasLanes(scene?.doc.workspace) && !editing && !view.background && (
                   <PinnedLaneTitles items={frame.visible} viewport={viewportRect(size.width,size.height,zoom,origin)} />
                 )}
-                {scene && view.guides && tool === "select" && !spaceHeld && !editing &&
+                {scene && !multi && view.guides && tool === "select" && !spaceHeld && !editing &&
                   !scene.gesture_token && guideTarget && hoveredItem?.kind === "shape" &&
                   guideTarget === hoveredItem.id && (
                     <HoverAlignment key={guideTarget} id={guideTarget} zoom={zoom} />
@@ -2765,6 +2793,7 @@ export function CanvasStage({
                 {scene && !frameTool && !pathTool && !editing && !selectedConnector && (
                   <SelectionDuringPreview>
                     <SelectionOverlay selection={original?.selection ?? scene.selection} connecting={connecting}
+                      movableBorder={tool === "select" && !scene.gesture_token && !view.background}
                       showFolds={tool==="select" && !original && view.actionButton} zoom={zoom} />
                   </SelectionDuringPreview>
                 )}
@@ -2775,7 +2804,7 @@ export function CanvasStage({
                   <SelectionDuringPreview>
                     <GlueMarkers
                       points={connecting ? scene.glue_points : scene.selection?.link_handles ?? scene.glue_points}
-                      round={connecting || !!scene.selection?.link_handles}
+                      compact={connecting || !!scene.selection?.link_handles}
                       zoom={zoom}
                       owner={focusId ?? undefined}
                     />

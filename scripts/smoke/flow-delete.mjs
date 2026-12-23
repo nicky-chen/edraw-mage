@@ -47,7 +47,14 @@ try {
       );
       assert.equal(await pulses.count(), expected.length);
       assert.equal(await p.locator(".flow-direction").count(), expected.length);
-      assert.equal(await p.locator(".flow-pulse animateMotion").count(), expected.length * 6);
+      assert.equal(await p.locator(".flow-pulse animateMotion").count(), expected.length);
+      assert(await pulses.evaluateAll((els) => els.every(el => {
+        const group = el.parentElement;
+        const base = group.querySelector(".flow-static");
+        return group.children.length === 2 && getComputedStyle(base).display === "none" &&
+          Number(el.querySelector(".flow-direction").getAttribute("stroke-width")) <=
+          Number(base.getAttribute("stroke-width"));
+      })));
       const routes = await pulses.evaluateAll((els) =>
         els.map((el) => [
           el.parentElement.getAttribute("transform"),

@@ -218,6 +218,7 @@ module.exports = {
           workspace: "hsl(var(--canvas-workspace))",
           paper: "hsl(var(--canvas-paper))",
           grid: "hsl(var(--canvas-grid))",
+          member: "hsl(var(--canvas-member))",
           selection: "hsl(var(--canvas-selection))",
           alignment: "hsl(var(--canvas-alignment))",
           destination: "hsl(var(--canvas-destination))",
