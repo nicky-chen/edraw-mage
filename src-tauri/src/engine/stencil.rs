@@ -370,7 +370,11 @@ impl StencilLibrary {
                     .iter()
                     .map(|stencil| {
                         let (path, details) = stencil.paths(stencil.width, stencil.height);
+                        let ports = self
+                            .ports(&key_of(&pack.source.id, &stencil.id))
+                            .unwrap_or_default();
                         SymbolSummary {
+                            port_names: shapes::preview_names(&ports),
                             id: key_of(&pack.source.id, &stencil.id),
                             name: stencil.name.clone(),
                             width: stencil.width,
@@ -379,11 +383,7 @@ impl StencilLibrary {
                             details,
                             filled: stencil.filled,
                             ports: shapes::preview_ports(
-                                shapes::Geometry::Stencil(
-                                    Arc::clone(stencil),
-                                    self.ports(&key_of(&pack.source.id, &stencil.id))
-                                        .unwrap_or_default(),
-                                ),
+                                shapes::Geometry::Stencil(Arc::clone(stencil), ports),
                                 stencil.width,
                                 stencil.height,
                             ),

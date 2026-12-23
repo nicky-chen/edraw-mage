@@ -28,4 +28,4 @@ details: string,
 /**
  * 默认有没有填充（括号、大括号这类线形符号没有）。
  */
-filled: boolean, ports?: Array<Point>, };
+filled: boolean, ports?: Array<Point>, port_names?: Array<string>, };

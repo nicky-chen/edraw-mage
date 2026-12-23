@@ -20,6 +20,7 @@ const shape = {
   details: "",
   path: "M0 15 L30 0 L60 15 L30 30 Z",
   ports: [{ x: 0, y: 15 }],
+  port_names: ["CLK"],
 };
 const symbols = [
   { category: "flowchart", name: "", symbols: [shape, { ...shape, id: "process" }] },
@@ -55,6 +56,7 @@ it("reveals the real ports after dwell, cancels when leaving and closes on Escap
     act(() => vi.advanceTimersByTime(200));
     const tip = screen.getByRole("tooltip");
     expect(tip).toHaveTextContent("60 × 30");
+    expect(tip.querySelector("text")).toHaveTextContent("CLK");
     expect(tip.querySelector("circle")).toHaveAttribute("cy", "15");
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("tooltip")).toBeNull();

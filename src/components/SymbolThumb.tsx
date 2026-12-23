@@ -39,7 +39,18 @@ export function SymbolThumb({
           className="fill-none stroke-icon-gray"
         />
       )}
-      {showPorts&&symbol.ports?.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r="1.8%" vectorEffect="non-scaling-stroke" className="stroke-primary fill-background" strokeWidth={1.5}/>)}
+      {showPorts && symbol.ports?.map((p, i) => {
+        const name = symbol.port_names?.[i];
+        return (
+          <g key={i}>
+            {name && <title>{name}</title>}
+            <circle cx={p.x} cy={p.y} r="1.8%" vectorEffect="non-scaling-stroke" className="stroke-primary fill-background" strokeWidth={1.5}/>
+            {name && name.length <= 3 && !symbol.id.includes("/") && (
+              <text x={p.x} y={p.y} dy="-0.5em" textAnchor="middle" className="fill-foreground text-xs">{name}</text>
+            )}
+          </g>
+        );
+      })}
     </svg>
   );
 }

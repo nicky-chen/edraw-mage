@@ -490,6 +490,46 @@ mod tests {
     }
 
     #[test]
+    fn replace_maps_both_fixed_and_custom_terminals_in_one_step() {
+        use crate::engine::dto::{ArrangeAction, ArrangeRequest};
+        let (mut state, rect) = doc_with_rect();
+        edit(
+            &mut state,
+            PortsAction::Add {
+                id: rect.clone(),
+                point: Point::new(150., 100.),
+            },
+        );
+        let id = put_line(
+            &mut state,
+            index_port(&rect, 1),
+            index_port(&rect, 4),
+            ConnectorKind::Orthogonal,
+        );
+        state.editor.as_mut().unwrap().selection = vec![rect.clone()];
+        crate::commands::arrange::handle_arrange(
+            &mut state,
+            ArrangeRequest {
+                action: ArrangeAction::ReplaceShape {
+                    shape: ShapeKind::LogicAnd,
+                    stencil: None,
+                },
+                zoom: 1.,
+            },
+        )
+        .unwrap();
+        let line = connector_of(&state, &id);
+        assert_eq!(line.start, index_port(&rect, 2));
+        assert_eq!(line.end, index_port(&rect, 3));
+        undo(&mut state);
+        let line = connector_of(&state, &id);
+        assert_eq!(line.start, index_port(&rect, 1));
+        assert_eq!(line.end, index_port(&rect, 4));
+        redo(&mut state);
+        assert_eq!(connector_of(&state, &id).end, index_port(&rect, 3));
+    }
+
+    #[test]
     fn add_and_move_undo_and_redo_as_single_steps() {
         let (mut state, rect) = doc_with_rect();
         edit(

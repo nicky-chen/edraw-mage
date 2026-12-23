@@ -837,7 +837,7 @@ fn plan_arrange(
                     return Err(AppError::NotFound(format!("符号 {key} 没有装载")));
                 }
             }
-            let replaced: Vec<Element> = movable
+            let mut replaced: Vec<Element> = movable
                 .iter()
                 .map(|element| {
                     let mut element = element.clone();
@@ -849,6 +849,7 @@ fn plan_arrange(
                     element
                 })
                 .collect();
+            ports::remap_replaced_ports(page, &mut replaced);
             ops::update_elements(page, &replaced)?
         }
         ArrangeAction::SetSize {

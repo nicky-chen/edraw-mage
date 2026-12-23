@@ -19,7 +19,7 @@ use crate::engine::model::{
 };
 use crate::engine::shapes::{Flipped, Geometry};
 
-/// 内置形状（以及没声明连接点的符号）的固定端口数：四边中点。符号包里声明了连接点的符号
+/// 没声明连接点的符号的固定端口数：四边中点。符号包里声明了连接点的符号
 /// 取声明数，自定义连接点再排在后面，见 [`port_count`]。
 pub const DEFAULT_PORT_COUNT: u32 = 4;
 
@@ -36,8 +36,8 @@ const EPS: f64 = 1e-6;
 /// 自定义连接点离元素框的边不到这么远（pt）就算点在边上：存到边上，出线按边上的端口算。
 const EDGE_SNAP: f64 = 1.0;
 
-/// 元素的固定端口表：`PortRef::Index { index }` 按它数。几何来源自带的端口在内置形状上是
-/// 四边中点、在符号包符号上是声明点；元素上的自定义连接点排在它们后面。胶点、端点解析、
+/// 元素的固定端口表：`PortRef::Index { index }` 按它数。几何来源自带的端口优先用声明点，
+/// 未声明时使用四边中点；元素上的自定义连接点排在它们后面。胶点、端点解析、
 /// 出线方向、按方向找端口都从这张表取——连接点只有这一个来源。
 ///
 /// 由 `ShapeKind` / `Geometry` 转来的表不带自定义连接点（文本框这类没有自定义连接点的元素、
@@ -86,15 +86,101 @@ impl PortTable {
     /// 几何来源自带的端口数（不含自定义连接点）：符号包里声明了连接点的符号取声明数，
     /// 其余形状是四边中点（[`DEFAULT_PORT_COUNT`]）。自定义连接点的下标从它后面数起。
     pub fn base_count(&self) -> usize {
-        match &self.geometry {
-            Geometry::Stencil(_, ports) if !ports.is_empty() => ports.len(),
-            _ => DEFAULT_PORT_COUNT as usize,
+        match self.geometry.declared_ports().len() {
+            0 => DEFAULT_PORT_COUNT as usize,
+            count => count,
         }
     }
 
     /// 元素上的自定义连接点（第 i 个就是表里的第 `base_count() + i` 个）。
     pub fn custom(&self) -> &[CustomPort] {
         &self.custom
+    }
+}
+
+/// 换图时，自定义点保持原来的次序，固定端口优先匹配同名引脚，再按原位置就近接入。
+/// 只改涉及的线。两端同时替换时一条线只生成一次变更。
+pub fn remap_replaced_ports(page: &Page, changed: &mut Vec<Element>) {
+    use std::collections::HashMap;
+    let targets: HashMap<_, _> = changed
+        .iter()
+        .filter_map(|e| match e {
+            Element::Shape(s) => Some((s.base.id.as_str(), PortTable::of(s))),
+            _ => None,
+        })
+        .collect();
+    let mut maps = HashMap::new();
+    for element in &page.elements {
+        let Element::Shape(s) = element else { continue };
+        let Some(new) = targets.get(s.base.id.as_str()) else {
+            continue;
+        };
+        let old = PortTable::of(s);
+        let labels = new.geometry.declared_ports();
+        if old.geometry.declared_ports() == labels {
+            continue;
+        }
+        let (w, h) = (s.base.width, s.base.height);
+        let positions = new.geometry.declared_port_points(w, h);
+        let remap = (0..old.base_count())
+            .map(|i| {
+                let label = old
+                    .geometry
+                    .declared_ports()
+                    .get(i)
+                    .map(|p| p.name.as_str())
+                    .unwrap_or_default();
+                let point = builtin_port(&old.geometry, w, h, i as u32).unwrap_or(Point::ZERO);
+                (0..new.base_count())
+                    .min_by_key(|&j| {
+                        let pos = positions
+                            .get(j)
+                            .copied()
+                            .or_else(|| builtin_port(&new.geometry, w, h, j as u32))
+                            .unwrap_or(Point::ZERO);
+                        let matched =
+                            !label.is_empty() && labels.get(j).is_some_and(|p| p.name == label);
+                        (!matched, point.dist(pos).to_bits())
+                    })
+                    .unwrap_or(0) as u32
+            })
+            .chain((0..s.ports.len()).map(|i| (new.base_count() + i) as u32))
+            .collect::<Vec<_>>();
+        maps.insert(s.base.id.as_str(), remap);
+    }
+    if maps.is_empty() {
+        return;
+    }
+    changed.retain(|e| !matches!(e, Element::Connector(_)));
+    for element in &page.elements {
+        let Element::Connector(line) = element else {
+            continue;
+        };
+        let map = |end: &Endpoint| {
+            let Endpoint::Port {
+                element_id,
+                port: PortRef::Index { index },
+            } = end
+            else {
+                return None;
+            };
+            let target = *maps.get(element_id.as_str())?.get(*index as usize)?;
+            (target != *index).then(|| Endpoint::Port {
+                element_id: element_id.clone(),
+                port: PortRef::Index { index: target },
+            })
+        };
+        let (start, end) = (map(&line.start), map(&line.end));
+        if start.is_some() || end.is_some() {
+            let mut next = line.clone();
+            if let Some(start) = start {
+                next.start = start
+            }
+            if let Some(end) = end {
+                next.end = end
+            }
+            changed.push(Element::Connector(next));
+        }
     }
 }
 
@@ -1299,7 +1385,7 @@ mod tests {
             close_at(points[2].y, 80.0) && points[2].x > 0.0 && points[2].x < 30.0,
             "{points:?}"
         );
-        // 全部内置符号：四个胶点两两不重合（含翻转之后）
+        // 全部内置符号：胶点两两不重合（含翻转之后）
         for kind in crate::engine::shapes::ALL {
             let (w, h) = (kind.width, kind.height);
             for (flip_h, flip_v) in [(false, false), (true, false), (false, true), (true, true)] {
@@ -1307,7 +1393,7 @@ mod tests {
                 base.flip_h = flip_h;
                 base.flip_v = flip_v;
                 let points = glue_points(&base, kind.kind);
-                assert_eq!(points.len(), 4, "{}", kind.kind.id());
+                assert_eq!(points.len(), port_count(kind.kind), "{}", kind.kind.id());
                 for (index, point) in points.iter().enumerate() {
                     for (other_index, other) in points.iter().enumerate().skip(index + 1) {
                         assert!(

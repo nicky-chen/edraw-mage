@@ -152,6 +152,26 @@ pub enum ShapeKind {
     UmlPackage,
     UmlNode,
     UmlState,
+    LogicAnd,
+    LogicNand,
+    LogicOr,
+    LogicNor,
+    LogicXor,
+    LogicXnor,
+    LogicBuffer,
+    LogicNot,
+    LogicMux,
+    LogicDemux,
+    LogicDff,
+    LogicAdder,
+    ErEntity,
+    ErWeakEntity,
+    ErRelationship,
+    ErIdentifying,
+    ErAttribute,
+    ErKey,
+    ErMultivalued,
+    ErTable,
 }
 
 /// 符号分类：符号库面板按它分组，界面按 `library.cat.<id>` 取名。
@@ -173,6 +193,8 @@ pub enum SymbolCategory {
     Organization,
     CloudServices,
     Uml,
+    DigitalLogic,
+    EntityRelationship,
 }
 
 impl SymbolCategory {
@@ -187,6 +209,8 @@ impl SymbolCategory {
             SymbolCategory::Equipment => "equipment",
             SymbolCategory::Organization => "organization",
             SymbolCategory::CloudServices => "cloud_services",
+            SymbolCategory::DigitalLogic => "digital_logic",
+            SymbolCategory::EntityRelationship => "entity_relationship",
             SymbolCategory::Uml => "uml",
         }
     }
@@ -212,6 +236,98 @@ impl From<Arc<StencilDef>> for Geometry {
     /// 没带连接点声明的符号（测试与装载器内部用）；元素上的符号走 [`Geometry::of`]。
     fn from(stencil: Arc<StencilDef>) -> Self {
         Self::Stencil(stencil, Arc::from(Vec::new()))
+    }
+}
+
+/// 引脚顺序也是文档中固定端口的编号。左侧输入、右侧输出、下方控制。
+fn builtin_pins(kind: ShapeKind) -> &'static [StencilPort] {
+    use std::sync::LazyLock;
+    fn pin(x: f64, y: f64, name: &str) -> StencilPort {
+        StencilPort {
+            x,
+            y,
+            name: name.into(),
+            perimeter: false,
+            dx: 0.,
+            dy: 0.,
+        }
+    }
+    match kind {
+        ShapeKind::LogicAnd
+        | ShapeKind::LogicNand
+        | ShapeKind::LogicOr
+        | ShapeKind::LogicNor
+        | ShapeKind::LogicXor
+        | ShapeKind::LogicXnor => {
+            static PINS: LazyLock<Vec<StencilPort>> = LazyLock::new(|| {
+                vec![pin(0.0, 0.25, "A"), pin(0.0, 0.75, "B"), pin(1.0, 0.5, "Y")]
+            });
+            &PINS
+        }
+        ShapeKind::LogicBuffer | ShapeKind::LogicNot => {
+            static PINS: LazyLock<Vec<StencilPort>> =
+                LazyLock::new(|| vec![pin(0.0, 0.5, "A"), pin(1.0, 0.5, "Y")]);
+            &PINS
+        }
+        ShapeKind::LogicMux => {
+            static PINS: LazyLock<Vec<StencilPort>> = LazyLock::new(|| {
+                vec![
+                    pin(0.0, 0.25, "D0"),
+                    pin(0.0, 0.75, "D1"),
+                    pin(1.0, 0.5, "Y"),
+                    pin(0.5, 1.0, "S"),
+                ]
+            });
+            &PINS
+        }
+        ShapeKind::LogicDemux => {
+            static PINS: LazyLock<Vec<StencilPort>> = LazyLock::new(|| {
+                vec![
+                    pin(0.0, 0.5, "D"),
+                    pin(1.0, 0.25, "Y0"),
+                    pin(1.0, 0.75, "Y1"),
+                    pin(0.5, 1.0, "S"),
+                ]
+            });
+            &PINS
+        }
+        ShapeKind::LogicDff => {
+            static PINS: LazyLock<Vec<StencilPort>> = LazyLock::new(|| {
+                vec![
+                    pin(0.0, 0.25, "D"),
+                    pin(0.0, 0.75, "CLK"),
+                    pin(1.0, 0.25, "Q"),
+                    pin(1.0, 0.75, "/Q"),
+                ]
+            });
+            &PINS
+        }
+        ShapeKind::LogicAdder => {
+            static PINS: LazyLock<Vec<StencilPort>> = LazyLock::new(|| {
+                vec![
+                    pin(0.0, 0.25, "A"),
+                    pin(0.0, 0.75, "B"),
+                    pin(1.0, 0.25, "Σ"),
+                    pin(1.0, 0.75, "Co"),
+                    pin(0.5, 1.0, "Ci"),
+                ]
+            });
+            &PINS
+        }
+        ShapeKind::ErTable => {
+            static PINS: LazyLock<Vec<StencilPort>> = LazyLock::new(|| {
+                vec![
+                    pin(0.0, 0.375, "PK"),
+                    pin(0.0, 0.625, "FK"),
+                    pin(0.0, 0.875, "Row"),
+                    pin(1.0, 0.375, "PK"),
+                    pin(1.0, 0.625, "FK"),
+                    pin(1.0, 0.875, "Row"),
+                ]
+            });
+            &PINS
+        }
+        _ => &[],
     }
 }
 
@@ -271,10 +387,11 @@ impl Geometry {
         }
     }
 
-    /// 符号包里声明的连接点（单位框）；内置形状和没声明的符号是空表。
+    /// 内置引脚或符号包声明的连接点（单位框）。
     pub fn declared_ports(&self) -> &[StencilPort] {
         match self {
-            Self::Builtin(_) | Self::Path(_) => &[],
+            Self::Builtin(kind) => builtin_pins(*kind),
+            Self::Path(_) => &[],
             Self::Stencil(_, ports) => ports,
         }
     }
@@ -282,7 +399,12 @@ impl Geometry {
     /// 声明的连接点换算到元素局部坐标（左上角为原点，没算镜像与旋转）；没声明返回空表。
     pub fn declared_port_points(&self, width: f64, height: f64) -> Vec<Point> {
         match self {
-            Self::Builtin(_) | Self::Path(_) => Vec::new(),
+            Self::Builtin(_) => self
+                .declared_ports()
+                .iter()
+                .map(|p| Point::new(p.x * width, p.y * height))
+                .collect(),
+            Self::Path(_) => Vec::new(),
             Self::Stencil(stencil, ports) => stencil
                 .port_points(ports, width, height)
                 .into_iter()
@@ -615,6 +737,26 @@ symbol_table! {
     UmlPackage => (Uml, 130.0, 86.0, |w,h| drawing(w,h,"M0 0 H42 V23 H100 V100 H0 Z"), |w,h| drawing(w,h,"M0 23 H42"), [0.03, 0.25, 0.03, 0.0], true),
     UmlNode => (Uml, 114.0, 84.0, |w,h| drawing(w,h,"M0 18 L16 0 H100 V82 L84 100 H0 Z"), |w,h| drawing(w,h,"M0 18 H84 V100 M84 18 L100 0"), [0.02, 0.2, 0.18, 0.0], true),
     UmlState => (Uml, 122.0, 74.0, rounded_rect_path, |w,h| drawing(w,h,"M0 32 H100"), [0.04, 0.32, 0.04, 0.0], true),
+    LogicAnd => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M15 5 H50 C94 5 94 95 50 95 H15 Z"), |w,h| drawing(w,h,"M0 25 H15 M0 75 H15 M83 50 H100"), [0.28, 0.24, 0.35, 0.24], true),
+    LogicNand => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M15 5 H50 C94 5 94 95 50 95 H15 Z"), |w,h| drawing(w,h,"M0 25 H15 M0 75 H15 M83 50 C83 40 93 40 93 50 C93 60 83 60 83 50 Z M93 50 H100"), [0.28, 0.24, 0.35, 0.24], true),
+    LogicOr => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M15 5 Q62 5 84 50 Q62 95 15 95 Q39 50 15 5 Z"), |w,h| drawing(w,h,"M0 25 H23.3 M0 75 H23.3 M84 50 H100"), [0.28, 0.24, 0.35, 0.24], true),
+    LogicNor => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M15 5 Q62 5 84 50 Q62 95 15 95 Q39 50 15 5 Z"), |w,h| drawing(w,h,"M0 25 H23.3 M0 75 H23.3 M84 50 C84 40 94 40 94 50 C94 60 84 60 84 50 Z M94 50 H100"), [0.28, 0.24, 0.35, 0.24], true),
+    LogicXor => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M15 5 Q62 5 84 50 Q62 95 15 95 Q39 50 15 5 Z"), |w,h| drawing(w,h,"M0 25 H23.3 M0 75 H23.3 M7 5 Q31 50 7 95 M84 50 H100"), [0.28, 0.24, 0.35, 0.24], true),
+    LogicXnor => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M15 5 Q62 5 84 50 Q62 95 15 95 Q39 50 15 5 Z"), |w,h| drawing(w,h,"M0 25 H23.3 M0 75 H23.3 M7 5 Q31 50 7 95 M84 50 C84 40 94 40 94 50 C94 60 84 60 84 50 Z M94 50 H100"), [0.28, 0.24, 0.35, 0.24], true),
+    LogicBuffer => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M16 4 L84 50 L16 96 Z"), |w,h| drawing(w,h,"M0 50 H16 M84 50 H100"), [0.29, 0.34, 0.46, 0.34], true),
+    LogicNot => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M16 4 L84 50 L16 96 Z"), |w,h| drawing(w,h,"M0 50 H16 M84 50 C84 40 94 40 94 50 C94 60 84 60 84 50 Z M94 50 H100"), [0.29, 0.34, 0.46, 0.34], true),
+    LogicMux => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M16 4 L84 24 V76 L16 96 Z"), |w,h| drawing(w,h,"M0 25 H16 M0 75 H16 M84 50 H100 M50 86 V100"), [0.22, 0.23, 0.27, 0.23], true),
+    LogicDemux => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M16 24 L84 4 V96 L16 76 Z"), |w,h| drawing(w,h,"M0 50 H16 M84 25 H100 M84 75 H100 M50 86 V100"), [0.22, 0.23, 0.27, 0.23], true),
+    LogicDff => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M15 4 H85 V96 H15 Z"), |w,h| drawing(w,h,"M0 25 H15 M0 75 H15 L24 65 M15 75 L24 85 M85 25 H100 M85 75 C85 65 95 65 95 75 C95 85 85 85 85 75 Z M95 75 H100 M22 17 V33 C34 33 34 17 22 17 Z"), [0.22, 0.23, 0.27, 0.23], true),
+    LogicAdder => (DigitalLogic, 108.0, 72.0, |w,h| drawing(w,h,"M15 4 H85 V96 H15 Z"), |w,h| drawing(w,h,"M0 25 H15 M0 75 H15 M85 25 H100 M85 75 H100 M50 96 V100 M40 19 H60 M50 9 V29"), [0.2, 0.32, 0.2, 0.08], true),
+    ErEntity => (EntityRelationship, 120.0, 68.0, rect_path, no_details, [0.14, 0.2, 0.14, 0.2], true),
+    ErWeakEntity => (EntityRelationship, 120.0, 68.0, rect_path, |w,h| drawing(w,h,"M5 9 H95 V91 H5 Z"), [0.14, 0.2, 0.14, 0.2], true),
+    ErRelationship => (EntityRelationship, 120.0, 68.0, diamond_path, no_details, [0.23, 0.32, 0.23, 0.32], true),
+    ErIdentifying => (EntityRelationship, 120.0, 68.0, diamond_path, |w,h| drawing(w,h,"M10 50 L50 10 L90 50 L50 90 Z"), [0.23, 0.32, 0.23, 0.32], true),
+    ErAttribute => (EntityRelationship, 120.0, 68.0, ellipse_path, no_details, [0.14, 0.2, 0.14, 0.2], true),
+    ErKey => (EntityRelationship, 120.0, 68.0, ellipse_path, |w,h| drawing(w,h,"M24 69 H76"), [0.16, 0.18, 0.16, 0.33], true),
+    ErMultivalued => (EntityRelationship, 120.0, 68.0, ellipse_path, |w,h| drawing(w,h,"M6 50 C6 -4 94 -4 94 50 C94 104 6 104 6 50 Z"), [0.14, 0.2, 0.14, 0.2], true),
+    ErTable => (EntityRelationship, 136.0, 104.0, rect_path, |w,h| drawing(w,h,"M0 25 H100 M0 50 H100 M0 75 H100 M23 25 V100 M6 38 H16 M6 62 H16 M6 87 H16"), [0.05, 0.01, 0.05, 0.75], true),
 }
 
 #[cfg(test)]
@@ -657,6 +799,16 @@ pub struct SymbolSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ports: Option<Vec<Point>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub port_names: Option<Vec<String>>,
+}
+
+pub fn preview_names(ports: &[StencilPort]) -> Option<Vec<String>> {
+    ports
+        .iter()
+        .any(|p| !p.name.is_empty())
+        .then(|| ports.iter().map(|p| p.name.clone()).collect())
 }
 
 pub fn preview_ports(geometry: Geometry, width: f64, height: f64) -> Option<Vec<Point>> {
@@ -680,6 +832,8 @@ pub fn catalog() -> Vec<SymbolGroup> {
         SymbolCategory::Organization,
         SymbolCategory::CloudServices,
         SymbolCategory::Uml,
+        SymbolCategory::EntityRelationship,
+        SymbolCategory::DigitalLogic,
     ];
     CATEGORIES
         .iter()
@@ -697,6 +851,7 @@ pub fn catalog() -> Vec<SymbolGroup> {
                     path: (def.outline)(def.width, def.height),
                     details: (def.details)(def.width, def.height),
                     filled: def.filled,
+                    port_names: preview_names(builtin_pins(def.kind)),
                     ports: preview_ports(def.kind.into(), def.width, def.height),
                 })
                 .collect(),
@@ -827,6 +982,26 @@ impl ShapeKind {
             ShapeKind::UmlComponent => "uml_component",
             ShapeKind::UmlPackage => "uml_package",
             ShapeKind::UmlNode => "uml_node",
+            ShapeKind::LogicAnd => "logic_and",
+            ShapeKind::LogicNand => "logic_nand",
+            ShapeKind::LogicOr => "logic_or",
+            ShapeKind::LogicNor => "logic_nor",
+            ShapeKind::LogicXor => "logic_xor",
+            ShapeKind::LogicXnor => "logic_xnor",
+            ShapeKind::LogicBuffer => "logic_buffer",
+            ShapeKind::LogicNot => "logic_not",
+            ShapeKind::LogicMux => "logic_mux",
+            ShapeKind::LogicDemux => "logic_demux",
+            ShapeKind::LogicDff => "logic_dff",
+            ShapeKind::LogicAdder => "logic_adder",
+            ShapeKind::ErEntity => "er_entity",
+            ShapeKind::ErWeakEntity => "er_weak_entity",
+            ShapeKind::ErRelationship => "er_relationship",
+            ShapeKind::ErIdentifying => "er_identifying",
+            ShapeKind::ErAttribute => "er_attribute",
+            ShapeKind::ErKey => "er_key",
+            ShapeKind::ErMultivalued => "er_multivalued",
+            ShapeKind::ErTable => "er_table",
             ShapeKind::UmlState => "uml_state",
         }
     }
@@ -1880,7 +2055,14 @@ mod tests {
                     "目录里的默认尺寸要与符号表一致"
                 );
                 assert_eq!(symbol.filled, def.filled);
-                assert_eq!(symbol.ports.as_ref().unwrap().len(), 4);
+                let pins = builtin_pins(def.kind);
+                assert_eq!(
+                    symbol.ports.as_ref().unwrap().len(),
+                    if pins.is_empty() { 4 } else { pins.len() }
+                );
+                if !pins.is_empty() {
+                    assert_eq!(symbol.port_names.as_ref().unwrap().len(), pins.len());
+                }
                 assert!(symbol.name.is_empty());
             }
         }
