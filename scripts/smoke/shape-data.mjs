@@ -43,10 +43,26 @@ try {
         exact: true,
       });
     await useSvgFixture(call);
+    // 故意把首次适配缩放的旧选区留到点选返回之后，再交给编辑器。
+    const paused = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    await p.route("**/ipc/scene_get", async (route) => {
+      const response = await route.fetch();
+      paused.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
     await p.goto(url);
     await p.getByRole("tab", { name: "未命名文档", exact: true }).click();
     const figures = p.locator("[data-canvas=page] g[data-element-id]");
+    const firstId = await figures.first().getAttribute("data-element-id");
+    await paused.promise;
+    const picked = p.waitForResponse((r) => r.url().endsWith("/selection_pick"));
     await figures.first().click();
+    assert.deepEqual((await (await picked).json()).selection.ids, [firstId]);
+    const zoomed = p.waitForResponse((r) => r.url().endsWith("/scene_get"));
+    release.resolve();
+    assert.notDeepEqual((await (await zoomed).json()).selection?.ids, [firstId]);
     await p.getByRole("tab", { name: "高级", exact: true }).click();
     const bounds = await p
       .locator("[data-ribbon-tab=advanced]>div")
@@ -56,6 +72,8 @@ try {
     await dialog.getByText("当前选中部分图形数量总计：1").waitFor();
     await snap("properties-count");
     await p.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await p.locator("[data-selection] [data-handle]").first().waitFor();
     await button("形状数据").click();
     assert.equal((await panel.locator("..").boundingBox()).width, 399);
     await button("形状属性", panel).click();
@@ -65,6 +83,7 @@ try {
     await input("名称").fill("位置");
     await input("值").fill("C-1");
     await button("新建", dialog).click();
+    await dialog.getByText("属性1", { exact: true }).waitFor();
     await input("名称").fill("费用");
     await input("类型").selectOption("number");
     await input("值").fill("1234.56");
@@ -73,12 +92,15 @@ try {
     await input("使用千位分隔符").check();
     await snap("properties-define");
     await button("新建", dialog).click();
+    await dialog.getByText("属性1", { exact: true }).waitFor();
     await input("名称").fill("尺寸");
     await input("类型").selectOption("list");
     await input("数据").fill("大；中；小");
     await input("值").selectOption("中");
     const saved = await set(() => button("确定", dialog).click());
+    assert.equal(saved.items[0].id, firstId);
     assert.equal(saved.items[0].properties.length, 3);
+    assert.equal(saved.items[1].properties?.length ?? 0, 0);
     await panel.getByText("1,234.56 元").waitFor();
     await snap("properties-panel");
     await panel.getByText("位置").click({ button: "right" });

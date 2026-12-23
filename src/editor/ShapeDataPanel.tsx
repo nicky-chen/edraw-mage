@@ -546,7 +546,7 @@ export function ShapeDataPanel({
       <footer className="space-y-2 border-t border-border px-4 py-3">
         <div className="grid grid-cols-2 gap-2">
           <Button variant="outline" size="sm" className="text-xs" disabled={busy} onClick={()=>setDialog("map")}>{t("cards.map")}</Button>
-          <Button variant="outline" size="sm" className="text-xs" title={d("needFields")} disabled={busy || !options.names.length && !options.hasRule} onClick={()=>setDialog("rule")}>{d("rule")}</Button>
+          <Button variant="outline" size="sm" className="text-xs" title={!options.names.length && !options.hasRule ? d("needFields") : undefined} disabled={busy || !options.names.length && !options.hasRule} onClick={()=>setDialog("rule")}>{d("rule")}</Button>
         </div>
         <Button className="w-full text-xs" disabled={busy} onClick={() => setDialog("export")}>
           {d("download")}

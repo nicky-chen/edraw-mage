@@ -155,16 +155,21 @@ export function useEditorSession() {
     mods: GestureModifiers;
   } | null>(null);
 
+  // 缩放只刷新手柄，之后发起了选取、编辑或另一次缩放时，不再接收旧的只读快照。
+  const requestSeq = useRef(0);
   /** 执行命令并替换场景；失败进 `error` 并返回 null。 */
-  const apply = useCallback(async (action: () => Promise<SceneDto>, epoch?: number) => {
+  const apply = useCallback(async (action: () => Promise<SceneDto>, epoch?: number, zoomOnly = false) => {
+    const seq = ++requestSeq.current;
+    const stale = () => (zoomOnly && seq !== requestSeq.current)
+      || (epoch !== undefined && epoch !== gestureEpoch.current);
     try {
       const next = await action();
-      if (epoch !== undefined && epoch !== gestureEpoch.current) return null;
+      if (stale()) return null;
       setScene(next);
       setError(null);
       return next;
     } catch (err) {
-      if (epoch !== undefined && epoch !== gestureEpoch.current) return null;
+      if (stale()) return null;
       setError(err instanceof IpcError ? err.message : String(err));
       return null;
     }
@@ -222,6 +227,7 @@ export function useEditorSession() {
         ? apply(
             () => interact({ kind: "zoom", request: { zoom } }, () => getScene(zoom)),
             gestureEpoch.current,
+            true,
           )
         : apply(() => getScene(zoom)),
     [apply, interact],
