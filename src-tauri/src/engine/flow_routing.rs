@@ -267,9 +267,15 @@ impl Preview {
         if moved.is_empty() {
             return HashMap::new();
         }
+        let obstacles = self
+            .nodes
+            .iter()
+            .copied()
+            .filter(|&i| moved.contains(page.elements[i].base().id.as_str()))
+            .flat_map(|i| [&before[i], &page.elements[i]]);
         let mut preview: HashMap<_, _> = self
             .parallel
-            .updates(page, &moved)
+            .updates(page, &moved, obstacles)
             .into_iter()
             .map(|(i, c)| (i, indexed_route(page, &c, index)))
             .collect();

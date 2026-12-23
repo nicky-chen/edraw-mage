@@ -53,6 +53,16 @@ try {
         zoom: 1,
       });
     }
+    const wall = await call("element_insert", {
+      shape: "rectangle",
+      x: x - 40,
+      y: y - 174,
+      width: 80,
+      height: 78,
+      exact: true,
+      zoom: 1,
+    });
+    const wallId = wall.selection.ids[0];
     const a = { x: x - 120, y },
       b = { x: x + 120, y };
     for (const [start, end] of [
@@ -185,7 +195,61 @@ try {
     const restored = await undo();
     expected = paths(separated);
     assert.deepEqual(paths(restored), expected);
-    await p.keyboard.press("Escape");
+    await fire("selection_set", () => p.keyboard.press("Escape"));
+    // 移动第三个图形，不能只让中间的自动线绕开它。
+    const dragWall = async (from, to, cancel = false) => {
+      const pos = (dy) =>
+        paper.evaluate(
+          (el, xy) => {
+            const pt = new DOMPoint(...xy).matrixTransform(el.getScreenCTM());
+            return [pt.x, pt.y];
+          },
+          [x, y + dy],
+        );
+      await p.mouse.move(...(await pos(from)));
+      await p.mouse.down();
+      const dest = await pos(to);
+      await fire("gesture_frame", () => p.mouse.move(...dest));
+      await p.locator("[data-move-preview]").waitFor();
+      const preview = await call("scene_get", { zoom: 1 });
+      if (to === 0) {
+        const box = preview.items.find((i) => i.id === wallId);
+        assert(Math.abs(box.y + box.height / 2 - y) < 2);
+        const offsets = lines(preview)
+          .map((line) => {
+            const crossing = line.segments.find(
+              (s) => s.horizontal && Math.abs(s.midpoint.x - x) < s.length / 2,
+            );
+            assert(crossing, line.path);
+            const cy = crossing.midpoint.y;
+            assert(cy < box.y || cy > box.y + box.height, line.path);
+            return cy;
+          })
+          .sort((a, b) => a - b);
+        for (let i = 1; i < offsets.length; i++)
+          assert(offsets[i] - offsets[i - 1] >= 15.99, String(offsets));
+      }
+      if (cancel) {
+        await fire("gesture_cancel", () => p.keyboard.press("Escape"));
+        await p.mouse.up();
+        assert.deepEqual(paths(await call("scene_get", { zoom: 1 })), expected);
+        return;
+      }
+      const dropped = await fire("gesture_end", () => p.mouse.up());
+      assert.deepEqual(paths(dropped), paths(preview));
+      return dropped;
+    };
+    await dragWall(-135, 0, true);
+    const around = await dragWall(-135, 0);
+    const removed = await fire("element_delete", () => p.keyboard.press("Delete"));
+    assert(!removed.items.some((item) => item.id === wallId));
+    assert.deepEqual(paths(removed), expected);
+    assert.deepEqual(paths(await undo()), paths(around));
+    assert.deepEqual(paths(await undo()), expected);
+    assert.deepEqual(paths(await redo()), paths(around));
+    await fire("selection_set", () => p.keyboard.press("Escape"));
+    assert.deepEqual(paths(await dragWall(0, -135)), expected);
+    await fire("selection_set", () => p.keyboard.press("Escape"));
     const [sx, sy] = await paper.evaluate(
       (el, xy) => {
         const q = new DOMPoint(...xy).matrixTransform(el.getScreenCTM());
@@ -242,7 +306,7 @@ try {
   });
   console.log(
     native ? "GPU" : "SVG",
-    "正反向同端连线、间距、右键拾取、单线重置、移动等距预览、手调菱形、撤销重做、导出、重开与微调通过",
+    "正反向同端连线、间距、右键拾取、单线重置、整束绕障与恢复、移动等距预览、手调菱形、撤销重做、导出、重开与微调通过",
   );
 } finally {
   await browser.close();

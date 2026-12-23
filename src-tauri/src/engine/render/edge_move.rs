@@ -115,6 +115,8 @@ impl EdgeMove {
         let mut preview = preview
             .map(|(flow, before)| flow.routes(page, before, Some(&self.index)))
             .unwrap_or_default();
+        // 只有一条线的通道被挡住时，其同组的其余折线也可能换道。
+        dirty.extend(preview.keys().copied());
         let mut routes = Vec::new();
         if page.line_jump.is_some() {
             if dirty.len() > 128 {

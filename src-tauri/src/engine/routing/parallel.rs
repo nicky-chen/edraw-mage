@@ -620,6 +620,65 @@ mod tests {
     }
 
     #[test]
+    fn moving_an_unconnected_wall_changes_all_lanes_then_releases_them() {
+        use crate::engine::{flow_routing::Preview, history::History};
+        let mut doc = separated(ConnectorKind::Orthogonal);
+        let mut wall = ShapeElement::new(190., 245., 80., 78., ShapeKind::Rectangle);
+        wall.base.id = "wall".into();
+        doc.pages[0].elements.push(Element::Shape(wall));
+        let initial = doc.pages[0].clone();
+        let mut history = History::new();
+        for y in [61., 245.] {
+            let page = &mut doc.pages[0];
+            let before = page.clone();
+            let plan = Preview::new(page, &["wall"].into_iter().collect()).unwrap();
+            history.begin_gesture(page);
+            let Element::Shape(w) = &mut page.elements[5] else {
+                panic!()
+            };
+            w.base.y = y;
+            let bounds = element_bounds(&w.base).expand(-0.01);
+            let preview = plan.routes(page, &before.elements, None);
+            assert_eq!(preview.len(), 3);
+            assert!(history.end_gesture(page, 0));
+            for (slot, route) in preview {
+                let path = path(page, slot);
+                assert_eq!(flatten(&route, 33), path);
+                assert!(!obstructed(&path, &[bounds]));
+            }
+            assert_ne!(page.elements[2..5], before.elements[2..5]);
+        }
+        assert_eq!(doc.pages[0], initial);
+        history.undo(&mut doc).unwrap();
+        assert_ne!(doc.pages[0], initial);
+        history.undo(&mut doc).unwrap();
+        assert_eq!(doc.pages[0], initial);
+    }
+
+    #[test]
+    fn obstacles_outside_the_corridor_and_disabled_avoidance_leave_lanes_alone() {
+        use crate::engine::flow_routing::Preview;
+        let mut doc = separated(ConnectorKind::Orthogonal);
+        let page = &mut doc.pages[0];
+        let mut wall = ShapeElement::new(190., 245., 80., 78., ShapeKind::Rectangle);
+        wall.base.id = "wall".into();
+        page.elements.push(Element::Shape(wall));
+        let moving = ["wall"].into_iter().collect();
+        let plan = Preview::new(page, &moving).unwrap();
+        let before = page.clone();
+        let Element::Shape(w) = &mut page.elements[5] else {
+            panic!()
+        };
+        w.base.y = 222.;
+        assert!(plan.routes(page, &before.elements, None).is_empty());
+        let Element::Connector(line) = &mut page.elements[4] else {
+            panic!()
+        };
+        line.avoid = false;
+        assert!(Plan::new(page, &moving).is_empty());
+    }
+
+    #[test]
     fn auto_routes_keep_clear_of_middle_obstacles() {
         let mut doc = sample(ConnectorKind::Orthogonal, 3);
         let page = &mut doc.pages[0];

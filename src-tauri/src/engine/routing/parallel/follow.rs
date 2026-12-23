@@ -1,5 +1,8 @@
 //! 只跟踪明确分开的同端线。手势帧仅生成预览，落位时才保存折点。
-use super::{editable, layout, ConnectorElement, Element, Endpoint, Page};
+use super::{
+    editable, element_bounds, layers, layout, render, Bounds, ConnectorElement, ConnectorKind,
+    Element, Endpoint, Page,
+};
 use crate::engine::ops::ChangeSet;
 use std::collections::{HashMap, HashSet};
 
@@ -10,7 +13,33 @@ fn touches(c: &ConnectorElement, moved: &HashSet<&str>) -> bool {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Plan(Vec<Vec<usize>>);
+pub(crate) struct Plan(Vec<Bundle>);
+#[derive(Debug)]
+struct Bundle {
+    slots: Vec<usize>,
+    corridor: Option<Bounds>,
+}
+
+fn corridor(page: &Page, first: &ConnectorElement, slots: &[usize]) -> Option<Bounds> {
+    if first.connector != ConnectorKind::Orthogonal
+        || !slots
+            .iter()
+            .all(|&i| matches!(&page.elements[i],Element::Connector(c) if c.avoid))
+    {
+        return None;
+    }
+    // 自动线可能远离直连区，旧折点也要纳入，才能在障碍移出后重新居中。
+    let (a, b, _, _) = render::connector_ends(&page.elements, first);
+    let mut region = super::super::corridor(a, b);
+    for &i in slots {
+        if let Element::Connector(c) = &page.elements[i] {
+            if let Some(b) = Bounds::from_points(c.waypoints.iter().copied()) {
+                region = region.union(b.expand(1.));
+            }
+        }
+    }
+    Some(region)
+}
 
 impl Plan {
     pub(crate) fn new(page: &Page, moving: &HashSet<&str>) -> Self {
@@ -29,9 +58,6 @@ impl Plan {
             let Some(first) = editable(page, &page.elements[slots[0]]) else {
                 continue;
             };
-            if !touches(first, moving) {
-                continue;
-            }
             let Some(lane) = &first.parallel else {
                 continue;
             };
@@ -52,7 +78,10 @@ impl Plan {
                 Element::Connector(c) => c.parallel.as_ref().map(|p| p.order),
                 _ => None,
             });
-            plan.push(slots);
+            let corridor = corridor(page, first, &slots);
+            if corridor.is_some() || touches(first, moving) {
+                plan.push(Bundle { slots, corridor });
+            }
         }
         Self(plan)
     }
@@ -61,13 +90,29 @@ impl Plan {
         self.0.is_empty()
     }
 
-    pub(crate) fn updates(
+    pub(crate) fn updates<'a>(
         &self,
         page: &Page,
         moved: &HashSet<&str>,
+        obstacles: impl Iterator<Item = &'a Element>,
     ) -> Vec<(usize, ConnectorElement)> {
         let mut changes = Vec::new();
-        for slots in &self.0 {
+        if self.is_empty() {
+            return changes;
+        }
+        let regions: Vec<_> = obstacles
+            .filter(|e| !matches!(e, Element::Connector(_)) && !layers::is_hidden(page, e))
+            .map(|e| element_bounds(e.base()))
+            .collect();
+        for Bundle { slots, corridor } in &self.0 {
+            let Element::Connector(first) = &page.elements[slots[0]] else {
+                continue;
+            };
+            if !touches(first, moved)
+                && !corridor.is_some_and(|area| regions.iter().any(|b| area.intersects(*b)))
+            {
+                continue;
+            }
             let Some(lines) = slots
                 .iter()
                 .map(|&i| editable(page, page.elements.get(i)?))
@@ -78,9 +123,6 @@ impl Plan {
             let Some(lane) = &lines[0].parallel else {
                 continue;
             };
-            if !touches(lines[0], moved) {
-                continue;
-            }
             if let Some(updated) = layout(page, &lines, f64::from(lane.spacing)) {
                 for (&i, element) in slots.iter().zip(updated) {
                     if let Element::Connector(c) = element {
@@ -119,8 +161,16 @@ pub(crate) fn settle(page: &mut Page, change: &ChangeSet, moved: &HashSet<&str>)
             }
         }
     }
-    if !moved.is_empty() {
-        for (slot, updated) in Plan::new(page, moved).updates(page, moved) {
+    let obstacles = change
+        .elements
+        .iter()
+        .filter(|entry| {
+            moved.contains(entry.id.as_str()) || entry.before.is_none() || entry.after.is_none()
+        })
+        .flat_map(|entry| entry.before.iter().chain(&entry.after))
+        .filter(|e| !matches!(e, Element::Connector(_)));
+    if obstacles.clone().next().is_some() {
+        for (slot, updated) in Plan::new(page, moved).updates(page, moved, obstacles) {
             if let Element::Connector(c) = &mut page.elements[slot] {
                 if c.waypoints != updated.waypoints {
                     c.waypoints = updated.waypoints;
