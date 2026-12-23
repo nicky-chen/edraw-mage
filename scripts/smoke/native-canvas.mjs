@@ -183,7 +183,9 @@ try {
     await checkTextPixels();
     if (process.env.EM_GPU_SCREENSHOT) await p.screenshot({ path: process.env.EM_GPU_SCREENSHOT });
     // 延迟第一张平移帧，继续纵移、横移和折返。每次纸面变化后立即检查
-    // 同步预览与纸面坐标，旧像素和旧选框在等待期间都不能透出来。
+    // GPU 缓冲与纸面同步移动，等帧时文字不切换到浏览器。
+    const pixels = p.locator("canvas[data-native-canvas]");
+    const start = await pixels.boundingBox();
     const beforePan = await screen(initial);
     const page = p.locator('[data-canvas="page"]');
     const gate = Promise.withResolvers();
@@ -202,14 +204,26 @@ try {
           const r = document.querySelector('[data-canvas="page"]').getBoundingClientRect();
           return Math.abs(r.x - x) + Math.abs(r.y - y) > 2;
         }, prior);
-        await target.waitFor();
-        assert.equal(await p.locator("[data-present],[data-native-overlay]").count(), 0);
-        assert.equal(await p.locator("canvas[data-native-canvas]").isVisible(), false);
+        await p.locator("[data-pan-preview]").waitFor();
+        assert.equal(await p.locator("[data-present],[data-native-overlay],[data-pan-edge]").count(), 0);
+        assert.equal(await target.count(), 0);
         const expected = await screen(initial);
-        const actual = await path.boundingBox();
-        assert(Math.abs(actual.x - expected.x) < 1 && Math.abs(actual.y - expected.y) < 1);
+        const actual = await pixels.boundingBox();
+        assert(Math.abs(actual.x - start.x - (expected.x - beforePan.x)) < 1);
+        assert(Math.abs(actual.y - start.y - (expected.y - beforePan.y)) < 1);
+        await checkTextPixels();
         if (dx > 0) await blocked;
       }
+      // 大幅平移越过预绘范围，只有新露出的窄条需要补绘。原区域文字仍用原像素。
+      await p.keyboard.down("Space");
+      await p.mouse.down();
+      await p.mouse.move(beforePan.x + 152, beforePan.y + 12, { steps: 5 });
+      await p.locator("[data-pan-edge]").waitFor({ state: "attached" });
+      await checkTextPixels();
+      await p.mouse.move(beforePan.x + 10, beforePan.y + 10, { steps: 5 });
+      await p.mouse.up();
+      await p.keyboard.up("Space");
+      await p.locator("[data-pan-edge]").waitFor({ state: "detached" });
     } finally {
       gate.resolve();
     }

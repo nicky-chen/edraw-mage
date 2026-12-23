@@ -5,6 +5,8 @@ import { viewportItems } from "./viewportItems";
 
 /** 内容后端共用的输入。无 DOM、IPC、指针事件或编辑器会话。 */
 export interface PaintFrame {
+  /** 视口裁剪前的页面快照，纯平移不改变其身份。 */
+  readonly source?: readonly RenderItem[];
   readonly visible: readonly RenderItem[];
   readonly selected: ReadonlySet<string>;
   readonly zoom: number;
@@ -46,7 +48,16 @@ export function usePaintFrame(
   // 展开注释可能延伸至所属图形之外。
   const expandedNotes = notes === "expand" ? (items ?? null) : null;
   return useMemo(
-    () => ({ visible, selected, zoom, editing, dimmed, showNote: notes === "icon", expandedNotes }),
-    [visible, selected, zoom, editing, dimmed, notes, expandedNotes],
+    () => ({
+      source: items,
+      visible,
+      selected,
+      zoom,
+      editing,
+      dimmed,
+      showNote: notes === "icon",
+      expandedNotes,
+    }),
+    [items, visible, selected, zoom, editing, dimmed, notes, expandedNotes],
   );
 }

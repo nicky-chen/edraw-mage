@@ -420,7 +420,7 @@ export function renderItemText(item: RenderItem, textTransform: string) {
 const CanvasItem = memo(ItemNode);
 const CanvasDefs = memo(ItemDefs);
 
-export const SvgScene = memo(function SvgScene({ frame, metadataOnly }: { frame: PaintFrame; metadataOnly?: boolean }) {
+export const SvgScene = memo(function SvgScene({ frame, metadataOnly, contentOnly }: { frame: PaintFrame; metadataOnly?: boolean; contentOnly?: boolean }) {
   const { visible, zoom, editing, selected, expandedNotes, dimmed, showNote } = frame;
   return (
     <>
@@ -445,11 +445,11 @@ export const SvgScene = memo(function SvgScene({ frame, metadataOnly }: { frame:
             zoom={zoom}
             hideText={item.id === editing}
             hitInterior={item.kind === "shape" && item.fill === null && selected.has(item.id)}
-            showMeta
+            showMeta={!contentOnly}
             showNote={showNote}
           />
         ))}
-        {expandedNotes && <ExpandedNotes items={expandedNotes} zoom={zoom} />}
+        {!contentOnly && expandedNotes && <ExpandedNotes items={expandedNotes} zoom={zoom} />}
       </g>
     </>
   );

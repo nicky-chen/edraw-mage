@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CanvasRequest } from "@/lib/types/bindings/CanvasRequest";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { PaintFrame } from "./paintFrame";
+import { exposedStrips, paddedSurface, putPixels } from "./panSurface";
 import { SvgScene } from "./SvgScene";
 
 export type SurfaceStatus = "svg" | "idle" | "pending" | "gpu" | "fallback";
@@ -73,8 +74,8 @@ export function SceneSurface({
       width: w,
       height: h,
       scale: zoom * dpr,
-      left: x * dpr,
-      top: y * dpr,
+      left: Math.round(x * dpr),
+      top: Math.round(y * dpr),
     };
   }, [
     active,
@@ -103,6 +104,55 @@ export function SceneSurface({
     [docId, pageId, x, y, width, height, zoom, dpr, direct, drawable],
   );
   const canvas = useRef<HTMLCanvasElement>(null);
+  const clipId = useId();
+  // 不能凭页面 id 复用像素。编辑、选区变化、换页或改比例都让平移缓存失效。
+  const source = frame.source ?? visible;
+  const panKey = useMemo(
+    () =>
+      drawable && !frozen && !gestureToken && !editing && !marquee
+        ? { docId, pageId, source, zoom, width, height, dpr, selection, overlay, direct }
+        : null,
+    [
+      drawable,
+      frozen,
+      gestureToken,
+      editing,
+      marquee,
+      docId,
+      pageId,
+      source,
+      zoom,
+      width,
+      height,
+      dpr,
+      selection,
+      overlay,
+      direct,
+    ],
+  );
+  const raster = useMemo(
+    () => (request && request !== "unsupported" ? paddedSurface(request, dpr) : null),
+    [request, dpr],
+  );
+  const [buffer, setBuffer] = useState<{ key: object; raster: CanvasRequest }>();
+  const liveKey = useRef(panKey);
+  useLayoutEffect(() => {
+    liveKey.current = panKey;
+    return () => {
+      liveKey.current = null;
+    };
+  }, [panKey]);
+  const cached = panKey && buffer?.key === panKey ? buffer.raster : null;
+  const needsRefresh = !!(
+    cached &&
+    raster &&
+    (Math.abs(cached.left - raster.left) > (raster.width - width * dpr) / 4 ||
+      Math.abs(cached.top - raster.top) > (raster.height - height * dpr) / 4)
+  );
+  const refresh = useRef(false);
+  useLayoutEffect(() => {
+    refresh.current = needsRefresh;
+  }, [needsRefresh]);
   const [result, setResult] = useState<{
     request: CanvasRequest;
     selection?: Props["selection"];
@@ -123,15 +173,32 @@ export function SceneSurface({
   const previousViewport = useRef(viewport);
   const liveStream = useRef<typeof stream>(null);
   useLayoutEffect(() => {
-    if (frozen || !request || request === "unsupported") {
+    if (frozen || !raster || !request || request === "unsupported") {
       return;
     }
     liveStream.current = stream;
     let current = true;
+    const previous = previousViewport.current;
+    const moving =
+      previous.x !== viewport.x || previous.y !== viewport.y || previous.zoom !== viewport.zoom;
+    previousViewport.current = viewport;
     const run = async () => {
       busy.current = true;
       try {
         if (request.surface) {
+          if (moving && refresh.current && panKey) {
+            // 持续拖动越过半圈预绘范围时，先补充随纸面移动的像素，停稳后才提交交换链。
+            try {
+              const pixels = await paint(raster);
+              if (liveKey.current === panKey) {
+                putPixels(canvas.current, pixels, raster);
+                setBuffer({ key: panKey, raster });
+              }
+            } catch {
+              // 预绘失败时仍继续尝试窗口直呈。
+            }
+            if (!current) return;
+          }
           const bounds = anchor.current?.closest("[data-canvas-viewport]")?.getBoundingClientRect();
           if (!bounds) throw Error("viewport");
           const result = await paint({
@@ -146,16 +213,11 @@ export function SceneSurface({
           if (current) setResult({ request, ok: true, viewport, selection });
           return;
         }
-        const pixels = await paint(request);
-        if (!current && (!stream || liveStream.current !== stream)) return;
-        const ctx = canvas.current?.getContext("2d");
-        if (!ctx || pixels.byteLength !== request.width * request.height * 4) throw Error("RGBA");
-        const data = new Uint8ClampedArray(
-          pixels.buffer as ArrayBuffer,
-          pixels.byteOffset,
-          pixels.byteLength,
-        );
-        ctx.putImageData(new ImageData(data, request.width, request.height), 0, 0);
+        const pixels = await paint(raster);
+        const reusable = panKey && liveKey.current === panKey;
+        if (!current && !reusable && (!stream || liveStream.current !== stream)) return;
+        putPixels(canvas.current, pixels, raster);
+        setBuffer(reusable ? { key: panKey, raster } : undefined);
         setResult({ request, ok: true, viewport, selection });
       } catch {
         if (current) {
@@ -169,25 +231,19 @@ export function SceneSurface({
         queued?.();
       }
     };
-    // 平移中让矢量预览随纸面同步移动，合并连续滚轮事件，避免来回切换图层。
-    const previous = previousViewport.current;
-    const moving =
-      previous.x !== viewport.x || previous.y !== viewport.y || previous.zoom !== viewport.zoom;
-    previousViewport.current = viewport;
-    const timer = window.setTimeout(
-      () => {
-        if (busy.current) next.current = run;
-        else void run();
-      },
-      moving ? 48 : interacting || direct ? 0 : 12,
-    );
+    // 小幅平移合并请求，接近预绘边界时提前刷新，避免连续滚动一直等到停手。
+    const delay = moving ? (refresh.current ? 0 : 48) : interacting || direct ? 0 : 12;
+    const timer = window.setTimeout(() => {
+      if (busy.current) next.current = run;
+      else void run();
+    }, delay);
     return () => {
       current = false;
       liveStream.current = null;
       window.clearTimeout(timer);
       next.current = null;
     };
-  }, [request, paint, interacting, direct, stream, frozen, selection, viewport]);
+  }, [request, raster, panKey, paint, interacting, direct, stream, frozen, selection, viewport]);
 
   // 原件与连线沿用起手时已提交的 GPU 像素。自动平移后退回视口内的起手矢量，
   // 不能再从已移动的引擎场景请求旧位置。
@@ -212,6 +268,38 @@ export function SceneSurface({
     return "pending";
   }
   const status = currentStatus();
+  // 直呈交换链不能由 WebView 平移。静止后准备一张透明缓冲，不读回每一帧。
+  const prepare = !!(
+    direct &&
+    panKey &&
+    result?.ok &&
+    result.request === request &&
+    !interacting &&
+    visible.some((item) => item.text.length > 0)
+  );
+  useLayoutEffect(() => {
+    if (!prepare || !raster || !panKey || cached === raster) return;
+    let current = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const pixels = await paint(raster);
+        if (!current) return;
+        putPixels(canvas.current, pixels, raster);
+        setBuffer({ key: panKey, raster });
+      } catch {
+        // 可选缓冲分配失败不影响直呈。
+      }
+    }, 120);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [prepare, raster, panKey, paint, cached]);
+  const preview =
+    status === "pending" && cached && request && request !== "unsupported" ? cached : null;
+  const displayed = preview ?? raster;
+  const strips =
+    preview && request && request !== "unsupported" ? exposedStrips(request, preview) : [];
   // 大图首次绘制避免先挂一整套 SVG 再卸载。驱动初始化过慢时先显示矢量内容。
   const waiting = status === "pending" && !result && visible.length > 200;
   const wait = useMemo(() => (waiting ? { docId, pageId } : null), [waiting, docId, pageId]);
@@ -221,40 +309,73 @@ export function SceneSurface({
     const timer = window.setTimeout(() => setExpired(wait), 500);
     return () => window.clearTimeout(timer);
   }, [wait]);
-  const engineHit = status === "gpu" || (!!wait && expired !== wait);
+  const engineHit = status === "gpu" || !!preview || (!!wait && expired !== wait);
   useLayoutEffect(() => {
-    onStatus?.(status, engineHit);
-  }, [status, engineHit, onStatus]);
+    onStatus?.(preview ? "gpu" : status, engineHit);
+  }, [status, engineHit, onStatus, preview]);
   return (
     <>
       <g
         ref={anchor}
         data-present={status === "gpu" && direct ? direct : undefined}
-        data-native-overlay={status === "gpu" && result?.request.overlay ? "active" : undefined}
+        data-native-overlay={
+          preview?.overlay || (status === "gpu" && result?.request.overlay) ? "active" : undefined
+        }
       />
       {/* GPU 已按 zoom × DPR 绘制。抵消外层页面缩放，避免浏览器将文字再次重采样。 */}
-      {!direct && request && request !== "unsupported" && (
+      {displayed && (!direct || prepare || buffer || preview) && (
         <foreignObject
           transform={`scale(${1 / zoom})`}
-          x={-x}
-          y={-y}
-          width={request.width / dpr}
-          height={request.height / dpr}
+          x={-x + (Math.round(x * dpr) - displayed.left) / dpr}
+          y={-y + (Math.round(y * dpr) - displayed.top) / dpr}
+          width={displayed.width / dpr}
+          height={displayed.height / dpr}
           pointerEvents="none"
           aria-hidden
-          visibility={status === "gpu" ? "visible" : "hidden"}
+          visibility={(status === "gpu" && !direct) || preview ? "visible" : "hidden"}
           className={frame.dimmed ? "opacity-20" : undefined}
         >
           <canvas
             ref={canvas}
-            data-native-canvas={status}
+            data-native-canvas={direct ? undefined : status}
+            data-pan-preview={preview ? "" : undefined}
             data-current={!!retained || result?.request === request}
-            width={request.width}
-            height={request.height}
+            width={displayed.width}
+            height={displayed.height}
             className="block h-full w-full"
             style={{ imageRendering: "pixelated" }}
           />
         </foreignObject>
+      )}
+      {strips.length > 0 && (
+        <>
+          <defs>
+            <clipPath id={clipId}>
+              {strips.map((rect, index) => (
+                <rect key={index} {...rect} />
+              ))}
+            </clipPath>
+          </defs>
+          <g pointerEvents="none" clipPath={`url(#${clipId})`} data-pan-edge="">
+            <SvgScene
+              frame={{
+                ...frame,
+                visible: visible.filter(
+                  ({ paint_bounds: b }) =>
+                    !b ||
+                    strips.some(
+                      (r) =>
+                        b.min_x <= r.x + r.width &&
+                        b.max_x >= r.x &&
+                        b.min_y <= r.y + r.height &&
+                        b.max_y >= r.y,
+                    ),
+                ),
+              }}
+              contentOnly
+            />
+          </g>
+        </>
       )}
       <SvgScene frame={frame} metadataOnly={engineHit} />
     </>

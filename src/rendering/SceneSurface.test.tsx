@@ -343,3 +343,76 @@ it.each([false, "metal", "dcomp"] as const)(
     }
   },
 );
+
+it.each([false, "metal", "dcomp"] as const)(
+  "纯平移按纸面移动缓存，切换内容或缩放后拒绝复用（%s）",
+  async (direct) => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      putImageData: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.stubGlobal("ImageData", vi.fn());
+    const content = [
+      { ...items[0], text: [{ content: "中A", x: 0, y: 0, baseline_shift: 0, style: {} }] },
+    ] as RenderItem[];
+    const paint = vi.fn(
+      async (req: { surface?: unknown; width: number; height: number }) =>
+        new Uint8Array(req.surface ? 0 : req.width * req.height * 4),
+    );
+    const view = (x: number, zoom = 1, source = content) => (
+      <div data-canvas-viewport>
+        <svg>
+          <SceneSurface
+            frame={{
+              visible: source,
+              source,
+              zoom,
+              selected: new Set(),
+              editing: null,
+              dimmed: false,
+              showNote: false,
+              expandedNotes: null,
+            }}
+            docId="doc"
+            pageId="page"
+            size={{ width: 600, height: 480 }}
+            origin={{ x, y: 0 }}
+            enabled
+            direct={direct}
+            interacting={false}
+            paint={paint}
+          />
+        </svg>
+      </div>
+    );
+    const tick = (n: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(n);
+      });
+    try {
+      const { container, rerender } = render(view(0));
+      await tick(20);
+      await tick(130);
+      expect(paint).toHaveBeenCalledTimes(direct ? 2 : 1);
+      expect(container.querySelector("foreignObject")?.getAttribute("x")).toBe("-80");
+      rerender(view(38));
+      expect(container.querySelector("[data-pan-preview]")).not.toBeNull();
+      expect(container.querySelector("foreignObject")?.getAttribute("x")).toBe("-80");
+      expect(
+        container.querySelector("[data-element-id],[data-pan-edge],[data-present]"),
+      ).toBeNull();
+      rerender(view(110));
+      expect(container.querySelector("[data-pan-preview]")).not.toBeNull();
+      expect(container.querySelector("clipPath rect")?.getAttribute("width")).toBe("30");
+      await tick(10);
+      expect(container.querySelector("[data-pan-preview],[data-pan-edge]")).toBeNull();
+      rerender(view(118, 1, [...content]));
+      expect(container.querySelector("[data-pan-preview]")).toBeNull();
+      expect(container.querySelector("text")?.textContent).toBe("中A");
+      rerender(view(0, 1.25));
+      expect(container.querySelector("[data-pan-preview]")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
