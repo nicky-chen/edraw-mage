@@ -2858,6 +2858,8 @@
     "artwork": "圖片素材"
   },
   "interaction": {
+    "pack": "整理容器 ({{n}})",
+    "fitMembers": "符合內部物件",
     "contains": "只框選完全包含的物件",
     "flow": "突顯相關路徑",
     "all": "沿路徑擴展到全部上下游",

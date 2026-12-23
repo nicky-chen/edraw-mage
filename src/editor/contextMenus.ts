@@ -302,6 +302,16 @@ export function buildElementMenu({
       disabled: false,
       onPick: actions.openLinkDialog,
     },
+    !!selection.members?.length && {
+      kind: "submenu",
+      id: "pack-container",
+      label: t("interaction.pack", {n:selection.members.length}),
+      items: [
+        arrangeItem("fit-container",t("interaction.fitMembers"),{kind:"pack_container",mode:null}),
+        ...(["grid","layered","tree_down","tree_right","circle"] as const).map(mode=>
+          arrangeItem("pack-"+mode,t(`autoLayout.mode.${mode}`),{kind:"pack_container",mode},selection.members!.length<2)),
+      ],
+    },
     actions.openLayout&&{kind:"item",id:"layout",label:t("autoLayout.title"),onPick:actions.openLayout,disabled:locked||ids.length<2},
     actions.openAi && {
       kind:"submenu",id:"local-ai",label:t("tabs.ai"),

@@ -767,6 +767,9 @@ pub enum ArrangeAction {
         id: String,
         photo: Option<super::org::CardPhoto>,
     },
+    PackContainer {
+        mode: Option<super::layout::LayoutMode>,
+    },
     SetDataRule {
         rule: Option<super::shape_data::DataRule>,
     },

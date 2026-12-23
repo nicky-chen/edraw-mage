@@ -222,10 +222,215 @@ pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops:
     ops::update_elements(page, &updates)
 }
 
+/// 单独整理一个外框，不把它当作内容的障碍，也不移动页面其它对象。
+pub fn pack_container(
+    page: &Page,
+    ids: &[String],
+    mode: Option<LayoutMode>,
+) -> AppResult<ops::ChangeSet> {
+    use super::geom::element_bounds;
+    use super::model::ShapeKind;
+    let empty = || Ok(ops::ChangeSet::default());
+    let [id] = ids else { return empty() };
+    let Some(outer @ Element::Shape(frame)) = page.elements.iter().find(|e| &e.base().id == id)
+    else {
+        return empty();
+    };
+    let Some(members) = super::diagram_parts::enclosed(page, &[outer]) else {
+        return empty();
+    };
+    let b = &frame.base;
+    if b.protection.width
+        || b.protection.height
+        || b.protection.aspect
+        || frame.vertical_lane.is_some()
+        || frame.stencil.is_some()
+        || frame.outline.is_some()
+    {
+        return empty();
+    }
+    let bounds = element_bounds(b);
+    let wanted: HashSet<_> = members.iter().map(String::as_str).collect();
+    let mut contents = vec![];
+    for e in &page.elements {
+        let base = e.base();
+        if base.id == *id
+            || base.layer_id != b.layer_id
+            || matches!(e, Element::Connector(_))
+            || layers::is_hidden(page, e)
+        {
+            continue;
+        }
+        if !bounds.contains(element_bounds(base)) {
+            continue;
+        }
+        // 不把锁定、分组及有独立语义的对象挤出外框。
+        if !wanted.contains(base.id.as_str())
+            || base.timeline.is_some()
+            || base.branch_hidden
+            || matches!(e,Element::Shape(s) if s.task.is_some()||s.part.is_some()||s.smart.is_some()||s.table_cell.is_some()||s.shape==ShapeKind::Container)
+            || mode.is_some() && (base.protection.x || base.protection.y)
+        {
+            return empty();
+        }
+        contents.push(e);
+    }
+    let mut updates = Vec::new();
+    if let Some(mode) = mode.filter(|_| contents.len() > 1) {
+        let index: HashMap<_, _> = contents
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.base().id.as_str(), i))
+            .collect();
+        let mut links = Vec::new();
+        for e in &page.elements {
+            let Element::Connector(c) = e else { continue };
+            if c.topic_relation == Some(true) || layers::is_hidden(page, e) {
+                continue;
+            }
+            if let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =
+                (&c.start, &c.end)
+            {
+                if let (Some(&i), Some(&j)) = (index.get(a.as_str()), index.get(b.as_str())) {
+                    if i != j {
+                        links.push((i, j))
+                    }
+                }
+            }
+        }
+        if contents.len() > 1000 || contents.len() * links.len() > 600000 {
+            return Err(AppError::InvalidInput("请缩小容器的整理范围".into()));
+        }
+        let sizes: Vec<_> = contents
+            .iter()
+            .map(|e| {
+                let r = element_bounds(e.base());
+                (r.width(), r.height())
+            })
+            .collect();
+        let coords = positions(mode, &sizes, &links, 20.);
+        let min_x = coords
+            .iter()
+            .zip(&sizes)
+            .map(|(p, s)| p.0 - s.0 / 2.)
+            .reduce(f64::min)
+            .unwrap();
+        let min_y = coords
+            .iter()
+            .zip(&sizes)
+            .map(|(p, s)| p.1 - s.1 / 2.)
+            .reduce(f64::min)
+            .unwrap();
+        let height = coords
+            .iter()
+            .zip(&sizes)
+            .map(|(p, s)| p.1 + s.1 / 2.)
+            .reduce(f64::max)
+            .unwrap()
+            - min_y;
+        let head = if frame.shape == ShapeKind::Container {
+            (height + 32.) * 0.15 / 0.85
+        } else {
+            0.
+        };
+        for (e, (x, y)) in contents.iter().zip(coords) {
+            let from = element_bounds(e.base()).center();
+            updates.push(ops::move_element(
+                e,
+                b.x + 16. + x - min_x - from.x,
+                b.y + 16. + head + y - min_y - from.y,
+            ));
+        }
+    }
+    let area = if updates.is_empty() {
+        contents
+            .iter()
+            .map(|e| element_bounds(e.base()))
+            .reduce(Bounds::union)
+    } else {
+        updates
+            .iter()
+            .map(|e| element_bounds(e.base()))
+            .reduce(Bounds::union)
+    };
+    let Some(area) = area else { return empty() };
+    let mut next = frame.clone();
+    let base = &mut next.base;
+    base.width = area.width() + 32.;
+    base.height = (area.height() + 32.)
+        / if frame.shape == ShapeKind::Container {
+            0.85
+        } else {
+            1.
+        };
+    base.x = area.min_x - 16.;
+    base.y = area.max_y + 16. - base.height;
+    updates.push(Element::Shape(next));
+    ops::update_elements(page, &updates)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::model::{PageSize, ShapeElement, ShapeKind};
+    #[test]
+    fn container_layout_keeps_header_outside_elements_and_history() {
+        use crate::engine::geom::element_bounds;
+        use crate::engine::model::Document;
+        let mut doc = Document::new(
+            "test",
+            PageSize {
+                width: 800.,
+                height: 600.,
+            },
+        );
+        let frame = ShapeElement::new(10., 20., 400., 300., ShapeKind::Container);
+        let ids = vec![frame.base.id.clone()];
+        doc.pages[0].elements.push(Element::Shape(frame));
+        for x in [30., 100., 180., 460.] {
+            doc.pages[0].elements.push(Element::Shape(ShapeElement::new(
+                x,
+                100.,
+                80.,
+                40.,
+                ShapeKind::Rectangle,
+            )));
+        }
+        let old = doc.pages[0].clone();
+        for mode in [
+            None,
+            Some(LayoutMode::Grid),
+            Some(LayoutMode::Layered),
+            Some(LayoutMode::TreeDown),
+            Some(LayoutMode::TreeRight),
+            Some(LayoutMode::Circle),
+        ] {
+            let change = pack_container(&doc.pages[0], &ids, mode).unwrap();
+            change.apply(&mut doc).unwrap();
+            let elements = &doc.pages[0].elements;
+            let f = elements[0].base();
+            for (i, item) in elements[1..4].iter().enumerate() {
+                let area = element_bounds(item.base());
+                assert!(area.min_y >= f.y + f.height * 0.15 + 15.99);
+                assert!(element_bounds(f).contains(area));
+                if mode.is_some() {
+                    assert!(!elements[1..1 + i]
+                        .iter()
+                        .any(|prev| element_bounds(prev.base()).intersects(area)));
+                } else {
+                    assert_eq!(item, &old.elements[1 + i]);
+                }
+            }
+            assert_eq!(elements[4], old.elements[4]);
+            change.invert().apply(&mut doc).unwrap();
+            assert_eq!(doc.pages[0], old);
+        }
+        super::super::protection::base_mut(&mut doc.pages[0].elements[1]).locked = true;
+        assert!(pack_container(&doc.pages[0], &ids, Some(LayoutMode::Grid))
+            .unwrap()
+            .is_empty());
+    }
+
     #[test]
     fn layouts_preserve_anchors_and_do_not_overlap() {
         let mut page = Page::new(

@@ -84,7 +84,7 @@ const item = (
 
 const sceneWith = (
   items: RenderItem[],
-  selection: { ids: string[]; all_locked?: boolean; grouped?: boolean } | null,
+  selection: { ids: string[]; members?: string[]; all_locked?: boolean; grouped?: boolean } | null,
 ): SceneDto =>
   ({
     doc: {
@@ -725,4 +725,14 @@ describe("buildElementMenu · 超链接与注释", () => {
     expect(idsOf(menu)).not.toContain("link");
     expect(idsOf(menu)).not.toContain("note");
   });
+});
+
+it("offers container layouts only for an enclosing selection", () => {
+  const arrange = vi.fn();
+  expect(idsOf(elementMenu([rect], {ids:["a"]}))).not.toContain("pack-container");
+  const menu = elementMenu([rect],{ids:["a"],members:["b","c"]},{actions:{arrange}});
+  const pack = byId(menu,"pack-container");
+  if(pack.kind!=="submenu") throw new Error("expected submenu");
+  pick(pack.items,"pack-grid");
+  expect(arrange).toHaveBeenCalledWith({kind:"pack_container",mode:"grid"});
 });

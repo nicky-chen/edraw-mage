@@ -588,6 +588,9 @@ fn plan_arrange(
         ArrangeAction::SetCardPhoto { ref id, ref photo } => {
             crate::engine::org::set_photo(page, &movable, id, photo.clone())?
         }
+        ArrangeAction::PackContainer { mode } => {
+            crate::engine::layout::pack_container(page, &selected, mode)?
+        }
         ArrangeAction::SetDataRule { ref rule } => {
             crate::engine::shape_data::apply_rule(page, &movable, rule.as_ref())?
         }

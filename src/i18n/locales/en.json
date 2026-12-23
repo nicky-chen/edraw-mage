@@ -2858,6 +2858,8 @@
     "artwork": "Image assets"
   },
   "interaction": {
+    "pack": "Arrange container ({{n}})",
+    "fitMembers": "Fit to contents",
     "contains": "Select fully enclosed objects only",
     "flow": "Highlight related paths",
     "all": "Include all upstream and downstream steps",

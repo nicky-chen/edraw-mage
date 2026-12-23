@@ -2858,6 +2858,8 @@
     "artwork": "图片素材"
   },
   "interaction": {
+    "pack": "整理容器 ({{n}})",
+    "fitMembers": "适应内部对象",
     "contains": "仅框选完全包含的对象",
     "flow": "突出关联路径",
     "all": "沿路径扩展到全部上下游",

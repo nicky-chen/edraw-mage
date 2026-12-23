@@ -626,18 +626,22 @@ fn scene_frame(
             smart: crate::engine::smart_shape::selection(page, &selected),
             timeline: crate::engine::timeline::selection(page, &selected),
             tier: crate::engine::diagram_parts::tier_selection(page, &selected),
-            members: if editor.gesture.is_none()
-                && matches!(
-                    editor
-                        .doc
-                        .template
-                        .as_deref()
-                        .and_then(crate::engine::templates::workspace)
-                        .as_ref()
-                        .map(|w| w.category.as_str()),
-                    Some("architecture" | "network")
-                ) {
-                crate::engine::diagram_parts::enclosed(page, &selected)
+            members: if editor.gesture.is_none() && selected.len() == 1 {
+                let workspace = editor
+                    .doc
+                    .template
+                    .as_deref()
+                    .and_then(crate::engine::templates::workspace);
+                let category = workspace.as_ref().map(|w| w.category.as_str());
+                let standalone = matches!(selected[0],Element::Shape(s)
+                    if s.shape==crate::engine::model::ShapeKind::Container
+                        && s.vertical_lane.is_none() && s.stencil.is_none() && s.outline.is_none()
+                        && category!=Some("flowchart"));
+                if standalone || matches!(category, Some("architecture" | "network")) {
+                    crate::engine::diagram_parts::enclosed(page, &selected)
+                } else {
+                    None
+                }
             } else {
                 None
             },
