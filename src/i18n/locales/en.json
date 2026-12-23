@@ -2676,7 +2676,7 @@
       "architecture": "Group services and databases in containers. Preview a layered layout or manage visibility in Layers.",
       "common": "Drag a shape from the library and double-click to enter text. Duplicate it, then Shift-drag to move along one axis.",
       "timeline": "Select a date, event or marker and edit the timeline to open that row. Replace icons or photos directly. They move with their events.",
-      "gantt": "Select a task bar to edit progress, priority or milestones. Open Task dates to change the schedule within the six displayed months. Duration includes both dates.",
+      "gantt": "Select a task bar to edit progress, priority or milestones. Open Task dates to extend the timeline up to 24 months and edit the schedule. Duration includes both dates.",
       "layout": "Choose a direction and spacing. Apply the preview or undo to restore the previous positions.",
       "data": "Select a shape, define fields in Shape Data and enter values. Use the Advanced tab to summarize them.",
       "library": "Hover or focus a symbol to preview its ports. Search includes hidden libraries. Right-click to pin a favorite or check individual symbols in the library manager.",
@@ -2719,6 +2719,9 @@
     }
   },
   "task": {
+    "axis": "Extend timeline",
+    "months": "{{n}} months",
+    "axisError": "Check locked tasks and space to the right of the header.",
     "parent": "Parent task",
     "root": "No parent",
     "exportPlan": "Export schedule",

@@ -21,6 +21,9 @@ pub struct TaskBar {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub plan: Option<TaskPlan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub months: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -42,6 +45,9 @@ pub struct TaskView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub timing: Option<Box<TaskTiming>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub months: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
@@ -57,6 +63,7 @@ pub enum TaskAction {
     Milestone { on: bool },
     RowHeight { value: f64 },
     Duplicate,
+    Extend { months: u8 },
     Plan { plan: TaskPlan, cascade: bool },
     Import { schedule: schedule::ScheduleFile },
     Rollup { plan: TaskPlan },
@@ -79,6 +86,7 @@ struct Axis {
     cell: f64,
     first: Date,
     last: Date,
+    months: u8,
 }
 impl Axis {
     fn of(page: &Page, task: &TaskBar) -> Option<Self> {
@@ -92,11 +100,14 @@ impl Axis {
         }
         let month = Month::try_from(task.month).ok()?;
         let first = Date::from_calendar_date(task.year, month, 1).ok()?;
-        let last =
-            Date::from_calendar_date(task.year + i32::from(task.month > 6), month.nth_next(6), 1)
-                .ok()?
-                .previous_day()?;
+        let months = task.months.unwrap_or(6);
+        if !(6..=24).contains(&months) {
+            return None;
+        }
+        let (y, m) = month_at(first, months);
+        let last = Date::from_calendar_date(y, m, 1).ok()?.previous_day()?;
         Some(Self {
+            months,
             left: header.x,
             cell: header.width,
             first,
@@ -105,13 +116,12 @@ impl Axis {
     }
 
     fn date(&self, x: f64) -> Option<Date> {
-        let n = ((x - self.left) / self.cell).clamp(0., 6.);
-        if n >= 6. {
+        let n = ((x - self.left) / self.cell).clamp(0., f64::from(self.months));
+        if n >= f64::from(self.months) {
             return self.last.next_day();
         }
         let idx = n.floor() as u8;
-        let month = self.first.month().nth_next(idx);
-        let year = self.first.year() + i32::from(month < self.first.month());
+        let (year, month) = month_at(self.first, idx);
         let days = (n.fract() * f64::from(month.length(year))).round() as i64;
         Date::from_calendar_date(year, month, 1)
             .ok()?
@@ -220,6 +230,7 @@ pub fn view(page: &Page, shape: &ShapeElement) -> Option<TaskView> {
         priority: task.priority.min(2),
         milestone: task.milestone,
         timing: Some(Box::new(plan::timing(task, start, end))),
+        months: Some(axis.months),
     })
 }
 
@@ -245,6 +256,90 @@ pub fn marker(shape: &ShapeElement) -> Option<String> {
     (!path.is_empty()).then_some(path)
 }
 
+/// 按表头标识扩展同一排期的所有任务，原任务日期与坐标都不变。
+fn extend_months(page: &Page, task: &TaskBar, months: u8) -> Option<ops::ChangeSet> {
+    let old = Axis::of(page, task)?;
+    if months <= old.months || !matches!(months, 9 | 12 | 18 | 24) {
+        return None;
+    }
+    let header = page.elements.iter().find(|e| e.base().id == task.header)?;
+    let Element::Shape(template) = header else {
+        return None;
+    };
+    let base = &template.base;
+    if layers::is_locked(page, header)
+        || base.group_id.is_some()
+        || base.protection.text
+        || template.task.is_some()
+    {
+        return None;
+    }
+    let mut changes = Vec::new();
+    for e in &page.elements {
+        let Element::Shape(s) = e else { continue };
+        let Some(t) = s.task.as_ref().filter(|t| t.header == task.header) else {
+            continue;
+        };
+        if layers::is_locked(page, e)
+            || layers::is_hidden(page, e)
+            || t.year != task.year
+            || t.month != task.month
+            || t.months.unwrap_or(6) != old.months
+        {
+            return None;
+        }
+        let mut updated = s.clone();
+        updated.task.as_mut()?.months = Some(months);
+        changes.push(Element::Shape(updated));
+    }
+    let area = super::geom::Bounds::from_rect(
+        old.left + old.cell * f64::from(old.months) + 0.01,
+        base.y + 0.01,
+        old.cell * f64::from(months - old.months) - 0.02,
+        base.height - 0.02,
+    );
+    if page.elements.iter().any(|e| {
+        !layers::is_hidden(page, e)
+            && e.base().layer_id == base.layer_id
+            && !matches!(e, Element::Connector(_))
+            && super::geom::element_bounds(e.base()).intersects(area)
+    }) {
+        return None;
+    }
+    let mut extra = vec![];
+    for i in old.months..months {
+        let (year, month) = month_at(old.first, i);
+        let mut cell = ShapeElement::new(
+            old.left + old.cell * f64::from(i),
+            base.y,
+            base.width,
+            base.height,
+            ShapeKind::Rectangle,
+        );
+        cell.base.layer_id = base.layer_id.clone();
+        cell.style = template.style.clone();
+        let mut text = template.text.clone()?;
+        text.content = format!("{year}-{:02}", month as u8);
+        cell.text = Some(text);
+        extra.push(Element::Shape(cell));
+    }
+    let mut next = page.elements.clone();
+    ops::apply_elements(
+        &mut next,
+        &ops::update_elements(page, &changes).ok()?.elements,
+    );
+    ops::apply_elements(&mut next, &ops::insert_elements(page, &extra).elements);
+    Some(ops::diff_elements(&page.id, &page.elements, &next))
+}
+
+fn month_at(first: Date, index: u8) -> (i32, Month) {
+    let month = first.month();
+    (
+        first.year() + i32::from((month as u8 - 1 + index) / 12),
+        month.nth_next(index % 12),
+    )
+}
+
 pub fn edit(page: &Page, ids: &[String], action: TaskAction) -> Option<ops::ChangeSet> {
     let [id] = ids else { return None };
     let source = page.elements.iter().find(|e| e.base().id == *id)?;
@@ -259,6 +354,7 @@ pub fn edit(page: &Page, ids: &[String], action: TaskAction) -> Option<ops::Chan
     let view = view(page, shape)?;
     let p = &shape.base.protection;
     match action {
+        TaskAction::Extend { months } => return extend_months(page, task, months),
         TaskAction::Import { schedule } => return schedule::apply(page, task, schedule),
         TaskAction::Plan { plan, cascade } => return plan::edit(page, id, plan, cascade, false),
         TaskAction::Rollup { plan } => return plan::edit(page, id, plan, false, true),
@@ -302,7 +398,7 @@ pub fn edit(page: &Page, ids: &[String], action: TaskAction) -> Option<ops::Chan
                     end = start.checked_add(Duration::days(i64::from(view.duration) - 1))?;
                 }
                 TaskAction::End { value } => end = parse_date(&value)?,
-                TaskAction::Duration { days } if (1..=184).contains(&days) => {
+                TaskAction::Duration { days } if (1..=view.max_days).contains(&days) => {
                     end = start.checked_add(Duration::days(i64::from(days) - 1))?
                 }
                 _ => return None,
@@ -350,6 +446,68 @@ mod tests {
         };
         view(page, s).unwrap()
     }
+    #[test]
+    fn extend_across_years_preserves_dates_and_undoes_as_a_unit() {
+        let mut doc = templates::document_of("chart_gantt").unwrap();
+        for e in &mut doc.pages[0].elements {
+            if let Element::Shape(s) = e {
+                if let Some(t) = s.task.as_mut() {
+                    t.year = 2023;
+                    t.month = 11;
+                }
+            }
+        }
+        let page = doc.pages[0].clone();
+        let id = page
+            .elements
+            .iter()
+            .find(|e| matches!(e,Element::Shape(s) if s.task.is_some()))
+            .unwrap()
+            .base()
+            .id
+            .clone();
+        let before = read(&page, &id);
+        let extend = |page: &Page, months| {
+            edit(
+                page,
+                std::slice::from_ref(&id),
+                TaskAction::Extend { months },
+            )
+        };
+        assert!(extend(&page, 25).is_none());
+        let change = extend(&page, 12).unwrap();
+        change.apply(&mut doc).unwrap();
+        assert_eq!(read(&doc.pages[0], &id).last, "2024-10-31");
+        assert_eq!(doc.pages[0].elements.len(), page.elements.len() + 6);
+        let second = extend(&doc.pages[0], 24).unwrap();
+        second.apply(&mut doc).unwrap();
+        let after = read(&doc.pages[0], &id);
+        assert_eq!((after.start, after.end), (before.start, before.end));
+        assert_eq!(after.last, "2025-10-31");
+        let long = edit(
+            &doc.pages[0],
+            std::slice::from_ref(&id),
+            TaskAction::Duration { days: 550 },
+        )
+        .unwrap();
+        long.apply(&mut doc).unwrap();
+        assert_eq!(read(&doc.pages[0], &id).duration, 550);
+        for step in [long, second, change] {
+            step.invert().apply(&mut doc).unwrap();
+        }
+        assert_eq!(doc.pages[0], page);
+        if let Element::Shape(s) = doc.pages[0]
+            .elements
+            .iter_mut()
+            .rev()
+            .find(|e| matches!(e,Element::Shape(s) if s.task.is_some()))
+            .unwrap()
+        {
+            s.base.locked = true;
+        }
+        assert!(extend(&doc.pages[0], 9).is_none());
+    }
+
     #[test]
     fn dates_roundtrip_across_year_and_leap_day() {
         let (mut doc, id) = sample();

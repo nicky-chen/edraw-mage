@@ -24,6 +24,9 @@ export function TaskTools({
 }) {
   const { t } = useTranslation();
   const [planning, setPlanning] = useState(false);
+  const [extending, setExtending] = useState(false);
+  const [axisError, setAxisError] = useState(false);
+  const months = task.months ?? 6;
   const [open, toggle] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -135,6 +138,28 @@ export function TaskTools({
             aria-label={t("task.schedule")}
             className="absolute inset-x-0 top-full mx-auto mt-1 grid w-64 max-w-full gap-2 rounded-md border bg-background p-3"
           >
+            <label className="flex items-center justify-between gap-2">
+              {t("task.axis")}
+              <select className={field} value={months} disabled={extending || months >= 24}
+                onChange={async e=>{
+                  const target=Number(e.target.value);
+                  setExtending(true);
+                  setAxisError(false);
+                  try {
+                    const result=await editTask({kind:"extend",months:target});
+                    setAxisError(!result);
+                  } catch {
+                    setAxisError(true);
+                  } finally {
+                    setExtending(false);
+                  }
+                }}>
+                {[6,9,12,18,24].filter(n=>n>=months).map(n=>(
+                  <option key={n} value={n}>{t("task.months",{n})}</option>
+                ))}
+              </select>
+            </label>
+            {axisError && <p role="alert" className="text-destructive">{t("task.axisError")}</p>}
             {(["start", "end"] as const).map((kind) => (
               <label key={kind + task[kind]} className="flex items-center justify-between gap-2">
                 {t(`task.${kind}`)}

@@ -2,4 +2,4 @@
 import type { ScheduleFile } from "./ScheduleFile";
 import type { TaskPlan } from "./TaskPlan";
 
-export type TaskAction = { "kind": "name", value: string, } | { "kind": "start", value: string, } | { "kind": "end", value: string, } | { "kind": "duration", days: number, } | { "kind": "priority", value: number, } | { "kind": "progress", value: number, } | { "kind": "milestone", on: boolean, } | { "kind": "row_height", value: number, } | { "kind": "duplicate" } | { "kind": "plan", plan: TaskPlan, cascade: boolean, } | { "kind": "import", schedule: ScheduleFile, } | { "kind": "rollup", plan: TaskPlan, };
+export type TaskAction = { "kind": "name", value: string, } | { "kind": "start", value: string, } | { "kind": "end", value: string, } | { "kind": "duration", days: number, } | { "kind": "priority", value: number, } | { "kind": "progress", value: number, } | { "kind": "milestone", on: boolean, } | { "kind": "row_height", value: number, } | { "kind": "duplicate" } | { "kind": "extend", months: number, } | { "kind": "plan", plan: TaskPlan, cascade: boolean, } | { "kind": "import", schedule: ScheduleFile, } | { "kind": "rollup", plan: TaskPlan, };

@@ -264,6 +264,7 @@ pub(super) fn chart_gantt() -> Sketch {
                 priority: if index == 2 { 2 } else { 1 },
                 milestone: *milestone,
                 plan: None,
+                months: None,
             },
         );
     }
