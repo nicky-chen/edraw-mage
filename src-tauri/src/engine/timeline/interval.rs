@@ -163,7 +163,13 @@ pub(crate) fn reverse_arrow(page: &Page, source: &Element) -> Option<ops::Change
 pub(crate) fn insert_after(page: &Page, source: &Element, name: &str) -> Option<ops::ChangeSet> {
     let data = selection(page, &[source])?;
     let i = data.focus_row?;
-    let (a, b, vertical) = pair(page, source)?;
+    let append = usize::from(i) + 1 == data.rows.len();
+    let tip = arrow_tip(page, &data.series).map(|e| &e.base().id);
+    let (a, b, vertical) = if append {
+        pair(page, date(page, &data.series, i.checked_sub(1)?)?)?
+    } else {
+        pair(page, source)?
+    };
     if data.rows.len() >= 64
         || name.trim().is_empty()
         || name.chars().count() > 80
@@ -171,18 +177,27 @@ pub(crate) fn insert_after(page: &Page, source: &Element, name: &str) -> Option<
     {
         return None;
     }
-    let date = match (
-        parse_date(&data.rows[i as usize].date),
-        parse_date(&data.rows[i as usize + 1].date),
-    ) {
-        (Some(first), Some(last)) => {
-            let days = (last - first).whole_days();
-            if days < 2 {
-                return None;
-            }
-            (first + time::Duration::days(days / 2)).to_string()
+    let date = if append {
+        let current = &data.rows[i as usize].date;
+        let previous = &data.rows[i as usize - 1].date;
+        match (parse_date(previous), parse_date(current)) {
+            (Some(a), Some(b)) if b > a => b.checked_add(b - a)?.to_string(),
+            _ => "…".into(),
         }
-        _ => "…".into(),
+    } else {
+        match (
+            parse_date(&data.rows[i as usize].date),
+            parse_date(&data.rows[i as usize + 1].date),
+        ) {
+            (Some(first), Some(last)) => {
+                let days = (last - first).whole_days();
+                if days < 2 {
+                    return None;
+                }
+                (first + time::Duration::days(days / 2)).to_string()
+            }
+            _ => "…".into(),
+        }
     };
     let stride = if vertical { b.y - a.y } else { b.x - a.x };
     let (dx, dy) = if vertical { (0., stride) } else { (stride, 0.) };
@@ -209,6 +224,12 @@ pub(crate) fn insert_after(page: &Page, source: &Element, name: &str) -> Option<
             base.width += stride;
             base.x += (dx - stride) / 2.;
             base.y += dy / 2.;
+        } else if tip == Some(&old.base().id) {
+            *e = ops::translate_element(old, dx, dy);
+            let field = base_mut(e).timeline.as_mut()?;
+            field.index += 1;
+            field.count += 1;
+            continue;
         } else if f.index > i {
             *e = ops::translate_element(old, dx, dy);
             base_mut(e).timeline.as_mut()?.index += 1;
@@ -220,6 +241,7 @@ pub(crate) fn insert_after(page: &Page, source: &Element, name: &str) -> Option<
         let mut copy = ops::translate_element(e, dx, dy);
         let base = base_mut(&mut copy);
         base.id = new_id();
+        base.shape_number = None;
         base.timeline.as_mut()?.index += 1;
         if matches!(
             f.role,
@@ -375,4 +397,145 @@ pub(crate) fn callout(page: &Page, e: &Element, at: Point) -> Option<ops::Change
         }
     }
     None
+}
+/// 删除事件的整个刻度。保留其它刻度的标识及媒体，并把后续刻度前移一格。
+pub(crate) fn remove_event(page: &Page, source: &Element) -> Option<ops::ChangeSet> {
+    let data = selection(page, &[source])?;
+    let tip = arrow_tip(page, &data.series).map(|e| &e.base().id);
+    let i = data.focus_row?;
+    if data.rows.len() <= 2 || source.base().timeline.as_ref()?.role == TimelineRole::Axis {
+        return None;
+    }
+    let mut next = Vec::with_capacity(page.elements.len());
+    let mut removed = std::collections::HashSet::new();
+    // 单独拖过日期时各格未必等距。删除最后一格时退回上一格的真实跨度。
+    let prev = if usize::from(i) + 1 == data.rows.len() {
+        i - 1
+    } else {
+        i
+    };
+    let (a, b, vertical) = pair(page, date(page, &data.series, prev)?)?;
+    let stride = if vertical { b.y - a.y } else { b.x - a.x };
+    let (dx, dy) = if vertical { (0., stride) } else { (stride, 0.) };
+    for old in &page.elements {
+        let Some(f) = old
+            .base()
+            .timeline
+            .as_ref()
+            .filter(|f| f.series == data.series)
+        else {
+            next.push(old.clone());
+            continue;
+        };
+        if layers::is_locked(page, old)
+            || layers::is_hidden(page, old)
+            || !old.base().protection.is_empty()
+            || old.base().group_id.is_some()
+        {
+            return None;
+        }
+        let mut e = old.clone();
+        if f.role == TimelineRole::Axis {
+            let b = base_mut(&mut e);
+            b.width -= stride;
+            if b.width <= 0. {
+                return None;
+            }
+            b.x -= (dx - stride) / 2.;
+            b.y -= dy / 2.;
+        } else if tip == Some(&old.base().id) {
+            e = ops::translate_element(old, -dx, -dy);
+            base_mut(&mut e).timeline.as_mut()?.index = f.count - 2;
+        } else if f.index == i {
+            removed.insert(old.base().id.as_str());
+            continue;
+        } else if f.index > i {
+            e = ops::translate_element(old, -dx, -dy);
+            base_mut(&mut e).timeline.as_mut()?.index -= 1;
+        }
+        base_mut(&mut e).timeline.as_mut()?.count -= 1;
+        next.push(e);
+    }
+    for e in &next {
+        if let Element::Connector(line) = e {
+            if [&line.start,&line.end].iter().any(|end|matches!(end,crate::engine::model::Endpoint::Port{element_id,..} if removed.contains(element_id.as_str()))){return None}
+        }
+    }
+    Some(ops::diff_elements(&page.id, &page.elements, &next))
+}
+
+#[cfg(test)]
+mod event_tests {
+    use super::*;
+    #[test]
+    fn append_and_remove_across_all_presets() {
+        for template in [
+            "common_timeline",
+            "timeline_h_range",
+            "timeline_h_arrow",
+            "timeline_h_step",
+            "timeline_h_dot",
+            "timeline_h_pin",
+            "timeline_h_icon",
+            "timeline_h_photo",
+            "timeline_v_dot",
+            "timeline_v_pin",
+            "timeline_v_icon",
+            "timeline_v_photo",
+        ] {
+            let mut doc = crate::engine::templates::document_of(template).unwrap();
+            let old = doc.clone();
+            let last = doc.pages[0]
+                .elements
+                .iter()
+                .find(|e| {
+                    e.base()
+                        .timeline
+                        .as_ref()
+                        .is_some_and(|f| f.index + 1 == f.count && f.role == TimelineRole::Event)
+                })
+                .unwrap();
+            let count = last.base().timeline.as_ref().unwrap().count;
+            let change =
+                insert_after(&doc.pages[0], last, "追加").unwrap_or_else(|| panic!("{template}"));
+            change.apply(&mut doc).unwrap();
+            let page = &doc.pages[0];
+            let added = date(page, &last_series(&old.pages[0]), count).unwrap();
+            let rows = selection(page, &[added]).unwrap().rows;
+            assert_eq!(rows.last().unwrap().event, "追加");
+            let remove = remove_event(page, added).unwrap();
+            remove.apply(&mut doc).unwrap();
+            let initial = &old.pages[0];
+            for (e, before) in doc.pages[0].elements.iter().zip(&initial.elements) {
+                assert_eq!(e.base().id, before.base().id);
+                assert_eq!(e.base().timeline, before.base().timeline);
+                assert!(
+                    (e.base().width - before.base().width).abs() < 0.001,
+                    "{template} {} vs {}",
+                    e.base().width,
+                    before.base().width
+                );
+            }
+            remove.invert().apply(&mut doc).unwrap();
+            change.invert().apply(&mut doc).unwrap();
+            assert_eq!(doc, old);
+            let middle = date(&doc.pages[0], &last_series(&doc.pages[0]), 1).unwrap();
+            let remove = remove_event(&doc.pages[0], middle).unwrap();
+            remove.apply(&mut doc).unwrap();
+            let page = &doc.pages[0];
+            let event = date(page, &last_series(page), 1).unwrap();
+            assert_eq!(
+                selection(page, &[event]).unwrap().rows[1].event,
+                rows[2].event
+            );
+        }
+    }
+    fn last_series(page: &Page) -> String {
+        page.elements
+            .iter()
+            .find_map(|e| e.base().timeline.as_ref())
+            .unwrap()
+            .series
+            .clone()
+    }
 }

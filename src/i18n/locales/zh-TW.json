@@ -1973,6 +1973,9 @@
     "failed": "無法產生圖表"
   },
   "timeline": {
+    "append": "新增事件",
+    "insertAfter": "在後方插入",
+    "removeEvent": "刪除事件",
     "side": "事件位置",
     "keep": "保留原位置",
     "alternate": "兩側交替",

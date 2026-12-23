@@ -1973,6 +1973,9 @@
     "failed": "Could not render chart"
   },
   "timeline": {
+    "append": "Append event",
+    "insertAfter": "Insert after",
+    "removeEvent": "Delete event",
     "side": "Event position",
     "keep": "Keep placement",
     "alternate": "Alternate sides",

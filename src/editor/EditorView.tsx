@@ -1,4 +1,4 @@
-import { StructureProvider, TimelineDirection } from "./StructureTools";
+import { StructureProvider, TimelineDirection, TimelineEvents } from "./StructureTools";
 import {SelectionFilter,PageInspector} from "./SelectionFeedback";
 import {rememberSymbol} from "@/lib/symbolDiscovery";
 import { preferences } from "@/preferences";
@@ -1899,6 +1899,8 @@ export function EditorView({
             {scene?.selection?.timeline && !scene.gesture_token && !editingId && tool==="select" && (
               <div role="toolbar" aria-label={t("timeline.edit")} className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md border bg-background p-1 text-xs">
                 <Button size="sm" variant="ghost" onClick={() => setEditTimeline(true)}>{t("timeline.edit")}</Button>
+                {selectionCount===1 && selectionFocus?.timeline_field && !selectionFocus.locked && selectionFocus.timeline_field.role!=="axis" && scene.selection.timeline.rows.length>=2 &&
+                  <TimelineEvents count={selectionFocus.timeline_field.count} index={selectionFocus.timeline_field.index}/>}
                 {scene.selection.structure?.reverse_timeline && <TimelineDirection />}
                 {selectionCount===1&&selectionFocus?.timeline_field?.role==="photo"&&!selectionFocus.locked&&
                   <PhotoMenu key={selectionFocus.id} item={selectionFocus} arrange={action=>session.arrange(action,zoom)}/>}

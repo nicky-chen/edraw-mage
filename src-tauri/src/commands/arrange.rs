@@ -399,7 +399,40 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                     ..
                 }
         );
+        let next_event = if matches!(
+            req.action,
+            ArrangeAction::Structure {
+                action: StructureAction::RemoveEvent
+            }
+        ) {
+            let selected = editor
+                .selection
+                .first()
+                .and_then(|id| ports::find_element(page, id));
+            selected
+                .and_then(|e| e.base().timeline.as_ref())
+                .and_then(|f| {
+                    let target = if f.index + 1 < f.count {
+                        f.index + 1
+                    } else {
+                        f.index.saturating_sub(1)
+                    };
+                    page.elements
+                        .iter()
+                        .find(|e| {
+                            e.base().timeline.as_ref().is_some_and(|n| {
+                                n.series == f.series
+                                    && n.index == target
+                                    && n.role == crate::engine::timeline::TimelineRole::Event
+                            })
+                        })
+                        .map(|e| e.base().id.clone())
+                })
+        } else {
+            None
+        };
         let (change, merge_key) = plan_arrange(editor, page, req.action)?;
+        let next_event = next_event.filter(|_| !change.is_empty());
         let inserted: Vec<_> = if boolean || select_first {
             change
                 .elements
@@ -435,6 +468,9 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                     .map(|e| e.base().id.clone())
                     .collect();
             }
+        }
+        if let Some(id) = next_event {
+            editor.selection = vec![id];
         }
         if !inserted.is_empty() {
             editor.selection = inserted;

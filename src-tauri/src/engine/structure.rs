@@ -71,6 +71,7 @@ pub enum StructureAction {
     Range {
         at: Point,
     },
+    RemoveEvent,
     ReverseTimeline,
     TimelineIcon {
         id: String,
@@ -618,6 +619,7 @@ pub fn plan(
         Action::Callout { at } => super::timeline::callout(page, source, *at)?,
         Action::Event { title } => super::timeline::insert_after(page, source, title)?,
         Action::Range { at } => super::timeline::shift_range(page, source, *at)?,
+        Action::RemoveEvent => super::timeline::remove_event(page, source)?,
         Action::ReverseTimeline => super::timeline::reverse_arrow(page, source)?,
         Action::AddCategory {
             above,

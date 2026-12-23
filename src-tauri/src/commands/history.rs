@@ -48,6 +48,12 @@ pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind
             action: crate::engine::gantt::TaskAction::Duplicate,
             ..
         } => Some(HistoryKind::Duplicate),
+        ArrangeAction::Structure {
+            action: crate::engine::structure::Action::RemoveEvent,
+        } => Some(HistoryKind::Delete),
+        ArrangeAction::Structure {
+            action: crate::engine::structure::Action::Event { .. },
+        } => Some(HistoryKind::Insert),
         ArrangeAction::Timeline { .. }
         | ArrangeAction::Table { .. }
         | ArrangeAction::Task { .. } => Some(HistoryKind::Edit),

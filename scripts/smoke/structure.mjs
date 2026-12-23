@@ -300,6 +300,16 @@ try {
       const side = (doc) => first(doc, "pin").y - first(doc, "marker").y;
       assert(side(flipped) * side(pinDoc) < 0);
       assert.deepEqual((await undo()).items, pinDoc.items);
+      const lastEvent=pinDoc.items.find(e=>e.timeline_field?.role==="event" && e.timeline_field.index===e.timeline_field.count-1);
+      await figure(lastEvent.id).click();
+      const appended=await fire("arrange",()=>btn("追加事件").click());
+      assert.equal(appended.selection.timeline.rows.length,lastEvent.timeline_field.count+1);
+      assert.equal(appended.selection.timeline.rows.at(-1).event,"新事件");
+      const trimmed=await fire("arrange",()=>btn("删除事件").click());
+      assert.equal(trimmed.selection.timeline.rows.length,lastEvent.timeline_field.count);
+      assert.equal(trimmed.items.length,pinDoc.items.length);
+      await undo();
+      assert.deepEqual((await undo()).items,pinDoc.items);
       const ap = await start("网络图", "无线网络图", "无线网络覆盖图");
       const device = ap.items.find((i) => i.raw_text === "AP-1");
       await figure(device.id).click();

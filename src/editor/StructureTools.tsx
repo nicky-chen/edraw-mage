@@ -131,6 +131,21 @@ export function SelectionDuringPreview({ children }: { children: ReactNode }) {
   return requested?.kind === "timeline_icon" && ghost ? null : <>{children}</>;
 }
 
+export function TimelineEvents({count, index}: {count:number; index:number}) {
+  const { t } = useTranslation();
+  const { hint, run } = useStructurePreview();
+  const add = { kind:"event",title:t("structure.newEvent") } as const;
+  const remove = { kind:"remove_event" } as const;
+  return <>
+    {count<64 && <button type="button" {...hint(add)} className={button} onClick={()=>run(add)}>
+      {t(index===count-1?"timeline.append":"timeline.insertAfter")}
+    </button>}
+    {count>2 && <button type="button" {...hint(remove)} className={button} onClick={()=>run(remove)}>
+      {t("timeline.removeEvent")}
+    </button>}
+  </>;
+}
+
 export function TimelineDirection() {
   const { t } = useTranslation();
   const { hint, run } = useStructurePreview();
