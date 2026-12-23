@@ -130,6 +130,7 @@ export interface ViewSettings {
   highlightFlow?: boolean;
   fullFlow?: boolean;
   animateFlow?: boolean;
+  canvasQuickTools: boolean;
 }
 
 /** 显示开关的默认值：除网格线外都开着（与参考软件的默认一致）。 */
@@ -148,6 +149,7 @@ export const DEFAULT_VIEW: ViewSettings = {
   noteDisplay: "icon",
   nativeCanvas: true,
   pinLaneTitles: false,
+  canvasQuickTools: true,
 };
 
 /** 记到本地的显示开关；背景视图是临时状态，不记。 */
@@ -163,6 +165,7 @@ export const PERSISTED_VIEW = [
   "gridAuto",
   "nativeCanvas",
   "pinLaneTitles",
+  "canvasQuickTools",
   "containsOnly","highlightFlow","fullFlow","animateFlow",
 ] as const satisfies readonly (keyof ViewSettings)[];
 

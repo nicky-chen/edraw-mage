@@ -638,6 +638,9 @@
     "pagePreview": "页面预览",
     "viewScrollBack": "向左滚动视图工具",
     "viewScrollNext": "向右滚动视图工具",
+    "canvasQuickTools": "美化与 AI 浮栏",
+    "hideQuickTools": "隐藏美化与 AI 浮栏",
+    "openAssistant": "打开图示助手（双击空格恢复上次任务）",
     "moreView": "更多视图选项",
     "previewError": "部分页面预览无法加载"
   },
@@ -785,6 +788,7 @@
     "lineKind": "线型",
     "shadow": "阴影",
     "shortcut": {
+      "wakeAi": "唤醒 AI 助手",
       "undo": "撤销",
       "redo": "重做",
       "copy": "复制",

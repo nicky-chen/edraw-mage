@@ -636,6 +636,9 @@
       "bottom": "頁邊距（下）"
     },
     "pagePreview": "頁面預覽",
+    "canvasQuickTools": "美化與 AI 浮動工具列",
+    "hideQuickTools": "隱藏美化與 AI 浮動工具列",
+    "openAssistant": "開啟圖示助手（連按兩下空白鍵回到上次工作）",
     "moreView": "更多檢視選項",
     "previewError": "部分頁面預覽無法載入",
     "viewScrollBack": "向左捲動檢視工具",
@@ -785,6 +788,7 @@
     "lineKind": "線型",
     "shadow": "陰影",
     "shortcut": {
+      "wakeAi": "喚醒 AI 助手",
       "undo": "復原",
       "redo": "重做",
       "copy": "複製",

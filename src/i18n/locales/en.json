@@ -636,6 +636,9 @@
       "bottom": "Bottom margin"
     },
     "pagePreview": "Page preview",
+    "canvasQuickTools": "Beautify and AI toolbar",
+    "hideQuickTools": "Hide the beautify and AI toolbar",
+    "openAssistant": "Open diagram assistant (tap Space twice to resume the last task)",
     "moreView": "More view options",
     "previewError": "Some page previews could not be loaded",
     "viewScrollBack": "Scroll view tools left",
@@ -785,6 +788,7 @@
     "lineKind": "Line type",
     "shadow": "Shadow",
     "shortcut": {
+      "wakeAi": "Open AI assistant",
       "undo": "Undo",
       "redo": "Redo",
       "copy": "Copy",

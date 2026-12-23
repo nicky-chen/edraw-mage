@@ -31,6 +31,7 @@ import type { AiConfig } from "@/lib/types/bindings/AiConfig";
 import type { AiExchange } from "@/lib/types/bindings/AiExchange";
 import type { AiReply } from "@/lib/types/bindings/AiReply";
 import type { AiTask } from "@/lib/types/bindings/AiTask";
+import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import { Button } from "./ui/button";
@@ -38,6 +39,13 @@ import { Modal } from "./ui/Modal";
 
 type Ready = Extract<AiReply, { kind: "ready" }>;
 type Task = Exclude<AiTask, "probe">;
+/** 功能区和画布恢复任务共用同一套选区条件。 */
+export function canOpenAiTask(task: Task, item?: RenderItem) {
+  if (["erase", "cutout", "enhance"].includes(task)) return item?.kind === "image" && !item.locked;
+  if (task === "rewrite") return !!item?.raw_text && !item.locked && !item.protection?.text;
+  return true;
+}
+
 export const AI_TASKS = [
   "agent",
   "diagram",

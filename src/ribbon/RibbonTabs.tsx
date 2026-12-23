@@ -8,7 +8,7 @@ import { ProjectContext } from "@/components/Projects";
 import { TextSettingsDialog } from "./TextSettingsDialog";
 import { canSaveSymbol, canSmartShape, selectionCaps, symbolEditCaps } from "@/lib/selectionCaps";
 import { DesignDefaults } from "./DesignDefaults";
-import {AiContext,AI_TASKS} from "@/components/LocalAi";
+import {AiContext,AI_TASKS,canOpenAiTask} from "@/components/LocalAi";
 import {Bot,Workflow,ImagePlus,ScanSearch,BookOpen,Scissors,Eraser,WandSparkles,TextCursor,ScanText} from "lucide-react";
 import { useContext,useRef,useState, type ComponentType, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -717,6 +717,7 @@ function ViewTab() {
           <RibbonMenuCheckItem label={t("interaction.flow")} checked={!!view.highlightFlow} onPick={()=>setView({highlightFlow:!view.highlightFlow})}/>
           <RibbonMenuCheckItem label={t("interaction.all")} checked={!!view.fullFlow} onPick={()=>setView({fullFlow:!view.fullFlow,highlightFlow:true})}/>
           <RibbonMenuCheckItem label={t("interaction.play")} checked={!!view.animateFlow} onPick={()=>setView({animateFlow:!view.animateFlow,highlightFlow:true})}/>
+          <RibbonMenuCheckItem label={b("canvasQuickTools")} checked={view.canvasQuickTools} onPick={() => setView({ canvasQuickTools: !view.canvasQuickTools })} />
           <RibbonMenuCheckItem label={b("pageNav")} checked={pageNav} onPick={() => setPageNav(!pageNav)} />
         </RibbonMenu>
         <CheckItem
@@ -859,8 +860,7 @@ function AiTab(){
  const item=selected?.length===1?scene?.items.find(el=>el.id===selected[0]):undefined;
  const buttons=AI_TASKS.map((task,index)=>{
  const Glyph=TASK_ICONS[index];
- const requiresImage=["erase","cutout","enhance"].includes(task);
- const disabled=requiresImage?item?.kind!=="image"||item.locked:task==="rewrite"&&(!item?.raw_text||item.locked||item.protection?.text);
+ const disabled=!canOpenAiTask(task,item);
  return <button key={task} type="button" disabled={disabled} title={t(disabled?"ai.error.selection":`ai.scope.${task}`)} className="flex h-16 min-w-16 flex-col items-center justify-center gap-2 rounded-md px-2 text-xs hover:bg-accent disabled:text-disabled" onClick={()=>ai.open(task)}>
  <Glyph size={24} strokeWidth={1.6} className={disabled?"text-disabled":"text-primary"}/>{t(`ai.task.${task}`)}</button>;
  });

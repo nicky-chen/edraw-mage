@@ -59,6 +59,7 @@
     --icon-green: 150 55% 45%;
     --icon-teal: 178 60% 42%;
     --icon-purple: 258 55% 60%;
+    --icon-magenta: 317 86% 61%;
     --icon-red: 4 78% 56%;
 
     /* 编辑器画布 */
@@ -668,4 +669,23 @@ body:has([data-present]),
   [data-selection-tools] [data-selection-controls] button { @apply px-1; }
   [data-selection-tools] [data-selection-action] > span { display: none; }
   [data-selection-tools] [data-selection-controls] { flex-direction: row; }
+}
+
+.canvas-quick-action {
+  @apply flex h-10 w-11 items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50;
+}
+.canvas-quick-action > span {
+  @apply pointer-events-none invisible absolute bottom-full right-0 mb-3 w-max max-w-52 rounded-md bg-foreground px-2.5 py-1.5 text-left text-xs text-background shadow;
+}
+.canvas-quick-action:is(:hover, :focus-visible) > span { visibility: visible; }
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-quick-action:is(:hover, :focus-visible) svg { animation: quick-tool-lift 320ms ease-out; }
+  @keyframes quick-tool-lift {
+    50% { transform: translateY(-2px) rotate(-10deg) scale(1.08); }
+  }
+}
+/* 选择工具停在下边时，优先给它让位，避免窄画布上的两个工具条重叠。 */
+[data-editor-stage]:has(> [role="toolbar"].bottom-10) [data-canvas-quick-tools],
+[data-editor-stage][data-dock-bottom]:has(> [role="toolbar"].top-7) [data-canvas-quick-tools] {
+  display: none;
 }

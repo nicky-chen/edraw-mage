@@ -375,6 +375,7 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
 });
 
 vi.mock("@/lib/ipc", () => ({
+  localAi: vi.fn(async () => ({ kind: "preferences", config: {} })),
   IpcError: class IpcError extends Error {
     code: string;
     constructor(code: string, message: string) {
@@ -4905,6 +4906,17 @@ describe("设置 / 操作指南 / 放映", () => {
 
     for (const row of groupShortcuts(EDITOR_SHORTCUTS)) {
       for (const combo of row.combos) {
+        if (row.id === "wakeAi") {
+          expect(combo).toEqual(["space", "space"]);
+          const viewport = document.querySelector("[data-canvas-viewport]")!;
+          expect(document.querySelector("[data-canvas-quick-tools]")).toBeInTheDocument();
+          for (let press = 0; press < combo.length; press++) {
+            fireEvent.keyDown(viewport, { key: " " });
+            fireEvent.keyUp(viewport, { key: " " });
+          }
+          expect(document.querySelector("[data-local-ai] textarea")).toHaveFocus();
+          continue;
+        }
         // 把每种按法拆成按键事件：mod = ⌘ / Ctrl，shift = Shift
         const keys = combo.filter((token) => token !== "mod" && token !== "shift");
         expect(keys, `${row.id} 的组合里只能有一个主键`).toHaveLength(1);

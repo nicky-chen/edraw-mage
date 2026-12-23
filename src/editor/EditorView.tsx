@@ -107,6 +107,7 @@ import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 
 import type { TextHit } from "@/lib/types/bindings/TextHit";
 import type { SurfaceStatus } from "@/rendering/SceneSurface";
+import { CanvasQuickTools } from "./CanvasQuickTools";
 import { CanvasStage } from "./CanvasStage";
 import { useImageActions } from "./imageActions";
 import { CustomSlideshow } from "./CustomSlideshow";
@@ -1817,6 +1818,10 @@ export function EditorView({
         repeatTool={repeatTool}
         nestedPick={nestedPick}
         formatBrush={formatBrush}
+      />
+      <CanvasQuickTools
+        inactive={!!(editingId || slideshow || capture || !scene || scene.gesture_token || session.inGesture())}
+        item={selectionCount === 1 ? selectionFocus ?? undefined : undefined}
       />
       {pageNav && scene && viewport.width > 0 && viewport.height > 0 && (
         <PageNavigator

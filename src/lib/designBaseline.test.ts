@@ -331,7 +331,7 @@ describe("设计基线 · 左栏禁用态与库目录对话框", () => {
 });
 
 describe("设计基线 · 海拔", () => {
-  it("阴影只出现在弹窗、下拉浮层、提示卡、错误提示与画布页面", () => {
+  it("阴影只出现在弹窗、下拉浮层、提示卡、错误提示、画布页面与画布浮栏", () => {
     const allowed: Record<string, RegExp> = {
       "src/components/ui/Modal.tsx": /^shadow-lg$/,
       "src/editor/ErrorBanner.tsx": /^shadow-lg$/,
@@ -347,6 +347,7 @@ describe("设计基线 · 海拔", () => {
       "src/library/EChartForm.tsx": /^shadow-md$/, // 标签及图例下拉
       "src/components/ui/ContextMenu.tsx": /^shadow-lg$/,
       "src/editor/CanvasStage.tsx": /^shadow-md$/,
+      "src/editor/CanvasQuickTools.tsx": /^shadow-md$/,
       "src/library/SymbolPreview.tsx": /^shadow-lg$/,
       "src/editor/SelectionFeedback.tsx": /^shadow-md$/,
       // 幻灯片演示里放大的那一页也是「画布上的页面」

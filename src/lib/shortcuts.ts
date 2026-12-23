@@ -47,6 +47,7 @@ export const EDITOR_SHORTCUTS: readonly Shortcut[] = [
   { id: "quickSearch", combo: ["mod", "k"] },
   { id: "fitContent", combo: ["shift", "1"] },
   { id: "fitSelection", combo: ["shift", "2"] },
+  { id: "wakeAi", combo: ["space", "space"] },
 ];
 
 /** 幻灯片演示里的快捷键。 */
@@ -116,6 +117,7 @@ export function formatKey(token: string, isMac: boolean): string {
  * （macOS 写 `⇧ ⌘ Z`，其余平台写 `Ctrl Shift Z`）。
  */
 export function formatCombo(combo: readonly string[], isMac: boolean): string {
+  if (combo.length === 2 && combo.every(key => key === "space")) return formatKey("space", isMac) + " × 2";
   const order = isMac ? MODIFIER_ORDER.mac : MODIFIER_ORDER.text;
   const rank = (token: string) => {
     const index = order.indexOf(token);

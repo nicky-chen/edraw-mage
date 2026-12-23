@@ -80,6 +80,7 @@ const VIEW_SWITCHES = [
   ["gridlines", "grid"],
   ["actionButton", "actionButton"],
   ["quickLink", "quickLink"],
+  ["canvasQuickTools", "canvasQuickTools"],
 ] as const;
 
 /** 命令表：功能区上每一个入口。关键词是三种界面语言里的叫法；要用户再选一步的入口是导航型。 */
