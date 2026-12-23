@@ -464,8 +464,7 @@ describe("应用外壳", () => {
   it("新建 → 编辑器 → 返回首页（文档保留）→ 关闭文档", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
-
-    const homeTab = screen.getByRole("tab", { name: "开始" });
+    const homeTab = await screen.findByRole("tab", { name: "开始" }, { timeout: 5000 });
     expect(homeTab).toHaveAttribute("aria-selected", "true");
     for (const group of ["字体和段落", "工具", "样式", "排列"]) {
       expect(screen.getByText(group)).toBeInTheDocument();
@@ -489,9 +488,10 @@ describe("应用外壳", () => {
     expect(screen.getByRole("heading", { name: "精选模板" })).toBeInTheDocument();
   });
 
-  it("切换功能区选项卡会换内容", () => {
+  it("切换功能区选项卡会换内容", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await screen.findByRole("tab", { name: "开始" }, { timeout: 5000 });
     expect(screen.getByText("字体和段落")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "插入" }));
@@ -505,6 +505,7 @@ describe("应用外壳", () => {
   it("右上「设置」打开选项对话框，切换语言立即生效并记住偏好", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await screen.findByRole("tab", { name: "开始" }, { timeout: 5000 });
 
     // 入口型选项卡已从选项卡行拿掉：设置从右上齿轮进（左栏底部也有一个同名的，取功能区那个）
     fireEvent.click(screen.getAllByRole("button", { name: "设置" })[0]);
@@ -530,6 +531,7 @@ describe("应用外壳", () => {
   it("「更多符号」打开符号库目录，Esc 关闭", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await screen.findByRole("tab", { name: "开始" }, { timeout: 5000 });
 
     fireEvent.click(screen.getByRole("button", { name: "更多符号" }));
     const dialog = screen.getByRole("dialog", { name: "添加符号库" });
@@ -543,18 +545,23 @@ describe("应用外壳", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("右侧图标条在「样式」与「操作指南」之间切换，再点一次收起面板", () => {
+  it.each([false, true])("样式与操作指南切换后可收起，选中图形 %s", async (selected) => {
+    if (selected) mocks.newDocument.mockResolvedValueOnce(sceneWithRect({ selection: selectionOfRect }));
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await screen.findByRole("tab", { name: "开始" }, { timeout: 5000 });
     expect(screen.getByRole("heading", { name: "如何制作流程图？" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "样式" }));
-    // 样式面板：三个等宽页签；没选中元素时控件常驻但整块置灰
-    expect(screen.getByRole("tab", { name: "填充" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "线条" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "阴影" })).toBeInTheDocument();
-    // 面板的填充类型是四分段按钮（功能区弹层才是单选列表）
-    expect(screen.getByRole("button", { name: "单色填充" })).toBeDisabled();
+    if (selected) {
+      expect(screen.getByRole("tab", { name: "填充" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("tab", { name: "线条" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "阴影" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "单色填充" })).toBeEnabled();
+    } else {
+      expect(screen.getByRole("heading", { name: "页面和画布" })).toBeInTheDocument();
+      expect(screen.queryByRole("tab", { name: "填充" })).not.toBeInTheDocument();
+    }
     expect(screen.queryByRole("heading", { name: "如何制作流程图？" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "样式" }));

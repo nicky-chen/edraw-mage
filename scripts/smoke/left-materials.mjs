@@ -54,8 +54,12 @@ try {
       await p.goto(url);
       await p.locator('[data-doc-id="' + doc.doc.id + '"]').click();
       await canvas.waitFor();
-      await p.locator('[data-canvas="content"] [data-element-id]').first().click();
-      const original = await scene();
+      // 只需建立一个已知选区。首次适配期间图片仍在移动，点击可能落到空白并异步清选。
+      await p.locator('[data-canvas="content"] [data-element-id]').first().waitFor();
+      await canvas.focus();
+      const original = await fire("selection_all", () =>
+        p.keyboard.press(process.platform === "darwin" ? "Meta+a" : "Control+a"),
+      );
       assert.equal(original.selection.ids.length, 1);
       const tiles = [
         ["template", t.template.order, "template_insert"],

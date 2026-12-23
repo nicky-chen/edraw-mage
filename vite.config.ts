@@ -42,8 +42,24 @@ function dictionaries(): Plugin {
     },
   };
 }
+// WebKit 会缓存失败的模块读取。仅首次进入编辑器时允许用新 URL 再取一次本地文件。
+// 由 Rollup 生成文件名并处理导出映射，成功路径仍使用原有的带哈希地址。
+function editorEntry(): Plugin {
+  return {
+    name: "editor-entry",
+    apply: "build",
+    renderDynamicImport({ targetModuleId }) {
+      if (!targetModuleId?.endsWith("/editor/EditorView.tsx")) return null;
+      return {
+        left: "((url) => import(url).catch(() => import(url + '?retry=' + Date.now())))(",
+        right: ")",
+      };
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), dictionaries()],
+  plugins: [react(), dictionaries(), editorEntry()],
   define: {
     "import.meta.env.EDRAW_DESKTOP_SMOKE": JSON.stringify(process.env.EDRAW_DESKTOP_SMOKE === "1"),
   },

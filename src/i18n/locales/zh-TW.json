@@ -11,7 +11,9 @@
     "windowRestore": "還原",
     "windowClose": "關閉視窗",
     "name": "句芒圖示",
-    "version": "v{{version}} · {{os}} / {{arch}}"
+    "version": "v{{version}} · {{os}} / {{arch}}",
+    "openingEditor": "正在開啟編輯器…",
+    "editorUnavailable": "編輯器載入失敗，請重試或返回首頁。"
   },
   "common": {
     "close": "關閉",
@@ -664,7 +666,6 @@
     "manageRight": "管理右側面板",
     "restore": "還原預設",
     "keepPanel": "請至少保留一個可展開的面板。",
-
     "outline": "大綱",
     "collapse": "收合側邊欄",
     "expand": "展開側邊欄",

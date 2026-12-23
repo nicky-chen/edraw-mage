@@ -13,7 +13,7 @@ import { copyPlainText } from "@/lib/systemClipboard";
 import type { TabCommands } from "@/app-shell/docMenu";
 import { TitleBar } from "@/app-shell/TitleBar";
 import { useAppVersionTip } from "@/app-shell/useAppVersionTip";
-import { EditorView } from "@/editor/EditorView";
+import { EditorLoader } from "@/editor/EditorLoader";
 import { StartPage } from "@/start/StartPage";
 import { useEditorSession } from "@/editor/useEditorSession";
 import { OpenDialog } from "@/app-shell/OpenDialog";
@@ -422,7 +422,7 @@ export default function App() {
             versionTip={versionTip}
           />
           {view === "editor" ? (
-            <EditorView
+            <EditorLoader
               key={editorKey}
               session={session}
               onBack={goHome}

@@ -11,7 +11,9 @@
     "windowRestore": "Restore",
     "windowClose": "Close window",
     "name": "edraw-mage",
-    "version": "v{{version}} · {{os}} / {{arch}}"
+    "version": "v{{version}} · {{os}} / {{arch}}",
+    "openingEditor": "Opening the editor…",
+    "editorUnavailable": "The editor could not load. Try again or return home."
   },
   "common": {
     "close": "Close",
@@ -664,7 +666,6 @@
     "manageRight": "Manage right panels",
     "restore": "Reset to defaults",
     "keepPanel": "Keep at least one expandable panel.",
-
     "outline": "Outline",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",

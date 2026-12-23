@@ -6,6 +6,8 @@
     "openDown": "下方展开"
   },
   "app": {
+    "openingEditor": "正在打开编辑器…",
+    "editorUnavailable": "编辑器加载失败，请重试或返回首页。",
     "windowMinimize": "最小化",
     "windowMaximize": "最大化",
     "windowRestore": "还原",
