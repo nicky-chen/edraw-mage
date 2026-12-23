@@ -287,8 +287,23 @@ export function useEditorSession() {
     [apply],
   );
   const selectAll = useCallback((zoom: number) => apply(() => selectAllElements(zoom)), [apply]);
-  /** 取消选择（空选择集）。 */
-  const selectNone = useCallback((zoom: number) => select([], zoom), [select]);
+  // 清选请求返回到 React 提交新画面之间，旧多选框仍可能收到一次右键。
+  const clearing = useRef<{ seq: number; result: Promise<SceneDto | null> } | null>(null);
+  useLayoutEffect(() => {
+    if (!scene?.selection) clearing.current = null;
+  }, [scene]);
+  const selectNone = useCallback((zoom: number) => {
+    const result = apply(() => setSelection({ ids: [], zoom }), gestureEpoch.current);
+    clearing.current = { seq: requestSeq.current, result };
+    void result.then((next) => {
+      if (!next && clearing.current?.result === result) clearing.current = null;
+    });
+    return result;
+  }, [apply]);
+  const pendingClear = useCallback(() => {
+    const pending = clearing.current;
+    return pending?.seq === requestSeq.current ? pending.result : null;
+  }, []);
   const arrange = useCallback(
     (action: ArrangeAction, zoom: number) => apply(() => arrangeElements({ action, zoom })),
     [apply],
@@ -648,6 +663,7 @@ export function useEditorSession() {
     clearError,
     selectAll,
     selectNone,
+    pendingClear,
     arrange,
     clipboard,
     setStyle,

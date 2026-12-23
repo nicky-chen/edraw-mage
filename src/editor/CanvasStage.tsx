@@ -1882,13 +1882,18 @@ export function CanvasStage({
       const id = contextElementId(target);
       const settled =
         onSelectionDecoration(target) || (id !== null && (scene.selection?.ids ?? []).includes(id));
+      const clearing = session.pendingClear();
+      const seq = ++pressSeq.current;
       pendingMenu.current = null;
       rightPress.current = {
         clientX: event.clientX,
         clientY: event.clientY,
         target,
         dragged: false,
-        picked: settled ? null : engineHit.current
+        picked: clearing ? clearing.then((next) =>
+          next && seq === pressSeq.current && next.page.id === scene.page.id
+            ? session.pick(point.x, point.y, zoom, false) : null)
+          : settled ? null : engineHit.current
           ? hit(point).then((owner) => owner && scene.selection?.ids.includes(owner)
             ? scene : session.pick(point.x, point.y, zoom, false)).catch(() => null)
           : session.pick(point.x, point.y, zoom, false),
@@ -2489,8 +2494,9 @@ export function CanvasStage({
     // 选区的装饰件（手柄 / 端点 / 拐点）：菜单作用于当前的选择集，不重新拾取
     const id = onSelectionDecoration(target) ? undefined : contextElementId(target);
     // 拾取还没回来就等它：菜单按它的结果建（选中的是单个还是多个、有没有锁定都以它为准）
-    const current = (await picked) ?? scene;
-    if (!current) return;
+    const seq = pressSeq.current;
+    const current = picked ? await picked : scene;
+    if (!current || seq !== pressSeq.current) return;
     const selected = current.selection?.ids.length ?? 0;
     const onElement = id === undefined ? selected > 0 : id !== null || selected > 0;
     if (onElement) setMenu({ kind: "element", x, y, at, scene: current });

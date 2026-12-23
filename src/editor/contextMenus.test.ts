@@ -84,7 +84,7 @@ const item = (
 
 const sceneWith = (
   items: RenderItem[],
-  selection: { ids: string[]; members?: string[]; all_locked?: boolean; grouped?: boolean } | null,
+  selection: { ids: string[]; members?: string[]; all_locked?: boolean; grouped?: boolean; parallel_count?: number; can_reset_route?: boolean } | null,
 ): SceneDto =>
   ({
     doc: {
@@ -267,6 +267,23 @@ describe("buildElementMenu · 出项", () => {
       ["begin-arrow", false],
       ["end-arrow", false],
     ]);
+  });
+
+  it("同端线按引擎计数提供三档间距，手动线可重置", () => {
+    const actions = elementActions();
+    const line = item("c", "connector");
+    const menu = elementMenu([line], { ids: ["c"], parallel_count: 3 }, { actions });
+    const group = byId(menu, "separate-lines");
+    if (group.kind !== "submenu") throw new Error("应是子菜单");
+    expect(group.label).toBe("分开同端连线 (3)");
+    expect(labelsOf(group.items)).toEqual(["间距 8 pt", "间距 16 pt", "间距 24 pt"]);
+    pick(group.items, "separate-lines-16");
+    expect(actions.arrange).toHaveBeenCalledWith({ kind: "separate_lines", spacing: 16 });
+    const reset = elementMenu([line], { ids: ["c"], can_reset_route: true }, { actions });
+    expect(idsOf(reset)).not.toContain("separate-lines");
+    pick(reset, "reset-route");
+    expect(actions.arrange).toHaveBeenCalledWith({ kind: "reset_route" });
+    expect(idsOf(elementMenu([line], { ids: ["c"] }))).not.toContain("reset-route");
   });
 
   it("只选了文本框：翻转禁用", () => {

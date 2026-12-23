@@ -339,6 +339,20 @@ export function buildElementMenu({
       : arrangeItem("group", t("ribbon.menu.group"), { kind: "group" }, ids.length < 2),
     // 只选了连接线：线型 / 箭头
     allOf("connector") && connectorStyle,
+    allOf("connector") && !!selection.parallel_count && {
+      kind: "submenu",
+      id: "separate-lines",
+      label: t("menu.separateLines", { count: selection.parallel_count }),
+      disabled: locked,
+      items: [8, 16, 24].map((spacing) =>
+        arrangeItem(`separate-lines-${spacing}`, t("menu.lineSpacing", { spacing }), {
+          kind: "separate_lines",
+          spacing,
+        }),
+      ),
+    },
+    allOf("connector") && !!selection.can_reset_route &&
+      arrangeItem("reset-route", t("menu.resetRoute"), { kind: "reset_route" }),
     {
       kind: "submenu",
       id: "align",
