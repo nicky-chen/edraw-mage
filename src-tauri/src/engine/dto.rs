@@ -911,6 +911,17 @@ pub struct StrokePatch {
     pub sketch: Option<bool>,
 }
 
+/// 按通道匹配页面或选区的原色，一次替换到目标色。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ColorReplacement.ts")]
+pub struct ColorReplacement {
+    pub page_id: String,
+    pub selection_only: bool,
+    pub fills: Vec<String>,
+    pub strokes: Vec<String>,
+    pub target: String,
+}
+
 /// `element_style_set` 入参：对当前选择集改样式；为 `None` 的项不改。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/StyleRequest.ts")]
@@ -937,6 +948,10 @@ pub struct StyleRequest {
     #[ts(optional)]
     pub text_color: Option<String>,
     pub zoom: f64,
+    /// 给出时独立执行批量换色，不套用普通选区样式。
+    #[serde(default)]
+    #[ts(optional)]
+    pub replace_colors: Option<ColorReplacement>,
 }
 
 /// 阴影补丁：`None` 是外层「不改」，这里的 `none` 是「去掉阴影」。

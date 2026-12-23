@@ -1869,6 +1869,22 @@
     "symbol": "AI symbol",
     "symbolPrompt": "Generate exactly one standalone Mermaid flowchart node without edges. I will save it as a symbol after insertion. Description follows."
   },
+  "replaceColors": {
+    "layout": "Adjust layout",
+    "title": "Replace colors",
+    "page": "Current page",
+    "selection": "Selection only",
+    "fills": "Fill colors",
+    "strokes": "Line colors",
+    "all": "Select all",
+    "none": "Clear all",
+    "linked": "Include matching lines",
+    "target": "Replace with",
+    "more": "More colors",
+    "empty": "No colors available",
+    "count": "{{count}} colors selected",
+    "note": "Locked and protected items are skipped. Opacity, gradients and patterns are preserved."
+  },
   "autoLayout": {
     "title": "Auto layout",
     "tidy": "Tidy up",

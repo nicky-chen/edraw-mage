@@ -1,3 +1,5 @@
+import { Workflow, WandSparkles } from "lucide-react";
+import { recommendedLayout } from "@/lib/recommendedLayout";
 import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ThemePreview } from "@/components/ThemePreview";
@@ -5,7 +7,12 @@ import { useEditorActions } from "@/lib/editorActions";
 import { cn } from "@/lib/utils";
 import { BigSplitTrigger } from "./designGroup";
 import { nextThemeId } from "./commandSearch";
-import { RibbonMenu, type RibbonMenuTriggerProps, useCloseRibbonMenu } from "./RibbonMenu";
+import {
+  RibbonMenu,
+  RibbonMenuIconItem,
+  type RibbonMenuTriggerProps,
+  useCloseRibbonMenu,
+} from "./RibbonMenu";
 
 function Themes({ expanded = false }: { expanded?: boolean }) {
   const { t } = useTranslation();
@@ -112,27 +119,51 @@ function ExpandThemes({ label, open, toggle, disabled }: RibbonMenuTriggerProps)
 
 export function ThemeGallery({ quick = false }: { quick?: boolean }) {
   const { t } = useTranslation();
-  const { themes, theme, applyTheme } = useEditorActions();
+  const { themes, theme, applyTheme, scene, arrange, openLayout, openColorReplacement } =
+    useEditorActions();
   const label = t("ribbon.oneClickBeautify");
-  if (quick)
+  if (quick) {
+    const next = nextThemeId(themes, theme);
+    const beautify = () => {
+      if (next) applyTheme(next);
+    };
+    const empty = !scene?.items.length;
     return (
       <RibbonMenu
         label={label}
         icon="beautify"
-        disabled={!themes.length}
         trigger={BigSplitTrigger}
         triggerProps={{
           active: false,
           arrowLabel: t("ribbon.moreOptionsNamed", { name: label }),
-          onMain: () => {
-            const next = nextThemeId(themes, theme);
-            if (next) applyTheme(next);
-          },
+          onMain: beautify,
+          mainDisabled: !next,
         }}
       >
-        <Themes expanded />
+        <RibbonMenuIconItem label={label} icon="beautify" onPick={beautify} disabled={!next} />
+        <RibbonMenuIconItem
+          label={t("replaceColors.layout")}
+          iconNode={<Workflow size={16} />}
+          onPick={openLayout}
+          disabled={empty}
+        />
+        <RibbonMenuIconItem
+          label={t("replaceColors.title")}
+          icon="color"
+          onPick={openColorReplacement}
+          disabled={empty}
+        />
+        <RibbonMenuIconItem
+          label={t("autoLayout.tidy")}
+          iconNode={<WandSparkles size={16} />}
+          disabled={empty}
+          onPick={() =>
+            arrange({ kind: "auto_layout", plan: recommendedLayout(scene?.doc.workspace) })
+          }
+        />
       </RibbonMenu>
     );
+  }
   return (
     <RibbonMenu label={t("ribbon.theme")} disabled={!themes.length} trigger={ExpandThemes}>
       <Themes expanded />

@@ -1,3 +1,4 @@
+import { recommendedLayout } from "@/lib/recommendedLayout";
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -11,18 +12,7 @@ import { MermaidPreview } from "./MermaidDialog";
 export function LayoutDialog({ close }: { close: () => void }) {
   const { t } = useTranslation();
   const { scene, arrange } = useEditorActions();
-  const ws = scene?.doc.workspace;
-  const [plan, setPlan] = useState<LayoutPlan>({
-    mode:
-      ws?.category === "architecture"
-        ? "layered"
-        : ws?.category === "network" || ws?.subcategory === "bubble"
-          ? "circle"
-          : ws?.category === "mindmap" && ws.subcategory !== "tree"
-            ? "tree_right"
-            : "tree_down",
-    gap: 32,
-  });
+  const [plan, setPlan] = useState<LayoutPlan>(() => recommendedLayout(scene?.doc.workspace));
   const [response, setResponse] = useState<{
     plan: LayoutPlan;
     scene: typeof scene;

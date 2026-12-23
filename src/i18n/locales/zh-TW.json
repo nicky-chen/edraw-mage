@@ -1869,6 +1869,22 @@
     "symbol": "AI 生成符號",
     "symbolPrompt": "使用 Mermaid 流程圖語法只生成一個獨立圖形節點，不要連線。插入後我會將它存為符號。圖形描述如下。"
   },
+  "replaceColors": {
+    "layout": "一鍵調整版面配置",
+    "title": "批次取代色彩",
+    "page": "目前頁面",
+    "selection": "僅選取範圍",
+    "fills": "填滿色彩",
+    "strokes": "線條色彩",
+    "all": "全選",
+    "none": "取消全選",
+    "linked": "同時取代同色線條",
+    "target": "取代為",
+    "more": "更多色彩",
+    "empty": "找不到可取代的色彩",
+    "count": "已選 {{count}} 種色彩",
+    "note": "略過鎖定和受保護的物件，保留透明度、漸層和圖樣。"
+  },
   "autoLayout": {
     "title": "自動版面配置",
     "tidy": "一鍵整理",

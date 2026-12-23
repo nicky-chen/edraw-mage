@@ -296,6 +296,7 @@ fn text_color(state: &EngineState, id: &str) -> Option<String> {
 /// 样式请求：只给出填充色 / 描边色 / 文字色（`None` 的不改）。
 fn style(fill: Option<&str>, stroke: Option<&str>, text_color: Option<&str>) -> StyleRequest {
     StyleRequest {
+        replace_colors: None,
         fill: fill.map(Fill::solid),
         stroke: stroke.map(|color| StrokePatch {
             line_cap: None,

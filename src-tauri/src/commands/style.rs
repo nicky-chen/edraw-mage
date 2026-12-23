@@ -153,9 +153,115 @@ fn restore_fill(target: &mut Element, original: &Element) {
     }
 }
 
+/// 批量换色只改匹配的色值。每个通道独立选择，保留原有渐变、图案和线型。
+fn replace_colors(
+    state: &mut EngineState,
+    request: &crate::engine::dto::ColorReplacement,
+    zoom: f64,
+) -> AppResult<SceneDto> {
+    use crate::engine::layers;
+    use std::collections::HashSet;
+    let target = validate_color(&request.target, "替换颜色")?;
+    // 旧文档可能含 #aarrggbb。同一 RGB 共用色块，保留每个对象原有的 alpha。
+    let rgb = |value: &str| crate::engine::theme::parse_color(value).map(|(r, g, b, _)| (r, g, b));
+    let palette = |colors: &[String]| -> AppResult<HashSet<_>> {
+        colors
+            .iter()
+            .map(|value| rgb(value).ok_or_else(|| AppError::InvalidInput("原始颜色不合法".into())))
+            .collect()
+    };
+    let fills = palette(&request.fills)?;
+    let strokes = palette(&request.strokes)?;
+    let target_rgb = rgb(target);
+    let replace = |value: &mut String, colors: &HashSet<_>| {
+        let current = rgb(value);
+        if current == target_rgb || !current.is_some_and(|color| colors.contains(&color)) {
+            return false;
+        }
+        value.replace_range(value.len() - 6.., &target[target.len() - 6..]);
+        true
+    };
+    let editor = editor_of_mut(state)?;
+    super::edit::abandon_gesture(editor);
+    let page = active_page(editor)?;
+    if page.id != request.page_id {
+        return Err(AppError::InvalidInput("换色页面已切换".into()));
+    }
+    let selected: HashSet<_> = editor.selection.iter().collect();
+    let scope = |element: &&Element| {
+        (!request.selection_only || selected.contains(&element.base().id))
+            && !layers::is_hidden(page, element)
+            && !layers::is_locked(page, element)
+    };
+    let many = page.elements.iter().filter(scope).take(2).count() > 1;
+    let mut updated = Vec::new();
+    for original in page.elements.iter().filter(scope) {
+        if style_blocked(original.base(), many) {
+            continue;
+        }
+        let mut element = original.clone();
+        let (fill, color, width, gradient) = match &mut element {
+            Element::Connector(c) => (
+                None,
+                &mut c.style.color,
+                c.style.width,
+                &mut c.style.line_gradient,
+            ),
+            other => {
+                let (fill, stroke) = match other {
+                    Element::Shape(s) => (
+                        s.data_rule.is_none().then_some(&mut s.style.fill),
+                        &mut s.style.stroke,
+                    ),
+                    Element::Text(t) => (Some(&mut t.style.fill), &mut t.style.stroke),
+                    Element::Image(i) => (None, &mut i.style.stroke),
+                    Element::Connector(_) => unreachable!(),
+                };
+                (
+                    fill,
+                    &mut stroke.color,
+                    stroke.width,
+                    &mut stroke.line_gradient,
+                )
+            }
+        };
+        if width > 0.0 {
+            replace(color, &strokes);
+            if let Some(end) = gradient {
+                replace(&mut end.to, &strokes);
+            }
+        }
+        if let Some(f) =
+            fill.filter(|f| f.kind != FillKind::None && !fill_blocked(original.base(), many))
+        {
+            if f.color.as_mut().is_some_and(|color| replace(color, &fills)) {
+                f.tone = None;
+            }
+            let end = match f.kind {
+                FillKind::Gradient => f.gradient.as_mut().map(|g| &mut g.to),
+                FillKind::Pattern | FillKind::Texture => f.tile.as_mut().map(|t| &mut t.background),
+                _ => None,
+            };
+            if end.is_some_and(|color| replace(color, &fills)) {
+                f.end_tone = None;
+            }
+        }
+        if &element != original {
+            updated.push(element);
+        }
+    }
+    let change = ops::update_elements(page, &updated)?;
+    commit_change_as(editor, change, None, HistoryKind::StyleSet)?;
+    commit_autosave(state)?;
+    scene_snapshot(state, zoom)
+}
+
 /// 对当前选择集改样式：形状吃填充 / 描边 / 阴影，文本框吃文字后面的底与边框，连接线吃线条 /
 /// 箭头 / 线型（以及自动避障开关）；给了 `text_color` 时连文字色一起改（快速样式一步到位）。
 pub fn handle_element_style_set(state: &mut EngineState, req: StyleRequest) -> AppResult<SceneDto> {
+    if let Some(colors) = &req.replace_colors {
+        return replace_colors(state, colors, req.zoom);
+    }
     let zoom = req.zoom;
     let text_defaults = state.settings.text.text_style();
     {
@@ -1079,12 +1185,95 @@ mod tests {
     }
 
     #[test]
+    fn batch_color_replacement_keeps_gradients_and_undo() {
+        let mut state = state_with_shape();
+        let mut fill = Fill::gradient("#AaBbCC", "#70CCBBAA", 37.);
+        fill.opacity = 0.45;
+        let mut req = style_with(None);
+        req.fill = Some(fill);
+        let before = style(&mut state, req);
+        let old = shape_style(&state);
+        let mut patch = style_with(None);
+        patch.replace_colors = Some(crate::engine::dto::ColorReplacement {
+            page_id: before.page.id.clone(),
+            selection_only: true,
+            fills: vec!["#ccbbaa".into()],
+            strokes: vec![old.1.color.clone()],
+            target: "#123456".into(),
+        });
+        let after = style(&mut state, patch.clone());
+        let (new_fill, new_stroke) = shape_style(&state);
+        assert_eq!(new_fill.opacity, old.0.opacity);
+        assert_eq!(new_fill.color, old.0.color);
+        assert_eq!(new_fill.gradient.as_ref().unwrap().angle, 37.);
+        assert_eq!(new_fill.gradient.as_ref().unwrap().to, "#70123456");
+        assert_eq!(new_stroke.width, old.1.width);
+        assert_eq!(new_stroke.color, "#123456");
+        assert_eq!(
+            after.history.as_ref().unwrap().undo.len(),
+            before.history.as_ref().unwrap().undo.len() + 1
+        );
+        let repeated = style(&mut state, patch);
+        assert_eq!(
+            repeated.history.as_ref().unwrap().undo.len(),
+            after.history.as_ref().unwrap().undo.len()
+        );
+        crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(shape_style(&state), old);
+    }
+
+    #[test]
+    fn batch_color_replacement_checks_page_scope_and_input_before_editing() {
+        let mut state = state_with_shape();
+        let mut req = style_with(None);
+        req.fill = Some(Fill::solid("#aabbcc"));
+        let before = style(&mut state, req);
+        state.editor.as_mut().unwrap().selection.clear();
+        let mut patch = style_with(None);
+        patch.replace_colors = Some(crate::engine::dto::ColorReplacement {
+            page_id: before.page.id,
+            selection_only: true,
+            fills: vec!["#AABBCC".into()],
+            strokes: vec![],
+            target: "#123456".into(),
+        });
+        assert_eq!(
+            style(&mut state, patch.clone())
+                .history
+                .as_ref()
+                .unwrap()
+                .undo
+                .len(),
+            before.history.as_ref().unwrap().undo.len()
+        );
+        let colors = patch.replace_colors.as_mut().unwrap();
+        colors.selection_only = false;
+        for invalid in [
+            crate::engine::dto::ColorReplacement {
+                page_id: "missing".into(),
+                ..colors.clone()
+            },
+            crate::engine::dto::ColorReplacement {
+                target: "blue".into(),
+                ..colors.clone()
+            },
+        ] {
+            assert!(replace_colors(&mut state, &invalid, 1.).is_err());
+        }
+        assert_eq!(shape_style(&state).0.color.as_deref(), Some("#aabbcc"));
+        let changed = style(&mut state, patch);
+        assert_eq!(changed.items[0].fill.as_deref(), Some("#123456"));
+        assert!(changed.selection.is_none());
+    }
+
+    #[test]
     fn style_patch_changes_only_the_given_fields() {
         let mut state = state_with_shape();
         let before = shape_style(&state).1;
         handle_element_style_set(
             &mut state,
             StyleRequest {
+                replace_colors: None,
                 fill: Some(Fill {
                     kind: FillKind::None,
                     color: None,
@@ -1132,6 +1321,7 @@ mod tests {
         handle_element_style_set(
             &mut state,
             StyleRequest {
+                replace_colors: None,
                 fill: None,
                 stroke: None,
                 begin_arrow: None,
@@ -1149,6 +1339,7 @@ mod tests {
         handle_element_style_set(
             &mut state,
             StyleRequest {
+                replace_colors: None,
                 fill: Some(Fill {
                     kind: FillKind::None,
                     color: None,
@@ -1204,6 +1395,7 @@ mod tests {
         let scene = handle_element_style_set(
             &mut state,
             StyleRequest {
+                replace_colors: None,
                 fill: None,
                 stroke: Some(StrokePatch {
                     line_cap: None,
@@ -1504,6 +1696,7 @@ mod tests {
     fn shadow_is_set_clamped_and_removed() {
         let mut state = state_with_shape();
         let none = || StyleRequest {
+            replace_colors: None,
             fill: None,
             stroke: None,
             begin_arrow: None,
@@ -1588,6 +1781,7 @@ mod tests {
         )
         .expect("选中源");
         let mut red = StyleRequest {
+            replace_colors: None,
             fill: Some(Fill {
                 kind: FillKind::Solid,
                 color: Some("#ff0000".to_string()),
@@ -2058,6 +2252,7 @@ mod tests {
     /// 只改填充的请求（其余不改）。
     fn fill_only(fill: Fill) -> StyleRequest {
         StyleRequest {
+            replace_colors: None,
             fill: Some(fill),
             stroke: None,
             begin_arrow: None,
@@ -2205,6 +2400,7 @@ mod tests {
 
     fn none_fill_request() -> StyleRequest {
         StyleRequest {
+            replace_colors: None,
             fill: Some(Fill {
                 kind: FillKind::None,
                 color: None,
@@ -2282,6 +2478,7 @@ mod tests {
         let scene = style(
             &mut state,
             StyleRequest {
+                replace_colors: None,
                 fill: Some(Fill {
                     kind: FillKind::Solid,
                     color: Some("#017fff".to_string()),
@@ -2414,6 +2611,7 @@ mod tests {
         let scene = style(
             &mut state,
             StyleRequest {
+                replace_colors: None,
                 fill: Some(Fill {
                     kind: FillKind::Solid,
                     color: Some("#d9ecff".to_string()),
@@ -2823,6 +3021,7 @@ mod tests {
 
     fn style_with(avoid: Option<bool>) -> StyleRequest {
         StyleRequest {
+            replace_colors: None,
             fill: None,
             stroke: None,
             begin_arrow: None,
@@ -3018,6 +3217,7 @@ mod tests {
         handle_element_style_set(
             state,
             StyleRequest {
+                replace_colors: None,
                 fill: None,
                 stroke: None,
                 begin_arrow: None,

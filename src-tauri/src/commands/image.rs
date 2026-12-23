@@ -776,6 +776,7 @@ mod tests {
         handle_element_style_set(
             state,
             StyleRequest {
+                replace_colors: None,
                 fill: Some(Fill {
                     kind: FillKind::Solid,
                     color: Some("#ff0000".to_string()),

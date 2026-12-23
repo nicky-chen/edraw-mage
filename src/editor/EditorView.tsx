@@ -18,6 +18,7 @@ import { TimelineEditor } from "./TimelineEditor";
 import { TimelineDialog } from "@/ribbon/TimelineDialog";
 import { ShapeDataPanel } from "./ShapeDataPanel";
 import { SlidesPanel } from "./SlidesPanel";
+import { ReplaceColorsDialog } from "./ReplaceColorsDialog";
 import { ThemeStudio } from "./ThemeStudio";
 import { PagePreviewStrip } from "./PagePreviewStrip";
 import { readGridNumbers } from "@/lib/gridSettings";
@@ -426,6 +427,7 @@ export function EditorView({
   const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
   const [formulaOpen, setFormulaOpen] = useState<{id?:string;spec?:FormulaSpec}>();
   const [mapOpen, setMapOpen] = useState(false);
+  const [replacingColors, setReplacingColors] = useState(false);
   const [themeStudio, setThemeStudio] = useState(false);
   const [editTimeline, setEditTimeline] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -1669,6 +1671,7 @@ export function EditorView({
       revealLeft();
     },
     openThemeStudio: () => setThemeStudio(true),
+    openColorReplacement: () => setReplacingColors(true),
     searchLibrary: (query) => {
       setSymbolSearch({query});
       setRailActive("symbols");
@@ -2043,6 +2046,9 @@ export function EditorView({
         />
         {smartOpen && scene?.selection?.smart && (
           <SmartShapeDialog info={scene.selection.smart} close={() => setSmartOpen(false)} />
+        )}
+        {replacingColors && scene && (
+          <ReplaceColorsDialog key={scene.page.id} scene={scene} close={() => setReplacingColors(false)} />
         )}
         {themeStudio && scene && themes.length > 0 && (
           <ThemeStudio key={scene.page.id} scene={scene} close={() => setThemeStudio(false)} />

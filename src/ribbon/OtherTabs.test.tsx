@@ -349,20 +349,46 @@ describe("插入选项卡", () => {
 });
 
 describe("设计选项卡", () => {
-  it("主题展开与一键美化的下拉使用同一组主题，选择后收起", () => {
+  it("主题展开后支持键盘导航，选择后收起", () => {
     const {actions}=renderTab("design");
-    for (const label of ["主题", "一键美化更多选项"]) {
-      const trigger=screen.getByRole("button", {name:label});
+    const trigger=screen.getByRole("button", {name:"主题"});
+    fireEvent.click(trigger);
+    const menu=screen.getByRole("menu");
+    expect(within(menu).getByRole("menuitemradio",{name:"商务蓝"})).toHaveFocus();
+    const last=within(menu).getAllByRole("menuitemradio").at(-1)!;
+    fireEvent.keyDown(document.activeElement!,{key:"End"});
+    expect(last).toHaveFocus();
+    fireEvent.click(last);
+    expect(actions.applyTheme).toHaveBeenLastCalledWith("warm");
+    expect(trigger).toHaveAttribute("aria-expanded","false");
+  });
+
+  it("美化菜单区分主题、布局预览、换色与直接整理，关闭后保留焦点", () => {
+    const {actions} = renderTab("design");
+    const trigger = screen.getByRole("button", {name:"一键美化更多选项"});
+    const names = ["一键美化", "一键调整布局", "批量替换颜色", "一键整理"];
+    for (const name of names) {
       fireEvent.click(trigger);
-      const menu=screen.getByRole("menu");
-      expect(within(menu).getByRole("menuitemradio",{name:"商务蓝"})).toHaveFocus();
-      const last=within(menu).getAllByRole("menuitemradio").at(-1)!;
-      fireEvent.keyDown(document.activeElement!,{key:"End"});
-      expect(last).toHaveFocus();
-      fireEvent.click(last);
-      expect(actions.applyTheme).toHaveBeenLastCalledWith("warm");
+      const menu = within(screen.getByRole("menu"));
+      const items = menu.getAllByRole("menuitem");
+      expect(items.map(nameOf)).toEqual(names);
+      expect(items[0]).toHaveFocus();
+      fireEvent.keyDown(items[0], {key:"End"});
+      expect(items[3]).toHaveFocus();
+      fireEvent.click(menu.getByRole("menuitem", {name}));
       expect(trigger).toHaveAttribute("aria-expanded","false");
     }
+    expect(actions.applyTheme).toHaveBeenCalledWith("violet");
+    expect(actions.openLayout).toHaveBeenCalledTimes(1);
+    expect(actions.openColorReplacement).toHaveBeenCalledTimes(1);
+    expect(actions.arrange).toHaveBeenCalledWith({kind:"auto_layout",plan:{mode:"tree_down",gap:32}});
+  });
+
+  it("空页仍可美化，禁用依赖图形的三项", () => {
+    renderTab("design", {scene: testScene({items:[]})});
+    fireEvent.click(screen.getByRole("button", {name:"一键美化更多选项"}));
+    const items = within(screen.getByRole("menu")).getAllByRole("menuitem");
+    expect(items.map(isDisabled)).toEqual([false,true,true,true]);
   });
 
   it("一键美化：套用排在当前主题后面的下一套，到头循环", () => {

@@ -297,6 +297,7 @@ mod tests {
     /// 什么都没给的样式请求底子：只改给出的项。
     fn style_request(fill: Option<Fill>, stroke: Option<StrokePatch>) -> StyleRequest {
         StyleRequest {
+            replace_colors: None,
             fill,
             stroke,
             begin_arrow: None,

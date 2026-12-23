@@ -6,6 +6,7 @@ import { MORE_FORMATS } from "@/lib/export";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { recommendedLayout } from "@/lib/recommendedLayout";
 import { createRecentList } from "@/lib/recentList";
 import { searchSymbols } from "@/lib/symbolDiscovery";
 import { isMacPlatform } from "@/lib/shortcuts";
@@ -283,6 +284,16 @@ const COMMANDS: CommandEntry[] = [
     labelKey: "ribbon.symbolFont",
   },
   // 设计
+  {
+    id: "design.colors", tab: "design", groupKey: "ribbon.groups.beautify",
+    labelKey: "replaceColors.title", available: a => !!a.scene?.items.length,
+    run: ({actions}) => actions.openColorReplacement(),
+  },
+  {
+    id: "design.tidy", tab: "design", groupKey: "ribbon.groups.beautify",
+    labelKey: "autoLayout.tidy", available: a => !!a.scene?.items.length,
+    run: ({actions}) => actions.arrange({kind:"auto_layout",plan:recommendedLayout(actions.scene?.doc.workspace)}),
+  },
   {
     id: "design.beautify",
     tab: "design",

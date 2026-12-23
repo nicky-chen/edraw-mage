@@ -41,6 +41,7 @@ export function BigSplitTrigger({
   icon,
   active,
   onMain,
+  mainDisabled,
   arrowLabel,
 }: RibbonMenuTriggerProps & {
   icon: IconName;
@@ -48,15 +49,16 @@ export function BigSplitTrigger({
   active?: boolean;
   /** 点主体：切换开 / 关。 */
   onMain: () => void;
+  mainDisabled?: boolean;
   /** 箭头的无障碍名称（「…的更多选项」）。 */
   arrowLabel: string;
 }) {
   return (
     <span className={cn("design-split inline-flex h-design-action flex-col items-stretch rounded-md hover:bg-menu-hover", (active || open) && "bg-menu-hover", disabled && "text-disabled")}>
-      <button type="button" aria-label={label} title={label} disabled={disabled}
+      <button type="button" aria-label={label} title={label} disabled={disabled || mainDisabled}
         aria-pressed={active} onClick={() => { if (open) toggle(); onMain(); }}
         className="flex flex-1 flex-col items-center gap-2 px-2 pt-1.5 text-xs leading-4">
-        <Icon name={icon} size={20} className={cn(disabled && "opacity-50")} />
+        <Icon name={icon} size={20} className={cn((disabled || mainDisabled) && "opacity-50")} />
         <span className="whitespace-nowrap">{label}</span>
       </button>
       <button type="button" title={arrowLabel} aria-label={arrowLabel}
