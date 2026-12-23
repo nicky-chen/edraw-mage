@@ -1,3 +1,4 @@
+import { usePortDefinition } from "./PortDefinition";
 import { canReadSystemClipboard } from "@/lib/systemClipboard";
 import { Lasso, Shapes, TextCursorInput, Waypoints } from "lucide-react";
 import type { ReactNode } from "react";
@@ -305,6 +306,7 @@ function checkedState(values: boolean[]): boolean | "mixed" {
  * 文本（文本框大小随不随文字走、自动换行）、连接线（线型、重复、自动避障）。
  */
 export function ToolsGroup() {
+  const ports = usePortDefinition();
   const { t } = useTranslation();
   const actions = useEditorActions();
   const { scene, tool, drawTool, connectorKind, repeatTool, avoidObstacles } = actions;
@@ -349,6 +351,7 @@ export function ToolsGroup() {
 
   return (
     <RibbonGroup label={t("ribbon.groups.tools")}>
+      {ports.dialog}
       <div className="home-tools flex flex-col gap-1.5 pt-0.5">
         <div className="flex items-center gap-0.5">
           <RibbonMenu
@@ -519,6 +522,7 @@ export function ToolsGroup() {
               iconNode={<Glyph name="port" />}
               onPick={() => actions.setTool("ports")}
             />
+            {ports.menuItem}
             <RibbonMenuSeparator />
             <RibbonMenuCheckItem
               label={t("ribbon.tools.repeat")}

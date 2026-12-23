@@ -323,7 +323,8 @@ describe("功能区 · 工具分组", () => {
     const names = within(menu)
       .getAllByRole("menuitem")
       .map((entry) => entry.textContent);
-    expect(names).toEqual(["连接线", "曲线连接线", "直线连接线", "自由曲线连接线", "连接点工具"]);
+    expect(names).toEqual(["连接线", "曲线连接线", "直线连接线", "自由曲线连接线", "连接点工具", "设置连接点"]);
+    expect(within(menu).getByRole("menuitem", { name: "设置连接点" })).toHaveAttribute("aria-disabled", "true");
     // 自由曲线：当前关着，点一下打开（同一份开关状态）
     fireEvent.click(within(menu).getByRole("menuitem", { name: "自由曲线连接线" }));
     expect(actions.setFreehandConnector).toHaveBeenCalledWith(true);

@@ -354,6 +354,7 @@ export function PortMarkers({ dots, zoom }: { dots: CustomPortDot[]; zoom: numbe
           data-port-element={dot.element}
           className="cursor-crosshair"
         >
+          {dot.port?.name && <title>{dot.port.name}</title>}
           <circle
             cx={dot.x}
             cy={dot.y}

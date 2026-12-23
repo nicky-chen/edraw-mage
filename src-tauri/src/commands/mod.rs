@@ -787,7 +787,9 @@ fn custom_port_dots(page: &Page) -> Vec<CustomPortDot> {
     page.elements
         .iter()
         .filter_map(|element| match element {
-            Element::Shape(shape) => Some(shape),
+            Element::Shape(shape) if !crate::engine::layers::is_hidden(page, element) => {
+                Some(shape)
+            }
             _ => None,
         })
         .flat_map(|shape| {
@@ -799,6 +801,7 @@ fn custom_port_dots(page: &Page) -> Vec<CustomPortDot> {
                     index: index as u32,
                     x: at.x,
                     y: at.y,
+                    port: shape.ports.get(index).cloned(),
                 })
         })
         .collect()

@@ -10,9 +10,9 @@ use super::geom::{Bounds, Point};
 use super::history_kind::HistoryKind;
 use super::layers::LayerOrder;
 use super::model::{
-    Arrowhead, AutoFit, BackgroundFit, BackgroundImage, ConnectorKind, DashStyle, Element,
-    Endpoint, Fill, LineJumpStyle, ListFormat, ListStyle, Page, Script, Shadow, ShapeKind, Stroke,
-    TextAlign, TextStyle, VAlign,
+    Arrowhead, AutoFit, BackgroundFit, BackgroundImage, ConnectorKind, CustomPort, DashStyle,
+    Element, Endpoint, Fill, LineJumpStyle, ListFormat, ListStyle, Page, Script, Shadow, ShapeKind,
+    Stroke, TextAlign, TextStyle, VAlign,
 };
 use super::ops::{Alignment, DistributeAxis, DistributeBasis, Reorder, SameWhat};
 use super::protection::ProtectionAspect;
@@ -298,6 +298,10 @@ pub struct CustomPortDot {
     pub index: u32,
     pub x: f64,
     pub y: f64,
+    // 图形未镜像与旋转时的比例坐标及名称，供精确编辑回显。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub port: Option<CustomPort>,
 }
 
 /// 选择集的可视化：几何给前端画虚线框与手柄，`ids` 标明作用对象。
@@ -1335,6 +1339,14 @@ pub enum PortsAction {
     Reset { id: String },
     /// 沿最长轮廓等分添加，不替换已经存在的点。
     Distribute { id: String, count: u32 },
+    /// 指定比例坐标和名称，没有下标时追加，已有点保留原端点引用。
+    Define {
+        id: String,
+        #[serde(default)]
+        #[ts(optional)]
+        index: Option<u32>,
+        port: CustomPort,
+    },
 }
 
 /// `ports_edit` 入参。

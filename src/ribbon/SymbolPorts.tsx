@@ -1,3 +1,4 @@
+import { usePortDefinition } from "./PortDefinition";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CirclePlus, Trash2 } from "lucide-react";
@@ -8,7 +9,11 @@ import { BigSplitTrigger } from "./designGroup";
 import { RibbonBranch } from "./RibbonBranch";
 import { RibbonMenu, RibbonMenuIconItem, RibbonMenuRow } from "./RibbonMenu";
 
-function PortChoices() {
+function PortChoices({
+  definition,
+}: {
+  definition: ReturnType<typeof usePortDefinition>["menuItem"];
+}) {
   const { t } = useTranslation();
   const { scene, editPorts, setTool } = useEditorActions();
   const caps = selectionCaps(scene);
@@ -27,6 +32,7 @@ function PortChoices() {
           onPick={() => setTool("ports")}
         />
       </div>
+      {definition}
       <RibbonBranch
         icon={<CirclePlus size={16} />}
         label={t("symbolPorts.auto")}
@@ -70,23 +76,27 @@ function PortChoices() {
 }
 
 export function SymbolPorts() {
+  const ports = usePortDefinition();
   const { t } = useTranslation();
   const { tool, setTool, scene } = useEditorActions();
   const label = t("ribbon.portTool");
   return (
-    <RibbonMenu
-      icon="portTool"
-      label={label}
-      disabled={!symbolEditCaps(scene).ports}
-      description={t("symbolPorts.single")}
-      trigger={BigSplitTrigger}
-      triggerProps={{
-        arrowLabel: t("ribbon.moreOptionsNamed", { name: label }),
-        active: tool === "ports",
-        onMain: () => setTool(tool === "ports" ? "select" : "ports"),
-      }}
-    >
-      <PortChoices />
-    </RibbonMenu>
+    <>
+      {ports.dialog}
+      <RibbonMenu
+        icon="portTool"
+        label={label}
+        disabled={!symbolEditCaps(scene).ports}
+        description={t("symbolPorts.single")}
+        trigger={BigSplitTrigger}
+        triggerProps={{
+          arrowLabel: t("ribbon.moreOptionsNamed", { name: label }),
+          active: tool === "ports",
+          onMain: () => setTool(tool === "ports" ? "select" : "ports"),
+        }}
+      >
+        <PortChoices definition={ports.menuItem} />
+      </RibbonMenu>
+    </>
   );
 }

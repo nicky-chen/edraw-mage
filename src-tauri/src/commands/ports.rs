@@ -30,6 +30,34 @@ pub fn handle_ports_edit(state: &mut EngineState, req: PortsEditRequest) -> AppR
 /// 一次连接点修改的变更：图形自己，加上钉在它的自定义连接点上的连接线（删除 / 重置时要改写端点）。
 pub(crate) fn plan_ports_edit(page: &Page, action: &PortsAction) -> AppResult<ops::ChangeSet> {
     match action {
+        PortsAction::Define { id, index, port } => {
+            let mut shape = editable_shape(page, id)?.clone();
+            let mut port = port.clone();
+            port.name = port
+                .name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            if !(0.0..=1.0).contains(&port.x)
+                || !(0.0..=1.0).contains(&port.y)
+                || port
+                    .name
+                    .as_ref()
+                    .is_some_and(|s| s.chars().count() > 64 || s.contains(char::is_control))
+            {
+                return Err(AppError::InvalidInput("连接点的比例坐标或名称无效".into()));
+            }
+            if let Some(index) = index {
+                *shape
+                    .ports
+                    .get_mut(*index as usize)
+                    .ok_or_else(|| AppError::NotFound(format!("连接点 {index} 不存在")))? = port;
+            } else {
+                shape.ports.push(port);
+            }
+            ops::update_elements(page, &[Element::Shape(shape)])
+        }
         PortsAction::Distribute { id, count } => {
             if !(2..=128).contains(count) {
                 return Err(AppError::InvalidInput("连接点等分数须在 2–128 之间".into()));
@@ -323,6 +351,62 @@ mod tests {
         } else {
             end
         }
+    }
+
+    #[test]
+    fn precise_named_port_keeps_its_line_through_update_and_undo() {
+        let (mut state, rect) = doc_with_rect();
+        let define = |index, x, name: &str| PortsAction::Define {
+            id: rect.clone(),
+            index,
+            port: CustomPort {
+                x,
+                y: 0.25,
+                name: Some(name.into()),
+            },
+        };
+        let created = edit(&mut state, define(None, 0.0, "  RX  "));
+        let dot = &created.custom_ports[0];
+        assert_eq!(dot.port.as_ref().unwrap().name.as_deref(), Some("RX"));
+        assert_point((dot.x, dot.y), (100., 125.));
+        let line = put_line(
+            &mut state,
+            index_port(&rect, 4),
+            Endpoint::Free {
+                point: Point::new(440., 125.),
+            },
+            ConnectorKind::Orthogonal,
+        );
+        edit(&mut state, define(Some(0), 1.0, "TX"));
+        assert_eq!(resolved(&state, &line, true), Point::new(300., 125.));
+        undo(&mut state);
+        assert_eq!(resolved(&state, &line, true), Point::new(100., 125.));
+        assert_eq!(shape_of(&state, &rect).ports[0].name.as_deref(), Some("RX"));
+        redo(&mut state);
+        let id = state.editor.as_ref().unwrap().doc.id.clone();
+        let stored = state.db.load_document(&id).unwrap().unwrap();
+        let mut page = stored.pages[0].clone();
+        assert_eq!(
+            crate::commands::custom_port_dots(&page)[0]
+                .port
+                .as_ref()
+                .unwrap()
+                .name
+                .as_deref(),
+            Some("TX")
+        );
+        for invalid in [
+            define(Some(1), 1., ""),
+            define(None, -0.01, ""),
+            define(None, f64::NAN, ""),
+            define(None, 0.1, &"点".repeat(65)),
+        ] {
+            assert!(plan_ports_edit(&page, &invalid).is_err());
+        }
+        if let Element::Shape(s) = &mut page.elements[0] {
+            s.base.branch_hidden = true;
+        }
+        assert!(crate::commands::custom_port_dots(&page).is_empty());
     }
 
     #[test]

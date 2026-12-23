@@ -2185,6 +2185,13 @@
     "preview": "Letter spacing preview"
   },
   "symbolPorts": {
+    "define": "Set connection point",
+    "point": "Custom connection point",
+    "new": "Add a point",
+    "name": "Name (optional)",
+    "x": "Horizontal (%)",
+    "y": "Vertical (%)",
+    "origin": "Enter 0 to 100 percent from the top left, moving right and down before rotation and flipping.",
     "auto": "Auto-add connection points",
     "remove": "Delete all connection points",
     "divide": "Divide into {{count}} parts",

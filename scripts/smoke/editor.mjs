@@ -230,7 +230,7 @@ try {
       for (const [name, width, count, height] of [
         ["形状", 180, 5, 165],
         ["文本", 192, 3, 115],
-        ["连接线", 144, 7, 232],
+        ["连接线", 144, 8, 262],
       ]) {
         const menu = await open(name);
         const rows = menu.locator("button");
@@ -241,11 +241,11 @@ try {
         assert.equal(box.height,height, name + " " + JSON.stringify(box));
         assert.equal(box.width, width, name + " " + JSON.stringify(box));
         const rule = await menu.getByRole("separator").boundingBox();
-        assert.equal(rule.y-box.y,{"形状":125,"文本":70,"连接线":155}[name]);
+        assert.equal(rule.y-box.y,{"形状":125,"文本":70,"连接线":185}[name]);
         const mark = await menu.getByRole("menuitemcheckbox").first().locator("span").first().boundingBox();
         assert.equal(mark.x-box.x,name==="形状"?16:22);
         assert.equal(mark.width,name==="形状"?12:14);
-        assert.equal(mark.y-box.y,{"形状":135,"文本":83,"连接线":170}[name]);
+        assert.equal(mark.y-box.y,{"形状":135,"文本":83,"连接线":200}[name]);
         if(name==="形状") await rows.first().hover();
         if(name==="文本") {
           assert.equal(await rows.nth(1).getAttribute("aria-checked"),"true");
@@ -253,7 +253,7 @@ try {
         }
         if(name==="连接线") {
           assert.equal(await rows.last().getAttribute("aria-checked"),"true");
-          assert.equal(await rows.nth(5).getAttribute("aria-checked"),"false");
+          assert.equal(await rows.nth(6).getAttribute("aria-checked"),"false");
         }
         if (process.env.EM_SHOTS)
           await menu.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
@@ -502,6 +502,31 @@ try {
               };
               const added=await portEdit(points);
               assert(added.custom_ports.length>=4);
+              const settings=p.getByRole("dialog",{name:"设置连接点"});
+              const configure=async()=>{
+                await arrow.click();
+                await p.getByRole("menuitem",{name:"设置连接点"}).click();
+                await settings.waitFor();
+              };
+              await configure();
+              await settings.getByLabel("名称（可选）").fill("CLK");
+              await settings.getByLabel("水平位置 (%)").fill("18.75");
+              await settings.getByLabel("垂直位置 (%)").fill("100");
+              await snap("custom-port");
+              const confirm=settings.getByRole("button",{name:"确定"});
+              const defined=await portEdit(confirm);
+              const last=defined.custom_ports.at(-1);
+              assert.deepEqual(last.port,{name:"CLK",x:0.1875,y:1});
+              await p.locator('[data-port] title').filter({hasText:"CLK"}).waitFor({state:"attached"});
+              await configure();
+              await settings.getByRole("combobox").selectOption(String(last.index));
+              assert.equal(await settings.getByLabel("水平位置 (%)").inputValue(),"18.75");
+              await settings.getByLabel("名称（可选）").fill("DATA");
+              const renamed=await portEdit(confirm);
+              assert.deepEqual(renamed.custom_ports.at(-1).port,{name:"DATA",x:0.1875,y:1});
+              await revertStyle();
+              await revertStyle();
+              assert.deepEqual((await call("scene_get",{zoom:1})).custom_ports,added.custom_ports);
               await arrow.click();
               const cleared=await portEdit(p.getByRole("menuitem",{name:"删除全部连接点"}));
               assert.equal(cleared.custom_ports.length,0);
