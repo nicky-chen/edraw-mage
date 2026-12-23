@@ -592,7 +592,7 @@ fn scene_frame(
                     && !crate::engine::layers::is_locked(page, selected[0])
                     && !matches!(
                         line.connector,
-                        ConnectorKind::Freehand | ConnectorKind::Bezier
+                        ConnectorKind::Freehand | ConnectorKind::Bezier | ConnectorKind::Orthogonal
                     ) {
                     let route = routing::flatten(&render::route_of(page, line), 24);
                     routing::polyline_midpoint(&route)

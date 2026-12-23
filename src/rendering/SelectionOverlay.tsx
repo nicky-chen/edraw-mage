@@ -266,18 +266,61 @@ export function ConnectorHandles({
   waypoints,
   bound,
   midpoint,
+  hover = false,
   zoom,
 }: {
   item: RenderItem;
   waypoints: Point[];
   bound?: boolean[];
   midpoint?: Point;
+  hover?: boolean;
   zoom: number;
 }) {
   const sample = item.connector_kind === "freehand";
   return (
     <g aria-hidden="true">
-      {item.connector_kind === "bezier" &&
+      {item.path && (
+        <path
+          data-connector-highlight={hover ? "hover" : "selected"}
+          transform={`translate(${item.x} ${item.y})`}
+          d={item.path}
+          fill="none"
+          className="pointer-events-none stroke-canvas-selection"
+          strokeLinejoin="round"
+          strokeWidth={hover ? 1.75 : 1.25}
+          strokeOpacity={hover ? 0.75 : 0.55}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
+      {!item.locked && item.segments?.map(({midpoint, horizontal, length, offset}, index) => {
+        const compact = length * zoom < 18;
+        if (compact && hover) return null;
+        return (
+          <g key={`segment${index}`} transform={`translate(${midpoint.x} ${midpoint.y}) scale(${1 / zoom})`}>
+            {compact && (
+              <line x2={offset.x} y2={offset.y} strokeDasharray="2 2"
+                className="pointer-events-none stroke-canvas-selection" />
+            )}
+            <g data-route-owner={item.id} data-route-index={index}
+              transform={compact ? `translate(${offset.x} ${offset.y})` : undefined}
+              className={horizontal ? "group cursor-ns-resize" : "group cursor-ew-resize"}>
+              <circle r={7} fill="transparent" />
+              <path d="M0 -4 L4 0 L0 4 L-4 0 Z" strokeWidth={1.2}
+                className="fill-canvas-paper stroke-canvas-selection group-hover:fill-canvas-selection" />
+            </g>
+          </g>
+        );
+      })}
+      {!item.locked && item.segments?.map(({start}, index) => index > 0 && (
+        <g key={`corner${index}`} data-route-owner={item.id} data-route-index={index} data-route-corner=""
+          transform={`translate(${start.x} ${start.y}) scale(${1 / zoom})`}
+          className="group cursor-move">
+          <rect x={-5} y={-5} width={10} height={10} fill="transparent" />
+          <rect x={-3.5} y={-3.5} width={7} height={7} strokeWidth={1.2}
+            className="fill-canvas-paper stroke-canvas-selection group-hover:fill-canvas-selection" />
+        </g>
+      ))}
+      {!hover && item.connector_kind === "bezier" &&
         item.ends.map((end, index) => {
           const handle = waypoints[index];
           return (
@@ -309,7 +352,7 @@ export function ConnectorHandles({
           />
         </g>
       )}
-      {item.ends.map((end, index) => (
+      {!hover && item.ends.map((end, index) => (
         <g
           key={`end${index}`}
           data-endpoint={index}
@@ -318,15 +361,15 @@ export function ConnectorHandles({
           className={bound?.[index] ? "cursor-crosshair text-canvas-bound" : "cursor-crosshair text-canvas-selection"}
         >
           <circle r={7} fill="transparent" />
-          <circle r={ENDPOINT_RADIUS} className={bound?.[index]?"fill-current stroke-current":"fill-canvas-paper stroke-current"} />
+          <circle r={ENDPOINT_RADIUS} className="fill-canvas-paper stroke-current" />
           {index === 0 ? (
-            <rect x={-2.5} y={-2.5} width={5} height={5} className={bound?.[index]?"fill-canvas-paper":"fill-current"} />
+            <rect x={-2.5} y={-2.5} width={5} height={5} className="fill-current" />
           ) : (
-            <circle r={2.5} className={bound?.[index]?"fill-canvas-paper":"fill-current"} />
+            <circle r={2.5} className="fill-current" />
           )}
         </g>
       ))}
-      {waypoints.map((point, index) => (
+      {!item.segments && waypoints.map((point, index) => (
         <circle
           key={`way${index}`}
           data-waypoint={index}

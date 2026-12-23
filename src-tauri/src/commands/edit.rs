@@ -757,6 +757,32 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     })
                 }
             }
+            GestureKind::RouteEdit {
+                connector,
+                index,
+                corner,
+            } => {
+                let page = active_page(editor)?;
+                let line = connector_element(page, &connector)?;
+                if line.base.locked
+                    || layers::layer_locked(page, line.base.layer_id.as_deref())
+                    || line.connector != ConnectorKind::Orthogonal
+                    || editor.selection != [connector.as_str()]
+                {
+                    return Err(AppError::InvalidInput("请选择可编辑的直角线".into()));
+                }
+                let routing::Route::Polyline(points) = render::route_of(page, line) else {
+                    return Err(AppError::InvalidInput("需要折线路径".into()));
+                };
+                let drag =
+                    routing::edit::RouteDrag::new(points, &line.waypoints, point, index, corner)
+                        .ok_or_else(|| AppError::InvalidInput("无效的折线手柄".into()))?;
+                begin_history_gesture(editor)?;
+                Some(Gesture::RouteEdit {
+                    id: connector,
+                    drag,
+                })
+            }
             GestureKind::Bend { connector, index } => {
                 let page = active_page(editor)?.clone();
                 let element = connector_element(&page, &connector)?.clone();
@@ -898,6 +924,7 @@ fn prepare_plan(editor: &mut Editor, bounds: impl Iterator<Item = Bounds>) -> Ap
             Gesture::Marquee { .. } => std::collections::HashSet::new(),
             Gesture::Connect { id, .. }
             | Gesture::Endpoint { id, .. }
+            | Gesture::RouteEdit { id, .. }
             | Gesture::Bend { id, .. }
             | Gesture::TextBlock { id, .. }
             | Gesture::Port { id, .. } => [id.as_str()].into_iter().collect(),
@@ -1436,23 +1463,37 @@ pub(crate) fn movable_selected(page: &Page, editor: &Editor) -> Vec<Element> {
         .collect()
 }
 
-/// 两头都钉在元素上的连接线：走向由两端的元素决定，拖它没有意义。
-pub(crate) fn pinned_on_both_ends(connector: &ConnectorElement) -> bool {
-    matches!(connector.start, Endpoint::Port { .. })
-        && matches!(connector.end, Endpoint::Port { .. })
+/// 手工路线随两端节点一起移动。只选了线时，固定两端的折线由专用手势调整。
+pub(crate) fn can_translate_line(
+    line: &ConnectorElement,
+    moving: &std::collections::HashSet<&str>,
+) -> bool {
+    let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =
+        (&line.start, &line.end)
+    else {
+        return true;
+    };
+    (!line.waypoints.is_empty() || !line.samples.is_empty())
+        && moving.contains(a.as_str())
+        && moving.contains(b.as_str())
 }
 
-/// 能跟着拖动的选中元素：[`movable_selected`] 去掉两头都钉在元素上的连接线。
-/// 自由曲线例外：两头都钉着也能拖，拖的是它的采样点（整条线形跟着平移，两端留在端口上）。
 fn movable_for_a_drag(page: &Page, editor: &Editor) -> Vec<Element> {
-    movable_selected(page, editor)
-        .into_iter()
-        .filter(|element| match element {
-            Element::Connector(connector) => {
-                connector.connector == ConnectorKind::Freehand || !pinned_on_both_ends(connector)
+    let movable = movable_selected(page, editor);
+    let moving = movable.iter().map(|e| e.base().id.as_str()).collect();
+    let keep: Vec<_> = movable
+        .iter()
+        .map(|element| match element {
+            Element::Connector(line) => {
+                line.connector == ConnectorKind::Freehand || can_translate_line(line, &moving)
             }
             _ => true,
         })
+        .collect();
+    movable
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(e, keep)| keep.then_some(e))
         .collect()
 }
 
@@ -2096,6 +2137,17 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
             }
             editor.snap_glue = glue;
             editor.dirty = true;
+        }
+        Gesture::RouteEdit { id, drag } => {
+            let tolerance = if modifiers.snap_allowed() {
+                SNAP_TOLERANCE_SCREEN / zoom.max(0.01)
+            } else {
+                0.
+            };
+            if let Some(line) = connector_of_mut(editor, &id) {
+                line.waypoints = drag.waypoints(point, tolerance);
+                editor.dirty = true;
+            }
         }
         Gesture::Bend {
             id,
@@ -4742,6 +4794,73 @@ mod tests {
         assert!(hit_element(&page, connector, near, 1.0));
         // 放大到 400%：同样的 3pt 是 12 屏幕像素，超出容差
         assert!(!hit_element(&page, connector, near, 4.0));
+    }
+
+    #[test]
+    fn route_edit_keeps_pins_and_moves_manual_corners_with_the_selection() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        connector_of_mut(editor_of_mut(&mut state).unwrap(), &id)
+            .unwrap()
+            .connector = ConnectorKind::Orthogonal;
+        select_only(&mut state, &id);
+        let request = || SceneRequest { zoom: 1. };
+        let edit = |index, corner| GestureKind::RouteEdit {
+            connector: id.clone(),
+            index,
+            corner,
+        };
+        let depth = state.editor.as_ref().unwrap().history.depth();
+        begin(&mut state, edit(None, false), 241., 126.);
+        let preview = handle_gesture_update(&mut state, at(245., 176.)).unwrap();
+        let line = &preview.items[2];
+        assert_eq!(line.ends, [Point::new(200., 125.), Point::new(300., 125.)]);
+        let segments = line.segments.as_ref().unwrap();
+        assert_eq!(segments.len(), 5, "{segments:?}");
+        assert_eq!(segments[2].midpoint, Point::new(250., 175.));
+        handle_gesture_cancel(&mut state, request()).unwrap();
+        assert!(waypoints_of(&state, &id).is_empty());
+        begin(&mut state, edit(Some(0), false), 250., 125.);
+        handle_gesture_end(&mut state, at(260., 175.)).unwrap();
+        assert_eq!(state.editor.as_ref().unwrap().history.depth(), depth + 1);
+        let bent = waypoints_of(&state, &id);
+        assert_eq!(
+            bent,
+            [(212., 125.), (212., 175.), (288., 175.), (288., 125.)]
+        );
+        handle_undo(&mut state, request()).unwrap();
+        assert!(waypoints_of(&state, &id).is_empty());
+        handle_redo(&mut state, request()).unwrap();
+        begin(&mut state, edit(Some(1), false), 212., 150.);
+        let shifted = handle_gesture_end(&mut state, at(232., 187.)).unwrap();
+        assert_eq!(
+            shifted.items[2].segments.as_ref().unwrap()[1].midpoint,
+            Point::new(232., 150.)
+        );
+        begin(&mut state, edit(Some(2), true), 232., 175.);
+        let corner = handle_gesture_end(&mut state, at(242., 195.)).unwrap();
+        assert_eq!(
+            corner.items[2].segments.as_ref().unwrap()[2].start,
+            Point::new(242., 195.)
+        );
+        assert_eq!(corner.items[2].ends, line.ends);
+        let ids = corner.items.iter().map(|i| i.id.clone()).collect();
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids,
+                zoom: 1.,
+                nested: None,
+            },
+        )
+        .unwrap();
+        begin(&mut state, GestureKind::Move, 260., 195.);
+        let moved = handle_gesture_end(&mut state, at(280., 225.)).unwrap();
+        assert_eq!(
+            moved.items[2].segments.as_ref().unwrap()[2].start,
+            Point::new(262., 225.)
+        );
+        assert_eq!(moved.items[2].ends[0], Point::new(220., 155.));
     }
 
     #[test]

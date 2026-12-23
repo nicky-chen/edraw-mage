@@ -454,6 +454,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub data_rule: Option<Box<super::shape_data::DataRule>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub segments: Option<Vec<routing::edit::SegmentHandle>>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -1080,6 +1083,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         timeline_field: base.timeline.clone(),
         diagram_part: None,
         data_rule: None,
+        segments: None,
         compound: None,
         stroke_gradient: None,
         stroke_outline: None,
@@ -1553,6 +1557,9 @@ fn render_connector(
     item.begin_arrow = Some(connector.style.begin_arrow);
     item.end_arrow = Some(connector.style.end_arrow);
     item.ends = vec![start, end];
+    if let (ConnectorKind::Orthogonal, Route::Polyline(points)) = (connector.connector, &route) {
+        item.segments = Some(routing::edit::handles(points));
+    }
     item.avoid = connector.avoid;
 
     item.raw_text = connector.text.as_ref().map(|text| text.content.clone());

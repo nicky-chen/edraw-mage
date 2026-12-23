@@ -12,6 +12,8 @@
 //! 找不到路时退回普通的肘形折线。两端落在同一个障碍里（图形放在容器 / 大底板上）时，
 //! 那个障碍是这次的背景，不绕。
 
+pub mod edit;
+
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::iter::once;
@@ -361,6 +363,21 @@ fn route_with_clearance(
             a.x > o.min_x && a.x < o.max_x && a.y.max(b.y) > o.min_y && a.y.min(b.y) < o.max_y
         }
     };
+    // 手工折点可能比默认出线长度更近。沿端口方向已经可以直达时，不要越过折点再绕回来。
+    let direct = |p: Point, q: Point, dir: Point, own: Option<Bounds>| {
+        let direction = snap_dir(dir, p, own.as_slice());
+        let delta = q.sub(p);
+        delta.dot(direction) > 0.
+            && delta.cross(direction).abs() < 1e-9
+            && !near.iter().any(|b| crosses(p, q, &inflate(b)))
+    };
+    if match (from_dir, to_dir) {
+        (Some(dir), None) if own[1].is_none() => direct(from, to, dir, own[0]),
+        (None, Some(dir)) if own[0].is_none() => direct(to, from, dir, own[1]),
+        _ => false,
+    } {
+        return Some(vec![to]);
+    }
     // `point` 落在 `o` 的范围里（含贴着边）时，沿 `dir` 还有多远到它的边；不在里面返回 `None`
     let within = |point: Point, o: &Bounds, dir: Point| -> Option<f64> {
         if point.x < o.min_x - EPS

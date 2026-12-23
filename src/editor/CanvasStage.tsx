@@ -922,7 +922,7 @@ function capturePointer(target: HTMLDivElement, pointerId: number) {
 /** 指针目标（或其祖先）所属的元素 id。 */
 const elementIdAt = (target: EventTarget | null) =>
   target instanceof Element
-    ? (target.closest("[data-element-id]")?.getAttribute("data-element-id") ?? null)
+    ? (target.closest("[data-element-id]")?.getAttribute("data-element-id") ?? dataAttr(target, "data-route-owner"))
     : null;
 
 /** 指针目标是不是某个自定义连接点的标记：是的话返回它在图形里的序号。 */
@@ -1878,7 +1878,7 @@ export function CanvasStage({
     cycled.current = null;
     const query = engineHit.current && event.button === 0 && !spaceHeld && !editing &&
       (tool === "select" || frameTool || tool === "ports" || tool === "connector") &&
-      !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame],[data-bend-handle]");
+      !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame],[data-bend-handle],[data-route-owner]");
     // SVG 拾取也要往返引擎。与原生画布共用队列，保留最后一次移动及随后的松开。
     const queuedPick = event.button === 0 && !spaceHeld && !editing && tool === "select" &&
       !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-badge]") &&
@@ -2147,17 +2147,29 @@ export function CanvasStage({
       return;
     }
     const elementId = hitId;
+    const routeIndex = dataAttr(target, "data-route-index");
+    const routeGesture = (item?: RenderItem, bound?: boolean[]): GestureKind | undefined => {
+      if (!item?.segments?.length || item.locked || duplicatePick(event)) return;
+      // 两头都自由时线身可直接平移，菱形和方块仍用于改线。
+      if (routeIndex === null && bound && !bound.some(Boolean)) return { kind: "move" };
+      return {
+        kind: "route_edit",
+        connector: item.id,
+        index: routeIndex === null ? null : Number(routeIndex),
+        corner: dataAttr(target, "data-route-corner") !== null,
+      };
+    };
     if (elementId) {
       const selected = scene.selection?.ids.includes(elementId) ?? false;
       if (selected) {
         pressInSelection.current = { id: elementId, x: sample.clientX, y: sample.clientY };
-        // 已选中的连接线：按在线身上——自由曲线拖动整条线（两端留在端口上，挪的是采样点），
-        // 其余线型在这里加一个拐点
+        // 多选保留整组选区。单选直角线直接调整抓住的那一段。
         const kind: GestureKind =
-          elementId === selectedConnector?.id
-            ? selectedConnector.connector_kind === "freehand" || selectedConnector.connector_kind === "bezier"
-              ? { kind: "move" }
-              : { kind: "bend", connector: elementId, index: null }
+          elementId === selectedConnector?.id && !duplicatePick(event) && !selectedConnector.locked
+            ? routeGesture(selectedConnector, scene.selection?.bound_ends) ??
+              (selectedConnector.connector_kind === "freehand" || selectedConnector.connector_kind === "bezier"
+                ? { kind: "move" }
+                : { kind: "bend", connector: elementId, index: null })
             : { kind: "move" };
         // 按住 Ctrl / Cmd 在元素上拖 = 拖出副本（只对移动手势有意义）
         pending(
@@ -2168,16 +2180,13 @@ export function CanvasStage({
       } else {
         // 先拾取（选中它）；拖起来再开拖
         drag.current = { kind: "starting" };
-        const picked = await pick(point.x, point.y, additive);
+        const picked = routeIndex !== null && !additive
+          ? await session.select([elementId], zoom, nestedPick)
+          : await pick(point.x, point.y, additive);
         if (waitOver()) return;
-        drag.current = {
-          kind: "pending",
-          gesture: { kind: "move" },
-          copy: duplicatePick(event),
-          press: point,
-          selection: picked?.selection?.ids ?? [],
-          ...sample,
-        };
+        const ids = picked?.selection?.ids ?? [];
+        const single = picked && ids.length === 1 && ids[0] === elementId ? sceneItem(picked.items, elementId) : undefined;
+        pending(routeGesture(single, picked?.selection?.bound_ends) ?? { kind: "move" }, ids, duplicatePick(event));
       }
       return;
     }
@@ -2191,7 +2200,7 @@ export function CanvasStage({
       // 嵌套选择：框到组成员只选成员（引擎扩组前先看这个开关）
       gesture: marqueeing
         ? {kind:"marquee",...(nestedPick?{nested:true}:{}),...(view.containsOnly?{contains:true}:{})}
-        : { kind: "move" },
+        : routeGesture(picked.selection?.ids.length === 1 ? sceneItem(picked.items, picked.selection.ids[0]) : undefined, picked.selection?.bound_ends) ?? { kind: "move" },
       copy: false,
       press: point,
       selection: picked?.selection?.ids ?? [],
@@ -2292,7 +2301,7 @@ export function CanvasStage({
       void pick(point.x,point.y,additivePick(event));
       return;
     }
-    if (pending.gesture.kind !== "move" && pending.gesture.kind !== "marquee" && pending.gesture.kind !== "bend") return;
+    if (pending.gesture.kind !== "move" && pending.gesture.kind !== "marquee" && pending.gesture.kind !== "bend" && pending.gesture.kind !== "route_edit") return;
     if (press === null || event.type === "pointercancel") return;
     const point = toDoc(event);
     if (additivePick(event)) {
@@ -2300,6 +2309,7 @@ export function CanvasStage({
       return;
     }
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= DRAG_THRESHOLD) return;
+    if (pending.gesture.kind === "route_edit") return;
     if (connecting && focusId === press.id) {
       setConnectionId(null);
       return;
@@ -2778,6 +2788,11 @@ export function CanvasStage({
                   gestureToken={scene?.gesture_token}
                   interacting={pressedOnCanvas || !!scene?.gesture_token}
                   paint={paintNative} onStatus={reportSurface} />
+                {scene && tool === "select" && !editing && !view.background && !scene.gesture_token &&
+                  hoveredItem?.kind === "connector" && hoveredItem.id === guideTarget &&
+                  !scene.selection?.ids.includes(hoveredItem.id) && !hoveredItem.protection?.select && (
+                    <ConnectorHandles item={hoveredItem} hover waypoints={[]} zoom={zoom} />
+                  )}
                 {scene?.doc.workspace && tool==="select"&&!editing&&!pressedOnCanvas&&!scene.gesture_token&&!view.background&&<>
                   {hoveredItem && <WorkspaceHover key={hoveredItem.id} item={hoveredItem} scene={scene} zoom={zoom}
                     insert={action=>{const source=hoveredItem.id;void session.select([source],zoom,true).then(next=>{
@@ -2841,7 +2856,7 @@ export function CanvasStage({
                   <ConnectorHandles
                     item={selectedConnector}
                     bound={scene.selection?.bound_ends}
-                    midpoint={scene.selection?.bend_handle}
+                    midpoint={selectedConnector.segments ? undefined : scene.selection?.bend_handle}
                     waypoints={scene.waypoints}
                     zoom={zoom}
                   />

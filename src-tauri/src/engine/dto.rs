@@ -511,6 +511,12 @@ pub enum GestureKind {
         connector: String,
         index: Option<u32>,
     },
+    /// 直角线的某一段或转角。索引为空时从按下位置找最近的段。
+    RouteEdit {
+        connector: String,
+        index: Option<u32>,
+        corner: bool,
+    },
     /// 拖动图形上第 `index` 个自定义连接点（连接点工具）：它跟着指针走。
     Port {
         element: String,

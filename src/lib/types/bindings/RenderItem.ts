@@ -19,6 +19,7 @@ import type { PerspectiveShadow } from "./PerspectiveShadow";
 import type { Point } from "./Point";
 import type { Protection } from "./Protection";
 import type { RenderItemKind } from "./RenderItemKind";
+import type { SegmentHandle } from "./SegmentHandle";
 import type { Shadow } from "./Shadow";
 import type { ShapeKind } from "./ShapeKind";
 import type { ShapeProperty } from "./ShapeProperty";
@@ -183,4 +184,4 @@ arrow_scale?: number, links?: Array<LinkEntry>, note_content?: NoteContent,
 /**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
-shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, compound?: CompoundLine, stroke_gradient?: LinearGradient, stroke_outline?: string, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, topic_relation?: boolean, photo_rect?: [number, number, number, number], begin_arrow_scale?: number, end_arrow_scale?: number, timeline_field?: TimelineField, diagram_part?: DiagramPart, data_rule?: DataRule, };
+shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, compound?: CompoundLine, stroke_gradient?: LinearGradient, stroke_outline?: string, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, topic_relation?: boolean, photo_rect?: [number, number, number, number], begin_arrow_scale?: number, end_arrow_scale?: number, timeline_field?: TimelineField, diagram_part?: DiagramPart, data_rule?: DataRule, segments?: Array<SegmentHandle>, };

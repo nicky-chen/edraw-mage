@@ -141,6 +141,10 @@ pub enum Gesture {
         index: usize,
         grab_offset: Point,
     },
+    RouteEdit {
+        id: String,
+        drag: crate::engine::routing::edit::RouteDrag,
+    },
     /// 在局部坐标中绘制、移动或缩放图形文字框。
     TextBlock {
         id: String,

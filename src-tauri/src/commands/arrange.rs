@@ -19,8 +19,8 @@ use std::collections::HashSet;
 use tauri::State;
 
 use crate::commands::edit::{
-    abandon_gesture, after_structural_change, connection_target, movable_selected,
-    pinned_on_both_ends, with_attached_connectors,
+    abandon_gesture, after_structural_change, can_translate_line, connection_target,
+    movable_selected, with_attached_connectors,
 };
 use crate::commands::{
     active_page, commit_autosave, commit_change, commit_change_as, commit_change_with,
@@ -663,11 +663,12 @@ fn plan_arrange(
             // 保护清单：水平 / 垂直位置被锁的单元在那一维不动（另一维照常）
             let allow_x = unit_permissions(&movable, ProtectionAspect::X);
             let allow_y = unit_permissions(&movable, ProtectionAspect::Y);
+            let moving = movable_ids.iter().copied().collect();
             let nudged: Vec<Element> = movable
                 .iter()
                 .enumerate()
                 .filter(|(_, element)| match element {
-                    Element::Connector(connector) => !pinned_on_both_ends(connector),
+                    Element::Connector(connector) => can_translate_line(connector, &moving),
                     _ => true,
                 })
                 .filter_map(|(index, element)| {
