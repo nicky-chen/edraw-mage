@@ -91,6 +91,35 @@ describe("功能区顶部 · 选项卡行", () => {
     }
   });
 
+  it("页签只有一个 Tab 停靠点，左右按顺序循环，首尾键直接切换", () => {
+    renderRibbon();
+    const tabs = within(screen.getByRole("tablist", { name: "功能区选项卡" })).getAllByRole("tab");
+    tabs[0].focus();
+    for (const [key, index] of [["ArrowLeft", 6], ["ArrowRight", 0], ["End", 6], ["Home", 0], ["ArrowRight", 1]] as const) {
+      fireEvent.keyDown(document.activeElement!, { key });
+      expect(tabs[index]).toHaveFocus();
+      expect(tabs.filter(tab => tab.tabIndex === 0)).toEqual([tabs[index]]);
+      expect(tabs[index]).toHaveAttribute("aria-selected", "true");
+      expect(tabs[index].getAttribute("aria-controls")).toBe(tabpanel()?.id);
+      expect(tabpanel()).toHaveAttribute("aria-labelledby", tabs[index].id);
+    }
+    fireEvent.keyDown(tabs[1], { key: "ArrowLeft", ctrlKey: true, shiftKey: true });
+    expect(tabs[1]).toHaveFocus();
+  });
+
+  it.each([true, false])("向下进入命令，Esc 返回页签且保留最小化偏好 %s", (collapsed) => {
+    renderRibbon();
+    if (collapsed) fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
+    const tab = screen.getByRole("tab", { name: "开始" });
+    tab.focus();
+    fireEvent.keyDown(tab, { key: "ArrowDown" });
+    expect(tabpanel()).toContainElement(document.activeElement as HTMLElement);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(tab).toHaveFocus();
+    expect(isCollapsed()).toBe(collapsed);
+    expect(!!tabpanel()).toBe(!collapsed);
+  });
+
   it("AI 角标不进名称，选项卡可打开本地工具", () => {
     const view = renderRibbon();
     const ai=screen.getByRole("tab",{name:"AI"});

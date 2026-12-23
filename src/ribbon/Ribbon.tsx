@@ -2,7 +2,7 @@ import { preferences } from "@/preferences";
 import { HelpMenu } from "./HelpMenu";
 import { RibbonHint } from "./RibbonHint";
 import { ProjectContext } from "@/components/Projects";
-import { useCallback, useContext, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
@@ -151,6 +151,17 @@ function writeCollapsed(collapsed: boolean) {
 
 /** 这个选项卡是开放的（有功能区内容）。 */
 const isEnabledTab = (id: RibbonTab): id is RibbonTabId => !DISABLED_TAB_IDS.includes(id);
+const enabledTabs = RIBBON_TAB_IDS.filter(isEnabledTab);
+
+function focusFirstCommand(panel: HTMLElement | null) {
+  if (!panel) return;
+  // 窄窗可能用 CSS 隐藏部分控件。浏览器拒绝聚焦时继续找下一项。
+  for (const control of panel.querySelectorAll<HTMLElement>("button:enabled, input:enabled, select:enabled")) {
+    if (control.tabIndex < 0 || control.closest('[aria-disabled="true"], [hidden], .ribbon-popup')) continue;
+    control.focus();
+    if (document.activeElement === control) return;
+  }
+}
 
 /** 算「执行了一个动作」的控件：点完就收回临时展开的面板。带下拉的触发器不算（还要留着选）。 */
 const ACTIONABLE = "button, [role='menuitem'], [role='option'], [role='checkbox'], a[href]";
@@ -179,6 +190,14 @@ export function Ribbon({
   /** 最小化时的「临时展开」：面板露出来，但不改变最小化状态。 */
   const [poppedOut, setPoppedOut] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const ribbonId = useId();
+  const activePanel = useRef<HTMLDivElement>(null);
+  const enterOnOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (!poppedOut || !enterOnOpen.current) return;
+    enterOnOpen.current = false;
+    focusFirstCommand(activePanel.current);
+  }, [poppedOut]);
   const [pins, setPins] = useState<{ id: string; tab: RibbonTabId }[]>([]);
   const activate = useCallback((id: string, tab: RibbonTabId) => {
     setPins((current) =>
@@ -363,9 +382,33 @@ export function Ribbon({
                 <button
                   type="button"
                   role="tab"
+                  id={ribbonId + "-tab-" + id}
+                  tabIndex={selected ? 0 : -1}
+                  aria-controls={selected && (!collapsed || poppedOut) ? ribbonId + "-panel-" + id : undefined}
                   aria-selected={selected}
                   aria-disabled={disabledTab || undefined}
                   disabled={disabledTab}
+                  onKeyDown={(event) => {
+                    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !isEnabledTab(id)) return;
+                    const { key } = event;
+                    if (!["ArrowLeft", "ArrowRight", "Home", "End", "ArrowDown"].includes(key)) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (key === "ArrowDown") {
+                      if (collapsed && !poppedOut) {
+                        enterOnOpen.current = true;
+                        setPoppedOut(true);
+                      } else focusFirstCommand(activePanel.current);
+                      return;
+                    }
+                    const count = enabledTabs.length;
+                    const step = key === "ArrowLeft" ? -1 : 1;
+                    const at = key === "Home" ? 0 : key === "End" ? count - 1
+                      : (enabledTabs.indexOf(id) + step + count) % count;
+                    const next = enabledTabs[at];
+                    if (next !== activeTab) clickTab(next);
+                    document.getElementById(ribbonId + "-tab-" + next)?.focus();
+                  }}
                   onClick={(event) => {
                     // 切选项卡不算「执行动作」：临时展开的面板正是靠它展开的
                     event.stopPropagation();
@@ -453,6 +496,17 @@ export function Ribbon({
           >
             <div
               role="tabpanel"
+              id={ribbonId + "-panel-" + tab}
+              aria-labelledby={ribbonId + "-tab-" + tab}
+              ref={shown ? activePanel : undefined}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element) ||
+                  event.target.closest('.ribbon-popup, [role="dialog"], input, textarea, select, [contenteditable]')) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setPoppedOut(false);
+                document.getElementById(ribbonId + "-tab-" + tab)?.focus();
+              }}
               data-ribbon-tab={tab}
               hidden={!shown}
               className={
