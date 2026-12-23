@@ -84,7 +84,7 @@ const item = (
 
 const sceneWith = (
   items: RenderItem[],
-  selection: { ids: string[]; members?: string[]; all_locked?: boolean; grouped?: boolean; parallel_count?: number; can_reset_route?: boolean; bound_members?: number; can_detach?: boolean } | null,
+  selection: { ids: string[]; members?: string[]; all_locked?: boolean; grouped?: boolean; parallel_count?: number; can_reset_route?: boolean; bound_members?: number; can_detach?: boolean; auto_members?: boolean } | null,
 ): SceneDto =>
   ({
     doc: {
@@ -767,4 +767,17 @@ it("容器绑定和解除只采用引擎给出的资格和直接成员数", () =
   const outside = elementMenu([rect], {ids:["a"], bound_members: 1}, {actions:{arrange}});
   expect(idsOf(outside)).toContain("release-contents");
   expect(idsOf(outside)).not.toContain("pack-container");
+});
+
+it("空容器也能设置自动接纳，旧图默认关闭，普通矩形不出开关", () => {
+  const arrange = vi.fn();
+  for (const on of [true, false]) {
+    const menu = elementMenu([rect], { ids: ["a"], auto_members: on }, { actions: { arrange } });
+    const toggle = byId(menu, "auto-members");
+    if (toggle.kind !== "checkbox") throw new Error("应是勾选项");
+    expect(toggle.checked).toBe(on);
+    toggle.onPick?.();
+    expect(arrange).toHaveBeenLastCalledWith({ kind: "set_auto_members", on: !on });
+  }
+  expect(idsOf(elementMenu([rect], { ids: ["a"] }))).not.toContain("auto-members");
 });

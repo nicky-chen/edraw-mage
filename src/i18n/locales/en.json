@@ -2885,6 +2885,9 @@
   },
   "interaction": {
     "pack": "Arrange container ({{n}})",
+    "autoMembers": "Automatically add and remove members",
+    "enterContainer": "Add to container",
+    "leaveContainer": "Remove from container",
     "bindContents": "Bind contents",
     "releaseContents": "Release members ({{count}})",
     "detachMember": "Detach from container",

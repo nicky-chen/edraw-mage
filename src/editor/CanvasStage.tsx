@@ -1,7 +1,7 @@
 import {ChartPoints} from "./ChartPoints";
 import {useLibraryDrop} from "./useLibraryDrop";
 import {SelectionDuringPreview,StructureLayer,DefaultFlow,WorkspaceHover,RelationLabels,PreviewOverlay} from "./StructureTools";
-import {BoardPreview,BranchPreview,CausePreview,LinkedItems,TaskHint} from "./SelectionFeedback";
+import {ContainerPreview,BoardPreview,BranchPreview,CausePreview,LinkedItems,TaskHint} from "./SelectionFeedback";
 import { isMacPlatform } from "./shortcuts";
 import { isTauri } from "@tauri-apps/api/core";
 import { isWindowsDesktop } from "@/lib/desktop";
@@ -2832,6 +2832,7 @@ export function CanvasStage({
                   <DefaultFlow zoom={zoom} scene={scene} all={view.fullFlow} play={view.animateFlow}/>}
                 {scene?.selection?.cause_preview && !scene.gesture_token && !editing && tool==="select"&& <CausePreview box={scene.selection.cause_preview}/>}
                 {scene?.selection && tool==="select"&&!editing&&!view.background&&<StructureLayer key={"structure-"+scene.selection.ids.join(",")} scene={scene} zoom={zoom} toDoc={toDoc}/>}
+                {scene?.selection?.container_hints && <ContainerPreview hints={scene.selection.container_hints} zoom={zoom}/>}
                 {scene?.selection?.board_target && <BoardPreview target={scene.selection.board_target} zoom={zoom}/>}
                 {scene && pathTool && !editing && (
                   <PathTool key={JSON.stringify([scene.page.id,tool,tool==="penTool"?null:focusId])}

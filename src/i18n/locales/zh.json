@@ -2885,6 +2885,9 @@
   },
   "interaction": {
     "pack": "整理容器 ({{n}})",
+    "autoMembers": "自动接纳与移出",
+    "enterContainer": "加入容器",
+    "leaveContainer": "移出容器",
     "bindContents": "绑定内部对象",
     "releaseContents": "解除成员绑定 ({{count}})",
     "detachMember": "脱离容器",

@@ -229,6 +229,43 @@ export function CausePreview({ box }: { box: BoardTarget["row"] }) {
     />
   );
 }
+export function ContainerPreview({ hints, zoom }: {
+  hints: NonNullable<NonNullable<SceneDto["selection"]>["container_hints"]>;
+  zoom: number;
+}) {
+  const { t } = useTranslation();
+  return (
+    <g pointerEvents="none" data-canvas="container-target" aria-hidden>
+      {hints.map(([box, leaving], index) => (
+        <g key={index} data-drop={leaving ? "leave" : "enter"}>
+          <rect
+            x={box.min_x}
+            y={box.min_y}
+            width={box.max_x - box.min_x}
+            height={box.max_y - box.min_y}
+            className="stroke-primary fill-primary"
+            fillOpacity={leaving ? 0 : 0.06}
+            strokeWidth={1.5}
+            strokeDasharray={leaving ? "3 4" : "7 3"}
+            vectorEffect="non-scaling-stroke"
+          />
+          <text
+            x={box.min_x + 6 / zoom}
+            y={box.min_y - 6 / zoom}
+            fontSize={12 / zoom}
+            fontWeight={600}
+            className="fill-primary stroke-background"
+            paintOrder="stroke"
+            strokeWidth={3 / zoom}
+          >
+            {t(leaving ? "interaction.leaveContainer" : "interaction.enterContainer")}
+          </text>
+        </g>
+      ))}
+    </g>
+  );
+}
+
 export function BoardPreview({ target, zoom }: { target: BoardTarget; zoom: number }) {
   const { t } = useTranslation();
   const { column, row, count } = target;

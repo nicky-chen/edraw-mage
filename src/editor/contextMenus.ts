@@ -302,6 +302,14 @@ export function buildElementMenu({
       disabled: false,
       onPick: actions.openLinkDialog,
     },
+    selection.auto_members != null && {
+      kind: "checkbox",
+      id: "auto-members",
+      label: t("interaction.autoMembers"),
+      checked: selection.auto_members,
+      disabled: locked,
+      onPick: () => actions.arrange({ kind: "set_auto_members", on: !selection.auto_members }),
+    },
     selection.can_detach &&
       arrangeItem("detach-member", t("interaction.detachMember"), { kind: "detach_member" }),
     !!selection.bound_members &&
