@@ -1,5 +1,5 @@
 import { StructureProvider, TimelineDirection, TimelineEvents } from "./StructureTools";
-import {SelectionFilter,PageInspector} from "./SelectionFeedback";
+import {SelectionFilter,PageInspector,usePageFlow} from "./SelectionFeedback";
 import {rememberSymbol} from "@/lib/symbolDiscovery";
 import { preferences } from "@/preferences";
 import { SpellDialog } from "@/ribbon/SpellDialog";
@@ -541,6 +541,7 @@ export function EditorView({
   const [qrOpen, setQrOpen] = useState(false);
 
   const scene = session.scene;
+  const [flowPaused, setFlowPaused] = usePageFlow(scene);
   const autoFitTemplate = useRef(!!workspace && !rememberedView);
   const [previousView, setPreviousView] = useState<(DocView & { page: string; auto: boolean }) | null>(null);
   const canRestoreView = !!previousView && previousView.page === scene?.page.id;
@@ -848,6 +849,7 @@ export function EditorView({
           setFocusMode(false);
           return;
         }
+        setFlowPaused(false);
         void session.selectNone(zoom);
       }
     };
@@ -855,6 +857,7 @@ export function EditorView({
     return () => window.removeEventListener("keydown", onKey);
   }, [
     session,
+    setFlowPaused,
     requestImageEdit,
     bitmapEdit,
     chart,
@@ -1002,8 +1005,15 @@ export function EditorView({
     );
   }, [view]);
   const setView = useCallback(
-    (patch: Partial<ViewSettings>) => setViewState((current) => ({ ...current, ...patch, ...(patch.highlightFlow===false ? {fullFlow:false,animateFlow:false} : {}) })),
-    [],
+    (patch: Partial<ViewSettings>) => {
+      if (patch.animateFlow !== undefined || patch.highlightFlow === false) setFlowPaused(false);
+      setViewState((current) => ({
+        ...current,
+        ...patch,
+        ...(patch.highlightFlow === false ? { fullFlow: false, animateFlow: false } : {}),
+      }));
+    },
+    [setFlowPaused],
   );
 
   // 符号库面板显示的分类：改了就记到本地，下次打开还在；新装的符号包默认加进来
@@ -1786,6 +1796,7 @@ export function EditorView({
         onToolChange={setTool}
         freehandConnector={freehandConnector}
         view={view}
+        onResumeFlow={flowPaused ? () => setFlowPaused(false) : undefined}
         onOpenSettings={onOpenSettings}
         rulerUnit={rulerUnit}
         onRulerUnitChange={setRulerUnit}

@@ -979,6 +979,8 @@ export interface CanvasStageProps {
   onZoomAt: (zoom: number, anchor: ViewportPoint) => void;
   /** 显示开关：标尺、吸附参考线、网格线、吸附。 */
   view: ViewSettings;
+  /** 删除后暂停全页播放时提供。再次明确点空白才恢复。 */
+  onResumeFlow?: () => void;
   /** 视口（工作区）尺寸变了：整页适配要靠它算缩放。 */
   onViewportChange: (size: { width: number; height: number }) => void;
   /** 正在编辑文字的元素；null 表示没在编辑。双击与回车 / F2 都从这里进。 */
@@ -1018,6 +1020,7 @@ export function CanvasStage({
   onPanChange,
   onZoomAt,
   view,
+  onResumeFlow,
   onViewportChange,
   editingId,
   onEditingChange,
@@ -2193,6 +2196,7 @@ export function CanvasStage({
     // 空白处：清空选择（按着加选键不清），拖起来再框选；引擎按容差命中了东西（细线等）就按移动处理
     drag.current = { kind: "starting" };
     const picked = await pick(point.x, point.y, additive);
+    if (seq === pressSeq.current && picked && !picked.selection && !additive) onResumeFlow?.();
     if (waitOver()) return;
     const marqueeing = !picked?.selection;
     drag.current = {
@@ -2805,7 +2809,7 @@ export function CanvasStage({
                 {hoveredItem?.kind==="image"&&tool==="select"&&!editing&&!scene?.gesture_token&&!view.background&&<ChartPoints key={hoveredItem.id} item={hoveredItem}/>}
                 {scene && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
                   <LinkedItems scene={scene} item={hoveredItem??focus}/>}
-                {scene && view.highlightFlow && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
+                {scene && view.highlightFlow && !onResumeFlow && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
                     <DefaultFlow zoom={zoom} key={focusId} scene={scene} all={view.fullFlow} play={view.animateFlow}/>}
                 {view.pinLaneTitles && hasLanes(scene?.doc.workspace) && !editing && !view.background && (
                   <PinnedLaneTitles items={frame.visible} viewport={viewportRect(size.width,size.height,zoom,origin)} />

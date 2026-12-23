@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
+
+const root = mkdtempSync(join(tmpdir(), "em-flow-delete-"));
+const native = process.env.EM_NATIVE === "1";
+const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+try {
+  await withBridge(join(root, "test.db"), async (call, url) => {
+    if (!native) await useSvgFixture(call);
+    const doc = await call("doc_new_from_template", {
+      template: "order",
+      title: "订单处理流程",
+      zoom: 1,
+    });
+    const lines = doc.items.filter((i) => i.kind === "connector");
+    const branch = lines.find((i) => i.raw_text === "到货后");
+    assert.equal(lines.length, 8);
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1540, height: 1120 } });
+    p.setDefaultTimeout(5000);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(url);
+    await p.locator('[data-doc-id="' + doc.doc.id + '"]').click();
+    const page = p.locator('[data-canvas="page"]');
+    await page.waitFor();
+    if (native) await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+    await p.getByRole("tab", { name: "视图", exact: true }).click();
+    const toggle = p.getByRole("checkbox", { name: "流向动效" });
+    const pulses = p.locator(".flow-pulse");
+    const key = async (keys, cmd) => {
+      const [r] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+        p.keyboard.press(keys),
+      ]);
+      assert(r.ok());
+      return r.json();
+    };
+    const check = async (expected) => {
+      await p.waitForFunction(
+        (n) => document.querySelectorAll("[data-flow-head]").length === n,
+        expected.length,
+      );
+      assert.equal(await pulses.count(), expected.length);
+      assert.equal(await p.locator(".flow-direction").count(), expected.length);
+      assert.equal(await p.locator(".flow-pulse animateMotion").count(), expected.length * 6);
+      const routes = await pulses.evaluateAll((els) =>
+        els.map((el) => [
+          el.parentElement.getAttribute("transform"),
+          el.querySelector("animateMotion").getAttribute("path"),
+        ]),
+      );
+      assert.deepEqual(
+        routes,
+        expected.map((i) => [`translate(${i.x} ${i.y})`, i.path]),
+      );
+    };
+    const pick = async () => {
+      const [x, y] = await page.evaluate(
+        (el, [a, b]) => {
+          const pt = new DOMPoint(a, b).matrixTransform(el.getScreenCTM());
+          return [pt.x, pt.y];
+        },
+        [branch.ends[0].x, branch.ends[0].y + 12],
+      );
+      await p.mouse.click(x, y);
+      await p.locator("[data-endpoint]").first().waitFor();
+      assert.deepEqual((await call("scene_get", { zoom: 1 })).selection.ids, [branch.id]);
+    };
+    await toggle.click();
+    await check(lines);
+    await pick();
+    await check([branch]);
+    const deleted = await key("Delete", "element_delete");
+    assert(!deleted.items.some((i) => i.id === branch.id));
+    const remaining = deleted.items.filter((i) => i.kind === "connector");
+    assert.equal(remaining.length, 7);
+    await p.locator("[data-endpoint]").first().waitFor({ state: "detached" });
+    console.log("删掉到货后，剩余连接线", remaining.length, "播放数", await pulses.count());
+    await check([]);
+    await key(mod + "+z", "undo");
+    await check([branch]);
+    await key(mod + "+Shift+z", "redo");
+    await check([]);
+    // 同一会话刷新后保留刚删除的现场和动效偏好。
+    await p.reload();
+    await p.locator('[data-doc-id="' + doc.doc.id + '"]').click();
+    await page.waitFor();
+    await p.getByRole("tab", { name: "视图", exact: true }).click();
+    assert(await toggle.isChecked());
+    await check([]);
+    await key("Escape", "selection_set");
+    await check(remaining);
+    // 关掉持续播放，单独追踪一条线。删线时连同临时追踪和尾迹一起卸载。
+    await key(mod + "+z", "undo");
+    await check([branch]);
+    await toggle.click();
+    await check([]);
+    await p.getByRole("button", { name: "播放流向", exact: true }).click();
+    await check([branch]);
+    await key("Backspace", "element_delete");
+    await p.locator("[data-endpoint]").first().waitFor({ state: "detached" });
+    await check([]);
+    await toggle.click();
+    await check(remaining);
+    await key(mod + "+z", "undo");
+    await check([branch]);
+    await key(mod + "+x", "clipboard");
+    await p.locator("[data-endpoint]").first().waitFor({ state: "detached" });
+    await check([]);
+    // 画布空白处快速按下再松开，拾取结果可能晚于松开。
+    const blank = await page.evaluate((el) => {
+      const pt = new DOMPoint(30, 30).matrixTransform(el.getScreenCTM());
+      return [pt.x, pt.y];
+    });
+    await p.mouse.click(...blank);
+    await check(remaining);
+    await p.getByRole("tab", { name: "开始", exact: true }).click();
+    await p.getByRole("button", { name: "选择更多选项", exact: true }).click();
+    await p.getByRole("menuitem", { name: "选择所有连接线", exact: true }).click();
+    await p.waitForFunction(() => document.querySelectorAll("[data-flow-head]").length === 7);
+    assert.equal((await call("scene_get", { zoom: 1 })).selection.ids.length, 7);
+    const empty = await key("Delete", "element_delete");
+    assert(!empty.items.some((i) => i.kind === "connector"));
+    await check([]);
+    await key("Escape", "selection_set");
+    await check([]);
+    assert.deepEqual(errors, []);
+    console.log(native ? "GPU" : "SVG", "删除、撤销、重做、恢复全页流向通过");
+  });
+} finally {
+  await browser.close();
+  rmSync(root, { recursive: true, force: true });
+}

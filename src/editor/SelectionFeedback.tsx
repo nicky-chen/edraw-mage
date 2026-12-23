@@ -13,6 +13,24 @@ import { Button } from "@/components/ui/button";
 import { PageSetupDialog } from "@/ribbon/PageSetupDialog";
 import { DiagramMenu } from "./DiagramTools";
 
+/** 删除清空选区时保持暂停，直到主动点空白、重新选择或切换动效。
+ * 在渲染子树前同步判断，避免先为全页创建一帧动画。缩放和悬停不解除暂停。 */
+export function usePageFlow(scene: SceneDto | null) {
+  const page = scene?.page.id;
+  const count = scene?.items.length ?? 0;
+  const last = scene?.history?.undo[0]?.kind;
+  const removed = !scene?.selection && (last === "delete" || last === "cut");
+  const [previous, setPrevious] = useState({ page, count });
+  const [paused, setPaused] = useState(removed);
+  if (page !== previous.page || count !== previous.count) {
+    setPrevious({ page, count });
+    setPaused(page === previous.page && count < previous.count && removed);
+  } else if (paused && scene?.selection) {
+    setPaused(false);
+  }
+  return [paused, setPaused] as const;
+}
+
 export function RelatedPaths({
   scene,
   all,
