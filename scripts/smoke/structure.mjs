@@ -358,6 +358,65 @@ try {
     const restored = await call("doc_open", { id: saved, zoom: 1 });
     assert(restored.scene.items.some((i) => i.raw_text === "FK code : int"));
   });
+  await withBridge(":memory:", async (call, url) => {
+    await useSvgFixture(call);
+    const cmd = (command, args) => call(command, { ...args, zoom: 1 });
+    await cmd("doc_new", { title: "容器整理" });
+    await cmd("page", { action: { kind: "resize", width: 780, height: 470 } });
+    const add = (shape, x, y, width = 120, height = 84) =>
+      cmd("element_insert", { shape, x, y, width, height, exact: true });
+    const frame = (await add("container", 44, 107, 692, 274)).selection.ids[0];
+    for (const [x, y, width, content] of [[64, 117, 500, "生产环境"], [50, 406, 700, "外部说明"]]) {
+      const text = await cmd("text_insert", { x, y, width, height: 21 });
+      await cmd("text_commit", { id: text.selection.ids[0], content });
+    }
+    await add("api_gateway", 70, 218);
+    await add("load_balancer", 230, 218);
+    await add("cloud_vm", 398, 168);
+    await add("cloud_vm", 398, 280);
+    await add("managed_database", 588, 218);
+    for (const [x, y, a, b] of [
+      [190, 260, 230, 260], [350, 260, 398, 210], [350, 260, 398, 322],
+      [518, 210, 588, 260], [518, 322, 588, 260],
+    ]) {
+      await cmd("connector_insert", { start: { x, y }, end: { x: a, y: b }, connector: "orthogonal" });
+    }
+    const before = await cmd("selection_set", { ids: [] });
+    await p.goto(url);
+    await p.getByRole("tab", { name: "容器整理", exact: true }).click();
+    const paper = p.locator("[data-canvas=page]");
+    for (const name of ["网格", "纵向树形", "横向树形", "分层", "圆形"]) {
+      await btn("整页").click();
+      const at = await paper.evaluate((svg) => {
+        const pos = new DOMPoint(690, 120).matrixTransform(svg.getScreenCTM());
+        return [pos.x, pos.y];
+      });
+      // 撤销后选中所有发生变化的对象，再次选择外框来整理。
+      await p.keyboard.press("Escape");
+      await p.locator("[data-selection] [data-handle]").first().waitFor({ state: "hidden" });
+      await p.mouse.click(...at, { button: "right" });
+      const menu = p.getByRole("menuitem", { name: "整理容器 (5)" });
+      await menu.focus();
+      await menu.press("ArrowRight");
+      const result = await fire("arrange", () => p.getByRole("menuitem", { name, exact: true }).click());
+      const outer = result.items.find((item) => item.id === frame);
+      const title = result.items.find((item) => item.raw_text === "生产环境");
+      const note = result.items.find((item) => item.raw_text === "外部说明");
+      assert.deepEqual(note, before.items.find((item) => item.id === note.id));
+      assert(outer.y + outer.height < note.y || outer.y > note.y + note.height, name);
+      assert(title.y >= outer.y && title.y + title.height <= outer.y + outer.height * 0.15, name);
+      assert.notDeepEqual(result.items, before.items);
+      const lines = result.items.filter((item) => item.kind === "connector");
+      assert.equal(lines.length, 5);
+      for (const line of lines) {
+        assert(line.x >= outer.x && line.x + line.width <= outer.x + outer.width, name);
+        assert(line.y >= outer.y && line.y + line.height <= outer.y + outer.height, name);
+      }
+      assert.deepEqual((await undo()).items, before.items);
+    }
+    assert.deepEqual(errors, []);
+    console.log("五种容器布局、标题与外部说明、折返引线、一步撤销通过");
+  });
   console.log("Structure UI passed");
 } finally {
   await browser.close();

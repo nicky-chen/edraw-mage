@@ -1,6 +1,6 @@
 //! 以排列单元排布。布局只给单元平移量，端点、画法、层与组由原编辑操作保留。
 use super::{
-    geom::Bounds,
+    geom::{Bounds, Point},
     layers,
     model::{Element, Endpoint, Page},
     ops,
@@ -222,6 +222,68 @@ pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops:
     ops::update_elements(page, &updates)
 }
 
+/// 在水平、垂直两条轴上合并被占用的平移区间，避免枚举所有位置与所有障碍的组合。
+fn container_offset(page: &Page, area: Bounds, outside: &[Bounds]) -> Option<Point> {
+    if !outside.iter().any(|r| area.intersects(*r)) {
+        return Some(Point::ZERO);
+    }
+    let mut choices = Vec::new();
+    for horizontal in [true, false] {
+        let project = |r: Bounds| {
+            if horizontal {
+                (r.min_x, r.max_x)
+            } else {
+                (r.min_y, r.max_y)
+            }
+        };
+        let (lo, hi) = project(area);
+        let mut ranges: Vec<_> = outside
+            .iter()
+            .filter(|r| {
+                if horizontal {
+                    r.min_y <= area.max_y && r.max_y >= area.min_y
+                } else {
+                    r.min_x <= area.max_x && r.max_x >= area.min_x
+                }
+            })
+            .map(|r| {
+                let (start, end) = project(*r);
+                (start - hi - 16., end - lo + 16.)
+            })
+            .collect();
+        ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut left = 0f64;
+        let mut right = 0f64;
+        for (a, b) in &ranges {
+            if *a <= right {
+                right = right.max(*b);
+            }
+        }
+        for (a, b) in ranges.iter().rev() {
+            if *b >= left {
+                left = left.min(*a);
+            }
+        }
+        for d in [left, right] {
+            let delta = if horizontal {
+                Point::new(d, 0.)
+            } else {
+                Point::new(0., d)
+            };
+            let r = area.translate(delta);
+            if r.min_x >= 0.
+                && r.min_y >= 0.
+                && (page.auto_expand || (r.max_x <= page.size.width && r.max_y <= page.size.height))
+            {
+                choices.push(delta);
+            }
+        }
+    }
+    choices
+        .into_iter()
+        .min_by(|a, b| a.dot(*a).total_cmp(&b.dot(*b)))
+}
+
 /// 单独整理一个外框，不把它当作内容的障碍，也不移动页面其它对象。
 pub fn pack_container(
     page: &Page,
@@ -253,6 +315,7 @@ pub fn pack_container(
     let wanted: HashSet<_> = members.iter().map(String::as_str).collect();
     let mut contents = vec![];
     let mut titles = Vec::new();
+    let mut outside = Vec::new();
     let ratio = if frame.shape == ShapeKind::Container {
         super::shapes::HEADER_RATIO
     } else {
@@ -269,7 +332,11 @@ pub fn pack_container(
         {
             continue;
         }
-        if !bounds.contains(element_bounds(base)) {
+        let other = element_bounds(base);
+        if !bounds.contains(other) {
+            if !bounds.intersects(other) {
+                outside.push(other);
+            }
             continue;
         }
         if super::diagram_parts::header_text(frame, e) {
@@ -398,6 +465,17 @@ pub fn pack_container(
     base.height = ((area.height() + 32.) / (1. - ratio)).max(min_height);
     base.x = area.min_x - horizontal_margin;
     base.y = area.min_y - 16. - if b.flip_v { 0. } else { base.height * ratio };
+    if !updates.is_empty() {
+        let Some(delta) = container_offset(page, element_bounds(base), &outside) else {
+            return empty();
+        };
+        if delta != Point::ZERO {
+            base.translate(delta.x, delta.y);
+            for item in &mut updates {
+                *item = ops::move_element(item, delta.x, delta.y);
+            }
+        }
+    }
     for title in titles {
         let dy = base.y - b.y + if b.flip_v { base.height - b.height } else { 0. };
         updates.push(ops::move_element(title, base.x - b.x, dy));
@@ -410,6 +488,58 @@ pub fn pack_container(
 mod tests {
     use super::*;
     use crate::engine::model::{PageSize, ShapeElement, ShapeKind};
+    #[test]
+    fn growing_frame_avoids_external_notes_without_moving_them() {
+        use crate::engine::geom::element_bounds;
+        use crate::engine::model::{ElementBase, TextElement, TextProps};
+        let mut page = Page::new(
+            "test",
+            PageSize {
+                width: 780.,
+                height: 470.,
+            },
+        );
+        let frame = ShapeElement::new(44., 107., 692., 274., ShapeKind::Container);
+        let ids = vec![frame.base.id.clone()];
+        page.elements.push(Element::Shape(frame));
+        for (x, y, w, h) in [(64., 117., 500., 21.), (50., 406., 700., 20.)] {
+            page.elements.push(Element::Text(TextElement {
+                base: ElementBase::new(x, y, w, h),
+                text: TextProps::new("说明", Default::default()),
+                style: Default::default(),
+            }));
+        }
+        for i in 0..5 {
+            page.elements.push(Element::Shape(ShapeElement::new(
+                60. + 130. * i as f64,
+                200.,
+                120.,
+                84.,
+                ShapeKind::Rectangle,
+            )));
+        }
+        let before = page.clone();
+        let change = pack_container(&page, &ids, Some(LayoutMode::Circle)).unwrap();
+        assert!(!change.is_empty());
+        ops::apply_elements(&mut page.elements, &change.elements);
+        let b = element_bounds(page.elements[0].base());
+        assert!(b.contains(element_bounds(page.elements[1].base())));
+        assert!(!b.intersects(element_bounds(page.elements[2].base())));
+        assert_eq!(page.elements[2], before.elements[2]);
+        assert_eq!(
+            super::super::diagram_parts::enclosed(&page, &[&page.elements[0]])
+                .unwrap()
+                .len(),
+            5
+        );
+        ops::apply_elements(&mut page.elements, &change.invert().elements);
+        assert_eq!(page, before);
+        page.auto_expand = false;
+        assert!(pack_container(&page, &ids, Some(LayoutMode::Circle))
+            .unwrap()
+            .is_empty());
+    }
+
     #[test]
     fn separate_title_does_not_become_a_grid_cell() {
         use crate::engine::model::{ElementBase, TextElement, TextProps};
