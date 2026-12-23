@@ -2479,6 +2479,18 @@
     "retry": "重新產生"
   },
   "shapeData": {
+    "rule": "條件填色",
+    "needFields": "請先選取有共同屬性的可編輯圖形。",
+    "ruleHint": "對 {{n}} 個圖形按原始屬性值判斷。未符合時顯示原填色。",
+    "overwrite": "套用後將取代所選圖形的原有規則。",
+    "removeRule": "移除規則",
+    "compare": "條件",
+    "equals": "等於",
+    "contains": "包含",
+    "at_least": "大於等於",
+    "below": "小於",
+    "shapeTitle": "圖形標題",
+    "mapHint": "首列為欄名。依本頁唯一標題或屬性比對，空值清空文字屬性。",
     "title": "圖形屬性",
     "define": "定義圖形屬性",
     "locked": "圖形已鎖定，僅能檢視屬性。",

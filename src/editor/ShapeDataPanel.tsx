@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Pencil, Trash2, CirclePlus } from "lucide-react";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import {
   property,
   propertyValue,
+  ruleFields,
   kinds,
   listChoices,
   nextName,
@@ -17,6 +18,9 @@ import {
 import type { ShapeProperty } from "@/lib/types/bindings/ShapeProperty";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
+import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
+import { CardMapping } from "./CardMapping";
+import { DataRuleDialog } from "./DataRuleDialog";
 import { PropertyExport } from "./PropertyExport";
 
 const control =
@@ -369,10 +373,12 @@ function Definition({
 export function ShapeDataPanel({
   scene,
   item,
+  apply,
   commit,
 }: {
   scene: SceneDto;
   item: RenderItem | null;
+  apply: (action: ArrangeAction) => Promise<SceneDto | null>;
   commit: (id: string, fields: ShapeProperty[]) => Promise<void>;
 }) {
   const { t, d, display } = useLabels();
@@ -381,7 +387,8 @@ export function ShapeDataPanel({
   const [selected, setSelected] = useState(0);
   const at = Math.max(0, Math.min(selected, fields.length - 1));
   const [editing, setEditing] = useState<ShapeProperty | null>(null);
-  const [dialog, setDialog] = useState<number | "export" | null>(null);
+  const options = useMemo(()=>ruleFields(scene.items,scene.selection?.ids ?? []),[scene.items,scene.selection]);
+  const [dialog, setDialog] = useState<number | "export" | "map" | "rule" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const readonly = !item || item.locked || busy;
@@ -536,7 +543,11 @@ export function ShapeDataPanel({
           {error}
         </p>
       )}
-      <footer className="border-t border-border px-6 py-3">
+      <footer className="space-y-2 border-t border-border px-4 py-3">
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="outline" size="sm" className="text-xs" disabled={busy} onClick={()=>setDialog("map")}>{t("cards.map")}</Button>
+          <Button variant="outline" size="sm" className="text-xs" title={d("needFields")} disabled={busy || !options.names.length && !options.hasRule} onClick={()=>setDialog("rule")}>{d("rule")}</Button>
+        </div>
         <Button className="w-full text-xs" disabled={busy} onClick={() => setDialog("export")}>
           {d("download")}
         </Button>
@@ -557,6 +568,8 @@ export function ShapeDataPanel({
       )}
       {dialog !== null &&
         createPortal(
+          dialog === "map" ? <CardMapping scene={scene} apply={apply} close={end} general/> :
+          dialog === "rule" ? <DataRuleDialog options={options} apply={apply} close={end}/> :
           dialog === "export" ? (
             <PropertyExport scene={scene} display={display} close={end} />
           ) : (

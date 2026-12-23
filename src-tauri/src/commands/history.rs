@@ -58,7 +58,9 @@ pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind
             _ => HistoryKind::Resize,
         }),
         ArrangeAction::SetCardPhoto { .. } => Some(HistoryKind::Edit),
-        ArrangeAction::MapCards { .. } => Some(HistoryKind::ShapeData),
+        ArrangeAction::SetDataRule { .. } | ArrangeAction::MapCards { .. } => {
+            Some(HistoryKind::ShapeData)
+        }
         ArrangeAction::ReflowBranch { .. } | ArrangeAction::OutlineLevel { .. } => {
             Some(HistoryKind::Edit)
         }

@@ -2136,6 +2136,7 @@ mod tests {
                 photo: None,
                 part: None,
                 branch_restore: None,
+                data_rule: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2601,6 +2602,7 @@ mod tests {
                 photo: None,
                 part: None,
                 branch_restore: None,
+                data_rule: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2775,6 +2777,7 @@ mod tests {
                 photo: None,
                 part: None,
                 branch_restore: None,
+                data_rule: None,
             }));
         }
         (doc, "p1".to_string())

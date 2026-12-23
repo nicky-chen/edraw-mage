@@ -2479,6 +2479,18 @@
     "retry": "重新生成"
   },
   "shapeData": {
+    "rule": "条件填色",
+    "needFields": "请先选中有共同属性的可编辑图形。",
+    "ruleHint": "对 {{n}} 个图形按原始属性值判断。未命中时显示原填充。",
+    "overwrite": "应用后将替换所选图形的原有规则。",
+    "removeRule": "移除规则",
+    "compare": "条件",
+    "equals": "等于",
+    "contains": "包含",
+    "at_least": "大于等于",
+    "below": "小于",
+    "shapeTitle": "图形标题",
+    "mapHint": "首行为列名。按本页唯一标题或属性匹配，空值清空文本属性。",
     "title": "形状属性",
     "define": "定义形状属性",
     "locked": "图形已锁定，只能查看属性。",

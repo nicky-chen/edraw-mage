@@ -11,10 +11,12 @@ type Mode = "attribute" | "title" | "skip";
 
 export function CardMapping({
   scene,
+  general = false,
   apply,
   close,
 }: {
   scene: SceneDto;
+  general?: boolean;
   apply: (action: ArrangeAction) => Promise<SceneDto | null>;
   close: () => void;
 }) {
@@ -92,7 +94,7 @@ export function CardMapping({
         className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto p-4 text-xs"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>{t("cards.hint")}</span>
+          <span>{t(general?"shapeData.mapHint":"cards.hint")}</span>
           <label className="cursor-pointer rounded-sm border px-2 py-1 hover:bg-menu-hover">
             {t("cards.choose")}
             <input
@@ -149,7 +151,7 @@ export function CardMapping({
                   value={match}
                   onChange={(e) => setMatch(e.target.value)}
                 >
-                  <option value="">{t("cards.title")}</option>
+                  <option value="">{t(general?"shapeData.shapeTitle":"cards.title")}</option>
                   {names.map((n) => (
                     <option key={n} value={n}>
                       {n}
@@ -180,7 +182,7 @@ export function CardMapping({
                             >
                               {["attribute", "title", "skip"].map((m) => (
                                 <option key={m} value={m}>
-                                  {t(`cards.${m}`)}
+                                  {general && m==="title" ? t("shapeData.shapeTitle") : t(`cards.${m}`)}
                                 </option>
                               ))}
                             </select>

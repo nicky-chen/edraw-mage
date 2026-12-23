@@ -173,3 +173,19 @@ export function delimitedData(rows: string[][], separator: string) {
     "\uFEFF" + rows.map((r) => r.map(cell).join(separator)).join("\r\n") + "\r\n",
   );
 }
+
+/** 条件编辑器只列可改样式的选中图形共有的属性，实际修改与判断由引擎处理。 */
+export function ruleFields(items: RenderItem[], ids: string[]) {
+  const selected = new Set(ids);
+  const shapes = items.filter(item =>
+    selected.has(item.id) && item.kind === "shape" && !item.locked && !item.protection?.style &&
+    !(ids.length > 1 && (item.protection?.group_fill || item.protection?.group_style))
+  );
+  const names = new Set(shapes[0]?.properties?.map(f=>f.name));
+  for (const item of shapes.slice(1)) {
+    const fields = new Set(item.properties?.map(f=>f.name));
+    for (const name of names) if (!fields.has(name)) names.delete(name);
+    if (!names.size) break;
+  }
+  return {names:[...names], count: shapes.length, current: shapes.length===1 ? shapes[0].data_rule : undefined, hasRule:shapes.some(item=>item.data_rule)};
+}

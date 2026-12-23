@@ -160,11 +160,42 @@ try {
     await p.setViewportSize({ width: 1454, height: 902 });
     await button("收起侧栏").waitFor();
     assert.equal((await panel.locator("..").boundingBox()).width, 399);
+    const apply = async () => {
+      const result = p.waitForResponse((r) => r.url().endsWith("/arrange"));
+      await button("应用", dialog).click();
+      const response = await result;
+      assert.ok(response.ok(), await response.text());
+      await dialog.waitFor({state:"hidden"});
+      return (await response.json()).items[0];
+    };
+    await figures.first().click();
+    await panel.getByText("费用").waitFor();
+    await button("条件填色",panel).click();
+    await dialog.getByRole("combobox",{name:"名称",exact:true}).selectOption("费用");
+    await dialog.getByRole("combobox",{name:"条件",exact:true}).selectOption("at_least");
+    await input("值").fill("1000");
+    await input("颜色").fill("#fbe192");
+    await snap("properties-rule");
+    const highlighted = await apply();
+    assert.equal(highlighted.fill.toLowerCase(),"#fbe192");
+    assert.match((await call("export_svg",{})).toString(),/#fbe192/i);
+    await button("字段映射", panel).click();
+    await dialog.getByRole("textbox").first().fill("位置,费用\nA-2,28");
+    await dialog.getByRole("combobox",{name:"匹配到"}).selectOption("位置");
+    await snap("properties-map");
+    const changed = await apply();
+    assert.equal(changed.properties[0].value,"28");
+    assert.notEqual(changed.fill?.toLowerCase(),"#fbe192");
+    await button("撤销").click();
+    await panel.getByText("1,234.56 元").waitFor();
     assert.deepEqual(errors, []);
   });
-  await withBridge(db, async (call) =>
-    assert.equal((await call("doc_restore")).items[0].properties[1].value, "A-2"),
-  );
+  await withBridge(db, async (call) => {
+    const item = (await call("doc_restore")).items[0];
+    assert.equal(item.properties[1].value,"A-2");
+    assert.equal(item.data_rule.field,"费用");
+    assert.equal(item.fill.toLowerCase(),"#fbe192");
+  });
   console.log("形状属性编辑、撤销重做、三种格式、跨重启恢复通过");
 } catch (e) {
   await snap("properties-error");

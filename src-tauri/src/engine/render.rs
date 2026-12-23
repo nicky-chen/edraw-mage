@@ -451,6 +451,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub diagram_part: Option<Box<super::diagram_parts::DiagramPart>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub data_rule: Option<Box<super::shape_data::DataRule>>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -876,7 +879,14 @@ pub fn render_element(
                 crate::engine::shapes::shape_details(Geometry::of(shape), base.width, base.height);
             item.detail_path = (!details.is_empty()).then_some(details);
             // 文字排在形状的文字区里；没有文字（设了文字样式但还没输入）不排行
-            paint_fill(&mut item, &shape.style.fill, base.width, base.height);
+            item.data_rule = shape.data_rule.clone();
+            let conditional = super::shape_data::conditional_fill(shape);
+            paint_fill(
+                &mut item,
+                conditional.as_ref().unwrap_or(&shape.style.fill),
+                base.width,
+                base.height,
+            );
             paint_stroke(&mut item, &shape.style.stroke);
             if let Some(photo) = &shape.photo {
                 if super::timeline::photo_slot(shape) && photo.width > 0 && photo.height > 0 {
@@ -1069,6 +1079,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         end_arrow_scale: None,
         timeline_field: base.timeline.clone(),
         diagram_part: None,
+        data_rule: None,
         compound: None,
         stroke_gradient: None,
         stroke_outline: None,

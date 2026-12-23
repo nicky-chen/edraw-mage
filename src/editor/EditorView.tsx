@@ -1956,7 +1956,7 @@ export function EditorView({
             <aside data-editor-panel={panel} className={cn("flex shrink-0 flex-col border-l border-border bg-background",
               panel === "properties" || (workspace && panel==="guide") ? "w-properties-panel" : panel === "guide" ? "w-right-panel" : "w-style-panel")}>
               {panel === "properties" && scene ? (
-                <ShapeDataPanel scene={scene} item={selectionCount===1?selectionFocus:null}
+                <ShapeDataPanel scene={scene} apply={action=>session.arrange(action,zoom)} item={selectionCount===1?selectionFocus:null}
                   key={selectionCount===1?selectionFocus?.id:scene.page.id}
                   commit={async(id, fields)=>{
                     await shapeDataSet({id,fields,zoom});

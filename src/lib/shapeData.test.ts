@@ -9,6 +9,7 @@ import {
   property,
   propertyValue,
   propertyTable,
+  ruleFields,
   delimitedData,
   type DataScope,
 } from "./shapeData";
@@ -18,6 +19,17 @@ import JSZip from "jszip";
 
 const label = (v: string) => v;
 describe("形状属性", () => {
+  it("条件字段取选中且可改样式图形的交集",()=>{
+    const items = [
+      {id:"a",kind:"shape",properties:[property("load"),property("host")]},
+      {id:"b",kind:"shape",properties:[property("load")]},
+      {id:"c",kind:"shape",locked:true},
+      {id:"d",kind:"shape",protection:{group_fill:true}},
+      {id:"e",kind:"shape"},
+    ] as RenderItem[];
+    expect(ruleFields(items,["a","b","c","d"]).names).toEqual(["load"]);
+    expect(ruleFields(items,["a","e"]).names).toEqual([]);
+  });
   it("列表兼容两种分号，数字只在显示时格式化", () => {
     expect(listChoices(" 大 ;  中； 小； ")).toEqual(["大", "中", "小"]);
     const field = { ...property("rate", "number"), value: "0.125", decimals: 2 };

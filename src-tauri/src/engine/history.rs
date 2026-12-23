@@ -636,6 +636,7 @@ mod tests {
                 photo: None,
                 part: None,
                 branch_restore: None,
+                data_rule: None,
             }));
         }
         doc

@@ -328,6 +328,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             photo: None,
             part: None,
             branch_restore: None,
+            data_rule: None,
         }))
     }
 }

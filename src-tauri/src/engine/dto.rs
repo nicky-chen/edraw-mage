@@ -767,6 +767,9 @@ pub enum ArrangeAction {
         id: String,
         photo: Option<super::org::CardPhoto>,
     },
+    SetDataRule {
+        rule: Option<super::shape_data::DataRule>,
+    },
     MapCards {
         property: Option<String>,
         rows: Vec<super::org::CardUpdate>,

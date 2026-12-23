@@ -2479,6 +2479,18 @@
     "retry": "Regenerate"
   },
   "shapeData": {
+    "rule": "Conditional fill",
+    "needFields": "Select editable shapes with a shared property.",
+    "ruleHint": "Test the raw property value on {{n}} shape(s). Unmatched shapes keep their original fill.",
+    "overwrite": "Applying replaces the existing rules on these shapes.",
+    "removeRule": "Remove rule",
+    "compare": "Condition",
+    "equals": "Equals",
+    "contains": "Contains",
+    "at_least": "At least",
+    "below": "Less than",
+    "shapeTitle": "Shape title",
+    "mapHint": "Match unique shape titles or properties on this page. Include headers. Blanks clear text properties.",
     "title": "Shape properties",
     "define": "Define shape data",
     "locked": "This shape is locked. Its properties are read-only.",

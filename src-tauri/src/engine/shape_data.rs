@@ -174,3 +174,136 @@ mod tests {
         }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/DataCompare.ts")]
+pub enum DataCompare {
+    Equals,
+    Contains,
+    AtLeast,
+    Below,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/DataRule.ts")]
+pub struct DataRule {
+    pub field: String,
+    pub compare: DataCompare,
+    pub value: String,
+    pub color: String,
+}
+impl DataRule {
+    fn valid(&self) -> bool {
+        !self.field.trim().is_empty()
+            && self.field.len() <= 256
+            && self.value.len() <= 4096
+            && !self.value.trim().is_empty()
+            && self.color.len() == 7
+            && super::theme::validate_color(&self.color, "颜色").is_ok()
+            && (!matches!(self.compare, DataCompare::AtLeast | DataCompare::Below)
+                || self.value.trim().parse::<f64>().is_ok_and(f64::is_finite))
+    }
+    fn matches(&self, value: &str) -> bool {
+        let (a, b) = (value.trim(), self.value.trim());
+        match self.compare {
+            DataCompare::Equals => a == b,
+            DataCompare::Contains => a.contains(b),
+            DataCompare::AtLeast | DataCompare::Below => {
+                let (Ok(actual), Ok(limit)) = (a.parse::<f64>(), b.parse::<f64>()) else {
+                    return false;
+                };
+                actual.is_finite()
+                    && limit.is_finite()
+                    && if self.compare == DataCompare::Below {
+                        actual < limit
+                    } else {
+                        actual >= limit
+                    }
+            }
+        }
+    }
+}
+
+/// 不回写底色。数据变化、重开、导出和清除条件均按当前原始属性值渲染。
+pub fn conditional_fill(shape: &super::model::ShapeElement) -> Option<super::model::Fill> {
+    let rule = shape.data_rule.as_deref()?;
+    let field = shape
+        .base
+        .properties
+        .as_ref()?
+        .iter()
+        .find(|f| f.name == rule.field)?;
+    if !rule.valid() || !rule.matches(&field.value) {
+        return None;
+    }
+    let mut fill = super::model::Fill::solid(&rule.color);
+    fill.opacity = shape.style.fill.opacity;
+    Some(fill)
+}
+
+pub fn apply_rule(
+    page: &super::model::Page,
+    items: &[super::model::Element],
+    rule: Option<&DataRule>,
+) -> AppResult<super::ops::ChangeSet> {
+    use super::model::Element;
+    let mut changes = Vec::new();
+    let invalid = || AppError::InvalidInput("请检查条件填色的字段、值和颜色".into());
+    if rule.is_some_and(|r| !r.valid()) {
+        return Err(invalid());
+    }
+    for item in items {
+        let Element::Shape(shape) = item else {
+            continue;
+        };
+        let protection = &shape.base.protection;
+        if protection.style
+            || items.len() > 1 && (protection.group_style || protection.group_fill)
+            || shape.data_rule.as_deref() == rule
+        {
+            continue;
+        }
+        if let Some(r) = rule {
+            if !shape
+                .base
+                .properties
+                .iter()
+                .flatten()
+                .any(|f| f.name == r.field)
+            {
+                return Err(invalid());
+            }
+        }
+        let mut updated = shape.clone();
+        updated.data_rule = rule.cloned().map(Box::new);
+        changes.push(Element::Shape(updated));
+    }
+    super::ops::update_elements(page, &changes)
+}
+
+#[cfg(test)]
+mod rule_tests {
+    use super::*;
+    #[test]
+    fn conditions_compare_raw_data_and_reject_invalid_operands() {
+        let mut r = DataRule {
+            field: "load".into(),
+            compare: DataCompare::AtLeast,
+            value: "9".into(),
+            color: "#f6bd60".into(),
+        };
+        assert!(r.valid() && r.matches("10") && r.matches("9"));
+        assert!(!r.matches("NaN") && !r.matches("8") && !r.matches("inf"));
+        r.compare = DataCompare::Below;
+        assert!(!r.matches("9") && r.matches("8"));
+        r.value = "NaN".into();
+        assert!(!r.valid());
+        r.compare = DataCompare::Contains;
+        assert!(r.matches("xNaNy"));
+        r.compare = DataCompare::Equals;
+        assert!(r.matches(" NaN "));
+        r.color = "invalid".into();
+        assert!(!r.valid());
+    }
+}
