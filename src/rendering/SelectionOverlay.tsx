@@ -7,7 +7,12 @@ import { useTranslation } from "react-i18next";
 import { ItemDefs, ItemNode, itemTransform } from "./SvgScene";
 const QUICK_ADD_GAP = 40;
 const QUICK_ADD_RADIUS = 8;
-export const HOVER_MARGIN = QUICK_ADD_GAP + QUICK_ADD_RADIUS + 4;
+/** 低倍率下把方向按钮收进图形之间的空隙。选中时按原尺寸避开旋转与缩放手柄。 */
+export function quickAddMetrics(scale: number) {
+  const gap = Math.max(12.5, Math.min(QUICK_ADD_GAP, QUICK_ADD_GAP * scale));
+  const radius = Math.max(6, Math.min(QUICK_ADD_RADIUS, QUICK_ADD_RADIUS * scale));
+  return { gap, radius, margin: gap + radius + 4, tight: gap - radius < 10 };
+}
 
 /** 空心胶点的半径（屏幕 px）。 */
 const GLUE_MARK = 3.5;
@@ -395,9 +400,14 @@ export function PortMarkers({ dots, zoom }: { dots: CustomPortDot[]; zoom: numbe
 }
 
 /** 使用内容相同的局部变换，方向号交给引擎解析成实际端口。 */
-export function QuickAdd({ item, zoom, compact = false }: { item: RenderItem; zoom: number; compact?: boolean }) {
+export function QuickAdd({ item, zoom, metrics, compact = false }: {
+  item: RenderItem;
+  zoom: number;
+  metrics: ReturnType<typeof quickAddMetrics>;
+  compact?: boolean;
+}) {
   const {t}=useTranslation();
-  const gap = QUICK_ADD_GAP / zoom;
+  const gap = metrics.gap / zoom;
   const sideGap = compact ? 22 / zoom : gap;
   const anchors = [
     [item.width / 2, -gap],
@@ -413,13 +423,13 @@ export function QuickAdd({ item, zoom, compact = false }: { item: RenderItem; zo
           <circle
             cx={x}
             cy={y}
-            r={QUICK_ADD_RADIUS / zoom}
+            r={metrics.radius / zoom}
             className="fill-canvas-action group-hover:fill-primary"
           />
           <path
             className="fill-primary-foreground"
             d="M0 -4.5 L4 3 L-4 3 Z"
-            transform={`translate(${x} ${y}) rotate(${side * 90}) scale(${1 / zoom})`}
+            transform={`translate(${x} ${y}) rotate(${side * 90}) scale(${metrics.radius / QUICK_ADD_RADIUS / zoom})`}
           />
         </g>
       ))}

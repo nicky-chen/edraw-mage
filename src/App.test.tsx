@@ -3921,7 +3921,8 @@ describe("编辑会话接线", () => {
       "translate(100 100)" + (rotation ? ` rotate(${rotation} 60 40)` : ""));
     const positions=Array.from(container.querySelectorAll("[data-quick-add] circle"),
       c=>[Number(c.getAttribute("cx")),Number(c.getAttribute("cy"))]);
-    expect(positions).toEqual([[60,-40],[160,40],[60,120],[-40,40]]);
+    // 本例每文档点 1px，对应 75% 视图，方向按钮距边缘 30px。
+    expect(positions).toEqual([[60,-30],[150,40],[60,110],[-30,40]]);
   });
 
   it("已选中且无填充的图形：内部垫一块透明命中区（外观不变），从图形内部也能拖动", async () => {

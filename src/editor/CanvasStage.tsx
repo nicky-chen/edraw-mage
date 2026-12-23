@@ -10,7 +10,7 @@ import { SceneSurface, type SurfaceStatus } from "@/rendering/SceneSurface";
 import { moveRoutes } from "@/rendering/viewportItems";
 import { usePaintFrame } from "@/rendering/paintFrame";
 import { itemTransform } from "@/rendering/SvgScene";
-import { canFrame, TextFrameOverlay, SelectionOverlay, SelectionMembers, MovePreview, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, HOVER_MARGIN } from "@/rendering/SelectionOverlay";
+import { canFrame, TextFrameOverlay, SelectionOverlay, SelectionMembers, MovePreview, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, quickAddMetrics } from "@/rendering/SelectionOverlay";
 import { PinnedLaneTitles } from "./PinnedLaneTitles";
 import { hasLanes, nextShape } from "@/lib/templateWorkspace";
 import { canSaveSymbol } from "@/lib/selectionCaps";
@@ -63,6 +63,7 @@ import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { imageFilesOf, isFileDrag, isImageFile, type ImagePick } from "@/lib/imageAssets";
 import {
+  ACTUAL_SIZE,
   gridSpacing,
   roomForHoverPorts,
   PAGE,
@@ -434,14 +435,14 @@ function PageGuides({
 }
 
 /** 悬停提示只看当前图形。切页、重新布局或快速掠过时丢弃旧响应。 */
-function HoverGlue({ id, glueOf, zoom }: { id: string; glueOf: EditorSession["glueOf"]; zoom: number }) {
+function HoverGlue({ id, glueOf, zoom, tight }: { tight: boolean; id: string; glueOf: EditorSession["glueOf"]; zoom: number }) {
   const [points, setPoints] = useState<Point[]>([]);
   useEffect(() => {
     let active = true;
     void glueOf(id).then(next => { if (active) setPoints(next); });
     return () => { active = false; };
   }, [id, glueOf]);
-  return points.length ? <GlueMarkers points={points} zoom={zoom} owner={id} /> : null;
+  return points.length ? <GlueMarkers points={points} zoom={zoom} owner={id} compact={tight} /> : null;
 }
 
 function HoverAlignment({ id, zoom }: { id: string; zoom: number }) {
@@ -1413,6 +1414,7 @@ export function CanvasStage({
   const directPick = tool === "select" && hoveredItem &&
     (multi || hoveredItem.timeline_field || !roomForHoverPorts(hoveredItem, zoom));
   const quickTarget = connecting ? focus : directPick ? undefined : hoveredItem;
+  const quickMetrics = quickAddMetrics(quickTarget?.id === focusId ? 1 : zoom / ACTUAL_SIZE);
   // 选中对象的胶点已在场景内。悬停只取当前目标，旧请求晚到不能覆盖新目标。
   const glueOwner = view.quickLink && !directPick && !editing && !connecting && !scene?.gesture_token &&
     !frameTool && !pathTool && tool !== "ports" && hovered !== focusId ? hovered : null;
@@ -2289,7 +2291,7 @@ export function CanvasStage({
     if (!item) return;
     const box = item.paint_bounds;
     const point = toDoc(event);
-    const margin = HOVER_MARGIN / zoom;
+    const margin = quickMetrics.margin / zoom;
     const inside =
       point.x >= (box?.min_x ?? item.x) - margin &&
       point.x <= (box?.max_x ?? item.x + item.width) + margin &&
@@ -2779,7 +2781,7 @@ export function CanvasStage({
                   tool === "select" && !spaceHeld && scene &&
                   quickTarget?.kind === "shape" && !scene.gesture_token &&
                   !quickTarget.locked && !quickTarget.table_cell && !quickTarget.protection?.connect &&
-                  !editing && <QuickAdd item={quickTarget} compact={connecting} zoom={zoom} />}
+                  !editing && <QuickAdd metrics={quickMetrics} item={quickTarget} compact={connecting} zoom={zoom} />}
                 {scene && (
                   <PageGuides
                     scene={scene}
@@ -2811,7 +2813,7 @@ export function CanvasStage({
                   </SelectionDuringPreview>
                 )}
                 {glueOwner && (
-                  <HoverGlue key={"glue-" + glueOwner} id={glueOwner} glueOf={session.glueOf} zoom={zoom} />
+                  <HoverGlue tight={view.actionButton && quickMetrics.tight} key={"glue-" + glueOwner} id={glueOwner} glueOf={session.glueOf} zoom={zoom} />
                 )}
                 {scene && !editing && !frameTool && !pathTool && selectedConnector && (
                   <ConnectorHandles

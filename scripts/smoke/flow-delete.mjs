@@ -136,6 +136,26 @@ try {
     await check([]);
     await key("Escape", "selection_set");
     await check([]);
+    // 小窗口整页显示时，快速添加不能挡住「在线支付」上下两个节点的文字。
+    await p.getByRole("tab", { name: "视图", exact: true }).click();
+    await p.getByRole("button", { name: "缩放预设", exact: true }).click();
+    await p.getByRole("option", { name: "25%", exact: true }).click();
+    await p.waitForFunction(() =>
+      Math.abs(document.querySelector('[data-canvas="page"]').getScreenCTM().a - 1 / 3) < 0.00005,
+    );
+    await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const payment = empty.items.find(item => item.raw_text === "在线支付");
+    const [px, py] = await page.evaluate((el, item) => {
+      const pt = new DOMPoint(item.x + item.width / 2, item.y + item.height / 2)
+        .matrixTransform(el.getScreenCTM());
+      return [pt.x, pt.y];
+    }, payment);
+    await p.mouse.move(px, py, {steps: 12});
+    await p.locator("[data-glue]").nth(3).waitFor();
+    const top = await p.locator("[data-hover-frame]").evaluate(el => el.getBoundingClientRect().top);
+    const arrow = await p.locator('[data-quick-add="0"]').boundingBox();
+    assert(Math.abs(top - arrow.y - arrow.height / 2 - 12.5) < 0.1, JSON.stringify({top, arrow}));
+    assert(Math.abs(arrow.height - 12) < 0.1);
     assert.deepEqual(errors, []);
     console.log(native ? "GPU" : "SVG", "删除、撤销、重做、恢复全页流向通过");
   });
