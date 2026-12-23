@@ -13,6 +13,7 @@
 //! 那个障碍是这次的背景，不绕。
 
 pub mod edit;
+pub(crate) mod parallel;
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -632,7 +633,7 @@ fn route_with_clearance(
     search(true).or_else(|| search(false))
 }
 
-/// 自环：两端钉在同一个元素上的直角连接线。从起点沿出线方向走出去 [`SELF_LOOP_REACH`]，
+/// 自环：两端钉在同一个元素上的直角连接线。从起点沿出线方向走出去 30 pt，
 /// 绕到终点的出线方向上再回来——不从这个元素中间穿过去。
 pub fn self_loop(
     start: Point,
@@ -641,17 +642,30 @@ pub fn self_loop(
     end_dir: Point,
     bounds: Bounds,
 ) -> Vec<Point> {
-    /// 自环伸出去的距离（pt）。
-    const SELF_LOOP_REACH: f64 = 30.0;
+    loop_with_reach(start, start_dir, end, end_dir, bounds, 30.)
+}
+
+fn loop_with_reach(
+    start: Point,
+    start_dir: Point,
+    end: Point,
+    end_dir: Point,
+    bounds: Bounds,
+    reach: f64,
+) -> Vec<Point> {
     let a = axis_dir(start_dir);
     let b = axis_dir(end_dir);
-    let p1 = start.add(a.scale(SELF_LOOP_REACH));
-    let p2 = end.add(b.scale(SELF_LOOP_REACH));
+    let p1 = start.add(a.scale(reach));
+    let p2 = end.add(b.scale(reach));
     let mut points = vec![start];
-    if a.dot(b) > 0.5 {
-        // 同一侧：U 形
-        points.push(p1);
-        points.push(Point::new(p1.x, p2.y));
+    if start.dist(end) < EPS && a.dot(b) > 0.5 {
+        let side = Point::new(-a.y, a.x).scale(reach - 10.);
+        let inner = start.add(a.scale(EXIT_STUB));
+        points.extend([p1, p1.add(side), inner.add(side), inner]);
+    } else if a.dot(b) > 0.5 {
+        // 同一侧的两端可能不等高（或不等宽），沿较外侧的端口对齐。
+        let far = p1.dot(a).max(p2.dot(a));
+        points.extend([p1, p2].map(|p| p.add(a.scale(far - p.dot(a)))));
     } else if a.dot(b).abs() < 0.5 {
         // 相邻的两边：拐一个角
         points.push(p1);
@@ -664,12 +678,15 @@ pub fn self_loop(
         points.push(corner);
         points.push(p2);
     } else {
-        // 相对的两边：从元素的上方绕过去
-        let above = bounds.min_y - SELF_LOOP_REACH;
-        points.push(p1);
-        points.push(Point::new(p1.x, above));
-        points.push(Point::new(p2.x, above));
-        points.push(p2);
+        // 左右端口从上方绕行，上下端口从右侧绕行。
+        let around = |p: Point| {
+            if a.x != 0. {
+                Point::new(p.x, bounds.min_y - reach)
+            } else {
+                Point::new(bounds.max_x + reach, p.y)
+            }
+        };
+        points.extend([p1, around(p1), around(p2), p2]);
     }
     points.push(end);
     cleanup_polyline(points)

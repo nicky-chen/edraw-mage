@@ -612,7 +612,14 @@ fn scene_frame(
             }
             _ => (None, None),
         };
+        let (parallel_count, can_reset_route) = if editor.gesture.is_none() {
+            crate::engine::routing::parallel::options(page, &selected)
+        } else {
+            (None, None)
+        };
         Some(SelectionBox {
+            parallel_count,
+            can_reset_route,
             bound_ends,
             bend_handle,
             link_handles: None,

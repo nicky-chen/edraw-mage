@@ -383,6 +383,12 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub structure: Option<super::structure::Info>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub parallel_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_reset_route: Option<bool>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -795,6 +801,10 @@ pub enum ArrangeAction {
         parent: String,
         promote: bool,
     },
+    SeparateLines {
+        spacing: u8,
+    },
+    ResetRoute,
 }
 
 /// 排列的参照物：选择集的包围盒，或整页。

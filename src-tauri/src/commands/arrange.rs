@@ -547,6 +547,18 @@ fn plan_arrange(
         .map(|element| element.base().id.as_str())
         .collect();
     let change = match action {
+        ArrangeAction::SeparateLines { .. } | ArrangeAction::ResetRoute => {
+            let targets: Vec<_> = page
+                .elements
+                .iter()
+                .filter(|e| all_ids.contains(e.base().id.as_str()))
+                .collect();
+            let spacing = match action {
+                ArrangeAction::SeparateLines { spacing } => Some(spacing),
+                _ => None,
+            };
+            crate::engine::routing::parallel::edit(page, &targets, spacing)?
+        }
         ArrangeAction::SetBranchFold {
             ref source,
             upstream,
