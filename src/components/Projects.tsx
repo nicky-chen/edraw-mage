@@ -234,6 +234,21 @@ export function Records({
   const [rows, setRows] = useState<Row[]>([]);
   const [name, setName] = useState(title ?? "");
   const [rename, setRename] = useState("");
+  const renameOrigin = useRef<HTMLButtonElement | null>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (rename) {
+      nameInput.current?.focus();
+      nameInput.current?.select();
+    } else if (renameOrigin.current) {
+      renameOrigin.current.focus();
+      renameOrigin.current = null;
+    }
+  }, [rename]);
+  function cancelRename() {
+    setRename("");
+    setName(title ?? "");
+  }
   const [remove, setRemove] = useState("");
   const [error, setError] = useState("");
   const available = !!files;
@@ -295,7 +310,14 @@ export function Records({
         >
           <input
             className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-sm"
+            ref={nameInput}
             aria-label={t("project.name")}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !rename || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.stopPropagation();
+              cancelRename();
+            }}
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={100}
@@ -304,10 +326,7 @@ export function Records({
             <Button
               type="button"
               variant="ghost"
-              onClick={() => {
-                setRename("");
-                setName(title ?? "");
-              }}
+              onClick={cancelRename}
             >
               {t("common.cancel")}
             </Button>
@@ -341,7 +360,8 @@ export function Records({
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => {
+            onClick={(event) => {
+              renameOrigin.current = event.currentTarget;
               setRename(id);
               setName(label);
             }}

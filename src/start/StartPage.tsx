@@ -369,9 +369,15 @@ export function StartPage({
   const [large, setLarge] = useState(false);
   const [previewSet, setPreviewSet] = useState<CardItem[]>([]);
   const [personal, setPersonal] = useState(false);
+  const personalSwitch = useRef<HTMLButtonElement>(null);
+  function switchPersonal(open: boolean) {
+    setPersonal(open);
+    requestAnimationFrame(() => personalSwitch.current?.focus());
+  }
   /** 正在打开的模板；null 表示没有在打开。 */
   const [previewId,setPreviewId] = useState<string | null>(null);
   const previewTrigger = useRef<HTMLButtonElement | null>(null);
+  const previewBar = useRef<HTMLDivElement>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const featuredRef = useRef<HTMLDivElement>(null);
@@ -479,16 +485,37 @@ export function StartPage({
   };
   useEffect(() => {
     if (!preview) return;
-    const turn = (e:globalThis.KeyboardEvent) => {
-      if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
-      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const dialog = previewBar.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!dialog) return;
+    const turn = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      const active = document.activeElement;
+      if (e.key === "Tab") {
+        const controls = dialog.querySelectorAll<HTMLElement>('button:enabled, [tabindex="0"]');
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (active === dialog || !dialog.contains(active) || active === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first)?.focus();
+        }
+        return;
+      }
+      // 放大图面自身可以滚动，不能把横向滚动误当作翻页。
+      if (active?.hasAttribute("data-preview-scroll") || e.shiftKey) return;
+      let next: string | undefined;
+      switch (e.key) {
+        case "Home": next = gallery.find(item => item.id !== compare?.id)?.id; break;
+        case "End": next = [...gallery].reverse().find(item => item.id !== compare?.id)?.id; break;
+        case "ArrowLeft": next = previousId; break;
+        case "ArrowRight": next = nextId; break;
+        default: return;
+      }
       e.preventDefault();
-      const next = e.key === "ArrowLeft" ? previousId : nextId;
       if (next) setPreviewId(next);
     };
-    window.addEventListener("keydown",turn);
-    return () => window.removeEventListener("keydown",turn);
-  }, [previousId, preview, nextId]);
+    window.addEventListener("keydown", turn);
+    return () => window.removeEventListener("keydown", turn);
+  }, [previousId, preview, nextId, gallery, compare]);
 
   const clearSearch = () => {
     setQuery("");
@@ -790,7 +817,8 @@ export function StartPage({
                   type="button"
                   title={t("start.back")}
                   aria-label={t("start.back")}
-                  onClick={() => setPersonal(false)}
+                  ref={personalSwitch}
+                  onClick={() => switchPersonal(false)}
                   className="flex h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-secondary"
                 >
                   <Icon name="back" size={16} />
@@ -846,7 +874,8 @@ export function StartPage({
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setPersonal(true)}
+                  ref={personalSwitch}
+                  onClick={() => switchPersonal(true)}
                   className="flex items-center gap-1 text-xs text-foreground hover:text-primary"
                 >
                   <Icon name="template" size={14} />
@@ -897,7 +926,7 @@ export function StartPage({
       </main>
       {preview && <Modal title={templateName(t,preview.id)} onClose={closePreview}
         className="h-5/6 max-h-full w-4/5 max-w-5xl">
-        <div className="flex items-center justify-end gap-2 border-b border-border px-3 py-2">
+        <div ref={previewBar} className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-3 py-2">
           <StarButton name={templateName(t,preview.id)} saved={saved.includes(preview.id)} toggle={()=>toggleFavorite(preview.id)}/>
           {gallery.length > 1 && <Button size="sm" variant="outline" aria-pressed={!!compare}
             onClick={()=>{
@@ -920,7 +949,10 @@ export function StartPage({
             {[...(compare ? [compare] : []),preview].map((summary,index)=>(
               <div key={index} className="flex min-h-0 min-w-0 flex-1 flex-col rounded-md bg-background p-2">
                 {compare && <div className="text-center text-xs font-medium">{templateName(t,summary.id)}</div>}
-                <div key={summary.id} tabIndex={large ? 0 : undefined} className="min-h-0 flex-1 overflow-auto">
+                <div key={summary.id} tabIndex={large ? 0 : undefined} data-preview-scroll={large || undefined}
+                  aria-label={large ? templateName(t, summary.id) : undefined}
+                  role={large ? "region" : undefined}
+                  className="min-h-0 flex-1 overflow-auto focus-visible:ring-2 focus-visible:ring-primary">
                   <div className={large ? "template-magnified" : "h-full"}>
                     <Thumbnail summary={summary}/>
                   </div>
