@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { chromium, webkit } from "playwright-core";
+import { withBridge, useSvgFixture } from "./bridge.mjs";
+const browser =
+  process.env.EM_BROWSER === "webkit"
+    ? await webkit.launch({ executablePath: process.env.EM_WEBKIT_EXECUTABLE })
+    : await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+try {
+  for (const [lang, width, height] of [
+    ["zh", 1440, 900],
+    ["zh-TW", 960, 620],
+    ["en", 820, 520],
+  ]) {
+    await withBridge(":memory:", async (call, url) => {
+      await useSvgFixture(call);
+      const t = JSON.parse(readFileSync("src/i18n/locales/" + lang + ".json", "utf8"));
+      const doc = await call("doc_new", { title: "Left rail" });
+      const data_url =
+        "data:image/svg+xml;base64," +
+        Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="16"/></svg>',
+        ).toString("base64");
+      await call("image_insert", {
+        x: doc.page.width / 2,
+        y: doc.page.height / 2,
+        data_url,
+        zoom: 1,
+        name: "dot.svg",
+      });
+      const p = await browser.newPage({
+        locale: lang === "zh" ? "zh-CN" : lang,
+        viewport: { width, height },
+      });
+      p.setDefaultTimeout(5000);
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
+      const scene = () => call("scene_get", { zoom: 1 });
+      const rail = p.getByRole("navigation", { name: t.rail.nav });
+      const button = (name, scope = rail) => scope.getByRole("button", { name, exact: true });
+      const canvas = p.locator("[data-canvas-viewport]");
+      const focused = async (locator) =>
+        assert(
+          await locator.evaluate((el) => el === document.activeElement),
+          await p.evaluate(() => document.activeElement.outerHTML.slice(0, 125)),
+        );
+      const fire = async (cmd, action) => {
+        const response = p.waitForResponse((res) => res.url().endsWith("/ipc/" + cmd));
+        await action();
+        const res = await response;
+        assert(res.ok(), await res.text());
+        return res.json();
+      };
+      await p.goto(url);
+      await p.locator('[data-doc-id="' + doc.doc.id + '"]').click();
+      await canvas.waitFor();
+      await p.locator('[data-canvas="content"] [data-element-id]').first().click();
+      const original = await scene();
+      assert.equal(original.selection.ids.length, 1);
+      const tiles = [
+        ["template", t.template.order, "template_insert"],
+        ["symbols", t.shape.rectangle, "element_insert"],
+        ["text", t.rail.styles.body, "text_insert"],
+        ["image", t.rail.image + " 1", "image_insert"],
+        ["icon", t.rail.icons.mail, "image_insert"],
+        ["sticker", t.rail.icons.heart, "image_insert"],
+        ["chart", t.template.chart_bar, "template_insert"],
+        ["component", t.ribbon.table + " 3 × 3", "table_insert"],
+      ];
+      await button(t.rail.symbols).press("End");
+      await focused(button(t.rail.component));
+      await p.keyboard.press("Home");
+      for (const [key, label, cmd] of tiles) {
+        console.log(lang, key);
+        const tab = button(t.rail[key]);
+        await focused(tab);
+        await p.keyboard.press("Enter");
+        const pane = p.locator('aside[data-pane="' + key + '"]');
+        await pane.waitFor();
+        await button(t.rail.collapse).click();
+        await pane.waitFor({ state: "detached" });
+        await button(t.rail.expand).click();
+        await pane.waitFor();
+        const search = pane.getByRole("searchbox");
+        await tab.press("ArrowRight");
+        await focused(search);
+        if (key === "chart") await pane.getByRole("textbox").fill("2 3 7");
+        await search.fill("absentXYZ123");
+        assert.equal(await pane.locator("button[draggable=true]:visible").count(), 0);
+        await search.press("ArrowDown");
+        await focused(search);
+        await search.press("Escape");
+        assert.equal(await search.inputValue(), "");
+        if (key === "chart") assert.equal(await pane.getByRole("textbox").inputValue(), "2 3 7");
+        await search.fill(label);
+        const tile =
+          key === "symbols"
+            ? pane.locator('[data-symbol-id="rectangle"]').first()
+            : button(label, pane).first();
+        await tile.waitFor();
+        await search.press("ArrowDown");
+        await p.keyboard.press("End");
+        await p.keyboard.press("Home");
+        await focused(tile);
+        // 符号的详情提示先接收一次 Esc，焦点仍留在缩略图。
+        if (key === "symbols" && (await tile.getAttribute("aria-describedby"))) {
+          await p.keyboard.press("Escape");
+          await focused(tile);
+        }
+        await p.keyboard.press("Escape");
+        await focused(search);
+        await search.press("ArrowDown");
+        await focused(tile);
+        if (key === "template") {
+          await p.keyboard.press("ArrowRight");
+          await p.keyboard.press("Delete");
+          await focused(tile);
+          const untouched = await scene();
+          assert.deepEqual(untouched.items, original.items);
+          assert.deepEqual(untouched.selection.ids, original.selection.ids);
+        }
+        for (const drag of [false, true]) {
+          const inserted = await fire(cmd, async () => {
+            if (!drag) await p.keyboard.press("Enter");
+            else {
+              await tile.scrollIntoViewIfNeeded();
+              const box = await canvas.boundingBox();
+              const from = await tile.boundingBox();
+              await p.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+              await p.mouse.down();
+              await p.mouse.move(box.x + box.width * 0.68, box.y + box.height * 0.55, {
+                steps: 15,
+              });
+              await p.mouse.move(box.x + box.width * 0.69, box.y + box.height * 0.55);
+              await p.mouse.up();
+            }
+          });
+          assert(inserted.items.length > original.items.length);
+          assert.equal(inserted.history.undo.length, (original.history?.undo.length ?? 0) + 1);
+          if (key === "text") {
+            const editor = canvas.locator("[contenteditable=true]");
+            await editor.waitFor();
+            await p.keyboard.insertText("Body");
+            const typed = await fire("text_commit", () => p.keyboard.press("Escape"));
+            await editor.waitFor({ state: "hidden" });
+            assert.equal(typed.items.at(-1).raw_text, "Body");
+            const beforeText = await fire("undo", () => button(t.qat.undo, p).first().click());
+            assert.deepEqual(beforeText.items, inserted.items);
+          }
+          const undone = await fire("undo", () => button(t.qat.undo, p).first().click());
+          assert.deepEqual(undone.items, original.items);
+        }
+        await tab.press("ArrowDown");
+      }
+      await focused(button(t.rail.template));
+      assert.deepEqual((await scene()).items, original.items);
+      assert.deepEqual(errors, []);
+      await p.close();
+      console.log(lang, width, height, "八栏切换、收展、搜索、键盘插入、拖放与一步撤销通过");
+    });
+  }
+} finally {
+  await browser.close();
+}

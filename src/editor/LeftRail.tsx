@@ -4,7 +4,15 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
 export type RailItemId =
-  "outline" | "template" | "symbols" | "text" | "image" | "icon" | "sticker" | "chart" | "component";
+  | "outline"
+  | "template"
+  | "symbols"
+  | "text"
+  | "image"
+  | "icon"
+  | "sticker"
+  | "chart"
+  | "component";
 
 const RAIL_ITEMS: readonly { id: RailItemId; icon: IconName }[] = [
   { id: "template", icon: "railTemplate" },
@@ -39,6 +47,44 @@ export function LeftRail({
     <nav
       className="flex w-rail shrink-0 flex-col items-center border-r border-border bg-background"
       aria-label={t("rail.nav")}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+        const target = event.target;
+        if (!(target instanceof HTMLButtonElement)) return;
+        if (["Enter", " ", "Delete", "Backspace"].includes(event.key)) {
+          event.stopPropagation();
+          return;
+        }
+        if (!["ArrowDown", "ArrowUp", "Home", "End", "ArrowLeft", "ArrowRight"].includes(event.key))
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        const buttons = Array.from(
+          event.currentTarget.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"),
+        );
+        const index = buttons.indexOf(target);
+        if (event.key === "ArrowRight") {
+          if (index >= 0 && target.getAttribute("aria-pressed") === "true" && !collapsed) {
+            event.currentTarget.nextElementSibling
+              ?.querySelector<HTMLElement>('input[type="search"], [role="treeitem"]')
+              ?.focus();
+          }
+          return;
+        }
+        if (event.key === "ArrowLeft") return;
+        const last = buttons.length - 1;
+        const next =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? last
+              : index < 0
+                ? event.key === "ArrowDown"
+                  ? 0
+                  : last
+                : (index + (event.key === "ArrowDown" ? 1 : last)) % buttons.length;
+        buttons[next]?.focus();
+      }}
     >
       <button
         type="button"

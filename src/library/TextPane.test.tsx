@@ -107,3 +107,37 @@ describe("「文字」分栏", () => {
     }
   });
 });
+
+it("文字搜索只导航匹配项，输入法组词和画布选区互不干扰", async () => {
+  await changeLanguage("zh");
+  const insertStyledText = vi.fn();
+  render(
+    <Harness actions={{ insertStyledText }}>
+      <TextPane />
+      <div tabIndex={-1} data-canvas-viewport="" data-testid="canvas" />
+    </Harness>,
+  );
+  const search = screen.getByRole("searchbox");
+  search.focus();
+  fireEvent.change(search, { target: { value: "标题" } });
+  expect(screen.getAllByRole("button")).toHaveLength(3);
+  fireEvent.keyDown(search, { key: "ArrowDown", isComposing: true });
+  fireEvent.keyDown(search, { key: "Escape", isComposing: true });
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("标题");
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  const choices = screen.getAllByRole("button");
+  expect(choices[0]).toHaveFocus();
+  fireEvent.keyDown(choices[0], { key: "ArrowDown" });
+  expect(choices[1]).toHaveFocus();
+  fireEvent.keyDown(choices[1], { key: "End" });
+  expect(choices[2]).toHaveFocus();
+  fireEvent.keyDown(choices[2], { key: "Escape" });
+  expect(search).toHaveFocus();
+  fireEvent.keyDown(search, { key: "Escape" });
+  expect(search).toHaveValue("");
+  expect(screen.getAllByRole("button")).toHaveLength(7);
+  fireEvent.keyDown(search, { key: "Escape" });
+  expect(screen.getByTestId("canvas")).toHaveFocus();
+  expect(insertStyledText).not.toHaveBeenCalled();
+});

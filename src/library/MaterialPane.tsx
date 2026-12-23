@@ -1,3 +1,4 @@
+import { clearMaterialSearch, materialKeys } from "./materialKeys";
 import { timelineTemplates } from "@/lib/timeline";
 import { useState, useRef, useLayoutEffect, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -57,7 +58,7 @@ function ExistingImage({ href, name }: { href: string; name: string }) {
   );
 }
 
-function Images({ matches }: { matches: (s: string) => boolean }) {
+function Images({ matches, searching }: { matches: (s: string) => boolean; searching: boolean }) {
   const { t } = useTranslation();
   const { scene, insertImage, replaceImage } = useEditorActions();
   const selected = scene?.selection?.ids;
@@ -65,6 +66,9 @@ function Images({ matches }: { matches: (s: string) => boolean }) {
     selected?.length === 1 &&
     scene?.items.find((item) => item.id === selected[0] && item.kind === "image");
   const refs = [...new Set(scene?.items.flatMap((i) => (i.href ? [i.href] : [])))];
+  const results = refs
+    .map((href, index) => ({ href, name: t("rail.image") + " " + (index + 1) }))
+    .filter((item) => matches(item.name));
   return (
     <div className="space-y-3">
       <div
@@ -92,14 +96,18 @@ function Images({ matches }: { matches: (s: string) => boolean }) {
           {t("rail.replaceImage")}
         </button>
       )}
-      {refs.length > 0 && (
+      {searching && !results.length && (
+        <p role="status" className="text-center text-tertiary">
+          {t("rail.empty")}
+        </p>
+      )}
+      {results.length > 0 && (
         <>
           <h3>{t("rail.reuse")}</h3>
           <div className="grid grid-cols-2 gap-1">
-            {refs.map((href, index) => {
-              const name = t("rail.image") + " " + (index + 1);
-              return matches(name) ? <ExistingImage key={href} href={href} name={name} /> : null;
-            })}
+            {results.map(({ href, name }) => (
+              <ExistingImage key={href} href={href} name={name} />
+            ))}
           </div>
         </>
       )}
@@ -215,7 +223,7 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
   for (const c of categories ?? []) {
     const timeline = view.category === "timeline";
     if (!timeline && view.category && c.id !== view.category) continue;
-    const list = timeline ? timelineTemplates([c]) : c.subcategories[0]?.templates ?? [];
+    const list = timeline ? timelineTemplates([c]) : (c.subcategories[0]?.templates ?? []);
     for (const item of list) {
       if (pane === "chart" && !item.id.startsWith("chart_")) continue;
       if (matches(t(`template.${item.id}`))) templates.set(item.id, item);
@@ -225,25 +233,55 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
     pane === "icon" || pane === "sticker"
       ? artwork(pane === "sticker").filter((a) => matches(t(`rail.icons.${a.id}`)))
       : [];
-  const empty = <p className="p-2 text-center text-tertiary">{t("rail.empty")}</p>;
+  const components =
+    pane !== "component"
+      ? []
+      : actions.symbols.flatMap((g) => {
+          if (!g.category.startsWith("pack/") && g.category !== "frame" && g.category !== "callout")
+            return [];
+          const label = categoryName(t, g);
+          const symbols = g.symbols.filter((s) => matches(label) || matches(symbolName(t, s)));
+          return symbols.length ? [{ category: g.category, label, symbols }] : [];
+        });
+  const tableName = t("ribbon.table") + " 3 × 3";
+  const empty = (
+    <p role="status" className="p-2 text-center text-tertiary">
+      {t("rail.empty")}
+    </p>
+  );
   return (
     <aside
       aria-label={name}
       data-pane={pane}
+      onKeyDown={materialKeys}
       className="flex w-library shrink-0 flex-col gap-3 bg-background px-3 pt-4 text-xs text-foreground"
     >
       <h2 className="pl-1 text-sm font-medium">{name}</h2>
-      {pane === "chart" && <select aria-label={t("insertMenu.chartType")} className="h-7 shrink-0 rounded-sm border border-border bg-background"
-        value="" onChange={e => { if(e.target.value==="echarts")actions.openMaterials("echarts"); }}>
-        <option value="">{t("insertMenu.chart")}</option>
-        <option value="echarts">{t("insertMenu.echarts")}</option>
-      </select>}
+      {pane === "chart" && (
+        <select
+          aria-label={t("insertMenu.chartType")}
+          className="h-7 shrink-0 rounded-sm border border-border bg-background"
+          value=""
+          onChange={(e) => {
+            if (e.target.value === "echarts") actions.openMaterials("echarts");
+          }}
+        >
+          <option value="">{t("insertMenu.chart")}</option>
+          <option value="echarts">{t("insertMenu.echarts")}</option>
+        </select>
+      )}
       <input
         className="h-8 shrink-0 rounded-md bg-secondary px-2 outline-none focus:ring-1 focus:ring-primary"
         type="search"
         aria-label={t("rail.searchMaterial", { name })}
         placeholder={t("rail.searchMaterial", { name })}
         value={view.query}
+        onKeyDown={(event) =>
+          clearMaterialSearch(
+            event,
+            view.query ? () => setView({ ...view, query: "", offset: 0 }) : undefined,
+          )
+        }
         onChange={(e) => setView({ ...view, query: e.target.value, offset: 0 })}
       />
       {pane === "template" && (
@@ -267,7 +305,7 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
         onScroll={(e) => memory.set(pane, { ...view, offset: e.currentTarget.scrollTop })}
         className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-3"
       >
-        {pane === "chart" && (
+        {pane === "chart" && !query && (
           <DataChart values={view.values} change={(values) => setView({ ...view, values })} />
         )}
         {catalog &&
@@ -280,52 +318,47 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
           ) : (
             empty
           ))}
-        {pane === "image" && <Images matches={matches} />}
+        {pane === "image" && <Images matches={matches} searching={!!query} />}
         {(pane === "icon" || pane === "sticker") &&
           (art.length ? (
             <div className="grid grid-cols-4 gap-1">
-              {art.map((a) => <ArtworkTile key={a.id} item={a} />)}
+              {art.map((a) => (
+                <ArtworkTile key={a.id} item={a} />
+              ))}
             </div>
           ) : (
             empty
           ))}
         {pane === "component" && (
           <>
-            {matches(t("ribbon.table")) && (
+            {matches(tableName) && (
               <button
                 className={action}
                 {...draggableMaterial((at) => actions.insertTable(3, 3, true, at))}
                 onClick={() => actions.insertTable(3, 3, true)}
               >
-                {t("ribbon.table")} 3 × 3
+                {tableName}
               </button>
             )}
             {matches(t("qrcode.title")) && (
-              <button className={action} onClick={actions.openQrCode}>
+              <button data-material-action="" className={action} onClick={actions.openQrCode}>
                 {t("qrcode.title")}
               </button>
             )}
             {matches(t("ribbon.codeDiagram")) && (
-              <button className={action} onClick={actions.openMermaid}>
+              <button data-material-action="" className={action} onClick={actions.openMermaid}>
                 {t("ribbon.codeDiagram")}
               </button>
             )}
-            {actions.symbols.map((g) => {
-              if (
-                !g.category.startsWith("pack/") &&
-                g.category !== "frame" &&
-                g.category !== "callout"
-              )
-                return null;
-              const label = categoryName(t, g);
-              const symbols = g.symbols.filter((s) => matches(label) || matches(symbolName(t, s)));
-              return symbols.length ? (
-                <details key={g.category} open>
-                  <summary className="cursor-pointer py-2">{label}</summary>
-                  <SymbolGrid symbols={symbols} onInsert={(s) => actions.insertSymbol(s.id)} />
-                </details>
-              ) : null;
-            })}
+            {components.map(({ category, label, symbols }) => (
+              <details key={category} open>
+                <summary className="cursor-pointer py-2">{label}</summary>
+                <SymbolGrid symbols={symbols} onInsert={(s) => actions.insertSymbol(s.id)} />
+              </details>
+            ))}
+            {!components.length &&
+              ![tableName, t("qrcode.title"), t("ribbon.codeDiagram")].some(matches) &&
+              empty}
           </>
         )}
       </div>

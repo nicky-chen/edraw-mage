@@ -1,3 +1,4 @@
+import { clearMaterialSearch, materialKeys } from "./materialKeys";
 import { chartLabelKey, kinds, type ChartKind } from "@/lib/chartSpec";
 import {
   Captions,
@@ -153,7 +154,6 @@ const structureAliases = {
 };
 const scopes = ["allSymbols", "pinned", "latest", "used"] as const;
 type Scope = (typeof scopes)[number];
-const choiceSelector = "button[data-symbol-id],button[data-library-choice]";
 const deviceGroups: Record<string, string[]> = {
   networking: [
     "network_router",
@@ -576,6 +576,8 @@ export function LibraryPane({
     <aside
       className="flex w-library shrink-0 flex-col bg-background"
       aria-label={t("library.title")}
+      data-pane="symbols"
+      onKeyDown={materialKeys}
     >
       <div className="px-4">
         <label className="mt-3 flex h-8 items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary focus-within:border-primary">
@@ -583,27 +585,9 @@ export function LibraryPane({
           <input
             type="search"
             ref={searchField}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                if (query) setQuery("");
-                else if (limited) chooseScope("allSymbols");
-                else
-                  document
-                    .querySelector<HTMLElement>("[data-canvas-viewport]")
-                    ?.focus({ preventScroll: true });
-                return;
-              }
-              if (event.key !== "ArrowDown") return;
-              const first = list.current?.querySelector<HTMLButtonElement>(choiceSelector);
-              if (first) {
-                event.preventDefault();
-                event.stopPropagation();
-                first.focus();
-              }
-            }}
+            onKeyDown={(event) => clearMaterialSearch(event,
+              query ? () => setQuery("") : limited ? () => chooseScope("allSymbols") : undefined,
+            )}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -691,45 +675,6 @@ export function LibraryPane({
 
       <div
         ref={list}
-        onKeyDown={(event) => {
-          if (
-            !(event.target instanceof HTMLButtonElement) ||
-            !event.target.matches(choiceSelector) ||
-            event.altKey ||
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
-          )
-            return;
-          event.preventDefault();
-          event.stopPropagation();
-          const all = Array.from(
-            event.currentTarget.querySelectorAll<HTMLButtonElement>(choiceSelector),
-          );
-          const current = event.target;
-          const index = all.indexOf(current);
-          const grid = current.parentElement!;
-          const columns = getComputedStyle(grid).gridTemplateColumns.split(" ").length;
-          const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
-          const delta = ["ArrowUp", "ArrowDown"].includes(event.key) ? columns : 1;
-          const neighbor = all[index + (forward ? delta : -delta)];
-          const next =
-            event.key === "Home"
-              ? all[0]
-              : event.key === "End"
-                ? all.at(-1)
-                : neighbor?.parentElement === grid
-                  ? neighbor
-                  : forward
-                    ? all.slice(index + 1).find((el) => el.parentElement !== grid)
-                    : all
-                        .slice(0, index)
-                        .reverse()
-                        .find((el) => el.parentElement !== grid);
-          if (next) next.focus();
-          else if (!forward) searchField.current?.focus();
-        }}
         onScroll={(e) => {
           if (!searching && !limited) position.current = e.currentTarget.scrollTop;
         }}

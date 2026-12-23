@@ -1,4 +1,6 @@
-import {draggableMaterial} from "./materialDrag";
+import { useState } from "react";
+import { clearMaterialSearch, materialKeys } from "./materialKeys";
+import { draggableMaterial } from "./materialDrag";
 import { useTranslation } from "react-i18next";
 
 import documentColors from "@/lib/documentColors.json";
@@ -111,21 +113,41 @@ const PRESETS: readonly TextPreset[] = [
 export function TextPane() {
   const { t } = useTranslation();
   const { insertStyledText } = useEditorActions();
+  const [query, setQuery] = useState("");
+  const search = t("rail.searchMaterial", { name: t("rail.text") });
+  const visible = PRESETS.filter((preset) =>
+    t(`rail.styles.${preset.id}`).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
   return (
     <aside
       aria-label={t("rail.text")}
       className="flex w-library shrink-0 flex-col bg-background"
       data-pane="text"
+      onKeyDown={materialKeys}
     >
       <h2 className="mt-4 pl-7 pr-3.5 text-sm font-medium text-foreground">{t("rail.text")}</h2>
       <p className="mt-1 pl-7 pr-3.5 text-xs text-muted-foreground">{t("rail.textHint")}</p>
+      <input
+        type="search"
+        aria-label={search}
+        placeholder={search}
+        value={query}
+        onChange={(e) => setQuery(e.currentTarget.value)}
+        onKeyDown={(e) => clearMaterialSearch(e, query ? () => setQuery("") : undefined)}
+        className="mx-3 mt-3 h-8 shrink-0 rounded-md bg-secondary px-2 text-xs outline-none focus:ring-1 focus:ring-primary"
+      />
       <div className="ml-3 mr-0.5 mt-3 flex min-h-0 flex-col overflow-y-auto rounded-md border border-border pl-4 pr-3">
-        {PRESETS.map((preset) => (
+        {!visible.length && (
+          <p role="status" className="p-2 text-center text-xs text-tertiary">
+            {t("rail.empty")}
+          </p>
+        )}
+        {visible.map((preset) => (
           <button
             key={preset.id}
             type="button"
             data-text-preset={preset.id}
-            {...draggableMaterial(at=>insertStyledText(preset.style,preset.box,at))}
+            {...draggableMaterial((at) => insertStyledText(preset.style, preset.box, at))}
             onClick={() => insertStyledText(preset.style, preset.box)}
             className="flex min-h-10 items-center border-b border-border py-1.5 text-left text-foreground last:border-b-0 hover:bg-accent"
           >
