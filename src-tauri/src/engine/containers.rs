@@ -1,4 +1,5 @@
-//! 显式的容器归属。几何只在用户要求绑定时取一次，平移只读父子关系。
+//! 容器归属在显式绑定或自动接纳的拖放结束时写入，平移只读父子关系。
+mod drop;
 use super::{
     dto::ArrangeAction,
     geom::element_bounds,
@@ -8,7 +9,16 @@ use super::{
     protection::base_mut,
 };
 use crate::error::AppResult;
+pub(crate) use drop::{automatic, body, DropPlan};
 use std::collections::{HashMap, HashSet};
+
+pub(crate) fn lane_workspace(template: Option<&str>) -> bool {
+    template
+        .and_then(super::templates::workspace)
+        .is_some_and(|w| {
+            w.category == "flowchart" && matches!(w.subcategory.as_str(), "swimlane" | "bpmn")
+        })
+}
 
 fn frame(e: &Element) -> bool {
     matches!(e, Element::Shape(s) if s.shape == ShapeKind::Container
@@ -80,6 +90,14 @@ pub(crate) fn edit(
     }
     if count.is_none() {
         return empty();
+    }
+    if let (ArrangeAction::SetAutoMembers { on }, Element::Shape(s)) = (action, root) {
+        if s.auto_members.unwrap_or(false) == *on {
+            return empty();
+        }
+        let mut copy = s.clone();
+        copy.auto_members = Some(*on);
+        return ops::update_elements(page, &[Element::Shape(copy)]);
     }
     let mut updates = vec![];
     if matches!(action, ArrangeAction::ReleaseContents) {
@@ -230,6 +248,115 @@ mod tests {
             shape("outside", ShapeKind::Rectangle, 390., 40.),
         ];
         doc
+    }
+
+    fn auto_page() -> Page {
+        let mut page = sample().pages.remove(0);
+        for e in &mut page.elements[..2] {
+            if let Element::Shape(s) = e {
+                s.auto_members = Some(true);
+            }
+        }
+        page
+    }
+
+    fn drag(page: &mut Page, id: &str, x: f64, y: f64) -> Option<bool> {
+        let index = page
+            .elements
+            .iter()
+            .position(|e| e.base().id == id)
+            .unwrap();
+        let original = vec![page.elements[index].clone()];
+        let plan = DropPlan::build(page, &original);
+        let b = base_mut(&mut page.elements[index]);
+        b.x = x;
+        b.y = y;
+        let plan = plan?;
+        let hints = plan.hints(page);
+        assert_eq!(plan.settle(page, &original), hints.is_some());
+        hints.map(|h| h[0].1)
+    }
+
+    #[test]
+    fn drop_into_nested_then_leave_and_transfer_at_the_center_threshold() {
+        let mut page = auto_page();
+        assert_eq!(drag(&mut page, "outside", 145., 110.), Some(false));
+        assert_eq!(
+            page.elements[4].base().container_id.as_deref(),
+            Some("outer")
+        );
+        assert_eq!(drag(&mut page, "outside", 145., 150.), Some(false));
+        assert_eq!(
+            page.elements[4].base().container_id.as_deref(),
+            Some("inner")
+        );
+        assert_eq!(drag(&mut page, "outside", 286., 150.), None);
+        assert_eq!(
+            page.elements[4].base().container_id.as_deref(),
+            Some("inner")
+        );
+        assert_eq!(drag(&mut page, "outside", 325., 150.), Some(false));
+        assert_eq!(
+            page.elements[4].base().container_id.as_deref(),
+            Some("outer")
+        );
+        assert_eq!(drag(&mut page, "outside", 390., 150.), Some(true));
+        assert!(page.elements[4].base().container_id.is_none());
+    }
+
+    #[test]
+    fn detached_manual_and_locked_members_are_not_captured() {
+        let mut page = auto_page();
+        assert_eq!(drag(&mut page, "node", 165., 170.), None);
+        base_mut(&mut page.elements[4]).locked = true;
+        assert_eq!(drag(&mut page, "outside", 210., 180.), None);
+        if let Element::Shape(s) = &mut page.elements[1] {
+            s.auto_members = None;
+        }
+        assert_eq!(drag(&mut page, "peer", 150., 180.), None);
+        base_mut(&mut page.elements[2]).container_id = Some("inner".into());
+        assert_eq!(drag(&mut page, "node", 450., 180.), None);
+        assert_eq!(
+            page.elements[2].base().container_id.as_deref(),
+            Some("inner")
+        );
+    }
+
+    #[test]
+    fn library_drop_uses_innermost_frame_and_respects_legacy_and_click_insert() {
+        use crate::engine::{geom::Bounds, placement::place};
+        let mut page = auto_page();
+        page.elements.swap(0, 1);
+        let area = Bounds::from_rect(238., 205., 48., 32.);
+        assert_eq!(place(&page, area, None).2.as_deref(), Some("inner"));
+        assert!(
+            place(&page, area, Some(Bounds::from_rect(0., 0., 750., 520.)))
+                .2
+                .is_none()
+        );
+        assert!(place(&sample().pages[0], area, None).2.is_none());
+        let json = serde_json::to_string(&page).unwrap();
+        let restored: Page = serde_json::from_str(&json).unwrap();
+        assert_eq!(place(&restored, area, None).2.as_deref(), Some("inner"));
+    }
+
+    #[test]
+    fn moving_a_bound_frame_never_adopts_its_own_children() {
+        let mut page = auto_page();
+        base_mut(&mut page.elements[1]).container_id = Some("outer".into());
+        base_mut(&mut page.elements[2]).container_id = Some("inner".into());
+        let originals = with_contents(&page, vec![page.elements[1].clone()]);
+        let plan = DropPlan::build(&page, &originals).unwrap();
+        for e in &mut page.elements[1..3] {
+            base_mut(e).x += 400.;
+        }
+        assert_eq!(plan.hints(&page).unwrap().len(), 1);
+        assert!(plan.settle(&mut page, &originals));
+        assert!(page.elements[1].base().container_id.is_none());
+        assert_eq!(
+            page.elements[2].base().container_id.as_deref(),
+            Some("inner")
+        );
     }
 
     fn bind(doc: &mut Document) {

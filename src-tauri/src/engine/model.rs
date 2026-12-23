@@ -490,6 +490,10 @@ pub struct ShapeElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub gantt_header: Option<super::gantt::GanttHeader>,
+    // 旧图未设置时仅显式绑定。仅普通容器启用。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub auto_members: Option<bool>,
 }
 
 /// 自定义连接点：落在元素单位框里的比例坐标（0–1，随元素的尺寸、旋转与镜像），可以带名称。
@@ -531,6 +535,7 @@ impl ShapeElement {
             branch_restore: None,
             data_rule: None,
             gantt_header: None,
+            auto_members: None,
         }
     }
 

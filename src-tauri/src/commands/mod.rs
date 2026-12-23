@@ -622,7 +622,23 @@ fn scene_frame(
         } else {
             (None, None)
         };
+        let auto_members = if bound_members.is_some()
+            && !crate::engine::containers::lane_workspace(editor.doc.template.as_deref())
+        {
+            Some(crate::engine::containers::automatic(page, selected[0]))
+        } else {
+            None
+        };
+        let container_hints = match &editor.gesture {
+            Some(Gesture::Move {
+                containers: Some(drop),
+                ..
+            }) => drop.hints(page),
+            _ => None,
+        };
         Some(SelectionBox {
+            auto_members,
+            container_hints,
             bound_members,
             can_detach,
             parallel_count,

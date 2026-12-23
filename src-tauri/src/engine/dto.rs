@@ -395,6 +395,13 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub can_detach: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub auto_members: Option<bool>,
+    // 各落点的正文范围及是否移出。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub container_hints: Option<Vec<(Bounds, bool)>>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -814,6 +821,9 @@ pub enum ArrangeAction {
     BindContents,
     ReleaseContents,
     DetachMember,
+    SetAutoMembers {
+        on: bool,
+    },
 }
 
 /// 排列的参照物：选择集的包围盒，或整页。

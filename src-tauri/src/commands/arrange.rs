@@ -648,6 +648,7 @@ fn plan_arrange(
             crate::engine::org::set_photo(page, &movable, id, photo.clone())?
         }
         ArrangeAction::BindContents
+        | ArrangeAction::SetAutoMembers { .. }
         | ArrangeAction::ReleaseContents
         | ArrangeAction::DetachMember => crate::engine::containers::edit(page, &selected, &action)?,
         ArrangeAction::PackContainer { mode } => {

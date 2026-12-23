@@ -1,16 +1,21 @@
 //! 图库预览、落图与图片拖入共用的放置规则。
 use super::{
+    containers,
     geom::{cascade_offset, element_bounds, Bounds, Point},
     layers,
     model::{Element, Page, ShapeKind},
-    render, shapes,
+    render,
 };
 
 /// 显式拖放不给可视区。点击插入仍从可视区中心向外逐圈找空位。
-pub fn place(page: &Page, wanted: Bounds, within: Option<Bounds>) -> (Bounds, Option<Bounds>) {
+pub fn place(
+    page: &Page,
+    wanted: Bounds,
+    within: Option<Bounds>,
+) -> (Bounds, Option<Bounds>, Option<String>) {
     if within.is_none() && wanted.width() > 0. && wanted.height() > 0. {
-        if let Some((rect, body)) = in_container(page, wanted) {
-            return (rect, Some(body));
+        if let Some((rect, body, owner)) = in_container(page, wanted) {
+            return (rect, Some(body), owner);
         }
     }
     let obstacles: Vec<_> = page
@@ -22,37 +27,39 @@ pub fn place(page: &Page, wanted: Bounds, within: Option<Bounds>) -> (Bounds, Op
     (
         wanted.translate(cascade_offset(wanted, &obstacles, 20., 8., 60, within)),
         None,
+        None,
     )
 }
 
-fn in_container(page: &Page, wanted: Bounds) -> Option<(Bounds, Bounds)> {
+fn in_container(page: &Page, wanted: Bounds) -> Option<(Bounds, Bounds, Option<String>)> {
     let layer = layers::target_layer(page);
     // 从顶层向下拾取，不能把普通矩形、表格单元、泳道或符号包的内置替身当作容器。
-    let frame = page.elements.iter().rev().find_map(|e| {
-        let Element::Shape(s) = e else { return None };
-        let b = &s.base;
-        (s.shape == ShapeKind::Container
-            && b.layer_id == layer
-            && b.rotation == 0.
-            && b.group_id.is_none()
-            && s.stencil.is_none()
-            && s.outline.is_none()
-            && s.vertical_lane.is_none()
-            && s.part.is_none()
-            && s.table_cell.is_none()
-            && !layers::is_hidden(page, e)
-            && !layers::is_locked(page, e)
-            && element_bounds(b).contains_point(wanted.center()))
-        .then_some(b)
-    })?;
-    let outer = element_bounds(frame);
-    let header = frame.height * shapes::HEADER_RATIO;
-    let body = Bounds::from_rect(
-        frame.x,
-        frame.y + if frame.flip_v { 0. } else { header },
-        frame.width,
-        frame.height - header,
-    );
+    let frame = page
+        .elements
+        .iter()
+        .rev()
+        .filter(|e| {
+            let Element::Shape(s) = e else { return false };
+            let b = &s.base;
+            s.shape == ShapeKind::Container
+                && b.layer_id == layer
+                && b.rotation == 0.
+                && b.group_id.is_none()
+                && s.stencil.is_none()
+                && s.outline.is_none()
+                && s.vertical_lane.is_none()
+                && s.part.is_none()
+                && s.table_cell.is_none()
+                && !layers::is_hidden(page, e)
+                && !layers::is_locked(page, e)
+                && element_bounds(b).contains_point(wanted.center())
+        })
+        .min_by(|a, b| {
+            (a.base().width * a.base().height).total_cmp(&(b.base().width * b.base().height))
+        })?;
+    let owner = containers::automatic(page, frame).then(|| frame.base().id.clone());
+    let outer = element_bounds(frame.base());
+    let body = containers::body(frame.base());
     if body.width() < 1. || body.height() < 1. {
         return None;
     }
@@ -84,11 +91,11 @@ fn in_container(page: &Page, wanted: Bounds) -> Option<(Bounds, Bounds)> {
     for factor in [1., 0.9, 0.8, 0.7, 0.6] {
         let rect = rect_at(fit * factor);
         if let Some(free) = nearest_slot(area, rect, &occupied, pointer) {
-            return Some((free, body));
+            return Some((free, body, owner));
         }
     }
     // 满框时允许明确叠放，仍保证预览与松手的位置一致。
-    Some((rect_at(fit), body))
+    Some((rect_at(fit), body, owner))
 }
 
 /// 最近空位的纵坐标要么是指针所在行，要么紧邻一个障碍的上/下沿。
@@ -168,7 +175,8 @@ mod tests {
         let page = fixture();
         let wanted = Bounds::from_rect(185., 230., 160., 100.);
         assert_eq!(place(&page, wanted, None).0, wanted);
-        let (click, target) = place(&page, wanted, Some(Bounds::from_rect(0., 0., 1600., 1600.)));
+        let (click, target, _) =
+            place(&page, wanted, Some(Bounds::from_rect(0., 0., 1600., 1600.)));
         assert!(target.is_none());
         assert!(!click.intersects(element_bounds(page.elements[0].base())));
     }
@@ -180,7 +188,8 @@ mod tests {
             if let Element::Shape(s) = &mut page.elements[0] {
                 s.base.flip_v = flip;
             }
-            let (rect, target) = place(&page, Bounds::from_rect(-200., -100., 1000., 650.), None);
+            let (rect, target, _) =
+                place(&page, Bounds::from_rect(-200., -100., 1000., 650.), None);
             let body = target.unwrap();
             assert!(body.contains(rect));
             assert!((rect.width() / rect.height() - 1000. / 650.).abs() < 1e-8);
@@ -199,11 +208,11 @@ mod tests {
             ShapeKind::Rectangle,
         )));
         let wanted = Bounds::from_rect(640., 335., 160., 80.);
-        let (rect, target) = place(&page, wanted, None);
+        let (rect, target, _) = place(&page, wanted, None);
         assert!(target.unwrap().contains(rect));
         assert_eq!(rect.width(), 160.);
         page.default_layer.visible = false;
-        assert_eq!(place(&page, wanted, None), (wanted, None));
+        assert_eq!(place(&page, wanted, None), (wanted, None, None));
     }
 
     #[test]
@@ -224,7 +233,7 @@ mod tests {
                 ShapeKind::Rectangle,
             )));
         }
-        let (rect, target) = place(&page, Bounds::from_rect(168., 271., 160., 100.), None);
+        let (rect, target, _) = place(&page, Bounds::from_rect(168., 271., 160., 100.), None);
         assert!(target.unwrap().contains(rect));
         assert_eq!(rect, Bounds::from_rect(200., 308., 96., 60.));
         assert!(page.elements[1..]

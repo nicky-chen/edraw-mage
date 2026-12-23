@@ -62,7 +62,7 @@ pub(super) fn shape_at_insert_position(
     page: &Page,
     req: &InsertShapeRequest,
 ) -> AppResult<(ShapeElement, Option<Bounds>)> {
-    let (rect, target) = if req.exact.unwrap_or(false) {
+    let (rect, target, owner) = if req.exact.unwrap_or(false) {
         (
             drawn_rect(
                 req.x,
@@ -71,6 +71,7 @@ pub(super) fn shape_at_insert_position(
                 req.height,
                 req.square.unwrap_or(false),
             ),
+            None,
             None,
         )
     } else {
@@ -81,7 +82,7 @@ pub(super) fn shape_at_insert_position(
         )
     };
     // 符号包里的符号：先确认装载着，再按符号自己的声明建图形
-    let shape = match &req.stencil {
+    let mut shape = match &req.stencil {
         Some(key) => {
             let stencil = crate::engine::stencil::lookup(key)
                 .ok_or_else(|| AppError::NotFound(format!("符号 {key} 没有装载")))?;
@@ -102,6 +103,7 @@ pub(super) fn shape_at_insert_position(
             req.shape,
         ),
     };
+    shape.base.container_id = owner;
     Ok((shape, target))
 }
 
@@ -123,6 +125,12 @@ pub fn handle_element_insert(
         let (shape, _) = shape_at_insert_position(page, &req)?;
         // 填充色与线条色换成「默认形状」的；线形符号（括号这类）照旧不填充
         let mut shape = shape;
+        if shape.shape == ShapeKind::Container
+            && shape.stencil.is_none()
+            && !crate::engine::containers::lane_workspace(editor.doc.template.as_deref())
+        {
+            shape.auto_members = Some(true);
+        }
         if shape.style.fill.kind != FillKind::None {
             shape.style.fill.color = Some(shape_defaults.fill_color);
         }
@@ -570,6 +578,11 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 let copy = req.copy.unwrap_or(false);
                 // 只选线时独立平移，图线混选时保留绑定。
                 let originals = movable_for_a_drag(page, editor);
+                let mut containers = if copy {
+                    None
+                } else {
+                    crate::engine::containers::DropPlan::build(page, &originals)
+                };
                 if originals.is_empty() && !copy {
                     None
                 } else {
@@ -578,6 +591,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                         let index = editor.graph.borrow().get(&original.base().id).map(|e| e.0);
                         if let Some(index) = index.filter(|_| {
                             !copy
+                                && containers.is_none()
                                 && editor.gesture.is_none()
                                 && editor.graph.borrow().independent(page)
                         }) {
@@ -605,8 +619,15 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     } else {
                         originals
                     };
+                    if copy {
+                        containers = crate::engine::containers::DropPlan::build(
+                            active_page(editor)?,
+                            &originals,
+                        );
+                    }
                     let bounds = union_bounds(&presented(active_page(editor)?, &originals));
                     bounds.map(|bounds| Gesture::Move {
+                        containers,
                         anchor: point,
                         originals,
                         bounds,
@@ -1173,7 +1194,17 @@ fn complete_gesture(
                 drop_redundant_waypoint(editor, id, index);
                 finish_gesture(editor)
             }
-            Some(Gesture::Move { ref originals, .. }) => {
+            Some(Gesture::Move {
+                ref originals,
+                containers,
+                ..
+            }) => {
+                if containers.is_some_and(|drop| {
+                    drop.settle(&mut editor.doc.pages[editor.doc.active_page], originals)
+                }) {
+                    plan = None;
+                    *editor.graph.get_mut() = Default::default();
+                }
                 if crate::engine::structure::settle_device(
                     &mut editor.doc.pages[editor.doc.active_page],
                     originals,
@@ -1896,6 +1927,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
             anchor,
             originals,
             bounds,
+            ..
         } => {
             let mut delta = point.sub(anchor);
             // Shift 锁轴：只走分量大的那个方向

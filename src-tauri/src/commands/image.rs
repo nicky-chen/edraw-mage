@@ -169,8 +169,10 @@ fn display_size(pixels: PixelSize, limit: (f64, f64)) -> (f64, f64) {
 
 /// 落点与页面上已有元素挨着就挪到附近的空位（与插入图形同一个级联偏移）。
 fn avoid_existing(page: &Page, base: ElementBase, within: Option<&Bounds>) -> ElementBase {
-    let (rect, _) = crate::engine::placement::place(page, element_bounds(&base), within.copied());
+    let (rect, _, container_id) =
+        crate::engine::placement::place(page, element_bounds(&base), within.copied());
     ElementBase {
+        container_id,
         x: rect.min_x,
         y: rect.min_y,
         width: rect.width(),
@@ -222,7 +224,7 @@ pub fn handle_image_insert(
         let page = active_page(editor)?.clone();
         let (width, height) = display_size(pixels, size_limit(req.within.as_ref()));
         let base = ElementBase::new(req.x - width / 2.0, req.y - height / 2.0, width, height);
-        let element = Element::Image(ImageElement::new(
+        let mut element = Element::Image(ImageElement::new(
             avoid_existing(&page, base, req.within.as_ref()),
             asset_id.clone(),
             format.mime,
@@ -230,6 +232,7 @@ pub fn handle_image_insert(
             pixels.height,
             req.name.unwrap_or_default(),
         ));
+        crate::engine::layers::assign_target(&page, &mut element);
         let id = element.base().id.clone();
         db.insert_asset(&AssetRecord {
             id: asset_id,

@@ -2149,6 +2149,7 @@ mod tests {
                 branch_restore: None,
                 data_rule: None,
                 gantt_header: None,
+                auto_members: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2617,6 +2618,7 @@ mod tests {
                 branch_restore: None,
                 data_rule: None,
                 gantt_header: None,
+                auto_members: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2794,6 +2796,7 @@ mod tests {
                 branch_restore: None,
                 data_rule: None,
                 gantt_header: None,
+                auto_members: None,
             }));
         }
         (doc, "p1".to_string())

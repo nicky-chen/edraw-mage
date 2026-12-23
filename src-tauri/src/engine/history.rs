@@ -639,6 +639,7 @@ mod tests {
                 branch_restore: None,
                 data_rule: None,
                 gantt_header: None,
+                auto_members: None,
             }));
         }
         doc

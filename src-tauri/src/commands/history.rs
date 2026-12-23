@@ -65,6 +65,7 @@ pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind
         }),
         ArrangeAction::PackContainer { .. }
         | ArrangeAction::BindContents
+        | ArrangeAction::SetAutoMembers { .. }
         | ArrangeAction::ReleaseContents
         | ArrangeAction::DetachMember => Some(HistoryKind::Edit),
         ArrangeAction::SetCardPhoto { .. } => Some(HistoryKind::Edit),
