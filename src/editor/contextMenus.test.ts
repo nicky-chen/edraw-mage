@@ -84,7 +84,7 @@ const item = (
 
 const sceneWith = (
   items: RenderItem[],
-  selection: { ids: string[]; members?: string[]; all_locked?: boolean; grouped?: boolean; parallel_count?: number; can_reset_route?: boolean } | null,
+  selection: { ids: string[]; members?: string[]; all_locked?: boolean; grouped?: boolean; parallel_count?: number; can_reset_route?: boolean; bound_members?: number; can_detach?: boolean } | null,
 ): SceneDto =>
   ({
     doc: {
@@ -752,4 +752,19 @@ it("offers container layouts only for an enclosing selection", () => {
   if(pack.kind!=="submenu") throw new Error("expected submenu");
   pick(pack.items,"pack-grid");
   expect(arrange).toHaveBeenCalledWith({kind:"pack_container",mode:"grid"});
+});
+
+it("容器绑定和解除只采用引擎给出的资格和直接成员数", () => {
+  const arrange = vi.fn();
+  const menu = elementMenu([rect], {ids:["a"], members:["b","c"], bound_members: 1, can_detach:true}, {actions:{arrange}});
+  const pack = byId(menu, "pack-container");
+  if (pack.kind !== "submenu") throw new Error("应是子菜单");
+  pick(pack.items, "bind-contents");
+  expect(byId(menu, "release-contents").label).toBe("解除成员绑定 (1)");
+  pick(menu, "release-contents");
+  pick(menu, "detach-member");
+  expect(arrange.mock.calls).toEqual([[{kind:"bind_contents"}],[{kind:"release_contents"}],[{kind:"detach_member"}]]);
+  const outside = elementMenu([rect], {ids:["a"], bound_members: 1}, {actions:{arrange}});
+  expect(idsOf(outside)).toContain("release-contents");
+  expect(idsOf(outside)).not.toContain("pack-container");
 });

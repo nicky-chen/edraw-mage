@@ -2885,6 +2885,9 @@
   },
   "interaction": {
     "pack": "Arrange container ({{n}})",
+    "bindContents": "Bind contents",
+    "releaseContents": "Release members ({{count}})",
+    "detachMember": "Detach from container",
     "fitMembers": "Fit to contents",
     "contains": "Select fully enclosed objects only",
     "flow": "Highlight related paths",

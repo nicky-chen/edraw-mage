@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
+
+const root = mkdtempSync(join(tmpdir(), "em-container-"));
+const db = join(root, "test.db");
+const native = process.env.EM_NATIVE === "1";
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+let outer, inner, leaf, peer, external;
+const get = (s, id) => s.items.find((e) => e.id === id);
+const close = (a, b) => assert(Math.abs(a - b) < 0.1, JSON.stringify([a, b]));
+try {
+  await withBridge(db, async (call, url) => {
+    if (!native) await useSvgFixture(call);
+    const title = "嵌套容器联动";
+    const doc = await call("doc_new", { title });
+    const x = doc.page.width / 2,
+      y = doc.page.height / 2;
+    const add = async (shape, dx, dy, width, height) =>
+      (
+        await call("element_insert", {
+          shape,
+          x: x + dx,
+          y: y + dy,
+          width,
+          height,
+          exact: true,
+          zoom: 1,
+        })
+      ).selection.ids[0];
+    outer = await add("container", -210, -145, 420, 290);
+    inner = await add("container", -160, -64, 186, 148);
+    leaf = await add("rectangle", -130, -14, 88, 60);
+    peer = await add("rectangle", 66, -14, 94, 60);
+    external = await add("rectangle", 235, -9, 52, 50);
+    const connect = async (a, b) =>
+      (
+        await call("connector_insert", {
+          start: { x: x + a, y: y + 16 },
+          end: { x: x + b, y: y + 16 },
+          connector: "orthogonal",
+          zoom: 1,
+        })
+      ).selection.ids[0];
+    const wires = [await connect(-42, 66), await connect(-42, 66)];
+    const spread = await call("arrange", {
+      action: { kind: "separate_lines", spacing: 16 },
+      zoom: 1,
+    });
+    assert(wires.every((id) => get(spread, id).height >= 8));
+    const crossing = await connect(160, 235);
+    const before = await call("selection_set", { ids: [], zoom: 1 });
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1640, height: 1080 } });
+    p.setDefaultTimeout(9000);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(url);
+    await p.getByRole("tab", { name: title, exact: true }).click();
+    const paper = p.locator("[data-canvas=page]");
+    await paper.waitFor();
+    if (native)
+      await p
+        .locator('canvas[data-native-canvas="gpu"][data-current="true"]')
+        .waitFor({ timeout: 20000 });
+    const xy = (dx, dy) =>
+      paper.evaluate(
+        (el, pt) => {
+          const q = new DOMPoint(...pt).matrixTransform(el.getScreenCTM());
+          return [q.x, q.y];
+        },
+        [x + dx, y + dy],
+      );
+    const fire = async (cmd, action) => {
+      const [r] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+        action(),
+      ]);
+      assert(r.ok(), await r.text());
+      return r.json();
+    };
+    const right = async (dx, dy) => p.mouse.click(...(await xy(dx, dy)), { button: "right" });
+    const item = (name) => p.getByRole("menuitem", { name, exact: true });
+    const key = (s, cmd) => fire(cmd, () => p.keyboard.press(s));
+    const undo = () => key(mod + "+z", "undo");
+    const clear = async () => {
+      await key("Escape", "selection_set");
+      await p.locator("[data-selection]").first().waitFor({ state: "detached" });
+    };
+    await right(-185, -120);
+    const menu = item("整理容器 (3)");
+    await menu.focus();
+    await menu.press("ArrowRight");
+    const bound = await fire("arrange", () => item("绑定内部对象").click());
+    assert.equal(bound.selection.bound_members, 2);
+    assert.equal(bound.history.undo.length, before.history.undo.length + 1);
+    const step = await key("ArrowRight", "arrange");
+    const delta = get(step, outer).x - get(before, outer).x;
+    assert(delta > 0);
+    for (const id of [inner, leaf, peer]) close(get(step, id).x - get(before, id).x, delta);
+    assert.deepEqual(get(step, external), get(before, external));
+    await undo();
+    await clear();
+    await p.mouse.move(...(await xy(-185, -120)));
+    await p.mouse.down();
+    const started = p.waitForResponse((r) => r.url().endsWith("/ipc/gesture_begin"));
+    await p.mouse.move(...(await xy(-157, -86)), { steps: 6 });
+    await started;
+    await fire("gesture_end", () => p.mouse.up());
+    const moved = await call("scene_get", { zoom: 1 });
+    const dx = get(moved, outer).x - get(before, outer).x;
+    const dy = get(moved, outer).y - get(before, outer).y;
+    assert(dx > 18 && dy > 20);
+    for (const id of [inner, leaf, peer]) {
+      close(get(moved, id).x - get(before, id).x, dx);
+      close(get(moved, id).y - get(before, id).y, dy);
+    }
+    assert.deepEqual(get(moved, external), get(before, external));
+    for (const id of wires) {
+      close(get(moved, id).x - get(before, id).x, dx);
+      close(get(moved, id).y - get(before, id).y, dy);
+      assert.equal(get(moved, id).path, get(before, id).path);
+    }
+    const start = get(before, crossing).ends,
+      end = get(moved, crossing).ends;
+    close(end[0].x - start[0].x, dx);
+    close(end[0].y - start[0].y, dy);
+    assert.deepEqual(end[1], start[1]);
+    await undo();
+    await clear();
+    await right(-90, 14);
+    const detached = await fire("arrange", () => item("脱离容器").click());
+    assert(!detached.selection.can_detach);
+    await undo();
+    await clear();
+    await right(-185, -120);
+    const released = await fire("arrange", () => item("解除成员绑定 (2)").click());
+    assert.equal(released.selection.bound_members, 0);
+    await undo();
+    assert.deepEqual(errors, []);
+    await p.close();
+  });
+  await withBridge(db, async (call) => {
+    const before = await call("doc_restore", { zoom: 1 });
+    const select = (ids) => call("selection_set", { ids, zoom: 1 });
+    assert.equal((await select([outer])).selection.bound_members, 2);
+    assert.equal((await select([inner])).selection.bound_members, 1);
+    await select([outer, inner, leaf]);
+    const nudged = await call("arrange", { action: { kind: "nudge", dx: 36, dy: 24 }, zoom: 1 });
+    for (const id of [outer, inner, leaf, peer]) close(get(nudged, id).x - get(before, id).x, 36);
+    await select([outer]);
+    const copy = await call("clipboard", { action: "duplicate", zoom: 1 });
+    assert.equal(copy.selection.ids.length, 6);
+    const copiedOuter = copy.items.find(
+      (e) => copy.selection.ids.includes(e.id) && e.width === 420,
+    );
+    assert.equal((await select([copiedOuter.id])).selection.bound_members, 2);
+    const after = await call("arrange", { action: { kind: "nudge", dx: 21, dy: 10 }, zoom: 1 });
+    for (const id of copy.selection.ids) close(get(after, id).x - get(copy, id).x, 21);
+    for (const id of [outer, inner, leaf, peer, external])
+      assert.deepEqual(get(after, id), get(copy, id));
+    // 订单模板允许独立容器。泳道和业务流程模板仍由专用工具接管。
+    for (const template of ["order", "purchase", "invoice"]) {
+      await call("doc_new_from_template", { template, title: template, zoom: 1 });
+      const insert = async (shape, x, y, width, height) =>
+        (await call("element_insert", { shape, x, y, width, height, exact: true, zoom: 1 }))
+          .selection.ids[0];
+      const frame = await insert("container", 100, 100, 360, 240);
+      const member = await insert("rectangle", 165, 200, 80, 40);
+      const { selection } = await select([frame]);
+      assert.equal(selection.members?.includes(member) ?? false, template === "order");
+    }
+  });
+  console.log(
+    native ? "GPU" : "SVG",
+    "嵌套绑定、方向键、拖框、单个脱离、整框解除、撤销、重启、父子去重与副本独立通过",
+  );
+} finally {
+  await browser.close();
+  rmSync(root, { recursive: true, force: true });
+}

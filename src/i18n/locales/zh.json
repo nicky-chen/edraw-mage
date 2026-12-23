@@ -2885,6 +2885,9 @@
   },
   "interaction": {
     "pack": "整理容器 ({{n}})",
+    "bindContents": "绑定内部对象",
+    "releaseContents": "解除成员绑定 ({{count}})",
+    "detachMember": "脱离容器",
     "fitMembers": "适应内部对象",
     "contains": "仅框选完全包含的对象",
     "flow": "突出关联路径",

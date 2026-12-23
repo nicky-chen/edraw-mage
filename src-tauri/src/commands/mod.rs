@@ -647,10 +647,15 @@ fn scene_frame(
                     .as_deref()
                     .and_then(crate::engine::templates::workspace);
                 let category = workspace.as_ref().map(|w| w.category.as_str());
+                // 普通流程图也可以从图库添加独立容器。只有泳道及 BPMN 工作区由泳道工具接管。
+                let lanes = workspace.as_ref().is_some_and(|w| {
+                    w.category == "flowchart"
+                        && matches!(w.subcategory.as_str(), "swimlane" | "bpmn")
+                });
                 let standalone = matches!(selected[0],Element::Shape(s)
                     if s.shape==crate::engine::model::ShapeKind::Container
                         && s.vertical_lane.is_none() && s.stencil.is_none() && s.outline.is_none()
-                        && category!=Some("flowchart"));
+                        && !lanes);
                 if standalone || matches!(category, Some("architecture" | "network")) {
                     crate::engine::diagram_parts::enclosed(page, &selected)
                 } else {

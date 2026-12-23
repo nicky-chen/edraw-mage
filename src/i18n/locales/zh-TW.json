@@ -2885,6 +2885,9 @@
   },
   "interaction": {
     "pack": "整理容器 ({{n}})",
+    "bindContents": "綁定內部物件",
+    "releaseContents": "解除成員綁定 ({{count}})",
+    "detachMember": "脫離容器",
     "fitMembers": "符合內部物件",
     "contains": "只框選完全包含的物件",
     "flow": "突顯相關路徑",

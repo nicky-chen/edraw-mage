@@ -91,11 +91,23 @@ try {
     const [x, y] = await point();
     await p.mouse.move(x, y);
     await p.mouse.down();
-    const frame = receive("gesture_frame");
-    await p.mouse.move(x + 70, y - 30, { steps: 6 });
-    await frame;
-    await p.locator("[data-move-preview]").waitFor();
-    await verify(await call("scene_get", { zoom: 1 }), "拖动中");
+    // 高频帧会合并。等指定落点的回包，不能拿首次回包后的旧场景与下一帧动效比较。
+    for (const [dx, dy] of [[35, -15], [70, -30]]) {
+      const dest = [x + dx, y + dy];
+      const target = await page.evaluate((el, xy) => {
+        const point = new DOMPoint(...xy).matrixTransform(el.getScreenCTM().inverse());
+        return [point.x, point.y];
+      }, dest);
+      const frame = p.waitForResponse((r) => {
+        if (!r.url().endsWith("/ipc/gesture_frame")) return false;
+        const { point } = r.request().postDataJSON().req;
+        return Math.hypot(point.x - target[0], point.y - target[1]) * point.zoom < 1;
+      });
+      await p.mouse.move(...dest, { steps: 6 });
+      assert((await frame).ok());
+      await p.locator("[data-move-preview]").waitFor();
+      await verify(await call("scene_get", { zoom: 1 }), "拖动中 " + dx);
+    }
     const end = receive("gesture_end");
     await p.mouse.up();
     await verify(await (await end).json(), "松手");

@@ -302,11 +302,18 @@ export function buildElementMenu({
       disabled: false,
       onPick: actions.openLinkDialog,
     },
+    selection.can_detach &&
+      arrangeItem("detach-member", t("interaction.detachMember"), { kind: "detach_member" }),
+    !!selection.bound_members &&
+      arrangeItem("release-contents", t("interaction.releaseContents", { count: selection.bound_members }), { kind: "release_contents" }),
     !!selection.members?.length && {
       kind: "submenu",
       id: "pack-container",
       label: t("interaction.pack", {n:selection.members.length}),
       items: [
+        ...(selection.bound_members != null
+          ? [arrangeItem("bind-contents", t("interaction.bindContents"), { kind: "bind_contents" })]
+          : []),
         arrangeItem("fit-container",t("interaction.fitMembers"),{kind:"pack_container",mode:null}),
         ...(["grid","layered","tree_down","tree_right","circle"] as const).map(mode=>
           arrangeItem("pack-"+mode,t(`autoLayout.mode.${mode}`),{kind:"pack_container",mode},selection.members!.length<2)),
