@@ -20,7 +20,7 @@ use tauri::State;
 
 use crate::commands::edit::{
     abandon_gesture, after_structural_change, can_translate_line, connection_target,
-    movable_selected, with_attached_connectors,
+    movable_selected, translate_wire, with_attached_connectors,
 };
 use crate::commands::{
     active_page, commit_autosave, commit_change, commit_change_as, commit_change_with,
@@ -658,8 +658,8 @@ fn plan_arrange(
             crate::engine::layout::arrange(page, &selected, plan)?
         }
         ArrangeAction::Nudge { dx, dy } => {
-            // 没有可动元素时静默忽略：方向键在空选区上不该弹错误。两头都钉在元素上的
-            // 连接线不算可动（走向由两端的元素决定）：只选了它时微调什么都不发生。
+            // 仅选连接线时方向键精确平移，微调距离通常小于吸附半径，不自动吸回。
+            let only_wires = movable.iter().all(|e| matches!(e, Element::Connector(_)));
             // 保护清单：水平 / 垂直位置被锁的单元在那一维不动（另一维照常）
             let allow_x = unit_permissions(&movable, ProtectionAspect::X);
             let allow_y = unit_permissions(&movable, ProtectionAspect::Y);
@@ -668,7 +668,9 @@ fn plan_arrange(
                 .iter()
                 .enumerate()
                 .filter(|(_, element)| match element {
-                    Element::Connector(connector) => can_translate_line(connector, &moving),
+                    Element::Connector(connector) => {
+                        only_wires || can_translate_line(connector, &moving)
+                    }
                     _ => true,
                 })
                 .filter_map(|(index, element)| {
@@ -676,7 +678,13 @@ fn plan_arrange(
                         if allow_x(index) { dx } else { 0.0 },
                         if allow_y(index) { dy } else { 0.0 },
                     );
-                    (dx != 0.0 || dy != 0.0).then(|| ops::move_element(element, dx, dy))
+                    (dx != 0.0 || dy != 0.0).then(|| {
+                        if only_wires {
+                            translate_wire(page, element, Point::new(dx, dy))
+                        } else {
+                            ops::move_element(element, dx, dy)
+                        }
+                    })
                 })
                 .collect();
             ops::update_elements(page, &nudged)?
@@ -3635,7 +3643,7 @@ mod tests {
     }
 
     #[test]
-    fn nudging_a_connector_pinned_on_both_ends_does_nothing() {
+    fn nudging_a_connector_on_its_own_detaches_both_ends() {
         let mut state = state_with_rects(2);
         // 两个矩形 (10..50) 与 (60..100)：连接线两头钉在它们的边上
         handle_connector_insert(
@@ -3654,8 +3662,8 @@ mod tests {
         arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 5.0 });
         assert_eq!(
             state.editor.as_ref().expect("编辑器").history.depth(),
-            depth,
-            "钉住的连接线微调不留撤销记录"
+            depth + 1,
+            "整条线微调记一步撤销"
         );
     }
 

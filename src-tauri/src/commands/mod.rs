@@ -689,7 +689,10 @@ fn scene_frame(
                 None
             },
             related_lines: match selected.as_slice() {
-                [Element::Shape(shape)] if !independent && editor.gesture.is_none() => {
+                [Element::Shape(shape)]
+                    if !independent
+                        && matches!(editor.gesture, None | Some(Gesture::Move { .. })) =>
+                {
                     crate::engine::tree::related_lines(page, &shape.base.id)
                 }
                 _ => None,

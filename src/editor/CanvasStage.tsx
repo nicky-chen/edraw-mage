@@ -366,8 +366,8 @@ const DRAG_THRESHOLD = 4;
 const AFTER_PLACE_DBLCLICK_MS = 500;
 const REPEAT_CLICK_MS = 320;
 
-/** 视口拿到焦点后会滚动它的按键（方向键 / 空格 / 翻页键）：拦下来，滚动归平移状态管。 */
-const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+/** 方向键由编辑器处理微调，视口只拦截空格和翻页键的原生滚动。 */
+
 const PAGE_KEYS = new Set(["PageUp", "PageDown"]);
 
 /** 页边距线与分页符（视图选项卡「显示」组的开关）。分页符：内容伸出页面时，把邻接的「页」
@@ -2089,29 +2089,22 @@ export function CanvasStage({
     }
     const elementId = hitId;
     const routeIndex = dataAttr(target, "data-route-index");
-    const routeGesture = (item?: RenderItem, bound?: boolean[]): GestureKind | undefined => {
-      if (!item?.segments?.length || item.locked || duplicatePick(event)) return;
-      // 两头都自由时线身可直接平移，菱形和方块仍用于改线。
-      if (routeIndex === null && bound && !bound.some(Boolean)) return { kind: "move" };
-      return {
-        kind: "route_edit",
-        connector: item.id,
-        index: routeIndex === null ? null : Number(routeIndex),
-        corner: dataAttr(target, "data-route-corner") !== null,
-      };
+    // 只有明确抓住手柄时才改线。线身与图形共用整选区平移手势。
+    const routeGesture = (item?: RenderItem): GestureKind => {
+      if (item?.kind === "connector" && !item.locked && !duplicatePick(event)) {
+        if (routeIndex !== null && item.segments?.length) {
+          return { kind: "route_edit", connector: item.id, index: Number(routeIndex),
+            corner: dataAttr(target, "data-route-corner") !== null };
+        }
+        if (target.closest("[data-bend-handle]")) return { kind: "bend", connector: item.id, index: null };
+      }
+      return { kind: "move" };
     };
     if (elementId) {
       const selected = scene.selection?.ids.includes(elementId) ?? false;
       if (selected) {
         pressInSelection.current = { id: elementId, x: sample.clientX, y: sample.clientY };
-        // 多选保留整组选区。单选直角线直接调整抓住的那一段。
-        const kind: GestureKind =
-          elementId === selectedConnector?.id && !duplicatePick(event) && !selectedConnector.locked
-            ? routeGesture(selectedConnector, scene.selection?.bound_ends) ??
-              (selectedConnector.connector_kind === "freehand" || selectedConnector.connector_kind === "bezier"
-                ? { kind: "move" }
-                : { kind: "bend", connector: elementId, index: null })
-            : { kind: "move" };
+        const kind = routeGesture(selectedConnector);
         // 按住 Ctrl / Cmd 在元素上拖 = 拖出副本（只对移动手势有意义）
         pending(
           kind,
@@ -2127,7 +2120,7 @@ export function CanvasStage({
         if (waitOver()) return;
         const ids = picked?.selection?.ids ?? [];
         const single = picked && ids.length === 1 && ids[0] === elementId ? sceneItem(picked.items, elementId) : undefined;
-        pending(routeGesture(single, picked?.selection?.bound_ends) ?? { kind: "move" }, ids, duplicatePick(event));
+        pending(routeGesture(single), ids, duplicatePick(event));
       }
       return;
     }
@@ -2146,7 +2139,7 @@ export function CanvasStage({
       // 嵌套选择：框到组成员只选成员（引擎扩组前先看这个开关）
       gesture: marqueeing
         ? {kind:"marquee",...(nestedPick?{nested:true}:{}),...(view.containsOnly?{contains:true}:{})}
-        : routeGesture(picked.selection?.ids.length === 1 ? sceneItem(picked.items, picked.selection.ids[0]) : undefined, picked.selection?.bound_ends) ?? { kind: "move" },
+        : { kind: "move" },
       copy: false,
       press: point,
       selection: picked?.selection?.ids ?? [],
@@ -2546,7 +2539,7 @@ export function CanvasStage({
           ? "cursor-crosshair"
           : tool === "text" || tool==="shapeText"
             ? "cursor-text"
-            : multi && guideTarget && frame.selected.has(guideTarget) && !scene?.selection?.all_locked
+            : guideTarget && ((multi && frame.selected.has(guideTarget)) || hoveredItem?.kind === "connector") && !hoveredItem?.locked
               ? "cursor-move"
               : "";
 
@@ -2617,7 +2610,7 @@ export function CanvasStage({
               onPointerLeave={() => { hoverSeq.current++; setHovered(null); setGuideTarget(null); }}
               onDoubleClick={onDoubleClick}
               onKeyDown={(event) => {
-                if (event.key === " " || ARROW_KEYS.has(event.key) || PAGE_KEYS.has(event.key))
+                if (event.key === " " || PAGE_KEYS.has(event.key))
                   event.preventDefault();
               }}
               onContextMenu={onContextMenu}
@@ -2767,8 +2760,6 @@ export function CanvasStage({
                 {hoveredItem?.kind==="image"&&tool==="select"&&!editing&&!scene?.gesture_token&&!view.background&&<ChartPoints key={hoveredItem.id} item={hoveredItem}/>}
                 {scene && !multi && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
                   <LinkedItems scene={scene} item={hoveredItem??focus}/>}
-                {scene && view.highlightFlow && !onResumeFlow && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
-                    <DefaultFlow zoom={zoom} key={focusId} scene={scene} all={view.fullFlow} play={view.animateFlow}/>}
                 {view.pinLaneTitles && hasLanes(scene?.doc.workspace) && !editing && !view.background && (
                   <PinnedLaneTitles items={frame.visible} viewport={viewportRect(size.width,size.height,zoom,origin)} />
                 )}
@@ -2830,6 +2821,9 @@ export function CanvasStage({
                     routes={moveRoutes(original.items, scene.items, windowBounds, frame.selected)} />
                 )}
                 {scene?.selection?.branch_members && !editing && tool==="select"&& <BranchPreview scene={scene}/>}
+                {scene && view.highlightFlow && !onResumeFlow && tool==="select" && !editing &&
+                  !view.background && !scene.marquee && !scene.lasso &&
+                  <DefaultFlow zoom={zoom} scene={scene} all={view.fullFlow} play={view.animateFlow}/>}
                 {scene?.selection?.cause_preview && !scene.gesture_token && !editing && tool==="select"&& <CausePreview box={scene.selection.cause_preview}/>}
                 {scene?.selection && tool==="select"&&!editing&&!view.background&&<StructureLayer key={"structure-"+scene.selection.ids.join(",")} scene={scene} zoom={zoom} toDoc={toDoc}/>}
                 {scene?.selection?.board_target && <BoardPreview target={scene.selection.board_target} zoom={zoom}/>}

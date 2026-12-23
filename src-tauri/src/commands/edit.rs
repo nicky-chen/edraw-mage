@@ -568,7 +568,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
             GestureKind::Move => {
                 let page = active_page(editor)?;
                 let copy = req.copy.unwrap_or(false);
-                // 两头都钉在元素上的连接线不算可动：只选了它就没有手势，也不留撤销记录
+                // 只选线时独立平移，图线混选时保留绑定。
                 let originals = movable_for_a_drag(page, editor);
                 if originals.is_empty() && !copy {
                     None
@@ -1463,7 +1463,48 @@ pub(crate) fn movable_selected(page: &Page, editor: &Editor) -> Vec<Element> {
         .collect()
 }
 
-/// 手工路线随两端节点一起移动。只选了线时，固定两端的折线由专用手势调整。
+/// 独立平移从起手解出的端点和折角计算，整线移动不触发连接点吸附。
+pub(crate) fn translate_wire(page: &Page, original: &Element, delta: Point) -> Element {
+    let Element::Connector(line) = original else {
+        return ops::move_element(original, delta.x, delta.y);
+    };
+    let locked = locked_ends(line);
+    if delta == Point::ZERO || locked == [true, true] {
+        return original.clone();
+    }
+    let (start, end, _, _) = render::connector_ends(&page.elements, line);
+    let mut moved = ops::move_element(original, delta.x, delta.y);
+    let Element::Connector(wire) = &mut moved else {
+        unreachable!()
+    };
+    if !locked[0] {
+        wire.start = Endpoint::Free {
+            point: start.add(delta),
+        };
+    }
+    if !locked[1] {
+        wire.end = Endpoint::Free {
+            point: end.add(delta),
+        };
+    }
+    if wire.connector == ConnectorKind::Orthogonal
+        && locked == [false, false]
+        && (matches!(line.start, Endpoint::Port { .. })
+            || matches!(line.end, Endpoint::Port { .. }))
+    {
+        if let routing::Route::Polyline(points) = render::route_of(page, line) {
+            if points.len() > 2 {
+                wire.waypoints = points[1..points.len() - 1]
+                    .iter()
+                    .map(|point| point.add(delta))
+                    .collect();
+            }
+        }
+    }
+    moved
+}
+
+/// 图线混选时，手工路线随两端节点一起移动。
 pub(crate) fn can_translate_line(
     line: &ConnectorElement,
     moving: &std::collections::HashSet<&str>,
@@ -1480,6 +1521,9 @@ pub(crate) fn can_translate_line(
 
 fn movable_for_a_drag(page: &Page, editor: &Editor) -> Vec<Element> {
     let movable = movable_selected(page, editor);
+    if movable.iter().all(|e| matches!(e, Element::Connector(_))) {
+        return movable;
+    }
     let moving = movable.iter().map(|e| e.base().id.as_str()).collect();
     let keep: Vec<_> = movable
         .iter()
@@ -1862,6 +1906,25 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 if free_x { delta.x } else { 0.0 },
                 if free_y { delta.y } else { 0.0 },
             );
+            // 整线平移不吸附。混合选择继续让端口跟随图形。
+            if originals
+                .iter()
+                .all(|element| matches!(element, Element::Connector(_)))
+            {
+                editor.guides.clear();
+                editor.snap_glue.clear();
+                for (index, original) in originals.iter().enumerate() {
+                    let step = Point::new(
+                        if allow_x(index) { delta.x } else { 0. },
+                        if allow_y(index) { delta.y } else { 0. },
+                    );
+                    let moved =
+                        translate_wire(&editor.doc.pages[editor.doc.active_page], original, step);
+                    store_element(editor, moved);
+                }
+                editor.dirty = true;
+                return;
+            }
             // 吸附关着（参考线开关关了或按着 Alt）：指针在哪元素就在哪，不出参考线
             let tolerance = SNAP_TOLERANCE_SCREEN / zoom.max(f64::MIN_POSITIVE);
             let stationary = if modifiers.snap_allowed() {
@@ -4864,21 +4927,55 @@ mod tests {
     }
 
     #[test]
-    fn a_connector_pinned_on_both_ends_is_not_draggable() {
+    fn moving_wire_never_snaps_but_dragging_each_endpoint_reconnects() {
         let mut state = EngineState::in_memory();
         let id = doc_with_a_line(&mut state);
+        let original = connector_element_of(&state, &id);
+        let a = put_rect(&mut state, 100., 250., 100., 50.);
+        let b = put_rect(&mut state, 300., 250., 100., 50.);
         select_only(&mut state, &id);
-        let depth = state.editor.as_ref().expect("编辑器").history.depth();
-        begin(&mut state, GestureKind::Move, 250.0, 125.0);
-        assert!(
-            state.editor.as_ref().expect("编辑器").gesture.is_none(),
-            "两头都钉住的连接线不开拖动手势"
-        );
-        handle_gesture_end(&mut state, at(260.0, 135.0)).expect("收尾");
+        begin(&mut state, GestureKind::Move, 250., 125.);
+        let moved = handle_gesture_end(&mut state, at(280., 185.)).unwrap();
+        let item = moved.items.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(item.ends, [Point::new(230., 185.), Point::new(330., 185.)]);
+        assert_eq!(moved.selection.unwrap().bound_ends.unwrap(), [false, false]);
+        begin(&mut state, GestureKind::Move, 280., 185.);
+        handle_gesture_end(&mut state, at(252., 273.)).unwrap();
+        let free = connector_element_of(&state, &id);
         assert_eq!(
-            state.editor.as_ref().expect("编辑器").history.depth(),
-            depth
+            free.start,
+            Endpoint::Free {
+                point: Point::new(202., 273.)
+            }
         );
+        assert_eq!(
+            free.end,
+            Endpoint::Free {
+                point: Point::new(302., 273.)
+            }
+        );
+        begin(&mut state, GestureKind::Move, 252., 273.);
+        let exact = handle_gesture_end(&mut state, at(250., 275.)).unwrap();
+        assert_eq!(exact.selection.unwrap().bound_ends.unwrap(), [false, false]);
+        for (start_side, x) in [(true, 200.), (false, 300.)] {
+            begin(
+                &mut state,
+                GestureKind::Endpoint {
+                    connector: id.clone(),
+                    start_side,
+                },
+                x,
+                275.,
+            );
+            handle_gesture_end(&mut state, at(x + 2., 273.)).unwrap();
+        }
+        let line = connector_element_of(&state, &id);
+        assert!(matches!(line.start,Endpoint::Port{element_id,..} if element_id==a));
+        assert!(matches!(line.end,Endpoint::Port{element_id,..} if element_id==b));
+        for _ in 0..5 {
+            handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        }
+        assert_eq!(connector_element_of(&state, &id), original);
     }
 
     #[test]
@@ -5952,7 +6049,7 @@ mod tests {
     }
 
     #[test]
-    fn a_freehand_curve_pinned_on_both_ends_moves_only_its_samples() {
+    fn dragging_a_freehand_curve_detaches_and_moves_its_samples() {
         let mut state = EngineState::in_memory();
         handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
         let a = put_rect(&mut state, 100.0, 100.0, 100.0, 100.0);
@@ -5984,7 +6081,7 @@ mod tests {
             .elements
             .push(Element::Connector(connector));
         select_only(&mut state, &id);
-        // 两头都钉在元素上的连接线，别的线型没有可拖的东西；自由曲线的线身照拖——挪的是采样点
+        // 只选自由曲线时两端与采样点一起走。
         begin(&mut state, GestureKind::Move, 300.0, 220.0);
         handle_gesture_end(
             &mut state,
@@ -5992,15 +6089,15 @@ mod tests {
         )
         .expect("收尾");
         let line = connector_element_of(&state, &id);
-        assert_eq!(line.start, pinned(&a, 1));
-        assert_eq!(line.end, pinned(&b, 3));
+        assert!(matches!(line.start, Endpoint::Free { .. }));
+        assert!(matches!(line.end, Endpoint::Free { .. }));
         assert_eq!(
             samples_of(&state, &id),
             vec![(260.0, 155.0), (310.0, 225.0), (360.0, 155.0)]
         );
         let (start, end, _, _) = render::connector_ends(&page(&state).elements, &line);
-        assert_eq!(xy(&start), (200.0, 150.0));
-        assert_eq!(xy(&end), (400.0, 150.0));
+        assert_eq!(xy(&start), (210.0, 155.0));
+        assert_eq!(xy(&end), (410.0, 155.0));
     }
 
     #[test]

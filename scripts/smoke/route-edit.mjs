@@ -31,9 +31,17 @@ try {
       });
     }
     // 额外图形留在框外，区分部分选择和全选。
-    const outside = (await call("element_insert", {
-      shape: "rectangle", x: x - 36, y: y - 140, width: 72, height: 44, exact: true, zoom,
-    })).selection.ids[0];
+    const outside = (
+      await call("element_insert", {
+        shape: "rectangle",
+        x: x - 36,
+        y: y - 140,
+        width: 72,
+        height: 44,
+        exact: true,
+        zoom,
+      })
+    ).selection.ids[0];
     const start = { x: x - 120, y },
       end = { x: x + 120, y };
     const line = (await call("connector_insert", { start, end, connector: "orthogonal", zoom }))
@@ -80,10 +88,12 @@ try {
       return scene();
     };
     const initial = await scene();
-    const memberCount = async (count) => p.waitForFunction(
-      n => document.querySelectorAll("[data-selection-member]").length === n, count,
-      { timeout: 3000 },
-    );
+    const memberCount = async (count) =>
+      p.waitForFunction(
+        (n) => document.querySelectorAll("[data-selection-member]").length === n,
+        count,
+        { timeout: 3000 },
+      );
     const click = async (dx, dy) => {
       const picked = response("selection_pick");
       await p.mouse.click(...(await xy(dx, dy)));
@@ -100,7 +110,7 @@ try {
     await p.mouse.move(...(await xy(132, -44)));
     await p.mouse.down();
     await p.mouse.move(...(await xy(218, 48)), { steps: 6 });
-    await p.locator("[data-marquee]").waitFor({state: "attached"});
+    await p.locator("[data-marquee]").waitFor({ state: "attached" });
     await memberCount(2);
     const finish = response("gesture_end");
     await p.mouse.up();
@@ -131,10 +141,17 @@ try {
     const border = p.locator("[data-selection-border]");
     await border.waitFor();
     const top = partial.selection.geometry.bounds.min_y - y;
-    for (const [dx, dy] of [[-156, 0], [33, 0], [57, top]]) {
+    for (const [dx, dy] of [
+      [-156, 0],
+      [33, 0],
+      [57, top],
+    ]) {
       const translated = await drag([dx, dy], [dx + 28, dy + 36]);
       assert.deepEqual(translated.selection.ids, partial.selection.ids);
-      assert.deepEqual(translated.items.find(i => i.id === outside), initial.items.find(i => i.id === outside));
+      assert.deepEqual(
+        translated.items.find((i) => i.id === outside),
+        initial.items.find((i) => i.id === outside),
+      );
       for (const [index, original] of [start, end].entries()) {
         const pt = item(translated).ends[index];
         assert(Math.abs(pt.x - original.x - 28) < 2 && Math.abs(pt.y - original.y - 36) < 2);
@@ -152,7 +169,32 @@ try {
     assert.deepEqual((await scene()).selection, initial.selection);
     await p.mouse.move(...(await xy(0, -70)));
     await segments.waitFor({ state: "hidden" });
-    const bent = await drag([-64, 0], [-35, 86]);
+    // 抓线身平移整条线，双方脱开，拖回两个端口附近仍保持自由。只有菱形调整线段。
+    const detached = await drag([-64, 0], [-35, 86]);
+    assert.deepEqual(detached.selection.bound_ends, [false, false]);
+    assert.equal(item(detached).segments.length, 1);
+    for (const [i, from] of [start, end].entries()) {
+      assert(Math.abs(item(detached).ends[i].x - from.x - 29) < 1);
+      assert(Math.abs(item(detached).ends[i].y - from.y - 86) < 1);
+    }
+    const reverted = await drag([-35, 86], [-12, 140], true);
+    assert.deepEqual(item(reverted).ends, item(detached).ends);
+    const restored = await drag([-35, 86], [-63, 2]);
+    assert.deepEqual(restored.selection.bound_ends, [false, false]);
+    for (const [i, from] of [start, end].entries()) {
+      assert(Math.abs(item(restored).ends[i].x - from.x - 1) < 1);
+      assert(Math.abs(item(restored).ends[i].y - from.y - 2) < 1);
+    }
+    await key(mod + "+z", "undo");
+    assert.deepEqual(item(await scene()).ends, item(detached).ends);
+    await key(mod + "+Shift+z", "redo");
+    assert.deepEqual(item(await scene()).ends, item(restored).ends);
+    await key(mod + "+z", "undo");
+    await key(mod + "+z", "undo");
+    assert.deepEqual(item(await scene()).ends, [start, end]);
+    await p.mouse.move(...(await xy(-50, 0)));
+    await segments.first().waitFor();
+    const bent = await drag([0, 0], [29, 86]);
     assert.deepEqual(item(bent).ends, [start, end]);
     assert.equal(item(bent).segments.length, 5);
     await corners.nth(3).waitFor();
@@ -188,6 +230,17 @@ try {
     assert(Math.abs(c.x - x - left - 25) < 2 && Math.abs(c.y - y - middle - 28) < 2);
     assert.deepEqual(item(changed).ends, [start, end]);
     const mid = item(changed).segments[2].midpoint;
+    const loose = await drag([mid.x - x - 25, mid.y - y], [mid.x - x - 3, mid.y - y + 50]);
+    assert.deepEqual(loose.selection.bound_ends, [false, false]);
+    assert.equal(item(loose).segments.length, item(changed).segments.length);
+    for (const [i, segment] of item(changed).segments.entries()) {
+      const moved = item(loose).segments[i];
+      assert(Math.abs(moved.start.x - segment.start.x - 22) < 2);
+      assert(Math.abs(moved.start.y - segment.start.y - 50) < 2);
+    }
+    await key(mod + "+z", "undo");
+    assert.deepEqual(item(await scene()).segments, item(changed).segments);
+    await corners.first().waitFor();
     const canceled = await drag([mid.x - x, mid.y - y], [mid.x - x, 65], true);
     assert.deepEqual(item(canceled).segments, item(changed).segments);
     await key(mod + "+z", "undo");

@@ -23,7 +23,7 @@ import type { StructurePreview } from "@/lib/types/bindings/StructurePreview";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import { RelatedPaths } from "./SelectionFeedback";
 
-type Follow = { ids: string[]; pathKey?: string; box?: Bounds; nonce?: number };
+type Follow = { ids: string[]; pathKey?: string; nonce?: number };
 type State = {
   follow?: Follow;
   trace: (next?: Follow) => void;
@@ -42,28 +42,24 @@ export function StructureProvider({
 }) {
   const { arrange, view } = useEditorActions();
   const id = scene?.selection?.ids.join(",");
-  const scope = useMemo(
-    () => ({
-      id,
-      page: scene?.page.id,
-      items: scene?.items,
-      animate: view.animateFlow,
-      highlight: view.highlightFlow,
-    }),
-    [id, scene?.page.id, scene?.items, view.animateFlow, view.highlightFlow],
+  // 预排随渲染项失效，追踪只在换页、换选区或切换播放模式时结束。
+  const traceScope = useMemo(
+    () => ({ id, page: scene?.page.id, animate: view.animateFlow, highlight: view.highlightFlow }),
+    [id, scene?.page.id, view.animateFlow, view.highlightFlow],
   );
+  const scope = useMemo(() => ({ traceScope, items: scene?.items }), [traceScope, scene?.items]);
   const requests = useRef({ epoch: 0, frame: 0 });
-  const [selection, setFollow] = useState<{ scope: typeof scope; value: Follow }>();
+  const [selection, setFollow] = useState<{ scope: typeof traceScope; value: Follow }>();
   const [pending, set] = useState<{
     scope: typeof scope;
     action: StructureProbe;
     value: StructurePreview | null;
   }>();
-  const follow = selection?.scope === scope ? selection.value : undefined;
+  const follow = selection?.scope === traceScope ? selection.value : undefined;
   const ghost = pending?.scope === scope ? pending.value : undefined;
   const trace = (next?: Follow) =>
     setFollow((prev) =>
-      next ? { scope, value: { ...next, nonce: (prev?.value.nonce ?? 0) + 1 } } : undefined,
+      next ? { scope: traceScope, value: { ...next, nonce: (prev?.value.nonce ?? 0) + 1 } } : undefined,
     );
   const preview = (action?: StructureProbe) => {
     const ticket = ++requests.current.epoch;
@@ -198,7 +194,7 @@ export function StructureTools({ item }: { item: RenderItem }) {
       return;
     }
     const path = options[Number(key)];
-    if (path) trace({ ids: path.lines, box: path.target, pathKey: key });
+    if (path) trace({ ids: path.lines, pathKey: key });
   };
   return (
     <>
@@ -609,7 +605,7 @@ export function StructureLayer({
     };
     const escape = (e: KeyboardEvent) => {
       if (
-        e.key !== "Escape" ||
+        e.key !== "Escape" || scene.gesture_token ||
         (e.target instanceof Element && e.target.closest('[role="menu"]')) ||
         (!drag.current && !cursor && !follow && ghost === undefined)
       )
@@ -625,7 +621,7 @@ export function StructureLayer({
       window.removeEventListener("keydown", escape, true);
       window.removeEventListener("blur", cancel);
     };
-  }, [cursor, follow, ghost, preview, trace]);
+  }, [cursor, follow, ghost, preview, trace, scene.gesture_token]);
   if (!sel) return null;
   const action = (kind: HandleKind, at: Point): StructureAction => {
     switch (kind) {
@@ -763,6 +759,9 @@ export function StructureLayer({
       </g>
     );
   };
+  const target = follow?.pathKey && !scene.gesture_token
+    ? info?.paths.find(path => path.lines[0] === follow.ids[0])?.target
+    : undefined;
   const handle = sel.geometry.corners[1];
   const item = scene.items.find((i) => i.id === sel.ids[0]);
   const show = !scene.gesture_token && !sel.all_locked && !item?.protection;
@@ -802,7 +801,7 @@ export function StructureLayer({
             active={!path.collaboration}
           />
         ))}
-      {follow?.box && <Frame active box={follow.box} />}
+      {target && <Frame active box={target} />}
       {info?.landing && <Frame active box={info.landing} label={info.landing_name ?? undefined} />}
       {info?.slot && <Frame box={info.slot} />}
       {ghost && requested?.kind === "timeline_icon" && item ? (
