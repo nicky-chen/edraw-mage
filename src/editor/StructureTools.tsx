@@ -336,7 +336,7 @@ export function PreviewOverlay({
 }) {
   return (
     <>
-      {ghost?.target && <Frame active box={ghost.target} label={ghost.target_name ?? undefined} />}
+      {ghost?.target && <Frame active={!library} box={ghost.target} label={ghost.target_name ?? undefined} />}
       {ghost && (
         <g data-canvas="operation-preview" pointerEvents="none">
           {!library && ghost.new_area && !ghost.lines.length && (

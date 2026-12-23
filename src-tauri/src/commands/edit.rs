@@ -26,8 +26,7 @@ use crate::engine::geom::hit::{
 };
 use crate::engine::geom::resize::{group_scale, resize_element};
 use crate::engine::geom::{
-    cascade_offset, element_bounds, element_center, rad_to_deg, rotate_point, union_bounds, Bounds,
-    Point,
+    element_bounds, element_center, rad_to_deg, rotate_point, union_bounds, Bounds, Point,
 };
 use crate::engine::layers;
 use crate::engine::model::{
@@ -57,44 +56,27 @@ const MIN_CONNECTOR_LENGTH: f64 = 4.0;
 const WAYPOINT_SNAP_SCREEN: f64 = 6.0;
 /// 拐点离去掉它之后的路线不到这么远（pt）就算「拖回了线上」，收掉它。
 const WAYPOINT_MERGE: f64 = 3.0;
-/// 级联偏移：落点与已有元素挨着时在周围找空位的网格步长（pt）、最多往外找的圈数、与已有元素留的间距。
-const CASCADE_STEP: f64 = 20.0;
-const CASCADE_RINGS: usize = 60;
-pub(crate) const CASCADE_GAP: f64 = 8.0;
 
 /// 预览与落图共用查找空位、绘图归一和符号包解析，不写选区、历史和数据库。
 pub(super) fn shape_at_insert_position(
     page: &Page,
     req: &InsertShapeRequest,
-) -> AppResult<ShapeElement> {
-    let rect = if req.exact.unwrap_or(false) {
-        drawn_rect(
-            req.x,
-            req.y,
-            req.width,
-            req.height,
-            req.square.unwrap_or(false),
+) -> AppResult<(ShapeElement, Option<Bounds>)> {
+    let (rect, target) = if req.exact.unwrap_or(false) {
+        (
+            drawn_rect(
+                req.x,
+                req.y,
+                req.width,
+                req.height,
+                req.square.unwrap_or(false),
+            ),
+            None,
         )
     } else {
-        Bounds::from_rect(req.x, req.y, req.width, req.height)
-    };
-    // 藏着的层里的东西不参与找空位（看不见的东西不该把新图形挤走）
-    let obstacles: Vec<Bounds> = page
-        .elements
-        .iter()
-        .filter(|element| !layers::is_hidden(page, element))
-        .map(|element| element_bounds(&render::presented_base(page, element)))
-        .collect();
-    // 按给定矩形落：不偏移
-    let offset = if req.exact.unwrap_or(false) {
-        Point::ZERO
-    } else {
-        cascade_offset(
-            rect,
-            &obstacles,
-            CASCADE_STEP,
-            CASCADE_GAP,
-            CASCADE_RINGS,
+        crate::engine::placement::place(
+            page,
+            Bounds::from_rect(req.x, req.y, req.width, req.height),
             req.within,
         )
     };
@@ -104,8 +86,8 @@ pub(super) fn shape_at_insert_position(
             let stencil = crate::engine::stencil::lookup(key)
                 .ok_or_else(|| AppError::NotFound(format!("符号 {key} 没有装载")))?;
             ShapeElement::from_stencil(
-                rect.min_x + offset.x,
-                rect.min_y + offset.y,
+                rect.min_x,
+                rect.min_y,
                 rect.width(),
                 rect.height(),
                 key,
@@ -113,14 +95,14 @@ pub(super) fn shape_at_insert_position(
             )
         }
         None => ShapeElement::new(
-            rect.min_x + offset.x,
-            rect.min_y + offset.y,
+            rect.min_x,
+            rect.min_y,
             rect.width(),
             rect.height(),
             req.shape,
         ),
     };
-    Ok(shape)
+    Ok((shape, target))
 }
 
 /// 插入图形。落点与页面上已有元素挨着就自动挪到附近的空位（级联偏移）：从符号库连续点同一个符号，
@@ -138,7 +120,7 @@ pub fn handle_element_insert(
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
-        let shape = shape_at_insert_position(page, &req)?;
+        let (shape, _) = shape_at_insert_position(page, &req)?;
         // 填充色与线条色换成「默认形状」的；线形符号（括号这类）照旧不填充
         let mut shape = shape;
         if shape.style.fill.kind != FillKind::None {

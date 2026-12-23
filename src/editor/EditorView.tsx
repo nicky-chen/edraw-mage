@@ -974,8 +974,7 @@ export function EditorView({
   const insertSymbolAt = useCallback(
     (shape: ShapeKind, stencil: string | null, x: number, y: number) => {
       const spot = symbolAtPointer(x,y,symbolOf(stencil ?? shape));
-      // 落点是用户定的：不限定找空位的范围（`within` 为 null）；落点压着已有元素时引擎仍会把新图形
-      // 挪到旁边的空位（与从符号库点选插入一致——「落点即原位、不级联错开」只给绘图工具用）。
+      // 显式拖放与预览都传空可视区，引擎识别容器正文，否则在落点附近找空位。
       void insert(
         spot.x,
         spot.y,

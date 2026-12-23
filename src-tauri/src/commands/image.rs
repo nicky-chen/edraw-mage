@@ -11,15 +11,13 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use ts_rs::TS;
 
-use crate::commands::edit::CASCADE_GAP;
 use crate::commands::{active_page, commit_autosave, commit_change, scene_snapshot};
 use crate::database::AssetRecord;
 use crate::engine::dto::SceneDto;
-use crate::engine::geom::{cascade_offset, element_bounds, Bounds};
+use crate::engine::geom::{element_bounds, Bounds};
 use crate::engine::image::{self, PixelSize, MAX_IMAGE_BYTES};
 use crate::engine::model::{new_id, Element, ElementBase, ImageElement, Page};
 use crate::engine::ops;
-use crate::engine::render;
 use crate::engine::text::vector::{outline_text, VectorTextRun};
 use crate::engine::text::vertical::{render_vertical, VerticalDraft};
 use crate::error::{AppError, AppResult};
@@ -31,10 +29,6 @@ const PIXELS_PER_POINT: f64 = 96.0 / 72.0;
 const MAX_IMAGE_SIDE: f64 = 480.0;
 /// 图片塞进可视区时四周至少留出的边距（pt）。
 const FIT_MARGIN: f64 = 16.0;
-/// 级联偏移的网格步长（pt）、最多往外找的圈数：与插入图形一致（落点压着已有元素时挪到附近的空位）。
-const CASCADE_STEP: f64 = 20.0;
-const CASCADE_RINGS: usize = 60;
-
 /// `image_insert` 入参：把一张图片插到当前页。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(
@@ -175,22 +169,14 @@ fn display_size(pixels: PixelSize, limit: (f64, f64)) -> (f64, f64) {
 
 /// 落点与页面上已有元素挨着就挪到附近的空位（与插入图形同一个级联偏移）。
 fn avoid_existing(page: &Page, base: ElementBase, within: Option<&Bounds>) -> ElementBase {
-    let obstacles: Vec<Bounds> = page
-        .elements
-        .iter()
-        .map(|element| element_bounds(&render::presented_base(page, element)))
-        .collect();
-    let offset = cascade_offset(
-        element_bounds(&base),
-        &obstacles,
-        CASCADE_STEP,
-        CASCADE_GAP,
-        CASCADE_RINGS,
-        within.cloned(),
-    );
-    let mut placed = base;
-    placed.translate(offset.x, offset.y);
-    placed
+    let (rect, _) = crate::engine::placement::place(page, element_bounds(&base), within.copied());
+    ElementBase {
+        x: rect.min_x,
+        y: rect.min_y,
+        width: rect.width(),
+        height: rect.height(),
+        ..base
+    }
 }
 
 /// 只把图片存进资源表：返回新资源的信息（背景图这类引用走它，不落元素、不进撤销栈）。

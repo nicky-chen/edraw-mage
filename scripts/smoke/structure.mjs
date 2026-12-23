@@ -385,6 +385,63 @@ try {
     await p.goto(url);
     await p.getByRole("tab", { name: "容器整理", exact: true }).click();
     const paper = p.locator("[data-canvas=page]");
+    // 在已有五个节点、五条连接线的密集容器内，正常尺寸的圆角矩形放不下。
+    const librarySearch = p.getByRole("searchbox", { name: "搜索符号" });
+    await librarySearch.fill("圆角矩形");
+    const tile = btn("圆角矩形");
+    await tile.scrollIntoViewIfNeeded();
+    const drop = await paper.evaluate((svg) => {
+      const pt = new DOMPoint(248, 321).matrixTransform(svg.getScreenCTM());
+      return [pt.x, pt.y];
+    });
+    const overlay = p.locator("[data-canvas=library-drop]");
+    for (const cancel of [true, false]) {
+      await p.mouse.move(...await center(tile));
+      await p.mouse.down();
+      await p.mouse.move(...drop, { steps: 14 });
+      await p.mouse.move(...drop);
+      await overlay.locator("rect[stroke-dasharray]").first().waitFor({ state: "attached" });
+      const outline = overlay.locator("path").first();
+      await p.waitForFunction(() => {
+        const path = document.querySelector("[data-canvas=library-drop] path");
+        return path && Math.abs(path.getBBox().width - 96) < 0.01;
+      });
+      // SVG 屏幕包围盒还包含非缩放描边。读取轮廓自身和引擎给的文档坐标。
+      const preview = await outline.evaluate((path) => {
+        const { width, height } = path.getBBox();
+        const { e: x, f: y } = path.transform.baseVal.getItem(0).matrix;
+        return { x, y, width, height };
+      });
+      assert.deepEqual((await cmd("scene_get", {})).items, before.items);
+      if (cancel) {
+        await p.keyboard.press("Escape");
+        await p.mouse.up();
+        await overlay.waitFor({ state: "detached" });
+        assert.deepEqual((await cmd("scene_get", {})).history, before.history);
+        continue;
+      }
+      const inserted = await fire("element_insert", () => p.mouse.up());
+      const added = inserted.items.find((i) => i.id === inserted.selection.ids[0]);
+      assert.equal(added.shape, "rounded_rectangle");
+      assert.equal(added.width, 96);
+      assert.equal(added.height, 60);
+      assert(added.y >= 308 && added.y + added.height <= 381);
+      assert(Math.abs(added.x + added.width / 2 - 248) < 3);
+      for (const axis of ["x", "y", "width", "height"]) {
+        assert(Math.abs(preview[axis] - added[axis]) < 0.02, JSON.stringify([preview, added]));
+      }
+      await overlay.waitFor({ state: "detached" });
+      const framePoint = await paper.evaluate((svg) => {
+        const pt = new DOMPoint(690, 120).matrixTransform(svg.getScreenCTM());
+        return [pt.x, pt.y];
+      });
+      await p.mouse.click(...framePoint, { button: "right" });
+      await p.getByRole("menuitem", { name: "整理容器 (6)" }).waitFor();
+      await p.keyboard.press("Escape");
+      assert.deepEqual((await undo()).items, before.items);
+    }
+    await librarySearch.fill("");
+    console.log("密集容器拖入、正文提示、取消、预览与落点一致、六成员及一步撤销通过");
     for (const name of ["网格", "纵向树形", "横向树形", "分层", "圆形"]) {
       await btn("整页").click();
       const at = await paper.evaluate((svg) => {

@@ -241,10 +241,14 @@ pub fn handle_structure_preview(
         StructureProbe::Action(action) => return Ok(structure::preview(page, &ids, &action)),
         StructureProbe::Hint(hint) => match hint {
             StructureHint::Library { request } => {
-                let shape = super::edit::shape_at_insert_position(page, &request)?;
+                let (shape, target) = super::edit::shape_at_insert_position(page, &request)?;
                 let mut element = Element::Shape(shape);
                 layers::assign_target(page, &mut element);
-                ops::insert_elements(page, &[element])
+                let change = ops::insert_elements(page, &[element]);
+                return Ok(structure::preview_change(page, &change).map(|mut preview| {
+                    preview.target = target;
+                    preview
+                }));
             }
             StructureHint::Candidate { request } => {
                 if ids.as_slice() != std::slice::from_ref(&request.source) {
