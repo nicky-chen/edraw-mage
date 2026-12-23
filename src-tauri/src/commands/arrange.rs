@@ -412,7 +412,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             selected
                 .and_then(|e| e.base().timeline.as_ref())
                 .and_then(|f| {
-                    let target = if f.index + 1 < f.count {
+                    let target = if f.index.saturating_add(1) < f.count {
                         f.index + 1
                     } else {
                         f.index.saturating_sub(1)

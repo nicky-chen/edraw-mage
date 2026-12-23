@@ -252,6 +252,14 @@ pub fn pack_container(
     let bounds = element_bounds(b);
     let wanted: HashSet<_> = members.iter().map(String::as_str).collect();
     let mut contents = vec![];
+    let mut titles = Vec::new();
+    let ratio = if frame.shape == ShapeKind::Container {
+        super::shapes::HEADER_RATIO
+    } else {
+        0.
+    };
+    let mut min_width = 0f64;
+    let mut min_height = 0f64;
     for e in &page.elements {
         let base = e.base();
         if base.id == *id
@@ -262,6 +270,27 @@ pub fn pack_container(
             continue;
         }
         if !bounds.contains(element_bounds(base)) {
+            continue;
+        }
+        if super::diagram_parts::header_text(frame, e) {
+            if layers::is_locked(page, e)
+                || base.group_id.is_some()
+                || base.timeline.is_some()
+                || base.protection.x
+                || base.protection.y
+                || base.protection.select
+            {
+                return empty();
+            }
+            let area = element_bounds(base);
+            min_width = min_width.max(area.max_x - b.x + 8.);
+            let offset = if b.flip_v {
+                b.y + b.height - area.min_y
+            } else {
+                area.max_y - b.y
+            };
+            min_height = min_height.max((offset + 4.) / ratio);
+            titles.push(e);
             continue;
         }
         // 不把锁定、分组及有独立语义的对象挤出外框。
@@ -276,6 +305,7 @@ pub fn pack_container(
         contents.push(e);
     }
     let mut updates = Vec::new();
+    let mut horizontal_margin = 16.;
     if let Some(mode) = mode.filter(|_| contents.len() > 1) {
         let index: HashMap<_, _> = contents
             .iter()
@@ -308,7 +338,15 @@ pub fn pack_container(
                 (r.width(), r.height())
             })
             .collect();
-        let coords = positions(mode, &sizes, &links, 20.);
+        if !links.is_empty() {
+            horizontal_margin = 28.;
+        }
+        let coords = positions(
+            mode,
+            &sizes,
+            &links,
+            if links.is_empty() { 20. } else { 32. },
+        );
         let min_x = coords
             .iter()
             .zip(&sizes)
@@ -328,16 +366,16 @@ pub fn pack_container(
             .reduce(f64::max)
             .unwrap()
             - min_y;
-        let head = if frame.shape == ShapeKind::Container {
-            (height + 32.) * 0.15 / 0.85
-        } else {
+        let head = if b.flip_v {
             0.
+        } else {
+            ((height + 32.) / (1. - ratio)).max(min_height) * ratio
         };
         for (e, (x, y)) in contents.iter().zip(coords) {
             let from = element_bounds(e.base()).center();
             updates.push(ops::move_element(
                 e,
-                b.x + 16. + x - min_x - from.x,
+                b.x + horizontal_margin + x - min_x - from.x,
                 b.y + 16. + head + y - min_y - from.y,
             ));
         }
@@ -356,15 +394,14 @@ pub fn pack_container(
     let Some(area) = area else { return empty() };
     let mut next = frame.clone();
     let base = &mut next.base;
-    base.width = area.width() + 32.;
-    base.height = (area.height() + 32.)
-        / if frame.shape == ShapeKind::Container {
-            0.85
-        } else {
-            1.
-        };
-    base.x = area.min_x - 16.;
-    base.y = area.max_y + 16. - base.height;
+    base.width = (area.width() + 2. * horizontal_margin).max(min_width);
+    base.height = ((area.height() + 32.) / (1. - ratio)).max(min_height);
+    base.x = area.min_x - horizontal_margin;
+    base.y = area.min_y - 16. - if b.flip_v { 0. } else { base.height * ratio };
+    for title in titles {
+        let dy = base.y - b.y + if b.flip_v { base.height - b.height } else { 0. };
+        updates.push(ops::move_element(title, base.x - b.x, dy));
+    }
     updates.push(Element::Shape(next));
     ops::update_elements(page, &updates)
 }
@@ -373,6 +410,47 @@ pub fn pack_container(
 mod tests {
     use super::*;
     use crate::engine::model::{PageSize, ShapeElement, ShapeKind};
+    #[test]
+    fn separate_title_does_not_become_a_grid_cell() {
+        use crate::engine::model::{ElementBase, TextElement, TextProps};
+        let mut page = Page::new(
+            "test",
+            PageSize {
+                width: 780.,
+                height: 470.,
+            },
+        );
+        let frame = ShapeElement::new(44., 107., 692., 274., ShapeKind::Container);
+        let ids = vec![frame.base.id.clone()];
+        page.elements.push(Element::Shape(frame));
+        page.elements.push(Element::Text(TextElement {
+            base: ElementBase::new(64., 117., 500., 21.),
+            text: TextProps::new("生产环境", Default::default()),
+            style: Default::default(),
+        }));
+        for x in [70., 230., 398., 588.] {
+            page.elements.push(Element::Shape(ShapeElement::new(
+                x,
+                218.,
+                120.,
+                84.,
+                ShapeKind::Rectangle,
+            )));
+        }
+        assert_eq!(
+            super::super::diagram_parts::enclosed(&page, &[&page.elements[0]])
+                .unwrap()
+                .len(),
+            4
+        );
+        let change = pack_container(&page, &ids, Some(LayoutMode::Grid)).unwrap();
+        ops::apply_elements(&mut page.elements, &change.elements);
+        let frame = page.elements[0].base();
+        let title = page.elements[1].base();
+        assert!(frame.width < 600. && frame.x + frame.width >= title.x + title.width);
+        assert!(title.y + title.height <= frame.y + frame.height * 0.15);
+        assert!((page.elements[2].base().y - page.elements[3].base().y).abs() < 0.001);
+    }
     #[test]
     fn container_layout_keeps_header_outside_elements_and_history() {
         use crate::engine::geom::element_bounds;

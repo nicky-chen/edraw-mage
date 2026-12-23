@@ -9,6 +9,9 @@
 
 pub mod path;
 
+/// 容器的标题带占外框高度的比例。
+pub const HEADER_RATIO: f64 = 0.15;
+
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -691,7 +694,7 @@ symbol_table! {
     BraceRight => (Callout, 30.0, 100.0, brace_right, no_details, [0.0, 0.0, 0.0, 0.0], false),
 
     TitleBlock => (Frame, 320.0, 90.0, rect_path, |w, h| format!("M{} 0 V{} M{} 0 V{} M{} {} H{} M{} {} V{}", num(0.35 * w), num(h), num(0.65 * w), num(h), num(0.65 * w), num(0.5 * h), num(w), num(0.85 * w), num(0.5 * h), num(h)), [0.0, 0.0, 0.65, 0.0], true),
-    Container => (Frame, 300.0, 200.0, rect_path, |w, h| format!("M0 {} H{}", num(0.15 * h), num(w)), [0.0, 0.15, 0.0, 0.0], true),
+    Container => (Frame, 300.0, 200.0, rect_path, |w, h| format!("M0 {} H{}", num(HEADER_RATIO * h), num(w)), [0.0, HEADER_RATIO, 0.0, 0.0], true),
     ListBlock => (Frame, 200.0, 150.0, rect_path, |w, h| format!("M0 {} H{} M0 {} H{} M0 {} H{}", num(0.25 * h), num(w), num(0.5 * h), num(w), num(0.75 * h), num(w)), [0.0, 0.1, 0.0, 0.0], true),
     Grid => (Frame, 180.0, 120.0, rect_path, |w, h| format!("M{} 0 V{} M{} 0 V{} M0 {} H{} M0 {} H{}", num(w / 3.0), num(h), num(2.0 * w / 3.0), num(h), num(h / 3.0), num(w), num(2.0 * h / 3.0), num(w)), [0.0, 0.0, 0.0, 0.0], true),
     QuarterArc => (Basic, 120.0, 120.0, quarter_arc_path, no_details, [0.0, 0.0, 0.0, 0.0], false),

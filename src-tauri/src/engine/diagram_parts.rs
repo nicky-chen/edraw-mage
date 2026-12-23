@@ -466,6 +466,20 @@ pub fn pyramid(page: &Page, ids: &[String], action: TierAction) -> Option<ops::C
     Some(ops::diff_elements(&page.id, &page.elements, &after))
 }
 
+pub(super) fn header_text(frame: &ShapeElement, item: &Element) -> bool {
+    if frame.shape != ShapeKind::Container || !matches!(item, Element::Text(_)) {
+        return false;
+    }
+    let b = &frame.base;
+    let area = element_bounds(item.base());
+    let h = b.height * super::shapes::HEADER_RATIO;
+    if b.flip_v {
+        area.min_y >= b.y + b.height - h
+    } else {
+        area.max_y <= b.y + h
+    }
+}
+
 /// 只提供同层、完全包含的独立对象。用户选择后仍需明确组合。
 pub fn enclosed(page: &Page, selected: &[&Element]) -> Option<Vec<String>> {
     let [e @ Element::Shape(s)] = selected else {
@@ -494,6 +508,7 @@ pub fn enclosed(page: &Page, selected: &[&Element]) -> Option<Vec<String>> {
                 && !layers::is_hidden(page, other)
                 && !layers::is_locked(page, other)
                 && !matches!(other, Element::Connector(_))
+                && !header_text(s, other)
                 && outer.contains(element_bounds(b))
                 && outer != element_bounds(b)
         })

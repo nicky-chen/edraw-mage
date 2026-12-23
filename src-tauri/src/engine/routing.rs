@@ -552,7 +552,16 @@ fn route_with_clearance(
                 continue;
             }
             let at_goal = (i, j) == (gi, gj);
-            if at_goal && (!constrained || goal_dir.is_none_or(|wanted| wanted == d)) {
+            // 两端背向出线且 q0 到端口已有足够的直线时，可在 q0 转弯，不用绕到外侧网格点。
+            // 仍然禁止逆向折返，短引线则沿用原来的终点方向限制。
+            let can_enter = |wanted: usize| {
+                wanted == d
+                    || (d0.is_some_and(|start| start.dot(DIRS[wanted]) > 0.999)
+                        && from.sub(to).dot(DIRS[wanted]) > EPS
+                        && q0.dist(to) + EPS >= EXIT_STUB
+                        && DIRS[wanted].dot(DIRS[d]).abs() < EPS)
+            };
+            if at_goal && (!constrained || goal_dir.is_none_or(can_enter)) {
                 best = Some(current);
                 break;
             }
@@ -571,8 +580,18 @@ fn route_with_clearance(
                 if !step_ok((i, j), (ni, nj)) {
                     continue;
                 }
-                let next_cost =
-                    c + node(i, j).dist(node(ni, nj)) + if next_d == d { 0.0 } else { TURN_COST };
+                // 在终点引线上拐弯也计入路径代价，同价优先保留原来的直入路线。
+                let entry_cost =
+                    if (ni, nj) == (gi, gj) && constrained && goal_dir.is_some_and(|g| g != next_d)
+                    {
+                        TURN_COST + EPS
+                    } else {
+                        0.
+                    };
+                let next_cost = c
+                    + node(i, j).dist(node(ni, nj))
+                    + if next_d == d { 0.0 } else { TURN_COST }
+                    + entry_cost;
                 let target = state(ni, nj, next_d);
                 if next_cost < cost[target] {
                     cost[target] = next_cost;
@@ -1035,6 +1054,29 @@ mod tests {
         );
         assert_clear_with_margin(&points, low, 7.0);
         assert!(points.iter().all(|p| p.y >= 20.0), "{points:?}");
+    }
+
+    #[test]
+    fn grid_return_turns_at_the_exit_stub_without_overshooting_the_frame() {
+        let obstacles = [
+            box_(60., 160., 120., 84.),
+            box_(340., 160., 120., 84.),
+            box_(200., 264., 120., 84.),
+        ];
+        let points = around(
+            point(320., 202.),
+            Some(RIGHT),
+            point(60., 306.),
+            Some(LEFT),
+            Some(box_(200., 160., 120., 84.)),
+            Some(box_(60., 264., 120., 84.)),
+            &obstacles,
+        );
+        for b in obstacles {
+            assert_clear_of(&points, b);
+        }
+        assert!(points.iter().all(|p| p.x >= 40. - EPS), "{points:?}");
+        assert!(points[points.len() - 2].x <= 48.);
     }
 
     #[test]
