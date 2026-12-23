@@ -150,6 +150,16 @@ try {
           const undone = await fire("undo", () => button(t.qat.undo, p).first().click());
           assert.deepEqual(undone.items, original.items);
         }
+        if (key === "text") {
+          const before = await scene();
+          assert(before.history.redo.length > 0);
+          await fire(cmd, () => tile.press("Enter"));
+          await canvas.locator('[contenteditable=true]').waitFor();
+          const canceled = await fire("text_commit", () => p.keyboard.press("Escape"));
+          assert.deepEqual(canceled.items, before.items);
+          assert.deepEqual(canceled.history, before.history);
+          assert.deepEqual(canceled.page, before.page);
+        }
         await tab.press("ArrowDown");
       }
       await focused(button(t.rail.template));

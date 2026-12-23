@@ -972,6 +972,18 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
     {
         return scene_snapshot(state, zoom);
     }
+    if empty {
+        let editor = editor_of_mut(state)?;
+        super::edit::abandon_gesture(editor);
+        if matches!(find(editor)?, Element::Text(text)
+            if text.text.content.is_empty() && !text.base.protects(ProtectionAspect::Delete))
+            && editor.history.cancel_text_draft(&mut editor.doc, &req.id)?
+        {
+            editor.selection.retain(|id| id != &req.id);
+            commit_autosave(state)?;
+            return scene_snapshot(state, zoom);
+        }
+    }
     // 按内容定高：先量出新高度（只读），和内容一起提交
     let fitted = {
         let editor = state
@@ -1472,6 +1484,96 @@ mod tests {
         // 清空内容 = 删掉文字
         let scene = commit_text(&mut state, "");
         assert!(scene.items[0].text.is_empty());
+    }
+
+    #[test]
+    fn cancel_text_draft_restores_redo_and_page_even_after_expansion() {
+        use crate::commands::edit::{handle_redo, handle_text_insert, handle_undo};
+        let mut state = state_with_shape();
+        let original = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        let before = state.editor.as_ref().unwrap().doc.pages[0].clone();
+        let draft = handle_text_insert(
+            &mut state,
+            TextInsertRequest {
+                x: -200.,
+                y: -170.,
+                width: 230.,
+                height: 45.,
+                zoom: 1.,
+                style: None,
+                wrap: None,
+                auto_fit: None,
+            },
+        )
+        .unwrap();
+        assert!(draft.page.width > before.size.width);
+        assert!(!draft.doc.can_redo);
+        let canceled = commit_text(&mut state, "   ");
+        assert_eq!(canceled.history, original.history);
+        assert!(canceled.selection.is_none());
+        assert_eq!(state.editor.as_ref().unwrap().doc.pages[0], before);
+        let again = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(again.items.len(), 1);
+        assert_eq!(again.items[0].shape, Some(ShapeKind::Rectangle));
+    }
+
+    #[test]
+    fn cancel_text_draft_does_not_consume_the_oldest_undo_or_leave_a_stored_box() {
+        for limit in [0, 1, 60] {
+            let mut state = state_with_shape();
+            state.editor.as_mut().unwrap().history.set_limit(limit);
+            let prior = scene_snapshot(&state, 1.).unwrap();
+            let id = insert_text_box(&mut state);
+            let canceled = handle_text_commit(
+                &mut state,
+                TextCommitRequest {
+                    id,
+                    content: String::new(),
+                    zoom: 1.,
+                },
+            )
+            .unwrap();
+            assert_eq!(canceled.items, prior.items);
+            assert_eq!(canceled.history, prior.history);
+            let reloaded = crate::commands::doc::handle_doc_restore(&mut state)
+                .unwrap()
+                .unwrap();
+            assert_eq!(reloaded.items, prior.items);
+        }
+    }
+
+    #[test]
+    fn cancel_text_draft_expires_after_formatting_or_explicit_undo() {
+        use crate::commands::edit::{handle_redo, handle_undo};
+        for formatted in [false, true] {
+            let mut state = EngineState::in_memory();
+            handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+            insert_text_box(&mut state);
+            if formatted {
+                style(&mut state, fill_only(Fill::solid("#336699")));
+            } else {
+                handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+                handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            }
+            let prior = scene_snapshot(&state, 1.).unwrap();
+            let cleared = commit_text(&mut state, "");
+            assert!(cleared.items.is_empty());
+            let restored = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(restored.items, prior.items);
+        }
+    }
+
+    #[test]
+    fn cancel_text_draft_does_not_swallow_a_real_edit_or_delete() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        insert_text_box(&mut state);
+        commit_text(&mut state, "keep");
+        let cleared = commit_text(&mut state, "");
+        assert_eq!(cleared.history.unwrap().undo.len(), 3);
+        let undo =
+            crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.items[0].raw_text.as_deref(), Some("keep"));
     }
 
     #[test]

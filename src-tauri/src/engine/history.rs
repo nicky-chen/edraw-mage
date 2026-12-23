@@ -96,8 +96,19 @@ impl Revision {
     }
 }
 
+/// 只在新文本框第一次提交前保留。正常编辑会使这份取消凭据失效。
+#[derive(Debug)]
+struct TextDraft {
+    id: String,
+    prior_redo: Vec<Entry>,
+    evicted: Option<Entry>,
+    // 撤销上限为 0 时也要能恢复自动扩展前的页面。
+    untracked: Option<ChangeSet>,
+}
+
 #[derive(Debug, Default)]
 pub struct History {
+    text_draft: Option<Box<TextDraft>>,
     pub(crate) revision: Option<Revision>,
     undo: Vec<Entry>,
     redo: Vec<Entry>,
@@ -116,6 +127,7 @@ fn system_millis() -> u128 {
 
 impl History {
     fn record_revision(&mut self, change: &ChangeSet) {
+        self.text_draft = None;
         self.revision = Some(if self.revision.is_some() {
             Revision::Document
         } else {
@@ -125,6 +137,7 @@ impl History {
 
     pub fn new() -> Self {
         Self {
+            text_draft: None,
             revision: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -159,6 +172,9 @@ impl History {
     /// 就地调整撤销步数上限：栈里多出来的旧步骤立即丢掉，之后的新步数也按新上限截断。
     /// 「选项」里的撤销层数改了，已经打开的文档马上按新值走。
     pub fn set_limit(&mut self, limit: usize) {
+        if self.limit != limit {
+            self.text_draft = None;
+        }
         self.limit = limit;
         // 与入栈时的淘汰规则一致：丢的是最旧的几步（`truncate` 留的是最旧的，不能用）
         let excess = self.undo.len().saturating_sub(limit);
@@ -195,6 +211,52 @@ impl History {
         count: u32,
     ) {
         self.commit_with(change, merge_key, Some((kind, count)), None);
+    }
+
+    /// 保留插入时会丢弃的历史。只移动条目，不为新建文本框复制整条重做栈。
+    pub(crate) fn commit_text_draft(&mut self, change: ChangeSet, id: String) {
+        let prior_redo = std::mem::take(&mut self.redo);
+        let evicted =
+            (self.limit > 0 && self.undo.len() == self.limit).then(|| self.undo.remove(0));
+        let untracked = if self.limit == 0 {
+            self.record_revision(&change);
+            Some(change)
+        } else {
+            self.commit_as(change, None, HistoryKind::Insert, 1);
+            None
+        };
+        self.text_draft = Some(Box::new(TextDraft {
+            id,
+            prior_redo,
+            evicted,
+            untracked,
+        }));
+    }
+
+    /// 取消尚未输入的文本框。还原插入本身，包括页面扩展、整体平移和连线调整。
+    pub(crate) fn cancel_text_draft(&mut self, doc: &mut Document, id: &str) -> AppResult<bool> {
+        let Some(draft) = self.text_draft.as_ref().filter(|draft| draft.id == id) else {
+            return Ok(false);
+        };
+        let Some(change) = draft
+            .untracked
+            .as_ref()
+            .or_else(|| self.undo.last().map(|entry| &entry.change))
+        else {
+            return Ok(false);
+        };
+        let inverted = change.invert();
+        inverted.apply(doc)?;
+        let draft = self.text_draft.take().expect("上方已检查文本框");
+        if draft.untracked.is_none() {
+            self.undo.pop();
+        }
+        if let Some(entry) = draft.evicted {
+            self.undo.insert(0, entry);
+        }
+        self.redo = draft.prior_redo;
+        self.record_revision(&inverted);
+        Ok(true)
     }
 
     /// 立即入栈，并连带一步文档级修改（文档记住的主题）：`after` 直接写进文档，撤销 / 重做时

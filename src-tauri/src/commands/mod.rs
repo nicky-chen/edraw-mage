@@ -234,9 +234,24 @@ pub(crate) fn commit_change_with(
             change=ops::diff_elements(&page.id,&page.elements,&updated.elements);
         }
     }
+    // 在自动扩展折成整页快照前识别单独新建的空文本框。粘贴、再制等保留自己的语义。
+    let draft = match change.elements.as_slice() {
+        [insert]
+            if kind == HistoryKind::Insert
+                && insert.before.is_none()
+                && matches!(&insert.after, Some(Element::Text(text)) if text.text.content.is_empty()) =>
+        {
+            Some(insert.id.clone())
+        }
+        _ => None,
+    };
     auto_expand(&editor.doc, &mut change);
     change.apply(&mut editor.doc)?;
-    editor.history.commit_as(change, merge_key, kind, count);
+    if let Some(id) = draft {
+        editor.history.commit_text_draft(change, id);
+    } else {
+        editor.history.commit_as(change, merge_key, kind, count);
+    }
     Ok(())
 }
 

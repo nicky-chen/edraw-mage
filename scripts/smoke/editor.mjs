@@ -610,6 +610,7 @@ try {
       await textMenu.getByText("自动换行").click();
       await open("文本");
       await textMenu.getByText("不自动调整文本框大小").click();
+      const beforeTextBox = await call("scene_get", {zoom:1});
       await button("文本").click();
       await p.mouse.move(540, 370);
       await p.mouse.down();
@@ -625,12 +626,11 @@ try {
       await emptyCommit;
       await figures.first().waitFor({ state: "detached" });
       assert.equal((await call("scene_get", { zoom: 1 })).items.length, 0);
-      // 空文本框提交会自动删除。第一次撤销恢复它，第二次才撤销插入。
-      await button("撤销").click();
-      await figures.first().waitFor();
-      assert.equal((await call("scene_get", { zoom: 1 })).items[0].kind, "text");
-      await clearDrawing();
-      assert.equal((await call("scene_get", { zoom: 1 })).items.length, 0);
+      // 未输入就退出，不让空框进入历史，也不丢掉原来的重做记录。
+      const afterTextBox = await call("scene_get", {zoom:1});
+      assert.deepEqual(afterTextBox.history, beforeTextBox.history);
+      assert.deepEqual(afterTextBox.items, beforeTextBox.items);
+      await button("选择").click();
       const arrangement = async (name) => {
         await button(name).click();
         const menu = p.getByRole("menu", { name, exact: true });
