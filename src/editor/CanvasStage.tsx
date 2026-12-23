@@ -319,7 +319,7 @@ function Scrollbar({ vertical, track, visible, range, fraction, label, onChange 
       aria-valuemin={0}
       aria-valuemax={100}
       data-scrollbar={vertical ? "vertical" : "horizontal"}
-      className={vertical ? "relative w-scrollbar shrink-0" : "relative h-scrollbar w-full"}
+      className={vertical ? "relative w-scrollbar shrink-0 bg-background" : "relative h-scrollbar min-w-0 flex-1 bg-background"}
       onPointerDown={(event) => {
         event.preventDefault();
         capturePointer(event.currentTarget, event.pointerId);
@@ -2555,7 +2555,7 @@ export function CanvasStage({
         {view.ruler && (
           <div
             data-canvas="ruler-v"
-            className="flex w-ruler shrink-0 flex-col overflow-hidden border-r border-border"
+            className="flex w-ruler shrink-0 flex-col overflow-hidden border-r border-border bg-background"
           >
             {/* 左上角的小方格：标尺单位（毫米 / 厘米 / 英寸 / 磅），点开切换 */}
             <button
@@ -2568,7 +2568,7 @@ export function CanvasStage({
               aria-expanded={unitMenu.open}
               onPointerDown={unitMenu.onPress}
               onClick={(event) => unitMenu.toggle(event.currentTarget)}
-              className="flex h-ruler w-ruler shrink-0 items-center justify-center border-b border-border text-xs text-tertiary hover:text-foreground"
+              className="flex h-ruler w-ruler shrink-0 items-center justify-center border-b border-border bg-background text-xs text-tertiary hover:text-foreground"
             >
               {rulerUnit}
             </button>
@@ -2592,7 +2592,7 @@ export function CanvasStage({
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           {view.ruler && (
-            <div data-canvas="ruler-h" className="shrink-0 overflow-hidden border-b border-border">
+            <div data-canvas="ruler-h" className="shrink-0 overflow-hidden border-b border-border bg-background">
               <Ruler length={size.width} origin={origin.x} zoom={zoom / scale} unit={rulerUnit} />
             </div>
           )}
@@ -2895,7 +2895,9 @@ export function CanvasStage({
           </div>
         </div>
       </div>
-      <div className="shrink-0 border-t border-border bg-background">
+      {/* 原生呈现会清空视口祖先的背景。轨道与标尺独立铺底，水平行的两端留给交角。 */}
+      <div className="flex shrink-0 border-t border-border bg-background">
+        {view.ruler && <span aria-hidden="true" className="w-ruler shrink-0" />}
         <Scrollbar
           track={size.width}
           visible={size.width}
@@ -2904,6 +2906,7 @@ export function CanvasStage({
           label={t("editor.scrollHorizontal")}
           onChange={(fraction) => onPanChange(panFor("x", fraction))}
         />
+        <span aria-hidden="true" className="w-scrollbar shrink-0" />
       </div>
       <ColorStrip targets={colorTargets} onPick={applyBandColor} onOpenSettings={onOpenSettings} />
       {menu && (
