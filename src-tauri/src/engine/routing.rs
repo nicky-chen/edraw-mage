@@ -184,7 +184,7 @@ const EXIT_STUB: f64 = 12.0;
 const TURN_COST: f64 = 20.0;
 /// 网格在两端出线方向上再往外延伸的距离：保证「先出线再拐弯」的那一步有处可落。
 const OUTER_REACH: f64 = 40.0;
-/// 一次布线最多纳入这么多途中障碍：网格的行数与列数都随障碍边数增长，规模是平方级的。
+/// 只限制提供网格坐标的途中障碍数，通道内所有障碍都参与碰撞检测。
 const MAX_OBSTACLES: usize = 24;
 /// 途中障碍离「两端包围盒」超过这个距离（pt）就不再纳入：合理的路线用不着绕到那么外面。
 const CORRIDOR_REACH: f64 = 48.0;
@@ -259,7 +259,7 @@ fn route_around(
     if own.iter().all(Option::is_none) && others.is_empty() {
         return None;
     }
-    // 途中的障碍只留「两端包围盒附近」的那些，太多时按离两端中点的远近取最近的一批
+    // 途中的障碍只留「两端包围盒附近」的那些，按离两端和中点的远近选择网格坐标
     let mut near: Vec<Bounds> = Vec::new();
     if !others.is_empty() {
         let corridor = corridor(from, to);
@@ -267,14 +267,19 @@ fn route_around(
         let mut candidates: Vec<(f64, Bounds)> = others
             .iter()
             .filter(|box_| box_.intersects(corridor))
-            .map(|box_| (box_.center().dist(middle), *box_))
+            .map(|box_| {
+                let center = box_.center();
+                (
+                    center
+                        .dist(middle)
+                        .min(center.dist(from))
+                        .min(center.dist(to)),
+                    *box_,
+                )
+            })
             .collect();
         candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        near = candidates
-            .into_iter()
-            .take(MAX_OBSTACLES)
-            .map(|(_, box_)| box_)
-            .collect();
+        near = candidates.into_iter().map(|(_, box_)| box_).collect();
     }
     for clearance in [BOX_MARGIN, 2.0, 0.0] {
         if let Some(points) =
@@ -284,6 +289,35 @@ fn route_around(
         }
     }
     None
+}
+
+/// 每条网格线上以一位代表一段相邻边。与障碍内部相交才禁止，精确贴边可走。
+/// 两端、两个引线、两个端框、途中障碍和最外层边界最多占 58 个坐标。
+fn blocked_edges(along: &[f64], across: &[f64], boxes: &[Bounds], vertical: bool) -> Vec<u64> {
+    const { assert!(2 * MAX_OBSTACLES + 10 <= 64) };
+    let mut rows = vec![0; across.len()];
+    for b in boxes {
+        let (x0, x1, y0, y1) = if vertical {
+            (b.min_y, b.max_y, b.min_x, b.max_x)
+        } else {
+            (b.min_x, b.max_x, b.min_y, b.max_y)
+        };
+        let first = along.partition_point(|x| *x <= x0).saturating_sub(1);
+        let end = along.partition_point(|x| *x < x1).min(along.len() - 1);
+        if end <= first {
+            continue;
+        }
+        let lo = across.partition_point(|y| *y <= y0);
+        let hi = across.partition_point(|y| *y < y1);
+        if hi <= lo {
+            continue;
+        }
+        let mask = (1u64 << end) - (1u64 << first);
+        for row in &mut rows[lo..hi] {
+            *row |= mask;
+        }
+    }
+    rows
 }
 
 fn route_with_clearance(
@@ -432,9 +466,21 @@ fn route_with_clearance(
     // 稀疏网格：两端出线点的坐标、出线方向上再往外的坐标（保证进 / 出的那一步存在）+ 各障碍的边
     let mut xs = vec![p0.x, q0.x];
     let mut ys = vec![p0.y, q0.y];
-    for o in &obstacles {
+    let grid_limit = own.iter().flatten().count() + MAX_OBSTACLES;
+    for o in obstacles.iter().take(grid_limit) {
         xs.extend([o.min_x, o.max_x]);
         ys.extend([o.min_y, o.max_y]);
+    }
+    // 密集图额外保留最外层绕行通道。其它矩形只封住网格边，不再扩大搜索空间。
+    if obstacles.len() > grid_limit {
+        xs.extend([
+            obstacles.iter().map(|o| o.min_x).reduce(f64::min)?,
+            obstacles.iter().map(|o| o.max_x).reduce(f64::max)?,
+        ]);
+        ys.extend([
+            obstacles.iter().map(|o| o.min_y).reduce(f64::min)?,
+            obstacles.iter().map(|o| o.max_y).reduce(f64::max)?,
+        ]);
     }
     for (point, dir) in [(p0, d0), (q0, d1)] {
         if let Some(dir) = dir {
@@ -453,9 +499,22 @@ fn route_with_clearance(
     let (si, sj) = (index_of(&xs, p0.x)?, index_of(&ys, p0.y)?);
     let (gi, gj) = (index_of(&xs, q0.x)?, index_of(&ys, q0.y)?);
     let node = |i: usize, j: usize| Point::new(xs[i], ys[j]);
+    let masks = (obstacles.len() > grid_limit).then(|| {
+        (
+            blocked_edges(&xs, &ys, &obstacles, false),
+            blocked_edges(&ys, &xs, &obstacles, true),
+        )
+    });
     let free = |i: usize, j: usize| !obstacles.iter().any(|o| inside(node(i, j), o));
     // 相邻网格点之间能走：两端都不在障碍里，线段不穿障碍
     let step_ok = |a: (usize, usize), b: (usize, usize)| {
+        if let Some((horizontal, vertical)) = &masks {
+            return if a.1 == b.1 {
+                horizontal[a.1] & (1 << a.0.min(b.0)) == 0
+            } else {
+                vertical[a.0] & (1 << a.1.min(b.1)) == 0
+            };
+        }
         if !free(a.0, a.1) || !free(b.0, b.1) {
             return false;
         }
@@ -976,6 +1035,34 @@ mod tests {
         );
         assert_clear_with_margin(&points, low, 7.0);
         assert!(points.iter().all(|p| p.y >= 20.0), "{points:?}");
+    }
+
+    #[test]
+    fn dense_routes_check_even_obstacles_outside_the_coordinate_budget() {
+        for vertical in [false, true] {
+            let xy = |x, y| if vertical { point(y, x) } else { point(x, y) };
+            let obstacles: Vec<_> = (0..100)
+                .map(|i| {
+                    let x = 50. + 20. * f64::from(i);
+                    let h = if i == 23 || i == 78 { 43. } else { 6. };
+                    Bounds::from_points([xy(x, -h), xy(x + 8., h)]).unwrap()
+                })
+                .collect();
+            let points = around(
+                xy(0., 0.),
+                None,
+                xy(2100., 0.),
+                None,
+                None,
+                None,
+                &obstacles,
+            );
+            assert_eq!(points.first(), Some(&xy(0., 0.)));
+            assert_eq!(points.last(), Some(&xy(2100., 0.)));
+            for area in obstacles {
+                assert_clear_with_margin(&points, area, BOX_MARGIN);
+            }
+        }
     }
 
     #[test]
