@@ -330,6 +330,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             part: None,
             branch_restore: None,
             data_rule: None,
+            gantt_header: None,
         }))
     }
 }

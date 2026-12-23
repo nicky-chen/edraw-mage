@@ -931,6 +931,8 @@ pub fn render_element(
             item.numbering = shape.numbering;
             if item.task.is_some() {
                 item.marker_path = super::gantt::marker(shape);
+            } else if let Some(header) = shape.gantt_header {
+                item.marker_path = header.ticks(base.width, base.height);
             }
             item.shadow = shape.style.shadow.clone();
             // 透视阴影：按元素框算出压扁、错开的剪影副本；其余种类只带参数

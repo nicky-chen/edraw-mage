@@ -1,4 +1,6 @@
 //! 任务以月表头为横轴，位置和宽度是时间的唯一真源。每个月占等宽一格，天数取公历实际值。
+mod axis;
+pub use axis::{GanttHeader, GanttScale};
 mod plan;
 mod schedule;
 use super::model::{Element, Page, ShapeElement, ShapeKind};
@@ -48,25 +50,58 @@ pub struct TaskView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub months: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub scale: Option<GanttScale>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/TaskAction.ts")]
 pub enum TaskAction {
-    Name { value: String },
-    Start { value: String },
-    End { value: String },
-    Duration { days: u32 },
-    Priority { value: u8 },
-    Progress { value: u8 },
-    Milestone { on: bool },
-    RowHeight { value: f64 },
+    Name {
+        value: String,
+    },
+    Start {
+        value: String,
+    },
+    End {
+        value: String,
+    },
+    Duration {
+        days: u32,
+    },
+    Priority {
+        value: u8,
+    },
+    Progress {
+        value: u8,
+    },
+    Milestone {
+        on: bool,
+    },
+    RowHeight {
+        value: f64,
+    },
     Duplicate,
-    Extend { months: u8 },
-    Plan { plan: TaskPlan, cascade: bool },
-    Import { schedule: schedule::ScheduleFile },
-    Rollup { plan: TaskPlan },
+    Extend {
+        months: u8,
+    },
+    Plan {
+        plan: TaskPlan,
+        cascade: bool,
+    },
+    Import {
+        schedule: schedule::ScheduleFile,
+    },
+    Rollup {
+        plan: TaskPlan,
+    },
+    Axis {
+        first: String,
+        scale: GanttScale,
+        shift: bool,
+    },
 }
 
 pub fn parse_date(value: &str) -> Option<Date> {
@@ -87,14 +122,19 @@ struct Axis {
     first: Date,
     last: Date,
     months: u8,
+    scale: GanttScale,
 }
 impl Axis {
     fn of(page: &Page, task: &TaskBar) -> Option<Self> {
         let header = page
             .elements
             .iter()
-            .find(|e| e.base().id == task.header && !layers::is_hidden(page, e))?
-            .base();
+            .find(|e| e.base().id == task.header && !layers::is_hidden(page, e))?;
+        let scale = match header {
+            Element::Shape(s) => s.gantt_header.map(|h| h.scale).unwrap_or_default(),
+            _ => return None,
+        };
+        let header = header.base();
         if header.width <= 0. || header.rotation != 0. || !(1..=9998).contains(&task.year) {
             return None;
         }
@@ -108,6 +148,7 @@ impl Axis {
         let last = Date::from_calendar_date(y, m, 1).ok()?.previous_day()?;
         Some(Self {
             months,
+            scale,
             left: header.x,
             cell: header.width,
             first,
@@ -231,6 +272,7 @@ pub fn view(page: &Page, shape: &ShapeElement) -> Option<TaskView> {
         milestone: task.milestone,
         timing: Some(Box::new(plan::timing(task, start, end))),
         months: Some(axis.months),
+        scale: Some(axis.scale),
     })
 }
 
@@ -262,6 +304,7 @@ fn extend_months(page: &Page, task: &TaskBar, months: u8) -> Option<ops::ChangeS
     if months <= old.months || !matches!(months, 9 | 12 | 18 | 24) {
         return None;
     }
+    let extended = old.with_first(old.first, months)?;
     let header = page.elements.iter().find(|e| e.base().id == task.header)?;
     let Element::Shape(template) = header else {
         return None;
@@ -306,6 +349,7 @@ fn extend_months(page: &Page, task: &TaskBar, months: u8) -> Option<ops::ChangeS
     }) {
         return None;
     }
+    axis::today_marker(page, header, &old, &extended, &mut changes)?;
     let mut extra = vec![];
     for i in old.months..months {
         let (year, month) = month_at(old.first, i);
@@ -319,7 +363,12 @@ fn extend_months(page: &Page, task: &TaskBar, months: u8) -> Option<ops::ChangeS
         cell.base.layer_id = base.layer_id.clone();
         cell.style = template.style.clone();
         let mut text = template.text.clone()?;
-        text.content = format!("{year}-{:02}", month as u8);
+        text.content = format!("{year:04}-{:02}", month as u8);
+        cell.gantt_header = template.gantt_header.map(|h| GanttHeader {
+            year,
+            month: month as u8,
+            scale: h.scale,
+        });
         cell.text = Some(text);
         extra.push(Element::Shape(cell));
     }
@@ -354,6 +403,11 @@ pub fn edit(page: &Page, ids: &[String], action: TaskAction) -> Option<ops::Chan
     let view = view(page, shape)?;
     let p = &shape.base.protection;
     match action {
+        TaskAction::Axis {
+            first,
+            scale,
+            shift,
+        } => return axis::change(page, task, &first, scale, shift),
         TaskAction::Extend { months } => return extend_months(page, task, months),
         TaskAction::Import { schedule } => return schedule::apply(page, task, schedule),
         TaskAction::Plan { plan, cascade } => return plan::edit(page, id, plan, cascade, false),

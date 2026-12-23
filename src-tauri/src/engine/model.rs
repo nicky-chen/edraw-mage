@@ -482,6 +482,9 @@ pub struct ShapeElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub data_rule: Option<Box<super::shape_data::DataRule>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub gantt_header: Option<super::gantt::GanttHeader>,
 }
 
 /// 自定义连接点：落在元素单位框里的比例坐标（0–1，随元素的尺寸、旋转与镜像），可以带名称。
@@ -522,6 +525,7 @@ impl ShapeElement {
             part: None,
             branch_restore: None,
             data_rule: None,
+            gantt_header: None,
         }
     }
 

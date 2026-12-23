@@ -605,6 +605,7 @@ fn plan_arrange(
             if matches!(
                 action,
                 crate::engine::gantt::TaskAction::Extend { .. }
+                    | crate::engine::gantt::TaskAction::Axis { .. }
                     | crate::engine::gantt::TaskAction::Plan { .. }
                     | crate::engine::gantt::TaskAction::Import { .. }
                     | crate::engine::gantt::TaskAction::Rollup { .. }
