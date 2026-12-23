@@ -290,7 +290,7 @@ function InsertTab() {
           <TablePicker onInsert={insertTable} onOpenOptions={() => setTableDialog(true)} />
         </RibbonMenu>
       </RibbonGroup>
-      <RibbonGroup label={g("illustration")}>
+      <RibbonGroup label={g("illustration")} className="compact-illustration">
         <BigButton icon="insertTemplate" label={b("template")} onClick={()=>actions.openMaterials("template")}/>
         {/* 图片：选一个本地文件（PNG / JPG / GIF / WebP / SVG）插到可视区正中 */}
         <RibbonMenu icon="insertImage" label={b("image")} trigger={BigSplitTrigger}
@@ -317,7 +317,7 @@ function InsertTab() {
           <SymbolPicker onPick={actions.insertSymbol} />
         </RibbonMenu>
       </RibbonGroup>
-      <RibbonGroup label={g("text")}>
+      <RibbonGroup label={g("text")} className="compact-text">
         <BigButton icon="insertVector" label={b("vectorText")} onClick={actions.openVectorText} />
         <RibbonMenu icon="insertVertical" label={b("verticalText")} trigger={BigSplitTrigger}
           triggerProps={{...split("verticalText", actions.openVertical),active:actions.verticalTextActive}}>
@@ -336,7 +336,7 @@ function InsertTab() {
         <PageFieldMenu kind="number" />
         <PageFieldMenu kind="date" />
       </RibbonGroup>
-      <RibbonGroup label={g("other")}>
+      <RibbonGroup label={g("other")} className="compact-other">
         <RibbonMenu icon="hyperlink" label={b("hyperlink")} disabled={!hasSelection}
           trigger={BigSplitTrigger} triggerProps={split("hyperlink",actions.openLinkDialog)}>
           <RibbonMenuIconItem icon="hyperlink" label={b("hyperlink")} onPick={actions.openLinkDialog}/>
@@ -458,7 +458,7 @@ function DesignTab() {
           <DesignDefaults />
         </Stack>
       </RibbonGroup>
-      <RibbonGroup label={g("background")}>
+      <RibbonGroup label={g("background")} className="compact-background">
         {/* 网格背景是显示开关：按下态 = 当前开着网格线 */}
         <GridBackgroundButton />
         {/* 纯色背景是切换按钮：按下态 = 当前页有背景色 */}
@@ -492,7 +492,7 @@ function DesignTab() {
         <BorderTitleButton />
         <WatermarkButton />
       </RibbonGroup>
-      <RibbonGroup label={g("pageSetup")} launcher={{
+      <RibbonGroup label={g("pageSetup")} className="compact-pageSetup" launcher={{
         label: g("pageSetup"),
         triggerRef: pageTrigger,
         dialog: true,
@@ -753,7 +753,7 @@ function SymbolsTab() {
           />
         </Stack>
       </RibbonGroup>
-      <RibbonGroup label={g("drawTools")}>
+      <RibbonGroup label={g("drawTools")} className="compact-drawTools">
         {/* 选择是切换按钮：按下态 = 当前就是选择工具 */}
         <BigButton iconSize={20}
           icon="select"
@@ -785,10 +785,10 @@ function SymbolsTab() {
           })}
         </div>
       </RibbonGroup>
-      <RibbonGroup label={g("boolean")}>
+      <RibbonGroup label={g("boolean")} className="compact-boolean">
         <SymbolBoolean />
       </RibbonGroup>
-      <RibbonGroup label={g("symbolEdit")}>
+      <RibbonGroup label={g("symbolEdit")} className="compact-symbolEdit">
         <RibbonMenu icon="textTool" label={b("textTool")} trigger={BigSplitTrigger}
           disabled={!symbolEditCaps(scene).text} description={t("symbolPorts.single")}
           triggerProps={{arrowLabel:t("ribbon.moreOptionsNamed",{name:b("textTool")}),

@@ -353,8 +353,8 @@ html:lang(en) .save-symbol-label { display: none; }
 [data-ribbon-tab="insert"] :is([data-big-command], .design-split button) > svg:first-child { @apply text-foreground; }
 [data-ribbon-tab="insert"] .design-split button:last-child > svg { @apply -mt-0.5; }
 [data-ribbon-tab="insert"] [data-big-command] > svg:last-child { @apply mb-0.5; }
-@media (max-width: 1110px) {
-  [data-ribbon-tab="insert"] > div:nth-child(n+2) { @apply px-1.5; }
+@media (max-width: 1150px) {
+  [data-ribbon-tab="insert"] > div:nth-child(n+2) { @apply px-1; }
 }
 [data-ribbon-tab="insert"] > div:last-child { @apply border-r border-border; }
 [data-ribbon-tab="insert"] > div > div:first-child { @apply gap-0 pt-0; }
@@ -699,4 +699,40 @@ body:has([data-present]),
     max-width: calc(100cqw - 4rem);
     overflow-wrap: anywhere;
   }
+}
+
+/* 窄桌面按组收起文字，保留图标、名称提示、焦点和分体菜单。 */
+@media (max-width: 1199px) {
+  [data-ribbon-tab="symbols"] > div:has(.compact-drawTools, .compact-symbolEdit) { @apply px-1; }
+}
+@media (max-width: 1439px) {
+  .compact-drawTools { --command-label: none; --compact-size: theme("spacing.9"); --compact-align: center; }
+}
+@media (max-width: 1279px) {
+  .compact-symbolEdit { --command-label: none; --compact-size: theme("spacing.9"); --compact-align: center; }
+  html:lang(en) .compact-boolean button { @apply w-10 justify-center; }
+  html:lang(en) .compact-boolean button > span { @apply hidden; }
+}
+@media (max-width: 1839px) {
+  html:lang(en) .compact-drawTools { --command-label: none; --compact-size: theme("spacing.9"); --compact-align: center; }
+}
+@media (max-width: 1599px) {
+  html:lang(en) :is(.compact-symbolEdit, .compact-text) { --command-label: none; --compact-size: theme("spacing.10"); --compact-align: center; }
+  html:lang(en) .theme-track { max-width: theme("width.theme-two"); }
+}
+@media (max-width: 1999px) {
+  html:lang(en) .compact-background { --command-label: none; --compact-size: theme("spacing.10"); --compact-align: center; }
+}
+@media (max-width: 1399px) {
+  html:lang(en) :is(.compact-illustration, .compact-other, .compact-pageSetup) { --command-label: none; --compact-size: theme("spacing.11"); --compact-align: center; }
+}
+[data-ribbon-tab] [class*="compact-"] :is([data-big-command], .design-split > button:first-child) > span.whitespace-nowrap {
+  display: var(--command-label, inline);
+}
+[data-ribbon-tab] [class*="compact-"] :is([data-big-command], .design-split > button:first-child) {
+  width: var(--compact-size, auto);
+  justify-content: var(--compact-align, flex-start);
+}
+[data-ribbon-tab="symbols"] :is(.compact-drawTools, .compact-symbolEdit) [data-big-command]:not([data-big-command="select"]) {
+  min-width: var(--compact-size, theme("spacing.12"));
 }
