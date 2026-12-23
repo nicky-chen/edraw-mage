@@ -22,6 +22,19 @@ const paths = (scene) =>
     begin_arrow,
     end_arrow,
   }));
+// 本用例把右端图形拖到右下方，三条直角线的中间竖段应保持所选间距。
+const lanePositions = (scene) => {
+  const xs = lines(scene)
+    .map(({ segments }) => {
+      assert.equal(segments.length, 3);
+      assert.equal(segments[1].horizontal, false);
+      return segments[1].midpoint.x;
+    })
+    .sort((a, b) => a - b);
+  assert.equal(xs.length, 3);
+  for (let i = 1; i < xs.length; i++) assert(Math.abs(xs[i] - xs[i - 1] - 16) < 0.01, String(xs));
+  return xs;
+};
 let expected;
 try {
   await withBridge(db, async (call, url) => {
@@ -135,13 +148,13 @@ try {
     const redo = () => fire("redo", () => p.keyboard.press(mod + "+Shift+z"));
     assert.deepEqual(paths(await undo()), paths(before));
     assert.deepEqual(paths(await redo()), paths(separated));
-    await checkFlow([current[0], current[2]]);
+    await checkFlow(current);
     await right(-16);
-    const both = await fire("arrange", () => menu("重置路线").click());
-    assert.deepEqual(paths(both), paths(before));
-    await checkFlow([old[0], old[2]]);
+    const resetAll = await fire("arrange", () => menu("重置路线").click());
+    assert.deepEqual(paths(resetAll), paths(before));
+    await checkFlow(old);
     assert.deepEqual(paths(await undo()), paths(separated));
-    await checkFlow([current[0], current[2]]);
+    await checkFlow(current);
     await p.locator("[data-selection-border]").waitFor();
     await p.mouse.move(...(await position(-16)));
     // 把清选回包扣到右键松开，稳定覆盖旧多选边框仍在时的拾取。
@@ -172,15 +185,64 @@ try {
     const restored = await undo();
     expected = paths(separated);
     assert.deepEqual(paths(restored), expected);
+    await p.keyboard.press("Escape");
+    const [sx, sy] = await paper.evaluate(
+      (el, xy) => {
+        const q = new DOMPoint(...xy).matrixTransform(el.getScreenCTM());
+        return [q.x, q.y];
+      },
+      [x + 156, y],
+    );
+    await p.mouse.move(sx, sy);
+    await p.mouse.down();
+    await fire("gesture_frame", () => p.mouse.move(sx + 56, sy + 104));
+    await p.locator("[data-move-preview]").waitFor();
+    const preview = await call("scene_get", { zoom: 1 });
+    lanePositions(preview);
+    await checkFlow(lines(preview));
+    const moved = await fire("gesture_end", () => p.mouse.up());
+    assert.deepEqual(paths(moved), paths(preview));
+    await checkFlow(lines(moved));
+    assert.deepEqual(paths(await undo()), expected);
+    assert.deepEqual(paths(await redo()), paths(moved));
+    expected = paths(moved);
+    // 手调其中一条竖段，后续移动图形时该折点仍以用户位置为准。
+    await fire("selection_set", () => p.keyboard.press("Escape"));
+    const outer = lines(moved).reduce((a, b) =>
+      a.segments[1].midpoint.x < b.segments[1].midpoint.x ? a : b,
+    );
+    const [mx, my] = await paper.evaluate((el, { x, y }) => {
+      const q = new DOMPoint(x, y).matrixTransform(el.getScreenCTM());
+      return [q.x, q.y];
+    }, outer.segments[1].midpoint);
+    await p.mouse.move(mx, my - 18);
+    await p.locator('[data-route-index="1"]:not([data-route-corner])').waitFor();
+    await p.mouse.move(mx, my);
+    await p.mouse.down();
+    await fire("gesture_begin", () => p.mouse.move(mx - 42, my, { steps: 4 }));
+    const manual = await fire("gesture_end", () => p.mouse.up());
+    const laneX = (s) => lines(s).find((i) => i.id === outer.id).segments[1].midpoint.x;
+    assert(laneX(manual) < laneX(moved) - 12);
+    const target = moved.items.find((i) => i.kind === "shape" && i.x > x);
+    await call("selection_set", { ids: [target.id], zoom: 1 });
+    const shifted = await call("arrange", { action: { kind: "nudge", dx: 40, dy: 0 }, zoom: 1 });
+    assert.equal(laneX(shifted), laneX(manual));
+    await call("undo", { zoom: 1 });
+    assert.deepEqual(paths(await call("undo", { zoom: 1 })), expected);
     assert.deepEqual(errors, []);
     await p.close();
   });
   await withBridge(db, async (call) => {
-    assert.deepEqual(paths(await call("doc_restore", { zoom: 1 })), expected);
+    const reopened = await call("doc_restore", { zoom: 1 });
+    assert.deepEqual(paths(reopened), expected);
+    const right = reopened.items.find((i) => i.kind === "shape" && i.x > reopened.page.width / 2);
+    await call("selection_set", { ids: [right.id], zoom: 1 });
+    const nudged = await call("arrange", { action: { kind: "nudge", dx: 40, dy: 0 }, zoom: 1 });
+    assert(Math.abs(lanePositions(nudged)[1] - lanePositions(reopened)[1] - 20) < 0.01);
   });
   console.log(
     native ? "GPU" : "SVG",
-    "正反向同端连线、间距、右键拾取、单线重置、撤销重做、导出与重开通过",
+    "正反向同端连线、间距、右键拾取、单线重置、移动等距预览、手调菱形、撤销重做、导出、重开与微调通过",
   );
 } finally {
   await browser.close();
