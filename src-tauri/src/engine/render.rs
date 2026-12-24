@@ -444,6 +444,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub layer_locked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub map_part: Option<Box<super::data_map::MapPart>>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -885,6 +888,7 @@ pub fn render_element(
             item.detail_path = (!details.is_empty()).then_some(details);
             // 文字排在形状的文字区里；没有文字（设了文字样式但还没输入）不排行
             item.data_rule = shape.data_rule.clone();
+            item.map_part = shape.map_part.clone();
             let conditional = super::shape_data::conditional_fill(shape);
             paint_fill(
                 &mut item,
@@ -1098,6 +1102,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         timeline_field: base.timeline.clone(),
         diagram_part: None,
         data_rule: None,
+        map_part: None,
         segments: None,
         compound: None,
         stroke_gradient: None,

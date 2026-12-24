@@ -701,6 +701,7 @@ mod tests {
                 part: None,
                 branch_restore: None,
                 data_rule: None,
+                map_part: None,
                 gantt_header: None,
                 auto_members: None,
                 sheet_formulas: None,

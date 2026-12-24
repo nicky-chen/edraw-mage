@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { launchSmokeBrowser } from "./browser.mjs";
+import { withBridge, useSvgFixture } from "./bridge.mjs";
+import { pickWorksheet } from "./workbook.mjs";
+
+const browser = await launchSmokeBrowser();
+const dir = mkdtempSync(join(tmpdir(), "em-data-map-"));
+try {
+  for (const [idx, language] of ["zh", "zh-TW", "en"].entries()) {
+    const t = JSON.parse(readFileSync("src/i18n/locales/" + language + ".json", "utf8"));
+    const db = join(dir, language + ".db");
+    const label = JSON.parse(readFileSync("src/lib/mapCatalog.json", "utf8")).find(
+      (m) => m.id === "cn_zj",
+    ).names[idx];
+    const region = (scene, id = "cn_zj") => scene.items.find((i) => i.map_part.region === id);
+    await withBridge(db, async (call, url) => {
+      if (idx !== 1) await useSvgFixture(call);
+      const doc = await call("doc_new", { title: "地图", zoom: 1 });
+      const page = await browser.newPage({
+        locale: language === "zh" ? "zh-CN" : language,
+        viewport: { width: 1454, height: 902 },
+      });
+      page.setDefaultTimeout(8000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const scene = () => call("scene_get", { zoom: 1 });
+      const role = (kind, name, root = page) => root.getByRole(kind, { name, exact: true });
+      const button = (name, root) => role("button", name, root);
+      const open = async (edit = false) => {
+        await role("tab", t.tabs.insert).click();
+        await button(t.ribbon.map).click();
+        const name = edit ? t.maps.editData : t.maps.data;
+        await button(name, role("dialog", t.maps.title)).click();
+        const dialog = role("dialog", name);
+        await dialog.waitFor();
+        return dialog;
+      };
+      const ready = async (d, edit = false) => {
+        const confirm = button(edit ? t.common.confirm : t.maps.insert, d);
+        await confirm.and(page.locator(":enabled")).waitFor();
+        const svg = d.locator('[aria-busy="false"] svg');
+        await svg.waitFor();
+        assert((await svg.boundingBox()).width > 240);
+        return confirm;
+      };
+      const apply = async (d, edit = false) => {
+        const ok = await ready(d, edit);
+        const changed = page.waitForResponse((r) => r.url().endsWith("/arrange"));
+        await ok.click();
+        assert((await changed).ok());
+        await d.waitFor({ state: "hidden" });
+        return scene();
+      };
+      await page.goto(url);
+      await page.locator('[data-doc-id="' + doc.doc.id + '"]').click();
+      let d = await open();
+      assert.equal(await d.getByRole("textbox").count(), 34);
+      assert(await button(t.maps.insert, d).isDisabled());
+      const field = () => role("textbox", label, d);
+      await field().fill("1");
+      await ready(d);
+      await page.keyboard.press("Escape");
+      await d.waitFor({ state: "hidden" });
+      assert.deepEqual((await scene()).history, doc.history);
+      d = await open();
+      const input = d.locator("input[type=file]");
+      const csv = (body) =>
+        input.setInputFiles({ name: "data.csv", mimeType: "text/csv", buffer: Buffer.from(body) });
+      await csv("地区,数值\n浙江,0\n广东,\nSichuan,20\nCN-BJ,-5");
+      await ready(d);
+      assert.equal(await field().inputValue(), "0");
+      await csv("浙江,1\nCN-ZJ,2");
+      await d.getByRole("alert").waitFor();
+      assert.equal(await field().inputValue(), "0");
+      const download = page.waitForEvent("download");
+      await d.getByRole("button", { name: /XLSX/ }).click();
+      const path = join(dir, language + ".xlsx");
+      await (await download).saveAs(path);
+      await button(t.maps.clear, d).click();
+      assert.equal(await field().inputValue(), "");
+      if (idx === 0) await pickWorksheet(d, input, path);
+      else await input.setInputFiles(path);
+      await ready(d);
+      assert.equal(await field().inputValue(), "0");
+      for (const name of [t.maps.labels, t.maps.green, t.maps.stepped])
+        await role("checkbox", name, d).check();
+      for (const width of [1454, 1100]) {
+        await page.setViewportSize({ width, height: width === 1454 ? 902 : 700 });
+        await ready(d);
+        assert(await d.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      }
+      if (process.env.EM_MAP_CHECK)
+        await d.screenshot({ path: join(process.env.EM_MAP_CHECK, language + ".png") });
+      assert.equal((await scene()).items.length, 0);
+      const first = await apply(d);
+      assert.equal(first.items.length, 39);
+      assert.equal(first.selection.ids.length, 39);
+      assert.equal(first.history.undo.length, 1);
+      assert.equal(region(first, "cn_gs").raw_text, ["甘肃", "甘肅", "Gansu"][idx]);
+      assert.equal(region(first).map_part.value, 0);
+      assert.equal(region(first, "cn_gd").map_part.value, null);
+      assert.notEqual(region(first).fill, region(first, "cn_gd").fill);
+      assert(
+        first.items.every(
+          (i) =>
+            i.group_id === first.items[0].group_id &&
+            i.map_part.green &&
+            i.map_part.steps &&
+            i.map_part.labels,
+        ),
+      );
+      const svg = (await call("export_svg", {})).toString();
+      assert(svg.includes(region(first).fill));
+      await page.setViewportSize({ width: 1454, height: 902 });
+      d = await open(true);
+      assert.equal(await field().inputValue(), "0");
+      await field().fill("NaN");
+      assert(await button(t.common.confirm, d).isDisabled());
+      await field().fill("12");
+      const second = await apply(d, true);
+      assert.equal(second.history.undo.length, 2);
+      assert.equal(region(second).map_part.value, 12);
+      assert.deepEqual(
+        first.items.map((i) => i.id),
+        second.items.map((i) => i.id),
+      );
+      for (const [name, expected] of [
+        ["undo", 0],
+        ["redo", 12],
+      ]) {
+        const done = page.waitForResponse((r) => r.url().endsWith("/" + name));
+        await button(t.qat[name]).click();
+        assert((await done).ok());
+        assert.equal(region(await scene()).map_part.value, expected);
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+    await withBridge(db, async (call) => {
+      const restored = await call("doc_restore", { zoom: 1 });
+      assert.equal(region(restored).map_part.value, 12);
+      assert.equal(restored.items.length, 39);
+    });
+    console.log(language, "地图预览、表格往返、取消、彩色图例、SVG、编辑与撤销重做、重启通过");
+  }
+} finally {
+  await browser.close();
+  rmSync(dir, { recursive: true, force: true });
+}

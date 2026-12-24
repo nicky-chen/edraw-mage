@@ -130,3 +130,35 @@ def write(file, data):
 
 write(root / "src/lib/mapCatalog.json", entries)
 write(root / "src-tauri/src/engine/maps.json", shapes)
+
+# Relative region frames use the same projection as the individual province symbols.
+px, py, pw, ph = bounds["chn"]
+def label_band(path, height):
+    """Intersect horizontal interior spans across a line of text, keeping the widest."""
+    edges = []
+    for ring in path.split("Z")[:-1]:
+        pts = [tuple(map(float, pt.split())) for pt in ring[1:].split("L")]
+        edges.extend(zip(pts, pts[1:] + pts[:1]))
+    lines = []
+    best = (0, 0, 0)
+    for row in range(int(height)):
+        y = (row + 0.5) / height
+        xs = sorted(a + (c-a)*(y-b)/(d-b) for (a,b), (c,d) in edges if (b > y) != (d > y))
+        lines.append(list(zip(xs[::2], xs[1::2])))
+        if len(lines) < 9:
+            continue
+        spans = lines[-9]
+        for line in lines[-8:]:
+            spans = [(max(l, x), min(r, z)) for l,r in spans for x,z in line if max(l,x) < min(r,z)]
+        for left, right in spans:
+            best = max(best, (right-left, (left+right)/2, (row-3.5)/height))
+    return best
+
+
+frames = {}
+for entry in entries:
+    if entry["kind"] == "province":
+        x, y, w, h = bounds[entry["id"]]
+        band = label_band(shapes[entry["id"]]["outline"], h/ph * 300)
+        frames[entry["id"]] = [round(v, 8) for v in ((x-px)/pw, (y-py)/ph, w/pw, h/ph, *band)]
+write(root / "src-tauri/src/engine/province-frames.json", frames)

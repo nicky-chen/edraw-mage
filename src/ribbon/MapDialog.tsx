@@ -11,8 +11,12 @@ type Entry = (typeof maps)[number];
 export function MapDialog({
   close,
   onInsert,
+  onData,
+  editing,
 }: {
   close: () => void;
+  onData: () => void;
+  editing: boolean;
   onInsert: (entry: Entry) => Promise<boolean>;
 }) {
   const { t, i18n } = useTranslation();
@@ -280,6 +284,9 @@ export function MapDialog({
           <p>{selected?.kind === "city" ? t("maps.marker") : t("maps.projection")}</p>
         </div>
         <div className="flex justify-end items-center gap-4 mt-3">
+          <Button size="sm" variant="outline" className="mr-auto" onClick={onData}>
+            {t(editing ? "maps.editData" : "maps.data")}
+          </Button>
           {error && (
             <span role="alert" className="text-destructive">
               {t("maps.error")}

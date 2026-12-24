@@ -22,16 +22,25 @@ struct Paths {
     details: String,
 }
 
+fn catalog() -> &'static [Region] {
+    static CACHE: OnceLock<Vec<Region>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../src/lib/mapCatalog.json")).expect("map catalog")
+    })
+}
+
+pub(super) fn region_name(key: &str, language: u8) -> Option<&'static str> {
+    let region = catalog().iter().find(|r| r.id == key)?;
+    Some(region.names.get(usize::from(language))?.as_str())
+}
+
 fn maps() -> &'static HashMap<String, Arc<StencilDef>> {
     static CACHE: OnceLock<HashMap<String, Arc<StencilDef>>> = OnceLock::new();
     CACHE.get_or_init(|| {
-        let catalog: Vec<Region> =
-            serde_json::from_str(include_str!("../../../src/lib/mapCatalog.json"))
-                .expect("map catalog");
         let paths: HashMap<String, Paths> =
             serde_json::from_str(include_str!("maps.json")).expect("map paths");
-        catalog
-            .into_iter()
+        catalog()
+            .iter()
             .map(|entry| {
                 let p = &paths[&entry.id];
                 let outline = &paths[p.parent.as_ref().unwrap_or(&entry.id)].outline;
@@ -46,7 +55,7 @@ fn maps() -> &'static HashMap<String, Arc<StencilDef>> {
                     details: p.details.clone(),
                     filled: true,
                 };
-                (entry.id, Arc::new(def))
+                (entry.id.clone(), Arc::new(def))
             })
             .collect()
     })

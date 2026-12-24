@@ -168,6 +168,7 @@ import { deferredDialog } from "./deferredDialog";
 const SpellDialog = deferredDialog(() => import("@/ribbon/SpellDialog").then((m) => m.SpellDialog));
 const VectorTextDialog = deferredDialog(() => import("@/ribbon/VectorTextDialog").then((m) => m.VectorTextDialog));
 const FormulaDialog = deferredDialog(() => import("@/ribbon/FormulaDialog").then((m) => m.FormulaDialog));
+const DataMapDialog = deferredDialog(() => import("./DataMapDialog").then(m => m.DataMapDialog));
 const MapDialog = deferredDialog(() => import("@/ribbon/MapDialog").then((m) => m.MapDialog));
 const TimelineDialog = deferredDialog(() => import("@/ribbon/TimelineDialog").then((m) => m.TimelineDialog));
 const TimelineEditor = deferredDialog(() => import("./TimelineEditor").then((m) => m.TimelineEditor));
@@ -410,7 +411,7 @@ export function EditorView({
   const [verticalDoc,setVerticalDoc]=useState<{id?:string;spec?:VerticalDraft}>();
   const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
   const [formulaOpen, setFormulaOpen] = useState<{id?:string;spec?:FormulaSpec}>();
-  const [mapOpen, setMapOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState<boolean | "data">(false);
   const [replacingColors, setReplacingColors] = useState(false);
   const [themeStudio, setThemeStudio] = useState(false);
   const [editTimeline, setEditTimeline] = useState(false);
@@ -2108,8 +2109,14 @@ export function EditorView({
         {layoutOpen&&<LayoutDialog close={()=>setLayoutOpen(false)}/>}
         {vectorOpen && <VectorTextDialog close={() => setVectorOpen(false)} />}
         {formulaOpen && <FormulaDialog initial={formulaOpen.spec} save={saveEmbedded(formulaOpen.id)} close={() => setFormulaOpen(undefined)} />}
-        {mapOpen && (
-          <MapDialog close={() => setMapOpen(false)} onInsert={async ({id, width, height}) => {
+        {mapOpen === "data" && scene && (
+          <DataMapDialog selected={caps.items} center={placeAtVisibleCenter(0, 0)}
+            close={() => setMapOpen(false)}
+            apply={async data => !!(await session.arrange({kind:"data_map",data},zoom))} />
+        )}
+        {mapOpen === true && (
+          <MapDialog close={() => setMapOpen(false)} onData={() => setMapOpen("data")}
+            editing={!!caps.items[0]?.map_part && !!caps.items[0].group_id} onInsert={async ({id, width, height}) => {
             const spot = placeAtVisibleCenter(width, height);
             return !!(await insert(spot.x, spot.y, width, height, "rectangle", zoom, spot.within, "natural_earth/" + id));
           }} />

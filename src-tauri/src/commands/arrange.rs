@@ -158,6 +158,20 @@ pub fn handle_smart_preview(
         .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
     let mut page = active_page(editor)?.clone();
     match req {
+        ArrangeAction::DataMap { ref data } => {
+            let changes = crate::engine::data_map::plan(&page, &editor.selection, data)?;
+            ops::apply_elements(&mut page.elements, &changes.elements);
+            page.elements.retain(|e| match &data.group {
+                Some(group) => e.base().group_id.as_ref() == Some(group),
+                None => changes
+                    .elements
+                    .iter()
+                    .any(|change| change.id == e.base().id),
+            });
+            page.background_image = None;
+            page.frame = None;
+            page.watermark = None;
+        }
         ArrangeAction::Timeline { ref data } => {
             // 与确认共用字段校验、文字和图像重排逻辑。只取本系列，不混入同页其他时间线。
             if !editor.selection.iter().any(|id| {
@@ -386,7 +400,10 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             ArrangeAction::SmartShape { source, .. } => Some(source.clone()),
             _ => None,
         };
-        let boolean = matches!(req.action, ArrangeAction::Boolean { .. });
+        let select_inserted = matches!(
+            req.action,
+            ArrangeAction::Boolean { .. } | ArrangeAction::DataMap { .. }
+        );
         let structured = matches!(
             req.action,
             ArrangeAction::Structure {
@@ -447,7 +464,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             change = super::style::fit_table_rows(fonts, page, change);
         }
         let next_event = next_event.filter(|_| !change.is_empty());
-        let inserted: Vec<_> = if boolean || select_first {
+        let inserted: Vec<_> = if select_inserted || select_first {
             change
                 .elements
                 .iter()
@@ -615,6 +632,9 @@ fn plan_arrange(
         .map(|element| element.base().id.as_str())
         .collect();
     let change = match action {
+        ArrangeAction::DataMap { ref data } => {
+            crate::engine::data_map::plan(page, &editor.selection, data)?
+        }
         ArrangeAction::SeparateLines { .. } | ArrangeAction::ResetRoute => {
             let targets: Vec<_> = page
                 .elements

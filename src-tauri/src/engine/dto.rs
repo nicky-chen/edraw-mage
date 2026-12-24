@@ -851,6 +851,9 @@ pub enum ArrangeAction {
     SetAutoMembers {
         on: bool,
     },
+    DataMap {
+        data: super::data_map::MapDraft,
+    },
 }
 
 /// 排列的参照物：选择集的包围盒，或整页。
