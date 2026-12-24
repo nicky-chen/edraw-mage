@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-tools-"));
 const native = process.env.EM_NATIVE === "1";
 const mod = process.platform === "darwin" ? "Meta" : "Control";
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 try {
   for (const lang of ["zh", "zh-TW", "en"]) {
     const db = join(root, lang + ".db");

@@ -237,7 +237,7 @@ it("连续拖动及时展示同视口中间帧，松手、换手势和切页后�
   }
 });
 
-it("空视口待命，大图首帧先走引擎命中，慢帧恢复矢量显示，超限直接回退", async () => {
+it.each([54, 250])("空视口待命，大图首帧先走引擎命中，慢帧只恢复可见的 %i 项，超限直接回退", async (count) => {
   vi.useFakeTimers();
   const paint = vi.fn(() => new Promise<Uint8Array>(() => {}));
   const report = vi.fn();
@@ -245,6 +245,7 @@ it("空视口待命，大图首帧先走引擎命中，慢帧恢复矢量显示�
     <svg>
       <SceneSurface
         frame={{
+          source: items,
           visible,
           selected: new Set(),
           editing: null,
@@ -267,14 +268,14 @@ it("空视口待命，大图首帧先走引擎命中，慢帧恢复矢量显示�
   const { container, rerender } = render(view([], 300));
   expect(report).toHaveBeenLastCalledWith("idle", false);
   expect(paint).not.toHaveBeenCalled();
-  rerender(view(items, 300));
+  rerender(view(items.slice(0, count), 300));
   act(() => vi.advanceTimersByTime(499));
   expect(paint).toHaveBeenCalledTimes(1);
   expect(report).toHaveBeenLastCalledWith("pending", true);
   expect(container.querySelector("[data-element-id]")).toBeNull();
   act(() => vi.advanceTimersByTime(1));
   expect(report).toHaveBeenLastCalledWith("pending", false);
-  expect(container.querySelectorAll("[data-element-id]")).toHaveLength(items.length);
+  expect(container.querySelectorAll("[data-element-id]")).toHaveLength(count);
   rerender(view(items, 4097));
   expect(report).toHaveBeenLastCalledWith("fallback", false);
   expect(container.querySelector("canvas")).toBeNull();
@@ -357,6 +358,7 @@ it.each([false, "metal", "dcomp"] as const)(
   "纯平移按纸面移动缓存，切换内容或缩放后拒绝复用（%s）",
   async (direct) => {
     vi.useFakeTimers();
+    const vendor = vi.spyOn(navigator, "vendor", "get").mockReturnValue("Google Inc.");
     const putImageData = vi.fn();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       putImageData,
@@ -452,6 +454,12 @@ it.each([false, "metal", "dcomp"] as const)(
       expect(container.querySelector("text")?.textContent).toBe("中A");
       rerender(view(0, 1.25));
       expect(container.querySelector("[data-pan-preview]")).toBeNull();
+      vendor.mockReturnValue("Apple Computer, Inc.");
+      rerender(view(0.375, 1.25));
+      const layer = container.querySelector("foreignObject");
+      expect(layer).toHaveAttribute("x", "0");
+      expect(layer).toHaveAttribute("y", "0");
+      expect(layer).toHaveAttribute("transform", "scale(0.8) translate(-80.375 -80)");
     } finally {
       vi.unstubAllGlobals();
     }

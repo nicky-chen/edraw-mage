@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-native-"));
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 try {
   await withBridge(join(root, "test.db"), async (call, url) => {
     const title = "本地画布验证";
@@ -199,6 +199,12 @@ try {
       await p.mouse.move(beforePan.x + 10, beforePan.y + 10);
       for (const [dx, dy] of [[72, 0], [0, 64], [-72, 0], [0, -64]]) {
         const prior = await page.boundingBox();
+        await p.evaluate(() => {
+          window.lastWheel = null;
+          window.addEventListener("wheel", ({ deltaX, deltaY }) => {
+            window.lastWheel = { deltaX, deltaY };
+          }, { once: true });
+        });
         await p.mouse.wheel(dx, dy);
         await p.waitForFunction(({ x, y }) => {
           const r = document.querySelector('[data-canvas="page"]').getBoundingClientRect();
@@ -207,10 +213,20 @@ try {
         await p.locator("[data-pan-preview]").waitFor();
         assert.equal(await p.locator("[data-present],[data-native-overlay],[data-pan-edge]").count(), 0);
         assert.equal(await target.count(), 0);
-        const expected = await screen(initial);
-        const actual = await pixels.boundingBox();
-        assert(Math.abs(actual.x - start.x - (expected.x - beforePan.x)) < 1);
-        assert(Math.abs(actual.y - start.y - (expected.y - beforePan.y)) < 1);
+        // 同一帧读取纸面与缓冲。WebKit 的大步滚轮可能仍在移动，跨帧读会误报错位。
+        const drift = await page.evaluate((el, { initial, beforePan, start }) => {
+          const expected = new DOMPoint(initial.x, initial.y).matrixTransform(el.getScreenCTM());
+          const actual = el.querySelector("canvas[data-native-canvas]").getBoundingClientRect();
+          return [actual.x - start.x - (expected.x - beforePan.x),
+            actual.y - start.y - (expected.y - beforePan.y)];
+        }, { initial, beforePan, start });
+        assert(drift.every(value => Math.abs(value) < 1), JSON.stringify(drift));
+        // 截图与读回是两次异步操作，先等待实际输入的 CSS 像素位移完成。
+        await p.waitForFunction(({ x, y }) => {
+          const d = window.lastWheel;
+          const r = document.querySelector('[data-canvas="page"]').getBoundingClientRect();
+          return d && Math.abs(r.x - x + d.deltaX) < 0.05 && Math.abs(r.y - y + d.deltaY) < 0.05;
+        }, prior);
         await checkTextPixels();
         if (dx > 0) await blocked;
       }

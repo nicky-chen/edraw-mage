@@ -306,10 +306,15 @@ export function SceneSurface({
   const preview =
     status === "pending" && cached && request && request !== "unsupported" ? cached : null;
   const displayed = preview ?? raster;
+  // WebKit 会提前舍入 foreignObject 的 x/y，DPR 2 下会错一格物理像素。
+  // Chromium 则在变换中平移时出现反向偏差。两者使用同一个物理像素原点。
+  const webkit = navigator.vendor === "Apple Computer, Inc.";
+  const pixelX = displayed ? (Math.round(x * dpr) - displayed.left) / dpr - x : 0;
+  const pixelY = displayed ? (Math.round(y * dpr) - displayed.top) / dpr - y : 0;
   const strips =
     preview && request && request !== "unsupported" ? exposedStrips(request, preview) : [];
   // 大图首次绘制避免先挂一整套 SVG 再卸载。驱动初始化过慢时先显示矢量内容。
-  const waiting = status === "pending" && !result && visible.length > 200;
+  const waiting = status === "pending" && !result && source.length > 200;
   const wait = useMemo(() => (waiting ? { docId, pageId } : null), [waiting, docId, pageId]);
   const [expired, setExpired] = useState<typeof wait>(null);
   useLayoutEffect(() => {
@@ -333,9 +338,11 @@ export function SceneSurface({
       {/* GPU 已按 zoom × DPR 绘制。抵消外层页面缩放，避免浏览器将文字再次重采样。 */}
       {displayed && (!direct || prepare || buffer || preview) && (
         <foreignObject
-          transform={`scale(${1 / zoom})`}
-          x={-x + (Math.round(x * dpr) - displayed.left) / dpr}
-          y={-y + (Math.round(y * dpr) - displayed.top) / dpr}
+          transform={webkit
+            ? `scale(${1 / zoom}) translate(${pixelX} ${pixelY})`
+            : `scale(${1 / zoom})`}
+          x={webkit ? 0 : pixelX}
+          y={webkit ? 0 : pixelY}
           width={displayed.width / dpr}
           height={displayed.height / dpr}
           pointerEvents="none"
