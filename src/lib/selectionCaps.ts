@@ -4,6 +4,12 @@ import type { ProtectionAspect } from "@/lib/types/bindings/ProtectionAspect";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 
+export function hasSelectableKind(scene: SceneDto | null, kind: RenderItem["kind"]) {
+  return !!scene?.items.some(
+    (item) => item.kind === kind && !item.locked && !item.protection?.select,
+  );
+}
+
 /**
  * 选择集的「可用条件」：从场景数据算出选择集里有什么（几类元素、几个排列单元、有没有成组、
  * 有没有锁定），功能区右半与右侧面板都靠它决定按钮置不置灰。只做计数与分类，不做几何。

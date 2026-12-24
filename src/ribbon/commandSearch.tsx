@@ -1,7 +1,8 @@
 import type { ContextType } from "react";
 import type { ProjectContext } from "@/components/Projects";
 import { booleanActions } from "./booleanActions";
-import { canBoolean, canSmartShape, canSaveSymbol, symbolEditCaps } from "@/lib/selectionCaps";
+import { chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
+import { canBoolean, canSmartShape, canSaveSymbol, hasSelectableKind, symbolEditCaps } from "@/lib/selectionCaps";
 import { MORE_FORMATS } from "@/lib/export";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -86,6 +87,7 @@ const VIEW_SWITCHES = [
 
 /** 命令表：功能区上每一个入口。关键词是三种界面语言里的叫法；要用户再选一步的入口是导航型。 */
 const recentCommands = createRecentList("editor.recentCommands", 4);
+const homeTool = { tab: "home", groupKey: "ribbon.groups.tools" } as const;
 const COMMANDS: CommandEntry[] = [
   { id: "view.fitContent", tab: "view", groupKey: "ribbon.groups.zoom", labelKey: "studio.fitContent",
     available: a => !!a.scene?.content_bounds, shortcut:"Shift+1", keywords:["全图","全部图形","zoom all"],
@@ -110,6 +112,58 @@ const COMMANDS: CommandEntry[] = [
   { id:"home.editTimeline",tab:"home",groupKey:"ribbon.groups.arrange",labelKey:"timeline.edit",
     available:a=>!!a.scene?.selection?.timeline,run:({actions})=>actions.editTimeline() },
   // 开始
+  {
+    ...homeTool,
+    id: "home.lasso",
+    labelKey: "ribbon.tools.lasso",
+    run: ({ actions }) => actions.setTool("lasso"),
+  },
+  {
+    ...homeTool,
+    id: "home.selectAll",
+    labelKey: "ribbon.tools.selectAll",
+    keywords: ["全选", "全選"],
+    run: ({ actions }) => actions.selectAll(),
+  },
+  ...selectionKinds.map<CommandEntry>(([kind, labelKey]) => ({
+    ...homeTool,
+    id: "home.select." + kind,
+    labelKey,
+    available: ({ scene }) => hasSelectableKind(scene, kind),
+    run: ({ actions }) => actions.selectByKind([kind]),
+  })),
+  {
+    ...homeTool,
+    id: "home.byKind",
+    labelKey: "ribbon.tools.byKind",
+    keywords: ["按类型选择", "按類型選擇", "select by type"],
+    run: ({ actions }) => actions.openSelectByKind(),
+  },
+  ...drawingTools.map<CommandEntry>((name) => ({
+    ...homeTool,
+    id: "home.draw." + name,
+    labelKey: "ribbon.tools." + name,
+    run: ({ actions }) => actions.setDrawTool(name),
+  })),
+  ...([...connectorTools, "freehand"] as const).map<CommandEntry>((kind) => ({
+    ...homeTool,
+    id: "home.connector." + kind,
+    labelKey: kind === "orthogonal" ? "ribbon.lineTypes.orthogonal" : "ribbon.tools." + kind,
+    run: ({ actions }) => chooseConnector(actions, kind),
+  })),
+  {
+    ...homeTool,
+    id: "home.ports",
+    labelKey: "ribbon.portTool",
+    run: ({ actions }) => actions.setTool("ports"),
+  },
+  {
+    ...homeTool,
+    id: "home.repeat",
+    labelKey: "ribbon.tools.repeat",
+    checked: (actions) => actions.repeatTool,
+    run: ({ actions }) => actions.setRepeatTool(!actions.repeatTool),
+  },
   {
     id: "home.select",
     tab: "home",
@@ -836,8 +890,9 @@ export function CommandSearch({
       s => s.name ? [s.name] : LANGUAGES.map(lng => i18n.t(`shape.${s.id}`,{lng})), []).length > 0;
   }, [query, context.actions.symbols, i18n]);
   const results = useMemo(() => {
-    const entries = matches.filter(e => !e.available || e.available(context.actions));
+    const available = (entry: CommandEntry) => !entry.available || entry.available(context.actions);
     if (!suggested) {
+      const entries = matches.filter(available);
       if (library) entries.push({ id:"symbols.results",tab:"symbols",groupKey:"ribbon.groups.library",
         labelKey:"library.search",label:t("studio.symbolResult",{query:query.trim()}),
         run:({actions})=>actions.searchLibrary(query.trim()) });
@@ -845,7 +900,11 @@ export function CommandSearch({
     }
     const choices = new Set(["home.editTimeline", "view.fitSelection", "view.previous", "view.outline",
       ...recent, "view.fitContent", "view.flow", "view.snap", "design.tryTheme", "view.focus", "symbols.library", "view.style"]);
-    return [...choices].flatMap(id=>entries.find(e=>e.id===id) ?? []).slice(0,8);
+    // 空搜索仅检查实际候选，避免每个手势帧都为未显示的分类命令遍历大图。
+    return [...choices].flatMap(id => {
+      const entry = matches.find(e => e.id === id);
+      return entry && available(entry) ? [entry] : [];
+    }).slice(0, 8);
   },[matches, suggested, recent, library, context.actions, query, t]);
   const current = Math.min(highlight, Math.max(results.length - 1, 0));
 

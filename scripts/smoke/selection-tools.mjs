@@ -44,6 +44,20 @@ try {
         return res.json();
       };
       const all = () => act("selection_all", () => p.keyboard.press(mod + "+a"));
+      const input = p.getByRole("searchbox", { name: labels.qat.searchPlaceholder });
+      for (const [term, kind] of [
+        [labels.menu.selectAllConnectors, "connector"],
+        [labels.menu.selectAllShapes, "shape"],
+      ]) {
+        await input.fill(term);
+        await p.getByRole("option", { name: term }).first().waitFor();
+        const result = await act("selection_by_kind", () => input.press("Enter"));
+        const ids = initial.items.filter((item) => item.kind === kind).map((item) => item.id);
+        assert(ids.length > 0);
+        assert.deepEqual(result.selection.ids, ids);
+        assert.deepEqual(result.history, initial.history);
+        assert.equal(await input.inputValue(), "");
+      }
       const selected = await all();
       await tools.waitFor();
       await button(l.pinTools).click();

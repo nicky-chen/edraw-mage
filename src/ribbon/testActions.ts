@@ -266,6 +266,11 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
 const ACTION_NAMES: Record<string, true> = {
   setTool: true,
   setDrawTool: true,
+  selectAll: true,
+  selectByKind: true,
+  openSelectByKind: true,
+  setConnectorKind: true,
+  setRepeatTool: true,
   saveSelectionAsSymbol: true,
   arrange: true,
   clipboard: true,

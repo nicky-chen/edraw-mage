@@ -347,6 +347,56 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
 });
 
 describe("功能区顶部 · 命令搜索", () => {
+  it("三语搜索切换绘图与线型，从自由曲线切回直角线清除自由绘制状态", async () => {
+    const { actions } = renderRibbon();
+    const execute = async (value: string) => {
+      fireEvent.change(search(), { target: { value } });
+      await screen.findByRole("listbox");
+      fireEvent.keyDown(search(), { key: "Enter" });
+      expect(search()).toHaveValue("");
+    };
+    await execute("套索選擇");
+    expect(actions.setTool).toHaveBeenLastCalledWith("lasso");
+    await execute("连接点工具");
+    expect(actions.setTool).toHaveBeenLastCalledWith("ports");
+    await execute("按类型选择");
+    expect(actions.openSelectByKind).toHaveBeenCalledOnce();
+    await execute("全选");
+    expect(actions.selectAll).toHaveBeenCalledOnce();
+    await execute("Select all shapes");
+    expect(actions.selectByKind).toHaveBeenCalledWith(["shape"]);
+    for (const [label, tool] of [["矩形工具", "rectangle"], ["橢圓工具", "ellipse"],
+      ["Line tool", "line"], ["贝塞尔曲线工具", "bezier"]]) {
+      await execute(label);
+      expect(actions.setDrawTool).toHaveBeenLastCalledWith(tool);
+    }
+    await execute("自由曲线连接线");
+    expect(actions.setFreehandConnector).toHaveBeenLastCalledWith(true);
+    expect(actions.setTool).toHaveBeenLastCalledWith("connector");
+    for (const [label, kind] of [["直角连接线", "orthogonal"], ["曲線連接線", "curved"],
+      ["Straight connector", "straight"]]) {
+      await execute(label);
+      expect(actions.setFreehandConnector).toHaveBeenLastCalledWith(false);
+      expect(actions.setConnectorKind).toHaveBeenLastCalledWith(kind);
+    }
+    await execute("重复当前工具");
+    expect(actions.setRepeatTool).toHaveBeenCalledWith(true);
+  });
+
+  it("仅有锁定或禁止选择的同类图形时搜索不执行按种类选择", async () => {
+    const [item] = testScene().items;
+    const { actions } = renderRibbon({
+      scene: testScene({ items: [
+        { ...item, locked: true },
+        { ...item, id: "protected", protection: { select: true } },
+      ] }),
+    });
+    fireEvent.change(search(), { target: { value: "选择所有形状" } });
+    await screen.findByRole("listbox");
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(actions.selectByKind).not.toHaveBeenCalled();
+  });
+
   it("弹层保留输入焦点，中文组词中的回车和 Esc 不执行命令", async () => {
     const view=renderRibbon();
     const input=search();

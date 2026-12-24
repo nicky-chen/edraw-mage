@@ -7,7 +7,8 @@ import { useTranslation } from "react-i18next";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { styleChange, useEditorActions, type DrawingShape } from "@/lib/editorActions";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
-import { selectionCaps } from "@/lib/selectionCaps";
+import { chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
+import { hasSelectableKind, selectionCaps } from "@/lib/selectionCaps";
 import { cn } from "@/lib/utils";
 
 import { RibbonGroup } from "./RibbonControls";
@@ -310,7 +311,7 @@ export function ToolsGroup() {
   const { t } = useTranslation();
   const actions = useEditorActions();
   const { scene, tool, drawTool, connectorKind, repeatTool, avoidObstacles } = actions;
-  const { freehandConnector, setFreehandConnector } = actions;
+  const { freehandConnector } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
   const more = (name: string) => t("ribbon.moreOptionsNamed", { name });
   const { items: selected, connectorCount } = selectionCaps(scene);
@@ -385,25 +386,18 @@ export function ToolsGroup() {
               iconNode={<Glyph name="selectAll" />}
               onPick={() => actions.selectAll()}
             />
-            {(
-              [
-                ["connector", "menu.selectAllConnectors", Waypoints],
-                ["shape", "menu.selectAllShapes", Shapes],
-                ["text", "menu.selectAllTexts", TextCursorInput],
-              ] as const
-            ).map(([kind, label, Symbol]) => (
-              <RibbonMenuIconItem
-                key={kind}
-                label={t(label)}
-                iconNode={<Symbol size={16} />}
-                disabled={
-                  !scene?.items.some(
-                    (item) => item.kind === kind && !item.locked && !item.protection?.select,
-                  )
-                }
-                onPick={() => actions.selectByKind([kind])}
-              />
-            ))}
+            {selectionKinds.map(([kind, label]) => {
+              const Symbol = { connector: Waypoints, shape: Shapes, text: TextCursorInput }[kind];
+              return (
+                <RibbonMenuIconItem
+                  key={kind}
+                  label={t(label)}
+                  iconNode={<Symbol size={16} />}
+                  disabled={!hasSelectableKind(scene, kind)}
+                  onPick={() => actions.selectByKind([kind])}
+                />
+              );
+            })}
             <RibbonMenuSeparator />
             <RibbonMenuIconItem
               label={t("ribbon.tools.byKind")}
@@ -423,7 +417,7 @@ export function ToolsGroup() {
               iconNode: <DrawingGlyph name={drawTool} size={20} />,
             }}
           >
-            {(["rectangle", "ellipse", "line", "bezier"] as const).map((name) => (
+            {drawingTools.map((name) => (
               <RibbonMenuIconItem
                 key={name}
                 label={t(`ribbon.tools.${name}`)}
@@ -495,26 +489,20 @@ export function ToolsGroup() {
               ),
             }}
           >
-            {(["orthogonal", "curved", "straight"] as const).map((kind) => (
+            {connectorTools.map((kind) => (
               <RibbonMenuIconItem
                 key={kind}
                 label={t(`ribbon.tools.${kind}`)}
                 iconNode={<Glyph name={kind} />}
                 active={tool === "connector" && !freehandConnector && connectorKind === kind}
-                onPick={() => {
-                  setFreehandConnector(false);
-                  actions.setConnectorKind(kind);
-                }}
+                onPick={() => chooseConnector(actions, kind)}
               />
             ))}
             <RibbonMenuIconItem
               label={t("ribbon.tools.freehand")}
               iconNode={<Glyph name="freehand" />}
               active={tool !== "ports" && freehandConnector}
-              onPick={() => {
-                setFreehandConnector(true);
-                actions.setTool("connector");
-              }}
+              onPick={() => chooseConnector(actions, "freehand")}
             />
             <RibbonMenuIconItem
               label={b("portTool")}
