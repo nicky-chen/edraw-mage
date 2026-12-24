@@ -167,9 +167,20 @@ pub fn handle_smart_preview(
             page.frame = None;
             page.watermark = None;
         }
-        ArrangeAction::Floor { ref id, at, data } => {
-            let changes =
-                crate::engine::floor::plan(&page, &editor.selection, id.as_deref(), at, data)?;
+        ArrangeAction::Floor {
+            ref id,
+            at,
+            data,
+            all,
+        } => {
+            let changes = crate::engine::floor::plan(
+                &page,
+                &editor.selection,
+                id.as_deref(),
+                at,
+                data,
+                all == Some(true),
+            )?;
             ops::apply_elements(&mut page.elements, &changes.elements);
             page.elements.retain(|e| {
                 id.as_deref() == Some(e.base().id.as_str())
@@ -657,9 +668,19 @@ fn plan_arrange(
         .collect();
     let change = match action {
         ArrangeAction::Precision { at, data } => crate::engine::precision::plan(page, at, data)?,
-        ArrangeAction::Floor { ref id, at, data } => {
-            crate::engine::floor::plan(page, &editor.selection, id.as_deref(), at, data)?
-        }
+        ArrangeAction::Floor {
+            ref id,
+            at,
+            data,
+            all,
+        } => crate::engine::floor::plan(
+            page,
+            &editor.selection,
+            id.as_deref(),
+            at,
+            data,
+            all == Some(true),
+        )?,
         ArrangeAction::DataMap { ref data } => {
             crate::engine::data_map::plan(page, &editor.selection, data)?
         }

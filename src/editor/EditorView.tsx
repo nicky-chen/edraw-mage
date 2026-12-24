@@ -1953,8 +1953,8 @@ export function EditorView({
             {scene&&selectionCount>1&&!scene.gesture_token&&!editingId&&!selectionFocus?.table_cell&&!scene.selection?.timeline&&!scene.selection?.smart?.rule&&tool==="select"&&
               <SelectionFilter bar={selectionBar} updateBar={setSelectionBar} dockBelow={dockBelow} scene={scene} edit={setEditingId} subtract={kind=>void runThenRefresh(()=>selectByKind({kinds:[kind],subtract:true,nested:nestedPick,zoom}))}/>}
             {scene && selectionCount===1 && selectionFocus?.floor && !scene.gesture_token && !editingId && view.actionButton && tool==="select" && (
-              <div role="toolbar" aria-label={t("floorPlan.edit")} className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit rounded-md border bg-background p-1">
-                <Button size="sm" variant="ghost" onClick={()=>setMapOpen("floor")}>{t("floorPlan.edit")}</Button>
+              <div role="toolbar" aria-label={t(selectionFocus.floor.wall_only?"floorPlan.editWall":"floorPlan.edit")} className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit rounded-md border bg-background p-1">
+                <Button size="sm" variant="ghost" onClick={()=>setMapOpen("floor")}>{t(selectionFocus.floor.wall_only?"floorPlan.editWall":"floorPlan.edit")}</Button>
               </div>
             )}
             {scene?.selection?.smart?.rule && !editingId && view.actionButton && tool === "select" && (

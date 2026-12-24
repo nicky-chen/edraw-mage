@@ -2317,6 +2317,21 @@
     "note": "Sizes are in points and angles in degrees. Insert at the center of the view."
   },
   "floorPlan": {
+    "wall": "Single wall",
+    "editWall": "Edit wall",
+    "length": "Wall length",
+    "doorSide": "Door wall",
+    "windowSide": "Window wall",
+    "doorOffset": "Door position %",
+    "windowOffset": "Window position %",
+    "top": "Top",
+    "bottom": "Bottom",
+    "left": "Left",
+    "rightWall": "Right",
+    "applyAll": "Apply thickness to all walls on this page",
+    "moveHint": "Positions follow the available space from left to right or top to bottom. Openings cannot overlap.",
+    "wallHint": "Enter length and thickness in millimeters. Rotate after insertion.",
+    "check": "Check for overlapping openings, invalid sizes or scale, and locked items on this page.",
     "insert": "Floor plan room",
     "edit": "Edit room",
     "width": "Outer width",
@@ -2335,7 +2350,6 @@
     "inner": "Inner only",
     "both": "Outer and inner",
     "note": "Enter sizes in millimeters. Set an opening to 0 to remove it. Scale applies to this room only.",
-    "failed": "Check wall thickness, openings and scale. Check that the room is unlocked.",
     "hint": "↔ Outer dimensions    ⇥⇤ Inner dimensions"
   },
   "maps": {

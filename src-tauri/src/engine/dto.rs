@@ -859,6 +859,9 @@ pub enum ArrangeAction {
         id: Option<String>,
         at: Point,
         data: super::floor::FloorPlan,
+        #[serde(default)]
+        #[ts(optional)]
+        all: Option<bool>,
     },
     DataMap {
         data: super::data_map::MapDraft,

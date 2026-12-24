@@ -54,6 +54,7 @@ try {
       await page.locator('[data-doc-id="' + before.doc.id + '"]').click();
       let d = await open();
       await ready(d);
+      assert((await d.locator("output").innerText()).includes("20.16"));
       if (process.env.EM_MAP_CHECK)
         await d.screenshot({ path: join(process.env.EM_MAP_CHECK, "floor-" + language + ".png") });
       await role("spinbutton", f.door, d).fill("9999");
@@ -73,6 +74,14 @@ try {
       assert((await call("export_svg", {})).toString().includes("20.16"));
       await page.setViewportSize({ width: 1454, height: 902 });
       d = await open(true);
+      await role("combobox", f.doorSide, d).selectOption("left");
+      await role("combobox", f.windowSide, d).selectOption("left");
+      await role("spinbutton", f.doorOffset, d).fill("50");
+      await d.getByRole("alert").waitFor();
+      assert(await role("button", t.common.confirm, d).isDisabled());
+      await role("spinbutton", f.doorOffset, d).fill("10");
+      await role("spinbutton", f.windowOffset, d).fill("100");
+      await ready(d, true);
       await role("spinbutton", f.width, d).fill("7000");
       await role("spinbutton", f.window, d).fill("0");
       await role("checkbox", f.right, d).check();
@@ -94,17 +103,44 @@ try {
         assert((await done).ok());
         assert.equal((await scene()).items[0].floor.width, width);
       }
+      assert.equal(second.items[0].floor.door_side, "left");
+      assert.equal(second.items[0].floor.door_offset, 10);
+      await page.keyboard.press("Escape");
+      await role("button", f.edit).waitFor({ state: "hidden" });
+      d = await open();
+      await role("checkbox", f.wall, d).check();
+      await role("spinbutton", f.length, d).fill("4500");
+      const withWall = await apply(d);
+      assert.equal(withWall.items.length, 2);
+      assert(withWall.items[1].floor.wall_only);
+      await press(f.editWall);
+      d = role("dialog", f.editWall);
+      await role("spinbutton", f.thickness, d).fill("250");
+      await role("checkbox", f.applyAll, d).check();
+      await ready(d, true);
+      assert((await d.locator("output").innerText()).includes("4.50"));
+      const batch = await apply(d, true);
+      assert.equal(batch.history.undo.length, 4);
+      assert(batch.items.every((i) => i.floor.thickness === 250));
+      assert.equal(batch.items[1].floor.height, 250);
+      assert(batch.items[0].text.some((l) => l.content.includes("22.75")));
+      const done = page.waitForResponse((r) => r.url().endsWith("/undo"));
+      await press(t.qat.undo);
+      assert((await done).ok());
+      assert((await scene()).items.every((i) => i.floor.thickness === 200));
       assert.deepEqual(errors, []);
       await page.close();
     });
     await withBridge(db, async (call) => {
       const restored = await call("doc_restore", { zoom: 1 });
+      assert.equal(restored.items.length, 2);
+      assert.equal(restored.items[1].floor.width, 4500);
       assert.equal(restored.items[0].floor.width, 7000);
       assert(restored.items[0].text.some((l) => l.content.includes("23.76")));
     });
     console.log(
       language,
-      "房间预览、无效门宽、取消、净面积、SVG、尺寸单位、修改和撤销重做、重启通过",
+      "单墙、统一墙厚、同墙开口、房间预览、无效门宽、取消、净面积、SVG、尺寸单位、修改和撤销重做、重启通过",
     );
   }
 } finally {

@@ -307,7 +307,7 @@ function InsertTab() {
         <BigButton icon="insertTimeline" label={b("timeline")} onClick={actions.openTimeline} />
         <RibbonMenu icon="insertMap" label={b("map")} trigger={BigSplitTrigger} triggerProps={split("map", actions.openMap)}>
           <RibbonMenuIconItem icon="insertMap" label={b("map")} onPick={actions.openMap} />
-          <RibbonMenuIconItem icon="insertShape" label={t(focus?.floor && actions.scene?.selection?.ids.length===1 ? "floorPlan.edit" : "floorPlan.insert")} onPick={actions.openFloor} />
+          <RibbonMenuIconItem icon="insertShape" label={t(focus?.floor && actions.scene?.selection?.ids.length===1 ? focus.floor.wall_only?"floorPlan.editWall":"floorPlan.edit" : "floorPlan.insert")} onPick={actions.openFloor} />
         </RibbonMenu>
         <BigButton icon="insertMermaid" label={b("codeDiagram")} onClick={actions.openMermaid} />
       </RibbonGroup>
