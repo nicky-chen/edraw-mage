@@ -292,6 +292,13 @@ describe("buildElementMenu · 出项", () => {
     expect(idsOf(menu)).not.toContain("connector-style");
   });
 
+  it("没有可移除目标时仍能复制，不能剪切或删除", () => {
+    const menu = elementMenu([rect], { ids: ["a"], can_remove: false });
+    expect(byId(menu, "copy").disabled).toBe(false);
+    expect(byId(menu, "cut").disabled).toBe(true);
+    expect(byId(menu, "delete").disabled).toBe(true);
+  });
+
   it("全部锁定：剪切 / 复制 / 删除 / 排列各项禁用，「解除锁定」可用", () => {
     const menu = elementMenu([rect, item("b", "shape"), item("c", "text")], {
       ids: ["a", "b", "c"],

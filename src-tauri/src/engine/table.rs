@@ -14,7 +14,7 @@ pub(crate) use grid::fit_rows;
 pub use grid::{edit, CellSpan, TableAction};
 #[cfg(test)]
 pub use grid::{TableAggregate, TableFormat};
-pub(crate) use selection::{normalize_clipboard, removal_targets};
+pub(crate) use selection::{has_removal_target, normalize_clipboard, removal_targets};
 pub(crate) use transform::{metrics, reference, transform_boxes};
 
 use super::geom::Bounds;

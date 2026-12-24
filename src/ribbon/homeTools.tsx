@@ -8,7 +8,7 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { styleChange, useEditorActions, type DrawingShape } from "@/lib/editorActions";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import { chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
-import { hasSelectableKind, selectionCaps } from "@/lib/selectionCaps";
+import { clipboardCaps, hasSelectableKind, selectionCaps } from "@/lib/selectionCaps";
 import { cn } from "@/lib/utils";
 
 import { RibbonGroup } from "./RibbonControls";
@@ -226,6 +226,7 @@ export function ClipboardGroup() {
   const actions = useEditorActions();
   const { scene, formatBrush, formatBrushLocked } = actions;
   const paste = t("ribbon.paste");
+  const clipboard = clipboardCaps(scene);
   const hasSelection = (scene?.selection?.ids.length ?? 0) > 0;
   // 吸取了样式、或双击锁定了（还没选到源）：都算格式刷进行中
   const brushing = formatBrush !== null || formatBrushLocked;
@@ -237,13 +238,13 @@ export function ClipboardGroup() {
         <CellButton
           icon="cut"
           label={t("ribbon.cut")}
-          disabled={!hasSelection}
+          disabled={!clipboard.cut}
           onClick={() => actions.clipboard("cut")}
         />
         <CellButton
           icon="copy"
           label={t("ribbon.copy")}
-          disabled={!hasSelection}
+          disabled={!clipboard.copy}
           onClick={() => actions.clipboard("copy")}
         />
         {/* 格式刷：点一下吸取当前选中元素的样式，再点目标元素套用（用完即收）；双击锁定，

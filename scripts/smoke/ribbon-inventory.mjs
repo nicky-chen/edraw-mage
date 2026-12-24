@@ -1,0 +1,219 @@
+// 在独立内存库采集文件与七个页签的实际控件和菜单。只展开、检查和关闭，不执行菜单项。
+import { readFileSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { withBridge, useSvgFixture } from "./bridge.mjs";
+import { launchSmokeBrowser } from "./browser.mjs";
+
+function inventory(nodes) {
+  return nodes.map((node, index) => {
+    const rect = node.getBoundingClientRect();
+    const at = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    const svg = node.querySelector("svg");
+    const hint = node.title || node.getAttribute("aria-description") || "";
+    const text = node.innerText?.trim().replace(/\s+/g, " ") || "";
+    return {
+      index,
+      role: node.getAttribute("role") || node.localName,
+      label: node.getAttribute("aria-label") || node.labels?.[0]?.innerText || text || hint,
+      hint,
+      text,
+      icon: svg?.getAttribute("data-icon") || svg?.getAttribute("class") || !!svg,
+      popup: node.getAttribute("aria-haspopup"),
+      split: node.closest("[data-split]")?.getAttribute("data-split"),
+      disabled: node.matches(':disabled,[aria-disabled="true"]'),
+      hit: !!at && node.contains(at),
+    };
+  });
+}
+const browser = await launchSmokeBrowser();
+const reports = [];
+const widths = process.env.EM_WIDTH ? [Number(process.env.EM_WIDTH)] : [1100, 1454];
+try {
+  for (const lang of process.env.EM_LANG ? [process.env.EM_LANG] : ["zh", "zh-TW", "en"]) {
+    const t = JSON.parse(readFileSync("src/i18n/locales/" + lang + ".json", "utf8"));
+    await withBridge(
+      ":memory:",
+      async (call, url) => {
+        await useSvgFixture(call);
+        const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+        const initial = await run("doc_new_from_template", { template: "order" });
+        const item = initial.items.find((x) => x.kind === "shape" && !x.locked);
+        const line = initial.items.find((x) => x.kind === "connector" && !x.locked);
+        const p = await browser.newPage({
+          locale: lang === "zh" ? "zh-CN" : lang,
+          viewport: { width: 1454, height: 902 },
+        });
+        p.setDefaultTimeout(15000);
+        const errors = [];
+        p.on("pageerror", (e) => errors.push(e.message));
+        const menu = p.locator(".ribbon-popup:visible").first();
+        const list = p.getByRole("tablist", { name: t.qat.tabs });
+        const bar = p.locator("[data-ribbon-tab]:visible");
+        const controls = 'button:visible,input:visible,select:visible,[role="separator"]:visible';
+        const clipboard = [];
+        p.on("request", (request) => {
+          if (/\/ipc\/clipboard(_export)?$/.test(request.url())) clipboard.push(request.url());
+        });
+        for (const [state, ids] of [
+          ["empty", []],
+          ["single", [item.id]],
+          ["mixed", [item.id, line.id]],
+          ["locked", [item.id]],
+        ]) {
+          await run("selection_set", { ids });
+          if (state === "locked") await run("arrange", { action: { kind: "lock" } });
+          await p.goto(url);
+          await p.locator('[data-doc-id="' + initial.doc.id + '"]').click();
+          await bar.waitFor();
+          const before = await run("scene_get");
+          assert.deepEqual(before.selection?.ids ?? [], ids);
+          assert.equal(before.items.find((x) => x.id === item.id).locked, state === "locked");
+          for (const width of widths) {
+            await p.setViewportSize({ width, height: width === 1100 ? 700 : 902 });
+            const record = { lang, width, state, tabs: {}, issues: [], opened: 0 };
+            for (const tab of [
+              "fileMenu",
+              "home",
+              "insert",
+              "design",
+              "view",
+              "symbols",
+              "advanced",
+              "ai",
+            ]) {
+              const file = tab === "fileMenu";
+              if (!file)
+                await list.getByRole("tab", { name: t.tabs[tab], exact: true }).press("Enter");
+              await p.mouse.move(1, 1);
+              const triggers = file
+                ? p.getByRole("button", { name: t.qat.file, exact: true })
+                : bar.locator(controls);
+              const rows = await triggers.evaluateAll(inventory);
+              record.tabs[tab] = rows;
+              if (tab === "home") {
+                for (const action of ["copy", "cut"]) {
+                  const control = rows.find((row) => row.label === t.ribbon[action]);
+                  assert.equal(control.disabled, state === "empty" || state === "locked", action);
+                }
+                if (state === "empty" || state === "locked") {
+                  const mod = process.platform === "darwin" ? "Meta" : "Control";
+                  await p.locator("[data-canvas-viewport]").focus();
+                  await p.keyboard.press(mod + "+c");
+                  await p.keyboard.press(mod + "+x");
+                }
+              }
+              for (const row of rows) {
+                const tag = [tab, row.index, row.label].join("/");
+                if (row.role === "separator" || row.disabled) continue;
+                if (!row.hit) {
+                  const control = triggers.nth(row.index);
+                  await control.scrollIntoViewIfNeeded();
+                  const visible = await control.evaluate((el) => {
+                    const b = el.getBoundingClientRect();
+                    return el.contains(
+                      document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2),
+                    );
+                  });
+                  if (!visible) record.issues.push(tag + " hit");
+                  else row.scroll = true;
+                }
+                if (!row.label) record.issues.push(tag + " label");
+                if (!["menu", "listbox"].includes(row.popup)) continue;
+                const trigger = triggers.nth(row.index);
+                await trigger.press("ArrowDown");
+                await menu.waitFor().catch(() => {
+                  throw Error(tag + " open");
+                });
+                row.contents = await menu.locator(controls).evaluateAll(inventory);
+                const check = await menu.evaluate((el) => {
+                  const b = el.getBoundingClientRect();
+                  const f = document.activeElement;
+                  const rect = f.getBoundingClientRect();
+                  return {
+                    inside:
+                      b.left >= -1 &&
+                      b.right <= innerWidth + 1 &&
+                      b.top >= -1 &&
+                      b.bottom <= innerHeight + 1,
+                    fit: el.scrollWidth <= el.clientWidth + 1,
+                    focused: el.contains(f),
+                    visible:
+                      rect.bottom > b.top &&
+                      rect.top < b.bottom &&
+                      rect.right > b.left &&
+                      rect.left < b.right,
+                    hit: f.contains(
+                      document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+                    ),
+                  };
+                });
+                for (const [name, ok] of Object.entries(check))
+                  if (!ok) record.issues.push(tag + " " + name);
+                const branches = menu.locator("[data-branch] > button:enabled:visible");
+                for (const branch of await branches.all()) {
+                  const branchName = (await branch.innerText()).trim();
+                  await branch.press("ArrowRight");
+                  const cascade = menu.locator("[data-cascade]:visible");
+                  await cascade.waitFor();
+                  if (await cascade.locator('button:enabled:not([aria-disabled="true"])').count()) {
+                    await p.waitForFunction(
+                      () => document.activeElement?.closest("[data-cascade]") != null,
+                    );
+                  } else {
+                    assert(await branch.evaluate((b) => b === document.activeElement), branchName);
+                  }
+                  const contents = await cascade.locator(controls).evaluateAll(inventory);
+                  (row.branches ??= []).push({ branchName, contents });
+                  const box = await cascade.boundingBox();
+                  if (
+                    box.x < 0 ||
+                    box.y < 0 ||
+                    box.x + box.width > width + 1 ||
+                    box.y + box.height > p.viewportSize().height + 1
+                  )
+                    record.issues.push(tag + " " + branchName + " outside");
+                  await p.keyboard.press("Escape");
+                  await cascade.waitFor({ state: "hidden" });
+                  if (!(await branch.evaluate((b) => b === document.activeElement)))
+                    record.issues.push(tag + " " + branchName + " return");
+                }
+                await p.keyboard.press("Escape");
+                await menu.waitFor({ state: "hidden" }).catch(() => {
+                  throw Error(tag + " close");
+                });
+                if (!(await trigger.evaluate((b) => b === document.activeElement)))
+                  record.issues.push(tag + " return");
+                record.opened++;
+              }
+            }
+            const after = await run("scene_get");
+            for (const field of ["doc", "page", "pages", "items", "selection", "history"])
+              assert.deepEqual(after[field], before[field]);
+            assert.deepEqual(errors, []);
+            assert.deepEqual(clipboard, []);
+            reports.push(record);
+            if (process.env.EM_INVENTORY)
+              writeFileSync(process.env.EM_INVENTORY, JSON.stringify(reports));
+            console.log(
+              lang,
+              width,
+              state,
+              record.opened,
+              record.issues.length,
+              record.issues.slice(0, 15),
+            );
+          }
+        }
+        await p.close();
+      },
+      undefined,
+      300000,
+    );
+  }
+} finally {
+  await browser.close();
+}
+assert.deepEqual(
+  reports.flatMap((r) => r.issues.map((issue) => [r.lang, r.width, r.state, issue])),
+  [],
+);

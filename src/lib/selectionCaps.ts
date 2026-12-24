@@ -86,6 +86,13 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
   return caps;
 }
 
+/** 未执行复制或剪切时，不能将上次的应用内剪贴板写回系统。 */
+export function clipboardCaps(scene: SceneDto | null) {
+  const selection = scene?.selection;
+  const copy = !!selection?.ids.length && !(selection.all_locked ?? selectionCaps(scene).allLocked);
+  return { copy, cut: copy && (selection?.can_remove ?? true) };
+}
+
 export function canSmartShape(scene: SceneDto | null) {
   return !!scene?.selection?.smart;
 }

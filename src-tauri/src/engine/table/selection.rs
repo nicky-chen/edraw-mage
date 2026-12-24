@@ -5,14 +5,26 @@ use crate::engine::model::{new_id, Element, Page};
 use crate::engine::protection::ProtectionAspect;
 use std::collections::{HashMap, HashSet};
 
+fn can_remove(page: &Page, e: &Element) -> bool {
+    !layers::is_hidden(page, e)
+        && !layers::is_locked(page, e)
+        && !e.base().protects(ProtectionAspect::Delete)
+}
+
+/// 普通选区只检查所选对象；包含表格才需要查找未选中的同表成员。
+pub(crate) fn has_removal_target(page: &Page, selected: &[&Element], ids: &[String]) -> bool {
+    if selected.iter().any(|e| grid_id(e).is_some()) {
+        let (remove, clear) = removal_targets(page, ids);
+        !remove.is_empty() || !clear.is_empty()
+    } else {
+        selected.iter().any(|e| can_remove(page, e))
+    }
+}
+
 /// 删除整表必须所有成员都能删除。删除局部范围只清内容，不影响格子的连接线。
 pub(crate) fn removal_targets(page: &Page, selection: &[String]) -> (Vec<String>, HashSet<String>) {
     let selected: HashSet<_> = selection.iter().collect();
-    let allowed = |e: &Element| {
-        !layers::is_hidden(page, e)
-            && !layers::is_locked(page, e)
-            && !e.base().protects(ProtectionAspect::Delete)
-    };
+    let allowed = |e: &Element| can_remove(page, e);
     let mut partial = HashSet::new();
     let mut blocked = HashSet::new();
     for e in &page.elements {

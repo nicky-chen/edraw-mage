@@ -696,6 +696,11 @@ fn scene_frame(
             _ => None,
         };
         Some(SelectionBox {
+            can_remove: Some(crate::engine::table::has_removal_target(
+                page,
+                &selected,
+                &editor.selection,
+            )),
             table_metrics: crate::engine::table::metrics(page, &selected),
             group_actions: Some(if selected.iter().any(|e| e.base().group_id.is_some()) {
                 let targets = arrange::group_targets(page, &selected);

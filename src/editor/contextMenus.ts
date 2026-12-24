@@ -1,4 +1,4 @@
-import {arrangeCaps, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
+import {clipboardCaps, arrangeCaps, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
 import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
 import type { Alignment } from "@/lib/types/bindings/Alignment";
@@ -142,6 +142,7 @@ export function buildElementMenu({
   const grouping = arrangeCaps(caps);
   const chosen = caps.items;
   const locked = selection.all_locked === true;
+  const clipboard = clipboardCaps(scene);
   const only = ids.length === 1 ? chosen[0] : undefined;
   const allOf = (...kinds: ElementKindTag[]) =>
     chosen.length > 0 && chosen.every((entry) => (kinds as readonly string[]).includes(entry.kind));
@@ -245,7 +246,7 @@ export function buildElementMenu({
       label: t("ribbon.cut"),
       icon: "cut",
       shortcut: shortcutLabel("cut", mod),
-      disabled: locked,
+      disabled: !clipboard.cut,
       onPick: () => actions.clipboard("cut"),
     },
     {
@@ -254,7 +255,7 @@ export function buildElementMenu({
       label: t("ribbon.copy"),
       icon: "copy",
       shortcut: shortcutLabel("copy", mod),
-      disabled: locked,
+      disabled: !clipboard.copy,
       onPick: () => actions.clipboard("copy"),
     },
     {
@@ -285,7 +286,7 @@ export function buildElementMenu({
       label: ids.length > 1 ? t("menu.deleteCount", { count: ids.length }) : t("menu.delete"),
       icon: "trash",
       shortcut: shortcutLabel("delete", mod),
-      disabled: locked,
+      disabled: !clipboard.cut,
       onPick: actions.remove,
     },
     menuSeparator,

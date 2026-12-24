@@ -65,7 +65,7 @@ import {
   type Tool,
   type ViewSettings,
 } from "@/lib/editorActions";
-import { selectionCaps } from "@/lib/selectionCaps";
+import { clipboardCaps, selectionCaps } from "@/lib/selectionCaps";
 import { tableSize } from "@/lib/tableSizes";
 import { matchesShortcut, parseLastUsedStyle, type ShortcutId } from "@/lib/styleOptions";
 import { activeScheme } from "@/lib/themeScheme";
@@ -789,7 +789,7 @@ export function EditorView({
         if(!event.repeat)void addBranch(editTarget,branch);
       } else if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
-        void session.remove(zoom);
+        if (session.scene?.selection?.can_remove !== false) void session.remove(zoom);
       } else if (arrangeAction) {
         // 排在撤销 / 复制 / 再制之前：Cmd/Ctrl + Shift + C / D 是居中 / 等间距，不能被复制 / 再制抢走
         event.preventDefault();
@@ -1199,6 +1199,7 @@ export function EditorView({
   /** 复制 / 剪切：先走应用内剪贴板，成功后把内容同步写进系统剪贴板（写不进去不影响复制）。 */
   const copyOrCut = useCallback(
     async (action: "copy" | "cut") => {
+      if (!clipboardCaps(session.scene)[action]) return;
       const next = await session.clipboard(action, zoom);
       if (next) await copyEngineClipboardToSystem();
     },

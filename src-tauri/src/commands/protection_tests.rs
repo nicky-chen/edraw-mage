@@ -1365,6 +1365,9 @@ fn protected_delete_survives_delete_and_cut_but_can_be_copied() {
     assert_eq!(depth(&state), before + 1, "删 a 是一步");
     // 只选它一个时删除是空变更
     select(&mut state, &[&b]);
+    let protected = scene(&state).selection.unwrap();
+    assert!(!protected.all_locked);
+    assert_eq!(protected.can_remove, Some(false));
     let before = depth(&state);
     handle_element_delete(&mut state, DeleteRequest { zoom: 1.0 }).expect("删除");
     assert_eq!(depth(&state), before, "没有可删的：不入撤销栈");
@@ -1372,6 +1375,7 @@ fn protected_delete_survives_delete_and_cut_but_can_be_copied() {
 
     // 剪切：只剪走没保护的
     select(&mut state, &[&c, &b]);
+    assert_eq!(scene(&state).selection.unwrap().can_remove, Some(true));
     handle_clipboard(
         &mut state,
         ClipboardRequest {

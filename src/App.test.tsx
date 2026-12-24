@@ -1756,9 +1756,10 @@ describe("编辑会话接线", () => {
       zoom: 1,
     });
 
+    // Esc 后画布没有选区。剪切和复制不能把上一次的数据写回系统。
+    for (const key of ["c", "x"]) fireEvent.keyDown(window, { key, metaKey: true });
+    expect(mocks.clipboardAction).not.toHaveBeenCalled();
     const clipboardKeys = [
-      ["c", "copy"],
-      ["x", "cut"],
       ["v", "paste"],
       ["d", "duplicate"],
     ] as const;
@@ -1777,6 +1778,21 @@ describe("编辑会话接线", () => {
       action: { kind: "ungroup" },
       zoom: 1,
     });
+  });
+
+  it.each([
+    { all_locked: true, can_remove: false, copy: false },
+    { all_locked: false, can_remove: false, copy: true },
+    { all_locked: false, can_remove: true, copy: true },
+  ])("剪贴板按钮与快捷键共用引擎权限 %o", async ({ all_locked, can_remove, copy }) => {
+    await openEditorWith({ selection: { ...selectionOfRect, all_locked, can_remove } });
+    for (const [key, name, allowed] of [["c", "复制", copy], ["x", "剪切", can_remove]] as const) {
+      expect(screen.getByRole("button", { name })).toHaveProperty("disabled", !allowed);
+      mocks.clipboardAction.mockClear();
+      fireEvent.keyDown(window, { key, metaKey: true });
+      expect(mocks.clipboardAction).toHaveBeenCalledTimes(allowed ? 1 : 0);
+      if (allowed) expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: key === "c" ? "copy" : "cut", zoom: 1 });
+    }
   });
 
   it("功能区：剪切 / 复制 / 粘贴走剪贴板命令，工具按钮切换工具态", async () => {
