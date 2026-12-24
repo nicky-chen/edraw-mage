@@ -4,34 +4,23 @@ import { StructureProvider, TimelineDirection, TimelineEvents } from "./Structur
 import {SelectionFilter,PageInspector,usePageFlow} from "./SelectionFeedback";
 import {rememberSymbol} from "@/lib/symbolDiscovery";
 import { preferences } from "@/preferences";
-import { SpellDialog } from "@/ribbon/SpellDialog";
 import {branchShortcut} from "@/lib/shortcuts";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import { TableTools } from "./TableTools";
 import { DiagramTools, SmartShapeTools, PhotoMenu, TimelineIconMenu } from "./DiagramTools";
 import { defaultGroups, workspaceLibrary } from "@/lib/templateWorkspace";
 import { cn } from "@/lib/utils";
-import { VectorTextDialog } from "@/ribbon/VectorTextDialog";
 import {pageTarget} from "@/lib/linkRules";
 import type {LinkEntry} from "@/lib/types/bindings/LinkEntry";
-import { FormulaDialog } from "@/ribbon/FormulaDialog";
-import { MapDialog } from "@/ribbon/MapDialog";
-import { TimelineEditor } from "./TimelineEditor";
-import { TimelineDialog } from "@/ribbon/TimelineDialog";
 import { ShapeDataPanel } from "./ShapeDataPanel";
 import { SlidesPanel } from "./SlidesPanel";
-import { ReplaceColorsDialog } from "./ReplaceColorsDialog";
-import { ThemeStudio } from "./ThemeStudio";
 import { PagePreviewStrip } from "./PagePreviewStrip";
 import { readGridNumbers } from "@/lib/gridSettings";
 import { GridSetupDialog } from "@/ribbon/GridSetup";
-import { SmartShapeDialog } from "./SmartShapeDialog";
-import {LayoutDialog} from "./LayoutDialog";
 import { AiContext,AiWorkspace } from "@/components/LocalAi";
 import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { CaptureDialog } from "@/ribbon/CaptureDialog";
 import { imageFrame, pickFrame } from "@/lib/screenCapture";
 import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDialog";
 import { BookDialog, ExportImageDialog } from "@/ribbon/ExportMenu";
@@ -153,12 +142,10 @@ import { MaterialPane } from "@/library/MaterialPane";
 import { OutlinePane } from "./OutlinePane";
 import { LeftRail, type RailItemId } from "./LeftRail";
 import { PrintSheet } from "./PrintSheet";
-import { VerticalDialog } from "@/ribbon/VerticalDialog";
 import { readFormula, type FormulaSpec } from "@/lib/formulaSpec";
 import { readVertical } from "@/lib/verticalDraft";
 import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
 import type { ImageContent } from "@/lib/imageAssets";
-import { EChartForm } from "@/library/EChartForm";
 import { ChartVariantTools } from "./ChartVariantTools";
 import { sampleChart, readChart, type ChartSpec } from "@/lib/chartSpec";
 import { loadImageAsset, useImageAsset } from "@/lib/imageSources";
@@ -169,6 +156,22 @@ import type { EditorSession } from "./useEditorSession";
 import { sceneItem, sceneShapeCount } from "@/lib/sceneItems";
 import { isMacPlatform, matchesShortcut as matchesEditorShortcut } from "./shortcuts";
 import { clipboardAction as clipboardRequest, qrcodeEncode, styleDefaultSet } from "@/lib/ipc";
+
+import { deferredDialog } from "./deferredDialog";
+
+const SpellDialog = deferredDialog(() => import("@/ribbon/SpellDialog").then((m) => m.SpellDialog));
+const VectorTextDialog = deferredDialog(() => import("@/ribbon/VectorTextDialog").then((m) => m.VectorTextDialog));
+const FormulaDialog = deferredDialog(() => import("@/ribbon/FormulaDialog").then((m) => m.FormulaDialog));
+const MapDialog = deferredDialog(() => import("@/ribbon/MapDialog").then((m) => m.MapDialog));
+const TimelineDialog = deferredDialog(() => import("@/ribbon/TimelineDialog").then((m) => m.TimelineDialog));
+const TimelineEditor = deferredDialog(() => import("./TimelineEditor").then((m) => m.TimelineEditor));
+const ReplaceColorsDialog = deferredDialog(() => import("./ReplaceColorsDialog").then((m) => m.ReplaceColorsDialog));
+const ThemeStudio = deferredDialog(() => import("./ThemeStudio").then((m) => m.ThemeStudio));
+const LayoutDialog = deferredDialog(() => import("./LayoutDialog").then((m) => m.LayoutDialog));
+const SmartShapeDialog = deferredDialog(() => import("./SmartShapeDialog").then((m) => m.SmartShapeDialog));
+const CaptureDialog = deferredDialog(() => import("@/ribbon/CaptureDialog").then((m) => m.CaptureDialog));
+const VerticalDialog = deferredDialog(() => import("@/ribbon/VerticalDialog").then((m) => m.VerticalDialog));
+const EChartForm = deferredDialog(() => import("@/library/EChartForm").then((m) => m.EChartForm));
 
 export interface EditorViewProps {
   /** 文档会话（场景状态与全部编辑命令）。 */

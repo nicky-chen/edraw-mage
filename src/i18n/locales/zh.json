@@ -6,6 +6,8 @@
     "openDown": "下方展开"
   },
   "app": {
+    "openingTool": "正在打开工具…",
+    "toolUnavailable": "工具加载失败",
     "openingEditor": "正在打开编辑器…",
     "editorUnavailable": "编辑器加载失败，请重试或返回首页。",
     "windowMinimize": "最小化",

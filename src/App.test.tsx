@@ -2699,7 +2699,7 @@ describe("编辑会话接线", () => {
     fireEvent.click(screen.getByRole("tab", { name: "插入" }));
 
     fireEvent.click(screen.getByRole("button", { name: "矢量文本" }));
-    const vector = screen.getByRole("dialog", { name: "添加矢量文本" });
+    const vector = await screen.findByRole("dialog", { name: "添加矢量文本" });
     expect(within(vector).getByRole("textbox", {name:"添加文本"})).toHaveFocus();
     expect(mocks.insertText).not.toHaveBeenCalled();
     fireEvent.click(within(vector).getByRole("button",{name:"取消"}));

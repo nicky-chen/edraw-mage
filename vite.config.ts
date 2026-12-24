@@ -42,14 +42,46 @@ function dictionaries(): Plugin {
     },
   };
 }
-// WebKit 会缓存失败的模块读取。仅首次进入编辑器时允许用新 URL 再取一次本地文件。
+// WebKit 会缓存失败的模块读取。首次进入编辑器或打开独立工具时允许用新 URL 再取一次本地文件。
 // 由 Rollup 生成文件名并处理导出映射，成功路径仍使用原有的带哈希地址。
 function editorEntry(): Plugin {
+  // 重试后的编辑器 URL 带参数。工具不能静态反向引用已被 WebKit 缓存为失败的原地址。
+  const shared = new Set<string>();
   return {
     name: "editor-entry",
     apply: "build",
-    renderDynamicImport({ targetModuleId }) {
-      if (!targetModuleId?.endsWith("/editor/EditorView.tsx")) return null;
+    buildEnd() {
+      shared.clear();
+      const modules = [...this.getModuleIds()];
+      const editor = modules.find((id) => id.endsWith("/editor/EditorView.tsx"));
+      if (!editor) return;
+      const closure = (roots: readonly string[]) => {
+        const deps = new Set(roots);
+        for (const id of deps) {
+          for (const dep of this.getModuleInfo(id)?.importedIds ?? []) deps.add(dep);
+        }
+        return deps;
+      };
+      const home = closure(modules.filter((id) => id.endsWith("/src/App.tsx") || id.endsWith("/src/main.tsx")));
+      const tools = closure(this.getModuleInfo(editor)?.dynamicallyImportedIds ?? []);
+      for (const id of closure([editor])) {
+        if (!home.has(id) && tools.has(id)) shared.add(id);
+      }
+    },
+    outputOptions(options) {
+      return {
+        ...options,
+        onlyExplicitManualChunks: true,
+        manualChunks: (id) => {
+          // 图标经公共入口按名导出，导入图里会包含未使用的图标，交给 Rollup 摇树。
+          if (id.includes("/lucide-react/dist/esm/")) return "icons";
+          return shared.has(id) ? "editor-shared" : undefined;
+        },
+      };
+    },
+    renderDynamicImport({ moduleId, targetModuleId }) {
+      if (!targetModuleId?.endsWith("/editor/EditorView.tsx") &&
+          !(moduleId.endsWith("/editor/EditorView.tsx") && targetModuleId?.endsWith(".tsx"))) return null;
       return {
         left: "((url) => import(url).catch(() => import(url + '?retry=' + Date.now())))(",
         right: ")",

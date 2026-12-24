@@ -12,6 +12,8 @@
     "windowClose": "Close window",
     "name": "edraw-mage",
     "version": "v{{version}} · {{os}} / {{arch}}",
+    "openingTool": "Opening tool…",
+    "toolUnavailable": "Could not load tool",
     "openingEditor": "Opening the editor…",
     "editorUnavailable": "The editor could not load. Try again or return home."
   },

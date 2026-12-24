@@ -12,6 +12,8 @@
     "windowClose": "關閉視窗",
     "name": "句芒圖示",
     "version": "v{{version}} · {{os}} / {{arch}}",
+    "openingTool": "正在開啟工具…",
+    "toolUnavailable": "工具載入失敗",
     "openingEditor": "正在開啟編輯器…",
     "editorUnavailable": "編輯器載入失敗，請重試或返回首頁。"
   },
