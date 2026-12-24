@@ -465,3 +465,79 @@ it.each([false, "metal", "dcomp"] as const)(
     }
   },
 );
+
+it.each(["metal", "dcomp"] as const)(
+  "%s 跨屏只改变像素比时重建呈现尺寸并重新监听下一次变化",
+  async (backend) => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const queries: EventTarget[] = [];
+    const matchMedia = vi.fn(() => {
+      const current = new EventTarget();
+      queries.push(current);
+      return current;
+    });
+    vi.stubGlobal("devicePixelRatio", 1);
+    vi.stubGlobal("matchMedia", matchMedia);
+    const paint = vi.fn().mockResolvedValue(new Uint8Array());
+    const view = render(
+      <div data-canvas-viewport>
+        <svg>
+          <SceneSurface
+            frame={{
+              visible: items.slice(0, 1),
+              selected: new Set(),
+              editing: null,
+              zoom: 1.25,
+              dimmed: false,
+              expandedNotes: null,
+              showNote: false,
+            }}
+            docId="a"
+            pageId="b"
+            size={{ width: 101, height: 61 }}
+            origin={{ x: 3, y: 7 }}
+            direct={backend}
+            enabled
+            interacting={false}
+            paint={paint}
+          />
+        </svg>
+      </div>,
+    );
+    const settle = async () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+    await settle();
+    let previous = 1;
+    for (const dpr of [1.5, 2, 1]) {
+      expect(matchMedia).toHaveBeenLastCalledWith(`(resolution: ${previous}dppx)`);
+      vi.stubGlobal("devicePixelRatio", dpr);
+      act(() => {
+        queries.at(-1)!.dispatchEvent(new Event("change"));
+      });
+      await settle();
+      expect(paint).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          width: Math.ceil(101 * dpr),
+          height: Math.ceil(61 * dpr),
+          scale: 1.25 * dpr,
+          left: Math.round(3 * dpr),
+          top: Math.round(7 * dpr),
+          surface: { x: 0, y: 0, dpr, grid: null },
+        }),
+      );
+      expect(view.container.querySelector("[data-present]")).not.toBeNull();
+      previous = dpr;
+    }
+    act(() => window.dispatchEvent(new Event("resize")));
+    await settle();
+    // 静止时允许预取透明平移缓冲，每个倍率只应提交一次直呈。
+    expect(paint.mock.calls.filter(([request]) => request.surface)).toHaveLength(4);
+    const last = queries.at(-1)!;
+    const remove = vi.spyOn(last, "removeEventListener");
+    view.unmount();
+    expect(remove).toHaveBeenCalledWith("change", expect.any(Function));
+  },
+);

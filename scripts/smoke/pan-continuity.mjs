@@ -212,6 +212,27 @@ try {
             }, goal);
           }
         }
+        // 测试页模拟同尺寸窗口跨屏，记录真实 GPU 缓冲和纸面坐标，不改变操作系统显示设置。
+        const readPaper = () => p.locator('[data-canvas="page"]').evaluate((paper) => {
+          const { a, d, e, f } = paper.getScreenCTM();
+          return [a, d, e, f];
+        });
+        const before = await readPaper();
+        const originalWidth = await gpu.evaluate((c) => c.width);
+        for (const ratio of [1.5, dpr === 1 ? 2 : 1, dpr]) {
+          const painted = p.waitForResponse((r) => r.url().endsWith("/ipc/native_canvas") && r.ok());
+          await p.evaluate((next) => {
+            Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: next });
+            window.dispatchEvent(new Event("resize"));
+          }, ratio);
+          await painted;
+          await gpu.waitFor();
+          const actualWidth = await gpu.evaluate((c) => c.width);
+          assert(Math.abs(actualWidth - originalWidth * ratio / dpr) <= 4,
+            "像素密度变化时应重建像素缓冲");
+          assert.deepEqual(await readPaper(), before);
+        }
+        console.log("同尺寸窗口切换像素比再返回", dpr, "纸面与画布通过");
         assert.deepEqual(errors, []);
         await p.close();
       }

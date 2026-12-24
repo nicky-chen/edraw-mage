@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { CanvasRequest } from "@/lib/types/bindings/CanvasRequest";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
@@ -26,6 +26,31 @@ interface Props {
   onStatus?: (status: SurfaceStatus, engineHit: boolean) => void;
 }
 
+const pixelRatio = () => window.devicePixelRatio || 1;
+
+// 跨显示器可能只改变像素密度，不触发画布的 ResizeObserver。
+// 分辨率查询离开原倍率后必须重新绑定，否则连续切到第三档时不会再收到 change。
+function watchPixelRatio(notify: () => void) {
+  let ratio = pixelRatio();
+  const query = () => window.matchMedia?.(`(resolution: ${ratio}dppx)`);
+  let media = query();
+  function update() {
+    const next = pixelRatio();
+    if (next === ratio) return;
+    ratio = next;
+    media?.removeEventListener("change", update);
+    media = query();
+    media?.addEventListener("change", update);
+    notify();
+  }
+  media?.addEventListener("change", update);
+  window.addEventListener("resize", update);
+  return () => {
+    media?.removeEventListener("change", update);
+    window.removeEventListener("resize", update);
+  };
+}
+
 /** 只在当前视口的完整像素就绪后切换。同视口更新期间保留已呈现帧。 */
 export function SceneSurface({
   frame,
@@ -48,7 +73,7 @@ export function SceneSurface({
   const { visible, editing, zoom } = frame;
   const { width, height } = size;
   const { x, y } = origin;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = useSyncExternalStore(watchPixelRatio, pixelRatio);
   const active = enabled;
   // 远程桌面或旧驱动可能拒绝合成交换链。当前画布只试一次，随后继续走离屏 GPU。
   const [compositionFailed, setCompositionFailed] = useState(false);
