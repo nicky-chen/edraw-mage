@@ -402,6 +402,14 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub container_hints: Option<Vec<(Bounds, bool)>>,
+    // 大小面板的定位原点、焦点表格总宽和总高（pt）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub table_metrics: Option<(Point, f64, f64)>,
+    // 按整组校验锁定、解组保护及表格结构后的可用性（组合、取消组合）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub group_actions: Option<(bool, bool)>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。

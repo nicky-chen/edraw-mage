@@ -28,6 +28,7 @@ export interface SelectionCaps {
   unitCount: number;
   /** 选中的里有成组的元素（选择集总是扩成整组）。 */
   hasGroup: boolean;
+  groupActions?: NonNullable<SceneDto["selection"]>["group_actions"];
   /** 全部锁定。 */
   allLocked: boolean;
 }
@@ -72,6 +73,7 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
     movableCount,
     unitCount: loose + groups.size,
     hasGroup: groups.size > 0,
+    groupActions: scene?.selection?.group_actions,
     allLocked: items.length > 0 && movableCount === 0,
   };
   if (scene && ids) summaries.set(scene.items, { ids, caps });
@@ -165,8 +167,8 @@ export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
   const focusIsBox = caps.focus !== null && caps.focus.kind !== "connector";
   return {
     position: movable,
-    group: caps.unitCount >= 2,
-    grouped: caps.hasGroup,
+    group: caps.groupActions?.[0] ?? caps.unitCount >= 2,
+    grouped: caps.groupActions?.[1] ?? caps.hasGroup,
     flip: caps.shapeCount > 0 && movable,
     rotate: movable,
     align: movable,
@@ -174,7 +176,7 @@ export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
     distribute: movable && caps.unitCount >= 3,
     size: movable && boxCount > 0,
     rotation: movable && boxCount > 0,
-    makeSame: movable && boxCount >= 2 && focusIsBox,
+    makeSame: movable && boxCount >= 2 && focusIsBox && (!caps.focus?.table_cell || caps.unitCount >= 2),
     lock: any,
     locked: any && caps.allLocked,
     replaceShape: caps.shapeCount > 0 && !caps.hasGroup && movable,

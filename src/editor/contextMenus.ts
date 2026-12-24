@@ -1,4 +1,4 @@
-import {canReorder, canSaveSymbol} from "@/lib/selectionCaps";
+import {arrangeCaps, canReorder, canSaveSymbol, selectionCaps} from "@/lib/selectionCaps";
 import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
 import type { Alignment } from "@/lib/types/bindings/Alignment";
@@ -135,7 +135,9 @@ export function buildElementMenu({
   const selection = scene.selection;
   if (!selection || selection.ids.length === 0) return [];
   const ids = selection.ids;
-  const chosen = scene.items.filter((entry) => ids.includes(entry.id));
+  const caps = selectionCaps(scene);
+  const grouping = arrangeCaps(caps);
+  const chosen = caps.items;
   const locked = selection.all_locked === true;
   const only = ids.length === 1 ? chosen[0] : undefined;
   const allOf = (...kinds: ElementKindTag[]) =>
@@ -349,9 +351,9 @@ export function buildElementMenu({
       disabled: false,
       onPick: actions.openNoteDialog,
     },
-    selection.grouped === true
+    (grouping.grouped || (!selection.group_actions && selection.grouped === true))
       ? arrangeItem("ungroup", t("ribbon.menu.ungroup"), { kind: "ungroup" })
-      : arrangeItem("group", t("ribbon.menu.group"), { kind: "group" }, ids.length < 2),
+      : arrangeItem("group", t("ribbon.menu.group"), { kind: "group" }, !grouping.group),
     // 只选了连接线：线型 / 箭头
     allOf("connector") && connectorStyle,
     allOf("connector") && !!selection.parallel_count && {

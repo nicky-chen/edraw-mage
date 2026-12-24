@@ -84,7 +84,7 @@ const item = (
 
 const sceneWith = (
   items: RenderItem[],
-  selection: { ids: string[]; members?: string[]; all_locked?: boolean; grouped?: boolean; parallel_count?: number; can_reset_route?: boolean; bound_members?: number; can_detach?: boolean; auto_members?: boolean } | null,
+  selection: (Partial<NonNullable<SceneDto["selection"]>> & { ids: string[] }) | null,
 ): SceneDto =>
   ({
     doc: {
@@ -330,6 +330,15 @@ describe("buildElementMenu · 出项", () => {
     });
     pick(wired, "unlock");
     expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "unlock" });
+  });
+
+  it("表格的结构组不能拆，混选时只开放引擎允许的组合操作", () => {
+    const items = [rect, item("b", "shape")];
+    for (const group of [false, true]) {
+      const menu = elementMenu(items, { ids: ["a", "b"], grouped: true, group_actions: [group, false] });
+      expect(idsOf(menu)).not.toContain("ungroup");
+      expect(byId(menu, "group").disabled).toBe(!group);
+    }
   });
 
   it("选区里有成组的元素：出「取消组合」而不是「组合」", () => {

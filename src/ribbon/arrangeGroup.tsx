@@ -267,7 +267,8 @@ function SizePopup({
   const actions = useEditorActions();
   const a = (id: string) => t(`ribbon.arrange.${id}`);
   const focus = sel.focus;
-  // 位置显示的是选区外接框的左上角（引擎设置位置用的就是它），尺寸取回显对象自己的
+  // 只选了部分单元格时也回显引擎实际调整的整表尺寸。
+  const table = actions.scene?.selection?.table_metrics;
   const origin = sel.items.length > 0 ? actions.scene?.selection?.geometry.bounds : null;
   const { keepRatio, setKeepRatio } = actions;
   const [options, setOptions] = useState(readDisplay);
@@ -315,7 +316,7 @@ function SizePopup({
     <PopupBody className="flex flex-col gap-2.5 px-2.5 py-3 text-menu">
       <FieldSet title={a("size") + " (" + unit + ")"}>
         <div className="flex items-center justify-between">
-          {measure("width", focus?.width ?? 0)}
+          {measure("width", table?.[1] ?? focus?.width ?? 0)}
           <button
             type="button"
             role="menuitem"
@@ -331,13 +332,13 @@ function SizePopup({
           >
             <Glyph name="linkRatio" />
           </button>
-          {measure("height", focus?.height ?? 0)}
+          {measure("height", table?.[2] ?? focus?.height ?? 0)}
         </div>
       </FieldSet>
       <FieldSet title={a("position")}>
         <div className="flex justify-between">
-          {measure("x", origin?.min_x ?? 0)}
-          {measure("y", origin?.min_y ?? 0)}
+          {measure("x", table?.[0].x ?? origin?.min_x ?? 0)}
+          {measure("y", table?.[0].y ?? origin?.min_y ?? 0)}
         </div>
       </FieldSet>
       <div role="group" aria-label={a("rotation")} className="flex items-center justify-between">
@@ -603,7 +604,7 @@ export function ArrangeGroup() {
             {
               label: m("group"),
               icon: "group",
-              disabled: caps.grouped || !caps.group,
+              disabled: !caps.group,
               onPick: () => arrange({ kind: "group" }),
             },
             {

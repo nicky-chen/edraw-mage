@@ -300,6 +300,213 @@ mod tests {
         )
     }
 
+    fn arrange(state: &mut EngineState, action: crate::engine::dto::ArrangeAction) -> SceneDto {
+        crate::commands::arrange::handle_arrange(
+            state,
+            crate::engine::dto::ArrangeRequest { action, zoom: 1. },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn numeric_transform_preserves_merged_spans_and_rotation_center() {
+        use crate::engine::dto::ArrangeAction::*;
+        use table::TableAction::{Merge, Size, Split};
+        let mut state = state();
+        // 在纸面内部测试，避免页面自动扩展改变文档原点。
+        let table = handle_table_insert(
+            &mut state,
+            TableInsertRequest {
+                y: 180.,
+                ..request(2, 2, true)
+            },
+        )
+        .unwrap();
+        let group = table.items[0].group_id.as_deref().unwrap();
+        edit_grid(
+            &mut state,
+            group,
+            Size {
+                column: true,
+                index: 1,
+                end: None,
+                value: 60.,
+            },
+        )
+        .unwrap();
+        let merged = edit_grid(
+            &mut state,
+            group,
+            Merge {
+                row: 0,
+                col: 0,
+                bottom: 0,
+                right: 1,
+            },
+        )
+        .unwrap();
+        state.editor.as_mut().unwrap().selection = vec![merged.items[2].id.clone()];
+        let resized = arrange(
+            &mut state,
+            SetSize {
+                width: Some(300.),
+                height: Some(108.),
+                keep_ratio: Some(false),
+            },
+        );
+        assert_eq!(resized.items[0].width, 300.);
+        assert_eq!(resized.items[1].width, 180.);
+        assert_eq!(resized.items[2].width, 120.);
+        let (origin, w, h) = resized.selection.unwrap().table_metrics.unwrap();
+        assert_eq!((origin.x, origin.y, w, h), (20., 180., 300., 108.));
+        let rotated = arrange(&mut state, SetRotation { degrees: 37. });
+        let (origin, w, h) = rotated.selection.unwrap().table_metrics.unwrap();
+        assert!((w - 300.).abs() < 1e-6 && (h - 108.).abs() < 1e-6);
+        assert!(origin.x < 20. && origin.y < 180.);
+        assert!(rotated.items.iter().all(|i| i.rotation == 37.));
+        let scaled = arrange(
+            &mut state,
+            SetSize {
+                width: Some(150.),
+                height: None,
+                keep_ratio: Some(true),
+            },
+        );
+        let (origin, w, h) = scaled.selection.unwrap().table_metrics.unwrap();
+        assert!((w - 150.).abs() < 1e-6 && (h - 54.).abs() < 1e-6);
+        let (sin, cos) = 37f64.to_radians().sin_cos();
+        assert!((origin.x + (w * cos + h * sin) / 2. - 170.).abs() < 1e-6);
+        assert!((origin.y + (w * sin + h * cos) / 2. - 234.).abs() < 1e-6);
+        let split = edit_grid(&mut state, group, Split { row: 0, col: 0 }).unwrap();
+        assert_eq!(split.items.len(), 4);
+        for item in &split.items {
+            let span = item.table_cell.as_ref().unwrap();
+            let expected = if span.col == 0 { 90. } else { 60. };
+            assert!((item.width - expected).abs() < 1e-6);
+            assert!((item.height - 27.).abs() < 1e-6);
+        }
+        for expected in [scaled.items, rotated.items, resized.items, merged.items] {
+            assert_eq!(
+                handle_undo(&mut state, SceneRequest { zoom: 1. })
+                    .unwrap()
+                    .items,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn mixed_grouping_skips_grid_and_excludes_protected_units() {
+        use crate::engine::dto::ArrangeAction::*;
+        let mut state = state();
+        let grid = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+        assert_eq!(grid.selection.unwrap().group_actions, Some((false, false)));
+        for action in [Group, Ungroup] {
+            let result = arrange(&mut state, action);
+            assert_eq!(result.items, grid.items);
+            assert_eq!(result.history, grid.history);
+        }
+        let editor = state.editor.as_mut().unwrap();
+        for x in [350., 460.] {
+            let shape = ShapeElement::new(x, 50., 60., 45., ShapeKind::Rectangle);
+            editor.selection.push(shape.base.id.clone());
+            editor.doc.pages[0].elements.push(Element::Shape(shape));
+        }
+        let grouped = arrange(&mut state, Group);
+        assert_eq!(grouped.items[..4], grid.items);
+        assert_eq!(
+            grouped.selection.unwrap().group_actions,
+            Some((false, true))
+        );
+        assert!(grouped.items[4].group_id.is_some());
+        assert_eq!(grouped.items[4].group_id, grouped.items[5].group_id);
+        let again = arrange(&mut state, Group);
+        assert_eq!(grouped.history, again.history);
+        let split = arrange(&mut state, Ungroup);
+        assert_eq!(split.items[..4], grid.items);
+        assert!(split.items[4..].iter().all(|i| i.group_id.is_none()));
+        assert_eq!(split.selection.unwrap().group_actions, Some((true, false)));
+    }
+
+    #[test]
+    fn make_same_uses_whole_table_as_both_reference_and_target() {
+        use crate::engine::dto::ArrangeAction::*;
+        use crate::engine::ops::SameWhat;
+        for table_last in [false, true] {
+            let mut state = state();
+            let grid = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+            let editor = state.editor.as_mut().unwrap();
+            let mut shape = ShapeElement::new(450., 50., 120., 96., ShapeKind::Rectangle);
+            shape.base.rotation = 32.;
+            editor.selection.push(shape.base.id.clone());
+            let index = if table_last { 0 } else { 4 };
+            editor.doc.pages[0]
+                .elements
+                .insert(index, Element::Shape(shape));
+            let sized = arrange(
+                &mut state,
+                MakeSame {
+                    what: SameWhat::Size,
+                },
+            );
+            let (w, h, angle) = if table_last {
+                (180., 72., 0.)
+            } else {
+                (120., 96., 32.)
+            };
+            assert_eq!(
+                (sized.items[index].width, sized.items[index].height),
+                (w, h)
+            );
+            assert!(sized
+                .items
+                .iter()
+                .filter(|i| i.table_cell.is_some())
+                .all(|i| i.width == w / 2. && i.height == h / 2.));
+            let rotated = arrange(
+                &mut state,
+                MakeSame {
+                    what: SameWhat::Angle,
+                },
+            );
+            assert!(rotated.items.iter().all(|i| i.rotation == angle));
+            state.editor.as_mut().unwrap().selection = grid.selection.unwrap().ids;
+            edit_grid(
+                &mut state,
+                grid.items[0].group_id.as_deref().unwrap(),
+                table::TableAction::Insert {
+                    column: false,
+                    index: 1,
+                },
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn protected_member_blocks_partial_numeric_transform() {
+        use crate::engine::dto::ArrangeAction::*;
+        let mut state = state();
+        handle_table_insert(&mut state, request(2, 2, true)).unwrap();
+        let cell = &mut state.editor.as_mut().unwrap().doc.pages[0].elements[3];
+        let p = &mut crate::engine::protection::base_mut(cell).protection;
+        p.width = true;
+        p.rotation = true;
+        let before = scene_snapshot(&state, 1.).unwrap();
+        for action in [
+            SetSize {
+                width: Some(240.),
+                height: None,
+                keep_ratio: None,
+            },
+            SetRotation { degrees: 45. },
+        ] {
+            let after = arrange(&mut state, action);
+            assert_eq!(after.items, before.items);
+            assert_eq!(after.history, before.history);
+        }
+    }
+
     #[test]
     fn partial_table_selection_keeps_grid_intact_on_drag_copy_and_nudge() {
         use crate::commands::edit::{

@@ -153,7 +153,7 @@ export function SelectionToolbar({
   const join = () => a.arrange({ kind: "group" });
   const split = () => a.arrange({ kind: "ungroup" });
   const splitOnly = actions.grouped && !actions.group;
-  const protectedGroup = caps.items.some((item) => item.protection?.ungroup);
+  const protectedGroup = !caps.groupActions && caps.items.some((item) => item.protection?.ungroup);
   const editable = caps.items.filter(
     (item) =>
       ["shape", "connector"].includes(item.kind) &&

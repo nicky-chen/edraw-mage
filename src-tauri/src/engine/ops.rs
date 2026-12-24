@@ -1583,24 +1583,9 @@ pub fn resize_elements(
             return Err(AppError::InvalidInput("宽高必须是有限数字".to_string()));
         }
     }
-    let mut updated = Vec::new();
-    for element in page.elements.iter() {
-        if !ids.contains(&element.base().id.as_str()) {
-            continue;
-        }
-        let mut element = element.clone();
-        let base = match &mut element {
-            Element::Shape(shape) => Some(&mut shape.base),
-            Element::Text(text) => Some(&mut text.base),
-            Element::Connector(_) => None,
-            Element::Image(image) => Some(&mut image.base),
-        };
-        if let Some(base) = base {
-            if set_element_size(base, width, height, keep_ratio) {
-                updated.push(element);
-            }
-        }
-    }
+    let updated = super::table::transform_boxes(page, ids, None, |base| {
+        set_element_size(base, width, height, keep_ratio)
+    });
     update_elements(page, &updated)
 }
 
@@ -1656,26 +1641,13 @@ pub fn rotate_elements_to(page: &Page, ids: &[&str], degrees: f64) -> AppResult<
     if !degrees.is_finite() {
         return Err(AppError::InvalidInput("角度必须是有限数字".to_string()));
     }
-    let mut updated = Vec::new();
-    for element in page.elements.iter() {
-        if !ids.contains(&element.base().id.as_str()) {
-            continue;
+    let updated = super::table::transform_boxes(page, ids, None, |base| {
+        if base.protects(ProtectionAspect::Rotation) {
+            return false;
         }
-        let mut element = element.clone();
-        let base = match &mut element {
-            Element::Shape(shape) => Some(&mut shape.base),
-            Element::Text(text) => Some(&mut text.base),
-            Element::Connector(_) => None,
-            Element::Image(image) => Some(&mut image.base),
-        };
-        if let Some(base) = base {
-            if base.protects(ProtectionAspect::Rotation) {
-                continue;
-            }
-            base.rotation = normalize_degrees(degrees);
-            updated.push(element);
-        }
-    }
+        base.rotation = normalize_degrees(degrees);
+        true
+    });
     update_elements(page, &updated)
 }
 
@@ -1689,53 +1661,21 @@ pub fn match_geometry(
     reference: &Element,
     what: SameWhat,
 ) -> AppResult<ChangeSet> {
-    let base_of = match reference {
-        Element::Shape(shape) => Some(&shape.base),
-        Element::Text(text) => Some(&text.base),
-        Element::Connector(_) => None,
-        Element::Image(image) => Some(&image.base),
-    };
-    let Some(reference) = base_of else {
+    let Some(target) = super::table::reference(page, reference) else {
         return Ok(ChangeSet::default());
     };
-    let mut updated = Vec::new();
-    for element in page.elements.iter() {
-        if element.base().id == reference.id || !ids.contains(&element.base().id.as_str()) {
-            continue;
-        }
-        let mut element = element.clone();
-        let base = match &mut element {
-            Element::Shape(shape) => Some(&mut shape.base),
-            Element::Text(text) => Some(&mut text.base),
-            Element::Connector(_) => None,
-            Element::Image(image) => Some(&mut image.base),
-        };
-        if let Some(base) = base {
-            let changed = match what {
-                SameWhat::Size => {
-                    set_element_size(base, Some(reference.width), Some(reference.height), false)
-                }
-                SameWhat::Width => {
-                    let height = base.height;
-                    set_element_size(base, Some(reference.width), Some(height), false)
-                }
-                SameWhat::Height => {
-                    let width = base.width;
-                    set_element_size(base, Some(width), Some(reference.height), false)
-                }
-                SameWhat::Angle => {
-                    if base.protects(ProtectionAspect::Rotation) {
-                        continue;
-                    }
-                    base.rotation = reference.rotation;
-                    true
-                }
-            };
-            if changed {
-                updated.push(element);
+    let updated = super::table::transform_boxes(page, ids, Some(reference), |base| match what {
+        SameWhat::Size => set_element_size(base, Some(target.width), Some(target.height), false),
+        SameWhat::Width => set_element_size(base, Some(target.width), Some(base.height), false),
+        SameWhat::Height => set_element_size(base, Some(base.width), Some(target.height), false),
+        SameWhat::Angle => {
+            if base.protects(ProtectionAspect::Rotation) {
+                return false;
             }
+            base.rotation = target.rotation;
+            true
         }
-    }
+    });
     update_elements(page, &updated)
 }
 

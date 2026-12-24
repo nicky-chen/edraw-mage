@@ -157,9 +157,42 @@ try {
           .map(([x, y]) => [x, y + delta]),
       );
       assert.deepEqual(positions(moved).slice(0, 4), positions(one).slice(0, 4));
-      assert.deepEqual(positions(await key("undo", mod + "+z")), positions(grid));
+      const undone = await key("undo", mod + "+z");
+      assert.deepEqual(positions(undone), positions(grid));
       // 撤销整表拖动后选回整表，嵌套单击右下格。
       const b2 = grid.items[7];
+      await select(b2, [b2.id], "selection_set");
+      const button = (name) => p.getByRole("button", { name, exact: true });
+      assert(await button("组合").isDisabled());
+      for (const shortcut of ["+g", "+Shift+g"]) {
+        const guarded = await key("arrange", mod + shortcut);
+        assert.deepEqual(guarded.items, grid.items);
+        assert.deepEqual(guarded.history, undone.history);
+      }
+      await button("大小").click();
+      await p.getByRole("combobox", { name: "单位", exact: true }).selectOption("pt");
+      const field = (name) => p.getByRole("textbox", { name, exact: true });
+      assert.equal(await field("宽度").inputValue(), "160");
+      assert.equal(await field("高度").inputValue(), "112");
+      const change = async (name, value) => {
+        await field(name).fill(value);
+        return act("arrange", () => field(name).press("Enter"));
+      };
+      const wider = await change("宽度", "200");
+      assert.deepEqual(wider.selection.table_metrics.slice(1), [200, 140]);
+      assert(wider.items.slice(4).every((i) => i.width === 100 && i.height === 70));
+      const angled = await change("角度", "37");
+      assert(angled.items.slice(4).every((i) => i.rotation === 37));
+      assert.equal(await field("宽度").inputValue(), "200");
+      await p.keyboard.press("Escape");
+      await button("编辑表格").click();
+      const extra = await act("arrange", () => button("下方插入行").click());
+      assert.equal(extra.items.length, 10);
+      await p.keyboard.press("Escape");
+      for (const expected of [angled, wider, grid]) {
+        const previous = await key("undo", mod + "+z");
+        assert.deepEqual(previous.items, expected.items);
+      }
       await select(b2, [b2.id], "selection_set");
       const cleared = await key("element_delete", "Delete");
       assert.equal(cleared.items.length, 8);
@@ -197,7 +230,7 @@ try {
       console.log(
         process.env.EM_BROWSER,
         native ? "GPU" : "SVG",
-        "组内选择、整组与单体拖动、微调、撤销重做、取消、跨组收窄、表格整体移动与局部剪贴通过",
+        "组内选择、整组与单体拖动、微调、撤销重做、取消、跨组收窄、表格变换、整体移动与局部剪贴通过",
       );
     });
   }

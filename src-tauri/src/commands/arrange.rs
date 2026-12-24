@@ -512,6 +512,60 @@ fn whole_units<'a>(page: &Page, ids: &[&'a str]) -> Vec<&'a str> {
         .collect()
 }
 
+/// 表格用组标识维护网格。已有普通组不能通过重新组合绕过锁定或取消组合保护。
+pub(super) struct GroupTargets<'a> {
+    ids: Vec<&'a str>,
+    pub group: bool,
+    pub ungroup: bool,
+}
+
+pub(super) fn group_targets<'a>(page: &'a Page, selection: &[&Element]) -> GroupTargets<'a> {
+    let selected: HashSet<_> = selection.iter().map(|e| e.base().id.as_str()).collect();
+    let mut groups: HashSet<_> = selection
+        .iter()
+        .filter_map(|e| e.base().group_id.as_deref())
+        .collect();
+    let mut loose = 0;
+    let mut ids = Vec::new();
+    for e in &page.elements {
+        let b = e.base();
+        if let Some(group) = b.group_id.as_deref() {
+            if groups.contains(group)
+                && (crate::engine::table::grid_id(e).is_some()
+                    || layers::is_locked(page, e)
+                    || layers::is_hidden(page, e)
+                    || b.protection.ungroup)
+            {
+                groups.remove(group);
+            }
+        } else if selected.contains(b.id.as_str())
+            && !layers::is_locked(page, e)
+            && !layers::is_hidden(page, e)
+        {
+            loose += 1;
+            ids.push(b.id.as_str());
+        }
+    }
+    if !groups.is_empty() {
+        ids.extend(
+            page.elements
+                .iter()
+                .filter(|e| {
+                    e.base()
+                        .group_id
+                        .as_deref()
+                        .is_some_and(|g| groups.contains(g))
+                })
+                .map(|e| e.base().id.as_str()),
+        );
+    }
+    GroupTargets {
+        ids,
+        group: loose + groups.len() >= 2,
+        ungroup: !groups.is_empty(),
+    }
+}
+
 /// 组内任一成员被保护时整个单元不动。
 fn units_allowing(elements: &[Element], aspect: ProtectionAspect) -> Vec<&str> {
     let allows = unit_permissions(elements, aspect);
@@ -786,31 +840,16 @@ fn plan_arrange(
         }
         // 组合 / 解组对不上当前选择集（不足两个可组的元素、选中的都没成组）就什么都不做：
         // 这是按钮可点但无事发生的情形，不该弹错误
-        ArrangeAction::Group => {
-            // 锁定的元素不进组
-            if movable_ids.len() < 2 {
-                ops::ChangeSet::default()
-            } else {
-                ops::group_elements(page, &movable_ids, &new_id())?
-            }
-        }
-        // 取消组合：选中的组里只要有一个锁定的成员就整组不动；选中的都没成组就什么都不做。
-        // 保护清单的「阻止取消组合」同理：组里任一成员开着，这个组就不能取消组合
-        ArrangeAction::Ungroup => {
-            let candidates = units_allowing(&movable, ProtectionAspect::Ungroup);
-            let grouped: HashSet<_> = movable
-                .iter()
-                .filter(|e| e.base().group_id.is_some())
-                .map(|e| e.base().id.as_str())
-                .collect();
-            let ungroupable: Vec<_> = whole_units(page, &candidates)
-                .into_iter()
-                .filter(|id| grouped.contains(id))
-                .collect();
-            if ungroupable.is_empty() {
-                ops::ChangeSet::default()
-            } else {
-                ops::ungroup_elements(page, &ungroupable)?
+        ArrangeAction::Group | ArrangeAction::Ungroup => {
+            let targets = group_targets(page, &movable.iter().collect::<Vec<_>>());
+            match action {
+                ArrangeAction::Group if targets.group => {
+                    ops::group_elements(page, &targets.ids, &new_id())?
+                }
+                ArrangeAction::Ungroup if targets.ungroup => {
+                    ops::ungroup_elements(page, &targets.ids)?
+                }
+                _ => ops::ChangeSet::default(),
             }
         }
         ArrangeAction::Align { alignment, target } => {

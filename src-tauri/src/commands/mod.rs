@@ -666,6 +666,21 @@ fn scene_frame(
             _ => None,
         };
         Some(SelectionBox {
+            table_metrics: crate::engine::table::metrics(page, &selected),
+            group_actions: Some(if selected.iter().any(|e| e.base().group_id.is_some()) {
+                let targets = arrange::group_targets(page, &selected);
+                (targets.group, targets.ungroup)
+            } else {
+                (
+                    selected
+                        .iter()
+                        .filter(|e| !crate::engine::layers::is_locked(page, e))
+                        .take(2)
+                        .count()
+                        == 2,
+                    false,
+                )
+            }),
             auto_members,
             container_hints,
             bound_members,

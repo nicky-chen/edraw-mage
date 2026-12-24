@@ -313,6 +313,7 @@ const sceneOf = (items: RenderItem[], ids: string[]): SceneDto =>
   }) as unknown as SceneDto;
 
 interface Options {
+  selection?: Partial<NonNullable<SceneDto["selection"]>>;
   ids?: string[];
   lastUsed?: Partial<LastUsedStyle>;
   keepRatio?: boolean;
@@ -330,8 +331,10 @@ function setup(items: RenderItem[], options: Options = {}) {
     rememberLastUsed: vi.fn(),
     setKeepRatio: vi.fn(),
   };
+  const scene = sceneOf(items, ids);
+  if (scene.selection) Object.assign(scene.selection, options.selection);
   const value = {
-    scene: sceneOf(items, ids),
+    scene,
     ...actions,
     lastUsed: { fill: null, stroke: null, shadow: null, ...options.lastUsed },
     themeColors,
@@ -1167,6 +1170,19 @@ describe("排列 · 大小弹层", () => {
     fireEvent.change(input, { target: { value } });
     fireEvent.keyDown(input, { key: "Enter" });
   };
+
+  it("局部选格回显整表尺寸和位置，不能通过工具栏拆散表格", () => {
+    setup([shape({group_id: "table", table_cell:{row:1,col:1,widths:[90],heights:[36]}})], {
+      selection: { group_actions: [false, false], table_metrics: [{ x: 80, y: 92 }, 180, 72] },
+    });
+    expect(button("组合")).toBeDisabled();
+    fireEvent.click(button("大小"));
+    fireEvent.change(screen.getByRole("combobox", { name: "单位" }), { target: { value: "pt" } });
+    expect(screen.getByRole("textbox", { name: "宽度" })).toHaveValue("180");
+    expect(screen.getByRole("textbox", { name: "高度" })).toHaveValue("72");
+    expect(screen.getByRole("textbox", { name: "X" })).toHaveValue("80");
+    expect(screen.getByRole("textbox", { name: "Y" })).toHaveValue("92");
+  });
 
   it("回显：宽高与角度取回显对象（选择集末尾），位置取选区外接框的左上角", () => {
     const actions = setup(duo({ x: 300, y: 240, rotation: 30 }));

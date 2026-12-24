@@ -9,10 +9,12 @@
 
 mod grid;
 mod selection;
+mod transform;
 pub use grid::{edit, CellSpan, TableAction};
 #[cfg(test)]
 pub use grid::{TableAggregate, TableFormat};
 pub(crate) use selection::{normalize_clipboard, removal_targets};
+pub(crate) use transform::{metrics, reference, transform_boxes};
 
 use super::geom::Bounds;
 use super::layers;
@@ -21,7 +23,7 @@ use super::theme::{parse_color, tint_shade, Theme};
 use crate::error::{AppError, AppResult};
 use std::collections::HashSet;
 
-fn grid_id(element: &Element) -> Option<&str> {
+pub(crate) fn grid_id(element: &Element) -> Option<&str> {
     match element {
         Element::Shape(s) if s.table_cell.is_some() => s.base.group_id.as_deref(),
         _ => None,
