@@ -85,6 +85,23 @@ impl Diagram<'_> {
         Ok(i)
     }
 
+    fn declared_node(&mut self, decl: &str) -> Result<usize> {
+        if let Some((id, alias)) = decl.trim().split_once('[') {
+            let name = label(alias.strip_suffix(']').ok_or("名称缺少结束符 ]")?);
+            if name.is_empty() {
+                return Err("显示名称不能为空");
+            }
+            let i = self.node(id, false)?;
+            // 允许成员行先于带别名的声明，不丢失已经读入的字段。
+            let text = &mut self.graph.nodes[i].text;
+            let end = text.find('\n').unwrap_or(text.len());
+            text.replace_range(..end, &name);
+            Ok(i)
+        } else {
+            self.node(decl, false)
+        }
+    }
+
     fn member(&mut self, i: usize, text: &str) -> Result<()> {
         if text.trim().is_empty() {
             return Err("成员或属性不能为空");
@@ -168,9 +185,9 @@ impl Diagram<'_> {
             if let Some(decl) = declaration {
                 if let Some((id, body)) = decl
                     .split_once('{')
-                    .filter(|(id, _)| identifier(id).is_ok())
+                    .filter(|(id, _)| identifier(id.split('[').next().unwrap_or("")).is_ok())
                 {
-                    let i = self.node(id, false)?;
+                    let i = self.declared_node(id)?;
                     if let Some(members) = body.trim().strip_suffix('}') {
                         for field in members.split(';').map(str::trim).filter(|v| !v.is_empty()) {
                             self.member(i, field)?;
@@ -182,14 +199,8 @@ impl Diagram<'_> {
                     }
                     return Ok(());
                 }
-                if self.kind == Kind::Class {
-                    if let Some((id, name)) = decl.split_once('[') {
-                        let name = name.strip_suffix(']').ok_or("类名缺少结束符 ]")?;
-                        let i = self.node(id, false)?;
-                        self.graph.nodes[i].text = label(name);
-                    } else {
-                        self.node(decl, false)?;
-                    }
+                if self.kind == Kind::Class || (decl.ends_with(']') && decl.contains('[')) {
+                    self.declared_node(decl)?;
                     return Ok(());
                 }
             }
@@ -238,7 +249,7 @@ impl Diagram<'_> {
 type Relation<'a> = (&'a str, &'a str, bool, Arrowhead, Arrowhead, String);
 
 fn relation(pair: &str, kind: Kind) -> Result<Option<Relation<'_>>> {
-    use Arrowhead::{Diamond, None as Plain, Open, Triangle};
+    use Arrowhead::{Diamond, HollowDiamond, HollowTriangle as Triangle, None as Plain, Open};
     if kind == Kind::Entity {
         let mut words = pair.split_whitespace();
         let (Some(left), Some(link), Some(right)) = (words.next(), words.next(), words.next())
@@ -250,10 +261,10 @@ fn relation(pair: &str, kind: Kind) -> Result<Option<Relation<'_>>> {
             .or_else(|| link.split_once(".."))
             .ok_or("实体关系需要 -- 或 ..")?;
         let count = |s| match s {
-            "||" => Ok("1"),
-            "o|" | "|o" => Ok("0..1"),
-            "}o" | "o{" => Ok("0..*"),
-            "}|" | "|{" => Ok("1..*"),
+            "||" => Ok(Arrowhead::ErOne),
+            "o|" | "|o" => Ok(Arrowhead::ErOptional),
+            "}o" | "o{" => Ok(Arrowhead::ErMany),
+            "}|" | "|{" => Ok(Arrowhead::ErOneMany),
             _ => Err("无法识别实体基数"),
         };
         if words.next().is_some() {
@@ -263,9 +274,9 @@ fn relation(pair: &str, kind: Kind) -> Result<Option<Relation<'_>>> {
             left,
             right,
             link.contains(".."),
-            Plain,
-            Plain,
-            format!("{} ↔ {}", count(a)?, count(b)?),
+            count(a)?,
+            count(b)?,
+            String::new(),
         )));
     }
     for (op, start, end) in [
@@ -275,8 +286,8 @@ fn relation(pair: &str, kind: Kind) -> Result<Option<Relation<'_>>> {
         ("..|>", Plain, Triangle),
         ("*--", Diamond, Plain),
         ("--*", Plain, Diamond),
-        ("o--", Diamond, Plain),
-        ("--o", Plain, Diamond),
+        ("o--", HollowDiamond, Plain),
+        ("--o", Plain, HollowDiamond),
         ("<-->", Open, Open),
         ("-->", Plain, Open),
         ("<--", Open, Plain),
@@ -322,7 +333,7 @@ pub(super) fn parse(
     issues: &mut Vec<MermaidIssue>,
 ) -> Graph {
     let kind = match name.to_ascii_lowercase().as_str() {
-        "classdiagram" => Kind::Class,
+        "classdiagram" | "classdiagram-v2" => Kind::Class,
         "erdiagram" => Kind::Entity,
         _ => Kind::State,
     };
@@ -463,6 +474,53 @@ Active --> [*]"#;
     }
 
     #[test]
+    fn class_aliases_members_and_relation_markers_are_preserved() {
+        let class = build("classDiagram-v2\nA : +int id\nclass A[订单] {\n+submit()\n}\nA <|.. B\nA o-- C\nB *-- C", &FakeMeasurer,&MermaidStyle::default());
+        assert!(class.issues.is_empty(), "{:?}", class.issues);
+        let Element::Shape(a) = &class.elements[0] else {
+            panic!()
+        };
+        assert_eq!(a.text.as_ref().unwrap().content, "订单\n+int id\n+submit()");
+        let arrows = class
+            .elements
+            .iter()
+            .filter_map(|e| match e {
+                Element::Connector(c) => Some(c.style.begin_arrow),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            arrows,
+            [
+                Arrowhead::HollowTriangle,
+                Arrowhead::HollowDiamond,
+                Arrowhead::Diamond
+            ]
+        );
+        let er = build(
+            "erDiagram\nA[客户] {\nint id PK\n}\nA ||--o{ B : owns\nB |o..|{ C : lines",
+            &FakeMeasurer,
+            &MermaidStyle::default(),
+        );
+        assert!(er.issues.is_empty(), "{:?}", er.issues);
+        let arrows = er
+            .elements
+            .iter()
+            .filter_map(|e| match e {
+                Element::Connector(c) => Some((c.style.begin_arrow, c.style.end_arrow)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            arrows,
+            [
+                (Arrowhead::ErOne, Arrowhead::ErMany),
+                (Arrowhead::ErOptional, Arrowhead::ErOneMany)
+            ]
+        );
+    }
+
+    #[test]
     fn relations_use_editable_text_and_bound_connectors() {
         for (source, expected, label) in [
             (
@@ -483,7 +541,7 @@ Active --> [*]"#;
             (
                 "erDiagram\nUSER {\nint id PK\n}\nUSER ||--o{ ORDER : places",
                 "USER\nint id PK",
-                "1 ↔ 0..* places",
+                "places",
             ),
         ] {
             let diagram = build(source, &FakeMeasurer, &MermaidStyle::default());

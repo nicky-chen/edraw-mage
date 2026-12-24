@@ -15,7 +15,7 @@ def summarize(rows):
         return escaped(row["label"] or row["role"])
 
     labels = [label(row) for row in rows]
-    if len(labels) > 30:
+    if len(labels) > 30 and "空心菱形" not in labels:
         labels = labels[:3] + [f"…共 {len(labels)} 个控件…"] + labels[-3:]
     return "、".join(labels).replace("、／、", " ／ ")
 
@@ -44,9 +44,9 @@ def report(data):
     matrix = [cases[key]["tabs"] for key in ["empty", "single", "mixed", "locked"]]
     print("""# 文件菜单与功能区实测清单
 
-第 326 批。示例为 macOS Chrome 的订单流程模板，简体中文，1454 × 902。四种选择依次为空选、单个图形、图形加连线、单个锁定图形。✓ 表示控件可用，— 表示禁用。启用只说明可触发，执行结果仍按[验收计划](ACCEPTANCE.md)逐条检查。图标列记录是否有 SVG，分体按钮的主区与箭头分别列出。
+第 330 批。示例为 macOS Chrome 的订单流程模板，简体中文，1454 × 902。四种选择依次为空选、单个图形、图形加连线、单个锁定图形。✓ 表示控件可用，— 表示禁用。启用只说明可触发，执行结果仍按[验收计划](ACCEPTANCE.md)逐条检查。图标列记录是否有 SVG，分体按钮的主区与箭头分别列出。
 
-子项按实际展开顺序记录，／ 为菜单分隔线，→ 为二级分支。系统字体、色板等超过 30 项的列表只展示首尾。完整控件、提示、禁用状态与各语言的顺序可用 `EM_INVENTORY=/tmp/ribbon.json node scripts/smoke/ribbon-inventory.mjs` 采集，再运行 `python3 scripts/ref/ribbon_inventory.py /tmp/ribbon.json` 重建本表。功能名称和参考编号见[离线功能表](OFFLINE_FEATURES.md)。
+子项按实际展开顺序记录，／ 为菜单分隔线，→ 为二级分支。箭头选择列出全部选项，系统字体、色板等超过 30 项的列表只展示首尾。完整控件、提示、禁用状态与各语言的顺序可用 `EM_INVENTORY=/tmp/ribbon.json node scripts/smoke/ribbon-inventory.mjs` 采集，再运行 `python3 scripts/ref/ribbon_inventory.py /tmp/ribbon.json` 重建本表。功能名称和参考编号见[离线功能表](OFFLINE_FEATURES.md)。
 
 第 324 批修复全锁定时仍可剪切、复制的问题。第 325 批按实际可改的属性启用文字、填充、线条和阴影，锁定图形仍可查看当前值。未将所有图标、快捷键和弹出内容等同于参考软件。
 """)

@@ -6,7 +6,7 @@ import { Icon } from "@/components/icons/Icon";
 import { NumberField } from "@/components/ui/NumberField";
 import documentColors from "@/lib/documentColors.json";
 import { PAGE_PRESETS } from "@/lib/pageSizes";
-import type { Arrowhead } from "@/lib/types/bindings/Arrowhead";
+import { ARROWHEADS } from "@/lib/styleOptions";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { DashStyle } from "@/lib/types/bindings/DashStyle";
 import type { DefaultConnectorSettings } from "@/lib/types/bindings/DefaultConnectorSettings";
@@ -33,7 +33,6 @@ const LANGUAGE_NAME_KEY: Record<Language, string> = {
 };
 
 const CONNECTOR_KINDS: ConnectorKind[] = ["straight", "curved", "orthogonal", "freehand"];
-const ARROWS: Arrowhead[] = ["none", "triangle", "open", "stealth", "diamond", "circle"];
 const DASHES: Array<{ value: DashStyle; id: string }> = [
   { value: "solid", id: "dashSolid" },
   { value: "dash", id: "dashDashed" },
@@ -394,7 +393,7 @@ export function ConnectorSection({
     value: kind,
     label: t(`panel.option.connectorKind.${kind}`),
   }));
-  const arrowOptions = ARROWS.map((arrow) => ({
+  const arrowOptions = ARROWHEADS.map(({ value: arrow }) => ({
     value: arrow,
     label: t(`panel.option.arrow.${arrow}`),
   }));

@@ -836,7 +836,13 @@
         "open": "开口",
         "stealth": "隐形式",
         "diamond": "菱形",
-        "circle": "圆形"
+        "circle": "圆形",
+        "hollow_triangle": "空心三角",
+        "hollow_diamond": "空心菱形",
+        "er_one": "恰好一个",
+        "er_optional": "零或一个",
+        "er_one_many": "一个或多个",
+        "er_many": "零或多个"
       },
       "dashLongDash": "长划线",
       "dashDashDotDot": "双点划线",

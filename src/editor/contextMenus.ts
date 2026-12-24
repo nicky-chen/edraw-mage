@@ -3,7 +3,7 @@ import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
 import type { Alignment } from "@/lib/types/bindings/Alignment";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
-import type { Arrowhead } from "@/lib/types/bindings/Arrowhead";
+import { ARROWHEADS } from "@/lib/styleOptions";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
@@ -121,7 +121,6 @@ const REORDERS: Array<[Reorder, string]> = [
 ];
 
 const CONNECTOR_KINDS: ConnectorKind[] = ["orthogonal", "curved", "straight"];
-const ARROWHEADS: Arrowhead[] = ["none", "triangle", "open", "stealth", "diamond", "circle"];
 
 /**
  * 图形上的右键菜单：按选择集的构成出项。参考软件里我们做不了的项（AI、云符号库、形状数据、注释、
@@ -191,7 +190,7 @@ export function buildElementMenu({
         kind: "submenu",
         id: "begin-arrow",
         label: t("ribbon.style.beginArrow"),
-        items: ARROWHEADS.map((arrow) =>
+        items: ARROWHEADS.map(({ value: arrow }) =>
           choice(
             `begin-arrow-${arrow}`,
             t(`panel.option.arrow.${arrow}`),
@@ -205,7 +204,7 @@ export function buildElementMenu({
         kind: "submenu",
         id: "end-arrow",
         label: t("ribbon.style.endArrow"),
-        items: ARROWHEADS.map((arrow) =>
+        items: ARROWHEADS.map(({ value: arrow }) =>
           choice(
             `end-arrow-${arrow}`,
             t(`panel.option.arrow.${arrow}`),

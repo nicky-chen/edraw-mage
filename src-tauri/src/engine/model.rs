@@ -1617,6 +1617,12 @@ pub enum Arrowhead {
     Stealth,
     Diamond,
     Circle,
+    HollowTriangle,
+    HollowDiamond,
+    ErOne,
+    ErOptional,
+    ErOneMany,
+    ErMany,
 }
 
 /// 32 位十六进制 id（无连字符），短且对 SVG 的 id 选择器友好。

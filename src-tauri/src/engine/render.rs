@@ -8,6 +8,8 @@
 //! 文字行不参与镜像——翻转图形时文字保持可读。
 
 mod edge_move;
+mod relation_markers;
+pub(crate) use relation_markers::trim_marker;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -2040,7 +2042,7 @@ pub(crate) fn route_paths(
 ) -> (String, Option<String>) {
     let mut line = String::new();
     let mut marker = String::new();
-    let size = arrow_sizes(style);
+    let mut size = arrow_sizes(style);
     match route {
         Route::Polyline(points) => {
             if points.len() == 1 {
@@ -2049,17 +2051,31 @@ pub(crate) fn route_paths(
                 line.push_str(&format!("M{} {}", num(p.x), num(p.y)));
             }
             if points.len() >= 2 {
+                let last = *points.last().expect("已检查长度");
+                let end_dir = direction(points[points.len() - 2], last);
+                let begin_dir = direction(points[1], points[0]);
+                let start = trim_marker(style.begin_arrow, &mut size[0], points[0], points[1]);
+                let end = trim_marker(
+                    style.end_arrow,
+                    &mut size[1],
+                    last,
+                    points[points.len() - 2],
+                );
                 for (index, point) in points.iter().enumerate() {
-                    let p = point.sub(origin);
+                    let p = if index == 0 {
+                        start
+                    } else if index + 1 == points.len() {
+                        end
+                    } else {
+                        *point
+                    };
+                    let p = p.sub(origin);
                     if index == 0 {
                         line.push_str(&format!("M{} {}", num(p.x), num(p.y)));
                     } else {
                         line.push_str(&format!(" L{} {}", num(p.x), num(p.y)));
                     }
                 }
-                let last = *points.last().expect("已检查长度");
-                let end_dir = direction(points[points.len() - 2], last);
-                let begin_dir = direction(points[1], points[0]);
                 append_arrows(
                     &mut line,
                     &mut marker,
@@ -2072,12 +2088,18 @@ pub(crate) fn route_paths(
         Route::Cubic(segments) => {
             // 单段曲线（两个图形直连）是最常见的情况，不能漏画
             if let Some(first) = segments.first() {
-                let s = first[0].sub(origin);
+                let s =
+                    trim_marker(style.begin_arrow, &mut size[0], first[0], first[1]).sub(origin);
                 line.push_str(&format!("M{} {}", num(s.x), num(s.y)));
-                for segment in segments {
+                for (index, segment) in segments.iter().enumerate() {
                     let c1 = segment[1].sub(origin);
                     let c2 = segment[2].sub(origin);
-                    let e = segment[3].sub(origin);
+                    let e = if index + 1 == segments.len() {
+                        trim_marker(style.end_arrow, &mut size[1], segment[3], segment[2])
+                    } else {
+                        segment[3]
+                    }
+                    .sub(origin);
                     line.push_str(&format!(
                         " C{} {} {} {} {} {}",
                         num(c1.x),
@@ -2121,7 +2143,11 @@ fn direction(a: Point, b: Point) -> Point {
 /// 箭头尺寸随线宽微调（pt）。
 pub(crate) fn arrow_sizes(style: &super::model::LineStyle) -> [f64; 2] {
     let base = (style.width * 3.0).clamp(6.0, 12.0);
-    style.arrow_scales().map(|scale| base * scale)
+    let [a, b] = style.arrow_scales();
+    [
+        a * base * relation_markers::scale(style.begin_arrow),
+        b * base * relation_markers::scale(style.end_arrow),
+    ]
 }
 
 /// 追加两端的箭头：实心的进 marker（填充绘制），开口的并入 line（描边绘制）。
@@ -2227,6 +2253,7 @@ fn filled_arrow(kind: Arrowhead, tip: Point, dir: Point, size: f64) -> String {
             )
         }
         Arrowhead::None | Arrowhead::Open => String::new(),
+        _ => relation_markers::path(kind, tip, dir, size),
     }
 }
 

@@ -547,11 +547,17 @@ fn point(node: Node<'_, '_>, at: Point) -> AppResult<Point> {
         y: at.y + length(node, "y", 0.)?,
     })
 }
-fn arrow(name: Option<&str>, default: Arrowhead) -> Arrowhead {
+fn arrow(name: Option<&str>, fill: Option<&str>, default: Arrowhead) -> Arrowhead {
     match name {
         Some("none") => Arrowhead::None,
         Some("open" | "openThin") => Arrowhead::Open,
+        Some("block" | "blockThin") if fill == Some("0") => Arrowhead::HollowTriangle,
+        Some("diamond" | "diamondThin") if fill == Some("0") => Arrowhead::HollowDiamond,
         Some("diamond" | "diamondThin") => Arrowhead::Diamond,
+        Some("ERmandOne") => Arrowhead::ErOne,
+        Some("ERzeroToOne") => Arrowhead::ErOptional,
+        Some("ERoneToMany") => Arrowhead::ErOneMany,
+        Some("ERzeroToMany") => Arrowhead::ErMany,
         Some("oval") => Arrowhead::Circle,
         Some("classic" | "classicThin") => Arrowhead::Stealth,
         Some(_) => Arrowhead::Triangle,
@@ -667,8 +673,16 @@ impl Cell<'_, '_> {
                 width: line.width,
                 dash: line.dash,
                 opacity: line.opacity,
-                begin_arrow: arrow(self.style("startArrow"), Arrowhead::None),
-                end_arrow: arrow(self.style("endArrow"), Arrowhead::Triangle),
+                begin_arrow: arrow(
+                    self.style("startArrow"),
+                    self.style("startFill"),
+                    Arrowhead::None,
+                ),
+                end_arrow: arrow(
+                    self.style("endArrow"),
+                    self.style("endFill"),
+                    Arrowhead::Triangle,
+                ),
                 ..Default::default()
             },
         })))

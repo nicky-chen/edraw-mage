@@ -835,7 +835,13 @@
         "open": "Open",
         "stealth": "Stealth",
         "diamond": "Diamond",
-        "circle": "Circle"
+        "circle": "Circle",
+        "hollow_triangle": "Hollow triangle",
+        "hollow_diamond": "Hollow diamond",
+        "er_one": "Exactly one",
+        "er_optional": "Zero or one",
+        "er_one_many": "One or more",
+        "er_many": "Zero or more"
       },
       "dashLongDash": "Long dash",
       "dashDashDotDot": "Dash dot dot",

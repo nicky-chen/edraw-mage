@@ -158,7 +158,11 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
         Header::Other(name)
             if matches!(
                 name.to_ascii_lowercase().as_str(),
-                "classdiagram" | "statediagram" | "statediagram-v2" | "erdiagram"
+                "classdiagram"
+                    | "classdiagram-v2"
+                    | "statediagram"
+                    | "statediagram-v2"
+                    | "erdiagram"
             ) =>
         {
             for &(number, text) in &source.body {

@@ -489,14 +489,29 @@ impl JumpedLine {
         let local =
             |point: Point| format!("{} {}", num(point.x - origin.x), num(point.y - origin.y));
         let mut line = String::new();
-        for pieces in &self.subpaths {
+        let mut sizes = render::arrow_sizes(style);
+        for (i, pieces) in self.subpaths.iter().enumerate() {
             if !line.is_empty() {
                 line.push(' ');
             }
             line.push('M');
-            line.push_str(&local(pieces[0].start()));
-            for piece in pieces {
-                piece.write(&mut line, origin);
+            let mut start = pieces[0].start();
+            if i == 0 {
+                start =
+                    render::trim_marker(style.begin_arrow, &mut sizes[0], start, pieces[0].end());
+            }
+            line.push_str(&local(start));
+            for (j, &piece) in pieces.iter().enumerate() {
+                let mut output = piece;
+                if i + 1 == self.subpaths.len() && j + 1 == pieces.len() {
+                    if let Piece::Line { from, to } = piece {
+                        output = Piece::Line {
+                            from,
+                            to: render::trim_marker(style.end_arrow, &mut sizes[1], to, from),
+                        };
+                    }
+                }
+                output.write(&mut line, origin);
             }
         }
         let mut marker = String::new();
@@ -505,7 +520,7 @@ impl JumpedLine {
             &mut marker,
             (style.begin_arrow, self.begin.0.sub(origin), self.begin.1),
             (style.end_arrow, self.end.0.sub(origin), self.end.1),
-            render::arrow_sizes(style),
+            sizes,
         );
         for dot in &self.dots {
             let offset = Point::new(JUMP_SIZE, 0.0);

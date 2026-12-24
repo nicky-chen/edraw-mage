@@ -593,7 +593,28 @@ export function ArrowGlyph({ kind, end = "end" }: { kind: Arrowhead; end?: "begi
   return (
     <svg viewBox="0 0 28 8" width={28} height={8} fill="none" aria-hidden="true">
       <g transform={end === "begin" ? "scale(-1 1) translate(-28 0)" : undefined}>
-        <path d="M1 4h22" stroke="currentColor" strokeWidth={1.5} />
+        <path
+          d={kind.startsWith("er_") ? "M1 4H15" : kind.startsWith("hollow_") ? "M1 4H19" : "M1 4h22"}
+          stroke="currentColor"
+          strokeWidth={1.5}
+        />
+        {kind === "hollow_triangle" && (
+          <path d="M19 1 26 4 19 7Z" stroke="currentColor" strokeWidth={1.25} />
+        )}
+        {kind === "hollow_diamond" && (
+          <path d="M19 4 23 1 27 4 23 7Z" stroke="currentColor" strokeWidth={1.25} />
+        )}
+        {kind.startsWith("er_") && (
+          <g stroke="currentColor" strokeWidth={1.25}>
+            {kind === "er_optional" || kind === "er_many" ? (
+              <circle cx={17.5} cy={4} r={2.5} />
+            ) : (
+              <path d="M15 4H20 M18 0.5V7.5" />
+            )}
+            <path d="M20 4H27" />
+            <path d={kind === "er_many" || kind === "er_one_many" ? "M27 1 21 4 27 7" : "M23 0.5V7.5"} />
+          </g>
+        )}
         {kind === "triangle" && <path d="M22.5 0.5 27 4 22.5 7.5Z" fill="currentColor" />}
         {kind === "open" && (
           <path d="M21 0.5 25.5 4 21 7.5" stroke="currentColor" strokeWidth={1.5} />

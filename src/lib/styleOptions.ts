@@ -49,6 +49,12 @@ export const ARROWHEADS: readonly { value: Arrowhead; id: string }[] = [
   { value: "stealth", id: "stealth" },
   { value: "diamond", id: "diamond" },
   { value: "circle", id: "circle" },
+  { value: "hollow_triangle", id: "hollow_triangle" },
+  { value: "hollow_diamond", id: "hollow_diamond" },
+  { value: "er_one", id: "er_one" },
+  { value: "er_optional", id: "er_optional" },
+  { value: "er_one_many", id: "er_one_many" },
+  { value: "er_many", id: "er_many" },
 ];
 
 /** 主题颜色里每个基准色带的亮暗变体数（与引擎 `THEME_COLOR_VARIANTS` 一致）：亮 60% / 亮 30% / 原色 / 暗 30% / 暗 45%。 */

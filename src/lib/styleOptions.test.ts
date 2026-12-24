@@ -110,6 +110,12 @@ describe("styleOptions · 档位表只在这一处", () => {
       "stealth",
       "diamond",
       "circle",
+      "hollow_triangle",
+      "hollow_diamond",
+      "er_one",
+      "er_optional",
+      "er_one_many",
+      "er_many",
     ]);
     // 标准颜色：60 色、12 列 × 5 档、都是合法色值且不重复
     expect(STANDARD_COLORS).toHaveLength(60);
