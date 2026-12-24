@@ -1688,6 +1688,12 @@
     "frameProgress": "正在生成第 {{index}} 帧，共 {{count}} 帧"
   },
   "mermaid": {
+    "readSource": "读取所选图源码",
+    "selected": "所选图",
+    "warning": "更新原图会重新生成整张代码图，覆盖手动修改的文字、位置和样式。",
+    "copy": "插入副本",
+    "update": "更新原图",
+    "blocked": "未能更新原图。请检查成员是否完整、已锁定或存在外部关联，也可插入副本。",
     "examples": "示例",
     "flow": "流程图",
     "sequence": "时序图",

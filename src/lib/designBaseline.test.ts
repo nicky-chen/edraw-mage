@@ -557,11 +557,16 @@ describe("设计基线 · Mermaid 绘图对话框", () => {
     expect(designDoc).toContain("Mermaid绘图");
   });
 
-  it("对话框走 720×520 的档位；底部按钮行 h-14，取消 / 插入走 lg 档", () => {
+  it("对话框走 720×520 的档位；底部按钮行 h-14，取消、插入或插入副本、更新原图走 lg 档", () => {
     expect(dialog).toContain('className="h-dialog-h w-dialog-w"');
     expect(dialog).toContain('className="flex h-14 shrink-0');
-    const buttons = dialog.match(/<Button[\s\S]*?<\/Button>/g) ?? [];
-    expect(buttons).toHaveLength(2);
+    const [editor, footer] = dialog.split('className="flex h-14 shrink-0');
+    expect(editor).toContain('t("mermaid.readSource")');
+    const buttons = footer.match(/<Button[\s\S]*?<\/Button>/g) ?? [];
+    expect(buttons).toHaveLength(3);
+    expect(buttons[0]).toContain('t("common.cancel")');
+    expect(buttons[1]).toContain('editing ? t("mermaid.copy") : t("mermaid.insert")');
+    expect(buttons[2]).toContain('t("mermaid.update")');
     for (const tag of buttons) {
       expect(openTag(tag, 0)).toMatch(/size="lg"/);
     }

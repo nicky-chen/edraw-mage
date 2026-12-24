@@ -22,7 +22,12 @@ export interface MermaidDialogProps {
   parse: (req: MermaidParseRequest) => Promise<MermaidParseResult>;
   /** 插入：把图作为一步撤销放进当前页，`size` 是预览页的尺寸（图正好装在里面）。
    *  失败时抛出，消息可直接展示。 */
-  insert: (code: string, size: { width: number; height: number }) => Promise<void>;
+  source?: [string, string];
+  insert: (
+    code: string,
+    size: { width: number; height: number },
+    replace?: string,
+  ) => Promise<void>;
 }
 
 /**
@@ -30,7 +35,7 @@ export interface MermaidDialogProps {
  * 问题（行号 + 原因）列在代码区下面，有问题时「插入」禁用。
  * 解析与插入都在引擎里做（这里是唯一的排版来源），输入停下约 300ms 才解析一次。
  */
-export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogProps) {
+export function MermaidDialog({ open, onClose, parse, insert, source }: MermaidDialogProps) {
   const { t } = useTranslation();
   // 第一次打开预置一段示例；关掉再打开还是刚才的代码
   const [code, setCode] = useState(() => t("mermaid.sample"));
@@ -42,6 +47,7 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
     [t("mermaid.entities"), t("mermaid.entitiesSample")],
   ] as const;
   const drafts = useRef(new Map<number, string>());
+  const [editing, setEditing] = useState<string | null>(null);
   const [sample, setSample] = useState(0);
   const [result, setResult] = useState<MermaidParseResult | null>(null);
   /** 现在的结果是哪一份代码排出来的：改过代码、新的解析还没回来时不能插入。 */
@@ -79,17 +85,33 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
   }, [open, code, parse]);
 
   if (!open) return null;
-  const issues = parsed === code ? result?.issues ?? [] : [];
+  const issues = parsed === code ? (result?.issues ?? []) : [];
   const preview = result?.preview ?? null;
   const ready = parsed === code && issues.length === 0 && preview !== null && !inserting;
 
-  const onInsert = () => {
+  function reset(next: string) {
+    setScrollTop(0);
+    setResult(null);
+    setParsed(null);
+    setError(null);
+    setCode(next);
+  }
+  function close() {
+    if (editing) {
+      setEditing(null);
+      reset(drafts.current.get(sample) ?? samples[sample][1]);
+    }
+    onClose();
+  }
+  const onInsert = (replace?: string) => {
     if (!ready || !preview) return;
     setInserting(true);
     setError(null);
-    insert(code, { width: preview.width, height: preview.height })
-      .then(onClose)
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+    insert(code, { width: preview.width, height: preview.height }, replace)
+      .then(close)
+      .catch((err: unknown) =>
+        setError(replace ? t("mermaid.blocked") : err instanceof Error ? err.message : String(err)),
+      )
       .finally(() => setInserting(false));
   };
 
@@ -109,7 +131,7 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
     }
   }
   return (
-    <Modal title={t("mermaid.title")} onClose={onClose} className="h-dialog-h w-dialog-w">
+    <Modal title={t("mermaid.title")} onClose={close} className="h-dialog-h w-dialog-w">
       <div className="flex min-h-0 flex-1 gap-3 px-4 py-3">
         <div className="flex w-72 min-w-0 flex-col gap-2">
           <div className="flex items-center justify-between text-xs text-tertiary">
@@ -117,19 +139,16 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
             <select
               aria-label={t("mermaid.examples")}
               className="rounded-sm border border-border bg-background px-2 py-1 text-foreground"
-              disabled={inserting}
-              value={sample}
+              disabled={inserting || !!editing}
+              value={editing ? -1 : sample}
               onChange={(event) => {
                 const index = Number(event.currentTarget.value);
                 drafts.current.set(sample, code);
                 setSample(index);
-                setCode(drafts.current.get(index) ?? samples[index][1]);
-                setScrollTop(0);
-                setResult(null);
-                setParsed(null);
-                setError(null);
+                reset(drafts.current.get(index) ?? samples[index][1]);
               }}
             >
+              {editing && <option value={-1}>{t("mermaid.selected")}</option>}
               {samples.map(([name], index) => (
                 <option key={index} value={index}>
                   {name}
@@ -137,6 +156,20 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
               ))}
             </select>
           </div>
+          {source && !editing && (
+            <Button
+              variant="outline"
+              disabled={inserting}
+              onClick={() => {
+                drafts.current.set(sample, code);
+                setEditing(source[0]);
+                if (code !== source[1]) reset(source[1]);
+              }}
+            >
+              {t("mermaid.readSource")}
+            </Button>
+          )}
+          {editing && <p className="text-xs text-secondary-foreground">{t("mermaid.warning")}</p>}
           <div className="flex min-h-0 flex-1 overflow-hidden rounded-sm border border-border">
             {/* 行号：与代码区同一套字号与行高，跟着代码区的滚动走 */}
             <div
@@ -150,7 +183,7 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
               </div>
             </div>
             <textarea
-              key={sample}
+              key={editing ?? sample}
               ref={editor}
               disabled={inserting}
               aria-label={t("mermaid.code")}
@@ -194,12 +227,26 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
         </div>
       </div>
       <div className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-border px-4">
-        <Button size="lg" variant="outline" onClick={onClose}>
+        <Button size="lg" variant="outline" onClick={close}>
           {t("common.cancel")}
         </Button>
-        <Button size="lg" disabled={!ready} onClick={onInsert}>
-          {t("mermaid.insert")}
+        <Button
+          size="lg"
+          variant={editing ? "outline" : "default"}
+          disabled={!ready}
+          onClick={() => onInsert()}
+        >
+          {editing ? t("mermaid.copy") : t("mermaid.insert")}
         </Button>
+        {editing && (
+          <Button
+            size="lg"
+            disabled={!ready || editing !== source?.[0] || code === source[1]}
+            onClick={() => onInsert(editing)}
+          >
+            {t("mermaid.update")}
+          </Button>
+        )}
       </div>
     </Modal>
   );

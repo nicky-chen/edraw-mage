@@ -701,6 +701,11 @@ fn scene_frame(
             _ => None,
         };
         Some(SelectionBox {
+            mermaid_source: if editor.gesture.is_none() {
+                crate::engine::mermaid::selected_source(page, &selected)
+            } else {
+                None
+            },
             can_remove: Some(crate::engine::table::has_removal_target(
                 page,
                 &selected,

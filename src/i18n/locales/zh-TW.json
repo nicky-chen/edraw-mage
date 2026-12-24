@@ -1687,6 +1687,12 @@
     "frameProgress": "正在產生第 {{index}} 幀，共 {{count}} 幀"
   },
   "mermaid": {
+    "readSource": "讀取所選圖原始碼",
+    "selected": "所選圖",
+    "warning": "更新原圖會重新產生整張程式碼圖，覆蓋手動修改的文字、位置和樣式。",
+    "copy": "插入副本",
+    "update": "更新原圖",
+    "blocked": "無法更新原圖。請檢查成員是否完整、已鎖定或存在外部關聯，也可插入副本。",
     "examples": "範例",
     "flow": "流程圖",
     "sequence": "時序圖",

@@ -1342,10 +1342,10 @@ export function EditorView({
     await session.loadScene(zoom);
   };
   /** Mermaid 绘图插入：图的中心落在「页面 ∩ 可视区」的正中，回来后重取场景（失败原样抛出）。 */
-  const insertMermaid = async (code: string, size: { width: number; height: number }) => {
+  const insertMermaid = async (code: string, size: { width: number; height: number }, replace?: string) => {
     const spot = placeAtVisibleCenter(size.width, size.height);
     await mermaidInsert({
-      code,
+      code, replace,
       at: { x: spot.x + size.width / 2, y: spot.y + size.height / 2 },
       zoom,
     });
@@ -2121,6 +2121,7 @@ export function EditorView({
         {timelineOpen && <TimelineDialog close={() => setTimelineOpen(false)} />}
         <MermaidDialog
           open={mermaidOpen}
+          source={scene?.selection?.mermaid_source}
           onClose={() => setMermaidOpen(false)}
           parse={mermaidParse}
           insert={insertMermaid}

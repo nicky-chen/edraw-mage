@@ -486,6 +486,7 @@ fn apply(
         Diagram | Agent => mermaid::handle_mermaid_insert(
             state,
             mermaid::MermaidInsertRequest {
+                replace: None,
                 code: answer,
                 zoom,
                 at: None,

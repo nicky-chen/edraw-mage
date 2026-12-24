@@ -1,5 +1,6 @@
 // 流程子图与复合状态从预览到可编辑容器。原生端点、层级、错误行和撤销都从真实命令回读。
 import assert from "node:assert/strict";
+import JSZip from "jszip";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -239,9 +240,52 @@ end`;
         const svg = (await call("export_svg", {})).toString();
         for (const text of flow ? ["Services", "Cache"] : ["Active processing", "Review", "Draft"])
           assert(svg.includes(text));
+        const replacement = flow
+          ? code.replace("Services", "Commerce")
+          : code.replaceAll("Review", "Check");
+        const openSource = async () => {
+          await p
+            .getByRole("button", { name: /Mermaid/ })
+            .first()
+            .click();
+          await dialog.getByRole("button", { name: t.mermaid.readSource, exact: true }).click();
+          assert.equal(await input.inputValue(), code);
+          await dialog.getByRole("img", { name: t.mermaid.preview }).waitFor();
+        };
+        await openSource();
+        const update = dialog.getByRole("button", { name: t.mermaid.update, exact: true });
+        assert(await update.isDisabled());
+        await fire("mermaid_parse", () => input.fill("bad syntax"));
+        assert(await update.isDisabled());
+        await dialog.getByRole("button", { name: t.common.cancel, exact: true }).click();
+        assert.deepEqual((await call("scene_get", { zoom: 1 })).items, inserted.items);
+        await openSource();
+        await fire("mermaid_parse", () => input.fill(replacement));
+        const updated = await fire("mermaid_insert", () => update.click());
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(updated.selection.mermaid_source[1], replacement);
+        assert.equal(updated.items.length, inserted.items.length);
+        assert.equal(updated.history.undo.length, 2);
+        assert.deepEqual((await key(mod + "+z", "undo")).items, inserted.items);
+        assert.deepEqual((await key(mod + "+Shift+z", "redo")).items, updated.items);
+        const updatedSvg = (await call("export_svg", {})).toString();
+        assert(updatedSvg.includes(flow ? "Commerce" : "Check"));
+        await p
+          .getByRole("button", { name: /Mermaid/ })
+          .first()
+          .click();
+        await dialog.getByRole("button", { name: t.mermaid.readSource, exact: true }).click();
+        assert.equal(await input.inputValue(), replacement);
+        const copyButton = dialog.getByRole("button", { name: t.mermaid.copy, exact: true });
+        const copy = await fire("mermaid_insert", () => copyButton.click());
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(copy.items.length, 2 * updated.items.length);
+        assert.notEqual(copy.selection.mermaid_source[0], updated.selection.mermaid_source[0]);
+        assert.equal(copy.selection.mermaid_source[1], replacement);
+        assert.deepEqual((await key(mod + "+z", "undo")).items, updated.items);
         assert.deepEqual(errors, []);
         await p.close();
-        stable = inserted;
+        stable = updated;
       });
       await withBridge(db, async (call) => {
         const { scene } = await call("doc_open", { id: stable.doc.id, zoom: 1 });
@@ -249,6 +293,7 @@ end`;
         for (const i of scene.items) {
           if (i.shape !== "container" && i.kind !== "connector") continue;
           const { selection } = await call("selection_set", { ids: [i.id], zoom: 1 });
+          assert.deepEqual(selection.mermaid_source, stable.selection.mermaid_source);
           if (i.kind === "connector") assert.deepEqual(selection.bound_ends, [true, true]);
           else assert.equal(selection.bound_members, flow ? 3 : 4);
         }
@@ -259,3 +304,49 @@ end`;
   await browser.close();
   rmSync(dir, { recursive: true, force: true });
 }
+
+// 五种语法在工程导入时都会换标识，来源和副本不得互相串用。
+await withBridge(":memory:", async (call) => {
+  const samples = JSON.parse(readFileSync("src/i18n/locales/zh.json", "utf8")).mermaid;
+  const run = (name, req = {}) => call(name, { zoom: 1, ...req });
+  for (const code of [
+    samples.sample,
+    samples.sequenceSample,
+    samples.classesSample,
+    samples.statesSample,
+    samples.entitiesSample,
+  ]) {
+    const { doc } = await run("doc_new", { title: "roundtrip" });
+    const original = await run("mermaid_insert", { code });
+    const archive = await call("project", { kind: "export", id: doc.id });
+    const { scene } = await call("project", { kind: "import", data: archive.data });
+    // 新增副本会改变避障路径，因此对比两次导出的原始图元、端点和折点。
+    const originalElements = async () => {
+      const saved = await call("project", { kind: "export", id: scene.doc.id });
+      const zip = await JSZip.loadAsync(saved.data, { base64: true });
+      const file = JSON.parse(await zip.file("document.json").async("string"));
+      return file.pages[0].elements.filter((e) => e.base.mermaid?.owner === owner);
+    };
+    const target = await run("selection_set", { ids: [scene.items.at(-1).id] });
+    assert.equal(target.selection.mermaid_source[1], code);
+    const owner = target.selection.mermaid_source[0];
+    assert.notEqual(original.selection.mermaid_source[0], owner);
+    const before = await originalElements();
+    assert.equal(before.length, scene.items.length);
+    await run("selection_all");
+    const cloned = await run("clipboard", { action: "duplicate" });
+    const copyOwner = cloned.selection.mermaid_source[0];
+    assert.notEqual(copyOwner, owner);
+    const result = await run("mermaid_insert", { code: "graph LR\nA-->B", replace: copyOwner });
+    assert.equal(result.items.length, scene.items.length + 3);
+    assert.deepEqual(await originalElements(), before);
+    const active = await run("selection_set", { ids: [owner] });
+    assert.equal(active.selection.mermaid_source[1], code);
+    await assert.rejects(run("mermaid_insert", { code, replace: copyOwner }));
+    const corrected = code + "\n%% update";
+    const updated = await run("mermaid_insert", { code: corrected, replace: owner });
+    assert.equal(updated.selection.mermaid_source[1], corrected);
+    assert.equal(updated.items.length, result.items.length);
+    console.log(code.split("\n")[0], "archive, clone and replace OK");
+  }
+});

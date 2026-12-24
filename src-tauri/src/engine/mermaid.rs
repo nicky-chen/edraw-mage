@@ -9,8 +9,10 @@
 //! 命令层只管摆放与提交。
 
 mod flowchart;
+mod regenerate;
 mod relations;
 use super::layered as layout;
+pub use regenerate::{attach_source, regenerate, selected_source, MermaidMember};
 mod sequence;
 mod source;
 mod styles;

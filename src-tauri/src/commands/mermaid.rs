@@ -58,6 +58,10 @@ pub struct MermaidInsertRequest {
     #[ts(optional)]
     pub at: Option<Point>,
     pub zoom: f64,
+    // 仅显式更新时传入原图的来源图元标识。
+    #[serde(default)]
+    #[ts(optional)]
+    pub replace: Option<String>,
 }
 
 /// 预览：把图的元素摆进一张刚够大的页面上（四周留白），渲染项交给界面画。
@@ -126,7 +130,7 @@ pub fn handle_mermaid_insert(
 ) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     let style = MermaidStyle::from_settings(&state.settings);
-    let diagram = mermaid::build(&req.code, &state.fonts, &style);
+    let mut diagram = mermaid::build(&req.code, &state.fonts, &style);
     if let Some(issue) = diagram.issues.first() {
         return Err(AppError::InvalidInput(format!(
             "第 {} 行：{}",
@@ -137,6 +141,25 @@ pub fn handle_mermaid_insert(
         return Err(AppError::InvalidInput(
             "Mermaid 代码里没有可绘制的内容".to_string(),
         ));
+    }
+    mermaid::attach_source(&mut diagram.elements, req.code);
+    if let Some(owner) = req.replace {
+        let editor = editor_of_mut(state)?;
+        let page = active_page(editor)?;
+        let (changes, ids) = mermaid::regenerate(
+            &editor.doc,
+            page,
+            &editor.selection,
+            &owner,
+            &diagram.elements,
+        )
+        .ok_or_else(|| {
+            AppError::InvalidInput("代码图不完整、已受保护或存在外部关联，请插入副本".into())
+        })?;
+        commit_change(editor, changes, None)?;
+        editor.selection = ids;
+        commit_autosave(state)?;
+        return scene_snapshot(state, zoom);
     }
     insert_diagram(state, &diagram.elements, req.at, zoom)
 }
@@ -291,11 +314,36 @@ mod tests {
     }
 
     #[test]
+    fn update_reads_source_and_replaces_only_the_selected_diagram() {
+        let mut state = EngineState::in_memory();
+        crate::commands::doc::handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let request = |code: &str, replace| MermaidInsertRequest {
+            code: code.into(),
+            at: None,
+            zoom: 1.,
+            replace,
+        };
+        let original = handle_mermaid_insert(&mut state, request(FLOWCHART, None)).unwrap();
+        let (owner, source) = original.selection.unwrap().mermaid_source.unwrap();
+        assert_eq!(source, FLOWCHART);
+        let code = "graph LR\nX --> Y";
+        let updated =
+            handle_mermaid_insert(&mut state, request(code, Some(owner.clone()))).unwrap();
+        assert_eq!(updated.items.len(), 3);
+        assert_eq!(updated.selection.unwrap().mermaid_source.unwrap().1, code);
+        assert!(handle_mermaid_insert(&mut state, request(code, Some(owner))).is_err());
+        let scene = scene_snapshot(&state, 1.).unwrap();
+        assert_eq!(scene.items, updated.items);
+        assert_eq!(scene.history, updated.history);
+    }
+
+    #[test]
     fn insert_needs_an_open_document() {
         let mut state = EngineState::in_memory();
         let err = handle_mermaid_insert(
             &mut state,
             MermaidInsertRequest {
+                replace: None,
                 code: FLOWCHART.to_string(),
                 at: None,
                 zoom: 1.0,
@@ -312,6 +360,7 @@ mod tests {
         let scene = handle_mermaid_insert(
             &mut state,
             MermaidInsertRequest {
+                replace: None,
                 code: FLOWCHART.to_string(),
                 at: Some(Point::new(400.0, 300.0)),
                 zoom: 1.0,
@@ -357,6 +406,7 @@ mod tests {
         let scene = handle_mermaid_insert(
             &mut state,
             MermaidInsertRequest {
+                replace: None,
                 code: "flowchart LR\n  A --> B\n".to_string(),
                 at: None,
                 zoom: 1.0,
@@ -396,6 +446,7 @@ mod tests {
         let err = handle_mermaid_insert(
             &mut state,
             MermaidInsertRequest {
+                replace: None,
                 code: "flowchart TD\n  A -> B\n".to_string(),
                 at: None,
                 zoom: 1.0,
@@ -417,6 +468,7 @@ mod tests {
         let scene = handle_mermaid_insert(
             &mut state,
             MermaidInsertRequest {
+                replace: None,
                 code: FLOWCHART.to_string(),
                 at: Some(Point::new(900.0, 700.0)),
                 zoom: 1.0,

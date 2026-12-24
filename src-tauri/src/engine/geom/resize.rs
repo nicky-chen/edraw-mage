@@ -298,6 +298,7 @@ mod tests {
             branch_hidden: false,
             timeline: None,
             container_id: None,
+            mermaid: None,
         }
     }
 

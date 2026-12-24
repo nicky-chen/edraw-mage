@@ -1687,6 +1687,12 @@
     "frameProgress": "Rendering frame {{index}} of {{count}}"
   },
   "mermaid": {
+    "readSource": "Load selected diagram source",
+    "selected": "Selection",
+    "warning": "Updating regenerates the whole diagram and replaces manual edits to text, positions and styles.",
+    "copy": "Insert copy",
+    "update": "Update diagram",
+    "blocked": "Update failed. Check for missing or locked members and external links, or insert a copy.",
     "examples": "Examples",
     "flow": "Flowchart",
     "sequence": "Sequence",

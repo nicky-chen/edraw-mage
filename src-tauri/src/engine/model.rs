@@ -342,6 +342,9 @@ pub struct ElementBase {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub container_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mermaid: Option<Box<super::mermaid::MermaidMember>>,
 }
 
 /// 注释保留纯文本给角标。编辑器恢复时按受限格式解释排版片段，图片按下标取资源。
@@ -408,6 +411,7 @@ impl ElementBase {
             branch_hidden: false,
             timeline: None,
             container_id: None,
+            mermaid: None,
         }
     }
 }

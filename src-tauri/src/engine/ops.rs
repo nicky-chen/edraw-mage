@@ -1981,6 +1981,13 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
                 .container_id
                 .as_deref()
                 .and_then(|id| id_of.get(id).cloned());
+            if let Some(member) = &mut base.mermaid {
+                if let Some(owner) = id_of.get(member.owner.as_str()) {
+                    member.owner.clone_from(owner);
+                } else {
+                    base.mermaid = None;
+                }
+            }
             if let Some(field) = &mut base.timeline {
                 field.series = series_of
                     .entry(field.series.clone())
@@ -2107,6 +2114,7 @@ mod tests {
                     branch_hidden: false,
                     timeline: None,
                     container_id: None,
+                    mermaid: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -2577,6 +2585,7 @@ mod tests {
                     branch_hidden: false,
                     timeline: None,
                     container_id: None,
+                    mermaid: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),
@@ -2756,6 +2765,7 @@ mod tests {
                     branch_hidden: false,
                     timeline: None,
                     container_id: None,
+                    mermaid: None,
                 },
                 shape: ShapeKind::Rectangle,
                 style: Default::default(),

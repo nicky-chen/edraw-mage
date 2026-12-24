@@ -8,4 +8,4 @@ export type MermaidInsertRequest = { code: string,
 /**
  * 图的中心放在哪里（文档坐标）。不给就放在当前页中心。
  */
-at?: Point, zoom: number, };
+at?: Point, zoom: number, replace?: string, };
