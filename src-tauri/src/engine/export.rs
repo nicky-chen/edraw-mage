@@ -18,10 +18,13 @@
 use std::collections::HashMap;
 
 use miniz_oxide::deflate::compress_to_vec_zlib;
-use pdf_writer::types::{LineCapStyle, LineJoinStyle, PaintType, TilingType};
+use pdf_writer::types::{
+    FunctionShadingType, LineCapStyle, LineJoinStyle, MaskType, PaintType, TilingType,
+};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, TextStr};
 
 use super::decoration::Decoration;
+use super::fill_tiles::PatternPaint;
 use super::geom::{Bounds, Point};
 use super::model::{Document, LineCap, Page, Shadow};
 use super::page_fields::FieldContext;
@@ -674,9 +677,59 @@ struct Shared {
     /// （资源 id, 对象引用），按首次用到的顺序。
     images: Vec<(String, Ref)>,
     image_index: HashMap<String, usize>,
+    /// 单元按样式和两种色值共用，尺寸、旋转和整体透明度归元素。
+    cells: Vec<(Ref, PatternPaint)>,
+    cell_index: HashMap<(super::model::TileStyle, String, String), Ref>,
 }
 
 impl Shared {
+    fn write_cells(
+        &mut self,
+        pdf: &mut Pdf,
+        alloc: &mut Ref,
+        raster: &HashMap<String, EmbeddedImage>,
+        compress: bool,
+    ) {
+        for (id, tile) in std::mem::take(&mut self.cells) {
+            let mut painter = PagePainter::new(self, alloc, raster);
+            painter.fill_rect(
+                Bounds::from_rect(0., 0., tile.width, tile.height),
+                Affine::IDENTITY,
+                parse_color(&tile.background),
+            );
+            let ink = parse_color(&tile.foreground);
+            for shape in tile.paint_paths() {
+                if let Some(width) = shape.stroke {
+                    painter.stroke_path(
+                        &shape.d,
+                        Affine::IDENTITY,
+                        ink,
+                        width,
+                        None,
+                        LineCap::Round,
+                    );
+                } else {
+                    painter.fill_path(&shape.d, Affine::IDENTITY, ink);
+                }
+            }
+            let painted = painter.finish();
+            let data = stream_data(&painted.content, compress);
+            let mut pattern = pdf.tiling_pattern(id, &data);
+            if compress {
+                pattern.filter(Filter::FlateDecode);
+            }
+            let (w, h) = (coord(tile.width), coord(tile.height));
+            pattern
+                .paint_type(PaintType::Colored)
+                .tiling_type(TilingType::ConstantSpacing)
+                .bbox(Rect::new(0., 0., w, h))
+                .x_step(w)
+                .y_step(h);
+            let mut resources = pattern.resources();
+            painted.write_states(&mut resources);
+        }
+    }
+
     fn glyph(&mut self, key: GlyphKey, outline: GlyphOutline, alloc: &mut Ref) -> Ref {
         if let Some(&at) = self.index.get(&key) {
             return self.glyphs[at].1;
@@ -708,7 +761,6 @@ impl Shared {
     }
 }
 
-/// 一页画完的东西：内容流，加上它引用到的字形与透明度状态（资源名里的序号 → 对象引用）。
 struct BackgroundTile {
     pattern: Ref,
     image: Ref,
@@ -716,13 +768,42 @@ struct BackgroundTile {
     height: f32,
 }
 
+struct TiledFill {
+    form: Ref,
+    cell: Ref,
+    width: f32,
+    height: f32,
+}
+
+struct AxialPaint {
+    id: Ref,
+    from: Rgba,
+    to: Rgba,
+    coords: [f32; 4],
+    /// 两端透明度不同时使用，蒙版与颜色共用局部坐标。
+    mask: Option<(Ref, Rect)>,
+}
+
+/// 页面或平铺单元的内容流与引用的资源。
 struct PaintedPage {
     content: Vec<u8>,
     glyphs: Vec<(usize, Ref)>,
-    alphas: Vec<(usize, Ref)>,
+    states: Vec<(usize, Ref)>,
     images: Vec<(usize, Ref)>,
     tile: Option<BackgroundTile>,
-    gradients: Vec<(Ref, super::render::LinearGradient)>,
+    fills: Vec<TiledFill>,
+    gradients: Vec<AxialPaint>,
+}
+
+impl PaintedPage {
+    fn write_states(&self, resources: &mut pdf_writer::writers::Resources<'_>) {
+        if !self.states.is_empty() {
+            let mut states = resources.ext_g_states();
+            for (index, id) in &self.states {
+                states.pair(Name(format!("GS{index}").as_bytes()), *id);
+            }
+        }
+    }
 }
 
 /// 画一页。内容流用的是页面坐标（原点左上、y 向下，与文档一致），开头一个矩阵把它翻成 PDF 的 y 向上。
@@ -731,10 +812,11 @@ struct PagePainter<'a> {
     shared: &'a mut Shared,
     alloc: &'a mut Ref,
     glyphs: Vec<(usize, Ref)>,
-    alphas: Vec<(usize, Ref)>,
+    states: Vec<(usize, Ref)>,
     images: Vec<(usize, Ref)>,
     tile: Option<BackgroundTile>,
-    gradients: Vec<(Ref, super::render::LinearGradient)>,
+    fills: Vec<TiledFill>,
+    gradients: Vec<AxialPaint>,
     /// 这份文档里可用的图片（资源 id → 解好的图片）。
     raster: &'a HashMap<String, EmbeddedImage>,
 }
@@ -750,9 +832,10 @@ impl<'a> PagePainter<'a> {
             shared,
             alloc,
             glyphs: Vec::new(),
-            alphas: Vec::new(),
+            states: Vec::new(),
             images: Vec::new(),
             tile: None,
+            fills: Vec::new(),
             gradients: Vec::new(),
             raster,
         }
@@ -937,6 +1020,9 @@ impl<'a> PagePainter<'a> {
             if let Some(g) = &item.gradient {
                 self.shade(path, matrix, g, item.fill_opacity, false);
                 fill = None;
+            } else if let Some(cell) = &item.pattern {
+                self.tiled_fill(path, matrix, item, cell);
+                fill = None;
             }
             let outline = item
                 .stroke_outline
@@ -1008,6 +1094,33 @@ impl<'a> PagePainter<'a> {
         }
     }
 
+    fn tiled_fill(&mut self, path: &str, matrix: Affine, item: &RenderItem, tile: &PatternPaint) {
+        let (width, height) = (coord(item.width), coord(item.height));
+        if width <= 0. || height <= 0. || item.fill_opacity <= 0. {
+            return;
+        }
+        let key = (tile.style, tile.foreground.clone(), tile.background.clone());
+        let cell = *self.shared.cell_index.entry(key).or_insert_with(|| {
+            let id = self.alloc.bump();
+            self.shared.cells.push((id, tile.clone()));
+            id
+        });
+        let index = self.fills.len();
+        self.fills.push(TiledFill {
+            form: self.alloc.bump(),
+            cell,
+            width,
+            height,
+        });
+        self.content.save_state().transform(matrix.to_pdf());
+        write_path(&mut self.content, path);
+        self.content.clip_nonzero().end_path();
+        self.apply_alpha(item.fill_opacity as f32);
+        self.content
+            .x_object(Name(format!("Fill{index}").as_bytes()))
+            .restore_state();
+    }
+
     fn shade(
         &mut self,
         d: &str,
@@ -1017,10 +1130,41 @@ impl<'a> PagePainter<'a> {
         even_odd: bool,
     ) {
         let index = self.gradients.len();
-        self.gradients.push((self.alloc.bump(), g.clone()));
-        self.content.save_state();
-        self.apply_alpha(opacity as f32);
-        self.content.transform(matrix.to_pdf());
+        let (from, to) = (parse_color(&g.from), parse_color(&g.to));
+        self.content.save_state().transform(matrix.to_pdf());
+        let mask = if from.a == to.a {
+            self.apply_alpha(opacity as f32 * from.a);
+            None
+        } else {
+            // 蒙版随设置它时的当前矩阵定位。局部范围包括伸出元素框的箭头和描边。
+            self.apply_alpha(opacity as f32);
+            let bounds = Bounds::from_points(
+                path::flatten_subpaths(&path::parse(d))
+                    .into_iter()
+                    .flat_map(|part| part.points),
+            );
+            bounds.map(|bounds| {
+                let b = bounds.expand(1.);
+                let id = self.alloc.bump();
+                self.apply_state(id);
+                (
+                    id,
+                    Rect::new(
+                        coord(b.min_x),
+                        coord(b.min_y),
+                        coord(b.max_x),
+                        coord(b.max_y),
+                    ),
+                )
+            })
+        };
+        self.gradients.push(AxialPaint {
+            id: self.alloc.bump(),
+            from,
+            to,
+            mask,
+            coords: [coord(g.x1), coord(g.y1), coord(g.x2), coord(g.y2)],
+        });
         write_path(&mut self.content, d);
         if even_odd {
             self.content.clip_even_odd();
@@ -1311,11 +1455,15 @@ impl<'a> PagePainter<'a> {
             return;
         }
         let id = self.shared.alpha(alpha, self.alloc);
-        let index = match self.alphas.iter().find(|(_, used)| *used == id) {
+        self.apply_state(id);
+    }
+
+    fn apply_state(&mut self, id: Ref) {
+        let index = match self.states.iter().find(|(_, used)| *used == id) {
             Some((index, _)) => *index,
             None => {
-                let index = self.alphas.len();
-                self.alphas.push((index, id));
+                let index = self.states.len();
+                self.states.push((index, id));
                 index
             }
         };
@@ -1327,9 +1475,10 @@ impl<'a> PagePainter<'a> {
         PaintedPage {
             content: self.content.finish().to_vec(),
             glyphs: self.glyphs,
-            alphas: self.alphas,
+            states: self.states,
             images: self.images,
             tile: self.tile,
+            fills: self.fills,
             gradients: self.gradients,
         }
     }
@@ -1451,6 +1600,7 @@ pub fn write_pdf_at(
             painter.finish()
         })
         .collect();
+    shared.write_cells(&mut pdf, &mut alloc, raster, compress);
     for ((page, painted), (page_id, content_id)) in doc
         .pages
         .iter()
@@ -1480,22 +1630,11 @@ pub fn write_pdf_at(
                 .x_objects()
                 .pair(Name(b"Tile"), tile.image);
         }
-        for (id, g) in &painted.gradients {
-            let a = parse_color(&g.from);
-            let b = parse_color(&g.to);
-            let f = alloc.bump();
-            pdf.exponential_function(f)
-                .domain([0., 1.])
-                .c0([a.r, a.g, a.b])
-                .c1([b.r, b.g, b.b])
-                .n(1.);
-            let mut shading = pdf.function_shading(*id);
-            shading.shading_type(pdf_writer::types::FunctionShadingType::Axial);
-            shading.color_space().device_rgb();
-            shading
-                .coords([coord(g.x1), coord(g.y1), coord(g.x2), coord(g.y2)])
-                .function(f)
-                .extend([true, true]);
+        for fill in &painted.fills {
+            write_fill_form(&mut pdf, fill);
+        }
+        for gradient in &painted.gradients {
+            gradient.write(&mut pdf, &mut alloc);
         }
         let mut page_writer = pdf.page(*page_id);
         page_writer
@@ -1507,15 +1646,19 @@ pub fn write_pdf_at(
             let mut resources = page_writer.resources();
             if !painted.gradients.is_empty() {
                 let mut shades = resources.shadings();
-                for (index, (id, _)) in painted.gradients.iter().enumerate() {
-                    shades.pair(Name(format!("Sh{index}").as_bytes()), *id);
+                for (index, gradient) in painted.gradients.iter().enumerate() {
+                    shades.pair(Name(format!("Sh{index}").as_bytes()), gradient.id);
                 }
             }
             if let Some(tile) = &painted.tile {
                 resources.patterns().pair(Name(b"Background"), tile.pattern);
             }
-            if !painted.glyphs.is_empty() || !painted.images.is_empty() {
+            if !painted.glyphs.is_empty() || !painted.images.is_empty() || !painted.fills.is_empty()
+            {
                 let mut xobjects = resources.x_objects();
+                for (index, fill) in painted.fills.iter().enumerate() {
+                    xobjects.pair(Name(format!("Fill{index}").as_bytes()), fill.form);
+                }
                 for (index, id) in &painted.glyphs {
                     xobjects.pair(Name(format!("G{index}").as_bytes()), *id);
                 }
@@ -1523,12 +1666,7 @@ pub fn write_pdf_at(
                     xobjects.pair(Name(format!("I{index}").as_bytes()), *id);
                 }
             }
-            if !painted.alphas.is_empty() {
-                let mut states = resources.ext_g_states();
-                for (index, id) in &painted.alphas {
-                    states.pair(Name(format!("GS{index}").as_bytes()), *id);
-                }
-            }
+            painted.write_states(&mut resources);
         }
         page_writer.finish();
     }
@@ -1606,6 +1744,83 @@ pub fn write_pdf_at(
             .stroking_alpha(*alpha);
     }
     pdf.finish()
+}
+
+impl AxialPaint {
+    fn write(&self, pdf: &mut Pdf, alloc: &mut Ref) {
+        let (a, b) = (self.from, self.to);
+        let rgb = alloc.bump();
+        pdf.exponential_function(rgb)
+            .domain([0., 1.])
+            .c0([a.r, a.g, a.b])
+            .c1([b.r, b.g, b.b])
+            .n(1.);
+        let mut shade = pdf.function_shading(self.id);
+        shade
+            .shading_type(FunctionShadingType::Axial)
+            .coords(self.coords)
+            .function(rgb)
+            .extend([true, true]);
+        shade.color_space().device_rgb();
+        shade.finish();
+
+        let Some((state, bbox)) = self.mask else {
+            return;
+        };
+        let alpha = alloc.bump();
+        pdf.exponential_function(alpha)
+            .domain([0., 1.])
+            .c0([a.a])
+            .c1([b.a])
+            .n(1.);
+        let gray = alloc.bump();
+        let mut shade = pdf.function_shading(gray);
+        shade
+            .shading_type(FunctionShadingType::Axial)
+            .coords(self.coords)
+            .function(alpha)
+            .extend([true, true]);
+        shade.color_space().device_gray();
+        shade.finish();
+
+        let group = alloc.bump();
+        let mut content = Content::new();
+        content.shading(Name(b"Alpha"));
+        let data = content.finish();
+        let mut form = pdf.form_xobject(group, &data);
+        form.bbox(bbox);
+        form.group()
+            .transparency()
+            .isolated(true)
+            .color_space()
+            .device_gray();
+        form.resources().shadings().pair(Name(b"Alpha"), gray);
+        form.finish();
+        pdf.ext_graphics(state)
+            .soft_mask()
+            .subtype(MaskType::Luminosity)
+            .group(group);
+    }
+}
+
+/// PDF 的平铺原点取自默认用户空间。用局部 Form 建立这个空间，跟随元素变换，
+/// 再通过隔离透明组让整体透明度只作用于合成后的前景与背景。
+fn write_fill_form(pdf: &mut Pdf, fill: &TiledFill) {
+    let mut content = Content::new();
+    content
+        .set_fill_color_space(Name(b"Pattern"))
+        .set_fill_pattern([], Name(b"Cell"))
+        .rect(0., 0., fill.width, fill.height)
+        .fill_nonzero();
+    let data = content.finish();
+    let mut form = pdf.form_xobject(fill.form, &data);
+    form.bbox(Rect::new(0., 0., fill.width, fill.height));
+    form.group()
+        .transparency()
+        .isolated(true)
+        .color_space()
+        .device_rgb();
+    form.resources().patterns().pair(Name(b"Cell"), fill.cell);
 }
 
 /// 写一个流对象：按需压成 zlib（PDF 的 FlateDecode 就是 zlib 格式）并登记滤镜。
@@ -2203,6 +2418,69 @@ mod tests {
                 "1 0 0 1 100 25 cm 100 0 m 94 2.4 l 94 -2.4 l h f",
             ]),
         );
+    }
+
+    #[test]
+    fn tiled_fills_share_vector_cells_across_pages_and_clip_in_local_coordinates() {
+        use crate::engine::model::{Fill, TileStyle};
+        let mut first = shape_of("a", 30., 20., 100., 80., ShapeKind::Diamond);
+        let Element::Shape(a) = &mut first else {
+            unreachable!()
+        };
+        a.style.fill = Fill::pattern(TileStyle::Dots, "#ff0000", "#ffffff");
+        a.style.fill.opacity = 0.4;
+        a.base.rotation = 90.;
+        a.base.flip_h = true;
+        let mut second = text_element("b", 10., 10., 120., 40., "A");
+        let Element::Text(b) = &mut second else {
+            unreachable!()
+        };
+        b.style.fill = Fill::pattern(TileStyle::Dots, "#ff0000", "#ffffff");
+        let mut third = shape("c", 20., 80., 100., 60.);
+        let Element::Shape(c) = &mut third else {
+            unreachable!()
+        };
+        c.style.fill = Fill::texture(TileStyle::Weave, "#191919", "#cccccc");
+        let pdf = write_pdf(
+            &document(vec![page_of(vec![first]), page_of(vec![second, third])]),
+            &BoxMeasurer,
+            false,
+            &HashMap::new(),
+        );
+        let result = String::from_utf8_lossy(&pdf);
+        assert_eq!(result.matches("/PatternType 1").count(), 2);
+        assert!(result.contains("/XStep 8") && result.contains("/YStep 16"));
+        assert!(result.contains("/ca 0.4") && result.contains("/S/Transparency"));
+        assert!(!result.contains("/Subtype/Image"));
+        assert_eq!(result.matches("/Fill0 Do").count(), 2);
+        assert!(result.contains("/Fill1 Do"));
+    }
+
+    #[test]
+    fn gradient_opacity_combines_stop_alpha_with_the_channel_once() {
+        use crate::engine::model::{Fill, LinearGradientFill};
+        let mut first = shape("gradient", 20., 30., 80., 60.);
+        let Element::Shape(a) = &mut first else {
+            unreachable!()
+        };
+        a.style.fill = Fill::gradient("#ff000066", "#0000ff66", 90.);
+        a.style.fill.opacity = 0.5;
+        a.style.stroke.line_gradient = Some(LinearGradientFill {
+            to: "#0000ff00".into(),
+            angle: 0.,
+        });
+        a.style.stroke.opacity = 0.75;
+        let pdf = write_pdf(
+            &document(vec![page_of(vec![first])]),
+            &BoxMeasurer,
+            false,
+            &HashMap::new(),
+        );
+        let result = String::from_utf8_lossy(&pdf);
+        assert_eq!(result.matches("/ShadingType 2").count(), 3);
+        assert_eq!(result.matches("/SMask").count(), 1);
+        assert!(result.contains("/S/Luminosity") && result.contains("/Alpha sh"));
+        assert!(result.contains("/ca 0.2") && result.contains("/ca 0.75"));
     }
 
     #[test]

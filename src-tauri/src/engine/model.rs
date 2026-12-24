@@ -1372,7 +1372,7 @@ pub struct TileFill {
 
 /// 图案 / 纹理的样式。前一半是图案（细线、点之类的小单元），后一半是纹理（编织、颗粒之类的复杂单元）；
 /// 单元的画法在 `engine::fill_tiles`，两边靠 [`TileStyle::family`] 对应到填充的种类。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/TileStyle.ts")]
 pub enum TileStyle {

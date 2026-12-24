@@ -2366,31 +2366,17 @@ fn pattern_def(id: usize, pattern: &PatternPaint) -> String {
         num(pattern.height),
         escape_xml(&pattern.background)
     );
-    let mut strokes: Vec<(f64, Vec<&str>)> = Vec::new();
-    let mut fills: Vec<&str> = Vec::new();
-    for shape in &pattern.shapes {
-        match shape.stroke {
-            Some(width) => match strokes.iter_mut().find(|(seen, _)| *seen == width) {
-                Some((_, paths)) => paths.push(&shape.d),
-                None => strokes.push((width, vec![&shape.d])),
-            },
-            None => fills.push(&shape.d),
+    for shape in pattern.paint_paths() {
+        let d = escape_xml(&shape.d);
+        let ink = escape_xml(&pattern.foreground);
+        if let Some(width) = shape.stroke {
+            out.push_str(&format!(
+                r#"<path d="{d}" fill="none" stroke="{ink}" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round"/>"#,
+                num(width)
+            ));
+        } else {
+            out.push_str(&format!(r#"<path d="{d}" fill="{ink}"/>"#));
         }
-    }
-    if !fills.is_empty() {
-        out.push_str(&format!(
-            "<path d=\"{}\" fill=\"{}\"/>",
-            escape_xml(&fills.join("")),
-            escape_xml(&pattern.foreground)
-        ));
-    }
-    for (width, paths) in strokes {
-        out.push_str(&format!(
-            "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
-            escape_xml(&paths.join("")),
-            escape_xml(&pattern.foreground),
-            num(width)
-        ));
     }
     out.push_str("</pattern>");
     out

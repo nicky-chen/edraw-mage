@@ -1,6 +1,6 @@
 // cargo build && node scripts/smoke/export.mjs。需 Poppler 和 librsvg。
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +13,8 @@ function render(tool, args, input) {
   assert.equal(result.stderr.length, 0, result.stderr.toString());
   return result.stdout;
 }
-function pixels(pdf) {
-  const bytes = render("pdftoppm", ["-singlefile", "-gray", "-r", "72", "-"], pdf);
+function pixels(pdf, dpi = 72) {
+  const bytes = render("pdftoppm", ["-singlefile", "-gray", "-r", String(dpi), "-"], pdf);
   const [, header, width, height] = bytes
     .toString("ascii", 0, 40)
     .match(/^(P5\s+(\d+)\s+(\d+)\s+255\s)/);
@@ -22,9 +22,55 @@ function pixels(pdf) {
   assert.equal(image.length, Number(width) * Number(height));
   return image;
 }
+// 设置 EM_BROWSER 时从实际工具栏下载同一份 PDF，走后面相同的像素断言。
+async function toolbarPdf(call, url, doc, probes) {
+  if (!process.env.EM_BROWSER) return call("export_pdf");
+  const { chromium, webkit } = await import("playwright-core");
+  const browser = process.env.EM_BROWSER === "webkit"
+    ? await webkit.launch({ executablePath: process.env.EM_WEBKIT_EXECUTABLE })
+    : await chromium.launch({ channel: process.env.EM_BROWSER });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1520, height: 1080 }, locale: "zh-CN", acceptDownloads: true,
+    });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.setDefaultTimeout(10000);
+    await page.goto(url);
+    await page.locator('[data-doc-id="' + doc.id + '"]').click();
+    const canvas = page.locator('canvas[data-native-canvas="gpu"][data-current="true"]');
+    await canvas.waitFor();
+    // 画布的透明像素按白纸合成，和下方解析文件时的取样口径相同。
+    const samples = await canvas.evaluate((node, points) => {
+      const m = document.querySelector('[data-canvas="page"]').getScreenCTM();
+      const rect = node.getBoundingClientRect();
+      const ctx = node.getContext("2d");
+      return points.map(({ x, y }) => {
+        const u = ((m.e + m.a * x - rect.left) * node.width) / rect.width;
+        const v = ((m.f + m.d * y - rect.top) * node.height) / rect.height;
+        const [red, , , alpha] = ctx.getImageData(Math.floor(u), Math.floor(v), 1, 1).data;
+        return Math.round(255 - (255 - red) * (alpha / 255));
+      });
+    }, probes);
+    probes.forEach(({ x, y, gray }, i) =>
+      assert(Math.abs(samples[i] - gray) < 8, "画布灰阶 " + [x, y, samples[i], gray]),
+    );
+    await page.getByRole("button", { name: "导出", exact: true }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("menuitem", { name: "导出为PDF" }).click(),
+    ]);
+    assert(download.suggestedFilename().endsWith(".pdf"));
+    assert.deepEqual(errors, []);
+    return readFileSync(await download.path());
+  } finally {
+    await browser.close();
+  }
+}
+
 const dir = mkdtempSync(join(tmpdir(), "em-render-"));
 try {
-  await withBridge(join(dir, "test.db"), async (call) => {
+  await withBridge(join(dir, "test.db"), async (call, url) => {
     const catalog = await call("template_catalog", { zoom: 1 });
     const ids = new Set(
       catalog.categories.flatMap((c) =>
@@ -144,7 +190,86 @@ try {
       assert(ppm[at(130)] > 185 && ppm[at(130) + 2] < 70);
       assert(ppm[at(270) + 2] > 185 && ppm[at(270)] < 70);
     }
-    console.log(ids.size + " 个模板、PDF 中文、图文混排、三种背景、撤销重做、水印和渐变细节线通过");
+    // 一页覆盖整个图案目录。局部原点特意不与单元尺寸对齐，避免整页平铺误通过。
+    const tiled = await call("doc_new", { title: "平铺与纹理" });
+    const tiles = await call("fill_tile_catalog");
+    assert.equal(tiles.length, 16);
+    const samples = [];
+    for (const [i, { kind, style }] of tiles.entries()) {
+      const x = 37 + (i % 4) * 136;
+      const y = 53 + Math.floor(i / 4) * 144;
+      const shape = i === 8 ? "ellipse" : "rectangle";
+      const scene = await call("element_insert", {
+        shape, x, y, width: 104, height: 104, exact: true, zoom: 1,
+      });
+      await call("element_style_set", {
+        fill: { kind, color: "#000000", tile: { style, background: "#cccccc" }, opacity: 0.5 },
+        zoom: 1,
+      });
+      if (style === "diagonal")
+        await call("arrange", { action: { kind: "flip", horizontal: true }, zoom: 1 });
+      if (style === "horizontal")
+        await call("arrange", { action: { kind: "set_rotation", degrees: 90 }, zoom: 1 });
+      samples.push({ x, y, style, shape, width: scene.page.width });
+    }
+    const scale = 4;
+    const pdfRaster = pixels(await toolbarPdf(call, url, tiled.doc, [
+      { x: 37 + 52, y: 53 + 288 + 52, gray: 128 },
+      { x: 37 + 56, y: 53 + 288 + 56, gray: 230 },
+    ]), 72 * scale);
+    const svgRaster = pixels(render("rsvg-convert", [
+      "--format=pdf", "--dpi-x=72", "--dpi-y=72",
+    ], await call("export_svg", {})), 72 * scale);
+    assert.equal(pdfRaster.length, svgRaster.length);
+    for (const { x, y, style, shape, width } of samples) {
+      const at = (u, v) => (y * scale + v) * Math.ceil(width * scale) + x * scale + u;
+      let dark = 0, light = 0, diff = 0, count = 0;
+      for (let v = 20 * scale; v < 84 * scale; v++) {
+        for (let u = 20 * scale; u < 84 * scale; u++) {
+          const k = at(u, v);
+          const pixel = pdfRaster[k];
+          if (Math.abs(pixel - 128) < 5) dark++;
+          if (Math.abs(pixel - 230) < 5) light++;
+          diff += Math.abs(pixel - svgRaster[k]);
+          count++;
+        }
+      }
+      assert(dark > count * 0.01 && light > count * 0.05, style + " 前景或背景透明度异常 " + [dark, light]);
+      assert(diff / count < 12, style + " 与 SVG 的平均灰阶偏差 " + diff / count);
+      if (shape === "ellipse") assert.equal(pdfRaster[at(24, 24)], 255, "椭圆外不应有纹理");
+    }
+    // 渐变的透明端要露出下层，同色端点也能只改变透明度。旋转后沿纵轴取样。
+    const gradient = await call("doc_new", { title: "旋转渐变" });
+    await call("element_insert", {
+      shape: "rectangle", x: 100, y: 100, width: 200, height: 100, exact: true, zoom: 1,
+    });
+    const faded = await call("element_style_set", {
+      fill: { kind: "gradient", color: "#00000000", gradient: { to: "#000000ff", angle: 0 }, opacity: 0.5 },
+      stroke: { color: "#000000ff", width: 12, line_gradient: { to: "#00000000", angle: 0 }, opacity: 0.75 },
+      zoom: 1,
+    });
+    await call("arrange", { action: { kind: "set_rotation", degrees: 90 }, zoom: 1 });
+    for (const pdf of [
+      render("rsvg-convert", ["--format=pdf", "--dpi-x=72", "--dpi-y=72"], await call("export_svg", {})),
+      await toolbarPdf(call, url, gradient.doc, [
+        { x: 200, y: 70, gray: 242 },
+        { x: 200, y: 150, gray: 191 },
+        { x: 200, y: 230, gray: 140 },
+        { x: 147, y: 150, gray: 159 },
+      ]),
+    ]) {
+      const img = pixels(pdf);
+      for (const y of [70, 150, 230]) {
+        const t = (y - 50) / 200;
+        const row = y * Math.ceil(faded.page.width);
+        for (const [x, alpha] of [[200, t * 0.5], [147, (1 - t) * 0.75]]) {
+          const expected = Math.round(255 * (1 - alpha));
+          assert(Math.abs(img[row + x] - expected) <= 4,
+            "渐变透明度 " + [x, y] + " 实际 " + img[row + x] + " 期望 " + expected);
+        }
+      }
+    }
+    console.log(ids.size + " 个模板、PDF 中文、图文混排、三种背景、撤销重做、水印、渐变透明度、渐变细节线与 16 种图案纹理通过");
   });
 } finally {
   rmSync(dir, { recursive: true, force: true });

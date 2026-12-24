@@ -364,7 +364,7 @@ impl Resources {
         tile.fill(sk_color(&p.background)?);
         let mut paint = sk::Paint::default();
         paint.set_color(sk_color(&p.foreground)?);
-        for s in &p.shapes {
+        for s in p.paint_paths() {
             let shape = sk_path(&BezPath::from_svg(&s.d).map_err(unavailable)?)?;
             let scale = sk::Transform::from_scale(4., 4.);
             if let Some(w) = s.stroke {

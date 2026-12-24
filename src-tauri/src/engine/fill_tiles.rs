@@ -46,6 +46,23 @@ pub struct PatternPaint {
     pub shapes: Vec<TileShape>,
 }
 
+impl PatternPaint {
+    /// 对齐画布的绘制顺序。相同线宽的子路径一起描，半透明交点才不会重复叠色。
+    pub(crate) fn paint_paths(&self) -> Vec<TileShape> {
+        let mut paths: Vec<TileShape> = Vec::new();
+        for shape in &self.shapes {
+            if let Some(group) = paths.iter_mut().find(|g| g.stroke == shape.stroke) {
+                group.d.push_str(&shape.d);
+            } else if shape.stroke.is_none() {
+                paths.insert(0, shape.clone());
+            } else {
+                paths.push(shape.clone());
+            }
+        }
+        paths
+    }
+}
+
 /// 一种样式的平铺单元：大小与图形。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tile {
