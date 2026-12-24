@@ -19,8 +19,11 @@ export type ExportKind = "image" | "pdf" | BookKind;
 
 /** 导出图片的选项。 */
 export interface ImageExportOptions {
-  /** 范围：当前页，或全部页（多页时每页一个文件）。 */
-  scope: "current" | "all";
+  /** 指定页仍按文档顺序。页下标从零开始，输出文件从一编号。 */
+  scope: "current" | "all" | "pages" | "selection";
+  format?: "png" | "jpg";
+  pages?: number[];
+  selection?: string[];
   /** 清晰度：页面上 1pt 画成几个像素。 */
   scale: 1 | 2 | 3;
   /** 透明背景：去掉页面底色。 */
@@ -236,8 +239,8 @@ export async function rasterizePage(svg: string, scale: number): Promise<Uint8Ar
   return canvasBytes(await rasterCanvas(svg, scale));
 }
 
-export async function rasterizeJpeg(svg:string):Promise<Uint8Array<ArrayBuffer>>{
-  const canvas=await rasterCanvas(svg,1);
+export async function rasterizeJpeg(svg:string, scale = 1):Promise<Uint8Array<ArrayBuffer>>{
+  const canvas=await rasterCanvas(svg,scale);
   const context=canvas.getContext("2d");
   if(!context)throw new ExportError("rasterize");
   context.globalCompositeOperation="destination-over";
@@ -407,8 +410,30 @@ export interface ExportContext {
   labels: ExportLabels;
 }
 
+export function imagePageIndices(options: ImageExportOptions, count: number): (number | undefined)[] {
+  if (options.scope === "all") return Array.from({length:Math.max(1,count)},(_,index)=>index);
+  if (options.scope === "pages") {
+    const pages = Array.from(new Set(options.pages));
+    if (pages.some(p=>!Number.isInteger(p) || p<0 || p>=count)) throw new ExportError("rasterize");
+    return pages.sort((a,b)=>a-b);
+  }
+  return [undefined];
+}
+
+export async function imageSource(options:ImageExportOptions, page?:number) {
+  const selection = options.scope === "selection" ? options.selection : undefined;
+  if (options.scope === "selection" && !selection?.length) throw new ExportError("rasterize");
+  if (options.scope === "pages" && page === undefined) throw new ExportError("rasterize");
+  const svg = await exportSvg({
+    transparent:options.format !== "jpg" && options.transparent,
+    ...(page === undefined ? {} : {page}),
+    ...(selection ? {selection} : {}),
+  });
+  return inlineAssetImages(new TextDecoder().decode(svg));
+}
+
 /**
- * 导出 PNG 图片。逐页取 SVG、栅格化；第一个文件先问用户存到哪（桌面端弹「另存为」），
+ * 导出 PNG 或 JPG 图片。逐页取 SVG、栅格化；第一个文件先问用户存到哪（桌面端弹「另存为」），
  * 取消了就不再往下做。返回保存了几个文件（0 = 用户取消）。
  * `onProgress` 每保存完一页调一次（已完成的页数、总页数）。
  */
@@ -417,22 +442,21 @@ export async function exportImages(
   context: ExportContext,
   onProgress?: (done: number, total: number) => void,
 ): Promise<number> {
-  const total = options.scope === "all" ? Math.max(1, context.pageCount) : 1;
-  const numbered = total > 1;
+  const pages = imagePageIndices(options, context.pageCount);
+  const total = pages.length;
+  const numbered = total > 1 || options.scope === "pages";
   const sink = createFileSink(context.labels);
   for (let index = 0; index < total; index += 1) {
-    // 「全部页」逐页指定；「当前页」不指定（引擎取它自己的当前页）
-    const svg = await exportSvg(
-      options.scope === "all"
-        ? { transparent: options.transparent, page: index }
-        : { transparent: options.transparent },
-    );
-    const source = await inlineAssetImages(new TextDecoder().decode(svg));
-    const data = await rasterizePage(source, options.scale);
+    const page = pages[index];
+    const source = await imageSource(options,page);
+    const data = options.format === "jpg"
+      ? await rasterizeJpeg(source, options.scale)
+      : await rasterizePage(source, options.scale);
+    const number = numbered && page !== undefined ? page + 1 : null;
     const file: ExportFile = {
-      stem: stemOf(context.title, context.labels, numbered ? index + 1 : null),
-      extension: "png",
-      number: numbered ? index + 1 : null,
+      stem: stemOf(context.title, context.labels, number),
+      extension: options.format ?? "png",
+      number,
       data,
     };
     if (index === 0) {

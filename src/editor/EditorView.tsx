@@ -2209,6 +2209,9 @@ export function EditorView({
         {exportImageOpen && (
           <ExportImageDialog
             pageCount={scene?.doc.page_count ?? 1}
+            pages={scene?.pages}
+            currentPage={scene?.page.index}
+            selection={scene?.selection?.ids}
             onExport={(options, onProgress) => actions.exportImage(options, onProgress)}
             onClose={() => setExportImageOpen(false)}
           />

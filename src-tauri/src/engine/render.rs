@@ -2510,6 +2510,48 @@ pub(super) fn page_svg_fragment_at(
     items_svg(items, out)
 }
 
+/// 先解析整页让选中的连线保留原端点、避障、跨线和标签，再按显示顺序取出目标。
+pub fn selection_svg(
+    page: &Page,
+    measurer: &dyn TextMeasurer,
+    ids: &[String],
+    transparent: bool,
+) -> Option<String> {
+    let targets: std::collections::HashSet<_> = ids.iter().map(String::as_str).collect();
+    if targets.is_empty() || targets.len() != ids.len() {
+        return None;
+    }
+    let visible = page.elements.iter().filter(|e| !layers::is_hidden(page, e));
+    let mut items = Vec::with_capacity(ids.len());
+    let mut extent: Option<Bounds> = None;
+    for (item, element) in render_page(page, measurer).into_iter().zip(visible) {
+        if targets.contains(item.id.as_str()) {
+            let ink = item.paint_extent(element);
+            extent = Some(extent.map_or(ink, |old| old.union(ink)));
+            items.push(item);
+        }
+    }
+    if items.len() != targets.len() {
+        return None;
+    }
+    let bounds = extent?.expand(2.);
+    let (x, y, w, h) = (
+        num(bounds.min_x),
+        num(bounds.min_y),
+        num(bounds.width()),
+        num(bounds.height()),
+    );
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{x} {y} {w} {h}">"#
+    );
+    if !transparent {
+        svg.push_str(&format!(
+            r##"<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#ffffff"/>"##
+        ));
+    }
+    Some(items_svg(items, svg) + "</svg>")
+}
+
 /// 属性表的图片列。按呈现外框留出描边空间，长宽比由 SVG 自身保持。
 pub fn item_thumbnail(page: &Page, measurer: &dyn TextMeasurer, id: &str) -> Option<String> {
     let element = page

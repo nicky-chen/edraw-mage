@@ -37,6 +37,21 @@ pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResul
             doc.pages.len()
         ))
     })?;
+    if let Some(ids) = req.selection {
+        let invalid = || AppError::InvalidInput("导出选区已改变".into());
+        if req.thumbnail.is_some()
+            || index != doc.active_page
+            || state
+                .editor
+                .as_ref()
+                .is_none_or(|editor| editor.selection != ids)
+        {
+            return Err(invalid());
+        }
+        return crate::engine::render::selection_svg(page, &state.fonts, &ids, req.transparent)
+            .map(String::into_bytes)
+            .ok_or_else(invalid);
+    }
     if let Some(id) = req.thumbnail {
         return crate::engine::render::item_thumbnail(page, &state.fonts, &id)
             .map(String::into_bytes)
@@ -263,6 +278,32 @@ mod tests {
     }
 
     #[test]
+    fn export_selection_crops_to_ink_and_rejects_stale_or_empty_targets() {
+        let state = state_with_content();
+        let ids = state.editor.as_ref().unwrap().selection.clone();
+        assert_eq!(ids.len(), 1);
+        let export = |ids, transparent| {
+            handle_export_svg(
+                &state,
+                ExportSvgRequest {
+                    selection: Some(ids),
+                    transparent,
+                    ..Default::default()
+                },
+            )
+            .map(|v| String::from_utf8(v).unwrap())
+        };
+        let svg = export(ids.clone(), true).unwrap();
+        assert!(svg.contains("导出测试") && svg.contains("<path"));
+        assert!(!svg.contains(r#"width="842""#));
+        let white = export(ids.clone(), false).unwrap();
+        assert!(white.contains("<rect x=") && white.len() > svg.len());
+        assert!(export(vec![], false).is_err());
+        assert!(export(vec!["old".to_owned()], true).is_err());
+        assert_eq!(state.editor.as_ref().unwrap().selection, ids);
+    }
+
+    #[test]
     fn export_svg_returns_the_current_page_as_a_standalone_file() {
         let state = state_with_content();
         let svg = handle_export_svg(&state, ExportSvgRequest::default()).expect("svg");
@@ -335,7 +376,7 @@ mod tests {
             ExportSvgRequest {
                 transparent: false,
                 page: Some(0),
-                thumbnail: None,
+                ..Default::default()
             },
         )
         .expect("svg");
@@ -347,7 +388,7 @@ mod tests {
             ExportSvgRequest {
                 transparent: false,
                 page: Some(5),
-                thumbnail: None,
+                ..Default::default()
             },
         )
         .expect_err("越界");

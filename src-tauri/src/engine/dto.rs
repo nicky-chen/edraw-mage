@@ -2058,6 +2058,10 @@ pub struct ExportSvgRequest {
     #[serde(default)]
     #[ts(optional)]
     pub thumbnail: Option<String>,
+    // 只导出当前选区。调用时的目标必须与当前选区一致，不能与缩略图共用。
+    #[serde(default)]
+    #[ts(optional)]
+    pub selection: Option<Vec<String>>,
 }
 
 /// `file_save` 入参：另存为对话框 + 写文件。桌面端才有对话框；浏览器联调桥下界面走下载、不调它。

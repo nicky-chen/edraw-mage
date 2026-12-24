@@ -1,3 +1,4 @@
+import { copyPng } from "@/lib/systemClipboard";
 import { MORE_FORMATS, type BookKind, type ExportContext } from "@/lib/export";
 import { exportBook } from "@/lib/exportBook";
 import type { PageSummary } from "@/lib/types/bindings/PageSummary";
@@ -11,7 +12,7 @@ import {
   Workflow,
 } from "lucide-react";
 import { PdfIcon, PrintIcon } from "./fileMenuIcons";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -19,6 +20,11 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
 import {
   IMAGE_SCALES,
+  imageSource,
+  imagePageIndices,
+  pixelSize,
+  rasterizePage,
+  svgPageSize,
   exportErrorMessage,
   exportSvgFile,
   exportEmfFile,
@@ -163,18 +169,68 @@ function ChoiceChips<T extends string | number>({
   );
 }
 
+function ImagePreview({ options, page }: { options: ImageExportOptions; page?: number }) {
+  const { scope, selection, transparent } = options;
+  const { t } = useTranslation();
+  const [preview, setPreview] = useState<{
+    url: string;
+    size: ReturnType<typeof svgPageSize>;
+  } | null>();
+  useEffect(() => {
+    let active = true;
+    let url: string | undefined;
+    void imageSource({ scope, selection, transparent, scale: 1 }, page)
+      .then((svg) => {
+        if (!active) return;
+        const size = svgPageSize(svg);
+        url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+        setPreview({ url, size });
+      })
+      .catch(() => {
+        if (active) setPreview(null);
+      });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [scope, selection, transparent, page]);
+  const pixels = preview && pixelSize(preview.size, options.scale);
+  return (
+    <div className="flex min-h-48 flex-1 flex-col items-center justify-center gap-3 bg-secondary p-4">
+      {preview && pixels ? (
+        <>
+          <img src={preview.url} alt={t("export.preview")} className="h-52 w-full object-contain" />
+          <span className="text-xs text-muted-foreground">
+            {pixels.width} × {pixels.height} px
+          </span>
+        </>
+      ) : (
+        <span role="status" className="text-xs">
+          {t(preview === null ? "export.error.rasterize" : "rail.loading")}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /**
- * 「导出为图片」的选项浮层：范围（当前页 / 全部页）、清晰度（1× / 2× / 3×）、透明背景。
+ * 「导出为图片」配置格式、范围、清晰度和透明背景。
  * 点「导出」把整套选项交给 `onExport`（由编辑器实现：逐页取 SVG、栅格化、保存）；
  * 返回 0（用户取消了另存为）时浮层留着，可以改了选项再试。
  */
 export function ExportImageDialog({
   pageCount,
+  pages,
+  selection,
+  currentPage = 0,
   onExport,
   onClose,
 }: {
   /** 文档的页数：给「全部页」的提示用。 */
   pageCount: number;
+  pages?: PageSummary[];
+  selection?: string[];
+  currentPage?: number;
   /** 执行导出；返回保存的文件数（0 = 用户取消），失败抛出。 */
   onExport: (
     options: ImageExportOptions,
@@ -184,16 +240,43 @@ export function ExportImageDialog({
 }) {
   const { t } = useTranslation();
   const [options, setOptions] = useState<ImageExportOptions>(DEFAULT_IMAGE_OPTIONS);
+  const [picked, setPicked] = useState([currentPage]);
+  const [jpg, setJpg] = useState(false);
+  const target = useMemo<ImageExportOptions>(
+    () => ({
+      ...options,
+      ...(jpg ? { format: "jpg", transparent: false } : {}),
+      ...(options.scope === "selection" ? { selection } : {}),
+      ...(options.scope === "pages" ? { pages: picked } : {}),
+    }),
+    [options, jpg, selection, picked],
+  );
+  const indices = imagePageIndices(target, pageCount);
+  const ready = indices.length > 0 && (target.scope !== "selection" || !!target.selection?.length);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
+  const copy = async () => {
+    if (busy || jpg || indices.length !== 1) return;
+    setBusy(true);
+    setProgress(null);
+    setError(null);
+    const ok = await copyPng(async () =>
+      rasterizePage(await imageSource(target, indices[0]), target.scale),
+    );
+    setBusy(false);
+    if (ok) onClose();
+    else setError(t("export.copyFailed"));
+  };
+
   const submit = async () => {
+    if (!ready || busy) return;
     setBusy(true);
     setError(null);
     setProgress(null);
     try {
-      const saved = await onExport(options, (done, total) => setProgress({ done, total }));
+      const saved = await onExport(target, (done, total) => setProgress({ done, total }));
       // 保存了至少一个文件才算完成；取消（0）留着浮层
       if (saved > 0) onClose();
     } catch (err) {
@@ -207,7 +290,7 @@ export function ExportImageDialog({
     <Modal
       title={t("export.imageTitle")}
       onClose={busy ? () => undefined : onClose}
-      className="w-80"
+      className="w-dialog-w max-w-full"
     >
       <form
         className="flex min-h-0 flex-1 flex-col"
@@ -216,77 +299,139 @@ export function ExportImageDialog({
           void submit();
         }}
       >
-        <div className="flex flex-col gap-3 p-4">
-          <OptionRow
-            label={t("export.scope")}
-            hint={
-              options.scope === "all"
-                ? t("export.pagesHint", { count: Math.max(1, pageCount) })
-                : undefined
-            }
-          >
-            <ChoiceChips
-              options={[
-                { value: "current" as const, label: t("export.scopeCurrent") },
-                { value: "all" as const, label: t("export.scopeAll") },
-              ]}
-              value={options.scope}
-              disabled={busy}
-              onPick={(scope) => setOptions((current) => ({ ...current, scope }))}
-            />
-          </OptionRow>
-          <OptionRow label={t("export.quality")}>
-            <ChoiceChips
-              options={IMAGE_SCALES.map((scale) => ({
-                value: scale,
-                label: t("export.scale", { times: scale }),
-              }))}
-              value={options.scale}
-              disabled={busy}
-              onPick={(scale) => setOptions((current) => ({ ...current, scale }))}
-            />
-          </OptionRow>
-          <div className="flex flex-col gap-1">
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={options.transparent}
-              disabled={busy}
-              onClick={() =>
-                setOptions((current) => ({ ...current, transparent: !current.transparent }))
+        <div className="flex min-h-0 overflow-auto">
+          <div className="flex w-80 max-w-full shrink-0 flex-col gap-3 p-4">
+            <OptionRow label={t("export.fileFormat")}>
+              <ChoiceChips
+                options={[
+                  { value: "png", label: "PNG" },
+                  { value: "jpg", label: "JPG" },
+                ]}
+                value={jpg ? "jpg" : "png"}
+                disabled={busy}
+                onPick={(value) => setJpg(value === "jpg")}
+              />
+            </OptionRow>
+            <OptionRow
+              label={t("export.scope")}
+              hint={
+                options.scope === "all" || options.scope === "pages"
+                  ? t("export.pagesHint", { count: indices.length })
+                  : undefined
               }
-              className="flex h-6 items-center gap-1.5 rounded-md px-1.5 text-xs text-foreground hover:bg-secondary disabled:text-disabled"
             >
-              <span
-                className={cn(
-                  "flex h-3.5 w-3.5 items-center justify-center rounded-sm border",
-                  options.transparent
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-muted-foreground/50 bg-background",
-                )}
+              <ChoiceChips
+                options={[
+                  { value: "current" as const, label: t("export.scopeCurrent") },
+                  { value: "all" as const, label: t("export.scopeAll") },
+                  { value: "pages" as const, label: t("export.scopePages") },
+                  ...(selection?.length
+                    ? [{ value: "selection" as const, label: t("export.scopeSelection") }]
+                    : []),
+                ]}
+                value={options.scope}
+                disabled={busy}
+                onPick={(scope) => setOptions((current) => ({ ...current, scope }))}
+              />
+            </OptionRow>
+            {options.scope === "pages" && (
+              <fieldset
+                disabled={busy}
+                aria-label={t("export.scopePages")}
+                className="max-h-32 overflow-y-auto rounded-md border border-border p-1"
               >
-                {options.transparent && <Icon name="check" size={10} strokeWidth={3} />}
-              </span>
-              {t("export.transparent")}
-            </button>
-            <p className="px-1.5 text-xs text-tertiary">{t("export.transparentHint")}</p>
+                {Array.from({ length: pageCount }, (_, i) => (
+                  <label
+                    key={i}
+                    className="flex items-center gap-2 px-2 py-1 text-xs hover:bg-secondary"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={picked.includes(i)}
+                      onChange={(event) => {
+                        const on = event.currentTarget.checked;
+                        setPicked((old) => (on ? [...old, i] : old.filter((n) => n !== i)));
+                      }}
+                    />
+                    <span className="truncate">
+                      {i + 1} · {pages?.[i]?.name}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <OptionRow label={t("export.quality")}>
+              <ChoiceChips
+                options={IMAGE_SCALES.map((scale) => ({
+                  value: scale,
+                  label: t("export.scale", { times: scale }),
+                }))}
+                value={options.scale}
+                disabled={busy}
+                onPick={(scale) => setOptions((current) => ({ ...current, scale }))}
+              />
+            </OptionRow>
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={target.transparent}
+                disabled={busy || jpg}
+                onClick={() =>
+                  setOptions((current) => ({ ...current, transparent: !current.transparent }))
+                }
+                className="flex h-6 items-center gap-1.5 rounded-md px-1.5 text-xs text-foreground hover:bg-secondary disabled:text-disabled"
+              >
+                <span
+                  className={cn(
+                    "flex h-3.5 w-3.5 items-center justify-center rounded-sm border",
+                    target.transparent
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-muted-foreground/50 bg-background",
+                  )}
+                >
+                  {target.transparent && <Icon name="check" size={10} strokeWidth={3} />}
+                </span>
+                {t("export.transparent")}
+              </button>
+              <p className="px-1.5 text-xs text-tertiary">
+                {t(jpg ? "export.jpgHint" : "export.transparentHint")}
+              </p>
+            </div>
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+            {busy && progress && (
+              <p role="status" className="text-xs text-tertiary">
+                {t("export.pagesDone", { done: progress.done, total: progress.total })}
+              </p>
+            )}
           </div>
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-          {busy && progress && (
-            <p role="status" className="text-xs text-tertiary">
-              {t("export.pagesDone", { done: progress.done, total: progress.total })}
-            </p>
+          {pages && ready && (
+            <ImagePreview
+              key={JSON.stringify([target.scope, indices[0], target.transparent, target.selection])}
+              options={target}
+              page={indices[0]}
+            />
           )}
         </div>
         <div className="flex h-12 shrink-0 items-center justify-end gap-2 border-t border-border px-4">
+          {!jpg && indices.length === 1 && (
+            <Button
+              variant="outline"
+              className="mr-auto"
+              disabled={busy || !ready}
+              onClick={() => void copy()}
+            >
+              {t("export.copy")}
+            </Button>
+          )}
           <Button variant="secondary" disabled={busy} onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || !ready}>
             {busy ? t("export.working") : t("export.confirm")}
           </Button>
         </div>

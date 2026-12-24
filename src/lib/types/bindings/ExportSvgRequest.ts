@@ -12,4 +12,4 @@ transparent: boolean,
 /**
  * 导出哪一页（从 0 起）；不给是当前页。「全部页」的图片逐页取它，不用来回切页。
  */
-page?: number, thumbnail?: string, };
+page?: number, thumbnail?: string, selection?: Array<string>, };

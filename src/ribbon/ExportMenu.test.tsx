@@ -102,8 +102,11 @@ describe("「导出为图片」选项浮层", () => {
     open(2);
     const radios = screen.getAllByRole("radio");
     expect(radios.map((radio) => [radio.textContent, radio.getAttribute("aria-checked")])).toEqual([
+      ["PNG", "true"],
+      ["JPG", "false"],
       ["当前页", "true"],
       ["全部页", "false"],
+      ["指定页面", "false"],
       ["1×", "false"],
       ["2×", "true"],
       ["3×", "false"],

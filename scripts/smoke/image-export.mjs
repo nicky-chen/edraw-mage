@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { launchSmokeBrowser } from "./browser.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
+
+const browser = await launchSmokeBrowser();
+try {
+  for (const lang of ["zh", "zh-TW", "en"]) {
+    const t = JSON.parse(readFileSync("src/i18n/locales/" + lang + ".json", "utf8"));
+    await withBridge(":memory:", async (call, url) => {
+      const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+      await useSvgFixture(call);
+      const { doc } = await run("doc_new", { title: "Export" });
+      const sizes = [
+        [400, 300],
+        [500, 400],
+        [600, 500],
+      ];
+      for (const [index, [width, height]] of sizes.entries()) {
+        if (index) await run("page", { action: { kind: "add" } });
+        await run("page", { action: { kind: "resize", width, height } });
+        await run("page", { action: { kind: "rename", index, name: "Test-" + index } });
+      }
+      await run("page", { action: { kind: "switch", index: 1 } });
+      await run("page", { action: { kind: "background", color: "#663399" } });
+      const shape = await run("element_insert", {
+        shape: "rectangle",
+        x: 170,
+        y: 140,
+        width: 90,
+        height: 60,
+        exact: true,
+      });
+      const id = shape.selection.ids[0];
+      const p = await browser.newPage({
+        locale: lang === "zh" ? "zh-CN" : lang,
+        viewport: { width: lang === "zh" ? 1454 : 1100, height: 800 },
+        acceptDownloads: true,
+      });
+      p.setDefaultTimeout(7500);
+      await p.addInitScript(() => {
+        let denied = true;
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            async write(items) {
+              if (denied) {
+                denied = false;
+                throw new Error("denied");
+              }
+              const blob = await items[0].getType("image/png");
+              const img = new Image();
+              img.src = URL.createObjectURL(blob);
+              await img.decode();
+              window.copied = [img.width, img.height];
+              URL.revokeObjectURL(img.src);
+            },
+          },
+        });
+      });
+      const errors = [];
+      p.on("pageerror", (error) => errors.push(error.message));
+      await p.goto(url);
+      await p.locator('[data-doc-id="' + doc.id + '"]').click();
+      await p.locator('[data-canvas=content] [data-element-id="' + id + '"]').click();
+      const before = await run("scene_get");
+      const dialog = p.getByRole("dialog", { name: t.export.imageTitle, exact: true });
+      const radio = (name) => dialog.getByRole("radio", { name, exact: true });
+      const open = async () => {
+        await p.getByRole("button", { name: t.qat.export, exact: true }).click();
+        await p.getByRole("menuitem", { name: t.qat.fileMenu.exportImage, exact: true }).click();
+        await dialog.waitFor();
+      };
+      const save = dialog.getByRole("button", { name: t.export.confirm, exact: true });
+      const preview = dialog.getByRole("img", { name: t.export.preview });
+      async function download(n = 1) {
+        const files = [];
+        const collect = (f) => files.push(f);
+        p.on("download", collect);
+        await save.click();
+        await dialog.waitFor({ state: "hidden" });
+        for (let i = 0; i < 80 && files.length < n; i++)
+          await new Promise((done) => setTimeout(done, 50));
+        p.off("download", collect);
+        assert.equal(files.length, n);
+        const info = [];
+        for (const file of files) {
+          const data = readFileSync(await file.path());
+          const name = file.suggestedFilename();
+          const jpg = name.endsWith(".jpg");
+          assert.equal(data.subarray(0, 3).toString("hex"), jpg ? "ffd8ff" : "89504e");
+          const pixels = await p.evaluate(
+            async (url) => {
+              const image = new Image();
+              image.src = url;
+              await image.decode();
+              const canvas = document.createElement("canvas");
+              canvas.width = image.width;
+              canvas.height = image.height;
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(image, 0, 0);
+              return {
+                width: image.width,
+                height: image.height,
+                rgba: Array.from(ctx.getImageData(0, 0, 1, 1).data),
+              };
+            },
+            "data:image/" + (jpg ? "jpeg" : "png") + ";base64," + data.toString("base64"),
+          );
+          info.push({ name, ...pixels });
+        }
+        return info;
+      }
+      await open();
+      await dialog.getByText("1000 × 800 px").waitFor();
+      await radio(t.export.scopeSelection).click();
+      const transparent = dialog.getByRole("checkbox", { name: t.export.transparent });
+      await transparent.click();
+      await radio("JPG").click();
+      assert(await transparent.isDisabled());
+      assert.equal(await transparent.getAttribute("aria-checked"), "false");
+      await radio("PNG").click();
+      assert.equal(await transparent.getAttribute("aria-checked"), "true");
+      await preview.waitFor();
+      const copy = dialog.getByRole("button", { name: t.export.copy, exact: true });
+      await copy.click();
+      await dialog.getByRole("alert").waitFor();
+      assert(await save.isEnabled());
+      const [selected] = await download();
+      await open();
+      await radio(t.export.scopeSelection).click();
+      await copy.click();
+      await dialog.waitFor({ state: "hidden" });
+      assert.deepEqual(await p.evaluate(() => window.copied), [selected.width, selected.height]);
+      assert(
+        selected.width > 180 &&
+          selected.width < 250 &&
+          selected.height > 120 &&
+          selected.height < 180,
+      );
+      assert.equal(selected.rgba[3], 0);
+      await open();
+      await radio("JPG").click();
+      await radio(t.export.scale.replace("{{times}}", "1")).click();
+      const [current] = await download();
+      assert.deepEqual([current.width, current.height], sizes[1]);
+      assert(current.rgba.every((value, i) => Math.abs(value - [102, 51, 153, 255][i]) <= 3));
+      await open();
+      await radio(t.export.scopePages).click();
+      const boxes = dialog.getByRole("group", { name: t.export.scopePages }).getByRole("checkbox");
+      await boxes.nth(1).uncheck();
+      assert(await save.isDisabled());
+      await boxes.nth(2).check();
+      await boxes.first().check();
+      await dialog.getByText("800 × 600 px").waitFor();
+      const picked = await download(2);
+      assert.deepEqual(
+        picked.map((f) => [f.name, f.width, f.height]),
+        [
+          ["Export-1.png", 800, 600],
+          ["Export-3.png", 1200, 1000],
+        ],
+      );
+      await open();
+      await radio(t.export.scopeAll).click();
+      await p.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      const after = await run("scene_get");
+      for (const key of ["history", "selection", "items", "page"])
+        assert.deepEqual(after[key], before[key]);
+      assert.deepEqual(errors, []);
+      console.log(lang, "选区透明 PNG、当前页 JPG、不连续页文件名与尺寸、预览切换及取消通过");
+      await p.close();
+    });
+  }
+} finally {
+  await browser.close();
+}

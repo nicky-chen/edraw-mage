@@ -434,3 +434,19 @@ describe("inlineAssetImages", () => {
     expect(assetGetMock).not.toHaveBeenCalled();
   });
 });
+
+describe("选区与指定页的导出保护", () => {
+  it("选区和指定页为空时不会退回当前页", async () => {
+    exportSvgMock.mockClear();
+    const options = { scale: 1, transparent: true } as const;
+    await expect(exportImages({ ...options, scope: "selection" }, context())).rejects.toThrow();
+    expect(await exportImages({ ...options, scope: "pages", pages: [] }, context())).toBe(0);
+    expect(exportSvgMock).not.toHaveBeenCalled();
+  });
+
+  it("越界页码在导出第一张图片前拒绝", async () => {
+    exportSvgMock.mockClear();
+    await expect(exportImages({scope:"pages", pages:[0,1], scale:1, transparent:false}, context())).rejects.toThrow();
+    expect(exportSvgMock).not.toHaveBeenCalled();
+  });
+});
