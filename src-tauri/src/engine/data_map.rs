@@ -16,6 +16,67 @@ use std::{
 use ts_rs::TS;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/MapDisplay.ts")]
+pub struct MapDisplay {
+    pub range: Option<[f64; 2]>,
+    pub stroke: String,
+    pub empty: String,
+    pub vertical: bool,
+    pub top: bool,
+    pub right: bool,
+    pub size: u8,
+}
+
+impl Default for MapDisplay {
+    fn default() -> Self {
+        serde_json::from_str(include_str!("../../../src/lib/mapDisplay.json"))
+            .expect("map defaults")
+    }
+}
+
+impl MapDisplay {
+    fn layout(&self) -> (bool, bool, bool, u8) {
+        (self.vertical, self.top, self.right, self.size)
+    }
+    fn legend(&self, i: usize) -> Bounds {
+        let scale = f64::from(self.size) / 100.;
+        let (w, h) = (84. * scale, 24. * scale);
+        let (x, y) = if self.vertical {
+            (
+                if self.right { 430. } else { -10. - w },
+                (if self.top { 0. } else { 300. - 5. * h }) + i as f64 * h,
+            )
+        } else {
+            (
+                (if self.right { 420. - 5. * w } else { 0. }) + i as f64 * w,
+                if self.top { -16. - h } else { 316. },
+            )
+        };
+        Bounds::from_rect(x, y, w, h)
+    }
+
+    fn validate(&self) -> AppResult<()> {
+        for color in [&self.empty, &self.stroke] {
+            if color.len() != 7 || super::theme::parse_color(color).is_none() {
+                return Err(invalid());
+            }
+        }
+        if !matches!(self.size, 75 | 90 | 100)
+            || self.range.is_some_and(|[low, high]| {
+                !low.is_finite()
+                    || !high.is_finite()
+                    || low.abs() > 1e100
+                    || high.abs() > 1e100
+                    || low >= high
+            })
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/MapPart.ts")]
 pub struct MapPart {
     pub region: String,
@@ -23,6 +84,9 @@ pub struct MapPart {
     pub steps: bool,
     pub labels: bool,
     pub green: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub display: Option<MapDisplay>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -36,6 +100,9 @@ pub struct MapDraft {
     pub green: bool,
     #[serde(default)]
     pub language: u8,
+    #[serde(default)]
+    #[ts(optional)]
+    pub display: Option<MapDisplay>,
 }
 
 // x, y, width, height in the map, followed by label band width and center in the region.
@@ -86,6 +153,9 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
     }
     let min = values.values().copied().fold(f64::INFINITY, f64::min);
     let max = values.values().copied().fold(f64::NEG_INFINITY, f64::max);
+    let style = draft.display.clone().unwrap_or_default();
+    style.validate()?;
+    let [min, max] = style.range.unwrap_or([min, max]);
     let mut parts = Vec::new();
     let mut existing = HashMap::new();
     if let Some(group) = &draft.group {
@@ -121,29 +191,116 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
         return Err(invalid());
     }
     let group = draft.group.clone().unwrap_or_else(new_id);
+    // 地图和图例按同一个参考框落入容器。回编时由现存地区恢复框，绝不按当前视口重新定位。
+    let first = style.legend(0);
+    let left = first.min_x.min(0.);
+    let top = first.min_y.min(0.);
+    let width = first.max_x.max(420.) - left;
+    let height = if style.vertical { 300. } else { 352. };
     let (area, _, owner) = placement::place(
         page,
-        Bounds::from_rect(draft.at.x - 210., draft.at.y - 176., 420., 352.),
+        Bounds::from_rect(
+            draft.at.x - width / 2.,
+            draft.at.y - height / 2.,
+            width,
+            height,
+        ),
         None,
     );
+    let factor = area.width() / width;
+    let (ox, oy, sx, sy, relayout) = if draft.group.is_some() {
+        let (region, frame) = frames
+            .iter()
+            .max_by(|a, b| (a.1[2] * a.1[3]).total_cmp(&(b.1[2] * b.1[3])))
+            .ok_or_else(invalid)?;
+        let anchor = existing.get(region.as_str()).ok_or_else(invalid)?;
+        let old = anchor
+            .map_part
+            .as_ref()
+            .and_then(|p| p.display.as_ref())
+            .cloned()
+            .unwrap_or_default();
+        let relayout = style.layout() != old.layout();
+        if relayout
+            && existing
+                .values()
+                .any(|s| s.base.rotation != 0. || s.base.flip_h || s.base.flip_v)
+        {
+            return Err(invalid());
+        }
+        let sx = anchor.base.width / (frame[2] * 407.);
+        let sy = anchor.base.height / (frame[3] * 300.);
+        (
+            anchor.base.x - sx * (6.5 + frame[0] * 407.),
+            anchor.base.y - sy * frame[1] * 300.,
+            sx,
+            sy,
+            relayout,
+        )
+    } else {
+        (
+            area.min_x - left * factor,
+            area.min_y - top * factor,
+            factor,
+            factor,
+            true,
+        )
+    };
     let mut add = |region: &str,
                    make: &dyn Fn() -> ShapeElement,
                    text: Option<String>,
                    tone: Option<f64>,
-                   value: Option<f64>|
+                   value: Option<f64>,
+                   legend: Option<Bounds>|
      -> AppResult<()> {
         let mut s = if draft.group.is_some() {
             (*existing.get(region).ok_or_else(invalid)?).clone()
         } else {
             let mut shape = make();
-            let factor = area.width() / 420.;
+
             let b = &mut shape.base;
-            b.x = area.min_x + (b.x - area.min_x) * factor;
-            b.y = area.min_y + (b.y - area.min_y) * factor;
+            b.x = ox + b.x * sx;
+            b.y = oy + b.y * sy;
             b.width *= factor;
             b.height *= factor;
             shape
         };
+        if let Some(rect) = legend.filter(|_| relayout) {
+            let b = &mut s.base;
+            let (x, y, w, h) = (
+                ox + rect.min_x * sx,
+                oy + rect.min_y * sy,
+                rect.width() * sx,
+                rect.height() * sy,
+            );
+            if draft.group.is_some() {
+                let p = &b.protection;
+                if (p.x && (b.x - x).abs() > 1e-6)
+                    || (p.y && (b.y - y).abs() > 1e-6)
+                    || (p.width && (b.width - w).abs() > 1e-6)
+                    || (p.height && (b.height - h).abs() > 1e-6)
+                    || (p.aspect && (b.width * h - b.height * w).abs() > 1e-6)
+                {
+                    return Err(invalid());
+                }
+                if let Some(id) = &b.container_id {
+                    let container = page
+                        .elements
+                        .iter()
+                        .find(|e| &e.base().id == id)
+                        .ok_or_else(invalid)?;
+                    if !super::containers::body(container.base())
+                        .contains(Bounds::from_rect(x, y, w, h))
+                    {
+                        return Err(invalid());
+                    }
+                }
+            }
+            b.x = x;
+            b.y = y;
+            b.width = w;
+            b.height = h;
+        }
         let key = frames
             .contains_key(region)
             .then(|| format!("natural_earth/{region}"));
@@ -152,12 +309,12 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
         }
         s.style.fill = Fill::solid(
             tone.map(|v| color(v, draft.green))
-                .unwrap_or_else(|| "#e4e9ef".into()),
+                .unwrap_or_else(|| style.empty.clone()),
         );
         let scale =
             (s.base.width / frames.get(region).map_or(84., |frame| frame[2] * 407.)).min(1.);
         s.style.stroke.width = 0.45 * scale;
-        s.style.stroke.color = "#ffffff".into();
+        s.style.stroke.color.clone_from(&style.stroke);
         if let Some(&[_, _, _, _, width, cx, cy]) = frames.get(region) {
             s.text_frame = text.as_ref().map(|_| {
                 Box::new(Bounds::from_rect(
@@ -173,7 +330,14 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
                 label,
                 TextStyle {
                     font_size: scale * if frames.contains_key(region) { 7. } else { 8. },
-                    color: if tone.unwrap_or(0.) >= 0.55 {
+                    color: if tone.map_or_else(
+                        || {
+                            let (r, g, b, _) =
+                                super::theme::parse_color(&style.empty).unwrap_or_default();
+                            299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b) < 128000
+                        },
+                        |v| v >= 0.55,
+                    ) {
                         "#ffffff"
                     } else {
                         "#132637"
@@ -191,6 +355,7 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
             labels: draft.labels,
             steps: draft.steps,
             green: draft.green,
+            display: draft.display.clone(),
         }));
         if draft.group.is_none() {
             s.base.group_id = Some(group.clone());
@@ -212,7 +377,7 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
             if min == max {
                 0.5
             } else {
-                let t = (n - min) / (max - min);
+                let t = ((n - min) / (max - min)).clamp(0., 1.);
                 if draft.steps {
                     (t * 5.).floor().min(4.) / 4.
                 } else {
@@ -251,8 +416,8 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
             id,
             &|| {
                 ShapeElement::from_stencil(
-                    area.min_x + 6.5 + x * 407.,
-                    area.min_y + y * 300.,
+                    6.5 + x * 407.,
+                    y * 300.,
                     w * 407.,
                     h * 300.,
                     format!("natural_earth/{id}"),
@@ -262,6 +427,7 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
             text,
             tone,
             v,
+            None,
         )?;
     }
     for i in 0..5 {
@@ -273,27 +439,30 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
             } else {
                 None
             }
+        } else if draft.steps && i == 0 && style.range.is_some() {
+            Some(format!("< {}", short(min + (max - min) / 5.)))
         } else {
             Some(format!(
                 "{}{}",
-                if draft.steps { "≥ " } else { "" },
+                if draft.steps {
+                    "≥ "
+                } else if i == 0 && style.range.is_some() {
+                    "≤ "
+                } else if i == 4 && style.range.is_some() {
+                    "≥ "
+                } else {
+                    ""
+                },
                 short(min + n * (max - min))
             ))
         };
         add(
             &format!("legend{i}"),
-            &|| {
-                ShapeElement::new(
-                    area.min_x + i as f64 * 84.,
-                    area.min_y + 316.,
-                    84.,
-                    24.,
-                    ShapeKind::Rectangle,
-                )
-            },
+            &|| ShapeElement::new(0., 0., 84., 24., ShapeKind::Rectangle),
             label,
             Some(if min == max { 0.5 } else { t }),
             None,
+            Some(style.legend(i)),
         )?;
     }
     if draft.group.is_none() {
@@ -328,6 +497,7 @@ mod tests {
                 green: false,
                 labels: false,
                 language: 0,
+                display: None,
             },
         )
     }
@@ -388,6 +558,92 @@ mod tests {
         for change in changes.elements {
             let e = change.after.unwrap();
             assert!(body.contains(super::super::geom::element_bounds(e.base())));
+        }
+    }
+
+    #[test]
+    fn manual_range_and_legend_move_keep_region_geometry() {
+        let (mut page, mut data) = sample();
+        let first = plan(&page, &[], &data).unwrap();
+        ops::apply_elements(&mut page.elements, &first.elements);
+        let ids = page
+            .elements
+            .iter()
+            .map(|e| e.base().id.clone())
+            .collect::<Vec<_>>();
+        data.group = page.elements[0].base().group_id.clone();
+        let original = page.clone();
+        for top in [true, false] {
+            for right in [true, false] {
+                for vertical in [true, false] {
+                    data.display = Some(MapDisplay {
+                        range: Some([2., 8.]),
+                        vertical,
+                        right,
+                        top,
+                        size: 75,
+                        ..Default::default()
+                    });
+                    let changes = plan(&page, &ids, &data).unwrap();
+                    let mut output = page.clone();
+                    ops::apply_elements(&mut output.elements, &changes.elements);
+                    let regions: HashMap<_, _> = output
+                        .elements
+                        .iter()
+                        .filter_map(|e| match e {
+                            Element::Shape(s) => Some((s.map_part.as_ref()?.region.as_str(), s)),
+                            _ => None,
+                        })
+                        .collect();
+                    let low = regions["legend0"];
+                    let high = regions["legend4"];
+                    assert_eq!(regions["cn_gd"].style.fill, low.style.fill);
+                    assert_eq!(regions["cn_sc"].style.fill, high.style.fill);
+                    assert_eq!(regions["cn_sc"].map_part.as_ref().unwrap().value, Some(10.));
+                    assert_eq!(low.base.x == high.base.x, vertical);
+                    assert_eq!(low.base.y == high.base.y, !vertical);
+                    for i in 0..34 {
+                        let b = output.elements[i].base();
+                        assert_eq!(b, original.elements[i].base());
+                        if vertical {
+                            if right {
+                                assert!(low.base.x > b.x + b.width);
+                            } else {
+                                assert!(low.base.x + low.base.width < b.x);
+                            }
+                        } else if top {
+                            assert!(low.base.y + low.base.height < b.y);
+                        } else {
+                            assert!(low.base.y > b.y + b.height);
+                        }
+                    }
+                }
+            }
+        }
+        if let Element::Shape(s) = &mut page.elements[34] {
+            s.base.protection.width = true;
+        }
+        assert!(plan(&page, &ids, &data).is_err());
+        for display in [
+            MapDisplay {
+                range: Some([5., 5.]),
+                ..Default::default()
+            },
+            MapDisplay {
+                range: Some([5., -5.]),
+                ..Default::default()
+            },
+            MapDisplay {
+                empty: "invalid".into(),
+                ..Default::default()
+            },
+            MapDisplay {
+                size: 0,
+                ..Default::default()
+            },
+        ] {
+            data.display = Some(display);
+            assert!(plan(&original, &ids, &data).is_err());
         }
     }
 

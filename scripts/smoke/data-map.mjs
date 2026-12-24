@@ -57,8 +57,8 @@ try {
       await page.goto(url);
       await page.locator('[data-doc-id="' + doc.doc.id + '"]').click();
       let d = await open();
-      assert.equal(await d.getByText(t.maps.emptyValue, {exact:true}).count(),1);
-      assert.equal(await d.getByRole("textbox").count(), 34);
+      assert.equal(await d.getByText(t.maps.emptyValue, { exact: true }).count(), 1);
+      assert.equal(await d.locator('input[inputmode=decimal]').count(), 34);
       assert(await button(t.maps.insert, d).isDisabled());
       const field = () => role("textbox", label, d);
       await field().fill("1");
@@ -88,6 +88,19 @@ try {
       assert.equal(await field().inputValue(), "0");
       for (const name of [t.maps.labels, t.maps.green, t.maps.stepped])
         await role("checkbox", name, d).check();
+      const control = (kind, name) => role(kind, t.maps[name], d);
+      await control("checkbox", "fixed").check();
+      await control("spinbutton", "low").fill("10");
+      await control("spinbutton", "high").fill("5");
+      assert(await button(t.maps.insert, d).isDisabled());
+      await d.getByText(t.maps.badRange, { exact: true }).waitFor();
+      await control("spinbutton", "low").fill("-2");
+      await control("spinbutton", "high").fill("18");
+      await control("checkbox", "vertical").check();
+      await control("combobox", "legend").selectOption("topRight");
+      await control("combobox", "size").selectOption("75");
+      await d.getByLabel(t.maps.stroke, { exact: true }).fill("#a12345");
+      await d.getByLabel(t.maps.blank, { exact: true }).fill("#171f21");
       for (const width of [1454, 1100]) {
         await page.setViewportSize({ width, height: width === 1454 ? 902 : 700 });
         await ready(d);
@@ -98,6 +111,21 @@ try {
       assert.equal((await scene()).items.length, 0);
       const first = await apply(d);
       assert.equal(first.items.length, 39);
+      assert.deepEqual(region(first).map_part.display, {
+        range: [-2, 18],
+        top: true,
+        right: true,
+        vertical: true,
+        size: 75,
+        stroke: "#a12345",
+        empty: "#171f21",
+      });
+      assert.equal(region(first, "cn_gd").fill, "#171f21");
+      assert.equal(region(first, "cn_bj").fill, region(first, "legend0").fill);
+      assert.equal(region(first, "cn_sc").fill, region(first, "legend4").fill);
+      assert.equal(region(first, "cn_sc").map_part.value, 20);
+      assert.equal(region(first, "legend0").x, region(first, "legend4").x);
+      assert(region(first, "legend4").y > region(first, "legend0").y);
       assert.equal(first.selection.ids.length, 39);
       assert.equal(first.history.undo.length, 1);
       assert.equal(region(first, "cn_gs").raw_text, ["甘肃", "甘肅", "Gansu"][idx]);
@@ -118,11 +146,24 @@ try {
       await page.setViewportSize({ width: 1454, height: 902 });
       d = await open(true);
       assert.equal(await field().inputValue(), "0");
+      assert.equal(await control("spinbutton", "low").inputValue(), "-2");
+      assert.equal(await control("combobox", "legend").inputValue(), "topRight");
+      assert(await control("checkbox", "vertical").isChecked());
+      await control("checkbox", "vertical").uncheck();
+      await control("combobox", "legend").selectOption("bottomLeft");
+      await control("combobox", "size").selectOption("90");
       await field().fill("NaN");
       assert(await button(t.common.confirm, d).isDisabled());
       await field().fill("12");
       const second = await apply(d, true);
       assert.equal(second.history.undo.length, 2);
+      assert.equal(region(second, "legend0").y, region(second, "legend4").y);
+      assert(region(second, "legend4").x > region(second, "legend0").x);
+      const geometry = (s) =>
+        s.items
+          .filter((i) => i.map_part.region.startsWith("cn_"))
+          .map(({ id, x, y, width, height }) => [id, x, y, width, height]);
+      assert.deepEqual(geometry(first), geometry(second));
       assert.equal(region(second).map_part.value, 12);
       assert.deepEqual(
         first.items.map((i) => i.id),
@@ -144,8 +185,20 @@ try {
       const restored = await call("doc_restore", { zoom: 1 });
       assert.equal(region(restored).map_part.value, 12);
       assert.equal(restored.items.length, 39);
+      assert.deepEqual(region(restored).map_part.display, {
+        range: [-2, 18],
+        top: false,
+        right: false,
+        vertical: false,
+        size: 90,
+        stroke: "#a12345",
+        empty: "#171f21",
+      });
     });
-    console.log(language, "地图预览、表格往返、取消、彩色图例、SVG、编辑与撤销重做、重启通过");
+    console.log(
+      language,
+      "范围、图例、轮廓色、地图预览、表格往返、取消、彩色图例、SVG、编辑与撤销重做、重启通过",
+    );
   }
 } finally {
   await browser.close();

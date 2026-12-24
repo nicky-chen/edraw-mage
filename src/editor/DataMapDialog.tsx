@@ -8,6 +8,8 @@ import { readTableFile, saveTableFile, type TableSource } from "@/lib/tableFiles
 import type { Point } from "@/lib/types/bindings/Point";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
+import defaults from "@/lib/mapDisplay.json";
+import type { MapDisplay } from "@/lib/types/bindings/MapDisplay";
 import type { MapDraft } from "@/lib/types/bindings/MapDraft";
 import { PreviewPaper } from "./PagePreviewStrip";
 import { mapValues, parseMapRows, regions, type MapRows } from "./mapRows";
@@ -38,6 +40,19 @@ export function DataMapDialog({
     steps: parts[0]?.steps ?? false,
     green: parts[0]?.green ?? false,
   }));
+  const [display, setDisplay] = useState<MapDisplay>(
+    () => parts[0]?.display ?? defaults,
+  );
+  const [fixed, setFixed] = useState(!!display.range);
+  const [low, setLow] = useState(String(display.range?.[0] ?? 0));
+  const [high, setHigh] = useState(String(display.range?.[1] ?? 100));
+  const invalidRange =
+    fixed &&
+    (!low ||
+      !high ||
+      !(Number(low) < Number(high)) ||
+      Math.abs(Number(low)) > 1e100 ||
+      Math.abs(Number(high)) > 1e100);
   const [result, show] = useState<{ data: MapDraft; page: PagePreview | null }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -46,8 +61,16 @@ export function DataMapDialog({
   const { x, y } = center;
   const data = useMemo<MapDraft | null>(() => {
     const values = mapValues(rows);
-    return values ? { ...options, language: lang, values, group, at: { x, y } } : null;
-  }, [rows, options, lang, group, x, y]);
+    if (!values || invalidRange) return null;
+    return {
+      ...options,
+      language: lang,
+      values,
+      group,
+      at: { x, y },
+      display: { ...display, range: fixed ? [Number(low), Number(high)] : null },
+    };
+  }, [rows, options, lang, group, x, y, display, fixed, low, high, invalidRange]);
   useEffect(() => {
     if (!data) return;
     let active = true;
@@ -122,7 +145,13 @@ export function DataMapDialog({
   const pending = data && result?.data !== data;
   const message =
     error ||
-    (!data ? t("maps.invalidData") : !pending && !result?.page ? t("maps.unavailable") : "");
+    (invalidRange
+      ? t("maps.badRange")
+      : !data
+        ? t("maps.invalidData")
+        : !pending && !result?.page
+          ? t("maps.unavailable")
+          : "");
   return (
     <Modal
       title={title}
@@ -235,6 +264,102 @@ export function DataMapDialog({
                 </label>
               ))}
             </div>
+            <div className="flex items-center gap-3 flex-wrap text-xs">
+              <label className="inline-flex gap-1 items-center">
+                <input
+                  type="checkbox"
+                  checked={fixed}
+                  onChange={(e) => setFixed(e.target.checked)}
+                />
+                {t("maps.fixed")}
+              </label>
+              {fixed && (
+                <>
+                  <label className="inline-flex gap-1 items-center">
+                    {t("maps.low")}
+                    <input
+                      type="number"
+                      step="any"
+                      className="h-7 w-20 rounded-sm border bg-background px-1"
+                      value={low}
+                      onChange={(e) => setLow(e.target.value)}
+                    />
+                  </label>
+                  <label className="inline-flex gap-1 items-center">
+                    {t("maps.high")}
+                    <input
+                      type="number"
+                      step="any"
+                      className="h-7 w-20 rounded-sm border bg-background px-1"
+                      value={high}
+                      onChange={(e) => setHigh(e.target.value)}
+                    />
+                  </label>
+                </>
+              )}
+              <label className="inline-flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={display.vertical}
+                  onChange={(e) => setDisplay({ ...display, vertical: e.target.checked })}
+                />
+                {t("maps.vertical")}
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              <select
+                aria-label={t("maps.legend")}
+                title={t("maps.legend")}
+                className="h-7 rounded-sm border bg-background px-1"
+                value={
+                  display.top
+                    ? display.right
+                      ? "topRight"
+                      : "topLeft"
+                    : display.right
+                      ? "bottomRight"
+                      : "bottomLeft"
+                }
+                onChange={(e) =>
+                  setDisplay({
+                    ...display,
+                    top: e.target.value.startsWith("top"),
+                    right: e.target.value.endsWith("Right"),
+                  })
+                }
+              >
+                {(["topLeft", "topRight", "bottomLeft", "bottomRight"] as const).map((key) => (
+                  <option key={key} value={key}>
+                    {t(`maps.${key}`)}
+                  </option>
+                ))}
+              </select>
+              <label className="inline-flex items-center gap-1">
+                {t("maps.size")}
+                <select
+                  className="h-7 rounded-sm border bg-background px-1"
+                  value={display.size}
+                  onChange={(e) => setDisplay({ ...display, size: Number(e.target.value) })}
+                >
+                  {[75, 90, 100].map((size) => (
+                    <option key={size} value={size}>
+                      {size}%
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {(["stroke", "empty"] as const).map((key) => (
+                <label key={key} className="inline-flex items-center gap-1">
+                  {key === "stroke" ? t("maps.stroke") : t("maps.blank")}
+                  <input
+                    type="color"
+                    className="h-6 w-7 cursor-pointer rounded-sm border bg-background"
+                    value={display[key]}
+                    onChange={(e) => setDisplay({ ...display, [key]: e.target.value })}
+                  />
+                </label>
+              ))}
+            </div>
             <div
               className="flex flex-1 min-h-0 items-center justify-center rounded-md border border-border bg-background p-2"
               aria-busy={!!pending}
@@ -243,12 +368,17 @@ export function DataMapDialog({
                 <PreviewPaper page={result.page} />
               ) : (
                 <span className="text-muted-foreground text-xs">
-                  {pending ? t("formula.loading") : t("maps.emptyValue")}
+                  {pending
+                    ? t("formula.loading")
+                    : invalidRange
+                      ? t("maps.limits")
+                      : t("maps.emptyValue")}
                 </span>
               )}
             </div>
             <p className="text-xs text-muted-foreground">
-              {data && result?.page && t("maps.emptyValue")} {t("maps.warning")}
+              {data && result?.page && (fixed ? t("maps.limits") : t("maps.emptyValue"))}{" "}
+              {t("maps.warning")}
             </p>
           </div>
         </div>
