@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-flow-follow-"));
 const native = process.env.EM_NATIVE === "1";
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 try {
   await withBridge(join(root, "test.db"), async (call, url) => {
     if (!native) await useSvgFixture(call);
@@ -76,7 +76,30 @@ try {
       console.log(phase, "目标", ids.length, "实际", actual.length);
       assert.deepEqual(actual.sort(), expected.sort());
     };
+    async function checkMotion(phase) {
+      const heads = p.locator("[data-flow-head]");
+      const frames = await heads.evaluateAll(async (elements) => {
+        const sample = () => elements.map((head) => {
+          const m = head.getScreenCTM();
+          const path = head.parentElement.querySelector(".flow-direction");
+          return [m.e, m.f, getComputedStyle(path).strokeDashoffset];
+        });
+        const first = sample();
+        const start = performance.now();
+        while (performance.now() - start < 1800) {
+          await new Promise(requestAnimationFrame);
+          const current = sample();
+          if (current.every(([x, y, dash], i) =>
+            Math.hypot(x - first[i][0], y - first[i][1]) > 1 && dash !== first[i][2]))
+            return current.length;
+        }
+        return 0;
+      });
+      assert(ids.length > 0);
+      assert.equal(frames, ids.length, phase + " 每条线的亮点和引线都应随时间前进");
+    }
     await verify(picked, "普通播放");
+    await checkMotion("普通播放");
     await paths.selectOption({ index: 1 });
     ids = picked.selection.structure.paths[0].lines;
     await verify(picked, "追踪");
@@ -111,6 +134,7 @@ try {
     const end = receive("gesture_end");
     await p.mouse.up();
     await verify(await (await end).json(), "松手");
+    await checkMotion("松手");
     await p.close();
   });
 } finally {

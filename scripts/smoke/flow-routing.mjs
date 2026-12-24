@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-route-"));
 const native = process.env.EM_NATIVE === "1";
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 const paths = (scene) => scene.items.filter((e) => e.kind === "connector")
   .map(({ id, x, y, ends, path, marker_path, raw_text, text_box }) =>
     ({ id, x, y, ends, path, marker_path, raw_text, text_box }));
@@ -66,6 +66,16 @@ async function check(large) {
       const updates = new Map(frame.items.map((e) => [e.id, e]));
       return { ...frame, items: state.items.map((e) => updates.get(e.id) ?? e) };
     };
+    // WebKit 的指针事件按整数 CSS 像素上报。缩小到 23% 时，1px 已超过 4pt。
+    // 从 SVG 变换独立还原拖动量，保留 0.01pt 的布局子像素舍入余量。
+    await page.evaluate((svg) => {
+      const capture = (event) => {
+        const pt = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+        (window.routeDragPoints ??= {})[event.type] = [pt.x, pt.y];
+      };
+      document.addEventListener("pointerdown", capture, true);
+      document.addEventListener("pointerup", capture, true);
+    });
     const drag = async () => {
       await p.mouse.move(...await xy(pay.x + 45, pay.y + 22));
       await p.mouse.down();
@@ -109,7 +119,12 @@ async function check(large) {
     assert.equal(after.history.undo.length, state.history.undo.length + 1);
     assert.equal(after.history.undo[0].count, 1);
     const moved = node(after, "在线支付");
-    assert(Math.abs(moved.x - 104.3) < 1.5);
+    const [start, end] = await p.evaluate(() => [window.routeDragPoints.pointerdown, window.routeDragPoints.pointerup]);
+    assert(Math.abs(moved.x - pay.x - (end[0] - start[0])) < 0.01);
+    assert(Math.abs(moved.y - pay.y - (end[1] - start[1])) < 0.01);
+    const [actualX, actualY] = await xy(moved.x, moved.y);
+    const [targetX, targetY] = await xy(104.3, 449);
+    assert(Math.hypot(actualX - targetX, actualY - targetY) < 1, "落点与目标相差不到一个屏幕像素");
     const lines = paths(after);
     assert.deepEqual(preview, lines, "松手不能改变预览的端口、路径、箭头指向或标注");
     await p.locator("[data-route-preview]").first().waitFor({ state: "detached" });
