@@ -190,6 +190,7 @@ export function LibraryPane({
   naming,
   onNaming,
   refresh,
+  catalogState = "ready",
 }: {
   search?: { query: string } | null;
   onSearchHandled?: () => void;
@@ -199,6 +200,7 @@ export function LibraryPane({
   naming?: string | null;
   onNaming?: (id: string | null) => void;
   refresh?: () => Promise<void>;
+  catalogState?: "loading" | "ready" | "failed";
 }) {
   const ai = useContext(AiContext);
   const { t, i18n } = useTranslation();
@@ -714,6 +716,18 @@ export function LibraryPane({
           <DropdownMenu label={t("library.manage")} icon="settings" items={manageItems} />
         </div>
 
+        {catalogState === "loading" && (
+          <p role="status" className="px-1 py-3 text-center text-xs text-muted-foreground">{t("rail.loading")}</p>
+        )}
+        {catalogState === "failed" && (
+          <div role="alert" className="px-1 py-3 text-center text-xs">
+            <p>{t("library.catalogFailed")}</p>
+            <button type="button" className="mt-1 rounded-md px-2 py-1 text-primary hover:bg-accent"
+              onClick={() => void refresh?.().catch(() => undefined)}>
+              {t("start.retry")}
+            </button>
+          </div>
+        )}
         {chartKinds.length > 0 && (
           <Section
             category="dataCharts"
@@ -1003,7 +1017,7 @@ export function LibraryPane({
             </div>
           </Section>
         )}
-        {limited && !groups.length && (
+        {catalogState === "ready" && limited && !groups.length && (
           <div className="px-1 py-5 text-center text-xs text-muted-foreground" role="status">
             <p>
               {t(
@@ -1028,7 +1042,7 @@ export function LibraryPane({
             </button>
           </div>
         )}
-        {searching &&
+        {catalogState === "ready" && searching &&
           !limited &&
           !art.length &&
           !structures.length &&

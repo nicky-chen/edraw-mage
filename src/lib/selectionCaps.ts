@@ -169,7 +169,7 @@ export interface ArrangeCaps {
   group: boolean;
   /** 选中的已成组：主区显示「取消组合」。 */
   grouped: boolean;
-  /** 翻转：选择集里有图形（文字不镜像，文本框与连接线翻了也看不出来）。 */
+  /** 翻转：选择集里有图形或图片（文字不镜像，文本框与连接线翻了也看不出来）。 */
   flip: boolean;
   /** 旋转 ±90°：有能动的元素。 */
   rotate: boolean;
@@ -202,8 +202,8 @@ export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
     position: movable,
     group: caps.groupActions?.[0] ?? caps.unitCount >= 2,
     grouped: caps.groupActions?.[1] ?? caps.hasGroup,
-    flip: caps.items.some((item) => item.kind === "shape" && !item.locked),
-    rotate: movable,
+    flip: caps.items.some((item) => (item.kind === "shape" || item.kind === "image") && !item.locked && !item.layer_locked),
+    rotate: caps.items.some((item) => !item.locked && !item.layer_locked && !item.protection?.rotation),
     align: movable,
     alignToSelection: movable && caps.unitCount >= 2,
     distribute: movable && caps.unitCount >= 3,

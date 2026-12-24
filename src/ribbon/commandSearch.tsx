@@ -4,6 +4,8 @@ import { booleanActions } from "./booleanActions";
 import { chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
 import { brushState, pasteAvailable, toggleBrush } from "./clipboardTools";
 import { arrangeCaps, clipboardCaps, selectionCaps, canBoolean, canSmartShape, canSaveSymbol, hasSelectableKind, symbolEditCaps } from "@/lib/selectionCaps";
+import { ARRANGE_COMMANDS, canArrange } from "@/lib/arrangeCommands";
+import { shortcutLabel } from "@/lib/styleOptions";
 import { MORE_FORMATS } from "@/lib/export";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -45,6 +47,7 @@ export interface CommandEntry {
   available?: (actions: EditorActions) => boolean;
   checked?: (actions: EditorActions) => boolean;
   shortcut?: string;
+  openMenu?: boolean;
   /** 执行；导航型命令（要用户再选一步的，如主题画廊）只切到所在选项卡，这里留空。 */
   run?: (ctx: CommandContext) => void;
 }
@@ -215,6 +218,15 @@ const COMMANDS: CommandEntry[] = [
     checked: (a) => brushState(a).active,
     run: ({ actions }) => toggleBrush(actions),
   },
+  ...ARRANGE_COMMANDS.map(({ label, shortcut, action }): CommandEntry => ({
+    id: "home." + label,
+    tab: "home",
+    groupKey: "ribbon.groups.arrange",
+    labelKey: "ribbon.menu." + label,
+    shortcut: shortcut && shortcutLabel(shortcut, isMacPlatform()),
+    available: ({ scene }) => canArrange(scene, action),
+    run: ({ actions }) => actions.arrange(action),
+  })),
   {
     id: "home.group",
     shortcut: commandKeys("group"),
@@ -235,6 +247,7 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     id: "home.replaceShape",
+    openMenu: true,
     available: ({ scene }) => arrangeCaps(selectionCaps(scene)).replaceShape,
     tab: "home",
     groupKey: "ribbon.groups.replace",
@@ -242,6 +255,7 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     id: "home.layout",
+    available: ({ scene }) => !!scene?.items.length,
     tab: "home",
     groupKey: "ribbon.groups.arrange",
     labelKey: "autoLayout.title",
@@ -871,7 +885,7 @@ export function CommandSearch({
   context,
 }: {
   /** 执行前先切到命令所在的选项卡。 */
-  onNavigate: (tab: RibbonTabId) => void;
+  onNavigate: (tab: RibbonTabId, menu?: string) => void;
   context: CommandContext;
 }) {
   const { t, i18n } = useTranslation();
@@ -941,10 +955,10 @@ export function CommandSearch({
     if (entry.available && !entry.available(context.actions)) return;
     setQuery("");
     setHighlight(0);
-    if (entry.id !== "symbols.results" && !entry.id.startsWith("file.") && entry.run)
+    if (entry.id !== "symbols.results" && !entry.id.startsWith("file.") && (entry.run || entry.openMenu))
       setRecent(recentCommands.push(entry.id));
     document.querySelector<HTMLElement>("[data-canvas-viewport]")?.focus({preventScroll:true});
-    onNavigate(entry.tab);
+    onNavigate(entry.tab, entry.openMenu ? entry.id : undefined);
     entry.run?.(context);
   };
 

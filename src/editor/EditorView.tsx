@@ -67,9 +67,9 @@ import {
 } from "@/lib/editorActions";
 import { allowsStyle, canEditText, clipboardCaps, selectionCaps } from "@/lib/selectionCaps";
 import { tableSize } from "@/lib/tableSizes";
-import { matchesShortcut, parseLastUsedStyle, type ShortcutId } from "@/lib/styleOptions";
+import { parseLastUsedStyle } from "@/lib/styleOptions";
 import { activeScheme } from "@/lib/themeScheme";
-import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
+import { arrangeShortcut, canArrange } from "@/lib/arrangeCommands";
 import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import {
   clipboardExport,
@@ -219,8 +219,6 @@ const NUDGE_BIG_STEP = 10;
 const TEXT_BOX = { width: 160, height: 40 };
 /** 「查找和替换」跳到命中时，元素离视口四边至少留出的屏幕像素；已经留够了就不滚动。 */
 const REVEAL_INSET_PX = 16;
-/** 功能区按钮与快捷键一次转的角度。 */
-const QUARTER_TURN = 90;
 /** 没套过主题时按默认主题取配色与快速样式。 */
 const DEFAULT_THEME = "default";
 
@@ -247,32 +245,6 @@ function readKeepRatio(): boolean {
   } catch {
     return false;
   }
-}
-
-/**
- * 排列类操作的快捷键 → 动作：层级、锁定、旋转、对齐 / 等间距、翻转（键位表在 `lib/styleOptions.ts`）。
- * `allLocked`：选中的已全部锁定时，「锁定」键是解除锁定。不是表里的键返回 null。
- */
-function arrangeShortcut(event: KeyboardEvent, allLocked: boolean): ArrangeAction | null {
-  const hit = (id: ShortcutId) => matchesShortcut(event, id);
-  if (hit("bringToFront")) return { kind: "reorder", order: "to_front" };
-  if (hit("sendToBack")) return { kind: "reorder", order: "to_back" };
-  if (hit("bringForward")) return { kind: "reorder", order: "forward" };
-  if (hit("sendBackward")) return { kind: "reorder", order: "backward" };
-  if (hit("toggleLock")) return { kind: allLocked ? "unlock" : "lock" };
-  if (hit("rotateClockwise")) return { kind: "rotate", degrees: QUARTER_TURN };
-  if (hit("rotateCounterClockwise")) return { kind: "rotate", degrees: -QUARTER_TURN };
-  if (hit("alignLeft")) return { kind: "align", alignment: "left", target: "selection" };
-  if (hit("alignRight")) return { kind: "align", alignment: "right", target: "selection" };
-  if (hit("alignTop")) return { kind: "align", alignment: "top", target: "selection" };
-  if (hit("alignBottom")) return { kind: "align", alignment: "bottom", target: "selection" };
-  if (hit("alignCenterH")) return { kind: "align", alignment: "center", target: "selection" };
-  if (hit("alignMiddle")) return { kind: "align", alignment: "middle", target: "selection" };
-  // 快捷键是等间隙（不给基准边）
-  if (hit("distributeH")) return { kind: "distribute", axis: "horizontal", target: "selection" };
-  if (hit("flipHorizontal")) return { kind: "flip", horizontal: true };
-  if (hit("flipVertical")) return { kind: "flip", horizontal: false };
-  return null;
 }
 
 /** 重复当前工具（F4）：记在本地，下次打开还是这样。 */
@@ -796,7 +768,7 @@ export function EditorView({
       } else if (arrangeAction) {
         // 排在撤销 / 复制 / 再制之前：Cmd/Ctrl + Shift + C / D 是居中 / 等间距，不能被复制 / 再制抢走
         event.preventDefault();
-        void session.arrange(arrangeAction, zoom);
+        if (canArrange(session.scene, arrangeAction)) void session.arrange(arrangeAction, zoom);
       } else if (matchesEditorShortcut(event, "undo", mac)) {
         event.preventDefault();
         void session.undo(zoom);
@@ -822,7 +794,8 @@ export function EditorView({
         matchesEditorShortcut(event, "ungroup", mac)
       ) {
         event.preventDefault();
-        void session.arrange({ kind: event.shiftKey ? "ungroup" : "group" }, zoom);
+        const kind = event.shiftKey ? "ungroup" : "group";
+        if (canArrange(session.scene, { kind })) void session.arrange({ kind }, zoom);
       } else if (formatField) {
         // 文字格式快捷键（Cmd / Ctrl + B / I / U）：作用于选中元素的整段文字。全部选中元素都开着
         // 才关，否则开（混合态按一下全开，再按一下全关）
@@ -1939,7 +1912,7 @@ export function EditorView({
             ) : railActive === "text" ? (
               <TextPane />
             ) : railActive==="symbols"? (
-              <LibraryPane search={symbolSearch} onSearchHandled={()=>setSymbolSearch(null)} onStructure={role=>{const {x,y}=placeAtVisibleCenter(0,0);void session.arrange({kind:"structure",action:{kind:"symbol",role,at:{x,y}}},zoom)}} onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
+              <LibraryPane catalogState={session.catalogState} search={symbolSearch} onSearchHandled={()=>setSymbolSearch(null)} onStructure={role=>{const {x,y}=placeAtVisibleCenter(0,0);void session.arrange({kind:"structure",action:{kind:"symbol",role,at:{x,y}}},zoom)}} onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
           <StructureProvider scene={scene}>
           <div data-editor-stage="" data-dock-bottom={dockBelow || undefined} className="relative flex min-w-0 flex-1 flex-col">

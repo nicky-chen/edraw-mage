@@ -1771,13 +1771,10 @@ describe("编辑会话接线", () => {
       );
     }
 
+    mocks.arrangeElements.mockClear();
     fireEvent.keyDown(window, { key: "g", metaKey: true });
-    expect(mocks.arrangeElements).toHaveBeenLastCalledWith({ action: { kind: "group" }, zoom: 1 });
     fireEvent.keyDown(window, { key: "g", metaKey: true, shiftKey: true });
-    expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
-      action: { kind: "ungroup" },
-      zoom: 1,
-    });
+    expect(mocks.arrangeElements).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -5026,6 +5023,10 @@ describe("设置 / 操作指南 / 放映", () => {
         // 把每种按法拆成按键事件：mod = ⌘ / Ctrl，shift = Shift
         const keys = combo.filter((token) => token !== "mod" && token !== "shift");
         expect(keys, `${row.id} 的组合里只能有一个主键`).toHaveLength(1);
+        if (row.id === "group" || row.id === "ungroup") {
+          // 当前只选了一个未成组的矩形，按键会被拦下。合法选区另测。
+          mocks.arrangeElements.mockClear();
+        }
         const unhandled = fireEvent.keyDown(window, {
           key: keyOf[keys[0]] ?? keys[0].toUpperCase(),
           metaKey: combo.includes("mod"),
@@ -5055,10 +5056,8 @@ describe("设置 / 操作指南 / 放映", () => {
             break;
           case "group":
           case "ungroup":
-            expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
-              action: { kind: row.id },
-              zoom: 1,
-            });
+            expect(unhandled).toBe(false);
+            expect(mocks.arrangeElements).not.toHaveBeenCalled();
             break;
           case "nudge":
           case "nudgeBig": {
@@ -5249,9 +5248,14 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
   });
 
   it("排列快捷键：逐个触发对应的排列命令", async () => {
-    await openEditor(selected());
+    const ids = ["e1", "e2", "e3"];
+    await openEditor(selected({
+      items: ids.map((id, i) => ({ ...sceneWithRect().items[0], id, x: 120 * i })),
+      selection: { ...selectionOfRect, ids },
+    }));
     const mod = { metaKey: true };
     const table: Array<[string, KeyboardEventInit, unknown]> = [
+      ["组合", { key: "g", ...mod }, { kind: "group" }],
       ["上移一层", { key: "]", ...mod }, { kind: "reorder", order: "forward" }],
       ["下移一层", { key: "[", ...mod }, { kind: "reorder", order: "backward" }],
       ["置于顶层", { key: "]", ...mod, shiftKey: true }, { kind: "reorder", order: "to_front" }],
@@ -5311,7 +5315,11 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
   });
 
   it("排列快捷键不抢已有的键：再制 / 取消组合 / 复制 / 撤销 / 微调照旧；没选中、焦点在输入框里时不触发", async () => {
-    const view = await openEditor(selected());
+    const ids = ["e1", "e2"];
+    const view = await openEditor(selected({
+      items: ids.map((id, i) => ({ ...sceneWithRect().items[0], id, group_id: "g", x: 120 * i })),
+      selection: { ...selectionOfRect, ids, group_actions: [false, true] },
+    }));
     fireEvent.keyDown(window, { key: "d", metaKey: true });
     expect(mocks.arrangeElements).not.toHaveBeenCalled();
     expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action: "duplicate", zoom: 1 });

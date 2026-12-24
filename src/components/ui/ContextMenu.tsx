@@ -191,6 +191,7 @@ function MenuRow({
     <button
       type="button"
       role={checkbox ? "menuitemcheckbox" : "menuitem"}
+      aria-description={row.shortcut}
       aria-disabled={disabled || undefined}
       aria-checked={checkbox ? row.checked : undefined}
       aria-haspopup={submenu ? "menu" : undefined}
@@ -242,7 +243,7 @@ function MenuRow({
         </span>
       )}
       <span className="whitespace-nowrap">{row.label}</span>
-      {row.shortcut && <span className="ml-auto pl-6 text-tertiary">{row.shortcut}</span>}
+      {row.shortcut && <span aria-hidden="true" className="ml-auto pl-6 text-tertiary">{row.shortcut}</span>}
       {submenu && (
         <span className={cn("flex pl-1.5", !row.shortcut && "ml-auto pl-6")}>
           <Icon name="chevronRight" size={10} className="text-tertiary" />
@@ -349,7 +350,7 @@ function MenuLevel({
   // 键盘：↑ ↓ Home End 移动、→ 展开子菜单、← 收回上一级、Enter / Space 激活、Esc 关最上面的一层。
   // 挂在 document 的捕获阶段并截断传播：菜单开着时方向键不会变成编辑器的微调、Esc 不会清掉选择。
   // 只认落在本层里的按键——子菜单是独立的一层，各有各的处理。
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const root = rootRef.current;
       const active = document.activeElement;

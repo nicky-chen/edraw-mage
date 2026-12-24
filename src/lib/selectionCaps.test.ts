@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { ARRANGE_COMMANDS, arrangeShortcut, canArrange } from "./arrangeCommands";
+import { SHORTCUTS } from "./styleOptions";
 import { selectionTextStyles } from "./editorActions";
 import { allowsStyle, arrangeCaps, quickStyleKind, selectionCaps, styleCaps } from "./selectionCaps";
 import type { RenderItem } from "./types/bindings/RenderItem";
@@ -325,4 +327,30 @@ it("文字开关忽略锁定图形，只有只读对象时仍显示其原值", (
   const edit = shape({ id: "edit", text_style: { bold: true } as RenderItem["text_style"] });
   expect(selectionTextStyles(sceneOf([readOnly, edit]))).toEqual([{ bold: true }]);
   expect(selectionTextStyles(sceneOf([readOnly]))).toEqual([{ bold: false }]);
+});
+
+it("每个排列键与对应搜索命令提交相同参数，锁定按状态切换", () => {
+  expect(new Set(ARRANGE_COMMANDS.flatMap(c => c.shortcut ?? []))).toEqual(new Set(Object.keys(SHORTCUTS)));
+  for (const { action, shortcut } of ARRANGE_COMMANDS) {
+    if (!shortcut) continue;
+    const spec = SHORTCUTS[shortcut];
+    const event = { key: spec.key, shiftKey: "shift" in spec, altKey: false, metaKey: true, ctrlKey: false };
+    expect(arrangeShortcut(event, action.kind === "unlock")).toEqual(action);
+  }
+});
+
+it("单张图片可以翻转，锁定图片与禁止旋转的形状不开放相应命令", () => {
+  const flip = { kind: "flip", horizontal: true } as const;
+  expect(canArrange(sceneOf([shape({ kind: "image" })]), flip)).toBe(true);
+  expect(canArrange(sceneOf([shape({ kind: "image", locked: true })]), flip)).toBe(false);
+  const guarded = shape({ protection: { rotation: true } as RenderItem["protection"] });
+  expect(canArrange(sceneOf([guarded]), { kind: "rotate", degrees: 90 })).toBe(false);
+});
+
+it("单组选区与层级边界不派发无效命令", () => {
+  const scene = sceneOf([shape({ group_id: "g" }), shape({ id: "b", group_id: "g" })]);
+  scene.selection!.can_raise = false;
+  expect(canArrange(scene, { kind: "reorder", order: "forward" })).toBe(false);
+  expect(canArrange(scene, { kind: "align", alignment: "top", target: "selection" })).toBe(false);
+  expect(canArrange(scene, { kind: "align", alignment: "top", target: "page" })).toBe(true);
 });

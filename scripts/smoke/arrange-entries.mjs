@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { launchSmokeBrowser } from "./browser.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
+
+const browser = await launchSmokeBrowser();
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+try {
+  for (const lang of ["zh", "zh-TW", "en"]) {
+    const t = JSON.parse(readFileSync("src/i18n/locales/" + lang + ".json", "utf8"));
+    for (const gpu of [false, true])
+      await withBridge(":memory:", async (call, url) => {
+        if (!gpu) await useSvgFixture(call);
+        const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+        const doc = await run("doc_new", { title: "Arrange" });
+        const x = doc.page.width / 2,
+          y = doc.page.height / 2;
+        for (const n of [-1, 0, 1])
+          await run("element_insert", {
+            shape: "rectangle",
+            x: x - 35 + n * 100,
+            y: y - 20 + n * 80,
+            width: 70,
+            height: 40,
+            exact: true,
+          });
+        const original = await run("selection_set", { ids: [] });
+        const p = await browser.newPage({
+          viewport: gpu ? { width: 1100, height: 700 } : { width: 1454, height: 902 },
+          locale: lang === "zh" ? "zh-CN" : lang,
+        });
+        p.setDefaultTimeout(6000);
+        const errors = [],
+          requests = [];
+        p.on("pageerror", (e) => errors.push(e.message));
+        p.on("request", (r) => {
+          if (r.url().endsWith("/ipc/arrange")) requests.push(r.postDataJSON().req.action);
+        });
+        await p.goto(url);
+        await p.locator('[data-doc-id="' + doc.doc.id + '"]').click();
+        const canvas = p.locator("[data-canvas-viewport]");
+        await canvas.waitFor();
+        if (gpu) await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+        const field = p.locator("[data-command-search]");
+        const menu = (id) => p.locator('[data-menu-id="' + id + '"]');
+        const option = (id) => p.locator('[role=option][id$="-home.' + id + '"]');
+        const button = (name, parent = p) =>
+          parent.getByRole("button", { name, exact: true }).first();
+        const keys = (combo) => async () => {
+          await canvas.focus();
+          await p.keyboard.press(mod + "+" + combo);
+        };
+        const act = async (cmd, fn) => {
+          const [r] = await Promise.all([
+            p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+            fn(),
+          ]);
+          assert(r.ok(), await r.text());
+          await p.evaluate(
+            () =>
+              new Promise((done) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => done(true))),
+              ),
+          );
+          return r.json();
+        };
+        const search = async (id, label = t.ribbon.menu[id]) => {
+          await field.fill(label);
+          await option(id).waitFor();
+          if (id !== "replaceShape") assert.equal(await option(id).locator("kbd").count(), 1);
+          await option(id).click();
+        };
+        const clickMiddle = async (right = false) => {
+          const pt = await p.locator("[data-canvas=page]").evaluate(
+            (el, xy) => {
+              const pt = new DOMPoint(...xy).matrixTransform(el.getScreenCTM());
+              return [pt.x, pt.y];
+            },
+            [x, y],
+          );
+          await p.mouse.click(...pt, { button: right ? "right" : "left" });
+        };
+        const all = () => act("selection_all", keys("a"));
+        const panel = p.locator('[data-ribbon-tab="home"]');
+        let expected;
+        for (const [source, fn] of [
+          ["search", () => search("alignLeft")],
+          ["key", keys("Shift+ArrowLeft")],
+          [
+            "toolbar",
+            async () => {
+              await button(t.ribbon.align, p.locator("[data-selection-tools]")).click();
+              await menu("left").click();
+            },
+          ],
+          [
+            "ribbon",
+            async () => {
+              await button(t.ribbon.align, panel).click();
+              await p.getByRole("menuitem", { name: t.ribbon.menu.alignLeft, exact: true }).click();
+            },
+          ],
+          [
+            "context",
+            async () => {
+              await clickMiddle(true);
+              await menu("align").hover();
+              await menu("align-left").click();
+            },
+          ],
+        ]) {
+          const before = await all();
+          const n = requests.length;
+          const after = await act("arrange", fn);
+          assert.equal(requests.length, n + 1, source);
+          assert.deepEqual(requests[n], { kind: "align", alignment: "left", target: "selection" });
+          assert.equal(after.history.undo.length, before.history.undo.length + 1);
+          assert.equal(new Set(after.items.map((i) => i.x)).size, 1);
+          expected ??= after.items;
+          assert.deepEqual(after.items, expected, source);
+          assert.deepEqual((await act("undo", keys("z"))).items, original.items);
+        }
+        await all();
+        const grouped = await act("arrange", keys("g"));
+        const n = requests.length;
+        await keys("Shift+ArrowLeft")();
+        await keys("Shift+d")();
+        await field.fill(t.ribbon.menu.alignLeft);
+        assert.equal(await option("alignLeft").count(), 0);
+        await field.press("Escape");
+        await clickMiddle(true);
+        assert(await menu("align").isDisabled());
+        await p.keyboard.press("Escape");
+        await p.locator("[data-context-menu]").waitFor({ state: "detached" });
+        assert.equal(requests.length, n);
+        assert.deepEqual((await run("scene_get")).history, grouped.history);
+        await act("undo", keys("z"));
+        await all();
+        await act("selection_set", async () => {
+          await canvas.focus();
+          await p.keyboard.press("Escape");
+        });
+        await act("selection_pick", () => clickMiddle());
+        await p.locator("[data-ribbon-collapse]").click();
+        await search("replaceShape", t.ribbon.replaceShape);
+        const picker = p.locator("[data-picker-group]").first();
+        await picker.waitFor();
+        await p.keyboard.press("Escape");
+        await picker.waitFor({ state: "hidden" });
+        assert.deepEqual((await run("scene_get")).items, original.items);
+        await field.fill(t.ribbon.replaceShape);
+        await option("replaceShape").waitFor();
+        await field.press("Enter");
+        const changed = await act("arrange", () => button(t.shape.ellipse, picker).click());
+        assert.equal(changed.items[1].shape, "ellipse");
+        assert.equal(changed.history.undo.length, original.history.undo.length + 1);
+        assert.deepEqual((await act("undo", keys("z"))).items, original.items);
+        assert.deepEqual((await act("redo", keys("Shift+z"))).items, changed.items);
+        assert.deepEqual(errors, []);
+        console.log(lang, gpu ? "GPU" : "SVG", "五入口对齐、单组禁用、折叠选形和撤销重做通过");
+        await p.close();
+      });
+  }
+} finally {
+  await browser.close();
+}

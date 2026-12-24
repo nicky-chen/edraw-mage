@@ -765,6 +765,7 @@
     "importRunOnly": "（未設定符號包目錄，只在本次執行有效）",
     "menuAdd": "新增符號庫…",
     "menuImport": "匯入符號…",
+    "catalogFailed": "無法讀取符號庫",
     "noSymbolResults": "沒有符合的符號",
     "dialogHint": "勾選符號庫並點確定，即可在左側面板加入圖形",
     "dialogTree": "符號庫清單",

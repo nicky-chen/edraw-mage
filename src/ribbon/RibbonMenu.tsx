@@ -147,6 +147,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   iconOnly = false,
   trigger,
   triggerProps,
+  searchCommand,
   onOpen,
   popupClassName,
   keepTriggerFocus = false,
@@ -175,6 +176,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   trigger?: ComponentType<T>;
   /** 给自定义触发器的额外入参（当前值、宽度）。 */
   triggerProps?: Omit<T, keyof RibbonMenuTriggerProps>;
+  searchCommand?: string;
   /** 浮层每次打开时调用（按需取数据，如字体列表）。 */
   onOpen?: () => void;
 }) {
@@ -558,6 +560,7 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   return (
     <div
       ref={rootRef}
+      data-search-command={searchCommand}
       className="relative"
       onKeyDown={(e) => {
         if (

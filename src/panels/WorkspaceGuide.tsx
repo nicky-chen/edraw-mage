@@ -146,7 +146,7 @@ export function WorkspaceGuide({
     if (id === "chart") return button(t("insertMenu.echarts"), () => a.openMaterials("echarts"));
     if (id === "ports") return button(title(id), () => a.setTool("ports"));
     if (id === "layers") return button(title(id), a.openLayers);
-    if (id === "layout") return button(title(id), a.openLayout);
+    if (id === "layout") return a.scene?.items.length ? button(title(id), a.openLayout) : null;
     if (id === "data") return button(title(id), () => a.openPanel("properties"));
     if (id === "connect") return button(title(id), () => a.setTool("connector"));
     if (id === "library") return button(title(id), a.openLibraryDialog);

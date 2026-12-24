@@ -261,10 +261,21 @@ export function Ribbon({
     // 已经临时展开的又是这一页：再点一下收回去
     setPoppedOut((open) => !(open && id === activeTab));
   };
-  /** 搜索执行后切到命令所在的选项卡：动作已经执行，面板不跟着展开。 */
-  const navigateFromSearch = (tab: RibbonTabId) => {
+  // 需要第二步的搜索结果在目标面板挂载后打开原下拉，沿用它的键盘导航和归焦。
+  const [searchMenu, setSearchMenu] = useState<{ id: string }>();
+  useLayoutEffect(() => {
+    if (!searchMenu) return;
+    const trigger = activePanel.current?.querySelector<HTMLButtonElement>(
+      `[data-search-command="${searchMenu.id}"] button[aria-haspopup="menu"]`,
+    );
+    if (!trigger || trigger.disabled) return;
+    trigger.focus();
+    if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
+  }, [searchMenu]);
+  const navigateFromSearch = (tab: RibbonTabId, menu?: string) => {
     setSelfTab(tab);
-    setPoppedOut(false);
+    setSearchMenu(menu ? { id: menu } : undefined);
+    setPoppedOut(collapsed && !!menu);
     onTabChange(tab);
   };
   /** 临时展开时执行了任一动作就收回（选项卡与最小化按钮不算动作）。 */

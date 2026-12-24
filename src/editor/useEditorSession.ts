@@ -130,7 +130,25 @@ export function useEditorSession() {
     sceneIdRef.current = scene?.doc.id ?? null;
   }, [scene]);
 
-  // 主题与符号目录是静态数据：会话建立时各取一次。取不到只是画廊 / 符号库空着，不打扰编辑。
+  const [catalogState, setCatalogState] = useState<"loading" | "ready" | "failed">("loading");
+  const catalogSeq = useRef(0);
+  const loadSymbols = useCallback(async () => {
+    const seq = ++catalogSeq.current;
+    try {
+      const next = await symbolCatalog();
+      if (catalogSeq.current !== seq) return;
+      setSymbols(next);
+      setCatalogState("ready");
+    } catch (error) {
+      if (catalogSeq.current !== seq) return;
+      setCatalogState("failed");
+      throw error;
+    }
+  }, []);
+  const refreshSymbols = useCallback(() => {
+    setCatalogState("loading");
+    return loadSymbols();
+  }, [loadSymbols]);
   useEffect(() => {
     let alive = true;
     themeCatalog()
@@ -138,15 +156,11 @@ export function useEditorSession() {
         if (alive) setThemes(catalog);
       })
       .catch(() => undefined);
-    symbolCatalog()
-      .then((catalog: SymbolGroup[]) => {
-        if (alive) setSymbols(catalog);
-      })
-      .catch(() => undefined);
+    void loadSymbols().catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, []);
+  }, [loadSymbols]);
   // 手势期间的在途控制：单在途请求 + 最新坐标胜出
   const busy = useRef(false);
   const gestureEpoch = useRef(0);
@@ -358,12 +372,11 @@ export function useEditorSession() {
    * 导入符号包（文件的 JSON 文本）。成功后重取符号目录，符号库面板与「形状」菜单随即有它；
    * 失败原样抛出（消息可直接展示），由调用方处理。
    */
-  const refreshSymbols = useCallback(async () => setSymbols(await symbolCatalog()), []);
   const importStencilPack = useCallback(async (json: string) => {
     const report = await stencilImport({ json });
-    setSymbols(await symbolCatalog());
+    await refreshSymbols();
     return report;
-  }, []);
+  }, [refreshSymbols]);
   /** 悬浮「+」快速添加：在来源图形的某个胶点外侧放一个相连的新图形。 */
   const quickAdd = useCallback(
     (source: string, port: number, shape: ShapeKind, zoom: number, branch?: BranchAction) =>
@@ -681,6 +694,7 @@ export function useEditorSession() {
     glueOf,
     importStencilPack,
     refreshSymbols,
+    catalogState,
     page,
     editPorts,
     copyStyle,

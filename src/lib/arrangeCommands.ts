@@ -1,0 +1,102 @@
+import { arrangeCaps, canReorder, selectionCaps } from "./selectionCaps";
+import { matchesShortcut, type ShortcutEvent, type ShortcutId } from "./styleOptions";
+import type { ArrangeAction } from "./types/bindings/ArrangeAction";
+import type { SceneDto } from "./types/bindings/SceneDto";
+
+export const ALIGNMENTS = [
+  ["left", "alignLeft"],
+  ["center", "alignCenterH"],
+  ["right", "alignRight"],
+  ["top", "alignTop"],
+  ["middle", "alignMiddle"],
+  ["bottom", "alignBottom"],
+] as const;
+
+export const REORDERS = [
+  ["to_front", "toFront", "bringToFront"],
+  ["to_back", "toBack", "sendToBack"],
+  ["forward", "forward", "bringForward"],
+  ["backward", "backward", "sendBackward"],
+] as const;
+
+interface Command {
+  label: string;
+  shortcut?: ShortcutId;
+  action: ArrangeAction;
+}
+
+export const ARRANGE_COMMANDS: readonly Command[] = [
+  ...REORDERS.map(([order, label, shortcut]) => ({
+    label,
+    shortcut,
+    action: { kind: "reorder", order } as const,
+  })),
+  ...ALIGNMENTS.map(([alignment, label]) => ({
+    label,
+    shortcut: label,
+    action: { kind: "align", alignment, target: "selection" } as const,
+  })),
+  {
+    label: "distributeH",
+    shortcut: "distributeH",
+    action: { kind: "distribute", axis: "horizontal", target: "selection" },
+  },
+  { label: "distributeV", action: { kind: "distribute", axis: "vertical", target: "selection" } },
+  {
+    label: "flipHorizontal",
+    shortcut: "flipHorizontal",
+    action: { kind: "flip", horizontal: true },
+  },
+  { label: "flipVertical", shortcut: "flipVertical", action: { kind: "flip", horizontal: false } },
+  {
+    label: "rotateClockwise",
+    shortcut: "rotateClockwise",
+    action: { kind: "rotate", degrees: 90 },
+  },
+  {
+    label: "rotateCounterClockwise",
+    shortcut: "rotateCounterClockwise",
+    action: { kind: "rotate", degrees: -90 },
+  },
+  { label: "lock", shortcut: "toggleLock", action: { kind: "lock" } },
+  { label: "unlock", shortcut: "toggleLock", action: { kind: "unlock" } },
+];
+
+// 键位命中与可执行分开判断。禁用时仍须拦截浏览器和其他编辑快捷键。
+export function arrangeShortcut(event: ShortcutEvent, allLocked: boolean) {
+  return ARRANGE_COMMANDS.find(
+    ({ shortcut, action }) =>
+      shortcut &&
+      matchesShortcut(event, shortcut) &&
+      (shortcut !== "toggleLock" || action.kind === (allLocked ? "unlock" : "lock")),
+  )?.action;
+}
+
+export function canArrange(scene: SceneDto | null, action: ArrangeAction) {
+  const selection = selectionCaps(scene);
+  const caps = arrangeCaps(selection);
+  switch (action.kind) {
+    case "group":
+      return caps.group;
+    case "ungroup":
+      return caps.grouped;
+    case "lock":
+      return caps.lock && !caps.locked;
+    case "unlock":
+      return caps.lock && caps.locked;
+    case "reorder":
+      return caps.position && canReorder(scene, action.order);
+    case "flip":
+      return caps.flip;
+    case "rotate":
+      return caps.rotate;
+    case "align":
+      return action.target === "page" ? caps.align : caps.alignToSelection;
+    case "distribute":
+      return caps.distribute;
+    case "replace_shape":
+      return caps.replaceShape;
+    default:
+      return false;
+  }
+}

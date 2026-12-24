@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge, useSvgFixture } from "./bridge.mjs";
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 try {
   for (const [lang, width] of [
     ["zh", 1454],
@@ -34,6 +34,16 @@ try {
       const field = p.getByRole("searchbox", { name: z.library.search });
       const symbols = p.locator("aside button[data-symbol-id]");
       const status = () => p.locator("aside").getByRole("status");
+      let release;
+      const pending = new Promise(resolve => { release = resolve; });
+      let reads = 0;
+      await p.route("**/ipc/symbol_catalog", async route => {
+        if (++reads === 1) {
+          await pending;
+          return route.abort();
+        }
+        await route.continue();
+      });
       await p.goto(url);
       await p.locator('[data-doc-id="' + doc.doc.id + '"]').click();
       await field.waitFor();
@@ -49,6 +59,14 @@ try {
           ),
       );
       await scope("used");
+      await status().filter({ hasText: z.rail.loading }).waitFor();
+      assert.equal(await p.getByText(z.studio.emptyUsed).count(), 0);
+      release();
+      const failed = p.locator("aside").getByRole("alert").filter({ hasText: z.library.catalogFailed });
+      await b(z.start.retry, failed).click();
+      await symbols.first().waitFor();
+      assert.equal(reads, 2);
+      assert.deepEqual((await scene()).history, doc.history);
       const expected = [
         ...new Set(doc.items.filter((i) => i.kind === "shape").map((i) => i.stencil ?? i.shape)),
       ];

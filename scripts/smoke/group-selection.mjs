@@ -191,11 +191,17 @@ try {
       await select(b2, [b2.id]);
       const button = (name) => p.getByRole("button", { name, exact: true });
       assert(await button("组合").isDisabled());
+      let invalid = 0;
+      const watch = (r) => { if (r.url().endsWith("/ipc/arrange")) invalid++; };
+      p.on("request", watch);
       for (const shortcut of ["+g", "+Shift+g"]) {
-        const guarded = await key("arrange", mod + shortcut);
+        await p.keyboard.press(mod + shortcut);
+        const guarded = await call("scene_get", { zoom: 1 });
         assert.deepEqual(guarded.items, grid.items);
         assert.deepEqual(guarded.history, beforeGrouping.history);
       }
+      p.off("request", watch);
+      assert.equal(invalid, 0);
       await button("大小").click();
       await p.getByRole("combobox", { name: "单位", exact: true }).selectOption("pt");
       const field = (name) => p.getByRole("textbox", { name, exact: true });

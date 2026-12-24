@@ -766,6 +766,7 @@
     },
     "menuAdd": "添加符号库…",
     "menuImport": "导入符号…",
+    "catalogFailed": "符号库读取失败",
     "noSymbolResults": "没有匹配的符号",
     "dialogHint": "勾选符号库并点确定，即可在左侧面板添加图形",
     "dialogTree": "符号库列表",

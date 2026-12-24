@@ -765,6 +765,7 @@
     "importRunOnly": "(no symbol pack folder is set, so it only lasts for this session)",
     "menuAdd": "Add libraries…",
     "menuImport": "Import symbols…",
+    "catalogFailed": "Could not load the symbol library",
     "noSymbolResults": "No matching symbols",
     "dialogHint": "Check the libraries and click OK to add their shapes to the left panel",
     "dialogTree": "Library list",

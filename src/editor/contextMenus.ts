@@ -2,15 +2,14 @@ import { commandKeys } from "@/lib/shortcuts";
 import {pasteCaps, allowsStyle, canEditText, clipboardCaps, arrangeCaps, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
 import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
-import type { Alignment } from "@/lib/types/bindings/Alignment";
+import { ALIGNMENTS, REORDERS } from "@/lib/arrangeCommands";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
-import { ARROWHEADS } from "@/lib/styleOptions";
+import { ARROWHEADS, shortcutLabel as arrangeKeys, type ShortcutId } from "@/lib/styleOptions";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { ElementKindTag } from "@/lib/types/bindings/ElementKindTag";
-import type { Reorder } from "@/lib/types/bindings/Reorder";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 
@@ -131,22 +130,6 @@ function pasteMenu({ scene, actions, t, mod, canPaste, at }: Pick<CanvasMenuCont
   };
 }
 
-const ALIGNMENTS: Array<[Alignment, string]> = [
-  ["left", "alignLeft"],
-  ["center", "alignCenterH"],
-  ["right", "alignRight"],
-  ["top", "alignTop"],
-  ["middle", "alignMiddle"],
-  ["bottom", "alignBottom"],
-];
-
-const REORDERS: Array<[Reorder, string]> = [
-  ["to_front", "toFront"],
-  ["to_back", "toBack"],
-  ["forward", "forward"],
-  ["backward", "backward"],
-];
-
 const CONNECTOR_KINDS: ConnectorKind[] = ["orthogonal", "curved", "straight"];
 
 /**
@@ -177,16 +160,18 @@ export function buildElementMenu({
     label: string,
     action: ArrangeAction,
     disabled = false,
+    key?: ShortcutId,
   ): MenuItem => ({
     kind: "item",
     id,
     label,
     disabled: locked || disabled,
+    shortcut: key ? arrangeKeys(key, mod === "⌘") : action.kind === "group" || action.kind === "ungroup" ? commandKeys(action.kind, mod === "⌘") : undefined,
     onPick: () => actions.arrange(action),
   });
   const reorderItems = (): MenuItem[] =>
-    REORDERS.map(([order, key]) =>
-      arrangeItem(`reorder-${order}`, t(`ribbon.menu.${key}`), { kind: "reorder", order },!canReorder(scene,order)),
+    REORDERS.map(([order, key, shortcut]) =>
+      arrangeItem(`reorder-${order}`, t(`ribbon.menu.${key}`), { kind: "reorder", order }, !canReorder(scene, order), shortcut),
     );
   const choice = <T extends string>(
     id: string,
@@ -249,7 +234,7 @@ export function buildElementMenu({
     id: "replace-shape",
     label: t("ribbon.replaceShape"),
     icon: "replaceShape",
-    disabled: locked,
+    disabled: locked || !grouping.replaceShape,
     items: actions.symbols
       .filter((group) => group.symbols.length > 0)
       .map((group) => ({
@@ -339,7 +324,7 @@ export function buildElementMenu({
           arrangeItem("pack-"+mode,t(`autoLayout.mode.${mode}`),{kind:"pack_container",mode},selection.members!.length<2)),
       ],
     },
-    actions.openLayout&&{kind:"item",id:"layout",label:t("autoLayout.title"),onPick:actions.openLayout,disabled:locked||ids.length<2},
+    actions.openLayout&&{kind:"item",id:"layout",label:t("autoLayout.title"),onPick:actions.openLayout,disabled: !scene.items.length},
     actions.openAi && {
       kind:"submenu",id:"local-ai",label:t("tabs.ai"),
       items: (["agent","diagram","analyze","rewrite","cutout","erase","enhance","ocr"] as const).map(task=>({
@@ -386,13 +371,13 @@ export function buildElementMenu({
       id: "align",
       label: t("ribbon.align"),
       icon: "align",
-      disabled: locked || ids.length < 2,
+      disabled: locked || !grouping.alignToSelection,
       items: ALIGNMENTS.map(([alignment, key]) =>
         arrangeItem(`align-${alignment}`, t(`ribbon.menu.${key}`), {
           kind: "align",
           alignment,
           target: "selection",
-        }),
+        }, !grouping.alignToSelection, key),
       ),
     },
     {
@@ -400,16 +385,16 @@ export function buildElementMenu({
       id: "flip",
       label: t("ribbon.flip"),
       icon: "flip",
-      disabled: locked || allOf("text", "connector"),
+      disabled: locked || !grouping.flip,
       items: [
         arrangeItem("flip-horizontal", t("ribbon.menu.flipHorizontal"), {
           kind: "flip",
           horizontal: true,
-        }),
+        }, !grouping.flip, "flipHorizontal"),
         arrangeItem("flip-vertical", t("ribbon.menu.flipVertical"), {
           kind: "flip",
           horizontal: false,
-        }),
+        }, !grouping.flip, "flipVertical"),
       ],
     },
     {
@@ -417,10 +402,10 @@ export function buildElementMenu({
       id: "rotate",
       label: t("ribbon.rotate"),
       icon: "rotate",
-      disabled: locked,
+      disabled: locked || !grouping.rotate,
       items: [
-        arrangeItem("rotate-right", t("ribbon.menu.rotateClockwise"), { kind: "rotate", degrees: 90 }),
-        arrangeItem("rotate-left", t("ribbon.menu.rotateCounterClockwise"), { kind: "rotate", degrees: -90 }),
+        arrangeItem("rotate-right", t("ribbon.menu.rotateClockwise"), { kind: "rotate", degrees: 90 }, !grouping.rotate, "rotateClockwise"),
+        arrangeItem("rotate-left", t("ribbon.menu.rotateCounterClockwise"), { kind: "rotate", degrees: -90 }, !grouping.rotate, "rotateCounterClockwise"),
       ],
     },
     menuSeparator,
@@ -454,6 +439,7 @@ export function buildElementMenu({
           id: "unlock",
           label: t("ribbon.menu.unlock"),
           icon: "lock",
+          shortcut: arrangeKeys("toggleLock", mod === "⌘"),
           disabled: !grouping.lock,
           onPick: () => actions.arrange({ kind: "unlock" }),
         }
@@ -462,7 +448,8 @@ export function buildElementMenu({
           id: "lock",
           label: t("ribbon.menu.lock"),
           icon: "lock",
-          disabled: false,
+          shortcut: arrangeKeys("toggleLock", mod === "⌘"),
+          disabled: !grouping.lock,
           onPick: () => actions.arrange({ kind: "lock" }),
         },
     menuSeparator,

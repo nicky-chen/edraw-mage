@@ -1,3 +1,6 @@
+import { isMacPlatform } from "@/lib/shortcuts";
+import { shortcutLabel } from "@/lib/styleOptions";
+import { ALIGNMENTS } from "@/lib/arrangeCommands";
 import { useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -77,14 +80,6 @@ function Tool({ compact, icon: Icon, label, run, menu, disabled, active }: ToolP
   );
 }
 
-const alignments = [
-  ["left", "alignLeft"],
-  ["center", "alignCenterH"],
-  ["right", "alignRight"],
-  ["top", "alignTop"],
-  ["middle", "alignMiddle"],
-  ["bottom", "alignBottom"],
-] as const;
 
 export function SelectionToolbar({
   scene,
@@ -211,10 +206,11 @@ export function SelectionToolbar({
         icon={AlignStartVertical}
         label={t("ribbon.align")}
         disabled={!actions.alignToSelection}
-        menu={alignments.map(([alignment, key]) => ({
+        menu={ALIGNMENTS.map(([alignment, key]) => ({
           kind: "item",
           id: alignment,
           label: t(`ribbon.menu.${key}`),
+          shortcut: shortcutLabel(key, isMacPlatform()),
           onPick: () => a.arrange({ kind: "align", alignment, target: "selection" }),
         }))}
       />

@@ -11,11 +11,15 @@ async function decode(ext, bytes) {
     const svg = decodeURIComponent(
       bytes.toString().match(/data:image\/svg\+xml;charset=utf-8,([^"]+)/)[1],
     );
-    return decode("svg", Buffer.from(svg));
+    // 网页内嵌 SVG 仍使用画布坐标，无单位长度按两倍像素采样。
+    assert(!svg.includes("asset:"));
+    return render("rsvg-convert", ["--zoom=2"], Buffer.from(svg));
   }
   if (ext === "svg") {
     assert(!bytes.includes("asset:"));
-    return render("rsvg-convert", ["--dpi-x=144", "--dpi-y=144", "--zoom=2"], bytes);
+    // 独立文件的 pt 在 144 dpi 下已是两倍，不能再叠加 zoom。
+    assert.match(bytes.toString(), /<svg\b[^>]*width="[\d.]+pt"[^>]*height="[\d.]+pt"/);
+    return render("rsvg-convert", ["--dpi-x=144", "--dpi-y=144"], bytes);
   }
   if (["docx", "xlsx", "pptx", "vsdx"].includes(ext)) {
     const zip = await JSZip.loadAsync(bytes, { checkCRC32: true });

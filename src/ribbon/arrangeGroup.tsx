@@ -1,3 +1,5 @@
+import { isMacPlatform as isMac, commandKeys } from "@/lib/shortcuts";
+import { ALIGNMENTS } from "@/lib/arrangeCommands";
 import { preferences } from "@/preferences";
 import { useState, type PointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -42,7 +44,7 @@ import { RibbonGroup } from "./RibbonControls";
 import { RibbonMenu, menuSeparator, useCloseRibbonMenu } from "./RibbonMenu";
 import { ProtectionList } from "./protectionList";
 import { SymbolPicker } from "./SymbolPicker";
-import { DistributeIcon, Glyph, PopupBody, SplitMenu, type GlyphName } from "./styleMenus";
+import { DistributeIcon, Glyph, PopupBody, SplitMenu } from "./styleMenus";
 
 /**
  * 「开始」选项卡的排列组：两行四列——位置 / 组合 / 翻转 / 旋转，对齐 / 大小 / 锁定 / 替换形状，
@@ -52,9 +54,6 @@ import { DistributeIcon, Glyph, PopupBody, SplitMenu, type GlyphName } from "./s
 
 /** 功能区按钮一次转 90°。 */
 const QUARTER_TURN = 90;
-
-/** 快捷键提示按平台写：Mac 用符号。 */
-const isMac = () => typeof navigator !== "undefined" && /mac/i.test(navigator.platform ?? "");
 
 /** 宫格里的一个图标按钮。 */
 function GridButton({
@@ -100,16 +99,6 @@ function FieldSet({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** 六个对齐方向：对齐方式、词条 `ribbon.menu.<id>`、自绘图标名。 */
-const ALIGNMENTS: readonly [Alignment, string, GlyphName][] = [
-  ["left", "alignLeft", "alignLeft"],
-  ["center", "alignCenterH", "alignCenterH"],
-  ["right", "alignRight", "alignRight"],
-  ["top", "alignTop", "alignTop"],
-  ["middle", "alignMiddle", "alignMiddle"],
-  ["bottom", "alignBottom", "alignBottom"],
-];
-
 /** 等距分布：每个轴向依次为开头、中线、末端、等间隙。 */
 const DISTRIBUTE: readonly [DistributeAxis, DistributeBasis | undefined, string, string][] = [
   ["horizontal", "start", "distributeH", "distributeByLeft"],
@@ -152,14 +141,14 @@ function AlignPopup({
     <PopupBody className="flex flex-col gap-3 px-2 py-1.5 text-menu">
       <FieldSet title={m("alignSection")}>
         <div className="arrange-grid grid grid-cols-3 gap-y-1">
-          {ALIGNMENTS.map(([alignment, id, glyph]) => (
+          {ALIGNMENTS.map(([alignment, id]) => (
             <GridButton
               key={id}
               label={m(id)}
               disabled={page ? !caps.align : !caps.alignToSelection}
               onPick={() => onAlign(alignment, target)}
             >
-              <Glyph name={glyph} />
+              <Glyph name={id} />
             </GridButton>
           ))}
         </div>
@@ -604,12 +593,14 @@ export function ArrangeGroup() {
           items={[
             {
               label: m("group"),
+              shortcut: commandKeys("group"),
               icon: "group",
               disabled: !caps.group,
               onPick: () => arrange({ kind: "group" }),
             },
             {
               label: m("ungroup"),
+              shortcut: commandKeys("ungroup"),
               icon: "ungroup",
               active: caps.grouped,
               disabled: !caps.grouped,
@@ -713,6 +704,7 @@ export function ArrangeGroup() {
           items={[
             {
               label: m("lock"),
+              shortcut: key("toggleLock"),
               iconNode: <Glyph name="lock" />,
               active: caps.locked,
               disabled: caps.locked,
@@ -720,6 +712,7 @@ export function ArrangeGroup() {
             },
             {
               label: m("unlock"),
+              shortcut: key("toggleLock"),
               iconNode: <Glyph name="unlock" />,
               disabled: !anyLocked,
               onPick: () => arrange({ kind: "unlock" }),
@@ -735,6 +728,7 @@ export function ArrangeGroup() {
           />
         </SplitMenu>
         <RibbonMenu
+          searchCommand="home.replaceShape"
           icon="replaceShape"
           label={b("replaceShape")}
           description={h("replaceShape")}
