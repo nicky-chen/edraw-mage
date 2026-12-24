@@ -1,3 +1,4 @@
+import { revealMenuEntry } from "./menuNavigation";
 import { hoverRow } from "./branchHover";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -47,19 +48,24 @@ export function RibbonBranch({
       popup.style.top =
         Math.max(8, Math.min(bounds.top - 4, window.innerHeight - popup.offsetHeight - 8)) + "px";
     };
-    position();
+    const resizeMenu = () => {
+      position();
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && popup.contains(focused)) revealMenuEntry(popup, focused);
+    };
+    resizeMenu();
     // 父层的固定、拖动和贴边直接改行内样式，未必会触发窗口滚动或缩放。
     const movement = new MutationObserver(position);
     movement.observe(menu, { attributes: true, attributeFilter: ["style"] });
-    const resize = new ResizeObserver(position);
+    const resize = new ResizeObserver(resizeMenu);
     resize.observe(menu);
     resize.observe(popup);
-    window.addEventListener("resize", position);
+    window.addEventListener("resize", resizeMenu);
     window.addEventListener("scroll", position, true);
     return () => {
       movement.disconnect();
       resize.disconnect();
-      window.removeEventListener("resize", position);
+      window.removeEventListener("resize", resizeMenu);
       window.removeEventListener("scroll", position, true);
     };
   }, [visible]);

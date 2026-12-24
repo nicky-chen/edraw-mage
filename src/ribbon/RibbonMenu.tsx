@@ -1,3 +1,4 @@
+import { pageEntry, revealMenuEntry } from "./menuNavigation";
 import { cancelBranchHover, followBranch } from "./branchHover";
 import { createPortal } from "react-dom";
 import type { RibbonTabId } from "@/lib/editorActions";
@@ -316,8 +317,12 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     const resize = () => {
       keepInside();
       const focused = document.activeElement;
-      if (focused instanceof HTMLElement && popup.contains(focused) && !focused.closest("[data-cascade]")) {
-        focused.scrollIntoView?.({ block:"nearest", inline:"nearest" });
+      if (focused instanceof HTMLElement && popup.contains(focused)) {
+        const branch = focused.closest("[data-cascade]");
+        if (branch) {
+          const row = branch.parentElement?.querySelector<HTMLElement>(":scope > button");
+          if (row) revealMenuEntry(popup, row);
+        } else focused.scrollIntoView?.({ block:"nearest", inline:"nearest" });
       }
     };
     resize();
@@ -342,7 +347,9 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const key = event.key;
     if (key !== "Escape") event.stopPropagation();
-    if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
+    const paging = key === "PageDown" || key === "PageUp";
+    if (event.defaultPrevented || (paging && (event.altKey || event.ctrlKey || event.metaKey))) return;
+    if (!paging && key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
 
     if (
       event.target instanceof Element &&
@@ -357,6 +364,11 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     if (entries.length === 0) return;
     event.preventDefault();
     const current = entries.indexOf(document.activeElement as HTMLElement);
+    if (paging) {
+      const menu = branch ?? event.currentTarget;
+      pageEntry(entries, current, menu.clientHeight, key === "PageDown" ? 1 : -1).focus();
+      return;
+    }
     const last = entries.length - 1;
     const next =
       key === "Home"
