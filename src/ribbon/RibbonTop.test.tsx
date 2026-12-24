@@ -460,7 +460,7 @@ describe("功能区顶部 · 命令搜索", () => {
     fireEvent.keyDown(input,{key:"Enter"});
     expect(view.actions.openFormula).toHaveBeenCalledOnce();
   });
-  it("搜索打开拼写检查，智能形状只在引擎允许编辑时启动", async () => {
+  it("搜索打开拼写检查，智能形状支持空选区创建和选区编辑", async () => {
     const view = renderRibbon();
     const execute = async (value: string) => {
       fireEvent.change(search(), {target:{value}});
@@ -470,7 +470,7 @@ describe("功能区顶部 · 命令搜索", () => {
     await execute("拼写检查");
     expect(view.actions.openSpelling).toHaveBeenCalledOnce();
     await execute("创建智能形状");
-    expect(view.actions.openSmartShape).not.toHaveBeenCalled();
+    expect(view.actions.openSmartShape).toHaveBeenCalledOnce();
     view.unmount();
     const scene = testScene();
     const enabled = renderRibbon({

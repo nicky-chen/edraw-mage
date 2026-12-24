@@ -89,12 +89,12 @@ describe("五个选项卡不留空壳", () => {
     }
   });
 
-  it("禁用项的数量：插入 5、设计 0、视图 0、符号 13、高级 0", () => {
+  it("禁用项的数量：插入 5、设计 0、视图 0、符号 12、高级 0", () => {
     const expected: Record<string, number> = {
       insert: 5,
       design: 0,
       view: 0,
-      symbols: 13,
+      symbols: 12,
       advanced: 0,
     };
     for (const tab of OTHER_TABS) {
@@ -930,7 +930,16 @@ describe("符号选项卡", () => {
     }
   });
 
-  it("空选区布尔操作六项、符号数据、创建智能形状、保存符号禁用", () => {
+  it("空选区可以从图库创建智能形状，已有不合格选区时禁用", () => {
+    const empty = renderTab("symbols");
+    fireEvent.click(screen.getByRole("button", {name: "创建智能形状"}));
+    expect(empty.actions.openSmartShape).toHaveBeenCalledOnce();
+    empty.unmount();
+    renderTab("symbols", { scene: testScene({selection: {ids: ["x"]}}) });
+    expect(screen.getByRole("button", {name: "创建智能形状"})).toBeDisabled();
+  });
+
+  it("空选区布尔操作六项、符号数据、保存符号禁用", () => {
     renderTab("symbols");
     for (const name of [
       "联合",
@@ -940,7 +949,6 @@ describe("符号选项卡", () => {
       "相交",
       "剪除底层",
       "符号数据",
-      "创建智能形状",
       "保存符号",
     ]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();

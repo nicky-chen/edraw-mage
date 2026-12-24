@@ -755,7 +755,7 @@ export function localAi(req: AiRequest) {
   return call<AiReply>("local_ai", { req });
 }
 
-export function smartPreview(req: Extract<ArrangeRequest["action"], { kind: "smart_shape" | "timeline" | "data_map" | "floor" | "precision" }>) {
+export function smartPreview(req: Extract<ArrangeRequest["action"], { kind: "smart_shape" | "smart_insert" | "timeline" | "data_map" | "floor" | "precision" }>) {
   return call<PagePreview | null>("smart_preview", { req });
 }
 import type { StructureProbe } from "./types/bindings/StructureProbe";

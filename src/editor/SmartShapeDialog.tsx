@@ -8,6 +8,7 @@ import { useEditorActions } from "@/lib/editorActions";
 import documentColors from "@/lib/documentColors.json";
 import { smartPreview } from "@/lib/ipc";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
+import type { Point } from "@/lib/types/bindings/Point";
 import type { SmartSelection } from "@/lib/types/bindings/SmartSelection";
 import type { SmartRule } from "@/lib/types/bindings/SmartRule";
 import { SymbolThumb } from "@/components/SymbolThumb";
@@ -32,39 +33,60 @@ const initial: SmartRule = {
   odd: null,
   even: null,
 };
-export function SmartShapeDialog({ info, close }: { info: SmartSelection; close: () => void }) {
+export function SmartShapeDialog({
+  info,
+  center,
+  close,
+}: {
+  info: SmartSelection | null;
+  center: Point;
+  close: () => void;
+}) {
   const { t } = useTranslation();
   const { scene, arrange, symbols } = useEditorActions();
   const [category, setCategory] = useState("");
   const gallery = symbols.find((g) => g.category === category) ?? symbols[0];
-  const creating = !info.rule;
+  const creating = !info?.rule;
+  const minimum = info?.minimum ?? 2;
   type Slot = "repeated" | "main";
-  const [target, setTarget] = useState<Slot>(info.main ? "repeated" : "main");
+  const [target, setTarget] = useState<Slot>(!info || info.main ? "repeated" : "main");
   const [over, setOver] = useState<Slot>();
   const [picked, setPicked] = useState<Partial<Record<Slot, SymbolSummary>>>({});
   const choose = (key: Slot, symbol: SymbolSummary) => {
     setTarget(key);
     setPicked((previous) => ({ ...previous, [key]: symbol }));
   };
-  const [source, setSource] = useState(info.source);
-  const main = source === info.source ? info.main : info.source;
-  const swap = !!main && !info.rule;
-  const [rule, setRule] = useState<SmartRule>(() => info.rule ?? initial);
+  const [source, setSource] = useState(info?.source ?? null);
+  const main = info ? (source === info.source ? info.main : info.source) : null;
+  const swap = !!main && !info?.rule;
+  const [rule, setRule] = useState<SmartRule>(() => info?.rule ?? initial);
   const exchange = () => {
     if (!main || !swap) return;
     setSource(main);
     setPicked(({ main, repeated }) => ({ main: repeated, repeated: main }));
   };
-  const request = useMemo(
-    () => ({
-      kind: "smart_shape" as const,
-      source,
-      rule,
-      repeated_symbol: picked.repeated && splitSymbolId(picked.repeated.id),
-      main_symbol: picked.main && splitSymbolId(picked.main.id),
-    }),
-    [source, rule, picked],
-  );
+  const { x, y } = center;
+  const request = useMemo(() => {
+    const main_symbol = picked.main && splitSymbolId(picked.main.id);
+    const repeated_symbol = picked.repeated && splitSymbolId(picked.repeated.id);
+    if (source !== null)
+      return {
+        kind: "smart_shape" as const,
+        source,
+        rule,
+        repeated_symbol,
+        main_symbol,
+      };
+    return repeated_symbol
+      ? {
+          kind: "smart_insert" as const,
+          at: { x, y },
+          rule,
+          repeated_symbol,
+          main_symbol: main_symbol ?? null,
+        }
+      : null;
+  }, [source, rule, picked, x, y]);
   const [result, setResult] = useState<{
     request: typeof request;
     preview: PagePreview | null;
@@ -72,6 +94,7 @@ export function SmartShapeDialog({ info, close }: { info: SmartSelection; close:
   const current = result?.request === request ? result.preview : undefined;
   const change = (patch: Partial<SmartRule>) => setRule((prev) => ({ ...prev, ...patch }));
   useEffect(() => {
+    if (!request) return;
     let live = true;
     const timer = setTimeout(() => {
       void smartPreview(request)
@@ -167,7 +190,9 @@ export function SmartShapeDialog({ info, close }: { info: SmartSelection; close:
               </span>
             </>
           ) : (
-            <span className="text-xs text-muted-foreground">{t("smart.empty")}</span>
+            <span className="text-xs text-muted-foreground">
+              {t(info ? "smart.empty" : "smart.choose")}
+            </span>
           )}
         </button>
       </div>
@@ -227,7 +252,7 @@ export function SmartShapeDialog({ info, close }: { info: SmartSelection; close:
   };
   return (
     <Modal
-      title={info.rule ? t("smart.edit") : t("ribbon.smartShape")}
+      title={info?.rule ? t("smart.edit") : t("ribbon.smartShape")}
       onClose={close}
       className={cn(creating ? "w-full max-w-5xl" : "w-dialog-w max-w-full", "max-h-full")}
     >
@@ -262,10 +287,11 @@ export function SmartShapeDialog({ info, close }: { info: SmartSelection; close:
               variant="outline"
               onClick={() => {
                 setPicked({});
-                setSource(info.source);
+                setSource(info?.source ?? null);
+                setTarget(!info || info.main ? "repeated" : "main");
               }}
             >
-              {t("smart.reset")}
+              {t(info ? "smart.reset" : "smart.clear")}
             </Button>
           </aside>
         )}
@@ -301,11 +327,9 @@ export function SmartShapeDialog({ info, close }: { info: SmartSelection; close:
           </div>
           <div className="flex flex-wrap items-stretch gap-5">
             <div className="flex w-60 flex-col gap-3">
-              {number("count", info.minimum, 64)}
-              {info.minimum > 2 && (
-                <p className="text-xs text-muted-foreground">
-                  {t("smart.limit", { n: info.minimum })}
-                </p>
+              {number("count", minimum, 64)}
+              {minimum > 2 && (
+                <p className="text-xs text-muted-foreground">{t("smart.limit", { n: minimum })}</p>
               )}
               {grid && number("columns", 1, 64)}
               {arc ? (
@@ -324,7 +348,7 @@ export function SmartShapeDialog({ info, close }: { info: SmartSelection; close:
                 {rule.layout === "linear" && flag("vertical")}
                 {flag("reverse")}
               </div>
-              {info.can_fill && (
+              {(info?.can_fill ?? true) && (
                 <div className="flex flex-wrap gap-3 border-t pt-3">
                   {color("odd", documentColors.smartShape.odd)}
                   {color("even", documentColors.smartShape.even)}
@@ -332,12 +356,12 @@ export function SmartShapeDialog({ info, close }: { info: SmartSelection; close:
               )}
             </div>
             <div className="flex h-56 min-w-48 flex-1 items-center justify-center rounded-md border bg-secondary p-2 text-muted-foreground">
-              {current === null ? (
+              {!request ? (
+                <p role="status">{t("smart.required")}</p>
+              ) : current === null ? (
                 <p role="alert">{t("smart.failed")}</p>
               ) : (
-                result?.preview && (
-                  <MermaidPreview preview={result.preview} label={t("smart.preview")} />
-                )
+                current && <MermaidPreview preview={current} label={t("smart.preview")} />
               )}
             </div>
           </div>
@@ -350,6 +374,7 @@ export function SmartShapeDialog({ info, close }: { info: SmartSelection; close:
         <Button
           disabled={!current}
           onClick={() => {
+            if (!request || !current) return;
             arrange(request);
             close();
           }}

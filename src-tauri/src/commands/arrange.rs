@@ -158,8 +158,11 @@ pub fn handle_smart_preview(
         .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
     let mut page = active_page(editor)?.clone();
     match req {
-        ArrangeAction::Precision { at, data } => {
-            let changes = crate::engine::precision::plan(&page, at, data)?;
+        ArrangeAction::SmartInsert { .. } | ArrangeAction::Precision { .. } => {
+            let (changes, _) = plan_arrange(editor, &page, req)?;
+            if changes.is_empty() {
+                return Ok(None);
+            }
             ops::apply_elements(&mut page.elements, &changes.elements);
             page.elements
                 .retain(|e| changes.elements.iter().any(|c| c.id == e.base().id));
@@ -438,6 +441,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                 | ArrangeAction::DataMap { .. }
                 | ArrangeAction::Floor { .. }
                 | ArrangeAction::Precision { .. }
+                | ArrangeAction::SmartInsert { .. }
         );
         let structured = matches!(
             req.action,
@@ -690,6 +694,25 @@ fn plan_arrange(
         .collect();
     let change = match action {
         ArrangeAction::Precision { at, data } => crate::engine::precision::plan(page, at, data)?,
+        ArrangeAction::SmartInsert {
+            at,
+            ref rule,
+            ref repeated_symbol,
+            ref main_symbol,
+        } => {
+            if !editor.selection.is_empty() {
+                ops::ChangeSet::default()
+            } else {
+                crate::engine::smart_shape::insert(
+                    page,
+                    at,
+                    rule.clone(),
+                    repeated_symbol,
+                    main_symbol.as_ref(),
+                )
+                .unwrap_or_default()
+            }
+        }
         ArrangeAction::Floor {
             ref id,
             at,
@@ -2009,6 +2032,54 @@ mod tests {
                 even: None,
             },
         }
+    }
+
+    #[test]
+    fn smart_from_library_centers_new_members_and_rejects_stale_selection() {
+        use crate::engine::smart_shape::SmartSymbol;
+        let mut state = state_with_rects(0);
+        let at = Point::new(350., 300.);
+        let action = |stencil, count| {
+            let ArrangeAction::SmartShape { rule, .. } = smart("", count) else {
+                unreachable!()
+            };
+            ArrangeAction::SmartInsert {
+                at,
+                rule,
+                repeated_symbol: SmartSymbol {
+                    shape: ShapeKind::Diamond,
+                    stencil,
+                },
+                main_symbol: Some(SmartSymbol {
+                    shape: ShapeKind::Ellipse,
+                    stencil: None,
+                }),
+            }
+        };
+        for invalid in [action(None, 1), action(Some("missing/symbol".into()), 3)] {
+            assert!(handle_smart_preview(&mut state, invalid.clone())
+                .unwrap()
+                .is_none());
+            assert!(arrange(&mut state, invalid).items.is_empty());
+        }
+        let req = action(None, 3);
+        let preview = handle_smart_preview(&mut state, req.clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(preview.items.len(), 4);
+        assert_eq!(page_len(&state), 0);
+        let created = arrange(&mut state, req.clone());
+        assert_eq!(created.selection.unwrap().ids.len(), 4);
+        let page = &state.editor.as_ref().unwrap().doc.pages[0];
+        assert_eq!(ops::elements_center(page, &page.elements), Some(at));
+        assert!(handle_smart_preview(&mut state, req.clone())
+            .unwrap()
+            .is_none());
+        assert_eq!(arrange(&mut state, req).items.len(), 4);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(page_len(&state), 0);
+        handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(page_len(&state), 4);
     }
 
     #[test]

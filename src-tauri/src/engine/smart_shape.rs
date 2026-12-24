@@ -250,6 +250,37 @@ impl SmartSymbol {
     }
 }
 
+/// 空选区从图库起步。局部页只包含源符号，排布规则与从选区创建完全相同。
+pub fn insert(
+    page: &Page,
+    at: Point,
+    rule: SmartRule,
+    repeated: &SmartSymbol,
+    main: Option<&SmartSymbol>,
+) -> Option<ops::ChangeSet> {
+    if !layers::is_usable(page, page.active_layer.as_deref())
+        || ![at.x, at.y].iter().all(|n| n.abs() <= 1e6)
+    {
+        return None;
+    }
+    let mut draft = Page::new("", page.size);
+    let source = repeated.instantiate(at)?;
+    let id = source.base.id.clone();
+    draft.elements.push(Element::Shape(source));
+    let change = edit(&draft, std::slice::from_ref(&id), &id, rule, None, main)?;
+    ops::apply_elements(&mut draft.elements, &change.elements);
+    let shift = at.sub(ops::elements_center(&draft, &draft.elements)?);
+    for item in &mut draft.elements {
+        let Element::Shape(shape) = item else {
+            return None;
+        };
+        shape.base.x += shift.x;
+        shape.base.y += shift.y;
+        layers::assign_target(page, item);
+    }
+    Some(ops::insert_elements(page, &draft.elements))
+}
+
 pub fn edit(
     page: &Page,
     ids: &[String],

@@ -866,6 +866,12 @@ pub enum ArrangeAction {
     DataMap {
         data: super::data_map::MapDraft,
     },
+    SmartInsert {
+        at: Point,
+        rule: super::smart_shape::SmartRule,
+        repeated_symbol: super::smart_shape::SmartSymbol,
+        main_symbol: Option<super::smart_shape::SmartSymbol>,
+    },
 }
 
 /// 排列的参照物：选择集的包围盒，或整页。

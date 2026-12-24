@@ -2096,8 +2096,8 @@ export function EditorView({
           replace={replaceText}
           goTo={goToHit}
         />
-        {smartOpen && scene?.selection?.smart && (
-          <SmartShapeDialog info={scene.selection.smart} close={() => setSmartOpen(false)} />
+        {smartOpen && scene && (!scene.selection || scene.selection.smart) && (
+          <SmartShapeDialog info={scene.selection?.smart ?? null} center={placeAtVisibleCenter(0,0)} close={() => setSmartOpen(false)} />
         )}
         {manageRail && (
           <RailDialog {...manageRail} rails={rails} close={()=>setManageRail(undefined)}

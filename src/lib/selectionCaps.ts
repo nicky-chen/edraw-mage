@@ -100,7 +100,7 @@ export function pasteCaps(scene: SceneDto | null, systemReadable: boolean) {
 }
 
 export function canSmartShape(scene: SceneDto | null) {
-  return !!scene?.selection?.smart;
+  return !!scene && (!scene.selection || !!scene.selection.smart);
 }
 
 /** 闭合轮廓、同层与保护状态由引擎一起判定。 */

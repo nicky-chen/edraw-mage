@@ -3143,7 +3143,7 @@
     "drop": "Drag a symbol here or select a slot and click a symbol",
     "reset": "Restore original shapes",
     "edit": "Edit smart shape",
-    "hint": "Select one or two ungrouped shapes on the same layer, or an existing smart shape.",
+    "hint": "Choose from the library or select one or two ungrouped shapes on the same layer. Select a smart shape to edit it.",
     "source": "Repeating shape (required)",
     "main": "Main shape (optional)",
     "swap": "Swap main and repeating shapes",
@@ -3168,7 +3168,10 @@
     "limit": "At least {{n}} items are required to keep connected or protected shapes.",
     "add": "Add shape",
     "remove": "Remove last shape",
-    "settings": "Layout settings"
+    "settings": "Layout settings",
+    "required": "Choose or drag a repeating element from the library.",
+    "choose": "Click or drag a symbol",
+    "clear": "Clear symbols"
   },
   "explore": {
     "pin": "Pin to favorites",
