@@ -837,9 +837,16 @@ export function AiWorkspace({
           </>
         )}
         {job.error && (
-          <p role="alert" className="text-xs text-destructive">
-            {t(`ai.error.${job.error}`)}
-          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            <p role="alert" className="flex-1 text-xs text-destructive">
+              {t(job.error === "timeout" ? "ai.requestTimeout" : `ai.error.${job.error}`)}
+            </p>
+            {!result && ["timeout", "connection", "response"].includes(job.error) && (
+              <Button size="sm" variant="outline" disabled={job.busy || applying || empty} onClick={() => void send()}>
+                {t("ai.retry")}
+              </Button>
+            )}
+          </div>
         )}
       </div>
       {home && !entries && !result && !job.busy && (

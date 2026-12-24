@@ -1889,6 +1889,8 @@
       "model": "Configure a local model for this task."
     },
     "symbol": "AI symbol",
+    "requestTimeout": "The local model timed out. Retry or increase the timeout.",
+    "retry": "Retry",
     "symbolPrompt": "Generate exactly one standalone Mermaid flowchart node without edges. I will save it as a symbol after insertion. Description follows."
   },
   "replaceColors": {

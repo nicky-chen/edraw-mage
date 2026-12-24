@@ -58,7 +58,13 @@ with sqlite3.connect(sys.argv[1]) as db:
   ]);
   await withBridge(
     db,
-    async (call, url) => {
+    async (call, url, _crash, pid) => {
+      const memory = () => {
+        if (process.platform === "win32") return undefined;
+        const kb = Number(execFileSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" }));
+        assert(kb > 0);
+        return +(kb / 1024).toFixed(1);
+      };
       const native = process.env.EM_NATIVE === "1";
       if (!native && !baseline) await useSvgFixture(call);
       const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
@@ -118,6 +124,7 @@ with sqlite3.connect(sys.argv[1]) as db:
       metrics.openMs = Math.round(performance.now() - start);
       metrics.startToOverviewMs = Math.round(performance.now() - restoreStart);
       metrics.overviewMounted = await nodes.count();
+      metrics.overviewBridgeRssMiB = memory();
       if (native) {
         metrics.peakSvg = await p.evaluate(() => {
           window.stopSampling();
@@ -218,6 +225,23 @@ with sqlite3.connect(sys.argv[1]) as db:
         assert.equal(await p.locator("[data-renderer]").getAttribute("data-renderer"), "gpu");
         assert.equal(paints, beforeHover);
       }
+      await p.evaluate(() => {
+        const page = document.querySelector('[data-canvas="page"]');
+        const frames = [];
+        const sample = t => {
+          frames.push([t, page.getBoundingClientRect().left]);
+          if (frames.length < 120) requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+        window.finishPan = () => {
+          const gaps = [];
+          for (let i = 1; i < frames.length; i++) {
+            if (frames[i][1] !== frames[i-1][1]) gaps.push(frames[i][0] - frames[i-1][0]);
+          }
+          return gaps;
+        };
+        return new Promise(done => requestAnimationFrame(() => done()));
+      });
       await p.mouse.wheel(1650, 1120);
       await p.waitForFunction(
         (x) => document.querySelector('[data-canvas="page"]').getBoundingClientRect().left !== x,
@@ -228,6 +252,10 @@ with sqlite3.connect(sys.argv[1]) as db:
       if (!baseline) await p.locator('[data-canvas="hover-guides"]').waitFor({ state: "hidden" });
       await painted();
       if (native) await ready();
+      const gaps = await p.evaluate(() => window.finishPan());
+      metrics.panFrames = gaps.length;
+      metrics.panP95Ms = +gaps.sort((a,b) => a-b)[Math.ceil(gaps.length * 0.95) - 1]?.toFixed(2);
+      assert(gaps.length > 0 && Number.isFinite(metrics.panP95Ms));
       const hit = await centerId();
       assert(hit && hit.id !== before.id);
       if (!baseline) {
@@ -241,6 +269,7 @@ with sqlite3.connect(sys.argv[1]) as db:
           false,
         );
       }
+      let restored;
       {
         // 用真实指针走拾取、开拖、预览、松手、撤销。直接 IPC 的测量不包含这些耗时。
         const response = (command) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + command));
@@ -307,7 +336,7 @@ with sqlite3.connect(sys.argv[1]) as db:
         const undoStart = performance.now();
         const undo = response(baseline ? "undo" : "scene_interaction");
         await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
-        const restored = await (await undo).json();
+        restored = await (await undo).json();
         if (!baseline) {
           assert.equal(restored.items.length, 1);
           assert.equal(restored.history.redo.length, 1);
@@ -321,39 +350,55 @@ with sqlite3.connect(sys.argv[1]) as db:
         }
         metrics.pointerDragUndo = true;
       }
-      if (large) {
-        assert.deepEqual(errors, []);
-        console.log(JSON.stringify(metrics));
-        await p.close();
-        return;
-      }
-      const fullStart = performance.now();
-      const page = await call("scene_get", { zoom: 1 });
-      const fullSceneMs = performance.now() - fullStart;
-      metrics.fullSceneMs = Math.round(fullSceneMs);
-      const original = page.items.find((i) => i.id === hit.id);
-      assert.equal(page.items.length, count);
-      assert(original);
+      // 十万项直接复用撤销后的场景基准，避免辅助测量本身反复创建整页副本。
       const zoom = 1;
-      await call("selection_set", { ids: [hit.id], zoom });
-      const begin = await call("gesture_begin", {
-        kind: { kind: "move" },
-        x: original.x,
-        y: original.y,
-        zoom,
-      });
+      let original, fullSceneMs, begin;
+      if (large && !baseline) {
+        original = restored.items.find(i => i.id === hit.id);
+        assert(original && restored.scene_key);
+        const interact = (kind, request) => call("scene_interaction", {
+          key: restored.scene_key, doc_id: restored.doc_id, page_id: restored.page_id,
+          action: { kind, request },
+        });
+        const point = { x: original.x + 48, y: original.y + 24, zoom };
+        const picked = await interact("pick", { ...point, additive: false });
+        assert.deepEqual(picked.selection.ids, [hit.id]);
+        const opening = await interact("begin", { kind: { kind: "move" }, ...point });
+        begin = { gesture_token: opening.token };
+      } else {
+        const fullStart = performance.now();
+        const page = await call("scene_get", { zoom });
+        fullSceneMs = performance.now() - fullStart;
+        metrics.fullSceneMs = Math.round(fullSceneMs);
+        original = page.items.find((i) => i.id === hit.id);
+        assert.equal(page.items.length, count);
+        assert(original);
+        await call("selection_set", { ids: [hit.id], zoom });
+        begin = await call("gesture_begin", {
+          kind: { kind: "move" },
+          x: original.x,
+          y: original.y,
+          zoom,
+        });
+      }
       const times = [];
       const snapping = process.env.EM_SNAP === "1";
       metrics.snap = snapping;
-      for (let i = 1; i <= 14; i++) {
-        const req = { x: original.x + i, y: original.y + i, zoom, shift: false, snap: snapping };
+      const offset = large && !baseline;
+      const iterations = baseline ? 14 : 42;
+      for (let i = 1; i <= iterations; i++) {
+        const req = {
+          x: original.x + i + (offset ? 48 : 0),
+          y: original.y + i + (offset ? 24 : 0),
+          zoom, shift: false, snap: snapping,
+        };
         const t = performance.now();
         const frame = begin.gesture_token
           ? await call("gesture_frame", { token: begin.gesture_token, point: req })
           : await call("gesture_update", req);
         const elapsed = performance.now() - t;
         if (i > 2) times.push(elapsed);
-        if (i === 14) {
+        if (i === iterations) {
           metrics.frameBytes = Buffer.byteLength(JSON.stringify(frame));
           metrics.frameItems = frame.items.length;
           const x = frame.items.find((e) => e.id === hit.id).x;
@@ -365,7 +410,18 @@ with sqlite3.connect(sys.argv[1]) as db:
       const middle = Math.floor(times.length / 2);
       const roundTripMedianMs = (times[middle] + times[times.length - middle - 1]) / 2;
       metrics.roundTripMedianMs = +roundTripMedianMs.toFixed(2);
-      await call("gesture_cancel", { zoom });
+      metrics.samples = times.length;
+      metrics.roundTripP95Ms = +times[Math.ceil(times.length * 0.95) - 1].toFixed(2);
+      metrics.dragBridgeRssMiB = memory();
+      if (large && !baseline) {
+        const cancelled = await call("scene_interaction", {
+          key: begin.gesture_token, doc_id: restored.doc_id, page_id: restored.page_id,
+          action: { kind: "cancel", request: { zoom } },
+        });
+        assert(cancelled);
+      } else {
+        await call("gesture_cancel", { zoom });
+      }
 
       if (!baseline) {
         assert.equal(metrics.frameItems, 1);

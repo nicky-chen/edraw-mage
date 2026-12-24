@@ -41,7 +41,7 @@ export async function withBridge(db, check, stencils, timeoutMs = 60000) {
         const [, signal] = await done;
         if (process.platform !== "win32" && signal !== "SIGKILL") throw Error("测试桥未异常退出");
       }
-      if (process.env.EM_DEV !== "1") return await check(call, url, crash);
+      if (process.env.EM_DEV !== "1") return await check(call, url, crash, proc.pid);
       // 在开发模式直接测试当前源码。临时 Vite 只代理本次独立数据库的 IPC。
       const { createServer: createVite } = await import("vite");
       const dev = await createVite({
@@ -49,7 +49,7 @@ export async function withBridge(db, check, stencils, timeoutMs = 60000) {
       });
       try {
         await dev.listen();
-        return await check(call, dev.resolvedUrls.local[0], crash);
+        return await check(call, dev.resolvedUrls.local[0], crash, proc.pid);
       } finally {
         await dev.close();
       }

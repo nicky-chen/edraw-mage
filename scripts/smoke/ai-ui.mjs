@@ -1,9 +1,9 @@
 import { useSvgFixture } from "./bridge.mjs";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 export async function exercise(origin, url, call, png) {
-  const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+  const browser = await launchSmokeBrowser();
   const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
@@ -56,9 +56,12 @@ export async function exercise(origin, url, call, png) {
     const menu = ai.getByRole("menu", { name: "图片比例" });
     await menu.getByRole("menuitemradio", { name: "16:9" }).click();
     await menu.getByRole("menuitemradio", { name: /^高清/ }).click();
+    assert(await menu.getByRole("menuitemradio", { name: /^高清/ })
+      .evaluate(el => document.activeElement === el));
     await snap("ai-ratios130");
     await p.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
+    assert(await b("图片比例").evaluate(el => document.activeElement === el));
     await b("科研绘图").click();
     assert.match(await b("图片比例").innerText(), /16:9/);
     await b("流程图").click();
@@ -127,6 +130,18 @@ export async function exercise(origin, url, call, png) {
     await ai.locator("textarea").fill("slow");
     await ai.getByRole("button", { name: "发送", exact: true }).click();
     await b("停止生成").click();
+    const stable = await call("scene_get", { zoom: 1 });
+    await ai.locator("textarea").fill("retry-timeout");
+    await ai.getByRole("button", { name: "发送", exact: true }).click();
+    await ai.locator("[data-ai-stream]").getByText("unfinished").waitFor();
+    await ai.getByText(/本地模型响应超时/).waitFor();
+    assert.equal(await ai.locator("textarea").inputValue(), "retry-timeout");
+    assert.equal(await ai.locator("[data-ai-stream]").count(), 0);
+    await ai.getByRole("button", { name: "重试", exact: true }).click();
+    await b("应用到当前页").waitFor();
+    const preview = await call("scene_get", { zoom: 1 });
+    assert.deepEqual(preview.items, stable.items);
+    assert.deepEqual(preview.history, stable.history);
     await ai.locator("textarea").fill("order review");
     await ai.getByRole("button", { name: "发送", exact: true }).click();
     await b("应用到当前页").waitFor();

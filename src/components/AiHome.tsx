@@ -237,7 +237,10 @@ function Pop({
         title={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => set(!open)}
+        onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
+          set(!open);
+        }}
         className={cn(
           "flex items-center justify-center border bg-background hover:border-primary aria-expanded:border-primary",
           wide
@@ -251,6 +254,10 @@ function Pop({
         <div
           ref={menu}
           role="menu"
+          onClickCapture={(event) => {
+            // WebKit 的鼠标点击不会默认聚焦按钮，选完比例后仍要响应方向键和 Esc。
+            (event.target as Element).closest("button")?.focus({ preventScroll: true });
+          }}
           aria-label={label}
           className={cn(
             "absolute z-20 overflow-y-auto overscroll-contain rounded-lg bg-background text-left text-xs shadow-md",

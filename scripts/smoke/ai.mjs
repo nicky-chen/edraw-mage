@@ -13,10 +13,30 @@ const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 let lastPicture;
 const chatAttempts = [];
+let requests = 0;
+let redirects = 0;
+let attempts = 0;
+let retryBody;
+let connectionClosed = false;
 const server = createServer(async (req, res) => {
   const bytes = [];
   for await (const piece of req) bytes.push(piece);
   const body = Buffer.concat(bytes).toString();
+  requests++;
+  if (req.url === "/redirect-target") redirects++;
+  if (body.includes("redirect-local")) return res.writeHead(307, { Location: "/redirect-target" }).end();
+  if (body.includes("retry-timeout")) {
+    if (++attempts === 1) {
+      retryBody = body;
+      res.once("close", () => { connectionClosed = !res.writableEnded; });
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write('data: {"choices":[{"delta":{"content":"unfinished"}}]}\n\n');
+      await delay(4100);
+      if (!res.destroyed) res.end("data: [DONE]\n\n");
+      return;
+    }
+    assert.deepEqual(JSON.parse(body), JSON.parse(retryBody));
+  }
   if (req.url.includes("/images/")) lastPicture = { path: req.url, body };
   if (body.includes("json-only")) {
     const msg = JSON.parse(body);
@@ -73,6 +93,7 @@ try {
     const cfg = await ai({ kind: "preferences" });
     const config = {
       ...cfg.config,
+      timeout: 3,
       url,
       image_url: url,
       model: "local-test",
@@ -84,6 +105,10 @@ try {
       (await ai({ kind: "configure", config: { ...config, url: "http://example.org" } })).reason,
       "address",
     );
+    assert.equal((await ai({ kind: "configure", config: { ...config, timeout: 2 } })).reason, "timeout");
+    assert.equal((await ai({ kind: "configure", config: { ...config, image_url: "https://example.org" } })).reason, "address");
+    assert.equal((await ai({ kind: "start", task: "generate", prompt: "none", home: true })).reason, "model");
+    assert.equal(requests, 0);
     assert.equal(
       (await ai({ kind: "configure", config, key: "temporary-test-token" })).has_key,
       true,
@@ -94,7 +119,7 @@ try {
       return r.id;
     };
     const poll = async (id) => {
-      for (let i = 0; i < 150; i++) {
+      for (let i = 0; i < 250; i++) {
         const r = await ai({ kind: "poll", id });
         if (r.kind !== "pending") return r;
         await delay(20);
@@ -102,7 +127,22 @@ try {
       throw Error("AI timeout");
     };
     const apply = (id, new_document = false) => ai({ kind: "apply", id, new_document, zoom: 1 });
+    const missing = { ...config, model: "", vision_model: "", edit_model: "" };
+    await ai({ kind: "configure", config: missing });
+    assert.equal((await poll(await start("agent", "none", true))).reason, "model");
+    const picture = { kind: "start", prompt: "sample", home: true, attachment: "data:image/png;base64," + png };
+    assert.equal((await ai({ ...picture, task: "generate" })).reason, "model");
+    const noVision = await ai({ ...picture, task: "ocr" });
+    assert.equal((await poll(noVision.id)).reason, "model");
+    assert.equal(requests, 0);
+    await ai({ kind: "configure", config });
     assert.equal((await poll(await start("probe"))).answer, "local-test");
+    const redirect = await start("agent", "redirect-local", true);
+    assert.equal((await poll(redirect)).kind, "failed");
+    assert.equal(redirects, 0);
+    assert.equal((await apply(redirect, true)).kind, "stopped");
+    assert.deepEqual(await call("doc_list"), []);
+    assert.deepEqual((await ai({ kind: "history" })).entries, []);
     const attached = {
       kind: "start",
       task: "generate",
@@ -194,10 +234,28 @@ try {
       assert.equal(answer.kind, "ready", task + JSON.stringify(answer).slice(0, 130));
       if (!["help", "analyze"].includes(task)) assert.equal((await apply(job)).kind, "applied");
     }
+    const beforeTimeout = await call("scene_get", { zoom: 1 });
+    const history = (await ai({ kind: "history" })).entries;
+    const old = await start("agent", "slow");
+    await ai({ kind: "configure", config });
+    assert.equal((await poll(old)).kind, "stopped");
+    assert.equal((await apply(old)).kind, "stopped");
+    if (process.env.EM_AI_UI === "0") {
+      const expired = await start("diagram", "retry-timeout");
+      assert.equal((await poll(expired)).reason, "timeout");
+      assert.equal((await apply(expired)).kind, "stopped");
+      assert.deepEqual((await ai({ kind: "history" })).entries, history);
+      assert.equal((await poll(await start("diagram", "retry-timeout"))).kind, "ready");
+      assert.deepEqual((await call("scene_get", { zoom: 1 })).items, beforeTimeout.items);
+      assert.deepEqual((await call("scene_get", { zoom: 1 })).history, beforeTimeout.history);
+    }
     if (process.env.EM_AI_UI !== "0") {
       const { exercise } = await import("./ai-ui.mjs");
       await exercise(origin, url, call, png);
     }
+    assert.equal(attempts, 2);
+    assert(connectionClosed, "超时后应终止旧请求");
+    assert.equal(redirects, 0);
   });
   assert(
     !execFileSync("sqlite3", [db, ".dump"], { encoding: "utf8" }).includes("temporary-test-token"),
@@ -209,7 +267,7 @@ try {
     assert((await call("local_ai", { kind: "history" })).entries.length > 0);
     assert.equal((await call("local_ai", { kind: "clear" })).entries.length, 0);
   });
-  console.log("本机模型、取消、跨文档冲突、非法结果、十种模型任务、撤销、重启和凭据隔离通过");
+  console.log("模拟本机模型、缺少能力、拒绝重定向、超时重试、取消、跨文档冲突、非法结果、十种模型任务、撤销、重启和凭据隔离通过");
 } finally {
   server.closeAllConnections();
   server.close();
