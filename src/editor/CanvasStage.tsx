@@ -1,3 +1,4 @@
+import { useWheelPan } from "./useWheelPan";
 import {ChartPoints} from "./ChartPoints";
 import {useLibraryDrop} from "./useLibraryDrop";
 import {SelectionDuringPreview,StructureLayer,DefaultFlow,WorkspaceHover,RelationLabels,PreviewOverlay} from "./StructureTools";
@@ -999,7 +1000,8 @@ export function CanvasStage({
   const [gestureAlt, setGestureAlt] = useState(false);
   const [measuring, setMeasuring] = useState<GestureKind["kind"] | null>(null);
   const [panning, setPanning] = useState(false);
-  /** 平移拖拽起点：按下时的指针位置与当时的平移偏移。 */
+  const [pressedOnCanvas, setPressedOnCanvas] = useState(false);
+  /** 上一采样的指针位置和实际偏移。碰到边界后反向拖动不必走回超出的距离。 */
   const panDrag = useRef<{ x: number; y: number; pan: Pan } | null>(null);
   /** 最近一次按下落在元素 / 空白画布上的目标：双击靠它识别元素（见 `onDoubleClick`）。 */
   const pressTarget = useRef<EventTarget | null>(null);
@@ -1272,35 +1274,8 @@ export function CanvasStage({
     };
   }, [moveGesture, paintPreview, zoom]);
 
-  // 滚轮 / 触控板：普通滚动平移画布；带 Ctrl / Cmd（触控板捏合）时围绕指针位置缩放。
-  // React 的 onWheel 是被动监听、拦不住浏览器自己的缩放，所以挂原生的监听。
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-    const onWheel = (event: WheelEvent) => {
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
-      if (event.ctrlKey || event.metaKey) {
-        event.preventDefault();
-        const rect = el.getBoundingClientRect();
-        onZoomAt(zoom * Math.exp(-event.deltaY * unit * 0.002), {
-          x: event.clientX - rect.left,
-          y: event.clientY - rect.top,
-        });
-        return;
-      }
-      event.preventDefault();
-      // 浏览器可能已把 Shift+滚轮转换到横轴，不重复换轴。
-      const horizontal = event.shiftKey && event.deltaX === 0;
-      const next = scrolledPan(size, zoom, scene?.page ?? PAGE, panRef.current, {
-        x: (horizontal ? event.deltaY : event.deltaX) * unit,
-        y: horizontal ? 0 : event.deltaY * unit,
-      });
-      panRef.current = next;
-      onPanChange(next);
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [zoom, size, scene?.page, onZoomAt, onPanChange]);
+  useWheelPan(viewportRef, panRef, size, zoom, scene?.page, onPanChange, onZoomAt,
+    () => drag.current.kind !== "idle" || !!pressQueue.current);
 
   // 拖动途中窗口失焦 / 页面被切到后台（Cmd+Tab、切桌面）：抬起事件再也等不到。按最后已知的
   // 指针位置把手势收掉，免得它悬在引擎里、拖动预览的位移留在元素上；还没拖起来的按下作废。
@@ -1312,6 +1287,9 @@ export function CanvasStage({
       pressQueue.current = null;
       releasedEarly.current = null;
       pressInSelection.current = null;
+      panDrag.current = null;
+      setPanning(false);
+      setPressedOnCanvas(false);
       setRubber(null);
       stopAutoPan();
       if (current.kind === "starting" && appliedGesturePoint()) {
@@ -1423,7 +1401,6 @@ export function CanvasStage({
   if (moveBase && !original) setMoveBase(null);
   const paper = scene?.paper_preview;
   const windowBounds = paintWindow(size.width, size.height, zoom, origin);
-  const [pressedOnCanvas, setPressedOnCanvas] = useState(false);
   const frame = usePaintFrame(original?.items ?? scene?.items, windowBounds, original?.selection?.ids ?? scene?.selection?.ids, zoom,
     editing, hovered, scene?.gesture_token ? focusId : null, view.noteDisplay, view.background);
   const frameTarget = frameTool ? focus : undefined;
@@ -1850,7 +1827,7 @@ export function CanvasStage({
     if (event.button === 1 || (event.button === 0 && spaceHeld)) {
       event.preventDefault();
       capturePointer(viewport, event.pointerId);
-      panDrag.current = { x: event.clientX, y: event.clientY, pan };
+      panDrag.current = { x: event.clientX, y: event.clientY, pan: panRef.current };
       drag.current = { kind: "pan" };
       stopAutoPan();
       setPanning(true);
@@ -2152,6 +2129,18 @@ export function CanvasStage({
     };
   };
 
+  const dragPaper = ({clientX, clientY}: ReactPointerEvent<HTMLDivElement>) => {
+    const last = panDrag.current;
+    if (!last || (last.x === clientX && last.y === clientY)) return;
+    const next = scrolledPan(size, zoom, page, last.pan, {
+      x: last.x - clientX,
+      y: last.y - clientY,
+    });
+    panDrag.current = { x: clientX, y: clientY, pan: next };
+    panRef.current = next;
+    if (last.pan.x !== next.x || last.pan.y !== next.y) onPanChange(next);
+  };
+
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (pressQueue.current && event.button === 0) {
       pressQueue.current.up = event;
@@ -2183,6 +2172,7 @@ export function CanvasStage({
     // 手势要收了（下面各条路径都是）：边缘自动平移立刻停
     stopAutoPan();
     if (drag.current.kind === "pan") {
+      if (event.type === "pointerup") dragPaper(event);
       drag.current = { kind: "idle" };
       panDrag.current = null;
       setPanning(false);
@@ -2323,13 +2313,7 @@ export function CanvasStage({
         onPointerUp(event);
         return;
       }
-      const start = panDrag.current;
-      if (start) {
-        onPanChange({
-          x: start.pan.x - (event.clientX - start.x),
-          y: start.pan.y - (event.clientY - start.y),
-        });
-      }
+      dragPaper(event);
       return;
     }
     if (drag.current.kind === "drawing") {

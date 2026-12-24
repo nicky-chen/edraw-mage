@@ -429,3 +429,23 @@ export function scrolledPan(viewport: PageSize, zoom: number, page: PageSize, pa
   const next = (axis:"x"|"y") => Math.max(-reach[axis],Math.min(reach[axis],home[axis]-origin[axis]+delta[axis]));
   return { x: next("x"), y: next("y") };
 }
+
+/** 滚轮每格都有确定的目标。反向小步应当立即响应，不必先消耗上次未走完的距离。 */
+export function wheelTarget(current: Pan, target: Pan | undefined, delta: Pan): Pan {
+  if (!target) return current;
+  const base = (axis: keyof Pan) => {
+    const remaining = target[axis] - current[axis];
+    const step = delta[axis];
+    return remaining * step < 0 && Math.abs(step) < Math.abs(remaining)
+      ? current[axis]
+      : target[axis];
+  };
+  return { x: base("x"), y: base("y") };
+}
+
+/** 以时间而非显示器刷新率推进，最后一帧准确落在目标位置。 */
+export function wheelPosition(from: Pan, to: Pan, elapsed: number): Pan {
+  if (elapsed >= 128) return to;
+  const t = 1 - (1 - Math.max(0, elapsed) / 128) ** 2;
+  return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
+}

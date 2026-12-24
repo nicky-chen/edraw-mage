@@ -1211,7 +1211,8 @@ describe("编辑会话接线", () => {
 
       // 滚轮往下滚 120px：页面跟着往上走
       fireEvent.wheel(viewport, { deltaY: 120 });
-      expect(parseFloat(page.style.top)).toBeCloseTo(32 - 120, 3);
+      expect(parseFloat(page.style.top)).toBeCloseTo(32, 3);
+      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(32 - 120, 3));
       expect(mocks.beginGesture).not.toHaveBeenCalled();
 
       // 空格 + 拖拽：指针往右、往上走，页面跟着走
@@ -6351,13 +6352,13 @@ describe("右键菜单与状态栏", () => {
       grid: true,
     });
 
-    // 居中：平移归零
+    // 等滚轮到达目标后再点居中，确认精确回到起点。
+    const centered = parseFloat(page.style.top);
     fireEvent.wheel(viewport, { deltaY: 120 });
-    await waitFor(() => expect(page.style.top).not.toBe(""));
-    const panned = page.style.top;
+    await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(centered - 120, 3));
     rightClick(viewport, 60, 60);
     fireEvent.click(await screen.findByRole("menuitem", { name: "居中" }));
-    await waitFor(() => expect(page.style.top).not.toBe(panned));
+    await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(centered, 3));
   });
 
   it("菜单开着：Esc 只关菜单、不清选区，方向键不微调；点外面关闭；关掉后焦点回到画布视口", async () => {

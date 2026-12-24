@@ -1,8 +1,9 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { CanvasRequest } from "@/lib/types/bindings/CanvasRequest";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { PaintFrame } from "./paintFrame";
-import { exposedStrips, paddedSurface, putPixels } from "./panSurface";
+import { coveredPixels, exposedStrips, paddedSurface, putPixels } from "./panSurface";
 import { SvgScene } from "./SvgScene";
 
 export type SurfaceStatus = "svg" | "idle" | "pending" | "gpu" | "fallback";
@@ -135,13 +136,6 @@ export function SceneSurface({
     [request, dpr],
   );
   const [buffer, setBuffer] = useState<{ key: object; raster: CanvasRequest }>();
-  const liveKey = useRef(panKey);
-  useLayoutEffect(() => {
-    liveKey.current = panKey;
-    return () => {
-      liveKey.current = null;
-    };
-  }, [panKey]);
   const cached = panKey && buffer?.key === panKey ? buffer.raster : null;
   const needsRefresh = !!(
     cached &&
@@ -149,16 +143,19 @@ export function SceneSurface({
     (Math.abs(cached.left - raster.left) > (raster.width - width * dpr) / 4 ||
       Math.abs(cached.top - raster.top) > (raster.height - height * dpr) / 4)
   );
-  const refresh = useRef(false);
-  useLayoutEffect(() => {
-    refresh.current = needsRefresh;
-  }, [needsRefresh]);
   const [result, setResult] = useState<{
     request: CanvasRequest;
     selection?: Props["selection"];
     ok: boolean;
     viewport: typeof viewport;
   }>();
+  const live = useRef({ panKey, cached, needsRefresh, request, result });
+  useLayoutEffect(() => {
+    live.current = { panKey, cached, needsRefresh, request, result };
+    return () => {
+      live.current.panKey = null;
+    };
+  }, [panKey, cached, needsRefresh, request, result]);
   const busy = useRef(false);
   const next = useRef<(() => void) | null>(null);
 
@@ -182,23 +179,10 @@ export function SceneSurface({
     const moving =
       previous.x !== viewport.x || previous.y !== viewport.y || previous.zoom !== viewport.zoom;
     previousViewport.current = viewport;
-    const run = async () => {
+    const run = async (previewOnly: boolean) => {
       busy.current = true;
       try {
-        if (request.surface) {
-          if (moving && refresh.current && panKey) {
-            // 持续拖动越过半圈预绘范围时，先补充随纸面移动的像素，停稳后才提交交换链。
-            try {
-              const pixels = await paint(raster);
-              if (liveKey.current === panKey) {
-                putPixels(canvas.current, pixels, raster);
-                setBuffer({ key: panKey, raster });
-              }
-            } catch {
-              // 预绘失败时仍继续尝试窗口直呈。
-            }
-            if (!current) return;
-          }
+        if (request.surface && !previewOnly) {
           const bounds = anchor.current?.closest("[data-canvas-viewport]")?.getBoundingClientRect();
           if (!bounds) throw Error("viewport");
           const result = await paint({
@@ -214,13 +198,26 @@ export function SceneSurface({
           return;
         }
         const pixels = await paint(raster);
-        const reusable = panKey && liveKey.current === panKey;
+        const latest = live.current;
+        const reusable = panKey && latest.panKey === panKey;
         if (!current && !reusable && (!stream || liveStream.current !== stream)) return;
-        putPixels(canvas.current, pixels, raster);
-        setBuffer(reusable ? { key: panKey, raster } : undefined);
-        setResult({ request, ok: true, viewport, selection });
+        if (!current && reusable && latest.cached) {
+          const view = latest.request;
+          if (
+            !view ||
+            typeof view === "string" ||
+            coveredPixels(view, raster) <= coveredPixels(view, latest.cached)
+          )
+            return;
+        }
+        // 已挂载的 canvas 立即显示新像素。同步提交对应偏移，禁止浏览器绘出新图配旧位置。
+        flushSync(() => {
+          putPixels(canvas.current, pixels, raster);
+          setBuffer(reusable ? { key: panKey, raster } : undefined);
+          if (!previewOnly) setResult({ request, ok: true, viewport, selection });
+        });
       } catch {
-        if (current) {
+        if (current && !previewOnly) {
           if (direct) setCompositionFailed(true);
           setResult({ request, ok: false, viewport });
         }
@@ -231,16 +228,29 @@ export function SceneSurface({
         queued?.();
       }
     };
-    // 小幅平移合并请求，接近预绘边界时提前刷新，避免连续滚动一直等到停手。
-    const delay = moving ? (refresh.current ? 0 : 48) : interacting || direct ? 0 : 12;
-    const timer = window.setTimeout(() => {
-      if (busy.current) next.current = run;
-      else void run();
-    }, delay);
+    const schedule = (delay: number, previewOnly = false) =>
+      window.setTimeout(() => {
+        const start = () => {
+          if (current) void run(previewOnly);
+        };
+        if (busy.current) next.current = start;
+        else start();
+      }, delay);
+    const { cached, needsRefresh, result } = live.current;
+    let timer: number | undefined;
+    let refill: number | undefined;
+    if (direct && cached && panKey) {
+      // 按住拖动或滚轮连续输入期间只补透明层，避免桌面网格与 WebView 反复交替。
+      if (needsRefresh) refill = schedule(0, true);
+      if (!interacting && result?.request !== request) timer = schedule(120);
+    } else if (result?.request !== request) {
+      timer = schedule(moving ? (needsRefresh ? 0 : 48) : interacting || direct ? 0 : 12);
+    }
     return () => {
       current = false;
       liveStream.current = null;
       window.clearTimeout(timer);
+      window.clearTimeout(refill);
       next.current = null;
     };
   }, [request, raster, panKey, paint, interacting, direct, stream, frozen, selection, viewport]);
@@ -269,32 +279,27 @@ export function SceneSurface({
   }
   const status = currentStatus();
   // 直呈交换链不能由 WebView 平移。静止后准备一张透明缓冲，不读回每一帧。
-  const prepare = !!(
-    direct &&
-    panKey &&
-    result?.ok &&
-    result.request === request &&
-    !interacting &&
-    visible.some((item) => item.text.length > 0)
-  );
+  const prepare = !!(direct && panKey && result?.ok && result.request === request && !interacting);
   useLayoutEffect(() => {
-    if (!prepare || !raster || !panKey || cached === raster) return;
+    if (!prepare || !raster || !panKey || (cached && !needsRefresh)) return;
     let current = true;
     const timer = window.setTimeout(async () => {
       try {
         const pixels = await paint(raster);
         if (!current) return;
-        putPixels(canvas.current, pixels, raster);
-        setBuffer({ key: panKey, raster });
+        flushSync(() => {
+          putPixels(canvas.current, pixels, raster);
+          setBuffer({ key: panKey, raster });
+        });
       } catch {
         // 可选缓冲分配失败不影响直呈。
       }
-    }, 120);
+    }, 0);
     return () => {
       current = false;
       window.clearTimeout(timer);
     };
-  }, [prepare, raster, panKey, paint, cached]);
+  }, [prepare, raster, panKey, paint, cached, needsRefresh]);
   const preview =
     status === "pending" && cached && request && request !== "unsupported" ? cached : null;
   const displayed = preview ?? raster;

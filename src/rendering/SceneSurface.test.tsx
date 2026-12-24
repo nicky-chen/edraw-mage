@@ -348,8 +348,9 @@ it.each([false, "metal", "dcomp"] as const)(
   "纯平移按纸面移动缓存，切换内容或缩放后拒绝复用（%s）",
   async (direct) => {
     vi.useFakeTimers();
+    const putImageData = vi.fn();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-      putImageData: vi.fn(),
+      putImageData,
     } as unknown as CanvasRenderingContext2D);
     vi.stubGlobal("ImageData", vi.fn());
     const content = [
@@ -359,7 +360,7 @@ it.each([false, "metal", "dcomp"] as const)(
       async (req: { surface?: unknown; width: number; height: number }) =>
         new Uint8Array(req.surface ? 0 : req.width * req.height * 4),
     );
-    const view = (x: number, zoom = 1, source = content) => (
+    const view = (x: number, zoom = 1, source = content, pressed = false) => (
       <div data-canvas-viewport>
         <svg>
           <SceneSurface
@@ -379,7 +380,7 @@ it.each([false, "metal", "dcomp"] as const)(
             origin={{ x, y: 0 }}
             enabled
             direct={direct}
-            interacting={false}
+            interacting={pressed}
             paint={paint}
           />
         </svg>
@@ -401,11 +402,42 @@ it.each([false, "metal", "dcomp"] as const)(
       expect(
         container.querySelector("[data-element-id],[data-pan-edge],[data-present]"),
       ).toBeNull();
+      let resolve!: (bytes: Uint8Array<ArrayBuffer>) => void;
+      paint.mockImplementationOnce(
+        () =>
+          new Promise((done) => {
+            resolve = done;
+          }),
+      );
       rerender(view(110));
       expect(container.querySelector("[data-pan-preview]")).not.toBeNull();
       expect(container.querySelector("clipPath rect")?.getAttribute("width")).toBe("30");
       await tick(10);
-      expect(container.querySelector("[data-pan-preview],[data-pan-edge]")).toBeNull();
+      rerender(view(0));
+      await act(async () => resolve(new Uint8Array(760 * 640 * 4)));
+      expect(putImageData).toHaveBeenCalledTimes(1);
+      expect(container.querySelector("[data-pan-edge]")).toBeNull();
+      expect(container.querySelector("foreignObject")?.getAttribute("x")).toBe("-80");
+      rerender(view(110));
+      await tick(10);
+      expect(container.querySelector("[data-pan-edge]")).toBeNull();
+      expect(container.querySelector("foreignObject")?.getAttribute("x")).toBe("-190");
+      expect(putImageData).toHaveBeenCalledTimes(2);
+      if (direct) {
+        const presents = () => paint.mock.calls.filter(([req]) => req.surface).length;
+        expect(presents()).toBe(1);
+        expect(container.querySelector("[data-pan-preview]")).not.toBeNull();
+        await tick(80);
+        rerender(view(115, 1, content, true));
+        await tick(250);
+        expect(presents()).toBe(1);
+        rerender(view(115));
+        await tick(130);
+        expect(presents()).toBe(2);
+        expect(container.querySelector("[data-present]")).not.toBeNull();
+        expect(putImageData).toHaveBeenCalledTimes(2);
+      }
+      expect(container.querySelector("[data-pan-preview]")).toBeNull();
       rerender(view(118, 1, [...content]));
       expect(container.querySelector("[data-pan-preview]")).toBeNull();
       expect(container.querySelector("text")?.textContent).toBe("中A");

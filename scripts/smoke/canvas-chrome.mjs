@@ -94,6 +94,20 @@ try {
         axis,
       );
     }
+    // 两条轴已在末端。继续超拖后只反向 12px，纸面应立刻跟随。
+    const viewport = await p.locator("[data-canvas-viewport]").boundingBox();
+    const x = viewport.x + viewport.width / 2;
+    const y = viewport.y + viewport.height / 2;
+    const before = await paper.boundingBox();
+    await p.mouse.move(x, y);
+    await p.mouse.down({ button: "middle" });
+    await p.mouse.move(x - 60, y - 60, { steps: 4 });
+    await p.mouse.move(x - 48, y - 48);
+    await p.mouse.up({ button: "middle" });
+    await p.waitForFunction(({ x, y }) => {
+      const r = document.querySelector('[data-canvas="page"]').getBoundingClientRect();
+      return Math.abs(r.left - x - 12) < 1 && Math.abs(r.top - y - 12) < 1;
+    }, before);
     await p.close();
     console.log(
       safari ? "WebKit" : "Chromium",

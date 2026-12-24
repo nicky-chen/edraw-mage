@@ -54,3 +54,12 @@ export function putPixels(
   );
   ctx.putImageData(new ImageData(data, request.width, request.height), 0, 0);
 }
+
+/** 迟到的缓冲只有在能减少当前视口的缺口时才值得换入。 */
+export function coveredPixels(view: CanvasRequest, buffer: CanvasRequest) {
+  const dx = view.left - buffer.left;
+  const dy = view.top - buffer.top;
+  const w = Math.min(view.width, dx + buffer.width) - Math.max(0, dx);
+  const h = Math.min(view.height, dy + buffer.height) - Math.max(0, dy);
+  return Math.max(0, w) * Math.max(0, h);
+}
