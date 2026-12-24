@@ -283,6 +283,46 @@ try {
     await p.close();
     console.log("表格选区重开、键盘扩选、文件预览、取消、汇总、CSV 和 XLSX 往返、逐步撤销通过");
   });
+  const cellsDb = join(root, "clipboard.db");
+  let source, pasted;
+  await withBridge(cellsDb, async (call) => {
+    await call("doc_new", { title: "局部剪贴" });
+    const grid = await call("table_insert", {
+      rows: 2, cols: 2, header: false, x: 70, y: 100, width: 240, height: 96, zoom: 1,
+    });
+    const id = grid.items[3].id;
+    source = grid.items[3].group_id;
+    await call("text_commit", { id, content: "001", zoom: 1 });
+    await call("selection_set", { ids: [id], zoom: 1 });
+    await call("clipboard", { action: "copy", zoom: 1 });
+    // 旧版局部剪贴板仍带 B2 的原地址，使用整表导出中的最后一格复现。
+    const all = JSON.parse(await call("clipboard_export", {}));
+    assert.equal(all.length, 4);
+    await call("selection_set", { ids: [id], nested: true, zoom: 1 });
+    const cut = await call("clipboard", { action: "cut", zoom: 1 });
+    assert.equal(cut.items[3].raw_text, "");
+    const copied = await call("clipboard_import", { json: JSON.stringify(all.slice(-1)), zoom: 1 });
+    assert.equal(copied.items.length, 5);
+    pasted = copied.items[4].group_id;
+    assert.notEqual(pasted, source);
+  });
+  await withBridge(cellsDb, async (call) => {
+    const scene = await call("doc_restore", { zoom: 1 });
+    assert.equal(scene.items[3].raw_text, "");
+    assert.equal(scene.items[4].raw_text, "001");
+    assert.equal(scene.items[4].table_cell.row, 0);
+    assert.equal(scene.items[4].table_cell.col, 0);
+    for (const group of [source, pasted]) {
+      const item = scene.items.find((i) => i.group_id === group);
+      await call("selection_set", { ids: [item.id], zoom: 1 });
+      const grown = await call("arrange", {
+        action: { kind: "table", group, action: { kind: "insert", column: false, index: 1 } },
+        zoom: 1,
+      });
+      assert.equal(grown.items.filter((i) => i.group_id === group).length, group === source ? 6 : 2);
+    }
+    console.log("局部剪切、旧版 B2 剪贴板导入、重启后原表和副本继续插行通过");
+  });
 } finally {
   await browser.close();
   rmSync(root, { recursive: true, force: true });

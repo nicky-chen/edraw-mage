@@ -518,31 +518,43 @@ fn marquee_selection(page: &Page, rect: Bounds, contains: bool, nested: bool) ->
 }
 
 pub fn handle_element_delete(state: &mut EngineState, req: DeleteRequest) -> AppResult<SceneDto> {
-    {
-        let editor = editor_of_mut(state)?;
-        let page = active_page(editor)?.clone();
-        // 锁定的元素删不掉（防误删），先解锁（在锁定的层里就解锁图层）
-        // 锁定的元素删不掉（防误删），先解锁；保护清单里「阻止删除」的元素跳过（其余的照删）
-        let ids: Vec<String> = page
-            .elements
-            .iter()
-            .filter(|element| {
-                editor.selection.contains(&element.base().id)
-                    && !layers::is_locked(&page, element)
-                    && !element.base().protects(ProtectionAspect::Delete)
-            })
-            .map(|element| element.base().id.clone())
-            .collect();
-        if !ids.is_empty() {
-            // 钉在它们上面的连接线跟着删（图形没了，连接线留着就是一条悬空的线）
-            let ids = with_attached_connectors(&page, &ids);
-            let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-            commit_change(editor, ops::delete_elements(&page, &refs)?, None)?;
-        }
-        editor.selection.clear();
-    }
+    let editor = editor_of_mut(state)?;
+    let page = active_page(editor)?.clone();
+    delete_selection(editor, &page, false)?;
     commit_autosave(state)?;
     scene_snapshot(state, req.zoom)
+}
+
+/// 剪切与删除共用目标。保留局部表格的边线、样式、连接和地址。
+pub(crate) fn delete_selection(editor: &mut Editor, page: &Page, cut: bool) -> AppResult<bool> {
+    use crate::engine::{history_kind::HistoryKind, table};
+    let (remove, clear) = table::removal_targets(page, &editor.selection);
+    let ids = with_attached_connectors(page, &remove);
+    let refs: Vec<_> = ids.iter().map(String::as_str).collect();
+    if cut && ids.is_empty() && clear.is_empty() {
+        return Ok(false);
+    }
+    let change = ops::delete_and_clear_cells(page, &refs, &clear)?;
+    let modified = !change.is_empty();
+    if cut {
+        let removed: std::collections::HashSet<_> = ids.iter().collect();
+        let mut copied: Vec<_> = page
+            .elements
+            .iter()
+            .filter(|e| removed.contains(&e.base().id) || clear.contains(&e.base().id))
+            .cloned()
+            .collect();
+        table::normalize_clipboard(&mut copied);
+        super::commit_change_as(editor, change, None, HistoryKind::Cut)?;
+        editor.clipboard = copied;
+        editor.paste_count = 0;
+    } else if ids.is_empty() {
+        commit_change(editor, change, None)?;
+    } else {
+        super::commit_change_as(editor, change, None, HistoryKind::Delete)?;
+    }
+    editor.selection.retain(|id| clear.contains(id));
+    Ok(modified)
 }
 
 pub fn handle_gesture_begin(
@@ -1277,16 +1289,20 @@ pub(crate) fn finish_gesture(editor: &mut Editor) -> bool {
 /// 删除这一组元素时要一起带走的连接线：任一端钉在它们上面的、没锁定的连接线
 /// （保护清单里「阻止删除」的连接线也不带走）。返回的列表包含原来那组 id，后面跟着这些
 /// 连接线（按页面顺序）。
-pub(crate) fn with_attached_connectors(page: &Page, ids: &[String]) -> Vec<String> {
+fn with_attached_connectors(page: &Page, ids: &[String]) -> Vec<String> {
+    if ids.is_empty() {
+        return vec![];
+    }
+    let removed: std::collections::HashSet<_> = ids.iter().collect();
     let attached = |element: &Element| {
         match element {
             Element::Connector(connector) => {
                 // 锁定的（自己锁了，或在锁定的层里）与被「阻止删除」的连接线不跟着走
                 !layers::is_locked(page, element)
                     && !connector.base.protects(ProtectionAspect::Delete)
-                && !ids.contains(&connector.base.id)
+                && !removed.contains(&connector.base.id)
                 && [&connector.start, &connector.end].iter().any(|endpoint| {
-                    matches!(endpoint, Endpoint::Port { element_id, .. } if ids.contains(element_id))
+                    matches!(endpoint, Endpoint::Port { element_id, .. } if removed.contains(element_id))
                 })
             }
             _ => false,

@@ -8,9 +8,11 @@
 //! 82% 的浅底），字色按底色深浅选主题文字色或给定的墨色。
 
 mod grid;
+mod selection;
 pub use grid::{edit, CellSpan, TableAction};
 #[cfg(test)]
 pub use grid::{TableAggregate, TableFormat};
+pub(crate) use selection::{normalize_clipboard, removal_targets};
 
 use super::geom::Bounds;
 use super::layers;

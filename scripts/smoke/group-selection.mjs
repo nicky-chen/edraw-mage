@@ -36,7 +36,7 @@ try {
         await call("selection_set", { ids: pair, zoom: 1 });
         await call("arrange", { action: { kind: "group" }, zoom: 1 });
       }
-      await call("table_insert", {
+      const table = await call("table_insert", {
         rows: 2,
         cols: 2,
         header: false,
@@ -46,11 +46,16 @@ try {
         height: 112,
         zoom: 1,
       });
+      await call("text_commit", { id: table.items[7].id, content: "B2 内容", zoom: 1 });
       const before = await call("selection_set", { ids: [], zoom: 1 });
       const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1560, height: 960 } });
       const errors = [];
       p.on("pageerror", (e) => errors.push(e.message));
       p.setDefaultTimeout(7000);
+      // 只用测试页内的剪贴板，不接触用户的系统剪贴板。
+      await p.addInitScript(() =>
+        Object.defineProperty(navigator, "clipboard", { value: undefined }),
+      );
       await p.goto(url);
       await p.getByRole("tab", { name: title, exact: true }).click();
       const paper = p.locator("[data-canvas=page]");
@@ -153,12 +158,46 @@ try {
       );
       assert.deepEqual(positions(moved).slice(0, 4), positions(one).slice(0, 4));
       assert.deepEqual(positions(await key("undo", mod + "+z")), positions(grid));
+      // 撤销整表拖动后选回整表，嵌套单击右下格。
+      const b2 = grid.items[7];
+      await select(b2, [b2.id], "selection_set");
+      const cleared = await key("element_delete", "Delete");
+      assert.equal(cleared.items.length, 8);
+      assert.equal(cleared.items[7].raw_text, "");
+      assert.deepEqual(cleared.selection.ids, [b2.id]);
+      const restored = await key("undo", mod + "+z");
+      assert.deepEqual(restored.items, grid.items);
+      for (const shortcut of ["c", "x", "d"]) {
+        const result = await key("clipboard", mod + "+" + shortcut);
+        const pasted = shortcut === "d" ? result : await key("clipboard", mod + "+v");
+        assert.equal(pasted.items.length, 9);
+        const pastedCell = pasted.items[8];
+        assert.equal(pastedCell.raw_text, "B2 内容");
+        assert.equal(pastedCell.table_cell.row, 0);
+        assert.equal(pastedCell.table_cell.col, 0);
+        assert.notEqual(pastedCell.group_id, b2.group_id);
+        assert.equal(pasted.items[7].raw_text, shortcut === "x" ? "" : "B2 内容");
+        await p.getByRole("button", { name: "编辑表格", exact: true }).click();
+        const expanded = await act("arrange", () =>
+          p.getByRole("button", { name: "下方插入行", exact: true }).click(),
+        );
+        assert.equal(expanded.items.length, 10);
+        await p.keyboard.press("Escape");
+        await key("undo", mod + "+z");
+        const previous = await key("undo", mod + "+z");
+        if (shortcut === "x") {
+          assert.deepEqual((await key("undo", mod + "+z")).items, grid.items);
+        } else {
+          assert.deepEqual(previous.items, grid.items);
+          if (shortcut === "c") await select(b2, [b2.id]);
+        }
+      }
       assert.deepEqual(errors, []);
       await p.close();
       console.log(
         process.env.EM_BROWSER,
         native ? "GPU" : "SVG",
-        "组内选择、整组与单体拖动、微调、撤销重做、取消、跨组收窄和表格整体移动通过",
+        "组内选择、整组与单体拖动、微调、撤销重做、取消、跨组收窄、表格整体移动与局部剪贴通过",
       );
     });
   }

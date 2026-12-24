@@ -19,7 +19,7 @@ use tauri::State;
 
 use crate::commands::edit::{
     abandon_gesture, after_structural_change, can_translate_line, connection_target,
-    movable_selected, translate_wire, with_attached_connectors,
+    movable_selected, translate_wire,
 };
 use crate::commands::{
     active_page, commit_autosave, commit_change, commit_change_as, commit_change_with,
@@ -1037,60 +1037,28 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
         match req.action {
             ClipboardAction::Copy => {
                 // 锁定的元素不复制：锁定的意思是「别动它」，多选里带着它复制时只带走没锁的
-                let copied = crate::engine::containers::with_contents(
+                let mut copied = crate::engine::containers::with_contents(
                     &page,
                     movable_selected(&page, editor),
                 );
                 if !copied.is_empty() {
+                    crate::engine::table::normalize_clipboard(&mut copied);
                     editor.clipboard = copied;
                     editor.paste_count = 0;
                 }
                 false
             }
-            ClipboardAction::Cut => {
-                // 「阻止删除」的元素剪不走（剪切也是删除）：只剪其余的
-                let movable: Vec<Element> = movable_selected(&page, editor)
-                    .into_iter()
-                    .filter(|element| !element.base().protects(ProtectionAspect::Delete))
-                    .collect();
-                let ids: Vec<String> = movable
-                    .iter()
-                    .map(|element| element.base().id.clone())
-                    .collect();
-                if ids.is_empty() {
-                    false
-                } else {
-                    // 钉在它们上面的连接线一起剪走（留着就是悬空的线）
-                    let ids = with_attached_connectors(&page, &ids);
-                    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-                    let cut: Vec<Element> = page
-                        .elements
-                        .iter()
-                        .filter(|element| refs.contains(&element.base().id.as_str()))
-                        .cloned()
-                        .collect();
-                    editor.clipboard = cut;
-                    editor.paste_count = 0;
-                    // 剪切 / 粘贴 / 再制落下来的与删除 / 插入同形：种类由命令给
-                    commit_change_as(
-                        editor,
-                        ops::delete_elements(&page, &refs)?,
-                        None,
-                        HistoryKind::Cut,
-                    )?;
-                    editor.selection.clear();
-                    true
-                }
-            }
+            ClipboardAction::Cut => super::edit::delete_selection(editor, &page, true)?,
             ClipboardAction::Paste => paste_clipboard(editor, req.at)?,
             ClipboardAction::Duplicate => {
-                let originals: Vec<Element> = crate::engine::containers::with_contents(
+                let mut originals: Vec<Element> = crate::engine::containers::with_contents(
                     &page,
                     movable_selected(&page, editor),
                 );
                 if originals.is_empty() {
                     false
                 } else {
+                    crate::engine::table::normalize_clipboard(&mut originals);
                     let copies = ops::clone_elements(&page, &originals, PASTE_OFFSET, PASTE_OFFSET);
                     let ids: Vec<String> = copies
                         .iter()
@@ -1174,7 +1142,7 @@ pub fn handle_clipboard_import(
     req: ClipboardImportRequest,
 ) -> AppResult<SceneDto> {
     let zoom = req.zoom;
-    let imported = match (req.json.as_deref(), req.text.as_deref()) {
+    let mut imported = match (req.json.as_deref(), req.text.as_deref()) {
         (Some(json), _) => import_elements(json)?,
         (None, Some(text)) => {
             let page_size = active_page(editor_of_mut(state)?)?.size;
@@ -1218,6 +1186,7 @@ pub fn handle_clipboard_import(
     }
     let modified = {
         let editor = editor_of_mut(state)?;
+        crate::engine::table::normalize_clipboard(&mut imported);
         if editor.clipboard != imported {
             editor.clipboard = imported;
             editor.paste_count = 0;

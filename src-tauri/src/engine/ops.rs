@@ -405,6 +405,15 @@ pub fn update_elements(page: &Page, updated: &[Element]) -> AppResult<ChangeSet>
 
 /// 删除元素（按 id）。
 pub fn delete_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
+    delete_and_clear_cells(page, ids, &HashSet::new())
+}
+
+/// 混选时清空文字与删除对象共用一次下标调整，只记录实际有变更的格子。
+pub(crate) fn delete_and_clear_cells(
+    page: &Page,
+    ids: &[&str],
+    cells: &HashSet<String>,
+) -> AppResult<ChangeSet> {
     let locate = batch_lookup(page, ids.len());
     let mut changes = Vec::with_capacity(ids.len());
     for id in ids {
@@ -418,10 +427,12 @@ pub fn delete_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
         });
     }
     // 同一笔撤销恢复已删除的任务和容器及其相关的前置、父子关系。更新元素的下标要扣除前面的删除项。
-    if changes.iter().any(|change| {
-        matches!(&change.before, Some(Element::Shape(s))
+    if !cells.is_empty()
+        || changes.iter().any(|change| {
+            matches!(&change.before, Some(Element::Shape(s))
             if s.task.is_some() || s.shape == super::model::ShapeKind::Container)
-    }) {
+        })
+    {
         let removed: HashSet<_> = ids.iter().copied().collect();
         let mut skipped = 0;
         for (index, e) in page.elements.iter().enumerate() {
@@ -437,7 +448,9 @@ pub fn delete_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
             let task = matches!(e,Element::Shape(s) if s.task.as_ref().and_then(|t|t.plan.as_ref()).is_some_and(|plan|
                 plan.parent.as_deref().is_some_and(|id| removed.contains(id)) ||
                 plan.predecessors.iter().any(|id|removed.contains(id.as_str()))));
-            if !detach && !task {
+            let clear = cells.contains(&e.base().id)
+                && matches!(e, Element::Shape(s) if s.table_cell.is_some() && s.text.as_ref().is_some_and(|t| !t.content.is_empty()));
+            if !detach && !task && !clear {
                 continue;
             }
             let mut updated = e.clone();
@@ -445,6 +458,11 @@ pub fn delete_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
                 super::protection::base_mut(&mut updated).container_id = None;
             }
             if let Element::Shape(updated) = &mut updated {
+                if clear {
+                    if let Some(text) = &mut updated.text {
+                        text.content.clear();
+                    }
+                }
                 if let Some(plan) = updated.task.as_mut().and_then(|t| t.plan.as_mut()) {
                     if plan
                         .parent

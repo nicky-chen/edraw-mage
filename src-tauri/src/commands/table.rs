@@ -395,6 +395,196 @@ mod tests {
         }
     }
 
+    fn clipboard(state: &mut EngineState, action: crate::engine::dto::ClipboardAction) -> SceneDto {
+        crate::commands::arrange::handle_clipboard(
+            state,
+            crate::engine::dto::ClipboardRequest {
+                action,
+                at: None,
+                zoom: 1.,
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn cutting_a_cell_keeps_its_edges_and_restores_contents_in_one_step() {
+        use crate::commands::edit::handle_element_delete;
+        use crate::engine::dto::{ClipboardAction, ConnectorInsertRequest, DeleteRequest};
+        use crate::engine::geom::Point;
+        use crate::engine::model::ConnectorKind;
+        let mut state = state();
+        let grid = handle_table_insert(&mut state, request(2, 2, true)).unwrap();
+        let group = grid.items[0].group_id.as_deref().unwrap();
+        edit_grid(
+            &mut state,
+            group,
+            table::TableAction::Paste {
+                row: 1,
+                col: 1,
+                text: "021".into(),
+            },
+        )
+        .unwrap();
+        let before = crate::commands::arrange::handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(200., 84.),
+                end: Point::new(320., 84.),
+                connector: ConnectorKind::Straight,
+                zoom: 1.,
+            },
+        )
+        .unwrap();
+        state.editor.as_mut().unwrap().selection = vec![grid.items[3].id.clone()];
+        let cut = clipboard(&mut state, ClipboardAction::Cut);
+        assert_eq!(cut.items.len(), 5);
+        assert_eq!(cut.items[3].raw_text.as_deref(), Some(""));
+        assert_eq!(cut.items[4], before.items[4]);
+        assert_eq!(cut.items[3].table_cell, before.items[3].table_cell);
+        let empty = handle_element_delete(&mut state, DeleteRequest { zoom: 1. }).unwrap();
+        assert_eq!(empty.history, cut.history);
+        let pasted = clipboard(&mut state, ClipboardAction::Paste);
+        assert_eq!(pasted.items.len(), 6);
+        assert_eq!(pasted.items[5].raw_text.as_deref(), Some("021"));
+        let span = pasted.items[5].table_cell.as_ref().unwrap();
+        assert_eq!((span.row, span.col), (0, 0));
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(
+            handle_undo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            before.items
+        );
+        state.editor.as_mut().unwrap().selection = grid.selection.unwrap().ids;
+        let removed = handle_element_delete(&mut state, DeleteRequest { zoom: 1. }).unwrap();
+        assert!(removed.items.is_empty());
+        assert_eq!(
+            handle_undo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            before.items
+        );
+    }
+
+    #[test]
+    fn mixed_delete_clears_only_editable_cells_and_restores_order() {
+        use crate::commands::edit::handle_element_delete;
+        use crate::engine::dto::DeleteRequest;
+        let mut state = state();
+        let first = handle_table_insert(&mut state, request(1, 1, false)).unwrap();
+        let grid = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+        let group = grid.items[1].group_id.as_deref().unwrap();
+        edit_grid(
+            &mut state,
+            group,
+            table::TableAction::Paste {
+                row: 0,
+                col: 0,
+                text: "A\tB\nC\tD".into(),
+            },
+        )
+        .unwrap();
+        let editor = state.editor.as_mut().unwrap();
+        let items = &mut editor.doc.pages[0].elements;
+        if let Element::Shape(cell) = &mut items[1] {
+            cell.base.protection.text = true;
+        }
+        if let Element::Shape(cell) = &mut items[2] {
+            cell.base.protection.delete = true;
+        }
+        editor.selection = grid.items[..4].iter().map(|i| i.id.clone()).collect();
+        let before = scene_snapshot(&state, 1.).unwrap();
+        let deleted = handle_element_delete(&mut state, DeleteRequest { zoom: 1. }).unwrap();
+        assert_eq!(
+            deleted
+                .items
+                .iter()
+                .map(|i| i.raw_text.as_deref().unwrap())
+                .collect::<Vec<_>>(),
+            ["A", "B", "", "D"]
+        );
+        assert!(deleted.items.iter().all(|i| i.id != first.items[0].id));
+        assert_eq!(
+            handle_undo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            before.items
+        );
+        assert_eq!(
+            handle_redo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            deleted.items
+        );
+        state.editor.as_mut().unwrap().selection = grid.selection.unwrap().ids;
+        let blocked = handle_element_delete(&mut state, DeleteRequest { zoom: 1. }).unwrap();
+        assert_eq!(blocked.items, deleted.items);
+        assert_eq!(blocked.history, deleted.history);
+    }
+
+    #[test]
+    fn copied_merged_ranges_are_rebased_and_sparse_cells_stay_independently_editable() {
+        use crate::engine::dto::ClipboardAction;
+        let mut state = state();
+        let grid = handle_table_insert(&mut state, request(3, 3, false)).unwrap();
+        let group = grid.items[0].group_id.as_deref().unwrap();
+        let merged = edit_grid(
+            &mut state,
+            group,
+            table::TableAction::Merge {
+                row: 1,
+                col: 1,
+                bottom: 1,
+                right: 2,
+            },
+        )
+        .unwrap();
+        state.editor.as_mut().unwrap().selection = merged
+            .items
+            .iter()
+            .filter(|i| {
+                i.table_cell
+                    .as_ref()
+                    .is_some_and(|c| c.row >= 1 && c.col >= 1)
+            })
+            .map(|i| i.id.clone())
+            .collect();
+        let copy = clipboard(&mut state, ClipboardAction::Duplicate);
+        let block = &copy.items[merged.items.len()..];
+        assert_eq!(block.len(), 3);
+        let span = block[0].table_cell.as_ref().unwrap();
+        assert_eq!((span.row, span.col, span.widths.len()), (0, 0, 2));
+        let split = edit_grid(
+            &mut state,
+            block[0].group_id.as_deref().unwrap(),
+            table::TableAction::Split { row: 0, col: 0 },
+        )
+        .unwrap();
+        assert_eq!(split.items.len(), copy.items.len() + 1);
+        state.editor.as_mut().unwrap().selection = vec![
+            merged.items[0].id.clone(),
+            merged.items.last().unwrap().id.clone(),
+        ];
+        clipboard(&mut state, ClipboardAction::Copy);
+        let pasted = clipboard(&mut state, ClipboardAction::Paste);
+        let pair = &pasted.items[split.items.len()..];
+        assert_eq!(pair.len(), 2);
+        assert_ne!(pair[0].group_id, pair[1].group_id);
+        for item in pair {
+            state.editor.as_mut().unwrap().selection = vec![item.id.clone()];
+            edit_grid(
+                &mut state,
+                item.group_id.as_deref().unwrap(),
+                table::TableAction::Insert {
+                    column: false,
+                    index: 1,
+                },
+            )
+            .unwrap();
+        }
+    }
+
     #[test]
     fn range_operations_expand_single_selection_and_keep_history_atomic() {
         use table::{TableAction::*, TableAggregate::*};
