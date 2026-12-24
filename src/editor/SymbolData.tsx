@@ -46,11 +46,11 @@ export function SymbolData({ item, page, close, refresh }: Props) {
     };
   }, [item, page]);
   function cancel() {
-    setDraft(current?.value ?? "");
+    setDraft(current?.formula ?? current?.value ?? "");
     setError(false);
   }
   async function accept() {
-    if (!item || saving || !current?.editable || current.value === draft) return;
+    if (!item || saving || !current?.editable || (current.formula ?? current.value) === draft) return;
     setSaving(true);
     try {
       const table = await symbolSheet({ id: item.id, page_id: page, edit: [current.key, draft] });
@@ -72,7 +72,7 @@ export function SymbolData({ item, page, close, refresh }: Props) {
         key={c.key}
         data-cell={c.key}
         aria-label={c.key}
-        title={c.key}
+        title={c.formula ? `${c.key} ${c.formula}` : c.key}
         className={cn(
           "h-5 shrink-0 truncate border-b border-r border-border px-1 text-left hover:bg-accent",
           style,
@@ -82,7 +82,7 @@ export function SymbolData({ item, page, close, refresh }: Props) {
         aria-readonly={!c.editable}
         onClick={() => {
           setCurrent(c);
-          setDraft(c.value);
+          setDraft(c.formula ?? c.value);
           setError(false);
         }}
         onDoubleClick={() => {
@@ -141,8 +141,10 @@ export function SymbolData({ item, page, close, refresh }: Props) {
             "h-5 w-sheet-input min-w-0 border bg-background px-1 outline-none focus:border-primary",
             error && "border-destructive",
           )}
-          value={draft}
-          readOnly={!current?.editable || saving}
+          placeholder={!current || current.editable ? t("symbolSheet.linkHint") : undefined}
+          title={t("symbolSheet.linkHint")}
+          value={item ? draft : ""}
+          readOnly={!item || !current?.editable || saving}
           onChange={(e) => {
             setDraft(e.target.value);
             setError(false);
@@ -161,7 +163,7 @@ export function SymbolData({ item, page, close, refresh }: Props) {
           type="button"
           aria-label={t("symbolSheet.apply")}
           title={t("symbolSheet.apply")}
-          disabled={saving || !current?.editable}
+          disabled={!item || saving || !current?.editable}
           onClick={() => void accept()}
           className="rounded-sm p-1 text-sheet-accept hover:bg-accent"
         >
@@ -194,10 +196,10 @@ export function SymbolData({ item, page, close, refresh }: Props) {
       </div>
       <div className="min-h-0 flex-1 overflow-auto p-1 leading-5">
         {!item && <p>{t("symbolSheet.choose")}</p>}
-        {data && (
+        {item && data && (
           <div className="w-max border-l">
             <h3 className={heading}>
-              Shape Transform ({data.name})({data.name})
+              Shape Transform ({data.name})
             </h3>
             {pairs(data.transform)}
             <div className="mt-1 flex">

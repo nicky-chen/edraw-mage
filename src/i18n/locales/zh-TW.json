@@ -2311,6 +2311,7 @@
     "failed": "路徑編輯失敗，請重試"
   },
   "symbolSheet": {
+    "linkHint": "數值格使用 =Height*2 可隨高度更新",
     "choose": "請選取單個圖形",
     "apply": "接受資料編輯",
     "cancel": "取消資料編輯",

@@ -1,4 +1,5 @@
-//! 符号工作表。公式只读当前图形的数值字段，提交时求值，不执行脚本。
+//! 符号工作表。只读当前图形的数值字段，不执行脚本。
+mod links;
 use super::{
     model::{Fill, FillKind, ShapeElement},
     ports::{fixed_port, PortTable},
@@ -10,6 +11,7 @@ use super::{
     stencil, theme,
 };
 use crate::error::{AppError, AppResult};
+pub(crate) use links::sync;
 use serde::Serialize;
 use ts_rs::TS;
 #[derive(Debug, Serialize, TS)]
@@ -18,6 +20,9 @@ pub struct SheetCell {
     pub key: String,
     pub value: String,
     pub editable: bool,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub formula: Option<String>,
 }
 #[derive(Debug, Serialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/SymbolSheet.ts")]
@@ -80,7 +85,11 @@ fn formula(s: &ShapeElement, raw: &str) -> AppResult<f64> {
                     .unwrap_or(self.buf.len());
                 let (word, rest) = self.buf.split_at(end);
                 self.buf = rest;
-                if let Some((_, n)) = numeric(self.shape)
+                if word.eq_ignore_ascii_case("LocPinX") {
+                    self.shape.base.width / 2.
+                } else if word.eq_ignore_ascii_case("LocPinY") {
+                    self.shape.base.height / 2.
+                } else if let Some((_, n)) = numeric(self.shape)
                     .into_iter()
                     .find(|(k, _)| word.eq_ignore_ascii_case(k))
                 {
@@ -110,7 +119,7 @@ fn formula(s: &ShapeElement, raw: &str) -> AppResult<f64> {
         }
     }
     let mut p = Parser {
-        buf: raw.trim().trim_start_matches('='),
+        buf: raw.trim().strip_prefix('=').unwrap_or(raw.trim()),
         shape: s,
     };
     let result = p.expression(0)?;
@@ -138,6 +147,7 @@ fn cell(key: impl Into<String>, value: impl Into<String>, editable: bool) -> She
         key: key.into(),
         value: value.into(),
         editable,
+        formula: None,
     }
 }
 fn boolean(v: bool) -> String {
@@ -169,12 +179,22 @@ pub fn read(s: &ShapeElement, editable: bool) -> SymbolSheet {
     let fields = numeric(s);
     let number = |i: usize| {
         let (key, value) = fields[i];
-        let text = format!("{value:.3}");
-        cell(
+        let text = if key == "LineWeight" {
+            format!("{value:.6}")
+        } else {
+            format!("{value:.3}")
+        };
+        let mut result = cell(
             key,
             text.trim_end_matches('0').trim_end_matches('.'),
             editable,
-        )
+        );
+        result.formula = s
+            .sheet_formulas
+            .as_ref()
+            .and_then(|links| links.get(key))
+            .cloned();
+        result
     };
     // 每行依次排尺寸、中心和镜像，末行是角度和局部中心。
     let transform = vec![
@@ -259,7 +279,7 @@ pub fn read(s: &ShapeElement, editable: bool) -> SymbolSheet {
                 boolean(s.style.stroke.width == 0.),
                 editable,
             ),
-            cell("LineWeight", fmt(s.style.stroke.width), editable),
+            number(5),
             cell("LineColor", &s.style.stroke.color, editable),
             cell(
                 "FillColor",
@@ -271,6 +291,10 @@ pub fn read(s: &ShapeElement, editable: bool) -> SymbolSheet {
 }
 
 pub fn apply(s: &mut ShapeElement, key: &str, raw: &str) -> AppResult<()> {
+    links::edit(s, key, raw)
+}
+
+fn apply_value(s: &mut ShapeElement, key: &str, raw: &str) -> AppResult<()> {
     let raw = raw.trim();
     let flag = || match raw.to_ascii_lowercase().as_str() {
         "true" | "1" => Ok(true),
@@ -427,5 +451,84 @@ mod tests {
         apply(&mut s, "Geometry1.1.Y", "Height/4").unwrap();
         assert_eq!(read(&s, true).geometry[1][2].value, "Height*0.25");
         assert!(read(&s, false).transform.iter().all(|c| !c.editable));
+    }
+    #[test]
+    fn linked_fields_recompute_in_dependency_order_and_keep_source() {
+        let mut s = rect();
+        apply(&mut s, "Width", "=height*2").unwrap();
+        apply(&mut s, "Angle", "=LocPinX + 4").unwrap();
+        apply(&mut s, "LineWeight", "=Angle / 10").unwrap();
+        apply(&mut s, "Height", "60").unwrap();
+        assert_eq!(
+            (s.base.width, s.base.rotation, s.style.stroke.width),
+            (120., 64., 6.4)
+        );
+        let data = serde_json::to_string(&s).unwrap();
+        let mut restored: ShapeElement = serde_json::from_str(&data).unwrap();
+        let table = read(&restored, true);
+        assert_eq!(table.transform[0].formula.as_deref(), Some("=height*2"));
+        assert_eq!(table.transform[0].value, "120");
+        assert_eq!(table.style[2].formula.as_deref(), Some("=Angle / 10"));
+        apply(&mut restored, "Height", "50").unwrap();
+        assert_eq!(
+            (
+                restored.base.width,
+                restored.base.rotation,
+                restored.style.stroke.width
+            ),
+            (100., 54., 5.4)
+        );
+        apply(&mut restored, "Width", "Width+3").unwrap();
+        apply(&mut restored, "Height", "44").unwrap();
+        assert_eq!(restored.base.width, 103.);
+        assert!(read(&restored, true).transform[0].formula.is_none());
+        apply(&mut restored, "Geometry1.NoLine", "TRUE").unwrap();
+        assert_eq!(restored.style.stroke.width, 0.);
+        assert!(read(&restored, true).style[2].formula.is_none());
+    }
+
+    #[test]
+    fn linked_fields_reject_indirect_cycles_and_bad_downstream_values_atomically() {
+        let mut s = rect();
+        apply(&mut s, "Width", "=Height * 2").unwrap();
+        apply(&mut s, "LineWeight", "=100 / (Width-60)").unwrap();
+        let before = s.clone();
+        for raw in ["=LocPinX", "=LineWeight + 50", "30", "60000", "==45"] {
+            assert!(apply(&mut s, "Height", raw).is_err(), "{raw}");
+            assert_eq!(s, before);
+        }
+        apply(&mut s, "Height", "=Height+1").unwrap();
+        assert_eq!((s.base.height, s.base.width), (41., 82.));
+    }
+
+    #[test]
+    fn external_edits_update_dependents_without_overriding_manual_or_protected_width() {
+        let mut s = rect();
+        apply(&mut s, "Width", "=Height * 2").unwrap();
+        apply(&mut s, "Angle", "=Width/2").unwrap();
+        let before = crate::engine::model::Element::Shape(s);
+        for (manual, protected, expected) in
+            [(false, false, 100.), (true, false, 90.), (false, true, 80.)]
+        {
+            let mut after = before.clone();
+            let crate::engine::model::Element::Shape(s) = &mut after else {
+                panic!()
+            };
+            s.base.height = 50.;
+            if manual {
+                s.base.width = 90.;
+            }
+            s.base.protection.width = protected;
+            sync(&before, &mut after);
+            let crate::engine::model::Element::Shape(result) = after else {
+                panic!()
+            };
+            assert_eq!(result.base.width, expected);
+            assert_eq!(result.base.rotation, expected / 2.);
+            assert_eq!(
+                read(&result, true).transform[0].formula.is_some(),
+                !manual && !protected
+            );
+        }
     }
 }

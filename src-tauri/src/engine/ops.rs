@@ -2122,6 +2122,7 @@ mod tests {
                 data_rule: None,
                 gantt_header: None,
                 auto_members: None,
+                sheet_formulas: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2591,6 +2592,7 @@ mod tests {
                 data_rule: None,
                 gantt_header: None,
                 auto_members: None,
+                sheet_formulas: None,
             }));
         }
         (doc, "p1".to_string())
@@ -2769,6 +2771,7 @@ mod tests {
                 data_rule: None,
                 gantt_header: None,
                 auto_members: None,
+                sheet_formulas: None,
             }));
         }
         (doc, "p1".to_string())

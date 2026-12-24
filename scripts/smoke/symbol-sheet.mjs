@@ -2,15 +2,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, webkit } from "playwright-core";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "em-sheet-"));
 const db = join(dir, "test.db");
-const browser = await chromium.launch({
-  channel: process.env.EM_BROWSER ?? "chrome",
-  headless: true,
-});
+const browser = process.env.EM_BROWSER === "webkit"
+  ? await webkit.launch({ executablePath: process.env.EM_WEBKIT_EXECUTABLE })
+  : await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
 const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
 p.setDefaultTimeout(4500);
 const button = (name) => p.getByRole("button", { name, exact: true }).first();
@@ -81,6 +80,23 @@ try {
     await button("撤销").click();
     assert((await back).ok());
     assert.deepEqual((await scene()).items[0], modified);
+    await enter("Width", "=Height*2");
+    await enter("Angle", "=LocPinX/2");
+    const changed = await enter("Height", "72");
+    assert.deepEqual([changed.width, changed.height, changed.rotation], [144, 72, 36]);
+    assert.equal(await cell("Width").textContent(), "144");
+    await cell("Width").click();
+    assert.equal(await edit.inputValue(), "=Height*2");
+    const beforeCycle = await scene();
+    await cell("Height").dblclick();
+    await edit.fill("=Width/2");
+    await edit.press("Enter");
+    await sheet.getByRole("alert").waitFor();
+    assert.deepEqual((await scene()).history, beforeCycle.history);
+    assert.deepEqual((await scene()).items[0], changed);
+    await edit.press("Escape");
+    assert.equal(await edit.inputValue(), "72");
+    final = changed.path;
     await button("关闭符号数据").click();
     await sheet.waitFor({ state: "hidden" });
     assert.deepEqual(errors, []);
@@ -92,7 +108,21 @@ try {
     await p.getByRole("tab", { name: "未命名文档", exact: true }).click();
     await p.locator("[data-canvas=page] g[data-element-id]").first().waitFor();
     assert.equal((await call("scene_get", { zoom: 1 })).items[0].path, final);
-    console.log("重启回读符号数据通过");
+    const saved = await call("scene_get", { zoom: 1 });
+    const id = saved.items[0].id;
+    const sheet = () => call("symbol_sheet", { id, page_id: saved.page.id, edit: null });
+    assert.equal((await sheet()).transform[0].formula, "=Height*2");
+    await call("selection_set", { ids: [id], zoom: 1 });
+    const setSize = (values) => call("arrange", { action: { kind: "set_size", ...values }, zoom: 1 });
+    const updated = await setSize({ height: 84 });
+    assert.deepEqual([updated.items[0].width, updated.items[0].rotation], [168, 42]);
+    await setSize({ width: 180, height: 84 });
+    assert.equal((await sheet()).transform[0].formula, undefined);
+    assert.equal((await sheet()).transform[6].value, "45");
+    await call("undo", { zoom: 1 });
+    assert.equal((await sheet()).transform[0].formula, "=Height*2");
+    assert.deepEqual((await call("scene_get", { zoom: 1 })).items, updated.items);
+    console.log("重启回读公式、多级联动、循环保护、手动覆盖与撤销通过");
   });
 } catch (error) {
   await snap("sheet-error");

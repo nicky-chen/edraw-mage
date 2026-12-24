@@ -2029,7 +2029,11 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                     if allow_x(index) { final_delta.x } else { 0.0 },
                     if allow_y(index) { final_delta.y } else { 0.0 },
                 );
-                store_element(editor, ops::move_element(original, step.x, step.y));
+                store_transformed(
+                    editor,
+                    original,
+                    ops::move_element(original, step.x, step.y),
+                );
             }
             editor.guides = snap_result.guides;
             editor.dirty = true;
@@ -2092,9 +2096,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                         updated.x += back.x;
                         updated.y += back.y;
                     }
-                    if let Some(base) = base_of_mut(editor, &before.id) {
-                        *base = updated;
-                    }
+                    store_resized(editor, single, updated);
                 }
                 many => {
                     // 保护清单的宽 / 高 / 纵横比锁只对形状 / 文本有意义（连接线没有尺寸）：
@@ -2134,10 +2136,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                         match original {
                             Element::Shape(_) | Element::Text(_) | Element::Image(_) => {
                                 let updated = scale.apply_base(original.base());
-                                if let Some(base) = base_of_mut(editor, original.base().id.as_str())
-                                {
-                                    *base = updated;
-                                }
+                                store_resized(editor, original, updated);
                             }
                             Element::Connector(connector) => {
                                 // 钉在元素上的端点由元素决定；自由端点、拐点与自由曲线的采样点
@@ -2177,7 +2176,11 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 angle = (angle / ROTATE_STEP).round() * ROTATE_STEP;
             }
             for original in &originals {
-                store_element(editor, ops::rotate_element(original, center, angle));
+                store_transformed(
+                    editor,
+                    original,
+                    ops::rotate_element(original, center, angle),
+                );
             }
             editor.guides.clear();
             editor.dirty = true;
@@ -2400,6 +2403,26 @@ fn stationary_bounds<'a>(editor: &'a Editor, moving: &[Element]) -> std::borrow:
         })
         .collect::<Vec<_>>()
         .into()
+}
+
+/// 每一帧都从手势原件重算，回拖不沿用上一帧解除的公式。
+fn store_transformed(editor: &mut Editor, original: &Element, mut updated: Element) {
+    crate::engine::symbol_sheet::sync(original, &mut updated);
+    store_element(editor, updated);
+}
+
+fn store_resized(editor: &mut Editor, original: &Element, updated: ElementBase) {
+    if let Element::Shape(s) = original {
+        if s.sheet_formulas.is_some() {
+            let mut next = s.clone();
+            next.base = updated;
+            store_transformed(editor, original, Element::Shape(next));
+            return;
+        }
+    }
+    if let Some(base) = base_of_mut(editor, &original.base().id) {
+        *base = updated;
+    }
 }
 
 /// 按 id 找到页内元素的可变几何。
@@ -4051,6 +4074,49 @@ mod tests {
             "{:?}",
             scene.guides
         );
+    }
+
+    #[test]
+    fn dragging_height_previews_linked_width_and_undo_preserves_the_formula() {
+        use crate::commands::symbol_sheet::{handle_symbol_sheet, SymbolSheetRequest};
+        let mut state = EngineState::in_memory();
+        let scene = doc_with_rect(&mut state);
+        handle_symbol_sheet(
+            &mut state,
+            SymbolSheetRequest {
+                id: scene.items[0].id.clone(),
+                page_id: scene.page.id,
+                edit: Some(("Width".into(), "=Height*2".into())),
+            },
+        )
+        .unwrap();
+        let linked = only_element(&state);
+        let start = GestureBeginRequest {
+            kind: GestureKind::Resize { handle: Handle::S },
+            x: 150.,
+            y: 158.,
+            zoom: 1.,
+            copy: None,
+        };
+        handle_gesture_begin(&mut state, start.clone()).unwrap();
+        let updated = handle_gesture_update(&mut state, at(150., 178.)).unwrap();
+        assert_eq!(
+            (updated.items[0].height, updated.items[0].width),
+            (70., 140.)
+        );
+        handle_gesture_cancel(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(only_element(&state), linked);
+        handle_gesture_begin(&mut state, start).unwrap();
+        let done = handle_gesture_end(&mut state, at(150., 188.)).unwrap();
+        assert_eq!((done.items[0].height, done.items[0].width), (80., 160.));
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(only_element(&state), linked);
+        handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        let Element::Shape(shape) = only_element(&state) else {
+            panic!()
+        };
+        assert_eq!(shape.base.width, 160.);
+        assert!(shape.sheet_formulas.is_some());
     }
 
     #[test]

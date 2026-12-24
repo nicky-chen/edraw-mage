@@ -2312,6 +2312,7 @@
     "failed": "路径编辑失败，请重试"
   },
   "symbolSheet": {
+    "linkHint": "数值格用 =Height*2 可随高度更新",
     "choose": "请选择单个图形",
     "apply": "接受数据编辑",
     "cancel": "取消数据编辑",
