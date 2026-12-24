@@ -1,3 +1,4 @@
+import { inflateSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { launchSmokeBrowser } from "./browser.mjs";
@@ -161,6 +162,73 @@ try {
           ["Export-3.png", 1200, 1000],
         ],
       );
+      const archive = async (ext) => {
+        const pending = p.waitForEvent("download");
+        await save.click();
+        const file = await pending;
+        await dialog.waitFor({ state: "detached" });
+        assert.equal(file.suggestedFilename(), "Export." + ext);
+        const data = readFileSync(await file.path());
+        if (process.env.EM_PRINT_SAMPLES) {
+          await file.saveAs(process.env.EM_PRINT_SAMPLES + "/" + lang + "." + ext);
+        }
+        return data;
+      };
+      await open();
+      await radio("TIFF").click();
+      await radio(t.export.scopeAll).click();
+      await transparent.click();
+      await radio("EPS").click();
+      assert.equal(await radio(t.export.scopeAll).count(), 0);
+      assert.equal(await radio(t.export.scopeCurrent).getAttribute("aria-checked"), "true");
+      assert(await transparent.isDisabled());
+      await radio("TIFF").click();
+      assert.equal(await transparent.getAttribute("aria-checked"), "true");
+      assert.equal(await radio(t.export.scopeAll).getAttribute("aria-checked"), "true");
+      const tif = await archive("tiff");
+      assert.equal(tif.subarray(0, 4).toString("hex"), "49492a00");
+      let offset = tif.readUInt32LE(4);
+      for (const [w, h] of sizes) {
+        const tags = new Map();
+        const count = tif.readUInt16LE(offset);
+        assert(offset > 0 && count < 32);
+        offset += 2;
+        for (let n = 0; n < count; n++, offset += 12)
+          tags.set(tif.readUInt16LE(offset), tif.readUInt32LE(offset + 8));
+        offset = tif.readUInt32LE(offset);
+        assert.deepEqual([tags.get(256),tags.get(257),tags.get(259),tags.get(338)], [2*w,2*h,8,2]);
+        assert.equal(tif.readUInt32LE(tags.get(282)) / tif.readUInt32LE(tags.get(282)+4), 144);
+        const rgba = inflateSync(tif.subarray(tags.get(273), tags.get(273)+tags.get(279)));
+        assert.equal(rgba.length,w*h*16);
+        assert.equal(rgba[3],0);
+        if (w===500) assert.equal(rgba[(160*2*w*2+200*2)*4+3],255);
+      }
+      assert.equal(offset,0);
+      await open();
+      await radio("PS").click();
+      await radio(t.export.scopePages).click();
+      await boxes.nth(2).check();
+      assert(await transparent.isDisabled());
+      const ps=(await archive("ps")).toString("ascii");
+      assert(ps.startsWith("%!PS-Adobe-3.0\n"));
+      assert(ps.includes("%%Pages: 2\n"));
+      const pages=ps.split("%%Page: ").slice(1);
+      assert.equal(pages.length,2);
+      for(const [i,page] of pages.entries()) {
+        const [w,h]=sizes[i+1];
+        assert(page.includes("%%PageBoundingBox: 0 0 "+w+" "+h));
+        assert(page.includes("showpage"));
+        const rgb=inflateSync(Buffer.from(page.split(">> image\n")[1].split(">")[0].replaceAll("\n",""),"hex"));
+        assert.equal(rgb.length,w*h*12);
+        if(!i) assert.deepEqual([...rgb.subarray(0,3)],[102,51,153]);
+      }
+      await open();
+      await radio("EPS").click();
+      await radio(t.export.scopeSelection).click();
+      const eps=(await archive("eps")).toString("ascii");
+      assert(eps.startsWith("%!PS-Adobe-3.0 EPSF-3.0"));
+      assert(eps.includes("/Width "+selected.width+" /Height "+selected.height+" "));
+      assert(!eps.includes("showpage") && !eps.includes("setpagedevice"));
       await open();
       await radio(t.export.scopeAll).click();
       await p.keyboard.press("Escape");
@@ -169,7 +237,7 @@ try {
       for (const key of ["history", "selection", "items", "page"])
         assert.deepEqual(after[key], before[key]);
       assert.deepEqual(errors, []);
-      console.log(lang, "选区透明 PNG、当前页 JPG、不连续页文件名与尺寸、预览切换及取消通过");
+      console.log(lang, "多页 TIFF、PS、选区 EPS、透明 PNG、当前页 JPG、不连续页文件名与尺寸、预览切换及取消通过");
       await p.close();
     });
   }

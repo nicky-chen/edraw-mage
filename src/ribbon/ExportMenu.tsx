@@ -246,15 +246,18 @@ export function ExportImageDialog({
   const { t } = useTranslation();
   const [options, setOptions] = useState<ImageExportOptions>(DEFAULT_IMAGE_OPTIONS);
   const [picked, setPicked] = useState([currentPage]);
-  const [jpg, setJpg] = useState(false);
+  const format = options.format ?? "png";
+  const opaque = format === "jpg" || format === "ps" || format === "eps";
+  const combined = format === "tiff" || format === "ps";
   const target = useMemo<ImageExportOptions>(
     () => ({
       ...options,
-      ...(jpg ? { format: "jpg", transparent: false } : {}),
+      ...(opaque ? { transparent: false } : {}),
+      ...(format === "eps" && options.scope !== "selection" ? { scope: "current" as const } : {}),
       ...(options.scope === "selection" ? { selection } : {}),
-      ...(options.scope === "pages" ? { pages: picked } : {}),
+      ...(options.scope === "pages" && format !== "eps" ? { pages: picked } : {}),
     }),
-    [options, jpg, selection, picked],
+    [options, opaque, format, selection, picked],
   );
   const indices = imagePageIndices(target, pageCount);
   const ready = indices.length > 0 && (target.scope !== "selection" || !!target.selection?.length);
@@ -263,7 +266,7 @@ export function ExportImageDialog({
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
   const copy = async () => {
-    if (busy || jpg || indices.length !== 1) return;
+    if (busy || format !== "png" || indices.length !== 1) return;
     setBusy(true);
     setProgress(null);
     setError(null);
@@ -307,39 +310,44 @@ export function ExportImageDialog({
         <div className="flex min-h-0 overflow-auto">
           <div className="flex w-80 max-w-full shrink-0 flex-col gap-3 p-4">
             <OptionRow label={t("export.fileFormat")}>
-              <ChoiceChips
+              <ChoiceChips<NonNullable<ImageExportOptions["format"]>>
                 options={[
                   { value: "png", label: "PNG" },
                   { value: "jpg", label: "JPG" },
+                  { value: "tiff", label: "TIFF" },
+                  { value: "ps", label: "PS" },
+                  { value: "eps", label: "EPS" },
                 ]}
-                value={jpg ? "jpg" : "png"}
+                value={format}
                 disabled={busy}
-                onPick={(value) => setJpg(value === "jpg")}
+                onPick={(format) => setOptions((current) => ({ ...current, format }))}
               />
             </OptionRow>
             <OptionRow
               label={t("export.scope")}
               hint={
-                options.scope === "all" || options.scope === "pages"
-                  ? t("export.pagesHint", { count: indices.length })
+                target.scope === "all" || target.scope === "pages"
+                  ? t(combined ? "export.combinedHint" : "export.pagesHint", { count: indices.length })
                   : undefined
               }
             >
               <ChoiceChips
                 options={[
                   { value: "current" as const, label: t("export.scopeCurrent") },
-                  { value: "all" as const, label: t("export.scopeAll") },
-                  { value: "pages" as const, label: t("export.scopePages") },
+                  ...(format === "eps" ? [] : [
+                    { value: "all" as const, label: t("export.scopeAll") },
+                    { value: "pages" as const, label: t("export.scopePages") },
+                  ]),
                   ...(selection?.length
                     ? [{ value: "selection" as const, label: t("export.scopeSelection") }]
                     : []),
                 ]}
-                value={options.scope}
+                value={target.scope}
                 disabled={busy}
                 onPick={(scope) => setOptions((current) => ({ ...current, scope }))}
               />
             </OptionRow>
-            {options.scope === "pages" && (
+            {target.scope === "pages" && (
               <fieldset
                 disabled={busy}
                 aria-label={t("export.scopePages")}
@@ -381,7 +389,7 @@ export function ExportImageDialog({
                 type="button"
                 role="checkbox"
                 aria-checked={target.transparent}
-                disabled={busy || jpg}
+                disabled={busy || opaque}
                 onClick={() =>
                   setOptions((current) => ({ ...current, transparent: !current.transparent }))
                 }
@@ -400,7 +408,7 @@ export function ExportImageDialog({
                 {t("export.transparent")}
               </button>
               <p className="px-1.5 text-xs text-tertiary">
-                {t(jpg ? "export.jpgHint" : "export.transparentHint")}
+                {t(format === "ps" || format === "eps" ? "export.printHint" : format === "jpg" ? "export.jpgHint" : "export.transparentHint")}
               </p>
             </div>
             {error && (
@@ -423,7 +431,7 @@ export function ExportImageDialog({
           )}
         </div>
         <div className="flex h-12 shrink-0 items-center justify-end gap-2 border-t border-border px-4">
-          {!jpg && indices.length === 1 && (
+          {format === "png" && indices.length === 1 && (
             <Button
               variant="outline"
               className="mr-auto"

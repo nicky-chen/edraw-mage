@@ -167,6 +167,44 @@ describe("export · 图片：逐页取 SVG、栅格化", () => {
     vi.unstubAllGlobals();
   });
 
+  it("多页 EPS、超页数 TIFF 和空选区不生成或保存部分文件", async () => {
+    isTauriMock.mockReturnValue(true);
+    const opts = { scale: 2, transparent: false } as const;
+    await expect(exportImages(
+      { ...opts, scope: "all", format: "eps" }, context({ pageCount: 2 }),
+    )).rejects.toThrow(ExportError);
+    await expect(exportImages(
+      { ...opts, scope: "all", format: "tiff" }, context({ pageCount: 513 }),
+    )).rejects.toMatchObject({ code: "packageLimit" });
+    await expect(exportImages(
+      { ...opts, scope: "selection", format: "ps" }, context(),
+    )).rejects.toThrow(ExportError);
+    expect(exportSvgMock).not.toHaveBeenCalled();
+    expect(fileSaveMock).not.toHaveBeenCalled();
+  });
+
+  it("多页 TIFF 编码失败时不写盘，取消另存只询问一次", async () => {
+    isTauriMock.mockReturnValue(true);
+    const opts = { format: "tiff", scale: 1, transparent: true, scope: "all" } as const;
+    const two = context({ pageCount: 2 });
+    const encoder = await import("./printRaster");
+    const frame = {
+      width: 1, height: 1, points: { width: 1, height: 1 }, bytes: Uint8Array.of(1, 2, 3),
+    };
+    vi.spyOn(encoder, "compressPrintPage")
+      .mockResolvedValueOnce(frame)
+      .mockRejectedValueOnce(Error("interrupted"))
+      .mockResolvedValue(frame);
+    await expect(exportImages(opts, two)).rejects.toMatchObject({ code: "encode" });
+    expect(fileSaveMock).not.toHaveBeenCalled();
+    fileSaveMock.mockResolvedValueOnce({ saved: false, path: null });
+    expect(await exportImages(opts, two)).toBe(0);
+    expect(fileSaveMock).toHaveBeenCalledTimes(1);
+    expect(fileSaveMock).toHaveBeenCalledWith(expect.objectContaining({
+      file_name: "订单处理流程.tiff", extension: "tiff", path: null,
+    }));
+  });
+
   it("当前页：按清晰度把 SVG 放大成位图再编码成 PNG", async () => {
     const bytes = await rasterizePage(PAGE_SVG, 3);
     expect(Array.from(bytes)).toEqual(Array.from(PNG));

@@ -21,7 +21,7 @@ export type ExportKind = "image" | "pdf" | BookKind;
 export interface ImageExportOptions {
   /** 指定页仍按文档顺序。页下标从零开始，输出文件从一编号。 */
   scope: "current" | "all" | "pages" | "selection";
-  format?: "png" | "jpg";
+  format?: "png" | "jpg" | "tiff" | "ps" | "eps";
   pages?: number[];
   selection?: string[];
   /** 清晰度：页面上 1pt 画成几个像素。 */
@@ -308,6 +308,9 @@ const MIME_TYPES: Record<string, string> = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   png: "image/png",
   jpg: "image/jpeg",
+  tiff: "image/tiff",
+  ps: "application/postscript",
+  eps: "application/postscript",
   json: "application/json;charset=utf-8",
   csv: "text/csv;charset=utf-8",
   txt: "text/plain;charset=utf-8",
@@ -430,7 +433,7 @@ export async function imageSource(options:ImageExportOptions, page?:number) {
   if (options.scope === "selection" && !selection?.length) throw new ExportError("rasterize");
   if (options.scope === "pages" && page === undefined) throw new ExportError("rasterize");
   const svg = await exportSvg({
-    transparent:options.format !== "jpg" && options.transparent,
+    transparent:(!options.format || options.format === "png" || options.format === "tiff") && options.transparent,
     ...(page === undefined ? {} : {page}),
     ...(selection ? {selection} : {}),
   });
@@ -438,9 +441,9 @@ export async function imageSource(options:ImageExportOptions, page?:number) {
 }
 
 /**
- * 导出 PNG 或 JPG 图片。逐页取 SVG、栅格化；第一个文件先问用户存到哪（桌面端弹「另存为」），
+ * TIFF 与 PS 合并多页，EPS 只写单页。PNG 与 JPG 逐页取 SVG、栅格化；第一个文件先问用户存到哪（桌面端弹「另存为」），
  * 取消了就不再往下做。返回保存了几个文件（0 = 用户取消）。
- * `onProgress` 每保存完一页调一次（已完成的页数、总页数）。
+ * 进度按已处理的页数报告，合并文件等全部页处理完后一次保存。
  */
 export async function exportImages(
   options: ImageExportOptions,
@@ -451,6 +454,36 @@ export async function exportImages(
   const total = pages.length;
   const numbered = total > 1 || options.scope === "pages";
   const sink = createFileSink(context.labels);
+  const format = options.format;
+  if (format === "tiff" || format === "ps" || format === "eps") {
+    if (!total || (format === "eps" && total !== 1)) throw new ExportError("rasterize");
+    if (total > 512) throw new ExportError("packageLimit");
+    const { compressPrintPage, tiffBook, postScriptBook } = await import("./printRaster");
+    const frames = [];
+    let remaining = 12 * 1024 * 1024;
+    for (const page of pages) {
+      const source = await imageSource(options, page);
+      const canvas = await rasterCanvas(source, options.scale, 16 * 1024 * 1024);
+      try {
+        const frame = await compressPrintPage(canvas, svgPageSize(source), format === "tiff");
+        remaining -= frame.bytes.length * (format === "tiff" ? 1 : 2.1) + 512;
+        if (remaining < 0) throw new ExportError("packageLimit");
+        frames.push(frame);
+      } catch (error) {
+        throw error instanceof ExportError ? error : new ExportError("encode");
+      } finally {
+        canvas.width = canvas.height = 0;
+      }
+      onProgress?.(frames.length, total);
+    }
+    const data = format === "tiff" ? tiffBook(frames) : postScriptBook(frames, format === "eps");
+    return (await sink.open({
+      stem: stemOf(context.title, context.labels, null),
+      extension: format,
+      number: null,
+      data,
+    })) ? 1 : 0;
+  }
   for (let index = 0; index < total; index += 1) {
     const page = pages[index];
     const source = await imageSource(options,page);

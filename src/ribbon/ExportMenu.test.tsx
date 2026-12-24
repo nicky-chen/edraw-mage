@@ -104,6 +104,9 @@ describe("「导出为图片」选项浮层", () => {
     expect(radios.map((radio) => [radio.textContent, radio.getAttribute("aria-checked")])).toEqual([
       ["PNG", "true"],
       ["JPG", "false"],
+      ["TIFF", "false"],
+      ["PS", "false"],
+      ["EPS", "false"],
       ["当前页", "true"],
       ["全部页", "false"],
       ["指定页面", "false"],
