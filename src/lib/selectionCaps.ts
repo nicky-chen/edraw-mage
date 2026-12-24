@@ -4,9 +4,9 @@ import type { ProtectionAspect } from "@/lib/types/bindings/ProtectionAspect";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 
-export function hasSelectableKind(scene: SceneDto | null, kind: RenderItem["kind"]) {
+export function hasSelectableKind(scene: SceneDto | null, kind?: RenderItem["kind"]) {
   return !!scene?.items.some(
-    (item) => item.kind === kind && !item.locked && !item.protection?.select,
+    (item) => (!kind || item.kind === kind) && !item.locked && !item.protection?.select,
   );
 }
 

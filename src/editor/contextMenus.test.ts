@@ -564,6 +564,8 @@ describe("buildElementMenu · 线型与箭头的动作", () => {
 
 function canvasActions(): CanvasMenuActions {
   return {
+    selectAll: vi.fn(),
+    openSelectByKind: vi.fn(),
     setTool: vi.fn(),
     clipboard: vi.fn(),
     pasteAt: vi.fn(),
@@ -576,6 +578,7 @@ function canvasActions(): CanvasMenuActions {
 
 const canvasMenu = (
   options: Partial<{
+    items: RenderItem[];
     view: Partial<typeof DEFAULT_VIEW>;
     autoExpand: boolean;
     canPaste: boolean;
@@ -584,6 +587,7 @@ const canvasMenu = (
 ) => {
   const actions = canvasActions();
   const entries = buildCanvasMenu({
+    scene: sceneWith(options.items ?? [item("a", "connector"), item("b", "text")], null),
     view: { ...DEFAULT_VIEW, ...options.view },
     autoExpand: options.autoExpand ?? false,
     canPaste: options.canPaste ?? false,
@@ -606,9 +610,11 @@ describe("buildCanvasMenu", () => {
     expect(idsOf(entries)).toEqual([
       "select-tool",
       "paste",
+      "select-all",
       "select-connectors",
       "select-shapes",
       "select-texts",
+      "select-by-kind",
       "toggle-grid",
       "toggle-auto-expand",
       "toggle-ruler",
@@ -619,6 +625,18 @@ describe("buildCanvasMenu", () => {
       "recenter",
     ]);
     expect(byId(entries, "select-tool")).toMatchObject({ label: "选择" });
+  });
+
+  it("锁定或选择受保护的对象不能启用按类型选择，只有图片时仍可全选", () => {
+    const items = [
+      item("a", "shape", { locked: true }),
+      item("b", "connector", { protection: { select: true } as RenderItem["protection"] }),
+    ];
+    const { entries } = canvasMenu({ items });
+    for (const id of ["select-all", "select-shapes", "select-connectors", "select-texts"])
+      expect(byId(entries, id).disabled).toBe(true);
+    const withImage = canvasMenu({ items: [...items, item("c", "image")] });
+    expect(byId(withImage.entries, "select-all").disabled).toBe(false);
   });
 
   it("勾选态跟着视图设置；参考线与粘附各管各的", () => {
@@ -650,6 +668,10 @@ describe("buildCanvasMenu", () => {
     });
     pick(entries, "select-tool");
     expect(actions.setTool).toHaveBeenCalledWith("select");
+    pick(entries, "select-all");
+    expect(actions.selectAll).toHaveBeenCalledOnce();
+    pick(entries, "select-by-kind");
+    expect(actions.openSelectByKind).toHaveBeenCalledOnce();
     pick(entries, "select-connectors");
     expect(actions.selectByKind).toHaveBeenLastCalledWith(["connector"]);
     pick(entries, "select-texts");

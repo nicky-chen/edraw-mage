@@ -6402,10 +6402,11 @@ describe("右键菜单与状态栏", () => {
     await waitFor(() => expect(mocks.getScene).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
-    // 选择所有连接线：按类型选择
+    // 本页仅有形状，连接线入口不可用。
     rightClick(viewport, 60, 60);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "选择所有连接线" }));
-    expect(mocks.selectByKind).toHaveBeenCalledWith({ kinds: ["connector"], zoom: 1 });
+    expect(await screen.findByRole("menuitem", { name: "选择所有连接线" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "选择所有形状" }));
+    expect(mocks.selectByKind).toHaveBeenCalledWith({ kinds: ["shape"], zoom: 1 });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
     // 勾上网格线：画布立刻画网格，并记在本地

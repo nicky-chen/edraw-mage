@@ -1437,6 +1437,7 @@ export function CanvasStage({
     if (menu.kind === "element")
       return buildElementMenu({ scene: menu.scene, canPaste, at: menu.at, mod, t, actions:{...actions,openAi} });
     return buildCanvasMenu({
+      scene,
       view,
       autoExpand: scene?.page.auto_expand ?? false,
       canPaste,
@@ -1448,6 +1449,8 @@ export function CanvasStage({
         setTool: onToolChange,
         clipboard: actions.clipboard,
         pasteAt: actions.pasteAt,
+        selectAll: actions.selectAll,
+        openSelectByKind: actions.openSelectByKind,
         selectByKind: actions.selectByKind,
         setView: actions.setView,
         page: actions.page,

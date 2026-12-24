@@ -136,6 +136,25 @@ try {
     await check([]);
     await key("Escape", "selection_set");
     await check([]);
+    const canvasMenu = async () => {
+      await p.mouse.click(...blank, { button: "right" });
+      const menu = p.getByRole("menu", { name: "画布菜单" });
+      await menu.waitFor();
+      return menu;
+    };
+    const menu = await canvasMenu();
+    assert(await menu.getByRole("menuitem", { name: "选择所有连接线" }).isDisabled());
+    await menu.getByRole("menuitem", { name: "更多选择" }).click();
+    const dialog = p.getByRole("dialog", { name: "按类型选择" });
+    await dialog.getByRole("button", { name: "取消" }).click();
+    const all = await canvasMenu();
+    const selecting = p.waitForResponse(r => r.url().endsWith("/ipc/selection_all"));
+    await all.getByRole("menuitem", { name: /选中全部/ }).click();
+    const selected = await (await selecting).json();
+    assert.deepEqual(selected.selection.ids, empty.items.map(i => i.id));
+    assert.deepEqual(selected.history, empty.history);
+    await check([]);
+    await key("Escape", "selection_set");
     // 小窗口整页显示时，快速添加不能挡住「在线支付」上下两个节点的文字。
     await p.getByRole("tab", { name: "视图", exact: true }).click();
     await p.getByRole("button", { name: "缩放预设", exact: true }).click();

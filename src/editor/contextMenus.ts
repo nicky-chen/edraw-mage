@@ -1,4 +1,4 @@
-import {arrangeCaps, canReorder, canSaveSymbol, selectionCaps} from "@/lib/selectionCaps";
+import {arrangeCaps, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
 import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
 import type { Alignment } from "@/lib/types/bindings/Alignment";
@@ -65,6 +65,8 @@ export interface ElementMenuContext {
 }
 
 export interface CanvasMenuActions {
+  selectAll: () => void;
+  openSelectByKind: () => void;
   setTool: (tool: Tool) => void;
   clipboard: (action: ClipboardAction) => void;
   pasteAt: (at: Point) => void;
@@ -77,6 +79,7 @@ export interface CanvasMenuActions {
 }
 
 export interface CanvasMenuContext {
+  scene: SceneDto | null;
   view: ViewSettings;
   /** 当前页开了「自动扩展」。 */
   autoExpand: boolean;
@@ -469,6 +472,7 @@ export function buildElementMenu({
 
 /** 画布空白处的右键菜单：工具、粘贴、按类型全选、显示开关、页面与视图。 */
 export function buildCanvasMenu({
+  scene,
   view,
   autoExpand,
   canPaste,
@@ -494,12 +498,16 @@ export function buildCanvasMenu({
       view[key],
       () => actions.setView({ [key]: !view[key] }),
     );
-  const selectAll = (
+  const selectKind = (
     id: string,
     label: string,
-    kinds: ElementKindTag[],
+    kind: ElementKindTag,
     icon: MenuItem["icon"],
-  ): MenuItem => ({ kind: "item", id, label, icon, onPick: () => actions.selectByKind(kinds) });
+  ): MenuItem => ({
+    kind: "item", id, label, icon,
+    disabled: !hasSelectableKind(scene, kind),
+    onPick: () => actions.selectByKind([kind]),
+  });
   const paste = (items: ContextMenuEntry[]): MenuSubmenu => ({
     kind: "submenu",
     id: "paste",
@@ -535,9 +543,18 @@ export function buildCanvasMenu({
     menuSeparator,
     paste(pasteItems),
     menuSeparator,
-    selectAll("select-connectors", t("menu.selectAllConnectors"), ["connector"], "connector"),
-    selectAll("select-shapes", t("menu.selectAllShapes"), ["shape"], "shapes"),
-    selectAll("select-texts", t("menu.selectAllTexts"), ["text"], "vectorText"),
+    {
+      kind: "item", id: "select-all", label: t("ribbon.tools.selectAll"),
+      shortcut: shortcutLabel("selectAll", mod), disabled: !hasSelectableKind(scene),
+      onPick: actions.selectAll,
+    },
+    selectKind("select-connectors", t("menu.selectAllConnectors"), "connector", "connector"),
+    selectKind("select-shapes", t("menu.selectAllShapes"), "shape", "shapes"),
+    selectKind("select-texts", t("menu.selectAllTexts"), "text", "vectorText"),
+    {
+      kind: "item", id: "select-by-kind", label: t("ribbon.tools.byKind"),
+      onPick: actions.openSelectByKind,
+    },
     menuSeparator,
     viewToggle("grid", t("ribbon.gridlines")),
     toggle("toggle-auto-expand", t("ribbon.autoExpand"), autoExpand, () =>
