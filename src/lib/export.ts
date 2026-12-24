@@ -129,7 +129,10 @@ function parseSvg(source: string): XMLDocument {
 
 /** SVG 根元素上的页面尺寸：先看 `width` / `height`（引擎写的是不带单位的 pt），没有再看 `viewBox`。 */
 export function svgPageSize(svg: string): PageSize {
-  const root = parseSvg(svg).documentElement;
+  return rootPageSize(parseSvg(svg).documentElement);
+}
+
+function rootPageSize(root: Element): PageSize {
   const length = (name: "width" | "height"): number => {
     const raw = root.getAttribute(name);
     const value = raw === null ? NaN : Number.parseFloat(raw);
@@ -491,11 +494,16 @@ export async function exportSvgFile(
     new TextDecoder().decode(await exportSvg({ transparent: false })),
   );
   signal?.throwIfAborted();
+  // 独立文件的无单位长度会被按 CSS px 读取，回插时缩成原尺寸的 3/4。
+  const root = parseSvg(svg).documentElement;
+  const { width, height } = rootPageSize(root);
+  root.setAttribute("width", width + "pt");
+  root.setAttribute("height", height + "pt");
   const file: ExportFile = {
     stem: stemOf(context.title, context.labels, null),
     extension: "svg",
     number: null,
-    data: new TextEncoder().encode(svg),
+    data: new TextEncoder().encode(new XMLSerializer().serializeToString(root)),
   };
   return createFileSink(context.labels).open(file);
 }

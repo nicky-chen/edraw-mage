@@ -236,10 +236,19 @@ try {
       assert.match(readPart(visio,"visio/pages/pages.xml"),/订单.*复核/);
       assert.match(readPart(visio,"visio/pages/_rels/page2.xml.rels"),/media\/page2.png/);
       const svgFile=await downloadBook("SVG/EMF","svg");
-      assert.match(readFileSync(svgFile,"utf8"),/<svg/);
+      const svgBytes=readFileSync(svgFile);
+      assert.match(svgBytes.toString(),/<svg [^>]*width="600pt" height="450pt" viewBox="0 0 600 450"/);
+      const {width,height,width_pt,height_pt}=await call("asset_upload",{
+        data_url:"data:image/svg+xml;base64,"+svgBytes.toString("base64"),
+      });
+      assert.deepEqual([width,height,width_pt,height_pt],[800,600,600,450]);
       const emf=readFileSync(await downloadBook("SVG/EMF","emf"));
       assert.equal(emf.readUInt32LE(40),0x464d4520);
       assert.equal(emf.readUInt32LE(48),emf.length);
+      if (process.env.EM_OFFICE_PYTHON) {
+        execFileSync(process.env.EM_OFFICE_PYTHON,
+          ["scripts/smoke/read_office.py",process.env.EM_SHOTS||dir],{stdio:"inherit"});
+      }
       const html=await downloadBook("HTML","html");
       const local=await browser.newPage();
       const requests=[];

@@ -344,12 +344,27 @@ describe("export · 保存的分流", () => {
       file_name: "订单处理流程.svg",
       extension: "svg",
       filter_name: "SVG 文件",
-      data: Array.from(new TextEncoder().encode(PAGE_SVG)),
+      data: Array.from(new TextEncoder().encode(PAGE_SVG.replace('width="842" height="595"', 'width="842pt" height="595pt"'))),
     });
 
     isTauriMock.mockReturnValue(false);
     await expect(exportPdfFile(context({ title: "", pageCount: 1 }))).resolves.toBe(true);
     expect(host.state.downloads).toEqual([{ name: "未命名文档.pdf", type: "application/pdf" }]);
+  });
+
+  it("独立 SVG 沿用小数纸面，保留 viewBox 原点和内部长度", async () => {
+    isTauriMock.mockReturnValue(true);
+    fileSaveMock.mockResolvedValue({ saved: true });
+    const source = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 3 90.25 42.5"><rect width="8"/></svg>';
+    exportSvgMock.mockResolvedValue(new Uint8Array(svgBytes(source)));
+    await exportSvgFile(context());
+    const bytes = saveRequest(fileSaveMock.mock.calls, 0).data as number[];
+    const saved = new TextDecoder().decode(new Uint8Array(bytes));
+    const root = new DOMParser().parseFromString(saved, "image/svg+xml").documentElement;
+    expect(root.getAttribute("width")).toBe("90.25pt");
+    expect(root.getAttribute("height")).toBe("42.5pt");
+    expect(root.getAttribute("viewBox")).toBe("-4 3 90.25 42.5");
+    expect(root.firstElementChild?.getAttribute("width")).toBe("8");
   });
 
   it("后端取文件失败：原样抛出，不写任何文件", async () => {
