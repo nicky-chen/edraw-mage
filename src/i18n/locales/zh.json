@@ -1641,13 +1641,16 @@
       "pptx": "PowerPoint 演示文稿",
       "dxf": "CAD 线稿",
       "vsdx": "Visio 绘图",
-      "emf": "增强型图元文件"
+      "emf": "增强型图元文件",
+      "gif": "GIF 动图"
     },
     "error": {
       "rasterize": "图片生成失败",
       "encode": "图片编码失败",
       "write": "文件没有保存成功",
-      "packageLimit": "文件过大，请减少页数或图片后重试。"
+      "packageLimit": "文件过大，请减少页数或图片后重试。",
+      "noFlow": "当前页没有可播放的连线。请添加连线或显示对应图层。",
+      "gifLimit": "动图过大，请降低清晰度或缩小页面。"
     },
     "docx": "Word",
     "xlsx": "Excel",
@@ -1661,7 +1664,8 @@
       "dxf": "导出当前页，以毫米为单位。可见图层中的轮廓、连线和箭头转为可编辑折线，文字按行保留。图片仅保留外框，忽略填充、阴影和背景。字体和线型可能有差异。",
       "vsdx": "导出全部页面。每页为一张可移动、缩放的图片，无法单独编辑图形。",
       "emf": "将当前页导出为包含白底位图的 EMF 文件。无法单独编辑图形。",
-      "svg": "将当前页导出为 SVG 矢量图，图片嵌入文件。"
+      "svg": "将当前页导出为 SVG 矢量图，图片嵌入文件。",
+      "gif": "导出当前页，沿可见连线播放流向。每轮 1.6 秒，保留页面背景。GIF 最多支持 256 色。"
     },
     "packTitle": "导出为 {{format}}",
     "packProgress": "正在处理第 {{index}} 页，共 {{count}} 页",
@@ -1669,7 +1673,12 @@
     "columnText": "文字",
     "dxf": "CAD (DXF)",
     "vsdx": "Visio",
-    "fileFormat": "文件格式"
+    "fileFormat": "文件格式",
+    "gif": "GIF 动图",
+    "playback": "播放方式",
+    "loop": "循环播放",
+    "once": "播放一次",
+    "frameProgress": "正在生成第 {{index}} 帧，共 {{count}} 帧"
   },
   "mermaid": {
     "examples": "示例",

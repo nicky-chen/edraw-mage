@@ -11,6 +11,7 @@ import {
   Globe,
   Workflow,
   DraftingCompass,
+  Film,
 } from "lucide-react";
 import { PdfIcon, PrintIcon } from "./fileMenuIcons";
 import { useEffect, useMemo, useId, useRef, useState, type ReactNode } from "react";
@@ -46,6 +47,7 @@ const exportGlyphs = {
   svg: FileOutput,
   vsdx: Workflow,
   dxf: DraftingCompass,
+  gif: Film,
 };
 
 export function FormatIcon({ format }: { format: (typeof MORE_FORMATS)[number] }) {
@@ -457,7 +459,10 @@ export function BookDialog({
   const { t } = useTranslation();
   const [index, setIndex] = useState(0);
   const [format, setFormat] = useState<"svg" | "emf">("svg");
-  const count = kind === "svg" || kind === "dxf" ? 1 : pages.length;
+  const [scale, setScale] = useState<1 | 2>(1);
+  const [repeat, setRepeat] = useState<"loop" | "once">("loop");
+  const [frameCount, setFrameCount] = useState(0);
+  const count = kind === "gif" ? frameCount : kind === "svg" || kind === "dxf" ? 1 : pages.length;
   const [error, setError] = useState("");
   const task = useRef<AbortController | null>(null);
   useEffect(() => () => task.current?.abort(), []);
@@ -472,17 +477,27 @@ export function BookDialog({
     setIndex(1);
     setError("");
     try {
+      setFrameCount(0);
       const saved =
-        kind === "svg" || kind === "dxf"
-          ? await (kind === "dxf" ? exportDxfFile : format === "svg" ? exportSvgFile : exportEmfFile)(context, control.signal)
-          : await exportBook(
-              kind,
-              context,
-              pages,
-              [t("export.columnNumber"), t("export.columnText")],
-              control.signal,
-              setIndex,
-            );
+        kind === "gif"
+          ? await (
+              await import("@/lib/exportGif")
+            ).exportGif(context, scale, repeat === "loop", control.signal, (frame, total) => {
+              setFrameCount(total);
+              setIndex(frame);
+            })
+          : kind === "svg" || kind === "dxf"
+            ? await (
+                kind === "dxf" ? exportDxfFile : format === "svg" ? exportSvgFile : exportEmfFile
+              )(context, control.signal)
+            : await exportBook(
+                kind,
+                context,
+                pages,
+                [t("export.columnNumber"), t("export.columnText")],
+                control.signal,
+                setIndex,
+              );
       if (saved && !control.signal.aborted) close();
     } catch (e) {
       if (!control.signal.aborted) setError(exportErrorMessage(e, (k) => t(k)));
@@ -499,6 +514,35 @@ export function BookDialog({
       onClose={close}
     >
       <div className="flex flex-col gap-4 px-6 pb-5 pt-2 text-menu">
+        {kind === "gif" && (
+          <>
+            <OptionRow label={t("export.quality")}>
+              <ChoiceChips<1 | 2>
+                value={scale}
+                options={([1, 2] as const).map((value) => ({
+                  value,
+                  label: t("export.scale", { times: value }),
+                }))}
+                disabled={index > 0}
+                onPick={(value) => {
+                  setScale(value);
+                  setError("");
+                }}
+              />
+            </OptionRow>
+            <OptionRow label={t("export.playback")}>
+              <ChoiceChips<"loop" | "once">
+                value={repeat}
+                options={(["loop", "once"] as const).map((value) => ({
+                  value,
+                  label: t(`export.${value}`),
+                }))}
+                disabled={index > 0}
+                onPick={setRepeat}
+              />
+            </OptionRow>
+          </>
+        )}
         {kind === "svg" && (
           <OptionRow label={t("export.fileFormat")}>
             <ChoiceChips<"svg" | "emf">
@@ -518,8 +562,12 @@ export function BookDialog({
         <p>{t("export.detail." + (kind === "svg" ? format : kind))}</p>
         {index > 0 && (
           <div role="status">
-            {t("export.packProgress", { index, count })}
-            <progress className="block w-full accent-primary" value={index} max={count} />
+            {count
+              ? t(kind === "gif" ? "export.frameProgress" : "export.packProgress", { index, count })
+              : t("export.working")}
+            {count > 0 && (
+              <progress className="block w-full accent-primary" value={index} max={count} />
+            )}
           </div>
         )}
         {error && (

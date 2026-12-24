@@ -15,6 +15,8 @@
 //! - 线帽与转角是圆角，与画布一致（SVG 文件同理，见 `render::page_svg_fragment`）。
 
 mod dxf;
+mod flow;
+pub use flow::flow_svg;
 mod shadows;
 pub use dxf::page_dxf;
 

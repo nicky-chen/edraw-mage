@@ -661,6 +661,11 @@ export function exportSvg(req: ExportSvgRequest = { transparent: false }): Promi
   return callBinary("export_svg", { req });
 }
 
+/** 当前页底图及由引擎生成的独立流向帧。 */
+export function exportFlowSvg(): Promise<Uint8Array> {
+  return callBinary("export_flow_svg");
+}
+
 /** 当前页的可编辑 CAD 线稿。 */
 export function exportDxf(): Promise<Uint8Array> {
   return callBinary("export_dxf");

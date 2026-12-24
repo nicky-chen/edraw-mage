@@ -113,6 +113,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::canvas::native_canvas,
         commands::export::export_svg,
         commands::export::export_pdf,
+        commands::export::export_flow_svg,
         commands::export::export_dxf,
         commands::export::file_save,
         commands::fill_tiles::fill_tile_catalog,
@@ -664,6 +665,7 @@ mod tests {
             ),
             ("export_svg", json!({ "req": {} })),
             ("export_pdf", json!({})),
+            ("export_flow_svg", json!({})),
             ("export_dxf", json!({})),
             (
                 "file_save",
@@ -907,11 +909,11 @@ mod tests {
                     };
                     assert_eq!(bytes, [0; 4]);
                 }
-                "export_svg" | "export_pdf" | "export_dxf" => {
+                "export_flow_svg" | "export_svg" | "export_pdf" | "export_dxf" => {
                     let InvokeResponseBody::Raw(bytes) = res.expect("上面已断言成功") else {
                         panic!("{name} 应返回原始字节");
                     };
-                    if *name == "export_svg" {
+                    if matches!(*name, "export_svg" | "export_flow_svg") {
                         assert!(bytes.starts_with(b"<?xml version="), "{:?}", &bytes[..40]);
                         assert!(bytes.ends_with(b"</svg>"));
                     } else if *name == "export_dxf" {

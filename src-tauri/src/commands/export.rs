@@ -63,6 +63,18 @@ pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResul
     Ok(export::page_svg_at(page, &state.fonts, req.transparent, context).into_bytes())
 }
 
+/// 一次取当前页静态底图和运动帧，避免逐帧跨 IPC 或混入另一个版本的路线。
+pub fn handle_export_flow_svg(state: &EngineState) -> AppResult<Vec<u8>> {
+    let doc = open_document(state)?;
+    let page = doc
+        .pages
+        .get(doc.active_page)
+        .ok_or_else(|| AppError::NotFound("没有当前页".into()))?;
+    export::flow_svg(page, &state.fonts, super::field_context(state, doc)?)
+        .map(String::into_bytes)
+        .ok_or_else(|| AppError::InvalidInput("动图路径过多".into()))
+}
+
 /// 当前页转换为可编辑的 CAD 线稿。与画布共用渲染项，不改选择和历史。
 pub fn handle_export_dxf(state: &EngineState) -> AppResult<Vec<u8>> {
     let doc = open_document(state)?;
@@ -259,6 +271,12 @@ pub fn export_svg(
 ) -> AppResult<tauri::ipc::Response> {
     let guard = state.lock().map_err(|_| AppError::StateLock)?;
     Ok(tauri::ipc::Response::new(handle_export_svg(&guard, req)?))
+}
+
+#[tauri::command]
+pub fn export_flow_svg(state: State<'_, SharedState>) -> AppResult<tauri::ipc::Response> {
+    let guard = state.lock().map_err(|_| AppError::StateLock)?;
+    Ok(tauri::ipc::Response::new(handle_export_flow_svg(&guard)?))
 }
 
 #[tauri::command]

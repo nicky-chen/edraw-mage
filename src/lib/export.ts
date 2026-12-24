@@ -13,7 +13,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { assetGet, exportDxf, exportPdf, exportSvg, fileSave } from "@/lib/ipc";
 
 /** 文件菜单和快捷导出共用顺序。 */
-export const MORE_FORMATS = ["docx", "xlsx", "pptx", "svg", "html", "vsdx", "dxf"] as const;
+export const MORE_FORMATS = ["docx", "xlsx", "pptx", "svg", "html", "vsdx", "dxf", "gif"] as const;
 export type BookKind = (typeof MORE_FORMATS)[number];
 export type ExportKind = "image" | "pdf" | BookKind;
 
@@ -41,7 +41,7 @@ export const DEFAULT_IMAGE_OPTIONS: Readonly<ImageExportOptions> = {
 export const IMAGE_SCALES = [1, 2, 3] as const;
 
 /** 界面这边会出的失败；`code` 对应语言包 `export.error.<code>`。后端的错误照旧是 `IpcError`。 */
-export type ExportErrorCode = "rasterize" | "encode" | "write" | "packageLimit";
+export type ExportErrorCode = "rasterize" | "encode" | "write" | "packageLimit" | "noFlow" | "gifLimit";
 
 export class ExportError extends Error {
   readonly code: ExportErrorCode;
@@ -249,7 +249,7 @@ export async function rasterizeJpeg(svg:string, scale = 1):Promise<Uint8Array<Ar
   return canvasBytes(canvas,"image/jpeg");
 }
 
-async function rasterCanvas(svg: string, scale: number, limit = MAX_CANVAS_PIXELS) {
+export async function rasterCanvas(svg: string, scale: number, limit = MAX_CANVAS_PIXELS) {
   const size = pixelSize(svgPageSize(svg), scale);
   if (size.width * size.height > limit) throw new ExportError("packageLimit");
   const source = svgAtPixelSize(svg, size);
@@ -297,6 +297,7 @@ const REVOKE_DELAY_MS = 10_000;
 
 const MIME_TYPES: Record<string, string> = {
   dxf: "image/vnd.dxf",
+  gif: "image/gif",
   emf: "image/emf",
   vsdx: "application/vnd.ms-visio.drawing",
   html: "text/html;charset=utf-8",

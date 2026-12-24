@@ -233,7 +233,7 @@ describe("功能区顶部 · 「文件」弹层", () => {
     expect(more).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.click(more);
     const formats = await within(fourth).findByRole("group", { name: "导出为更多格式" });
-    expect(within(formats).getAllByRole("menuitem").map(row=>row.textContent)).toEqual(["Word","Excel","PPT","SVG/EMF","HTML","Visio","CAD (DXF)"]);
+    expect(within(formats).getAllByRole("menuitem").map(row=>row.textContent)).toEqual(["Word","Excel","PPT","SVG/EMF","HTML","Visio","CAD (DXF)","GIF 动图"]);
     fireEvent.click(within(formats).getByRole("menuitem", { name: "SVG/EMF" }));
     expect(view.actions.openExport).toHaveBeenCalledWith("svg");
     expect(within(menu).getByRole("menuitem", { name: "打开" })).toBeEnabled();
@@ -315,7 +315,7 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
     const items = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.textContent);
-    expect(items).toEqual(["导出为图片", "导出为PDF", "Word","Excel","PPT","SVG/EMF","HTML","Visio","CAD (DXF)", "打印"]);
+    expect(items).toEqual(["导出为图片", "导出为PDF", "Word","Excel","PPT","SVG/EMF","HTML","Visio","CAD (DXF)","GIF 动图", "打印"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "导出为图片" }));
     expect(view.actions.openExport).toHaveBeenCalledWith("image");
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
@@ -465,7 +465,7 @@ describe("功能区顶部 · 命令搜索", () => {
   });
   it("按导出格式与扩展名进入相同的设置", async () => {
     const view=renderRibbon();
-    for(const [query,kind] of [["EMF","svg"],["docx","docx"],["Visio","vsdx"],["DXF","dxf"],["PNG","image"]]){
+    for(const [query,kind] of [["EMF","svg"],["docx","docx"],["Visio","vsdx"],["DXF","dxf"],["GIF","gif"],["PNG","image"]]){
       fireEvent.change(search(),{target:{value:query}});
       await screen.findByRole("listbox");
       fireEvent.keyDown(search(),{key:"Enter"});

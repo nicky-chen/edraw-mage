@@ -200,7 +200,7 @@ try {
         await menu.getByRole("menuitem",{name:"导出为更多格式"}).hover();
         const more=menu.getByRole("group",{name:"导出为更多格式"});
         await more.waitFor();
-        assert.deepEqual(await more.getByRole("menuitem").allTextContents(),["Word","Excel","PPT","SVG/EMF","HTML","Visio","CAD (DXF)"]);
+        assert.deepEqual(await more.getByRole("menuitem").allTextContents(),["Word","Excel","PPT","SVG/EMF","HTML","Visio","CAD (DXF)","GIF 动图"]);
         if (process.env.EM_SHOTS && ext==="docx") await p.screenshot({path:join(process.env.EM_SHOTS,"file-exports.png")});
         await more.getByRole("menuitem",{name:format,exact:true}).click();
         const dialog=p.getByRole("dialog",{name:"导出为 "+format});

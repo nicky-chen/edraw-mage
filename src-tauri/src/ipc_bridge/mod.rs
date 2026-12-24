@@ -548,6 +548,10 @@ pub fn binary_routes() -> &'static [(&'static str, BinaryHandler)] {
             let guard = state.lock().map_err(|_| AppError::StateLock)?;
             commands::export::handle_export_svg(&guard, req)
         }),
+        ("export_flow_svg", |state, _body| {
+            let guard = state.lock().map_err(|_| AppError::StateLock)?;
+            commands::export::handle_export_flow_svg(&guard)
+        }),
         ("export_dxf", |state, _body| {
             let guard = state.lock().map_err(|_| AppError::StateLock)?;
             commands::export::handle_export_dxf(&guard)
