@@ -1,10 +1,15 @@
 use super::{invalid, too_large};
 use crate::{
-    engine::{geom::Point, model::*, ops, theme},
+    engine::{
+        geom::{rotate_point, Point},
+        layers,
+        model::*,
+        ops, theme,
+    },
     error::AppResult,
 };
 use roxmltree::Node;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 type Warnings = BTreeSet<String>;
 type Style<'a> = HashMap<&'a str, &'a str>;
@@ -78,6 +83,25 @@ fn label(raw: &str, html: bool, warnings: &mut Warnings) -> AppResult<String> {
         .replace("&amp;", "&"))
 }
 
+#[derive(Default)]
+struct Placement {
+    at: Point,
+    group: Option<String>,
+    layer: Option<String>,
+    locked: bool,
+}
+
+impl Placement {
+    fn base(self, id: &str, width: f64, height: f64) -> ElementBase {
+        let mut base = ElementBase::new(self.at.x, self.at.y, width, height);
+        base.id = id.to_owned();
+        base.group_id = self.group;
+        base.layer_id = self.layer;
+        base.locked = self.locked;
+        base
+    }
+}
+
 struct Cell<'a, 'i> {
     xml: Node<'a, 'i>,
     geo: Option<Node<'a, 'i>>,
@@ -139,37 +163,82 @@ impl<'a, 'i> Cell<'a, 'i> {
     fn num(&self, key: &str, default: f64) -> AppResult<f64> {
         number(self.style(key), default)
     }
+    // 相对坐标是父图形框中的比例，offset 仍以像素表示。线的 relative 仅用于标注。
+    fn position(&self, parent: Option<&Self>, warnings: &mut Warnings) -> AppResult<Point> {
+        let Some(g) = self.geo else {
+            return Ok(Point::ZERO);
+        };
+        if g.attribute("relative") != Some("1") {
+            return point(g, Point::ZERO);
+        }
+        let Some(parent) = parent.filter(|p| p.flag("vertex") && p.geo.is_some()) else {
+            warnings.insert("drawio:style".into());
+            return point(g, Point::ZERO);
+        };
+        let pg = parent.geo.ok_or_else(invalid)?;
+        let w = length(pg, "width", 100.)?.max(1.);
+        let h = length(pg, "height", 40.)?.max(1.);
+        let mut at = Point::new(
+            number(g.attribute("x"), 0.)? * w,
+            number(g.attribute("y"), 0.)? * h,
+        );
+        if let Some(offset) = g
+            .children()
+            .find(|n| n.has_tag_name("mxPoint") && n.attribute("as") == Some("offset"))
+        {
+            at = point(offset, at)?;
+        }
+        let angle = parent.num("rotation", 0.)?;
+        if angle != 0. {
+            let half = Point::new(
+                length(g, "width", 100.)?.max(1.) / 2.,
+                length(g, "height", 40.)?.max(1.) / 2.,
+            );
+            at = rotate_point(at.add(half), Point::new(w / 2., h / 2.), angle).sub(half);
+        }
+        Ok(at)
+    }
+
     fn origin(
         &self,
         cells: &[Self],
         lookup: &HashMap<&str, usize>,
+        layer_ids: &HashMap<&str, Option<String>>,
         warnings: &mut Warnings,
-    ) -> AppResult<Option<(Point, Option<String>)>> {
+    ) -> AppResult<Option<Placement>> {
         let mut current = self;
-        let mut at = Point { x: 0., y: 0. };
-        let mut group = None;
+        let mut placement = Placement::default();
         for _ in 0..64 {
+            if let Some(layer) = layer_ids.get(current.id) {
+                placement.layer.clone_from(layer);
+                return Ok(Some(placement));
+            }
             if current.xml.attribute("visible") == Some("0") {
                 warnings.insert("drawio:hidden".into());
                 return Ok(None);
             }
-            let Some(parent) = current.xml.attribute("parent") else {
-                return Ok(Some((at, group)));
-            };
-            current = &cells[*lookup.get(parent).ok_or_else(invalid)?];
-            if current.flag("edge") {
+            placement.locked |= current.style("locked") == Some("1");
+            let parent = current
+                .xml
+                .attribute("parent")
+                .map(|id| lookup.get(id).map(|&i| &cells[i]).ok_or_else(invalid))
+                .transpose()?;
+            if parent.is_some_and(|p| p.flag("edge")) {
                 return Ok(None);
             }
             if current.flag("vertex") {
-                if let Some(g) = current.geo {
-                    at.x += length(g, "x", 0.)?;
-                    at.y += length(g, "y", 0.)?;
-                }
-                if group.is_some() || current.shape != "group" {
+                placement.at = placement.at.add(current.position(parent, warnings)?);
+            }
+            let Some(parent) = parent else {
+                return Ok(Some(placement));
+            };
+            if parent.flag("vertex") {
+                if placement.group.is_some() {
                     warnings.insert("drawio:style".into());
                 }
-                group = Some(current.native.clone());
+                placement.group = Some(parent.native.clone());
             }
+            current = parent;
         }
         Err(invalid())
     }
@@ -232,24 +301,13 @@ impl<'a, 'i> Cell<'a, 'i> {
             line_gradient: None,
         })
     }
-    fn vertex(
-        &self,
-        at: Point,
-        group: Option<String>,
-        warnings: &mut Warnings,
-    ) -> AppResult<Element> {
+    fn vertex(&self, placement: Placement, warnings: &mut Warnings) -> AppResult<Element> {
         let geo = self.geo.ok_or_else(invalid)?;
-        if geo.attribute("relative") == Some("1") {
-            warnings.insert("drawio:style".into());
-        }
-        let mut base = ElementBase::new(
-            at.x + length(geo, "x", 0.)?,
-            at.y + length(geo, "y", 0.)?,
+        let mut base = placement.base(
+            &self.native,
             length(geo, "width", 100.)?.max(1.),
             length(geo, "height", 40.)?.max(1.),
         );
-        base.id = self.native.clone();
-        base.group_id = group;
         base.rotation = self.num("rotation", 0.)?.rem_euclid(360.);
         base.flip_h = self.style("flipH") == Some("1");
         base.flip_v = self.style("flipV") == Some("1");
@@ -392,12 +450,12 @@ impl Cell<'_, '_> {
     }
     fn edge(
         &self,
-        at: Point,
-        group: Option<String>,
+        placement: Placement,
         nodes: &HashMap<&str, String>,
         name: &str,
         warnings: &mut Warnings,
     ) -> AppResult<Option<Element>> {
+        let at = placement.at;
         let (Some(start), Some(end)) = (
             self.endpoint(true, at, nodes)?,
             self.endpoint(false, at, nodes)?,
@@ -405,9 +463,9 @@ impl Cell<'_, '_> {
             warnings.insert("drawio:edge".into());
             return Ok(None);
         };
-        let mut base = ElementBase::new(0., 0., 0., 0.);
-        base.id = self.native.clone();
-        base.group_id = group;
+        let mut base = placement.base(&self.native, 0., 0.);
+        base.x = 0.;
+        base.y = 0.;
         let mut waypoints = vec![];
         if let Some(points) = self.geo.and_then(|g| {
             g.children()
@@ -490,6 +548,43 @@ pub(super) fn read(graph: Node<'_, '_>, name: String, warnings: &mut Warnings) -
         }
         cells.push(cell);
     }
+    // 层是根节点的直接子节点。不能把图层锁复制到每个对象，否则解锁层后对象仍不能移动。
+    let mut layer_ids = HashMap::new();
+    for c in &cells {
+        if c.flag("vertex") || c.flag("edge") {
+            continue;
+        }
+        let Some(&parent) = c.xml.attribute("parent").and_then(|id| lookup.get(id)) else {
+            continue;
+        };
+        let root = &cells[parent];
+        if root.xml.attribute("parent").is_some() || root.flag("vertex") || root.flag("edge") {
+            continue;
+        }
+        let visible = c.xml.attribute("visible") != Some("0");
+        let locked = c.style("locked") == Some("1");
+        let name = c.name.trim();
+        let layer = if layer_ids.is_empty() && name.is_empty() {
+            page.default_layer = DefaultLayer { visible, locked };
+            None
+        } else {
+            page.layers.push(Layer {
+                id: c.native.clone(),
+                name: if name.is_empty() {
+                    format!("图层-{}", layer_ids.len() + 1)
+                } else {
+                    name.chars().take(100).collect()
+                },
+                visible,
+                locked,
+            });
+            Some(c.native.clone())
+        };
+        if layer_ids.is_empty() {
+            page.active_layer.clone_from(&layer);
+        }
+        layer_ids.insert(c.id, layer);
+    }
     let mut nodes = HashMap::new();
     let mut labels = HashMap::new();
     let mut elements = Vec::with_capacity(cells.len());
@@ -500,8 +595,8 @@ pub(super) fn read(graph: Node<'_, '_>, name: String, warnings: &mut Warnings) -
         }
         let mut item = None;
         if c.flag("vertex") && c.shape != "group" {
-            if let Some((at, group)) = c.origin(&cells, &lookup, warnings)? {
-                item = Some(c.vertex(at, group, warnings)?);
+            if let Some(placement) = c.origin(&cells, &lookup, &layer_ids, warnings)? {
+                item = Some(c.vertex(placement, warnings)?);
                 nodes.insert(c.id, c.native.clone());
             } else if let Some(parent) = c
                 .xml
@@ -520,17 +615,47 @@ pub(super) fn read(graph: Node<'_, '_>, name: String, warnings: &mut Warnings) -
     }
     for (c, slot) in cells.iter().zip(&mut elements) {
         if c.flag("edge") {
-            if let Some((at, group)) = c.origin(&cells, &lookup, warnings)? {
+            if let Some(placement) = c.origin(&cells, &lookup, &layer_ids, warnings)? {
                 let name = if c.name.is_empty() {
                     labels.get(c.id).copied().unwrap_or("")
                 } else {
                     c.name
                 };
-                *slot = c.edge(at, group, &nodes, name, warnings)?;
+                *slot = c.edge(placement, &nodes, name, warnings)?;
             }
         }
     }
-    page.elements = elements.into_iter().flatten().collect();
+    // 先画父框再画子项，兄弟节点保留源顺序。即使子项在 XML 中先出现也不会被父框盖住。
+    let mut children = vec![Vec::new(); cells.len()];
+    let mut stack = Vec::new();
+    for (index, c) in cells.iter().enumerate().rev() {
+        if let Some(id) = c.xml.attribute("parent") {
+            children[*lookup.get(id).ok_or_else(invalid)?].push(index);
+        } else {
+            stack.push(index);
+        }
+    }
+    let mut visited = 0;
+    while let Some(index) = stack.pop() {
+        visited += 1;
+        page.elements.extend(elements[index].take());
+        stack.append(&mut children[index]);
+    }
+    if visited != cells.len() {
+        return Err(invalid());
+    }
+    // 具有自身外观的父框与子图形同组。纯 group 本身不生成图元。
+    let parents: HashSet<_> = page
+        .elements
+        .iter()
+        .filter_map(|e| e.base().group_id.clone())
+        .collect();
+    for e in &mut page.elements {
+        if e.base().group_id.is_none() && parents.contains(&e.base().id) {
+            ops::set_group(e, Some(e.base().id.clone()));
+        }
+    }
+    layers::normalize(&mut page);
     if let Some(bounds) = ops::content_bounds(&page) {
         let dx = (-bounds.min_x).max(0.);
         let dy = (-bounds.min_y).max(0.);

@@ -111,3 +111,70 @@ fn rejects_invalid_or_oversized_input() {
     let data = STANDARD.encode(miniz_oxide::deflate::compress_to_vec(b"too long", 6));
     assert!(expand(&data, 3).is_err());
 }
+
+#[test]
+fn layer_order_relative_children_and_hidden_edges_survive_archive_roundtrip() {
+    use crate::engine::layers;
+    let (p, warnings) = decode(include_bytes!("fixtures/layers.drawio")).unwrap();
+    assert!(warnings.is_empty());
+    let mut copy = Project::decode(&p.encode().unwrap()).unwrap();
+    let old = &p.doc.pages[0].layers[0].id;
+    crate::engine::file_format::reidentify(&mut copy.doc, &mut copy.shows);
+    assert_ne!(&copy.doc.pages[0].layers[0].id, old);
+    for page in [&p.doc.pages[0], &copy.doc.pages[0]] {
+        assert_eq!(
+            page.layers
+                .iter()
+                .map(|l| l.name.as_str())
+                .collect::<Vec<_>>(),
+            ["框架", "流程", "注释"]
+        );
+        assert!(layers::is_layered(page));
+        assert_eq!(page.active_layer.as_ref(), Some(&page.layers[1].id));
+        let [panel, badge, edge, task, memo, link] = page.elements.as_slice() else {
+            panic!()
+        };
+        assert!(layers::is_locked(page, panel) && layers::is_locked(page, badge));
+        assert!(!panel.base().locked && !badge.base().locked);
+        assert!(badge.base().group_id.is_some());
+        assert_eq!(badge.base().group_id, panel.base().group_id);
+        assert_eq!((badge.base().x, badge.base().y), (219., 99.));
+        assert!(layers::is_hidden(page, memo) && layers::is_hidden(page, link));
+        assert!(!layers::is_hidden(page, task));
+        for (wire, from, to) in [(edge, badge, task), (link, task, memo)] {
+            let Element::Connector(c) = wire else {
+                panic!()
+            };
+            assert!(
+                matches!(&c.start,Endpoint::Port{element_id,..} if *element_id==from.base().id)
+            );
+            assert!(matches!(&c.end,Endpoint::Port{element_id,..} if *element_id==to.base().id));
+        }
+    }
+}
+
+#[test]
+fn anonymous_layer_and_rotated_relative_child_keep_independent_locks() {
+    let input = graph(
+        r#"<mxCell id="0"/><mxCell id="1" parent="0" visible="0"/>
+      <mxCell id="2" parent="0" value="Details"/>
+      <mxCell id="a" vertex="1" parent="2" style="rotation=90;locked=1;"><mxGeometry x="100" y="100" width="200" height="80"/></mxCell>
+      <mxCell id="b" vertex="1" parent="a"><mxGeometry x="1" y="0.5" relative="1" width="16" height="16"><mxPoint as="offset" x="-8" y="-8"/></mxGeometry></mxCell>
+      <mxCell id="c" vertex="1" parent="1"><mxGeometry x="50" y="60" width="80" height="40"/></mxCell>"#,
+    );
+    let (p, w) = decode(input.as_bytes()).unwrap();
+    assert!(w.is_empty());
+    let page = &p.doc.pages[0];
+    assert!(!page.default_layer.visible);
+    assert_eq!(page.layers.len(), 1);
+    let [hidden, parent, child] = page.elements.as_slice() else {
+        panic!()
+    };
+    assert!(hidden.base().layer_id.is_none());
+    assert!(child.base().locked && parent.base().locked);
+    assert_eq!((child.base().x, child.base().y), (144., 174.));
+    assert_eq!(child.base().rotation, 0.);
+    assert_eq!(page.active_layer.as_ref(), Some(&page.layers[0].id));
+    let cycle = graph(r#"<mxCell id="a" parent="b"/><mxCell id="b" parent="a"/>"#);
+    assert!(decode(cycle.as_bytes()).is_err());
+}
