@@ -1,4 +1,5 @@
 // 在独立内存库采集文件与七个页签的实际控件和菜单。只展开、检查和关闭，不执行菜单项。
+import { checkRows, checkPin, checkPointer } from "./ribbon-hit.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { withBridge, useSvgFixture } from "./bridge.mjs";
@@ -65,6 +66,7 @@ try {
           ["mixed", [item.id, line.id]],
           ["locked", [item.id]],
         ]) {
+          if (process.env.EM_STATE && process.env.EM_STATE !== state) continue;
           await run("selection_set", { ids });
           if (state === "locked") await run("arrange", { action: { kind: "lock" } });
           await p.goto(url);
@@ -145,6 +147,11 @@ try {
                 await menu.waitFor().catch(() => {
                   throw Error(tag + " open");
                 });
+                // 系统字体异步装入，加载提示和当前字体不能代替完整列表。
+                await menu.locator('[aria-busy="true"]').first().waitFor({ state: "hidden" });
+                // 独立内存库没有个人样式，等读库完成再记录保存按钮的可用性。
+                if (tab === "home" && row.label === t.ribbon.stylesMore)
+                  await menu.getByText(t.ribbon.stylesEmpty, { exact: true }).waitFor();
                 row.contents = await menu.locator(controls).evaluateAll(inventory);
                 const check = await menu.evaluate((el) => {
                   const b = el.getBoundingClientRect();
@@ -185,6 +192,7 @@ try {
                   }
                   const contents = await cascade.locator(controls).evaluateAll(inventory);
                   (row.branches ??= []).push({ branchName, contents });
+                  await checkRows(cascade, record, tag + "/" + branchName);
                   const box = await cascade.boundingBox();
                   if (
                     box.x < 0 ||
@@ -197,13 +205,17 @@ try {
                   await cascade.waitFor({ state: "hidden" });
                   if (!(await branch.evaluate((b) => b === document.activeElement)))
                     record.issues.push(tag + " " + branchName + " return");
+                  await checkPointer(p, menu, branch, tag + "/" + branchName, record);
                 }
-                await p.keyboard.press("Escape");
+                await checkRows(menu, record, tag);
+                const unpinned = await checkPin(p, menu, tag, record);
+                if (!unpinned) await p.keyboard.press("Escape");
                 await menu.waitFor({ state: "hidden" }).catch(() => {
                   throw Error(tag + " close");
                 });
                 if (!(await trigger.evaluate((b) => b === document.activeElement)))
                   record.issues.push(tag + " return");
+                await p.mouse.move(1, 1);
                 record.opened++;
               }
             }
@@ -220,6 +232,9 @@ try {
               width,
               state,
               record.opened,
+              record.hits,
+              record.pins,
+              record.diagonals,
               record.issues.length,
               record.issues.slice(0, 15),
             );
