@@ -1,10 +1,51 @@
-"""用合成数据检验 Qt 界面索引，无需安装参考软件。"""
+"""检验 Qt 索引器和逐行功能对照，无需安装参考软件。"""
+import hashlib
+import json
+import re
 import runpy
 import struct
 import unittest
 from pathlib import Path
 
 audit = runpy.run_path(str(Path(__file__).with_name("offline-audit.py")))
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class FeatureIndex(unittest.TestCase):
+    def test_local_entry_links(self):
+        rows = (ROOT / "OFFLINE_FEATURES.md").read_text(encoding="utf-8").splitlines()
+        numbers, excluded = [], []
+        for row in rows:
+            if not re.match(r"^\| \d+ ", row):
+                continue
+            number, _, implementation, anchor, regression = row[2:-2].split(" | ")
+            numbers.append(int(number))
+            if implementation == "联网排除":
+                excluded.append(int(number))
+                continue
+            with self.subTest(row=number):
+                source, test = [
+                    ROOT / re.fullmatch(r"\[.+?\]\(([^)]+)\)", cell).group(1)
+                    for cell in (implementation, regression)
+                ]
+                self.assertTrue(test.is_file(), test)
+                self.assertRegex(anchor, r"^`.+`$")
+                self.assertTrue(anchor[1:-1] in source.read_text(encoding="utf-8"), anchor)
+        self.assertEqual(numbers, list(range(1, 176)))
+        self.assertEqual(excluded, [67, 174, 175])
+
+    def test_reference_order_if_available(self):
+        local = ROOT / "design/ref/extracted/offline-audit.json"
+        if not local.is_file():
+            self.skipTest("没有本机提取的参考索引")
+        data = json.loads(local.read_text(encoding="utf-8"))
+        self.assertEqual(data["version"], "15.1.9")
+        identifiers = "\n".join(row["id"] for row in data["functions"])
+        self.assertEqual(
+            hashlib.sha256(identifiers.encode()).hexdigest(),
+            "23fcaab966aa863eddbb8e2a4f68ea65e1692ae01d9f2941744b02ae42b2eb36",
+            "功能顺序改变，须重新核对 OFFLINE_FEATURES.md 的行号",
+        )
 
 
 class MethodTable(unittest.TestCase):
