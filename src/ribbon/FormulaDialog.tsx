@@ -1,7 +1,8 @@
 import { useLocalAiJob } from "@/components/LocalAi";
 import { ScanText, X } from "lucide-react";
 import { fileToDataUrl } from "@/lib/imageAssets";
-import { useEffect, useRef, useState } from "react";
+import { editFormula, formulaHistory, stepFormula } from "./formulaHistory";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import { FolderOpen, Save, Settings2, Search, Trash2, Undo2, Redo2 } from "lucide-react";
@@ -247,8 +248,8 @@ export function FormulaDialog({
   const f = (id: string) => t(`formula.${id}`);
   const [mode, selectMode] = useState<FormulaMode>(initial?.mode ?? "tex");
   const [drafts, change] = useState({
-    tex: initial?.mode === "tex" ? initial.text : "",
-    mathml: initial?.mode === "mathml" ? initial.text : "",
+    tex: formulaHistory(initial?.mode === "tex" ? initial.text : ""),
+    mathml: formulaHistory(initial?.mode === "mathml" ? initial.text : ""),
   });
   const [group, chooseGroup] = useState(symbolGroups[0]);
   const [category, filter] = useState("all");
@@ -262,7 +263,10 @@ export function FormulaDialog({
   const input = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const grid = useRef<HTMLDivElement>(null);
-  const text = drafts[mode];
+  const history = drafts[mode];
+  const text = history.current.text;
+  const before = useRef<{ start: number; end: number }>();
+  const restore = useRef(false);
   const preview = usePreview(text, mode, size, color, inline);
   const image = preview?.image;
   const matches = equations.filter(
@@ -288,28 +292,60 @@ export function FormulaDialog({
       active = false;
     };
   }, []);
-  function update(next: string) {
+  function selection(node: HTMLTextAreaElement) {
+    return { start: node.selectionStart, end: node.selectionEnd };
+  }
+  function apply(type: FormulaMode, next: ReturnType<typeof formulaHistory>, focus = true) {
     report(false);
-    if (mode === "mathml") {
-      const ink = mathColor(next);
+    if (type === "mathml") {
+      const ink = mathColor(next.current.text);
       if (ink) paint(ink);
     }
-    change((old) => ({ ...old, [mode]: next }));
+    restore.current = focus;
+    change((old) => ({ ...old, [type]: next }));
+  }
+  function step(redo: boolean) {
+    const next = stepFormula(history, redo);
+    if (next !== history) apply(mode, next);
+  }
+  useLayoutEffect(() => {
+    const node = input.current;
+    if (!node || !restore.current) return;
+    restore.current = false;
+    node.focus();
+    node.setSelectionRange(history.current.start, history.current.end);
+  }, [history]);
+  useEffect(() => {
+    const node = input.current;
+    if (!node) return;
+    function capture(e: InputEvent) {
+      if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
+        e.preventDefault();
+        step(e.inputType === "historyRedo");
+      } else before.current = selection(e.currentTarget as HTMLTextAreaElement);
+    }
+    node.addEventListener("beforeinput", capture);
+    return () => node.removeEventListener("beforeinput", capture);
+  });
+  function replaceDraft(type: FormulaMode, value: string) {
+    const active = type === mode && input.current;
+    const next = formulaHistory(value).current;
+    selectMode(type);
+    apply(type, editFormula(drafts[type], next, active ? selection(active) : undefined));
   }
   function paste(value: string, replace = false) {
     const node = input.current;
     if (!node) return;
-    node.focus();
-    if (replace) node.select();
-    if (node.value.length + value.length - (node.selectionEnd - node.selectionStart) > limit) {
+    const prev = selection(node);
+    const start = replace ? 0 : prev.start;
+    const end = replace ? text.length : prev.end;
+    const result = text.slice(0, start) + value + text.slice(end);
+    if (result.length > limit) {
       report(true);
       return;
     }
-    // 与键入使用同一套原生撤销栈，避免点击工具按钮丢失选择范围。
-    if (!document.execCommand?.(value ? "insertText" : "delete", false, value)) {
-      node.setRangeText(value, node.selectionStart, node.selectionEnd, "end");
-    }
-    update(node.value);
+    const caret = start + value.length;
+    apply(mode, editFormula(history, { text: result, start: caret, end: caret }, prev));
   }
   async function choose(source: string, replace = false) {
     if (mode === "tex") {
@@ -333,10 +369,8 @@ export function FormulaDialog({
         /\.(mml|mathml)$/i.test(source.name) || value.trimStart().startsWith("<math")
           ? "mathml"
           : "tex";
-      selectMode(type);
       if (type === "mathml") paint(mathColor(value) ?? colors.palette[1]);
-      change((old) => ({ ...old, [type]: value }));
-      report(false);
+      replaceDraft(type, value);
     } catch {
       report(true);
     }
@@ -464,10 +498,7 @@ export function FormulaDialog({
             <Recognition
               accept={(value) => {
                 if (mode === "tex") paste(value, true);
-                else {
-                  selectMode("tex");
-                  change((old) => ({ ...old, tex: value }));
-                }
+                else replaceDraft("tex", value);
               }}
             />
             <div className="ml-auto flex rounded-md bg-secondary p-0.5">
@@ -478,7 +509,7 @@ export function FormulaDialog({
                   aria-pressed={mode === key}
                   onClick={() => {
                     selectMode(key);
-                    if (key === "mathml") paint(mathColor(drafts.mathml) ?? color);
+                    if (key === "mathml") paint(mathColor(drafts.mathml.current.text) ?? color);
                   }}
                 >
                   {key === "tex" ? "LaTeX" : "MathML"}
@@ -529,10 +560,8 @@ export function FormulaDialog({
                   key={key}
                   aria-label={t("qat." + key)}
                   title={t("qat." + key)}
-                  onClick={() => {
-                    input.current?.focus();
-                    document.execCommand(key);
-                  }}
+                  disabled={!(key === "undo" ? history.past : history.future).length}
+                  onClick={() => step(key === "redo")}
                 >
                   <Glyph size={16} />
                 </button>
@@ -552,7 +581,7 @@ export function FormulaDialog({
               onChange={(ink) => {
                 if (ink) {
                   paint(ink);
-                  if (mode === "mathml") update(replaceMathColor(text, ink));
+                  if (mode === "mathml") replaceDraft(mode, replaceMathColor(text, ink));
                 }
               }}
             />
@@ -582,8 +611,30 @@ export function FormulaDialog({
             autoFocus
             spellCheck={false}
             value={text}
-            onChange={(e) => update(e.target.value)}
+            onChange={(e) => {
+              const node = e.currentTarget;
+              const kind = (e.nativeEvent as InputEvent).inputType;
+              const next = editFormula(
+                history,
+                { text: node.value, ...selection(node) },
+                before.current,
+                kind,
+              );
+              before.current = undefined;
+              apply(mode, next, false);
+            }}
+            onCompositionEnd={() =>
+              change((old) => ({ ...old, [mode]: { ...old[mode], group: undefined } }))
+            }
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              const key = e.key.toLowerCase();
+              if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "z" || key === "y")) {
+                e.preventDefault();
+                e.stopPropagation();
+                step(key === "y" || e.shiftKey);
+                return;
+              }
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
                 insert();

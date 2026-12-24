@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EditorActionsContext, type RibbonTabId } from "@/lib/editorActions";
+import * as ipc from "@/lib/ipc";
 import { changeLanguage } from "@/i18n";
 
 import { Ribbon } from "./Ribbon";
@@ -333,6 +334,36 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
     fireEvent.click(screen.getByRole("button", {name:"帮助"}));
     fireEvent.click(await screen.findByRole("menuitem",{name:"键盘快捷键"}));
     expect(screen.getByRole("dialog",{name:"键盘快捷键"})).toBeInTheDocument();
+  });
+
+  it("快捷键初次读取失败后一次重试即可录制，冲突不丢焦点", async () => {
+    const read = vi.spyOn(ipc, "appSettingsGet")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ key_bindings: [["map", "mod+alt+j"]] } as Awaited<ReturnType<typeof ipc.appSettingsGet>>);
+    try {
+      renderRibbon();
+      fireEvent.click(screen.getByRole("button", { name: "帮助" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "键盘快捷键" }));
+      fireEvent.click(screen.getByRole("button", { name: "自定义快捷键" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "自定义快捷键" }));
+      const row = dialog.getByRole("button", { name: "地图" });
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(row).toHaveTextContent(/j/i);
+      fireEvent.click(row);
+      expect(row).toHaveFocus();
+      expect(row).toHaveAttribute("aria-pressed", "true");
+      fireEvent.keyDown(row, { key: "s", ctrlKey: true });
+      expect(dialog.getByText("快捷键已被占用")).toBeVisible();
+      expect(row).toHaveFocus();
+      expect(row).toHaveTextContent(/j/i);
+      fireEvent.keyDown(row, { key: "m", ctrlKey: true, altKey: true });
+      expect(dialog.queryByText("快捷键已被占用")).toBeNull();
+      expect(row).toHaveTextContent(/m/i);
+      fireEvent.keyDown(row, { key: "Backspace" });
+      expect(row.querySelector("kbd")).toBeNull();
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("撤销 / 重做与返回首页照常", () => {

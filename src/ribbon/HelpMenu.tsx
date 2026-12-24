@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useState } from "react";
+import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Keyboard, BookOpen, Sparkles } from "lucide-react";
 import { Icon } from "@/components/icons/Icon";
@@ -112,14 +112,16 @@ export function HelpMenu() {
   const [dialog, show] = useState<"keys" | "news" | "table" | null>(null);
   const [bindings, setBindings] = useState<Keys>([]);
   const [loaded, setLoaded] = useState(false);
+  const request = useRef(0);
   const close = () => show(null);
   const doc = actions.scene?.doc.id;
   useEffect(() => {
     if (!doc) return;
     let live = true;
+    const generation = ++request.current;
     appSettingsGet()
       .then((settings) => {
-        if (live) {
+        if (live && request.current === generation) {
           setBindings(settings.key_bindings ?? []);
           setLoaded(true);
         }
@@ -209,9 +211,14 @@ export function HelpMenu() {
           initial={bindings}
           ready={loaded}
           reload={async () => {
-            const s = await appSettingsGet();
-            setBindings(s.key_bindings ?? []);
-            setLoaded(true);
+            const generation = ++request.current;
+            const settings = await appSettingsGet();
+            const next = settings.key_bindings ?? [];
+            if (request.current === generation) {
+              setBindings(next);
+              setLoaded(true);
+            }
+            return next;
           }}
           save={async (keys) => {
             const settings = await appSettingsGet();
@@ -245,7 +252,7 @@ function KeysDialog({
   ready: boolean;
   save: (keys: Keys) => Promise<void>;
   close: () => void;
-  reload: () => Promise<void>;
+  reload: () => Promise<Keys>;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<Keys | null>(null);
@@ -259,6 +266,21 @@ function KeysDialog({
     select("");
     setError("");
   };
+  async function customize() {
+    setError("");
+    if (ready) {
+      setDraft(initial);
+      return;
+    }
+    setSaving(true);
+    try {
+      setDraft(await reload());
+    } catch {
+      setError("error");
+    } finally {
+      setSaving(false);
+    }
+  }
   async function commit() {
     if (!draft) return;
     setSaving(true);
@@ -318,7 +340,8 @@ function KeysDialog({
           select(id);
           setError("");
         }}
-        onClick={() => select(id)}
+        // WebKit 点击按钮默认不聚焦，录制的按键必须交给当前行。
+        onClick={(event) => event.currentTarget.focus({ preventScroll: true })}
         className={
           cls + " rounded-md hover:bg-menu-hover aria-pressed:bg-accent aria-pressed:text-primary"
         }
@@ -413,14 +436,8 @@ function KeysDialog({
           <Button
             size="sm"
             variant="outline"
-            onClick={() => {
-              if (ready) setDraft(initial);
-              else
-                void reload().then(
-                  () => setError(""),
-                  () => setError("error"),
-                );
-            }}
+            disabled={saving}
+            onClick={() => void customize()}
           >
             {label("customize")}
           </Button>

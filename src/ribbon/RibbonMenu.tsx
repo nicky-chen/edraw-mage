@@ -395,6 +395,14 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
         cancelBranchHover(event);
         bringForward();
       }}
+      onMouseDown={(event) => {
+        // WebKit 按下按钮会把焦点交给外层模态框，触发离开菜单，松开前选项就被卸载。
+        if (event.button !== 0 || event.defaultPrevented || !(event.target instanceof Element)) return;
+        const button = event.target.closest<HTMLButtonElement>("button:enabled");
+        if (!button || !event.currentTarget.contains(button) || !button.closest('[aria-modal="true"]')) return;
+        event.preventDefault();
+        button.focus({ preventScroll: true });
+      }}
       onKeyDownCapture={cancelBranchHover}
       onMouseLeave={cancelBranchHover}
       onMouseMove={(event) => {

@@ -19,6 +19,8 @@ try {
       const control = (role, name) => p.getByRole(role, { name, exact: true });
       const click = (role, name) => control(role, name).click();
       const press = (name) => click("button", name);
+      // macOS WebKit 的 Home / End 滚动页面，行首尾移动使用 Command + 方向键。
+      const macWebKit = process.platform === "darwin" && browser.browserType().name() === "webkit";
       const scene = () => call("scene_get", { zoom: 1 });
       const snap = async (name) => {
         if (process.env.EM_SHOTS)
@@ -121,6 +123,8 @@ try {
         const keys=await help();
         const button=name=>keys.getByRole("button",{name,exact:true});
         await button("地图").click();
+        assert(await button("地图").evaluate(el=>document.activeElement===el));
+        assert.equal(await button("地图").getAttribute("aria-pressed"),"true");
         await p.keyboard.press("Control+s");
         await keys.getByText("快捷键已被占用").waitFor();
         await p.keyboard.press("Control+Alt+m");
@@ -198,6 +202,9 @@ try {
         await btn("加粗").click();
         await btn("字号").click();
         await dialog.getByRole("option",{name:"24",exact:true}).click();
+        assert.deepEqual(await field.locator("span").evaluateAll(nodes =>
+          nodes.map(node => [node.textContent, node.style.fontSize])),
+          [["你好\n画","12pt"],["布","24pt"]]);
         await btn("间距").click();
         const spacing=control("menu","间距");
         assert.equal((await spacing.boundingBox()).width,248);
@@ -283,7 +290,7 @@ try {
         assert.equal(await btn("字体").textContent(),"Arial");
         assert.equal(await control("textbox","自定义字号").inputValue(),"36");
         await text.fill("Ab 图示");
-        await text.press("End");
+        await text.press(macWebKit ? "Meta+ArrowRight" : "End");
         await text.press("Shift+ArrowLeft");
         await btn("加粗").click();
         await btn("下划线").click();
@@ -292,7 +299,11 @@ try {
         await vector.getByRole("option",{name:"24",exact:true}).click();
         await btn("上标").and(p.locator('[aria-pressed="true"]')).waitFor();
         await snap("vector104");
-        await text.press("Home");
+        await text.press(macWebKit ? "Meta+ArrowLeft" : "Home");
+        assert(await text.evaluate(el => {
+          const s = window.getSelection();
+          return s.isCollapsed && el.contains(s.anchorNode) && s.anchorOffset === 0;
+        }));
         await vector.getByRole("textbox",{name:"自定义字号"}).and(p.locator('[value="36"]')).waitFor();
         const request=p.waitForRequest(req=>req.url().endsWith("/vector_text_render"));
         await btn("确定").click();
@@ -355,11 +366,25 @@ try {
         const limit = await source.inputValue();
         assert.match(limit, /\\lim/);
         await btn("结构").click();
-        await source.press("End");
+        await source.press(macWebKit ? "Meta+ArrowRight" : "End");
         await btn("a/b").click();
         assert((await source.inputValue()).endsWith("\\frac{a}{b}"));
         await btn("撤销").click();
         assert.equal(await source.inputValue(), limit);
+        assert.equal(await source.evaluate(el=>el.selectionStart),limit.length);
+        await source.press("Control+Shift+z");
+        assert.equal(await source.inputValue(),limit+"\\frac{a}{b}");
+        await source.press("Control+z");
+        assert.equal(await source.inputValue(),limit);
+        await btn("撤销").click();
+        assert.equal(await source.inputValue(),initial);
+        await btn("重做").click();
+        assert.equal(await source.inputValue(),limit);
+        await btn("清空输入").click();
+        assert.equal(await source.inputValue(),"");
+        assert(await btn("重做").isDisabled());
+        await btn("撤销").click();
+        assert.equal(await source.inputValue(),limit);
         const file = p.waitForEvent("download");
         await btn("另存为").click();
         const saved = await file;
@@ -381,6 +406,7 @@ try {
         assert.equal(await btn("MathML").getAttribute("aria-pressed"), "true");
         const mathSvg=Buffer.from((await preview.getAttribute("src")).split(",")[1],"base64").toString();
         assert.match(mathSvg,/color="#126498"/);
+        const originalMath=await source.inputValue();
         await btn("自定义矩阵").click();
         const matrix=control("menu","自定义矩阵");
         assert.equal((await matrix.boundingBox()).width,250);
@@ -394,6 +420,16 @@ try {
         assert.equal((await source.inputValue()).match(/<mtd>/g)?.length,6);
         await preview.waitFor();
         await btn("LaTeX").click();
+        assert.equal(await source.inputValue(), "\\frac{");
+        await btn("撤销").click();
+        assert.equal(await source.inputValue(),limit);
+        await btn("MathML").click();
+        await btn("撤销").click();
+        assert.equal(await source.inputValue(),originalMath);
+        await btn("重做").click();
+        assert.equal((await source.inputValue()).match(/<mtd>/g)?.length,6);
+        await btn("LaTeX").click();
+        await btn("重做").click();
         assert.equal(await source.inputValue(), "\\frac{");
         await btn("重要极限").click();
         await btn("字号").click();

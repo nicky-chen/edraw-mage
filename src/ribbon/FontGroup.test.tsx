@@ -11,6 +11,7 @@ import { clearRecentColors } from "@/lib/recentColors";
 import { clearRecentFonts, pushRecentFont } from "@/lib/recentFonts";
 
 import { Ribbon } from "./Ribbon";
+import { FontSizeCombo } from "./fontGroup";
 
 /** 新文字的默认样式（与引擎的 `TextStyle::default()` 一致）。 */
 const TEXT_DEFAULTS = {
@@ -248,6 +249,25 @@ describe("功能区「字体和段落」分组", () => {
     renderHome(scene("left", "left"));
     fireEvent.click(button("文本对齐"));
     expect(pressed().map((cell) => cell.getAttribute("aria-label"))).toEqual(["中间左对齐"]);
+  });
+
+  it("模态框内按下字号项保留菜单，松开点击后仅应用一次", () => {
+    const pick = vi.fn();
+    render(
+      <div role="dialog" aria-modal="true" tabIndex={-1}>
+        <FontSizeCombo value={12} disabled={false} onPick={pick} />
+      </div>,
+    );
+    fireEvent.click(button("字号"));
+    const option = screen.getByRole("option", { name: "24" });
+    expect(fireEvent.mouseDown(option, { button: 0 })).toBe(false);
+    expect(option).toHaveFocus();
+    expect(pick).not.toHaveBeenCalled();
+    fireEvent.mouseUp(option);
+    fireEvent.click(option);
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(pick).toHaveBeenCalledWith(24);
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("字号从输入框向上展开，翻页只移动焦点，退出不改文字", () => {
