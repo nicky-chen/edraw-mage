@@ -93,6 +93,8 @@ const HANDLED_KEYS = [
   "ArrowUp",
   "ArrowLeft",
   "ArrowRight",
+  "PageUp",
+  "PageDown",
   "Home",
   "End",
   "Enter",
@@ -142,12 +144,12 @@ function focusRow(root: HTMLElement | null, id: string) {
     ?.focus();
 }
 
-type Anchor = { kind: "point"; x: number; y: number } | { kind: "beside"; rect: DOMRect };
+type Anchor = { kind: "point"; x: number; y: number } | { kind: "beside"; element: Element };
 
 /** 打开着的子菜单：哪一项、贴着它的哪儿展开、展开后焦点进不进去（键盘展开才进）。 */
 interface OpenSubmenu {
   id: string;
-  rect: DOMRect;
+  element: Element;
   focus: boolean;
 }
 
@@ -285,7 +287,7 @@ function MenuLevel({
     setSub((current) =>
       current?.id === row.id && (!focus || current.focus)
         ? current
-        : { id: row.id, rect: element.getBoundingClientRect(), focus },
+        : { id: row.id, element, focus },
     );
   };
 
@@ -307,11 +309,12 @@ function MenuLevel({
       let top: number;
       if (anchor.kind === "beside") {
         // 子菜单贴着父项的右侧、顶边对齐；右边放不下就翻到左侧
+        const rect = anchor.element.getBoundingClientRect();
         left =
-          anchor.rect.right + width > window.innerWidth - EDGE_MARGIN
-            ? anchor.rect.left - width
-            : anchor.rect.right;
-        top = anchor.rect.top;
+          rect.right + width > window.innerWidth - EDGE_MARGIN
+            ? rect.left - width
+            : rect.right;
+        top = rect.top;
       } else {
         left = anchor.x + ANCHOR_INSET;
         top = anchor.y + ANCHOR_INSET;
@@ -322,7 +325,21 @@ function MenuLevel({
     place();
     const observer = new ResizeObserver(place);
     observer.observe(element);
-    return () => observer.disconnect();
+    // 先移动父菜单，再从当前父项读取子菜单锚点。
+    let frame = 0;
+    const resize = () => {
+      place();
+      if (anchor.kind === "beside") {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(place);
+      }
+    };
+    window.addEventListener("resize", resize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resize);
+      if (frame) cancelAnimationFrame(frame);
+    };
   });
 
   useLayoutEffect(() => {
@@ -354,6 +371,16 @@ function MenuLevel({
           closeSub(false);
           focusSibling(root, active, -1);
           break;
+        case "PageDown":
+        case "PageUp": {
+          closeSub(false);
+          const enabled = itemsOf(root).filter(item => item.getAttribute("aria-disabled") !== "true");
+          const at = enabled.indexOf(active as HTMLElement);
+          const count = Math.max(1, Math.floor(root.clientHeight / (active.clientHeight || 32)) - 1);
+          const next = at + (event.key === "PageDown" ? count : -count);
+          enabled[Math.max(0, Math.min(next, enabled.length - 1))]?.focus();
+          break;
+        }
         case "Home":
           closeSub(false);
           focusSibling(root, null, 1);
@@ -369,7 +396,7 @@ function MenuLevel({
           );
           if (row?.kind === "submenu" && !row.disabled) {
             cancelClose();
-            setSub({ id: row.id, rect: active.getBoundingClientRect(), focus: true });
+            setSub({ id: row.id, element: active, focus: true });
           }
           break;
         }
@@ -400,8 +427,8 @@ function MenuLevel({
   const pick = (row: Row, element: HTMLElement) => {
     if (row.disabled) return;
     if (row.kind === "submenu") {
-      // 已经（被悬停）展开的再点一下 = 收起；否则点开（触屏没有悬停）
-      if (sub?.id === row.id) closeSub(true);
+      // 悬停后第一次点击只接管焦点，避免鼠标按下前的 pointerenter 抵消本次展开。
+      if (sub?.id === row.id && sub.focus) closeSub(true);
       else open(row, element, true);
       return;
     }
@@ -418,7 +445,14 @@ function MenuLevel({
         ref={rootRef}
         role="menu"
         aria-label={name}
-        style={{ position: "fixed" }}
+        style={{
+          position: "fixed",
+          maxHeight: `calc(100vh - ${2 * EDGE_MARGIN}px)`,
+          maxWidth: `calc(100vw - ${2 * EDGE_MARGIN}px)`,
+          overflow: "auto",
+          overscrollBehavior: "contain",
+        }}
+        onScroll={() => { if (sub) closeSub(false); }}
         className="z-50 min-w-32 rounded-md border border-border bg-background p-1 text-xs text-foreground shadow-lg"
         onPointerEnter={onEnter}
       >
@@ -445,7 +479,7 @@ function MenuLevel({
         <MenuLevel
           name={typeof submenu.label === "string" ? submenu.label : name}
           items={submenu.items}
-          anchor={{ kind: "beside", rect: sub.rect }}
+          anchor={{ kind: "beside", element: sub.element }}
           closeAll={closeAll}
           closeLevel={() => closeSub(true)}
           focusOnMount={sub.focus}

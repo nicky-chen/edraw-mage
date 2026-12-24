@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge } from "./bridge.mjs";
 
 const zh = JSON.parse(readFileSync("src/i18n/locales/zh.json", "utf8"));
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
 p.setDefaultTimeout(4500);
 const snap = async (name) => {

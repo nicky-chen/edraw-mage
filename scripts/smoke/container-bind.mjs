@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-container-"));
 const db = join(root, "test.db");
 const native = process.env.EM_NATIVE === "1";
 const mod = process.platform === "darwin" ? "Meta" : "Control";
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
-let outer, inner, leaf, peer, external;
+const browser = await launchSmokeBrowser();
+let outer, inner, leaf, peer, external, crossing;
 const get = (s, id) => s.items.find((e) => e.id === id);
 const close = (a, b) => assert(Math.abs(a - b) < 0.1, JSON.stringify([a, b]));
 try {
@@ -52,7 +52,7 @@ try {
       zoom: 1,
     });
     assert(wires.every((id) => get(spread, id).height >= 8));
-    const crossing = await connect(160, 235);
+    crossing = await connect(160, 235);
     const before = await call("selection_set", { ids: [], zoom: 1 });
     const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1640, height: 1080 } });
     p.setDefaultTimeout(9000);
@@ -151,6 +151,19 @@ try {
     await select([outer, inner, leaf]);
     const nudged = await call("arrange", { action: { kind: "nudge", dx: 36, dy: 24 }, zoom: 1 });
     for (const id of [outer, inner, leaf, peer]) close(get(nudged, id).x - get(before, id).x, 36);
+    await select([outer, leaf, external]);
+    const mixed = await call("arrange", { action: { kind: "nudge", dx: 17, dy: -12 }, zoom: 1 });
+    for (const id of [outer, inner, leaf, peer, external]) {
+      close(get(mixed, id).x - get(nudged, id).x, 17);
+      close(get(mixed, id).y - get(nudged, id).y, -12);
+    }
+    for (const [index, tip] of get(nudged, crossing).ends.entries()) {
+      close(get(mixed, crossing).ends[index].x - tip.x, 17);
+      close(get(mixed, crossing).ends[index].y - tip.y, -12);
+    }
+    assert.deepEqual((await call("undo", { zoom: 1 })).items, nudged.items);
+    assert.deepEqual((await call("redo", { zoom: 1 })).items, mixed.items);
+    await call("undo", { zoom: 1 });
     await select([outer]);
     const copy = await call("clipboard", { action: "duplicate", zoom: 1 });
     assert.equal(copy.selection.ids.length, 6);

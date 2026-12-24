@@ -19,7 +19,7 @@ await withBridge(
     for (const group of await call("symbol_catalog")) {
       for (const symbol of group.symbols) {
         const { id: key, width, height, ports } = symbol;
-        const row = { category: group.category, key, handles: 0, ports: 0 };
+        const row = { category: group.category, key, handles: 0, ports: 0, hits: 0, reconnected: 0, filled: symbol.filled };
         rows.push(row);
         try {
           const x = 230,
@@ -38,6 +38,25 @@ await withBridge(
           assert.equal(node.stencil ?? node.shape, key);
           assert(node.path && !/NaN|Infinity/.test(node.path));
           const { center, handles, rotate_handle } = base.selection.geometry;
+          // 用实际绘出的轮廓起点做拾取。空心符号和开口线条不能假定中心有填充。
+          const checkOutline = async (current) => {
+            const item = current.items[0];
+            const first = /^M\s*([-+\d.eE]+)[,\s]+([-+\d.eE]+)/.exec(item.path);
+            assert(first, item.path.slice(0, 40));
+            const dx = (Number(first[1]) - item.width / 2) * (item.flip_h ? -1 : 1);
+            const dy = (Number(first[2]) - item.height / 2) * (item.flip_v ? -1 : 1);
+            const angle = item.rotation * Math.PI / 180;
+            const pick = (x, y) => run("selection_pick", { x, y, additive: false });
+            assert.equal((await pick(item.x - width - height, item.y - width - height)).selection, null);
+            const hit = await pick(
+              center.x + dx * Math.cos(angle) - dy * Math.sin(angle),
+              center.y + dx * Math.sin(angle) + dy * Math.cos(angle),
+            );
+            assert.deepEqual(hit.selection?.ids, [id], key + " 轮廓拾取");
+            assert.deepEqual(hit.history, current.history);
+            row.hits++;
+          };
+          await checkOutline(base);
           const restore = async () => {
             assert.deepEqual((await run("undo")).items, base.items);
             await select(id);
@@ -70,10 +89,12 @@ await withBridge(
             y: center.y,
           });
           near(rotated.items[0].rotation, 90);
+          await checkOutline(rotated);
           await restore();
           for (const horizontal of [true, false]) {
             const flipped = await arrange("flip", { horizontal });
             assert(flipped.items[0][horizontal ? "flip_h" : "flip_v"]);
+            await checkOutline(flipped);
             await restore();
           }
           const label = await run("text_commit", { id, content: "图形 01" });
@@ -133,6 +154,17 @@ await withBridge(
             near(tip.x, source.x);
             near(tip.y, source.y);
             await select(id);
+            const replaced = await arrange("replace_shape", { shape: replacement });
+            const newTip = replaced.items[1].ends[0];
+            assert(replaced.glue_points.some(p => Math.hypot(p.x-newTip.x, p.y-newTip.y) < 0.01));
+            const shifted = await drag({ kind: "move" }, center, to);
+            near(shifted.items[1].ends[0].x, newTip.x + 35);
+            near(shifted.items[1].ends[0].y, newTip.y + 17);
+            assert.deepEqual(shifted.items[1].ends[1], line.items[1].ends[1]);
+            assert.deepEqual((await run("undo")).items, replaced.items);
+            assert.deepEqual((await run("undo")).items, line.items);
+            await select(id);
+            row.reconnected++;
             const attached = await drag({ kind: "move" }, center, to);
             near(attached.items[1].ends[0].x, tip.x + 35);
             near(attached.items[1].ends[0].y, tip.y + 17);
@@ -164,6 +196,10 @@ assert(rows.length > 0);
 console.log(
   "Symbols",
   rows.length,
+  "outline hits",
+  rows.reduce((a, b) => a + b.hits, 0),
+  "reconnected",
+  rows.reduce((a, b) => a + b.reconnected, 0),
   "handles",
   rows.reduce((a, b) => a + b.handles, 0),
   "ports",

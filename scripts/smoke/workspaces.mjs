@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 const root = mkdtempSync(join(tmpdir(), "workspace-test-"));
 const db = join(root, "test.db");
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1536, height: 940 } });
 const errors = [];
 p.on("pageerror", (err) => errors.push(err.message));
@@ -21,9 +21,7 @@ const guide = p.locator('[data-editor-panel="guide"]');
 const lib = p.locator('aside[aria-label="符号"]');
 const group = lib.locator('[data-library="workspace"]');
 const fire = async (endpoint, action) => {
-  const result = p.waitForResponse((r) => r.url().endsWith("/" + endpoint));
-  await action();
-  const response = await result;
+  const [response] = await Promise.all([p.waitForResponse((r) => r.url().endsWith("/" + endpoint)), action()]);
   assert(response.ok(), await response.text());
   return response.json();
 };
@@ -181,7 +179,11 @@ try {
         await figure(node.id).click();
         await fire("selection_all", () => p.keyboard.press("Control+a"));
         await p.locator("[data-selection-tools]").getByRole("button", { name: "选择", exact: true }).click();
-        await p.getByRole("menuitem", { name: "从选区移除" }).click();
+        const remove = p.getByRole("menuitem", { name: "从选区移除" });
+        await remove.hover();
+        await p.getByRole("menuitem", { name: /^连线/ }).waitFor();
+        await remove.click();
+        await p.getByRole("menuitem", { name: /^连线/ }).waitFor();
         const filtered = await fire("selection_by_kind", () =>
           p.getByRole("menuitem", { name: /^连线/ }).click(),
         );

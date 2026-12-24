@@ -269,6 +269,36 @@ describe("ContextMenu · 键盘", () => {
     }
   });
 
+  it("先移入再点击父项时接管焦点，确认只执行一次", () => {
+    const onPick = vi.fn();
+    const { onClose } = renderMenu([
+      entry("all"),
+      { kind: "submenu", id: "remove", label: "从选区移除", items: [
+        entry("disabled", { disabled: true }), entry("line", { onPick }),
+      ] },
+    ]);
+    const parent = screen.getByRole("menuitem", { name: "从选区移除" });
+    pointerTo(document.body, parent);
+    expect(focused().dataset.menuId).toBe("all");
+    fireEvent.click(parent);
+    expect(parent.getAttribute("aria-expanded")).toBe("true");
+    expect(focused().dataset.menuId).toBe("line");
+    fireEvent.keyDown(focused(), { key: "Enter" });
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("矮窗页面键跳过禁用项，到底后不绕回", () => {
+    const { menu } = renderMenu([entry("a"), entry("b", { disabled: true }), entry("c"), entry("d"), entry("e")]);
+    Object.defineProperty(menu, "clientHeight", { value: 96 });
+    fireEvent.keyDown(focused(), { key: "PageDown" });
+    expect(focused().dataset.menuId).toBe("d");
+    fireEvent.keyDown(focused(), { key: "PageDown" });
+    expect(focused().dataset.menuId).toBe("e");
+    fireEvent.keyDown(focused(), { key: "PageUp" });
+    expect(focused().dataset.menuId).toBe("c");
+  });
+
   it("点子菜单项也能展开（触屏没有悬停）；子菜单里的项点了执行并关闭", async () => {
     const onPick = vi.fn();
     const { onClose } = renderMenu([
