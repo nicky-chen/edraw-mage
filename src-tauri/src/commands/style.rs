@@ -1482,6 +1482,7 @@ mod tests {
         let draft = handle_text_insert(
             &mut state,
             TextInsertRequest {
+                content: None,
                 x: -200.,
                 y: -170.,
                 width: 230.,
@@ -1570,6 +1571,7 @@ mod tests {
         crate::commands::edit::handle_text_insert(
             &mut state,
             TextInsertRequest {
+                content: None,
                 wrap: None,
                 auto_fit: None,
                 x: 100.0,
@@ -1605,6 +1607,7 @@ mod tests {
         crate::commands::edit::handle_text_insert(
             state,
             TextInsertRequest {
+                content: None,
                 wrap: None,
                 auto_fit: None,
                 x: 100.0,
@@ -2687,6 +2690,7 @@ mod tests {
         handle_text_insert(
             &mut state,
             TextInsertRequest {
+                content: None,
                 wrap: None,
                 auto_fit: None,
                 x: 100.0,
@@ -2790,6 +2794,7 @@ mod tests {
         handle_text_insert(
             &mut state,
             TextInsertRequest {
+                content: None,
                 wrap: None,
                 auto_fit: None,
                 x: 300.0,
@@ -3679,6 +3684,7 @@ mod tests {
         let scene = crate::commands::edit::handle_text_insert(
             &mut state,
             TextInsertRequest {
+                content: None,
                 wrap: None,
                 auto_fit: None,
                 x: 100.0,
@@ -4219,6 +4225,7 @@ mod tests {
         crate::commands::edit::handle_text_insert(
             &mut state,
             TextInsertRequest {
+                content: None,
                 wrap: None,
                 auto_fit: None,
                 x: 100.0,

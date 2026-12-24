@@ -448,18 +448,15 @@ describe("编辑器 · 字体符号", () => {
     fireEvent.click(within(menu).getByRole("button", { name: char }));
   }
 
-  it("没在编辑文字：新建一个文本框，再把字符写进去", async () => {
+  it("没在编辑文字：创建带字符的文本框，不再异步补写", async () => {
     const view = await openEditor();
     try {
       await pickSymbolChar("✓");
       expect(mocks.insertText).toHaveBeenCalledTimes(1);
-      await waitFor(() =>
-        expect(mocks.commitElementText).toHaveBeenCalledWith({
-          id: "t1",
-          content: "✓",
-          zoom: expect.any(Number),
-        }),
+      expect(mocks.insertText).toHaveBeenCalledWith(
+        expect.objectContaining({ content: "✓", zoom: expect.any(Number) }),
       );
+      expect(mocks.commitElementText).not.toHaveBeenCalled();
     } finally {
       view.restore();
     }
@@ -482,7 +479,7 @@ describe("编辑器 · 字体符号", () => {
       fireEvent.pointerUp(viewport, { button: 0, clientX: 160, clientY: 140, pointerId: 7 });
       fireEvent.doubleClick(viewport, { clientX: 160, clientY: 140 });
       const editor = await screen.findByRole("textbox", { name: "文字编辑" });
-      editor.textContent = "开始节点";
+      editor.textContent = "未提交草稿";
 
       await pickSymbolChar("★");
       // jsdom 没有 execCommand：退一步把字符追加到原文末尾提交
@@ -490,7 +487,7 @@ describe("编辑器 · 字体符号", () => {
       await waitFor(() =>
         expect(mocks.commitElementText).toHaveBeenCalledWith({
           id: "e1",
-          content: "开始节点★",
+          content: "未提交草稿★",
           zoom: expect.any(Number),
         }),
       );

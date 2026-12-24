@@ -4,6 +4,53 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
+const modalSelector = '[role="dialog"][aria-modal="true"]';
+
+function topModal() {
+  const dialogs = document.querySelectorAll<HTMLElement>(modalSelector);
+  return dialogs.item(dialogs.length - 1);
+}
+
+function returnFocus(opener: Element | null) {
+  // 让本次提交中的新弹窗、自动聚焦输入框先接管焦点。
+  if (document.activeElement !== document.body) return;
+  const parent = topModal();
+  if (opener instanceof HTMLElement && opener.isConnected && (!parent || parent.contains(opener))) {
+    opener.focus({ preventScroll: true });
+  }
+  if (document.activeElement === document.body) {
+    (parent ?? document.querySelector<HTMLElement>("[data-focus-fallback]"))?.focus({
+      preventScroll: true,
+    });
+  }
+}
+
+function loopTab(event: KeyboardEvent, dialog: HTMLElement) {
+  const current = document.activeElement;
+  // 浮层可能通过 portal 挂在外部，交给浮层自己的键盘处理。
+  if (!dialog.contains(current)) return;
+  const controls = Array.from(
+    dialog.querySelectorAll<HTMLElement>(
+      'button,input,select,textarea,a[href],[tabindex],[contenteditable="true"]',
+    ),
+  ).filter(
+    (el) =>
+      el.tabIndex >= 0 &&
+      !el.matches(":disabled") &&
+      !el.closest("[inert]") &&
+      el.getClientRects().length &&
+      getComputedStyle(el).visibility === "visible",
+  );
+  if (
+    !controls.length ||
+    current === dialog ||
+    current === (event.shiftKey ? controls[0] : controls.at(-1))
+  ) {
+    event.preventDefault();
+    (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+  }
+}
+
 interface DialogProps {
   title: string;
   onClose: () => void;
@@ -54,17 +101,27 @@ export function Modal({ title, onClose, children, className, centeredTitle }: Di
   // 稳定的回调 ref：只在挂载那一刻把焦点落到对话框上。内联函数 ref 每次渲染都会被拆掉重挂，
   // 对话框一重渲染就把焦点从里面的输入框抢回来（自定义幻灯片的「重命名」要聚焦名称框）。
   const dialog = useRef<HTMLElement | null>(null);
+  const opener = useRef<Element | null>(null);
   const focusOnMount = useCallback((node: HTMLElement | null) => {
     dialog.current = node;
-    node?.focus();
+    if (node) {
+      if (!node.contains(document.activeElement)) {
+        opener.current = document.activeElement;
+        node.focus();
+      }
+    } else {
+      const previous = opener.current;
+      queueMicrotask(() => returnFocus(previous));
+    }
   }, []);
 
   // 弹窗首次绘制前就接收 Esc，避免导入警告已出现但窗口监听器尚未生效。
   useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
-      if (dialogs[dialogs.length - 1] !== dialog.current) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (event.key !== "Escape" && event.key !== "Tab") return;
+      if (!dialog.current || topModal() !== dialog.current) return;
+      if (event.key === "Tab") return loopTab(event, dialog.current);
       // onClose 可能同步卸载对话框，同一轮 window 监听器再查 DOM 就看不到它了。
       event.preventDefault();
       event.stopImmediatePropagation();

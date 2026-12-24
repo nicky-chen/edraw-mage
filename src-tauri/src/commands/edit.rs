@@ -181,7 +181,6 @@ pub fn handle_text_insert(state: &mut EngineState, req: TextInsertRequest) -> Ap
     let zoom = req.zoom;
     let text_defaults = state.settings.text.text_style();
     {
-        let editor = editor_of_mut(state)?;
         let mut style = text_defaults;
         if let Some(patch) = &req.style {
             super::style::patch_text_style(&mut style, patch);
@@ -189,7 +188,7 @@ pub fn handle_text_insert(state: &mut EngineState, req: TextInsertRequest) -> Ap
         let mut element = Element::Text(TextElement {
             base: ElementBase::new(req.x, req.y, req.width, req.height),
             text: {
-                let mut text = TextProps::for_text_box(String::new(), style);
+                let mut text = TextProps::for_text_box(req.content.unwrap_or_default(), style);
                 if let Some(value) = req.wrap {
                     text.wrap = value;
                 }
@@ -201,6 +200,8 @@ pub fn handle_text_insert(state: &mut EngineState, req: TextInsertRequest) -> Ap
             // 新文本框没有底也没有边框
             style: Default::default(),
         });
+        super::style::fit_to_text(&state.fonts, std::slice::from_mut(&mut element));
+        let editor = editor_of_mut(state)?;
         layers::assign_target(active_page(editor)?, &mut element);
         let id = element.base().id.clone();
         let change = ops::insert_elements(active_page(editor)?, &[element]);

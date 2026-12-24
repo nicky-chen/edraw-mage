@@ -34,6 +34,30 @@ class FeatureIndex(unittest.TestCase):
         self.assertEqual(numbers, list(range(1, 176)))
         self.assertEqual(excluded, [67, 174, 175])
 
+    def test_offline_results_preserve_order_names_and_runnable_evidence(self):
+        index = (ROOT / "OFFLINE_FEATURES.md").read_text(encoding="utf-8")
+        expected = [(number, label) for number, label in re.findall(
+            r"^\| (\d+) \| (.*?) \|", index, re.M
+        ) if number not in {"67", "174", "175"}]
+        smoke = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["scripts"]["smoke"]
+        results = []
+        for row in (ROOT / "OFFLINE_RESULTS.md").read_text(encoding="utf-8").splitlines():
+            if not re.match(r"^\| \d+ ", row):
+                continue
+            number, name, platform, target, action, goal, observed, evidence, defect = row[2:-2].split(" | ")
+            results.append((number, name))
+            with self.subTest(row=number):
+                self.assertIn(platform, ("C", "C/W"))
+                for field in (target, action, goal, observed):
+                    self.assertNotIn(field.strip(), ("", "—", "待验", "通过"))
+                self.assertRegex(defect, r"^(—|\d+-\d+)$")
+                link = re.fullmatch(r"\[([\w-]+)\]\((scripts/smoke/\1\.mjs)\)", evidence)
+                self.assertIsNotNone(link, evidence)
+                self.assertTrue((ROOT / link[2]).is_file())
+                self.assertIn("node " + link[2], smoke)
+        self.assertEqual(results, expected)
+        self.assertEqual(len(results), 172)
+
     def test_delivery_plan_tracks_original_scope_and_evidence(self):
         plan = (ROOT / "ACCEPTANCE.md").read_text(encoding="utf-8")
         record = (ROOT / "IMPLEMENTATION.md").read_text(encoding="utf-8")

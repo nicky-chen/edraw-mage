@@ -659,6 +659,10 @@ pub struct TextInsertRequest {
     #[serde(default)]
     #[ts(optional)]
     pub auto_fit: Option<AutoFit>,
+    // 直接插入的初始文字，如字体符号。省略时仍创建空文本框。
+    #[serde(default)]
+    #[ts(optional)]
+    pub content: Option<String>,
 }
 
 /// 排列类操作（`arrange`）：对当前选择集的一次性修改，每种各落一步撤销（微调连续合并）。

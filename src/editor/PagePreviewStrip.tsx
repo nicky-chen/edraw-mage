@@ -103,7 +103,9 @@ export function PagePreviewStrip({
   const move = (e: KeyboardEvent<HTMLElement>) => {
     e.stopPropagation();
     if (e.key === "Escape") {
+      e.preventDefault();
       close();
+      document.querySelector<HTMLElement>("[data-canvas-viewport]")?.focus({ preventScroll: true });
       return;
     }
     const rows = Array.from(
@@ -142,7 +144,9 @@ export function PagePreviewStrip({
               )}
               aria-current={selected ? "page" : undefined}
               title={page.name}
-              onClick={() => {
+              onClick={(event) => {
+                // WebKit 点击按钮后默认不聚焦，后续方向键和 Esc 仍应由预览处理。
+                event.currentTarget.focus({ preventScroll: true });
                 if (!selected) choose(page.index);
               }}
             >

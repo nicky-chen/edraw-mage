@@ -10,4 +10,4 @@ export type TextInsertRequest = { x: number, y: number, width: number, height: n
  * 新文本框的文字样式（左栏「文字」面板的预置样式）：插入时就带上，与插入同一步撤销；
  * 缺省是默认样式。为 `None` 的字段取默认值。
  */
-style?: TextStylePatch, wrap?: boolean, auto_fit?: AutoFit, };
+style?: TextStylePatch, wrap?: boolean, auto_fit?: AutoFit, content?: string, };

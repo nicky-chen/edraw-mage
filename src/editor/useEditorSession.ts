@@ -352,7 +352,7 @@ export function useEditorSession() {
       width: number,
       height: number,
       zoom: number,
-      defaults?: Pick<TextInsertRequest, "wrap" | "auto_fit" | "style">,
+      defaults?: Pick<TextInsertRequest, "wrap" | "auto_fit" | "style" | "content">,
     ) => apply(() => insertText({ x, y, width, height, zoom, ...defaults })),
     [apply],
   );

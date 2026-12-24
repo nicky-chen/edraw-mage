@@ -2611,6 +2611,7 @@ export function CanvasStage({
             <div
               ref={viewportRef}
               data-canvas-viewport
+              data-focus-fallback
               // 可聚焦（关掉右键菜单后焦点还回这里）；`overflow: clip` 让它不是滚动容器——平移归 `pan` 管，
               // 聚焦与方向键都不能把它滚走（老 WebKit 不认 clip，退回 hidden 并在按键里拦住滚动键）
               tabIndex={-1}

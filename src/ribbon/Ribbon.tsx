@@ -399,6 +399,13 @@ export function Ribbon({
                   aria-selected={selected}
                   aria-disabled={disabledTab || undefined}
                   disabled={disabledTab}
+                  onMouseDown={(event) => {
+                    // 切到插入页签后，字体符号还要用画布文字里的原选区。
+                    if (id === "insert" && event.button === 0 &&
+                      document.activeElement?.matches("[data-canvas-viewport] [contenteditable='true']")) {
+                      event.preventDefault();
+                    }
+                  }}
                   onKeyDown={(event) => {
                     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !isEnabledTab(id)) return;
                     const { key } = event;

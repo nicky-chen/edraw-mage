@@ -4230,6 +4230,7 @@ mod tests {
         crate::commands::edit::handle_text_insert(
             &mut state,
             crate::engine::dto::TextInsertRequest {
+                content: None,
                 wrap: None,
                 auto_fit: None,
                 x: 200.0,
@@ -4745,6 +4746,7 @@ mod tests {
         crate::commands::edit::handle_text_insert(
             &mut state,
             crate::engine::dto::TextInsertRequest {
+                content: None,
                 wrap: None,
                 auto_fit: None,
                 x: 200.0,
@@ -4958,6 +4960,7 @@ mod tests {
         crate::commands::edit::handle_text_insert(
             &mut state,
             crate::engine::dto::TextInsertRequest {
+                content: None,
                 wrap: None,
                 auto_fit: None,
                 x: 10.0,

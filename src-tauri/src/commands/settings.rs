@@ -324,6 +324,7 @@ mod tests {
         let scene = handle_text_insert(
             &mut state,
             TextInsertRequest {
+                content: None,
                 wrap: None,
                 auto_fit: None,
                 x: 100.0,

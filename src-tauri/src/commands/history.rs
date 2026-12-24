@@ -439,6 +439,7 @@ mod tests {
         handle_text_insert(
             &mut state,
             TextInsertRequest {
+                content: None,
                 wrap: None,
                 auto_fit: None,
                 x: 300.0,

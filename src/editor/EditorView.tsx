@@ -1358,26 +1358,21 @@ export function EditorView({
   const insertSymbolChar = (char: string) => {
     const editing = editingId && scene?.items.some((item) => item.id === editingId);
     if (editing) {
-      const editor = document.querySelector<HTMLElement>("[data-view='editor'] [role='textbox']");
+      const editor = document.querySelector<HTMLElement>("[data-canvas-viewport] [contenteditable='true'][role='textbox']");
       editor?.focus();
-      if (editor && typeof document.execCommand === "function") {
-        document.execCommand("insertText", false, char);
-        return;
-      }
-      // 插不进编辑框：退一步，把字符追加到原文末尾提交
-      const raw = scene?.items.find((item) => item.id === editingId)?.raw_text ?? "";
+      if (!editor || document.execCommand?.("insertText", false, char)) return;
+      // 不支持 insertText 时保留尚未提交的内容，不能用上次落库的文字覆盖草稿。
+      const raw = editor.innerText ?? editor.textContent ?? "";
       void session.commitText(editingId, raw + char, zoom).then((next) => {
         if (next) setEditingId(null);
       });
       return;
     }
     const spot = placeAtVisibleCenter(TEXT_BOX.width, TEXT_BOX.height);
-    void session
-      .insertTextBox(spot.x, spot.y, TEXT_BOX.width, TEXT_BOX.height, zoom, textDefaults)
-      .then((next) => {
-        const id = next?.selection?.ids[0];
-        if (id) void session.commitText(id, char, zoom);
-      });
+    void session.insertTextBox(spot.x, spot.y, TEXT_BOX.width, TEXT_BOX.height, zoom, {
+      ...textDefaults,
+      content: char,
+    });
   };
 
   // 二维码：前端把模块矩阵画成 SVG，再按图片插入的同一条路放进页面

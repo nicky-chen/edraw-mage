@@ -2,16 +2,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge } from "./bridge.mjs";
 const dir = mkdtempSync(join(tmpdir(), "em-sheet-"));
 const db = join(dir, "sheet.db");
 try {
   await withBridge(db, async (call, url) => {
-    const browser = await chromium.launch({
-      channel: process.env.EM_BROWSER ?? "chrome",
-      headless: true,
-    });
+    const browser = await launchSmokeBrowser();
     try {
       const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
       p.setDefaultTimeout(4000);
@@ -189,6 +186,7 @@ try {
         .waitFor();
       await p.keyboard.press("Escape");
       await preview.waitFor({ state: "hidden" });
+      assert(await p.locator("[data-canvas-viewport]").evaluate(el=>el===document.activeElement));
       console.log("页面预览缩略图、键盘、切换及返回通过");
       const before = await scene();
       assert.equal(before.pages.length, 2);
