@@ -119,6 +119,7 @@ function PageTab({
   const { page: pageAction } = useEditorActions();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(page.name);
+  const composing = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const menu = useContextMenuAnchor();
   const tabRef = useRef<HTMLDivElement>(null);
@@ -180,7 +181,12 @@ function PageTab({
           aria-label={t("status.pageName")}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          onBlur={() => finish(true)}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}
+          onBlur={() => {
+            finish(!composing.current);
+            composing.current = false;
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter") finish(true);
             else if (event.key === "Escape") finish(false);

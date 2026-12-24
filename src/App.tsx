@@ -12,6 +12,7 @@ import { project } from "@/lib/ipc";
 import { copyPlainText } from "@/lib/systemClipboard";
 import type { TabCommands } from "@/app-shell/docMenu";
 import { TitleBar } from "@/app-shell/TitleBar";
+import { useCompositionKeys } from "@/app-shell/useCompositionKeys";
 import { useAppVersionTip } from "@/app-shell/useAppVersionTip";
 import { EditorLoader } from "@/editor/EditorLoader";
 import { StartPage } from "@/start/StartPage";
@@ -30,6 +31,7 @@ type View = "start" | "editor";
  * 当前在哪一份、每份文档记住的视口记在这里，场景与文档列表在会话里。
  */
 export default function App() {
+  useCompositionKeys();
   const { t } = useTranslation();
   /**
    * 当前文档（标签条上高亮、编辑器里画着的那一份）；新建文档、场景还没到的那一小段里是 null。

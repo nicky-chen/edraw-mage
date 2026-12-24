@@ -1959,6 +1959,54 @@ describe("编辑会话接线", () => {
     }
   });
 
+  it("输入法候选按键不删除、不微调、不进入文字编辑，也不关闭画布菜单", async () => {
+    const { container } = await openEditorWith({ selection: selectionOfRect });
+    const viewport = viewportOf(container);
+    for (const flag of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const key of ["Backspace", "Delete", "ArrowRight", "Enter", "Escape", " "]) {
+        expect(fireEvent.keyDown(viewport, { key, ...flag }), key).toBe(true);
+      }
+      fireEvent.keyDown(viewport, { key: "z", metaKey: true, ...flag });
+      expect(mocks.deleteSelection).not.toHaveBeenCalled();
+      expect(mocks.arrangeElements).not.toHaveBeenCalled();
+      expect(mocks.undoScene).not.toHaveBeenCalled();
+      expect(screen.queryByRole("textbox", { name: "文字编辑" })).toBeNull();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const menu = await screen.findByRole("menu", { name: "文件" });
+    fireEvent.keyDown(menu, { key: "Escape", isComposing: true });
+    expect(menu).toBeInTheDocument();
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(menu).not.toBeInTheDocument();
+  });
+
+  it("页面名称等选词结束，未确认的拼音失焦不保存", async () => {
+    const { container } = await openEditor();
+    const rename = () => {
+      fireEvent.doubleClick(container.querySelector('[data-page-tab="0"]')!);
+      return screen.getByRole("textbox", { name: "页面" });
+    };
+    const input = rename();
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: "liu" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).toBeInTheDocument();
+    fireEvent.blur(input);
+    expect(mocks.pageAction).not.toHaveBeenCalled();
+    const again = rename();
+    fireEvent.compositionStart(again);
+    fireEvent.change(again, { target: { value: "流程" } });
+    fireEvent.compositionEnd(again);
+    fireEvent.keyDown(again, { key: "Enter", keyCode: 229 });
+    expect(mocks.pageAction).not.toHaveBeenCalled();
+    fireEvent.keyDown(again, { key: "Enter" });
+    expect(mocks.pageAction).toHaveBeenCalledTimes(1);
+    expect(mocks.pageAction).toHaveBeenCalledWith({
+      action: { kind: "rename", index: 0, name: "流程" }, zoom: 1,
+    });
+  });
+
   it("状态栏页面标签：加页、切换、重命名、删除", async () => {
     const base = sceneWithRect();
     mocks.pageAction.mockImplementation(() =>
