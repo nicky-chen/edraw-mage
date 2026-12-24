@@ -125,6 +125,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "redo_to",
     "image_insert",
     "image_replace",
+    "image_replace_batch",
     "asset_get",
     "vertical_text_render",
     "vector_text_render",

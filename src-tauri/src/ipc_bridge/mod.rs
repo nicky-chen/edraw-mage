@@ -452,6 +452,14 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("image_insert", |state, body| {
             bridge(state, body, "req", commands::image::handle_image_insert)
         }),
+        ("image_replace_batch", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::image::handle_image_replace_batch,
+            )
+        }),
         ("image_replace", |state, body| {
             bridge(state, body, "req", commands::image::handle_image_replace)
         }),

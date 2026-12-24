@@ -101,6 +101,26 @@ pub struct ImageReplaceRequest {
     pub name: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ImageReplacement.ts")]
+pub struct ImageReplacement {
+    pub id: String,
+    pub expected_asset: String,
+    pub data_url: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/ImageBatchRequest.ts"
+)]
+pub struct ImageBatchRequest {
+    pub target: (String, String),
+    pub changes: Vec<ImageReplacement>,
+    pub zoom: f64,
+}
+
 /// `asset_get` 入参：按 id 取一个图片资源。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/AssetRequest.ts")]
@@ -304,6 +324,69 @@ pub fn handle_image_replace(
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
+}
+
+/// 先核对全部目标并解码全部新图。资源在同一事务内写入，图形共享一条历史。
+pub fn handle_image_replace_batch(
+    state: &mut EngineState,
+    req: ImageBatchRequest,
+) -> AppResult<SceneDto> {
+    super::check_target(state, Some(&req.target))?;
+    let EngineState { editor, db, .. } = state;
+    let editor = editor.as_mut().ok_or_else(no_document)?;
+    let page = active_page(editor)?;
+    if req.changes.is_empty() || req.changes.len() > page.elements.len() {
+        return Err(AppError::InvalidInput("待替换的图片数量无效".into()));
+    }
+    let mut targets: std::collections::HashMap<_, _> = page
+        .elements
+        .iter()
+        .filter(|e| {
+            matches!(e, Element::Image(_))
+                && crate::engine::layers::allows_edit(page, e)
+                && !e.base().locked
+                && !e.base().protection.style
+                && !e.base().protection.select
+        })
+        .map(|e| (e.base().id.as_str(), e))
+        .collect();
+    let mut updates = Vec::new();
+    let mut assets = Vec::new();
+    let mut bytes_left = 48 * 1024 * 1024usize;
+    for change in req.changes {
+        let Some(Element::Image(original)) = targets.remove(change.id.as_str()) else {
+            return Err(AppError::InvalidInput("图片不可修改或被重复指定".into()));
+        };
+        if original.asset_id != change.expected_asset {
+            return Err(AppError::InvalidInput("图片已经变更".into()));
+        }
+        let (format, pixels, data) = image::parse_data_url(&change.data_url)?;
+        bytes_left = bytes_left
+            .checked_sub(data.len())
+            .ok_or_else(|| AppError::InvalidInput("图片总大小超过 48 MiB".into()))?;
+        let mut updated = original.clone();
+        let id = new_id();
+        updated.rebind(
+            id.clone(),
+            format.mime,
+            pixels.width,
+            pixels.height,
+            change.name,
+        );
+        updates.push(Element::Image(updated));
+        assets.push(AssetRecord {
+            id,
+            mime: format.mime.into(),
+            width: pixels.width,
+            height: pixels.height,
+            data,
+        });
+    }
+    let change = ops::update_elements(page, &updates)?;
+    db.insert_attachments(&assets)?;
+    commit_change(editor, change, None)?;
+    commit_autosave(state)?;
+    scene_snapshot(state, req.zoom)
 }
 
 /// 按 id 取一个图片资源（含字节的 data URL）：画布第一次显示某个资源、导出嵌图时用。
@@ -544,6 +627,15 @@ pub fn image_replace(
 ) -> AppResult<SceneDto> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     handle_image_replace(&mut guard, req)
+}
+
+#[tauri::command]
+pub fn image_replace_batch(
+    state: State<'_, SharedState>,
+    req: ImageBatchRequest,
+) -> AppResult<SceneDto> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_image_replace_batch(&mut guard, req)
 }
 
 #[tauri::command]
@@ -1258,6 +1350,61 @@ mod tests {
             2,
             "拒收的替换不留资源"
         );
+    }
+
+    #[test]
+    fn batch_replacement_rejects_stale_or_protected_targets_and_undoes_together() {
+        let mut state = EngineState::in_memory();
+        doc_with_image(&mut state, 160.0, 160.0);
+        let before =
+            handle_image_insert(&mut state, insert_req(png_url(40, 40), 420.0, 220.0)).unwrap();
+        let request = ImageBatchRequest {
+            target: (before.doc.id.clone(), before.page.id.clone()),
+            changes: page(&state)
+                .elements
+                .iter()
+                .map(|el| {
+                    let Element::Image(im) = el else { panic!() };
+                    ImageReplacement {
+                        id: im.base.id.clone(),
+                        expected_asset: im.asset_id.clone(),
+                        data_url: png_url(22, 32),
+                        name: "after.png".into(),
+                    }
+                })
+                .collect(),
+            zoom: 1.0,
+        };
+        let mut wrong = request.clone();
+        wrong.target.1.push('x');
+        assert!(handle_image_replace_batch(&mut state, wrong).is_err());
+        let mut bad = request.clone();
+        bad.changes[1].data_url.clear();
+        assert!(handle_image_replace_batch(&mut state, bad).is_err());
+        let mut repeated = request.clone();
+        repeated.changes[1] = repeated.changes[0].clone();
+        assert!(handle_image_replace_batch(&mut state, repeated).is_err());
+        if let Element::Image(im) = &mut page_mut(&mut state).elements[1] {
+            im.base.protection.style = true;
+        }
+        assert!(handle_image_replace_batch(&mut state, request.clone()).is_err());
+        if let Element::Image(im) = &mut page_mut(&mut state).elements[1] {
+            im.base.protection.style = false;
+        }
+        assert_eq!(scene_snapshot(&state, 1.0).unwrap().items, before.items);
+        let after = handle_image_replace_batch(&mut state, request.clone()).unwrap();
+        assert_eq!(
+            after.history.unwrap().undo.len(),
+            before.history.unwrap().undo.len() + 1
+        );
+        assert_eq!(after.selection, before.selection);
+        for (a, b) in after.items.iter().zip(&before.items) {
+            assert_ne!(a.href, b.href);
+            assert_eq!((a.x, a.y, a.width, a.height), (b.x, b.y, b.width, b.height));
+        }
+        assert!(handle_image_replace_batch(&mut state, request).is_err());
+        assert_eq!(undo(&mut state).items, before.items);
+        assert_eq!(redo(&mut state).items, after.items);
     }
 
     #[test]

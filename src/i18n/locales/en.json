@@ -1663,6 +1663,14 @@
     "shape_data": "Set shape data"
   },
   "image": {
+    "batchTitle": "Replace multiple images",
+    "batchHint": "Only rows with a new file will change. Replaced charts and other editable objects become regular images.",
+    "choose": "Choose image",
+    "removeDraft": "Remove replacement",
+    "batchConfirm": "Replace {{n}}",
+    "batchLimit": "Choose fewer images to stay within 48 MiB per batch.",
+    "batchFailed": "Could not replace images. Check the files or reselect the objects.",
+    "reading": "Reading…",
     "edit": "Edit image",
     "light": "Brightness",
     "contrast": "Contrast",
@@ -2686,6 +2694,9 @@
     "retry": "Regenerate"
   },
   "shapeData": {
+    "statsLoading": "Counting objects on each page…",
+    "statsFailed": "Page counts could not be loaded.",
+    "statsRetry": "Retry count",
     "rule": "Conditional fill",
     "needFields": "Select editable shapes with a shared property.",
     "ruleHint": "Test the raw property value on {{n}} shape(s). Unmatched shapes keep their original fill.",

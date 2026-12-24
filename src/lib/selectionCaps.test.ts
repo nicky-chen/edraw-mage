@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ARRANGE_COMMANDS, arrangeShortcut, canArrange } from "./arrangeCommands";
 import { SHORTCUTS } from "./styleOptions";
 import { selectionTextStyles } from "./editorActions";
-import { allowsStyle, arrangeCaps, quickStyleKind, selectionCaps, styleCaps } from "./selectionCaps";
+import { editableImages, allowsStyle, arrangeCaps, quickStyleKind, selectionCaps, styleCaps } from "./selectionCaps";
 import type { RenderItem } from "./types/bindings/RenderItem";
 import type { SceneDto } from "./types/bindings/SceneDto";
 
@@ -353,4 +353,13 @@ it("单组选区与层级边界不派发无效命令", () => {
   expect(canArrange(scene, { kind: "reorder", order: "forward" })).toBe(false);
   expect(canArrange(scene, { kind: "align", alignment: "top", target: "selection" })).toBe(false);
   expect(canArrange(scene, { kind: "align", alignment: "top", target: "page" })).toBe(true);
+});
+
+it("批量图片只展示可以单独更换的图像，排除带照片的图形与锁定项", () => {
+  const a = shape({kind:"image", id:"a", href:"asset:a"});
+  const b = shape({kind:"image", id:"b", href:"asset:b"});
+  const mixed = sceneOf([a, b, shape({href:"asset:photo"}), {...a,id:"locked",locked:true},
+    {...b,id:"style",protection:{style:true} as RenderItem["protection"]}]);
+  expect(editableImages(selectionCaps(mixed))).toEqual([a,b]);
+  expect(editableImages(selectionCaps(sceneOf([a])))).toEqual([]);
 });

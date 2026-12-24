@@ -49,6 +49,7 @@ import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
 import type { HistoryJumpRequest } from "@/lib/types/bindings/HistoryJumpRequest";
 import type { ImageAsset } from "@/lib/types/bindings/ImageAsset";
 import type { ImageReadFileRequest } from "@/lib/types/bindings/ImageReadFileRequest";
+import type { ImageBatchRequest } from "@/lib/types/bindings/ImageBatchRequest";
 import type { ImageReplaceRequest } from "@/lib/types/bindings/ImageReplaceRequest";
 import type { InsertShapeRequest } from "@/lib/types/bindings/InsertShapeRequest";
 import type { InsertImageRequest } from "@/lib/types/bindings/InsertImageRequest";
@@ -542,6 +543,10 @@ export function insertImage(req: InsertImageRequest): Promise<SceneDto> {
 }
 
 /** 替换图片：换掉元素的内容，位置、尺寸、旋转、边框与阴影都不动。 */
+export function replaceImages(req: ImageBatchRequest): Promise<SceneDto> {
+  return call<SceneDto>("image_replace_batch", { req });
+}
+
 export function replaceImage(req: ImageReplaceRequest): Promise<SceneDto> {
   return call<SceneDto>("image_replace", { req });
 }

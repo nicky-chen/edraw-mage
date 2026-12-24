@@ -11,7 +11,7 @@ export function groupStatistics(items: RenderItem[]) {
       count++;
       const key = JSON.stringify([
         item.kind,
-        item.stencil ?? item.shape,
+        item.stencil ?? item.shape ?? (item.kind === "shape" ? item.path : null),
         item.connector_kind,
         item.href,
       ]);

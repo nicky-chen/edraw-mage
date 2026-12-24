@@ -100,6 +100,14 @@ describe("属性窗口与统计", () => {
     expect(f.value).toBe("Mix");
     expect(nextName([f, property("X3")], "X")).toBe("X2");
   });
+  it("不同自绘路径不会合并成同一张缩略图", () => {
+    const rows = groupStatistics([
+      { kind: "shape", path: "M0 0L10 10" },
+      { kind: "shape", path: "M10 0L0 10" },
+      { kind: "shape", path: "M0 0L10 10" },
+    ] as RenderItem[]);
+    expect(rows[0].rows.map((row) => row.n)).toEqual([2, 1]);
+  });
   it("按符号合并数量，不按坐标或尺寸拆分", () => {
     const rows = groupStatistics([
       { kind: "shape", shape: "rectangle", width: 8 },

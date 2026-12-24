@@ -269,3 +269,11 @@ export function symbolEditCaps(scene: SceneDto | null) {
   const ports = count === 1 && focus?.kind === "shape" && !focus.locked;
   return { ports, text: ports && !focus.protection?.text && !focus.protection?.select };
 }
+
+/** 批量换图只列出选区中允许改图像内容的对象。 */
+export function editableImages(caps: SelectionCaps) {
+  return caps.imageCount < 2 ? [] : caps.items.filter(
+    item => item.kind === "image" && item.href && !item.locked &&
+      !item.protection?.style && !item.protection?.select,
+  );
+}

@@ -127,3 +127,14 @@ function chooseImageFile(): Promise<File | null> {
     input.click();
   });
 }
+
+/** 48 MiB 原图转成 Base64 后约 64 MiB，联调桥还要容纳每行的 JSON 字段。 */
+export function imageBatchFits(images: Iterable<ImageContent>): boolean {
+  let bytes = 0;
+  for (const { data_url } of images) {
+    const padding = data_url.endsWith("==") ? 2 : data_url.endsWith("=") ? 1 : 0;
+    bytes += ((data_url.length - data_url.indexOf(",") - 1) * 3) / 4 - padding;
+    if (bytes > 48 * 1024 * 1024) return false;
+  }
+  return true;
+}

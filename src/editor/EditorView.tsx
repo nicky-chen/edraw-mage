@@ -66,7 +66,8 @@ import {
   type Tool,
   type ViewSettings,
 } from "@/lib/editorActions";
-import { allowsStyle, canEditText, clipboardCaps, selectionCaps } from "@/lib/selectionCaps";
+import { ImageBatch } from "./ImageBatch";
+import { allowsStyle, canEditText, clipboardCaps, editableImages, selectionCaps } from "@/lib/selectionCaps";
 import { tableSize } from "@/lib/tableSizes";
 import { parseLastUsedStyle } from "@/lib/styleOptions";
 import { activeScheme } from "@/lib/themeScheme";
@@ -668,7 +669,9 @@ export function EditorView({
   }, [keepRatio]);
 
   // 样式面板所在的页签；功能区弹层底部的「填充选项…」经 openStyleTab 打开面板并落到对应页签
-  const {focus: selectionFocus, count: selectionCount,connectorCount} = selectionCaps(scene);
+  const caps = selectionCaps(scene);
+  const {focus: selectionFocus, count: selectionCount,connectorCount} = caps;
+  const batchImages = editableImages(caps);
   const linesOnly=selectionCount>0&&selectionCount===connectorCount;
   const [shapeTab,setShapeTab] = useState<StyleTab>("fill");
   const [lineTab,setLineTab] = useState<StyleTab>("line");
@@ -1967,6 +1970,10 @@ export function EditorView({
                 arrange={action=>session.arrange(action,zoom)} branch={action=>void addBranch(selectionFocus.id,action)}
                 add={shape=>void session.quickAdd(selectionFocus.id,1,shape,zoom)}
                 edit={()=>setEditingId(selectionFocus.id)}/>
+            )}
+            {scene && batchImages.length > 1 && !scene.gesture_token && !editingId && tool === "select" && view.actionButton && (
+              <ImageBatch key={scene.page.id + selectionKey} items={batchImages} zoom={zoom} scene={scene}
+                refresh={() => session.loadScene(zoom)} />
             )}
             {ocrImage && selectionFocus && !selectedChart && !selectionFocus.protection?.style &&
               !selectionFocus.protection?.select && !bitmapEdit && !verticalDoc &&

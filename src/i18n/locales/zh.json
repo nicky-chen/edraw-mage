@@ -1664,6 +1664,14 @@
     "shape_data": "设置形状数据"
   },
   "image": {
+    "batchTitle": "批量替换图片",
+    "batchHint": "只替换已选文件的行。图表等可编辑内容将转为普通图片。",
+    "choose": "选择图片",
+    "removeDraft": "移除替换",
+    "batchConfirm": "替换 {{n}} 张",
+    "batchLimit": "本次图片合计超过 48 MiB，请分批替换。",
+    "batchFailed": "未能替换，请检查图片文件或重新选择对象。",
+    "reading": "正在读取…",
     "edit": "编辑图片",
     "light": "亮度",
     "contrast": "对比度",
@@ -2687,6 +2695,9 @@
     "retry": "重新生成"
   },
   "shapeData": {
+    "statsLoading": "正在统计各页图形…",
+    "statsFailed": "无法读取各页统计。",
+    "statsRetry": "重新统计",
     "rule": "条件填色",
     "needFields": "请先选中有共同属性的可编辑图形。",
     "ruleHint": "对 {{n}} 个图形按原始属性值判断。未命中时显示原填充。",

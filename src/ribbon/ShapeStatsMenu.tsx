@@ -54,7 +54,7 @@ function Detail({ items }: { items: RenderItem[] }) {
                 <div
                   key={item.id}
                   className="flex h-8 items-center justify-between pl-3"
-                  title={item.shape ? t(`shape.${item.shape}`) : item.stencil ?? undefined}
+                  title={item.shape ? t(`shape.${item.shape}`) : (item.stencil ?? undefined)}
                 >
                   {item.kind === "text" ? (
                     <SquareT size={18} />
@@ -97,14 +97,26 @@ function Detail({ items }: { items: RenderItem[] }) {
 export function ShapeStatsMenu() {
   const { t } = useTranslation();
   const { pageStats, scene } = useEditorActions();
-  const [stats, setStats] = useState<PageStats[]>([]);
+  const [stats, setStats] = useState<PageStats[] | "loading" | "failed">("loading");
   const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState(false);
   const request = useRef(0);
   const selected = selectionCaps(scene).items;
   const items = selected.length ? selected : (scene?.items ?? []);
   const s = (id: string) => t(`ribbon.stats.${id}`);
-  const total = totalOf(stats);
+  const total = totalOf(Array.isArray(stats) ? stats : []);
+  const load = () => {
+    setStats("loading");
+    const seq = ++request.current;
+    void pageStats().then(
+      (next) => {
+        if (seq === request.current) setStats(next);
+      },
+      () => {
+        if (seq === request.current) setStats("failed");
+      },
+    );
+  };
   const cell = "px-2 py-1 text-right tabular-nums";
   const close = () => {
     request.current++;
@@ -118,14 +130,7 @@ export function ShapeStatsMenu() {
         onClick={() => {
           setOpen(true);
           setSummary(false);
-          setStats([]);
-          const seq = ++request.current;
-          void pageStats().then(
-            (next) => {
-              if (seq === request.current) setStats(next);
-            },
-            () => {},
-          );
+          load();
         }}
       />
       {open &&
@@ -146,6 +151,20 @@ export function ShapeStatsMenu() {
               </div>
               {!summary ? (
                 <Detail items={items} />
+              ) : stats === "loading" ? (
+                <div
+                  role="status"
+                  className="flex flex-1 items-center justify-center text-muted-foreground"
+                >
+                  {t("shapeData.statsLoading")}
+                </div>
+              ) : stats === "failed" ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3">
+                  <span role="alert">{t("shapeData.statsFailed")}</span>
+                  <Button size="sm" variant="outline" onClick={load}>
+                    {t("shapeData.statsRetry")}
+                  </Button>
+                </div>
               ) : (
                 <div className="min-h-0 flex-1 overflow-auto">
                   <table className="w-full border-collapse text-xs text-foreground">

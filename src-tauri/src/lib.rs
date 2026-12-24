@@ -81,6 +81,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::templates::doc_new_from_template,
         commands::image::image_insert,
         commands::image::image_replace,
+        commands::image::image_replace_batch,
         commands::image::asset_get,
         commands::image::vertical_text_render,
         commands::image::vector_text_render,
@@ -604,6 +605,7 @@ mod tests {
                 "image_replace",
                 json!({ "req": { "id": "", "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "zoom": 1.0, "name": null } }),
             ),
+            ("image_replace_batch", json!({"req":{"zoom":1.0}})),
             (
                 "vertical_text_render",
                 json!({"req":{"width":600,"height":300,"rtl":true,"runs":[{"text":"Ab","family":"Arial","size":12,"color":"#123456","background":null,"bold":false,"italic":false,"underline":false,"strike":false,"tracking":2,"leading":1.5}]}}),
@@ -809,7 +811,7 @@ mod tests {
                 body["req"]["id"] = json!(id);
             }
             if matches!(*name, "image_replace" | "asset_get") {
-                // 作用于「那张图片」的两条命令：取场景里第一个图片渲染项的元素 id 与资源 id
+                // 作用于「那张图片」的命令：取场景里第一个图片渲染项的元素 id 与资源 id
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
                 let item = scene["items"]
                     .as_array()
@@ -823,6 +825,19 @@ mod tests {
                 } else {
                     item["id"].clone()
                 };
+            }
+            if *name == "image_replace_batch" {
+                let scene = invoke(&webview, "scene_get", json!({"req":{"zoom":1.0}}));
+                let item = scene["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|item| item["kind"] == "image")
+                    .unwrap();
+                body["req"] = json!({"zoom":1.0,"target":[scene["doc"]["id"],scene["page"]["id"]],"changes":[{
+                    "id":item["id"],"expected_asset":item["href"].as_str().unwrap().strip_prefix("asset:").unwrap(),
+                    "name":"batch.png","data_url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+                }]});
             }
             if *name == "image_read_file" {
                 body["req"]["path"] = json!(image_path.to_string_lossy());

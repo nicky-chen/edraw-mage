@@ -106,10 +106,17 @@ export function MermaidDialog({ open, onClose, parse, insert, source }: MermaidD
   }
   const onInsert = (replace?: string) => {
     if (!ready || !preview) return;
+    const origin = editor.current?.closest('[role="dialog"]');
     setInserting(true);
     setError(null);
     insert(code, { width: preview.width, height: preview.height }, replace)
-      .then(close)
+      .then(() => {
+        // 插入后下一次按键属于新图，取消才回到功能区按钮。
+        if (origin?.isConnected && (document.activeElement === document.body || origin.contains(document.activeElement))) {
+          document.querySelector<HTMLElement>("[data-canvas-viewport]")?.focus({ preventScroll: true });
+        }
+        close();
+      })
       .catch((err: unknown) =>
         setError(replace ? t("mermaid.blocked") : err instanceof Error ? err.message : String(err)),
       )

@@ -1663,6 +1663,14 @@
     "shape_data": "設定圖形資料"
   },
   "image": {
+    "batchTitle": "批次取代圖片",
+    "batchHint": "只取代已選檔案的列。圖表等可編輯內容將轉為一般圖片。",
+    "choose": "選擇圖片",
+    "removeDraft": "移除取代",
+    "batchConfirm": "取代 {{n}} 張",
+    "batchLimit": "本次圖片合計超過 48 MiB，請分批取代。",
+    "batchFailed": "無法取代，請檢查圖片檔案或重新選取物件。",
+    "reading": "正在讀取…",
     "edit": "編輯圖片",
     "light": "亮度",
     "contrast": "對比度",
@@ -2686,6 +2694,9 @@
     "retry": "重新產生"
   },
   "shapeData": {
+    "statsLoading": "正在統計各頁圖形…",
+    "statsFailed": "無法讀取各頁統計。",
+    "statsRetry": "重新統計",
     "rule": "條件填色",
     "needFields": "請先選取有共同屬性的可編輯圖形。",
     "ruleHint": "對 {{n}} 個圖形按原始屬性值判斷。未符合時顯示原填色。",

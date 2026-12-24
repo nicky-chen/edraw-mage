@@ -14,6 +14,7 @@ import {
   assetIdOfHref,
   chooseImage,
   fileToDataUrl,
+  imageBatchFits,
   imageFilesOf,
   IMAGE_ACCEPT,
   ImageTooLargeError,
@@ -158,4 +159,11 @@ describe("选文件", () => {
     await expect(choosing).resolves.toBeNull();
     expect(document.querySelector("input[type='file']")).toBeNull();
   });
+});
+
+it("批量上限按解码后的字节累加，恰好 48 MiB 可提交，多一个字节也拒绝", () => {
+  const file = { name: "a", data_url: "data:image/png;base64," + "A".repeat(4 * 1024 * 1024) };
+  const limit = Array.from({ length: 16 }, () => ({ ...file }));
+  expect(imageBatchFits(limit)).toBe(true);
+  expect(imageBatchFits([...limit, { name: "b", data_url: "data:image/png;base64,AA==" }])).toBe(false);
 });
