@@ -456,9 +456,24 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                 | ArrangeAction::Lane { .. }
                 | ArrangeAction::TopicRelation { .. }
                 | ArrangeAction::Task {
-                    action: crate::engine::gantt::TaskAction::Duplicate,
+                    action: crate::engine::gantt::TaskAction::Duplicate
+                        | crate::engine::gantt::TaskAction::InsertRow { .. },
                     ..
                 }
+        );
+        let inserting_task = matches!(
+            req.action,
+            ArrangeAction::Task {
+                action: crate::engine::gantt::TaskAction::InsertRow { .. },
+                ..
+            }
+        );
+        let removing_task = matches!(
+            req.action,
+            ArrangeAction::Task {
+                action: crate::engine::gantt::TaskAction::RemoveRow,
+                ..
+            }
         );
         let next_event = if matches!(
             req.action,
@@ -504,6 +519,10 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                 .elements
                 .iter()
                 .filter(|c| c.before.is_none() && c.after.is_some())
+                .filter(|c| {
+                    !inserting_task
+                        || matches!(&c.after, Some(Element::Shape(s)) if s.task.is_some())
+                })
                 .take(if select_first { 1 } else { usize::MAX })
                 .map(|c| c.id.clone())
                 .collect()
@@ -534,6 +553,9 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                     .map(|e| e.base().id.clone())
                     .collect();
             }
+        }
+        if removing_task {
+            editor.selection.clear();
         }
         if let Some(id) = next_event {
             editor.selection = vec![id];
@@ -756,6 +778,9 @@ fn plan_arrange(
                 crate::engine::gantt::TaskAction::Extend { .. }
                     | crate::engine::gantt::TaskAction::Axis { .. }
                     | crate::engine::gantt::TaskAction::Plan { .. }
+                    | crate::engine::gantt::TaskAction::InsertRow { .. }
+                    | crate::engine::gantt::TaskAction::ChangeLevel { .. }
+                    | crate::engine::gantt::TaskAction::RemoveRow
                     | crate::engine::gantt::TaskAction::Import { .. }
                     | crate::engine::gantt::TaskAction::Rollup { .. }
             ) {

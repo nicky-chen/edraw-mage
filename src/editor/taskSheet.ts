@@ -98,7 +98,7 @@ export function readTaskSheet(values: string[][], date1904?: boolean): ScheduleF
       start: day(get("start"), date1904),
       end: day(get("end"), date1904),
       progress: integer(/^\d+%$/.test(progress) ? progress.slice(0, -1) : progress, 100),
-      priority: integer(get("priority"), 2, 1),
+      priority: integer(get("priority"), 7, 1),
       milestone: !!integer(get("milestone"), 1),
       plan: {
         parent: get("parent") || undefined,

@@ -98,7 +98,7 @@ try {
       const sheet = (parent = "", date = ts) =>
         [
           head,
-          ["B", "Phase B", date, te, "A", "A", "1", ts, "64%", "2", "1"].join("\t"),
+          ["B", "Phase B", date, te, "A", "A", "1", ts, "64%", "6", "1"].join("\t"),
           ["A", "Phase A", ts, te, parent, "", "0", "", "17", "1", "0"].join("\t"),
         ].join("\n");
       await upload(head);
@@ -121,6 +121,7 @@ try {
       assert.equal(child.id, target.id);
       assert.equal(child.task.name, "Phase B");
       assert.equal(child.task.progress, 64);
+      assert.equal(child.task.priority, 6);
       assert.equal(child.task.milestone, true);
       assert.deepEqual(child.task.timing.plan, {
         parent: parent.id,
@@ -177,6 +178,53 @@ try {
       expected = bars(updated);
       assert.deepEqual(bars(again), expected);
       assert.equal(again.history.undo.length, 1);
+      await dialog.waitFor({ state: "hidden" });
+      const trigger = role("button", l.rows);
+      const rows = role("group", l.rows);
+      const rowAction = async (name) => {
+        await trigger.click();
+        const next = await act("arrange", () => role("button", name, rows).click());
+        await rows.waitFor({ state: "hidden" });
+        return next;
+      };
+      await trigger.click();
+      await rows.waitFor();
+      assert(await rows.evaluate((el) => el.scrollWidth <= el.clientWidth));
+      await p.keyboard.press("Escape");
+      assert(await trigger.evaluate((el) => document.activeElement === el));
+      const unlinked = await rowAction(l.unlink);
+      assert.deepEqual(bars(unlinked)[0].task.timing.plan.predecessors, []);
+      const high = await act("arrange", () => role("combobox", l.priority).selectOption("7"));
+      assert.equal(bars(high)[0].task.priority, 7);
+      const added = await rowAction(l.insertChild);
+      const sub = bars(added)[1];
+      assert.deepEqual(added.selection.ids, [sub.id]);
+      assert.equal(sub.task.name, l.newRow);
+      assert.equal(sub.task.timing.plan.parent, child.id);
+      assert.equal(sub.task.progress, 0);
+      assert.equal(sub.task.milestone, false);
+      assert.deepEqual(sub.task.timing.plan.holidays, [ts]);
+      assert.equal(bars(added)[2].id, parent.id);
+      assert.equal(bars(added).length, expected.length + 1);
+      const promoted = await rowAction(l.promote);
+      assert.equal(bars(promoted)[1].task.timing.plan.parent, parent.id);
+      const demoted = await rowAction(l.demote);
+      assert.equal(bars(demoted)[1].task.timing.plan.parent, child.id);
+      const above = await rowAction(l.insertAbove);
+      assert.equal(bars(above)[2].id, sub.id);
+      assert.equal(bars(above)[1].task.timing.plan.parent, child.id);
+      const below = await rowAction(l.insertBelow);
+      assert.equal(bars(below)[3].id, sub.id);
+      assert.equal(bars(below)[2].task.timing.plan.parent, child.id);
+      const removed = await rowAction(l.deleteRow);
+      assert.equal(removed.selection?.ids.length ?? 0, 0);
+      assert.equal(removed.history.undo.length, 9);
+      assert.deepEqual(bars(removed), bars(above));
+      const recovered = await act("undo", () => p.keyboard.press("Control+z"));
+      assert.deepEqual(bars(recovered), bars(below));
+      const final = await act("redo", () => p.keyboard.press("Control+Shift+z"));
+      assert.deepEqual(bars(final), bars(removed));
+      expected = bars(final);
       assert.deepEqual(errors, []);
       await p.close();
     });
@@ -186,7 +234,7 @@ try {
     });
     console.log(
       language,
-      "排期表格三格式导出、编号换序、空表、循环、越界、预览、取消、撤销重做、XLSX 重导与重启通过",
+      "排期表格三格式导出、编号换序、空表、循环、越界、预览、取消、撤销重做、XLSX 重导、增删行、升降级、解关联、八级优先级与重启通过",
     );
   }
 } finally {

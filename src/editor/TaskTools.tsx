@@ -26,7 +26,8 @@ export function TaskTools({
 }) {
   const { t } = useTranslation();
   const [planning, setPlanning] = useState(false);
-  const [open, toggle] = useState(false);
+  const [open, toggle] = useState<"dates" | "rows" | false>(false);
+  const rowTrigger = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const send = (action: TaskAction) => void editTask(action);
@@ -57,7 +58,7 @@ export function TaskTools({
         e.preventDefault();
         e.stopImmediatePropagation();
         toggle(false);
-        trigger.current?.focus();
+        (open === "rows" ? rowTrigger : trigger).current?.focus();
       }
     }
     document.addEventListener("pointerdown", close, true);
@@ -121,6 +122,11 @@ export function TaskTools({
               {t(`task.${v}`)}
             </option>
           ))}
+          {[4, 5, 6, 7, 8].map((n) => (
+            <option key={n} value={n - 1}>
+              {t("task.level", { n })}
+            </option>
+          ))}
         </select>
       </label>
       <NumberField
@@ -134,74 +140,104 @@ export function TaskTools({
         percent
         onCommit={(value) => send({ kind: "progress", value })}
       />
-      <div ref={root}>
+      <div ref={root} className="flex flex-wrap items-center gap-1">
         <button
           type="button"
           ref={trigger}
           aria-label={t("task.schedule")}
           className={button}
-          aria-expanded={open}
-          onClick={() => toggle(!open)}
+          aria-expanded={open === "dates"}
+          onClick={() => toggle(open === "dates" ? false : "dates")}
         >
           <CalendarDays size={14} />
           {task.start} – {task.end}
+          <ChevronDown size={12} />
+        </button>
+        <button
+          type="button"
+          ref={rowTrigger}
+          className={button}
+          aria-expanded={open === "rows"}
+          onClick={() => toggle(open === "rows" ? false : "rows")}
+        >
+          {t("task.rows")}
           <ChevronDown size={12} />
         </button>
         {open && (
           <div
             ref={popup}
             role="group"
-            aria-label={t("task.schedule")}
+            aria-label={open === "rows" ? t("task.rows") : t("task.schedule")}
             className="absolute inset-x-0 top-full mx-auto mt-1 grid w-72 max-w-full grid-cols-1 gap-2 overflow-auto overscroll-contain rounded-md border bg-background p-3"
           >
-            {(["start", "end"] as const).map((kind) => (
-              <label key={kind + task[kind]} className="flex items-center justify-between gap-2">
-                {t(`task.${kind}`)}
-                <input
-                  className={field}
-                  type="date"
-                  defaultValue={task[kind]}
-                  min={kind === "start" ? task.first : task.start}
-                  max={kind === "start" ? task.latest_start : task.last}
-                  disabled={fixed || (item.protection?.x && kind === "start")}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                  }}
-                  onBlur={(e) => {
-                    const input = e.currentTarget;
-                    if (input.validity.valid && input.value && input.value !== task[kind])
-                      send({ kind, value: input.value });
-                    else input.value = task[kind];
-                  }}
+            {open === "rows" ? (
+              <TaskRows
+                task={task}
+                editTask={editTask}
+                close={() => {
+                  toggle(false);
+                  rowTrigger.current?.focus();
+                }}
+              />
+            ) : (
+              <>
+                {(["start", "end"] as const).map((kind) => (
+                  <label
+                    key={kind + task[kind]}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    {t(`task.${kind}`)}
+                    <input
+                      className={field}
+                      type="date"
+                      defaultValue={task[kind]}
+                      min={kind === "start" ? task.first : task.start}
+                      max={kind === "start" ? task.latest_start : task.last}
+                      disabled={fixed || (item.protection?.x && kind === "start")}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.currentTarget.blur();
+                      }}
+                      onBlur={(e) => {
+                        const input = e.currentTarget;
+                        if (input.validity.valid && input.value && input.value !== task[kind])
+                          send({ kind, value: input.value });
+                        else input.value = task[kind];
+                      }}
+                    />
+                  </label>
+                ))}
+                <NumberField
+                  className="flex-wrap"
+                  label={t("task.duration")}
+                  value={task.duration}
+                  suffix={t("task.days")}
+                  precision={0}
+                  min={1}
+                  max={task.max_days}
+                  disabled={fixed}
+                  onCommit={(days) => send({ kind: "duration", days })}
                 />
-              </label>
-            ))}
-            <NumberField
-              className="flex-wrap"
-              label={t("task.duration")}
-              value={task.duration}
-              suffix={t("task.days")}
-              precision={0}
-              min={1}
-              max={task.max_days}
-              disabled={fixed}
-              onCommit={(days) => send({ kind: "duration", days })}
-            />
-            <NumberField
-              className="flex-wrap"
-              label={t("diagram.laneHeight")}
-              value={task.row_height}
-              min={24}
-              max={1024}
-              suffix="pt"
-              onCommit={(value) => send({ kind: "row_height", value })}
-            />
-            {task.editable_name && (
-              <button type="button" className={button} onClick={() => send({ kind: "duplicate" })}>
-                {t("task.duplicate")}
-              </button>
+                <NumberField
+                  className="flex-wrap"
+                  label={t("diagram.laneHeight")}
+                  value={task.row_height}
+                  min={24}
+                  max={1024}
+                  suffix="pt"
+                  onCommit={(value) => send({ kind: "row_height", value })}
+                />
+                {task.editable_name && (
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={() => send({ kind: "duplicate" })}
+                  >
+                    {t("task.duplicate")}
+                  </button>
+                )}
+                <AxisForm key={task.first + task.scale} task={task} editTask={editTask} />
+              </>
             )}
-            <AxisForm key={task.first + task.scale} task={task} editTask={editTask} />
           </div>
         )}
       </div>
@@ -227,6 +263,98 @@ export function TaskTools({
         </button>
       )}
     </div>
+  );
+}
+
+function TaskRows({
+  task,
+  editTask,
+  close,
+}: {
+  task: TaskView;
+  editTask: EditTask;
+  close: () => void;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const plan = task.timing?.plan;
+  const apply = async (action: TaskAction) => {
+    if (busy) return;
+    setBusy(true);
+    setError(false);
+    try {
+      if (await editTask(action)) close();
+      else setError(true);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-1">
+      {(["insertAbove", "insertBelow", "insertChild"] as const).map((key) => (
+        <Button
+          key={key}
+          size="sm"
+          variant="ghost"
+          className={key === "insertChild" ? "col-span-2" : ""}
+          disabled={!task.editable_name}
+          onClick={() =>
+            void apply({
+              kind: "insert_row",
+              before: key === "insertAbove",
+              child: key === "insertChild",
+              name: t("task.newRow"),
+            })
+          }
+        >
+          {t(`task.${key}`)}
+        </Button>
+      ))}
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!plan?.parent}
+        onClick={() => void apply({ kind: "change_level", promote: true })}
+      >
+        {t("task.promote")}
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!task.timing?.row}
+        onClick={() => void apply({ kind: "change_level", promote: false })}
+      >
+        {t("task.demote")}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="col-span-2"
+        disabled={!plan?.predecessors.length}
+        onClick={() => {
+          if (plan)
+            void apply({ kind: "plan", plan: { ...plan, predecessors: [] }, cascade: false });
+        }}
+      >
+        {t("task.unlink")}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="col-span-2 text-destructive"
+        onClick={() => void apply({ kind: "remove_row" })}
+      >
+        {t("task.deleteRow")}
+      </Button>
+      {error && (
+        <p role="alert" className="col-span-2 text-destructive">
+          {t("task.rowError")}
+        </p>
+      )}
+    </fieldset>
   );
 }
 

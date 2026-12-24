@@ -3066,8 +3066,19 @@
     "duplicate": "Duplicate at bottom",
     "exportFormat": "Export format",
     "taskId": "Task ID",
-    "sheetHint": "Include Task name, Start date and End date (YYYY-MM-DD). Use IDs for parents and predecessors. Separate lists with semicolons. Use 0–100 for progress, 0–2 for priority and 1 or 0 for flags.",
-    "exportError": "Could not export the schedule. Check task references and file size."
+    "sheetHint": "Include Task name, Start date and End date (YYYY-MM-DD). Use IDs for parents and predecessors. Separate lists with semicolons. Use 0–100 for progress, 0–7 for priority and 1 or 0 for flags.",
+    "exportError": "Could not export the schedule. Check task references and file size.",
+    "rows": "Task rows",
+    "newRow": "New task",
+    "insertAbove": "Insert above",
+    "insertBelow": "Insert below",
+    "insertChild": "Add subtask",
+    "promote": "Promote task",
+    "demote": "Demote task",
+    "unlink": "Unlink all predecessors",
+    "deleteRow": "Delete task",
+    "rowError": "Check the hierarchy, locks and rows below. Keep at least one task.",
+    "level": "Level {{n}}"
   },
   "protect": {
     "open": "Open encrypted copy",

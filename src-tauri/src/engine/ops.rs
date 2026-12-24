@@ -403,6 +403,38 @@ pub fn update_elements(page: &Page, updated: &[Element]) -> AppResult<ChangeSet>
     })
 }
 
+/// 删除这一组元素时要一起带走的连接线：任一端钉在它们上面的、没锁定的连接线
+/// （保护清单里「阻止删除」的连接线也不带走）。返回的列表包含原来那组 id，后面跟着这些
+/// 连接线（按页面顺序）。
+pub(crate) fn with_attached_connectors(page: &Page, ids: &[String]) -> Vec<String> {
+    if ids.is_empty() {
+        return vec![];
+    }
+    let removed: std::collections::HashSet<_> = ids.iter().collect();
+    let attached = |element: &Element| {
+        match element {
+            Element::Connector(connector) => {
+                // 锁定的（自己锁了，或在锁定的层里）与被「阻止删除」的连接线不跟着走
+                !layers::is_locked(page, element)
+                    && !connector.base.protects(ProtectionAspect::Delete)
+                && !removed.contains(&connector.base.id)
+                && [&connector.start, &connector.end].iter().any(|endpoint| {
+                    matches!(endpoint, Endpoint::Port { element_id, .. } if removed.contains(element_id))
+                })
+            }
+            _ => false,
+        }
+    };
+    let mut all: Vec<String> = ids.to_vec();
+    all.extend(
+        page.elements
+            .iter()
+            .filter(|element| attached(element))
+            .map(|element| element.base().id.clone()),
+    );
+    all
+}
+
 /// 删除元素（按 id）。
 pub fn delete_elements(page: &Page, ids: &[&str]) -> AppResult<ChangeSet> {
     delete_and_clear_cells(page, ids, &HashSet::new())

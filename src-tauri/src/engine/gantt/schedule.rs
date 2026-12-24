@@ -4,7 +4,6 @@ use crate::engine::{
     layers,
     model::{Element, Page},
     ops,
-    protection::base_mut,
 };
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -50,16 +49,7 @@ pub(super) fn apply(page: &Page, base: &TaskBar, file: ScheduleFile) -> Option<o
     let height = row_height(page, base);
     while pairs.len() < file.tasks.len() {
         let pair = pairs.last()?;
-        let mut copy = ops::clone_elements(page, pair, 0., height.max(pair[0].base().height + 4.));
-        for e in &mut copy {
-            let b = base_mut(e);
-            b.shape_number = None;
-            b.note = None;
-            b.note_content = None;
-            b.attachments = None;
-            b.link = None;
-            b.properties = None;
-        }
+        let copy = super::task_rows::blank_pair(page, pair, height.max(pair[0].base().height + 4.));
         pairs.push(copy.try_into().ok()?);
     }
     let ids: HashMap<_, _> = file
@@ -76,7 +66,7 @@ pub(super) fn apply(page: &Page, base: &TaskBar, file: ScheduleFile) -> Option<o
             || row.name.chars().count() > 256
             || row.name.chars().any(char::is_control)
             || row.progress > 100
-            || row.priority > 2
+            || row.priority > 7
             || row.plan.holidays.len() > 186
             || row.plan.predecessors.len() > 512
             || pair

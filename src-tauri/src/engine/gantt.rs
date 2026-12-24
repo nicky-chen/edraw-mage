@@ -3,6 +3,7 @@ mod axis;
 pub use axis::{GanttHeader, GanttScale};
 mod plan;
 mod schedule;
+mod task_rows;
 use super::model::{Element, Page, ShapeElement, ShapeKind};
 use super::{layers, ops};
 pub use plan::{annotate, TaskPlan, TaskTiming};
@@ -84,6 +85,15 @@ pub enum TaskAction {
         value: f64,
     },
     Duplicate,
+    InsertRow {
+        before: bool,
+        child: bool,
+        name: String,
+    },
+    RemoveRow,
+    ChangeLevel {
+        promote: bool,
+    },
     Extend {
         months: u8,
     },
@@ -268,7 +278,7 @@ pub fn view(page: &Page, shape: &ShapeElement) -> Option<TaskView> {
         latest_start: (axis.last - (end - start)).to_string(),
         row_height: row_height(page, task),
         progress: task.progress.min(100),
-        priority: task.priority.min(2),
+        priority: task.priority.min(7),
         milestone: task.milestone,
         timing: Some(Box::new(plan::timing(task, start, end))),
         months: Some(axis.months),
@@ -409,6 +419,13 @@ pub fn edit(page: &Page, ids: &[String], action: TaskAction) -> Option<ops::Chan
             shift,
         } => return axis::change(page, task, &first, scale, shift),
         TaskAction::Extend { months } => return extend_months(page, task, months),
+        TaskAction::InsertRow {
+            before,
+            child,
+            name,
+        } => return task_rows::insert(page, source, task, before, child, name),
+        TaskAction::RemoveRow => return task_rows::remove(page, source, task),
+        TaskAction::ChangeLevel { promote } => return task_rows::level(page, id, task, promote),
         TaskAction::Import { schedule } => return schedule::apply(page, task, schedule),
         TaskAction::Plan { plan, cascade } => return plan::edit(page, id, plan, cascade, false),
         TaskAction::Rollup { plan } => return plan::edit(page, id, plan, false, true),
@@ -437,7 +454,7 @@ pub fn edit(page: &Page, ids: &[String], action: TaskAction) -> Option<ops::Chan
             return Some(ops::insert_elements(page, &copies));
         }
         TaskAction::Progress { value } => task.progress = value.min(100),
-        TaskAction::Priority { value } => task.priority = value.min(2),
+        TaskAction::Priority { value } => task.priority = value.min(7),
         TaskAction::Milestone { on } => task.milestone = on,
         _ => {
             if shape.base.rotation != 0. || shape.base.group_id.is_some() {

@@ -3067,8 +3067,19 @@
     "duplicate": "复制到末行",
     "exportFormat": "导出格式",
     "taskId": "任务编号",
-    "sheetHint": "表格需含任务名称、开始日期和结束日期（YYYY-MM-DD）。上级和前置任务填编号，多项用分号分隔。进度填 0–100，优先级填 0–2，开关填 1 或 0。",
-    "exportError": "排期导出失败。请检查任务引用和文件大小。"
+    "sheetHint": "表格需含任务名称、开始日期和结束日期（YYYY-MM-DD）。上级和前置任务填编号，多项用分号分隔。进度填 0–100，优先级填 0–7，开关填 1 或 0。",
+    "exportError": "排期导出失败。请检查任务引用和文件大小。",
+    "rows": "任务行",
+    "newRow": "新任务",
+    "insertAbove": "上方新增",
+    "insertBelow": "下方新增",
+    "insertChild": "新增子任务",
+    "promote": "升级任务",
+    "demote": "降级任务",
+    "unlink": "解除所有前置",
+    "deleteRow": "删除任务",
+    "rowError": "请检查任务层级、锁定状态和下方行。甘特图至少保留一行。",
+    "level": "第 {{n}} 级"
   },
   "protect": {
     "open": "打开加密副本",

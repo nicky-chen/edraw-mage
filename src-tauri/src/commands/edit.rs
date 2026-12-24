@@ -530,7 +530,7 @@ pub fn handle_element_delete(state: &mut EngineState, req: DeleteRequest) -> App
 pub(crate) fn delete_selection(editor: &mut Editor, page: &Page, cut: bool) -> AppResult<bool> {
     use crate::engine::{history_kind::HistoryKind, table};
     let (remove, clear) = table::removal_targets(page, &editor.selection);
-    let ids = with_attached_connectors(page, &remove);
+    let ids = ops::with_attached_connectors(page, &remove);
     let refs: Vec<_> = ids.iter().map(String::as_str).collect();
     if cut && ids.is_empty() && clear.is_empty() {
         return Ok(false);
@@ -1278,38 +1278,6 @@ pub(crate) fn finish_gesture(editor: &mut Editor) -> bool {
     editor.dirty = recorded;
     editor.gesture_before = None;
     recorded
-}
-
-/// 删除这一组元素时要一起带走的连接线：任一端钉在它们上面的、没锁定的连接线
-/// （保护清单里「阻止删除」的连接线也不带走）。返回的列表包含原来那组 id，后面跟着这些
-/// 连接线（按页面顺序）。
-fn with_attached_connectors(page: &Page, ids: &[String]) -> Vec<String> {
-    if ids.is_empty() {
-        return vec![];
-    }
-    let removed: std::collections::HashSet<_> = ids.iter().collect();
-    let attached = |element: &Element| {
-        match element {
-            Element::Connector(connector) => {
-                // 锁定的（自己锁了，或在锁定的层里）与被「阻止删除」的连接线不跟着走
-                !layers::is_locked(page, element)
-                    && !connector.base.protects(ProtectionAspect::Delete)
-                && !removed.contains(&connector.base.id)
-                && [&connector.start, &connector.end].iter().any(|endpoint| {
-                    matches!(endpoint, Endpoint::Port { element_id, .. } if removed.contains(element_id))
-                })
-            }
-            _ => false,
-        }
-    };
-    let mut all: Vec<String> = ids.to_vec();
-    all.extend(
-        page.elements
-            .iter()
-            .filter(|element| attached(element))
-            .map(|element| element.base().id.clone()),
-    );
-    all
 }
 
 /// 取消进行中的手势（拖动中按 Esc）：文档回到手势开始时的样子，选择集与脏标记一并还原，

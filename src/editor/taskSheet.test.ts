@@ -46,7 +46,7 @@ it("不接受缺列、重复列、无效编号和超限，512 行可读", () => 
     [header, ["X", "45292", start]],
     ...[
       ["progress", "101"],
-      ["priority", "3"],
+      ["priority", "8"],
       ["weekdays", "2"],
       ["previous", "0"],
       ["parent", "missing"],
