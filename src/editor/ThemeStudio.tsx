@@ -5,6 +5,8 @@ import { ThemePreview } from "@/components/ThemePreview";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
 import { useEditorActions } from "@/lib/editorActions";
+import type { ThemeExtras } from "@/lib/types/bindings/ThemeExtras";
+import { PersonalThemes } from "./PersonalThemes";
 import { previewTheme } from "@/lib/ipc";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
@@ -28,10 +30,24 @@ function Paper({ page, name }: Pick<Sample, "page" | "name">) {
 }
 
 /** 对照来自同一页的引擎结果。后到的旧方案不能替换当前预览或启用应用按钮。 */
-export function ThemeStudio({ scene, close }: { scene: SceneDto; close: () => void }) {
+export function ThemeStudio({
+  scene,
+  close,
+  personal = false,
+}: {
+  scene: SceneDto;
+  close: () => void;
+  personal?: boolean;
+}) {
+  const [manage, setManage] = useState(personal);
   const { t } = useTranslation();
   const { themes, theme, themeScheme, applyTheme } = useEditorActions();
-  const [choice, select] = useState({ id: theme ?? "default", scheme: themeScheme });
+  const [choice, select] = useState<{
+    id: string;
+    scheme: number;
+    extras?: ThemeExtras;
+    title?: string;
+  }>({ id: theme ?? "default", scheme: themeScheme });
   const [compare, setCompare] = useState(false);
   const [pinned, setPinned] = useState<Sample>();
   const [response, setResponse] = useState<{
@@ -42,7 +58,7 @@ export function ThemeStudio({ scene, close }: { scene: SceneDto; close: () => vo
   const selected = themes.find((item) => item.id === choice.id) ?? themes[0];
   const scheme = selected.schemes[choice.scheme] ?? selected.schemes[0];
   const index = selected.schemes.indexOf(scheme);
-  const name = t("theme." + selected.id) + " · " + t("theme.scheme." + scheme.id);
+  const name = choice.title ?? t("theme." + selected.id) + " · " + t("theme.scheme." + scheme.id);
   const page = response?.choice === choice && response.scene === scene ? response.page : undefined;
   const reference = pinned?.scene === scene ? pinned : undefined;
   useEffect(() => {
@@ -52,8 +68,9 @@ export function ThemeStudio({ scene, close }: { scene: SceneDto; close: () => vo
         if (live)
           setResponse({ choice, scene, page: result?.id === scene.page.id ? result : null });
       };
-      void previewTheme({ theme: selected.id, scheme: index, zoom: 1 }).then(finish, () =>
-        finish(null),
+      void previewTheme({ theme: selected.id, scheme: index, zoom: 1, extras: choice.extras }).then(
+        finish,
+        () => finish(null),
       );
     }, 90);
     return () => {
@@ -70,7 +87,9 @@ export function ThemeStudio({ scene, close }: { scene: SceneDto; close: () => vo
             <select
               className="h-7 rounded-md border bg-background px-2"
               value={index}
-              onChange={(e) => select({ id: selected.id, scheme: Number(e.target.value) })}
+              onChange={(e) =>
+                select({ id: selected.id, scheme: Number(e.target.value), extras: choice.extras })
+              }
             >
               {selected.schemes.map((s, i) => (
                 <option key={s.id} value={i}>
@@ -84,6 +103,14 @@ export function ThemeStudio({ scene, close }: { scene: SceneDto; close: () => vo
               <span className="h-5 w-5" style={{ backgroundColor: fill }} key={i} />
             ))}
           </div>
+          <Button
+            size="sm"
+            variant={manage ? "secondary" : "outline"}
+            aria-expanded={manage}
+            onClick={() => setManage(!manage)}
+          >
+            {t("personalTheme.mine")}
+          </Button>
           <Button
             className="ml-auto"
             variant={compare ? "secondary" : "outline"}
@@ -123,6 +150,14 @@ export function ThemeStudio({ scene, close }: { scene: SceneDto; close: () => vo
             </Button>
           )}
         </div>
+        {manage && (
+          <PersonalThemes
+            choice={choice}
+            connector={scheme.connector}
+            ready={!!page}
+            onSelect={select}
+          />
+        )}
         <div className="flex min-h-0 flex-1">
           <div
             className="theme-choices flex shrink-0 flex-col gap-1 overflow-y-auto overscroll-contain p-2"
@@ -203,7 +238,7 @@ export function ThemeStudio({ scene, close }: { scene: SceneDto; close: () => vo
             disabled={!page}
             onClick={() => {
               if (page) {
-                applyTheme(selected.id, index);
+                applyTheme(selected.id, index, choice.extras);
                 close();
               }
             }}

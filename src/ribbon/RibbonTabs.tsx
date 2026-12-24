@@ -450,7 +450,7 @@ function DesignTab() {
     <>
       <RibbonGroup>
         <ThemeGallery quick />
-        <BigButton icon="theme" label={t("studio.tryTheme")} onClick={actions.openThemeStudio}
+        <BigButton icon="theme" label={t("studio.tryTheme")} onClick={() => actions.openThemeStudio()}
           disabled={!actions.themes.length || !scene} />
       </RibbonGroup>
       <RibbonGroup label={g("beautify")}>

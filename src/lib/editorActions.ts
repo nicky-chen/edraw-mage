@@ -32,6 +32,7 @@ import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
 import type { Fill } from "@/lib/types/bindings/Fill";
 import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
+import type { ThemeExtras } from "@/lib/types/bindings/ThemeExtras";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import type { ExportKind, ImageExportOptions } from "@/lib/export";
 
@@ -224,7 +225,7 @@ export interface EditorActions {
   theme: string | null;
   /** 给当前页套用内置主题（按 id）。`scheme` 是配色方案下标：不给就沿用文档当前记的方案
    *  （换了主题用第 0 组）——「颜色」菜单选方案时带下标，画廊与「一键美化」不带。 */
-  applyTheme: (theme: string, scheme?: number) => void;
+  applyTheme: (theme: string, scheme?: number, extras?: ThemeExtras) => void;
   /** 内置符号目录（会话建立时取一次）：符号库面板、替换形状菜单照它画缩略图。 */
   symbols: SymbolGroup[];
   /** 插入一个符号（目录里的标识：内置形状名，或 `包/符号`）：放到可视区正中的空位上（引擎负责级联错开）。 */
@@ -446,7 +447,7 @@ export interface EditorActions {
   openOutline: () => void;
   editTimeline: () => void;
   searchLibrary: (query: string) => void;
-  openThemeStudio: () => void;
+  openThemeStudio: (personal?: boolean) => void;
   openColorReplacement: () => void;
   openFloor: () => void;
   openPrecision: (tool: PrecisionTool, at?: Point) => void;

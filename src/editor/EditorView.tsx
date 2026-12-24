@@ -419,7 +419,7 @@ export function EditorView({
   const [precision,setPrecision] = useState<{tool: PrecisionTool; at?: Point}>();
   const [mapOpen, setMapOpen] = useState<boolean | "data" | "floor">(false);
   const [replacingColors, setReplacingColors] = useState(false);
-  const [themeStudio, setThemeStudio] = useState(false);
+  const [themeStudio, setThemeStudio] = useState<false | "gallery" | "personal">(false);
   const [editTimeline, setEditTimeline] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [materialRevision, resetMaterials] = useState(0);
@@ -1494,7 +1494,7 @@ export function EditorView({
     themes: session.themes,
     theme,
     themeScheme,
-    applyTheme: (id, scheme) => void session.applyTheme(id, zoom, scheme),
+    applyTheme: (id, scheme, extras) => void session.applyTheme(id, zoom, scheme, extras),
     fonts: session.fonts,
     loadFonts: session.loadFonts,
     fontsLoading: session.fontsLoading,
@@ -1707,7 +1707,7 @@ export function EditorView({
       setRailActive("outline");
       revealLeft();
     },
-    openThemeStudio: () => setThemeStudio(true),
+    openThemeStudio: (personal) => setThemeStudio(personal ? "personal" : "gallery"),
     openColorReplacement: () => setReplacingColors(true),
     searchLibrary: (query) => {
       setSymbolSearch({query});
@@ -2119,7 +2119,7 @@ export function EditorView({
           <ReplaceColorsDialog key={scene.page.id} scene={scene} close={() => setReplacingColors(false)} />
         )}
         {themeStudio && scene && themes.length > 0 && (
-          <ThemeStudio key={scene.page.id} scene={scene} close={() => setThemeStudio(false)} />
+          <ThemeStudio personal={themeStudio === "personal"} key={scene.page.id} scene={scene} close={() => setThemeStudio(false)} />
         )}
         {layoutOpen&&<LayoutDialog close={()=>setLayoutOpen(false)}/>}
         {vectorOpen && <VectorTextDialog close={() => setVectorOpen(false)} />}

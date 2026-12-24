@@ -593,6 +593,10 @@ fn fill_ink<'a>(preferred: &'a str, fill: &Fill, paper: Option<&str>) -> &'a str
 /// 保护清单里锁了「主题」的元素不重新着色（照原样留在变更集里，撤销时不受影响），也不占形状的
 /// 取色序号——其余形状的取色顺序与它不在时一样。
 pub fn apply(page: &Page, theme: &Scheme) -> ChangeSet {
+    apply_custom(page, theme, &Default::default())
+}
+
+pub fn apply_custom(page: &Page, theme: &Scheme, extras: &super::dto::ThemeExtras) -> ChangeSet {
     let paper = page
         .background_image
         .is_none()
@@ -636,7 +640,20 @@ pub fn apply(page: &Page, theme: &Scheme) -> ChangeSet {
                     }
                 }
                 super::model::Element::Connector(connector) => {
-                    connector.style.color = theme.connector.to_string();
+                    connector.style.color = extras
+                        .connector
+                        .as_deref()
+                        .unwrap_or(theme.connector)
+                        .to_string();
+                    if extras.connector.is_some() {
+                        connector.style.line_gradient = None;
+                    }
+                    if let Some(width) = extras.width {
+                        connector.style.width = width;
+                    }
+                    if let Some(dash) = extras.dash {
+                        connector.style.dash = dash;
+                    }
                     if let Some(text) = &mut connector.text {
                         text.style.color = paper
                             .map_or(theme.text, |bg| readable_ink(theme.text, bg))
@@ -652,6 +669,17 @@ pub fn apply(page: &Page, theme: &Scheme) -> ChangeSet {
                     if image.style.stroke.width > 0.0 {
                         image.style.stroke.color = theme.line.to_string();
                     }
+                }
+            }
+            if let Some(font) = &extras.font {
+                let text = match &mut element {
+                    Element::Shape(shape) => shape.text.as_mut(),
+                    Element::Text(text) => Some(&mut text.text),
+                    Element::Connector(connector) => connector.text.as_mut(),
+                    Element::Image(_) => None,
+                };
+                if let Some(text) = text {
+                    text.style.font_family.clone_from(font);
                 }
             }
             element

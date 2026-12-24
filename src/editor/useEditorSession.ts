@@ -24,6 +24,7 @@ import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 import type { TableInsertRequest } from "@/lib/types/bindings/TableInsertRequest";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
+import type { ThemeExtras } from "@/lib/types/bindings/ThemeExtras";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import type { ClipboardRequest } from "@/lib/types/bindings/ClipboardRequest";
 import type { DocCloseResult } from "@/lib/types/bindings/DocCloseResult";
@@ -412,8 +413,8 @@ export function useEditorSession() {
     [apply],
   );
   const applyTheme = useCallback(
-    (theme: string, zoom: number, scheme?: number) =>
-      apply(() => applyThemeRequest({ theme, zoom, scheme })),
+    (theme: string, zoom: number, scheme?: number, extras?: ThemeExtras) =>
+      apply(() => applyThemeRequest({ theme, zoom, scheme, extras })),
     [apply],
   );
   /** 取系统字体族（扫字体目录有点慢）：第一次打开字体列表时才取，之后复用。 */

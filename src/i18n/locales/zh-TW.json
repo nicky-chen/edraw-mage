@@ -3363,6 +3363,23 @@
     "rowMove": "移動整張表",
     "comparePoint": "比較資料點"
   },
+  "personalTheme": {
+    "recommended": "推薦主題",
+    "mine": "我的主題",
+    "save": "儲存目前主題",
+    "name": "主題名稱",
+    "duplicate": "已有同名主題",
+    "confirm": "確定刪除「{{name}}」？",
+    "empty": "尚未儲存個人主題",
+    "manage": "管理主題",
+    "keep": "保留原樣",
+    "connector": "連接線顏色",
+    "dash": "連接線樣式",
+    "width": "連接線寬度",
+    "font": "主題字型",
+    "failed": "無法讀取或儲存主題，請重試。",
+    "saved": "主題已儲存"
+  },
   "studio": {
     "saved": "收藏範本",
     "recent": "最近使用",

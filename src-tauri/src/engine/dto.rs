@@ -1222,6 +1222,47 @@ pub struct ThemeRequest {
     #[serde(default)]
     #[ts(optional)]
     pub scheme: Option<u32>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub extras: Option<ThemeExtras>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ThemeExtras.ts")]
+pub struct ThemeExtras {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub font: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub connector: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub dash: Option<DashStyle>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/SavedTheme.ts")]
+pub struct SavedTheme {
+    pub name: String,
+    pub theme: String,
+    pub scheme: u32,
+    pub extras: ThemeExtras,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/SavedThemeRequest.ts"
+)]
+pub enum SavedThemeRequest {
+    List,
+    Save { preset: SavedTheme },
+    Remove { name: String },
 }
 
 /// 某一页的渲染结果（幻灯片演示 / 页面预览用）：不动文档状态、不切页，只读地渲染每一页。

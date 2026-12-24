@@ -3364,6 +3364,23 @@
     "rowMove": "移动整张表",
     "comparePoint": "对比数据点"
   },
+  "personalTheme": {
+    "recommended": "推荐主题",
+    "mine": "我的主题",
+    "save": "保存当前主题",
+    "name": "主题名称",
+    "duplicate": "已有同名主题",
+    "confirm": "确认删除「{{name}}」？",
+    "empty": "尚未保存个人主题",
+    "manage": "管理主题",
+    "keep": "保留原样",
+    "connector": "连接线颜色",
+    "dash": "连接线样式",
+    "width": "连接线宽度",
+    "font": "主题字体",
+    "failed": "无法读取或保存主题，请重试。",
+    "saved": "主题已保存"
+  },
   "studio": {
     "saved": "收藏模板",
     "recent": "最近使用",

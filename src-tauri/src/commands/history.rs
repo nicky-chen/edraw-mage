@@ -620,6 +620,7 @@ mod tests {
         handle_theme_apply(
             &mut state,
             ThemeRequest {
+                extras: None,
                 theme: "violet".to_string(),
                 scheme: None,
                 zoom: 1.0,

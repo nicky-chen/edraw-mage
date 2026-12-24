@@ -1602,6 +1602,7 @@ fn protected_style_ignores_style_text_style_quick_style_and_the_format_brush() {
     handle_theme_apply(
         &mut state,
         ThemeRequest {
+            extras: None,
             theme: "violet".to_string(),
             scheme: None,
             zoom: 1.0,
@@ -1720,6 +1721,7 @@ fn protected_theme_keeps_its_colors_and_does_not_take_a_color_slot() {
     handle_theme_apply(
         &mut state,
         ThemeRequest {
+            extras: None,
             theme: "violet".to_string(),
             scheme: None,
             zoom: 1.0,
@@ -1744,6 +1746,7 @@ fn protected_theme_keeps_its_colors_and_does_not_take_a_color_slot() {
     handle_theme_apply(
         &mut plain,
         ThemeRequest {
+            extras: None,
             theme: "violet".to_string(),
             scheme: None,
             zoom: 1.0,

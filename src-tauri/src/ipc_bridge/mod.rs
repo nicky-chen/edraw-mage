@@ -122,6 +122,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
             bridge(state, body, "req", commands::arrange::handle_arrange)
         }),
         // 只读的目录类命令：不碰引擎状态，解析出入参直接调处理函数
+        ("saved_themes", |state, body| {
+            bridge(state, body, "req", commands::theme::handle_saved_themes)
+        }),
         ("saved_styles", |state, body| {
             bridge(state, body, "req", commands::theme::handle_saved_styles)
         }),

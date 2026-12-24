@@ -1,7 +1,7 @@
 //! 主题与字体命令：给当前页套用内置主题的某一组配色方案、列出内置主题、列出某个主题（方案）的快速样式、
 //! 列出系统字体族。都不碰 `AppHandle`；桌面 IPC 与联调桥共用。
 
-use crate::engine::dto::SavedStyleRequest;
+use crate::engine::dto::{SavedStyleRequest, SavedTheme, SavedThemeRequest, ThemeExtras};
 use tauri::State;
 
 use crate::commands::{commit_autosave, commit_change_with_theme, editor_of_mut, scene_snapshot};
@@ -12,6 +12,53 @@ use crate::engine::theme::{self, ThemeSummary};
 use crate::error::{AppError, AppResult};
 use crate::store::{EngineState, SharedState};
 
+fn validate_extras(extras: &ThemeExtras) -> AppResult<()> {
+    if let Some(color) = &extras.connector {
+        theme::validate_color(color, "连接线")?;
+    }
+    if extras.font.as_ref().is_some_and(|s| {
+        s.trim().is_empty() || s.chars().count() > 128 || s.chars().any(char::is_control)
+    }) || extras.width.is_some_and(|w| !(0.1..=20.).contains(&w))
+    {
+        return Err(AppError::InvalidInput("主题字体或线宽无效".into()));
+    }
+    Ok(())
+}
+
+pub fn handle_saved_themes(
+    state: &mut EngineState,
+    req: SavedThemeRequest,
+) -> AppResult<Vec<SavedTheme>> {
+    match req {
+        SavedThemeRequest::List => {}
+        SavedThemeRequest::Remove { name } => state.db.remove_theme(&name)?,
+        SavedThemeRequest::Save { mut preset } => {
+            preset.name = preset.name.trim().to_owned();
+            if preset.name.is_empty()
+                || preset.name.chars().count() > 60
+                || preset.name.chars().any(char::is_control)
+            {
+                return Err(AppError::InvalidInput("主题名称无效".into()));
+            }
+            let base = theme::find(&preset.theme)
+                .ok_or_else(|| AppError::InvalidInput("主题不存在".into()))?;
+            theme::resolve_scheme(base, None, Some(preset.scheme))?;
+            validate_extras(&preset.extras)?;
+            state.db.save_theme(&preset)?;
+        }
+    }
+    state.db.saved_themes()
+}
+
+#[tauri::command]
+pub fn saved_themes(
+    state: State<'_, SharedState>,
+    req: SavedThemeRequest,
+) -> AppResult<Vec<SavedTheme>> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_saved_themes(&mut guard, req)
+}
+
 fn requested_scheme(
     req: &ThemeRequest,
     current: Option<&AppliedTheme>,
@@ -19,6 +66,28 @@ fn requested_scheme(
     let theme = theme::find(&req.theme)
         .ok_or_else(|| AppError::InvalidInput(format!("没有名为 {} 的主题", req.theme)))?;
     theme::resolve_scheme(theme, current, req.scheme)
+}
+
+fn theme_changes(
+    state: &EngineState,
+    page: &crate::engine::model::Page,
+    scheme: &theme::Scheme,
+    req: &ThemeRequest,
+) -> AppResult<crate::engine::ops::ChangeSet> {
+    let Some(extras) = &req.extras else {
+        return Ok(theme::apply(page, scheme));
+    };
+    validate_extras(extras)?;
+    let mut changes = theme::apply_custom(page, scheme, extras);
+    if extras.font.is_some() {
+        for item in &mut changes.elements {
+            if let Some(after) = item.after.as_mut() {
+                super::style::fit_to_text(&state.fonts, std::slice::from_mut(after));
+            }
+        }
+        changes = super::style::fit_table_rows(&state.fonts, page, changes);
+    }
+    Ok(changes)
 }
 
 /// 仅读取当前页。使用与正式套用相同的配色及保护规则，不动选择、历史与数据库。
@@ -32,7 +101,7 @@ pub fn handle_theme_preview(
         .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
     let (scheme, _) = requested_scheme(&req, editor.doc.theme.as_ref())?;
     let mut page = super::active_page(editor)?.clone();
-    let changes = theme::apply(&page, scheme);
+    let changes = theme_changes(state, &page, scheme, &req)?;
     crate::engine::ops::apply_elements(&mut page.elements, &changes.elements);
     Ok(super::doc::page_preview(
         state,
@@ -65,9 +134,11 @@ pub fn handle_theme_apply(state: &mut EngineState, req: ThemeRequest) -> AppResu
             .get(editor.doc.active_page)
             .ok_or_else(|| AppError::NotFound("当前页不存在".to_string()))?
             .clone();
+        let changes = theme_changes(state, &page, scheme, &req)?;
+        let editor = editor_of_mut(state)?;
         commit_change_with_theme(
             editor,
-            theme::apply(&page, scheme),
+            changes,
             ThemeChange {
                 before: editor.doc.theme.clone(),
                 after: Some(AppliedTheme {
@@ -205,6 +276,7 @@ mod tests {
         handle_theme_apply(
             state,
             ThemeRequest {
+                extras: None,
                 theme: theme.to_string(),
                 zoom: 1.0,
                 scheme,
@@ -230,6 +302,7 @@ mod tests {
         let mut state = state_with_rect();
         let before = serde_json::to_value(scene_of(&state)).unwrap();
         let request = |scheme| ThemeRequest {
+            extras: None,
             theme: "business".into(),
             scheme: Some(scheme),
             zoom: 1.0,
@@ -268,6 +341,7 @@ mod tests {
         let err = handle_theme_apply(
             &mut state,
             ThemeRequest {
+                extras: None,
                 theme: "nope".to_string(),
                 zoom: 1.0,
                 scheme: None,
@@ -323,6 +397,7 @@ mod tests {
         let err = handle_theme_apply(
             &mut state,
             ThemeRequest {
+                extras: None,
                 theme: "business".to_string(),
                 zoom: 1.0,
                 scheme: Some(5),

@@ -38,6 +38,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::arrange::arrange,
         commands::theme::quick_style_catalog,
         commands::theme::saved_styles,
+        commands::theme::saved_themes,
         commands::arrange::clipboard,
         commands::arrange::connected_shape_insert,
         commands::arrange::connector_insert,
@@ -462,6 +463,7 @@ mod tests {
                 "arrange",
                 json!({ "req": { "action": { "kind": "nudge", "dx": 1.0, "dy": 0.0 }, "zoom": 1.0 } }),
             ),
+            ("saved_themes", json!({"req":{"kind":"list"}})),
             ("saved_styles", json!({"req":{"kind":"list"}})),
             (
                 "quick_style_catalog",

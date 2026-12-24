@@ -3363,6 +3363,23 @@
     "rowMove": "Move entire table",
     "comparePoint": "Compare data point"
   },
+  "personalTheme": {
+    "recommended": "Recommended themes",
+    "mine": "My themes",
+    "save": "Save current theme",
+    "name": "Theme name",
+    "duplicate": "A theme with this name already exists",
+    "confirm": "Delete “{{name}}”?",
+    "empty": "No saved themes yet",
+    "manage": "Manage themes",
+    "keep": "Keep existing",
+    "connector": "Connector color",
+    "dash": "Connector style",
+    "width": "Connector width",
+    "font": "Theme font",
+    "failed": "Could not load or save themes. Try again.",
+    "saved": "Theme saved"
+  },
   "studio": {
     "saved": "Favorites",
     "recent": "Recent",
