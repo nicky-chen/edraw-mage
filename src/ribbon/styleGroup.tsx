@@ -1,4 +1,4 @@
-import { Plus, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 import { savedStyles } from "@/lib/ipc";
 import { useTileCatalog } from "@/lib/fillTiles";
 import type { SavedStyleRequest } from "@/lib/types/bindings/SavedStyleRequest";
@@ -24,7 +24,6 @@ import { FillMenu, LineMenu, ShadowMenu } from "./styleMenus";
 
 /** 快速样式画廊一屏放得下的缩略块数（可视宽 272 = 7 块 × 32 + 6 个间隔 × 8）。 */
 const QUICK_STYLE_VISIBLE = 7;
-
 
 /** 滚动箭头的状态：两头都没得滚时整个不可用。 */
 interface ScrollState {
@@ -198,6 +197,12 @@ function ExpandedStyles({ kind, presets, current, disabled, onPick }: GalleryPro
   const sel = selectionCaps(useEditorActions().scene);
   const [library, setLibrary] = useState<QuickStyleCatalog | null>(null);
   const [editing, setEditing] = useState(false);
+  const [draft, rename] = useState<{ id: string; name: string }>();
+  const [focusId, setFocusId] = useState<string>();
+  function finishRename() {
+    rename(undefined);
+    setFocusId(draft?.id);
+  }
   const [busy, setBusy] = useState(true);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -225,6 +230,8 @@ function ExpandedStyles({ kind, presets, current, disabled, onPick }: GalleryPro
     try {
       setLibrary(await savedStyles(req));
       if (req.kind === "save") setEditing(false);
+      if (req.kind === "rename") finishRename();
+      if (req.kind === "remove" && saved.length === 1) setEditing(false);
     } catch {
       setFailed(true);
     } finally {
@@ -235,7 +242,96 @@ function ExpandedStyles({ kind, presets, current, disabled, onPick }: GalleryPro
   const active = matchQuickStyle(saved, sel.focus);
   const grid = (items: readonly QuickStyle[], mine: boolean) => {
     const title = t(mine ? "ribbon.stylesMine" : "ribbon.stylesRecommended");
-    const remove = mine && editing;
+    if (mine && editing)
+      return (
+        <div role="group" aria-label={title} className="flex w-quick-gallery flex-col gap-1">
+          {items.map((item, i) => {
+            const name = item.name ?? title + " " + (i + 1);
+            const label = t("ribbon.stylesRename", { index: i + 1 });
+            const remove = t("ribbon.stylesRemove", { index: i + 1 });
+            return (
+              <div key={item.id} className="flex items-center gap-2">
+                <QuickStyleThumb preset={item} kind={kind} gradientId={prefix + item.id} />
+                {draft?.id === item.id ? (
+                  <form
+                    className="flex min-w-0 flex-1 gap-1"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (draft.name.trim())
+                        void load({ kind: "rename", id: item.id, name: draft.name });
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      aria-label={label}
+                      maxLength={60}
+                      value={draft.name}
+                      readOnly={busy}
+                      className="h-8 min-w-0 flex-1 rounded-sm border bg-background px-2 outline-none focus:border-primary"
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => rename({ id: item.id, name: e.currentTarget.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          e.stopPropagation();
+                          if (!e.nativeEvent.isComposing && !busy) {
+                            e.preventDefault();
+                            finishRename();
+                          }
+                        }
+                        if (e.key === "Enter" && e.nativeEvent.isComposing) e.preventDefault();
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      aria-label={t("common.confirm")}
+                      disabled={busy || !draft.name.trim()}
+                      className="grid h-8 w-8 place-items-center rounded-sm text-primary hover:bg-menu-hover disabled:text-disabled"
+                    >
+                      <Check size={16} />
+                    </button>
+                    <button
+                      aria-label={t("common.cancel")}
+                      type="button"
+                      disabled={busy}
+                      onClick={finishRename}
+                      className="grid h-8 w-8 place-items-center rounded-sm hover:bg-menu-hover"
+                    >
+                      <X size={16} />
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      aria-label={label}
+                      title={name}
+                      disabled={busy || !!draft}
+                      autoFocus={focusId === item.id}
+                      className="h-8 min-w-0 flex-1 truncate rounded-sm px-2 text-left hover:bg-menu-hover"
+                      onClick={() => {
+                        setFocusId(undefined);
+                        rename({ id: item.id, name });
+                      }}
+                    >
+                      {name}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={remove}
+                      title={remove}
+                      disabled={busy || !!draft}
+                      className="grid h-8 w-8 place-items-center rounded-sm text-tertiary hover:bg-menu-hover hover:text-destructive"
+                      onClick={() => void load({ kind: "remove", id: item.id })}
+                    >
+                      <X size={16} />
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
     return (
       <div
         role="group"
@@ -254,22 +350,17 @@ function ExpandedStyles({ kind, presets, current, disabled, onPick }: GalleryPro
       >
         {items.map((item, i) => {
           const selected = item.id === (mine ? active : current)?.id;
-          const name = remove ? t("ribbon.stylesRemove", { index: i + 1 }) : title + " " + (i + 1);
+          const name = item.name ?? title + " " + (i + 1);
           return (
             <button
               key={item.id}
-              aria-pressed={remove ? undefined : selected}
+              aria-pressed={selected}
               type="button"
               title={name}
               aria-label={name}
               data-autofocus={!mine && (current ? selected : i === 0) && !disabled ? "" : undefined}
-              disabled={remove ? busy : disabled}
+              disabled={disabled || (busy && mine) || !!draft}
               onClick={() => {
-                if (remove) {
-                  void load({ kind: "remove", id: item.id });
-                  if (items.length === 1) setEditing(false);
-                  return;
-                }
                 onPick(item);
                 close();
               }}
@@ -279,12 +370,6 @@ function ExpandedStyles({ kind, presets, current, disabled, onPick }: GalleryPro
               )}
             >
               <QuickStyleThumb preset={item} kind={kind} gradientId={prefix + item.id} />
-              {remove && (
-                <X
-                  className="absolute -right-1 -top-1 rounded-full bg-destructive text-background"
-                  size={14}
-                />
-              )}
             </button>
           );
         })}
@@ -301,6 +386,7 @@ function ExpandedStyles({ kind, presets, current, disabled, onPick }: GalleryPro
           <button
             type="button"
             className="text-xs text-primary"
+            disabled={!!draft || busy}
             onClick={() => setEditing(!editing)}
           >
             {t(editing ? "ribbon.stylesDone" : "ribbon.stylesEdit")}
@@ -321,7 +407,7 @@ function ExpandedStyles({ kind, presets, current, disabled, onPick }: GalleryPro
       <button
         type="button"
         className="flex h-7 items-center gap-1 rounded-sm px-1 text-primary hover:bg-menu-hover disabled:text-disabled"
-        disabled={busy || sel.count !== 1 || !sel.focus || sel.focus.kind === "image"}
+        disabled={!!draft || busy || sel.count !== 1 || !sel.focus || sel.focus.kind === "image"}
         onClick={() => sel.focus && void load({ kind: "save", element: sel.focus.id })}
       >
         <Plus size={14} />
@@ -476,9 +562,12 @@ export function StyleGroup() {
     const stroke = strokePatchOf(preset.stroke);
     // 预设的缺省值也要覆盖选区里已自定义的线端。
     if (sel.items.some((item) => item.compound)) stroke.compound ??= "single";
-    if (!stroke.line_gradient && sel.items.some((item) => item.stroke_gradient)) stroke.clear_line_gradient = true;
+    if (!stroke.line_gradient && sel.items.some((item) => item.stroke_gradient))
+      stroke.clear_line_gradient = true;
     if (sel.items.some((item) => item.line_cap)) stroke.line_cap ??= "round";
-    if (sel.items.some((item) => item.arrow_scale || item.begin_arrow_scale || item.end_arrow_scale)) {
+    if (
+      sel.items.some((item) => item.arrow_scale || item.begin_arrow_scale || item.end_arrow_scale)
+    ) {
       stroke.arrow_scale ??= 1;
     }
     // 一次下发填充、线条、文字色（连接线类还带两端的箭头）：一步撤销

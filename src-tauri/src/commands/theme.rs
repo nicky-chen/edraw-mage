@@ -87,6 +87,13 @@ pub fn handle_saved_styles(
 ) -> AppResult<QuickStyleCatalog> {
     match req {
         SavedStyleRequest::List => {}
+        SavedStyleRequest::Rename { id, name } => {
+            let name = name.trim();
+            if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
+                return Err(AppError::InvalidInput("样式名称无效".into()));
+            }
+            state.db.rename_style(&id, name)?;
+        }
         SavedStyleRequest::Remove { id } => state.db.remove_style(&id)?,
         SavedStyleRequest::Save { element } => {
             let text = state.settings.text.color.clone();
@@ -430,6 +437,24 @@ mod tests {
         let saved = handle_saved_styles(&mut state, save()).unwrap();
         assert_eq!(saved.shape.len(), 1);
         assert_eq!(saved.shape[0].fill.color, before.items[0].fill);
+        assert_eq!(handle_saved_styles(&mut state, save()).unwrap(), saved);
+        let rename = |name: &str| SavedStyleRequest::Rename {
+            id: saved.shape[0].id.clone(),
+            name: name.into(),
+        };
+        for invalid in [" ", "含\n换行", &"字".repeat(61)] {
+            assert!(handle_saved_styles(&mut state, rename(invalid)).is_err());
+        }
+        assert!(handle_saved_styles(
+            &mut state,
+            SavedStyleRequest::Rename {
+                id: "missing".into(),
+                name: "样式".into()
+            }
+        )
+        .is_err());
+        let saved = handle_saved_styles(&mut state, rename("  浅色标题 ")).unwrap();
+        assert_eq!(saved.shape[0].name.as_deref(), Some("浅色标题"));
         assert_eq!(handle_saved_styles(&mut state, save()).unwrap(), saved);
         assert!(handle_saved_styles(
             &mut state,

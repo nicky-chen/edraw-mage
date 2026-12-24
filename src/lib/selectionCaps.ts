@@ -128,7 +128,7 @@ export type QuickStyleKind = "shape" | "connector" | "text";
 
 /** 选择集的类型：只选了连接线是连接线类，只选了文本框是文本类，其余（有图形、或混选）都是图形类。 */
 export function quickStyleKind(caps: SelectionCaps): QuickStyleKind {
-  if (caps.count === 0) return "shape";
+  if (caps.count === 0 || caps.imageCount > 0) return "shape";
   if (caps.shapeCount === 0 && caps.textCount === 0) return "connector";
   if (caps.shapeCount === 0 && caps.connectorCount === 0) return "text";
   return "shape";

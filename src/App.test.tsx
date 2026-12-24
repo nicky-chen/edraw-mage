@@ -4845,6 +4845,8 @@ describe("设置 / 操作指南 / 放映", () => {
     for (const name of SCENE_COMMANDS) mocks[name].mockImplementation(scene);
     const view = render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    // 单独运行时会冷加载编辑器模块，加载完成后再验证快捷键。
+    await screen.findByRole("button", { name: "撤销" }, { timeout: 5000 });
     await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
     return view;
   }
@@ -4983,10 +4985,24 @@ describe("设置 / 操作指南 / 放映", () => {
           expect(combo).toEqual(["space", "space"]);
           const viewport = document.querySelector("[data-canvas-viewport]")!;
           expect(document.querySelector("[data-canvas-quick-tools]")).toBeInTheDocument();
-          for (let press = 0; press < combo.length; press++) {
-            fireEvent.keyDown(viewport, { key: " " });
-            fireEvent.keyUp(viewport, { key: " " });
-          }
+          // 使用按键本身的时间戳，排除 jsdom 重绘耗时对轻按和长按的干扰。
+          const pressSpace = (start: number, duration: number) => {
+            const key = (type: string, value: number) => {
+              const event = new KeyboardEvent(type, { key: " ", bubbles: true, cancelable: true });
+              Object.defineProperty(event, "timeStamp", { value });
+              fireEvent(viewport, event);
+            };
+            key("keydown", start);
+            key("keyup", start + duration);
+          };
+          pressSpace(100, 40);
+          pressSpace(451, 40);
+          expect(document.querySelector("[data-local-ai] textarea")).toBeNull();
+          pressSpace(500, 251);
+          expect(document.querySelector("[data-local-ai] textarea")).toBeNull();
+          pressSpace(800, 40);
+          expect(document.querySelector("[data-local-ai] textarea")).toBeNull();
+          pressSpace(920, 40);
           expect(document.querySelector("[data-local-ai] textarea")).toHaveFocus();
           continue;
         }

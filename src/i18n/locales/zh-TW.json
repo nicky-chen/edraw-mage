@@ -581,6 +581,7 @@
     "stylesRecommended": "推薦樣式",
     "stylesMine": "我的樣式",
     "stylesSave": "儲存目前樣式",
+    "stylesRename": "重新命名樣式 {{index}}",
     "stylesRemove": "移除樣式 {{index}}",
     "stylesEmpty": "選取單個圖形、文字方塊或連接線即可儲存樣式。",
     "stylesError": "無法讀寫本機樣式庫，請重試。",

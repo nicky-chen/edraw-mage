@@ -677,6 +677,7 @@ fn quick_style(
         text: text.to_string(),
         begin_arrow,
         end_arrow,
+        name: None,
     }
 }
 

@@ -275,6 +275,9 @@ describe("quickStyleKind · 画廊按选择集的类型换套", () => {
   const kind = (items: RenderItem[]) => quickStyleKind(selectionCaps(sceneOf(items)));
   it("只选连接线是连接线类，只选文本框是文本类，其余都是图形类", () => {
     expect(kind([shape()])).toBe("shape");
+    const image = { ...shape(), kind: "image" as const };
+    expect(kind([image])).toBe("shape");
+    expect(kind([image,connector()])).toBe("shape");
     expect(kind([connector()])).toBe("connector");
     expect(kind([connector(), connector({ id: "c2", y: 300 })])).toBe("connector");
     expect(kind([textBox()])).toBe("text");

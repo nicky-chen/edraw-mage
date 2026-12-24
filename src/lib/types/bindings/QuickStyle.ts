@@ -19,4 +19,4 @@ text: string,
 /**
  * 两端的箭头（只有连接线类给）。
  */
-begin_arrow: Arrowhead | null, end_arrow: Arrowhead | null, };
+begin_arrow: Arrowhead | null, end_arrow: Arrowhead | null, name?: string, };

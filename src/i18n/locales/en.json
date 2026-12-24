@@ -581,6 +581,7 @@
     "stylesRecommended": "Recommended styles",
     "stylesMine": "My styles",
     "stylesSave": "Save current style",
+    "stylesRename": "Rename style {{index}}",
     "stylesRemove": "Remove style {{index}}",
     "stylesEmpty": "Select a shape, text box or connector to save its style.",
     "stylesError": "Cannot access local styles. Please try again.",

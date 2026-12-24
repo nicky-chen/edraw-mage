@@ -2350,6 +2350,9 @@ pub struct QuickStyle {
     /// 两端的箭头（只有连接线类给）。
     pub begin_arrow: Option<Arrowhead>,
     pub end_arrow: Option<Arrowhead>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
 }
 
 /// 当前主题的快速样式：按选择集的类型取其中一类（图形 / 连接线 / 文本框）。
@@ -2373,6 +2376,7 @@ pub struct QuickStyleCatalog {
 pub enum SavedStyleRequest {
     List,
     Save { element: String },
+    Rename { id: String, name: String },
     Remove { id: String },
 }
 

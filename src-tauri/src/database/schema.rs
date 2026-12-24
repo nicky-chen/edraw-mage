@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS saved_styles (
     id TEXT PRIMARY KEY,
     family TEXT NOT NULL,
     preset TEXT NOT NULL,
+    name TEXT,
     UNIQUE (family, preset)
 );
 CREATE TABLE IF NOT EXISTS ai_preferences (id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL);
@@ -163,6 +164,7 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
         )));
     }
     conn.execute_batch(SCHEMA)?;
+    ensure_column(conn, "saved_styles", "name", "TEXT")?;
     ensure_column(conn, "pages", "background", "TEXT")?;
     ensure_column(conn, "pages", "auto_expand", "INTEGER NOT NULL DEFAULT 0")?;
     ensure_column(conn, "pages", "line_jump", "TEXT")?;
