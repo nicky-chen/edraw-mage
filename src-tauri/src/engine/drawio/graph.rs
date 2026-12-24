@@ -15,7 +15,7 @@ type Warnings = BTreeSet<String>;
 type Style<'a> = HashMap<&'a str, &'a str>;
 
 // mxGraph 的默认单位是屏幕像素，文档用 pt。
-const PT: f64 = 72. / 96.;
+pub(super) const PT: f64 = 72. / 96.;
 fn number(raw: Option<&str>, default: f64) -> AppResult<f64> {
     match raw {
         None | Some("") => Ok(default),
@@ -430,19 +430,23 @@ impl<'a, 'i> Cell<'a, 'i> {
             }));
         }
         let stencil = super::symbols::installed(self.shape);
-        let shape = super::symbols::builtin(
-            self.shape,
-            self.style("rounded") == Some("1"),
-            self.style("operation"),
-            self.style("negating") == Some("1"),
-        )
-        .unwrap_or_else(|| {
-            if stencil.is_none() {
-                warnings.insert("drawio:shape".into());
-            }
-            ShapeKind::Rectangle
-        });
-        Ok(Element::Shape(ShapeElement {
+        let shape = self
+            .bpmn(warnings)
+            .or_else(|| {
+                super::symbols::builtin(
+                    self.shape,
+                    self.style("rounded") == Some("1"),
+                    self.style("operation"),
+                    self.style("negating") == Some("1"),
+                )
+            })
+            .unwrap_or_else(|| {
+                if stencil.is_none() {
+                    warnings.insert("drawio:shape".into());
+                }
+                ShapeKind::Rectangle
+            });
+        let mut shape = ShapeElement {
             base,
             shape,
             text: (!props.content.is_empty()).then_some(props),
@@ -468,7 +472,72 @@ impl<'a, 'i> Cell<'a, 'i> {
             gantt_header: None,
             auto_members: None,
             sheet_formulas: None,
-        }))
+        };
+        if self
+            .style("points")
+            .is_some_and(|s| !super::constraints::append(&mut shape, s))
+        {
+            warnings.insert("drawio:style".into());
+        }
+        Ok(Element::Shape(shape))
+    }
+
+    fn bpmn(&self, warnings: &mut Warnings) -> Option<ShapeKind> {
+        use ShapeKind::*;
+        match self.shape {
+            "mxgraph.bpmn.task2" => {
+                if [
+                    "isLoopStandard",
+                    "isLoopSub",
+                    "isLoopMultiSeq",
+                    "isLoopMultiParallel",
+                    "isLoopComp",
+                    "isAdHoc",
+                ]
+                .iter()
+                .any(|k| self.style(k) == Some("1"))
+                    || self.style("bpmnShapeType").is_some()
+                {
+                    warnings.insert("drawio:style".into());
+                }
+                Some(match self.style("taskMarker") {
+                    Some("user") => BpmnUser,
+                    Some("service") => BpmnService,
+                    None | Some("abstract") => RoundedRectangle,
+                    _ => {
+                        warnings.insert("drawio:style".into());
+                        RoundedRectangle
+                    }
+                })
+            }
+            "mxgraph.bpmn.event" => {
+                if !matches!(
+                    self.style("symbol"),
+                    None | Some("general" | "none" | "terminate2")
+                ) {
+                    warnings.insert("drawio:style".into());
+                }
+                Some(match self.style("outline") {
+                    Some("throwing" | "catching" | "boundInt" | "boundNonint") => BpmnIntermediate,
+                    Some("end") => BpmnEnd,
+                    None | Some("standard" | "eventInt" | "eventNonint") => BpmnStart,
+                    _ => {
+                        warnings.insert("drawio:style".into());
+                        Ellipse
+                    }
+                })
+            }
+            "mxgraph.bpmn.gateway2" => Some(match self.style("gwType") {
+                Some("exclusive") => BpmnExclusive,
+                Some("parallel") => BpmnParallel,
+                None if self.style("outline") == Some("none") => Diamond,
+                _ => {
+                    warnings.insert("drawio:style".into());
+                    Diamond
+                }
+            }),
+            _ => None,
+        }
     }
 }
 
@@ -495,26 +564,34 @@ impl Cell<'_, '_> {
         &self,
         source: bool,
         at: Point,
-        nodes: &HashMap<&str, String>,
+        nodes: &HashMap<&str, &Element>,
     ) -> AppResult<Option<Endpoint>> {
         let (ref_key, point_key, x, y) = if source {
             ("source", "sourcePoint", "exitX", "exitY")
         } else {
             ("target", "targetPoint", "entryX", "entryY")
         };
-        if let Some(id) = self.xml.attribute(ref_key).and_then(|id| nodes.get(id)) {
+        if let Some(node) = self.xml.attribute(ref_key).and_then(|id| nodes.get(id)) {
             let port = if self.style(x).is_some() && self.style(y).is_some() {
-                PortRef::Ratio {
-                    point: Point {
-                        x: self.num(x, 0.)?.clamp(0., 1.),
-                        y: self.num(y, 0.)?.clamp(0., 1.),
-                    },
+                let (dx, dy, perimeter) = if source {
+                    ("exitDx", "exitDy", "exitPerimeter")
+                } else {
+                    ("entryDx", "entryDy", "entryPerimeter")
+                };
+                super::constraints::Constraint {
+                    ratio: Point::new(
+                        self.num(x, 0.)?.clamp(0., 1.),
+                        self.num(y, 0.)?.clamp(0., 1.),
+                    ),
+                    offset: Point::new(self.num(dx, 0.)? * PT, self.num(dy, 0.)? * PT),
+                    perimeter: self.style(perimeter) != Some("0"),
                 }
+                .bind(node)
             } else {
                 PortRef::Auto
             };
             return Ok(Some(Endpoint::Port {
-                element_id: id.clone(),
+                element_id: node.base().id.clone(),
                 port,
             }));
         }
@@ -528,7 +605,7 @@ impl Cell<'_, '_> {
     fn edge(
         &self,
         placement: Placement,
-        nodes: &HashMap<&str, String>,
+        nodes: &HashMap<&str, &Element>,
         name: &str,
         warnings: &mut Warnings,
     ) -> AppResult<Option<Element>> {
@@ -667,7 +744,6 @@ pub(super) fn read(
         }
         layer_ids.insert(c.id, layer);
     }
-    let mut nodes = HashMap::new();
     let mut labels = HashMap::new();
     let mut elements = Vec::with_capacity(cells.len());
     let mut captions = HashMap::new();
@@ -705,7 +781,6 @@ pub(super) fn read(
                     }
                     item = Some(vertex);
                 }
-                nodes.insert(c.id, c.native.clone());
             } else if let Some(parent) = c
                 .xml
                 .attribute("parent")
@@ -721,7 +796,13 @@ pub(super) fn read(
         }
         elements.push(item);
     }
-    for (c, slot) in cells.iter().zip(&mut elements) {
+    let nodes = cells
+        .iter()
+        .zip(&elements)
+        .filter_map(|(cell, item)| item.as_ref().map(|e| (cell.id, e)))
+        .collect();
+    let mut edges = Vec::new();
+    for (index, c) in cells.iter().enumerate() {
         if c.flag("edge") {
             if let Some(placement) = c.origin(&cells, &lookup, &layer_ids, warnings)? {
                 let name = if c.name.is_empty() {
@@ -729,9 +810,12 @@ pub(super) fn read(
                 } else {
                     c.name
                 };
-                *slot = c.edge(placement, &nodes, name, warnings)?;
+                edges.push((index, c.edge(placement, &nodes, name, warnings)?));
             }
         }
+    }
+    for (index, edge) in edges {
+        elements[index] = edge;
     }
     // 先画父框再画子项，兄弟节点保留源顺序。即使子项在 XML 中先出现也不会被父框盖住。
     let mut children = vec![Vec::new(); cells.len()];

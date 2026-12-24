@@ -336,3 +336,30 @@ fn outside_label_rotates_with_owner_and_stays_in_its_group() {
     assert_eq!(label.base.x, actor.base.x - actor.base.height);
     assert_eq!(label.base.y, actor.base.y);
 }
+
+#[test]
+fn bpmn_custom_constraints_bind_before_and_after_archive_roundtrip() {
+    let (project, warnings) = decode(include_bytes!("fixtures/bpmn.drawio")).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let restored = Project::decode(&project.encode().unwrap()).unwrap();
+    for doc in [project.doc, restored.doc] {
+        let [Element::Connector(edge), _, Element::Shape(task), Element::Shape(gateway), ..] =
+            doc.pages[0].elements.as_slice()
+        else {
+            panic!()
+        };
+        assert_eq!(task.shape, ShapeKind::BpmnUser);
+        assert_eq!(gateway.shape, ShapeKind::BpmnParallel);
+        for (node, endpoint, x, y) in [
+            (task, &edge.start, 1., 0.25),
+            (gateway, &edge.end, 0.25, 0.25),
+        ] {
+            assert_eq!(node.ports.len(), 2);
+            assert!((node.ports[0].x - x).abs() < 1e-6);
+            assert!((node.ports[0].y - y).abs() < 1e-6);
+            assert!(
+                matches!(endpoint, Endpoint::Port { element_id, port: PortRef::Index { index: 4 }} if *element_id == node.base.id)
+            );
+        }
+    }
+}

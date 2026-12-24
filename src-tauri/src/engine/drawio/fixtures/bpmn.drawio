@@ -1,0 +1,12 @@
+<mxGraphModel pageWidth="800" pageHeight="540">
+  <root>
+    <mxCell id="edge" edge="1" source="review" target="join" style="exitX=1;exitY=0.2;exitDy=4;exitPerimeter=0;entryX=0;entryY=0;entryPerimeter=1;"><mxGeometry relative="1"/></mxCell>
+    <mxCell id="begin" vertex="1" style="shape=mxgraph.bpmn.event;outline=standard;symbol=general;"><mxGeometry x="40" y="120" width="40" height="40"/></mxCell>
+    <mxCell id="review" vertex="1" value="审核" style="shape=mxgraph.bpmn.task2;taskMarker=user;points=[[1,0.2,0,0,4],[1,0.25,0],[1,0.5,0],[0.25,1,0],[0.5,1,0]];"><mxGeometry x="120" y="100" width="120" height="80"/></mxCell>
+    <mxCell id="join" vertex="1" style="shape=mxgraph.bpmn.gateway2;gwType=parallel;points=[[0,0],[0.5,0,0],[0.75,0.25,0]];"><mxGeometry x="300" y="120" width="48" height="48"/></mxCell>
+    <mxCell id="run" vertex="1" value="处理" style="shape=mxgraph.bpmn.task2;taskMarker=service;"><mxGeometry x="400" y="100" width="120" height="80"/></mxCell>
+    <mxCell id="choice" vertex="1" style="shape=mxgraph.bpmn.gateway2;gwType=exclusive;"><mxGeometry x="560" y="120" width="48" height="48"/></mxCell>
+    <mxCell id="wait" vertex="1" style="shape=mxgraph.bpmn.event;outline=catching;symbol=general;"><mxGeometry x="640" y="120" width="40" height="40"/></mxCell>
+    <mxCell id="end" vertex="1" style="shape=mxgraph.bpmn.event;outline=end;symbol=terminate2;"><mxGeometry x="720" y="120" width="40" height="40"/></mxCell>
+  </root>
+</mxGraphModel>
