@@ -17,7 +17,11 @@ pub(super) fn installed(name: &str) -> Option<String> {
         return None;
     }
     let key = stencil::key_of(&pack, &format!("{pack}_{symbol}"));
-    stencil::lookup(&key).map(|_| key)
+    if stencil::lookup(&key).is_some() {
+        return Some(key);
+    }
+    let bundled = format!("industry_{key}");
+    stencil::lookup(&bundled).map(|_| bundled)
 }
 
 pub(super) fn builtin(
@@ -107,4 +111,21 @@ pub(super) fn builtin(
         "component" => UmlComponent,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn offline_engineering_libraries_resolve_nested_namespaces() {
+        for name in [
+            "mxgraph.electrical.resistors.resistor_1",
+            "mxgraph.pid.valves.angle",
+        ] {
+            let key = installed(name).unwrap();
+            let (_, ports) = stencil::lookup_with_ports(&key).unwrap();
+            assert!(ports.len() >= 2);
+        }
+        assert_eq!(installed("mxgraph.pid.unknown.not_a_valve"), None);
+    }
 }

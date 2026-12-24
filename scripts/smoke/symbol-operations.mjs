@@ -17,6 +17,7 @@ await withBridge(
       return cancel ? run("gesture_cancel") : run("gesture_end", frame);
     };
     for (const group of await call("symbol_catalog")) {
+      if (process.env.EM_SYMBOL_GROUP && !group.category.startsWith(process.env.EM_SYMBOL_GROUP)) continue;
       for (const symbol of group.symbols) {
         const { id: key, width, height, ports } = symbol;
         const row = { category: group.category, key, handles: 0, ports: 0, hits: 0, reconnected: 0, filled: symbol.filled };
@@ -140,7 +141,8 @@ await withBridge(
           assert.equal((await port("add", { point: center })).custom_ports.length, 1);
           near(
             (await port("move", { point: to, index: 0 })).custom_ports[0].x,
-            Math.min(to.x, x + width),
+            // 自定义连接点在距边 1pt 内贴边，包括刚好 1pt。
+            x + width - to.x <= 1 ? x + width : to.x,
           );
           assert.equal((await port("remove", { index: 0 })).custom_ports.length, 0);
           await run("undo");
@@ -190,7 +192,7 @@ await withBridge(
     }
   },
   "design/stencils",
-  300000,
+  1800000,
 );
 assert(rows.length > 0);
 console.log(

@@ -887,7 +887,8 @@ export function CommandSearch({
   const library = useMemo(() => {
     if (!query.trim()) return false;
     return searchSymbols(context.actions.symbols, query.trim(),
-      s => s.name ? [s.name] : LANGUAGES.map(lng => i18n.t(`shape.${s.id}`,{lng})), []).length > 0;
+      s => s.name ? [s.name] : LANGUAGES.map(lng => i18n.t(`shape.${s.id}`,{lng})), [],
+      key => LANGUAGES.map(lng => i18n.t(key, {lng}))).length > 0;
   }, [query, context.actions.symbols, i18n]);
   const results = useMemo(() => {
     const available = (entry: CommandEntry) => !entry.available || entry.available(context.actions);

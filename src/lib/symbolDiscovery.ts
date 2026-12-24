@@ -1,3 +1,4 @@
+import { industryGroup, industryLabel } from "./symbolNames";
 import { preferences } from "@/preferences";
 import { createRecentList } from "./recentList";
 import type { SymbolGroup } from "./types/bindings/SymbolGroup";
@@ -111,16 +112,23 @@ export function searchSymbols(
   query: string,
   labels: (s: SymbolSummary) => string[],
   recommended: string[],
+  translations?: (key: string) => string[],
 ) {
   const term = normalized(query);
   const primary = new Set(recommended);
   const seen = new Set<string>();
   const found = groups.map((group) => {
+    // 行业符号保留上游名称和编号，分类词条同时覆盖三种界面语言。
+    const family = industryGroup(group.category);
+    const categoryMatch = family && translations &&
+      [industryLabel(group.category), "library.industry." + family].some((key) =>
+        translations(key).some((label) => matchesSymbolLabel(label, term)),
+      );
     const symbols = group.symbols
       .flatMap((symbol) => {
         if (seen.has(symbol.id)) return [];
         const words = [...labels(symbol), symbol.id, ...(aliases[symbol.id] ?? [])];
-        if (!words.some((word) => matchesSymbolLabel(word, term))) return [];
+        if (!categoryMatch && !words.some((word) => matchesSymbolLabel(word, term))) return [];
         seen.add(symbol.id);
         const rank =
           (words.some((word) => normalized(word) === term) ? 0 : 2) +

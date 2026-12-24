@@ -19,6 +19,7 @@
 //! 把包登进全局的 [`StencilLibrary`]；文档里的图形用 `包/符号` 引用它们。开发工具链
 //! `edraw-mage --check-stencils <包.json>` 用同一套校验，并把每个符号按默认尺寸展开一次。
 
+mod industry;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, OnceLock, RwLock};
@@ -429,15 +430,31 @@ fn read<T>(reader: impl FnOnce(&StencilLibrary) -> T) -> T {
     reader(&lock)
 }
 
+// 工程包静态装载，不与用户的可写包共用注册表。
+fn read_symbol<T>(key: &str, reader: impl FnOnce(&StencilLibrary) -> T) -> T {
+    if key.starts_with("industry_") && industry::library().index.contains_key(key) {
+        reader(industry::library())
+    } else {
+        read(reader)
+    }
+}
+
+pub fn reserved(id: &str) -> bool {
+    id.starts_with(LOCAL_PREFIX)
+        || id == "natural_earth"
+        || (id.starts_with("industry_")
+            && industry::library().packs.iter().any(|p| p.source.id == id))
+}
+
 /// 按 `包/符号` 取符号；没装载返回 `None`（图形退回内置替身，不影响画布）。
 pub fn lookup(key: &str) -> Option<Arc<StencilDef>> {
-    read(|library| library.get(key))
+    read_symbol(key, |library| library.get(key))
 }
 
 /// 按 `包/符号` 一次取到符号和它声明的连接点（没声明是空表）；没装载返回 `None`。
 /// 元素的几何来源（`shapes::Geometry::of`）用它：取轮廓与取连接点共用同一次读锁。
 pub fn lookup_with_ports(key: &str) -> Option<(Arc<StencilDef>, Arc<[StencilPort]>)> {
-    read(|library| {
+    read_symbol(key, |library| {
         library.get(key).map(|stencil| {
             let ports = library
                 .ports
@@ -451,13 +468,13 @@ pub fn lookup_with_ports(key: &str) -> Option<(Arc<StencilDef>, Arc<[StencilPort
 /// 按 `包/符号` 取符号声明的连接点（单位框）；没装载返回 `None`，装载了但没声明返回空表。
 #[allow(dead_code)] // 库级入口：按 `包/符号` 直接查声明（界面 / 工具用）；现在元素侧走 Geometry::of，只有测试在调
 pub fn ports(key: &str) -> Option<Arc<[StencilPort]>> {
-    read(|library| library.ports(key))
+    read_symbol(key, |library| library.ports(key))
 }
 
 /// 按 `包/符号` 取换算到元素局部坐标的连接点（见 [`StencilDef::port_points`]）；没装载返回 `None`。
 #[allow(dead_code)] // 库级入口：按 `包/符号` 直接查声明（界面 / 工具用）；现在元素侧走 Geometry::of，只有测试在调
 pub fn port_points(key: &str, width: f64, height: f64) -> Option<Vec<PortPoint>> {
-    read(|library| library.port_points(key, width, height))
+    read_symbol(key, |library| library.port_points(key, width, height))
 }
 
 /// 装载一个符号包到全局库。
@@ -483,7 +500,9 @@ pub fn unregister(source_id: &str) {
 
 /// 给界面的目录：已装载的符号包，每个包一组。
 pub fn catalog() -> Vec<SymbolGroup> {
-    read(|library| library.groups())
+    let mut groups = industry::groups().to_vec();
+    groups.extend(read(StencilLibrary::groups));
+    groups
 }
 
 /// 装载一个目录的结果。
@@ -518,7 +537,7 @@ pub fn load_dir(dir: &Path) -> LoadReport {
             .map_err(|err| StencilError::Io(err.to_string()))
             .and_then(|json| StencilPack::parse(&json))
             .and_then(|pack| {
-                if pack.source.id.starts_with(LOCAL_PREFIX) {
+                if reserved(&pack.source.id) {
                     Err(StencilError::BadSourceId(pack.source.id))
                 } else {
                     register(pack)

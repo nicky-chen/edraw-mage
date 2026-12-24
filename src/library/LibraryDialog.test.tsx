@@ -93,6 +93,25 @@ describe("「添加符号库」对话框", () => {
     expect(within(preview).queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("工程库按行业分组，支持跨语言搜索并只添加勾选的分类", () => {
+    const pro = {
+      category: "pack/industry_electrical_resistors",
+      name: "electrical/resistors.xml",
+      symbols: [symbol("industry_electrical_resistors/electrical_resistors_attenuator", "Attenuator")],
+    };
+    const { setLibraryCategories } = renderDialog([BASIC, pro], ["basic"]);
+    expect(within(tree()).getByRole("button", { name: "电气工程" })).toBeInTheDocument();
+    expect(screen.queryByText("已导入的符号库")).not.toBeInTheDocument();
+    const query = screen.getByRole("searchbox");
+    for (const text of ["電阻器", "resistors", "Attenuator"]) {
+      fireEvent.change(query, { target: { value: text } });
+      expect(screen.getByRole("region", { name: "电阻器" })).toBeInTheDocument();
+    }
+    fireEvent.click(within(tree()).getByRole("checkbox", { name: "电阻器" }));
+    fireEvent.click(screen.getByRole("button", { name: "确定" }));
+    expect(setLibraryCategories).toHaveBeenCalledWith(["basic", pro.category]);
+  });
+
   it("单项固定与整库启用分开，取消不落盘", () => {
     const initial = symbolLists().pinned;
     try {

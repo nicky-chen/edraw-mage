@@ -32,8 +32,8 @@ pub fn handle_stencil_import(
 ) -> AppResult<StencilImportReport> {
     let pack = stencil::StencilPack::parse(&req.json)
         .map_err(|error| AppError::InvalidInput(error.to_string()))?;
-    if pack.source.id.starts_with(stencil::LOCAL_PREFIX) {
-        return Err(AppError::InvalidInput("此标识用于本地符号库".into()));
+    if stencil::reserved(&pack.source.id) {
+        return Err(AppError::InvalidInput("此标识用于内置或本地符号库".into()));
     }
     let mut persisted = false;
     if let Some(dir) = &state.stencils_dir {

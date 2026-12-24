@@ -381,6 +381,7 @@ export function LibraryPane({
             needle,
             (s) => (s.name ? [s.name] : LANGUAGES.map((lng) => i18n.t("shape." + s.id, { lng }))),
             [],
+            (key) => LANGUAGES.map((lng) => i18n.t(key, { lng })),
           )
         : [group];
     }
@@ -393,6 +394,7 @@ export function LibraryPane({
         needle,
         (s) => (s.name ? [s.name] : LANGUAGES.map((lng) => i18n.t(`shape.${s.id}`, { lng }))),
         recommended,
+        (key) => LANGUAGES.map((lng) => i18n.t(key, { lng })),
       );
       const matched = found.flatMap((g) => g.symbols).filter((s) => recommended.includes(s.id));
       if (!matched.length) return found;

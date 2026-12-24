@@ -1,3 +1,4 @@
+import categories from "./industryCategories.json";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
@@ -29,8 +30,24 @@ export function isMyLibrary(group: Pick<SymbolGroup, "category">): boolean {
   return group.category === MY_LIBRARY_CATEGORY;
 }
 
+const INDUSTRY = "pack/industry_";
+const industryCategories = new Set(categories);
+
+export function industryGroup(category: string) {
+  if (!industryCategories.has(category)) return undefined;
+  const pack = category.slice(INDUSTRY.length);
+  if (pack.startsWith("electrical_")) return "electrical";
+  if (pack.startsWith("pid_")) return "pid";
+  return "other";
+}
+
+export function industryLabel(category: string) {
+  return "library.industry." + category.slice(INDUSTRY.length);
+}
+
 /** 分类的显示名：「我的库」按词条翻译，其余符号包用包名，内置分类按标识翻译。 */
 export function categoryName(t: Translate, group: Pick<SymbolGroup, "category" | "name">): string {
+  if (industryGroup(group.category)) return t(industryLabel(group.category));
   if (isMyLibrary(group)) return t("library.myLib");
   return group.name || t(`library.cat.${group.category}`);
 }

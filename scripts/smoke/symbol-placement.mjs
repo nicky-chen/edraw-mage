@@ -7,7 +7,7 @@ import { withBridge } from "./bridge.mjs";
 const zh = JSON.parse(readFileSync("src/i18n/locales/zh.json", "utf8"));
 const browser = await launchSmokeBrowser();
 const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
-p.setDefaultTimeout(4500);
+p.setDefaultTimeout(16000);
 const snap = async (name) => {
   if (process.env.EM_SHOTS) await p.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
 };
@@ -210,7 +210,7 @@ try {
       console.log("Symbols OK", total);
     },
     "design/stencils",
-    220000,
+    1800000,
   );
 } finally {
   await browser.close();

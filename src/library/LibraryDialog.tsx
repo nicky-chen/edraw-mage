@@ -8,7 +8,7 @@ import { Icon } from "@/components/icons/Icon";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
 import { useEditorActions } from "@/lib/editorActions";
-import { categoryName, isMyLibrary, isNamedLibrary } from "@/lib/symbolNames";
+import { categoryName, industryGroup, isMyLibrary, isNamedLibrary } from "@/lib/symbolNames";
 import type { SymbolGroup } from "@/lib/types/bindings/SymbolGroup";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 
@@ -57,11 +57,16 @@ function LibraryDialogBody({ onClose }: { onClose: () => void }) {
         name: t("library.dialogBuiltin"),
         libraries: symbols.filter((group) => !pack(group)),
       },
+      ...(["electrical", "pid", "other"] as const).map((id) => ({
+        id,
+        name: t(`library.industry.${id}`),
+        libraries: symbols.filter((group) => industryGroup(group.category) === id),
+      })),
       {
         id: "packs",
         name: t("library.dialogPacks"),
         libraries: symbols.filter(
-          (group) => pack(group) && !isMyLibrary(group) && !isNamedLibrary(group),
+          (group) => pack(group) && !industryGroup(group.category) && !isMyLibrary(group) && !isNamedLibrary(group),
         ),
       },
       { id: "mine", name: t("library.myLib"), libraries: mine },
@@ -89,6 +94,7 @@ function LibraryDialogBody({ onClose }: { onClose: () => void }) {
           needle,
           (s) => (s.name ? [s.name] : LANGUAGES.map((lng) => i18n.t("shape." + s.id, { lng }))),
           [],
+          (key) => LANGUAGES.map((lng) => i18n.t(key, { lng })),
         )[0]?.symbols ?? [],
       ]),
     );

@@ -92,7 +92,7 @@ import {
   type SystemClipboardContent,
 } from "@/lib/systemClipboard";
 import { runLayerAction } from "@/lib/layers";
-import { MY_LIBRARY_CATEGORY, splitSymbolId } from "@/lib/symbolNames";
+import { MY_LIBRARY_CATEGORY, splitSymbolId, industryGroup } from "@/lib/symbolNames";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
@@ -327,8 +327,8 @@ function visibleLibraryCategories(
   memory: LibraryMemory | null,
   categories: readonly string[],
 ): string[] {
-  if (!memory) return [...categories];
-  return categories.filter((id) => !memory.seen.includes(id) || memory.added.includes(id));
+  return categories.filter((id) => memory?.added.includes(id) ||
+    (!industryGroup(id) && !memory?.seen.includes(id)));
 }
 
 /** 画布显示开关（视图选项卡的「显示」组）：记在本地，下次打开还是这样。 */
