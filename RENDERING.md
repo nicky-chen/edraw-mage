@@ -150,6 +150,8 @@ EM_BIN=target/release/edraw-mage EM_NATIVE=1 EM_LARGE=1 node scripts/smoke/rende
 
 浏览器脚本使用本机 Chrome，创建临时库并在结束时关闭联调桥。桌面手工验证可用 `EDRAW_DESKTOP_SMOKE=1 pnpm dev` 启动调试环境，打开「画布验证」标签并检查选中、拖动和窗口缩放。
 
+<a id="win-check"></a>
+
 ## Windows x64 交付和验收
 
 - Windows 10 / 11 需要 WebView2 Runtime。便携包解压后让 `edraw-mage.exe` 和 `WebView2Loader.dll` 位于同一目录，运行前者。数据库仍存放在系统应用数据目录。
@@ -171,6 +173,19 @@ cargo clippy --target x86_64-pc-windows-gnu --all-targets --locked -- -D warning
 cargo build --release --locked --target x86_64-pc-windows-gnu --features custom-protocol
 bash scripts/package-windows-gnu.sh
 ```
+
+### 安装包与重启检查
+
+在上方 GNU 发布构建后，使用安装了 makensis 和 7-Zip 的构建环境执行以下两步。每次从未打包的发布版二进制开始，输出目录只放当前版本的一个安装包。NSIS 打包工具首次使用时会下载 Tauri 插件。交叉构建生成的包未签名。
+
+```sh
+pnpm tauri bundle --target x86_64-pc-windows-gnu --bundles nsis --ci
+node scripts/verify-windows-installer.mjs
+```
+
+脚本默认只解包。核对主程序、动态加载库、x64 GUI 和 32 MiB 栈。Tauri 打包时会把程序内的安装类型从 UNK 改成 NSS，比较时只接受这个固定位置的替换。Windows 原生构建时默认查找 MSVC 发布目录，静态链接的 WebView2 无需单独的 DLL。
+
+工作流仅在一次性 Windows 托管运行器且安装和数据目录均不存在时使用 `--install`。先静默安装，再用装好的引擎在应用目录创建两页订单，编辑第二页，退出并用相同版本执行 /UPDATE。比对 SQLite 页内容、完整性、外键及重新打开的场景和历史。独立检查重启逻辑可用 Node 24 设置 `EM_BIN` 为待测程序的绝对路径，执行 `node scripts/verify-windows-installer.mjs --restart-only`，只写临时目录。两种检查都使用联调桥，不能据此判定可见窗口、输入法或跨版本安装结果。
 
 ### 可选性能验收
 

@@ -522,6 +522,62 @@ mod tests {
     }
 
     #[test]
+    fn process_exit_mid_save_leaves_a_reopenable_project_and_allows_retry() {
+        use crate::engine::file_format::Project;
+        use std::{fs, process};
+
+        // 子进程在写到一半时直接退出，跳过析构和错误清理。只操作父测试新建的目录。
+        const CHILD: &str = "EDRAW_TEST_EXIT_DURING_SAVE";
+        if std::env::var_os(CHILD).is_some() {
+            let path = Path::new("原件.emage");
+            let bytes = fs::read(path).unwrap();
+            replace_after_write(path, |file| {
+                file.write_all(&bytes[..bytes.len() / 2])?;
+                file.sync_all()?;
+                process::exit(86)
+            })
+            .unwrap();
+            panic!("子进程不应完成替换");
+        }
+
+        let dir = scratch_dir();
+        let path = dir.join("原件.emage");
+        let mut project = Project {
+            doc: state_with_content().editor.unwrap().doc,
+            shows: Vec::new(),
+            assets: Default::default(),
+        };
+        let bytes = project.encode().unwrap();
+        write_file(&path, "emage", &bytes).unwrap();
+        let status = process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "commands::export::tests::process_exit_mid_save_leaves_a_reopenable_project_and_allows_retry"])
+            .env(CHILD, "1")
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(86));
+        let saved = fs::read(&path).unwrap();
+        assert_eq!(saved, bytes);
+        assert_eq!(Project::decode(&saved).unwrap().doc, project.doc);
+        let partial = fs::read_dir(&dir)
+            .unwrap()
+            .map(|item| item.unwrap().path())
+            .find(|file| file.extension().is_some_and(|ext| ext == "part"))
+            .unwrap();
+        assert_eq!(fs::read(&partial).unwrap(), bytes[..bytes.len() / 2]);
+
+        // 重试不能拿旧片段当成原件，也不能擅自清理其他写入者的临时文件。
+        project.doc.title.push_str("（重试）");
+        write_file(&path, "emage", &project.encode().unwrap()).unwrap();
+        assert_eq!(
+            Project::decode(&fs::read(&path).unwrap()).unwrap().doc,
+            project.doc
+        );
+        assert_eq!(fs::read(&partial).unwrap(), bytes[..bytes.len() / 2]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn missing_folder_and_read_only_folder_do_not_replace_the_original_project() {
         use crate::engine::file_format::Project;
         let dir = scratch_dir();

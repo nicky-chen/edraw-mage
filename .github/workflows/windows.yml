@@ -24,6 +24,10 @@ jobs:
           cache: pnpm
       - run: rustup show
       - run: ./scripts/build-windows.ps1
+      - name: Verify NSIS payload, install, reinstall and reopen a test document
+        env:
+          EM_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node scripts/verify-windows-installer.mjs --install
       - run: cargo test --lib --locked --target x86_64-pc-windows-msvc
       - run: pnpm exec vitest run src/app-shell/WindowControls.test.tsx src/app-shell/TitleBar.test.tsx src/rendering/SceneSurface.test.tsx
       - uses: actions/upload-artifact@v4
