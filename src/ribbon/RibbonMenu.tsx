@@ -274,6 +274,8 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
     // 正在画布上编辑文字时不动焦点：编辑框一失焦就把文字提交、退出编辑，
     // 这时从「字体符号」里挑的字符就插不进正在编辑的那段文字了
     if (document.activeElement?.closest("[data-canvas-viewport] [contenteditable='true']")) return;
+    // 异步菜单尚无可选项时，让它在取得内容后沿用这次打开的方向。
+    if (fromEnd.current) popup.querySelector("[data-menu-pending]")?.setAttribute("data-from-end", "");
     const last = fromEnd.current
       ? Array.from(popup.querySelectorAll<HTMLElement>(NAVIGABLE)).at(-1)
       : null;

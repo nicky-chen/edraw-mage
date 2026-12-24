@@ -17,6 +17,20 @@ try {
       p.setDefaultTimeout(5000);
       const errors = [];
       p.on("pageerror", e => errors.push(e.message));
+      // 让首次图库请求在菜单打开后才失败，重试时仍保留一次加载期。
+      let failFirst, loadRetry;
+      const firstRequest = new Promise(resolve => { failFirst = resolve; });
+      const retryRequest = new Promise(resolve => { loadRetry = resolve; });
+      let attempts = 0;
+      await p.route("**/ipc/symbol_catalog", async route => {
+        if (++attempts === 1) {
+          await firstRequest;
+          await route.fulfill({ status: 500, json: { code: "io", message: "test" } });
+        } else {
+          await retryRequest;
+          await route.continue();
+        }
+      });
       await p.goto(url);
       await p.locator('[data-doc-id="' + doc.id + '"]').click();
       const list = p.getByRole("tablist", { name: t.qat.tabs });
@@ -51,6 +65,27 @@ try {
       await p.locator('[data-canvas=page] g[data-element-id="' + shape.id + '"]').click();
       // 键盘遍历时鼠标留在标题栏外沿，避免鼠标恰好悬停在弹出菜单的二级入口。
       await p.mouse.move(1, 1);
+      const replace = panel.getByRole("button", { name: t.ribbon.replaceShape, exact: true });
+      await replace.press("ArrowUp");
+      await menu.getByRole("status").waitFor();
+      assert(await menu.evaluate(el => el.contains(document.activeElement)));
+      await key("Escape");
+      await focused(replace, "cancel pending catalog");
+      await replace.press("ArrowUp");
+      await menu.getByRole("status").waitFor();
+      failFirst();
+      const retry = menu.getByRole("button", { name: t.start.retry });
+      await retry.waitFor();
+      await focused(retry, "catalog retry");
+      await key("Enter");
+      await menu.getByRole("status").waitFor();
+      loadRetry();
+      const lastShape = menu.locator("[data-picker-group] button").last();
+      await lastShape.waitFor();
+      await focused(lastShape, "last symbol after retry");
+      assert.equal(attempts, 2);
+      await key("Escape");
+      await focused(replace, "return after retry");
       await tab("symbols").press("Enter");
       const edits = panel.locator('.compact-symbolEdit button[aria-haspopup="menu"]:enabled');
       await edits.first().waitFor();

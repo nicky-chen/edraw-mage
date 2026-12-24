@@ -453,6 +453,8 @@ export interface EditorActions {
   transferPage: (id: string) => void;
   savePage: (id: string) => void;
   openPrecision: (tool: PrecisionTool, at?: Point) => void;
+  catalogState: "loading" | "ready" | "failed";
+  retryCatalog: () => void;
 }
 
 const noop = () => undefined;
@@ -606,6 +608,8 @@ const EMPTY_ACTIONS: EditorActions = {
   transferPage: noop,
   savePage: noop,
   openPrecision: noop,
+  catalogState: "ready",
+  retryCatalog: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

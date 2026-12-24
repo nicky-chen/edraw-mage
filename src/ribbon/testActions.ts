@@ -227,6 +227,7 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     theme: "business",
     themeScheme: 0,
     symbols: TEST_SYMBOLS,
+    catalogState: "ready",
     importSymbolPack: vi.fn(),
     libraryCategories: [],
     fonts: [],
@@ -367,6 +368,7 @@ const ACTION_NAMES: Record<string, true> = {
   transferPage: true,
   savePage: true,
   openPrecision: true,
+  retryCatalog: true,
 };
 
 /** 替身里全部函数的调用次数之和：点了一个控件，它没长就是没接任何动作。 */

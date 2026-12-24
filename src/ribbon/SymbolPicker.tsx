@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { moveInPicker } from "./pickerGrid";
 import { useTranslation } from "react-i18next";
 
@@ -23,13 +24,51 @@ export function SymbolPicker({
   category?: string;
 }) {
   const { t } = useTranslation();
-  const { symbols } = useEditorActions();
+  const { symbols, catalogState, retryCatalog } = useEditorActions();
+  const picker = useRef<HTMLDivElement>(null);
+  const pending = !symbols.length && catalogState !== "ready";
+  useLayoutEffect(() => {
+    const root = picker.current;
+    if (catalogState === "loading" || !root || document.activeElement !== root) return;
+    const buttons = root.querySelectorAll("button");
+    const target = root.hasAttribute("data-from-end")
+      ? buttons[buttons.length - 1]
+      : root.querySelector<HTMLButtonElement>("button[data-autofocus]") ?? buttons[0];
+    target?.focus();
+  }, [catalogState]);
   const close = useCloseRibbonMenu();
   const groups = symbols.filter((group) =>
     group.symbols.length && (!category || group.category === category),
   );
   return (
-    <div className="max-h-80 overflow-y-auto" onKeyDown={(event) => moveInPicker(event, 6)}>
+    <div
+      ref={picker}
+      tabIndex={-1}
+      data-menu-pending={pending ? "" : undefined}
+      data-autofocus={pending && catalogState === "loading" ? "" : undefined}
+      className="max-h-80 overflow-y-auto"
+      onKeyDown={(event) => moveInPicker(event, 6)}
+    >
+      {pending && catalogState === "loading" && (
+        <p role="status" className="px-3 py-2 text-center text-xs text-muted-foreground">
+          {t("rail.loading")}
+        </p>
+      )}
+      {pending && catalogState === "failed" && (
+        <div role="alert" className="px-3 py-2 text-center text-xs">
+          <p>{t("library.catalogFailed")}</p>
+          <button
+            type="button"
+            className="mt-1 rounded-md px-2 py-1 text-primary hover:bg-accent focus-visible:bg-accent"
+            onClick={() => {
+              picker.current?.focus();
+              retryCatalog();
+            }}
+          >
+            {t("start.retry")}
+          </button>
+        </div>
+      )}
       {groups.map((group) => (
         <div key={group.category} data-picker-group role="group" aria-label={categoryName(t, group)}>
           {!category && <RibbonMenuHeading>{categoryName(t, group)}</RibbonMenuHeading>}

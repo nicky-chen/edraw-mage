@@ -1790,6 +1790,8 @@ export function EditorView({
       }
       revealLeft();
     },
+    catalogState: session.catalogState,
+    retryCatalog: () => void refreshCatalog().catch(() => undefined),
     insertTemplate:(template,at,values,timeline_count)=>{
       const {x,y}=placeAtVisibleCenter(0,0);
       void session.placeTemplate({template,at:at??{x,y},zoom,values,timeline_count});
