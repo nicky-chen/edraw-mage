@@ -274,6 +274,9 @@ export function SceneSurface({
     if (frozen) return retained ? "gpu" : "svg";
     if (result?.viewport === viewport && result.request === request)
       return result.ok ? "gpu" : "fallback";
+    // 失败后仍用 SVG 呈现，选中或移动触发的重试不应让状态栏反复跳回加载中。
+    if (result && !result.ok && result.viewport.docId === docId && result.viewport.pageId === pageId)
+      return "fallback";
     if (sameViewport) return "gpu";
     return "pending";
   }

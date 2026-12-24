@@ -316,11 +316,22 @@ try {
     await mode(true);
     await p.locator('[data-renderer="fallback"]').waitFor();
     assert.equal(await opacity(), "1");
-    await p
-      .locator('[data-element-id="' + b + '"]')
-      .first()
-      .click();
-    assert.match(await control.innerText(), /SVG 回退/);
+    await p.unroute("**/ipc/native_canvas");
+    const retry = Promise.withResolvers();
+    const retrying = p.waitForRequest("**/ipc/native_canvas");
+    await p.route("**/ipc/native_canvas", async (route) => {
+      await retry.promise;
+      await route.continue();
+    });
+    try {
+      await p.locator('[data-element-id="' + b + '"]').first().click();
+      await retrying;
+      assert.match(await control.innerText(), /SVG 回退/);
+      assert.equal(await opacity(), "1");
+    } finally {
+      retry.resolve();
+    }
+    await gpu();
     await p.unroute("**/ipc/native_canvas");
     await p.reload();
     await tab(title).click();

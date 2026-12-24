@@ -25,6 +25,7 @@ const area = { min_x: 10, min_y: 0, max_x: 15, max_y: 1 };
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -87,6 +88,14 @@ it("仅保留一个在途请求和最新视口，过期帧和错误字节都不�
     ["pending", false],
     ["fallback", false],
   ]);
+  rerender(surface(2));
+  act(() => vi.advanceTimersByTime(100));
+  expect(paint).toHaveBeenCalledTimes(3);
+  expect(status).toHaveBeenLastCalledWith("fallback", false);
+  ctx.mockReturnValue({ putImageData: vi.fn() } as unknown as CanvasRenderingContext2D);
+  vi.stubGlobal("ImageData", vi.fn());
+  await act(async () => pending.shift()!(new Uint8Array(8)));
+  expect(status).toHaveBeenLastCalledWith("gpu", true);
 });
 
 it.each(["metal", "dcomp"] as const)("%s 成功时不申请像素缓冲，失败后恢复图元", async (backend) => {

@@ -108,8 +108,11 @@ try {
     await button("钢笔工具").click();
     await p.mouse.click(500, 500);
     await p.mouse.click(720, 530);
+    await waitN(2);
+    assert(await p.locator("[data-canvas-viewport]").evaluate(el => el === document.activeElement));
     await p.keyboard.press("Escape");
     await waitN(0);
+    assert.equal(await p.locator("[data-path-tool]").count(), 0);
     assert.equal((await scene()).items.length, 2);
     await button("钢笔工具").click();
     await p.mouse.click(600, 680);

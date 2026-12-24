@@ -137,6 +137,8 @@ export function PathTool({ tool, zoom, pageId, target, toDoc, onCommit, panning 
     e.stopPropagation();
     e.preventDefault();
     if (saving.current || drag.current) return;
+    // 阻止默认按下也会阻止焦点离开功能区，导致首次 Esc 被工具按钮截走。
+    e.currentTarget.closest<HTMLElement>("[data-canvas-viewport]")?.focus({ preventScroll: true });
     const el = e.target as Element;
     const point = toDoc(e);
     const index = Number(el.getAttribute("data-index") ?? -1);
