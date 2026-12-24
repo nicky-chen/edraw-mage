@@ -5328,7 +5328,15 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
       action: { kind: "ungroup" },
       zoom: 1,
     });
-    fireEvent.keyDown(window, { key: "c", metaKey: true });
+    expect(fireEvent.keyDown(window, { key: "c", metaKey: true })).toBe(false);
+    // 实际输入控件继续走内核原生复制。
+    const field = document.createElement("input");
+    document.body.appendChild(field);
+    try {
+      expect(fireEvent.keyDown(field, { key: "c", metaKey: true })).toBe(true);
+    } finally {
+      field.remove();
+    }
     expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action: "copy", zoom: 1 });
     fireEvent.keyDown(window, { key: "z", metaKey: true });
     expect(mocks.undoScene).toHaveBeenCalledWith(1);

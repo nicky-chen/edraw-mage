@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { ProjectContext } from "@/components/Projects";
 import { RailDialog, readRails, saveRails, type RailSide } from "./RailDialog";
 import { StructureProvider, TimelineDirection, TimelineEvents } from "./StructureTools";
@@ -89,6 +90,7 @@ import {
 import {
   copyEngineClipboardToSystem,
   readSystemClipboard,
+  pastedContent,
   type SystemClipboardContent,
 } from "@/lib/systemClipboard";
 import { runLayerAction } from "@/lib/layers";
@@ -505,7 +507,7 @@ export function EditorView({
   /** 复制 / 粘贴的最新入口（含系统剪贴板互通）：按键处理经它拿，不必把整段键盘处理挪到后面。 */
   const clipboardActions = useRef<{
     copyOrCut: (action: "copy" | "cut") => void;
-    paste: () => void;
+    paste: (snapshot?: SystemClipboardContent | null) => void;
   }>(
     // 还没定义之前按键不会被处理（挂载后才有事件）
     { copyOrCut: () => undefined, paste: () => undefined },
@@ -780,11 +782,31 @@ export function EditorView({
         event.preventDefault();
         void session.selectAll(zoom);
       } else if (mod && key === "c") {
+        // 不让 WebView 的默认复制在异步导出期间把 DOM 选区写入系统剪贴板。
+        event.preventDefault();
         clipboardActions.current.copyOrCut("copy");
       } else if (mod && key === "x") {
+        event.preventDefault();
         clipboardActions.current.copyOrCut("cut");
       } else if (mod && !event.altKey && key === "v") {
-        clipboardActions.current.paste();
+        if (mac && isTauri()) {
+          // 原生粘贴事件自带本次授权的数据。没有派发事件的 WebView 才走异步读取。
+          const { paste } = clipboardActions.current;
+          const receive = (e: ClipboardEvent) => {
+            window.clearTimeout(fallback);
+            if (e.defaultPrevented || e.target !== target) return;
+            e.preventDefault();
+            paste(e.clipboardData ? pastedContent(e.clipboardData) : null);
+          };
+          const fallback = window.setTimeout(() => {
+            window.removeEventListener("paste", receive);
+            paste();
+          }, 80);
+          window.addEventListener("paste", receive, { once: true });
+        } else {
+          event.preventDefault();
+          clipboardActions.current.paste();
+        }
       } else if (mod && key === "d") {
         // 浏览器默认把它当「收藏」，必须拦下
         event.preventDefault();
@@ -1179,8 +1201,8 @@ export function EditorView({
   const copyOrCut = useCallback(
     async (action: "copy" | "cut") => {
       if (!clipboardCaps(session.scene)[action]) return;
-      const next = await session.clipboard(action, zoom);
-      if (next) await copyEngineClipboardToSystem();
+      const pending = session.clipboard(action, zoom);
+      await copyEngineClipboardToSystem(pending, isTauri() && isMacPlatform());
     },
     [session, zoom],
   );
@@ -1212,7 +1234,7 @@ export function EditorView({
   const paste = useCallback(async (snapshot?: SystemClipboardContent | null) => {
     let content: SystemClipboardContent | null = null;
     try {
-      content = snapshot === undefined ? await readSystemClipboard() : snapshot;
+      content = snapshot === undefined ? await readSystemClipboard(isTauri() && isMacPlatform()) : snapshot;
     } catch {
       content = null;
     }
@@ -1241,7 +1263,7 @@ export function EditorView({
     const formats = new Set<PasteFormat>();
     let content: SystemClipboardContent | null = null;
     try {
-      content = await readSystemClipboard();
+      content = await readSystemClipboard(isTauri() && isMacPlatform());
     } catch {
       content = null;
     }

@@ -11,6 +11,7 @@ import {
   copyPlainText,
   describeClipboard,
   readSystemClipboard,
+  pastedContent,
   unwrapEnvelope,
   writeSystemClipboard,
   wrapInEnvelope,
@@ -61,6 +62,29 @@ function clipboardItem(types: string[], text: string): ClipboardItem {
     getType: async () => new Blob([text], { type: types[0] }),
   } as unknown as ClipboardItem;
 }
+
+describe("系统粘贴事件", () => {
+  const read = (plain: string, files: File[] = [], json = "") =>
+    pastedContent({
+      getData: (type: string) =>
+        type === "text/plain" ? plain : type === CLIPBOARD_MIME ? json : "",
+      files,
+    } as unknown as DataTransfer);
+
+  it("优先识别图形信封和自定义格式，不粘贴签名摘要", () => {
+    const expected = { kind: "elements", json: JSON_WITH_TEXT };
+    expect(read(wrapInEnvelope(JSON_WITH_TEXT))).toEqual(expected);
+    expect(read(describeClipboard(JSON_WITH_TEXT), [], JSON_WITH_TEXT)).toEqual(expected);
+    expect(read(describeClipboard(JSON_WITH_TEXT))).toBeNull();
+  });
+
+  it("保留外部文本的换行和系统图片文件，忽略不支持的附件", () => {
+    const file = new File(["abc"], "photo.png", { type: "image/png" });
+    expect(read("甲\r\n乙", [file])).toEqual({ kind: "text", text: "甲\n乙" });
+    expect(read("", [file])).toEqual({ kind: "image", file });
+    expect(read("", [new File(["abc"], "other.txt")])).toBeNull();
+  });
+});
 
 describe("systemClipboard · 信封与摘要", () => {
   it("信封往返保留原文；不是信封、坏掉的 Base64 都认不出来", () => {
@@ -226,6 +250,59 @@ describe("systemClipboard · 同步引擎剪贴板", () => {
     vi.unstubAllGlobals();
     Reflect.deleteProperty(navigator, "clipboard");
     exportMock.mockReset();
+  });
+
+  function webKitClipboard() {
+    let written: string | undefined;
+    installClipboardItem([]);
+    const clipboard = installClipboard({
+      write: vi.fn(async ([item]: { items: Record<string, Promise<Blob>> }[]) => {
+        const blob = await item.items["text/plain"];
+        written = await blob.text();
+      }),
+    });
+    return { clipboard, contents: () => written };
+  }
+
+  it("桌面 WebKit 先请求写入，旧内容等本次复制成功后才被替换", async () => {
+    const { clipboard, contents } = webKitClipboard();
+    exportMock.mockResolvedValue(JSON_WITH_TEXT);
+    let confirm!: (ok: boolean) => void;
+    const pending = new Promise<boolean>((resolve) => { confirm = resolve; });
+    const writing = copyEngineClipboardToSystem(pending, true);
+    expect(clipboard.write).toHaveBeenCalledOnce();
+    expect(exportMock).not.toHaveBeenCalled();
+    expect(contents()).toBeUndefined();
+    confirm(true);
+    await expect(writing).resolves.toBe(true);
+    expect(contents()).toBe(wrapInEnvelope(JSON_WITH_TEXT));
+  });
+
+  it("剪切失败或导出为空时不提供旧图形信封", async () => {
+    const { contents } = webKitClipboard();
+    exportMock.mockResolvedValue(JSON_WITH_TEXT);
+    await expect(copyEngineClipboardToSystem(Promise.resolve(null), true)).resolves.toBe(false);
+    expect(exportMock).not.toHaveBeenCalled();
+    exportMock.mockResolvedValue("[]");
+    await expect(copyEngineClipboardToSystem(Promise.resolve(true), true)).resolves.toBe(false);
+    expect(contents()).toBeUndefined();
+  });
+
+  it("系统写入超时后迟到的图形不能覆盖剪贴板", async () => {
+    vi.useFakeTimers();
+    try {
+      const { contents } = webKitClipboard();
+      let finish!: (json: string) => void;
+      exportMock.mockReturnValue(new Promise<string>((resolve) => { finish = resolve; }));
+      const writing = copyEngineClipboardToSystem(Promise.resolve(true), true);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await writing).toBe(false);
+      finish(JSON_WITH_TEXT);
+      await vi.runAllTimersAsync();
+      expect(contents()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("引擎剪贴板有内容：导出后写进系统剪贴板", async () => {

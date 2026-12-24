@@ -184,11 +184,26 @@ async function readPlainText(clipboard: Clipboard, deadline: Deadline): Promise<
   }
 }
 
+/** 系统粘贴事件的数据只在回调中有效，立刻取出文件或字符串。 */
+export function pastedContent(data: DataTransfer): SystemClipboardContent | null {
+  const plain = data.getData("text/plain");
+  const envelope = unwrapEnvelope(plain);
+  if (envelope !== null) return { kind: "elements", json: envelope };
+  if (plain.startsWith(CLIPBOARD_SIGNATURE)) {
+    const json = data.getData(CLIPBOARD_MIME) || data.getData(WEB_CLIPBOARD_MIME);
+    return json ? { kind: "elements", json } : null;
+  }
+  if (plain.trim()) return { kind: "text", text: plain.replace(/\r\n?/g, "\n") };
+  const file = Array.from(data.files).find(isImageFile);
+  return file ? { kind: "image", file } : null;
+}
+
 /** 先读文字。摘要、无文字或只能按条目读取时才请求完整剪贴板权限。 */
-export async function readSystemClipboard(): Promise<SystemClipboardContent | null> {
+export async function readSystemClipboard(desktopWebKit = false): Promise<SystemClipboardContent | null> {
   const clipboard = systemClipboard();
   if (!clipboard) return null;
-  const deadline = newDeadline();
+  // macOS 工具栏触发的读取需要给系统「粘贴」菜单留出确认时间。失焦仍用短时限。
+  const deadline = desktopWebKit && document.hasFocus() ? Date.now() + 8000 : newDeadline();
   const plain = await readPlainText(clipboard, deadline);
   if (plain !== null) {
     const envelope = unwrapEnvelope(plain);
@@ -223,18 +238,44 @@ export async function readSystemClipboard(): Promise<SystemClipboardContent | nu
   return { kind: "text", text: plain.replace(/\r\n?/g, "\n") };
 }
 
-/**
- * 复制 / 剪切之后调用：把引擎剪贴板里的东西（`clipboard_export`）写进系统剪贴板。
- * 引擎剪贴板是空的、或任何一步出错，都只返回 false。
- */
-export async function copyEngineClipboardToSystem(): Promise<boolean> {
+/** 等待这一次的剪切或复制成功，失败时不导出上一份内容。 */
+async function copiedElements(pending: Promise<unknown>): Promise<string | null> {
   try {
+    if (!(await pending)) return null;
     const json = await clipboardExport();
-    if (!json || json === "[]") return false;
-    return await writeSystemClipboard(json);
+    return json && json !== "[]" ? json : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function copyEngineClipboardToSystem(
+  pending: Promise<unknown> = Promise.resolve(true),
+  desktopWebKit = false,
+): Promise<boolean> {
+  const elements = copiedElements(pending);
+  const clipboard = systemClipboard();
+  if (desktopWebKit && clipboard?.write && typeof ClipboardItem !== "undefined") {
+    // WKWebView 在 IPC 返回后已经丢失用户激活。先在点击栈内 write，由 Promise 补齐信封。
+    const deadline = newDeadline();
+    const text = withinTimeout(() => elements, null, deadline).then((json) => {
+      if (!json) throw new Error("Clipboard data unavailable");
+      return new Blob([wrapInEnvelope(json)], { type: "text/plain" });
+    });
+    // 构造器同步拒绝 Promise 时，也要接住稍后到达的失败。
+    void text.catch(() => undefined);
+    try {
+      const item = new ClipboardItem({ "text/plain": text });
+      return await withinTimeout(async () => {
+        await clipboard.write([item]);
+        return true;
+      }, false, deadline);
+    } catch {
+      return false;
+    }
+  }
+  const json = await elements;
+  return json ? writeSystemClipboard(json) : false;
 }
 
 /** 识别结果按纯文本复制，不改引擎里的图形剪贴板。 */
