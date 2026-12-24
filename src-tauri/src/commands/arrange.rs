@@ -2,8 +2,7 @@
 //! （含与系统剪贴板互通的导出 / 导入）、页面操作、连接线插入。全部返回场景快照；改到文档的
 //! 命令随后自动保存草稿。
 //!
-//! 操作对象一律是「当前选择集里未锁定的元素」；选中集在命令层已经扩展成整组，
-//! 所以对组内任何一个成员的操作都作用到整组（`plan_arrange` 自己还会再扩一次，兜底程序设的选择集）。
+//! 微调和指针拖动按当前选区移动，允许组内编辑。其他排列操作在命令层扩展到整组。
 //! 对齐、分布、层级调整把组合当一个单元：外接框取全体成员的，整组一起动。
 //! 层级调整与取消组合遇到组里有锁定成员时整组不动（锁定的元素不跟着走）。
 //! 对齐可以相对页面（单选也能用）；只选了锁定元素时排列操作是空变更、不报错。
@@ -24,7 +23,7 @@ use crate::commands::edit::{
 };
 use crate::commands::{
     active_page, commit_autosave, commit_change, commit_change_as, commit_change_with,
-    editor_of_mut, expand_groups, scene_snapshot,
+    editor_of_mut, expand_bulk_selection, scene_snapshot,
 };
 use crate::engine::dto::{
     ArrangeAction, ArrangeRequest, ArrangeTarget, ClipboardAction, ClipboardImportRequest,
@@ -74,8 +73,8 @@ pub fn handle_selection_all(state: &mut EngineState, req: SceneRequest) -> AppRe
             })
             .map(|element| element.base().id.clone())
             .collect();
-        let selection = expand_groups(page, &ids);
-        editor.selection = selection;
+        // 全页已经逐个过滤，无需再按组查一次。
+        editor.selection = ids;
     }
     scene_snapshot(state, req.zoom)
 }
@@ -134,7 +133,11 @@ pub fn handle_selection_by_kind(
             })
             .map(|element| element.base().id.clone())
             .collect();
-        editor.selection = expand_groups(page, &ids);
+        editor.selection = if req.nested.unwrap_or(false) {
+            ids
+        } else {
+            expand_bulk_selection(page, &ids)
+        };
     }
     scene_snapshot(state, req.zoom)
 }
@@ -526,26 +529,25 @@ fn plan_arrange(
     page: &Page,
     action: ArrangeAction,
 ) -> AppResult<(ops::ChangeSet, Option<String>)> {
-    // 选择集先扩成整组：拾取时已经扩过，这里是兜底——程序设的、只含某个成员的选择集
-    // 也要让排列作用到整组
-    let selected = expanded_selection(page, editor);
-    let all_ids: HashSet<&str> = selected.iter().map(String::as_str).collect();
-    let movable: Vec<Element> = page
-        .elements
-        .iter()
-        .filter(|element| {
-            // 在锁定的层里的、藏着的元素不算可动
-            let base = element.base();
-            all_ids.contains(&base.id.as_str())
-                && !layers::is_locked(page, element)
-                && !layers::is_hidden(page, element)
-        })
-        .cloned()
-        .collect();
-    let movable = if matches!(action, ArrangeAction::Nudge { .. }) {
-        crate::engine::containers::with_contents(page, movable)
+    // 微调与拖动一样尊重组内选区。其余排列命令按整组执行。
+    let selected = if matches!(action, ArrangeAction::Nudge { .. }) {
+        editor.selection.clone()
     } else {
-        movable
+        expanded_selection(page, editor)
+    };
+    let all_ids: HashSet<&str> = selected.iter().map(String::as_str).collect();
+    let movable = if matches!(action, ArrangeAction::Nudge { .. }) {
+        super::edit::moving_selection(page, editor)
+    } else {
+        page.elements
+            .iter()
+            .filter(|element| {
+                all_ids.contains(element.base().id.as_str())
+                    && !layers::is_locked(page, element)
+                    && !layers::is_hidden(page, element)
+            })
+            .cloned()
+            .collect()
     };
     let movable_ids: Vec<&str> = movable
         .iter()
@@ -1020,7 +1022,7 @@ fn plan_arrange(
     Ok((change, merge_key))
 }
 
-/// 选择集扩成整组之后、当前页上还有的元素 id（页面顺序）。排列一律以它为准。
+/// 整组排列用的当前页元素 id（页面顺序）。
 fn expanded_selection(page: &Page, editor: &Editor) -> Vec<String> {
     super::expand_groups_where(page, &editor.selection, |element| {
         !layers::is_hidden(page, element)
@@ -2665,15 +2667,110 @@ mod tests {
     }
 
     #[test]
-    fn arrange_reaches_the_whole_group_even_if_the_selection_holds_one_member() {
+    fn group_member_nudges_merge_by_actual_selection_and_restore_only_that_member() {
         let mut state = state_with_rects(3);
         select(&mut state, &[0, 1]);
         arrange(&mut state, ArrangeAction::Group);
-        // 选择集里只有一个成员（程序设的，没经过拾取时的整组扩展）：排列照样作用到整组
-        select(&mut state, &[1]);
+        let a = snapshot_id(&state, 0);
+        let b = snapshot_id(&state, 1);
+        let depth = history_depth(&state);
+        let member = |state: &mut EngineState, id: &String| {
+            crate::commands::edit::handle_selection_set(
+                state,
+                crate::engine::dto::SelectionSetRequest {
+                    ids: vec![id.clone()],
+                    nested: Some(true),
+                    zoom: 1.,
+                },
+            )
+            .unwrap();
+        };
+        member(&mut state, &a);
+        nudge(&mut state, 2., 0.);
+        nudge(&mut state, 3., 0.);
+        member(&mut state, &b);
+        nudge(&mut state, -1., 0.);
+        assert_eq!(xs(&state), [15., 59., 110.]);
+        assert_eq!(history_depth(&state), depth + 2);
+        for id in [&b, &a] {
+            let scene = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(scene.selection.unwrap().ids, std::slice::from_ref(id));
+        }
+        assert_eq!(xs(&state), [10., 60., 110.]);
+        for id in [&a, &b] {
+            let scene = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(scene.selection.unwrap().ids, std::slice::from_ref(id));
+        }
+        assert_eq!(xs(&state), [15., 59., 110.]);
+    }
+
+    #[test]
+    fn group_toggle_distinguishes_whole_partial_and_nested_selections() {
+        let mut state = state_with_rects(4);
+        select(&mut state, &[0, 1, 2]);
+        arrange(&mut state, ArrangeAction::Group);
+        let toggle = |state: &mut EngineState, x, nested| {
+            handle_selection_pick(
+                state,
+                PickRequest {
+                    x,
+                    y: 30.,
+                    additive: true,
+                    nested: Some(nested),
+                    zoom: 1.,
+                    cycle_after: None,
+                },
+            )
+            .unwrap()
+            .selection
+            .map(|s| s.ids)
+            .unwrap_or_default()
+        };
+        let (a, b) = (snapshot_id(&state, 0), snapshot_id(&state, 1));
+        assert!(toggle(&mut state, 30., false).is_empty());
+        assert_eq!(toggle(&mut state, 30., true), std::slice::from_ref(&a));
+        assert_eq!(toggle(&mut state, 80., false), [a.clone(), b]);
+        assert_eq!(toggle(&mut state, 80., false), [a]);
+        select(&mut state, &[0, 1, 2, 3]);
+        assert_eq!(toggle(&mut state, 80., true).len(), 3);
+        select(&mut state, &[0, 1, 2, 3]);
+        assert_eq!(toggle(&mut state, 80., false), [snapshot_id(&state, 3)]);
+    }
+
+    #[test]
+    fn bulk_selection_does_not_restore_excluded_group_members() {
+        let mut state = state_with_rects(4);
+        select(&mut state, &[0, 1, 2, 3]);
+        arrange(&mut state, ArrangeAction::Group);
+        let items = &mut state.editor.as_mut().unwrap().doc.pages[0].elements;
+        base_mut(&mut items[1]).protection.select = true;
+        base_mut(&mut items[2]).locked = true;
+        base_mut(&mut items[3]).branch_hidden = true;
+        let first = snapshot_id(&state, 0);
+        let all = handle_selection_all(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(all.selection.unwrap().ids, std::slice::from_ref(&first));
+        assert_eq!(select_kinds(&mut state, &[ElementKindTag::Shape]), [first]);
+    }
+
+    #[test]
+    fn default_selection_moves_the_group_and_reorder_always_moves_whole_units() {
+        let mut state = state_with_rects(3);
+        select(&mut state, &[0, 1]);
+        arrange(&mut state, ArrangeAction::Group);
+        let member = snapshot_id(&state, 1);
+        crate::commands::edit::handle_selection_set(
+            &mut state,
+            crate::engine::dto::SelectionSetRequest {
+                ids: vec![member],
+                nested: None,
+                zoom: 1.,
+            },
+        )
+        .unwrap();
         nudge(&mut state, 10.0, 0.0);
         assert_eq!(xs(&state), [20.0, 70.0, 110.0]);
-        // 层级：整组一起上移，越过 e2，成员保持相对顺序
+        // 即使只选中一个成员，层级仍整组一起上移，越过 e2，成员保持相对顺序
+        select(&mut state, &[1]);
         arrange(
             &mut state,
             ArrangeAction::Reorder {
@@ -4720,6 +4817,43 @@ mod tests {
         let nested = filter(&mut state, true);
         assert_eq!(nested.selection.unwrap().ids.len(), 1);
         assert_eq!(normal.history, nested.history);
+    }
+
+    #[test]
+    fn nested_type_selection_excludes_other_members_of_a_mixed_group() {
+        let mut state = state_with_rects(1);
+        let line = handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(100., 30.),
+                end: Point::new(180., 30.),
+                connector: ConnectorKind::Straight,
+                zoom: 1.,
+            },
+        )
+        .unwrap()
+        .selection
+        .unwrap()
+        .ids;
+        select(&mut state, &[0, 1]);
+        arrange(&mut state, ArrangeAction::Group);
+        assert_eq!(
+            select_kinds(&mut state, &[ElementKindTag::Connector]).len(),
+            2
+        );
+        let nested = handle_selection_by_kind(
+            &mut state,
+            SelectionKindRequest {
+                kinds: vec![ElementKindTag::Connector],
+                layer_ids: None,
+                scope: None,
+                nested: Some(true),
+                subtract: None,
+                zoom: 1.,
+            },
+        )
+        .unwrap();
+        assert_eq!(nested.selection.unwrap().ids, line);
     }
 
     fn select_kinds(

@@ -2267,7 +2267,7 @@ export function CanvasStage({
       const clicked = press;
       const member = scene?.items && sceneItem(scene.items, clicked.id);
       const withinGroup = !!member?.group_id && chosen.every(item=>item.group_id===member.group_id);
-      void session.select([clicked.id], zoom, withinGroup);
+      void session.select([clicked.id], zoom, nestedPick || withinGroup);
     }
   };
 

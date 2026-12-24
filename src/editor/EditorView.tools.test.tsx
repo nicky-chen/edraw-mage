@@ -294,6 +294,21 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     expect(mocks.getScene).toHaveBeenCalled();
   });
 
+  it("嵌套选择也适用于按类型选择", async () => {
+    await openEditor();
+    fireEvent.click(screen.getByRole("tab", { name: "视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多视图选项" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "嵌套选择" }));
+    fireEvent.click(screen.getByRole("tab", { name: "开始" }));
+    await pick("选择", "更多选择");
+    const dialog = within(screen.getByRole("dialog", { name: "按类型选择" }));
+    fireEvent.click(dialog.getByRole("checkbox", { name: "连接线" }));
+    fireEvent.click(dialog.getByRole("button", { name: "确定" }));
+    await waitFor(() =>
+      expect(mocks.selectByKind).toHaveBeenCalledWith({ kinds: ["connector"], zoom: 1, nested: true }),
+    );
+  });
+
   it("层与形状模式互斥，切换保留勾选，空条件不清除选择",async()=>{
     await openEditor();
     await pick("选择","更多选择");

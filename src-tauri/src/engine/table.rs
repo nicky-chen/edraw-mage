@@ -13,8 +13,59 @@ pub use grid::{edit, CellSpan, TableAction};
 pub use grid::{TableAggregate, TableFormat};
 
 use super::geom::Bounds;
+use super::layers;
+use super::model::{Element, Page};
 use super::theme::{parse_color, tint_shade, Theme};
 use crate::error::{AppError, AppResult};
+use std::collections::HashSet;
+
+fn grid_id(element: &Element) -> Option<&str> {
+    match element {
+        Element::Shape(s) if s.table_cell.is_some() => s.base.group_id.as_deref(),
+        _ => None,
+    }
+}
+
+/// 单格可改内容和样式。平移按整表取对象，不能把锁住的格子留在原地。
+pub(crate) fn movement(page: &Page, selected: Vec<Element>) -> Vec<Element> {
+    if !selected.iter().any(|e| grid_id(e).is_some()) {
+        return selected;
+    }
+    let groups: HashSet<_> = selected.iter().filter_map(grid_id).collect();
+    let ids: HashSet<_> = selected.iter().map(|e| &e.base().id).collect();
+    let blocked: HashSet<_> = page
+        .elements
+        .iter()
+        .filter(|e| layers::is_locked(page, e) || layers::is_hidden(page, e))
+        .filter_map(grid_id)
+        .collect();
+    page.elements
+        .iter()
+        .filter(|e| match grid_id(e) {
+            Some(id) => groups.contains(id) && !blocked.contains(id),
+            None => ids.contains(&e.base().id),
+        })
+        .cloned()
+        .collect()
+}
+
+/// 不允许用局部选框单独缩放或旋转表中的某几格。
+pub(crate) fn partial_grid<'a>(
+    page: &Page,
+    selected: impl Iterator<Item = &'a Element> + Clone,
+) -> bool {
+    let groups: HashSet<_> = selected.clone().filter_map(grid_id).collect();
+    if groups.is_empty() {
+        return false;
+    }
+    let ids: HashSet<_> = selected.map(|e| &e.base().id).collect();
+    page.elements.iter().any(|e| {
+        grid_id(e).is_some_and(|id| groups.contains(id))
+            && (!ids.contains(&e.base().id)
+                || layers::is_locked(page, e)
+                || layers::is_hidden(page, e))
+    })
+}
 
 /// 行列数的合法范围：1–20。
 pub const MIN_SIZE: u32 = 1;

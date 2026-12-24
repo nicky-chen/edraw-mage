@@ -301,6 +301,101 @@ mod tests {
     }
 
     #[test]
+    fn partial_table_selection_keeps_grid_intact_on_drag_copy_and_nudge() {
+        use crate::commands::edit::{
+            handle_gesture_begin, handle_gesture_end, handle_selection_set,
+        };
+        use crate::engine::dto::{
+            GestureBeginRequest, GestureKind, GesturePoint, SelectionSetRequest,
+        };
+        let mut state = state();
+        let initial = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+        let whole = initial.selection.unwrap();
+        assert!(whole.resizable && whole.rotatable);
+        let select = |state: &mut EngineState| {
+            handle_selection_set(
+                state,
+                SelectionSetRequest {
+                    ids: vec![whole.ids[0].clone()],
+                    nested: Some(true),
+                    zoom: 1.,
+                },
+            )
+            .unwrap()
+            .selection
+            .unwrap()
+        };
+        let cell = select(&mut state);
+        assert!(!cell.resizable && !cell.rotatable);
+        for kind in [
+            GestureKind::Rotate,
+            GestureKind::Resize {
+                handle: crate::engine::geom::handles::Handle::Se,
+            },
+        ] {
+            let scene = handle_gesture_begin(
+                &mut state,
+                GestureBeginRequest {
+                    kind,
+                    x: 60.,
+                    y: 50.,
+                    zoom: 1.,
+                    copy: None,
+                },
+            )
+            .unwrap();
+            assert!(scene.gesture_token.is_none());
+        }
+        handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Move,
+                x: 60.,
+                y: 50.,
+                zoom: 1.,
+                copy: Some(true),
+            },
+        )
+        .unwrap();
+        let copy = handle_gesture_end(
+            &mut state,
+            GesturePoint {
+                x: 310.,
+                y: 50.,
+                shift: false,
+                zoom: 1.,
+                alt: None,
+                snap: Some(false),
+            },
+        )
+        .unwrap();
+        assert_eq!(copy.items.len(), 8);
+        assert_eq!(copy.selection.unwrap().ids.len(), 4);
+        assert_ne!(copy.items[0].group_id, copy.items[4].group_id);
+        for (a, b) in copy.items[..4].iter().zip(&copy.items[4..]) {
+            assert_eq!(a.table_cell, b.table_cell);
+            assert_eq!(a.x + 250., b.x);
+        }
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        select(&mut state);
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        if let Element::Shape(cell) = &mut page.elements[3] {
+            cell.base.locked = true;
+        }
+        let moved = crate::commands::arrange::handle_arrange(
+            &mut state,
+            crate::engine::dto::ArrangeRequest {
+                zoom: 1.,
+                action: crate::engine::dto::ArrangeAction::Nudge { dx: 10., dy: 3. },
+            },
+        )
+        .unwrap();
+        for (a, b) in moved.items.iter().zip(initial.items) {
+            assert_eq!((a.x, a.y), (b.x, b.y));
+        }
+    }
+
+    #[test]
     fn range_operations_expand_single_selection_and_keep_history_atomic() {
         use table::{TableAction::*, TableAggregate::*};
         let mut state = state();

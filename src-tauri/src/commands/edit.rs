@@ -218,12 +218,15 @@ pub fn handle_selection_set(
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
+        let requested: std::collections::HashSet<_> = req.ids.iter().collect();
+        let found: std::collections::HashMap<_, _> = page
+            .elements
+            .iter()
+            .filter(|e| requested.contains(&e.base().id))
+            .map(|e| (&e.base().id, e))
+            .collect();
         for id in &req.ids {
-            match page
-                .elements
-                .iter()
-                .find(|element| element.base().id == *id)
-            {
+            match found.get(id) {
                 // 藏着的层里的元素点不到，也选不中
                 Some(element) if layers::is_hidden(page, element) => {
                     return Err(AppError::NotFound(format!(
@@ -235,14 +238,17 @@ pub fn handle_selection_set(
             }
         }
         editor.selection = if req.nested.unwrap_or(false) {
-            let requested: std::collections::HashSet<_> = req.ids.iter().collect();
             page.elements
                 .iter()
                 .filter(|e| requested.contains(&e.base().id) && !e.base().protection.select)
                 .map(|e| e.base().id.clone())
                 .collect()
         } else {
-            expand_groups(page, &req.ids)
+            // 显式指定的对象可以用于解除保护，但不连带选入受保护的同组成员。
+            super::expand_groups_where(page, &req.ids, |e| {
+                !layers::is_hidden(page, e)
+                    && (!e.base().protection.select || requested.contains(&e.base().id))
+            })
         };
     }
     scene_snapshot(state, req.zoom)
@@ -382,28 +388,36 @@ fn pick_selection(editor: &mut Editor, req: &PickRequest) -> AppResult<()> {
         }
         match hit_id {
             Some(id) => {
-                // 组里的成员等于整组：点一个成员就是选整组。选区已经在这个组里面时再点一个
-                // 成员，就是进到组里只选那个成员——二次点击进组。嵌套选择模式下不扩组：
-                // 点到哪个成员就只选它
                 let members = if editor.graph.borrow().independent(page)
                     || req.nested.unwrap_or(false)
-                    || selection_inside_the_group_of(page, &editor.selection, &id)
                 {
                     vec![id.clone()]
                 } else {
-                    expand_groups(page, std::slice::from_ref(&id))
+                    let group = expand_groups(page, std::slice::from_ref(&id));
+                    // 已选整组时，普通点击进入组内，加选键一次移除整组。
+                    // 组内部分选中时仍可逐个增减。
+                    let selected: std::collections::HashSet<_> = editor.selection.iter().collect();
+                    let inside = !selected.is_empty()
+                        && selected.len() <= group.len()
+                        && group.iter().filter(|m| selected.contains(m)).count() == selected.len();
+                    if inside && (!req.additive || selected.len() < group.len()) {
+                        vec![id.clone()]
+                    } else {
+                        group
+                    }
                 };
                 if req.additive {
                     if editor.selection.contains(&id) {
+                        let remove: std::collections::HashSet<_> = members.into_iter().collect();
                         editor
                             .selection
-                            .retain(|selected| !members.contains(selected));
+                            .retain(|selected| !remove.contains(selected));
                     } else {
-                        for member in members {
-                            if !editor.selection.contains(&member) {
-                                editor.selection.push(member);
-                            }
-                        }
+                        let selected: std::collections::HashSet<_> =
+                            editor.selection.iter().collect();
+                        let mut added = members;
+                        added.retain(|member| !selected.contains(member));
+                        editor.selection.extend(added);
                     }
                 } else {
                     editor.selection = members;
@@ -417,23 +431,6 @@ fn pick_selection(editor: &mut Editor, req: &PickRequest) -> AppResult<()> {
         }
     }
     Ok(())
-}
-
-/// 选区是不是已经落在 `id` 所在的组里面：`id` 属于某个组，且当前选中的（非空）全是这个组的成员。
-fn selection_inside_the_group_of(page: &Page, selection: &[String], id: &str) -> bool {
-    let group_of = |element_id: &str| {
-        page.elements
-            .iter()
-            .find(|element| element.base().id == element_id)
-            .and_then(|element| element.base().group_id.clone())
-    };
-    let Some(group) = group_of(id) else {
-        return false;
-    };
-    !selection.is_empty()
-        && selection
-            .iter()
-            .all(|selected| group_of(selected).is_some_and(|other| other == group))
 }
 
 pub fn handle_selection_marquee(
@@ -487,7 +484,7 @@ fn lasso_selection(page: &Page, points: &[Point], nested: bool) -> Vec<String> {
     if nested {
         hits
     } else {
-        expand_groups(page, &hits)
+        super::expand_bulk_selection(page, &hits)
     }
 }
 
@@ -516,7 +513,7 @@ fn marquee_selection(page: &Page, rect: Bounds, contains: bool, nested: bool) ->
     if nested {
         hit
     } else {
-        expand_groups(page, &hit)
+        super::expand_bulk_selection(page, &hit)
     }
 }
 
@@ -608,14 +605,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     // 拖动复制：选中的原地留一份副本（钉在元素上的连接线也复制，并改钉到
                     // 副本上），之后拖的是副本
                     let originals = if let Some(page) = copy_page {
-                        duplicate_in_place(
-                            editor,
-                            &page,
-                            &crate::engine::containers::with_contents(
-                                &page,
-                                movable_selected(&page, editor),
-                            ),
-                        )?
+                        duplicate_in_place(editor, &page, &moving_selection(&page, editor))?
                     } else {
                         originals
                     };
@@ -639,9 +629,10 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 // 选了多个时整组缩放：形状与文本改几何，连接线的自由端点与拐点跟着映射走；
                 // 只选了连接线（没有形状 / 文本）就没有可拖的缩放手柄
                 let originals = movable_selected(page, editor);
-                let resizable = originals
-                    .iter()
-                    .any(|element| !matches!(element, Element::Connector(_)));
+                let resizable = !crate::engine::table::partial_grid(page, originals.iter())
+                    && originals
+                        .iter()
+                        .any(|element| !matches!(element, Element::Connector(_)));
                 if !resizable {
                     None
                 } else {
@@ -674,7 +665,10 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     .collect();
                 let center = union_bounds(&presented(page, &movable)).map(|bounds| bounds.center());
                 match center {
-                    Some(center) if !originals.is_empty() => {
+                    Some(center)
+                        if !originals.is_empty()
+                            && !crate::engine::table::partial_grid(page, originals.iter()) =>
+                    {
                         begin_history_gesture(editor)?;
                         Some(Gesture::Rotate {
                             center,
@@ -1408,14 +1402,19 @@ pub(crate) fn after_history_step(editor: &mut Editor, applied: Option<ops::Chang
             .iter()
             .all(|page| page.before.is_some() && page.after.is_some());
     if change.page_id.is_some() {
-        let existing: Vec<String> = change
+        // 只恢复本步实际改动的可见成员，避免下一次微调误动整组。
+        let changed: std::collections::HashSet<_> = change
             .elements
             .iter()
             .filter(|element| element.after.is_some())
-            .filter(|element| page.elements.iter().any(|e| e.base().id == element.id))
-            .map(|element| element.id.clone())
+            .map(|element| &element.id)
             .collect();
-        editor.selection = crate::commands::expand_groups(page, &existing);
+        editor.selection = page
+            .elements
+            .iter()
+            .filter(|e| changed.contains(&e.base().id) && !layers::is_hidden(page, e))
+            .map(|e| e.base().id.clone())
+            .collect();
     } else if in_place {
         // 留在页上、看得见的选中元素照旧选中（撤回到隐藏层的自然出局）
         editor.selection.retain(|id| {
@@ -1434,7 +1433,7 @@ pub(crate) fn after_structural_change(editor: &mut Editor) {
         .doc
         .active_page
         .min(editor.doc.pages.len().saturating_sub(1));
-    let existing: Vec<String> = active_page(editor)
+    let existing: std::collections::HashSet<String> = active_page(editor)
         .map(|page| {
             page.elements
                 .iter()
@@ -1565,8 +1564,13 @@ pub(crate) fn can_translate_line(
         && moving.contains(b.as_str())
 }
 
-fn movable_for_a_drag(page: &Page, editor: &Editor) -> Vec<Element> {
+pub(crate) fn moving_selection(page: &Page, editor: &Editor) -> Vec<Element> {
     let movable = crate::engine::containers::with_contents(page, movable_selected(page, editor));
+    crate::engine::table::movement(page, movable)
+}
+
+fn movable_for_a_drag(page: &Page, editor: &Editor) -> Vec<Element> {
+    let movable = moving_selection(page, editor);
     if movable.iter().all(|e| matches!(e, Element::Connector(_))) {
         return movable;
     }

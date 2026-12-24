@@ -328,7 +328,18 @@ pub(crate) fn commit_autosave(state: &mut EngineState) -> AppResult<()> {
 /// 把选择集扩展成整组：选中组里任何一个成员等于选中整组。结果按页面顺序（绘制顺序），
 /// 没有成组的元素原样保留。
 pub(crate) fn expand_groups(page: &Page, ids: &[String]) -> Vec<String> {
-    expand_groups_where(page, ids, |_| true)
+    expand_groups_where(page, ids, |element| {
+        !crate::engine::layers::is_hidden(page, element) && !element.base().protection.select
+    })
+}
+
+/// 范围和批量选择跳过锁定对象。直接点选仍允许选中锁定对象以便解锁。
+fn expand_bulk_selection(page: &Page, ids: &[String]) -> Vec<String> {
+    expand_groups_where(page, ids, |element| {
+        !crate::engine::layers::is_hidden(page, element)
+            && !crate::engine::layers::is_locked(page, element)
+            && !element.base().protection.select
+    })
 }
 
 fn expand_groups_where(
@@ -571,8 +582,11 @@ fn scene_frame(
             boxes.iter().any(|element| element.base().protection.height),
         );
         let lock_aspect = boxes.iter().any(|element| element.base().protection.aspect);
-        let resizable =
-            !boxes.is_empty() && !(lock_w && lock_h) && !(lock_aspect && (lock_w || lock_h));
+        let partial_grid = crate::engine::table::partial_grid(page, selected.iter().copied());
+        let resizable = !partial_grid
+            && !boxes.is_empty()
+            && !(lock_w && lock_h)
+            && !(lock_aspect && (lock_w || lock_h));
         if lock_w || lock_h {
             geometry.handles.retain(|handle| match handle.handle {
                 Handle::N | Handle::S => lock_w && !lock_h,
@@ -588,8 +602,8 @@ fn scene_frame(
             .filter(|element| !element.base().locked)
             .cloned()
             .collect();
-        let rotatable =
-            (0..movable.len()).any(unit_permissions(&movable, ProtectionAspect::Rotation));
+        let rotatable = !partial_grid
+            && (0..movable.len()).any(unit_permissions(&movable, ProtectionAspect::Rotation));
         let (can_raise, can_lower) = if flat && selected.len() == 1 {
             let slot = graph.get(&selected[0].base().id).unwrap().0;
             (slot + 1 < page.elements.len(), slot > 0)

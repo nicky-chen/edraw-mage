@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import { chromium, webkit } from "playwright-core";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
+
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+const browser =
+  process.env.EM_BROWSER === "webkit"
+    ? await webkit.launch({ executablePath: process.env.EM_WEBKIT_EXECUTABLE })
+    : await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+try {
+  for (const native of [false, true]) {
+    await withBridge(":memory:", async (call, url) => {
+      if (!native) await useSvgFixture(call);
+      const title = "组内编辑验收";
+      const doc = await call("doc_new", { title });
+      const x = Math.round(doc.page.width / 2);
+      const y = Math.round(doc.page.height / 2);
+      const ids = [];
+      for (const offset of [-210, -90, 90, 210]) {
+        const scene = await call("element_insert", {
+          shape: "rectangle",
+          x: x + offset - 40,
+          y: y - 28,
+          width: 80,
+          height: 56,
+          zoom: 1,
+          exact: true,
+        });
+        ids.push(scene.selection.ids[0]);
+      }
+      const [a, b, c, d] = ids;
+      for (const pair of [
+        [a, b],
+        [c, d],
+      ]) {
+        await call("selection_set", { ids: pair, zoom: 1 });
+        await call("arrange", { action: { kind: "group" }, zoom: 1 });
+      }
+      await call("table_insert", {
+        rows: 2,
+        cols: 2,
+        header: false,
+        x: x - 80,
+        y: y - 186,
+        width: 160,
+        height: 112,
+        zoom: 1,
+      });
+      const before = await call("selection_set", { ids: [], zoom: 1 });
+      const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1560, height: 960 } });
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
+      p.setDefaultTimeout(7000);
+      await p.goto(url);
+      await p.getByRole("tab", { name: title, exact: true }).click();
+      const paper = p.locator("[data-canvas=page]");
+      await paper.waitFor();
+      if (native)
+        await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+      const point = (item, dy = 0) =>
+        paper.evaluate(
+          (el, xy) => {
+            const pt = new DOMPoint(...xy).matrixTransform(el.getScreenCTM());
+            return [pt.x, pt.y];
+          },
+          [item.x + 40, item.y + 28 + dy],
+        );
+      const act = async (cmd, fn) => {
+        const [r] = await Promise.all([
+          p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+          fn(),
+        ]);
+        assert(r.ok(), await r.text());
+        await p.evaluate(
+          () =>
+            new Promise((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => done(true))),
+            ),
+        );
+        return r.json();
+      };
+      const key = (cmd, keys) => act(cmd, () => p.keyboard.press(keys));
+      const select = async (item, expected, cmd = "selection_pick", shift = false) => {
+        if (shift) await p.keyboard.down("Shift");
+        const s = await act(cmd, async () => p.mouse.click(...(await point(item))));
+        if (shift) await p.keyboard.up("Shift");
+        assert.deepEqual(s.selection?.ids ?? [], expected);
+      };
+      const drag = async (item, cancel = false) => {
+        await p.mouse.move(...(await point(item)));
+        await p.mouse.down();
+        await act("gesture_begin", async () =>
+          p.mouse.move(...(await point(item, 54)), { steps: 8 }),
+        );
+        if (!cancel) return act("gesture_end", () => p.mouse.up());
+        const s = await key("gesture_cancel", "Escape");
+        await p.mouse.up();
+        return s;
+      };
+      const positions = (s) => s.items.map((i) => [i.x, i.y]);
+      const first = before.items[0];
+      await select(first, [a, b]);
+      await select(first, [], "selection_pick", true);
+      await select(first, [a, b]);
+      const whole = await drag(first);
+      assert.deepEqual(whole.selection.ids, [a, b]);
+      assert(whole.items[0].y > first.y);
+      assert.equal(whole.items[0].y, whole.items[1].y);
+      assert.deepEqual(positions(whole).slice(2), positions(before).slice(2));
+      await select(whole.items[0], [a], "selection_set");
+      const step = await key("arrange", "ArrowRight");
+      assert.equal(step.items[0].x, first.x + 1);
+      assert.deepEqual(positions(step).slice(1), positions(whole).slice(1));
+      const back = await key("undo", mod + "+z");
+      assert.deepEqual(back.selection.ids, [a]);
+      assert.deepEqual(positions(back), positions(whole));
+      const redone = await key("redo", mod + "+Shift+z");
+      assert.deepEqual(redone.selection.ids, [a]);
+      assert.deepEqual(positions(redone), positions(step));
+      const cancel = await drag(step.items[0], true);
+      assert.deepEqual(positions(cancel), positions(step));
+      assert.deepEqual(cancel.selection.ids, [a]);
+      assert.deepEqual(cancel.history, step.history);
+      const one = await drag(step.items[0]);
+      assert(one.items[0].y > step.items[0].y);
+      assert.deepEqual(positions(one).slice(1), positions(step).slice(1));
+      await p.getByRole("tab", { name: "视图", exact: true }).click();
+      await p.getByRole("button", { name: "更多视图选项" }).click();
+      await p.getByRole("menuitemcheckbox", { name: "嵌套选择" }).click();
+      await p.getByRole("tab", { name: "开始", exact: true }).click();
+      await select(one.items[2], [a, c], "selection_pick", true);
+      await select(one.items[2], [c], "selection_set");
+      const cell = one.items[4];
+      await select(cell, [cell.id]);
+      const grid = await key("arrange", "ArrowRight");
+      assert.deepEqual(grid.selection.ids, [cell.id]);
+      assert.equal(grid.selection.resizable, false);
+      assert.equal(grid.selection.rotatable, false);
+      assert.deepEqual(
+        positions(grid).slice(4),
+        positions(one)
+          .slice(4)
+          .map(([x, y]) => [x + 1, y]),
+      );
+      const moved = await drag(grid.items[4]);
+      const delta = moved.items[4].y - grid.items[4].y;
+      assert(delta > 0);
+      assert.deepEqual(
+        positions(moved).slice(4),
+        positions(grid)
+          .slice(4)
+          .map(([x, y]) => [x, y + delta]),
+      );
+      assert.deepEqual(positions(moved).slice(0, 4), positions(one).slice(0, 4));
+      assert.deepEqual(positions(await key("undo", mod + "+z")), positions(grid));
+      assert.deepEqual(errors, []);
+      await p.close();
+      console.log(
+        process.env.EM_BROWSER,
+        native ? "GPU" : "SVG",
+        "组内选择、整组与单体拖动、微调、撤销重做、取消、跨组收窄和表格整体移动通过",
+      );
+    });
+  }
+} finally {
+  await browser.close();
+}
