@@ -169,14 +169,43 @@ impl Database {
             .optional()?)
     }
     pub fn linked_document(&self, path: &str) -> AppResult<Option<String>> {
-        Ok(self
+        let direct = self
             .conn
             .query_row(
                 "SELECT document_id FROM project_paths WHERE path=?1",
                 [path],
                 |r| r.get(0),
             )
-            .optional()?)
+            .optional()?;
+        if direct.is_some() {
+            return Ok(direct);
+        }
+
+        // 路径文本不同仍可能是同一个文件。对文件尚不存在的路径也检查父目录别名。
+        let target = std::path::Path::new(path);
+        let file = same_file::Handle::from_path(target).ok();
+        let parent = target.parent().and_then(|p| p.canonicalize().ok());
+        if file.is_none() && parent.is_none() {
+            return Ok(None);
+        }
+        let mut stmt = self
+            .conn
+            .prepare("SELECT document_id,path FROM project_paths")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let saved = std::path::PathBuf::from(row.get::<_, String>(1)?);
+            let same_path = parent.is_some()
+                && saved.file_name() == target.file_name()
+                && saved.parent().and_then(|p| p.canonicalize().ok()) == parent;
+            if same_path
+                || file
+                    .as_ref()
+                    .is_some_and(|f| same_file::Handle::from_path(&saved).as_ref().ok() == Some(f))
+            {
+                return Ok(Some(row.get(0)?));
+            }
+        }
+        Ok(None)
     }
     pub fn link_project(&mut self, id: &str, path: &str, bytes: &[u8]) -> AppResult<()> {
         let tx = self.conn.transaction()?;
@@ -319,4 +348,37 @@ fn recovery_dismissal_preserves_originals_and_rolls_back_stale_batches() {
     assert_eq!(rows[3].title, "two");
     assert_eq!(rows[3].id, current.id);
     assert_eq!(db.latest_open_document().unwrap().unwrap().id, current.id);
+}
+
+#[test]
+fn linked_project_aliases_preserve_the_owner_and_ignore_unrelated_names() {
+    use crate::engine::model::PageSize;
+    let mut db = Database::open_in_memory().unwrap();
+    let doc = Document::new("工程", PageSize::A4_LANDSCAPE);
+    db.insert_document(&doc, "blank").unwrap();
+    let dir = std::env::temp_dir().join(new_id());
+    std::fs::create_dir(&dir).unwrap();
+    let original = dir.join("original.emage");
+    let alias = dir.join("alias.emage");
+    std::fs::write(&original, b"original").unwrap();
+    std::fs::hard_link(&original, &alias).unwrap();
+    db.link_project(&doc.id, &original.to_string_lossy(), b"snapshot")
+        .unwrap();
+    let owner = |p: &std::path::Path| db.linked_document(&p.to_string_lossy()).unwrap();
+    assert_eq!(owner(&alias), Some(doc.id.clone()));
+    let sub = dir.join("nested");
+    std::fs::create_dir(&sub).unwrap();
+    let other = sub.join("original.emage");
+    std::fs::write(&other, b"other").unwrap();
+    assert_eq!(owner(&other), None);
+    #[cfg(unix)]
+    {
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        assert_eq!(owner(&link.join("original.emage")), Some(doc.id.clone()));
+    }
+    std::fs::remove_file(&original).unwrap();
+    assert_eq!(owner(&sub.join("../original.emage")), Some(doc.id.clone()));
+    assert_eq!(owner(&alias), None);
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -927,6 +927,7 @@ dependencies = [
  "rfd",
  "roxmltree 0.21.3",
  "rusqlite",
+ "same-file",
  "serde",
  "serde_json",
  "tauri",

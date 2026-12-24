@@ -9,6 +9,7 @@ import { ProjectPassword } from "./ProjectPassword";
 import { protectProject, unlockProject } from "@/lib/protectedProject";
 import { Button } from "./ui/button";
 
+type SaveTarget = { id: string; proceed?: () => void };
 type Row = Extract<ProjectReply, { kind: "records" }>["rows"][number];
 type Projects = {
   save: (saveAs?: boolean) => void;
@@ -43,7 +44,8 @@ export function useProjectFiles(
 ) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string; retry?: SaveTarget } | null>(null);
+  const [saving, setSaving] = useState(false);
   const [protection, setProtection] = useState<{ id: string } | { data: string } | null>(null);
   const [manager, setManager] = useState<"templates" | "versions" | null>(null);
   const [restoring, setRestoring] = useState(false);
@@ -51,7 +53,7 @@ export function useProjectFiles(
     null,
   );
   const report = useCallback(
-    (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
+    (e: unknown) => setError({ message: e instanceof Error ? e.message : String(e) }),
     [],
   );
   const adopt = (reply: ProjectReply) => {
@@ -69,16 +71,37 @@ export function useProjectFiles(
         ["drawio:style", t("project.drawioStyle")],
         ["drawio:edge", t("project.drawioEdge")],
       ]);
-      setError(
+      report(
         [t("project.warnings"), ...reply.warnings.map((key) => messages.get(key) ?? key)].join(" "),
       );
     }
   };
+  const writeProject = useCallback(
+    async (target: SaveTarget, saveAs: boolean) => {
+      setSaving(true);
+      try {
+        const saved = await saveProject(target.id, saveAs);
+        setError(null);
+        if (saved && target.proceed) {
+          setPending(null);
+          target.proceed();
+        }
+      } catch (e) {
+        setError({
+          message: e instanceof Error ? e.message : String(e),
+          retry: isTauri() ? target : undefined,
+        });
+      } finally {
+        setSaving(false);
+      }
+    },
+    [],
+  );
   const save = useCallback(
     (saveAs = false) => {
-      if (scene) void saveProject(scene.doc.id, saveAs).catch(report);
+      if (scene) void writeProject({ id: scene.doc.id }, saveAs);
     },
-    [scene, report],
+    [scene, writeProject],
   );
   const pick = (copy: boolean) => {
     if (!copy && isTauri()) void project({ kind: "open" }).then(adopt).catch(report);
@@ -100,12 +123,10 @@ export function useProjectFiles(
     },
     [report],
   );
-  async function decide(write: boolean) {
+  async function discard() {
     if (!pending) return;
     try {
-      if (write) {
-        if (!(await saveProject(pending.id, false))) return;
-      } else await project({ kind: "discard", id: pending.id });
+      await project({ kind: "discard", id: pending.id });
       pending.proceed();
       setPending(null);
     } catch (e) {
@@ -153,7 +174,7 @@ export function useProjectFiles(
     files,
     beforeClose,
     report,
-    saveTab: (id: string) => saveProject(id, true),
+    saveTab: (id: string) => writeProject({ id }, true),
     dialogs: (
       <>
         <input
@@ -166,7 +187,7 @@ export function useProjectFiles(
             e.target.value = "";
             if (!file) return;
             if (file.size > 50 * 1024 * 1024) {
-              setError(t("project.tooLarge"));
+              report(t("project.tooLarge"));
               return;
             }
             const reader = new FileReader();
@@ -174,7 +195,7 @@ export function useProjectFiles(
               void project({ kind: "import", data: String(reader.result).split(",")[1] ?? "" })
                 .then(adopt)
                 .catch(report);
-            reader.onerror = () => setError(t("project.readError"));
+            reader.onerror = () => report(t("project.readError"));
             reader.readAsDataURL(file);
           }}
         />
@@ -196,16 +217,16 @@ export function useProjectFiles(
           </Modal>
         )}
         {pending && (
-          <Modal title={pending.title} onClose={() => setPending(null)} className="w-96">
+          <Modal title={pending.title} onClose={() => !saving && setPending(null)} className="w-96">
             <p className="p-5 text-sm">{t("project.unsaved")}</p>
             <div className="flex justify-end gap-2 p-4">
-              <Button variant="outline" onClick={() => setPending(null)}>
+              <Button disabled={saving} variant="outline" onClick={() => setPending(null)}>
                 {t("common.cancel")}
               </Button>
-              <Button variant="outline" onClick={() => void decide(false)}>
+              <Button disabled={saving} variant="outline" onClick={() => void discard()}>
                 {t("project.discard")}
               </Button>
-              <Button onClick={() => void decide(true)}>{t("qat.save")}</Button>
+              <Button disabled={saving} onClick={() => void writeProject(pending, false)}>{t("qat.save")}</Button>
             </div>
           </Modal>
         )}
@@ -217,10 +238,23 @@ export function useProjectFiles(
           />
         )}
         {error && (
-          <Modal title={t("project.notice")} className="w-96" onClose={() => setError("")}>
+          <Modal title={t("project.notice")} className="w-96" onClose={() => !saving && setError(null)}>
             <p role="alert" className="max-h-72 overflow-auto break-words p-5 text-sm">
-              {error}
+              {error.message}
             </p>
+            {error.retry && (
+              <div className="flex justify-end gap-2 p-4">
+                <Button disabled={saving} variant="outline" onClick={() => setError(null)}>
+                  {t("common.cancel")}
+                </Button>
+                <Button
+                  disabled={saving}
+                  onClick={() => error.retry && void writeProject(error.retry, true)}
+                >
+                  {t("qat.fileMenu.saveAs")}
+                </Button>
+              </div>
+            )}
           </Modal>
         )}
       </>

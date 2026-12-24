@@ -522,6 +522,46 @@ mod tests {
     }
 
     #[test]
+    fn missing_folder_and_read_only_folder_do_not_replace_the_original_project() {
+        use crate::engine::file_format::Project;
+        let dir = scratch_dir();
+        let path = dir.join("original.emage");
+        let project = Project {
+            doc: state_with_content().editor.unwrap().doc,
+            shows: Vec::new(),
+            assets: Default::default(),
+        };
+        let bytes = project.encode().unwrap();
+        write_file(&path, "emage", &bytes).unwrap();
+        let moved = dir.with_file_name(uuid::Uuid::new_v4().to_string());
+        std::fs::rename(&dir, &moved).unwrap();
+        assert!(write_file(&path, "emage", b"new").is_err());
+        assert!(!dir.exists());
+        std::fs::rename(&moved, &dir).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let initial = std::fs::metadata(&dir).unwrap().permissions();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+            // 特权进程可能仍能写入，以本目录实际能否创建临时文件为准。
+            let probe = dir.join("probe");
+            let denied = std::fs::File::create(&probe).is_err();
+            let retry = denied.then(|| write_file(&path, "emage", b"new"));
+            std::fs::set_permissions(&dir, initial).unwrap();
+            if let Some(result) = retry {
+                assert!(result.is_err());
+            } else {
+                std::fs::remove_file(probe).unwrap();
+            }
+        }
+        let saved = std::fs::read(&path).unwrap();
+        assert_eq!(saved, bytes);
+        assert_eq!(Project::decode(&saved).unwrap().doc, project.doc);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn failed_rename_and_read_only_destination_leave_no_part_files() {
         let dir = scratch_dir();
         let path = dir.join("old.pdf");
