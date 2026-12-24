@@ -101,6 +101,7 @@ export interface PageMenuContext {
   actions: {
     page: (action: PageAction) => void;
     transfer?: () => void;
+    save?: () => void;
     /** 进入这个标签的内联重命名。 */
     rename: () => void;
   };
@@ -581,6 +582,13 @@ export function buildPageMenu({
       disabled: false,
       onPick: actions.rename,
     },
+    ...(actions.save ? [{
+      kind: "item" as const,
+      id: "page-save",
+      label: t("transfer.savePage"),
+      disabled: false,
+      onPick: actions.save,
+    }] : []),
     ...(actions.transfer ? [{
       kind: "item" as const,
       id: "page-transfer",

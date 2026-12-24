@@ -20,6 +20,7 @@ use ts_rs::TS;
 pub enum ProjectRequest {
     SaveProtected { id: String, data: String },
     Export { id: String },
+    SavePage { id: String, page: String },
     Import { data: String },
     Open,
     Save { id: String, save_as: bool },
@@ -72,8 +73,19 @@ fn missing() -> AppError {
     AppError::NotFound("找不到文档或资源".into())
 }
 fn capture(state: &EngineState, id: &str) -> AppResult<Project> {
-    let doc = state.db.load_document(id)?.ok_or_else(missing)?;
-    let shows = state.db.load_slideshows(id)?;
+    capture_selection(state, id, None)
+}
+fn capture_selection(state: &EngineState, id: &str, page: Option<&str>) -> AppResult<Project> {
+    let mut doc = state.db.load_document(id)?.ok_or_else(missing)?;
+    let mut shows = state.db.load_slideshows(id)?;
+    if let Some(page) = page {
+        doc.pages.retain(|p| p.id == page);
+        doc.title = doc.pages.first().ok_or_else(missing)?.name.clone();
+        doc.active_page = 0;
+        // 先筛页面，再读资源。重新编号时同步裁剪放映顺序、区域并重写页内链接。
+        file_format::reidentify(&mut doc, &mut shows);
+        shows.retain(|s| !s.pages.is_empty());
+    }
     let mut assets = BTreeMap::new();
     let mut remaining = LIMIT;
     for key in file_format::references(&doc) {
@@ -145,16 +157,18 @@ fn check_name(name: &str) -> AppResult<&str> {
     }
     Ok(name)
 }
+fn file_reply(project: Project) -> AppResult<ProjectReply> {
+    Ok(ProjectReply::File {
+        data: STANDARD.encode(project.encode()?),
+        title: project.doc.title,
+    })
+}
+
 pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult<ProjectReply> {
     use ProjectRequest::*;
     Ok(match req {
-        Export { id } => {
-            let project = capture(state, &id)?;
-            ProjectReply::File {
-                data: STANDARD.encode(project.encode()?),
-                title: project.doc.title,
-            }
-        }
+        Export { id } => file_reply(capture(state, &id)?)?,
+        SavePage { id, page } => file_reply(capture_selection(state, &id, Some(&page))?)?,
         Import { data } => {
             if data.len() > LIMIT.div_ceil(3) * 4 {
                 return Err(AppError::InvalidInput("工程文件超过 50 MB".into()));
@@ -246,6 +260,26 @@ pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult
     })
 }
 
+async fn save_detached(state: &SharedState, name: &str, bytes: &[u8]) -> AppResult<ProjectReply> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .add_filter("emage", &["emage"])
+        .set_file_name(name)
+        .save_file()
+        .await
+    else {
+        return Ok(ProjectReply::Cancelled);
+    };
+    let path = super::export::with_extension(file.path(), "emage");
+    let guard = state.lock().map_err(|_| AppError::StateLock)?;
+    if guard.db.linked_document(&path.to_string_lossy())?.is_some() {
+        return Err(AppError::InvalidInput(
+            "请另选未关联原文档的副本路径".into(),
+        ));
+    }
+    super::export::write_file(&path, "emage", bytes)?;
+    Ok(ProjectReply::Done)
+}
+
 #[tauri::command]
 pub async fn project(
     state: tauri::State<'_, SharedState>,
@@ -309,23 +343,12 @@ pub async fn project(
             }
             let title = lock()?.db.load_document(&id)?.ok_or_else(missing)?.title;
             let name = format!("{}-protected.emage", title.replace(['/', '\\', ':'], "_"));
-            let Some(file) = rfd::AsyncFileDialog::new()
-                .add_filter("emage", &["emage"])
-                .set_file_name(&name)
-                .save_file()
-                .await
-            else {
-                return Ok(ProjectReply::Cancelled);
-            };
-            let path = super::export::with_extension(file.path(), "emage");
-            let guard = lock()?;
-            if guard.db.linked_document(&path.to_string_lossy())?.is_some() {
-                return Err(AppError::InvalidInput(
-                    "请另选未关联原文档的副本路径".into(),
-                ));
-            }
-            super::export::write_file(&path, "emage", &bytes)?;
-            Ok(ProjectReply::Done)
+            save_detached(&state, &name, &bytes).await
+        }
+        SavePage { id, page } => {
+            let project = capture_selection(&*lock()?, &id, Some(&page))?;
+            let name = format!("{}.emage", project.doc.title.replace(['/', '\\', ':'], "_"));
+            save_detached(&state, &name, &project.encode()?).await
         }
         Save { id, save_as } => {
             let (document, path) = {
@@ -402,4 +425,56 @@ fn tab_names_do_not_switch_the_editor_or_erase_an_empty_named_document() {
             Ok(ProjectReply::Cancelled)
         ));
     }
+}
+
+#[test]
+fn single_page_archive_is_detached_and_filters_slides_and_assets() {
+    use crate::engine::{
+        model::{BackgroundFit, BackgroundImage, Document, Page},
+        slideshow::Slideshow,
+    };
+    let mut state = EngineState::in_memory();
+    let mut doc = Document::new("源工程", crate::engine::model::PageSize::A4_LANDSCAPE);
+    doc.pages.push(Page::new("第二页", doc.pages[0].size));
+    doc.pages[0].background_image = Some(BackgroundImage {
+        asset_id: "unused".into(),
+        width: 12.,
+        height: 12.,
+        fit: BackgroundFit::Center,
+    });
+    state.db.insert_document(&doc, "blank").unwrap();
+    let id = &doc.id;
+    let a = doc.pages[0].id.clone();
+    let b = doc.pages[1].id.clone();
+    let plan = |name: &str, pages: Vec<String>| Slideshow {
+        id: name.into(),
+        name: name.into(),
+        regions: Some(vec![None; pages.len()]),
+        pages,
+    };
+    state
+        .db
+        .save_slideshows(
+            id,
+            &[
+                plan("A", vec![a.clone()]),
+                plan("B", vec![b.clone(), a, b.clone()]),
+            ],
+        )
+        .unwrap();
+    assert!(capture_selection(&state, id, Some("missing")).is_err());
+    let item = capture_selection(&state, id, Some(&b)).unwrap();
+    let result = Project::decode(&item.encode().unwrap()).unwrap();
+    assert!(result.assets.is_empty());
+    assert_ne!(result.doc.id, doc.id);
+    assert_eq!(result.doc.title, "第二页");
+    assert_eq!(result.doc.active_page, 0);
+    assert_eq!(result.doc.pages.len(), 1);
+    let page = &result.doc.pages[0].id;
+    assert_ne!(page, &b);
+    assert_eq!(result.shows.len(), 1);
+    assert_eq!(result.shows[0].pages, [page.clone(), page.clone()]);
+    assert_eq!(result.shows[0].regions, Some(vec![None, None]));
+    assert_eq!(state.db.load_document(id).unwrap().unwrap(), doc);
+    assert_eq!(state.db.load_slideshows(id).unwrap().len(), 2);
 }

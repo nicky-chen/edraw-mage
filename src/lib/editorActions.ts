@@ -451,6 +451,7 @@ export interface EditorActions {
   openColorReplacement: () => void;
   openFloor: () => void;
   transferPage: (id: string) => void;
+  savePage: (id: string) => void;
   openPrecision: (tool: PrecisionTool, at?: Point) => void;
 }
 
@@ -603,6 +604,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openColorReplacement: noop,
   openFloor: noop,
   transferPage: noop,
+  savePage: noop,
   openPrecision: noop,
 };
 

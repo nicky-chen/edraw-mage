@@ -10,7 +10,7 @@ try {
   for (const lang of ["zh", "zh-TW", "en"]) {
     const t = JSON.parse(readFileSync("src/i18n/locales/" + lang + ".json", "utf8"));
     const db = join(root, lang + ".db");
-    let dest, source, first, second;
+    let dest, source, first, second, archives = [];
     await withBridge(db, async (call, url) => {
       const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
       dest = await run("doc_new", { title: "A" });
@@ -59,6 +59,20 @@ try {
       await p.locator('[data-doc-id="' + source.doc.id + '"]').click();
       const original = await run("scene_get");
       const tab = p.locator('[data-page-tab="0"]');
+      const save = async (where, index) => {
+        const before = await run("scene_get");
+        await where.click({ button: "right" });
+        const download = p.waitForEvent("download");
+        await role("menuitem", t.transfer.savePage).click();
+        const file = await download;
+        const title = original.pages[index].name;
+        assert.equal(file.suggestedFilename(), title + ".emage");
+        archives.push({ title, data: readFileSync(await file.path()).toString("base64") });
+        const after = await run("scene_get");
+        for (const key of ["doc", "page", "pages", "selection", "history"])
+          assert.deepEqual(after[key], before[key]);
+      };
+      await save(tab, 0);
       await start(tab);
       const name = role("textbox", t.transfer.name);
       await name.fill(" ");
@@ -69,6 +83,7 @@ try {
       assert.deepEqual((await run("scene_get")).history, original.history);
       await role("tab", t.tabs.view).click();
       await role("button", t.ribbon.pagePreview).click();
+      await save(p.locator('[data-preview-page="' + other.page.id + '"]'), 1);
       await start(p.locator('[data-preview-page="' + other.page.id + '"]'));
       const boxes = dlg.getByRole("group", { name: t.transfer.choose }).getByRole("checkbox");
       assert(await boxes.nth(1).isChecked());
@@ -119,9 +134,19 @@ try {
       assert.equal(copy.pages.length, 1);
       assert.notEqual(copy.items[0].id, a.id);
       assert.notEqual(copy.items[0].id, first);
+      assert.equal(archives.length, 2);
+      for (const { title, data } of archives) {
+        const { scene } = await call("project", { kind: "import", data });
+        assert.equal(scene.doc.title, title);
+        assert.equal(scene.pages.length, 1);
+        assert.equal(scene.pages[0].name, title);
+        assert.notEqual(scene.doc.id, source.doc.id);
+        assert.equal(scene.items.length, 1);
+        assert(![first, second].includes(scene.items[0].id));
+      }
       console.log(
         lang,
-        "页签取消、预览多选、末页保护、跨文件移动、撤销重做、新文件、重启、链接重编通过",
+        "指定非当前页另存与回读、页签取消、预览多选、末页保护、跨文件移动、撤销重做、新文件、重启、链接重编通过",
       );
     });
   }

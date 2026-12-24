@@ -12,6 +12,7 @@ import { Button } from "./ui/button";
 type Row = Extract<ProjectReply, { kind: "records" }>["rows"][number];
 type Projects = {
   save: (saveAs?: boolean) => void;
+  savePage: (page: string) => void;
   pick: (copy: boolean) => void;
   manage: (templates: boolean) => void;
   recover: () => void;
@@ -137,6 +138,14 @@ export function useProjectFiles(
     adopt,
     recover,
     save,
+    savePage: (page) => {
+      if (!scene) return;
+      void project({ kind: "save_page", id: scene.doc.id, page })
+        .then((reply) => {
+          if (reply.kind === "file") download(reply.data, reply.title);
+        })
+        .catch(report);
+    },
     pick,
     manage: (templates) => setManager(templates ? "templates" : "versions"),
   };

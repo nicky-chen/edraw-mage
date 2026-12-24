@@ -748,7 +748,11 @@ describe("buildPageMenu", () => {
       rename: vi.fn(),
     };
     const transfer = vi.fn();
-    const menu = buildPageMenu({ index: 1, pageCount: 3, actions:{...actions,transfer}, t });
+    const save = vi.fn();
+    const menu = buildPageMenu({ index: 1, pageCount: 3, actions: { ...actions, transfer, save }, t });
+    pick(menu, "page-save");
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(transfer).not.toHaveBeenCalled();
     pick(menu,"page-transfer");
     expect(transfer).toHaveBeenCalledTimes(1);
     expect(disabledIds(menu)).toEqual([]);

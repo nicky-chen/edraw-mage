@@ -6712,7 +6712,7 @@ describe("右键菜单与状态栏", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((row) => row.textContent),
-    ).toEqual(["新建页", "删除", "复制", "重命名", "移动至其他文件", "左移", "右移"]);
+    ).toEqual(["新建页", "删除", "复制", "重命名", "将该页另存为", "移动至其他文件", "左移", "右移"]);
     await act(async () => {
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     });

@@ -1710,6 +1710,7 @@ export function EditorView({
       revealLeft();
     },
     transferPage: setTransferId,
+    savePage: (id) => projects?.savePage(id),
     openThemeStudio: (personal) => setThemeStudio(personal ? "personal" : "gallery"),
     openColorReplacement: () => setReplacingColors(true),
     searchLibrary: (query) => {

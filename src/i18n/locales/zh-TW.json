@@ -3381,6 +3381,7 @@
     "saved": "主題已儲存"
   },
   "transfer": {
+    "savePage": "將此頁另存為",
     "title": "移動至其他檔案",
     "destination": "將頁面移動至",
     "choose": "選擇要移動的頁面",

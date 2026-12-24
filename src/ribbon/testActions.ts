@@ -365,6 +365,7 @@ const ACTION_NAMES: Record<string, true> = {
   openColorReplacement: true,
   openFloor: true,
   transferPage: true,
+  savePage: true,
   openPrecision: true,
 };
 

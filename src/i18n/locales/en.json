@@ -3381,6 +3381,7 @@
     "saved": "Theme saved"
   },
   "transfer": {
+    "savePage": "Save Page As…",
     "title": "Move to another file",
     "destination": "Destination",
     "choose": "Select pages to move",

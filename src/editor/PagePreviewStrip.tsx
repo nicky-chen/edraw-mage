@@ -98,7 +98,7 @@ export function PagePreviewStrip({
   const { previews, failed } = usePagePreviews(scene);
   const active = useRef<HTMLButtonElement>(null);
   const origin = useRef<HTMLButtonElement | null>(null);
-  const { page: act, transferPage } = useEditorActions();
+  const { page: act, transferPage, savePage } = useEditorActions();
   const menu = useContextMenuAnchor();
   const [context, setContext] = useState<string>();
   const [renaming, rename] = useState<string>();
@@ -212,6 +212,7 @@ export function PagePreviewStrip({
               actions: {
                 page: act,
                 rename: () => rename(current.id),
+                save: () => savePage(current.id),
                 transfer: () => transferPage(current.id),
               },
             })}

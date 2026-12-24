@@ -3382,6 +3382,7 @@
     "saved": "主题已保存"
   },
   "transfer": {
+    "savePage": "将该页另存为",
     "title": "移动至其他文件",
     "destination": "将页面移动至",
     "choose": "选择要移动的页面",
