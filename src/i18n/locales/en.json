@@ -1705,6 +1705,8 @@
     "hint": "Click or use the arrow keys. Hold Shift to extend the selection.",
     "equalWidth": "Equal widths",
     "equalHeight": "Equal heights",
+    "worksheet": "Worksheet",
+    "loadSheet": "Load sheet",
     "importFile": "Import data",
     "scope": "Export scope",
     "all": "Entire table",
@@ -2616,7 +2618,7 @@
     "default": "Default template",
     "custom": "Custom spreadsheet template",
     "upload": "Upload template",
-    "hint": "Choose an XLSX up to 5 MB. Titles and matching columns on sheet 1 are used. Other columns are appended. Formatting and formulas are omitted."
+    "hint": "Choose an XLSX up to 5 MB. Titles and matching columns on the first visible worksheet are used. Other columns are appended. Formatting and formulas are omitted."
   },
   "cards": {
     "photo": "Photo",
@@ -2626,7 +2628,7 @@
     "photoError": "Could not load photo. Check its format and size.",
     "map": "Map fields",
     "hint": "First row contains headers. Empty cells clear mapped text fields.",
-    "choose": "Open CSV / TSV",
+    "choose": "Open CSV / TSV / XLSX",
     "input": "Paste spreadsheet data with headers",
     "column": "Match column",
     "match": "Match against",

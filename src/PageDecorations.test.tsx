@@ -315,6 +315,8 @@ describe("页面装饰（边框和标题 / 水印）", () => {
     }
     const view = render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    // 测试首轮需等异步编辑器模块加载，再检查文档及装饰层。
+    await screen.findByRole("tab", { name: "开始" }, { timeout: 5000 });
     await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
     return view;
   }

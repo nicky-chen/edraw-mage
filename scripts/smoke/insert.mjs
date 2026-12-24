@@ -1,17 +1,15 @@
+import { pickWorksheet } from "./workbook.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 const dir = mkdtempSync(join(tmpdir(), "em-insert-"));
 const db = join(dir, "sheet.db");
 try {
   await withBridge(db, async (call, url) => {
-    const browser = await chromium.launch({
-      channel: process.env.EM_BROWSER ?? "chrome",
-      headless: true,
-    });
+    const browser = await launchSmokeBrowser();
     try {
       const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
       p.setDefaultTimeout(4000);
@@ -671,6 +669,10 @@ try {
         assert.equal(await chartDialog.getByRole("textbox",{name:"系列名称"}).inputValue(),"线上,线下");
         assert.equal(await chartDialog.getByRole("textbox",{name:"类别名称"}).inputValue(),"一季度,二季度,三季度");
       }
+      await dataField.fill("1 2 3\n2 3 4");
+      await pickWorksheet(chartDialog,sheetInput,join(dir,"series.xlsx"));
+      await chartDialog.getByText("已载入 multi.xlsx · 明细",{exact:false}).waitFor();
+      assert.equal(await dataField.inputValue(),"5 10 20\n10 15 30");
       const chartPreview = control("img","图表预览");
       await chartPreview.waitFor();
       const dataUrl=await chartPreview.getAttribute("src");

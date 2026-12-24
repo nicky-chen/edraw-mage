@@ -1,13 +1,14 @@
+import { pickWorksheet } from "./workbook.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-table-"));
 const db = join(root, "test.db");
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 try {
   await withBridge(db, async (call, url) => {
     const name = "表格回归";
@@ -245,7 +246,8 @@ try {
     assert.deepEqual((await scene()).history, summary.history);
     for (const [i, path] of saved.entries()) {
       await btn(i === 0 ? "A1" : "A3").click();
-      await upload.setInputFiles(path);
+      if (i === 1) await pickWorksheet(modal, upload, path);
+      else await upload.setInputFiles(path);
       const updated = await apply("确认导入");
       for (const [j, value] of ["12", "3"].entries())
         assert(

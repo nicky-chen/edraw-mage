@@ -252,7 +252,7 @@ export function visioPackage() {
   return { add, finish };
 }
 
-async function firstSheet(bytes: ArrayBuffer) {
+async function workbook(bytes: ArrayBuffer) {
   if (bytes.byteLength > 5 * 1024 * 1024) throw Error("xlsx");
   const zip = await JSZip.loadAsync(bytes);
   async function read(file: string) {
@@ -285,39 +285,115 @@ async function firstSheet(bytes: ArrayBuffer) {
     if (doc.querySelector("parsererror")) throw Error("xlsx");
     return doc;
   }
-  const sheet = await read("xl/worksheets/sheet1.xml");
-  const shared = zip.file("xl/sharedStrings.xml")
-    ? Array.from(
-        (await read("xl/sharedStrings.xml")).getElementsByTagNameNS("*", "si"),
-        (v) => v.textContent ?? "",
+  const sheets: { name: string; file: string }[] = [];
+  let strings = "xl/sharedStrings.xml";
+  if (zip.file("xl/workbook.xml")) {
+    const book = await read("xl/workbook.xml");
+    const links = await read("xl/_rels/workbook.xml.rels");
+    const paths = new Map<string, string>();
+    for (const link of links.getElementsByTagNameNS("*", "Relationship")) {
+      const type = link.getAttribute("Type")?.split("/").pop();
+      if (type !== "worksheet" && type !== "sharedStrings") continue;
+      const target = link.getAttribute("Target") ?? "";
+      const id = link.getAttribute("Id");
+      if (
+        !id ||
+        link.getAttribute("TargetMode") === "External" ||
+        !target ||
+        /[\\:?#]/.test(target) ||
+        target.startsWith("//")
       )
-    : [];
-  return { sheet, shared };
+        throw Error("xlsx");
+      // 仅解析当前压缩包内部的工作簿关系，兼容相对位置和以 /xl/ 开头的部件名。
+      const file = decodeURIComponent(
+        target.startsWith("/") ? target.slice(1) : "xl/" + target.replace(/^\.\//, ""),
+      );
+      if (
+        !file.startsWith("xl/") ||
+        file.split("/").some((part) => !part || part === ".." || part === ".") ||
+        !file.endsWith(".xml")
+      )
+        throw Error("xlsx");
+      if (type === "sharedStrings") strings = file;
+      else {
+        if (paths.has(id)) throw Error("xlsx");
+        paths.set(id, file);
+      }
+    }
+    for (const node of book.getElementsByTagNameNS("*", "sheet")) {
+      if (node.getAttribute("state") && node.getAttribute("state") !== "visible") continue;
+      const id =
+        node.getAttributeNS(office, "id") ??
+        node.getAttributeNS("http://purl.oclc.org/ooxml/officeDocument/relationships", "id");
+      const file = id && paths.get(id);
+      const name = node.getAttribute("name");
+      if (file && name) sheets.push({ name, file });
+    }
+  } else if (!zip.file("xl/_rels/workbook.xml.rels") && zip.file("xl/worksheets/sheet1.xml")) {
+    // 兼容只有 sheet1 的简化文件。
+    sheets.push({ name: "sheet1", file: "xl/worksheets/sheet1.xml" });
+  }
+  if (!sheets.length) throw Error("xlsx");
+  let shared: string[] | undefined;
+  async function load(index: number) {
+    if (!sheets[index]) throw Error("xlsx");
+    const sheet = await read(sheets[index].file);
+    if (sheet.documentElement.localName !== "worksheet") throw Error("xlsx");
+    shared ??= zip.file(strings)
+      ? Array.from((await read(strings)).getElementsByTagNameNS("*", "si"), stringValue)
+      : [];
+    return { sheet, shared };
+  }
+  return { names: sheets.map((s) => s.name), load };
+}
+
+// 拼接富文本片段，不把拼音注音和 XML 缩进当作单元格正文。
+function stringValue(node: Element) {
+  return Array.from(node.getElementsByTagNameNS("*", "t"))
+    .filter((t) => t.parentElement === node || t.parentElement?.localName === "r")
+    .map((t) => t.textContent)
+    .join("");
 }
 
 function cellValue(cell: Element, shared: string[]) {
   const type = cell.getAttribute("t");
-  const value =
-    cell.getElementsByTagNameNS("*", type === "inlineStr" ? "is" : "v")[0]?.textContent ?? "";
+  if (type === "inlineStr") {
+    const inline = cell.getElementsByTagNameNS("*", "is")[0];
+    return inline ? stringValue(inline) : "";
+  }
+  const value = cell.getElementsByTagNameNS("*", "v")[0]?.textContent ?? "";
   if (type !== "s") return value;
   if (!/^\d+$/.test(value) || shared[Number(value)] === undefined) throw Error("xlsx");
   return shared[Number(value)];
 }
 
 // 按地址补齐空行和空列，不让格式化文本或公式的缓存结果代替原值。
-export async function readTableSheet(bytes: ArrayBuffer, limits = { rows: 20, cols: 20 }) {
-  const { sheet, shared } = await firstSheet(bytes);
+export async function openTableBook(bytes: ArrayBuffer, limits = { rows: 20, cols: 20 }) {
+  const { names, load } = await workbook(bytes);
+  return {
+    names,
+    async read(index: number) {
+      const { sheet, shared } = await load(index);
+      return sheetRows(sheet, shared, limits);
+    },
+  };
+}
+
+function sheetRows(sheet: Document, shared: string[], limits: { rows: number; cols: number }) {
   const rows: string[][] = [];
   let width = 0;
+  let characters = 0;
   for (const cell of sheet.getElementsByTagNameNS("*", "c")) {
-    const ref = /^([A-Z])([1-9][0-9]{0,2})$/.exec(cell.getAttribute("r") ?? "");
+    const ref = /^([A-Z]{1,3})([1-9][0-9]{0,3})$/.exec(cell.getAttribute("r") ?? "");
     if (!ref || cell.getElementsByTagNameNS("*", "f").length) throw Error("xlsx");
     const index = Number(ref[2]) - 1;
-    const col = ref[1].charCodeAt(0) - 65;
+    const col = Array.from(ref[1]).reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
     if (index >= limits.rows || col >= limits.cols) throw Error("xlsx");
     const row = (rows[index] ??= []);
     const value = cellValue(cell, shared);
-    if (row[col] !== undefined || value.length > 32767) throw Error("xlsx");
+    characters += value.length;
+    if (row[col] !== undefined || value.length > 32767 || characters > 1024 * 1024)
+      throw Error("xlsx");
     row[col] = value;
     width = Math.max(width, col + 1);
   }
@@ -335,7 +411,7 @@ export async function readPropertyTemplate(
   values: string[][],
 ) {
   if (!Number.isInteger(start) || start < 1 || start > 1000) throw Error("xlsx");
-  const { sheet, shared } = await firstSheet(bytes);
+  const { sheet, shared } = await (await workbook(bytes)).load(0);
   const prefix: string[][] = Array.from({ length: start }, () => []);
   for (const cell of sheet.getElementsByTagNameNS("*", "c")) {
     if (cell.getElementsByTagNameNS("*", "f").length) continue;

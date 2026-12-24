@@ -4,7 +4,9 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/button";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
-import { readCards } from "@/lib/parseCardRows";
+import { WorksheetPicker } from "@/components/WorksheetPicker";
+import { readTableFile, type TableSource } from "@/lib/tableFiles";
+import { cardSheetText, readCards } from "@/lib/parseCardRows";
 
 const field = "min-w-0 h-7 border rounded-sm bg-background px-1";
 type Mode = "attribute" | "title" | "skip";
@@ -21,6 +23,7 @@ export function CardMapping({
   close: () => void;
 }) {
   const { t } = useTranslation();
+  const [book, setBook] = useState<TableSource | null>(null);
   const [source, setSource] = useState("");
   const [key, choose] = useState(0);
   const [match, setMatch] = useState("");
@@ -39,10 +42,33 @@ export function CardMapping({
     [scene.items],
   );
   const load = (text: string) => {
+    setBook(null);
     setSource(text);
     setColumns([]);
     choose(0);
     fail(false);
+  };
+  const openFile = async (file: File | TableSource, index = 0) => {
+    if (busy) return;
+    setBusy(true);
+    fail(false);
+    try {
+      if (!("names" in file)) setBook(null);
+      if ("names" in file || /\.xlsx$/i.test(file.name)) {
+        const result = await readTableFile(file, index, { rows: 5001, cols: 129 });
+        if ("book" in result) setBook(result.book);
+        else load(cardSheetText(result.values));
+      } else {
+        if (file.size > 2_000_000) throw Error("table");
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+        if (!readCards(text)) throw Error("table");
+        load(text);
+      }
+    } catch {
+      fail(true);
+    } finally {
+      setBusy(false);
+    }
   };
   const config =
     table?.headers.map((h, i) => columns[i] ?? { name: h, mode: "attribute" as const }) ?? [];
@@ -61,7 +87,7 @@ export function CardMapping({
     fail(false);
   };
   const submit = async () => {
-    if (busy || !table || invalid) return;
+    if (busy || book || !table || invalid) return;
     setBusy(true);
     try {
       const rows = table.rows.map((row) => {
@@ -94,31 +120,32 @@ export function CardMapping({
         className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto p-4 text-xs"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>{t(general?"shapeData.mapHint":"cards.hint")}</span>
+          <span>{t(general ? "shapeData.mapHint" : "cards.hint")}</span>
           <label className="cursor-pointer rounded-sm border px-2 py-1 hover:bg-menu-hover">
             {t("cards.choose")}
             <input
               className="sr-only"
               type="file"
-              accept=".csv,.tsv,.txt"
-              onChange={async (e) => {
+              accept=".csv,.tsv,.txt,.xlsx"
+              onChange={(e) => {
                 const file = e.currentTarget.files?.[0];
                 e.currentTarget.value = "";
-                if (!file) return;
-                setBusy(true);
-                try {
-                  if (file.size > 2000000) throw new Error();
-                  load(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
-                } catch {
-                  load("");
-                  fail(true);
-                } finally {
-                  setBusy(false);
-                }
+                if (file) void openFile(file);
               }}
             />
           </label>
         </div>
+        {book && (
+          <WorksheetPicker
+            file={book.name}
+            names={book.names}
+            load={(index) => void openFile(book, index)}
+            cancel={() => {
+              setBook(null);
+              fail(false);
+            }}
+          />
+        )}
         <textarea
           aria-label={t("cards.input")}
           value={source}
@@ -151,7 +178,7 @@ export function CardMapping({
                   value={match}
                   onChange={(e) => setMatch(e.target.value)}
                 >
-                  <option value="">{t(general?"shapeData.shapeTitle":"cards.title")}</option>
+                  <option value="">{t(general ? "shapeData.shapeTitle" : "cards.title")}</option>
                   {names.map((n) => (
                     <option key={n} value={n}>
                       {n}
@@ -182,7 +209,9 @@ export function CardMapping({
                             >
                               {["attribute", "title", "skip"].map((m) => (
                                 <option key={m} value={m}>
-                                  {general && m==="title" ? t("shapeData.shapeTitle") : t(`cards.${m}`)}
+                                  {general && m === "title"
+                                    ? t("shapeData.shapeTitle")
+                                    : t(`cards.${m}`)}
                                 </option>
                               ))}
                             </select>
@@ -225,7 +254,7 @@ export function CardMapping({
           <Button variant="outline" onClick={close}>
             {t("common.cancel")}
           </Button>
-          <Button onClick={() => void submit()} disabled={invalid}>
+          <Button onClick={() => void submit()} disabled={invalid || !!book}>
             {t("common.apply")}
           </Button>
         </div>

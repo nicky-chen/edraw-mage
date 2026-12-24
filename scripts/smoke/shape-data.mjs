@@ -1,13 +1,14 @@
+import { pickWorksheet } from "./workbook.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import JSZip from "jszip";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 const dir = mkdtempSync(join(tmpdir(), "em-properties-"));
 const db = join(dir, "test.db");
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
 p.setDefaultTimeout(4500);
 const errors = [];
@@ -67,7 +68,7 @@ try {
     const bounds = await p
       .locator("[data-ribbon-tab=advanced]>div")
       .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().right));
-    assert.deepEqual(bounds, [202, 359, 569]);
+    assert.deepEqual(bounds, [202, 359, process.env.EM_BROWSER === "webkit" ? 568 : 569]);
     await button("形状统计").click();
     await dialog.getByText("当前选中部分图形数量总计：1").waitFor();
     await snap("properties-count");
@@ -202,7 +203,17 @@ try {
     assert.equal(highlighted.fill.toLowerCase(),"#fbe192");
     assert.match((await call("export_svg",{})).toString(),/#fbe192/i);
     await button("字段映射", panel).click();
-    await dialog.getByRole("textbox").first().fill("位置,费用\nA-2,28");
+    const mapping = dialog.getByRole("textbox").first();
+    await mapping.fill("位置,费用\nA-2,30");
+    const source = dialog.locator('input[type="file"]');
+    await source.setInputFiles({name:"bad.xlsx",mimeType:"application/octet-stream",buffer:Buffer.from("invalid")});
+    await dialog.getByRole("alert").waitFor();
+    assert.equal(await mapping.inputValue(),"位置,费用\nA-2,30");
+    const data = new JSZip();
+    data.file("xl/worksheets/sheet1.xml",
+      '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>位置</t></is></c><c r="B1" t="inlineStr"><is><t>费用</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>A-2</t></is></c><c r="B2"><v>28</v></c></row></sheetData></worksheet>');
+    await pickWorksheet(dialog,source,data);
+    assert.equal(await mapping.inputValue(),'"位置"\t"费用"\n"A-2"\t"28"');
     await dialog.getByRole("combobox",{name:"匹配到"}).selectOption("位置");
     await snap("properties-map");
     const changed = await apply();

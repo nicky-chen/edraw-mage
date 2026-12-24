@@ -12,7 +12,8 @@ import type { TableAggregate } from "@/lib/types/bindings/TableAggregate";
 import { useStructurePreview } from "./StructureTools";
 import { TableStyles } from "./TableStyles";
 import { COLOR_BAND } from "@/lib/colorBand";
-import { readTableFile, saveTableFile } from "@/lib/tableFiles";
+import { WorksheetPicker } from "@/components/WorksheetPicker";
+import { readTableFile, saveTableFile, type TableSource } from "@/lib/tableFiles";
 
 const address = (row: number, col: number) => String.fromCharCode(65 + col) + (row + 1);
 const rangeLabel = (row: number, col: number, bottom: number, right: number) =>
@@ -41,6 +42,7 @@ export function TableTools({ scene, group, edit, select }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
+  const [book, setBook] = useState<TableSource | null>(null);
   const selection = scene.selection?.ids ?? [];
   if (scene.gesture_token || !selection.length) return null;
   const cells = scene.items.flatMap((item) =>
@@ -99,13 +101,22 @@ export function TableTools({ scene, group, edit, select }: Props) {
       setExtent("");
     }
   };
-  const loadFile = async (file: File) => {
+  const loadFile = async (file: File | TableSource, index = 0) => {
     setBusy(true);
     setError("");
     try {
-      const values = await readTableFile(file);
+      if (!("names" in file)) setBook(null);
+      const result = await readTableFile(file, index);
+      if ("book" in result) {
+        setBook(result.book);
+        return;
+      }
+      const { name, values } = result;
       if (row + values.length > 20 || col + values[0].length > 20) setError(t("table.conflict"));
-      else setPreview({ name: file.name, values });
+      else {
+        setBook(null);
+        setPreview({ name, values });
+      }
     } catch {
       setError(t("table.badFile"));
     } finally {
@@ -175,7 +186,10 @@ export function TableTools({ scene, group, edit, select }: Props) {
   };
   const close = () => {
     if (busy) return;
-    if (preview) {
+    if (book) {
+      setBook(null);
+      setError("");
+    } else if (preview) {
       setPreview(null);
       setError("");
     } else setOpen(false);
@@ -438,6 +452,8 @@ export function TableTools({ scene, group, edit, select }: Props) {
                 </Button>
               ))}
             </div>
+            {book && <WorksheetPicker file={book.name} names={book.names}
+              load={index=>void loadFile(book,index)} cancel={close}/>}
             <div className="flex items-center justify-between gap-2 text-tertiary">
               <span>{t("table.hint")}</span>
               <strong className="text-primary" aria-live="polite">

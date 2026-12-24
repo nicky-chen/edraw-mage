@@ -24,7 +24,8 @@ import {
   type ChartKind,
 } from "@/lib/chartSpec";
 import type { PickedImage } from "@/lib/types/bindings/PickedImage";
-import { readTableFile, saveTableFile } from "@/lib/tableFiles";
+import { WorksheetPicker } from "@/components/WorksheetPicker";
+import { readTableFile, saveTableFile, type TableSource } from "@/lib/tableFiles";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -174,6 +175,7 @@ export function EChartForm({
   const [spec, choose] = useState(initial);
   const [query, search] = useState("");
   const [busy, setBusy] = useState(false);
+  const [book, setBook] = useState<TableSource | null>(null);
   const [failed, fail] = useState(false);
   const [image, setImage] = useState<PickedImage>();
   const sheetInput = useRef<HTMLInputElement>(null);
@@ -186,6 +188,7 @@ export function EChartForm({
     (label(s.kind) + " " + s.kind).toLowerCase().includes(query.trim().toLowerCase()),
   );
   function select(next?: ChartSpec) {
+    setBook(null);
     setImage(undefined);
     setFileError("");
     setNotice("");
@@ -202,16 +205,23 @@ export function EChartForm({
     reset.current = initial ?? next;
     select(next);
   }
-  async function importSheet(file: File) {
+  async function importSheet(file: File | TableSource, index = 0) {
     if (!spec || busy) return;
     setBusy(true);
     setNotice("");
+    setFileError("");
     try {
-      const values = await readTableFile(file, { rows: 101, cols: 9 });
+      if (!("names" in file)) setBook(null);
+      const result = await readTableFile(file, index, { rows: 101, cols: 9 });
+      if ("book" in result) {
+        setBook(result.book);
+        return;
+      }
+      const { name, values } = result;
       const next = chartFromSheet(spec, values);
       if (!next) throw Error("chart");
       select(next);
-      setNotice(t("chartEdit.loaded", { file: file.name, count: values.length - 1 }));
+      setNotice(t("chartEdit.loaded", { file: name, count: values.length - 1 }));
     } catch {
       setFileError(t("chartEdit.badFile"));
     } finally {
@@ -374,6 +384,8 @@ export function EChartForm({
                   </Button>
                 ))}
               </div>
+              {book && <WorksheetPicker file={book.name} names={book.names}
+                load={index=>void importSheet(book,index)} cancel={()=>{setBook(null);setFileError("");}}/>}
               <p className="text-xs text-muted-foreground">{t("chartEdit.fileHint")}</p>
               {fileError ? (
                 <p role="alert" className="text-xs text-destructive">

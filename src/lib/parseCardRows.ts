@@ -61,3 +61,12 @@ export function readCards(input: string) {
     return null;
   return { headers, rows };
 }
+
+/** 内部编辑器用制表符分隔，不能套用导出 CSV 的公式转义，否则会改变匹配值。 */
+export function cardSheetText(values: string[][]) {
+  const text = values
+    .map((row) => row.map((value) => '"' + value.replaceAll('"', '""') + '"').join("\t"))
+    .join("\n");
+  if (!readCards(text)) throw Error("table");
+  return text;
+}

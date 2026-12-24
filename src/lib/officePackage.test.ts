@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import JSZip from "jszip";
 import { encodeEmf } from "./emf";
-import { officePackage, visioPackage, readTableSheet } from "./officePackage";
+import { officePackage, visioPackage, openTableBook, readPropertyTemplate } from "./officePackage";
 import type { PagePreview } from "./types/bindings/PagePreview";
+
+const readTableSheet = async (bytes: ArrayBuffer) => (await openTableBook(bytes)).read(0);
 
 const read = async (zip: JSZip, path: string) => {
   const text = await zip.file(path)!.async("string");
@@ -107,4 +109,77 @@ it("表格工作表按原地址读取空格、共享文本和数字，拒绝公�
     ["003", "heading"],
     ['a,"\t\nb', "=1+2"],
   ]);
+});
+
+const multiSheet = async (target = "/xl/worksheets/live.xml") => {
+  const zip = new JSZip();
+  const ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  zip.file(
+    "xl/workbook.xml",
+    `<workbook xmlns:r="${ns}"><sheets>
+ <sheet name="内部" r:id="r1" state="veryHidden"/>
+ <sheet name="图表页" r:id="c"/>
+ <sheet name="预算" r:id="r3"/>
+ <sheet name="历史" r:id="r2"/>
+ </sheets></workbook>`,
+  );
+  zip.file(
+    "xl/_rels/workbook.xml.rels",
+    `<Relationships>
+ <Relationship Id="r1" Type="${ns}/worksheet" Target="worksheets/sheet1.xml"/>
+ <Relationship Id="r2" Type="${ns}/worksheet" Target="worksheets/old.xml"/>
+ <Relationship Id="r3" Type="${ns}/worksheet" Target="${target}"/>
+ <Relationship Id="c" Type="${ns}/chartsheet" Target="chartsheets/pie.xml"/>
+ <Relationship Id="texts" Type="${ns}/sharedStrings" Target="strings.xml"/>
+ </Relationships>`,
+  );
+  zip.file(
+    "xl/strings.xml",
+    "<sst><si>\n<r><t>项</t></r><r><t>目</t></r><rPh><t>phonetic</t></rPh>\n</si></sst>",
+  );
+  zip.file(
+    "xl/worksheets/old.xml",
+    '<worksheet><sheetData><c r="A1"><f>1+2</f><v>3</v></c></sheetData></worksheet>',
+  );
+  zip.file(
+    "xl/worksheets/live.xml",
+    '<worksheet><sheetData><c r="A1" t="s"><v>0</v></c><c r="A2" t="inlineStr"><is><r><t>00</t></r><r><t>1</t></r></is></c></sheetData></worksheet>',
+  );
+  return zip.generateAsync({ type: "arraybuffer" });
+};
+
+it("按工作簿顺序选择可见数据表，只解析所选表，属性模板取第一张", async () => {
+  const data = await multiSheet();
+  const book = await openTableBook(data);
+  expect(book.names).toEqual(["预算", "历史"]);
+  await expect(book.read(1)).rejects.toThrow();
+  await expect(book.read(2)).rejects.toThrow();
+  expect(await book.read(0)).toEqual([["项目"], ["001"]]);
+  const template = await readPropertyTemplate(data, 1, ["费用", "项目"], [["5", "编号"]]);
+  expect(template.headers).toEqual(["项目", "费用"]);
+  expect(template.values).toEqual([["编号", "5"]]);
+});
+
+it("拒绝外部工作表和超出工作簿目录的目标", async () => {
+  for (const target of [
+    "https://example.invalid/sheet.xml",
+    "../other.xml",
+    "/xl/%2E%2E/other.xml",
+  ]) {
+    await expect(openTableBook(await multiSheet(target))).rejects.toThrow();
+  }
+});
+
+it("字段映射允许跨 Z 列和第 1000 行，普通表格沿用原有限制", async () => {
+  const zip = new JSZip();
+  zip.file(
+    "xl/worksheets/sheet1.xml",
+    '<worksheet><sheetData><c r="AA1001"><v>18</v></c></sheetData></worksheet>',
+  );
+  const bytes = await zip.generateAsync({ type: "arraybuffer" });
+  await expect(readTableSheet(bytes)).rejects.toThrow();
+  const book = await openTableBook(bytes, { rows: 5001, cols: 129 });
+  const rows = await book.read(0);
+  expect(rows[1000][26]).toBe("18");
+  expect(rows[0][25]).toBe("");
 });

@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { readCards, readTableText } from "./parseCardRows";
+import { cardSheetText, readCards, readTableText } from "./parseCardRows";
 it("读入带引号、换行、空字段与中文标题的表格", () => {
   expect(readCards('\uFEFF部门,姓名,备注\r\n技术部,"A, B","上行\n""下行"""\r\n销售部,丙,')).toEqual(
     {
@@ -30,4 +30,19 @@ it("表格导入不猜测标题，保留空行、单列、引号与换行", () =
   ]);
   for (const bad of ['"broken\n', '"a"b', ",".repeat(20), "x\n".repeat(21)])
     expect(readTableText(bad, ",")).toBeNull();
+});
+
+it("工作表转为可编辑映射文本，保留匹配值、引号和空值", () => {
+  const rows = [
+    ["001", 'a,\t\n"b"', ""],
+    ["+A", "=文本", "-3"],
+  ];
+  const headers = ["姓名", "描述", "其他"];
+  expect(readCards(cardSheetText([headers, ...rows]))).toEqual({ headers, rows });
+  expect(() =>
+    cardSheetText([
+      ["标题", "标题"],
+      ["甲", "乙"],
+    ]),
+  ).toThrow();
 });
