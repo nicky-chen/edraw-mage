@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useImageAsset } from "@/lib/imageSources";
-import { readChart, chartData } from "@/lib/chartSpec";
+import { readChart, chartData, isRadar, chartValue } from "@/lib/chartSpec";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import { itemTransform } from "@/rendering/SvgScene";
 
@@ -18,11 +18,14 @@ function pointShapes(url?: string) {
   const shapes = [];
   for (const node of svg.querySelectorAll("path[ecmeta_data_index],polygon[ecmeta_data_index]")) {
     if (node.getAttribute("ecmeta_ssr_type") !== "chart" || shapes.length >= 2048) continue;
-    const series = Number(node.getAttribute("ecmeta_series_index"));
+    const renderedSeries = Number(node.getAttribute("ecmeta_series_index"));
+    const series = spec.kind === "gauge" ? 0 : renderedSeries;
     const index =
-      spec.kind === "radar"
-        ? (counters.get(series) ?? 0)
-        : Number(node.getAttribute("ecmeta_data_index"));
+      spec.kind === "gauge"
+        ? renderedSeries
+        : isRadar(spec.kind)
+          ? (counters.get(series) ?? 0)
+          : Number(node.getAttribute("ecmeta_data_index"));
     counters.set(series, index + 1);
     const val = data.rows[series]?.[index];
     if (!Number.isFinite(val)) continue;
@@ -31,11 +34,7 @@ function pointShapes(url?: string) {
     const transform = node.getAttribute("transform") ?? undefined;
     if (transform && !/^matrix\([0-9eE.,+\s-]+\)$/.test(transform)) continue;
     if (!(d || points) || (d ?? points ?? "").length > 8192) continue;
-    const label = [
-      data.names[series],
-      data.categories[index],
-      String(val) + (spec.display?.unit ?? ""),
-    ]
+    const label = [data.names[series], data.categories[index], chartValue(spec, val)]
       .filter(Boolean)
       .join(" · ");
     shapes.push({ d, points, transform, label });

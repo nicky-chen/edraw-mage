@@ -1,3 +1,4 @@
+import { ChartGrid } from "./ChartGrid";
 import { chartRenderer } from "@/library/chartRenderer";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -6,6 +7,11 @@ import { ChevronDown, ArrowLeft, RotateCcw, Search } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/button";
 import {
+  isRadar,
+  isHorizontal,
+  isPercent,
+  chartValue,
+  joinChartNames,
   defaultDisplay,
   changeChartType,
   defaultSeries,
@@ -27,6 +33,7 @@ import {
 import type { PickedImage } from "@/lib/types/bindings/PickedImage";
 import { WorksheetPicker } from "@/components/WorksheetPicker";
 import { readTableFile, saveTableFile, type TableSource } from "@/lib/tableFiles";
+import { chartNames } from "@/lib/parseCardRows";
 import { cn } from "@/lib/utils";
 
 const field =
@@ -90,7 +97,7 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
   if (!valid)
     return (
       <p role="alert" className="p-5 text-destructive">
-        {t("chartEdit.invalid")}
+        {t(spec.kind === "gauge" ? "chartEdit.gaugeHint" : "chartEdit.invalid")}
       </p>
     );
   if (result?.spec !== spec) return <p role="status">{t("rail.loading")}</p>;
@@ -129,9 +136,7 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
                   label +
                   " · " +
                   row
-                    .map(
-                      (value, i) => data.categories[i] + " " + value + (spec.display?.unit ?? ""),
-                    )
+                    .map((value, i) => data.categories[i] + " " + chartValue(spec, value))
                     .join(", ")
                 }
               >
@@ -150,7 +155,7 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
           >
             {activeSeries !== undefined &&
               data.rows[activeSeries]
-                ?.map((value, i) => data.categories[i] + " " + value + (spec.display?.unit ?? ""))
+                ?.map((value, i) => data.categories[i] + " " + chartValue(spec, value))
                 .join(" · ")}
           </div>
         </div>
@@ -177,6 +182,7 @@ export function EChartForm({
   const [query, search] = useState("");
   const [busy, setBusy] = useState(false);
   const [book, setBook] = useState<TableSource | null>(null);
+  const [grid, setGrid] = useState<string[][] | null>(null);
   const [failed, fail] = useState(false);
   const [image, setImage] = useState<PickedImage>();
   const sheetInput = useRef<HTMLInputElement>(null);
@@ -261,7 +267,8 @@ export function EChartForm({
     <Modal
       title={t("insertMenu.echarts")}
       onClose={() => {
-        if (!busy) close();
+        if (grid) setGrid(null);
+        else if (!busy) close();
       }}
       className="h-chart-height w-chart-editor max-h-full max-w-full overflow-hidden text-menu"
     >
@@ -328,12 +335,22 @@ export function EChartForm({
             <button
               type="button"
               className={tool}
-              disabled={isSingle(spec.kind) || ["scatter", "radar", "bubble"].includes(spec.kind)}
+              disabled={
+                isSingle(spec.kind) ||
+                isRadar(spec.kind) ||
+                isPercent(spec.kind) ||
+                ["scatter", "bubble"].includes(spec.kind)
+              }
               aria-pressed={spec.stacked}
               onClick={() =>
                 update({
                   stacked: !spec.stacked,
-                  kind: spec.kind === "stacked" ? "bar" : spec.kind,
+                  kind:
+                    spec.kind === "stacked"
+                      ? "bar"
+                      : spec.kind === "stackedHorizontal"
+                        ? "horizontal"
+                        : spec.kind,
                 })
               }
             >
@@ -356,7 +373,23 @@ export function EChartForm({
               disabled={busy}
               className="flex w-chart-controls max-sm:w-full max-sm:flex-1 min-w-0 flex-col gap-3 overflow-auto border-l p-4"
             >
-              <h3 className="font-medium">{t("chartEdit.edit")}</h3>
+              <div className="flex items-center justify-between">
+                <h3 className="font-medium">{t("chartEdit.edit")}</h3>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!chartData(spec)}
+                  onClick={() =>
+                    setGrid(
+                      chartSheet(spec, t("chartEdit.categories"), (index) =>
+                        t("chartEdit.name", { index }),
+                      ),
+                    )
+                  }
+                >
+                  {t("chartEdit.sheet")}
+                </Button>
+              </div>
               <div className="flex flex-wrap items-center gap-1">
                 <input
                   type="file"
@@ -385,8 +418,17 @@ export function EChartForm({
                   </Button>
                 ))}
               </div>
-              {book && <WorksheetPicker file={book.name} names={book.names}
-                load={index=>void importSheet(book,index)} cancel={()=>{setBook(null);setFileError("");}}/>}
+              {book && (
+                <WorksheetPicker
+                  file={book.name}
+                  names={book.names}
+                  load={(index) => void importSheet(book, index)}
+                  cancel={() => {
+                    setBook(null);
+                    setFileError("");
+                  }}
+                />
+              )}
               <p className="text-xs text-muted-foreground">{t("chartEdit.fileHint")}</p>
               {fileError ? (
                 <p role="alert" className="text-xs text-destructive">
@@ -470,6 +512,16 @@ export function EChartForm({
           </div>
         </>
       )}
+      {grid && spec && (
+        <ChartGrid
+          spec={spec}
+          initial={grid}
+          finish={(next) => {
+            setGrid(null);
+            if (next) select(next);
+          }}
+        />
+      )}
     </Modal>
   );
 }
@@ -508,7 +560,12 @@ function DisplaySettings({
   return (
     <div ref={root} className="relative flex flex-wrap gap-1">
       {(["labels", "legend", "axes", "series"] as const).map((k) => {
-        if (k === "axes" && isSingle(spec.kind)) return null;
+        if (
+          spec.kind === "gauge"
+            ? k === "legend" || k === "labels"
+            : k === "axes" && isSingle(spec.kind)
+        )
+          return null;
         const label = t(`chartEdit.${k}`);
         return (
           <button
@@ -597,7 +654,7 @@ function ChartOptions({
   const set = (patch: Partial<typeof d>) => update({ display: { ...d, ...patch } });
   const count = Math.min(8, spec.data.trim().split(/[\r\n]+/).length);
   const current = Math.min(index, count - 1);
-  const names = spec.names.split(/[,，]/);
+  const names = chartNames(spec.names);
   const base =
     spec.kind === "bubble"
       ? { ...defaultSeries, symbol: "circle" as const, size: 42 }
@@ -611,33 +668,39 @@ function ChartOptions({
     series[current] = { ...active, ...patch };
     set({ series });
   }
-  const radar = spec.kind === "radar";
+  const radar = isRadar(spec.kind);
+  const gauge = spec.kind === "gauge";
   const single = isSingle(spec.kind);
-  const bar = ["bar", "stacked", "horizontal"].includes(spec.kind);
+  const bar = isHorizontal(spec.kind) || ["bar", "stacked", "percentBar"].includes(spec.kind);
   return mode === "axes" ? (
     <>
       {!radar &&
-        (["xTitle", "yTitle", "unit"] as const).map((key) => (
-          <label key={key} className="flex items-center gap-2 whitespace-nowrap">
-            {t(`chartEdit.${key}`)}
-            <input
-              className={field}
-              maxLength={48}
-              value={d[key]}
-              onChange={(e) => set({ [key]: e.target.value })}
-            />
-          </label>
-        ))}
-      <NumberField
-        label={t("chartEdit.maximum")}
-        min={0}
-        max={1e9}
-        precision={0}
-        value={d.maximum}
-        onCommit={(maximum) => set({ maximum })}
-      />
+        (["xTitle", "yTitle", "unit"] as const)
+          .filter((key) => (key === "unit" ? !isPercent(spec.kind) : !gauge))
+          .map((key) => (
+            <label key={key} className="flex items-center gap-2 whitespace-nowrap">
+              {t(`chartEdit.${key}`)}
+              <input
+                className={field}
+                maxLength={48}
+                value={d[key]}
+                onChange={(e) => set({ [key]: e.target.value })}
+              />
+            </label>
+          ))}
+      {!isPercent(spec.kind) && (
+        <NumberField
+          label={t("chartEdit.maximum")}
+          min={0}
+          max={1e9}
+          precision={0}
+          value={d.maximum}
+          onCommit={(maximum) => set({ maximum })}
+        />
+      )}
       {(["axisLine", "grid", "axisLabels", "radarShape"] as const).map(
         (key) =>
+          !gauge &&
           (radar || key !== "radarShape") && (
             <label key={key} className="flex items-center gap-2">
               <input
@@ -666,6 +729,26 @@ function ChartOptions({
           ))}
         </select>
       </label>
+      {!["pie", "rose", "ring"].includes(spec.kind) && (
+        <>
+          <NumberField
+            label={t("chartEdit.decimals")}
+            min={-1}
+            max={8}
+            precision={0}
+            value={d.decimals ?? -1}
+            onCommit={(decimals) => set({ decimals })}
+          />
+          <label className="flex gap-2">
+            <input
+              type="checkbox"
+              checked={d.grouping ?? false}
+              onChange={(event) => set({ grouping: event.target.checked })}
+            />
+            {t("chartEdit.grouping")}
+          </label>
+        </>
+      )}
       {spec.kind === "ring" && (
         <NumberField
           label={t("chartEdit.inner")}
@@ -687,7 +770,7 @@ function ChartOptions({
           >
             {Array.from({ length: count }, (_, i) => (
               <option key={i} value={i}>
-                {names[i] || t("chartEdit.name", { index: i + 1 })}
+                {names?.[i] || t("chartEdit.name", { index: i + 1 })}
               </option>
             ))}
           </select>
@@ -695,36 +778,41 @@ function ChartOptions({
             {t("chartEdit.seriesName")}
             <input
               className={field}
-              value={names[current] ?? ""}
+              disabled={!names}
+              value={names?.[current] ?? ""}
               maxLength={60}
               onChange={(e) => {
+                if (!names) return;
                 const next = [...names];
-                next[current] = e.target.value.replace(/[,，]/g, "");
-                const value = next.join(",");
+                next[current] = e.target.value;
+                const value = joinChartNames(next);
                 if (value.length <= 512) update({ names: value });
               }}
             />
           </label>
-          {!radar && !["bubble", "horizontal"].includes(spec.kind) && (
-            <label className="flex items-center gap-2 whitespace-nowrap">
-              {t("chartEdit.seriesType")}
-              <select
-                className={field}
-                value={active.type}
-                onChange={(e) => edit({ type: e.target.value as typeof active.type })}
-              >
-                {seriesTypes.map((k) => (
-                  <option key={k} value={k}>
-                    {k === "line" || k === "bar"
-                      ? t(`rail.${k}`)
-                      : k === "area"
-                        ? t("insertMenu.area")
-                        : t(`chartEdit.${k}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          {!radar &&
+            !isHorizontal(spec.kind) &&
+            !isPercent(spec.kind) &&
+            spec.kind !== "bubble" && (
+              <label className="flex items-center gap-2 whitespace-nowrap">
+                {t("chartEdit.seriesType")}
+                <select
+                  className={field}
+                  value={active.type}
+                  onChange={(e) => edit({ type: e.target.value as typeof active.type })}
+                >
+                  {seriesTypes.map((k) => (
+                    <option key={k} value={k}>
+                      {k === "line" || k === "bar"
+                        ? t(`rail.${k}`)
+                        : k === "area"
+                          ? t("insertMenu.area")
+                          : t(`chartEdit.${k}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           {(bar && active.type === "default") || active.type === "bar" ? (
             <NumberField
               label={t("chartEdit.round")}

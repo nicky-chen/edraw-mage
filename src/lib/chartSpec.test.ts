@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   chartSheet,
+  changeChartType,
+  chartValue,
   chartFromSheet,
   defaultDisplay,
   sampleChart,
@@ -20,7 +22,11 @@ function asset(spec: ChartSpec) {
 
 describe("本地图表", () => {
   it.each(kinds)("图表源数据独立往返 %s", (kind) => {
-    const chart = { ...sampleChart(kind), names: "第一期", categories: "春,夏,秋,冬" };
+    const chart = {
+      ...sampleChart(kind),
+      names: "第一期",
+      categories: kind === "gauge" ? "进度" : "春,夏,秋,冬",
+    };
     expect(readChart(asset(chart))).toEqual(chart);
   });
   it("只读取可渲染的数据，忽略额外字段和外部图片", () => {
@@ -114,7 +120,7 @@ it("图表导出采用源顺序，导入不覆盖图种、排序和配色", () =
   expect(
     chartFromSheet(spec, [
       ["", "A"],
-      ["一,二", "1"],
+      ["一\n二", "1"],
       ["三", "2"],
     ]),
   ).toBeNull();
@@ -125,4 +131,77 @@ it("图表导出采用源顺序，导入不覆盖图种、排序和配色", () =
       ...Array.from({ length: 100 }, () => ["月", "1"]),
     ])?.data.split(" "),
   ).toHaveLength(100);
+});
+
+it("带引号与中英文逗号的名称及小数精度可跨表格与 SVG 往返", () => {
+  const values = [
+    ["季度", 'A,"线上"', "B，门店"],
+    ["001,甲", "1.00", "3e0"],
+    ["002，乙", "000.2", "10"],
+    ['"003"', "0", "0"],
+  ];
+  const spec = chartFromSheet(sampleChart("percentBar"), values)!;
+  expect(chartSheet(readChart(asset(spec))!, "季度", String)).toEqual(values);
+  expect(chartData({ ...spec, names: '"A,B' })).toBeNull();
+  expect(chartData({ ...spec, data: "1,,3" })).toBeNull();
+  expect(chartData({ ...spec, data: "1, 2， 3\n3 ; 2 1" })?.rows[0]).toEqual([25, 50, 75]);
+  const old = { ...sampleChart("line"), names: '"甲"' };
+  const legacy =
+    "data:image/svg+xml;base64," +
+    btoa(
+      '<metadata id="local-chart-v1">' +
+        btoa(
+          Array.from(new TextEncoder().encode(JSON.stringify(old)), (c) =>
+            String.fromCharCode(c),
+          ).join(""),
+        ) +
+        "</metadata>",
+    );
+  expect(chartData(readChart(legacy)!)?.names).toEqual(['"甲"']);
+});
+
+it.each(["percentBar", "percentLine", "percentHorizontal", "percentRadar"] as const)(
+  "按类别计算占比，排序、换图与零分母保留原值 %s",
+  (kind) => {
+    const spec: ChartSpec = {
+      ...sampleChart(kind),
+      data: "1 3 0\n2 1 0",
+      display: { ...defaultDisplay, order: "descending", unit: "元", maximum: 20 },
+    };
+    const view = chartData(spec)!;
+    expect(view.categories).toEqual(["2", "1", "3"]);
+    expect(view.rows[0][0]).toBe(75);
+    expect(view.rows[1][2]).toBe(0);
+    expect(chartValue(spec, view.rows[0][1])).toBe("33.33%");
+    const line = changeChartType(spec, "line");
+    expect(chartData(line)?.rows).toEqual([
+      [3, 1, 0],
+      [1, 2, 0],
+    ]);
+    expect(chartValue(line, 3)).toBe("3元");
+    expect(chartSheet(spec, "类别", String)).toEqual(chartSheet(line, "类别", String));
+  },
+);
+
+it("仪表图接受一个零值，拒绝过多类别和多列系列", () => {
+  const spec = sampleChart("gauge");
+  expect(
+    chartFromSheet(spec, [
+      ["类别", "完成率"],
+      ["一", "0"],
+    ])?.data,
+  ).toBe("0");
+  expect(chartData({ ...spec, data: "1 2 3 4 5 6 7" })).toBeNull();
+  expect(chartData({ ...spec, data: "1 2\n2 3" })).toBeNull();
+});
+
+it("标签格式保留于图表，表格导出不做数字格式化", () => {
+  const spec = {
+    ...sampleChart("bar"),
+    data: "12345.6 100",
+    display: { ...defaultDisplay, unit: "元", decimals: 2, grouping: true },
+  };
+  expect(chartValue(readChart(asset(spec))!, 12345.6)).toBe("12,345.60元");
+  expect(chartSheet(spec, "类别", String)?.[1][1]).toBe("12345.6");
+  expect(readChart(asset({ ...spec, display: { ...spec.display, decimals: 99 } }))).toBeUndefined();
 });

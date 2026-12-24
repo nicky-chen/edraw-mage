@@ -1,3 +1,4 @@
+import { chartNames } from "./parseCardRows";
 import colors from "./documentColors.json";
 
 export const kinds = [
@@ -15,6 +16,14 @@ export const kinds = [
   "funnel",
   "radar",
   "bubble",
+  "stackedHorizontal",
+  "stepArea",
+  "outlineRadar",
+  "percentBar",
+  "percentHorizontal",
+  "percentLine",
+  "percentRadar",
+  "gauge",
 ] as const;
 export type ChartKind = (typeof kinds)[number];
 export function chartLabelKey(kind: ChartKind) {
@@ -26,11 +35,11 @@ export function chartLabelKey(kind: ChartKind) {
 }
 
 const families: ChartKind[][] = [
-  ["bar", "horizontal", "stacked"],
-  ["line", "smooth", "step", "area"],
+  ["bar", "horizontal", "stacked", "stackedHorizontal", "percentBar", "percentHorizontal"],
+  ["line", "smooth", "step", "area", "stepArea", "percentLine"],
   ["pie", "ring", "rose", "funnel"],
   ["scatter", "bubble"],
-  ["radar"],
+  ["radar", "outlineRadar", "percentRadar"],
 ];
 export function chartVariants(kind: ChartKind) {
   const family = families.find((set) => set.includes(kind)) ?? [];
@@ -54,6 +63,8 @@ type SeriesStyle = {
 };
 export const defaultSeries: SeriesStyle = { symbol: "emptyCircle", size: 6, type: "default" };
 interface ChartDisplay {
+  decimals?: number;
+  grouping?: boolean;
   order: (typeof orders)[number];
   grid: boolean;
   axisLine: boolean;
@@ -88,6 +99,8 @@ function displayOptions(value: unknown): ChartDisplay | undefined {
   const d = value as ChartDisplay;
   const valid = (v: number, max: number) => Number.isInteger(v) && v >= 0 && v <= max;
   if (
+    (d.decimals !== undefined && d.decimals !== -1 && !valid(d.decimals, 8)) ||
+    (d.grouping !== undefined && typeof d.grouping !== "boolean") ||
     !orders.includes(d.order) ||
     ![d.grid, d.axisLine, d.axisLabels, d.radarShape].every((v) => typeof v === "boolean") ||
     ![d.xTitle, d.yTitle, d.unit].every((v) => typeof v === "string" && v.length <= 48) ||
@@ -131,6 +144,8 @@ function displayOptions(value: unknown): ChartDisplay | undefined {
     radarShape,
     inner,
     round,
+    ...(d.decimals !== undefined && { decimals: d.decimals }),
+    ...(d.grouping !== undefined && { grouping: d.grouping }),
     series: d.series.map(({ symbol, size, type }) => ({ symbol, size, type })),
   };
 }
@@ -148,17 +163,45 @@ export interface ChartSpec {
   stacked: boolean;
   colors: string[];
 }
+export const isRadar = (kind: ChartKind) =>
+  ["radar", "outlineRadar", "percentRadar"].includes(kind);
+export const isPercent = (kind: ChartKind) => kind.startsWith("percent");
+export const isHorizontal = (kind: ChartKind) =>
+  ["horizontal", "stackedHorizontal", "percentHorizontal"].includes(kind);
+const stackedKind = (kind: ChartKind) =>
+  kind === "stacked" || kind === "stackedHorizontal" || (isPercent(kind) && !isRadar(kind));
+
+export function chartValue(spec: ChartSpec, value: number) {
+  const percent = isPercent(spec.kind);
+  const precision = spec.display?.decimals ?? -1;
+  const text =
+    precision >= 0 ? value.toFixed(precision) : String(percent ? Number(value.toFixed(2)) : value);
+  const [whole, part] = text.split(".");
+  const label =
+    spec.display?.grouping && !text.includes("e")
+      ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (part === undefined ? "" : "." + part)
+      : text;
+  return label + (percent ? "%" : (spec.display?.unit ?? ""));
+}
+
+export function joinChartNames(list: string[]) {
+  return list
+    .map((name) => (/[,，"]/.test(name) ? '"' + name.replaceAll('"', '""') + '"' : name))
+    .join(",");
+}
+
 export function sampleChart(kind: ChartKind): ChartSpec {
+  const multi = stackedKind(kind) || isPercent(kind);
   return {
     kind,
-    data: "12 25 18 39 26 45" + (kind === "stacked" ? "\n15 14 9 17 22 16" : ""),
+    data: kind === "gauge" ? "72" : "12 25 18 39 26 45" + (multi ? "\n15 14 9 17 22 16" : ""),
     categories: "",
     names: "",
     labels: "hidden",
     angle: 0,
     distance: 5,
-    legend: kind === "stacked" ? "bottomCenter" : "hidden",
-    stacked: kind === "stacked",
+    legend: multi ? "bottomCenter" : "hidden",
+    stacked: stackedKind(kind),
     colors: [8, 11, 14, 18, 16, 6, 12, 17].map((i) => colors.palette[i]),
   };
 }
@@ -175,48 +218,50 @@ export function funnelDraft(labels: string[]): ChartSpec | null {
   const spec = { ...sampleChart("funnel"), categories: names.join(","), data: values.join(" ") };
   return chartData(spec) ? spec : null;
 }
-export const isSingle = (kind: ChartKind) => ["ring", "rose", "pie", "funnel"].includes(kind);
-export function chartData(spec: ChartSpec) {
-  const rows = spec.data
+export const isSingle = (kind: ChartKind) =>
+  ["ring", "rose", "pie", "funnel", "gauge"].includes(kind);
+function sourceRows(data: string) {
+  return data
     .trim()
     .split(/[\r\n]+/)
-    .map((row) =>
-      row
-        .trim()
-        .split(/[\s,，;；]+/)
-        .map(Number),
-    );
+    .map((row) => row.trim().split(/\s*[,，;；]\s*|\s+/));
+}
+export function chartData(spec: ChartSpec) {
+  const rows = sourceRows(spec.data).map((row) => row.map((cell) => (cell ? Number(cell) : NaN)));
   const n = rows[0].length;
   if (
     !spec.data.trim() ||
-    n < (spec.kind === "radar" ? 3 : 2) ||
-    n > 100 ||
+    n < (isRadar(spec.kind) ? 3 : spec.kind === "gauge" ? 1 : 2) ||
+    n > (spec.kind === "gauge" ? 6 : 100) ||
     rows.length > (isSingle(spec.kind) ? 1 : 8) ||
     !rows.every(
       (row) => row.length === n && row.every((x) => Number.isFinite(x) && x >= 0 && x <= 1e9),
     ) ||
-    !rows.some((row) => row.some((x) => x > 0))
+    (spec.kind !== "gauge" && !rows.some((row) => row.some((x) => x > 0)))
   )
     return null;
-  const list = (s: string) => s.split(/[,，]/).map((v) => v.trim());
-  const names = list(spec.names);
-  const categories = list(spec.categories);
-  if (categories.length > n || names.length > rows.length) return null;
+  const names = chartNames(spec.names)?.map((v) => v.trim());
+  const categories = chartNames(spec.categories)?.map((v) => v.trim());
+  if (!names || !categories || categories.length > n || names.length > rows.length) return null;
   const order = spec.display?.order ?? "original";
   const indices = rows[0].map((_, i) => i);
   if (order !== "original")
     indices.sort((a, b) => (rows[0][a] - rows[0][b]) * (order === "ascending" ? 1 : -1));
+  const ordered = rows.map((row) => indices.map((i) => row[i]));
+  const totals = indices.map((i) => rows.reduce((sum, row) => sum + row[i], 0));
   return {
-    rows: rows.map((row) => indices.map((i) => row[i])),
+    rows: isPercent(spec.kind)
+      ? ordered.map((row) => row.map((value, i) => (totals[i] ? (value / totals[i]) * 100 : 0)))
+      : ordered,
     names,
     categories: indices.map((index) => categories[index] || String(index + 1)),
   };
 }
 export function encodeChart(spec: ChartSpec) {
   return btoa(
-    Array.from(new TextEncoder().encode(JSON.stringify(spec)), (c) => String.fromCharCode(c)).join(
-      "",
-    ),
+    Array.from(new TextEncoder().encode(JSON.stringify({ ...spec, quotedNames: true })), (c) =>
+      String.fromCharCode(c),
+    ).join(""),
   );
 }
 // 只还原本应用写入的有限数据。外部 SVG 不能提供渲染选项、脚本、资源地址或格式化函数。
@@ -255,12 +300,14 @@ export function readChart(url?: string): ChartSpec | undefined {
       return;
     const display = displayOptions(raw.display);
     if (raw.display !== undefined && !display) return;
+    const restore = (text: string) =>
+      raw.quotedNames === true || !text.includes('"') ? text : joinChartNames(text.split(/[,，]/));
     const spec = {
       ...(display ? { display } : {}),
       kind,
       data,
-      categories,
-      names,
+      categories: restore(categories),
+      names: restore(names),
       labels,
       legend,
       stacked,
@@ -309,7 +356,7 @@ export function templateChart(template: string, t: (key: string) => string): Cha
 }
 
 export function changeChartType(spec: ChartSpec, kind: ChartKind): ChartSpec {
-  const next = { ...spec, kind, stacked: kind === "stacked" };
+  const next = { ...spec, kind, stacked: stackedKind(kind) };
   if (spec.display)
     next.display = {
       ...spec.display,
@@ -326,9 +373,10 @@ export function chartSheet(
 ) {
   const data = chartData({ ...spec, display: undefined });
   if (!data) return null;
+  const raw = sourceRows(spec.data);
   return [
     [categoryLabel, ...data.rows.map((_, i) => data.names[i] || seriesName(i + 1))],
-    ...data.categories.map((name, j) => [name, ...data.rows.map((series) => String(series[j]))]),
+    ...data.categories.map((name, j) => [name, ...raw.map((series) => series[j])]),
   ];
 }
 
@@ -338,15 +386,14 @@ export function chartFromSheet(spec: ChartSpec, values: string[][]): ChartSpec |
     !headers ||
     headers.length < 2 ||
     headers.length > 9 ||
-    body.length < 2 ||
+    body.length < 1 ||
     body.length > 100 ||
     body.some((row) => row.length !== headers.length)
   )
     return null;
-  // 图表名称在编辑框内按中英文逗号分隔，不能静默拆分文件里的同名字段。
   const labels = headers.slice(1).map((name) => name.trim());
   const classes = body.map((row) => row[0].trim());
-  if ([...classes, ...labels].some((name) => /[,，\r\n]/.test(name))) return null;
+  if ([...classes, ...labels].some((name) => /[\r\n]/.test(name))) return null;
   if (
     body.some((row) =>
       row.slice(1).some((s) => !/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(s.trim())),
@@ -354,8 +401,8 @@ export function chartFromSheet(spec: ChartSpec, values: string[][]): ChartSpec |
   )
     return null;
   const data = labels.map((_, i) => body.map((row) => row[i + 1].trim()).join(" ")).join("\n");
-  const categories = classes.join(",");
-  const names = labels.join(",");
+  const categories = joinChartNames(classes);
+  const names = joinChartNames(labels);
   if (data.length > 12000 || categories.length > 1024 || names.length > 512) return null;
   const next = { ...spec, data, categories, names };
   return chartData(next) ? next : null;

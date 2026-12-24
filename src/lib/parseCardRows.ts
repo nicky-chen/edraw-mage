@@ -1,5 +1,10 @@
 /** 表格粘贴优先用制表符。引号内允许换行及分隔符，两个引号表示一个字面引号。 */
-function parseDelimited(input: string, separator: string, grid?: { rows: number; cols: number }) {
+function parseDelimited(
+  input: string,
+  separator: string,
+  grid?: { rows: number; cols: number },
+  fullWidthComma = false,
+) {
   const text = input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   if (!text || text.length > 2_000_000) return null;
   const rows: string[][] = [];
@@ -20,7 +25,7 @@ function parseDelimited(input: string, separator: string, grid?: { rows: number;
           closed = true;
         }
       } else field += c;
-    } else if (c === separator || c === "\n") {
+    } else if (c === separator || (fullWidthComma && c === "，") || c === "\n") {
       if (field.length > (grid ? 32767 : 4096) || row.length >= (grid?.cols ?? 129)) return null;
       row.push(field);
       field = "";
@@ -35,6 +40,13 @@ function parseDelimited(input: string, separator: string, grid?: { rows: number;
     else field += c;
   }
   return quoted ? null : rows;
+}
+
+/** 图表的单行名称列表同时允许半角与全角逗号。 */
+export function chartNames(input: string) {
+  if (!input) return [""];
+  if (/[\r\n]/.test(input)) return null;
+  return parseDelimited(input, ",", { rows: 1, cols: 100 }, true)?.[0] ?? null;
 }
 
 export function readTableText(

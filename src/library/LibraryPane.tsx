@@ -1,6 +1,8 @@
 import { clearMaterialSearch, materialKeys } from "./materialKeys";
 import { chartLabelKey, kinds, type ChartKind } from "@/lib/chartSpec";
 import {
+  ChartBarStacked,
+  Gauge,
   Captions,
   ChartColumn,
   ChartLine,
@@ -27,6 +29,15 @@ const chartSamples = {
   smooth: ChartSpline,
   step: ChartLine,
   radar: ChartNetwork,
+  stackedHorizontal: ChartBarStacked,
+  stepArea: ChartArea,
+  outlineRadar: ChartNetwork,
+  percentBar: ChartColumnStacked,
+  percentHorizontal: ChartBarStacked,
+  percentLine: ChartLine,
+  percentRadar: ChartNetwork,
+  gauge: Gauge,
+
   bubble: ChartScatter,
   scatter: ChartScatter,
 };
@@ -585,9 +596,12 @@ export function LibraryPane({
           <input
             type="search"
             ref={searchField}
-            onKeyDown={(event) => clearMaterialSearch(event,
-              query ? () => setQuery("") : limited ? () => chooseScope("allSymbols") : undefined,
-            )}
+            onKeyDown={(event) =>
+              clearMaterialSearch(
+                event,
+                query ? () => setQuery("") : limited ? () => chooseScope("allSymbols") : undefined,
+              )
+            }
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);

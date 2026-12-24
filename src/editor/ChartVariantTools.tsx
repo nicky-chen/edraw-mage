@@ -2,6 +2,7 @@ import { chartRenderer } from "@/library/chartRenderer";
 import { useState, useEffect, useMemo, useRef, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  chartValue,
   chartVariants,
   chartLabelKey,
   chartData,
@@ -84,8 +85,8 @@ function Compare({
           <div aria-live="polite" className="flex flex-wrap justify-center gap-2 tabular-nums">
             {data.rows.map((row, i) => (
               <span key={i}>
-                {data.names[i] || t("chartEdit.name", { index: i + 1 })} · {row[index]}
-                {source.display?.unit ?? ""}
+                {data.names[i] || t("chartEdit.name", { index: i + 1 })} ·{" "}
+                {chartValue(source, row[index])}
               </span>
             ))}
           </div>

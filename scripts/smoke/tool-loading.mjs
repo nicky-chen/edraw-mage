@@ -81,7 +81,7 @@ try {
       const chart = async () => {
         await button("图表更多选项").click();
         await p.getByRole("menuitem", { name: "Apache ECharts图表", exact: true }).click();
-        await p.waitForFunction(() => document.querySelectorAll("[role=dialog] img").length === 14);
+        await p.waitForFunction(() => document.querySelectorAll("[role=dialog] img").length === 22);
       };
       await measure("chart", chart);
       await close();
