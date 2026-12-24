@@ -607,7 +607,28 @@ describe("功能区顶部 · 最小化", () => {
     }
   });
 
-  it("临时展开后：执行任一动作就收回", () => {
+  it("临时展开后：统计窗口接管焦点，Esc 逐级返回命令和页签", async () => {
+    const { actions } = renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
+    const tab = screen.getByRole("tab", { name: "高级" });
+    fireEvent.click(tab);
+    const trigger = screen.getByRole("button", { name: "形状统计" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "形状数量统计" });
+    expect(dialog).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole("button", { name: "各页统计" }));
+    expect(await within(dialog).findByRole("table")).toBeVisible();
+    expect(actions.pageStats).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(trigger).toHaveFocus());
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(tabpanel()).toBeNull();
+    expect(tab).toHaveFocus();
+    expect(isCollapsed()).toBe(true);
+  });
+
+  it("临时展开后：执行普通动作就收回", () => {
     const view = renderRibbon();
     fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
     fireEvent.click(screen.getByRole("tab", { name: "视图" }));

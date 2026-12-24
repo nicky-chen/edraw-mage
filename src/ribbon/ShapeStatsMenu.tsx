@@ -127,7 +127,9 @@ export function ShapeStatsMenu() {
       <BigButton
         icon="statistics"
         label={t("ribbon.shapeStats")}
-        onClick={() => {
+        onClick={(event) => {
+          // WebKit 鼠标点击按钮不会自动聚焦，窗口关闭时仍应回到入口。
+          event.currentTarget.focus({ preventScroll: true });
           setOpen(true);
           setSummary(false);
           load();

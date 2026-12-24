@@ -232,7 +232,8 @@ export function Ribbon({
       setPoppedOut(false);
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Element && event.target.closest('[aria-modal="true"]')) return;
+      // 遮罩也属于模态窗口。按下时不能先卸载窗口，避免松开落到画布。
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       if (!rootRef.current?.contains(event.target as Node)) setPoppedOut(false);
     };
     document.addEventListener("keydown", onKey);
@@ -278,7 +279,14 @@ export function Ribbon({
     setPoppedOut(collapsed && !!menu);
     onTabChange(tab);
   };
-  /** 临时展开时执行了任一动作就收回（选项卡与最小化按钮不算动作）。 */
+  // 子命令和父级点击在同一次提交里更新。先让子命令挂载窗口，再决定是否卸载面板，
+  // 否则挂在 body 下的统计、连接点等窗口也会随拥有它们的面板一起消失。
+  const [actionPending, setActionPending] = useState(false);
+  useLayoutEffect(() => {
+    if (!actionPending) return;
+    setActionPending(false);
+    if (!document.querySelector('[role="dialog"][aria-modal="true"]')) setPoppedOut(false);
+  }, [actionPending]);
   const onActionClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!poppedOut) return;
     const control = (event.target as Element).closest<HTMLElement>(ACTIONABLE);
@@ -290,7 +298,7 @@ export function Ribbon({
     )
       return;
     if (!control || control.hasAttribute("aria-haspopup")) return;
-    setPoppedOut(false);
+    setActionPending(true);
   };
   /** 临时展开时，顶部栏上的动作（撤销 / 重做）执行完同样收回。 */
   const afterAction = (action: (() => void) | undefined) => () => {

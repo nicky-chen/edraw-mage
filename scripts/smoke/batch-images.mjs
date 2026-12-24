@@ -101,7 +101,9 @@ try {
         assert.deepEqual((await undo.json()).items, before.items);
         const redo = await act("redo", () => b(t.qat.redo).first().click());
         assert.deepEqual((await redo.json()).items, saved.items);
-        await p.getByRole("tab", { name: t.tabs.advanced, exact: true }).click();
+        const advanced = p.getByRole("tab", { name: t.tabs.advanced, exact: true });
+        await b(t.qat.collapseRibbon).click();
+        await advanced.click();
         const stats = p.getByRole("dialog", { name: t.shapeData.stats });
         let release;
         const hold = new Promise((done) => {
@@ -115,7 +117,9 @@ try {
           },
           { times: 1 },
         );
-        await b(t.ribbon.shapeStats).click();
+        const trigger = b(t.ribbon.shapeStats);
+        await trigger.focus();
+        await trigger.press("Enter");
         await b(t.shapeData.summary, stats).click();
         await stats.getByRole("status").waitFor();
         assert.equal(await stats.getByRole("table").count(), 0);
@@ -126,6 +130,22 @@ try {
         await stats.getByRole("table").waitFor();
         assert.equal(await stats.getByRole("cell").last().innerText(), "3");
         await b(t.shapeData.detail, stats).click();
+        await p.keyboard.press("Escape");
+        await stats.waitFor({ state: "hidden" });
+        assert(await trigger.evaluate((el) => el === document.activeElement));
+        await p.keyboard.press("Escape");
+        assert(await advanced.evaluate((el) => el === document.activeElement));
+        assert(await b(t.qat.expandRibbon).isVisible());
+        await advanced.click();
+        await trigger.click();
+        await stats.waitFor();
+        await p.mouse.click(5, 5);
+        await stats.waitFor({ state: "hidden" });
+        assert(await trigger.isVisible());
+        assert(await trigger.evaluate((el) => el === document.activeElement), "点击遮罩后回到统计按钮");
+        await b(t.qat.expandRibbon).click();
+        await trigger.click();
+        await stats.waitFor();
         await p.keyboard.press("Escape");
         await stats.waitFor({ state: "hidden" });
         assert.deepEqual((await run("scene_get")).history, saved.history);

@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { type MouseEventHandler, type ReactNode } from "react";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { cn } from "@/lib/utils";
 
@@ -10,7 +10,7 @@ export interface RibbonButtonProps {
   menu?: boolean;
   disabled?: boolean;
   active?: boolean;
-  onClick?: () => void;
+  onClick?: MouseEventHandler<HTMLButtonElement>;
   /** 下拉是否开着（`aria-expanded`）；普通按钮不设。 */
   expanded?: boolean;
   /** 一句说明：给了就展示悬浮提示卡；不给提示只有名称。 */
