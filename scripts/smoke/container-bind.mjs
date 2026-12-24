@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchSmokeBrowser } from "./browser.mjs";
@@ -104,6 +104,61 @@ try {
     assert.deepEqual(get(step, external), get(before, external));
     await undo();
     await clear();
+    // 整页整理不得把已绑定成员当作独立节点。记录预览、取消、实际应用和撤回。
+    const labels = JSON.parse(readFileSync("src/i18n/locales/zh.json", "utf8"));
+    const button = (name, parent = p) => parent.getByRole("button", { name, exact: true }).first();
+    const designMenu = async (label) => {
+      await button(
+        labels.ribbon.moreOptionsNamed.replace("{{name}}", labels.ribbon.oneClickBeautify),
+      ).click();
+      await item(label).click();
+    };
+    await p.getByRole("tab", { name: labels.tabs.design, exact: true }).click();
+    const dialog = p.getByRole("dialog", { name: labels.autoLayout.title });
+    const initial = await call("scene_get", { zoom: 1 });
+    const layout = async () =>
+      fire("layout_preview", () => designMenu(labels.replaceColors.layout));
+    await layout();
+    await p.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.deepEqual((await call("scene_get", { zoom: 1 })).history, initial.history);
+    let recommended;
+    for (const mode of ["tree_down", "tree_right", "layered", "circle", "grid", "tidy"]) {
+      let result;
+      if (mode === "tidy") {
+        result = await fire("arrange", () => designMenu(labels.autoLayout.tidy));
+        assert.deepEqual(result.items, recommended);
+      } else {
+        let preview = await layout();
+        if (mode !== "tree_down")
+          preview = await fire("layout_preview", () =>
+            button(labels.autoLayout.mode[mode], dialog).click(),
+          );
+        result = await fire("arrange", () => button(labels.common.apply, dialog).click());
+        assert.deepEqual(result.items, preview.page.items);
+        if (mode === "tree_down") recommended = result.items;
+      }
+      assert.equal(result.history.undo.length, initial.history.undo.length + 1);
+      const du = get(result, outer).x - get(initial, outer).x,
+        dv = get(result, outer).y - get(initial, outer).y;
+      for (const id of [inner, leaf, peer, ...wires]) {
+        close(get(result, id).x - get(initial, id).x, du);
+        close(get(result, id).y - get(initial, id).y, dv);
+      }
+      for (const id of wires) assert.equal(get(result, id).path, get(initial, id).path);
+      for (const [index, node] of [peer, external].entries()) {
+        for (const coord of ["x", "y"])
+          close(
+            get(result, crossing).ends[index][coord] - get(initial, crossing).ends[index][coord],
+            get(result, node)[coord] - get(initial, node)[coord],
+          );
+      }
+      const restored = await undo();
+      assert.deepEqual(restored.items, initial.items);
+      if (restored.selection?.ids.length) await clear();
+    }
+    await p.getByRole("tab", { name: labels.tabs.home, exact: true }).click();
+    await p.locator("[data-canvas-viewport]").focus();
     await p.mouse.move(...(await xy(-185, -120)));
     await p.mouse.down();
     const started = p.waitForResponse((r) => r.url().endsWith("/ipc/gesture_begin"));

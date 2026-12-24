@@ -303,6 +303,12 @@ pub(crate) fn commit_change_with_theme(
     Ok(())
 }
 
+/// 预览和落库都应在自动扩展之前按新位置重算自动端口与平行线。
+fn apply_routed_elements(page: &mut Page, change: &ChangeSet) -> bool {
+    apply_elements(&mut page.elements, &change.elements);
+    crate::engine::flow_routing::settle(page, change)
+}
+
 /// 自动扩展：这次修改所在的页面开了「自动扩展」、且修改后内容伸出了页面时，把页面撑大并
 /// 把内容挪回页面里。并进同一步修改——撤销这一步，页面尺寸和内容位置一起回去。
 fn auto_expand(doc: &Document, change: &mut ChangeSet) {
@@ -313,8 +319,7 @@ fn auto_expand(doc: &Document, change: &mut ChangeSet) {
         return;
     };
     let mut after = doc.pages[index].clone();
-    apply_elements(&mut after.elements, &change.elements);
-    if crate::engine::flow_routing::settle(&mut after, change) {
+    if apply_routed_elements(&mut after, change) {
         change.elements =
             ops::diff_elements(&page_id, &doc.pages[index].elements, &after.elements).elements;
     }

@@ -228,9 +228,100 @@ pub(crate) fn with_contents(page: &Page, selected: Vec<Element>) -> Vec<Element>
         .collect()
 }
 
+/// 只合并同层显式绑定，不按空间重叠推断。先按原有组合归并，再沿父子关系
+/// 收拢排列单元。用迭代遍历避免深层嵌套或异常循环造成递归溢出。
+pub(super) fn layout_units<'a>(
+    page: &'a Page,
+    by_id: &HashMap<&str, &'a Element>,
+    units: Vec<ops::ArrangeUnit>,
+) -> (Vec<ops::ArrangeUnit>, HashSet<&'a str>) {
+    let mut following = HashSet::new();
+    if !page
+        .elements
+        .iter()
+        .any(|e| e.base().container_id.is_some())
+    {
+        return (units, following);
+    }
+    let slots: HashMap<_, _> = units
+        .iter()
+        .enumerate()
+        .flat_map(|(slot, unit)| unit.ids.iter().map(move |id| (id.as_str(), slot)))
+        .collect();
+    let mut neighbors = vec![Vec::new(); units.len()];
+    for child in &page.elements {
+        let b = child.base();
+        let Some(parent) = b.container_id.as_deref().and_then(|id| by_id.get(id)) else {
+            continue;
+        };
+        if !frame(parent) || !direct(parent, child) || matches!(child, Element::Connector(_)) {
+            continue;
+        }
+        let i = slots[b.id.as_str()];
+        let j = slots[parent.base().id.as_str()];
+        neighbors[i].push(j);
+        neighbors[j].push(i);
+        following.insert(b.id.as_str());
+    }
+    let mut owner = vec![usize::MAX; units.len()];
+    let mut merged = Vec::<ops::ArrangeUnit>::new();
+    let mut stack = Vec::new();
+    for (i, unit) in units.iter().enumerate() {
+        if owner[i] == usize::MAX {
+            stack.push(i);
+            while let Some(index) = stack.pop() {
+                if owner[index] == usize::MAX {
+                    owner[index] = merged.len();
+                    stack.extend(neighbors[index].iter().copied());
+                }
+            }
+            merged.push(ops::ArrangeUnit {
+                ids: Vec::new(),
+                bounds: unit.bounds,
+            });
+        }
+        let block = &mut merged[owner[i]];
+        block.bounds = block.bounds.union(unit.bounds);
+        block.ids.extend_from_slice(&unit.ids);
+    }
+    // 仅把同一绑定块内的线随块平移，跨框线保留原有路由规则和端点引用。
+    for e in &page.elements {
+        let Element::Connector(c) = e else { continue };
+        if c.base.group_id.is_some()
+            || c.topic_relation == Some(true)
+            || c.lane_divider == Some(true)
+        {
+            continue;
+        }
+        let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =
+            (&c.start, &c.end)
+        else {
+            continue;
+        };
+        let (Some(&i), Some(&j)) = (slots.get(a.as_str()), slots.get(b.as_str())) else {
+            continue;
+        };
+        if owner[i] != owner[j]
+            || (neighbors[i].is_empty() && neighbors[j].is_empty())
+            || c.base.layer_id != by_id[a.as_str()].base().layer_id
+            || c.base.layer_id != by_id[b.as_str()].base().layer_id
+        {
+            continue;
+        }
+        let block = &mut merged[owner[i]];
+        block.ids.push(c.base.id.clone());
+        following.insert(c.base.id.as_str());
+        block.bounds = block
+            .bounds
+            .union(element_bounds(&super::render::presented_base(page, e)));
+    }
+    (merged, following)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::layout::{arrange, LayoutMode, LayoutPlan};
     use crate::engine::model::{Document, PageSize, ShapeElement};
 
     fn sample() -> Document {
@@ -452,5 +543,48 @@ mod tests {
         base_mut(&mut page.elements[1]).locked = false;
         base_mut(&mut page.elements[1]).layer_id = Some("other".into());
         assert_eq!(with_contents(page, vec![page.elements[0].clone()]).len(), 1);
+    }
+
+    #[test]
+    fn page_layout_keeps_nested_frames_intact_and_respects_a_protected_descendant() {
+        let mut doc = sample();
+        bind(&mut doc);
+        let original = doc.pages[0].clone();
+        for mode in [
+            LayoutMode::TreeDown,
+            LayoutMode::TreeRight,
+            LayoutMode::Layered,
+            LayoutMode::Grid,
+            LayoutMode::Circle,
+        ] {
+            let plan = LayoutPlan { mode, gap: 32. };
+            let all = arrange(&original, &[], &plan).unwrap();
+            assert!(!all.is_empty());
+            all.apply(&mut doc).unwrap();
+            let delta = |i: usize| {
+                let a = original.elements[i].base();
+                let b = doc.pages[0].elements[i].base();
+                (b.x - a.x, b.y - a.y)
+            };
+            for i in 1..4 {
+                assert_eq!(delta(i), delta(0), "{mode:?} element {i}");
+            }
+            assert_ne!(delta(4), delta(0));
+            let selected = arrange(&original, &["outer".into(), "outside".into()], &plan).unwrap();
+            let mut other = sample();
+            other.pages[0] = original.clone();
+            selected.apply(&mut other).unwrap();
+            assert_eq!(other.pages[0], doc.pages[0]);
+            all.invert().apply(&mut doc).unwrap();
+            assert_eq!(doc.pages[0], original);
+            assert!(
+                arrange(&original, &["node".into(), "outside".into()], &plan)
+                    .unwrap()
+                    .is_empty()
+            );
+            let mut protected = original.clone();
+            base_mut(&mut protected.elements[2]).protection.x = true;
+            assert!(arrange(&protected, &[], &plan).unwrap().is_empty());
+        }
     }
 }

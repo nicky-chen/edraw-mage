@@ -109,22 +109,28 @@ pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops:
         .collect();
     let mut units = Vec::new();
     let mut taken = Vec::new();
-    for u in ops::arrange_units(page, &candidates)? {
+    let (blocks, following) =
+        super::containers::layout_units(page, &by_id, ops::arrange_units(page, &candidates)?);
+    for u in blocks {
         let members = u
             .ids
             .iter()
             .map(|id| by_id[id.as_str()])
             .collect::<Vec<_>>();
-        let movable = members.iter().all(|e| {
-            let b = e.base();
-            !layers::is_hidden(page, e)
-                && !layers::is_locked(page, e)
-                && !b.protects(ProtectionAspect::X)
-                && !b.protects(ProtectionAspect::Y)
-                && (wanted.is_empty()
-                    || wanted.contains(b.id.as_str())
-                    || b.group_id.as_deref().is_some_and(|id| grouped.contains(id)))
-        });
+        let movable = members
+            .iter()
+            .any(|e| !following.contains(e.base().id.as_str()))
+            && members.iter().all(|e| {
+                let b = e.base();
+                !layers::is_hidden(page, e)
+                    && !layers::is_locked(page, e)
+                    && !b.protects(ProtectionAspect::X)
+                    && !b.protects(ProtectionAspect::Y)
+                    && (wanted.is_empty()
+                        || following.contains(b.id.as_str())
+                        || wanted.contains(b.id.as_str())
+                        || b.group_id.as_deref().is_some_and(|id| grouped.contains(id)))
+            });
         if movable {
             units.push(u);
         } else if members.iter().any(|e| !layers::is_hidden(page, e)) {

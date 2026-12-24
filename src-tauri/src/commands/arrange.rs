@@ -327,9 +327,11 @@ pub fn handle_layout_preview(
     let mut page = active_page(editor)?.clone();
     let changes = crate::engine::layout::arrange(&page, &expanded_selection(&page, editor), &req)?;
     let count = changes.elements.len() as u32;
-    ops::apply_elements(&mut page.elements, &changes.elements);
-    if let Some(grown) = ops::expand_page_to_content(&page) {
-        page = grown;
+    if !changes.is_empty() {
+        super::apply_routed_elements(&mut page, &changes);
+        if let Some(grown) = ops::expand_page_to_content(&page) {
+            page = grown;
+        }
     }
     Ok(LayoutPreview {
         page: super::doc::page_preview(
