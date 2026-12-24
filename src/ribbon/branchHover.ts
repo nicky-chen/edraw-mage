@@ -1,5 +1,7 @@
 import type { MouseEvent } from "react";
 
+type PointerPosition = Pick<MouseEvent, "clientX" | "clientY">;
+
 interface Trail {
   trigger: HTMLElement;
   x: number;
@@ -16,7 +18,7 @@ function clear(menu: Element) {
 }
 
 // 只保护从父行到子菜单近边的三角区域。固定面板被拖动后也按实时位置判断。
-function aiming(trail: Trail, popup: Element, event: MouseEvent) {
+function aiming(trail: Trail, popup: Element, event: PointerPosition) {
   const rect = popup.getBoundingClientRect();
   const edge = rect.left > trail.x ? rect.left : rect.right;
   const ratio = (event.clientX - trail.x) / (edge - trail.x);
@@ -30,11 +32,11 @@ function delay(trail: Trail, menu: Element, row: HTMLElement, activate: () => vo
   const timer = window.setTimeout(() => {
     clear(menu);
     if (row.isConnected && row.matches(":hover")) activate();
-  }, 180);
+  }, 300);
   trail.pending = { row, activate, timer };
 }
 
-export function hoverRow(event: MouseEvent, row: HTMLElement, activate: () => void) {
+export function hoverRow(event: PointerPosition, row: HTMLElement, activate: () => void) {
   const menu = row.closest('[role="menu"]');
   if (!menu) return activate();
   const trail = trails.get(menu);
@@ -48,7 +50,7 @@ export function hoverRow(event: MouseEvent, row: HTMLElement, activate: () => vo
 }
 
 // 在父层更新鼠标焦点之前调用。正在斜穿的行不能拿到焦点，否则原分支会通过 blur 收起。
-export function followBranch(event: MouseEvent<HTMLElement>) {
+export function followBranch(event: PointerPosition & { currentTarget: HTMLElement; target: EventTarget }) {
   const menu = event.currentTarget;
   const target = event.target as HTMLElement;
   const trail = trails.get(menu);
