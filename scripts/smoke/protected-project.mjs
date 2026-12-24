@@ -1,10 +1,10 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 try {
   await withBridge(":memory:", async (call, url) => {
     const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });

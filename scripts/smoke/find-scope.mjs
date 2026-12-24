@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge } from "./bridge.mjs";
 const root = mkdtempSync(join(tmpdir(), "em-find-"));
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 try {
   await withBridge(join(root, "find.db"), async (call, url) => {
     await call("doc_new_from_template", { template: "order", title: "范围测试", zoom: 1 });

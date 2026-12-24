@@ -2,11 +2,11 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-capture-"));
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 try {
   await withBridge(join(root, "capture.db"), async (call, url) => {
     await call("doc_new_from_template", { template: "order", title: "截屏测试", zoom: 1 });
@@ -15,29 +15,33 @@ try {
     p.on("pageerror", (error) => console.error(error));
     // 只提供测试卡视频流，剪贴板只写入当前测试页内存。
     await p.addInitScript(() => {
-      Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
-        value: async () => {
-          const frame = document.createElement("canvas");
-          frame.width = 480;
-          frame.height = 280;
-          const ctx = frame.getContext("2d");
-          const paint = () => {
-            ctx.fillStyle = "white";
-            ctx.fillRect(0, 0, 480, 280);
-            ctx.fillStyle = "navy";
-            ctx.font = "20px sans-serif";
-            ctx.fillText("Order #001", 120, 95);
-          };
-          paint();
-          const stream = frame.captureStream(15);
-          window.testTrack = stream.getVideoTracks()[0];
-          requestAnimationFrame(paint);
-          return stream;
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: {
+          getDisplayMedia: async () => {
+            const frame = document.createElement("canvas");
+            frame.width = 480;
+            frame.height = 280;
+            const ctx = frame.getContext("2d");
+            const paint = () => {
+              ctx.fillStyle = "white";
+              ctx.fillRect(0, 0, 480, 280);
+              ctx.fillStyle = "navy";
+              ctx.font = "20px sans-serif";
+              ctx.fillText("Order #001", 120, 95);
+            };
+            paint();
+            const stream = frame.captureStream(15);
+            window.testTrack = stream.getVideoTracks()[0];
+            requestAnimationFrame(paint);
+            return stream;
+          },
         },
       });
-      Object.defineProperty(navigator.clipboard, "write", {
-        value: async ([item]) => {
-          window.png = await (await item.getType("image/png")).arrayBuffer();
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          write: async ([item]) => {
+            window.png = await (await item.getType("image/png")).arrayBuffer();
+          },
         },
       });
     });
@@ -49,6 +53,11 @@ try {
     const canvas = dialog.locator("canvas");
     const scene = () => call("scene_get", { zoom: 1 });
     const before = (await scene()).items;
+    assert(
+      await p.evaluate(() =>
+        ["mediaDevices", "clipboard"].every((k) => Object.hasOwn(navigator, k)),
+      ),
+    );
     await button(p, "截取屏幕").click();
     await canvas.waitFor();
     assert.equal(await p.evaluate(() => window.testTrack.readyState), "ended");

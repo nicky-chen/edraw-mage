@@ -71,6 +71,8 @@ export function RibbonBranch({
   }, [visible]);
 
   function enter() {
+    // WebKit 鼠标点击按钮后不默认聚焦，先确定父行再异步进入子层。
+    trigger.current?.focus({ preventScroll: true });
     cancelLeave?.();
     show();
     requestAnimationFrame(() => {

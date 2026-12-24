@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -10,7 +10,7 @@ const dir = mkdtempSync(join(tmpdir(), "em-files-"));
 const db = join(dir, "test.db");
 try {
   await withBridge(db, async (call, url) => {
-    const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+    const browser = await launchSmokeBrowser();
     try {
       const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
       p.setDefaultTimeout(5000);
@@ -178,7 +178,7 @@ try {
   });
   const xmlDb = join(dir, "drawio.db");
   await withBridge(xmlDb, async (call, url) => {
-    const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+    const browser = await launchSmokeBrowser();
     try {
       const p = await browser.newPage({locale:"zh-CN"});
       p.setDefaultTimeout(5000);

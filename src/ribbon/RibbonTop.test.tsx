@@ -253,6 +253,20 @@ describe("功能区顶部 · 「文件」弹层", () => {
     expect(row).toHaveFocus();
   });
 
+  it("点击没有自动获取焦点的父行也能进入二级菜单，Esc 退回父行", async () => {
+    renderRibbon();
+    fireEvent.click(screen.getByRole("button", { name: "文件" }));
+    const menu = within(await screen.findByRole("menu", { name: "文件" }));
+    const parent = menu.getByRole("menuitem", { name: "新建" });
+    menu.getByRole("menuitem", { name: "选项" }).focus();
+    fireEvent.click(parent);
+    const first = menu.getByRole("menuitem", { name: "空白绘图" });
+    await waitFor(() => expect(first).toHaveFocus());
+    fireEvent.keyDown(first, { key: "Escape" });
+    expect(parent).toHaveFocus();
+    expect(parent).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("文件分支互斥，悬停后点击保持展开，退一级归焦，Mermaid 打开后收起", async () => {
     const view = renderRibbon();
     fireEvent.click(screen.getByRole("button", { name: "文件" }));
