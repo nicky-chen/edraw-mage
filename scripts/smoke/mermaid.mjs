@@ -24,7 +24,7 @@ try {
     const code = dialog.locator("textarea");
     const insert = dialog.getByRole("button", { name: "插入", exact: true });
     let total = 0;
-    for (const index of ["2", "3", "4"]) {
+    for (const index of ["2", "3", "4", "5"]) {
       await p
         .getByRole("button", { name: /Mermaid/ })
         .first()

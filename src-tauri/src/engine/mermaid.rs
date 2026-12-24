@@ -9,6 +9,7 @@
 //! 命令层只管摆放与提交。
 
 mod flowchart;
+mod mindmap;
 mod regenerate;
 mod relations;
 use super::layered as layout;
@@ -87,7 +88,6 @@ const OTHER_DIAGRAMS: &[&str] = &[
     "gantt",
     "journey",
     "gitGraph",
-    "mindmap",
     "timeline",
     "requirementDiagram",
     "C4Context",
@@ -157,6 +157,18 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
                 issues,
             )
         }
+        Header::Other(name) if name.eq_ignore_ascii_case("mindmap") => {
+            if !source::split_word(head).1.is_empty() || !statements.is_empty() {
+                issues.push(MermaidIssue {
+                    line,
+                    message: "mindmap 声明应单独占一行".into(),
+                });
+            }
+            finish(
+                mindmap::compile(code, line, &source.body, measurer, style, &mut issues),
+                issues,
+            )
+        }
         Header::Other(name)
             if matches!(
                 name.to_ascii_lowercase().as_str(),
@@ -182,7 +194,7 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
             finish(flowchart::compile(&graph, measurer, style), issues)
         }
         Header::Other(name) => {
-            let supported = "目前支持流程图、时序图、类图、状态图与实体关系图（flowchart / graph、sequenceDiagram、classDiagram、stateDiagram-v2、erDiagram）";
+            let supported = "目前支持流程图、时序图、类图、状态图、实体关系图和思维导图（flowchart / graph、sequenceDiagram、classDiagram、stateDiagram-v2、erDiagram、mindmap）";
             let message = if OTHER_DIAGRAMS.contains(&name.as_str()) {
                 format!("暂不支持「{name}」图：{supported}")
             } else {

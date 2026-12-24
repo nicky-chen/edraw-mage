@@ -1688,6 +1688,8 @@
     "frameProgress": "正在生成第 {{index}} 帧，共 {{count}} 帧"
   },
   "mermaid": {
+    "mindmap": "思维导图",
+    "mindmapSample": "mindmap\n  root((发布计划))\n    dev[研发]\n      功能开发\n      问题修复\n    qa[验证]\n      回归测试\n      发布检查\n    ship(上线)\n      版本说明",
     "readSource": "读取所选图源码",
     "selected": "所选图",
     "warning": "更新原图会重新生成整张代码图，覆盖手动修改的文字、位置和样式。",

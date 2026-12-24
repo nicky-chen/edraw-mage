@@ -1687,6 +1687,8 @@
     "frameProgress": "正在產生第 {{index}} 幀，共 {{count}} 幀"
   },
   "mermaid": {
+    "mindmap": "心智圖",
+    "mindmapSample": "mindmap\n  root((發佈計畫))\n    dev[研發]\n      功能開發\n      問題修復\n    qa[驗證]\n      回歸測試\n      發佈檢查\n    ship(上線)\n      版本說明",
     "readSource": "讀取所選圖原始碼",
     "selected": "所選圖",
     "warning": "更新原圖會重新產生整張程式碼圖，覆蓋手動修改的文字、位置和樣式。",

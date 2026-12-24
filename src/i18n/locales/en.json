@@ -1687,6 +1687,8 @@
     "frameProgress": "Rendering frame {{index}} of {{count}}"
   },
   "mermaid": {
+    "mindmap": "Mind map",
+    "mindmapSample": "mindmap\n  root((Release))\n    dev[Build]\n      Features\n      Fixes\n    qa[Validate]\n      Regression\n      Sign-off\n    ship(Ship)\n      Release notes",
     "readSource": "Load selected diagram source",
     "selected": "Selection",
     "warning": "Updating regenerates the whole diagram and replaces manual edits to text, positions and styles.",

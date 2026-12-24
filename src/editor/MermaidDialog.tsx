@@ -45,6 +45,7 @@ export function MermaidDialog({ open, onClose, parse, insert, source }: MermaidD
     [t("mermaid.classes"), t("mermaid.classesSample")],
     [t("mermaid.states"), t("mermaid.statesSample")],
     [t("mermaid.entities"), t("mermaid.entitiesSample")],
+    [t("mermaid.mindmap"), t("mermaid.mindmapSample")],
   ] as const;
   const drafts = useRef(new Map<number, string>());
   const [editing, setEditing] = useState<string | null>(null);

@@ -283,6 +283,66 @@ end`;
         assert.notEqual(copy.selection.mermaid_source[0], updated.selection.mermaid_source[0]);
         assert.equal(copy.selection.mermaid_source[1], replacement);
         assert.deepEqual((await key(mod + "+z", "undo")).items, updated.items);
+        // 在同一份临时文档试验双向分支，撤销回原文档再重启。
+        await p
+          .getByRole("button", { name: /Mermaid/ })
+          .first()
+          .click();
+        await dialog.getByRole("combobox").selectOption("5");
+        await dialog.getByRole("img", { name: t.mermaid.preview }).waitFor();
+        assert.equal(await input.inputValue(), t.mermaid.mindmapSample);
+        const invalidTree = await fire("mermaid_parse", () => input.fill("mindmap\nroot\nsecond"));
+        assert.equal(invalidTree.issues[0].line, 3);
+        assert(await insert.isDisabled());
+        const treePreview = await fire("mermaid_parse", () => input.fill(t.mermaid.mindmapSample));
+        assert.deepEqual(treePreview.issues, []);
+        assert.equal(treePreview.preview.items.length, 17);
+        const map = await fire("mermaid_insert", () => insert.click());
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(map.selection.mermaid_source[1], t.mermaid.mindmapSample);
+        const newItems = map.items.filter((i) => map.selection.ids.includes(i.id));
+        const root = newItems[0];
+        const links = newItems.filter((i) => i.kind === "connector");
+        assert.equal(links.length, 8);
+        assert(
+          links.every(
+            (i) =>
+              i.connector_kind === "curved" && i.begin_arrow === "none" && i.end_arrow === "none",
+          ),
+        );
+        assert(newItems[1].x > root.x && newItems[4].x < root.x);
+        await key("Escape", "selection_set");
+        await p.getByRole("button", { name: t.status.fitWhole, exact: true }).click();
+        const [mx, my] = await paper.evaluate((el, f) => {
+          const q = new DOMPoint(f.x + f.width / 2, f.y + f.height / 2).matrixTransform(
+            el.getScreenCTM(),
+          );
+          return [q.x, q.y];
+        }, root);
+        await p.mouse.move(mx, my);
+        await p.mouse.down();
+        await fire("gesture_begin", () => p.mouse.move(mx + 24, my + 12, { steps: 6 }));
+        const dragged = await fire("gesture_end", () => p.mouse.up());
+        const shiftX = byId(dragged, root.id).x - root.x;
+        assert(shiftX > 4);
+        // 曲线控制点可越过端点，外接框边缘不是曲线起点。比较真正的 M 与 C 末点。
+        const curveEnds = (i) => {
+          const values = i.path.match(/-?\d+(?:\.\d+)?/g).map(Number);
+          assert.equal(values.length, 8);
+          return [i.x + values[0], i.y + values[1], i.x + values[6], i.y + values[7]];
+        };
+        const shiftY = byId(dragged, root.id).y - root.y;
+        for (const link of links.slice(0, 3)) {
+          const before = curveEnds(link),
+            after = curveEnds(byId(dragged, link.id));
+          for (const [idx, delta] of [shiftX, shiftY, 0, 0].entries())
+            assert(
+              Math.abs(after[idx] - before[idx] - delta) < 0.002,
+              JSON.stringify({ before, after, idx, delta }),
+            );
+        }
+        assert.deepEqual((await key(mod + "+z", "undo")).items, map.items);
+        assert.deepEqual((await key(mod + "+z", "undo")).items, updated.items);
         assert.deepEqual(errors, []);
         await p.close();
         stable = updated;
@@ -305,7 +365,7 @@ end`;
   rmSync(dir, { recursive: true, force: true });
 }
 
-// 五种语法在工程导入时都会换标识，来源和副本不得互相串用。
+// 六种语法在工程导入时都会换标识，来源和副本不得互相串用。
 await withBridge(":memory:", async (call) => {
   const samples = JSON.parse(readFileSync("src/i18n/locales/zh.json", "utf8")).mermaid;
   const run = (name, req = {}) => call(name, { zoom: 1, ...req });
@@ -315,6 +375,7 @@ await withBridge(":memory:", async (call) => {
     samples.classesSample,
     samples.statesSample,
     samples.entitiesSample,
+    samples.mindmapSample,
   ]) {
     const { doc } = await run("doc_new", { title: "roundtrip" });
     const original = await run("mermaid_insert", { code });
