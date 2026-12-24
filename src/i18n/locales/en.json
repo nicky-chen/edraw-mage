@@ -2314,7 +2314,13 @@
     "clockwise": "Clockwise",
     "closed": "Close as sector",
     "invalid": "Check the dimensions, radii and counts.",
-    "note": "Sizes are in points and angles in degrees. Insert at the center of the view."
+    "note": "Sizes are in points and angles in degrees. Insert at the center of the view.",
+    "relative": "Use relative inset",
+    "inset": "Inset depth (%)",
+    "taper": "Use taper",
+    "decay": "Decrease per turn (%)",
+    "quarters": "Quarter turns",
+    "canvasHint": "Double-click the canvas to set the center and parameters"
   },
   "floorPlan": {
     "wall": "Single wall",

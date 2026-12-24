@@ -8,11 +8,11 @@ try {
     const t = JSON.parse(readFileSync("src/i18n/locales/" + language + ".json", "utf8"));
     const f = t.precisionDraw;
     await withBridge(":memory:", async (call, url) => {
-      if (language !== "en") await useSvgFixture(call);
+      if (process.env.EM_NATIVE !== "1") await useSvgFixture(call);
       const before = await call("doc_new", { zoom: 1, title: "绘图" });
       const page = await browser.newPage({
         locale: language === "zh" ? "zh-CN" : language,
-        viewport: { width: 1454, height: 902 },
+        viewport: { width: language === "zh-TW" ? 1100 : 1454, height: 902 },
       });
       page.setDefaultTimeout(7000);
       const errors = [];
@@ -98,12 +98,98 @@ try {
         assert.equal((await scene()).items.length, count);
       }
       assert((await call("export_svg", {})).toString().includes("<path"));
+      const paper = page.locator('[data-canvas="page"]');
+      const viewport = page.locator("[data-canvas-viewport]");
+      const view = await viewport.boundingBox();
+      const x = Math.round(view.x + view.width * 0.32);
+      const y = Math.round(view.y + view.height * 0.4);
+      const point = await paper.evaluate(
+        (el, [x, y]) => {
+          const at = new DOMPoint(x, y).matrixTransform(el.getScreenCTM().inverse());
+          return { x: at.x, y: at.y };
+        },
+        [x, y],
+      );
+      await tools.nth(1).click();
+      await page.mouse.dblclick(x, y);
+      await ready();
+      assert.equal((await scene()).items.length, 8);
+      await page.keyboard.press("Escape");
+      await shown.waitFor({ state: "hidden" });
+      await page.mouse.click(x, y);
+      await page.keyboard.press("Escape");
+      await tools.nth(2).click();
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 60, y + 80, { steps: 3 });
+      await viewport.dispatchEvent("pointercancel", { pointerId: 1 });
+      await page.mouse.up();
+      await page.waitForTimeout(420);
+      assert.equal((await scene()).history.undo.length, 8);
+      for (const i of [2, 7]) {
+        if ((await tools.nth(i).getAttribute("aria-pressed")) !== "true")
+          await tools.nth(i).click();
+        await page.mouse.dblclick(x, y);
+        await ready();
+        const toggle = role("checkbox", i === 2 ? f.relative : f.taper, shown);
+        await set(f.inner, 17);
+        await toggle.check();
+        const label = i === 2 ? f.inset : f.decay;
+        await set(label, 100);
+        await shown.getByRole("alert").waitFor();
+        assert(await button.isDisabled());
+        await set(label, 45);
+        if (i === 7) await set(f.quarters, 5);
+        await toggle.uncheck();
+        assert.equal(await role("spinbutton", f.inner, shown).inputValue(), "17");
+        await set(f.inner, "");
+        await toggle.check();
+        assert.equal(await role("spinbutton", label, shown).inputValue(), "45");
+        await ready();
+        const history = i === 2 ? 8 : 9;
+        assert.equal((await scene()).history.undo.length, history);
+        await button.click();
+        await shown.waitFor({ state: "hidden" });
+        const next = await scene();
+        assert.equal(next.history.undo.length, history + 1);
+        const item = next.items.find((e) => e.id === next.selection.ids[0]);
+        assert(
+          Math.abs(item.x + item.width / 2 - point.x) < 1 &&
+            Math.abs(item.y + item.height / 2 - point.y) < 1,
+          JSON.stringify([item.x, item.y, point]),
+        );
+        if (i === 7) assert.equal(item.path.split("C").length, 11);
+        else assert.equal(item.path.split("L").length, 10);
+      }
+      await tools.nth(1).click();
+      const inserted = page.waitForResponse((r) => r.url().endsWith("/element_insert"));
+      await page.mouse.click(x + 90, y);
+      assert((await inserted).ok());
+      assert.equal((await scene()).history.undo.length, 11);
+      const undo = page.waitForResponse((r) => r.url().endsWith("/undo"));
+      await role("button", t.qat.undo).click();
+      await undo;
+      const saved = (await scene()).items;
+      assert.equal(saved.length, 10);
+      assert((await call("export_svg", {})).toString().includes("<path"));
+      for (const [command, size] of [
+        ["undo", 9],
+        ["redo", 10],
+      ]) {
+        const response = page.waitForResponse((r) => r.url().endsWith("/" + command));
+        await role("button", t.qat[command]).click();
+        assert((await response).ok());
+        assert.equal((await scene()).items.length, size);
+      }
       assert.deepEqual(errors, []);
       await page.close();
+      await call("doc_close", { id: before.doc.id, zoom: 1 });
+      const reopened = await call("doc_open", { id: before.doc.id, zoom: 1 });
+      assert.deepEqual(reopened.scene.items, saved);
     });
     console.log(
       language,
-      "八项精确绘图双击、键盘、非法半径、选区、角度、路径、撤销重做和 SVG 通过",
+      "八项精确绘图、画布定位、取消、比例、分段、键盘、非法半径、选区、角度、路径、撤销重做和 SVG 通过",
     );
   }
 } finally {

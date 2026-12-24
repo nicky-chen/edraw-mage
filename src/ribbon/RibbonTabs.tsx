@@ -777,7 +777,8 @@ function SymbolsTab() {
             const label = t(name === "line" ? "ribbon.tools.line" : "shape." + name);
             const selected = tool === "draw" && drawTool === name;
             return (
-              <button type="button" key={name} title={label+" · "+t("precisionDraw.hint")} aria-label={label}
+              <button type="button" key={name} title={label+" · "+t("precisionDraw.hint") +
+                (name === "star5" || name === "spiral" || name === "pentagon" ? " · " + t("precisionDraw.canvasHint") : "")} aria-label={label}
                 aria-pressed={selected} onClick={() => setDrawTool(name)}
                 onDoubleClick={() => openPrecision(name)}
                 onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();event.stopPropagation();openPrecision(name);}}}

@@ -40,11 +40,18 @@ export function PrecisionDialog({
     clockwise: true,
     closed: false,
   }));
+  const [relative, toggle] = useState(false);
+  const [ratio, setRatio] = useState({ inset: 50, decay: 25, quarters: 12 });
   const { x, y } = center;
-  const action = useMemo<Action>(
-    () => ({ kind: "precision", data: draft, at: { x, y } }),
-    [draft, x, y],
-  );
+  const action = useMemo<Action>(() => {
+    // 未显示的输入可能尚未填完，不把它的空值传给引擎。
+    const data = !relative
+      ? draft
+      : star
+        ? { ...draft, inner: 0, inset_percent: ratio.inset }
+        : { ...draft, inner: 0, count: 1, decay_percent: ratio.decay, quarters: ratio.quarters };
+    return { kind: "precision", data, at: { x, y } };
+  }, [draft, x, y, relative, ratio, star]);
   const { pending, failed, fail, loading, valid, preview, confirm } = useDrawingPreview(
     action,
     apply,
@@ -56,24 +63,33 @@ export function PrecisionDialog({
   };
   const title = t("precisionDraw.title") + " · " + t(line ? "ribbon.tools.line" : "shape." + tool);
   const field = (
-    key: "width" | "height" | "radius" | "inner" | "count" | "angle",
+    key: "width" | "height" | "radius" | "inner" | "count" | "angle" | keyof typeof ratio,
     name: string,
     min: number,
     max: number,
-  ) => (
-    <label className="flex items-center justify-between gap-2">
-      {name}
-      <input
-        type="number"
-        min={min}
-        max={max}
-        step={key === "count" ? 1 : "any"}
-        value={Number.isFinite(draft[key]) ? draft[key] : ""}
-        onChange={(e) => edit({ [key]: e.target.valueAsNumber })}
-        className="h-8 w-28 rounded-md border border-border px-2 bg-background text-right tabular-nums focus-visible:ring-2 focus-visible:ring-ring"
-      />
-    </label>
-  );
+  ) => {
+    const extra = key === "inset" || key === "decay" || key === "quarters";
+    const value = extra ? ratio[key] : draft[key];
+    return (
+      <label className="flex items-center justify-between gap-2">
+        {name}
+        <input
+          type="number"
+          min={min}
+          max={max}
+          step={key === "count" || key === "quarters" ? 1 : "any"}
+          value={Number.isFinite(value) ? value : ""}
+          onChange={(e) => {
+            if (extra) {
+              setRatio({ ...ratio, [key]: e.target.valueAsNumber });
+              fail(false);
+            } else edit({ [key]: e.target.valueAsNumber });
+          }}
+          className="h-8 w-28 rounded-md border border-border px-2 bg-background text-right tabular-nums focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      </label>
+    );
+  };
   return (
     <Modal
       title={title}
@@ -104,8 +120,32 @@ export function PrecisionDialog({
               field("height", t(arc ? "precisionDraw.y" : "common.height"), 1, 10000)}
             {(rounded || poly || star || spiral) &&
               field("radius", t("precisionDraw.radius"), rounded ? 0.1 : 1, 10000)}
-            {(star || spiral) && field("inner", t("precisionDraw.inner"), spiral ? 0 : 0.1, 10000)}
-            {(star || poly || spiral) &&
+            {(star || spiral) && (
+              <label className="flex gap-2 items-center">
+                <input
+                  type="checkbox"
+                  checked={relative}
+                  onChange={(e) => {
+                    toggle(e.target.checked);
+                    fail(false);
+                  }}
+                />
+                {t(star ? "precisionDraw.relative" : "precisionDraw.taper")}
+              </label>
+            )}
+            {relative &&
+              (star ? (
+                field("inset", t("precisionDraw.inset"), 0.1, 99)
+              ) : (
+                <>
+                  {field("decay", t("precisionDraw.decay"), 0.1, 99)}
+                  {field("quarters", t("precisionDraw.quarters"), 1, 128)}
+                </>
+              ))}
+            {!relative &&
+              (star || spiral) &&
+              field("inner", t("precisionDraw.inner"), spiral ? 0 : 0.1, 10000)}
+            {(star || poly || (spiral && !relative)) &&
               field(
                 "count",
                 t(

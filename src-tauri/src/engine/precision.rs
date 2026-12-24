@@ -44,6 +44,15 @@ pub struct PrecisionDraw {
     pub angle: f64,
     pub clockwise: bool,
     pub closed: bool,
+    #[serde(default)]
+    #[ts(optional)]
+    pub inset_percent: Option<f64>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub decay_percent: Option<f64>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub quarters: Option<u16>,
 }
 fn invalid() -> AppError {
     AppError::InvalidInput("请检查绘图工具的参数".into())
@@ -60,7 +69,31 @@ impl PrecisionDraw {
             angle,
             clockwise,
             closed,
+            inset_percent,
+            decay_percent,
+            quarters,
         } = self;
+        use PrecisionTool::*;
+        let inner = match inset_percent {
+            Some(v) if tool == Star5 && (0.1..=99.).contains(&v) => r * (1. - v / 100.),
+            Some(_) => return Err(invalid()),
+            None => inner,
+        };
+        let decay = match (decay_percent, quarters) {
+            (Some(v), Some(q))
+                if tool == Spiral && (0.1..=99.).contains(&v) && (1..=128).contains(&q) =>
+            {
+                let rate = (-v / 100.).ln_1p() / 8.;
+                let n = usize::from(q) * 2;
+                // 末端过小会使多个控制点在路径输出精度下重合。
+                if (rate * n as f64).exp() * r.min(500.) < 0.1 {
+                    return Err(invalid());
+                }
+                Some((rate, n))
+            }
+            (None, None) => None,
+            _ => return Err(invalid()),
+        };
         if ![at.x, at.y, w, h, r, inner, angle]
             .iter()
             .all(|n| n.is_finite() && n.abs() <= 1e6)
@@ -69,7 +102,6 @@ impl PrecisionDraw {
         }
         let length = |v: f64| (1. ..=10000.).contains(&v);
         let direction = if clockwise { 1. } else { -1. };
-        use PrecisionTool::*;
         let shape =
             |kind, w: f64, h: f64| ShapeElement::new(at.x - w / 2., at.y - h / 2., w, h, kind);
         let mut out = match tool {
@@ -176,13 +208,23 @@ impl PrecisionDraw {
                 s.outline = Some(path::emit(&cmds).into());
                 s
             }
-            Spiral if length(r) && (1..=32).contains(&count) && (0. ..r).contains(&inner) => {
-                let n = usize::from(count) * 8;
+            Spiral
+                if length(r)
+                    && (decay.is_some()
+                        || ((1..=32).contains(&count) && (0. ..r).contains(&inner))) =>
+            {
+                let n = decay.map_or(usize::from(count) * 8, |(_, n)| n);
                 let step = direction * TAU / 8.;
                 let delta = 0.5 * (1. - inner / r) / n as f64;
                 let point = |i: usize, k: f64| {
                     let (sn, cs) = (angle.to_radians() + step * i as f64).sin_cos();
-                    let rad = inner / (2. * r) + delta * i as f64;
+                    // 极径和一阶导数共同确定每段三次曲线的切线。
+                    let (rad, delta) = if let Some((rate, _)) = decay {
+                        let radius = 0.5 * (rate * i as f64).exp();
+                        (radius, rate * radius)
+                    } else {
+                        (inner / (2. * r) + delta * i as f64, delta)
+                    };
                     Point::new(
                         0.5 + rad * cs + k * (delta * cs - step * rad * sn),
                         0.5 + rad * sn + k * (delta * sn + step * rad * cs),
@@ -232,7 +274,43 @@ mod tests {
             angle: 45.,
             clockwise: true,
             closed: false,
+            inset_percent: None,
+            decay_percent: None,
+            quarters: None,
         }
+    }
+    #[test]
+    fn star_depth_and_spiral_quarters() {
+        let center = Point::new(120., 120.);
+        let mut star = sample(PrecisionTool::Star5);
+        let outline = |data: PrecisionDraw| {
+            let Element::Shape(s) = data.element(center).unwrap() else {
+                panic!()
+            };
+            path::parse_strict(&s.outline.unwrap()).unwrap()
+        };
+        let exact = outline(star);
+        star.inset_percent = Some(60.);
+        assert_eq!(outline(star), exact);
+        star.inset_percent = Some(100.);
+        assert!(star.element(center).is_err());
+        let mut spiral = sample(PrecisionTool::Spiral);
+        spiral.angle = 0.;
+        spiral.decay_percent = Some(50.);
+        assert!(spiral.element(center).is_err());
+        spiral.quarters = Some(5);
+        let commands = outline(spiral);
+        assert_eq!(commands.len(), 11);
+        let PathCmd::Cubic(_, _, one) = commands[8] else {
+            panic!()
+        };
+        assert!((one.x - 0.75).abs() < 1e-6 && (one.y - 0.5).abs() < 1e-6);
+        spiral.clockwise = false;
+        assert_ne!(commands, outline(spiral));
+        spiral.quarters = Some(128);
+        assert!(spiral.element(center).is_err());
+        spiral.quarters = Some(0);
+        assert!(spiral.element(center).is_err());
     }
     #[test]
     fn independent_lengths_counts_and_directions() {

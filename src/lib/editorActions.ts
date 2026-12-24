@@ -449,7 +449,7 @@ export interface EditorActions {
   openThemeStudio: () => void;
   openColorReplacement: () => void;
   openFloor: () => void;
-  openPrecision: (tool: PrecisionTool) => void;
+  openPrecision: (tool: PrecisionTool, at?: Point) => void;
 }
 
 const noop = () => undefined;

@@ -1093,6 +1093,32 @@ export function CanvasStage({
     hoverFrame.current = null;
   }, []);
   const activePageId = session.scene?.page.id;
+  // 双击参数工具时，第一下不能留下默认图形。连续在不同位置落图仍按次处理。
+  const placement = useRef<{ timer: number; x: number; y: number; commit: () => void } | null>(null);
+  const cancelPlacement = useCallback(() => {
+    if (placement.current) window.clearTimeout(placement.current.timer);
+    placement.current = null;
+  }, []);
+  useLayoutEffect(() => {
+    if (!activePageId || tool !== "draw" ||
+        (drawTool !== "pentagon" && drawTool !== "star5" && drawTool !== "spiral")) return;
+    const interrupt = (e: PointerEvent) => {
+      const first = placement.current;
+      if (!first) return;
+      cancelPlacement();
+      if (e.button === 0 && e.target instanceof Node && viewportRef.current?.contains(e.target)
+          && Math.hypot(first.x - e.clientX, first.y - e.clientY) > DRAG_THRESHOLD) first.commit();
+    };
+    window.addEventListener("pointerdown", interrupt, true);
+    window.addEventListener("keydown", cancelPlacement, true);
+    window.addEventListener("blur", cancelPlacement);
+    return () => {
+      cancelPlacement();
+      window.removeEventListener("pointerdown", interrupt, true);
+      window.removeEventListener("keydown", cancelPlacement, true);
+      window.removeEventListener("blur", cancelPlacement);
+    };
+  }, [activePageId, tool, drawTool, cancelPlacement]);
   const libraryDrop = useLibraryDrop(zoom, activePageId);
   useLayoutEffect(() => {
     if (activePageId) return clearPendingInput;
@@ -1549,9 +1575,12 @@ export function CanvasStage({
     const dragged =
       Math.hypot(event.clientX - drawing.clientX, event.clientY - drawing.clientY) >=
       DRAG_THRESHOLD;
-    if (!repeatTool) onToolChange("select");
-    placedAt.current = Date.now();
+    const placed = () => {
+      if (!repeatTool) onToolChange("select");
+      placedAt.current = Date.now();
+    };
     if (drawing.tool === "text") {
+      placed();
       const vertical = actions.verticalTextActive;
       const size = vertical ? { width: TEXT_BOX.height, height: TEXT_BOX.width } : TEXT_BOX;
       const box = dragged
@@ -1578,17 +1607,21 @@ export function CanvasStage({
       // 单击：按参考软件的默认尺寸落在点击处（中心对准点击的位置）
       const { width, height } = shape === "ellipse" || shape === "rectangle"
         ? DRAW_DEFAULTS[shape] : drawing.symbol ?? DRAW_DEFAULTS.ellipse;
-      await drawShape(
-        shape,
-        drawing.press.x - width / 2,
-        drawing.press.y - height / 2,
-        width,
-        height,
-        false,
-      );
+      const commit = () => {
+        placement.current = null;
+        placed();
+        void drawShape(shape, drawing.press.x - width / 2, drawing.press.y - height / 2, width, height, false);
+      };
+      if (shape === "pentagon" || shape === "star5" || shape === "spiral") {
+        placement.current = {
+          x: event.clientX, y: event.clientY, commit,
+          timer: window.setTimeout(commit, REPEAT_CLICK_MS),
+        };
+      } else commit();
       return;
     }
     // 拖出来的矩形：按下点 + 到当前指针的有向距离交给引擎；等比（Shift）的归一也在引擎里做
+    placed();
     await drawShape(shape, drawing.press.x, drawing.press.y, dx, dy, event.shiftKey);
   };
 
@@ -2209,7 +2242,8 @@ export function CanvasStage({
     const current = drag.current;
     drag.current = { kind: "idle" };
     if (current.kind === "drawing") {
-      void releaseDrawing(current, event);
+      if (event.type === "pointercancel") cancelDrawing();
+      else void releaseDrawing(current, event);
       return;
     }
     if (current.kind === "pending") {
@@ -2452,6 +2486,12 @@ export function CanvasStage({
   const onDoubleClick = async (event: ReactPointerEvent<HTMLDivElement>) => {
     doubled.current = true;
     cancelRepeat();
+    if (scene && !editing && tool === "draw" && placement.current &&
+        (drawTool === "pentagon" || drawTool === "star5" || drawTool === "spiral")) {
+      cancelPlacement();
+      actions.openPrecision(drawTool, toDoc(event));
+      return;
+    }
     if (!scene || editing || tool !== "select") return;
     // 刚用绘图 / 文本工具画过：紧跟着的双击是那一下点快了，不再放文本框 / 进文字编辑
     if (Date.now() - placedAt.current < AFTER_PLACE_DBLCLICK_MS) return;

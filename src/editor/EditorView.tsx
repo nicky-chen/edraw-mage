@@ -1,3 +1,4 @@
+import type { Point } from "@/lib/types/bindings/Point";
 import type { PrecisionTool } from "@/lib/types/bindings/PrecisionTool";
 import { isTauri } from "@tauri-apps/api/core";
 import { ProjectContext } from "@/components/Projects";
@@ -414,7 +415,7 @@ export function EditorView({
   const [verticalDoc,setVerticalDoc]=useState<{id?:string;spec?:VerticalDraft}>();
   const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
   const [formulaOpen, setFormulaOpen] = useState<{id?:string;spec?:FormulaSpec}>();
-  const [precision,setPrecision] = useState<PrecisionTool>();
+  const [precision,setPrecision] = useState<{tool: PrecisionTool; at?: Point}>();
   const [mapOpen, setMapOpen] = useState<boolean | "data" | "floor">(false);
   const [replacingColors, setReplacingColors] = useState(false);
   const [themeStudio, setThemeStudio] = useState(false);
@@ -1730,7 +1731,7 @@ export function EditorView({
       }
     },
     openFormula: () => setFormulaOpen({}),
-    openPrecision: setPrecision,
+    openPrecision: (tool, at) => setPrecision({tool, at}),
     openFloor: () => setMapOpen("floor"),
     openMap: () => setMapOpen(true),
     verticalTextActive: tool === "text" ? drawingVertical : selectionFocus?.text_style?.writing_mode === "vertical_rl",
@@ -2122,11 +2123,11 @@ export function EditorView({
         {vectorOpen && <VectorTextDialog close={() => setVectorOpen(false)} />}
         {formulaOpen && <FormulaDialog initial={formulaOpen.spec} save={saveEmbedded(formulaOpen.id)} close={() => setFormulaOpen(undefined)} />}
         {precision && scene && (
-          <PrecisionDialog tool={precision} center={placeAtVisibleCenter(0,0)} close={()=>setPrecision(undefined)}
+          <PrecisionDialog tool={precision.tool} center={precision.at ?? placeAtVisibleCenter(0,0)} close={()=>setPrecision(undefined)}
             apply={async action=>{
               const updated=await session.arrange(action,zoom);
               if(updated){
-                if(repeatTool){setDrawToolState(precision);setTool("draw");}
+                if(repeatTool){setDrawToolState(precision.tool);setTool("draw");}
                 else setTool("select");
               }
               return !!updated;
