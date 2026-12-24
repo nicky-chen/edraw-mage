@@ -93,6 +93,12 @@ export function clipboardCaps(scene: SceneDto | null) {
   return { copy, cut: copy && (selection?.can_remove ?? true) };
 }
 
+/** 普通粘贴与选择性粘贴还可读取系统内容。定点粘贴使用应用内图形。 */
+export function pasteCaps(scene: SceneDto | null, systemReadable: boolean) {
+  const here = !!scene?.doc?.can_paste;
+  return { here, paste: !!scene && (here || systemReadable) };
+}
+
 export function canSmartShape(scene: SceneDto | null) {
   return !!scene?.selection?.smart;
 }

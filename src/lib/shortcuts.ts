@@ -50,6 +50,16 @@ export const EDITOR_SHORTCUTS: readonly Shortcut[] = [
   { id: "wakeAi", combo: ["space", "space"] },
 ];
 
+export const PASTE_SPECIAL = "mod+alt+v";
+
+export function commandKeys(
+  id: "copy" | "cut" | "paste" | "pasteSpecial" | "group" | "ungroup" | "selectAll",
+  mac = isMacPlatform(),
+) {
+  const combo = id === "pasteSpecial" ? PASTE_SPECIAL.split("+") : EDITOR_SHORTCUTS.find((s) => s.id === id)?.combo;
+  return combo ? formatCombo(combo, mac).replaceAll(" ", mac ? "" : "+") : "";
+}
+
 /** 幻灯片演示里的快捷键。 */
 export const SLIDESHOW_SHORTCUTS: readonly Shortcut[] = [
   { id: "slideNext", combo: ["arrowright"] },

@@ -1,4 +1,5 @@
-import {allowsStyle, canEditText, clipboardCaps, arrangeCaps, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
+import { commandKeys } from "@/lib/shortcuts";
+import {pasteCaps, allowsStyle, canEditText, clipboardCaps, arrangeCaps, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
 import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
 import type { Alignment } from "@/lib/types/bindings/Alignment";
@@ -34,6 +35,7 @@ export interface ElementMenuActions {
   clipboard: (action: ClipboardAction) => void;
   /** 「粘贴到此处」：把剪贴板内容的包围盒中心放到这个点。 */
   pasteAt: (at: Point) => void;
+  openPasteSpecial: () => void;
   remove: () => void;
   editText: () => void;
   arrange: (action: ArrangeAction) => void;
@@ -70,6 +72,7 @@ export interface CanvasMenuActions {
   setTool: (tool: Tool) => void;
   clipboard: (action: ClipboardAction) => void;
   pasteAt: (at: Point) => void;
+  openPasteSpecial: () => void;
   /** 按类型选择：只选列出的那几类元素。 */
   selectByKind: (kinds: ElementKindTag[]) => void;
   setView: (patch: Partial<ViewSettings>) => void;
@@ -102,6 +105,30 @@ export interface PageMenuContext {
     rename: () => void;
   };
   t: Translate;
+}
+
+function pasteMenu({ scene, actions, t, mod, canPaste, at }: Pick<CanvasMenuContext,
+  "scene" | "t" | "mod" | "canPaste" | "at"
+> & { actions: Pick<CanvasMenuActions, "clipboard" | "openPasteSpecial" | "pasteAt"> }): MenuSubmenu {
+  return {
+    kind: "submenu",
+    id: "paste",
+    label: t("ribbon.paste"),
+    icon: "paste",
+    shortcut: shortcutLabel("paste", mod),
+    disabled: !canPaste,
+    items: [
+      { kind: "item", id: "paste-plain", label: t("ribbon.paste"), onPick: () => actions.clipboard("paste") },
+      {
+        kind: "item", id: "paste-special", label: t("ribbon.clipboard.pasteSpecial"),
+        shortcut: commandKeys("pasteSpecial", mod === "⌘"), onPick: actions.openPasteSpecial,
+      },
+      {
+        kind: "item", id: "paste-here", label: t("menu.pasteHere"),
+        disabled: !pasteCaps(scene, false).here, onPick: () => actions.pasteAt(at),
+      },
+    ],
+  };
 }
 
 const ALIGNMENTS: Array<[Alignment, string]> = [
@@ -258,28 +285,7 @@ export function buildElementMenu({
       disabled: !clipboard.copy,
       onPick: () => actions.clipboard("copy"),
     },
-    {
-      kind: "submenu",
-      id: "paste",
-      label: t("ribbon.paste"),
-      icon: "paste",
-      shortcut: shortcutLabel("paste", mod),
-      disabled: !canPaste,
-      items: [
-        {
-          kind: "item",
-          id: "paste-plain",
-          label: t("ribbon.paste"),
-          onPick: () => actions.clipboard("paste"),
-        },
-        {
-          kind: "item",
-          id: "paste-here",
-          label: t("menu.pasteHere"),
-          onPick: () => actions.pasteAt(at),
-        },
-      ],
-    },
+    pasteMenu({ scene, actions, t, mod, canPaste, at }),
     {
       kind: "item",
       id: "delete",
@@ -509,29 +515,6 @@ export function buildCanvasMenu({
     disabled: !hasSelectableKind(scene, kind),
     onPick: () => actions.selectByKind([kind]),
   });
-  const paste = (items: ContextMenuEntry[]): MenuSubmenu => ({
-    kind: "submenu",
-    id: "paste",
-    label: t("ribbon.paste"),
-    icon: "paste",
-    shortcut: shortcutLabel("paste", mod),
-    disabled: !canPaste,
-    items,
-  });
-  const pasteItems: ContextMenuEntry[] = [
-    {
-      kind: "item",
-      id: "paste-plain",
-      label: t("ribbon.paste"),
-      onPick: () => actions.clipboard("paste"),
-    },
-    {
-      kind: "item",
-      id: "paste-here",
-      label: t("menu.pasteHere"),
-      onPick: () => actions.pasteAt(at),
-    },
-  ];
   return [
     {
       kind: "item",
@@ -542,7 +525,7 @@ export function buildCanvasMenu({
       onPick: () => actions.setTool("select"),
     },
     menuSeparator,
-    paste(pasteItems),
+    pasteMenu({ scene, actions, t, mod, canPaste, at }),
     menuSeparator,
     {
       kind: "item", id: "select-all", label: t("ribbon.tools.selectAll"),

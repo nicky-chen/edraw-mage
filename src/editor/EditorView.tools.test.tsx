@@ -271,10 +271,11 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
   });
 
   /** 打开编辑器（默认选中 e1），等场景到位。 */
-  async function openEditor(selectRect = true) {
-    useScene(() =>
-      Promise.resolve(sceneWithRect(selectRect ? { selection: selectionOfRect } : {})),
-    );
+  async function openEditor(selectRect = true, canPaste = false) {
+    useScene(() => {
+      const scene = sceneWithRect(selectRect ? { selection: selectionOfRect } : {});
+      return Promise.resolve({ ...scene, doc: { ...scene.doc, can_paste: canPaste } });
+    });
     render(<Harness />);
     await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
   }
@@ -471,8 +472,16 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     );
   });
 
-  it("粘贴：根本没有异步剪贴板 API（联调 / 旧内核）→ 直接走应用内剪贴板", async () => {
+  it("旧内核没有系统 API，内部也没有图形时禁用粘贴按钮和箭头", async () => {
     await openEditor();
+    for (const name of ["粘贴", "粘贴更多选项"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    expect(mocks.clipboardAction).not.toHaveBeenCalled();
+  });
+
+  it("粘贴：根本没有异步剪贴板 API（联调 / 旧内核）→ 直接走应用内剪贴板", async () => {
+    await openEditor(true, true);
 
     fireEvent.click(screen.getByRole("button", { name: "粘贴" }));
     await waitFor(() =>
@@ -510,7 +519,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
 
   it("选择性粘贴：应用内剪贴板里有图形 → 列出「形状」，确定后与「粘贴」走同一条路", async () => {
     mocks.clipboardExport.mockImplementation(() => Promise.resolve(EXPORTED));
-    await openEditor();
+    await openEditor(true, true);
 
     await pick("粘贴", "选择性粘贴…");
     const dialog = await screen.findByRole("dialog", { name: "选择性粘贴" });
@@ -571,6 +580,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
   });
 
   it("选择性粘贴：两边都是空的 → 说明没有可粘贴的内容、不能确定；取消不粘", async () => {
+    installClipboard({ text: "" });
     await openEditor();
 
     await pick("粘贴", "选择性粘贴…");

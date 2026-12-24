@@ -7,7 +7,7 @@ import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { changeLanguage } from "@/i18n";
 
-import { makeActions as makeBaseActions } from "./testActions";
+import { testScene, makeActions as makeBaseActions } from "./testActions";
 
 import { ClipboardGroup, ToolsGroup } from "./homeTools";
 import {
@@ -476,7 +476,9 @@ describe("功能区 · 剪贴板分组", () => {
   });
 
   it("粘贴：主体直接粘；箭头点开「粘贴 / 选择性粘贴…」", async () => {
-    const actions = mount(<ClipboardGroup />);
+    const actions = mount(<ClipboardGroup />, {
+      scene: testScene({ doc: { ...testScene().doc, can_paste: true } }),
+    });
 
     const main = screen.getByRole("button", { name: "粘贴" });
     expect(main).not.toHaveAttribute("aria-haspopup");

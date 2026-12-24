@@ -1,3 +1,4 @@
+import { pasteAvailable, toggleBrush } from "./clipboardTools";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Keyboard, BookOpen, Sparkles } from "lucide-react";
@@ -9,6 +10,7 @@ import { useEditorActions, type EditorActions } from "@/lib/editorActions";
 import { appSettingsGet, appSettingsSet } from "@/lib/ipc";
 import {
   EDITOR_SHORTCUTS,
+  PASTE_SPECIAL,
   SLIDESHOW_SHORTCUTS,
   groupShortcuts,
   formatCombo,
@@ -22,7 +24,7 @@ import { TableInsertDialog } from "./TablePicker";
 type Keys = NonNullable<AppSettings["key_bindings"]>;
 type Command = [string, string, (actions: EditorActions) => void];
 const basic: Command[] = [
-  ["brush", "ribbon.formatPainter", (a) => a.armFormatBrush()],
+  ["brush", "ribbon.formatPainter", toggleBrush],
   ["lines", "menu.selectAllConnectors", (a) => a.selectByKind(["connector"])],
   ["shapes", "menu.selectAllShapes", (a) => a.selectByKind(["shape"])],
   ["texts", "menu.selectAllTexts", (a) => a.selectByKind(["text"])],
@@ -68,7 +70,7 @@ const reserved = new Set([
   "mod+q",
   "mod+t",
   "mod+shift+t",
-  "mod+alt+v",
+  PASTE_SPECIAL,
 ]);
 function keyOf(e: KeyboardEvent) {
   if (e.isComposing || e.getModifierState("AltGraph") || (e.metaKey && e.ctrlKey)) return "";
@@ -136,7 +138,7 @@ export function HelpMenu() {
     function handle(e: KeyboardEvent) {
       if (
         e.defaultPrevented ||
-        e.isComposing ||
+        e.isComposing || e.keyCode === 229 ||
         (e.target instanceof Element &&
           e.target.closest("input,textarea,select,[contenteditable],[role=dialog],[role=menu]")) ||
         document.querySelector("[aria-modal=true],[role=menu],[data-context-menu],[data-slideshow]")
@@ -149,7 +151,7 @@ export function HelpMenu() {
       else if (combo === "mod+o") run = actions.openDocument ?? undefined;
       else if (combo === "mod+p") run = actions.print;
       else if (combo === "f12" && files) run = () => files.save(true);
-      else if (combo === "mod+alt+v") run = actions.openPasteSpecial;
+      else if (combo === PASTE_SPECIAL && pasteAvailable(actions)) run = actions.openPasteSpecial;
       else if (!reserved.has(combo)) {
         const id = bindings.find(([, key]) => key === combo)?.[0];
         if (id === "table") run = () => show("table");
@@ -458,7 +460,7 @@ function KeysDialog({
           fixed.map(([id, combo]) =>
             row(t(`qat.fileMenu.${id}`), id === "saveAs" ? ["f12", combo] : [combo]),
           )}
-        {!draft && row(t("ribbon.clipboard.pasteSpecialTitle"), ["mod+alt+v"])}
+        {!draft && row(t("ribbon.clipboard.pasteSpecialTitle"), [PASTE_SPECIAL])}
         {!draft && group(EDITOR_SHORTCUTS)}
         {editable(basic.map(([id, key]) => [id, key]))}
         {heading("insert")}

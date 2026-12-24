@@ -1,5 +1,6 @@
 import { usePortDefinition } from "./PortDefinition";
-import { canReadSystemClipboard } from "@/lib/systemClipboard";
+import { commandKeys } from "@/lib/shortcuts";
+import { brushState, pasteAvailable, toggleBrush } from "./clipboardTools";
 import { Lasso, Shapes, TextCursorInput, Waypoints } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -185,6 +186,7 @@ export function DrawingGlyph({
 function CellButton({
   icon,
   label,
+  shortcut,
   disabled,
   active = false,
   onClick,
@@ -192,6 +194,7 @@ function CellButton({
 }: {
   icon: IconName;
   label: string;
+  shortcut?: string;
   disabled?: boolean;
   active?: boolean;
   onClick: () => void;
@@ -200,7 +203,7 @@ function CellButton({
   return (
     <button
       type="button"
-      title={label}
+      title={shortcut ? label + " · " + shortcut : label}
       aria-label={label}
       aria-pressed={active}
       disabled={disabled}
@@ -224,26 +227,25 @@ function CellButton({
 export function ClipboardGroup() {
   const { t } = useTranslation();
   const actions = useEditorActions();
-  const { scene, formatBrush, formatBrushLocked } = actions;
+  const { scene } = actions;
   const paste = t("ribbon.paste");
   const clipboard = clipboardCaps(scene);
-  const hasSelection = (scene?.selection?.ids.length ?? 0) > 0;
-  // 吸取了样式、或双击锁定了（还没选到源）：都算格式刷进行中
-  const brushing = formatBrush !== null || formatBrushLocked;
-  // 引擎只知道应用内剪贴板。系统还有可读格式时，用户应能从空白文档打开菜单。
-  const canPaste = scene?.doc?.can_paste !== false || canReadSystemClipboard();
+  const brush = brushState(actions);
+  const canPaste = pasteAvailable(actions);
   return (
     <RibbonGroup label={t("ribbon.groups.clipboard")}>
       <div className="home-clipboard grid grid-flow-col grid-rows-2 gap-x-1 gap-y-2.5 pt-1">
         <CellButton
           icon="cut"
           label={t("ribbon.cut")}
+          shortcut={commandKeys("cut")}
           disabled={!clipboard.cut}
           onClick={() => actions.clipboard("cut")}
         />
         <CellButton
           icon="copy"
           label={t("ribbon.copy")}
+          shortcut={commandKeys("copy")}
           disabled={!clipboard.copy}
           onClick={() => actions.clipboard("copy")}
         />
@@ -252,14 +254,14 @@ export function ClipboardGroup() {
         <CellButton
           icon="painter"
           label={t("ribbon.formatPainter")}
-          active={brushing}
-          disabled={!hasSelection && !brushing}
-          onClick={() => (brushing ? actions.cancelFormatBrush() : actions.armFormatBrush())}
+          active={brush.active}
+          disabled={!brush.available}
+          onClick={() => toggleBrush(actions)}
           onDoubleClick={() => actions.lockFormatBrush()}
         />
         <RibbonMenu
           label={paste}
-            description={t("ribbon.hint.paste")}
+          description={t("ribbon.hint.paste") + " · " + commandKeys("paste")}
           disabled={!canPaste}
           trigger={SplitTrigger}
           triggerProps={{
@@ -271,12 +273,15 @@ export function ClipboardGroup() {
         >
           <RibbonMenuIconItem
             label={paste}
+            title={paste + " · " + commandKeys("paste")}
             icon="paste"
             disabled={!canPaste}
             onPick={() => actions.clipboard("paste")}
           />
           <RibbonMenuIconItem
             label={t("ribbon.clipboard.pasteSpecial")}
+            title={t("ribbon.clipboard.pasteSpecial") + " · " + commandKeys("pasteSpecial")}
+            disabled={!canPaste}
             iconNode={
               <span className="flex h-4 w-4 shrink-0 items-center justify-center">
                 <Icon name="paste" size={16} />
@@ -388,6 +393,8 @@ export function ToolsGroup() {
             <RibbonMenuIconItem
               label={t("ribbon.tools.selectAll")}
               iconNode={<Glyph name="selectAll" />}
+              title={t("ribbon.tools.selectAll") + " · " + commandKeys("selectAll")}
+              disabled={!hasSelectableKind(scene)}
               onPick={() => actions.selectAll()}
             />
             {selectionKinds.map(([kind, label]) => {

@@ -154,6 +154,7 @@ function elementActions(extra: Partial<ElementMenuActions> = {}) {
   const actions: ElementMenuActions = {
     clipboard: vi.fn(),
     pasteAt: vi.fn(),
+    openPasteSpecial: vi.fn(),
     remove: vi.fn(),
     editText: vi.fn(),
     arrange: vi.fn(),
@@ -428,9 +429,11 @@ describe("buildElementMenu · 出项", () => {
 
   it("点下去发的动作：剪贴板、粘贴到此处、删除、排列、锁定、形状格式", () => {
     const actions = elementActions();
+    const scene = sceneWith([rect, item("b", "shape")], { ids: ["a", "b"] });
+    scene.doc.can_paste = true;
     const build = () =>
       buildElementMenu({
-        scene: sceneWith([rect, item("b", "shape")], { ids: ["a", "b"] }),
+        scene,
         canPaste: true,
         at,
         mod: "⌘",
@@ -444,9 +447,13 @@ describe("buildElementMenu · 出项", () => {
     const menu = build();
     const paste = byId(menu, "paste");
     if (paste.kind !== "submenu") throw new Error("粘贴是子菜单");
-    expect(idsOf(paste.items)).toEqual(["paste-plain", "paste-here"]);
+    expect(idsOf(paste.items)).toEqual(["paste-plain", "paste-special", "paste-here"]);
+    expect(byId(paste.items, "paste-special")).toMatchObject({ shortcut: "⌥⌘V" });
+    pick(paste.items, "paste-special");
+    expect(actions.openPasteSpecial).toHaveBeenCalledOnce();
     pick(paste.items, "paste-plain");
     expect(actions.clipboard).toHaveBeenLastCalledWith("paste");
+    expect(byId(paste.items, "paste-here").disabled).toBe(false);
     pick(paste.items, "paste-here");
     expect(actions.pasteAt).toHaveBeenCalledWith(at);
     pick(menu, "delete");
@@ -588,6 +595,7 @@ function canvasActions(): CanvasMenuActions {
     setTool: vi.fn(),
     clipboard: vi.fn(),
     pasteAt: vi.fn(),
+    openPasteSpecial: vi.fn(),
     selectByKind: vi.fn(),
     setView: vi.fn(),
     page: vi.fn(),
@@ -707,8 +715,10 @@ describe("buildCanvasMenu", () => {
     expect(actions.recenterView).toHaveBeenCalledTimes(1);
     const paste = byId(entries, "paste");
     if (paste.kind !== "submenu") throw new Error("粘贴是子菜单");
-    pick(paste.items, "paste-here");
-    expect(actions.pasteAt).toHaveBeenCalledWith(at);
+    expect(byId(paste.items, "paste-here").disabled).toBe(true);
+    pick(paste.items, "paste-special");
+    expect(actions.openPasteSpecial).toHaveBeenCalledOnce();
+    expect(actions.pasteAt).not.toHaveBeenCalled();
   });
 });
 

@@ -1796,7 +1796,7 @@ describe("编辑会话接线", () => {
   });
 
   it("功能区：剪切 / 复制 / 粘贴走剪贴板命令，工具按钮切换工具态", async () => {
-    await openEditorWith({ selection: selectionOfRect });
+    await openEditorWith({ selection: selectionOfRect, doc: { ...sceneWithRect().doc, can_paste: true } });
 
     fireEvent.click(screen.getByRole("button", { name: "复制" }));
     expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action: "copy", zoom: 1 });
@@ -6153,7 +6153,7 @@ describe("工具与剪贴板", () => {
   });
 
   it("对话框：「按类型选择」「选择性粘贴」能打开、能取消；命令替身缺新命令时也不崩", async () => {
-    await openEditorWith({ selection: selectionOfRect });
+    await openEditorWith({ selection: selectionOfRect, doc: { ...sceneWithRect().doc, can_paste: true } });
 
     await pick("选择", "更多选择");
     expect(screen.getByRole("dialog", { name: "按类型选择" })).toBeInTheDocument();

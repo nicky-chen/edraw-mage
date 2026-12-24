@@ -15,7 +15,8 @@ import { itemTransform } from "@/rendering/SvgScene";
 import { canFrame, TextFrameOverlay, SelectionOverlay, SelectionMembers, MovePreview, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, quickAddMetrics } from "@/rendering/SelectionOverlay";
 import { PinnedLaneTitles } from "./PinnedLaneTitles";
 import { hasLanes, nextShape } from "@/lib/templateWorkspace";
-import { allowsStyle, canEditText, canSaveSymbol, selectionCaps, styleCaps } from "@/lib/selectionCaps";
+import { canReadSystemClipboard } from "@/lib/systemClipboard";
+import { allowsStyle, canEditText, canSaveSymbol, pasteCaps, selectionCaps, styleCaps } from "@/lib/selectionCaps";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 import {materialDrop} from "@/library/materialDrag";
 import { AiContext } from "@/components/LocalAi";
@@ -1448,7 +1449,7 @@ export function CanvasStage({
   };
 
   /** 右键菜单的项：按开菜单那一刻的场景建——图形上的作用于选择集，空白处的列出工具 / 粘贴 / 显示开关。 */
-  const canPaste = scene?.doc.can_paste ?? false;
+  const canPaste = !!menu && pasteCaps(scene, canReadSystemClipboard()).paste;
   const menuItems = useMemo<ContextMenuEntry[]>(() => {
     if (!menu) return [];
     if (menu.kind === "element")
@@ -1466,6 +1467,7 @@ export function CanvasStage({
         setTool: onToolChange,
         clipboard: actions.clipboard,
         pasteAt: actions.pasteAt,
+        openPasteSpecial: actions.openPasteSpecial,
         selectAll: actions.selectAll,
         openSelectByKind: actions.openSelectByKind,
         selectByKind: actions.selectByKind,

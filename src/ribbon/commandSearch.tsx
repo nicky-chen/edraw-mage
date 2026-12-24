@@ -2,7 +2,8 @@ import type { ContextType } from "react";
 import type { ProjectContext } from "@/components/Projects";
 import { booleanActions } from "./booleanActions";
 import { chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
-import { canBoolean, canSmartShape, canSaveSymbol, hasSelectableKind, symbolEditCaps } from "@/lib/selectionCaps";
+import { brushState, pasteAvailable, toggleBrush } from "./clipboardTools";
+import { arrangeCaps, clipboardCaps, selectionCaps, canBoolean, canSmartShape, canSaveSymbol, hasSelectableKind, symbolEditCaps } from "@/lib/selectionCaps";
 import { MORE_FORMATS } from "@/lib/export";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -10,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { recommendedLayout } from "@/lib/recommendedLayout";
 import { createRecentList } from "@/lib/recentList";
 import { searchSymbols } from "@/lib/symbolDiscovery";
-import { isMacPlatform } from "@/lib/shortcuts";
+import { commandKeys, isMacPlatform } from "@/lib/shortcuts";
 import { Icon } from "@/components/icons/Icon";
 import documentColors from "@/lib/documentColors.json";
 import type { EditorActions, RibbonTabId, ViewSettings } from "@/lib/editorActions";
@@ -121,6 +122,8 @@ const COMMANDS: CommandEntry[] = [
   {
     ...homeTool,
     id: "home.selectAll",
+    shortcut: commandKeys("selectAll"),
+    available: ({ scene }) => hasSelectableKind(scene),
     labelKey: "ribbon.tools.selectAll",
     keywords: ["全选", "全選"],
     run: ({ actions }) => actions.selectAll(),
@@ -185,22 +188,37 @@ const COMMANDS: CommandEntry[] = [
     labelKey: "ribbon.connector",
     run: ({ actions }) => actions.setTool("connector"),
   },
-  {
-    id: "home.paste",
+  ...(["cut", "copy", "paste"] as const).map<CommandEntry>((action) => ({
+    id: "home." + action,
     tab: "home",
-    groupKey: "ribbon.groups.font",
-    labelKey: "ribbon.paste",
-    run: ({ actions }) => actions.clipboard("paste"),
+    groupKey: "ribbon.groups.clipboard",
+    labelKey: `ribbon.${action}`,
+    shortcut: commandKeys(action),
+    available: (a) => action === "paste" ? pasteAvailable(a) : clipboardCaps(a.scene)[action],
+    run: ({ actions }) => actions.clipboard(action),
+  })),
+  {
+    id: "home.pasteSpecial",
+    tab: "home",
+    groupKey: "ribbon.groups.clipboard",
+    labelKey: "ribbon.clipboard.pasteSpecial",
+    shortcut: commandKeys("pasteSpecial"),
+    available: pasteAvailable,
+    run: ({ actions }) => actions.openPasteSpecial(),
   },
   {
     id: "home.formatPainter",
     tab: "home",
-    groupKey: "ribbon.groups.font",
+    groupKey: "ribbon.groups.clipboard",
     labelKey: "ribbon.formatPainter",
-    run: ({ actions }) => actions.armFormatBrush(),
+    available: (a) => brushState(a).available,
+    checked: (a) => brushState(a).active,
+    run: ({ actions }) => toggleBrush(actions),
   },
   {
     id: "home.group",
+    shortcut: commandKeys("group"),
+    available: ({ scene }) => arrangeCaps(selectionCaps(scene)).group,
     tab: "home",
     groupKey: "ribbon.groups.arrange",
     labelKey: "ribbon.group",
@@ -208,6 +226,8 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     id: "home.ungroup",
+    shortcut: commandKeys("ungroup"),
+    available: ({ scene }) => arrangeCaps(selectionCaps(scene)).grouped,
     tab: "home",
     groupKey: "ribbon.groups.arrange",
     labelKey: "ribbon.menu.ungroup",
@@ -215,6 +235,7 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     id: "home.replaceShape",
+    available: ({ scene }) => arrangeCaps(selectionCaps(scene)).replaceShape,
     tab: "home",
     groupKey: "ribbon.groups.replace",
     labelKey: "ribbon.replaceShape",
@@ -511,6 +532,7 @@ const COMMANDS: CommandEntry[] = [
   })),
   ...booleanActions.map<CommandEntry>(([key,,operation])=>({
     id:"symbols."+key, tab:"symbols", groupKey:"ribbon.groups.boolean",
+    available: ({scene}) => canBoolean(scene),
     labelKey:"ribbon."+key,run:({actions})=>{
       if(canBoolean(actions.scene)) actions.arrange({kind:"boolean",operation});
     },
@@ -519,23 +541,28 @@ const COMMANDS: CommandEntry[] = [
     id: "symbols.textTool",
     tab: "symbols",
     groupKey: "ribbon.groups.symbolEdit",
+    available: ({scene}) => symbolEditCaps(scene).text,
     labelKey: "ribbon.textTool",
     run: ({ actions }) => { if(symbolEditCaps(actions.scene).text) actions.setTool("text"); },
   },
   {
     id: "symbols.textFrame", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
+    available: ({scene}) => symbolEditCaps(scene).text,
     labelKey:"symbolText.frame", run:({actions})=> { if(symbolEditCaps(actions.scene).text) actions.setTool("textFrame"); },
   },
   {
     id: "symbols.shapeText", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
+    available: ({scene}) => symbolEditCaps(scene).text,
     labelKey:"symbolText.shape", run:({actions})=> { if(symbolEditCaps(actions.scene).text) actions.setTool("shapeText"); },
   },
   {
     id: "symbols.textAdjust", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
+    available: ({scene}) => symbolEditCaps(scene).text,
     labelKey:"symbolText.adjust", run:({actions})=> { if(symbolEditCaps(actions.scene).text) actions.setTool("textAdjust"); },
   },
   {
     id:"symbols.symbolData",tab:"symbols",groupKey:"ribbon.groups.symbolEdit",
+    available: (a) => a.symbolSheetOpen || canSaveSymbol(a.scene),
     labelKey:"ribbon.symbolData",run:({actions})=>{
       if(actions.symbolSheetOpen||canSaveSymbol(actions.scene))actions.toggleSymbolSheet();
     },
@@ -545,6 +572,7 @@ const COMMANDS: CommandEntry[] = [
     tab: "symbols",
     groupKey: "ribbon.groups.symbolEdit",
     labelKey: "ribbon.smartShape",
+    available: ({scene}) => canSmartShape(scene),
     keywords: ["编辑智能形状","編輯智慧圖形","edit smart shape"],
     run: ({actions}) => { if (canSmartShape(actions.scene)) actions.openSmartShape(); },
   },
@@ -910,6 +938,7 @@ export function CommandSearch({
   const current = Math.min(highlight, Math.max(results.length - 1, 0));
 
   const execute = (entry: CommandEntry) => {
+    if (entry.available && !entry.available(context.actions)) return;
     setQuery("");
     setHighlight(0);
     if (entry.id !== "symbols.results" && !entry.id.startsWith("file.") && entry.run)
