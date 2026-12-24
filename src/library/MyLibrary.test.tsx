@@ -74,7 +74,7 @@ describe("符号库面板 ·「我的库」", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["插入到画布", "从我的库删除"]);
+    ).toEqual(["插入到画布", "导出符号…", "从我的库删除"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "插入到画布" }));
     expect(insertSymbol).toHaveBeenCalledWith("my_library/s_box");
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());

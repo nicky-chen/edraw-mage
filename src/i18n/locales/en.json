@@ -2484,6 +2484,13 @@
     "fixed": "Remove custom points and keep built-in points"
   },
   "localLibrary": {
+    "always": "Always open this library",
+    "up": "Move up",
+    "down": "Move down",
+    "closeAll": "Close all unpinned custom libraries",
+    "export": "Export library…",
+    "exportOne": "Export symbol…",
+    "exportFailed": "Could not export symbols. Check the library and try again.",
     "name": "Library name",
     "rename": "Rename",
     "hide": "Hide from panel",

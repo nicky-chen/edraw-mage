@@ -45,7 +45,7 @@ import { useLayoutEffect, useCallback } from "react";
 import { LANGUAGES } from "@/i18n";
 import {
   matchesSymbolLabel,
-  observeSymbolLists,
+  alwaysOpenLibraries, libraryOrder, moveLibrary, observeSymbolLists,
   searchSymbols,
   showSymbolLabels,
   saveSymbolLabels,
@@ -53,6 +53,7 @@ import {
   toggleSymbolPin,
 } from "@/lib/symbolDiscovery";
 import { workspaceLibrary } from "@/lib/templateWorkspace";
+import { createFileSink, fileStem } from "@/lib/export";
 import { libraryEdit } from "@/lib/ipc";
 import { canSaveSymbol } from "@/lib/selectionCaps";
 import { AiContext } from "@/components/LocalAi";
@@ -333,9 +334,26 @@ export function LibraryPane({
   const searching = needle !== "";
   /** 「我的库」在符号目录里的那一组（没存过符号时目录里没有它）。 */
   const mine = symbols.find(isMyLibrary);
-  const named = symbols
-    .filter((g) => isNamedLibrary(g) && libraryCategories.includes(g.category))
-    .reverse();
+  const [order, setOrder] = useState(libraryOrder.read);
+  const allNamed = symbols.filter(isNamedLibrary).reverse()
+    .sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category));
+  const named = allNamed.filter((g) => libraryCategories.includes(g.category));
+  const always = alwaysOpenLibraries.read();
+  async function exportLibrary(id: string, title: string, symbol?: string) {
+    try {
+      const json = await libraryEdit({ kind: "export", id, symbol: symbol ?? null });
+      const untitled = t("library.myLib");
+      const sink = createFileSink({ untitled, filterName: () => "JSON" });
+      await sink.open({
+        data: new TextEncoder().encode(json),
+        extension: "json",
+        number: null,
+        stem: fileStem(title, untitled),
+      });
+    } catch {
+      setImportNote({ failed: true, text: t("localLibrary.exportFailed") });
+    }
+  }
   const workspace = scene?.doc?.workspace;
   const collapsed = searching || limited ? searchClosed : normalClosed;
   const setCollapsed = searching || limited ? setSearchClosed : setNormalClosed;
@@ -545,6 +563,14 @@ export function LibraryPane({
       onSelect: () => setCollapsed(shown),
     },
     { id: "expand", label: t("library.expandAll"), onSelect: () => setCollapsed([]) },
+    ...(named.length ? [{
+      id: "close-libraries",
+      label: t("localLibrary.closeAll"),
+      disabled: named.every((g) => always.includes(g.category)),
+      onSelect: () => setLibraryCategories(libraryCategories.filter(
+        (id) => !id.startsWith("pack/userlib_") || always.includes(id),
+      )),
+    }] : []),
   ];
 
   const personal = menu && /^(my_library|userlib_[^/]+)\//.test(menu.symbol.id);
@@ -566,6 +592,14 @@ export function LibraryPane({
               },
             ]
           : [
+              {
+                id: "export",
+                label: t("localLibrary.exportOne"),
+                onSelect: () => {
+                  const [id, symbol] = menu.symbol.id.split("/");
+                  void exportLibrary(id, menu.symbol.name, symbol);
+                },
+              },
               {
                 id: "remove",
                 label: t(
@@ -759,12 +793,35 @@ export function LibraryPane({
         )}
         {!searching &&
           !limited &&
-          named.map((group) => {
+          named.map((group, position) => {
             const category = group.category;
             const id = category.slice(5);
             const editing = naming === id;
             const empty = !group.symbols.length;
+            const shift = (by: number) => {
+              const target = named[position + by];
+              if (target) setOrder(moveLibrary(allNamed.map((item) => item.category), category, target.category));
+            };
+            const pinned = always.includes(category);
             const items: MenuItem[] = [
+              {
+                id: "always",
+                label: t("localLibrary.always"),
+                checked: pinned,
+                onSelect: () => {
+                  if (pinned) alwaysOpenLibraries.remove(category);
+                  else alwaysOpenLibraries.push(category);
+                  setLibraryCategories([...libraryCategories]);
+                },
+              },
+              { id: "up", label: t("localLibrary.up"), disabled: !position, onSelect: () => shift(-1) },
+              { id: "down", label: t("localLibrary.down"), disabled: position === named.length - 1, onSelect: () => shift(1) },
+              {
+                id: "export",
+                label: t("localLibrary.export"),
+                disabled: empty,
+                onSelect: () => void exportLibrary(id, group.name),
+              },
               { id: "rename", label: t("localLibrary.rename"), onSelect: () => onNaming?.(id) },
               {
                 id: "hide",
@@ -1078,6 +1135,8 @@ export function LibraryPane({
           onClose={() => confirmDelete(null)}
           onConfirm={async () => {
             await libraryEdit({ kind: "remove_empty", id: emptyToDelete.id });
+            alwaysOpenLibraries.remove("pack/" + emptyToDelete.id);
+            libraryOrder.remove("pack/" + emptyToDelete.id);
             await refresh?.();
           }}
         />

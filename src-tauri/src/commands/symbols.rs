@@ -116,6 +116,23 @@ fn persist_library(state: &EngineState, pack: stencil::StencilPack) -> AppResult
 
 pub fn handle_library_edit(state: &mut EngineState, req: LibraryEdit) -> AppResult<String> {
     let pack = match req {
+        LibraryEdit::Export { id, symbol } => {
+            let mut pack = if id == "my_library" {
+                stencil::my_library()
+            } else {
+                state.db.library_pack(&id)?
+            };
+            if let Some(symbol) = symbol {
+                pack.stencils.retain(|s| s.id == symbol);
+            }
+            if pack.stencils.is_empty() {
+                return Err(AppError::NotFound("没有可导出的符号".into()));
+            }
+            // 声明连接点按原包标识索引。先按原标识序列化，再让文件拥有独立标识。
+            let mut value = serde_json::to_value(pack)?;
+            value["source"]["id"] = format!("portable_{}", crate::engine::model::new_id()).into();
+            return Ok(serde_json::to_string_pretty(&value)?);
+        }
         LibraryEdit::Create { name } => stencil::StencilPack {
             schema: stencil::SCHEMA_VERSION,
             source: stencil::PackSource {
@@ -756,6 +773,18 @@ mod tests {
             },
         )
         .unwrap();
+        let export = |symbol| LibraryEdit::Export {
+            id: lib.clone(),
+            symbol,
+        };
+        assert!(handle_library_edit(&mut state, export(Some("missing".into()))).is_err());
+        let json = handle_library_edit(&mut state, export(None)).unwrap();
+        let copy = stencil::StencilPack::parse(&json).unwrap();
+        assert!(!stencil::reserved(&copy.source.id));
+        assert_ne!(copy.source.id, lib);
+        assert_eq!(copy.stencils.len(), 1);
+        assert_eq!(copy.stencils[0].name, "图一");
+        assert_eq!(state.db.library_pack(&lib).unwrap().source.name, "样例");
         handle_library_edit(
             &mut state,
             LibraryEdit::Rename {

@@ -200,3 +200,16 @@ export function symbolCapability(id: string, category: string) {
   if (id === "org_card" || id === "org_portrait") return "card";
   return "standard";
 }
+
+/** 与模板分类的可见性分开存放，常开库也能出现在之前关闭过它的其他工作区。 */
+export const alwaysOpenLibraries = createRecentList("editor.alwaysOpenLibraries", Number.MAX_SAFE_INTEGER);
+const orderKey = "editor.libraryOrder";
+export const libraryOrder = createRecentList(orderKey, Number.MAX_SAFE_INTEGER);
+export function moveLibrary(all: string[], from: string, target: string) {
+  const next = [...all];
+  const i = next.indexOf(from), j = next.indexOf(target);
+  if (i < 0 || j < 0) return all;
+  [next[i], next[j]] = [next[j], next[i]];
+  preferences.setItem(orderKey, JSON.stringify(next));
+  return next;
+}

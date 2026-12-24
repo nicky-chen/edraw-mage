@@ -6,7 +6,7 @@ import { ProjectContext } from "@/components/Projects";
 import { RailDialog, readRails, saveRails, type RailSide } from "./RailDialog";
 import { StructureProvider, TimelineDirection, TimelineEvents } from "./StructureTools";
 import {SelectionFilter,PageInspector,usePageFlow} from "./SelectionFeedback";
-import {rememberSymbol} from "@/lib/symbolDiscovery";
+import { alwaysOpenLibraries, rememberSymbol } from "@/lib/symbolDiscovery";
 import { preferences } from "@/preferences";
 import {branchShortcut} from "@/lib/shortcuts";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
@@ -1065,11 +1065,20 @@ export function EditorView({
   const [libraryMemory, setLibraryMemory] = useState<LibraryMemory | null>(()=>readLibraryMemory(libraryKey));
   const catalogIds = useMemo(()=>workspaceLibrary(symbols,workspace,t).map(group=>group.category),[symbols,workspace,t]);
   const libraryCategories = useMemo(
-    () => workspace && !libraryMemory ? defaultGroups(workspace,catalogIds) : visibleLibraryCategories(libraryMemory,catalogIds),
+    () => {
+      const visible = workspace && !libraryMemory
+        ? defaultGroups(workspace, catalogIds)
+        : visibleLibraryCategories(libraryMemory, catalogIds);
+      const pinned = alwaysOpenLibraries.read().filter((id) => catalogIds.includes(id));
+      return [...new Set([...visible, ...pinned])];
+    },
     [libraryMemory, catalogIds, workspace],
   );
   const changeLibraryCategories = useCallback(
     (next: string[]) => {
+      for (const id of alwaysOpenLibraries.read()) {
+        if (catalogIds.includes(id) && !next.includes(id)) alwaysOpenLibraries.remove(id);
+      }
       const memory = { added: next, seen: catalogIds };
       setLibraryMemory(memory);
       preferences.setItem(libraryKey, JSON.stringify(memory));

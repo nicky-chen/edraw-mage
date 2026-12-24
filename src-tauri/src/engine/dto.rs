@@ -1543,6 +1543,7 @@ pub struct SymbolSaveRequest {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/LibraryEdit.ts")]
 pub enum LibraryEdit {
+    Export { id: String, symbol: Option<String> },
     Create { name: String },
     Rename { id: String, name: String },
     RemoveEmpty { id: String },

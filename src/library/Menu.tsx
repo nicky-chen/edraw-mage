@@ -8,6 +8,8 @@ export interface MenuItem {
   id: string;
   label: string;
   icon?: IconName;
+  disabled?: boolean;
+  checked?: boolean;
   onSelect: () => void;
 }
 
@@ -40,7 +42,10 @@ export function MenuPopup({
       label={label}
       anchor={{ x: left, y: top }}
       items={items.map((item) => ({
-        kind: "item" as const,
+        ...(item.checked === undefined
+          ? { kind: "item" as const }
+          : { kind: "checkbox" as const, checked: item.checked }),
+        disabled: item.disabled,
         id: item.id,
         label: item.label,
         icon: item.icon,

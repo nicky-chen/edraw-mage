@@ -2485,6 +2485,13 @@
     "fixed": "只移除自定义连接点，保留图形自带的连接点"
   },
   "localLibrary": {
+    "always": "总是打开此符号库",
+    "up": "上移",
+    "down": "下移",
+    "closeAll": "关闭所有未固定的自建库",
+    "export": "导出符号库…",
+    "exportOne": "导出符号…",
+    "exportFailed": "无法导出符号，请检查库内容后重试。",
     "name": "符号库名称",
     "rename": "重命名",
     "hide": "移出面板",
