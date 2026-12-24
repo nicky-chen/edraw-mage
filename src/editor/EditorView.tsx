@@ -168,6 +168,7 @@ import { deferredDialog } from "./deferredDialog";
 const SpellDialog = deferredDialog(() => import("@/ribbon/SpellDialog").then((m) => m.SpellDialog));
 const VectorTextDialog = deferredDialog(() => import("@/ribbon/VectorTextDialog").then((m) => m.VectorTextDialog));
 const FormulaDialog = deferredDialog(() => import("@/ribbon/FormulaDialog").then((m) => m.FormulaDialog));
+const FloorDialog = deferredDialog(() => import("./FloorDialog").then(m => m.FloorDialog));
 const DataMapDialog = deferredDialog(() => import("./DataMapDialog").then(m => m.DataMapDialog));
 const MapDialog = deferredDialog(() => import("@/ribbon/MapDialog").then((m) => m.MapDialog));
 const TimelineDialog = deferredDialog(() => import("@/ribbon/TimelineDialog").then((m) => m.TimelineDialog));
@@ -411,7 +412,7 @@ export function EditorView({
   const [verticalDoc,setVerticalDoc]=useState<{id?:string;spec?:VerticalDraft}>();
   const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
   const [formulaOpen, setFormulaOpen] = useState<{id?:string;spec?:FormulaSpec}>();
-  const [mapOpen, setMapOpen] = useState<boolean | "data">(false);
+  const [mapOpen, setMapOpen] = useState<boolean | "data" | "floor">(false);
   const [replacingColors, setReplacingColors] = useState(false);
   const [themeStudio, setThemeStudio] = useState(false);
   const [editTimeline, setEditTimeline] = useState(false);
@@ -1725,6 +1726,7 @@ export function EditorView({
       }
     },
     openFormula: () => setFormulaOpen({}),
+    openFloor: () => setMapOpen("floor"),
     openMap: () => setMapOpen(true),
     verticalTextActive: tool === "text" ? drawingVertical : selectionFocus?.text_style?.writing_mode === "vertical_rl",
     toggleVerticalText: () => {
@@ -1945,6 +1947,11 @@ export function EditorView({
             )}
             {scene&&selectionCount>1&&!scene.gesture_token&&!editingId&&!selectionFocus?.table_cell&&!scene.selection?.timeline&&!scene.selection?.smart?.rule&&tool==="select"&&
               <SelectionFilter bar={selectionBar} updateBar={setSelectionBar} dockBelow={dockBelow} scene={scene} edit={setEditingId} subtract={kind=>void runThenRefresh(()=>selectByKind({kinds:[kind],subtract:true,nested:nestedPick,zoom}))}/>}
+            {scene && selectionCount===1 && selectionFocus?.floor && !scene.gesture_token && !editingId && view.actionButton && tool==="select" && (
+              <div role="toolbar" aria-label={t("floorPlan.edit")} className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit rounded-md border bg-background p-1">
+                <Button size="sm" variant="ghost" onClick={()=>setMapOpen("floor")}>{t("floorPlan.edit")}</Button>
+              </div>
+            )}
             {scene?.selection?.smart?.rule && !editingId && view.actionButton && tool === "select" && (
               <SmartShapeTools />
             )}
@@ -2109,6 +2116,11 @@ export function EditorView({
         {layoutOpen&&<LayoutDialog close={()=>setLayoutOpen(false)}/>}
         {vectorOpen && <VectorTextDialog close={() => setVectorOpen(false)} />}
         {formulaOpen && <FormulaDialog initial={formulaOpen.spec} save={saveEmbedded(formulaOpen.id)} close={() => setFormulaOpen(undefined)} />}
+        {mapOpen === "floor" && scene && (
+          <FloorDialog item={selectionCount===1 ? selectionFocus ?? undefined : undefined} center={placeAtVisibleCenter(0,0)}
+            pageScale={scene.page.setup?.scale??1} close={()=>setMapOpen(false)}
+            apply={async action=>!!(await session.arrange(action,zoom))}/>
+        )}
         {mapOpen === "data" && scene && (
           <DataMapDialog selected={caps.items} center={placeAtVisibleCenter(0, 0)}
             close={() => setMapOpen(false)}

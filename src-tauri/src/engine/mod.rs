@@ -25,6 +25,7 @@ pub mod dto;
 pub mod export;
 pub mod file_format;
 pub mod fill_tiles;
+pub mod floor;
 pub(crate) mod flow_routing;
 pub mod freehand;
 pub mod gantt;

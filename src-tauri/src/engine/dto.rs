@@ -851,6 +851,11 @@ pub enum ArrangeAction {
     SetAutoMembers {
         on: bool,
     },
+    Floor {
+        id: Option<String>,
+        at: Point,
+        data: super::floor::FloorPlan,
+    },
     DataMap {
         data: super::data_map::MapDraft,
     },

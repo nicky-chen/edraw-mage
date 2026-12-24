@@ -271,6 +271,14 @@ const COMMANDS: CommandEntry[] = [
     run: ({ actions }) => actions.openFormula(),
   },
   {
+    id: "insert.floor",
+    tab: "insert",
+    groupKey: "ribbon.groups.illustration",
+    labelKey: "floorPlan.insert",
+    keywords: ["墙体","門窗","门窗","面积","room","wall"],
+    run: ({ actions }) => actions.openFloor(),
+  },
+  {
     id: "insert.map",
     tab: "insert",
     groupKey: "ribbon.groups.illustration",

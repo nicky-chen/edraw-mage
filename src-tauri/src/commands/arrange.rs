@@ -158,6 +158,18 @@ pub fn handle_smart_preview(
         .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
     let mut page = active_page(editor)?.clone();
     match req {
+        ArrangeAction::Floor { ref id, at, data } => {
+            let changes =
+                crate::engine::floor::plan(&page, &editor.selection, id.as_deref(), at, data)?;
+            ops::apply_elements(&mut page.elements, &changes.elements);
+            page.elements.retain(|e| {
+                id.as_deref() == Some(e.base().id.as_str())
+                    || changes.elements.iter().any(|c| c.id == e.base().id)
+            });
+            page.background_image = None;
+            page.frame = None;
+            page.watermark = None;
+        }
         ArrangeAction::DataMap { ref data } => {
             let changes = crate::engine::data_map::plan(&page, &editor.selection, data)?;
             ops::apply_elements(&mut page.elements, &changes.elements);
@@ -402,7 +414,9 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         };
         let select_inserted = matches!(
             req.action,
-            ArrangeAction::Boolean { .. } | ArrangeAction::DataMap { .. }
+            ArrangeAction::Boolean { .. }
+                | ArrangeAction::DataMap { .. }
+                | ArrangeAction::Floor { .. }
         );
         let structured = matches!(
             req.action,
@@ -632,6 +646,9 @@ fn plan_arrange(
         .map(|element| element.base().id.as_str())
         .collect();
     let change = match action {
+        ArrangeAction::Floor { ref id, at, data } => {
+            crate::engine::floor::plan(page, &editor.selection, id.as_deref(), at, data)?
+        }
         ArrangeAction::DataMap { ref data } => {
             crate::engine::data_map::plan(page, &editor.selection, data)?
         }
@@ -991,6 +1008,8 @@ fn plan_arrange(
                         target.shape = *shape;
                         target.stencil = stencil.clone();
                         target.outline = None;
+                        target.floor = None;
+                        target.map_part = None;
                     }
                     element
                 })

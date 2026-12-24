@@ -2297,6 +2297,28 @@
     "limit": "Attachments per item must total 20 MB or less",
     "error": "Check the file and attachment name and try again"
   },
+  "floorPlan": {
+    "insert": "Floor plan room",
+    "edit": "Edit room",
+    "width": "Outer width",
+    "height": "Outer depth",
+    "thickness": "Wall thickness",
+    "door": "Door width",
+    "window": "Window width",
+    "scale": "Room scale 1 ∶",
+    "unit": "Label unit",
+    "precision": "Decimal places",
+    "marks": "Dimensions",
+    "area": "Show floor area",
+    "right": "Hinge on right",
+    "none": "Hide dimensions",
+    "outer": "Outer only",
+    "inner": "Inner only",
+    "both": "Outer and inner",
+    "note": "Enter sizes in millimeters. Set an opening to 0 to remove it. Scale applies to this room only.",
+    "failed": "Check wall thickness, openings and scale. Check that the room is unlocked.",
+    "hint": "↔ Outer dimensions    ⇥⇤ Inner dimensions"
+  },
   "maps": {
     "data": "Province data map",
     "editData": "Edit province data map",

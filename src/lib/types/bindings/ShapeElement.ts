@@ -7,6 +7,7 @@ import type { CustomPort } from "./CustomPort";
 import type { DataRule } from "./DataRule";
 import type { DiagramPart } from "./DiagramPart";
 import type { ElementBase } from "./ElementBase";
+import type { FloorPlan } from "./FloorPlan";
 import type { GanttHeader } from "./GanttHeader";
 import type { MapPart } from "./MapPart";
 import type { ShapeKind } from "./ShapeKind";
@@ -37,4 +38,4 @@ text_frame?: Bounds,
 /**
  * 图形自带的单位框路径，优先于库符号和内置替身。
  */
-outline?: string, task?: TaskBar, numbering?: TopicNumbering, smart?: SmartMember, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, photo?: CardPhoto, part?: DiagramPart, branch_restore?: BranchRestore, data_rule?: DataRule, gantt_header?: GanttHeader, auto_members?: boolean, sheet_formulas?: { [key in string]: string }, map_part?: MapPart, };
+outline?: string, task?: TaskBar, numbering?: TopicNumbering, smart?: SmartMember, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, photo?: CardPhoto, part?: DiagramPart, branch_restore?: BranchRestore, data_rule?: DataRule, gantt_header?: GanttHeader, auto_members?: boolean, sheet_formulas?: { [key in string]: string }, map_part?: MapPart, floor?: FloorPlan, };

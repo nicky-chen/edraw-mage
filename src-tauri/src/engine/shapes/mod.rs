@@ -373,6 +373,11 @@ impl Geometry {
         if let Some(path) = &shape.outline {
             return Self::Path(Arc::from(path.as_ref()));
         }
+        if let Some(plan) = shape.floor.as_deref() {
+            return Self::from(Arc::new(
+                plan.current(shape.base.width, shape.base.height).geometry(),
+            ));
+        }
         match shape
             .stencil
             .as_deref()

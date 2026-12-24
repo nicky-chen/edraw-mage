@@ -447,6 +447,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub map_part: Option<Box<super::data_map::MapPart>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub floor: Option<Box<super::floor::FloorPlan>>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -889,6 +892,10 @@ pub fn render_element(
             // 文字排在形状的文字区里；没有文字（设了文字样式但还没输入）不排行
             item.data_rule = shape.data_rule.clone();
             item.map_part = shape.map_part.clone();
+            item.floor = shape
+                .floor
+                .as_deref()
+                .map(|plan| Box::new(plan.current(base.width, base.height)));
             let conditional = super::shape_data::conditional_fill(shape);
             paint_fill(
                 &mut item,
@@ -958,8 +965,40 @@ pub fn render_element(
                 item.auto_fit = text.auto_fit;
             }
             let marker = shape.topic_mark.map(|m| m.prefix()).unwrap_or_default();
+            let floor_label;
             let empty;
-            let content = if !marker.is_empty() && shape.text.is_none() {
+            let content = if let Some(plan) = &item.floor {
+                let mut label = shape.text.clone().unwrap_or_else(|| {
+                    TextProps::new(
+                        "",
+                        TextStyle {
+                            font_size: 10.,
+                            ..Default::default()
+                        },
+                    )
+                });
+                let caption = plan.caption();
+                if !caption.is_empty() {
+                    if !label.content.is_empty() {
+                        label.content.push('\n');
+                    }
+                    label.content.push_str(&caption);
+                }
+                label.wrap = false;
+                let limit = (base.width * 0.76
+                    / (label
+                        .content
+                        .lines()
+                        .map(|line| line.chars().count())
+                        .max()
+                        .unwrap_or(1)
+                        .max(1) as f64
+                        * 0.62))
+                    .min(base.height * 0.48 / (label.content.lines().count().max(1) as f64 * 1.35));
+                label.style.font_size = label.style.font_size.min(limit).max(1.);
+                floor_label = label;
+                Some(&floor_label)
+            } else if !marker.is_empty() && shape.text.is_none() {
                 empty = TextProps::new("", TextStyle::default());
                 Some(&empty)
             } else {
@@ -1103,6 +1142,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         diagram_part: None,
         data_rule: None,
         map_part: None,
+        floor: None,
         segments: None,
         compound: None,
         stroke_gradient: None,
