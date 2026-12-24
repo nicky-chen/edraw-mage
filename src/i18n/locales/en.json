@@ -2401,7 +2401,11 @@
     "stroke": "Outline",
     "blank": "No data",
     "badRange": "Enter a valid range with the minimum below the maximum.",
-    "limits": "Values outside the range keep their data and use the nearest end color."
+    "limits": "Values outside the range keep their data and use the nearest end color.",
+    "split": "Detach region",
+    "together": "Keep all",
+    "separate": "The region keeps its appearance and can move independently. Keep at least one value on the map.",
+    "detached": "Remove values for detached regions before importing."
   },
   "comments": {
     "all": "All",

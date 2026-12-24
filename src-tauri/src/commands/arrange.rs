@@ -435,6 +435,8 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             ArrangeAction::SmartShape { source, .. } => Some(source.clone()),
             _ => None,
         };
+        let split_region =
+            matches!(&req.action, ArrangeAction::DataMap { data } if data.split.is_some());
         let select_inserted = matches!(
             req.action,
             ArrangeAction::Boolean { .. }
@@ -522,7 +524,18 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             change
                 .elements
                 .iter()
-                .filter(|c| c.before.is_none() && c.after.is_some())
+                .filter(|c| {
+                    if split_region {
+                        c.before
+                            .as_ref()
+                            .is_some_and(|e| e.base().group_id.is_some())
+                            && c.after
+                                .as_ref()
+                                .is_some_and(|e| e.base().group_id.is_none())
+                    } else {
+                        c.before.is_none() && c.after.is_some()
+                    }
+                })
                 .filter(|c| {
                     !inserting_task
                         || matches!(&c.after, Some(Element::Shape(s)) if s.task.is_some())

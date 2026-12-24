@@ -17,7 +17,7 @@ try {
     ).names[idx];
     const region = (scene, id = "cn_zj") => scene.items.find((i) => i.map_part.region === id);
     await withBridge(db, async (call, url) => {
-      if (idx !== 1) await useSvgFixture(call);
+      if (process.env.EM_NATIVE !== "1") await useSvgFixture(call);
       const doc = await call("doc_new", { title: "地图", zoom: 1 });
       const page = await browser.newPage({
         locale: language === "zh" ? "zh-CN" : language,
@@ -58,7 +58,7 @@ try {
       await page.locator('[data-doc-id="' + doc.doc.id + '"]').click();
       let d = await open();
       assert.equal(await d.getByText(t.maps.emptyValue, { exact: true }).count(), 1);
-      assert.equal(await d.locator('input[inputmode=decimal]').count(), 34);
+      assert.equal(await d.locator("input[inputmode=decimal]").count(), 34);
       assert(await button(t.maps.insert, d).isDisabled());
       const field = () => role("textbox", label, d);
       await field().fill("1");
@@ -178,6 +178,65 @@ try {
         assert((await done).ok());
         assert.equal(region(await scene()).map_part.value, expected);
       }
+      // 先取消，再分离一个有数值的地区。其余地图须保持整组可回编。
+      const pickGroup = async (state) => {
+        const target = region(state, "legend2");
+        const point = await page.locator('[data-canvas="page"]').evaluate((el, s) => {
+          const m = el.getScreenCTM();
+          return { x: m.e + (s.x + s.width / 2) * m.a, y: m.f + (s.y + s.height / 2) * m.d };
+        }, target);
+        await page.locator("[data-canvas-viewport]").focus();
+        const cleared = page.waitForResponse((r) => r.url().endsWith("/selection_set"));
+        await page.keyboard.press("Escape");
+        await cleared;
+        const picked = page.waitForResponse((r) => r.url().endsWith("/selection_pick"));
+        await page.mouse.click(point.x, point.y);
+        await picked;
+      };
+      await pickGroup(await scene());
+      d = await open(true);
+      await control("combobox", "split").selectOption("cn_sc");
+      await ready(d, true);
+      assert.equal(await d.locator("input[inputmode=decimal]").count(), 33);
+      await page.keyboard.press("Escape");
+      await d.waitFor({ state: "hidden" });
+      assert.deepEqual((await scene()).items, second.items);
+      d = await open(true);
+      await control("combobox", "split").selectOption("cn_sc");
+      const split = await apply(d, true);
+      const single = region(split, "cn_sc");
+      assert.equal(single.group_id, null);
+      assert.deepEqual(split.selection.ids, [single.id]);
+      assert.equal(split.history.undo.length, 3);
+      assert.deepEqual(single, { ...region(second, "cn_sc"), group_id: null });
+      assert.deepEqual(region(split, "legend0").map_part.detached, ["cn_sc"]);
+      for (const [name, expected] of [
+        ["undo", second.items],
+        ["redo", split.items],
+      ]) {
+        const done = page.waitForResponse((r) => r.url().endsWith("/" + name));
+        await button(t.qat[name]).click();
+        await done;
+        assert.deepEqual((await scene()).items, expected);
+      }
+      await pickGroup(split);
+      assert.equal((await scene()).selection.ids.length, 38);
+      d = await open(true);
+      assert.equal(await d.locator("input[inputmode=decimal]").count(), 33);
+      await d
+        .locator("input[type=file]")
+        .setInputFiles({
+          name: "region.csv",
+          mimeType: "text/csv",
+          buffer: Buffer.from("CN-SC,30"),
+        });
+      await d.getByRole("alert").waitFor();
+      assert.equal(await field().inputValue(), "12");
+      await control("checkbox", "green").uncheck();
+      const third = await apply(d, true);
+      assert.deepEqual(region(third, "cn_sc"), single);
+      assert.equal(region(third).map_part.green, false);
+      assert.equal(third.history.undo.length, 4);
       assert.deepEqual(errors, []);
       await page.close();
     });
@@ -185,6 +244,9 @@ try {
       const restored = await call("doc_restore", { zoom: 1 });
       assert.equal(region(restored).map_part.value, 12);
       assert.equal(restored.items.length, 39);
+      assert.equal(region(restored, "cn_sc").group_id, null);
+      assert.equal(region(restored, "cn_sc").map_part.value, 20);
+      assert.deepEqual(region(restored, "legend0").map_part.detached, ["cn_sc"]);
       assert.deepEqual(region(restored).map_part.display, {
         range: [-2, 18],
         top: false,
@@ -197,7 +259,7 @@ try {
     });
     console.log(
       language,
-      "范围、图例、轮廓色、地图预览、表格往返、取消、彩色图例、SVG、编辑与撤销重做、重启通过",
+      "地区分离与回编、范围、图例、轮廓色、地图预览、表格往返、取消、彩色图例、SVG、编辑与撤销重做、重启通过",
     );
   }
 } finally {

@@ -87,6 +87,10 @@ pub struct MapPart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub display: Option<MapDisplay>,
+    // 只由第一个图例保存，用来区分主动分离与意外缺失的区域。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub detached: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -103,6 +107,9 @@ pub struct MapDraft {
     #[serde(default)]
     #[ts(optional)]
     pub display: Option<MapDisplay>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub split: Option<String>,
 }
 
 // x, y, width, height in the map, followed by label band width and center in the region.
@@ -158,6 +165,7 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
     let [min, max] = style.range.unwrap_or([min, max]);
     let mut parts = Vec::new();
     let mut existing = HashMap::new();
+    let mut detached = Vec::new();
     if let Some(group) = &draft.group {
         for e in page
             .elements
@@ -179,15 +187,46 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
                 ]
                 .iter()
                 .any(|k| s.base.protects(*k))
+                || (draft.split.is_some() && s.base.protects(ProtectionAspect::Ungroup))
                 || existing.insert(part.region.as_str(), s).is_some()
             {
                 return Err(invalid());
             }
         }
-        if existing.len() != frames.len() + 5 || selected.len() != existing.len() {
+        if let Some(list) = existing
+            .get("legend0")
+            .and_then(|s| s.map_part.as_ref())
+            .and_then(|p| p.detached.as_ref())
+        {
+            for id in list {
+                if !frames.contains_key(id)
+                    || existing.contains_key(id.as_str())
+                    || detached.contains(id)
+                {
+                    return Err(invalid());
+                }
+                detached.push(id.clone());
+            }
+        }
+        if existing.len() + detached.len() != frames.len() + 5
+            || selected.len() != existing.len()
+            || values.keys().any(|id| !existing.contains_key(id))
+        {
             return Err(invalid());
         }
-    } else if !layers::is_usable(page, page.active_layer.as_deref()) {
+        if let Some(id) = &draft.split {
+            if !frames.contains_key(id) || values.contains_key(id.as_str()) {
+                return Err(invalid());
+            }
+            let mut region = (*existing.get(id.as_str()).ok_or_else(invalid)?).clone();
+            if region.stencil.as_deref() != Some(format!("natural_earth/{id}").as_str()) {
+                return Err(invalid());
+            }
+            region.base.group_id = None;
+            parts.push(Element::Shape(region));
+            detached.push(id.clone());
+        }
+    } else if draft.split.is_some() || !layers::is_usable(page, page.active_layer.as_deref()) {
         return Err(invalid());
     }
     let group = draft.group.clone().unwrap_or_else(new_id);
@@ -211,6 +250,7 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
     let (ox, oy, sx, sy, relayout) = if draft.group.is_some() {
         let (region, frame) = frames
             .iter()
+            .filter(|(id, _)| !detached.contains(id))
             .max_by(|a, b| (a.1[2] * a.1[3]).total_cmp(&(b.1[2] * b.1[3])))
             .ok_or_else(invalid)?;
         let anchor = existing.get(region.as_str()).ok_or_else(invalid)?;
@@ -356,6 +396,7 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
             steps: draft.steps,
             green: draft.green,
             display: draft.display.clone(),
+            detached: (region == "legend0" && !detached.is_empty()).then(|| detached.clone()),
         }));
         if draft.group.is_none() {
             s.base.group_id = Some(group.clone());
@@ -372,6 +413,9 @@ pub fn plan(page: &Page, selected: &[String], draft: &MapDraft) -> AppResult<ops
     let mut regions: Vec<_> = frames.iter().collect();
     regions.sort_by(|a, b| (b.1[2] * b.1[3]).total_cmp(&(a.1[2] * a.1[3])));
     for (id, &[x, y, w, h, span, _, _]) in regions {
+        if detached.contains(id) {
+            continue;
+        }
         let v = values.get(id.as_str()).copied();
         let tone = v.map(|n| {
             if min == max {
@@ -498,8 +542,63 @@ mod tests {
                 labels: false,
                 language: 0,
                 display: None,
+                split: None,
             },
         )
+    }
+    #[test]
+    fn split_region_keeps_geometry_and_remainder_editable() {
+        let (mut page, mut data) = sample();
+        data.split = Some("cn_sc".into());
+        assert!(plan(&page, &[], &data).is_err());
+        data.split = None;
+        let insert = plan(&page, &[], &data).unwrap();
+        ops::apply_elements(&mut page.elements, &insert.elements);
+        let ids: Vec<_> = page.elements.iter().map(|e| e.base().id.clone()).collect();
+        data.group = page.elements[0].base().group_id.clone();
+        data.split = Some("cn_sc".into());
+        assert!(plan(&page, &ids, &data).is_err());
+        data.values.pop();
+        if let Element::Shape(s) = &mut page.elements[0] {
+            s.base.protection.ungroup = true;
+        }
+        assert!(plan(&page, &ids, &data).is_err());
+        if let Element::Shape(s) = &mut page.elements[0] {
+            s.base.protection.ungroup = false;
+        }
+        let change = plan(&page, &ids, &data).unwrap();
+        let original = page.clone();
+        ops::apply_elements(&mut page.elements, &change.elements);
+        let separate = page
+            .elements
+            .iter()
+            .find(|e| e.base().group_id.is_none())
+            .unwrap();
+        let mut expected = original
+            .elements
+            .iter()
+            .find(|e| e.base().id == separate.base().id)
+            .unwrap()
+            .clone();
+        if let Element::Shape(s) = &mut expected {
+            s.base.group_id = None;
+        }
+        assert_eq!(separate, &expected);
+        let kept: Vec<_> = page
+            .elements
+            .iter()
+            .filter(|e| e.base().group_id == data.group)
+            .map(|e| e.base().id.clone())
+            .collect();
+        assert_eq!(kept.len(), 38);
+        assert!(plan(&page, &kept, &data).is_err());
+        data.split = None;
+        data.green = true;
+        let stored: Page = serde_json::from_str(&serde_json::to_string(&page).unwrap()).unwrap();
+        assert!(plan(&stored, &kept, &data).is_ok());
+        data.split = Some("cn_gs".into());
+        assert!(plan(&stored, &kept, &data).is_ok());
+        assert!(plan(&stored, &kept[1..], &data).is_err());
     }
     #[test]
     fn region_values_round_trip_and_update_in_place() {

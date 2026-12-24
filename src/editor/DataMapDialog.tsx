@@ -30,6 +30,10 @@ export function DataMapDialog({
   const first = selected[0];
   const group = first?.map_part ? first.group_id : null;
   const parts = group ? selected.flatMap((item) => (item.map_part ? [item.map_part] : [])) : [];
+  const [split, setSplit] = useState("");
+  const detached = parts.find((p) => p.region === "legend0")?.detached;
+  const available = regions.filter((r) => !detached?.includes(r.id));
+  const included = available.filter((r) => r.id !== split);
   const [rows, setRows] = useState<MapRows>(() =>
     Object.fromEntries(
       parts.filter((p) => p.value != null).map((p) => [p.region, String(p.value)]),
@@ -40,9 +44,7 @@ export function DataMapDialog({
     steps: parts[0]?.steps ?? false,
     green: parts[0]?.green ?? false,
   }));
-  const [display, setDisplay] = useState<MapDisplay>(
-    () => parts[0]?.display ?? defaults,
-  );
+  const [display, setDisplay] = useState<MapDisplay>(() => parts[0]?.display ?? defaults);
   const [fixed, setFixed] = useState(!!display.range);
   const [low, setLow] = useState(String(display.range?.[0] ?? 0));
   const [high, setHigh] = useState(String(display.range?.[1] ?? 100));
@@ -60,17 +62,20 @@ export function DataMapDialog({
   const upload = useRef<HTMLInputElement>(null);
   const { x, y } = center;
   const data = useMemo<MapDraft | null>(() => {
-    const values = mapValues(rows);
+    const values = mapValues(
+      Object.fromEntries(Object.entries(rows).filter(([id]) => id !== split)),
+    );
     if (!values || invalidRange) return null;
     return {
       ...options,
       language: lang,
       values,
       group,
+      split: split || undefined,
       at: { x, y },
       display: { ...display, range: fixed ? [Number(low), Number(high)] : null },
     };
-  }, [rows, options, lang, group, x, y, display, fixed, low, high, invalidRange]);
+  }, [rows, options, lang, group, x, y, display, fixed, low, high, invalidRange, split]);
   useEffect(() => {
     if (!data) return;
     let active = true;
@@ -101,6 +106,14 @@ export function DataMapDialog({
       }
       const values = parseMapRows(input.values);
       if (!values) throw Error();
+      if (
+        Object.entries(values).some(
+          ([id, value]) => value.trim() && (detached?.includes(id) || id === split),
+        )
+      ) {
+        setError(t("maps.detached"));
+        return;
+      }
       setRows(values);
       setBook(undefined);
     } catch {
@@ -117,7 +130,7 @@ export function DataMapDialog({
         ext,
         [
           [t("maps.region"), t("maps.value")],
-          ...regions.map((r) => [r.names[lang], rows[r.id] ?? ""]),
+          ...included.map((r) => [r.names[lang], rows[r.id] ?? ""]),
         ],
         title,
         t("maps.data"),
@@ -217,14 +230,39 @@ export function DataMapDialog({
             }}
           />
         )}
-        <p className="text-xs text-muted-foreground">{t("maps.tableNote")}</p>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {group && (
+            <label className="inline-flex items-center gap-2">
+              {t("maps.split")}
+              <select
+                aria-label={t("maps.split")}
+                className="h-8 max-w-44 rounded-md border border-border bg-background px-2"
+                value={split}
+                onChange={(event) => {
+                  setSplit(event.target.value);
+                  setError("");
+                }}
+              >
+                <option value="">{t("maps.together")}</option>
+                {available.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.names[lang]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <p className="min-w-48 flex-1 text-muted-foreground">
+            {t(split ? "maps.separate" : "maps.tableNote")}
+          </p>
+        </div>
         <div className="flex flex-1 min-h-48 gap-4">
           <div className="w-56 max-w-full shrink-0 overflow-y-auto rounded-md border border-border">
             <div className="sticky top-0 flex justify-between bg-secondary px-3 py-2 text-xs font-medium">
               <span>{t("maps.region")}</span>
               <span>{t("maps.value")}</span>
             </div>
-            {regions.map((r) => (
+            {included.map((r) => (
               <label
                 key={r.id}
                 className="flex items-center gap-2 border-t border-border px-2 py-1 text-xs hover:bg-secondary"

@@ -2,4 +2,4 @@
 import type { MapDisplay } from "./MapDisplay";
 import type { Point } from "./Point";
 
-export type MapDraft = { group: string | null, at: Point, values: Array<[string, number]>, steps: boolean, labels: boolean, green: boolean, language: number, display?: MapDisplay, };
+export type MapDraft = { group: string | null, at: Point, values: Array<[string, number]>, steps: boolean, labels: boolean, green: boolean, language: number, display?: MapDisplay, split?: string, };
