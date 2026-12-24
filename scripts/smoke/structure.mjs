@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge, useSvgFixture } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-structure-"));
 const db = join(root, "test.db");
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1536, height: 950 } });
 p.setDefaultTimeout(4500);
 const errors = [];
@@ -134,7 +134,9 @@ try {
           assert(await visible(btn("从首页开始")));
           const last = p.getByRole("checkbox", { name: "极速连接模式", exact: true });
           await p.getByRole("checkbox", { name: "动作按钮", exact: true }).focus();
-          await p.keyboard.press("Tab");
+          // macOS WebKit 通过 Option + Tab 遍历全部控件，普通 Tab 只访问表单输入。
+          const fullTab = process.platform === "darwin" && browser.browserType().name() === "webkit";
+          await p.keyboard.press(fullTab ? "Alt+Tab" : "Tab");
           assert(await last.evaluate((el) => document.activeElement === el));
           assert(await visible(last), "键盘焦点不能被流向开关遮住");
           await btn("从首页开始").focus();

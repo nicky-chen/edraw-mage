@@ -115,8 +115,10 @@ impl Database {
         let tx = self.conn.transaction()?;
         for (key, value) in edits {
             if key.len() > 256
-                || !(key == "language"
-                    || key.starts_with("editor.")
+                || !(matches!(
+                    key.as_str(),
+                    "language" | "start.favoriteTemplates" | "start.recentTemplates"
+                ) || key.starts_with("editor.")
                     || key.starts_with("library.categories"))
                 || value.as_ref().is_some_and(|s| s.len() > 512 * 1024)
             {
@@ -369,5 +371,27 @@ mod tests {
         assert_eq!(db.load_app_settings().expect("load"), changed());
         drop(db);
         std::fs::remove_dir_all(dir).expect("cleanup");
+    }
+    #[test]
+    fn template_lists_persist_independently_and_reject_unrelated_keys_atomically() {
+        let mut db = Database::open_in_memory().unwrap();
+        let favorite = "start.favoriteTemplates".to_string();
+        let recent = "start.recentTemplates".to_string();
+        let lists = vec![
+            (favorite.clone(), "[\"order\"]".to_string()),
+            (recent.clone(), "[\"leave\"]".to_string()),
+        ];
+        let edits = lists
+            .iter()
+            .map(|(k, v)| (k.clone(), Some(v.clone())))
+            .collect::<Vec<_>>();
+        db.view_preferences(&edits).unwrap();
+        assert_eq!(db.view_preferences(&[]).unwrap(), lists);
+        assert!(db
+            .view_preferences(&[(recent, None), ("start.other".into(), None)])
+            .is_err());
+        assert_eq!(db.view_preferences(&[]).unwrap(), lists);
+        db.view_preferences(&[(favorite, None)]).unwrap();
+        assert_eq!(db.view_preferences(&[]).unwrap(), lists[1..]);
     }
 }

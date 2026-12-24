@@ -3,6 +3,8 @@ type Edit = [string, string | null];
 // 旧版本曾把这些键写进本地存储。只迁移明确归属编辑器的键。
 const knownKeys = new Set([
   "language",
+  "start.favoriteTemplates",
+  "start.recentTemplates",
   "library.categories",
   "editor.style.lastUsed",
   "editor.size.keepRatio",

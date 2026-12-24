@@ -734,3 +734,39 @@ fn branch_reset_preserves_later_text_and_respects_protection() {
         .unwrap();
     assert_eq!(title(&d.pages[0].elements[index]), "统一登录");
 }
+
+#[test]
+fn whole_page_copies_renew_series_without_a_host_shape() {
+    for key in [
+        "signup",
+        "org_matrix",
+        "alarm",
+        "common_funnel",
+        "common_list",
+    ] {
+        let mut d = doc(key);
+        let series = |page: &Page| {
+            page.elements
+                .iter()
+                .filter_map(|e| {
+                    let Element::Shape(s) = e else { return None };
+                    Some(s.part.as_ref()?.series.clone())
+                })
+                .collect::<Vec<_>>()
+        };
+        let original = series(&d.pages[0]);
+        assert!(!original.is_empty());
+        let copy = ops::duplicate_page(&d, &d.pages[0], "copy", 1);
+        copy.apply(&mut d).unwrap();
+        let copied = series(&d.pages[1]);
+        assert_eq!(original.len(), copied.len());
+        for (i, id) in copied.iter().enumerate() {
+            assert!(!original.contains(id));
+            for (j, other) in copied.iter().enumerate() {
+                assert_eq!(id == other, original[i] == original[j]);
+            }
+        }
+        copy.invert().apply(&mut d).unwrap();
+        assert_eq!(series(&d.pages[0]), original);
+    }
+}

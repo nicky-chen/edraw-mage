@@ -22,6 +22,42 @@ try {
       // macOS WebKit 的 Home / End 滚动页面，行首尾移动使用 Command + 方向键。
       const macWebKit = process.platform === "darwin" && browser.browserType().name() === "webkit";
       const scene = () => call("scene_get", { zoom: 1 });
+      // 隔离导入与复制，避免拆掉正在操作的页面或改动原会话撤销栈。
+      const checkCopy = async (source, select) => {
+        const before = await scene();
+        const archive = await call("project", {kind:"export",id:before.doc.id});
+        await withBridge(":memory:", async (read) => {
+          const { scene: imported } = await read("project", {kind:"import",data:archive.data});
+          const index = imported.doc.active_page;
+          const item = imported.items.find(select);
+          assert(item);
+          const page = await read("page", {action:{kind:"duplicate",index},zoom:1});
+          const copy = page.items.find(select);
+          assert(copy);
+          assert.notEqual(copy.id,item.id);
+          for (const key of ["x","y","width","height","rotation","stencil","path","detail_path"]) {
+            assert.deepEqual(copy[key],item[key],key);
+          }
+          if (source.attachments) {
+            assert.deepEqual(copy.attachments, item.attachments);
+            for (const [n, from] of source.attachments.entries()) {
+              const to = copy.attachments[n];
+              assert.deepEqual(to,{...from,asset_id:to.asset_id});
+              assert.notEqual(from.asset_id,to.asset_id);
+              const oldFile = await call("asset_get",{id:from.asset_id});
+              const newFile = await read("asset_get",{id:to.asset_id});
+              assert.equal(newFile.data_url,oldFile.data_url);
+            }
+          }
+          if (source.href) {
+            const original = await call("asset_get",{id:source.href.slice(6)});
+            const cloned = await read("asset_get",{id:copy.href.slice(6)});
+            assert.equal(original.data_url,cloned.data_url);
+          }
+          assert.deepEqual((await read("undo",{zoom:1})).items,imported.items);
+        });
+        assert.deepEqual((await scene()).history,before.history);
+      };
       const snap = async (name) => {
         if (process.env.EM_SHOTS)
           await p.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });
@@ -456,6 +492,7 @@ try {
         assert.equal(placed.history.undo.length, 1);
         const svg = await call("asset_get", { id: placed.items[0].href.slice(6) });
         assert.match(Buffer.from(svg.data_url.split(",")[1], "base64").toString(), /<path/);
+        await checkCopy(placed.items[0], i=>i.kind==="image");
         const formulaBox=await p.locator("[data-canvas=page] image").first().boundingBox();
         await p.mouse.dblclick(formulaBox.x+formulaBox.width/2,formulaBox.y+formulaBox.height/2);
         await source.waitFor();
@@ -655,6 +692,7 @@ try {
         assert.equal(current.items.length,1);
         const asset=await call("asset_get",{id:current.items[0].href.slice(6)});
         assert.equal(asset.data_url,src);
+        await checkCopy(current.items[0], i=>i.kind==="image");
         await undo();
         console.log("二维码、长文本、链接、容错、旋转、颜色、Logo、落库及撤销通过");
       }
@@ -864,6 +902,7 @@ try {
         const city=(await scene()).items[0];
         assert.match(city.stencil,/natural_earth\/city_/);
         assert(city.path.length>100 && city.detail_path.length>10);
+        await checkCopy(city, i=>i.stencil===city.stencil);
         await snap("city107");
         await undo();
         await press("地图");
@@ -967,6 +1006,7 @@ try {
         const clip=p.locator("[data-canvas=page] [data-badge=attachment]").first();
         await clip.waitFor();
         assert.deepEqual((await linkedItem()).attachments.map(f=>f.name),["说明","binary.bin"]);
+        await checkCopy(await linkedItem(), i=>i.attachments?.length===2);
         await clip.click();
         await button("打开文件");
         await control("dialog","plan.txt").getByText("附件内容").waitFor();

@@ -128,7 +128,8 @@ export function ChartVariantTools({
       role="toolbar"
       aria-label={t("chartEdit.type")}
       onPointerLeave={() => {
-        if (document.activeElement !== slider.current) show(undefined);
+        // WebKit 在上一层面板卸载后可能迟发离开事件，不应取消按键请求。
+        if (!pendingFocus.current && document.activeElement !== slider.current) show(undefined);
       }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) {
@@ -151,7 +152,7 @@ export function ChartVariantTools({
             className="rounded-sm px-2 py-1 hover:bg-menu-hover focus-visible:ring-1 focus-visible:ring-primary"
             aria-keyshortcuts={action !== "edit" && action !== spec.kind ? "ArrowDown" : undefined}
             onPointerEnter={(e) => {
-              if (document.activeElement !== slider.current) display(e.currentTarget);
+              if (!pendingFocus.current && document.activeElement !== slider.current) display(e.currentTarget);
             }}
             onFocus={(e) => display(e.currentTarget)}
             onKeyDown={(e) => {

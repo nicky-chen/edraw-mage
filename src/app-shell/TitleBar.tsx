@@ -268,7 +268,7 @@ export function TitleBar({
                       onCloseDoc(doc.id);
                     }}
                     className={cn(
-                      "flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-tertiary hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "ml-auto flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-tertiary hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       active
                         ? "opacity-100"
                         : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",

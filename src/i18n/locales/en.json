@@ -1841,6 +1841,9 @@
     "grid": "Table size"
   },
   "qrcode": {
+    "edit": "Edit QR Code",
+    "keepSize": "The size on the canvas stays the same. Drag the handles to resize it.",
+    "reenter": "Enter the password again. The QR code contains the password. Share with care.",
     "title": "Insert QR Code",
     "text": "Content",
     "placeholder": "Enter the text or URL to encode",

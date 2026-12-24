@@ -10,23 +10,19 @@ import type { QrCodeRequest } from "@/lib/types/bindings/QrCodeRequest";
 import type { QrLevel } from "@/lib/types/bindings/QrLevel";
 import { contactFields, qrContent, qrKinds, type QrKind } from "./qrContent";
 
+import { qrMetadata, type QrPaint, type QrSpec } from "./qrSpec";
+
 export interface QrCodeDialogProps {
+  initial?: QrSpec;
   encode: (req: QrCodeRequest) => Promise<QrCodeDto>;
   insert: (dataUrl: string, sidePt: number) => Promise<void>;
   onClose: () => void;
 }
-type Paint = {
-  pixels: number;
-  quiet: number;
-  ink: string;
-  paper: string;
-  rotation: number;
-  logo: string;
-};
 const limits = { L: 2953, M: 2331, Q: 1663, H: 1273 };
 const fieldClass =
   "min-w-0 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-primary";
-function qrImage(code: QrCodeDto, { pixels, quiet, ink, paper, rotation, logo }: Paint) {
+function qrImage(code: QrCodeDto, spec: QrSpec) {
+  const { pixels, quiet, ink, paper, rotation, logo } = spec.paint;
   const total = code.size + quiet * 2;
   const center = total / 2;
   const logoWidth = code.size * 0.16;
@@ -48,7 +44,7 @@ function qrImage(code: QrCodeDto, { pixels, quiet, ink, paper, rotation, logo }:
   const mark = logo
     ? `<rect x="${pos - 0.5}" y="${pos - 0.5}" width="${logoWidth + 1}" height="${logoWidth + 1}" fill="${paper}"/><image href="${logo}" x="${pos}" y="${pos}" width="${logoWidth}" height="${logoWidth}"/>`
     : "";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pixels}" height="${pixels}" viewBox="0 0 ${total} ${total}"><rect width="${total}" height="${total}" fill="${paper}"/><g transform="rotate(${rotation} ${center} ${center})"><g fill="${ink}" shape-rendering="crispEdges">${runs.join("")}</g>${mark}</g></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pixels}" height="${pixels}" viewBox="0 0 ${total} ${total}"><rect width="${total}" height="${total}" fill="${paper}"/><g transform="rotate(${rotation} ${center} ${center})"><g fill="${ink}" shape-rendering="crispEdges">${runs.join("")}</g>${mark}</g>${qrMetadata(spec)}</svg>`;
   return "data:image/svg+xml;base64," + btoa(svg);
 }
 function luminance(hex: string) {
@@ -59,24 +55,28 @@ function luminance(hex: string) {
   return 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
 }
 
-export function QrCodeDialog({ encode, insert, onClose }: QrCodeDialogProps) {
+export function QrCodeDialog({ initial, encode, insert, onClose }: QrCodeDialogProps) {
   const { t } = useTranslation();
   const label = (id: string) => t(`qrSettings.${id}`);
-  const [kind, setKind] = useState<QrKind>("text");
-  const [drafts, setDrafts] = useState<Partial<Record<QrKind, Record<string, string>>>>({});
+  const [kind, setKind] = useState<QrKind>(initial?.kind ?? "text");
+  const [drafts, setDrafts] = useState<Partial<Record<QrKind, Record<string, string>>>>(
+    initial ? { [initial.kind]: initial.fields } : {},
+  );
   const fields = drafts[kind] ?? {};
   const set = (key: string, value: string) =>
     setDrafts((prev) => ({ ...prev, [kind]: { ...prev[kind], [key]: value } }));
-  const [chosen, setChosen] = useState<QrLevel>("M");
-  const [paint, setPaint] = useState<Paint>({
-    pixels: 160,
-    quiet: 4,
-    ink: documentColors.qrcode.ink,
-    paper: documentColors.qrcode.paper,
-    rotation: 0,
-    logo: "",
-  });
-  const patch = (values: Partial<Paint>) => setPaint((prev) => ({ ...prev, ...values }));
+  const [chosen, setChosen] = useState<QrLevel>(initial?.chosen ?? "M");
+  const [paint, setPaint] = useState<QrPaint>(
+    initial?.paint ?? {
+      pixels: 160,
+      quiet: 4,
+      ink: documentColors.qrcode.ink,
+      paper: documentColors.qrcode.paper,
+      rotation: 0,
+      logo: "",
+    },
+  );
+  const patch = (values: Partial<QrPaint>) => setPaint((prev) => ({ ...prev, ...values }));
   const { pixels, quiet, ink, paper, rotation, logo } = paint;
   const level = logo ? "H" : chosen;
   const sidePt = pixels * 0.75;
@@ -113,7 +113,10 @@ export function QrCodeDialog({ encode, insert, onClose }: QrCodeDialogProps) {
   const code = current?.code;
   const [inserting, setInserting] = useState(false);
   const [failure, setFailure] = useState("");
-  const src = useMemo(() => (code ? qrImage(code, paint) : ""), [code, paint]);
+  const src = useMemo(
+    () => (code ? qrImage(code, { kind, fields: drafts[kind] ?? {}, chosen, paint }) : ""),
+    [code, kind, drafts, chosen, paint],
+  );
   useEffect(() => {
     if (!text || tooLong) return;
     let active = true;
@@ -175,7 +178,11 @@ export function QrCodeDialog({ encode, insert, onClose }: QrCodeDialogProps) {
       quiet < 4 ||
       pixels < 2 * (code.size + 2 * quiet));
   return (
-    <Modal title={t("qrcode.title")} onClose={onClose} className="max-h-full w-dialog-w max-w-full">
+    <Modal
+      title={t(initial ? "qrcode.edit" : "qrcode.title")}
+      onClose={onClose}
+      className="max-h-full w-dialog-w max-w-full"
+    >
       <div
         className="grid min-h-0 grid-cols-1 gap-5 overflow-auto p-5 text-xs text-foreground sm:grid-cols-2"
         onChange={() => setFailure("")}
@@ -231,7 +238,9 @@ export function QrCodeDialog({ encode, insert, onClose }: QrCodeDialogProps) {
               {auth !== "nopass" && (
                 <>
                   {field("password", true)}
-                  <span className="text-muted-foreground">{label("sensitive")}</span>
+                  <span className="text-muted-foreground">
+                    {initial ? t("qrcode.reenter") : label("sensitive")}
+                  </span>
                 </>
               )}
             </>
@@ -354,15 +363,19 @@ export function QrCodeDialog({ encode, insert, onClose }: QrCodeDialogProps) {
               </Button>
             )}
           </div>
-          <NumberField
-            label={t("qrcode.size")}
-            value={sidePt}
-            min={40}
-            max={600}
-            step={10}
-            suffix="pt"
-            onCommit={(n) => patch({ pixels: Math.round((n * 4) / 3) })}
-          />
+          {initial ? (
+            <p className="text-muted-foreground">{t("qrcode.keepSize")}</p>
+          ) : (
+            <NumberField
+              label={t("qrcode.size")}
+              value={sidePt}
+              min={40}
+              max={600}
+              step={10}
+              suffix="pt"
+              onCommit={(n) => patch({ pixels: Math.round((n * 4) / 3) })}
+            />
+          )}
           {warning && (
             <p role="status" className="text-muted-foreground">
               {label("warning")}
@@ -385,7 +398,7 @@ export function QrCodeDialog({ encode, insert, onClose }: QrCodeDialogProps) {
           {t("ribbon.dialog.cancel")}
         </Button>
         <Button disabled={!src || loading || inserting} onClick={() => void commit()}>
-          {t("qrcode.insert")}
+          {t(initial ? "common.apply" : "qrcode.insert")}
         </Button>
       </div>
     </Modal>

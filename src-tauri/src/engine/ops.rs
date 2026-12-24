@@ -1040,7 +1040,7 @@ pub fn duplicate_page(doc: &Document, page: &Page, name: &str, index: usize) -> 
     let mut copy = Page {
         id: new_id(),
         name: name.to_string(),
-        elements: clone_elements(page, &page.elements, 0.0, 0.0),
+        elements: clone_page_elements(page),
         ..page.clone()
     };
     let pages = HashMap::from([(page.id.clone(), copy.id.clone())]);
@@ -1860,11 +1860,26 @@ pub fn set_group(element: &mut Element, group_id: Option<String>) {
     }
 }
 
+/// 整页副本没有需要回挂的原件，所有系列都必须重新编号。
+pub(super) fn clone_page_elements(page: &Page) -> Vec<Element> {
+    clone_with_bindings(page, &page.elements, 0., 0., true)
+}
+
 /// 复制一组元素：深拷贝、换新 id、整体偏移。组内关系保留（整组换成新的组 id）；
 /// 集合内部的连接线端点重新钉到副本上。指向集合外元素的端点降级成自由端：落在它原来
 /// 在 `page` 上解析出来的位置、再随副本偏移——副本不会回头连到原件（或别的页上凑巧同 id
 /// 的元素）上，粘到别处也不会跟着原件跑。`page` 是这些元素当前所在的页。
 pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Vec<Element> {
+    clone_with_bindings(page, elements, dx, dy, false)
+}
+
+fn clone_with_bindings(
+    page: &Page,
+    elements: &[Element],
+    dx: f64,
+    dy: f64,
+    entire_page: bool,
+) -> Vec<Element> {
     let id_of: HashMap<&str, String> = elements
         .iter()
         .map(|element| (element.base().id.as_str(), new_id()))
@@ -1880,20 +1895,24 @@ pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Ve
                 return None;
             };
             let part = shape.part.as_ref()?;
-            matches!(
-                part.role,
-                PartRole::Column
-                    | PartRole::Spine
-                    | PartRole::Stem
-                    | PartRole::Tier
-                    | PartRole::Host
-                    | PartRole::Coverage
-                    | PartRole::Zone
-                    | PartRole::Rack
-                    | PartRole::Entity
-                    | PartRole::Class
-                    | PartRole::Lifeline
-            )
+            if part.series.is_empty() {
+                return None;
+            }
+            (entire_page
+                || matches!(
+                    part.role,
+                    PartRole::Column
+                        | PartRole::Spine
+                        | PartRole::Stem
+                        | PartRole::Tier
+                        | PartRole::Host
+                        | PartRole::Coverage
+                        | PartRole::Zone
+                        | PartRole::Rack
+                        | PartRole::Entity
+                        | PartRole::Class
+                        | PartRole::Lifeline
+                ))
             .then(|| (part.series.clone(), new_id()))
         })
         .collect();

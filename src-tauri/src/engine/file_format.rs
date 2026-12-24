@@ -315,7 +315,7 @@ pub fn reidentify(doc: &mut Document, shows: &mut [Slideshow]) {
             .as_ref()
             .and_then(|key| mapping.get(key))
             .cloned();
-        let copied = ops::clone_elements(page, &page.elements, 0., 0.);
+        let copied = ops::clone_page_elements(page);
         shapes.insert(old_id, ops::cloned_ids(&page.elements, &copied));
         page.elements = copied;
         for element in &mut page.elements {
