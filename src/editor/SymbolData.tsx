@@ -53,20 +53,24 @@ export function SymbolData({ item, items, page, close, refresh }: Props) {
     };
   }, [from, page]);
   const input = useRef<HTMLInputElement>(null);
+  // 保存已返回新表格，下一格可以立即编辑。迟到的只读刷新不能清掉后来开始的输入。
+  const editRevision = useRef(0);
   useEffect(() => {
     let active = true;
+    const started = editRevision.current;
     if (item)
       void symbolSheet({ id: item.id, page_id: page, edit: null }).then(
         (table) => {
           if (active) {
             setData(table);
+            if (started !== editRevision.current) return;
             setCurrent(undefined);
             setDraft("");
             setError(false);
           }
         },
         () => {
-          if (active) {
+          if (active && started === editRevision.current) {
             setData(undefined);
             setError(true);
           }
@@ -85,6 +89,7 @@ export function SymbolData({ item, items, page, close, refresh }: Props) {
     const replace = !draft.startsWith("=") || (current?.formula === draft && start === end);
     const prefix = replace ? "=" : draft.slice(0, Math.max(1, start));
     const next = prefix + reference + (replace ? "" : draft.slice(Math.max(1, end)));
+    editRevision.current++;
     setDraft(next);
     setError(false);
     el.focus();
@@ -129,6 +134,7 @@ export function SymbolData({ item, items, page, close, refresh }: Props) {
         disabled={saving}
         aria-readonly={!c.editable}
         onClick={() => {
+          editRevision.current++;
           setCurrent(c);
           setDraft(c.formula ?? c.value);
           setError(false);
@@ -194,11 +200,12 @@ export function SymbolData({ item, items, page, close, refresh }: Props) {
           value={item ? draft : ""}
           readOnly={!item || !current?.editable || saving}
           onChange={(e) => {
+            editRevision.current++;
             setDraft(e.target.value);
             setError(false);
           }}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter" || e.key === "Escape") {
               e.preventDefault();
               e.stopPropagation();

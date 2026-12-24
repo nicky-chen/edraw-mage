@@ -67,7 +67,19 @@ try {
         await table.getByRole("combobox", { name: t.symbolSheet.field }).selectOption("GPinX");
         const ref = "=Sheet." + a.shape_number + "!GPinX";
         assert.equal(await input.inputValue(), ref);
-        const commit = async (raw) => {
+        const commit = async (raw, beginNext) => {
+          // 让保存后的只读刷新晚于下一次选格与输入，避免依赖浏览器和机器速度。
+          let resume;
+          const held = new Promise((resolve) => {
+            resume = resolve;
+          });
+          if (beginNext) {
+            await p.route("**/ipc/symbol_sheet", async (route) => {
+              const { id, edit } = route.request().postDataJSON().req;
+              if (id === b.id && !edit) await held;
+              await route.continue();
+            });
+          }
           await input.fill(raw);
           const ready = p.waitForResponse(
             (r) =>
@@ -75,15 +87,52 @@ try {
               !r.request().postDataJSON().req.edit &&
               r.request().postDataJSON().req.id === b.id,
           );
+          const requested =
+            beginNext &&
+            p.waitForRequest(
+              (r) =>
+                r.url().endsWith("/symbol_sheet") &&
+                r.postDataJSON().req.id === b.id &&
+                !r.postDataJSON().req.edit,
+            );
           await input.press("Enter");
+          if (beginNext) {
+            try {
+              await requested;
+              await beginNext();
+            } finally {
+              resume();
+            }
+          }
           assert((await ready).ok());
+          if (beginNext) {
+            await p.unroute("**/ipc/symbol_sheet");
+            await p.evaluate(
+              () =>
+                new Promise((resolve) =>
+                  requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))),
+                ),
+            );
+            return;
+          }
           await p.waitForFunction(
             () => document.querySelector("[data-symbol-sheet] input").value === "",
           );
         };
-        await commit(ref + "+300");
-        await cell("Geometry1.1.Y").click();
-        await commit("=Sheet." + a.shape_number + "!Height/4");
+        const second = "=Sheet." + a.shape_number + "!Height/4";
+        await commit(ref + "+300", async () => {
+          await cell("Geometry1.1.Y").click();
+          await input.fill(second);
+        });
+        assert.equal(await input.inputValue(), second, "刷新不应清空下一格的公式");
+        // 兼容部分输入法候选确认时只设置 229 的事件。
+        await input.evaluate((el) =>
+          el.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true }),
+          ),
+        );
+        assert.equal(await input.inputValue(), second);
+        await commit(second);
         await cell("Geometry1.1.Y").click();
         assert.equal(await input.inputValue(), "=Sheet." + a.shape_number + "!Height/4");
         const initial = await get();
