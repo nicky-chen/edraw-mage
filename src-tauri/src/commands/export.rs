@@ -8,6 +8,7 @@
 //! 直接写盘（脚本化用；多页图片的后续文件也走它，不逐页弹框）。
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use tauri::State;
@@ -172,17 +173,56 @@ pub(super) fn write_file(path: &Path, extension: &str, data: &[u8]) -> AppResult
         return Err(AppError::InvalidInput("保存路径为空".to_string()));
     }
     let path = with_extension(path, extension);
-    let io = |err: std::io::Error| AppError::Io(format!("{}: {err}", path.display()));
-    let temp = path.with_extension(format!("{}.part", uuid::Uuid::new_v4().simple()));
-    std::fs::write(&temp, data).map_err(io)?;
-    if let Err(err) = std::fs::rename(&temp, &path) {
-        let _ = std::fs::remove_file(&temp);
-        return Err(io(err));
-    }
+    replace_after_write(&path, |file| file.write_all(data))
+        .map_err(|err| AppError::Io(format!("{}: {err}", path.display())))?;
     Ok(FileSaveResult {
         saved: true,
         path: Some(path.display().to_string()),
     })
+}
+
+/// 只清理由本次独占创建的文件。即使写入失败，也先释放文件句柄再尝试移除。
+fn replace_after_write(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::{fs, io};
+    let previous = match fs::metadata(path) {
+        Ok(meta) if meta.permissions().readonly() => {
+            return Err(io::ErrorKind::PermissionDenied.into())
+        }
+        Ok(meta) => Some(meta),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err),
+    };
+    let temp = path.with_file_name(format!(".{}.part", uuid::Uuid::new_v4().simple()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if previous.is_some() {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temp)?;
+    let result = (|| {
+        write(&mut file)?;
+        if let Some(metadata) = previous {
+            let permissions = metadata.permissions();
+            #[cfg(unix)]
+            let permissions = {
+                use std::os::unix::fs::PermissionsExt;
+                fs::Permissions::from_mode(permissions.mode() & 0o777)
+            };
+            file.set_permissions(permissions)?;
+        }
+        file.sync_all()
+    })();
+    drop(file);
+    let result = result.and_then(|()| fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
 }
 
 /// 对话框里的文件名可能被用户删掉了扩展名：末尾不是这个扩展名就补上（已有的不重复加）。
@@ -400,6 +440,67 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("edraw-export-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("建临时目录");
         dir
+    }
+
+    #[test]
+    fn interrupted_project_write_preserves_reopenable_original_and_removes_partial_data() {
+        use crate::engine::file_format::Project;
+        let dir = scratch_dir();
+        let path = dir.join("原始.emage");
+        let project = Project {
+            doc: state_with_content().editor.unwrap().doc,
+            shows: Vec::new(),
+            assets: Default::default(),
+        };
+        let bytes = project.encode().unwrap();
+        write_file(&path, "emage", &bytes).unwrap();
+        let error = replace_after_write(&path, |file| {
+            file.write_all(&bytes[..bytes.len() / 2])?;
+            Err(std::io::ErrorKind::Interrupted.into())
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+        let saved = std::fs::read(&path).unwrap();
+        assert_eq!(saved, bytes);
+        assert_eq!(Project::decode(&saved).unwrap().doc, project.doc);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_rename_and_read_only_destination_leave_no_part_files() {
+        let dir = scratch_dir();
+        let path = dir.join("old.pdf");
+        std::fs::write(&path, b"old").unwrap();
+        let original = std::fs::metadata(&path).unwrap().permissions();
+        let mut permissions = original.clone();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&path, permissions).unwrap();
+        assert!(write_file(&path, "pdf", b"new").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"old");
+        std::fs::set_permissions(&path, original).unwrap();
+        let occupied = dir.join("occupied.pdf");
+        std::fs::create_dir(&occupied).unwrap();
+        assert!(write_file(&occupied, "pdf", b"new").is_err());
+        assert!(occupied.is_dir());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacement_keeps_existing_file_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch_dir();
+        let path = dir.join("private.png");
+        std::fs::write(&path, b"old").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o4640)).unwrap();
+        write_file(&path, "png", b"new").unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
+            0o640
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
