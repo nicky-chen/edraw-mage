@@ -18,7 +18,7 @@ function clear(menu: Element) {
 }
 
 // 只保护从父行到子菜单近边的三角区域。固定面板被拖动后也按实时位置判断。
-function aiming(trail: Trail, popup: Element, event: PointerPosition) {
+function aiming(trail: Pick<Trail, "x" | "y">, popup: Element, event: PointerPosition) {
   const rect = popup.getBoundingClientRect();
   const edge = rect.left > trail.x ? rect.left : rect.right;
   const ratio = (event.clientX - trail.x) / (edge - trail.x);
@@ -80,4 +80,38 @@ export function followBranch(event: PointerPosition & { currentTarget: HTMLEleme
 
 export function cancelBranchHover(event: { currentTarget: Element }) {
   clear(event.currentTarget);
+}
+
+// 子层可能比父菜单长，指针在两者之间的空白上移动时父菜单收不到 mousemove。
+// 只在这段过渡期间跟踪，停止靠近时沿用原来的离开延时。
+export function trackBranchExit(group: HTMLElement, from: PointerPosition, close: () => void) {
+  const popup = group.querySelector("[data-cascade]");
+  const origin = { x: from.clientX, y: from.clientY };
+  let lastX = origin.x;
+  let timer: number;
+  const cancel = () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("mousemove", move, true);
+  };
+  const schedule = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      cancel();
+      if (group.isConnected && !group.querySelector("[data-cascade]:focus-within")) close();
+    }, 180);
+  };
+  const move = (event: globalThis.MouseEvent) => {
+    if (!popup?.isConnected || (event.target instanceof Node && group.contains(event.target))) {
+      cancel();
+      return;
+    }
+    if (Math.abs(event.clientX - origin.x) > Math.abs(lastX - origin.x) &&
+        aiming(origin, popup, event)) {
+      lastX = event.clientX;
+      schedule();
+    }
+  };
+  if (popup) document.addEventListener("mousemove", move, true);
+  schedule();
+  return cancel;
 }

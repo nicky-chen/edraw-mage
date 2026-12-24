@@ -1,4 +1,5 @@
 import { styleSelection } from "@/lib/styleSelection";
+import { trackBranchExit } from "./branchHover";
 import { RibbonBranch } from "./RibbonBranch";
 import type { FillTone } from "@/lib/types/bindings/FillTone";
 import { useState, useRef, useEffect, type ReactNode } from "react";
@@ -142,9 +143,9 @@ function LineSample({ family }: { family: Family }) {
 function LineBranches({ selection }: { selection: StyleSelection }) {
   const { t } = useTranslation();
   const [current, setCurrent] = useState<Family | null>(null);
-  const leave = useRef<number | undefined>(undefined);
-  const cancelLeave = () => window.clearTimeout(leave.current);
-  useEffect(() => () => window.clearTimeout(leave.current), []);
+  const leave = useRef<(() => void) | undefined>(undefined);
+  const cancelLeave = () => leave.current?.();
+  useEffect(() => () => leave.current?.(), []);
   const groups = [
     ["width", t("ribbon.style.width")],
     ["dash", t("ribbon.style.dash")],
@@ -156,10 +157,7 @@ function LineBranches({ selection }: { selection: StyleSelection }) {
       onMouseEnter={cancelLeave}
       onMouseLeave={(event) => {
         cancelLeave();
-        const group = event.currentTarget;
-        leave.current = window.setTimeout(() => {
-          if (!group.querySelector("[data-cascade]:focus-within")) setCurrent(null);
-        }, 180);
+        leave.current = trackBranchExit(event.currentTarget, event, () => setCurrent(null));
       }}
     >
       {groups.map(([family, label]) => {

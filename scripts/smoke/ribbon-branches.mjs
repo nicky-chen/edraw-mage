@@ -159,11 +159,34 @@ try {
       await tab(t.tabs.symbols).press("Enter");
       const ports = trigger(more(t.ribbon.portTool));
       await checkBranches(ports, 1);
+      // 子菜单比父层长。慢速斜移途中有一段在菜单外，不能提前关掉。
+      await p.setViewportSize({ width: 1454, height: 902 });
+      await tab(t.tabs.home).press("Enter");
+      await line.press("ArrowDown");
+      const dash = menu.getByRole("menuitem", { name: t.ribbon.style.dash, exact: true });
+      const anchor = await dash.boundingBox();
+      const x = anchor.x + anchor.width / 2, y = anchor.y + anchor.height / 2;
+      await p.mouse.move(x, y);
+      const child = dash.locator("..").locator("[data-cascade]");
+      await child.waitFor();
+      const box = await child.boundingBox();
+      const toX = box.x > x ? box.x + 12 : box.x + box.width - 12;
+      const toY = box.y + box.height - 12;
+      for (let step = 1; step <= 10; step++) {
+        await p.mouse.move(x + ((toX-x)*step)/10, y + ((toY-y)*step)/10);
+        await p.waitForTimeout(60);
+      }
+      assert(await child.isVisible(), "慢速斜移时虚线子菜单提前关闭");
+      assert(await child.evaluate((el) => el.matches(":hover")));
+      await key("Escape");
+      await child.waitFor({state: "hidden"});
+      await key("Escape");
+      await menu.waitFor({state: "hidden"});
       const final = await call("scene_get", { zoom: 1 });
       assert.deepEqual(final.history, before.history);
       assert.deepEqual(final.selection.ids, [shape.id]);
       assert.deepEqual(errors, []);
-      console.log(lang, count, "个子菜单、箭头缩窗、翻页及历史通过");
+      console.log(lang, count, "个子菜单、慢速斜移、箭头缩窗、翻页及历史通过");
       await p.close();
     });
   }

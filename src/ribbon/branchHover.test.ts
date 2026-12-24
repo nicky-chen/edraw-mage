@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cancelBranchHover, followBranch, hoverRow } from "./branchHover";
+import { cancelBranchHover, followBranch, hoverRow, trackBranchExit } from "./branchHover";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -51,4 +51,32 @@ it("反向移动立即切换父行", () => {
   const { event, row, activate } = crossing();
   expect(followBranch(event(row, 38, 70))).toBe(false);
   expect(activate).toHaveBeenCalledTimes(1);
+});
+
+it.each([1, -1])("离开父层仍持续斜向子菜单，停下才收起，方向 %i", (sign) => {
+  const {menu, popup} = crossing();
+  cancelBranchHover({currentTarget: menu});
+  const close = vi.fn();
+  const group = menu.firstElementChild as HTMLElement;
+  popup.getBoundingClientRect = () => new DOMRect(sign > 0 ? 400 : 40, 0, 160, 280);
+  const stop = trackBranchExit(group, {clientX:300,clientY:100}, close);
+  for (let step = 1; step <= 4; step++) {
+    vi.advanceTimersByTime(120);
+    document.dispatchEvent(new MouseEvent("mousemove", {clientX:300+sign*step*20,clientY:100+step*30}));
+    expect(close).not.toHaveBeenCalled();
+  }
+  vi.advanceTimersByTime(181);
+  expect(close).toHaveBeenCalledOnce();
+  stop();
+});
+
+it("进入子菜单后清除离开计时", () => {
+  const {menu, popup} = crossing();
+  cancelBranchHover({currentTarget:menu});
+  const close = vi.fn();
+  const stop = trackBranchExit(menu.firstElementChild as HTMLElement, {clientX:100, clientY:60}, close);
+  popup.dispatchEvent(new MouseEvent("mousemove", {clientX:190,clientY:120,bubbles:true}));
+  vi.runAllTimers();
+  expect(close).not.toHaveBeenCalled();
+  stop();
 });
