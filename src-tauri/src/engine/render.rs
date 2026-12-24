@@ -87,12 +87,13 @@ const PERSPECTIVE_LEAN: f64 = 2.0;
 ///
 /// 淡出从元素框沿偏移方向的前缘算起、再伸出一个错开量才淡尽，所以贴着图形的那一圈最浓。
 /// 偏移为 0 时朝右下方、不伸出（副本整个藏在图形下面）。模糊越大，滤镜区域放得越宽。
-fn perspective_shadow(
-    width: f64,
-    height: f64,
-    stroke_width: f64,
-    shadow: &Shadow,
-) -> PerspectiveShadow {
+fn perspective_shadow(base: &ElementBase, stroke_width: f64, shadow: &Shadow) -> PerspectiveShadow {
+    // 先按局部旋转得到四角。剪影压扁时以画面上的上下缘为准，镜像不改变外接框。
+    let frame = Bounds::from_rect(0., 0., base.width, base.height);
+    let center = frame.center();
+    let rotate = |p| super::geom::rotate_point(p, center, base.rotation);
+    let corners = frame.corners().map(rotate);
+    let bounds = Bounds::from_points(corners).expect("元素框四角");
     let (offset_x, offset_y) = (
         if shadow.offset_x.is_finite() {
             shadow.offset_x
@@ -116,8 +117,7 @@ fn perspective_shadow(
         ux * distance * PERSPECTIVE_REACH,
         uy * distance * PERSPECTIVE_REACH,
     );
-    let height = height.max(1.0);
-    let (cx, cy) = (width / 2.0, height / 2.0);
+    let height = bounds.height().max(1.0);
     let downward = uy >= 0.0;
     // 斜切：离地远的一边多挪 lean；除以高度得到每单位高度的横向偏移
     let lean = PERSPECTIVE_LEAN * shift_x;
@@ -130,17 +130,14 @@ fn perspective_shadow(
         },
         PERSPECTIVE_FLATTEN,
     );
-    let (e, f) = if downward {
-        (
-            lean + shift_x,
-            height * (1.0 - PERSPECTIVE_FLATTEN) + shift_y,
-        )
-    } else {
-        (shift_x, shift_y)
-    };
+    let edge = if downward { bounds.max_y } else { bounds.min_y };
+    let (e, f) = (shift_x - c * edge, shift_y + (1. - d) * edge);
     // 淡出（先在变换后的坐标里算，再换回副本的坐标）：从元素框沿偏移方向的前缘起，
     // 伸出一个错开量才淡尽；没给偏移时留一小段，免得两端重合成全透明
-    let along = ux * cx + uy * cy + (ux.abs() * width + uy.abs() * height) / 2.0;
+    let along = corners
+        .into_iter()
+        .map(|p| ux * p.x + uy * p.y)
+        .fold(f64::NEG_INFINITY, f64::max);
     let fade = if distance > 1e-9 {
         distance * PERSPECTIVE_REACH
     } else {
@@ -149,52 +146,33 @@ fn perspective_shadow(
     let (nx, ny) = (ux * along, uy * along);
     let (fx, fy) = (nx + ux * fade, ny + uy * fade);
     // 副本坐标 → 变换后的坐标是上面的矩阵；这里要反过来
-    let undo = |x: f64, y: f64| (x - e - c * ((y - f) / d), (y - f) / d);
+    let undo = |x: f64, y: f64| {
+        let y = (y - f) / d;
+        let p = super::geom::rotate_point(Point::new(x - e - c * y, y), center, -base.rotation);
+        (
+            if base.flip_h { base.width - p.x } else { p.x },
+            if base.flip_v { base.height - p.y } else { p.y },
+        )
+    };
     let (x1, y1) = undo(nx, ny);
     let (x2, y2) = undo(fx, fy);
+    let projected = frame
+        .expand(stroke_width / 2.)
+        .corners()
+        .map(rotate)
+        .map(|p| Point::new(p.x + c * p.y + e, d * p.y + f));
+    let region = Bounds::from_points(projected)
+        .expect("剪影四角")
+        .expand(shadow.blur.max(0.) * 1.5 + 1.);
     PerspectiveShadow {
         matrix: format!("1 0 {} {} {} {}", num(c), num(d), num(e), num(f)),
         x1,
         y1,
         x2,
         y2,
-        region: perspective_region(width, height, stroke_width, (c, d, e, f), shadow.blur),
+        region,
     }
     .tidied()
-}
-
-/// 模糊滤镜的区域：元素框（连同描边）经副本的变换后的外接框，四周再留出模糊的扩散。
-fn perspective_region(
-    width: f64,
-    height: f64,
-    stroke_width: f64,
-    matrix: (f64, f64, f64, f64),
-    blur: f64,
-) -> Bounds {
-    let (c, d, e, f) = matrix;
-    let half_stroke = stroke_width / 2.0;
-    let pad = blur.max(0.0) * 1.5 + 1.0;
-    let corners = [
-        (-half_stroke, -half_stroke),
-        (width + half_stroke, -half_stroke),
-        (-half_stroke, height + half_stroke),
-        (width + half_stroke, height + half_stroke),
-    ]
-    .map(|(x, y)| (x + c * y + e, d * y + f));
-    let (mut min_x, mut min_y) = corners[0];
-    let (mut max_x, mut max_y) = corners[0];
-    for (x, y) in corners {
-        min_x = min_x.min(x);
-        min_y = min_y.min(y);
-        max_x = max_x.max(x);
-        max_y = max_y.max(y);
-    }
-    Bounds {
-        min_x: min_x - pad,
-        min_y: min_y - pad,
-        max_x: max_x + pad,
-        max_y: max_y + pad,
-    }
 }
 
 impl PerspectiveShadow {
@@ -935,14 +913,6 @@ pub fn render_element(
                 item.marker_path = header.ticks(base.width, base.height);
             }
             item.shadow = shape.style.shadow.clone();
-            // 透视阴影：按元素框算出压扁、错开的剪影副本；其余种类只带参数
-            item.perspective = item
-                .shadow
-                .as_ref()
-                .filter(|shadow| shadow.shadow_kind == ShadowKind::Perspective)
-                .map(|shadow| {
-                    perspective_shadow(base.width, base.height, shape.style.stroke.width, shadow)
-                });
             // 符号包里的符号不在内置形状里：当前值靠 `stencil` 标
             item.shape = if shape.stencil.is_some() || shape.outline.is_some() {
                 None
@@ -1014,6 +984,14 @@ pub fn render_element(
             item
         }
     };
+    // 图形和图片共用投影变换。先建副本再计算绘制范围，视口边缘不能裁掉渐隐部分。
+    if let Some(shadow) = item
+        .shadow
+        .as_ref()
+        .filter(|s| s.shadow_kind == ShadowKind::Perspective)
+    {
+        item.perspective = Some(perspective_shadow(base, item.stroke_width, shadow));
+    }
     item.paint_bounds = Some(item.paint_extent(element));
     item
 }
@@ -2287,7 +2265,7 @@ fn shadow_filter(id: usize, item: &RenderItem) -> String {
             num(shadow.opacity),
         ),
         ShadowKind::Inner => format!(
-            "<filter id=\"shadow-{id}\" x=\"-50%\" y=\"-50%\" width=\"200%\" height=\"200%\">{}</filter>",
+            "<filter id=\"shadow-{id}\" x=\"-50%\" y=\"-50%\" width=\"200%\" height=\"200%\" color-interpolation-filters=\"sRGB\">{}</filter>",
             inner_shadow_primitives(shadow)
         ),
         ShadowKind::Perspective => {
@@ -4511,6 +4489,27 @@ mod tests {
     }
 
     #[test]
+    fn perspective_image_keeps_the_original_clear_and_filters_only_the_shadow() {
+        let mut element = image("img", "a1", 100.0, 50.0, 300.0, 200.0);
+        let Element::Image(inner) = &mut element else {
+            unreachable!()
+        };
+        inner.style.shadow = Some(Shadow {
+            shadow_kind: ShadowKind::Perspective,
+            offset_y: 12.,
+            ..Shadow::default()
+        });
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer);
+        let projection = items[0].perspective.as_ref().unwrap();
+        assert!(items[0].paint_bounds.unwrap().max_y >= projection.region.max_y + 50.);
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        let (before, _) = svg.split_once("<image href=").unwrap();
+        assert!(before.contains("url(#fade-0)") && before.trim_end().ends_with("</g></g>"));
+        assert_eq!(svg.matches("asset:a1").count(), 1);
+    }
+
+    #[test]
     fn exported_svg_embeds_the_image_with_its_transform() {
         let mut element = image("img", "a1", 100.0, 50.0, 300.0, 200.0);
         if let Element::Image(inner) = &mut element {
@@ -4720,7 +4719,7 @@ mod tests {
         assert_eq!(inner_shadow_primitives(shadow), primitives);
         assert!(
             svg.contains(&format!(
-                "<defs><filter id=\"shadow-0\" x=\"-50%\" y=\"-50%\" width=\"200%\" height=\"200%\">{primitives}</filter></defs>"
+                "<defs><filter id=\"shadow-0\" x=\"-50%\" y=\"-50%\" width=\"200%\" height=\"200%\" color-interpolation-filters=\"sRGB\">{primitives}</filter></defs>"
             )),
             "{svg}"
         );
@@ -4832,7 +4831,7 @@ mod tests {
         assert!(own_at > copy_at, "{svg}");
         assert!(!svg.contains("feDropShadow"), "{svg}");
 
-        // 图形旋转时副本的矩阵不变（投影方向不随图形旋转），滤镜仍在只平移的组上
+        // 旋转改变贴地边和滤镜范围，但前缘到透明端的投影向量仍为页面上的 (9, 9)。
         let mut rotated = shape("b", 10.0, 20.0, 100.0, 50.0);
         if let Element::Shape(shape) = &mut rotated {
             shape.base.rotation = 45.0;
@@ -4842,7 +4841,45 @@ mod tests {
             });
         }
         let rotated = &render_page(&page_with(vec![rotated]), &FakeMeasurer)[0];
-        assert_eq!(rotated.perspective, item.perspective);
+        let projection = rotated.perspective.as_ref().unwrap();
+        let axis = super::super::geom::rotate_vector(
+            Point::new(projection.x2 - projection.x1, projection.y2 - projection.y1),
+            rotated.rotation,
+        );
+        let coefficients: Vec<f64> = projection
+            .matrix
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
+        // SVG 的矩阵系数只写三位小数。
+        assert!((axis.x + coefficients[2] * axis.y - 9.).abs() < 0.01);
+        assert!((coefficients[3] * axis.y - 9.).abs() < 0.01);
+        assert!(projection.region.max_y > region.max_y);
+    }
+
+    #[test]
+    fn projected_fade_and_filter_follow_the_visible_edge_after_rotation_and_flip() {
+        let mut base = ElementBase::new(500., 40., 140., 100.);
+        base.rotation = 90.;
+        base.flip_h = true;
+        let shadow = Shadow {
+            shadow_kind: ShadowKind::Perspective,
+            offset_x: 0.,
+            offset_y: 12.,
+            blur: 0.,
+            ..Shadow::default()
+        };
+        let p = perspective_shadow(&base, 0., &shadow);
+        // 旋转后局部底边 y=120。再向下伸出 36 pt，滤镜留 1 pt。
+        assert_near(p.region.max_y, 157., "阴影外缘");
+        assert_near(p.region.min_x, 19., "旋转后左边");
+        assert_near(p.region.max_x, 121., "旋转后右边");
+        assert_near(p.x2, 0., "镜像后的透明端");
+        assert_near(p.x1, 80., "36pt ÷ 压缩比例");
+        base.flip_h = false;
+        let direct = perspective_shadow(&base, 0., &shadow);
+        assert_eq!(direct.region, p.region);
+        assert_near(direct.x2, 140., "未镜像的透明端");
     }
 
     #[test]
@@ -4908,7 +4945,7 @@ mod tests {
             blur: f64::NAN,
             ..Shadow::default()
         };
-        let sane = perspective_shadow(100.0, 50.0, 1.0, &broken);
+        let sane = perspective_shadow(&ElementBase::new(0., 0., 100., 50.), 1.0, &broken);
         assert_eq!(sane.matrix, "1 0 0 0.45 0 27.5");
         assert!(
             [

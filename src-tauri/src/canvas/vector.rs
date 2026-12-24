@@ -7,13 +7,14 @@ use crate::{
         fill_tiles::PatternPaint,
         model::{LineCap, Shadow, ShadowKind},
         render::{PerspectiveShadow, RenderItemKind, TextLine},
+        shadow,
         text::{SystemFonts, TextMeasurer},
     },
 };
 use resvg::tiny_skia as sk;
 use std::{collections::VecDeque, sync::Arc};
 use vello::{
-    kurbo::{Affine, BezPath, Cap, Join, PathEl, Rect, Shape, Stroke},
+    kurbo::{Affine, BezPath, Cap, Join, Rect, Shape, Stroke},
     peniko::{
         Blob, Color, Extend, Fill, FontData, Gradient, ImageAlphaType, ImageBrush, ImageData,
         ImageFormat,
@@ -324,22 +325,6 @@ fn sk_color(s: &str) -> AppResult<sk::Color> {
     let c = color(s, 1.)?.to_rgba8();
     Ok(sk::Color::from_rgba8(c.r, c.g, c.b, c.a))
 }
-fn sk_path(path: &BezPath) -> AppResult<sk::Path> {
-    let mut b = sk::PathBuilder::new();
-    for el in path.iter() {
-        match el {
-            PathEl::MoveTo(p) => b.move_to(p.x as _, p.y as _),
-            PathEl::LineTo(p) => b.line_to(p.x as _, p.y as _),
-            PathEl::QuadTo(a, p) => b.quad_to(a.x as _, a.y as _, p.x as _, p.y as _),
-            PathEl::CurveTo(a, c, p) => {
-                b.cubic_to(a.x as _, a.y as _, c.x as _, c.y as _, p.x as _, p.y as _)
-            }
-            PathEl::ClosePath => b.close(),
-        }
-    }
-    b.finish().ok_or_else(|| unavailable("空轮廓"))
-}
-
 // 额外复用最近的笔刷。字节预算只统计复用表，正在显示的场景持有自己的纹理引用。
 struct ShadowMask {
     path: BezPath,
@@ -365,7 +350,8 @@ impl Resources {
         let mut paint = sk::Paint::default();
         paint.set_color(sk_color(&p.foreground)?);
         for s in p.paint_paths() {
-            let shape = sk_path(&BezPath::from_svg(&s.d).map_err(unavailable)?)?;
+            let shape = shadow::sk_path(&BezPath::from_svg(&s.d).map_err(unavailable)?)
+                .map_err(unavailable)?;
             let scale = sk::Transform::from_scale(4., 4.);
             if let Some(w) = s.stroke {
                 tile.stroke_path(
@@ -439,70 +425,11 @@ impl Resources {
 }
 
 fn shadow_mask(s: &Shadow, i: &RenderItem, local: Affine, path: &BezPath) -> AppResult<ShadowMask> {
-    let inner = s.shadow_kind == ShadowKind::Inner;
-    let transform = if let Some(p) = &i.perspective {
-        let a: Vec<f64> = p
-            .matrix
-            .split_whitespace()
-            .filter_map(|v| v.parse().ok())
-            .collect();
-        Affine::new(a.try_into().map_err(|_| unavailable("投影矩阵无效"))?) * local
-    } else {
-        Affine::translate((s.offset_x, s.offset_y)) * local
-    };
-    let shape = transform * path;
-    let b = shape
-        .bounding_box()
-        .inflate(s.blur * 2. + 1., s.blur * 2. + 1.);
-    let b = if inner {
-        b.union((local * path).bounding_box())
-    } else {
-        b
-    };
-    let scale = 2f64.min(1536. / b.width().max(b.height()));
-    let (w, h) = (
-        (scale * b.width()).ceil() as u32,
-        (scale * b.height()).ceil() as u32,
-    );
-    let map = Affine::scale(scale) * Affine::translate((-b.x0, -b.y0));
-    let mut mask = sk::Pixmap::new(w, h).ok_or_else(|| unavailable("阴影尺寸无效"))?;
-    let mut paint = sk::Paint::default();
-    if let Some(p) = &i.perspective {
-        let grad = map * transform;
-        let point = |x, y| {
-            let q = grad * vello::kurbo::Point::new(x, y);
-            sk::Point::from_xy(q.x as _, q.y as _)
-        };
-        paint.shader = sk::LinearGradient::new(
-            point(p.x1, p.y1),
-            point(p.x2, p.y2),
-            vec![
-                sk::GradientStop::new(0., sk::Color::BLACK),
-                sk::GradientStop::new(1., sk::Color::TRANSPARENT),
-            ],
-            sk::SpreadMode::Pad,
-            sk::Transform::identity(),
-        )
-        .ok_or_else(|| unavailable("投影渐变无效"))?;
-    }
-    mask.fill_path(
-        &sk_path(&(map * shape))?,
-        &paint,
-        sk::FillRule::Winding,
-        sk::Transform::identity(),
-        None,
-    );
-    let alpha = image::GrayImage::from_raw(w, h, mask.pixels().iter().map(|p| p.alpha()).collect())
-        .ok_or_else(|| unavailable("阴影蒙版无效"))?;
-    let alpha = if s.blur > 0. {
-        image::imageops::fast_blur(&alpha, (s.blur * scale * 0.5) as f32)
-    } else {
-        alpha
-    };
+    let coverage = shadow::coverage(s, i.perspective.as_ref(), local, path).map_err(unavailable)?;
+    let (w, h) = coverage.alpha.dimensions();
     let c = color(&s.color, s.opacity)?.to_rgba8();
     let mut bytes = Vec::with_capacity(w as usize * h as usize * 4);
-    for a in alpha.into_raw() {
-        let a = if inner { 255 - a } else { a };
+    for a in coverage.alpha.into_raw() {
         bytes.extend_from_slice(&[c.r, c.g, c.b, (a as u16 * c.a as u16 / 255) as u8]);
     }
     Ok(ShadowMask {
@@ -512,7 +439,7 @@ fn shadow_mask(s: &Shadow, i: &RenderItem, local: Affine, path: &BezPath) -> App
         perspective: i.perspective.clone(),
         bytes: bytes.len(),
         image: image(w, h, bytes, ImageAlphaType::Alpha),
-        placement: map.inverse(),
+        placement: coverage.placement,
     })
 }
 

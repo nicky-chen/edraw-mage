@@ -21,6 +21,13 @@ try {
         (await call("image_insert", { x: x + dx, y, data_url, zoom: 1, name: "test.png" }))
           .selection.ids[0];
       const id = await image(-125);
+      await call("element_style_set", {
+        shadow: {
+          kind: "set", shadow_kind: "perspective", color: "#000000", opacity: 0.6,
+          offset_x: 0, offset_y: 12, blur: 6,
+        },
+        zoom: 1,
+      });
       const layers = [];
       for (let i = 0; i < 3; i++) {
         layers.push(await image(110));
@@ -48,13 +55,13 @@ try {
       if (native) {
         await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
       }
-      const click = async (dx, count = 1) => {
+      const click = async (dx, count = 1, dy = 0) => {
         const pt = await page.evaluate(
           (el, [a, b]) => {
             const pt = new DOMPoint(a, b).matrixTransform(el.getScreenCTM());
             return [pt.x, pt.y];
           },
-          [x + dx, y],
+          [x + dx, y + dy],
         );
         await p.mouse.click(...pt, { clickCount: count });
       };
@@ -90,6 +97,18 @@ try {
       };
       const original = await pic();
       const history = (await scene()).history;
+      assert(original.perspective);
+      if (!native) {
+        const node = page.locator('[data-element-id="' + id + '"]');
+        await node.locator("image").waitFor();
+        assert.equal(await node.locator("g[filter] image").count(), 0, "原图不应模糊");
+        assert.equal(await node.locator('g[filter][pointer-events="none"] path').count(), 1);
+      }
+      await click(-125);
+      await selected(id);
+      // 96pt 图片底边外 15pt，在向下渐隐的投影内，点击应按画布空白处理。
+      await click(-125, 1, 63);
+      await selected(null);
       await click(-125);
       await toolbar.waitFor();
       await selected(id);
@@ -167,7 +186,7 @@ try {
       assert.deepEqual(errors, []);
       console.log(
         native ? "GPU" : "SVG",
-        "图片单选、再点取消、三层轮选、双击、取消与无改动、裁剪调色、一步撤销通过",
+        "图片透视投影与空白拾取、单选、再点取消、三层轮选、双击、取消与无改动、裁剪调色、一步撤销通过",
       );
       await p.close();
     });

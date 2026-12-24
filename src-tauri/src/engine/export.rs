@@ -9,11 +9,12 @@
 //!   一个 Form XObject，页面上按位置引用，重复的字只存一份。代价是 PDF 里的文字不可检索、不可复制。
 //! - 粗体：没有按字重选字面（度量也没做），用同色描边把字形加粗。
 //! - 斜体：中文字体基本没有斜体字面，界面里也是合成的；这里把字形做倾斜变换。
-//! - 阴影：高斯模糊没法在内容流里直接表达（要先栅格化成软蒙版）。降级成两层——偏移后的实心投影，
-//!   加一层同色、线宽等于模糊半径的圆角描边当柔边。投影方向不随图形旋转，与界面一致。
+//! - 三种阴影与 GPU 画布共用覆盖率，PDF 用灰度软蒙版调制纯色，轮廓与文字仍走矢量。
 //! - 虚线：照搬渲染项的 `stroke-dasharray`（渲染器已经按线宽缩放好）。
 //! - 线性渐变使用轴向着色。复合线用引擎产生的多层轮廓裁剪，间隙透出下层内容。
 //! - 线帽与转角是圆角，与画布一致（SVG 文件同理，见 `render::page_svg_fragment`）。
+
+mod shadows;
 
 use std::collections::HashMap;
 
@@ -26,7 +27,7 @@ use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, TextSt
 use super::decoration::Decoration;
 use super::fill_tiles::PatternPaint;
 use super::geom::{Bounds, Point};
-use super::model::{Document, LineCap, Page, Shadow};
+use super::model::{Document, LineCap, Page, Shadow, ShadowKind};
 use super::page_fields::FieldContext;
 use super::render::{page_to_svg_at, render_page, RenderItem, TextLine};
 use super::shapes::path::{self, PathCmd};
@@ -45,9 +46,6 @@ const BOLD_ADVANCE: f64 = 1.06;
 const ITALIC_SHEAR: f64 = 0.2;
 /// 没有字体度量时，基线在行中心下方这么多个 em（常见字体上下延伸的中点）。
 const ESTIMATED_CENTRAL_EM: f64 = 0.35;
-/// 阴影的主体与柔边各占不透明度的多少（两层叠起来大致等于原来的不透明度）。
-const SHADOW_BODY: f32 = 0.7;
-const SHADOW_SOFT_EDGE: f32 = 0.3;
 /// 坐标保留三位小数（pt），矩阵元素保留六位：再细只会长体积。
 const COORD_PRECISION: f64 = 1000.0;
 const MATRIX_PRECISION: f64 = 1_000_000.0;
@@ -669,6 +667,7 @@ struct GlyphKey {
 /// 整份文档共用的资源：用到的字形与透明度状态。同一个字形 / 同一个不透明度只定义一次。
 #[derive(Default)]
 struct Shared {
+    shadows: shadows::Masks,
     index: HashMap<GlyphKey, usize>,
     /// （字形, 对象引用, 轮廓），按首次用到的顺序。
     glyphs: Vec<(GlyphKey, Ref, GlyphOutline)>,
@@ -984,8 +983,12 @@ impl<'a> PagePainter<'a> {
     fn item(&mut self, item: &RenderItem, measurer: &dyn TextMeasurer) {
         let placement = Affine::translate(item.x, item.y);
         let local = local_matrix(item, true);
-        if let (Some(path), Some(shadow)) = (&item.path, &item.shadow) {
-            self.shadow(path, shadow, &local, &placement);
+        let inner = item
+            .shadow
+            .as_ref()
+            .filter(|s| s.shadow_kind == ShadowKind::Inner);
+        if let (Some(path), Some(shadow), None) = (&item.path, &item.shadow, inner) {
+            self.shadow(item, path, shadow, local);
         }
         // 先元素框内的变换、再平移到页面位置（与界面 `translate(x y) rotate(…)` 的作用顺序一致）
         let matrix = local.then(&placement);
@@ -1023,6 +1026,12 @@ impl<'a> PagePainter<'a> {
             } else if let Some(cell) = &item.pattern {
                 self.tiled_fill(path, matrix, item, cell);
                 fill = None;
+            }
+            if let Some(shadow) = inner {
+                if let Some(color) = fill.take() {
+                    self.fill_path(path, matrix, color);
+                }
+                self.shadow(item, path, shadow, local);
             }
             let outline = item
                 .stroke_outline
@@ -1175,38 +1184,6 @@ impl<'a> PagePainter<'a> {
             .end_path()
             .shading(Name(format!("Sh{index}").as_bytes()))
             .restore_state();
-    }
-
-    /// 外阴影（降级，见模块说明）：先画偏移后的实心投影，再描一圈柔边。
-    /// 两层都挂在只平移的坐标系上——投影方向不随图形旋转，与界面一致。
-    fn shadow(&mut self, path: &str, shadow: &Shadow, local: &Affine, placement: &Affine) {
-        let opacity = (shadow.opacity as f32).clamp(0.0, 1.0);
-        if opacity <= 0.0 {
-            return;
-        }
-        let color = parse_color(&shadow.color);
-        // 图形照常旋转、镜像、落位，最后在页面坐标里整体偏移
-        let matrix = local
-            .then(placement)
-            .then(&Affine::translate(shadow.offset_x, shadow.offset_y));
-        self.content.save_state();
-        self.content.set_fill_rgb(color.r, color.g, color.b);
-        self.apply_alpha(opacity * SHADOW_BODY);
-        self.content.transform(matrix.to_pdf());
-        write_path(&mut self.content, path);
-        self.content.fill_nonzero();
-        self.content.restore_state();
-        if shadow.blur > 0.0 {
-            self.content.save_state();
-            self.content.set_stroke_rgb(color.r, color.g, color.b);
-            self.apply_alpha(opacity * SHADOW_SOFT_EDGE);
-            self.content.set_line_width(coord(shadow.blur));
-            self.stroke_joins(LineCap::Round);
-            self.content.transform(matrix.to_pdf());
-            write_path(&mut self.content, path);
-            self.content.stroke();
-            self.content.restore_state();
-        }
     }
 
     /// 画一条渲染项的路径：填充、描边或两者都来。
@@ -1737,6 +1714,7 @@ pub fn write_pdf_at(
             }
         }
     }
+    shared.shadows.write(&mut pdf, &mut alloc);
     // 透明度状态：`ca` 管填充、`CA` 管描边，两边给同一个值
     for (alpha, id) in &shared.alphas {
         pdf.ext_graphics(*id)
@@ -2021,7 +1999,7 @@ mod tests {
             };
             let data = &body[..end];
             out.push(match decompress_to_vec_zlib(data) {
-                Ok(plain) => String::from_utf8(plain).expect("解压出的内容流是文本"),
+                Ok(plain) => String::from_utf8_lossy(&plain).into_owned(),
                 // 没压缩的流解不出来：原样当文本
                 Err(_) => String::from_utf8_lossy(data).into_owned(),
             });
@@ -2717,15 +2695,8 @@ mod tests {
         let page = tokens(&streams_of(&pdf)[0]);
         // 虚线照搬渲染项的 dasharray（段长与间隔都是线宽的倍数）
         assert_run(&page, &run(&["1 J 1 j [ 4 3 ] 0 d 1 w 1 0 0 1 400 300 cm"]));
-        // 阴影（降级）：偏移 (3, 3) 后先填充（主体），再用线宽 6（模糊半径）描一圈（柔边）
-        assert_run(
-            &page,
-            &run(&["0 0 0 rg /GS0 gs 1 0 0 1 13 403 cm 0 0 m 120 0 l 120 60 l 0 60 l h f"]),
-        );
-        assert_run(
-            &page,
-            &run(&["0 0 0 RG /GS1 gs 6 w 1 J 1 j 1 0 0 1 13 403 cm"]),
-        );
+        // 阴影蒙版单独定位，原图形的位置仍在 (10, 400)。
+        assert_run(&page, &run(&["/GS0 gs /GS1 gs 0 0 0 rg 0 0 1 1 re f"]));
         // 半透明的填充（alpha = 0x80）与不透明的描边分两笔画
         assert_run(
             &page,
@@ -2735,18 +2706,45 @@ mod tests {
                 &ink("RG"),
             ]),
         );
-        // 三个透明度状态：阴影主体、柔边、填充（`ca` 管填充、`CA` 管描边）
         let objects = whole(&pdf);
         let alpha = |value: f32| format!("/ca {value}/CA {value}");
-        assert!(objects.contains(&alpha(0.3f32 * SHADOW_BODY)), "{objects}");
-        assert!(
-            objects.contains(&alpha(0.3f32 * SHADOW_SOFT_EDGE)),
-            "{objects}"
-        );
+        assert!(objects.contains(&alpha(0.3)), "{objects}");
+        assert!(objects.contains("/S/Luminosity") && objects.contains("/DeviceGray"));
         assert!(
             objects.contains(&alpha(f32::from(128u8) / 255.0)),
             "{objects}"
         );
+    }
+
+    #[test]
+    fn shadow_masks_reuse_geometry_across_colors_and_pages_but_separate_kinds() {
+        let make = |id: &str, x, shadow_kind, color: &str, opacity| {
+            let mut element = shape(id, x, 50., 100., 40.);
+            let Element::Shape(inner) = &mut element else {
+                unreachable!()
+            };
+            inner.style.shadow = Some(Shadow {
+                shadow_kind,
+                color: color.into(),
+                opacity,
+                ..Shadow::default()
+            });
+            element
+        };
+        let doc = document(vec![
+            page_of(vec![make("a", 30., ShadowKind::Outer, "#001122", 0.3)]),
+            page_of(vec![
+                make("b", 130., ShadowKind::Outer, "#ff0000", 0.6),
+                make("c", 260., ShadowKind::Inner, "#001122", 0.3),
+                make("d", 390., ShadowKind::Perspective, "#001122", 0.3),
+                make("e", 520., ShadowKind::Outer, "#001122", 0.),
+            ]),
+        ]);
+        let pdf = write_pdf(&doc, &BoxMeasurer, false, &HashMap::new());
+        let objects = whole(&pdf);
+        assert_eq!(objects.matches("/S/Luminosity").count(), 3);
+        assert_eq!(objects.matches("/Subtype/Image").count(), 3);
+        assert_eq!(objects.matches("0 0 1 1 re").count(), 4);
     }
 
     #[test]

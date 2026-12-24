@@ -45,7 +45,14 @@ function ShadowFilter({ item }: { item: RenderItem }) {
   const kind = shadow.shadow_kind ?? "outer";
   if (kind === "inner") {
     return (
-      <filter id={shadowFilterId(item.id)} x="-50%" y="-50%" width="200%" height="200%">
+      <filter
+        id={shadowFilterId(item.id)}
+        x="-50%"
+        y="-50%"
+        width="200%"
+        height="200%"
+        colorInterpolationFilters="sRGB"
+      >
         <feGaussianBlur in="SourceAlpha" stdDeviation={shadow.blur / 2} result="blur" />
         <feOffset in="blur" dx={shadow.offset_x} dy={shadow.offset_y} result="shift" />
         <feComposite
@@ -248,16 +255,37 @@ export function ItemNode({
     strokeLinejoin: "round" as const,
     strokeLinecap: item.line_cap ?? ("round" as const),
   };
+  // 只对投影副本做模糊。图片本身保持清晰，剪影不参与拾取。
+  const projection = item.path && item.perspective && item.shadow && (
+    <g
+      pointerEvents="none"
+      transform={`translate(${item.x} ${item.y})`}
+      filter={`url(#${shadowFilterId(item.id)})`}
+    >
+      <g transform={`matrix(${item.perspective.matrix})`}>
+        <path
+          d={item.path}
+          fill={`url(#${fadeIdOf(item.id)})`}
+          stroke={`url(#${fadeIdOf(item.id)})`}
+          strokeWidth={item.stroke_width}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          transform={itemLocalTransform(item, true)}
+        />
+      </g>
+    </g>
+  );
   if (item.kind === "image") {
     // 图片：位图 + 边框（没有填充、没有文字），见 ImageNode
     return (
       <g data-element-id={item.id}>
+        {projection}
         <ImageNode
           ink={ink}
           item={item}
           shapeTransform={shapeTransform}
           localTransform={itemLocalTransform(item, true)}
-          shadowFilter={item.shadow ? shadowFilterId(item.id) : null}
+          shadowFilter={item.shadow && !item.perspective ? shadowFilterId(item.id) : null}
         />
         {showMeta && <MetaBadges item={item} zoom={zoom} showNote={showNote} />}
       </g>
@@ -304,23 +332,7 @@ export function ItemNode({
         />
       )}
       {item.kind === "text" && <rect data-text-box {...boxProps} />}
-      {item.path && item.perspective && item.shadow && (
-        // 透视阴影的副本垫在图形下面：外层组只平移并挂模糊滤镜，里面一层套压扁、错开的矩阵；
-        // 剪影用淡出渐变填、描（描边一并算进剪影）。与引擎导出是同一份结构
-        <g transform={`translate(${item.x} ${item.y})`} filter={`url(#${shadowFilterId(item.id)})`}>
-          <g transform={`matrix(${item.perspective.matrix})`}>
-            <path
-              d={item.path}
-              fill={`url(#${fadeIdOf(item.id)})`}
-              stroke={`url(#${fadeIdOf(item.id)})`}
-              strokeWidth={item.stroke_width}
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              transform={itemLocalTransform(item, true)}
-            />
-          </g>
-        </g>
-      )}
+      {projection}
       {item.path && item.shadow && !item.perspective && (
         // 向外投影 / 内阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图形旋转
         <g transform={`translate(${item.x} ${item.y})`} filter={`url(#${shadowFilterId(item.id)})`}>

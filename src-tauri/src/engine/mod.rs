@@ -53,6 +53,7 @@ pub mod render;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod routing;
 pub(crate) mod scene;
+pub(crate) mod shadow;
 pub mod shape_data;
 pub(crate) mod shape_numbers;
 pub mod shapes;

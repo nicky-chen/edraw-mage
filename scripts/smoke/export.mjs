@@ -269,7 +269,50 @@ try {
         }
       }
     }
-    console.log(ids.size + " 个模板、PDF 中文、图文混排、三种背景、撤销重做、水印、渐变透明度、渐变细节线与 16 种图案纹理通过");
+    // 旋转的内阴影只留在左内侧，外投影应柔化，透视阴影沿页面方向渐隐。
+    const shadows = await call("doc_new", { title: "三种投影" });
+    for (const [i, shadow_kind] of ["inner", "outer", "perspective"].entries()) {
+      await call("element_insert", {
+        shape: "rectangle", x: i === 2 ? 370 : 70 + 160 * i, y: 230, width: i === 2 ? 140 : 100, height: 100, exact: true, zoom: 1,
+      });
+      await call("element_style_set", {
+        fill: { kind: "solid", color: "#ffffff" },
+        stroke: { width: 0 },
+        shadow: { kind: "set", shadow_kind, color: "#000000", opacity: 0.6,
+          offset_x: i === 2 ? 0 : 20, offset_y: i === 2 ? 12 : 0, blur: i === 1 ? 10 : 0 },
+        zoom: 1,
+      });
+      if (i === 2) await call("arrange", { action: { kind: "flip", horizontal: true }, zoom: 1 });
+      if (i !== 1) await call("arrange", { action: { kind: "set_rotation", degrees: 90 }, zoom: 1 });
+    }
+    const picture = "data:image/png;base64," + readFileSync("src-tauri/icons/128x128.png", "base64");
+    const inserted = await call("image_insert", { x: 280, y: 450, zoom: 1, data_url: picture });
+    const href = inserted.items.find(item => item.kind === "image").href;
+    await call("element_style_set", {
+      shadow: { kind: "set", shadow_kind: "perspective", color: "#000000", opacity: 0.6,
+        offset_x: 0, offset_y: 12, blur: 0 },
+      zoom: 1,
+    });
+    const points = [
+      { x: 78, y: 280, gray: 102 }, { x: 120, y: 280, gray: 255 },
+      { x: 180, y: 280, gray: 255 }, { x: 340, y: 280, gray: 106 },
+      { x: 440, y: 356, gray: 128 }, { x: 440, y: 380, gray: 230 },
+      { x: 280, y: 504, gray: 128 }, { x: 280, y: 528, gray: 230 },
+    ];
+    const svg = (await call("export_svg", {})).toString();
+    assert(svg.includes(href));
+    for (const pdf of [
+      await toolbarPdf(call, url, shadows.doc, points),
+      render("rsvg-convert", ["--format=pdf", "--dpi-x=72", "--dpi-y=72"], Buffer.from(svg.replace(href, picture))),
+    ]) {
+      const shadowPixels = pixels(pdf);
+      const atShadow = (x, y) => shadowPixels[y * Math.ceil(shadows.page.width) + x];
+      for (const { x, y, gray } of points)
+        assert(Math.abs(atShadow(x, y) - gray) <= 8, "阴影灰阶 " + [x, y, atShadow(x, y), gray]);
+      const edge = [344, 347, 350, 353, 356].map(x => atShadow(x, 280));
+      assert(edge.every((v, i) => !i || v > edge[i - 1] + 8), "外投影柔边 " + edge);
+    }
+    console.log(ids.size + " 个模板、PDF 中文、图文混排、三种背景、撤销重做、水印、渐变透明度、渐变细节线与 16 种图案纹理、三种阴影通过");
   });
 } finally {
   rmSync(dir, { recursive: true, force: true });
