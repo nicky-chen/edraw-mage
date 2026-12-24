@@ -178,3 +178,78 @@ fn anonymous_layer_and_rotated_relative_child_keep_independent_locks() {
     let cycle = graph(r#"<mxCell id="a" parent="b"/><mxCell id="b" parent="a"/>"#);
     assert!(decode(cycle.as_bytes()).is_err());
 }
+
+#[test]
+fn embedded_images_share_assets_across_pages_with_editable_captions_and_bound_edges() {
+    let (p, warnings) = decode(include_bytes!("fixtures/images.drawio")).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(p.assets.len(), 2);
+    let copy = Project::decode(&p.encode().unwrap()).unwrap();
+    assert_eq!(p.assets, copy.assets);
+    for doc in [&p.doc, &copy.doc] {
+        let [Element::Image(blue), Element::Text(label), Element::Image(tilted), Element::Image(orange), Element::Connector(edge)] =
+            doc.pages[0].elements.as_slice()
+        else {
+            panic!()
+        };
+        let [Element::Image(reused)] = doc.pages[1].elements.as_slice() else {
+            panic!()
+        };
+        assert_eq!(blue.mime, "image/png");
+        assert_eq!(blue.asset_id, reused.asset_id);
+        assert_eq!(blue.asset_id, tilted.asset_id);
+        assert_eq!(label.text.content, "蓝色");
+        assert!(blue.base.group_id.is_some() && blue.base.group_id == label.base.group_id);
+        assert_eq!(label.base.y, blue.base.y + blue.base.height);
+        assert_eq!(
+            (tilted.base.width, tilted.base.height, tilted.base.rotation),
+            (75., 60., 30.)
+        );
+        assert_eq!(orange.mime, "image/svg+xml");
+        assert_eq!(
+            (orange.base.width, orange.base.height, orange.base.y),
+            (90., 45., 67.5)
+        );
+        assert!(matches!(&edge.start,Endpoint::Port{element_id,..} if *element_id==blue.base.id));
+        assert!(matches!(&edge.end,Endpoint::Port{element_id,..} if *element_id==orange.base.id));
+    }
+}
+
+#[test]
+fn a_large_inline_image_does_not_relax_other_style_limits() {
+    let data = format!(
+        "<svg width='20' height='20' xmlns='http://www.w3.org/2000/svg'><!--{}--></svg>",
+        "a".repeat(70_000)
+    );
+    let style = |key: &str| {
+        graph(&format!(
+            r#"<mxCell id="a" vertex="1" style="shape=image;{key}=data:image/svg+xml;base64,{};rotation=90;"><mxGeometry/></mxCell>"#,
+            STANDARD.encode(&data)
+        ))
+    };
+    let (p, w) = decode(style("image").as_bytes()).unwrap();
+    assert_eq!(p.assets.into_values().next().unwrap(), data.as_bytes());
+    assert!(w.is_empty());
+    assert!(decode(style("other").as_bytes()).is_err());
+}
+
+#[test]
+fn unreadable_and_non_standalone_images_fall_back_without_losing_text() {
+    for source in [
+        "broken",
+        "<svg width='5' height='5'><script/></svg>",
+        "<svg width='5' height='5'><image href='file:///x'/></svg>",
+    ] {
+        let xml = graph(&format!(
+            r#"<mxCell id="a" vertex="1" value="说明" style="image;image=data:image/svg+xml,{};"><mxGeometry/></mxCell>"#,
+            STANDARD.encode(source)
+        ));
+        let (p, w) = decode(xml.as_bytes()).unwrap();
+        assert!(p.assets.is_empty());
+        assert!(w.iter().any(|s| s == "drawio:style"));
+        let [Element::Shape(placeholder)] = p.doc.pages[0].elements.as_slice() else {
+            panic!()
+        };
+        assert_eq!(placeholder.text.as_ref().unwrap().content, "说明");
+    }
+}

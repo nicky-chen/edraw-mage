@@ -1,4 +1,5 @@
 //! 离线导入 mxGraph。输入只读，整份解析通过后才交给工程导入事务。
+mod embedded;
 mod graph;
 #[cfg(test)]
 mod tests;
@@ -93,6 +94,7 @@ pub fn decode(bytes: &[u8]) -> AppResult<(Project, Vec<String>)> {
     let mut doc = Document::new("draw.io", PageSize::A4_LANDSCAPE);
     doc.pages.clear();
     let mut warnings = BTreeSet::new();
+    let mut assets = embedded::Assets::default();
     let mut remaining = MAX_XML;
     for (i, page) in pages.into_iter().enumerate() {
         let name = page
@@ -118,14 +120,15 @@ pub fn decode(bytes: &[u8]) -> AppResult<(Project, Vec<String>)> {
         remaining = remaining
             .checked_sub(graph.range().len())
             .ok_or_else(too_large)?;
-        doc.pages.push(graph::read(graph, name, &mut warnings)?);
+        doc.pages
+            .push(graph::read(graph, name, &mut warnings, &mut assets)?);
     }
     doc.title = format!("{} · draw.io", doc.pages[0].name);
     file_format::validate(&doc)?;
     Ok((
         Project {
             doc,
-            assets: Default::default(),
+            assets: assets.finish(),
             shows: vec![],
         },
         warnings.into_iter().collect(),

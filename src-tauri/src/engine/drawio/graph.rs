@@ -1,4 +1,4 @@
-use super::{invalid, too_large};
+use super::{embedded::Assets, invalid, too_large};
 use crate::{
     engine::{
         geom::{rotate_point, Point},
@@ -131,17 +131,37 @@ impl<'a, 'i> Cell<'a, 'i> {
             .or_else(|| xml.attribute("value"))
             .unwrap_or("");
         let raw = xml.attribute("style").unwrap_or("");
-        if raw.len() > 65536 || raw.matches(';').count() > 256 {
+        if raw.matches(';').count() > 256 {
             return Err(too_large());
         }
         let mut attrs = HashMap::new();
         let mut shape = "";
-        for pair in raw.split(';').filter(|s| !s.is_empty()) {
+        let mut rest = raw;
+        while !rest.is_empty() {
+            let mut end = rest.find(';').unwrap_or(rest.len());
+            // 标准 data URI 的分号属于图片头，不能截成两条样式。
+            if rest.starts_with("image=data:image/") && rest[end..].starts_with(";base64,") {
+                end += 1;
+                end += rest[end..].find(';').unwrap_or(rest.len() - end);
+            }
+            let pair = &rest[..end];
+            rest = rest[end..].trim_start_matches(';');
+            if pair.is_empty() {
+                continue;
+            }
             if let Some((k, v)) = pair.split_once('=') {
                 attrs.insert(k, v);
             } else {
                 shape = pair;
             }
+        }
+        // 只有内嵌资源不占普通样式的 64 KiB 预算，仍受整份 XML 展开上限约束。
+        let inline = attrs
+            .get("image")
+            .filter(|s| s.starts_with("data:image/"))
+            .map_or(0, |s| s.len());
+        if raw.len() - inline > 65536 {
+            return Err(too_large());
         }
         shape = attrs.get("shape").copied().unwrap_or(shape);
         Ok(Self {
@@ -301,7 +321,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             line_gradient: None,
         })
     }
-    fn vertex(&self, placement: Placement, warnings: &mut Warnings) -> AppResult<Element> {
+    fn vertex_base(&self, placement: Placement) -> AppResult<ElementBase> {
         let geo = self.geo.ok_or_else(invalid)?;
         let mut base = placement.base(
             &self.native,
@@ -311,6 +331,73 @@ impl<'a, 'i> Cell<'a, 'i> {
         base.rotation = self.num("rotation", 0.)?.rem_euclid(360.);
         base.flip_h = self.style("flipH") == Some("1");
         base.flip_v = self.style("flipV") == Some("1");
+        Ok(base)
+    }
+
+    fn embedded_image(
+        &self,
+        frame: &ElementBase,
+        assets: &mut Assets,
+        warnings: &mut Warnings,
+    ) -> AppResult<Option<(Element, Option<Element>)>> {
+        if self.shape != "image" {
+            return Ok(None);
+        }
+        let Some((asset, mime, size)) = self.style("image").and_then(|uri| assets.resolve(uri))
+        else {
+            return Ok(None);
+        };
+        let mut base = frame.clone();
+        if self.style("imageAspect") != Some("0") {
+            let (w, h) = (f64::from(size.width), f64::from(size.height));
+            let scale = (frame.width / w).min(frame.height / h);
+            base.width = w * scale;
+            base.height = h * scale;
+            base.x += (frame.width - base.width) / 2.;
+            base.y += (frame.height - base.height) / 2.;
+        }
+        let mut image = ImageElement::new(base, asset, mime, size.width, size.height, "");
+        if let Some(border) = self.style("imageBorder").filter(|s| *s != "none") {
+            image.style.stroke = self.stroke(warnings)?;
+            image.style.stroke.color = color(Some(border), "#000000", warnings);
+        }
+        if self.style("imageBackground").is_some_and(|s| s != "none")
+            || self.num("opacity", 100.)? != 100.
+        {
+            warnings.insert("drawio:style".into());
+        }
+        let text = self.text(self.name, warnings)?;
+        let caption = if text.content.is_empty() {
+            None
+        } else {
+            let mut base = frame.clone();
+            base.id = new_id();
+            base.group_id = Some(frame.group_id.clone().unwrap_or_else(|| frame.id.clone()));
+            base.flip_h = false;
+            base.flip_v = false;
+            let dx = match self.style("labelPosition") {
+                Some("left") => -frame.width,
+                Some("right") => frame.width,
+                _ => 0.,
+            };
+            let dy = match self.style("verticalLabelPosition") {
+                Some("top") => -frame.height,
+                Some("bottom") => frame.height,
+                _ => 0.,
+            };
+            let offset = rotate_point(Point::new(dx, dy), Point::new(0., 0.), frame.rotation);
+            base.x += offset.x;
+            base.y += offset.y;
+            Some(Element::Text(TextElement {
+                base,
+                text,
+                style: TextBoxStyle::default(),
+            }))
+        };
+        Ok(Some((Element::Image(image), caption)))
+    }
+
+    fn vertex(&self, base: ElementBase, warnings: &mut Warnings) -> AppResult<Element> {
         let bg = self.style("fillColor");
         let mut fill = if bg == Some("none") || (self.shape == "text" && bg.is_none()) {
             Fill::none()
@@ -521,7 +608,12 @@ impl Cell<'_, '_> {
     }
 }
 
-pub(super) fn read(graph: Node<'_, '_>, name: String, warnings: &mut Warnings) -> AppResult<Page> {
+pub(super) fn read(
+    graph: Node<'_, '_>,
+    name: String,
+    warnings: &mut Warnings,
+    assets: &mut Assets,
+) -> AppResult<Page> {
     let root = graph
         .children()
         .find(|n| n.has_tag_name("root"))
@@ -588,15 +680,27 @@ pub(super) fn read(graph: Node<'_, '_>, name: String, warnings: &mut Warnings) -
     let mut nodes = HashMap::new();
     let mut labels = HashMap::new();
     let mut elements = Vec::with_capacity(cells.len());
+    let mut captions = HashMap::new();
     // 先建所有节点，再按输入顺序补线，允许连接线写在图形之前。
     for c in &cells {
-        if c.style("shadow") == Some("1") || c.style("image").is_some() {
+        if c.style("shadow") == Some("1") || (c.shape != "image" && c.style("image").is_some()) {
             warnings.insert("drawio:style".into());
         }
         let mut item = None;
         if c.flag("vertex") && c.shape != "group" {
             if let Some(placement) = c.origin(&cells, &lookup, &layer_ids, warnings)? {
-                item = Some(c.vertex(placement, warnings)?);
+                let base = c.vertex_base(placement)?;
+                if let Some((image, caption)) = c.embedded_image(&base, assets, warnings)? {
+                    item = Some(image);
+                    if let Some(caption) = caption {
+                        captions.insert(c.id, caption);
+                    }
+                } else {
+                    if c.shape == "image" {
+                        warnings.insert("drawio:style".into());
+                    }
+                    item = Some(c.vertex(base, warnings)?);
+                }
                 nodes.insert(c.id, c.native.clone());
             } else if let Some(parent) = c
                 .xml
@@ -639,6 +743,7 @@ pub(super) fn read(graph: Node<'_, '_>, name: String, warnings: &mut Warnings) -
     while let Some(index) = stack.pop() {
         visited += 1;
         page.elements.extend(elements[index].take());
+        page.elements.extend(captions.remove(cells[index].id));
         stack.append(&mut children[index]);
     }
     if visited != cells.len() {

@@ -14,7 +14,7 @@ use std::{
 use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
 
 pub const LIMIT: usize = 50 * 1024 * 1024;
-const MAX_ASSETS: usize = 2048;
+pub(super) const MAX_ASSETS: usize = 2048;
 #[derive(Serialize, Deserialize)]
 struct Manifest {
     version: u32,
