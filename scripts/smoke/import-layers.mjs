@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
-import { withBridge } from "./bridge.mjs";
+import { withBridge, useSvgFixture } from "./bridge.mjs";
 
 const browser = process.env.EM_BROWSER === "webkit"
   ? await webkit.launch({ executablePath: process.env.EM_WEBKIT_EXECUTABLE })
@@ -18,6 +18,8 @@ const check = (scene) => {
   assert.equal(scene.items.length, 4);
   const [panel, badge, line, task] = scene.items;
   assert.equal(panel.raw_text, "面板");
+  assert(panel.locked && panel.layer_locked && badge.locked && badge.layer_locked);
+  assert(!task.locked && !task.layer_locked);
   assert.equal(task.raw_text, "任务");
   assert(panel.group_id && panel.group_id === badge.group_id);
   assert.deepEqual([badge.x, badge.y], [219, 99]);
@@ -25,6 +27,7 @@ const check = (scene) => {
 };
 try {
   await withBridge(db, async (call, url) => {
+    if (process.env.EM_SVG) await useSvgFixture(call);
     const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1500, height: 960 } });
     p.setDefaultTimeout(8000);
     const errors = [];
@@ -44,6 +47,21 @@ try {
     await p.locator("[data-canvas=page]").waitFor();
     const first = await call("scene_get", { zoom: 1 });
     check(first);
+    const panel = first.items[0];
+    const edit = p.locator('[data-canvas-viewport] [contenteditable="true"]');
+    const doubleClick = async () => {
+      const bounds = await p.locator("[data-canvas=page]").boundingBox();
+      await p.mouse.dblclick(
+        bounds.x + (panel.x + panel.width / 2) * bounds.width / first.page.width,
+        bounds.y + (panel.y + panel.height / 2) * bounds.height / first.page.height,
+      );
+    };
+    const pick = p.waitForResponse((r) => r.url().endsWith("/selection_pick"));
+    await doubleClick();
+    const picked = await (await pick).json();
+    assert(picked.selection.ids.includes(panel.id) && picked.selection.all_locked);
+    assert(!picked.selection.rotatable && !picked.selection.resizable);
+    assert.equal(await edit.count(), 0);
     await btn("图层").click();
     await p.getByRole("dialog", { name: "图层" }).waitFor();
     const shown = await action("显示图层「注释」", "layer_set");
@@ -52,6 +70,13 @@ try {
     assert.equal(shown.items[5].kind, "connector");
     const unlocked = await action("解锁图层「框架」", "layer_set");
     assert.equal(unlocked.page.layers[1].locked, false);
+    assert(!unlocked.items[0].locked && !unlocked.items[0].layer_locked);
+    await doubleClick();
+    await edit.fill("解锁后改字");
+    const committed = p.waitForResponse((r) => r.url().endsWith("/text_commit"));
+    await p.keyboard.press("Escape");
+    assert.equal((await (await committed).json()).items[0].raw_text, "解锁后改字");
+    assert.equal((await action("撤销", "undo")).items[0].raw_text, "面板");
     await action("撤销", "undo");
     check(await action("撤销", "undo"));
     assert.deepEqual(errors, []);
@@ -60,6 +85,34 @@ try {
     const { scene } = await call("project", { kind: "import", data: archive.data });
     check(scene);
     assert.notEqual(scene.page.layers[1].id, first.page.layers[1].id);
+    const id = scene.items[0].id;
+    const task = scene.items[3].id;
+    const find = { query: "面", whole_word: false, case_sensitive: false };
+    const replace = { ...find, replacement: "画", zoom: 1 };
+    assert.equal((await call("text_find", find))[0].element_id, id);
+    await assert.rejects(call("text_replace", { ...replace, scope: "current", element_id: id, start: 0 }), /解锁/);
+    for (const [cmd, args] of [
+      ["selection_set", { ids: [id] }],
+      ["text_commit", { id, content: "面板2" }],
+      ["text_style_set", { style: { font_size: 33 } }],
+      ["element_style_set", { text_color: "#ff0000" }],
+      ["text_replace", { ...replace, scope: "all" }],
+      ["element_link_set", { ids: [id], link: "https://example.org" }],
+      ["element_note_set", { id, note: "只读" }],
+      ["element_attachments_set", { id, files: [] }],
+    ]) {
+      const result = await call(cmd, { zoom: 1, ...args });
+      assert.deepEqual(result.items[0], scene.items[0], cmd);
+      assert.equal(result.history.undo.length, 0, cmd);
+    }
+    await call("selection_set", { ids: [id, task], zoom: 1 });
+    const painted = await call("element_style_set", { text_color: "#ff0000", zoom: 1 });
+    assert.equal(painted.items[3].text_style.color, "#ff0000");
+    assert.deepEqual(painted.items[0], scene.items[0]);
+    const brushed = await call("style_copy", { source: task, targets: [id], zoom: 1 });
+    assert.deepEqual(brushed.items[0], scene.items[0]);
+    assert.equal(brushed.history.undo.length, 1);
+    check(await call("undo", { zoom: 1 }));
     assert.equal((await call("selection_all", { zoom: 1 })).selection.ids.length, 2);
   });
   await withBridge(db, async (call) => {
@@ -68,7 +121,7 @@ try {
     const revealed = await call("layer_set", { id: s.page.layers[3].id, visible: true, zoom: 1 });
     assert.equal(revealed.items.length, 6);
     assert.equal(revealed.items[4].raw_text, "稍后检查");
-    console.log(process.env.EM_BROWSER, "图层导入、相对连接点、跨层连线、显示、解锁、撤销、工程往返与重启通过");
+    console.log(process.env.EM_BROWSER, "图层导入、相对连接点、跨层连线、只读保护、混选、双击解锁后编辑、撤销、工程往返与重启通过");
   });
 } finally {
   await browser.close();

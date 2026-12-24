@@ -690,7 +690,9 @@ mod tests {
         .unwrap();
         let selection_box = scene.selection.expect("点得到");
         assert_eq!(selection_box.ids, std::slice::from_ref(&l1));
-        assert!(!selection_box.resizable);
+        assert!(!selection_box.resizable && !selection_box.rotatable && selection_box.all_locked);
+        let item = scene.items.iter().find(|item| item.id == l1).unwrap();
+        assert!(item.locked && item.layer_locked == Some(true));
         // 微调、删除都不动它
         arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 0.0 });
         assert_eq!(x_of(&state, &l1), x);
@@ -701,6 +703,14 @@ mod tests {
         let before = depth(&state);
         arrange(&mut state, ArrangeAction::Unlock);
         assert_eq!(depth(&state), before, "解锁对它什么都不做");
+        arrange(
+            &mut state,
+            ArrangeAction::SetProtection {
+                aspect: crate::engine::protection::ProtectionAspect::Text,
+                on: Some(true),
+            },
+        );
+        assert_eq!(depth(&state), before, "不能修改锁定层里的对象保护");
         arrange(&mut state, ArrangeAction::Lock);
         assert_eq!(depth(&state), before);
         let element = page(&state).elements[1].clone();

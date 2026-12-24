@@ -2,8 +2,8 @@
 //! （自动换行 / 文本框大小随文字走）、文字内容提交、格式刷。全部返回场景快照；改到文档的
 //! 命令随后自动保存草稿。
 //!
-//! 样式补丁只改给出的字段（`None` = 不改），作用对象是当前选择集；锁定只拦「拖得动」的
-//! 几何修改，样式与文字照常可改。形状吃填充（含渐变、透明度）、描边与阴影，文本框吃文字
+//! 样式补丁只改给出的字段（`None` = 不改），作用对象是当前选择集，跳过隐藏、锁定与受保护的对象。
+//! 形状吃填充（含渐变、透明度）、描边与阴影，文本框吃文字
 //! 后面的底与边框（同一套填充 / 线条），连接线吃线条 / 箭头 / 线型。
 //!
 //! 保护清单（见 `engine::protection`）：锁了「样式」的元素，样式 / 文字样式 / 快速样式 / 格式刷
@@ -23,6 +23,7 @@ use crate::engine::dto::{
 };
 use crate::engine::geom::{rotate_vector, Point};
 use crate::engine::history_kind::HistoryKind;
+use crate::engine::layers;
 use crate::engine::model::{
     AutoFit, Element, Fill, FillKind, LineStyle, Page, Shadow, ShapeElement, ShapeStyle, Stroke,
     TextElement, TextProps, TextStyle, TileFill, TileStyle, VAlign,
@@ -159,7 +160,6 @@ fn replace_colors(
     request: &crate::engine::dto::ColorReplacement,
     zoom: f64,
 ) -> AppResult<SceneDto> {
-    use crate::engine::layers;
     use std::collections::HashSet;
     let target = validate_color(&request.target, "替换颜色")?;
     // 旧文档可能含 #aarrggbb。同一 RGB 共用色块，保留每个对象原有的 alpha。
@@ -283,7 +283,9 @@ pub fn handle_element_style_set(state: &mut EngineState, req: StyleRequest) -> A
             .elements
             .iter()
             .filter(|element| editor.selection.contains(&element.base().id))
-            .filter(|element| !style_blocked(element.base(), many))
+            .filter(|element| {
+                layers::allows_edit(&page, element) && !style_blocked(element.base(), many)
+            })
             .map(|element| {
                 // 「组合填充」：多选套用时填充这一项不生效（线条、阴影、文字照常）
                 let request = if fill_blocked(element.base(), many) {
@@ -550,7 +552,8 @@ pub fn handle_text_style_set(
             .iter()
             .filter(|element| editor.selection.contains(&element.base().id))
             .filter(|element| {
-                !style_blocked(element.base(), many)
+                layers::allows_edit(page, element)
+                    && !style_blocked(element.base(), many)
                     && !element.base().protects(ProtectionAspect::Text)
             })
             .filter_map(|element| {
@@ -835,7 +838,9 @@ pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppR
         page.elements
             .iter()
             .filter(|element| req.targets.contains(&element.base().id))
-            .filter(|element| !style_blocked(element.base(), many))
+            .filter(|element| {
+                layers::allows_edit(page, element) && !style_blocked(element.base(), many)
+            })
             .filter_map(|element| {
                 let mut styled = copy_style(element, &source);
                 if fill_blocked(element.base(), many) {
@@ -981,12 +986,13 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
         .editor
         .as_ref()
         .and_then(|editor| active_page(editor).ok())
-        .and_then(|page| {
-            page.elements
-                .iter()
-                .find(|element| element.base().id == req.id)
+        .is_some_and(|page| {
+            page.elements.iter().any(|element| {
+                element.base().id == req.id
+                    && (!layers::allows_edit(page, element)
+                        || element.base().protects(ProtectionAspect::Text))
+            })
         })
-        .is_some_and(|element| element.base().protects(ProtectionAspect::Text))
     {
         return scene_snapshot(state, zoom);
     }

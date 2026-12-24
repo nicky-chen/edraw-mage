@@ -74,6 +74,11 @@ pub(super) fn layer_hidden(page: &Page, element: &Element) -> bool {
     !state_of(page, element.base().layer_id.as_deref()).0
 }
 
+/// 图层允许写入且元素可见。对象自身的锁与各项保护由操作分别判断。
+pub fn allows_edit(page: &Page, element: &Element) -> bool {
+    !element.base().branch_hidden && is_usable(page, element.base().layer_id.as_deref())
+}
+
 /// 元素是不是锁定的：自己锁了，或所在的图层锁了。
 pub fn is_locked(page: &Page, element: &Element) -> bool {
     element.base().locked || layer_locked(page, element.base().layer_id.as_deref())

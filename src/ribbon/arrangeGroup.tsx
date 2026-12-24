@@ -549,7 +549,8 @@ export function ArrangeGroup() {
   const h = (id: string) => t(`ribbon.hint.${id}`);
   const key = (id: ShortcutId) => shortcutLabel(id, isMac());
   const arrange = (action: ArrangeAction) => actions.arrange(action);
-  const anyLocked = sel.items.some((item) => item.locked);
+  const lockTargets = sel.items.filter((item) => !item.layer_locked);
+  const anyLocked = lockTargets.some((item) => item.locked);
   const canGroup = caps.group || caps.grouped;
 
   return (
@@ -726,9 +727,9 @@ export function ArrangeGroup() {
             menuSeparator(),
           ]}
         >
-          {/* 保护清单：勾选即调排列命令（浮层不收），混合态半选；作用于选区里的全部元素（锁定的也算） */}
+          {/* 保护清单：勾选即调排列命令（浮层不收），混合态半选；跳过锁定层，保留单独锁定的对象 */}
           <ProtectionList
-            items={sel.items}
+            items={lockTargets}
             onToggle={(aspect, on) => arrange({ kind: "set_protection", aspect, on })}
             onClear={() => arrange({ kind: "clear_protection" })}
           />

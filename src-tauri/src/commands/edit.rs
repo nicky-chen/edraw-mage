@@ -904,14 +904,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
             GestureKind::Port { element, index } => {
                 // 连接点工具：拖动图形上的一个自定义连接点
                 let page = active_page(editor)?;
-                let Some(Element::Shape(shape)) = ports::find_element(page, &element) else {
-                    return Err(AppError::NotFound(format!("图形 {element} 不存在")));
-                };
-                if shape.base.locked {
-                    return Err(AppError::InvalidInput(
-                        "图形已锁定，不能改它的连接点".to_string(),
-                    ));
-                }
+                let shape = super::ports::editable_shape(page, &element)?;
                 let index = index as usize;
                 let Some(port) = shape.ports.get(index) else {
                     return Err(AppError::NotFound(format!("连接点 {index} 不存在")));

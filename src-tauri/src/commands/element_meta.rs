@@ -179,6 +179,9 @@ pub fn handle_element_link_set(
                 .iter()
                 .find(|element| element.base().id == id)
                 .ok_or_else(|| AppError::NotFound(format!("元素 {id} 不存在")))?;
+            if !crate::engine::layers::allows_edit(&page, element) {
+                continue;
+            }
             let mut element = element.clone();
             let base = protection::base_mut(&mut element);
             base.link = link.clone();
@@ -223,6 +226,9 @@ pub fn handle_element_note_set(
             .find(|element| element.base().id == req.id);
         let element =
             element.ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.id)))?;
+        if !crate::engine::layers::allows_edit(&page, element) {
+            return scene_snapshot(state, zoom);
+        }
         let mut updated = element.clone();
         let base = protection::base_mut(&mut updated);
         base.note = note;

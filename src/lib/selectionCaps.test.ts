@@ -286,3 +286,14 @@ describe("quickStyleKind · 画廊按选择集的类型换套", () => {
     expect(kind([])).toBe("shape");
   });
 });
+
+it("锁定层不能单独解锁，跨层混选只开放可编辑对象支持的样式", () => {
+  const panel = shape({ locked: true, layer_locked: true });
+  const locked = selectionCaps(sceneOf([panel]));
+  expect(arrangeCaps(locked)).toMatchObject({ lock: false, rotate: false, size: false });
+  expect(styleCaps(locked)).toEqual({ line: false, fill: false, shadow: false, quickStyle: false });
+  const mixed = selectionCaps(sceneOf([panel, connector()]));
+  expect(arrangeCaps(mixed)).toMatchObject({ lock: true, flip: false, replaceShape: false });
+  expect(styleCaps(mixed)).toEqual({ line: true, fill: false, shadow: false, quickStyle: true });
+  expect(arrangeCaps(selectionCaps(sceneOf([shape({ locked: true })]))).lock).toBe(true);
+});

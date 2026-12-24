@@ -46,6 +46,9 @@ pub fn handle_element_attachments_set(
         .find(|e| e.base().id == req.id)
         .cloned()
         .ok_or(AppError::NotFound(req.id))?;
+    if !crate::engine::layers::allows_edit(&page, &element) {
+        return scene_snapshot(state, req.zoom);
+    }
     let old = element.base().attachments.as_deref().unwrap_or_default();
     let invalid = || AppError::InvalidInput("附件无效或超过容量限制".into());
     if req.files.len() > attachment::MAX_FILES {

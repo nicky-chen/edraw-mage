@@ -613,7 +613,7 @@ fn scene_frame(
         let movable: Vec<Element> = selected
             .iter()
             .copied()
-            .filter(|element| !element.base().locked)
+            .filter(|element| !crate::engine::layers::is_locked(page, element))
             .cloned()
             .collect();
         let rotatable = !partial_grid
@@ -801,7 +801,9 @@ fn scene_frame(
             geometry,
             resizable,
             // 全部锁定：剪切 / 删除 / 排列都动不了；有成组的元素：「取消组合」才有用
-            all_locked: selected.iter().all(|element| element.base().locked),
+            all_locked: selected
+                .iter()
+                .all(|element| crate::engine::layers::is_locked(page, element)),
             grouped: selected
                 .iter()
                 .any(|element| element.base().group_id.is_some()),

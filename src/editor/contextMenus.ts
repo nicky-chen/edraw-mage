@@ -301,7 +301,7 @@ export function buildElementMenu({
       id: "link",
       label: t("link.menuLabel"),
       icon: "hyperlink",
-      disabled: false,
+      disabled: !grouping.lock,
       onPick: actions.openLinkDialog,
     },
     selection.auto_members != null && {
@@ -341,6 +341,7 @@ export function buildElementMenu({
     },
     actions.openAttachments && {
       kind: "item", id: "attachments", label: t("ribbon.attachment"), icon: "attachment",
+      disabled: !grouping.lock,
       onPick: () => actions.openAttachments?.(),
     },
     actions.openNoteDialog && {
@@ -348,7 +349,7 @@ export function buildElementMenu({
       id: "note",
       label: t("note.menuLabel"),
       icon: "comment",
-      disabled: false,
+      disabled: !grouping.lock,
       onPick: actions.openNoteDialog,
     },
     (grouping.grouped || (!selection.group_actions && selection.grouped === true))
@@ -443,7 +444,7 @@ export function buildElementMenu({
           id: "unlock",
           label: t("ribbon.menu.unlock"),
           icon: "lock",
-          disabled: false,
+          disabled: !grouping.lock,
           onPick: () => actions.arrange({ kind: "unlock" }),
         }
       : {

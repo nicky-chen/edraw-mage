@@ -108,12 +108,12 @@ export interface StyleCaps {
 }
 
 export function styleCaps(caps: SelectionCaps): StyleCaps {
-  const any = caps.count > 0;
+  const any = caps.items.some((item) => !item.layer_locked);
   return {
-    fill: caps.shapeCount + caps.textCount > 0,
+    fill: caps.items.some((item) => !item.layer_locked && (item.kind === "shape" || item.kind === "text")),
     line: any,
     quickStyle: any,
-    shadow: caps.shapeCount + caps.imageCount > 0,
+    shadow: caps.items.some((item) => !item.layer_locked && (item.kind === "shape" || item.kind === "image")),
   };
 }
 
@@ -152,7 +152,7 @@ export interface ArrangeCaps {
   rotation: boolean;
   /** 调整为一样：多选，且基准（最后选入的）是图形 / 文本框。 */
   makeSame: boolean;
-  /** 锁定：有选中就可用。 */
+  /** 有不属于锁定层的选中对象时才能单独加锁或解锁。 */
   lock: boolean;
   /** 全部已锁定：主区显示「解除锁定」。 */
   locked: boolean;
@@ -169,7 +169,7 @@ export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
     position: movable,
     group: caps.groupActions?.[0] ?? caps.unitCount >= 2,
     grouped: caps.groupActions?.[1] ?? caps.hasGroup,
-    flip: caps.shapeCount > 0 && movable,
+    flip: caps.items.some((item) => item.kind === "shape" && !item.locked),
     rotate: movable,
     align: movable,
     alignToSelection: movable && caps.unitCount >= 2,
@@ -177,9 +177,9 @@ export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
     size: movable && boxCount > 0,
     rotation: movable && boxCount > 0,
     makeSame: movable && boxCount >= 2 && focusIsBox && (!caps.focus?.table_cell || caps.unitCount >= 2),
-    lock: any,
+    lock: caps.items.some((item) => !item.layer_locked),
     locked: any && caps.allLocked,
-    replaceShape: caps.shapeCount > 0 && !caps.hasGroup && movable,
+    replaceShape: !caps.hasGroup && caps.items.some((item) => item.kind === "shape" && !item.locked),
   };
 }
 

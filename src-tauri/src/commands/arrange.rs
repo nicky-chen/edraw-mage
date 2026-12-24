@@ -1018,7 +1018,10 @@ fn plan_arrange(
             let selected: Vec<Element> = page
                 .elements
                 .iter()
-                .filter(|element| all_ids.contains(&element.base().id.as_str()))
+                .filter(|element| {
+                    layers::allows_edit(page, element)
+                        && all_ids.contains(&element.base().id.as_str())
+                })
                 .cloned()
                 .collect();
             let on = on.unwrap_or(
@@ -1041,7 +1044,8 @@ fn plan_arrange(
                 .elements
                 .iter()
                 .filter(|element| {
-                    all_ids.contains(&element.base().id.as_str())
+                    layers::allows_edit(page, element)
+                        && all_ids.contains(&element.base().id.as_str())
                         && !element.base().protection.is_empty()
                 })
                 .cloned()

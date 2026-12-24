@@ -160,7 +160,7 @@ fn replace_in_page(
         .elements
         .iter()
         // 藏着的层里的文字看不见，也不替换
-        .filter(|element| !layers::is_hidden(page, element))
+        .filter(|element| layers::allows_edit(page, element))
         .filter_map(|element| replace_element(measurer, element, query, replacement, opts, None))
         .collect();
     Ok(super::style::fit_table_rows(
@@ -282,6 +282,9 @@ pub fn handle_text_replace(
                     .iter()
                     .find(|element| element.base().id == element_id)
                     .expect("上面按它找到的页");
+                if !layers::allows_edit(page, element) {
+                    return Err(AppError::InvalidInput("请先解锁文字所在的图层".to_string()));
+                }
                 // 「阻止编辑文本」的元素：这一处替换不了，说明原因（整页 / 全部替换是静默跳过它）
                 if element
                     .base()

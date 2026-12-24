@@ -274,6 +274,9 @@ pub fn handle_image_replace(
                 req.id
             )));
         }
+        if !crate::engine::layers::allows_edit(&page, element) {
+            return scene_snapshot(state, zoom);
+        }
         let mut updated = element.clone();
         if let Element::Image(image) = &mut updated {
             image.rebind(

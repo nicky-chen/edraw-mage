@@ -438,6 +438,10 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sketch: Option<bool>,
+    // 图层锁单独标明，界面不能用对象解锁去解除它。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub layer_locked: Option<bool>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -984,6 +988,10 @@ pub fn render_element(
             item
         }
     };
+    if layers::layer_locked(page, base.layer_id.as_deref()) {
+        item.layer_locked = Some(true);
+        item.locked = true;
+    }
     // 图形和图片共用投影变换。先建副本再计算绘制范围，视口边缘不能裁掉渐隐部分。
     if let Some(shadow) = item
         .shadow
@@ -1069,6 +1077,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         begin_arrow_scale: None,
         end_arrow_scale: None,
         sketch: None,
+        layer_locked: None,
         timeline_field: base.timeline.clone(),
         diagram_part: None,
         data_rule: None,

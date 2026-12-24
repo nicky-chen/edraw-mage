@@ -603,7 +603,7 @@ pub fn apply(page: &Page, theme: &Scheme) -> ChangeSet {
         .iter()
         .map(|element| {
             let mut element = element.clone();
-            if element.base().protection.theme {
+            if !super::layers::allows_edit(page, &element) || element.base().protection.theme {
                 return element;
             }
             match &mut element {

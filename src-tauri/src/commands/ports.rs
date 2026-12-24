@@ -93,7 +93,7 @@ pub(crate) fn plan_ports_edit(page: &Page, action: &PortsAction) -> AppResult<op
 }
 
 /// 目标图形：必须是当前页上未锁定的图形。连接点工具只管图形——文本框、连接线没有自定义连接点。
-fn editable_shape<'a>(page: &'a Page, id: &str) -> AppResult<&'a ShapeElement> {
+pub(super) fn editable_shape<'a>(page: &'a Page, id: &str) -> AppResult<&'a ShapeElement> {
     match ports::find_element(page, id) {
         Some(element @ Element::Shape(_))
             if crate::engine::layers::is_locked(page, element)

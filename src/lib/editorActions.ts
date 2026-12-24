@@ -666,7 +666,7 @@ export function selectionTextStyles(scene: SceneDto | null): Array<TextStyle | u
   const styles = [];
   for (const id of scene?.selection?.ids ?? []) {
     const item = sceneItem(items, id);
-    if (item && item.kind !== "image") styles.push(item.text_style ?? item.text[0]?.style);
+    if (item && !item.layer_locked && item.kind !== "image") styles.push(item.text_style ?? item.text[0]?.style);
   }
   return styles;
 }
