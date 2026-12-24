@@ -390,7 +390,7 @@ mod tests {
             &MermaidStyle::from_settings(&settings),
         );
         let frame = shapes_of(&diagram)[0];
-        assert_eq!(frame.shape, ShapeKind::Rectangle);
+        assert_eq!(frame.shape, ShapeKind::Container);
         assert_eq!(frame.style.stroke.color, "#0b5ed7");
         let expected = crate::engine::theme::tint_shade("#0b5ed7", 0.88).expect("合法色值");
         assert_eq!(frame.style.fill.color.as_deref(), Some(expected.as_str()));

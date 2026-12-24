@@ -1,4 +1,4 @@
-// 复合状态从预览到可编辑容器。原生端点、层级、错误行和撤销都从真实命令回读。
+// 流程子图与复合状态从预览到可编辑容器。原生端点、层级、错误行和撤销都从真实命令回读。
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,7 +6,20 @@ import { join } from "node:path";
 import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge, useSvgFixture } from "./bridge.mjs";
 
-const code = `stateDiagram-v2
+const flow = process.env.EM_FLOW === "1";
+const code = flow
+  ? `flowchart LR
+X --> g
+subgraph g ["Services"]
+  direction TB
+  A --> h
+  subgraph h[Cache]
+    B --> C
+  end
+end
+g --> Y
+style g fill:#def,stroke:#036,font-size:18pt`
+  : `stateDiagram-v2
 [*] --> Active
 state "Active processing" as Active {
   direction LR
@@ -112,7 +125,9 @@ end`;
         await dialog.getByRole("img", { name: t.mermaid.preview }).waitFor();
         assert.equal(await input.inputValue(), t.mermaid.statesSample);
         assert.match(await input.inputValue(), / as Order \{/);
-        await input.fill(code.replace("\n}\nActive", "\nActive"));
+        await input.fill(
+          flow ? code.replace("end\nend", "end") : code.replace("\n}\nActive", "\nActive"),
+        );
         await dialog.getByRole("alert").getByRole("button").first().click();
         assert.equal(
           await input.evaluate((e) => e.value.slice(e.selectionStart, e.selectionEnd)),
@@ -121,7 +136,7 @@ end`;
         assert(await insert.isDisabled());
         const parsed = await fire("mermaid_parse", () => input.fill(code));
         assert.deepEqual(parsed.issues, []);
-        assert.equal(parsed.preview.items.length, 17);
+        assert.equal(parsed.preview.items.length, flow ? 13 : 17);
         assert.deepEqual((await call("scene_get", { zoom: 1 })).history, undone.history);
         const inserted = await fire("mermaid_insert", () => insert.click());
         await dialog.waitFor({ state: "hidden" });
@@ -130,8 +145,8 @@ end`;
         const [outer, inner] = inserted.items.filter((i) => i.shape === "container");
         const byId = (s, id) => s.items.find((i) => i.id === id);
         assert(outer && inner);
-        assert.equal(inserted.items.length, 17);
-        assert.equal(inserted.items.filter((i) => i.kind === "connector").length, 6);
+        assert.equal(inserted.items.length, flow ? 13 : 17);
+        assert.equal(inserted.items.filter((i) => i.kind === "connector").length, flow ? 4 : 6);
         assert.equal((await key(mod + "+z", "undo")).items.length, 0);
         assert.deepEqual((await key(mod + "+Shift+z", "redo")).items, inserted.items);
         await key("Escape", "selection_set");
@@ -142,7 +157,7 @@ end`;
             .locator('canvas[data-native-canvas="gpu"][data-current="true"]')
             .waitFor({ timeout: 20000 });
         const [x, y] = await paper.evaluate((el, f) => {
-          const q = new DOMPoint(f.x + f.width - 18, f.y + f.height * 0.075).matrixTransform(
+          const q = new DOMPoint(f.x + f.width - 4, f.y + f.height * 0.075).matrixTransform(
             el.getScreenCTM(),
           );
           return [q.x, q.y];
@@ -155,15 +170,36 @@ end`;
         const moved = await fire("gesture_end", () => p.mouse.up());
         const dx = byId(moved, outer.id).x - outer.x,
           dy = byId(moved, outer.id).y - outer.y;
-        assert(dx > 4 && dy > 4);
+        assert(
+          dx > 4 && dy > 4,
+          JSON.stringify({
+            dx,
+            dy,
+            selection: moved.selection?.ids,
+            changed: moved.items
+              .filter((i) => i.x !== byId(inserted, i.id)?.x)
+              .map((i) => [i.shape, i.raw_text]),
+          }),
+        );
         for (const i of inserted.items.filter((i) => i.kind !== "connector")) {
-          const inside = i.y >= outer.y && i.y + i.height <= outer.y + outer.height;
+          const inside =
+            i.x >= outer.x &&
+            i.x + i.width <= outer.x + outer.width &&
+            i.y >= outer.y &&
+            i.y + i.height <= outer.y + outer.height;
           close(byId(moved, i.id).x - i.x, inside ? dx : 0);
           close(byId(moved, i.id).y - i.y, inside ? dy : 0);
         }
+        if (flow) {
+          const [incoming, , , outgoing] = moved.items.filter((i) => i.kind === "connector");
+          close(incoming.x + incoming.width, outer.x + dx);
+          close(outgoing.x, outer.x + outer.width + dx);
+          assert(!inserted.items.some((i) => ["g", "h"].includes(i.raw_text)));
+        }
         assert.deepEqual((await key(mod + "+z", "undo")).items, inserted.items);
         const svg = (await call("export_svg", {})).toString();
-        for (const text of ["Active processing", "Review", "Draft"]) assert(svg.includes(text));
+        for (const text of flow ? ["Services", "Cache"] : ["Active processing", "Review", "Draft"])
+          assert(svg.includes(text));
         assert.deepEqual(errors, []);
         await p.close();
         stable = inserted;
@@ -175,9 +211,9 @@ end`;
           if (i.shape !== "container" && i.kind !== "connector") continue;
           const { selection } = await call("selection_set", { ids: [i.id], zoom: 1 });
           if (i.kind === "connector") assert.deepEqual(selection.bound_ends, [true, true]);
-          else assert.equal(selection.bound_members, 4);
+          else assert.equal(selection.bound_members, flow ? 3 : 4);
         }
-        console.log(lang, gpu ? "GPU" : "SVG", "nested states OK");
+        console.log(lang, gpu ? "GPU" : "SVG", flow ? "nested subgraphs OK" : "nested states OK");
       });
     }
 } finally {

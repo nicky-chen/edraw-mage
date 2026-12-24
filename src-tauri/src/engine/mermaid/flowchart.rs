@@ -73,7 +73,7 @@ pub(super) struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub clusters: Vec<Cluster>,
-    /// 复合状态在父级是连线可引用的节点，绘制与排版时用对应的容器替代。
+    /// 具名子图与复合状态在父级是连线可引用的节点，绘制与排版时用对应的容器替代。
     pub frames: HashMap<usize, usize>,
 }
 
@@ -85,7 +85,9 @@ struct Parser<'a> {
     graph: Graph,
     by_id: HashMap<String, usize>,
     /// 打开着还没 `end` 的子图。
-    stack: Vec<usize>,
+    stack: Vec<(usize, u32)>,
+    /// 显式形状不能被后续的同名子图吞掉。只在线端出现过的标识可以前向引用。
+    explicit: std::collections::HashSet<usize>,
     base_line: &'a LineStyle,
     issues: &'a mut Vec<MermaidIssue>,
     /// 正在解析的语句的行号。
@@ -117,19 +119,19 @@ pub(super) fn parse(
         },
         by_id: HashMap::new(),
         stack: Vec::new(),
+        explicit: Default::default(),
         base_line,
         issues,
         line: 1,
         over_limit: false,
     };
-    let last_line = statements.last().map_or(1, |(line, _)| *line);
     for &(line, text) in statements {
         parser.line = line;
         parser.statement(text);
     }
     // 没关上的子图：报出来，到结尾算关上
-    while let Some(index) = parser.stack.pop() {
-        parser.line = last_line;
+    while let Some((index, line)) = parser.stack.pop() {
+        parser.line = line;
         parser.report(format!(
             "subgraph「{}」没有对应的 end",
             parser.graph.clusters[index].title
@@ -172,7 +174,7 @@ impl<'a> Parser<'a> {
                 match Direction::parse(rest) {
                     // 子图里写的只管这个子图；顶层声明里的方向由图头定
                     Some(direction) => match self.stack.last().copied() {
-                        Some(index) => self.graph.clusters[index].direction = Some(direction),
+                        Some((index, _)) => self.graph.clusters[index].direction = Some(direction),
                         None => self.graph.direction = direction,
                     },
                     None => self.report(format!("无法识别的方向「{rest}」")),
@@ -200,12 +202,36 @@ impl<'a> Parser<'a> {
             self.too_many("子图", MAX_CLUSTERS);
             return;
         }
+        if self.stack.len() >= 8 {
+            self.report("子图最多嵌套 8 层".to_string());
+            return;
+        }
+        let (id, title) = match subgraph_title(rest) {
+            Ok(pair) => pair,
+            Err(message) => {
+                self.report(message.to_string());
+                (None, String::new())
+            }
+        };
+        let parent = self.stack.last().map_or(0, |&(index, _)| index);
+        let index = self.graph.clusters.len();
+        if let Some(id) = id {
+            let node = self.register(id, None);
+            if self.by_id.get(id) == Some(&node) {
+                if self.graph.frames.contains_key(&node) || self.explicit.contains(&node) {
+                    self.report(format!("子图「{id}」重复声明或与节点重名"));
+                } else {
+                    self.graph.nodes[node].cluster = parent;
+                    self.graph.frames.insert(node, index);
+                }
+            }
+        }
         self.graph.clusters.push(Cluster {
-            title: source::label(rest),
-            parent: self.stack.last().copied().unwrap_or(0),
+            title,
+            parent,
             direction: None,
         });
-        self.stack.push(self.graph.clusters.len() - 1);
+        self.stack.push((index, self.line));
     }
 
     fn too_many(&mut self, name: &str, limit: usize) {
@@ -295,7 +321,19 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        Ok(self.register(id, shape))
+        let explicit = shape.is_some();
+        let index = self.register(id, shape);
+        if explicit {
+            if self.graph.frames.contains_key(&index) {
+                return Err(format!("节点「{id}」与子图重名"));
+            }
+            if self.explicit.insert(index) {
+                if let Some(&(parent, _)) = self.stack.last() {
+                    self.graph.nodes[index].cluster = parent;
+                }
+            }
+        }
+        Ok(index)
     }
 
     fn read_classes(&mut self, text: &str, id: &str, at: &mut usize) {
@@ -341,7 +379,7 @@ impl<'a> Parser<'a> {
             shape: spec.kind,
             flip_h: spec.flip_h,
             flip_v: spec.flip_v,
-            cluster: self.stack.last().copied().unwrap_or(0),
+            cluster: self.stack.last().map_or(0, |&(index, _)| index),
         });
         self.by_id.insert(id.to_string(), index);
         index
@@ -387,6 +425,35 @@ fn id_end_at(s: &str, at: usize) -> bool {
         Some(c) => c.is_whitespace() || "&([{>|=<".contains(c),
         None => true,
     }
+}
+
+/// 单个标识兼作标题，带空格的普通标题不隐式注册节点。
+fn subgraph_title(rest: &str) -> Result<(Option<&str>, String), &'static str> {
+    let rest = rest.trim();
+    let error = "子图标题应为名称或 标识[标题]";
+    if rest.is_empty() {
+        return Err(error);
+    }
+    if let Some(quoted) = rest.strip_prefix('"') {
+        return Ok((None, source::label(quoted.strip_suffix('"').ok_or(error)?)));
+    }
+    let mut at = 0;
+    while !id_end_at(rest, at) {
+        at += char_at(rest, at).unwrap().len_utf8();
+    }
+    let id = &rest[..at];
+    let tail = skip_spaces(rest, at);
+    if rest[tail..].starts_with('[') {
+        let (_, first, last, end) = read_body(rest, tail + 1, "[").ok_or(error)?;
+        if id.is_empty() || end != rest.len() {
+            return Err(error);
+        }
+        return Ok((Some(id), source::label(&rest[first..last])));
+    }
+    Ok((
+        (!id.is_empty() && at == rest.len()).then_some(id),
+        source::label(rest),
+    ))
 }
 
 struct ShapeSpec {
@@ -656,10 +723,15 @@ pub(super) fn compile(
         .iter()
         .map(|node| node_size(node, measurer, &node.paint.text(&style.text)))
         .collect();
-    let titles: Vec<(f64, f64)> = graph
+    let mut paints = vec![Paint::default(); graph.clusters.len()];
+    for (&node, &index) in &graph.frames {
+        paints[index] = graph.nodes[node].paint.clone();
+    }
+    let titles: Vec<_> = graph
         .clusters
         .iter()
-        .map(|cluster| text_extent(measurer, &style.text, &cluster.title))
+        .zip(&paints)
+        .map(|(cluster, paint)| text_extent(measurer, &paint.text(&style.text), &cluster.title))
         .collect();
     // 每个子图里的直接成员
     let mut children: Vec<Vec<Child>> = vec![Vec::new(); graph.clusters.len()];
@@ -700,7 +772,6 @@ pub(super) fn compile(
     place_children(0, &layouts, &mut node_at, &mut cluster_at);
 
     let mut elements = Vec::new();
-    let compound = !graph.frames.is_empty();
     let mut frames = vec![None; graph.clusters.len()];
     // 子图的框与标题：外层在前（画在下面）
     for (index, cluster) in graph.clusters.iter().enumerate().skip(1) {
@@ -710,26 +781,19 @@ pub(super) fn compile(
             y,
             layouts[index].width,
             layouts[index].height,
-            if compound {
-                ShapeKind::Container
-            } else {
-                ShapeKind::Rectangle
-            },
+            ShapeKind::Container,
         );
-        if compound {
-            frame.base.container_id = frames[cluster.parent]
-                .as_ref()
-                .map(|f: &ShapeElement| f.base.id.clone());
-        }
+        frame.base.container_id = frames[cluster.parent]
+            .as_ref()
+            .map(|f: &ShapeElement| f.base.id.clone());
         // 子图的底是线条色调淡的颜色（线条色本身很浅时就用节点的填充色），描边用同一个线条色
         frame.style.fill.color = Some(
             theme::tint_shade(&style.stroke_color, 0.88)
                 .unwrap_or_else(|| style.fill_color.clone()),
         );
         frame.style.stroke.color = style.stroke_color.clone();
-        if compound {
-            frames[index] = Some(frame.clone());
-        }
+        paints[index].shape(&mut frame);
+        frames[index] = Some(frame.clone());
         elements.push(Element::Shape(frame));
         if !cluster.title.is_empty() {
             let mut title = text_box(
@@ -737,7 +801,7 @@ pub(super) fn compile(
                 y + TITLE_PAD,
                 &cluster.title,
                 titles[index],
-                &title_style(&style.text),
+                &title_style(&paints[index].text(&style.text)),
             );
             if let Some(frame) = &frames[index] {
                 title.base.container_id = Some(frame.base.id.clone());
@@ -757,7 +821,7 @@ pub(super) fn compile(
         .enumerate()
         .map(|(i, ((node, &(width, height)), &(x, y)))| {
             if let Some(&index) = graph.frames.get(&i) {
-                return frames[index].clone().expect("复合状态已经按父级顺序生成");
+                return frames[index].clone().expect("容器已经按父级顺序生成");
             }
             let mut shape = ShapeElement::new(x, y, width, height, node.shape);
             shape.base.container_id = frames[node.cluster].as_ref().map(|f| f.base.id.clone());
@@ -943,11 +1007,6 @@ fn scope_layout(
         (laid.size.1, laid.size.0)
     };
     let title = graph.clusters[index].title.as_str();
-    let title_h = if index == 0 || title.is_empty() {
-        0.0
-    } else {
-        titles[index].1 + TITLE_GAP
-    };
     let pad = if index == 0 { 0.0 } else { CLUSTER_PAD };
     let title_w = if title.is_empty() {
         0.
@@ -955,13 +1014,13 @@ fn scope_layout(
         titles[index].0.ceil() + 2. * (TITLE_PAD + TEXT_PADDING)
     };
     let width = (content_w + 2. * pad).max(title_w);
-    let (height, offset_y) = if !graph.frames.is_empty() && index != 0 {
+    let (height, offset_y) = if index != 0 {
         let ratio = crate::engine::shapes::HEADER_RATIO;
         let header = titles[index].1.ceil() + 2. * TEXT_PADDING + TITLE_GAP;
         let height = ((content_h + 2. * pad) / (1. - ratio)).max(header / ratio);
         (height, height * ratio + pad)
     } else {
-        (title_h + content_h + 2. * pad, pad + title_h)
+        (content_h, 0.)
     };
     let content = items
         .iter()
@@ -1375,6 +1434,69 @@ mod tests {
     }
 
     // ---- 子图 ----
+
+    #[test]
+    fn named_frames_bind_forward_references_and_receive_styles() {
+        let (elements, issues) = build(
+            "flowchart LR\nX --> g\nsubgraph g [\"服务 [一]\"]\ndirection TB\nA --> h\nsubgraph h[缓存]\nB --> C\nend\nend\ng --> Y\nstyle g fill:#def,stroke:#036,font-size:18pt",
+        );
+        assert!(issues.is_empty(), "{issues:?}");
+        let nodes = shapes(&elements);
+        assert_eq!(nodes.len(), 7);
+        let (g, h) = (&nodes[0], &nodes[1]);
+        assert_eq!(g.shape, ShapeKind::Container);
+        assert_eq!(g.style.fill.color.as_deref(), Some("#ddeeff"));
+        assert_eq!(g.style.stroke.color, "#003366");
+        assert_eq!(h.base.container_id.as_ref(), Some(&g.base.id));
+        assert!(node_of(&elements, "A").base.y < h.base.y);
+        assert!(node_of(&elements, "X").base.x < g.base.x);
+        assert!(node_of(&elements, "Y").base.x > g.base.x);
+        let Element::Text(title) = &elements[1] else {
+            panic!("缺子图标题")
+        };
+        assert_eq!(title.text.content, "服务 [一]");
+        assert_eq!(title.text.style.font_size, 18.);
+        assert_eq!(title.base.container_id.as_ref(), Some(&g.base.id));
+        assert!(
+            title.base.y + title.base.height
+                <= g.base.y + g.base.height * crate::engine::shapes::HEADER_RATIO
+        );
+        let lines = connectors(&elements);
+        assert_eq!(lines.len(), 4);
+        for (end, frame) in [(&lines[0].end, g), (&lines[1].end, h), (&lines[3].start, g)] {
+            assert!(matches!(end, Endpoint::Port {element_id,..} if *element_id == frame.base.id));
+        }
+    }
+
+    #[test]
+    fn standalone_titles_have_no_dummy_node_and_bad_frames_report_declarations() {
+        for title in ["My service", "\"My service\""] {
+            let (elements, issues) = build(&format!("graph LR\nsubgraph {title}\nA\nend"));
+            assert!(issues.is_empty());
+            assert_eq!(shapes(&elements).len(), 2);
+            assert_eq!(
+                node_of(&elements, "A").base.container_id.as_ref(),
+                Some(&elements[0].base().id)
+            );
+        }
+        for (body, line) in [
+            ("subgraph g [错\nA\nend", 2),
+            ("subgraph g\nA", 2),
+            ("subgraph g\nend\nsubgraph g\nend", 4),
+            ("g[节点]\nsubgraph g\nend", 3),
+            ("subgraph g\nend\ng(节点)", 4),
+        ] {
+            let (_, issues) = build(&format!("flowchart LR\n{body}"));
+            assert_eq!(issues.len(), 1, "{issues:?}");
+            assert_eq!(issues[0].line, line);
+        }
+        let mut deep = String::from("flowchart TD\n");
+        for n in 0..9 {
+            deep.push_str(&format!("subgraph g{n}\n"));
+        }
+        let (_, issues) = build(&(deep + "A\n" + &"end\n".repeat(9)));
+        assert_eq!(issues[0].line, 10);
+    }
 
     #[test]
     fn subgraphs_are_drawn_as_titled_frames_and_clustered_in_the_layout() {
