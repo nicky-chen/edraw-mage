@@ -3048,16 +3048,17 @@ describe("编辑会话接线", () => {
       zoom: 1,
     });
 
-    // 画布：滤镜定义在 defs 里，图形路径包在挂了滤镜的外层组里（投影方向不随图形旋转）
+    // 画布：滤镜定义在 defs 里，图形副本包在挂了滤镜的外层组里（投影方向不随图形旋转）
     const { item, svg } = canvasNodes(container);
     await waitFor(() => expect(svg.querySelector("filter[id='canvas-shadow-e1']")).not.toBeNull());
-    expect(svg.querySelector("feDropShadow")).toHaveAttribute("stdDeviation", "9");
-    expect(svg.querySelector("feDropShadow")).toHaveAttribute("flood-opacity", "0.3");
+    expect(svg.querySelector("#canvas-shadow-e1 feGaussianBlur")).toHaveAttribute("stdDeviation", "9");
+    expect(item.querySelector("g[filter] path")).toHaveAttribute("fill-opacity", "0.3");
     const group = item.querySelector("g[filter]");
     expect(group).toHaveAttribute("filter", "url(#canvas-shadow-e1)");
     expect(group?.querySelector("path")).toBeInTheDocument();
-    // 没有阴影的元素不包这一层：路径直接挂在元素组下
-    expect(item.querySelector(":scope > path")).toBeNull();
+    // 投影不截获手势，原图保持独立，避免重复乘入填充透明度。
+    expect(group).toHaveAttribute("pointer-events", "none");
+    expect(item.querySelector(":scope > path")).toBeInTheDocument();
 
     // 再开菜单：「大阴影」是当前值；去掉阴影后滤镜也没了
     fireEvent.click(screen.getByRole("button", { name: "阴影：更多选项" }));

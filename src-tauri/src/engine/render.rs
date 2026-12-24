@@ -2256,7 +2256,7 @@ pub(crate) fn dasharray(dash: DashStyle, stroke_width: f64) -> Option<String> {
 }
 
 /// 阴影的 SVG 滤镜（整页导出用；界面在 `<defs>` 里照同样的结构画）。三种种类各一块：
-/// - 向外投影：一步 `feDropShadow`。模糊半径是高斯标准差的两倍（与 CSS 的 `blur` 一致，界面同理）。
+/// - 向外投影：独立的轮廓副本使用偏移和模糊。模糊半径是高斯标准差的两倍（与 CSS 的 `blur` 一致，界面同理）。
 ///   滤镜区域默认只比图形大一成，大阴影会被裁掉：按图形包围盒放宽。
 /// - 内阴影：见 [`inner_shadow_primitives`]。暗边只在图形里面，区域不用放宽。
 /// - 透视阴影：只做模糊（见 [`blur_primitive`]），压扁与错开在副本的变换上；区域按绝对坐标给
@@ -2266,12 +2266,10 @@ fn shadow_filter(id: usize, item: &RenderItem) -> String {
     match shadow.shadow_kind {
         ShadowKind::Outer => format!(
             "<filter id=\"shadow-{id}\" x=\"-100%\" y=\"-100%\" width=\"300%\" height=\"300%\">\
-             <feDropShadow dx=\"{}\" dy=\"{}\" stdDeviation=\"{}\" flood-color=\"{}\" flood-opacity=\"{}\"/></filter>",
+             <feOffset dx=\"{}\" dy=\"{}\"/>{}</filter>",
             num(shadow.offset_x),
             num(shadow.offset_y),
-            num(shadow.blur / 2.0),
-            escape_xml(&shadow.color),
-            num(shadow.opacity),
+            blur_primitive(shadow),
         ),
         ShadowKind::Inner => format!(
             "<filter id=\"shadow-{id}\" x=\"-50%\" y=\"-50%\" width=\"200%\" height=\"200%\" color-interpolation-filters=\"sRGB\">{}</filter>",
@@ -2654,9 +2652,27 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
                 ));
             }
         }
-        // 图形自己：向外投影 / 内阴影时滤镜挂在外层组上（坐标系只平移、不旋转，投影方向不随
-        // 图形旋转）；透视阴影的滤镜已经用在副本上，图形本身照常把位移写在路径上
-        let shadowed = shadow_index.is_some() && item.perspective.is_none();
+        // 与 GPU、PDF 共用轮廓语义。若直接从绘制后的 SourceAlpha 取外阴影，
+        // 半透明填充和图片的透明像素会再次衰减阴影，描边还会改变投影边界。
+        if let (Some(index), Some(shadow), Some(path)) = (shadow_index, &item.shadow, &item.path) {
+            if shadow.shadow_kind == ShadowKind::Outer {
+                out.push_str(&format!(
+                    "<g transform=\"translate({} {})\" filter=\"url(#shadow-{index})\">\
+                     <path d=\"{}\" fill=\"{}\" fill-opacity=\"{}\" stroke=\"none\" transform=\"{}\"/></g>\n",
+                    num(item.x),
+                    num(item.y),
+                    escape_xml(path),
+                    escape_xml(&shadow.color),
+                    num(shadow.opacity),
+                    local,
+                ));
+            }
+        }
+        // 只有内阴影直接在原图上合成。
+        let shadowed = item
+            .shadow
+            .as_ref()
+            .is_some_and(|s| s.shadow_kind == ShadowKind::Inner);
         let shape_transform = if shadowed {
             out.push_str(&format!(
                 "<g transform=\"translate({} {})\" filter=\"url(#shadow-{})\">",
@@ -3829,7 +3845,7 @@ mod tests {
             "{svg}"
         );
         assert!(
-            svg.contains("<feDropShadow dx=\"3\" dy=\"3\" stdDeviation=\"3\" flood-color=\"#000000\" flood-opacity=\"0.3\"/>"),
+            svg.contains("<feOffset dx=\"3\" dy=\"3\"/><feGaussianBlur stdDeviation=\"3\"/>"),
             "{svg}"
         );
         // 带阴影的元素：外层组只平移并挂滤镜，旋转留给里面的路径（投影方向不随图形旋转）
@@ -3837,7 +3853,11 @@ mod tests {
             svg.contains("<g transform=\"translate(10 20)\" filter=\"url(#shadow-0)\"><path"),
             "{svg}"
         );
-        assert!(svg.contains("transform=\"rotate(45 60 30)\""), "{svg}");
+        assert!(svg.contains("fill=\"#000000\" fill-opacity=\"0.3\" stroke=\"none\" transform=\"rotate(45 60 30)\"/></g>"), "{svg}");
+        assert!(
+            svg.contains("transform=\"translate(10 20) rotate(45 60 30)\""),
+            "{svg}"
+        );
         // 没有阴影的元素照旧把位移写在路径上，且不引用滤镜
         assert!(svg.contains("transform=\"translate(0 0)\""), "{svg}");
         assert_eq!(
@@ -4570,10 +4590,11 @@ mod tests {
         }
         let page = page_with(vec![element]);
         let svg = page_to_svg(&page, &FakeMeasurer);
-        // 带阴影：滤镜挂在外层组上（只平移），旋转留给图片自己；边框是只描边的矩形路径
+        // 图片和边框不套投影滤镜，副本按图片的轮廓旋转。
+        assert!(svg.contains("filter=\"url(#shadow-0)\"><path"), "{svg}");
         assert!(
             svg.contains(
-                "<g transform=\"translate(100 50)\" filter=\"url(#shadow-0)\"><image href=\"asset:a1\" width=\"300\" height=\"200\" preserveAspectRatio=\"none\" transform=\"rotate(90 150 100)\"/>"
+                "<image href=\"asset:a1\" width=\"300\" height=\"200\" preserveAspectRatio=\"none\" transform=\"translate(100 50) rotate(90 150 100)\"/>"
             ),
             "{svg}"
         );
@@ -5193,7 +5214,7 @@ mod tests {
             svg.contains("<feGaussianBlur stdDeviation=\"3\"/></filter>"),
             "{svg}"
         );
-        assert!(svg.contains("<feDropShadow"), "{svg}");
+        assert!(svg.contains("<feOffset dx=\"3\" dy=\"3\"/>"), "{svg}");
         // 缩略图走的也是这个片段：带新种类的页面照样出一段完整的片段
         let fragment = page_svg_fragment(&page, &FakeMeasurer);
         assert!(

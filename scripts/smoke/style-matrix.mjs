@@ -1,3 +1,4 @@
+import { checkStyleExports } from "./style-exports.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -199,12 +200,14 @@ try {
       );
       await withBridge(
         db,
-        async (call) => {
+        async (call, url) => {
           const restored = await call("doc_restore", { zoom: 1 });
           assert.deepEqual(restored.items, expected);
           assert.equal(restored.history.undo.length, 0);
+          await checkStyleExports(browser, call, url, t, restored, native, lang);
         },
         "design/stencils",
+        120000,
       );
       console.log(lang, native ? "GPU" : "SVG", "styles OK");
     }

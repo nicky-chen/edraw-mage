@@ -34,7 +34,7 @@ const fadeIdOf = (id: string) => `canvas-fade-${id}`;
 
 /**
  * 元素阴影的 SVG 滤镜，按种类三块（与引擎导出 `shadow_filter` 同一份结构，改那边要同步改这里）：
- * - 向外投影：一步 `feDropShadow`，滤镜区域按图形包围盒放宽（大阴影不被裁）。
+ * - 向外投影：轮廓副本单独偏移、模糊，滤镜区域按图形包围盒放宽（大阴影不被裁）。
  * - 内阴影：图形剪影模糊、朝偏移方向挪开，再用原图形减出贴内侧的一圈，染阴影色裁回去。
  * - 透视阴影：只做模糊（压扁与错开在副本的变换上）；区域按绝对坐标给，很扁的剪影按
  *   百分比会被裁掉。
@@ -100,13 +100,8 @@ function ShadowFilter({ item }: { item: RenderItem }) {
       width="300%"
       height="300%"
     >
-      <feDropShadow
-        dx={shadow.offset_x}
-        dy={shadow.offset_y}
-        stdDeviation={shadow.blur / 2}
-        floodColor={shadow.color}
-        floodOpacity={shadow.opacity}
-      />
+      <feOffset dx={shadow.offset_x} dy={shadow.offset_y} />
+      <feGaussianBlur stdDeviation={shadow.blur / 2} />
     </filter>
   );
 }
@@ -256,7 +251,8 @@ export function ItemNode({
     strokeLinecap: item.line_cap ?? ("round" as const),
   };
   // 只对投影副本做模糊。图片本身保持清晰，剪影不参与拾取。
-  const projection = item.path && item.perspective && item.shadow && (
+  const inner = item.shadow?.shadow_kind === "inner";
+  const projection = item.path && item.shadow && !inner && (item.perspective ? (
     <g
       pointerEvents="none"
       transform={`translate(${item.x} ${item.y})`}
@@ -274,7 +270,16 @@ export function ItemNode({
         />
       </g>
     </g>
-  );
+  ) : (
+    <g
+      pointerEvents="none"
+      transform={`translate(${item.x} ${item.y})`}
+      filter={`url(#${shadowFilterId(item.id)})`}
+    >
+      <path d={item.path} fill={item.shadow.color} fillOpacity={item.shadow.opacity}
+        stroke="none" transform={itemLocalTransform(item, true)} />
+    </g>
+  ));
   if (item.kind === "image") {
     // 图片：位图 + 边框（没有填充、没有文字），见 ImageNode
     return (
@@ -285,7 +290,7 @@ export function ItemNode({
           item={item}
           shapeTransform={shapeTransform}
           localTransform={itemLocalTransform(item, true)}
-          shadowFilter={item.shadow && !item.perspective ? shadowFilterId(item.id) : null}
+          shadowFilter={inner ? shadowFilterId(item.id) : null}
         />
         {showMeta && <MetaBadges item={item} zoom={zoom} showNote={showNote} />}
       </g>
@@ -333,18 +338,18 @@ export function ItemNode({
       )}
       {item.kind === "text" && <rect data-text-box {...boxProps} />}
       {projection}
-      {item.path && item.shadow && !item.perspective && (
-        // 向外投影 / 内阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图形旋转
+      {item.path && inner && (
+        // 内阴影：滤镜挂在外层组上（坐标系只平移、不旋转），投影方向不随图形旋转
         <g transform={`translate(${item.x} ${item.y})`} filter={`url(#${shadowFilterId(item.id)})`}>
           <path {...pathProps} transform={itemLocalTransform(item, true)} />
           {outline(itemLocalTransform(item, true))}
         </g>
       )}
-      {item.path && (!item.shadow || item.perspective) && (
-        // 没有阴影，或阴影已经画在透视副本上：图形自己照常画（位移写在路径上）
+      {item.path && !inner && (
+        // 没有阴影，或阴影已经画在投影副本上：图形自己照常画（位移写在路径上）
         <path {...pathProps} transform={shapeTransform} />
       )}
-      {(!item.shadow || item.perspective || !item.path) && outline(item.kind === "text" ? textTransform : shapeTransform)}
+      {(!inner || !item.path) && outline(item.kind === "text" ? textTransform : shapeTransform)}
       {/* 形状的细节线（分隔线、折角）：只描边，跟随图形的位移、旋转与镜像 */}
       {item.photo_rect && <CardImage item={item} transform={shapeTransform} />}
       {item.detail_path && (
