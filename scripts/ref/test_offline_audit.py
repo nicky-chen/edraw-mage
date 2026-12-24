@@ -58,6 +58,30 @@ class FeatureIndex(unittest.TestCase):
         self.assertEqual(results, expected)
         self.assertEqual(len(results), 172)
 
+    def test_panel_results_follow_the_audit_and_link_registered_regressions(self):
+        report = (ROOT / "OFFLINE_AUDIT.md").read_text(encoding="utf-8")
+        scope = report.split("## 交叉核对与二级缺口", 1)[1].split("## 地图源码", 1)[0]
+        expected = re.findall(r"^\| (.+?)，[^|]+ \|", scope, re.M)
+        self.assertEqual(len(expected), 18)
+        smoke = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["scripts"]["smoke"]
+        registered = set(smoke.split(" && "))
+        rows = report.split('<a id="panel-results"></a>', 1)[1].split("\n## ", 2)[1]
+        results = []
+        for row in rows.split("|---|---|---|---|", 1)[1].splitlines():
+            if not row.startswith("| "):
+                continue
+            name, action, edge, links = row[2:-2].split(" | ")
+            results.append(name)
+            with self.subTest(panel=name):
+                for field in (action, edge):
+                    self.assertNotIn(field.strip(), ("", "—", "待验", "通过"))
+                for link in links.split("、"):
+                    match = re.fullmatch(r"\[([\w-]+)\]\((scripts/smoke/\1\.mjs)\)", link)
+                    self.assertIsNotNone(match, link)
+                    self.assertTrue((ROOT / match[2]).is_file(), match[2])
+                    self.assertTrue("node " + match[2] in registered, match[2])
+        self.assertEqual(results, expected)
+
     def test_delivery_plan_tracks_original_scope_and_evidence(self):
         plan = (ROOT / "ACCEPTANCE.md").read_text(encoding="utf-8")
         record = (ROOT / "IMPLEMENTATION.md").read_text(encoding="utf-8")

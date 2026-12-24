@@ -72,7 +72,14 @@ try {
           const editor = viewport.locator("[contenteditable=true]");
           const band = p.getByRole("group", { name: t.library.colorStrip, exact: true });
           const chip = band.getByRole("button", { name: /^#[0-9a-f]{6}$/i }).first();
+          // WebKit 导航会中断上一场景仍在读回的 GPU 帧，先等新画面与请求完成。
+          const settle = async () => {
+            if (!native || p.url() === "about:blank") return;
+            await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+            await p.waitForLoadState("networkidle");
+          };
           const open = async (...ids) => {
+            await settle();
             const scene = await run("selection_set", { ids });
             await p.goto(url);
             await p.locator('[data-doc-id="' + doc.id + '"]').click();
@@ -85,6 +92,26 @@ try {
               .first()
               .waitFor();
             await viewport.focus();
+            const total = scene.items.length;
+            const lines = scene.items.filter((i) => i.kind === "connector").length;
+            const label = (key) => t.interaction[key]
+              .replace("{{selected}}", ids.length)
+              .replace("{{total}}", total)
+              .replace("{{objects}}", total - lines)
+              .replace("{{lines}}", lines);
+            const count = p.getByTitle(label("total") + " · " + label("breakdown"), { exact: true });
+            await count.waitFor();
+            assert.equal(await count.textContent(),
+              ids.length > 1 ? label("selected") : t.status.shapeCount + ": " + (total - lines));
+            const number = p.getByTitle(t.status.shapeId, { exact: true });
+            if (ids.length === 1) {
+              const serial = scene.items.find((item) => item.id === ids[0]).shape_number;
+              assert(Number.isInteger(serial));
+              assert.equal(await number.textContent(), t.status.shapeId + ": " + serial);
+              assert(await number.isVisible());
+            } else {
+              assert.equal(await number.count(), 0);
+            }
             return scene;
           };
           const check = async (before, after) => {
@@ -150,9 +177,10 @@ try {
               );
           await check(mixed, changed);
           assert.equal(writes.length, 2);
+          await settle();
           assert.deepEqual(errors, []);
           await p.close();
-          console.log(lang, native ? "GPU" : "SVG", "style permissions OK");
+          console.log(lang, native ? "GPU" : "SVG", "status counts, shape ID and style permissions OK");
         },
         undefined,
         120000,
