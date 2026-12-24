@@ -9276,6 +9276,10 @@ describe("Mermaid绘图", () => {
     // 插入没被调用
     expect(mocks.mermaidInsert).not.toHaveBeenCalled();
 
+    const field = within(dialog).getByRole("textbox", { name: "Mermaid 代码" }) as HTMLTextAreaElement;
+    fireEvent.click(within(alert).getByRole("button"));
+    expect(field).toHaveFocus();
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(field.value.split("\n")[2]);
     // 改好代码：下一次解析通过，问题消失、插入可用
     mocks.mermaidParse.mockImplementation(() => Promise.resolve(parseResult()));
     const code = within(dialog).getByRole("textbox", { name: "Mermaid 代码" });

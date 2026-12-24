@@ -13,6 +13,7 @@ mod relations;
 use super::layered as layout;
 mod sequence;
 mod source;
+mod styles;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

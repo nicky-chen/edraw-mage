@@ -51,33 +51,35 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
   const [inserting, setInserting] = useState(false);
   /** 代码区的滚动位置：行号跟着滚。 */
   const [scrollTop, setScrollTop] = useState(0);
-  // 先发的请求后到时不能盖掉新结果：只认最后一次
-  const request = useRef(0);
+  const editor = useRef<HTMLTextAreaElement>(null);
 
+  // 切换代码或关闭时，丢弃上一轮尚未返回的解析结果。
   useEffect(() => {
     if (!open) return;
-    request.current += 1;
-    const seq = request.current;
+    let active = true;
     const timer = window.setTimeout(() => {
       parse({ code })
         .then((next) => {
-          if (seq !== request.current) return;
+          if (!active) return;
           setResult(next);
           setParsed(code);
           setError(null);
         })
         .catch((err: unknown) => {
-          if (seq !== request.current) return;
+          if (!active) return;
           setResult(null);
           setParsed(null);
           setError(err instanceof Error ? err.message : String(err));
         });
     }, PARSE_DELAY_MS);
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [open, code, parse]);
 
   if (!open) return null;
-  const issues = result?.issues ?? [];
+  const issues = parsed === code ? result?.issues ?? [] : [];
   const preview = result?.preview ?? null;
   const ready = parsed === code && issues.length === 0 && preview !== null && !inserting;
 
@@ -91,7 +93,21 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
       .finally(() => setInserting(false));
   };
 
-  const lines = code.split("\n").length;
+  const rows = code.split("\n");
+  const lines = rows.length;
+  function locate(line: number) {
+    const node = editor.current;
+    if (!node || line < 1 || line > lines) return;
+    let start = 0;
+    for (let i = 0; i < line - 1; i++) start += rows[i].length + 1;
+    node.focus();
+    node.setSelectionRange(start, start + rows[line - 1].length);
+    const height = parseFloat(getComputedStyle(node).lineHeight);
+    if (Number.isFinite(height)) {
+      node.scrollTop = Math.max(0, (line - 0.5) * height - node.clientHeight / 2);
+      setScrollTop(node.scrollTop);
+    }
+  }
   return (
     <Modal title={t("mermaid.title")} onClose={onClose} className="h-dialog-h w-dialog-w">
       <div className="flex min-h-0 flex-1 gap-3 px-4 py-3">
@@ -135,12 +151,16 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
             </div>
             <textarea
               key={sample}
+              ref={editor}
               disabled={inserting}
               aria-label={t("mermaid.code")}
               value={code}
               spellCheck={false}
               wrap="off"
-              onChange={(event) => setCode(event.currentTarget.value)}
+              onChange={(event) => {
+                setCode(event.currentTarget.value);
+                setError(null);
+              }}
               onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
               className="min-h-0 min-w-0 flex-1 resize-none bg-background px-2 py-2 font-mono text-xs leading-5 text-foreground outline-none"
             />
@@ -149,7 +169,13 @@ export function MermaidDialog({ open, onClose, parse, insert }: MermaidDialogPro
             <ul role="alert" className="max-h-24 shrink-0 overflow-y-auto text-xs text-destructive">
               {issues.map((issue, index) => (
                 <li key={`${issue.line}-${index}`}>
-                  {t("mermaid.issue", { line: issue.line, message: issue.message })}
+                  <button
+                    type="button"
+                    className="w-full rounded-sm px-1 py-1 text-left hover:bg-menu-hover hover:underline focus-visible:outline-primary"
+                    onClick={() => locate(issue.line)}
+                  >
+                    {t("mermaid.issue", { line: issue.line, message: issue.message })}
+                  </button>
                 </li>
               ))}
             </ul>

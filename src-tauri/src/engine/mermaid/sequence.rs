@@ -192,6 +192,7 @@ impl Builder<'_> {
         }
         let text = source::label(alias);
         let node = Node {
+            paint: Default::default(),
             text: text.clone(),
             shape: ShapeKind::Terminator,
             flip_h: false,

@@ -65,6 +65,7 @@ impl Diagram<'_> {
             (ShapeKind::Rectangle, id.to_owned())
         };
         self.graph.nodes.push(Node {
+            paint: Default::default(),
             text,
             shape,
             flip_h: false,

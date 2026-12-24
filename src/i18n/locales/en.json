@@ -1673,7 +1673,7 @@
     "insert": "Insert",
     "empty": "Write Mermaid code on the left; the preview appears here",
     "issue": "Line {{line}}: {{message}}",
-    "sample": "flowchart TD\n  start([Start]) --> input[Enter order]\n  input --> check{In stock?}\n  check -->|yes| pay[Charge]\n  check -->|no| notify(Notify backorder)\n  pay --> ship[Ship]\n  notify --> done([End])\n  ship --> done"
+    "sample": "flowchart TD\n  start([Start]) --> input[Enter order]\n  input --> check{In stock?}\n  check -->|yes| pay[Charge]\n  check -->|no| notify(Notify backorder)\n  pay --> ship[Ship]\n  notify --> done([End])\n  ship --> done\n  classDef terminal fill:#e3f3ff,stroke:#2675b4,color:#144973\n  class start,done terminal\n  style check fill:#fff3d5,stroke:#ad6710\n  linkStyle 3 stroke:#b34832,stroke-width:2px"
   },
   "table": {
     "layout": "Layout",

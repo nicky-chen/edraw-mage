@@ -1673,7 +1673,7 @@
     "insert": "插入",
     "empty": "在左邊寫 Mermaid 程式碼，右邊會顯示預覽",
     "issue": "第 {{line}} 行：{{message}}",
-    "sample": "flowchart TD\n  start([開始]) --> input[輸入訂單]\n  input --> check{庫存充足?}\n  check -->|是| pay[扣款]\n  check -->|否| notify(發送缺貨通知)\n  pay --> ship[發貨]\n  notify --> done([結束])\n  ship --> done"
+    "sample": "flowchart TD\n  start([開始]) --> input[輸入訂單]\n  input --> check{庫存充足?}\n  check -->|是| pay[扣款]\n  check -->|否| notify(發送缺貨通知)\n  pay --> ship[發貨]\n  notify --> done([結束])\n  ship --> done\n  classDef terminal fill:#e3f3ff,stroke:#2675b4,color:#144973\n  class start,done terminal\n  style check fill:#fff3d5,stroke:#ad6710\n  linkStyle 3 stroke:#b34832,stroke-width:2px"
   },
   "table": {
     "layout": "結構",

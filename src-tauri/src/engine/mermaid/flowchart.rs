@@ -5,9 +5,9 @@
 //! - 子图：当复合节点参与上一层的布局（排出来是一个整体，不与外面的节点交错），画成带标题的容器框；
 //! - 解析不了的那一句报成带行号的问题并跳过，其余的照画。
 //!
-//! 样式指令（`style` / `classDef` / `class` / `linkStyle` / `click`）认得但不画：它们只管外观与交互，
-//! 不影响图的结构。
+//! 先收集样式，节点注册完再应用。点击指令不执行。
 
+use super::styles::{Paint, Rules};
 use std::collections::HashMap;
 
 use super::layout;
@@ -41,6 +41,7 @@ const MAX_CLUSTERS: usize = 60;
 
 /// 一个节点。
 pub(super) struct Node {
+    pub paint: Paint,
     pub text: String,
     pub shape: ShapeKind,
     pub flip_h: bool,
@@ -67,6 +68,7 @@ pub(super) struct Cluster {
 
 /// 解析出来的图。`clusters[0]` 是顶层（没有框、跟着图头的方向）。
 pub(super) struct Graph {
+    rules: Rules,
     pub direction: Direction,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
@@ -100,6 +102,7 @@ pub(super) fn parse(
 ) -> Graph {
     let mut parser = Parser {
         graph: Graph {
+            rules: Rules::default(),
             direction,
             nodes: Vec::new(),
             edges: Vec::new(),
@@ -129,6 +132,9 @@ pub(super) fn parse(
             parser.graph.clusters[index].title
         ));
     }
+    for (id, index) in parser.by_id {
+        parser.graph.nodes[index].paint = parser.graph.rules.node(&id);
+    }
     parser.graph
 }
 
@@ -143,7 +149,8 @@ impl<'a> Parser<'a> {
     fn statement(&mut self, text: &str) {
         let text = text.trim();
         let (word, rest) = source::split_word(text);
-        match word.to_ascii_lowercase().as_str() {
+        let keyword = word.to_ascii_lowercase();
+        match keyword.as_str() {
             "subgraph" => {
                 self.open_subgraph(rest);
                 return;
@@ -169,10 +176,13 @@ impl<'a> Parser<'a> {
                 }
                 return;
             }
-            // 样式与交互指令：认得，不画。后面跟的是连线就是名字恰好相同的节点
+            // 后面跟的是连线就是名字恰好相同的节点
             "style" | "classdef" | "class" | "linkstyle" | "click"
                 if !rest.starts_with(['-', '=', '<']) =>
             {
+                if keyword != "click" {
+                    self.graph.rules.read(&keyword, rest);
+                }
                 return;
             }
             _ => {}
@@ -271,17 +281,29 @@ impl<'a> Parser<'a> {
         if id.is_empty() {
             return Err(format!("无法识别的语句「{text}」"));
         }
-        *at = skip_class(text, *at);
+        self.read_classes(text, id, at);
         let shape = if matches!(char_at(text, *at), Some('(' | '[' | '{' | '>')) {
             let Some(spec) = parse_shape(text, *at) else {
                 return Err(format!("节点「{id}」的形状写法不对：{}", &text[start..]));
             };
-            *at = skip_class(text, spec.end);
+            *at = spec.end;
+            self.read_classes(text, id, at);
             Some(spec)
         } else {
             None
         };
         Ok(self.register(id, shape))
+    }
+
+    fn read_classes(&mut self, text: &str, id: &str, at: &mut usize) {
+        while text[*at..].starts_with(":::") {
+            *at += 3;
+            let start = *at;
+            while !id_end_at(text, *at) {
+                *at += char_at(text, *at).map_or(0, char::len_utf8);
+            }
+            self.graph.rules.assign(id, &text[start..*at]);
+        }
     }
 
     /// 按标识找节点；第一次出现时建一个（文字就是标识、矩形、属于当前的子图）。带形状的写法
@@ -311,6 +333,7 @@ impl<'a> Parser<'a> {
             end: 0,
         });
         self.graph.nodes.push(Node {
+            paint: Paint::default(),
             text: spec.text,
             shape: spec.kind,
             flip_h: spec.flip_h,
@@ -361,16 +384,6 @@ fn id_end_at(s: &str, at: usize) -> bool {
         Some(c) => c.is_whitespace() || "&([{>|=<".contains(c),
         None => true,
     }
-}
-
-/// 跳过 `:::类名`（样式类，不画）。
-fn skip_class(s: &str, mut at: usize) -> usize {
-    if s[at..].starts_with(":::") {
-        at = take_while(s, at + 3, |c| {
-            !c.is_whitespace() && !matches!(c, '&' | '-' | '<' | '=')
-        });
-    }
-    at
 }
 
 struct ShapeSpec {
@@ -638,7 +651,7 @@ pub(super) fn compile(
     let sizes: Vec<(f64, f64)> = graph
         .nodes
         .iter()
-        .map(|node| node_size(node, measurer, &style.text))
+        .map(|node| node_size(node, measurer, &node.paint.text(&style.text)))
         .collect();
     let titles: Vec<(f64, f64)> = graph
         .clusters
@@ -723,15 +736,17 @@ pub(super) fn compile(
                 shape.style.fill.color = Some(style.fill_color.clone());
             }
             shape.style.stroke.color = style.stroke_color.clone();
+            node.paint.shape(&mut shape);
             shape.text = (!node.text.is_empty())
-                .then(|| TextProps::new(node.text.clone(), style.text.clone()));
+                .then(|| TextProps::new(node.text.clone(), node.paint.text(&style.text)));
             shape
         })
         .collect();
     let ids: Vec<String> = shapes.iter().map(|shape| shape.base.id.clone()).collect();
     elements.extend(shapes.iter().cloned().map(Element::Shape));
     // 连线最后：压在节点与子图的框上面，标注不被盖住
-    for (edge, &scope) in graph.edges.iter().zip(&scopes) {
+    for (index, (edge, &scope)) in graph.edges.iter().zip(&scopes).enumerate() {
+        let paint = graph.rules.link(index);
         let (from, to) = (&shapes[edge.from], &shapes[edge.to]);
         let direction = effective_direction(graph, scope).unwrap_or(graph.direction);
         let (start, end) = choose_ports(from, to, direction);
@@ -747,9 +762,9 @@ pub(super) fn compile(
                 port: PortRef::Index { index: end },
             },
             waypoints: Vec::new(),
-            style: edge.line.clone(),
+            style: paint.line(&edge.line),
             text: (!edge.label.is_empty())
-                .then(|| TextProps::new(edge.label.clone(), style.text.clone())),
+                .then(|| TextProps::new(edge.label.clone(), paint.text(&style.text))),
             avoid: true,
             added: None,
             lane_divider: None,
@@ -1207,16 +1222,76 @@ mod tests {
     }
 
     #[test]
-    fn style_directives_are_recognized_but_not_drawn() {
+    fn style_directives_bind_even_before_the_nodes_and_links() {
         let (elements, issues) = build(
             "flowchart TD\n  classDef red fill:#f00\n  style A fill:#f00\n  class A red\n  click A \"alert('x')\"\n  linkStyle 0 stroke:#f00\n  A --> B\n",
         );
         assert!(issues.is_empty(), "{issues:?}");
         assert_eq!(connectors(&elements).len(), 1);
+        assert_eq!(
+            node_of(&elements, "A").style.fill.color.as_deref(),
+            Some("#ff0000")
+        );
+        assert_eq!(connectors(&elements)[0].style.color, "#ff0000");
         // 名字恰好叫 classDef / style 的节点照常解析
         let (elements, issues) = build("flowchart TD\n  style[样式] --> B\n");
         assert!(issues.is_empty(), "{issues:?}");
         assert_eq!(shapes(&elements).len(), 2);
+    }
+
+    #[test]
+    fn classes_and_direct_overrides_are_applied_before_measuring() {
+        let (elements, issues) = build(
+            "flowchart LR\nstyle A fill:#FAC,stroke-width:4px\nA[订单]:::is-new-->B:::is-new[发货]-->C[收货]\nclass B,C active\nclassDef default fill:#def,stroke:#258,color:#123\nclassDef is-new font-size:32px,font-weight:bold,fill:#ffeedd\nclassDef active font-style:italic\nstyle C fill:none",
+        );
+        assert!(issues.is_empty(), "{issues:?}");
+        let a = node_of(&elements, "订单");
+        let b = node_of(&elements, "发货");
+        let c = node_of(&elements, "收货");
+        assert_eq!(a.style.fill.color.as_deref(), Some("#ffaacc"));
+        assert_eq!(a.style.stroke.width, 3.0);
+        assert_eq!(a.style.stroke.color, "#225588");
+        assert_eq!(b.style.fill.color.as_deref(), Some("#ffeedd"));
+        assert_eq!(c.style.fill.kind, FillKind::None);
+        assert!(b.base.height > c.base.height);
+        let text = b.text.unwrap().style;
+        assert_eq!(text.font_size, 24.0);
+        assert_eq!(text.color, "#112233");
+        assert!(text.bold && text.italic);
+    }
+
+    #[test]
+    fn link_indices_follow_declaration_order_and_keep_endpoints() {
+        let (elements,issues) = build(
+            "graph TD\nA -->|出库| B --> C --> D\nlinkStyle default stroke:#999,stroke-width:2pt\nlinkStyle 0,2 stroke:#017,stroke-dasharray:5 3,color:#235\nlinkStyle 2 stroke-width:4px",
+        );
+        assert!(issues.is_empty(), "{issues:?}");
+        let lines = connectors(&elements);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].style.dash, DashStyle::Dash);
+        assert_eq!(lines[0].text.as_ref().unwrap().style.color, "#223355");
+        assert_eq!(lines[0].style.width, 2.0);
+        assert_eq!(lines[1].style.color, "#999999");
+        assert_eq!(lines[2].style.width, 3.0);
+        assert_eq!(lines[2].style.color, "#001177");
+        assert!(lines
+            .iter()
+            .all(|c| matches!(c.start, Endpoint::Port { .. })
+                && matches!(c.end, Endpoint::Port { .. })));
+    }
+
+    #[test]
+    fn invalid_values_do_not_replace_valid_class_defaults() {
+        let (elements,issues)=build("flowchart TD\nA-->B\nclassDef default fill:#abc,stroke-width:3pt\nstyle A fill:url(x),stroke-width:NaN,font-size:1e40pt\nlinkStyle 9 stroke:#123");
+        assert!(issues.is_empty(), "{issues:?}");
+        let a = node_of(&elements, "A");
+        assert_eq!(a.style.fill.color.as_deref(), Some("#aabbcc"));
+        assert_eq!(a.style.stroke.width, 3.0);
+        assert_eq!(
+            a.text.unwrap().style.font_size,
+            MermaidStyle::default().text.font_size
+        );
+        assert_eq!(connectors(&elements).len(), 1);
     }
 
     #[test]
