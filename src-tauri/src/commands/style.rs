@@ -558,13 +558,17 @@ pub fn handle_text_style_set(
             })
             .collect()
     };
-    if refits_text(&req) {
+    let refit = refits_text(&req);
+    if refit {
         fit_to_text(&state.fonts, &mut updated);
     }
     {
-        let editor = editor_of_mut(state)?;
+        let (editor, fonts) = super::editor_with_fonts(state)?;
         let page = active_page(editor)?;
-        let change = ops::update_elements(page, &updated)?;
+        let mut change = ops::update_elements(page, &updated)?;
+        if refit {
+            change = fit_table_rows(fonts, page, change);
+        }
         commit_change_as(editor, change, None, HistoryKind::TextStyle)?;
     }
     commit_autosave(state)?;
@@ -659,6 +663,8 @@ pub(super) fn fit_to_text(measurer: &dyn TextMeasurer, updated: &mut [Element]) 
                     fit_box(text, extent);
                 }
             }
+            // 表格在整批文字修改完成后统一调行高，不能改变单格的位置或高度。
+            Element::Shape(shape) if shape.table_cell.is_some() => {}
             Element::Shape(shape) => {
                 if let Some(height) = shape_height_for_text(measurer, shape) {
                     grow_shape(shape, height);
@@ -667,6 +673,14 @@ pub(super) fn fit_to_text(measurer: &dyn TextMeasurer, updated: &mut [Element]) 
             Element::Connector(_) => {}
         }
     }
+}
+
+pub(super) fn fit_table_rows(
+    measurer: &dyn TextMeasurer,
+    page: &Page,
+    change: ops::ChangeSet,
+) -> ops::ChangeSet {
+    crate::engine::table::fit_rows(page, change, |cell| shape_height_for_text(measurer, cell))
 }
 
 /// 图形开了「根据文字调整」、文字装不下时装下文字块所需的高度（pt）；不需要长高返回 `None`。
@@ -682,6 +696,9 @@ fn shape_height_for_text(measurer: &dyn TextMeasurer, shape: &ShapeElement) -> O
     let block = render::text_block_height(measurer, text, area_width);
     let needed = if shape.text_frame.is_some() && area_height > 0.0 {
         block * base.height / area_height
+    } else if shape.table_cell.is_some() {
+        // 文字区可能因零内边距而比单元格大，扣回排版默认留白。
+        block + base.height - area_height
     } else {
         block + (base.height - area_height).max(0.0)
     };
@@ -830,8 +847,9 @@ pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppR
     };
     fit_to_text(&state.fonts, &mut updated);
     {
-        let editor = editor_of_mut(state)?;
-        let change = ops::update_elements(active_page(editor)?, &updated)?;
+        let (editor, fonts) = super::editor_with_fonts(state)?;
+        let page = active_page(editor)?;
+        let change = fit_table_rows(fonts, page, ops::update_elements(page, &updated)?);
         // 格式刷与改样式同形（填充、线条、文字格式一起换）：种类由命令给
         commit_change_as(editor, change, None, HistoryKind::StyleCopy)?;
     }
@@ -984,29 +1002,8 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
             return scene_snapshot(state, zoom);
         }
     }
-    // 按内容定高：先量出新高度（只读），和内容一起提交
-    let fitted = {
-        let editor = state
-            .editor
-            .as_ref()
-            .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
-        match find(editor)? {
-            item if !allows_auto_height(&item) => None,
-            Element::Text(text) if !empty && text.text.auto_fit == AutoFit::ResizeShape => {
-                let mut props = text.text.clone();
-                props.content = content.to_string();
-                Some(Fit::TextBox(box_extent(&state.fonts, &props, &text.base)))
-            }
-            Element::Shape(shape) if !empty => {
-                let mut next = shape.clone();
-                set_text(&mut next.text, content, &text_defaults);
-                shape_height_for_text(&state.fonts, &next).map(Fit::Shape)
-            }
-            _ => None,
-        }
-    };
     {
-        let editor = editor_of_mut(state)?;
+        let (editor, fonts) = super::editor_with_fonts(state)?;
         let page = active_page(editor)?.clone();
         let element = find(editor)?;
         let change = if empty {
@@ -1043,33 +1040,22 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
             match &mut updated {
                 Element::Shape(shape) => {
                     set_text(&mut shape.text, content, &text_defaults);
-                    if let Some(Fit::Shape(height)) = fitted {
-                        grow_shape(shape, height);
-                    }
                 }
                 Element::Connector(connector) => {
                     set_text(&mut connector.text, content, &text_defaults)
                 }
                 Element::Text(text) => {
                     text.text.content = content.to_string();
-                    if let Some(Fit::TextBox(height)) = fitted {
-                        fit_box(text, height);
-                    }
                 }
                 Element::Image(_) => {}
             }
-            ops::update_elements(&page, &[updated])?
+            fit_to_text(fonts, std::slice::from_mut(&mut updated));
+            fit_table_rows(fonts, &page, ops::update_elements(&page, &[updated])?)
         };
         commit_change(editor, change, None)?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
-}
-
-/// 提交文字后要跟着改的那个高度。
-enum Fit {
-    TextBox(f64),
-    Shape(f64),
 }
 
 /// 竖排文本框按列数定宽，横排文本框按行数定高。

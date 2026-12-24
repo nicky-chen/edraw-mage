@@ -171,6 +171,15 @@ pub(crate) fn editor_of_mut(state: &mut EngineState) -> AppResult<&mut Editor> {
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))
 }
 
+/// 同一笔编辑需要在提交前按文档字体量取文字。
+fn editor_with_fonts(state: &mut EngineState) -> AppResult<(&mut Editor, &dyn TextMeasurer)> {
+    let editor = state
+        .editor
+        .as_mut()
+        .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
+    Ok((editor, &state.fonts))
+}
+
 /// 当前活动页。
 pub(crate) fn active_page(editor: &Editor) -> AppResult<&Page> {
     editor

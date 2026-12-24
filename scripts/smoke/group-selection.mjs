@@ -159,15 +159,42 @@ try {
       assert.deepEqual(positions(moved).slice(0, 4), positions(one).slice(0, 4));
       const undone = await key("undo", mod + "+z");
       assert.deepEqual(positions(undone), positions(grid));
-      // 撤销整表拖动后选回整表，嵌套单击右下格。
+      // 对单格启用文字增高，实际输入多行。相邻格一起增高，下面的行仍可继续编辑。
+      const a1 = grid.items[4];
+      await select(a1, [a1.id], "selection_set");
+      await p.getByRole("button", { name: "文本更多选项" }).click();
+      const fitted = await act("text_style_set", () =>
+        p.getByText("根据文字调整文本框大小", { exact: true }).click(),
+      );
+      assert.equal(fitted.items[4].auto_fit, "resize_shape");
+      await p.mouse.dblclick(...(await point(a1)));
+      const editor = p.getByRole("textbox", { name: "文字编辑" });
+      await editor.fill("第一行\n第二行\n第三行\n第四行\n第五行\n第六行");
+      const typed = await key("text_commit", "Escape");
+      const [left, right, below] = typed.items.slice(4);
+      assert(left.height > a1.height);
+      assert.equal(right.height, left.height);
+      assert(Math.abs(left.y - a1.y) < 1e-6);
+      assert(Math.abs(below.y - left.y - left.height) < 1e-6);
+      await p.getByRole("button", { name: "编辑表格", exact: true }).click();
+      const afterTyping = await act("arrange", () =>
+        p.getByRole("button", { name: "下方插入行", exact: true }).click(),
+      );
+      assert.equal(afterTyping.items.length, 10);
+      await p.keyboard.press("Escape");
+      assert.deepEqual((await key("undo", mod + "+z")).items, typed.items);
+      assert.deepEqual((await key("undo", mod + "+z")).items, fitted.items);
+      const beforeGrouping = await key("undo", mod + "+z");
+      assert.deepEqual(beforeGrouping.items, grid.items);
+      // 选择右下格验证整表排列。
       const b2 = grid.items[7];
-      await select(b2, [b2.id], "selection_set");
+      await select(b2, [b2.id]);
       const button = (name) => p.getByRole("button", { name, exact: true });
       assert(await button("组合").isDisabled());
       for (const shortcut of ["+g", "+Shift+g"]) {
         const guarded = await key("arrange", mod + shortcut);
         assert.deepEqual(guarded.items, grid.items);
-        assert.deepEqual(guarded.history, undone.history);
+        assert.deepEqual(guarded.history, beforeGrouping.history);
       }
       await button("大小").click();
       await p.getByRole("combobox", { name: "单位", exact: true }).selectOption("pt");
@@ -230,7 +257,7 @@ try {
       console.log(
         process.env.EM_BROWSER,
         native ? "GPU" : "SVG",
-        "组内选择、整组与单体拖动、微调、撤销重做、取消、跨组收窄、表格变换、整体移动与局部剪贴通过",
+        "组内选择、整组与单体拖动、微调、撤销重做、取消、跨组收窄、表格文字增高、变换、整体移动与局部剪贴通过",
       );
     });
   }

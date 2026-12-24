@@ -10,6 +10,7 @@
 mod grid;
 mod selection;
 mod transform;
+pub(crate) use grid::fit_rows;
 pub use grid::{edit, CellSpan, TableAction};
 #[cfg(test)]
 pub use grid::{TableAggregate, TableFormat};

@@ -140,6 +140,25 @@ pub enum TableAction {
     },
 }
 
+impl TableAction {
+    pub(crate) fn refits_text(&self) -> bool {
+        matches!(
+            self,
+            Self::Write { .. }
+                | Self::Paste { .. }
+                | Self::Merge { .. }
+                | Self::Aggregate { .. }
+                | Self::Format {
+                    mode: TableFormat::PadNone
+                        | TableFormat::PadNarrow
+                        | TableFormat::PadNormal
+                        | TableFormat::PadWide,
+                    ..
+                }
+        )
+    }
+}
+
 fn invalid() -> AppError {
     AppError::InvalidInput(
         "请选中完整、未锁定且各单元格方向一致的表格，并检查行列范围和合并区域".into(),
@@ -712,4 +731,64 @@ pub fn edit(
     let mut grid = Grid::read(page, selected, group)?;
     grid.apply(action)?;
     grid.finish(page, group)
+}
+
+/// 按修改后的文字和格子跨度统一增高。只在确有溢出时构造编辑后的网格，
+/// 因此粘贴时新加的行列、合并时删除的格子也会参加同一次排版。
+pub(crate) fn fit_rows(
+    page: &Page,
+    change: ops::ChangeSet,
+    measure: impl Fn(&ShapeElement) -> Option<f64>,
+) -> ops::ChangeSet {
+    let mut groups = HashMap::<&str, Vec<(usize, usize, f64)>>::new();
+    for item in &change.elements {
+        let Some(Element::Shape(cell)) = &item.after else {
+            continue;
+        };
+        let (Some(group), Some(span)) = (cell.base.group_id.as_deref(), &cell.table_cell) else {
+            continue;
+        };
+        // 粘贴扩表时，后续表格可能只改了堆叠下标。
+        if item.before == item.after {
+            continue;
+        }
+        if let Some(height) = measure(cell).filter(|h| h.is_finite()) {
+            let Some(end) = span.row.checked_add(span.heights.len()) else {
+                continue;
+            };
+            groups
+                .entry(group)
+                .or_default()
+                .push((end, span.row, height));
+        }
+    }
+    if groups.is_empty() {
+        return change;
+    }
+    let mut next = page.clone();
+    ops::apply_elements(&mut next.elements, &change.elements);
+    for (group, mut requirements) in groups {
+        let ids: Vec<_> = next
+            .elements
+            .iter()
+            .filter(|e| e.base().group_id.as_deref() == Some(group))
+            .map(|e| e.base().id.clone())
+            .collect();
+        let Ok(mut grid) = Grid::read(&next, &ids, group) else {
+            continue;
+        };
+        // 先处理终点靠上的单元格，跨行单元格只把实际缺口补在最后一行。
+        requirements.sort_unstable_by_key(|&(end, _, _)| end);
+        for (end, start, needed) in requirements {
+            let current: f64 = grid.heights[start..end].iter().sum();
+            if needed > current {
+                grid.heights[end - 1] += needed - current;
+            }
+        }
+        // 行高、比例或位置受保护时，保留原始文字修改，整表几何不动。
+        if let Ok(resized) = grid.finish(&next, group) {
+            ops::apply_elements(&mut next.elements, &resized.elements);
+        }
+    }
+    ops::diff_elements(&page.id, &page.elements, &next.elements)
 }

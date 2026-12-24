@@ -163,7 +163,11 @@ fn replace_in_page(
         .filter(|element| !layers::is_hidden(page, element))
         .filter_map(|element| replace_element(measurer, element, query, replacement, opts, None))
         .collect();
-    ops::update_elements(page, &updated)
+    Ok(super::style::fit_table_rows(
+        measurer,
+        page,
+        ops::update_elements(page, &updated)?,
+    ))
 }
 
 /// 替换全部页面：一次修改跨多页时用整页快照表达（一个 [`ChangeSet`] 里放多个页面变更），
@@ -174,45 +178,27 @@ fn replace_everywhere(
     query: &[char],
     replacement: &str,
     opts: Options,
-) -> ChangeSet {
-    let pages = doc
-        .pages
-        .iter()
-        .enumerate()
-        .filter_map(|(index, page)| {
-            let elements: Vec<Element> = page
-                .elements
-                .iter()
-                // 藏着的层里的文字看不见，也不替换：原样留着
-                .map(|element| {
-                    if layers::is_hidden(page, element) {
-                        element.clone()
-                    } else {
-                        replace_element(measurer, element, query, replacement, opts, None)
-                            .unwrap_or_else(|| element.clone())
-                    }
-                })
-                .collect();
-            if elements == page.elements {
-                return None;
-            }
-            Some(PageChange {
-                id: page.id.clone(),
-                before: Some(page.clone()),
-                after: Some(Page {
-                    elements,
-                    ..page.clone()
-                }),
-                before_index: Some(index),
-                after_index: Some(index),
-            })
-        })
-        .collect();
-    ChangeSet {
-        pages,
-        page_id: None,
-        elements: Vec::new(),
+) -> AppResult<ChangeSet> {
+    let mut pages = Vec::new();
+    for (index, page) in doc.pages.iter().enumerate() {
+        let change = replace_in_page(measurer, page, query, replacement, opts)?;
+        if change.elements.iter().all(|c| c.before == c.after) {
+            continue;
+        }
+        let mut after = page.clone();
+        ops::apply_elements(&mut after.elements, &change.elements);
+        pages.push(PageChange {
+            id: page.id.clone(),
+            before: Some(page.clone()),
+            after: Some(after),
+            before_index: Some(index),
+            after_index: Some(index),
+        });
     }
+    Ok(ChangeSet {
+        pages,
+        ..Default::default()
+    })
 }
 
 fn no_document() -> AppError {
@@ -314,7 +300,7 @@ pub fn handle_text_replace(
                     Some(start as usize),
                 )
                 .ok_or_else(|| AppError::NotFound("这一处文字已经变了，请重新查找".to_string()))?;
-                ops::update_elements(page, &[updated])?
+                super::style::fit_table_rows(fonts, page, ops::update_elements(page, &[updated])?)
             }
             ReplaceScope::Page => {
                 let index = editor.doc.active_page;
@@ -327,7 +313,7 @@ pub fn handle_text_replace(
                 )?
             }
             ReplaceScope::All => {
-                replace_everywhere(fonts, &editor.doc, &query, &req.replacement, opts)
+                replace_everywhere(fonts, &editor.doc, &query, &req.replacement, opts)?
             }
         };
         // 「全部替换」用整页快照，判出来只是编辑文字：这里是查找和替换里的替换

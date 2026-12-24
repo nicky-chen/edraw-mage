@@ -370,7 +370,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         check_photo(state, photo)?;
     }
     {
-        let editor = editor_of_mut(state)?;
+        let (editor, fonts) = super::editor_with_fonts(state)?;
         let page = active_page(editor)?;
         // 锁定之后选择集保留：功能区要据此显示「解除锁定」。锁定的东西不参与拖动 / 缩放 / 排列
         // （各命令只动未锁定的元素），选中框也不画缩放手柄
@@ -438,7 +438,12 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         } else {
             None
         };
-        let (change, merge_key) = plan_arrange(editor, page, req.action)?;
+        let fit_cells =
+            matches!(&req.action, ArrangeAction::Table { action, .. } if action.refits_text());
+        let (mut change, merge_key) = plan_arrange(editor, page, req.action)?;
+        if fit_cells {
+            change = super::style::fit_table_rows(fonts, page, change);
+        }
         let next_event = next_event.filter(|_| !change.is_empty());
         let inserted: Vec<_> = if boolean || select_first {
             change

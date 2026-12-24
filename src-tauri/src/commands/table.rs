@@ -308,6 +308,242 @@ mod tests {
         .unwrap()
     }
 
+    fn fit_text(state: &mut EngineState) -> SceneDto {
+        crate::commands::style::handle_text_style_set(
+            state,
+            crate::engine::dto::TextStyleRequest {
+                auto_fit: Some(crate::engine::model::AutoFit::ResizeShape),
+                style: Default::default(),
+                zoom: 1.,
+                wrap: None,
+            },
+        )
+        .unwrap()
+    }
+
+    fn write_cell(state: &mut EngineState, id: &str, content: &str) -> SceneDto {
+        crate::commands::style::handle_text_commit(
+            state,
+            crate::engine::dto::TextCommitRequest {
+                id: id.into(),
+                content: content.into(),
+                zoom: 1.,
+            },
+        )
+        .unwrap()
+    }
+
+    const LONG_VALUE: &str = "一\n二\n三\n四\n五\n六\n七\n八\n九\n十";
+
+    #[test]
+    fn automatic_row_height_keeps_the_anchor_and_undo_restores_all_cells() {
+        use table::TableAction::Insert;
+        for fit_first in [true, false] {
+            let mut state = state();
+            let grid = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+            let id = &grid.items[0].id;
+            state.editor.as_mut().unwrap().selection = vec![id.clone()];
+            let (before, after) = if fit_first {
+                (fit_text(&mut state), write_cell(&mut state, id, LONG_VALUE))
+            } else {
+                (write_cell(&mut state, id, LONG_VALUE), fit_text(&mut state))
+            };
+            let first = &after.items[0];
+            assert!(first.height > 36.);
+            assert_eq!(first.y, grid.items[0].y);
+            assert_eq!(after.items[1].height, first.height);
+            assert!((after.items[2].y - first.y - first.height).abs() < 1e-6);
+            assert_eq!(after.items[2].height, 36.);
+            assert_eq!(
+                handle_undo(&mut state, SceneRequest { zoom: 1. })
+                    .unwrap()
+                    .items,
+                before.items
+            );
+            assert_eq!(
+                handle_redo(&mut state, SceneRequest { zoom: 1. })
+                    .unwrap()
+                    .items,
+                after.items
+            );
+            let group = first.group_id.as_deref().unwrap();
+            edit_grid(
+                &mut state,
+                group,
+                Insert {
+                    column: false,
+                    index: 1,
+                },
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn merged_text_fills_only_the_missing_height_in_rotated_rows() {
+        use table::TableAction::{Merge, Split, Write};
+        let mut state = state();
+        let grid = handle_table_insert(
+            &mut state,
+            TableInsertRequest {
+                x: 200.,
+                y: 200.,
+                ..request(3, 2, false)
+            },
+        )
+        .unwrap();
+        let group = grid.items[0].group_id.as_deref().unwrap();
+        fit_text(&mut state);
+        edit_grid(
+            &mut state,
+            group,
+            Merge {
+                row: 0,
+                col: 0,
+                bottom: 1,
+                right: 0,
+            },
+        )
+        .unwrap();
+        arrange(
+            &mut state,
+            crate::engine::dto::ArrangeAction::SetRotation { degrees: 37. },
+        );
+        let scene = edit_grid(
+            &mut state,
+            group,
+            Write {
+                row: 0,
+                col: 0,
+                values: vec![
+                    vec![LONG_VALUE.into(), "一\n二\n三\n四".into()],
+                    vec![String::new(), "二".into()],
+                ],
+            },
+        )
+        .unwrap();
+        let cell = |row, col| {
+            scene
+                .items
+                .iter()
+                .find(|i| {
+                    i.table_cell
+                        .as_ref()
+                        .is_some_and(|s| (s.row, s.col) == (row, col))
+                })
+                .unwrap()
+        };
+        assert!(cell(0, 1).height > 36.);
+        assert!(cell(1, 1).height > 36.);
+        assert!((cell(0, 0).height - cell(0, 1).height - cell(1, 1).height).abs() < 1e-6);
+        assert_eq!(cell(2, 0).height, 36.);
+        let split = edit_grid(&mut state, group, Split { row: 0, col: 0 }).unwrap();
+        assert_eq!(split.items.len(), 6);
+        assert!(split.items.iter().all(|i| i.rotation == 37.));
+        for item in &split.items {
+            let row = item.table_cell.as_ref().unwrap().row;
+            assert!((item.height - cell(row, 1).height).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn row_grows_with_font_and_padding_but_does_not_shrink_on_clear() {
+        use crate::engine::dto::{TextStylePatch, TextStyleRequest};
+        let mut state = state();
+        let grid = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+        let first = &grid.items[0];
+        state.editor.as_mut().unwrap().selection = vec![first.id.clone()];
+        fit_text(&mut state);
+        write_cell(&mut state, &first.id, "一");
+        let styled = crate::commands::style::handle_text_style_set(
+            &mut state,
+            TextStyleRequest {
+                style: TextStylePatch {
+                    font_size: Some(48.),
+                    ..Default::default()
+                },
+                zoom: 1.,
+                auto_fit: None,
+                wrap: None,
+            },
+        )
+        .unwrap();
+        assert!(styled.items[0].height > 36.);
+        assert_eq!(styled.items[0].height, styled.items[1].height);
+        let padded = edit_grid(
+            &mut state,
+            first.group_id.as_deref().unwrap(),
+            table::TableAction::Format {
+                row: 0,
+                col: 0,
+                bottom: 0,
+                right: 0,
+                mode: table::TableFormat::PadWide,
+                color: String::new(),
+            },
+        )
+        .unwrap();
+        assert!((padded.items[0].height - styled.items[0].height - 8.).abs() < 1e-6);
+        assert_eq!(padded.items[0].height, padded.items[1].height);
+        let cleared = write_cell(&mut state, &first.id, "");
+        assert_eq!(cleared.items[0].height, padded.items[0].height);
+    }
+
+    #[test]
+    fn blocked_reflow_keeps_text_but_never_tears_the_grid() {
+        for (index, lock_height) in [(1, true), (2, false)] {
+            let mut state = state();
+            let grid = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+            fit_text(&mut state);
+            let Element::Shape(s) =
+                &mut state.editor.as_mut().unwrap().doc.pages[0].elements[index]
+            else {
+                panic!()
+            };
+            s.base.protection.height = lock_height;
+            s.base.protection.y = !lock_height;
+            let after = write_cell(&mut state, &grid.items[0].id, LONG_VALUE);
+            assert_eq!(after.items[0].raw_text.as_deref(), Some(LONG_VALUE));
+            for (a, b) in grid.items.iter().zip(after.items.iter()) {
+                assert_eq!((a.y, a.height), (b.y, b.height));
+            }
+        }
+    }
+
+    #[test]
+    fn replacements_in_all_scopes_keep_the_row_editable() {
+        use crate::engine::dto::{ReplaceScope, TextReplaceRequest};
+        for scope in [ReplaceScope::Current, ReplaceScope::Page, ReplaceScope::All] {
+            let mut state = state();
+            let grid = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+            fit_text(&mut state);
+            let id = &grid.items[0].id;
+            let original = write_cell(&mut state, id, "旧");
+            let after = crate::commands::text_find::handle_text_replace(
+                &mut state,
+                TextReplaceRequest {
+                    query: "旧".into(),
+                    replacement: LONG_VALUE.into(),
+                    scope,
+                    element_id: Some(id.clone()),
+                    start: Some(0),
+                    case_sensitive: false,
+                    whole_word: false,
+                    zoom: 1.,
+                },
+            )
+            .unwrap();
+            assert!(after.items[0].height > 36.);
+            assert_eq!(after.items[0].height, after.items[1].height);
+            assert_eq!(
+                handle_undo(&mut state, SceneRequest { zoom: 1. })
+                    .unwrap()
+                    .items,
+                original.items
+            );
+        }
+    }
+
     #[test]
     fn numeric_transform_preserves_merged_spans_and_rotation_center() {
         use crate::engine::dto::ArrangeAction::*;
