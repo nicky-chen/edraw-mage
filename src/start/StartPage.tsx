@@ -8,6 +8,7 @@ import {
   Fragment,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -372,10 +373,16 @@ export function StartPage({
   const [previewSet, setPreviewSet] = useState<CardItem[]>([]);
   const [personal, setPersonal] = useState(false);
   const personalSwitch = useRef<HTMLButtonElement>(null);
+  const personalTarget = useRef<boolean | null>(null);
   function switchPersonal(open: boolean) {
+    personalTarget.current = open;
     setPersonal(open);
-    requestAnimationFrame(() => personalSwitch.current?.focus());
   }
+  useLayoutEffect(() => {
+    if (personalTarget.current !== personal) return;
+    personalTarget.current = null;
+    personalSwitch.current?.focus();
+  }, [personal]);
   /** 正在打开的模板；null 表示没有在打开。 */
   const [previewId,setPreviewId] = useState<string | null>(null);
   const previewTrigger = useRef<HTMLButtonElement | null>(null);
@@ -477,16 +484,17 @@ export function StartPage({
     previewTrigger.current = button;
     setPreviewId(id);
   };
-  const closePreview = () => {
-    setPreviewId(null);
-    requestAnimationFrame(() => {
-      const trigger = previewTrigger.current;
-      const target = trigger?.isConnected ? trigger :
-        resultsRef.current?.querySelector<HTMLButtonElement>("button[data-template]") ??
-        document.querySelector<HTMLInputElement>('[data-view="start"] input[type="search"]');
-      target?.focus({ preventScroll: true });
-    });
-  };
+  const closePreview = () => setPreviewId(null);
+  // 卡片与弹窗在同一次提交里切换。不要在下一帧把已经移走的键盘焦点拉回来。
+  useLayoutEffect(() => {
+    const trigger = previewTrigger.current;
+    if (previewId || !trigger) return;
+    previewTrigger.current = null;
+    const target = trigger.isConnected ? trigger :
+      resultsRef.current?.querySelector<HTMLButtonElement>("button[data-template]:enabled") ??
+      document.querySelector<HTMLInputElement>('[data-view="start"] input[type="search"]');
+    target?.focus({ preventScroll: true });
+  }, [previewId]);
   useEffect(() => {
     if (!preview) return;
     const dialog = previewBar.current?.closest<HTMLElement>('[role="dialog"]');
@@ -505,7 +513,17 @@ export function StartPage({
         return;
       }
       // 放大图面自身可以滚动，不能把横向滚动误当作翻页。
-      if (active?.hasAttribute("data-preview-scroll") || e.shiftKey) return;
+      if (e.shiftKey) return;
+      if (active?.hasAttribute("data-preview-scroll")) {
+        const dx = e.key === "ArrowRight" ? 40 : e.key === "ArrowLeft" ? -40 : 0;
+        const dy = e.key === "ArrowDown" ? 40 : e.key === "ArrowUp" ? -40 : 0;
+        if (dx || dy) {
+          e.preventDefault();
+          active.scrollLeft += dx;
+          active.scrollTop += dy;
+        }
+        return;
+      }
       let next: string | undefined;
       switch (e.key) {
         case "Home": next = gallery.find(item => item.id !== compare?.id)?.id; break;
@@ -973,7 +991,7 @@ export function StartPage({
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3">
           <span aria-live="polite" className="min-w-0 flex-1 text-sm text-muted-foreground">{templateName(t,preview.id)} · {previewIndex + 1} / {gallery.length}<span className="block text-xs">{t(`explore.${templateCapability(preview.id)}`)}</span></span>
-          <Button onClick={() => {setPreviewId(null); void openTemplate(preview.id);}}>{t("start.useTemplate")}</Button>
+          <Button onClick={() => {previewTrigger.current = null; setPreviewId(null); void openTemplate(preview.id);}}>{t("start.useTemplate")}</Button>
         </div>
       </Modal>}
     </div>

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge } from "./bridge.mjs";
 
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 try {
   await withBridge(":memory:", async (_call, url) => {
     for (const [language, width] of [["zh", 1440], ["en", 1100], ["zh-TW", 820]]) {

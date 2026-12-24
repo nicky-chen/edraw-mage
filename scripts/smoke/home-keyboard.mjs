@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge } from "./bridge.mjs";
 
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 try {
   for (const lang of ["zh", "zh-TW", "en"]) {
     const l = JSON.parse(readFileSync("src/i18n/locales/" + lang + ".json", "utf8"));
@@ -25,7 +25,9 @@ try {
         p.setDefaultTimeout(6000);
         await p.goto(url);
         await p.locator('button[data-template="order"]').first().waitFor();
-        const press = (key) => p.keyboard.press(key);
+        // macOS WebKit 默认 Tab 跳过按钮。Option+Tab 遍历所有可聚焦控件。
+        const fullTab = process.platform === "darwin" && browser.browserType().name() === "webkit";
+        const press = (key) => p.keyboard.press(fullTab && key.endsWith("Tab") ? "Alt+" + key : key);
         const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
         const waitFocus = async (locator) => {
           await locator.waitFor();
@@ -108,6 +110,11 @@ try {
         await press("ArrowRight");
         await show(ids[0]);
         await p.waitForFunction(() => document.activeElement?.scrollLeft > 0);
+        await press("ArrowDown");
+        assert(await image.evaluate(el => el.scrollTop > 0));
+        await press("ArrowLeft");
+        await press("ArrowUp");
+        assert(await image.evaluate(el => el.scrollTop === 0 && el.scrollLeft === 0));
         await tabTo(dialog.getByRole("button", { name: l.studio.compare, exact: true }));
         await press("Enter");
         await show(ids[1]);
@@ -125,6 +132,8 @@ try {
         assert(await focused(first));
         assert.deepEqual(created, []);
         await press("ArrowRight");
+        await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+        assert(await focused(cards.nth(1)));
         await press("Space");
         await show(ids[1]);
         await press("Shift+Tab");

@@ -202,7 +202,10 @@ describe("首页", () => {
     const last = screen.getByRole("dialog",{name:"fx_event"});
     expect(within(last).getByRole("button",{name:"下一张模板"})).toBeDisabled();
     fireEvent.keyDown(window,{key:"Escape"});
-    await waitFor(() => expect(second).toHaveFocus());
+    expect(second).toHaveFocus();
+    fireEvent.keyDown(second, { key: "ArrowLeft" });
+    await act(async () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+    expect(first).toHaveFocus();
     const search=screen.getByRole("searchbox");
     fireEvent.change(search,{target:{value:"fx_"}});
     fireEvent.keyDown(search,{key:"ArrowDown"});
