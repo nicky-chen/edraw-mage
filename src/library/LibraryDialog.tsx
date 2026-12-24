@@ -57,7 +57,7 @@ function LibraryDialogBody({ onClose }: { onClose: () => void }) {
         name: t("library.dialogBuiltin"),
         libraries: symbols.filter((group) => !pack(group)),
       },
-      ...(["electrical", "pid", "other"] as const).map((id) => ({
+      ...(["electrical", "pid", "other", "business", "connectivity", "wireframe", "signage"] as const).map((id) => ({
         id,
         name: t(`library.industry.${id}`),
         libraries: symbols.filter((group) => industryGroup(group.category) === id),

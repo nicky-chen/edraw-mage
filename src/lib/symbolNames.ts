@@ -36,7 +36,11 @@ const industryCategories = new Set(categories);
 export function industryGroup(category: string) {
   if (!industryCategories.has(category)) return undefined;
   const pack = category.slice(INDUSTRY.length);
-  if (pack.startsWith("electrical_")) return "electrical";
+  if (pack === "bpmn" || pack === "eip" || pack === "lean_mapping") return "business";
+  if (pack.startsWith("networks") || pack === "rack_general") return "connectivity";
+  if (pack.startsWith("mockup_") || pack === "sitemap") return "wireframe";
+  if (pack.startsWith("signs_")) return "signage";
+  if (pack === "cabinets" || pack.startsWith("electrical_")) return "electrical";
   if (pack.startsWith("pid_")) return "pid";
   return "other";
 }

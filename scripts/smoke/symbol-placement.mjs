@@ -161,10 +161,12 @@ try {
           );
           await result.waitFor();
           assert.equal(await result.count(), 1);
+          // 同名符号可能分属多个库，按实际搜索结果走一遍，焦点循环也不能无限等待。
+          const matches = await p.locator("aside button[data-symbol-id]").count();
           await search.press("ArrowDown");
           for (
             let move = 0;
-            move < 18 && !(await result.evaluate((el) => el === document.activeElement));
+            move < matches && !(await result.evaluate((el) => el === document.activeElement));
             move++
           )
             await p.keyboard.press("ArrowRight");

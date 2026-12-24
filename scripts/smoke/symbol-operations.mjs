@@ -42,6 +42,8 @@ await withBridge(
           // 用实际绘出的轮廓起点做拾取。空心符号和开口线条不能假定中心有填充。
           const checkOutline = async (current) => {
             const item = current.items[0];
+            // 长导轨旋转越过页顶时，自动扩页会整体平移图元。拾取使用变换后的选区中心。
+            const { center } = current.selection.geometry;
             const first = /^M\s*([-+\d.eE]+)[,\s]+([-+\d.eE]+)/.exec(item.path);
             assert(first, item.path.slice(0, 40));
             const dx = (Number(first[1]) - item.width / 2) * (item.flip_h ? -1 : 1);
@@ -151,7 +153,12 @@ await withBridge(
           for (const [index, p] of ports.entries()) {
             const source = { x: x + p.x, y: y + p.y };
             const start = { kind: "port", element_id: id, port: { kind: "index", index } };
-            const line = await drag({ kind: "connect", start }, source, { x: 610, y: 420 });
+            // 自由端始终落在图形外。专业图形可比纸宽更长，固定终点可能落在自身端口上。
+            const end = { x: x + width + 100, y: y + height + 60 };
+            const line = await drag({ kind: "connect", start }, source, end);
+            assert.equal(line.items.length, 2, key + " 端口 " + index);
+            near(line.items[1].ends[1].x, end.x);
+            near(line.items[1].ends[1].y, end.y);
             const tip = line.items[1].ends[0];
             near(tip.x, source.x);
             near(tip.y, source.y);

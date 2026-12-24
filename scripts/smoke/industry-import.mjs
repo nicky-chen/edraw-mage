@@ -15,7 +15,7 @@ const names = packs.flatMap((pack) =>
 );
 const xml = (symbols) =>
   Buffer.from(
-    '<mxGraphModel pageWidth="4000" pageHeight="4000"><root>' +
+    '<mxGraphModel pageWidth="4000" pageHeight="6000"><root>' +
       symbols
         .map(
           ({ name }, i) =>

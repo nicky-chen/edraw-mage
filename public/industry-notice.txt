@@ -1,4 +1,4 @@
-Engineering and floor plan stencils
+Engineering, floor plan, business, network, wireframe and signage stencils
 
 Source: https://github.com/jgraph/drawio, src/main/webapp/js/stencils.min.js
 

@@ -21,8 +21,8 @@ try {
           const groups = (await call("symbol_catalog")).filter((g) =>
             g.category.startsWith("pack/industry_"),
           );
-          assert.equal(groups.length, 50);
-          assert.equal(groups.flatMap((g) => g.symbols).length, 1299);
+          assert.equal(groups.length, 78);
+          assert.equal(groups.flatMap((g) => g.symbols).length, 2161);
           let total = 0;
           for (const g of groups) {
             const category = g.category.slice("pack/industry_".length);
@@ -32,7 +32,7 @@ try {
               total += symbol.ports.length;
             }
           }
-          assert.equal(total, 4948);
+          assert.equal(total, 11069);
           const doc = await run("doc_new", { title: "Industry" });
           const p = await browser.newPage({
             locale: lang === "zh" ? "zh-CN" : lang,
@@ -59,6 +59,16 @@ try {
           for (const q of ["電阻器", "Resistors", "电阻器"]) {
             await search.fill(q);
             await item(resistor).waitFor();
+          }
+          for (const [category, symbol] of [
+            ["networks", "biometric_reader"],
+            ["bpmn", "ad_hoc"],
+            ["mockup_tabs", "horizontal_tabs_1"],
+            ["signs_healthcare", "alternative_medicine"],
+            ["rack_general", "12u_rack_19_standard"],
+          ]) {
+            await search.fill(t.library.industry[category]);
+            await item("industry_" + category + "/" + category + "_" + symbol).waitFor();
           }
           await search.fill(t.library.industry.pid_valves);
           await item(valve).waitFor();
@@ -172,7 +182,7 @@ try {
       console.log(
         lang,
         gpu ? "GPU" : "SVG",
-        "50 类 1299 符号 4948 端口，搜索、智能形状拖入与取消、矩阵重排、换形、撤销、导出和重启通过",
+        "78 类 2161 符号 11069 端口，搜索、智能形状拖入与取消、矩阵重排、换形、撤销、导出和重启通过",
       );
     }
 } finally {

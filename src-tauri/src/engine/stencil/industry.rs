@@ -28,7 +28,7 @@ mod tests {
     #[test]
     fn every_offline_symbol_has_renderable_paths_and_resolvable_ports() {
         let groups = groups();
-        assert_eq!(groups.len(), 50);
+        assert_eq!(groups.len(), 78);
         assert!(!stencil::reserved("industry_local"));
         assert!(stencil::reserved("industry_pid_valves"));
         let (mut count, mut declared, mut fallback) = (0, 0, 0);
@@ -62,6 +62,6 @@ mod tests {
                 }
             }
         }
-        assert_eq!((count, declared, fallback), (1299, 3756, 298));
+        assert_eq!((count, declared, fallback), (2161, 8845, 556));
     }
 }
