@@ -1491,6 +1491,7 @@
     "hintLine": "单击设为线条颜色",
     "hintBoth": "单击同时设为填充色与线条色",
     "hintText": "单击设为文字颜色",
+    "hintReadOnly": "当前选区不能设置此颜色",
     "hintEmpty": "先选中图形、文本框或连接线"
   },
   "openDialog": {

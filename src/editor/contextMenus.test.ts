@@ -269,6 +269,18 @@ describe("buildElementMenu · 出项", () => {
     ]);
   });
 
+  it("样式保护与文字保护分开判断，多选可改一条线就能调整线型", () => {
+    const line = item("c", "connector", { protection: { style: true } as RenderItem["protection"] });
+    const menu = elementMenu([line], { ids: ["c"] });
+    expect(byId(menu, "connector-style").disabled).toBe(true);
+    expect(byId(menu, "edit-text").disabled).toBe(false);
+    const second = item("b", "connector", { protection: { text: true } as RenderItem["protection"] });
+    expect(byId(elementMenu([second], { ids: ["b"] }), "edit-text").disabled).toBe(true);
+    const both = elementMenu([line, second], { ids: ["c", "b"] });
+    expect(byId(both, "connector-style").disabled).toBe(false);
+    expect(idsOf(elementMenu([item("p", "image")], { ids: ["p"] }))).not.toContain("edit-text");
+  });
+
   it("同端线按引擎计数提供三档间距，手动线可重置", () => {
     const actions = elementActions();
     const line = item("c", "connector");
@@ -321,9 +333,9 @@ describe("buildElementMenu · 出项", () => {
     expect(idsOf(menu)).toContain("unlock");
     expect(idsOf(menu)).not.toContain("lock");
     expect(byId(menu, "unlock")).toMatchObject({ label: "解除锁定", disabled: false });
-    // 单个锁定的图形：还能编辑文字（文字不算「动它」），替换形状禁用，解除锁定可用
+    // 单个锁定的图形：编辑文字和替换形状均禁用，解除锁定可用
     const single = elementMenu([rect], { ids: ["a"], all_locked: true }, { canPaste: true });
-    expect(byId(single, "edit-text").disabled).toBe(false);
+    expect(byId(single, "edit-text").disabled).toBe(true);
     expect(byId(single, "replace-shape").disabled).toBe(true);
     expect(byId(single, "paste").disabled).toBe(false);
     const actions = elementActions();

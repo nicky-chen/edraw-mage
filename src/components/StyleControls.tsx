@@ -973,6 +973,7 @@ export function LineEditor({
   compact = false,
   panel = false,
   arrows,
+  arrowsDisabled = false,
   mixed,
   onChange,
   onArrowChange,
@@ -989,6 +990,7 @@ export function LineEditor({
   /** 给了就显示起点 / 终点箭头（选择集里有连接线时）；值为 null 表示没有可回显的（回显对象不是连接线），不高亮。 */
   panel?: boolean;
   arrows?: ArrowValues | null;
+  arrowsDisabled?: boolean;
   mixed?: ReturnType<typeof styleSelection>["mixed"];
   /** 只带改动的字段（其余为 null = 不改）。 */
   onChange: (patch: Partial<StrokePatch>) => void;
@@ -1135,7 +1137,7 @@ export function LineEditor({
             choices={arrowChoices("begin")}
             value={arrows?.begin ?? null}
             onPick={(begin) => onArrowChange?.("begin", begin)}
-            disabled={off}
+            disabled={off || arrowsDisabled}
           />
           <Caption>{t("ribbon.style.endArrow")}</Caption>
           <ChoiceGroup
@@ -1143,10 +1145,10 @@ export function LineEditor({
             choices={arrowChoices("end")}
             value={arrows?.end ?? null}
             onPick={(end) => onArrowChange?.("end", end)}
-            disabled={off}
+            disabled={off || arrowsDisabled}
           />
           <Caption>{t("ribbon.style.arrowSize")}</Caption>
-          <ArrowSizePicker scales={arrows?.scales} value={arrows ? value : null} onPick={stroke} disabled={off} />
+          <ArrowSizePicker scales={arrows?.scales} value={arrows ? value : null} onPick={stroke} disabled={off || arrowsDisabled} />
         </>
       )}
       <Caption>{t("ribbon.style.compound")}</Caption>

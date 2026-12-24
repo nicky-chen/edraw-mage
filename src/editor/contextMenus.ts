@@ -1,4 +1,4 @@
-import {clipboardCaps, arrangeCaps, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
+import {allowsStyle, canEditText, clipboardCaps, arrangeCaps, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
 import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
 import type { Alignment } from "@/lib/types/bindings/Alignment";
@@ -175,6 +175,7 @@ export function buildElementMenu({
     id: "connector-style",
     label: t("menu.connectorStyle"),
     icon: "connectorStyle",
+    disabled: locked || !chosen.some((item) => allowsStyle(item, caps.count)),
     items: [
       ...CONNECTOR_KINDS.map((kind) =>
         choice(
@@ -291,12 +292,12 @@ export function buildElementMenu({
     },
     menuSeparator,
     // 编辑文字：唯一选中的元素（图形 / 文本框 / 连接线都能带文字）
-    only && {
+    only && only.kind !== "image" && {
       kind: "item",
       id: "edit-text",
       label: t("menu.editText"),
       icon: "vectorText",
-      disabled: false,
+      disabled: locked || !canEditText(only),
       onPick: actions.editText,
     },
     // 超链接与注释：作用于整个选择集——链接可以批量设置，注释对话框作用于最后选中的元素

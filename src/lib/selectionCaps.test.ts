@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { arrangeCaps, quickStyleKind, selectionCaps, styleCaps } from "./selectionCaps";
+import { selectionTextStyles } from "./editorActions";
+import { allowsStyle, arrangeCaps, quickStyleKind, selectionCaps, styleCaps } from "./selectionCaps";
 import type { RenderItem } from "./types/bindings/RenderItem";
 import type { SceneDto } from "./types/bindings/SceneDto";
 
@@ -191,7 +192,7 @@ describe("styleCaps · 样式按钮的可用条件（矩阵逐格）", () => {
     三个图形: [true, true, true, true],
     成组的两个图形: [true, true, true, true],
     "一个组 + 一个散的图形": [true, true, true, true],
-    锁定的图形: [true, true, true, true],
+    锁定的图形: [false, false, false, false],
     "两个图形，其中一个锁定": [true, true, true, true],
   };
   it.each(ROWS.map(([name, items]) => [name, items] as const))("样式矩阵 · %s", (name, items) => {
@@ -299,4 +300,29 @@ it("锁定层不能单独解锁，跨层混选只开放可编辑对象支持的�
   expect(arrangeCaps(mixed)).toMatchObject({ lock: true, flip: false, replaceShape: false });
   expect(styleCaps(mixed)).toEqual({ line: true, fill: false, shadow: false, quickStyle: true });
   expect(arrangeCaps(selectionCaps(sceneOf([shape({ locked: true })]))).lock).toBe(true);
+});
+
+it("组合样式与组合填充只限制多选，文字保护不阻止填充", () => {
+  const guarded = (flags: Partial<NonNullable<RenderItem["protection"]>>) =>
+    shape({ protection: flags as NonNullable<RenderItem["protection"]> });
+  const group = guarded({ group_style: true });
+  expect(allowsStyle(group, 1)).toBe(true);
+  expect(allowsStyle(group, 2)).toBe(false);
+  const fill = guarded({ group_fill: true });
+  expect(allowsStyle(fill, 1, "fill")).toBe(true);
+  expect(allowsStyle(fill, 2, "fill")).toBe(false);
+  expect(allowsStyle(fill, 2, "text")).toBe(true);
+  expect(allowsStyle(guarded({ text: true }), 1, "fill")).toBe(true);
+  expect(allowsStyle(guarded({ text: true }), 1, "text")).toBe(false);
+  expect(allowsStyle(guarded({ style: true }), 1, "text")).toBe(false);
+  expect(styleCaps(selectionCaps(sceneOf([fill, connector()])))).toEqual({
+    fill: false, line: true, quickStyle: true, shadow: true,
+  });
+});
+
+it("文字开关忽略锁定图形，只有只读对象时仍显示其原值", () => {
+  const readOnly = shape({ locked: true, text_style: { bold: false } as RenderItem["text_style"] });
+  const edit = shape({ id: "edit", text_style: { bold: true } as RenderItem["text_style"] });
+  expect(selectionTextStyles(sceneOf([readOnly, edit]))).toEqual([{ bold: true }]);
+  expect(selectionTextStyles(sceneOf([readOnly]))).toEqual([{ bold: false }]);
 });

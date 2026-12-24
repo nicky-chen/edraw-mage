@@ -1490,6 +1490,7 @@
     "hintLine": "Click to set the line color",
     "hintBoth": "Click to set both the fill and the line color",
     "hintText": "Click to set the text color",
+    "hintReadOnly": "This color cannot be applied to the current selection",
     "hintEmpty": "Select a shape, text box or connector first"
   },
   "openDialog": {

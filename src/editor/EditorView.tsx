@@ -65,7 +65,7 @@ import {
   type Tool,
   type ViewSettings,
 } from "@/lib/editorActions";
-import { clipboardCaps, selectionCaps } from "@/lib/selectionCaps";
+import { allowsStyle, canEditText, clipboardCaps, selectionCaps } from "@/lib/selectionCaps";
 import { tableSize } from "@/lib/tableSizes";
 import { matchesShortcut, parseLastUsedStyle, type ShortcutId } from "@/lib/styleOptions";
 import { activeScheme } from "@/lib/themeScheme";
@@ -824,6 +824,8 @@ export function EditorView({
         // 文字格式快捷键（Cmd / Ctrl + B / I / U）：作用于选中元素的整段文字。全部选中元素都开着
         // 才关，否则开（混合态按一下全开，再按一下全关）
         event.preventDefault();
+        const caps = selectionCaps(session.scene);
+        if (!caps.items.some((item) => allowsStyle(item, caps.count, "text"))) return;
         const on = everyTextStyle(
           selectionTextStyles(session.scene),
           (style) => style[formatField],
@@ -860,7 +862,7 @@ export function EditorView({
           return;
         event.preventDefault();
         if (editKind === "image") requestImageEdit(editTarget, currentItem?.href);
-        else setEditingId(editTarget);
+        else if (currentItem && canEditText(currentItem)) setEditingId(editTarget);
       } else if (event.key === "Escape") {
         setTool("select");
         if (tool === "laneDivider") return;
@@ -1323,7 +1325,7 @@ export function EditorView({
   // 窄窗整图适配时主题只有几像素高。进入编辑再放大，浏览大纲、手动缩放时保留原来的视点。
   const editOutlineItem = (id: string, next: NonNullable<typeof scene>) => {
     const item = next.items.find(candidate => candidate.id === id);
-    if (!item || item.locked || item.protection?.text) return;
+    if (!item || !canEditText(item)) return;
     if (autoFitTemplate.current && zoom < 0.65 * ACTUAL_SIZE) {
       setZoom(ACTUAL_SIZE);
       setPan(panCenteredAt(viewport.width, viewport.height, ACTUAL_SIZE, next.page, {
@@ -1445,7 +1447,7 @@ export function EditorView({
     editText: () => {
       const [only] = scene?.selection?.ids ?? [];
       const item = only ? scene?.items.find((candidate) => candidate.id === only) : undefined;
-      if (only && !item?.protection?.text) setEditingId(only);
+      if (item && canEditText(item)) setEditingId(item.id);
     },
     undo: () => void session.undo(zoom),
     redo: () => void session.redo(zoom),
@@ -1457,7 +1459,11 @@ export function EditorView({
     pageNav,
     setPageNav,
     setStyle: (req) => void session.setStyle(req, zoom),
-    setTextStyle: (patch) => void session.setTextStyle(patch, zoom),
+    setTextStyle: (patch) => {
+      const caps = selectionCaps(scene);
+      if (caps.items.some((item) => allowsStyle(item, caps.count, "text")))
+        void session.setTextStyle(patch, zoom);
+    },
     openVectorText: () => setVectorOpen(true),
     // 「文字」面板的预置样式：样式随插入一起落下（一步撤销），插完直接进入输入
     insertStyledText: (style, size, at) => {

@@ -50,9 +50,14 @@ try {
         const list = p.getByRole("tablist", { name: t.qat.tabs });
         const bar = p.locator("[data-ribbon-tab]:visible");
         const controls = 'button:visible,input:visible,select:visible,[role="separator"]:visible';
-        const clipboard = [];
+        const blockedCommands = [];
         p.on("request", (request) => {
-          if (/\/ipc\/clipboard(_export)?$/.test(request.url())) clipboard.push(request.url());
+          if (
+            /\/ipc\/(clipboard|clipboard_export|text_style_set|element_style_set|text_commit)$/.test(
+              request.url(),
+            )
+          )
+            blockedCommands.push(request.url());
         });
         for (const [state, ids] of [
           ["empty", []],
@@ -91,15 +96,31 @@ try {
               const rows = await triggers.evaluateAll(inventory);
               record.tabs[tab] = rows;
               if (tab === "home") {
-                for (const action of ["copy", "cut"]) {
+                for (const action of ["copy", "cut", "bold", "fill", "line", "shadow"]) {
                   const control = rows.find((row) => row.label === t.ribbon[action]);
                   assert.equal(control.disabled, state === "empty" || state === "locked", action);
                 }
+                const colors = p.getByRole("group", { name: t.library.colorStrip, exact: true });
+                const swatches = colors.getByRole("button", { name: /^#[0-9a-f]{6}$/i });
+                assert.equal(await swatches.count(), 81);
+                assert.equal(
+                  await swatches.first().isDisabled(),
+                  state === "empty" || state === "locked",
+                );
                 if (state === "empty" || state === "locked") {
                   const mod = process.platform === "darwin" ? "Meta" : "Control";
                   await p.locator("[data-canvas-viewport]").focus();
                   await p.keyboard.press(mod + "+c");
                   await p.keyboard.press(mod + "+x");
+                  await p.keyboard.press(mod + "+b");
+                  if (state === "locked") {
+                    await p.keyboard.press("F2");
+                    await p.keyboard.press("Enter");
+                    assert.equal(
+                      await p.locator("[data-canvas-viewport] [contenteditable=true]").count(),
+                      0,
+                    );
+                  }
                 }
               }
               for (const row of rows) {
@@ -190,7 +211,7 @@ try {
             for (const field of ["doc", "page", "pages", "items", "selection", "history"])
               assert.deepEqual(after[field], before[field]);
             assert.deepEqual(errors, []);
-            assert.deepEqual(clipboard, []);
+            assert.deepEqual(blockedCommands, []);
             reports.push(record);
             if (process.env.EM_INVENTORY)
               writeFileSync(process.env.EM_INVENTORY, JSON.stringify(reports));

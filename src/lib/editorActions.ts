@@ -1,5 +1,5 @@
 import type { TreeScope } from "@/lib/types/bindings/TreeScope";
-import { sceneItem } from "./sceneItems";
+import { allowsStyle, selectionCaps } from "./selectionCaps";
 import { GRID_DEFAULTS } from "./gridSettings";
 import type { StyleDefaultRequest } from "@/lib/types/bindings/StyleDefaultRequest";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
@@ -662,13 +662,11 @@ export function textStylePatch(patch: Partial<TextStylePatch>): TextStylePatch {
  * 文字时也给；没有时退回第一行的样式（旧场景数据）。图片不参与文字格式，其他缺少文字样式的元素返回 `undefined`。
  */
 export function selectionTextStyles(scene: SceneDto | null): Array<TextStyle | undefined> {
-  const items = scene?.items ?? [];
-  const styles = [];
-  for (const id of scene?.selection?.ids ?? []) {
-    const item = sceneItem(items, id);
-    if (item && !item.layer_locked && item.kind !== "image") styles.push(item.text_style ?? item.text[0]?.style);
-  }
-  return styles;
+  const { items, count } = selectionCaps(scene);
+  const editable = items.filter((item) => allowsStyle(item, count, "text"));
+  // 全部只读时仍显示原值，混选时只回显修改能生效的部分。
+  const targets = editable.length ? editable : items.filter((item) => item.kind !== "image");
+  return targets.map((item) => item.text_style ?? item.text[0]?.style);
 }
 
 /**

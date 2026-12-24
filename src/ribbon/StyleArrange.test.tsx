@@ -403,7 +403,7 @@ const TABLE: Record<string, string> = {
   三个图形: "T T T T | T T F T T T T T T T T T F T",
   成组的两个图形: "T T T T | T F T T T T F F T T T T F F",
   "一个组 + 一个散的图形": "T T T T | T T T T T T T F T T T T F F",
-  锁定的图形: "T T T T | F F F F F F F F F F F T T F",
+  锁定的图形: "F F F F | F F F F F F F F F F F T T F",
   "两个图形，其中一个锁定": "T T T T | T T F T T T T F T T T T F T",
 };
 

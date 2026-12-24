@@ -296,12 +296,18 @@ describe("功能区 · 工具分组", () => {
 
     cleanup();
     // 只选了一条没有标注的连接线：同样不可用
-    mount(<ToolsGroup />, { scene: sceneOf([LINE("c1")]) });
+    const readOnly = mount(<ToolsGroup />, { scene: sceneOf([LINE("c1")]) });
     menu = await openMenu("文本");
+    const first = within(menu).getAllByRole("menuitemradio")[0];
+    expect(first).toHaveFocus();
+    fireEvent.click(first);
+    expect(readOnly.setTextProps).not.toHaveBeenCalled();
     expect(within(menu).getByRole("menuitemcheckbox", { name: "自动换行" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
+    fireEvent.keyDown(first, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "文本更多选项" })).toHaveFocus();
   });
 
   it("文本▾：选中的图形还没有文字时也可用（属性先记下，之后输入的文字用它）", async () => {
@@ -389,6 +395,24 @@ describe("功能区 · 工具分组", () => {
     // 没选中连接线：只是改新线的默认值，不发样式请求
     expect(actions.setAvoidObstacles).toHaveBeenCalledWith(false);
     expect(actions.setStyle).not.toHaveBeenCalled();
+  });
+
+  it("自动避障只读时保留当前值，混选时按可改的连接线回显", async () => {
+    const locked = { ...LINE("c1", true), locked: true };
+    const actions = mount(<ToolsGroup />, { scene: sceneOf([locked]) });
+    const avoid = async () =>
+      within(await openMenu("连接线")).getByRole("menuitemcheckbox", { name: "自动避障" });
+    const control = await avoid();
+    expect(control).toHaveAttribute("aria-checked", "true");
+    expect(control).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(control);
+    expect(actions.setAvoidObstacles).not.toHaveBeenCalled();
+    expect(actions.setStyle).not.toHaveBeenCalled();
+    cleanup();
+    mount(<ToolsGroup />, { scene: sceneOf([locked, LINE("c2", false)]) });
+    const active = await avoid();
+    expect(active).not.toHaveAttribute("aria-disabled", "true");
+    expect(active).toHaveAttribute("aria-checked", "false");
   });
 
   it("连接线▾：选中的全是连接线时，自动避障反映那几条的现状，改的是它们", async () => {

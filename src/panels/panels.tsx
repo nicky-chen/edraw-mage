@@ -373,7 +373,7 @@ function FillTab() {
   return (
     <FillEditor
       key={focus?.id}
-      value={caps.fill ? summary.fill : null}
+      value={summary.fillItem ? summary.fill : null}
       mixed={summary.mixedFill}
       mixedOpacity={summary.fillOpacityMixed}
       hasFill={summary.hasFill}
@@ -402,7 +402,7 @@ function LineTab() {
       ? (scene?.custom_ports ?? []).filter((dot) => dot.element === focus.id).length
       : 0;
   const { setStyle } = useEditorActions();
-  const { arrows, connectorKind, stroke, mixed } = styleSelection(sel);
+  const { arrows, canStyleConnector, connectorKind, stroke, mixed } = styleSelection(sel);
   const kindSection =
     arrows ? (
       <Section title={t("panel.lineKind")}>
@@ -411,10 +411,11 @@ function LineTab() {
             <button
               key={kind}
               type="button"
+              disabled={!canStyleConnector}
               aria-pressed={connectorKind === kind}
               onClick={() => setStyle(styleChange({ connector_kind: kind }))}
               className={cn(
-                "h-6 w-full rounded-sm px-2 text-left text-xs",
+                "h-6 w-full rounded-sm px-2 text-left text-xs disabled:opacity-60",
                 connectorKind === kind
                   ? "bg-accent text-primary"
                   : "text-foreground hover:bg-secondary",
@@ -430,14 +431,15 @@ function LineTab() {
     <>
       <LineEditor
         panel key={focus?.id}
-        value={caps.line ? stroke : null}
+        value={sel.count ? stroke : null}
         mixed={mixed}
       fallbackColor={fallbackLineColor}
       fallbackWidth={fallbackWidth}
       themeColors={themeColors}
       standardColors={STANDARD_COLORS}
       disabled={!caps.line}
-      arrows={arrows}
+        arrows={arrows}
+        arrowsDisabled={!canStyleConnector}
         onChange={patchStroke}
         onArrowChange={setArrow}
       />

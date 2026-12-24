@@ -283,7 +283,9 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
         'button:is([role="menuitemradio"][aria-checked="true"],[aria-current="true"],[data-palette-chip][aria-pressed="true"]):not(:disabled):not([aria-disabled="true"])',
       ) ??
       popup.querySelector<HTMLElement>(NAVIGABLE) ??
-      popup.querySelector<HTMLElement>("[data-pin-control]");
+      popup.querySelector<HTMLElement>("[data-pin-control]") ??
+      // 全部只读时仍让键盘进入菜单，Esc 回到分体按钮的箭头。
+      popup.querySelector<HTMLElement>('button[role^="menuitem"][aria-disabled="true"]:not(:disabled)');
     target?.focus();
   }, [isOpen,keepTriggerFocus]);
 

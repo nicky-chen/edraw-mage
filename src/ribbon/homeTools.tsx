@@ -8,7 +8,7 @@ import { Icon, type IconName } from "@/components/icons/Icon";
 import { styleChange, useEditorActions, type DrawingShape } from "@/lib/editorActions";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import { chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
-import { clipboardCaps, hasSelectableKind, selectionCaps } from "@/lib/selectionCaps";
+import { allowsStyle, clipboardCaps, hasSelectableKind, selectionCaps } from "@/lib/selectionCaps";
 import { cn } from "@/lib/utils";
 
 import { RibbonGroup } from "./RibbonControls";
@@ -316,13 +316,15 @@ export function ToolsGroup() {
   const b = (id: string) => t(`ribbon.${id}`);
   const more = (name: string) => t("ribbon.moreOptionsNamed", { name });
   const { items: selected, connectorCount } = selectionCaps(scene);
-  const targets = selected.filter(
+  const textItems = selected.filter(
     (item) =>
       item.kind === "shape" ||
       item.kind === "text" ||
       (item.kind === "connector" && item.text.length > 0),
   );
-  const hasText = !!targets.length || !selected.length;
+  const writable = textItems.filter((item) => allowsStyle(item, selected.length, "text"));
+  const targets = writable.length ? writable : textItems;
+  const hasText = !!writable.length || !selected.length;
   const wrap = targets.length
     ? checkedState(targets.map((item) => item.text_wrap !== false))
     : actions.textDefaults?.wrap !== false;
@@ -337,8 +339,9 @@ export function ToolsGroup() {
   // 自动避障：选中的全是连接线时反映那几条的现状，改的是它们（顺带记作新线的默认值）；
   // 否则是新线默认值的开关
   const connectorsOnly = connectorCount > 0 && selected.length === connectorCount;
+  const lines = connectorsOnly ? selected.filter((item) => allowsStyle(item, selected.length)) : [];
   const avoidChecked = connectorsOnly
-    ? checkedState(selected.map((item) => item.avoid ?? true))
+    ? checkedState((lines.length ? lines : selected).map((item) => item.avoid ?? true))
     : avoidObstacles;
   const setAvoid = (avoid: boolean) => {
     actions.setAvoidObstacles(avoid);
@@ -520,6 +523,7 @@ export function ToolsGroup() {
             />
             <RibbonMenuCheckItem
               label={t("ribbon.tools.avoid")}
+              disabled={connectorsOnly && !lines.length}
               checked={avoidChecked}
               onPick={() => setAvoid(avoidChecked !== true)}
             />

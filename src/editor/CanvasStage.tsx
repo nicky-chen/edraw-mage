@@ -15,7 +15,7 @@ import { itemTransform } from "@/rendering/SvgScene";
 import { canFrame, TextFrameOverlay, SelectionOverlay, SelectionMembers, MovePreview, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, quickAddMetrics } from "@/rendering/SelectionOverlay";
 import { PinnedLaneTitles } from "./PinnedLaneTitles";
 import { hasLanes, nextShape } from "@/lib/templateWorkspace";
-import { canSaveSymbol } from "@/lib/selectionCaps";
+import { allowsStyle, canEditText, canSaveSymbol, selectionCaps, styleCaps } from "@/lib/selectionCaps";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 import {materialDrop} from "@/library/materialDrag";
 import { AiContext } from "@/components/LocalAi";
@@ -107,8 +107,9 @@ type ColorIntent = "fill" | "fillAndLine" | "line" | "text";
 interface ColorTargets {
   /** 有图形或文本框：可以设填充。 */
   fills: boolean;
-  /** 有连接线：只能改线条色。 */
-  connectors: boolean;
+  lines: boolean;
+  text: boolean;
+  empty: boolean;
 }
 
 /** 点色块改什么：作用范围是文本就改文字色；⇧ + 点只改线条色；选区里只有连接线时也只有线条可改。 */
@@ -120,7 +121,8 @@ function colorIntent(scope: ColorScope, shift: boolean, targets: ColorTargets): 
 
 /** 色块的提示：按作用范围与选区的构成说清楚点了会改什么。 */
 function colorHint(t: Translate, scope: ColorScope, targets: ColorTargets): string {
-  if (!targets.fills && !targets.connectors) return t("colorBand.hintEmpty");
+  if (targets.empty) return t("colorBand.hintEmpty");
+  if (!(scope === "text" ? targets.text : targets.lines)) return t("colorBand.hintReadOnly");
   if (scope === "text") return t("colorBand.hintText");
   if (!targets.fills) return t("colorBand.hintLine");
   if (scope === "fillAndLine") return t("colorBand.hintBoth");
@@ -163,7 +165,7 @@ function ColorStrip({
   const [scope, setScope] = useState<ColorScope>("fill");
   const scopeMenu = useContextMenuAnchor();
   const scopeButton = useRef<HTMLButtonElement>(null);
-  const idle = !targets.fills && !targets.connectors;
+  const idle = !(scope === "text" ? targets.text : targets.lines);
   const hint = colorHint(t, scope, targets);
   const scopeItems: ContextMenuEntry[] = COLOR_SCOPES.map((option) => ({
     kind: "checkbox",
@@ -1422,10 +1424,14 @@ export function CanvasStage({
   const selectedConnector = focus?.kind === "connector" ? focus : undefined;
 
   /** 色带的作用对象：选区里有图形 / 文本框才能设填充，只有连接线时只能改线条色。 */
-  const chosen = scene ? (scene.selection?.ids ?? []).flatMap((id) => sceneItem(scene.items, id) ?? []) : [];
+  const selection = selectionCaps(scene);
+  const chosen = selection.items;
+  const colors = styleCaps(selection);
   const colorTargets: ColorTargets = {
-    fills: chosen.some((item) => item.kind !== "connector"),
-    connectors: chosen.some((item) => item.kind === "connector"),
+    fills: colors.fill,
+    lines: colors.line,
+    text: chosen.some((item) => allowsStyle(item, selection.count, "text")),
+    empty: !selection.count,
   };
   /** 色带选色：文字色走文字样式；填充 / 线条在同一次请求里改掉（同一步撤销）。 */
   const applyBandColor = (color: string, intent: ColorIntent) => {
@@ -2468,7 +2474,7 @@ export function CanvasStage({
         return;
       }
       // 保护清单：锁了「编辑文本」的元素进不了文字编辑；「阻止选中」的对拾取而言等同于隐藏
-      if (item && !item.locked && !item.protection?.text && !item.protection?.select) onEditingChange(id);
+      if (item && canEditText(item) && !item.protection?.select) onEditingChange(id);
       return;
     }
     const point = toDoc(event);

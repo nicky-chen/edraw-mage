@@ -1,4 +1,4 @@
-import type { SelectionCaps } from "./selectionCaps";
+import { allowsStyle, type SelectionCaps } from "./selectionCaps";
 import {
   fillOf,
   hasVisibleStroke,
@@ -21,16 +21,8 @@ function common<T>(items: Items, read: (item: RenderItem) => T) {
 
 // 每项属性独立找可改的对象。整项不可改时，仍可查看原样式。
 function summarize(sel: SelectionCaps) {
-  const many = sel.count > 1;
-  const editable = (item: RenderItem) =>
-    !item.locked &&
-    !item.layer_locked &&
-    !item.protection?.style &&
-    !(many && item.protection?.group_style);
   function targets(items: Items, fill = false) {
-    const allowed = items.filter(
-      (item) => editable(item) && !(fill && many && item.protection?.group_fill),
-    );
+    const allowed = items.filter((item) => allowsStyle(item, sel.count, fill ? "fill" : "style"));
     return allowed.length ? allowed : items;
   }
   const lines = targets(sel.items);
@@ -74,6 +66,7 @@ function summarize(sel: SelectionCaps) {
       common(lines, (i) => (hasVisibleStroke(i) ? i.stroke.toLowerCase() : null)) !== null
         ? (lineItem?.stroke ?? null)
         : null,
+    canStyleConnector: connectors.some((item) => allowsStyle(item, sel.count)),
     connectorKind: common(connectors, (i) => i.connector_kind),
     arrows: connectors.length
       ? {

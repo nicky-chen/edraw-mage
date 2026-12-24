@@ -20,7 +20,7 @@ import { AiContext } from "@/components/LocalAi";
 import { ContextMenu, menuSeparator, type ContextMenuEntry } from "@/components/ui/ContextMenu";
 import { Button } from "@/components/ui/button";
 import { useEditorActions, strokePatch, styleChange, type ElementKind } from "@/lib/editorActions";
-import { arrangeCaps, selectionCaps } from "@/lib/selectionCaps";
+import { allowsStyle, arrangeCaps, selectionCaps } from "@/lib/selectionCaps";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { useSelectionFlow } from "./StructureTools";
 
@@ -157,9 +157,7 @@ export function SelectionToolbar({
   const editable = caps.items.filter(
     (item) =>
       ["shape", "connector"].includes(item.kind) &&
-      !item.locked &&
-      !item.protection?.style &&
-      !item.protection?.group_style,
+      allowsStyle(item, caps.count),
   );
   const sketch = editable.length > 0 && editable.every((item) => item.sketch);
   const pinned = bar.pinnedBelow !== undefined;

@@ -120,13 +120,27 @@ export interface StyleCaps {
   shadow: boolean;
 }
 
+/** 文字内容与文字样式分别受保护。 */
+export function canEditText(item: RenderItem) {
+  return item.kind !== "image" && !item.locked && !item.layer_locked && !item.protection?.text;
+}
+
+/** 和引擎的 style_blocked、fill_blocked 及文字保护共用同一组条件。 */
+export function allowsStyle(item: RenderItem, count: number, field: "style" | "fill" | "text" = "style") {
+  const protection = item.protection;
+  if (item.locked || item.layer_locked || protection?.style || (count > 1 && protection?.group_style)) return false;
+  if (field === "text") return canEditText(item);
+  if (field === "fill") return (item.kind === "shape" || item.kind === "text") && !(count > 1 && protection?.group_fill);
+  return true;
+}
+
 export function styleCaps(caps: SelectionCaps): StyleCaps {
-  const any = caps.items.some((item) => !item.layer_locked);
+  const any = caps.items.some((item) => allowsStyle(item, caps.count));
   return {
-    fill: caps.items.some((item) => !item.layer_locked && (item.kind === "shape" || item.kind === "text")),
+    fill: caps.items.some((item) => allowsStyle(item, caps.count, "fill")),
     line: any,
     quickStyle: any,
-    shadow: caps.items.some((item) => !item.layer_locked && (item.kind === "shape" || item.kind === "image")),
+    shadow: caps.items.some((item) => allowsStyle(item, caps.count) && (item.kind === "shape" || item.kind === "image")),
   };
 }
 

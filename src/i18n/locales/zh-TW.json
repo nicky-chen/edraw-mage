@@ -1490,6 +1490,7 @@
     "hintLine": "點一下設為線條顏色",
     "hintBoth": "點一下同時設為填滿顏色與線條顏色",
     "hintText": "點一下設為文字顏色",
+    "hintReadOnly": "目前選取的物件無法設定此顏色",
     "hintEmpty": "先選取圖形、文字方塊或連接線"
   },
   "openDialog": {
