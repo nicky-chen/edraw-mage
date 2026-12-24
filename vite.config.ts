@@ -1,3 +1,4 @@
+import { localePlugin } from "./scripts/lib/localePlugin";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import type { Plugin } from "vite";
@@ -91,7 +92,7 @@ function editorEntry(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), dictionaries(), editorEntry()],
+  plugins: [localePlugin(), react(), dictionaries(), editorEntry()],
   define: {
     "import.meta.env.EDRAW_DESKTOP_SMOKE": JSON.stringify(process.env.EDRAW_DESKTOP_SMOKE === "1"),
   },

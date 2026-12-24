@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import en from "./locales/en.json";
+import zh from "./locales/zh.json";
+import zhTW from "./locales/zh-TW.json";
 import i18n, { LANGUAGES, LANGUAGE_STORAGE_KEY, changeLanguage, resolveLanguage } from "./index";
 
 describe("resolveLanguage · 初始语言", () => {
@@ -37,6 +40,12 @@ describe("resolveLanguage · 初始语言", () => {
 });
 
 describe("i18n 注册与切换", () => {
+  it("打包后三语每个词条和插值都与源文件一致", () => {
+    for (const [language, expected] of Object.entries({ zh, en, "zh-TW": zhTW })) {
+      expect(i18n.getResourceBundle(language, "translation")).toEqual(expected);
+    }
+  });
+
   it("只注册 zh / zh-TW / en", () => {
     expect(Object.keys(i18n.services.resourceStore.data).sort()).toEqual(["en", "zh", "zh-TW"]);
     expect([...LANGUAGES].sort()).toEqual(["en", "zh", "zh-TW"]);

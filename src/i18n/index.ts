@@ -2,9 +2,22 @@ import { preferences } from "@/preferences";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 
-import en from "./locales/en.json";
-import zh from "./locales/zh.json";
-import zhTW from "./locales/zh-TW.json";
+import messages from "virtual:editor-locales";
+
+type Dictionary = { [key: string]: string | Dictionary };
+
+function dictionary(tree: typeof messages, language: 0 | 1 | 2): Dictionary {
+  const output: Dictionary = {};
+  for (const [key, value] of Object.entries(tree)) {
+    if (Array.isArray(value)) {
+      const text = value[language];
+      output[key] = text === 0 ? value[0] : text;
+    } else {
+      output[key] = dictionary(value, language);
+    }
+  }
+  return output;
+}
 
 export type Language = "zh" | "zh-TW" | "en";
 
@@ -52,9 +65,9 @@ function getInitialLanguage(): Language {
 
 void i18n.use(initReactI18next).init({
   resources: {
-    en: { translation: en },
-    zh: { translation: zh },
-    "zh-TW": { translation: zhTW },
+    en: { translation: dictionary(messages, 2) },
+    zh: { translation: dictionary(messages, 0) },
+    "zh-TW": { translation: dictionary(messages, 1) },
   },
   lng: getInitialLanguage(),
   fallbackLng: "en",
