@@ -441,6 +441,25 @@ const emptyTextPatch = {
   highlight: null,
 };
 
+/** 用同一时钟驱动真实的滚轮插补，避免重负载下读到半途的页面坐标。 */
+function scrollOneStep(viewport: Element, page: SVGSVGElement, top: number) {
+  vi.useFakeTimers({ toFake: ["performance", "requestAnimationFrame", "cancelAnimationFrame"] });
+  try {
+    fireEvent.wheel(viewport, { deltaY: 120 });
+    expect(parseFloat(page.style.top)).toBeCloseTo(top, 3);
+    act(() => {
+      vi.advanceTimersByTime(64);
+    });
+    expect(parseFloat(page.style.top)).toBeCloseTo(top - 90, 3);
+    act(() => {
+      vi.advanceTimersByTime(64);
+    });
+    expect(parseFloat(page.style.top)).toBeCloseTo(top - 120, 3);
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 /** 组件级冒烟：在 jsdom 里把外壳渲染出来并走一遍主流程，保证组件树不在运行时崩掉。 */
 describe("应用外壳", () => {
   beforeEach(async () => {
@@ -1210,9 +1229,7 @@ describe("编辑会话接线", () => {
       expect(parseFloat(page.style.left)).toBeCloseTo(homeX, 3);
 
       // 滚轮往下滚 120px：页面跟着往上走
-      fireEvent.wheel(viewport, { deltaY: 120 });
-      expect(parseFloat(page.style.top)).toBeCloseTo(32, 3);
-      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(32 - 120, 3));
+      scrollOneStep(viewport, page, 32);
       expect(mocks.beginGesture).not.toHaveBeenCalled();
 
       // 空格 + 拖拽：指针往右、往上走，页面跟着走
@@ -6402,8 +6419,7 @@ describe("右键菜单与状态栏", () => {
 
     // 等滚轮到达目标后再点居中，确认精确回到起点。
     const centered = parseFloat(page.style.top);
-    fireEvent.wheel(viewport, { deltaY: 120 });
-    await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(centered - 120, 3));
+    scrollOneStep(viewport, page, centered);
     rightClick(viewport, 60, 60);
     fireEvent.click(await screen.findByRole("menuitem", { name: "居中" }));
     await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(centered, 3));

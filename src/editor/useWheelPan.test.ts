@@ -20,11 +20,10 @@ it("按时间推进，转向时不消耗反向小步，回滚能准确回到起�
   expect(wheelTarget(mid, to, { x: 0, y: -120 })).toEqual(to);
 });
 
-function setup() {
+function setup(size = { width: 600, height: 480 }) {
   vi.useFakeTimers();
   const viewport = { current: document.createElement("div") };
   const pan = { current: { x: 0, y: 0 } };
-  const size = { width: 600, height: 480 };
   const zoomAt = vi.fn();
   const move = vi.fn();
   const view = renderHook(
@@ -40,6 +39,19 @@ function setup() {
     });
   return { pan, zoomAt, move, view, wheel, tick };
 }
+
+it("按页输入取当前画布宽高，Shift 按宽度横滚，普通行单位保持 16 像素", () => {
+  const { wheel, tick, pan } = setup({ width: 300, height: 210 });
+  wheel(1, { deltaMode: 2, deltaX: -1 });
+  tick(144);
+  expect(pan.current).toEqual({ x: -300, y: 210 });
+  wheel(1, { deltaMode: 2, shiftKey: true });
+  tick(144);
+  expect(pan.current).toEqual({ x: 0, y: 210 });
+  wheel(-2, { deltaMode: 1 });
+  tick(144);
+  expect(pan.current).toEqual({ x: 0, y: 178 });
+});
 
 it("滚轮连续输入合并到最新终点，细增量、绘图与减少动态效果直接响应", () => {
   const { pan, move, view, wheel, tick } = setup();

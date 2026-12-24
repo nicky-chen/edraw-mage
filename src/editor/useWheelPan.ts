@@ -51,8 +51,8 @@ export function useWheelPan(
       }
       const horizontal = event.shiftKey && event.deltaX === 0;
       const delta = {
-        x: (horizontal ? event.deltaY : event.deltaX) * unit,
-        y: horizontal ? 0 : event.deltaY * unit,
+        x: (horizontal ? event.deltaY : event.deltaX) * (event.deltaMode === 2 ? size.width : unit),
+        y: horizontal ? 0 : event.deltaY * (event.deltaMode === 2 ? size.height : unit),
       };
       const from = pan.current;
       const immediate =

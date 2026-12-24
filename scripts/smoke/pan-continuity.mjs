@@ -192,6 +192,26 @@ try {
         );
         assert.equal(stats.hidden, 0);
         assert.equal(stats.wrong, 0);
+        // 用八分之一页避免触及滚动边界。Shift 转向后应取宽度，往返时两轴都精确归位。
+        for (const shiftKey of [false, true]) {
+          for (const deltaY of [0.125, -0.125]) {
+            const goal = await p.evaluate(({ shiftKey, deltaY }) => {
+              const viewport = document.querySelector("[data-canvas-viewport]");
+              const before = document.querySelector('[data-canvas="page"]').getScreenCTM();
+              viewport.dispatchEvent(new WheelEvent("wheel", {
+                deltaY, shiftKey, deltaMode: WheelEvent.DOM_DELTA_PAGE, cancelable: true,
+              }));
+              return {
+                x: before.e - (shiftKey ? viewport.clientWidth * deltaY : 0),
+                y: before.f - (shiftKey ? 0 : viewport.clientHeight * deltaY),
+              };
+            }, { shiftKey, deltaY });
+            await p.waitForFunction(({ x, y }) => {
+              const m = document.querySelector('[data-canvas="page"]').getScreenCTM();
+              return Math.abs(m.e - x) < 0.05 && Math.abs(m.f - y) < 0.05;
+            }, goal);
+          }
+        }
         assert.deepEqual(errors, []);
         await p.close();
       }
