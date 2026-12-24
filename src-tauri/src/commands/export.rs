@@ -63,6 +63,16 @@ pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResul
     Ok(export::page_svg_at(page, &state.fonts, req.transparent, context).into_bytes())
 }
 
+/// 当前页转换为可编辑的 CAD 线稿。与画布共用渲染项，不改选择和历史。
+pub fn handle_export_dxf(state: &EngineState) -> AppResult<Vec<u8>> {
+    let doc = open_document(state)?;
+    let page = doc
+        .pages
+        .get(doc.active_page)
+        .ok_or_else(|| AppError::NotFound("没有当前页".into()))?;
+    Ok(export::page_dxf(page, &state.fonts))
+}
+
 /// 整份文档写成矢量 PDF（每一页对应 PDF 的一页）。只读。
 /// 图片元素从库里取资源、按 PNG / JPEG 内嵌（其他格式跳过，不影响其余内容）。
 pub fn handle_export_pdf(state: &EngineState) -> AppResult<Vec<u8>> {
@@ -252,6 +262,12 @@ pub fn export_svg(
 }
 
 #[tauri::command]
+pub fn export_dxf(state: State<'_, SharedState>) -> AppResult<tauri::ipc::Response> {
+    let guard = state.lock().map_err(|_| AppError::StateLock)?;
+    Ok(tauri::ipc::Response::new(handle_export_dxf(&guard)?))
+}
+
+#[tauri::command]
 pub fn export_pdf(state: State<'_, SharedState>) -> AppResult<tauri::ipc::Response> {
     let guard = state.lock().map_err(|_| AppError::StateLock)?;
     Ok(tauri::ipc::Response::new(handle_export_pdf(&guard)?))
@@ -304,6 +320,26 @@ mod tests {
         )
         .expect("写文字");
         state
+    }
+
+    #[test]
+    fn cad_export_is_read_only_and_separates_text_from_the_outline() {
+        let state = state_with_content();
+        let doc = open_document(&state).unwrap().clone();
+        let bytes = handle_export_dxf(&state).unwrap();
+        let data = String::from_utf8(bytes).unwrap();
+        assert!(data.contains("$INSUNITS\r\n70\r\n4\r\n"));
+        assert!(data.contains("LWPOLYLINE\r\n"));
+        assert!(data.contains("TEXT\r\n"));
+        assert!(data.contains("1\r\n导出测试\r\n"));
+        assert!(data.ends_with("0\r\nEOF\r\n"));
+        assert_eq!(open_document(&state).unwrap(), &doc);
+        assert_eq!(
+            handle_export_dxf(&EngineState::in_memory())
+                .unwrap_err()
+                .code(),
+            "not_found"
+        );
     }
 
     #[test]

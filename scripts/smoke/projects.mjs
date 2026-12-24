@@ -200,7 +200,7 @@ try {
         await menu.getByRole("menuitem",{name:"导出为更多格式"}).hover();
         const more=menu.getByRole("group",{name:"导出为更多格式"});
         await more.waitFor();
-        assert.deepEqual(await more.getByRole("menuitem").allTextContents(),["Word","Excel","PPT","SVG/EMF","HTML","Visio"]);
+        assert.deepEqual(await more.getByRole("menuitem").allTextContents(),["Word","Excel","PPT","SVG/EMF","HTML","Visio","CAD (DXF)"]);
         if (process.env.EM_SHOTS && ext==="docx") await p.screenshot({path:join(process.env.EM_SHOTS,"file-exports.png")});
         await more.getByRole("menuitem",{name:format,exact:true}).click();
         const dialog=p.getByRole("dialog",{name:"导出为 "+format});
@@ -229,6 +229,8 @@ try {
       assert.match(readPart(book,"xl/worksheets/sheet2.xml"),/记录/);
       const ppt=await downloadBook("PPT","pptx");
       assert.equal(parts(ppt).filter(name=>/^ppt\/slides\/slide\d+\.xml$/.test(name)).length,2);
+      const drawing=readFileSync(await downloadBook("CAD (DXF)","dxf"),"utf8");
+      assert(drawing.includes("LWPOLYLINE") && !drawing.includes("记录"));
       const visio=await downloadBook("Visio","vsdx");
       assert.equal(parts(visio).filter(name=>/^visio\/media\/page\d+\.png$/.test(name)).length,2);
       assert.match(readPart(visio,"visio/pages/pages.xml"),/订单.*复核/);

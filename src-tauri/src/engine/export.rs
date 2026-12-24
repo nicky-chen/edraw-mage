@@ -14,7 +14,9 @@
 //! - 线性渐变使用轴向着色。复合线用引擎产生的多层轮廓裁剪，间隙透出下层内容。
 //! - 线帽与转角是圆角，与画布一致（SVG 文件同理，见 `render::page_svg_fragment`）。
 
+mod dxf;
 mod shadows;
+pub use dxf::page_dxf;
 
 use std::collections::HashMap;
 
@@ -307,8 +309,7 @@ impl Affine {
         }
     }
 
-    /// 按这个矩阵变换一个点。写内容流只需要矩阵本身（`cm`）；这给测试核对变换的先后顺序用。
-    #[cfg(test)]
+    /// 线稿导出直接把变换应用到顶点和文本锚点。
     fn apply(&self, point: Point) -> Point {
         Point::new(
             self.a * point.x + self.c * point.y + self.e,

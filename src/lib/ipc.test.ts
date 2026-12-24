@@ -24,6 +24,7 @@ import {
   docList,
   docOpen,
   docStats,
+  exportDxf,
   exportPdf,
   exportSvg,
   fileSave,
@@ -677,6 +678,9 @@ describe("ipc · 导出文件（原始字节）与另存为", () => {
     invokeMock.mockResolvedValueOnce(new Uint8Array(bytes).buffer);
     expect(Array.from(await exportPdf())).toEqual(bytes);
     expect(invokeMock).toHaveBeenLastCalledWith("export_pdf", undefined);
+    invokeMock.mockResolvedValueOnce(new Uint8Array(bytes).buffer);
+    expect(Array.from(await exportDxf())).toEqual(bytes);
+    expect(invokeMock).toHaveBeenLastCalledWith("export_dxf", undefined);
 
     invokeMock.mockResolvedValueOnce(bytes);
     expect(Array.from(await exportSvg())).toEqual(bytes);

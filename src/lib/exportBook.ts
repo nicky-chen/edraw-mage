@@ -58,7 +58,7 @@ img{display:block;width:100%;height:auto;background:white;box-shadow:0 1px 6px c
 }
 
 export async function exportBook(
-  kind: Exclude<BookKind, "svg">,
+  kind: Exclude<BookKind, "svg" | "dxf">,
   ctx: ExportContext,
   pages: PageSummary[],
   headers: string[],

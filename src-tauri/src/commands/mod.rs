@@ -144,6 +144,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "native_canvas",
     "export_svg",
     "export_pdf",
+    "export_dxf",
     "file_save",
     "fill_tile_catalog",
     "project",

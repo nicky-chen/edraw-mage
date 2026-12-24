@@ -10,10 +10,10 @@
 
 import { isTauri } from "@tauri-apps/api/core";
 
-import { assetGet, exportPdf, exportSvg, fileSave } from "@/lib/ipc";
+import { assetGet, exportDxf, exportPdf, exportSvg, fileSave } from "@/lib/ipc";
 
 /** 文件菜单和快捷导出共用顺序。 */
-export const MORE_FORMATS = ["docx", "xlsx", "pptx", "svg", "html", "vsdx"] as const;
+export const MORE_FORMATS = ["docx", "xlsx", "pptx", "svg", "html", "vsdx", "dxf"] as const;
 export type BookKind = (typeof MORE_FORMATS)[number];
 export type ExportKind = "image" | "pdf" | BookKind;
 
@@ -296,6 +296,7 @@ const DOWNLOAD_GAP_MS = 300;
 const REVOKE_DELAY_MS = 10_000;
 
 const MIME_TYPES: Record<string, string> = {
+  dxf: "image/vnd.dxf",
   emf: "image/emf",
   vsdx: "application/vnd.ms-visio.drawing",
   html: "text/html;charset=utf-8",
@@ -496,6 +497,17 @@ export async function exportSvgFile(
     data: new TextEncoder().encode(svg),
   };
   return createFileSink(context.labels).open(file);
+}
+
+export async function exportDxfFile(context: ExportContext, signal: AbortSignal) {
+  const data = (await exportDxf()).slice();
+  signal.throwIfAborted();
+  return createFileSink(context.labels).open({
+    stem: stemOf(context.title, context.labels, null),
+    extension: "dxf",
+    number: null,
+    data,
+  });
 }
 
 export async function exportEmfFile(context: ExportContext, signal: AbortSignal) {

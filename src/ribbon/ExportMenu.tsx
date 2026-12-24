@@ -10,6 +10,7 @@ import {
   FileOutput,
   Globe,
   Workflow,
+  DraftingCompass,
 } from "lucide-react";
 import { PdfIcon, PrintIcon } from "./fileMenuIcons";
 import { useEffect, useMemo, useId, useRef, useState, type ReactNode } from "react";
@@ -28,6 +29,7 @@ import {
   exportErrorMessage,
   exportSvgFile,
   exportEmfFile,
+  exportDxfFile,
   type ImageExportOptions,
   DEFAULT_IMAGE_OPTIONS,
 } from "@/lib/export";
@@ -43,6 +45,7 @@ const exportGlyphs = {
   html: Globe,
   svg: FileOutput,
   vsdx: Workflow,
+  dxf: DraftingCompass,
 };
 
 export function FormatIcon({ format }: { format: (typeof MORE_FORMATS)[number] }) {
@@ -454,7 +457,7 @@ export function BookDialog({
   const { t } = useTranslation();
   const [index, setIndex] = useState(0);
   const [format, setFormat] = useState<"svg" | "emf">("svg");
-  const count = kind === "svg" ? 1 : pages.length;
+  const count = kind === "svg" || kind === "dxf" ? 1 : pages.length;
   const [error, setError] = useState("");
   const task = useRef<AbortController | null>(null);
   useEffect(() => () => task.current?.abort(), []);
@@ -470,8 +473,8 @@ export function BookDialog({
     setError("");
     try {
       const saved =
-        kind === "svg"
-          ? await (format === "svg" ? exportSvgFile : exportEmfFile)(context, control.signal)
+        kind === "svg" || kind === "dxf"
+          ? await (kind === "dxf" ? exportDxfFile : format === "svg" ? exportSvgFile : exportEmfFile)(context, control.signal)
           : await exportBook(
               kind,
               context,

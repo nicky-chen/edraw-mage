@@ -661,6 +661,11 @@ export function exportSvg(req: ExportSvgRequest = { transparent: false }): Promi
   return callBinary("export_svg", { req });
 }
 
+/** 当前页的可编辑 CAD 线稿。 */
+export function exportDxf(): Promise<Uint8Array> {
+  return callBinary("export_dxf");
+}
+
 /** 把整份文档写成矢量 PDF（每页对应 PDF 的一页）。只读，不动文档。 */
 export function exportPdf(): Promise<Uint8Array> {
   return callBinary("export_pdf");
