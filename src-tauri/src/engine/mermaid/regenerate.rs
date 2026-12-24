@@ -117,6 +117,9 @@ pub fn regenerate(
                 continue;
             }
             let ours = inside(&b.id);
+            if !ours && crate::engine::symbol_sheet::references(e, &ids) {
+                return None;
+            }
             if ours
                 && (!layers::allows_edit(page, e)
                     || b.locked

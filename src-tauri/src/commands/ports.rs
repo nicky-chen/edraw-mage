@@ -175,6 +175,13 @@ fn remove_custom_ports(page: &Page, id: &str, removed: Option<u32>) -> AppResult
             changes.push(Element::Connector(copy));
         }
     }
+    crate::engine::symbol_sheet::remove_ports(
+        page,
+        &mut changes,
+        id,
+        base_count + first_removed + 1,
+        removed.is_none(),
+    );
     ops::update_elements(page, &changes)
 }
 

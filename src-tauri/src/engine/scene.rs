@@ -51,7 +51,10 @@ impl SceneGraph {
                             true
                         }
                         Element::Shape(s) => {
-                            s.ports.is_empty() && s.numbering.is_none() && s.task.is_none()
+                            s.sheet_formulas.is_none()
+                                && s.ports.is_empty()
+                                && s.numbering.is_none()
+                                && s.task.is_none()
                         }
                         _ => true,
                     }

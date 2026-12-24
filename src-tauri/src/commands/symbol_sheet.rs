@@ -39,16 +39,18 @@ pub fn handle_symbol_sheet(
         && shape.base.protection.is_empty()
         && shape.base.group_id.is_none();
     let Some((key, raw)) = req.edit else {
-        return Ok(symbol_sheet::read(shape, editable));
+        return Ok(symbol_sheet::read_page(page, shape, editable));
     };
     if !editable || editor.selection.as_slice() != [req.id] {
         return Err(invalid());
     }
-    let mut next = shape.clone();
-    symbol_sheet::apply(&mut next, &key, &raw)?;
-    let result = symbol_sheet::read(&next, true);
-    if next != *shape {
-        let changes = ops::update_elements(page, &[Element::Shape(next)])?;
+    let next = symbol_sheet::edit(page, &shape.base.id, &key, &raw)?;
+    let Some(Element::Shape(updated)) = ports::find_element(&next, &shape.base.id) else {
+        return Err(invalid());
+    };
+    let result = symbol_sheet::read_page(&next, updated, true);
+    let changes = ops::diff_elements(&page.id, &page.elements, &next.elements);
+    if !changes.is_empty() {
         commit_change(editor, changes, None)?;
         commit_autosave(state)?;
     }

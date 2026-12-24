@@ -1992,7 +1992,7 @@ export function EditorView({
               <ChartVariantTools key={selectionFocus.id} spec={selectedChart} open={spec=>setChart({id:selectionFocus.id,spec})} />
             )}
             {symbolSheetOpen&&scene&&(
-              <SymbolData key={scene.page.id+selectionFocus?.id}
+              <SymbolData items={scene.items} key={scene.page.id+selectionFocus?.id}
                 item={scene.selection?.ids.length===1&&selectionFocus?.kind==="shape"?selectionFocus:undefined}
                 page={scene.page.id} close={()=>setSymbolSheetOpen(false)}
                 refresh={()=>session.loadScene(zoom)} />

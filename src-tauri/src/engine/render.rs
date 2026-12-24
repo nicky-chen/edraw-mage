@@ -558,6 +558,7 @@ impl SceneBase {
 pub(crate) struct GestureRenderPlan {
     edges: Option<edge_move::EdgeMove>,
     flow: Option<super::flow_routing::Preview>,
+    pub linked: Vec<(usize, Element)>,
     pub indexed_move: Option<usize>,
     indices: Vec<usize>,
     fixed: Option<Bounds>,
@@ -584,7 +585,7 @@ impl GestureRenderPlan {
         id: &str,
         base: &SceneBase,
     ) {
-        if self.indexed_move.is_none() {
+        if self.indexed_move.is_none() && self.linked.is_empty() {
             self.edges = edge_move::EdgeMove::new(page, graph, id, base);
         }
     }
@@ -592,6 +593,7 @@ impl GestureRenderPlan {
         Self {
             edges: None,
             flow: None,
+            linked: vec![],
             indexed_move: Some(index),
             indices: vec![index],
             fixed,
@@ -609,6 +611,18 @@ impl GestureRenderPlan {
         let mut fixed = None;
         let mut stationary = Vec::new();
         let mut changing_edges = Vec::new();
+        // 公式目标可能改变轮廓、端口和相邻线。保留起手快照，反向拖动时从原式重新求值。
+        let mut affected_ids = moving.clone();
+        let mut linked = Vec::new();
+        if !moving.is_empty() {
+            for (i, e) in page.elements.iter().enumerate() {
+                if matches!(e,Element::Shape(s) if s.sheet_formulas.is_some()) {
+                    affected_ids.insert(&e.base().id);
+                    linked.push((i, e.clone()));
+                }
+            }
+        }
+        let moving = &affected_ids;
         // 编号随树的拓扑和兄弟顺序变化，断开分支时原来的编号也要消失。
         let numbered = page
             .elements
@@ -652,6 +666,7 @@ impl GestureRenderPlan {
         }
         Self {
             edges: None,
+            linked,
             flow: super::flow_routing::Preview::new(page, moving),
             indexed_move: None,
             indices,

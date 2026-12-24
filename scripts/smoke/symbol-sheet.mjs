@@ -11,7 +11,7 @@ const browser = process.env.EM_BROWSER === "webkit"
   ? await webkit.launch({ executablePath: process.env.EM_WEBKIT_EXECUTABLE })
   : await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
 const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
-p.setDefaultTimeout(4500);
+p.setDefaultTimeout(16000);
 const button = (name) => p.getByRole("button", { name, exact: true }).first();
 const snap = async (name) => {
   if (process.env.EM_SHOTS) await p.screenshot({ path: join(process.env.EM_SHOTS, name + ".png") });

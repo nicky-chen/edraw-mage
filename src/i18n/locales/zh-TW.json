@@ -2367,7 +2367,9 @@
     "failed": "路徑編輯失敗，請重試"
   },
   "symbolSheet": {
-    "linkHint": "數值格使用 =Height*2 可隨高度更新",
+    "source": "引用圖形",
+    "field": "插入欄位",
+    "linkHint": "用 =Sheet.101!Width/2 引用同頁圖形，或用 =Height*2 引用本圖形",
     "choose": "請選取單個圖形",
     "apply": "接受資料編輯",
     "cancel": "取消資料編輯",

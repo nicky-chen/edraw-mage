@@ -1,4 +1,4 @@
-//! 符号工作表。只读当前图形的数值字段，不执行脚本。
+//! 符号工作表。只读同页图形的数值字段，不执行脚本。
 mod links;
 use super::{
     model::{Fill, FillKind, ShapeElement},
@@ -11,7 +11,11 @@ use super::{
     stencil, theme,
 };
 use crate::error::{AppError, AppResult};
-pub(crate) use links::sync;
+#[cfg(test)]
+use links::sync;
+pub(crate) use links::{
+    edit, read_page, references, remap, remove_ports, sync_changes, sync_frame,
+};
 use serde::Serialize;
 use ts_rs::TS;
 #[derive(Debug, Serialize, TS)]
@@ -48,14 +52,17 @@ fn numeric(s: &ShapeElement) -> [(&'static str, f64); 6] {
         ("LineWeight", s.style.stroke.width),
     ]
 }
-fn formula(s: &ShapeElement, raw: &str) -> AppResult<f64> {
-    // 长度上限同时限制括号与一元符号的递归深度。
-    if !raw.is_ascii() || raw.len() > 128 {
+fn formula(raw: &str, resolve: &dyn Fn(&str) -> AppResult<f64>) -> AppResult<f64> {
+    // 内部引用比显示编号长。运算符、括号与一元递归仍受原上限约束。
+    if !raw.is_ascii()
+        || raw.len() > 1024
+        || raw.matches(|c: char| !links::word_char(c)).count() > 128
+    {
         return Err(invalid());
     }
     struct Parser<'a> {
         buf: &'a str,
-        shape: &'a ShapeElement,
+        resolve: &'a dyn Fn(&str) -> AppResult<f64>,
     }
     impl Parser<'_> {
         fn take(&mut self, c: char) -> bool {
@@ -81,19 +88,12 @@ fn formula(s: &ShapeElement, raw: &str) -> AppResult<f64> {
             } else {
                 let end = self
                     .buf
-                    .find(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+                    .find(|c: char| !links::word_char(c))
                     .unwrap_or(self.buf.len());
                 let (word, rest) = self.buf.split_at(end);
                 self.buf = rest;
-                if word.eq_ignore_ascii_case("LocPinX") {
-                    self.shape.base.width / 2.
-                } else if word.eq_ignore_ascii_case("LocPinY") {
-                    self.shape.base.height / 2.
-                } else if let Some((_, n)) = numeric(self.shape)
-                    .into_iter()
-                    .find(|(k, _)| word.eq_ignore_ascii_case(k))
-                {
-                    n
+                if word.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                    (self.resolve)(word)?
                 } else {
                     word.parse::<f64>().map_err(|_| invalid())?
                 }
@@ -120,7 +120,7 @@ fn formula(s: &ShapeElement, raw: &str) -> AppResult<f64> {
     }
     let mut p = Parser {
         buf: raw.trim().strip_prefix('=').unwrap_or(raw.trim()),
-        shape: s,
+        resolve,
     };
     let result = p.expression(0)?;
     if p.buf.trim().is_empty() {
@@ -174,6 +174,22 @@ fn can_edit_geometry(s: &ShapeElement) -> bool {
     s.stencil.is_none()
         && shapes::shape_details(Geometry::of(s), s.base.width, s.base.height).is_empty()
 }
+fn port_ratio(s: &ShapeElement, i: usize) -> Option<(f64, f64)> {
+    let b = &s.base;
+    let geo = Geometry::of(s);
+    let standard = geo.declared_ports().is_empty();
+    let table = PortTable::from(geo);
+    let (rx, ry) = if i < table.base_count() {
+        let index = if standard { [3, 0, 1, 2][i] } else { i };
+        let p = fixed_port(table.clone(), b.width, b.height, index as u32)?;
+        (p.x / b.width, p.y / b.height)
+    } else {
+        let port = s.ports.get(i - table.base_count())?;
+        (port.x, port.y)
+    };
+    Some((rx, ry))
+}
+
 pub fn read(s: &ShapeElement, editable: bool) -> SymbolSheet {
     let b = &s.base;
     let fields = numeric(s);
@@ -209,19 +225,11 @@ pub fn read(s: &ShapeElement, editable: bool) -> SymbolSheet {
         cell("LocPinY", "Height*0.5", false),
     ];
     let geo = Geometry::of(s);
-    let standard = geo.declared_ports().is_empty();
     let table = PortTable::from(geo);
     let ports = (0..table.base_count() + s.ports.len())
         .filter_map(|i| {
             // 工作表左、上、右、下，引擎端口仍按上、右、下、左。库声明点保持声明顺序。
-            let (rx, ry) = if i < table.base_count() {
-                let index = if standard { [3, 0, 1, 2][i] } else { i };
-                let p = fixed_port(table.clone(), b.width, b.height, index as u32)?;
-                (p.x / b.width, p.y / b.height)
-            } else {
-                let port = &s.ports[i - table.base_count()];
-                (port.x, port.y)
-            };
+            let (rx, ry) = port_ratio(s, i)?;
             let key = format!("CPoints.Pt{}", i + 1);
             let custom = editable && i >= table.base_count();
             Some(vec![
@@ -257,7 +265,7 @@ pub fn read(s: &ShapeElement, editable: bool) -> SymbolSheet {
             cells
         })
         .collect();
-    SymbolSheet {
+    let mut sheet = SymbolSheet {
         name: s.stencil.clone().unwrap_or_else(|| {
             if s.outline.is_some() {
                 "Path".into()
@@ -287,14 +295,21 @@ pub fn read(s: &ShapeElement, editable: bool) -> SymbolSheet {
                 editable,
             ),
         ],
+    };
+    if let Some(links) = &s.sheet_formulas {
+        for c in sheet.ports.iter_mut().chain(&mut sheet.geometry).flatten() {
+            c.formula = links.get(&c.key).cloned();
+        }
     }
+    sheet
 }
 
-pub fn apply(s: &mut ShapeElement, key: &str, raw: &str) -> AppResult<()> {
-    links::edit(s, key, raw)
+#[cfg(test)]
+fn apply(s: &mut ShapeElement, key: &str, raw: &str) -> AppResult<()> {
+    links::edit_single(s, key, raw)
 }
 
-fn apply_value(s: &mut ShapeElement, key: &str, raw: &str) -> AppResult<()> {
+fn apply_style(s: &mut ShapeElement, key: &str, raw: &str) -> AppResult<()> {
     let raw = raw.trim();
     let flag = || match raw.to_ascii_lowercase().as_str() {
         "true" | "1" => Ok(true),
@@ -320,27 +335,49 @@ fn apply_value(s: &mut ShapeElement, key: &str, raw: &str) -> AppResult<()> {
         }
         "LineColor" => s.style.stroke.color = theme::validate_color(raw, key)?.to_owned(),
         "FillColor" => s.style.fill = Fill::solid(theme::validate_color(raw, key)?),
-        _ => {
-            let v = formula(s, raw)?;
-            let b = &mut s.base;
-            match key {
-                "Width" if (1.0..=100000.).contains(&v) => {
-                    b.x += (b.width - v) / 2.;
-                    b.width = v;
-                }
-                "Height" if (1.0..=100000.).contains(&v) => {
-                    b.y += (b.height - v) / 2.;
-                    b.height = v;
-                }
-                "Angle" => b.rotation = v.rem_euclid(360.),
-                "GPinX" => b.x = v - b.width / 2.,
-                "GPinY" => b.y = v - b.height / 2.,
-                "LineWeight" if (0.0..=1000.).contains(&v) => s.style.stroke.width = v,
-                _ => edit_coordinate(s, key, v)?,
-            }
-        }
+        _ => return Err(invalid()),
     }
     Ok(())
+}
+
+fn apply_number(s: &mut ShapeElement, key: &str, v: f64) -> AppResult<()> {
+    let b = &mut s.base;
+    match key {
+        "Width" if (1.0..=100000.).contains(&v) => {
+            b.x += (b.width - v) / 2.;
+            b.width = v;
+        }
+        "Height" if (1.0..=100000.).contains(&v) => {
+            b.y += (b.height - v) / 2.;
+            b.height = v;
+        }
+        "Angle" => b.rotation = v.rem_euclid(360.),
+        "GPinX" => b.x = v - b.width / 2.,
+        "GPinY" => b.y = v - b.height / 2.,
+        "LineWeight" if (0.0..=1000.).contains(&v) => s.style.stroke.width = v,
+        _ => edit_coordinate(s, key, v)?,
+    }
+    Ok(())
+}
+
+fn coordinate_point<'a>(
+    cmd: &'a mut PathCmd,
+    field: &str,
+) -> AppResult<&'a mut super::geom::Point> {
+    let p = match (cmd, field) {
+        (
+            PathCmd::Move(p)
+            | PathCmd::Line(p)
+            | PathCmd::Quad(_, p)
+            | PathCmd::Cubic(_, _, p)
+            | PathCmd::Arc { to: p, .. },
+            "X" | "Y",
+        ) => p,
+        (PathCmd::Quad(p, _) | PathCmd::Cubic(p, _, _), "A" | "B") => p,
+        (PathCmd::Cubic(_, p, _), "C" | "D") => p,
+        _ => return Err(invalid()),
+    };
+    Ok(p)
 }
 
 fn edit_coordinate(s: &mut ShapeElement, key: &str, v: f64) -> AppResult<()> {
@@ -377,19 +414,7 @@ fn edit_coordinate(s: &mut ShapeElement, key: &str, v: f64) -> AppResult<()> {
         let cmd = cmds
             .get_mut(row.parse::<usize>().map_err(|_| invalid())?)
             .ok_or_else(invalid)?;
-        let p = match (cmd, field) {
-            (
-                PathCmd::Move(p)
-                | PathCmd::Line(p)
-                | PathCmd::Quad(_, p)
-                | PathCmd::Cubic(_, _, p)
-                | PathCmd::Arc { to: p, .. },
-                "X" | "Y",
-            ) => p,
-            (PathCmd::Quad(p, _) | PathCmd::Cubic(p, _, _), "A" | "B") => p,
-            (PathCmd::Cubic(_, p, _), "C" | "D") => p,
-            _ => return Err(invalid()),
-        };
+        let p = coordinate_point(cmd, field)?;
         if x {
             p.x = value
         } else {

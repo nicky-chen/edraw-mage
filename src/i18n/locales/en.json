@@ -2367,7 +2367,9 @@
     "failed": "Could not edit the path. Try again."
   },
   "symbolSheet": {
-    "linkHint": "Use =Height*2 in a numeric cell to follow height changes",
+    "source": "Source shape",
+    "field": "Insert field",
+    "linkHint": "Use =Sheet.101!Width/2 for another shape on this page or =Height*2 for this shape",
     "choose": "Select a single shape",
     "apply": "Accept edit",
     "cancel": "Cancel edit",

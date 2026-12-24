@@ -248,11 +248,7 @@ pub(crate) fn commit_change_with(
     if change.is_empty() {
         return Ok(());
     }
-    for item in &mut change.elements {
-        if let (Some(before), Some(after)) = (&item.before, &mut item.after) {
-            crate::engine::symbol_sheet::sync(before, after);
-        }
-    }
+    crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
     // 种类与数量在自动扩展把变更折成整页快照之前算：折过之后就只剩「整页都变了」
     let kind = kind.unwrap_or_else(|| HistoryKind::of(&change));
     let count = history_count(&change);
@@ -294,6 +290,7 @@ pub(crate) fn commit_change_with_theme(
 ) -> AppResult<()> {
     edit::abandon_gesture(editor);
     if !(change.is_empty() || change.is_noop()) {
+        crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
         auto_expand(&editor.doc, &mut change);
         change.apply(&mut editor.doc)?;
     }

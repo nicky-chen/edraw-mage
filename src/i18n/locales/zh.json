@@ -2368,7 +2368,9 @@
     "failed": "路径编辑失败，请重试"
   },
   "symbolSheet": {
-    "linkHint": "数值格用 =Height*2 可随高度更新",
+    "source": "引用图形",
+    "field": "插入字段",
+    "linkHint": "用 =Sheet.101!Width/2 引用同页图形，或用 =Height*2 引用本图形",
     "choose": "请选择单个图形",
     "apply": "接受数据编辑",
     "cancel": "取消数据编辑",

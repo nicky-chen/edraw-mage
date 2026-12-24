@@ -9,18 +9,49 @@ import { cn } from "@/lib/utils";
 
 type Props = {
   item?: RenderItem;
+  items: RenderItem[];
   page: string;
   close: () => void;
   refresh: () => Promise<unknown>;
 };
 
-export function SymbolData({ item, page, close, refresh }: Props) {
+export function SymbolData({ item, items, page, close, refresh }: Props) {
   const { t } = useTranslation();
   const [data, setData] = useState<SymbolSheet>();
   const [current, setCurrent] = useState<SheetCell>();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [source, setSource] = useState("");
+  const [fields, setFields] = useState<string[]>([]);
+  const candidates = items.filter((i) => i.kind === "shape" && i.shape_number && i.id !== item?.id);
+  const from = candidates.find((i) => i.id === source);
+  useEffect(() => {
+    let active = true;
+    if (from) {
+      void symbolSheet({ id: from.id, page_id: page, edit: null }).then(
+        (table) => {
+          if (!active) return;
+          const coords = [...table.ports, ...table.geometry]
+            .flat()
+            .filter((c) => !c.key.endsWith(".Name") && !c.key.endsWith(".Type"));
+          setFields(
+            [
+              ...table.transform.filter((c) => !c.key.startsWith("Flip")),
+              ...table.style.filter((c) => c.key === "LineWeight"),
+              ...coords,
+            ].map((c) => c.key),
+          );
+        },
+        () => {
+          if (active) setError(true);
+        },
+      );
+    }
+    return () => {
+      active = false;
+    };
+  }, [from, page]);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let active = true;
@@ -45,12 +76,29 @@ export function SymbolData({ item, page, close, refresh }: Props) {
       active = false;
     };
   }, [item, page]);
+  function insertReference(field: string) {
+    const el = input.current;
+    if (!field || !from || !el) return;
+    const reference = "Sheet." + from.shape_number + "!" + field;
+    const start = el.selectionStart ?? draft.length;
+    const end = el.selectionEnd ?? start;
+    const replace = !draft.startsWith("=") || (current?.formula === draft && start === end);
+    const prefix = replace ? "=" : draft.slice(0, Math.max(1, start));
+    const next = prefix + reference + (replace ? "" : draft.slice(Math.max(1, end)));
+    setDraft(next);
+    setError(false);
+    el.focus();
+    requestAnimationFrame(() =>
+      el.setSelectionRange(prefix.length + reference.length, prefix.length + reference.length),
+    );
+  }
   function cancel() {
     setDraft(current?.formula ?? current?.value ?? "");
     setError(false);
   }
   async function accept() {
-    if (!item || saving || !current?.editable || (current.formula ?? current.value) === draft) return;
+    if (!item || saving || !current?.editable || (current.formula ?? current.value) === draft)
+      return;
     setSaving(true);
     try {
       const table = await symbolSheet({ id: item.id, page_id: page, edit: [current.key, draft] });
@@ -179,6 +227,44 @@ export function SymbolData({ item, page, close, refresh }: Props) {
         >
           <X size={16} />
         </button>
+        {current?.editable &&
+          candidates.length > 0 &&
+          !/^(Flip|LineColor|FillColor|Geometry1\.No)/.test(current.key) && (
+            <>
+              <select
+                aria-label={t("symbolSheet.source")}
+                className="h-6 min-w-0 max-w-40 border bg-background"
+                disabled={saving}
+                value={from?.id ?? ""}
+                onChange={(e) => {
+                  setSource(e.target.value);
+                  setFields([]);
+                }}
+              >
+                <option value="">{t("symbolSheet.source")}</option>
+                {candidates.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    #{i.shape_number} ·{" "}
+                    {i.raw_text?.trim().slice(0, 32) || (i.shape && t("shape." + i.shape))}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label={t("symbolSheet.field")}
+                className="h-6 min-w-0 max-w-40 border bg-background"
+                disabled={saving || !from || fields.length === 0}
+                value=""
+                onChange={(e) => insertReference(e.target.value)}
+              >
+                <option value="">{t("symbolSheet.field")}</option>
+                {fields.map((k) => (
+                  <option key={k} value={k}>
+                    {k}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         {error && (
           <span role="alert" className="truncate text-destructive">
             {t("symbolSheet.invalid")}
@@ -199,7 +285,7 @@ export function SymbolData({ item, page, close, refresh }: Props) {
         {item && data && (
           <div className="w-max border-l">
             <h3 className={heading}>
-              Shape Transform ({data.name})
+              Shape Transform ({data.name}) {item.shape_number && "#" + item.shape_number}
             </h3>
             {pairs(data.transform)}
             <div className="mt-1 flex">

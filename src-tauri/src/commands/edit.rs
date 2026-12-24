@@ -1944,6 +1944,40 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
     let Some(gesture) = editor.gesture.clone() else {
         return;
     };
+    let linked = matches!(
+        gesture,
+        Gesture::Move { .. }
+            | Gesture::Resize { .. }
+            | Gesture::Rotate { .. }
+            | Gesture::Port { .. }
+    ) && editor
+        .render_plan
+        .as_ref()
+        .is_some_and(|p| !p.linked.is_empty());
+    if linked {
+        let page = &mut editor.doc.pages[editor.doc.active_page];
+        for (i, original) in &editor.render_plan.as_ref().unwrap().linked {
+            page.elements[*i].clone_from(original);
+        }
+    }
+    apply_gesture_geometry(editor, gesture, point, zoom, modifiers);
+    if linked {
+        if let Some(before) = editor.history.gesture_snapshot() {
+            crate::engine::symbol_sheet::sync_frame(
+                &mut editor.doc.pages[editor.doc.active_page],
+                before,
+            );
+        }
+    }
+}
+
+fn apply_gesture_geometry(
+    editor: &mut Editor,
+    gesture: Gesture,
+    point: Point,
+    zoom: f64,
+    modifiers: Modifiers,
+) {
     match gesture {
         Gesture::Move {
             anchor,
@@ -2031,11 +2065,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                     if allow_x(index) { final_delta.x } else { 0.0 },
                     if allow_y(index) { final_delta.y } else { 0.0 },
                 );
-                store_transformed(
-                    editor,
-                    original,
-                    ops::move_element(original, step.x, step.y),
-                );
+                store_element(editor, ops::move_element(original, step.x, step.y));
             }
             editor.guides = snap_result.guides;
             editor.dirty = true;
@@ -2179,11 +2209,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 angle = (angle / ROTATE_STEP).round() * ROTATE_STEP;
             }
             for original in &originals {
-                store_transformed(
-                    editor,
-                    original,
-                    ops::rotate_element(original, center, angle),
-                );
+                store_element(editor, ops::rotate_element(original, center, angle));
             }
             editor.guides.clear();
             editor.dirty = true;
@@ -2408,18 +2434,12 @@ fn stationary_bounds<'a>(editor: &'a Editor, moving: &[Element]) -> std::borrow:
         .into()
 }
 
-/// 每一帧都从手势原件重算，回拖不沿用上一帧解除的公式。
-fn store_transformed(editor: &mut Editor, original: &Element, mut updated: Element) {
-    crate::engine::symbol_sheet::sync(original, &mut updated);
-    store_element(editor, updated);
-}
-
 fn store_resized(editor: &mut Editor, original: &Element, updated: ElementBase) {
     if let Element::Shape(s) = original {
         if s.sheet_formulas.is_some() {
             let mut next = s.clone();
             next.base = updated;
-            store_transformed(editor, original, Element::Shape(next));
+            store_element(editor, Element::Shape(next));
             return;
         }
     }
