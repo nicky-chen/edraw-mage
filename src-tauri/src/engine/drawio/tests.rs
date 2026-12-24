@@ -363,3 +363,51 @@ fn bpmn_custom_constraints_bind_before_and_after_archive_roundtrip() {
         }
     }
 }
+
+#[test]
+fn nested_flow_preserves_binding_and_waypoints_after_fallback_and_roundtrip() {
+    let (project, warnings) = decode(include_bytes!("fixtures/nested.drawio")).unwrap();
+    assert_eq!(warnings, ["drawio:shape", "drawio:style"]);
+    let bytes = project.encode().unwrap();
+    for p in [project, Project::decode(&bytes).unwrap()] {
+        assert_eq!(p.assets.len(), 1);
+        let [first, second] = p.doc.pages.as_slice() else {
+            panic!("expected two pages");
+        };
+        let [Element::Shape(panel), Element::Shape(port), Element::Connector(line), Element::Shape(target), Element::Image(icon)] =
+            first.elements.as_slice()
+        else {
+            panic!("unexpected flow structure");
+        };
+        assert_eq!(panel.text.as_ref().unwrap().content, "受理\nA & B");
+        assert_eq!(target.shape, ShapeKind::Rectangle);
+        assert!(panel.base.group_id.is_some());
+        for item in &first.elements[1..4] {
+            assert_eq!(item.base().group_id, panel.base.group_id);
+        }
+        assert_eq!((port.base.x, port.base.y), (234., 129.));
+        assert!(
+            matches!(&line.start, Endpoint::Port {element_id, port:PortRef::Ratio{point}}
+            if element_id == &port.base.id && (point.x, point.y) == (1., 0.5))
+        );
+        assert!(
+            matches!(&line.end, Endpoint::Port {element_id, port:PortRef::Ratio{point}}
+            if element_id == &target.base.id && (point.x, point.y) == (0., 0.25))
+        );
+        assert_eq!(line.waypoints.len(), 2);
+        assert_eq!((line.waypoints[0].x, line.waypoints[0].y), (315., 135.));
+        assert_eq!((line.waypoints[1].x, line.waypoints[1].y), (315., 210.));
+        let [Element::Image(copy), Element::Text(memo), Element::Connector(link)] =
+            second.elements.as_slice()
+        else {
+            panic!("unexpected archive structure");
+        };
+        assert_ne!(copy.base.id, icon.base.id);
+        assert!(
+            matches!(&link.start, Endpoint::Port {element_id, ..} if element_id == &copy.base.id)
+        );
+        assert!(
+            matches!(&link.end, Endpoint::Port {element_id, ..} if element_id == &memo.base.id)
+        );
+    }
+}

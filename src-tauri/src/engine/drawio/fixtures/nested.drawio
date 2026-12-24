@@ -1,0 +1,30 @@
+<mxfile>
+  <diagram name="受理">
+    <mxGraphModel pageWidth="800" pageHeight="600"><root>
+      <mxCell id="0"/>
+      <mxCell id="1" parent="0" value="受理流程"/>
+      <mxCell id="2" parent="0" value="背景" style="locked=1;"/>
+      <mxCell id="outer" parent="1" vertex="1" style="group;"><mxGeometry x="80" y="60" width="560" height="320" as="geometry"/></mxCell>
+      <mxCell id="inner" parent="outer" vertex="1" style="group;"><mxGeometry x="40" y="40" width="240" height="160" as="geometry"/></mxCell>
+      <mxCell id="flow" parent="outer" edge="1" source="port" target="missing" value="提交" style="edgeStyle=orthogonalEdgeStyle;exitX=1;exitY=0.5;entryX=0;entryY=0.25;entryPerimeter=0;endArrow=open;">
+        <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="340" y="120"/><mxPoint x="340" y="220"/></Array></mxGeometry>
+      </mxCell>
+      <mxCell id="port" parent="panel" vertex="1" style="ellipse;"><mxGeometry x="1" y="0.5" width="16" height="16" relative="1" as="geometry"><mxPoint x="-8" y="-8" as="offset"/></mxGeometry></mxCell>
+      <object id="panel" label="&lt;b&gt;受理&lt;/b&gt;&lt;br/&gt;A &amp;amp; B">
+        <mxCell parent="inner" vertex="1" style="html=1;fillColor=#dae8fc;"><mxGeometry x="20" y="40" width="180" height="80" as="geometry"/></mxCell>
+      </object>
+      <mxCell id="missing" parent="outer" vertex="1" value="未知部件" style="shape=mxgraph.example.missing_part;"><mxGeometry x="400" y="200" width="120" height="80" as="geometry"/></mxCell>
+      <mxCell id="icon" parent="2" vertex="1" style="shape=image;image=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGMQTzsFRAwQCgAhBgUdEpw3CAAAAABJRU5ErkJggg==;"><mxGeometry x="36" y="420" width="64" height="64" as="geometry"/></mxCell>
+    </root></mxGraphModel>
+  </diagram>
+  <diagram name="归档">
+    <mxGraphModel pageWidth="800" pageHeight="600"><root>
+      <mxCell id="0"/>
+      <mxCell id="1" parent="0" value="归档流程"/>
+      <mxCell id="2" parent="0" value="备注" visible="0"/>
+      <mxCell id="icon" parent="1" vertex="1" style="shape=image;image=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGMQTzsFRAwQCgAhBgUdEpw3CAAAAABJRU5ErkJggg==;"><mxGeometry x="80" y="80" width="32" height="32" as="geometry"/></mxCell>
+      <mxCell id="memo" parent="2" vertex="1" value="复核" style="text;"><mxGeometry x="240" y="80" width="100" height="40" as="geometry"/></mxCell>
+      <mxCell id="link" parent="2" edge="1" source="icon" target="memo" style="exitX=1;exitY=0.5;entryX=0;entryY=0.5;"><mxGeometry relative="1" as="geometry"/></mxCell>
+    </root></mxGraphModel>
+  </diagram>
+</mxfile>

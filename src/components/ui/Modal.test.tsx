@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
@@ -27,4 +28,16 @@ it("Esc 只关闭顶层对话框，后注册的画布监听器也不会清空选
   } finally {
     window.removeEventListener("keydown", canvas);
   }
+});
+
+it("导入提示首次显示时即可关闭，不必等下一次渲染", () => {
+  const close = vi.fn();
+  function ImportNotice() {
+    useLayoutEffect(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    }, []);
+    return <Modal title="导入提示" onClose={close}>已简化部分样式</Modal>;
+  }
+  render(<ImportNotice />);
+  expect(close).toHaveBeenCalledOnce();
 });

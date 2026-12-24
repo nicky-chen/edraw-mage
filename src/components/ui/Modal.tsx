@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -59,7 +59,8 @@ export function Modal({ title, onClose, children, className, centeredTitle }: Di
     node?.focus();
   }, []);
 
-  useEffect(() => {
+  // 弹窗首次绘制前就接收 Esc，避免导入警告已出现但窗口监听器尚未生效。
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
