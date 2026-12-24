@@ -1078,6 +1078,7 @@ fn expanded_selection(page: &Page, editor: &Editor) -> Vec<String> {
 }
 
 pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppResult<SceneDto> {
+    super::check_target(state, req.target.as_ref())?;
     let zoom = req.zoom;
     let modified = {
         let editor = editor_of_mut(state)?;
@@ -1189,6 +1190,7 @@ pub fn handle_clipboard_import(
     state: &mut EngineState,
     req: ClipboardImportRequest,
 ) -> AppResult<SceneDto> {
+    super::check_target(state, req.target.as_ref())?;
     let zoom = req.zoom;
     let mut imported = match (req.json.as_deref(), req.text.as_deref()) {
         (Some(json), _) => import_elements(json)?,
@@ -1210,6 +1212,14 @@ pub fn handle_clipboard_import(
         }
     };
     for item in &imported {
+        if let Element::Image(image) = item {
+            if !state
+                .db
+                .matches_image(&image.asset_id, image.pixel_width, image.pixel_height)?
+            {
+                return Err(AppError::InvalidInput("剪贴板中的图片缺失".into()));
+            }
+        }
         if let Element::Shape(card) = item {
             if let Some(photo) = &card.photo {
                 check_photo(state, photo)?;
@@ -2209,6 +2219,7 @@ mod tests {
         handle_clipboard(
             state,
             ClipboardRequest {
+                target: None,
                 action,
                 zoom: 1.0,
                 at: None,
@@ -2225,6 +2236,7 @@ mod tests {
         handle_clipboard(
             state,
             ClipboardRequest {
+                target: None,
                 action,
                 zoom: 1.0,
                 at,
@@ -5018,6 +5030,7 @@ mod tests {
         let scene = handle_clipboard_import(
             &mut state,
             crate::engine::dto::ClipboardImportRequest {
+                target: None,
                 json: Some(json),
                 text: None,
                 within: None,
@@ -5048,6 +5061,7 @@ mod tests {
             handle_clipboard_import(
                 &mut *state,
                 crate::engine::dto::ClipboardImportRequest {
+                    target: None,
                     json: Some(json),
                     text: None,
                     within: None,
@@ -5072,6 +5086,7 @@ mod tests {
             handle_clipboard_import(
                 &mut state,
                 crate::engine::dto::ClipboardImportRequest {
+                    target: None,
                     json: json.map(str::to_string),
                     text: text.map(str::to_string),
                     within: None,
@@ -5098,6 +5113,7 @@ mod tests {
         let scene = handle_clipboard_import(
             &mut state,
             crate::engine::dto::ClipboardImportRequest {
+                target: None,
                 json: None,
                 text: Some("第一行\n\n第三行\r\n".to_string()),
                 within: Some(Bounds::from_rect(100.0, 50.0, 300.0, 400.0)),

@@ -249,6 +249,7 @@ mod tests {
         handle_clipboard(
             state,
             ClipboardRequest {
+                target: None,
                 action,
                 zoom: 1.0,
                 at: None,
@@ -724,6 +725,7 @@ mod tests {
         handle_clipboard(
             &mut state,
             ClipboardRequest {
+                target: None,
                 action: ClipboardAction::Paste,
                 zoom: 1.0,
                 at: Some(Point::new(300.0, 300.0)),
@@ -735,6 +737,7 @@ mod tests {
         crate::commands::arrange::handle_clipboard_import(
             &mut state,
             ClipboardImportRequest {
+                target: None,
                 json: None,
                 text: Some("第一行\n第二行".to_string()),
                 within: None,

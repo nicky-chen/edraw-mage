@@ -102,6 +102,7 @@ import type { SurfaceStatus } from "@/rendering/SceneSurface";
 import { CanvasQuickTools } from "./CanvasQuickTools";
 import { GuideDialog } from "./GuideDialog";
 import { CanvasStage } from "./CanvasStage";
+import { usePageTarget } from "./usePageTarget";
 import { useImageActions } from "./imageActions";
 import { CustomSlideshow } from "./CustomSlideshow";
 import { QrCodeDialog } from "./QrCodeDialog";
@@ -285,6 +286,7 @@ function readRepeatTool(): boolean {
 
 /** 「选择性粘贴」对话框的现场：打开时先探一遍剪贴板里有什么，再列出能粘的格式。 */
 interface PasteSpecialState extends PasteSpecialDialogState {
+  target: ReturnType<typeof usePageTarget>["target"];
   content: SystemClipboardContent | null;
 }
 
@@ -524,7 +526,9 @@ export function EditorView({
   const [avoidObstacles, setAvoidObstacles] = useState(true);
   const [selectByKindOpen, setSelectByKindOpen] = useState(false);
   const [guidePage, setGuidePage] = useState<string|null>(null);
-  const [pasteSpecial, setPasteSpecial] = useState<PasteSpecialState | null>(null);
+  const { target: pasteTarget, isCurrent: pasteIsCurrent } = usePageTarget(session.scene);
+  const [pasteDialog, setPasteSpecial] = useState<PasteSpecialState | null>(null);
+  const pasteSpecial = pasteDialog?.target === pasteTarget ? pasteDialog : null;
   /** 复制 / 粘贴的最新入口（含系统剪贴板互通）：按键处理经它拿，不必把整段键盘处理挪到后面。 */
   const clipboardActions = useRef<{
     copyOrCut: (action: "copy" | "cut") => void;
@@ -1207,11 +1211,20 @@ export function EditorView({
     return visibleRect(viewport.width, viewport.height, zoom, pageSize, placement.origin);
   }, [viewport.width, viewport.height, zoom, pageSize, placement.origin]);
 
+  // 图片：插入（功能区「图片」、拖文件进画布）与替换（图片工具条、样式面板）
+  const { insertImage, replaceImage } = useImageActions({
+    session,
+    zoom,
+    placeAtVisibleCenter,
+    onError: setActionError,
+    tooLargeMessage: t("image.tooLarge"),
+  });
+
   /** 把纯文本粘成文本框（引擎按行拆）。 */
   const pasteText = useCallback(
     (text: string) =>
-      runThenRefresh(() => clipboardImport({ json: null, text, within: textPasteArea(), zoom })),
-    [runThenRefresh, textPasteArea, zoom],
+      runThenRefresh(() => clipboardImport({ json: null, text, within: textPasteArea(), zoom, target: pasteTarget })),
+    [runThenRefresh, textPasteArea, zoom, pasteTarget],
   );
 
   /** 粘贴：系统剪贴板里是我们的图形数据就交给引擎再粘；是别的纯文本就粘成文本框；
@@ -1223,16 +1236,21 @@ export function EditorView({
     } catch {
       content = null;
     }
+    if (!pasteIsCurrent() || !pasteTarget) return;
+    if (content?.kind === "image") {
+      insertImage({ kind: "file", file: content.file });
+      return;
+    }
     if (content?.kind === "elements") {
       const imported = await runThenRefresh(() =>
-        clipboardImport({ json: content.json, text: null, within: null, zoom }),
+        clipboardImport({ json: content.json, text: null, within: null, zoom, target: pasteTarget }),
       );
       if (imported) return;
     } else if (content?.kind === "text" && (await pasteText(content.text))) {
       return;
     }
-    await session.clipboard("paste", zoom);
-  }, [runThenRefresh, pasteText, session, zoom]);
+    if (pasteIsCurrent()) await session.clipboard("paste", zoom, pasteTarget);
+  }, [runThenRefresh, pasteText, session, zoom, insertImage, pasteTarget, pasteIsCurrent]);
   useEffect(() => {
     clipboardActions.current = { copyOrCut, paste };
   }, [copyOrCut, paste]);
@@ -1247,23 +1265,22 @@ export function EditorView({
     } catch {
       content = null;
     }
-    if (content?.kind === "elements") formats.add("elements");
-    if (content?.kind === "text") formats.add("text");
+    if (content) formats.add(content.kind);
     try {
       const json = await clipboardExport();
       if (json && json !== "[]") formats.add("elements");
     } catch {
       // 引擎的剪贴板取不到：只按系统剪贴板算
     }
-    return { loading: false, formats: [...formats], content };
-  }, []);
+    return { loading: false, formats: [...formats], content, target: pasteTarget };
+  }, [pasteTarget]);
 
   const openPasteSpecial = useCallback(async () => {
-    const loading: PasteSpecialState = { loading: true, formats: [], content: null };
+    const loading: PasteSpecialState = { loading: true, formats: [], content: null, target: pasteTarget };
     setPasteSpecial(loading);
     const ready = await pasteFormats();
     setPasteSpecial((dialog) => dialog === loading ? ready : dialog);
-  }, [pasteFormats]);
+  }, [pasteFormats, pasteTarget]);
 
   // 缩放一律先限制到范围内：功能区、状态栏、快捷入口都走这里，以视口中心为锚点
   const changeZoom = useCallback(
@@ -1365,14 +1382,6 @@ export function EditorView({
   // 编码函数的身份要稳定：对话框按它做防抖，每次渲染换一个会把计时器一直重置
   const insertQrCode = useQrCodeInsert({ session, zoom, placeAtVisibleCenter });
 
-  // 图片：插入（功能区「图片」、拖文件进画布）与替换（图片工具条、样式面板）
-  const { insertImage, replaceImage } = useImageActions({
-    session,
-    zoom,
-    placeAtVisibleCenter,
-    onError: setActionError,
-    tooLargeMessage: t("image.tooLarge"),
-  });
   /** 图层操作：引擎改完（每个操作是一步撤销）重取场景，画布与面板随即换新；失败原样抛出，原因留给对话框展示。 */
   const layerAction = useCallback(
     async (action: LayerAction) => {
@@ -1562,7 +1571,8 @@ export function EditorView({
       // 严格按对话框打开时探到的格式粘贴。文本与应用内图形同时存在时不能重读文字。
       const data = pasteSpecial?.content;
       if (format === "elements") void paste(data?.kind === "elements" ? data : null);
-      else if (data?.kind === "text") void pasteText(data.text);
+      else if (format === "image" && data?.kind === "image") void paste(data);
+      else if (format === "text" && data?.kind === "text") void pasteText(data.text);
     },
     saveSelectionAsSymbol: (library) => setSaveTarget(library??MY_LIBRARY_CATEGORY),
     newLibrary:()=>void newLibrary(),

@@ -9,8 +9,9 @@
 // 时退回 `writeText`，内容是带可识别前缀的信封（前缀 + Base64）。
 // 读：先 `readText`（不用权限提示）——是信封就是我们的图形数据；纯文本的第一行是我们的签名
 // 说明这份剪贴板是用自定格式写的，这时才去 `read()` 取图形数据（它可能弹权限），取不到就当作
-// 读不到（那段文字只是摘要，不能当纯文本粘）；其余一律按纯文本交给调用方。
+// 读不到（那段文字只是摘要，不能当纯文本粘）；非空文字按纯文本处理，空文字时再找图片。
 
+import { isImageFile } from "@/lib/imageAssets";
 import { clipboardExport } from "@/lib/ipc";
 import type { Element } from "@/lib/types/bindings/Element";
 
@@ -58,7 +59,9 @@ const ENVELOPE_PREFIX = `${CLIPBOARD_SIGNATURE}:`;
 
 /** 从系统剪贴板读到的内容：我们的图形数据（元素数组的 JSON），或别的应用的纯文本。 */
 export type SystemClipboardContent =
-  { kind: "elements"; json: string } | { kind: "text"; text: string };
+  | { kind: "elements"; json: string }
+  | { kind: "text"; text: string }
+  | { kind: "image"; file: File };
 
 type ClipboardItemConstructor = new (items: Record<string, Blob>) => ClipboardItem;
 
@@ -108,12 +111,12 @@ const isOurMime = (type: string) => type === CLIPBOARD_MIME || type === WEB_CLIP
  * 这个环境认哪种自定格式的写法。`ClipboardItem.supports` 在就问它（Chromium 系只认带 `web `
  * 前缀的）；不在就先按标准写法试，写的时候不认会抛错，自然退到信封。都不认返回 null。
  */
-async function writableMime(Item: ClipboardItemConstructor): Promise<string | null> {
+async function writableMime(Item: ClipboardItemConstructor, deadline: Deadline): Promise<string | null> {
   const supports = (Item as unknown as { supports?: (type: string) => Promise<boolean> }).supports;
   if (!supports) return CLIPBOARD_MIME;
   for (const type of [CLIPBOARD_MIME, WEB_CLIPBOARD_MIME]) {
     try {
-      if (await supports.call(Item, type)) return type;
+      if (await withinTimeout(async () => supports.call(Item, type), false, deadline)) return type;
     } catch {
       // 问不出来就当下一种
     }
@@ -145,28 +148,28 @@ export async function writeSystemClipboard(json: string): Promise<boolean> {
   if (!clipboard) return false;
   const Item = (typeof ClipboardItem === "undefined" ? undefined : ClipboardItem) as
     ClipboardItemConstructor | undefined;
+  const deadline = newDeadline();
   try {
-    const type = Item ? await writableMime(Item) : null;
+    const type = Item ? await writableMime(Item, deadline) : null;
     if (Item && type) {
-      await withinTimeout(
-        () =>
-          clipboard.write([
-            new Item({
-              [type]: new Blob([json], { type: CLIPBOARD_MIME }),
-              "text/plain": new Blob([describeClipboard(json)], { type: "text/plain" }),
-            }),
-          ]),
-        undefined,
-        newDeadline(),
-      );
-      return true;
+      return await withinTimeout(async () => {
+        await clipboard.write([
+          new Item({
+            [type]: new Blob([json], { type: CLIPBOARD_MIME }),
+            "text/plain": new Blob([describeClipboard(json)], { type: "text/plain" }),
+          }),
+        ]);
+        return true;
+      }, false, deadline);
     }
   } catch {
     // 自定格式写不进去：退到信封
   }
   try {
-    await withinTimeout(() => clipboard.writeText(wrapInEnvelope(json)), undefined, newDeadline());
-    return true;
+    return await withinTimeout(async () => {
+      await clipboard.writeText(wrapInEnvelope(json));
+      return true;
+    }, false, deadline);
   } catch {
     return false;
   }
@@ -181,28 +184,7 @@ async function readPlainText(clipboard: Clipboard, deadline: Deadline): Promise<
   }
 }
 
-/** 从异步读到的剪贴板条目里找我们的自定格式。 */
-async function readCustomFormat(clipboard: Clipboard, deadline: Deadline): Promise<string | null> {
-  if (typeof clipboard.read !== "function") return null;
-  try {
-    for (const item of await withinTimeout(() => clipboard.read(), [], deadline)) {
-      const type = item.types.find(isOurMime);
-      if (!type) continue;
-      return await withinTimeout(
-        () => item.getType(type).then((blob) => blob.text()),
-        null,
-        deadline,
-      );
-    }
-  } catch {
-    // 没有权限或环境不支持：当作没有
-  }
-  return null;
-}
-
-/**
- * 读系统剪贴板：是我们的格式就给出图形数据，别的文字就按纯文本交出去；空的、读不到的返回 null。
- */
+/** 先读文字。摘要、无文字或只能按条目读取时才请求完整剪贴板权限。 */
 export async function readSystemClipboard(): Promise<SystemClipboardContent | null> {
   const clipboard = systemClipboard();
   if (!clipboard) return null;
@@ -212,15 +194,28 @@ export async function readSystemClipboard(): Promise<SystemClipboardContent | nu
     const envelope = unwrapEnvelope(plain);
     if (envelope !== null) return { kind: "elements", json: envelope };
   }
-  // 摘要的签名行说明这份剪贴板是我们用自定格式写的：去取图形数据；取不到就不认（它只是摘要）
-  if (plain !== null && plain.startsWith(CLIPBOARD_SIGNATURE)) {
-    const json = await readCustomFormat(clipboard, deadline);
-    return json === null ? null : { kind: "elements", json };
-  }
-  if (plain === null) {
-    // 纯文本读不到（没有权限）：自定格式要是在，也认得出来
-    const json = await readCustomFormat(clipboard, deadline);
-    if (json !== null) return { kind: "elements", json };
+  if (!plain || plain.startsWith(CLIPBOARD_SIGNATURE)) {
+    if (typeof clipboard.read !== "function") return null;
+    try {
+      const items = await withinTimeout(() => clipboard.read(), [], deadline);
+      for (const item of items) {
+        const type = item.types.find(isOurMime);
+        if (!type) continue;
+        const json = await withinTimeout(async () => (await item.getType(type)).text(), null, deadline);
+        return json === null ? null : { kind: "elements", json };
+      }
+      if (plain) return null;
+      for (const item of items) {
+        const type = item.types.find(type => isImageFile({ type, name: "" }));
+        if (!type) continue;
+        const blob = await withinTimeout(() => item.getType(type), null, deadline);
+        if (!blob) return null;
+        const ext = type.slice("image/".length).split("+")[0];
+        return { kind: "image", file: new File([blob], "clipboard." + ext, { type }) };
+      }
+    } catch {
+      // 无读取权限，交给应用内剪贴板。
+    }
     return null;
   }
   if (plain.trim() === "") return null;

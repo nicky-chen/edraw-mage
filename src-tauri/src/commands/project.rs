@@ -132,7 +132,7 @@ fn open_document(
             .into_iter()
             .filter(|key| stencil::lookup(key).is_none()),
     );
-    state.editor = Some(doc::new_editor(state, document));
+    state.switch_editor(Some(doc::new_editor(state, document)));
     Ok(ProjectReply::Opened {
         scene: Box::new(scene_snapshot(state, 1.)?),
         warnings,
@@ -236,7 +236,7 @@ pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult
             state.db.restore_linked(&id)?;
             if state.editor.as_ref().is_some_and(|e| e.doc.id == id) {
                 let doc = state.db.load_document(&id)?.ok_or_else(missing)?;
-                state.editor = Some(doc::new_editor(state, doc));
+                state.switch_editor(Some(doc::new_editor(state, doc)));
             }
             ProjectReply::Done
         }

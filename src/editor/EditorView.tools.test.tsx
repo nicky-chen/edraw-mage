@@ -414,6 +414,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     fireEvent.click(screen.getByRole("button", { name: "粘贴" }));
     await waitFor(() =>
       expect(mocks.clipboardImport).toHaveBeenCalledWith({
+        target: ["d1", "p1"],
         json: EXPORTED,
         text: null,
         within: null,
@@ -431,6 +432,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     fireEvent.keyDown(window, { key: "v", metaKey: true });
     await waitFor(() =>
       expect(mocks.clipboardImport).toHaveBeenCalledWith({
+        target: ["d1", "p1"],
         json: null,
         text: "第一行\n第二行",
         // jsdom 没有布局、画布量不出尺寸：不限落下的范围
@@ -447,7 +449,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     await openEditor();
     fireEvent.click(screen.getByRole("button", { name: "粘贴" }));
     await waitFor(() =>
-      expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: "paste", zoom: 1 }),
+      expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: "paste", zoom: 1, target: ["d1", "p1"] }),
     );
     expect(mocks.clipboardImport).not.toHaveBeenCalled();
 
@@ -465,7 +467,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
 
     fireEvent.click(screen.getByRole("button", { name: "粘贴" }));
     await waitFor(() =>
-      expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: "paste", zoom: 1 }),
+      expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: "paste", zoom: 1, target: ["d1", "p1"] }),
     );
   });
 
@@ -474,7 +476,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
 
     fireEvent.click(screen.getByRole("button", { name: "粘贴" }));
     await waitFor(() =>
-      expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: "paste", zoom: 1 }),
+      expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: "paste", zoom: 1, target: ["d1", "p1"] }),
     );
     expect(mocks.clipboardImport).not.toHaveBeenCalled();
   });
@@ -495,6 +497,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
 
     await waitFor(() =>
       expect(mocks.clipboardImport).toHaveBeenCalledWith({
+        target: ["d1", "p1"],
         json: null,
         text: "外部文字",
         within: null,
@@ -517,7 +520,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     fireEvent.click(within(dialog).getByRole("button", { name: "确定" }));
 
     await waitFor(() =>
-      expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: "paste", zoom: 1 }),
+      expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: "paste", zoom: 1, target: ["d1", "p1"] }),
     );
     expect(mocks.clipboardImport).not.toHaveBeenCalled();
   });
@@ -534,7 +537,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     fireEvent.keyDown(list, {key:"ArrowDown"});
     expect(shape).toHaveAttribute("aria-selected","true");
     fireEvent.keyDown(list, {key:"Enter"});
-    await waitFor(() => expect(mocks.clipboardAction).toHaveBeenCalledWith({action:"paste",zoom:1}));
+    await waitFor(() => expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: "paste", zoom: 1, target: ["d1", "p1"] }));
     expect(api.readText).toHaveBeenCalledTimes(1);
     expect(mocks.clipboardImport).not.toHaveBeenCalled();
   });
@@ -547,6 +550,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     api.readText.mockResolvedValue("其他内容");
     fireEvent.doubleClick(option);
     await waitFor(()=>expect(mocks.clipboardImport).toHaveBeenCalledWith({
+        target: ["d1", "p1"],
       json:EXPORTED,text:null,within:null,zoom:1,
     }));
     expect(api.readText).toHaveBeenCalledTimes(1);

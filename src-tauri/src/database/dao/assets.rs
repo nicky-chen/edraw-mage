@@ -130,10 +130,22 @@ impl Database {
     /// 只能在没有打开的文档、撤销栈为空的时候调（新建文档、草稿恢复、启动时）：撤销栈里的旧快照
     /// 可能还引用着页面上已经删掉的图片，那时清理会把「撤销一步就回来」的图片的字节弄丢。
     /// 判定看库里全部文档的全部页面：别的文档还引用着的一律留着。
+    #[cfg(test)]
     pub fn prune_unreferenced_assets(&mut self) -> AppResult<usize> {
+        self.prune_except_clipboard(&[])
+    }
+
+    pub(crate) fn prune_except_clipboard(
+        &mut self,
+        clipboard: &[crate::engine::model::Element],
+    ) -> AppResult<usize> {
+        // 与页面内容用同一套引用规则，包含图片、卡片照片和附件。
+        let snapshot = serde_json::to_string(clipboard)?;
         let removed = self.conn.execute(
-            &format!("DELETE FROM assets WHERE {UNREFERENCED}"),
-            params![REFERENCE_HEAD, REFERENCE_TAIL],
+            &format!(
+                "DELETE FROM assets WHERE {UNREFERENCED} AND instr(?3, ?1 || assets.id || ?2) = 0"
+            ),
+            params![REFERENCE_HEAD, REFERENCE_TAIL, snapshot],
         )?;
         Ok(removed)
     }

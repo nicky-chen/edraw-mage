@@ -51,6 +51,10 @@ pub struct InsertImageRequest {
     #[serde(default)]
     #[ts(optional)]
     pub name: Option<String>,
+    // 异步读取开始时的文档、页面。旧调用方可省略。
+    #[serde(default)]
+    #[ts(optional)]
+    pub target: Option<(String, String)>,
 }
 
 /// `asset_upload` 入参：只把图片存进资源表（不落元素）。页面背景图这类「引用一张图」的功能用它。
@@ -212,6 +216,7 @@ pub fn handle_image_insert(
     state: &mut EngineState,
     req: InsertImageRequest,
 ) -> AppResult<SceneDto> {
+    super::check_target(state, req.target.as_ref())?;
     let zoom = req.zoom;
     let (format, pixels, bytes) = image::parse_data_url(&req.data_url)?;
     if !req.x.is_finite() || !req.y.is_finite() {
@@ -322,7 +327,8 @@ pub fn handle_asset_get(state: &EngineState, req: AssetRequest) -> AppResult<Ima
 /// 旧快照可能还引用着页面上已经删掉的图片（撤销一步它就回来），那时清理会把它的字节弄丢。
 /// 别的文档还引用着的一律留着。清理失败只告警，不挡住新建文档。
 pub(crate) fn prune_orphan_assets(state: &mut EngineState) {
-    if let Err(err) = state.db.prune_unreferenced_assets() {
+    let Some(editor) = &state.editor else { return };
+    if let Err(err) = state.db.prune_except_clipboard(&editor.clipboard) {
         log::warn!("清理没人引用的图片资源失败: {err}");
     }
 }
@@ -601,6 +607,7 @@ mod tests {
 
     fn insert_req(data_url: String, x: f64, y: f64) -> InsertImageRequest {
         InsertImageRequest {
+            target: None,
             data_url,
             x,
             y,
@@ -756,6 +763,7 @@ mod tests {
         handle_clipboard(
             state,
             ClipboardRequest {
+                target: None,
                 action,
                 at: None,
                 zoom: 1.0,
@@ -1585,6 +1593,105 @@ mod tests {
         let err = handle_image_insert(&mut empty, insert_req(png_url(10, 10), 0.0, 0.0))
             .expect_err("没有文档");
         assert_eq!(err.code(), "not_found");
+    }
+
+    #[test]
+    fn cut_image_survives_last_tab_close_and_pastes_without_duplicate_bytes() {
+        use crate::commands::doc::handle_doc_close;
+        use crate::engine::dto::DocCloseRequest;
+
+        let mut state = EngineState::in_memory();
+        let original = doc_with_image(&mut state, 200.0, 150.0);
+        let (id, asset) = one_image(&state);
+        assert!(clipboard(&mut state, ClipboardAction::Cut).items.is_empty());
+        handle_doc_close(
+            &mut state,
+            DocCloseRequest {
+                id: original.doc.id,
+                zoom: 1.0,
+            },
+        )
+        .unwrap();
+        assert!(state.editor.is_none());
+        new_doc(&mut state);
+        assert_eq!(state.db.asset_count().unwrap(), 1);
+        let pasted = clipboard(&mut state, ClipboardAction::Paste);
+        assert_eq!(pasted.history.unwrap().undo.len(), 1);
+        let (new_id, reused) = one_image(&state);
+        assert_ne!(id, new_id);
+        assert_eq!(asset, reused);
+        assert!(undo(&mut state).items.is_empty());
+        assert_eq!(redo(&mut state).items, pasted.items);
+        assert_eq!(
+            state.db.load_asset(&asset).unwrap().unwrap().data,
+            png(400, 300)
+        );
+    }
+
+    #[test]
+    fn stale_paste_and_image_requests_leave_history_and_clipboard_untouched() {
+        use crate::commands::arrange::{handle_clipboard_export, handle_clipboard_import};
+        use crate::engine::dto::ClipboardImportRequest;
+
+        let mut state = EngineState::in_memory();
+        let s = doc_with_image(&mut state, 200.0, 150.0);
+        clipboard(&mut state, ClipboardAction::Copy);
+        let snapshot = handle_clipboard_export(&mut state).unwrap();
+        for pair in [
+            (s.doc.id.clone(), "old-page".into()),
+            ("old-doc".into(), s.page.id.clone()),
+        ] {
+            let target = Some(pair);
+            assert!(handle_clipboard_import(
+                &mut state,
+                ClipboardImportRequest {
+                    target: target.clone(),
+                    json: None,
+                    text: Some("late".into()),
+                    within: None,
+                    zoom: 1.0,
+                }
+            )
+            .is_err());
+            assert!(handle_clipboard(
+                &mut state,
+                ClipboardRequest {
+                    target: target.clone(),
+                    action: ClipboardAction::Paste,
+                    at: None,
+                    zoom: 1.0,
+                }
+            )
+            .is_err());
+            assert!(handle_image_insert(
+                &mut state,
+                InsertImageRequest {
+                    target,
+                    ..insert_req(png_url(100, 100), 220.0, 230.0)
+                }
+            )
+            .is_err());
+        }
+        let (_, asset) = one_image(&state);
+        assert!(handle_clipboard_import(
+            &mut state,
+            ClipboardImportRequest {
+                target: None,
+                json: Some(snapshot.replace(&asset, "missing")),
+                text: None,
+                within: None,
+                zoom: 1.0,
+            }
+        )
+        .is_err());
+        assert_eq!(handle_clipboard_export(&mut state).unwrap(), snapshot);
+        assert_eq!(state.db.asset_count().unwrap(), 1);
+        assert_eq!(
+            crate::commands::scene_snapshot(&state, 1.0)
+                .unwrap()
+                .history,
+            s.history
+        );
     }
 
     #[test]

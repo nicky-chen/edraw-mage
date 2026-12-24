@@ -189,6 +189,20 @@ pub(crate) fn active_page(editor: &Editor) -> AppResult<&Page> {
         .ok_or_else(|| AppError::NotFound("当前页不存在".to_string()))
 }
 
+/// 在同一把状态锁下拦住切换页面后才送达的剪贴板和图片请求。
+pub(crate) fn check_target(
+    state: &mut EngineState,
+    target: Option<&(String, String)>,
+) -> AppResult<()> {
+    if let Some((doc, page)) = target {
+        let editor = editor_of_mut(state)?;
+        if editor.doc.id != *doc || active_page(editor)?.id != *page {
+            return Err(AppError::InvalidInput("目标文档或页面已切换".into()));
+        }
+    }
+    Ok(())
+}
+
 /// 当前活动页的可变引用。
 pub(crate) fn active_page_mut(editor: &mut Editor) -> AppResult<&mut Page> {
     editor

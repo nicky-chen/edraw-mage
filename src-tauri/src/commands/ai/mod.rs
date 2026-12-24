@@ -510,6 +510,7 @@ fn apply(
             image::handle_image_insert(
                 state,
                 image::InsertImageRequest {
+                    target: None,
                     data_url: answer,
                     x: size.width / 2.,
                     y: size.height / 2.,
@@ -522,6 +523,7 @@ fn apply(
         Ocr => arrange::handle_clipboard_import(
             state,
             ClipboardImportRequest {
+                target: None,
                 json: None,
                 text: Some(answer),
                 within: None,

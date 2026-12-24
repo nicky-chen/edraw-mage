@@ -54,8 +54,8 @@ interface TextPropsPatch {
   auto_fit?: AutoFit | null;
 }
 
-/** 「选择性粘贴」里可选的格式：应用内的图形数据，或纯文本（粘成文本框）。 */
-export type PasteFormat = "elements" | "text";
+/** 「选择性粘贴」里可选的格式：图形数据、图片和纯文本（粘成文本框）。 */
+export type PasteFormat = "elements" | "text" | "image";
 
 /**
  * 图层操作（去掉缩放：缩放是编辑器的状态，由编辑器在转发时补上）。每一项都是一步撤销。

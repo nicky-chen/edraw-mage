@@ -10,4 +10,4 @@ export type ClipboardRequest = { action: ClipboardAction, zoom: number,
  * 「粘贴到此处」：把剪贴板内容的包围盒中心放到这个点（文档坐标），不再逐次错位。
  * 不给就按惯例在原件右下方错位粘贴。
  */
-at?: Point, };
+at?: Point, target?: [string, string], };

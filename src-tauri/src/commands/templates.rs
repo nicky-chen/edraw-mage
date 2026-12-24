@@ -99,7 +99,7 @@ pub fn handle_doc_new_from_template(
     let mut editor = crate::commands::doc::new_editor(state, doc);
     state.db.insert_document(&editor.doc, &req.template)?;
     editor.history.revision = None;
-    state.editor = Some(editor);
+    state.switch_editor(Some(editor));
 
     // 换了打开的文档、撤销栈是空的：此刻没人引用的图片资源可以放心收走
     crate::commands::image::prune_orphan_assets(state);

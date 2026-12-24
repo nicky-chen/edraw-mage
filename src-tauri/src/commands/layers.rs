@@ -399,6 +399,7 @@ mod tests {
         handle_clipboard(
             state,
             ClipboardRequest {
+                target: None,
                 action,
                 at: None,
                 zoom: ZOOM,
@@ -1175,14 +1176,7 @@ mod tests {
             [(a1.clone(), Some(a.clone())), (d1.clone(), Some(a.clone()))]
         );
         // 重新打开：图层、当前层、元素的归属都在（默认层藏着，只画得出 A 里的两个）
-        let mut reopened = EngineState {
-            ai: Default::default(),
-            editor: None,
-            db: state.db,
-            fonts: state.fonts,
-            stencils_dir: None,
-            settings: state.settings,
-        };
+        let mut reopened = EngineState::new(state.db);
         let scene = handle_doc_restore(&mut reopened).unwrap().expect("有草稿");
         assert_eq!(scene.page.layers.len(), 2);
         assert_eq!(scene.page.active_layer, Some(a));

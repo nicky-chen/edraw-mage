@@ -168,6 +168,8 @@ pub enum Gesture {
 /// 这样桌面 IPC 与浏览器联调桥才能共用同一份处理函数。
 pub struct EngineState {
     pub editor: Option<Editor>,
+    /// 最后一个标签关闭后暂存剪贴板，打开文档时移交给新编辑器。
+    parked_clipboard: Vec<Element>,
     pub db: Database,
     /// 文本排版的系统字体度量。构造便宜（不扫盘），首个度量请求才建索引。
     pub fonts: SystemFonts,
@@ -181,6 +183,17 @@ pub struct EngineState {
 }
 
 impl EngineState {
+    /// 仅在切换成功时移交剪贴板。每个新编辑器的历史和粘贴偏移各自从零开始。
+    pub fn switch_editor(&mut self, mut next: Option<Editor>) {
+        if let Some(current) = self.editor.as_mut() {
+            self.parked_clipboard = std::mem::take(&mut current.clipboard);
+        }
+        if let Some(editor) = next.as_mut() {
+            editor.clipboard = std::mem::take(&mut self.parked_clipboard);
+        }
+        self.editor = next;
+    }
+
     pub fn new(db: Database) -> Self {
         match db.library_packs() {
             Ok(packs) => {
@@ -206,6 +219,7 @@ impl EngineState {
         });
         Self {
             editor: None,
+            parked_clipboard: Vec::new(),
             db,
             fonts: SystemFonts::new(),
             stencils_dir: None,

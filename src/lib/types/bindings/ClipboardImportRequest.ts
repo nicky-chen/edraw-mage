@@ -7,4 +7,4 @@ import type { Bounds } from "./Bounds";
  * 空行留出一行的间隔），落在 `within`（当前可视区，页面坐标）的左上角，没给可视区就落在页面左上角，
  * 宽度取它那一行的宽度。两者给一个即可。
  */
-export type ClipboardImportRequest = { json: string | null, text: string | null, within: Bounds | null, zoom: number, };
+export type ClipboardImportRequest = { json: string | null, text: string | null, within: Bounds | null, zoom: number, target?: [string, string], };

@@ -874,7 +874,7 @@ pub enum ClipboardAction {
 }
 
 /// `clipboard` 入参。
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/ClipboardRequest.ts")]
 pub struct ClipboardRequest {
     pub action: ClipboardAction,
@@ -884,6 +884,10 @@ pub struct ClipboardRequest {
     #[serde(default)]
     #[ts(optional)]
     pub at: Option<Point>,
+    // 异步读取开始时的文档、页面。旧调用方可省略。
+    #[serde(default)]
+    #[ts(optional)]
+    pub target: Option<(String, String)>,
 }
 
 /// 线条的字段级补丁：只改给出的字段。
@@ -2435,6 +2439,10 @@ pub struct ClipboardImportRequest {
     #[serde(default)]
     pub within: Option<Bounds>,
     pub zoom: f64,
+    // 异步读取开始时的文档、页面。旧调用方可省略。
+    #[serde(default)]
+    #[ts(optional)]
+    pub target: Option<(String, String)>,
 }
 
 // ---- 自定义放映方案 ----

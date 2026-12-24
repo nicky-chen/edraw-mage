@@ -843,6 +843,7 @@ mod tests {
         crate::commands::arrange::handle_clipboard(
             state,
             crate::engine::dto::ClipboardRequest {
+                target: None,
                 action,
                 at: None,
                 zoom: 1.,

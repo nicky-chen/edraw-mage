@@ -4277,6 +4277,7 @@ mod tests {
         let scene = handle_clipboard(
             &mut state,
             ClipboardRequest {
+                target: None,
                 action: crate::engine::dto::ClipboardAction::Duplicate,
                 zoom: 1.0,
                 at: None,
@@ -4306,6 +4307,7 @@ mod tests {
         let scene = handle_clipboard_import(
             &mut state,
             ClipboardImportRequest {
+                target: None,
                 json: Some(json),
                 text: None,
                 within: None,

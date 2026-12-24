@@ -10,7 +10,7 @@ import type { PasteFormat } from "@/lib/editorActions";
 export interface PasteSpecialDialogState {
   /** 还在探剪贴板。 */
   loading: boolean;
-  /** 剪贴板现有内容能粘成的格式（按剪贴板内容给：形状 / 文本框）。 */
+  /** 剪贴板现有内容能粘成的格式（按剪贴板内容给：形状 / 文本框 / 图片）。 */
   formats: PasteFormat[];
 }
 
@@ -110,7 +110,7 @@ export function PasteSpecialDialog({
                 }}
                 onDoubleClick={() => onConfirm(format)}
               >
-                {t("ribbon.clipboard.formats." + format)}
+                {t(format === "image" ? "ribbon.selectByKind.image" : "ribbon.clipboard.formats." + format)}
               </div>
             ))}
           </div>

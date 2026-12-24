@@ -53,7 +53,7 @@ pub fn handle_doc_new(state: &mut EngineState, req: NewDocRequest) -> AppResult<
     // 新建即落库（草稿语义）；写库失败时内存里不留半成品
     state.db.insert_document(&doc, SOURCE_BLANK)?;
     // 新文档占住编辑器；原来的文档还开着，留在标签条上
-    state.editor = Some(new_editor(state, doc));
+    state.switch_editor(Some(new_editor(state, doc)));
 
     // 换了打开的文档、撤销栈是空的：此刻没人引用的图片资源可以放心收走
     crate::commands::image::prune_orphan_assets(state);
@@ -79,7 +79,7 @@ pub fn handle_doc_open(state: &mut EngineState, req: DocOpenRequest) -> AppResul
             .load_document(&req.id)?
             .ok_or_else(|| missing(&req.id))?;
         state.db.set_document_open(&req.id, true)?;
-        state.editor = Some(new_editor(state, doc));
+        state.switch_editor(Some(new_editor(state, doc)));
     }
     Ok(DocOpenResult {
         scene: scene_snapshot(state, req.zoom)?,
@@ -116,7 +116,7 @@ pub fn handle_doc_close(
             open.remove(index);
             open.get(index.saturating_sub(1)).cloned()
         });
-        state.editor = match neighbour {
+        let next = match neighbour {
             Some(meta) => Some(new_editor(
                 state,
                 state
@@ -126,6 +126,7 @@ pub fn handle_doc_close(
             )),
             None => None,
         };
+        state.switch_editor(next);
         state
             .editor
             .as_ref()
@@ -212,7 +213,7 @@ pub fn handle_doc_restore(state: &mut EngineState) -> AppResult<Option<SceneDto>
     let Some(doc) = state.db.latest_open_document()? else {
         return Ok(None);
     };
-    state.editor = Some(new_editor(state, doc));
+    state.switch_editor(Some(new_editor(state, doc)));
 
     // 换了打开的文档、撤销栈是空的：此刻没人引用的图片资源可以放心收走
     crate::commands::image::prune_orphan_assets(state);

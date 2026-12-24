@@ -25,6 +25,7 @@ import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
 import type { TableInsertRequest } from "@/lib/types/bindings/TableInsertRequest";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
+import type { ClipboardRequest } from "@/lib/types/bindings/ClipboardRequest";
 import type { DocCloseResult } from "@/lib/types/bindings/DocCloseResult";
 import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
 import {
@@ -311,7 +312,8 @@ export function useEditorSession() {
     [apply],
   );
   const clipboard = useCallback(
-    (action: ClipboardAction, zoom: number) => apply(() => clipboardAction({ action, zoom })),
+    (action: ClipboardAction, zoom: number, target?: ClipboardRequest["target"]) =>
+      apply(() => clipboardAction({ action, zoom, ...(target ? { target } : {}) }), gestureEpoch.current),
     [apply],
   );
   const setStyle = useCallback(

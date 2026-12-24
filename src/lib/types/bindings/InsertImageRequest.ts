@@ -21,4 +21,4 @@ within?: Bounds,
 /**
  * 原始文件名（只给界面显示）；不给就是空。
  */
-name?: string, };
+name?: string, target?: [string, string], };

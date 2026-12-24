@@ -10,6 +10,7 @@ import { insertImage as insertImageRequest, replaceImage as replaceImageRequest 
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { Point } from "@/lib/types/bindings/Point";
 
+import { usePageTarget } from "./usePageTarget";
 import type { EditorSession } from "./useEditorSession";
 
 /** 插入 / 替换图片要用的编辑器状态。 */
@@ -41,6 +42,7 @@ export function useImageActions({
 }: ImageActionDeps) {
   /** 插入 / 替换的流程一次只跑一个：文件对话框开着时再点「图片」不重复弹。 */
   const busy = useRef(false);
+  const { target, isCurrent } = usePageTarget(session.scene);
 
   const run = useCallback(
     (flow: () => Promise<unknown>) => {
@@ -75,7 +77,9 @@ export function useImageActions({
         try {
           for (const one of chosen) {
             const image = await readImagePick(one);
+            if (!isCurrent()) return;
             await insertImageRequest({
+              ...(target ? { target } : {}),
               data_url: image.data_url,
               x: center.x,
               y: center.y,
@@ -87,11 +91,11 @@ export function useImageActions({
           }
         } finally {
           // 中途有失败：前面已经插进去的也要显示出来
-          if (inserted) await session.loadScene(zoom);
+          if (inserted && isCurrent()) await session.loadScene(zoom);
         }
       });
     },
-    [placeAtVisibleCenter, run, session, zoom],
+    [placeAtVisibleCenter, run, session, zoom, target, isCurrent],
   );
 
   const replaceImage = useCallback(
@@ -100,11 +104,12 @@ export function useImageActions({
         const picked = await chooseImage();
         if (!picked) return;
         const image = await readImagePick(picked);
+        if (!isCurrent()) return;
         await replaceImageRequest({ id, data_url: image.data_url, zoom, name: image.name });
         await session.loadScene(zoom);
       });
     },
-    [run, session, zoom],
+    [run, session, zoom, isCurrent],
   );
 
   return { insertImage, replaceImage };

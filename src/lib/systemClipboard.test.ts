@@ -276,6 +276,46 @@ describe("systemClipboard · 调用一直不返回时的时限", () => {
     }
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  it.each(["探测", "信封", "写入被拒后退回信封"])("%s超时返回失败，整个写入只等 800ms", async mode => {
+    vi.useFakeTimers();
+    const api = installClipboard({
+      write: vi.fn(() => new Promise((_, reject) => setTimeout(() => reject(new Error()), 550))),
+      writeText: vi.fn(() => new Promise(() => {})),
+    });
+    installClipboardItem(mode === "信封" ? [] : [CLIPBOARD_MIME]);
+    if (mode === "探测") vi.stubGlobal("ClipboardItem", { supports: () => new Promise(() => {}) });
+    let result: boolean | undefined;
+    void writeSystemClipboard(JSON_WITH_TEXT).then(value => { result = value; });
+    await vi.advanceTimersByTimeAsync(799);
+    expect(result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(result).toBe(false);
+    expect(api.writeText).toHaveBeenCalledTimes(mode === "探测" ? 0 : 1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("只有图片时不误用应用内图形，有自定义数据时优先保留可编辑图形", async () => {
+    const picture = clipboardItem(["image/png"], "123");
+    const api = installClipboard({
+      readText: vi.fn().mockResolvedValue(""),
+      read: vi.fn().mockResolvedValue([picture]),
+    });
+    const content = await readSystemClipboard();
+    expect(content?.kind).toBe("image");
+    if (content?.kind === "image") {
+      expect(content.file.type).toBe("image/png");
+      expect(content.file.size).toBe(3);
+    }
+    api.read.mockResolvedValue([picture, clipboardItem([CLIPBOARD_MIME], JSON_WITH_TEXT)]);
+    await expect(readSystemClipboard()).resolves.toEqual({ kind: "elements", json: JSON_WITH_TEXT });
+  });
+
   it("写：自定格式写不返回也照样结束，复制不会被挡住", async () => {
     vi.useFakeTimers();
     try {
@@ -291,7 +331,8 @@ describe("systemClipboard · 调用一直不返回时的时限", () => {
       await vi.advanceTimersByTimeAsync(799);
       expect(settled).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      await expect(pending).resolves.toBe(true);
+      await expect(pending).resolves.toBe(false);
+      expect(api.writeText).not.toHaveBeenCalled();
       expect(api.write).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();

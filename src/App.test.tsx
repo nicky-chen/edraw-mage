@@ -1766,7 +1766,7 @@ describe("编辑会话接线", () => {
       fireEvent.keyDown(window, { key, metaKey: true });
       // 粘贴先探一遍系统剪贴板（异步），走完才轮到应用内剪贴板
       await waitFor(() =>
-        expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action, zoom: 1 }),
+        expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action, zoom: 1, ...(action === "paste" ? { target: ["d1", "p1"] } : {}) }),
       );
     }
 
@@ -1789,7 +1789,7 @@ describe("编辑会话接线", () => {
     fireEvent.click(screen.getByRole("button", { name: "粘贴" }));
     // 粘贴先探一遍系统剪贴板（异步），读不到再走应用内剪贴板
     await waitFor(() =>
-      expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action: "paste", zoom: 1 }),
+      expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action: "paste", zoom: 1, target: ["d1", "p1"] }),
     );
 
     const text = screen.getByRole("button", { name: "文本" });
@@ -5014,7 +5014,7 @@ describe("设置 / 操作指南 / 放映", () => {
           case "duplicate":
             // 粘贴先读一遍系统剪贴板再决定走哪条路（异步），等它落到命令上
             await waitFor(() =>
-              expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action: row.id, zoom: 1 }),
+              expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action: row.id, zoom: 1, ...(row.id === "paste" ? { target: ["d1", "p1"] } : {}) }),
             );
             break;
           case "selectAll":
@@ -7966,6 +7966,7 @@ describe("图片元素", () => {
     await waitFor(() => expect(mocks.insertImage).toHaveBeenCalledTimes(1));
     // jsdom 里页面画在 (0, 0)、缩放 100%：视口 (300, 200) 就是页面 (300, 200)
     expect(mocks.insertImage).toHaveBeenCalledWith({
+      target: ["d1", "p1"],
       data_url: PNG_DATA_URL,
       x: 300,
       y: 200,
@@ -8031,6 +8032,7 @@ describe("图片元素", () => {
     await chooseInDialog(new File([PNG_BYTES], "dot.png", { type: "image/png" }));
     await waitFor(() => expect(mocks.insertImage).toHaveBeenCalledTimes(1));
     expect(mocks.insertImage).toHaveBeenCalledWith({
+      target: ["d1", "p1"],
       data_url: PNG_DATA_URL,
       x: 421,
       y: 298,

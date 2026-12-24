@@ -506,6 +506,7 @@ fn protection_survives_lock_and_unlock_and_is_carried_by_copies() {
     handle_clipboard(
         &mut state,
         ClipboardRequest {
+            target: None,
             action: ClipboardAction::Duplicate,
             zoom: 1.0,
             at: None,
@@ -535,6 +536,7 @@ fn clipboard_json_round_trips_the_protection_list_and_reads_old_data() {
     handle_clipboard(
         &mut state,
         ClipboardRequest {
+            target: None,
             action: ClipboardAction::Copy,
             zoom: 1.0,
             at: None,
@@ -546,6 +548,7 @@ fn clipboard_json_round_trips_the_protection_list_and_reads_old_data() {
     handle_clipboard_import(
         &mut state,
         ClipboardImportRequest {
+            target: None,
             json: Some(exported),
             text: None,
             within: None,
@@ -570,6 +573,7 @@ fn clipboard_json_round_trips_the_protection_list_and_reads_old_data() {
     handle_clipboard_import(
         &mut state,
         ClipboardImportRequest {
+            target: None,
             json: Some(old.to_string()),
             text: None,
             within: None,
@@ -1370,6 +1374,7 @@ fn protected_delete_survives_delete_and_cut_but_can_be_copied() {
     handle_clipboard(
         &mut state,
         ClipboardRequest {
+            target: None,
             action: ClipboardAction::Cut,
             zoom: 1.0,
             at: None,
@@ -1393,6 +1398,7 @@ fn protected_delete_survives_delete_and_cut_but_can_be_copied() {
     handle_clipboard(
         &mut state,
         ClipboardRequest {
+            target: None,
             action: ClipboardAction::Copy,
             zoom: 1.0,
             at: None,
