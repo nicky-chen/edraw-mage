@@ -286,9 +286,12 @@ async function workbook(bytes: ArrayBuffer) {
     return doc;
   }
   const sheets: { name: string; file: string }[] = [];
+  let date1904 = false;
   let strings = "xl/sharedStrings.xml";
   if (zip.file("xl/workbook.xml")) {
     const book = await read("xl/workbook.xml");
+    const epoch = book.getElementsByTagNameNS("*", "workbookPr")[0]?.getAttribute("date1904");
+    date1904 = epoch === "1" || epoch === "true";
     const links = await read("xl/_rels/workbook.xml.rels");
     const paths = new Map<string, string>();
     for (const link of links.getElementsByTagNameNS("*", "Relationship")) {
@@ -344,7 +347,7 @@ async function workbook(bytes: ArrayBuffer) {
       : [];
     return { sheet, shared };
   }
-  return { names: sheets.map((s) => s.name), load };
+  return { names: sheets.map((s) => s.name), load, date1904 };
 }
 
 // 拼接富文本片段，不把拼音注音和 XML 缩进当作单元格正文。
@@ -369,9 +372,10 @@ function cellValue(cell: Element, shared: string[]) {
 
 // 按地址补齐空行和空列，不让格式化文本或公式的缓存结果代替原值。
 export async function openTableBook(bytes: ArrayBuffer, limits = { rows: 20, cols: 20 }) {
-  const { names, load } = await workbook(bytes);
+  const { names, load, date1904 } = await workbook(bytes);
   return {
     names,
+    date1904,
     async read(index: number) {
       const { sheet, shared } = await load(index);
       return sheetRows(sheet, shared, limits);

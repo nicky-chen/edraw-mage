@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { WorksheetPicker } from "@/components/WorksheetPicker";
+import { readTableFile, saveTableFile, type TableSource } from "@/lib/tableFiles";
+import { readTaskSheet, taskSheet } from "./taskSheet";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
 import { useEditorActions } from "@/lib/editorActions";
@@ -38,6 +41,9 @@ export function TaskPlanDialog({
   const [date, setDate] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<{ file: string; schedule: ScheduleFile }>();
+  const [book, setBook] = useState<TableSource>();
+  const [format, setFormat] = useState<"json" | "csv" | "xlsx">("json");
+  const [exportError, setExportError] = useState(false);
   const [fileError, setFileError] = useState(false);
   const [error, showError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,6 +59,7 @@ export function TaskPlanDialog({
   rows.sort((a, b) => (a.timing.row ?? 0) - (b.timing.row ?? 0));
   const saveSchedule = async () => {
     const untitled = t("task.plan");
+    setExportError(false);
     setBusy(true);
     showError(false);
     try {
@@ -69,6 +76,15 @@ export function TaskPlanDialog({
           plan: timing.plan,
         })),
       };
+      if (format !== "json") {
+        await saveTableFile(
+          format,
+          taskSheet(schedule, format === "csv"),
+          scene?.doc.title ?? "",
+          untitled,
+        );
+        return;
+      }
       const sink = createFileSink({ untitled, filterName: () => untitled });
       await sink.open({
         stem: fileStem(scene?.doc.title ?? "", untitled) + "-" + untitled,
@@ -77,35 +93,55 @@ export function TaskPlanDialog({
         data: new TextEncoder().encode(JSON.stringify(schedule, null, 2)),
       });
     } catch {
-      showError(true);
+      setExportError(true);
     } finally {
       setBusy(false);
     }
   };
-  const read = async (file?: File) => {
+  const read = async (file?: File | TableSource, index = 0) => {
     if (!file) return;
     setBusy(true);
+    if (!("names" in file)) setBook(undefined);
     setPending(undefined);
     showError(false);
-    setFileError(true);
+    setExportError(false);
+    setFileError(false);
     try {
-      if (file.size > 8 * 1024 * 1024) return;
-      const schedule: ScheduleFile = JSON.parse(await file.text());
-      if (
-        schedule?.version !== 1 ||
-        !Array.isArray(schedule.tasks) ||
-        !schedule.tasks.length ||
-        schedule.tasks.length > 512 ||
-        !schedule.tasks.every(
-          (row) =>
-            typeof row?.name === "string" &&
-            typeof row.start === "string" &&
-            typeof row.end === "string",
+      if (!("names" in file) && /\.json$/i.test(file.name)) {
+        if (file.size > 8 * 1024 * 1024) throw Error("schedule");
+        const schedule: ScheduleFile = JSON.parse(await file.text());
+        if (
+          schedule?.version !== 1 ||
+          !Array.isArray(schedule.tasks) ||
+          !schedule.tasks.length ||
+          schedule.tasks.length > 512 ||
+          !schedule.tasks.every(
+            (row) =>
+              typeof row?.id === "string" &&
+              typeof row.name === "string" &&
+              typeof row.start === "string" &&
+              typeof row.end === "string" &&
+              Number.isInteger(row.progress) &&
+              Number.isInteger(row.priority) &&
+              typeof row.milestone === "boolean" &&
+              typeof row.plan?.weekdays === "boolean" &&
+              (row.plan.parent == null || typeof row.plan.parent === "string") &&
+              [row.plan.predecessors, row.plan.holidays].every(
+                (items) => Array.isArray(items) && items.every((s) => typeof s === "string"),
+              ),
+          )
         )
-      )
-        return;
-      setPending({ file: file.name, schedule });
-      setFileError(false);
+          throw Error("schedule");
+        setPending({ file: file.name, schedule });
+      } else {
+        const input = await readTableFile(file, index, { rows: 513, cols: 11 });
+        if ("book" in input) {
+          setBook(input.book);
+          return;
+        }
+        setPending({ file: input.name, schedule: readTaskSheet(input.values, input.date1904) });
+        setBook(undefined);
+      }
     } catch {
       setFileError(true);
     } finally {
@@ -159,7 +195,7 @@ export function TaskPlanDialog({
             hidden
             ref={picker}
             type="file"
-            accept=".json,application/json"
+            accept=".json,.csv,.tsv,.xlsx,application/json"
             aria-label={t("task.importPlan")}
             onChange={(e) => {
               void read(e.currentTarget.files?.[0]);
@@ -169,34 +205,64 @@ export function TaskPlanDialog({
           <Button variant="outline" size="sm" onClick={() => picker.current?.click()}>
             {t("task.importPlan")}
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={rows.length > 512}
-            onClick={() => void saveSchedule()}
-          >
-            {t("task.exportPlan")}
-          </Button>
-          {!pending && (
-            <label className="ml-auto flex items-center gap-2">
-              {t("task.parent")}
+          {!pending && !book && (
+            <>
               <select
-                className="h-7 w-44 rounded-sm border bg-background px-1"
-                value={plan.parent ?? ""}
-                onChange={(e) => setPlan({ ...plan, parent: e.target.value || undefined })}
+                aria-label={t("task.exportFormat")}
+                className="h-7 rounded-sm border bg-background px-1"
+                value={format}
+                onChange={(e) => setFormat(e.target.value as typeof format)}
               >
-                <option value="">{t("task.root")}</option>
-                {rows
-                  .filter((r) => r.id !== id)
-                  .map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.timing.outline} {r.task.name}
-                    </option>
-                  ))}
+                <option value="json">JSON</option>
+                <option value="csv">CSV</option>
+                <option value="xlsx">XLSX</option>
               </select>
-            </label>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={rows.length > 512}
+                onClick={() => void saveSchedule()}
+              >
+                {t("task.exportPlan")}
+              </Button>
+              <label className="ml-auto flex items-center gap-2">
+                {t("task.parent")}
+                <select
+                  className="h-7 w-44 rounded-sm border bg-background px-1"
+                  value={plan.parent ?? ""}
+                  onChange={(e) => setPlan({ ...plan, parent: e.target.value || undefined })}
+                >
+                  <option value="">{t("task.root")}</option>
+                  {rows
+                    .filter((r) => r.id !== id)
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.timing.outline} {r.task.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </>
           )}
         </div>
+        {book && (
+          <WorksheetPicker
+            file={book.name}
+            names={book.names}
+            key={book.name}
+            load={(i) => void read(book, i)}
+            cancel={() => {
+              setBook(undefined);
+              setFileError(false);
+            }}
+          />
+        )}
+        {exportError && (
+          <p role="alert" className="text-destructive">
+            {t("task.exportError")}
+          </p>
+        )}
+        {!pending && <p className="text-muted-foreground">{t("task.sheetHint")}</p>}
         {fileError && (
           <p role="alert" className="text-destructive">
             {t("task.fileError")}
@@ -207,16 +273,39 @@ export function TaskPlanDialog({
             <p className="break-all">
               {t("task.fileHint", { file: pending.file, count: pending.schedule.tasks.length })}
             </p>
-            <div className="min-h-0 flex-1 overflow-auto border rounded-sm">
-              {pending.schedule.tasks.map((row, i) => (
-                <div key={i} className="flex gap-2 border-b px-3 py-2 tabular-nums">
-                  <span>{i + 1}</span>
-                  <span className="flex-1 truncate">{row.name}</span>
-                  <span>
-                    {row.start} – {row.end}
-                  </span>
-                </div>
-              ))}
+            <div className="min-h-28 flex-1 overflow-auto border rounded-sm">
+              <table className="w-full whitespace-nowrap text-left tabular-nums">
+                <thead className="sticky top-0 bg-secondary">
+                  <tr>
+                    {["taskId", "name", "start", "end", "progress", "parent", "previous"].map(
+                      (c) => (
+                        <th key={c} className="px-2 py-2 font-medium">
+                          {t("task." + c)}
+                        </th>
+                      ),
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {pending.schedule.tasks.map((row, i) => (
+                    <tr key={i} className="border-t">
+                      {[
+                        row.id,
+                        row.name,
+                        row.start,
+                        row.end,
+                        row.progress + "%",
+                        row.plan.parent ?? "",
+                        row.plan.predecessors.join("; "),
+                      ].map((value, col) => (
+                        <td key={col} className="max-w-44 truncate px-2 py-2" title={value}>
+                          {value}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
             <Button
               size="sm"
@@ -394,7 +483,7 @@ export function TaskPlanDialog({
           <Button variant="outline" onClick={close}>
             {t("common.cancel")}
           </Button>
-          <Button disabled={fileError} onClick={() => void save()}>
+          <Button disabled={fileError || !!book} onClick={() => void save()}>
             {t("common.confirm")}
           </Button>
         </div>

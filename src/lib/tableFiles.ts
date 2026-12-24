@@ -5,6 +5,7 @@ import { readTableText } from "./parseCardRows";
 export interface TableSource {
   name: string;
   names: string[];
+  date1904?: boolean;
   read: (index: number) => Promise<string[][]>;
 }
 
@@ -20,7 +21,12 @@ async function openTableFile(file: File, limits = { rows: 20, cols: 20 }): Promi
   const name = file.name;
   if (/\.xlsx$/i.test(name)) {
     const book = await (await import("@/lib/officePackage")).openTableBook(bytes, limits);
-    return { name, names: book.names, read: async (index) => checked(await book.read(index)) };
+    return {
+      name,
+      names: book.names,
+      date1904: book.date1904,
+      read: async (index) => checked(await book.read(index)),
+    };
   }
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   return {
@@ -35,13 +41,13 @@ export async function readTableFile(
   file: File | TableSource,
   index: number,
   limits = { rows: 20, cols: 20 },
-): Promise<{ book: TableSource } | { name: string; values: string[][] }> {
+): Promise<{ book: TableSource } | { name: string; values: string[][]; date1904?: boolean }> {
   const existing = "names" in file;
   const source = existing ? file : await openTableFile(file, limits);
   if (!existing && source.names.length > 1) return { book: source };
   const values = await source.read(index);
   const name = source.names.length > 1 ? source.name + " · " + source.names[index] : source.name;
-  return { values, name };
+  return { values, name, date1904: source.date1904 };
 }
 
 export async function saveTableFile(

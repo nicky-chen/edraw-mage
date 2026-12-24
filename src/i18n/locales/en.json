@@ -3035,7 +3035,7 @@
     "exportPlan": "Export schedule",
     "importPlan": "Import schedule",
     "fileHint": "{{file}}, {{count}} tasks. Confirm to update rows from the top, keep remaining tasks and append extra rows.",
-    "fileError": "Choose a valid schedule JSON file with up to 512 tasks.",
+    "fileError": "Choose a valid JSON, CSV, TSV or XLSX schedule with up to 512 tasks.",
     "discardImport": "Cancel import",
     "plan": "Task plan",
     "previous": "Predecessor",
@@ -3063,7 +3063,11 @@
     "high": "High",
     "milestone": "Milestone",
     "schedule": "Task dates",
-    "duplicate": "Duplicate at bottom"
+    "duplicate": "Duplicate at bottom",
+    "exportFormat": "Export format",
+    "taskId": "Task ID",
+    "sheetHint": "Include Task name, Start date and End date (YYYY-MM-DD). Use IDs for parents and predecessors. Separate lists with semicolons. Use 0–100 for progress, 0–2 for priority and 1 or 0 for flags.",
+    "exportError": "Could not export the schedule. Check task references and file size."
   },
   "protect": {
     "open": "Open encrypted copy",

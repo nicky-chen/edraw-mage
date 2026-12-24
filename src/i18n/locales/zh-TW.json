@@ -3035,7 +3035,7 @@
     "exportPlan": "匯出排程",
     "importPlan": "匯入排程",
     "fileHint": "{{file}}，共 {{count}} 項。確定後從首列覆蓋，保留未覆蓋的任務，超出部分附加到末尾。",
-    "fileError": "請選擇有效的排程 JSON 檔案，最多 512 項。",
+    "fileError": "請選擇有效的 JSON、CSV、TSV 或 XLSX 排程檔案，最多 512 項。",
     "discardImport": "取消匯入",
     "plan": "任務計畫",
     "previous": "前置任務",
@@ -3063,7 +3063,11 @@
     "high": "高",
     "milestone": "里程碑",
     "schedule": "工作日期",
-    "duplicate": "複製至最後一列"
+    "duplicate": "複製至最後一列",
+    "exportFormat": "匯出格式",
+    "taskId": "工作編號",
+    "sheetHint": "表格需含工作名稱、開始日期和結束日期（YYYY-MM-DD）。上層和前置任務填編號，多項用分號分隔。進度填 0–100，優先順序填 0–2，開關填 1 或 0。",
+    "exportError": "排程匯出失敗。請檢查工作參照和檔案大小。"
   },
   "protect": {
     "open": "開啟加密副本",
