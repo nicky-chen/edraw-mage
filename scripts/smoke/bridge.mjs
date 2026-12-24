@@ -33,7 +33,15 @@ export async function withBridge(db, check, stencils, timeoutMs = 60000) {
         return res.json();
       }
       const url = "http://127.0.0.1:" + port;
-      if (process.env.EM_DEV !== "1") return await check(call, url);
+      // 只持有本次测试派生进程的句柄。等进程确实退出后才能用同一个库重启。
+      async function crash() {
+        if (proc.exitCode !== null || proc.signalCode !== null) throw Error("测试桥已退出");
+        const done = once(proc, "exit");
+        if (!proc.kill("SIGKILL")) throw Error("测试桥未能终止");
+        const [, signal] = await done;
+        if (process.platform !== "win32" && signal !== "SIGKILL") throw Error("测试桥未异常退出");
+      }
+      if (process.env.EM_DEV !== "1") return await check(call, url, crash);
       // 在开发模式直接测试当前源码。临时 Vite 只代理本次独立数据库的 IPC。
       const { createServer: createVite } = await import("vite");
       const dev = await createVite({
@@ -41,7 +49,7 @@ export async function withBridge(db, check, stencils, timeoutMs = 60000) {
       });
       try {
         await dev.listen();
-        return await check(call, dev.resolvedUrls.local[0]);
+        return await check(call, dev.resolvedUrls.local[0], crash);
       } finally {
         await dev.close();
       }

@@ -34,6 +34,40 @@ class FeatureIndex(unittest.TestCase):
         self.assertEqual(numbers, list(range(1, 176)))
         self.assertEqual(excluded, [67, 174, 175])
 
+    def test_delivery_plan_tracks_original_scope_and_evidence(self):
+        plan = (ROOT / "ACCEPTANCE.md").read_text(encoding="utf-8")
+        record = (ROOT / "IMPLEMENTATION.md").read_text(encoding="utf-8")
+        index = record.split("## 逐项验收索引", 1)[1].split("## ", 1)[0]
+        states = {key: done for done, key in re.findall(r"^- \[([ x])\] (\w+)\s", index, re.M)}
+        expected = set("C1 B4 B2a B3 D1 E1 E2 E3 C2 D2 F1".split())
+        sections = re.findall(r"^### (\w+) [^\n]+\n(.*?)(?=^##|\Z)", plan, re.M | re.S)
+        self.assertCountEqual([key for key, _ in sections], expected)
+        for key, section in sections:
+            tasks = re.findall(r"^- \[([ x])\] (\w+)\.(\d+) (.+)$", section, re.M)
+            self.assertGreaterEqual(len(tasks), 3, key)
+            self.assertEqual(len(tasks), section.count("- ["), key)
+            for order, (done, owner, number, text) in enumerate(tasks, 1):
+                self.assertEqual((owner, int(number)), (key, order))
+                if done == "x":
+                    evidence = re.search(r"第 (\d+) 批$", text)
+                    self.assertIsNotNone(evidence, text)
+                    self.assertIn("## 第 " + evidence[1] + " 批", record)
+            self.assertEqual(states[key] == "x", all(t[0] == "x" for t in tasks), key)
+
+    def test_delivery_plan_assigns_each_offline_entry_once(self):
+        plan = (ROOT / "ACCEPTANCE.md").read_text(encoding="utf-8").split("## 入口分工", 1)[1]
+        owners = {}
+        for owner, ranges in re.findall(r"^\| (\w+) \| ([0-9,-]+) \|", plan, re.M):
+            self.assertIn(owner, "B3 B4 C1 C2 D1 E1 E2 E3 排除".split())
+            for part in ranges.split(","):
+                first, _, last = part.partition("-")
+                self.assertLessEqual(int(first), int(last or first))
+                for number in range(int(first), int(last or first) + 1):
+                    self.assertNotIn(number, owners)
+                    owners[number] = owner
+        self.assertEqual(sorted(owners), list(range(1, 176)))
+        self.assertEqual(sorted(i for i, owner in owners.items() if owner == "排除"), [67, 174, 175])
+
     def test_reference_order_if_available(self):
         local = ROOT / "design/ref/extracted/offline-audit.json"
         if not local.is_file():
