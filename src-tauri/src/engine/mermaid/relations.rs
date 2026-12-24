@@ -279,7 +279,21 @@ fn relation(pair: &str, kind: Kind) -> Result<Option<Relation<'_>>> {
             String::new(),
         )));
     }
+    // 两侧都带装饰的运算符优先，否则短前缀会把右端标记吞进节点名。
     for (op, start, end) in [
+        ("<|--|>", Triangle, Triangle),
+        ("<|..|>", Triangle, Triangle),
+        ("*--*", Diamond, Diamond),
+        ("*..*", Diamond, Diamond),
+        ("o--o", HollowDiamond, HollowDiamond),
+        ("o..o", HollowDiamond, HollowDiamond),
+        ("<..>", Open, Open),
+        ("()--", Arrowhead::Circle, Plain),
+        ("--()", Plain, Arrowhead::Circle),
+        ("*..", Diamond, Plain),
+        ("..*", Plain, Diamond),
+        ("o..", HollowDiamond, Plain),
+        ("..o", Plain, HollowDiamond),
         ("<|--", Triangle, Plain),
         ("--|>", Plain, Triangle),
         ("<|..", Triangle, Plain),
@@ -302,8 +316,8 @@ fn relation(pair: &str, kind: Kind) -> Result<Option<Relation<'_>>> {
         let Some((l, r)) = pair.split_once(op) else {
             continue;
         };
-        if (op == "o--" && !l.ends_with(char::is_whitespace))
-            || (op == "--o" && !r.starts_with(char::is_whitespace))
+        if (op.starts_with('o') && !l.ends_with(char::is_whitespace))
+            || (op.ends_with('o') && !r.starts_with(char::is_whitespace))
         {
             continue;
         }
@@ -321,7 +335,14 @@ fn relation(pair: &str, kind: Kind) -> Result<Option<Relation<'_>>> {
         } else {
             format!("{a} ↔ {b}")
         };
-        return Ok(Some((l, r, op.contains(".."), start, end, counts)));
+        return Ok(Some((
+            l.trim(),
+            r.trim(),
+            op.contains(".."),
+            start,
+            end,
+            counts,
+        )));
     }
     Ok(None)
 }
@@ -471,6 +492,56 @@ Active --> [*]"#;
             let diagram = build(code, &FakeMeasurer, &MermaidStyle::default());
             assert_eq!(diagram.issues[0].line, at, "{code}");
         }
+    }
+
+    #[test]
+    fn class_relation_pairs_keep_both_heads_and_do_not_consume_class_names() {
+        use Arrowhead::{Circle, Diamond, HollowDiamond, HollowTriangle, None as Plain, Open};
+        for (op, start, end) in [
+            ("<|--|>", HollowTriangle, HollowTriangle),
+            ("<|..|>", HollowTriangle, HollowTriangle),
+            ("*--*", Diamond, Diamond),
+            ("*..*", Diamond, Diamond),
+            ("o--o", HollowDiamond, HollowDiamond),
+            ("o..o", HollowDiamond, HollowDiamond),
+            ("*..", Diamond, Plain),
+            ("..*", Plain, Diamond),
+            ("o..", HollowDiamond, Plain),
+            ("..o", Plain, HollowDiamond),
+            ("<..>", Open, Open),
+            ("()--", Circle, Plain),
+            ("--()", Plain, Circle),
+        ] {
+            let pair = format!(r#"Foo "1" {op} "many" order"#);
+            let actual = relation(&pair, Kind::Class).unwrap().unwrap();
+            assert_eq!(
+                actual,
+                (
+                    "Foo",
+                    "order",
+                    op.contains(".."),
+                    start,
+                    end,
+                    "1 ↔ many".into()
+                ),
+                "{op}"
+            );
+        }
+        for pair in ["Foo--order", "Foo..order"] {
+            let actual = relation(pair, Kind::Class).unwrap().unwrap();
+            assert_eq!(
+                actual,
+                (
+                    "Foo",
+                    "order",
+                    pair.contains(".."),
+                    Plain,
+                    Plain,
+                    String::new()
+                )
+            );
+        }
+        assert!(relation("A <..> B", Kind::State).unwrap().is_none());
     }
 
     #[test]
