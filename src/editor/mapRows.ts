@@ -44,7 +44,10 @@ export function parseMapRows(table: string[][]): MapRows | null {
     if (!index && ["地区", "地區", "region", "code", "省份"].includes(key)) continue;
     const id = aliases.get(key.replace("-", "_"));
     if (!id || Object.hasOwn(rows, id)) return null;
-    rows[id] = row[1]?.trim() ?? "";
+    // CSV 导出会在带正负号的科学记数法前加单引号。仅还原合法数字。
+    const raw = row[1]?.trim() ?? "";
+    const escaped = raw.startsWith("'") ? raw.slice(1).trim() : "";
+    rows[id] = /^[+-]/.test(escaped) && mapValues({ [id]: escaped }) ? escaped : raw;
   }
   return mapValues(rows) ? rows : null;
 }

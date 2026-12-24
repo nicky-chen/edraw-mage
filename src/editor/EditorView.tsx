@@ -1,3 +1,4 @@
+import type { PrecisionTool } from "@/lib/types/bindings/PrecisionTool";
 import { isTauri } from "@tauri-apps/api/core";
 import { ProjectContext } from "@/components/Projects";
 import { RailDialog, readRails, saveRails, type RailSide } from "./RailDialog";
@@ -168,6 +169,7 @@ import { deferredDialog } from "./deferredDialog";
 const SpellDialog = deferredDialog(() => import("@/ribbon/SpellDialog").then((m) => m.SpellDialog));
 const VectorTextDialog = deferredDialog(() => import("@/ribbon/VectorTextDialog").then((m) => m.VectorTextDialog));
 const FormulaDialog = deferredDialog(() => import("@/ribbon/FormulaDialog").then((m) => m.FormulaDialog));
+const PrecisionDialog = deferredDialog(() => import("./PrecisionDialog").then(m => m.PrecisionDialog));
 const FloorDialog = deferredDialog(() => import("./FloorDialog").then(m => m.FloorDialog));
 const DataMapDialog = deferredDialog(() => import("./DataMapDialog").then(m => m.DataMapDialog));
 const MapDialog = deferredDialog(() => import("@/ribbon/MapDialog").then((m) => m.MapDialog));
@@ -412,6 +414,7 @@ export function EditorView({
   const [verticalDoc,setVerticalDoc]=useState<{id?:string;spec?:VerticalDraft}>();
   const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
   const [formulaOpen, setFormulaOpen] = useState<{id?:string;spec?:FormulaSpec}>();
+  const [precision,setPrecision] = useState<PrecisionTool>();
   const [mapOpen, setMapOpen] = useState<boolean | "data" | "floor">(false);
   const [replacingColors, setReplacingColors] = useState(false);
   const [themeStudio, setThemeStudio] = useState(false);
@@ -713,7 +716,7 @@ export function EditorView({
       // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || bitmapEdit || chart || verticalDoc || capture) return;
-      if (slideshow || spelling || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || vectorOpen || formulaOpen || qrOpen || mapOpen || timelineOpen || linkDialogOpen || noteDialogOpen || attachmentId) return;
+      if (slideshow || spelling || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || vectorOpen || formulaOpen || qrOpen || precision || mapOpen || timelineOpen || linkDialogOpen || noteDialogOpen || attachmentId) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
       if (document.querySelector('[data-context-menu], [role="dialog"][aria-modal="true"]')) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
@@ -909,6 +912,7 @@ export function EditorView({
     formulaOpen,
     qrOpen,
     vectorOpen,
+    precision,
     mapOpen,
     timelineOpen,
     linkDialogOpen,
@@ -1726,6 +1730,7 @@ export function EditorView({
       }
     },
     openFormula: () => setFormulaOpen({}),
+    openPrecision: setPrecision,
     openFloor: () => setMapOpen("floor"),
     openMap: () => setMapOpen(true),
     verticalTextActive: tool === "text" ? drawingVertical : selectionFocus?.text_style?.writing_mode === "vertical_rl",
@@ -2116,6 +2121,17 @@ export function EditorView({
         {layoutOpen&&<LayoutDialog close={()=>setLayoutOpen(false)}/>}
         {vectorOpen && <VectorTextDialog close={() => setVectorOpen(false)} />}
         {formulaOpen && <FormulaDialog initial={formulaOpen.spec} save={saveEmbedded(formulaOpen.id)} close={() => setFormulaOpen(undefined)} />}
+        {precision && scene && (
+          <PrecisionDialog tool={precision} center={placeAtVisibleCenter(0,0)} close={()=>setPrecision(undefined)}
+            apply={async action=>{
+              const updated=await session.arrange(action,zoom);
+              if(updated){
+                if(repeatTool){setDrawToolState(precision);setTool("draw");}
+                else setTool("select");
+              }
+              return !!updated;
+            }}/>
+        )}
         {mapOpen === "floor" && scene && (
           <FloorDialog item={selectionCount===1 ? selectionFocus ?? undefined : undefined} center={placeAtVisibleCenter(0,0)}
             pageScale={scene.page.setup?.scale??1} close={()=>setMapOpen(false)}

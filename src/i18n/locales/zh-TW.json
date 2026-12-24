@@ -2297,6 +2297,25 @@
     "limit": "每個元素的附件合計不得超過 20 MB",
     "error": "附件讀寫失敗，請檢查檔案與名稱"
   },
+  "precisionDraw": {
+    "title": "精確繪圖",
+    "hint": "按兩下或按 Enter 輸入尺寸",
+    "radius": "半徑",
+    "inner": "內半徑",
+    "edges": "邊數",
+    "tips": "頂點數",
+    "turns": "圈數",
+    "start": "起始角度",
+    "angle": "角度",
+    "sweep": "圓弧角度",
+    "length": "長度",
+    "x": "水平半徑",
+    "y": "垂直半徑",
+    "clockwise": "順時針",
+    "closed": "閉合為扇形",
+    "invalid": "請檢查尺寸、半徑和數量。",
+    "note": "尺寸單位為 pt，角度單位為度。確認後插入可視區中心。"
+  },
   "floorPlan": {
     "insert": "平面圖房間",
     "edit": "編輯房間",

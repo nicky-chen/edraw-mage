@@ -248,7 +248,7 @@ export function DataMapDialog({
               )}
             </div>
             <p className="text-xs text-muted-foreground">
-              {t("maps.emptyValue")} {t("maps.warning")}
+              {data && result?.page && t("maps.emptyValue")} {t("maps.warning")}
             </p>
           </div>
         </div>

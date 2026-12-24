@@ -1,3 +1,4 @@
+import type { PrecisionTool } from "@/lib/types/bindings/PrecisionTool";
 import type { TreeScope } from "@/lib/types/bindings/TreeScope";
 import { allowsStyle, selectionCaps } from "./selectionCaps";
 import { GRID_DEFAULTS } from "./gridSettings";
@@ -448,6 +449,7 @@ export interface EditorActions {
   openThemeStudio: () => void;
   openColorReplacement: () => void;
   openFloor: () => void;
+  openPrecision: (tool: PrecisionTool) => void;
 }
 
 const noop = () => undefined;
@@ -598,6 +600,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openThemeStudio: noop,
   openColorReplacement: noop,
   openFloor: noop,
+  openPrecision: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

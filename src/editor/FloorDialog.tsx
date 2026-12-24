@@ -1,13 +1,13 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/button";
-import { smartPreview } from "@/lib/ipc";
+import { useDrawingPreview } from "./useDrawingPreview";
 import type { FloorPlan } from "@/lib/types/bindings/FloorPlan";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
-import type { PagePreview } from "@/lib/types/bindings/PagePreview";
+
 import { PreviewPaper } from "./PagePreviewStrip";
 
 type Action = Extract<ArrangeAction, { kind: "floor" }>;
@@ -47,45 +47,14 @@ export function FloorDialog({
     () => ({ kind: "floor", id, data: draft, at: { x, y } }),
     [id, draft, x, y],
   );
-  const [pending, wait] = useState(false);
-  const [failed, fail] = useState(false);
-  const [preview, show] = useState<{ action: Action; page: PagePreview | null }>();
-  useEffect(() => {
-    let active = true;
-    const timer = setTimeout(() => {
-      void smartPreview(action).then(
-        (page) => {
-          if (active) show({ action, page });
-        },
-        () => {
-          if (active) show({ action, page: null });
-        },
-      );
-    }, 120);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [action]);
-  const loading = preview?.action !== action;
-  const valid = !loading && !!preview?.page;
+  const { pending, failed, fail, loading, valid, preview, confirm } = useDrawingPreview(
+    action,
+    apply,
+    close,
+  );
   const edit = (patch: Partial<FloorPlan>) => {
     set({ ...draft, ...patch });
     fail(false);
-  };
-  const confirm = async () => {
-    if (!valid || pending) return;
-    wait(true);
-    try {
-      if (await apply(action)) {
-        close();
-        return;
-      }
-    } catch {
-      /* 草稿保留供调整 */
-    }
-    fail(true);
-    wait(false);
   };
   const control =
     "h-8 rounded-md border border-border px-2 bg-background text-sm tabular-nums focus-visible:ring-2 focus-visible:ring-ring";

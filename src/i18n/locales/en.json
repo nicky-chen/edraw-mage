@@ -2297,6 +2297,25 @@
     "limit": "Attachments per item must total 20 MB or less",
     "error": "Check the file and attachment name and try again"
   },
+  "precisionDraw": {
+    "title": "Precision drawing",
+    "hint": "Double-click or press Enter to set dimensions",
+    "radius": "Radius",
+    "inner": "Inner radius",
+    "edges": "Sides",
+    "tips": "Points",
+    "turns": "Turns",
+    "start": "Start angle",
+    "angle": "Angle",
+    "sweep": "Sweep angle",
+    "length": "Length",
+    "x": "Horizontal radius",
+    "y": "Vertical radius",
+    "clockwise": "Clockwise",
+    "closed": "Close as sector",
+    "invalid": "Check the dimensions, radii and counts.",
+    "note": "Sizes are in points and angles in degrees. Insert at the center of the view."
+  },
   "floorPlan": {
     "insert": "Floor plan room",
     "edit": "Edit room",

@@ -851,6 +851,10 @@ pub enum ArrangeAction {
     SetAutoMembers {
         on: bool,
     },
+    Precision {
+        at: Point,
+        data: super::precision::PrecisionDraw,
+    },
     Floor {
         id: Option<String>,
         at: Point,

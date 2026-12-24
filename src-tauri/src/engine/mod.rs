@@ -49,6 +49,7 @@ pub mod page_fields;
 pub mod path_edit;
 pub(crate) mod placement;
 pub mod ports;
+pub mod precision;
 pub mod protection;
 pub mod qrcode;
 pub mod render;

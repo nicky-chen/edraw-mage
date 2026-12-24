@@ -158,6 +158,15 @@ pub fn handle_smart_preview(
         .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
     let mut page = active_page(editor)?.clone();
     match req {
+        ArrangeAction::Precision { at, data } => {
+            let changes = crate::engine::precision::plan(&page, at, data)?;
+            ops::apply_elements(&mut page.elements, &changes.elements);
+            page.elements
+                .retain(|e| changes.elements.iter().any(|c| c.id == e.base().id));
+            page.background_image = None;
+            page.frame = None;
+            page.watermark = None;
+        }
         ArrangeAction::Floor { ref id, at, data } => {
             let changes =
                 crate::engine::floor::plan(&page, &editor.selection, id.as_deref(), at, data)?;
@@ -417,6 +426,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             ArrangeAction::Boolean { .. }
                 | ArrangeAction::DataMap { .. }
                 | ArrangeAction::Floor { .. }
+                | ArrangeAction::Precision { .. }
         );
         let structured = matches!(
             req.action,
@@ -646,6 +656,7 @@ fn plan_arrange(
         .map(|element| element.base().id.as_str())
         .collect();
     let change = match action {
+        ArrangeAction::Precision { at, data } => crate::engine::precision::plan(page, at, data)?,
         ArrangeAction::Floor { ref id, at, data } => {
             crate::engine::floor::plan(page, &editor.selection, id.as_deref(), at, data)?
         }

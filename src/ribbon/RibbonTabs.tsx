@@ -740,7 +740,7 @@ function ViewTab() {
 
 function SymbolsTab() {
   const { t } = useTranslation();
-  const { tool, setTool, openLibraryDialog, newLibrary, toggleSymbolSheet, symbolSheetOpen, setDrawTool, drawTool, saveSelectionAsSymbol, openSmartShape, scene } = useEditorActions();
+  const { tool, setTool, openLibraryDialog, newLibrary, toggleSymbolSheet, symbolSheetOpen, openPrecision, setDrawTool, drawTool, saveSelectionAsSymbol, openSmartShape, scene } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   return (
@@ -777,8 +777,10 @@ function SymbolsTab() {
             const label = t(name === "line" ? "ribbon.tools.line" : "shape." + name);
             const selected = tool === "draw" && drawTool === name;
             return (
-              <button type="button" key={name} title={label} aria-label={label}
+              <button type="button" key={name} title={label+" · "+t("precisionDraw.hint")} aria-label={label}
                 aria-pressed={selected} onClick={() => setDrawTool(name)}
+                onDoubleClick={() => openPrecision(name)}
+                onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();event.stopPropagation();openPrecision(name);}}}
                 className={cn("flex h-7 w-8 items-center justify-center rounded-sm hover:bg-menu-hover", selected && "bg-accent")}>
                 {name === "line" ? (
                   <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden><path d="M3 3 17 17" strokeLinecap="round"/></svg>

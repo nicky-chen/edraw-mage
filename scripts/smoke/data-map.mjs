@@ -57,6 +57,7 @@ try {
       await page.goto(url);
       await page.locator('[data-doc-id="' + doc.doc.id + '"]').click();
       let d = await open();
+      assert.equal(await d.getByText(t.maps.emptyValue, {exact:true}).count(),1);
       assert.equal(await d.getByRole("textbox").count(), 34);
       assert(await button(t.maps.insert, d).isDisabled());
       const field = () => role("textbox", label, d);

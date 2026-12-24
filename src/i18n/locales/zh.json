@@ -2298,6 +2298,25 @@
     "limit": "每个元素的附件合计不得超过 20 MB",
     "error": "附件读写失败，请检查文件与名称"
   },
+  "precisionDraw": {
+    "title": "精确绘图",
+    "hint": "双击或按 Enter 输入尺寸",
+    "radius": "半径",
+    "inner": "内半径",
+    "edges": "边数",
+    "tips": "顶点数",
+    "turns": "圈数",
+    "start": "起始角度",
+    "angle": "角度",
+    "sweep": "圆弧角度",
+    "length": "长度",
+    "x": "水平半径",
+    "y": "垂直半径",
+    "clockwise": "顺时针",
+    "closed": "闭合为扇形",
+    "invalid": "请检查尺寸、半径和数量。",
+    "note": "尺寸单位为 pt，角度单位为度。确认后插入可视区中心。"
+  },
   "floorPlan": {
     "insert": "平面图房间",
     "edit": "编辑房间",
