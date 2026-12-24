@@ -29,6 +29,7 @@ import { imageFrame, pickFrame } from "@/lib/screenCapture";
 import { FindReplaceDialog, type ReplaceRequest } from "@/ribbon/FindReplaceDialog";
 import { BookDialog, ExportImageDialog } from "@/ribbon/ExportMenu";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/Modal";
 import { Ribbon } from "@/ribbon/Ribbon";
 import { shapeDataSet, docStats, mermaidInsert, mermaidParse, textFind, textReplace } from "@/lib/ipc";
 import {
@@ -420,6 +421,7 @@ export function EditorView({
   const [precision,setPrecision] = useState<{tool: PrecisionTool; at?: Point}>();
   const [mapOpen, setMapOpen] = useState<boolean | "data" | "floor">(false);
   const [replacingColors, setReplacingColors] = useState(false);
+  const [deletePageId, setDeletePageId] = useState<string>();
   const [transferId, setTransferId] = useState<string>();
   const [themeStudio, setThemeStudio] = useState<false | "gallery" | "personal">(false);
   const [editTimeline, setEditTimeline] = useState(false);
@@ -1436,6 +1438,7 @@ export function EditorView({
       filterName: (extension) => t(`export.filter.${extension}`),
     },
   });
+  const deletingPage = deletePageId ? scene?.pages.find((page) => page.id === deletePageId) : undefined;
   const actions: EditorActions = {
     scene,
     tool,
@@ -1491,7 +1494,13 @@ export function EditorView({
         );
     },
     addPage: () => void session.page({ kind: "add" }, zoom),
-    page: (action) => void session.page(action, zoom),
+    page: (action) => {
+      if (action.kind === "delete") {
+        if (scene && scene.pages.length > 1) setDeletePageId(scene.pages[action.index]?.id);
+        return;
+      }
+      void session.page(action, zoom);
+    },
     copyStyle: (source, targets) => void session.copyStyle(source, targets, zoom),
     themes: session.themes,
     theme,
@@ -2073,7 +2082,7 @@ export function EditorView({
           onPageAdd={() => void session.page({ kind: "add" }, zoom)}
           onPageSwitch={(index) => void session.page({ kind: "switch", index }, zoom)}
           onPageRename={(index, name) => void session.page({ kind: "rename", index, name }, zoom)}
-          onPageDelete={(index) => void session.page({ kind: "delete", index }, zoom)}
+          onPageDelete={(index) => actions.page({ kind: "delete", index })}
           onPageMove={(index, to) => void session.page({ kind: "move", index, to }, zoom)}
           onFitPage={fitPage}
           onFitWidth={fitWidth}
@@ -2121,6 +2130,24 @@ export function EditorView({
         )}
         {replacingColors && scene && (
           <ReplaceColorsDialog key={scene.page.id} scene={scene} close={() => setReplacingColors(false)} />
+        )}
+        {deletingPage && scene && (
+          <Modal title={t("status.deletePage")} onClose={() => setDeletePageId(undefined)} className="w-96 max-w-full">
+            <p className="break-words px-5 py-3 text-sm">
+              {t("transfer.deleteConfirm", { name: deletingPage.name })}
+            </p>
+            <div className="flex justify-end gap-2 p-4">
+              <Button variant="outline" autoFocus onClick={() => setDeletePageId(undefined)}>
+                {t("common.cancel")}
+              </Button>
+              <Button variant="destructive" disabled={scene.pages.length <= 1} onClick={() => {
+                setDeletePageId(undefined);
+                void session.page({ kind: "delete", index: deletingPage.index }, zoom);
+              }}>
+                {t("menu.page.delete")}
+              </Button>
+            </div>
+          </Modal>
         )}
         {transferId && scene && (
           <TransferDialog key={transferId} scene={scene} first={transferId} docs={session.docs}

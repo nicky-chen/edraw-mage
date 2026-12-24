@@ -3382,6 +3382,7 @@
     "saved": "主题已保存"
   },
   "transfer": {
+    "deleteConfirm": "确定要删除页面「{{name}}」吗？",
     "savePage": "将该页另存为",
     "title": "移动至其他文件",
     "destination": "将页面移动至",

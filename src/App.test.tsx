@@ -2071,6 +2071,9 @@ describe("编辑会话接线", () => {
     expect(screen.queryByRole("textbox", { name: "页面" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "删除页面 流程" }));
+    const confirmDelete = await screen.findByRole("dialog", { name: "删除页面" });
+    expect(confirmDelete).toHaveTextContent("流程");
+    fireEvent.click(within(confirmDelete).getByRole("button", { name: "删除" }));
     expect(mocks.pageAction).toHaveBeenLastCalledWith({
       action: { kind: "delete", index: 1 },
       zoom: 1,
@@ -6723,6 +6726,9 @@ describe("右键菜单与状态栏", () => {
       zoom: 1,
     });
     await pick(tabs[1], "删除");
+    const confirmDelete = await screen.findByRole("dialog", { name: "删除页面" });
+    expect(confirmDelete).toHaveTextContent("流程");
+    fireEvent.click(within(confirmDelete).getByRole("button", { name: "删除" }));
     expect(mocks.pageAction).toHaveBeenLastCalledWith({
       action: { kind: "delete", index: 1 },
       zoom: 1,

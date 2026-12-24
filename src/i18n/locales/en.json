@@ -3381,6 +3381,7 @@
     "saved": "Theme saved"
   },
   "transfer": {
+    "deleteConfirm": "Delete page “{{name}}”?",
     "savePage": "Save Page As…",
     "title": "Move to another file",
     "destination": "Destination",

@@ -145,6 +145,21 @@ describe("ContextMenu · 选中与关闭", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("菜单关闭时保留已经转入新输入框的焦点", () => {
+    const opener = document.createElement("button");
+    const input = document.createElement("input");
+    document.body.append(opener, input);
+    const view = render(
+      <ContextMenu label="测试菜单" anchor={{ x: 0, y: 0 }} items={[entry("a")]}
+        onClose={vi.fn()} returnFocusTo={{ current: opener }} />,
+    );
+    input.focus();
+    view.unmount();
+    expect(document.activeElement).toBe(input);
+    opener.remove();
+    input.remove();
+  });
+
   it("关闭后焦点还给指定元素", () => {
     const target = document.createElement("div");
     target.tabIndex = -1;

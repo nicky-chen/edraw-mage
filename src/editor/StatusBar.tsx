@@ -6,7 +6,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type MutableRefObject,
 } from "react";
@@ -26,6 +25,7 @@ import { useEditorActions } from "@/lib/editorActions";
 import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 import { ZOOM_PRESETS, zoomOfPreset } from "@/lib/zoomPresets";
 
+import { usePageReorder } from "./usePageReorder";
 import { buildPageMenu } from "./contextMenus";
 import { ZOOM_LIMITS, zoomIn, zoomOut } from "./layout";
 import { shortcutLabel, useModifier } from "./shortcuts";
@@ -75,18 +75,6 @@ function StatusButton({
     </button>
   );
 }
-
-/** 指针捕获：拖出标签栏后仍能收到移动与抬起。指针已失效时捕获会抛错，不能让它挡住拖动。 */
-function capturePointer(target: HTMLElement, pointerId: number) {
-  try {
-    target.setPointerCapture(pointerId);
-  } catch {
-    // 捕获不到就只靠标签栏内的抬起
-  }
-}
-
-/** 拖动页面标签排序的阈值（px）：水平挪出这么多才算拖，否则按下再松开只是切换页面。 */
-const TAB_DRAG_THRESHOLD = 4;
 
 /** 页面标签：单击切换，双击或右键菜单重命名（回车 / 失焦提交，Esc 取消）；右键菜单还有
  *  新建 / 删除 / 复制 / 左移 / 右移。拖动排序由外层的标签栏统一处理（见 `PageTabs`）。 */
@@ -156,6 +144,7 @@ function PageTab({
       aria-label={page.name}
       title={active ? undefined : t("status.switchPage")}
       data-page-tab={index}
+      data-page-order={index}
       onDoubleClick={enterRename}
       onClick={() => {
         // 拖动排序松开后紧跟的那一下点击不算切换
@@ -200,6 +189,7 @@ function PageTab({
       {!editing && canDelete && (
         <button
           type="button"
+          data-page-close=""
           title={t("status.deletePage")}
           aria-label={`${t("status.deletePage")} ${page.name}`}
           onClick={(event) => {
@@ -253,27 +243,10 @@ function PageTabs({
   const listRef = useRef<HTMLDivElement>(null);
   /** 装标签的那一层：它的宽度就是标签的总宽。 */
   const contentRef = useRef<HTMLDivElement>(null);
-  /** 待拖的按下：落在第几页、按下点；水平挪出阈值才升级成拖动。 */
-  const drag = useRef<{ index: number; x: number; active: boolean } | null>(null);
-  /** 正在拖的页与它将落到的位置（`to` 为 null = 挪回原位）。 */
-  const [drop, setDrop] = useState<{ index: number; to: number | null } | null>(null);
-  /** 拖动排序松开后紧跟的那一下点击不切换页面。 */
-  const swallowClickRef = useRef(false);
+  const { drop, markBefore, swallowClickRef, handlers } = usePageReorder(pages, onPageMove);
   /** 滚动状态：已滚过的距离与一共能滚的距离（两端箭头据此置灰）。 */
   const [scroll, setScroll] = useState({ left: 0, max: 0 });
   const [overflowing, setOverflowing] = useState(false);
-  /** 指针横坐标对应的落点：中线在指针左边的其他标签有几个，松开后被拖的页就排到第几页；原位返回 null。 */
-  const dropIndex = (clientX: number, from: number): number | null => {
-    const others = [
-      ...(listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []),
-    ].filter((_, index) => index !== from);
-    const to = others.filter((tab) => {
-      const rect = tab.getBoundingClientRect();
-      return (rect.left + rect.right) / 2 < clientX;
-    }).length;
-    return to === from ? null : to;
-  };
-
   /** 量标签栏：溢没溢出、滚到了哪里。 */
   const measure = useCallback(() => {
     const list = listRef.current;
@@ -304,25 +277,12 @@ function PageTabs({
       list.scrollLeft = tab.offsetLeft + tab.offsetWidth - list.clientWidth;
   }, [activePage]);
 
-  /** 松开：拖过阈值才排序，没拖只是按了一下（随后的 click 照常切换）。 */
-  const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const current = drag.current;
-    drag.current = null;
-    setDrop(null);
-    if (!current?.active) return;
-    swallowClickRef.current = true;
-    const to = dropIndex(event.clientX, current.index);
-    if (to !== null) onPageMove(current.index, to);
-  };
-
   /** 往左 / 右滚一屏标签。 */
   const scrollTabs = (direction: -1 | 1) => {
     const list = listRef.current;
     list?.scrollBy?.({ left: (direction * list.clientWidth * 3) / 4 });
   };
 
-  /** 插入位标记画在第几个标签之前（等于页数 = 画在最后）。 */
-  const markBefore = drop?.to == null ? null : drop.to < drop.index ? drop.to : drop.to + 1;
   const scrollButton =
     "absolute top-0 flex h-full w-5 items-center justify-center bg-secondary text-foreground hover:text-primary disabled:text-disabled";
 
@@ -338,33 +298,7 @@ function PageTabs({
           const list = event.currentTarget;
           setScroll({ left: list.scrollLeft, max: list.scrollWidth - list.clientWidth });
         }}
-        onPointerDown={(event) => {
-          // 新的按下接管：上一次拖动留下的「吞掉点击」作废
-          swallowClickRef.current = false;
-          const target = event.target as Element;
-          // 在重命名的输入框里按下是在选文字，不是拖标签
-          if (event.button !== 0 || target.closest("input")) return;
-          const tab = target.closest<HTMLElement>('[role="tab"]');
-          if (!tab) return;
-          drag.current = { index: Number(tab.dataset.pageTab), x: event.clientX, active: false };
-        }}
-        onPointerMove={(event) => {
-          const current = drag.current;
-          if (!current) return;
-          // 抬起没送到这里（捕获失败后在标签栏外松开）：无按键的移动视同抬起，插入位不留着
-          if (event.buttons === 0) {
-            endDrag(event);
-            return;
-          }
-          if (!current.active) {
-            if (Math.abs(event.clientX - current.x) < TAB_DRAG_THRESHOLD) return;
-            current.active = true;
-            capturePointer(event.currentTarget, event.pointerId);
-          }
-          setDrop({ index: current.index, to: dropIndex(event.clientX, current.index) });
-        }}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        {...handlers}
       >
         <div ref={contentRef} className="flex h-full w-max shrink-0 items-stretch">
           {pages.map((page, index) => (

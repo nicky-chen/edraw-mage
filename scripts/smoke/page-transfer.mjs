@@ -84,6 +84,55 @@ try {
       await role("tab", t.tabs.view).click();
       await role("button", t.ribbon.pagePreview).click();
       await save(p.locator('[data-preview-page="' + other.page.id + '"]'), 1);
+      const cards = p.locator("[data-preview-page]");
+      const confirmDelete = role("dialog", t.status.deletePage);
+      const prompt = async (item) => {
+        await item.click({ button: "right" });
+        await role("menuitem", t.menu.page.delete).click();
+        await confirmDelete.waitFor();
+        assert((await confirmDelete.innerText()).includes(original.pages[0].name));
+        assert(await confirmDelete.getByRole("button", { name: t.common.cancel, exact: true })
+          .evaluate((button) => button === document.activeElement));
+      };
+      await prompt(tab);
+      await p.keyboard.press("Escape");
+      await confirmDelete.waitFor({ state: "hidden" });
+      assert.deepEqual((await run("scene_get")).history, original.history);
+      const undo = async () => {
+        const response = ready("undo");
+        await role("button", t.qat.undo).first().click();
+        assert.deepEqual((await (await response).json()).pages, original.pages);
+        await cards.nth(2).waitFor();
+      };
+      await prompt(cards.first());
+      const removed = ready("page");
+      await confirmDelete.getByRole("button", { name: t.menu.page.delete, exact: true }).click();
+      assert.deepEqual((await (await removed).json()).pages.map((v) => v.id),
+        original.pages.slice(1).map((v) => v.id));
+      await undo();
+      const beforeDrag = await run("scene_get");
+      const drag = async () => {
+        const a = await cards.nth(0).boundingBox();
+        const b = await cards.nth(2).boundingBox();
+        await p.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+        await p.mouse.down();
+        await p.mouse.move(b.x + b.width * 0.8, b.y + b.height / 2, { steps: 7 });
+        await p.locator("[data-preview-drop]").waitFor();
+      };
+      await drag();
+      await p.keyboard.press("Escape");
+      await p.mouse.up();
+      await p.locator("[data-preview-drop]").waitFor({ state: "hidden" });
+      const cancelledDrag = await run("scene_get");
+      for (const key of ["pages", "page", "history"])
+        assert.deepEqual(cancelledDrag[key], beforeDrag[key]);
+      await drag();
+      const order = ready("page");
+      await p.mouse.up();
+      const sorted = await (await order).json();
+      assert.deepEqual(sorted.pages.map((v) => v.id), [1, 2, 0].map((i) => original.pages[i].id));
+      assert.equal(sorted.page.id, beforeDrag.page.id);
+      await undo();
       await start(p.locator('[data-preview-page="' + other.page.id + '"]'));
       const boxes = dlg.getByRole("group", { name: t.transfer.choose }).getByRole("checkbox");
       assert(await boxes.nth(1).isChecked());
@@ -146,7 +195,7 @@ try {
       }
       console.log(
         lang,
-        "指定非当前页另存与回读、页签取消、预览多选、末页保护、跨文件移动、撤销重做、新文件、重启、链接重编通过",
+        "删除确认、拖动排序与取消、指定非当前页另存与回读、页签取消、预览多选、末页保护、跨文件移动、撤销重做、新文件、重启、链接重编通过",
       );
     });
   }

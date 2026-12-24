@@ -522,7 +522,10 @@ export function ContextMenu({ label, anchor, items, onClose, returnFocusTo }: Co
   // 关掉之后把焦点还给触发处（画布视口 / 触发按钮）；不让浏览器为聚焦而滚动
   useEffect(() => {
     const target = returnFocusTo;
-    return () => target?.current?.focus({ preventScroll: true });
+    return () => {
+      // 同一次点击可能已经挂载了确认框或行内输入框，不能把焦点抢回菜单外。
+      if (document.activeElement === document.body) target?.current?.focus({ preventScroll: true });
+    };
   }, [returnFocusTo]);
 
   return createPortal(
