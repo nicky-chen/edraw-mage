@@ -1689,7 +1689,7 @@
     "entities": "Entity relationship",
     "sequenceSample": "sequenceDiagram\n  Customer->>Order: query\n  Order-->>Customer: return",
     "classesSample": "classDiagram\n  class Customer {\n    +String name\n    +submit()\n  }\n  Customer \"1\" --> \"*\" Order : submit",
-    "statesSample": "stateDiagram-v2\n  [*] --> Review\n  Review --> Done : approve\n  Done --> [*]",
+    "statesSample": "stateDiagram-v2\n  [*] --> Order\n  state \"Order processing\" as Order {\n    direction LR\n    [*] --> Review\n    Review --> Ship : approve\n    Ship --> [*]\n  }\n  Order --> [*]",
     "entitiesSample": "erDiagram\n  Customer ||--o{ Order : submit\n  Order {\n    int id PK\n    string name\n  }",
     "title": "Mermaid diagram",
     "code": "Mermaid code",

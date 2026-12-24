@@ -37,7 +37,7 @@ const TITLE_PAD: f64 = 10.0;
 /// 上限：再多就不排了（对话框里手写的图到不了这个量级，再大布局与布线都会卡）。
 pub(super) const MAX_NODES: usize = 400;
 pub(super) const MAX_EDGES: usize = 800;
-const MAX_CLUSTERS: usize = 60;
+pub(super) const MAX_CLUSTERS: usize = 60;
 
 /// 一个节点。
 pub(super) struct Node {
@@ -59,11 +59,11 @@ pub(super) struct Edge {
 }
 
 pub(super) struct Cluster {
-    title: String,
+    pub title: String,
     /// 外面一层子图的下标（顶层是 0）。
-    parent: usize,
+    pub parent: usize,
     /// 子图自己声明的方向（`direction LR`）；没有就跟着外面的走。
-    direction: Option<Direction>,
+    pub direction: Option<Direction>,
 }
 
 /// 解析出来的图。`clusters[0]` 是顶层（没有框、跟着图头的方向）。
@@ -73,6 +73,8 @@ pub(super) struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub clusters: Vec<Cluster>,
+    /// 复合状态在父级是连线可引用的节点，绘制与排版时用对应的容器替代。
+    pub frames: HashMap<usize, usize>,
 }
 
 // ---------------------------------------------------------------------------
@@ -106,6 +108,7 @@ pub(super) fn parse(
             direction,
             nodes: Vec::new(),
             edges: Vec::new(),
+            frames: HashMap::new(),
             clusters: vec![Cluster {
                 title: String::new(),
                 parent: 0,
@@ -661,7 +664,9 @@ pub(super) fn compile(
     // 每个子图里的直接成员
     let mut children: Vec<Vec<Child>> = vec![Vec::new(); graph.clusters.len()];
     for (index, node) in graph.nodes.iter().enumerate() {
-        children[node.cluster].push(Child::Node(index));
+        if !graph.frames.contains_key(&index) {
+            children[node.cluster].push(Child::Node(index));
+        }
     }
     for (index, cluster) in graph.clusters.iter().enumerate().skip(1) {
         children[cluster.parent].push(Child::Cluster(index));
@@ -695,6 +700,8 @@ pub(super) fn compile(
     place_children(0, &layouts, &mut node_at, &mut cluster_at);
 
     let mut elements = Vec::new();
+    let compound = !graph.frames.is_empty();
+    let mut frames = vec![None; graph.clusters.len()];
     // 子图的框与标题：外层在前（画在下面）
     for (index, cluster) in graph.clusters.iter().enumerate().skip(1) {
         let (x, y) = cluster_at[index];
@@ -703,23 +710,42 @@ pub(super) fn compile(
             y,
             layouts[index].width,
             layouts[index].height,
-            ShapeKind::Rectangle,
+            if compound {
+                ShapeKind::Container
+            } else {
+                ShapeKind::Rectangle
+            },
         );
+        if compound {
+            frame.base.container_id = frames[cluster.parent]
+                .as_ref()
+                .map(|f: &ShapeElement| f.base.id.clone());
+        }
         // 子图的底是线条色调淡的颜色（线条色本身很浅时就用节点的填充色），描边用同一个线条色
         frame.style.fill.color = Some(
             theme::tint_shade(&style.stroke_color, 0.88)
                 .unwrap_or_else(|| style.fill_color.clone()),
         );
         frame.style.stroke.color = style.stroke_color.clone();
+        if compound {
+            frames[index] = Some(frame.clone());
+        }
         elements.push(Element::Shape(frame));
         if !cluster.title.is_empty() {
-            elements.push(Element::Text(text_box(
+            let mut title = text_box(
                 x + TITLE_PAD,
                 y + TITLE_PAD,
                 &cluster.title,
                 titles[index],
                 &title_style(&style.text),
-            )));
+            );
+            if let Some(frame) = &frames[index] {
+                title.base.container_id = Some(frame.base.id.clone());
+                title.base.y = y
+                    + (frame.base.height * crate::engine::shapes::HEADER_RATIO - title.base.height)
+                        / 2.;
+            }
+            elements.push(Element::Text(title));
         }
     }
     // 节点
@@ -728,8 +754,13 @@ pub(super) fn compile(
         .iter()
         .zip(&sizes)
         .zip(&node_at)
-        .map(|((node, &(width, height)), &(x, y))| {
+        .enumerate()
+        .map(|(i, ((node, &(width, height)), &(x, y)))| {
+            if let Some(&index) = graph.frames.get(&i) {
+                return frames[index].clone().expect("复合状态已经按父级顺序生成");
+            }
             let mut shape = ShapeElement::new(x, y, width, height, node.shape);
+            shape.base.container_id = frames[node.cluster].as_ref().map(|f| f.base.id.clone());
             shape.base.flip_h = node.flip_h;
             shape.base.flip_v = node.flip_v;
             if shape.style.fill.kind != FillKind::None {
@@ -743,7 +774,13 @@ pub(super) fn compile(
         })
         .collect();
     let ids: Vec<String> = shapes.iter().map(|shape| shape.base.id.clone()).collect();
-    elements.extend(shapes.iter().cloned().map(Element::Shape));
+    elements.extend(
+        shapes
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !graph.frames.contains_key(i))
+            .map(|(_, shape)| Element::Shape(shape.clone())),
+    );
     // 连线最后：压在节点与子图的框上面，标注不被盖住
     for (index, (edge, &scope)) in graph.edges.iter().zip(&scopes).enumerate() {
         let paint = graph.rules.link(index);
@@ -838,7 +875,11 @@ fn member_of(graph: &Graph, node: usize, scope: usize) -> Child {
     let mut index = graph.nodes[node].cluster;
     // 节点就在这一层里：节点自己
     if index == scope {
-        return Child::Node(node);
+        return graph
+            .frames
+            .get(&node)
+            .copied()
+            .map_or(Child::Node(node), Child::Cluster);
     }
     // 往上走到「父级正好是这个作用域」的那一层子图
     while graph.clusters[index].parent != scope {
@@ -908,6 +949,20 @@ fn scope_layout(
         titles[index].1 + TITLE_GAP
     };
     let pad = if index == 0 { 0.0 } else { CLUSTER_PAD };
+    let title_w = if title.is_empty() {
+        0.
+    } else {
+        titles[index].0.ceil() + 2. * (TITLE_PAD + TEXT_PADDING)
+    };
+    let width = (content_w + 2. * pad).max(title_w);
+    let (height, offset_y) = if !graph.frames.is_empty() && index != 0 {
+        let ratio = crate::engine::shapes::HEADER_RATIO;
+        let header = titles[index].1.ceil() + 2. * TEXT_PADDING + TITLE_GAP;
+        let height = ((content_h + 2. * pad) / (1. - ratio)).max(header / ratio);
+        (height, height * ratio + pad)
+    } else {
+        (title_h + content_h + 2. * pad, pad + title_h)
+    };
     let content = items
         .iter()
         .enumerate()
@@ -919,12 +974,12 @@ fn scope_layout(
                 Direction::Right => (y, x),
                 Direction::Left => (laid.size.1 - (y + h), x),
             };
-            (child, dx + pad, dy + pad + title_h)
+            (child, dx + (width - content_w) / 2., dy + offset_y)
         })
         .collect();
     ScopeLayout {
-        width: content_w + 2.0 * pad,
-        height: title_h + content_h + 2.0 * pad,
+        width,
+        height,
         content,
     }
 }
@@ -1003,8 +1058,8 @@ pub(super) fn text_box(
         base: ElementBase::new(
             x,
             y,
-            (extent.0 + 2.0 * TEXT_PADDING).round().max(1.0),
-            (extent.1 + 2.0 * TEXT_PADDING).round().max(1.0),
+            (extent.0 + 2.0 * TEXT_PADDING).ceil().max(1.0),
+            (extent.1 + 2.0 * TEXT_PADDING).ceil().max(1.0),
         ),
         text: TextProps::for_text_box(text.to_string(), style.clone()),
         style: Default::default(),

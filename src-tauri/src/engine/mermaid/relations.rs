@@ -1,6 +1,6 @@
 //! 关系图共用流程图的分层布局、文本度量、原生节点和端口。源标识独立于显示名。
 use super::{
-    flowchart::{self, Edge, Graph, Node},
+    flowchart::{self, Cluster, Edge, Graph, Node},
     source::{self, Direction, Statement},
     MermaidIssue, MermaidStyle,
 };
@@ -20,6 +20,7 @@ struct Diagram<'a> {
     graph: Graph,
     style: &'a MermaidStyle,
     block: Option<(u32, usize)>,
+    states: Vec<(u32, usize)>,
 }
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -37,6 +38,10 @@ fn identifier(s: &str) -> Result<&str> {
 }
 
 impl Diagram<'_> {
+    fn scope(&self) -> usize {
+        self.states.last().map_or(0, |&(_, index)| index)
+    }
+
     fn node(&mut self, raw: &str, target: bool) -> Result<usize> {
         let raw = raw.trim();
         let terminal = self.kind == Kind::State && raw == "[*]";
@@ -49,14 +54,19 @@ impl Diagram<'_> {
         } else {
             identifier(raw)?
         };
-        if let Some(&index) = self.ids.get(id) {
+        let key = if terminal {
+            format!("{}:{id}", self.scope())
+        } else {
+            id.to_owned()
+        };
+        if let Some(&index) = self.ids.get(&key) {
             return Ok(index);
         }
         let i = self.graph.nodes.len();
         if i >= flowchart::MAX_NODES {
             return Err("图太大：节点超过 400 个");
         }
-        self.ids.insert(id.to_owned(), i);
+        self.ids.insert(key, i);
         let (shape, text) = if terminal {
             (ShapeKind::Circle, if target { "◉" } else { "●" }.to_owned())
         } else if self.kind == Kind::State {
@@ -70,7 +80,7 @@ impl Diagram<'_> {
             shape,
             flip_h: false,
             flip_v: false,
-            cluster: 0,
+            cluster: self.scope(),
         });
         Ok(i)
     }
@@ -98,19 +108,54 @@ impl Diagram<'_> {
             return self.member(i, s);
         }
         if let Some(dir) = s.strip_prefix("direction ") {
-            self.graph.direction = Direction::parse(dir.trim()).ok_or("未知的排列方向")?;
+            let direction = Direction::parse(dir.trim()).ok_or("未知的排列方向")?;
+            if let Some(&(_, index)) = self.states.last() {
+                self.graph.clusters[index].direction = Some(direction);
+            } else {
+                self.graph.direction = direction;
+            }
             return Ok(());
         }
         if self.kind == Kind::State {
+            if s == "}" {
+                self.states.pop().ok_or("没有对应的复合状态声明")?;
+                return Ok(());
+            }
             if let Some(decl) = s.strip_prefix("state ") {
-                if let Some((name, id)) = decl.rsplit_once(" as ") {
-                    let i = self.node(id, false)?;
-                    self.graph.nodes[i].text = label(name);
-                } else if let Some(id) = decl.strip_suffix("<<choice>>") {
-                    let i = self.node(id, false)?;
+                let open = decl.ends_with('{');
+                let decl = decl.strip_suffix('{').unwrap_or(decl).trim();
+                let choice = decl.ends_with("<<choice>>");
+                let decl = decl.strip_suffix("<<choice>>").unwrap_or(decl).trim();
+                let (id, title) = decl
+                    .rsplit_once(" as ")
+                    .map_or((decl, None), |(name, id)| (id, Some(label(name))));
+                let i = self.node(identifier(id)?, false)?;
+                if let Some(title) = title {
+                    self.graph.nodes[i].text = title;
+                }
+                if open {
+                    if choice || self.graph.nodes[i].shape == ShapeKind::Diamond {
+                        return Err("选择节点不能包含子状态");
+                    }
+                    if self.graph.frames.contains_key(&i) {
+                        return Err("复合状态重复声明");
+                    }
+                    if self.states.len() >= 8 || self.graph.clusters.len() > flowchart::MAX_CLUSTERS
+                    {
+                        return Err("复合状态最多嵌套 8 层，总数不超过 60 个");
+                    }
+                    let parent = self.scope();
+                    self.graph.nodes[i].cluster = parent;
+                    let index = self.graph.clusters.len();
+                    self.graph.clusters.push(Cluster {
+                        title: String::new(),
+                        parent,
+                        direction: None,
+                    });
+                    self.graph.frames.insert(i, index);
+                    self.states.push((line, index));
+                } else if choice {
                     self.graph.nodes[i].shape = ShapeKind::Diamond;
-                } else {
-                    self.node(decl, false)?;
                 }
                 return Ok(());
             }
@@ -287,6 +332,7 @@ pub(super) fn parse(
         ids: HashMap::new(),
         style,
         block: None,
+        states: Vec::new(),
     };
     for &(line, statement) in statements {
         if let Err(message) = diagram.statement(line, statement) {
@@ -305,6 +351,17 @@ pub(super) fn parse(
             message: "成员块缺少结束符 }".into(),
         });
     }
+    for (line, _) in diagram.states {
+        issues.push(MermaidIssue {
+            line,
+            message: "复合状态缺少结束符 }".into(),
+        });
+    }
+    for (&node, &index) in &diagram.graph.frames {
+        diagram.graph.clusters[index]
+            .title
+            .clone_from(&diagram.graph.nodes[node].text);
+    }
     diagram.graph
 }
 
@@ -316,6 +373,95 @@ mod tests {
         model::{Element, Endpoint},
         text::FakeMeasurer,
     };
+    #[test]
+    fn composite_states_are_native_nested_frames_with_local_terminals() {
+        let code = r#"stateDiagram-v2
+[*] --> Active
+state "处理中" as Active {
+    direction LR
+    [*] --> Review
+    state "嵌套状态标题需要完整放在分隔线以上" as Review {
+        [*] --> Draft
+        Draft --> [*]
+    }
+    Review --> [*]
+}
+Active --> [*]"#;
+        let diagram = build(code, &FakeMeasurer, &MermaidStyle::default());
+        assert!(diagram.issues.is_empty(), "{:?}", diagram.issues);
+        let frames: Vec<_> = diagram
+            .elements
+            .iter()
+            .filter_map(|e| match e {
+                Element::Shape(s) if s.shape == ShapeKind::Container => Some(&s.base),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[1].container_id.as_ref(), Some(&frames[0].id));
+        let members = |id: Option<&String>| {
+            diagram
+                .elements
+                .iter()
+                .filter(|e| {
+                    e.base().container_id.as_ref() == id && !matches!(e, Element::Connector(_))
+                })
+                .collect::<Vec<_>>()
+        };
+        for (index, frame) in frames.iter().enumerate() {
+            let children = members(Some(&frame.id));
+            assert_eq!(children.len(), 4);
+            for child in children {
+                let b = child.base();
+                assert!(b.x >= frame.x && b.x + b.width <= frame.x + frame.width);
+                let header = frame.y + frame.height * crate::engine::shapes::HEADER_RATIO;
+                if matches!(child, Element::Text(_)) {
+                    assert!(b.y >= frame.y && b.y + b.height <= header);
+                } else {
+                    assert!(b.y >= header && b.y + b.height <= frame.y + frame.height);
+                }
+            }
+            let parent = if index == 0 {
+                None
+            } else {
+                Some(&frames[0].id)
+            };
+            let peers = members(parent);
+            let ends: Vec<_> = peers
+                .iter()
+                .filter(|e| matches!(e,Element::Shape(s) if s.shape == ShapeKind::Circle))
+                .collect();
+            assert_eq!(ends.len(), 2);
+            if index == 0 {
+                assert!(ends[0].base().y < frame.y && ends[1].base().y > frame.y);
+            } else {
+                assert!(ends[0].base().x < frame.x && ends[1].base().x > frame.x);
+            }
+            for (a, b) in [
+                (&ends[0].base().id, &frame.id),
+                (&frame.id, &ends[1].base().id),
+            ] {
+                assert!(diagram.elements.iter().any(|e| matches!(e, Element::Connector(c)
+                    if matches!((&c.start,&c.end),(Endpoint::Port{element_id:from,..},Endpoint::Port{element_id:to,..}) if from==a && to==b))));
+            }
+        }
+        assert_eq!(diagram.elements.len(), 17);
+    }
+
+    #[test]
+    fn bad_state_blocks_keep_the_declaration_line_and_do_not_create_cycles() {
+        for (code, at) in [
+            ("stateDiagram-v2\n%% skip\nstate A {\nA --> B", 3),
+            ("stateDiagram-v2\nstate A {\n}\n}", 4),
+            ("stateDiagram-v2\nstate A {\nstate A {\n}\n}", 3),
+            ("stateDiagram-v2\nstate A {\n}\nstate A {\n}", 4),
+            ("stateDiagram-v2\nstate A <<choice>> {", 2),
+        ] {
+            let diagram = build(code, &FakeMeasurer, &MermaidStyle::default());
+            assert_eq!(diagram.issues[0].line, at, "{code}");
+        }
+    }
+
     #[test]
     fn relations_use_editable_text_and_bound_connectors() {
         for (source, expected, label) in [

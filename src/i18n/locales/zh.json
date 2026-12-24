@@ -1690,7 +1690,7 @@
     "entities": "实体关系图",
     "sequenceSample": "sequenceDiagram\n  客户->>订单: 查询\n  订单-->>客户: 返回",
     "classesSample": "classDiagram\n  class 客户 {\n    +String name\n    +submit()\n  }\n  客户 \"1\" --> \"*\" 订单 : 提交",
-    "statesSample": "stateDiagram-v2\n  [*] --> 审核\n  审核 --> Done : 通过\n  Done --> [*]",
+    "statesSample": "stateDiagram-v2\n  [*] --> Order\n  state \"订单处理\" as Order {\n    direction LR\n    [*] --> 审核\n    审核 --> 发货 : 通过\n    发货 --> [*]\n  }\n  Order --> [*]",
     "entitiesSample": "erDiagram\n  客户 ||--o{ 订单 : 提交\n  订单 {\n    int id PK\n    string name\n  }",
     "title": "Mermaid绘图",
     "code": "Mermaid 代码",
